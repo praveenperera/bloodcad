@@ -6,9 +6,9 @@ use std::path::Path;
 
 use bloodcad_filaments::{
     Catalog, Color, Comparisons, Confirmed, DataError, Index, Made, Measured, Reading, SourceFile,
-    SourceKind, Supplement, Tested, Whose,
+    SourceKind, Supplement, Tested, Together, Whose,
 };
-use bloodcad_strength::{Date, Known, LineWay, Meaning, Pulled, Values};
+use bloodcad_strength::{Date, Known, LineWay, Meaning, Pulled, Treated, Values};
 
 const INDEX: &str = include_str!("../data/supplement/index.json");
 const FILES: &[(&str, &str)] = &include!("../data/supplement/files.in");
@@ -39,6 +39,7 @@ const WHOLE: &str = r#"{
 fn read(text: &str) -> Result<SourceFile, DataError> {
     let file = SourceFile::read("on-bars", text, &Whose::Dataset)?;
     file.check_products(catalog())?;
+    file.together(catalog())?;
     Ok(file)
 }
 
@@ -449,67 +450,165 @@ fn what_a_sheet_says_about_bars_cannot_go_to_other_values() {
     );
 }
 
-/// Two editions of a sheet with the same results tell one thing about the bars, and what they contradict is not known
+/// Editions of a sheet with the same averages tell one thing about the bars, and what they contradict is not known
 #[test]
-fn an_older_edition_adds_what_the_present_one_leaves_out() {
-    const OLDER: &str = r#""found": "Note 1", "older_edition": {"address": "https://example.org/old.pdf",
-      "kept_at": "https://example.org/kept", "revision": "V1", "read_on": "2026-12-24", "found": "Note 2: the bars rested"}"#;
-    let own = SHEET.replacen(r#""found": "Note 1""#, OLDER, 1);
-    let product = catalog().product("polylite/PLA/pla_pro").unwrap();
-    let own = own.replacen("PRODUCT", &product.path, 1).replacen(
-        "ADDRESS",
-        &product.mechanical[0].source_url,
-        1,
-    );
-    let two = |present: &str, older: &str| {
-        let heats = format!(r#""nozzle_celsius": {{"present": {present}, "older": {older}}}"#);
-        own.replacen(r#""nozzle_celsius": "not said""#, &heats, 1)
+fn an_edition_adds_what_the_present_one_leaves_out() {
+    let of = |name: &str| FILES.iter().find(|(n, _)| *n == name).unwrap().1;
+    let cospla = of("polymaker-polylite-cospla");
+    let together = |text: &str| {
+        let file = SourceFile::read("polymaker-polylite-cospla", text, &Whose::Dataset)?;
+        file.together(catalog())
     };
-    let file = read(&two("230", "210")).unwrap();
-    let bars = &file.catalog_bars[0];
-    assert_eq!(bars.settings.nozzle_heat, Known::NotSaid);
+    let all = together(cospla).unwrap();
+    let Together::OneSeries {
+        others,
+        settings,
+        conditioning,
+        treated,
+        differ,
+        larger,
+        ..
+    } = &all["polymaker-polylite-cospla/bars-of-b"]
+    else {
+        panic!("{all:?}")
+    };
+    assert_eq!(others, &["older edition V5.3", "newer edition V5.5"]);
+    assert_eq!(treated, &Known::Is(Treated::No));
+    assert_eq!(conditioning.said().unwrap(), "at room temperature for 24 h");
+    assert_eq!(settings.nozzle_heat, Known::NotSaid);
+    assert_eq!(settings.walls, Known::Is(2));
+    let differ: Vec<String> = differ.iter().map(ToString::to_string).collect();
     assert_eq!(
-        bars.settings.editions_differ[0].to_string(),
-        "nozzle 230 °C now and 210 °C before"
+        differ,
+        [
+            "heat of the nozzle 230 °C now, 210 °C in V5.3, 230 °C in V5.5",
+            "heat of the bed 50 °C now, 25 °C in V5.3, 50 °C in V5.5"
+        ]
     );
-    assert_eq!(bars.older.as_ref().unwrap().revision, "V1");
-    let line = bars.to_string();
-    assert!(
-        line.contains("its editions differ: nozzle 230 °C now and 210 °C before")
-            && line.ends_with("older edition: V1, https://example.org/old.pdf"),
-        "{line}"
+    // the other ± across the layers is smaller, so it changes nothing
+    let [larger] = &larger[..] else {
+        panic!("{larger:?}")
+    };
+    assert_eq!(larger.edition, "newer edition V5.5");
+    assert_eq!(
+        larger.result.to_string(),
+        "strength in a pull along the layers 49.8 ± 0.9 MPa"
     );
 
-    // two heats that are one, a heat that is none, and two heats without a second edition
-    let same = read(&two("230", "230")).unwrap_err().to_string();
-    assert!(
-        same.contains("print, nozzle_celsius: both editions say the same"),
-        "{same}"
+    // one other average, and no edition of these bars tells anything
+    let newer = cospla.rfind("36.5").unwrap();
+    let mut other = cospla.to_string();
+    other.replace_range(newer..newer + 4, "36.4");
+    assert_eq!(
+        together(&other).unwrap()["polymaker-polylite-cospla/bars-of-b"],
+        Together::OtherTests {
+            why: "newer edition V5.5 gives strength in a pull across the layers 36.4 ± 0.3 MPa in place of \
+                  strength in a pull across the layers 36.5 ± 0.6 MPa"
+                .into()
+        }
     );
-    let cold = read(&two("230", "-300")).unwrap_err().to_string();
-    assert!(
-        cold.contains("nozzle_celsius, older: -300 is no temperature"),
-        "{cold}"
-    );
-    let alone = refused_in(&two("230", "210"), OLDER, r#""found": "Note 1""#);
-    assert!(
-        alone.contains("print, nozzle_celsius: it has to be a number"),
-        "{alone}"
-    );
-    let misspelled = refused_in(&own, "older_edition", "older_editon");
-    assert!(
-        misspelled.contains("older_editon: there is no such field here"),
-        "{misspelled}"
-    );
-    let undated = refused_in(
-        &own,
-        r#""read_on": "2026-12-24", "found": "Note 2"#,
-        r#""found": "Note 2"#,
-    );
-    assert!(
-        undated.contains("older_edition, read_on: it is missing"),
-        "{undated}"
-    );
+    assert!(matches!(
+        together(&other).unwrap()["polymaker-polylite-cospla/bars-of-a"],
+        Together::OneSeries { .. }
+    ));
+
+    let not_compared = |from: &str, to: &str| {
+        assert!(cospla.contains(from), "{from}");
+        together(&cospla.replacen(from, to, 1))
+            .unwrap_err()
+            .to_string()
+    };
+    let strength = r#"{"property": "tensile_strength", "direction": "Z", "unit": "MPa", "average": 16.7, "plus_minus": 0.4},"#;
+    for (from, to, says) in [
+        (
+            strength,
+            "",
+            "it needs one result to compare with strength in a pull across the layers 16.7",
+        ),
+        (
+            strength,
+            &strength.replacen("tensile", "yield", 1),
+            "it needs one result to compare with strength in a pull across the layers 16.7",
+        ),
+        (
+            strength,
+            &format!("{strength} {}", strength.replacen("tensile", "yield", 1)),
+            "nothing here can be compared with yield strength across the layers 16.7",
+        ),
+        (
+            strength,
+            &strength.replacen("MPa", "%", 1),
+            "unit: no strength in a pull is in %",
+        ),
+        (
+            strength,
+            &strength.replacen("MPa", "GPa", 1),
+            "has another unit than",
+        ),
+        (
+            r#""of": "bars-of-a""#,
+            r#""of": "bars""#,
+            "it is about bars that the file does not have",
+        ),
+        (
+            r#""of": "bars-of-a""#,
+            r#""of": "records""#,
+            "it is about bars that the file does not have",
+        ),
+        (r#""age": "older""#, r#""age": "old""#, "is none of"),
+    ] {
+        let found = not_compared(from, to);
+        assert!(found.contains(says), "{found}");
+    }
+
+    let petg = of("polymaker-polylite-petg");
+    let digest = refused_in(petg, "PMJ2QLQUXUXJQLM57B3V2REHH6LE7YFN", "no digest");
+    assert!(digest.contains("is no SHA-1 in base 32"), "{digest}");
+    let pro = of("polymaker-polylite-pla-pro");
+    let same = refused_in(pro, r#""here": 6"#, r#""here": 15.5"#);
+    assert!(same.contains("it is the same, so leave it out"), "{same}");
+    for field in ["editions", "replaces"] {
+        let to = format!(r#""catalog_bars": [], "{field}": []"#);
+        let paper = refused(r#""catalog_bars": []"#, &to);
+        assert!(
+            paper.contains("only a data sheet in the dataset has this"),
+            "{paper}"
+        );
+    }
+}
+
+/// Every edition was compared, and none has another average. Only the sheets of the PC leave the treatment open
+#[test]
+fn all_editions_are_of_one_series_each() {
+    let mut open = Vec::new();
+    let mut settled = BTreeSet::new();
+    for file in supplement().sources() {
+        let bars = file.catalog_bars.iter().map(|b| (&b.id, &b.products[0]));
+        for (id, product) in bars {
+            match supplement().together(id) {
+                Some(Together::OneSeries { treated, .. }) => match treated {
+                    Known::Is(Treated::No) => {
+                        settled.insert(product.as_str());
+                    }
+                    _ => open.push(product.as_str()),
+                },
+                Some(Together::OtherTests { why }) => panic!("{id}: {why}"),
+                None => {}
+            }
+        }
+    }
+    assert_eq!(open, ["polylite/PC/pc"]);
+    let expected = [
+        "polylite/PETG/petg",
+        "polylite/PLA/cospla_version_a",
+        "polylite/PLA/cospla_version_b",
+        "polylite/PLA/pla",
+        "polylite/PLA/pla_cf",
+        "polylite/PLA/pla_pro",
+        "polysonic/PLA/pla",
+        "polysonic/PLA/pla_pro",
+    ];
+    assert_eq!(settled, expected.into());
 }
 
 /// Numbers that were compared with the documents by eye, one of each kind

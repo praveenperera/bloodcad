@@ -79,7 +79,7 @@ confirmed stays in the report with that word. No part holds by it, and a low one
 
 The catalog has no creep, no fatigue and no walls, and it leaves out how the bars of a sheet were made. That is in a
 second dataset, `crates/filaments/data/supplement`, with a version of its own and a list of changes. It has one file per
-document that somebody opened and read: 12 papers and 38 of the data sheets that the catalog cites, with 333 records.
+document that somebody opened and read: 12 papers and 39 of the data sheets that the catalog cites, with 341 records.
 Numbers and references are copied from them, and no text, figure or file.
 
 A file of a source looks like this, and everything in it has to be there:
@@ -136,10 +136,8 @@ A file of a source looks like this, and everything in it has to be there:
   be off, and what somebody else read who did not know the first reading. Two readings further apart than that are
   refused
 - What several records share stands once in `shared`
-- `older_edition` may stand in `shared`, in a record or in `catalog_bars`, for a sheet whose older edition says what was
-  done to the bars: `address`, `kept_at` for a copy of a page that the maker has taken down, `revision`, `read_on` and
-  `found`. Only with it, `nozzle_celsius` and `bed_celsius` may be `{"present": 230, "older": 210}`. That counts as not
-  said, and both numbers are shown
+- `editions` and `replaces` are only for data sheets in the dataset, and most have neither. They are described
+  [below](#several-editions-of-one-sheet)
 - `catalog_bars` is only for data sheets: how the bars were printed whose values the catalog took from that address. It
   is refused where the catalog itself says it, so the two can never say different things. `standard_of_pulls` and
   `standard_of_bends` are for a sheet that names a standard once for bars in both directions
@@ -150,7 +148,7 @@ Open the document itself and read all of it. A number from a search result, a sh
 Write the file into `sources`, tell the change in `CHANGES.md` under the new version, and seal it:
 
 ```sh
-cargo run -p bloodcad-filaments-update -- seal 1.6.0
+cargo run -p bloodcad-filaments-update -- seal 1.7.0
 ```
 
 This reads every file, looks for its products in the catalog, prints which records are new, changed or gone, and writes
@@ -214,30 +212,30 @@ line and the color that your file gives it.
 
 ## What the data can answer today
 
-Counted on 2026-12-24 with `coverage`, for the catalog of commit `c2834d9b` and the supplement 1.5.0:
+Counted on 2026-12-24 with `coverage`, for the catalog of commit `c2834d9b` and the supplement 1.6.0:
 
 | Of 2,324 products | Products |
 | --- | --- |
-| with a value of any kind, also of one that nobody could compare | 131 |
+| with a value of any kind, also of one that nobody could compare | 132 |
 | strength along the layers, printed bars: all lines along the pull | 12 |
 | the same, crossed lines | 12 |
 | the same, all lines square to the pull | 8 |
-| the same, way of the lines not said | 44 |
-| strength across the layers, printed bars | 41 |
+| the same, way of the lines not said | 45 |
+| strength across the layers, printed bars | 42 |
 | strength without a direction, 1 of them on a page that did not open | 30 |
-| stiffness across the layers, printed bars | 27 |
+| stiffness across the layers, printed bars | 28 |
 | a load that stayed on printed bars, along the layers | 3 |
 | a load that stayed on printed bars, across the layers | 0 |
 
 For a load of a moment on a part that was not treated and stays at 23 °C, this is what the data hold for the solver:
 
-- **15 products** have what it takes in both directions: printed bars, an average with its `±`, a standard that sets the
+- **20 products** have what it takes in both directions: printed bars, an average with its `±`, a standard that sets the
   heat of the test, and a word on what was done to the bars, which was no treatment. They are the ones of Overture but
-  for the nylon and the TPU (11), PPS-CF of Bambu Lab, and PolyLite PLA Pro, PolyLite CosPLA Version A and PolySonic PLA
-  Pro of Polymaker
-- **6 more products** of Polymaker have the same, but their sheets do not say whether the bars were annealed: PolyLite
-  PLA, PETG, PLA-CF, PC and CosPLA Version B, and PolySonic PLA. One question to the maker would settle it, and
-  `coverage` names them in a row of their own. For PolyLite PC the sheet recommends annealing for parts
+  for the nylon and the TPU (11), PPS-CF of Bambu Lab, and 8 of Polymaker: PolyLite PLA, PLA Pro, PLA-CF, PETG and both
+  versions of CosPLA, and PolySonic PLA and PLA Pro
+- **2 more products** of Polymaker have the same, but nothing says whether the bars were annealed: PolyLite PC, whose
+  sheets advise it for parts, and the new Polymaker PLA Pro. One question to the maker would settle each, and `coverage`
+  names them in a row of their own
 - The filling of all these bars was 100 %. No sheet says how the lines ran, how many bars were pulled or what its `±`
   is. The solver takes the bars for three or more and the `±` for how far they lie apart, and every answer says so
 - **12 more** have it for a part that is annealed as their bars were: ten of Bambu Lab, and the two nylons whose damp
@@ -252,47 +250,71 @@ and stays at 23 °C:
 
 | Question | Products | What the others lack |
 | --- | --- | --- |
-| a load of a moment along the layers | 15 | 6 a word on treatment, 12 bars that were not treated, 2,291 a pull with crossed lines |
-| a load of a moment across the layers | 15 | 6 a word on treatment, 12 bars that were not treated, 2,291 a pull of bars printed standing up |
-| how far a part bends | 4 | 6 a word on treatment, 11 bars that were not treated, 2,303 a pull with crossed lines |
-| a load that stays for an hour, along | 0 | 15 one load that stays, 2,309 a pull and a load that stays |
-| the same across | 0 | 15 one load that stays, 2,309 a pull and a load that stays |
+| a load of a moment along the layers | 20 | 2 a word on treatment, 12 bars that were not treated, 2,290 a pull with crossed lines |
+| a load of a moment across the layers | 20 | 2 a word on treatment, 12 bars that were not treated, 2,290 a pull of bars printed standing up |
+| how far a part bends | 9 | 2 a word on treatment, 11 bars that were not treated, 2,302 a pull with crossed lines |
+| a load that stays for an hour, along | 0 | 20 one load that stays, 2,304 a pull and a load that stays |
+| the same across | 0 | 20 one load that stays, 2,304 a pull and a load that stays |
 
 No sheet says how the lines of its bars ran. Then only the lower one of the values along and across the layers counts,
 and the sheets of Overture have no stiffness across them. So how far a part bends is known for PPS-CF of Bambu Lab and
-the three of Polymaker alone. One pull of bars with crossed lines settles it for each of the others.
+the 8 of Polymaker alone. One pull of bars with crossed lines settles it for each of the others.
 
 The 12 without untreated bars are the ones from above whose values hold for a part that is treated as their bars were.
-They are never in the same number as the first 15.
+They are never in the same number as the first 20.
 
-**No product has enough for a load that stays**, not even for an hour. For the first 15 products one test would change
+**No product has enough for a load that stays**, not even for an hour. For the first 20 products one test would change
 that: at least three printed bars of the product, not treated, that hold a load at 23 °C for as long as somebody asks.
 For a load along the layers these are flat bars with crossed lines, and for a load across the layers bars printed
-standing up. The other 6 of Polymaker need the word on treatment as well, and all others a pull test. If bars were
+standing up. The other 2 of Polymaker need the word on treatment as well, and all others a pull test. If bars were
 tested under a load in several ways of printing, each way has to hold it for so long, and bars that broke within the
 time lower what is left. The answer names the ways that were tested.
 
-### Two editions of one sheet
+### Several editions of one sheet
 
 The present sheets of Polymaker leave out what was done to the bars. Older ones say that all bars rested at room
-temperature for 24 h before the test, and name no treatment. An older edition counts if it is on a site of the maker,
-if all averages and their `±` are the same, and if nothing in the present one speaks of annealed bars. Then the source
-names both. Three products came to an answer that way.
+temperature for 24 h before the test, and name no treatment. So `editions` in a file of a source holds what other
+editions of the sheet say: the address at the maker, the version, the day on which it was read, how the bars were
+printed and treated, and every result that the present edition has too. This rule decides what follows:
 
-The editions do not agree on the print, though the results are the same. The bed was at 25 °C before and is at 50 °C
-now, and for the two of PolyLite the nozzle was at 210 °C and is at 230 °C. Nobody but the maker knows which is right.
-So these settings count as not said, and the report shows both numbers.
+- If every average is the same, it is one series of tests, and one edition may say what another leaves out. If one
+  average differs, no edition says anything about the bars
+- Where editions print another `±` behind the same average, the largest one counts, and the report shows it beside the
+  present one
+- What editions contradict counts as not said, and the report shows what each of them says
+- A result that was not compared refuses the file
+
+All nine sheets passed. That settled the treatment for the 8 products above. The editions of PolyLite PC say that the
+bars rested for 24 h too, and all of them advise to anneal parts, so it stays open whether the bars were. For CosPLA
+Version B the newer edition V5.5 has `± 0.9` in place of `± 0.4` MPa along the layers.
+
+An edition counts if the maker has it on a site of its own. Six of them are gone from there, and were read in the
+copies that the Internet Archive took from the address of the maker. `kept_copy` names the copy, its day and the digest
+that the archive gives for it, which the file has. A copy at a shop counts for nothing.
+
+The editions do not agree on the print, though the results are the same. For most the bed or the nozzle was colder
+before: 210 °C and 25 °C in place of 230 °C and 50 °C for PolyLite PLA Pro. Nobody but the maker knows which is right.
 
 **Look at the name on the spool.** Polymaker replaces PolyLite PLA Pro and PolySonic PLA Pro by another recipe with the
-name Polymaker PLA Pro. By its sheet V6.0 it takes 39.9 MPa in the layers and 25.4 MPa across them. PolyLite PLA Pro
-took 49.8 and 36.5 MPa. The new one is not in the catalog, and the values of the two old ones do not hold for it.
+name Polymaker PLA Pro (`polymaker/PLA/polymaker_pla_pro`), which is weaker:
+
+| Product | Along the layers | Across the layers |
+| --- | --- | --- |
+| PolyLite PLA Pro | 49.8 MPa | 36.5 MPa |
+| PolySonic PLA Pro, slow and fast print | 41.2 and 39.3 MPa | 33.6 and 31.9 MPa |
+| Polymaker PLA Pro, sheet V6.0 | 39.9 MPa | 25.4 MPa |
+
+`replaces` in the file of the new sheet says so. Whoever chooses an old one gets it as a `Warning` of the profile, in
+the report and in each answer of the solver. It changes no verdict, since the values are right for a spool of that name.
+PolyLite PLA Pro has a second warning: between two editions its melt index went from 6 to 15.5 g/10 min while no
+strength changed. So it is not sure that the strengths were measured again.
 
 ### How many bars, and what a `±` is
 
-No document of a maker that was opened says it for the 15 products. Read on 2026-12-24 were their data sheets with the
-drawings of the bars, the copies in the wikis of Overture and Polymaker, the page of Overture on how to read a data
-sheet, and the pages of Bambu Lab on PPS-CF. The download page of Overture did not open. So both stay assumptions, and
-every answer shows them.
+No document of a maker that was opened says it for the 20 products. Read on 2026-12-24 were their data sheets with the
+drawings of the bars, the other editions of those of Polymaker, the copies in the wikis of Overture and Polymaker, the
+page of Overture on how to read a data sheet, and the pages of Bambu Lab on PPS-CF. The download page of Overture did
+not open. So both stay assumptions, and every answer shows them.
 
 The sheets name ISO 527 for their pulls. It asks for at least five bars in each direction (ISO 527-1:1993, 7.1), which
 is more than the three that the solver assumes. A sheet that names it does not say that all of it was followed. It
@@ -301,8 +323,8 @@ limits of the mean, if required" (12 o). That was read in the
 [public preview](https://cdn.standards.iteh.ai/samples/4592/dc3c1553f7fc4d02b9613fd5d41e223e/ISO-527-1-1993.pdf) of
 the edition of 1993. The one of 2019 has a clause of the same name at the same place, which its preview leaves out.
 
-If the `±` were the standard error of five bars, the bars would differ 2.2 times as much. For 10 of the 15 products
-nothing would change, as the average divided by 1.5 is lower still. For these 5 less would be left, in MPa and before
+If the `±` were the standard error of five bars, the bars would differ 2.2 times as much. For 14 of the 20 products
+nothing would change, as the average divided by 1.5 is lower still. For these 6 less would be left, in MPa and before
 the safety factor:
 
 | Product | Pull | Counts now | With a standard error of five bars |
@@ -311,6 +333,7 @@ the safety factor:
 | Overture Matte PLA | across the layers | 7.3 | 2.9 |
 | Overture Silk PLA | across the layers | 8.7 | nothing |
 | Overture PETG and its refill | along the layers | 30.5 | 15.7 |
+| Polymaker PolyLite PETG | across the layers | 28.5 | 24.0 |
 
 As no sheet says how the lines ran, the value across the layers counts for a pull along them too where it is lower.
 
@@ -334,8 +357,8 @@ confirmed. No value had its directions mixed up. What the sheets say and the cat
 
 ### Are prints always the weakest across their layers?
 
-Weaker in all 72 pairs, but only 3 name crossed lines and none lines square to the pull. `layers` lists all 72 pairs of
-tests along and across the layers on the same plastic in the same state, 53 of pulls and 19 of bends. Across them the
+Weaker in all 74 pairs, but only 3 name crossed lines and none lines square to the pull. `layers` lists all 74 pairs of
+tests along and across the layers on the same plastic in the same state, 54 of pulls and 20 of bends. Across them the
 bars took 5 % to 88 % less, and never more:
 
 ```sh

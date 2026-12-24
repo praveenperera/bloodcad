@@ -52,7 +52,8 @@ pub use outlook::{Lacks, Outlook, Question, outlook};
 pub use published::{Condition, Direction, Kind, Process, Published, SourceType, Specimen, Unit};
 pub use report::{Conflict, Enough, Missing, Report, Standing, Totals, Way};
 pub use supplement::{
-    CatalogBars, Color, Counted, Document, EditionsDiffer, Index, Loading, Made, Measured,
-    OlderEdition, Reading, Record, Results, Settings, Size, SourceFile, SourceKind, Standards,
-    Supplement, Tested, Whose,
+    About, Age, CatalogBars, Color, Counted, Document, Edition, EditionBars, EditionResult,
+    EditionsDiffer, Index, KeptCopy, LargerSpread, Loading, Made, Measured, MeltIndex, Reading,
+    Record, Replaced, Results, Settings, Size, SourceFile, SourceKind, Standards, Supplement,
+    Tested, Together, Whose,
 };

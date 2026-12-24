@@ -7,21 +7,22 @@
 use std::fmt;
 
 use bloodcad_strength::{
-    Endured, Known, Measurement, PrintSettings, Product as Named, Profile, ProfileError,
+    Endured, Known, Measurement, OldAndNew, PrintSettings, Product as Named, Profile, ProfileError,
     ProfileKind, Property, Pulled, Source, Specimen as Tried, Spread, Temperature, Treated, Values,
-    Water, WhoseData,
+    Warning, Water, WhoseData,
 };
 use bloodcad_units::{Length, Positive, Pressure};
 
-use crate::catalog::{Catalog, Choice, DataError, DatasetVersion, NoProduct};
+use crate::catalog::{Catalog, Choice, DataError, DatasetVersion, NoProduct, Product};
 use crate::confirmed::Confirmed;
 use crate::contents::Contents;
 use crate::digest::sha256;
 use crate::published::{Condition, Direction, Kind, Process, Published, SourceType, Specimen};
 use crate::state::{is_polyamide, of_words};
 use crate::supplement::{
-    CatalogBars, Color, Document, Made, Measured, OlderEdition, Reading, Record, Settings,
-    SourceFile, SourceKind, Supplement, Tested, Whose, in_words,
+    About, CatalogBars, Color, Document, EditionResult, LargerSpread, Made, Measured, MeltIndex,
+    Reading, Record, Settings, SourceFile, SourceKind, Supplement, Tested, Together, Whose,
+    in_words,
 };
 
 /// Which stuff a fact is of, seen from the chosen filament
@@ -140,6 +141,8 @@ pub struct Fact {
     pub confirmed: Confirmed,
     /// The numbers and the unit of the source
     pub printed: String,
+    /// The `±` of another edition of the sheet for the same average, if it is larger. Then it is the one that counts
+    pub larger: Option<LargerSpread>,
     /// The same as stresses, for every strength and stiffness, also where nothing else is known about the test
     pub stress: Option<Values<Pressure>>,
     /// Where it can be read
@@ -247,17 +250,10 @@ impl Filament {
         variant: Option<&str>,
         files: &[UsersFile],
     ) -> Result<Self, FilamentError> {
-        let choice = Catalog::bundled()?.choose(id, variant)?;
         let supplement = Supplement::bundled()?;
+        let choice = Catalog::bundled()?.choose(id, variant)?;
         let product = choice.product();
-        let mut facts: Vec<Fact> = (product.mechanical.iter().zip(1..))
-            .map(|(value, number)| of_sheet(choice, value, number, supplement))
-            .collect();
-        for file in supplement.sources() {
-            let tested = |r: &&Record| matches!(&r.tested, Tested::Catalog { product: p, .. } if *p == product.path);
-            let own = file.records.iter().filter(tested);
-            facts.extend(own.map(|r| of_record(Some(choice), &file.document, r)));
-        }
+        let mut facts = of_dataset(choice, supplement);
         let mut data = vec![Catalog::bundled()?.version(), supplement.version().clone()];
         let mut has_own = false;
         for file in files {
@@ -267,7 +263,7 @@ impl Filament {
                 has_own = true;
                 data.push(file.version.clone());
                 let own = own.into_iter();
-                facts.extend(own.map(|r| of_record(Some(choice), &file.source.document, r)));
+                facts.extend(own.map(|r| of_record(Some(choice), &file.source.document, r, None)));
             }
         }
         let variant = match choice.variant() {
@@ -291,14 +287,17 @@ impl Filament {
             variant,
             data,
         };
-        Self::with(
+        let warnings = warnings(product, &facts, supplement)?;
+        let mut filament = Self::with(
             &profile_id(choice),
             selection,
             kind,
             choice.contents(),
             Some(&product.material),
             facts,
-        )
+        )?;
+        filament.profile = filament.profile.with_warnings(warnings);
+        Ok(filament)
     }
 
     /// A product that is not in the catalog, from the files of the user, by exactly the maker, line and color of those
@@ -326,7 +325,7 @@ impl Filament {
             if !own.is_empty() {
                 data.push(file.version.clone());
                 let own = own.into_iter();
-                facts.extend(own.map(|r| of_record(None, &file.source.document, r)));
+                facts.extend(own.map(|r| of_record(None, &file.source.document, r, None)));
             }
         }
         let product = format!("{maker} {line}");
@@ -405,6 +404,97 @@ impl Filament {
     }
 }
 
+/// Everything that both datasets have about a choice
+fn of_dataset(choice: Choice<'_>, supplement: &Supplement) -> Vec<Fact> {
+    let product = choice.product();
+    let mut facts: Vec<Fact> = (product.mechanical.iter().zip(1..))
+        .map(|(value, number)| of_sheet(choice, value, number, supplement))
+        .collect();
+    for file in supplement.sources() {
+        let tested = |r: &&Record| matches!(&r.tested, Tested::Catalog { product: p, .. } if *p == product.path);
+        let own = file.records.iter().filter(tested);
+        facts.extend(own.map(|r| {
+            let together = supplement.together(&r.id);
+            of_record(Some(choice), &file.document, r, together)
+        }));
+    }
+    facts
+}
+
+/// The name of a product as its spools have it, where some lines start with the name of their maker already
+fn on_the_spool(product: &Product) -> String {
+    let maker = product.maker.to_string();
+    match product.line.starts_with(&maker) {
+        true => product.line.clone(),
+        false => format!("{maker} {}", product.line),
+    }
+}
+
+/// What has to be known about a product of the catalog before somebody prints with it. The numbers are those of the facts,
+/// so nobody writes them a second time
+fn warnings(
+    product: &Product,
+    facts: &[Fact],
+    supplement: &Supplement,
+) -> Result<Vec<Warning>, FilamentError> {
+    let mut all = Vec::new();
+    let replaced = supplement.sources().iter().flat_map(|s| &s.replaces);
+    for replaced in replaced.filter(|r| r.old == product.path) {
+        let new = Catalog::bundled()?.choose(&replaced.new, None)?;
+        let facts_of_new = of_dataset(new, supplement);
+        let directions = [Pulled::InLayers(Known::NotSaid), Pulled::AcrossLayers];
+        let strengths = directions.map(|pulled| OldAndNew {
+            old: strengths(facts, &pulled),
+            new: strengths(&facts_of_new, &pulled),
+            pulled,
+        });
+        let strengths = strengths.into_iter();
+        all.push(Warning::Replaced {
+            name: on_the_spool(product),
+            by: on_the_spool(new.product()),
+            place: replaced.address.clone(),
+            strengths: strengths
+                .filter(|s| !s.old.is_empty() && !s.new.is_empty())
+                .collect(),
+        });
+    }
+    for file in supplement.sources() {
+        let is_it = |bars: &CatalogBars| bars.products.contains(&product.path);
+        let own: Vec<About> = (file.catalog_bars.iter())
+            .filter(|bars| is_it(bars))
+            .map(|bars| About::CatalogBars(bars.id.clone()))
+            .collect();
+        for edition in &file.editions {
+            if let Some(MeltIndex { present, here }) = edition.melt_index
+                && edition.bars.iter().any(|bars| own.contains(&bars.about))
+            {
+                all.push(Warning::OtherMeltIndex {
+                    now: present,
+                    other: here,
+                    edition: format!("the {}", edition.name()),
+                    place: edition.address.clone(),
+                });
+            }
+        }
+    }
+    Ok(all)
+}
+
+/// The averages of the dataset for pulls in this direction, whatever is said about the ways of the lines
+fn strengths(facts: &[Fact], pulled: &Pulled) -> Vec<Pressure> {
+    let is_in_layers = |p: &Pulled| matches!(p, Pulled::InLayers(_));
+    let is_one = |f: &&Fact| {
+        f.what == What::Strength
+            && f.whose == Whose::Dataset
+            && f.confirmed.is_found()
+            && (f.pulled == *pulled || is_in_layers(&f.pulled) && is_in_layers(pulled))
+    };
+    let all = facts.iter().filter(is_one);
+    all.filter_map(|f| f.stress.as_ref())
+        .map(|values| Pressure::mpa(average(values)))
+        .collect()
+}
+
 /// The average in MPa, or the one number that there is
 pub(crate) fn average(values: &Values<Pressure>) -> f64 {
     match values {
@@ -415,15 +505,17 @@ pub(crate) fn average(values: &Values<Pressure>) -> f64 {
     }
 }
 
+fn in_plain_letters(text: &str) -> String {
+    let letter = |c: char| match c.is_ascii_alphanumeric() {
+        true => c.to_ascii_lowercase(),
+        false => '-',
+    };
+    text.chars().map(letter).collect()
+}
+
 /// An id in the letters that a profile may have. The start of the uuid keeps apart what only differs in other letters
 fn profile_id(choice: Choice<'_>) -> String {
-    let plain = |text: &str| {
-        let letter = |c: char| match c.is_ascii_alphanumeric() {
-            true => c.to_ascii_lowercase(),
-            false => '-',
-        };
-        text.chars().map(letter).collect::<String>()
-    };
+    let plain = in_plain_letters;
     let product = choice.product();
     let mut id = format!(
         "ofd-{}-{}",
@@ -457,11 +549,14 @@ fn of_sheet(choice: Choice<'_>, value: &Published, number: usize, supplement: &S
         (Process::Unknown, None) => Bars::NotSaid,
     };
     let confirmed = supplement.confirmed(product, value);
-    let older = told.and_then(|(_, bars)| bars.older.as_ref());
+    let together = told.and_then(|(_, bars)| supplement.together(&bars.id));
+    let bars_told = told.map(|(_, bars)| Told::by_editions(bars, together));
+    let bars_told = bars_told.as_ref();
+    let larger = together.and_then(|t| t.larger(value.property, value.direction));
     let source = Source {
         document: match (told, value.source_type) {
             (Some((document, _)), _) => {
-                format!("{}, {}{}", document.by, document.title, with_older(older))
+                format!("{}, {}{}", document.by, document.title, title(together))
             }
             (None, SourceType::Primary) => format!("data sheet of {product}"),
             (None, SourceType::Secondary) => format!("copy of a data sheet of {product}"),
@@ -470,12 +565,11 @@ fn of_sheet(choice: Choice<'_>, value: &Published, number: usize, supplement: &S
         revision: told.map_or(Known::NotSaid, |(document, _)| document.revision.clone()),
         read: confirmed.reading(),
     };
-    let bars_told = told.map(|(_, bars)| bars);
     let conditioning = conditioning(value, bars_told);
     let (treated, water) = state(value, bars_told);
     let standard = match (&value.standard, bars_told) {
         (Some(own), _) => Known::Is(own.clone()),
-        (None, Some(bars)) => bars.standards.of(value.property).clone(),
+        (None, Some(told)) => told.bars.standards.of(value.property).clone(),
         (None, None) => Known::NotSaid,
     };
     let of = match choice.contents() {
@@ -489,9 +583,9 @@ fn of_sheet(choice: Choice<'_>, value: &Published, number: usize, supplement: &S
         Kind::FlexuralModulus => What::BendingStiffness,
         other => What::Sheet(other),
     };
-    let property = values(value).and_then(|v| property(what, &pulled, v));
-    let settings = match told {
-        Some((_, bars)) => Known::Is(bars.settings.clone()),
+    let property = values(value, larger).and_then(|v| property(what, &pulled, v));
+    let settings = match bars_told {
+        Some(told) => Known::Is(told.settings.clone()),
         None => known(value.specimen.as_ref().map(|s| Box::new(of_specimen(s)))),
     };
     let measurement = property.map(|property| Measurement {
@@ -531,12 +625,11 @@ fn of_sheet(choice: Choice<'_>, value: &Published, number: usize, supplement: &S
         water,
         confirmed,
         printed: value.as_printed(),
-        stress: values(value),
+        larger: larger.cloned(),
+        stress: values(value, larger),
         source,
         note: join(&[
-            older
-                .map(|older| older.as_note(told.map(|(_, bars)| &*bars.settings)))
-                .as_ref(),
+            together.map(Together::as_note).as_ref(),
             told.and_then(|(_, bars)| bars.note.said()),
             told.and_then(|(document, _)| document.note.said()),
             value.notes.as_ref(),
@@ -545,18 +638,65 @@ fn of_sheet(choice: Choice<'_>, value: &Published, number: usize, supplement: &S
     }
 }
 
-/// Names the second edition in the name of a source, so that every answer shows both
-fn with_older(older: Option<&OlderEdition>) -> String {
-    older.map_or(String::new(), |older| {
-        format!(", with its older edition {}", older.revision)
-    })
+/// What a sheet says about the bars behind values of the catalog, with what its other editions add
+struct Told<'a> {
+    bars: &'a CatalogBars,
+    settings: Box<Settings>,
+    conditioning: Known<String>,
+    treated: Known<Treated>,
+}
+
+impl<'a> Told<'a> {
+    fn by_editions(bars: &'a CatalogBars, together: Option<&Together>) -> Self {
+        let (settings, conditioning, treated) = match together {
+            Some(Together::OneSeries {
+                settings,
+                conditioning,
+                treated,
+                ..
+            }) => (settings, conditioning, treated),
+            Some(Together::OtherTests { .. }) | None => {
+                (&bars.settings, &bars.conditioning, &bars.treated)
+            }
+        };
+        Self {
+            bars,
+            settings: settings.clone(),
+            conditioning: conditioning.clone(),
+            treated: treated.clone(),
+        }
+    }
+}
+
+/// Names the other editions behind the name of a document, so that every answer shows all of them
+fn title(together: Option<&Together>) -> String {
+    together.map_or(String::new(), Together::as_title)
+}
+
+/// The values with the larger `±` of another edition, if there is one
+fn with_larger(values: Values<Pressure>, larger: Option<&LargerSpread>) -> Values<Pressure> {
+    match (values, larger.and_then(LargerSpread::stress)) {
+        (
+            Values::Average {
+                of,
+                spread: Known::Is(Spread { means, .. }),
+                weakest,
+            },
+            Some(by),
+        ) => Values::Average {
+            of,
+            spread: Known::Is(Spread { by, means }),
+            weakest,
+        },
+        (values, _) => values,
+    }
 }
 
 fn known<T>(value: Option<T>) -> Known<T> {
     value.map_or(Known::NotSaid, Known::Is)
 }
 
-fn conditioning(value: &Published, bars: Option<&CatalogBars>) -> Known<String> {
+fn conditioning(value: &Published, bars: Option<&Told<'_>>) -> Known<String> {
     let state = value.condition.map(|c| match c {
         Condition::Dry => "dry",
         Condition::Conditioned => "conditioned",
@@ -574,10 +714,10 @@ fn conditioning(value: &Published, bars: Option<&CatalogBars>) -> Known<String> 
 }
 
 /// What the bars of a value were like in the test. The words of our own reading of the sheet go first
-fn state(value: &Published, bars: Option<&CatalogBars>) -> (Known<Treated>, Known<Water>) {
+fn state(value: &Published, bars: Option<&Told<'_>>) -> (Known<Treated>, Known<Water>) {
     let words = (value.specimen.as_ref()).and_then(|s| s.conditioning.as_deref());
     let (treated, water) = match (bars, words) {
-        (Some(bars), _) => (bars.treated.clone(), bars.water.clone()),
+        (Some(told), _) => (told.treated.clone(), told.bars.water.clone()),
         (None, Some(words)) => of_words(words),
         (None, None) => (Known::NotSaid, Known::NotSaid),
     };
@@ -591,9 +731,9 @@ fn state(value: &Published, bars: Option<&CatalogBars>) -> (Known<Treated>, Know
 
 /// The value as a stress. A number without `±` may be an average, the best bar or a promise, so it is one that
 /// nobody has named
-fn values(value: &Published) -> Option<Values<Pressure>> {
+fn values(value: &Published, larger: Option<&LargerSpread>) -> Option<Values<Pressure>> {
     let of = Positive::new(value.unit.stress(value.value)?).ok()?;
-    Some(match value.plus_minus {
+    let values = match value.plus_minus {
         Some(spread) => Values::Average {
             of,
             spread: known(value.unit.stress(spread).map(|by| Spread {
@@ -603,7 +743,8 @@ fn values(value: &Published) -> Option<Values<Pressure>> {
             weakest: Known::NotSaid,
         },
         None => Values::Unnamed(of),
-    })
+    };
+    Some(with_larger(values, larger))
 }
 
 fn property(what: What, pulled: &Pulled, values: Values<Pressure>) -> Option<Property> {
@@ -653,7 +794,6 @@ fn of_specimen(s: &Specimen) -> Settings {
         nozzle_heat: heat(s.print_temperature),
         bed_heat: heat(s.bed_temperature),
         speed: known(s.print_speed),
-        editions_differ: Vec::new(),
     }
 }
 
@@ -682,7 +822,31 @@ fn filled(percent: f64) -> u8 {
 
 /// A record of the supplement or of a user. Without a choice the product is only in the files of the user, which were
 /// searched by its full name already
-pub(crate) fn of_record(choice: Option<Choice<'_>>, document: &Document, record: &Record) -> Fact {
+pub(crate) fn of_record(
+    choice: Option<Choice<'_>>,
+    document: &Document,
+    record: &Record,
+    together: Option<&Together>,
+) -> Fact {
+    let result = EditionResult::of_record(record);
+    let larger = result.and_then(|r| together?.larger(r.kind, r.direction));
+    let printed_in = match &record.made {
+        Known::Is(Made::Printed(settings)) => Some(settings),
+        _ => None,
+    };
+    // the same for a record as for the bars of the catalog
+    let (settings, conditioning, treated) = match together {
+        Some(Together::OneSeries {
+            settings,
+            conditioning,
+            treated,
+            ..
+        }) => (Some(settings), conditioning, treated),
+        Some(Together::OtherTests { .. }) | None => {
+            (printed_in, &record.conditioning, &record.treated)
+        }
+    };
+
     let of = match (&record.tested, choice) {
         (Tested::Catalog { color, .. }, Some(choice)) => of_color(color, document.kind, choice),
         (Tested::Named { color, .. }, _) => match (color, document.kind) {
@@ -693,7 +857,7 @@ pub(crate) fn of_record(choice: Option<Choice<'_>>, document: &Document, record:
         // the callers look for the product first, so nothing else comes here
         (other, _) => Of::SomeColor(Known::Is(other.to_string())),
     };
-    let (what, property) = what_was_measured(record);
+    let (what, property) = what_was_measured(record, larger);
     let bars = match &record.made {
         Known::Is(Made::Printed(_)) => Bars::Printed,
         Known::Is(Made::Molded | Made::Strand) => Bars::NotPrinted,
@@ -712,7 +876,7 @@ pub(crate) fn of_record(choice: Option<Choice<'_>>, document: &Document, record:
             "{}, {}{}{user}",
             document.by,
             document.title,
-            with_older(record.older.as_ref())
+            title(together)
         ),
         place: format!("{}, {}", document.address, record.found),
         revision: match (&document.revision, &document.published) {
@@ -726,12 +890,6 @@ pub(crate) fn of_record(choice: Option<Choice<'_>>, document: &Document, record:
         Reading::Printed => None,
         Reading::OffAGraph { .. } => Some(format!("{}: {}", record.id, record.reading)),
     };
-    let older = record.older.as_ref().map(|older| {
-        older.as_note(match &record.made {
-            Known::Is(Made::Printed(settings)) => Some(settings),
-            _ => None,
-        })
-    });
     let measurement = property.map(|property| Measurement {
         property,
         source: source.clone(),
@@ -746,14 +904,16 @@ pub(crate) fn of_record(choice: Option<Choice<'_>>, document: &Document, record:
             (None, other) => WhoseData::Another(other.to_string()),
         },
         specimen: match &record.made {
-            Known::Is(Made::Printed(s)) => Known::Is(Tried::Printed(for_solver(s))),
+            Known::Is(Made::Printed(own)) => {
+                Known::Is(Tried::Printed(for_solver(settings.unwrap_or(own))))
+            }
             Known::Is(Made::Molded) => Known::Is(Tried::Molded),
             Known::Is(Made::Strand) => Known::Is(Tried::Bulk),
             Known::NotSaid => Known::NotSaid,
         },
         method: record.standard.clone(),
-        conditioning: record.conditioning.clone(),
-        treated: record.treated.clone(),
+        conditioning: conditioning.clone(),
+        treated: treated.clone(),
         water: record.water.clone(),
         temperature: record.temperature.clone(),
         bars: known(record.bars.said().and_then(|b| u32::try_from(*b).ok())),
@@ -772,19 +932,17 @@ pub(crate) fn of_record(choice: Option<Choice<'_>>, document: &Document, record:
         of,
         pulled: record.pulled.clone(),
         bars,
-        settings: match &record.made {
-            Known::Is(Made::Printed(s)) => Known::Is(s.clone()),
-            Known::Is(Made::Molded | Made::Strand) | Known::NotSaid => Known::NotSaid,
-        },
-        conditioning: record.conditioning.clone(),
-        treated: record.treated.clone(),
+        settings: known(settings.cloned()),
+        conditioning: conditioning.clone(),
+        treated: treated.clone(),
         water: record.water.clone(),
         confirmed,
         printed: record.measured.as_printed().into(),
-        stress: results.map(|r| r.values.clone()),
+        larger: larger.cloned(),
+        stress: results.map(|r| with_larger(r.values.clone(), larger)),
         source,
         note: join(&[
-            older.as_ref(),
+            together.map(Together::as_note).as_ref(),
             reading.as_ref(),
             record.note.said(),
             document.note.said(),
@@ -809,9 +967,10 @@ fn of_color(color: &Color, kind: SourceKind, choice: Choice<'_>) -> Of {
     }
 }
 
-fn what_was_measured(record: &Record) -> (What, Option<Property>) {
+fn what_was_measured(record: &Record, larger: Option<&LargerSpread>) -> (What, Option<Property>) {
     let stress = |what: What, values: &Values<Pressure>| {
-        (what, property(what, &record.pulled, values.clone()))
+        let values = with_larger(values.clone(), larger);
+        (what, property(what, &record.pulled, values))
     };
     match &record.measured {
         Measured::Strength(r) => stress(What::Strength, &r.values),

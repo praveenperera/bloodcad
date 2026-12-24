@@ -8,11 +8,13 @@ use bloodcad_strength::{
 use bloodcad_units::{Force, Length, Positive, Pressure, Time, Typed};
 
 use super::{
-    CatalogBars, Color, Counted, Document, EditionsDiffer, Loading, Made, Measured, OlderEdition,
-    Reading, Record, Results, Settings, Size, SourceFile, SourceKind, Standards, Tested, Whose,
+    About, Age, CatalogBars, Color, Counted, Document, Edition, EditionBars, EditionResult,
+    KeptCopy, Loading, Made, Measured, MeltIndex, Reading, Record, Replaced, Results, Settings,
+    Size, SourceFile, SourceKind, Standards, Tested, Whose,
 };
 use crate::catalog::DataError;
 use crate::fields::{Fields, NOT_SAID, Node};
+use crate::published::{Direction, Kind, Unit};
 
 pub(super) fn source_file(name: &str, text: &str, whose: &Whose) -> Result<SourceFile, DataError> {
     let node: Node = serde_json::from_str(text).map_err(|e| DataError::at(name, &e))?;
@@ -43,11 +45,38 @@ pub(super) fn source_file(name: &str, text: &str, whose: &Whose) -> Result<Sourc
     if records.is_empty() && bars.is_empty() {
         return Err(file.bad("records", "a source without records says nothing"));
     }
+    let is_of_a_maker = document.kind == SourceKind::DataSheet && *whose == Whose::Dataset;
+    for name in ["editions", "replaces"] {
+        if file.has(name) && !is_of_a_maker {
+            return Err(file.bad(name, "only a data sheet in the dataset has this"));
+        }
+    }
+    let mut editions = Vec::new();
+    if file.has("editions") {
+        for (id, fields) in entries(&file, "editions", &mut ids)? {
+            editions.push(edition(id, &fields, name)?);
+            fields.done()?;
+        }
+    }
+    let mut replaces = Vec::new();
+    if file.has("replaces") {
+        let Node::List(all) = file.node("replaces")? else {
+            return Err(file.bad("replaces", "it has to be a list"));
+        };
+        for (node, number) in all.iter().zip(1..) {
+            replaces.push(replaced(&Fields::of(
+                format!("{name}, replaces, number {number}"),
+                node,
+            )?)?);
+        }
+    }
     file.done()?;
     Ok(SourceFile {
         document,
         records,
         catalog_bars: bars,
+        editions,
+        replaces,
     })
 }
 
@@ -87,7 +116,6 @@ fn catalog_bars(id: String, f: &Fields<'_>) -> Result<CatalogBars, DataError> {
     if products.is_empty() {
         return Err(f.bad("products", "there is none"));
     }
-    let older = older_edition(f)?;
     let ways = [
         ("along the lines", LineWay::Along),
         ("crossed lines", LineWay::Crossed),
@@ -96,7 +124,7 @@ fn catalog_bars(id: String, f: &Fields<'_>) -> Result<CatalogBars, DataError> {
     Ok(CatalogBars {
         id,
         products,
-        settings: Box::new(settings(&f.fields("print")?, older.is_some())?),
+        settings: Box::new(settings(&f.fields("print")?)?),
         lines: f.known("lines", |f, name| f.word(name, &ways))?,
         conditioning: f.known_text("conditioning")?,
         treated: treated(f)?,
@@ -107,25 +135,150 @@ fn catalog_bars(id: String, f: &Fields<'_>) -> Result<CatalogBars, DataError> {
         },
         temperature: f.known("test_celsius", heat)?,
         found: f.text("found")?.into(),
-        older,
         note: f.known_text("note")?,
     })
 }
 
-/// Most sheets have none, so this field may be left out
-fn older_edition(f: &Fields<'_>) -> Result<Option<OlderEdition>, DataError> {
-    if !f.has("older_edition") {
-        return Ok(None);
+/// Another edition of the sheet. `file` is the name of the file, which the ids of its `catalog_bars` start with
+fn edition(id: String, f: &Fields<'_>, file: &str) -> Result<Edition, DataError> {
+    f.text("id")?;
+    let ages = [("older", Age::Older), ("newer", Age::Newer)];
+    // most editions are where the maker put them, and have the same melt index
+    let kept_copy = match f.has("kept_copy") {
+        true => Some(kept_copy(&f.fields("kept_copy")?)?),
+        false => None,
+    };
+    let melt_index = match f.has("melt_index") {
+        true => Some(melt_index(&f.fields("melt_index")?)?),
+        false => None,
+    };
+    let Node::List(all) = f.node("bars")? else {
+        return Err(f.bad("bars", "it has to be a list"));
+    };
+    let mut bars: Vec<EditionBars> = Vec::with_capacity(all.len());
+    for (node, number) in all.iter().zip(1..) {
+        let own = Fields::of(format!("{id}, bars, number {number}"), node)?;
+        let one = edition_bars(&own, file)?;
+        if bars.iter().any(|b| b.about == one.about) {
+            return Err(own.bad("of", "these bars are there twice"));
+        }
+        bars.push(one);
+        own.done()?;
     }
-    let f = f.fields("older_edition")?;
-    f.only(&["address", "kept_at", "revision", "read_on", "found"])?;
-    Ok(Some(OlderEdition {
+    if bars.is_empty() {
+        return Err(f.bad(
+            "bars",
+            "an edition that tells nothing about bars is no use here",
+        ));
+    }
+    Ok(Edition {
+        id,
+        age: f.word("age", &ages)?,
         address: f.text("address")?.into(),
-        kept_at: f.known_text("kept_at")?,
+        kept_copy,
         revision: f.text("revision")?.into(),
-        read_on: day(&f, "read_on")?,
+        read_on: day(f, "read_on")?,
+        melt_index,
+        bars,
+    })
+}
+
+fn kept_copy(f: &Fields<'_>) -> Result<KeptCopy, DataError> {
+    f.only(&["address", "taken_on", "digest"])?;
+    let digest = f.text("digest")?;
+    let is_digest = digest.len() == 32
+        && (digest.bytes()).all(|b| b.is_ascii_uppercase() || (b'2'..=b'7').contains(&b));
+    if !is_digest {
+        return Err(f.bad("digest", format!("\"{digest}\" is no SHA-1 in base 32")));
+    }
+    Ok(KeptCopy {
+        address: f.text("address")?.into(),
+        taken_on: day(f, "taken_on")?,
+        digest: digest.into(),
+    })
+}
+
+fn melt_index(f: &Fields<'_>) -> Result<MeltIndex, DataError> {
+    f.only(&["present", "here"])?;
+    let (present, here) = (f.above_zero("present")?, f.above_zero("here")?);
+    if present.total_cmp(&here).is_eq() {
+        return Err(f.bad("here", "it is the same, so leave it out"));
+    }
+    Ok(MeltIndex { present, here })
+}
+
+fn edition_bars(f: &Fields<'_>, file: &str) -> Result<EditionBars, DataError> {
+    let about = match f.text("of")? {
+        "records" => About::Records,
+        id => About::CatalogBars(format!("{file}/{id}")),
+    };
+    let Node::List(all) = f.node("results")? else {
+        return Err(f.bad("results", "it has to be a list"));
+    };
+    let mut results = Vec::with_capacity(all.len());
+    for (node, number) in all.iter().zip(1..) {
+        let own = Fields::of(format!("{}, results, number {number}", f.place()), node)?;
+        results.push(edition_result(&own)?);
+        own.done()?;
+    }
+    Ok(EditionBars {
+        about,
+        settings: Box::new(settings(&f.fields("print")?)?),
+        conditioning: f.known_text("conditioning")?,
+        treated: treated(f)?,
+        results,
         found: f.text("found")?.into(),
-    }))
+        note: f.known_text("note")?,
+    })
+}
+
+/// In the words of the catalog, since most of these are compared with its values
+fn edition_result(f: &Fields<'_>) -> Result<EditionResult, DataError> {
+    let kinds = [
+        ("tensile_modulus", Kind::TensileModulus),
+        ("tensile_strength", Kind::TensileStrength),
+        ("yield_strength", Kind::YieldStrength),
+        ("elongation_at_break", Kind::ElongationAtBreak),
+        ("flexural_modulus", Kind::FlexuralModulus),
+        ("flexural_strength", Kind::FlexuralStrength),
+        ("impact_strength", Kind::ImpactStrength),
+        ("impact_strength_notched", Kind::ImpactStrengthNotched),
+    ];
+    let directions = [
+        ("XY", Direction::Flat),
+        ("XZ", Direction::OnEdge),
+        ("Z", Direction::Upright),
+    ];
+    let units = [Unit::Mpa, Unit::Gpa, Unit::Percent, Unit::KilojoulesPerM2];
+    let (kind, unit) = (
+        f.word("property", &kinds)?,
+        f.word("unit", &units.map(|unit| (unit.symbol(), unit)))?,
+    );
+    if !kind.takes(unit) {
+        return Err(f.bad("unit", format!("no {kind} is in {unit}")));
+    }
+    Ok(EditionResult {
+        kind,
+        direction: f.word("direction", &directions)?,
+        unit,
+        average: f.above_zero("average")?,
+        plus_minus: match f.known("plus_minus", Fields::above_zero)? {
+            Known::Is(number) => Some(number),
+            Known::NotSaid => None,
+        },
+    })
+}
+
+/// That the maker sells `new` in the place of `old`, both by their paths in the catalog
+fn replaced(f: &Fields<'_>) -> Result<Replaced, DataError> {
+    f.only(&["old", "new", "address", "read_on", "found"])?;
+    Ok(Replaced {
+        old: f.text("old")?.into(),
+        new: f.text("new")?.into(),
+        address: f.text("address")?.into(),
+        read_on: day(f, "read_on")?,
+        found: f.text("found")?.into(),
+    })
 }
 
 fn day(f: &Fields<'_>, name: &str) -> Result<Date, DataError> {
@@ -188,12 +341,8 @@ fn record(
 ) -> Result<Record, DataError> {
     f.text("id")?;
     let measured = measured(&f.fields("measured")?, kind)?;
-    let older = older_edition(f)?;
     let made = f.known("made", |f, name| match f.text(name)? {
-        "printed" => Ok(Made::Printed(Box::new(settings(
-            &f.fields("print")?,
-            older.is_some(),
-        )?))),
+        "printed" => Ok(Made::Printed(Box::new(settings(&f.fields("print")?)?))),
         "molded" => Ok(Made::Molded),
         "strand" => Ok(Made::Strand),
         other => {
@@ -251,7 +400,6 @@ fn record(
         humidity_percent: f.known("humidity_percent", percent)?,
         found: f.text("found")?.into(),
         reading: reading(f)?,
-        older,
         note: f.known_text("note")?,
     };
     if kind == SourceKind::OwnTest && !is_printed {
@@ -312,8 +460,7 @@ fn tested(f: &Fields<'_>) -> Result<Tested, DataError> {
     })
 }
 
-/// Two heats in place of one are only for a sheet that has an older edition here
-fn settings(f: &Fields<'_>, has_older: bool) -> Result<Settings, DataError> {
+fn settings(f: &Fields<'_>) -> Result<Settings, DataError> {
     f.only(&[
         "printer",
         "nozzle_mm",
@@ -327,26 +474,6 @@ fn settings(f: &Fields<'_>, has_older: bool) -> Result<Settings, DataError> {
         "speed_mm_s",
     ])?;
     let mm = |f: &Fields<'_>, name: &str| positive(f, name, Length::mm);
-    let mut editions_differ = Vec::new();
-    let mut heat_of = |part: &'static str, name: &str| match f.node(name)? {
-        Node::Fields(_) if has_older => {
-            let both = f.fields(name)?;
-            both.only(&["present", "older"])?;
-            let (present, older) = (heat(&both, "present")?, heat(&both, "older")?);
-            if present == older {
-                return Err(f.bad(name, "both editions say the same"));
-            }
-            editions_differ.push(EditionsDiffer {
-                part,
-                present,
-                older,
-            });
-            Ok(Known::NotSaid)
-        }
-        _ => f.known(name, heat),
-    };
-    let nozzle_heat = heat_of("nozzle", "nozzle_celsius")?;
-    let bed_heat = heat_of("bed", "bed_celsius")?;
     Ok(Settings {
         printer: f.known_text("printer")?,
         nozzle: f.known("nozzle_mm", mm)?,
@@ -355,10 +482,9 @@ fn settings(f: &Fields<'_>, has_older: bool) -> Result<Settings, DataError> {
         infill_percent: f.known("infill_percent", percent)?,
         pattern: f.known_text("pattern")?,
         raster: f.known_text("raster")?,
-        nozzle_heat,
-        bed_heat,
+        nozzle_heat: f.known("nozzle_celsius", heat)?,
+        bed_heat: f.known("bed_celsius", heat)?,
         speed: f.known("speed_mm_s", Fields::above_zero)?,
-        editions_differ,
     })
 }
 

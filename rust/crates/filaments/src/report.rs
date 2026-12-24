@@ -325,6 +325,9 @@ impl fmt::Display for Report<'_> {
             enough,
         } = self;
         writeln!(f, "{}", filament.selection())?;
+        for warning in filament.profile().warnings() {
+            writeln!(f, "Warning: {warning}")?;
+        }
         if let Contents::More(more) = filament.contents() {
             let more = more.join(", ");
             writeln!(
@@ -462,6 +465,14 @@ fn write_fact(f: &mut fmt::Formatter<'_>, fact: &Fact, source: usize) -> fmt::Re
             Known::Is(means) => write!(f, " (± is the {means})")?,
             Known::NotSaid => f.write_str(" (the source does not say what ± means)")?,
         }
+    }
+    if let Some(larger) = &fact.larger {
+        write!(
+            f,
+            ", and {} in its {}, of which the larger ± counts",
+            larger.result.numbers(),
+            larger.edition
+        )?;
     }
     write!(f, ", {made}")?;
     if let Known::Is(conditioning) = &fact.conditioning {

@@ -40,5 +40,43 @@
       "found": "How to make specimens, and the drawings of the bars above it; one cell of the table names the standard for both directions",
       "note": "3 layers at the top and the bottom. The drawings show a flat and an upright bar, and no pattern of lines"
     }
+  ],
+  "editions": [
+    {
+      "id": "v5.3",
+      "age": "older",
+      "address": "https://polymaker.com/wp-content/uploads/lana-downloads/PolyLite_PLA_TDS_V5.3.pdf",
+      "kept_copy": {
+        "address": "https://web.archive.org/web/20240816002843/https://polymaker.com/wp-content/uploads/lana-downloads/PolyLite_PLA_TDS_V5.3.pdf",
+        "taken_on": "2024-08-16",
+        "digest": "HEIWTZZI75JL3AKC7NKVLKQVRX5B6KDK"
+      },
+      "revision": "V5.3",
+      "read_on": "2026-12-24",
+      "bars": [
+        {
+          "of": "bars",
+          "print": {
+            "printer": "not said", "nozzle_mm": "not said", "layer_mm": "not said", "walls": 2, "infill_percent": 100, "pattern": "not said",
+            "raster": "not said", "nozzle_celsius": 205, "bed_celsius": 40, "speed_mm_s": "not said"
+          },
+          "conditioning": "at room temperature for 24 h",
+          "treated": "no",
+          "results": [
+            {"property": "tensile_modulus", "direction": "XY", "unit": "MPa", "average": 3426.9, "plus_minus": 64.8},
+            {"property": "tensile_modulus", "direction": "Z", "unit": "MPa", "average": 3064.9, "plus_minus": 83.4},
+            {"property": "tensile_strength", "direction": "XY", "unit": "MPa", "average": 52.3, "plus_minus": 0.3},
+            {"property": "tensile_strength", "direction": "Z", "unit": "MPa", "average": 40.5, "plus_minus": 0.5},
+            {"property": "elongation_at_break", "direction": "XY", "unit": "%", "average": 6.3, "plus_minus": 0.6},
+            {"property": "elongation_at_break", "direction": "Z", "unit": "%", "average": 1.8, "plus_minus": 0.1},
+            {"property": "flexural_modulus", "direction": "XY", "unit": "MPa", "average": 3230.9, "plus_minus": 55.3},
+            {"property": "flexural_strength", "direction": "XY", "unit": "MPa", "average": 86.9, "plus_minus": 1.2},
+            {"property": "impact_strength_notched", "direction": "XY", "unit": "kJ/m2", "average": 3.3, "plus_minus": 0.2}
+          ],
+          "found": "How to make specimens: all bars rested at room temperature for 24 h before the test",
+          "note": "4 layers at the top and the bottom. It prints MPa behind the elongation of the upright bars, whose number is the one that the present edition has in %"
+        }
+      ]
+    }
   ]
 }
