@@ -60,7 +60,7 @@ def turnedPlace (radius height x y : Rat) : V3 Rat := ⟨radius * x, radius * y,
 /-- **The facets of a turned profile.** `w` is a place in the triangle of a profile side from `(r, h)` to `(s, k)`, which is turned from the direction
 `(x, y)` to `(u, v)`. It has the height of a place on that side, and is closer to the axis than that, but by no more than the step of a circle
 of that radius. The two errors are apart: the side leaves its curve in one direction, and the step in the other one. So a ball or a ring is off
-by twice the tolerance at most, and a cylinder or a cone by once -/
+by twice the tolerance at most (`round_twice`), and a cylinder or a cone by once -/
 theorem turned_facet {r h s k x y u v : Rat} {w : V3 Rat} (hw : In w) (hr : 0 ≤ r) (hs : 0 ≤ s) (e1 : x * x + y * y = 1) (e2 : u * u + v * v = 1) :
     let p := at3 (turnedPlace r h x y) (turnedPlace r h u v) (turnedPlace s k u v) w
     let radius := r + (s - r) * w.z
@@ -96,6 +96,37 @@ theorem step_is_close {half radius chord p : Rat} (hc : chord ≤ radius) (h : (
   have a := Rat.mul_le_mul_of_nonneg_right (by grind : p ≤ radius - chord) hp
   have b := Rat.mul_lt_mul_of_pos_left (by grind : p < radius - chord) (by grind : 0 < radius - chord)
   grind
+
+/-- **A round body with a curved profile is off by twice the tolerance at most.** A place of a facet has the height `z` and is `near_` from the axis,
+which `turned_facet` and `step_is_close` bring within `one` of `far`, the distance of a place on a side of the profile. That side lies within `two` of its
+curve, here at the place with the distance `radius` and the height `up`. Then the surface that the curve makes when it is turned is that near -/
+theorem round_twice {x y z near_ far radius up one two : Rat} (h0 : 0 ≤ near_) (len : near_ * near_ = x * x + y * y)
+    (step : far - near_ ≤ one) (inside : near_ ≤ far) (t0 : 0 ≤ two)
+    (side : (far - radius) * (far - radius) + (z - up) * (z - up) ≤ two * two) :
+    ∃ u v, u * u + v * v = 1 ∧ Near ⟨x, y, z⟩ (turnedPlace radius up u v) (one + two) := by
+  obtain ⟨u, v, dir, ex, ey⟩ : ∃ u v : Rat, u * u + v * v = 1 ∧ x = near_ * u ∧ y = near_ * v := by
+    rcases (by grind : near_ = 0 ∨ 0 < near_) with e | pos
+    · have a := square x; have b := square y
+      have zero {w : Rat} (h : w * w = 0) : w = 0 := by rcases Rat.mul_eq_zero.mp h with h | h <;> exact h
+      exact ⟨1, 0, by decide +kernel, by have := zero (w := x) (by grind); grind, by have := zero (w := y) (by grind); grind⟩
+    · have one : 1 / near_ * near_ = 1 := Rat.div_mul_cancel (by grind)
+      exact ⟨x * (1 / near_), y * (1 / near_), by grind, by grind, by grind⟩
+  refine ⟨u, v, dir, ?_⟩
+  have first : Near ⟨x, y, z⟩ (turnedPlace far z u v) one := by
+    refine ⟨by grind, ?_⟩
+    have e : (V3.minus ⟨x, y, z⟩ (turnedPlace far z u v)).dot (V3.minus ⟨x, y, z⟩ (turnedPlace far z u v))
+        = (far - near_) * (far - near_) * (u * u + v * v) := by
+      simp only [turnedPlace, V3.dot, V3.minus, ex, ey]; grind
+    rw [e, dir, Rat.mul_one]
+    exact square_le (by grind) step
+  have second : Near (turnedPlace far z u v) (turnedPlace radius up u v) two := by
+    refine ⟨t0, ?_⟩
+    have e : ((turnedPlace far z u v).minus (turnedPlace radius up u v)).dot ((turnedPlace far z u v).minus (turnedPlace radius up u v))
+        = (far - radius) * (far - radius) * (u * u + v * v) + (z - up) * (z - up) := by
+      simp only [turnedPlace, V3.dot, V3.minus]; grind
+    rw [e, dir, Rat.mul_one]
+    exact side
+  exact first.next second
 
 /-- **What facets leave of a gap.** Each place of a part of facets is near a place of the exact part. When the exact parts are `gap` apart, those of
 facets are so but for both errors -/

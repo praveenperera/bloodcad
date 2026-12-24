@@ -24,3 +24,11 @@ import Proofs.Spot
 import Proofs.Triangles
 import Proofs.Judge
 import Proofs.Facets
+import Proofs.Space
+import Proofs.Cells
+import Proofs.Float.Halves
+import Proofs.Float.Leftover
+import Proofs.Cells.First
+import Proofs.Cells.Fourth
+import Proofs.Cells.Second
+import Proofs.Cells.Third

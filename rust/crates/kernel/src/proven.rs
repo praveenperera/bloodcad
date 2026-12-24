@@ -231,11 +231,11 @@ fn least_distances_are_those_of_the_proofs() {
         }
         for (g, found) in examples(GAPS, "spot", 600) {
             let p = given(&g);
-            let far2 = point_triangle_gap2(p[3], [p[0], p[1], p[2]]);
-            // rounding gives a triangle without area a normal of its own
-            if fractions(&found)[0] > 0.0 || m == Affine::IDENTITY {
-                assert_far(far2, &found, "spot");
-            }
+            assert_far(
+                point_triangle_gap2(p[3], [p[0], p[1], p[2]]),
+                &found,
+                "spot",
+            );
         }
         for (g, found) in examples(GAPS, "nearest", 500) {
             let p = given(&g);

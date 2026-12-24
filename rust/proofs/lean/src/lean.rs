@@ -19,8 +19,35 @@ pub(crate) fn lake(folder: &Path, words: &[&str]) -> Result<(bool, String)> {
     )
 }
 
+/// The parts of the proofs in a folder, as an import names them
+fn parts(folder: &Path, name: &str) -> Result<Vec<String>> {
+    let mut all = Vec::new();
+    for entry in fs::read_dir(folder)? {
+        let path = entry?.path();
+        let Some(own) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let name = format!("{name}.{own}");
+        if path.is_dir() {
+            all.extend(parts(&path, &name)?);
+        } else if path.extension().is_some_and(|e| e == "lean") {
+            all.push(name);
+        }
+    }
+    Ok(all)
+}
+
 /// Checks everything that needs Lean
 pub(crate) fn check(folders: &Folders) -> Result<()> {
+    // nobody would look at a part that is not imported
+    let imports = fs::read_to_string(folders.proofs.join("Proofs.lean"))?;
+    for part in parts(&folders.proofs.join("Proofs"), "Proofs")? {
+        let line = format!("import {part}");
+        ensure!(
+            imports.lines().any(|l| l == line),
+            "`Proofs.lean` has no `{line}`"
+        );
+    }
     let (is_good, said) = lake(&folders.proofs, &["build", "Proofs", "Audit", "examples"])?;
     ensure!(is_good, "Lean finds a mistake:\n{said}");
     // the audit is a part of the build and speaks only when it runs, so that it is asked again

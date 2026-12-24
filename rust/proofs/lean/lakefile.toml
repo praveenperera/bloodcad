@@ -2,6 +2,10 @@ name = "proofs"
 defaultTargets = ["Proofs", "Audit"]
 weakLeanArgs = ["-M4096"]
 
+# `sorry` is only a warning to Lean, also in an example, which has no name to look at later
+[leanOptions]
+warningAsError = true
+
 [[lean_lib]]
 name = "Proofs"
 
