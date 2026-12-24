@@ -54,12 +54,7 @@ impl LayerPlace<'_> {
     ) -> Result<Solid, OffsetError> {
         let (side, depth) = LayerSide::of(self.distance);
         let spec = LayerSpec::new(side, depth, self.tolerance)?;
-        // a plate stands on the faces alone: other faces do not trim it
-        let skin = if what == LayerUse::Plate {
-            0.0
-        } else {
-            spec.skin
-        };
+        let skin = if what.is_alone() { 0.0 } else { spec.skin };
         let spec = LayerSpec {
             effort,
             skin,
@@ -138,9 +133,32 @@ impl Solid {
         thickness: f64,
         tolerance: Tolerance,
     ) -> Result<Self, OffsetError> {
+        self.plate(faces, thickness, tolerance, LayerUse::Plate)
+    }
+
+    /// The part of the solid that lies up to `depth` below some faces, to cut another solid with
+    ///
+    /// Unlike a plate from [`Solid::thicken`], it may come out of the solid on the other side, so
+    /// the result has to be measured
+    pub(crate) fn layer_below(
+        &self,
+        faces: &ChosenFaces,
+        depth: f64,
+        tolerance: Tolerance,
+    ) -> Result<Self, OffsetError> {
+        self.plate(faces, -depth, tolerance, LayerUse::Tool)
+    }
+
+    fn plate(
+        &self,
+        faces: &ChosenFaces,
+        thickness: f64,
+        tolerance: Tolerance,
+        what: LayerUse,
+    ) -> Result<Self, OffsetError> {
         let kept = self.marked(faces)?;
-        let made = self.layer(&kept, thickness, tolerance, LayerUse::Plate)?;
-        // the plate is a part of its own, which has none of the faces
+        let made = self.layer(&kept, thickness, tolerance, what)?;
+        // it is a part of its own, which has none of the faces
         let faces = Faces {
             names: self.faces().names_gone(),
             ..made.faces().clone()
