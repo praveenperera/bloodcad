@@ -43,7 +43,8 @@ pub struct Limits {
     /// Bytes that the process takes while the run goes on, over what it had before
     ///
     /// Lists, texts and triangles have limits of their own. This one is for everything together, as a loop can keep any number of
-    /// solids, maps and files. Another run in the same process counts as well, and where the system does not tell, there is no limit
+    /// solids, maps and files. Another run in the same process counts as well, and where the system does not tell, there is no limit.
+    /// The run looks at it between its steps, so it can stand above by what the last one makes
     pub memory: u64,
     /// Time for all of it, geometry included
     pub time: Duration,
@@ -90,31 +91,44 @@ pub struct Marks {
 /// What the process takes, looked at from time to time
 struct Memory {
     before: u64,
+    most: u64,
     next_look: Instant,
 }
 
 impl Memory {
-    /// A look takes some microseconds. In the time between two of them, a run can fill some hundred megabytes at most
-    const BETWEEN_LOOKS: Duration = Duration::from_millis(10);
+    /// A look takes some microseconds, so there is some time between two of them
+    const LONGEST: Duration = Duration::from_millis(10);
+    /// Less than this would cost more than it tells
+    const SHORTEST: Duration = Duration::from_micros(100);
+    /// Bytes in a millisecond, more than one thread can fill anew. So the steps up to the next look cannot fill what is left, other than
+    /// one that makes more by itself, or what fits in the shortest time
+    const FASTEST: u64 = 20_000_000;
 
-    fn new(now: Instant) -> Self {
+    fn new(now: Instant, most: u64) -> Self {
         Self {
             before: Self::taken(),
-            next_look: now + Self::BETWEEN_LOOKS,
+            most,
+            next_look: now + Self::until_next(most),
         }
+    }
+
+    /// How long a run may go on before the next look, with so much left
+    fn until_next(left: u64) -> Duration {
+        Duration::from_micros(left / (Self::FASTEST / 1000)).clamp(Self::SHORTEST, Self::LONGEST)
     }
 
     fn taken() -> u64 {
         memory_stats::memory_stats().map_or(0, |own| own.physical_mem as u64)
     }
 
-    /// How much came since the start, if it is time for a look
-    fn look(&mut self, now: Instant) -> Option<u64> {
+    /// Whether it is time for a look and more came since the start than the run may take
+    fn is_over(&mut self, now: Instant) -> bool {
         if now < self.next_look {
-            return None;
+            return false;
         }
-        self.next_look = now + Self::BETWEEN_LOOKS;
-        Some(Self::taken().saturating_sub(self.before))
+        let taken = Self::taken().saturating_sub(self.before);
+        self.next_look = now + Self::until_next(self.most.saturating_sub(taken));
+        taken > self.most
     }
 }
 
@@ -132,7 +146,7 @@ impl Machine {
             limits,
             left: limits,
             end: now + limits.time,
-            memory: Memory::new(now),
+            memory: Memory::new(now, limits.memory),
         }
     }
 
@@ -220,11 +234,7 @@ impl Machine {
                     .hint("make the ranges of the loops around this place smaller"),
             );
         }
-        if self
-            .memory
-            .look(now)
-            .is_some_and(|taken| taken > self.limits.memory)
-        {
+        if self.memory.is_over(now) {
             let message = format!(
                 "the model takes more than {} MB of memory",
                 self.limits.memory / 1_000_000

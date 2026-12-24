@@ -12,6 +12,9 @@ use memory_stats::memory_stats;
 
 const LIMIT: u64 = 300_000_000;
 
+/// What a run can take above its limit by copies of some megabytes, on every system
+const ABOVE: u64 = 30_000_000;
+
 fn taken() -> u64 {
     memory_stats().expect("this system tells").physical_mem as u64
 }
@@ -86,5 +89,6 @@ fn copies_of_a_large_value_stay_in_the_memory_of_a_run() {
             "the model takes more than 300 MB of memory"
         )
     );
-    assert!(highest > LIMIT && highest < LIMIT + 60_000_000, "{highest}");
+    // each copy has about 2 MB, and the looks come closer together near the limit, so the time between two of them holds no more than a few
+    assert!(highest > LIMIT && highest < LIMIT + ABOVE, "{highest}");
 }

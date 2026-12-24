@@ -573,7 +573,8 @@ Ends and patterns
 A run has a budget of steps, list elements, text length, triangles, memory and time. A model that needs more stops with the code of the limit, such as
 `too_many_steps`, `list_too_long` or `text_too_long`. There are 2,000,000 steps. Each round of a loop and each call takes one, also a call of
 a function of the model. So a value that is the same in every round is worked out once, in a `let` above the loop. A second name for a large value,
-or a list that holds it 300 times, takes no more memory than the value itself. A type holds at most 100 values, counted all the way down, at most 32 levels deep. A tuple, a record
+or a list that holds it 300 times, takes no more memory than the value itself. The memory is looked at between the steps, so a run can stand
+above its limit by what its last step makes. A type holds at most 100 values, counted all the way down, at most 32 levels deep. A tuple, a record
 and a list count as one more than what they hold, an enum as one more than
 its largest case holds. Functions call each other at most 50 deep, and brackets, blocks and calls lie in each other about 80 deep,
 where a block counts twice. A `match` is refused when its cases are too many to look through. The clock, the network
