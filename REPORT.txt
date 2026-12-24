@@ -1,0 +1,147 @@
+REPORT: the pages for people who make parts, in rust/docs
+=========================================================
+
+SHA to merge: 3d02949a41d5baddc019a598edbfe64dfbf5b3b6 (branch cloud/guide, the commit below this one)
+
+1. WHAT MADE A SIMPLE PART HARD TO WRITE
+----------------------------------------
+The most important first. Each program is the body of `fn build`, with
+    let a = box(width, depth: 30mm, height: 5mm, center: (0mm, 0mm, 2.5mm))?
+in front and `design(parts: [part("p", b)?])` behind. All answers were run.
+
+ 1. A warning looks like success. `holds overhang:p: 1529 mm2 (should be at most 1mm2) warning: ..` starts with
+    "holds", stands among 10 to 25 other "holds" lines, and the run ends with "ok" and exit code 0. Nothing counts or
+    repeats the warnings at the end. `check --json` has them only as "warning:" at the start of a text, although the
+    answer has a field for it (crates/bloodcad/src/report.rs:192, written to report.json, left out by
+    crates/cli/src/show.rs). While I wrote the recipes I missed several this way myself.
+    Wish: a line `warns ..`, "ok, with 2 warnings", and `is_warning` in --json.
+
+ 2. A cutter that misses says nothing, nor one that leaves a skin of 0.1 mm:
+        let b = a.cut(a.moved((90mm, 0mm, 0mm))?)?
+        let b = a.cut(cylinder(radius: 4mm, height: 4.9mm, at: (0mm, 0mm, 0mm))?)?
+    Both end with "ok". The first is always a mistake. The second is the usual one of beginners.
+
+ 3. `drill` the wrong way goes through in silence:
+        let b = a.drill(at: (0mm, 0mm, 5mm), way: Z, radius: 2mm)?
+    The mouth is at the top and the way leads out of the part, and the hole is there all the same, as it has no depth.
+    With `depth: 3mm` the same line is refused with a good hint ("let the drill move the other way").
+
+ 4. A shape that is changed in a loop only by `let` stays as it was:
+        let b = a
+        for x in [-9mm, 9mm] { let b = b.drill(at: (x, 0mm, 5mm), way: -Z, radius: 2mm)? }
+    There is a warning (unused_binding), but the files are written, without the holes.
+
+ 5. `for x in xs with b { .. }` gives "expected `=` and its start, found `{`", without a hint. The answer is
+    `with b = b {`. (crates/lang/src/parser.rs:1725)
+
+ 6. The last line `part("p", a)?` in place of a design: "the value of the function is a Design, and this is a Part",
+    without a hint. `design(parts: [ .. ])` around it is nearly always meant.
+
+ 7. `rectangle(width, depth: 20mm)`: a flat drawing has width and height, a box width, depth and height, so the same
+    edge of a part changes its name. The hint only lists the names that are left.
+
+ 8. `box`, `cylinder` and `cone` always need a place, also at the origin. Most lines of a first model are longer by
+    `, at: (0mm, 0mm, 0mm)`.
+
+ 9. `a.shell(open: faces().facing(Z), wall: 20mm)?` says "use a smaller size" and not which one fits
+    (crates/bloodcad/src/shell.rs:222). `fillet` names it: "found: 16mm, expected: 15mm".
+
+10. `a.fillet(a.edges(edges().along(Z)), radius: 2mm)?` says that it found Result<List<Edge>> and expected EdgeChoice,
+    without the hint to leave out `a.edges( )`.
+
+11. The hint of a requirement that fails repeats its whole text: "change the model so that bed:p holds: over the edge.
+    The part is .." (crates/cli/src/show.rs:518). It should say what to change, or nothing.
+
+12. `most_reach` does not work for the thread of a bolt that prints on its head. The first flank above the head is
+    measured from the outside of the hexagon, so it reaches 8.9 mm where it hangs out about 1 mm:
+        let rod = threaded_rod(diameter: 12mm, pitch: 1.75mm, length: 20mm, clearance: 0.4mm)?
+        let b = regular(sides: 6, across: 19mm)?.extrude(7mm)?.join(rod.moved((0mm, 0mm, 6mm))?)?
+        design(parts: [part("p", b, most_reach: 1.5mm)?])
+    The recipe takes `most_overhang: 22mm * length` instead, which is hard to explain. A nut has no such trouble.
+
+13. `threaded_rod(clearance: 0.4mm)` is the room between the crests. Between the flanks, 0.179 mm are left, which is
+    what `clearance` measures. So `printer.gap(fit)` cannot be given to a thread, and the recipe checks half of it.
+
+14. `bloodcad calls` finds words in names and not in texts or tasks. `bloodcad calls "snap fit"` finds nothing, and
+    `calls hinge` neither. A model that wants a clip has to know that there is none.
+
+15. The warning about closed hollows cannot be answered in the model, as an overhang can with `most_overhang`. The
+    recipe with a lattice inside always ends with a warning.
+
+What worked well: `cylinder(diameter: ..)`, `depth: 30`, PI, closures and sizes out of range all give a hint that can be
+copied as it stands.
+
+2. WHAT WAS WRITTEN
+-------------------
+rust/docs/quick.md     from docs/quick.md. One whole model, what its lines do, its answer, traps, 42 calls. 222 lines
+rust/docs/recipes.md   from docs/recipes.md and docs/topics.md. 35 programs with one sentence each
+rust/docs/start.md     from docs/start.md, docs/printers.md, docs/printing.md and docs/orcaslicer.md
+rust/docs/agents.md    from docs/agents.md and docs/working.md
+rust/docs/limits.md    from docs/limits.md and the end of docs/recipes.md
+rust/README.md         the table names the five pages
+rust/crates/cli/tests/pages.rs   the tests of the pages. No other code was changed
+
+3. LEFT OUT, SINCE THE LANGUAGE DOES NOT HAVE IT
+------------------------------------------------
+Joints that were calls in Blood: hinges (with a pin, printed in place, flat), clips and snap rings, sliding dovetails,
+bolt latches, ball joints, bayonets, lids with a ready thread, pockets for inserts and nuts, seats for bearings. Where a
+simple form can be drawn, a recipe does so: hinge with a loose pin, clip, dovetail, screw lid, pockets for a nut and a
+magnet.
+Movements: `movement`, `play`, parts that print linked, settling of loose parts.
+Tests inside of a model, `check facts`, `measure`, the thinnest wall of a part, a finer tolerance.
+`new`, `guide`, `ready`, `calibrate`, a printer.json that is found by itself. try/command has some of them: when it is
+merged, start.md and agents.md should name them. The calibration plate is a program of its own today, and start.md runs
+that.
+
+4. DECISIONS
+------------
+- The tests are in the crate `cli`, not beside those of language.md: they run each command as it is typed, through the
+  real program. Each program has to be formatted, to hold at its default sizes and at both ends of each range (or to
+  refuse them by its own `ensure`), and to print no warning that the page does not show. Answers on a page are compared
+  line by line, `..` marks what is left out. Calls, links and the numbers in tables are compared too
+- start.md had a small gauge of its own. printers.md and the calibration plate came with the last merge, so the page
+  now takes that plate and sends the reader to printers.md for how to read it
+- Commands that no test runs: `git clone`, `cd`, `cargo install --locked --path crates/cli`. I ran the last one once by
+  hand, on Linux, into another folder: it works. A release build took 6 min 23 s on 4 cores. The page says that only
+  Linux is tested, as the workflow has no other system. `cargo run .. --bin calibration ..` I ran by hand too (3 min
+  8 s with the build), and a test makes the same plate through the library
+- The steps in the window of OrcaSlicer (open, Reload All, names of its corrections) are from docs/orcaslicer.md and
+  docs/printers.md. I have no OrcaSlicer here
+- The table "Does it need supports?" is from Blood and says itself that these are common rules, not tests
+- recipes.md gives no numbers of time, as I measured none
+- The PORTED pages stay as they are, as they list code and no code was ported
+
+5. FAULTS FOUND
+---------------
+- docs/recipes.md and docs/limits.md (Blood) say that `check` warns about ledges up to 1 mm, bridges up to 20 mm and
+  holes up to 8 mm, although they print. The Rust check accepts them by itself (crates/kernel/src/printing/unaided.rs).
+  limits.md says what the Rust one does, and a test has a part on both sides of each number: bridge 20 / 20.1 mm, ledge
+  0.6 / 0.62 mm, short ledge 1 / 1.02 mm and 10 / 10.1 mm long, hole 8.5 / 9 mm, round on the bed 2 / 3 mm
+- crates/kernel/src/printing/unaided.rs: the text of `overhang_in_need` says holes "up to 8 mm wide", the constant is
+  8.5 mm, and a hole of 8.6 mm passes as well, because of its facets. Harmless, the page says "about 8.5 mm"
+- A part has to lie along the sides of the bed: a bar of 340 mm is refused on a bed of 256 mm, whose diagonal is
+  362 mm. The message says so, and limits.md too
+
+6. WHAT WAS RUN
+---------------
+From rust/, with base/lang 9067fe7b and the master of that hour merged, which is commit c90a57ac:
+- `cargo fmt --check`: clean
+- `cargo clippy --locked --workspace --all-targets -- -D warnings`: clean
+- `cargo test --locked --no-fail-fast -p bloodcad-lang -p bloodcad-cli`: 282 passed, 1 FAILED, 0 ignored
+The one that fails is the_formatter_replaces_a_file_whole_or_not_at_all in crates/cli/tests/command.rs. It needs a folder
+that cannot be written to, and I ran as root, who can write everywhere. As another user the same test passes.
+
+One commit came after that, which changes only start.md, README.md and pages.rs. On the SHA above: `cargo fmt --check` and
+clippy of the crate cli are clean, and the 13 tests of the pages pass (13 passed, 0 failed, 0 ignored).
+
+7. WHAT WAS NOT RUN
+-------------------
+- The tests of the other crates, as nothing in them was changed here
+- The checks on GitHub: since ede8d11e the workflow only runs on master and for pull requests, not for cloud/*-ready
+- OrcaSlicer, and a printer. The recipes were looked at as pictures, all of them once
+
+8. STILL OPEN
+-------------
+- Somebody has to print the calibration plate, and to try the steps in OrcaSlicer
+- When joints, movements, `new`, `guide` or `calibrate` arrive, add them to recipes.md, start.md and agents.md, and take
+  them out of "What the program cannot do" in limits.md. A page that is embedded by `guide` can be one of these
