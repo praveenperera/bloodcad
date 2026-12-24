@@ -56,6 +56,32 @@ impl Digested for Sides {
     }
 }
 
+/// How a part rests on another one
+///
+/// ```
+/// use bloodcad::{Direction, RestOptions};
+///
+/// // a shelf that hangs on its bracket by a hook leans on it to the side too
+/// let aside = RestOptions { down: Direction::X, ..RestOptions::default() };
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RestOptions {
+    /// The way its weight pulls it in the finished object. Straight down unless you say otherwise
+    pub down: Direction,
+    /// How far it may still go that way before it meets the other one, 0 or more. It is measured to
+    /// 0.001 mm, and is 0.05 mm unless you say otherwise
+    pub within: Length,
+}
+
+impl Default for RestOptions {
+    fn default() -> Self {
+        Self {
+            down: -Direction::Z,
+            within: Length::mm(0.05),
+        }
+    }
+}
+
 /// How two parts of the finished object meet
 ///
 /// Contact, clearance and press fit are separate, so a gap of zero is never a kind of clearance
@@ -84,7 +110,7 @@ pub(crate) enum FitRule {
         within: Clearance,
         in_round_hole: bool,
     },
-    RestsOn,
+    RestsOn(RestOptions),
 }
 
 impl Digested for PartFit {
@@ -129,7 +155,12 @@ impl Digested for FitRule {
                 d.text("press by");
                 d.all(&[&overlap.get(), &within.gap(), in_round_hole]);
             }
-            Self::RestsOn => d.text("rests on"),
+            // straight down has the digest that it had before there were other ways
+            Self::RestsOn(options) if *options == RestOptions::default() => d.text("rests on"),
+            Self::RestsOn(RestOptions { down, within }) => {
+                d.text("rests on, towards");
+                d.all(&[down, within]);
+            }
         }
     }
 }
@@ -300,7 +331,7 @@ impl PartFit {
                     within: within.gap().in_mm(),
                 }))
             }
-            FitRule::Press | FitRule::RestsOn => Ok(None),
+            FitRule::Press | FitRule::RestsOn(_) => Ok(None),
         }
     }
 
@@ -390,7 +421,27 @@ impl PartFit {
 
     /// The first part lies on the second one, or a body of a part that prints in place on another one
     pub fn rests_on(upper: impl Into<FitSide>, lower: impl Into<FitSide>) -> Result<Self> {
-        Self::between(upper.into(), lower.into(), FitRule::RestsOn)
+        Self::rests_on_with(upper, lower, RestOptions::default())
+    }
+
+    /// The same with another way that its weight pulls it, or another limit for how far it may still
+    /// go
+    pub fn rests_on_with(
+        upper: impl Into<FitSide>,
+        lower: impl Into<FitSide>,
+        options: RestOptions,
+    ) -> Result<Self> {
+        // without a negative zero, which would be another digest for the same wish
+        let within = Length::mm(options.within.in_mm() + 0.0);
+        let rule = FitRule::RestsOn(RestOptions { within, ..options });
+        let fit = Self::between(upper.into(), lower.into(), rule)?;
+        if (0.0..=REACH).contains(&within.in_mm()) {
+            return Ok(fit);
+        }
+        let reason = "how far it may still go down is 0 or more, and in reach";
+        let fault = Fault::new(FaultCode::OutOfRange, "rests on", reason);
+        let limit = if within.in_mm() > REACH { REACH } else { 0.0 };
+        Err(fit.names(fault.measured(within, Length::mm(limit))))
     }
 
     /// The same, with the second part moved before the gap is measured
@@ -412,7 +463,7 @@ impl PartFit {
     pub fn within(mut self, most: Clearance) -> Result<Self> {
         match &mut self.rule {
             FitRule::Clearance { within, .. } | FitRule::PressBy { within, .. } => *within = most,
-            FitRule::Press | FitRule::RestsOn => return Err(self.only_with_number("within")),
+            FitRule::Press | FitRule::RestsOn(_) => return Err(self.only_with_number("within")),
         }
         self.leaves_room()?.leaves_overlap()
     }
@@ -427,7 +478,7 @@ impl PartFit {
                 *in_round_hole = true;
                 Ok(self)
             }
-            FitRule::Press | FitRule::RestsOn => Err(self.only_with_number("in_round_hole")),
+            FitRule::Press | FitRule::RestsOn(_) => Err(self.only_with_number("in_round_hole")),
         }
     }
 

@@ -415,6 +415,8 @@ A design also has to name how its parts meet, and `check` measures that in the f
 - The closest place cannot tell whether the lid sits in the middle. `around: Z` also measures the way that it has to each of the four sides, and
   `along: X` both ways along a direction. Every side has to keep the gap, and one without a wall to meet fails. On a slanted wall that way is longer
   than the gap, and it may be told longer by what it takes the two to get 0.02 mm deep into each other
+- `lid.rests_on(cup)?` asks that the lid lies on the box, which no gap can tell. It may fall by 0.05 mm until the two meet, or by what `within`
+  says. A shelf that hangs on a hook leans on its bracket to the side too: `shelf.rests_on(bracket, down: X)?`
 - `block.press(pin)?` is for parts that go together with force. They overlap by what the printer needs, or by what `overlap: 0.05mm` says, and may
   be off by `within`, 0.02 mm unless you say otherwise. In a `round_hole: true`, it is the overlap after the hole has printed too small
 - A part that prints in place, such as a hinge, has several bodies. `hinge.body_at((-20mm, 0mm, 2mm))?` names the one that has this point in it, and

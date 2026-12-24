@@ -1,9 +1,10 @@
 //! Lids with ribs in boxes with ribs, all turned somehow. How far one goes to each side is measured
-//! again from the sides of the boxes that they are made of, with nothing of the engine
+//! again from the sides of the boxes that they are made of, with nothing of the engine. How far a lid
+//! falls until it rests on its box is measured in the same way
 
 use bloodcad::{
     Answer, Clearance, Design, Direction, Exceptions, Limits, Move, Part, PartFit, Point3, Printer,
-    Sides, Solid, Subject, Verdict, degrees, mm,
+    RestOptions, Sides, Solid, Subject, Verdict, degrees, mm,
 };
 use bloodcad_kernel::{Affine, V3, v3};
 use bloodcad_stress::dice::Dice;
@@ -14,6 +15,9 @@ const BALL: f64 = 0.01;
 
 /// How far a gap may be off, in mm. Half of it is lost when it is rounded to 0.001 mm
 const ERROR: f64 = 2e-3;
+
+/// How much farther a part may go into a corner than to where the ball fits, as a share of that way
+const CORNER: f64 = 0.2;
 
 /// Angles around x, y and z, and then a move
 #[derive(Clone, Copy, Debug)]
@@ -187,7 +191,8 @@ struct Meeting {
     from: f64,
     /// When a ball as large as the one that stops a part fits into both, if it ever does
     stops: Option<f64>,
-    /// The largest ball on the whole way
+    /// The largest ball at the first touch, and on the whole way
+    at_first: f64,
     deepest: f64,
     /// Whether the ball grows evenly from the first touch until it stops the part. It does not where
     /// a flat side glides along an edge before it goes in
@@ -229,6 +234,7 @@ impl Meeting {
         Some(Self {
             from,
             stops,
+            at_first: radius(from),
             deepest,
             is_even: halfway.is_some_and(|r| r > 0.49 * BALL && r < 0.51 * BALL),
         })
@@ -372,6 +378,80 @@ impl Case {
         Part::new(name, &self.whole.put(&Solid::join_all(&solids?)?)?)
     }
 
+    /// The answer for a lid that falls along the axis from where it was pulled to
+    fn rest(&self) -> bloodcad::Result<Option<Answer>> {
+        let tray = self.part("tray", &self.tray)?;
+        let lid = self.part("lid", &self.lid)?;
+        let lid = lid.with_place(Move::shift(point(self.pull)))?;
+        let options = RestOptions {
+            down: Direction::toward(point(self.axis))?,
+            within: mm(self.wanted),
+        };
+        let fit = PartFit::rests_on_with(&lid, &tray, options)?;
+        let printer = Printer::unmeasured();
+        let design = Design::new(&printer, vec![tray, lid], vec![fit], vec![])?;
+        let answers = match design.verify(&Exceptions::none()) {
+            Ok(verified) => verified.report().answers.clone(),
+            Err(refused) => refused.report.answers,
+        };
+        Ok(answers.into_iter().find(|a| a.subject == Subject::RestsOn))
+    }
+
+    /// The boxes of the tray and of the lid, which is pulled off, in the finished object
+    fn blocks(&self) -> [Vec<Block>; 2] {
+        let map = self.whole.map();
+        let tray = self.tray.iter().map(|&b| Block::of(b, map));
+        let lid = self.lid.iter().map(|&b| Block::of(b, map).moved(self.pull));
+        [tray.collect(), lid.collect()]
+    }
+
+    fn judge_rest(&self) -> Told {
+        let mut told = Told::default();
+        let Ok(Some(answer)) = self.rest() else {
+            told.refused += 1;
+            return told;
+        };
+        let [tray, lid] = self.blocks();
+        let Way {
+            is_shared,
+            first,
+            sure,
+        } = Way::of(&lid, &tray, self.axis);
+        if answer.verdict == Verdict::NotClear {
+            assert_eq!(answer.measured, None, "{answer}");
+            told.refused += 1;
+            return told;
+        }
+        let is_good = answer.verdict == Verdict::Holds;
+        if is_shared {
+            // a depth close to the one that stops a part may count as either, as the ball is looked
+            // for in some places only, and no two parts may share so much anyway
+            if sure.is_some_and(|m| m.at_first > 1.5 * BALL) {
+                assert_eq!(answer.measured.map(|q| q.value), Some(0.0), "{answer}");
+            }
+            told.shared += 1;
+            return told;
+        }
+        let Some(gone) = answer.measured.map(|q| q.value) else {
+            assert!(sure.is_none() && !is_good, "{answer} but {sure:?}");
+            told.free += 1;
+            return told;
+        };
+        let from = first.unwrap_or_else(|| panic!("{answer} but nothing is there"));
+        assert!(gone >= from - ERROR, "{answer} but {from}");
+        if let Some(meeting) = sure {
+            let stop = meeting.stops.unwrap_or(f64::INFINITY);
+            // in a corner the ball that stops a part is found 17 percent too small, so the part goes
+            // a little too far there. That may fail a part that rests, and passes none that falls
+            let latest = stop + (stop - meeting.from) * CORNER;
+            assert!(gone <= latest + ERROR, "{answer} but {meeting:?}");
+        }
+        assert_eq!(is_good, gone <= self.wanted, "{answer}");
+        told.met += 1;
+        told.passed += usize::from(is_good);
+        told
+    }
+
     /// The answer for the closest place, and then one for each side
     fn answers(&self) -> bloodcad::Result<Vec<Answer>> {
         let tray = self.part("tray", &self.tray)?;
@@ -409,14 +489,57 @@ impl Case {
         let (closest, sides) = answers.split_first().expect("it has the closest place");
         assert_eq!(closest.subject, Subject::Clearance);
         assert_eq!(sides.len(), ways.len());
-        let map = self.whole.map();
-        let tray: Vec<Block> = self.tray.iter().map(|&b| Block::of(b, map)).collect();
-        let lid = self.lid.iter().map(|&b| Block::of(b, map).moved(self.pull));
-        let lid: Vec<Block> = lid.collect();
+        let [tray, lid] = self.blocks();
         for (answer, way) in sides.iter().zip(ways) {
             judge_side(closest, answer, &lid, &tray, way, &mut told);
         }
         told
+    }
+}
+
+/// What a lid meets on its way
+struct Way {
+    /// Whether they share something before it moves
+    is_shared: bool,
+    /// The first touch of blocks that get deep enough into each other to count
+    first: Option<f64>,
+    /// The meeting that stops it first
+    sure: Option<Meeting>,
+}
+
+impl Way {
+    fn of(lid: &[Block], tray: &[Block], way: V3) -> Self {
+        let mut starts: Vec<(f64, &Block, &Block)> = lid
+            .iter()
+            .flat_map(|goes| tray.iter().map(move |stands| (goes, stands)))
+            .filter_map(|(goes, stands)| {
+                Some((meets(goes, stands, way)?[0].max(0.0), goes, stands))
+            })
+            .collect();
+        starts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut all = Self {
+            is_shared: starts.first().is_some_and(|(from, ..)| *from == 0.0),
+            first: None,
+            sure: None,
+        };
+        // the slow measure is only needed up to the first that stops the part for sure
+        for &(from, goes, stands) in &starts {
+            let best = all.sure.and_then(|m| m.stops).unwrap_or(f64::INFINITY);
+            if best <= from {
+                break;
+            }
+            let Some(meeting) = Meeting::of(goes, stands, way) else {
+                continue;
+            };
+            // two blocks of one part can share the ball between them, so half of it may count
+            if meeting.deepest > BALL / 2.0 {
+                all.first = Some(all.first.map_or(from, |f| f.min(from)));
+            }
+            if meeting.stops.is_some_and(|stop| stop < best) {
+                all.sure = Some(meeting);
+            }
+        }
+        all
     }
 }
 
@@ -428,36 +551,16 @@ fn judge_side(
     way: V3,
     told: &mut Told,
 ) {
-    let mut starts: Vec<(f64, &Block, &Block)> = lid
-        .iter()
-        .flat_map(|goes| tray.iter().map(move |stands| (goes, stands)))
-        .filter_map(|(goes, stands)| Some((meets(goes, stands, way)?[0].max(0.0), goes, stands)))
-        .collect();
-    starts.sort_by(|a, b| a.0.total_cmp(&b.0));
-    if starts.first().is_some_and(|(from, ..)| *from == 0.0) {
+    let Way {
+        is_shared,
+        first,
+        sure,
+    } = Way::of(lid, tray, way);
+    if is_shared {
         // they share something before they move, so there is no gap whatever the sides are
         assert_eq!(closest.verdict, Verdict::Fails, "{closest}");
         told.shared += 1;
         return;
-    }
-    // the slow measure is only needed up to the first that stops the part for sure
-    let mut first: Option<f64> = None;
-    let mut sure: Option<Meeting> = None;
-    for &(from, goes, stands) in &starts {
-        if sure.is_some_and(|m| m.stops.is_some_and(|stop| stop <= from)) {
-            break;
-        }
-        let Some(meeting) = Meeting::of(goes, stands, way) else {
-            continue;
-        };
-        // two blocks of one part can share the ball between them, so half of it may count
-        if meeting.deepest > BALL / 2.0 {
-            first = Some(first.map_or(from, |f| f.min(from)));
-        }
-        let best = sure.and_then(|m| m.stops).unwrap_or(f64::INFINITY);
-        if meeting.stops.is_some_and(|stop| stop < best) {
-            sure = Some(meeting);
-        }
     }
     let gap = answer.measured.map(|q| q.value);
     let Some(Limits::Between(least, most)) = answer.limits else {
@@ -500,13 +603,13 @@ fn judge_side(
     told.passed += usize::from(is_good);
 }
 
-#[test]
-fn a_lid_goes_to_each_side_as_far_as_the_boxes_that_it_is_made_of() {
-    let sum = (0..300)
+/// What came of so many cases
+fn sum(count: u64, judge: impl Fn(&Case) -> Told + Sync + std::panic::RefUnwindSafe) -> Told {
+    (0..count)
         .into_par_iter()
         .map(|seed| {
             let case = Case::new(seed);
-            std::panic::catch_unwind(|| case.judge()).unwrap_or_else(|_| panic!("seed {seed}"))
+            std::panic::catch_unwind(|| judge(&case)).unwrap_or_else(|_| panic!("seed {seed}"))
         })
         .reduce(Told::default, |a, b| Told {
             refused: a.refused + b.refused,
@@ -516,7 +619,11 @@ fn a_lid_goes_to_each_side_as_far_as_the_boxes_that_it_is_made_of() {
             exact: a.exact + b.exact,
             passed: a.passed + b.passed,
             free: a.free + b.free,
-        });
+        })
+}
+
+#[test]
+fn a_lid_goes_to_each_side_as_far_as_the_boxes_that_it_is_made_of() {
     let Told {
         refused,
         shared,
@@ -525,9 +632,25 @@ fn a_lid_goes_to_each_side_as_far_as_the_boxes_that_it_is_made_of() {
         exact,
         passed,
         free,
-    } = sum;
+    } = sum(300, Case::judge);
     assert!(
         refused <= 4 && met > 600 && exact > even * 9 / 10 && passed > 70 && free > 70,
         "{refused} refused, {shared} shared, {met} met, {even} even, {exact} exact, {passed} passed, {free} free"
+    );
+}
+
+#[test]
+fn a_lid_falls_as_far_as_the_boxes_that_it_is_made_of() {
+    let Told {
+        refused,
+        shared,
+        met,
+        passed,
+        free,
+        ..
+    } = sum(300, Case::judge_rest);
+    assert!(
+        refused <= 4 && met > 130 && passed > 70 && free > 60,
+        "{refused} refused, {shared} shared, {met} met, {passed} passed, {free} free"
     );
 }

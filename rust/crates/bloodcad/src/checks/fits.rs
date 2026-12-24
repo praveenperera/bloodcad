@@ -2,11 +2,10 @@
 
 mod bodies;
 mod pressed;
+mod rest;
 mod sides;
 
-use bloodcad_kernel::{
-    Affine, Direction, ORIGIN, ShapeError, Slide, SlideError, Solid, V3, in_parallel,
-};
+use bloodcad_kernel::{Affine, ORIGIN, ShapeError, Solid, V3, in_parallel};
 use bloodcad_units::Volume;
 
 use self::bodies::Both;
@@ -18,10 +17,7 @@ use crate::name::Name;
 use crate::printer::{Fit, Gap, Printer};
 use crate::report::{Answer, Limits, Subject, Verdict};
 use crate::require::{FitRule, GAP_WITHIN, PartFit, SLIDE_ERROR};
-use crate::text::{place_text, plain, point_text, settled, tidy};
-
-/// How far a part may still go down before it meets the one that it rests on, in mm
-const REST_WITHIN: f64 = 0.05;
+use crate::text::{plain, point_text, tidy};
 
 /// A gap that the design asked for, for a printer
 struct Wanted {
@@ -70,7 +66,7 @@ impl Wanted {
                 })
             }
             (FitRule::PressBy { .. }, Some(limits)) => Some(Self::overlap(limits)),
-            (FitRule::Clearance { .. } | FitRule::PressBy { .. } | FitRule::RestsOn, _) => None,
+            (FitRule::Clearance { .. } | FitRule::PressBy { .. } | FitRule::RestsOn(_), _) => None,
         })
     }
 
@@ -169,7 +165,7 @@ pub(super) fn check<'a>(
     answers.extend(in_parallel(&fits, |fit| {
         let parts = fit.parts();
         let subject = match fit.rule {
-            FitRule::RestsOn => Subject::RestsOn,
+            FitRule::RestsOn(_) => Subject::RestsOn,
             FitRule::Clearance { .. } | FitRule::Press | FitRule::PressBy { .. } => {
                 Subject::Clearance
             }
@@ -179,12 +175,16 @@ pub(super) fn check<'a>(
             Err(answer) => return *answer,
         };
         let [a, b] = both.solids();
+        if let FitRule::RestsOn(options) = fit.rule {
+            let rests = rest::check(&both, options);
+            return both.told(rests.unwrap_or_else(|e| cannot_compare(subject, parts, e)));
+        }
         let found = match Wanted::of(fit, printer) {
             Ok(Some(wanted)) if matches!(fit.rule, FitRule::PressBy { .. }) => {
                 wanted.measure_overlap(parts, a, b)
             }
             Ok(Some(wanted)) => wanted.measure(parts, a, b),
-            Ok(None) => check_rest(parts, a, b),
+            Ok(None) => Ok(unclear(subject, &parts, "it asks for no gap".into())),
             Err(fault) => {
                 return super::about(
                     Answer::new(subject, Verdict::Fails, fault.reason.clone()),
@@ -253,52 +253,4 @@ fn too_deep(found: &Relation, wanted: &Wanted, parts: [&Name; 2]) -> Option<Answ
 /// before it happens, and nothing should fail over that
 fn slid(travel: f64) -> f64 {
     tidy((travel / SLIDE_ERROR).round() * SLIDE_ERROR)
-}
-
-/// Whether a part lies on another one: it goes down until the two meet, which has to happen at once
-fn check_rest(
-    parts: [&Name; 2],
-    upper: &Solid,
-    lower: &Solid,
-) -> std::result::Result<Answer, ShapeError> {
-    let below = parts[1];
-    let (outcome, gone, place, text) = match upper.slide_to(lower, Direction::Z.reversed()) {
-        Ok(Slide::Stops { travel, place }) => {
-            let gone = slid(travel);
-            let (outcome, help) = if gone <= REST_WITHIN {
-                (Outcome::Passed, "")
-            } else {
-                (
-                    Outcome::Failed,
-                    ". That much air is between them, so the part would drop. Move it, or make one of them longer",
-                )
-            };
-            let at = place_text(place);
-            let text = format!(" until the two meet at {at}{help}");
-            (outcome, Some(gone), Some(place), text)
-        }
-        Ok(Slide::Free { .. }) => {
-            let text =
-                format!(", it meets no more than 0.02 mm of {below}, so nothing holds it there");
-            (Outcome::Failed, None, None, text)
-        }
-        Err(SlideError::Shape(e)) => return Err(e),
-        Err(e) => {
-            let why = match e {
-                SlideError::Unproven { from } => format!(
-                    "nothing is proven from {} mm on, as it stays too close to {below} for too long. Leave a wider gap between them",
-                    plain(settled(from))
-                ),
-                e => e.to_string(),
-            };
-            let text = format!("towards -z, {why}");
-            return Ok(unclear(Subject::RestsOn, &parts, text));
-        }
-    };
-    Ok(Answer {
-        measured: gone.map(mm),
-        limits: Some(Limits::AtMost(mm(REST_WITHIN))),
-        place: place.map(Into::into),
-        ..outcome.answer(Subject::RestsOn, &parts, format!("towards -z{text}"))
-    })
 }

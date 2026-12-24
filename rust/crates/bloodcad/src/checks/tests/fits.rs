@@ -10,7 +10,7 @@ use super::super::Outcome::{Failed, Passed};
 use super::super::relation::Relation;
 use super::*;
 use crate::require::FitRule;
-use crate::{Fit, FitSide, Sides};
+use crate::{Fit, FitSide, RestOptions, Sides};
 
 /// A block and a second one beside it. Below zero, they overlap
 fn pair(gap: f64) -> [Part; 2] {
@@ -468,6 +468,78 @@ fn a_thin_sheet_holds_a_part_unless_it_is_as_thin_as_what_play_lets_pass() {
     }
 }
 
+#[test]
+fn a_part_may_rest_on_another_one_to_the_side_and_less_closely() {
+    let parts = covered(0.0);
+    let ask = |down: crate::Direction, within: f64| {
+        let within = mm(within);
+        let fit = PartFit::rests_on_with(&parts[1], &parts[0], RestOptions { down, within });
+        let all = answers_with(&Printer::unmeasured(), parts.to_vec(), vec![fit.unwrap()]);
+        of(Subject::RestsOn, all).remove(0)
+    };
+    // the wall of the box is 0.2 mm from the lip of the lid
+    let to_the_right = crate::Direction::X;
+    let told = ask(to_the_right, 0.25).to_string();
+    let line =
+        "rests-on:lid+box: 0.2mm (should be at most 0.25mm) towards +x until the two meet at (";
+    assert!(
+        told.starts_with(line) && !told.contains("would drop"),
+        "{told}"
+    );
+    let told = ask(to_the_right, 0.05);
+    assert_is(&told, Subject::RestsOn, Failed, 0.2);
+    assert_says(&told, "so the part would drop");
+    assert_eq!(told.place.unwrap().x.in_mm().round(), 38.0);
+    // up to the limit, and not behind it
+    assert_eq!(outcome(&ask(to_the_right, 0.2)), Some(Passed));
+    assert_eq!(outcome(&ask(to_the_right, 0.199)), Some(Failed));
+    assert_eq!(outcome(&ask(-crate::Direction::Z, 0.0)), Some(Passed));
+    // nothing holds it above
+    let up = ask(crate::Direction::Z, 5.0);
+    assert_eq!((outcome(&up), number(&up)), (Some(Failed), None));
+    assert_says(&up, "towards +z, it meets no more than 0.02 mm of box");
+}
+
+#[test]
+fn a_rest_that_nothing_is_known_about_does_not_pass() {
+    // the way from one to the other is longer than 1 km
+    let at = |x: f64| cube(10.0, 10.0, 10.0, v3(x, 0.0, 5.0));
+    let [left, right] = [part("left", &at(-600_000.0)), part("right", &at(600_000.0))];
+    let options = RestOptions {
+        down: crate::Direction::X,
+        within: mm(1e6),
+    };
+    let fit = PartFit::rests_on_with(&left, &right, options).unwrap();
+    let all = answers_with(&Printer::unmeasured(), vec![left, right], vec![fit]);
+    let told = of(Subject::RestsOn, all).remove(0);
+    assert_eq!((told.verdict, number(&told)), (Verdict::NotClear, None));
+    assert_eq!(told.text, "towards +x, it would leave the reach");
+}
+
+#[test]
+fn how_far_a_part_may_still_go_down_is_a_size() {
+    let [a, b] = pair(0.0);
+    let rest = |within: f64| {
+        let options = RestOptions {
+            within: mm(within),
+            ..RestOptions::default()
+        };
+        PartFit::rests_on_with(&a, &b, options)
+    };
+    for size in [-1.0, -1e-9, 1e9, f64::NAN, f64::INFINITY] {
+        let fault = rest(size).unwrap_err();
+        assert_eq!(fault.code, crate::FaultCode::OutOfRange);
+        assert_says_fault(
+            &fault,
+            "how far it may still go down is 0 or more, and in reach",
+        );
+    }
+    assert_eq!(rest(0.05), PartFit::rests_on(&a, &b));
+    assert!(rest(0.0).is_ok());
+    let itself = PartFit::rests_on_with(&a, &a, RestOptions::default());
+    assert_says_fault(&itself.unwrap_err(), "between two different parts");
+}
+
 /// A long block with a seam in its middle
 fn cut_in_two() -> Part {
     let at: V3 = v3(0.0, 0.0, 5.0);
@@ -662,15 +734,20 @@ fn no_fit_passes_when_the_budget_ends_before_it_is_measured() {
     let [cup, lid] = boxed(0.0);
     let clearance = PartFit::clearance(&cup, &lid, exact(0.2)).unwrap();
     let up = (mm(0.0), mm(0.0), mm(2.0));
+    let aside = RestOptions {
+        down: crate::Direction::X,
+        within: mm(5.0),
+    };
     let fits = vec![
         clearance.pulled(up).unwrap().on_sides(UPRIGHT).unwrap(),
         PartFit::press(&cup, &lid).unwrap(),
         PartFit::press_by(&cup, &lid, mm(0.05)).unwrap(),
         PartFit::rests_on(&lid, &cup).unwrap(),
+        PartFit::rests_on_with(&lid, &cup, aside).unwrap(),
     ];
     let answers = too_late(vec![cup, lid], fits);
     // the overlap, one for each fit, and one for each side
-    assert_eq!(answers.len(), 1 + 4 + 4);
+    assert_eq!(answers.len(), 1 + 5 + 4);
     let (hinge, [left, right]) = hinge(0.3);
     let fit = PartFit::clearance(left, right, exact(0.3)).unwrap();
     let along = Sides::Along(crate::Direction::X);

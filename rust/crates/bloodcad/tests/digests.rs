@@ -3,7 +3,7 @@
 use bloodcad::{
     Area, Body, Brim, Clearance, Color, Density, Design, Direction, Dovetails, Filament, Fit,
     Joint, Length, Mass, Move, Part, PartFit, Pins, Plane, Point2, Point3, Printer, Requirement,
-    Seam, Sides, Solid, Supports, Volume, degrees, mm,
+    RestOptions, Seam, Sides, Solid, Supports, Volume, degrees, mm,
 };
 
 fn block(x: f64) -> Solid {
@@ -63,6 +63,10 @@ fn different() -> Vec<Design> {
     let clearance = |gap| PartFit::clearance(&base(), &lid(), gap).unwrap();
     let exact = |gap| PartFit::clearance(&base(), &lid(), Clearance::new(mm(gap)).unwrap());
     let on_sides = |sides| clearance(Fit::Sliding).on_sides(sides).unwrap();
+    let rest = |down, within| {
+        let within = mm(within);
+        PartFit::rests_on_with(&base(), &lid(), RestOptions { down, within }).unwrap()
+    };
     let on_body = |z| {
         let body = base().body_at(up(z)).unwrap();
         PartFit::clearance(body, &lid(), Fit::Sliding).unwrap()
@@ -161,6 +165,9 @@ fn different() -> Vec<Design> {
         with_fit(on_sides(Sides::Along(Direction::X))),
         with_fit(on_sides(Sides::Along(Direction::Z))),
         with_fit(on_sides(Sides::Around(Direction::Z))),
+        with_fit(rest(Direction::X, 0.05)),
+        with_fit(rest(Direction::Y, 0.05)),
+        with_fit(rest(-Direction::Z, 0.1)),
         with_fit(on_body(0.0)),
         with_fit(PartFit::press_by(&base(), &lid(), mm(0.05)).unwrap()),
         with_fit(PartFit::press_by(&base(), &lid(), mm(0.06)).unwrap()),
@@ -255,4 +262,11 @@ fn what_a_fit_asks_for_when_nothing_is_said_does_not_change_its_digest() {
     let clearance = PartFit::clearance(&base(), &lid(), Fit::Sliding).unwrap();
     let same = clearance.clone().on_sides(Sides::Closest).unwrap();
     assert_eq!(with_fit(clearance).digest(), with_fit(same).digest());
+    let rests = PartFit::rests_on(&base(), &lid()).unwrap();
+    let options = RestOptions {
+        down: Direction::toward((mm(0.0), mm(0.0), mm(-3.0))).unwrap(),
+        within: mm(0.05),
+    };
+    let same = PartFit::rests_on_with(&base(), &lid(), options).unwrap();
+    assert_eq!(with_fit(rests).digest(), with_fit(same).digest());
 }

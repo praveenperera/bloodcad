@@ -1,7 +1,8 @@
 //! How two parts of a design go together
 
 use bloodcad::{
-    Direction, Fault, FaultCode, Fit, FitSide, Length, Part, PartFit, Point3, Result, Sides,
+    Direction, Fault, FaultCode, Fit, FitSide, Length, Part, PartFit, Point3, RestOptions, Result,
+    Sides,
 };
 
 use super::{Describe, Gap, clearance, corner};
@@ -79,9 +80,16 @@ pub(super) fn register(all: &mut Registry) {
     );
     all.function(
         "rests_on",
-        "the first part lies on the second one",
-        ["upper", "lower"],
-        |upper: FitSide, lower: FitSide| PartFit::rests_on(upper, lower),
+        "the first part lies on the second one. Its weight pulls it `down`, which is -Z unless you say otherwise, and it may go that way by `within`, 0.05mm unless you say otherwise, before the two meet",
+        ["upper", "lower", "!down", "!within"],
+        |upper: FitSide, lower: FitSide, down: Option<Direction>, within: Option<Length>| {
+            let usual = RestOptions::default();
+            let options = RestOptions {
+                down: down.unwrap_or(usual.down),
+                within: within.unwrap_or(usual.within),
+            };
+            PartFit::rests_on_with(upper, lower, options)
+        },
     );
 }
 

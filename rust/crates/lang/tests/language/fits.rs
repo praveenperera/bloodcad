@@ -161,3 +161,20 @@ fn a_press_fit_may_say_how_far_it_overlaps() {
         assert!(text.contains(reason), "{text}");
     }
 }
+
+#[test]
+fn a_part_rests_where_its_weight_pulls_it() {
+    let id = || "rests-on:lid+cup".to_owned();
+    let judge = |fit: &str| told("rests-on", &answers(BOX, fit, "off=0mm"));
+    assert_eq!(judge("lid.rests_on(cup)?"), [(id(), true, Some(0.0))]);
+    // the rim is 0.2 mm from the wall
+    let aside = "lid.rests_on(cup, down: X, within: 0.25mm)?";
+    assert_eq!(judge(aside), [(id(), true, Some(0.2))]);
+    let close = "lid.rests_on(cup, down: X)?";
+    assert_eq!(judge(close), [(id(), false, Some(0.2))]);
+    let text = refusal(BOX, "lid.rests_on(cup, within: -1mm)?");
+    assert!(
+        text.contains("how far it may still go down is 0 or more"),
+        "{text}"
+    );
+}
