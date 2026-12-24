@@ -24,6 +24,7 @@ mod faces;
 mod facet;
 mod file_mesh;
 mod fold;
+mod font;
 mod ids;
 mod in_file;
 mod mesh;
@@ -41,6 +42,7 @@ mod sweep;
 mod tangle;
 #[cfg(test)]
 mod test_support;
+mod text;
 mod tolerance;
 mod tree;
 pub mod trig;
@@ -56,6 +58,7 @@ pub use drawing::Drawing;
 pub use error::{Excess, Place, ShapeError, ShapeErrorKind};
 pub use faces::{END_FACE, FaceNumber, START_FACE};
 pub use file_mesh::{FileError, FileMesh};
+pub use font::{Font, FontError};
 pub use ids::{Id, PointId, Side, Table, Triangle};
 pub use mesh::Mesh;
 pub use path::{
@@ -72,5 +75,8 @@ pub use side::PointSide;
 pub use solid::Solid;
 pub use surface::Surface;
 pub use sweep::{Section, extrude, loft, revolve};
+pub use text::{
+    FontMetrics, RoundLetters, TextAlign, TextError, TextMetrics, TextOptions, TextSpacing,
+};
 pub use tolerance::{REACH, Tolerance};
 pub use vector::{ORIGIN, V2, V3, v2, v3};
