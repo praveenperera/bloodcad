@@ -312,8 +312,13 @@ fn fits_in(part: &Part, size: Point3, range: SizeRange, room: [Length; 3]) -> An
 }
 
 /// The verdict on three axes, and the one that it is about. Takes how far each is surely over its
-/// limit and how far it may be, in mm
+/// limit and how far it may be, in mm. Nothing is clear when one of these is not a number
 fn judge_sides(sure: [f64; 3], possible: [f64; 3]) -> (Verdict, usize) {
+    // one kind of it sorts above all numbers and the other below, and neither is above the slack
+    let is_unknown = |&axis: &usize| sure[axis].is_nan() || possible[axis].is_nan();
+    if let Some(axis) = (0..3).find(is_unknown) {
+        return (Verdict::NotClear, axis);
+    }
     let worst = |over: [f64; 3]| {
         let axis = (0..3).max_by(|&a, &b| over[a].total_cmp(&over[b]));
         axis.expect("there are three axes")
@@ -332,3 +337,6 @@ fn judge_sides(sure: [f64; 3], possible: [f64; 3]) -> (Verdict, usize) {
 
 #[cfg(kani)]
 mod proofs;
+
+#[cfg(test)]
+mod tests;

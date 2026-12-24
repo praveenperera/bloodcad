@@ -300,11 +300,14 @@ pub(super) const FAULTS: &[Fault] = &[
         "assertion failed",
     ),
     fault(
-        "the known gap of sizes that are no numbers is closed",
+        "only what a size surely is has to be a number",
         "crates/bloodcad/src/verify.rs",
-        ("if sure[is_out] > slack", "if !(sure[is_out] <= slack)"),
-        Kani(SDK, "a_size_that_is_no_number_would_still_hold"),
-        "encountered no panics",
+        (
+            "sure[axis].is_nan() || possible[axis].is_nan()",
+            "sure[axis].is_nan()",
+        ),
+        Kani(SDK, "a_size_holds_when_all_three_axes_surely_fit"),
+        "assertion failed",
     ),
     fault(
         "a mass counts against its density",

@@ -15,14 +15,20 @@ fn no_text(_: Arguments<'_>) -> String {
 /// Rounding that a size may have over its limit, in mm
 const SLACK: f64 = 1e-9;
 
-/// The verdict on a size tells of all three axes, and not only of the one in its text
+/// The verdict on a size tells of all three axes, and not only of the one in its text. It is clear
+/// only when all of them are numbers
 #[kani::proof]
 #[kani::unwind(8)]
 fn a_size_holds_when_all_three_axes_surely_fit() {
     let (sure, possible): ([f64; 3], [f64; 3]) = (kani::any(), kani::any());
-    kani::assume(sure.iter().chain(&possible).all(|x| !x.is_nan()));
     let is_over = |of: [f64; 3]| of.iter().any(|&x| x > SLACK);
     let (found, axis) = judge_sides(sure, possible);
+    if sure.iter().chain(&possible).any(|x| x.is_nan()) {
+        assert_eq!(found, Verdict::NotClear);
+        assert!(sure[axis].is_nan() || possible[axis].is_nan());
+        kani::cover!(sure[0] > 1.0 && axis == 2);
+        return;
+    }
     assert_eq!(found == Verdict::Fails, is_over(sure));
     assert_eq!(
         found == Verdict::Holds,
@@ -38,17 +44,6 @@ fn a_size_holds_when_all_three_axes_surely_fit() {
     kani::cover!(found == Verdict::Fails);
     kani::cover!(found == Verdict::Holds);
     kani::cover!(found == Verdict::NotClear && axis == 1);
-}
-
-/// A known gap: a measured size that is no number would hold, and hide an axis that is too long. No
-/// solid has such a size, as its points are all in reach
-#[kani::proof]
-#[kani::unwind(8)]
-#[kani::should_panic]
-fn a_size_that_is_no_number_would_still_hold() {
-    let over: [f64; 3] = kani::any();
-    kani::assume(over.iter().any(|x| x.is_nan()) && over[2] > 1.0);
-    assert_ne!(judge_sides(over, over).0, Verdict::Holds);
 }
 
 /// What a requirement takes as a limit or as a density is finite and above zero, so neither can turn

@@ -15,7 +15,7 @@ there is.
 
 | Claim | Function | Bounds and assumptions |
 | --- | --- | --- |
-| A size holds exactly when all three axes surely fit, and the axis that is named is the worst | `judge_sides` in `bloodcad/src/verify.rs` | any numbers but NaN. 1e-9 mm over the limit still fits |
+| A size holds exactly when all three axes surely fit, and the axis that is named is the worst | `judge_sides` in `bloodcad/src/verify.rs` | any numbers, and one that is NaN is not clear. 1e-9 mm over the limit still fits |
 | A volume or mass, an error or a limit that is not a number is told as not clear | `judge` in `verify.rs` | no infinite volume or error |
 | A volume or mass holds only when all that it may be is within the limit, and fails only when nothing is | `judge` in `verify.rs` | numbers with the 24 bits and the range of `f32`, from zero up |
 | Limits and densities of a requirement are finite and above zero, or are refused | `Positive::new`, `MaterialDensity::new` | any numbers. That each requirement goes through them is said by its types |
@@ -71,7 +71,8 @@ two functions are replaced for it: `alloc::fmt::format` gives an empty text, and
 - **Still there.** `Dimension::power` panics when a power comes to exactly -128, as with `Dimension::AREA.power(-64)`. It
   should be refused with `TooManyPowers`. `a_power_of_minus_128_still_panics` expects this, and fails once it is repaired
 - **Repaired since.** `Requirement::fits_in` with a room of (NaN, 10, 10) mm held for a block of 60 x 40 x 25 mm, and a
-  mass at a density of -1 g/cm³ was within every limit. Both are refused now when the requirement is made
+  mass at a density of -1 g/cm³ was within every limit. Both are refused now when the requirement is made, and
+  a size that is not a number is not clear, wherever it comes from
 
 ## 4. What stays open
 
@@ -81,9 +82,6 @@ two functions are replaced for it: `alloc::fmt::format` gives an empty text, and
   compares both with whole numbers of 128 bits
 - **Long products.** `judge` is proven for numbers of 24 bits only. That two points are no closer than their boxes was too
   much for the solver, also with whole numbers of 16 bits
-- **Sizes that are not numbers.** `judge_sides` would let one hold, and hide another axis that is too long. No solid has
-  such a size, as its points are all in reach. That is read, not proven. `a_size_that_is_no_number_would_still_hold` tells
-  when the function refuses them itself
 - **Joins of the clipper.** Kani ran out of memory on the function itself, with 4 seams already, as its list has a length
   that the solver has to guess. A test runs it on every order of up to 8 seams, which leaves nothing out at that size.
   For more there is only the model
