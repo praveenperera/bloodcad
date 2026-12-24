@@ -4,6 +4,7 @@ use std::fmt::Write;
 
 use crate::json::Json;
 use crate::source::{Source, Span};
+use crate::visible::with_codes;
 
 macro_rules! codes {
     ($($(#[$doc:meta])* $name:ident $text:literal)*) => {
@@ -223,7 +224,7 @@ impl Diagnostic {
 
     /// About an argument of the caller. The place is that of the input, if there is one
     pub fn about(mut self, argument: impl Into<String>) -> Self {
-        self.argument = Some(argument.into());
+        self.argument = Some(with_codes(&argument.into()));
         self
     }
 

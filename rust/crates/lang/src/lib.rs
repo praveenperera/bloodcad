@@ -20,6 +20,7 @@ mod sdk;
 pub mod source;
 mod syntax;
 mod types;
+mod visible;
 
 pub use calls::{CallInfo, calls, known_elsewhere};
 pub use explain::{Explanation, codes, explain};
