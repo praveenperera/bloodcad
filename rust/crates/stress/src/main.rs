@@ -15,7 +15,7 @@ use bloodcad_stress::cuts::{
 use bloodcad_stress::digest::{
     digest_array, digest_chain, digest_features, digest_flat, digest_free, digest_grown,
     digest_machined, digest_of, digest_pair, digest_parts, digest_printing, digest_sizes,
-    digest_skin, digest_trimmed,
+    digest_skin, digest_stretched, digest_trimmed,
 };
 use bloodcad_stress::drawings::{Flat, FlatVerdict, flat_judge};
 use bloodcad_stress::free::{Free, FreeVerdict, free_judge};
@@ -24,6 +24,7 @@ use bloodcad_stress::judge::{Verdict, judge};
 use bloodcad_stress::known::{Known, KnownVerdict, known_judge};
 use bloodcad_stress::machined::Machined;
 use bloodcad_stress::skins::{Host, SkinVerdict, skin_judge};
+use bloodcad_stress::stretched::{StretchVerdict, Stretched, stretch_judge};
 use bloodcad_stress::trimmed::{Trimmed, TrimmedVerdict, trimmed_judge};
 use eyre::{Result, bail};
 use mimalloc::MiMalloc;
@@ -40,10 +41,11 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress fields FAMILY|all FIRST_SEED COUNT          offsets, lattices, sweeps, repairs and blends from a grid
        stress free FAMILY|all FIRST_SEED COUNT            walls, blocks and filled solids from free surfaces, patches and lofts
        stress trimmed FAMILY|all FIRST_SEED COUNT         bodies of exact surfaces that are cut out along edges
+       stress stretched FAMILY|all FIRST_SEED COUNT       parts that get longer or shorter where they run straight
        stress features FAMILY|all FIRST_SEED COUNT        what the finder says about parts with known holes, slots and steps
        stress cuts PART COUNT                             pits in a large part, each with and without what the kernel leaves out
        stress time cuts PART COUNT RUNS                   how long the same pits take one after the other and at once
-       stress digest pairs|chains|parts|sizes|features|machined|arrays|drawings|skins|fields|free|trimmed|printing FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
+       stress digest pairs|chains|parts|sizes|features|machined|arrays|drawings|skins|fields|free|trimmed|stretched|printing FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
 A PART is `ball TRIANGLES`, `lattice TRIANGLES` or `file FILE.off`
 The exit status is 0 when nothing is wrong, 1 when something is and 2 for a wrong command line";
 
@@ -148,6 +150,7 @@ enum Task {
     Fields(Vec<Grown>),
     Free(Vec<Free>),
     Trimmed(Vec<Trimmed>),
+    Stretched(Vec<Stretched>),
     Features(Vec<Known>),
     DigestPairs(Vec<Family>),
     DigestChains(Vec<Family>),
@@ -162,6 +165,7 @@ enum Task {
     DigestFields(Vec<Grown>),
     DigestFree(Vec<Free>),
     DigestTrimmed(Vec<Trimmed>),
+    DigestStretched(Vec<Stretched>),
 }
 
 fn parse(args: &[String]) -> Option<Command> {
@@ -174,6 +178,7 @@ fn parse(args: &[String]) -> Option<Command> {
     let grown = |name: &str| families(&Grown::ALL, name, Grown::name);
     let free = |name: &str| families(&Free::ALL, name, Free::name);
     let trimmed = |name: &str| families(&Trimmed::ALL, name, Trimmed::name);
+    let stretched = |name: &str| families(&Stretched::ALL, name, Stretched::name);
     let known = |name: &str| families(&Known::ALL, name, Known::name);
     let (task, first, count) = match *words.as_slice() {
         ["pairs", name, first, count] => (Task::Pairs(pairs(name)?), first, count),
@@ -184,6 +189,7 @@ fn parse(args: &[String]) -> Option<Command> {
         ["fields", name, first, count] => (Task::Fields(grown(name)?), first, count),
         ["free", name, first, count] => (Task::Free(free(name)?), first, count),
         ["trimmed", name, first, count] => (Task::Trimmed(trimmed(name)?), first, count),
+        ["stretched", name, first, count] => (Task::Stretched(stretched(name)?), first, count),
         ["features", name, first, count] => (Task::Features(known(name)?), first, count),
         ["digest", "pairs", name, first, count] => (Task::DigestPairs(pairs(name)?), first, count),
         ["digest", "chains", name, first, count] => {
@@ -213,6 +219,9 @@ fn parse(args: &[String]) -> Option<Command> {
         ["digest", "free", name, first, count] => (Task::DigestFree(free(name)?), first, count),
         ["digest", "trimmed", name, first, count] => {
             (Task::DigestTrimmed(trimmed(name)?), first, count)
+        }
+        ["digest", "stretched", name, first, count] => {
+            (Task::DigestStretched(stretched(name)?), first, count)
         }
         ["cuts", kind, part, count] => {
             return Some(Command::Cuts {
@@ -419,6 +428,28 @@ fn free_campaign(family: Free, seeds: Seeds) -> Result<usize> {
     Ok(bad)
 }
 
+fn stretch_campaign(family: Stretched, seeds: Seeds) -> Result<usize> {
+    let name = family.name();
+    let verdicts = seeds.each(|seed| stretch_judge(family, seed));
+    let mut out = stdout().lock();
+    let sum = |of: fn(&StretchVerdict) -> usize| verdicts.iter().map(|(_, v)| of(v)).sum::<usize>();
+    let faulty = || verdicts.iter().filter(|(_, v)| !v.faults.is_empty());
+    for (seed, v) in faulty().take(SHOWN) {
+        writeln!(out, "  {name} {seed}: {}", v.faults.join(", "))?;
+    }
+    let bad = faulty().count();
+    writeln!(
+        out,
+        "{name}: {} parts, {bad} wrong, {} solids, {} refused, {} that no file holds, {} places compared",
+        seeds.count,
+        sum(|v| v.solids),
+        sum(|v| v.refused),
+        sum(|v| v.no_file),
+        sum(|v| v.samples),
+    )?;
+    Ok(bad)
+}
+
 fn trimmed_campaign(family: Trimmed, seeds: Seeds) -> Result<usize> {
     let name = family.name();
     let verdicts = seeds.each(|seed| trimmed_judge(family, seed));
@@ -584,6 +615,11 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
                 .map(|f| trimmed_campaign(f, seeds))
                 .collect::<Result<_>>()?,
         ),
+        Task::Stretched(f) => total(
+            f.into_iter()
+                .map(|f| stretch_campaign(f, seeds))
+                .collect::<Result<_>>()?,
+        ),
         Task::Features(f) => total(
             f.into_iter()
                 .map(|f| feature_campaign(f, seeds))
@@ -602,5 +638,6 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
         Task::DigestFields(f) => digests(&f, Grown::name, seeds, digest_grown)?,
         Task::DigestFree(f) => digests(&f, Free::name, seeds, digest_free)?,
         Task::DigestTrimmed(f) => digests(&f, Trimmed::name, seeds, digest_trimmed)?,
+        Task::DigestStretched(f) => digests(&f, Stretched::name, seeds, digest_stretched)?,
     })
 }

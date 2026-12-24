@@ -6,6 +6,7 @@ mod free;
 mod parts;
 mod sizes;
 mod skins;
+mod stretched;
 mod trimmed;
 
 use std::fmt::Write as _;
@@ -27,6 +28,7 @@ pub use free::digest_free;
 pub use parts::digest_parts;
 pub use sizes::digest_sizes;
 pub use skins::digest_skin;
+pub use stretched::digest_stretched;
 pub use trimmed::digest_trimmed;
 
 /// A number that changes with any bit of what is added to it
