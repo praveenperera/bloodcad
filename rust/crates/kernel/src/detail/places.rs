@@ -17,6 +17,16 @@ const SLACK: f64 = 1e-5;
 /// How far around the surface one piece of a wire may go, in radians
 const MOST_TURN: f64 = 0.5;
 
+/// Shares of a piece where it is compared with the drawing
+const LOOKS: &[f64] = &[0.2, 0.5, 0.7];
+
+/// The same on a turned face, whose curve bends in steps: it goes on straight beyond its ends, and from
+/// one smooth neighbor to the next. A path can dip across such a step and back between fewer places
+const TURNED_LOOKS: &[f64] = &[
+    0.04, 0.08, 0.13, 0.2, 0.26, 0.32, 0.38, 0.44, 0.5, 0.56, 0.62, 0.7, 0.76, 0.82, 0.88, 0.92,
+    0.96,
+];
+
 /// The shortest piece of a curve, as a share of it
 const LEAST_PIECE: f64 = 1e-6;
 
@@ -137,6 +147,14 @@ impl Base {
         turns.1 - turns.0
     }
 
+    /// Where a piece of a wire is compared with the drawing
+    fn looks(&self) -> &'static [f64] {
+        match self {
+            Self::Unrolls(_) | Self::Ball(_) => LOOKS,
+            Self::Turned(_) => TURNED_LOOKS,
+        }
+    }
+
     /// Distance from the axis or the center at a point of the drawing
     fn radius_near(&self, p: V2) -> f64 {
         match self {
@@ -229,7 +247,7 @@ impl Skin {
             let wanted = self.place(curve.at(from + share * (to - from)), 0.0);
             (bent.at(share) - wanted).len() <= SLACK
         };
-        if is_short && [0.2, 0.5, 0.7].into_iter().all(is_close) {
+        if is_short && self.base.looks().iter().copied().all(is_close) {
             out.push(bent);
             return Ok(());
         }

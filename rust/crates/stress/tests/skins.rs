@@ -66,4 +66,8 @@ fn inlays_with_and_without_a_lip() {
 fn lines_that_follow_a_face() {
     // four kinds of wall in turn. The paths that leave a ball or a barrel are refused
     assert_eq!(solids(SkinRun::Wire, 1..19), 11);
+    // these dip past the end of a barrel for less than a fifth of a piece
+    for seed in [19, 63, 71, 163, 247] {
+        assert_eq!(SkinRun::Wire.judge(seed).faults, [""; 0], "{seed}");
+    }
 }
