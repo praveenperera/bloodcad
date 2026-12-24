@@ -5,7 +5,9 @@ use std::sync::Arc;
 use bloodcad_check::{
     self as check, InsideOut, Limits, NamedMesh, Pairs, Point, overlapping, read_bytes,
 };
-use bloodcad_kernel::{Limit, Mesh as Triangles, ShapeError, Solid, V3, outside_budget, v3};
+use bloodcad_kernel::{
+    Limit, Mesh as Triangles, PlaceOrder, ShapeError, Solid, V3, outside_budget, v3,
+};
 use bloodcad_units::Volume;
 
 use super::{Outcome, count, unclear, unless_limited};
@@ -52,18 +54,9 @@ impl<'a> Filed<'a> {
     }
 
     fn rounded(piece: &'a Piece) -> Result<Self, ShapeError> {
-        let single = |p: V3| {
-            let [x, y, z] = [p.x, p.y, p.z].map(|x| f64::from(x as f32));
-            v3(x, y, z)
-        };
         // points that became one take the triangle between them along
-        let places: Vec<[V3; 3]> = piece
-            .lying
-            .places()
-            .map(|t| t.map(single))
-            .filter(|&[a, b, c]| a != b && b != c && c != a)
-            .collect();
-        let lying = Triangles::from_places(&places)?.to_solid()?;
+        let made = piece.lying.joined_in_file(PlaceOrder::Used);
+        let lying = Triangles::new(made.points, made.triangles)?.to_solid()?;
         // a turn and a move change nothing about the shape, so what was just proven about it still
         // holds. The files have the numbers of the pose, and what no pose is never gets there
         let to_place = Pose::of(piece.assemble).map_or(piece.assemble, Pose::map);
@@ -247,7 +240,7 @@ pub(super) fn sharing_bodies(meshes: &[NamedMesh]) -> Result<Vec<(usize, usize)>
     outside_budget(|| overlapping(meshes))
 }
 
-fn closed(
+pub(super) fn closed(
     [edges, flat]: [&check::Answer<u64>; 2],
     inside_out: &check::Answer<InsideOut>,
     of: OfFile<'_>,
@@ -281,7 +274,7 @@ fn closed(
     }
 }
 
-fn crossed(
+pub(super) fn crossed(
     [crossing, skins]: [&check::Answer<Pairs>; 2],
     folded: &check::Answer<u64>,
     of: OfFile<'_>,
@@ -335,7 +328,11 @@ fn crossed(
 
 /// Whether two bodies in the file of one share material, which triangles that only touch or lie apart
 /// do not show. None for a single piece, which has nothing to share with
-fn sharing(shared: &check::Answer<Point>, pieces: usize, of: OfFile<'_>) -> Option<Answer> {
+pub(super) fn sharing(
+    shared: &check::Answer<Point>,
+    pieces: usize,
+    of: OfFile<'_>,
+) -> Option<Answer> {
     match known(shared, |&at| Some(place(at))) {
         Ok(None) => (pieces > 1).then(|| {
             let text = "no two pieces share material in the file".into();

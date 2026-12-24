@@ -516,4 +516,6 @@ fn proven_clean(
 }
 
 #[cfg(test)]
+mod pieces;
+#[cfg(test)]
 mod tests;

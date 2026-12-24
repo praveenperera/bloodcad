@@ -235,3 +235,6 @@ impl Workshop<'_> {
         (self.at(h) - far).cross(along).len() <= self.level * along.len()
     }
 }
+
+#[cfg(test)]
+mod ties;

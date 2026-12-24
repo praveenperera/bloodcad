@@ -1,0 +1,229 @@
+//! What joining, cutting and intersecting give, judged with whole numbers of any length
+
+use bloodcad_kernel::trig::sin_cos;
+use bloodcad_kernel::{
+    BoxPosition, FileMesh, Look, Loop, Operation, Profile, ShapeErrorKind, Solid, Tolerance, V3,
+    block, extrude, v2, v3,
+};
+use bloodcad_stress::hostile::judge::HostileVerdict;
+use bloodcad_stress::hostile::recipes::{Hostile, Recipe};
+
+/// The verdicts of the first seeds of a family
+fn verdicts(family: Hostile, seeds: u64) -> Vec<HostileVerdict> {
+    let all: Vec<HostileVerdict> = (1..=seeds)
+        .filter_map(|seed| Some(Recipe::build(family, seed).ok()?.judged(seed, 100)))
+        .collect();
+    assert!(all.len() as u64 > seeds / 8, "{family:?}: {}", all.len());
+    all
+}
+
+/// What has to hold for every result, however hostile the solids are
+fn assert_sound(family: Hostile, seeds: u64) -> Vec<HostileVerdict> {
+    let all = verdicts(family, seeds);
+    for v in &all {
+        assert!(!v.open && !v.is_crossing_known, "{family:?}: {v:?}");
+        // crossings below 1.1 specks are not looked for
+        assert!(v.crossed_by() <= 2.2e-5, "{family:?}: {v:?}");
+        assert_eq!(v.refused, None, "{family:?}: {v:?}");
+    }
+    all
+}
+
+#[test]
+fn blocks_with_whole_corners_give_the_exact_solid() {
+    for v in assert_sound(Hostile::Whole, 120) {
+        assert_eq!(v.astray_by(), 0.0, "{v:?}");
+        // nothing is left of some, and they stop there
+        assert!(v.places > 20, "{v:?}");
+        assert!(
+            v.volume_off.map_or(v.named == 0, |off| off.abs() < 1e-10),
+            "{v:?}"
+        );
+        assert!(v.misnamed.is_none_or(|(off, _)| off < 1e-12), "{v:?}");
+    }
+}
+
+#[test]
+fn plates_that_people_draw_have_no_wrong_place() {
+    for v in assert_sound(Hostile::Ordinary, 40) {
+        assert!(v.places > 80 && v.named > 20, "{v:?}");
+        assert_eq!(v.astray_by(), 0.0, "{v:?}");
+        assert!(v.books_off < 1e-6 && v.swapped_off < 1e-5, "{v:?}");
+        assert!(!v.swapped_refused, "{v:?}");
+        assert!(v.misnamed.is_some_and(|(off, _)| off < 1e-5), "{v:?}");
+    }
+}
+
+#[test]
+fn hostile_solids_go_wrong_by_less_than_a_thin_wall() {
+    // walls and tips of a few specks can go, and nothing deeper does
+    for (family, seeds) in [
+        (Hostile::Planes, 1500),
+        (Hostile::TurnedPlanes, 1500),
+        (Hostile::LongPlanes, 1500),
+        (Hostile::Hinge, 300),
+        (Hostile::Tips, 400),
+        (Hostile::Slivers, 300),
+        (Hostile::Tangent, 30),
+        (Hostile::Walls, 150),
+        (Hostile::Hollow, 150),
+    ] {
+        for v in assert_sound(family, seeds) {
+            assert!(v.astray_by() < 5e-5, "{family:?}: {v:?}");
+        }
+    }
+}
+
+fn between(low: V3, high: V3) -> Solid {
+    block(high - low, BoxPosition::Corner(low)).unwrap()
+}
+
+/// A round piece of pie with a radius of 1 mm, whose outline has points 0.000018 mm apart
+fn dense(count: u32) -> Solid {
+    let mut points: Vec<_> = (0..=count)
+        .map(|i| {
+            let (s, c) = sin_cos(1.8e-5 * f64::from(i));
+            v2(c, s)
+        })
+        .collect();
+    points.push(v2(0.0, 0.0));
+    let outline = Profile::new(Loop::polygon(&points).unwrap()).unwrap();
+    extrude(&outline, 2.0, Tolerance::STANDARD).unwrap()
+}
+
+#[test]
+#[ignore = "open: a corner walks along a run of edges shorter than a speck, and takes the solid with it"]
+fn a_corner_stays_beside_a_run_of_short_edges() {
+    let tip = between(v3(-0.005, -0.005, 1.5), v3(0.005, 0.005, 3.0));
+    for count in [60, 300, 1000] {
+        let part = dense(count);
+        // less than a speck of it can be in the tip, and that counts as nothing
+        let shared = part.intersect(&tip).map_or(0.0, |s| s.volume());
+        let lost = part.volume() - part.cut(&tip).unwrap().volume() - shared;
+        // no more than a speck off everywhere
+        assert!(lost.abs() < 2.0 * 2.0 * 2e-5 * 2.1, "{count}: {lost:e}");
+    }
+}
+
+#[test]
+fn sheets_under_two_specks_can_count_as_nothing_in_one_order() {
+    // a thick one and a flat one that stand at a right angle, with a step of 0.000015 mm
+    let sheets = |a: f64, b: f64| {
+        [
+            between(v3(4.92446, 0.41796, 0.04), v3(4.92446 + a, 2.55398, 4.26)),
+            between(
+                v3(0.692134, 0.417945, 0.04),
+                v3(4.92446, 0.417945 + b, 4.26),
+            ),
+        ]
+    };
+    let volume = |p: &Solid, q: &Solid| p.union(q).map(|s| s.volume()).map_err(|e| e.kind);
+    let [one, other] = sheets(2.6e-5, 3e-5);
+    assert!(volume(&other, &one).unwrap() > 7e-4);
+    match volume(&one, &other) {
+        Ok(v) => assert!(v > 7e-4, "{v}"),
+        Err(e) => assert_eq!(e, ShapeErrorKind::Nothing),
+    }
+    // from two and a half specks on, both orders keep them
+    let [one, other] = sheets(5e-5, 5e-5);
+    for (p, q) in [(&one, &other), (&other, &one)] {
+        assert!(volume(p, q).unwrap() > 1.2e-3);
+    }
+}
+
+/// Blocks with sloping sides by their corners, and how each joins the ones before
+const WEDGES: [(Operation, [[f64; 3]; 6]); 7] = [
+    (
+        Operation::Union,
+        [
+            [16.59474, 13.92978, -10.12047],
+            [14.11775, 14.69258, -12.20356],
+            [11.31828, 15.89093, -13.53908],
+            [9.86043, 13.40108, -12.7173],
+            [12.6599, 12.20273, -11.38178],
+            [15.13689, 11.43994, -9.29869],
+        ],
+    ),
+    (
+        Operation::Union,
+        [
+            [9.87686, 13.65793, -8.25933],
+            [11.33471, 16.14778, -9.08111],
+            [12.17393, 11.37279, -11.10786],
+            [16.33492, 13.37808, -8.60237],
+            [13.63178, 13.86264, -11.92964],
+            [14.87707, 10.88823, -7.78059],
+        ],
+    ),
+    (
+        Operation::Intersect,
+        [
+            [15.17365, 12.45251, -13.4668],
+            [13.63178, 13.86264, -11.92964],
+            [13.97859, 14.48296, -9.43492],
+            [12.52074, 11.99311, -8.61314],
+            [12.17393, 11.37279, -11.10786],
+            [13.7158, 9.96266, -12.64502],
+        ],
+    ),
+    (
+        Operation::Union,
+        [
+            [12.65988, 12.20274, -11.38178],
+            [13.11154, 13.03692, -8.05312],
+            [14.56939, 15.52677, -8.8749],
+            [15.23222, 11.41539, -9.20395],
+            [14.11773, 14.69259, -12.20356],
+            [16.69007, 13.90524, -10.02573],
+        ],
+    ),
+    (
+        Operation::Cut,
+        [
+            [12.17393, 11.37279, -11.10786],
+            [16.43413, 14.04276, -10.06311],
+            [14.49033, 10.72296, -8.9674],
+            [16.43336, 14.04357, -10.06203],
+            [14.11773, 14.69259, -12.20356],
+            [14.48956, 10.72377, -8.96632],
+        ],
+    ),
+    (
+        Operation::Union,
+        [
+            [14.11773, 14.69259, -12.20356],
+            [9.40249, 13.78864, -8.70483],
+            [12.17393, 11.37279, -11.10786],
+            [9.40242, 13.78865, -8.70492],
+            [11.34629, 17.10844, -9.80054],
+            [11.34622, 17.10845, -9.80063],
+        ],
+    ),
+    (
+        Operation::Union,
+        [
+            [13.84174, 12.89512, -14.48856],
+            [11.97251, 14.11787, -14.09988],
+            [13.63177, 13.86263, -11.92963],
+            [12.17393, 11.37279, -11.10786],
+            [10.51467, 11.62802, -13.2781],
+            [12.38389, 10.40528, -13.66678],
+        ],
+    ),
+];
+
+#[test]
+#[ignore = "open: a fine hair can leave a crossing along edges too, and only wide ones are searched for it"]
+fn a_result_does_not_cross_itself_along_edges() {
+    let [first, rest @ ..] = WEDGES.map(|(op, corners)| {
+        let corners = corners.map(|[x, y, z]| v3(x, y, z));
+        (op, Solid::hull_of_points(&corners).unwrap())
+    });
+    let made = rest.iter().fold(first.1, |part, (op, tool)| {
+        part.combine(tool, *op, Look::Changed).unwrap()
+    });
+    assert!((made.volume() - 23.18497).abs() < 1e-5, "{}", made.volume());
+    // an STL file takes it all the same
+    assert!(FileMesh::new([&made]).is_ok());
+    assert_eq!(made.self_crossing().unwrap(), None);
+}
