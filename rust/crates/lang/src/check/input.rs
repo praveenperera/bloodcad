@@ -232,11 +232,12 @@ impl Checker<'_> {
                 (Rc::clone(&case.name), Kind::any(Code::constant(value)))
             }));
         }
-        for case in self
+        // an enum of the SDK without values inside came with its cases above
+        let made = self
             .registry
             .cases_of(ty)
-            .filter(|case| case.parameters.is_empty())
-        {
+            .filter(|case| case.parameters.is_empty() && !matches!(ty, Type::Enum(_)));
+        for case in made {
             choices.extend(
                 (case.make)(Vec::new(), syntax.name.span).map(|code| (case.name.into(), code)),
             );

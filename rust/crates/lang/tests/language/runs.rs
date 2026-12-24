@@ -134,7 +134,7 @@ fn a_fault_ends_the_function_or_is_looked_at() {
 fn told(radius: Length) -> Text {
     match ring(radius) {
         Ok(ring) => \"{ring.bounds().width()}\"
-        Err(fault) => \"{fault.code()}: {fault.reason()}\"
+        Err(fault) => \"{fault.code}: {fault.reason}\"
     }
 }
 let _all = dbg([told(5mm), told(1mm), told(81mm)])";
@@ -148,7 +148,7 @@ let _all = dbg([told(5mm), told(1mm), told(81mm)])";
     assert!(
         outcome.log[0]
             .1
-            .ends_with("= [10mm, refused: the ring is too small: 1mm, refused: too large]"),
+            .ends_with("= [10mm, Refused: the ring is too small: 1mm, Refused: too large]"),
         "{}",
         outcome.log[0].1
     );
@@ -253,5 +253,117 @@ for i in 0..2 { dbg(i) }";
     assert_eq!(
         printed(lines),
         ["1 = 1", "\"three\" = three", "i = 0", "i = 1"]
+    );
+}
+
+#[test]
+fn faults_are_told_apart_by_a_closed_code() {
+    let model = |case: &str| {
+        format!(
+            "fn told(radius: Length) -> Text {{
+    match small(radius) {{
+        Ok(_) => \"ok\"
+        Err(fault) => match fault.code {{
+            .{case} => \"no size\"
+            .Refused => \"own\"
+            _ => \"other\"
+        }}
+    }}
+}}
+fn small(radius: Length) -> Result<Loop> {{
+    ensure(radius < 5mm, \"too large\")?
+    circle(radius)
+}}
+let _all = dbg([told(2mm), told(0mm), told(6mm), told(1mm)])"
+        )
+    };
+    assert_eq!(
+        printed(&model("Degenerate")),
+        ["[told(2mm), told(0mm), told(6mm), told(1mm)] = [ok, no size, own, ok]"]
+    );
+    let source = Source::new("example.bcad", around(&model("Degenerat")));
+    let outcome = run_with(&source, &[]);
+    let told = errors(&outcome);
+    assert_eq!(told[0].code.text(), "unknown_case");
+    assert!(
+        told[0]
+            .hint
+            .as_deref()
+            .unwrap_or_default()
+            .contains(".Degenerate"),
+        "{:?}",
+        told[0].hint
+    );
+}
+
+#[test]
+fn an_enum_of_the_sdk_can_be_matched_and_compared() {
+    let lines = "let fit: Fit = .Loose
+let least = match fit { .Press | .Snug => 1mm, .Sliding => 2mm, .Loose => 3mm }
+dbg(least)
+dbg(fit == .Loose)
+dbg(printer.gap(fit) > 0mm)";
+    assert_eq!(
+        printed(lines),
+        [
+            "least = 3mm",
+            "fit == .Loose = true",
+            "printer.gap(fit) > 0mm = true"
+        ]
+    );
+}
+
+#[test]
+fn a_name_goes_to_the_parameter_that_has_it() {
+    // first in the call, and still the height
+    let lines = "let height = 4mm
+let r = 1mm
+dbg(cylinder(height, radius: r, at: (0mm, 0mm, 0mm))?.bounds().size())";
+    assert_eq!(
+        printed(lines),
+        ["cylinder(height, radius: r, at: (0mm, 0mm, 0mm))?.bounds().size() = (2mm, 2mm, 4mm)"]
+    );
+    // where the height has a value, a variable of this name must not become the radius
+    let lines = "let height = 4mm
+let _post = cylinder(height, height: 5mm, at: (0mm, 0mm, 0mm))?";
+    let source = Source::new("example.bcad", around(lines));
+    let outcome = run_with(&source, &[]);
+    assert_eq!(errors(&outcome).len(), 1);
+    assert!(outcome.design.is_none());
+}
+
+#[test]
+fn a_model_cannot_catch_that_a_loop_uses_the_steps_up() {
+    let lines = "fn many() -> Result<Int> { Ok(for _ in 0..9000000 with sum = 0 { sum + 1 }) }
+fn caught() -> Int { match many() { Ok(count) => count, Err(_) => 0 } }
+let _count = dbg(caught())";
+    let source = Source::new("example.bcad", around(lines));
+    let outcome = run_with(&source, &[]);
+    let told: Vec<&str> = errors(&outcome).iter().map(|own| own.code.text()).collect();
+    assert_eq!(told, ["too_many_steps"]);
+    assert!(outcome.log.is_empty() && outcome.design.is_none());
+}
+
+#[test]
+fn a_function_goes_on_after_one_fault_and_hands_on_the_others() {
+    let lines = "fn rest(radius: Length, spare: Length) -> Result<Loop> {
+    match circle(radius) {
+        Ok(rest) => rest
+        Err(fault) => match fault.code {
+            .Degenerate => circle(radius: spare)?
+            _ => return Err(fault)
+        }
+    }
+}
+let _widths = dbg([rest(0mm, spare: 3mm)?.bounds().width(), rest(1mm, spare: 3mm)?.bounds().width()])
+let _far = rest(2000000mm, spare: 3mm)?";
+    let source = Source::new("example.bcad", around(lines));
+    let outcome = run_with(&source, &[]);
+    let told: Vec<&str> = errors(&outcome).iter().map(|own| own.code_text()).collect();
+    assert_eq!(told, ["out_of_reach"]);
+    assert!(
+        outcome.log[0].1.ends_with("= [6mm, 2mm]"),
+        "{}",
+        outcome.log[0].1
     );
 }

@@ -1339,7 +1339,7 @@ impl<'a> Parser<'a> {
                 return Err(self.foreign(
                     token.span,
                     "there are no closures",
-                    "write a loop, which gives a list: `for x in list { x * 2 }`",
+                    "write a loop: `for x in list { x * 2 }` gives a list, and `for x in list with sum = 0mm { sum + x }` one value",
                 ));
             }
             Kind::Word(Word::Let) => {
@@ -1402,7 +1402,7 @@ impl<'a> Parser<'a> {
             return Err(self.foreign(
                 next.span,
                 "there are no closures",
-                "write a loop, which gives a list: `for x in list { x * 2 }`",
+                "write a loop: `for x in list { x * 2 }` gives a list, and `for x in list with sum = 0mm { sum + x }` one value",
             ));
         }
         let braces = token.kind == Kind::BigName && self.braces_with_fields();

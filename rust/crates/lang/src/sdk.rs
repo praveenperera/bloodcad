@@ -10,9 +10,9 @@ use bloodcad::{
     Supports, Verified, Volume,
 };
 
-use crate::host::{List, Opaque, Registry};
+use crate::host::{List, Opaque, Registry, WhichFault};
 use crate::kinds::Text;
-use crate::machine::Raised;
+use crate::machine::{Cause, Raised};
 
 /// The room between two walls: a class of the printer, or a length that a step still has to check
 #[derive(Clone, Copy, Debug)]
@@ -143,7 +143,6 @@ describe! {
     Move: own => format!("{own:?}");
     Bounds2: own => format!("low: {}, high: {}", flat_corner(own.low()), flat_corner(own.high()));
     Bounds3: own => format!("low: {}, high: {}", corner(own.low()), corner(own.high()));
-    Fit: own => format!("{own:?}");
     Gap: own => match own { Gap::Fit(fit) => format!("{fit:?}"), Gap::Exact(length) => length.to_string() };
     Joint: own => format!("{:?}", own.form);
     Seam: own => format!("Seam({}, {:?})", own.plane().describe(), own.joint());
@@ -166,7 +165,7 @@ macro_rules! opaque {
 }
 
 opaque! {
-    Raised Path Loop Drawing Solid Direction Axis Plane Move Bounds2 Bounds3 Fit Gap Joint Seam Supports Brim Color Filament Body Part PartFit
+    Raised Path Loop Drawing Solid Direction Axis Plane Move Bounds2 Bounds3 Gap Joint Seam Supports Brim Color Filament Body Part PartFit
     Requirement Printer Design Verified Font
 }
 
@@ -250,9 +249,12 @@ pub fn registry() -> Registry {
 fn values(all: &mut Registry) {
     all.function(
         "code",
-        "the code of a fault, to compare with a text such as \"nothing_left\"",
+        "which fault it is, for a `match` with cases such as `.NothingLeft`. One of the model's own is `.Refused`",
         ["fault"],
-        |fault: Raised| Text::from(fault.cause.code()),
+        |fault: Raised| match &*fault.cause {
+            Cause::Step(fault) => WhichFault::Step(fault.code),
+            Cause::Own(_) => WhichFault::Refused,
+        },
     );
     all.function("reason", "what a fault says", ["fault"], |fault: Raised| {
         Text::from(fault.cause.to_string())

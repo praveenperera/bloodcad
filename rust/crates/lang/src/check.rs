@@ -1233,7 +1233,7 @@ impl Checker<'_> {
                 (Some(own), Some(other)) => unit_hint(
                     own,
                     other,
-                    &written,
+                    &if simple { written.clone() } else { format!("({written})") },
                     matches!(from.kind, ExprKind::Whole(_) | ExprKind::Real(_)),
                     *expected == Type::Whole,
                 ),

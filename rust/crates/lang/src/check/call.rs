@@ -1272,7 +1272,7 @@ impl Checker<'_> {
                 format!("this could be {names} of `{function}`")
             } else {
                 format!(
-                    "this is {names} of `{function}`, and a reader could take it for something else"
+                    "`{function}` always takes {names} by name, so that a radius is never meant as a diameter, or a place as a size"
                 )
             },
         );
