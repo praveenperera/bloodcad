@@ -56,6 +56,10 @@ pub struct ModelArgs {
     /// Go on without the answer of this name, such as printing:lid. The report shows it
     #[arg(long, value_name = "ID")]
     pub except: Vec<String>,
+    /// The folder of its files. Without it, out/ and the name of the model. `export` writes there, and `check` says when files there
+    /// are older than the model
+    #[arg(long, value_name = "FOLDER")]
+    pub out: Option<PathBuf>,
     /// Print one JSON object
     #[arg(long)]
     pub json: bool,
@@ -74,9 +78,10 @@ pub struct CheckArgs {
 pub struct ExportArgs {
     #[command(flatten)]
     pub model: ModelArgs,
-    /// The folder for the files. Without it, out/ and the name of the model
-    #[arg(long, value_name = "FOLDER")]
-    pub out: Option<PathBuf>,
+    /// Lay the parts out as for the first export, and remove the files of parts that are gone. Without it, parts keep their places in
+    /// the files that this replaces, as projects of OrcaSlicer know them by these
+    #[arg(long)]
+    pub anew: bool,
 }
 
 fn size(text: &str) -> Result<(String, String), String> {

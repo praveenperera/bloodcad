@@ -2,6 +2,7 @@
 
 mod features;
 mod fields;
+mod files;
 mod free;
 mod parts;
 mod sizes;
@@ -24,10 +25,11 @@ use crate::drawings::{Flat, Sizes, Work};
 
 pub use features::{digest_features, digest_machined};
 pub use fields::digest_grown;
+pub use files::digest_file;
 pub use free::digest_free;
 pub use parts::digest_parts;
 pub use sizes::digest_sizes;
-pub use skins::digest_skin;
+pub use skins::{digest_grip, digest_skin, digest_texture};
 pub use stretched::digest_stretched;
 pub use trimmed::digest_trimmed;
 

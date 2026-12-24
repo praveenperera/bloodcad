@@ -16,10 +16,6 @@ mod bulge;
 mod chosen;
 mod clip;
 mod curve;
-#[expect(
-    dead_code,
-    reason = "the rest of surface detail needs it, which is not here yet"
-)]
 mod detail;
 mod drawing;
 mod error;
@@ -29,6 +25,7 @@ mod facet;
 mod features;
 mod field;
 mod file_mesh;
+mod flat_face;
 mod fold;
 mod font;
 mod freeform;
@@ -42,6 +39,7 @@ mod mass;
 mod mesh;
 mod moments;
 mod nearest;
+mod paint;
 mod path;
 mod plane;
 mod primitive;
@@ -86,7 +84,11 @@ pub use budget::{Budget, Limit, check_budget};
 pub use bulge::LOFT_BULGE;
 pub use chosen::{ChosenEdges, ChosenFaces};
 pub use curve::{Curve, CurveKind, OnCurve, Shared};
-pub use detail::{DetailError, DetailErrorKind, MOST_STRETCH, Projected, Room, WholeSkin};
+pub use detail::{
+    DetailError, DetailErrorKind, Grip, GripEnd, GripOptions, GripPattern, HeightMap,
+    HeightMapError, MOST_STRETCH, Projected, Room, Texture, TextureEnd, TextureOptions,
+    TextureScale, TextureSpan, WholeSkin,
+};
 pub use drawing::{CornerJoin, Drawing, DrawingWidths, FillRule, WidthAt};
 pub use error::{Excess, Place, ShapeError, ShapeErrorKind};
 pub use faces::{END_FACE, FaceName, FaceNameError, FaceNameErrorKind, FaceNumber, START_FACE};
@@ -98,6 +100,7 @@ pub use field::error::{CellLimit, FieldError, FieldErrorKind, ThinSpot};
 pub use field::grid::{Grid, MOST_SAMPLES, Sampling};
 pub use field::{Blend, Field, ThinParts, voxel_cut, voxel_intersect, voxel_union};
 pub use file_mesh::{FileError, FileMesh};
+pub use flat_face::triangles_of_face;
 pub use fold::find_fold;
 pub use font::{Font, FontError};
 pub use freeform::error::{FreeformError, FreeformErrorKind};
@@ -110,13 +113,15 @@ pub use ids::{Id, PointId, Side, Table, Triangle};
 pub use implicit::graded::{Graded, Ramp};
 pub use implicit::lattice::{LatticeSurface, LatticeWall};
 pub use implicit::{Implicit, PathEnds};
+pub use in_file::point_in_file;
 pub use inspect_error::{InspectError, InspectErrorKind};
 pub use mass::{Inertia, LinearProps, MainBox, SurfaceProps, VolumeProps};
 pub use mesh::Mesh;
 pub use nearest::closest_on_triangle;
+pub use paint::{Color, PaintError, Painted};
 pub use path::{
-    Arrival, Corner, CornerCut, EllipseOptions, Loop, Path, RectanglePosition, SmoothOptions,
-    polyside_inner_radius, toward,
+    Arrival, Chain, ChainPen, Corner, CornerCut, EllipseOptions, Loop, Path, RectanglePosition,
+    SmoothOptions, polyside_inner_radius, toward,
 };
 pub use plane::{Axis, Direction, Plane, PlaneName};
 pub use primitive::{
@@ -139,7 +144,7 @@ pub use text::{
     FontMetrics, RoundLetters, TextAlign, TextError, TextMetrics, TextOptions, TextSpacing,
 };
 pub use threads::in_parallel;
-pub use tolerance::{REACH, Tolerance};
+pub use tolerance::{REACH, SPECK, Tolerance};
 pub use topology::{
     Curvature, Edge, EdgeFinder, EdgeId, EdgeKind, EdgeRule, EdgeShape, Face, FaceFinder, FaceId,
     FaceLoop, FaceRule, FaceShape, FaceSpot, Finder, FinderOrder, Found, LoopFinder, LoopRule,

@@ -15,7 +15,7 @@ pub(crate) const JOIN: f64 = 1e-9;
 /// Edges and triangle heights below this disappear in Booleans, in mm
 ///
 /// 0.02 micron keeps points apart in an STL file, where a coordinate near 128 mm has steps of 0.008 micron
-pub(crate) const SPECK: f64 = 2e-5;
+pub const SPECK: f64 = 2e-5;
 
 /// A point may leave the planes around it by this much when it is merged away
 pub(crate) const LEVEL: f64 = 1e-6;

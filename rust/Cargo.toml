@@ -12,6 +12,7 @@ publish = false
 [workspace.dependencies]
 bloodcad = { path = "crates/bloodcad" }
 bloodcad-check = { path = "crates/check" }
+bloodcad-files = { path = "crates/files" }
 bloodcad-kernel = { path = "crates/kernel" }
 bloodcad-lang = { path = "crates/lang" }
 bloodcad-units = { path = "crates/units" }

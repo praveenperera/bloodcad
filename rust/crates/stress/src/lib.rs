@@ -20,3 +20,4 @@ pub mod skins;
 pub mod stretched;
 pub mod trimmed;
 pub mod truth;
+pub mod written;

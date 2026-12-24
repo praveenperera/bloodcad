@@ -1,5 +1,6 @@
 //! Outlines: an open [`Path`] that grows curve by curve, and the closed [`Loop`] that it ends as
 
+mod chain;
 mod corner;
 mod pen;
 mod shapes;
@@ -19,6 +20,7 @@ use crate::tolerance::{JOIN, MOST_POINTS, REACH, Tolerance, is_off, whole_steps}
 use crate::trig::atan2;
 use crate::vector::{V2, v2};
 
+pub use chain::{Chain, ChainPen};
 pub use corner::{Corner, CornerCut};
 pub use pen::{Arrival, EllipseOptions, SmoothOptions, toward};
 pub use shapes::polyside_inner_radius;

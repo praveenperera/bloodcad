@@ -3,15 +3,18 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use bloodcad::{Budget, Design, Exceptions, Export, Fault, Printer, Refused, Report, Verified};
+use bloodcad::{
+    Budget, Design, Digest, Exceptions, Export, Fault, Printer, Refused, Report, Verified,
+};
 use bloodcad_lang::diagnostic::Code;
 use bloodcad_lang::nearest::nearest;
 use bloodcad_lang::source::Source;
 use bloodcad_lang::{FileName, InputInfo, Job, Limits, Outcome, run};
+use serde::Deserialize;
 
 use crate::args::{CheckArgs, ExportArgs, ModelArgs};
 use crate::file::read;
-use crate::show::{Shown, failure};
+use crate::show::{Command, Shown, failure};
 use crate::{Answer, End};
 
 /// What came of a design
@@ -50,6 +53,51 @@ impl Build {
     pub fn is_good(&self) -> bool {
         matches!(self.judged, Judged::Verified(_))
     }
+
+    /// The digest of the design that was judged
+    fn digest(&self) -> Option<Digest> {
+        match &self.judged {
+            Judged::NoDesign | Judged::Stopped(_) => None,
+            Judged::Refused(own) => Some(own.report.digest),
+            Judged::Misnamed(own) => Some(own.report.digest),
+            Judged::Verified(own) => Some(own.report().digest),
+        }
+    }
+
+    /// Whether files are of another design than this one, such as the model before its last change or with other sizes
+    fn is_other(&self, files: &FilesThere) -> bool {
+        match files {
+            FilesThere::Nothing => false,
+            FilesThere::Unknown => true,
+            FilesThere::Of(digest) => self.digest().is_none_or(|own| own.to_string() != *digest),
+        }
+    }
+}
+
+/// The files in the folder of an export
+enum FilesThere {
+    Nothing,
+    /// No report says what they are of
+    Unknown,
+    /// They are of the design with this digest
+    Of(String),
+}
+
+impl FilesThere {
+    fn look(folder: &Path) -> Self {
+        #[derive(Deserialize)]
+        struct Reported {
+            digest: String,
+        }
+        if !folder.read_dir().is_ok_and(|mut all| all.next().is_some()) {
+            return Self::Nothing;
+        }
+        let report = read(&folder.join("report.json")).ok();
+        match report.and_then(|own| serde_json::from_slice::<Reported>(&own).ok()) {
+            Some(own) => Self::Of(own.digest),
+            None => Self::Unknown,
+        }
+    }
 }
 
 /// A build with one size at an end of its range
@@ -68,7 +116,12 @@ pub struct Written {
 /// A model with all that its builds need
 struct Session {
     source: Source,
+    /// What the design and its file with all plates are called
+    name: String,
+    /// Where the model lies
     folder: PathBuf,
+    /// Where its files go
+    out: PathBuf,
     printer: Printer,
     exceptions: Vec<String>,
     sizes: Vec<(String, String)>,
@@ -103,9 +156,15 @@ impl Session {
                 )
             })?,
         };
+        let stem = args.file.file_stem().unwrap_or_default();
         Ok(Self {
             source: Source::new(name, text),
+            name: design_name(&stem.to_string_lossy()),
             folder: args.file.parent().unwrap_or(Path::new("")).to_path_buf(),
+            out: args
+                .out
+                .clone()
+                .unwrap_or_else(|| Path::new("out").join(stem)),
             printer,
             exceptions: args.except.clone(),
             sizes: args.sizes.clone(),
@@ -131,7 +190,8 @@ impl Session {
             None => Judged::NoDesign,
             Some(design) => {
                 let budget = Budget::new().time(limits.time).triangles(limits.triangles);
-                match budget.run(|| Ok(design.verify(&Exceptions::named(&self.exceptions)))) {
+                let exceptions = Exceptions::named(&self.exceptions);
+                match budget.run(|| Ok(design.with_name(&self.name)?.verify(&exceptions))) {
                     Err(fault) => Judged::Stopped(fault),
                     Ok(Err(refused)) => Judged::Refused(refused),
                     Ok(Ok(verified)) => Judged::Verified(Box::new(verified)),
@@ -203,6 +263,31 @@ impl Session {
     }
 }
 
+/// The most letters of a design's name that come from its file, which leaves room for a word before them
+const MOST_LETTERS: usize = 50;
+
+/// The name of a design after its file, with only what every slicer and system takes: `My Box_2.bcad` is `my-box-2`
+fn design_name(stem: &str) -> String {
+    let plain = |letter: char| letter.is_ascii_alphanumeric();
+    let words: Vec<String> = stem
+        .split(|letter| !plain(letter))
+        .filter(|word| !word.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect();
+    let mut name = words.join("-");
+    name.truncate(MOST_LETTERS);
+    let name = name.trim_end_matches('-');
+    // each design has files named `assembly` and `plate-1`, and a name starts with a letter
+    let is_free = name != "assembly"
+        && !name.starts_with("plate-")
+        && name.starts_with(|first: char| first.is_ascii_lowercase());
+    match (name, is_free) {
+        ("", _) => "design".into(),
+        (name, true) => name.into(),
+        (name, false) => format!("design-{name}"),
+    }
+}
+
 fn profile(path: &Path) -> Result<Printer, String> {
     let name = path.display();
     let bytes = read(path).map_err(|error| format!("{name} cannot be read: {error}"))?;
@@ -221,13 +306,15 @@ pub fn check(args: &CheckArgs) -> Answer {
     } else {
         Vec::new()
     };
+    let files = FilesThere::look(&session.out);
     let is_good = build.is_good() && edges.iter().all(|edge| edge.build.is_good());
     Shown {
         source: &session.source,
         build: &build,
         edges: &edges,
         written: None,
-        old_files: None,
+        command: Command::Check,
+        stale_files: build.is_other(&files).then_some(session.out.as_path()),
         is_good,
     }
     .answer(
@@ -241,15 +328,16 @@ pub fn export(args: &ExportArgs) -> Answer {
         Ok(session) => session,
         Err(answer) => return answer,
     };
-    let folder = args
-        .out
-        .clone()
-        .unwrap_or_else(|| Path::new("out").join(args.model.file.file_stem().unwrap_or_default()));
+    let folder = session.out.clone();
     let build = session.main_build();
     let start = Instant::now();
     let written = match &build.judged {
         Judged::Verified(verified) => Some(Written {
-            result: verified.export(&folder),
+            result: if args.anew {
+                verified.export_anew(&folder)
+            } else {
+                verified.export(&folder)
+            },
             folder: folder.clone(),
             time: start.elapsed(),
         }),
@@ -259,14 +347,15 @@ pub fn export(args: &ExportArgs) -> Answer {
         .as_ref()
         .is_some_and(|written| written.result.is_ok());
     // somebody who misses the error would take the files of an earlier run for new ones
-    let has_files = || folder.read_dir().is_ok_and(|mut all| all.next().is_some());
-    let old_files = (!is_good && has_files()).then_some(folder.as_path());
+    let is_stale = !is_good && build.is_other(&FilesThere::look(&folder));
+    let stale_files = is_stale.then_some(folder.as_path());
     Shown {
         source: &session.source,
         build: &build,
         edges: &[],
         written: written.as_ref(),
-        old_files,
+        command: Command::Export,
+        stale_files,
         is_good,
     }
     .answer(
