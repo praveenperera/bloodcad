@@ -240,7 +240,8 @@ fn pairs(all: &mut Registry) {
         "puts another gear beside this one, or a ring around it, and proves that both turn without touching anywhere but on their flanks. `large.solid().moved(small.mesh(large)?.place)?` is the second gear in its place",
         ["gear", "other"],
         |gear: Gear, other: Gear| gear.mesh(&other),
-    );
+    )
+    .in_order();
     all.function(
         "rack",
         "this gear with a straight rack that it moves along y. The rack starts at y = 0 and ends in the middle of a space, so that racks go on end to end",

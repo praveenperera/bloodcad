@@ -1,13 +1,20 @@
 //! What the reference tests about files, on parts that need no design
 
+mod designs;
+mod drawn;
 mod folder;
+mod listed_steps;
+mod lists;
 mod mesh;
 mod model;
+mod moves;
 mod overlap;
 mod parts;
 mod reference;
 mod replays;
 mod save;
+mod steps;
+mod there;
 
 use std::fmt::Debug;
 use std::io::{Cursor, Read};
