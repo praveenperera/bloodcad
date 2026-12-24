@@ -229,6 +229,16 @@ codes! {
     Missed = "missed",
     /// A part leans, bends or ends where it has to run straight
     NotStraight = "not_straight",
+    /// Two bars of a frame go between the same points
+    SameBar = "same_bar",
+    /// Two points of a frame are nearly in one place
+    ClosePoints = "close_points",
+    /// A bar of a frame passes a point where others end
+    PassesPoint = "passes_point",
+    /// The ball at a point of a frame does not cover the ends of its bars
+    SmallBall = "small_ball",
+    /// What has to be one body falls into several
+    Apart = "apart",
     /// The budget of the run is used up
     OverBudget = "budget",
 }

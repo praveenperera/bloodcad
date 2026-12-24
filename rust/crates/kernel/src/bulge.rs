@@ -1,6 +1,6 @@
 //! How far a smooth loft swells, dips or swings past its outlines
 
-use crate::hull::hull_of;
+use crate::flat_hull::hull_of;
 use crate::tolerance::{JOIN, SPECK};
 use crate::vector::{ORIGIN, V3, v3};
 
