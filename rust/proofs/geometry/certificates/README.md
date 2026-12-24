@@ -11,7 +11,7 @@ No part of BloodCAD needs this. It is a package of its own, and no result of the
 - **It works for solids at rest, and it is cheap.** Whether two finished parts are apart can be shown in a way that a proven checker of 550 lines
   verifies, faster than the engine finds the answer
 - **It found no mistake in the engine.** In 17,130 random pairs, every contact that the engine told was shown to be right, and every gap but for parts that
-  are closed in, where the claim is stricter on purpose, and three cages whose openings are too narrow for a certificate. That is good news about the engine, and a reason not to put certificates into the product
+  are closed in, where the claim is stricter on purpose, and three cages where no way out was found that is wide enough. That is good news about the engine, and a reason not to put certificates into the product
 - **What it is good for is judging.** The checker shares no code with the engine and cannot be wrong about a yes, so tests of anything that
   makes gaps can use it
 - **Motion is the one place to go on with, later.** Wrong answers were really found there. For Booleans and walls it is too much work for what it gives, see
@@ -122,7 +122,7 @@ parts is judged, which is how `Relation::of` is reached. Seeds from 100,000 on:
 | --- | --- | --- | --- | --- | --- |
 | Two bodies side by side, turned | 3,000 | 2,087 | 0 | 913 | 0 |
 | Pin in a hole | 4,000 | 4,000 | 0 | 0 | 0 |
-| Ball in a cage | 400 | 395 | 0 | 2 | 3 with an opening too narrow for the gap |
+| Ball in a cage | 400 | 395 | 0 | 2 | 3, one with an opening too narrow for the gap, and two where the maker missed the way |
 | Links of a chain | 400 | 400 | 0 | 0 | 0 |
 | Flush blocks, up to 0.001 mm and down to 10⁻¹² mm off | 4,000 | 1,080 | 2,920 | 0 | 0 |
 | A gem deep in a plate | 2,000 | 0 | 0 | 2,000 | 0 |
@@ -134,11 +134,28 @@ parts is judged, which is how `Relation::of` is reached. Seeds from 100,000 on:
 | Swallowed | 30 | 0 | 0 | 30 | 0 |
 | Ball in a closed hollow | 400 | 0 | 0 | 0 | 400, as the claim says |
 
-So 9,676 gaps and 3,373 contacts that the engine told were shown to be right, 406 gaps of parts that are closed in and 3 in cages with narrow openings were not shown, and **no answer of the engine was found
+So 9,676 gaps and 3,373 contacts that the engine told were shown to be right, 406 gaps of parts that are closed in and 3 in cages were not shown, and **no answer of the engine was found
 to be wrong**. A gap counts as shown when
 at least the millionth part and 10⁻⁸ mm less is. For no pair could a gap be shown that is larger than told by a ten-thousandth, or one where the engine tells none.
 
 This is evidence and no proof for the engine: it holds for these pairs. For the result of a single pair it is a proof.
+
+### Where neither can tell
+
+In six pairs that `hunt` ever found, all of them flat bodies, the engine tells no gap and finds nothing in common, and no certificate shows that they only touch. The product
+says the same in all six: **not clear**, with the words "they touch on several sides in the finished object, so an overlap cannot be ruled out. Leave a gap between them". That is right, as a
+corner of the one lies in the other each time, a little deeper or steeper than what counts as contact. These depths are measured, not proven:
+
+| Pair of the family `Thin` | A corner lies this deep in the other part | A move that frees them is this long | The product says |
+| --- | --- | --- | --- |
+| 100067 | 0.0020 mm | 0.003 to 0.005 mm | Not clear, leave a gap |
+| 100148 | 0.0015 mm | 0.0015 to 0.002 mm | Not clear, leave a gap |
+| 100266 | 0.0008 mm | 0.005 to 0.01 mm | Not clear, leave a gap |
+| 100386 | 0.0021 mm | 0.002 to 0.003 mm | Not clear, leave a gap |
+| 7487106609484474774 | 0.0012 mm | 0.0011 to 0.0015 mm | Not clear, leave a gap |
+| 8417231521975908106 | 0.0010 mm | 0.0010 to 0.0011 mm | Not clear, leave a gap |
+
+A test holds the product to these words. It stops, too, when one of them becomes clear, or when the random numbers change.
 
 ### When the engine changes
 
