@@ -196,12 +196,13 @@ fn a_zoom_shows_a_small_place_at_a_large_scale() {
 #[test]
 fn a_zoom_is_as_wide_as_its_numbers_and_its_way_to_the_parts_need() {
     let far = -999_999.0;
-    for (low, side, place, least) in [
+    for (low, side, place, least, views) in [
         // so far from the parts that samples would have no numbers
-        (0.0, 1e-5, at(1e6, 0.0, 0.0), 1000.0),
-        (0.0, 1e-5, at(-1e6, 0.0, 0.0), 1000.0),
-        // so narrow that places so far away have no numbers in it
-        (far, 1e-9, at(far, far, far), 1e-6),
+        (0.0, 1e-5, at(1e6, 0.0, 0.0), 1000.0, 6),
+        (0.0, 1e-5, at(-1e6, 0.0, 0.0), 1000.0, 6),
+        // so narrow that places so far away have no numbers in it. The part is thinner than the
+        // steps between the numbers of a file, so there is no cut either
+        (far, 1e-9, at(far, far, far), 1e-6, 5),
     ] {
         let low = at(low, low, low);
         let part = block(low, low + at(side, side, side)).part("part");
@@ -213,7 +214,7 @@ fn a_zoom_is_as_wide_as_its_numbers_and_its_way_to_the_parts_need() {
         };
         assert!((named - least).abs() < 1e-6 * least);
         let d = zoomed(1.0001 * least).unwrap();
-        assert_eq!(d.panes.len(), 6);
+        assert_eq!(d.panes.len(), views);
         assert!(d.panes.iter().all(|p| p.scale() > 0.0));
     }
 }
