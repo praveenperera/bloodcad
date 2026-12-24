@@ -437,8 +437,8 @@ when a part hangs over the bed. A spot needs a `plate`, and the pieces of a `spl
 
 When a part would print clearly better another way up, a note in the report names the `print:` for it. The model can ask too:
 
-- `solid.print_directions(printer)?` compares ways to lay a part down. `.best` won, `.present` is how it lies now, `.all` has every way and `.why`
-  says what decided. `.clearly_better` is `None` unless a turn is worth it
+- `solid.print_directions(printer)?` compares ways to lay a part down. `.best` won, `.all` has every way, `.all[ways.present_at]` is how the part
+  lies now, and `.why` says what decided. `.is_worth_a_turn` tells whether `best` is clearly better than that
 - Each way has its `support`, `contact`, `height`, `lean` and more, and `lay` is the move for `print:`
 - `loads: [Z]` names where the part is pulled, and `goals: [.AlongLayers, .LeastSupport]` what counts first
 

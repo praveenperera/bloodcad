@@ -139,14 +139,26 @@ records! {
         "the angle between the layers and the worst of the `loads`. At 90deg it pulls them apart. `None` without loads"
             load_angle: Option<Angle> = |own| own.load_angle;
     }
+    // `best` and `all` are the only whole ways in here, as a model can have no record with more than 100 values, and may
+    // want two of these in one
     PrintDirections {
         "the way that won" best: PrintDirection = PrintDirections::best;
-        "the way in which the part lies now" present: PrintDirection = PrintDirections::present;
-        "every way, the best one first" all: List<PrintDirection> = |own| List(own.all());
-        "the way that won, when turning the part is clearly worth it. `None` when it lies about as well now, or when no way is good"
-            clearly_better: Option<PrintDirection> = PrintDirections::clearly_better;
+        "every way, the best one first" all: List<PrintDirection> = |own| List(every_way(own));
+        "where in `all` the way stands in which the part lies now, as `ways.all[ways.present_at]`"
+            present_at: usize = |own| every_way(own).iter().take_while(|way| !way.is_present).count();
+        "whether it is clearly worth it to turn the part and print it as `best`. It is not when the part lies about as well now, or when no way is good"
+            is_worth_a_turn: bool = |own| own.clearly_better().is_some();
         "why the first way won, in words, with the numbers that decided it" why: String = PrintDirections::why;
     }
+}
+
+/// Every way, with the present one among them
+fn every_way(ways: &PrintDirections) -> Vec<PrintDirection> {
+    let mut all = ways.all();
+    if !all.iter().any(|way| way.is_present) {
+        all.push(ways.present());
+    }
+    all
 }
 
 pub(super) fn register(all: &mut Registry) {

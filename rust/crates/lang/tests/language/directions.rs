@@ -33,8 +33,8 @@ fn a_table_prints_on_its_top() {
     let told = values(
         "let ways = table.print_directions(printer)?
 let best = ways.best
-let now = ways.present
-let _same = dbg(ways.clearly_better.is_some())
+let now = ways.all[ways.present_at]
+let _same = dbg(ways.is_worth_a_turn)
 let _ways = dbg(ways.all.len() > 2)
 let _present = dbg((best.is_present, now.is_present))
 let _fits = dbg((best.fits, best.bed_turn.is_none(), best.load_angle.is_none()))
@@ -74,10 +74,34 @@ let _why = dbg(ways.why)",
 fn a_part_that_lies_well_has_nothing_better() {
     let told = values(
         "let ways = top.print_directions(printer)?
-let _better = dbg(ways.clearly_better.is_none())
+let _better = dbg(ways.is_worth_a_turn)
 let _best = dbg(ways.best.is_present)",
     );
-    assert_eq!(told, ["true", "true"]);
+    assert_eq!(told, ["false", "true"]);
+}
+
+#[test]
+fn a_model_keeps_the_ways_of_two_parts_in_one_record() {
+    let source = Source::new(
+        "example.bcad",
+        around(
+            "struct Both { one: PrintDirections, other: PrintDirections }
+fn build() -> Result<Design> {
+    let one = box(width: 20mm, depth: 20mm, height: 20mm, center: (0mm, 0mm, 0mm))?
+    let ways = one.print_directions(printer)?
+    let both = Both(one: ways, other: ways)
+    let _same = dbg(both.one.best.height == both.other.best.height)
+    design(parts: [part(\"one\", one, print: both.one.best.lay)?])
+}",
+        ),
+    );
+    let outcome = run_with(&source, &[]);
+    let problems: Vec<String> = errors(&outcome)
+        .iter()
+        .map(|own| own.render(&source))
+        .collect();
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+    assert!(outcome.log[0].1.ends_with("= true"), "{:?}", outcome.log);
 }
 
 #[test]
