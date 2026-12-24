@@ -124,3 +124,25 @@ pub(crate) fn check_triangles(count: usize) -> Result<(), ShapeError> {
     let limit = WATCH.with(|w| w.borrow().as_ref().and_then(|w| w.look_at(count)));
     limit.map_or(Ok(()), |limit| Err(limit.into()))
 }
+
+/// The budget of one thread, for the threads that work for it. The limits of a budget hold for all
+/// of them together
+#[derive(Clone, Debug)]
+pub(crate) struct SharedBudget(Option<Arc<Watch>>);
+
+impl SharedBudget {
+    /// The budget that this thread works in
+    pub(crate) fn of_this_thread() -> Self {
+        Self(WATCH.with(|w| w.borrow().clone()))
+    }
+
+    /// Does a part of the work in this budget, unless a limit is reached already
+    ///
+    /// A thread that waits for others can take on a piece of some other run meanwhile, so its own
+    /// budget comes back after each piece
+    pub(crate) fn within<R>(&self, work: impl FnOnce() -> R) -> Result<R, ShapeError> {
+        let _restore = Restore(WATCH.with(|w| w.replace(self.0.clone())));
+        check_budget()?;
+        Ok(work())
+    }
+}

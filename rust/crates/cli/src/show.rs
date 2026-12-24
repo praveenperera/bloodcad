@@ -6,10 +6,11 @@ use std::time::Duration;
 
 use bloodcad::{Answer as Found, Fault, FaultPlace, Limits, Report, Solid, Verdict};
 use bloodcad_lang::InputInfo;
+use bloodcad_lang::diagnostic::Code;
 use bloodcad_lang::json::Json;
 use bloodcad_lang::source::Source;
 
-use crate::model::{Build, EdgeBuild, Judged, Written};
+use crate::model::{Build, EdgeBuild, Judged, Misnamed, Written};
 use crate::{Answer, End};
 
 /// One JSON object on a line of its own
@@ -18,10 +19,10 @@ pub fn line(fields: Vec<(&'static str, Json)>) -> String {
 }
 
 /// The answer of a command that could not start
-pub fn failure(code: &str, message: &str, hint: &str, json: bool) -> Answer {
+pub fn failure(code: Code, message: &str, hint: &str, json: bool) -> Answer {
     let text = if json {
         let problem = Json::Object(vec![
-            ("code", code.into()),
+            ("code", code.text().into()),
             ("severity", "error".into()),
             ("message", message.into()),
             ("hint", hint.into()),
@@ -31,7 +32,7 @@ pub fn failure(code: &str, message: &str, hint: &str, json: bool) -> Answer {
             ("problems", Json::List(vec![problem])),
         ])
     } else {
-        format!("error[{code}]: {message}\n  hint: {hint}\n")
+        format!("error[{}]: {message}\n  hint: {hint}\n", code.text())
     };
     Answer {
         text,
@@ -110,7 +111,12 @@ impl Shown<'_> {
             Judged::Refused(refused) => {
                 let open = refused.report.open().count();
                 let all = refused.report.answers.len();
-                format!("refused: {open} of {all} requirements do not hold")
+                format!("refused: {open} of {all} requirements are open")
+            }
+            Judged::Misnamed(own) => {
+                let count = own.exceptions.len();
+                let words = counted(count, "exception names", "exceptions name");
+                format!("refused: {count} {words} no requirement")
             }
             Judged::Stopped(_) => "refused: the checks came to no end".to_string(),
             Judged::Verified(_) => {
@@ -136,6 +142,15 @@ impl Shown<'_> {
         match &build.judged {
             Judged::NoDesign => {}
             Judged::Stopped(fault) => fault_text(out, fault),
+            Judged::Misnamed(own) => {
+                parts_text(out, &own.design);
+                let _ = writeln!(out, "{}", own.report);
+                open_text(out, &own.report);
+                for (message, hint) in misnamed(own) {
+                    let code = Code::UnknownException.text();
+                    let _ = writeln!(out, "error[{code}]: {message}\n  hint: {hint}");
+                }
+            }
             Judged::Verified(verified) => {
                 parts_text(out, verified.design());
                 let _ = writeln!(out, "{}", verified.report());
@@ -143,12 +158,7 @@ impl Shown<'_> {
             Judged::Refused(refused) => {
                 parts_text(out, &refused.design);
                 let _ = writeln!(out, "{}", refused.report);
-                for id in open_ids(&refused.report) {
-                    let _ = writeln!(
-                        out,
-                        "hint: change the model, or go on without this answer with --except {id}"
-                    );
-                }
+                open_text(out, &refused.report);
             }
         }
     }
@@ -217,6 +227,17 @@ impl Shown<'_> {
                 problems.push(fault_json(fault));
                 (Json::List(Vec::new()), Json::Null)
             }
+            Judged::Misnamed(own) => {
+                problems.extend(misnamed(own).map(|(message, hint)| {
+                    Json::Object(vec![
+                        ("code", Code::UnknownException.text().into()),
+                        ("severity", "error".into()),
+                        ("message", message.into()),
+                        ("hint", hint.into()),
+                    ])
+                }));
+                (parts_json(&own.design), report_json(&own.report))
+            }
             Judged::Refused(refused) => (parts_json(&refused.design), report_json(&refused.report)),
             Judged::Verified(verified) => (
                 parts_json(verified.design()),
@@ -252,15 +273,49 @@ fn in_ms(time: Duration) -> Json {
     Json::Number((time.as_secs_f64() * 1e6).round() / 1e3)
 }
 
-/// The names of the answers that keep a design from being printed, each one once
-fn open_ids(report: &Report) -> Vec<String> {
-    let mut ids: Vec<String> = Vec::new();
-    for id in report.open().map(Found::id) {
-        if !ids.contains(&id) {
-            ids.push(id);
+/// What to say about each exception that is about nothing
+fn misnamed(own: &Misnamed) -> impl Iterator<Item = (String, String)> {
+    own.exceptions.iter().map(|(written, near)| {
+        let hint = match near {
+            Some(near) => format!("write --except {near}"),
+            None => {
+                let mut ids: Vec<String> = own.report.answers.iter().map(Found::id).collect();
+                ids.sort_unstable();
+                ids.dedup();
+                format!("leave it out. The requirements are {}", ids.join(", "))
+            }
+        };
+        (
+            format!("no requirement of this design is named {written}"),
+            hint,
+        )
+    })
+}
+
+/// What to do about each answer that keeps a design from being printed
+///
+/// An exception is only for what nothing can tell. A reader who is offered one for a part that fails would take it
+fn open_text(out: &mut String, report: &Report) {
+    let mut told: Vec<String> = Vec::new();
+    for answer in report.open() {
+        let id = answer.id();
+        let hint = match answer.verdict {
+            Verdict::NotSupported => format!(
+                "nothing can tell yet whether {id} holds. --except {id} goes on without this answer"
+            ),
+            Verdict::NotClear => format!(
+                "change the model so that {id} has more room to its limit: {}",
+                answer.text
+            ),
+            Verdict::Holds | Verdict::Fails => {
+                format!("change the model so that {id} holds: {}", answer.text)
+            }
+        };
+        if !told.contains(&hint) {
+            let _ = writeln!(out, "hint: {hint}");
+            told.push(hint);
         }
     }
-    ids
 }
 
 /// What a reader compares with numbers of their own
@@ -278,12 +333,17 @@ fn parts_text(out: &mut String, design: &bloodcad::Design) {
                 out,
                 "part {}{own}: size {}, from {}, volume {:.3}",
                 part.name(),
-                bounds.size(),
-                bounds.low(),
+                corner(bounds.size()),
+                corner(bounds.low()),
                 solid.volume()
             );
         }
     }
+}
+
+/// A place with as many digits as a reader needs. The JSON has all of them
+fn corner(at: bloodcad::Point3) -> String {
+    format!("({:.3}, {:.3}, {:.3})", at.x, at.y, at.z)
 }
 
 fn parts_json(design: &bloodcad::Design) -> Json {

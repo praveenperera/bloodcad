@@ -20,8 +20,8 @@ struct Moment {
 /// All triangles of a surface in the order of a tree over them, summed up at every node
 #[derive(Clone, Debug)]
 pub(crate) struct Surrounding {
-    triangles: Vec<[V3; 3]>,
-    nodes: Vec<TreeNode>,
+    pub(crate) triangles: Vec<[V3; 3]>,
+    pub(crate) nodes: Vec<TreeNode>,
     moments: Vec<Moment>,
 }
 
@@ -31,11 +31,12 @@ const FAR_VIEW: f64 = 3.0;
 impl Surrounding {
     /// Takes a tree over the triangles of the solid
     pub(crate) fn of(s: &Solid, tree: &BoxTree) -> Self {
-        let triangles: Vec<_> = tree
-            .order
-            .iter()
-            .map(|&t| s.triangle(Triangle::new(t as usize)))
-            .collect();
+        Self::over(tree, |t| s.triangle(Triangle::new(t)))
+    }
+
+    /// Takes any triangles, by their numbers in a tree over them
+    pub(crate) fn over(tree: &BoxTree, triangle: impl Fn(usize) -> [V3; 3]) -> Self {
+        let triangles: Vec<_> = tree.order.iter().map(|&t| triangle(t as usize)).collect();
         let blank = Moment {
             center: ORIGIN,
             normal: ORIGIN,

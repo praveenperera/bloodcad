@@ -129,6 +129,7 @@ name = "bloodcad-kernel"
 version = "0.1.0"
 dependencies = [
  "libm",
+ "rayon",
 ]
 
 [[package]]
@@ -137,6 +138,7 @@ version = "0.1.0"
 dependencies = [
  "bloodcad",
  "bloodcad-units",
+ "sha2",
 ]
 
 [[package]]

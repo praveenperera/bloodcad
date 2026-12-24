@@ -24,6 +24,7 @@ pub fn format(source: &Source) -> Result<String, Vec<Diagnostic>> {
         brackets: Vec::new(),
         last: None,
         before: None,
+        generics: &parsed.generics,
     };
     writer.run(&lexed.tokens, &lexed.comments);
     Ok(writer.out)
@@ -59,6 +60,7 @@ struct Writer<'a> {
     // the piece before, and the token before that one in its line
     last: Option<Piece>,
     before: Option<Kind>,
+    generics: &'a [Span],
 }
 
 impl Writer<'_> {
@@ -66,12 +68,12 @@ impl Writer<'_> {
         let mut comments = comments.iter().copied().peekable();
         let mut indent = 0;
         let mut breaks_next = false;
-        for token in tokens {
+        for (at, token) in tokens.iter().enumerate() {
             while let Some(comment) =
                 comments.next_if(|comment| comment.span.start < token.span.start)
             {
-                let line = self.new_line(Piece::Comment(comment), breaks_next);
-                breaks_next = false;
+                // a comment stays in the line that it is about
+                let line = self.new_line(Piece::Comment(comment), false);
                 if line {
                     // a comment before a closing bracket belongs to what is inside
                     indent = self.brackets.last().map_or(0, |open| open.indent + 1);
@@ -85,15 +87,15 @@ impl Writer<'_> {
             }
             match token.kind {
                 Kind::End => continue,
-                // the next statement gets a line of its own
-                Kind::Sign(Sign::Semicolon) => {
+                // the next statement gets a line of its own, and the sign goes unless a `-` would then belong to the line above
+                Kind::Sign(Sign::Semicolon) if !is_minus(tokens.get(at + 1)) => {
                     breaks_next = true;
                     continue;
                 }
                 _ => {}
             }
             let line = self.new_line(Piece::Token(*token), breaks_next);
-            breaks_next = false;
+            breaks_next = token.kind == Kind::Sign(Sign::Semicolon);
             if line {
                 indent = self.indent(token);
                 self.out.push_str(&INDENT.repeat(indent));
@@ -155,7 +157,7 @@ impl Writer<'_> {
                     generic: false,
                 })
             }
-            Kind::Sign(Sign::Less) if self.is_generic() => self.brackets.push(Bracket {
+            Kind::Sign(Sign::Less) if self.is_generic(token) => self.brackets.push(Bracket {
                 indent,
                 generic: true,
             }),
@@ -174,9 +176,9 @@ impl Writer<'_> {
         }
     }
 
-    /// Whether `<` stands behind the name of a type with parts
-    fn is_generic(&self) -> bool {
-        matches!(self.last, Some(Piece::Token(token)) if matches!(&self.text[token.span.range()], "List" | "Option" | "Result"))
+    /// Whether `<` opens the types inside of another one, and compares nothing
+    fn is_generic(&self, token: &Token) -> bool {
+        self.generics.binary_search(&token.span).is_ok()
     }
 
     fn in_generic(&self) -> bool {
@@ -248,23 +250,30 @@ impl Writer<'_> {
                     Sign::CloseRound
                     | Sign::CloseSquare
                     | Sign::Comma
+                    | Sign::Semicolon
                     | Sign::Colon
                     | Sign::Question
                     | Sign::DotDot
                     | Sign::DotDotEquals,
                 ),
             ) => false,
+            // a sign before a value, as in `-x` and `-(a + b)`
+            (Kind::Sign(Sign::Minus | Sign::Plus), _) if !self.before.is_some_and(ends_value) => {
+                false
+            }
             // `.Case` behind a word or an operator, and `x.field`
             (_, Kind::Sign(Sign::Dot | Sign::Colons)) => !ends,
             (_, Kind::Sign(Sign::OpenRound | Sign::OpenSquare)) => !ends,
             (Kind::Sign(Sign::Less), _) if self.in_generic() => false,
-            (_, Kind::Sign(Sign::Less)) if self.is_generic() => false,
+            (_, Kind::Sign(Sign::Less)) if self.is_generic(token) => false,
             (_, Kind::Sign(Sign::More)) if self.in_generic() => false,
-            // a sign before a value, as in `-x`
-            (Kind::Sign(Sign::Minus | Sign::Plus), _) => self.before.is_some_and(ends_value),
             _ => true,
         }
     }
+}
+
+fn is_minus(token: Option<&Token>) -> bool {
+    token.is_some_and(|token| token.kind == Kind::Sign(Sign::Minus))
 }
 
 fn opens(kind: Kind) -> bool {
@@ -293,7 +302,7 @@ fn ends_value(kind: Kind) -> bool {
         | Kind::Word(Word::True | Word::False) => true,
         Kind::Sign(sign) => matches!(
             sign,
-            Sign::CloseRound | Sign::CloseSquare | Sign::CloseCurly | Sign::Question | Sign::More
+            Sign::CloseRound | Sign::CloseSquare | Sign::CloseCurly | Sign::Question
         ),
         _ => false,
     }
