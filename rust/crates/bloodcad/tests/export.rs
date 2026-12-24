@@ -2,12 +2,12 @@
 //! would and judges without the code that wrote them
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use bloodcad::{
     Body, Bounds3, Brim, Color, Density, Design, Direction, Dovetails, Exceptions, Export, Fault,
-    FaultCode, Filament, Fit, Joint, Length, Mass, Move, Part, Plane, Point3, Printer, Project,
-    Requirement, Seam, Solid, Supports, Verified, degrees, mm,
+    FaultCode, Filament, FilesIn, Fit, Joint, Length, Mass, Move, Part, Plane, Point3, Printer,
+    Project, Requirement, Seam, Solid, Supports, Verified, degrees, mm,
 };
 use bloodcad_check::{
     Bounds, Limits, NamedMesh, Point, Sound, Verdict, check_parts, overlapping, read_file,
@@ -600,72 +600,152 @@ fn a_design_has_a_free_name_and_brims_that_print() {
     }
 }
 
+/// A folder with an export of one cube, the design, and the files that were written
+fn cube_in_a_folder() -> (TempDir, Design, Vec<PathBuf>) {
+    let out = TempDir::new().unwrap();
+    let ten = design(vec![cube("one", 10.0)]);
+    let files = verified(ten.clone()).export(out.path()).unwrap().files;
+    assert_eq!(files.len(), 8);
+    (out, ten, files)
+}
+
+fn add_a_space(file: &Path) {
+    let before = fs::read(file).unwrap();
+    fs::write(file, [&before[..], b" "].concat()).unwrap();
+}
+
 #[test]
 fn a_folder_that_is_not_of_this_design_is_stale() {
-    let base = TempDir::new().unwrap();
-    let out = base.path().join("out");
-    let made = |size: f64| design(vec![cube("one", size)]);
-    let ten = made(10.0);
-    let code = |d: &Design| d.exported_in(&out).unwrap_err().code;
-    // a question about a folder never makes one
-    assert_eq!(code(&ten), FaultCode::File);
-    assert!(!out.exists());
-
-    let files = verified(ten.clone()).export(&out).unwrap().files;
-    assert_eq!(files.len(), 8);
-    assert_eq!(ten.exported_in(&out).unwrap(), files);
-    assert_eq!(code(&made(10.5)), FaultCode::Stale);
+    let (out, ten, files) = cube_in_a_folder();
+    let out = out.path();
+    let stale = |files: &[PathBuf]| FilesIn::Stale {
+        files: files.to_vec(),
+        changed: vec![],
+    };
+    assert_eq!(ten.files_in(out).unwrap(), FilesIn::OfThis(files.clone()));
+    let larger = design(vec![cube("one", 10.5)]);
+    assert_eq!(larger.files_in(out).unwrap(), stale(&files));
     let inputs = vec![("width".into(), "10 mm".into())];
-    assert_eq!(code(&ten.clone().with_inputs(inputs)), FaultCode::Stale);
+    let with_inputs = ten.clone().with_inputs(inputs);
+    assert_eq!(with_inputs.files_in(out).unwrap(), stale(&files));
 
     // an export of the next version makes the files of the first one stale, and old files that it
     // leaves there do not count
     let two = design(vec![cube("one", 10.0), cube("two", 10.0)]);
-    let more = verified(two.clone()).export(&out).unwrap().files;
-    assert_eq!(code(&ten), FaultCode::Stale);
-    assert_eq!(two.exported_in(&out).unwrap(), more);
-    verified(ten.clone()).export(&out).unwrap();
-    assert_eq!(ten.exported_in(&out).unwrap(), files);
+    let more = verified(two.clone()).export(out).unwrap().files;
+    assert_eq!(ten.files_in(out).unwrap(), stale(&more));
+    assert_eq!(two.files_in(out).unwrap(), FilesIn::OfThis(more));
+    verified(ten.clone()).export(out).unwrap();
     fs::write(out.join("parts/two.stl"), "mine").unwrap();
-    assert_eq!(ten.exported_in(&out).unwrap(), files);
-
-    for file in &files {
-        let before = fs::read(file).unwrap();
-        fs::write(file, [&before[..], b" "].concat()).unwrap();
-        // the report may end in a space, and nothing else may change
-        let is_report = file.ends_with("report.json");
-        assert_eq!(ten.exported_in(&out).is_ok(), is_report, "{file:?}");
-        fs::remove_file(file).unwrap();
-        let wanted = if is_report {
-            FaultCode::File
-        } else {
-            FaultCode::Stale
-        };
-        assert_eq!(code(&ten), wanted, "{file:?}");
-        fs::write(file, before).unwrap();
-    }
-    let writer = fs::File::open(&out).unwrap();
-    writer.try_lock().unwrap();
-    assert_eq!(code(&ten), FaultCode::Busy);
+    assert_eq!(ten.files_in(out).unwrap(), FilesIn::OfThis(files));
 }
 
 #[test]
-fn a_report_that_leads_out_of_its_folder_is_refused() {
-    let base = TempDir::new().unwrap();
-    let out = base.path().join("out");
-    let ten = design(vec![cube("one", 10.0)]);
-    verified(ten.clone()).export(&out).unwrap();
-    let path = out.join("report.json");
-    let text = fs::read_to_string(&path).unwrap();
+fn a_file_that_somebody_changed_is_not_one_that_is_old_or_gone() {
+    let (out, ten, files) = cube_in_a_folder();
+    let out = out.path();
+    let other = design(vec![cube("one", 10.5)]);
+    let (last, others) = files.split_last().unwrap();
+    assert!(last.ends_with("report.json"));
+    for file in &files {
+        let before = fs::read(file).unwrap();
+        add_a_space(file);
+        let changed = vec![file.clone()];
+        let found = FilesIn::Changed {
+            files: changed.clone(),
+        };
+        assert_eq!(ten.files_in(out).unwrap(), found);
+        // both at once
+        let rest = files.iter().filter(|&f| f != file).cloned().collect();
+        let found = FilesIn::Stale {
+            files: rest,
+            changed,
+        };
+        assert_eq!(other.files_in(out).unwrap(), found);
+        fs::remove_file(file).unwrap();
+        if file != last {
+            let found = FilesIn::Stale {
+                files: vec![file.clone()],
+                changed: vec![],
+            };
+            assert_eq!(ten.files_in(out).unwrap(), found);
+        }
+        fs::write(file, before).unwrap();
+    }
+
+    // all of them are named, in the order of the files
+    fs::remove_file(&files[1]).unwrap();
+    fs::remove_file(&files[4]).unwrap();
+    add_a_space(&files[0]);
+    // a folder is no file of an export either
+    fs::remove_file(&files[5]).unwrap();
+    fs::create_dir(&files[5]).unwrap();
+    let found = FilesIn::Stale {
+        files: vec![files[1].clone(), files[4].clone()],
+        changed: vec![files[0].clone(), files[5].clone()],
+    };
+    assert_eq!(ten.files_in(out).unwrap(), found);
+
+    // a copy without the hidden list has the report alone to go by
+    let copy = TempDir::new().unwrap();
+    let copied = verified(ten.clone()).export(copy.path()).unwrap().files;
+    fs::remove_file(copy.path().join(".print-files.json")).unwrap();
+    assert_eq!(others.len() + 1, copied.len());
+    let found = FilesIn::OfThis(copied.clone());
+    assert_eq!(ten.files_in(copy.path()).unwrap(), found);
+    add_a_space(&copied[2]);
+    let found = FilesIn::Changed {
+        files: vec![copied[2].clone()],
+    };
+    assert_eq!(ten.files_in(copy.path()).unwrap(), found);
+}
+
+#[test]
+fn a_folder_that_nobody_can_judge_is_refused_with_a_hint() {
+    let (out, ten, files) = cube_in_a_folder();
+    let out = out.path();
+    let refused = |hint: &str| {
+        let fault = ten.files_in(out).unwrap_err();
+        assert!(fault.hints.iter().any(|h| h.contains(hint)), "{fault}");
+        fault.code
+    };
+    let report = out.join("report.json");
+    let text = fs::read_to_string(&report).unwrap();
     let changed = [
         ("\"parts/one.stl\"", "\"../one.stl\""),
         ("\"version\": 1", "\"version\": 2"),
         ("bloodcad-report", "another-report"),
+        ("{", ""),
     ];
     for (from, to) in changed {
         assert!(text.contains(from), "{from}");
-        fs::write(&path, text.replacen(from, to, 1)).unwrap();
-        let refused = ten.exported_in(&out).unwrap_err();
-        assert_eq!(refused.code, FaultCode::BadFile, "{to}");
+        fs::write(&report, text.replacen(from, to, 1)).unwrap();
+        assert_eq!(refused("move the report away"), FaultCode::BadFile, "{to}");
     }
+    fs::write(&report, &text).unwrap();
+    let list = out.join(".print-files.json");
+    let listed = fs::read(&list).unwrap();
+    fs::write(&list, "[]").unwrap();
+    assert_eq!(refused("another folder"), FaultCode::NotOurs);
+    fs::write(&list, listed).unwrap();
+    let writer = fs::File::open(out).unwrap();
+    writer.try_lock().unwrap();
+    assert_eq!(refused("when that is done"), FaultCode::Busy);
+    drop(writer);
+
+    // files without a report, and then none at all, but the folders and the list
+    fs::remove_file(&report).unwrap();
+    assert_eq!(refused("export the design"), FaultCode::File);
+    for file in files.iter().filter(|&f| *f != report) {
+        fs::remove_file(file).unwrap();
+    }
+    assert!(list.exists() && out.join("parts").exists());
+    assert_eq!(ten.files_in(out).unwrap(), FilesIn::Nothing);
+
+    // a question about a folder never makes one
+    let none = out.join("none");
+    assert_eq!(ten.files_in(&none).unwrap(), FilesIn::Nothing);
+    assert!(!none.exists());
+    fs::write(&none, "a file").unwrap();
+    assert_eq!(ten.files_in(&none).unwrap_err().code, FaultCode::File);
 }
