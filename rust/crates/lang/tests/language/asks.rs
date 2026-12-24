@@ -453,6 +453,14 @@ fn build() -> Result<Design> {
         Err(_) => design(parts: [top, low], fits: [clearance(top, low, gap: 10mm)?])
     }
 }",
+        // the part got another solid afterwards, so it counts as another part. The page names this limit
+        "fn build() -> Result<Design> {
+    let first = lid()?
+    let limits = [volume_at_most(first, 1cm3)?]
+    dbg(limits)
+    let own = part(\"lid\", box(width: 20mm, depth: 20mm, height: 9mm, center: (0mm, 0mm, 25mm))?)?
+    design(parts: [own])
+}",
         // the part is in no design
         "fn build() -> Result<Design> {
     let own = lid()?
