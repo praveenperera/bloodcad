@@ -627,6 +627,13 @@ fn the_totals_are_those_of_the_guide() {
     );
     assert_eq!(totals.across_layers.short_of.values().sum::<usize>(), 41);
     assert_eq!(totals.conflicts.len(), 28);
+    // 29 without a direction, and one that has none either and that nobody could compare
+    assert_eq!(totals.dropped.len(), 30);
+    assert!(
+        totals
+            .dropped
+            .contains(&"inland/PETG/petg_regular".to_string())
+    );
     let yields = catalog().products().iter().flat_map(|p| &p.mechanical);
     assert_eq!(
         yields.filter(|v| v.property == Kind::YieldStrength).count(),
@@ -963,7 +970,7 @@ fn a_limit_rests_only_on_bars_that_fit() {
         let ids = vec![format!("blend.json/{id}")];
         assert_eq!(
             limit(&[up(id, treated, bars, each)]),
-            Err(NotEnough::OthersTookLess(ids))
+            Err(NotEnough::OthersAreLower(ids))
         );
     }
 
@@ -987,6 +994,42 @@ fn a_limit_rests_only_on_bars_that_fit() {
         matches!(found.in_layers, Err(NotEnough::Gap(_))),
         "{found:?}"
     );
+}
+
+/// A strength without a direction may be of the weakest one, so a limit above its careful end is none
+#[test]
+fn a_strength_without_a_direction_is_told_and_never_exceeded() {
+    let with = |stress: u8| {
+        let unnamed = format!(r#"{{"kind": "strength", "unit": "MPa", "unnamed": {stress}}}"#);
+        a_blend(&[
+            a_record("up", "across the layers", "no", "40", 5, EACH),
+            a_record("flat", "crossed lines", "no", "40", 5, EACH),
+            a_record("unclear", "not said", "no", "40", 5, &unnamed),
+        ])
+    };
+    let ids = vec!["blend.json/unclear".to_string()];
+    // 36 / 1.5 is above the 20 MPa of the good bars, and 27 / 1.5 is below
+    let high = with(36);
+    let report = high.report();
+    assert_eq!(report.dropped, ids);
+    assert!(report.enough.in_layers.is_ok() && report.enough.across_layers.is_ok());
+    let shown = report.to_string();
+    assert!(
+        shown.contains("stay below these in every direction\n  36 MPa (blend.json/unclear)"),
+        "{shown}"
+    );
+    let low = with(27);
+    let enough = low.report().enough;
+    assert_eq!(
+        enough.across_layers,
+        Err(NotEnough::OthersAreLower(ids.clone()))
+    );
+    assert_eq!(enough.in_layers, Err(NotEnough::OthersAreLower(ids)));
+
+    let alone = a_blend(&[a_record("unclear", "not said", "no", "40", 5, EACH)]);
+    assert_eq!(alone.lacks(Question::Across), Lacks::PullAcross);
+    let inland = filament("inland/PETG/petg_regular", None);
+    assert_eq!(inland.report().dropped, ["inland/PETG/petg_regular#1"]);
 }
 
 /// Every product that the guide counts for its line has a variant that gets the same, if the catalog has any of it

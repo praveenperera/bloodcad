@@ -178,6 +178,10 @@ together, and what keeps the rest from being evidence. These rules hold:
   wears out a nozzle is nothing else if the line has fibers
 - A value without a direction, or from molded bars, is in the report and never becomes a limit
 - A number that nobody found in its document is in the report, marked, and never becomes a limit
+- A strength without a direction may be the one across the layers. So an answer has to stay below its careful end (the
+  average divided by 1.5, or less with a wide `±`) in every direction, and the same goes for a strength that nobody
+  found in its document. The solver has no place for these yet and does not get them. `Report::dropped` lists them, and
+  the report gives no limit above one
 - Bars that were annealed or treated in another way tell only about a part that is treated in the same way. The report
   and every fact say so
 - The last lines of the report are for a part that was not treated. Treated bars, bars without a word on it, dry ones of
@@ -219,7 +223,7 @@ Counted on 2026-12-24 with `coverage`, for the catalog of commit `c2834d9b` and 
 | the same, all lines square to the pull | 8 |
 | the same, way of the lines not said | 44 |
 | strength across the layers, printed bars | 41 |
-| strength without a direction | 29 |
+| strength without a direction, 1 of them on a page that did not open. The solver does not get these yet | 30 |
 | stiffness across the layers, printed bars | 27 |
 | a load that stayed on printed bars, along the layers | 3 |
 | a load that stayed on printed bars, across the layers | 0 |

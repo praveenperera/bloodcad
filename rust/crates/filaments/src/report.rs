@@ -11,7 +11,7 @@ use bloodcad_units::Pressure;
 
 use crate::catalog::Catalog;
 use crate::contents::Contents;
-use crate::filament::{Bars, Fact, Filament, FilamentError, Of, What};
+use crate::filament::{Bars, Fact, Filament, FilamentError, Of, What, average};
 use crate::layers::{Layers, layers};
 use crate::outlook::{Lacks, Outlook, Question, is_own_print, outlook};
 use crate::published::Kind;
@@ -143,9 +143,9 @@ pub enum NotEnough {
     /// that was not treated: bars that were treated, or dry ones of a plastic that takes water, or fewer than three
     /// without a `±`
     ByTheRules(Lacks),
-    /// Other printed bars of the filament took less than what the good ones give at their careful end. Too little is said
-    /// about these for a limit, but they count against a part. Their ids
-    OthersTookLess(Vec<String>),
+    /// Other values of the filament are lower than what the good bars give at their careful end. Too little is said about
+    /// these for a limit, but they count against a part. Their ids
+    OthersAreLower(Vec<String>),
 }
 
 /// What the filament is enough for, for a load that comes and goes at once, in a room, on a part that was not treated
@@ -167,6 +167,9 @@ pub struct Report<'a> {
     pub missing: Vec<Missing>,
     /// Values that do not go together
     pub conflicts: Vec<Conflict>,
+    /// Strengths that the types of the solver have no place for yet, by their ids: those without a direction, and those
+    /// that nobody found in their source. An answer has to stay below them in every direction and never rests on them
+    pub dropped: Vec<String>,
     /// What it is enough for
     pub enough: Enough,
 }
@@ -182,15 +185,16 @@ impl Filament {
             filament: self,
             missing: missing(self.facts()),
             conflicts: conflicts(self.facts()),
+            dropped: self.dropped().map(|f| f.id.clone()).collect(),
             enough: Enough {
                 in_layers: self
                     .by_the_rules(Question::Along, |p| {
                         p.strength_in_layers(Lines::Crossed, service)
                     })
-                    .and_then(|limit| self.unless_others_took_less(limit, false)),
+                    .and_then(|limit| self.unless_others_are_lower(limit, false)),
                 across_layers: self
                     .by_the_rules(Question::Across, |p| p.strength_across_layers(service))
-                    .and_then(|limit| self.unless_others_took_less(limit, true)),
+                    .and_then(|limit| self.unless_others_are_lower(limit, true)),
                 stiffness: self.by_the_rules(Question::Bends, |p| p.stiffness(service)),
             },
         }
@@ -210,7 +214,16 @@ impl Filament {
         }
     }
 
-    fn unless_others_took_less(&self, limit: Limit, across: bool) -> Result<Limit, NotEnough> {
+    /// Strengths of the filament that may be of any direction, or that may not be right
+    fn dropped(&self) -> impl Iterator<Item = &Fact> {
+        self.facts().iter().filter(|f| {
+            f.what == What::Strength
+                && matches!(f.of, Of::TheLine | Of::ThisColor)
+                && (f.pulled == Known::NotSaid || !f.confirmed.is_found())
+        })
+    }
+
+    fn unless_others_are_lower(&self, limit: Limit, across: bool) -> Result<Limit, NotEnough> {
         let careful = limit.range().careful();
         let is_right = |f: &&Fact| match f.pulled.said() {
             Some(Pulled::AcrossLayers) => across,
@@ -231,10 +244,12 @@ impl Filament {
         let least = |f: &Fact| f.stress.as_ref().map(least);
         let own = self.facts().iter().filter(is_right).filter(is_against);
         let less = own.filter(|f| least(f).is_some_and(|least| least < careful));
-        let less: Vec<String> = less.map(|f| f.id.clone()).collect();
-        match less.is_empty() {
+        let caps = |f: &&Fact| f.stress.as_ref().is_some_and(|s| careful_end(s) < careful);
+        let lower = less.chain(self.dropped().filter(caps));
+        let lower: Vec<String> = lower.map(|f| f.id.clone()).collect();
+        match lower.is_empty() {
             true => Ok(limit),
-            false => Err(NotEnough::OthersTookLess(less)),
+            false => Err(NotEnough::OthersAreLower(lower)),
         }
     }
 }
@@ -284,6 +299,22 @@ fn least(values: &Values<Pressure>) -> f64 {
             .fold(f64::INFINITY, f64::min),
         Values::Average { of, .. } | Values::Unnamed(of) => of.get().in_mpa(),
     }
+}
+
+/// What is left of a value by the rule for all of them, in MPa: the average divided by 1.5, or less if the bars lie far
+/// apart
+fn careful_end(values: &Values<Pressure>) -> f64 {
+    let average = average(values);
+    let spread = match values {
+        Values::Average {
+            deviation: Known::Is(deviation),
+            ..
+        } => deviation.in_mpa(),
+        _ => 0.0,
+    };
+    (average / 1.5)
+        .min(average - 3.0 * spread)
+        .min(least(values))
 }
 
 /// The value and what stands behind its `±`, whatever the source means by it, in MPa
@@ -399,6 +430,7 @@ impl fmt::Display for Report<'_> {
             filament,
             missing,
             conflicts,
+            dropped,
             enough,
         } = self;
         writeln!(f, "{}", filament.selection())?;
@@ -440,6 +472,15 @@ impl fmt::Display for Report<'_> {
         }
         for one in conflicts {
             writeln!(f, "  {one}")?;
+        }
+        if !dropped.is_empty() {
+            writeln!(
+                f,
+                "\nNot handed to the solver yet, as the direction is not said or nobody found it in its source. An answer has to stay below these in every direction"
+            )?;
+        }
+        for fact in filament.dropped() {
+            writeln!(f, "  {} ({})", fact.printed, fact.id)?;
         }
         writeln!(f, "\nFor a load of a moment at up to {}", Temperature::ROOM)?;
         let limit = |limit: &Limit| {
@@ -552,7 +593,7 @@ fn closest(gap: &NotEnough) -> Option<Vec<&'static str>> {
         NotEnough::Gap(Gap::Evidence { unfit, .. }) => unfit,
         NotEnough::Gap(_) => return None,
         NotEnough::ByTheRules(_) => return Some(vec![NOT_BY_THE_RULES]),
-        NotEnough::OthersTookLess(_) => return Some(vec!["other bars of it took less"]),
+        NotEnough::OthersAreLower(_) => return Some(vec!["other values of it are lower"]),
     };
     let reasons = unfit.iter().map(|data| {
         let mut reasons: Vec<_> = data.reasons.iter().map(short).collect();
@@ -578,8 +619,8 @@ fn brief(gap: &NotEnough) -> String {
         }
         NotEnough::Gap(gap) => gap.to_string(),
         NotEnough::ByTheRules(lacks) => format!("missing: {lacks}{short}"),
-        NotEnough::OthersTookLess(ids) => format!(
-            "no limit, since other printed bars took less than the good ones give: {}",
+        NotEnough::OthersAreLower(ids) => format!(
+            "no limit, since other values are lower than what the good bars give: {}",
             ids.join(", ")
         ),
     }
@@ -625,6 +666,8 @@ pub struct Totals {
     pub conflicts: Vec<(String, Conflict)>,
     /// Values of products that nobody has found in their documents, with why
     pub unconfirmed: Vec<String>,
+    /// Products with a strength that the solver does not get yet, as in [`Report::dropped`]
+    pub dropped: Vec<String>,
     /// Products that count as damp unless somebody says that they stay dry
     pub take_water: usize,
     /// For how many products each kind of question can be answered, and what the others lack
@@ -666,8 +709,14 @@ impl Totals {
                 *totals.by_kind.entry(kind).or_default() += 1;
             }
             let Report {
-                enough, conflicts, ..
+                enough,
+                conflicts,
+                dropped,
+                ..
             } = filament.report();
+            if !dropped.is_empty() {
+                totals.dropped.push(product.path.clone());
+            }
             totals.in_layers.add(&product.path, &enough.in_layers);
             totals
                 .across_layers
@@ -689,6 +738,7 @@ impl fmt::Display for Totals {
             across_layers,
             conflicts,
             unconfirmed,
+            dropped,
             take_water,
             layers,
             outlook,
@@ -743,6 +793,11 @@ impl fmt::Display for Totals {
         for (product, conflict) in conflicts {
             writeln!(f, "  {product}: {conflict}")?;
         }
+        writeln!(
+            f,
+            "products with a strength that the solver does not get yet, as the direction is not said or nobody found it in its source: {}",
+            dropped.len()
+        )?;
         writeln!(
             f,
             "values that nobody has found in their sources: {}",
