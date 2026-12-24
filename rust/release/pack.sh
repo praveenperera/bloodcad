@@ -13,6 +13,9 @@ case " $systems " in *" $system "*) ;; *) stop "there is no system $system in re
 papers() { cargo run --quiet --locked --package "$program-release" -- "$@"; }
 version=$(papers version --tag "${TAG:-}")
 commit=$(git rev-parse HEAD)
+# the README in the archive names the commit
+[ -z "$(git status --porcelain)" ] || stop "there are changes that are in no commit:
+$(git status --short)"
 
 # only the names of functions stay in the programs, as nobody has the files with their lines
 export CARGO_PROFILE_RELEASE_DEBUG=none CARGO_PROFILE_RELEASE_STRIP=debuginfo
