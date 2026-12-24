@@ -382,7 +382,7 @@ fn a_result_surrounds_a_place_as_often_as_the_proofs_say() {
             let case = (own + 2 * other) as usize;
             met[case] += 1;
             for (result, wanted) in &results {
-                let found = result.as_ref().map_or(0, &around);
+                let found = result.as_ref().map_or(0, around);
                 assert_eq!(found, wanted[case], "round {round} at {at:?}");
             }
         }
