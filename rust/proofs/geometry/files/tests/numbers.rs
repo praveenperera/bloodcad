@@ -1,6 +1,8 @@
 //! Whether the text of a coordinate in a 3MF file is that coordinate, for every one there is
 
-use bloodcad_kernel::{point_in_file, v3};
+use bloodcad::{Direction, Move, degrees, mm};
+use bloodcad_kernel::{V3, point_in_file, v3};
+use bloodcad_proofs_files::{block, rod, stl_of};
 
 /// The farthest that a file may hold, in mm
 const FAR: f32 = 100_000.0;
@@ -92,5 +94,36 @@ fn rounding_is_as_the_proof_about_walls_says() {
         }
         // close to the limit too, or the limit says nothing about this function
         assert!(most <= off && most > 0.9 * off, "{most} of {off}");
+    }
+}
+
+/// The triangles of a binary STL file, as its bytes have them
+fn triangles_of(stl: &[u8]) -> Vec<[V3; 3]> {
+    let number = |b: &[u8]| f64::from(f32::from_le_bytes(b.try_into().unwrap()));
+    let point = |b: &[u8]| v3(number(&b[..4]), number(&b[4..8]), number(&b[8..12]));
+    stl[84..]
+        .chunks_exact(50)
+        .map(|t| [12, 24, 36].map(|at| point(&t[at..])))
+        .collect()
+}
+
+/// The proof is about `point_in_file` of the kernel, and the export has a function of its own
+#[test]
+fn a_file_holds_the_points_that_the_proof_is_about() {
+    for far in [0.0, 200.0, 2000.0, 90_000.0] {
+        let turn = Move::turn(degrees(28.0), Direction::Z);
+        let place = turn.then(Move::shift((mm(far), mm(-far / 7.0), mm(0.0))));
+        let bore = rod(3.3, 30.0, [7.1, 6.3, -5.0], Direction::Z);
+        let solid = block([20.0, 15.0, 8.0], [0.0; 3]).cut(&bore).unwrap();
+        let solid = solid.moved(place).unwrap();
+        // a triangle whose corners become one is in no file
+        let modeled: Vec<[V3; 3]> = solid
+            .kernel()
+            .places()
+            .map(|t| t.map(point_in_file))
+            .filter(|&[a, b, c]| a != b && b != c && c != a)
+            .collect();
+        assert!(modeled.len() > 50);
+        assert_eq!(triangles_of(&stl_of(&solid)), modeled, "at {far} mm");
     }
 }

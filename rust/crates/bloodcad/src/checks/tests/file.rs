@@ -6,7 +6,7 @@ use bloodcad_check::{
 use bloodcad_kernel::{Mesh as Triangles, ORIGIN, ShapeErrorKind};
 
 use super::super::Outcome::{Failed, Passed};
-use super::super::file::{closed, crossing, judged};
+use super::super::file::{Filed, closed, crossing, judged};
 use super::*;
 use crate::print::Mesh;
 
@@ -141,4 +141,35 @@ fn what_the_judge_does_not_know_never_passes() {
         }
     }
     assert_eq!(looked, 6 * 6 * 7 + 6 * 6 * 6);
+}
+
+/// Gaps, fits and overlaps are measured on `lying`, which rounds its points on its own
+#[test]
+fn what_is_measured_has_the_points_of_the_file() {
+    for far in [0.0, 200.0, 2000.0, 90_000.0] {
+        // none of these corners is a number of 32 bits
+        let slanted = extrude(
+            &outline(&[(0.1, 0.1), (17.3, 2.7), (9.9, 13.3)]),
+            7.7,
+            Tolerance::STANDARD,
+        )
+        .unwrap();
+        let part = thing(&shifted(&slanted, far, -far / 7.0, 0.0));
+        let design = Design::new(&Printer::unmeasured(), vec![part], vec![], vec![]).unwrap();
+        let piece = &design.assembly().pieces[0];
+        let file = piece.body_for_file(&piece.bodies[0]).unwrap();
+        let read = read_bytes(&file.mesh().to_stl(), "body.stl", &Reads::USUAL).unwrap();
+        let printed: Vec<[f64; 9]> = read[0]
+            .mesh
+            .faces()
+            .map(|[a, b, c]| [a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z])
+            .collect();
+        let measured: Vec<[f64; 9]> = Filed::of(piece)
+            .lying
+            .places()
+            .map(|[a, b, c]| [a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z])
+            .collect();
+        assert_eq!(measured.len(), 8);
+        assert_eq!(measured, printed, "at {far} mm");
+    }
 }

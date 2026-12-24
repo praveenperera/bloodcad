@@ -84,6 +84,22 @@ const FAULTS: &[Fault] = &[
         says: "Failed Checks: assertion failed: (is - was).abs() <= half",
     },
     Fault {
+        name: "the export cuts numbers off",
+        file: "crates/bloodcad/src/print/mesh.rs",
+        right: "let round = |x: f64| f64::from(x as f32) + 0.0;",
+        wrong: "let round = |x: f64| f64::from(((x * 128.0).trunc() / 128.0) as f32) + 0.0;",
+        finder: Finder::Here("numbers", "a_file_holds_the_points_that_the_proof_is_about"),
+        says: "at 0 mm",
+    },
+    Fault {
+        name: "gaps are measured on other points than the file has",
+        file: JUDGE,
+        right: ".map(|x| f64::from(x as f32));",
+        wrong: ".map(|x| f64::from((x as f32).next_up()));",
+        finder: Finder::Sdk("what_is_measured_has_the_points_of_the_file"),
+        says: "at 0 mm",
+    },
+    Fault {
         name: "a wall loses only what one of its sides moves",
         file: PROOF,
         right: "(at3 d' e' f' w) (size + 2 * off))\n    ∧",
