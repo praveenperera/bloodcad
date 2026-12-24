@@ -124,6 +124,9 @@ pub enum ImportErrorKind {
     /// A unit that the format does not have
     #[error("the format does not have this unit")]
     BadUnit,
+    /// A scale or a transform that takes every shape out of reach
+    #[error("the scale is too large, so the shapes would be longer than 1 km")]
+    ScaleTooLarge,
     /// Nothing in the file is a shape that the reader knows
     #[error("the file has no shape that the reader knows")]
     Empty,

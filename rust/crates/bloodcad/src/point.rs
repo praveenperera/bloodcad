@@ -6,6 +6,8 @@ use std::ops::{Add, Mul, Neg, Sub};
 use bloodcad_kernel::{V2, V3, trig, v2, v3};
 use bloodcad_units::{Angle, Length};
 
+use crate::digest::{Digested, Digester};
+
 macro_rules! points {
     ($(#[$doc:meta])* $name:ident, $vector:ident, $make:ident, ($($axis:ident),+), $tuple:ty) => {
         $(#[$doc])*
@@ -105,4 +107,11 @@ impl fmt::Display for Point3 {
 pub fn polar(radius: Length, angle: Angle) -> Point2 {
     let (sin, cos) = trig::sin_cos_degrees(angle.in_degrees());
     Point2::new(radius * cos, radius * sin)
+}
+
+impl Digested for Point3 {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self { x, y, z } = self;
+        d.all(&[x, y, z]);
+    }
 }

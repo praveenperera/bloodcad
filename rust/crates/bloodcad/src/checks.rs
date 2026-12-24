@@ -21,7 +21,7 @@ pub(crate) use file::Filed;
 pub(crate) use layout::{check_layout, check_without_layout};
 
 use crate::name::Name;
-use crate::piece::Assembly;
+use crate::piece::PieceSet;
 use crate::printer::Printer;
 use crate::report::{Answer, Subject, Verdict};
 use crate::require::PartFit;
@@ -29,7 +29,7 @@ use crate::text::{point_text, size_text};
 
 /// Faces that lean less than this from level count as hanging over, in degrees. Slopes of 45
 /// degrees do not
-const OVERHANG_DEGREES: f64 = 40.0;
+pub(crate) const OVERHANG_DEGREES: f64 = 40.0;
 
 /// Overlaps less deep than this count as contact, in mm
 const TOUCH: f64 = 0.001;
@@ -109,7 +109,7 @@ fn root(parent: &mut [usize], of: usize) -> usize {
 /// A check of one piece, which adds its answers. Fails only when the budget is used up
 type Check = fn(&Filed<'_>, &Printer, &mut Vec<Answer>) -> Result<(), Limit>;
 
-impl Assembly {
+impl PieceSet {
     /// Every check that does not depend on the place of the pieces on the plates. `fits` are those
     /// of the design, and the joints of split parts have more
     ///
@@ -119,12 +119,12 @@ impl Assembly {
         fits: &[PartFit],
         printer: &Printer,
     ) -> Result<(Vec<Filed<'_>>, Vec<Answer>), Limit> {
-        let (filed, found): (Vec<Filed<'_>>, Vec<Vec<Answer>>) = in_parallel(&self.pieces, |p| {
+        let made = in_parallel(&self.pieces, |p| {
             let mut own = Vec::new();
-            (Filed::checked(p, &mut own), own)
-        })
-        .into_iter()
-        .unzip();
+            Filed::checked(p, &mut own).map(|filed| (filed, own))
+        });
+        let made: Result<Vec<_>, Limit> = made.into_iter().collect();
+        let (filed, found): (Vec<Filed<'_>>, Vec<Vec<Answer>>) = made?.into_iter().unzip();
         let mut answers = found.concat();
         let checks: [Check; 3] = [
             |f, printer, answers| f.check_lying(printer, answers),
@@ -152,3 +152,6 @@ impl Assembly {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(kani)]
+mod proofs;

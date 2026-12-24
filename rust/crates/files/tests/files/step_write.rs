@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
 use bloodcad_files::{
-    PartName, StepChild, StepFile, StepForm, StepGroup, StepPart, StepWriteError, write_step,
+    PartName, RoundFaces, StepChild, StepFile, StepForm, StepGroup, StepPart, StepWriteError,
+    write_step,
 };
 use bloodcad_kernel::{
     Affine, Color, Direction, Id, Loop, Mesh, ORIGIN, Painted, Placement, Profile, RingOptions,
@@ -108,10 +109,10 @@ fn part<'a>(name: &str, shape: &'a Painted, places: &[Placement]) -> StepChild<'
 
 fn try_step(s: &Solid) -> Result<StepFile, StepWriteError> {
     let shape = s.painted();
-    write_step(&group(
-        "part",
-        vec![part("part", &shape, &[Placement::STILL])],
-    ))
+    write_step(
+        &group("part", vec![part("part", &shape, &[Placement::STILL])]),
+        RoundFaces::Facets,
+    )
 }
 
 fn step(s: &Solid) -> StepFile {
@@ -214,10 +215,10 @@ fn a_box_is_six_flat_faces_between_eight_corners() {
 fn a_file_starts_and_ends_as_the_format_wants_in_millimeters() {
     let shape = stood(1.0, 2.0, 3.0, v3(-1.0, 0.0, 0.5)).painted();
     let title = "Bob's \\ Ø 日";
-    let f = write_step(&group(
-        title,
-        vec![part(title, &shape, &[Placement::STILL])],
-    ))
+    let f = write_step(
+        &group(title, vec![part(title, &shape, &[Placement::STILL])]),
+        RoundFaces::Facets,
+    )
     .unwrap();
     let name = r"'Bob''s \\ \X2\00D8\X0\ \X2\65E5\X0\'";
     let start: Vec<&str> = f.text().lines().take(6).collect();
@@ -329,7 +330,11 @@ fn colors_split_a_flat_face_and_places_make_an_assembly() {
         .with_color(color("#FF0000"));
     let slab = blue.union(&red).unwrap();
     let still = Placement::STILL;
-    let one = write_step(&group("part", vec![part("slab", &slab, &[still])])).unwrap();
+    let one = write_step(
+        &group("part", vec![part("slab", &slab, &[still])]),
+        RoundFaces::Facets,
+    )
+    .unwrap();
     let r = Lines::of(&one);
     // four long sides have two colors
     assert_eq!(one.faces, 10);
@@ -344,7 +349,11 @@ fn colors_split_a_flat_face_and_places_make_an_assembly() {
         assert!(one.text().contains(wanted), "{wanted}");
     }
     let up = Placement::new(Affine::shift(v3(0.0, 0.0, 7.0))).unwrap();
-    let twice = write_step(&group("pair", vec![part("slab", &slab, &[still, up])])).unwrap();
+    let twice = write_step(
+        &group("pair", vec![part("slab", &slab, &[still, up])]),
+        RoundFaces::Facets,
+    )
+    .unwrap();
     let r = Lines::of(&twice);
     assert_eq!(twice.bodies, 1);
     assert_eq!(r.count("NEXT_ASSEMBLY_USAGE_OCCURRENCE"), 2);
@@ -376,13 +385,35 @@ fn an_assembly_keeps_its_groups_and_leaves_out_empty_ones() {
             StepChild::Group(empty, Placement::STILL),
         ],
     );
-    let f = write_step(&machine).unwrap();
+    let f = write_step(&machine, RoundFaces::Facets).unwrap();
     let r = Lines::of(&f);
     // the machine has the arm, which has the peg and its own shape
     assert_eq!(f.bodies, 2);
     assert_eq!(r.count("NEXT_ASSEMBLY_USAGE_OCCURRENCE"), 3);
     assert_eq!(r.count("PRODUCT"), 4);
     assert!(!f.text().contains("empty") && !f.text().contains("bare"));
+}
+
+#[test]
+fn parts_of_one_shape_are_in_the_file_once_with_a_name_each() {
+    let peg = plate(1.0, 1.0, 1.0).painted();
+    let same = peg.clone();
+    let up = Placement::new(Affine::shift(v3(0.0, 0.0, 7.0))).unwrap();
+    let parts = vec![
+        part("left", &peg, &[Placement::STILL]),
+        part("right", &peg, &[up]),
+        part("other", &same, &[up.inverse()]),
+    ];
+    let f = write_step(&group("pegs", parts), RoundFaces::Exact).unwrap();
+    let r = Lines::of(&f);
+    // only what is borrowed from one place is known to be one shape
+    assert_eq!(f.bodies, 2);
+    assert_eq!(r.count("MANIFOLD_SOLID_BREP"), 2);
+    assert_eq!(r.count("PRODUCT"), 3);
+    for name in ["left", "right", "other"] {
+        let used = format!("'{name}','',");
+        assert!(f.text().contains(&used), "{name}");
+    }
 }
 
 #[test]
@@ -424,9 +455,11 @@ fn a_face_that_meets_itself_at_a_corner_comes_in_pieces_with_plain_outlines() {
 
 #[test]
 fn nothing_to_write_and_shapes_that_are_too_thin_are_refused() {
+    let words = StepWriteError::TooThin(v3(-2.5, 3.0, 8.0)).to_string();
+    assert!(words.ends_with("near (-2.5, 3, 8)"), "{words}");
     let shape = plate(1.0, 1.0, 1.0).painted();
     for children in [vec![], vec![part("nowhere", &shape, &[])]] {
-        let refused = write_step(&group("nothing", children)).err();
+        let refused = write_step(&group("nothing", children), RoundFaces::Facets).err();
         assert_eq!(refused, Some(StepWriteError::Empty));
     }
     let at = too_thin(&uneven(9.0, |_, _| 0.000_000_1));

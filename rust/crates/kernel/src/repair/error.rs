@@ -3,7 +3,7 @@
 use std::fmt;
 
 use crate::budget::Limit;
-use crate::error::{ShapeError, ShapeErrorKind};
+use crate::error::{Place, ShapeError, ShapeErrorKind};
 use crate::vector::V3;
 use crate::works::AtLeast;
 
@@ -97,6 +97,19 @@ impl From<RepairErrorKind> for RepairError {
     }
 }
 
+impl From<ShapeError> for RepairError {
+    fn from(e: ShapeError) -> Self {
+        let place = match e.place {
+            Some(Place::Space(p)) => Some(p),
+            Some(Place::Sketch(_)) | None => None,
+        };
+        Self {
+            kind: RepairErrorKind::Shape(e.kind),
+            place,
+        }
+    }
+}
+
 impl From<Limit> for RepairError {
     fn from(limit: Limit) -> Self {
         RepairErrorKind::Shape(ShapeErrorKind::OverBudget(limit)).into()
@@ -108,7 +121,7 @@ impl RepairError {
     pub(super) fn of_boolean(e: ShapeError, place: V3) -> Self {
         match e.kind {
             ShapeErrorKind::Nothing => RepairErrorKind::Nothing.into(),
-            ShapeErrorKind::OverBudget(_) => RepairErrorKind::Shape(e.kind).into(),
+            ShapeErrorKind::OverBudget(_) => e.into(),
             _ => RepairErrorKind::CrossesItself.at(place),
         }
     }
@@ -140,7 +153,7 @@ impl fmt::Display for RepairErrorKind {
             Self::Misfacing => f.write_str("a surface faces inward and lies in no body"),
             Self::UncertainVolume { share, most } => write!(
                 f,
-                "the holes leave {} of the volume open, and at most {most} is allowed",
+                "holes and surfaces inside leave {} of the volume open, and at most {most} is allowed",
                 AtLeast(*share)
             ),
             Self::Shape(kind) => kind.fmt(f),

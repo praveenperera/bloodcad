@@ -4,6 +4,7 @@ mod command;
 mod folders;
 mod frozen;
 mod made;
+mod pictures;
 mod projects;
 mod shapes;
 mod steps;

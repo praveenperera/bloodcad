@@ -28,6 +28,8 @@ pub enum InspectErrorKind {
     BadNumber,
     /// A question that only a flat face can answer
     NotFlat,
+    /// An edge whose ends are at one place, which runs in no direction
+    NoLength,
     /// A list without anything in it
     Empty,
     /// A face whose curvature is not known, such as a free one or the tip of a cone
@@ -81,6 +83,7 @@ impl fmt::Display for InspectErrorKind {
             Self::Foreign => "a face, edge or corner belongs to another solid",
             Self::BadNumber => "a size, angle or place is negative, too large or not a number",
             Self::NotFlat => "only a flat face can answer this",
+            Self::NoLength => "the edge has no length, so it runs nowhere",
             Self::Empty => "the list has nothing in it",
             Self::UnknownCurve => "nobody knows how the face bends there",
             Self::NoSuchName => "the solid has no such name",

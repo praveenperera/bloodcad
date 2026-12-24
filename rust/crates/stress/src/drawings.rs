@@ -56,7 +56,7 @@ impl Flat {
     pub(crate) fn shape(self, d: &mut Dice) -> Made {
         match self {
             Self::Grid | Self::Turned => {
-                Drawing::join_all(&[bar(d, 1.0, 0.5)?, bar(d, 1.0, 0.5)?, bar(d, 1.0, 0.5)?])
+                Drawing::join_all(&[&bar(d, 1.0, 0.5)?, &bar(d, 1.0, 0.5)?, &bar(d, 1.0, 0.5)?])
             }
             Self::Flush => {
                 let off = d.tiny(-10.0, -1.0);

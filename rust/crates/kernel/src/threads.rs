@@ -79,7 +79,7 @@ mod tests {
     use std::time::Duration;
 
     use super::{both, fill_rows, in_parallel, map_all};
-    use crate::budget::{Budget, Limit, check_budget, check_triangles};
+    use crate::budget::{Budget, Limit, check_budget, check_triangles, outside_budget};
 
     #[test]
     fn results_stay_in_order() {
@@ -138,8 +138,9 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_run_never_gets_the_limit_of_another_one_that_waits_on_the_same_thread() {
+    /// Whether a run without limits passes that begins on a thread of a run with a limit, while that
+    /// one waits for `work` on two pieces
+    fn is_let_alone_beside(work: impl Fn(&(dyn Fn() + Sync)) + Sync) -> bool {
         let small = Budget {
             triangles: Some(10),
             ..Budget::default()
@@ -149,15 +150,14 @@ mod tests {
         let (has_begun, is_second_over) = (Barrier::new(3), Barrier::new(2));
         let first = || {
             let own = rayon::current_thread_index();
-            small.run(|| {
-                in_parallel(&[0, 1], |_| {
-                    // each thread of the pool has one of the pieces
-                    has_begun.wait();
-                    if rayon::current_thread_index() != own {
-                        is_second_over.wait();
-                    }
-                })
-            })
+            let piece = || {
+                // each thread of the pool has one of the pieces
+                has_begun.wait();
+                if rayon::current_thread_index() != own {
+                    is_second_over.wait();
+                }
+            };
+            small.run(|| work(&piece))
         };
         let made = thread::scope(|scope| {
             scope.spawn(|| pool.install(first));
@@ -167,7 +167,44 @@ mod tests {
             is_second_over.wait();
             made
         });
-        assert_eq!(made, Ok(true));
+        made == Ok(true)
+    }
+
+    #[test]
+    fn a_run_never_gets_the_limit_of_another_one_that_waits_on_the_same_thread() {
+        assert!(is_let_alone_beside(|piece| {
+            in_parallel(&[0, 1], |_| piece());
+        }));
+        // and the same where a crate that knows nothing of budgets does the waiting
+        let foreign = |piece: &(dyn Fn() + Sync)| {
+            rayon::join(piece, piece);
+        };
+        assert!(is_let_alone_beside(|piece| {
+            outside_budget(|| foreign(piece)).unwrap();
+        }));
+        assert!(!is_let_alone_beside(foreign));
+    }
+
+    #[test]
+    fn work_outside_of_a_budget_begins_and_ends_with_its_limits() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let budget = Budget {
+            triangles: Some(10),
+            stop: Some(stop.clone()),
+            ..Budget::default()
+        };
+        let mut told = Vec::new();
+        let ended = budget.run(|| {
+            // its limits do not hold inside, and hold again after it
+            told.push(outside_budget(|| check_triangles(11).is_ok()));
+            told.push(outside_budget(|| {
+                stop.store(true, Ordering::Relaxed);
+                check_budget().is_ok()
+            }));
+            told.push(outside_budget(|| unreachable!("a limit is reached")));
+        });
+        assert_eq!(told, [Ok(true), Err(Limit::Stopped), Err(Limit::Stopped)]);
+        assert_eq!(ended, Err(Limit::Stopped));
     }
 
     #[test]
