@@ -115,8 +115,13 @@ Changed on purpose:
 - **A unit is there or it is not.** `StepModel::unit` is `None` when no body has one, and a body without a unit is a fault, never taken
   as millimeters. A length has to be a length in SI, and a prefix on an angle is refused. These are most of the files that only Blood reads
 - **Every fault names the line** of the record, also the ones of a single body
-- **Limits come before memory**: bytes, values, depth, faces and places, words of up to 128 letters, and a budget for records that name
+- **Limits come before memory**: bytes, values, depth, faces and places, words of up to 128 letters, 100,000 different words, and a budget for records that name
   each other over and over (`Repeated`). Names are cut at 200 letters, and a list of unknown surfaces after 8 kinds
+- **Signs beyond ASCII that old programs write as `\S\` are read** as ISO 8859-1, where Blood leaves them out. One of another part of that
+  norm is shown as `�`. Where the letter or the digits behind `\S\` or `\X\` are missing, the name ends there, and Blood goes on into the next
+  field
+- **A cone with a radius of more than 1 km, and an angle whose unit is no number, are refused.** Blood takes the first for a body with a
+  broken outline
 - **Whether a body was read is a `Result`** with its shape, so `off` cannot be asked of a body that has none
 
 ### The listing
@@ -153,9 +158,15 @@ The listing of the same random files is the same text in both engines, but for t
 - **Hidden shapes of an SVG are counted**, and so are clips and masks, whose shapes stay whole. Blood says nothing about them
 - **A scale beyond any use says so.** Blood calls it a transform that flattens the shape
 - **Heights of 16 bits count in full**, in 65,536 steps. Blood takes the upper 8
+- **Transforms of a 3MF file are checked as one** with those around them. Blood checks each by itself, so many small steps can flatten a part
+  or make it larger than anything
+- **A color in a 3MF file that is in no list among the resources gives no color.** Blood adds it to the list before
+- **The unit of an SVG path is larger than zero.** Blood turns the drawing around when it is not
+- **More limits**: 4,000,000 entities in a DXF file, and 100,000 objects, color lists and names in a 3MF file, also when they say nothing.
+  An ellipse in a DXF file whose ends are too far apart for a number is refused, and Blood makes it whole
 
-The table above was counted before these last three. Since then, 5,000 SVG files differ in the same ways, and in 12 because of the
-first two. `stress files png` holds the finer heights against the ones that were written
+The table above was counted before these last ones. Since then, 5,000 SVG files differ in the same ways, and in 12 because of hidden
+shapes and large scales. `stress files png` holds the finer heights against the ones that were written
 
 ### Crates
 
