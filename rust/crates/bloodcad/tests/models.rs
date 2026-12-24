@@ -455,3 +455,27 @@ fn a_text_that_cannot_be_drawn_says_what_helps() {
         assert_eq!(code(Font::parse(bytes)), FaultCode::BadFont);
     }
 }
+
+#[test]
+fn many_tools_cut_in_one_step() {
+    let plate = block(40.0, 10.0, 2.0);
+    let holes: Vec<Solid> = (0..8)
+        .map(|i| {
+            let at = Point3::new(mm(4.5 * f64::from(i) - 15.75), mm(0.0), mm(-5.0));
+            Solid::cylinder(mm(1.0), mm(10.0), at).unwrap()
+        })
+        .collect();
+    let at_once = plate.cut_all(&holes).unwrap();
+    let mut one_by_one = plate;
+    for hole in &holes {
+        one_by_one = one_by_one.cut(hole).unwrap();
+    }
+    let (a, b) = (at_once.volume().in_mm3(), one_by_one.volume().in_mm3());
+    assert!((a - b).abs() < 1e-9, "{a} and {b}");
+    // 8 circles of 1 mm in 800 mm3, within what facets leave out
+    assert!(
+        (a - (800.0 - 16.0 * std::f64::consts::PI)).abs() < 0.2,
+        "{a}"
+    );
+    assert_eq!(code(Solid::join_all(&[])), FaultCode::NothingLeft);
+}
