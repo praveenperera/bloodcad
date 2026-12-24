@@ -14,6 +14,7 @@ mod imports;
 mod inlays;
 mod surfaces;
 mod textures;
+mod walls;
 
 use std::rc::Rc;
 
@@ -487,6 +488,7 @@ pub fn registry() -> Registry {
     frames::register(&mut all);
     assemblies::register(&mut all);
     gears::register(&mut all);
+    walls::register(&mut all);
     imports::register(&mut all);
     printing(&mut all);
     designs(&mut all);

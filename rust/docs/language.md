@@ -219,6 +219,17 @@ fn build() -> Result<Design> {
 - `part.without_faces(faces().cylinder().with_radius(5mm))?` takes rounds, holes, pockets and bosses away again, when all of their faces are chosen
 - Round late, and drill after that where a rim has to stay sharp. The steps after a round have more faces to choose from
 
+## Walls, plates and offsets
+
+- `solid.shell(open: faces().facing(Z), wall: 2mm)?` hollows a part out. The outside keeps its size, and the faces that you name stay open.
+  `solid.hollow(wall: 2mm)?` leaves the space closed. `solid.shell_around(open: .., wall: 2mm)?` puts the wall outside and takes the part away
+- `solid.offset(0.2mm)?` grows the whole part, as for the room around it, and shrinks it for a distance below zero.
+  `solid.move_faces(faces().facing(Z), distance: 5mm)?` moves some faces and keeps edges sharp, and `solid.thicken(face, thickness: 3mm)?` is
+  a plate over them
+- A wall that would be uneven is refused with its place. `any_shell`, `any_hollow`, `any_shell_around` and `any_offset` try the exact way and
+  then a grid: `.solid` is the part, and `.way` says how far off it is
+- Round edges behind the hollow, or take rounds larger than the wall. A smaller round leaves a sharp edge inside
+
 ## Holes, bosses and slots
 
 `solid.features()` tells what a part has by its shape alone: holes, slots, pockets, bosses, posts, rounded edges and chamfers.
@@ -329,7 +340,7 @@ Some shapes have no exact step. These work on a grid of cells:
 - `solid.blend(other, radius: 2mm)?` joins two solids with a round seam. `beside: faces` keeps flat faces free
 - `solid.infilled(lattice(.Gyroid, period: 8mm, wall: 1mm)?, wall: 1.2mm, cell: 0.4mm)?` puts a lattice into a closed wall, `latticed` leaves the
   wall away, and `struts` makes bars. A `wall` can change with the place: `graded_along(axis, from: 0mm, to: 20mm, first: 2mm, last: 1mm)`
-- `voxel_shell` hollows, `voxel_offset` grows or shrinks, and `voxel_join`, `voxel_cut` and `voxel_common` are for solids that the exact steps refuse
+- `voxel_shell` and `voxel_offset` always work on a grid, and `voxel_join`, `voxel_cut` and `voxel_common` are for solids that the exact steps refuse
 - `implicit_sphere`, `implicit_box`, `capsule`, `sweep` and others are shapes given by distances. They join with `smooth_join(other, width: 2mm)?`
   and become a solid with `to_solid(cell: 0.4mm)?`. `bloodcad calls Implicit` lists them
 - A wall, bar or gap needs two cells, and a thinner one is refused. Half the cell takes 8 times the memory. The grid rounds sharp edges, so cut

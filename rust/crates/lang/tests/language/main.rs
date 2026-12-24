@@ -16,3 +16,4 @@ mod refusals;
 mod runs;
 mod shapes;
 mod together;
+mod walls;

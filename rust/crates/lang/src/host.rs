@@ -11,7 +11,7 @@ use bloodcad::{
     OpenEnds, OutlineShape, PictureChannel, Plane, Point2, Point3, PrintedFace, Printer, Projected,
     ReliefPrint, RoundLetters, RoundRoom, ScaleSource, ShaftFlat, Skin, Solid, Summary, Surface,
     SurfaceSpot, TextAlign, TextRoom, TexturePrint, Textured, ToothPlane, ToothStress, TrainStress,
-    Undercut, WallSide, WholeSkin,
+    Undercut, WallSide, WallWay, Walled, WholeSkin,
 };
 use bloodcad_units::{
     Angle, Area, Density, Force, Length, Mass, Pressure, Time, Torque, Typed, Volume,
@@ -376,6 +376,11 @@ open_enums! {
         "a curve that is turned around an axis, such as the side of a vase" Turned(axis: Axis) [Surface::Turned { axis }];
         "any other shape" Free() [Surface::Free];
     }
+    WallWay {
+        "from the faces of the part, like all exact steps" Exact() [WallWay::Exact];
+        "on a grid of cells of this size. No place on a new face is farther off than `error`. `left_out` says how far narrow parts that are missing reach, or zero"
+            Grid(cell: Length, error: Length, left_out: Length) [WallWay::Grid { cell, error, left_out }];
+    }
     RoundRoom {
         "all of what was asked for" Enough() [RoundRoom::Enough];
         "only up to this radius, and a place on the edge that stops it" Limited(radius: Length, at: Point3) [RoundRoom::Limited { radius, at }];
@@ -467,6 +472,10 @@ open_structs! {
         "each planet" planet: ToothStress = |own: &Self| own.planet;
         "the ring" ring: ToothStress = |own: &Self| own.ring;
         "the gears have shifts, which the formula leaves out" ignores_shift: bool = |own: &Self| own.ignores_shift;
+    }
+    Walled {
+        "the part" solid: Solid = |own: &Self| own.solid.clone();
+        "how it was made, and how exact it is" way: WallWay = |own: &Self| own.way;
     }
     SurfaceSpot {
         "the place" at: Point3 = |own: &Self| own.at;

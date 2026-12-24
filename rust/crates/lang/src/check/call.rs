@@ -1699,6 +1699,11 @@ fn argument_habit(function: &str, name: &str) -> Option<&'static str> {
         ("gear", "hole" | "bore_diameter" | "shaft") => {
             "write `bore:`, with the diameter of the hole"
         }
+        (
+            "shell" | "shell_around" | "hollow",
+            "thickness" | "thick" | "t" | "offset" | "distance",
+        ) => "write `wall:`",
+        ("shell" | "shell_around", "faces" | "remove" | "opening" | "face") => "write `open:`",
         ("polygon", "sides" | "n" | "count" | "radius" | "across") => REGULAR,
         ("part", "facing" | "up" | "orientation" | "upside_down" | "rotation" | "turn") => {
             "write `print: turn(180deg, around: X)` for a part that prints upside down"
@@ -1805,8 +1810,8 @@ pub fn habit(name: &str) -> Option<&'static str> {
         "truss" | "space_frame" => {
             "write `frame([bar(from: (0mm, 0mm, 0mm), to: (9mm, 0mm, 0mm), radius: 1mm)])?`"
         }
-        "shell" | "hollow" | "hollowed" => {
-            "cut the room out with `a.cut(b)?`, or write `a.voxel_shell(wall: 2mm, cell: 0.5mm)?` for a shape with many curves"
+        "hollowed" => {
+            "write `a.shell(open: faces().facing(Z), wall: 2mm)?`, or `a.hollow(wall: 2mm)?` without an opening"
         }
         "import_step" | "load_step" | "read_stp" => {
             "declare `input motor: File = \"motor.step\"` and write `motor.read_step()?.body(\"motor\")?.solid()?`"
