@@ -563,36 +563,39 @@ gap gem plate 0",
     );
 }
 
+/// A leg of 1 by 1 mm that ends in a ridge of 90 degrees along y, 0.5 mm high
+fn ridged_leg(at: P) -> Shape {
+    let leg = block([1.0, 1.0, 5.5], [0.0, 0.0, 0.5]);
+    let ridge = faces(
+        &[
+            [0.0, 0.0, 0.5],
+            [1.0, 0.0, 0.5],
+            [0.5, 0.0, 0.0],
+            [0.0, 1.0, 0.5],
+            [1.0, 1.0, 0.5],
+            [0.5, 1.0, 0.0],
+        ],
+        &[
+            [0, 2, 1],
+            [3, 4, 5],
+            [0, 3, 5],
+            [0, 5, 2],
+            [1, 2, 5],
+            [1, 5, 4],
+        ],
+    );
+    // without the lid between them, which are the first two faces of a box
+    shifted(&all(&[leg[2..].to_vec(), ridge]), at)
+}
+
 #[test]
 fn a_touch_at_more_places_than_a_look_follows_is_not_told_as_free() {
-    // each leg ends in a ridge of 90 degrees that goes 0.0115 mm into the table. The ball in it is 2 (sqrt(2) - 1) times as
+    // the ridge of each leg goes 0.0115 mm into the table. The ball in it is 2 (sqrt(2) - 1) times as
     // wide, 0.0095 mm. That is a touch, but the faces beside one line of it do not show it
-    let table = block([200.0, 40.0, 5.0], [-10.0, -20.0, -5.0]);
-    let leg = |x: f64| {
-        let leg = block([1.0, 1.0, 5.5], [x, 0.0, 1.5]);
-        let ridge = faces(
-            &[
-                [x, 0.0, 1.5],
-                [x + 1.0, 0.0, 1.5],
-                [x + 0.5, 0.0, 1.0],
-                [x, 1.0, 1.5],
-                [x + 1.0, 1.0, 1.5],
-                [x + 0.5, 1.0, 1.0],
-            ],
-            &[
-                [0, 2, 1],
-                [3, 4, 5],
-                [0, 3, 5],
-                [0, 5, 2],
-                [1, 2, 5],
-                [1, 5, 4],
-            ],
-        );
-        // without the lid between them, which are the first two faces of a box
-        all(&[leg[2..].to_vec(), ridge])
-    };
+    let table = block([200.0, 40.0, 5.0], [-10.0, -5.0, -5.0]);
     let words = |posts: usize, line: &str| {
-        let legs = (0..posts).map(|k| leg(2.0 * k as f64));
+        let legs =
+            (0..posts).map(|k| ridged_leg([2.0 * (k % 90) as f64, 2.0 * (k / 90) as f64, 1.0]));
         let legs = all(&legs.collect::<Vec<_>>());
         told(&[("table", table.clone()), ("legs", legs)], line)
     };
@@ -601,11 +604,11 @@ stopped legs slide 0 0 -1.0115";
     let few = words(4, lines);
     assert!(few.contains("ok      1 free"), "{few}");
     assert!(few.contains("nothing stops it"), "{few}");
-    let many = words(90, lines);
+    let many = words(1100, lines);
     assert!(many.contains("????    1 free"), "{many}");
     assert!(many.contains("????    2 stopped"), "{many}");
     assert!(many.contains("so many places"), "{many}");
     // an overlap is one however many places there are
-    let deep = words(90, "free legs slide 0 0 -1.03");
+    let deep = words(1100, "free legs slide 0 0 -1.03");
     assert!(deep.contains("FAIL    1 free"), "{deep}");
 }

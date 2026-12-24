@@ -40,8 +40,9 @@ pub(super) enum Meeting {
     Overlap(Point),
 }
 
-/// How many places of one look are followed to the largest ball near them
-const MOST_TRIES: usize = 16;
+/// How many places of one look are followed to the largest ball near them. A finished ring on its thread needs several
+/// hundred
+const MOST_TRIES: usize = 1000;
 
 impl Travel {
     /// Where everything is after a share of the way

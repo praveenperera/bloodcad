@@ -535,7 +535,7 @@ pub(crate) fn near(tree: &Tree, p: Point, reach: f64, mut tell: impl FnMut(&Tria
 mod tests {
     use super::*;
     use crate::test_support::dents::{Deep, wrong};
-    use crate::test_support::mesh;
+    use crate::test_support::{brick, mesh};
 
     /// A ball of 0.01 mm in both, by the steps that a look takes, with as many tries as it needs
     fn end(a: &Tree, b: &Tree, skips_known_rooms: bool) -> Shared {
@@ -578,6 +578,32 @@ mod tests {
             }
         }
         search.end()
+    }
+
+    #[test]
+    fn a_place_where_faces_only_touch_is_enough_to_begin_from() {
+        // both have the same outline, so no face goes through another one
+        let low = Tree::new(&mesh(&brick([0.0; 3], [10.0; 3])));
+        for (deep, is_shared) in [
+            (5.0, true),
+            (0.04, true),
+            (0.011, true),
+            (0.009, false),
+            (0.0, false),
+        ] {
+            let high = brick([0.0, 0.0, 10.0 - deep], [10.0, 10.0, 20.0]);
+            let high = Tree::new(&mesh(&high));
+            for (a, b) in [(&low, &high), (&high, &low)] {
+                let mut search = Search::new(Placed::new(a, Place::AS_IT_IS, b), 0.005, 1);
+                for s in a.triangles.iter() {
+                    for t in b.triangles.iter() {
+                        assert_ne!(search.beside(s, t), Contact::Ball, "{deep}");
+                    }
+                }
+                assert!(search.begins.is_empty(), "{deep}");
+                assert_eq!(search.along_lines(), is_shared, "{deep}");
+            }
+        }
     }
 
     #[test]

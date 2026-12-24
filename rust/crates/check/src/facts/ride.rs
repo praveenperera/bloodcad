@@ -804,8 +804,8 @@ mod tests {
         }
     }
 
-    /// Parts with a corner of one 0.000001 to 0.02 mm beside a corner, an edge or a face of the other one, at the start of a
-    /// movement and at its end
+    /// Parts with a corner of one in line with a corner, an edge or a face of the other one, or 0.000000001 to 0.02 mm beside
+    /// it, at the start of a movement and at its end
     #[test]
     fn a_movement_from_or_to_a_place_right_beside_a_corner_is_judged_there() {
         let wrong = wrong(&[Deep::Beside(PROMISED)], |pair, by| {

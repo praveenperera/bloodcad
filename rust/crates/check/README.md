@@ -75,6 +75,6 @@ about 30,000,000 pairs of triangles for this is answered with `????`:
 Such a line does not hold, and the exit status is 1. Nothing says that it is wrong either. A shorter way, or `against` with
 the part that matters, is looked at more closely. An overlap that was found is told as always, however long the way is.
 
-One look follows at most 16 places at which two parts meet further than to the faces right beside them. Parts without dents
+One look follows at most 1000 places at which two parts meet further than to the faces right beside them. Parts without dents
 need one. When more are left and no overlap was found, the answer is `????` too. Between two parts, `parts` follows as many
 as there are. Between two bodies of one mesh it says when not all was checked.
