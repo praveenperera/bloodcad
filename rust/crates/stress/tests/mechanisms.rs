@@ -118,6 +118,19 @@ fn an_answer_of_a_motion_promises_no_more_than_it_proved() {
     assert!(refused <= 1 && compared > 80, "{refused} {compared}");
 }
 
+/// Before every way around a corner counted, 122 of 1,000 pins went through the ground under a dent
+#[test]
+fn a_pin_stops_at_the_tip_of_a_dent_however_little_its_facets_turn() {
+    let (refused, compared) = judged(Mechanism::Dents, 0..300);
+    assert!(refused == 0 && compared == 600, "{refused} {compared}");
+}
+
+/// Before the whole range was proven, 50 of 1,000 counted as joined while one part turned
+#[test]
+fn joined_parts_move_alike_over_the_whole_range() {
+    assert_eq!(judged(Mechanism::Joins, 0..300), (0, 300));
+}
+
 #[test]
 fn a_round_knob_goes_as_far_in_its_hole_as_the_judge_of_files_says() {
     let (refused, compared) = judged(Mechanism::Knobs, 2001..2013);

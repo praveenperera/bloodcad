@@ -162,7 +162,7 @@ fn main() -> bloodcad::Result<()> {
     // drives know how they move, and take your own parts too
     let steps = StepDriveOptions::new(6, mm(40.0), mm(5.0), mm(0.3)).make()?;
     let housing = Solid::block(mm(80.0), mm(4.0), mm(20.0), Point3::new(mm(20.0), mm(50.0), mm(10.0)))?;
-    steps.motion()?.with_still("housing", &housing)?.check(mm(0.2))?;
+    steps.motion(degrees(0.0), degrees(360.0))?.with_still("housing", &housing)?.check(mm(0.2))?;
     Ok(())
 }
 ```
@@ -185,7 +185,11 @@ fn main() -> bloodcad::Result<()> {
   something is always under each of them, however narrow a hole or a rib is. Parts go straight down. They do not tilt or roll, as the
   planets of a gearbox on its edge do
 - Parts are rigid. Nothing here tells about forces or wear
-- `GearDrive`, `StepDrive` and `PlanetaryGears` have a `motion`, and `PlanetarySet::check` also proves that its teeth hold it together
+- `GearDrive`, `StepDrive` and `PlanetaryGears` have a `motion` over the range that you tell, for your own parts beside them. What is
+  proven holds for that range and no farther: a rack or a part on a wheel may meet something a turn later. `turn_for` tells the turn that
+  moves a rack so far, and `PlanetaryBase` whether the ring or the carrier stands still. Their `check` proves the gap of the teeth alone,
+  for all of them
+- `PlanetarySet::check` also proves that its teeth hold it together
 
 A design can ask for a motion as it asks for a fit. The report then says the gap that was found, and there are no files without it:
 

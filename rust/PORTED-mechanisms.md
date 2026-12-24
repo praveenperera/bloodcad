@@ -148,6 +148,15 @@ New for models in `bloodcad`: `Gear` (`external`, `ring`, `mate`, `ring_around`,
   as large as what the mates ask for. That is `TooFar` with the name of the part
 - **Teeth that are thicker than their spaces.** Pairs, bevel gears, worms and racks with less than no backlash made parts that overlap, and
   are refused with the backlash
+- **Joined parts move alike all the way.** Blood compares their places at a few shares of the range. Two parts that turned against each
+  other a whole number of times between these looks passed as joined, and were never compared. A bound from their speeds covers what
+  lies between two looks now
+- **Every corner of a hollow counts.** A corner where no single edge turns much, such as the tip of a dent from a drill, left a hole in
+  the surface that `motion/skin.rs` makes, and a pin went through the ground there. All ways into the material around a corner are taken
+  together now
+- **A drive moves over a range that you tell.** `motion` of gears, step drives and planets covered one tooth or one step. That is all for
+  the teeth and nothing for a part beside them: a rack ran past its end into a block, and the answer was that all is free. It takes the
+  range now, planets also whether the carrier or the ring stands still, and `check(gap)` is the proof for the teeth alone
 - **The begin of a stop.** Blood tells it from two balls in what both parts share. Where the part first rubs along something else, that
   guess was up to 0.14 mm early. It is now checked against how far the part has gone straight into the stop
 
@@ -189,8 +198,9 @@ of 0.02 to 1 mm on ways of up to 1,000 mm. Knobs are round parts in snug holes b
 - A search that takes too many steps answers `Unproven` with the place that it got to
 
 New for models in `bloodcad`: `Motion` (`with_part`, `with_moving`, `with_still`, `with_path`, `with_assembly`, `with_touching`, `with_joined`,
-`check`, `closest`, `collisions`, `check_rest`, `keeps_clear` and `stays_down` for a design), `Follow::around`, `Pushed`, `Solid::play_along`, `Solid::play_around`, `motion` of `GearDrive`, `StepDrive` and
-`PlanetaryGears`, and `PlanetarySet::check`.
+`check`, `closest`, `collisions`, `check_rest`, `keeps_clear` and `stays_down` for a design), `Follow::around`, `Pushed`,
+`Solid::play_along`, `Solid::play_around`, `motion(from, to)` and `check(gap)` of `GearDrive`, `StepDrive` and `PlanetaryGears`,
+`GearDrive::turn_for`, `PlanetaryBase`, and `PlanetarySet::check`.
 
 ## Joints
 

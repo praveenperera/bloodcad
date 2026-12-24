@@ -64,6 +64,8 @@ pub struct PartPath {
 struct Range {
     from: f64,
     to: f64,
+    /// The even steps at which a path is compared
+    steps: u32,
 }
 
 impl Range {
@@ -94,9 +96,9 @@ impl Range {
             return Ok(false);
         }
         let own = LOOKS.map(|part| start.share + (end.share - start.share) * part);
-        let steps = f64::from(STEPS);
+        let steps = f64::from(self.steps);
         let next = (start.share * steps).floor() + 1.0;
-        let even = (0..STEPS)
+        let even = (0..self.steps)
             .map(|k| (next + f64::from(k)) / steps)
             .take_while(|&share| share < end.share);
         for share in own.into_iter().chain(even) {
@@ -166,18 +168,35 @@ impl PartPath {
         size: Bounds,
         place: impl Fn(f64) -> Affine,
     ) -> Result<Self, MotionError> {
+        Self::looked_at(1, from, to, size, place)
+    }
+
+    /// The same with so many times as many pieces and places at which it is compared, such as one for
+    /// each turn of a crank
+    pub(crate) fn looked_at(
+        times: u32,
+        from: f64,
+        to: f64,
+        size: Bounds,
+        place: impl Fn(f64) -> Affine,
+    ) -> Result<Self, MotionError> {
         let is_range = from.abs() <= REACH && to.abs() <= REACH && from != to;
         if !is_range {
             return Err(MotionError::BadRange);
         }
-        let range = Range { from, to };
+        let range = Range {
+            from,
+            to,
+            steps: STEPS * times,
+        };
         let middle = size.center();
         let mut start = range.key(0.0, &place)?;
         let mut keys = vec![start];
         // the pieces that are left, the first one last
-        let mut left = (0..PIECES)
+        let pieces = PIECES * times;
+        let mut left = (0..pieces)
             .map(|k| {
-                let share = f64::from(PIECES - k) / f64::from(PIECES);
+                let share = f64::from(pieces - k) / f64::from(pieces);
                 Ok((range.key(share, &place)?, 0))
             })
             .collect::<Result<Vec<(Key, u32)>, MotionError>>()?;
@@ -211,25 +230,27 @@ impl PartPath {
         Placement::of_rigid(self.at(share))
     }
 
+    fn range(&self) -> Range {
+        Range {
+            from: self.from,
+            to: self.to,
+            steps: STEPS,
+        }
+    }
+
     /// The piece of the path at a share of the range
     pub(super) fn piece(&self, share: f64) -> Piece {
         // the last key is the end of a piece and no start
         let starts = &self.keys[1..self.keys.len() - 1];
         let i = starts.partition_point(|k| k.share <= share);
-        let range = Range {
-            from: self.from,
-            to: self.to,
-        };
+        let range = self.range();
         range.piece(self.keys[i], self.keys[i + 1], self.middle)
     }
 
     /// Where the part is at a share of the range
     pub(super) fn at(&self, share: f64) -> Affine {
         let piece = self.piece(share);
-        let range = Range {
-            from: self.from,
-            to: self.to,
-        };
+        let range = self.range();
         piece.at(range.value(share), range.value(piece.low))
     }
 }

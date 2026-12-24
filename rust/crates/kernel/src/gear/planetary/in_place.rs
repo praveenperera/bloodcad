@@ -220,7 +220,7 @@ impl PlanetarySet {
     fn check_gap(&self) -> Result<(), MotionError> {
         // rounding may take a little off
         let least = self.gap - 1e-6;
-        self.train.motion()?.check_clearance(least, self.gap / 10.0)
+        self.train.check_teeth(least, self.gap / 10.0)
     }
 
     fn check_hold(&self) -> Result<(), PlanetaryFault> {

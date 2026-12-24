@@ -20,7 +20,6 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::affine::Affine;
-use crate::placement::Placement;
 use crate::solid::Solid;
 use crate::tolerance::REACH;
 use crate::vector::{ORIGIN, V3};
@@ -49,9 +48,9 @@ const ROUNDING: f64 = 1e-6;
 /// How far joined parts may move against each other, in mm. A path is only right to within 0.004 mm
 const JOIN_SLIP: f64 = 0.02;
 
-/// Shares of a leg at which joined parts are compared. They have no common step, so that no whole
-/// number of turns hides between them
-const JOIN_LOOKS: [f64; 6] = [0.0, 0.137, 0.311, 0.548, 0.823, 1.0];
+/// Joined parts are looked at in at most this many stretches of the range. Two that make the same
+/// moves in the same order need none
+const MOST_JOIN_LOOKS: u32 = 1_000_000;
 
 /// How a part follows the drive over the range
 #[derive(Clone, Debug)]
@@ -262,11 +261,12 @@ impl Motion {
 
     /// Makes two parts one, because a press fit, a screw or glue holds them together
     ///
-    /// They are not checked against each other. They have to move the same way to within 0.02 mm,
-    /// and fail with [`MotionError::Torn`] if they do not
+    /// They are not checked against each other. They have to move the same way to within 0.02 mm over
+    /// the whole range, which is proven, and fail with [`MotionError::Torn`] if they do not. The same
+    /// way written with other moves can be too long to follow, and is [`MotionError::Unproven`] then
     pub fn with_joined(mut self, first: &str, second: &str) -> Result<Self, MotionError> {
         let parts = [self.number(first)?, self.number(second)?];
-        if self.slips(parts) {
+        if self.slips(parts)? {
             return Err(MotionError::Torn {
                 first: first.to_owned(),
                 second: second.to_owned(),
@@ -299,30 +299,52 @@ impl Motion {
         })
     }
 
-    /// Whether a part leaves its place on another one
-    fn slips(&self, [i, j]: [PartNumber; 2]) -> bool {
+    /// Whether a part leaves its place on another one at any time
+    ///
+    /// Between two looks no corner of the parts gets farther than its speed and the bend of its path
+    /// allow, so nothing slips through, however often the parts turn
+    fn slips(&self, [i, j]: [PartNumber; 2]) -> Result<bool, MotionError> {
         let both = self
             .part(i)
             .solid
             .bounds()
             .join(self.part(j).solid.bounds());
-        let seen = |share: f64| {
-            let there = Placement::of_rigid(self.pose(j, share)).inverse();
-            self.pose(i, share).then(there.map())
-        };
-        // the same motion can be written in two ways, such as a path and a slide, so places tell
-        // and not the moves
-        let start = seen(0.0);
+        let corners = both.corners();
         let (ends, legs) = self.legs(i, j);
-        ends.array_windows::<2>()
-            .zip(&legs)
-            .filter(|(_, leg)| leg.moves())
-            .flat_map(|([low, high], _)| JOIN_LOOKS.map(|look| low + (high - low) * look))
-            .any(|share| {
-                let there = seen(share);
-                let slip = |p| (there.point(p) - start.point(p)).len();
-                both.corners().into_iter().any(|p| slip(p) > JOIN_SLIP)
-            })
+        let first = legs.first().map(|leg| leg.frame(0.0, 0.0).map);
+        let start = first.unwrap_or(Affine::IDENTITY);
+        let mut left = MOST_JOIN_LOOKS;
+        for (&[low, high], leg) in ends.array_windows::<2>().zip(&legs) {
+            // the middle of each open stretch of the leg, and half of its length
+            let mut open = vec![(0.5, if leg.moves() { 0.5 } else { 0.0 })];
+            while let Some((middle, half)) = open.pop() {
+                let frame = leg.frame(middle, half);
+                let mut farthest = 0.0f64;
+                for &p in &corners {
+                    let there = frame.map.point(p);
+                    let off = (there - start.point(p)).len();
+                    if off > JOIN_SLIP {
+                        return Ok(true);
+                    }
+                    farthest = farthest.max(off + frame.speed(there) * half + frame.bend(p, 0.0));
+                }
+                if farthest <= JOIN_SLIP {
+                    continue;
+                }
+                left -= 1;
+                if left == 0 {
+                    let name = |i| self.part(i).name.clone();
+                    return Err(MotionError::Unproven {
+                        first: name(i),
+                        second: name(j),
+                        value: self.value(low + (high - low) * middle),
+                    });
+                }
+                let half = half / 2.0;
+                open.extend([(middle + half, half), (middle - half, half)]);
+            }
+        }
+        Ok(false)
     }
 
     /// The gap between two parts where the drive starts, 0 if they meet or one is inside of the

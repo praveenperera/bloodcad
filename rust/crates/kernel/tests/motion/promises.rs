@@ -1,6 +1,7 @@
 //! What an answer promises, where single looks or corners would not tell
 
-use bloodcad_kernel::{Motion, MotionError};
+use bloodcad_kernel::trig::tan;
+use bloodcad_kernel::{Motion, MotionError, cone};
 
 use super::super::*;
 
@@ -247,4 +248,62 @@ fn bars_that_cross_run_into_each_other_at_rest() {
         }
         other => panic!("{other:?}"),
     }
+}
+
+#[test]
+fn the_tip_of_a_dent_with_many_facets_stops_a_pin() {
+    // a drill of 118 degrees and 22 mm leaves a tip around which no edge turns much
+    let slope = tan(59.0 * std::f64::consts::PI / 180.0);
+    let options = RoundOptions {
+        at: v3(0.0, 0.0, 10.0 - 11.0 / slope),
+        ..RoundOptions::default()
+    };
+    let drill = cone(0.0, 12.0, 12.0 / slope, options).unwrap();
+    let ground = centered(40.0, 40.0, 20.0).cut(&drill).unwrap();
+    let tip = options.at.z;
+    let down = PartMove::Slide {
+        along: Direction::Z.reversed(),
+        ratio: 1.0,
+    };
+    for (deep, wide) in [(1.0, 1.2), (0.3, 0.36), (0.02, 0.024)] {
+        let above = RoundOptions {
+            at: v3(0.0, 0.0, tip + 1.0),
+            ..RoundOptions::default()
+        };
+        let pin = cylinder(wide / 2.0, 30.0, above).unwrap();
+        let m = Motion::new(0.0, 11.0)
+            .and_then(|m| m.with_part("pin", pin, &[down]))
+            .and_then(|m| m.with_part("ground", ground.clone(), &[]))
+            .and_then(|m| m.with_touching("pin", "ground", deep))
+            .unwrap();
+        let met = m.collisions().unwrap();
+        // the ball fits once the pin is as far below the tip as the ball is wide
+        assert_eq!(met.len(), 1, "{deep}");
+        assert_near(met[0].value, 1.0 + deep, 0.25 * deep + 0.01);
+    }
+}
+
+#[test]
+fn joined_parts_that_turn_a_thousand_times_between_looks_are_torn() {
+    let bars = [centered(30.0, 2.0, 2.0), centered(2.0, 30.0, 2.0)];
+    let turn = |ratio| PartMove::Turn {
+        around: Z_AXIS,
+        ratio,
+    };
+    let joined = |moves: &[PartMove]| {
+        Motion::new(0.0, 360.0)
+            .and_then(|m| m.with_part("one", bars[0].clone(), moves))
+            .and_then(|m| m.with_part("two", bars[1].clone(), &[]))
+            .and_then(|m| m.with_joined("one", "two"))
+            .map(|_| ())
+    };
+    let torn = MotionError::Torn {
+        first: "one".into(),
+        second: "two".into(),
+    };
+    for ratio in [1.0, 100.0, 1000.0, 1e6] {
+        assert_eq!(joined(&[turn(ratio)]), Err(torn.clone()), "{ratio}");
+    }
+    // the same way there and back is no way, however fast
+    assert_eq!(joined(&[turn(3.0), turn(-3.0)]), Ok(()));
 }

@@ -74,7 +74,7 @@ pub use assembly::{Assembly, Mate, Mated, Seat};
 pub use bloodcad_files::{DxfOptions, FilePlace, FileUnit, GlbList, PictureChannel, ScaleSource};
 pub use bloodcad_kernel::{ControlOptions, LineEnds, SurfaceOptions, WallSide};
 pub use bloodcad_kernel::{FaceName, FrameBodies, LatticeSurface, MeshFaults, PathEnds, ThinParts};
-pub use bloodcad_kernel::{GearHand, GivesWay, ToothPlane};
+pub use bloodcad_kernel::{GearHand, GivesWay, PlanetaryBase, ToothPlane};
 pub use bloodcad_kernel::{RoundLetters, TextAlign};
 pub use bloodcad_units::{
     Angle, Area, Clearance, Density, Dimension, Force, Length, Mass, Positive, Pressure, Quantity,
@@ -119,10 +119,10 @@ pub use joints::{
     BallJointOptions, BallJointSizes, BayonetOptions, BayonetSizes, BearingOptions,
     BoltLatchOptions, BoltLatchSizes, BoxHingeOptions, BoxHingeSizes, DovetailOptions,
     DovetailSizes, FlatHingeOptions, FlatHingeRange, FlatHingeSizes, HingeOptions, HingePin,
-    HingeSizes, InsertOptions, InsertSizes, JointBend, JointExtra, JointHold, JointPair,
-    JointTravel, JointWay, NutOptions, NutShape, NutSizes, NutWay, Pocket, SnapFitOptions,
-    SnapFitSizes, SnapLatch, SnapLatchOptions, SnapLatchSizes, SnapRingOptions, SnapRingSizes,
-    SnapTongue, SnapTongueOptions, SnapTongueSizes, SpringMaterial,
+    HingeSizes, InsertOptions, InsertSizes, JointBend, JointExtra, JointHold, JointLean, JointPair,
+    JointSwing, JointTravel, JointWay, NutOptions, NutShape, NutSizes, NutWay, Pocket,
+    SnapFitOptions, SnapFitSizes, SnapLatch, SnapLatchOptions, SnapLatchSizes, SnapRingOptions,
+    SnapRingSizes, SnapTongue, SnapTongueOptions, SnapTongueSizes, SpringMaterial,
 };
 pub use measure::{Balance, MainBox, Unrolled};
 pub use motion::{Approach, Drive, Motion, Play, Pushed, Rest, Stop};
