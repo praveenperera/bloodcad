@@ -8,37 +8,37 @@ use crate::threads::map_all;
 ///
 /// Seams have up to 134 million places, so this takes four bytes instead of eight
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct BallPlace(u32);
+pub(crate) struct BallPlace(u32);
 
 impl BallPlace {
     const NONE: Self = Self(u32::MAX);
 
-    fn new(number: usize) -> Self {
+    pub(crate) fn new(number: usize) -> Self {
         // there are at most `MOST_SAMPLES` of them
         Self(number as u32)
     }
 
-    pub(super) fn get(self) -> Option<usize> {
+    pub(crate) fn get(self) -> Option<usize> {
         (self != Self::NONE).then_some(self.0 as usize)
     }
 }
 
 /// The nearest ball found so far
 #[derive(Clone, Copy, Debug)]
-struct Nearest {
+pub(crate) struct Nearest {
     /// The square of the distance in cells, or the largest number for none
     far2: u32,
-    ball: BallPlace,
+    pub(crate) ball: BallPlace,
 }
 
 impl Nearest {
-    const NONE: Self = Self {
+    pub(crate) const NONE: Self = Self {
         far2: u32::MAX,
         ball: BallPlace::NONE,
     };
 
     /// The ball of a place, seen from a place this many cells away
-    fn seen(ball: BallPlace, cells: usize) -> Self {
+    pub(crate) fn seen(ball: BallPlace, cells: usize) -> Self {
         Self {
             far2: (cells * cells) as u32,
             ball,
@@ -48,6 +48,17 @@ impl Nearest {
     fn take(&mut self, other: Self) {
         if other.far2 < self.far2 {
             *self = other;
+        }
+    }
+
+    /// Takes over the ball of a place this many cells away in another direction, if it is nearer
+    #[inline]
+    pub(crate) fn take_from(&mut self, there: Self, cells: usize) {
+        if there.ball != BallPlace::NONE {
+            self.take(Self {
+                far2: there.far2 + (cells * cells) as u32,
+                ball: there.ball,
+            });
         }
     }
 }
@@ -132,7 +143,6 @@ impl SeamGrid {
         found: &[Nearest],
         best: &mut [Nearest],
     ) {
-        let far2 = (away * away) as u32;
         let own = run.places();
         for other in self.runs_in(row) {
             let there = other.places();
@@ -143,12 +153,7 @@ impl SeamGrid {
             let from = other.numbers().start + shared.start - there.start;
             let theirs = &found[from..from + shared.len()];
             for (best, &seen) in best[shared.start - own.start..].iter_mut().zip(theirs) {
-                if seen.ball != BallPlace::NONE {
-                    best.take(Nearest {
-                        far2: seen.far2 + far2,
-                        ball: seen.ball,
-                    });
-                }
+                best.take_from(seen, away);
             }
         }
     }

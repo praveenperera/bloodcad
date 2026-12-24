@@ -163,6 +163,7 @@ impl Loaded {
                     (OwnMaterial::InTheListOfTheObject(place), None) => {
                         return Err(ThreeMfError::NoList(place).into());
                     }
+                    (OwnMaterial::Mixed, _) => return Err(ThreeMfError::Mixed.into()),
                 };
                 *by_number.entry(m).or_default() += area;
             }

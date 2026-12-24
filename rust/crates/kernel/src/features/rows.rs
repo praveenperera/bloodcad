@@ -587,9 +587,14 @@ impl Topology<'_> {
         if f.grouping() != self.grouping() {
             return Err(Foreign.into());
         }
-        let Some(row) = f.row().filter(|r| !r.hollow) else {
-            return Ok(Vec::new());
-        };
+        Ok(f.row().map_or(Vec::new(), |row| self.flats_along(row)))
+    }
+
+    /// The flat faces along a shaft of this solid. A hole has none
+    pub fn flats_along(&self, row: &RoundRow) -> Vec<ShaftFlat> {
+        if row.hollow {
+            return Vec::new();
+        }
         let all: Vec<SeenFlat> = self
             .faces()
             .ids()
@@ -613,7 +618,7 @@ impl Topology<'_> {
                 ..*flat
             });
         }
-        Ok(out)
+        out
     }
 
     fn flat_beside(&self, id: FaceId, row: &RoundRow) -> Option<SeenFlat> {

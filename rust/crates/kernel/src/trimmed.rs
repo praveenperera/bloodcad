@@ -16,6 +16,7 @@ mod rings;
 mod roll;
 mod sew;
 mod sheet;
+mod simplest;
 mod surface;
 mod swept;
 #[cfg(test)]
