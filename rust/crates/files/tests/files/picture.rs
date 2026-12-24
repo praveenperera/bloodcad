@@ -75,6 +75,10 @@ fn pictures_without_heights_are_refused() {
     );
     assert_eq!(error(&png((2, 1), &[nine; 2])), Some(TooSmall));
     assert_eq!(error(&png((1, 2), &[nine; 2])), Some(TooSmall));
+    // one long row, which would take more memory than the reader of rows has
+    let long = vec![0; 8 * 16_000_000];
+    let long = png_with((16_000_000, 1), ColorType::Rgba, BitDepth::Sixteen, &long);
+    assert_eq!(error(&long), Some(TooSmall));
     assert_eq!(error(b""), Some(Unreadable));
     assert_eq!(error(b"BM\x46\0\0\0"), Some(Unreadable));
     for n in 0..good.len() {

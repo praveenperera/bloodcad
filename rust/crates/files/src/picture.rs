@@ -113,9 +113,6 @@ pub fn read_height_picture(
             PictureChannel::Blue => share(b),
         });
     }
-    if picture.columns < 2 || heights.len() < 2 * picture.columns {
-        return Err(PictureError::TooSmall);
-    }
     Ok(PictureHeights {
         columns: picture.columns,
         heights,
@@ -145,6 +142,9 @@ fn decode(data: &[u8]) -> Result<Picture, PictureError> {
     // the size stands in front, so nothing is unpacked before it is known
     let head = decoder.read_header_info().map_err(fault)?;
     let (columns, rows) = (head.width as usize, head.height as usize);
+    if columns < 2 || rows < 2 {
+        return Err(PictureError::TooSmall);
+    }
     if columns.saturating_mul(rows) > MOST_PIXELS {
         return Err(PictureError::TooLarge);
     }
