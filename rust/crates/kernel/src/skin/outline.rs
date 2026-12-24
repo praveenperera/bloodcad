@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 use std::f64::consts::{PI, TAU};
 
-use super::{Skin, SkinError, SkinErrorKind, Spot, Unrolled, half_turn};
+use super::{Base, Skin, SkinError, SkinErrorKind, Spot, Unrolled, half_turn};
 use crate::affine::Affine2;
 use crate::drawing::Drawing;
 use crate::error::ShapeError;
@@ -71,7 +71,9 @@ impl Solid {
     /// an edge in one plane count as one
     pub fn face_outline_at(&self, at: V3, up: Direction) -> Result<FaceOutline, SkinError> {
         let skin = self.skin_at(at, up)?;
-        let shape = skin.0;
+        let Base::Unrolls(shape) = skin.base else {
+            return Err(SkinErrorKind::CannotUnroll.at(at));
+        };
         let face = self.face_around(self.nearest_triangle(at));
         let here = shape.spot_of(at);
         let mut closed: Vec<V2> = Vec::new();
