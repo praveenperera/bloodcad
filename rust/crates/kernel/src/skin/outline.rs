@@ -174,6 +174,14 @@ impl Unrolled {
             let path = cut_open(&path, turn).ok_or(SkinErrorKind::AcrossCut.at(at))?;
             return Ok(Rim::Around(path));
         }
+        // the last side of a face that ends in a tip runs straight down to it, on its own turn
+        let mut around = path.clone();
+        if tip.is_some() {
+            around.push(Spot {
+                sweep: end,
+                along: 0.0,
+            });
+        }
         // the same edge a whole turn further on is the same place, and only one of them surrounds
         // the origin
         let turns = [-TAU, TAU].into_iter().fold(0.0, |turns, by| {
@@ -181,7 +189,7 @@ impl Unrolled {
                 sweep: here.sweep - by,
                 ..here
             };
-            if surrounds(&path, seen) { by } else { turns }
+            if surrounds(&around, seen) { by } else { turns }
         });
         let ring = path.iter().map(|s| {
             self.drawn(Spot {

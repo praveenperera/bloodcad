@@ -194,8 +194,8 @@ fn a_face_past_the_far_side_or_through_a_tip_keeps_its_shape() {
         for share in [0.1, 0.5, 0.9] {
             let (sin, cos) = sin_cos_degrees(angle * share + 0.3);
             let at = v3(7.5 * cos, 7.5 * sin, 10.0);
-            let bent = slice.face_outline_at(at, Direction::Z).unwrap();
-            assert_near(bent.outline().area(), PI * 15.0 * 25.0 * angle / 360.0, 1.5);
+            let bent = ring(&slice, at, Direction::Z);
+            assert_near(bent.area, PI * 15.0 * 25.0 * angle / 360.0, 1.5);
         }
     }
 }
