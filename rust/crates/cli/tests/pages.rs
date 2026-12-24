@@ -13,6 +13,11 @@ const QUICK: Page = Page {
     text: include_str!("../../../docs/quick.md"),
 };
 
+const RECIPES: Page = Page {
+    name: "recipes.md",
+    text: include_str!("../../../docs/recipes.md"),
+};
+
 /// What a page tells somebody to type that a test cannot run, since it changes the machine or needs a network
 const BY_HAND: [&str; 1] = ["cargo install --locked --path crates/cli"];
 
@@ -331,6 +336,13 @@ fn quick_makes_a_part() {
     assert_commands(QUICK);
     assert_calls(QUICK);
     assert_links(QUICK);
+}
+
+#[test]
+fn recipes_make_their_parts() {
+    assert_programs(RECIPES, 35);
+    assert_commands(RECIPES);
+    assert_links(RECIPES);
 }
 
 /// A model whose `build` has these lines
