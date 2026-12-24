@@ -2,7 +2,8 @@ name: Rust
 
 on:
   push:
-    branches: [master]
+    # work that is not on master yet runs the same checks
+    branches: [master, "try/**", "cloud/**"]
   pull_request:
 
 permissions:
@@ -10,7 +11,8 @@ permissions:
 
 concurrency:
   group: rust-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # only the newest state of a branch counts, but every state of master is checked
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 jobs:
   rust:
