@@ -24,7 +24,10 @@ use crate::split::Whole;
 pub(crate) struct Piece {
     /// The name in files and reports
     pub(crate) name: Name,
-    /// What it is made of, each body lying the way it prints
+    /// What it is made of, each body where it was modeled. `place` of the options takes it to the
+    /// finished object
+    pub(crate) modeled: Vec<Body>,
+    /// The same bodies, each lying the way it prints
     pub(crate) bodies: Vec<Body>,
     /// All bodies as one solid that lies on z = 0. Bodies that lie on each other are joined in it
     pub(crate) lying: Arc<kernel::Solid>,
@@ -95,6 +98,7 @@ impl Piece {
         let lay = |s: &kernel::Solid| s.moved(options.print.0)?.moved(drop);
         let to_bed = options.print.0.then(drop);
         Ok(Self {
+            modeled: bodies.to_vec(),
             bodies: bodies
                 .iter()
                 .map(|b| Ok(b.with_solid(lay(b.solid().kernel()).step(step)?)))

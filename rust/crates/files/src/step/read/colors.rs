@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use bloodcad_kernel::Color;
 
 use super::book::{Book, Id};
-use super::links::{BODIES, is_body};
+use super::drawing::MOST_STEPS;
+use super::links::{BODIES, SURFACES};
 use super::scan::Value;
 use crate::error::ImportError;
 
@@ -17,33 +18,47 @@ type Known = HashMap<Id, Option<Color>>;
 
 impl Book<'_> {
     /// The color of each body that has one of its own, or that of most of its styled faces
+    ///
+    /// A closed surface that stands for a body has its own color, or else that of the model it is in
     pub(super) fn colors(&self) -> HashMap<Id, Color> {
-        let (mut of_body, mut of_face) = (HashMap::new(), HashMap::new());
+        let mut styled = HashMap::new();
         let mut known = Known::new();
         for &id in ["STYLED_ITEM", "OVER_RIDING_STYLED_ITEM"]
             .iter()
             .flat_map(|word| self.all(word))
         {
             if let Ok(Some((item, color))) = self.styled(id, &mut known) {
-                let colors = if is_body(self.word(item)) {
-                    &mut of_body
-                } else {
-                    &mut of_face
-                };
-                colors.insert(item, color);
+                styled.insert(item, color);
             }
         }
-        if of_face.is_empty() {
-            return of_body;
+        let mut out = HashMap::new();
+        if styled.is_empty() {
+            return out;
         }
-        for &id in BODIES.iter().flat_map(|word| self.all(word)) {
-            if !of_body.contains_key(&id)
-                && let Ok(Some(color)) = self.color_of_faces(id, &of_face)
-            {
-                of_body.insert(id, color);
+        let mut shells = Known::new();
+        for &body in BODIES.iter().flat_map(|word| self.all(word)) {
+            let of_shell = || {
+                let shell = self.record(body).and_then(|r| r.id(1)).ok()?;
+                self.color_of_shell(shell, &styled, &mut shells)
+            };
+            if let Some(color) = styled.get(&body).copied().or_else(of_shell) {
+                out.insert(body, color);
             }
         }
-        of_body
+        for &model in self.all(SURFACES) {
+            let own = self
+                .record(model)
+                .and_then(|r| r.ids(1))
+                .unwrap_or_default();
+            for shell in own {
+                let color = styled.get(&shell).or_else(|| styled.get(&model)).copied();
+                let of_faces = || self.color_of_shell(shell, &styled, &mut shells);
+                if let Some(color) = color.or_else(of_faces) {
+                    out.entry(shell).or_insert(color);
+                }
+            }
+        }
+        out
     }
 
     /// What a style is for, and its color
@@ -58,17 +73,40 @@ impl Book<'_> {
         Ok(found.map(|color| (item, color)))
     }
 
-    /// The color that most of the faces of a body have, and the first of several that do
+    /// The color that most of the faces of a shell have, and the first of several that do. Without any
+    /// it is that of the shell. Many bodies can stand on one shell, so it is counted once
+    fn color_of_shell(
+        &self,
+        shell: Id,
+        styled: &HashMap<Id, Color>,
+        known: &mut Known,
+    ) -> Option<Color> {
+        if let Some(color) = known.get(&shell) {
+            return *color;
+        }
+        let color = self.color_of_faces(shell, styled).unwrap_or_default();
+        known.insert(shell, color);
+        color
+    }
+
     fn color_of_faces(
         &self,
-        body: Id,
-        of_face: &HashMap<Id, Color>,
+        shell: Id,
+        styled: &HashMap<Id, Color>,
     ) -> Result<Option<Color>, ImportError> {
-        let shell = self.record(body)?.id(1)?;
+        let mut best = styled.get(&shell).copied();
+        let mut shell = self.record(shell)?;
+        for _ in 0..MOST_STEPS {
+            if shell.word() != "ORIENTED_CLOSED_SHELL" {
+                break;
+            }
+            let inner = shell.id(2)?;
+            best = best.or(styled.get(&inner).copied());
+            shell = self.record(inner)?;
+        }
         let mut counts: HashMap<Color, usize> = HashMap::new();
-        let mut best = of_face.get(&shell).copied();
-        for face in self.record(shell)?.ids(1)? {
-            let Some(&color) = of_face.get(&face) else {
+        for face in shell.ids(1)? {
+            let Some(&color) = styled.get(&face) else {
                 continue;
             };
             let n = counts.entry(color).or_default();

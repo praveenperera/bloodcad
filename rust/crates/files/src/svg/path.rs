@@ -11,6 +11,7 @@ use bloodcad_kernel::{
 use super::scan::Scan;
 use crate::error::ImportErrorKind::{self, BadSyntax};
 use crate::outline::check_curves;
+use crate::unit::check_scale;
 
 /// The shape of the last curve, which `S` and `T` continue
 #[derive(Clone, Copy, Debug)]
@@ -88,7 +89,10 @@ impl Pen {
     ) -> Result<(), ImportErrorKind> {
         let mut pen = match self.open.take() {
             Some(pen) => pen,
-            None => ChainPen::new(self.place, self.at)?,
+            None => {
+                check_scale(&[self.place.x.len(), self.place.y.len()])?;
+                ChainPen::new(self.place, self.at)?
+            }
         };
         curve(&mut pen)?;
         check_curves(self.curves + pen.curve_count())?;

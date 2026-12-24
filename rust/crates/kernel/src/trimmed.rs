@@ -165,7 +165,8 @@ impl TrimmedBody {
                         s.at(uv).at.distance_to(p)
                     }
                 };
-                most = most.max(far);
+                // `max` leaves out what is no number, which would pass for a gap of nothing
+                most = most.max(if far.is_nan() { f64::INFINITY } else { far });
             }
         }
         Ok(most)
