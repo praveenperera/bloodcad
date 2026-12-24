@@ -160,6 +160,7 @@ To read 3MF, SVG, PNG or STEP files or write STEP files, add `bloodcad/files` th
 | `models/nameplate/` | A plate with your text, raised, engraved or in a second color, from a font file |
 | `models/duct/` | A duct from a round hose to a flat mouth around a bend, with an even wall |
 | `models/calibration/` | A plate for measuring a printer's fits and allowances |
+| `models/loadtest/` | Two bars and a bracket to break with a bucket of water, for [docs/break-test.md](docs/break-test.md) |
 | `models/ladder/` | All 47 parts of `docs/ladder.md`, from a wall plate to a worm gearbox |
 | `models/channel/` | A 615 mm curved cable channel, split into pieces that fit the bed |
 | `models/crank/` | A crank that pushes a slider, with a check that it does not jam |
@@ -180,6 +181,7 @@ To read 3MF, SVG, PNG or STEP files or write STEP files, add `bloodcad/files` th
 | `docs/facts.md` | How to compare a file with the numbers of a request, one line for each |
 | `docs/blood.md` | Common pitfalls when writing Blood for the first time |
 | `docs/printers.md` | Fits, allowances and how to measure a printer |
+| `docs/break-test.md` | How to find out what your prints break at, with a bucket and a kitchen scale |
 | `docs/printing.md` | The printable files |
 | `docs/design.md` | How the library is built, for contributors |
 | `docs/drawings.md` | Curves, drawings and what to make of them, with an example |
@@ -197,6 +199,7 @@ To read 3MF, SVG, PNG or STEP files or write STEP files, add `bloodcad/files` th
 | `docs/ladder.md` | 47 real parts, from a wall plate to a worm gearbox, to test what BloodCAD can make |
 | `docs/open-test.md` | How to score any CAD tool or agent on these parts, without BloodCAD |
 | `docs/everyday.md` | 16 parts asked for in plain words, to test what an agent makes of them with any CAD tool |
+| `docs/strength-check.md` | How answers about strength are judged, by gmsh and CalculiX and by bars that others broke |
 | `verify/` | Builds the bassinet and small models in brepjs too, and compares them |
 
 ## What it does

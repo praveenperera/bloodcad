@@ -22,6 +22,7 @@
 | Tests, and sizes that have to be refused | [models.md](models.md#test) |
 | Hinges, chains and gears that print in place, linked in one piece, also as separate files | [models.md](models.md#parts-that-print-linked-in-one-piece) |
 | Fits, holes and the bed of the person's own printer | [printers.md](printers.md) |
+| What the person's own prints break at, with a bucket and a kitchen scale | [break-test.md](break-test.md), `models/loadtest/` |
 | A part larger than the bed, in pieces | [models.md](models.md#parts-larger-than-the-bed), `models/channel/` |
 | Anything that turns, folds or slides: hinges, cranks, drawers, knobs, lids that swing. Describe how it moves, since parts that fit in the model can still jam | [models.md](models.md#parts-that-move), `models/crank/` |
 | Outlines with arcs, holes, offsets, rounded corners, patterns | [drawings.md](drawings.md) |

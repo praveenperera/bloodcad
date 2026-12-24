@@ -9,8 +9,8 @@ pub fn run(folder: str, command: str, args: [str]) -> u8 needs { std.sys.Fs, std
     if found { 0 } else { 1 }
 }
 
-/// They describe parts to make and how these are judged, and answer no question
-const TESTS: [str; 3] = ["ladder.md", "everyday.md", "open-test.md"]
+/// They say how BloodCAD and other tools are judged, and answer no question
+const TESTS: [str; 4] = ["ladder.md", "everyday.md", "open-test.md", "strength-check.md"]
 
 /// Reads all pages and sources, which takes less time than looking whether an index of them is out of date
 fn Guide.read(folder: str, command: str) -> Guide needs { std.sys.Fs } fails { std.sys.IoError } {

@@ -1,0 +1,9 @@
+/// `loadtest`: three pieces to break with a bucket of water, so that you know your own prints
+Package {
+    name: "loadtest"
+    entry: "loadtest.main"
+    deps: [
+        Dep { name: "cad", source: .Path { path: "../../cad" }, caps: [] }
+        Dep { name: "kit", source: .Path { path: "../../kit" }, caps: [.Fs, .Stdio, .Env, .Scheduler] }
+    ]
+}

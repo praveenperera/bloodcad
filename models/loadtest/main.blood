@@ -1,0 +1,62 @@
+namespace loadtest
+
+/// Two bars and a bracket to break with a bucket, as docs/strength-check.md says
+///
+/// Both bars have the same size, but one lies on the bed and the other stands, so its layers lie across the pull
+@derive(Copy) struct Pieces { thick: f64, corner: f64 }
+
+const LONG: f64 = 120.0
+const WIDE: f64 = 10.0
+/// The bracket: how wide it is, how far its arm reaches from the plate, and the plate at the wall
+const BROAD: f64 = 14.0
+const REACH: f64 = 52.0
+const PLATE: f64 = 8.0
+const TALL: f64 = 45.0
+/// Keeps the string from slipping off the arm
+const LIP: f64 = 3.0
+
+impl kit.Model for Pieces {
+    fn id() -> str { "loadtest" }
+    fn about() -> str { "two bars and a bracket to break with a bucket of water" }
+
+    fn sizes(mut d: kit.Dimensions) -> Pieces {
+        Pieces {
+            thick: d.length("thick", .{ default: 4.0, min: 3.0, max: 6.0, about: "bars and the arm of the bracket" }),
+            corner: d.length("corner", .{ default: 3.0, min: 0.5, max: 6.0, about: "radius of the inner corner of the bracket" }),
+        }
+    }
+}
+
+layer Build: kit.Builder {
+    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design fails { kit.Error, cad.ShapeError, cad.FeatureError } {
+        let s = chosen.read<Pieces>()?
+        let design = kit.Design.new(printer)
+        let _ = design.part("bar-lying", cad.box(LONG, WIDE, s.thick, .Corner(cad.ORIGIN))?)?
+        let _ = design.part("bar-standing", cad.box(s.thick, WIDE, LONG, .Corner(cad.v3(0.0, 20.0, 0.0)))?, .{ brim: .Some(.Width(5.0)) })?
+
+        // it lies on its side, so its layers follow the corner. The arm is below the plate, so a load pulls the corner open
+        let (reach, top) = (PLATE + REACH, s.thick + LIP)
+        let side = cad.Loop.polygon([cad.v2(0.0, 0.0), cad.v2(reach, 0.0), cad.v2(reach, top), cad.v2(reach - LIP, top), cad.v2(reach - LIP, s.thick), cad.v2(PLATE, s.thick), cad.v2(PLATE, TALL), cad.v2(0.0, TALL)])?
+        let body = cad.extrude(cad.Profile.new(side)?, BROAD)?
+        body = cad.fillet(body, body.edges_at([cad.v3(PLATE, s.thick, BROAD / 2.0)])?, s.corner)?
+        for up in [17.0f64, 35.0] { body = cad.drill(body, .{ at: cad.v3(PLATE, up, BROAD / 2.0), axis: cad.X_AXIS.reversed(), radius: 2.2 })? }
+        let _ = design.part("bracket", body.moved(cad.Affine.shift(cad.v3(20.0, 40.0, 0.0)))?)?
+        design
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    provide { std.tasks.PoolTasks, Build } { kit.run<Pieces>(std.os.args())? }
+}
+
+test "both bars are the same but for the way they print" {
+    provide { std.tasks.PoolTasks, Build } {
+        let made = kit.make<Pieces>([], .unmeasured(), [])?
+        let parts = made.parts()
+        assert made.passed() && parts.len() == 3
+        assert (parts[0].volume - 4800.0).abs() < 0.01 && (parts[1].volume - 4800.0).abs() < 0.01
+        assert (parts[0].size.z - 4.0).abs() < 0.01 && (parts[1].size.z - 120.0).abs() < 0.01
+        // plate, arm, lip and the round corner, less two holes. These are polygons in the mesh, which leaves about 1 mm3 more
+        assert (parts[2].volume - 14.0 * (8.0 * 45.0 + 52.0 * 4.0 + 9.0 + 9.0 * (1.0 - std.f64.PI / 4.0)) + 2.0 * 8.0 * std.f64.PI * 4.84).abs() < 1.5
+    }
+}
