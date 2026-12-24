@@ -11,6 +11,7 @@ use bloodcad_check::{
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
+use crate::dice::{Dice, rounds};
 use crate::shapes::{Shape, block, file, wedge};
 
 /// A 3MF file from the files inside of it
@@ -459,20 +460,6 @@ fn items_that_share_material_are_found_and_bodies_of_one_may_touch() {
     );
 }
 
-/// Numbers that look random and are the same each time
-struct Dice(u64);
-
-impl Dice {
-    fn roll(&mut self, sides: usize) -> usize {
-        // the steps of splitmix64
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut x = self.0;
-        x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        ((x ^ (x >> 31)) % sides.max(1) as u64) as usize
-    }
-}
-
 /// A few small changes: other bytes, a piece that is lost, repeated or moved, and words that mean something
 fn garbled(data: &[u8], dice: &mut Dice) -> Vec<u8> {
     const WORDS: [&[u8]; 14] = [
@@ -554,11 +541,6 @@ fn try_file(name: &str, data: &[u8], limits: &Limits, seen: &mut [usize; 3]) {
             );
         }
     }
-}
-
-/// How many garbled files of each kind are tried. `GARBLED=1000000` tries more
-fn rounds() -> u64 {
-    std::env::var("GARBLED").map_or(4000, |n| n.parse().expect("GARBLED is a number"))
 }
 
 #[test]

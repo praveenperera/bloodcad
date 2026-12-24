@@ -79,6 +79,40 @@ impl Triangle {
             .sum()
     }
 
+    /// The nearest place of the triangle by the regions around it, after "Real-Time Collision Detection" 5.1.5
+    pub(crate) fn nearest(&self, p: Point) -> Point {
+        let (ab, ac) = self.sides();
+        let ap = p - self.at[0];
+        let (d1, d2) = (ab.dot(ap), ac.dot(ap));
+        if d1 <= 0.0 && d2 <= 0.0 {
+            return self.at[0];
+        }
+        let bp = p - self.at[1];
+        let (d3, d4) = (ab.dot(bp), ac.dot(bp));
+        if d3 >= 0.0 && d4 <= d3 {
+            return self.at[1];
+        }
+        let vc = d1 * d4 - d3 * d2;
+        if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+            return self.at[0].along(ab, d1 / (d1 - d3));
+        }
+        let cp = p - self.at[2];
+        let (d5, d6) = (ab.dot(cp), ac.dot(cp));
+        if d6 >= 0.0 && d5 <= d6 {
+            return self.at[2];
+        }
+        let vb = d5 * d2 - d1 * d6;
+        if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+            return self.at[0].along(ac, d2 / (d2 - d6));
+        }
+        let va = d3 * d6 - d5 * d4;
+        if va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0 {
+            return self.at[1].along(ac - ab, (d4 - d3) / (d4 - d3 + d5 - d6));
+        }
+        let s = 1.0 / (va + vb + vc);
+        self.at[0].along(ab, vb * s).along(ac, vc * s)
+    }
+
     /// The squared distance of a place
     ///
     /// The steps are those of `nearest`, but every difference is taken from the place, which keeps a small distance far
