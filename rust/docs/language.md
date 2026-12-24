@@ -113,7 +113,8 @@ Types are written at the borders of functions and on inputs. Inside, they follow
 `f(x, more)` and `x.f(more)` are the same call. Arguments have names, as in `box(width: 20mm, depth: 10mm, height: 5mm, center: (0mm, 0mm, 0mm))`. A name can be left out for
 
 - the value before the dot, or the first argument of a function of your own
-- a variable that is named like the parameter: `circle(radius)`
+- a variable that is named like the parameter: `circle(radius)`. It goes there wherever it stands, so a value beside it needs its name where it could
+  be meant for the same parameter: with `let count = 2`, `div(7, count)` is refused, and `div(count: 7, by: count)` or `7.div(count)` is right
 - a value that only one parameter of the call could take: `drawing.extrude(5mm)`. An `Option<Length>` takes a length too, a `Number` a whole number,
   a `Drawing` a `Loop`, and a bare `0` can be any quantity
 - the values of a few calls whose words say the order, as in `cut(plate, hole)`, `distance_to(a, b)` or `rgb(255, 80, 0)`
@@ -162,7 +163,7 @@ gives up all fits and requirements in its value, however deep they lie, as a `le
 cases of a `match` gives up nothing. A fit or a requirement about a part that is not in the design, as in a search over sizes, may stay behind.
 
 A function that returns `Result<T>` may end in a `T` or in a `Result<T>`. `ensure(wall < width / 4, "the walls leave no room")?` refuses sizes
-that do not go together, and `return Err(fault("why"))` ends a function anywhere. A value that may be missing, an
+that do not go together, and `return Err(fault("why"))` ends a function early, as the last line of an `if`. A value that may be missing, an
 `Option`, becomes one that can fail with `value.ok_or("why it has to be there")?`, or another value with `value.or(other)`. To go on after a
 fault, `match` it:
 
@@ -455,15 +456,55 @@ when a part hangs over the bed. A spot needs a `plate`, and the pieces of a `spl
 - Two values go through a loop as one: `with both = start { let (count, at) = both .. }`. `(0, 0mm)` is a point, so a number beside a length
   needs its type: `let start: (Int, Length) = (0, 0mm)`
 - A function cannot call itself, also not through another one
-- `dbg(x)` prints a value with its line, and gives it back. A long value is cut and ends in ` ..`. A step that can fail still needs its `?`:
+- `dbg(x)` prints a value with its line, and gives it back. The line is cut after 400 bytes and the value after 4000, with ` ..` at the end. A step that can fail still needs its `?`:
   `dbg(circle(radius: 4mm)?)`
+
+## Rules in detail
+
+Numbers
+
+- From loose to tight: `||`, `&&`, comparisons, `+ -`, `* / %`, then `-` and `!` in front, then `.name`, calls, `[]` and `?`. So `-7.div(2)` is
+  `-(7.div(2))`. `&&` and `||` look at their right side only where the left one does not decide
+- The rest of `%` is never negative, and `div` goes with it: `(-7).div(2)` is -4 and `-7 % 2` is 1. `round` goes away from zero from the middle:
+  `2.5.round()` is 3 and `(-2.5).round()` is -3
+- `abs`, `min`, `max`, `clamp` and `sum` keep an `Int`. `sqrt`, `squared`, `cubed` and `hypot` give a `Number`. An `Int` goes to 2^53 on both sides, and
+  one beyond it ends the run with `whole_too_large`. `_` may stand between its digits: `10_000`
+- A division by zero, the root of a negative number and `tan(90deg)` end the run with `not_finite`. `clamp` ends it with `nothing_between` where `low` is
+  above `high`
+- Angles are kept in degrees, and `x rad` is `x * 180 / pi` of them
+- A bare `0` also fits every quantity as the value of a bracket, a block, an `if` or an element of a list. After any step it is a plain number: `-0`,
+  `0 + 0` and `max(0, 0)`
+- A `List<Int>` fits a `List<Number>`. A named `Option`, tuple or `Result` of `Int` does not fit one of `Number`, so write its type where it is made
+- `==` compares numbers, quantities, `Bool`, `Text`, and enums whose cases hold no values
+- Numbers are printed with the fewest digits that give the same one back
+
+Order and names
+
+- Values outside of functions run once, before `build`, in the order of the file, and one that reads another runs after it. `let (a, b) = ..` stands
+  only in a function
+- Arguments run in the order of the parameters. The other value of `or` and the reasons of `ok_or` and `ensure` run only where they are needed
+- A value and a function may have the same name, as a call always means the function. `printer` is taken
+- The default and the range of an input may do arithmetic and call functions, and `dbg` is an error in them
+- On the command line, the case of an enum goes with or without its dot, in letters of any size: `mouth=plain`
+- `printer.hole(4mm)` is 4 mm and the hole allowance of the profile, which is 0.2 mm where nobody measured it
+
+Ends and patterns
+
+- `return x` stands at the end of a function, or of an `if`, a block or an arm that is itself such an end. `return Err(..)` also ends an `if` without
+  `else` anywhere in a function. In an arm, `return x` needs braces. It is no value: `let a = return Err(..)` is refused
+- A place outside of a list, `sizes[9]`, is no fault: it ends the run with `bad_index`. `first()` and `last()` give an `Option`
+- A line ends a statement, unless the next one begins with `.` or a sign that needs a left side. `(` and `[` at the start of a line begin a new
+  statement
+- A pattern holds whole numbers, texts, `true`, `false`, cases and names, and no quantity, tuple, range or condition
+- What nothing reads is an error in the case of an enum as in the field of a record, where it can hold a failure, a fit or a requirement
 
 ## Limits
 
-A run has a budget of steps, list elements, text length, triangles, memory and time. A model that needs more stops with the code of the limit. A number
-that grows past what a computer can hold stops it too. A type holds at most 100 values, counted all the way down
-through tuples and records, with a list as one more than what one element has, and a `match` is refused
-when its cases are too many to look through. The clock, the network
+A run has a budget of steps, list elements, text length, triangles, memory and time. A model that needs more stops with the code of the limit, such as
+`too_many_steps`, `list_too_long` or `text_too_long`. A type holds at most 100 values, counted all the way down, at most 32 levels deep. A tuple, a record
+and a list count as one more than what they hold, an enum as one more than
+its largest case holds. Functions call each other at most 50 deep, and brackets, blocks and calls lie in each other about 80 deep,
+where a block counts twice. A `match` is refused when its cases are too many to look through. The clock, the network
 and chance cannot be reached. A model reads only the files that its inputs name.
 
 ## Errors

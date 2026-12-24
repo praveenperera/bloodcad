@@ -608,6 +608,16 @@ fn a_default_is_computed_and_a_range_is_one_that_a_caller_can_use() {
             "11",
             "move the default into the range",
         ),
+        (
+            "Length = dbg(5mm) in 1mm..=9mm",
+            "dbg(5mm)",
+            "print the input in `build`",
+        ),
+        (
+            "Length = 5mm in { dbg(\"low\"); 1mm }..=9mm",
+            "dbg(\"low\")",
+            "print the input in `build`",
+        ),
     ] {
         let found = told_by(&input(rest));
         assert_eq!(found.len(), 1, "{rest}: {found:?}");
