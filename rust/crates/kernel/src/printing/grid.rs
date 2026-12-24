@@ -156,6 +156,7 @@ impl<'a> SupportGrid<'a> {
             })
             .map(|t| (rank_of(Bounds::of(&s.triangle(t)).high.z), t))
             .collect();
+        P::step(faces.len())?;
         faces.sort_unstable();
         // a long face reaches into many cells, so what is found of it is kept once until the lists
         // have their lengths
@@ -180,9 +181,15 @@ impl<'a> SupportGrid<'a> {
         for c in 0..wide * deep {
             g.first[c + 1] += g.first[c];
         }
-        // stable, so each cell keeps the order from the highest top down
-        found.sort_by_key(|&(c, _)| c);
+        P::step(found.len())?;
+        // each goes to the next free place of its cell, which keeps the order from the highest top
+        // down
         g.landings = found.iter().map(|&(_, i)| tops[i as usize]).collect();
+        let mut next = g.first.clone();
+        for &(c, i) in &found {
+            g.landings[next[c.row()]] = tops[i as usize];
+            next[c.row()] += 1;
+        }
         Ok(g)
     }
 

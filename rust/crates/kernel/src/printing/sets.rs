@@ -63,11 +63,15 @@ impl<I: Id, T: Copy> Lists<I, T> {
         for i in 0..count {
             first[i + 1] += first[i];
         }
-        let mut sorted: Vec<&(I, T)> = pairs.iter().collect();
-        // equal numbers keep their order
-        sorted.sort_by_key(|(i, _)| i.row());
+        // each goes to the next free place of its list, so equal numbers keep their order
+        let mut items: Vec<T> = pairs.iter().map(|&(_, item)| item).collect();
+        let mut next = first.clone();
+        for &(i, item) in pairs {
+            items[next[i.row()]] = item;
+            next[i.row()] += 1;
+        }
         Self {
-            items: sorted.into_iter().map(|&(_, item)| item).collect(),
+            items,
             first,
             of: std::marker::PhantomData,
         }

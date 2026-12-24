@@ -9,7 +9,7 @@ use super::grid::{Facing, SupportGrid};
 use super::{AirStart, BedFit, LayerHeight, OverhangAngle, OverhangPlace, PrintRoom};
 use crate::affine::Affine;
 use crate::bounds::Bounds;
-use crate::budget::Watched;
+use crate::budget::{Watched, step};
 use crate::inspect_error::{InspectError, InspectErrorKind::BadNumber};
 use crate::plane::Direction;
 use crate::solid::Solid;
@@ -252,6 +252,8 @@ impl Solid {
         bodies: &[Standing],
         rules: &DirectionRules,
     ) -> Result<PrintDirection, InspectError> {
+        // each pass over the whole part asks once, before it begins
+        let pass = || step(self.triangle_count());
         let mut turn = turned_up(up.vector());
         let turned = |by: Affine| self.points().map(|&p| by.point(p));
         let mut points = turned(turn);
@@ -263,17 +265,22 @@ impl Solid {
         let around = Bounds::of(&points);
         let middle = around.center();
         let lay = turn.then(Affine::shift(v3(-middle.x, -middle.y, -around.low.z)));
+        pass()?;
         let there = self.moved(lay)?;
+        pass()?;
         let grid = SupportGrid::at_pace::<Watched>(&there, Facing::Up)?;
         let hanging = there.hanging(rules.overhang);
+        pass()?;
         let Steadiness { margin, lean } = Steadiness::of_all(bodies, lay);
+        pass()?;
+        let places = there.places_of(&hanging);
         Ok(PrintDirection {
             up,
             lay,
             is_present: false,
             contact: there.bed_contact(),
             overhang: there.area_of(&hanging),
-            places: there.places_of(&hanging),
+            places,
             support: grid.room_below::<Watched>(&hanging)?,
             starts: there.starts_over::<Watched>(&grid, &hanging, rules.layer)?,
             height: there.bounds().high.z,

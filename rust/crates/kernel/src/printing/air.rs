@@ -112,11 +112,15 @@ impl Solid {
         hanging: &[Triangle],
         layer: LayerHeight,
     ) -> Result<Vec<AirStart>, P::End> {
+        // each pass over the whole part asks once, before it begins
+        let pass = || P::step(self.triangle_count());
+        pass()?;
         let mut overhangs = Overhangs::new(self, hanging);
         let mut hangs: Table<Triangle, f64> = Table::filled(self.triangle_count(), 0.0);
         for &t in hanging {
             hangs[t] = overhangs.area_around(self.corners()[t.side(0)]);
         }
+        pass()?;
         // only the stretches of an edge that have air below them count
         let mut bridges: Vec<Bridge> = Vec::new();
         let edges: Table<EdgeId, LowEdge> = self.low_edges(&hangs, layer.mm() / SHORT_EDGE).into();
@@ -157,10 +161,11 @@ impl Solid {
         layer: LayerHeight,
     ) -> Result<Starts, P::End> {
         let mut out = Starts::default();
-        let births = self.lonely_starts(layer);
+        let births = self.lonely_starts::<P>(layer)?;
         if births.is_empty() {
             return Ok(out);
         }
+        P::step(self.triangle_count())?;
         let uses: Vec<(PointId, Triangle)> = self
             .corners()
             .numbered()
@@ -222,13 +227,16 @@ impl Solid {
     /// The surface is swept from the bed up. A corner whose neighbors are all higher starts a new
     /// piece of surface, and where two pieces meet, the one that started lower goes on. Bottoms of
     /// pits are among these corners too
-    fn lonely_starts(&self, layer: LayerHeight) -> Vec<PointId> {
+    fn lonely_starts<P: Pace>(&self, layer: LayerHeight) -> Result<Vec<PointId>, P::End> {
         let layer = layer.mm();
+        let pass = || P::step(self.triangle_count());
+        pass()?;
         let order = self.points_from_below();
         let mut rank: Table<PointId, Rank> = Table::filled(order.len(), Rank::new(0));
         for (r, &(_, p)) in order.numbered() {
             rank[p] = r;
         }
+        pass()?;
         // every edge once, listed at its higher end
         let down: Vec<(Rank, Rank)> = self
             .corners()
@@ -236,11 +244,13 @@ impl Solid {
             .map(|(h, &p)| (rank[p], rank[self.corners()[h.after()]]))
             .filter(|(from, to)| from > to)
             .collect();
+        pass()?;
         let ends = Lists::new(order.len(), &down);
         // a piece has the number of the corner where it starts
         let mut sets: Sets<Rank> = Sets::new(order.len());
         let mut out: Vec<Rank> = Vec::new();
         for r in order.ids() {
+            P::step(1)?;
             for &lower in ends.of(r) {
                 if let Some((_, later)) = sets.join(r, lower)
                     && order[r].0 - order[later].0 >= layer
@@ -260,7 +270,7 @@ impl Solid {
                 .filter(|&r| sets.root(r) == r && order[top[r]].0 - order[r].0 >= layer),
         );
         out.sort_unstable();
-        out.into_iter().map(|r| order[r].1).collect()
+        Ok(out.into_iter().map(|r| order[r].1).collect())
     }
 
     /// The points with their heights, from the lowest one up

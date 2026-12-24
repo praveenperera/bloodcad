@@ -1,6 +1,6 @@
 //! The sides that a part can be laid on
 
-use crate::budget::{Limit, step};
+use crate::budget::{Limit, check_budget, step};
 use crate::error::ShapeErrorKind::Degenerate;
 use crate::hull::{HullError, hull_turns};
 use crate::inspect_error::{InspectError, InspectErrorKind};
@@ -74,6 +74,7 @@ impl Solid {
                 downward.push(n);
             }
         }
+        check_budget()?;
         let flat: Vec<Side> = self
             .topology()?
             .faces()
