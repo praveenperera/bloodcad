@@ -909,3 +909,30 @@ fn a_file_has_a_limit_on_the_words_that_it_makes_up() {
     }
     assert_eq!(s.try_read().unwrap_err().kind, TooMany { most });
 }
+
+#[test]
+fn a_direction_too_long_for_its_length_is_refused_and_not_left_out() {
+    let whole = two_bars(false);
+    let way = whole.all("DIRECTION")[0];
+    let mut s = whole.clone();
+    for (along, is_read) in [("0.,0.,1.E100", true), ("0.,0.,1.E200", false)] {
+        s.set(way, format!("DIRECTION('',({along}))"));
+        assert_eq!(s.read().solids().is_ok(), is_read, "{along}");
+    }
+    // the same as the side of a place, where the format has another one for a side that is missing
+    let placed = |side: &str| {
+        let mut s = Sample::default();
+        let b = s.bar("bar", 1.0, 2.0);
+        let c = s.context();
+        let home = s.frame([0.0; 3]);
+        let shape = s.add(format!("SHAPE_REPRESENTATION('',({b},{home}),{c})"));
+        let map = s.add(format!("REPRESENTATION_MAP({home},{shape})"));
+        let to = s.turned_frame([0.0; 3], "0.,0.,1.", side);
+        let used = s.add(format!("MAPPED_ITEM('',{map},{to})"));
+        s.part_as("SHAPE_REPRESENTATION", "Stack", &[used], c);
+        s.try_read()
+            .map(|m| m.bodies[0].places[0].map().x.y.round())
+    };
+    assert_eq!(placed("0.,7.,0.").unwrap(), 1.0);
+    assert_eq!(placed("0.,1.E200,0.").unwrap_err().kind, BadNumber);
+}

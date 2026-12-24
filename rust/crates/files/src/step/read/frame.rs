@@ -85,10 +85,11 @@ impl Book<'_> {
 
     fn direction(&self, r: &Record<'_>, i: usize) -> Result<V3, ImportError> {
         let v = self.triple(r.id(i)?, "DIRECTION")?;
-        if v.len() > NO_LENGTH {
-            Ok(v.unit())
-        } else {
-            Err(r.fault(BadSyntax))
+        match v.len() {
+            // divided by a length beyond all numbers it is nothing, and would pass for left out
+            long if !long.is_finite() => Err(r.fault(BadNumber)),
+            long if long > NO_LENGTH => Ok(v.unit()),
+            _ => Err(r.fault(BadSyntax)),
         }
     }
 

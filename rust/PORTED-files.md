@@ -122,6 +122,8 @@ Changed on purpose:
   field
 - **A cone with a radius of more than 1 km, and an angle whose unit is no number, are refused.** Blood takes the first for a body with a
   broken outline
+- **A direction whose length is beyond all numbers is refused.** Blood divides by it and gets no direction, which it takes for one that the
+  file leaves out, so a part can stand turned the wrong way
 - **Whether a body was read is a `Result`** with its shape, so `off` cannot be asked of a body that has none
 
 ### The listing
