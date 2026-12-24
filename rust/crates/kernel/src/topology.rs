@@ -116,7 +116,6 @@ impl Solid {
             all: groups,
             face_of,
         } = self.group_faces()?;
-        check_budget()?;
         let traced = edges::Borders::new(self, &groups, &face_of).trace();
         // the same faces can have other edges between them, when their surfaces are known in one
         // case only

@@ -248,7 +248,7 @@ impl SharpEdges {
             return Err(no_edge(start));
         }
         let region = Region::new(loops)?;
-        let filled = region.triangles().into_iter();
+        let filled = region.triangles()?.into_iter();
         Ok(filled
             .map(|t| (t.map(|c| order[c.row()]), number))
             .collect())

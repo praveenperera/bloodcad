@@ -3,8 +3,7 @@
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
 
-use crate::budget::{check_budget, check_triangles};
-use crate::error::ShapeError;
+use crate::budget::{Limit, step};
 use crate::facet::{DEEP, Facet, are_folded};
 use crate::ids::{Id, PointId, Side, Table, Triangle};
 use crate::in_file::grain;
@@ -149,8 +148,8 @@ impl<'a> Thinning<'a> {
         }
     }
 
-    /// Takes points away until none can go, or until the budget is used up
-    pub(super) fn run(&mut self) -> Result<(), ShapeError> {
+    /// Takes points away until none can go
+    pub(super) fn run(&mut self) -> Result<(), Limit> {
         for p in self.side.ids() {
             self.offer(p);
         }
@@ -158,12 +157,7 @@ impl<'a> Thinning<'a> {
             if self.round[next.point] != next.round {
                 continue;
             }
-            check_budget()?;
-            let found = self
-                .ways(next.point)
-                .into_iter()
-                .find_map(|h| Some((h, self.checked(h)?)));
-            let Some((h, step)) = found else {
+            let Some((h, step)) = self.next_move(next.point)? else {
                 continue;
             };
             let goal = self.now.corners[h.after()];
@@ -177,6 +171,16 @@ impl<'a> Thinning<'a> {
             }
         }
         Ok(())
+    }
+
+    /// The cheapest way of a point that passes all checks
+    fn next_move(&self, p: PointId) -> Result<Option<(Side, Move)>, Limit> {
+        for h in self.ways(p) {
+            if let Some(found) = self.checked(h)? {
+                return Ok(Some((h, found)));
+            }
+        }
+        Ok(None)
     }
 
     /// Puts a point into the heap with the cost of its best way
@@ -243,30 +247,38 @@ impl<'a> Thinning<'a> {
 
     /// Looks whether the start of side `h` can move onto its end, so that the surface stays sound and
     /// close to the old one
-    fn checked(&self, h: Side) -> Option<Move> {
+    fn checked(&self, h: Side) -> Result<Option<Move>, Limit> {
+        step(MOST_AROUND)?;
         let back = self.now.pair[h];
         let fan = self.fan(h);
         if !self.keeps_open(h, &fan) {
-            return None;
+            return Ok(None);
         }
         let kept = &fan[2..];
-        let fresh = self.fresh(self.at(h.after()), kept)?;
+        let Some(fresh) = self.fresh(self.at(h.after()), kept) else {
+            return Ok(None);
+        };
         // where the two triangles close up, a new one meets one from outside
         let [x, y, x2, y2] =
             [h.after(), h.before(), back.after(), back.before()].map(|k| self.now.pair[k]);
         if self.is_sharper(kept, &fresh, &fan, [(y, x), (x2, y2)]) {
-            return None;
+            return Ok(None);
         }
         let bend = if self.crease[h] {
-            Some(self.bend(h, &fan)?)
+            let Some(bend) = self.bend(h, &fan) else {
+                return Ok(None);
+            };
+            Some(bend)
         } else {
             None
         };
-        let placed = self.pieces.placed(self.g, &fan, &fresh)?;
-        if self.needs_care(&fan) && !self.are_close(&fresh, &placed) {
-            return None;
+        let Some(placed) = self.pieces.placed(self.g, &fan, &fresh) else {
+            return Ok(None);
+        };
+        if self.needs_care(&fan) && !self.are_close(&fresh, &placed)? {
+            return Ok(None);
         }
-        Some(Move { fan, placed, bend })
+        Ok(Some(Move { fan, placed, bend }))
     }
 
     /// Whether the surface does not pinch when the start of `h` goes to the end, and keeps its lines
@@ -385,7 +397,7 @@ impl<'a> Thinning<'a> {
     }
 
     /// Whether every point of the new triangles is close to the old surface
-    fn are_close(&self, fresh: &[Facet], placed: &[Vec<OldPiece>]) -> bool {
+    fn are_close(&self, fresh: &[Facet], placed: &[Vec<OldPiece>]) -> Result<bool, Limit> {
         // skipping a move costs one point, so a check that takes unusually long is not worth it
         let look = Look {
             limit: self.g.within,
@@ -393,13 +405,14 @@ impl<'a> Thinning<'a> {
         };
         // only whether it holds counts here, not the distance
         let (mut any, mut stack) = (f64::INFINITY, Vec::new());
-        fresh.iter().all(|f| {
-            let reach = self
-                .g
-                .old
-                .reach_of(f.at, f.normal, look, &mut any, &mut stack);
-            matches!(reach, Reach::Within(_))
-        })
+        for f in fresh {
+            let old = &self.g.old;
+            let reach = old.reach_of(f.at, f.normal, look, &mut any, &mut stack)?;
+            if matches!(reach, Reach::TooFar(_)) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Moves the point
@@ -437,9 +450,8 @@ impl<'a> Thinning<'a> {
     /// The new solid
     ///
     /// A flat face that was taken for a part of a curve is not flat any more, and its plane goes
-    pub(super) fn solid(self) -> Result<Solid, ShapeError> {
+    pub(super) fn solid(self) -> Solid {
         let s = self.g.solid;
-        check_triangles(self.gone.iter().filter(|&&gone| !gone).count())?;
         let mut faces = s.faces().clone();
         for t in s.triangles().filter(|&t| !self.gone[t]) {
             let surface = &mut faces.surfaces[s.face_numbers()[t]];
@@ -452,8 +464,8 @@ impl<'a> Thinning<'a> {
         }
         // the outline of a face can move inward and make it smaller, which takes no named part away
         faces.names = s.rows_now();
-        Ok(s.rewoven(&self.now, &self.gone, &faces)
-            .with_names_measured())
+        s.rewoven(&self.now, &self.gone, &faces)
+            .with_names_measured()
     }
 
     /// The pieces of the old surface at each triangle

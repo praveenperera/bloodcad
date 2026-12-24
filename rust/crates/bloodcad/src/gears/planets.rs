@@ -1,8 +1,8 @@
 //! Planetary gears: a sun, planets around it and a ring
 
 use bloodcad_kernel::{
-    self as kernel, GearWarning, GivesWay, PlanetaryGearOptions, PlanetarySetSpec, PlanetarySpec,
-    RingWall, ToothPlane,
+    self as kernel, GearWarning, GivesWay, JointFault, PlanetaryGearOptions, PlanetarySetSpec,
+    PlanetarySpec, RingWall, ToothPlane,
 };
 use bloodcad_units::{Angle, Length, Pressure, Quantity, Torque};
 
@@ -12,6 +12,7 @@ use super::{
 };
 use crate::assembly::Assembly;
 use crate::fault::{Fault, FaultCode, Result};
+use crate::motion::Motion;
 use crate::part::Part;
 use crate::place::Move;
 use crate::solid::Solid;
@@ -171,6 +172,7 @@ impl PlanetaryOptions {
             sun: gear(&made.sun),
             planet: gear(&made.planet),
             ring: gear(&made.ring),
+            made,
         })
     }
 
@@ -265,9 +267,22 @@ pub struct PlanetaryGears {
     pub gap: Length,
     /// Only with a torque
     pub stress: Option<TrainStress>,
+    made: kernel::PlanetaryGear,
 }
 
 impl PlanetaryGears {
+    /// The gears as somebody on the planet carrier sees them, while the sun turns by one tooth
+    ///
+    /// The planets then only turn around themselves, and the ring turns too. The parts are `sun`,
+    /// `planet-1` and so on, and `ring`
+    pub fn motion(&self) -> Result<Motion<Angle>> {
+        let tooth = 360.0 / self.made.layout.spec().sun_teeth as f64;
+        self.made
+            .motion()
+            .map(|m| Motion::of_kernel(m, [Angle::ZERO, Angle::degrees(tooth)]))
+            .map_err(|e| Fault::of_motion::<Angle>(e, Length::ZERO))
+    }
+
     /// All gears in place, named after the group, such as `slow-sun`, `slow-planet-1` and
     /// `slow-ring`
     pub fn assembly(&self, name: &str) -> Result<Assembly> {
@@ -307,6 +322,7 @@ pub struct PlanetarySet {
     pub gap: Length,
     /// How far a planet or the sun can move along its axis until the teeth stop it
     pub play: Length,
+    made: kernel::PlanetarySet,
 }
 
 impl PlanetarySetOptions {
@@ -343,10 +359,12 @@ impl PlanetarySetOptions {
         })
         .map_err(|e| Fault::of_gear(step, e))?;
         let (gap, play) = (Length::mm(made.gap), Length::mm(made.play));
+        let gears = g.checked(step, made.train.clone())?;
         Ok(PlanetarySet {
-            gears: g.checked(step, made.train)?,
+            gears,
             gap,
             play,
+            made,
         })
     }
 }
@@ -355,6 +373,20 @@ impl PlanetarySetOptions {
 const LEAST_GAP_MM: f64 = 0.2;
 
 impl PlanetarySet {
+    /// Proves that the gears keep their gap while they turn, and that their teeth hold the sun and
+    /// the planets in the ring
+    pub fn check(&self) -> Result<()> {
+        self.made.check().map_err(|e| match e {
+            JointFault::Motion(e) => Fault::of_motion::<Angle>(e, self.gap),
+            JointFault::Slips { hold } => {
+                let parts = ["sun, planet", "planet, ring"][hold.min(1)];
+                let reason = "the teeth let the gears slide out along their axes";
+                Fault::new(FaultCode::NoHold, parts, reason)
+                    .hint("make the gears thicker, or let their teeth lean more")
+            }
+        })
+    }
+
     /// All gears in place as one part that falls into its gears once it is printed
     pub fn part(&self, name: &str) -> Result<Part> {
         let g = &self.gears;

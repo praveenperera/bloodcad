@@ -43,6 +43,10 @@ pub(crate) const MOST_DRAWN: usize = 500_000;
 /// Most triangles of one swept shape
 pub(crate) const MOST_TRIANGLES: usize = 4_000_000;
 
+/// Most separate surfaces in one mesh. The search for the body around a cavity may look at all of
+/// them
+pub(crate) const MOST_SURFACES: usize = 50_000;
+
 /// How closely flat facets follow a curve
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tolerance {
@@ -58,6 +62,9 @@ impl Default for Tolerance {
 
 impl Tolerance {
     /// A chord of 0.01 mm and turns of 8 degrees, finer than a printer can show
+    ///
+    /// Facets of cylinders and cones stay within 0.01 mm of the true surface. A ball or a ring curves
+    /// both ways and has the chord in both, so the middle of a facet lies up to 0.02 mm deep
     pub const STANDARD: Self = Self {
         chord: 0.01,
         step: 8.0 * PI / 180.0,

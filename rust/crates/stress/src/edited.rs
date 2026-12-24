@@ -170,7 +170,7 @@ const SAMPLES: usize = 120;
 impl Findings {
     /// Whether a file can hold the result. The checks have nothing in common with the engine
     fn check_soundness(&mut self, what: &str, made: &Solid) {
-        if made.self_crossing().is_some() {
+        if made.self_crossing() != Ok(None) {
             self.faults.push(format!("{what}: passes through itself"));
         }
         if let Filed::Wrong(faults) = in_file(made) {

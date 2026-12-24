@@ -1,16 +1,17 @@
 //! Finds places for tails that slide in along the cut
 
-use bloodcad_kernel::{self as kernel, ShapeError, V3, v3};
+use bloodcad_kernel::{self as kernel, AtLeast, AtMost, ShapeError, V3, v3};
 use bloodcad_units::Length;
 
 use crate::fault::{Fault, FaultCode, InStep, Result};
 use crate::joint::Dovetails;
 use crate::printer::Printer;
+use crate::require::{GAP_WITHIN, GapLimits};
 
 use super::pins::near_plane;
 use super::shaft::Shaft;
 use super::touch::Touch;
-use super::{Between, Cells, Cutter, Fence, Half, LAP, bodies_of, by_size, told};
+use super::{Between, Cells, Cutter, Fence, Half, LAP, bodies_of, by_size};
 
 /// Tails in numbers, for the gaps of a printer
 pub(super) struct TailTool {
@@ -41,6 +42,7 @@ impl TailTool {
             );
             return Err(cutter.refused(FaultCode::BadOptions, reason));
         }
+        GapLimits::new(gap, 0.0, GAP_WITHIN).map_err(|e| cutter.no_gap(&e))?;
         Ok(Self {
             half: t.width.in_mm() / 2.0,
             gap,
@@ -162,19 +164,20 @@ impl TailTool {
             let stop = end - wall;
             let least = slot.deep + 2.0 * wall;
             if end - last < least {
-                let found = told((end - last).max(0.0));
+                // rounded apart, so that they never look the same
+                let found = Length::mm(AtMost((end - last).max(0.0)).number());
+                let least = Length::mm(AtLeast(least).number());
                 let what = format!(
-                    "the material is {found} long there, and the slot with its closed end needs {}",
-                    told(least)
+                    "the material is {found} long there, and the slot with its closed end needs {least}"
                 );
                 let fault = no_tail(cutter, v3(x, last, 0.0), &what);
-                return Err(fault.measured(found, told(least)));
+                return Err(fault.measured(found, least));
             }
             let open = slot
                 .bar(x, stop, 2.0 * cutter.reach, LAP)
                 .and_then(|bar| back.intersect(&bar))
                 .step(&cutter.step())?;
-            let start = slot_start(&open);
+            let start = slot_start(&open).step(&cutter.step())?;
             let deep = -self.depth - self.gap;
             for f in fences {
                 for z in [deep, 0.0] {
@@ -224,8 +227,8 @@ impl TailTool {
 /// `open` is what the slot has of the piece, if it goes on without a beginning. It may cross
 /// material that the tail never has to pass, such as the near side of a frame when the slot is in
 /// the far side
-fn slot_start(open: &kernel::Solid) -> f64 {
-    let mut stretches: Vec<(f64, f64)> = bodies_of(open)
+fn slot_start(open: &kernel::Solid) -> std::result::Result<f64, kernel::Limit> {
+    let mut stretches: Vec<(f64, f64)> = bodies_of(open)?
         .iter()
         .map(|b| (b.bounds().low.y, b.bounds().high.y))
         .collect();
@@ -237,7 +240,7 @@ fn slot_start(open: &kernel::Solid) -> f64 {
             start = start.min(from);
         }
     }
-    start
+    Ok(start)
 }
 
 fn no_tail(cutter: &Cutter, at: V3, what: &str) -> Fault {

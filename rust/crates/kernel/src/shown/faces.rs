@@ -6,8 +6,7 @@ use std::f64::consts::PI;
 use super::net::{BAND_SPREAD, FACET_CORNERS, Net, PatchId};
 use super::snap::SnapProof;
 use super::{PLANES_MOST, SLACK, Sureness};
-use crate::budget::check_budget;
-use crate::error::ShapeError;
+use crate::budget::{Limit, step};
 use crate::faces::root_of;
 use crate::ids::{Table, Triangle};
 use crate::order::by_key;
@@ -38,7 +37,7 @@ const ROUNDING_TILT: f64 = 4.0;
 impl Solid {
     /// Every face that the unknown triangles form: the round ones that are sure, the flat ones, and as
     /// `Unknown` those that curve in a way that nobody can name
-    pub(crate) fn surfaces_shown(&self, noise: f64) -> Result<Vec<ShownFace>, ShapeError> {
+    pub(crate) fn surfaces_shown(&self, noise: f64) -> Result<Vec<ShownFace>, Limit> {
         let mut out = Vec::new();
         let mut open: Table<Triangle, bool> =
             self.triangles().map(|t| self.is_unknown(t)).collect();
@@ -57,13 +56,11 @@ impl Solid {
         if !open.iter().any(|&o| o) {
             return Ok(out);
         }
-        check_budget()?;
-        let net = Net::new(self, noise, 2.5 * noise);
+        let net = Net::new(self, noise, 2.5 * noise)?;
         net.take_crests(&mut out, &mut open);
-        check_budget()?;
         // on a rough file a patch can hold triangles of a known face too
         let free = net.patches.map(|p| p.triangles.iter().any(|&t| open[t]));
-        let curved = net.curved_groups(&free);
+        let curved = net.curved_groups(&free)?;
         let mut members: Table<PatchId, Vec<PatchId>> =
             Table::filled(net.patches.len(), Vec::new());
         for (i, home) in curved.numbered() {
@@ -76,7 +73,7 @@ impl Solid {
         let mut planes: Vec<Surface> = known.take(PLANES_MOST).collect();
         // the largest flat face gives its plane to the others that lie in it
         for i in net.largest_first(&free) {
-            check_budget()?;
+            step(planes.len())?;
             let (triangles, surface) = match curved[i] {
                 None => (net.triangles_in(&[i], &open), net.plane_of(i, &mut planes)),
                 Some(home) if home == i => (
@@ -233,7 +230,7 @@ impl Net<'_> {
     /// largest
     ///
     /// It can break a flat side into several, and a very fine curve has many facets in each of its steps
-    fn flat_parts(&self, free: &Table<PatchId, bool>) -> Vec<Vec<PatchId>> {
+    fn flat_parts(&self, free: &Table<PatchId, bool>) -> Result<Vec<Vec<PatchId>>, Limit> {
         let mut left = free.clone();
         let mut out = Vec::new();
         for seed in self.largest_first(free) {
@@ -254,6 +251,7 @@ impl Net<'_> {
             let mut next = 0;
             while let Some(&at) = part.get(next) {
                 next += 1;
+                step(self.around[at].len())?;
                 for (_, _, i) in self.beyond(at) {
                     if left[i] && is_level(i) {
                         left[i] = false;
@@ -263,15 +261,18 @@ impl Net<'_> {
             }
             out.push(part);
         }
-        out
+        Ok(out)
     }
 
     /// The group of each free patch that is a facet of an unknown curve, named by its largest patch
-    fn curved_groups(&self, free: &Table<PatchId, bool>) -> Table<PatchId, Option<PatchId>> {
+    fn curved_groups(
+        &self,
+        free: &Table<PatchId, bool>,
+    ) -> Result<Table<PatchId, Option<PatchId>>, Limit> {
         let mut parent: Table<PatchId, PatchId> = self.patches.ids().collect();
         // how many steps of a curve each group has
         let mut steps: Table<PatchId, usize> = Table::filled(self.patches.len(), 0);
-        for part in self.flat_parts(free) {
+        for part in self.flat_parts(free)? {
             let side = part[0];
             let mut area = 0.0;
             for i in part {
@@ -287,6 +288,7 @@ impl Net<'_> {
         // a piece of a broken side is as broad as the side
         let side_of = parent.clone();
         for b in &self.bends {
+            step(1)?;
             if !free[b.a] || !free[b.b] {
                 continue;
             }
@@ -319,7 +321,7 @@ impl Net<'_> {
             }
         }
         let home = |i: PatchId| largest[root_of(&parent, i)].filter(|_| free[i]);
-        self.patches.ids().map(home).collect()
+        Ok(self.patches.ids().map(home).collect())
     }
 
     /// The plane of a patch, or an earlier one that it lies in

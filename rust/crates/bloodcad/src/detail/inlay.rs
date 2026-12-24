@@ -122,7 +122,7 @@ impl Inlay {
         }
         let reason = "a lip begins above the floor of the inlay";
         Err(Fault::new(FaultCode::OutOfRange, LIP, reason)
-            .measured(lip.below, self.depth - Length::mm(SIZE_STEP))
+            .at_most(lip.below, self.depth - Length::mm(SIZE_STEP))
             .hint("let the lip begin higher up, or make the inlay deeper"))
     }
 
@@ -139,7 +139,7 @@ impl Inlay {
         }
         let reason = "the gap at the floor takes up all of the inlay";
         Err(Fault::new(FaultCode::OutOfRange, GAP, reason)
-            .measured(gap, self.depth - Length::mm(SIZE_STEP))
+            .at_most(gap, self.depth - Length::mm(SIZE_STEP))
             .hint("use a smaller gap, or make the inlay deeper"))
     }
 }
@@ -166,7 +166,7 @@ fn with_room(drawing: &Drawing, gap: Length) -> Result<Drawing> {
     if width <= least {
         return Err(too_thin()
             .at(FaultPlace::Drawing(thinnest.at.into()))
-            .measured(gap, 0.5 * width - Length::mm(SIZE_STEP)));
+            .at_most(gap, 0.5 * width - Length::mm(SIZE_STEP)));
     }
     let small = drawing.offset(-gap).map_err(|f| f.about(GAP))?;
     // a neck between two corners has no stroke of its own, and an area can part there

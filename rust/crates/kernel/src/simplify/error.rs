@@ -3,7 +3,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use crate::error::{Place, ShapeError, ShapeErrorKind};
+use crate::budget::Limit;
 use crate::vector::V3;
 
 /// Why [`Solid::with_fewer_triangles`](crate::Solid::with_fewer_triangles) failed, and where
@@ -27,7 +27,7 @@ pub enum SimplifyErrorKind {
     /// A distance or a clean surface that could not be shown even with the hard places left alone
     Unproven,
     /// The budget of the run is used up
-    Shape(ShapeErrorKind),
+    OverBudget(Limit),
 }
 
 impl SimplifyErrorKind {
@@ -46,16 +46,9 @@ impl From<SimplifyErrorKind> for SimplifyError {
     }
 }
 
-impl From<ShapeError> for SimplifyError {
-    fn from(e: ShapeError) -> Self {
-        let place = match e.place {
-            Some(Place::Space(p)) => Some(p),
-            Some(Place::Sketch(_)) | None => None,
-        };
-        Self {
-            kind: SimplifyErrorKind::Shape(e.kind),
-            place,
-        }
+impl From<Limit> for SimplifyError {
+    fn from(limit: Limit) -> Self {
+        SimplifyErrorKind::OverBudget(limit).into()
     }
 }
 
@@ -69,7 +62,7 @@ impl Display for SimplifyErrorKind {
                 "the distance or a clean surface could not be shown, even with the hard places left \
                  alone"
             }
-            Self::Shape(kind) => return kind.fmt(f),
+            Self::OverBudget(limit) => return limit.fmt(f),
         })
     }
 }

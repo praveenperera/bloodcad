@@ -8,6 +8,7 @@ use crate::error::{
     ShapeErrorKind::{Apart, BadAngle, Degenerate, Nothing, OutOfReach, StraightArc, TooFine},
 };
 use crate::tolerance::{JOIN, MOST_POINTS, REACH, Tolerance};
+use crate::trig::sin_cos_degrees;
 use crate::vector::{V2, v2};
 
 impl Loop {
@@ -124,6 +125,37 @@ impl Loop {
         p.close()
     }
 
+    /// Regular polygon around the origin that stands on one of its sides, `across` from flat to flat
+    ///
+    /// With an odd number of sides no two of them face each other. There `across` is twice the way
+    /// from the origin to a side, which is the diameter of the largest circle that fits
+    pub fn regular(across: f64, sides: usize) -> Result<Self, ShapeError> {
+        let is_in_reach = across <= REACH;
+        if !is_in_reach {
+            return Err(OutOfReach.into());
+        }
+        if sides < 3 || across <= JOIN {
+            return Err(Degenerate.into());
+        }
+        if !few_enough(sides) {
+            return Err(TooFine.into());
+        }
+        let turn = 180.0 / sides as f64;
+        let (_, to_side) = sin_cos_degrees(turn);
+        // counted from the foot in halves of a side. Every quarter takes the numbers of the first, so
+        // that opposite sides are exactly parallel
+        let corner = |i: usize| {
+            let halves = 2 * i + 1;
+            let from_foot = halves.min(2 * sides - halves);
+            let from_axis = from_foot.min(sides - from_foot);
+            let (sin, cos) = sin_cos_degrees(turn * from_axis as f64);
+            let x = if halves > sides { -sin } else { sin };
+            let y = if from_foot > from_axis { cos } else { -cos };
+            v2(x, y) * (across / 2.0 / to_side)
+        };
+        Self::polygon(&(0..sides).map(corner).collect::<Vec<_>>())
+    }
+
     /// The place on the outline nearest to a point
     pub fn nearest(&self, p: V2) -> crate::OnCurve {
         let places = self.curves.iter().map(|c| c.nearest(p));
@@ -197,7 +229,7 @@ impl Path {
             // the last curve ends exactly at the start when it comes that close
             let is_home = i + 1 == curves.len() && (c.to_point() - p.first).len() <= MEET;
             let to = if is_home { p.first } else { c.to_point() };
-            p.follow(c.pinned(p.last, to));
+            p.follow(c.pinned(p.last, to))?;
         }
         Ok(p)
     }
@@ -207,26 +239,10 @@ impl Curve {
     /// Fails unless the numbers of the curve are usable and agree with each other
     pub(crate) fn check(self) -> Result<(), ShapeError> {
         let (start_point, end_point) = (self.from_point(), self.to_point());
-        if !(start_point.is_in_reach() && end_point.is_in_reach()) {
-            return Err(OutOfReach.into());
-        }
+        self.if_in_reach().ok_or(OutOfReach)?;
         let is_good = match self {
             Self::Line { from, to } => (to - from).len() > JOIN,
-            Self::Arc {
-                center,
-                u,
-                v,
-                start,
-                sweep,
-                ..
-            } => {
-                if !(center.is_in_reach()
-                    && u.is_in_reach()
-                    && v.is_in_reach()
-                    && start.abs() <= REACH)
-                {
-                    return Err(OutOfReach.into());
-                }
+            Self::Arc { u, v, sweep, .. } => {
                 let turns = sweep.abs() > 1e-9 && sweep.abs() <= std::f64::consts::TAU + 1e-9;
                 if !turns {
                     return Err(BadAngle.in_sketch(start_point));
@@ -245,9 +261,6 @@ impl Curve {
                 true
             }
             Self::Bezier { from, a, b, to } => {
-                if !(a.is_in_reach() && b.is_in_reach()) {
-                    return Err(OutOfReach.into());
-                }
                 (a - from).len() + (b - a).len() + (to - b).len() > JOIN
             }
         };
@@ -289,7 +302,7 @@ impl Curve {
         let v = toward(rotation).left() * ry;
         let a = toward(from);
         let b = toward(to);
-        Ok(Self::Arc {
+        let arc = Self::Arc {
             from: center + u * a.x + v * a.y,
             to: center + u * b.x + v * b.y,
             center,
@@ -297,10 +310,13 @@ impl Curve {
             v,
             start: radians(from),
             sweep: radians(turn),
-        })
+        };
+        arc.if_in_reach().ok_or(OutOfReach.into())
     }
 
     /// Circular arc from one point through another to a third
+    ///
+    /// Points so close to one line that the center of their circle is out of reach count as straight
     pub fn arc_through(from: V2, middle: V2, to: V2) -> Result<Self, ShapeError> {
         let (from, middle, to) = (in_reach(from)?, in_reach(middle)?, in_reach(to)?);
         let a = middle - from;
@@ -315,7 +331,8 @@ impl Curve {
         let aa = a.dot(a);
         let bb = b.dot(b);
         let center = from + v2((b.y * aa - a.y * bb) / d, (a.x * bb - b.x * aa) / d);
-        Ok(circle_arc(from, to, center, d < 0.0))
+        let arc = circle_arc(from, to, center, d < 0.0);
+        arc.if_in_reach().ok_or(StraightArc.in_sketch(middle))
     }
 
     /// A full circle as one curve

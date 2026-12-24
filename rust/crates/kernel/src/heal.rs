@@ -86,7 +86,7 @@ impl<'s> Patchwork<'s> {
             .with_names_measured();
         let all = Table::filled(closed.triangle_count(), true);
         // the old rims leave points inside the flat faces
-        let clean = Draft::from(closed).cleaned(&all, SPECK);
+        let clean = Draft::from(closed).cleaned(&all, SPECK)?;
         let clean = clean.ok_or(ShapeError::from(Nothing))?;
         Ok(clean.solid.proven()?)
     }
@@ -128,7 +128,7 @@ impl FlatRims {
                 order.extend(&hole.row);
             }
             let face = s.face_numbers()[s.behind(rim.sides[0])];
-            let filled = Region::new(loops)?.triangles();
+            let filled = Region::new(loops)?.triangles()?;
             all.cover(filled.into_iter().map(|t| t.map(|c| order[c.row()])), face);
         }
         match uses.iter().position(|&n| n != 1) {

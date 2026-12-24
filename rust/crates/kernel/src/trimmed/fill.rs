@@ -13,6 +13,7 @@ use super::surface::TrimmedSurface;
 use super::unroll::Plan;
 use super::way::Way;
 use super::work::{Want, Work};
+use crate::budget::{Limit, step};
 use crate::error::ShapeErrorKind::TooFine;
 use crate::faces::FaceNumber;
 use crate::freeform::web::{Home, NEEDLE, Web};
@@ -54,6 +55,10 @@ struct Spot {
     out: Option<V3>,
 }
 
+/// The steps of a look at a triangle over a spline, and over any other surface
+const SPLINE: usize = 128;
+const PLAIN: usize = 32;
+
 impl TrimmedBody {
     /// Finds the cuts of a round face, and puts points on its edges where a cut meets them
     pub(super) fn rolled(
@@ -68,9 +73,10 @@ impl TrimmedBody {
         let mut roll = Roll::new(surface, &self.rings(face, w), &w.points, w.tolerance)
             .ok_or(NoPlainSurface { face })?;
         if matches!(roll.surface, Rolled::Free(_)) {
-            self.follow(face, &roll, w);
+            self.follow(face, &roll, w)?;
         }
         for _ in 0..10_000 {
+            step(w.points.len())?;
             match roll.unrolled(face, &self.rings(face, w), w)? {
                 Plan::Ready(_) => return Ok(FaceShape::Rolled(roll)),
                 Plan::Wants(want) => {
@@ -87,10 +93,11 @@ impl TrimmedBody {
     ///
     /// A twisted face does so along a straight edge, and no facet beside a long step fits both ends
     /// of it
-    fn follow(&self, face: FaceNumber, r: &Roll, w: &mut Work) {
+    fn follow(&self, face: FaceNumber, r: &Roll, w: &mut Work) -> Result<(), Limit> {
         for _ in 0..16 {
             let mut wants = Vec::new();
             for ring in self.rings(face, w) {
+                step(SPLINE * ring.len())?;
                 let o = r.walked(&ring, &w.points);
                 for (i, &at) in o.at.iter().enumerate() {
                     let (from, to) = (o.ids[i], o.ids[(i + 1) % o.ids.len()]);
@@ -109,12 +116,13 @@ impl TrimmedBody {
                 }
             }
             if wants.is_empty() || w.points.len() + wants.len() > MOST_OF_FACE {
-                return;
+                break;
             }
             for want in wants {
                 w.put_on_curve(self, face, want);
             }
         }
+        Ok(())
     }
 }
 
@@ -322,12 +330,14 @@ impl Filling<'_> {
     /// Adds points until every triangle follows the surface, and tells each to `add`
     fn fill(&mut self, mut add: impl FnMut(V3)) -> Result<(), TrimmedErrorKind> {
         let is_free = matches!(self.roll.surface, Rolled::Free(_));
+        let one = if is_free { SPLINE } else { PLAIN };
         let mut steps: Vec<Side> = self.web.corners.ids().collect();
         // triangles that nobody has compared with all of the surface over them
         let mut fresh: Vec<Triangle> = Vec::new();
         let mut is_fresh: Table<Triangle, bool> = Table::new();
         self.web.touched = self.web.triangles().collect();
         loop {
+            step(one)?;
             if is_free {
                 is_fresh.extend(vec![false; self.web.triangle_count() - is_fresh.len()]);
                 for &t in &self.web.touched {

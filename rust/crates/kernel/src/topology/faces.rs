@@ -5,8 +5,8 @@ use std::fmt;
 use super::short::{Short, ShortPlace};
 use super::{FaceId, Grouping};
 use crate::bounds::Bounds;
+use crate::budget::Limit;
 use crate::chosen::{ChosenFaces, FacesFrom};
-use crate::error::ShapeError;
 use crate::faces::FaceNumber;
 use crate::ids::{Id, Table, Triangle};
 use crate::plane::Direction;
@@ -178,7 +178,7 @@ impl fmt::Display for Face {
 
 impl Solid {
     /// Groups the triangles into faces
-    pub(super) fn group_faces(&self) -> Result<FaceGroups, ShapeError> {
+    pub(super) fn group_faces(&self) -> Result<FaceGroups, Limit> {
         let mut all = self.recorded_groups();
         if all.iter().map(|g| g.triangles.len()).sum::<usize>() < self.triangle_count() {
             all.extend(self.shown_groups()?);
@@ -234,9 +234,9 @@ impl Solid {
     }
 
     /// The faces that only their triangles describe. A cut can part a surface into several
-    fn shown_groups(&self) -> Result<impl Iterator<Item = FaceGroup>, ShapeError> {
+    fn shown_groups(&self) -> Result<Vec<FaceGroup>, Limit> {
         let shown = self.surfaces_shown(self.rounding())?;
-        Ok(shown.into_iter().flat_map(|f| {
+        let groups = shown.into_iter().flat_map(|f| {
             let surface = match f.surface {
                 Surface::Unknown { .. } => Surface::Free,
                 known => known,
@@ -247,7 +247,8 @@ impl Solid {
                 surface,
                 is_exact: false,
             })
-        }))
+        });
+        Ok(groups.collect())
     }
 
     /// The face that some triangles make up

@@ -76,6 +76,21 @@ pub struct MainBox {
 /// The densest solids at room temperature stay far below this, in g/cm³
 const MOST_DENSITY: f64 = 100.0;
 
+/// A density that a material can have, above 0 and at most 100 g/cm³
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MaterialDensity(f64);
+
+impl MaterialDensity {
+    /// Takes g/cm³, such as 1.24 for PLA
+    pub fn new(density: f64) -> Result<Self, InspectError> {
+        if density > 0.0 && density <= MOST_DENSITY {
+            Ok(Self(density))
+        } else {
+            Err(BadNumber.into())
+        }
+    }
+}
+
 impl From<Moments> for Inertia {
     /// The inertia of a volume that is spread like this
     fn from(m: Moments) -> Self {
@@ -121,13 +136,9 @@ impl Inertia {
 }
 
 impl VolumeProps {
-    /// Weight in grams for a density in g/cm³, such as 1.24 for PLA. The solid counts as filled
-    pub fn grams(&self, density: f64) -> Result<f64, InspectError> {
-        if density > 0.0 && density <= MOST_DENSITY {
-            Ok(self.volume * density / 1000.0)
-        } else {
-            Err(BadNumber.into())
-        }
+    /// Weight in grams. The solid counts as filled
+    pub fn grams(&self, density: MaterialDensity) -> f64 {
+        self.volume * density.0 / 1000.0
     }
 
     /// Inertia around any axis, in mm⁵ for a density of 1

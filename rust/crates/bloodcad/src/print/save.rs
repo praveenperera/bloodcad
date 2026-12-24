@@ -1,14 +1,17 @@
 //! Writing files into a folder without losing anything in it
 
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, TryLockError};
+use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::disk::{AtPath, Disk, Host, Stopped, hash, no_file, read_limited, shown, why};
+use super::disk::{
+    AtPath, Disk, Host, Stopped, There, hash, no_file, read_limited, shown, there, why,
+};
 use super::file::{File, is_plain_path};
+use super::held::Held;
 use crate::fault::{Fault, FaultCode, Result};
 use crate::json::pretty;
 use crate::text::cut;
@@ -29,6 +32,10 @@ pub(super) const MARK: &str = "made-by-print";
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(super) struct Record {
     version: u64,
+    /// An export replaces the files of another design, and has not come to its end. Until one does,
+    /// files of both can be here
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    is_mixed: bool,
     files: Vec<Entry>,
 }
 
@@ -48,6 +55,9 @@ pub struct Saved {
     /// Files that already had the right contents
     pub unchanged: Vec<String>,
     /// Files of an earlier run that this one no longer has. They stay in the folder
+    ///
+    /// With [`Leftovers::Remove`] these are the ones that somebody changed. They belong to the layout
+    /// before, so the numbers of parts in them do not fit the new order
     pub leftover: Vec<String>,
     /// Files of an earlier run that this one no longer has and took away, with
     /// [`Leftovers::Remove`]
@@ -61,7 +71,7 @@ pub enum Leftovers {
     #[default]
     Keep,
     /// Those that nobody changed since are taken away. A changed one stays, since it may be
-    /// somebody's work
+    /// somebody's work, and [`Saved::leftover`] names it
     Remove,
 }
 
@@ -90,6 +100,10 @@ struct Plan<'a> {
 /// a slicer. This is refused with [`FaultCode::NotOurs`] before anything is written, and so is a
 /// file that no export ever wrote. While another export writes into the folder, it is refused with
 /// [`FaultCode::Busy`]. A disk that knows no locks, such as some network drives, cannot tell that
+///
+/// A program that is killed at any moment leaves only complete files, and the next run goes on from
+/// there. That does not cover a loss of power or a crash of the system: nothing waits until the disk
+/// has written the files, so some can be empty, or old beside newer ones
 pub fn save(folder: &Path, files: &[File], leftovers: Leftovers) -> Result<Saved> {
     save_on(&Host, folder, files, leftovers)
 }
@@ -111,9 +125,7 @@ pub(super) fn save_on(
 pub(crate) struct Lock<'a, D: Disk = Host> {
     disk: &'a D,
     folders: Vec<PathBuf>,
-    /// The locks are on the folders themselves and go away with this program, so none can stay
-    /// behind
-    _held: Vec<fs::File>,
+    _held: Held,
 }
 
 impl<'a> Lock<'a> {
@@ -126,7 +138,7 @@ impl<'a> Lock<'a> {
 impl<'a, D: Disk> Lock<'a, D> {
     /// Locks several folders, none of them inside another
     pub(super) fn on(disk: &'a D, folders: &[&Path]) -> Result<Self> {
-        let mut held = Vec::with_capacity(folders.len());
+        let mut held = Held::default();
         for (i, &folder) in folders.iter().enumerate() {
             for &other in &folders[..i] {
                 let reason = if other == folder {
@@ -141,12 +153,10 @@ impl<'a, D: Disk> Lock<'a, D> {
             let opened = disk.make_dirs(folder).and_then(|()| fs::File::open(folder));
             let what = "could not write into it, so no file was changed";
             let file = opened.map_err(|e| no_file(folder, what, &e))?;
-            // a disk without locks gives another error, and cannot tell
-            if let Err(TryLockError::WouldBlock) = file.try_lock() {
+            if !held.alone(file) {
                 let reason = "another export is writing into this folder now, so nothing was replaced. Export again when it is done";
                 return Err(Fault::new(FaultCode::Busy, shown(folder), reason));
             }
-            held.push(file);
         }
         Ok(Self {
             disk,
@@ -188,9 +198,13 @@ impl<'a> Plan<'a> {
     fn new(folder: &Path, files: &'a [File], leftovers: Leftovers) -> Result<Self> {
         let record = Record::read(folder)?;
         check_staging(&folder.join(STAGING), !record.files.is_empty())?;
+        if record.is_mixed && leftovers == Leftovers::Keep {
+            return Err(mixed(folder));
+        }
         let mut saved = Saved::default();
         let mut changes = Vec::new();
         let (mut during, mut after) = (Record::new(), Record::new());
+        during.is_mixed = leftovers == Leftovers::Remove && !record.files.is_empty();
         let known: HashMap<&str, &Entry> =
             record.files.iter().map(|e| (e.path.as_str(), e)).collect();
         let mut paths = HashSet::new();
@@ -220,6 +234,8 @@ impl<'a> Plan<'a> {
             during.push(path, hashes);
             after.push(path, vec![new]);
         }
+        // in place before all others, and back after them
+        changes.sort_by_key(|c: &Change<'_>| !c.file.guards());
         for e in record
             .files
             .iter()
@@ -315,22 +331,7 @@ impl<'a> Plan<'a> {
             let Err(first) = disk.rename(&c.new_copy(folder), &path) else {
                 continue;
             };
-            for done in &self.changes[..i] {
-                let path = folder.join(done.file.path());
-                let back = if done.is_there {
-                    disk.rename(&done.old_copy(folder), &path)
-                } else {
-                    disk.remove(&path)
-                };
-                back.map_err(|e| {
-                    let reason = format!(
-                        "a later file failed ({}), and this one could not be put back ({}). It holds the new version. Run again",
-                        why(&first),
-                        why(&e)
-                    );
-                    Fault::new(FaultCode::File, shown(&path), reason)
-                })?;
-            }
+            put_back(&self.changes[..i], disk, folder, &first)?;
             let what = "could not write it, so no file was changed";
             let listed = self.record.write(disk, folder);
             listed.map_err(|e| no_file(&e.path, what, &e.error))?;
@@ -338,6 +339,55 @@ impl<'a> Plan<'a> {
         }
         Ok(())
     }
+}
+
+/// Puts the old files back, the last one first. A file that guards the others stays new when one of
+/// them does
+fn put_back(
+    done: &[Change<'_>],
+    disk: &impl Disk,
+    folder: &Path,
+    failed: &std::io::Error,
+) -> Result<()> {
+    let mut stuck: Option<(PathBuf, std::io::Error)> = None;
+    let mut also = Vec::new();
+    for c in done.iter().rev() {
+        let path = folder.join(c.file.path());
+        if stuck.is_some() && c.file.guards() {
+            also.push(shown(&path));
+            continue;
+        }
+        let back = if c.is_there {
+            disk.rename(&c.old_copy(folder), &path)
+        } else {
+            disk.remove(&path)
+        };
+        match (back, &stuck) {
+            (Ok(()), _) => {}
+            (Err(e), None) => stuck = Some((path, e)),
+            (Err(_), Some(_)) => also.push(shown(&path)),
+        }
+    }
+    let Some((path, e)) = stuck else {
+        return Ok(());
+    };
+    let also = match &also[..] {
+        [] => String::new(),
+        also => format!(", and so do {}", also.join(", ")),
+    };
+    let reason = format!(
+        "another file failed ({}), and this one could not be put back ({}). It holds the new version{also}. Run again",
+        why(failed),
+        why(&e)
+    );
+    Err(Fault::new(FaultCode::File, shown(&path), reason))
+}
+
+/// Why nothing but an export of everything may write into a folder
+pub(super) fn mixed(folder: &Path) -> Fault {
+    let reason = "an export that replaces all files was cut off here, so files of two designs can be in it. OrcaSlicer could give a part the settings of another one after a reload";
+    let hint = "export anew once more, which replaces them all";
+    Fault::new(FaultCode::OrderChanged, shown(folder), reason).hint(hint)
 }
 
 impl Change<'_> {
@@ -366,24 +416,21 @@ fn check_ours(path: &Path, now: &String, known: Option<&Entry>) -> Result<()> {
 /// The hash of the file that is there now
 fn current(folder: &Path, path: &str) -> Result<Option<String>> {
     let path = folder.join(path);
-    let unread = |e| no_file(&path, "could not read it", &e);
-    match fs::symlink_metadata(&path) {
-        Ok(found) if found.is_file() => {}
-        Ok(_) => {
+    match there(&path)? {
+        There::Nothing => Ok(None),
+        There::File(now) => Ok(Some(now)),
+        There::Other => {
             let reason = "it is a folder or a link, so it was not replaced";
-            return Err(Fault::new(FaultCode::NotOurs, shown(&path), reason));
+            Err(Fault::new(FaultCode::NotOurs, shown(&path), reason))
         }
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(unread(e)),
     }
-    let bytes = fs::read(&path).map_err(unread)?;
-    Ok(Some(hash(&bytes)))
 }
 
 impl Record {
     fn new() -> Self {
         Self {
             version: 1,
+            is_mixed: false,
             files: Vec::new(),
         }
     }
@@ -395,25 +442,44 @@ impl Record {
         });
     }
 
-    fn read(folder: &Path) -> Result<Self> {
+    pub(super) fn is_empty(&self) -> bool {
+        self.files.is_empty()
+    }
+
+    /// Whether an export was cut off that leaves files of two designs
+    pub(super) fn is_mixed(&self) -> bool {
+        self.is_mixed
+    }
+
+    /// Whether an export wrote a file with this hash
+    pub(super) fn has(&self, path: &str, sha256: &String) -> bool {
+        let mut of_path = self.files.iter().filter(|e| e.path == path);
+        of_path.any(|e| e.sha256.contains(sha256))
+    }
+
+    pub(super) fn read(folder: &Path) -> Result<Self> {
         let path = folder.join(RECORD);
-        let refused = |reason: String| Err(Fault::new(FaultCode::NotOurs, shown(&path), reason));
+        let elsewhere = |fault: Fault| fault.hint("use another folder");
+        let refused = |reason: String| {
+            let fault = Fault::new(FaultCode::NotOurs, shown(&path), reason);
+            Err(elsewhere(fault))
+        };
         let there = path.try_exists();
         if !there.map_err(|e| no_file(&path, "could not read it", &e))? {
             return Ok(Self::new());
         }
-        let bytes = read_limited(&path, MOST_RECORD)?;
+        let bytes = read_limited(&path, MOST_RECORD).map_err(elsewhere)?;
         let Ok(record) = serde_json::from_slice::<Self>(&bytes) else {
-            return refused("it is broken, so it cannot tell which files may be replaced. Write to another folder".into());
+            return refused("it is broken, so it cannot tell which files are ours".into());
         };
         if record.version != 1 {
-            return refused("a newer version wrote it. Write to another folder".into());
+            return refused("a newer version wrote it".into());
         }
         // an export can remove what is in this list, so a path that leads out of the folder must
         // not get into it
         match record.files.iter().find(|e| !is_plain_path(&e.path)) {
             Some(stray) => refused(format!(
-                "it names \"{}\", which this program never writes. Write to another folder",
+                "it names \"{}\", which this program never writes",
                 cut(&stray.path)
             )),
             None => Ok(record),

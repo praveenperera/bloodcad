@@ -3,8 +3,7 @@
 use std::f64::consts::PI;
 
 use crate::bounds::Bounds;
-use crate::budget::check_budget;
-use crate::error::ShapeError;
+use crate::budget::Limit;
 use crate::faces::SMOOTH;
 use crate::facet::{DEEP, Facet, are_folded};
 use crate::ids::{Id, PointId, Side, Table, Triangle};
@@ -64,9 +63,9 @@ impl Judged {
 }
 
 impl<'a> Ground<'a> {
-    pub(super) fn new(s: &'a Solid, within: f64, sharp: f64) -> Self {
+    pub(super) fn new(s: &'a Solid, within: f64, sharp: f64) -> Result<Self, Limit> {
         let mut old = Target::new(s.places().collect(), within);
-        let room = OtherSide::new(&old).room_beside(within);
+        let room = OtherSide::new(&old).room_beside(within)?;
         let crease = s.creases(&old.normals, within, sharp);
         // a new triangle covers several old ones, and the closest may be the one with the least
         // room. That one is kept close to the new surface already, so here the most room around it
@@ -82,14 +81,14 @@ impl<'a> Ground<'a> {
                 a.max(b).max(c)
             })
             .collect();
-        Self {
+        Ok(Self {
             solid: s,
             old,
             room,
             crease,
             within,
             sharp: cos(radians(sharp)),
-        }
+        })
     }
 
     /// The points that may not go: where creases end, branch or turn a corner
@@ -127,7 +126,7 @@ impl<'a> Ground<'a> {
 
     /// Checks a new surface against the old one from scratch, without anything that the search
     /// remembers
-    pub(super) fn judge(&self, new: &Solid) -> Result<Judged, ShapeError> {
+    pub(super) fn judge(&self, new: &Solid) -> Result<Judged, Limit> {
         let facets: Table<Triangle, Facet> = new.places().map(|t| Facet::new(t, DEEP)).collect();
         let mut out = Judged::default();
         for (h, &g) in new.pair().numbered() {
@@ -145,9 +144,8 @@ impl<'a> Ground<'a> {
             let [a, b] = [i, j].map(|i| &facets[Triangle::new(i)]);
             out.crossings.extend(a.pierced_at(b));
             out.crossings.extend(b.pierced_at(a));
-            false
-        });
-        check_budget()?;
+            Ok(false)
+        })?;
         let (mut farthest, mut known, mut stack) = (0f64, 0.0, Vec::new());
         let mut take = |reach: Reach| match reach {
             Reach::Within(far) => farthest = farthest.max(far),
@@ -158,21 +156,19 @@ impl<'a> Ground<'a> {
             most_steps: self.old.most_steps(),
         };
         for (t, f) in facets.numbered() {
-            check_budget()?;
             let normal = target.normals[t];
             take(
                 self.old
-                    .reach_of(f.at, normal, look, &mut known, &mut stack),
+                    .reach_of(f.at, normal, look, &mut known, &mut stack)?,
             );
         }
         for (t, &limit) in self.room.numbered() {
-            check_budget()?;
             let look = Look {
                 limit,
                 most_steps: target.most_steps(),
             };
             let (at, normal) = (self.old.triangles[t], self.old.normals[t]);
-            take(target.reach_of(at, normal, look, &mut known, &mut stack));
+            take(target.reach_of(at, normal, look, &mut known, &mut stack)?);
         }
         out.farthest = farthest.sqrt();
         Ok(out)

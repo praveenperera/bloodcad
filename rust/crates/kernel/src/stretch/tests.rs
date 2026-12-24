@@ -1,11 +1,14 @@
 use super::StretchErrorKind::NotFlat;
 use crate::chosen::{ChosenFaces, FacesFrom};
+use crate::faces::names::NamePlace;
 use crate::ids::Triangle;
 use crate::path::{Loop, RectanglePosition};
 use crate::solid::Solid;
 use crate::surface::Surface;
 use crate::tolerance::Tolerance;
-use crate::{Direction, Profile, extrude};
+use crate::{
+    BoxPosition, Direction, FaceNumber, Id, ORIGIN, Plane, Profile, block, extrude, v2, v3,
+};
 
 fn chosen(s: &Solid, places: &[&[Triangle]], all: &[Triangle]) -> ChosenFaces {
     let places = places.iter().map(|p| p.to_vec()).collect();
@@ -47,5 +50,49 @@ fn a_choice_by_places_means_the_flat_face_there_without_its_rounds() {
         let refused = part.stretched_at(&face, 2.0).unwrap_err();
         assert_eq!(refused.kind, NotFlat);
         assert!(refused.place.is_some());
+    }
+}
+
+#[test]
+fn a_piece_of_a_face_that_the_cleaning_takes_leaves_no_number_behind() {
+    // a wall that leans too little to count as bent ends a hair above the plane
+    let hair = 1.9e-5;
+    let base = [
+        v2(0.0, -10.0),
+        v2(10.0, -10.0),
+        v2(10.0, hair),
+        v2(5e-4, hair),
+    ];
+    let base = extrude(
+        &Profile::new(Loop::polygon(&base).unwrap()).unwrap(),
+        6.0,
+        Tolerance::STANDARD,
+    )
+    .unwrap()
+    .with_blur(0.25)
+    .named("base")
+    .unwrap();
+    let tower = block(v3(3.0, 20.0, 6.0), BoxPosition::Corner(v3(4.0, -10.0, 0.0))).unwrap();
+    let part = base.union(&tower).unwrap();
+    let plane = Plane::facing(ORIGIN, Direction::Y).unwrap();
+    for by in [2.0, -2.0] {
+        let made = part.stretched(plane, by).unwrap();
+        let count = made.face_count();
+        let gone = made.faces().names.iter().filter_map(|r| match r.place {
+            NamePlace::Gone(was) => was,
+            _ => None,
+        });
+        assert!(gone.into_iter().all(|f| f.index() < count));
+        // what comes after the faces of the part has only errors of its own
+        for error in [0.0, 0.75] {
+            let next = block(v3(1.0, 1.0, 1.0), BoxPosition::Corner(v3(50.0, 0.0, 0.0)))
+                .unwrap()
+                .with_blur(error);
+            let both = made.union(&next).unwrap();
+            let behind = (count..both.face_count()).map(FaceNumber::new);
+            let found: Vec<f64> = behind.map(|f| both.grid_error(f)).collect();
+            assert_eq!(found, [error; 6]);
+        }
+        assert_eq!(made.with_flush_faces_joined().most_grid_error(), 0.25);
     }
 }

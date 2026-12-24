@@ -25,7 +25,7 @@ fn polygon(points: &[(f64, f64)]) -> Drawing {
 
 fn roof(d: &Drawing, degrees: f64) -> Solid {
     let s = d.roof(degrees, FINE).unwrap();
-    assert_eq!(s.self_crossing(), None);
+    assert_eq!(s.self_crossing(), Ok(None));
     s
 }
 
@@ -105,7 +105,7 @@ fn a_round_outline_gets_a_cone() {
     let fine = Tolerance::new(0.001, 3.0).unwrap();
     let cap = circle.roof(45.0, fine).unwrap();
     assert_near(cap.volume(), PI * 125.0 / 3.0, 0.2);
-    assert_eq!(cap.self_crossing(), None);
+    assert_eq!(cap.self_crossing(), Ok(None));
 }
 
 #[test]

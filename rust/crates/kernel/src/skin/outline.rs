@@ -104,7 +104,7 @@ impl Solid {
     }
 
     /// The triangle that a place on the surface lies on
-    fn nearest_triangle(&self, at: V3) -> Triangle {
+    pub(crate) fn nearest_triangle(&self, at: V3) -> Triangle {
         let first = Triangle::new(0);
         let gap = |t: Triangle| point_triangle_gap2(at, self.triangle(t));
         let nearest = |(best, least): (Triangle, f64), t: Triangle| {

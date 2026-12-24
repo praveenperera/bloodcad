@@ -33,6 +33,9 @@ const VIEWS: usize = 32;
 const ALL_VIEWS: usize = 100_000;
 /// How far they lie in front of a triangle, as a share of its size
 const IN_FRONT: f64 = 0.001;
+/// For a surface alone, distances up to this many cells are enough at most samples. It has to be
+/// more than one
+const NEAR: f64 = 2.0;
 
 impl Mesh {
     /// How often a surface surrounds each place: 1 inside and 0 outside of a closed one that faces
@@ -76,7 +79,7 @@ impl Mesh {
     /// inward. A hole is closed by a smooth skin, which ends at the box around the mesh. Fails when
     /// a wall, bar or gap of the mesh falls between the samples
     pub fn sampled_on(&self, grid: Grid) -> Result<Field, FieldError> {
-        self.sampled(grid, ThinParts::Refuse)
+        self.sampled(grid, ThinParts::Refuse, f64::INFINITY)
     }
 
     /// Builds a solid from a mesh with holes, flipped, doubled or crossing triangles. brepjs calls
@@ -87,7 +90,9 @@ impl Mesh {
     /// leave out
     pub fn voxel_repair(&self, sampling: Sampling, thin: ThinParts) -> Result<Solid, FieldError> {
         let grid = self.grid_over(sampling)?;
-        self.facing_out()?.sampled(grid, thin)?.to_solid()
+        self.facing_out()?
+            .sampled(grid, thin, NEAR * grid.cell)?
+            .to_solid()
     }
 
     /// A grid around the triangles
@@ -96,7 +101,9 @@ impl Mesh {
         Grid::over(bounds, sampling)
     }
 
-    fn sampled(&self, grid: Grid, thin: ThinParts) -> Result<Field, FieldError> {
+    /// Samples whose distance is more than `far` may get less, unless the surface passes next to
+    /// them. The side of each sample stays the same, and so does the surface
+    fn sampled(&self, grid: Grid, thin: ThinParts, far: f64) -> Result<Field, FieldError> {
         if self.triangles().is_empty() {
             return Err(EmptyMesh.into());
         }
@@ -118,7 +125,7 @@ impl Mesh {
                 *turn = facets.winding(p, &mut stack).abs() as f32;
             }
         })?;
-        let gaps = facets.distances_on(grid, f64::INFINITY)?;
+        let gaps = facets.distances_on(grid, far)?;
         let ends = facets.nodes[0].bounds;
         let turns = Samples {
             grid,
@@ -126,10 +133,15 @@ impl Mesh {
         };
         let mut values = vec![0f32; grid.samples()];
         fill_rows(&mut values, row, |r, out| {
+            let mut stack = Vec::new();
             for ((x, value), p) in out.iter_mut().enumerate().zip(grid.row(r)) {
                 let at = [x, r % grid.count[1], r / grid.count[1]];
-                let gap = f64::from(gaps[r * row + x]);
-                *value = skinned(turns, at, gap, ends, p) as f32;
+                let mut gap = gaps[r * row + x];
+                // the skin over a hole can be far from all triangles
+                if gap >= far as f32 && is_beside_skin(turns, at) {
+                    gap = facets.nearest2(p, f64::INFINITY, &mut stack).sqrt() as f32;
+                }
+                *value = skinned(turns, at, f64::from(gap), ends, p) as f32;
             }
         })?;
         if thin == ThinParts::Refuse {
@@ -240,13 +252,28 @@ fn skinned(turns: Samples<'_>, at: [usize; 3], gap: f64, ends: Bounds, p: V3) ->
     (-far).max(beyond)
 }
 
+/// Whether one of the next samples lies on the other side of the skin
+fn is_beside_skin(turns: Samples<'_>, at: [usize; 3]) -> bool {
+    let is_inside = |at| turns.at(at) > 0.5;
+    (0..3).any(|d| {
+        let [down, up] = beside(turns.grid, at, d);
+        is_inside(down) != is_inside(at) || is_inside(up) != is_inside(at)
+    })
+}
+
+/// The samples before and after one, or that one itself at the rim
+fn beside(grid: Grid, at: [usize; 3], d: usize) -> [[usize; 3]; 2] {
+    let (mut down, mut up) = (at, at);
+    down[d] = at[d].saturating_sub(1);
+    up[d] = (at[d] + 1).min(grid.count[d] - 1);
+    [down, up]
+}
+
 /// How fast a value changes per mm at a sample
 fn slope(of: Samples<'_>, at: [usize; 3]) -> f64 {
     let grid = of.grid;
     let changes: [f64; 3] = std::array::from_fn(|d| {
-        let (mut up, mut down) = (at, at);
-        up[d] = (at[d] + 1).min(grid.count[d] - 1);
-        down[d] = at[d].saturating_sub(1);
+        let [down, up] = beside(grid, at, d);
         let wide = (up[d] - down[d]) as f64 * grid.cell;
         (f64::from(of.at(up)) - f64::from(of.at(down))) / wide
     });

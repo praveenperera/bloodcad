@@ -19,7 +19,7 @@ mod starts;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
-use crate::budget::check_budget;
+use crate::budget::{Limit, step};
 use crate::error::{ShapeError, ShapeErrorKind::BadTolerance};
 use crate::faces::{FaceNumber, Faces};
 use crate::ids::{PointId, Table, Triangle};
@@ -104,11 +104,11 @@ impl Solid {
     ///
     /// [`Face::is_exact`]: crate::Face::is_exact
     pub fn with_surfaces_found(&self, within: Option<f64>) -> Result<Self, ShapeError> {
-        self.with_surfaces_known(self.rounding_or(within)?)
+        Ok(self.with_surfaces_known(self.rounding_or(within)?)?)
     }
 
     /// The same for a file whose points lie up to `noise` mm off
-    pub(crate) fn with_surfaces_known(&self, noise: f64) -> Result<Self, ShapeError> {
+    pub(crate) fn with_surfaces_known(&self, noise: f64) -> Result<Self, Limit> {
         let old = self.faces();
         // known faces keep their surface, and all numbers start anew without gaps
         let mut surfaces: Table<FaceNumber, Surface> = Table::new();
@@ -151,7 +151,7 @@ impl Solid {
     }
 
     /// The round surfaces that hold, with whole numbers where the file allows them
-    fn shapes_in(&self, noise: f64) -> Result<Vec<FoundSurface>, ShapeError> {
+    fn shapes_in(&self, noise: f64) -> Result<Vec<FoundSurface>, Limit> {
         let is_rough = noise > ROUGH;
         let mut known: Vec<Round> = Vec::new();
         let mut out = Vec::new();
@@ -164,12 +164,11 @@ impl Solid {
             if !open.iter().any(|&o| o) {
                 break;
             }
-            check_budget()?;
-            let net = Net::new(self, noise, flat);
-            let mut claims = net.without_bands(net.claims(&open)?);
+            let net = Net::new(self, noise, flat)?;
+            let mut claims = net.without_bands(net.claims(&open)?)?;
             claims.sort_by_key(|c| Reverse(c.growth.members.len()));
             for claim in claims {
-                check_budget()?;
+                step(8 * claim.growth.members.len())?;
                 let found = net.found(&claim, &mut known, &open);
                 for &t in found.iter().flat_map(|f| &f.triangles) {
                     open[t] = false;
@@ -192,7 +191,7 @@ impl Solid {
         &self,
         mut all: Vec<FoundSurface>,
         noise: f64,
-    ) -> Result<Vec<FoundSurface>, ShapeError> {
+    ) -> Result<Vec<FoundSurface>, Limit> {
         // the sure ones first, and the largest among them
         all.sort_by_key(|f| (f.sureness != Sureness::Sure, Reverse(f.facets)));
         let mut owner: Table<Triangle, Option<usize>> = Table::filled(self.triangle_count(), None);
@@ -211,13 +210,13 @@ impl Solid {
             if gone[i] {
                 continue;
             }
-            check_budget()?;
             let (surface, deep) = (rounds[i], 1.3 * all[i].sag + slack);
             // it can only have lost some of its own so far
             let own = all[i].triangles.iter().copied();
             let mut work: Vec<Triangle> = own.filter(|&t| owner[t] == Some(i)).collect();
             let mut lost: HashMap<usize, usize> = HashMap::new();
             while let Some(t) = work.pop() {
+                step(8)?;
                 for other in t.sides().map(|h| self.pair()[h].triangle()) {
                     let old = owner[other];
                     let is_copy = |k: usize| k > i && rounds[k].is_like(surface, 100.0 * noise);

@@ -37,7 +37,11 @@ impl Solid {
             }
             row = next;
         }
-        Ok(row.iter().flat_map(Self::bodies).collect())
+        let mut pieces = Vec::with_capacity(row.len());
+        for part in &row {
+            pieces.extend(part.bodies()?);
+        }
+        Ok(pieces)
     }
 }
 

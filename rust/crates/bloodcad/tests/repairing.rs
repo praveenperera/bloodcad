@@ -71,7 +71,8 @@ fn a_missing_top_is_refused_until_the_model_allows_the_hole() {
     let wide = fault(part.repaired(Repair::standard()), FaultCode::OpenSurface);
     assert_eq!(wide.measured, Some(mm(10.0).into()));
     let width: Length = wide.required.unwrap().typed().unwrap();
-    assert!((width.in_mm() - 20.0 * 2f64.sqrt()).abs() < 1e-9);
+    // rounded up, so that this width works as it is written
+    assert_eq!(width, mm(28.2843));
     let Some(FaultPlace::Space(at)) = wide.place else {
         panic!("{wide}")
     };
@@ -197,7 +198,7 @@ fn a_dense_ball_loses_triangles_and_the_checks_know_what_that_costs() {
 
     let verdict = |s: &Solid, side: f64| {
         let part = Part::new("ball", s).unwrap();
-        let room = Requirement::fits_in(&part, (mm(side), mm(side), mm(side)));
+        let room = Requirement::fits_in(&part, (mm(side), mm(side), mm(side))).unwrap();
         let design = Design::new(&Printer::unmeasured(), vec![part], vec![], vec![room]);
         let answers = match design.unwrap().verify(&Exceptions::none()) {
             Ok(verified) => verified.report().answers.clone(),

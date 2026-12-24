@@ -55,6 +55,9 @@ First the port gave the same bits as Blood: at commit 54926e3d no line of `stres
 kinds, `digest files` then) and of `stress digest stored all 5000 40` (360) differs. What follows makes it better, so 363 of the 1,200 parts and 22 of the 360
 have other surfaces now. Parts that the engine made itself keep all bits.
 
+The search looks at the budget, so it can stop like all long work. Where two patches meet is looked up from the one with
+fewer neighbors, so a plate with 2,500 holes takes seconds and no longer gets slower with the square of its holes.
+
 `stress shown all 1 700` holds each found surface against the one that the part was made with, on 7,781 files with 43,856 round faces:
 
 | | Port of Blood | Now |
@@ -237,6 +240,8 @@ number of the report agree bit for bit.
 
 - **Every refusal has a place** where one shows it, and `UncertainVolume` tells how much is open and how much may be. Blood gives only
   the kind
+- **Holes that are too wide are refused by the widest one**, so that whoever allows the width named allows them all. Blood names the
+  first
 - `HoleTooLarge` is two kinds: `HoleTooWide`, which more leave can cure, and `HoleTooRagged`, which it cannot
 - A Boolean that fails while bodies are joined keeps its own reason. Blood calls all but `Nothing` a crossing
 - A side of a triangle, a point and a patch have types of their own, and a triangle knows whether it was given or covers a hole

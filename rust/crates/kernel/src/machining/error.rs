@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use crate::budget::Limit;
 use crate::error::{Place, ShapeError, ShapeErrorKind};
 use crate::vector::V3;
 
@@ -64,6 +65,12 @@ impl From<ShapeError> for FeatureError {
             kind: FeatureErrorKind::Shape(e.kind),
             place,
         }
+    }
+}
+
+impl From<Limit> for FeatureError {
+    fn from(limit: Limit) -> Self {
+        ShapeError::from(limit).into()
     }
 }
 

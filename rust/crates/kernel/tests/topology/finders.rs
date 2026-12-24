@@ -567,7 +567,7 @@ fn a_summary_counts_bodies_surfaces_faces_edges_and_corners() {
     assert_eq!((d.edges, d.corners, d.loops), (26, 16, 16));
     assert_eq!(d.triangles, s.triangle_count());
     assert!(d.bounds.high.x == 10.0 && !d.crosses_itself);
-    let mut volumes: Vec<f64> = s.surfaces().iter().map(|m| m.volume()).collect();
+    let mut volumes: Vec<f64> = s.surfaces().unwrap().iter().map(|m| m.volume()).collect();
     volumes.sort_by(f64::total_cmp);
     assert_eq!(volumes.len(), 3);
     assert_near(volumes[0], -64.0, 1e-9);

@@ -1,6 +1,7 @@
 //! Shows how far a triangle is from a surface, for every point of it and not at samples
 
 use crate::bounds::Bounds;
+use crate::budget::{Limit, step};
 use crate::facet::Facet;
 use crate::gap::point_triangle_gap2;
 use crate::ids::{Id, Table, Triangle};
@@ -71,13 +72,20 @@ impl Target {
     }
 
     /// The triangle closest to `p` among those that face the way of `normal`, at most `within` away
-    fn below(&self, p: V3, normal: V3, within: f64, stack: &mut Vec<u32>) -> Option<Triangle> {
+    fn below(
+        &self,
+        p: V3,
+        normal: V3,
+        within: f64,
+        stack: &mut Vec<u32>,
+    ) -> Result<Option<Triangle>, Limit> {
         let probe = Bounds::point(p);
         let mut best = within * within;
         let mut out = None;
         stack.clear();
         stack.push(0);
         while let Some(i) = stack.pop() {
+            step(1)?;
             let node = &self.tree.nodes[i as usize];
             if node.bounds.gap2(probe) > best {
                 continue;
@@ -110,7 +118,7 @@ impl Target {
                 }
             }
         }
-        out
+        Ok(out)
     }
 
     /// Shows that every point of a triangle is close to the target, and how close
@@ -124,7 +132,7 @@ impl Target {
         look: Look,
         known: &mut f64,
         stack: &mut Vec<u32>,
-    ) -> Reach {
+    ) -> Result<Reach, Limit> {
         let mut far = 0f64;
         let mut work = vec![t];
         let (mut inner, mut next): (Vec<[V3; 3]>, Vec<[V3; 3]>) = (Vec::new(), Vec::new());
@@ -133,10 +141,10 @@ impl Target {
             let middle = (q[0] + q[1] + q[2]) * (1.0 / 3.0);
             steps += 1;
             if steps > look.most_steps {
-                return Reach::TooFar(middle);
+                return Ok(Reach::TooFar(middle));
             }
-            let Some(f) = self.below(middle, normal, look.limit, stack) else {
-                return Reach::TooFar(middle);
+            let Some(f) = self.below(middle, normal, look.limit, stack)? else {
+                return Ok(Reach::TooFar(middle));
             };
             let on = self.triangles[f];
             let room = look.limit.min(self.limits[f]);
@@ -144,7 +152,7 @@ impl Target {
             // pieces
             let least = point_triangle_gap2(middle, on);
             if least > room * room {
-                return Reach::TooFar(middle);
+                return Ok(Reach::TooFar(middle));
             }
             *known = known.max(least);
             let gap = farthest_corner(q, on);
@@ -178,7 +186,7 @@ impl Target {
                 if gap <= room * room {
                     far = far.max(gap);
                 } else if longest_side(q) < SPECK {
-                    return Reach::TooFar(middle);
+                    return Ok(Reach::TooFar(middle));
                 } else {
                     work.extend(halves(q));
                 }
@@ -194,7 +202,7 @@ impl Target {
                 }
             }
         }
-        Reach::Within(far)
+        Ok(Reach::Within(far))
     }
 }
 

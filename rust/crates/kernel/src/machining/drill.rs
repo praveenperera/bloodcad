@@ -287,7 +287,7 @@ impl Solid {
         };
         let mut top: f64 = 0.0;
         let mut hanging = Vec::new();
-        for piece in over.bodies() {
+        for piece in over.bodies()? {
             let heights = || {
                 let up = |p: &V3| -(*p - place.origin).dot(place.z);
                 piece.points().iter().map(up)

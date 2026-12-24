@@ -5,6 +5,7 @@ use std::cell::LazyCell;
 use super::OPPOSITE;
 use super::place::{PLACE, Places};
 use super::sides::Sides;
+use crate::budget::{Limit, step};
 use crate::facet::{Facet, are_folded};
 use crate::ids::{Id, Side, Table, Triangle, id};
 use crate::in_file::depth_across;
@@ -123,11 +124,11 @@ impl<'a> FoldSpot<'a> {
         needle: f64,
         surfaces: &mut Surfaces,
         sides: &mut Sides,
-    ) -> Option<V3> {
+    ) -> Result<Option<V3>, Limit> {
         let is_needle = facets.map(|f| f.height <= needle * f.deep);
         let turned = match self.fold_at_edge(facets, pair) {
             Ok(turned) => turned,
-            Err(place) => return Some(place),
+            Err(place) => return Ok(Some(place)),
         };
         // most surfaces come close to themselves nowhere, and then nobody has to know which
         // triangles hang together
@@ -137,6 +138,7 @@ impl<'a> FoldSpot<'a> {
         for first in (0..facets.len()).step_by(OPPOSITE_RUN) {
             let row = rows.clone().skip(first).take(OPPOSITE_RUN);
             sides.collect_across(facets, row, &mut found);
+            step(OPPOSITE_RUN + found.len())?;
             for &(t, u) in &found {
                 let (a, b) = (&facets[t], &facets[u]);
                 if u <= t || !self.is_fresh(t, u) || a.normal.dot(b.normal) > OPPOSITE {
@@ -167,11 +169,11 @@ impl<'a> FoldSpot<'a> {
                 if is_flat && spread.flat[own].add(piece.clone(), limit) > PLACE
                     || spread.has_turned[own] && spread.close[own].add(piece, limit) > PLACE
                 {
-                    return Some(middle);
+                    return Ok(Some(middle));
                 }
             }
         }
-        None
+        Ok(None)
     }
 
     /// An edge where the surface folds back onto itself as an error, or the triangles whose

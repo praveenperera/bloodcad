@@ -258,6 +258,7 @@ fn unwritten(format: &str, e: FileError) -> Fault {
         FileError::FlatTriangle | FileError::FoldedTriangles | FileError::TouchingSurfaces => {
             fault.hint("make the part thicker there, or move it closer to the origin")
         }
+        FileError::OverBudget(limit) => Fault::of_shape(format, limit.into()),
     }
 }
 

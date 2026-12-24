@@ -4,7 +4,7 @@ use std::fmt;
 
 use bloodcad_kernel::{
     self as kernel, FewerOptions, InnerFacing, RepairError, RepairErrorKind, RepairOptions,
-    SimplifyError, SimplifyErrorKind,
+    ShapeErrorKind, SimplifyError, SimplifyErrorKind,
 };
 use bloodcad_units::{Angle, Area, Length, Quantity, Volume};
 
@@ -336,7 +336,7 @@ fn of_repair(step: &str, e: RepairError) -> Fault {
             step,
             "a hole is wider than `close_holes` allows",
         )
-        .measured(Length::mm(most), Length::mm(width))
+        .at_least(Length::mm(most), Length::mm(width))
         .hint("allow that width if a cover is right there, or cut the part flat with `cut_at`"),
         Kind::HoleTooRagged { .. } => plain(FaultCode::OpenSurface)
             .hint("cut the part flat there with `cut_at`")
@@ -348,7 +348,7 @@ fn of_repair(step: &str, e: RepairError) -> Fault {
             "holes, flaps or surfaces inside the part leave more of the volume open than `allow_doubt` \
              says",
         )
-        .measured(Quantity::number(most), Quantity::number(share))
+        .at_least(Quantity::number(most), Quantity::number(share))
         .hint("allow that share if a guess is good enough, or cut the part flat with `cut_at`"),
         Kind::Shape(kind) => {
             let (code, hint) = coded(kind);
@@ -437,14 +437,14 @@ fn of_simplify(within: Length, e: SimplifyError) -> Fault {
                 .hint("use `simplified` to move nothing at all")
         }
         Kind::BadAngle => plain(FaultCode::BadAngle),
-        Kind::Shape(kind) => {
-            let (code, hint) = crate::fault::coded(kind);
-            hint.into_iter().fold(plain(code), Fault::hint)
-        }
         Kind::Tangled => {
             plain(FaultCode::Tangled).hint("build it anew from cells with `voxel_offset` by 0 mm")
         }
         Kind::Unproven => plain(FaultCode::Undecided).hint("try another distance"),
+        Kind::OverBudget(limit) => {
+            let (code, hint) = coded(ShapeErrorKind::OverBudget(limit));
+            hint.into_iter().fold(plain(code), Fault::hint)
+        }
     };
     placed(fault, e.place)
 }

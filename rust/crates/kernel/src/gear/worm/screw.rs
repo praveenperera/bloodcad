@@ -168,7 +168,7 @@ impl WormSpec {
             soup.flip();
         }
         let s = soup.into_unnamed_solid()?;
-        match s.self_crossing() {
+        match s.self_crossing()? {
             Some(place) => Err(Tangled.at(place)),
             None => Ok(s),
         }

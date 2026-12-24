@@ -14,6 +14,7 @@ mod show;
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::slice;
 
 use bloodcad::Design;
 use bloodcad_units::{Dimension, Unit};
@@ -244,6 +245,9 @@ struct TypeItem {
     span: Span,
     syntax: Option<Item>,
     progress: Progress<Type>,
+    // the parts that some place of the model reads, by case and field. A struct is its own only case. Nothing if no place looks
+    // into a value of it, so that whoever drops such a value is to blame, and not the declaration
+    read: Option<HashSet<(usize, usize)>>,
 }
 
 /// A model that is ready to run
@@ -478,6 +482,7 @@ impl Checker<'_> {
             }
         }
         let build = self.build(broken);
+        self.unread_fields();
         Some(Program {
             about: file.about,
             inputs: std::mem::take(&mut self.inputs)
@@ -551,6 +556,7 @@ impl Checker<'_> {
             span: name.span,
             syntax: Some(item),
             progress: Progress::Waiting,
+            read: None,
         };
         self.types.insert(Rc::clone(&name.text), own);
     }
@@ -1038,10 +1044,8 @@ impl Checker<'_> {
         };
         let declared = item.span;
         item.progress = Progress::Active;
-        let ty = match syntax {
-            Some(Item::Struct(own)) => self
-                .record(&own)
-                .map(|record| Type::Struct(Rc::new(record))),
+        let ty = match &syntax {
+            Some(Item::Struct(own)) => self.record(own).map(|record| Type::Struct(Rc::new(record))),
             Some(Item::Enum(own)) => {
                 let mut cases: Vec<Rc<Record>> = Vec::new();
                 let mut told = None;
@@ -1081,8 +1085,53 @@ impl Checker<'_> {
         let ty = ty.and_then(|ty| self.in_bounds(&ty, declared).map(|()| ty));
         if let Some(item) = self.types.get_mut(name) {
             item.progress = Progress::Done(ty.clone());
+            item.syntax = syntax;
         }
         ty
+    }
+
+    /// Notes that the model looks into a value of a type, and which of its parts it reads there
+    fn looks_into(&mut self, ty: &Type, case: usize, fields: impl IntoIterator<Item = usize>) {
+        let name = match ty {
+            Type::Struct(record) => &record.name,
+            Type::Enum(choice) => &choice.name,
+            _ => return,
+        };
+        if let Some(item) = self.types.get_mut(name) {
+            let read = item.read.get_or_insert_default();
+            read.extend(fields.into_iter().map(|field| (case, field)));
+        }
+    }
+
+    /// Tells about failures in fields that no place of the model reads, while others of the same value are read
+    fn unread_fields(&mut self) {
+        for item in self.types.values() {
+            let (Some(read), Progress::Done(Ok(ty)), Some(syntax)) =
+                (&item.read, &item.progress, &item.syntax)
+            else {
+                continue;
+            };
+            let (records, written) = match (ty, syntax) {
+                (Type::Struct(own), Item::Struct(syntax)) => {
+                    (slice::from_ref(own), slice::from_ref(&**syntax))
+                }
+                (Type::Enum(own), Item::Enum(syntax)) => (&*own.cases, &*syntax.cases),
+                _ => continue,
+            };
+            for (case, (record, written)) in records.iter().zip(written).enumerate() {
+                for (at, ((name, ty), field)) in
+                    record.fields.iter().zip(&written.fields).enumerate()
+                {
+                    if ty.can_hold_failure()
+                        && !name.starts_with('_')
+                        && !read.contains(&(case, at))
+                    {
+                        let problem = unread_field(&record.name, name, field.name.span, ty);
+                        self.problems.push(problem);
+                    }
+                }
+            }
+        }
     }
 
     fn record(&mut self, own: &crate::syntax::Struct) -> Result<Record, Told> {
@@ -1219,6 +1268,27 @@ fn unread_failure(name: &str, span: Span, ty: &Type) -> Diagnostic {
     .mismatch("a value that something reads", ty.to_string())
     .hint(format!(
         "write `?` behind {step}, or name it `_{name}` if a failure does not matter"
+    ))
+}
+
+/// A failure in a value that the model looks into, but not there
+fn unread_field(holder: &str, name: &str, span: Span, ty: &Type) -> Diagnostic {
+    let hint = match ty {
+        Type::Result(value) => {
+            format!("write `{name}: {value}` here and `?` behind the step that makes it")
+        }
+        _ => {
+            "take the value without the failure, and write `?` behind the step that makes it".into()
+        }
+    };
+    Diagnostic::new(
+        ErrorCode::UnreadFailure,
+        span,
+        format!("a `{holder}` can hold a failure here, and nothing reads `{name}`"),
+    )
+    .mismatch("a value that something reads", ty.to_string())
+    .hint(format!(
+        "{hint}, or name it `_{name}` if a failure does not matter"
     ))
 }
 

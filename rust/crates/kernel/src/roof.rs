@@ -75,12 +75,12 @@ fn roof_over(flat: &Region, slope: f64) -> Result<Solid, ShapeError> {
     for strip in swept.strips {
         soup.triangle(strip);
     }
-    for [a, b, c] in flat.triangles() {
+    for [a, b, c] in flat.triangles()? {
         soup.triangle([c, b, a]);
     }
     let raw = soup.into_unnamed_solid()?;
     // every slope comes in strips, one per meeting of corners on the way up
     let all = Table::filled(raw.triangle_count(), true);
-    let tidy = Draft::from(raw).cleaned(&all, SPECK).ok_or(Nothing)?;
+    let tidy = Draft::from(raw).cleaned(&all, SPECK)?.ok_or(Nothing)?;
     tidy.solid.proven()
 }

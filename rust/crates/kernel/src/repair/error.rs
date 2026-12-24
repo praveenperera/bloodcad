@@ -2,8 +2,10 @@
 
 use std::fmt;
 
+use crate::budget::Limit;
 use crate::error::{Place, ShapeError, ShapeErrorKind};
 use crate::vector::V3;
+use crate::works::AtLeast;
 
 /// Why a mesh could not be repaired, and where, if one place shows it
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -27,7 +29,7 @@ pub enum RepairErrorKind {
     Missed,
     /// A surface with one side only, such as a twisted band
     OneSided,
-    /// A hole that is wider than the options allow
+    /// Holes that are wider than the options allow. It names the widest
     HoleTooWide {
         /// The diagonal of the box around it, in mm
         width: f64,
@@ -63,8 +65,8 @@ impl RepairErrorKind {
     /// the reason. The size of a hole or an open volume is none
     pub(super) fn may_come_from_welding(self) -> bool {
         match self {
-            Self::BranchingEdge | Self::CrossesItself | Self::OneSided | Self::Misfacing => true,
             Self::Shape(_) => !self.is_over_budget(),
+            Self::BranchingEdge | Self::CrossesItself | Self::OneSided | Self::Misfacing => true,
             Self::BadNumber
             | Self::Empty
             | Self::Nothing
@@ -75,7 +77,7 @@ impl RepairErrorKind {
         }
     }
 
-    /// Whether the budget of the run is used up, so that no other try can help
+    /// Whether the run has to end, so that no other try may follow
     pub(super) fn is_over_budget(self) -> bool {
         matches!(self, Self::Shape(ShapeErrorKind::OverBudget(_)))
     }
@@ -108,6 +110,12 @@ impl From<ShapeError> for RepairError {
     }
 }
 
+impl From<Limit> for RepairError {
+    fn from(limit: Limit) -> Self {
+        RepairErrorKind::Shape(ShapeErrorKind::OverBudget(limit)).into()
+    }
+}
+
 impl RepairError {
     /// What a Boolean that failed says about the bodies
     pub(super) fn of_boolean(e: ShapeError, place: V3) -> Self {
@@ -130,7 +138,8 @@ impl fmt::Display for RepairErrorKind {
             Self::HoleTooWide { width, most } => {
                 write!(
                     f,
-                    "a hole is {width} mm wide, and at most {most} mm are closed"
+                    "a hole is {} mm wide, and at most {most} mm are closed",
+                    AtLeast(*width)
                 )
             }
             Self::HoleTooRagged { corners, most } => write!(
@@ -144,7 +153,8 @@ impl fmt::Display for RepairErrorKind {
             Self::Misfacing => f.write_str("a surface faces inward and lies in no body"),
             Self::UncertainVolume { share, most } => write!(
                 f,
-                "holes and surfaces inside leave {share} of the volume open, and at most {most} is allowed"
+                "holes and surfaces inside leave {} of the volume open, and at most {most} is allowed",
+                AtLeast(*share)
             ),
             Self::Shape(kind) => kind.fmt(f),
         }

@@ -157,7 +157,7 @@ impl Plan {
 
     /// Refuses a joined frame in several bodies
     pub(super) fn check_joined(&self, made: &Solid) -> Result<(), FrameError> {
-        let bodies = made.bodies();
+        let bodies = made.bodies()?;
         if bodies.len() == 1 {
             return Ok(());
         }
@@ -188,16 +188,23 @@ impl Plan {
             let flat = cos(PI / facets as f64);
             let size = ball.unwrap_or(BALL * r / (flat * flat));
             let least = LEAST_BALL * r / (flat * flat);
-            if size < least {
-                let point = p.row();
-                return Err(SmallBall { point, least }.at(self.points[p]));
-            }
-            Ok(Ball {
+            let own = Ball {
                 size,
                 inner: size * flat * flat,
-            })
+            };
+            (p, least, own)
         };
-        thickest.numbered().map(size_for).collect()
+        let balls: Vec<(Joint, f64, Ball)> = thickest.numbered().map(size_for).collect();
+        // all balls have one size, so the point that needs the largest one tells what works
+        let small = balls
+            .iter()
+            .filter(|(_, least, own)| own.size < *least)
+            .reduce(|worst, next| if next.1 > worst.1 { next } else { worst });
+        if let Some(&(p, least, _)) = small {
+            let point = p.row();
+            return Err(SmallBall { point, least }.at(self.points[p]));
+        }
+        Ok(balls.into_iter().map(|(_, _, own)| own).collect())
     }
 
     /// The balls and bars, with those that are close together in space also close in the list. So
@@ -207,7 +214,7 @@ impl Plan {
         ball: Option<f64>,
         tolerance: Tolerance,
     ) -> Result<Vec<Solid>, FrameError> {
-        if ball.is_some_and(|size| size.is_nan() || size > REACH) {
+        if ball.is_some_and(|size| !(size > 0.0 && size <= REACH)) {
             return Err(BadBall.into());
         }
         let balls = self.balls(ball, tolerance)?;

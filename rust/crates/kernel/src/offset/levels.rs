@@ -255,6 +255,6 @@ fn fill(
         return Ok(());
     }
     let area = Region::new(flat).map_err(|_| OffsetError::TooLarge)?;
-    out.extend(area.triangles().iter().map(|t| t.map(|i| order[i.row()])));
+    out.extend(area.triangles()?.iter().map(|t| t.map(|i| order[i.row()])));
     Ok(())
 }

@@ -235,7 +235,11 @@ fn every_way_in_which_a_trimmed_body_can_be_wrong_is_told_apart() {
     assert_eq!(broken, BrokenOutline { face: face(4) });
     let mut odd = block();
     odd.faces[face(2)].surface = TrimmedSurface::Plain(Surface::Free);
-    assert_eq!(kind_of(&odd), NoPlainSurface { face: face(2) });
+    let none = NoPlainSurface { face: face(2) };
+    assert_eq!(kind_of(&odd), none);
+    let off = odd.off(Tolerance::STANDARD).unwrap_err();
+    assert_eq!(off.kind, none);
+    assert!(off.place.is_some());
     let mut out = block();
     out.faces[face(0)].surface = TrimmedSurface::Plain(flat(ORIGIN, UP));
     let e = out.to_solid(Tolerance::STANDARD).unwrap_err();

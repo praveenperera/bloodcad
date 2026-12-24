@@ -61,7 +61,7 @@ fn step(soup: &mut Soup, a: &[PointId], b: &[PointId], is_up: bool) -> Result<()
     };
     let shape = Region::new(vec![flat(outer), flat(&inner)])?;
     let ids = [outer, &inner].concat();
-    for t in shape.triangles() {
+    for t in shape.triangles()? {
         let [p, q, r] = t.map(|k| ids[k.row()]);
         soup.triangle(if is_up { [p, q, r] } else { [p, r, q] });
     }

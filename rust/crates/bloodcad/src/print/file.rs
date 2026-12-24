@@ -13,6 +13,7 @@ const LONGEST_PATH: usize = 200;
 pub struct File {
     path: String,
     bytes: Vec<u8>,
+    guards: bool,
 }
 
 impl fmt::Debug for File {
@@ -32,7 +33,26 @@ impl File {
             let reason = "it is not a plain path inside the output folder";
             return Err(Fault::new(FaultCode::BadName, subject, reason));
         }
-        Ok(Self { path, bytes })
+        Ok(Self {
+            path,
+            bytes,
+            guards: false,
+        })
+    }
+
+    /// The same file, which has to be new for as long as any other one is
+    ///
+    /// An export puts it into place before all others, and puts it back after them if one fails
+    pub(crate) fn guarding(self) -> Self {
+        Self {
+            guards: true,
+            ..self
+        }
+    }
+
+    /// Whether it has to be new for as long as any other one is
+    pub(super) fn guards(&self) -> bool {
+        self.guards
     }
 
     /// The path inside the output folder

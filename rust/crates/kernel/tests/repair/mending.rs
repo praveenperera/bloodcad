@@ -198,7 +198,7 @@ fn copies_flat_scraps_and_tiny_pieces_go_and_the_report_lists_them() {
     assert_near(r.solid.volume(), 64.0, 1e-9);
     let kept = mended(&m);
     assert!(kept.report.dropped.is_empty());
-    assert_eq!(kept.solid.bodies().len(), 2);
+    assert_eq!(kept.solid.bodies().unwrap().len(), 2);
 }
 
 #[test]
@@ -230,7 +230,7 @@ fn bodies_that_run_into_each_other_become_one_and_those_that_touch_stay_apart() 
     let pair = soup(&[&a, &cube(2.0, 2.0, 2.0, 0.0)], &[]);
     assert_eq!(pair.faults().crowded_edges, 1);
     let two = mended(&pair);
-    assert_eq!(two.solid.bodies().len(), 2);
+    assert_eq!(two.solid.bodies().unwrap().len(), 2);
     assert_near(two.solid.volume(), 16.0, 1e-9);
 }
 
@@ -246,7 +246,7 @@ fn only_bodies_that_overlap_are_joined() {
     let r = mended(&heap(&four.each_ref()));
     assert_eq!(r.report.joined, 1);
     assert_near(r.solid.volume(), 32.0 - 1.0 * 1.5 * 1.75, 1e-9);
-    let bodies = r.solid.bodies();
+    let bodies = r.solid.bodies().unwrap();
     assert_eq!(bodies.len(), 3);
     assert_near(bodies[0].volume(), 8.0, 1e-9);
 }
@@ -414,7 +414,7 @@ fn bodies_that_share_a_face_keep_both_sides_of_it() {
     let other: Vec<[V3; 3]> = a.places().map(mirrored).collect();
     let r = mended(&soup(&[&a], &other));
     assert_eq!(r.report.copies, 0);
-    assert_eq!(r.solid.bodies().len(), 2);
+    assert_eq!(r.solid.bodies().unwrap().len(), 2);
     assert_near(r.solid.volume(), 128.0, 1e-9);
 }
 
@@ -435,7 +435,7 @@ fn touching_bodies_on_common_points_need_no_repair() {
     assert!(m.faults().crowded_edges > 0);
     let r = mended(&m);
     assert!(r.report.was_closed && r.report.is_unchanged());
-    assert_eq!(r.solid.bodies().len(), 2);
+    assert_eq!(r.solid.bodies().unwrap().len(), 2);
 }
 
 #[test]
@@ -459,7 +459,7 @@ fn the_cover_of_a_hole_stays_off_an_edge_between_two_of_its_corners() {
     ];
     let one = mended_with(&soup(&[], &open), &doubted(f64::INFINITY));
     // three tetrahedra: one in each pocket, and one above the ridge
-    assert_eq!(one.solid.bodies().len(), 1);
+    assert_eq!(one.solid.bodies().unwrap().len(), 1);
     assert_near(one.solid.volume(), 7.0, 1e-9);
 }
 
@@ -522,7 +522,7 @@ fn a_patch_missing_from_a_drum_is_covered_without_flat_triangles() {
         let stored = r.solid.places();
         let stored = stored.map(|t| t.map(|p| v3(short(p.x), short(p.y), short(p.z))));
         let stored = soup(&[], &stored.collect::<Vec<_>>()).to_solid().unwrap();
-        assert_eq!(stored.self_crossing(), None);
+        assert_eq!(stored.self_crossing(), Ok(None));
     }
 }
 
@@ -554,7 +554,7 @@ fn a_cavity_that_touches_the_outside_from_within_stays_a_cavity() {
                 let r = mended(&soup(&[], &all.collect::<Vec<_>>()));
                 assert_near(r.solid.volume(), 216.0 - six.abs() / 6.0, 1e-9);
                 assert!(r.report.is_unchanged());
-                assert_eq!(r.solid.bodies().len(), 1);
+                assert_eq!(r.solid.bodies().unwrap().len(), 1);
             }
             sides.rotate_left(1);
         }

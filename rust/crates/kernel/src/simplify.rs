@@ -8,7 +8,6 @@ mod plane_sum;
 mod proof;
 mod thinning;
 
-use crate::budget::check_budget;
 use crate::faces::Faces;
 use crate::ids::Table;
 use crate::solid::Solid;
@@ -88,12 +87,10 @@ impl Solid {
         if !(1.0..=90.0).contains(&options.sharp) {
             return Err(SimplifyErrorKind::BadAngle.into());
         }
-        if let Some(place) = self.self_crossing() {
+        if let Some(place) = self.self_crossing()? {
             return Err(SimplifyErrorKind::Tangled.at(place));
         }
-        check_budget()?;
-        let ground = Ground::new(self, within, options.sharp);
-        check_budget()?;
+        let ground = Ground::new(self, within, options.sharp)?;
         let mut caution = Caution {
             pinned: ground.corners_of_creases(),
             careful: Table::filled(self.triangle_count(), false),
@@ -103,13 +100,12 @@ impl Solid {
         for round in 0..THINNING_ROUNDS {
             let mut t = Thinning::new(&ground, &caution);
             t.run()?;
-            let solid = t.solid()?;
+            let solid = t.solid();
             let found = ground.judge(&solid)?;
             fault = found.fault();
             if fault.is_none() {
                 // the search above is the same one, so this only guards the promise of the result
-                let crossing = solid.self_crossing();
-                check_budget()?;
+                let crossing = solid.self_crossing()?;
                 if !solid.has_outside_out() || crossing.is_some() {
                     fault = crossing;
                     break;
