@@ -22,6 +22,7 @@ use crate::trig::{log10, pow};
 use crate::vector::{ORIGIN, V3, v3};
 
 pub(crate) use bodies::Bodies;
+pub use shells::ClosedSurface;
 pub(crate) use shells::{Shell, Shells, shells_of, solid_angle};
 
 /// A closed surface of flat triangles that face outward

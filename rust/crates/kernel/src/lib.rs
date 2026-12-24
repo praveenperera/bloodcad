@@ -89,7 +89,7 @@ pub use profile::Profile;
 pub use sheet::Sheet;
 pub use side::PointSide;
 pub use slide::{Slide, SlideError};
-pub use solid::Solid;
+pub use solid::{ClosedSurface, Solid};
 pub use surface::Surface;
 pub use sweep::{Section, extrude, loft, revolve};
 pub use text::{

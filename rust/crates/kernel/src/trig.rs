@@ -59,6 +59,11 @@ pub fn log10(x: f64) -> f64 {
     libm::log10(x)
 }
 
+/// The cube root of `x`
+pub fn cbrt(x: f64) -> f64 {
+    libm::cbrt(x)
+}
+
 /// Sine and cosine of an angle in degrees, exact at quarter turns
 ///
 /// Exact quarter turns keep coplanar faces coplanar after a rotation

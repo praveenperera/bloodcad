@@ -74,6 +74,7 @@ a function changes its row in the same commit.
 | `profile` | `profile.rs` | Ported |
 | `region` | `region.rs` | Ported |
 | `sketch_sheet` | `sheet.rs` | Ported. `Sheet.wires`, `Solid.punch` and `Solid.sheet` not yet |
+| `select_loops` | `solid/shells.rs` | Only `surfaces`, which gives the volume and the box of each and no mesh. The rest not yet |
 | `solid` | `solid.rs`, `solid/shells.rs` | Ported |
 | `solid_seal` | `solid.rs` (`Rest`) | Changed: a plain mark instead of a digest. In Blood anyone can write into a solid, so it has to notice that. In Rust nobody can |
 | `stl` | `file_mesh.rs`, `in_file.rs` | Binary STL with all its checks ported. Text STL, reading, part names and units not yet |
@@ -106,7 +107,7 @@ None of these is started. They stand by what they are for.
 | Rounded and beveled edges | `edge`, `edge_blend`, `edge_build`, `edge_corner`, `edge_miter`, `edge_refusal`, `edge_remake`, `edge_roll`, `edge_room`, `edge_tool`, `edge_walk`, `round_faces`, `unround` |
 | Shells, offsets and drafts | `any_shell`, `draft`, `offset`, `offset_even`, `offset_layer`, `offset_proof`, `offset_slab`, `offset_solve`, `offset_strip`, `offset_tip`, `shell`, `wall_error`, `wall_reach` |
 | Features of a part | `drag`, `feature`, `feature_drill`, `feature_edges`, `feature_edit`, `feature_error`, `feature_find`, `feature_list`, `feature_pick`, `feature_pockets`, `feature_remove`, `feature_rims`, `feature_roof`, `frame`, `hull`, `lap`, `part_features`, `pattern`, `stretch`, `thread` |
-| Selections and names | `chosen`, `select`, `select_edges`, `select_error`, `select_faces`, `select_find`, `select_loops`, `select_names`, `select_names_error`, `select_sketch`, `select_topology` |
+| Selections and names | `chosen`, `select`, `select_edges`, `select_error`, `select_faces`, `select_find`, `select_names`, `select_names_error`, `select_sketch`, `select_topology` |
 | Surface detail | `detail`, `detail_ball`, `detail_free`, `detail_grip`, `detail_ground`, `detail_inlay`, `detail_net`, `detail_nozzle`, `detail_places`, `detail_project`, `detail_skin`, `detail_texture`, `detail_through`, `detail_turned` |
 | Free surfaces | `freeform`, `freeform_controls`, `freeform_error`, `freeform_fold`, `freeform_loft`, `freeform_loft_guide`, `freeform_loft_ring`, `freeform_near`, `freeform_patch`, `freeform_plate`, `freeform_sheet`, `freeform_solid`, `freeform_sweep`, `freeform_web` |
 | Exact bodies of CAD programs | `trimmed`, `trimmed_curve`, `trimmed_roll`, `trimmed_sew`, `trimmed_sheet`, `trimmed_spline`, `trimmed_swept` |

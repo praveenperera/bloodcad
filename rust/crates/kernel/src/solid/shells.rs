@@ -5,7 +5,7 @@ use std::f64::consts::PI;
 use super::Solid;
 use crate::bounds::Bounds;
 use crate::ids::{Id, Side, Table, Triangle, id};
-use crate::mesh::six_volumes;
+use crate::mesh::{six_volumes, volume_inside};
 use crate::tolerance::{JOIN, LEVEL};
 use crate::trig::atan2;
 use crate::vector::V3;
@@ -80,6 +80,15 @@ pub(crate) struct ShellBoxes {
     boxes: Table<Shell, Bounds>,
 }
 
+/// A closed surface of a solid: the outside of a body, or the wall of a sealed hollow
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ClosedSurface {
+    /// What it goes around in mm³, below zero for a hollow
+    pub volume: f64,
+    /// The box around it
+    pub bounds: Bounds,
+}
+
 impl Solid {
     /// The connected surfaces
     pub(crate) fn shells(&self) -> Shells {
@@ -89,6 +98,20 @@ impl Solid {
     /// Number of separate closed surfaces. A sealed cavity counts as one
     pub fn shell_count(&self) -> usize {
         self.shells().count
+    }
+
+    /// Every closed surface, at least one
+    pub fn closed_surfaces(&self) -> Vec<ClosedSurface> {
+        let all = self.shell_boxes(&self.shells());
+        let own = all.members.iter().zip(all.boxes.iter());
+        own.map(|(own, &bounds)| {
+            let triangles = own.iter().map(|&t| self.triangle(t));
+            ClosedSurface {
+                volume: volume_inside(triangles, self.triangle(own[0])[0]),
+                bounds,
+            }
+        })
+        .collect()
     }
 
     /// Whether each surface lies in the open and faces outward, or lies in material and faces

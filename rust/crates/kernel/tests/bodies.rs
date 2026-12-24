@@ -120,3 +120,14 @@ fn the_nearest_place_on_a_triangle_is_on_its_face_an_edge_or_a_corner() {
         assert!(closest_on_triangle(from, t).distance_to(wanted) < 1e-12);
     }
 }
+
+#[test]
+fn each_closed_surface_tells_what_it_goes_around() {
+    let shell = cube(20.0, ORIGIN).cut(&cube(6.0, v3(7.0, 7.0, 7.0)));
+    let surfaces = shell.unwrap().closed_surfaces();
+    let found: Vec<_> = surfaces
+        .iter()
+        .map(|s| (s.volume.round(), s.bounds.size().x))
+        .collect();
+    assert_eq!(found, [(8000.0, 20.0), (-216.0, 6.0)]);
+}
