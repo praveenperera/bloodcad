@@ -264,18 +264,52 @@ fn a_printer_keeps_its_gaps_in_order() {
 }
 
 #[test]
-fn what_is_not_ported_says_so() {
-    let (a, b) = (block(2.0, 2.0, 2.0), block(1.0, 1.0, 5.0));
-    let drawing = Loop::circle(mm(3.0)).unwrap().drawing();
+fn solids_join_cut_and_share() {
+    let (a, b) = (block(20.0, 10.0, 6.0), block(4.0, 30.0, 6.0));
+    let overlap = 4.0 * shared_width(&a, &b) * 6.0;
+    let volume = |made: Result<Solid>| made.unwrap().volume().in_mm3();
+    let near = |found: f64, wanted: f64| assert!((found - wanted).abs() < 1e-9, "{found}");
+    near(volume(a.join(&b)), 1200.0 + 720.0 - overlap);
+    near(volume(a.cut(&b)), 1200.0 - overlap);
+    near(volume(a.common(&b)), overlap);
+    let away = b.moved((mm(100.0), mm(0.0), mm(0.0))).unwrap();
+    let fault = a.common(&away).unwrap_err();
     assert_eq!(
-        [code(a.cut(&b)), code(a.join(&b)), code(a.common(&b))],
-        [FaultCode::NotPorted; 3]
+        (fault.code, fault.subject.as_str()),
+        (FaultCode::NothingLeft, "common part")
     );
-    assert_eq!(
-        [code(drawing.cut(&drawing)), code(drawing.offset(mm(1.0)))],
-        [FaultCode::NotPorted; 2]
-    );
-    assert_eq!(drawing.offset(mm(0.0)).unwrap(), drawing);
+    assert_eq!(code(a.cut(&a)), FaultCode::NothingLeft);
+}
+
+/// How far two blocks overlap along y
+fn shared_width(a: &Solid, b: &Solid) -> f64 {
+    let (a, b) = (a.bounds(), b.bounds());
+    (a.high().y.in_mm().min(b.high().y.in_mm())) - a.low().y.in_mm().max(b.low().y.in_mm())
+}
+
+#[test]
+fn drawings_join_cut_share_and_grow() {
+    let pi = std::f64::consts::PI;
+    let disc = Loop::circle(mm(3.0)).unwrap().drawing();
+    let bar = Loop::rectangle(mm(20.0), mm(2.0)).unwrap().drawing();
+    let area = |made: Result<Drawing>| made.unwrap().area().in_mm2();
+    let shared = area(disc.common(&bar));
+    assert!((area(disc.join(&bar)) - (9.0 * pi + 40.0 - shared)).abs() < 1e-9);
+    let caps = disc.cut(&bar).unwrap();
+    assert_eq!(caps.area_count(), 2);
+    assert!((caps.area().in_mm2() - (9.0 * pi - shared)).abs() < 1e-9);
+    // round corners, and holes that close
+    assert!((area(bar.offset(mm(1.0))) - (40.0 + 44.0 + pi)).abs() < 1e-9);
+    assert!((area(disc.offset(mm(-1.0))) - 4.0 * pi).abs() < 1e-9);
+    assert_eq!(disc.offset(mm(0.0)).unwrap(), disc);
+    assert_eq!(code(bar.offset(mm(-1.0))), FaultCode::NothingLeft);
+    let beside = Loop::circle(mm(2.0)).unwrap().moved((mm(5.0), mm(0.0)));
+    let fault = disc.join(&beside.unwrap().drawing()).unwrap_err();
+    assert_eq!(fault.code, FaultCode::Touching);
+    let Some(FaultPlace::Drawing(place)) = fault.place else {
+        panic!("no place in {fault}")
+    };
+    assert!(place.distance_to(Point2::new(mm(3.0), mm(0.0))) < mm(0.01));
 }
 
 #[test]

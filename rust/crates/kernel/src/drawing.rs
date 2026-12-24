@@ -1,5 +1,13 @@
 //! Several separate areas in one sketch
 
+mod gather;
+mod mix;
+mod offset;
+mod sort;
+#[cfg(test)]
+mod tests;
+mod thin;
+
 use crate::affine::Affine2;
 use crate::bounds::{Bounds, Bounds2};
 use crate::curve::{Curve, MEET};
@@ -16,6 +24,11 @@ use crate::tolerance::{JOIN, Tolerance, is_off};
 use crate::tree::BoxTree;
 use crate::vector::V2;
 
+use gather::gather_profiles;
+use mix::{Contact, Mix, Strand, Winding, mix_strands};
+pub use offset::CornerJoin;
+pub use sort::FillRule;
+
 /// One or more separate profiles in one sketch. No two of them touch, and it is never empty
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drawing {
@@ -29,6 +42,15 @@ impl From<Profile> for Drawing {
     }
 }
 
+/// The outlines of a drawing as the first operand and those of all others as the second
+fn strands_of(d: &Drawing, others: &[Drawing]) -> Vec<Strand> {
+    let rest = others.iter().flat_map(Drawing::loops);
+    d.loops()
+        .flat_map(|l| l.strands(Winding::FIRST))
+        .chain(rest.flat_map(|l| l.strands(Winding::SECOND)))
+        .collect()
+}
+
 /// A curve of a drawing, with the first curve and the number of curves of its loop
 struct Homed {
     curve: Curve,
@@ -37,6 +59,63 @@ struct Homed {
 }
 
 impl Drawing {
+    /// Everything that at least one loop goes around, for outlines that overlap or cross themselves
+    ///
+    /// The winding number decides, so a loop inside another one is a hole if it runs the other way.
+    /// Fonts and SVG files describe their outlines like this
+    pub fn filled(loops: &[Loop]) -> Result<Self, ShapeError> {
+        let strands: Vec<Strand> = loops
+            .iter()
+            .flat_map(|l| l.strands(Winding::FIRST))
+            .collect();
+        Self::from_mix(&strands, Mix::Join, Contact::Refuse)
+    }
+
+    fn from_mix(strands: &[Strand], mix: Mix, contact: Contact) -> Result<Self, ShapeError> {
+        Self::checked(gather_profiles(mix_strands(strands, mix, contact)?)?)
+    }
+
+    fn mixed(&self, others: &[Self], mix: Mix) -> Result<Self, ShapeError> {
+        Self::from_mix(&strands_of(self, others), mix, Contact::Refuse)
+    }
+
+    /// Everything in either drawing. Lines stay lines and arcs stay arcs
+    ///
+    /// Fails with `Touching` where parts meet in a point, as no printer can make that
+    pub fn join(&self, other: &Self) -> Result<Self, ShapeError> {
+        self.mixed(std::slice::from_ref(other), Mix::Join)
+    }
+
+    /// What is left of a drawing without the other
+    pub fn cut(&self, other: &Self) -> Result<Self, ShapeError> {
+        self.mixed(std::slice::from_ref(other), Mix::Cut)
+    }
+
+    /// Everything in both drawings
+    pub fn common(&self, other: &Self) -> Result<Self, ShapeError> {
+        self.mixed(std::slice::from_ref(other), Mix::Common)
+    }
+
+    /// Everything in any of the drawings, in one step
+    pub fn join_all(drawings: &[Self]) -> Result<Self, ShapeError> {
+        let (first, rest) = drawings.split_first().ok_or(Nothing)?;
+        first.mixed(rest, Mix::Join)
+    }
+
+    /// What is left of a drawing without all the others, in one step
+    pub fn cut_all(&self, others: &[Self]) -> Result<Self, ShapeError> {
+        self.mixed(others, Mix::Cut)
+    }
+
+    /// Copies at several places, joined where they overlap
+    pub fn copies(&self, places: &[Affine2]) -> Result<Self, ShapeError> {
+        let all: Vec<Self> = places
+            .iter()
+            .map(|&m| self.moved(m))
+            .collect::<Result<_, _>>()?;
+        Self::join_all(&all)
+    }
+
     /// Makes sure that the profiles stay apart, and that no edge lies on another one
     pub(crate) fn checked(profiles: Vec<Profile>) -> Result<Self, ShapeError> {
         if profiles.is_empty() {

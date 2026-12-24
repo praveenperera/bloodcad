@@ -48,54 +48,62 @@ id! {
     Side
 }
 
-impl Side {
-    /// The triangle that it belongs to
-    #[inline]
-    pub fn triangle(self) -> Triangle {
-        Triangle(self.0 / 3)
-    }
+/// How the numbers of triangles and of their sides hang together
+macro_rules! three_sides {
+    ($triangle:ident, $side:ident) => {
+        impl $side {
+            /// The triangle that it belongs to
+            #[inline]
+            pub fn triangle(self) -> $triangle {
+                $triangle(self.0 / 3)
+            }
 
-    /// The next side of the same triangle
-    #[inline]
-    pub fn after(self) -> Self {
-        if self.0 % 3 == 2 {
-            Self(self.0 - 2)
-        } else {
-            Self(self.0 + 1)
+            /// The next side of the same triangle
+            #[inline]
+            pub fn after(self) -> Self {
+                if self.0 % 3 == 2 {
+                    Self(self.0 - 2)
+                } else {
+                    Self(self.0 + 1)
+                }
+            }
+
+            /// The side before it in the same triangle
+            #[inline]
+            pub fn before(self) -> Self {
+                if self.0.is_multiple_of(3) {
+                    Self(self.0 + 2)
+                } else {
+                    Self(self.0 - 1)
+                }
+            }
+
+            /// 0, 1 or 2 within its triangle
+            #[inline]
+            pub(crate) fn place(self) -> usize {
+                (self.0 % 3) as usize
+            }
         }
-    }
 
-    /// The side before it in the same triangle
-    #[inline]
-    pub fn before(self) -> Self {
-        if self.0.is_multiple_of(3) {
-            Self(self.0 + 2)
-        } else {
-            Self(self.0 - 1)
+        impl $triangle {
+            /// Its three sides in order
+            #[inline]
+            pub fn sides(self) -> [$side; 3] {
+                let first = self.0 * 3;
+                [$side(first), $side(first + 1), $side(first + 2)]
+            }
+
+            /// Side 0, 1 or 2
+            #[inline]
+            pub(crate) fn side(self, place: usize) -> $side {
+                self.sides()[place]
+            }
         }
-    }
-
-    /// 0, 1 or 2 within its triangle
-    #[inline]
-    pub(crate) fn place(self) -> usize {
-        (self.0 % 3) as usize
-    }
+    };
 }
+pub(crate) use three_sides;
 
-impl Triangle {
-    /// Its three sides in order
-    #[inline]
-    pub fn sides(self) -> [Side; 3] {
-        let first = self.0 * 3;
-        [Side(first), Side(first + 1), Side(first + 2)]
-    }
-
-    /// Side 0, 1 or 2
-    #[inline]
-    pub(crate) fn side(self, place: usize) -> Side {
-        self.sides()[place]
-    }
-}
+three_sides!(Triangle, Side);
 
 /// A list whose rows are numbered by one kind of [`Id`], so that the number of a side cannot pick a
 /// triangle
@@ -177,6 +185,11 @@ impl<I: Id, T> Table<I, T> {
         &self.rows
     }
 
+    /// Forgets all rows from number `rows` on
+    pub(crate) fn truncate(&mut self, rows: usize) {
+        self.rows.truncate(rows);
+    }
+
     /// The rows as a plain list
     pub fn into_vec(self) -> Vec<T> {
         self.rows
@@ -205,6 +218,12 @@ impl<I, T> From<Vec<T>> for Table<I, T> {
 impl<I, T> FromIterator<T> for Table<I, T> {
     fn from_iter<A: IntoIterator<Item = T>>(rows: A) -> Self {
         Self::from(rows.into_iter().collect::<Vec<_>>())
+    }
+}
+
+impl<I, T> Extend<T> for Table<I, T> {
+    fn extend<A: IntoIterator<Item = T>>(&mut self, rows: A) {
+        self.rows.extend(rows);
     }
 }
 

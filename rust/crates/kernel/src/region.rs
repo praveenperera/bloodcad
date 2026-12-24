@@ -308,7 +308,7 @@ fn loop_box(points: &[V2]) -> Bounds {
 }
 
 /// The least height of a triangle between numbered points, below zero if it is turned over
-fn flat_height(points: &[V2], ids: [PointId; 3]) -> f64 {
+pub(crate) fn flat_height(points: &[V2], ids: [PointId; 3]) -> f64 {
     let [a, b, c] = ids.map(|p| points[p.row()]);
     (b - a).cross(c - a) / (b - a).len().max((c - b).len()).max((a - c).len())
 }

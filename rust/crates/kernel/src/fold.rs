@@ -1,5 +1,70 @@
-//! Places where a surface lies on itself or on another one
+//! Places where a surface lies on itself or on another one, as far as a file can tell
 
 mod place;
+mod sides;
+mod spot;
+mod wall;
+
+use crate::facet::Facet;
+use crate::ids::{Id, Side, Table, Triangle};
+use crate::in_file::grain;
+use crate::solid::{Solid, Weaving, shells_of};
+use crate::tolerance::SPECK;
+use crate::vector::V3;
 
 pub(crate) use place::{PLACE, Patch};
+pub(crate) use sides::Sides;
+pub(crate) use spot::{FoldSpot, Origin, Spotted, Surfaces};
+pub(crate) use wall::WallSearch;
+
+/// Rounding can turn a triangle any way that is lower than this many times what a file cannot tell
+/// apart
+pub(crate) const NEEDLE_IN_FILE: f64 = 1.5;
+
+/// Two faces count as back to back when the product of their directions is not above this, at 8
+/// degrees
+const OPPOSITE: f64 = -0.99;
+
+/// Whether a wall, a gap or an edge is too thin for a file, and where
+///
+/// Rounding to 32 bits can close a thin wall, gap or wedge, and slicers then lose it or fill the
+/// wrong side. `at` has the triangles with rounded corners, and `pair` the other side of each edge.
+/// The triangles of one connected surface must not lie on each other, and those of two only where
+/// they belong to different bodies, which may touch
+///
+/// A wedge below 0.1 degrees is close to itself over more than `PLACE`. It passes as long as its
+/// triangles reach into the thicker part, so there it depends on how the faces are cut into
+/// triangles
+///
+/// Two neighbors that lie on each other are a fold when both are higher than `PLACE`. A lower one
+/// only tells where to look, since rounding can turn a needle any way, and a sliver along a sharp
+/// edge is within the limit of its neighbor however far the edge is open. It is a fold only if its
+/// surface lies on itself somewhere. A face that consists of nothing but needles is missed
+pub(crate) fn fold_in_file(at: &[[V3; 3]], pair: &Table<Side, Side>) -> Option<V3> {
+    let facets: Table<Spotted, Facet> = at
+        .iter()
+        .map(|&t| Facet::new(t, SPECK.max(grain(&t))))
+        .collect();
+    let own: Table<Spotted, Triangle> = (0..at.len()).map(Id::new).collect();
+    let shells = shells_of(pair);
+    let spot = FoldSpot::whole(&own);
+    let mut sides = Sides::of(&facets);
+    let mut surfaces = Surfaces::known(shells.clone());
+    if let Some(place) = spot.fold(&facets, pair, NEEDLE_IN_FILE, &mut surfaces, &mut sides) {
+        return Some(place);
+    }
+    let whole = || {
+        let corners = (0..pair.len()).map(Id::new).collect();
+        let points = at.iter().flatten().copied().collect();
+        Solid::from_sides(
+            &points,
+            Weaving {
+                corners,
+                pair: pair.clone(),
+            },
+            None,
+        )
+    };
+    let place = |t: Triangle| at[t.row()];
+    WallSearch::new(&shells, place, 1.0, whole).lost_wall(&spot, &facets, &mut sides)
+}

@@ -33,7 +33,7 @@ pub(crate) struct FlawLimits {
 }
 
 /// The mildest limits that a Boolean uses, so everything it returns passes
-const MILD: FlawLimits = FlawLimits {
+pub(crate) const MILD: FlawLimits = FlawLimits {
     deep: DEEP,
     crease: CREASE,
     needle: NEEDLE,
@@ -182,7 +182,6 @@ impl Solid {
     ///
     /// Such a skin has no volume and passes through nothing, so neither the volume nor
     /// `self_crossing` shows it
-    #[cfg(test)]
     pub(crate) fn has_skin(&self) -> bool {
         facet_flaws(&self.all_facets(DEEP), self.pair()).skin
     }
@@ -205,7 +204,7 @@ crate::ids::id! {
     Chosen
 }
 
-fn tree_over<I: Id>(facets: &Table<I, Facet>, room: f64) -> BoxTree {
+pub(crate) fn tree_over<I: Id>(facets: &Table<I, Facet>, room: f64) -> BoxTree {
     BoxTree::new(
         facets
             .iter()
@@ -490,7 +489,7 @@ impl<F: Fn(Triangle) -> Facet> FlawSearch<'_, F> {
 ///
 /// The search looks for edges that go through the inside of a triangle, so it misses surfaces that
 /// cross at nothing but edges and corners
-fn facet_flaws(facets: &Table<Triangle, Facet>, pair: &Table<Side, Side>) -> Flaws {
+pub(crate) fn facet_flaws(facets: &Table<Triangle, Facet>, pair: &Table<Side, Side>) -> Flaws {
     let tree = tree_over(facets, SKIN);
     let groups = facet_groups(facets, &tree);
     let mut search = FlawSearch {
