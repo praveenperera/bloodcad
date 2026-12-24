@@ -43,7 +43,7 @@ fn main() -> bloodcad::Result<()> {
 | DXF as text | `DrawingFile::dxf(bytes, &options)` | from the file, or from `options.unit` |
 | SVG | `DrawingFile::svg(bytes)` | from a `width` in mm, cm, in, pt, pc or Q, or `svg_in(bytes, unit)` |
 | The `d` of an SVG path | `DrawingFile::svg_path(d, unit)` | name it |
-| PNG as heights | `HeightPicture::png(bytes, channel)` | heights from 0 to 1 |
+| PNG as heights | `HeightPicture::png(bytes, channel)` | heights from 0 to 1, in 65,536 steps with 16 bits |
 
 - `scale_source()` is `Assumed` when a drawing names no unit. A unit is one millimeter then. Check a size that you know before
   you use the drawing
@@ -54,8 +54,8 @@ fn main() -> bloodcad::Result<()> {
 - `outlines()` of a drawing file have the layer or the `id` as their name. Take them one by one when some are open or cross each
   other. `open_paths()` gives the ones that are open, and `close()` joins the ends of one
 - `DxfOptions { layer, .. }` reads one layer. All others are ignored then, with everything in them that the reader does not know
-- `skipped()` counts what is left out: texts, blocks and hatches of drawings, and supports, hidden meshes and lines of meshes.
-  What would change a shape, such as a pose or packed triangles, is a fault instead
+- `skipped()` counts what is left out: texts, blocks, hatches and hidden shapes of drawings, `clip-path` and `mask`, whose
+  shapes stay whole, and supports, hidden meshes and lines of meshes. What would change a shape, such as a pose or packed triangles, is a fault instead
 - A file may have up to 512 MB and 4,000,000 triangles, or 200,000 curves
 - `write_obj` and `write_stl_text` write solids for other programs. For a printer, export the verified design
 - [step.md](step.md) shows how to read a STEP file of a maker, and how to write one for a CAD program

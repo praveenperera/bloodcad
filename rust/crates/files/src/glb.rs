@@ -7,17 +7,13 @@ mod scene;
 
 use std::collections::HashMap;
 
-use bloodcad_kernel::{
-    Affine, Color, ORIGIN,
-    ShapeErrorKind::{OutOfReach, Singular},
-    v3,
-};
+use bloodcad_kernel::{Affine, Color, ORIGIN, ShapeErrorKind::OutOfReach, v3};
 
 use crate::colored::{ColoredMesh, ColoredTriangles};
 use crate::error::{FilePlace, GlbList, ImportError, ImportErrorKind};
 use crate::mesh::MOST_TRIANGLES;
 use crate::text::check_length;
-use crate::unit::FileUnit;
+use crate::unit::{FileUnit, check_place};
 
 use scene::{Form, Group, Mesh, Scene, Way};
 
@@ -186,11 +182,7 @@ fn place_mesh(
     if sides.iter().all(|s| s.len() == 0.0) {
         return Ok(None);
     }
-    let size = at.x.len() * at.y.len() * at.z.len();
-    let is_solid = at.x.cross(at.y).dot(at.z).abs() > 1e-9 * size;
-    if !is_solid {
-        return Err(ImportErrorKind::Shape(Singular.into()).into());
-    }
+    check_place(at)?;
     let mut triangles = ColoredTriangles::default();
     let mut areas: HashMap<Color, f64> = HashMap::new();
     let mut covers = false;
