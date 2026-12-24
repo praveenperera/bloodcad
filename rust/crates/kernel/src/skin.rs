@@ -569,7 +569,9 @@ impl Solid {
         if !near.iter().any(|&t| self.is_unknown(t)) {
             return Ok(None);
         }
-        let known = self.with_surfaces_known(self.rounding());
+        let known = self
+            .with_surfaces_known(self.rounding())
+            .map_err(|limit| SkinError::of(limit.into(), at))?;
         Ok((!near.iter().any(|&t| known.is_unknown(t))).then_some(known))
     }
 

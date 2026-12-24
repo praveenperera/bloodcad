@@ -44,13 +44,13 @@ fn flat_grid(n: usize, size: f64) -> Solid {
 fn a_regular_grid_goes_away_and_leaves_no_pile_of_pieces() {
     let grid = flat_grid(64, 100.0);
     assert_eq!(grid.triangle_count(), 16896);
-    let ground = Ground::new(&grid, 0.05, 30.0);
+    let ground = Ground::new(&grid, 0.05, 30.0).unwrap();
     let caution = Caution {
         pinned: ground.corners_of_creases(),
         careful: Table::filled(grid.triangle_count(), false),
     };
     let mut t = Thinning::new(&ground, &caution);
-    t.run();
+    t.run().unwrap();
     let most = t.pieces().iter().flat_map(|list| {
         let mut own: HashMap<Triangle, usize> = HashMap::new();
         for piece in list {
@@ -66,11 +66,17 @@ fn a_regular_grid_goes_away_and_leaves_no_pile_of_pieces() {
 #[test]
 fn one_triangle_over_tens_of_thousands_is_close_to_all_of_them() {
     let grid = flat_grid(170, 100.0);
-    let found = Ground::new(&grid, 0.05, 30.0).judge(&stood(100.0, 100.0, 5.0, ORIGIN));
+    let found = Ground::new(&grid, 0.05, 30.0)
+        .unwrap()
+        .judge(&stood(100.0, 100.0, 5.0, ORIGIN))
+        .unwrap();
     assert_eq!(found.fault(), None);
     assert!(found.farthest < 1e-9);
     // a tenth of a millimeter too high, on one side only
-    let high = Ground::new(&grid, 0.05, 30.0).judge(&stood(100.0, 100.0, 5.1, ORIGIN));
+    let high = Ground::new(&grid, 0.05, 30.0)
+        .unwrap()
+        .judge(&stood(100.0, 100.0, 5.1, ORIGIN))
+        .unwrap();
     assert!(high.crossings.is_empty() && !high.far_off.is_empty());
     assert!(high.far_off.iter().all(|p| p.z >= 0.0));
 }

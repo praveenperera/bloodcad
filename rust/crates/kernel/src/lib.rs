@@ -162,7 +162,7 @@ pub use in_file::point_in_file;
 pub use inspect_error::{InspectError, InspectErrorKind};
 pub use interference::{Clash, Interference};
 pub use joint::JointError;
-pub use mass::{Inertia, LinearProps, MainBox, SurfaceProps, VolumeProps};
+pub use mass::{Inertia, LinearProps, MainBox, MaterialDensity, SurfaceProps, VolumeProps};
 pub use mates::{MateError, MateFailure, MateGeometry, MatePair, MateRule, MateSolution, Mates};
 pub use mesh::Mesh;
 pub use motion::{PartMove, placement_at};

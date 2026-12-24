@@ -197,7 +197,7 @@ fn a_dense_ball_loses_triangles_and_the_checks_know_what_that_costs() {
 
     let verdict = |s: &Solid, side: f64| {
         let part = Part::new("ball", s).unwrap();
-        let room = Requirement::fits_in(&part, (mm(side), mm(side), mm(side)));
+        let room = Requirement::fits_in(&part, (mm(side), mm(side), mm(side))).unwrap();
         let design = Design::new(&Printer::unmeasured(), vec![part], vec![], vec![room]);
         let answers = match design.unwrap().verify(&Exceptions::none()) {
             Ok(verified) => verified.report().answers.clone(),

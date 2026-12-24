@@ -33,7 +33,7 @@ pub(super) fn with_wall(
     // the outline is one of facets already, so only the wall can get more of them where a strip is
     // thin
     facets_apart(
-        || false,
+        || Ok(false),
         |times| {
             let wall = circle.sample(&circle.finer(&wanted, times));
             with_facets(teeth, &wall, radius, thickness, kind)
@@ -94,7 +94,7 @@ fn with_facets(
                 .collect(),
         )?;
         let ids = loops.concat();
-        for t in flat.triangles() {
+        for t in flat.triangles()? {
             let [a, b, c] = t.map(|p| ids[p.row()]);
             soup.triangle(if face == END_FACE {
                 [a, b, c]

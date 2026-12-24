@@ -4,10 +4,14 @@ use std::sync::Arc;
 
 use bloodcad_kernel::{self as kernel, Affine, ORIGIN, in_parallel, v3};
 
+use bloodcad_units::Volume;
+
 use crate::design::Design;
 use crate::fault::{Fault, FaultCode, InStep, Result};
 use crate::name::Name;
 use crate::part::{Body, Make, Part, PartOptions};
+use crate::plates::Plates;
+use crate::point::Point3;
 use crate::printer::Printer;
 use crate::report::{Answer, Subject, Verdict};
 use crate::require::PartFit;
@@ -32,6 +36,23 @@ pub(crate) struct Piece {
     pub(crate) options: PartOptions,
 }
 
+/// One object that prints: a whole part, or a piece or a loose pin of a split one
+///
+/// [`Verified::pieces`](crate::Verified::pieces) and [`Refused::pieces`](crate::Refused::pieces)
+/// list them
+#[derive(Clone, Debug, PartialEq)]
+pub struct PrintedPiece {
+    /// Its name in the files and the report
+    pub name: Name,
+    /// Its plate in the first export of a folder, from 1. None when the design has no layout, and the
+    /// report says why
+    pub plate: Option<usize>,
+    /// The box around it the way it prints. The plate may turn it by a quarter
+    pub size: Point3,
+    /// The volume of its facets
+    pub volume: Volume,
+}
+
 /// Everything of a design that prints, with what the seams of split parts add to its checks
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Assembly {
@@ -41,6 +62,26 @@ pub(crate) struct Assembly {
     pub(crate) fits: Vec<PartFit>,
     /// What only the maker of the joints can tell, such as whether material got lost
     pub(crate) answers: Vec<Answer>,
+}
+
+impl Assembly {
+    /// The pieces with their plates, in the order of the parts
+    pub(crate) fn printed(&self, plates: Option<&Plates>) -> Vec<PrintedPiece> {
+        let mut found: Vec<Option<usize>> = vec![None; self.pieces.len()];
+        for laid in plates.into_iter().flat_map(Plates::iter).flatten() {
+            found[laid.piece] = Some(laid.spot.plate);
+        }
+        self.pieces
+            .iter()
+            .zip(found)
+            .map(|(piece, plate)| PrintedPiece {
+                name: piece.name.clone(),
+                plate,
+                size: piece.lying.bounds().size().into(),
+                volume: Volume::mm3(piece.lying.volume()),
+            })
+            .collect()
+    }
 }
 
 impl Piece {

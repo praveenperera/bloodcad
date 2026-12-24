@@ -35,6 +35,7 @@ use bloodcad_stress::shells::family::Shells;
 use bloodcad_stress::shells::judge::{WallCalls, WallVerdict, shell_judge};
 use bloodcad_stress::shown::{ShownVerdict, shown_judge};
 use bloodcad_stress::skins::{Host, SkinRun, SkinVerdict, TextureRun};
+use bloodcad_stress::stops::{TASKS, Task as LongTask, stop_early};
 use bloodcad_stress::stored::Digits;
 use bloodcad_stress::stretched::{StretchVerdict, Stretched, stretch_judge};
 use bloodcad_stress::thinned::{Thinned, ThinnedVerdict, thinned_judge};
@@ -69,6 +70,7 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress save FORMAT|all FIRST_SEED COUNT FOLDER     the files of these seeds, for another program to read
        stress cuts PART COUNT                             pits in a large part, each with and without what the kernel leaves out
        stress time cuts PART COUNT RUNS                   how long the same pits take one after the other and at once
+       stress stops NAME|all TRIES                        how soon long work ends after another thread asks it to
        stress digest pairs|chains|parts|sizes|features|machined|stored|found|broken|simplify|arrays|drawings|skins|grips|inlays|textures|nozzles|fields|free|trimmed|stretched|frames|printing|walls|edges|shells|any-shells|steps|files|mechanisms FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
 A PART is `ball TRIANGLES`, `lattice TRIANGLES` or `file FILE.off`
 The exit status is 0 when nothing is wrong, 1 when something is and 2 for a wrong command line";
@@ -132,6 +134,11 @@ enum Command {
         part: LargePart,
         count: u32,
         runs: u32,
+    },
+    /// Of the tasks whose names hold a word
+    Stops {
+        name: String,
+        tries: u32,
     },
 }
 
@@ -361,6 +368,12 @@ fn parse(args: &[String]) -> Option<Command> {
                 part: LargePart::parse(kind, part)?,
                 count: count.parse().ok()?,
                 runs: runs.parse().ok()?,
+            });
+        }
+        ["stops", name, tries] => {
+            return Some(Command::Stops {
+                name: name.to_owned(),
+                tries: tries.parse().ok()?,
             });
         }
         _ => return None,
@@ -933,6 +946,23 @@ fn time_campaign(part: &LargePart, count: u32, runs: u32) -> Result<()> {
     Ok(())
 }
 
+/// Tells for every task how long it takes, and how long it goes on at most after a question to stop
+fn stop_campaign(name: &str, tries: u32) -> Result<()> {
+    let is_wanted = |t: &&LongTask| name == "all" || t.name.contains(name);
+    for task in TASKS.iter().filter(is_wanted) {
+        let stops = stop_early(task, tries)?;
+        println!(
+            "{}: {} ms, stopped {} times of {tries}, at most {:.1} ms late, after {:.0} % of the work",
+            task.name,
+            stops.whole.as_millis(),
+            stops.met,
+            stops.latest.as_secs_f64() * 1e3,
+            stops.asked * 100.0,
+        );
+    }
+    Ok(())
+}
+
 fn main() -> Result<ExitCode> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let bad = match parse(&args) {
@@ -943,6 +973,10 @@ fn main() -> Result<ExitCode> {
         Some(Command::Cuts { part, count }) => cut_campaign(&part, count)?,
         Some(Command::Time { part, count, runs }) => {
             time_campaign(&part, count, runs)?;
+            0
+        }
+        Some(Command::Stops { name, tries }) => {
+            stop_campaign(&name, tries)?;
             0
         }
         Some(Command::Save {

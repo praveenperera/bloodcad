@@ -368,7 +368,7 @@ fn chosen_faces_can_have_a_name_of_their_own() {
 fn bodies_keep_their_own_names() {
     let block = named_box("block", ORIGIN, v3(20.0, 20.0, 10.0));
     let small = named_box("small", v3(40.0, 0.0, 0.0), v3(45.0, 5.0, 5.0));
-    let pieces = block.union(&small).unwrap().bodies();
+    let pieces = block.union(&small).unwrap().bodies().unwrap();
     assert_eq!(pieces.len(), 2);
     for p in pieces {
         let (own, other) = if p.volume() > 1000.0 {

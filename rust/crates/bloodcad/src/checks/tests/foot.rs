@@ -37,10 +37,10 @@ fn a_tall_part_on_a_small_foot_is_warned_about_until_it_asks_for_a_brim() {
         assert!((number(&told).unwrap() - 5.0).abs() < 0.01);
     }
     for brim in [Brim::Auto, Brim::Width(mm(4.0))] {
-        let told = foot(tall.with_brim(brim));
+        let told = foot(tall.with_brim(brim).unwrap());
         assert_eq!((outcome(&told), told.limits), (Some(Passed), None));
     }
-    let bare = foot(tall.with_brim(Brim::Off));
+    let bare = foot(tall.with_brim(Brim::Off).unwrap());
     assert_eq!(outcome(&bare), Some(Warned));
 
     // a thin wall holds as little as a small post: 100 x 2 mm of foot has 66.7 mm³

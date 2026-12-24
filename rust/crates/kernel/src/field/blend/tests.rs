@@ -54,7 +54,10 @@ fn a_blend_ends_flush_where_both_solids_do() {
     for m in [Affine::shift(ORIGIN), across] {
         let (p, q) = (foot.moved(m).unwrap(), wall.moved(m).unwrap());
         let made = p.blend(&q, Blend::of(4.0)).unwrap();
-        assert_eq!((made.self_crossing(), made.shell_count()), (None, 1));
+        assert_eq!(
+            (made.self_crossing().unwrap(), made.shell_count()),
+            (None, 1)
+        );
         let real = 20.0 * 16.0 * (1.0 - PI / 4.0);
         let added = made.volume() - p.union(&q).unwrap().volume();
         assert!((added / real - 1.0).abs() < 0.02, "{added} is not {real}");
@@ -100,7 +103,10 @@ fn a_cavity_that_a_blend_fills_takes_along_what_is_loose_in_it() {
         ..Blend::of(3.0)
     };
     let made = p.blend(&post(3.0, 6.0, -1.0), how).unwrap();
-    assert_eq!((made.self_crossing(), made.shell_count()), (None, 3));
+    assert_eq!(
+        (made.self_crossing().unwrap(), made.shell_count()),
+        (None, 3)
+    );
     // once, and not twice where the shell of the loose ball was
     for spot in [
         v3(11.0, 0.0, -2.0),
@@ -159,7 +165,10 @@ fn a_seam_around_a_wide_face_takes_little_memory() {
             .collect()
     });
     let made = seam.to_solid(&bar.unwrap()).unwrap();
-    assert_eq!((made.self_crossing(), made.shell_count()), (None, 1));
+    assert_eq!(
+        (made.self_crossing().unwrap(), made.shell_count()),
+        (None, 1)
+    );
     // a ring has one hole
     assert_eq!(made.euler(), 0);
     // less what the grid cuts off its four edges

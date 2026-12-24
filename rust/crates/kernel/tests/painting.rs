@@ -207,7 +207,7 @@ fn flush_parts_keep_the_border_between_their_colors() {
         let c = part(0.4, 15.0).moved(turn).unwrap();
         let all = a.union(&b).unwrap().union(&c).unwrap();
         assert_near(all.solid().volume(), 15.4 * 16.0, 1e-6);
-        assert_eq!(all.solid().self_crossing(), None);
+        assert_eq!(all.solid().self_crossing(), Ok(None));
         assert_near(area_in(&all, Some(BLUE)), 5.0 * 20.0, 1e-5);
         // the last part has no color and shows that of the whole
         let red = 10.0 * 20.0 + 16.0 + 0.4 * 20.0 + 16.0;

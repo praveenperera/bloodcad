@@ -128,6 +128,7 @@ fn mixed() -> Design {
         .unwrap();
     let base = base
         .with_brim(Brim::Width(mm(4.0)))
+        .unwrap()
         .with_supports(Supports::Off);
     design(vec![base, peg, sign]).with_name("holder").unwrap()
 }
@@ -156,8 +157,8 @@ fn every_file_reads_back_clean_and_with_its_parts_where_they_belong() {
         "assembled/sign.plate.stl",
         "assembled/sign.bar.stl",
         "parts.json",
-        "report.json",
         "part-order.json",
+        "report.json",
     ];
     assert_eq!(names, wanted.map(Path::new));
     assert_eq!(made.saved.written, wanted);
@@ -458,8 +459,8 @@ fn the_report_goes_with_the_files_and_names_the_design_by_its_digest() {
     let made = |sign: Part| {
         let density = Density::grams_per_cm3(1.24);
         let rules = vec![
-            Requirement::mass_at_most(&sign, Mass::grams(5.0), density),
-            Requirement::fits_in(&sign, (mm(50.0), mm(19.0), mm(4.0))),
+            Requirement::mass_at_most(&sign, Mass::grams(5.0), density).unwrap(),
+            Requirement::fits_in(&sign, (mm(50.0), mm(19.0), mm(4.0))).unwrap(),
         ];
         let made = Design::new(&printer, vec![sign], vec![], rules).unwrap();
         let made = made.with_name("holder").unwrap();
@@ -546,6 +547,39 @@ fn a_design_without_one_of_its_parts_gives_no_files() {
 }
 
 #[test]
+fn the_pieces_that_print_are_listed_with_their_plates() {
+    let cut = Plane::facing(Point3::ORIGIN, Direction::X).unwrap();
+    let bar = block([90.0, 10.0, 8.0], [-50.0, 0.0, 0.0]);
+    let split = Part::split("bar", &bar, vec![Seam::new(cut, Joint::Flat).unwrap()]).unwrap();
+    let parts = vec![split, on_second("two")];
+    let made = verified(design(parts.clone()));
+    let listed: Vec<_> = made
+        .pieces()
+        .iter()
+        .map(|p| {
+            let size = [p.size.x, p.size.y, p.size.z].map(Length::in_mm);
+            (p.name.to_string(), p.plate, size, p.volume.in_mm3())
+        })
+        .collect();
+    let piece = |name: &str, plate, size: [f64; 3]| {
+        let volume = size.iter().product::<f64>();
+        (name.to_string(), Some(plate), size, volume)
+    };
+    let wanted = [
+        piece("bar-1", 1, [50.0, 10.0, 8.0]),
+        piece("bar-2", 1, [40.0, 10.0, 8.0]),
+        piece("two", 2, [10.0, 10.0, 10.0]),
+    ];
+    assert_eq!(listed, wanted);
+
+    // a design that is refused has them too
+    let limit = Requirement::fits_in(&parts[1], (mm(5.0), mm(5.0), mm(5.0))).unwrap();
+    let small = Design::new(&Printer::unmeasured(), parts, vec![], vec![limit]).unwrap();
+    let refused = small.verify(&Exceptions::none()).unwrap_err();
+    assert_eq!(refused.pieces(), made.pieces());
+}
+
+#[test]
 fn a_design_has_a_free_name_and_brims_that_print() {
     let named = |name| design(vec![cube("one", 10.0)]).with_name(name);
     let first = named("design").unwrap().digest();
@@ -554,16 +588,84 @@ fn a_design_has_a_free_name_and_brims_that_print() {
     for name in ["plate-1", "assembly", "Shelf", ""] {
         assert_eq!(named(name).unwrap_err().code, FaultCode::BadName, "{name}");
     }
-    let brim = |wide: Length| {
-        let part = cube("one", 10.0).with_brim(Brim::Width(wide));
-        Design::new(&Printer::unmeasured(), vec![part], vec![], vec![])
-    };
+    let brim = |wide: Length| cube("one", 10.0).with_brim(Brim::Width(wide));
     assert!(brim(mm(0.5)).is_ok() && brim(mm(100.0)).is_ok());
-    for wide in [mm(0.49), mm(100.1), Length::ZERO] {
+    let none = mm(f64::NAN);
+    for wide in [mm(0.49), mm(100.1), Length::ZERO, mm(-5.0), none, -none] {
         let refused = brim(wide).unwrap_err();
         assert_eq!(
             (refused.code, refused.subject.as_str()),
             (FaultCode::OutOfRange, "part one, brim")
         );
+    }
+}
+
+#[test]
+fn a_folder_that_is_not_of_this_design_is_stale() {
+    let base = TempDir::new().unwrap();
+    let out = base.path().join("out");
+    let made = |size: f64| design(vec![cube("one", size)]);
+    let ten = made(10.0);
+    let code = |d: &Design| d.exported_in(&out).unwrap_err().code;
+    // a question about a folder never makes one
+    assert_eq!(code(&ten), FaultCode::File);
+    assert!(!out.exists());
+
+    let files = verified(ten.clone()).export(&out).unwrap().files;
+    assert_eq!(files.len(), 8);
+    assert_eq!(ten.exported_in(&out).unwrap(), files);
+    assert_eq!(code(&made(10.5)), FaultCode::Stale);
+    let inputs = vec![("width".into(), "10 mm".into())];
+    assert_eq!(code(&ten.clone().with_inputs(inputs)), FaultCode::Stale);
+
+    // an export of the next version makes the files of the first one stale, and old files that it
+    // leaves there do not count
+    let two = design(vec![cube("one", 10.0), cube("two", 10.0)]);
+    let more = verified(two.clone()).export(&out).unwrap().files;
+    assert_eq!(code(&ten), FaultCode::Stale);
+    assert_eq!(two.exported_in(&out).unwrap(), more);
+    verified(ten.clone()).export(&out).unwrap();
+    assert_eq!(ten.exported_in(&out).unwrap(), files);
+    fs::write(out.join("parts/two.stl"), "mine").unwrap();
+    assert_eq!(ten.exported_in(&out).unwrap(), files);
+
+    for file in &files {
+        let before = fs::read(file).unwrap();
+        fs::write(file, [&before[..], b" "].concat()).unwrap();
+        // the report may end in a space, and nothing else may change
+        let is_report = file.ends_with("report.json");
+        assert_eq!(ten.exported_in(&out).is_ok(), is_report, "{file:?}");
+        fs::remove_file(file).unwrap();
+        let wanted = if is_report {
+            FaultCode::File
+        } else {
+            FaultCode::Stale
+        };
+        assert_eq!(code(&ten), wanted, "{file:?}");
+        fs::write(file, before).unwrap();
+    }
+    let writer = fs::File::open(&out).unwrap();
+    writer.try_lock().unwrap();
+    assert_eq!(code(&ten), FaultCode::Busy);
+}
+
+#[test]
+fn a_report_that_leads_out_of_its_folder_is_refused() {
+    let base = TempDir::new().unwrap();
+    let out = base.path().join("out");
+    let ten = design(vec![cube("one", 10.0)]);
+    verified(ten.clone()).export(&out).unwrap();
+    let path = out.join("report.json");
+    let text = fs::read_to_string(&path).unwrap();
+    let changed = [
+        ("\"parts/one.stl\"", "\"../one.stl\""),
+        ("\"version\": 1", "\"version\": 2"),
+        ("bloodcad-report", "another-report"),
+    ];
+    for (from, to) in changed {
+        assert!(text.contains(from), "{from}");
+        fs::write(&path, text.replacen(from, to, 1)).unwrap();
+        let refused = ten.exported_in(&out).unwrap_err();
+        assert_eq!(refused.code, FaultCode::BadFile, "{to}");
     }
 }

@@ -55,16 +55,16 @@ fn a_letter_in_a_letter_changes_nothing_under_the_rule_of_fonts() {
 #[test]
 fn drawings_know_their_distance() {
     let small = plate(2.0, 2.0);
-    assert_near(small.distance(&disc(1.0, 5.0, 0.0)), 3.0, 1e-9);
-    assert_eq!(small.distance(&disc(1.0, 1.0, 0.0)), 0.0);
+    assert_near(small.distance(&disc(1.0, 5.0, 0.0)).unwrap(), 3.0, 1e-9);
+    assert_eq!(small.distance(&disc(1.0, 1.0, 0.0)).unwrap(), 0.0);
     // a disc inside the plate counts wherever it comes in the list
     let apart = disc(1.0, 20.0, 0.0).join(&disc(1.0, 0.0, 0.0)).unwrap();
     let around = plate(6.0, 6.0);
-    assert_eq!(apart.distance(&around), 0.0);
-    assert_eq!(around.distance(&apart), 0.0);
+    assert_eq!(apart.distance(&around).unwrap(), 0.0);
+    assert_eq!(around.distance(&apart).unwrap(), 0.0);
     // a disc in the window of a frame lies apart from it
     let frame = around.cut(&plate(5.0, 5.0)).unwrap();
-    assert_near(frame.distance(&disc(1.0, 0.0, 0.0)), 1.5, 1e-9);
+    assert_near(frame.distance(&disc(1.0, 0.0, 0.0)).unwrap(), 1.5, 1e-9);
 }
 
 #[test]
@@ -84,9 +84,9 @@ fn discs_that_hardly_overlap_have_no_distance() {
             let m = Affine2::turn(31.0).then(Affine2::shift(x, 0.0));
             disc(r, 0.0, 0.0).moved(m).unwrap()
         };
-        assert_eq!(a.distance(&beside(2.0 * r - deep)), 0.0);
+        assert_eq!(a.distance(&beside(2.0 * r - deep)).unwrap(), 0.0);
         // what is left between them counts from where a solid could show it
-        let left = a.distance(&beside(2.0 * r + 0.001));
+        let left = a.distance(&beside(2.0 * r + 0.001)).unwrap();
         assert_near(left, 0.001, 1e-7 * r.max(1.0));
     }
 }
@@ -167,7 +167,7 @@ fn a_sieve_with_a_thousand_holes_becomes_a_solid() {
     // twelve sides per hole, with their corners on the circle
     let hole = 12.0 * 2.25 * trig::sin(PI / 6.0) / 2.0;
     assert_near(s.volume(), 2.0 * (128.0 * 128.0 - 1024.0 * hole), 1e-6);
-    assert_eq!(s.self_crossing(), None);
+    assert_eq!(s.self_crossing().unwrap(), None);
     assert_eq!(s.euler(), 2 - 2 * 1024);
     // the walls have two triangles per side, and both ends together four per point and hole
     assert_eq!(s.triangle_count(), 4 * (1024 * 12 + 4) + 4 * 1024 - 4);

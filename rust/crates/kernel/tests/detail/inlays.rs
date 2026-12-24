@@ -39,7 +39,7 @@ fn along(s: &Solid, d: &Drawing, from: Plane, depth: f64, lip: Option<InlayLip>)
 fn assert_fits(part: &Solid, i: &Inlay) {
     assert_sound(&i.body);
     assert_sound(&i.inlay);
-    let shared = match i.body.meeting(&i.inlay) {
+    let shared = match i.body.meeting(&i.inlay).unwrap() {
         Meeting::Unclear => 0.0,
         Meeting::Overlaps { volume } => volume,
         Meeting::Apart { gap } => panic!("{gap} mm apart"),

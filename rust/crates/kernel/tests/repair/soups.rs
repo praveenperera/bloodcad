@@ -118,7 +118,7 @@ pub(crate) fn mended_with(m: &Mesh, options: &RepairOptions) -> Repaired {
         assert_eq!(r.solid.pair()[other], h);
         assert_eq!(ends(other), [to, from]);
     }
-    assert_eq!(r.solid.self_crossing(), None);
+    assert_eq!(r.solid.self_crossing(), Ok(None));
     assert!(r.solid.volume() > 0.0);
     assert_near(r.solid.volume(), r.report.volume_after, 1e-9);
     assert_near(r.solid.area(), r.report.area_after, 1e-9);

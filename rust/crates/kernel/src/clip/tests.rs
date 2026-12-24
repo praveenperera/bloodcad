@@ -35,7 +35,7 @@ fn a_hole_level_with_corners_of_the_outline_leaves_no_flat_triangle() {
         let hole = vec![v2(8.0, 5.0), v2(8.0, 2.0), v2(2.0, 2.0), v2(2.0, 5.0)];
         let r = Region::new(vec![outline, hole]).unwrap();
         let points = r.loops().concat();
-        let triangles = r.triangles();
+        let triangles = r.triangles().unwrap();
         assert_eq!(triangles.len(), 10);
         for t in triangles {
             assert!(twice(&points, t) > 1.0);
@@ -50,7 +50,7 @@ fn assert_filled(loops: Vec<Vec<V2>>) {
     let r = Region::new(loops).unwrap();
     let points = r.loops().concat();
     let area: f64 = r.loops().iter().map(|l| polygon_area(l)).sum();
-    let triangles = r.triangles();
+    let triangles = r.triangles().unwrap();
     let sizes: Vec<f64> = triangles.iter().map(|&t| twice(&points, t)).collect();
     assert!(sizes.iter().all(|&s| s > 1e-9));
     assert_eq!(triangles.len(), points.len() + 2 * r.loops().len() - 4);
@@ -153,7 +153,7 @@ fn islands_in_holes_keep_their_own_holes() {
     let points = loops.concat();
     let area: f64 = loops.iter().map(|l| polygon_area(l)).sum();
     let mut weave = Weave::default();
-    clipper_of(&loops).clip(&mut weave, SCANNED);
+    clipper_of(&loops).clip(&mut weave, SCANNED).unwrap();
     assert_eq!(weave.corners.len(), points.len() + 2 * holes - 2 * 3);
     let sizes: Vec<f64> = weave.corners.iter().map(|&t| twice(&points, t)).collect();
     assert!(sizes.iter().all(|&s| s > 1e-9));
@@ -172,7 +172,7 @@ fn loops_that_are_left_out_change_nothing() {
     add_loop(&mut clipper, &secret);
     let points = [outline, hole, secret].concat();
     let mut weave = Weave::default();
-    clipper.clip(&mut weave, SCANNED);
+    clipper.clip(&mut weave, SCANNED).unwrap();
     let sum: f64 = weave.corners.iter().map(|&t| twice(&points, t) / 2.0).sum();
     assert!((sum - 99.0).abs() < 1e-9, "{sum}");
 }
@@ -184,7 +184,7 @@ fn an_end_that_is_filled_wrongly_is_noticed() {
         cog(v2(1.0, 0.0), 3.0, 30, 0.0, Around::Hole),
     ])
     .unwrap();
-    let t = r.triangles();
+    let t = r.triangles().unwrap();
     assert!(r.is_covered(&t));
     let mut turned = t.clone();
     turned[1].swap(1, 2);
@@ -204,7 +204,7 @@ fn an_end_far_from_zero_is_still_seen_as_filled() {
         }
     }
     let r = Region::new(loops).unwrap();
-    assert!(r.is_covered(&r.triangles()));
+    assert!(r.is_covered(&r.triangles().unwrap()));
 }
 
 /// The sides of a square, each in `pieces` parts
@@ -274,8 +274,8 @@ fn an_index_of_corners_and_holes_changes_no_triangle() {
             let (mut looked, mut indexed) = (Weave::default(), Weave::default());
             let mut one = clipper_of(&loops);
             let count = one.len();
-            one.clip(&mut looked, ALL);
-            clipper_of(&loops).clip(&mut indexed, 0);
+            one.clip(&mut looked, ALL).unwrap();
+            clipper_of(&loops).clip(&mut indexed, 0).unwrap();
             assert!(count > 200 && indexed.corners.len() > count);
             assert_eq!(indexed.corners, looked.corners);
         }
@@ -290,14 +290,14 @@ fn an_index_finds_the_same_outlines_and_ears_where_loops_touch() {
             // of several corners in one place, either can be the end of a bridge. So the ears start
             // from the same bridges
             let (mut one, mut two) = (clipper_of(&loops), clipper_of(&loops));
-            let outer = one.absorb_holes(0);
+            let outer = one.absorb_holes(0).unwrap();
             assert!(outer.len() > 1);
-            assert_eq!(clipper_of(&loops).absorb_holes(ALL), outer);
-            assert_eq!(two.absorb_holes(0), outer);
+            assert_eq!(clipper_of(&loops).absorb_holes(ALL).unwrap(), outer);
+            assert_eq!(two.absorb_holes(0).unwrap(), outer);
             let (mut looked, mut indexed) = (Weave::default(), Weave::default());
             for head in outer {
-                one.clip_loop(head, ALL, &mut looked);
-                two.clip_loop(head, 0, &mut indexed);
+                one.clip_loop(head, ALL, &mut looked).unwrap();
+                two.clip_loop(head, 0, &mut indexed).unwrap();
             }
             assert!(indexed.corners.len() > 200);
             assert_eq!(indexed.corners, looked.corners);

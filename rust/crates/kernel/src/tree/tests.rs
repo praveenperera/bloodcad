@@ -44,18 +44,18 @@ fn a_tree_finds_every_box_that_meets_a_probe_and_every_pair_of_boxes_that_meet()
         let mut pairs = Vec::new();
         let none = tree.any_meeting(|a, b| {
             pairs.push((a.min(b), a.max(b)));
-            false
+            Ok(false)
         });
         pairs.sort_unstable();
         let want: Vec<(usize, usize)> = (0..count)
             .flat_map(|i| (i + 1..count).map(move |k| (i, k)))
             .filter(|&(i, k)| boxes[i].touches(boxes[k]))
             .collect();
-        assert!(!none);
+        assert_eq!(none, Ok(false));
         assert_eq!(pairs, want);
         if count == 400 {
             assert!(want.len() > 100);
-            assert!(tree.any_meeting(|a, b| a + b > 600));
+            assert_eq!(tree.any_meeting(|a, b| Ok(a + b > 600)), Ok(true));
         }
     }
 }

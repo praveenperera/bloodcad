@@ -1,6 +1,7 @@
 //! Limits on time and triangles for everything that runs inside of them
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::fmt;
 use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,6 +21,33 @@ pub struct Budget {
     pub stop: Option<Arc<AtomicBool>>,
 }
 
+/// After so many small steps, a long search asks whether it may go on. The question costs more than
+/// one of the steps
+pub(crate) const STEPS: u64 = 1024;
+
+thread_local! {
+    /// The small steps of this thread since it last asked
+    static STEPPED: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Counts small steps of a loop that can be long, and fails once the budget of this thread is used
+/// up. A step takes some billionths of a second, and work on two curves counts as [`CURVES`]
+///
+/// Every loop calls it whose length depends on the shape, unless it goes over the shape only once
+#[inline]
+pub(crate) fn step(count: usize) -> Result<(), Limit> {
+    let steps = STEPPED.get().saturating_add(count as u64);
+    if steps < STEPS {
+        STEPPED.set(steps);
+        return Ok(());
+    }
+    STEPPED.set(0);
+    limit_now().map_or(Ok(()), Err)
+}
+
+/// The steps of a question about two curves, such as where they meet
+pub(crate) const CURVES: usize = 32;
+
 /// The limit that a run has come to
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Limit {
@@ -30,6 +58,18 @@ pub enum Limit {
     /// Another thread asked to stop
     Stopped,
 }
+
+impl fmt::Display for Limit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Time => "the time of the budget is over",
+            Self::Triangles => "a solid has more triangles than the budget allows",
+            Self::Stopped => "the run was asked to stop",
+        })
+    }
+}
+
+impl std::error::Error for Limit {}
 
 /// A budget in use
 #[derive(Debug)]
@@ -113,10 +153,14 @@ impl Budget {
     }
 }
 
+/// The limit that the budget of this thread has come to
+fn limit_now() -> Option<Limit> {
+    WATCH.with(|w| w.borrow().as_ref().and_then(|w| w.look()))
+}
+
 /// Fails once the budget that this thread works in is used up. Long loops ask this now and then
 pub fn check_budget() -> Result<(), ShapeError> {
-    let limit = WATCH.with(|w| w.borrow().as_ref().and_then(|w| w.look()));
-    limit.map_or(Ok(()), |limit| Err(limit.into()))
+    limit_now().map_or(Ok(()), |limit| Err(limit.into()))
 }
 
 /// Fails when a solid with so many triangles goes over the budget
@@ -157,3 +201,6 @@ impl SharedBudget {
 
 #[cfg(kani)]
 mod proofs;
+
+#[cfg(test)]
+mod tests;

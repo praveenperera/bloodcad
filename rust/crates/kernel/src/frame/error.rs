@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use crate::budget::Limit;
 use crate::error::{Place, ShapeError, ShapeErrorKind};
 use crate::topology::short::Short;
 use crate::vector::V3;
@@ -82,7 +83,7 @@ pub enum FrameErrorKind {
         /// The smallest radius that does, in mm
         least: f64,
     },
-    /// The radius of the balls is not a number or beyond [`REACH`](crate::REACH)
+    /// The radius of the balls is not a number, not above zero or beyond [`REACH`](crate::REACH)
     BadBall,
     /// This point is not in one body with the first one. Join them with bars, or allow
     /// [`Several`](crate::FrameBodies::Several) bodies
@@ -111,6 +112,12 @@ impl FrameErrorKind {
 impl From<FrameErrorKind> for FrameError {
     fn from(kind: FrameErrorKind) -> Self {
         Self { kind, place: None }
+    }
+}
+
+impl From<Limit> for FrameError {
+    fn from(limit: Limit) -> Self {
+        ShapeError::from(limit).into()
     }
 }
 

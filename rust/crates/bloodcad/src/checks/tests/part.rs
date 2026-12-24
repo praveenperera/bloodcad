@@ -63,7 +63,9 @@ fn a_part_that_is_larger_than_the_bed_says_by_how_much_and_what_helps() {
         wide.text,
         "over the edge. The part is 300 x 10 x 10 mm on plate 1, and the bed 256 x 256 mm, 256 mm high. It has no room along the sides of the bed, whichever side is down. A `split` part is cut into pieces"
     );
-    let tall = thing(&cube(10.0, 10.0, 300.0, ORIGIN)).with_brim(Brim::Auto);
+    let tall = thing(&cube(10.0, 10.0, 300.0, ORIGIN))
+        .with_brim(Brim::Auto)
+        .unwrap();
     let tall = fault(tall);
     assert_is(&tall, Subject::Bed, Failed, 44.0);
     assert!(tall.text.ends_with("A `split` part is cut into pieces"));
@@ -76,7 +78,9 @@ fn a_part_that_is_larger_than_the_bed_says_by_how_much_and_what_helps() {
             height: mm(160.0),
         })
         .unwrap();
-    let upright = thing(&cube(10.0, 10.0, 175.0, ORIGIN)).with_brim(Brim::Auto);
+    let upright = thing(&cube(10.0, 10.0, 175.0, ORIGIN))
+        .with_brim(Brim::Auto)
+        .unwrap();
     let all = found(answers_with(&low, vec![upright], vec![]));
     assert_eq!(all.len(), 1);
     assert_is(&all[0], Subject::Bed, Failed, 15.0);
@@ -172,7 +176,9 @@ fn an_arm_that_rises_at_the_limit_does_not_hang_however_it_is_turned() {
             (0.0, 20.0),
         ];
         let arm = prism(&side, 10.0).moved(Affine::turn_x(90.0)).unwrap();
-        let arm = turned(&thing(&arm), Affine::turn_z(7.0)).with_brim(Brim::Width(mm(20.0)));
+        let arm = turned(&thing(&arm), Affine::turn_z(7.0))
+            .with_brim(Brim::Width(mm(20.0)))
+            .unwrap();
         // only the ledge on the other side does
         let ledge = fault(arm);
         assert_eq!(ledge.subject, Subject::Overhang);
@@ -368,4 +374,21 @@ fn a_ceiling_without_thickness_is_refused_and_a_thin_one_is_not() {
         assert_eq!(failed[0].subject, Subject::Closed);
         assert_says(failed[0], "A wall or gap may be too thin");
     }
+}
+
+#[test]
+fn a_part_that_touches_itself_along_an_edge_gets_no_file() {
+    let near = span((0.0, 10.0), (0.0, 10.0), (0.0, 10.0));
+    let beside = |x: f64| span((x, x + 10.0), (10.0, 20.0), (0.0, 10.0));
+    // two blocks that share one upright edge, and two that share a strip of a wall
+    let all = found(answers(vec![part("edge", &joined(&near, &beside(10.0)))]));
+    // they also come apart, as nothing holds them together
+    let subjects: Vec<Subject> = all.iter().map(|a| a.subject).collect();
+    assert_eq!(subjects, [Subject::Closed, Subject::Bodies]);
+    assert!(all.iter().all(|a| outcome(a) == Some(Failed)));
+    assert_says(&all[0], "or two surfaces touch along an edge");
+    assert_eq!(
+        found(answers(vec![part("wall", &joined(&near, &beside(5.0)))])),
+        []
+    );
 }
