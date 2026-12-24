@@ -1,0 +1,19 @@
+# What the proofs are about: file, function or constant, its digest when somebody last compared it with the proof, and the
+# theorems. `name#2` is the second one of that name in the file. `cargo run -- changed` finds what is no longer the same
+
+crates/kernel/src/clip.rs bridge bcbe2353c14afc75 Clip:bridge_goes_around
+crates/kernel/src/clip.rs emit ade7098c269ed647 Clip:pieces_go_around Clip:covered_once
+crates/kernel/src/clip.rs clip_loop 393437d3c27be14e Clip:pieces_go_around Clip:piece_count
+crates/kernel/src/boolean/seams.rs pair_stops 45d8741583847c02 Cutting:split_is_clean
+crates/kernel/src/boolean/seams.rs run 4851a14fccce3ac1 Cutting:along_balances Cutting:corner_has_two
+crates/kernel/src/boolean/seams.rs traces 2295dacc58339553 Cutting:line_balances Cutting:crossing_has_two
+crates/kernel/src/boolean/seams.rs trace 230c4a034fd0476a Cutting:line_balances
+crates/kernel/src/boolean/seams.rs fill 7d3c76f896368d4e Cutting:crossing_has_two Cutting:corner_has_two
+crates/kernel/src/boolean/cross.rs pierce 1d4ad1c88bafae3f Cutting:same_from_both
+crates/kernel/src/boolean/clean.rs link bcf404b9c2aff425 Edits:untangle_closed
+crates/kernel/src/boolean/clean.rs fan 9e6414ba990eab23 Edits:moved_closed
+crates/kernel/src/boolean/clean.rs swap_edge 36663958105ae496 Edits:swap_closed
+crates/kernel/src/boolean/clean/merge.rs close_edge d108ffec8060873d Edits:moved_closed Edits:edge_closed
+crates/kernel/src/boolean/clean/untangle.rs untangle a09328bb0b07e9c5 Edits:untangle_closed Edits:back_to_back_closed
+crates/kernel/src/solid.rs part_fans#1 864d5b7c1277ad7d Edits:one_fan_each
+crates/kernel/src/solid.rs part_fans#2 ebebd62d98a6d589 Edits:one_fan_each

@@ -1,0 +1,94 @@
+# Whether a Boolean gives the solid that was asked for
+
+This folder is about joining, cutting and intersecting solids: how triangles are cut into pieces, how the pieces are put together, and what
+cleaning may change afterwards. Which pieces are kept, and the signs that decide it, are in [`rust/proofs/lean`](../../lean/README.md).
+
+**No proof here runs on the Rust code itself.** Lean proves things about formulas that were written down from the code, and a test compares the
+code with them. Such a tie is evidence and no proof.
+
+## The command
+
+It needs [elan](https://github.com/leanprover/elan), which gets Lean 4.37.1. Mathlib is not used. In `lean/`:
+
+```sh
+cargo run -- lean           # checks all proofs and what they rest on
+cargo run -- changed        # tells which functions are no longer those that were compared with their proofs
+cargo run -- ties           # runs the tests that compare the code with the proofs
+cargo run -- faults [WORD]  # puts mistakes into a copy, one after the other. A proof or a tie has to find each
+cargo run -- record         # notes the functions as they are, after a look at the theorems that `changed` names
+```
+
+The proofs contain no `sorry`, and rest on nothing but `propext`, `Classical.choice` and `Quot.sound`, which belong to Lean.
+
+## What is proven
+
+All of this is about lists and whole numbers. None of it says where a point lies after rounding.
+
+### Cutting a triangle into pieces
+
+`Clip.lean`, about `crates/kernel/src/clip.rs`. The tie is `boolean/pieces.rs`.
+
+| Claim | Theorem | Function |
+| --- | --- | --- |
+| The pieces go around every place as often as the outline does, whichever corner goes next | `pieces_go_around` | `clip_loop`, `emit` |
+| Joining a hole to the outline changes nothing about that | `bridge_goes_around` | `bridge` |
+| When no piece lies the wrong way round, each place is covered just as often as the outline says, so once inside of a simple one | `covered_once` | `emit` |
+| An outline of `n` corners makes `n - 2` pieces | `piece_count` | `clip_loop` |
+
+**Not proven**: that no piece lies the wrong way round. Rounding decides that, and some do, by less than a hundred-millionth of a millimeter
+in the tie.
+
+### Putting the pieces together
+
+`Cutting.lean`, about `crates/kernel/src/boolean/seams.rs`. The ties are `boolean/pieces.rs` and `boolean/seams/balance.rs`.
+
+| Claim | Theorem | Function |
+| --- | --- | --- |
+| On each edge of a solid there are as many starts as ends | `along_balances` | `Cutting::run` |
+| So there are on each line where two triangles meet | `line_balances` | `Cutting::traces`, `Edges::trace` |
+| Where starts and ends balance, the split in the middle parts them | `split_is_clean` | `pair_stops` |
+| Each crossing and each corner that stays starts one side of a face and ends one | `crossing_has_two`, `corner_has_two` | `Rings::fill` |
+
+This holds for any answers of the questions about signs, as long as the same question gets the same answer. That it does is proven in
+`rust/proofs/lean`.
+
+### Cleaning
+
+`Edits.lean`, about `crates/kernel/src/boolean/clean.rs` and the files below it. The tie is `boolean/clean/merge/ties.rs`.
+
+| Claim | Theorem | Function |
+| --- | --- | --- |
+| A closed surface stays closed when an edge is swapped | `swap_closed` | `swap_edge` |
+| When a point goes somewhere else | `moved_closed` | `close_edge` |
+| When an edge without length goes away with its two triangles | `edge_closed` | `close_edge` |
+| When doubled edges come apart, or two triangles back to back go away | `untangle_closed`, `back_to_back_closed` | `untangle` |
+| Afterwards each point belongs to one fan of triangles | `one_fan_each` | `Draft::part_fans` |
+
+`edge_closed` leaves out two triangles that share more than the one edge. The tie does those too, and finds the surface closed after each.
+
+**Not proven**: how far cleaning moves the surface. There is no bound over all steps, see [below](#what-is-known-to-go-wrong).
+
+## What is tested
+
+`stress hostile FAMILY|all FIRST COUNT` in `crates/stress` makes solids that are hard to combine, and judges the result with whole numbers of
+any length instead of the kernel. The families have faces that are flush to within a few billionths of a millimeter, slivers, many planes through
+one line or point, tangent cylinders, thin walls, large solids beside tiny ones, and chains of 100 steps. `tests/hostile.rs` does some of each
+with all other tests.
+
+## What is known to go wrong
+
+Each has a test that replays it. Those marked open are ignored tests, and fail when they are run.
+
+| What | Size | Test |
+| --- | --- | --- |
+| A corner walks along a run of edges shorter than a speck, and takes the solid with it. Open | Grows with the run: 0.008 mm deep for 1,000 edges | `a_corner_stays_beside_a_run_of_short_edges` |
+| A result crosses itself along edges, and nothing but `verify` tells. Open | Less than a millionth of a millimeter deep in the one known case | `a_result_does_not_cross_itself_along_edges` |
+| Sheets under about two specks may count as nothing, and it can depend on the order | Up to 0.00004 mm thick | `sheets_under_two_specks_can_count_as_nothing_in_one_order` |
+
+Steps that each reach less than a speck farther than the last are ignored one by one, and the error adds up. After 100 such steps up to
+0.0008 mm were measured.
+
+A speck is 0.00002 mm whatever the size of the part. A file in meters that was taken for millimeters, cut, and only then made 1,000 times larger
+has specks of 0.02 mm: round sides with points closer than that got flattened by up to 0.27 mm in `tests/units.rs`. Read with its unit, the same
+part is cut without that. Drift of ordinary sources (text, SVG, repaired scans, hulls) was at most 0.000022 mm, and
+0.00013 mm in a drawing with an arc of a thousandth of its unit.
