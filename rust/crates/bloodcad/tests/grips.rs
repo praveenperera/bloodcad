@@ -366,3 +366,29 @@ fn a_texture_that_does_not_fit_a_free_surface_hears_why() {
     let beyond = sheet.skin_at(1.5, 0.5, Length::ZERO).unwrap_err();
     assert_eq!(beyond.code, FaultCode::BadSize);
 }
+
+#[test]
+fn a_texture_deeper_than_the_rim_of_a_funnel_names_the_depth_that_keeps_it() {
+    // a hollow that opens towards the top leaves 0.6 mm there
+    let funnel =
+        |low: f64, high: f64| Solid::cone(mm(low), mm(high), mm(20.0), at(0.0, 0.0, 4.0)).unwrap();
+    let part = Solid::cylinder(mm(12.0), mm(24.0), Point3::ORIGIN)
+        .unwrap()
+        .cut(&funnel(3.0, 11.4))
+        .unwrap();
+    let whole = part
+        .whole_skin_at(at(0.0, -12.0, 12.0), Direction::Z)
+        .unwrap();
+    let cut = |relief: Length| {
+        let texture = Texture {
+            relief,
+            ..Texture::new(TextureSpan::Around(1), whole.length)
+        };
+        part.engraved_texture(&level(0.0), &whole.skin, texture, OpenEnds::Both)
+    };
+    let through = fault(cut(mm(0.8)), FaultCode::ThroughWall);
+    let most = what_works(&through, 0.8);
+    assert!(most > mm(0.5) && most < mm(0.6), "{most}");
+    let made = cut(most).unwrap();
+    assert_eq!(made.solid.bounds().high().z, mm(24.0));
+}
