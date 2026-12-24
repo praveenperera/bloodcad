@@ -23,25 +23,30 @@ for one in $systems; do case $name in "$program"-*-"$one") system=$one ;; esac; 
 version=${name#"$program-"}
 version=${version%"-$system"}
 
+# GitHub has no such release yet, so the installer gets this archive from a folder
+mkdir "$work/server" "$work/tools"
+cp "$archive" "$work/server/"
+sum=$(if command -v sha256sum >/dev/null; then sha256sum < "$archive"; else shasum -a 256 < "$archive"; fi)
+echo "${sum%% *}  $(basename "$archive")" > "$work/server/SHA256SUMS"
+bin=$work/installed
 case $system in
   windows-*)
-    # the lines of docs/install.md
-    powershell.exe -NoProfile -Command \
-      "Expand-Archive -Path '$(cygpath -w "$archive")' -DestinationPath '$(cygpath -w "$work")'" || stop "$name does not unpack"
-    bin=$work/$name
+    # the lines of docs/install.md, with another folder and a stand-in for the download
+    cat > "$work/install.ps1" <<END
+function Invoke-WebRequest(\$Uri, \$OutFile, [switch]\$UseBasicParsing) {
+    Copy-Item (Join-Path '$(cygpath -w "$work/server")' (Split-Path \$Uri -Leaf)) \$OutFile -ErrorAction Stop
+}
+END
+    awk '/^```powershell/ { on = 1; next } /^```/ && on { exit } on' docs/install.md |
+      sed "s|\$folder = .*|\$folder = '$(cygpath -m "$bin")'|" >> "$work/install.ps1"
+    grep -q "$(cygpath -m "$bin")" "$work/install.ps1" || stop "docs/install.md names no folder for Windows"
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$work/install.ps1")" || stop "the lines for Windows fail"
     ;;
   *)
-    # GitHub has no such release yet, so a stand-in for curl gives the installer this archive
-    mkdir "$work/server" "$work/tools"
-    cp "$archive" "$work/server/"
-    (cd "$work/server" && if command -v sha256sum >/dev/null; then sha256sum ./*; else shasum -a 256 ./*; fi) |
-      sed 's|\./||' > "$work/SHA256SUMS"
-    mv "$work/SHA256SUMS" "$work/server/"
     # shellcheck disable=SC2016 # its own arguments, and not those of this script
     printf '#!/bin/sh\nwhile [ $# -gt 1 ]; do case $1 in -o) shift; to=$1 ;; esac; shift; done\nexec cp "%s/${1##*/}" "$to"\n' \
       "$work/server" > "$work/tools/curl"
     chmod +x "$work/tools/curl"
-    bin=$work/installed
     PATH="$work/tools:$PATH" sh release/install.sh --version "$version" --to "$bin"
     ;;
 esac

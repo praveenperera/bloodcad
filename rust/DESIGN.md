@@ -153,3 +153,46 @@ Files end in `.bcad`. A model declares inputs with ranges, builds with functions
 A ported operation is done when its cases agree with the reference, its negative cases are refused for the same reason,
 and an independent judge accepts the results. The same triangles are the aim where the method is the same. Where the method
 is better on purpose, the volume, the bounds, the faces and the judge decide, and the difference is written down.
+
+## Release
+
+A tag such as `v0.1.0` makes a draft of a release on GitHub, and a person publishes it. `.github/workflows/release.yml` does the work with the
+scripts in `release/`, which also run by hand from `rust/`:
+
+| Step | Does |
+| --- | --- |
+| `release/pack.sh TARGET SYSTEM` | builds the programs, and packs them with their papers into `target/pack` |
+| `release/try.sh ARCHIVE FOLDER` | installs the archive as a user does, runs each program on the models, and leaves their files in a folder |
+| `release/same.sh FOLDER` | compares these files with those of Linux x64, byte by byte, and names each one that differs |
+| `release/sums.sh FOLDER` | writes `SHA256SUMS`, if there is one archive for each system |
+| `release/draft.sh TAG FOLDER` | makes the draft. Only the workflow calls it, and only for a tag |
+
+To make one:
+
+1. Change the version in `Cargo.toml`, and write `release/notes.md` anew. Its first line is `# ` and that version, and a test refuses the text of
+   another one
+2. Get that commit onto master, and wait until its checks have passed. The workflow of the release does not repeat them
+3. Start the workflow Release by hand on master. It publishes nothing, and keeps the archives with the run as `release` for 30 days. Try one
+4. Tag the commit with `v` and the version, and push the tag. Another version in the tag stops the run before it builds
+5. Look at the draft with its six files, and publish it. The installer finds it from then on. A version such as `0.2.0-rc.1` becomes a
+   pre-release, which the installer only takes by its name
+
+What a release promises, and what sees to it:
+
+- **It runs on older systems.** The programs for Linux have the C library inside, those for Windows the library of the compiler, and those for macOS are
+  built for version 11. `try.sh` looks into each program for that
+- **The same bytes everywhere.** `try.sh` exports four models on each system. No archive is kept before all systems have made the same files
+- **Licences.** The crate `release` reads what Cargo knows about each dependency, also those that only build or test. A licence that is not in its list,
+  or that it cannot read, fails its test, and so the checks of every push. The list is in `crates/release/src/licence.rs`
+- **Papers.** Each archive has `LICENSE`, `NOTICES.md`, `LICENSES.txt` with the text for each package that goes into a program, and
+  `RUST-LIBRARY.html`, which the Rust project makes for its standard library. A package without the text of its licence stops the release until somebody
+  puts it into `release/texts`, where that of the C library for Linux is
+- **Data of others.** `NOTICES.md` beside this file is for what is no package. It may be missing only as long as no package that goes into a program
+  has a file with a licence in its folder. The run then says so, and the archive has a page that says so too. With such a file, `NOTICES.md` has to
+  have its whole text
+
+No job has a right that it does not need: all read the repository, and only the one that makes the draft may write. There are no secrets, no cache that
+another run could fill, and no actions but those of GitHub, each by its full hash. Nothing is signed, since that needs keys.
+
+The names of the product and its programs are in `release/names.sh` for all scripts but `release/install.sh`, which people run without the rest and
+which has its own at the top.
