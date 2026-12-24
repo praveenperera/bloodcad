@@ -60,7 +60,7 @@ fn spaces_and_indents_follow_one_rule() {
 
 #[test]
 fn the_models_have_the_usual_look() {
-    for name in ["starter", "nameplate", "channel"] {
+    for name in ["starter", "nameplate", "channel", "bassinet"] {
         let path = format!("{}/../../models/{name}.bcad", env!("CARGO_MANIFEST_DIR"));
         let text = std::fs::read_to_string(path).expect("the model is there");
         assert_eq!(formatted(&text), text, "{name}");
