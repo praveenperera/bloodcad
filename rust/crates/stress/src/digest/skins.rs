@@ -3,13 +3,15 @@
 use bloodcad_kernel::trig::hypot;
 use bloodcad_kernel::{
     Affine2, DetailError, DetailErrorKind, Direction, Drawing, Inlay, MOST_STRETCH, Nozzle, Plane,
-    PrintedFace, SkinErrorKind, Solid, Tolerance, v2,
+    PrintedFace, SkinErrorKind, Solid, SpaceCurve, Tolerance, Wire, v2,
 };
 
 use super::{Hash, digest_drawing, digest_of};
 use crate::dice::Dice;
 use crate::drawings::Flat;
-use crate::skins::{GripCase, Host, InlayCase, SkinCase, SkinWork, TextureRun, Unbuilt, Wall};
+use crate::skins::{
+    GripCase, Host, InlayCase, SkinCase, SkinWork, TextureRun, Unbuilt, Wall, WireCase,
+};
 
 /// An error with the bits of its place, by the names of the first engine
 pub(super) fn reason(e: &DetailError) -> String {
@@ -120,6 +122,47 @@ pub fn digest_skin(host: Host, seed: u64) -> String {
         Err(e) => reason(&e),
     });
     format!("{start} {}", made.join(" "))
+}
+
+fn digest_curves(made: Result<Wire, DetailError>) -> String {
+    match made {
+        Ok(w) => {
+            let mut h = Hash::new();
+            for c in w.curves() {
+                let ends = match *c {
+                    SpaceCurve::Bezier { from, a, b, to } => [from, a, b, to],
+                    c => [c.from_point(), c.at(0.3), c.at(0.6), c.to_point()],
+                };
+                for x in ends.into_iter().flat_map(|p| [p.x, p.y, p.z]) {
+                    h.add((x + 0.0).to_bits());
+                }
+            }
+            format!("{}:{}", w.curves().len(), h.0)
+        }
+        Err(e) => reason(&e),
+    }
+}
+
+/// The outlines of the drawing of a seed and a long path as wires on its wall
+pub fn digest_wire(host: Host, seed: u64) -> String {
+    let case = match WireCase::new(host, seed) {
+        Ok(case) => case,
+        Err(_) => return "unbuilt".into(),
+    };
+    let on = match case.on() {
+        Ok(on) => on,
+        Err(e) => return reason(&e),
+    };
+    let loops: Vec<String> = case
+        .loops
+        .iter()
+        .map(|l| digest_curves(l.on_skin(&on)))
+        .collect();
+    format!(
+        "{} {}",
+        digest_curves(case.path.on_skin(&on)),
+        loops.join(" ")
+    )
 }
 
 /// The wall of a seed, the grip in it and all numbers that come with it

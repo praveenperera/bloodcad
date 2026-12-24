@@ -287,5 +287,5 @@ pub(super) fn wrap(
     let low = strips.sheet(heights.low, true)?;
     let high = strips.sheet(heights.high, false)?;
     let across = |p: PointId| shape.sweep(strips.points[p].at);
-    Ok(stand_up(low, high, &strips.walls, across)?)
+    Ok(stand_up(low, high, &strips.walls, across, tolerance.chord)?)
 }

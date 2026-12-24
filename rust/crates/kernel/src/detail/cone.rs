@@ -127,7 +127,7 @@ impl Ball {
             }
         }
         let above = |p: PointId| PointId::new(count + p.row());
-        let cap = drawn.triangles();
+        let cap = drawn.triangles()?;
         soup.begin(Surface::Free);
         for &[a, b, c] in &cap {
             soup.triangle([c, b, a]);

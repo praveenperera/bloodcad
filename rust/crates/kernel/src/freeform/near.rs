@@ -3,6 +3,7 @@
 use super::error::{FreeformError, FreeformErrorKind::BadSize};
 use super::grid::Grid;
 use super::{FreeSurface, LineEnds, SurfaceOptions};
+use crate::budget::check_budget;
 use crate::tolerance::{JOIN, REACH, is_off};
 use crate::trig::pow;
 use crate::vector::{ORIGIN, V3};
@@ -33,6 +34,7 @@ impl FreeSurface {
         let mut best = g.points.clone();
         let (mut low, mut high) = (-6.0, 9.0);
         for i in 0..ROUNDS {
+            check_budget()?;
             let power = if i == 0 { high } else { (low + high) / 2.0 };
             let soft = g.smoothed(pow(10.0, power));
             if g.strays(&soft) <= within {

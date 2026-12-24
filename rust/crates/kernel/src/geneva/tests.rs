@@ -95,7 +95,10 @@ fn coarse_curves_leave_the_gaps_of_a_step_drive_open() {
     .unwrap();
     // the wheel stands still at 2 degrees. Flat pieces take a quarter of the gap at most, on each
     // part
-    let gap = cranked(&g, 2.0).closest_points(&turned(&g, 0.0)).distance;
+    let gap = cranked(&g, 2.0)
+        .closest_points(&turned(&g, 0.0))
+        .unwrap()
+        .distance;
     assert!(gap > 0.024 && gap < 0.051, "{gap}");
 }
 
@@ -107,10 +110,10 @@ fn a_wheel_is_held_while_the_pin_is_away() {
         // right before the pin comes, halfway around, and right after it is gone
         for at in [178.0 - engaged, 0.0, engaged - 178.0] {
             let crank = cranked(&g, at);
-            let still = crank.meeting(&turned(&g, g.wheel_turn(at)));
+            let still = crank.meeting(&turned(&g, g.wheel_turn(at))).unwrap();
             assert!(matches!(still, Meeting::Apart { .. }), "{steps} {at}");
             for way in [2.0, -2.0] {
-                let moved = crank.meeting(&turned(&g, g.wheel_turn(at) + way));
+                let moved = crank.meeting(&turned(&g, g.wheel_turn(at) + way)).unwrap();
                 assert!(
                     matches!(moved, Meeting::Overlaps { .. }),
                     "the wheel of {steps} steps turns by {way} at {at}"
@@ -141,7 +144,7 @@ fn the_play_of_a_wheel_is_that_of_its_solids() {
             let quarters = (1..40)
                 .take_while(|&i| {
                     let wheel = turned(&g, way * 0.25 * f64::from(i));
-                    matches!(crank.meeting(&wheel), Meeting::Apart { .. })
+                    matches!(crank.meeting(&wheel).unwrap(), Meeting::Apart { .. })
                 })
                 .count();
             let play = (0.25 * quarters as f64).to_radians();

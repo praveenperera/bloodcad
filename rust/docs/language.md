@@ -50,7 +50,7 @@ fn build() -> Result<Design> {
     }
 
     let bracket = part("bracket", bracket)?
-    design(parts: [bracket], requirements: [mass_at_most(bracket, 30g, density: 1.24g/cm3)])
+    design(parts: [bracket], requirements: [mass_at_most(bracket, 30g, density: 1.24g/cm3)?])
 }
 
 fn screw_hole(screw: Screw, thick: Length) -> Result<Solid> {

@@ -445,7 +445,7 @@ impl Wishes {
         let part = also(part, self.supports, |part, supports| {
             Ok(part.with_supports(supports))
         })?;
-        let part = also(part, self.brim, |part, brim| Ok(part.with_brim(brim)))?;
+        let part = also(part, self.brim, |part, brim| part.with_brim(brim))?;
         also(part, self.filament, |part, filament| {
             Ok(part.with_filament(&filament))
         })

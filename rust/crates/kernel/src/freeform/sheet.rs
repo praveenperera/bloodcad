@@ -195,7 +195,7 @@ impl FreeSheet {
             through: floor.origin(),
             outward: floor.normal().reversed(),
         });
-        for [a, b, c] in bottom.triangles() {
+        for [a, b, c] in bottom.triangles()? {
             soup.triangle([c, b, a].map(|p| feet[p.row()]));
         }
         soup.begin(Surface::Free);
@@ -296,7 +296,7 @@ impl FreeSheet {
             outward: direction.reversed(),
         });
         // the lid runs along the border the other way around
-        for [a, b, c] in lid.triangles() {
+        for [a, b, c] in lid.triangles()? {
             soup.triangle([c, b, a].map(|p| path[p.row()]));
         }
         Ok(())
@@ -328,7 +328,7 @@ fn proved(mut soup: Soup) -> Result<Solid, FreeformError> {
         soup.turn_over();
     }
     let made = soup.into_solid()?;
-    match made.self_crossing() {
+    match made.self_crossing()? {
         Some(p) => Err(Crosses.at(p)),
         None => Ok(made),
     }

@@ -2,29 +2,43 @@
 
 use std::collections::HashSet;
 
-use super::Strand;
+use super::{Strand, check_count};
+use crate::budget::{CURVES, step};
 use crate::curve::{Curve, MEET, by_place};
+use crate::error::ShapeError;
+use crate::tolerance::MOST_DRAWN;
 use crate::vector::V2;
 
+/// The most places and pieces while curves are cut. Curves that all cross each other have far more
+/// of them than there are curves, and most go away again
+const MOST_PIECES: usize = 4 * MOST_DRAWN;
+
 /// Cuts every strand where it meets another one
-pub(super) fn cut_strands(strands: &[Strand]) -> Vec<Strand> {
+///
+/// Fails when that takes more than `MOST_PIECES`
+pub(super) fn cut_strands(strands: &[Strand]) -> Result<Vec<Strand>, ShapeError> {
     let boxes: Vec<_> = strands.iter().map(|s| s.curve.bounds()).collect();
     let mut places: Vec<Vec<f64>> = vec![Vec::new(); strands.len()];
+    let mut cuts = 0;
     let mut order: Vec<usize> = (0..strands.len()).collect();
     order.sort_by(|&a, &b| by_place(&boxes[a].low().x, &boxes[b].low().x));
     for (i, &a) in order.iter().enumerate() {
         // a Bezier with a loop crosses itself, and halves of a loop do not
         places[a].extend(self_crossing(strands[a].curve));
         for &b in &order[i + 1..] {
+            step(1)?;
             if boxes[b].low().x > boxes[a].high().x + MEET {
                 break;
             }
             if !boxes[a].comes_within(boxes[b], MEET) {
                 continue;
             }
+            step(CURVES)?;
+            check_count(cuts, MOST_PIECES)?;
             for p in strands[a].curve.meeting(strands[b].curve).points {
                 places[a].push(p.s);
                 places[b].push(p.t);
+                cuts += 1;
             }
         }
     }
@@ -35,6 +49,7 @@ pub(super) fn cut_strands(strands: &[Strand]) -> Vec<Strand> {
         let (low, high) = (boxes[i].low(), boxes[i].high());
         let first = cuts.partition_point(|p| p.x < low.x - MEET);
         for &p in &cuts[first..] {
+            step(1)?;
             if p.x > high.x + MEET {
                 break;
             }
@@ -42,6 +57,7 @@ pub(super) fn cut_strands(strands: &[Strand]) -> Vec<Strand> {
             if is_beside || places[i].iter().any(|&t| (c.at(t) - p).len() <= 1e-12) {
                 continue;
             }
+            step(CURVES)?;
             let on = c.nearest(p);
             if on.distance <= MEET {
                 places[i].push(on.t);
@@ -49,8 +65,9 @@ pub(super) fn cut_strands(strands: &[Strand]) -> Vec<Strand> {
         }
         let pieces = c.split(&places[i]).into_iter();
         out.extend(pieces.map(|curve| Strand { curve, ..*s }));
+        check_count(out.len(), MOST_PIECES)?;
     }
-    out
+    Ok(out)
 }
 
 /// Every point where a strand is cut, from left to right

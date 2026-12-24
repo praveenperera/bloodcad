@@ -129,16 +129,16 @@ impl Path {
         if (to - self.last).len() <= JOIN {
             return Err(Degenerate.in_sketch(to));
         }
-        Ok(self.follow(Curve::Line {
+        self.follow(Curve::Line {
             from: self.last,
             to,
-        }))
+        })
     }
 
     /// Circular arc through `middle` to `to`
     pub fn arc_through(&mut self, middle: V2, to: V2) -> Result<&mut Self, ShapeError> {
         let c = Curve::arc_through(self.last, middle, to)?;
-        Ok(self.follow(c))
+        self.follow(c)
     }
 
     /// Circular arc to `to` that leaves in the direction of the previous curve
@@ -154,14 +154,17 @@ impl Path {
             return Err(StraightArc.in_sketch(to));
         }
         let center = self.last + heading.left() * (chord.dot(chord) / side);
-        Ok(self.follow(circle_arc(self.last, to, center, side < 0.0)))
+        let arc = circle_arc(self.last, to, center, side < 0.0);
+        let arc = arc.if_in_reach().ok_or(StraightArc.in_sketch(to))?;
+        self.follow(arc)
     }
 
     /// Adds a finished curve that starts at the pen
-    fn follow(&mut self, c: Curve) -> &mut Self {
+    fn follow(&mut self, c: Curve) -> Result<&mut Self, ShapeError> {
+        let c = c.if_in_reach().ok_or(OutOfReach)?;
         self.last = c.to_point();
         self.curves.push(c);
-        self
+        Ok(self)
     }
 
     /// Closes the chain, with a line if the ends are apart
@@ -191,13 +194,13 @@ impl Path {
             return Err(BadMirror.in_sketch(self.first));
         }
         let mirror = mirror_at(self.first, axis * (1.0 / axis.len()));
-        let back: Vec<Curve> = self
+        let back: Option<Vec<Curve>> = self
             .curves
             .iter()
             .rev()
-            .map(|c| c.moved(mirror).reversed())
+            .map(|c| c.moved(mirror).reversed().if_in_reach())
             .collect();
-        self.curves.extend(back);
+        self.curves.extend(back.ok_or(OutOfReach)?);
         Ok(Loop {
             curves: self.curves,
         })
@@ -241,11 +244,11 @@ impl Loop {
         if !keeps_an_area {
             return Err(Singular.into());
         }
-        let curves: Vec<Curve> = self.curves.iter().map(|c| c.moved(m)).collect();
-        for c in &curves {
-            in_reach(c.from_point())?;
-        }
-        Ok(Self { curves })
+        let moved = self.curves.iter().map(|c| c.moved(m).if_in_reach());
+        let curves: Option<Vec<Curve>> = moved.collect();
+        Ok(Self {
+            curves: curves.ok_or(OutOfReach)?,
+        })
     }
 
     /// Straight lines from point to point, and from the last back to the first
@@ -454,6 +457,9 @@ impl Loop {
                 }
                 Curve::Bezier { .. } => return refused,
             }
+        }
+        if curves.iter().any(|c| c.if_in_reach().is_none()) {
+            return Err(OutOfReach.into());
         }
         Ok(Self { curves })
     }

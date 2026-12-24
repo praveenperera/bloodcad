@@ -6,7 +6,7 @@ use std::fmt;
 use std::ops::RangeInclusive;
 
 use bloodcad_kernel::LayerHeight;
-use bloodcad_units::{Clearance, Length};
+use bloodcad_units::{Clearance, Length, Positive};
 
 use crate::fault::{Fault, FaultCode, Result};
 use crate::joint::Joint;
@@ -128,6 +128,9 @@ fn out_of_order(gaps: &[Setting; 4]) -> Option<(usize, usize)> {
         .find(|&i| gaps[i].mm < gaps[i - 1].mm)
         .map(|i| (i, i - 1))
 }
+
+/// The least that a piece of a split part has of its length without its joint, in mm
+const LEAST_SHARE: f64 = 1.0;
 
 /// The room between parts on the bed and beside them, in mm
 pub(crate) const SPACING: f64 = 5.0;
@@ -255,15 +258,26 @@ impl Printer {
     /// How many pieces a length needs, so that each one fits on the bed in any turn by 90 degrees,
     /// with 5 mm to spare on both sides
     ///
-    /// Dovetails and fixed pins make a piece longer, so it takes the joint of the seams too
-    pub fn pieces_for(&self, length: Length, joint: &Joint) -> usize {
+    /// Dovetails and fixed pins make a piece longer, so it takes the joint of the seams too. Refuses
+    /// a length that is no number above zero, and a joint that takes up the whole bed
+    pub fn pieces_for(&self, length: Length, joint: &Joint) -> Result<usize> {
+        let length = Positive::new(length).map_err(|e| Fault::from(e).about("pieces, length"))?;
+        let length = length.get().in_mm();
         let room = self.bed[0].mm.min(self.bed[1].mm) - 2.0 * SPACING;
-        let length = length.in_mm();
         if length <= room + 1e-9 {
-            return 1;
+            return Ok(1);
         }
-        // a length that is no number gives one piece, and no solid can be made with it
-        (length / (room - joint.reach().in_mm()).max(1.0) - 1e-9).ceil() as usize
+        let reach = joint.reach().in_mm();
+        let left = room - reach;
+        if left < LEAST_SHARE {
+            let reason = format!(
+                "a joint that reaches {} into its neighbor leaves no room for a piece on the bed",
+                joint.reach()
+            );
+            return Err(Fault::new(FaultCode::OutOfRange, "pieces, joint", reason)
+                .measured(joint.reach(), Length::mm((room - LEAST_SHARE).max(0.0))));
+        }
+        Ok((length / left - 1e-9).ceil() as usize)
     }
 
     /// Every value by its name in a profile

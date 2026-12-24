@@ -2,6 +2,7 @@
 
 use super::net::PatchId;
 use crate::bounds::Bounds;
+use crate::budget::{Limit, step};
 use crate::ids::{Id as _, Table, Triangle};
 use crate::order::by_key;
 use crate::solid::Solid;
@@ -17,6 +18,13 @@ pub(super) struct FlatPatch {
     pub(super) normal: V3,
     pub(super) area: f64,
     pub(super) bounds: Bounds,
+}
+
+/// All triangles of a solid in flat pieces
+pub(super) struct FlatPatches {
+    pub(super) pieces: Table<PatchId, FlatPatch>,
+    /// The piece of each triangle
+    pub(super) owner: Table<Triangle, PatchId>,
 }
 
 impl Solid {
@@ -35,12 +43,8 @@ impl Solid {
         slack >= 1.0 || m.dot(normal) >= 0.0 && m.cross(normal).len() <= slack * m.len()
     }
 
-    /// Splits all triangles into patches that are flat to within `flat` mm, and tells the patch of
-    /// each
-    pub(super) fn flat_patches(
-        &self,
-        flat: f64,
-    ) -> (Table<PatchId, FlatPatch>, Table<Triangle, PatchId>) {
+    /// Splits all triangles into patches that are flat to within `flat` mm
+    pub(super) fn flat_patches(&self, flat: f64) -> Result<FlatPatches, Limit> {
         let mut owner: Table<Triangle, Option<PatchId>> =
             Table::filled(self.triangle_count(), None);
         let size = |t: Triangle| (-self.normal(t).len(), t);
@@ -50,6 +54,7 @@ impl Solid {
         let mut patches: Table<PatchId, FlatPatch> = Table::new();
         let mut stack: Vec<Triangle> = Vec::new();
         for (_, seed) in seeds {
+            step(1)?;
             if owner[seed].is_some() {
                 continue;
             }
@@ -62,6 +67,7 @@ impl Solid {
                 let before = triangles.len();
                 stack.extend(&triangles);
                 while let Some(t) = stack.pop() {
+                    step(8)?;
                     for h in t.sides() {
                         let other = self.pair()[h].triangle();
                         if owner[other].is_some() || !self.lies_level(other, normal, at, flat) {
@@ -103,6 +109,9 @@ impl Solid {
             });
         }
         let owner = owner.map(|p| p.expect("each triangle was a seed or joined one"));
-        (patches, owner)
+        Ok(FlatPatches {
+            pieces: patches,
+            owner,
+        })
     }
 }

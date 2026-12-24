@@ -1,6 +1,7 @@
 //! What a repair does with closed surfaces: it drops specks, turns them outward and joins bodies
 
 use crate::bounds::Bounds;
+use crate::budget::step;
 use crate::gap::Meeting;
 use crate::ids::{Side, Table, Triangle};
 use crate::solid::{Shell, Solid, Weaving};
@@ -94,9 +95,9 @@ impl Closed {
         if volume.iter().all(|&v| v >= 0.0) {
             return Ok(Self { solid: s, origin });
         }
-        let parts = s.split_shells(&shells);
+        let parts = s.split_shells(&shells)?;
         let sizes = parts.map(|p| (p.bounds(), p.tree(0.0)));
-        let crossings = s.crossing_shells(&shells);
+        let crossings = s.crossing_shells(&shells)?;
         let crossing = |k: Shell, i: Shell| crossings.get(&[k.min(i), k.max(i)]).copied();
         let goes_around = |k: Shell, i: Shell| parts[k].turns_around(&sizes[k].1, &parts[i]) != 0;
         let is_around = |k: Shell, i: Shell| {
@@ -180,7 +181,7 @@ impl Solid {
     /// Joins bodies that share volume. Bodies that are clear of each other or only touch stay as they
     /// are
     pub(super) fn with_bodies_joined(self, report: &mut RepairReport) -> Result<Self, RepairError> {
-        let bodies = self.bodies();
+        let bodies = self.bodies()?;
         if bodies.len() == 1 {
             return Ok(self);
         }
@@ -190,9 +191,11 @@ impl Solid {
         let boxes: Vec<Bounds> = bodies.iter().map(Self::bounds).collect();
         for i in 0..bodies.len() {
             for j in i + 1..bodies.len() {
-                let is_overlap =
-                    || matches!(bodies[i].meeting(&bodies[j]), Meeting::Overlaps { .. });
-                if group[i] == group[j] || !boxes[i].touches(boxes[j]) || !is_overlap() {
+                step(1)?;
+                if group[i] == group[j] || !boxes[i].touches(boxes[j]) {
+                    continue;
+                }
+                if !matches!(bodies[i].meeting(&bodies[j])?, Meeting::Overlaps { .. }) {
                     continue;
                 }
                 let (low, high) = (group[i].min(group[j]), group[i].max(group[j]));
@@ -214,7 +217,7 @@ impl Solid {
             if !others.is_empty() {
                 // a Boolean cannot mend a body that is broken itself
                 for &i in &members {
-                    if let Some(place) = bodies[i].self_crossing() {
+                    if let Some(place) = bodies[i].self_crossing()? {
                         return Err(RepairErrorKind::CrossesItself.at(place));
                     }
                 }
@@ -223,7 +226,7 @@ impl Solid {
                         .union(&bodies[i])
                         .map_err(|e| RepairError::of_boolean(e, boxes[i].center()))?;
                 }
-                report.joined += members.len().saturating_sub(one.bodies().len());
+                report.joined += members.len().saturating_sub(one.bodies()?.len());
             }
             // the groups are clear of each other or only touch, so their surfaces stand side by side
             parts.push(one);

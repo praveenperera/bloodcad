@@ -103,7 +103,7 @@ fn held(
 ) -> Walled {
     let made = s.layer_on_grid(kept, what, depth, cell).unwrap();
     assert!(made.solid.to_mesh().to_solid().is_ok(), "not closed");
-    assert_eq!(made.solid.self_crossing(), None);
+    assert_eq!(made.solid.self_crossing(), Ok(None));
     let GridMade {
         error, left_out, ..
     } = by_grid(&made);

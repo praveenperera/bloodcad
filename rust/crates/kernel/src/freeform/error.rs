@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use crate::budget::Limit;
 use crate::error::{Place, ShapeError, ShapeErrorKind};
 use crate::topology::short::Short;
 use crate::vector::V3;
@@ -86,6 +87,12 @@ impl FreeformErrorKind {
 impl From<FreeformErrorKind> for FreeformError {
     fn from(kind: FreeformErrorKind) -> Self {
         Self { kind, place: None }
+    }
+}
+
+impl From<Limit> for FreeformError {
+    fn from(limit: Limit) -> Self {
+        ShapeError::from(limit).into()
     }
 }
 

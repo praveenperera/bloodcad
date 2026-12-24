@@ -366,9 +366,9 @@ fn a_planetary_set_prints_where_its_gears_belong() {
         .collect();
     for (i, part) in laid.iter().enumerate().skip(1) {
         let least = if i < 4 { 0.3 } else { 1.0 };
-        assert!(laid[0].closest_points(part).distance > least);
+        assert!(laid[0].closest_points(part).unwrap().distance > least);
     }
-    assert_near(laid[1].closest_points(&laid[4]).distance, 0.3, 0.1);
+    assert_near(laid[1].closest_points(&laid[4]).unwrap().distance, 0.3, 0.1);
 }
 
 #[test]

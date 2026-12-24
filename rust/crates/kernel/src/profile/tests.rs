@@ -49,7 +49,7 @@ fn strips_thinner_than_the_chord_get_enough_facets() {
     assert!((area - 0.004 * half * 4.0 / 3.0).abs() < 1e-5);
     // the facets only have to stay within 0.01 mm
     let part = extrude(&cap, 1.0, Tolerance::STANDARD).unwrap();
-    assert_eq!(part.self_crossing(), None);
+    assert_eq!(part.self_crossing().unwrap(), None);
     assert!(part.volume() > 0.7 * area && part.volume() < area);
     // two profiles with 0.003 mm between them, where facets that turn by 8 degrees reach across
     let ring = Profile::with_holes(circle(5.0), vec![circle(4.0)]).unwrap();
@@ -82,25 +82,20 @@ fn more_facets_never_hide_a_real_crossing() {
     // a wall of 0.0001 mm at the same place is thin, but right
     let thin = Profile::with_holes(disc.clone(), vec![aside(&hole, 48.9999)]).unwrap();
     let part = extrude(&thin, 1.0, Tolerance::STANDARD).unwrap();
-    assert_eq!((part.self_crossing(), part.euler()), (None, 0));
+    assert_eq!((part.self_crossing().unwrap(), part.euler()), (None, 0));
     assert!((part.volume() - thin.area()).abs() < 0.01 * TAU * 51.0);
-    assert!(loops_meet(&[disc, out]));
-    assert!(!loops_meet(thin.loops()));
+    assert!(loops_meet(&[disc, out]).unwrap());
+    assert!(!loops_meet(thin.loops()).unwrap());
     // smooth joints part slowly and are no crossing, nor are the two corners of a half disc
     let soft = |w, h, rx, ry| Loop::soft_rectangle(w, h, rx, ry).unwrap();
-    assert!(!loops_meet(&[
-        soft(30.0, 20.0, 5.0, 3.0),
-        soft(9.0, 4.0, 2.0, 2.0)
-    ]));
+    assert!(!loops_meet(&[soft(30.0, 20.0, 5.0, 3.0), soft(9.0, 4.0, 2.0, 2.0)]).unwrap());
     let mut top = Path::start(v2(1.0, 0.0)).unwrap();
     top.arc_through(v2(0.0, 1.0), v2(-1.0, 0.0)).unwrap();
     let base = Curve::Line {
         from: v2(-1.0, 0.0),
         to: v2(1.0, 0.0),
     };
-    assert!(!loops_meet(&[
-        Loop::from_curves(&[top.curves()[0], base]).unwrap()
-    ]));
+    assert!(!loops_meet(&[Loop::from_curves(&[top.curves()[0], base]).unwrap()]).unwrap());
 }
 
 #[test]
@@ -112,7 +107,7 @@ fn edges_too_short_to_see_are_no_crossing() {
             Loop::rounded_rectangle(size, size, 5.0, RectanglePosition::default()).unwrap();
         let p = Profile::with_holes(outline, vec![turned_circle(4.997, 3.0)]).unwrap();
         let part = extrude(&p, 1.0, Tolerance::STANDARD).unwrap();
-        assert_eq!((part.self_crossing(), part.euler()), (None, 0));
+        assert_eq!((part.self_crossing().unwrap(), part.euler()), (None, 0));
         assert!((part.volume() - p.area()).abs() < 0.01 * p.loops()[0].length());
         assert_eq!(refusal(Drawing::checked(vec![p])), None);
     }

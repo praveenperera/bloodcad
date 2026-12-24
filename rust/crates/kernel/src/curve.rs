@@ -10,7 +10,7 @@ use std::f64::consts::{PI, TAU};
 use crate::affine::Affine2;
 use crate::bounds::Bounds2;
 use crate::error::{ShapeError, ShapeErrorKind};
-use crate::tolerance::{Tolerance, longest_reach, whole_steps};
+use crate::tolerance::{REACH, Tolerance, longest_reach, whole_steps};
 use crate::trig::{acos, atan2, hypot, sin, sin_cos};
 use crate::vector::{V2, v2};
 
@@ -279,6 +279,25 @@ impl Curve {
         }
         out.push(self.piece(last, 1.0));
         out
+    }
+
+    /// The curve if all of its numbers are within [`REACH`], also those that no point of it shows,
+    /// such as the center of an arc
+    pub(crate) fn if_in_reach(self) -> Option<Self> {
+        let is_in_reach = match self {
+            Self::Line { from, to } => from.is_in_reach() && to.is_in_reach(),
+            Self::Arc {
+                from,
+                to,
+                center,
+                u,
+                v,
+                start,
+                ..
+            } => [from, to, center, u, v].iter().all(|p| p.is_in_reach()) && start.abs() <= REACH,
+            Self::Bezier { from, a, b, to } => [from, a, b, to].iter().all(|p| p.is_in_reach()),
+        };
+        is_in_reach.then_some(self)
     }
 
     /// Moves, turns, mirrors or stretches the curve

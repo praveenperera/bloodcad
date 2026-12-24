@@ -8,7 +8,7 @@ use bloodcad_kernel::{
     TextureOptions,
     TextureSpan::{Around, Width},
     Tolerance, V2, V3, loft, revolve, sphere,
-    trig::{asin, hypot},
+    trig::{asin, hypot, sin_cos},
     v2, v3,
 };
 
@@ -333,4 +333,75 @@ fn an_open_end_off_the_part_leaves_no_rim() {
     assert_one_body(&t.solid, &plate);
     // a groove of 8 mm from end to end, 1 mm deep
     assert_near(plate.volume() - t.solid.volume(), 160.0, 1e-6);
+}
+
+/// The lowest place of the rim of a cup that ends at `z = top`, around the z axis
+///
+/// Endless where nothing is left of the last millimeter
+fn lowest_rim(cup: &Solid, top: f64) -> f64 {
+    const PLACES: u32 = 720;
+    let high: Vec<[V3; 3]> = cup
+        .triangles()
+        .map(|t| cup.triangle(t))
+        .filter(|t| t.iter().any(|p| p.z > top - 1.0))
+        .collect();
+    (0..PLACES).fold(f64::INFINITY, |lowest, i| {
+        let (s, c) = sin_cos(TAU * (f64::from(i) + 0.37) / f64::from(PLACES));
+        let (along, across) = (v3(c, s, 0.0), v3(-s, c, 0.0));
+        let sides = high.iter().flat_map(|&[a, b, c]| [(a, b), (b, c), (c, a)]);
+        let here = sides.fold(f64::NEG_INFINITY, |here, (a, b)| {
+            let (from, to) = (a.dot(across), b.dot(across));
+            let passes = (from > 0.0) != (to > 0.0);
+            if !passes {
+                return here;
+            }
+            let p = a + (b - a) * (from / (from - to));
+            if p.dot(along) > 0.0 {
+                here.max(p.z)
+            } else {
+                here
+            }
+        });
+        lowest.min(here)
+    })
+}
+
+#[test]
+fn an_open_texture_leaves_the_rim_of_a_thin_funnel_or_is_refused() {
+    // grooves of 4 mm down to 0.5 mm, and bumps that reach half as deep at the rim
+    let grooves = map(20, 2, |x, _| if (x - 0.5).abs() < 0.1 { 0.0 } else { 1.0 });
+    let cuts = [
+        (even(0.0), 1, 1.0),
+        (grooves.clone(), 3, 1.0),
+        (grooves.clone(), 9, 1.0),
+        (grooves, 24, 1.0),
+        (bumps(1), 5, 0.5),
+    ];
+    for (rim, low) in [(0.3, 2.0), (0.9, 9.0)] {
+        let cup = lathed(&[
+            v2(10.0, 0.0),
+            v2(10.0, 20.0),
+            v2(10.0 - rim, 20.0),
+            v2(low, 6.0),
+            v2(0.0, 6.0),
+        ]);
+        let on = cup.whole_skin_at(v3(10.0, 0.0, 9.0), Direction::Z).unwrap();
+        for (map, copies, share) in &cuts {
+            for over in [-0.2, -0.02, 0.02, 0.2] {
+                let o = open(*copies, on.length, (rim + over) / share, 0.5);
+                let what = format!("rim {rim}, hollow from {low}, {copies} copies, {over} mm over");
+                let made = cup.engraved_texture(map, &on.skin, o, PLAIN);
+                // bumps get deeper below the rim, and can come out there first
+                let may_fail = over > 0.0 || *share < 1.0;
+                match made {
+                    Ok(t) => {
+                        // cells of 0.5 mm miss the floor of a narrow groove, but not of an even cut
+                        assert!(over < 0.0 || *copies > 1, "{what}");
+                        assert_near(lowest_rim(&t.solid, 20.0), 20.0, 1e-9);
+                    }
+                    Err(e) => assert!(may_fail && e.kind == OffFace, "{what}: {e:?}"),
+                }
+            }
+        }
+    }
 }
