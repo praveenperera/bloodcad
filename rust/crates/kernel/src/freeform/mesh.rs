@@ -14,7 +14,7 @@ use crate::tolerance::{JOIN, MOST_POINTS, MOST_TRIANGLES, Tolerance, whole_steps
 use crate::vector::{ORIGIN, V3};
 
 /// Neighboring pieces that turn by less than this go on smoothly. It is the cosine of 1 degree
-pub(super) const CREASE: f64 = 0.999_847_695_156_391_3;
+pub(crate) const CREASE: f64 = 0.999_847_695_156_391_3;
 /// A front that turns this fast, in radians by the way through a piece, does so in a fold
 const FOLD: f64 = 60.0;
 /// The share of the tolerance that the bends may use up. Of the rest, [`TWIST_SHARE`] goes to the
@@ -25,13 +25,13 @@ const TWIST_SHARE: f64 = 0.2;
 /// Whether the rows, and whether the columns, run back into themselves, by their ends or because
 /// the poles there lie on each other
 #[derive(Clone, Copy)]
-struct Seams {
-    rows: bool,
-    columns: bool,
+pub(crate) struct Seams {
+    pub(crate) rows: bool,
+    pub(crate) columns: bool,
 }
 
 impl Seams {
-    fn of(s: &FreeSurface) -> Self {
+    pub(crate) fn of(s: &FreeSurface) -> Self {
         Self {
             rows: s.ends.rows.is_ring() || s.net.is_welded(Lines::Rows),
             columns: s.ends.columns.is_ring() || s.net.is_welded(Lines::Columns),
@@ -410,7 +410,7 @@ fn total(steps: &[usize]) -> usize {
 
 /// How many places tell the bends of a piece. Those of a cubic change evenly, so its ends say it
 /// all, but weights can crowd a bend anywhere
-fn looks(degree: usize, is_weighted: bool) -> usize {
+pub(crate) fn looks(degree: usize, is_weighted: bool) -> usize {
     if is_weighted {
         2 * degree + 3
     } else if degree <= 3 {
