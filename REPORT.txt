@@ -1,0 +1,512 @@
+PARITY OF TESTS FOR DRAWINGS, TEXT, IMPORTS, FREE SURFACES AND GEARS
+
+Merge: a2d86e78e646aec1039ad0ed709510ff5cc888c7 (branch cloud/tests-drawings). The commit above it only adds this file
+Based on origin/master 65733ebb, which was the newest one when the checks of the end ran
+Only tests changed. The one line outside of a test is `#[cfg(test)] mod tests;` in kernel/src/in_file.rs
+
+
+1. A FAULT IN THE RUST CODE
+
+A refusal names the wrong place where a side of an outline only touches another one.
+  Where: rust/crates/kernel/src/region.rs:159-167, `near_both`, called by `check_apart` in line 151
+  Cause: for two sides that meet it takes the crossing of their two lines, as a share `t` of side `a`. When side `a` ends on side `b`, the
+  lines cross at t = 1, and rounding or a gap of up to JOIN (1e-9 mm) gives slightly more than 1. Then `a.from` comes back, the far end of
+  the side, and not `a.to`. So the place is off by the length of the side. Blood limits t to 0..1 (cad/drawing_sort.blood:127). Limiting it
+  here would cure this too, with a case of its own for sides that run along each other. Not tried, since the kernel was not to be changed
+  Who sees it: the place of SelfCrossing from `Profile::new` and `with_holes`, and of Touching from `Solid::punch` with leaning walls
+  (kernel/src/sheet/drafted.rs:620-621). Shapes are still refused for the right reason, and no part comes out wrong
+
+  Two tests with #[ignore] show it:
+  a) kernel/tests/engine/profiles.rs a_notch_that_touches_the_other_side_is_refused_at_its_tip (new, made to be checked by hand)
+     Input: the polygon (0, 0), (10, 10 - 1e-10), (20, 0), (15, 10), (5, 10)
+     Wanted: SelfCrossing at (10, 10). Found: SelfCrossing at (0, 0), 14.1 mm away
+     By hand: the side from (0, 0) to the tip reaches y = 10 at t = 10 / (10 - 1e-10) = 1.00000000001, so t is over 1 and `a.from` is taken
+  b) kernel/tests/sweeps/punches.rs a_floor_that_comes_apart_is_refused_where_its_round_corners_cross (from cad/drawing_thin_tests.blood,
+     "a refusal says where the outlines meet")
+     Input: two plates of 6 x 6 mm around x = -5 and 5 with a bar of 6 x 2 between them, punched 2 mm deep with walls at 45 degrees
+     Wanted: Touching at x = +-(2 + root of 3) = +-3.7321, y = 0, within 0.01. Found: x = 3.84776, y = 0.2346
+     By hand: 2 mm down, arcs of radius 2 around the corners (2, 1) and (2, -1) cross where (x - 2)^2 + 1 = 4, so x = 2 + root of 3. A
+     quarter turn has 12 facets of 7.5 degrees, so the crossing at 30 degrees is a corner of both. The corner before it, at 22.5 degrees, is
+     at (2 + 2 cos 22.5, 1 - 2 sin 22.5) = (3.84776, 0.23463), which is what came out
+
+Faults in Blood: none found in this area.
+A comment in kernel/src/profile/tests.rs said that two bodies 0.003 mm apart can still cross. They no longer do, the test now checks
+that as Blood does, and the comment is gone
+
+
+2. WHAT WAS PORTED
+Almost every claim had a Rust test with the same inputs and numbers. These had none, or a weaker one:
+
+New tests
+  kernel/tests/drawings/thin.rs      of_two_wedges_only_the_one_sharper_than_30_degrees_has_a_thin_tip
+  kernel/tests/drawings/booleans.rs  a_crescent_thinner_than_the_chord_is_cut_off_and_raised
+  kernel/tests/sweeps/punches.rs     a_floor_that_comes_apart_is_refused_where_its_round_corners_cross (ignored, see 1)
+  kernel/tests/engine/profiles.rs    a_notch_that_touches_the_other_side_is_refused_at_its_tip (ignored, see 1; has no test in Blood)
+  kernel/tests/text.rs               the_strokes_of_inter_bold_are_as_wide_as_the_guide_says
+                                     letters_get_bolder_to_reach_a_stroke_width
+  files/tests/files/picture.rs       the_upper_right_pixel_is_the_upper_right_corner_of_a_texture
+  files/tests/files/stl.rs           text_is_refused_where_the_binary_form_is
+  kernel/tests/bodies.rs             a_cavity_stays_in_the_innermost_body_whatever_comes_between_them
+  kernel/src/curve/tests.rs          a_cusp_and_a_loop_need_few_facets
+  kernel/src/in_file/tests.rs        rounding_moves_a_triangle_across_its_plane_by_one_step_at_most
+Claims added to tests that were there, or held to the numbers of Blood
+  kernel/tests/drawings/booleans.rs  what is left of a strip can be written to a file, too
+  kernel/tests/drawings/loops.rs     the place where two circles touch within 0.01 mm, was 0.02
+  kernel/src/profile/tests.rs        two bodies 0.003 mm apart do not cross
+  kernel/tests/shells/plates.rs      plates in a ball are closed and free of crossings
+  kernel/tests/bodies.rs             a body that faces inward and comes first
+  kernel/src/font/tests.rs           a glyph number beyond the font
+  files/tests/files/picture.rs       a whole BMP file
+  files/tests/files/obj.rs           volumes of boxes to 1e-9, was 1e-3, and no crossings
+  files/tests/files/dxf.rs           no crossings
+  files/tests/files/svg.rs           a tag without its end, and two areas exactly
+  kernel/tests/gears/planets.rs      parts of a train are apart, names of a set, a ring without play, module 3
+  kernel/tests/gears/running.rs      both parts of a step drive stand on the bed and are sound
+  kernel/tests/gears/shapes.rs       a bore has as many facets as a cylinder of its size
+  kernel/src/gear/tests.rs           the involute of 20 degrees, two angles to 1e-12, was 1e-9
+  kernel/tests/freeform/{surfaces,lofts}.rs  a floor that looks down to 1e-12, and the radius of a bulge as close as in Blood
+
+
+3. NOT PORTED
+  cad/freeform_sweep_tests.blood, all 8 tests: there is no code to test, see 4
+  Fonts are found by name: there is no `Fonts`, see 4
+  Results that Rust changes on purpose, which its own tests hold: the coarse pipe whose wall Blood refuses is built, and a gear of 20 teeth in
+  a ring of 24, a ring shift of 0.8, and a train of 14 and 18 teeth without play are refused
+  How Blood prints a STEP file and a part of a 3MF file: Rust derives `Debug`, and nobody reads that text
+  The limit of curves inside of the pen for outlines: in Rust the readers count them
+  A bare SVG path that is refused has no line in Rust, where Blood always says line 1. Files name the line
+
+
+4. PUBLIC FUNCTIONS OF BLOOD THAT RUST DOES NOT HAVE, on no branch either
+  FreeSurface.sweep and FreeSurface.sweep_between, with FreeSweepOptions (cad/freeform_sweep.blood:33 and 42)
+    Callers in kit/, models/ and examples/: none. Elsewhere stress/free_textures.blood:61
+  Fonts with new, load, set_fallback and font (cad/font.blood:257)
+    Callers in kit/, models/ and examples/: none. Elsewhere verify/cases/text_projection.blood
+  Bounds2.outside_point (cad/curve_bounds.blood:52)
+    Callers in kit/, models/ and examples/: none. Elsewhere cad/drawing.blood, whose Rust form does without it, and
+    verify/cases/curves_2d_curve.blood
+  Path.svg_path, Loop.svg_path, Drawing.svg_path, Path.is_counterclockwise and Loop.meets are not on master, but on try/curves
+  FreeSurface.sweep was looked for on all branches again at the end, also on the new try/mechanisms, try/root-next and try/topology
+
+
+5. DECISIONS
+  Claims that belong to a test that is there went into it, so there are few new tests
+  A test of random shapes in Blood takes any seed. In Rust the seeds are fixed, and that counts as the same
+  "Sound" in Rust (`to_mesh().to_solid()` or `self_crossing`) asks for more than in Blood, which only looks at the edges
+  There is no cad/outline_tests.blood. Outlines of files are tested in import_outline_tests, and those are in the table
+
+
+6. WHAT RAN
+All from rust/ on the commit to merge, with rustc 1.101.0
+  cargo fmt --check: clean
+  cargo clippy --locked --workspace --all-targets -- -D warnings: no warnings, 1m 15s
+  cargo test --locked --no-fail-fast -p bloodcad-kernel -p bloodcad-files: 1905 passed, 0 failed, 10 ignored
+    files: 18 unit tests, 186 in tests/files
+    kernel: 322 unit tests, 1379 in tests/, of these drawings 45, engine 94, sweeps 143, shells 52, gears 58, freeform 46, text 16, bodies 15
+    Ignored: the two of 1, and eight that were ignored on master already (exact 2, motion 4, slides 2)
+Not run on this machine: the tests of the other crates (bloodcad, check, cli, compare, lang, models, stress, trig, units, view), which this
+work does not touch. The workflow Rust runs them on the push of this file, after this text was written, so its result is not in here
+The Blood tests were read and not run, since there was no Blood compiler here
+Merging into try/curves, fields, root-next, topology, files, mechanisms, engine-core, options, check, base/lang and cloud/printing-direction
+was tried with git merge-tree and has no conflicts. Nothing was built or tested on those merges
+
+
+7. STILL OPEN
+  The fault in 1, with its two tests. The 8 tests of cad/freeform_sweep_tests.blood wait for FreeSurface.sweep
+
+
+8. THE TABLE
+Every claim of every test in the files that were asked for
+
+
+CURVES, DRAWINGS, OFFSETS, PROFILES
+Paths below rust/crates/kernel. "same" means the same inputs, numbers and slack
+
+cad/curve_tests.blood -> tests/engine/curves.rs
+  a curve knows its points, length, box and nearest place | arc and parabola: kind, length, points, box, nearest, holds | same: a_curve_knows_its_points_length_box_and_nearest_place
+  the nearest place is found however close others are | hook, flat ellipse both ways, center of an ellipse | same: the_nearest_place_is_found_however_close_others_are
+  no sampled point is nearer than the nearest place | 40 random curves for a seed | same, seeds 1 to 3: no_sampled_point_is_nearer_than_the_nearest_place
+  cut pieces add up to the curve | 3 pieces, lengths, middle, 2 refusals | same: cut_pieces_add_up_to_the_curve
+  curves meet where algebra says | points, touching, none, gap, 2 stretches | same: curves_meet_where_algebra_says
+  the search for a meeting ends when stored ends lie beside their curve | at most one meeting, the crossing | same name
+  no sampled points of two curves are closer than their distance | 30 random pairs, both ways | same name, seeds 1 to 3
+  the distance of two curves is not mistaken ... | 3 pairs against a finer and finer grid, circles side by side | same name
+  the loop of a curve that crosses itself counts for the distance | 4 turns, both ways | same name
+  curves that all but touch still have a distance | 3 heights, line and circle, crossing, itself | same name
+  parts of curves have distances of their own | 3 numbers | same name
+cad/curve_function_tests.blood -> tests/wires.rs, tests/sweeps/paths.rs
+  a wire follows a function within the tolerance | screw, cone, joints, coarse, backward | same: a_wire_follows_a_function_within_the_tolerance; the bar along the closed crown | same: a_ring_follows_a_function_that_closes
+  a function may start slowly or rest on its way | 4 wires | same name; the bar along the slow one | same: a_bar_follows_a_function_that_starts_slowly
+  a function that jumps, never moves or leaves is refused | 7 refusals, the bend | same name
+cad/curve_space_tests.blood -> tests/wires.rs
+  wires have the lengths, points and directions of their formulas | helix, hands, circles by axis, ellipse, arcs, tiny helix, refusals | same: helices_climb_and_turn_as_their_formula, circles_start_where_their_axis_says, arcs_run_through_their_points
+  wires join, turn into points and run through points | joining, hexagon, star, facets, through, bezier, plane | same: wires_join_in_any_order, arcs_run_through_their_points, smooth_wires_have_no_corner_at_their_points, sketches_become_wires_on_a_plane
+cad/drawing_tests.blood -> tests/drawings/{booleans,loops,offsets}.rs, src/drawing/tests.rs
+  booleans on drawings keep exact arcs | same: booleans_keep_exact_arcs
+  a frame with screw holes has the area of its parts | same name
+  edges on each other join, vanish or are refused | same name
+  loose loops find their holes | same name; the star | a_star_that_crosses_itself_is_filled_in_the_middle; distances | drawings_know_their_distance
+  random points agree with booleans and offsets | same name, seeds 0 to 19
+  offsets have the areas of Steiner's formula | same name; the dumbbell | a_dumbbell_parts_at_its_bridge_and_grows_together_again
+  discs that hardly overlap have no distance | same name
+  loose loops may lie closer than the chord | same name
+  a loop between an arc and its facet lies inside | same name
+  many rings around each other become a target | same name
+  a sieve with a thousand holes becomes a solid | same name. One shell follows from Euler number and one profile
+  a drawing with too many points says how many | same name
+  separate parts count together for the limit | same name
+  corners of different loops on one line leave no flat triangle | same name
+  a strip that closes when its corners are joined is refused with its place | same name; that what is left can be written to a file | MISSING, now in the same test
+  a strip with short edges that lies on itself is refused | same name
+cad/drawing_thin_tests.blood -> tests/drawings/{thin,booleans,loops,offsets}.rs, src/drawing/tests.rs, tests/sweeps/punches.rs
+  strokes that are too thin are found and corners are not | bridge, plates, 50 mm, bad widths | same name; whisker, wall, dot | whiskers_walls_and_dots_are_thin; two wedges | MISSING, now of_two_wedges_only_the_one_sharper_than_30_degrees_has_a_thin_tip
+  parts that meet in a point come on their own | same name
+  an opened drawing can be cut from its own | same name
+  a refusal says where the outlines meet | corner on corner within MEET | edges_on_each_other_join_vanish_or_are_refused; circles that touch within 0.01 mm | WEAKER (0.02), now 0.01 in loose_loops_may_lie_closer_than_the_chord; the floor of a waist | MISSING, now a_floor_that_comes_apart_is_refused_where_its_round_corners_cross
+  tiny holes and slots stay | same name
+  walls that a corner makes thin are found | same name
+  a part that meets itself ends before that point | same name
+  curves that leave a point in the same direction keep their order | same name
+  thin parts of large drawings are found | same: a_large_drawing_of_arcs_says_when_it_has_too_many
+cad/drawing_widths_tests.blood -> tests/drawings/widths.rs, tests/text.rs
+  all nine tests | same names; the widths of letters | tests/text.rs, see the part on text
+cad/offset_tests.blood -> tests/shells/{plates,pipes}.rs
+  a plate in a coarse ball stays in it | volumes | same name; the thick plate is sound | MISSING, now every plate there is proven closed and free of crossings
+  a plate thicker than a ring is the whole ring | same name
+  a plate or wall that leaves its place is refused | same: a_plate_that_leaves_its_place_is_refused, a_plate_behind_the_inside_of_a_cut_ball_is_refused; the coarse pipe is refused | NOT WANTED: Rust builds this wall on purpose (PORTED-curves.md, slabs that run through themselves), and a_pipe_of_coarse_facets_from_round_to_oval_gets_an_even_wall holds it to a volume that was counted
+  plates end in line with the faces beside them | same name
+  a plate goes past the end of another one beside it | same name
+cad/offset_even_tests.blood -> src/offset/{strip,convex,build}.rs, src/offset/tests/handles.rs, tests/shells/offsets.rs
+  a round as large as the wall takes few pieces | pieces | same name in strip.rs; the volume | a_round_as_large_as_the_wall_leaves_a_sharp_edge
+  a strip goes across the round first | same name in strip.rs
+  a wall may be thicker than the round on the rim of a hole | same name; size of the pieces | no_piece_over_a_round_is_so_large_... in convex.rs
+  a piece around a whole body does not fill it | same name in convex.rs
+  tiny steps along a seam get no rounds | same name
+  a handle shrinks the same with its tiny steps and without them | same name in build.rs
+  a wall thicker than the round is no deeper than asked | same name
+  a facet is near others only if all of it is | same name in convex.rs
+  steps beside an open face stay | same name
+  a wall ends exactly in the plane of the open face | same name
+  a layer goes past every facet of a round side where it ends | same name
+  a wall without tiny steps still reaches the foot of an open riser | same name
+cad/profile_tests.blood -> tests/engine/profiles.rs, src/profile/tests.rs, tests/drawings/booleans.rs
+  inset moves lines and arcs, and refuses to erase them | same name
+  bad profiles are refused | same name
+  holes that cross by less than a facet can show are refused by a finer sweep | same name
+  strips thinner than the chord get enough facets | a crescent and two profiles | same name; the crescent as a cut leaves it | MISSING, now a_crescent_thinner_than_the_chord_is_cut_off_and_raised; that both bodies stay apart | MISSING, now in the same test
+  more facets never hide a real crossing | same name
+  edges too short to see are no crossing | same name
+  a profile without its holes is the whole outline | same name
+cad/outline: there is no file cad/outline*. The outlines of files are in import_outline
+
+
+FONTS, TEXT, HEIGHTS FROM PICTURES, WRITING STEP
+
+Paths are in rust/crates. K = kernel/src/font/tests.rs, KT = kernel/src/text/tests.rs, T = kernel/tests/text.rs,
+P = files/tests/files/picture.rs, S = files/tests/files/step_write.rs, W = files/src/step/write.rs (tests at its end)
+
+cad/font_tests.blood
+| Blood test | Claims | Rust |
+| --- | --- | --- |
+| a small font gives its blocks | box, area, characters that are there, width of a letter without ink, ascender, descender, line height, units; for both maps and short places | K a_small_font_gives_its_blocks, and the line gap of an OS/2 table too |
+| points off the curve bend it | trace of all points, box, area of the round and of the sharp glyph | K points_off_the_curve_bend_it |
+| glyphs made of glyphs are placed, scaled and turned | 8 placements, blocks that meet by points, one profile | K glyphs_made_of_glyphs_are_placed_scaled_and_turned |
+| every table of kerning moves the next letter | 7 tables, other pairs stay, box of B, GPOS before kern | K every_table_of_kerning_moves_the_next_letter |
+| kerning for Latin letters goes before the default | 3 pairs of values | K kerning_for_latin_letters_goes_before_the_default |
+| a broken font is refused with its reason | no font, packed, each missing table, 11 broken tables | K a_broken_font_is_refused_with_its_reason |
+| a broken glyph is refused when text needs it | 6 broken glyphs, crowds, backward places, a map beyond the glyphs | K a_broken_glyph_is_refused_when_text_needs_it |
+| same | a glyph number beyond the font is a stray glyph | missing -> added to the same test |
+| every stroke of a CFF glyph | 17 programs, every point | K every_stroke_of_a_cff_glyph |
+| a broken CFF glyph is refused with its reason | 11 programs, the bomb of subroutines, 3 broken tables | K a_broken_cff_glyph_is_refused_with_its_reason |
+| a CFF font of several parts takes subroutines from the right one | both forms of the choice | K a_cff_font_of_several_parts_takes_subroutines_from_the_right_one |
+| fonts are found by name | names, default, fallback, replace, bad data changes nothing | not wanted: Rust has no `Fonts`, see functions below. That bad data is no font: K a_broken_font_is_refused_with_its_reason |
+| damaged fonts give an error or a shape, and nothing else | every byte of a small font, its first bytes | K any_byte_of_a_small_font_may_be_wrong |
+| same | 400 damaged copies of both real fonts, 40 cut ones | T damaged_fonts_give_an_error_or_a_shape_and_nothing_else |
+
+cad/text_tests.blood
+| Blood test | Claims | Rust |
+| --- | --- | --- |
+| letters have the area of their curves | 18 areas, outlines, holes | T letters_have_the_area_of_their_curves |
+| text has the widths that HarfBuzz gives | 8 widths, sizes of three lines | T text_has_the_widths_that_harfbuzz_gives |
+| lines stand where start, spacing and alignment say | box of H, 3 alignments, centered, mirrored | T lines_stand_where_start_spacing_and_alignment_say |
+| facets stay as close to the curves as asked | 3 tolerances, more points each time | T facets_stay_as_close_to_the_curves_as_asked |
+| facets keep to the asked gap and turn, or the text is refused | 5 gaps and turns, 6 texts that are or are not too fine | KT facets_keep_to_the_asked_gap_and_turn_or_the_text_is_refused |
+| a corner within one curve does not need endless facets | 3 sizes, count and area | KT a_corner_within_one_curve_does_not_need_endless_facets |
+| text follows a circle with upright letters of the same shape | area, letters, place of each, common center, 6 refusals | T text_follows_a_circle_with_upright_letters_of_the_same_shape |
+| text that cannot come out right is refused with its reason | sizes, spacings, too far, 8 texts, width of nothing | T text_that_cannot_come_out_right_is_refused_with_its_reason |
+| raised and engraved letters change a plate by their own volume | volumes, shells, Euler number for 5 sizes, no crossing | T raised_and_engraved_letters_change_a_plate_by_their_own_volume |
+| a letter grows by an offset like any drawing | area, volume of the rim | T a_letter_grows_by_an_offset_like_any_drawing |
+| letters flush with an edge, and walls of 0.4 mm | raised, engraved, frame | T letters_flush_with_an_edge_and_walls_of_0_4_mm |
+| letters bind to any face | volumes and bounds on the front | T letters_bind_to_any_face |
+| letters have the exact height that was asked for | capitals, round letters made level, what stays, the CFF font | T letters_have_the_exact_height_that_was_asked_for |
+| the strokes of Inter Bold are as wide as the guide says | 16 ends of ranges of docs/text.md | missing -> T the_strokes_of_inter_bold_are_as_wide_as_the_guide_says |
+| letters get bolder to reach a stroke width | 4 letters apart, gap, stroke 2.4, height 10 | missing -> T letters_get_bolder_to_reach_a_stroke_width |
+| letters move apart by the letter spacing | drawn and measured, middle stays, dot moved back, 5 refusals | T letters_move_apart_by_the_letter_spacing |
+
+cad/text_fill_tests.blood
+| Blood test | Claims | Rust |
+| --- | --- | --- |
+| contours that overlap, touch and cross fill the right area | 18 cases: area, outlines, holes, a sound solid | KT contours_that_overlap_touch_and_cross_fill_the_right_area |
+| hooks smaller than the grid are cut off | both sides | KT hooks_smaller_than_the_grid_are_cut_off |
+| random tangles are filled where they wind around a point | the same 120 tangles from the same numbers | KT random_tangles_are_filled_where_they_wind_around_a_point |
+| a crowd of crossing lines is refused in time | refusal | KT a_crowd_of_crossing_lines_is_refused_in_time |
+
+files/height_map_tests.blood
+| Blood test | Claims | Rust |
+| --- | --- | --- |
+| a gray picture gives heights from its upper left corner | columns, rows, heights | P a_gray_picture_gives_heights_from_its_upper_left_corner, every height exactly |
+| same | the upper right pixel is the highest corner of a texture, at (8, 7, 3.01) | missing -> P the_upper_right_pixel_is_the_upper_right_corner_of_a_texture |
+| pictures without heights are refused | color, clear pixel, one row, nothing, a cut file, too many pixels | P pictures_without_heights_are_refused, for every length of the file |
+| same | a whole BMP file is unreadable | only its first 6 bytes were tried -> added to the same test |
+| a picture in color gives heights by its brightness or by one of its colors | 4 channels, a clear edge | P a_picture_in_color_gives_heights_by_its_brightness_or_by_one_of_its_colors. It compares the heights exactly. Blood compares textures made from them within 1e-9, which says less |
+
+files/step_tests.blood
+| Blood test | Claims | Rust |
+| --- | --- | --- |
+| a box is six flat faces between eight corners, and the same box gives the same file | 8 counts, closed, facts, same text | S a_box_is_six_flat_faces_between_eight_corners |
+| same | the text that `show` gives for a file | not wanted: Rust derives `Debug`, and no caller reads it |
+| a STEP file starts and ends as the format wants, in millimeters | 6 lines, end, 5 records | S a_file_starts_and_ends_as_the_format_wants_in_millimeters |
+| triangles in one plane become one face with holes ... | bar, tower, holes | S triangles_in_one_plane_become_one_face_with_holes_and_no_corner_on_a_straight_edge |
+| every edge has two faces also where a surface touches itself | 4 solids: closed, no pinch, volume, off | S every_edge_has_two_faces_also_where_a_surface_touches_itself |
+| hollows stay inside their body, and separate bodies are separate solids | bodies, faces, 4 counts | S hollows_stay_inside_their_body_and_separate_bodies_are_separate_solids |
+| colors split a flat face, and places make an assembly | faces, styles, colors, 2 places | S colors_split_a_flat_face_and_places_make_an_assembly |
+| an assembly keeps its groups ... | counts, no empty node | S an_assembly_keeps_its_groups_and_leaves_out_empty_ones. A node with a shape and children is a group with both |
+| parts with very many facets get the short form | forms, faces, size, all 46 lines | W parts_with_very_many_facets_get_the_short_form, W the_short_form_of_a_box_is_a_text_that_other_programs_read_right. short_box.txt has the 46 lines of the Blood test, compared by a script |
+| hollows stay hollow in the short form | 6 counts | W hollows_stay_hollow_in_the_short_form |
+| a face with too many corners comes in pieces | faces, longest outline | S a_face_with_too_many_corners_comes_in_pieces |
+| a face that meets itself at a corner comes in pieces with plain outlines | closed, no pinch, faces | S a_face_that_meets_itself_at_a_corner_comes_in_pieces_with_plain_outlines |
+| nothing to write and shapes that are too thin are refused | nothing, no place, foil | S nothing_to_write_and_shapes_that_are_too_thin_are_refused |
+| a hollow may touch the outside in a point ... | 3 walls, pyramid | S a_hollow_may_touch_the_outside_in_a_point_but_no_wall_may_be_thinner_than_programs_can_tell |
+| a wall of nothing is refused in a solid without hollows ... | 3 floors | S a_wall_of_nothing_is_refused_without_hollows_as_well |
+| same | speck near and far, hair | S a_wall_of_nothing_is_refused_under_the_smallest_hollow |
+| same | slit | S a_narrow_slit_is_written |
+| a tiny shape that lies askew keeps its angles | faces, off, every point | S a_tiny_shape_that_lies_askew_keeps_its_angles |
+| points inside of a face count for how far it is off | faces, off, plane, closed | S points_inside_of_a_face_count_for_how_far_it_is_off |
+
+FAULTS: none found. Every ported claim holds with the numbers of Blood
+
+DECISIONS
+- The highest corner of a texture is looked up in the points of the kernel solid, in the tests of `files`, as the SDK gives no list of points
+- Checks of `sound` in Blood are `self_crossing` in Rust: whether edges have two sides is proven by the type of a solid
+
+FUNCTIONS OF BLOOD THAT RUST DOES NOT HAVE, also not on the try/* branches
+- `Fonts` with `new`, `load`, `set_fallback` and `font` (cad/font.blood:257). Nobody in kit/, models/ or examples/ calls it,
+  only verify/cases/text_projection.blood. A model in Rust holds its fonts as values, and the language as declared inputs
+- `Path.svg_path`, `Loop.svg_path`, `Drawing.svg_path`, `Path.is_counterclockwise` and `Loop.meets` are not on master, but on try/curves
+- `step`, `step_parts` and `step_assembly` are one function in Rust, `write_step`, over a tree of groups
+
+
+MESH AND DRAWING FILES
+Rust files: dxf.rs, glb.rs, obj.rs, stl.rs, svg.rs, threemf.rs are in crates/files/tests/files/; chains.rs, bodies.rs and
+engine/files.rs in crates/kernel/tests/. NEW marks what was written now
+
+cad/dxf_tests
+| Blood test | claims | Rust test |
+| lines and an arc in any order ... | layers, nothing skipped, area, volume, euler | dxf.rs lines_and_an_arc_in_any_order_and_direction_make_one_profile |
+|   | the prism is sound | NEW in the same test: self_crossing is None |
+| bulges turn to the side of their sign ... | both areas, mirrored bounds, height -4 | dxf.rs bulges_turn_... (bounds of the drawing, which are exact) |
+| old polylines, ellipses and splines | bulge area, height, ellipse, circle of nine points | dxf.rs old_polylines_are_read, ellipses_and_splines_are_read |
+| the unit comes from the file ... | inch, caller wins, BadUnit in line 8 | dxf.rs the_unit_comes_from_the_file_or_from_the_caller |
+| a layer can be chosen ... | one outline, counts, unknown layer is Empty | dxf.rs a_layer_can_be_chosen_... |
+| open and branching lines ... | 1 and 2 outlines, OpenOutline | dxf.rs open_and_branching_lines_... |
+| damaged DXF files ... | 16 refusals with their lines | dxf.rs damaged_files_are_refused_with_the_line, which has all of them |
+| many lines from one point ... | 20,000 open outlines | dxf.rs many_lines_from_one_point_... |
+| arcs around far centers stop at the limit, not after it | TooMany(200,000) | dxf.rs arcs_around_far_centers_stop_at_the_limit_of_curves |
+|   | the pen itself holds exactly 200,000 curves then | not wanted: the pen of the kernel has no limit, the readers count (files/src/outline.rs check_curves) |
+| a spline of high degree ... | lowest place | dxf.rs a_spline_of_high_degree_... |
+| a control point with next to no weight ... | pull for three weights, end, quarter circle | dxf.rs a_control_point_with_... |
+| outlines above each other ... | 4 closed outlines, heights, areas | dxf.rs outlines_above_each_other_... |
+| rounding, dots and invisible entities ... | all 7 cases | dxf.rs rounding_dots_and_invisible_entities_... |
+
+cad/glb_tests: all 14 tests are in glb.rs with the same names, numbers and refusals. The list of 42 damaged entries and the 21
+lost shapes were compared row by row, and none is missing
+
+cad/import_tests
+| a mesh splits into bodies, a cavity stays in the innermost body | volumes, shells, euler of three bodies with cavities between them, sound | bodies.rs a_cavity_goes_with_the_body_around_it has other numbers and no third body. NEW bodies.rs a_cavity_stays_in_the_innermost_body_whatever_comes_between_them |
+| a body that faces inward, is open or passes through itself | InsideOut, Open, CrossesItself | bodies.rs what_bounds_no_body_is_refused |
+|   | an inward body first and a larger outward one after it | NEW in the same test |
+| a flat needle that rounding folded over ... | 4 depths | bodies.rs a_flat_needle_... |
+| rounding along a fold does not hide it | 3 places | bodies.rs rounding_along_a_fold_does_not_hide_it |
+| numbers are read in full or refused | 4 good, 11 bad | files/src/text.rs numbers_are_read_in_full_or_refused. The line: words_are_split_by_blanks_and_tabs |
+| a wall without thickness ... | refused, 784 mm³ here and far out | bodies.rs a_wall_without_thickness_... |
+|   | the depth across is one step at most, and SPECK for a level triangle | NEW kernel/src/in_file/tests.rs rounding_moves_a_triangle_across_its_plane_by_one_step_at_most |
+| a far end or a far body ... | all | bodies.rs a_far_end_or_a_far_body_... |
+| coarse steps along one axis ... | both depths | bodies.rs coarse_steps_along_one_axis_... |
+| a cavity may touch the outside ... | 16 orders and turns, and a Boolean | bodies.rs a_cavity_may_touch_the_outside_... |
+
+cad/import_outline_tests
+| a cubic curve stays what it is | kind, count, area | chains.rs a_cubic_curve_stays_what_it_is |
+| cusps, drops, straight and tiny curves | line, too short, drop | chains.rs drops_straight_and_tiny_curves |
+|   | a curve with a loop needs fewer than 400 facets | NEW kernel/src/curve/tests.rs a_cusp_and_a_loop_need_few_facets, also with a real cusp and the distance of each facet |
+| a circle that is squeezed ... | area, 2 curves, Singular | chains.rs a_squeezed_circle_..., places_and_arcs_without_meaning_are_refused |
+| ends that nearly meet ... | all | chains.rs ends_that_nearly_meet_close_the_chain |
+| nested outlines, nonzero rule, outlines that cross, far center, tall stack | all | chains.rs, one test each with the same name |
+
+cad/obj_tests
+| named solids come back ... | names, one body each | obj.rs named_solids_come_back_as_parts |
+|   | volumes of the boxes to 1e-9, sound | NEW in the same test, which allowed 1e-3 |
+| four corners, dented face, damaged, doubled corner | all | obj.rs, one test each with the same name |
+
+cad/stl_tests
+| touching along an edge ... | binary, union, no solid | engine/files.rs touching_along_an_edge_is_refused_by_the_exporter |
+|   | text | NEW stl.rs text_is_refused_where_the_binary_form_is |
+| an STL file holds ..., too thin for 32 bits, hair of a triangle, far part | all | engine/files.rs, one test each with the same name |
+| a cylinder comes back from binary and text | all | stl.rs a_cylinder_comes_back_from_both_forms_... (both forms are equal bit for bit) and engine/files.rs a_cylinder_comes_back_... |
+| unit, wall of 0.4 mm, damaged binary, damaged text, 32-bit places, capitals | all | stl.rs, one test each with the same name |
+| part names hold one line of text | all | files/src/part_name.rs part_names_hold_one_line_of_text |
+| a file may hold solids that overlap ... | counts of both forms | stl.rs a_file_may_hold_solids_that_overlap |
+|   | a solid that crosses itself, also behind a sound one | kernel/src/file_mesh/tests.rs a_file_holds_no_solid_that_crosses_itself |
+
+files/svg_tests: all 13 tests are in svg.rs with the same names and numbers, but for
+| damaged SVG files ... | a tag without its end | NEW row in svg.rs damaged_files_are_refused_with_the_line |
+Two areas are -18 to 1e-9 there where Blood compares exactly, and curves are to 1e-9 where Blood allows 0.02 to 0.06. Left so
+
+files/threemf_tests: all 14 tests are in threemf.rs with the same names, numbers and refusals, but for
+| units, names, turns ... | the text of a part, "ThreeMfPart(a & b, object 0, 12 triangles)" | not wanted: that is how Blood prints a value, and Rust derives Debug. No caller sees it |
+
+PUBLIC FUNCTIONS OF BLOOD THAT RUST DOES NOT HAVE: none in cad/dxf, glb, import, import_outline, obj, stl, color, files/svg and
+threemf. Other names: to_stl and stl_file are FileMesh::new and to_stl, to_stl_text and stl_text_file write_stl_text, to_obj and
+obj_file write_obj, facet_normals FileMesh::normals, profiles_of drawing_of, closed_loops and profiles the method `drawing`,
+import_mesh Mesh::from_places, ThreeMfPart.painted and GlbPart.painted ColoredMesh::to_painted
+
+DECISIONS
+- kernel/src/in_file.rs got the two lines that name its new test module, since depth_across is not public. Nothing else in src changed
+
+FAULTS: none found in Blood or Rust in this area. No test is ignored
+
+RUN: bloodcad-files --test files 186 passed, 0 failed, 0 ignored. bloodcad-kernel --test bodies 15 passed, --test chains 12 passed,
+--lib curve::tests in_file::tests 4 passed, 0 failed, 0 ignored in each. No clippy yet
+
+
+FREE SURFACES, GEARS, STEP DRIVE (paths under rust/crates/kernel; "all" = every claim of the Blood test, same inputs and numbers)
+
+Blood test | claims | Rust test
+
+cad/freeform_tests -> tests/freeform/surfaces.rs, controls.rs
+- a surface follows a known shape | ball, torus, saddle, front, 16x closer, first point, top | surfaces::a_surface_follows_a_known_shape_between_its_points, all
+- facets keep to the tolerance | outer and inner face within 0.05 | surfaces::facets_keep_to_the_tolerance_on_both_sides_of_a_wall, all
+- a wall has its thickness everywhere | 2.94..3.06, one shell, sound, top for 3 sides | surfaces::a_wall_has_its_thickness_everywhere_on_the_side_that_was_asked_for, all
+- rings and domes | ring, hollow, dome, cup, barrel | surfaces::rings_and_domes_become_walls_and_solids, all
+- a block stands on a plane | volume, size, floor looks down, over, funnel | surfaces::a_block_stands_on_a_plane_under_the_surface. Floor direction was checked to 1e-9, now 1e-12 as in Blood
+- a wall that a bend cannot take | place, radius 50 and 10, 90 mm middle, outside | surfaces::a_wall_that_a_bend_cannot_take_is_refused_with_its_place, all
+- runs into itself or hangs over | Crosses, Overhang, Overlaps twice, BelowFloor at 14, NotClosed | surfaces::a_surface_that_runs_into_itself_or_hangs_over_is_refused, all, with places
+- grids that make no surface | 6 refusals, Pinched line, BadSize | surfaces::grids_that_make_no_surface_are_refused, all
+- noise in measured points | off, lean, mean, raw, points kept, dome | surfaces::noise_in_measured_points_does_not_get_into_the_surface, all
+- control points with weights make an exact ball | 1e-12, wall | controls::control_points_with_weights_make_an_exact_ball, all
+- control points pull | 9, 27/(..), ring radius, pipe, hat, Creased at 1, block 6 | controls::control_points_pull_the_surface_as_their_knots_and_weights_say, all
+- control points that make no surface | degree, weight, knots | controls::control_points_that_make_no_surface_are_refused, all
+- a flat surface keeps the curves of its border | two tolerances, sound | controls::a_flat_surface_keeps_the_curves_of_its_border, all
+- borders that only seem to meet | closed, NotClosed | controls::borders_that_only_seem_to_meet_stay_open, all
+- a grid without any area | Doubled, refused wall | controls::a_grid_without_any_area_is_refused, all
+
+cad/freeform_loft_tests -> tests/freeform/lofts.rs, guides.rs, src/freeform/fold.rs
+- a cap leaves a wall upright | lofts::a_cap_leaves_a_wall_upright_and_ends_in_a_round_top, all
+- a square with an even lean | lofts::a_loft_leaves_a_square_with_an_even_lean, all
+- a square into a circle | lofts::a_loft_runs_from_a_square_into_a_circle, all
+- follows its guides | guides::a_loft_follows_its_guides, all
+- open outlines make a sheet | lofts::open_outlines_make_a_sheet_and_one_of_another_kind_is_refused, all
+- no small rib is lost | ribs: lofts::no_small_rib_is_lost_between_two_columns; bump on a guide: guides::no_small_bump_is_lost_between_two_rows (stricter: always Creased, with its place)
+- large boxes with small round corners | lofts::a_loft_holds_large_boxes_with_small_round_corners, all
+- a guide given more than once | guides::a_guide_that_is_given_more_than_once_counts_once_unless_its_copies_part, all
+- a guide may miss by a hair | guides::a_guide_may_miss_an_outline_by_a_hair, all
+- a guide turns the ends only near itself | guides::a_guide_turns_the_ends_only_near_itself_and_has_to_end_level_in_a_dome, all
+- turns back makes a cup | lofts::a_loft_that_turns_back_makes_a_cup, all
+- outlines of many points | guides::a_guide_on_outlines_of_many_points_is_found_quickly, all
+- swell, dip or swing | lofts::a_loft_that_would_leave_its_outlines_is_refused_with_the_place_and_the_size (radius of the place was looser than Blood, now x2+y2 within 0.05 as there) and lofts::straight_narrowing_waisted_and_bent_lofts_stay_inside, all
+- runs back over itself | lofts::a_wall_that_runs_back_over_itself_is_refused_and_not_cut_short, all
+- runs back for a short way | lofts::a_wall_that_runs_back_for_a_short_way_only_is_refused_too, all
+- turns back between two pieces | lofts::a_surface_that_turns_back_right_between_two_of_its_pieces_is_refused, all
+- straight back is a fold, a sharp corner is none | fold::tests::a_path_that_goes_straight_back_folds_and_a_sharp_corner_does_not, all
+
+cad/freeform_patch_tests -> tests/freeform/patches.rs
+- four straight sides | a_patch_across_four_straight_sides_is_a_saddle, all
+- goes through its points | a_patch_goes_through_its_points_and_caps_a_part, all
+- goes on as the surface around | a_patch_goes_on_as_the_surface_around_its_loop, all
+- curves inside of its loop | a_patch_follows_curves_inside_of_its_loop, all, with places
+- loops that take no patch | loops_that_take_no_patch_are_refused, all
+- a neighbor that turns between places | a_neighbor_that_turns_between_its_first_places_holds_a_patch_as_well, all
+
+cad/freeform_sweep_tests (8 tests) | all missing, not portable: FreeSurface.sweep and sweep_between do not exist in Rust, see below
+
+cad/gear_tests -> src/gear/tests.rs, tests/gears/{shapes,pairs,planets}.rs
+- circles of the textbook | shapes::a_standard_gear_has_the_circles_of_the_textbook; involute of 20 degrees = 0.0149043838673: missing -> first line of gear::tests::flanks_follow_a_string_that_unwinds_from_the_base_circle
+- flanks follow a string | gear::tests::flanks_follow_a_string_that_unwinds_from_the_base_circle, all
+- volume of the involute formula (3 tests) | gear::tests::gears_have_the_volume_of_the_involute_formula, all 7 sizes
+- finer tolerance | gear::tests::a_finer_tolerance_comes_closer_to_the_involute, all
+- rings have the volume | gear::tests::rings_have_the_volume_of_the_involute_formula, all
+- sizes across the axis | shapes::a_gear_with_sizes_across_the_axis_has_the_cut_of_a_spur_gear, all
+- both ways to measure | gear::tests::both_ways_to_measure_a_leaning_tooth_describe_the_same_gear. Tooth and pressure angle were checked to 1e-9, now 1e-12 as in Blood
+- leaning teeth wind by the lead | gear::tests::leaning_teeth_keep_their_volume_and_wind_by_the_lead, all
+- with backlash | pairs::gears_with_backlash_turn_without_touching, all
+- without backlash | pairs::gears_without_backlash_touch_and_half_a_tooth_off_they_collide, all
+- few teeth | pairs::gears_with_few_teeth_turn_without_a_collision, all
+- undercut teeth | pairs::undercut_teeth_touch_only_on_what_is_left_of_the_involute, all
+- ring teeth end where | pairs::ring_teeth_end_where_the_gear_inside_can_touch_them. Claim "20 in 24 teeth collide by more than 0.2 mm3": not wanted, Rust refuses that ring (pairs::a_ring_with_too_few_more_teeth_is_refused_with_the_number_that_works)
+- assembly condition and ratio | planets::a_planetary_train_meets_its_assembly_condition_and_ratio, all
+- room for more planets | planets::leaning_teeth_and_a_shifted_sun_make_room_for_more_planets, all
+- halves of a herringbone tooth | gear::tests::both_halves_of_a_herringbone_tooth_touch_at_the_same_time, all
+- parts that keep their backlash | planets::a_planetary_train_comes_as_parts_that_keep_their_backlash. "every pair within reach is apart": missing -> added there
+- loaded train | planets::a_loaded_planetary_train_reports_contact_stress_and_warnings. Blood's warning "uneven shift -0.1" for a ring shift of 0.8: not wanted, Rust refuses it (RingTooTight, 0.9)
+- cannot exist | shapes::gears_that_cannot_exist_are_refused, planets::trains_that_cannot_run_are_refused, pairs::gears_that_do_not_fit_each_other_are_refused, all
+- sizes that leave no body | shapes::gears_refuse_sizes_that_leave_no_body, planets::trains_that_cannot_run_are_refused, all
+
+cad/gear_drive_tests -> tests/gears/{drives,running,planets}.rs
+- rack with leaning and shifted gears | gap: running::a_rack_runs_with_leaning_and_shifted_gears; prints, volume, slide: drives::a_rack_has_whole_teeth_and_slides_by_one_for_each_of_the_gear, all
+- rack and gears across the axis | gaps: running::a_rack_and_gears_with_sizes_across_the_axis_run_together; sizes, Mismatch of a rack: drives::a_rack_and_gears_with_sizes_across_the_axis_go_together; Mismatch of gears: pairs::gears_that_do_not_fit_each_other_are_refused, all
+- only teeth that face each other | drives::only_teeth_that_face_each_other_count_as_contact_with_a_rack, all
+- a rack as a very large gear | drives::a_rack_touches_a_gear_as_a_very_large_gear_does, all
+- bevel gears (4 tests) | running::bevel_gears_keep_their_gap, drives::bevel_gears_print_on_their_wide_end, all
+- bevel gears as flat gears | drives::bevel_gears_touch_as_the_flat_gears_of_the_same_curve_do, all
+- worms (2 tests) | running::worms_turn_their_wheel_by_a_tooth_for_each_start, drives::a_worm_has_the_lead_of_its_threads, all
+- worm with sizes of a table | drives::a_worm_drive_takes_the_sizes_of_a_table, running::a_worm_drive_with_the_sizes_of_a_table_keeps_its_gap, all
+- reduction no whole number | drives::a_worm_has_the_lead_of_its_threads (19 / 3), all
+- worm in two halves | drives::a_worm_prints_in_two_halves_without_support, all
+- set keeps its gap, holds together (2 tests) | running::a_set_that_prints_in_place_keeps_its_gap_and_holds_together; prints, play: planets::a_planetary_set_prints_where_its_gears_belong. The names of its parts: missing -> added to the latter
+- set prints where its gears belong | planets::a_planetary_set_prints_where_its_gears_belong, all
+- shifted gears in place | running::sets_with_other_teeth_keep_their_gap_too, all
+- racks, bevels, worms, sets refused | drives::{racks,bevel_gears,worms}_that_cannot_exist_are_refused, drives::a_bore_that_is_too_wide_is_refused_with_the_one_that_fits, planets::sets_that_would_fuse_or_fall_apart_are_refused, all
+
+cad/gear_ring_tests
+- hollow feet | gear::foot::tests::hollow_feet_let_ring_teeth_keep_their_height, all
+- hollow ends at the root circle | gear::tests::the_hollow_of_a_foot_ends_at_the_root_circle, all
+- outline between the circles | gear::tests::gears_with_hollow_feet_have_an_outline_between_their_circles, all
+- no foot helps | pairs::no_foot_helps_a_ring_with_too_few_teeth, BadFootRelief in shapes::gears_that_cannot_exist_are_refused, all
+- right before the teeth fall off | pairs::a_foot_is_found_right_before_the_teeth_would_fall_off, all
+- trains of full height (6 tests) | running::trains_with_teeth_of_full_height_keep_their_gap, all
+- train across the axis | planets::a_train_with_sizes_across_the_axis_is_as_wide_as_one_with_straight_teeth, all
+- sizes that do not fit | RingTooTall: planets::trains_that_cannot_run_are_refused (was module 1, now Blood's 3); ShallowRoot 0.32: planets::sets_that_would_fuse_or_fall_apart_are_refused, all
+- set with given heights | planets::a_set_with_given_heights_keeps_them, running::sets_with_other_teeth_keep_their_gap_too, all
+- ring with a shift of its own | Blood makes it without play, and Rust refuses that on purpose (PORTED-mechanisms.md). Blood's input as a refusal that names the shift 0.45: missing -> added to planets::a_ring_with_a_shift_of_its_own_ends_where_the_planets_really_touch_it. Blood's 36.68306 and 1.6208 belong to the refused train; the test has the numbers for 0.1 mm of play
+- tip that just reaches the root circle | pairs::a_tip_that_just_reaches_the_root_circle_needs_the_same_foot_at_every_size, all
+- short ring teeth | running::short_ring_teeth_with_a_wide_gap_still_tell_what_the_foot_takes_from_it, all
+- wide gap (3 tests) | running::the_wide_gap_of_a_set_reaches_down_to_the_feet, all
+- places do not depend on roots | planets::the_places_of_a_train_do_not_depend_on_its_roots, all
+
+cad/gear_root_tests
+- rack with a round tip | gear::foot::tests::a_root_is_what_a_rack_with_a_round_tip_leaves, all
+- cut through from both sides | gear::foot::tests::a_tooth_that_is_cut_through_from_both_sides_is_refused, all
+- every accepted gear | gear::tests::every_accepted_gear_has_an_outline_between_its_two_circles; round and sharp cutters: shapes::sharp_and_round_cutters_both_make_gears; tip_cut 1.68 and 2.1: shapes::gears_that_cannot_exist_are_refused, all
+
+cad/gear_wall_tests -> tests/gears/shapes.rs
+- bore and outside stay round | a_bore_and_an_outside_stay_round_and_straight_while_the_teeth_wind. "as many facets as a circle of that size": missing (it only compared the wall with itself) -> added, against a cylinder; the mate: a_mate_finds_the_axis_of_a_bore
+- bore that touches the roots | a_bore_that_touches_the_roots_of_winding_teeth_is_refused, all
+
+cad/geneva_tests -> src/geneva/tests.rs, tests/gears/running.rs
+- one step and holds; 3 to 12 steps (2 tests) | running::a_crank_moves_a_wheel_by_one_step_and_holds_it_in_between, running::step_drives_work_from_3_to_12_steps. "both parts stand on the bed and are sound": missing -> added to assert_steps, for 3, 4, 6 and 12 steps
+- sizes of the formulas | geneva::tests::a_step_drive_has_the_sizes_of_the_formulas, all
+- coarse curves | geneva::tests::coarse_curves_leave_the_gaps_of_a_step_drive_open, all
+- the play of a wheel | geneva::tests::the_play_of_a_wheel_is_that_of_its_solids, all
+- a thin step drive | geneva::tests::a_thin_step_drive_has_its_pin_on_the_arm_and_in_the_wheel, all
+- cannot work | geneva::tests::step_drives_that_cannot_work_are_refused, all 18 rows
+
+FAULTS: none found. No test ignored. All added claims hold.
+
+DECISIONS
+- All claims that were missing belong to tests that are there already, so they went into those and no new test function was made
+- Where Rust refuses on purpose what Blood builds (three places above), the refusal is the claim
+
+MISSING FUNCTIONS
+- FreeSurface.sweep(outline, path, options) and FreeSurface.sweep_between(stops, path, options) with FreeSweepOptions (cad/freeform_sweep.blood:33, :42). Neither on master nor on any try/*, cloud/* or base/* branch. No caller in kit/, models/ or examples/. Only stress/free_textures.blood:61 calls it, and docs/freeform.md and docs/surface-detail.md name it. The 8 tests of cad/freeform_sweep_tests.blood wait for it
+- All other public functions of cad/freeform*, gear* and geneva are there
+
+RUN: --test freeform 46 passed, 0 failed, 0 ignored. --test gears 58 passed, 0 failed, 0 ignored. --lib gear:: geneva:: freeform:: 24 passed, 0 failed, 0 ignored
