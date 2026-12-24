@@ -65,6 +65,31 @@ test "a slot that the cubes may close is refused, and one that they see widens t
     assert t.first.low < known.gives && known.gives < t.first.high
 }
 
+test "what touches one wall does not touch the one behind a slot" {
+    // two arms of 2 mm with a slot of 0.4 mm between them, from y = 0 to 2 and from 2.4 to 4.4
+    let .Some((s, asked, _)) = shape("hairpin 30 x 6 x 2 slot 0.4", 0.0, 0.0) else { assert false; return }
+    let pad = s.patches(.Around { at: [-25.0, 4.4, 3.0], wide: 10.0 }, 0.5)
+    let area: f64 = 0.0
+    for p in pad { area += p.area; assert p.at[1] > 4.3 }
+    // a circle of 10 mm that a strip of 6 mm cuts off
+    assert (area - 54.0).abs() < 4.0
+    // so the arm that is pushed opens by the same with a small pad and with a large one
+    asked.holds = [.Face([-15.0, 0.0, 3.0])]
+    let moves: Vec<f64> = []
+    for wide in [2.0f64, 10.0] {
+        asked.pushes = [Push { spot: .Around { at: [-25.0, 4.4, 3.0], wide }, way: Y }]
+        moves.push(at_size(s, asked, 0.8)?.goes)
+    }
+    assert (moves[1] / moves[0] - 1.0).abs() < 0.1
+    // from the middle of a hole, all of its wall counts, and nothing outside of it
+    let .Some((s, _, _)) = shape("tube 30 long d 10 hole 7", 0.0, 0.0) else { assert false; return }
+    let around = s.patches(.Around { at: [15.0, 0.0, 0.0], wide: 10.5 }, 0.5)
+    let area: f64 = 0.0
+    for p in around { area += p.area; assert length([0.0, p.at[1], p.at[2]]) < 3.6 }
+    // 2 sqrt(5.25^2 - 3.5^2) mm of a wall that is 7 pi around
+    assert (area / 172.0 - 1.0).abs() < 0.06
+}
+
 /// An arm of 30 x 6 x 2 mm along x that is held at x = 0, with this much space below a block, or without one
 fn beside_wall(gap: Option<f64>) -> Vec<[f64; 3]> {
     let arm = swept(oblong(6.0, 2.0), straight(30.0), false)

@@ -18,6 +18,8 @@ const HOLLOW: f64 = 0.02
 /// The arms beside a slot narrower than a cube hang together for up to a cube more than they do, so they move too little.
 /// Hairpins with such slots move up to this much farther than the other margins allow for
 const PINCHED: f64 = 1.25
+/// From one to two cubes wide, a slot still ends a little early. A hairpin with such a one moved up to 1.07 times as far as without this margin
+const BESIDE: f64 = 1.1
 /// Hanging together, they share the load as well. The strain of such hairpins was up to 1.022 times the high end that the margins alone give
 const SHARED: f64 = 1.05
 
@@ -244,13 +246,13 @@ fn Answer.told(a: Answer, k: Case, limit: Limit) -> Told {
     let cubes = a.fine.wall() / a.fine.size
     if a.fine.inside >= HOLLOW { cubes = cubes.min(3.0 * k.print.skin() / a.fine.size) }
     let (off, loose) = off(cubes)
-    if a.fine.slot.is_some() || a.rough.slot.is_some() { off *= SHARED }
+    if (a.fine.slot ?? SEEN).min(a.rough.slot ?? SEEN) < 1.0 { off *= SHARED }
     // the way that the finer cubes find worse
     let apart = one.1 / limit.across.low > one.0 / limit.along.low
     let (peak, site) = if apart { (a.fine.across.peak, a.sites.1) } else { (a.fine.along, a.sites.0) }
     let low = (one.0 / limit.along.high).max(one.1 / limit.across.high).min((two.0 / limit.along.high).max(two.1 / limit.across.high)) / off * safety
     let high = limit.asked(one).max(limit.asked(two)) * off * safety
-    let pinched = match a.fine.slot { .None => 1.0, .Some(wide) => if wide < 0.5 { 2.0 * PINCHED } else { PINCHED } }
+    let pinched = match a.fine.slot { .None => 1.0, .Some(wide) => if wide < 0.5 { 2.0 * PINCHED } else if wide < 1.0 { PINCHED } else { BESIDE } }
     // of several loaded places, the one that moves the farthest counts, and not their average
     let (soft, hard) = match ask { .Force(_) => (a.fine.goes.max(a.rough.goes) * loose * pinched, a.fine.goes.min(a.rough.goes).max(0.0) / loose), .Move(_) => (a.fine.gives.max(a.rough.gives) * loose * pinched, a.fine.gives.min(a.rough.gives) / loose) }
     let first: Between = match ask {

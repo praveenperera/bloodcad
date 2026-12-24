@@ -16,7 +16,7 @@ build/check facts bloodcad/bracket.stl shelf.txt
 ok      2 carries 10 at 36 5 15 toward -y held at 0 22 15 d 9, 0 40 15 d 9 against on 0 30 5 walls 4 filled 20% up z for 5 days
 ```
 
-Below it stands `uses 11 to 78% of what petg takes for 120 hours, most along the layers at 6.1, 2.9, 17.5. The load moves it 0.22 to 0.3 mm at first, and up to 0.69 mm in
+Below it stands `uses 11 to 78% of what petg takes for 120 hours, most along the layers at 6.1, 2.9, 17.5. The load moves it 0.22 to 0.33 mm at first, and up to 0.76 mm in
 the end. It is known to take 13 N. Taken for this: safety 2 as usual, crossed lines as usual, layers stacked along z, layers and walls that lose no more of their hold than lines do, which nobody has
 tested, 4 walls, 20% inside`.
 
@@ -42,7 +42,7 @@ which side up. An arm 5 mm thick that uses 137% needs about 0.86 mm more. These 
   `for 1 week` is one that stays, which plastic takes [much worse](#loads-that-stay).
 - **`safety 3`** asks that the part would take three times the load. Without it, 2 counts, and the answer says so. It counts on top of the [weakest bar](#plastics), and covers the load and what else you do not know, so take 3 or more
   where it matters. In a plain pull, printed bars have nothing to spare beyond that.
-- **`at X Y Z d W`** is the surface up to W/2 mm around a place, 5 mm wide without `d`. In the middle of a screw hole, `d` a little wider than the hole takes
+- **`at X Y Z d W`** is the surface up to W/2 mm around a place, 5 mm wide without `d`, as far as it hangs together there: a wall behind a slot is not touched. In the middle of a screw hole, `d` a little wider than the hole takes
   its wall and the ring under the head. **`on X Y Z`** is the whole flat or round face there. Several places after a comma share
   the load evenly. It pulls down unless `toward -x` or `toward 1 0 1` follows.
 - **`held`** places do not give at all: they push, pull and stop every turn, as a screw does. Use it for screws, and for faces that are glued or clamped.
@@ -153,7 +153,7 @@ tubes, disks, hairpins, arms on a stop and arms with little inside, from formula
 | 2 | 172 | 0.82 to 1.12 | 0.83 to 1.02 |
 | 3 | 112 | 0.88 to 1.18 | 0.90 to 1.11 |
 
-The low movements are of hairpins, whose slot is narrower than a cube, and at 1 cube also of arms with little inside, where one cube is ten times as wide as a wall. Without
+The low movements are of hairpins, whose slot is narrower than one or two cubes, and at 1 cube also of arms with little inside, where one cube is ten times as wide as a wall. Without
 hairpins the lowest at 2 cubes is 0.87. Parts like these two get a wider range. Of 690 ranges, all with less work than usual, every one had the known answer in it. For 46 more cases there was no answer.
 
 - **Too thin or too narrow.** With less than half a cube across the wall that matters, or a slot that the cubes may close, there is no answer. A box as large

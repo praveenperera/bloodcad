@@ -99,7 +99,7 @@ fn known() -> Vec<Known> {
         out.push(.{ name: "arm on a stop ${short(l)} x ${short(w)} x ${short(t)}", skin: bar.clone(), holds: [.Face([0.0, 0.0, 0.0])], against: under.clone(), pushes: [Push { spot: .Face([l / 2.0, 0.0, t / 2.0]), way: [0.0, 0.0, -1.0] }], wall: t, strain: .Some((l / 2.0 - stop * a) * t / 2.0 / i), gives: l * l * l / (20.0 * i) + soft * l / 3.0 - stop * sinks })
         out.push(.{ name: "arm lifted off a stop ${short(l)} x ${short(w)} x ${short(t)}", skin: bar, holds: [.Face([0.0, 0.0, 0.0])], against: under, pushes: [Push { spot: .Face([l / 2.0, 0.0, t / 2.0]), way: Z }], wall: t, strain: .Some(l / 2.0 * t / 2.0 / i), gives: l * l * l / (20.0 * i) + soft * l / 3.0 })
     }
-    for (l, w, t, gap) in [(30.0f64, 6.0f64, 2.0f64, 0.4f64), (20.0, 8.0, 1.5, 0.6), (40.0, 5.0, 3.0, 0.5)] {
+    for (l, w, t, gap) in [(30.0f64, 6.0f64, 2.0f64, 0.4f64), (20.0, 8.0, 1.5, 0.6), (40.0, 5.0, 3.0, 0.5), (50.0, 10.0, 2.0, 0.3), (40.0, 8.0, 1.5, 0.3), (60.0, 8.0, 3.0, 0.4), (50.0, 10.0, 2.0, 0.2)] {
         // two arms with a slot between them that is narrower than a cube. Their joint gives a little too
         let outline: Vec<(f64, f64)> = [(0.0, 0.0), (0.0, 2.0 * t + gap), (-l, 2.0 * t + gap), (-l, t + gap), (0.0 - 2.0 * t, t + gap), (0.0 - 2.0 * t, t), (-l, t), (-l, 0.0)]
         let long = l - 2.0 * t

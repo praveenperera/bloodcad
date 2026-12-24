@@ -31,7 +31,9 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError
             } catch { e => "no answer: ${std.text.show(e)}" }
             std.sys.Stdio.write_out("$name cubes ${short(per)} $said\n")?
         }
-        for most in [1e9f64, 2.5e8, 1e8, 2e7] {
+        // with less work than usual, the cubes close the narrowest slots
+        let works: Vec<f64> = if k.name.starts_with("hairpin") { [MOST_WORK, 1e9, 2.5e8, 1e8, 2e7] } else { [1e9, 2.5e8, 1e8, 2e7] }
+        for most in works {
             let start = std.perf.now_ns()
             let said = try {
                 let a = s.bends(asked, most)?
