@@ -22,6 +22,7 @@
 
 mod bounds;
 mod budget;
+mod checks;
 mod design;
 mod digest;
 mod drawing;

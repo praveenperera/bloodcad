@@ -54,6 +54,11 @@ impl Pose {
         ])
     }
 
+    /// The map that it stands for, with the numbers of the files
+    pub(crate) fn map(self) -> Affine {
+        self.0
+    }
+
     /// Moves without turning
     pub(crate) fn moved(x: f64, y: f64, z: f64) -> Result<Self> {
         Self::of(Affine::shift(v3(x, y, z)))

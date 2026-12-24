@@ -35,3 +35,42 @@ pub(crate) fn cut(text: &str) -> Cow<'_, str> {
         format!("{}...", &text[..text.floor_char_boundary(MOST_SHOWN)]).into()
     }
 }
+
+/// Six decimals, without a negative zero. What is smaller is rounding, and hides what a number is
+pub(crate) fn tidy(x: f64) -> f64 {
+    (x * 1e6).round() / 1e6 + 0.0
+}
+
+/// Four decimals, as files round points by about 0.00001 mm. What is smaller stays, since it is not
+/// nothing
+pub(crate) fn settled(x: f64) -> f64 {
+    let near = (x * 1e4).round() / 1e4 + 0.0;
+    if near == 0.0 { x } else { near }
+}
+
+/// Up to six decimals, without zeros at the end
+pub(crate) fn plain(x: f64) -> String {
+    trimmed(tidy(x), 6)
+}
+
+/// One decimal, for a number that only has to give an idea
+pub(crate) fn brief(x: f64) -> String {
+    plain((x * 10.0).round() / 10.0)
+}
+
+/// A place that was measured
+pub(crate) fn place_text(p: V3) -> String {
+    let [x, y, z] = [p.x, p.y, p.z].map(|x| plain(settled(x)));
+    format!("({x}, {y}, {z})")
+}
+
+/// A point or a move as the design or a file has it, with every decimal
+pub(crate) fn point_text(p: V3) -> String {
+    format!("({}, {}, {})", plain(p.x), plain(p.y), plain(p.z))
+}
+
+/// The size of a box
+pub(crate) fn size_text(size: V3) -> String {
+    let [x, y, z] = [size.x, size.y, size.z].map(plain);
+    format!("{x} x {y} x {z} mm")
+}

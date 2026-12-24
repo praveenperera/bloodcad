@@ -5,7 +5,7 @@ use crate::part::{Brim, Supports};
 use crate::text::short;
 
 /// The widest brim, in mm. OrcaSlicer takes no wider one
-const MOST_BRIM: f64 = 100.0;
+pub(crate) const MOST_BRIM: f64 = 100.0;
 
 /// The narrowest brim, in mm. A slicer prints nothing for one that is narrower than a line
 const LEAST_BRIM: f64 = 0.5;

@@ -60,7 +60,7 @@ impl Mesh {
     }
 
     /// A binary STL file that reads back as the same mesh
-    pub(super) fn to_stl(&self) -> Vec<u8> {
+    pub(crate) fn to_stl(&self) -> Vec<u8> {
         let count = u32::try_from(self.triangles.len()).expect("`new` counted the triangles");
         let mut out = Vec::with_capacity(HEAD + TRIANGLE * self.triangles.len());
         out.resize(80, 0);

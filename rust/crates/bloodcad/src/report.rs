@@ -12,19 +12,46 @@ use crate::point::Point3;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Subject {
-    /// The surface of every part is closed and sound
-    Sound,
+    /// Every edge of the triangles in a file joins two of them
+    Closed,
+    /// Triangles in a file pass through each other or lie folded onto each other
+    Crossing,
     /// The part can be turned to the bed, and cut into its pieces where it has seams
     Pieces,
     /// The part has room on the bed
     Bed,
     /// All parts have a place on a plate, with room between them
     Plates,
-    /// What a file, a slicer and a printer make of the part: walls, bodies, contact, overhangs and
-    /// gaps
-    Printing,
-    /// A fit between two parts
-    Fit,
+    /// The gap between parts on one plate
+    PlateGap,
+    /// Separate bodies in one part
+    Bodies,
+    /// How close the bodies of one part come to each other
+    BodyGap,
+    /// What the spread of the first layer leaves of the gap between bodies of one part
+    FirstLayer,
+    /// Sealed hollows inside of a part
+    Hollows,
+    /// Area that rests on the bed
+    Contact,
+    /// Area that faces down and may need supports
+    Overhang,
+    /// How far an overhang reaches out from the walls that carry it
+    Reach,
+    /// Points and edges that start in the air between steep sides, which no slicer marks as an
+    /// overhang
+    MidAir,
+    /// How a part stands on the bed: firmly enough for its height, and with its weight over what
+    /// lies there
+    Foot,
+    /// Walls and strokes that are too narrow for the line of a printer, seen from above
+    BodyWidth,
+    /// Material that parts share in the finished object, or that bodies of one part share
+    Overlap,
+    /// A gap that the design asked for
+    Clearance,
+    /// Whether a part lies on another one
+    RestsOn,
     /// The way that a tail slides into its slot
     Slide,
     /// The pieces of a split part have all of its material, but for the gaps in the joints
@@ -41,12 +68,25 @@ impl Subject {
     /// The name in reports
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Sound => "sound",
+            Self::Closed => "closed",
+            Self::Crossing => "crossing",
             Self::Pieces => "pieces",
             Self::Bed => "bed",
             Self::Plates => "plates",
-            Self::Printing => "printing",
-            Self::Fit => "fit",
+            Self::PlateGap => "plate-gap",
+            Self::Bodies => "bodies",
+            Self::BodyGap => "body-gap",
+            Self::FirstLayer => "first-layer",
+            Self::Hollows => "hollows",
+            Self::Contact => "contact",
+            Self::Overhang => "overhang",
+            Self::Reach => "overhang-reach",
+            Self::MidAir => "mid-air",
+            Self::Foot => "foot",
+            Self::BodyWidth => "body-width",
+            Self::Overlap => "overlap",
+            Self::Clearance => "clearance",
+            Self::RestsOn => "rests-on",
             Self::Slide => "slide",
             Self::Fill => "fill",
             Self::Volume => "volume",
@@ -81,7 +121,7 @@ impl Verdict {
     }
 }
 
-/// What a measured value has to lie between
+/// What a measured value should lie between. The value of a warning lies outside
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Limits {
     /// No less than this
@@ -102,6 +142,9 @@ pub struct Answer {
     pub parts: Vec<Name>,
     /// Whether it holds
     pub verdict: Verdict,
+    /// Whether it holds, and somebody should look at it before the part prints. Only an answer that
+    /// holds has a warning, as the others keep the design from being printed
+    pub is_warning: bool,
     /// What was found, if it is a number
     pub measured: Option<Quantity>,
     /// What it has to be
@@ -121,6 +164,7 @@ impl Answer {
             subject,
             parts: Vec::new(),
             verdict,
+            is_warning: false,
             measured: None,
             limits: None,
             place: None,
@@ -129,7 +173,17 @@ impl Answer {
         }
     }
 
-    /// The name to except it by, such as `bed:lid`, `fit:base+lid` or `plates`. Answers with
+    /// An answer that holds, with something that a person should look at
+    ///
+    /// It keeps its number and its place, which a [`Note`] has no room for
+    pub(crate) fn warning(subject: Subject, text: String) -> Self {
+        Self {
+            is_warning: true,
+            ..Self::new(subject, Verdict::Holds, format!("warning: {text}"))
+        }
+    }
+
+    /// The name to except it by, such as `bed:lid`, `clearance:base+lid` or `plates`. Answers with
     /// the same name are excepted together
     pub fn id(&self) -> String {
         let parts: Vec<&str> = self.parts.iter().map(Name::as_str).collect();
@@ -138,6 +192,25 @@ impl Answer {
             return subject.into();
         }
         format!("{subject}:{}", parts.join("+"))
+    }
+}
+
+/// The name, the number with its limits, and the text
+impl fmt::Display for Answer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}:", self.id())?;
+        if let Some(found) = self.measured {
+            write!(f, " {found}")?;
+        }
+        match self.limits {
+            None => {}
+            Some(Limits::AtLeast(least)) => write!(f, " (should be at least {least})")?,
+            Some(Limits::AtMost(most)) => write!(f, " (should be at most {most})")?,
+            Some(Limits::Between(least, most)) => {
+                write!(f, " (should be from {least} to {most})")?;
+            }
+        }
+        write!(f, " {}", self.text)
     }
 }
 
@@ -165,6 +238,21 @@ pub struct Report {
 }
 
 impl Report {
+    /// The same with the answers about another layout of the same parts
+    pub(crate) fn with_layout(&self, found: Vec<Answer>) -> Self {
+        let is_other = |a: &&Answer| {
+            !matches!(
+                a.subject,
+                Subject::Bed | Subject::PlateGap | Subject::Plates
+            )
+        };
+        let others = self.answers.iter().filter(is_other).cloned();
+        Self {
+            answers: others.chain(found).collect(),
+            ..self.clone()
+        }
+    }
+
     /// The answers that keep the design from being printed
     pub fn open(&self) -> impl Iterator<Item = &Answer> {
         self.answers
@@ -177,11 +265,11 @@ impl fmt::Display for Report {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for a in &self.answers {
             let excepted = if self.exceptions.contains(&a.id()) {
-                ", excepted"
+                " (excepted)"
             } else {
                 ""
             };
-            writeln!(f, "{} {}{excepted}: {}", a.verdict.as_str(), a.id(), a.text)?;
+            writeln!(f, "{}{excepted} {a}", a.verdict.as_str())?;
         }
         for note in &self.notes {
             let part = note

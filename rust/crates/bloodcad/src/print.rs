@@ -22,7 +22,7 @@ pub use file::File;
 pub use project::Project;
 pub use save::{Leftovers, Saved, save};
 
-pub(crate) use extras::{Extras, check_brim};
+pub(crate) use extras::{Extras, MOST_BRIM, check_brim};
 pub(crate) use mesh::Mesh;
 pub(crate) use pose::Pose;
 pub(crate) use project::{Bed, Body, MOST_PLATES, Part, PartId, Plate, is_free_name};

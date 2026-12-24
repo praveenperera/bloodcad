@@ -245,7 +245,7 @@ fn tails_slide_in_one_way_and_keep_their_gap_and_stop_at_the_end() {
     let gaps: Vec<String> = a
         .answers
         .iter()
-        .filter(|x| x.subject == Subject::Fit)
+        .filter(|x| x.subject == Subject::Clearance)
         .map(|x| x.measured.unwrap().to_string())
         .collect();
     assert_eq!(gaps, ["0.1mm"; 4]);

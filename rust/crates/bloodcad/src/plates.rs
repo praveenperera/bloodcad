@@ -49,6 +49,13 @@ pub(crate) struct Spot {
 }
 
 impl Spot {
+    /// The middle of the bed, for a piece that only has to be somewhere
+    pub(crate) const MIDDLE: Self = Self {
+        plate: 1,
+        turn: Turn::None,
+        to: V2 { x: 0.0, y: 0.0 },
+    };
+
     /// Takes [`Piece::lying`] to its place on the plate, where x = y = 0 is the middle of the bed
     pub(crate) fn map(self) -> Affine {
         let to = v3(self.to.x, self.to.y, 0.0);

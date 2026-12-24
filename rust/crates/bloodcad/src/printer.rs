@@ -5,6 +5,7 @@ mod profile;
 use std::fmt;
 use std::ops::RangeInclusive;
 
+use bloodcad_kernel::LayerHeight;
 use bloodcad_units::{Clearance, Length};
 
 use crate::fault::{Fault, FaultCode, Result};
@@ -107,7 +108,7 @@ pub struct Printer {
 
 /// The least gap for a part that goes in by hand, in mm. A check of a clearance allows 0.02 mm of
 /// error, and has to tell the gap from none
-const LEAST_GAP: f64 = 0.03;
+pub(crate) const LEAST_GAP: f64 = 0.03;
 
 /// What each value may be, in mm
 const BED_RANGE: RangeInclusive<f64> = 20.0..=5000.0;
@@ -239,6 +240,11 @@ impl Printer {
     /// The height of the first layer
     pub fn first_layer(&self) -> Length {
         Length::mm(self.layer.mm)
+    }
+
+    /// The height of a layer for checks. A slicer takes thinner ones than the first where it wants
+    pub(crate) fn thin_layer(&self) -> LayerHeight {
+        LayerHeight::new(self.layer.mm.min(0.2)).expect("the profile keeps its layers in range")
     }
 
     /// How much wider than modeled the first layer comes out on each side

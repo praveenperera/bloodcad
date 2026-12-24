@@ -3,13 +3,14 @@
 use bloodcad_units::Quantity;
 use serde::Serialize;
 
+use crate::design::Design;
 use crate::fault::{Fault, FaultCode, Result};
 use crate::json::pretty;
 use crate::name::Name;
 use crate::print::{File, Project};
 use crate::printer::Printer;
-use crate::report::{Answer, Limits, Note};
-use crate::verify::Verified;
+use crate::report::{Answer, Limits, Note, Report};
+use crate::text::tidy;
 
 const PATH: &str = "report.json";
 
@@ -83,6 +84,8 @@ struct RawAnswer<'a> {
     subject: &'static str,
     parts: Vec<&'a str>,
     verdict: &'static str,
+    /// Whether it holds and somebody should look at it
+    is_warning: bool,
     is_excepted: bool,
     measured: Option<RawQuantity>,
     at_least: Option<RawQuantity>,
@@ -105,11 +108,6 @@ struct RawNote<'a> {
     text: &'a str,
 }
 
-/// Six decimals, without a negative zero. What is smaller is rounding, and hides what a number is
-fn tidy(x: f64) -> f64 {
-    (x * 1e6).round() / 1e6 + 0.0
-}
-
 impl From<Quantity> for RawQuantity {
     fn from(q: Quantity) -> Self {
         // a value in tons or meters may be far below six decimals, so none is rounded
@@ -120,8 +118,7 @@ impl From<Quantity> for RawQuantity {
     }
 }
 
-pub(super) fn file(verified: &Verified, project: &Project) -> Result<File> {
-    let (design, report) = (verified.design(), verified.report());
+pub(super) fn file(design: &Design, report: &Report, project: &Project) -> Result<File> {
     let inputs = design.inputs().iter();
     let raw = RawReport {
         format: "bloodcad-report",
@@ -219,6 +216,7 @@ fn answer<'a>(a: &'a Answer, exceptions: &[String]) -> RawAnswer<'a> {
         subject: a.subject.as_str(),
         parts: a.parts.iter().map(Name::as_str).collect(),
         verdict: a.verdict.as_str(),
+        is_warning: a.is_warning,
         measured: a.measured.map(Into::into),
         at_least: at_least.map(Into::into),
         at_most: at_most.map(Into::into),

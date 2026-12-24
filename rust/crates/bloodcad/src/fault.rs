@@ -136,8 +136,6 @@ codes! {
     Busy = "busy",
     /// The budget of the run is used up
     OverBudget = "budget",
-    /// This step does not exist in the Rust engine yet
-    NotPorted = "not_ported",
 }
 
 impl fmt::Display for FaultCode {

@@ -24,7 +24,6 @@ pub(crate) struct Piece {
     pub(crate) bodies: Vec<Body>,
     /// All bodies as one solid that lies on z = 0. Bodies that lie on each other are joined in it
     pub(crate) lying: Arc<kernel::Solid>,
-    #[cfg_attr(not(test), expect(dead_code, reason = "the fits are not ported yet"))]
     /// The same solid where it goes in the finished object
     pub(crate) placed: Arc<kernel::Solid>,
     /// Takes `lying` to `placed`
@@ -156,13 +155,9 @@ impl Design {
         let mut out = Assembly::default();
         for part in &self.parts {
             if let Err(fault) = part.add_to(&self.printer, &mut out) {
-                let verdict = match fault.code {
-                    FaultCode::NotPorted => Verdict::NotSupported,
-                    _ => Verdict::Fails,
-                };
                 out.answers.push(Answer {
                     parts: vec![part.name().clone()],
-                    ..Answer::new(Subject::Pieces, verdict, fault.to_string())
+                    ..Answer::new(Subject::Pieces, Verdict::Fails, fault.to_string())
                 });
             }
         }
