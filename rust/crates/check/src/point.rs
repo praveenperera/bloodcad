@@ -95,6 +95,19 @@ impl Point {
             (self.z + 0.0).to_bits(),
         ]
     }
+
+    /// Some direction square to this one
+    pub(crate) fn across(self) -> Self {
+        self.cross(if self.x.abs() < 0.6 { axis(0) } else { axis(1) })
+            .unit()
+    }
+
+    /// A turn around a line by the right-hand rule
+    pub(crate) fn turned(self, at: Self, around: Self, degrees: f64) -> Self {
+        let (s, c) = (degrees * std::f64::consts::PI / 180.0).sin_cos();
+        let r = self - at;
+        at + r * c + around.cross(r) * s + around * (around.dot(r) * (1.0 - c))
+    }
 }
 
 /// The direction of an axis by its number
@@ -203,6 +216,38 @@ impl Bounds {
         let y = beyond(p.y, self.low.y, self.high.y);
         let z = beyond(p.z, self.low.z, self.high.z);
         x * x + y * y + z * z
+    }
+
+    /// How large it is, all three widths together
+    pub(crate) fn spread(self) -> f64 {
+        let (low, high) = (self.low, self.high);
+        high.x - low.x + high.y - low.y + high.z - low.z
+    }
+
+    /// The squared distance between two boxes
+    pub(crate) fn apart2(self, other: Self) -> f64 {
+        let x = (self.low.x - other.high.x)
+            .max(other.low.x - self.high.x)
+            .max(0.0);
+        let y = (self.low.y - other.high.y)
+            .max(other.low.y - self.high.y)
+            .max(0.0);
+        let z = (self.low.z - other.high.z)
+            .max(other.low.z - self.high.z)
+            .max(0.0);
+        x * x + y * y + z * z
+    }
+
+    pub(crate) fn corners(self) -> [Point; 8] {
+        let mut out = [self.low; 8];
+        for (i, p) in out.iter_mut().enumerate() {
+            *p = Point::new(
+                if i & 4 == 0 { self.low.x } else { self.high.x },
+                if i & 2 == 0 { self.low.y } else { self.high.y },
+                if i & 1 == 0 { self.low.z } else { self.high.z },
+            );
+        }
+        out
     }
 
     /// How far rounding to 32 bits can move two places of the box against each other, or `DEEP` if that is more

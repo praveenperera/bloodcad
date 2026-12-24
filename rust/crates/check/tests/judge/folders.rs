@@ -5,7 +5,9 @@ use std::fs::{create_dir, write};
 use bloodcad_check::{Limits, PartsError, PartsReport, ReadError, check_parts};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use tempfile::TempDir;
 
+use crate::asking::ask;
 use crate::shapes::{P, Shape, all, block, cavity, faces, file, mesh, wedge};
 
 const STILL: [f64; 12] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0];
@@ -23,15 +25,20 @@ fn sum(data: &[u8]) -> String {
         .collect()
 }
 
-/// What the judge says about a folder with this list and these files
-fn try_check(list: &Value, files: &[(&str, Vec<u8>)]) -> Result<PartsReport, ReadError> {
+/// A folder with this list and these files
+fn folder_of(list: &Value, files: &[(&str, Vec<u8>)]) -> TempDir {
     let folder = tempfile::tempdir().expect("there is room for a folder");
     create_dir(folder.path().join("print")).expect("the folder is new");
     for (name, data) in files {
         write(folder.path().join(name), data).expect("the folder can be written");
     }
     write(folder.path().join("parts.json"), list.to_string()).expect("the folder can be written");
-    check_parts(folder.path(), &Limits::USUAL)
+    folder
+}
+
+/// What the judge says about a folder with this list and these files
+fn try_check(list: &Value, files: &[(&str, Vec<u8>)]) -> Result<PartsReport, ReadError> {
+    check_parts(folder_of(list, files).path(), &Limits::USUAL)
 }
 
 fn check(list: &Value, files: &[(&str, Vec<u8>)]) -> PartsReport {
@@ -572,4 +579,49 @@ fn a_turned_part_is_placed_as_its_numbers_say() {
         got.notes.last().unwrap(),
         "assembly: 3.00 x 20.00 x 20.00 mm"
     );
+}
+
+#[test]
+fn facts_are_measured_where_parts_belong_and_each_prints_its_own_way_up() {
+    let mut list = two(8.0, 10.0);
+    // the second one prints upside down
+    list["parts"][1]["assembly_transform"] = json!([1, 0, 0, 0, -1, 0, 0, 0, -1, 0, 0, 16]);
+    let lines = "part a, b
+volume 36
+part a
+bounds 0 0 0 to 6 6 6
+bed min 18
+part b
+bounds 0 -6 10 to 6 0 16
+bed min 18
+overhang max 0
+gap a b 4 to 11";
+    let said = |size| {
+        let files = [("a.stl", file(&wedge(0.0, size)))];
+        ask(folder_of(&list, &files).path(), lines)
+    };
+    assert!(
+        said(6.0).ends_with("\nall 10 facts hold\n"),
+        "{}",
+        said(6.0)
+    );
+    assert_eq!(
+        said(5.0),
+        "a.stl is not the file that parts.json describes. Make the folder anew"
+    );
+}
+
+#[test]
+fn the_bodies_of_one_part_have_names_but_are_no_pairs() {
+    let (list, files) = sign(&[base(), word()]);
+    let files: Vec<(&str, Vec<u8>)> = files
+        .iter()
+        .map(|(name, data)| (name.as_str(), data.clone()))
+        .collect();
+    let folder = folder_of(&list, &files);
+    let said = ask(folder.path(), "gap b0 b1 0\nbodies 3\nvolume 1232");
+    assert!(said.ends_with("\nall 4 facts hold\n"), "{said}");
+    let said = ask(folder.path(), "gap all min 0");
+    let why = "`all` compares parts, and there is only one. Its bodies need their names here";
+    assert!(said.contains(why), "{said}");
 }

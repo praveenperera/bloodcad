@@ -1,0 +1,578 @@
+//! Parts beside each other and on their way: `gap`, `free` and `stopped`
+
+use std::mem::take;
+
+use super::asked::{Limit, Move, Movement, Pair, Subject, Travel};
+use super::found::{Finding, Found};
+use super::meet::{Apart, Meeting, Moved};
+use super::model::{Member, Model};
+use super::shape::upward;
+use super::steps::{Drift, Flow, MOST_TURN, Pace, Reach, Rings, SHORT, proven_gap};
+use crate::mesh::Triangle;
+use crate::place::Place;
+use crate::point::{Bounds, Point};
+use crate::text::{brief, spot};
+
+/// Parts that are farther apart than this do not matter to a movement, in mm
+const FAR: f64 = 3.0;
+
+/// A solid that takes part. `before` is where `when` puts it
+#[derive(Clone)]
+struct Rider<'a> {
+    name: &'a str,
+    number: usize,
+    member: &'a Member,
+    before: Place,
+    travel: Option<Travel>,
+}
+
+impl Rider<'_> {
+    fn place(&self, share: f64) -> Place {
+        self.travel
+            .map_or(self.before, |v| self.before.then(v.place(share)))
+    }
+
+    fn flow(&self, share: f64) -> Flow {
+        self.travel.map_or(Flow::STILL, |v| Flow::of(&v, share))
+    }
+
+    /// The most mm that any place of it moves
+    fn way(&self) -> f64 {
+        let Some(v) = self.travel else { return 0.0 };
+        let own = self.member.solid.bounds();
+        // `when` may have put it farther out
+        v.longest(own.join(Bounds::around(&own.corners().map(|p| self.before.point(p)))))
+    }
+
+    fn faces(&self) -> Vec<Triangle> {
+        let skins = self.member.health.skins.as_ref();
+        skins.map_or_else(Vec::new, |s| s.faces(&self.member.solid.mesh))
+    }
+}
+
+/// What a turn of one of two solids proves about them
+enum Turning {
+    /// They may meet, and the rings tell which of their faces cannot
+    Near(Box<(Rings, Rings)>),
+    /// They stay apart however far it goes
+    Never,
+}
+
+/// Two solids that are looked at again and again while they move. `a` has fewer triangles than `b`
+struct Couple<'a> {
+    a: &'a Rider<'a>,
+    b: &'a Rider<'a>,
+    moved: Moved<'a>,
+    /// A triangle of each closed surface
+    ours: Vec<Triangle>,
+    theirs: Vec<Triangle>,
+    /// Only when one of them turns and the other one stands still
+    turning: Option<Turning>,
+}
+
+impl<'a> Couple<'a> {
+    fn new(a: &'a Rider<'a>, b: &'a Rider<'a>) -> Self {
+        let count = |r: &Rider| r.member.solid.mesh.count();
+        let (a, b) = if count(a) > count(b) { (b, a) } else { (a, b) };
+        Self {
+            moved: Moved::new(&a.member.solid.tree),
+            ours: a.faces(),
+            theirs: b.faces(),
+            a,
+            b,
+            turning: None,
+        }
+    }
+
+    /// Finds what never comes closer than `least`, however far the turn goes
+    fn with_rings(mut self, least: f64) -> Self {
+        let turn = match (&self.a.travel, &self.b.travel) {
+            (Some(v), None) | (None, Some(v)) if v.degrees != 0.0 && v.slide.len() <= 0.0 => v,
+            _ => return self,
+        };
+        let (one, two) = (&self.a.member.solid.tree, &self.b.member.solid.tree);
+        let (ours, theirs) = (
+            Rings::of(one, &self.a.before, turn),
+            Rings::of(two, &self.b.before, turn),
+        );
+        self.turning = Some(if ours.may_meet(one, &theirs, two, proven_gap(least)) {
+            Turning::Near(Box::new((ours, theirs)))
+        } else {
+            Turning::Never
+        });
+        self
+    }
+
+    /// Both at one moment, looked at from the larger one
+    fn meeting(&mut self, share: f64, limit: f64) -> Meeting {
+        let still = self.b.place(share);
+        self.moved.move_to(self.a.place(share).then(still.back()));
+        match self
+            .moved
+            .meets(&self.b.member.solid.tree, &self.ours, &self.theirs, limit)
+        {
+            Meeting::Clear => Meeting::Clear,
+            Meeting::Close(x) => Meeting::Close(Apart {
+                at: still.point(x.at),
+                ..x
+            }),
+            Meeting::Overlap(p) => Meeting::Overlap(still.point(p)),
+        }
+    }
+
+    /// How far both can go on from a share of the way, up to `until`, before somebody has to look. Either they stay `least`
+    /// apart until then, or they are too close to tell and move by one stride
+    fn glide(&mut self, share: f64, least: f64, pace: &mut Pace, until: f64) -> f64 {
+        let rings = match &self.turning {
+            Some(Turning::Never) => return until,
+            Some(Turning::Near(rings)) => Some(&**rings),
+            None => None,
+        };
+        let mut gone = 0.0;
+        loop {
+            let (one, two) = (self.a.flow(share + gone), self.b.flow(share + gone));
+            let back = self.b.place(share + gone).back();
+            self.moved.move_to(self.a.place(share + gone).then(back));
+            let turn = one.spin.len().max(two.spin.len());
+            let left = until - gone;
+            let most = if turn > 0.0 {
+                left.min(MOST_TURN / turn)
+            } else {
+                left
+            };
+            let reach = Reach {
+                least,
+                stride: pace.stride,
+                until: most,
+            };
+            let next = self.moved.steady(
+                &self.b.member.solid.tree,
+                rings,
+                &Drift::new(one, two, &back),
+                reach,
+            );
+            pace.add(take(&mut self.moved.work));
+            gone += next.time;
+            pace.passed = pace.passed.max(next.passed);
+            if next.passed > 0.0 || gone >= until * (1.0 - 1e-9) {
+                return gone.min(until);
+            }
+        }
+    }
+
+    /// The share of the way at which to look next, when nothing can happen before the two have come `room` closer
+    fn next(&mut self, share: f64, room: f64, least: f64, step: f64, pace: &mut Pace) -> f64 {
+        let mut next = room / (self.a.way() + self.b.way());
+        if next < step {
+            next = next.max(self.glide(share, least, pace, step.min(1.0 - share)));
+        }
+        pace.add(take(&mut self.moved.work));
+        (share + next).min(1.0)
+    }
+}
+
+/// Everything that takes part in a movement: who moves, and which pairs could meet
+struct Ride<'a> {
+    riders: Vec<Rider<'a>>,
+    pairs: Vec<(usize, usize)>,
+}
+
+/// The share of the way between two looks at most, where parts are close to each other
+fn step_of(way: &[Move]) -> f64 {
+    let looks = way.iter().fold(40.0_f64, |n, v| {
+        n.max(v.travel.degrees.abs() / 6.0)
+            .max(v.travel.slide.len() / 0.25)
+    });
+    1.0 / looks.min(240.0)
+}
+
+/// How far a movement goes, which is in degrees when its first part turns
+fn long(way: &[Move]) -> (f64, &'static str) {
+    way.first().map_or((0.0, "mm"), |v| {
+        if v.travel.degrees == 0.0 {
+            (v.travel.slide.len(), "mm")
+        } else {
+            (v.travel.degrees.abs(), "degrees")
+        }
+    })
+}
+
+/// How far a movement is, in the words of its line
+fn told_share(way: &[Move], share: f64) -> String {
+    let (long, unit) = long(way);
+    format!("{} {unit}", brief(long * share))
+}
+
+fn told_way(way: &[Move]) -> String {
+    let told = |w: &Move| {
+        let v = w.travel;
+        let turn = if v.degrees == 0.0 {
+            String::new()
+        } else {
+            format!(" turn {}", brief(v.degrees))
+        };
+        let slide = if v.slide.len() > 0.0 {
+            format!(" slide {}", spot(v.slide))
+        } else {
+            String::new()
+        };
+        format!("{}{turn}{slide}", w.part.name())
+    };
+    way.iter().map(told).collect::<Vec<_>>().join(", ")
+}
+
+impl Model {
+    /// A body that two of these moves would move, as one that has a name of its own and the part that it is in
+    pub(super) fn moved_twice(&self, moves: &[Move]) -> Option<String> {
+        let mut by: Vec<Option<&Subject>> = vec![None; self.solids.len()];
+        for v in moves {
+            for i in self.parts_of(&v.part) {
+                if let Some(other) = by[i].replace(&v.part) {
+                    return Some(format!(
+                        "`{}` and `{}` have a body in common, so it would move twice",
+                        v.part.name(),
+                        other.name()
+                    ));
+                }
+            }
+        }
+        None
+    }
+
+    /// The place that `when` gives to each solid
+    fn places(&self, when: &[Move]) -> Vec<Place> {
+        let mut out = vec![Place::AS_IT_IS; self.solids.len()];
+        for w in when {
+            for i in self.parts_of(&w.part) {
+                out[i] = w.travel.place(1.0);
+            }
+        }
+        out
+    }
+
+    /// The solids of a part the way movements see it: without the bodies that have names of their own
+    fn parts_of(&self, about: &Subject) -> Vec<usize> {
+        let mut out = Vec::new();
+        for n in &about.names {
+            let mut own: Vec<usize> = self
+                .units
+                .iter()
+                .filter(|u| u.name == *n)
+                .flat_map(|u| &u.solids)
+                .copied()
+                .collect();
+            // a body that `parts.json` or a 3MF file names is no unit of its own
+            if own.is_empty() {
+                own = self.names.get(n).cloned().unwrap_or_default();
+            }
+            for i in own {
+                if !out.contains(&i) {
+                    out.push(i);
+                }
+            }
+        }
+        out
+    }
+
+    fn riders<'a>(
+        &'a self,
+        name: &'a str,
+        solids: &[usize],
+        places: &[Place],
+        travel: Option<Travel>,
+    ) -> Vec<Rider<'a>> {
+        let rider = |&i: &usize| Rider {
+            name,
+            number: i,
+            member: &self.solids[i],
+            before: places[i],
+            travel,
+        };
+        solids.iter().map(rider).collect()
+    }
+
+    pub(super) fn gap(&self, pair: &Pair, room: Limit, when: &[Move]) -> Found {
+        let places = self.places(when);
+        let pairs: Vec<[(String, Vec<usize>); 2]> = match pair {
+            Pair::Of(a, b) => vec![[a, b].map(|s| (s.name(), self.parts_of(s)))],
+            Pair::All => {
+                let own: Vec<(String, Vec<usize>)> = self
+                    .units
+                    .iter()
+                    .map(|u| {
+                        (
+                            u.name.clone(),
+                            self.parts_of(&Subject {
+                                names: vec![u.name.clone()],
+                            }),
+                        )
+                    })
+                    .collect();
+                (0..own.len())
+                    .flat_map(|i| (i + 1..own.len()).map(move |j| (i, j)))
+                    .map(|(i, j)| [own[i].clone(), own[j].clone()])
+                    .collect()
+            }
+        };
+        // among many pairs only those that are too close matter
+        let limit = if matches!(pair, Pair::All) {
+            room.top() + 1.0
+        } else {
+            f64::INFINITY
+        };
+        let mut bad = Vec::new();
+        let mut closest: Option<(f64, String)> = None;
+        for [a, b] in &pairs {
+            let name = format!("{} and {}", a.0, b.0);
+            let (mut least, mut shared): (Option<Apart>, Option<Point>) = (None, None);
+            for p in &self.riders(&a.0, &a.1, &places, None) {
+                for q in &self.riders(&b.0, &b.1, &places, None) {
+                    let until = least.map_or(limit, |x| x.far + 1e-9);
+                    match Couple::new(p, q).meeting(0.0, until) {
+                        Meeting::Clear => {}
+                        Meeting::Close(x) => least = Some(x),
+                        Meeting::Overlap(at) => shared = Some(at),
+                    }
+                }
+            }
+            if let Some(at) = shared {
+                bad.push(format!("{name} overlap at {}", spot(at)));
+                continue;
+            }
+            let Some(x) = least else {
+                if !room.holds(limit) {
+                    bad.push(format!("{name} are more than {} mm apart", brief(limit)));
+                }
+                continue;
+            };
+            let said = format!("{name} are {} mm apart at {}", brief(x.far), spot(x.at));
+            if !room.holds(x.far) {
+                bad.push(said);
+            } else if closest.as_ref().is_none_or(|(far, _)| x.far < *far) {
+                closest = Some((x.far, said));
+            }
+        }
+        let mut bad = bad.into_iter();
+        match (bad.next(), closest) {
+            (Some(said), _) => Found {
+                holds: false,
+                said,
+                notes: bad.collect(),
+            },
+            (None, Some((_, said))) => Found::right(said),
+            (None, None) => Found::right(format!("all are more than {} mm apart", brief(limit))),
+        }
+    }
+
+    fn ride<'a>(
+        &'a self,
+        way: &'a [Move],
+        names: &'a [String],
+        movement: &'a Movement,
+        places: &[Place],
+    ) -> Ride<'a> {
+        let mut riders: Vec<Rider> = Vec::new();
+        let mut groups = Vec::new();
+        for (v, name) in way.iter().zip(names) {
+            let from = riders.len();
+            riders.extend(self.riders(name, &self.parts_of(&v.part), places, Some(v.travel)));
+            groups.push(from..riders.len());
+        }
+        let still = riders.len();
+        let mut is_moving = vec![false; self.solids.len()];
+        for r in &riders {
+            is_moving[r.number] = true;
+        }
+        let others: Vec<(&str, Vec<usize>)> = if movement.against.is_empty() {
+            self.units
+                .iter()
+                .map(|u| (u.name.as_str(), u.solids.clone()))
+                .collect()
+        } else {
+            let own = |n: &'a String| {
+                (
+                    n.as_str(),
+                    self.parts_of(&Subject {
+                        names: vec![n.clone()],
+                    }),
+                )
+            };
+            movement.against.iter().map(own).collect()
+        };
+        for (name, mut solids) in others {
+            solids.retain(|&i| !is_moving[i]);
+            riders.extend(self.riders(name, &solids, places, None));
+        }
+        let mut pairs = Vec::new();
+        for (g, group) in groups.iter().enumerate() {
+            for i in group.clone() {
+                pairs.extend((still..riders.len()).map(|j| (i, j)));
+                // parts that move may also run into each other
+                if movement.against.is_empty() {
+                    pairs.extend(groups[g + 1..].iter().cloned().flatten().map(|j| (i, j)));
+                }
+            }
+        }
+        Ride { riders, pairs }
+    }
+
+    /// Whether nothing comes closer than `least` on one way
+    pub(super) fn free(&self, way: &[Move], least: f64, movement: &Movement) -> Finding {
+        let names: Vec<String> = way.iter().map(|v| v.part.name()).collect();
+        let ride = self.ride(way, &names, movement, &self.places(&movement.when));
+        let step = step_of(way);
+        let mut pace = Pace::START;
+        let mut closest: Option<(f64, String)> = None;
+        // those that begin closest come first, since the others then have less to beat
+        let mut order: Vec<(f64, usize, usize)> = ride
+            .pairs
+            .iter()
+            .map(|&(i, j)| {
+                let far = match Couple::new(&ride.riders[i], &ride.riders[j]).meeting(0.0, FAR) {
+                    Meeting::Clear => FAR,
+                    Meeting::Close(x) => x.far,
+                    Meeting::Overlap(_) => 0.0,
+                };
+                (far, i, j)
+            })
+            .collect();
+        order.sort_by(|a, b| upward(a.0, b.0));
+        for (_, i, j) in order {
+            let (a, b) = (&ride.riders[i], &ride.riders[j]);
+            let wrong = |how: String, share: f64, at: Point| {
+                let (way, share, at) = (told_way(way), told_share(way, share), spot(at));
+                Finding::Wrong(format!("{way}: {how} after {share}, at {at}"))
+            };
+            let mut couple = Couple::new(a, b).with_rings(least);
+            let mut share = 0.0;
+            loop {
+                // only what is clearly closer than all before can change the answer
+                let limit = closest.as_ref().map_or(FAR.max(2.0 * least), |(far, _)| {
+                    (0.99 * far).max(least).max(1e-3)
+                });
+                let room = match couple.meeting(share, limit) {
+                    Meeting::Clear => limit,
+                    Meeting::Close(x) => {
+                        if x.far < least - SHORT {
+                            let how =
+                                format!("{} and {} are {} mm apart", a.name, b.name, brief(x.far));
+                            return wrong(how, share, x.at);
+                        }
+                        if closest.as_ref().is_none_or(|(far, _)| x.far < *far) {
+                            let (far, share) = (brief(x.far), told_share(way, share));
+                            let said = format!(
+                                "{} and {} come as close as {far} mm after {share}",
+                                a.name, b.name
+                            );
+                            closest = Some((x.far, said));
+                        }
+                        x.far
+                    }
+                    Meeting::Overlap(p) => {
+                        return wrong(format!("{} runs into {}", a.name, b.name), share, p);
+                    }
+                };
+                if share >= 1.0 {
+                    break;
+                }
+                share = couple.next(share, room - least, least, step, &mut pace);
+            }
+        }
+        let said = closest.map_or_else(
+            || "nothing comes closer than 3 mm".to_owned(),
+            |(_, said)| said,
+        );
+        Finding::Right(said + &pace.note())
+    }
+
+    /// Whether something stops one way, and where
+    pub(super) fn stopped(
+        &self,
+        way: &[Move],
+        after: Option<Limit>,
+        movement: &Movement,
+    ) -> Finding {
+        let names: Vec<String> = way.iter().map(|v| v.part.name()).collect();
+        let ride = self.ride(way, &names, movement, &self.places(&movement.when));
+        let step = step_of(way);
+        let mut pace = Pace::START;
+        let mut first: Option<(f64, String)> = None;
+        for &(i, j) in &ride.pairs {
+            let (a, b) = (&ride.riders[i], &ride.riders[j]);
+            let mut couple = Couple::new(a, b).with_rings(0.0);
+            let (mut share, mut before) = (0.0, 0.0);
+            while first.as_ref().is_none_or(|(hit, _)| share <= *hit) {
+                let room = match couple.meeting(share, FAR) {
+                    Meeting::Clear => FAR,
+                    Meeting::Close(x) => x.far,
+                    Meeting::Overlap(p) if share == 0.0 => {
+                        return Finding::Wrong(format!(
+                            "{}: {} and {} overlap before anything moves, at {}",
+                            told_way(way),
+                            a.name,
+                            b.name,
+                            spot(p)
+                        ));
+                    }
+                    Meeting::Overlap(p) => {
+                        let (mut free, mut hit, mut at) = (before, share, p);
+                        for _ in 0..8 {
+                            let middle = (free + hit) / 2.0;
+                            if let Meeting::Overlap(q) = couple.meeting(middle, 1e-3) {
+                                (hit, at) = (middle, q);
+                            } else {
+                                free = middle;
+                            }
+                        }
+                        if first.as_ref().is_none_or(|(sooner, _)| hit < *sooner) {
+                            let (told, share, at) = (told_way(way), told_share(way, hit), spot(at));
+                            let said = format!(
+                                "{told}: {} runs into {} after {share}, at {at}",
+                                a.name, b.name
+                            );
+                            first = Some((hit, said));
+                        }
+                        break;
+                    }
+                };
+                if share >= 1.0 {
+                    break;
+                }
+                before = share;
+                share = couple.next(share, room, 0.0, step, &mut pace);
+            }
+        }
+        let Some((share, said)) = first else {
+            return Finding::Wrong(format!(
+                "{}: nothing stops it{}",
+                told_way(way),
+                pace.note()
+            ));
+        };
+        Finding::of(after.is_none_or(|a| a.holds(share * long(way).0)), said)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::brick;
+
+    #[test]
+    fn joined_names_keep_the_bodies_that_are_no_parts_of_their_own() {
+        let part = |name: &str, x: f64| {
+            (
+                name.to_owned(),
+                brick([x, 0.0, 0.0], [x + 10.0, 10.0, 10.0]),
+            )
+        };
+        let mut model = Model::from_corners(vec![part("a", 0.0), part("b", 30.0), part("c", 60.0)])
+            .expect("every brick has an area");
+        // a file of a kit names bodies that are no units
+        model.units.retain(|u| u.name != "a");
+        let about = Subject {
+            names: ["a", "c", "a"].map(str::to_owned).to_vec(),
+        };
+        assert_eq!(model.parts_of(&about), [0, 2]);
+    }
+}

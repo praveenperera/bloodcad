@@ -6,6 +6,7 @@
 
 mod contact;
 mod deviation;
+mod facts;
 mod mesh;
 mod overlap;
 mod overlay;
@@ -22,6 +23,7 @@ mod tree;
 mod test_support;
 
 pub use deviation::{Deviation, MOST_PLACES, TooFine};
+pub use facts::{BadFact, BadFacts, Judged, Model, kinds};
 pub use mesh::Mesh;
 pub use overlap::overlapping;
 pub use overlay::{Lay, Overlay, SAME};
