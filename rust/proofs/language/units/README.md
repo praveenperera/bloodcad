@@ -1,0 +1,115 @@
+# Proofs about arithmetic with units
+
+A size in inches, an angle in a sine and a plain number have to stay apart, or a part comes out wrong and nothing says so.
+This page tells what is proven about that, what is only tested, and what is open. Nobody needs any of it to build, test or
+use BloodCAD.
+
+The parts lie where they are needed:
+
+| Where | What |
+| --- | --- |
+| `crates/units/src/{dimension,bounded,quantity,kinds}/proofs.rs` | proofs of Kani on the code itself. [The page about the code](../../code/README.md) lists them |
+| `real/` | proofs of Kani about `lang/src/machine/real.rs`. The file itself is built there, since the crate of the language needs too much memory |
+| `lean/` | proofs of Lean about dimensions of any size, and about the limit of a power |
+| `src/` | rules of units, written from `docs/language.md` alone, that are compared with the real checker, and tests of the interpreter |
+| `crates/units/tests/{pairs,sizes}.rs` | tests of the types of Rust and of the sizes of units, which run with all others |
+
+## 1. Proven
+
+### On the production code, with Kani 0.68.0
+
+| Claim | Function | Bounds and assumptions |
+| --- | --- | --- |
+| Sums, differences and comparisons take like dimensions and no others, and what they give is finite | `Quantity::plus`, `minus`, `compare` | finite numbers, all dimensions within the limit |
+| A product or quotient has the dimension that it should, or is refused | `Quantity::times`, `over`, `Dimension::times`, `over`, `power`, `root` | all dimensions within the limit. The values are three pairs |
+| A quantity becomes a type such as `Length` only when it is one | `Quantity::typed` | `Length`, `Angle` and `Pressure` |
+| Smaller, larger, signs, sums and differences are those of the stored numbers | `units/src/kinds.rs` | `Length`. One macro writes all ten types |
+| A step of a model gives a finite number or ends the run, and no other way makes a number | `Real::new`, `finite`, `abs`, `Neg` in `lang/src/machine/real.rs` | any number. That there is no other way is said by the types: the field is private |
+| A whole number stays exact as a fraction | `Real::from` | whole numbers up to 2^53 |
+
+### On a model, with Lean 4.37.1
+
+The model takes the formulas of `dimension.rs` over whole numbers of any size. `lean/Audit.lean` fails when a theorem rests on
+anything but the three axioms of Lean, and `sorry` is an error.
+
+| Claim | Theorem |
+| --- | --- |
+| Products of dimensions form a commutative group, and a quotient takes back what a product did | `times_assoc`, `times_comm`, `times_none`, `times_inverse`, `over_undoes` |
+| Powers and roots follow their laws, and a dimension has one root at most | `power_add`, `power_mul`, `times_power`, `root_iff`, `root_unique`, `root_times` |
+| Brackets and the order of factors never change a type | `brackets_do_not_matter` |
+| No product or quotient turns an angle into a number or the other way round | `no_angle_from_none`, `angle_stays`, `angle_of_root` |
+| With the limit of 12, the checker agrees with the plain powers where it takes an expression, and refuses just when a step leaves the limit | `checked_iff`, `taken_alike`, `cube_is` |
+| Brackets can decide whether an expression is taken: `a * b / b` with `a: Length^12` is refused, `a * (b / b)` is not | `brackets_can_decide` |
+| That takes five values or more, as up to four with named types are always taken | `four_fit`, `five_need_not_fit` |
+
+The proofs of Kani about `Dimension` say that each step of the code gives the exact powers or a refusal, for all inputs. That is
+what the model takes for granted, so together they hold for the code. They do not say that the checker of the language asks
+`Dimension` at every sign. The table in list 5 is evidence for that.
+
+## 2. Counterexamples of the tools
+
+- Kani calls every sum that gives a number that is undefined a fault, also where the next step refuses it. So its proofs
+  start from finite numbers
+
+## 3. Actual faults
+
+All four are open, and each has a test that is left out until it is mended:
+
+| Fault | Test |
+| --- | --- |
+| Two values without names change places when the type of the first parameter is wider: `tube(at, 3mm, 5mm)` with `inner: Option<Length>, outer: Length` makes the 3 mm the outer one. Only calls of functions, records and cases of the model's own are hit | `two_lengths_do_not_change_places_without_a_word` |
+| A literal is rounded two or three times, so `3in` is not `76.2mm`, and a range that ends at `3in` refuses `76.2mm` | `a_literal_is_the_nearest_number_to_what_it_says`, `the_end_of_a_range_is_in_it_in_every_unit` |
+| A zero with a sign prints as `0mm` and equals it, but `atan2` gives -180 where 0 gives 180 degrees | `a_zero_has_no_sign` |
+| `a % b` gives `b` for a tiny negative `a` | `a_rest_is_smaller_than_its_divisor` |
+
+## 4. Gaps
+
+- **Sound zeros that are refused.** `(0, 0) + (5mm, 5mm)`, `Some(0).or(5mm)`, `[0].concat([5mm])`, `-0` as a length, and a
+  loop that starts with `sum = 0` and adds lengths. Each is told, with a place
+- **The first branch decides.** `if a { Some(1) } else { Some(0.5) }` is refused, and with its branches swapped it is taken
+- **`clamp`** takes its two ends in order without names, and with the larger one first it gives that one without a word
+- **Small numbers.** Below 5e-324 of the stored unit a size is 0 without a word, as in `1e-400mm`. Texts and `dbg` show six places,
+  so 1e-7 mm shows as 0
+- **Printing.** A mass or a density may come back as its neighbor, as `Quantity` says. A density above 1.8e299 t/mm³ prints with a unit
+  that no literal has
+- **Types of Rust.** `Length::mm(f64::NAN)` is a `Length`. Only `Positive`, `Clearance` and the interpreter refuse it. The compiler
+  tells no two lengths apart: 21 functions of the SDK take several of them in a row, such as `block(width, depth, height)`, and
+  8 take plain numbers, such as `scaled(times)` and `mm(count)`
+- **Products of any two numbers** are too much for the solver. The code multiplies in one place, which is read and not proven
+- **How far a literal is off** is measured for 80,000 decimals of each unit. For all of them there is an argument by hand: each of two
+  roundings adds at most 2^-53 of the value, `in` and `ft` have a third one in their size, and `rad` a third in pi
+- **Whole numbers.** That each place which makes one asks `whole` in `machine.rs` is read and tested, not proven
+
+## 5. Ties and tests
+
+| Test | Compares |
+| --- | --- |
+| `the_checker_takes_the_pairs_of_the_rules_and_no_others` | 64 places of the language, such as `+`, `<`, `min`, `atan2`, branches, lists, options, calls, records and loops, with all pairs of 20 types and a bare zero. That is 17,964 cases, each without a type, with the right one and with a wrong one |
+| `no_call_takes_values_that_could_change_places_without_a_name` | every call of the SDK with values that fit each other's places. 67 ask for a name, and the rest are on a list with a reason |
+| `a_bare_zero_…`, `no_step_gives_…`, `whole_numbers_…`, `brackets_decide_…` | the real interpreter with values that somebody wrote down |
+| `the_compiler_takes_right_pairs_and_no_others` in `crates/units/tests/pairs.rs` | every sign between all 121 pairs of types of Rust, as the compiler sees it. It takes no wrong one, and lacks none whose result has a type |
+| `every_unit_has_its_size_…` in `crates/units/tests/sizes.rs` | all 33 units with their definitions, and 80,000 literals of each |
+
+The rules are of our own, so a mistake that both they and the checker make stays hidden. `a_wrong_rule_does_not_agree_with_the_checker`
+shows that a difference is seen.
+
+Later changes of the code are noticed in three ways. Proofs of Kani run on the code as it is. A new unit makes
+`sizes.rs` fail until somebody adds it, and a new type with a name `pairs.rs` and the rules. A new place of the language that joins two values is **not** noticed, so
+it has to be added to `src/places.rs` by hand.
+
+## Running them
+
+From `rust/`:
+
+```text
+cargo test --manifest-path proofs/language/units/Cargo.toml
+cargo run --release --manifest-path proofs/code/run/Cargo.toml -- kani
+cargo run --release --manifest-path proofs/code/run/Cargo.toml -- faults kani
+cargo run --release --manifest-path proofs/code/run/Cargo.toml -- faults lean
+cd proofs/language/units/lean && lake build
+cargo test -p bloodcad-units --test sizes -- --ignored --nocapture
+```
+
+The first one builds the crate of the language, which takes some minutes and about 7 GB. The last one prints the table of units with
+their exact sizes. `cargo run --manifest-path proofs/language/units/Cargo.toml -- pairs` prints how many pairs each place takes, and
+`ask FILE` what the language says to some lines.

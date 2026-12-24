@@ -90,7 +90,9 @@ from the folder of the model. A path that the caller gives goes from where the c
 
 - `2.5mm`, `30deg`, `2kg`, `1.24g/cm3`. A unit stands right behind its number. Plain numbers are `Int` (`3`) or `Number` (`0.5`)
 - Quantities: `Length`, `Area`, `Volume`, `Angle`, `Mass`, `Time`, `Temperature`, `Force`, `Pressure`, `Density`, `Torque`. A product or
-  a power of them is a type too, as in `Length^4`. Arithmetic keeps track: `2mm * 3mm` is an `Area`, `6mm / 3mm` a `Number`
+  a power of them is a type too, as in `Length^4`. Arithmetic keeps track: `2mm * 3mm` is an `Area`, `6mm / 3mm` a `Number`.
+  No power goes past 12, up or down, and no step on the way to a result may either. So with `a: Length^12`, `a * 1mm / 1mm` is refused
+  and `a * (1mm / 1mm)` is not. Up to four quantities with a name never get there
 - An `Angle` is no number. `turn.radians()` makes one, and `sin(turn)` takes the angle itself
 - `Int` fits where a `Number` is expected. `/` always gives a `Number`, so `i / 7` is exact. `a.div(b)` and `a % b` stay whole. A list fits where its elements do
 - A bare `0` fits every quantity, since zero of any unit is the same. As a factor it is a plain number like any

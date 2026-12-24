@@ -139,6 +139,10 @@ fn the_compiler_takes_right_pairs_and_no_others() {
         .take(11)
         .map(|pair| pair.dimensions[1])
         .collect();
+    // a new type has to come into the list above. Nothing in the SDK takes a temperature so far
+    for name in Dimension::names().filter(|name| *name != "Temperature") {
+        assert!(known.contains(&Dimension::named(name).unwrap()), "{name}");
+    }
     let mut without: Vec<String> = Vec::new();
     for pair in &pairs {
         let [left, right] = pair.names;
