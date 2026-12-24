@@ -17,3 +17,4 @@ import Proofs.Cells.Loops
 import Proofs.Cells.Ways
 import Proofs.Cells.Faces
 import Proofs.Pieces
+import Proofs.Movement
