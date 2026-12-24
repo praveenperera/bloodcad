@@ -383,6 +383,7 @@ mod tests {
     use std::f64::consts::PI;
 
     use super::*;
+    use crate::point::axis;
     use crate::report::Answer;
     use crate::test_support::dents::{Deep, wrong};
     use crate::test_support::{Dice, brick, in_file, mesh};
@@ -410,6 +411,34 @@ mod tests {
         for (x, y, want) in cases {
             let copy = brick([x, y, 0.0], [x + 10.0, y + 10.0, 10.0]);
             assert_eq!(share(&cube, &copy), want, "{x}, {y}");
+        }
+    }
+
+    #[test]
+    fn a_corner_that_rests_on_a_face_at_a_flat_angle_is_not_in_it() {
+        let plate = brick([-30.0, -30.0, -5.0], [30.0, 30.0, 0.0]);
+        let mut r = Dice(47);
+        for _ in 0..300 {
+            let mut turn = |around: Point| {
+                let degrees = 10.0_f64.powf(r.between(-4.0, 0.0));
+                Place::turn(Point::ORIGIN, around, degrees, Point::ORIGIN)
+            };
+            let (first, second) = (turn(axis(0)), turn(axis(1)));
+            let leaning = brick([0.0; 3], [10.0, 7.0, 4.0])
+                .iter()
+                .map(|t| t.map(|p| second.point(first.point(p))))
+                .collect::<Vec<_>>();
+            let low = leaning
+                .as_flattened()
+                .iter()
+                .fold(f64::MAX, |low, p| low.min(p.z));
+            let deep = r.between(-1e-9, 1e-9);
+            for (deep, want) in [(deep, false), (0.0, false), (0.01, true)] {
+                let down = axis(2) * -(low + deep);
+                let block: Vec<_> = leaning.iter().map(|t| t.map(|p| p + down)).collect();
+                assert_eq!(share(&plate, &block), want, "{deep} {block:?}");
+                assert_eq!(share(&block, &plate), want, "{deep} {block:?}");
+            }
         }
     }
 
