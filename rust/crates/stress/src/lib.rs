@@ -12,3 +12,4 @@ pub mod dice;
 pub mod digest;
 pub mod drawings;
 pub mod judge;
+pub mod machined;

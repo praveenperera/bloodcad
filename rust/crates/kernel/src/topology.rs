@@ -63,6 +63,13 @@ pub(crate) struct Grouping {
     groups: Mark,
 }
 
+impl Grouping {
+    /// The solid that it groups
+    pub(crate) fn solid(self) -> Mark {
+        self.solid
+    }
+}
+
 /// The faces, edges and corners of one solid
 ///
 /// A part that was built knows the surface behind each triangle. Triangles that touch and lie on
@@ -171,6 +178,10 @@ impl<'s> Topology<'s> {
     /// The solid that was grouped
     pub fn solid(&self) -> &'s Solid {
         self.solid
+    }
+
+    pub(crate) fn grouping(&self) -> Grouping {
+        self.of
     }
 
     /// The face that each triangle went to

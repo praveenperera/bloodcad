@@ -23,6 +23,7 @@ mod error;
 mod exact;
 mod faces;
 mod facet;
+mod features;
 mod file_mesh;
 mod fold;
 mod gap;
@@ -63,6 +64,9 @@ pub use curve::{Curve, CurveKind, OnCurve};
 pub use drawing::{CornerJoin, Drawing, FillRule};
 pub use error::{Excess, Place, ShapeError, ShapeErrorKind};
 pub use faces::{END_FACE, FaceName, FaceNameError, FaceNameErrorKind, FaceNumber, START_FACE};
+pub use features::{
+    Feature, FeatureKind, HoleEnd, OutlineShape, RoundRow, RoundStep, RowEnd, RowLong, ShaftFlat,
+};
 pub use file_mesh::{FileError, FileMesh};
 pub use ids::{Id, PointId, Side, Table, Triangle};
 pub use inspect_error::{InspectError, InspectErrorKind};

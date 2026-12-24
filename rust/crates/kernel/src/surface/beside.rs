@@ -32,9 +32,40 @@ impl Axis {
         AxisView { out, along, way }
     }
 
+    /// The point where a place lies in the plane through the axis' own point, at a right angle to the
+    /// axis
+    pub(crate) fn leveled(self, p: V3) -> V3 {
+        let way = self.direction.vector();
+        p - way * (p - self.through).dot(way)
+    }
+
+    /// Whether two axes are one line, to within `within` mm and a ten thousandth of a radian
+    pub(crate) fn is_near(self, b: Self, within: f64) -> bool {
+        let way = self.direction.vector();
+        way.cross(b.direction.vector()).len() <= 1e-4
+            && (b.through - self.through).cross(way).len() <= within
+    }
+
     /// The way from the axis to a place, at a right angle to the axis
     pub(crate) fn away(self, p: V3) -> V3 {
         squared(p - self.through, self.direction.vector())
+    }
+}
+
+impl Direction {
+    /// The one of this direction and its opposite whose main part is above zero, z first
+    pub(crate) fn upward(self) -> Self {
+        let V3 { x, y, z } = self.vector();
+        // the last digits do not decide between two axes at 45 degrees
+        let most = x.abs().max(y.abs()).max(z.abs()) - 1e-3;
+        let main = if z.abs() >= most {
+            z
+        } else if y.abs() >= most {
+            y
+        } else {
+            x
+        };
+        if main < 0.0 { self.reversed() } else { self }
     }
 }
 
@@ -91,6 +122,53 @@ impl Surface {
             Self::Turned { .. } | Self::Free | Self::Unknown { .. } => return None,
         };
         Some(RoundGap { off, way })
+    }
+
+    /// How far a point lies out of the material, negative in it. `None` where nobody knows the surface
+    pub(crate) fn height_over(self, p: V3) -> Option<f64> {
+        let (over, hollow) = match self {
+            Self::Flat { through, outward } => ((p - through).dot(outward.vector()), false),
+            Self::Cylinder {
+                axis,
+                radius,
+                hollow,
+            } => (axis.away(p).len() - radius, hollow),
+            Self::Cone {
+                axis,
+                degrees,
+                hollow,
+            } => {
+                let (up, along) = sin_cos_degrees(degrees);
+                let deep = (p - axis.through).dot(axis.direction.vector());
+                (axis.away(p).len() * along - deep * up, hollow)
+            }
+            Self::Sphere {
+                center,
+                radius,
+                hollow,
+            } => ((p - center).len() - radius, hollow),
+            Self::Torus {
+                axis,
+                ring_radius,
+                tube_radius,
+                hollow,
+            } => {
+                let ring = axis.away(p).unit() * ring_radius;
+                ((p - axis.through - ring).len() - tube_radius, hollow)
+            }
+            Self::Turned { axis, curve, off } => {
+                let at = axis.view(p);
+                let place = v2(at.out, at.along);
+                let near = curve.nearest(place);
+                let heading = curve.heading(near.t);
+                (
+                    (place - near.at).dot(v2(heading.y, -heading.x)) - off,
+                    false,
+                )
+            }
+            Self::Free | Self::Unknown { .. } => return None,
+        };
+        Some(if hollow { -over } else { over })
     }
 
     /// Whether a point lies on the surface to within `slack`. Never on one without a formula
