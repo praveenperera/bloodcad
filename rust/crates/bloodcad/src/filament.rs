@@ -115,6 +115,11 @@ impl Filament {
     pub fn color(&self) -> Color {
         self.color
     }
+
+    /// Its name and color in a sentence
+    pub(crate) fn told(&self) -> String {
+        format!("\"{}\" in {}", self.name, self.color)
+    }
 }
 
 impl Digested for Filament {
