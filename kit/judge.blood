@@ -38,6 +38,8 @@ namespace kit
     SideGap
     /// Whether a part lies on another one
     RestsOn
+    /// The share of its plastic that a load uses up
+    Carries
     /// Material of a split part that none of its pieces has
     Fill
     /// Whether a dovetail can slide in
@@ -70,6 +72,7 @@ fn CheckKind.name(k: CheckKind) -> str {
         .Clearance => "clearance"
         .SideGap => "side-gap"
         .RestsOn => "rests-on"
+        .Carries => "carries"
         .Fill => "fill"
         .Slide => "slide"
         .Movement => "movement"
@@ -122,7 +125,7 @@ fn Design.judge(d: Design, id: str, plates: [Vec<Laid>]) -> Verdict needs { std.
     let checks: Vec<Check> = []
     let parts: Vec<Vec<print.Part>> = []
     // files round every point, so all checks look at the rounded parts
-    let filed = Design { printer: d.printer.clone(), pieces: [], clearances: d.clearances.clone(), movements: d.movements.clone(), plays: d.plays.clone(), rests: d.rests.clone(), extra: [], slots: Slots { all: [] } }
+    let filed = Design { printer: d.printer.clone(), pieces: [], clearances: d.clearances.clone(), movements: d.movements.clone(), plays: d.plays.clone(), rests: d.rests.clone(), burdens: d.burdens.clone(), extra: [], slots: Slots { all: [] } }
     for on_it in plates {
         let there: Vec<Laid> = []
         let files: Vec<print.Part> = []
@@ -147,6 +150,7 @@ fn Design.judge(d: Design, id: str, plates: [Vec<Laid>]) -> Verdict needs { std.
     for m in filed.movements { filed.check_movement(m, mut checks)? }
     filed.check_rests_on(mut checks)?
     filed.check_plays(mut checks)?
+    filed.check_loads(mut checks)
     for c in d.extra { checks.push(c.clone()) }
     if checks.any({ c => c.outcome == .Failed }) { return .Bad(checks) }
     let project = project_of(id, d.printer.bed(), parts) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) }

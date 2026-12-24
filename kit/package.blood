@@ -10,6 +10,7 @@ Package {
         Dep { name: "check", source: .Path { path: "../check" }, caps: [.Fs, .Stdio, .Env, .Scheduler] }
         Dep { name: "files", source: .Path { path: "../files" }, caps: [] }
         Dep { name: "print", source: .Path { path: "../print" }, caps: [.Fs] }
+        Dep { name: "strength", source: .Path { path: "../strength" }, caps: [.Stdio, .Env] }
         Dep { name: "view", source: .Path { path: "../view" }, caps: [.Fs, .Stdio, .Env] }
     ]
 }

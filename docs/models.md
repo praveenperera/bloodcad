@@ -775,6 +775,7 @@ are checked before that rounding.
 | `clearance` | A gap that you asked for, in mm. An overlap counts below zero | the gap ± `within` | fails |
 | `side-gap` | The same gap on one side, for a clearance with `sides` | the gap ± `within` | fails |
 | `rests-on` | How far a part may still go down until it meets the one that it [rests on](#fits), in mm. Less than 0.02 mm of the other one does not hold it | `within`, 0.05 | fails |
+| `carries` | How much of the strength of its plastic a [load](strength.md#from-a-model) uses, in percent, at the careful end | 100 | fails |
 | `fill` | Material of a split part that none of its pieces and pins has, in mm³ | the gaps of its joints | fails |
 | `slide` | Material in the way of a dovetail while it slides in, in mm³ | 0 | fails |
 | `movement` | The smallest gap between parts of a [movement](#parts-that-move), in mm, to within 0.05. For parts that meet, how deep they go into each other | `gap`, or no contact | fails |
@@ -1028,8 +1029,8 @@ Models can live outside this repository, with this repository placed in a siblin
 
 ## Limits
 
-- The checks only inspect geometry. They know nothing about mechanical strength or whether a gap fits after printing. For that, measure
-  your printer with [the calibration plate](printers.md).
+- The checks only inspect geometry, except for a load that you ask for with [`design.carries`](strength.md#from-a-model). They do not know whether a gap fits after
+  printing. For that, measure your printer with [the calibration plate](printers.md).
 - `check` prints each part's thinnest wall without judging it, since a thin wall may be intentional.
   [recipes.md](recipes.md#measure-a-part) explains what counts as a wall. In a test, `made.parts()` exposes it as `wall`, and
   `Solid.thinnest_wall` measures any other solid.

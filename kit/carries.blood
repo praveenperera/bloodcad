@@ -1,0 +1,125 @@
+namespace kit
+
+/// What a part is printed from, for `Design.carries`. The numbers of the first five are careful ones of printed bars
+@derive(Copy, std.Show) pub enum Plastic {
+    Pla
+    Petg
+    Abs
+    Asa
+    Tpu
+    /// Stiffness in N/mm2, the strain that it takes as a share, 0.008 for 0.8%, and how much of that it takes between layers
+    Own { stiffness: f64, strain: f64, across: f64 }
+}
+
+/// How long a load lasts
+@derive(Copy, std.Show) pub enum LoadTime {
+    /// It hangs there all the time, which plastic takes much worse
+    Years
+    /// It comes now and then, as for a clip that snaps in
+    Moment
+}
+
+/// Where a load or a hold touches a part, where the part goes in the finished object
+@derive(Copy, std.Show) pub enum Touched {
+    /// The whole flat or round face that this point lies on
+    Face(cad.V3)
+    /// The surface up to half of `wide` around a point. In the middle of a hole, it is the hole and what is around it
+    Around { at: cad.V3, wide: f64 }
+}
+
+/// A load that a part has to carry
+@derive(std.Show) pub struct Load {
+    /// The force in N of all places in `on` together. 1 kg pulls with 10 N
+    pub newtons: f64
+    pub on: Vec<Touched>
+    /// The places that do not move, such as screw holes and the face on the wall
+    pub held: Vec<Touched>
+    pub plastic: Plastic
+    /// Straight down in the finished object unless you say otherwise
+    pub toward: cad.Direction = straight_down()
+    pub lasts: LoadTime = .Years
+    /// The share of its inside that is printed
+    pub filled: f64 = 1.0
+    /// How far the load may move the part, in mm
+    pub most_sag: Option<f64> = .None
+}
+
+/// A load on one part
+struct Burden { part: PartName, spots: Vec<strength.Spot>, holds: Vec<strength.Spot>, way: cad.V3, newtons: f64, plastic: strength.Material, span: strength.Span, filled: f64, sag: f64 }
+
+impl std.Show for Burden { fn show(b: Burden, mut s: str) { s.push("${plain(b.newtons)} N on ${b.part.told()}") } }
+
+/// Asks that a part carries a load, as a hook that holds a jacket
+///
+/// The check bends the part and compares the strain with what the plastic takes. It fails also when it is only not sure that the part holds.
+/// See docs/strength.md for how good that is, and for what it cannot know, such as how well the layers stick together. It takes a few
+/// seconds, so ask for the one or two loads that matter
+pub fn Design.carries(mut d: Design, part: PartName, load: Load) fails { Error } {
+    let name = part.told()
+    if d.misnamed(part) is .Some(why) { fail problem(.BadModel, name, why) }
+    if !(load.newtons > 0.0 && load.newtons <= 1e6) { fail problem(.BadModel, name, "a load is more than 0 N, and at most a million") }
+    if !(load.filled > 0.0 && load.filled <= 1.0) { fail problem(.BadModel, name, "`filled` is a share: 0.4 for an infill of 40%") }
+    if load.on.is_empty() || load.held.is_empty() { fail problem(.BadModel, name, "a load needs places in `on`, and `held` needs places that do not move") }
+    if load.most_sag is .Some(most) && !(most > 0.0) { fail problem(.BadModel, name, "`most_sag` is more than 0 mm") }
+    let (spots, holds) = (spots_of(load.on, name)?, spots_of(load.held, name)?)
+    d.burdens.push(Burden { part: part.clone(), spots, holds, way: load.toward.vector(), newtons: load.newtons, plastic: load.plastic.material(name)?, span: match load.lasts { .Years => .Years, .Moment => .Moment }, filled: load.filled, sag: load.most_sag ?? std.f64.INFINITY })
+}
+
+fn spots_of(all: [Touched], name: str) -> Vec<strength.Spot> fails { Error } {
+    let out: Vec<strength.Spot> = []
+    for t in all {
+        out.push(match t {
+            .Face(at) => .Face([at.x, at.y, at.z])
+            .Around { at, wide } => {
+                if !(wide > 0.0 && wide <= cad.REACH) { fail problem(.BadModel, name, "a place that is touched is wider than 0 mm") }
+                .Around { at: [at.x, at.y, at.z], wide }
+            }
+        })
+    }
+    out
+}
+
+fn Plastic.material(p: Plastic, name: str) -> strength.Material fails { Error } {
+    match p {
+        .Pla => strength.Plastic.Pla.material()
+        .Petg => strength.Plastic.Petg.material()
+        .Abs => strength.Plastic.Abs.material()
+        .Asa => strength.Plastic.Asa.material()
+        .Tpu => strength.Plastic.Tpu.material()
+        .Own { stiffness, strain, across } => {
+            if !(stiffness > 0.0 && strain > 0.0 && strain <= 0.5 && across > 0.0 && across <= 1.0) { fail problem(.BadModel, name, "a plastic has a stiffness in N/mm2, a strain as a share, 0.008 for 0.8%, and `across` as a share of that") }
+            strength.Material { name: "the plastic", stiff: stiffness, years: strain, moment: strain, across }
+        }
+    }
+}
+
+fn Design.check_loads(d: Design, mut checks: Vec<Check>) {
+    // one after the other, as each may take 400 MB
+    for b in d.burdens { checks.push(d.check_load(b)) }
+}
+
+fn Design.check_load(d: Design, b: Burden) -> Check {
+    let (label, solid) = d.named(b.part)
+    let out = Check { kind: .Carries, outcome: .Failed, parts: [label], measured: .None, at_least: .None, at_most: .Some(100.0), unit: "%", text: "" }
+    let start = "${plain(b.newtons)} N"
+    let up = cad.Z_AXIS.vector()
+    // the layers lie the way the part prints, and not the way it stands in the finished object
+    for p in d.pieces { if p.id == b.part.id { up = p.assemble.apply(up).minus(p.assemble.apply(cad.ORIGIN)) } }
+    let points = solid.points()
+    let corners: Vec<[f64; 3]> = [[points[c].x, points[c].y, points[c].z] for c in solid.corners()]
+    let way = b.way.times(1.0 / b.spots.len().to_f64())
+    let pushes: Vec<strength.Push> = [strength.Push { spot: s, way: [way.x, way.y, way.z] } for s in b.spots]
+    let .Some(skin) = strength.Skin.new(corners) else { out.text = "$start: it has no volume"; return out }
+    let bent = try skin.bends(b.holds, pushes, [up.x, up.y, up.z])
+    let answer = match bent {
+        .Ok(answer) => answer
+        .Err(t) => { out.text = "$start: ${t.why()}"; return out }
+    }
+    let told = answer.told(b.plastic, b.span, b.filled, .Force(b.newtons))
+    let faults = told.faults(b.sag)
+    out.measured = .Some((told.uses.high * 100.0).ceil())
+    if faults.is_empty() { out.outcome = .Passed }
+    out.text = "$start: ${told.says(b.plastic.name, b.span, .Force(b.newtons))}"
+    for f in faults { out.text.push("; ${f}") }
+    out
+}

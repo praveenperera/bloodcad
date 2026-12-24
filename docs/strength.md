@@ -40,6 +40,23 @@ the years. It carries up to 56 N`. The line holds when the higher end is at most
 two arms of a clamp apart by 2 mm, and needs no hold. `opens 1.5 at 0 4 20 toward y held on 0 0 0 for moment` bends one arm. A clamp that stays open on its desk
 gets no `for moment`, and after some months it pushes with about half of the force. Snap fits from [joints.md](joints.md#snap-fits-and-strain) check their own strain.
 
+## From a model
+
+`design.carries` asks the same whenever the model is checked, so that no size of it is too weak:
+
+```blood
+let hook = design.part("hook", hook, .{ print: cad.Affine.turn_x(90.0) })?
+design.carries(hook, .{
+    newtons: 20.0,
+    on: [.Around { at: cad.v3(36.0, 15.0, 5.0), wide: 5.0 }],
+    held: [.Face(cad.v3(0.0, 15.0, 30.0))],
+    plastic: .Petg,
+})?
+```
+
+Places are those in the finished object. `toward`, `lasts: .Moment`, `filled: 0.4` and `most_sag: .Some(1.0)` are the other words of the line,
+and `.Own { stiffness, strain, across }` is a plastic of yours. Each load takes a few seconds in a `--release` build and longer in a `--dev` one, so ask for the one or two that matter.
+
 ## Plastics
 
 | Name | Stiffness in N/mm2 | Strain for years | For a moment | Between layers |

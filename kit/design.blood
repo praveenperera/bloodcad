@@ -145,7 +145,7 @@ fn Clearance.is_pressed(c: Clearance) -> bool { c.gap <= 0.0 || c.fit == .Press 
 ///
 /// Files list the parts by plate, and then in the order of the calls to `part`. Keep that order when sizes
 /// change, and put a part that a switch turns off after all others, or on a `plate` behind them
-pub struct Design { priv printer: Printer, priv pieces: Vec<Piece>, priv clearances: Vec<Clearance>, priv movements: Vec<Movement>, priv plays: Vec<PlayLimit>, priv rests: Vec<Rest>, priv extra: Vec<Check>, priv slots: Slots }
+pub struct Design { priv printer: Printer, priv pieces: Vec<Piece>, priv clearances: Vec<Clearance>, priv movements: Vec<Movement>, priv plays: Vec<PlayLimit>, priv rests: Vec<Rest>, priv burdens: Vec<Burden>, priv extra: Vec<Check>, priv slots: Slots }
 
 /// The parts with their bodies, and what is asked of them
 impl std.Show for Design {
@@ -154,13 +154,14 @@ impl std.Show for Design {
         if !d.clearances.is_empty() { s.push("; clearances: ${std.text.join(["${c.first.told()} and ${c.second.told()} ${c.told()}" for c in d.clearances], ", ")}") }
         if !d.movements.is_empty() { s.push("; movements: ${std.text.join([m.id.clone() for m in d.movements], ", ")}") }
         if !d.rests.is_empty() { s.push("; rests: ${std.text.join(["${r.upper.told()} on ${r.lower.told()}" for r in d.rests], ", ")}") }
+        if !d.burdens.is_empty() { s.push("; loads: ${std.text.join([std.text.show(b) for b in d.burdens], ", ")}") }
         if !d.plays.is_empty() { s.push("; play: ${std.text.join([std.text.join([n.told() for n in p.parts], " with ") for p in d.plays], ", ")}") }
         s.push(")")
     }
 }
 
 /// A design without parts, for the printer that `Builder.build` gets
-pub fn Design.new(printer: Printer) -> Design { Design { printer: printer.clone(), pieces: [], clearances: [], movements: [], plays: [], rests: [], extra: [], slots: Slots { all: [] } } }
+pub fn Design.new(printer: Printer) -> Design { Design { printer: printer.clone(), pieces: [], clearances: [], movements: [], plays: [], rests: [], burdens: [], extra: [], slots: Slots { all: [] } } }
 
 /// Adds a part
 ///
