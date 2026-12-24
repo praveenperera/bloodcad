@@ -115,6 +115,8 @@ fn Topology.wall_ends(t: Topology, rims: Rims, walls: [u64], axis: Axis) -> (Bor
     for f in walls { for r in rims.of[f] {
         if walls.any({ x => x == r.other }) { continue }
         let e = t.edges[r.edge]
+        // a side along the axis belongs to no end
+        if e.kind is .Straight(along) && along.v.dot(axis.direction.v).abs() > 0.99 { continue }
         let (from, to) = (std.f64.INFINITY, -std.f64.INFINITY)
         for p in e.path {
             let x = p.minus(axis.through).dot(axis.direction.v)
@@ -149,8 +151,6 @@ fn Topology.wall_ends(t: Topology, rims: Rims, walls: [u64], axis: Axis) -> (Bor
             }
             grew = true
             for v in [a, b] { let _ = if down { tips.0.insert(v) } else { tips.1.insert(v) } }
-            // a side along the axis belongs to no end
-            if t.edges[r.edge].kind is .Straight(along) && along.v.dot(axis.direction.v).abs() > 0.99 { continue }
             if down {
                 first.1 = first.1.max(to)
                 ends.0.touching.push(r)

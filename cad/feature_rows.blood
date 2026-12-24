@@ -30,7 +30,8 @@ pub struct RoundRow {
     pub hollow: bool
     pub steps: Vec<RoundStep>
     pub ends: (RowEnd, RowEnd)
-    /// How much of the circle is there in degrees, where the least of it is
+    /// How much of the circle has a wall somewhere along its step, in degrees and for the step with the least. A flat that ends
+    /// before the step does takes nothing off
     pub around: f64
     /// The way out of a hole that is open along its side, such as half of a screw hole at the edge of a plate
     pub open: Option<Direction>
@@ -124,11 +125,12 @@ fn FeatureSearch.rows(s: FeatureSearch, t: Topology, walls: [RoundWall]) -> (Vec
         out.push(s.row_of(t, move own, walls))
     }
     for x in s.finds {
-        let (.Slot { width, length, depth, .. }, .Some(axis)) = (x.kind, x.axis) else { continue }
+        let (.Slot { width, length, depth, open, .. }, .Some(axis)) = (x.kind, x.axis) else { continue }
         for f in x.faces { homes[f] = .Some(out.len()) }
         let .Flat { outward, .. } = t.faces[x.faces[1]].surface else { continue }
         let line = Axis { through: x.at, direction: axis }
-        let ends = (s.row_end(t, x.faces, line, false), s.row_end(t, x.faces, line, true))
+        let round = if open { 1 } else { x.faces.len() }
+        let ends = (s.row_end(t, x.faces[0..round], line, false), s.row_end(t, x.faces[0..round], line, true))
         let long = Direction { v: outward.v.cross(axis.v).unit() }.upward()
         let steps: Vec<RoundStep> = [RoundStep { from: width / 2.0, to: width / 2.0, length: depth }]
         out.push(RoundRow { at: x.at, axis, hollow: true, steps, ends: (ends.0.0, ends.1.0), around: 360.0, open: .None, core: .None, long: .Some((length, long)), features: [] })
@@ -209,20 +211,21 @@ fn FeatureSearch.row_end(s: FeatureSearch, t: Topology, walls: [u64], axis: Axis
             level += arc_over([std.f64.atan2(one.way.dot(y), one.way.dot(x)), std.f64.atan2(two.way.dot(y), two.way.dot(x))]).1
         }
     }
-    if (most - least).abs() < 2.0 * ROW_NEAR || level * 180.0 / std.f64.PI >= t.covered_around(walls, axis) / 8.0 { return (.Level, most) }
-    let .Some(r) = end.longest(t, s.rims, walls) else { return (.Uneven, most) }
+    if (most - least).abs() < 2.0 * ROW_NEAR { return (.Level, most) }
+    let longest = end.longest(t, s.rims, walls)
+    if longest is .Some(r) && t.faces[r.other].surface is .Flat { through, outward } && outward.v.dot(axis.direction.v).abs() > 1e-3
+        && places.all({ p => p.minus(through).dot(outward.v).abs() < 2.0 * ROW_NEAR }) {
+        return (.Sloped, through.minus(axis.through).dot(outward.v) / outward.v.dot(axis.direction.v))
+    }
+    if level * 180.0 / std.f64.PI >= t.covered_around(walls, axis) / 8.0 { return (.Level, most) }
+    let .Some(r) = longest else { return (.Uneven, most) }
     // only the facets go up and down where the wall runs into a ball or a ring
     let runs_on = match t.faces[r.other].surface {
         .Sphere { center, radius, .. } => (axis.view(center).along - most).abs() < 0.05 * radius
         .Torus { .. } => r.smooth
         _ => false
     }
-    if runs_on { return (.Level, most) }
-    if t.faces[r.other].surface is .Flat { through, outward } && outward.v.dot(axis.direction.v).abs() > 1e-3
-        && places.all({ p => p.minus(through).dot(outward.v).abs() < 2.0 * ROW_NEAR }) {
-        return (.Sloped, through.minus(axis.through).dot(outward.v) / outward.v.dot(axis.direction.v))
-    }
-    (.Uneven, most)
+    (if runs_on { RowEnd.Level } else { RowEnd.Uneven }, most)
 }
 
 /// A flat face along a shaft, such as the one on the shaft of a motor, which a hub has to follow

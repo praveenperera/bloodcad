@@ -45,3 +45,47 @@ test "a slot around the corner of a box is no slot between its two ends" {
     assert slots.len() == 2
     for f in slots { assert f.kind() is .Slot { width, depth, open: true, .. } && near(width, 3.0, 1e-6) && depth > 2.9 }
 }
+
+/// The one slot of a solid: its width, length, depth and middle, and how it ends
+fn only_slot(s: Solid) -> (f64, f64, f64, V3, (RowEnd, RowEnd)) fails { InspectError } {
+    let f = s.topology()?.find_feature(feature_finder().slot())?
+    let (.Slot { width, length, depth, .. }, .Some(r)) = (f.kind(), f.row()) else { fail .Foreign }
+    (width, length, depth, r.at, r.ends)
+}
+
+test "an open slot is as deep as the plate at its end, and as long as both of its walls" {
+    // straight down through a sheet of 0.3 mm that leans by 15 degrees
+    let sheet = box(12.0, 4.0, 0.3, .Center(v3(0.0, 0.0, 0.0)))?.moved(Affine.turn_y(-15.0))?
+    let cutter = union(cylinder(0.35, 20.0, .{ at: v3(3.0, 0.0, -10.0) })?, box(20.0, 0.7, 20.0, .Corner(v3(-17.0, -0.35, -10.0)))?)?
+    let (width, length, depth, at, ends) = only_slot(cut(sheet, cutter)?)?
+    let (lean, rise) = (std.f64.cos(std.f64.PI / 12.0), std.f64.tan(std.f64.PI / 12.0))
+    assert near(width, 0.7, 1e-6) && near(depth, 0.3 / lean, 1e-6) && ends == (RowEnd.Sloped, RowEnd.Sloped)
+    // its middle is in the sheet, which is lower there than at its round end
+    assert near(at.x, 3.35 - length / 2.0, 1e-6) && near(at.z, at.x * rise + 0.15 / lean, 1e-6)
+    // out of the floor of a tray and up its side, as one cut
+    let tray = cut(box(30.0, 30.0, 20.0)?, box(24.0, 24.0, 30.0, .Corner(v3(3.0, 3.0, 3.0)))?)?
+    let around = union(box(20.0, 3.0, 12.0, .Corner(v3(-9.0, 13.5, -1.0)))?, cylinder(1.5, 5.0, .{ at: v3(11.0, 15.0, -1.0) })?)?
+    let (_, along, deep, middle, _) = only_slot(cut(tray, around)?)?
+    assert near(along, 12.5, 1e-6) && near(deep, 3.0, 1e-6) && middle.distance_to(v3(6.25, 15.0, 3.0)) < 1e-6
+    // at a corner that is cut off, one wall is shorter
+    let plate = cut(box(30.0, 20.0, 4.0)?, box(10.0, 30.0, 10.0, .Corner(v3(-6.0, 10.0, -3.0)))?)?
+    let slot = union(box(20.0, 4.0, 10.0, .Corner(v3(-5.0, 8.0, -3.0)))?, cylinder(2.0, 10.0, .{ at: v3(15.0, 10.0, -3.0) })?)?
+    assert near(only_slot(cut(plate, slot)?)?.1, 13.0, 1e-6)
+}
+
+test "a cut that gets wider is no slot, and each of its round ends is open to one side" {
+    let plate = box(60.0, 30.0, 5.0)?
+    // two circles and the lines that touch both, as for the arm of a servo
+    let (small, large, gap): (f64, f64, f64) = (3.0, 4.0, 20.0)
+    let sine = (large - small) / gap
+    let side = (1.0 - sine * sine).sqrt()
+    let arm = Path.start(v2(20.0 - small * sine, 15.0 - small * side))?
+    arm.line_to(v2(40.0 - large * sine, 15.0 - large * side))?
+    arm.arc_through(v2(40.0 + large, 15.0), v2(40.0 - large * sine, 15.0 + large * side))?
+    arm.line_to(v2(20.0 - small * sine, 15.0 + small * side))?
+    arm.arc_through(v2(20.0 - small, 15.0), v2(20.0 - small * sine, 15.0 - small * side))?
+    let t = cut(plate, extrude(Profile.new(Path.close(move arm)?)?, 5.0)?)?.topology()?
+    assert t.features().all({ f => !(f.kind() is .Slot { .. }) })
+    let ends = [t.nearest_feature(feature_finder().with_radius(small), v3(20.0, 15.0, 0.0))?.row(), t.nearest_feature(feature_finder().with_radius(large), v3(40.0, 15.0, 0.0))?.row()]
+    assert ends[0] is .Some(r) && r.open is .Some(d) && d.v.x > 0.999 && ends[1] is .Some(o) && o.open is .Some(back) && back.v.x < -0.999
+}

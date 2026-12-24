@@ -92,7 +92,7 @@ middle of its mouth, or of the foot of a boss, and the direction is the way that
 | `feature.kind()` | Holds |
 | --- | --- |
 | `.Hole` | `radius`, `depth`, and at the `mouth` and the `floor` a `Countersink`, `Counterbore`, `Flat`, `Pointed`, `Narrower` or other end |
-| `.Slot` | `width`, `length`, `depth`, `through`, and `open` when it runs out of the side of the part |
+| `.Slot` | `width`, `length`, `depth`, `through`, and `open` when it runs out of the side of the part. An open one is as long as its shorter wall and as deep as the plate at its round end |
 | `.Pocket`, `.Post` | `shape` of the outline with its sides and width, and `depth` or `height` |
 | `.Boss` | `radius` and `height` |
 | `.Round`, `.Chamfer` | `radius` or `width`, the whole `length`, and `inner` in a corner |
@@ -113,6 +113,15 @@ let flats = t.flats_on(shaft)?
 `feature.faces()` chooses its faces for other operations. `number()` is the place in the list. The same file always gives the
 same numbers, and `measure --features`, `view --features` and `numbered_feature` agree on them. After a change to the part
 they can move on, so a program that edits a part should pick by kind, size and place.
+
+Slots changed, so an older program can get other answers:
+
+- **Open slots**: `at` is their middle now. It was off by half of the radius, so a `nearest_feature` that is given the old place still finds it
+- **Around the corner of a box**: two open slots, one in each side, each as deep as its own wall. It was one slot with a negative depth, or two
+  that were too deep
+- **Slots that get wider**: none, since they have no one width. Search their round ends with `with_radius`, and take `row()` for the
+  side to which each is open
+- The numbers of all features after one of these move on
 
 What is not found:
 

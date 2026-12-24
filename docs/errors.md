@@ -26,6 +26,7 @@ of this repository. Errors of the compiler are in [blood.md](blood.md).
 
 | Message | What to do |
 | --- | --- |
+| `InspectError.NotFound`, `InspectError.Several` | `find_feature` or another search fits nothing, or more than one. Print `in_words()` of all `features()`, and narrow the finder or take `nearest_feature`. If a slot was found before, see [what changed for slots](inspect.md#features-of-a-part) |
 | `FeatureError.Unclear` | Several edges or faces meet at that point. Pick a point in the middle of the one you mean |
 | `FeatureError.Backwards` | The axis of a hole leaves the part at `at`. Reverse it. From the top, a hole runs along `cad.Z_AXIS.reversed()` |
 | `FeatureError.Buried` | The hole's `at` point lies inside the part, or the axis runs along the surface there. Put `at` on the surface where the drill enters. For a branched pipe, an open end lies inside another arm's wall; make that arm longer. For `extrude_to`, part of the drawing starts inside the material, or where the surface comes down to it |

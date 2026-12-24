@@ -322,7 +322,9 @@ fn FeatureSearch.add_slots(mut s: FeatureSearch, t: Topology) {
         let .Cylinder { axis, hollow: true, .. } = f.surface else { continue }
         if s.owner[f.id].is_some() || (t.covered_around([f.id], axis) - 180.0).abs() > 8.0 { continue }
         let walls = s.smooth_walls(t, f.id, axis)
-        if walls.len() == 2 { half.push((f.id, walls)) }
+        if walls.len() != 2 { continue }
+        // between walls that come closer to each other, a slot would have no one width
+        if t.faces[walls[0]].surface is .Flat { outward, .. } && t.faces[walls[1]].surface is .Flat { outward: other, .. } && outward.v.plus(other.v).len() < 1e-3 { half.push((f.id, walls)) }
     }
     let done: Set<u64> = Set.new()
     for i in 0..half.len() {
@@ -335,31 +337,69 @@ fn FeatureSearch.add_slots(mut s: FeatureSearch, t: Topology) {
             // a slot around the corner of a box has its ends in two sides of it
             if t.faces[half[k].0].surface is .Cylinder { axis: other, radius: size, .. } && (size - radius).abs() < 1e-3 + 1e-3 * radius && other.direction.v.cross(axis.direction.v).len() < 0.01 { partner = .Some(k) }
         }
-        let faces: Vec<u64> = [f, walls[0], walls[1]]
-        let middle = axis.through
-        let (length, open) = if partner is .Some(k) {
-            done.insert(k)
-            faces.push(half[k].0)
-            let .Cylinder { axis: other, .. } = t.faces[half[k].0].surface else { continue }
-            let to = axis.leveled(other.through)
-            let from = axis.through
-            middle = from.plus(to.minus(from).times(0.5))
-            (2.0 * radius + to.minus(from).len(), false)
-        } else {
-            // how far the walls run out of the half circle
-            let .Flat { outward, .. } = t.faces[walls[0]].surface else { continue }
-            let way = outward.v.cross(axis.direction.v).unit()
-            let line = Axis { through: axis.through, direction: Direction { v: way } }
-            let (low, high) = t.reach_along([walls[0], walls[1]], line)
-            let run = if high > -low { high } else { low }
-            // the round end is a part of its length too
-            middle = middle.plus(way.times((run - (if run > 0.0 { radius } else { -radius })) / 2.0))
-            (radius + run.abs(), true)
+        let .Some(k) = partner else {
+            s.add_open_slot(t, f, walls, axis, radius)
+            continue
         }
-        let line = Axis { through: middle, direction: axis.direction }
-        let hole = s.straight_ends(t, faces, line)
-        s.add(FeatureFind { kind: .Slot { width: 2.0 * radius, length, depth: hole.depth, through: hole.through, open }, at: hole.at, axis: .Some(hole.axis), faces })
+        done.insert(k)
+        let .Cylinder { axis: other, .. } = t.faces[half[k].0].surface else { continue }
+        let faces: Vec<u64> = [f, walls[0], walls[1], half[k].0]
+        let across = axis.leveled(other.through).minus(axis.through)
+        let hole = s.straight_ends(t, faces, Axis { through: axis.through.plus(across.times(0.5)), direction: axis.direction })
+        s.add(FeatureFind { kind: .Slot { width: 2.0 * radius, length: 2.0 * radius + across.len(), depth: hole.depth, through: hole.through, open: false }, at: hole.at, axis: .Some(hole.axis), faces })
     }
+}
+
+/// A slot that runs out of the part. Its round end `f` tells how deep it is, since its walls can go around a corner behind it
+fn FeatureSearch.add_open_slot(mut s: FeatureSearch, t: Topology, f: u64, walls: [u64], axis: Axis, radius: f64) {
+    let (.Flat { outward: left, .. }, .Flat { outward: right, .. }) = (t.faces[walls[0]].surface, t.faces[walls[1]].surface) else { return }
+    let way = left.v.cross(axis.direction.v).unit()
+    // both ends at the axis, and how they rise from there in a plate that leans
+    let (low, high) = s.ends_on(t, f, axis)
+    let (low_on, high_on) = s.ends_on(t, f, Axis { through: axis.through.plus(way), direction: axis.direction })
+    let rise = (low_on - low + high_on - high) / 2.0
+    // beside the middle, where triangles like to meet
+    let start = axis.through.plus(axis.direction.v.times(low + 0.487 * (high - low)))
+    let along = way.plus(axis.direction.v.times(rise))
+    // as far as both walls go, since one may end earlier
+    let runs = [t.run_on(walls[0], start.minus(left.v.times(radius)), d, left.v).min(t.run_on(walls[1], start.minus(right.v.times(radius)), d, right.v)) for d in [along, along.times(-1.0)]]
+    let (ahead, behind) = (runs[0], runs[1])
+    // the round end is a part of its length too
+    let middle = if ahead > behind { (ahead - radius) / 2.0 } else { (radius - behind) / 2.0 }
+    let line = Axis { through: axis.through.plus(way.times(middle)), direction: axis.direction }
+    let hole = s.straight_ends(t, [f], line)
+    let (bottom, top) = s.ends_on(t, f, line)
+    let mouth = if hole.axis.v.dot(axis.direction.v) > 0.0 { bottom } else { top }
+    s.add(FeatureFind {
+        kind: .Slot { width: 2.0 * radius, length: radius + ahead.max(behind), depth: top - bottom, through: hole.through, open: true },
+        at: line.through.plus(axis.direction.v.times(mouth)), axis: .Some(hole.axis), faces: [f, walls[0], walls[1]],
+    })
+}
+
+/// Where a round wall ends on a line beside its axis, as if the flat faces at its ends went on that far
+fn FeatureSearch.ends_on(s: FeatureSearch, t: Topology, f: u64, line: Axis) -> (f64, f64) { (s.row_end(t, [f], line, false).1, s.row_end(t, [f], line, true).1) }
+
+/// How often `along` fits into a flat face from a place in it, before the first gap or border
+fn Topology.run_on(t: Topology, face: u64, from: V3, along: V3, outward: V3) -> f64 {
+    let across = outward.cross(along).unit()
+    // where the line goes through each triangle
+    let parts: Vec<(f64, f64)> = []
+    for k in t.faces[face].triangles {
+        let (first, last) = (std.f64.INFINITY, -std.f64.INFINITY)
+        for i in 0u64..3 {
+            let (a, b) = (t.solid.corner(3 * k + i).minus(from), t.solid.corner(3 * k + (i + 1) % 3).minus(from))
+            let (x, y) = (a.dot(across), b.dot(across))
+            if (x > 0.0) == (y > 0.0) { continue }
+            let at = a.plus(b.minus(a).times(x / (x - y))).dot(along) / along.dot(along)
+            first = first.min(at)
+            last = last.max(at)
+        }
+        if first <= last { parts.push((first, last)) }
+    }
+    parts.sort_by { a, b => if a.0 < b.0 { Ordering.Less } else if a.0 > b.0 { Ordering.Greater } else { Ordering.Equal } }
+    let far: f64 = 0.0
+    for (first, last) in parts { if first <= far + 1e-6 { far = far.max(last) } }
+    far
 }
 
 /// The depth and direction of a hole with upright walls
