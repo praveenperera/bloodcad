@@ -285,7 +285,8 @@ impl<'a> Moved<'a> {
         best
     }
 
-    /// Whether two solids share more than a touch, and where. Their surfaces meet, and `firsts` has a face of each surface
+    /// Whether two solids share more than a touch, and where. Their surfaces meet, and `firsts` has the largest face of
+    /// each surface
     fn bites(&mut self, b: &Tree, firsts: &[Triangle]) -> Shared {
         let (mut seen, mut others) = (FxHashSet::default(), FxHashSet::default());
         let (mut ours, mut theirs) = (Vec::new(), Vec::new());

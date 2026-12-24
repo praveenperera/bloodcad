@@ -533,8 +533,19 @@ fn a_gem_in_a_plate_up_to_its_sharp_edge_is_not_a_touch() {
         })
         .collect();
     let plate = |top: f64| block([90.0, 80.0, 30.0], [-20.0, -25.0, top - 30.0]);
-    for top in [0.0, 0.00001, 0.0001, 0.0002, 0.01] {
-        let parts = [("gem", gem.clone()), ("plate", plate(top))];
+    for (top, others) in [
+        (0.0, 0),
+        (0.00001, 0),
+        (0.0001, 0),
+        (0.0002, 0),
+        (0.01, 0),
+        // others of the same part only stand on the plate with their tips, and come first
+        (0.0, 3),
+        (0.0001, 3),
+    ] {
+        let standing = (1..=others).map(|k| shifted(&gem, [12.0 * f64::from(k), 0.0, 2.0 + top]));
+        let gems: Vec<Shape> = standing.chain([gem.clone()]).collect();
+        let parts = [("gem", all(&gems)), ("plate", plate(top))];
         for line in [
             "free gem slide 3 0 0",
             "free gem slide 0 0 1.9",
