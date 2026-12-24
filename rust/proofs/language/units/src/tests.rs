@@ -2,7 +2,7 @@
 
 use crate::places::{PAIRS, Place, SINGLES, place, product};
 use crate::rules::types;
-use crate::{calls, model, table};
+use crate::{calls, model, orders, table};
 
 /// The values that steps print, or the codes of what is wrong with them
 fn said(items: &str, steps: &str) -> Vec<String> {
@@ -179,6 +179,17 @@ fn two_lengths_do_not_change_places_without_a_word() {
     assert_eq!(said(of, "dbg(Tube(\"a\", 3mm, 5mm))"), ["unnamed_argument"]);
 }
 
+/// The rule for names, on calls that are made up. The checker of before the cure swaps 14 of them
+#[test]
+fn no_order_of_values_gives_another_call_without_a_word() {
+    let found = orders::look(3000, 1);
+    assert_eq!(found.swapped, [""; 0]);
+    assert_eq!(found.wrong, [""; 0]);
+    assert_eq!(found.strict, [""; 0]);
+    assert!(found.taken > 500, "{}", found.taken);
+    assert!(found.refused > 5000, "{}", found.refused);
+}
+
 #[test]
 fn the_step_for_a_screw_asks_for_names() {
     let of = "fn step(a: Length, b: Length) -> DrillHead { .Counterbore(a, b) }";
@@ -247,6 +258,17 @@ fn a_rest_is_smaller_than_its_divisor() {
         ("(-1e-20deg) % 360deg", "0deg"),
         ("(-4mm) % 3mm", "2mm"),
         ("(-4) % 3", "2"),
+    ]);
+}
+
+/// The ends of `clamp` have no names, so the wrong order has to be told
+#[test]
+fn the_ends_of_a_clamp_do_not_change_places_without_a_word() {
+    all_say(&[
+        ("clamp(7mm, 0mm, 5mm)", "5mm"),
+        ("clamp(7mm, 5mm, 0mm)", "nothing_between"),
+        ("7.clamp(5, 0)", "nothing_between"),
+        ("clamp(7mm, 5mm, 5mm)", "5mm"),
     ]);
 }
 

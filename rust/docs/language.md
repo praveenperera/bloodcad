@@ -132,7 +132,7 @@ Types are written at the borders of functions and on inputs. Inside, they follow
 - a variable that is named like the parameter: `circle(radius)`. It goes there wherever it stands, so a value beside it needs its name where it could
   be meant for the same parameter: with `let count = 2`, `div(7, count)` is refused, and `div(count: 7, by: count)` or `7.div(count)` is right
 - a value that only one parameter of the call could take: `drawing.extrude(5mm)`. An `Option<Length>` takes a length too, a `Number` a whole number,
-  a `Drawing` a `Loop`, and a bare `0` can be any quantity
+  a `Drawing` a `Loop`, and a bare `0` can be any quantity. A list that a `for` makes inside the call may be asked for its name without need
 - the values of a few calls whose words say the order, as in `cut(plate, hole)`, `distance_to(a, b)` or `rgb(255, 80, 0)`
 
 So two lengths cannot be swapped without a word: in another order, the values give the same call, or an error that says which names to write. The
