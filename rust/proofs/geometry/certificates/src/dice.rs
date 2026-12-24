@@ -9,7 +9,8 @@ impl Dice {
     /// The same seed gives the same numbers
     #[must_use]
     pub fn new(seed: u64) -> Self {
-        Self(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15))
+        // the state goes on by the same step each time, so neighboring seeds have to begin far from each other
+        Self(Self(seed).roll())
     }
 
     /// Any 64 bits
