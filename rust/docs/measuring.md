@@ -22,7 +22,8 @@ fn main() -> bloodcad::Result<()> {
 
     // the wall of the post as a flat drawing, with a place on the wall for each point of it
     let wall = post.unrolled_at(Point3::new(mm(6.0), mm(0.0), mm(10.0)), Direction::Z)?;
-    assert!((wall.outline().bounds().size().y - mm(20.0)).abs() < mm(0.001));
+    let around = wall.outline().bounds();
+    assert!((around.high().y - around.low().y - mm(20.0)).abs() < mm(0.001));
 
     // nothing is there
     let fault = post.unrolled_at(beside, Direction::Z).unwrap_err();
