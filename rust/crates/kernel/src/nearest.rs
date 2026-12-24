@@ -131,3 +131,27 @@ impl Solid {
         self.winding_at(spot).round() as i64
     }
 }
+
+/// A solid that is ready to tell the nearest places of its surface for many points
+#[derive(Clone, Debug)]
+pub struct Nearby<'s> {
+    solid: &'s Solid,
+    tree: BoxTree,
+}
+
+impl Solid {
+    /// Prepares for the nearest places to many points
+    pub fn nearby(&self) -> Nearby<'_> {
+        Nearby {
+            solid: self,
+            tree: self.tree(0.0),
+        }
+    }
+}
+
+impl Nearby<'_> {
+    /// The place of the surface that is nearest to a point
+    pub fn nearest(&self, p: V3) -> V3 {
+        self.solid.nearest_point(&self.tree, p)
+    }
+}

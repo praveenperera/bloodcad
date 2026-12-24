@@ -79,7 +79,7 @@ impl ChosenEdges {
     }
 
     /// One triangle side for every chosen edge, in rising order
-    pub(crate) fn sides_on(&self, s: &Solid) -> Result<&[Side], ShapeError> {
+    pub fn sides_on(&self, s: &Solid) -> Result<&[Side], ShapeError> {
         if self.of == s.mark() {
             Ok(&self.sides)
         } else {
@@ -108,7 +108,7 @@ impl ChosenFaces {
     }
 
     /// The chosen triangles, in rising order
-    pub(crate) fn triangles_on(&self, s: &Solid) -> Result<&[Triangle], ShapeError> {
+    pub fn triangles_on(&self, s: &Solid) -> Result<&[Triangle], ShapeError> {
         if self.of == s.mark() {
             Ok(&self.triangles)
         } else {
@@ -129,13 +129,23 @@ impl Solid {
     }
 
     /// Picks edges by triangle side. Either side of an edge will do
-    pub(crate) fn choose_edges(&self, sides: &[Side]) -> Result<ChosenEdges, ShapeError> {
+    ///
+    /// Fails with `WrongSolid` when the solid has no such side
+    pub fn choose_edges(&self, sides: &[Side]) -> Result<ChosenEdges, ShapeError> {
+        if sides.iter().any(|h| h.row() >= self.corners().len()) {
+            return Err(WrongSolid.into());
+        }
         let leading = |&h: &Side| if self.leads(h) { h } else { self.pair()[h] };
         ChosenEdges::new(self.mark(), sides.iter().map(leading).collect())
     }
 
     /// Picks faces by triangle number
-    pub(crate) fn choose_faces(&self, triangles: &[Triangle]) -> Result<ChosenFaces, ShapeError> {
+    ///
+    /// Fails with `WrongSolid` when the solid has no such triangle
+    pub fn choose_faces(&self, triangles: &[Triangle]) -> Result<ChosenFaces, ShapeError> {
+        if triangles.iter().any(|t| t.row() >= self.triangle_count()) {
+            return Err(WrongSolid.into());
+        }
         ChosenFaces::new(self.mark(), triangles.to_vec(), FacesFrom::Faces)
     }
 }
@@ -171,5 +181,9 @@ mod tests {
         assert_eq!(faces.triangles_on(&away), Err(WrongSolid.into()));
         assert_eq!(a.choose_edges(&[]), Err(Nothing.into()));
         assert_eq!(a.choose_faces(&[]), Err(Nothing.into()));
+        // a box has 12 triangles with 36 sides
+        let beyond = a.choose_faces(&[Triangle::new(12)]);
+        assert_eq!(beyond, Err(WrongSolid.into()));
+        assert_eq!(a.choose_edges(&[Side::new(36)]), Err(WrongSolid.into()));
     }
 }

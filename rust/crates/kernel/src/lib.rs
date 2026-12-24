@@ -65,6 +65,7 @@ pub use file_mesh::{FileError, FileMesh};
 pub use ids::{Id, PointId, Side, Table, Triangle};
 pub use inspect_error::{InspectError, InspectErrorKind};
 pub use mesh::Mesh;
+pub use nearest::Nearby;
 pub use path::{
     Arrival, Corner, CornerCut, EllipseOptions, Loop, Path, RectanglePosition, SmoothOptions,
     polyside_inner_radius, toward,

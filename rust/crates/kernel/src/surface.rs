@@ -329,6 +329,16 @@ impl Surface {
         }
     }
 
+    /// Whether two solids can have this surface for one and the same face. Nothing tells two free
+    /// shapes apart
+    pub(crate) fn is_unchanged(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Free, Self::Free) => true,
+            (Self::Unknown { degrees, .. }, Self::Unknown { degrees: turn, .. }) => degrees == turn,
+            _ => self.is_flush_with(other),
+        }
+    }
+
     /// Whether two faces lie on one and the same surface with the material on the same side
     ///
     /// Places and radii may differ by 0.000001 mm. `Free` and `Unknown` ones are never the same
