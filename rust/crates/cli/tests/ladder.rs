@@ -1,10 +1,11 @@
 //! The parts of docs/ladder.md in the language, against the frozen results of the reference
 
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs, thread};
 
-use bloodcad_check::{Limits, Point};
+use bloodcad_check::{Limits, Point, read_file};
 use bloodcad_compare::{
     Asked, AskedOfCases, CaseAnswer, Finding, Frozen, Held, Limit, Outcome, Sameness, Subject,
     Value, Verdict, What, against,
@@ -142,7 +143,7 @@ fn listed() -> [Listed; 5] {
         // place along the spine, found by a search on that formula alone
         Listed {
             case: "scraper-handle",
-            reason: "the skin of the reference bulges out before its end, up to 0.0885 mm near 124 mm along the spine",
+            reason: "the skin of the reference bulges out before its end, up to 0.0885 mm near 124 mm along the spine. The test holds the whole skin of this one to the formula",
             facts: (42, "Dec 24, 2026"),
             values: one(
                 "skin",
@@ -345,6 +346,71 @@ fn export(model: &Path, name: &str, out: &Path) {
     }
 }
 
+/// How far the outside of the skin of the scraper is from the half ellipses of the request at most, square to the spine, with the
+/// number of facets that were measured
+///
+/// Looks at each corner and at the middle of each facet from 1 mm behind the front to 1 mm before the end of the spine
+fn off_the_skin(file: &Path) -> (f64, usize) {
+    // the spine turns by 45 degrees around a line that is this far below the front
+    let bend = 160.0;
+    let end = bend * FRAC_PI_4;
+    // along the spine, to the side, and up from it
+    let along = |at: Point| {
+        let up = at.x.hypot(at.z + bend) - bend;
+        [bend * at.x.atan2(at.z + bend), at.y, up]
+    };
+    let off = |[s, side, up]: [f64; 3]| {
+        let t = s / end;
+        let wide = 11.0 + 3.0 * (2.0 * t - 1.0).powi(2);
+        let high = if up >= 0.0 {
+            12.0
+        } else {
+            14.0 - 1.5 * (4.0 * TAU * t).cos()
+        };
+        let from = |way: f64| (wide * way.cos() - side.abs()).hypot(high * way.sin() - up.abs());
+        let mut best = 0.0;
+        let mut step = FRAC_PI_2 / 64.0;
+        for at in 1..=64 {
+            let way = step * f64::from(at);
+            best = if from(way) < from(best) { way } else { best };
+        }
+        while step > 1e-7 {
+            step /= 2.0;
+            for way in [best - step, best + step] {
+                best = if from(way) < from(best) { way } else { best };
+            }
+        }
+        from(best)
+    };
+    // the holes of the two pins go through the skin
+    let on_pin = |at: &Point| {
+        [8.0, 18.0]
+            .iter()
+            .any(|x| ((at.x - x).hypot(at.z) - 1.6).abs() < 0.02)
+    };
+
+    let meshes = read_file(file, &Limits::USUAL).expect("the skin");
+    let mut most = 0.0_f64;
+    let mut facets = 0;
+    for corners in meshes[0].mesh.faces() {
+        let third = |of: fn(&Point) -> f64| corners.iter().map(of).sum::<f64>() / 3.0;
+        let middle = Point {
+            x: third(|at| at.x),
+            y: third(|at| at.y),
+            z: third(|at| at.z),
+        };
+        let places = [corners[0], corners[1], corners[2], middle].map(along);
+        let is_inside = places[3][1].hypot(places[3][2]) < 9.5;
+        let is_between = places.iter().all(|at| at[0] >= 1.0 && at[0] <= end - 1.0);
+        if is_inside || !is_between || corners.iter().all(on_pin) {
+            continue;
+        }
+        facets += 1;
+        most = places.into_iter().map(off).fold(most, f64::max);
+    }
+    (most, facets)
+}
+
 #[test]
 fn the_ladder_agrees_with_the_reference() {
     let rust = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -367,6 +433,11 @@ fn the_ladder_agrees_with_the_reference() {
     let frozen = Frozen::read(&rust.join("reference/ladder.json")).expect("the frozen results");
     let is_here = |id: &str| models.iter().any(|(name, _)| name == id);
     let placed = out.path().join("placed");
+    let (most, facets) = off_the_skin(&placed.join("scraper-handle/skin.stl"));
+    assert!(
+        most < 0.01 && facets > 50_000,
+        "{most} mm off the skin at {facets} facets"
+    );
     let all = compared(frozen, &placed, is_here);
     assert_eq!(all.len(), models.len());
     for case in all {
