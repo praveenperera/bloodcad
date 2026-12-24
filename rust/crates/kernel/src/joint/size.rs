@@ -9,6 +9,7 @@ use crate::solid::Solid;
 use crate::sweep::revolve;
 use crate::tolerance::Tolerance;
 use crate::vector::V2;
+use crate::works::{AtLeast, AtMost};
 
 /// Why a joint cannot be made
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -107,13 +108,15 @@ impl fmt::Display for JointError {
             Self::TooSmall { name, size, least } => {
                 write!(
                     f,
-                    "the {name} is {size} mm and has to be at least {least} mm"
+                    "the {name} is {size} mm and has to be at least {least} mm",
+                    least = AtLeast(*least)
                 )
             }
             Self::TooLarge { name, size, most } => {
                 write!(
                     f,
-                    "the {name} is {size} mm and there is only room for {most} mm"
+                    "the {name} is {size} mm and there is only room for {most} mm",
+                    most = AtMost(*most)
                 )
             }
             Self::BadAngle {
@@ -140,7 +143,8 @@ impl fmt::Display for JointError {
             }
             Self::NoHold { overlap, least } => write!(
                 f,
-                "the halves overlap by {overlap} mm and need {least} mm to hold each other"
+                "the halves overlap by {overlap} mm and need {least} mm to hold each other",
+                least = AtLeast(*least)
             ),
             Self::TooMuchStrain { strain, allowed } => write!(
                 f,

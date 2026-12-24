@@ -76,9 +76,16 @@ impl fmt::Write for Line {
 
 /// Writes a value of a type. The kind is the one of the type
 fn write<K: Kind>(ty: &Type, value: &K, line: &mut Line) -> Flow<()> {
-    /// The same value under the kind that it is of
-    fn of<K: Kind, L: Kind>(value: &K) -> Flow<L> {
-        Place::only(L::ID).read(&alone(value.clone()))
+    write_held(ty, &alone(value.clone()), line)
+}
+
+/// Writes the only value in a record
+///
+/// It knows the kind from the type alone. With the kind as a parameter, the code for each kind would hold a branch for every other
+/// one, and the size of the program would grow with the square of their number
+fn write_held(ty: &Type, held: &Record, line: &mut Line) -> Flow<()> {
+    fn of<K: Kind>(held: &Record) -> Flow<K> {
+        Place::only(K::ID).read(held)
     }
     if line.full {
         return Ok(());
@@ -87,27 +94,27 @@ fn write<K: Kind>(ty: &Type, value: &K, line: &mut Line) -> Flow<()> {
         Type::Quantity(dimension) => {
             line.push(&format!(
                 "{:.6}",
-                Quantity::new(of::<K, Real>(value)?.get(), *dimension)
+                Quantity::new(of::<Real>(held)?.get(), *dimension)
             ));
         }
-        Type::Whole => line.push(&of::<K, i64>(value)?.to_string()),
+        Type::Whole => line.push(&of::<i64>(held)?.to_string()),
         Type::Zero => line.push("0"),
-        Type::Truth => line.push(&of::<K, bool>(value)?.to_string()),
-        Type::Text => line.push(of::<K, Text>(value)?.letters()),
+        Type::Truth => line.push(&of::<bool>(held)?.to_string()),
+        Type::Text => line.push(of::<Text>(held)?.letters()),
         Type::Nothing => line.push("()"),
-        Type::Point2 => line.push(&lengths(&of::<K, [Real; 2]>(value)?)),
-        Type::Point3 => line.push(&lengths(&of::<K, [Real; 3]>(value)?)),
+        Type::Point2 => line.push(&lengths(&of::<[Real; 2]>(held)?)),
+        Type::Point3 => line.push(&lengths(&of::<[Real; 3]>(held)?)),
         Type::Tuple(parts) => {
             let names = parts.iter().map(|part| (None, part));
-            write_fields(names, &of(value)?, line)?;
+            write_fields(names, &of(held)?, line)?;
         }
-        Type::Struct(record) => write_named(record, &of(value)?, line)?,
+        Type::Struct(record) => write_named(record, &of(held)?, line)?,
         Type::Enum(choice) => {
-            let value: Variant = of(value)?;
+            let value: Variant = of(held)?;
             write_named(&choice.cases[value.tag], &value.fields, line)?;
         }
         Type::Option(inner) => {
-            let value: Variant = of(value)?;
+            let value: Variant = of(held)?;
             if value.tag == Variant::NONE {
                 line.push("None");
             } else {
@@ -116,7 +123,7 @@ fn write<K: Kind>(ty: &Type, value: &K, line: &mut Line) -> Flow<()> {
             }
         }
         Type::Result(inner) => {
-            let value: Variant = of(value)?;
+            let value: Variant = of(held)?;
             if value.tag == Variant::OK {
                 line.push("Ok");
                 write_fields([(None, &**inner)], &value.fields, line)?;
@@ -128,18 +135,20 @@ fn write<K: Kind>(ty: &Type, value: &K, line: &mut Line) -> Flow<()> {
         }
         // each element of a list of lists lies in a record of its own
         Type::List(element) if element.kind().is_list() => {
-            let list: Elements<Record> = of(value)?;
+            let list: Elements<Record> = of(held)?;
             write_list(&list, line, |record, line| {
-                of_kind!(element.kind(), E => {
-                    write(element, &Place::only(E::ID).read::<E>(record)?, line)
-                })
+                // the record of an element holds nothing else
+                write_held(element, record, line)
             })?;
         }
         Type::List(element) => of_element!(element.kind(), E => {
-            let list: Elements<E> = of(value)?;
+            let list: Elements<E> = of(held)?;
             write_list(&list, line, |value, line| write(element, value, line))?;
         }),
-        Type::Geometry(_) => line.push(&value.describe()),
+        Type::Geometry(kind) => {
+            let words = of_kind!(*kind, K => of::<K>(held)?.describe());
+            line.push(&words);
+        }
     }
     Ok(())
 }

@@ -162,6 +162,15 @@ let _grip = dbg(STANDARD_NOZZLE.grip(grip).holds)",
 }
 
 #[test]
+fn a_cylinder_lies_between_two_points() {
+    let lines =
+        "let rod = cylinder_along(from: (-5mm, 0mm, 3mm), to: (15mm, 0mm, 3mm), radius: 2mm)?
+dbg(rod.bounds().low())
+dbg(rod.bounds().high())";
+    assert_eq!(values_of(lines), ["(-5mm, -2mm, 1mm)", "(15mm, 2mm, 5mm)"]);
+}
+
+#[test]
 fn a_drawing_on_a_plane_stands_upright() {
     let size = |facing: &str| {
         let lines = format!(
@@ -178,6 +187,18 @@ dbg(on.high())"
     assert_eq!(size("Y"), "(-30mm, 0mm, 5mm) to (0mm, 1mm, 15mm)");
     assert_eq!(size("X"), "(0mm, 0mm, 5mm) to (1mm, 30mm, 15mm)");
     assert_eq!(size("-X"), "(-1mm, -30mm, 5mm) to (0mm, 0mm, 15mm)");
+    // a found face lies as the plane does
+    all_true(
+        "let block = box(width: 40mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?
+let (side, on) = block.drawing_of(block.find_face(faces().facing(Y))?)?
+let size = side.bounds()
+let _wide = dbg(abs(size.width() - 40mm) < 0.000001mm)
+let _high = dbg(abs(size.height() - 10mm) < 0.000001mm)
+let flag = polygon([(0mm, 0mm), (5mm, 0mm), (5mm, 2mm), (0mm, 2mm)])?
+let own = flag.extrude(1mm, on: on)?.bounds().size()
+let _same = dbg(own.distance_to((5mm, 1mm, 2mm)) < 0.000001mm)",
+        3,
+    );
     // on a slope the y still goes as far up as the plane allows, and the x stays level
     all_true(
         "let flag = rectangle(width: 30mm, height: 10mm)?

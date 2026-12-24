@@ -67,7 +67,7 @@ fn a_known_name_from_elsewhere_gets_code_that_works_here() {
         ("cube(1mm)", "box("),
         ("ball(1mm)", "sphere("),
         ("square(1mm)", "rectangle("),
-        ("hexagon(4mm)", "polygon(for i in 0..6 {"),
+        ("hexagon(4mm)", "`regular(sides: 6, across: 7mm)?`"),
         ("c.linear_extrude(1mm)", "drawing.extrude(1mm)?"),
         ("c.lathe()", "drawing.revolve(around: Z, on: FRONT)?"),
         ("move_to(1mm)", "path(from: (0mm, 0mm))?"),
@@ -219,7 +219,7 @@ fn an_argument_of_another_program_says_what_it_is_here() {
     let calls = [
         (
             "cylinder(radius: 1mm, height: 2mm, at: place, axis: X)",
-            "`bar(from:",
+            "`cylinder_along(from:",
         ),
         (
             "cone(bottom: 1mm, top: 2mm, height: 2mm, at: place, along: X)",
@@ -232,7 +232,10 @@ fn an_argument_of_another_program_says_what_it_is_here() {
         ("a.shell(faces: faces().facing(Z), wall: 0.1mm)", "`open:`"),
         ("plane(at: place, facing: -Y, right: X)", "?.with_x(X)?`"),
         ("circle(diameter: 2mm)", "`radius:`"),
-        ("polygon(sides: 6, radius: 4mm)", "`polygon(for i in 0..6 {"),
+        (
+            "polygon(sides: 6, radius: 4mm)",
+            "`regular(sides: 6, across: 7mm)?`",
+        ),
         (
             "part(\"a\", a, facing: -Z)",
             "`print: turn(180deg, around: X)`",
@@ -257,7 +260,7 @@ fn an_argument_of_another_program_says_what_it_is_here() {
     }
     // what the hints show works
     for line in [
-        "dbg(bar(from: (0mm, 0mm, 0mm), to: (9mm, 0mm, 0mm), radius: 1mm).solid()?)",
+        "dbg(cylinder_along(from: (0mm, 0mm, 0mm), to: (9mm, 0mm, 0mm), radius: 1mm)?)",
         "dbg(cone(bottom: 1mm, top: 2mm, height: 2mm, at: place)?.moved(turn(90deg, around: Y))?)",
         "dbg(plane(at: (0mm, 0mm, 0mm), facing: -Y)?.with_x(X)?)",
         "dbg(rounded_rectangle(width: 10mm, height: 3mm, radius: 1.5mm)?)",

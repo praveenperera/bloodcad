@@ -240,8 +240,6 @@ changed, and no shape did:
 and the way in by drawings of its own. The second one (`checked-hinges` and so on) judges what `check` says with `bloodcad-check`, which proves
 whole ways and shares no code with the engine: ways in, travel, holds and refusals.
 
-JUDGED
-
 ### Limits
 
 - Strength is not promised. The strain is that of a straight beam or a thin ring, and the forces of a latch follow from it

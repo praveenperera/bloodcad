@@ -69,13 +69,13 @@ impl Fault {
                 )
             }
             JointError::TooSmall { name, size, least } => plain(FaultCode::OutOfRange)
-                .measured(Length::mm(size), Length::mm(least))
+                .at_least(Length::mm(size), Length::mm(least))
                 .hint(format!("make the {name} larger")),
             JointError::TooLarge { name, size, most } => plain(FaultCode::OutOfRange)
-                .measured(Length::mm(size), Length::mm(most))
+                .at_most(Length::mm(size), Length::mm(most))
                 .hint(format!("make the {name} smaller")),
             JointError::NoHold { overlap, least } => {
-                plain(FaultCode::NoHold).measured(Length::mm(overlap), Length::mm(least))
+                plain(FaultCode::NoHold).at_least(Length::mm(overlap), Length::mm(least))
             }
             JointError::TooMuchStrain { strain, allowed } => plain(FaultCode::TooMuchStrain)
                 .measured(Quantity::number(strain), Quantity::number(allowed)),
@@ -158,7 +158,7 @@ impl Fault {
                 let (hint, measured) = latch_hint(change);
                 let fault = plain(FaultCode::NoHold, reason).at(at(place)).hint(hint);
                 match measured {
-                    Some((found, most)) => fault.measured(found, most),
+                    Some((found, most)) => fault.at_most(found, most),
                     None => fault,
                 }
             }

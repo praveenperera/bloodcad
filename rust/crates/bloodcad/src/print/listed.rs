@@ -1,7 +1,7 @@
 //! The files of an export by their contents, to find out later whether they are still the same
 
 use std::borrow::Cow;
-use std::fs::{self, TryLockError};
+use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::disk::{There, hash, no_file, shown, there};
 use super::file::{File, is_plain_path};
+use super::held::Held;
 use super::save::{RECORD, Record, STAGING, mixed};
 use crate::fault::{Fault, FaultCode, Result};
 use crate::text::cut;
@@ -53,19 +54,19 @@ pub(crate) enum State {
 pub(crate) struct Reading<'a> {
     folder: &'a Path,
     record: Record,
-    _held: fs::File,
+    _held: Held,
 }
 
 impl<'a> Reading<'a> {
     /// Never makes the folder, and gives nothing if it is not there. Refused when files of two
     /// designs can be in it
     pub(crate) fn of(folder: &'a Path) -> Result<Option<Self>> {
-        let held = match fs::File::open(folder) {
+        let opened = match fs::File::open(folder) {
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
             opened => opened.map_err(|e| no_file(folder, "could not read it", &e))?,
         };
-        // a disk without locks gives another error, and cannot tell
-        if let Err(TryLockError::WouldBlock) = held.try_lock_shared() {
+        let mut held = Held::default();
+        if !held.with_others(opened) {
             let reason = "an export is writing into this folder now";
             let fault = Fault::new(FaultCode::Busy, shown(folder), reason);
             return Err(fault.hint("read it when that is done"));

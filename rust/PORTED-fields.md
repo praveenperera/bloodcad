@@ -83,6 +83,9 @@ before: 3,000 parts with 118,891 places, 0 wrong. It takes a refusal as right on
 - **Knots that tear a ring open or leave a control point without any pull are refused.** Blood takes them at the ends, and fills a torn
   ring as if it were whole
 - **A stretched part from a grid keeps the error of its faces**
+- **A stretch that leaves a thin wall moves no corner.** Both ends of the slab meet in the middle of that wall, and the points of this seam
+  now go before specks are merged. In Blood a corner closer than 0.02 µm to one of them goes there, which takes up to 0.02 mm³ from a
+  bar of 160 mm, or refuses the very distance that a refusal named
 - More refusals carry a place, such as a guide that misses an outline
 
 ## Trimmed bodies
@@ -130,5 +133,7 @@ Models use these through `bloodcad`: `Bar`, `Solid::frame` and `FrameOptions`. [
 
 - Every refusal has a place where one shows it
 - A radius of the balls that is not above zero is no size (`BadBall`). Blood says that such balls are too small
+- Balls that are too small are refused at the point that needs the largest one. Blood names the first point, and the size that it
+  tells can be too small for the next one
 - Whether a frame may fall apart is `FrameBodies::One` or `Several`, and not `true`
 - In `bloodcad` a bar goes from place to place. Nobody numbers points, so no number can be wrong and no point can be left over
