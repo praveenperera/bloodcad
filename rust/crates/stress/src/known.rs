@@ -1,5 +1,7 @@
 //! Parts whose features are known from how they were made, to judge what the finder says
 
+mod bars;
+
 use std::f64::consts::PI;
 
 use bloodcad_kernel::trig::{cos, tan};
@@ -23,6 +25,8 @@ pub enum Known {
     PlatesFromFile,
     /// Such a shaft after a binary file has held it
     ShaftsFromFile,
+    /// A plate with 15 holes, slots and windows, most of them with a bar across
+    Bars,
 }
 
 /// What the finder said about one part
@@ -69,11 +73,12 @@ type Made = (FeatureKind, V3, V3);
 
 impl Known {
     /// Every family
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Plates,
         Self::Shafts,
         Self::PlatesFromFile,
         Self::ShaftsFromFile,
+        Self::Bars,
     ];
 
     /// The name on the command line
@@ -83,6 +88,7 @@ impl Known {
             Self::Shafts => "shafts",
             Self::PlatesFromFile => "plates-from-file",
             Self::ShaftsFromFile => "shafts-from-file",
+            Self::Bars => "bars",
         }
     }
 }
@@ -96,6 +102,7 @@ pub fn known_judge(family: Known, seed: u64) -> Result<KnownVerdict, ShapeError>
         Known::Shafts => shaft(&mut d, Source::Built),
         Known::PlatesFromFile => plate(&mut d, Source::File),
         Known::ShaftsFromFile => shaft(&mut d, Source::File),
+        Known::Bars => bars::barred(&mut d),
     }
 }
 
@@ -137,6 +144,17 @@ fn is_like(a: FeatureKind, b: FeatureKind, slack: f64) -> bool {
 
 /// Compares the list of the finder with the features that a part has
 fn judged(s: &Solid, made: &[Made], high: f64, slack: f64) -> KnownVerdict {
+    judged_of(s, made, high, slack, |_| true)
+}
+
+/// Compares only features of some kinds
+fn judged_of(
+    s: &Solid,
+    made: &[Made],
+    high: f64,
+    slack: f64,
+    is_asked: impl Fn(FeatureKind) -> bool,
+) -> KnownVerdict {
     let mut verdict = KnownVerdict {
         features: made.len(),
         faults: Vec::new(),
@@ -149,7 +167,7 @@ fn judged(s: &Solid, made: &[Made], high: f64, slack: f64) -> KnownVerdict {
         }
     };
     let mut left: Vec<Made> = made.to_vec();
-    for f in &t.features() {
+    for f in t.features().iter().filter(|f| is_asked(f.kind())) {
         let fits = |&(kind, at, way): &Made| {
             let axis = f.axis().map_or(way, |a| a.vector());
             let lies = (f.at() - at).len() < slack && (axis - way).len() < slack;

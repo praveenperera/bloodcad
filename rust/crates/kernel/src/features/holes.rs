@@ -4,8 +4,9 @@ use crate::plane::Axis;
 use crate::solid::Solid;
 use crate::surface::Surface;
 use crate::topology::FaceId;
-use crate::vector::V3;
+use crate::vector::{ORIGIN, V3};
 
+use super::passage::{Clearance, Opening, Passage};
 use super::rims::{ConeEnds, End, WallEnd};
 use super::walls::RoundWall;
 use super::{FeatureKind, Find, HoleEnd, NEAR, Search, WHOLE};
@@ -74,15 +75,39 @@ impl Search<'_, '_> {
                 (low, high, w.axis.direction)
             };
             let faces = [&w.faces[..], &mouth.faces, &floor.faces].concat();
+            let (mut mouth_end, mut floor_end) = (mouth.end, floor.end);
+            let mut way = Passage {
+                at: w.axis.at(mouth.place),
+                axis,
+                depth: (mouth.place - floor.place).abs(),
+            };
+            let opening = Opening {
+                walls: &w.faces,
+                half: ORIGIN,
+                room: w.radius,
+                is_plain: true,
+            };
+            if mouth_end.is_open() && floor_end.is_open() {
+                match self.way_through(way, opening) {
+                    Clearance::Free => {}
+                    Clearance::UpTo(short) => {
+                        if short.axis != axis {
+                            mouth_end = floor_end;
+                        }
+                        (floor_end, way) = (HoleEnd::Closed, short);
+                    }
+                    Clearance::Shut => (mouth_end, floor_end) = (HoleEnd::Closed, HoleEnd::Closed),
+                }
+            }
             self.add(Find {
                 kind: FeatureKind::Hole {
                     radius: w.radius,
-                    depth: (mouth.place - floor.place).abs(),
-                    mouth: mouth.end,
-                    floor: floor.end,
+                    depth: way.depth,
+                    mouth: mouth_end,
+                    floor: floor_end,
                 },
-                at: w.axis.at(mouth.place),
-                axis: Some(axis),
+                at: way.at,
+                axis: Some(way.axis),
                 faces,
             });
         }

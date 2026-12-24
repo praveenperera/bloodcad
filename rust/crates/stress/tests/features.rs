@@ -9,6 +9,7 @@ fn every_known_feature_is_found_with_its_size_and_place() {
         (Known::Shafts, 1),
         (Known::PlatesFromFile, 15),
         (Known::ShaftsFromFile, 1),
+        (Known::Bars, 15),
     ] {
         for seed in 1..=60 {
             let v = known_judge(family, seed).unwrap();

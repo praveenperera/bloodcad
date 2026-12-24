@@ -116,10 +116,12 @@ Models use these through `bloodcad`: `Solid::{balance, main_box, nearest_to, unr
 
 Both engines list the same features with the same bits: `stress digest machined all 1 2999` makes 11,996 parts as a workshop does,
 with steps that cross each other, and compares every kind, size, place, face, row and flat. `stress digest features all 1 300`
-does so for 2,700 pairs of solids and their Booleans. No line differs.
+does so for 2,700 pairs of solids and their Booleans. No line differed before the changes on purpose below. After them, 70 of the
+11,996 parts do: 12 have an opening with something across, and 58 a window with even sides that another step cut into.
 
 `stress features all 1 5000` judges the finder by itself. It makes 10,000 plates and shafts from known holes, slots, pockets, bosses
 and steps. All 130,739 features come out with their sizes, places and directions within 0.000001 mm, and nothing else is found.
+Its family `bars` puts bars and keys at known depths into 45,000 holes, slots and windows of 3,000 plates, and none comes out wrong.
 
 | Blood | Rust (`kernel/src`) | State |
 | --- | --- | --- |
@@ -137,6 +139,12 @@ Models use these through `bloodcad`: `Solid::{features, find_feature, find_featu
 
 ### Changed on purpose
 
+- **An opening with a bar across is not through** (`features/passage.rs`). Blood looks only at the ends of the walls. Here the middle half
+  of the width has to be free from end to end, and the depth ends at the bar. A window whose own walls run through its middle is
+  taken as before
+- **A window with even sides keeps its size when a wall is cut into.** Blood goes by the middles of the walls, which a cut moves, so a
+  coarse hole of 8 mm came out as 7.97 mm, or as a window with uneven sides
+- **An opening whose walls a bar parts is listed once**, not once from each side
 - **A turned neighbor is measured.** Blood takes the distance from a rounded edge to a neighbor of the kind `Turned` as endless, so any
   such face passes. Rust measures its height over that surface
 - **A search without a result has a near miss** with the size that it has, as for faces
