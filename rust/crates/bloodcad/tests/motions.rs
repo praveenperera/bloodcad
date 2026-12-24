@@ -342,8 +342,8 @@ fn a_drive_moves_over_the_range_that_is_asked_for() {
     // a stop is 20 mm behind the end of a rack
     let lift = gear.rack(12, mm(4.0)).unwrap();
     let rack = lift.second.moved(lift.place).unwrap();
-    let end = rack.bounds().high.y;
-    let side = rack.bounds().low.x;
+    let end = rack.bounds().high().y;
+    let side = rack.bounds().low().x;
     let stop = Solid::block(
         mm(4.0),
         mm(5.0),
@@ -367,7 +367,7 @@ fn a_drive_moves_over_the_range_that_is_asked_for() {
     let pair = BevelOptions::new(16, 24, mm(2.0), mm(8.0), mm(0.2))
         .make()
         .unwrap();
-    let fault = pair.turn_for(mm(20.0)).unwrap_err();
+    let fault = pair.drive.turn_for(mm(20.0)).unwrap_err();
     assert_eq!(fault.code, FaultCode::BadOptions);
 }
 

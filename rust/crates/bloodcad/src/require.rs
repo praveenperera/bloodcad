@@ -339,10 +339,10 @@ pub struct Requirement(Asked);
 
 #[derive(Clone, Debug, PartialEq)]
 enum Asked {
-    OfPart(PartRule),
-    OfMotion(Box<MotionRule>),
-    OfPlay(PartPlay),
-    OfLatch(LatchRule),
+    Part(PartRule),
+    Motion(Box<MotionRule>),
+    Play(PartPlay),
+    Latch(LatchRule),
 }
 
 /// What has to hold for one part
@@ -370,16 +370,16 @@ impl Digested for Requirement {
         let Self(asked) = self;
         match asked {
             // this has no name of its own, as it was the only kind once
-            Asked::OfPart(PartRule { part, rule }) => d.all(&[part, rule]),
-            Asked::OfMotion(motion) => {
+            Asked::Part(PartRule { part, rule }) => d.all(&[part, rule]),
+            Asked::Motion(motion) => {
                 d.text("motion");
                 motion.digest_into(d);
             }
-            Asked::OfPlay(play) => {
+            Asked::Play(play) => {
                 d.text("play");
                 play.digest_into(d);
             }
-            Asked::OfLatch(rule) => {
+            Asked::Latch(rule) => {
                 d.text("latch");
                 rule.digest_into(d);
             }
@@ -419,22 +419,22 @@ fn limit<Q: Typed>(part: &Part, what: &str, value: Q) -> Result<Positive<Q>> {
 /// Every limit has to be a finite number above zero
 impl Requirement {
     fn of(part: &Part, rule: Rule) -> Self {
-        Self(Asked::OfPart(PartRule {
+        Self(Asked::Part(PartRule {
             part: part.name().clone(),
             rule,
         }))
     }
 
     pub(crate) fn of_motion(rule: MotionRule) -> Self {
-        Self(Asked::OfMotion(Box::new(rule)))
+        Self(Asked::Motion(Box::new(rule)))
     }
 
     pub(crate) fn of_play(play: PartPlay) -> Self {
-        Self(Asked::OfPlay(play))
+        Self(Asked::Play(play))
     }
 
     pub(crate) fn of_latch(rule: LatchRule) -> Self {
-        Self(Asked::OfLatch(rule))
+        Self(Asked::Latch(rule))
     }
 
     /// The part has at most this much material
@@ -477,17 +477,17 @@ impl Requirement {
     /// The name of the part, or none for a motion, which is about several
     pub fn part(&self) -> Option<&Name> {
         match &self.0 {
-            Asked::OfPart(rule) => Some(&rule.part),
-            Asked::OfPlay(play) => Some(play.part()),
-            Asked::OfLatch(rule) => Some(&rule.part),
-            Asked::OfMotion(_) => None,
+            Asked::Part(rule) => Some(&rule.part),
+            Asked::Play(play) => Some(play.part()),
+            Asked::Latch(rule) => Some(&rule.part),
+            Asked::Motion(_) => None,
         }
     }
 
     /// All parts that a design needs for it
     pub(crate) fn names(&self) -> Vec<&Name> {
         match &self.0 {
-            Asked::OfPlay(play) => play.names().collect(),
+            Asked::Play(play) => play.names().collect(),
             _ => self.part().into_iter().collect(),
         }
     }
@@ -495,24 +495,24 @@ impl Requirement {
     /// The answers about parts that move, which are none for what is about one part at rest
     pub(crate) fn moving_answers(&self, parts: &[Part], fits: &[PartFit]) -> Vec<Answer> {
         match &self.0 {
-            Asked::OfPart(_) => Vec::new(),
-            Asked::OfMotion(motion) => motion.answers(parts, fits),
-            Asked::OfPlay(play) => play.answers(parts, fits),
-            Asked::OfLatch(rule) => vec![rule.answer()],
+            Asked::Part(_) => Vec::new(),
+            Asked::Motion(motion) => motion.answers(parts, fits),
+            Asked::Play(play) => play.answers(parts, fits),
+            Asked::Latch(rule) => vec![rule.answer()],
         }
     }
 
     pub(crate) fn rule(&self) -> Option<&PartRule> {
         match &self.0 {
-            Asked::OfPart(rule) => Some(rule),
-            Asked::OfMotion(_) | Asked::OfPlay(_) | Asked::OfLatch(_) => None,
+            Asked::Part(rule) => Some(rule),
+            Asked::Motion(_) | Asked::Play(_) | Asked::Latch(_) => None,
         }
     }
 
     pub(crate) fn motion(&self) -> Option<&MotionRule> {
         match &self.0 {
-            Asked::OfMotion(motion) => Some(motion),
-            Asked::OfPart(_) | Asked::OfPlay(_) | Asked::OfLatch(_) => None,
+            Asked::Motion(motion) => Some(motion),
+            Asked::Part(_) | Asked::Play(_) | Asked::Latch(_) => None,
         }
     }
 }
