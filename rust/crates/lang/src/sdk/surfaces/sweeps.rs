@@ -23,7 +23,7 @@ impl<T> From<Vec<T>> for List<T> {
 choices! {
     Hand {
         "counterclockwise on the way up, seen from the tip of the axis, as common screws do" Right() [Self::Right];
-        "clockwise" Left() [Self::Left];
+        "clockwise on the way up" Left() [Self::Left];
     }
     SweepFrame {
         "never turns around the path more than it has to. The right choice for pipes and handles" Steady() [Self::Steady];

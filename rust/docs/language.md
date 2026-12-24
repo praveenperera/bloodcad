@@ -32,7 +32,8 @@ it does not know of files that no export has named. Only a changed picture just 
 After `--anew` such a file no longer fits the new ones, so do not open it together with them.
 
 The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bcad), [channel](../models/channel.bcad) and
-[bassinet](../models/bassinet.bcad) show most of it. The last one has curved skins and parts with a spot.
+[bassinet](../models/bassinet.bcad) show most of it. The last one has curved skins and parts with a spot. A loft makes the
+[funnel](../models/funnel.bcad), and the [screw](../models/screw.bcad) turns in its nut.
 
 An export draws the design too. Look at `pictures/overview.png` in its folder first, and at `pictures/assembled.png`, which has the finished object from
 six sides and cut open: a wall that is missing shows there and in no number. `note:` in the answer says what a picture found, or why there is none.
@@ -251,7 +252,7 @@ fn build() -> Result<Design> {
 
 - `solid_loft([(foot, GROUND), (neck, top)])?` is the solid through drawings on planes, a list of pairs. `course: .Smooth(0.5mm)` runs smooth
   walls through all of them, which may leave the range of the drawings by that much, and `end_point: (0mm, 0mm, 60mm)` closes it in a tip. All
-  drawings need as many areas and holes. For a bottle, whose walls start in a direction, take the `loft` of outlines below
+  drawings need as many areas and holes, as in the [funnel](../models/funnel.bcad). For a bottle, whose walls start in a direction, take the `loft` of outlines below
 - `drawing.extrude_shaped(20mm, taper: 5deg)?` leans every wall into the material. `twist: 90deg` turns it over the whole height,
   `end_scale: 0.5` is the size of its end, reached slowly at both ends with `is_eased: true`, and `back: 5mm` goes on behind the plane
 - `solid.punch(drawing, on: top, depth: 8mm, draft: 5deg)?` cuts a drawing in from a plane, against the side that it faces. The hole gets narrower
@@ -284,6 +285,17 @@ fn build() -> Result<Design> {
   `torsion_spring(wire: .Round(2mm), coil: 20mm, turns: 4.25, lower_leg: 15mm, upper_leg: 15mm)?` has two legs. Both leave a `gap` of 0.4 mm between
   their coils, as printed coils that touch fuse
 - A spring also has its `free_length`, `solid_length`, `pitch` and `path`. Coils that would touch are refused
+
+## Screws and nuts
+
+- `threaded_rod(diameter: 12mm, pitch: 1.75mm, length: 20mm, clearance: 0.4mm)?` stands on the origin, and
+  `part.cut(thread_cutter(diameter: 12mm, pitch: 1.75mm, length: 10mm, clearance: 0.4mm)?)?` makes the hole for it. Give both the same `clearance`,
+  as each takes half of it. The model [screw](../models/screw.bcad) has a head and a nut
+- Both ends slope, so that a nut finds its way, and `lead_in: false` leaves them flat. `hand: .Left` turns the other way, and `depth`, `crest` and
+  `root` change the ridge
+- `thread_ridge(radius: 20mm, pitch: 4mm, height: 6mm)?` is only the ridge, for a cap or a jar. Join it to a wall of that radius, or cut it with
+  `inward: true`
+- Threads print best upright, with a pitch of 1.5 mm or more
 
 ## Changes of a finished part
 

@@ -5,6 +5,7 @@ mod options;
 mod leaning;
 mod springs;
 mod sweeps;
+mod threads;
 
 use bloodcad::{
     Angle, Axis, ControlOptions, Direction, FreePatch, FreeSurface, GuidedLoft, Length, LineEnds,
@@ -76,6 +77,7 @@ pub(super) fn register(all: &mut Registry) {
     leaning::register(all);
     sweeps::register(all);
     springs::register(all);
+    threads::register(all);
 }
 
 fn wires(all: &mut Registry) {
