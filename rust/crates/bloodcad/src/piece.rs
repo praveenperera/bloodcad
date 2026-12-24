@@ -55,7 +55,7 @@ pub struct PrintedPiece {
 
 /// Everything of a design that prints, with what the seams of split parts add to its checks
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Assembly {
+pub(crate) struct PieceSet {
     /// In the order of the parts
     pub(crate) pieces: Vec<Piece>,
     /// The gaps in the joints between pieces
@@ -64,7 +64,7 @@ pub(crate) struct Assembly {
     pub(crate) answers: Vec<Answer>,
 }
 
-impl Assembly {
+impl PieceSet {
     /// The pieces with their plates, in the order of the parts
     pub(crate) fn printed(&self, plates: Option<&Plates>) -> Vec<PrintedPiece> {
         let mut found: Vec<Option<usize>> = vec![None; self.pieces.len()];
@@ -157,8 +157,8 @@ fn joined(part: &Name, bodies: &[Body]) -> Result<Arc<kernel::Solid>> {
 
 impl Part {
     /// The pieces of the part, for the printer of the design
-    fn pieces(&self, printer: &Printer) -> Result<Assembly> {
-        let mut out = Assembly::default();
+    fn pieces(&self, printer: &Printer) -> Result<PieceSet> {
+        let mut out = PieceSet::default();
         match self.make() {
             Make::Bodies(bodies) => {
                 let piece = Piece::new(self.name().clone(), bodies, self.options())?;
@@ -187,17 +187,17 @@ impl Design {
     /// Lays every part on the bed, and cuts the split ones into their pieces
     ///
     /// A part that cannot be laid or cut is missing among the pieces, and an answer says why
-    pub(crate) fn assembly(&self) -> Assembly {
+    pub(crate) fn piece_set(&self) -> PieceSet {
         let made = in_parallel(&self.parts, |part| {
-            part.pieces(&self.printer).unwrap_or_else(|fault| Assembly {
+            part.pieces(&self.printer).unwrap_or_else(|fault| PieceSet {
                 answers: vec![Answer {
                     parts: vec![part.name().clone()],
                     ..Answer::new(Subject::Pieces, Verdict::Fails, fault.to_string())
                 }],
-                ..Assembly::default()
+                ..PieceSet::default()
             })
         });
-        let mut all = Assembly::default();
+        let mut all = PieceSet::default();
         for one in made {
             all.pieces.extend(one.pieces);
             all.fits.extend(one.fits);

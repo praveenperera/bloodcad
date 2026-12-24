@@ -570,3 +570,40 @@ fn a_joint_as_long_as_the_bed_leaves_no_room_for_pieces() {
         assert_eq!(refused.subject, "pieces, joint");
     }
 }
+
+#[test]
+fn a_named_exception_has_to_be_about_something_and_one_for_many_sizes_may_be_about_nothing() {
+    let part = Part::new("base", &block(10.0, 10.0, 10.0)).unwrap();
+    let design = Design::new(&Printer::unmeasured(), vec![part], vec![], vec![]).unwrap();
+    let ids = ["bed:base", "bed:bace"];
+    let said = "the exception \"bed:bace\" is about no requirement of this design";
+
+    let refused = design.clone().verify(&Exceptions::named(ids)).unwrap_err();
+    // all that is wrong is the name
+    assert_eq!(refused.report.open().count(), 0);
+    assert_eq!(refused.unknown, ["bed:bace"]);
+    assert_eq!(
+        refused.to_string(),
+        format!("the design is not verified\n{said}")
+    );
+    let noted = |report: &bloodcad::Report| report.notes.iter().any(|n| n.text == said);
+    assert!(!noted(&refused.report));
+    let fault = bloodcad::Fault::from(refused);
+    assert_eq!(
+        (fault.code, fault.reason.as_str()),
+        (FaultCode::NotVerified, said)
+    );
+
+    let verified = design.clone().verify(&Exceptions::if_there(ids)).unwrap();
+    assert!(noted(verified.report()));
+    assert!(design.verify(&Exceptions::named(["bed:base"])).is_ok());
+
+    // the mild form still refuses what fails
+    let wide = Part::new("base", &block(900.0, 10.0, 10.0)).unwrap();
+    let wide = Design::new(&Printer::unmeasured(), vec![wide], vec![], vec![]).unwrap();
+    let refused = wide
+        .verify(&Exceptions::if_there(["bed:bace"]))
+        .unwrap_err();
+    assert!(refused.unknown.is_empty() && refused.report.open().count() > 0);
+    assert!(noted(&refused.report));
+}

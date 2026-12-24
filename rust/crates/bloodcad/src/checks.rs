@@ -21,7 +21,7 @@ pub(crate) use file::Filed;
 pub(crate) use layout::{check_layout, check_without_layout};
 
 use crate::name::Name;
-use crate::piece::Assembly;
+use crate::piece::PieceSet;
 use crate::printer::Printer;
 use crate::report::{Answer, Subject, Verdict};
 use crate::require::PartFit;
@@ -109,7 +109,7 @@ fn root(parent: &mut [usize], of: usize) -> usize {
 /// A check of one piece, which adds its answers. Fails only when the budget is used up
 type Check = fn(&Filed<'_>, &Printer, &mut Vec<Answer>) -> Result<(), Limit>;
 
-impl Assembly {
+impl PieceSet {
     /// Every check that does not depend on the place of the pieces on the plates. `fits` are those
     /// of the design, and the joints of split parts have more
     ///

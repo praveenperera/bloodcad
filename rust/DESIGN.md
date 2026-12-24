@@ -107,9 +107,12 @@ Inputs (declared sizes with ranges) + Printer
 - A folder of files holds the digest, and the hash of each file. `Design::files_in` compares them later. With
   the hidden list of the folder it tells files of another design or state, or that are gone, from files that somebody changed,
   and names them all. It refuses only a folder that nobody can judge
+- The digest covers each field by its value and never by the text of the code, so new names in the code change none. A new field
+  does not compile until it is part of the digest. A digest that has to change gets another mark at its start
 - A requirement has four answers: `Holds`, `Fails`, `NotClear` (the range of the measurement crosses the limit) and
   `NotSupported` (the model of the world does not cover it). Export needs `Holds` for all, unless the caller names an exception,
-  which the report then shows
+  which the report then shows. An exception that is about nothing refuses the design, as it may be a slip of the pen. The builds
+  at the edges of a size ask for the mild form, `Exceptions::IfThere`, as a part may be gone there
 - An answer that holds can be a warning: it keeps nothing from being printed, and a person should look at it, as at a thin wall or
   a tall part on a small foot. It keeps its number, limit and place, which a note has no room for
 - `verify` looks at every part the way the files hold it, with points in single precision. Only thin walls and overhangs are

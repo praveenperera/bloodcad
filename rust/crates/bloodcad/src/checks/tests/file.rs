@@ -28,7 +28,12 @@ fn told(file: &[u8]) -> [(Subject, Option<Outcome>); 2] {
     let block = thing(&cube(1.0, 1.0, 1.0, ORIGIN));
     let design = Design::new(&Printer::unmeasured(), vec![block], vec![], vec![]).unwrap();
     let mut answers = Vec::new();
-    assert!(judged(file, &design.assembly().pieces[0], "", &mut answers));
+    assert!(judged(
+        file,
+        &design.piece_set().pieces[0],
+        "",
+        &mut answers
+    ));
     assert_eq!(answers.len(), 2);
     [0, 1].map(|i| (answers[i].subject, outcome(&answers[i])))
 }

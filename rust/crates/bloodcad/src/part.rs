@@ -6,6 +6,7 @@ use bloodcad_kernel as kernel;
 use bloodcad_units::{Area, Length, Typed};
 
 use crate::bounds::Bounds3;
+use crate::digest::{Digested, Digester};
 use crate::fault::{Fault, FaultCode, Result};
 use crate::filament::Filament;
 use crate::joint::Seam;
@@ -65,6 +66,17 @@ impl Body {
     }
 }
 
+impl Digested for Body {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self {
+            name,
+            solid,
+            filament,
+        } = self;
+        d.all(&[name, solid, filament]);
+    }
+}
+
 /// Where the slicer puts supports
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Supports {
@@ -74,6 +86,16 @@ pub enum Supports {
     FromBed,
     /// Nowhere
     Off,
+}
+
+impl Digested for Supports {
+    fn digest_into(&self, d: &mut Digester) {
+        d.text(match self {
+            Self::Everywhere => "everywhere",
+            Self::FromBed => "from bed",
+            Self::Off => "off",
+        });
+    }
 }
 
 /// The ring around the first layer that holds a tall part on the bed
@@ -87,6 +109,19 @@ pub enum Brim {
     Off,
 }
 
+impl Digested for Brim {
+    fn digest_into(&self, d: &mut Digester) {
+        match self {
+            Self::Auto => d.text("auto"),
+            Self::Width(width) => {
+                d.text("width");
+                width.digest_into(d);
+            }
+            Self::Off => d.text("off"),
+        }
+    }
+}
+
 /// What a part is made of
 #[derive(Clone, Debug)]
 pub(crate) enum Make {
@@ -98,6 +133,25 @@ pub(crate) enum Make {
         seams: Vec<Seam>,
         filament: Option<Filament>,
     },
+}
+
+impl Digested for Make {
+    fn digest_into(&self, d: &mut Digester) {
+        match self {
+            Self::Bodies(bodies) => {
+                d.text("bodies");
+                bodies.digest_into(d);
+            }
+            Self::Split {
+                whole,
+                seams,
+                filament,
+            } => {
+                d.text("split");
+                d.all(&[whole, seams, filament]);
+            }
+        }
+    }
 }
 
 /// How a part prints and what its checks allow
@@ -131,6 +185,37 @@ impl Default for PartOptions {
             supports: None,
             brim: None,
         }
+    }
+}
+
+impl Digested for PartOptions {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self {
+            print,
+            place,
+            plate,
+            pieces,
+            least_contact,
+            most_overhang,
+            most_reach,
+            most_mid_air,
+            least_width,
+            supports,
+            brim,
+        } = self;
+        d.all(&[
+            print,
+            place,
+            plate,
+            pieces,
+            least_contact,
+            most_overhang,
+            most_reach,
+            most_mid_air,
+            least_width,
+            supports,
+            brim,
+        ]);
     }
 }
 
@@ -384,6 +469,17 @@ impl Part {
 
     pub(crate) fn options(&self) -> &PartOptions {
         &self.0.options
+    }
+}
+
+impl Digested for Part {
+    fn digest_into(&self, d: &mut Digester) {
+        let PartData {
+            name,
+            make,
+            options,
+        } = &*self.0;
+        d.all(&[name, make, options]);
     }
 }
 
