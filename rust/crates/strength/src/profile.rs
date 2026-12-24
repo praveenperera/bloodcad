@@ -72,7 +72,7 @@ pub struct Profile {
 }
 
 /// Why something is no profile
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ProfileError {
     /// The name has no letters, or others than small ones, digits and `-`
     BadId(String),
@@ -82,6 +82,8 @@ pub enum ProfileError {
     GenericName(String),
     /// A list of single bars without a bar in it
     NoBars,
+    /// A spread below zero, without end, or that is no number
+    BadSpread(f64),
 }
 
 impl fmt::Display for ProfileError {
@@ -97,6 +99,7 @@ impl fmt::Display for ProfileError {
                 "\"{name}\": a mixture of several makers is called \"generic ...\", and no product is"
             ),
             Self::NoBars => f.write_str("a measurement of single bars has no bars"),
+            Self::BadSpread(mpa) => write!(f, "{mpa} MPa is no spread of bars"),
         }
     }
 }
@@ -140,15 +143,17 @@ impl Profile {
             }
             ProfileKind::Generic(_) => {}
         }
-        let is_empty = |m: &Measurement| match &m.property {
-            Property::Strength(_, v)
-            | Property::Stiffness(_, v)
-            | Property::BendingStrength(_, v)
-            | Property::BendingStiffness(_, v) => matches!(v, Values::Each(all) if all.is_empty()),
-            Property::Endured(..) => false,
-        };
-        if measurements.iter().any(is_empty) {
-            return Err(ProfileError::NoBars);
+        for m in &measurements {
+            match m.property.values() {
+                Some(Values::Each(bars)) if bars.is_empty() => return Err(ProfileError::NoBars),
+                Some(Values::Average {
+                    deviation: Known::Is(spread),
+                    ..
+                }) if !(0.0..f64::INFINITY).contains(&spread.in_mpa()) => {
+                    return Err(ProfileError::BadSpread(spread.in_mpa()));
+                }
+                _ => {}
+            }
         }
         let takes_water = is_named_polyamide(&kind).or_else(|| weaker_when_damp(&measurements));
         Ok(Self {

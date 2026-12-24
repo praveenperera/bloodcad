@@ -153,6 +153,32 @@ pub enum Values<Q> {
     Unnamed(Positive<Q>),
 }
 
+impl fmt::Display for Values<Pressure> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Average {
+                of,
+                deviation,
+                weakest,
+            } => {
+                write!(f, "average {}", of.get())?;
+                if let Known::Is(spread) = deviation {
+                    write!(f, " ± {spread}")?;
+                }
+                match weakest {
+                    Known::Is(weakest) => write!(f, ", weakest {}", weakest.get()),
+                    Known::NotSaid => Ok(()),
+                }
+            }
+            Self::Each(bars) => {
+                let bars: Vec<String> = bars.iter().map(|b| b.get().to_string()).collect();
+                f.write_str(&bars.join(", "))
+            }
+            Self::Unnamed(one) => write!(f, "{}, and nobody says of what", one.get()),
+        }
+    }
+}
+
 /// How the lines of a printed bar run, seen from the pull
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LineWay {
@@ -174,6 +200,19 @@ pub enum Pulled {
     /// The source does not say which. Its values may lower what a part is known to take in every
     /// direction, and carry none
     NotSaid,
+}
+
+impl fmt::Display for Pulled {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::InLayers(Known::Is(LineWay::Along)) => "along its lines",
+            Self::InLayers(Known::Is(LineWay::Crossed)) => "in the layers, with crossed lines",
+            Self::InLayers(Known::Is(LineWay::Square)) => "in the layers, square to the lines",
+            Self::InLayers(Known::NotSaid) => "in the layers, with lines that nobody describes",
+            Self::AcrossLayers => "across the layers",
+            Self::NotSaid => "in a direction that nobody names",
+        })
+    }
 }
 
 /// How a bar was printed. Fields that no limit depends on are here for the reader
@@ -350,6 +389,17 @@ pub enum Property {
 }
 
 impl Property {
+    /// The values of all but a load that stayed
+    pub fn values(&self) -> Option<&Values<Pressure>> {
+        match self {
+            Self::Strength(_, values)
+            | Self::Stiffness(_, values)
+            | Self::BendingStrength(_, values)
+            | Self::BendingStiffness(_, values) => Some(values),
+            Self::Endured(..) => None,
+        }
+    }
+
     /// How the bars were pulled
     pub fn pulled(&self) -> &Pulled {
         match self {
@@ -408,4 +458,34 @@ pub struct Measurement {
     pub temperature: Known<Temperature>,
     /// How many bars
     pub bars: Known<u32>,
+}
+
+impl fmt::Display for Measurement {
+    /// What was measured, the values, and the source
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let what = match &self.property {
+            Property::Strength(..) => "strength",
+            Property::Stiffness(..) => "stiffness",
+            Property::BendingStrength(..) => "strength in a bend",
+            Property::BendingStiffness(..) => "stiffness in a bend",
+            Property::Endured(..) => "load that stayed",
+        };
+        write!(f, "{what} {}: ", self.property.pulled())?;
+        match &self.property {
+            Property::Endured(_, test) => {
+                let ended = match test.outcome {
+                    Outcome::Held => "held",
+                    Outcome::Broke => "broke after",
+                };
+                let hours = test.time.get().in_minutes() / 60.0;
+                write!(f, "{} {ended} {hours:.4} hours", test.stress.get())?;
+            }
+            other => {
+                if let Some(values) = other.values() {
+                    write!(f, "{values}")?;
+                }
+            }
+        }
+        write!(f, ". {}", self.source)
+    }
 }

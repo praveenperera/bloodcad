@@ -26,6 +26,11 @@ pub(crate) fn three_halves(average: f64) -> f64 {
 pub(crate) fn careful_end(average: f64, deviation: Option<f64>, weakest: Option<f64>) -> f64 {
     let mut end = two_thirds(average);
     if let Some(deviation) = deviation {
+        // also false for what is no number, which `min` would leave out without a word
+        let is_spread = deviation >= 0.0;
+        if !is_spread {
+            return f64::NEG_INFINITY;
+        }
         end = end.min((average - (SPREADS * deviation).next_up()).next_down());
     }
     if let Some(weakest) = weakest {
@@ -128,6 +133,8 @@ mod tests {
         assert!(careful_end(45.0, Some(15.0), None) < 0.0);
         assert!(near(careful_end(45.0, Some(8.0), Some(12.0)), 12.0));
         assert!(near(careful_end(45.0, None, Some(40.0)), 30.0));
+        assert_eq!(careful_end(45.0, Some(f64::NAN), None), f64::NEG_INFINITY);
+        assert_eq!(careful_end(45.0, Some(-1.0), None), f64::NEG_INFINITY);
     }
 
     #[test]
