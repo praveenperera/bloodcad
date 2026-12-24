@@ -2,6 +2,7 @@
 //! patches
 
 mod curve;
+mod function;
 
 use std::f64::consts::TAU;
 
@@ -107,6 +108,11 @@ impl Wire {
         Self {
             curves: vec![curve],
         }
+    }
+
+    /// Curves that are known to follow each other, at least one
+    pub(crate) fn of_curves(curves: Vec<SpaceCurve>) -> Self {
+        Self { curves }
     }
 
     /// Straight line between two points
