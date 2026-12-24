@@ -1,7 +1,7 @@
 //! Every explanation is true: its mistake gives its code, and its cure does not
 
 use bloodcad_lang::source::Source;
-use bloodcad_lang::{codes, explain};
+use bloodcad_lang::{calls, codes, explain};
 
 use crate::model::{around, run_with};
 
@@ -80,6 +80,19 @@ fn a_code_of_the_sdk_has_its_meaning() {
     let fault = explain("crosses_itself").expect("the SDK has this code");
     assert_eq!(fault.text, "An outline crosses or touches itself or a hole");
     assert_eq!(explain("no_such_code"), None);
+}
+
+#[test]
+fn the_list_of_fault_codes_has_the_one_of_the_model() {
+    let listed: Vec<String> = calls(Some("FaultCode"))
+        .into_iter()
+        .map(|own| own.signature)
+        .collect();
+    assert!(listed.contains(&"FaultCode.Degenerate".to_string()));
+    assert!(
+        listed.contains(&"FaultCode.Refused".to_string()),
+        "{listed:?}"
+    );
 }
 
 #[test]

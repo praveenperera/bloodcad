@@ -2,6 +2,7 @@
 //!
 //! The types of a call are read off the Rust function, so the two cannot disagree
 
+use std::any::Any;
 use std::rc::Rc;
 
 use bloodcad::{Fault, FaultCode, FaultPlace, Fit, Point2, Point3, Printer};
@@ -294,6 +295,8 @@ pub struct Function {
     pub result: Type,
     /// Whether values without names go by their order, as nobody could take them for each other
     pub in_order: bool,
+    /// Whether it gets the printer of the run besides
+    pub takes_printer: bool,
     /// Makes the code of a call
     pub make: Make,
 }
@@ -361,7 +364,11 @@ macro_rules! callable {
                     Some(Kind::any(Code::new(move |machine| {
                         machine.step(span)?;
                         $(let $code = $value::from_held($code.run(machine)?);)*
-                        call($($code),*).held(span)
+                        let value = call($($code),*).held(span)?;
+                        if let Some(text) = (&value as &dyn Any).downcast_ref::<Text>() {
+                            machine.letters(text.len(), span)?;
+                        }
+                        Ok(value)
                     })))
                 })
             }
@@ -422,6 +429,7 @@ impl Registry {
                 Some(&Type::Geometry(KindId::Printer))
             );
             last.parameters.remove(0);
+            last.takes_printer = true;
             let make = Rc::clone(&last.make);
             last.make = Rc::new(move |codes, span| {
                 make(
@@ -594,6 +602,7 @@ fn entry<Taken, const COUNT: usize, F: Callable<Taken, COUNT>>(
         parameters: parameters.collect(),
         result: F::gives(),
         in_order: false,
+        takes_printer: false,
         make: call.make(),
     }
 }

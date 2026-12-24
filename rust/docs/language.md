@@ -69,8 +69,9 @@ fn screw_hole(screw: Screw, thick: Length) -> Result<Solid> {
 | A choice of cases | `enum Mouth { Plain, Countersink(radius: Length, angle: Angle) }` |
 
 The order of the items does not matter. `fn build() -> Result<Design>` is where a run starts. Inputs and `printer` can be read
-everywhere. Every input has a text, a default and, where its type has an order, a range that holds both ends. For a `Text` the range counts
-characters. A `Font` names a file, seen from the folder of the model. A path that the caller gives goes from where the command runs.
+everywhere. Every input has a text, a default and, where its type has an order, a range that holds both ends. They are plain values that
+read no other input and no `printer`, also not through a function. For a `Text` the range counts characters. A `Font` names a file, seen
+from the folder of the model. A path that the caller gives goes from where the command runs. The digest of a design covers what the file holds.
 
 ## Values and types
 
@@ -79,7 +80,8 @@ characters. A `Font` names a file, seen from the folder of the model. A path tha
   a power of them is a type too, as in `Length^4`. Arithmetic keeps track: `2mm * 3mm` is an `Area`, `6mm / 3mm` a `Number`
 - An `Angle` is no number. `turn.radians()` makes one, and `sin(turn)` takes the angle itself
 - `Int` fits where a `Number` is expected. `/` always gives a `Number`, so `i / 7` is exact. `a.div(b)` and `a % b` stay whole
-- A bare `0` fits every quantity, since zero of any unit is the same. A name for it does not: `let x = 0` is an `Int`
+- A bare `0` fits every quantity, since zero of any unit is the same. As a factor it is a plain number like any
+  other: `0 * 5mm` is a `Length`. A name for it fits none: `let x = 0` is an `Int`
 - `(x, y)` is a `Point2` and `(x, y, z)` a `Point3`, both of lengths. Points add, subtract and scale, and have `.x`, `.y`, `.z`
 - `Bool`, `Text` with `"pin-{i}"` for values inside, `List<T>` as `[a, b]`, `Option<T>` with `Some(x)` and `None`
 - Geometry is opaque, and its state is its type: `Path` (open), `Loop` (closed), `Drawing`, `Solid`, `Design`. Only a `Loop` or a

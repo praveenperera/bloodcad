@@ -65,6 +65,12 @@ impl Typed {
     fn code<K: Kind>(&self) -> Option<Code<K>> {
         self.code.clone().and_then(K::known)
     }
+
+    /// The code of a whole number as one with a fraction
+    fn real(&self) -> Option<AnyCode> {
+        let code = self.code::<i64>()?;
+        Some(Kind::any(code.map(|whole| whole as f64)))
+    }
 }
 
 /// Something that a run does without a value, such as giving a variable its value
@@ -85,7 +91,7 @@ struct Steps {
 
 impl Steps {
     /// Puts a value at the end of its bank. The caller declares the variable that takes this place
-    fn store(&mut self, code: Option<AnyCode>) {
+    fn store(&mut self, code: Option<AnyCode>, place: usize) {
         let Some(code) = code else {
             self.broken = true;
             return;
@@ -94,7 +100,9 @@ impl Steps {
             let pop = pop_of(&value);
             self.run.push(Rc::new(move |machine| {
                 let value = value.run(machine)?;
-                Kind::bank_mut(&mut machine.frame).push(value);
+                let bank = Kind::bank_mut(&mut machine.frame);
+                debug_assert_eq!(bank.len(), place, "a value lies where its readers look");
+                bank.push(value);
                 Ok(())
             }));
             self.pops.push(pop);
@@ -182,6 +190,8 @@ struct Body {
     faults: Faults,
     // the longest chain of calls from here
     calls: u32,
+    // a value of the outermost level that it reads, also through the functions that it calls
+    outside: Option<Rc<str>>,
 }
 
 impl Body {
@@ -192,6 +202,7 @@ impl Body {
             places: Places::default(),
             faults,
             calls: 0,
+            outside: None,
         }
     }
 }
@@ -208,6 +219,8 @@ enum Progress<T> {
 struct ReadyFunction {
     code: Option<AnyCode>,
     calls: u32,
+    // a value of the outermost level that it reads
+    outside: Option<Rc<str>>,
 }
 
 /// What a function takes and gives
@@ -586,15 +599,28 @@ impl Checker<'_> {
         Variant::known(call)
     }
 
-    /// Runs with another function in the middle, and gives back what it learned about calls
-    fn in_body<T>(&mut self, faults: Faults, run: impl FnOnce(&mut Self) -> T) -> (T, u32) {
+    /// Runs with another function in the middle, and gives back what it learned about that one
+    fn in_body<T>(&mut self, faults: Faults, run: impl FnOnce(&mut Self) -> T) -> (T, Body) {
         let before = std::mem::replace(&mut self.body, Body::new(faults));
         let constant = self.constant.take();
         let result = run(self);
         self.close_block_from(0);
         self.constant = constant;
         let own = std::mem::replace(&mut self.body, before);
-        (result, own.calls)
+        (result, own)
+    }
+
+    /// Notes that the code at a place reads a value of the outermost level, which the declaration of an input cannot do
+    fn reads(&mut self, what: &Rc<str>, span: Span) -> Result<(), Told> {
+        let Some(declaration) = self.constant else {
+            self.body.outside.get_or_insert_with(|| Rc::clone(what));
+            return Ok(());
+        };
+        let message = format!("{declaration} is a plain value, and cannot depend on `{what}`");
+        let problem = Diagnostic::new(ErrorCode::BadInput, span, message);
+        Err(self.tell(
+            problem.hint("write the value itself. Sizes that follow from others are a `let`"),
+        ))
     }
 
     /// Notes that an item needs one with a chain of calls this long
@@ -691,7 +717,7 @@ impl Checker<'_> {
                 ),
             };
             let too_deep = self.path.len() > MOST_CALLS as usize;
-            let (code, calls) = self.in_body(faults, |own| {
+            let (code, body) = self.in_body(faults, |own| {
                 if too_deep {
                     return own.needs(0, name, span).ok().and(None);
                 }
@@ -702,7 +728,8 @@ impl Checker<'_> {
             });
             ReadyFunction {
                 code,
-                calls: calls + 1,
+                calls: body.calls + 1,
+                outside: body.outside,
             }
         });
         self.path.pop();
@@ -737,7 +764,7 @@ impl Checker<'_> {
             GlobalItem::Input(at) => self.input_ready(*at),
             GlobalItem::Let(binding) => {
                 let too_deep = self.path.len() > MOST_CALLS as usize;
-                let (value, calls) = self.in_body(Faults::EndTheRun, |own| {
+                let (value, body) = self.in_body(Faults::EndTheRun, |own| {
                     if too_deep {
                         own.needs(0, name, span)?;
                     }
@@ -748,7 +775,7 @@ impl Checker<'_> {
                     ReadyGlobal {
                         ty: value.ty,
                         place,
-                        calls: calls + 1,
+                        calls: body.calls + 1,
                     }
                 })
             }
@@ -1051,8 +1078,9 @@ impl Checker<'_> {
     ///
     /// Both happen in this one step, as a value without a place would shift all that come after it
     fn keep(&mut self, name: &Name, value: Typed, steps: &mut Steps, may_be_unused: bool) -> usize {
-        steps.store(value.code);
-        self.declare(name, Ok(value.ty), may_be_unused)
+        let place = self.declare(name, Ok(value.ty), may_be_unused);
+        steps.store(value.code, place);
+        place
     }
 
     /// Puts a value into the frame that no name reads, and gives its place there
@@ -1128,22 +1156,19 @@ impl Checker<'_> {
             return Some(value.clone());
         }
         let code = match (&value.ty, to) {
-            // zero of any unit is the same
-            (Type::Whole, Type::Quantity(_)) if matches!(from.kind, ExprKind::Whole(0)) => {
-                Some(Kind::any(Code::constant(0.0_f64)))
+            // zero of any unit is the same. `from` can be the end of a block, whose steps are in the code of the value
+            (Type::Whole, Type::Quantity(dimension)) if dimension.is_none() || from.is_zero() => {
+                value.real()
             }
-            (Type::Whole, Type::Quantity(dimension)) if dimension.is_none() => value
-                .code::<i64>()
-                .map(|code| Kind::any(code.map(|whole| whole as f64))),
             (own, Type::Option(inner)) if !matches!(own, Type::Option(_)) => {
                 let inner = self.widen(value, from, inner)?;
                 inner
                     .code
                     .map(|code| each!(code, code => Kind::any(code.map(Variant::some))))
             }
-            (Type::Whole, other) if matches!(from.kind, ExprKind::Whole(0)) => {
+            (Type::Whole, other) if from.is_zero() => {
                 let make = self.registry.widen(&Type::LENGTH, other)?;
-                make(vec![Kind::any(Code::constant(0.0_f64))], from.span)
+                value.real().and_then(|code| make(vec![code], from.span))
             }
             (own, other) => {
                 let make = self.registry.widen(own, other)?;

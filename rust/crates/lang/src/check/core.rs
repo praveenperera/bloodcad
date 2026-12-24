@@ -240,6 +240,18 @@ impl Checker<'_> {
         span: Span,
     ) -> Option<Checked> {
         let name = function.name;
+        // a bare zero is an angle too
+        let zero = (function.on == On::Angle && !is_more_than_zero(receiver.expr))
+            .then(|| {
+                self.widen(
+                    &receiver.value,
+                    receiver.expr,
+                    &Type::Quantity(Dimension::ANGLE),
+                )
+            })
+            .flatten()
+            .map(|value| Receiver { value, ..*receiver });
+        let receiver = zero.as_ref().unwrap_or(receiver);
         let ty = receiver.value.ty.clone();
         if !function.takes(&ty) {
             // an angle for a number, a length for an angle: the units say best what is wrong
@@ -729,7 +741,7 @@ fn flat(inner: KindId, code: Code<Rc<[RecordValue]>>, span: Span) -> AnyCode {
 
 /// Whether an expression says of which type it is. A bare zero stands for a zero of any quantity
 fn is_more_than_zero(expr: &Expr) -> bool {
-    !matches!(expr.kind, ExprKind::Whole(0))
+    !expr.is_zero()
 }
 
 /// The code of `min`, `max` and `clamp`

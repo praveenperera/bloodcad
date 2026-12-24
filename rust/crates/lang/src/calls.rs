@@ -55,7 +55,14 @@ pub fn calls(search: Option<&str>) -> Vec<CallInfo> {
             .map(|code| CallInfo {
                 signature: format!("{word}.{code:?}"),
                 doc: code.meaning().into(),
-            });
+            })
+            .chain(
+                is_fault.then(|| CallInfo {
+                    signature: format!("{word}.Refused"),
+                    doc: "The model refused something by itself, with `fault(..)` or `ensure(..)`"
+                        .into(),
+                }),
+            );
         let on = registry.functions().iter().filter(|own| works(own));
         let core = CORE.iter().filter(|own| own.takes(&ty));
         let core = core.map(|own| CallInfo {

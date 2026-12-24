@@ -127,9 +127,14 @@ impl Checker<'_> {
                 })));
             }
         }
-        // zero fits the other side, whatever its unit
-        let a = self.zero_as(&a, left, &b.ty);
-        let b = self.zero_as(&b, right, &a.ty);
+        // zero fits the other side, whatever its unit. A factor of zero has none, as any other number
+        let (a, b) = if matches!(operator, Binary::Multiply | Binary::Divide) {
+            (a, b)
+        } else {
+            let a = self.zero_as(&a, left, &b.ty);
+            let b = self.zero_as(&b, right, &a.ty);
+            (a, b)
+        };
         if compares {
             return self.compare(operator, sign, (&a, left), (&b, right), span);
         }
@@ -137,10 +142,13 @@ impl Checker<'_> {
     }
 
     fn zero_as(&self, value: &Typed, from: &Expr, other: &Type) -> Typed {
-        let zero = matches!(from.kind, ExprKind::Whole(0))
-            && matches!(other, Type::Quantity(dimension) if !dimension.is_none());
+        let zero =
+            from.is_zero() && matches!(other, Type::Quantity(dimension) if !dimension.is_none());
         if zero {
-            Typed::new(other.clone(), Code::constant(0.0_f64))
+            Typed {
+                ty: other.clone(),
+                code: value.real(),
+            }
         } else {
             value.clone()
         }

@@ -1,7 +1,9 @@
 //! Sizes that a caller may change
 
 use std::rc::Rc;
+use std::time::Duration;
 
+use bloodcad::Budget;
 use bloodcad_units::{Dimension, ParseError, Quantity};
 
 use super::{Checker, Told, usual_unit};
@@ -16,6 +18,15 @@ use crate::types::Type;
 
 /// More characters than any text on a part has
 const MOST_LETTERS: usize = 10_000;
+
+/// What the default or an end of a range may use, which is known while the file is checked
+const DECLARATION: Limits = Limits {
+    steps: 100_000,
+    elements: 100_000,
+    letters: 1_000_000,
+    triangles: 100_000,
+    time: Duration::from_secs(10),
+};
 
 /// What an input takes from its caller. Its values have passed the range
 #[derive(Clone)]
@@ -328,8 +339,7 @@ impl Checker<'_> {
                 .computed::<Text>(code, syntax.default.span)?
                 .to_string(),
             Type::Quantity(dimension) => {
-                Quantity::new(self.computed::<f64>(code, syntax.default.span)?, *dimension)
-                    .to_string()
+                Quantity::new(self.computed(code, syntax.default.span)?, *dimension).to_string()
             }
             Type::Whole => self.computed::<i64>(code, syntax.default.span)?.to_string(),
             _ => self
@@ -407,24 +417,44 @@ impl Checker<'_> {
         Ok(ends)
     }
 
-    /// A value that needs neither inputs nor variables
+    /// A value that needs neither inputs nor variables, as a caller could write it
     fn constant_of(&mut self, expr: &Expr, ty: &Type) -> Result<AnyCode, Told> {
         let before = self.constant.replace("the declaration of an input");
         let code = self.value_of(expr, ty, "the input");
         self.constant = before;
-        code.ok_or(Told)
+        let code = code.ok_or(Told)?;
+        Ok(match (ty, f64::known(code.clone())) {
+            (Type::Quantity(dimension), Some(real)) => {
+                let dimension = *dimension;
+                // the scale of a unit skips some values, and an end that no text says would refuse the text that stands for it
+                Kind::any(real.map(move |value| {
+                    let written = Quantity::new(value, dimension).to_string();
+                    Quantity::parse(&written).map_or(value, |same| same.value)
+                }))
+            }
+            _ => code,
+        })
     }
 
     fn computed<K: Kind>(&mut self, code: AnyCode, span: Span) -> Result<K, Told> {
         let code = K::known(code).ok_or(Told)?;
-        code.run(&mut Machine::new(Limits::default(), Vec::new()))
-            .map_err(|stop| match *stop {
-                Stop::Halt(problem) => self.tell(problem),
-                Stop::Fail(raised) => self.tell(Diagnostic::new(
-                    ErrorCode::BadInput,
-                    span,
-                    raised.cause.to_string(),
-                )),
-            })
+        let mut value = None;
+        let kept = Budget::new()
+            .time(DECLARATION.time)
+            .triangles(DECLARATION.triangles)
+            .run(|| {
+                value = Some(code.run(&mut Machine::new(DECLARATION, Vec::new())));
+                Ok(())
+            });
+        let refused = |reason: String| Diagnostic::new(ErrorCode::BadInput, span, reason);
+        match (value, kept) {
+            (Some(Err(stop)), _) => Err(self.tell(match *stop {
+                Stop::Halt(problem) => problem,
+                Stop::Fail(raised) => refused(raised.cause.to_string()),
+            })),
+            (_, Err(fault)) => Err(self.tell(refused(fault.to_string()))),
+            (Some(Ok(value)), Ok(())) => Ok(value),
+            (None, Ok(())) => unreachable!("the budget runs its work"),
+        }
     }
 }

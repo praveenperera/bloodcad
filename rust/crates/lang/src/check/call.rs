@@ -1,5 +1,6 @@
 //! Calls: which function is meant, and which value goes to which parameter
 
+use std::borrow::Cow;
 use std::rc::Rc;
 
 use super::core::Rest;
@@ -84,7 +85,8 @@ impl Checker<'_> {
                 None => Err(self.wrong_receiver(&receiver, name, &candidates)),
             };
         }
-        // more than one, or a function for any type: the first argument decides, as the value before a dot does
+        // more than one, or a function for any type: the value of the first parameter decides, as the one before a dot does. It is
+        // the one with that name, or else the first one without a name
         let is_first = |written: &Name| {
             let of_sdk = candidates
                 .iter()
@@ -92,13 +94,21 @@ impl Checker<'_> {
                 .any(|first| first.name == written.text);
             of_sdk || of_core.and_then(|own| own.names().next()) == Some(&*written.text)
         };
-        if let (false, Some((argument, rest))) = (candidates.is_empty(), arguments.split_first())
-            && argument.name.as_ref().is_none_or(is_first)
-        {
+        let first = arguments
+            .iter()
+            .position(|own| own.name.as_ref().is_some_and(is_first))
+            .or_else(|| arguments.iter().position(|own| own.name.is_none()));
+        if let (false, Some(first)) = (candidates.is_empty(), first) {
+            let argument = &arguments[first];
+            let rest = if first == 0 {
+                Cow::Borrowed(&arguments[1..])
+            } else {
+                Cow::Owned([&arguments[..first], &arguments[first + 1..]].concat())
+            };
             let value = match self.value(&argument.value) {
                 Ok(value) => value,
                 Err(told) => {
-                    self.check_loose(rest);
+                    self.check_loose(&rest);
                     return Err(told);
                 }
             };
@@ -107,7 +117,7 @@ impl Checker<'_> {
                 expr: &argument.value,
                 name: argument.name.as_ref(),
             };
-            return self.call_on(receiver, name, rest, span);
+            return self.call_on(receiver, name, &rest, span);
         }
         self.check_loose(arguments);
         if !candidates.is_empty() {
@@ -556,6 +566,9 @@ impl Checker<'_> {
             return Ok(Typed::told(ty));
         };
         self.needs(ready.calls, function, place)?;
+        if let Some(what) = &ready.outside {
+            self.reads(what, place)?;
+        }
         let Some((body, codes)) = ready.code.zip(codes) else {
             return Ok(Typed::told(ty));
         };
@@ -652,6 +665,9 @@ impl Checker<'_> {
             span,
             Some(function),
         );
+        if function.takes_printer {
+            self.reads(&"printer".into(), span)?;
+        }
         let code = codes.and_then(|codes| (function.make)(codes, span));
         Ok(Typed {
             ty: function.result.clone(),
@@ -843,6 +859,7 @@ impl Checker<'_> {
         span: Span,
     ) -> Checked {
         let nothing = Expr::new(ExprKind::Tuple(Vec::new()), span);
+        self.only_value(name, arguments)?;
         let value = match arguments {
             [Argument { value, .. }] => value,
             [] if &*name.text == "Ok" => &nothing,
@@ -903,6 +920,18 @@ impl Checker<'_> {
         Ok(Typed { ty, code })
     }
 
+    /// Refuses a wrong name for the one value of `Some`, `Ok`, `Err` and `dbg`
+    fn only_value(&mut self, name: &Name, arguments: &[Argument]) -> Result<(), Told> {
+        let before = self.problems.len();
+        let signature = format!("{}(value)", name.text);
+        self.named_places(&name.text, &["value"], &signature, arguments, &mut [true]);
+        if self.has_error_since(before) {
+            self.check_loose(arguments);
+            return Err(Told);
+        }
+        Ok(())
+    }
+
     /// `dbg(value)` prints a value and gives it back
     fn printed(
         &mut self,
@@ -912,6 +941,7 @@ impl Checker<'_> {
         want: Option<&Type>,
         span: Span,
     ) -> Checked {
+        self.only_value(name, arguments)?;
         let (value, place) = match (receiver, arguments) {
             (Some(receiver), []) => (receiver.value, receiver.expr.span),
             (None, [Argument { value, .. }]) => (

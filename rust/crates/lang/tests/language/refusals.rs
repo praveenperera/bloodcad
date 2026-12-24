@@ -622,3 +622,154 @@ fn solids_have_calls_and_no_signs() {
         "let one = box(width, depth: 1mm, height: 1mm, center: (0, 0, 0))?\nlet _both = one * one";
     assert_eq!(told_by(lines)[0].2, "write `one.common(one)?`");
 }
+
+#[test]
+fn an_input_reads_nothing_through_a_call_either() {
+    let input = |rest: &str| format!("/// It\ninput it: Length = {rest} in 0.1mm..=10mm");
+    for (rest, function, place, what) in [
+        (
+            "helper()",
+            "fn helper() -> Length { printer.first_layer() }",
+            "helper",
+            "`printer`",
+        ),
+        (
+            "helper()",
+            "fn helper() -> Length { width }",
+            "helper",
+            "`width`",
+        ),
+        (
+            "helper()",
+            "fn inner() -> Length { width }\nfn helper() -> Length { inner() }",
+            "helper",
+            "`width`",
+        ),
+        (
+            "{ let _d = design(parts: []); 5mm }",
+            "",
+            "design(parts: [])",
+            "`printer`",
+        ),
+    ] {
+        // the function is checked before the input, and after it
+        for lines in [
+            format!("{}\n{function}", input(rest)),
+            format!(
+                "fn use_it() -> Length {{ it }}\n{function}\n{}",
+                input(rest)
+            ),
+        ] {
+            let source = Source::new("example.bcad", around(&lines));
+            let outcome = run_with(&source, &[]);
+            let found = errors(&outcome);
+            assert_eq!(found.len(), 1, "{lines}");
+            assert_eq!(found[0].code_text(), "bad_input");
+            assert_eq!(source.slice(found[0].span), place);
+            assert!(found[0].message.contains(what), "{}", found[0].message);
+        }
+    }
+    let lines = format!("{}\nfn helper() -> Length {{ 2 * 3mm }}", input("helper()"));
+    assert!(told_by(&lines).is_empty());
+}
+
+#[test]
+fn the_ends_of_a_range_are_sizes_that_a_caller_can_write() {
+    for (ty, default, low, high) in [
+        ("Density", "19g/cm3 / 25", "19g/cm3 / 25", "2g/cm3"),
+        ("Density", "1g/cm3", "19g/cm3 / 25", "57g/cm3 / 25"),
+        ("Mass", "1g", "5g / 23", "7g / 3"),
+        ("Mass", "3kg", "5kg / 23", "10kg / 3"),
+    ] {
+        let lines = format!("/// It\ninput it: {ty} = {default} in {low}..={high}");
+        let source = Source::new("example.bcad", around(&lines));
+        let outcome = run_with(&source, &[]);
+        assert_eq!(errors(&outcome).len(), 0, "{lines}");
+        for edge in &outcome.checked.inputs[1].edges {
+            let outcome = run_with(&source, &[&format!("it={edge}")]);
+            assert_eq!(errors(&outcome).len(), 0, "{edge} of {lines}");
+        }
+    }
+}
+
+#[test]
+fn a_text_from_a_text_counts_as_text() {
+    let limits = Limits {
+        letters: 1000,
+        ..Limits::default()
+    };
+    let long = "let long = \"0123456789012345678901234567890123456789\"";
+    for line in [
+        "let _all = for _ in 0..100 { \"{long}\" }",
+        "let no = fault(long)\nlet _all = for _ in 0..100 { no.reason() }",
+    ] {
+        let (_, problems) = limited(&format!("{long}\n{line}"), limits);
+        let codes: Vec<&str> = problems.iter().map(|own| own.code_text()).collect();
+        assert_eq!(codes, ["text_too_long"], "{line}");
+    }
+}
+
+#[test]
+fn a_whole_number_is_exact_or_refused() {
+    assert!(told_by("ensure(9007199254740992 > 1, \"\")?").is_empty());
+    let found = told_by("let _a = 9007199254740993");
+    assert_eq!(found[0].0, "bad_number");
+    assert_eq!(found[0].1, "9007199254740993");
+}
+
+#[test]
+fn a_wrapped_value_has_no_other_name() {
+    for (line, name) in [
+        ("let _a = Some(wrong: 1mm)", "wrong"),
+        ("let _a = Ok(wrong: 1mm)", "wrong"),
+        ("return Err(wrong: fault(\"x\"))", "wrong"),
+        ("dbg(wrong: 1mm)", "wrong"),
+    ] {
+        let found = told_by(line);
+        assert_eq!(found.len(), 1, "{line}: {found:?}");
+        assert_eq!(
+            (found[0].0.as_str(), found[0].1.as_str()),
+            ("unknown_argument", name),
+            "{line}"
+        );
+    }
+    assert!(told_by("let _a = Some(value: 1mm)").is_empty());
+}
+
+#[test]
+fn a_branch_without_a_value_is_told() {
+    for (line, place) in [
+        ("let _x = if width > 1mm { 0 } else { }", "{ }"),
+        ("let _x = [0, {}]", "{}"),
+        (
+            "let _x = match width > 1mm { true => 0, false => {} }",
+            "{}",
+        ),
+    ] {
+        let found = told_by(line);
+        assert_eq!(found.len(), 1, "{line}: {found:?}");
+        assert_eq!(
+            (found[0].0.as_str(), found[0].1.as_str()),
+            ("missing_value", place),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn an_unused_name_is_told_beside_an_arm_that_waits() {
+    let lines = "fn f(given: Option<Int>) -> Option<Length> {
+    let dead = 5mm
+    let y = match given { Some(_) => None, None => Some(1mm) }
+    y
+}";
+    let source = Source::new("example.bcad", around(lines));
+    let outcome = run_with(&source, &[]);
+    let told: Vec<&str> = outcome
+        .checked
+        .problems
+        .iter()
+        .map(|own| source.slice(own.span))
+        .collect();
+    assert_eq!(told, ["dead"]);
+}

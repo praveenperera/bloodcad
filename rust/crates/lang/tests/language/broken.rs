@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use bloodcad::Printer;
 use bloodcad_lang::diagnostic::{Code, Severity};
 use bloodcad_lang::source::Source;
-use bloodcad_lang::{Job, Limits, calls, codes, explain, format, run};
+use bloodcad_lang::{Job, Limits, Outcome, calls, codes, explain, format, run};
 
 /// Texts in one run of the tests. `BLOODCAD_FUZZ_TEXTS` asks for more
 const TEXTS: u64 = 3_000;
@@ -153,10 +153,9 @@ fn without_space(text: &str) -> String {
         .collect()
 }
 
-fn answers(text: &str) -> usize {
-    let source = Source::new("broken.bcad", text);
-    let outcome = run(&Job {
-        source: &source,
+fn outcome_of(source: &Source) -> Outcome {
+    run(&Job {
+        source,
         sizes: &[],
         printer: Printer::unmeasured(),
         limits: Limits {
@@ -167,7 +166,22 @@ fn answers(text: &str) -> usize {
             time: Duration::from_secs(5),
         },
         read: &|_| Err(std::io::ErrorKind::NotFound.into()),
-    });
+    })
+}
+
+/// The codes of everything that a run tells, in the order of the text
+fn told(outcome: &Outcome) -> Vec<Code> {
+    outcome
+        .checked
+        .problems
+        .iter()
+        .map(|own| own.code)
+        .collect()
+}
+
+fn answers(text: &str) -> usize {
+    let source = Source::new("broken.bcad", text);
+    let outcome = outcome_of(&source);
     let checked = &outcome.checked;
     assert!(
         outcome.check_time < LONGEST_CHECK,
@@ -196,6 +210,11 @@ fn answers(text: &str) -> usize {
         let again = Source::new("formatted.bcad", formatted.as_str());
         let twice = format(&again).expect("a formatted text is read again");
         assert_eq!(formatted, twice, "a second run changes the text again");
+        assert_eq!(
+            told(&outcome),
+            told(&outcome_of(&again)),
+            "the formatted text means something else:\n{formatted}"
+        );
         if !text.contains([';', ',']) && !text.contains("::") {
             assert_eq!(without_space(text), without_space(&formatted));
         }

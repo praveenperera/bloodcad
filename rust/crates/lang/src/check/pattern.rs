@@ -181,7 +181,8 @@ impl Checker<'_> {
                 look.steps.broken = true;
             }
             if waits {
-                for local in own.body.locals.iter_mut() {
+                let start = own.body.blocks.last().copied().unwrap_or_default();
+                for local in &mut own.body.locals[start..] {
                     local.used = true;
                 }
             }

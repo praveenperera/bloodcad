@@ -1,6 +1,8 @@
 //! What values come to
 
+use bloodcad::Printer;
 use bloodcad_lang::source::Source;
+use bloodcad_lang::{Job, Limits, run};
 
 use crate::model::{around, errors, printed, run_with};
 
@@ -460,4 +462,133 @@ fn placed(name: Text, by: Move, of: (Int, Int, Int, Int)) -> (Int, Int, Int, Int
 let _long = dbg(long(\"a\", for i in 0..3 with sum = 1mm { sum + i * 1mm }, [1mm, 2mm]))
 let _placed = dbg(placed(\"a\", (1, 2, 3, 4), (1mm, 2mm, 3mm)))";
     assert_eq!(values_of(lines), ["7mm", "(1, 2, 3, 4)"]);
+}
+
+#[test]
+fn a_block_with_steps_stands_wherever_its_value_can() {
+    // `#` is a value of each place, once alone and once behind steps that need places and memory of their own
+    let places = [
+        ("for i in #..=3 { i }", "1"),
+        ("for i in 1..# { i }", "4"),
+        ("for i in 1..=# with sum = 100 { sum + i }", "3"),
+        (
+            "for i in 1..#.or(2) with last = Some(9mm) { last }",
+            "Some(4)",
+        ),
+        ("for i in 0..2 with sum = # { sum + 1mm }", "2mm"),
+        ("for i in 0..3 if i > # { i }", "1"),
+        ("for x in # { x * 2 }", "[1mm, 2mm]"),
+        ("for i in 0..3 with last = 9mm { # }", "0"),
+        ("if width > 1mm { # } else { 1mm }", "0"),
+        ("[1mm, #]", "0"),
+        ("[Some(1mm), #]", "0"),
+        ("max(#, 1mm)", "0"),
+        ("clamp(3, high: #, low: 1)", "2"),
+        ("match # { 1 => 10, n => n }", "7"),
+        ("match 5 { 1 => 10, n => n + # }", "7"),
+        ("(#, 2mm)", "0"),
+        ("(1mm, 2mm) + (#, 2mm)", "0"),
+        (
+            "box(width: 2mm, depth: 2mm, height: 2mm, center: (0mm, #, 0mm))?.bounds().center()",
+            "0",
+        ),
+        ("polar(1mm, #)", "0"),
+        ("\"{ # } { # }\"", "4mm"),
+        ("[1mm, 2mm][#]", "1"),
+        ("# * 5mm", "0"),
+        ("-#", "3mm"),
+    ];
+    for (place, value) in places {
+        let plain = values_of(&format!("let it = {}\ndbg(it)", place.replace('#', value)));
+        assert_eq!(plain.len(), 1, "{place}");
+        let steps = format!(
+            "{{ let (a, b) = (true, 4mm); let c = 7; let d = Some(b); let _ring = circle(radius: b)?; dbg((a, c, d)); {value} }}"
+        );
+        let behind = values_of(&format!("let it = {}\ndbg(it)", place.replace('#', &steps)));
+        assert_eq!(behind.last(), plain.last(), "{place}");
+        assert!(behind.len() > 1, "{place} drops the steps: {behind:?}");
+    }
+}
+
+#[test]
+fn a_step_before_a_zero_still_fails() {
+    for lines in [
+        "let _a = if width > 1mm { ensure(false, \"no\")?; 0 } else { 1mm }",
+        "let _a = for i in 0..2 with acc = 1mm { ensure(i < 0, \"no\")?; 0 }",
+        "let _a: List<Length> = for i in 0..2 { ensure(i < 0, \"no\")?; 0 }",
+        "let _a = match width > 1mm { true => { ensure(false, \"no\")?; 0 }, false => 1mm }",
+    ] {
+        let source = Source::new("example.bcad", around(lines));
+        let outcome = run_with(&source, &[]);
+        let told: Vec<&str> = errors(&outcome).iter().map(|own| own.code_text()).collect();
+        assert_eq!(told, ["refused"], "{lines}");
+    }
+}
+
+#[test]
+fn a_factor_of_zero_has_no_unit() {
+    assert_values(
+        "",
+        &[
+            ("0 * 5mm", "0mm"),
+            ("5mm * 0", "0mm"),
+            ("0 * 5mm + 1mm", "1mm"),
+            ("0 / 5mm * 1mm", "0"),
+            ("0 + 5mm", "5mm"),
+            ("sin(0)", "0"),
+            ("cos(0)", "1"),
+            ("0.tan()", "0"),
+            ("0.radians()", "0"),
+            ("radians(angle: 0)", "0"),
+        ],
+    );
+}
+
+#[test]
+fn a_branch_that_leaves_the_function_stands_in_any_order() {
+    let lines = "fn first(length: Length) -> Result<Length> {
+    let size = match circle(radius: length) {
+        Err(fault) => match fault.code { .Degenerate => return Err(fault), _ => return Err(fault) }
+        Ok(ring) => ring.bounds().width()
+    }
+    size + 1mm
+}
+fn second(length: Length) -> Result<Length> {
+    let size = match circle(radius: length) {
+        Err(fault) => if length == 0 { return Err(fault) } else { 0 }
+        Ok(ring) => ring.bounds().width()
+    }
+    size + 1mm
+}
+let _all = dbg([first(2mm)?, second(3mm)?])
+let _bad = dbg([first(0mm), second(0mm)])";
+    let values = values_of(lines);
+    assert_eq!(values[0], "[5mm, 7mm]");
+    assert_eq!(values[1].matches("Err(").count(), 2, "{}", values[1]);
+}
+
+#[test]
+fn a_named_value_is_found_behind_others() {
+    let lines = "let ring = circle(radius: 2mm)?
+let _a = dbg(moved(by: (1mm, 0mm), outline: ring)?.bounds().center())
+let _b = dbg(distance_to(to: (3mm, 0mm), from: (0mm, 4mm)))";
+    assert_eq!(values_of(lines), ["(1mm, 0mm)", "5mm"]);
+}
+
+#[test]
+fn a_file_with_other_bytes_makes_another_design() {
+    let text = around("/// Letters\ninput font: Font = \"any.ttf\"\nfn letters() -> Font { font }");
+    let source = Source::new("example.bcad", text.as_str());
+    let digest = |bytes: &'static [u8]| {
+        let outcome = run(&Job {
+            source: &source,
+            sizes: &[],
+            printer: Printer::unmeasured(),
+            limits: Limits::default(),
+            read: &|_| Ok(bytes.to_vec()),
+        });
+        outcome.design.expect("the model is right").digest()
+    };
+    assert_eq!(digest(b"one"), digest(b"one"));
+    assert_ne!(digest(b"one"), digest(b"two"));
 }
