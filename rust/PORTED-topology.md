@@ -42,12 +42,8 @@ answer. [docs/faces.md](docs/faces.md) shows them.
   without a second language of conditions
 - Reading a solid "as stored", without its recorded surfaces. A solid built from its bare mesh is the same
 
-### Tests of Blood that wait
-
-Each needs an operation that this branch does not have: rounds and shells (`names stay through moves, rounds, cuts and shells`,
-`picked faces and edges reach the operations`), offsets, drafts and stretches (`names through offsets, drafts, stretches and bodies`,
-`faces that move onto one plane join their names there only`, `a part of a face that a moved wall may have taken is no
-answer`) and removing faces (`a part of a face that went with a removed boss is no answer`).
+Names through rounds, shells, offsets, stretches, moved walls and removed bosses are tested in `kernel/tests/topology/names_kept.rs`.
+Names through drafts wait, since Rust has no drafts yet.
 
 ## Surfaces of files
 
@@ -104,7 +100,7 @@ Six of them differ, all in the reason for a refusal, see "a face that bulges".
 | `detail_skin` | `skin.rs` | same, see [PORTED-detail.md](PORTED-detail.md) |
 | `widest_ball`, `drawing_widths` | none here | written with the printing checks, `ball.rs` and `drawing/widths.rs` |
 | `region` | `region.rs` | written with the drawings |
-| `wall_reach`, `wall_error` | none yet | only shells use them, so they come with shells |
+| `wall_reach`, `wall_error` | `shells.rs`, `shells/reach.rs` | written with the shells |
 
 Models use these through `bloodcad`: `Solid::{balance, main_box, nearest_to, unrolled_at}` and `Balance::together`.
 [docs/measuring.md](docs/measuring.md) shows them.
@@ -137,7 +133,12 @@ Its family `bars` puts bars and keys at known depths into 45,000 holes, slots an
 | the search in `feature_list` | `features/find.rs` | same, with near misses |
 | `feature` | `machining.rs`, `machining/{drill,ground,raised,relief}.rs`, `sweep/rod.rs` | same. Two faces that are equally high fail with `SeveralHighest`, where Blood says `NotFlat` |
 | `gap_to_round` in `feature_pick` | `machining/drill.rs` | same |
-| `feature_drill`, `feature_edit`, the last way out in `feature_remove`, `feature_roof` | none yet | edits of a found feature |
+| `feature_drill` | `features/again.rs` | same: a hole that a face cannot be moved for is closed and drilled again |
+| `feature_edit` | `features/edit.rs`, `features/edit/{drag,error,finish}.rs` | same, but see "edits" |
+| `feature_remove` | `features/remove.rs`, `features/remove/across.rs` | same |
+| `feature_roof` | `roof.rs`, `roof/shrink.rs` | same. `straight_skeleton` gives one list for each area of a drawing |
+| `halved`, `split_by`, `check_boolean` in `feature_join` | `section/halves.rs`, `boolean/doubt.rs` | same, see "pieces" |
+| the new size in `feature` | `resize.rs` | same, see "pieces" |
 
 Models use these through `bloodcad`: `Solid::{features, find_feature, find_features}`, `Topology::{nearest_feature, flats_on}` and
 `features()` for descriptions. [docs/features.md](docs/features.md) shows them.
@@ -162,10 +163,22 @@ Models use these through `bloodcad`: `Solid::{features, find_feature, find_featu
   and ends unevenly. Cut both with one tool to get both steps
 - The length of a rounded edge comes from the area of its facets and is up to 1 % short
 
-### Tests of Blood that wait
+### Edits, changed on purpose
 
-Those that start from rounds, chamfers, a hull that is not a slot or `drill`. The cases with `drill` are here with cylinders and
-cones in its place.
+- **A size that is too large and one that runs into something else are two faults.** Blood says `TooLarge` for both
+- **An edit of a feature of another solid names the most similar feature of this one**
+- **Pockets, bosses and roofs take a whole drawing** with several areas. Blood takes one profile
+- **Sizes and angles are checked once**, before anything is searched
+
+### Pieces, changed on purpose
+
+- **`boolean_steps` is left out.** A row of calls with `?` does the same, and each step is proven
+- **`sections` is left out.** Map over the planes
+- **`check_boolean` cannot name a solid that crosses itself**, since no `Solid` does
+- **A new size needs at least one length.** `Resize` begins with one, so a size without any cannot be written. The first length
+  gives the scale of the rest in proportion
+
+`stress edits all` makes parts from known steps, edits one feature, and holds the result against the part made with the edit from the start.
 
 ## Repair of loose triangles
 

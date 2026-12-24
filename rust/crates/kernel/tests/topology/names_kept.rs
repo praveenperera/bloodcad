@@ -3,8 +3,8 @@
 use std::f64::consts::PI;
 
 use bloodcad_kernel::{
-    Affine, Direction, FaceFinder, FaceNameErrorKind, FaceReach, ORIGIN, Plane,
-    PlaneName, ShapeErrorKind, Solid, Surface, Tolerance, V3, v3,
+    Affine, Direction, FaceFinder, FaceNameErrorKind, FaceReach, ORIGIN, Plane, PlaneName,
+    ShapeErrorKind, Solid, Surface, Tolerance, V3, v3,
 };
 
 use super::names::{
