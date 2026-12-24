@@ -5,24 +5,14 @@ use std::str::FromStr;
 
 use crate::{Quantity, Unit};
 
-/// The start of a text that is a number
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Scanned {
-    /// Its value, always finite
-    pub value: f64,
-    /// Bytes that it takes
-    pub len: usize,
+/// The start of a text that is a number. It has no value before somebody says of which unit
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Scanned<'a> {
+    text: &'a str,
+    /// Bytes from where on the exponent stands, with its `e`, or all of them
+    until: usize,
     /// Whether it has neither a point nor an exponent
     pub whole: bool,
-}
-
-/// Why a text does not start with a number
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NumberError {
-    /// There is no digit where the number should start
-    NoDigit,
-    /// So large that it has no finite value. It takes this many bytes
-    TooLarge(usize),
 }
 
 /// Why a text is not a quantity
@@ -50,8 +40,9 @@ impl std::error::Error for ParseError {}
 
 /// Reads digits, a fraction and an exponent, as in `12`, `0.25`, `1_000` or `1e-3`. A sign is not part of it
 ///
-/// A point needs a digit on both sides, so `1..5` starts with 1. An `e` without digits behind it is not taken
-pub fn scan_number(text: &str) -> Result<Scanned, NumberError> {
+/// A point needs a digit on both sides, so `1..5` starts with 1. An `e` without digits behind it is not taken. Without a digit at its
+/// start it is no number
+pub fn scan_number(text: &str) -> Option<Scanned<'_>> {
     let bytes = text.as_bytes();
     let digits = |from: usize| {
         let mut at = from;
@@ -63,30 +54,100 @@ pub fn scan_number(text: &str) -> Result<Scanned, NumberError> {
         }
         at
     };
-    let mut len = digits(0);
-    if len == 0 {
-        return Err(NumberError::NoDigit);
+    let mut until = digits(0);
+    if until == 0 {
+        return None;
     }
     let mut whole = true;
-    if bytes.get(len) == Some(&b'.') && digits(len + 1) > len + 1 {
-        len = digits(len + 1);
+    if bytes.get(until) == Some(&b'.') && digits(until + 1) > until + 1 {
+        until = digits(until + 1);
         whole = false;
     }
-    if matches!(bytes.get(len), Some(b'e' | b'E')) {
-        let from = len + 1 + usize::from(matches!(bytes.get(len + 1), Some(b'+' | b'-')));
+    let mut len = until;
+    if matches!(bytes.get(until), Some(b'e' | b'E')) {
+        let from = until + 1 + usize::from(matches!(bytes.get(until + 1), Some(b'+' | b'-')));
         if digits(from) > from {
             len = digits(from);
             whole = false;
         }
     }
-    let value = text[..len]
-        .replace('_', "")
-        .parse::<f64>()
-        .map_err(|_| NumberError::NoDigit)?;
-    if value.is_finite() {
-        Ok(Scanned { value, len, whole })
-    } else {
-        Err(NumberError::TooLarge(len))
+    Some(Scanned {
+        text: &text[..len],
+        until,
+        whole,
+    })
+}
+
+impl<'a> Scanned<'a> {
+    /// The number as it is written
+    pub fn text(&self) -> &'a str {
+        self.text
+    }
+
+    /// The plain number, unless it is too large for one
+    pub fn number(&self) -> Option<Quantity> {
+        self.of(&Unit::PLAIN)
+    }
+
+    /// So many of a unit, unless that is too large for a number
+    ///
+    /// It is the `f64` nearest to exactly what the text says, in the stored system. So `3in` is `76.2mm`. A radian has no exact size, and
+    /// is up to 4 steps of `f64` off
+    pub fn of(&self, unit: &Unit) -> Option<Quantity> {
+        let value = unit.read(&self.decimal());
+        value
+            .is_finite()
+            .then_some(Quantity::new(value, unit.dimension))
+    }
+
+    fn decimal(&self) -> Decimal<'a> {
+        let (digits, exponent) = self.text.split_at(self.until);
+        let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+        Decimal {
+            whole,
+            fraction,
+            exponent: exponent.get(1..).unwrap_or("0"),
+        }
+    }
+}
+
+/// The parts of a decimal number, which may still have `_` between their digits
+pub(crate) struct Decimal<'a> {
+    whole: &'a str,
+    fraction: &'a str,
+    exponent: &'a str,
+}
+
+impl Decimal<'_> {
+    /// The `f64` nearest to this number times `times / 10^places`. It is infinite where that is too large
+    ///
+    /// The product is exact, with all of its digits, and only the reader of the standard library rounds
+    pub(crate) fn nearest(&self, times: u32, places: u8) -> f64 {
+        let written = self.whole.bytes().chain(self.fraction.bytes());
+        let mut digits = Vec::with_capacity(self.whole.len() + self.fraction.len() + 32);
+        let mut carried = 0_u64;
+        for digit in written.rev().filter(u8::is_ascii_digit) {
+            carried += u64::from(digit - b'0') * u64::from(times);
+            digits.push(char::from(b'0' + (carried % 10) as u8));
+            carried /= 10;
+        }
+        while carried > 0 {
+            digits.push(char::from(b'0' + (carried % 10) as u8));
+            carried /= 10;
+        }
+        let mut text: String = digits.iter().rev().collect();
+        let behind = self.fraction.bytes().filter(u8::is_ascii_digit).count();
+        // the digits before an exponent of 18 places cannot make up for it, as no text is that long
+        let most = 10_i64.pow(18);
+        let exponent = self.exponent.replace('_', "");
+        let exponent = exponent.parse().unwrap_or(if exponent.starts_with('-') {
+            -most
+        } else {
+            most
+        });
+        let exponent = exponent.clamp(-most, most) - behind as i64 - i64::from(places);
+        text += &format!("e{exponent}");
+        text.parse().unwrap_or(f64::NAN)
     }
 }
 
@@ -96,26 +157,19 @@ impl Quantity {
         let text = text.trim();
         let unsigned = text.strip_prefix('-');
         let body = unsigned.unwrap_or(text);
-        let number = scan_number(body).map_err(|error| match error {
-            NumberError::NoDigit => ParseError::NotANumber,
-            NumberError::TooLarge(_) => ParseError::TooLarge,
-        })?;
-        let value = if unsigned.is_some() {
-            -number.value
+        let number = scan_number(body).ok_or(ParseError::NotANumber)?;
+        let symbol = body[number.text().len()..].trim_start();
+        let unit = if symbol.is_empty() {
+            &Unit::PLAIN
         } else {
-            number.value
+            Unit::find(symbol).ok_or_else(|| ParseError::NoSuchUnit(symbol.to_string()))?
         };
-        let symbol = body[number.len..].trim_start();
-        if symbol.is_empty() {
-            return Ok(Self::number(value));
-        }
-        let unit = Unit::find(symbol).ok_or_else(|| ParseError::NoSuchUnit(symbol.to_string()))?;
-        let quantity = Self::of(value, unit);
-        if quantity.value.is_finite() {
-            Ok(quantity)
+        let quantity = number.of(unit).ok_or(ParseError::TooLarge)?;
+        Ok(if unsigned.is_some() {
+            Self::new(-quantity.value, quantity.dimension)
         } else {
-            Err(ParseError::TooLarge)
-        }
+            quantity
+        })
     }
 }
 

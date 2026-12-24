@@ -149,8 +149,8 @@ impl<Q: Typed> From<Q> for Quantity {
 
 /// As a literal that [`Quantity::parse`] reads back, as in `2.5mm`
 ///
-/// A value comes back as the same one. A mass or a density has a scale in between that skips some values, and one of those comes
-/// back as its neighbor, which then stays the same.
+/// Every value comes back as the same one
+///
 /// A dimension without a unit in the table prints its stored unit. A precision, as in `{:.2}`, rounds and drops zeros at the end
 impl fmt::Display for Quantity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -159,16 +159,16 @@ impl fmt::Display for Quantity {
             Dimension::MASS if self.value.abs() >= 1e-3 => Unit::find("kg"),
             other => Unit::of(other).next(),
         };
-        // a mass near the largest number has no finite count of kilograms
-        let fits = |unit: &&Unit| unit.count(self.value).is_finite() || !self.value.is_finite();
-        let unit = unit.filter(fits);
+        // the usual unit of each dimension only moves the point, and any other could not give all digits of a value
+        let moved = unit.and_then(|unit| Some((unit, unit.moves_point_by()?)));
+        let (unit, places_up) = moved.unzip();
         let counting = unit.unwrap_or(&Unit::PLAIN);
         let digits = match f.precision() {
             // a count that large has no places, and all its digits would say more than it knows
             Some(places) if counting.count(self.value).abs() < 1e15 => {
                 rounded(counting.count(self.value), places)
             }
-            _ => shortest(self.value, counting),
+            _ => shortest(self.value, places_up.unwrap_or(0)),
         };
         match unit {
             Some(unit) => write!(f, "{digits}{}", unit.symbol),
@@ -193,19 +193,33 @@ fn rounded(count: f64, places: usize) -> String {
     }
 }
 
-/// The fewest digits that come back to the same stored value, or to its neighbor where the scale of the unit skips it
-fn shortest(stored: f64, unit: &Unit) -> String {
-    let count = unit.count(stored);
-    let same = (14..=16)
-        .filter_map(|places| format!("{count:.places$e}").parse::<f64>().ok())
-        .find(|n| unit.store(*n) == stored);
-    let near = [count.next_down(), count.next_up()];
-    let near = [near[0].next_down(), near[0], near[1], near[1].next_up()];
-    let near = || near.into_iter().find(|n| unit.store(*n) == stored);
-    let count = same.or_else(near).unwrap_or(count);
-    if count != 0.0 && !(1e-6..1e15).contains(&count.abs()) {
-        format!("{count:e}")
-    } else {
-        count.to_string()
+/// The fewest digits that come back to the same stored value, with the point moved to the right by so many places
+///
+/// No step rounds here, as only the point moves
+fn shortest(stored: f64, places: u8) -> String {
+    let written = format!("{stored:e}");
+    let parts = written.split_once('e').filter(|_| stored != 0.0);
+    let Some((number, exponent)) =
+        parts.and_then(|(number, exponent)| Some((number, exponent.parse::<i32>().ok()?)))
+    else {
+        // a zero, or no finite number
+        return stored.to_string();
+    };
+    let exponent = exponent + i32::from(places);
+    if !(-6..15).contains(&exponent) {
+        return format!("{number}e{exponent}");
+    }
+    let sign = if stored < 0.0 { "-" } else { "" };
+    let digits = number.replace(['-', '.'], "");
+    let Ok(before) = usize::try_from(exponent + 1) else {
+        return format!(
+            "{sign}0.{}{digits}",
+            "0".repeat(exponent.unsigned_abs() as usize - 1)
+        );
+    };
+    match digits.split_at_checked(before) {
+        None | Some((_, "")) => format!("{sign}{digits:0<before$}"),
+        Some(("", behind)) => format!("{sign}0.{behind}"),
+        Some((whole, behind)) => format!("{sign}{whole}.{behind}"),
     }
 }
