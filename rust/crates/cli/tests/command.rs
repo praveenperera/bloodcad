@@ -553,3 +553,21 @@ fn codes_and_calls_can_be_looked_up() {
     assert_eq!(folder.told(&["calls", "body.zzz(..)"]).0, 2);
     assert_eq!(folder.told(&["calls", "zzz"]).0, 2);
 }
+
+/// What a kill leaves after the first file of another design is in its place. The model `folder` in
+/// `proofs/models` found it as `SameIsSame`. Once a check tells it, the test fails, and the line
+/// with the panic goes
+#[test]
+#[should_panic(expected = "the project file is of the wider block")]
+fn a_check_tells_files_that_a_killed_export_of_another_design_left() {
+    let folder = Folder::new("killed", &[("block.bcad", BLOCK)]);
+    let export = ["export", "block.bcad", "--out"];
+    assert_eq!(folder.told(&[&export[..], &["made"]].concat()).0, 0);
+    let wider = [&export[..], &["wider", "width=30mm"]].concat();
+    assert_eq!(folder.told(&wider).0, 0);
+    let [from, to] = ["wider", "made"].map(|own| folder.0.join(own).join("block.3mf"));
+    fs::rename(from, to).expect("a file in its place");
+    let (_, text) = folder.told(&["check", "block.bcad", "--out", "made", "--json"]);
+    let told = field(&text, "stale_files_in");
+    assert_eq!(told, "\"made\"", "the project file is of the wider block");
+}
