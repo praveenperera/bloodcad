@@ -4,18 +4,22 @@
 //! it, says the line or the entry of a fault, and never guesses what is missing. All lengths are in
 //! millimeters after reading
 
+mod dxf;
 mod error;
 mod mesh;
 mod obj;
+mod outline;
 mod part_name;
 mod stl;
 mod text;
 mod unit;
 
+pub use dxf::{Dxf, DxfOptions, DxfOutline, read_dxf};
 pub use error::{FilePlace, ImportError, ImportErrorKind};
 pub use mesh::{MOST_TRIANGLES, MeshPart, mesh_of};
 pub use obj::{read_obj, write_obj};
+pub use outline::{MOST_CURVES, drawing_of};
 pub use part_name::{NameError, PartName};
 pub use stl::{read_stl, write_stl_text};
 pub use text::MOST_BYTES;
-pub use unit::FileUnit;
+pub use unit::{FileUnit, Scale, ScaleSource};

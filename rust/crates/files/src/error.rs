@@ -80,12 +80,21 @@ pub enum ImportErrorKind {
     /// A name or number of something that the file does not have
     #[error("this names something that the file does not have")]
     Missing,
+    /// A unit that the format does not have
+    #[error("the format does not have this unit")]
+    BadUnit,
     /// Nothing in the file is a shape that the reader knows
     #[error("the file has no shape that the reader knows")]
     Empty,
     /// Geometry that would be lost, as the reader does not know it
     #[error("the reader does not know this geometry, and it would be lost")]
     Unsupported,
+    /// Outlines that cross or touch each other
+    #[error("two outlines cross or touch each other")]
+    OutlinesMeet,
+    /// An outline whose ends are apart, where a closed one is needed
+    #[error("the ends of an outline are apart")]
+    OpenOutline,
     /// Triangles or curves that the engine refuses
     #[error("{0}")]
     Shape(ShapeError),
