@@ -2,6 +2,7 @@
 
 mod revolve;
 mod rings;
+mod rod;
 mod walls;
 
 use crate::affine::Affine;
@@ -25,6 +26,7 @@ use walls::wall_between;
 pub use revolve::revolve;
 pub(crate) use revolve::{revolve_with, turn_steps};
 pub(crate) use rings::quad_twist;
+pub(crate) use rod::stepped_rod;
 
 /// A profile placed in space for a loft. The sketch plane is the x-y plane before `place`
 #[derive(Clone, Debug, PartialEq)]

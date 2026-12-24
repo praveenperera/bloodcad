@@ -132,7 +132,9 @@ Its family `bars` puts bars and keys at known depths into 45,000 holes, slots an
 | the rolled surfaces in `feature_edges` | `features/rolled.rs` | same, but see "a turned neighbor" |
 | `part_features` | `Topology::features`, one finder for all | same |
 | the search in `feature_list` | `features/find.rs` | same, with near misses |
-| `feature`, `feature_drill`, `feature_edit`, `feature_remove`, `feature_join`, `feature_pick`, `feature_roof` | none yet | edits of a found feature, after rounds |
+| `feature` | `machining.rs`, `machining/{drill,ground,raised,relief}.rs`, `sweep/rod.rs` | same. Two faces that are equally high fail with `SeveralHighest`, where Blood says `NotFlat` |
+| `gap_to_round` in `feature_pick` | `machining/drill.rs` | same |
+| `feature_drill`, `feature_edit`, the last way out in `feature_remove`, `feature_roof` | none yet | edits of a found feature |
 
 Models use these through `bloodcad`: `Solid::{features, find_feature, find_features}`, `Topology::{nearest_feature, flats_on}` and
 `features()` for descriptions. [docs/features.md](docs/features.md) shows them.

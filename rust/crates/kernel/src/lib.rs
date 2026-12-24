@@ -42,6 +42,7 @@ mod in_file;
 mod inspect_error;
 mod interference;
 mod level;
+mod machining;
 mod mass;
 mod mates;
 mod mesh;
@@ -147,6 +148,9 @@ pub use implicit::{Implicit, PathEnds};
 pub use in_file::point_in_file;
 pub use inspect_error::{InspectError, InspectErrorKind};
 pub use interference::{Clash, Interference};
+pub use machining::{
+    DrillHead, DrillOptions, FeatureError, FeatureErrorKind, ReliefOptions, relief,
+};
 pub use mass::{Inertia, LinearProps, MainBox, SurfaceProps, VolumeProps};
 pub use mates::{MateError, MateFailure, MateGeometry, MatePair, MateRule, MateSolution, Mates};
 pub use mesh::Mesh;
