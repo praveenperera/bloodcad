@@ -12,6 +12,7 @@ mod sweeps {
     mod punches;
     mod screws;
     mod springs;
+    mod stands;
     mod support;
     mod until;
     mod walls;

@@ -88,6 +88,70 @@ pub(super) fn sweep_frames(
     up: Direction,
     tolerance: Tolerance,
 ) -> Result<Vec<Affine>, SweepError> {
+    let along = |own: &[Station]| frames_along(own, frame, up, tolerance);
+    let mut out = match frame {
+        SweepFrame::Steady | SweepFrame::Upright(_) | SweepFrame::Toward(_) => along(stops)?,
+        // stops between those of the path say nothing about where it bends
+        SweepFrame::Bending => turned_between(stops, Station::is_of_path, along)?,
+    };
+    if closed {
+        close(&mut out, stops, frame);
+    }
+    Ok(out)
+}
+
+/// The frames of all stops, which turn evenly from each of those that have one of their own to the
+/// next one
+fn turned_between(
+    stops: &[Station],
+    has_own: impl Fn(Station) -> bool,
+    along: impl Fn(&[Station]) -> Result<Vec<Affine>, SweepError>,
+) -> Result<Vec<Affine>, SweepError> {
+    let own: Vec<Station> = stops.iter().copied().filter(|&s| has_own(s)).collect();
+    let frames = along(&own)?;
+    if own.len() == stops.len() {
+        return Ok(frames);
+    }
+    let mut next = 0;
+    let framed = stops.iter().map(|&stop| {
+        if has_own(stop) {
+            next += 1;
+            return frames[next - 1];
+        }
+        let (a, b) = (own[next - 1], own[next]);
+        let z = stop.before;
+        let from = carry(carried_on(frames[next - 1], a), a.after, z);
+        let turn = angle_about(z, from, carry(frames[next].x, b.before, z));
+        let (s, c) = sin_cos(turn * (stop.share - a.share) / (b.share - a.share));
+        let x = from * c + z.cross(from) * s;
+        let x = (x - z * x.dot(z)).unit();
+        Affine {
+            x,
+            y: z.cross(x),
+            z,
+            origin: stop.at,
+        }
+    });
+    Ok(framed.collect())
+}
+
+/// Sketch x of a frame on the way out of its stop
+fn carried_on(frame: Affine, stop: Station) -> V3 {
+    carry(frame.x, frame.z, stop.after)
+}
+
+/// The angle from one direction to another, both square to the axis
+fn angle_about(axis: V3, from: V3, to: V3) -> f64 {
+    atan2(axis.dot(from.cross(to)), from.dot(to))
+}
+
+/// The frame of each stop on its own, from the direction of the path there and what is beside it
+fn frames_along(
+    stops: &[Station],
+    frame: &SweepFrame,
+    up: Direction,
+    tolerance: Tolerance,
+) -> Result<Vec<Affine>, SweepError> {
     let first = stops[0].after;
     let mut x = first_side(first, up).ok_or(SweepError::BadPath)?;
     let mut aim = match frame {
@@ -140,9 +204,6 @@ pub(super) fn sweep_frames(
             z,
             origin: stop.at,
         });
-    }
-    if closed {
-        close(&mut out, stops, frame);
     }
     Ok(out)
 }

@@ -18,6 +18,17 @@ const RING_ADVANCE: f64 = 1e-3;
 /// How many rings one path may have at most
 const MOST_RINGS: usize = MOST_POINTS * 10;
 
+/// Why a path has a stop at a place
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Cause {
+    /// The path itself has a ring there
+    Path,
+    /// The caller asks for one
+    Asked,
+    /// It only splits a long way, and can go
+    Split,
+}
+
 /// A stop along a path. A sharp corner has different directions before and after it
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Station {
@@ -26,8 +37,7 @@ pub(super) struct Station {
     pub(super) after: V3,
     /// The share of the way, from 0 to 1
     pub(super) share: f64,
-    /// The path or the caller asks for a ring here. Others only split a long way, and can go
-    asked: bool,
+    cause: Cause,
 }
 
 impl Station {
@@ -39,8 +49,13 @@ impl Station {
             before: heading,
             after: heading,
             share: self.share + (b.share - self.share) * t,
-            asked: false,
+            cause: Cause::Split,
         }
+    }
+
+    /// Whether the path itself has a ring here
+    pub(super) fn is_of_path(self) -> bool {
+        self.cause == Cause::Path
     }
 
     /// Whether the path has a sharp corner here
@@ -192,7 +207,7 @@ pub(super) fn pieces_between(from: f64, to: f64, pieces: usize) -> usize {
 #[derive(Clone, Copy)]
 struct Cut {
     at: f64,
-    asked: bool,
+    cause: Cause,
 }
 
 impl Wire {
@@ -225,7 +240,7 @@ impl Wire {
                     before: heading,
                     after: heading,
                     share: way,
-                    asked: true,
+                    cause: Cause::Path,
                 });
             }
         }
@@ -288,9 +303,15 @@ impl Wire {
 /// Every stop of the outline and of a law needs a ring of its own. A guide has too many, so only
 /// its corners
 fn cuts_of(s: &SweepOutline, m: &SweepMotion) -> Vec<Cut> {
-    let asked = |at: f64| Cut { at, asked: true };
+    let asked = |at: f64| Cut {
+        at,
+        cause: Cause::Asked,
+    };
     let mut cuts: Vec<Cut> = s.way.iter().map(|&at| asked(at)).collect();
-    cuts.extend(s.extra.iter().map(|&at| Cut { at, asked: false }));
+    cuts.extend(s.extra.iter().map(|&at| Cut {
+        at,
+        cause: Cause::Split,
+    }));
     for l in m.sizes.all() {
         let own = l.knots().iter().filter(|k| !m.guided || k.is_corner());
         cuts.extend(own.map(|k| asked(k.at)));
@@ -311,11 +332,11 @@ fn with_cuts(stops: &[Station], cuts: &[Cut]) -> Vec<Station> {
             if c.at > out[last].share + 1e-9 {
                 out.push(Station {
                     share: c.at,
-                    asked: c.asked,
+                    cause: c.cause,
                     ..a.toward(b, (c.at - a.share) / (b.share - a.share))
                 });
-            } else if c.asked {
-                out[last].asked = true;
+            } else if out[last].cause == Cause::Split {
+                out[last].cause = c.cause;
             }
         }
         out.push(b);
@@ -436,7 +457,7 @@ pub(super) fn clear_corners(stops: &mut Vec<Station>, rows: &mut Vec<Vec<V3>>) {
         !is_straight(heading, way)
             || j == 0
             || j + 1 == n
-            || stops[j].asked
+            || stops[j].cause != Cause::Split
             || advance > 0.1 * (stops[j].at - stops[k].at).len()
     };
     for k in (0..n).filter(|&k| stops[k].is_corner()) {
