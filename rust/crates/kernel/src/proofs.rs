@@ -1,9 +1,11 @@
 //! Proofs that Kani checks for every input in a range, not only for some of them
 //!
-//! `cargo kani -p bloodcad-kernel` runs them all, in about a minute. They cover the small functions
-//! that everything else rests on: the numbers of sides and triangles, the order of keys, the curve
-//! of the search tree, boxes and signs. They do not cover any whole operation, and no exact sum or
+//! They cover the small functions that everything else rests on: the numbers of sides and triangles,
+//! the order of keys, the curve of the search tree, boxes and signs. Other modules have proofs of
+//! their own in a file `proofs.rs` below them. None covers a whole operation, an exact sum or a
 //! product, which are too much for the solver. A test compares those with whole numbers of 128 bits
+//!
+//! `rust/proofs/code/README.md` lists all of them, with what stays open and how to run them
 
 use crate::bounds::Bounds;
 use crate::exact::Sign;
@@ -92,7 +94,7 @@ fn a_joined_box_holds_both_and_meets_what_either_meets() {
 }
 
 #[kani::proof]
-fn signs_keep_their_first_answer() {
+fn a_sign_is_that_of_its_number() {
     let x: f64 = kani::any();
     kani::assume(!x.is_nan());
     let sign = Sign::of(x);

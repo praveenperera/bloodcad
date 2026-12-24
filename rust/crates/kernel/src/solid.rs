@@ -1,6 +1,8 @@
 //! A closed surface of flat triangles that face outward
 
 mod bodies;
+#[cfg(kani)]
+mod proofs;
 mod shells;
 
 use std::collections::HashMap;

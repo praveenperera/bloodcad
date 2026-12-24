@@ -299,3 +299,6 @@ fn judge_sides(sure: [f64; 3], possible: [f64; 3]) -> (Verdict, usize) {
         (Verdict::Holds, may_be_out)
     }
 }
+
+#[cfg(kani)]
+mod proofs;
