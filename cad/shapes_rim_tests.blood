@@ -1,0 +1,96 @@
+namespace cad
+
+/// The radius and the height of each round wall, and both radii of each ring. Free faces count as nothing that belongs there
+fn rim_sizes(s: Solid) -> (Vec<(f64, f64)>, Vec<(f64, f64)>, u64) fails { InspectError } {
+    let (walls, rings): (Vec<(f64, f64)>, Vec<(f64, f64)>) = ([], [])
+    let others: u64 = 0
+    for f in s.topology()?.faces() {
+        match f.surface() {
+            .Flat { .. } => {}
+            .Cylinder { radius, .. } => {
+                let (low, high) = (std.f64.INFINITY, std.f64.NEG_INFINITY)
+                for t in f.triangles() { for p in s.triangle(t) { low = low.min(p.z); high = high.max(p.z) } }
+                walls.push((radius, high - low))
+            }
+            .Torus { ring_radius, tube_radius, .. } => rings.push((ring_radius, tube_radius))
+            _ => others += 1
+        }
+    }
+    (walls, rings, others)
+}
+
+test "a round rim of a hole or a rod from a file is one whole ring" {
+    // where the search used to stop between two rows, take a strip of the round for the wall, or see a ball in the lid
+    for (rod, radius, size, chord, degrees) in [
+        (false, 6.0f64, 1.5f64, 0.01f64, 5.0f64), (false, 10.0, 0.5, 0.1, 12.0), (false, 6.0, 2.0, 0.05, 10.0),
+        (true, 3.0, 1.0, 0.01, 7.5), (true, 6.0, 0.5, 0.05, 10.0), (true, 3.0, 0.5, 0.05, 10.0), (true, 10.0, 1.5, 0.1, 12.0),
+    ] {
+        let tolerance = Tolerance.new(chord, degrees)?
+        let part = if rod { cylinder(radius, 10.0, .{ tolerance })? } else { drill(box(40.0, 40.0, 10.0, .Center(v3(0.0, 0.0, 5.0)))?, .{ at: ORIGIN, radius, tolerance })? }
+        let read = read_back(fillet(part, part.edges_at([v3(radius, 0.0, 10.0)])?, size, tolerance)?)?
+        let (walls, rings, others) = rim_sizes(read)?
+        assert others == 0 && walls.len() == 1 && rings.len() == 1
+        assert near(walls[0].0, radius, 1e-6) && near(walls[0].1, 10.0 - size, 1e-5)
+        assert near(rings[0].0, if rod { radius - size } else { radius + size }, 1e-5) && near(rings[0].1, size, 1e-5)
+    }
+}
+
+test "a part from a file knows its holes wherever it is moved" {
+    for (at, radius) in [(30.0f64, 2.1f64), (90.0, 0.9), (128.0, 4.0), (220.0, 2.1)] {
+        let made = drill(box(20.0, 20.0, 5.0)?, .{ at: v3(10.0, 10.0, 0.0), radius })?.moved(Affine.shift(v3(at, at + 0.123, 0.0)))?
+        let back = read_back(made)?.moved(Affine.shift(v3(-at, -at - 0.123, 0.0)))?
+        for s in [back.clone(), back.moved(Affine.turn_x(30.0))?, back.moved(Affine.scale(0.1, 0.1, 0.1))?] {
+            assert face_kinds(s.topology()?) == [6u64, 1, 0, 0, 0]
+        }
+    }
+    // three decimals do not lie on a grid any more once the part is turned
+    let text = drill(box(20.0, 20.0, 5.0)?, .{ at: v3(10.0, 10.0, 0.0), radius: 4.0 })?
+    let points = [v3((p.x * 1e3).round() / 1e3, (p.y * 1e3).round() / 1e3, p.z) for p in text.points()]
+    let turned = Mesh.new(points, text.corners().to_vec())?.to_solid()?.moved(Affine.turn_x(20.0))?
+    assert face_kinds(turned.topology()?) == [6u64, 1, 0, 0, 0]
+}
+
+test "a flat face between low bevels takes a drawing and has edges" {
+    for degrees in [17.0f64, 20.0, 40.0] {
+        let slant = 3.0 / std.f64.tan(degrees * std.f64.PI / 180.0)
+        let points: Vec<V3> = []
+        for (z, inset) in [(0.0f64, 0.0f64), (7.0, 0.0), (10.0, slant)] {
+            for x in [inset, 60.0 - inset] { for y in [inset, 60.0 - inset] { points.push(v3(x, y, z)) } }
+        }
+        let made = hull_points(points)?
+        let read = read_back(made)?
+        let at = v3(30.0, 30.0, 10.0)
+        let cut_in = read.engraved([detail_block(4.0, 4.0)?], read.skin_at(at, Y_AXIS)?, 0.5)?
+        assert near(read.volume() - cut_in.volume(), 8.0, 1e-3)
+        // the side between the top and one bevel
+        let side = v3(30.0, slant, 10.0)
+        let (one, other) = (fillet(made, made.edges_at([side])?, 1.0)?, fillet(read, read.edges_at([side])?, 1.0)?)
+        assert made.volume() - one.volume() > 0.01 && near(one.volume(), other.volume(), 1e-2)
+    }
+    // the wall of a hole from a file takes a drawing too, on its cylinder
+    let tube = read_back(drill(box(30.0, 30.0, 20.0, .Center(v3(0.0, 0.0, 10.0)))?, .{ at: ORIGIN, radius: 10.0 })?)?
+    let into = tube.engraved([detail_block(4.0, 4.0)?], tube.skin_at(v3(10.0, 0.0, 10.0), Z_AXIS)?, 0.5)?
+    assert near(tube.volume() - into.volume(), 16.0 * 0.5 * 10.25 / 10.0, 0.05)
+    // and all of a rod does at once
+    let rod = cylinder(8.0, 20.0)?
+    let around = read_back(rod)?.whole_skin_at(v3(8.0, 0.0, 10.0), Z_AXIS)?
+    assert near(around.length, rod.whole_skin_at(v3(8.0, 0.0, 10.0), Z_AXIS)?.length, 1e-5) && near(around.length, 20.0, 1e-5)
+}
+
+test "the rounding of a file follows its digits and the place of the part" {
+    let far = [p.plus(v3(500.0, 500.0, 0.0)) for p in cylinder(3.0, 10.0)?.points()]
+    // with all digits the place does not matter, and with 32 bits the distance from the origin counts
+    let single = [v3(p.x.to_f32().to_f64(), p.y.to_f32().to_f64(), p.z.to_f32().to_f64()) for p in far]
+    let text = [v3((p.x * 1e3).round() / 1e3, (p.y * 1e3).round() / 1e3, (p.z * 1e3).round() / 1e3) for p in far]
+    let large = [p.times(20.0) for p in far]
+    assert rounding_of(far) == 1e-5 && near(rounding_of(large), 200.0 * 1.04e-7, 1e-9)
+    assert near(rounding_of(single), 503.0 * 1.04e-7, 1e-6)
+    assert rounding_of(text) >= 5e-4 && rounding_of(text) <= 1.2e-3
+}
+
+test "two cones with a bar across them are found" {
+    let half = cone(8.0, 9.5, 4.0)?
+    let pin = union(half, half.moved(Affine.mirror(Plane.named(.Xy, 4.0)?))?)?
+    let part = union(pin, box(6.0, 20.0, 8.0, .Corner(v3(-3.0, -20.0, 0.0)))?)?
+    assert face_kinds(read_back(part)?.topology()?) == face_kinds(part.topology()?)
+}

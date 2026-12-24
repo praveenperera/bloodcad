@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 # types of `cad` that are a whole shape, a long list or steps to a shape. They would print pages of numbers, so neither
 # they nor the types of `cad` that hold one need `std.Show`
 long='Solid Mesh Field HeightMap Topology Font Fonts Implicit Graded NearSurface FreeSurface FreePatch Skin AssemblyNode
-Mates Motion PartPath ChosenEdges ChosenFaces FaceFinder EdgeFinder VertexFinder LoopFinder CornerFinder'
+Mates Motion PartPath ChosenEdges ChosenFaces FaceFinder EdgeFinder FeatureFinder VertexFinder LoopFinder CornerFinder'
 # types of `cad` and `files` whose derived text prints a list, since that has no more than a few members
 brief='DirectionRules FaceNameError JointTravel MateFailure'
 found=$(git ls-files -z --cached --others --exclude-standard 'cad/*.blood' 'kit/*.blood' 'check/*.blood' 'print/*.blood' 'files/*.blood' | xargs -0 awk '

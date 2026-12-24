@@ -1,0 +1,142 @@
+namespace cad
+
+/// The points that a surface was fitted to, and how far rounding may have moved them
+struct SnapProof { points: Vec<V3>, noise: f64, spread: f64 }
+
+fn SnapProof.of(move points: Vec<V3>, surface: Surface, noise: f64) -> SnapProof {
+    let spread = spread_of(points, surface)
+    SnapProof { points, noise, spread }
+}
+
+/// The root of the mean square of the distances
+fn spread_of(points: [V3], surface: Surface) -> f64 {
+    let sum: f64 = 0.0
+    for p in points {
+        let gap = surface.round_gap(p).0
+        sum += gap * gap
+    }
+    (sum / points.len().to_f64().max(1.0)).sqrt()
+}
+
+/// Whether the points tell nothing against a surface with rounder numbers
+fn SnapProof.allows(p: SnapProof, s: Surface) -> bool {
+    if spread_of(p.points, s) > p.spread + 0.1 * p.noise { return false }
+    !p.points.any({ x => s.round_gap(x).0.abs() > SHAPE_SLACK * p.noise })
+}
+
+/// The same surface with whole numbers where the points allow it
+///
+/// A hole of 5 mm comes out of a file as 4.9999983 mm at an angle of 0.0000004 degrees. Nobody drew that
+fn Surface.snapped(s: Surface, proof: SnapProof) -> Surface {
+    let best = s.upright()
+    let axis = match best {
+        .Flat { through, outward } => Option<Axis>.Some(Axis { through, direction: outward })
+        .Cylinder { axis, .. } | .Cone { axis, .. } | .Torus { axis, .. } => Option<Axis>.Some(axis)
+        .Sphere { .. } | .Turned { .. } | .Free | .Unknown { .. } => Option<Axis>.None
+    }
+    if axis is .Some(a) {
+        let straight = a.direction.nearest_world()
+        // the middle of the points stays where it is when the axis turns a little
+        let middle = ORIGIN
+        for p in proof.points { middle = middle.plus(p.times(1.0 / proof.points.len().to_f64())) }
+        if straight.v.minus(a.direction.v).len() < 0.02 {
+            let turned = best.with_axis(Axis { through: a.beside(middle).through, direction: straight }, a)
+            if proof.allows(turned) { best = turned.upright() }
+        }
+    }
+    // the coarsest step first, since it is the most likely one
+    for step in [1e-2f64, 1e-3, 1e-4] {
+        let round = best.with_round_places(step)
+        if proof.allows(round) {
+            best = round
+            break
+        }
+    }
+    for step in [1e-2f64, 1e-3, 1e-4] {
+        let round = best.with_round_sizes(step)
+        if proof.allows(round) {
+            best = round
+            break
+        }
+    }
+    best
+}
+
+/// A cylinder or ring looks the same from both ends, so its axis points up, or else along x or y. The place of the axis of
+/// a straight cylinder is beside the origin
+fn Surface.upright(s: Surface) -> Surface {
+    match s {
+        .Cylinder { axis, radius, hollow } => {
+            let direction = axis.direction.upward()
+            Surface.Cylinder { axis: Axis { through: if direction.is_world() { axis.beside(ORIGIN).through } else { axis.through }, direction }, radius, hollow }
+        }
+        .Torus { axis, ring_radius, tube_radius, hollow } =>
+            Surface.Torus { axis: Axis { through: axis.through, direction: axis.direction.upward() }, ring_radius, tube_radius, hollow }
+        _ => s
+    }
+}
+
+fn Direction.upward(d: Direction) -> Direction {
+    let most = d.v.x.abs().max(d.v.y.abs()).max(d.v.z.abs()) - 1e-3
+    // the last digits do not decide between two axes at 45 degrees
+    let main = if d.v.z.abs() >= most { d.v.z } else if d.v.y.abs() >= most { d.v.y } else { d.v.x }
+    if main < 0.0 { d.reversed() } else { d }
+}
+
+fn Direction.nearest_world(d: Direction) -> Direction {
+    let (x, y, z) = (d.v.x.abs(), d.v.y.abs(), d.v.z.abs())
+    let to = if x >= y && x >= z { X_AXIS } else if y >= z { Y_AXIS } else { Z_AXIS }
+    if to.v.dot(d.v) < 0.0 { to.reversed() } else { to }
+}
+
+/// The surface around another axis. For a cone, the tip moves with the axis that it had
+fn Surface.with_axis(s: Surface, axis: Axis, old: Axis) -> Surface {
+    let along = old.through.minus(axis.through).dot(axis.direction.v)
+    let at = Axis { through: axis.through.plus(axis.direction.v.times(along)), direction: axis.direction }
+    match s {
+        .Flat { .. } => Surface.Flat { through: axis.through, outward: axis.direction }
+        .Cylinder { radius, hollow, .. } => Surface.Cylinder { axis: at, radius, hollow }
+        .Cone { degrees, hollow, .. } => Surface.Cone { axis: at, degrees, hollow }
+        .Torus { ring_radius, tube_radius, hollow, .. } => Surface.Torus { axis: at, ring_radius, tube_radius, hollow }
+        .Sphere { .. } | .Turned { .. } | .Free | .Unknown { .. } => s
+    }
+}
+
+fn whole_steps(x: f64, step: f64) -> f64 {
+    // 0.1 has no exact number, so a whole number is divided instead
+    let k = (1.0 / step).round()
+    (x * k).round() / k + 0.0
+}
+
+fn V3.to_step(p: V3, step: f64) -> V3 { v3(whole_steps(p.x, step), whole_steps(p.y, step), whole_steps(p.z, step)) }
+
+fn Surface.with_round_places(s: Surface, step: f64) -> Surface {
+    match s {
+        .Flat { through, outward } => if outward.is_world() { Surface.Flat { through: through.to_step(step), outward } } else { s }
+        .Cylinder { axis, radius, hollow } => Surface.Cylinder { axis: axis.to_step(step), radius, hollow }
+        .Cone { axis, degrees, hollow } => Surface.Cone { axis: Axis { through: axis.through.to_step(step), direction: axis.direction }, degrees, hollow }
+        .Sphere { center, radius, hollow } => Surface.Sphere { center: center.to_step(step), radius, hollow }
+        .Torus { axis, ring_radius, tube_radius, hollow } =>
+            Surface.Torus { axis: Axis { through: axis.through.to_step(step), direction: axis.direction }, ring_radius, tube_radius, hollow }
+        .Turned { .. } | .Free | .Unknown { .. } => s
+    }
+}
+
+fn Direction.is_world(d: Direction) -> bool { d.v.x.abs() == 1.0 || d.v.y.abs() == 1.0 || d.v.z.abs() == 1.0 }
+
+/// Any point names the axis of a cylinder, so the one beside the origin is taken when the axis is straight
+fn Axis.to_step(a: Axis, step: f64) -> Axis {
+    if !a.direction.is_world() { return a }
+    Axis { through: a.beside(ORIGIN).through.to_step(step), direction: a.direction }
+}
+
+fn Surface.with_round_sizes(s: Surface, step: f64) -> Surface {
+    match s {
+        .Cylinder { axis, radius, hollow } => Surface.Cylinder { axis, radius: whole_steps(radius, step), hollow }
+        .Cone { axis, degrees, hollow } => Surface.Cone { axis, degrees: whole_steps(degrees, step), hollow }
+        .Sphere { center, radius, hollow } => Surface.Sphere { center, radius: whole_steps(radius, step), hollow }
+        .Torus { axis, ring_radius, tube_radius, hollow } =>
+            Surface.Torus { axis, ring_radius: whole_steps(ring_radius, step), tube_radius: whole_steps(tube_radius, step), hollow }
+        .Flat { .. } | .Turned { .. } | .Free | .Unknown { .. } => s
+    }
+}

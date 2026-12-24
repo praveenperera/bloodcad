@@ -116,6 +116,25 @@ fn peg() -> cad.Solid fails { cad.ShapeError } {
 }
 ```
 
+Draw a round wall in one piece, also where the part changes above it. Two solids that share one, such as a ball on a peg that is as wide,
+have the corners of their flat pieces at different places. `union` then leaves a seam that shows on the print.
+
+## A domed top
+
+On a round part, it is an arc in the half that `revolve` turns, as above. On any other part, cut the block with a large ball. The radius
+follows from how far the corners are from the middle, and how much lower they are:
+
+```blood
+/// A block of 60 x 40 mm whose top bulges, 11 mm high in the middle and at least 6 mm at the corners
+fn domed_block() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
+    let (width, depth, side, rise): (f64, f64, f64, f64) = (60.0, 40.0, 6.0, 5.0)
+    let reach = std.f64.hypot(width, depth) / 2.0
+    let radius = (reach * reach + rise * rise) / (2.0 * rise)
+    let block = cad.Loop.rounded_rectangle(width, depth, 6.0)?.drawing()?.extrude(side + rise)?
+    cad.intersect(block, cad.sphere(radius, .{ at: cad.v3(0.0, 0.0, side + rise - radius) })?)?
+}
+```
+
 ## A bevel or a round on one end only
 
 `extrude_beveled` bevels both ends. For one end only, extrude plain and then chamfer the edges on that end. One point
@@ -174,7 +193,7 @@ curves cost time and can fail with `TooFine`. The values above make about four t
 
 ## Measure a part
 
-`check` prints the thinnest wall of each part and where it is. To measure an STL file:
+`check` prints the thinnest wall of each part and where it is. To measure an STL or 3MF file:
 
 ```sh
 ./bloodcad.sh measure bitstand/print/parts/stand.stl --faces
@@ -183,7 +202,7 @@ curves cost time and can fail with `TooFine`. The values above make about four t
 ```
 size: 109.6 x 18.95 x 25 mm, from (-54.8, -9.475, 0) to (54.8, 9.475, 25)
 flat, faces (0, 0, -1), middle (0, 0, 0), 2069.1137 mm2
-outer round, radius 3 mm, axis through (51.8, 6.475, 12.5) along (0, 0, 1), 117.7257 mm2
+outer round, radius 3 mm, axis through (51.8, 6.475, 0) along (0, 0, 1), 117.7257 mm2
 ```
 
 In a clone without a folder of your own, `blood build measure.main --dev -o build/measure` makes the same program, and
@@ -192,6 +211,21 @@ In a clone without a folder of your own, `blood build measure.main --dev -o buil
 `--faces` lists each face: floor heights, hole and corner radii, axis locations, and cone
 angles. Passing a second file adds the distance between both parts, or how much material they share. Take both files from
 `assembled/`, where parts sit in their assembled positions; in `parts/` they are oriented for printing.
+
+To see what a part from someone else consists of, use `--features`. It lists holes, slots, pockets, bosses, rounds and
+chamfers:
+
+```sh
+./bloodcad.sh measure bitstand/print/parts/stand.stl --features
+```
+
+```
+8: hole, 6.95 mm, blind, 23 mm deep, flat floor, at (45.325, 0, 25) along -z
+9: round, radius 3 mm, 25 mm long, at (-53.921, -8.596, 12.5) along z
+```
+
+`view PART.stl -o OUT.png --features` draws the same numbers into the picture. [inspect.md](inspect.md#features-of-a-part)
+shows how a program picks one of them, and lists what is not found.
 
 When a request has many numbers, verify them all in one run. `check facts` takes them as plain lines, one for each fact, and needs no
 program for it. [facts.md](facts.md) lists what a line can say. In a clone of this repository, such as the folder `bloodcad` of

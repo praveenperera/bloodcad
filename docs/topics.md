@@ -31,14 +31,17 @@
 | Screws and threads | [features.md](features.md#screws) |
 | Frames, trusses, round bars between points | [features.md](features.md#frames-and-trusses) |
 | Springs, bent handles, ducts and pipes with branches | [features.md](features.md#springs-handles-and-pipes-to-copy) to copy from, `models/duct/` |
+| A dome or a domed top, on a round part or on any other | [recipes.md](recipes.md#a-domed-top), a dome of another shape [freeform.md](freeform.md#rings-and-tips) |
 | Smooth surfaces through points, outlines or curves: grips, mice, dishes, lampshades, caps | [freeform.md](freeform.md), `models/handle/` |
-| Lattices, infill inside a wall, smooth joins between solids | [fields.md](fields.md) |
+| Lattices, infill inside a wall, smooth joins between solids (`blend`), also where a rounding does not fit | [fields.md](fields.md) |
 | Sizes, walls, gaps and distances in numbers, picking faces and edges, repair, scans, colors | [inspect.md](inspect.md) |
+| Find holes, slots, pockets, bosses and rounds with their sizes, also in an STL or 3MF file | [inspect.md](inspect.md#features-of-a-part) |
 | Letters, numbers and signs | [text.md](text.md), `models/nameplate/` |
 | Letters, grips, textures and pictures on curved faces, also all around a vase | [surface-detail.md](surface-detail.md), `models/vase/` |
 | Two or more colors in one part | [models.md](models.md#several-filaments), `models/nameplate/` with `lettering=inlaid` |
 | Hinges, also between the flat bars of a clamp, snap fits, slides, latches, ball joints, lids with threads, and pockets for nuts, inserts and bearings | [joints.md](joints.md) |
 | Gears, racks and worms, mates that place parts, and movements in a test | [mechanisms.md](mechanisms.md) |
+| Step drives, also known as Geneva drives, which turn a wheel by even steps | [mechanisms.md](mechanisms.md#step-drives) |
 | Whole parts to copy from | `models/ladder/`, `models/starter/`, `models/crank/`, `models/handle/`, `models/vase/`, `examples/bassinet/` |
 | Logos and parts from SVG, DXF, STL, OBJ or 3MF files | [README](../README.md#print) |
 | A model from a scan app or a 3D generator, as a GLB file | [inspect.md](inspect.md#models-from-scan-apps-and-3d-generators) |

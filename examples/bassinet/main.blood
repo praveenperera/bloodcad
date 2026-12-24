@@ -1,7 +1,7 @@
 namespace bassinet
 
 /// A basket with a rounded rim on two leg frames that plug into its floor
-@derive(Copy) struct Dimensions { inside_length: f64, rim_width: f64, fit: kit.Fit }
+@derive(Copy) pub struct Dimensions { inside_length: f64, rim_width: f64, fit: kit.Fit }
 
 const WALL: f64 = 1.8
 const FLOOR: f64 = 3.2
@@ -36,7 +36,8 @@ fn Dimensions.joint(d: Dimensions) -> f64 { d.rim_width / 2.0 - 12.0 }
 
 fn tilt() -> (f64, f64) { cad.sin_cos_degrees(TILT) }
 
-layer Build: kit.Builder {
+/// Builds the basket and both frames
+pub layer Build: kit.Builder {
     fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design fails { kit.Error, cad.ShapeError } {
         let d = chosen.read<Dimensions>()?
         let fine = cad.Tolerance.standard()

@@ -1,12 +1,12 @@
 namespace ladder
 
 /// A finished file of an object, with every body where it sits when all is put together
-struct Piece { name: str, solids: Vec<cad.Solid> }
+pub struct Piece { pub name: str, pub solids: Vec<cad.Solid> }
 
 const USAGE: str = "usage: ladder FOLDER [PART] [--step]    writes FOLDER/PART/PIECE.stl for one part of docs/ladder.md or all of them, and with --step also FOLDER-step/PART/PIECE.step. Run it from the root of the workspace"
 
 /// Every part of docs/ladder.md
-fn parts() -> Vec<str> {
+pub fn parts() -> Vec<str> {
     [
         "wall-plate", "shelf-bracket", "parts-tray", "electronics-box", "pipe-saddle", "flanged-hub",
         "lidded-box", "vented-shell", "name-tag", "honeycomb-grille", "scalloped-knob", "hose-adapter",
@@ -19,7 +19,8 @@ fn parts() -> Vec<str> {
     ]
 }
 
-fn build(part: str) -> Vec<Piece> needs { std.sys.Fs, std.tasks.Tasks }
+/// The files of one part
+pub fn build(part: str) -> Vec<Piece> needs { std.sys.Fs, std.tasks.Tasks }
 fails { std.sys.IoError, cad.ShapeError, cad.DrawingError, cad.DetailError, cad.FeatureError, cad.GearError, cad.JointError, cad.LapError, cad.FontError, cad.TextError,
     cad.ImplicitError, cad.ImportError, cad.InspectError, cad.FreeformError } {
     match part {

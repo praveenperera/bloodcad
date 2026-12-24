@@ -1,11 +1,13 @@
 // asks scripts/guide.sh for every topic that a page, a message or the source names, and checks that each answer is found and
-// short. Also checks the links of all pages, and how much a page tells its reader to read before the first model
+// short, also in a copy that has not built its program yet. Compares the tables of facts with their source. Checks the links of all
+// pages, and how much a page tells its reader to read before the first model
 import { execFile } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join, normalize } from "node:path";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, normalize } from "node:path";
 import { promisify } from "node:util";
 
-/** The same limit as MOST in scripts/guide.awk */
+/** The same limit as MOST in guide/answer.blood */
 const MOST = 6_000;
 /** The same limit as ALL there, for the answers of one command */
 const ALL = 12_000;
@@ -47,31 +49,81 @@ export function askedIn(text: string): string[][] {
   return calls.map(([, words = ""]) => [...words.matchAll(/'([^']+)'|(\S+)/g)].map(([, quoted, bare]) => quoted ?? bare ?? ""));
 }
 
+/** Where the tables of docs/facts.md differ from what `check facts --kinds` prints out of its source */
+export function differingFacts(page: string, source: string): string[] {
+  const rows = (text: string) => [...text.matchAll(/^\| `.*\|$/gm)].map(([row]) => row);
+  const lines = [...source.matchAll(/^ +kind\("[^"]*", "([^"]*)", "([^"]*)", "[^"]*", "([^"]*)"\),$/gm)].map(([, form, about, example]) => `| \`${form}\` | ${about} | \`${example}\` |`);
+  const printed = [...lines, ...rows(source)];
+  const shown = rows(page.slice(page.indexOf("| Line |"), page.indexOf("## Tolerances")));
+  if (lines.length < 20 || printed.length < 30 || shown.length < 30) throw new Error(`this check finds only ${lines.length} kinds of facts, ${printed.length} rows in the source and ${shown.length} in the guide`);
+  return [
+    ...printed.filter(row => !shown.includes(row)).map(row => `docs/facts.md lacks this row of check/facts_kinds.blood: ${row}`),
+    ...shown.filter(row => !printed.includes(row)).map(row => `check/facts_kinds.blood lacks this row of docs/facts.md: ${row}`),
+  ];
+}
+
 interface Answer { size: number; topic: string; first: string }
 /** The size and the first line of the answer to each topic */
-async function ask(awk: string, topics: string[]): Promise<Answer[]> {
-  const { stdout } = await promisify(execFile)("scripts/guide.sh", topics, { env: { ...process.env, GUIDE_AWK: awk, GUIDE_TEST: "1" }, maxBuffer: 1 << 26 });
+async function ask(topics: string[]): Promise<Answer[]> {
+  const { stdout } = await promisify(execFile)("scripts/guide.sh", ["--sizes", ...topics], { maxBuffer: 1 << 26 });
   return stdout.trimEnd().split("\n").map(line => {
     const [size = "", topic = "", first = ""] = line.split("\t");
     return { size: Number(size), topic, first };
   });
 }
-/** What the command prints, with its exit status */
-async function run(awk: string, words: string[]): Promise<{ status: number; text: string }> {
+/** What a command prints, with its exit status */
+async function told(command: string, words: string[], folder = "."): Promise<{ status: number; text: string; trouble: string }> {
   try {
-    return { status: 0, text: (await promisify(execFile)("scripts/guide.sh", words, { env: { ...process.env, GUIDE_AWK: awk } })).stdout };
+    const { stdout, stderr } = await promisify(execFile)(command, words, { cwd: folder });
+    return { status: 0, text: stdout, trouble: stderr };
   } catch (error) {
-    const { code, stdout } = error as { code: number; stdout: string };
-    return { status: code, text: stdout };
+    const { code, stdout, stderr } = error as { code: number; stdout: string; stderr: string };
+    return { status: code, text: stdout, trouble: stderr };
   }
 }
-/** Both kinds of awk that Ubuntu may have */
-function installed(): string[] {
-  return ["mawk", "gawk"].filter(awk => (process.env.PATH ?? "").split(":").some(folder => existsSync(join(folder, awk))));
+const run = (words: string[]) => told("scripts/guide.sh", words);
+
+/** What is wrong when the command has to build its program by itself, in a copy of the repository with a design that has an error */
+async function firstUse(): Promise<string[]> {
+  const copy = mkdtempSync(join(tmpdir(), "guide-"));
+  try {
+    const files = (await promisify(execFile)("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { maxBuffer: 1 << 26 })).stdout;
+    for (const file of files.split("\0")) if (file !== "" && existsSync(file)) cpSync(file, join(copy, file));
+    mkdirSync(join(copy, "models/broken"));
+    writeFileSync(join(copy, "models/broken/package.blood"), "nonsense {\n");
+    const problems: string[] = [];
+    const ask = (words: string[]) => told("scripts/guide.sh", words, copy);
+    const expect = (holds: boolean, what: string, found: unknown) => { if (!holds) problems.push(`in a new copy, ${what}: ${JSON.stringify(found)}`); };
+
+    const broken = await told("sh", ["-c", ". scripts/env.sh; blood check models/broken"], copy);
+    expect(broken.status !== 0, "the broken design is no error", broken);
+    for (const said of await Promise.all([1, 2, 3].map(() => ask(["cad.fillet"])))) {
+      expect(said.status === 0 && said.text.startsWith("cad.fillet(s: Solid") && said.trouble === "", "three calls at once do not all get the answer alone", said);
+    }
+    // somebody may have put BloodCAD into a folder of a workspace
+    const name = `${basename(copy)}/scripts/guide.sh`;
+    const outside = await told(name, ["cad.fillet"], dirname(copy));
+    expect(outside.text.includes(`\nIn the guides: ${name} features`), "the answer names another command than the one that was called", outside);
+
+    const built = () => { const { ino, mtimeMs } = statSync(join(copy, "build/guide/guide")); return `${ino} ${mtimeMs}`; };
+    const before = built();
+    await ask(["cad.shell"]);
+    expect(built() === before, "the program is built again without a change", before);
+    const source = join(copy, "guide/answer.blood");
+    writeFileSync(source, readFileSync(source, "utf8").replace("Nothing about", "No word about"));
+    const changed = await ask(["qqqq"]);
+    expect(changed.status === 1 && changed.text.startsWith('No word about "qqqq"'), "a change of the source does not count", changed);
+    appendFileSync(source, "nonsense {\n");
+    const failed = await ask(["cad.fillet"]);
+    expect(failed.status === 2 && failed.text === "" && failed.trouble.includes("could not build the lookup"), "a source with an error does not stop it", failed);
+    return problems;
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
 }
 
 if (import.meta.main) {
-  const problems: string[] = [];
+  const problems = await firstUse();
   const pages = new Map(PAGES.map(path => [path, readFileSync(path, "utf8")]));
 
   for (const [path, most] of Object.entries(ENTRY)) {
@@ -110,34 +162,30 @@ if (import.meta.main) {
     throw new Error(`this check no longer finds its topics: ${calls.length} calls, ${errors.length} errors, ${checks.length} checks, ${written.length} commands and ${sections.length} sections`);
   }
 
-  const awks = installed();
-  if (awks.length === 0) throw new Error("there is neither mawk nor gawk");
-  const kinds = [...readFileSync("check/facts_kinds.blood", "utf8").matchAll(/^ +kind\("([a-z]+)"/gm)].map(([, kind = ""]) => `facts ${kind}`);
+  const facts = readFileSync("check/facts_kinds.blood", "utf8");
+  problems.push(...differingFacts(pages.get("docs/facts.md")!, facts));
+  const kinds = [...facts.matchAll(/^ +kind\("([a-z]+)"/gm)].map(([, kind = ""]) => `facts ${kind}`);
   if (kinds.length < 20) throw new Error(`this check finds only ${kinds.length} kinds of facts`);
   const topics = [...sections, ...calls, ...errors, ...checks, ...kinds];
-  const half = Math.ceil(topics.length / 2);
-  // two halves for each awk, side by side
-  const answers = await Promise.all(awks.flatMap(awk => [topics.slice(0, half), topics.slice(half)].map(async some => ({ awk, all: await ask(awk, some) }))));
-  if (answers.reduce((sum, { all }) => sum + all.length, 0) !== topics.length * awks.length) throw new Error("some topics have no line in the test of the command");
-  for (const { awk, all } of answers) {
-    for (const { size, topic, first } of all) {
-      if (size === 0) problems.push(`${awk}: no answer for ${topic}`);
-      if (size > MOST) problems.push(`${awk}: ${size} bytes for ${topic}, more than ${MOST}`);
-      // an answer about something else would be worse than none
-      const right = topic.startsWith("facts ") ? first.startsWith(`\`${topic.slice(6)} `) : topic.includes(".md") ? first === `(${topic})` : topic.startsWith("FAIL") ? new RegExp(`(FAIL|WARN) ${topic.split(" ")[1]}[ \`]`).test(first) : first.includes(topic);
-      if (size > 0 && !right) problems.push(`${awk}: the answer for ${topic} starts with ${first}`);
-    }
+  const answers = await ask(topics);
+  if (answers.length !== topics.length) throw new Error("some topics have no line in the test of the command");
+  for (const { size, topic, first } of answers) {
+    if (size === 0) problems.push(`no answer for ${topic}`);
+    if (size > MOST) problems.push(`${size} bytes for ${topic}, more than ${MOST}`);
+    // an answer about something else would be worse than none
+    const right = topic.startsWith("facts ") ? first.startsWith(`\`${topic.slice(6)} `) : topic.includes(".md") ? first === `(${topic})` : topic.startsWith("FAIL") ? new RegExp(`(FAIL|WARN) ${topic.split(" ")[1]}[ \`]`).test(first) : first.includes(topic);
+    if (size > 0 && !right) problems.push(`the answer for ${topic} starts with ${first}`);
   }
   // the commands that pages and messages show, as they stand there, and what the command does by itself
   for (const words of written.filter(words => !words.includes("WORDS"))) {
-    const { status, text } = await run(awks[0]!, words);
+    const { status, text } = await run(words);
     if (status !== 0 || text === "") problems.push(`scripts/guide.sh ${words.join(" ")} finds nothing`);
     if (text.length > ALL) problems.push(`${text.length} bytes for ${words.join(" ")}`);
   }
-  const all = await run(awks[0]!, []);
+  const all = await run([]);
   if (all.status !== 0 || all.text.length > MOST || !all.text.includes("models.md#fits")) problems.push("without words, the command does not list all tasks within its limit");
   // what does not fit is named in one command, and the short answers behind it still come
-  const many = await run(awks[0]!, ["models.md#fits", "models.md#parts", "models.md#test", "models.md#dimensions", "FeatureError.TooLarge"]);
+  const many = await run(["models.md#fits", "models.md#parts", "models.md#test", "models.md#dimensions", "FeatureError.TooLarge"]);
   if (many.text.length > ALL || !many.text.includes("(models.md#fits)") || !/^There was no room for these, so ask again: .* models\.md#dimensions\b/m.test(many.text)) problems.push(`several long answers at once give: ${many.text.slice(-300)}`);
   // messages as the compiler prints them, with other types, names and numbers than the table has
   for (const [message, advice] of [
@@ -147,7 +195,7 @@ if (import.meta.main) {
     ["rejected unbound_name: w is not bound; did you mean cad.W?", "no such name"], ["rejected unbound_name: println (lid/main.blood)", "eprintln"],
     ["`cad.InspectError` is not handled here — add `cad.InspectError` to this function's `fails { ... }` clause", "after `fails`"], ["`try` wraps exactly one failure into a `Result<T, E>` and this call names 2", "by name"],
     ["trailing brace closure cannot be written unparenthesized in a condition", "parentheses"], ["the operand of `?` is a call that can fail", "leave out the `?`"], ["pin and arm are one because of a press fit or `joins`, and yet they move against each other", "Give both parts the same moves"]] as const) {
-    const { text } = await run(awks[0]!, [message]);
+    const { text } = await run([message]);
     if (!text.includes(advice)) problems.push(`the advice for ${message} is not found: ${text.slice(0, 200)}`);
   }
   // an error that holds its cause, in both ways to write it. Advice for another cause would be wrong
@@ -155,24 +203,22 @@ if (import.meta.main) {
     ["a step gave no shape: cad.FeatureError.Shape { 0: ShapeError.Folded }", "out of order", "any_shell"], ["FeatureError.Shape(.Folded)", "out of order", "any_shell"],
     ["cad.FeatureError.Shape { 0: ShapeError.InsideOut }", "any_shell", "out of order"], ["FeatureError.Shape(InsideOut)", "any_shell", "out of order"], ["FeatureError.Shape", "refused", "any_shell"],
   ] as const) {
-    for (const awk of awks) {
-      const { text } = await run(awk, [message]);
-      if (!text.includes(advice) || text.includes(wrong)) problems.push(`${awk}: the answer for ${message} is about another cause: ${text.slice(0, 300)}`);
-    }
+    const { text } = await run([message]);
+    if (!text.includes(advice) || text.includes(wrong)) problems.push(`the answer for ${message} is about another cause: ${text.slice(0, 300)}`);
   }
   // one word is a task, and neither a piece of a message nor a call that no model needs
   for (const [word, section] of [["tolerance", "cad.Tolerance"], ["supports", "models.md#supports-and-a-brim"], ["brim", "models.md#supports-and-a-brim"]] as const) {
-    const { text } = await run(awks[0]!, [word]);
+    const { text } = await run([word]);
     if (!text.includes(section)) problems.push(`${word} does not lead to ${section}: ${text.slice(0, 300)}`);
   }
-  const page = await run(awks[0]!, ["STEP"]);
+  const page = await run(["STEP"]);
   if (!page.text.startsWith("(step.md)")) problems.push(`the name of a page does not lead to it: ${page.text.slice(0, 200)}`);
-  const none = await run(awks[0]!, ["cad.filet"]);
+  const none = await run(["cad.filet"]);
   if (none.status !== 1 || !none.text.startsWith("Nothing about") || !none.text.includes("cad.fillet")) problems.push(`a name with a mistake does not lead to the right one: ${none.text}`);
 
   if (problems.length > 0) {
     console.error(problems.join("\n"));
     process.exit(1);
   }
-  console.log(`ok: ${links} links lead somewhere, and the guide answers ${topics.length} topics within ${MOST} bytes, with ${awks.join(" and ")}`);
+  console.log(`ok: ${links} links lead somewhere, and the guide answers ${topics.length} topics within ${MOST} bytes, also from a first call beside a design with an error`);
 }

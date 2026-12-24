@@ -15,6 +15,12 @@ impl std.Show for Path {
 impl std.Show for Loop {
     fn show(l: Loop, mut s: str) { s.push("Loop(${l.curves.len()} curves: ${first_few(l.curves)})") }
 }
+impl std.Show for Feature {
+    fn show(f: Feature, mut s: str) { s.push("Feature(${f.number()}: ${f.in_words()})") }
+}
+impl std.Show for FoundSurface {
+    fn show(f: FoundSurface, mut s: str) { s.push("FoundSurface(${f.sureness} ${f.surface}, ${f.facets} facets up to ${f.off} mm off)") }
+}
 impl std.Show for Wire {
     fn show(w: Wire, mut s: str) { s.push("Wire(${w.curves.len()} curves: ${first_few(w.curves)})") }
 }

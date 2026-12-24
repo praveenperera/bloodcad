@@ -56,6 +56,20 @@ test "a ball cut in eight gets all edges rounded" {
     assert sound(flat) && flat.volume() < made.volume()
 }
 
+test "a round under a dome may be wider than the corners of the walls" {
+    let upright = Loop.rounded_rectangle(90.0, 60.0, 12.0)?.drawing()?.on(Plane.named(.Xy, 0.0)?).extrude(50.0)?
+    let block = intersect(upright, sphere(150.0, .{ at: v3(0.0, 0.0, -110.0) })?)?
+    let rim = block.edges_at([v3(0.0, -30.0, 21600.0f64.sqrt() - 110.0)])?
+    // what brepjs takes off the exact shapes. The facets of the round lie up to 0.01 mm deeper on up to 3500 mm2
+    for (radius, taken) in [(6.0f64, 1217.989f64), (10.0, 3469.559), (13.0, 5975.504)] {
+        let made = fillet(block, rim, radius)?
+        assert sound(made) && made.shell_count() == 1
+        let more = block.volume() - made.volume() - taken
+        assert more > 0.0 && more < 0.01 * 3500.0
+    }
+    assert (try fillet(block, rim, 16.0)) is .Err(.TooLarge)
+}
+
 test "a pocket with a curved wall is rounded in its corners" {
     let plate = box(40.0, 40.0, 8.0, .Center(v3(0.0, 0.0, 1.0)))?
     for (r, x, d) in [(10.0f64, 0.0f64, 1.0f64), (5.0, 3.0, 0.5)] {

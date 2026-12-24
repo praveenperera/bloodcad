@@ -11,6 +11,20 @@ test "faces and edges are found, and chosen for a feature" {
     assert cad.shell(part, opened, 1.0)?.volume() < 0.5 * part.volume()
 }
 
+test "the features of a file are listed and picked" {
+    let plate = cad.box(50.0, 20.0, 6.0)?
+    for (x, radius) in [(10.0f64, 1.6f64), (40.0, 2.5)] { plate = cad.drill(plate, .{ at: cad.v3(x, 10.0, 6.0), axis: cad.Z_AXIS.reversed(), radius })? }
+    let bytes = plate.to_stl()?
+    let t = cad.read_stl(bytes)?.to_solid()?.topology()?
+    let lines = [f.in_words() for f in t.features()]
+    let screw = t.find_feature(cad.feature_finder().hole().with_radius(1.6))?
+    let near = t.nearest_feature(cad.feature_finder().hole(), cad.v3(38.0, 12.0, 6.0))?
+    assert lines == ["hole, 3.2 mm, through, 6 mm long, at (10, 10, 6) along -z", "hole, 5 mm, through, 6 mm long, at (40, 10, 6) along -z"]
+    let kept = cad.read_stl(bytes)?.to_solid()?.with_surfaces_found(.Some(0.002))?
+    assert kept.topology()?.faces().all({ f => f.is_exact() }) && !cad.read_stl(bytes)?.to_solid()?.topology()?.faces().all({ f => f.is_exact() })
+    assert screw.number() == 1 && near.number() == 2 && near.kind() is .Hole { radius, .. } && (radius - 2.5).abs() < 1e-6
+}
+
 test "a lid is told to touch, overlap or keep its distance" {
     let base = cad.box(10.0, 10.0, 10.0)?
     for (z, want) in [

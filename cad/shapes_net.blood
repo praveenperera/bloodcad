@@ -1,0 +1,145 @@
+namespace cad
+
+/// A flat piece of a surface that came from a file: one facet, or a whole flat wall
+struct ShapePatch {
+    triangles: Vec<u64>
+    /// The numbers of its corner points, each once
+    points: Vec<u64>
+    normal: V3
+    /// The mean of its corners
+    middle: V3
+    area: f64
+    box: Bounds
+}
+
+/// The line along which two patches meet
+@derive(Copy) struct ShapeBend { a: u64, b: u64, turn: f64, convex: bool, from: V3, to: V3 }
+
+fn ShapeBend.other(b: ShapeBend, patch: u64) -> u64 { if b.a == patch { b.b } else { b.a } }
+/// The end that is farther from `p`
+fn ShapeBend.far_from(b: ShapeBend, p: V3) -> V3 { if b.from.minus(p).len() > b.to.minus(p).len() { b.from } else { b.to } }
+fn ShapeBend.len(b: ShapeBend) -> f64 { b.to.minus(b.from).len() }
+fn ShapeBend.way(b: ShapeBend) -> V3 { b.to.minus(b.from).unit() }
+
+/// The patches of a file and how they meet
+struct ShapeNet {
+    patches: Vec<ShapePatch>
+    bends: Vec<ShapeBend>
+    /// The bends of each patch
+    around: Vec<Vec<u64>>
+    /// The patch of each triangle
+    owner: Vec<u64>
+    /// How far rounding may have moved a point, in mm
+    noise: f64
+    /// Patches that turn by more than this meet at an edge, in radians
+    turn: f64
+    /// Facets of at most this angle are fine enough for a round thing that somebody drew, in radians
+    fine: f64
+}
+
+/// The least angle for an edge, in radians. Sides of a circle with 9 sides still turn less
+const SHAPE_TURN: f64 = 0.72
+/// Facets of a circle with 16 sides and more are fine, in radians
+const SHAPE_FINE: f64 = 0.42
+
+/// `flat` is how far the triangles of one patch may lie from its plane, in mm
+fn Solid.shape_net(s: Solid, noise: f64, flat: f64) -> ShapeNet {
+    // known faces are part of it, since a round one ends at them
+    let (pieces, owner) = s.flat_patches(Vec.filled(s.triangle_count(), Option<f64>.Some(0.0)), flat)
+    let patches: Vec<ShapePatch> = Vec.with_capacity<ShapePatch>(pieces.len())
+    let seen: Vec<u64> = Vec.filled(s.points.len(), pieces.len())
+    for i in 0..pieces.len() {
+        let points: Vec<u64> = []
+        let middle = ORIGIN
+        for t in pieces[i].triangles { for h in (3 * t)..(3 * t + 3) {
+            let v = s.corners[h]
+            if seen[v] == i { continue }
+            seen[v] = i
+            points.push(v)
+            middle = middle.plus(s.points[v])
+        } }
+        let middle = middle.times(1.0 / points.len().to_f64())
+        patches.push(ShapePatch { triangles: pieces[i].triangles.clone(), points, normal: pieces[i].normal, middle, area: pieces[i].area, box: pieces[i].box })
+    }
+    let bends: Vec<ShapeBend> = []
+    let around: Vec<Vec<u64>> = Vec.from_fn<Vec<u64>>(patches.len()) { _ => [] }
+    for h in 0..s.corners.len() {
+        let (a, b) = (owner[h / 3], owner[s.pair[h] / 3])
+        if a >= b { continue }
+        let (from, to) = (s.corner(h), s.corner(after(h)))
+        let known = around[a].find({ i => bends[i].b == b })
+        if known is .Some(i) {
+            // several sides on one line, so the farthest ends count
+            let way = if bends[i].len() > to.minus(from).len() { bends[i].way() } else { to.minus(from).unit() }
+            for p in [from, to] {
+                if p.minus(bends[i].from).dot(way) < 0.0 && p.minus(bends[i].to).dot(way) < 0.0 {
+                    if bends[i].to.minus(bends[i].from).dot(way) > 0.0 { bends[i].from = p } else { bends[i].to = p }
+                } else if p.minus(bends[i].from).dot(way) > 0.0 && p.minus(bends[i].to).dot(way) > 0.0 {
+                    if bends[i].to.minus(bends[i].from).dot(way) > 0.0 { bends[i].to = p } else { bends[i].from = p }
+                }
+            }
+            continue
+        }
+        let turn = angle_between(patches[a].normal, patches[b].normal)
+        // the edge runs around patch `a` with its material on the left
+        let convex = patches[a].normal.cross(patches[b].normal).dot(to.minus(from)) > 0.0
+        around[a].push(bends.len())
+        around[b].push(bends.len())
+        bends.push(ShapeBend { a, b, turn, convex, from, to })
+    }
+    // whoever sets a wide angle says that the file is coarse
+    let wide: f64 = 0.0
+    for x in s.faces.surfaces { if x is .Unknown { degrees, .. } { wide = wide.max((degrees + 0.01) * std.f64.PI / 180.0) } }
+    ShapeNet { patches, bends, around, owner, noise, turn: SHAPE_TURN.max(wide), fine: SHAPE_FINE.max(wide) }
+}
+
+/// How far rounding may have moved each point, in mm
+///
+/// The faces that nobody recorded know it from their file, also when the part has moved since
+fn Solid.rounding(s: Solid) -> f64 {
+    let most: Option<f64> = .None
+    for x in s.faces.surfaces { if x is .Unknown { within, .. } { most = .Some((most ?? 0.0).max(within)) } }
+    most ?? rounding_of(s.points)
+}
+
+/// How far rounding may have moved each point of a file, in mm
+///
+/// A binary STL file has 24 bits for each number, so it depends on how far away the part lies. A text file often has 3 to 6
+/// decimals, and then all numbers are whole multiples of the last one. With more digits only the size of the part counts, as if it lay
+/// at the origin
+fn rounding_of(points: [V3]) -> f64 {
+    let far: f64 = 0.0
+    let (low, high) = (v3(std.f64.INFINITY, std.f64.INFINITY, std.f64.INFINITY), v3(std.f64.NEG_INFINITY, std.f64.NEG_INFINITY, std.f64.NEG_INFINITY))
+    let short = true
+    for p in points {
+        far = far.max(p.x.abs()).max(p.y.abs()).max(p.z.abs())
+        low = v3(low.x.min(p.x), low.y.min(p.y), low.z.min(p.z))
+        high = v3(high.x.max(p.x), high.y.max(p.y), high.z.max(p.z))
+        short = short && is_short(p.x) && is_short(p.y) && is_short(p.z)
+    }
+    let size = high.minus(low)
+    let bits = 1.04e-7 * if short { far } else { far.min(size.x.max(size.y).max(size.z)) }
+    // the rounding of a single number as a share of it
+    let own = if short { 6e-8 } else { 0.0 }
+    let grid: f64 = 1e-2
+    while grid > bits.max(BUILT_OFF) {
+        let fits = points.all({ p => is_on_grid(p.x, grid, own) && is_on_grid(p.y, grid, own) && is_on_grid(p.z, grid, own) })
+        if fits { return (1.15 * grid).max(bits) }
+        grid *= 0.1
+    }
+    bits.max(BUILT_OFF)
+}
+
+/// The points of a built part lie up to this far off their surfaces, in mm, since close ones become one
+const BUILT_OFF: f64 = 0.5 * SPECK
+
+/// Whether a number has 24 bits, or no more digits than the text of one that has
+fn is_short(x: f64) -> bool {
+    if x.to_f32().to_f64() == x { return true }
+    let scaled = x.abs() * std.f64.pow(10.0, 8.0 - std.f64.log10(x.abs()).floor())
+    (scaled - scaled.round()).abs() <= 1e-6
+}
+
+/// Whether a number is a multiple of the grid, when it is off by a share `own` of itself. Small numbers tell most, since any
+/// large one with 24 bits is near a multiple of a fine grid
+fn is_on_grid(x: f64, grid: f64, own: f64) -> bool { (x - (x / grid).round() * grid).abs() <= own * x.abs() + 1e-9 }

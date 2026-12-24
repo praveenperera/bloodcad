@@ -1,0 +1,175 @@
+namespace cad
+
+/// The part as each kind of file holds it: text with three and four decimals, and binary
+fn each_file(s: Solid) -> Vec<Solid> fails { ShapeError, StlError, ImportError } { [text_file(s, 3)?, text_file(s, 4)?, read_back(s)?] }
+
+/// A profile of its own for each solid of an outline
+fn area_in(outline: Loop) -> Profile fails { ShapeError } { Profile.new(outline.clone())? }
+
+fn looks_to(p: Plane, x: f64, y: f64, z: f64) -> bool { p.normal.v.minus(v3(x, y, z)).len() < 1e-3 }
+
+test "the highest face of a tilted block is its top in every file" {
+    let tilt = Affine.turn_x(13.0).then(Affine.turn_y(5.0))
+    let block = box(30.0, 40.0, 20.0)?.moved(tilt)?
+    let want = block.sketch_plane()?
+    for s in each_file(block)? {
+        let on = s.sketch_plane()?
+        assert looks_to(on, want.normal.v.x, want.normal.v.y, want.normal.v.z) && on.origin.minus(want.origin).len() < 2e-3
+        // it stands on the face without a gap, and is cut out without a skin
+        let raised = boss(s, Profile.new(Loop.circle(2.0)?)?, 3.0)?
+        assert raised.bodies().len() == 1 && (raised.volume() - s.volume() - 12.0 * std.f64.PI).abs() < 0.3
+        let cut = pocket(s, Profile.new(Loop.circle(2.0)?)?, 3.0)?
+        assert cut.bodies().len() == 1 && (s.volume() - cut.volume() - 12.0 * std.f64.PI).abs() < 0.3
+    }
+}
+
+test "a flat wall stays flat where it runs smoothly into a free curve" {
+    let p = Path.start(v2(0.0, 0.0))?
+    p.line_to(v2(40.0, 0.0))?
+    p.line_to(v2(40.0, 10.0))?
+    p.line_to(v2(20.0, 10.0))?
+    p.cubic_to(v2(12.0, 10.0), v2(4.0, 9.0), v2(0.0, 5.0))?
+    let outline = p.close()?
+    for (chord, degrees) in [(0.01f64, 6.0f64), (0.001, 2.0), (0.0001, 1.0)] {
+        let part = extrude(area_in(outline)?, 20.0, Tolerance.new(chord, degrees)?)?.moved(Affine.turn_x(90.0))?
+        // the finest facets are too small for a file with few digits
+        let files: Vec<Solid> = if chord < 0.001 { [read_back(part)?] } else { each_file(part)? }
+        for s in files {
+            let on = s.sketch_plane()?
+            assert looks_to(on, 0.0, 0.0, 1.0) && on.origin.minus(v3(30.0, -10.0, 10.0)).len() < 0.6
+        }
+    }
+}
+
+test "a low crown is one curved face, and no place for a sketch" {
+    let p = Path.start(v2(-15.0, 0.0))?
+    p.line_to(v2(15.0, 0.0))?
+    p.line_to(v2(15.0, 10.0))?
+    p.arc_through(v2(0.0, 10.1), v2(-15.0, 10.0))?
+    let s = extrude(Profile.new(p.close()?)?, 20.0, Tolerance.new(0.001, 6.0)?)?.moved(Affine.turn_x(90.0))?
+    for r in each_file(s)? {
+        assert r.topology()?.faces().len() == 6
+        assert (try r.sketch_plane()) is .Err(.NotFlat)
+    }
+}
+
+test "a sketch goes past the step of a counterbore and the holed floor of a tray" {
+    let up = v3(0.5, 0.0, 0.866025404)
+    let bored = drill(cylinder(30.0, 40.0)?.moved(Affine.turn_y(30.0))?, .{
+        at: up.times(40.0).minus(v3(0.866025404 * 22.0, 0.0, -11.0)), axis: Direction.new(up.times(-1.0))?, radius: 1.5, mouth: .Counterbore { radius: 4.0, depth: 5.0 },
+    })?
+    for s in [bored.clone(), read_back(bored)?] { assert near(s.sketch_plane()?.origin.dot(up), 40.0, 1e-4) }
+    let side = Path.start(v2(0.0, 0.0))?
+    side.line_to(v2(20.0, 0.0))?
+    side.line_to(v2(20.0, 9.0))?
+    side.arc_through(v2(19.0, 10.0), v2(18.0, 9.0))?
+    side.line_to(v2(18.0, 2.0))?
+    side.line_to(v2(0.0, 2.0))?
+    let outline = side.close()?
+    // with an odd number of facets the topmost one lies level
+    for degrees in [6.0f64, 8.0, 9.5, 13.0] {
+        let tray = drill(revolve(area_in(outline)?, 360.0, Tolerance.new(0.02, degrees)?)?, .{ at: v3(0.0, 0.0, 2.0), axis: Z_AXIS.reversed(), radius: 3.0 })?
+        for s in [tray.clone(), read_back(tray)?] { assert looks_to(s.sketch_plane()?, 0.0, 0.0, -1.0) }
+    }
+}
+
+test "a level lid between rounds stays flat" {
+    // a button with a round rim, and a ring whose round top is cut off
+    let button = Path.start(v2(0.0, 0.0))?
+    button.line_to(v2(10.0, 0.0))?
+    button.line_to(v2(10.0, 5.0))?
+    button.arc_through(v2(7.0 + 3.0 * 0.7071067811865476, 5.0 + 3.0 * 0.7071067811865476), v2(7.0, 8.0))?
+    button.line_to(v2(0.0, 8.0))?
+    let ring = Path.start(v2(10.0, 0.0))?
+    ring.line_to(v2(20.0, 0.0))?
+    ring.arc_through(v2(20.0 - 0.6698729810778059, 2.5), v2(17.5, 4.330127018922193))?
+    ring.line_to(v2(12.5, 4.330127018922193))?
+    ring.arc_through(v2(10.669872981077806, 2.5), v2(10.0, 0.0))?
+    for (outline, z) in [((move button).close()?, 8.0f64), ((move ring).close()?, 4.330127018922193)] { for degrees in [5.0f64, 8.0, 11.0] {
+        let on = read_back(revolve(area_in(outline)?, 360.0, Tolerance.new(0.02, degrees)?)?)?.sketch_plane()?
+        assert looks_to(on, 0.0, 0.0, 1.0) && near(on.origin.z, z, 1e-4)
+    } }
+}
+
+test "the steps of a coarse arc are no cones" {
+    let side = Path.start(v2(25.0, 0.0))?
+    side.line_to(v2(30.0, 0.0))?
+    side.arc_through(v2(33.0, 15.0), v2(30.0, 30.0))?
+    side.line_to(v2(25.0, 30.0))?
+    let outline = side.close()?
+    for degrees in [5.0f64, 8.0, 12.0] {
+        let ring = revolve(area_in(outline)?, 360.0, Tolerance.new(0.5, degrees)?)?
+        let grooves = [box(14.0, 1.6, 19.0, .Center(v3(33.0, 0.0, 15.0)))?.moved(Affine.turn_z(10.0 * i.to_f64()))? for i in 0..36u64]
+        let found = read_back(cut_all(ring, grooves)?)?.topology()?.features()
+        assert !found.any({ f => f.kind() is .Cone { .. } })
+    }
+}
+
+test "an ellipse has no round ends" {
+    for ratio in [1.1f64, 1.3, 2.0] { for (chord, degrees) in [(0.05f64, 10.0f64), (0.01, 6.0), (0.002, 4.0)] {
+        for s in each_file(extrude(Profile.new(Loop.ellipse(8.0 * ratio, 8.0)?)?, 7.0, Tolerance.new(chord, degrees)?)?)? {
+            assert !s.find_surfaces()?.any({ f => f.sureness == Sureness.Sure })
+        }
+    } }
+}
+
+test "arcs that end in a flat wall or in a tighter arc stay round" {
+    let slot = Profile.new(Loop.rounded_rectangle(30.0, 10.0, 5.0)?)?
+    let p = Path.start(v2(0.0, -8.0))?
+    p.arc_through(v2(8.0, 0.0), v2(0.0, 8.0))?
+    p.arc_through(v2(-3.0, 7.0), v2(-5.0, 5.0))?
+    let odd = Profile.new(p.close()?)?
+    for (chord, degrees) in [(0.05f64, 10.0f64), (0.01, 6.0), (0.002, 4.0)] {
+        for (size, profile) in [(5.0f64, slot.clone()), (8.0, odd.clone())] { for s in each_file(extrude(profile, 7.0, Tolerance.new(chord, degrees)?)?)? {
+            let radii = [if f.surface is .Cylinder { radius, .. } { radius } else { 0.0 } for f in s.find_surfaces()?]
+            assert radii.len() == 2 && radii.any({ r => near(r, size, 2e-3) })
+        } }
+    }
+}
+
+test "a wide bore narrows to the hole and not to its far mouth" {
+    let s = drill(box(40.0, 40.0, 10.0)?, .{ at: v3(20.05, 20.0, 0.0), axis: Z_AXIS, radius: 2.0, mouth: .Countersink { radius: 6.0, degrees: 90.0 } })?
+    s = drill(s, .{ at: v3(20.0, 20.0, 10.0), axis: Z_AXIS.reversed(), radius: 5.5, depth: .Some(3.0) })?
+    for part in [s.clone(), read_back(s)?] {
+        let bore = part.topology()?.find_feature(feature_finder().hole().with_radius(5.5))?
+        assert bore.kind() is .Hole { floor: .Narrower { radius, .. }, .. } && near(radius, 2.0, 1e-3)
+    }
+}
+
+test "an egg that is nearly a ball holds no ball" {
+    for tall in [1.02f64, 1.1] {
+        let egg = read_back(sphere(10.0, .{ tolerance: Tolerance.new(0.01, 6.0)? })?.moved(Affine.scale(1.0, 1.0, tall))?)?
+        assert egg.find_surfaces()?.is_empty() && egg.topology()?.faces().len() == 1
+    }
+}
+
+test "coarse holes in a turned plate are whole in files with few digits" {
+    let s = box(83.0, 61.0, 12.0)?
+    let tolerance = Tolerance.new(0.1, 20.0)?
+    for (x, y, radius) in [(20.0f64, 20.0f64, 3.3f64), (50.0, 40.0, 4.7), (70.0, 15.0, 2.1)] { s = drill(s, .{ at: v3(x, y, 12.0), axis: Z_AXIS.reversed(), radius, tolerance })? }
+    for r in each_file(s.moved(Affine.turn_z(41.0).then(Affine.turn_x(31.0)))?)? {
+        let t = r.topology()?
+        assert t.faces().len() == 9 && t.features().len() == 3
+        for radius in [3.3f64, 4.7, 2.1] { assert t.find_feature(feature_finder().hole().with_radius(radius).through())?.kind().goes_through() == .Some(true) }
+    }
+}
+
+test "a crumb inside a hole is no place for a sketch" {
+    let turn = Affine.turn(25.0, Axis { direction: Direction.new(v3(1.0, 0.3, 0.0))? })
+    for seed in [0u64, 31] {
+        let r = Rolls { state: seed * 7919 + 17 }
+        let (plate, _) = random_plate(mut r, Tolerance.new(std.f64.pow(10.0, r.between(-2.7, -1.3)), r.between(4.0, 12.0))?)?
+        let on = plate.moved(turn)?.sketch_plane()?
+        // the ends and sides of the plate stand higher than its top then
+        assert [X_AXIS.v, Y_AXIS.v].any({ a => turn.point(a).dot(on.normal.v).abs() > 0.999999 })
+    }
+}
+
+test "a strip that rounding tilts beside a slanted hole is no place for a sketch" {
+    let way = Direction.new(v3(0.258819, 0.13, 0.965926))?
+    let part = cut(box(40.0, 30.0, 20.0)?, cylinder(3.0, 100.0, .{ at: v3(30.0, 15.0, 0.0).minus(way.v.times(20.0)), axis: way })?)?
+    for degrees in [-11.0f64, 11.0, 12.0, 16.0, 18.0, 20.0, 21.0] {
+        let turn = Affine.turn_y(degrees)
+        for r in each_file(part.moved(turn)?)? { assert r.sketch_plane()?.normal.v.dot(turn.point(Z_AXIS.v)) > 0.999999 }
+    }
+}

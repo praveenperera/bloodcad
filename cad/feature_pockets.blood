@@ -1,0 +1,96 @@
+namespace cad
+
+/// Whether a wall runs along a direction
+fn Surface.is_upright(s: Surface, up: V3) -> bool {
+    match s {
+        .Flat { outward, .. } => outward.v.dot(up).abs() < 0.01
+        .Cylinder { axis, .. } => axis.direction.v.dot(up).abs() > 0.9999
+        _ => false
+    }
+}
+
+fn FeatureSearch.add_pockets(mut s: FeatureSearch, t: Topology) {
+    for loop_of in t.loops() {
+        let f = loop_of.face
+        let .Flat { outward, .. } = t.faces[f].surface else { continue }
+        let twice = ORIGIN
+        let p = loop_of.points
+        for i in 0..p.len() { twice = twice.plus(p[i].minus(p[0]).cross(p[(i + 1) % p.len()].minus(p[0]))) }
+        // the walk around the outside goes the other way
+        if twice.dot(outward.v) >= 0.0 { continue }
+        let (sum, walls): (f64, Vec<u64>) = (0.0, [])
+        let upright = true
+        for r in s.rims.of[f] {
+            if !loop_of.edges.contains(r.edge) { continue }
+            sum += if r.convex { t.edges[r.edge].length } else { -t.edges[r.edge].length }
+            if t.faces[r.other].surface.is_upright(outward.v) {
+                walls.push(r.other)
+                continue
+            }
+            // a rounded or cut edge lies between the face and the wall
+            if !s.is_softened(r.other) { upright = false }
+            for next in s.rims.of[r.other] { if next.other != f && t.faces[next.other].surface.is_upright(outward.v) { walls.push(next.other) } }
+        }
+        let walls = sorted_once(move walls)
+        if !upright || walls.is_empty() || walls.any({ w => s.is_opening(w) }) { continue }
+        let .Some((shape, middle)) = t.outline_shape(walls, outward) else { continue }
+        let line = Axis { through: middle, direction: outward }
+        let ends = s.straight_ends(t, walls, line)
+        let post = sum < 0.0
+        // it starts at the face around it, and ends behind the rounds at the far end of the walls
+        let start = p[0].minus(line.through).dot(outward.v)
+        let all = walls.clone()
+        for w in walls { for r in s.rims.of[w] { if s.is_softened(r.other) { all.push(r.other) } } }
+        let (low, high) = t.reach_along(all, line)
+        let depth = if post { high - start } else { start - low }
+        let at = line.through.plus(outward.v.times(start))
+        let axis = if post { outward } else if ends.through { ends.axis } else { outward.reversed() }
+        let at = if !post && ends.through && ends.axis.v.dot(outward.v) > 0.0 { at.minus(outward.v.times(depth)) } else { at }
+        let kind: FeatureKind = if post { .Post { shape, height: depth } } else { .Pocket { shape, depth, through: ends.through } }
+        s.add(FeatureFind { kind, at, axis: .Some(axis), faces: walls })
+    }
+}
+
+/// Whether a face rounds an edge or cuts it off
+fn FeatureSearch.is_softened(s: FeatureSearch, f: u64) -> bool {
+    s.owner[f] is .Some(k) && s.finds[k].kind is .Round { .. } | .Chamfer { .. }
+}
+
+/// Whether a face is a wall of a hole, slot, boss, pocket or post that was found before
+fn FeatureSearch.is_opening(s: FeatureSearch, f: u64) -> bool {
+    let .Some(k) = s.owner[f] else { return false }
+    match s.finds[k].kind {
+        .Hole { .. } | .Slot { .. } | .Boss { .. } | .Pocket { .. } | .Post { .. } => true
+        _ => false
+    }
+}
+
+/// The outline that upright walls make, and the middle of it. `None` when no wall is flat
+fn Topology.outline_shape(t: Topology, walls: [u64], up: Direction) -> Option<(OutlineShape, V3)> {
+    // the direction along the wall and its length
+    let flats: Vec<(V3, f64, V3)> = []
+    for w in walls {
+        let .Flat { outward, .. } = t.faces[w].surface else { continue }
+        let way = up.v.cross(outward.v).unit()
+        let (low, high) = t.reach_along([w], Axis { through: ORIGIN, direction: Direction { v: way } })
+        flats.push((way, high - low, outward.v))
+    }
+    if flats.is_empty() { return .None }
+    let long = flats[0]
+    for f in flats { if f.1 > long.1 * 1.0001 { long = f } }
+    let (u, v) = (Direction { v: long.0 }, Direction { v: up.v.cross(long.0).unit() })
+    let (x, y) = (t.reach_along(walls, Axis { through: ORIGIN, direction: u }), t.reach_along(walls, Axis { through: ORIGIN, direction: v }))
+    let middle = u.v.times((x.0 + x.1) / 2.0).plus(v.v.times((y.0 + y.1) / 2.0))
+    let (length, width) = ((x.1 - x.0).max(y.1 - y.0), (x.1 - x.0).min(y.1 - y.0))
+    let sides = flats.len()
+    if sides == 4 && flats.all({ f => f.0.dot(u.v).abs() > 0.9999 || f.0.dot(u.v).abs() < 0.01 }) { return .Some((.Rectangle { width, length }, middle)) }
+    if sides >= 3 && sides != 4 && sides == walls.len() && flats.all({ f => (f.1 - long.1).abs() < 0.01 + 0.01 * long.1 }) {
+        // the middle of the box is off for an odd number of sides
+        let sum = ORIGIN
+        for w in walls { sum = sum.plus(t.faces[w].center.times(1.0 / sides.to_f64())) }
+        let center = sum.minus(up.v.times(sum.dot(up.v)))
+        let gaps = [t.faces[w].center.minus(center).dot(t.faces[w].mean.unit()).abs() for w in walls]
+        if gaps.all({ g => (g - gaps[0]).abs() < 0.005 + 0.01 * gaps[0] }) { return .Some((.Regular { sides, across: 2.0 * gaps[0] }, center)) }
+    }
+    .Some((.Other { sides, width, length }, middle))
+}

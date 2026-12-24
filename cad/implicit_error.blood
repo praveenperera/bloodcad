@@ -4,7 +4,8 @@ namespace cad
 @derive(Copy, Eq, std.Show) pub enum ImplicitError {
     /// The kernel refused a Boolean between a solid and one from a grid
     Shape(ShapeError)
-    /// The exact way that goes first refused for a reason that a grid does not change
+    /// The exact way that goes first refused for a reason that a grid does not change, or a face that a blend should leave
+    /// free is not flat
     Feature(FeatureError)
     /// Two solids whose surfaces do not meet, so there is no seam to blend
     Apart
@@ -19,7 +20,8 @@ namespace cad
     /// A cell below 0.01 mm, no cells, no empty cell around the shape, or cells above a quarter of the radius
     /// of a blend or above half of the thickness of a wall
     BadSampling
-    /// A grid of more than `MOST_SAMPLES`
+    /// A grid of more than `MOST_SAMPLES`. For a blend that is the number of places near the seam, and the box around it
+    /// has a limit of its own
     TooManySamples
     /// A shape without end, such as a lattice or a half space. Give it bounds or intersect it with a part
     Unbounded

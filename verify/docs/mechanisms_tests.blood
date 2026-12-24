@@ -269,6 +269,25 @@ fn straight_worm() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
     cad.intersect(cad.union(core, ridge)?, cad.box(40.0, 40.0, length, .Center(cad.v3(0.0, 0.0, length / 2.0)))?)?
 }
 
+/// The worm above with a wheel of 24 teeth, and 0.1 mm between them
+fn straight_drive() -> cad.GearDrive fails { cad.GearError, cad.ShapeError, cad.FeatureError, cad.MotionError } {
+    let drive = cad.worm_drive(.{
+        wheel_teeth: 24, module_size: 2.0, plane: .Transverse, worm_diameter: 20.0, worm_length: 30.0, wheel_thickness: 10.0,
+        flank_thinning: 0.1,
+    })?.drive
+    drive.second = straight_worm()?
+    drive.check(0.1)?
+    drive
+}
+
+test "a worm with straight sides turns its wheel" {
+    let drive = straight_drive()?
+    // half of a tooth off, its thread runs into the teeth
+    drive.second = drive.second.moved(cad.Affine.turn_z(180.0))?
+    let turned: Option<()> = try drive.check(0.05)
+    assert turned.is_none()
+}
+
 test "a worm with straight sides" {
     let worm = straight_worm()?
     let b = worm.bounds()

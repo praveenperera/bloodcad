@@ -45,9 +45,9 @@ code is first-layer relief and splitting large parts; `cad` knows nothing about 
 `kit/pictures.blood` renders pictures with `view`.
 `kit/hint.blood` names the command of the guide after a check that did not pass.
 
-`scripts/guide.awk` prints the part of these documents, or the calls of the sources, that somebody asks for. The documents are its only
+`guide/` prints the part of these documents, or the calls of the sources, that somebody asks for. The documents are its only
 source, so advice about an error goes into [errors.md](errors.md), and a fault of the compiler into [blood.md](blood.md). It prints at most 6,000
-bytes. `verify/guide.ts` looks up every heading, public name and error, checks all links, and limits the pages that an agent reads
+bytes. `scripts/guide.sh` builds it from a copy outside of the workspace, so that it still answers while a design has errors. `verify/guide.ts` looks up every heading, public name and error, checks all links, and limits the pages that an agent reads
 first. When a section gets too long to print, give its parts headings.
 
 Printer-dependent numbers have one owner, `kit/printer.blood`: the bed size, fit gaps, and allowances.
@@ -292,8 +292,12 @@ the next Boolean drops the line. `Surface.is_flush_with` compares two surfaces.
 
 **Files know no faces.** `Mesh.to_solid` puts neighbors that meet at 15 degrees
 or less into one face, and `Solid.with_faces_by_angle` does so for another
-angle. Only flat faces get a surface, and the others are `Unknown`. `Solid.topology` fits
-round faces to those, and takes the known surfaces of all others.
+angle. Only flat faces get a surface, and the others are `Unknown`. `Solid.topology` looks for
+cylinders, cones, balls and rings in those, and takes the known surfaces of all others. `cad/shapes*.blood` does the search.
+It starts from a few neighboring facets, follows the surface through them as far as the corners lie on it, and claims it
+only when enough facets prove it. The slack is the rounding of the file, which `rounding_of` reads from its numbers when the
+mesh becomes a solid. It is at least half a `SPECK`, since the points of a built part lie that far off their surfaces. Each `Unknown` face keeps it as `within`, so moving the part changes nothing. A flat face that can be a
+facet of a coarse circle is `Unknown` too, with `flat` set, and `skin_at` runs the search for it.
 
 **In a new operation**, pass the numbers with the triangles:
 `Solid.from_triangles(points, corners, .Some(Faces { of, surfaces }))`. `Soup`

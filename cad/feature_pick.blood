@@ -92,7 +92,7 @@ fn Solid.is_seam(s: Solid, h: u64) -> bool {
     // no need to look for the nearest place on the curve
     if one == other && s.faces.surfaces[one.index] is .Turned { .. } { return true }
     let middle = midway(from, s.corner(after(h)))
-    if s.faces.surfaces[one.index].outward_beside(middle) is .Some(a) && s.faces.surfaces[other.index].outward_beside(middle) is .Some(b) {
+    if s.outward_at(h, middle) is .Some(a) && s.outward_at(s.pair[h], middle) is .Some(b) {
         return one == other || a.cross(b).len() < FLAT_EDGE && a.dot(b) > 0.0
     }
     let way = s.along(h)

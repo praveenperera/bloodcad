@@ -88,6 +88,10 @@ crotch, where a ball of that size would cut back into its own fillet. On a 24 mm
 an 18 mm arm leaning 45 degrees, 5 mm fits and 7 mm does not. In a still narrower crotch,
 a large fillet can fail with `TooLarge` although the ball fits, and a smaller one works.
 
+On an inner edge between two solids that you joined yourself, [blend](fields.md#smooth-joins)
+may still work where the fillet is `TooLarge`. Call it with the two solids instead of
+`union`. It does not help on outer edges, or on edges within a single solid.
+
 ## Walls
 
 - `shell` leaves a wall inside the surface and opens the chosen faces. `hollow`
@@ -632,5 +636,5 @@ fn pipe_tee() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 }
 ```
 
-`verify/` compares 66 of these cases with brepjs. `stress/features_tests.blood` runs them
+`verify/` compares 67 of these cases with brepjs. `stress/features_tests.blood` runs them
 on parts from 1 to 400 mm with walls down to 0.4 mm and reads every result with `check`.

@@ -1,0 +1,140 @@
+namespace guide
+
+const FACTS: str = "# Facts
+
+## How to write a line
+
+| Line | It says | Example |
+| --- | --- | --- |
+| `hole d D at X Y`, `post d D at X Y` | A round hole | `hole d 4 at 0 0` |
+| `out` | This end is open |
+"
+const ERRORS: str = "# Errors
+
+| Message | What to do |
+| --- | --- |
+| `Folded` | The sections are out of order |
+| `InsideOut` from `shell` | Call `any_shell` |
+| `FeatureError.X` | Any other one |
+| `FAIL gap` | Move the parts, see [models.md](models.md#parts) |
+| `expected 4 arguments, got 5` | One is too many |
+| `no method .push on [...; 1]` | Use a `Vec` |
+"
+const MODELS: str = "# Models
+
+## Parts
+
+A `Peg` goes into a hole. See [here](#sizes) and [the box](docs/box.md).
+
+```sh
+# this is no heading
+```
+
+### Sizes
+
+They have ranges.
+"
+const TOPICS: str = "# Tasks
+
+| Task | Page |
+| --- | --- |
+| Pegs and holes | [models.md](models.md#sizes) |
+"
+const SOURCE: str = "namespace cad
+
+/// Makes a peg. It is round
+///
+/// Fails when it is thin
+pub fn peg(size: f64, options: PegOptions = PegOptions { }) -> Solid
+    fails { ShapeError }
+    needs { Tasks } {
+    let hidden = 1
+}
+
+@derive(Copy) pub struct PegOptions {
+    /// Where it stands. By default at the origin
+    at: V3 = ORIGIN, pub turns: f64 = 1.0
+    // for the reader of the source {
+}
+/// Where a peg is
+pub struct PegState { priv secret: u64, pub is_in: bool }
+/// What can go wrong
+@derive(Eq)
+pub enum ShapeError {
+    /// The sections cross
+    Folded
+    InsideOut
+}
+fn hidden() { }
+"
+
+/// A BloodCAD with only a few pages, and what the lookup prints about some topics
+fn asked(topics: [str]) -> (u8, str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } fails { std.sys.IoError, std.Malformed } {
+    for folder in ["docs", "cad", "check", "files", "kit", "print", "view"] { std.sys.Fs.make_dir_all("lib/$folder")? }
+    for (name, text) in [("README.md", "# BloodCAD\n"), ("docs/facts.md", FACTS), ("docs/errors.md", ERRORS), ("docs/models.md", MODELS), ("docs/topics.md", TOPICS), ("cad/peg.blood", SOURCE), ("cad/peg_tests.blood", "pub fn only_in_a_test() { }\n")] {
+        std.sys.write_text("lib/$name", text)?
+    }
+    std.sys.Stdio.CaptureControl.clear_stdout()
+    let status = run("lib", "guide", topics)?
+    (status, std.sys.Stdio.CaptureControl.stdout_text()?)
+}
+
+test "a call comes with its signature, its options and the sections about it" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let (status, text) = asked(["cad.peg"])?
+        assert status == 0
+        assert text == "cad.peg(size: f64, options: PegOptions = PegOptions { }) -> Solid fails { ShapeError } needs { Tasks }
+  Makes a peg. It is round
+  Fails when it is thin
+cad.PegOptions struct
+  at: V3 = ORIGIN  // Where it stands. By default at the origin
+  turns: f64 = 1.0  // Where it stands. By default at the origin
+"
+        // without its package, and as a call
+        assert asked(["peg(3.0)"])?.1 == text
+        assert asked(["PegOptions"])?.1.starts_with("cad.PegOptions struct\n")
+        assert asked(["PegState"])?.1 == "cad.PegState struct\n  Where a peg is\n  is_in: bool\n"
+        for private in ["cad.hidden", "cad.only_in_a_test"] { assert asked([private.clone()])?.0 == 1 }
+    }
+}
+
+test "a section has its links as topics, and all sections below it" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let whole = "(models.md#parts)\n## Parts\n\nA `Peg` goes into a hole. See here (models.md#sizes) and the box (box.md).\n\n```sh\n# this is no heading\n```\n\n### Sizes\n\nThey have ranges.\n"
+        for name in ["models.md#parts", "docs/models.md#parts", "../docs/models.md#parts"] { assert asked([name.clone()])? == (0, whole.clone()) }
+        assert asked(["models.md#nope"])?.1 == "There is no such section in models.md.\nIts sections:\n  guide models.md#parts   Parts\n"
+        // the words of the task list lead there, though neither the section nor its title has them
+        assert asked(["peg", "ranges"])?.1.contains("models.md#sizes")
+    }
+}
+
+test "a message leads to its own advice" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        assert asked(["a step gave no shape: cad.FeatureError.Shape { 0: ShapeError.Folded }"])?.1.contains("cad.ShapeError.Folded: The sections cross\n`Folded`\n  The sections are out of order\n")
+        let cause = asked(["FeatureError.Shape(.InsideOut)"])?.1
+        assert cause.contains("any_shell") && !cause.contains("out of order")
+        assert asked(["FAIL", "gap lid, box: 0.1 mm"])? == (0, "`FAIL gap`\n  Move the parts, see models.md#parts\n")
+        assert asked(["expected 2 arguments, got 13: match the signature"])? == (0, "`expected 4 arguments, got 5`\n  One is too many\n")
+        assert asked(["no method `.push` on `[f64; 7]`"])?.1.contains("Use a `Vec`")
+        assert asked(["facts", "post"])?.1.starts_with("`hole d D at X Y`, `post d D at X Y`\n  A round hole\n  For example: `hole d 4 at 0 0`\n")
+    }
+}
+
+test "a topic without an answer gives the nearest ones and status 1" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        assert asked(["cad.PegOption"])? == (1, "Nothing about \"cad.PegOption\". The nearest:\n  guide cad.PegOptions   \n")
+        assert asked(["cad.PegOption", "models.md#sizes"])?.0 == 1
+        assert asked([])?.1.contains("| Pegs and holes | models.md#sizes |")
+    }
+}
+
+test "an answer that is too long ends with a whole line, and what has no room is named" {
+    let line = "é".repeat(50)
+    let cut = shortened("$line\n".repeat(100))
+    assert cut.len() <= MOST && cut.starts_with("$line\n") && cut.ends_with("$line\n... the rest is left out, so ask for less at once\n")
+
+    let sections: Vec<Section> = [Section { page: "a.md", level: 1, title: "A", name: "a.md", text: "x".repeat(5700) }, Section { page: "b.md", level: 1, title: "B", name: "b.md", text: "short\n" }]
+    let g = Guide.of("guide", Pages { sections, tasks: Map.new(), rows: [], facts: [] }, [])
+    let (text, _) = g.answers(["a.md", "a.md", "a.md", "b.md"])
+    assert text.len() <= ALL && text.contains("(b.md)\nshort\n") && text.ends_with("There was no room for these, so ask again: guide a.md\n")
+}

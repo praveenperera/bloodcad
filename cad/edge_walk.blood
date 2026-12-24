@@ -15,6 +15,15 @@ fn Solid.bulge(s: Solid, h: u64) -> f64 {
     s.normal(h / 3).unit().cross(s.normal(s.pair[h] / 3).unit()).dot(s.along(h))
 }
 
+/// The direction out of the material beside a point on side `h`, on the surface of the face to its left
+fn Solid.outward_at(s: Solid, h: u64, p: V3) -> Option<V3> {
+    let surface = s.faces.surfaces[s.faces.of[h / 3].index]
+    if !(surface is .Unknown { flat, .. } && flat) { return surface.outward_beside(p) }
+    // a sliver has no direction
+    let (height, normal) = height_and_normal(s.corner(3 * (h / 3)), s.corner(3 * (h / 3) + 1), s.corner(3 * (h / 3) + 2))
+    if height > SPECK { .Some(normal) } else { .None }
+}
+
 /// The turn from one surface to the other at side `h`, as a sine with the sign of `bulge`
 ///
 /// Where a flat angle hides between the facets of two round faces, only their surfaces tell. `None` when one
@@ -24,8 +33,8 @@ fn Solid.true_bulge(s: Solid, h: u64) -> Option<f64> {
     // most sides lie inside of one face
     if one == other { return .None }
     let middle = midway(s.corner(h), s.corner(after(h)))
-    let .Some(a) = s.faces.surfaces[one.index].outward_beside(middle) else { return .None }
-    let .Some(b) = s.faces.surfaces[other.index].outward_beside(middle) else { return .None }
+    let .Some(a) = s.outward_at(h, middle) else { return .None }
+    let .Some(b) = s.outward_at(s.pair[h], middle) else { return .None }
     if a.dot(b) <= 0.0 { return .None }
     // a tiny side may run across the edge, so it only gives the sign
     let turn = a.cross(b)

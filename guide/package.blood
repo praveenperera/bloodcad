@@ -1,0 +1,8 @@
+/// `guide`: prints only what was asked, from the pages in docs/ and the comments in the sources. It needs no other package,
+/// so it builds in a moment and works while a design has errors
+Package {
+    name: "guide"
+    version: "0.1.0"
+    entry: "guide.main"
+    caps: [.Fs, .Stdio, .Env]
+}
