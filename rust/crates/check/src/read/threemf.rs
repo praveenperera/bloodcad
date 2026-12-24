@@ -108,6 +108,14 @@ pub enum ThreeMfError {
         /// The place in it, from 0
         place: u32,
     },
+    /// A triangle names a place in a list of materials, and neither it nor its object says in which one
+    #[error(
+        "a triangle of the 3MF file names the material {0}, and neither it nor its object names a list"
+    )]
+    NoList(u32),
+    /// The corners of a triangle name different materials, which only other lists than those of base materials allow
+    #[error("the corners of a triangle of the 3MF file do not all name one material")]
+    Mixed,
     /// Nothing to measure
     #[error("the 3MF file places no mesh")]
     NoMesh,
@@ -159,7 +167,17 @@ type MaterialNumber = [u32; 2];
 struct Mark {
     /// The brush strokes of OrcaSlicer, as the file has them
     paint: Option<Rc<str>>,
-    material: Option<MaterialNumber>,
+    material: Option<OwnMaterial>,
+}
+
+/// The material that a triangle names for itself
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum OwnMaterial {
+    Listed(MaterialNumber),
+    /// A place in the list that its object names
+    InTheListOfTheObject(u32),
+    /// Its corners name different ones, or only the second or third one names any
+    Mixed,
 }
 
 /// An object that is placed, by the file of the archive that it is in and its number there
@@ -236,7 +254,7 @@ impl Loaded {
             out: Vec::new(),
         };
         for (number, item) in self.items.iter().enumerate() {
-            placer.place(item, Place::AS_IT_IS, item.id, number, None, 0)?;
+            placer.place(item, Place::AS_IT_IS, item.id, number, 0)?;
         }
         if placer.out.is_empty() {
             Err(ThreeMfError::NoMesh)
@@ -267,6 +285,7 @@ struct Archive<'a> {
     names: FxHashMap<String, usize>,
     left: u64,
     most: u64,
+    nesting: usize,
 }
 
 impl<'a> Archive<'a> {
@@ -283,6 +302,7 @@ impl<'a> Archive<'a> {
             names,
             left: limits.bytes,
             most: limits.bytes,
+            nesting: limits.nesting,
         })
     }
 
@@ -296,7 +316,7 @@ impl<'a> Archive<'a> {
         let mut out = Vec::new();
         // the size that the archive tells is a claim, so only what comes out counts
         entry
-            .take(self.left + 1)
+            .take(self.left.saturating_add(1))
             .read_to_end(&mut out)
             .map_err(|_| damaged())?;
         self.left = self
@@ -309,7 +329,7 @@ impl<'a> Archive<'a> {
     /// The path of the main model, which the list of relationships names
     fn start(&mut self) -> Result<Rc<str>> {
         if let Some(text) = self.file("_rels/.rels")? {
-            let mut tags = Tags::new(&text, 256);
+            let mut tags = Tags::new(&text, self.nesting);
             while let Some(tag) = tags.next()? {
                 if let Tag::Open(element) = tag
                     && text_of(&element, "Type")?.is_some_and(|t| t.ends_with("/3dmodel"))
@@ -528,7 +548,7 @@ fn triangle(
     strokes: &mut FxHashSet<Rc<str>>,
 ) -> Result<([u32; 3], Option<Mark>)> {
     let mut out = [None; 3];
-    let (mut paint, mut list, mut place) = (None, None, None);
+    let (mut paint, mut list, mut place, mut others) = (None, None, None, [None; 2]);
     for attribute in attributes(element) {
         let attribute = attribute?;
         let value = value_of(&attribute)?;
@@ -538,6 +558,8 @@ fn triangle(
             "v3" => out[2] = Some(whole(&value)?),
             "pid" => list = Some(whole(&value)?),
             "p1" => place = Some(whole(&value)?),
+            "p2" => others[0] = Some(whole(&value)?),
+            "p3" => others[1] = Some(whole(&value)?),
             "paint_color" if !value.is_empty() => {
                 paint = Some(strokes.get(&*value).cloned().unwrap_or_else(|| {
                     let new: Rc<str> = value.into();
@@ -548,7 +570,15 @@ fn triangle(
             _ => {}
         }
     }
-    let material = list.map(|l| [l, place.unwrap_or(0)]);
+    let is_mixed = others
+        .iter()
+        .any(|other| other.is_some() && *other != place);
+    let material = match (list, place) {
+        _ if is_mixed => Some(OwnMaterial::Mixed),
+        (Some(list), place) => Some(OwnMaterial::Listed([list, place.unwrap_or(0)])),
+        (None, Some(place)) => Some(OwnMaterial::InTheListOfTheObject(place)),
+        (None, None) => None,
+    };
     let mark = (paint.is_some() || material.is_some()).then_some(Mark { paint, material });
     Ok((all_of(element, out, ["v1", "v2", "v3"])?, mark))
 }
@@ -609,7 +639,6 @@ impl<'a> Placer<'a> {
         around: Place,
         top: u32,
         item: usize,
-        outer: Option<&str>,
         depth: usize,
     ) -> Result<()> {
         self.visits += 1;
@@ -625,13 +654,8 @@ impl<'a> Placer<'a> {
             .ok_or(ThreeMfError::NoObject(r.id))?;
         let at = r.place.then(around);
         let whole = self.settings.name(top);
-        let group = outer.unwrap_or(if object.name.is_empty() {
-            whole
-        } else {
-            &object.name
-        });
         for inner in &object.inside {
-            self.place(inner, at, top, item, Some(group), depth + 1)?;
+            self.place(inner, at, top, item, depth + 1)?;
         }
         let is_material = object.kind == SOLID && self.settings.is_normal(top, r.id);
         if object.faces.is_empty() || self.which == Which::Material && !is_material {

@@ -78,6 +78,8 @@ codes! {
     VerifiedDesign "verified_design"
     /// A `Result` that nobody looks at
     IgnoredFailure "ignored_failure"
+    /// A name for something that can have failed, and that nothing reads
+    UnreadFailure "unread_failure"
     /// A value that nobody uses
     UnusedValue "unused_value"
     /// A block that has to end in a value
@@ -128,6 +130,8 @@ codes! {
     ListTooLong "list_too_long"
     /// A text with more characters than a run may make
     TextTooLong "text_too_long"
+    /// More memory than a run may take
+    TooMuchMemory "too_much_memory"
     /// A step of the geometry that failed. The report has its own code
     Geometry "geometry"
     // of the command

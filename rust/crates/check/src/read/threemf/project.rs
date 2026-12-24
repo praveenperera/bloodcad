@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use super::{Limits, Loaded, MaterialNumber, Placed, Result, ThreeMfError, Which};
+use super::{Limits, Loaded, MaterialNumber, OwnMaterial, Placed, Result, ThreeMfError, Which};
 use crate::mesh::Mesh;
 use crate::point::Point;
 use crate::read::ReadError;
@@ -156,7 +156,15 @@ impl Loaded {
             if let Some(paint) = &mark.paint {
                 *painted.entry(paint.to_string()).or_default() += area;
             }
-            if let Some(m) = mark.material {
+            if let Some(own) = mark.material {
+                let m = match (own, p.object.material) {
+                    (OwnMaterial::Listed(m), _) => m,
+                    (OwnMaterial::InTheListOfTheObject(place), Some([list, _])) => [list, place],
+                    (OwnMaterial::InTheListOfTheObject(place), None) => {
+                        return Err(ThreeMfError::NoList(place).into());
+                    }
+                    (OwnMaterial::Mixed, _) => return Err(ThreeMfError::Mixed.into()),
+                };
                 *by_number.entry(m).or_default() += area;
             }
         }

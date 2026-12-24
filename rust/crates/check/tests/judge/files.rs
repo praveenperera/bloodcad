@@ -569,6 +569,14 @@ fn garbled_files_get_an_answer_and_never_a_panic() {
         text_of(&wedge(0.0, 6.0)),
     );
 
+    // a thread that waits for its share of a file could take up the work of any other test, which would count here too
+    let alone = rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .build()
+        .expect("there is room for a thread");
+    let try_file = |name: &str, data: &[u8], limits: &Limits, seen: &mut [usize; 3]| {
+        alone.install(|| try_file(name, data, limits, seen));
+    };
     let mut seen = [[0; 3]; 4];
     for round in 0..rounds() {
         let mut dice = Dice(round);
@@ -702,6 +710,35 @@ fn a_project_tells_all_that_a_slicer_reads() {
         [[1], [0]]
     );
     assert_eq!(project.plates[1].settings, map(&[("plater_id", "2")]));
+
+    // without a list of its own, a triangle means the one of its object
+    let inherited = text.replace("pid=\"9\" p1=\"1\"", "p1=\"1\"");
+    assert_ne!(inherited, text);
+    let same = read(&inherited).expect("the object names the list");
+    assert_eq!(same.items[0].bodies[0].colored, base.colored);
+    let error = read(&inherited.replace(" pid=\"9\" pindex=\"0\"", ""))
+        .expect_err("nothing names a list for the place");
+    assert!(
+        matches!(error, ReadError::ThreeMf(ThreeMfError::NoList(1))),
+        "{error:?}"
+    );
+
+    // the other corners may repeat the material, and with another one it is not that of the triangle
+    let corners = |more: &str| read(&text.replace("p1=\"1\"", more));
+    let same = corners("p1=\"1\" p2=\"1\" p3=\"1\"").expect("all name one material");
+    assert_eq!(same.items[0].bodies[0].colored, base.colored);
+    for more in [
+        "p1=\"1\" p2=\"1\" p3=\"0\"",
+        "p1=\"1\" p2=\"0\"",
+        "p1=\"1\" p3=\"0\"",
+        "p2=\"1\"",
+    ] {
+        let error = corners(more).expect_err("the corners differ");
+        assert!(
+            matches!(error, ReadError::ThreeMf(ThreeMfError::Mixed)),
+            "{more}: {error:?}"
+        );
+    }
 
     // a plate that names a part which is not there says so
     let lost = read(&text.replace(

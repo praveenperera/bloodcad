@@ -20,6 +20,7 @@ mod shapes;
 mod tests;
 
 pub use blend::Blend;
+pub(crate) use blend::nearest::{BallPlace, Nearest};
 pub use mesh::ThinParts;
 pub use shapes::{voxel_cut, voxel_intersect, voxel_union};
 
@@ -28,6 +29,7 @@ use crate::error::ShapeError;
 use crate::solid::Solid;
 use crate::threads::fill_rows;
 use crate::tolerance::REACH;
+use crate::vector::V3;
 use crate::winding::Surrounding;
 use contour::{Contour, Samples};
 use error::{
@@ -112,6 +114,24 @@ impl Field {
         self.grid
     }
 
+    /// The value at each sample, below zero in the material
+    pub(crate) fn values(&self) -> &[f32] {
+        &self.values
+    }
+
+    /// The value at a place between the samples
+    pub(crate) fn at(&self, p: V3) -> f64 {
+        self.grid.between(&self.values, p)
+    }
+
+    /// Changes the values of each row along x, by the number of the row
+    pub(crate) fn change_rows(
+        &mut self,
+        work: impl Fn(usize, &mut [f32]) + Sync,
+    ) -> Result<(), ShapeError> {
+        fill_rows(&mut self.values, self.grid.count[0], work)
+    }
+
     fn samples(&self) -> Samples<'_> {
         Samples {
             grid: self.grid,
@@ -121,7 +141,7 @@ impl Field {
 
     /// Changes every value on its own
     fn change(&mut self, now: impl Fn(f32) -> f32 + Sync) -> Result<(), ShapeError> {
-        fill_rows(&mut self.values, self.grid.count[0], |_, out| {
+        self.change_rows(|_, out| {
             for v in out {
                 *v = now(*v);
             }

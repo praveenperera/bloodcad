@@ -1,7 +1,7 @@
 //! Two files or two folders: which parts, plates and files belong together
 
 use std::collections::BTreeMap;
-use std::fs::{File, read, read_dir, symlink_metadata};
+use std::fs::{File, read_dir, symlink_metadata};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
@@ -55,8 +55,8 @@ pub(crate) enum Unreadable {
     Read(#[from] ReadError),
     #[error(transparent)]
     Step(#[from] StepError),
-    #[error("it has {0} bytes, more than the {1} that are read")]
-    TooLarge(u64, u64),
+    #[error("it has more than the {0} bytes that are read")]
+    TooLarge(u64),
     #[error(transparent)]
     Io(#[from] io::Error),
 }
@@ -123,8 +123,9 @@ fn files(
         Format::Stl => {
             let mut both = [read_parts(first, limits), read_parts(second, limits)];
             // two files side by side cannot have one name in one folder
+            let stem = first.file_stem().unwrap_or_default().to_string_lossy();
             for part in both.iter_mut().flatten().flatten() {
-                name.trim_end_matches(".stl").clone_into(&mut part.name);
+                part.name = stem.clone().into_owned();
                 for (body, _) in &mut part.bodies {
                     part.name.clone_into(body);
                 }
@@ -303,11 +304,14 @@ fn parts(
 
 /// Reads a STEP file of at most as many bytes as the limit says
 pub(crate) fn step_file(path: &Path, limits: &Limits) -> Result<StepModel, Unreadable> {
-    let size = path.metadata()?.len();
-    if size > limits.bytes {
-        return Err(Unreadable::TooLarge(size, limits.bytes));
+    let mut data = Vec::new();
+    // a pipe or a file that grows tells no length beforehand
+    let most = limits.bytes.saturating_add(1);
+    File::open(path)?.take(most).read_to_end(&mut data)?;
+    if data.len() as u64 > limits.bytes {
+        return Err(Unreadable::TooLarge(limits.bytes));
     }
-    Ok(StepModel::read(&read(path)?)?)
+    Ok(StepModel::read(&data)?)
 }
 
 /// Files that describe more than shapes

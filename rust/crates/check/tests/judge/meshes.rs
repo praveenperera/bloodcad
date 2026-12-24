@@ -427,3 +427,27 @@ fn bodies_that_overlap_in_line_are_found_and_those_that_touch_are_not() {
     }
     assert!(seen >= 24, "{seen}");
 }
+
+#[test]
+fn only_triangles_that_share_a_place_are_told_as_lying_on_each_other() {
+    // two cubes that meet in an edge, each with a side in the same plane
+    let two = all(&[
+        block([10.0; 3], [0.0; 3]),
+        block([10.0; 3], [10.0, 10.0, 0.0]),
+    ]);
+    let open = &two[..two.len() - 1];
+    // a sheet without thickness that has a corner more on one side
+    let p = [
+        [0.0; 3],
+        [10.0, 0.0, 0.0],
+        [10.0, 10.0, 0.0],
+        [0.0, 10.0, 0.0],
+        [3.0, 6.0, 0.0],
+    ];
+    let below = [[1, 0, 4], [2, 1, 4], [3, 2, 4], [0, 3, 4]];
+    let sheet = [faces(&p, &[[0, 1, 2], [0, 2, 3]]), faces(&p, &below)].concat();
+    for (shape, are_there) in [(open, false), (&sheet, true)] {
+        let said = mesh(shape).explain(100);
+        assert_eq!(said.contains("lying on each other"), are_there, "{said}");
+    }
+}

@@ -97,7 +97,7 @@ codes! {
     BadName = "bad_name",
     /// Two things have the same name
     NameTaken = "name_taken",
-    /// A fit or a requirement is about a part that the design does not have
+    /// A name stands for a part that the design or the assembly does not have
     UnknownPart = "unknown_part",
     /// A fit asks for contact or an overlap where it needs a gap
     NoGap = "no_gap",
@@ -109,6 +109,10 @@ codes! {
     BadOptions = "bad_options",
     /// A joint finds no room in its cut, or a part on the plate that the design puts it on
     NoRoom = "no_room",
+    /// A round or a chamfer does not fit on the edges
+    NoEdgeRoom = "no_edge_room",
+    /// No round or chamfer can follow an edge, or outward and inward edges meet badly
+    BadEdge = "bad_edge",
     /// The bytes are no font that this program reads
     BadFont = "bad_font",
     /// The font has no letter for a character
@@ -125,7 +129,7 @@ codes! {
     NotVerified = "not_verified",
     /// The triangles of a body bound nothing that a file can hold, such as a wall that is too thin
     BadMesh = "bad_mesh",
-    /// Two bodies of one part share material
+    /// Two bodies of one part, or two parts, share material
     Overlap = "overlap",
     /// A part does not lie flat on its bed, or its place does more than turn and move it
     BadPlace = "bad_place",
@@ -181,7 +185,7 @@ codes! {
     LoosePiece = "loose_piece",
     /// A detail is too fine, too flat or too steep for the line of the printer
     Unprintable = "unprintable",
-    /// Nothing can go around the face as a closed band
+    /// Nothing can go around the face as a closed band, or the faces around an opening do not meet
     CannotClose = "cannot_close",
     /// Too few grooves fit around a part, or none
     BadPitch = "bad_pitch",
@@ -239,6 +243,14 @@ codes! {
     SmallBall = "small_ball",
     /// What has to be one body falls into several
     Apart = "apart",
+    /// Two parts come closer to each other than they may
+    TooClose = "too_close",
+    /// A mate joins two things that no mate can join
+    BadMate = "bad_mate",
+    /// Mates want different places for one part, so nothing satisfies them all
+    Conflict = "conflict",
+    /// Parts hang together, and nothing joins them to a part that stands still
+    Loose = "loose",
     /// The budget of the run is used up
     OverBudget = "budget",
 }

@@ -9,8 +9,8 @@ use crate::overlap::{Owner, ROUNDING, SHARED, Solid, clashes, touching};
 use crate::place::Place;
 use crate::point::{Bounds, Point};
 use crate::read::{
-    Corner, Files, Limits, PartFile, PartList, ReadError, Told, corners_of, digest, listed_bytes,
-    rigid,
+    Corner, Files, Limits, PartFile, PartList, ReadError, Told, digest, listed_bytes,
+    listed_corners, rigid,
 };
 use crate::report::{Fault, InsideOut, Verdict};
 use crate::text::{fixed, plain, spot_fixed};
@@ -131,7 +131,8 @@ pub fn check_parts(folder: &Path, limits: &Limits) -> Result<PartsReport, ReadEr
     if !out.is_sound() {
         return Ok(out);
     }
-    out.plates(folder, &list, &placed, limits)?;
+    // the plates show the same parts again, so they have as much for themselves
+    out.plates(folder, &list, &placed, *limits)?;
     out.assembly(&placed);
     Ok(out)
 }
@@ -187,7 +188,7 @@ impl PartsReport {
                     b.mesh
                 ));
             }
-            let corners = corners_of(&data, &b.mesh, left)?;
+            let corners = listed_corners(&data, &b.mesh, left)?;
             left.triangles -= corners.len();
             let mesh = Mesh::new(&corners).ok_or_else(|| ReadError::NoArea(b.mesh.clone()))?;
             let r = mesh.report();
@@ -294,7 +295,7 @@ impl PartsReport {
         folder: &Path,
         list: &PartList,
         parts: &[Placed],
-        limits: &Limits,
+        mut left: Limits,
     ) -> Result<(), ReadError> {
         let mut seen: FxHashSet<&str> = FxHashSet::default();
         for plate in &list.plates {
@@ -356,7 +357,7 @@ impl PartsReport {
                     plain(told)
                 ));
             }
-            self.printed_plate(folder, &plate.name, &together, limits)?;
+            self.printed_plate(folder, &plate.name, &together, &mut left)?;
             self.notes.push(format!(
                 "plate {number}: {}, smallest margin {} mm",
                 plate.parts.join(", "),
@@ -375,17 +376,19 @@ impl PartsReport {
         folder: &Path,
         name: &str,
         together: &[Solid],
-        limits: &Limits,
+        left: &mut Limits,
     ) -> Result<(), ReadError> {
         let file = format!("print/{name}.stl");
-        let data = match listed_bytes(folder, &file, limits) {
+        let data = match listed_bytes(folder, &file, left) {
             Err(ReadError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
                 return Ok(());
             }
             data => data?,
         };
         let no_area = || ReadError::NoArea(file.clone());
-        let other = Mesh::new(&corners_of(&data, &file, limits)?).ok_or_else(no_area)?;
+        let corners = listed_corners(&data, &file, left)?;
+        left.triangles -= corners.len();
+        let other = Mesh::new(&corners).ok_or_else(no_area)?;
         let bed: Vec<[Point; 3]> = together.iter().flat_map(|s| s.mesh.faces()).collect();
         let bed = Mesh::new(&bed).ok_or_else(no_area)?;
         match bed

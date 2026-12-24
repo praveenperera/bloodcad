@@ -29,7 +29,7 @@ pub enum Meeting {
 
 /// Surfaces this close count as meeting, in mm. A Boolean joins them too, so a larger gap stays a
 /// gap in both
-const MEETING: f64 = HAIR;
+pub(crate) const MEETING: f64 = HAIR;
 
 /// The nearest points of two surfaces
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -115,7 +115,7 @@ pub(crate) fn point_segment_gap2(p: V3, s: [V3; 2]) -> f64 {
 }
 
 /// The squared distance between two segments, either of which may be a point
-fn segment_gap2([a, b]: [V3; 2], [c, d]: [V3; 2]) -> f64 {
+pub(crate) fn segment_gap2([a, b]: [V3; 2], [c, d]: [V3; 2]) -> f64 {
     let (u, v, w) = (b - a, d - c, a - c);
     let (uu, vv, uv, uw, vw) = (u.dot(u), v.dot(v), u.dot(v), u.dot(w), v.dot(w));
     let wide = uu * vv - uv * uv;

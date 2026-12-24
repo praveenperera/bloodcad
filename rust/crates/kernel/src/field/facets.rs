@@ -82,6 +82,24 @@ impl Surrounding {
 
     /// The square of the distance to the nearest triangle, or `limit` if none is nearer
     pub(crate) fn nearest2(&self, p: V3, limit: f64, stack: &mut Vec<(f64, u32)>) -> f64 {
+        self.near_first(p, limit, stack, |t, best| {
+            facet_gap2(p, self.triangles[t]).min(best)
+        })
+    }
+
+    /// Looks at the triangles near a place, those in the nearest boxes first, as long as their boxes
+    /// are nearer than the best square of a distance so far
+    ///
+    /// `look` takes a triangle and that best one, and returns the new one. The last of them comes
+    /// back
+    #[inline]
+    pub(crate) fn near_first(
+        &self,
+        p: V3,
+        limit: f64,
+        stack: &mut Vec<(f64, u32)>,
+        mut look: impl FnMut(usize, f64) -> f64,
+    ) -> f64 {
         let mut best = limit;
         stack.clear();
         stack.push((0.0, 0));
@@ -91,11 +109,8 @@ impl Surrounding {
             }
             match self.nodes[i as usize].kind {
                 TreeKind::Leaf { first, count } => {
-                    for &t in &self.triangles[TreeKind::leaf(first, count)] {
-                        let d = facet_gap2(p, t);
-                        if d < best {
-                            best = d;
-                        }
+                    for t in TreeKind::leaf(first, count) {
+                        best = look(t, best);
                     }
                 }
                 TreeKind::Branch { right } => {

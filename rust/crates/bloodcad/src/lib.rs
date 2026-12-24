@@ -20,6 +20,7 @@
 //! # }
 //! ```
 
+mod assembly;
 mod bounds;
 mod budget;
 mod checks;
@@ -27,6 +28,7 @@ mod design;
 mod detail;
 mod digest;
 mod drawing;
+mod edge;
 mod export;
 mod face;
 mod fault;
@@ -63,6 +65,7 @@ mod topology;
 mod verify;
 mod wire;
 
+pub use assembly::{Assembly, Mate, Mated, Seat};
 pub use bloodcad_files::{DxfOptions, FilePlace, FileUnit, GlbList, PictureChannel, ScaleSource};
 pub use bloodcad_kernel::{ControlOptions, LineEnds, SurfaceOptions, WallSide};
 pub use bloodcad_kernel::{FaceName, FrameBodies, LatticeSurface, PathEnds, ThinParts};
@@ -81,6 +84,7 @@ pub use detail::{
 };
 pub use digest::Digest;
 pub use drawing::{Drawing, Loop};
+pub use edge::{Across, RadiusAt, RoundRoom};
 pub use export::Export;
 pub use face::{Corner, Edge, EdgeShape, Edges, Face, Faces, Surface};
 pub use fault::{Fault, FaultCode, FaultDetails, FaultPlace, Result};
@@ -136,6 +140,10 @@ struct FacesGuide;
 struct FeaturesGuide;
 
 #[cfg(doctest)]
+#[doc = include_str!("../../../docs/mechanisms.md")]
+struct MechanismsGuide;
+
+#[cfg(doctest)]
 #[doc = include_str!("../../../docs/measuring.md")]
 struct MeasuringGuide;
 
@@ -154,6 +162,10 @@ struct InlaysGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/fields.md")]
 struct FieldsGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/edges.md")]
+struct EdgesGuide;
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/files.md")]
