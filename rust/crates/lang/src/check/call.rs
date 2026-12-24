@@ -1764,6 +1764,11 @@ fn other_shape(found: &Type, takes: &[Type], name: &str) -> Option<&'static str>
             "write `for other in list with all = list[0].drawing() { all.join(other)? }`, and leave `.drawing()` out if they are drawings already",
         );
     }
+    if are_flat && name == "loft" {
+        return Some(
+            "for a solid, lay each on a plane as in `loft([section(outline, on: GROUND), section(other, on: level)])?`. For a surface write `outline.on(GROUND)`",
+        );
+    }
     if is_flat && name == "filled" {
         return Some("leave `.filled()` out. A closed loop is an area already");
     }

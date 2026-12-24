@@ -665,7 +665,7 @@ fn a_name_whose_value_cannot_be_read_says_nothing_more() {
 #[test]
 fn a_short_name_is_not_taken_for_another_word() {
     // each is two letters away from a call, and none of them was meant
-    for call in ["hull(1mm)", "knob(1mm)", "a.hull()"] {
+    for call in ["husk(1mm)", "knob(1mm)", "a.husk()"] {
         let told = errors(&format!("dbg({call})"));
         let [(Code::UnknownCall, hint)] = &told[..] else {
             panic!("`{call}` gives one unknown call: {told:?}");
