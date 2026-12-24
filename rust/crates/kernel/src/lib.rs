@@ -14,10 +14,6 @@ mod budget;
 mod chosen;
 mod clip;
 mod curve;
-#[expect(
-    dead_code,
-    reason = "the rest of surface detail needs it, which is not here yet"
-)]
 mod detail;
 mod drawing;
 mod error;
@@ -82,7 +78,11 @@ pub use bounds::{Bounds, Bounds2};
 pub use budget::{Budget, Limit, check_budget};
 pub use chosen::{ChosenEdges, ChosenFaces};
 pub use curve::{Curve, CurveKind, OnCurve, Shared};
-pub use detail::{DetailError, DetailErrorKind, MOST_STRETCH, Projected, Room, WholeSkin};
+pub use detail::{
+    DetailError, DetailErrorKind, Grip, GripEnd, GripOptions, GripPattern, HeightMap,
+    HeightMapError, MOST_STRETCH, Projected, Room, Texture, TextureEnd, TextureOptions,
+    TextureScale, TextureSpan, WholeSkin,
+};
 pub use drawing::{CornerJoin, Drawing, DrawingWidths, FillRule, WidthAt};
 pub use error::{Excess, Place, ShapeError, ShapeErrorKind};
 pub use faces::{END_FACE, FaceName, FaceNameError, FaceNameErrorKind, FaceNumber, START_FACE};

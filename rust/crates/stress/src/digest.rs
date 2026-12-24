@@ -27,7 +27,7 @@ pub use fields::digest_grown;
 pub use files::digest_file;
 pub use parts::digest_parts;
 pub use sizes::digest_sizes;
-pub use skins::digest_skin;
+pub use skins::{digest_grip, digest_skin, digest_texture};
 pub use steps::digest_steps;
 pub use walls::digest_walls;
 

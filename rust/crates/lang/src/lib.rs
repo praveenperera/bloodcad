@@ -12,6 +12,7 @@ mod lexer;
 mod machine;
 pub mod nearest;
 mod parser;
+mod place;
 mod run;
 mod sdk;
 pub mod source;
