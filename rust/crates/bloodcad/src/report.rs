@@ -14,6 +14,8 @@ use crate::point::Point3;
 pub enum Subject {
     /// The surface of every part is closed and sound
     Sound,
+    /// The part can be turned to the bed, and cut into its pieces where it has seams
+    Pieces,
     /// The part has room on the bed
     Bed,
     /// What a file, a slicer and a printer make of the part: walls, bodies, contact, overhangs and
@@ -34,6 +36,7 @@ impl Subject {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Sound => "sound",
+            Self::Pieces => "pieces",
             Self::Bed => "bed",
             Self::Printing => "printing",
             Self::Fit => "fit",
@@ -103,6 +106,20 @@ pub struct Answer {
 }
 
 impl Answer {
+    /// An answer about the whole design, without numbers
+    pub(crate) fn new(subject: Subject, verdict: Verdict, text: String) -> Self {
+        Self {
+            subject,
+            parts: Vec::new(),
+            verdict,
+            measured: None,
+            limits: None,
+            place: None,
+            text,
+            assumptions: Vec::new(),
+        }
+    }
+
     /// The name to except it by, such as `bed:lid` or `fit:base+lid`. Answers with the same name
     /// are excepted together
     pub fn id(&self) -> String {
