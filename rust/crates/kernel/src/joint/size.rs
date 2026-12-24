@@ -36,6 +36,30 @@ pub enum JointError {
         /// What works
         most: f64,
     },
+    /// An angle that nothing works at, in degrees
+    BadAngle {
+        /// Which angle
+        name: &'static str,
+        /// What was asked for
+        angle: f64,
+        /// The least that works
+        least: f64,
+        /// The most that works
+        most: f64,
+    },
+    /// A number of knuckles, fingers or lugs that a joint cannot have
+    BadCount {
+        /// Of what
+        name: &'static str,
+        /// What was asked for
+        count: usize,
+        /// The least that works
+        least: usize,
+        /// The most that works
+        most: usize,
+        /// Whether only odd numbers work
+        is_odd: bool,
+    },
     /// The halves would slip apart, because they overlap by less than they need to, in mm
     NoHold {
         /// How much they overlap
@@ -92,6 +116,28 @@ impl fmt::Display for JointError {
                     "the {name} is {size} mm and there is only room for {most} mm"
                 )
             }
+            Self::BadAngle {
+                name,
+                angle,
+                least,
+                most,
+            } => write!(
+                f,
+                "the {name} is {angle} degrees and has to be from {least} to {most} degrees"
+            ),
+            Self::BadCount {
+                name,
+                count,
+                least,
+                most,
+                is_odd,
+            } => {
+                let kind = if *is_odd { "an odd number " } else { "" };
+                write!(
+                    f,
+                    "the number of {name} is {count} and has to be {kind}from {least} to {most}"
+                )
+            }
             Self::NoHold { overlap, least } => write!(
                 f,
                 "the halves overlap by {overlap} mm and need {least} mm to hold each other"
@@ -145,6 +191,25 @@ pub(crate) fn size_between(
         Err(JointError::TooLarge { name, size, most })
     } else {
         Ok(())
+    }
+}
+
+/// Refuses an angle in degrees outside of a range
+pub(super) fn angle_between(
+    name: &'static str,
+    angle: f64,
+    least: f64,
+    most: f64,
+) -> Result<(), JointError> {
+    if (least..=most).contains(&angle) {
+        Ok(())
+    } else {
+        Err(JointError::BadAngle {
+            name,
+            angle,
+            least,
+            most,
+        })
     }
 }
 

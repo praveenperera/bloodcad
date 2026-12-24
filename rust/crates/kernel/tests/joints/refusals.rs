@@ -20,6 +20,11 @@ pub(super) fn said<T>(made: Result<T, JointError>) -> String {
         Err(JointError::BadSize { name }) => format!("bad {name}"),
         Err(JointError::TooSmall { name, .. }) => format!("small {name}"),
         Err(JointError::TooLarge { name, .. }) => format!("large {name}"),
+        Err(JointError::BadAngle {
+            name, angle, least, ..
+        }) if angle < least && least > 0.0 => format!("small {name}"),
+        Err(JointError::BadAngle { name, .. }) => format!("large {name}"),
+        Err(JointError::BadCount { name, .. }) => format!("bad {name}"),
         Err(JointError::NoHold { .. }) => "no hold".into(),
         Err(JointError::TooMuchStrain { .. }) => "strain".into(),
         Err(JointError::WrongForce { force, .. }) => format!("force {force:.2}"),
@@ -568,5 +573,56 @@ fn latches_that_break_or_open_wrong_are_refused() {
             (SnapLatchSpec { nose: 1.0, ..arm }, "small nose"),
             (SnapLatchSpec { tab: 2.0, ..arm }, "small tab"),
         ],
+    );
+}
+
+#[test]
+fn a_refused_angle_or_count_says_what_works() {
+    use bloodcad_kernel::{BayonetSpec, FlatHingeSpec, bayonet, flat_hinge};
+    let said = |made: Result<Joint, JointError>| made.unwrap_err().to_string();
+    let turned = |turn| {
+        said(bayonet(BayonetSpec {
+            turn,
+            ..super::shapes::lens()
+        }))
+    };
+    assert_eq!(
+        turned(3.0),
+        "the turn is 3 degrees and has to be from 5 to 170 degrees"
+    );
+    let lugs = said(bayonet(BayonetSpec {
+        lugs: 1,
+        ..super::shapes::lens()
+    }));
+    assert_eq!(lugs, "the number of lugs is 1 and has to be from 2 to 12");
+    let hinge = said(pin_hinge(
+        HingeSpec {
+            knuckles: 4,
+            ..small_hinge()
+        },
+        None,
+    ));
+    assert_eq!(
+        hinge,
+        "the number of knuckles is 4 and has to be an odd number from 3 to 99"
+    );
+    // both ends of the range are named with their sign
+    let Err(JointError::BadAngle {
+        name: "from",
+        angle: -150.0,
+        least,
+        most,
+    }) = flat_hinge(FlatHingeSpec {
+        from: -150.0,
+        to: -100.0,
+        at: -120.0,
+        ..flat()
+    })
+    else {
+        panic!("a bar that turns into the other one")
+    };
+    assert!(
+        least == -most && (90.0..150.0).contains(&most),
+        "{least} {most}"
     );
 }

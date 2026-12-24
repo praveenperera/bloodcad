@@ -6,7 +6,8 @@ use std::sync::Arc;
 use super::bend::{Bend, in_pieces};
 use super::shape::{flipped, held, raised, slide_in, turn};
 use super::size::{
-    JOINT_FACET, JOINT_GAP, JOINT_SLANT, JOINT_WALL, joined, lathe, size_between, size_from,
+    JOINT_FACET, JOINT_GAP, JOINT_SLANT, JOINT_WALL, angle_between, joined, lathe, size_between,
+    size_from,
 };
 use super::spring::{Drawn, Made, Spring, SpringShape, bent};
 use super::{Gives, Joint, JointError, JointForced, JointHalf, JointHold, Moves};
@@ -90,7 +91,7 @@ pub fn snap_fit(spec: SnapFitSpec) -> Result<Joint, JointError> {
     size_from("thickness", t, JOINT_WALL)?;
     size_from("width", spec.width, JOINT_WALL)?;
     size_from("wall", wall, JOINT_WALL)?;
-    size_between("lead", spec.lead, 10.0, 60.0)?;
+    angle_between("lead", spec.lead, 10.0, 60.0)?;
     size_from("grip", spec.grip, 0.0)?;
     joined(spec.grip)?;
     let root = t / 2.0;

@@ -22,6 +22,17 @@ fn refused(e: JointError) -> String {
         JointError::TooLarge { name, size, most } => {
             format!("large {name} {}", hash_of([size, most]))
         }
+        // the reference has no error of its own for these, and gives the size without its sign
+        JointError::BadAngle { name, angle, .. } if !angle.is_finite() => format!("bad {name}"),
+        JointError::BadAngle {
+            name, angle, least, ..
+        } if angle < least && least > 0.0 => {
+            format!("small {name} {}", hash_of([angle, least]))
+        }
+        JointError::BadAngle {
+            name, angle, most, ..
+        } => format!("large {name} {}", hash_of([angle.abs(), most])),
+        JointError::BadCount { name, .. } => format!("bad {name}"),
         JointError::NoHold { overlap, least } => format!("no hold {}", hash_of([overlap, least])),
         JointError::TooMuchStrain { strain, allowed } => {
             format!("strain {}", hash_of([strain, allowed]))

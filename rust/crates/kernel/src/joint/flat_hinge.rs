@@ -4,7 +4,8 @@ use std::f64::consts::PI;
 
 use super::shape::{boxed, every_way, held, raised, round, turn};
 use super::size::{
-    JOINT_FACET, JOINT_HOLD, JOINT_OPEN, JOINT_WALL, joined, lathe, size_between, size_from,
+    JOINT_FACET, JOINT_HOLD, JOINT_OPEN, JOINT_WALL, angle_between, joined, lathe, size_between,
+    size_from,
 };
 use super::{Joint, JointError, Moves};
 use crate::affine::Affine;
@@ -151,7 +152,7 @@ pub fn flat_hinge(spec: FlatHingeSpec) -> Result<Joint, JointError> {
     let back = asin((half + c) / (start * start + half * half).sqrt()) + atan2(half, start);
     let most = 180.0 - back * 180.0 / PI;
     for (name, angle) in [("from", spec.from), ("to", spec.to)] {
-        size_between(name, angle.abs(), 0.0, most)?;
+        angle_between(name, angle, -most, most)?;
     }
 
     // the neck comes closest to the opening at the faces, where the socket is narrowest and its

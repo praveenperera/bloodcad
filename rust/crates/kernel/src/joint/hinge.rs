@@ -98,7 +98,13 @@ impl HingeShape {
         size_from("wall", spec.wall, JOINT_WALL)?;
         size_from("thickness", spec.thickness, JOINT_WALL)?;
         if spec.knuckles < 3 || spec.knuckles.is_multiple_of(2) || spec.knuckles > 99 {
-            return Err(JointError::BadSize { name: "knuckles" });
+            return Err(JointError::BadCount {
+                name: "knuckles",
+                count: spec.knuckles,
+                least: 3,
+                most: 99,
+                is_odd: true,
+            });
         }
         let barrel = hole + spec.wall;
         // folded leaves lie on each other with the gap between them

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use super::bend::{Bend, in_pieces};
 use super::shape::{bar, boxed, held, shifted, slide_in};
-use super::size::{JOINT_GAP, JOINT_WALL, joined, size_between, size_from};
+use super::size::{JOINT_GAP, JOINT_WALL, angle_between, joined, size_between, size_from};
 use super::spring::{Drawn, Made, Spring, SpringShape, bent};
 use super::{Gives, Joint, JointError, JointForced, JointHalf};
 use crate::affine::Affine;
@@ -110,7 +110,7 @@ pub fn snap_tongue(spec: SnapTongueSpec) -> Result<SnapTongue, JointError> {
     size_from("width", spec.width, JOINT_WALL)?;
     size_from("wall", wall, JOINT_WALL)?;
     size_from("land", spec.land, JOINT_WALL / 2.0)?;
-    size_between("lead", spec.lead, 10.0, 60.0)?;
+    angle_between("lead", spec.lead, 10.0, 60.0)?;
     // a hook that comes out of the window catches on things
     size_between("grip", spec.grip, 0.0, wall)?;
     joined(spec.grip)?;

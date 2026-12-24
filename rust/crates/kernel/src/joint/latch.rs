@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use super::shape::{boxed, held, shifted, slide_in};
 use super::size::{
-    JOINT_GAP, JOINT_OPEN, JOINT_SLANT, JOINT_WALL, joined, size_between, size_from,
+    JOINT_GAP, JOINT_OPEN, JOINT_SLANT, JOINT_WALL, angle_between, joined, size_between, size_from,
 };
 use super::spring::{Spring, SpringShape, bent};
 use super::{Gives, Joint, JointError, JointForced, JointHalf};
@@ -181,7 +181,7 @@ pub fn snap_latch(spec: SnapLatchSpec) -> Result<SnapLatch, JointError> {
     size_from("lid", spec.lid, JOINT_WALL)?;
     size_from("nose", spec.nose, 2.0 * JOINT_WALL)?;
     size_from("tab", spec.tab, 3.0)?;
-    size_between("lead", spec.lead, 10.0, 60.0)?;
+    angle_between("lead", spec.lead, 10.0, 60.0)?;
     // a slope of 45 degrees that keeps the gap to the edge of the lid leaves this much more of the
     // nose level
     let slack = c * (JOINT_SLANT - 1.0);

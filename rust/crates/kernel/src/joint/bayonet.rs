@@ -4,7 +4,8 @@ use std::f64::consts::PI;
 
 use super::shape::{every_way, flipped, held, slide_in, turn};
 use super::size::{
-    JOINT_FACET, JOINT_GAP, JOINT_SLANT, JOINT_WALL, joined, lathe, size_between, size_from,
+    JOINT_FACET, JOINT_GAP, JOINT_SLANT, JOINT_WALL, angle_between, joined, lathe, size_between,
+    size_from,
 };
 use super::{Joint, JointError};
 use crate::affine::Affine;
@@ -78,9 +79,15 @@ pub fn bayonet(spec: BayonetSpec) -> Result<Joint, JointError> {
     let lug = spec.grip + c;
     size_between("grip", spec.grip, 0.0, r / 2.0)?;
     if !(2..=12).contains(&spec.lugs) {
-        return Err(JointError::BadSize { name: "lugs" });
+        return Err(JointError::BadCount {
+            name: "lugs",
+            count: spec.lugs,
+            least: 2,
+            most: 12,
+            is_odd: false,
+        });
     }
-    size_between("turn", spec.turn, 5.0, 170.0)?;
+    angle_between("turn", spec.turn, 5.0, 170.0)?;
     let hole = c + JOINT_FACET;
     // the gap beside a lug, and the wall between one groove and the next, as angles
     let beside = asin(hole / r) * 180.0 / PI;

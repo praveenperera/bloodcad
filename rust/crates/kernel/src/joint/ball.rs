@@ -104,7 +104,13 @@ pub fn ball_joint(spec: BallJointSpec) -> Result<Joint, JointError> {
     let outer = hole + wall;
 
     if !(3..=60).contains(&spec.fingers) {
-        return Err(JointError::BadSize { name: "fingers" });
+        return Err(JointError::BadCount {
+            name: "fingers",
+            count: spec.fingers,
+            least: 3,
+            most: 60,
+            is_odd: false,
+        });
     }
     let slit = JOINT_WALL;
     let share = PI / spec.fingers as f64;
