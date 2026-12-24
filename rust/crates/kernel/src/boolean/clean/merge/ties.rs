@@ -221,10 +221,14 @@ fn edited(seed: u64, done: &mut Done) {
                 w.close_edge(h, &fan, Slide::Speck).unwrap();
                 done.crushed += 1;
                 // doubled edges came apart, which changes more than the edge that went away
-                let is_plain = before.without_edge(h).is_some_and(|plain| plain == Lists::of(&w));
+                let is_plain = before
+                    .without_edge(h)
+                    .is_some_and(|plain| plain == Lists::of(&w));
                 done.parted += usize::from(!is_plain);
             }
             _ => {}
+        }
+        let after = Lists::of(&w);
         assert!(after.is_closed(), "{seed} {h:?} is open");
         assert!(
             after.has_one_fan_each(w.points.len()),

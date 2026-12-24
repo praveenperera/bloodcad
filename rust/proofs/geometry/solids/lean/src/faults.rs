@@ -8,7 +8,7 @@ use std::time::Instant;
 use color_eyre::Result;
 use color_eyre::eyre::{WrapErr, ensure, eyre};
 
-use crate::{Folders, TIES, heard, lean, tie};
+use crate::{Folders, TIES, lean, tie};
 
 /// What has to find a mistake
 #[derive(Clone, Copy)]
