@@ -69,7 +69,7 @@ jobs:
       - run: cargo test --locked --package bloodcad-release
       # only Windows locks no folders, and the checks of a push do not run there
       - if: runner.os == 'Windows'
-        run: cargo test --locked --package bloodcad --lib print::
+        run: cargo test --locked --package bloodcad --lib print
       - run: release/pack.sh ${{ matrix.target }} ${{ matrix.system }}
         env:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
