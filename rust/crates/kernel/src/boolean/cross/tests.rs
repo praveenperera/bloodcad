@@ -1,0 +1,184 @@
+use std::collections::HashMap;
+
+use super::{Hair, Nudge, Pairing, Sign, Stuck, clear_side};
+use crate::affine::Affine;
+use crate::boolean::Operation;
+use crate::boolean::cutout::{NearPoint, NearTriangle};
+use crate::boolean::which::{Both, Which};
+use crate::bounds::Bounds;
+use crate::exact::{Nudged, side_of_plane};
+use crate::ids::Table;
+use crate::solid::Solid;
+use crate::test_support::cube;
+use crate::vector::{ORIGIN, V3, v3};
+
+/// Two solids that meet with all of their triangles
+fn whole_pairing(p: &Solid, q: &Solid, op: Operation, mover: Which) -> Pairing {
+    let near = Both {
+        first: p.cutout_whole(p.bounds()),
+        second: q.cutout_whole(q.bounds()),
+    };
+    let nudge = Nudge {
+        mover,
+        hair: Hair::Fine,
+        stuck: Stuck::Forward,
+    };
+    Pairing::new(
+        Both {
+            first: p,
+            second: q,
+        },
+        near,
+        op,
+        nudge,
+    )
+}
+
+/// How often the crossings of two solids contradict each other, and how many the first one has
+///
+/// Along an edge the crossings have to add up to the change in how often the other solid surrounds
+/// it. Around the line where two faces meet, as many crossings have to start it as end it
+fn contradictions(p: &Solid, q: &Solid, op: Operation, mover: Which) -> (usize, usize) {
+    let k = whole_pairing(p, q, op, mover);
+    let mut count = 0;
+    // two faces by the solid that they belong to
+    let mut ends: HashMap<(NearTriangle, NearTriangle), i32> = HashMap::new();
+    let mut met = 0;
+    for own in [Which::First, Which::Second] {
+        let near = &k.near[own];
+        let tree = k.near[own.other()].tree(1e-8);
+        let hits = k.hits(own, &tree);
+        if own == Which::First {
+            met = hits.len();
+        }
+        // each point asked by itself, not from its neighbors
+        let (mut stack, mut found) = (Vec::new(), Vec::new());
+        let around: Table<NearPoint, i32> = near
+            .at
+            .ids()
+            .map(|v| k.winding_at(own, v, &tree, &mut stack, &mut found))
+            .collect();
+        count += usize::from(k.winding(own, &tree, &hits) != around);
+        for (h, &from) in near.corners.numbered() {
+            if !near.leads(h) {
+                continue;
+            }
+            let crossed: i32 = hits.iter().filter(|x| x.edge == h).map(|x| x.change).sum();
+            let change = around[from] - around[near.corners[h.after()]];
+            count += usize::from(change != crossed);
+        }
+        for x in &hits {
+            let back = near.pair[x.edge].expect("nothing was left out");
+            for h in [x.edge, back] {
+                let along = if near.leads(h) { x.change } else { -x.change };
+                let (faces, along) = match own {
+                    Which::First => ((h.triangle(), x.face), along),
+                    Which::Second => ((x.face, h.triangle()), -along),
+                };
+                *ends.entry(faces).or_default() += along;
+            }
+        }
+    }
+    count += ends.values().filter(|&&sum| sum != 0).count();
+    (count, met)
+}
+
+#[test]
+fn crossings_agree_with_each_other_for_blocks_that_share_corners_edges_and_faces() {
+    let base = cube(2.0, 0.0, 0.0, 0.0);
+    let ways = [
+        (Operation::Union, Which::First),
+        (Operation::Cut, Which::First),
+        (Operation::Union, Which::Second),
+        (Operation::Intersect, Which::Second),
+    ];
+    let mut met = 0;
+    for turn in [0.0, 33.0] {
+        let place = Affine::turn_x(turn).then(Affine::turn_z(2.0 * turn));
+        let p = base.moved(place).unwrap();
+        for n in 0..4 * 4 * 3 * 3 {
+            let [x, y, z, size] = [n % 4, n / 4 % 4, n / 16 % 3, 1 + n / 48].map(f64::from);
+            let q = cube(size, x - 1.0, y - 1.0, z).moved(place).unwrap();
+            for (op, mover) in ways {
+                let (wrong, crossings) = contradictions(&p, &q, op, mover);
+                assert_eq!(wrong, 0, "{op:?} moving {mover:?} at {x} {y} {z}");
+                met += usize::from(crossings > 0);
+            }
+        }
+    }
+    // how many of 1152 cross at all is what makes this a test
+    assert!(met > 200, "{met}");
+}
+
+fn fixed(x: f64, y: f64, z: f64) -> Nudged {
+    Nudged {
+        at: v3(x, y, z),
+        push: ORIGIN,
+        moves: false,
+    }
+}
+
+/// A point of the first solid on the plane z = 1 that moves up or down
+fn raised(up: f64) -> Nudged {
+    Nudged {
+        at: v3(0.25, 0.25, 1.0),
+        push: v3(0.0, 0.0, up),
+        moves: true,
+    }
+}
+
+#[test]
+fn the_sign_of_a_volume_is_right_where_floats_see_zero() {
+    let face = [
+        fixed(0.1, 0.1, 0.1),
+        fixed(0.3, 0.1, 0.1),
+        fixed(0.1, 0.3, 0.1),
+    ];
+    let side = |z: f64| side_of_plane(face[0], face[1], face[2], fixed(0.2, 0.7, z));
+    // one step of a float above and below the plane
+    assert_eq!(side(0.100_000_000_000_000_02), Sign::Minus);
+    assert_eq!(side(0.099_999_999_999_999_99), Sign::Plus);
+    assert_eq!(side(0.1), Sign::Zero);
+}
+
+#[test]
+fn a_point_on_a_plane_goes_where_the_imagined_move_takes_it() {
+    let (a, b, c) = (
+        fixed(0.0, 0.0, 1.0),
+        fixed(1.0, 0.0, 1.0),
+        fixed(0.0, 1.0, 1.0),
+    );
+    assert_eq!(side_of_plane(a, b, c, raised(1.0)), Sign::Minus);
+    assert_eq!(side_of_plane(a, b, c, raised(-1.0)), Sign::Plus);
+    // with no move along the normal the tinier one decides, and it goes up
+    assert_eq!(side_of_plane(a, b, c, raised(0.0)), Sign::Minus);
+}
+
+#[test]
+fn a_line_that_runs_past_a_box_at_an_angle_misses_it_and_one_through_a_corner_does_not() {
+    let b = Bounds {
+        low: v3(4.0, 0.0, -1.0),
+        high: v3(5.0, 1.0, 1.0),
+    };
+    assert!(b.is_passed_by(ORIGIN, v3(5.0, 5.0, 0.0)));
+    assert!(b.is_passed_by(ORIGIN, v3(5.0, 0.0, 5.0)));
+    assert!(b.is_passed_by(v3(4.0, 5.0, 0.0), v3(4.5, 0.0, 5.0)));
+    assert!(!b.is_passed_by(ORIGIN, v3(8.0, 1.0, 0.0)));
+    assert!(!b.is_passed_by(ORIGIN, v3(4.0, 1.0, 0.0)));
+    assert!(!b.is_passed_by(ORIGIN, ORIGIN));
+    let sides: [(V3, V3, V3, Sign); 4] = [
+        (ORIGIN, v3(3.0, 1.0, 9.0), v3(0.0, 1.0, 5.0), Sign::Plus),
+        (ORIGIN, v3(3.0, 1.0, 9.0), v3(1.0, 0.0, -5.0), Sign::Minus),
+        // on the line, and off it by less than the last digit can tell
+        (ORIGIN, v3(3.0, 1.0, 9.0), v3(1.5, 0.5, 0.0), Sign::Zero),
+        (
+            v3(0.1, 0.1, 0.0),
+            v3(0.7, 0.7, 0.0),
+            v3(0.3, 0.300_000_000_000_000_04, 0.0),
+            Sign::Zero,
+        ),
+    ];
+    for (p, q, at, side) in sides {
+        assert_eq!(clear_side(p, q, at), side, "{at:?}");
+    }
+}

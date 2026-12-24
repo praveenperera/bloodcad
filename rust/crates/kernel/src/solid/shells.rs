@@ -7,6 +7,7 @@ use crate::bounds::Bounds;
 use crate::ids::{Id, Side, Table, Triangle, id};
 use crate::mesh::six_volumes;
 use crate::tolerance::{JOIN, LEVEL};
+use crate::trig::atan2;
 use crate::vector::V3;
 
 id! {
@@ -67,13 +68,14 @@ pub(crate) fn shells_of(pair: &Table<Side, Side>) -> Shells {
 pub(crate) fn solid_angle(t: [V3; 3], p: V3) -> f64 {
     let [a, b, c] = t.map(|q| q - p);
     let (x, y, z) = (a.len(), b.len(), c.len());
-    2.0 * a
-        .dot(b.cross(c))
-        .atan2(x * y * z + a.dot(b) * z + b.dot(c) * x + c.dot(a) * y)
+    2.0 * atan2(
+        a.dot(b.cross(c)),
+        x * y * z + a.dot(b) * z + b.dot(c) * x + c.dot(a) * y,
+    )
 }
 
 /// The triangles of each surface of a solid, and the box around them
-struct ShellBoxes {
+pub(crate) struct ShellBoxes {
     members: Table<Shell, Vec<Triangle>>,
     boxes: Table<Shell, Bounds>,
 }
@@ -94,7 +96,7 @@ impl Solid {
     ///
     /// The volume of all surfaces together cannot tell, as a large one hides a small one that is
     /// wrong
-    pub(super) fn has_outside_out(&self) -> bool {
+    pub(crate) fn has_outside_out(&self) -> bool {
         let shells = self.shells();
         if shells.count == 1 {
             return self.volume() > 0.0;
@@ -103,7 +105,7 @@ impl Solid {
         all.boxes.ids().all(|i| self.is_right_way(&all, i))
     }
 
-    fn shell_boxes(&self, shells: &Shells) -> ShellBoxes {
+    pub(crate) fn shell_boxes(&self, shells: &Shells) -> ShellBoxes {
         let mut members: Table<Shell, Vec<Triangle>> = Table::filled(shells.count, Vec::new());
         for (t, &shell) in shells.of.numbered() {
             members[shell].push(t);
@@ -116,7 +118,7 @@ impl Solid {
     }
 
     /// Whether surface `i` lies in the open and faces outward, or lies in material and faces inward
-    fn is_right_way(&self, all: &ShellBoxes, i: Shell) -> bool {
+    pub(crate) fn is_right_way(&self, all: &ShellBoxes, i: Shell) -> bool {
         let own = &all.members[i];
         let six = six_volumes(
             own.iter().map(|&t| self.triangle(t)),

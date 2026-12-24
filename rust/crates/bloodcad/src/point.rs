@@ -3,7 +3,7 @@
 use std::fmt;
 use std::ops::{Add, Mul, Neg, Sub};
 
-use bloodcad_kernel::{V2, V3, v2, v3};
+use bloodcad_kernel::{V2, V3, trig, v2, v3};
 use bloodcad_units::{Angle, Length};
 
 macro_rules! points {
@@ -103,6 +103,6 @@ impl fmt::Display for Point3 {
 
 /// The place at a distance from the origin, in a direction that turns counterclockwise from +x
 pub fn polar(radius: Length, angle: Angle) -> Point2 {
-    let (sin, cos) = angle.sin_cos();
+    let (sin, cos) = trig::sin_cos_degrees(angle.in_degrees());
     Point2::new(radius * cos, radius * sin)
 }

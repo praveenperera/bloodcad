@@ -6,7 +6,8 @@ use crate::affine::{Affine, Affine2};
 use crate::curve::Curve;
 use crate::plane::{Axis, Direction};
 use crate::tolerance::{LEVEL, SPECK};
-use crate::vector::{V3, sin_cos_degrees};
+use crate::trig::{atan2, sin_cos_degrees};
+use crate::vector::V3;
 
 /// The exact shape that the triangles of a face follow, and the side its material is on
 ///
@@ -67,7 +68,7 @@ pub(crate) fn span_circle(u: V3, v: V3) -> bool {
 
 /// The angle of a slope that goes `across` for every `along`, from 0 to 90 degrees
 pub(crate) fn slope_degrees(across: f64, along: f64) -> f64 {
-    across.abs().atan2(along.abs()) * 180.0 / PI
+    atan2(across.abs(), along.abs()) * 180.0 / PI
 }
 
 impl Affine {
@@ -155,7 +156,7 @@ impl Surface {
                 let (s, c) = sin_cos_degrees(degrees);
                 Self::Cone {
                     axis: m.axis(axis),
-                    degrees: (s * across).atan2(c * along) * 180.0 / PI,
+                    degrees: atan2(s * across, c * along) * 180.0 / PI,
                     hollow,
                 }
             }),

@@ -7,7 +7,8 @@ use crate::error::{
     ShapeErrorKind::{Degenerate, OutOfReach, StraightArc, TooFine},
 };
 use crate::tolerance::{JOIN, REACH};
-use crate::vector::{V2, sin_cos_degrees, v2};
+use crate::trig::{atan2, sin_cos_degrees};
+use crate::vector::{V2, v2};
 
 /// The direction at an angle in degrees, counterclockwise from x, with length one
 pub fn toward(degrees: f64) -> V2 {
@@ -83,7 +84,7 @@ impl Path {
     /// The angle of `heading` in degrees, above -180 and up to 180
     pub fn pen_angle(&self) -> f64 {
         let h = self.heading();
-        super::degrees(h.y.atan2(h.x))
+        super::degrees(atan2(h.y, h.x))
     }
 
     /// Straight line by a distance
@@ -172,7 +173,7 @@ impl Path {
         let center = h + h.left() * (side / h.len());
         let a = v2(0.0, 0.0) - center;
         let b = h * 2.0 - center;
-        let sweep = turned(a.cross(b).atan2(a.dot(b)), options.counterclockwise);
+        let sweep = turned(atan2(a.cross(b), a.dot(b)), options.counterclockwise);
         let u = v2(c, s) * (rx * grow);
         let v = v2(-s, c) * (ry * grow);
         let (u, v) = (in_reach(u)?, in_reach(v)?);
@@ -183,7 +184,7 @@ impl Path {
             center: from + u * center.x + v * center.y,
             u,
             v,
-            start: a.y.atan2(a.x),
+            start: atan2(a.y, a.x),
             sweep,
         }))
     }
@@ -197,7 +198,7 @@ impl Path {
         counterclockwise: bool,
     ) -> Result<&mut Self, ShapeError> {
         let way = in_reach(to - self.last)?;
-        let rotation = super::degrees(way.y.atan2(way.x));
+        let rotation = super::degrees(atan2(way.y, way.x));
         self.ellipse_to(
             to,
             way.len() / 2.0,

@@ -11,6 +11,7 @@ use crate::error::{
 };
 use crate::profile::Profile;
 use crate::tolerance::{JOIN, REACH, is_off};
+use crate::trig::atan2;
 use crate::vector::V2;
 
 /// What replaces a corner
@@ -256,7 +257,7 @@ impl Loop {
         let b = self.curves[i].heading(0.0);
         (!runs_on(a, b)).then(|| Corner {
             at: self.curves[i].from_point(),
-            turn: degrees(a.cross(b).atan2(a.dot(b))),
+            turn: degrees(atan2(a.cross(b), a.dot(b))),
             in_hole,
         })
     }

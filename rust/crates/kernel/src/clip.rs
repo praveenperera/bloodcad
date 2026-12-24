@@ -13,15 +13,51 @@ use holes::LoopIndex;
 
 pub(crate) use ears::SCANNED;
 
+/// One of the two sides of an edge that is not part of a triangle yet
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct EdgeSide {
+    edge: u32,
+    /// The other side of the same edge has the other value
+    back: bool,
+}
+
+impl EdgeSide {
+    #[inline]
+    pub(crate) fn new(edge: usize, back: bool) -> Self {
+        Self {
+            edge: u32::try_from(edge).expect("a cut has fewer than 4 billion edges"),
+            back,
+        }
+    }
+
+    /// The same edge from the other side
+    #[inline]
+    pub(crate) fn across(self) -> Self {
+        Self {
+            back: !self.back,
+            ..self
+        }
+    }
+
+    pub(crate) fn edge(self) -> usize {
+        self.edge as usize
+    }
+
+    pub(crate) fn is_back(self) -> bool {
+        self.back
+    }
+
+    /// A number for each side of all edges
+    fn row(self) -> usize {
+        2 * self.edge() + usize::from(self.back)
+    }
+}
+
 /// One side of a mesh edge during assembly
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Seam {
     /// One side of an edge of the polygons that are cut
-    Edge {
-        edge: u32,
-        /// The other side of the same edge has the other value
-        back: bool,
-    },
+    Edge(EdgeSide),
     /// A side of a finished triangle
     Side(Side),
 }
@@ -29,16 +65,15 @@ pub(crate) enum Seam {
 impl Seam {
     #[inline]
     pub(crate) fn edge(edge: usize, back: bool) -> Self {
-        Self::Edge {
-            edge: u32::try_from(edge).expect("a cut has fewer than 4 billion edges"),
-            back,
-        }
+        Self::Edge(EdgeSide::new(edge, back))
     }
 }
 
 /// Triangles with the sides that lie opposite each other
 #[derive(Debug, Default)]
 pub(crate) struct Weave {
+    /// How many triangles there are already, as the new ones get the numbers behind them
+    pub(crate) first: usize,
     pub(crate) corners: Vec<[PointId; 3]>,
     pub(crate) joins: Vec<(Seam, Seam)>,
 }
@@ -47,6 +82,44 @@ impl Weave {
     pub(crate) fn join(&mut self, a: Seam, b: Seam) {
         self.joins.push((a, b));
     }
+}
+
+/// Follows the joins through edges and vanished slivers until each links two sides of triangles
+///
+/// Each such pair comes twice, once from either side
+pub(crate) fn settle_joins(joins: &[(Seam, Seam)]) -> Vec<(Side, Side)> {
+    let rows = joins
+        .iter()
+        .flat_map(|&(a, b)| [a, b])
+        .filter_map(|s| match s {
+            Seam::Edge(e) => Some(2 * e.edge() + 2),
+            Seam::Side(_) => None,
+        })
+        .max()
+        .unwrap_or(0);
+    let mut beyond = vec![Seam::edge(0, false); rows];
+    for &(a, b) in joins {
+        for (one, other) in [(a, b), (b, a)] {
+            if let Seam::Edge(e) = one {
+                beyond[e.row()] = other;
+            }
+        }
+    }
+    let end_of = |mut s: Seam| loop {
+        match s {
+            Seam::Side(h) => return h,
+            Seam::Edge(e) => s = beyond[e.across().row()],
+        }
+    };
+    let mut links = Vec::with_capacity(joins.len());
+    for &(a, b) in joins {
+        for (one, other) in [(a, b), (b, a)] {
+            if let Seam::Side(h) = one {
+                links.push((h, end_of(other)));
+            }
+        }
+    }
+    links
 }
 
 /// A polygon corner. `opposite` lies across the edge from this corner to `next`
@@ -139,6 +212,26 @@ impl Clipper {
             }
         }
         self.loops.push(head);
+    }
+
+    /// Registers every loop of the corners added so far for whose first corner `takes` is true.
+    /// `next` holds the corner that each leads to
+    pub(crate) fn close_loops(&mut self, next: &[usize], takes: impl Fn(usize) -> bool) {
+        let mut seen = vec![false; next.len()];
+        for i in 0..next.len() {
+            if seen[i] || !takes(i) {
+                continue;
+            }
+            self.close_loop(i);
+            let mut j = i;
+            loop {
+                seen[j] = true;
+                j = next[j];
+                if j == i {
+                    break;
+                }
+            }
+        }
     }
 
     /// The corners of a loop, from `head` on
@@ -572,7 +665,7 @@ impl Clipper {
         let n = self.nodes[i];
         let p = self.nodes[n.prev];
         let q = self.nodes[n.next];
-        let [first, second, third] = crate::Triangle::new(w.corners.len()).sides();
+        let [first, second, third] = crate::Triangle::new(w.first + w.corners.len()).sides();
         w.corners.push([p.vertex, n.vertex, q.vertex]);
         w.join(Seam::Side(first), p.opposite);
         w.join(Seam::Side(second), n.opposite);

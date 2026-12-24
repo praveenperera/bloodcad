@@ -1,0 +1,47 @@
+//! Shapes that the tests of several modules use
+
+use crate::ids::{PointId, Table};
+use crate::primitive::{BoxPosition, block};
+use crate::solid::Solid;
+use crate::vector::{ORIGIN, V3, v3};
+
+/// A cube around a point
+pub(crate) fn cube(size: f64, x: f64, y: f64, z: f64) -> Solid {
+    block(v3(size, size, size), BoxPosition::Center(v3(x, y, z))).unwrap()
+}
+
+/// A box with its lowest corner in a place
+pub(crate) fn stood(x: f64, y: f64, z: f64, at: V3) -> Solid {
+    block(v3(x, y, z), BoxPosition::Corner(at)).unwrap()
+}
+
+/// How the second of two solids goes into one with the first
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Beside {
+    AsItIs,
+    InsideOut,
+}
+
+/// Both solids as one, just as they lie, which [`Mesh::to_solid`](crate::Mesh::to_solid) would
+/// refuse where they cross
+pub(crate) fn both_of(a: &Solid, b: &Solid, way: Beside) -> Solid {
+    let mut points: Table<PointId, V3> = a.points().clone();
+    let later: Table<PointId, PointId> = b.points().iter().map(|&p| points.push(p)).collect();
+    let own = a.triangles().map(|t| t.sides().map(|h| a.corners()[h]));
+    let other = b.triangles().map(|t| {
+        let [i, j, k] = t.sides().map(|h| later[b.corners()[h]]);
+        if way == Beside::InsideOut {
+            [i, k, j]
+        } else {
+            [i, j, k]
+        }
+    });
+    Solid::from_triangles(points, own.chain(other).collect(), None).unwrap()
+}
+
+/// A square box that may be thinner than [`block`] allows
+pub(crate) fn flat_box(size: f64, height: f64) -> Solid {
+    let s = stood(size, size, 1.0, ORIGIN);
+    let points = s.points().map(|p| v3(p.x, p.y, p.z * height));
+    Solid::from_sides(&points, s.weaving(), None)
+}

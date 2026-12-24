@@ -2,7 +2,8 @@
 
 use crate::error::{ShapeError, ShapeErrorKind};
 use crate::plane::{Axis, Plane};
-use crate::vector::{ORIGIN, V2, V3, sin_cos_degrees, v2, v3};
+use crate::trig::sin_cos_degrees;
+use crate::vector::{ORIGIN, V2, V3, v2, v3};
 
 /// A straight map of space: a move, turn, mirror, scale, stretch, shear or several of them
 ///

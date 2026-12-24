@@ -5,6 +5,7 @@ use crate::error::{ShapeError, ShapeErrorKind::TooFine};
 use crate::ids::PointId;
 use crate::region::Region;
 use crate::tolerance::{MOST_POINTS, MOST_TRIANGLES, SPECK, Tolerance, whole_steps};
+use crate::trig::atan2;
 use crate::vector::V3;
 
 /// `outline` holds the number of points of each loop in a ring. Point `i` of one ring joins point
@@ -43,7 +44,7 @@ fn ring_twist(outline: &[usize], low: &[V3], high: &[V3]) -> f64 {
 
 /// The angle between two vectors in radians
 pub(crate) fn angle_between(a: V3, b: V3) -> f64 {
-    a.cross(b).len().atan2(a.dot(b))
+    atan2(a.cross(b).len(), a.dot(b))
 }
 
 /// The largest turn of a side from one ring to the next, in radians, as seen along the wall

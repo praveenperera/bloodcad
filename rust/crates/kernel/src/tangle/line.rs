@@ -7,6 +7,7 @@ use crate::facet::Facet;
 use crate::ids::{Table, Triangle};
 use crate::solid::Solid;
 use crate::tolerance::SPECK;
+use crate::trig::{atan2, cos, sin};
 use crate::vector::{V3, v3};
 use crate::winding::Surrounding;
 
@@ -88,12 +89,12 @@ impl Solid {
             let width = (to.angle - from.angle).rem_euclid(TAU);
             let reach = from.reach.min(to.reach);
             // surfaces that lie on each other are a little apart after rounding
-            if reach * width.min(FRAC_PI_2).sin() <= CROSSING_DEPTH {
+            if reach * sin(width.min(FRAC_PI_2)) <= CROSSING_DEPTH {
                 continue;
             }
             let angle = from.angle + width / 2.0;
             let spot = line.middle
-                + (right * angle.cos() + up * angle.sin()) * (0.1 * reach.min(line.length));
+                + (right * cos(angle) + up * sin(angle)) * (0.1 * reach.min(line.length));
             match (x.is_material(angle), y.is_material(angle)) {
                 (true, true) => twice = Some(spot),
                 (false, false) => never = Some(spot),
@@ -241,7 +242,7 @@ impl Facet {
             .iter()
             .fold(0f64, |reach, &p| reach.max((p - line.middle).dot(way)));
         HalfSheet {
-            angle: way.dot(up).atan2(way.dot(right)),
+            angle: atan2(way.dot(up), way.dot(right)),
             reach,
         }
     }

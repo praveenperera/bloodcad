@@ -1,6 +1,7 @@
 //! The place on a curve that is nearest to a point
 
 use super::{Curve, MEET, arc_places, is_round};
+use crate::trig::{atan, atan2, sin_cos, tan};
 use crate::vector::V2;
 
 /// A place on a curve. `t` runs from 0 to 1 along it
@@ -54,7 +55,7 @@ impl Curve {
                 ..
             } if is_round(u, v) => {
                 let way = p - center;
-                let mut found = arc_places(start, sweep, way.dot(v).atan2(way.dot(u)));
+                let mut found = arc_places(start, sweep, atan2(way.dot(v), way.dot(u)));
                 found.retain(|&t| t > 0.0 && t < 1.0);
                 found
             }
@@ -109,12 +110,12 @@ impl Curve {
                 // the tangent of half the angle needs pieces well below half a turn
                 let pieces = (sweep.abs() / 1.6).ceil().max(1.0);
                 let turn = sweep / pieces;
-                let end = (turn / 2.0).tan();
+                let end = tan(turn / 2.0);
                 let w = center - p;
                 let way = if sweep < 0.0 { -1.0 } else { 1.0 };
                 for i in 0..pieces as u32 {
                     let i = f64::from(i);
-                    let (s, k) = (start + turn * i).sin_cos();
+                    let (s, k) = sin_cos(start + turn * i);
                     let x = u * k + v * s;
                     let y = v * k - u * s;
                     let (wx, wy, xy, more) = (w.dot(x), w.dot(y), x.dot(y), y.dot(y) - x.dot(x));
@@ -135,8 +136,8 @@ impl Curve {
                     let mut found = Vec::new();
                     rises(controls, &mut found);
                     for (from, to) in found {
-                        let low = 2.0 * (end * from).atan() / turn;
-                        let high = 2.0 * (end * to).atan() / turn;
+                        let low = 2.0 * atan(end * from) / turn;
+                        let high = 2.0 * atan(end * to) / turn;
                         out.push(((i + low) / pieces, (i + high) / pieces));
                     }
                 }

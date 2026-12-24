@@ -13,7 +13,8 @@ use crate::profile::{Faceted, Profile};
 use crate::solid::Solid;
 use crate::surface::Surface;
 use crate::tolerance::{JOIN, MOST_POINTS, MOST_TRIANGLES, Tolerance};
-use crate::vector::{ORIGIN, V2, sin_cos_degrees, v3};
+use crate::trig::sin_cos_degrees;
+use crate::vector::{ORIGIN, V2, v3};
 
 /// How far the outline reaches from the axis. Fails when it crosses the axis or touches it at a
 /// lone corner
