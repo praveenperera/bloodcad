@@ -666,13 +666,21 @@ impl fmt::Display for Totals {
                 f,
                 "{question}, for a part that was not treated: {} products with an answer of the solver today, {} by the rules",
                 one.today,
-                one.by_the_rules.len()
+                one.lacking(Lacks::Nothing).len()
             )?;
-            for product in &one.by_the_rules {
-                writeln!(f, "  {product}")?;
-            }
-            for (lacks, count) in one.lacks.iter().filter(|(l, _)| **l != Lacks::Nothing) {
-                writeln!(f, "  {count} lack {lacks}")?;
+            for (lacks, products) in &one.products {
+                if *lacks != Lacks::Nothing {
+                    writeln!(f, "  {} lack {lacks}", products.len())?;
+                }
+                // nearly the whole catalog lacks these
+                if !matches!(
+                    lacks,
+                    Lacks::PullAlong | Lacks::PullAcross | Lacks::TwoTests
+                ) {
+                    for product in products {
+                        writeln!(f, "    {product}")?;
+                    }
+                }
             }
         }
         writeln!(f, "values that do not go together: {}", conflicts.len())?;

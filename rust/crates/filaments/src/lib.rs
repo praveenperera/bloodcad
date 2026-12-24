@@ -41,7 +41,7 @@ mod supplement;
 
 pub use catalog::{
     ATTRIBUTION, Catalog, Choice, DataError, DatasetVersion, FORMAT, Header, LICENCE, Maker,
-    NoProduct, Pin, Product, Sku, Temperatures, Variant,
+    NOTICES, NoProduct, Pin, Product, Sku, Temperatures, Variant,
 };
 pub use confirmed::{Compared, Comparisons, Confirmed, Current, values_from};
 pub use contents::Contents;

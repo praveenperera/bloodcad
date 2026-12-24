@@ -64,6 +64,9 @@ pub enum Lacks {
     Nothing,
     /// Only the word of the maker on whether the bars were treated after the print
     AWordOnTreatment,
+    /// A pull of bars that were not treated. The ones that there are were, so they are enough only for a part that is
+    /// treated in the same way
+    UntreatedBars,
     /// A pull of bars with crossed lines
     PullAlong,
     /// A pull of bars that printed standing up
@@ -81,7 +84,10 @@ impl fmt::Display for Lacks {
         f.write_str(match self {
             Self::Nothing => "nothing",
             Self::AWordOnTreatment => {
-                "only a word on whether the bars were treated, or a test of its own"
+                "only the word whether the bars were treated, which one question to the maker would settle"
+            }
+            Self::UntreatedBars => {
+                "a pull of bars that were not treated, and have enough for a part that is treated as their bars were"
             }
             Self::PullAlong => "a pull of bars with crossed lines",
             Self::PullAcross => "a pull of bars that printed standing up",
@@ -92,7 +98,7 @@ impl fmt::Display for Lacks {
     }
 }
 
-/// How well a value fits a part that was not treated
+/// How well a value fits a part in one state
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Fit {
     Whole,
@@ -103,9 +109,16 @@ enum Fit {
 impl Filament {
     /// What is missing for an answer to this question by the rules, for the variant that was chosen
     pub fn lacks(&self, question: Question) -> Lacks {
-        let pull = |fit: Fit, test: Lacks| match fit {
+        let untreated = &Treated::No;
+        let is_for_treated = |fit: &dyn Fn(&Treated) -> Fit| {
+            let states = self.facts().iter().filter_map(|f| f.treated.said());
+            let mut other = states.filter(|state| *state != untreated);
+            other.any(|state| fit(state) == Fit::Whole)
+        };
+        let pull = |fit: &dyn Fn(&Treated) -> Fit, test: Lacks| match fit(untreated) {
             Fit::Whole => Lacks::Nothing,
             Fit::TreatmentNotSaid => Lacks::AWordOnTreatment,
+            Fit::No if is_for_treated(fit) => Lacks::UntreatedBars,
             Fit::No => test,
         };
         let stay = |pull: Fit, across: bool, test: Lacks| match (pull, self.stays(across)) {
@@ -118,38 +131,42 @@ impl Filament {
             (_, false) => Lacks::TwoTests,
         };
         match question {
-            Question::Along => pull(self.along(), Lacks::PullAlong),
-            Question::Across => pull(self.across(), Lacks::PullAcross),
-            Question::Bends => pull(
-                self.best(What::Stiffness, |p| matches!(p, Pulled::InLayers(_))),
-                Lacks::PullAlong,
-            ),
-            Question::AlongForAnHour => stay(self.along(), false, Lacks::StayAlong),
-            Question::AcrossForAnHour => stay(self.across(), true, Lacks::StayAcross),
+            Question::Along => pull(&|part| self.along(part), Lacks::PullAlong),
+            Question::Across => pull(&|part| self.across(part), Lacks::PullAcross),
+            Question::Bends => {
+                let is_right = |p: &Pulled| matches!(p, Pulled::InLayers(_));
+                let bends = |part: &Treated| self.best(What::Stiffness, part, is_right);
+                pull(&bends, Lacks::PullAlong)
+            }
+            Question::AlongForAnHour => stay(self.along(untreated), false, Lacks::StayAlong),
+            Question::AcrossForAnHour => stay(self.across(untreated), true, Lacks::StayAcross),
         }
     }
 
-    fn across(&self) -> Fit {
-        self.best(What::Strength, |p| *p == Pulled::AcrossLayers)
+    fn across(&self, part: &Treated) -> Fit {
+        self.best(What::Strength, part, |p| *p == Pulled::AcrossLayers)
     }
 
     /// Bars whose lines ran in an unknown way, or all along the pull, count only together with bars across the layers
-    fn along(&self) -> Fit {
+    fn along(&self, part: &Treated) -> Fit {
         let is_crossed = |p: &Pulled| {
             matches!(
                 p,
                 Pulled::InLayers(Known::Is(LineWay::Crossed | LineWay::Square))
             )
         };
-        let any = self.best(What::Strength, |p| matches!(p, Pulled::InLayers(_)));
-        self.best(What::Strength, is_crossed)
-            .min(any.max(self.across()))
+        let any = self.best(What::Strength, part, |p| matches!(p, Pulled::InLayers(_)));
+        self.best(What::Strength, part, is_crossed)
+            .min(any.max(self.across(part)))
     }
 
-    fn best(&self, what: What, is_right: impl Fn(&Pulled) -> bool) -> Fit {
+    fn best(&self, what: What, part: &Treated, is_right: impl Fn(&Pulled) -> bool) -> Fit {
         let facts = self.facts().iter().filter(|f| f.what == what);
         let right = facts.filter(|f| f.pulled.said().is_some_and(&is_right));
-        right.map(|f| self.fit(f, true)).min().unwrap_or(Fit::No)
+        right
+            .map(|f| self.fit(f, part, true))
+            .min()
+            .unwrap_or(Fit::No)
     }
 
     /// Whether bars held a load for an hour
@@ -168,11 +185,11 @@ impl Filament {
             is_right
                 && test.outcome == Outcome::Held
                 && test.time.get() >= Time::minutes(60.0)
-                && self.fit(f, false) == Fit::Whole
+                && self.fit(f, &Treated::No, false) == Fit::Whole
         })
     }
 
-    fn fit(&self, fact: &Fact, needs_spread: bool) -> Fit {
+    fn fit(&self, fact: &Fact, part: &Treated, needs_spread: bool) -> Fit {
         let has_heat = fact.measurement.as_ref().is_some_and(|m| {
             let is_set = |method: &String| SET_THE_HEAT.iter().any(|name| method.contains(name));
             match m.temperature {
@@ -188,9 +205,9 @@ impl Filament {
             && has_heat
             && is_right_water;
         match (&fact.treated, fits) {
-            (_, false) | (Known::Is(Treated::Was(_)), _) => Fit::No,
-            (Known::Is(Treated::No), true) => Fit::Whole,
-            (Known::NotSaid, true) => Fit::TreatmentNotSaid,
+            (Known::Is(state), true) if state == part => Fit::Whole,
+            (Known::NotSaid, true) if *part == Treated::No => Fit::TreatmentNotSaid,
+            _ => Fit::No,
         }
     }
 
@@ -238,10 +255,15 @@ fn has_careful_end(values: &Values<Pressure>) -> bool {
 pub struct Outlook {
     /// By the solver of this version
     pub today: usize,
-    /// By a solver with all rules, for the line or for at least one color
-    pub by_the_rules: Vec<String>,
-    /// All products by the least that is missing
-    pub lacks: BTreeMap<Lacks, usize>,
+    /// All products by the least that is missing for a solver with all rules, for the line or for at least one color
+    pub products: BTreeMap<Lacks, Vec<String>>,
+}
+
+impl Outlook {
+    /// Those that lack exactly this. The ones that lack nothing have an answer by the rules
+    pub fn lacking(&self, lacks: Lacks) -> &[String] {
+        self.products.get(&lacks).map_or(&[], Vec::as_slice)
+    }
 }
 
 /// Counts every product for every question. A test of one color counts for its product here
@@ -264,10 +286,8 @@ pub fn outlook() -> Result<BTreeMap<Question, Outlook>, FilamentError> {
             let one = all.entry(question).or_default();
             let least = choices.iter().map(|f| f.lacks(question)).min();
             let least = least.unwrap_or(Lacks::TwoTests);
-            *one.lacks.entry(least).or_default() += 1;
-            if least == Lacks::Nothing {
-                one.by_the_rules.push(product.path.clone());
-            }
+            let same = one.products.entry(least).or_default();
+            same.push(product.path.clone());
             one.today += usize::from(choices.iter().any(|f| f.has_answer_today(question)));
         }
     }

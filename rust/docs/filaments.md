@@ -6,9 +6,9 @@ that this crate gives it.
 
 ## The catalog
 
-The products and the values that their makers publish come from the
-[Open Filament Database](https://openfilamentdatabase.org) (MIT licence, in `NOTICES.md`, which
-goes along with every copy and every release). `catalog.ndjson` is a snapshot of one commit: 2,324 products, 16,675
+The products and the values that their makers publish come from the [Open Filament
+Database](https://openfilamentdatabase.org) (MIT licence, in `NOTICES.md`, which goes along with every copy and every
+release, and is in the program as `NOTICES`). `catalog.ndjson` is a snapshot of one commit: 2,324 products, 16,675
 colors and variants, and 748 values for 128 of the products.
 
 - Each value is of a product **line**. The database has no test of one color, so nothing here is one
@@ -227,7 +227,8 @@ hold for it:
   heat of the test, and a word on what was done to the bars, which was no treatment. They are the ones of Overture but
   for the nylon and the TPU (11), and PPS-CF of Bambu Lab
 - **9 products** of Polymaker, all but the nylon and the TPU, have the same, but their sheets do not say whether the
-  bars were annealed. For PolyLite PC the sheet recommends it for parts
+  bars were annealed. One question to the maker would settle it, and `coverage` names them in a row of their own. For
+  PolyLite PC the sheet recommends annealing for parts
 - The filling of all these bars was 100 %. No sheet says how the lines ran
 - **12 more** have it for a part that is annealed as their bars were: ten of Bambu Lab, and the two nylons whose damp
   bars were tested, Overture Easy Nylon and PolyMide CoPA
@@ -241,11 +242,14 @@ told. The part is not treated and stays at 23 °C:
 
 | Question | Today | By the rules | What the others lack |
 | --- | --- | --- | --- |
-| a load of a moment along the layers | 0 | 12 | 9 a word on treatment, 2,303 a pull with crossed lines |
-| a load of a moment across the layers | 0 | 12 | 9 a word on treatment, 2,303 a pull of bars printed standing up |
-| how far a part bends | 0 | 12 | 9 a word on treatment, 2,303 a pull with crossed lines |
+| a load of a moment along the layers | 0 | 12 | 9 a word on treatment, 12 bars that were not treated, 2,291 a pull with crossed lines |
+| a load of a moment across the layers | 0 | 12 | 9 a word on treatment, 12 bars that were not treated, 2,291 a pull of bars printed standing up |
+| how far a part bends | 0 | 12 | 9 a word on treatment, 12 bars that were not treated, 2,291 a pull with crossed lines |
 | a load that stays for an hour, along | 0 | 0 | 12 one load that stays, 2,312 a pull and a load that stays |
 | the same across | 0 | 0 | 12 one load that stays, 2,312 a pull and a load that stays |
+
+The 12 without untreated bars are the ones from above whose values hold for a part that is treated as their bars were.
+They are never in the same number as the first 12.
 
 ### Where the catalog says less than its sources
 
@@ -276,7 +280,8 @@ cargo run -p bloodcad-filaments-update -- layers
 
 That is no law. The closest are Overture PETG with 45.7 against 47.9 MPa, whose `±` overlap. Only one source, on PETG
 PrimaSelect, has crossed lines beside bars across the layers. The others do not say how the lines ran, and none has
-lines square to the pull.
+lines square to the pull. So for crossed and square lines it is an assumption that nothing here speaks against, and not
+proven.
 
 ### What nobody has measured, as far as we know
 

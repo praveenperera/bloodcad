@@ -493,13 +493,14 @@ fn a_report_gives_no_limit_from_bars_in_another_state() {
         Err(NotEnough::ByTheRules(lacks)) => lacks,
         other => panic!("{other:?}"),
     };
-    assert_eq!(lacks(&report_of(&[untreated, dry])), Lacks::PullAcross);
+    // the damp bars of its sheet are enough for a part that is annealed as they were
+    assert_eq!(lacks(&report_of(&[untreated, dry])), Lacks::UntreatedBars);
     assert_eq!(lacks(&report_of(&[damp])), Lacks::AWordOnTreatment);
     let both = report_of(&[annealed, dry]);
-    assert_eq!(lacks(&both), Lacks::PullAcross);
+    assert_eq!(lacks(&both), Lacks::UntreatedBars);
     let shown = both.report().to_string();
     assert!(
-        shown.contains("across the layers: missing: a pull of bars that printed standing up"),
+        shown.contains("across the layers: missing: a pull of bars that were not treated"),
         "{shown}"
     );
     // two bars have no spread that anybody knows
@@ -510,7 +511,20 @@ fn a_report_gives_no_limit_from_bars_in_another_state() {
         ("[45, 47, 44, 46, 48]", "[45, 47]"),
         ("[30, 33, 24, 31, 32]", "[30, 33]"),
     ];
-    assert_eq!(lacks(&report_of(&two)), Lacks::PullAcross);
+    assert_eq!(lacks(&report_of(&two)), Lacks::UntreatedBars);
+
+    // a filament without a sheet has only the bars of the user, and two of them are too few in any state
+    let mine = r#"{"maker": "Workshop", "line": "Own Blend", "variant": "grey"}"#;
+    let own = own_bars(mine).replacen(annealed.0, annealed.1, 1);
+    let few = own.replacen(two[2].0, two[2].1, 1);
+    let few = few
+        .replacen(two[3].0, two[3].1, 1)
+        .replacen(two[4].0, two[4].1, 1);
+    for (text, lack) in [(own, Lacks::UntreatedBars), (few, Lacks::PullAcross)] {
+        let file = [UsersFile::read("mine.json", &text).unwrap()];
+        let own = Filament::from_files("Workshop", "Own Blend", Some("grey"), &file).unwrap();
+        assert_eq!(lacks(&own), lack);
+    }
 
     // the solver has one text for the state, so nothing of it may get lost
     let own = both.facts().iter().find(|f| f.id == "bars.json/across");
@@ -793,31 +807,37 @@ fn the_guide_says_which_single_test_helps() {
     let all = outlook().unwrap();
     let of = |question: Question| {
         let one = &all[&question];
-        assert_eq!(one.lacks.values().sum::<usize>(), 2324);
-        let by_the_rules = one.by_the_rules.len();
-        assert_eq!(
-            one.lacks.get(&Lacks::Nothing).copied().unwrap_or(0),
-            by_the_rules
-        );
-        let mut lacks = one.lacks.clone();
-        lacks.remove(&Lacks::Nothing);
-        (
-            one.today,
-            by_the_rules,
-            lacks.into_iter().collect::<Vec<_>>(),
-        )
+        assert_eq!(one.products.values().map(Vec::len).sum::<usize>(), 2324);
+        let others = one.products.iter().filter(|(l, _)| **l != Lacks::Nothing);
+        let others: Vec<_> = others.map(|(l, products)| (*l, products.len())).collect();
+        (one.today, one.lacking(Lacks::Nothing).len(), others)
     };
     let word = (Lacks::AWordOnTreatment, 9);
-    let along = vec![word, (Lacks::PullAlong, 2303)];
+    let treated = (Lacks::UntreatedBars, 12);
+    let along = vec![word, treated, (Lacks::PullAlong, 2291)];
     assert_eq!(of(Question::Along), (0, 12, along.clone()));
     assert_eq!(of(Question::Bends), (0, 12, along));
-    let across = vec![word, (Lacks::PullAcross, 2303)];
+    let across = vec![word, treated, (Lacks::PullAcross, 2291)];
     assert_eq!(of(Question::Across), (0, 12, across));
     let stays = |test| vec![(test, 12), (Lacks::TwoTests, 2312)];
     let along = (0, 0, stays(Lacks::StayAlong));
     assert_eq!(of(Question::AlongForAnHour), along);
     let across = (0, 0, stays(Lacks::StayAcross));
     assert_eq!(of(Question::AcrossForAnHour), across);
+
+    // one question to Polymaker is worth nine products, so they are named
+    let ask = all[&Question::Across].lacking(Lacks::AWordOnTreatment);
+    assert_eq!(ask, all[&Question::Along].lacking(Lacks::AWordOnTreatment));
+    let maker = |path: &String| catalog().product(path).unwrap().maker.parent.as_deref();
+    assert!(
+        ask.iter().all(|path| maker(path) == Some("Polymaker")),
+        "{ask:?}"
+    );
+    let shown = Totals::count().unwrap().to_string();
+    assert!(
+        shown.contains("one question to the maker would settle\n    polylite/"),
+        "{shown}"
+    );
 }
 
 /// What the guide says that the data hold for a load of a moment across the layers, by the rules in it

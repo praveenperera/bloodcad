@@ -22,6 +22,10 @@ const PIN: &str = include_str!("../data/ofd/pin.json");
 /// The licence of the Open Filament Database, which has to go along with every copy of the data
 pub const LICENCE: &str = include_str!("../data/ofd/LICENSE");
 
+/// What the program ships that others wrote, with their licences. A program that somebody passes on alone has to be able
+/// to show it
+pub const NOTICES: &str = include_str!("../../../NOTICES.md");
+
 /// How the Open Filament Database asks to be named
 pub const ATTRIBUTION: &str =
     "Filament data from Open Filament Database (https://openfilamentdatabase.org)";

@@ -1,8 +1,8 @@
 //! The snapshot, and how a product is chosen from it
 
 use bloodcad_filaments::{
-    ATTRIBUTION, Catalog, Contents, DataError, Direction, Kind, LICENCE, NoProduct, Pin, Process,
-    Product, Unit, sha256,
+    ATTRIBUTION, Catalog, Contents, DataError, Direction, Kind, LICENCE, NOTICES, NoProduct, Pin,
+    Process, Product, Unit, sha256,
 };
 
 const SNAPSHOT: &str = include_str!("../data/ofd/catalog.ndjson");
@@ -315,9 +315,8 @@ fn what_a_sheet_leaves_out_stays_left_out() {
 
 #[test]
 fn the_licence_goes_along() {
-    let notices = include_str!("../../../NOTICES.md");
-    assert!(notices.contains(LICENCE.trim()) && LICENCE.contains("Permission is hereby granted"));
+    assert!(NOTICES.contains(LICENCE.trim()) && LICENCE.contains("Permission is hereby granted"));
     let name = ATTRIBUTION.split(" (").next().unwrap();
-    assert!(notices.contains(name), "{name}");
-    assert!(notices.contains(&Pin::bundled().unwrap().commit));
+    assert!(NOTICES.contains(name), "{name}");
+    assert!(NOTICES.contains(&Pin::bundled().unwrap().commit));
 }
