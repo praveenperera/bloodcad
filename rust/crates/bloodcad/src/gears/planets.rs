@@ -1,7 +1,7 @@
 //! Planetary gears: a sun, planets around it and a ring
 
 use bloodcad_kernel::{
-    self as kernel, GearWarning, GivesWay, JointFault, PlanetaryGearOptions, PlanetarySetSpec,
+    self as kernel, GearWarning, GivesWay, PlanetaryFault, PlanetaryGearOptions, PlanetarySetSpec,
     PlanetarySpec, RingWall, ToothPlane,
 };
 use bloodcad_units::{Angle, Length, Pressure, Quantity, Torque};
@@ -376,14 +376,15 @@ impl PlanetarySet {
     /// Proves that the gears keep their gap while they turn, and that their teeth hold the sun and
     /// the planets in the ring
     pub fn check(&self) -> Result<()> {
+        let slips = |parts| {
+            let reason = "the teeth let the gears slide out along their axes";
+            Fault::new(FaultCode::NoHold, parts, reason)
+                .hint("make the gears thicker, or let their teeth lean more")
+        };
         self.made.check().map_err(|e| match e {
-            JointFault::Motion(e) => Fault::of_motion::<Angle>(e, self.gap),
-            JointFault::Slips { hold } => {
-                let parts = ["sun, planet", "planet, ring"][hold.min(1)];
-                let reason = "the teeth let the gears slide out along their axes";
-                Fault::new(FaultCode::NoHold, parts, reason)
-                    .hint("make the gears thicker, or let their teeth lean more")
-            }
+            PlanetaryFault::Motion(e) => Fault::of_motion::<Angle>(e, self.gap),
+            PlanetaryFault::SunSlips => slips("sun, planet"),
+            PlanetaryFault::PlanetsSlip => slips("planet, ring"),
         })
     }
 

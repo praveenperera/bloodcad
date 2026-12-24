@@ -3,8 +3,8 @@
 
 use bloodcad_kernel::trig::{atan, sin};
 use bloodcad_kernel::{
-    Approach, Axis, BevelSpec, Direction, GearDrive, GenevaSpec, GivesWay, JointFault, Motion,
-    MotionError, MotionReport, ORIGIN, PartMove, PlanetaryGearOptions, PlanetarySet,
+    Approach, Axis, BevelSpec, Direction, GearDrive, GenevaSpec, GivesWay, Motion, MotionError,
+    MotionReport, ORIGIN, PartMove, PlanetaryFault, PlanetaryGearOptions, PlanetarySet,
     PlanetarySetSpec, PlanetarySpec, RackSpec, WormSizes, WormSpec, bevel_gears, gear_rack,
     geneva_drive, mesh_rack, planetary_gear, print_in_place_planetary, worm_drive,
 };
@@ -275,13 +275,15 @@ fn a_set_that_prints_in_place_keeps_its_gap_and_holds_together() {
         play: 0.8 * s.play,
         ..s.clone()
     };
-    assert_eq!(early.check(), Err(JointFault::Slips { hold: 0 }));
+    assert_eq!(early.check(), Err(PlanetaryFault::SunSlips));
     let wide = PlanetarySet {
         gap: s.gap + 0.15,
         ..s
     };
     match wide.check() {
-        Err(JointFault::Motion(MotionError::TooClose(a))) => assert!(a.gap > 0.3 && a.gap < 0.45),
+        Err(PlanetaryFault::Motion(MotionError::TooClose(a))) => {
+            assert!(a.gap > 0.3 && a.gap < 0.45)
+        }
         met => panic!("{met:?}"),
     }
 }

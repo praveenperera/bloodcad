@@ -26,9 +26,9 @@ pub use drive::GearDrive;
 pub use error::GearError;
 pub use pair::{GearMesh, mesh_gears};
 pub use planetary::{
-    GearWarning, GivesWay, PlanetPlacement, PlanetaryGear, PlanetaryGearOptions, PlanetaryLayout,
-    PlanetarySet, PlanetarySetSpec, PlanetarySpec, RingWall, ToothStress, TrainStress,
-    planetary_gear, planetary_layout, print_in_place_planetary, validate_planetary,
+    GearWarning, GivesWay, PlanetPlacement, PlanetaryFault, PlanetaryGear, PlanetaryGearOptions,
+    PlanetaryLayout, PlanetarySet, PlanetarySetSpec, PlanetarySpec, RingWall, ToothStress,
+    TrainStress, planetary_gear, planetary_layout, print_in_place_planetary, validate_planetary,
 };
 pub use rack::{Rack, RackSpec, gear_rack, mesh_rack};
 pub use solid::{ExternalGearOptions, Gear, InternalGearOptions, external_gear, internal_gear};

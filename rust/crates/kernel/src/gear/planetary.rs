@@ -17,7 +17,7 @@ use crate::plane::{Axis, Direction};
 use crate::tolerance::Tolerance;
 use crate::trig::pow;
 
-pub use in_place::{PlanetarySet, PlanetarySetSpec, print_in_place_planetary};
+pub use in_place::{PlanetaryFault, PlanetarySet, PlanetarySetSpec, print_in_place_planetary};
 pub use layout::{
     PlanetPlacement, PlanetaryLayout, PlanetarySpec, planetary_layout, validate_planetary,
 };

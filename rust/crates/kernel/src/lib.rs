@@ -145,11 +145,11 @@ pub use gap::{Closest, Meeting, triangle_gap2};
 pub use gear::{
     BevelGears, BevelSpec, ExternalGearOptions, Gear, GearDrive, GearError, GearGeometry, GearHand,
     GearKind, GearMesh, GearSpec, GearWarning, GivesWay, InternalGearOptions, PlanetPlacement,
-    PlanetaryGear, PlanetaryGearOptions, PlanetaryLayout, PlanetarySet, PlanetarySetSpec,
-    PlanetarySpec, Rack, RackSpec, RingWall, Teeth, ToothPlane, ToothStress, TrainStress,
-    WormDrive, WormSizes, WormSpec, bevel_gears, external_gear, gear_rack, internal_gear,
-    mesh_gears, mesh_rack, planetary_gear, planetary_layout, print_in_place_planetary,
-    validate_planetary, worm_drive,
+    PlanetaryFault, PlanetaryGear, PlanetaryGearOptions, PlanetaryLayout, PlanetarySet,
+    PlanetarySetSpec, PlanetarySpec, Rack, RackSpec, RingWall, Teeth, ToothPlane, ToothStress,
+    TrainStress, WormDrive, WormSizes, WormSpec, bevel_gears, external_gear, gear_rack,
+    internal_gear, mesh_gears, mesh_rack, planetary_gear, planetary_layout,
+    print_in_place_planetary, validate_planetary, worm_drive,
 };
 pub use geneva::{GenevaDrive, GenevaSpec, geneva_drive};
 pub use heal::RemoveError;
