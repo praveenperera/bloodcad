@@ -41,18 +41,13 @@ blower/housing 3MF: 18 built, 24 read, 17 the same
 blower/housing STL: 18 built, 25 read, 17 the same
 
 # The inside corners of the case are cones that lean by 3 degrees. `blend` leaves its walls free in the built part, and the
-# file shows them within 0.003 mm of the drawn ones. A post counts from its other end there. The short arcs beside the slots are
-# free in the built part too: the file shows the outer four, and the 3MF also the inner four. The corners of the lid count as arcs
-# in the file and as rounds in the built part, and only the file shows the rounds at the corners of its top
-meter-case/case 3MF: 24 built, 32 read, 21 the same
-meter-case/case STL: 24 built, 28 read, 22 the same
+# file shows them within 0.003 mm of the drawn ones. One post counts from its other end there, in the 3MF two. The short arcs
+# beside the slots are free in the built part too: the file shows the outer four, and the 3MF also the inner four. The corners
+# of the lid count as arcs in the file and as rounds in the built part, and only the file shows the rounds at the corners of its top
+meter-case/case 3MF: 24 built, 32 read, 22 the same
+meter-case/case STL: 24 built, 28 read, 23 the same
 meter-case/lid 3MF: 33 built, 37 read, 29 the same
 meter-case/lid STL: 33 built, 37 read, 29 the same
-
-# Two short cones of the built part, 0.04 mm wider at one end, are too small a lean for a file. The inside counts nine flat sides
-# in the built part, and none in the file
-sensor-housing/housing 3MF: 32 built, 30 read, 29 the same
-sensor-housing/housing STL: 32 built, 30 read, 29 the same
 
 # The rounds at the corners of the floor are free in the built part, and the file shows them. The STL shows two arcs inside too
 vented-shell/part 3MF: 17 built, 21 read, 17 the same

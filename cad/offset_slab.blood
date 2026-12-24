@@ -105,6 +105,9 @@ fn Layer.plan(l: Layer) -> LayerPlan {
         let main_at = first
         // a round face asks for the distance from its true surface and not from its facets
         let rounds: Vec<V3> = []
+        // the planes of facets on known faces, and whether the layer goes on smoothly from them over others
+        let known_planes: Vec<Level> = []
+        let is_mixed = false
         k = first
         loop {
             out.place[k] = out.far.len()
@@ -115,6 +118,7 @@ fn Layer.plan(l: Layer) -> LayerPlan {
             }
             if s.on_round(k) is .Some(way) { rounds.push(way) }
             else { far.add(n, out.heights[k / 3]) }
+            if s.surface_at(k) is .Free | .Unknown { .. } { is_mixed = true } else { known_planes.push(Level { normal: n, height: out.heights[k / 3] }) }
             near.add(n, l.start_height())
             if open_ends && !l.is_joined(before(k)) { break }
             k = s.pair[before(k)]
@@ -154,12 +158,14 @@ fn Layer.plan(l: Layer) -> LayerPlan {
             // at an inner edge the solid goes on beyond that plane, and nothing would cut the layer off there
             if goes is .Some(way) { if !l.kept[across] && way.dot(n) > height && s.bulge(side) > 0.0 { continue } }
             far.add(n, height)
+            known_planes.push(Level { normal: n, height })
             if !l.kept[across] { stops.push(n) }
             if l.ends == .OnFaces && l.skin == 0.0 && (l.kept[across] || l.side < 0.0) { walls.push(across) }
         } }
         let up = main.unit()
         let level: Option<f64> = if s.on_round(main_at) is .None { .Some(out.heights[main_at / 3]) } else { .None }
         let by = if level is .Some(height) { on_level(far.solve(), up, height) } else { far.solve() }
+        if is_mixed { by = on_levels_of(by, known_planes) }
         let bent: Option<V3> = .None
         if walls.len() > 0 {
             if tree is .None { tree = .Some(s.tree(0.0)) }
@@ -314,6 +320,15 @@ fn Layer.facet_heights(l: Layer) -> Vec<f64> {
 
 /// Shifts a move so that it gains exactly `height` along the unit vector `n`
 fn on_level(by: V3, n: V3, height: f64) -> V3 { by.plus(n.times(height - by.dot(n))) }
+
+/// The shortest change of a move that takes it onto all these planes. Those that disagree share the error
+///
+/// At a seam between a cylinder and a free face, all facets around a point together would turn the ridges of the cylinder
+fn on_levels_of(by: V3, planes: [Level]) -> V3 {
+    let fit = PlaneFit.new()
+    for p in planes { fit.add(p.normal, p.height - p.normal.dot(by)) }
+    by.plus(fit.solve())
+}
 
 /// Marks triangles that turn over before the layer reaches its full depth, as on a tight round
 fn Layer.tight(l: Layer, p: LayerPlan) -> Vec<bool> {

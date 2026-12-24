@@ -208,3 +208,46 @@ test "a wall without tiny steps still reaches the foot of an open riser" {
     assert sound(made)
     for y in [-10.0f64, 0.0, 10.0] { assert made.contains(v3(0.02, y, 78.5)) && !made.contains(v3(-0.02, y, 78.5)) && !made.contains(v3(0.02, y, 76.9)) }
 }
+
+/// A block with rounded upright corners under a dome, and one edge of the dome rounded
+fn domed_block() -> Solid fails { ShapeError, FeatureError } {
+    let upright = extrude(Profile.new(Loop.rounded_rectangle(90.0, 60.0, 12.0)?)?, 50.0)?
+    let block = intersect(upright, sphere(150.0, .{ at: v3(0.0, 0.0, -110.0) })?)?
+    fillet(block, block.edges_at([v3(0.0, -30.0, std.f64.sqrt(150.0 * 150.0 - 30.0 * 30.0) - 110.0)])?, 6.0)?
+}
+
+/// How many tall facets stand around the upright corners at (`x`, `y`) and its mirror images, and how far they are from the planes
+/// of a corner that has `facets` even ones
+fn corner_facets(s: Solid, x: f64, y: f64, radius: f64, facets: u64) -> (u64, f64) {
+    let step = 0.5 * std.f64.PI / facets.to_f64()
+    let (count, worst): (u64, f64) = (0, 0.0)
+    for t in 0..s.triangle_count() {
+        let c = [v3(p.x.abs() - x, p.y.abs() - y, p.z) for p in s.triangle(t)]
+        if c.any({ p => (v2(p.x, p.y).len() - radius).abs() > 0.02 || p.x < -1e-6 || p.y < -1e-6 }) { continue }
+        if c[0].z.max(c[1].z).max(c[2].z) - c[0].z.min(c[1].z).min(c[2].z) < 1.0 { continue }
+        count += 1
+        let middle = c[0].plus(c[1]).plus(c[2])
+        let (across, along) = std.f64.sin_cos(((std.f64.atan2(middle.y, middle.x) / step).floor() + 0.5) * step)
+        for p in c { worst = worst.max((p.x * along + p.y * across - radius * (0.5 * step).cos()).abs()) }
+    }
+    (count, worst)
+}
+
+test "a wall under a dome keeps the facets of its rounded corners flat" {
+    let block = domed_block()?
+    let (count, off) = corner_facets(shell(block, block.faces_at([ORIGIN])?, 2.0)?, 33.0, 18.0, 10.0, 20)
+    // a Boolean may merge what is closer than a speck
+    assert count > 160 && off < SPECK
+}
+
+test "a wall under a sloped top with a round keeps the facets of the corners flat" {
+    let slope = std.f64.tan(17.0 * std.f64.PI / 180.0)
+    let upright = extrude(Profile.new(Loop.rounded_rectangle(40.0, 30.0, 8.0)?)?, 30.0)?
+    let above = box(100.0, 100.0, 40.0, .Corner(v3(-50.0, -50.0, 0.0)))?.moved(Affine.turn_x(17.0))?.moved(Affine.shift(v3(0.0, 0.0, 20.0)))?
+    let block = cut(upright, above)?
+    block = fillet(block, block.edges_at([v3(0.0, -15.0, 20.0 - 15.0 * slope)])?, 2.0)?
+    for (made, radius) in [(shell_around(block, block.faces_at([ORIGIN])?, 2.0)?, 10.0f64), (shell(block, block.faces_at([ORIGIN])?, 2.0)?, 6.0)] {
+        let (count, off) = corner_facets(made, 12.0, 7.0, radius, 16)
+        assert count > 100 && off < SPECK
+    }
+}

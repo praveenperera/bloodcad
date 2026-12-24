@@ -64,19 +64,36 @@ fn Layer.refusal_or(l: Layer, e: FeatureError) -> FeatureError {
 
 fn Layer.refusal(l: Layer) -> FeatureError { l.refusal_or(.TooLarge) }
 
-/// Starts from the surface without tiny steps, and then from the true one
+/// Which surface the pieces of a layer start from
+@derive(Copy, Eq) enum LayerStart {
+    /// Without tiny steps, as far as they can go while all flat facets stay flat
+    Even
+    /// The true surface
+    True
+    /// Without any tiny steps, where the ends of ridges may move aside by up to the tolerance
+    Loose
+}
+
+/// Starts from one surface after the other, until a file can hold the result
 fn Layer.made_from_even(l: Layer, what: LayerUse) -> Solid fails { FeatureError } {
     // without tiny steps there is much less to join. The proof looks at the true surface, so where it fails, the
     // layer starts there as well
     let pace = LayerPace.Quick
-    if what != .Plate && what != .Tool && l.evened() is .Some(even) {
-        match (try l.made_over(even, what, mut pace)) {
-            .Ok(made) => if made.for_file { return made.solid }
-            // the true surface has more to join, and would take even longer
-            .Err(e) => if pace == .GivenUp { fail e }
+    let whole: Option<Solid> = .None
+    let trouble: Option<FeatureError> = .None
+    for start in [LayerStart.Even, .True, .Loose] {
+        // the true surface has more to join than one without steps, and would take even longer
+        if start == .True && pace == .GivenUp || start != .True && (what == .Plate || what == .Tool) { continue }
+        let .Some(base) = (match start { .Even => l.evened(), .True => Option.Some(l.clone()), .Loose => l.evened(false) }) else { continue }
+        match (try l.made_over(base, what, mut pace)) {
+            .Ok(made) => {
+                if made.for_file { return made.solid }
+                if whole is .None || start == .True { whole = .Some(made.solid) }
+            }
+            .Err(e) => if trouble is .None || start == .True { trouble = .Some(e) }
         }
     }
-    l.made_over(l, what, mut pace)?.solid
+    whole ?? fail trouble ?? l.refusal()
 }
 
 /// Tries one overlap after the other, with the pieces of the layer `base`
