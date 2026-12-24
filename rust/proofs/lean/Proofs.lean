@@ -11,3 +11,4 @@ import Proofs.Ties
 import Proofs.Sides
 import Proofs.Float.Close
 import Proofs.Quick
+import Proofs.Float.Even
