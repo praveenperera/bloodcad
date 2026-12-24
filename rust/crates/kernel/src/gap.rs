@@ -50,6 +50,17 @@ struct TrianglePair {
     second: Triangle,
 }
 
+/// Why two solids are not proven apart
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Doubt {
+    /// Their surfaces meet
+    Meet,
+    /// One lies inside the other
+    Inside,
+    /// A point lies so close to a surface that nobody can tell on which side
+    Unclear,
+}
+
 /// Where an edge of `p` passes through `q`
 ///
 /// Where rounding makes this miss, an edge or corner is so close that the distance comes out near
@@ -167,12 +178,71 @@ fn closest_on_triangles(p: [V3; 3], q: [V3; 3]) -> [V3; 2] {
     best
 }
 
+/// The square of the least distance between the triangles of two solids. Stops at the first pair
+/// that is no farther apart than `enough`
+///
+/// Goes down both trees at once, always to the nearer halves first, so a short distance turns up
+/// early and rules out nearly all others
+fn least_gap2(first: (&Solid, &BoxTree), second: (&Solid, &BoxTree), enough: f64) -> f64 {
+    let (p, q) = (first.1, second.1);
+    let mut best = f64::INFINITY;
+    let gap = |i: u32, j: u32| {
+        let (a, b) = (&p.nodes[i as usize], &q.nodes[j as usize]);
+        a.bounds.gap2(b.bounds)
+    };
+    let mut work: Vec<(u32, u32, f64)> = vec![(0, 0, gap(0, 0))];
+    while let Some((i, j, near)) = work.pop() {
+        if near >= best {
+            continue;
+        }
+        let (a, b) = (p.nodes[i as usize], q.nodes[j as usize]);
+        let halves = match (a.kind, b.kind) {
+            (TreeKind::Leaf { first: x, count: m }, TreeKind::Leaf { first: y, count: n }) => {
+                for &t in &p.order[TreeKind::leaf(x, m)] {
+                    let around = p.boxes[t as usize];
+                    for &u in &q.order[TreeKind::leaf(y, n)] {
+                        if q.boxes[u as usize].gap2(around) >= best {
+                            continue;
+                        }
+                        let [t, u] = [t, u].map(|k| Triangle::new(k as usize));
+                        best = best.min(triangle_gap2(first.0.triangle(t), second.0.triangle(u)));
+                        if best <= enough {
+                            return best;
+                        }
+                    }
+                }
+                continue;
+            }
+            (TreeKind::Branch { right }, TreeKind::Leaf { .. }) => [(i + 1, j), (right, j)],
+            (TreeKind::Leaf { .. }, TreeKind::Branch { right }) => [(i, j + 1), (i, right)],
+            (TreeKind::Branch { right }, TreeKind::Branch { right: far }) => {
+                if a.bounds.size().len() >= b.bounds.size().len() {
+                    [(i + 1, j), (right, j)]
+                } else {
+                    [(i, j + 1), (i, far)]
+                }
+            }
+        };
+        let [one, other] = halves.map(|(i, j)| (i, j, gap(i, j)));
+        work.extend(if one.2 <= other.2 {
+            [other, one]
+        } else {
+            [one, other]
+        });
+    }
+    best
+}
+
 impl Solid {
-    /// The closest triangles of this solid and `other`, which `tree` holds
-    fn closest_triangles(&self, other: &Self, tree: &BoxTree) -> TrianglePair {
-        let mut best = f64::INFINITY;
+    /// The closest triangles of this solid and `other`. Of several pairs that are equally near, the
+    /// one with the lowest number here
+    fn closest_triangles(&self, other: &Self) -> TrianglePair {
+        let tree = other.tree(0.0);
+        let least = least_gap2((self, &self.tree(0.0)), (other, &tree), 0.0);
+        // a little more than the least distance, so that rounding hides no pair that is as near
+        let mut best = least * (1.0 + 1e-9) + f64::MIN_POSITIVE;
         let mut pair = TrianglePair {
-            gap: best,
+            gap: least.sqrt(),
             first: Triangle::new(0),
             second: Triangle::new(0),
         };
@@ -239,20 +309,40 @@ impl Solid {
         Some(is_inside)
     }
 
+    /// The distance between two solids that are proven apart. Their surfaces do not meet, and
+    /// neither lies inside the other
+    pub fn gap_to(&self, other: &Self) -> Option<f64> {
+        self.apart_from(other).ok()
+    }
+
+    fn apart_from(&self, other: &Self) -> Result<f64, Doubt> {
+        let trees = [self, other].map(|s| s.tree(0.0));
+        let least = least_gap2(
+            (self, &trees[0]),
+            (other, &trees[1]),
+            0.99 * MEETING * MEETING,
+        );
+        let gap = least.sqrt();
+        if gap <= MEETING {
+            return Err(Doubt::Meet);
+        }
+        // the surfaces do not meet, so a shell lies wholly inside or wholly outside the other solid
+        match (
+            self.has_surface_inside(other),
+            other.has_surface_inside(self),
+        ) {
+            (Some(false), Some(false)) => Ok(gap),
+            (None, _) | (_, None) => Err(Doubt::Unclear),
+            _ => Err(Doubt::Inside),
+        }
+    }
+
     /// Compares two solids: do they share volume, or how far apart are they
     pub fn meeting(&self, other: &Self) -> Meeting {
-        let gap = self.closest_triangles(other, &other.tree(0.0)).gap;
-        if gap > MEETING {
-            // the surfaces do not meet, so a shell lies wholly inside or wholly outside the other
-            // solid
-            match (
-                self.has_surface_inside(other),
-                other.has_surface_inside(self),
-            ) {
-                (Some(false), Some(false)) => return Meeting::Apart { gap },
-                (None, _) | (_, None) => return Meeting::Unclear,
-                _ => {}
-            }
+        match self.apart_from(other) {
+            Ok(gap) => return Meeting::Apart { gap },
+            Err(Doubt::Unclear) => return Meeting::Unclear,
+            Err(Doubt::Meet | Doubt::Inside) => {}
         }
         // no intersection proves nothing, as shared parts thinner than a speck are dropped
         match self.intersect(other) {
@@ -268,7 +358,7 @@ impl Solid {
     /// A solid inside the material of another has a distance to its surface too, so ask
     /// [`Solid::meeting`] whether two solids share volume
     pub fn closest_points(&self, other: &Self) -> Closest {
-        let pair = self.closest_triangles(other, &other.tree(0.0));
+        let pair = self.closest_triangles(other);
         let [first, second] =
             closest_on_triangles(self.triangle(pair.first), other.triangle(pair.second));
         Closest {

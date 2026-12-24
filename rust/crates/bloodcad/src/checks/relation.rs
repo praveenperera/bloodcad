@@ -1,6 +1,6 @@
 //! How two parts sit in relation to each other
 
-use bloodcad_kernel::{Affine, Bounds, Meeting, ShapeError, Solid, v3};
+use bloodcad_kernel::{Affine, Bounds, ShapeError, Solid, v3};
 use bloodcad_units::Volume;
 
 use super::{Outcome, TOUCH, inside, unclear};
@@ -21,7 +21,7 @@ pub(super) enum Relation {
 impl Relation {
     /// Compares two parts. An overlap less deep than `TOUCH` counts as contact
     pub(super) fn of(a: &Solid, b: &Solid) -> Result<Self, ShapeError> {
-        if let Meeting::Apart { gap } = a.meeting(b) {
+        if let Some(gap) = a.gap_to(b) {
             return Ok(Self::Apart { gap });
         }
         let shared = a.intersect(b).ok();
@@ -41,7 +41,7 @@ impl Relation {
                         continue;
                     }
                     let aside = b.moved(Affine::shift(way.unit() * TOUCH))?;
-                    if let Meeting::Apart { .. } = a.meeting(&aside) {
+                    if a.gap_to(&aside).is_some() {
                         return Ok(Self::Apart { gap: 0.0 });
                     }
                 }

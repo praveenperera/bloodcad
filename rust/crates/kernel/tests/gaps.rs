@@ -25,6 +25,7 @@ fn assert_at(found: V3, wanted: V3) {
 
 #[track_caller]
 fn shared(a: &Solid, b: &Solid) -> f64 {
+    assert_eq!(a.gap_to(b), None);
     match a.meeting(b) {
         Meeting::Overlaps { volume } => volume,
         other => panic!("they share nothing: {other:?}"),
@@ -34,7 +35,10 @@ fn shared(a: &Solid, b: &Solid) -> f64 {
 #[track_caller]
 fn apart(a: &Solid, b: &Solid) -> f64 {
     match a.meeting(b) {
-        Meeting::Apart { gap } => gap,
+        Meeting::Apart { gap } => {
+            assert_eq!(a.gap_to(b), Some(gap));
+            gap
+        }
         other => panic!("they are not apart: {other:?}"),
     }
 }
@@ -54,6 +58,7 @@ fn a_meeting_proves_a_gap_measures_an_overlap_and_admits_what_it_cannot_tell() {
     let none = a.intersect(&speck).map(|s| s.volume());
     assert_eq!(none.map_err(|e| e.kind), Err(ShapeErrorKind::Nothing));
     assert_eq!(a.meeting(&speck), Meeting::Unclear);
+    assert_eq!(a.gap_to(&speck), None);
     assert_near(apart(&a, &cube(2.0, 2.00001, 0.5, 0.0)), 1e-5, 1e-12);
 }
 

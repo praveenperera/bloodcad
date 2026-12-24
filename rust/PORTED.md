@@ -55,7 +55,7 @@ a function changes its row in the same commit.
 | `faces` | `faces.rs` | Ported. `without_seams` not yet |
 | `faces_names` | `faces/names.rs` | Ported. `split_faces` and `name_faces` not yet, they come with named features |
 | `feature_join` | `boolean/many.rs`, `section.rs` | `join_all`, `cut_all` and `Solid.section`, which gives nothing in place of `Missed`. `boolean_steps`, `check_boolean`, `halved` and `split_by` not yet |
-| `fit` | `nearest.rs`, `gap.rs` | Ported, but for `fit` itself and `interference` |
+| `fit` | `nearest.rs`, `gap.rs` | Ported, but for `fit` itself and `interference`. Changed on purpose: the least distance goes down the search trees of both solids at once, and `gap_to` answers without an intersection where only the gap is wanted. The numbers are the same |
 | `fold` | `fold.rs`, `fold/{place,sides,spot,wall}.rs`, `facet.rs` | Ported |
 | `fold_near` | `boolean/thin.rs`, `in_file.rs` | Ported |
 | `font`, `font_cff`, `font_kerning`, `font_outline` | `font.rs`, `font/*` | Ported |

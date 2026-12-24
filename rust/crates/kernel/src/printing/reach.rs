@@ -89,6 +89,9 @@ pub(super) fn halves(q: [V3; 3]) -> [[V3; 3]; 2] {
     [[a, half, c], [half, b, c]]
 }
 
+/// Where the second of two halves has the corner that both of them are new to
+const NEW_CORNER: usize = 0;
+
 /// A piece of a face with what a search needs to know about all of it
 pub(super) struct Patch {
     pub(super) middle: V3,
@@ -156,14 +159,15 @@ impl HangingPlace {
         let mut rails = Rails::new(&self.held);
         let (mut far, mut at) = (known, self.faces[0][0]);
         for &face in &self.faces {
-            let mut open = vec![face];
-            while let Some(q) = open.pop() {
+            // each piece with the corners that no larger piece had
+            let mut open: Vec<([V3; 3], &[usize])> = vec![(face, &[0, 1, 2])];
+            while let Some((q, new)) = open.pop() {
                 let Patch {
                     middle,
                     size,
                     lowest,
                 } = Patch::of(q);
-                for p in [q[0], q[1], q[2], middle] {
+                for p in new.iter().map(|&k| q[k]).chain([middle]) {
                     let Some(away) = rails.nearest(p, p.z + HELD_BELOW) else {
                         return OverhangHold::Loose { at: p };
                     };
@@ -177,7 +181,9 @@ impl HangingPlace {
                     return OverhangHold::Loose { at: middle };
                 };
                 if away + size > far + REACH_FINE.max(far * REACH_SHARE) {
-                    open.extend(halves(q));
+                    // the last one goes first, and both have the same new corner
+                    let [later, next] = halves(q);
+                    open.extend([(later, &[][..]), (next, &[NEW_CORNER][..])]);
                 }
             }
         }

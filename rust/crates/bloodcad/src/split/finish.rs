@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use bloodcad_kernel::{self as kernel, Meeting, Table, v3};
+use bloodcad_kernel::{self as kernel, Table, v3};
 use bloodcad_units::{Area, Clearance, Length, Quantity, Volume};
 
 use crate::fault::{InStep, Result};
@@ -211,10 +211,7 @@ impl Finish<'_> {
             let place = Point3::from(cutter.frame.point(v3(tail.x, tail.end, 0.0)));
 
             // the whole pieces rest on each other, so only the tail shows the gap
-            let open = match self.pieces[back].meeting(&bar) {
-                Meeting::Apart { gap } => gap,
-                Meeting::Overlaps { .. } | Meeting::Unclear => 0.0,
-            };
+            let open = self.pieces[back].gap_to(&bar).unwrap_or(0.0);
             let least = tool.gap() - WITHIN;
             let most = tool.gap() + WITHIN;
             let is_open = (least..=most).contains(&open);
