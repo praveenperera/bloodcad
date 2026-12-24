@@ -84,6 +84,8 @@ impl FreeSurface {
         let last_row = n.is_tip(Lines::Rows, End::Last) && !seams.columns;
         let first_column = n.is_tip(Lines::Columns, End::First);
         let last_column = n.is_tip(Lines::Columns, End::Last) && !seams.rows;
+        // the last row joins the tips of both columns, which are one point from the first row on
+        let is_joined = first_column && last_column && last_row;
         for (r, row) in up.iter().enumerate() {
             let line = n.line(row);
             let is_end = last_row && r + 1 == rows;
@@ -95,7 +97,7 @@ impl FreeSurface {
                 let in_first_row = |c: usize| m.ids.get(c).copied().unwrap_or(i);
                 let one = if first_row && r == 0 {
                     PointId::new(0)
-                } else if first_column && (c == 0 || is_end) {
+                } else if first_column && (c == 0 || is_end || is_joined && c + 1 == columns) {
                     in_first_row(0)
                 } else if last_column && (c + 1 == columns || is_end) {
                     in_first_row(columns - 1)

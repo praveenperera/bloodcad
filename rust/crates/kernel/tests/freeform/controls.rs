@@ -279,6 +279,59 @@ fn a_surface_may_close_to_one_point_on_two_borders() {
 }
 
 #[test]
+fn a_surface_may_close_to_one_point_on_three_borders() {
+    let flat = [v3(2.0, 0.0, 0.0), v3(2.0, 2.0, 0.0)];
+    let bulging = [v3(3.0, 0.5, 2.0), v3(3.0, 3.5, 2.0)];
+    let t = Tolerance::default();
+    // the open border is the first row, the last one, the first column or the last one
+    let turns = [(false, false), (true, false), (false, true), (true, true)];
+    for (is_reversed, is_swapped) in turns {
+        let surface = |[a, b]: [V3; 2]| {
+            let mut rows = vec![
+                vec![ORIGIN, v3(4.0, 0.0, 0.0), v3(4.0, 4.0, 0.0), ORIGIN],
+                vec![ORIGIN, a, b, ORIGIN],
+                vec![ORIGIN; 4],
+            ];
+            // a weight on one side only, so that both sides are not one seam
+            let mut weights = vec![vec![1.0; 4], vec![1.0, 1.0, 1.0, 2.0], vec![1.0; 4]];
+            if is_reversed {
+                rows.reverse();
+                weights.reverse();
+            }
+            let options = if is_swapped {
+                rows = (0..4)
+                    .map(|c| rows.iter().map(|r| r[c]).collect())
+                    .collect();
+                weights = (0..4)
+                    .map(|c| weights.iter().map(|r| r[c]).collect())
+                    .collect();
+                degrees(2, 3)
+            } else {
+                degrees(3, 2)
+            };
+            let options = ControlOptions {
+                weights: Some(weights),
+                ..options
+            };
+            FreeSurface::from_controls(&rows, &options).unwrap()
+        };
+        let leaf = surface(flat);
+        let wall = leaf.with_thickness(0.4, WallSide::Middle, t).unwrap();
+        assert_sound(&wall);
+        assert!(wall.triangles().all(|i| wall.normal(i).len() > 1e-12));
+        // a loop with one control point 4 mm along x and another 4 mm along both has 3 / 20 of
+        // their cross product inside
+        assert_near(wall.volume(), 2.4 * 0.4, 0.01);
+        let block = leaf.down_to(level(-2.0), t).unwrap();
+        assert_near(block.volume(), 2.4 * 2.0, 0.02);
+        let dome = surface(bulging).filled(t).unwrap();
+        assert_sound(&dome);
+        assert_eq!((dome.euler(), shell_count(&dome)), (2, 1));
+        assert_near(dome.volume(), 1.0, 0.01);
+    }
+}
+
+#[test]
 fn a_flat_surface_keeps_the_curves_of_its_border() {
     // a quarter of a ring with radii of 10 and 20 mm
     let points: Vec<Vec<V3>> = [20.0, 10.0]
