@@ -40,11 +40,11 @@ layer Meddled(steps: Steps): std.sys.Fs needs { std.sys.Fs } {
 }
 
 /// Runs an export that stops before the step `at`. Gives whether it came to its end before
-fn stopped(folder: str, files: [File], at: u64, move meddle: Meddle) -> bool needs { std.sys.Fs } {
-    meddled(folder, files, Steps.new(at, move meddle))
+fn stopped(folder: str, files: [File], at: u64, move meddle: Meddle, leftovers: Leftovers = .Keep) -> bool needs { std.sys.Fs } {
+    meddled(folder, files, Steps.new(at, move meddle), leftovers)
 }
-fn meddled(folder: str, files: [File], steps: Steps) -> bool needs { std.sys.Fs } {
-    provide { Meddled(steps) } { try { let _ = save(folder, files)?; true } catch { Error { .. } => false } }
+fn meddled(folder: str, files: [File], steps: Steps, leftovers: Leftovers = .Keep) -> bool needs { std.sys.Fs } {
+    provide { Meddled(steps) } { try { let _ = save(folder, files, leftovers)?; true } catch { Error { .. } => false } }
 }
 
 /// In memory, so each order begins with the same empty disk
@@ -83,5 +83,28 @@ test "wherever an export stops, each file is whole, and the next export repairs 
         if ends > 0 { break }
     }
     // the last round came to its end, so every step before was one to stop at
+    assert ends == 1
+}
+
+test "wherever an export stops that takes old files away, the next one takes the rest and leaves the work of a person" {
+    let ends: u64 = 0
+    for at in 0..100 {
+        provide { std.sys.MemFs } {
+            let _ = save(TIE_FOLDER, tie_files("old", ["same.stl", "a.stl", "gone.stl", "mine.stl", "parts/gone.stl"])?)?
+            std.sys.Fs.write("$TIE_FOLDER/mine.stl", std.bytes.of_str("my mine.stl"))?
+            let new = tie_files("new", ["a.stl", "fresh.stl"])?
+            new.push(text_file("same.stl", "old same.stl")?)
+            let good = stopped(TIE_FOLDER, new, at, .Stop, .Remove)
+            for path in ["same.stl", "a.stl", "fresh.stl", "gone.stl", "mine.stl", "parts/gone.stl"] {
+                if std.sys.Fs.exists("$TIE_FOLDER/$path")? { assert whose(path)?.1 == path }
+            }
+            let now = save(TIE_FOLDER, tie_files("next", ["a.stl", "fresh.stl", "same.stl"])?, .Remove)?
+            for path in ["same.stl", "a.stl", "fresh.stl"] { assert whose(path)?.0 == "next" }
+            for path in ["gone.stl", "parts/gone.stl", STAGING] { assert !std.sys.Fs.exists("$TIE_FOLDER/$path")? }
+            assert whose("mine.stl")?.0 == "my" && now.leftover == ["mine.stl"]
+            if good { ends += 1 }
+        }
+        if ends > 0 { break }
+    }
     assert ends == 1
 }

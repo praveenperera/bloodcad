@@ -19,7 +19,8 @@ fn seeded() -> Vec<Fault> {
         Fault { name: "curve of the bent arm", file: "cad/joint_snap.blood", right: "(3.0 * x * x - x * x * x) / 2.0", wrong: "(2.0 * x * x - x * x * x) / 1.0", found_by: "arms bend as in" }
         Fault { name: "loop of a cell that ends one corner early", file: "cad/voxel_solid.blood", right: "while full >> ring[(k + 3) % 4] & 1 == 1 { k = (k + 3) % 4 }", wrong: "if full >> ring[(k + 3) % 4] & 1 == 1 { k = (k + 3) % 4 }", found_by: "every cell has" }
         Fault { name: "side of a triangle in a face of the cell", file: "cad/voxel_solid.blood", right: "k + 2 == n || edge_faces(ring[k]) & edge_faces(ring[n - 1]) == 0", wrong: "k + 2 == n || edge_faces(ring[k]) & edge_faces(ring[0]) == 0 || true", found_by: "every cell has" }
-        Fault { name: "export that lists its files too late", file: "print/save.blood", right: "        write_record(folder, during)?\n", wrong: "", found_by: "wherever an export stops" }
-        Fault { name: "export that does not ask whose a file is", file: "print/save.blood", right: "            if old is .Some(now) { check_ours(folder, path, now, record)? }\n", wrong: "", found_by: "wherever an export stops" }
+        Fault { name: "export that lists its files too late", file: "print/save.blood", right: "        write_record(folder, during)?\n", wrong: "", found_by: "wherever an export stops, each" }
+        Fault { name: "export that does not ask whose a file is", file: "print/save.blood", right: "            if old is .Some(now) { check_ours(folder, path, now, record)? }\n", wrong: "", found_by: "wherever an export stops, each" }
+        Fault { name: "export that forgets old files too early", file: "print/save.blood", right: "        during.push(e.clone())\n", wrong: "", found_by: "takes old files away" }
     ]
 }

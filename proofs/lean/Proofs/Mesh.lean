@@ -143,7 +143,7 @@ theorem six_from (o a b c : V3 α) :
 theorem lean_back (o a b : V3 α) : lean o b a = -lean o a b := by simp only [lean]; spell; grind
 
 /-- **5.** The volume of a closed mesh does not depend on the place that it is measured from -/
-theorem volume_anywhere [NoNatZeroDivisors α] {n : Nat} {corner : Nat → V3 α} {pair : Nat → Nat}
+theorem volume_anywhere (halves : ∀ x : α, 2 * x = 0 → x = 0) {n : Nat} {corner : Nat → V3 α} {pair : Nat → Nat}
     (c : Closed (3 * n) corner pair) (o p : V3 α) : volume6 n corner o = volume6 n corner p := by
   have none (o : V3 α) : volume6 n corner o = volume6 n corner V3.zero := by
     have sides : total (3 * n) (fun h => lean o (corner h) (corner (after h))) = 0 := by
@@ -154,7 +154,7 @@ theorem volume_anywhere [NoNatZeroDivisors α] {n : Nat} {corner : Nat → V3 α
         intro h hh
         rw [c.starts h hh, c.ends h hh, lean_back]; grind
       rw [total_times] at turned
-      grind
+      exact halves _ (by grind)
     have split : volume6 n corner o
         = volume6 n corner V3.zero - total (3 * n) (fun h => lean o (corner h) (corner (after h))) := by
       rw [total_three]

@@ -25,7 +25,7 @@ blood run proofs.main --dev -- ties    # one part
 | --- | --- |
 | `lean` | Checks the proofs, prints what they rest on, and compares the examples with those in `examples/` |
 | `ties` | Runs the real code on the examples and on random numbers |
-| `faults [WORD]` | Puts 16 faults into a copy of the code, one after the other. A tie has to find each one. `WORD` picks those with it in their name |
+| `faults [WORD]` | Puts 17 faults into a copy of the code, one after the other. A tie has to find each one. `WORD` picks those with it in their name |
 | `tla` | Tries every order of the steps in which exports write files |
 | `open` | Runs the tests of faults that were found here and are still in the code |
 
@@ -71,8 +71,11 @@ begin with what WarpSpec has to find:
 | `open_*` | What the code of now can do wrong, see below |
 | `limit_edit` | Work that a person saves over a file while an export writes can be lost. A repair can only make that time shorter |
 
-The model has two files and no power cut, after which a disk may have lost writes that the program had already made. A tie does the same with
-the real `save` on a disk in memory: it stops an export before each of its steps, and the next one has to repair everything.
+The model has two files, which every export writes anew. It leaves out a power cut, after which a disk may have lost writes that the program
+had already made, and files that are new, stay as they are, or are taken away because the model has them no longer.
+
+Two ties stop the real `save` before each of its steps, on a disk in memory, and the next export has to repair everything. One of them has
+such new, unchanged and old files, and takes the old ones away as `export` of a program does.
 
 ## Faults that are still there
 
@@ -80,8 +83,10 @@ the real `save` on a disk in memory: it stops an export before each of its steps
 
 **A long tab of a latch can hit something that `Joint.check` does not see.** The check moves the arm as if it was pushed at the nose. A person
 pulls at the end of the tab, which then goes out farther. With an arm of 26 mm and a tab of 30 mm the check moves the end of the tab by
-3.25 mm, but it goes out by 3.97 mm. A block 3.57 mm away stops it before the lid is free, and the check passes. With the usual tab
-of 8 mm this does no harm: an arm of 26 mm goes out by 2.22 mm there and is checked to 1.99 mm, but the lid is free at 1.81 mm. The field `swing` has the right number, so leave at least that much room in front of a tab.
+3.25 mm, but it goes out by 3.97 mm. A block 3.57 mm away stops it before the lid is free, and the check passes. A short arm
+does it with the usual tab of 8 mm too: with an arm of 10 mm the front edge of the tab goes out by about 3.6 mm until the lid is free, and a
+block 3.4 mm away passes the check. With an arm of 26 mm and the usual tab, the check goes far enough. The field `swing` has the right
+number, so leave at least that much room in front of a tab.
 
 **Two exports into one folder at the same time can spoil each other.** Both use `.print-staging`, where a file has only a number for its name.
 

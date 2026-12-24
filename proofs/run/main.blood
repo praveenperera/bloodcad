@@ -154,19 +154,23 @@ fn titles(text: str) -> Vec<str> { [line.split("\"")[1].clone() for line in text
 
 fn ties() needs { Machine } fails { Wrong, std.sys.IoError } {
     furnish()?
-    for package in PACKAGES {
-        let due = titles(read("../tie/${package}_ties_tests.blood")?).len()
-        let tally = tested(package, "", "--dev")?
-        if tally.passed != due || tally.failed + tally.refused > 0 { fail Wrong { why: "${tally.passed} of $due ties of $package hold\n${tally.said}" } }
-        tell("ok   $due ties of $package hold")?
-    }
+    for package in PACKAGES { tell("ok   ${tied(package)?} ties of $package hold")? }
+}
+/// Goes on only when all ties of a package hold, and gives how many there are
+fn tied(package: str) -> u64 needs { Machine } fails { Wrong, std.sys.IoError } {
+    let due = titles(read("../tie/${package}_ties_tests.blood")?).len()
+    let tally = tested(package, "", "--dev")?
+    if tally.passed != due || tally.failed + tally.refused > 0 { fail Wrong { why: "${tally.passed} of $due ties of $package hold\n${tally.said}" } }
+    due
 }
 
 fn faults(only: str) needs { Machine } fails { Wrong, std.sys.IoError } {
     furnish()?
+    let chosen = [fault.clone() for fault in seeded() if fault.name.contains(only)]
+    // a tie that fails without a fault would seem to find each one
+    for package in PACKAGES { if chosen.any({ fault => fault.file.split("/")[0] == package }) { let _ = tied(package)? } }
     let done: u64 = 0
-    for fault in seeded() {
-        if !fault.name.contains(only) { continue }
+    for fault in chosen {
         let path = "$ROOM/${fault.file}"
         let right = read(path)?
         if right.split(fault.right).len() != 2 { fail Wrong { why: "${fault.name}: ${fault.file} does not have this just once: ${fault.right}" } }

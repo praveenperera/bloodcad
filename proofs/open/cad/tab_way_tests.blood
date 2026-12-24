@@ -2,12 +2,12 @@ namespace cad
 
 // Faults that a proof found and that are still there. `proofs.main` tells when one of these tests begins to pass
 
-/// A flat box on a hinge, whose latch has a long tab. `block` is how far a block of the box stands in front of the end of the tab
-fn open_box(latch: SnapLatch, block: f64) -> Joint fails { ShapeError, JointError } {
+/// A flat box on a hinge with a latch. `block` is how far a block of the box stands in front of the end of the tab, which it covers from `side` on
+fn open_box(latch: SnapLatch, side: f64, block: f64) -> Joint fails { ShapeError, JointError } {
     let hinge = print_in_place_hinge(HingeSpec { length: 92.0, pin: 8.0, wall: 2.2, leaf: 12.0, thickness: 2.0, knuckles: 5, clearance: 0.3 })?
     let front = -69.0 + latch.arm.bounds().low.y - block
     // an angle around the end of the tab, which hangs together with the wall far to the side
-    let stop = union(box(47.0, 2.0, 5.0, .Corner(v3(45.0, front - 2.0, 0.0)))?, box(4.0, -66.0 - front, 5.0, .Corner(v3(88.0, front - 2.0, 0.0)))?)?
+    let stop = union(box(92.0 - side, 2.0, 5.0, .Corner(v3(side, front - 2.0, 0.0)))?, box(4.0, -66.0 - front, 5.0, .Corner(v3(88.0, front - 2.0, 0.0)))?)?
     hinge.join_first(box(92.0, 61.0, 10.1, .Corner(v3(0.0, -69.0, 0.0)))?)?.join_first(stop)?
         .join_second(box(92.0, 61.0, 2.0, .Corner(v3(0.0, 8.0, 0.0)))?)?.with_latch(latch, joint_shift(5.0, -69.0, 0.0))?
 }
@@ -29,9 +29,19 @@ test "a block that stops the tab before the lid is free is found" {
     // when the nose has gone out by its grip, a tab that is pulled at its end is this far out, as `swing_right` in proofs/lean/Proofs/Beam.lean says: 3.97 mm
     let free = latch.swing * spec.grip / (spec.grip + spec.clearance)
     // the check moves the arm out by 3.25 mm there, and sees a block that is nearer
-    assert open_verdict(open_box(latch, latch.swing + 1.0)?)? == "ok"
-    assert open_verdict(open_box(latch, 3.0)?)?.starts_with("blocked")
+    assert open_verdict(open_box(latch, 45.0, latch.swing + 1.0)?)? == "ok"
+    assert open_verdict(open_box(latch, 45.0, 3.0)?)?.starts_with("blocked")
     // the end of the tab leans over by 0.1 radian too, which takes 0.14 mm off its 3.97 mm. So this block, 3.57 mm away, stops it before the
     // nose is off the lid
-    assert open_verdict(open_box(latch, free - 0.4)?)?.starts_with("blocked")
+    assert open_verdict(open_box(latch, 45.0, free - 0.4)?)?.starts_with("blocked")
+}
+
+test "a block that stops the usual tab of a short arm before the lid is free is found" {
+    let spec = SnapLatchSpec { length: 10.0, thickness: 1.0, height: 12.4, lid: 2.0, grip: 0.9, allowed_strain: 0.02, modulus: 2400.0 }
+    let latch = snap_latch(spec)?
+    let free = latch.swing * spec.grip / (spec.grip + spec.clearance)
+    assert open_verdict(open_box(latch, 19.0, latch.swing + 1.0)?)? == "ok"
+    assert open_verdict(open_box(latch, 19.0, 3.0)?)?.starts_with("blocked")
+    // the end of the tab goes out by 4.01 mm, and its front edge, which leans over by a quarter radian, by 3.6 mm. This block is 3.4 mm away
+    assert open_verdict(open_box(latch, 19.0, free - 0.6)?)?.starts_with("blocked")
 }
