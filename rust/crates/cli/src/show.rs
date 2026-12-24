@@ -1,7 +1,7 @@
 //! Results as text for people and as JSON for programs, with the same content
 
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use bloodcad::{Answer as Found, Fault, Limits, PrintedPiece, Report, Solid, Verdict};
@@ -10,7 +10,7 @@ use bloodcad_lang::json::Json;
 use bloodcad_lang::source::Source;
 use bloodcad_lang::{InputInfo, hint_of, place_text, without_noise};
 
-use crate::model::{Build, EdgeBuild, Judged, Misnamed, Written};
+use crate::model::{Build, Compared, EdgeBuild, FilesThere, Judged, Misnamed, Written};
 use crate::{Answer, End};
 
 /// One JSON object on a line of its own
@@ -59,8 +59,8 @@ pub struct Shown<'a> {
     pub edges: &'a [EdgeBuild],
     pub written: Option<&'a Written>,
     pub command: Command,
-    /// A folder with files of another design
-    pub stale_files: Option<&'a Path>,
+    /// The folder of the files, and what an earlier export left there. Nothing after a new export
+    pub there: Option<(&'a Path, FilesThere)>,
     pub is_good: bool,
 }
 
@@ -94,17 +94,13 @@ impl Shown<'_> {
                 Err(fault) => fault_text(&mut out, fault),
             }
         }
-        if let Some(folder) = self.stale_files {
+        if let Some((folder, there)) = &self.there {
             // only an export would have written something
             let start = match self.command {
                 Command::Check => "",
                 Command::Export => "nothing was written. ",
             };
-            let _ = writeln!(
-                out,
-                "{start}The files in {} are stale: they are not of this design",
-                folder.display()
-            );
+            there_text(&mut out, start, folder, there);
         }
         let _ = writeln!(out, "{}", self.last_line());
         out
@@ -239,8 +235,9 @@ impl Shown<'_> {
             Err(fault) => Json::Object(vec![("problem", fault_json(fault))]),
         });
         fields.push(("export", files.unwrap_or(Json::Null)));
-        let stale = self.stale_files.map(|folder| folder.display().to_string());
-        fields.push(("stale_files_in", Json::text_or_null(stale)));
+        let there = self.there.as_ref();
+        let there = there.map(|(folder, there)| there_json(folder, there));
+        fields.push(("files_there", there.unwrap_or(Json::Null)));
         line(fields)
     }
 
@@ -298,6 +295,98 @@ impl Shown<'_> {
             ("verify_ms", in_ms(build.verify_time)),
         ]
     }
+}
+
+/// Says what is wrong with the files of an earlier export, and nothing if they are of this design
+fn there_text(out: &mut String, start: &str, folder: &Path, there: &FilesThere) {
+    let folder = folder.display();
+    let own = match there {
+        FilesThere::Nothing => return,
+        FilesThere::Unknown(why) => {
+            let _ = writeln!(
+                out,
+                "{start}Nobody can tell whether the files in {folder} are of this design: {why}"
+            );
+            return;
+        }
+        FilesThere::Compared(own) => own,
+    };
+    let headline = match state(own) {
+        State::OfThisDesign => return,
+        State::Stale => "are stale: they are not of this design. Do not print them",
+        State::Incomplete => "are not complete. Export again",
+        State::Changed => "are of this design, but for what somebody changed since",
+    };
+    let _ = writeln!(out, "{start}The files in {folder} {headline}");
+    for (files, word, meaning) in [
+        (
+            &own.stale,
+            "stale",
+            "it is of another design or of an earlier state of this one",
+        ),
+        (&own.missing, "missing", "an export wrote it and it is gone"),
+        (
+            &own.changed,
+            "changed",
+            "somebody changed it since an export wrote it",
+        ),
+    ] {
+        for file in files {
+            let _ = writeln!(out, "{word} {}: {meaning}", file.display());
+        }
+    }
+}
+
+/// What a reader has to know first about files that were compared
+#[derive(Clone, Copy)]
+enum State {
+    OfThisDesign,
+    Stale,
+    Incomplete,
+    Changed,
+}
+
+/// The worst that is true of any of them
+fn state(own: &Compared) -> State {
+    if !own.stale.is_empty() {
+        State::Stale
+    } else if !own.missing.is_empty() {
+        State::Incomplete
+    } else if !own.changed.is_empty() {
+        State::Changed
+    } else {
+        State::OfThisDesign
+    }
+}
+
+fn there_json(folder: &Path, there: &FilesThere) -> Json {
+    let none = Compared::default();
+    let (name, own, why) = match there {
+        FilesThere::Nothing => ("nothing", &none, None),
+        FilesThere::Unknown(why) => ("unknown", &none, Some(why.clone())),
+        FilesThere::Compared(own) => {
+            let name = match state(own) {
+                State::OfThisDesign => "of_this_design",
+                State::Stale => "stale",
+                State::Incomplete => "incomplete",
+                State::Changed => "changed",
+            };
+            (name, own, None)
+        }
+    };
+    Json::Object(vec![
+        ("folder", folder.display().to_string().into()),
+        ("state", name.into()),
+        ("stale", paths_json(&own.stale)),
+        ("missing", paths_json(&own.missing)),
+        ("changed", paths_json(&own.changed)),
+        ("reason", Json::text_or_null(why)),
+    ])
+}
+
+fn paths_json(files: &[PathBuf]) -> Json {
+    let files = files.iter().map(|file| file.display().to_string().into());
+    Json::List(files.collect())
 }
 
 fn counted(count: usize, one: &'static str, more: &'static str) -> &'static str {

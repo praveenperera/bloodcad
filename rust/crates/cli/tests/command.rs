@@ -1,7 +1,7 @@
 //! The command as a caller meets it: exit codes, words and files
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 const BLOCK: &str = r#"//! A block
@@ -276,7 +276,12 @@ fn a_refused_export_says_that_the_files_there_are_old() {
     fs::write(folder.0.join("made/block.3mf"), "from before").expect("a file");
     let (exit, text) = folder.told(&arguments);
     assert_eq!(exit, 1);
-    assert_has(&text, &["nothing was written. The files in made are stale"]);
+    assert_has(
+        &text,
+        &["nothing was written. Nobody can tell whether the files in made are of this design"],
+    );
+    let (_, text) = folder.told(&[&arguments[..], &["--json"]].concat());
+    assert_eq!(field(&text, "state"), "\"unknown\"");
 
     // a design that is right, and a place that takes no files, is no refusal of the model
     let (exit, text) = folder.told(&["export", "block.bcad", "--out", "block.bcad/made"]);
@@ -308,13 +313,31 @@ fn a_check_says_when_exported_files_are_stale() {
     let (exit, text) = folder.told(&check);
     assert_eq!((exit, text.contains(stale)), (0, true), "{text}");
     let (_, text) = folder.told(&[&check[..], &["--json"]].concat());
-    assert_eq!(field(&text, "stale_files_in"), "\"made\"");
+    assert_eq!(field(&text, "state"), "\"stale\"");
+    assert_has(&text, &["\"made/my-block-2.3mf\""]);
     assert_eq!(folder.told(&export).0, 0);
     let (_, text) = folder.told(&[&check[..], &["--json"]].concat());
-    assert_eq!(field(&text, "stale_files_in"), "null");
+    assert_eq!(field(&text, "state"), "\"of_this_design\"");
 
-    // files that somebody changed are never replaced
+    // files that somebody changed are never replaced, and are not those of another design
     fs::write(folder.0.join("made/parts/block.stl"), "by hand").expect("a file");
+    let (exit, text) = folder.told(&check);
+    assert_eq!((exit, text.contains("stale")), (0, false), "{text}");
+    let changed = "changed made/parts/block.stl: somebody changed it since an export wrote it";
+    assert_has(&text, &[changed]);
+    let (_, text) = folder.told(&[&check[..], &["--json"]].concat());
+    assert_eq!(field(&text, "state"), "\"changed\"");
+    assert_has(&text, &["\"changed\":[\"made/parts/block.stl\"]"]);
+    // the same with another size, where all others are stale
+    let (_, text) = folder.told(&[&check[..], &["width=21mm"]].concat());
+    assert_has(&text, &[stale, changed, "stale made/my-block-2.3mf"]);
+    assert!(!text.contains("stale made/parts/block.stl"), "{text}");
+    // a model without a design has nothing to compare
+    let (_, text) = folder.told(&[&check[..], &["width=bad"]].concat());
+    assert_has(
+        &text,
+        &["Nobody can tell whether the files in made are of this design"],
+    );
     let (exit, text) = folder.told(&export);
     assert_eq!(exit, 2, "{text}");
     assert_has(
@@ -323,6 +346,63 @@ fn a_check_says_when_exported_files_are_stale() {
     );
     let kept = fs::read_to_string(folder.0.join("made/parts/block.stl"));
     assert_eq!(kept.expect("a file"), "by hand");
+}
+
+/// What a kill leaves after the first file of another design is in its place, while the report still is of this one
+#[test]
+fn a_check_tells_files_that_a_killed_export_of_another_design_left() {
+    let folder = Folder::new("killed", &[("block.bcad", BLOCK)]);
+    let export = ["export", "block.bcad", "--out"];
+    assert_eq!(folder.told(&[&export[..], &["made"]].concat()).0, 0);
+    let wider = [&export[..], &["wider", "width=30mm"]].concat();
+    assert_eq!(folder.told(&wider).0, 0);
+    let [from, to] = ["wider", "made"].map(|own| folder.0.join(own));
+    // an export writes the hashes of its files into the list before it moves the first one
+    let list = ".print-files.json";
+    let hash = |own: &Path| {
+        let all = fs::read(own.join(list)).expect("the list");
+        let all: serde_json::Value = serde_json::from_slice(&all).expect("JSON");
+        let files = all["files"].as_array().expect("files").iter();
+        let mut own = files.filter(|file| file["path"] == "block.3mf");
+        own.next().expect("the project")["sha256"][0]
+            .as_str()
+            .expect("a hash")
+            .to_string()
+    };
+    let [new, old] = [&from, &to].map(|own| hash(own));
+    let text = fs::read_to_string(to.join(list)).expect("the list");
+    let both = text.replace(&format!("\"{old}\""), &format!("\"{new}\",\"{old}\""));
+    assert_ne!(both, text);
+    fs::write(to.join(list), both).expect("the list");
+    fs::rename(from.join("block.3mf"), to.join("block.3mf")).expect("a file in its place");
+    let check = ["check", "block.bcad", "--out", "made"];
+    let (_, text) = folder.told(&check);
+    assert_has(
+        &text,
+        &[
+            "The files in made are stale",
+            "stale made/block.3mf: it is of another design or of an earlier state of this one",
+        ],
+    );
+    let (_, text) = folder.told(&[&check[..], &["--json"]].concat());
+    assert_eq!(field(&text, "state"), "\"stale\"");
+    assert_has(&text, &["\"stale\":[\"made/block.3mf\"]", "\"missing\":[]"]);
+
+    // a file that is gone is nothing to print, and the others are right
+    fs::remove_file(to.join("block.3mf")).expect("a file");
+    let (_, text) = folder.told(&check);
+    let missing = "missing made/block.3mf: an export wrote it and it is gone";
+    assert_has(
+        &text,
+        &["The files in made are not complete. Export again", missing],
+    );
+    assert!(
+        !text.contains("Do not print") && !text.contains("stale"),
+        "{text}"
+    );
+    let (_, text) = folder.told(&[&check[..], &["--json"]].concat());
+    assert_eq!(field(&text, "state"), "\"incomplete\"");
+    assert_has(&text, &["\"stale\":[]", "\"missing\":[\"made/block.3mf\"]"]);
 }
 
 #[test]
