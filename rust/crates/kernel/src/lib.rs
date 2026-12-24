@@ -67,11 +67,13 @@ mod profile;
 #[cfg(kani)]
 mod proofs;
 mod region;
+mod repair;
 mod section;
 mod sheet;
 mod shells;
 mod shown;
 mod side;
+mod simplify;
 #[expect(
     dead_code,
     reason = "the rest of surface detail needs it, which is not here yet"
@@ -188,10 +190,15 @@ pub use printing::{
     OverhangPlace, PrintRoom, SMALL_OVERHANG,
 };
 pub use profile::Profile;
+pub use repair::{
+    CutFace, DroppedPiece, FilledHole, MeshFaults, RepairError, RepairErrorKind, RepairOptions,
+    RepairReport, Repaired,
+};
 pub use sheet::{PunchOptions, Sheet};
 pub use shells::{GridMade, WallError, WallWay, Walled};
 pub use shown::{FoundSurface, Sureness};
 pub use side::PointSide;
+pub use simplify::{FewerOptions, FewerTriangles, SimplifyError, SimplifyErrorKind};
 pub use skin::{FaceOutline, Skin, SkinError, SkinErrorKind};
 pub use slide::{Slide, SlideError};
 pub use solid::{ClosedSurface, Solid};

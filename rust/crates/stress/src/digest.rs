@@ -1,5 +1,6 @@
 //! One short text for each result, to compare two engines bit for bit
 
+mod broken;
 mod features;
 mod fields;
 mod files;
@@ -13,6 +14,7 @@ mod steps;
 mod stored;
 mod stretched;
 mod swept;
+mod thinned;
 mod trimmed;
 mod walls;
 
@@ -31,6 +33,7 @@ use crate::drawings::{Flat, Sizes, Work};
 use crate::edges::CaseError;
 use crate::edges::family::{Edges, Worked};
 
+pub use broken::digest_broken;
 pub use features::{digest_features, digest_machined};
 pub use fields::digest_grown;
 pub use files::digest_file;
@@ -44,6 +47,7 @@ pub use steps::digest_steps;
 pub use stored::{digest_found, digest_stored};
 pub use stretched::digest_stretched;
 pub use swept::{digest_made, digest_swept};
+pub use thinned::digest_thinned;
 pub use trimmed::digest_trimmed;
 pub use walls::digest_walls;
 
