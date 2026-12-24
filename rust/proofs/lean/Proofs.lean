@@ -23,3 +23,4 @@ import Proofs.Edges
 import Proofs.Spot
 import Proofs.Triangles
 import Proofs.Judge
+import Proofs.Facets

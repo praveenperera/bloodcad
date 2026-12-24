@@ -6,11 +6,15 @@
 use crate::affine::Affine;
 use crate::gap::{closest_on_triangles, point_triangle_gap2, segment_gap2, triangle_gap2};
 use crate::ids::{Id, PointId, Side, Table};
+use crate::in_file::{grain, point_in_file};
 use crate::mesh::volume_inside;
 use crate::nearest::closest_on_triangle;
 use crate::plane::{Axis, Direction, Plane};
+use crate::primitive::{RingOptions, RoundOptions, cone, cylinder, sphere, torus};
 use crate::solid::Solid;
 use crate::test_support::cube;
+use crate::tolerance::Tolerance;
+use crate::trig::hypot;
 use crate::vector::{ORIGIN, V3, v3};
 
 const MAPS: &str = include_str!("../../../proofs/lean/examples/maps.txt");
@@ -252,4 +256,112 @@ fn least_distances_are_those_of_the_proofs() {
             assert_far((a - b).dot(a - b), &found, "closest");
         }
     }
+}
+
+/// Numbers that look random and are the same each time
+fn dice(mut state: u64) -> impl FnMut(f64, f64) -> f64 {
+    move |low, high| {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        low + (high - low) * (state >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+/// `facets` takes a cosine and allows for rounding, which the proofs do not reach. They take it from
+/// here that the middle of a step is at most the chord away from the circle
+#[test]
+fn facets_leave_the_round_surface_by_what_the_proofs_say() {
+    let mut between = dice(5);
+    let (mut once, mut twice) = (0f64, 0f64);
+    for _ in 0..300 {
+        let chord = 10f64.powf(between(-3.0, -0.5));
+        let tolerance = Tolerance::new(chord, between(1.0, 40.0)).unwrap();
+        let radius = chord * 10f64.powf(between(0.5, 3.0));
+        let (tall, ring) = (radius * between(0.2, 4.0), radius * between(1.1, 6.0));
+        let round = RoundOptions {
+            tolerance,
+            ..RoundOptions::default()
+        };
+        let whole = RingOptions {
+            tolerance,
+            ..RingOptions::default()
+        };
+        // rounding, and the billionth of a step that `facets` lets go
+        let slack = 1e-8 * chord + 1e-14 * (ring + radius + tall);
+        let mut look = |s: &Solid, off: &dyn Fn(V3) -> Option<f64>| {
+            let mut most = 0f64;
+            for t in s.places() {
+                let (u, v) = (between(0.0, 1.0), between(0.0, 1.0));
+                let (u, v) = if u + v > 1.0 {
+                    (1.0 - u, 1.0 - v)
+                } else {
+                    (u, v)
+                };
+                let any = t[0] * (1.0 - u - v) + t[1] * u + t[2] * v;
+                let halves = [
+                    (t[0] + t[1]) * 0.5,
+                    (t[1] + t[2]) * 0.5,
+                    (t[2] + t[0]) * 0.5,
+                ];
+                for p in halves
+                    .into_iter()
+                    .chain([any, (t[0] + t[1] + t[2]) * (1.0 / 3.0)])
+                {
+                    most = most.max(off(p).unwrap_or(0.0));
+                }
+            }
+            most
+        };
+        let far = |p: V3| hypot(p.x, p.y);
+        let is_inside = |deep: f64| {
+            assert!(deep >= -slack, "a facet lies {deep} outside");
+            deep
+        };
+        let ball = look(&sphere(radius, whole).unwrap(), &|p| {
+            Some(is_inside(radius - p.len()))
+        });
+        assert!(ball <= 2.0 * chord + slack, "{ball} with {chord}");
+        // the ends have places far from the round side
+        let is_on_side = |p: V3| p.z > 1e-9 * tall && p.z < tall * (1.0 - 1e-9);
+        let rod = look(&cylinder(radius, tall, round).unwrap(), &|p| {
+            is_on_side(p).then(|| is_inside(radius - far(p)))
+        });
+        assert!(rod <= chord + slack, "{rod} with {chord}");
+        let tip = look(&cone(radius, 0.3 * radius, tall, round).unwrap(), &|p| {
+            is_on_side(p).then(|| is_inside(radius * (1.0 - 0.7 * p.z / tall) - far(p)))
+        });
+        assert!(tip <= chord + slack, "{tip} with {chord}");
+        // the inner half of a ring is hollow along its way around, so facets stand out there
+        let ring = look(&torus(ring, radius, whole).unwrap(), &|p| {
+            Some((hypot(far(p) - ring, p.z) - radius).abs())
+        });
+        assert!(ring <= 2.0 * chord + slack, "{ring} with {chord}");
+        once = once.max(rod / chord);
+        twice = twice.max(ball / chord);
+    }
+    assert!(once > 0.95 && twice > 1.9, "only {once} and {twice}");
+}
+
+#[test]
+fn files_move_a_point_by_what_the_proofs_say() {
+    let mut between = dice(6);
+    let mut most = 0f64;
+    for _ in 0..200_000 {
+        let p = v3(
+            between(-256.0, 256.0),
+            between(-256.0, 256.0),
+            between(-256.0, 256.0),
+        );
+        let q = point_in_file(p);
+        let steps = grain([&p]);
+        for (a, b) in [(p.x, q.x), (p.y, q.y), (p.z, q.z)] {
+            // no multiple of the step is closer
+            let step = 2f64.powi(-16);
+            assert!((b - a).abs() <= ((a / step).round() * step - a).abs());
+            assert!((b - a).abs() <= steps / 2.0);
+        }
+        most = most.max((q - p).len());
+    }
+    assert!(most > 1.2e-5 && most <= 1.33e-5, "{most}");
 }
