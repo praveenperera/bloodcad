@@ -7,8 +7,9 @@ use std::path::Path;
 use bloodcad_lang::{calls, said_here};
 
 /// Names in advice about steps that the language does not have yet, or in a panic about the engine itself
-const NOT_REACHED: [&str; 5] = [
+const NOT_REACHED: [&str; 6] = [
     "solid()",
+    "Seat::axis",
     "faces_colored",
     "new",
     "FrameBodies::Several",
