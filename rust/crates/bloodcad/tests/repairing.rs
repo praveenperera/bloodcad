@@ -71,7 +71,8 @@ fn a_missing_top_is_refused_until_the_model_allows_the_hole() {
     let wide = fault(part.repaired(Repair::standard()), FaultCode::OpenSurface);
     assert_eq!(wide.measured, Some(mm(10.0).into()));
     let width: Length = wide.required.unwrap().typed().unwrap();
-    assert!((width.in_mm() - 20.0 * 2f64.sqrt()).abs() < 1e-9);
+    // rounded up, so that this width works as it is written
+    assert_eq!(width, mm(28.2843));
     let Some(FaultPlace::Space(at)) = wide.place else {
         panic!("{wide}")
     };

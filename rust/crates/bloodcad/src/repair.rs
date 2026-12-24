@@ -295,7 +295,7 @@ fn of_repair(step: &str, e: RepairError) -> Fault {
             step,
             "a hole is wider than `close_holes` allows",
         )
-        .measured(Length::mm(most), Length::mm(width))
+        .at_least(Length::mm(most), Length::mm(width))
         .hint("allow that width if a cover is right there, or cut the part flat with `cut_at`"),
         Kind::HoleTooRagged { .. } => plain(FaultCode::OpenSurface)
             .hint("cut the part flat there with `cut_at`")
@@ -306,7 +306,7 @@ fn of_repair(step: &str, e: RepairError) -> Fault {
             step,
             "the holes leave more of the volume open than `allow_doubt` says",
         )
-        .measured(Quantity::number(most), Quantity::number(share))
+        .at_least(Quantity::number(most), Quantity::number(share))
         .hint("allow that share if a guess is good enough, or cut the part flat with `cut_at`"),
         Kind::Shape(kind) => {
             let (code, hint) = coded(kind);

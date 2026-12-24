@@ -106,7 +106,9 @@ impl Bench {
     /// Closes every hole, or fails without having closed any of the wide ones
     pub(super) fn fill_holes(&mut self, widest: f64) -> Result<(), RepairError> {
         let rims = self.hole_rims()?;
-        for r in &rims {
+        // the widest of them, or the first of these. Who allows it allows them all
+        let wide = rims.iter().rev();
+        if let Some(r) = wide.max_by(|a, b| a.width().total_cmp(&b.width())) {
             let width = r.width();
             if width.is_nan() || width > widest * 1.000_001 {
                 let most = widest;

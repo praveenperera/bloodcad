@@ -1,10 +1,10 @@
 //! A refusal that names a limit names one that works when somebody types it as it is written
 
 use bloodcad::{
-    Bar, Direction, Fault, FaultCode, FrameOptions, FreeSurface, Gear, GearHand, GearOptions,
-    GuidedLoft, Implicit, LatticeSurface, Move, Plane, PlanetaryOptions, PlanetarySetOptions,
-    Point3, Quantity, Result, Sampling, Solid, StepDriveOptions, SurfaceOptions, ToothLean,
-    Undercut, WallSide, Wire, degrees, faces, mm,
+    Bar, Direction, Fault, FaultCode, FileUnit, FrameOptions, FreeSurface, Gear, GearHand,
+    GearOptions, GuidedLoft, Implicit, LatticeSurface, MeshFile, Move, Plane, PlanetaryOptions,
+    PlanetarySetOptions, Point3, Quantity, Repair, Result, Sampling, Solid, StepDriveOptions,
+    SurfaceOptions, ToothLean, Undercut, WallSide, Wire, degrees, faces, mm,
 };
 
 /// Numbers with all their digits, the same ones on each run
@@ -338,4 +338,63 @@ fn a_lattice_has_walls_as_thin_as_the_refusal_says() {
         let made = with(required(&fault));
         assert!(made.is_ok(), "{i}: {fault}\n{}", made.unwrap_err());
     }
+}
+
+/// A file with those triangles of a solid that have a corner where this is true
+fn file(solid: &Solid, turn: Move, stays: impl Fn([f64; 3]) -> bool) -> MeshFile {
+    let turned = solid.moved(turn).unwrap();
+    let places = solid.kernel().places().zip(turned.kernel().places());
+    let left = places.filter(|(t, _)| t.iter().any(|p| stays([p.x, p.y, p.z])));
+    let facets = left.map(|(_, t)| {
+        let rows = t
+            .map(|p| format!("vertex {} {} {}\n", p.x, p.y, p.z))
+            .concat();
+        format!("facet normal 0 0 0\nouter loop\n{rows}endloop\nendfacet\n")
+    });
+    let text = format!("solid part\n{}endsolid part\n", facets.collect::<String>());
+    MeshFile::stl(text.as_bytes(), FileUnit::Millimeter).unwrap()
+}
+
+#[test]
+fn a_repair_closes_holes_as_wide_as_the_refusal_says() {
+    let mut dice = Dice(9);
+    for i in 0..60 {
+        // two blocks side by side, both without their top
+        let [x, y, z] = [(); 3].map(|()| dice.between(15.0, 60.0));
+        let one = Solid::block(mm(x), mm(y), mm(z), Point3::ORIGIN).unwrap();
+        let far = at(100.0, 0.0, 0.0);
+        let more = dice.between(0.7, 1.3);
+        let other = Solid::block(mm(more * x), mm(more * y), mm(z), far).unwrap();
+        let both = one.join(&other).unwrap();
+        let open = file(&both, dice.turn(), |p| p[2] < z / 2.0 - 1e-6);
+        let part = &open.parts()[0];
+        assert_eq!(part.faults().open_edges, 8);
+        let fault = refused(part.repaired(Repair::standard()), FaultCode::OpenSurface).unwrap();
+        // both holes are too wide, and the width that is named closes both
+        let wide = Repair::standard().close_holes(mm(required(&fault)));
+        let made = part.repaired(wide.allow_doubt(1.0));
+        assert_eq!(made.unwrap().report.holes.len(), 2, "{i}: {fault}");
+    }
+}
+
+#[test]
+fn a_repair_guesses_as_much_as_the_refusal_says() {
+    let mut dice = Dice(10);
+    let mut seen = 0;
+    for i in 0..60 {
+        // a ball without its cap could have been flat there
+        let radius = dice.between(8.0, 20.0);
+        let cut = radius * dice.between(0.2, 0.8);
+        let ball = Solid::sphere(mm(radius), Point3::ORIGIN).unwrap();
+        let open = file(&ball, Move::shift(Point3::ORIGIN), |p| p[2] < cut);
+        let part = &open.parts()[0];
+        let wide = Repair::standard().close_holes(mm(50.0));
+        let Some(fault) = refused(part.repaired(wide), FaultCode::Undecided) else {
+            continue;
+        };
+        let made = part.repaired(wide.allow_doubt(required(&fault)));
+        assert!(made.is_ok(), "{i}: {fault}\n{}", made.unwrap_err());
+        seen += 1;
+    }
+    assert!(seen > 30, "{seen}");
 }

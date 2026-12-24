@@ -4,6 +4,7 @@ use std::fmt;
 
 use crate::error::{ShapeError, ShapeErrorKind};
 use crate::vector::V3;
+use crate::works::AtLeast;
 
 /// Why a mesh could not be repaired, and where, if one place shows it
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -27,7 +28,7 @@ pub enum RepairErrorKind {
     Missed,
     /// A surface with one side only, such as a twisted band
     OneSided,
-    /// A hole that is wider than the options allow
+    /// Holes that are wider than the options allow. It names the widest
     HoleTooWide {
         /// The diagonal of the box around it, in mm
         width: f64,
@@ -115,7 +116,8 @@ impl fmt::Display for RepairErrorKind {
             Self::HoleTooWide { width, most } => {
                 write!(
                     f,
-                    "a hole is {width} mm wide, and at most {most} mm are closed"
+                    "a hole is {} mm wide, and at most {most} mm are closed",
+                    AtLeast(*width)
                 )
             }
             Self::HoleTooRagged { corners, most } => write!(
@@ -129,7 +131,8 @@ impl fmt::Display for RepairErrorKind {
             Self::Misfacing => f.write_str("a surface faces inward and lies in no body"),
             Self::UncertainVolume { share, most } => write!(
                 f,
-                "the holes leave {share} of the volume open, and at most {most} is allowed"
+                "the holes leave {} of the volume open, and at most {most} is allowed",
+                AtLeast(*share)
             ),
             Self::Shape(kind) => kind.fmt(f),
         }

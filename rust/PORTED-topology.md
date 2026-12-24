@@ -184,6 +184,8 @@ number of the report agree bit for bit.
 
 - **Every refusal has a place** where one shows it, and `UncertainVolume` tells how much is open and how much may be. Blood gives only
   the kind
+- **Holes that are too wide are refused by the widest one**, so that whoever allows the width named allows them all. Blood names the
+  first
 - `HoleTooLarge` is two kinds: `HoleTooWide`, which more leave can cure, and `HoleTooRagged`, which it cannot
 - A Boolean that fails while bodies are joined keeps its own reason. Blood calls all but `Nothing` a crossing
 - A side of a triangle, a point and a patch have types of their own, and a triangle knows whether it was given or covers a hole

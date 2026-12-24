@@ -66,7 +66,8 @@ Rust models and the language call the same functions. The language takes its typ
 `Fault { code, subject, reason, place, measured, required, hints }`. `code` is an enum with a stable text form, `place` a
 point in the part, `measured` and `required` are quantities. A limit that was computed goes through `AtMost` or `AtLeast`
 (`Fault::at_most`, `at_least`), which round it to the side that works, so what a text names is not refused when somebody types
-it. Every hint is something the reader can do. The language adds the span in the source and the chain of calls. JSON output has the same fields.
+it. Every hint is something the reader can do. The language adds the span in the source and the chain of calls. JSON output has
+the same fields.
 
 A model can `match` on a fault by its code and go on. A fault of the budget is no such value: it ends the run, so no model can
 hide that a limit was reached.
