@@ -1,4 +1,4 @@
-//! Drawings on round walls
+//! Drawings, grips and textures on round parts
 
 use bloodcad_kernel::{
     Affine2, DetailError, DetailErrorKind, Direction, Drawing, MOST_STRETCH, Plane, SkinErrorKind,
@@ -6,7 +6,7 @@ use bloodcad_kernel::{
 };
 
 use super::{Hash, digest_drawing, digest_of};
-use crate::skins::{Host, SkinCase, SkinWork, Unbuilt, Wall};
+use crate::skins::{GripCase, Host, SkinCase, SkinWork, TextureRun, Unbuilt, Wall};
 
 /// An error with the bits of its place, by the names of the first engine
 pub(super) fn reason(e: &DetailError) -> String {
@@ -17,7 +17,13 @@ pub(super) fn reason(e: &DetailError) -> String {
             "DetailError.NoFace".into()
         }
         Kind::Skin(kind) => format!("DetailError.{kind:?}"),
-        Kind::BadDepth | Kind::CannotClose | Kind::TooFine => {
+        Kind::BadDepth
+        | Kind::BadPitch
+        | Kind::BadBand
+        | Kind::BadLean
+        | Kind::BadTexture
+        | Kind::CannotClose
+        | Kind::TooFine => {
             format!("DetailError.{:?}", e.kind)
         }
         kind => {
@@ -110,4 +116,55 @@ pub fn digest_skin(host: Host, seed: u64) -> String {
         Err(e) => reason(&e),
     });
     format!("{start} {}", made.join(" "))
+}
+
+/// The wall of a seed, the grip in it and all numbers that come with it
+pub fn digest_grip(host: Host, seed: u64) -> String {
+    let Some(case) = GripCase::anywhere(host, seed) else {
+        return "unbuilt".into();
+    };
+    let made = match case.cut() {
+        Ok(g) => {
+            let mut h = Hash::new();
+            h.add(g.grooves as u64);
+            for x in [
+                g.pitch,
+                g.narrowest_pitch,
+                g.widest_pitch,
+                g.depth,
+                g.crest,
+                g.degrees,
+                g.overhang,
+            ] {
+                h.add((x + 0.0).to_bits());
+            }
+            format!("{} {}", digest_of(&g.solid), h.0)
+        }
+        Err(e) => format!("{} -", reason(&e)),
+    };
+    format!("{} {made}", digest_of(&case.wall.part))
+}
+
+/// The part of a seed, the texture on it and all numbers that come with it
+pub fn digest_texture(run: TextureRun, seed: u64) -> String {
+    let laid = match run.anywhere(seed) {
+        Some(Ok(laid)) => laid,
+        Some(Err(e)) => return format!("unlaid {}", reason(&e)),
+        None => return "unbuilt".into(),
+    };
+    let made = match laid.made() {
+        Ok(t) => {
+            let mut h = Hash::new();
+            h.add(t.triangles as u64);
+            let (least, largest) = (t.least_cell(), t.largest_cell());
+            for x in [
+                t.cell.x, t.cell.y, least.x, least.y, largest.x, largest.y, t.margin, t.overhang,
+            ] {
+                h.add((x + 0.0).to_bits());
+            }
+            format!("{} {}", digest_of(&t.solid), h.0)
+        }
+        Err(e) => format!("{} -", reason(&e)),
+    };
+    format!("{} {made}", digest_of(&laid.part))
 }

@@ -6,7 +6,7 @@ use super::error::{DetailError, DetailErrorKind, Room};
 use super::{LEAST_GAP, most_turn};
 use crate::skin::turned::Turned;
 use crate::skin::{LEAST_RADIUS, Span};
-use crate::tolerance::{JOIN, Tolerance};
+use crate::tolerance::Tolerance;
 use crate::trig::acos;
 use crate::vector::{V2, V3};
 
@@ -191,9 +191,4 @@ impl Turned {
 /// Half of the chord, for a surface that bends in both directions, where the chords of both add up
 pub(super) fn half_chord(tolerance: Tolerance) -> f64 {
     tolerance.chord / 2.0
-}
-
-/// Whether two places on a curve are more than one
-pub(super) fn is_apart(a: f64, b: f64) -> bool {
-    b - a > JOIN
 }

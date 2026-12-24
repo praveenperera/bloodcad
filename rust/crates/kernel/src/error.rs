@@ -46,6 +46,8 @@ pub enum ShapeErrorKind {
     /// A drawing with more points or edges than a solid can be made of. Leave out some holes, or
     /// use fewer edges
     TooManyPoints(Excess),
+    /// A mesh with more separate surfaces than can be sorted into bodies
+    TooManySurfaces(Excess),
     /// An angle outside the range of the operation
     BadAngle,
     /// A transform that flattens the shape
@@ -146,6 +148,13 @@ impl fmt::Display for ShapeErrorKind {
                 return write!(
                     f,
                     "the drawing has {} points, and at most {} work",
+                    e.count, e.most
+                );
+            }
+            Self::TooManySurfaces(e) => {
+                return write!(
+                    f,
+                    "the mesh has {} separate surfaces, and at most {} work",
                     e.count, e.most
                 );
             }

@@ -6,17 +6,24 @@
 mod cells;
 mod cone;
 mod error;
+mod grip;
+mod heights;
+mod lean;
 mod net;
 mod project;
 mod stretch;
 mod strips;
+mod texture;
 mod through;
 mod tool;
 mod whole;
 
 pub use error::{DetailError, DetailErrorKind, Room};
+pub use grip::{Grip, GripEnd, GripOptions, GripPattern};
+pub use heights::{HeightMap, HeightMapError};
 pub use project::Projected;
 pub use stretch::MOST_STRETCH;
+pub use texture::{Texture, TextureEnd, TextureOptions, TextureScale, TextureSpan};
 pub use whole::WholeSkin;
 
 use std::f64::consts::TAU;
