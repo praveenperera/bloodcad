@@ -218,4 +218,73 @@ theorem written_means_each_is_named {over answers exceptions} (h : Unique answer
 example : ((([⟨"volume:lid", false⟩, ⟨"volume:lid", false⟩] : List Answer).filter fun a => !a.holds).length ≤ ["volume:lid"].length) = False
     ∧ writes (judged false [⟨"volume:lid", false⟩, ⟨"volume:lid", false⟩] ["volume:lid"]) = true := by decide
 
+/-!
+How the checks can come to one name for each answer: all that several bodies or places say about one question goes into one answer, which
+holds only if all of them do. This is a rule that the code does not have yet
+-/
+
+/-- Each name once -/
+def names : List Answer → List String
+  | [] => []
+  | a :: rest => if a.id ∈ names rest then names rest else a.id :: names rest
+
+/-- One answer for each name, with the worst of what is said under it -/
+def gathered (answers : List Answer) : List Answer :=
+  (names answers).map fun id => ⟨id, answers.all fun a => a.id != id || a.holds⟩
+
+theorem mem_names {answers : List Answer} {id : String} : id ∈ names answers ↔ ∃ a ∈ answers, a.id = id := by
+  induction answers with
+  | nil => simp [names]
+  | cons a rest ih =>
+    simp only [names, List.mem_cons, exists_eq_or_imp]
+    split
+    · rename_i h
+      exact ⟨fun hid => .inr (ih.mp hid), fun hid => hid.elim (fun e => e ▸ h) ih.mpr⟩
+    · rw [List.mem_cons, ih, eq_comm]
+
+theorem names_once (answers : List Answer) : (names answers).Nodup := by
+  induction answers with
+  | nil => simp [names]
+  | cons a rest ih =>
+    simp only [names]
+    split
+    · exact ih
+    · rename_i h; exact List.nodup_cons.mpr ⟨h, ih⟩
+
+theorem gathered_unique (answers : List Answer) : Unique (gathered answers) := by
+  have : (gathered answers).map Answer.id = names answers := by simp [gathered, Function.comp_def]
+  rw [Unique, this]; exact names_once answers
+
+/-- To gather the answers opens no way to the files and closes none, with any exceptions -/
+theorem gathered_judges_the_same (over : Bool) (answers : List Answer) (exceptions : List String) :
+    judged over (gathered answers) exceptions = judged over answers exceptions := by
+  have ids : ∀ e, ((gathered answers).map Answer.id).contains e = (answers.map Answer.id).contains e := by
+    intro e
+    rw [Bool.eq_iff_iff]
+    simp only [List.contains_eq_mem, decide_eq_true_eq]
+    have : (gathered answers).map Answer.id = names answers := by simp [gathered, Function.comp_def]
+    rw [this, mem_names, List.mem_map]
+  have open_ : (opened (gathered answers) exceptions).isEmpty = (opened answers exceptions).isEmpty := by
+    rw [Bool.eq_iff_iff]
+    simp only [List.isEmpty_iff, opened, List.filter_eq_nil_iff]
+    constructor
+    · intro h a ha
+      have := h ⟨a.id, answers.all fun b => b.id != a.id || b.holds⟩ (List.mem_map.mpr ⟨a.id, mem_names.mpr ⟨a, ha, rfl⟩, rfl⟩)
+      intro hb
+      refine this ?_
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hb ⊢
+      refine ⟨?_, hb.2⟩
+      rw [List.all_eq_false]
+      exact ⟨a, ha, by simp [hb.1]⟩
+    · intro h b hb
+      obtain ⟨id, _, rfl⟩ := List.mem_map.mp hb
+      intro hc
+      simp only [Bool.and_eq_true, Bool.not_eq_true', List.all_eq_false] at hc
+      obtain ⟨⟨a, ha, hn⟩, hx⟩ := hc
+      simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, not_or, Decidable.not_not] at hn
+      refine h a ha ?_
+      simp only [Bool.and_eq_true, Bool.not_eq_true']
+      exact ⟨by simpa using hn.2, by rw [hn.1]; exact hx⟩
+  simp only [judged, ids, open_]
+
 end Asked
