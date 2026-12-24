@@ -452,7 +452,8 @@ fn without_parts(s: &Solid, parts: &[Solid]) -> Result<Solid, OffsetError> {
 
 #[cfg(test)]
 mod tests {
-    use super::LayerUse;
+    use super::{LayerUse, Take, count_triangles, joined_parts};
+    use crate::affine::Affine;
     use crate::offset::error::GridWall;
     use crate::offset::layer::{Layer, LayerSide, LayerSpec};
     use crate::primitive::{BoxPosition, block};
@@ -476,5 +477,17 @@ mod tests {
         assert_eq!(around(0.021), Some(GridWall::ShellAround(0.021)));
         // nothing else makes a plate
         assert_eq!(instead(2.0, LayerSide::Outside, 0.5, LayerUse::Plate), None);
+    }
+
+    #[test]
+    fn bars_through_each_other_get_more_triangles_with_each_round_of_joins() {
+        let bar = block(v3(20.0, 1.0, 1.0), BoxPosition::Center(ORIGIN)).unwrap();
+        let bars: Vec<_> = [0.0, 45.0, 90.0, 135.0]
+            .map(|turn| bar.moved(Affine::turn_z(turn)).unwrap())
+            .into();
+        let joined = |most| joined_parts(bars.clone(), most, Take::First).unwrap();
+        let made = joined(200).unwrap();
+        assert!(count_triangles(&made) > 48, "{}", count_triangles(&made));
+        assert!(joined(48).is_none());
     }
 }

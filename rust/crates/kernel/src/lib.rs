@@ -149,3 +149,4 @@ pub use topology::{
     Vertex, VertexFinder, VertexId, VertexRule,
 };
 pub use vector::{ORIGIN, V2, V3, v2, v3};
+pub use walls::{GridMade, WallError, WallWay, Walled};
