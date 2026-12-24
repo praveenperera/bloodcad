@@ -61,6 +61,46 @@ let _changed = dbg(changed.find_features(features().chamfers())?.len())";
 }
 
 #[test]
+fn a_part_comes_apart_and_gets_another_size() {
+    let lines = "let cut = plane(at: (10mm, 0mm, 0mm), facing: X)?
+let halves = plate.halved(cut)?
+let front = halves.front.ok_or(\"it reaches past the cut\")?
+let _front = dbg(front.bounds().size().x)
+let _back = dbg(halves.back.ok_or(\"the rest\")?.bounds().size().x)
+let far = plane(at: (90mm, 0mm, 0mm), facing: X)?
+let _none = dbg(match plate.halved(far)?.front { Some(_) => \"some\", None => \"none\" })
+let post = cylinder(radius: 5mm, height: 20mm, at: (0mm, 0mm, -10mm))?
+let _pieces = dbg(plate.split_by([post])?.len())
+let _one = dbg(plate.resized(x: 30mm)?.bounds().size())
+let _all = dbg(plate.resized(x: 30mm, in_proportion: true)?.bounds().size())
+let _two = dbg(plate.resized(y: 10mm, z: 4mm)?.bounds().size())
+let _roof = dbg(rectangle(width: 10mm, height: 6mm)?.roof(45deg)?.volume())";
+    assert_eq!(
+        values_of(lines),
+        [
+            "20mm",
+            "40mm",
+            "none",
+            "2",
+            "(30mm, 40mm, 8mm)",
+            "(30mm, 20mm, 4mm)",
+            "(60mm, 10mm, 4mm)",
+            "72mm3",
+        ]
+    );
+    let source = Source::new(
+        "example.bcad",
+        around(&format!("{PLATE}let _same = plate.resized()?")),
+    );
+    let outcome = run_with(&source, &[]);
+    let told = errors(&outcome);
+    let [fault] = &told[..] else {
+        panic!("one fault: {told:?}")
+    };
+    assert!(fault.render(&source).contains("`resized(x: 80mm)?`"));
+}
+
+#[test]
 fn an_edit_without_room_names_the_place_and_changes_nothing() {
     let text = around(&format!(
         "{PLATE}let drilled = plate.drill(at: (20mm, 0mm, 4mm), way: -Z, radius: 2.2mm)?

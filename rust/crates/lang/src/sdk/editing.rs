@@ -1,11 +1,12 @@
 //! Holes, pockets and bosses on a finished part, and changes of what a part has already
 
 use bloodcad::{
-    Angle, Drawing, Drill, EdgeFinish, Feature, Length, Plane, Point3, Quantity, Result, Solid,
+    Angle, Drawing, Drill, EdgeFinish, Fault, FaultCode, Feature, Halves, Length, Plane, Point3,
+    Quantity, Resize, Result, Solid,
 };
 
 use super::{Describe, FaceChoice};
-use crate::host::{Lists, Opaque, Registry};
+use crate::host::{List, Lists, Opaque, Registry};
 
 /// What a drill leaves for the head of a screw where it enters
 #[derive(Clone, Copy, Debug)]
@@ -53,6 +54,56 @@ impl Opaque for EdgeFinish {}
 pub(super) fn register(all: &mut Registry) {
     additions(all);
     edits(all);
+    pieces(all);
+}
+
+/// New sizes along the axes. The first of them says how much the others follow
+fn new_sizes(x: Option<Length>, y: Option<Length>, z: Option<Length>) -> Option<Resize> {
+    let along_y = match (x.map(Resize::x), y) {
+        (Some(sizes), Some(y)) => Some(sizes.and_y(y)),
+        (sizes, y) => sizes.or(y.map(Resize::y)),
+    };
+    match (along_y, z) {
+        (Some(sizes), Some(z)) => Some(sizes.and_z(z)),
+        (sizes, z) => sizes.or(z.map(Resize::z)),
+    }
+}
+
+fn pieces(all: &mut Registry) {
+    all.open::<Halves>();
+    all.function(
+        "halved",
+        "cuts it along a plane. `.front` is what lies on the side that the plane faces, and `.back` the rest",
+        ["solid", "plane"],
+        |solid: Solid, plane: Plane| solid.halved(plane),
+    );
+    all.function(
+        "split_by",
+        "cuts it into the pieces inside and outside of every tool, each a solid of its own. Where tools overlap, their shared part is a piece too. For a part that is longer than the bed, `split` with seams adds pins or dovetails",
+        ["solid", "tools"],
+        |solid: Solid, tools: List<Solid>| solid.split_by(&tools.0).map(List),
+    );
+    all.function(
+        "resized",
+        "stretches it to a size along x, y or z, or along several of them. The others stay, or follow the first one with `in_proportion: true`. Holes and rounds stretch too, so this is for a part from a file in a wrong size. `stretched` makes a part longer and keeps its holes",
+        ["solid", "!x", "!y", "!z", "!in_proportion"],
+        |solid: Solid, x: Option<Length>, y: Option<Length>, z: Option<Length>, in_proportion: Option<bool>| {
+            let Some(sizes) = new_sizes(x, y, z) else {
+                let fault = Fault::new(FaultCode::BadCount, "resized", "it has no new size");
+                return Err(fault.hint("name one of them at least, as in `resized(x: 80mm)?`"));
+            };
+            solid.resized(match in_proportion {
+                Some(true) => sizes.in_proportion(),
+                _ => sizes,
+            })
+        },
+    );
+    all.function(
+        "roof",
+        "raises a slope over every edge of a drawing until they meet, as on a hip roof. The drawing is the eaves on the ground, and `slope` the angle from level, from 1 to 89 degrees",
+        ["drawing", "slope"],
+        |drawing: Drawing, slope: Angle| drawing.roof(slope),
+    );
 }
 
 fn additions(all: &mut Registry) {

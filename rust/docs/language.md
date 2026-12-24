@@ -255,6 +255,8 @@ fn build() -> Result<Design> {
   `part.move_feature(hole, by: (5mm, 0mm, 0mm))?`, `part.resize_feature(hole, radius: 2.5mm)?` and
   `part.change_edge(round, finish: .Chamfer(2mm))?` change what `find_feature` has found, also in a part from a file
 - A feature belongs to the solid that it was found on, so find it again after each step
+- `part.halved(plane)?` has a `front` and a `back`, and `part.split_by([tool])?` lists the pieces inside and outside of the tools.
+  `part.resized(x: 80mm, in_proportion: true)?` is for a file in a wrong size, as holes stretch too. `drawing.roof(30deg)?` is a hip roof
 
 ## Holes, bosses and slots
 
