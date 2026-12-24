@@ -48,6 +48,11 @@ impl Half {
         Self(self.0.map(|x| -x))
     }
 
+    pub(super) fn wider(self, by: f64) -> Self {
+        let [a, b, c] = self.0;
+        Self([a, b, c + by])
+    }
+
     pub(super) fn of(self, [x, y]: Flat) -> f64 {
         let [a, b, c] = self.0;
         a * x + b * y + c

@@ -28,12 +28,12 @@ fn thinnest_in(shape: &[[P; 3]], line: &str) -> Option<(f64, P)> {
     Some((thick.parse().unwrap(), [at[0], at[1], at[2]]))
 }
 
-fn thinnest(shape: &[[P; 3]], least: f64) -> Option<f64> {
+pub fn thinnest(shape: &[[P; 3]], least: f64) -> Option<f64> {
     thinnest_in(shape, &format!("wall min {least}")).map(|(thick, _)| thick)
 }
 
 /// A turn by three angles in degrees, and a step to somewhere else
-fn turned(shape: &[[P; 3]], angles: P) -> Shape {
+pub fn turned(shape: &[[P; 3]], angles: P) -> Shape {
     let turn = |p: P, k: usize| {
         let (s, c) = (angles[k] * PI / 180.0).sin_cos();
         let (i, j) = ((k + 1) % 3, (k + 2) % 3);
@@ -79,7 +79,7 @@ fn expect_thick(shape: &[[P; 3]], least: f64) {
     }
 }
 
-type Flat = [f64; 2];
+pub type Flat = [f64; 2];
 
 /// Where the outlines are at some x, from the lowest to the highest
 fn heights(outlines: &[Vec<Flat>], x: f64, middle: f64) -> Vec<f64> {
@@ -107,7 +107,7 @@ fn heights(outlines: &[Vec<Flat>], x: f64, middle: f64) -> Vec<f64> {
 
 /// A plate between two heights from its outline, which goes around to the left, and those of its holes, which may go either
 /// way. Its upper and lower faces are cut into upright strips
-fn plate(outlines: &[Vec<Flat>], [low, high]: Flat) -> Shape {
+pub fn plate(outlines: &[Vec<Flat>], [low, high]: Flat) -> Shape {
     let rounded = |x: f64| f64::from(x as f32);
     let outlines: Vec<Vec<Flat>> = outlines
         .iter()
@@ -205,7 +205,7 @@ fn plate(outlines: &[Vec<Flat>], [low, high]: Flat) -> Shape {
 }
 
 /// A regular outline
-fn round(r: f64, [x, y]: Flat, sides: u32, from: f64) -> Vec<Flat> {
+pub fn round(r: f64, [x, y]: Flat, sides: u32, from: f64) -> Vec<Flat> {
     (0..sides)
         .map(|k| {
             let (s, c) = (2.0 * PI * (f64::from(k) + from) / f64::from(sides)).sin_cos();
@@ -214,7 +214,7 @@ fn round(r: f64, [x, y]: Flat, sides: u32, from: f64) -> Vec<Flat> {
         .collect()
 }
 
-fn rect([x, y]: Flat, [wide, deep]: Flat) -> Vec<Flat> {
+pub fn rect([x, y]: Flat, [wide, deep]: Flat) -> Vec<Flat> {
     vec![[x, y], [x + wide, y], [x + wide, y + deep], [x, y + deep]]
 }
 
@@ -334,7 +334,7 @@ fn a_wall_under_a_slanted_roof_is_measured_from_the_edge_of_its_room() {
 }
 
 /// Eight faces around a middle, which reach out by these
-fn gem([x, y, z]: P, [a, b, c]: P) -> Shape {
+pub fn gem([x, y, z]: P, [a, b, c]: P) -> Shape {
     let points = [
         [x + a, y, z],
         [x - a, y, z],

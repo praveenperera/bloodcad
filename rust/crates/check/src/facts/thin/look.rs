@@ -209,7 +209,7 @@ impl<'a, 'b> Look<'a, 'b> {
             return;
         }
         let way = Way { from, to, thick };
-        if self.search.blocker(way, self.work).is_none() {
+        if self.search.blocker(way, self.work).is_none() && !self.search.is_step(way) {
             self.keep(way);
         }
     }
@@ -241,7 +241,9 @@ impl<'a, 'b> Look<'a, 'b> {
             if piece.width() <= narrow {
                 continue;
             }
-            for (thick, at, rim) in thin_places(&piece, &slope, narrow) {
+            let mut places = thin_places(&piece, &slope, narrow);
+            let mut has_step = false;
+            while let Some((thick, at, rim)) = places.pop() {
                 if thick >= self.limit || !self.work.take(1) {
                     break;
                 }
@@ -255,7 +257,7 @@ impl<'a, 'b> Look<'a, 'b> {
                 };
                 if thick <= NOTHING {
                     // two faces that meet slowly are a wall down to where they do, and others are a tip
-                    if long(slope.down) < SLOW {
+                    if long(slope.down) < SLOW && self.search.is_nothing_between(from, plate.out) {
                         self.keep(Way { thick, ..way });
                     }
                     continue;
@@ -265,7 +267,8 @@ impl<'a, 'b> Look<'a, 'b> {
                     let shadow = plate.shadow(t);
                     // a face that a way goes through has a shadow. The rest of the piece has other thin places
                     if let Some(shadow) = shadow {
-                        waiting.extend(piece.without(shadow));
+                        // wider by rounding, so that the way itself is in it for sure and does not come again
+                        waiting.extend(piece.without(shadow.map(|h| h.wider(narrow))));
                     }
                     break;
                 }
@@ -289,9 +292,20 @@ impl<'a, 'b> Look<'a, 'b> {
                     is_flat: true,
                     skins: [self.skin, other],
                 };
-                if self.search.counts(&walls, self.work) {
+                if !self.search.counts(&walls, self.work) {
+                    continue;
+                }
+                if !self.search.is_step(way) {
                     self.keep(Way { thick, ..way });
                     break;
+                }
+                // the rest of the piece can stand out more
+                if !has_step {
+                    has_step = true;
+                    let middle = piece.middle();
+                    let others = piece.corners().map(|c| mixed(c, middle, 0.1));
+                    places.extend(others.map(|at| (slope.at(at), at, Rim::Side)));
+                    in_order(&mut places);
                 }
             }
         }
@@ -321,11 +335,18 @@ impl<'a, 'b> Look<'a, 'b> {
         }
         let mut all = Stretch::WHOLE.above_zero(a.1, b.1, End::Side);
         for half in plate.borders() {
-            all = all.above_zero(half.of(a.0) + BESIDE, half.of(b.0) + BESIDE, End::Side);
+            let (x, y) = (half.of(a.0), half.of(b.0));
+            // an edge along the border may be off by rounding. For one that goes over it that would be a way beside the face
+            let room = if (x - y).abs() > 100.0 * BESIDE {
+                0.0
+            } else {
+                BESIDE
+            };
+            all = all.above_zero(x + room, y + room, End::Side);
         }
         let line = Line::new([plate.place(a.0), plate.place(b.0)], ends, far);
         let skin = self.skin;
-        self.along_line(&line, all, |way, is_last| Walls {
+        self.along_line(&line, all, plate.out, |way, is_last| Walls {
             way,
             least: way.thick,
             on: plate.way(along).unit() * if is_last { 1.0 } else { -1.0 },
@@ -412,7 +433,8 @@ impl<'a, 'b> Look<'a, 'b> {
             }
         }
         let skins = [self.skin, other];
-        self.along_line(&line, all, |way, is_last| {
+        let across = (self.ways[0] + self.ways[1]).unit();
+        self.along_line(&line, all, across, |way, is_last| {
             let turned = |s: &Surface, side: Side| if is_last { side } else { s.across(side) };
             Walls {
                 way,
@@ -463,8 +485,15 @@ impl<'a, 'b> Look<'a, 'b> {
         }
     }
 
-    /// The thinnest wall among ways along a line. `walls` has both sides of one, by whether they go on toward the last way
-    fn along_line(&mut self, line: &Line, all: Stretch, walls: impl Fn(Way, bool) -> Walls) {
+    /// The thinnest wall among ways along a line. `walls` has both sides of one, by whether they go on toward the last way,
+    /// and `across` is about where they lead
+    fn along_line(
+        &mut self,
+        line: &Line,
+        all: Stretch,
+        across: Point,
+        walls: impl Fn(Way, bool) -> Walls,
+    ) {
         let search = self.search;
         let mut waiting = match search.asked.within {
             None => vec![all],
@@ -482,7 +511,7 @@ impl<'a, 'b> Look<'a, 'b> {
                 continue;
             }
             if thick <= NOTHING {
-                if least.fall < SLOW {
+                if least.fall < SLOW && search.is_nothing_between(way.from, across) {
                     self.keep(Way { thick, ..way });
                 }
                 continue;
@@ -502,8 +531,24 @@ impl<'a, 'b> Look<'a, 'b> {
                 };
                 search.counts(&walls, self.work)
             });
-            if is_thin {
-                self.keep(Way { thick, ..way });
+            if !is_thin {
+                continue;
+            }
+            // where the stretch is a step at its thinnest place, the rest of it can stand out more
+            let others = [0.5, ASIDE, 1.0 - ASIDE]
+                .map(|share| line.at(part.low + (part.high - part.low) * share));
+            let own = Way { thick, ..way };
+            if !search.is_step(own) {
+                self.keep(own);
+                continue;
+            }
+            let stands_out = |way: &Way| {
+                way.thick < self.limit
+                    && search.blocker(*way, self.work).is_none()
+                    && !search.is_step(*way)
+            };
+            if let Some(way) = others.into_iter().find(stands_out) {
+                self.keep(way);
             }
         }
     }
@@ -523,7 +568,7 @@ fn square_to_both([a, b]: [Point; 2], [c, d]: [Point; 2]) -> Option<(Point, Poin
 }
 
 /// The places of a piece where a wall below it can be thinnest, each with the thickness there, a place right beside it and
-/// what it ends at. The thinnest one comes first
+/// what it ends at. The thinnest one comes last
 ///
 /// `least` is how far inside of the piece that place has to be for rounding to change nothing
 fn thin_places(piece: &Piece, slope: &Slope, least: f64) -> Vec<(f64, Flat, Rim)> {
@@ -579,6 +624,11 @@ fn thin_places(piece: &Piece, slope: &Slope, least: f64) -> Vec<(f64, Flat, Rim)
             Some((slope.at(low), near, rim))
         })
         .collect();
-    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    in_order(&mut out);
     out
+}
+
+/// The thinnest place last, to be taken first
+fn in_order(places: &mut [(f64, Flat, Rim)]) {
+    places.sort_by(|a, b| b.0.total_cmp(&a.0));
 }

@@ -34,6 +34,12 @@ const FACING: f64 = 0.766_044_443_118_978;
 /// How much thinner than asked a wall may be where it runs out in a curve, as flat pieces there are thinner than the curve
 const CURVED: f64 = 0.99;
 
+/// What stands out of a surface by less than this share of its thickness is a step in it and no wall
+const STEP: f64 = 0.05;
+
+/// How far beside a wall without thickness there has to be air, in mm
+const NEAR: f64 = 0.01;
+
 /// How much work a search may take: cells and triangles that are looked at, and steps along a surface
 pub(super) const WORK: u64 = 1_500_000_000;
 
@@ -178,12 +184,18 @@ struct Blocker {
 }
 
 struct Search<'a> {
+    shape: &'a Shape<'a>,
     skins: Vec<Surface<'a>>,
     asked: Asked,
 }
 
 /// The thinnest wall of a shape that is thinner than `most`, all over or among those that begin in a box
-pub(super) fn thinnest(shape: &Shape, most: f64, within: Option<Bounds>, work: u64) -> Searched {
+pub(super) fn thinnest(
+    shape: &Shape<'_>,
+    most: f64,
+    within: Option<Bounds>,
+    work: u64,
+) -> Searched {
     let is_there = |b: &Bounds| {
         shape
             .triangles()
@@ -197,6 +209,7 @@ pub(super) fn thinnest(shape: &Shape, most: f64, within: Option<Bounds>, work: u
         return Searched::Unfinished(None);
     };
     Search {
+        shape,
         skins,
         asked: Asked { most, within },
     }
@@ -331,6 +344,40 @@ impl Search<'_> {
             (_, true) => true,
             (Further::Same, false) => !w.is_flat || is_slow || is_clear,
         }
+    }
+
+    /// Whether a way goes through what stands out of a surface by next to nothing, such as the rim that is left where two
+    /// curves in flat pieces nearly meet
+    fn is_step(&self, way: Way) -> bool {
+        let reach = STEP * way.thick;
+        let across = (way.to - way.from) * (1.0 / way.thick);
+        let middle = way.thin().at;
+        // at a corner of the surface each face beside it can be the one that stands out
+        self.shape.around(middle, reach).iter().any(|t| {
+            let Some(n) = t.unit_normal() else {
+                return false;
+            };
+            let out = n - across * n.dot(across);
+            if out.len() < 0.5 {
+                return false;
+            }
+            // behind a step there is more material past both ends of the way or one of them, and behind the end of a wedge
+            // there is hardly more
+            let behind = middle.along(out.unit(), -reach);
+            let past = (0.5 + 2.0 * STEP) * way.thick;
+            [past, -past]
+                .iter()
+                .any(|&past| self.shape.holds(behind.along(across, past)))
+        })
+    }
+
+    /// Whether there is clear air on both sides of a place without thickness. Two faces of one plane that only touch at a
+    /// corner have material there
+    fn is_nothing_between(&self, at: Point, across: Point) -> bool {
+        [NEAR, -NEAR].iter().all(|&step| {
+            let beside = at.along(across, step);
+            self.shape.nearest(beside).far > 0.02 * NEAR && !self.shape.holds(beside)
+        })
     }
 
     /// How a side of a wall goes on in a plane, until it bends too much or is far enough

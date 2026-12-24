@@ -14,6 +14,7 @@ mod planted;
 mod shapes;
 mod skins;
 mod thin;
+mod thin_dice;
 mod truth;
 mod walls;
 mod ways;

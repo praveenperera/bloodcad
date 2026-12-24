@@ -92,7 +92,7 @@ impl Line {
         [self.to[0] - self.from[0], self.to[1] - self.from[1]]
     }
 
-    fn at(&self, share: f64) -> Way {
+    pub(super) fn at(&self, share: f64) -> Way {
         let on = |[a, b]: [Point; 2]| a.along(b - a, share);
         let (from, to) = (on(self.from), on(self.to));
         Way {
