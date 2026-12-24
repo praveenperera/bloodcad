@@ -66,7 +66,7 @@ pub use error::{Excess, Place, ShapeError, ShapeErrorKind};
 pub use faces::{END_FACE, FaceName, FaceNameError, FaceNameErrorKind, FaceNumber, START_FACE};
 pub use field::error::{CellLimit, FieldError, FieldErrorKind, ThinSpot};
 pub use field::grid::{Grid, MOST_SAMPLES, Sampling};
-pub use field::{Field, ThinParts, voxel_cut, voxel_intersect, voxel_union};
+pub use field::{Blend, Field, ThinParts, voxel_cut, voxel_intersect, voxel_union};
 pub use file_mesh::{FileError, FileMesh};
 pub use ids::{Id, PointId, Side, Table, Triangle};
 pub use implicit::graded::{Graded, Ramp};

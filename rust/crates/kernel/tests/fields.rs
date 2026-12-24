@@ -6,6 +6,8 @@ use bloodcad_kernel::{
 };
 use std::collections::HashSet;
 
+#[path = "fields/blend.rs"]
+mod blend;
 #[path = "fields/exact.rs"]
 mod exact;
 #[path = "fields/implicit.rs"]

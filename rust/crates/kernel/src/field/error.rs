@@ -21,6 +21,8 @@ pub enum FieldErrorKind {
     Shape(ShapeErrorKind),
     /// Two solids whose surfaces do not meet, so there is no seam to blend
     Apart,
+    /// A face that has to stay flat beside a blend and is not
+    NotFlat,
     /// A size, radius, distance or factor that is not a number, not above zero or beyond
     /// [`REACH`](crate::REACH)
     BadSize,
@@ -115,6 +117,7 @@ impl fmt::Display for FieldErrorKind {
         let text = match self {
             Self::Shape(e) => return e.fmt(f),
             Self::Apart => "the surfaces of the two solids do not meet, so there is no seam",
+            Self::NotFlat => "only a flat face can stay free beside a blend",
             Self::BadSize => {
                 "a size or distance is not a number, not above zero or larger than 1 km"
             }
@@ -135,7 +138,7 @@ impl fmt::Display for FieldErrorKind {
                 )?;
                 return match fits {
                     Some(fits) => write!(f, ", and cells of {fits} mm fit"),
-                    None => f.write_str(", and so does any other size with so much padding"),
+                    None => f.write_str(", and no larger size that is allowed here fits either"),
                 };
             }
             Self::Unbounded => "the shape has no end, so it needs bounds",

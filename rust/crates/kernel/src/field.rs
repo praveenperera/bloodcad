@@ -5,6 +5,7 @@
 //! the solid says so with [`Solid::grid_error`]. Work runs on all threads, and the result is the
 //! same for any number of them
 
+mod blend;
 pub(crate) mod contour;
 pub(crate) mod error;
 pub(crate) mod facets;
@@ -18,6 +19,7 @@ mod shapes;
 #[cfg(test)]
 mod tests;
 
+pub use blend::Blend;
 pub use mesh::ThinParts;
 pub use shapes::{voxel_cut, voxel_intersect, voxel_union};
 
