@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::error::{ShapeError, ShapeErrorKind};
+use crate::error::{Place, ShapeError, ShapeErrorKind};
 use crate::vector::V3;
 
 /// Why a mesh could not be repaired, and where, if one place shows it
@@ -63,11 +63,8 @@ impl RepairErrorKind {
     /// the reason. The size of a hole or an open volume is none
     pub(super) fn may_come_from_welding(self) -> bool {
         match self {
-            Self::BranchingEdge
-            | Self::CrossesItself
-            | Self::OneSided
-            | Self::Misfacing
-            | Self::Shape(_) => true,
+            Self::BranchingEdge | Self::CrossesItself | Self::OneSided | Self::Misfacing => true,
+            Self::Shape(_) => !self.is_over_budget(),
             Self::BadNumber
             | Self::Empty
             | Self::Nothing
@@ -76,6 +73,11 @@ impl RepairErrorKind {
             | Self::HoleTooRagged { .. }
             | Self::UncertainVolume { .. } => false,
         }
+    }
+
+    /// Whether the budget of the run is used up, so that no other try can help
+    pub(super) fn is_over_budget(self) -> bool {
+        matches!(self, Self::Shape(ShapeErrorKind::OverBudget(_)))
     }
 
     /// The error at a place
@@ -93,12 +95,25 @@ impl From<RepairErrorKind> for RepairError {
     }
 }
 
+impl From<ShapeError> for RepairError {
+    fn from(e: ShapeError) -> Self {
+        let place = match e.place {
+            Some(Place::Space(p)) => Some(p),
+            Some(Place::Sketch(_)) | None => None,
+        };
+        Self {
+            kind: RepairErrorKind::Shape(e.kind),
+            place,
+        }
+    }
+}
+
 impl RepairError {
     /// What a Boolean that failed says about the bodies
     pub(super) fn of_boolean(e: ShapeError, place: V3) -> Self {
         match e.kind {
             ShapeErrorKind::Nothing => RepairErrorKind::Nothing.into(),
-            ShapeErrorKind::OverBudget(_) => RepairErrorKind::Shape(e.kind).into(),
+            ShapeErrorKind::OverBudget(_) => e.into(),
             _ => RepairErrorKind::CrossesItself.at(place),
         }
     }

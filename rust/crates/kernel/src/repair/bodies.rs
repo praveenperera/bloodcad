@@ -60,7 +60,8 @@ impl Closed {
         for i in gone.marked() {
             report.dropped.push(DroppedPiece {
                 center: size[i].bounds.center(),
-                volume: size[i].volume,
+                // one that faces inward takes as much away
+                volume: size[i].volume.abs(),
                 triangles: size[i].triangles,
             });
         }

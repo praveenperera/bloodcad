@@ -1,9 +1,12 @@
 //! Loose, turned, doubled and missing triangles
 
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
 use bloodcad_kernel::{
-    Affine, Axis, Direction, Id, Loop, Mesh, MeshFaults, ORIGIN, Profile, RepairErrorKind,
-    RepairOptions, RingOptions, Solid, Surface, Tolerance, V3, extrude, sphere, torus,
-    trig::sin_cos_degrees, v2, v3,
+    Affine, Axis, Budget, Direction, Id, Limit, Loop, Mesh, MeshFaults, ORIGIN, Profile,
+    RepairErrorKind, RepairOptions, RingOptions, ShapeErrorKind, Solid, Surface, Tolerance, V3,
+    extrude, sphere, torus, trig::sin_cos_degrees, v2, v3,
 };
 
 use super::soups::{
@@ -643,4 +646,40 @@ fn a_part_that_welding_folds_is_mended_with_less_of_it() {
     let r = mended(&soup(&[], &split));
     assert_near(r.solid.volume(), s.volume(), 1e-6);
     assert!(r.report.farthest_move < 0.01);
+}
+
+#[test]
+fn a_speck_that_faces_inward_is_dropped_with_the_volume_that_it_takes_away() {
+    let s = cube(4.0, 0.0, 0.0, 0.0);
+    let hollow = cube(0.1, 0.0, 0.0, 0.0);
+    let mut places: Vec<[V3; 3]> = s.places().collect();
+    places.extend(hollow.places().map(|[a, b, c]| [a, c, b]));
+    let m = Mesh::from_places(&places).unwrap();
+    let kept = mended(&m);
+    assert_near(kept.solid.volume(), 64.0 - 0.001, 1e-9);
+    let coarse = RepairOptions {
+        smallest_piece: 0.01,
+        ..RepairOptions::default()
+    };
+    let r = mended_with(&m, &coarse);
+    let [piece] = r.report.dropped[..] else {
+        panic!("{:?}", r.report.dropped);
+    };
+    assert_near(piece.volume, 0.001, 1e-9);
+    assert_near(r.solid.volume(), 64.0, 1e-9);
+}
+
+#[test]
+fn a_mesh_is_not_mended_again_with_another_weld_once_the_budget_is_used_up() {
+    let m = heap(&[&cube(4.0, 0.0, 0.0, 0.0)]);
+    let stopped = Budget {
+        stop: Some(Arc::new(AtomicBool::new(true))),
+        ..Budget::default()
+    };
+    let mut seen = None;
+    let ran = stopped.run(|| seen = m.repair(&RepairOptions::default()).err());
+    assert_eq!(ran, Err(Limit::Stopped));
+    let e = seen.unwrap();
+    let kind = RepairErrorKind::Shape(ShapeErrorKind::OverBudget(Limit::Stopped));
+    assert_eq!((e.kind, e.place), (kind, None));
 }
