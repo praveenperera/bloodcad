@@ -41,5 +41,45 @@
       "found": "The lines below the mechanical properties",
       "note": "not said"
     }
+  ],
+  "shapes": {"pull_mm": "not said", "bend_mm": "not said"},
+  "editions": [
+    {
+      "id": "v2.1",
+      "age": "older",
+      "address": "https://cdn.shopify.com/s/files/1/0207/3624/5824/files/OVERTURE_PLA_TDS_EN.pdf",
+      "revision": "Version 2.1",
+      "read_on": "2026-12-24",
+      "standard_of_pulls": "ASTM D638 (ISO 527, GB/T 1040)",
+      "standard_of_bends": "ASTMD790 (ISO 178, GB/T 9341)",
+      "shapes": {
+        "pull_mm": {"length": 115, "between_ends": 80, "narrow_length": 33, "width": 25, "narrow_width": 6, "radius": 14, "thickness": 2},
+        "bend_mm": "not said"
+      },
+      "bars": [
+        {
+          "of": "bars",
+          "print": {
+            "printer": "not said", "nozzle_mm": "not said", "layer_mm": "not said", "walls": "not said", "infill_percent": 100,
+            "pattern": "not said", "raster": "not said", "nozzle_celsius": 205, "bed_celsius": 40, "speed_mm_s": 60
+          },
+          "conditioning": "at room temperature for 24 h",
+          "treated": "no",
+          "results": [
+            {"property": "tensile_modulus", "direction": "XY", "unit": "MPa", "average": 2636, "plus_minus": 330},
+            {"property": "tensile_strength", "direction": "XY", "unit": "MPa", "average": 46.6, "plus_minus": 0.9},
+            {"property": "tensile_strength", "direction": "Z", "unit": "MPa", "average": 43.5, "plus_minus": 3.1},
+            {"property": "elongation_at_break", "direction": "XY", "unit": "%", "average": 1.9, "plus_minus": 0.2}
+          ],
+          "lacks": [
+            {"property": "flexural_modulus", "direction": "XY"},
+            {"property": "flexural_strength", "direction": "XY"},
+            {"property": "impact_strength_notched", "direction": "XY"}
+          ],
+          "found": "Mechanical properties, and the lines below them. January 2024",
+          "note": "Its bends, 3283 ± 132 and 85.1 ± 2.9 MPa, name no direction, and its impact strength names no notch either, so they are compared with nothing. The roundings of the bar are of 25 mm at its ends"
+        }
+      ]
+    }
   ]
 }

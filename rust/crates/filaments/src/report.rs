@@ -328,6 +328,14 @@ impl fmt::Display for Report<'_> {
         for warning in filament.profile().warnings() {
             writeln!(f, "Warning: {warning}")?;
         }
+        let editions = filament.editions();
+        if !editions.is_empty() && filament.selection().edition == Known::NotSaid {
+            writeln!(
+                f,
+                "Editions of its data sheet give other averages, so a part of it only holds once somebody says which one belongs to the spool: {}",
+                editions.join(", ")
+            )?;
+        }
         if let Contents::More(more) = filament.contents() {
             let more = more.join(", ");
             writeln!(
@@ -482,6 +490,9 @@ fn write_fact(f: &mut fmt::Formatter<'_>, fact: &Fact, source: usize) -> fmt::Re
         f.write_str(", which only tells about a part that is treated in the same way")?;
     }
     write!(f, ", {}", fact.of)?;
+    if let Known::Is(edition) = &fact.edition {
+        write!(f, ", data sheet {edition}")?;
+    }
     if !fact.confirmed.is_found() {
         write!(f, ", {}", fact.confirmed)?;
     }
@@ -494,7 +505,17 @@ fn short(reason: &Unfit) -> &'static str {
         Unfit::OtherProduct(_) => "it is of another product",
         Unfit::OtherVariant { .. } => "it is not of this color",
         Unfit::OtherGrade { .. } => "it is not of this grade",
-        Unfit::OtherRevision { .. } => "it is not of this revision",
+        Unfit::OtherRevision {
+            asked: Known::NotSaid,
+            ..
+        } => {
+            "another edition of the sheet gives other averages, and nobody named the one of the spool"
+        }
+        Unfit::OtherRevision {
+            tested: Known::NotSaid,
+            ..
+        } => "it does not say to which edition of the sheet its plastic belongs",
+        Unfit::OtherRevision { .. } => "it is not of this edition of the sheet",
         Unfit::NotPrinted => "bars not printed, or not said to be",
         Unfit::OtherLines(Known::Is(_)) => "lines ran another way",
         Unfit::OtherLines(Known::NotSaid) => "way of the lines not said",

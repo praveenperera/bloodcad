@@ -71,11 +71,7 @@ fn along_and_across_never_change_places() {
         49.8,
         36.5,
     );
-    near(
-        strengths(&filament("overture/PLA/professional", None)),
-        36.3,
-        29.7,
-    );
+    near(strengths(&filament("overture/PLA/easy", None)), 44.3, 39.4);
 
     // and so for every value of the catalog
     let mut seen = 0;
@@ -638,15 +634,15 @@ fn the_totals_are_those_of_the_guide() {
             totals.in_layers.enough.len(),
             totals.across_layers.enough.len()
         ),
-        (19, 19)
+        (12, 12)
     );
     // 42 have a value across the layers, 30 others a strength without a direction, and 19 only bars pulled in the
     // layers, which are no weaker and so lower what is left across them
     assert_eq!(
         totals.across_layers.short_of.values().sum::<usize>(),
-        42 - 19 + 30 + 19
+        42 - 12 + 30 + 19
     );
-    assert_eq!(totals.conflicts.len(), 30);
+    assert_eq!(totals.conflicts.len(), 37);
     let yields = catalog().products().iter().flat_map(|p| &p.mechanical);
     assert_eq!(
         yields.filter(|v| v.property == Kind::YieldStrength).count(),
@@ -1027,7 +1023,7 @@ fn prints_are_the_weakest_across_their_layers_wherever_somebody_tested_both() {
     let all = layers().unwrap();
     let pulls = all.iter().filter(|l| l.what == What::Strength).count();
     let bends = all.iter().filter(|l| l.what == What::BendingStrength);
-    assert_eq!((pulls, bends.count(), all.len()), (54, 22, 76));
+    assert_eq!((pulls, bends.count(), all.len()), (56, 22, 78));
     let stronger: Vec<String> = all
         .iter()
         .filter(|l| !l.is_weakest_across())
@@ -1062,15 +1058,18 @@ fn the_guide_says_which_single_test_helps() {
         (one.lacking(Lacks::Nothing).len(), others)
     };
     let word = (Lacks::AWordOnTreatment, 2);
+    let edition = (Lacks::AWordOnTheEdition, 7);
     let treated = (Lacks::UntreatedBars, 11);
-    let along = vec![word, treated, (Lacks::PullAlong, 2292)];
-    assert_eq!(of(Question::Along), (19, along));
+    let along = vec![word, edition, treated, (Lacks::PullAlong, 2292)];
+    assert_eq!(of(Question::Along), (12, along));
     // of the sheets of Overture only those of PETG have a stiffness across the layers, and none says how the lines ran
-    let bends = vec![word, (Lacks::UntreatedBars, 10), (Lacks::PullAlong, 2301)];
-    assert_eq!(of(Question::Bends), (11, bends));
-    let across = vec![word, treated, (Lacks::PullAcross, 2292)];
-    assert_eq!(of(Question::Across), (19, across));
-    let stays = |test| vec![(test, 19), (Lacks::TwoTests, 2305)];
+    let petg = (Lacks::AWordOnTheEdition, 2);
+    let treated_bends = (Lacks::UntreatedBars, 10);
+    let bends = vec![word, petg, treated_bends, (Lacks::PullAlong, 2301)];
+    assert_eq!(of(Question::Bends), (9, bends));
+    let across = vec![word, edition, treated, (Lacks::PullAcross, 2292)];
+    assert_eq!(of(Question::Across), (12, across));
+    let stays = |test| vec![(test, 12), (Lacks::TwoTests, 2312)];
     let along = (0, stays(Lacks::StayAlong));
     assert_eq!(of(Question::AlongForAnHour), along);
     let across = (0, stays(Lacks::StayAcross));
@@ -1080,11 +1079,64 @@ fn the_guide_says_which_single_test_helps() {
     let ask = all[&Question::Across].lacking(Lacks::AWordOnTreatment);
     assert_eq!(ask, all[&Question::Along].lacking(Lacks::AWordOnTreatment));
     assert_eq!(ask, ["polylite/PC/pc", "polymaker/PLA/polymaker_pla_pro"]);
+    let named = all[&Question::Across].lacking(Lacks::AWordOnTheEdition);
+    assert_eq!(
+        named,
+        all[&Question::Along].lacking(Lacks::AWordOnTheEdition)
+    );
+    assert_eq!(named, OF_TWO_EDITIONS);
     let shown = Totals::count().unwrap().to_string();
     assert!(
         shown.contains("one question to the maker would settle\n    polylite/"),
         "{shown}"
     );
+}
+
+/// The products of the guide whose sheet has another edition with other averages
+const OF_TWO_EDITIONS: [&str; 7] = [
+    "overture/PETG/petg",
+    "overture/PETG/petg_refill",
+    "overture/PLA/matte_pla",
+    "overture/PLA/pla",
+    "overture/PLA/pla_refill",
+    "overture/PLA/professional",
+    "overture/PLA/super",
+];
+
+/// What the solver says about a peg of this filament that is pulled up by its end
+fn pulled_peg(filament: &Filament, newtons: f64) -> Verdict {
+    let peg = block(v3(10.0, 10.0, 10.0), BoxPosition::Center(v3(0.0, 0.0, 5.0))).unwrap();
+    let size = |mm: f64| Positive::new(Length::mm(mm)).unwrap();
+    let load = Load {
+        force: Positive::new(Force::newtons(newtons)).unwrap(),
+        toward: Up::Z,
+        on: vec![Place::Face {
+            at: v3(0.0, 0.0, 10.0),
+        }],
+    };
+    let supports = Supports {
+        held: vec![Place::Face {
+            at: v3(0.0, 0.0, 0.0),
+        }],
+        against: Vec::new(),
+    };
+    let print = Print {
+        stacked: Stacked::Along(Up::Z),
+        lines: Lines::Crossed,
+        walls: 3,
+        line_width: size(0.4),
+        lids: size(0.8),
+        filled: 1.0,
+    };
+    let asked = Asked::new(
+        &Arc::new(peg),
+        Ask::Carries(vec![load]),
+        supports,
+        MOMENT,
+        print,
+        &Arc::new(filament.profile().clone()),
+    );
+    asked.unwrap().answer().verdict()
 }
 
 /// The products of the guide that somebody can use today, asked with a peg that is pulled up by its end. The solver
@@ -1096,8 +1148,6 @@ fn a_question_is_answered_for_the_products_of_the_guide_and_no_others() {
         today.answered,
         [
             "bambu_lab/PPS/pps_cf",
-            "overture/PETG/petg",
-            "overture/PETG/petg_refill",
             "polylite/PETG/petg",
             "polylite/PLA/cospla_version_a",
             "polylite/PLA/cospla_version_b",
@@ -1117,51 +1167,11 @@ fn a_question_is_answered_for_the_products_of_the_guide_and_no_others() {
         [
             "overture/ASA/asa",
             "overture/PLA/easy",
-            "overture/PLA/matte_pla",
-            "overture/PLA/pla",
-            "overture/PLA/pla_refill",
             "overture/PLA/pla_rock",
-            "overture/PLA/professional",
-            "overture/PLA/super",
         ]
     );
 
-    let peg = block(v3(10.0, 10.0, 10.0), BoxPosition::Center(v3(0.0, 0.0, 5.0))).unwrap();
-    let peg = Arc::new(peg);
-    let size = |mm: f64| Positive::new(Length::mm(mm)).unwrap();
-    let verdict = |path: &str| {
-        let load = Load {
-            force: Positive::new(Force::newtons(1.0)).unwrap(),
-            toward: Up::Z,
-            on: vec![Place::Face {
-                at: v3(0.0, 0.0, 10.0),
-            }],
-        };
-        let supports = Supports {
-            held: vec![Place::Face {
-                at: v3(0.0, 0.0, 0.0),
-            }],
-            against: Vec::new(),
-        };
-        let print = Print {
-            stacked: Stacked::Along(Up::Z),
-            lines: Lines::Crossed,
-            walls: 3,
-            line_width: size(0.4),
-            lids: size(0.8),
-            filled: 1.0,
-        };
-        let profile = Arc::new(filament(path, None).profile().clone());
-        let asked = Asked::new(
-            &peg,
-            Ask::Carries(vec![load]),
-            supports,
-            MOMENT,
-            print,
-            &profile,
-        );
-        asked.unwrap().answer().verdict()
-    };
+    let verdict = |path: &str| pulled_peg(&filament(path, None), 1.0);
     // the solver works for seconds on what it cannot support, so some are asked side by side
     let check = |path: &String| {
         let expected = match is_answered(path) {
@@ -1176,6 +1186,190 @@ fn a_question_is_answered_for_the_products_of_the_guide_and_no_others() {
             scope.spawn(move || paths.iter().skip(first).step_by(4).for_each(check));
         }
     });
+}
+
+/// Two editions of a sheet with other averages may be two recipes of the same name. So both speak against a part, and
+/// none for it, until somebody names the one of the spool
+#[test]
+fn no_part_holds_by_a_sheet_whose_editions_give_other_averages() {
+    let petg = filament("overture/PETG/petg", None);
+    assert_eq!(petg.editions(), ["Version 5.2", "Version 1.1"]);
+    for question in [Question::Along, Question::Across, Question::Bends] {
+        assert_eq!(petg.lacks(question), Lacks::AWordOnTheEdition);
+    }
+    // the gap has both editions with their numbers
+    let gap = petg.profile().strength_in_layers(Lines::Crossed, &MOMENT);
+    let Err(Gap::Evidence { unfit, .. }) = gap else {
+        panic!("{gap:?}")
+    };
+    let of_two = |r: &Unfit| {
+        matches!(
+            r,
+            Unfit::OtherRevision {
+                asked: Known::NotSaid,
+                tested: Known::Is(_)
+            }
+        )
+    };
+    assert!(unfit.iter().all(|data| data.reasons.iter().any(of_two)));
+    let documents: Vec<&str> = unfit.iter().map(|d| d.source.document.as_str()).collect();
+    for says in [
+        "with 47.9 ± 4.8 MPa, where its older edition Version 1.1 has 31.9 ± 1.1 MPa",
+        "with 31.9 ± 1.1 MPa, where its present edition Version 5.2 has 47.9 ± 4.8 MPa",
+        "with 45.7 ± 1.7 MPa, where its older edition Version 1.1 has no such value",
+    ] {
+        assert!(documents.iter().any(|d| d.contains(says)), "{documents:#?}");
+    }
+    let shown = petg.report().to_string();
+    for says in [
+        "Editions of its data sheet give other averages, so a part of it only holds once somebody says which one belongs to the spool: Version 5.2, Version 1.1",
+        "another edition of the sheet gives other averages, and nobody named the one of the spool",
+        "2311.1 ± 92.4 MPa",
+        "1472 ± 270 MPa",
+    ] {
+        assert!(shown.contains(says), "{says} is not in {shown}");
+    }
+    assert_eq!(pulled_peg(&petg, 1.0), Verdict::NotSupported);
+    // the same for one color, as the sheets are of the line
+    let black = filament("overture/PETG/petg", Some("black"));
+    assert_eq!(black.lacks(Question::Across), Lacks::AWordOnTheEdition);
+
+    let two = catalog().products().iter().filter(|p| {
+        let editions = filament(&p.path, None).editions().len();
+        assert!(editions == 0 || editions == 2, "{}", p.path);
+        editions == 2
+    });
+    let two: Vec<&str> = two.map(|p| p.path.as_str()).collect();
+    assert_eq!(two, OF_TWO_EDITIONS);
+}
+
+/// Only who has the spool knows its edition. Then no other one says anything
+#[test]
+fn naming_the_edition_of_the_spool_lets_only_that_one_speak() {
+    let of = |path: &str, edition: &str| {
+        Filament::choose_edition(path, Some("black"), edition, &[]).unwrap()
+    };
+    let new = of("overture/PETG/petg", "version 5.2");
+    assert_eq!(new.selection().edition, Known::Is("Version 5.2".into()));
+    assert_eq!(ends(&new, &MOMENT), (15.7, 45.7));
+    assert_eq!(new.lacks(Question::Bends), Lacks::Nothing);
+    assert_eq!(pulled_peg(&new, 1.0), Verdict::Holds);
+    let old = of("overture/PETG/petg", "Version 1.1");
+    assert_eq!(old.lacks(Question::Across), Lacks::PullAcross);
+    assert_eq!(old.lacks(Question::Along), Lacks::PullAlong);
+    assert_eq!(new.lacks(Question::AcrossForAnHour), Lacks::StayAcross);
+    assert_eq!(pulled_peg(&old, 1.0), Verdict::NotSupported);
+    for (filament, own, other) in [(&new, "47.9", "31.9"), (&old, "31.9", "47.9")] {
+        let measurements = filament.profile().measurements().iter();
+        let averages: Vec<String> = measurements
+            .filter_map(|m| match &m.property {
+                Property::Strength(_, Values::Average { of, .. }) => {
+                    Some(format!("{:.1}", of.get().in_mpa()))
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(averages.contains(&own.to_string()), "{averages:?}");
+        assert!(!averages.contains(&other.to_string()), "{averages:?}");
+        // the other one stays in the report
+        assert!(filament.report().to_string().contains(other));
+    }
+    // three answers of one product, and none of them passes for another
+    let plain = filament("overture/PETG/petg", Some("black"));
+    let digests = [&plain, &new, &old].map(|f| f.selection().sha256());
+    assert_eq!(digests.iter().collect::<BTreeSet<_>>().len(), 3);
+    let ids = [&plain, &new, &old].map(|f| f.profile().id().to_string());
+    assert_eq!(ids.iter().collect::<BTreeSet<_>>().len(), 3);
+
+    // the older sheet of the PLA has bars across the layers too
+    assert_eq!(
+        ends(&of("overture/PLA/pla", "Version 5.1"), &MOMENT),
+        (25.9, 38.9)
+    );
+    assert_eq!(
+        ends(&of("overture/PLA/pla", "Version 2.1"), &MOMENT),
+        (22.7, 43.5)
+    );
+
+    let refused = |path: &str, edition: &str| {
+        let refused = Filament::choose_edition(path, None, edition, &[]);
+        refused.unwrap_err().to_string()
+    };
+    assert_eq!(
+        refused("overture/PETG/petg", "Version 5.1"),
+        "overture/PETG/petg has no edition \"Version 5.1\" to choose. These give other averages: Version 5.2, Version 1.1"
+    );
+    // its editions agree, so there is nothing to choose
+    assert_eq!(
+        refused("polylite/PLA/pla", "V5.3"),
+        "polylite/PLA/pla has no edition \"V5.3\" to choose. No edition of its sheet is known to give other averages"
+    );
+}
+
+/// Own bars carry a part, and the lower end of any edition still caps them
+#[test]
+fn every_edition_lowers_what_own_bars_carry() {
+    let own = |revision: &str, across: &str| {
+        let black = r#"{"catalog": "overture/PLA/pla", "variant": "black"}"#;
+        let text = own_bars(black)
+            .replacen(r#""treated": "not said""#, r#""treated": "no""#, 1)
+            .replacen("[30, 33, 24, 31, 32]", across, 1)
+            .replacen("[45, 47, 44, 46, 48]", "[60, 62, 64, 61, 63]", 1)
+            .replacen(
+                r#""revision": "not said""#,
+                &format!(r#""revision": "{revision}""#),
+                1,
+            );
+        [UsersFile::read("bars.json", &text).unwrap()]
+    };
+    let strong = "[60, 62, 64, 61, 63]";
+    let choose = |edition: Option<&str>, file: &[UsersFile]| {
+        let (path, black) = ("overture/PLA/pla", Some("black"));
+        match edition {
+            Some(edition) => Filament::choose_edition(path, black, edition, file),
+            None => Filament::choose(path, black, file),
+        }
+        .unwrap()
+    };
+    let careful = |filament: &Filament| ends(filament, &MOMENT).0;
+    // 62 / 1.5 is 41.3, the present sheet gives 25.9 and the older one 22.7
+    let unnamed = choose(None, &own("not said", strong));
+    assert_eq!(careful(&unnamed), 22.7);
+    let limit = unnamed.profile().strength_across_layers(&MOMENT).unwrap();
+    let is_lowered = |a: &Assumption| matches!(a, Assumption::LoweredBy(data) if data.source.document.contains("43.5 ± 3.1 MPa"));
+    assert!(limit.assumptions().iter().any(is_lowered));
+    // the older sheet is of another recipe, so it says nothing about this spool
+    assert_eq!(
+        careful(&choose(Some("Version 5.1"), &own("not said", strong))),
+        25.9
+    );
+
+    // for a spool of a named edition, bars carry only if their file names it too
+    let weak = "[30, 33, 24, 31, 32]";
+    let hours = |revision: &str| {
+        let file = own(revision, weak);
+        let filament = choose(Some("Version 5.1"), &file);
+        let own = filament.facts().iter().find(|f| f.id == "across");
+        own.unwrap().edition.clone()
+    };
+    assert_eq!(hours("version 5.1"), Known::Is("Version 5.1".into()));
+    assert_eq!(hours("not said"), Known::NotSaid);
+    let of_the_old = own("Version 2.1", "[3, 4, 5, 4, 3]");
+    assert_eq!(careful(&choose(Some("Version 5.1"), &of_the_old)), 25.9);
+    assert!(careful(&choose(Some("Version 2.1"), &of_the_old)) < 3.0);
+}
+
+/// The older sheet of the line does not know the variant with fibers, so it is compared with nothing of it
+#[test]
+fn editions_of_a_line_say_nothing_about_a_variant_with_fibers() {
+    let fibers = filament("overture/PLA/matte_pla", Some("carbon_fiber_black"));
+    let own: Vec<_> = (fibers.facts().iter())
+        .filter(|f| f.of == Of::ThisColor)
+        .map(|f| (f.printed.as_str(), &f.edition))
+        .collect();
+    assert_eq!(own.len(), 4);
+    assert!(own.contains(&("28.8 ± 0.7 MPa", &Known::NotSaid)));
+    assert!(own.iter().all(|(_, edition)| **edition == Known::NotSaid));
 }
 
 /// What the data hold for a load of a moment across the layers, judged here by hand after the rules in the guide. The
@@ -1221,8 +1415,12 @@ fn the_guide_counts_what_the_data_hold() {
         let is_treated = |f: &&Fact| matches!(f.treated, Known::Is(Treated::Was(_)));
         let enough: Vec<&&Fact> = own.iter().filter(is_enough).collect();
         let is_untreated = |f: &&Fact| f.treated == Known::Is(Treated::No);
+        // two editions with other averages, and nobody knows which of them the spool is
+        let is_open = |f: &&&Fact| f.edition != Known::NotSaid;
         let name = if enough.is_empty() {
             "too little"
+        } else if enough.iter().all(is_open) {
+            "edition not said"
         } else if enough.iter().any(|f| is_untreated(f)) {
             "enough"
         } else if enough.iter().all(|f| is_treated(f)) {
@@ -1233,6 +1431,7 @@ fn the_guide_counts_what_the_data_hold() {
         let judged = match filament.lacks(Question::Across) {
             Lacks::Nothing => "enough",
             Lacks::AWordOnTreatment => "treatment not said",
+            Lacks::AWordOnTheEdition => "edition not said",
             Lacks::UntreatedBars => "for treated parts",
             _ => "too little",
         };
@@ -1240,8 +1439,9 @@ fn the_guide_counts_what_the_data_hold() {
         *counts.entry(name).or_insert(0) += 1;
     }
     let expected = [
-        ("enough", 19),
+        ("enough", 12),
         ("treatment not said", 2),
+        ("edition not said", 7),
         ("for treated parts", 11),
         ("too little", 10),
     ];
@@ -1320,8 +1520,8 @@ fn a_limit_rests_only_on_bars_that_fit() {
     );
 
     // the sheet of the line is enough, which must not open the door for the annealed bars of a user
-    let black = r#"{"catalog": "overture/PLA/pla", "variant": "black"}"#;
-    let line = filament("overture/PLA/pla", Some("black"));
+    let black = r#"{"catalog": "overture/PLA/easy", "variant": "black"}"#;
+    let line = filament("overture/PLA/easy", Some("black"));
     let text = own_bars(black)
         .replacen(
             r#""treated": "not said""#,
@@ -1330,9 +1530,9 @@ fn a_limit_rests_only_on_bars_that_fit() {
         )
         .replacen("[30, 33, 24, 31, 32]", "[60, 62, 64, 61, 63]", 1);
     let file = [UsersFile::read("bars.json", &text).unwrap()];
-    let own = Filament::choose("overture/PLA/pla", Some("black"), &file).unwrap();
+    let own = Filament::choose("overture/PLA/easy", Some("black"), &file).unwrap();
     assert_eq!(self::ends(&own, &MOMENT), self::ends(&line, &MOMENT));
-    assert_eq!(self::ends(&line, &MOMENT), (25.9, 38.9));
+    assert_eq!(self::ends(&line, &MOMENT), (26.3, 39.4));
 }
 
 /// A strength without a direction may be of the weakest one
@@ -1374,6 +1574,7 @@ fn what_a_line_is_enough_for_reaches_a_variant_of_it() {
     for lacks in [
         Lacks::Nothing,
         Lacks::AWordOnTreatment,
+        Lacks::AWordOnTheEdition,
         Lacks::UntreatedBars,
     ] {
         let products = all[&Question::Across].lacking(lacks);

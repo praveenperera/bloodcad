@@ -7,9 +7,9 @@
 use std::fmt;
 
 use bloodcad_strength::{
-    EditionsDiffer, Endured, Known, Measurement, OldAndNew, PrintSettings, Product as Named,
-    Profile, ProfileError, ProfileKind, Property, Pulled, Source, Specimen as Tried, Spread,
-    Temperature, Treated, Values, Warning, Water, WhoseData,
+    EditionsDiffer, Endured, Known, LineWay, Measurement, OldAndNew, PrintSettings,
+    Product as Named, Profile, ProfileError, ProfileKind, Property, Pulled, Source,
+    Specimen as Tried, Spread, Temperature, Treated, Values, Warning, Water, WhoseData,
 };
 use bloodcad_units::{Length, Positive, Pressure};
 
@@ -17,12 +17,14 @@ use crate::catalog::{Catalog, Choice, DataError, DatasetVersion, NoProduct, Prod
 use crate::confirmed::Confirmed;
 use crate::contents::Contents;
 use crate::digest::sha256;
-use crate::published::{Condition, Direction, Kind, Process, Published, SourceType, Specimen};
+use crate::published::{
+    Condition, Direction, Kind, Process, Published, SourceType, Specimen, Unit,
+};
 use crate::state::{is_polyamide, of_words};
 use crate::supplement::{
-    About, CatalogBars, Color, Document, EditionResult, LargerSpread, Made, Measured, MeltIndex,
-    Reading, Record, Settings, SourceFile, SourceKind, Supplement, Tested, Together, Whose,
-    in_words,
+    About, CatalogBars, Color, Document, Edition, EditionBars, EditionResult, LargerSpread, Made,
+    Measured, MeltIndex, Reading, Record, Settings, SourceFile, SourceKind, Supplement, Tested,
+    Together, Whose, in_words,
 };
 
 /// Which stuff a fact is of, seen from the chosen filament
@@ -137,6 +139,8 @@ pub struct Fact {
     pub treated: Known<Treated>,
     /// How much water they held
     pub water: Known<Water>,
+    /// Which edition of its sheet says it, where another one gives other averages for a product of the same name
+    pub edition: Known<String>,
     /// Whether the number stands in its source
     pub confirmed: Confirmed,
     /// The numbers and the unit of the source
@@ -168,6 +172,8 @@ pub struct Selection {
     pub product: String,
     /// The color or variant, if one was chosen
     pub variant: Known<String>,
+    /// The edition of the data sheet that belongs to the spool, if one was named
+    pub edition: Known<String>,
     /// The two datasets, and then each file of the user that was used
     pub data: Vec<DatasetVersion>,
 }
@@ -182,6 +188,9 @@ impl Selection {
 impl fmt::Display for Selection {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}, variant {}", self.product, self.variant)?;
+        if let Known::Is(edition) = &self.edition {
+            write!(f, ", spool of the data sheet {edition}")?;
+        }
         for data in &self.data {
             write!(f, "\n{data}")?;
         }
@@ -226,12 +235,29 @@ pub enum FilamentError {
     /// It is no exact id
     #[error(transparent)]
     Choice(#[from] NoProduct),
+    /// Somebody named an edition of the data sheet, and there is none to choose
+    #[error("{product} has no edition \"{asked}\" to choose. {}", choices(.there))]
+    NoEdition {
+        /// The path of the product
+        product: String,
+        /// What was named
+        asked: String,
+        /// The editions that give other averages than each other
+        there: Vec<String>,
+    },
     /// No file of the user has this product
     #[error("no file of the user has a measurement of {0}")]
     NotInFiles(String),
     /// The solver refuses it
     #[error("{0}")]
     Profile(#[from] ProfileError),
+}
+
+fn choices(editions: &[String]) -> String {
+    match editions.is_empty() {
+        true => "No edition of its sheet is known to give other averages".into(),
+        false => format!("These give other averages: {}", editions.join(", ")),
+    }
 }
 
 /// A filament that somebody chose, with everything that both datasets and the files of the user know about it
@@ -245,9 +271,34 @@ pub struct Filament {
 
 impl Filament {
     /// The product of the catalog with exactly this id, and the variant if one is named
+    ///
+    /// Where [editions](Self::editions) of its sheet give other averages, no part holds by any of them
     pub fn choose(
         id: &str,
         variant: Option<&str>,
+        files: &[UsersFile],
+    ) -> Result<Self, FilamentError> {
+        Self::chosen(id, variant, None, files)
+    }
+
+    /// The same, for a spool that belongs to this edition of the data sheet, by one of the names in
+    /// [`editions`](Self::editions)
+    ///
+    /// Then no other edition says anything about it. That is the word of the user, who has the spool. Own bars can only
+    /// carry a part of it if their file gives the same edition as its `revision`
+    pub fn choose_edition(
+        id: &str,
+        variant: Option<&str>,
+        edition: &str,
+        files: &[UsersFile],
+    ) -> Result<Self, FilamentError> {
+        Self::chosen(id, variant, Some(edition), files)
+    }
+
+    fn chosen(
+        id: &str,
+        variant: Option<&str>,
+        edition: Option<&str>,
         files: &[UsersFile],
     ) -> Result<Self, FilamentError> {
         let supplement = Supplement::bundled()?;
@@ -256,18 +307,34 @@ impl Filament {
         let mut facts = of_dataset(choice, supplement);
         let mut data = vec![Catalog::bundled()?.version(), supplement.version().clone()];
         let mut has_own = false;
+        let there: Vec<String> = editions(&facts).into_iter().map(str::to_string).collect();
         for file in files {
             let tested = |r: &&Record| matches!(&r.tested, Tested::Catalog { product: p, .. } if *p == product.path);
             let own: Vec<&Record> = file.source.records.iter().filter(tested).collect();
             if !own.is_empty() {
                 has_own = true;
                 data.push(file.version.clone());
-                let own = own.into_iter();
-                facts.extend(own.map(|r| of_record(Some(choice), &file.source.document, r, None)));
+                // only the user knows of which edition these bars were
+                let edition = file.source.document.revision.said();
+                let edition = edition.and_then(|own| find_edition(&there, own));
+                facts.extend(own.into_iter().map(|r| {
+                    let mut fact = of_record(Some(choice), &file.source.document, r, None);
+                    if let Some(edition) = edition {
+                        fact.edition = Known::Is(edition.clone());
+                        if let Some(measurement) = &mut fact.measurement {
+                            is_of_edition(measurement, edition);
+                        }
+                    }
+                    fact
+                }));
             }
         }
         let variant = match choice.variant() {
             Some(variant) => Known::Is(variant.id.clone()),
+            None => Known::NotSaid,
+        };
+        let edition = match edition {
+            Some(asked) => Known::Is(only_edition(&mut facts, product, there, asked)?),
             None => Known::NotSaid,
         };
         let named = Named {
@@ -276,7 +343,7 @@ impl Filament {
             grade: Known::NotSaid,
             variant: variant.clone(),
             sku: Known::NotSaid,
-            revision: Known::NotSaid,
+            revision: edition.clone(),
         };
         let kind = match has_own {
             true => ProfileKind::Users(named),
@@ -285,11 +352,12 @@ impl Filament {
         let selection = Selection {
             product: product.path.clone(),
             variant,
+            edition: edition.clone(),
             data,
         };
         let warnings = warnings(product, &facts, supplement)?;
         let mut filament = Self::with(
-            &profile_id(choice),
+            &profile_id(choice, &edition),
             selection,
             kind,
             choice.contents(),
@@ -347,6 +415,7 @@ impl Filament {
         let selection = Selection {
             product,
             variant,
+            edition: Known::NotSaid,
             data,
         };
         // a digest of all three names, since a profile may have only small letters, digits and - in its id
@@ -387,6 +456,12 @@ impl Filament {
         &self.profile
     }
 
+    /// The editions of its data sheet that give other averages than each other, by their versions. A spool may be the
+    /// plastic of any of them, and only who has it can tell. Empty for a product without such editions
+    pub fn editions(&self) -> Vec<&str> {
+        editions(&self.facts)
+    }
+
     /// Whether the chosen variant is the same stuff as the line
     pub fn contents(&self) -> &Contents {
         &self.contents
@@ -410,14 +485,239 @@ fn of_dataset(choice: Choice<'_>, supplement: &Supplement) -> Vec<Fact> {
     let mut facts: Vec<Fact> = (product.mechanical.iter().zip(1..))
         .map(|(value, number)| of_sheet(choice, value, number, supplement))
         .collect();
+    let count = facts.len();
     for file in supplement.sources() {
+        let rivals = Rivals::of(product, file, supplement);
+        if let Some(rivals) = &rivals {
+            let sheet = facts[..count].iter_mut().zip(&product.mechanical);
+            for (fact, value) in sheet.filter(|(_, v)| v.source_url == file.document.address) {
+                rivals.name(fact, &EditionResult::of_value(value));
+            }
+        }
         let own = file.records.iter().filter(|r| is_of(r, product));
         facts.extend(own.map(|r| {
             let together = supplement.together(&r.id);
-            of_record(Some(choice), &file.document, r, together)
+            let mut fact = of_record(Some(choice), &file.document, r, together);
+            // the other editions speak of the line, and not of one variant that the present one tells apart
+            let is_of_line = matches!(
+                &r.tested,
+                Tested::Catalog {
+                    color: Color::NotSaid,
+                    ..
+                }
+            );
+            if let (Some(rivals), Some(result), true) =
+                (&rivals, EditionResult::of_record(r), is_of_line)
+            {
+                rivals.name(&mut fact, &result);
+            }
+            fact
         }));
+        if let Some(rivals) = rivals {
+            facts.extend(rivals.facts(choice, &file.document));
+        }
     }
     facts
+}
+
+/// The editions of a sheet that give other averages than each other for one product
+struct Rivals<'a> {
+    /// The version of the present one
+    present: &'a str,
+    /// What the catalog has from it
+    results: Vec<EditionResult>,
+    /// All others, never empty
+    others: Vec<(&'a Edition, &'a EditionBars)>,
+}
+
+impl<'a> Rivals<'a> {
+    /// Nothing where all editions that are known agree
+    fn of(product: &Product, file: &'a SourceFile, supplement: &Supplement) -> Option<Self> {
+        let mut bars = file.catalog_bars.iter();
+        let bars = bars.find(|b| b.products.contains(&product.path))?;
+        let others = supplement.other_averages(file, bars);
+        let present = file.document.revision.said()?;
+        (!others.is_empty()).then(|| Self {
+            present,
+            results: EditionResult::of_catalog(product, &file.document.address),
+            others,
+        })
+    }
+
+    /// Says of a fact of the present edition that it is of this one, with what the others give in its place
+    fn name(&self, fact: &mut Fact, own: &EditionResult) {
+        fact.edition = Known::Is(self.present.into());
+        let others = self.others.iter().map(|(edition, bars)| {
+            let there = bars.results.iter().find(|r| r.is_of_the_same(own));
+            let numbers = there.map_or("no such value".into(), EditionResult::numbers);
+            format!("its {} has {numbers}", edition.name())
+        });
+        let others: Vec<String> = others.collect();
+        if let Some(measurement) = &mut fact.measurement {
+            measurement.source.document +=
+                &format!(" with {}, where {}", own.numbers(), others.join(" and "));
+            is_of_edition(measurement, self.present);
+        }
+    }
+
+    /// What the other editions say
+    fn facts(&self, choice: Choice<'_>, document: &Document) -> Vec<Fact> {
+        let all = self.others.iter().flat_map(|(edition, bars)| {
+            let results = bars.results.iter().zip(1..);
+            results.map(move |(result, number)| (*edition, *bars, result, number))
+        });
+        all.map(|(edition, bars, result, number)| {
+            let mut fact = of_edition(choice, document, edition, bars, result);
+            fact.id = format!("{}#{number}", edition.id);
+            let mut own = self.results.iter();
+            let own = own.find(|r| r.is_of_the_same(result));
+            let now = own.map_or("no such value".into(), EditionResult::numbers);
+            if let Some(measurement) = &mut fact.measurement {
+                measurement.source.document += &format!(
+                    " with {}, where its present edition {} has {now}",
+                    result.numbers(),
+                    self.present
+                );
+                is_of_edition(measurement, &edition.revision);
+            }
+            fact
+        })
+        .collect()
+    }
+}
+
+/// The solver has no edition of a sheet, and takes it for a revision of the plastic. That is what other averages may mean
+fn is_of_edition(measurement: &mut Measurement, edition: &str) {
+    match &mut measurement.of {
+        WhoseData::TheLine { revision, .. } | WhoseData::ThisLine { revision, .. } => {
+            *revision = Known::Is(edition.into());
+        }
+        WhoseData::Another(_) => {}
+    }
+}
+
+/// One result of an edition that gives other averages than the present one. What it does not say about its bars is not
+/// known, also where the present one says it
+fn of_edition(
+    choice: Choice<'_>,
+    document: &Document,
+    edition: &Edition,
+    bars: &EditionBars,
+    result: &EditionResult,
+) -> Fact {
+    let pulled = pulled(result.direction, Known::NotSaid);
+    let of = of_line(choice);
+    let what = what(result.kind);
+    let stress = stress(result.unit, result.average, result.plus_minus);
+    let confirmed = Confirmed::WordForWord(edition.read_on);
+    let source = Source {
+        document: format!("{}, {}, {}", document.by, document.title, edition.name()),
+        place: format!("{}, {}", edition.address, bars.found),
+        revision: Known::Is(edition.revision.clone()),
+        read: confirmed.reading(),
+    };
+    let property = stress.clone().and_then(|v| property(what, &pulled, v));
+    let measurement = property.map(|property| Measurement {
+        property,
+        source: source.clone(),
+        of: whose(
+            &of,
+            &choice.product().to_string(),
+            choice.variant().map(|v| v.id.as_str()),
+        ),
+        specimen: Known::Is(Tried::Printed(for_solver(&bars.settings))),
+        method: edition.standards.of(result.kind).clone(),
+        conditioning: bars.conditioning.clone(),
+        treated: bars.treated.clone(),
+        water: Known::NotSaid,
+        temperature: Known::NotSaid,
+        bars: Known::NotSaid,
+    });
+    Fact {
+        id: edition.id.clone(),
+        whose: Whose::Dataset,
+        what,
+        of,
+        pulled,
+        bars: Bars::Printed,
+        settings: Known::Is(bars.settings.clone()),
+        conditioning: bars.conditioning.clone(),
+        treated: bars.treated.clone(),
+        water: Known::NotSaid,
+        edition: Known::Is(edition.revision.clone()),
+        confirmed,
+        printed: result.numbers(),
+        larger: None,
+        stress,
+        source,
+        note: bars.note.clone(),
+        measurement,
+    }
+}
+
+/// Every edition that a fact names, each once
+fn editions(facts: &[Fact]) -> Vec<&str> {
+    let all = facts.iter().filter_map(|f| f.edition.said());
+    let mut editions: Vec<&str> = Vec::new();
+    for edition in all {
+        if !editions.contains(&edition.as_str()) {
+            editions.push(edition);
+        }
+    }
+    editions
+}
+
+fn find_edition<'a>(there: &'a [String], asked: &str) -> Option<&'a String> {
+    let mut there = there.iter();
+    there.find(|edition| edition.eq_ignore_ascii_case(asked.trim()))
+}
+
+/// Leaves the word to one edition. What the others say stays in the report, and is evidence for nothing about this spool
+fn only_edition(
+    facts: &mut [Fact],
+    product: &Product,
+    there: Vec<String>,
+    asked: &str,
+) -> Result<String, FilamentError> {
+    let Some(edition) = find_edition(&there, asked).cloned() else {
+        return Err(FilamentError::NoEdition {
+            product: product.path.clone(),
+            asked: asked.into(),
+            there,
+        });
+    };
+    for fact in facts {
+        if fact.edition.said().is_some_and(|own| *own != edition) {
+            fact.measurement = None;
+        }
+    }
+    Ok(edition)
+}
+
+fn pulled(direction: Direction, lines: Known<LineWay>) -> Pulled {
+    match direction {
+        Direction::Flat | Direction::OnEdge => Pulled::InLayers(lines),
+        Direction::Upright => Pulled::AcrossLayers,
+        Direction::NotSaid => Pulled::NotSaid,
+    }
+}
+
+/// A sheet speaks of the line
+fn of_line(choice: Choice<'_>) -> Of {
+    match choice.contents() {
+        Contents::AsLine => Of::TheLine,
+        Contents::More(more) => Of::WithoutThese(more),
+    }
+}
+
+fn what(kind: Kind) -> What {
+    match kind {
+        Kind::TensileStrength => What::Strength,
+        Kind::TensileModulus => What::Stiffness,
+        Kind::FlexuralStrength => What::BendingStrength,
+        Kind::FlexuralModulus => What::BendingStiffness,
+        other => What::Sheet(other),
+    }
 }
 
 /// The name of a product as its spools have it, where some lines start with the name of their maker already
@@ -543,7 +843,7 @@ fn in_plain_letters(text: &str) -> String {
 }
 
 /// An id in the letters that a profile may have. The start of the uuid keeps apart what only differs in other letters
-fn profile_id(choice: Choice<'_>) -> String {
+fn profile_id(choice: Choice<'_>, edition: &Known<String>) -> String {
     let plain = in_plain_letters;
     let product = choice.product();
     let mut id = format!(
@@ -553,6 +853,9 @@ fn profile_id(choice: Choice<'_>) -> String {
     );
     if let Some(variant) = choice.variant() {
         id += &format!("-{}-{}", plain(&variant.id), &plain(&variant.uuid)[..8]);
+    }
+    if let Known::Is(edition) = edition {
+        id += &format!("-{}", plain(edition));
     }
     id
 }
@@ -567,11 +870,7 @@ fn of_sheet(choice: Choice<'_>, value: &Published, number: usize, supplement: &S
         Some((&file.document, bars))
     });
     let lines = told.map_or(Known::NotSaid, |(_, bars)| bars.lines.clone());
-    let pulled = match value.direction {
-        Direction::Flat | Direction::OnEdge => Pulled::InLayers(lines),
-        Direction::Upright => Pulled::AcrossLayers,
-        Direction::NotSaid => Pulled::NotSaid,
-    };
+    let pulled = pulled(value.direction, lines);
     let bars = match (value.process(), told) {
         (Process::Moulded, _) => Bars::NotPrinted,
         (Process::Printed, _) | (Process::Unknown, Some(_)) => Bars::Printed,
@@ -601,17 +900,8 @@ fn of_sheet(choice: Choice<'_>, value: &Published, number: usize, supplement: &S
         (None, Some(told)) => told.bars.standards.of(value.property).clone(),
         (None, None) => Known::NotSaid,
     };
-    let of = match choice.contents() {
-        Contents::AsLine => Of::TheLine,
-        Contents::More(more) => Of::WithoutThese(more),
-    };
-    let what = match value.property {
-        Kind::TensileStrength => What::Strength,
-        Kind::TensileModulus => What::Stiffness,
-        Kind::FlexuralStrength => What::BendingStrength,
-        Kind::FlexuralModulus => What::BendingStiffness,
-        other => What::Sheet(other),
-    };
+    let of = of_line(choice);
+    let what = what(value.property);
     let property = values(value, larger).and_then(|v| property(what, &pulled, v));
     let settings = match bars_told {
         Some(told) => Known::Is(told.settings.clone()),
@@ -652,6 +942,7 @@ fn of_sheet(choice: Choice<'_>, value: &Published, number: usize, supplement: &S
         conditioning,
         treated,
         water,
+        edition: Known::NotSaid,
         confirmed,
         printed: value.as_printed(),
         larger: larger.cloned(),
@@ -684,7 +975,7 @@ impl<'a> Told<'a> {
                 treated,
                 ..
             }) => (settings, conditioning, treated),
-            Some(Together::OtherTests { .. }) | None => {
+            Some(Together::OtherTests { .. } | Together::OtherAverages { .. }) | None => {
                 (&bars.settings, &bars.conditioning, &bars.treated)
             }
         };
@@ -761,18 +1052,24 @@ fn state(value: &Published, bars: Option<&Told<'_>>) -> (Known<Treated>, Known<W
 /// The value as a stress. A number without `±` may be an average, the best bar or a promise, so it is one that
 /// nobody has named
 fn values(value: &Published, larger: Option<&LargerSpread>) -> Option<Values<Pressure>> {
-    let of = Positive::new(value.unit.stress(value.value)?).ok()?;
-    let values = match value.plus_minus {
+    let values = stress(value.unit, value.value, value.plus_minus)?;
+    Some(with_larger(values, larger))
+}
+
+/// The same for a number of any sheet
+fn stress(unit: Unit, average: f64, plus_minus: Option<f64>) -> Option<Values<Pressure>> {
+    let of = Positive::new(unit.stress(average)?).ok()?;
+    Some(match plus_minus {
         Some(spread) => Values::Average {
             of,
             spread: known(
-                (value.unit.stress(spread)).and_then(|by| Spread::new(by, Known::NotSaid)),
+                unit.stress(spread)
+                    .and_then(|by| Spread::new(by, Known::NotSaid)),
             ),
             weakest: Known::NotSaid,
         },
         None => Values::Unnamed(of),
-    };
-    Some(with_larger(values, larger))
+    })
 }
 
 fn property(what: What, pulled: &Pulled, values: Values<Pressure>) -> Option<Property> {
@@ -870,7 +1167,7 @@ pub(crate) fn of_record(
             treated,
             ..
         }) => (Some(settings), conditioning, treated),
-        Some(Together::OtherTests { .. }) | None => {
+        Some(Together::OtherTests { .. } | Together::OtherAverages { .. }) | None => {
             (printed_in, &record.conditioning, &record.treated)
         }
     };
@@ -964,6 +1261,7 @@ pub(crate) fn of_record(
         conditioning: conditioning.clone(),
         treated: treated.clone(),
         water: record.water.clone(),
+        edition: Known::NotSaid,
         confirmed,
         printed: record.measured.as_printed().into(),
         larger: larger.cloned(),
@@ -987,10 +1285,7 @@ fn of_color(color: &Color, kind: SourceKind, choice: Choice<'_>) -> Of {
             _ => Of::OtherColor(id.clone()),
         },
         (Color::Unclear(words), _) => Of::SomeColor(Known::Is(words.clone())),
-        (Color::NotSaid, SourceKind::DataSheet) => match choice.contents() {
-            Contents::AsLine => Of::TheLine,
-            Contents::More(more) => Of::WithoutThese(more),
-        },
+        (Color::NotSaid, SourceKind::DataSheet) => of_line(choice),
         (Color::NotSaid, _) => Of::SomeColor(Known::NotSaid),
     }
 }

@@ -1,5 +1,16 @@
 # Changes of the engineering supplement
 
+## 1.9.0
+
+- Older data sheets of Overture, of January 2024, give other averages for seven products of the same name: PETG and its
+  refill, PLA and its refill, PLA Professional, Super PLA+ and Matte PLA. A spool may be the plastic of either sheet. So
+  both editions are data now, with their versions, and the lower value counts against a part. No part of these products
+  holds until somebody says which edition belongs to the spool. For PETG the older sheet has 31.9 MPa along the layers
+  in place of 47.9 MPa, and a stiffness of 1472 MPa in place of 2311 MPa
+- An edition can say which results of the present one it lacks, in `lacks`. Before, one that lacked any was refused
+
+No value that was there before changed.
+
 ## 1.8.0
 
 - Overture PETG and its refill have a stiffness across the layers, 2200.1 ± 52.4 MPa, and a strength in a bend there,

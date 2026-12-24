@@ -57,6 +57,10 @@ enum Command {
         product: Option<String>,
         /// The id of a color or variant
         variant: Option<String>,
+        /// The edition of the data sheet that belongs to the spool, such as `Version 5.2`, where editions give other
+        /// averages
+        #[arg(long, requires = "product")]
+        edition: Option<String>,
         /// A file with own measurements
         #[arg(long)]
         own: Vec<PathBuf>,
@@ -117,8 +121,14 @@ fn main() -> Result<()> {
         Command::Coverage {
             product,
             variant,
+            edition,
             own,
-        } => coverage(product.as_deref(), variant.as_deref(), &own),
+        } => coverage(
+            product.as_deref(),
+            variant.as_deref(),
+            edition.as_deref(),
+            &own,
+        ),
         Command::Layers => {
             let mut all = layers()?;
             let part = |l: &Layers| l.across.1 / l.along.1;
@@ -172,7 +182,12 @@ fn unread(supplement: &Path) -> Result<()> {
     Ok(())
 }
 
-fn coverage(product: Option<&str>, variant: Option<&str>, own: &[PathBuf]) -> Result<()> {
+fn coverage(
+    product: Option<&str>,
+    variant: Option<&str>,
+    edition: Option<&str>,
+    own: &[PathBuf],
+) -> Result<()> {
     let Some(product) = product else {
         ensure!(own.is_empty(), "own measurements need a product");
         print!("{}", Totals::count()?);
@@ -183,7 +198,11 @@ fn coverage(product: Option<&str>, variant: Option<&str>, own: &[PathBuf]) -> Re
         let text = fs::read_to_string(path).wrap_err_with(|| path.display().to_string())?;
         files.push(UsersFile::read(&path.display().to_string(), &text)?);
     }
-    print!("{}", Filament::choose(product, variant, &files)?.report());
+    let filament = match edition {
+        Some(edition) => Filament::choose_edition(product, variant, edition, &files)?,
+        None => Filament::choose(product, variant, &files)?,
+    };
+    print!("{}", filament.report());
     Ok(())
 }
 

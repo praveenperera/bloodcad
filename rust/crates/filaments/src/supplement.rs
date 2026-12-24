@@ -679,7 +679,8 @@ impl SourceFile {
     /// What all editions of the document say together, by the ids of the records and of the `catalog_bars`
     ///
     /// Every average, standard and shape of an edition is compared with the present one, and an edition that was not read
-    /// to the end is refused. One other anywhere in it, and it tells nothing about any of the bars
+    /// to the end is refused. One other standard or shape anywhere in it, and it tells nothing about any of the bars. One
+    /// other average, and nobody knows which of the two a spool is
     pub fn together(&self, catalog: &Catalog) -> Result<BTreeMap<String, Together>, DataError> {
         let mut present: Vec<(String, About, Present<'_>)> = Vec::new();
         for bars in &self.catalog_bars {
@@ -687,12 +688,17 @@ impl SourceFile {
             if !self.has_edition_about(&about) {
                 continue;
             }
-            let [path] = &bars.products[..] else {
-                let what = "an edition can only be compared for one product";
-                return Err(DataError::at(format!("{}, products", bars.id), &what));
-            };
-            let product = chosen(catalog, &bars.id, path, None)?;
-            let results = EditionResult::of_catalog(product, &self.document.address);
+            let mut all = bars.products.iter().map(|path| {
+                let product = chosen(catalog, &bars.id, path, None)?;
+                Ok(EditionResult::of_catalog(product, &self.document.address))
+            });
+            let results = all.next().transpose()?.unwrap_or_default();
+            for other in all {
+                if other? != results {
+                    let what = "an edition can only be compared for products with the same values";
+                    return Err(DataError::at(format!("{}, products", bars.id), &what));
+                }
+            }
             present.push((bars.id.clone(), about, Present::of_bars(bars, results)));
         }
         if self.has_edition_about(&About::Records) {
@@ -709,7 +715,8 @@ impl SourceFile {
                 }
             }
         }
-        let mut other: BTreeMap<&str, String> = BTreeMap::new();
+        let mut averages: BTreeMap<&str, String> = BTreeMap::new();
+        let mut tests: BTreeMap<&str, String> = BTreeMap::new();
         for edition in &self.editions {
             for bars in &edition.bars {
                 let Some((.., own)) = present.iter().find(|(_, about, _)| *about == bars.about)
@@ -720,7 +727,7 @@ impl SourceFile {
                 let found = own.other_average(bars);
                 if let Some(average) = found.map_err(|e| DataError::at(edition.id.clone(), &e))? {
                     let why = format!("{} gives {average}", edition.name());
-                    other.entry(&edition.id).or_insert(why);
+                    averages.entry(&edition.id).or_insert(why);
                 }
                 let all = present.iter().filter(|(_, about, _)| *about == bars.about);
                 let standard = all.filter_map(|(.., own)| own.other_standard(&edition.standards));
@@ -730,8 +737,20 @@ impl SourceFile {
                     .and_then(|own| own.other(&edition.shapes));
                 if let Some(test) = standard.chain(shape).next() {
                     let why = format!("{} gives {test}", edition.name());
-                    other.entry(&edition.id).or_insert(why);
+                    tests.entry(&edition.id).or_insert(why);
                 }
+            }
+            if !averages.contains_key(edition.id.as_str()) {
+                continue;
+            }
+            // a filament takes other averages for the values of the catalog only, so these would be lost
+            if edition.bars.iter().any(|bars| bars.about == About::Records) {
+                let what = "an edition with other averages cannot be about records yet";
+                return Err(DataError::at(edition.id.clone(), &what));
+            }
+            if self.document.revision == Known::NotSaid {
+                let what = "the present edition needs a version too, so that somebody can name it";
+                return Err(DataError::at(edition.id.clone(), &what));
             }
         }
         let mut together = BTreeMap::new();
@@ -740,10 +759,19 @@ impl SourceFile {
                 .flat_map(|e| e.bars.iter().map(move |bars| (e, bars)))
                 .filter(|(_, bars)| bars.about == about)
                 .collect();
-            let why = others.iter().find_map(|(e, _)| other.get(e.id.as_str()));
-            let all = match why {
-                Some(why) => Together::OtherTests { why: why.clone() },
-                None => own.with(&others),
+            let ids = || others.iter().map(|(e, _)| e.id.as_str());
+            let average = ids().find_map(|id| averages.get(id));
+            let test = ids().find_map(|id| tests.get(id));
+            let all = match (average, test) {
+                (Some(why), _) => Together::OtherAverages {
+                    why: why.clone(),
+                    editions: ids()
+                        .filter(|id| averages.contains_key(id))
+                        .map(str::to_string)
+                        .collect(),
+                },
+                (None, Some(why)) => Together::OtherTests { why: why.clone() },
+                (None, None) => own.with(&others),
             };
             together.insert(id, all);
         }
@@ -957,6 +985,23 @@ impl Supplement {
     /// only one edition was read
     pub fn together(&self, id: &str) -> Option<&Together> {
         self.together.get(id)
+    }
+
+    /// The editions of the sheet that give other averages for these `catalog_bars`, each with what it says about them
+    pub(crate) fn other_averages<'a>(
+        &self,
+        file: &'a SourceFile,
+        bars: &CatalogBars,
+    ) -> Vec<(&'a Edition, &'a EditionBars)> {
+        let Some(Together::OtherAverages { editions, .. }) = self.together(&bars.id) else {
+            return Vec::new();
+        };
+        let about = About::CatalogBars(bars.id.clone());
+        (file.editions.iter())
+            .filter(|edition| editions.contains(&edition.id))
+            .flat_map(|edition| edition.bars.iter().map(move |own| (edition, own)))
+            .filter(|(_, own)| own.about == about)
+            .collect()
     }
 
     /// The products of the catalog that something was read about

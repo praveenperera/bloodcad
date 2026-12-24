@@ -8,8 +8,8 @@ use std::fmt;
 
 use bloodcad_strength::{
     Date, Endured, Known, Lasts, LineWay, Lines, Measurement, Outcome, PrintSettings, Profile,
-    Property, Pulled, Reading, Service, Source, Specimen, Temperature, Treated, Values, Water,
-    WhoseData,
+    ProfileKind, Property, Pulled, Reading, Service, Source, Specimen, Temperature, Treated,
+    Values, Water, WhoseData,
 };
 use bloodcad_units::{Positive, Pressure, Time};
 
@@ -62,6 +62,9 @@ pub enum Lacks {
     Nothing,
     /// Only the word of the maker on whether the bars were treated after the print
     AWordOnTreatment,
+    /// Only the word which edition of the data sheet belongs to the spool. Editions give other averages, and one of them has
+    /// enough
+    AWordOnTheEdition,
     /// A pull of bars that were not treated. The ones that there are were, so they are enough only for a part that is
     /// treated in the same way
     UntreatedBars,
@@ -83,6 +86,9 @@ impl fmt::Display for Lacks {
             Self::Nothing => "nothing",
             Self::AWordOnTreatment => {
                 "only the word whether the bars were treated, which one question to the maker would settle"
+            }
+            Self::AWordOnTheEdition => {
+                "only the edition of the data sheet that belongs to the spool, since editions give other averages"
             }
             Self::UntreatedBars => {
                 "a pull of bars that were not treated, and have enough for a part that is treated as their bars were"
@@ -155,9 +161,10 @@ fn plenty() -> Positive<Pressure> {
     Positive::new(Pressure::mpa(1e4)).expect("it is some stress")
 }
 
-/// A test with nothing wrong with it, on bars of the line that were printed in this way
+/// A test with nothing wrong with it, on bars of the line that were printed in this way, from a spool of this edition of
+/// the sheet
 #[expect(clippy::expect_used, reason = "January has a first day")]
-fn good_test(property: Property, way: PrintSettings) -> Measurement {
+fn good_test(property: Property, way: PrintSettings, edition: Known<String>) -> Measurement {
     let day = Date::new(2026, 1, 1).expect("it is a day");
     Measurement {
         property,
@@ -169,7 +176,7 @@ fn good_test(property: Property, way: PrintSettings) -> Measurement {
         },
         of: WhoseData::TheLine {
             grade: Known::NotSaid,
-            revision: Known::NotSaid,
+            revision: edition,
         },
         specimen: Known::Is(Specimen::Printed(PrintSettings {
             filled_percent: Known::Is(100),
@@ -210,7 +217,12 @@ impl Filament {
         if is_enough(said.collect()) {
             return Lacks::AWordOnTreatment;
         }
+        let mut spools = self.spools().into_iter();
+        if spools.any(|profile| question.is_answered(&profile, untreated)) {
+            return Lacks::AWordOnTheEdition;
+        }
 
+        let edition = &self.selection().edition;
         let (pulled, lacks_pull) = question.pull();
         if let Some(lacks_stay) = question.stay() {
             // bars that somebody tested for too short a time need the test, and else any will do
@@ -230,7 +242,7 @@ impl Filament {
             };
             let stay = Property::Endured(pulled.clone(), test);
             if ways.any(|(way, water)| {
-                let test = good_test(stay.clone(), way);
+                let test = good_test(stay.clone(), way, edition.clone());
                 with(vec![Measurement { water, ..test }])
             }) {
                 return lacks_stay;
@@ -248,20 +260,44 @@ impl Filament {
             Property::Strength(pulled.clone(), values.clone()),
             Property::Stiffness(pulled, values),
         ];
-        match with(pull.map(|p| good_test(p, PrintSettings::NOT_SAID)).to_vec()) {
+        let test = |p| good_test(p, PrintSettings::NOT_SAID, edition.clone());
+        match with(pull.map(test).to_vec()) {
             true => lacks_pull,
             false => Lacks::TwoTests,
         }
     }
 
+    /// The same filament for a spool of each edition of the sheet, if they give other averages
+    fn spools(&self) -> Vec<Profile> {
+        let own = self.profile();
+        if self.selection().edition.said().is_some() {
+            return Vec::new();
+        }
+        let of = |edition: &str| {
+            let mut kind = own.kind().clone();
+            if let ProfileKind::Published(product) | ProfileKind::Users(product) = &mut kind {
+                product.revision = Known::Is(edition.into());
+            }
+            let facts = self.facts().iter();
+            let facts = facts.filter(|f| f.edition.said().is_none_or(|own| own == edition));
+            let all = facts.filter_map(|f| f.measurement.clone()).collect();
+            Some(self.as_damp(Profile::new(own.id(), kind, all).ok()?))
+        };
+        self.editions().into_iter().filter_map(of).collect()
+    }
+
     /// The same filament with other measurements
     fn asked_again(&self, all: Vec<Measurement>) -> Option<Profile> {
         let own = self.profile();
-        let other = Profile::new(own.id(), own.kind().clone(), all).ok()?;
-        Some(match own.takes_water() {
+        Some(self.as_damp(Profile::new(own.id(), own.kind().clone(), all).ok()?))
+    }
+
+    /// With what is known here about water
+    fn as_damp(&self, other: Profile) -> Profile {
+        match self.takes_water() {
             Some(why) => other.that_takes_water(why),
             None => other,
-        })
+        }
     }
 }
 

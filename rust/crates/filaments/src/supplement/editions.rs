@@ -10,7 +10,7 @@ use bloodcad_units::{Length, Positive, Pressure};
 
 use super::{CatalogBars, Made, Measured, Record, Settings, Standards, treatment};
 use crate::catalog::Product;
-use crate::published::{Direction, Kind, Unit};
+use crate::published::{Direction, Kind, Published, Unit};
 
 /// Whether an edition came out before the present one
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -214,6 +214,8 @@ pub struct EditionBars {
     pub treated: Known<Treated>,
     /// Every result that the present edition has too, and no other
     pub results: Vec<EditionResult>,
+    /// Every result of the present edition that this one does not have, or not in a way that can be compared
+    pub lacks: Vec<(Kind, Direction)>,
     /// Where it says so
     pub found: String,
     /// What a reader has to know before relying on it
@@ -250,22 +252,26 @@ impl EditionResult {
         }
     }
 
-    fn is_of_the_same(&self, other: &Self) -> bool {
+    pub(crate) fn is_of_the_same(&self, other: &Self) -> bool {
         self.kind == other.kind && self.direction == other.direction
     }
 
     /// Those of the catalog for a product from one document. A result without a direction is no test of printed bars
-    pub(super) fn of_catalog(product: &Product, address: &str) -> Vec<Self> {
+    pub(crate) fn of_catalog(product: &Product, address: &str) -> Vec<Self> {
         let own = product.mechanical.iter();
         own.filter(|v| v.source_url == address && v.direction != Direction::NotSaid)
-            .map(|v| Self {
-                kind: v.property,
-                direction: v.direction,
-                unit: v.unit,
-                average: v.value,
-                plus_minus: v.plus_minus,
-            })
+            .map(Self::of_value)
             .collect()
+    }
+
+    pub(crate) fn of_value(value: &Published) -> Self {
+        Self {
+            kind: value.property,
+            direction: value.direction,
+            unit: value.unit,
+            average: value.value,
+            plus_minus: value.plus_minus,
+        }
     }
 
     /// The one of a record. Nothing if it is no average of a stress in a direction
@@ -338,10 +344,18 @@ pub enum Together {
         /// Each of the other editions with its address, in words
         read: Vec<String>,
     },
-    /// An edition gives another average, standard or shape of the bars. Nobody knows which bars it tells about, so none of them adds anything
+    /// An edition gives another standard or shape of the bars. Nobody knows which bars it tells about, so none of them adds anything
     OtherTests {
         /// Which edition gives what in place of what
         why: String,
+    },
+    /// An edition gives another average. A spool with this name may be the plastic of either, so both count against a part,
+    /// and no part holds by one of them until somebody says which edition belongs to the spool
+    OtherAverages {
+        /// Which edition gives what in place of what
+        why: String,
+        /// The ids of the editions with another average
+        editions: Vec<String>,
     },
 }
 
@@ -399,8 +413,16 @@ impl<'a> Present<'a> {
     pub(super) fn other_average(&self, there: &EditionBars) -> Result<Option<String>, String> {
         let mut other = None;
         for own in &self.results {
+            let is_own = |(kind, direction): &&(Kind, Direction)| {
+                *kind == own.kind && *direction == own.direction
+            };
+            let lacks = there.lacks.iter().filter(is_own).count();
             let mut same = there.results.iter().filter(|r| r.is_of_the_same(own));
-            let (Some(result), None) = (same.next(), same.next()) else {
+            let first = same.next();
+            if first.is_none() && lacks == 1 {
+                continue;
+            }
+            let (Some(result), None, 0) = (first, same.next(), lacks) else {
                 return Err(format!("it needs one result to compare with {own}"));
             };
             if result.unit != own.unit {
@@ -411,8 +433,17 @@ impl<'a> Present<'a> {
             }
         }
         let has = |r: &EditionResult| self.results.iter().any(|own| own.is_of_the_same(r));
-        match there.results.iter().find(|r| !has(r)) {
-            Some(more) => Err(format!("nothing here can be compared with {more}")),
+        if let Some(more) = there.results.iter().find(|r| !has(r)) {
+            return Err(format!("nothing here can be compared with {more}"));
+        }
+        let is_here = |(kind, direction): &&(Kind, Direction)| {
+            let mut own = self.results.iter();
+            own.any(|r| r.kind == *kind && r.direction == *direction)
+        };
+        match there.lacks.iter().find(|lacks| !is_here(lacks)) {
+            Some((kind, direction)) => Err(format!(
+                "it says that it lacks {kind} {direction}, which the present edition does not have either"
+            )),
             None => Ok(other),
         }
     }
@@ -624,7 +655,7 @@ impl Together {
                 let others: Vec<String> = others.iter().map(|o| format!("its {o}")).collect();
                 format!(", with {}", others.join(" and "))
             }
-            Self::OtherTests { .. } => String::new(),
+            Self::OtherTests { .. } | Self::OtherAverages { .. } => String::new(),
         }
     }
 
@@ -635,6 +666,11 @@ impl Together {
             Self::OtherTests { why } => {
                 return format!(
                     "another edition of this sheet tells about other tests, so it tells nothing about these bars: {why}"
+                );
+            }
+            Self::OtherAverages { why, .. } => {
+                return format!(
+                    "editions of this sheet give other averages for a product of this name, so all of them count against a part, and none holds by one until somebody says which edition belongs to the spool: {why}"
                 );
             }
         };
@@ -656,7 +692,7 @@ impl Together {
     pub(crate) fn differ(&self) -> &[EditionsDiffer] {
         match self {
             Self::OneSeries { differ, .. } => differ,
-            Self::OtherTests { .. } => &[],
+            Self::OtherTests { .. } | Self::OtherAverages { .. } => &[],
         }
     }
 
@@ -714,6 +750,7 @@ impl fmt::Display for Edition {
                 conditioning,
                 treated,
                 results,
+                lacks,
                 found: _,
                 note: _,
             } = bars;
@@ -728,6 +765,9 @@ impl fmt::Display for Edition {
                 treatment(treated),
                 results.join(", ")
             )?;
+            for (kind, direction) in lacks {
+                write!(f, ", no {kind} {direction}")?;
+            }
             for OtherSetting {
                 what,
                 present,

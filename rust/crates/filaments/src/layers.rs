@@ -131,6 +131,7 @@ fn is_pair(along: &Fact, across: &Fact) -> bool {
         && along.treated == across.treated
         && along.water == across.water
         && is_same_print(&along.settings, &across.settings)
-        && a.source.document == b.source.document
+        && along.source.document == across.source.document
+        && along.edition == across.edition
         && a.temperature == b.temperature
 }

@@ -94,5 +94,46 @@
       "found": "The lines below the mechanical properties",
       "note": "not said"
     }
+  ],
+  "shapes": {"pull_mm": "not said", "bend_mm": "not said"},
+  "editions": [
+    {
+      "id": "v1.1",
+      "age": "older",
+      "address": "https://cdn.shopify.com/s/files/1/0207/3624/5824/files/OVERTURE_PETG_TDS_EN.pdf",
+      "revision": "Version 1.1",
+      "read_on": "2026-12-24",
+      "standard_of_pulls": "ASTM D638 (ISO 527, GB/T 1040)",
+      "standard_of_bends": "ASTMD790 (ISO 178, GB/T 9341)",
+      "shapes": {
+        "pull_mm": {"length": 115, "between_ends": 80, "narrow_length": 33, "width": 25, "narrow_width": 6, "radius": 14, "thickness": 2},
+        "bend_mm": "not said"
+      },
+      "bars": [
+        {
+          "of": "bars",
+          "print": {
+            "printer": "not said", "nozzle_mm": "not said", "layer_mm": "not said", "walls": "not said", "infill_percent": 100,
+            "pattern": "not said", "raster": "not said", "nozzle_celsius": 240, "bed_celsius": 80, "speed_mm_s": 45
+          },
+          "conditioning": "at room temperature for 24 h",
+          "treated": "no",
+          "results": [
+            {"property": "tensile_modulus", "direction": "XY", "unit": "MPa", "average": 1472, "plus_minus": 270},
+            {"property": "tensile_strength", "direction": "XY", "unit": "MPa", "average": 31.9, "plus_minus": 1.1},
+            {"property": "elongation_at_break", "direction": "XY", "unit": "%", "average": 6.8, "plus_minus": 0.9}
+          ],
+          "lacks": [
+            {"property": "tensile_strength", "direction": "Z"},
+            {"property": "elongation_at_break", "direction": "Z"},
+            {"property": "flexural_modulus", "direction": "XY"},
+            {"property": "flexural_strength", "direction": "XY"},
+            {"property": "flexural_modulus", "direction": "Z"}
+          ],
+          "found": "Mechanical properties, and the lines below them. January 2024",
+          "note": "Its bends, 1174 ± 64 and 53.7 ± 2.4 MPa, name no direction, so they are compared with nothing. The roundings of the bar are of 25 mm at its ends"
+        }
+      ]
+    }
   ]
 }

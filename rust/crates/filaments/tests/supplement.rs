@@ -496,16 +496,17 @@ fn an_edition_adds_what_the_present_one_leaves_out() {
         "strength in a pull along the layers 49.8 ± 0.9 MPa"
     );
 
-    // one other average, and no edition of these bars tells anything
+    // one other average, and nobody knows which of the two a spool is
     let newer = cospla.rfind("36.5").unwrap();
     let mut other = cospla.to_string();
     other.replace_range(newer..newer + 4, "36.4");
     assert_eq!(
         together(&other).unwrap()["polymaker-polylite-cospla/bars-of-b"],
-        Together::OtherTests {
+        Together::OtherAverages {
             why: "newer edition V5.5 gives strength in a pull across the layers 36.4 ± 0.3 MPa in place of \
                   strength in a pull across the layers 36.5 ± 0.6 MPa"
-                .into()
+                .into(),
+            editions: vec!["v5.5-of-b".into()],
         }
     );
     assert!(matches!(
@@ -631,14 +632,77 @@ fn an_edition_adds_what_the_present_one_leaves_out() {
     }
 }
 
-/// Every edition was compared, and none has another average. Only the sheets of the PC leave the treatment open
+/// An edition may say which results it does not have, but only what is true
 #[test]
-fn all_editions_are_of_one_series_each() {
+fn an_edition_says_what_it_lacks() {
+    let petg = FILES.iter().find(|(n, _)| *n == "overture-petg").unwrap().1;
+    let read = |text: &str| {
+        let file = SourceFile::read("overture-petg", text, &Whose::Dataset)?;
+        file.together(catalog())
+    };
+    let all = read(petg).unwrap();
+    let Together::OtherAverages { why, editions } = &all["overture-petg/bars"] else {
+        panic!("{all:?}")
+    };
+    assert_eq!(editions, &["v1.1"]);
+    assert!(
+        why.contains("older edition Version 1.1 gives")
+            && why.contains("1472 ± 270 MPa in place of"),
+        "{why}"
+    );
+    let lacks = r#"{"property": "tensile_strength", "direction": "Z"},"#;
+    let edition = petg.find("\"lacks\"").unwrap();
+    assert_eq!(petg[edition..].matches(lacks).count(), 1);
+    let old = r#""average": 1472"#;
+    for (from, to, says) in [
+        (
+            lacks,
+            "",
+            "it needs one result to compare with strength in a pull across the layers 45.7",
+        ),
+        (
+            lacks,
+            r#"{"property": "tensile_strength", "direction": "XY"},"#,
+            "it needs one result to compare with strength in a pull along the layers 47.9",
+        ),
+        (
+            lacks,
+            &format!(r#"{lacks} {{"property": "yield_strength", "direction": "Z"}},"#),
+            "it says that it lacks yield strength across the layers, which the present edition does not have either",
+        ),
+        (
+            lacks,
+            r#"{"property": "strength", "direction": "Z"},"#,
+            "is none of",
+        ),
+        (
+            r#""of": "bars""#,
+            r#""of": "records""#,
+            "it needs one result to compare with",
+        ),
+        (
+            r#""revision": "Version 5.2""#,
+            r#""revision": "not said""#,
+            "the present edition needs a version too, so that somebody can name it",
+        ),
+        (old, r#""average": "not said""#, "average"),
+    ] {
+        assert!(petg.contains(from), "{from}");
+        let found = read(&petg.replacen(from, to, 1)).unwrap_err().to_string();
+        assert!(found.contains(says), "{found}");
+    }
+}
+
+/// Every edition was compared. Those of Polymaker have the same averages, and only the sheets of its PC leave the
+/// treatment open. The older sheets of Overture have others
+#[test]
+fn every_edition_is_of_one_series_or_named_as_another() {
     let mut open = Vec::new();
     let mut settled = BTreeSet::new();
+    let mut others = BTreeSet::new();
     for file in supplement().sources() {
-        let bars = file.catalog_bars.iter().map(|b| (&b.id, &b.products[0]));
-        for (id, product) in bars {
+        let bars = file.catalog_bars.iter();
+        for (id, product) in bars.flat_map(|b| b.products.iter().map(|p| (&b.id, p))) {
             match supplement().together(id) {
                 Some(Together::OneSeries { treated, .. }) => match treated {
                     Known::Is(Treated::No) => {
@@ -646,6 +710,9 @@ fn all_editions_are_of_one_series_each() {
                     }
                     _ => open.push(product.as_str()),
                 },
+                Some(Together::OtherAverages { .. }) => {
+                    others.insert(product.as_str());
+                }
                 Some(Together::OtherTests { why }) => panic!("{id}: {why}"),
                 None => {}
             }
@@ -663,6 +730,16 @@ fn all_editions_are_of_one_series_each() {
         "polysonic/PLA/pla_pro",
     ];
     assert_eq!(settled, expected.into());
+    let expected = [
+        "overture/PETG/petg",
+        "overture/PETG/petg_refill",
+        "overture/PLA/matte_pla",
+        "overture/PLA/pla",
+        "overture/PLA/pla_refill",
+        "overture/PLA/professional",
+        "overture/PLA/super",
+    ];
+    assert_eq!(others, expected.into());
 }
 
 /// Numbers that were compared with the documents by eye, one of each kind

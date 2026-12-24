@@ -295,6 +295,23 @@ fn edition_bars(f: &Fields<'_>, file: &str) -> Result<EditionBars, DataError> {
         results.push(edition_result(&own)?);
         own.done()?;
     }
+    if results.is_empty() {
+        return Err(f.bad("results", "without any there is nothing to compare"));
+    }
+    let mut lacks = Vec::new();
+    if f.has("lacks") {
+        let Node::List(all) = f.node("lacks")? else {
+            return Err(f.bad("lacks", "it has to be a list"));
+        };
+        for (node, number) in all.iter().zip(1..) {
+            let own = Fields::of(format!("{}, lacks, number {number}", f.place()), node)?;
+            lacks.push((
+                own.word("property", &RESULTS)?,
+                own.word("direction", &DIRECTIONS)?,
+            ));
+            own.done()?;
+        }
+    }
     Ok(EditionBars {
         about,
         settings: Box::new(settings(&f.fields("print")?)?),
@@ -302,31 +319,35 @@ fn edition_bars(f: &Fields<'_>, file: &str) -> Result<EditionBars, DataError> {
         conditioning: f.known_text("conditioning")?,
         treated: treated(f)?,
         results,
+        lacks,
         found: f.text("found")?.into(),
         note: f.known_text("note")?,
     })
 }
 
-/// In the words of the catalog, since most of these are compared with its values
+/// What editions are compared by, in the words of the catalog, since most of it is compared with its values
+const RESULTS: [(&str, Kind); 8] = [
+    ("tensile_modulus", Kind::TensileModulus),
+    ("tensile_strength", Kind::TensileStrength),
+    ("yield_strength", Kind::YieldStrength),
+    ("elongation_at_break", Kind::ElongationAtBreak),
+    ("flexural_modulus", Kind::FlexuralModulus),
+    ("flexural_strength", Kind::FlexuralStrength),
+    ("impact_strength", Kind::ImpactStrength),
+    ("impact_strength_notched", Kind::ImpactStrengthNotched),
+];
+
+/// How the bars lay, in the words of the catalog
+const DIRECTIONS: [(&str, Direction); 3] = [
+    ("XY", Direction::Flat),
+    ("XZ", Direction::OnEdge),
+    ("Z", Direction::Upright),
+];
+
 fn edition_result(f: &Fields<'_>) -> Result<EditionResult, DataError> {
-    let kinds = [
-        ("tensile_modulus", Kind::TensileModulus),
-        ("tensile_strength", Kind::TensileStrength),
-        ("yield_strength", Kind::YieldStrength),
-        ("elongation_at_break", Kind::ElongationAtBreak),
-        ("flexural_modulus", Kind::FlexuralModulus),
-        ("flexural_strength", Kind::FlexuralStrength),
-        ("impact_strength", Kind::ImpactStrength),
-        ("impact_strength_notched", Kind::ImpactStrengthNotched),
-    ];
-    let directions = [
-        ("XY", Direction::Flat),
-        ("XZ", Direction::OnEdge),
-        ("Z", Direction::Upright),
-    ];
     let units = [Unit::Mpa, Unit::Gpa, Unit::Percent, Unit::KilojoulesPerM2];
     let (kind, unit) = (
-        f.word("property", &kinds)?,
+        f.word("property", &RESULTS)?,
         f.word("unit", &units.map(|unit| (unit.symbol(), unit)))?,
     );
     if !kind.takes(unit) {
@@ -334,7 +355,7 @@ fn edition_result(f: &Fields<'_>) -> Result<EditionResult, DataError> {
     }
     Ok(EditionResult {
         kind,
-        direction: f.word("direction", &directions)?,
+        direction: f.word("direction", &DIRECTIONS)?,
         unit,
         average: f.above_zero("average")?,
         plus_minus: match f.known("plus_minus", Fields::above_zero)? {

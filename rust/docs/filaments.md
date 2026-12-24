@@ -148,7 +148,7 @@ Open the document itself and read all of it. A number from a search result, a sh
 Write the file into `sources`, tell the change in `CHANGES.md` under the new version, and seal it:
 
 ```sh
-cargo run -p bloodcad-filaments-update -- seal 1.9.0
+cargo run -p bloodcad-filaments-update -- seal 1.10.0
 ```
 
 This reads every file, looks for its products in the catalog, prints which records are new, changed or gone, and writes
@@ -168,6 +168,7 @@ let selection = filament.selection(); // product, variant, and version and diges
 
 ```sh
 cargo run -p bloodcad-filaments-update -- coverage polylite/PLA/pla_pro black
+cargo run -p bloodcad-filaments-update -- coverage overture/PETG/petg --edition "Version 5.2"
 cargo run -p bloodcad-filaments-update -- coverage # counts all products
 ```
 
@@ -211,24 +212,29 @@ let filament = Filament::choose("polylite/PLA/pla_pro", Some("black"), &[file])?
 ```
 
 Everything from it is marked as yours, in the report and in the profile, and the digest of the file is a part of the
-selection. A filament that the catalog does not have is chosen with `Filament::from_files`, by exactly the maker, the
-line and the color that your file gives it.
+selection. If the sheet of your product has [editions with other averages](#editions-with-other-averages) and you name the
+one of your spool, give the same name as the `revision` of your file. Otherwise your bars may be of the other plastic, and
+then they only count against a part. A filament that the catalog does not have is chosen with `Filament::from_files`, by
+exactly the maker, the line and the color that your file gives it.
 
 ## What the data can answer today
 
-Counted on 2026-12-24 with `coverage`, for the catalog of commit `c2834d9b` and the supplement 1.8.0. Of its 2,324
+Counted on 2026-12-24 with `coverage`, for the catalog of commit `c2834d9b` and the supplement 1.9.0. Of its 2,324
 products,
 
-- **19 have strengths in both directions** for a load of a moment, on a part that was not treated and stays at 23 °C.
-  They are PPS-CF of Bambu Lab, 10 of Overture (Easy PLA, Matte PLA, PLA and its refill, Rock PLA, PLA Professional,
-  Super PLA+, ASA, PETG and its refill), and 8 of Polymaker (PolyLite PLA, PLA Pro, PLA-CF, PETG and both versions of
-  CosPLA, and PolySonic PLA and PLA Pro)
-- **11 answer a question today.** The solver needs to know how far a part bends before it says that a part holds, and
-  these have a stiffness too: PPS-CF of Bambu Lab, Overture PETG and its refill, and the 8 of Polymaker
+- **12 have strengths in both directions** for a load of a moment, on a part that was not treated and stays at 23 °C.
+  They are PPS-CF of Bambu Lab, 3 of Overture (Easy PLA, Rock PLA and ASA), and 8 of Polymaker (PolyLite PLA, PLA Pro,
+  PLA-CF, PETG and both versions of CosPLA, and PolySonic PLA and PLA Pro)
+- **9 answer a question today.** The solver needs to know how far a part bends before it says that a part holds, and
+  these have a stiffness too: PPS-CF of Bambu Lab and the 8 of Polymaker
 
-The other 8 are all of Overture: Easy PLA, Matte PLA, PLA and its refill, Rock PLA, PLA Professional, Super PLA+ and
-ASA. For these a part gets the answer "not supported", and one stiffness is what they lack. See
-[below](#the-stiffness-that-overture-does-not-give).
+**7 more of Overture wait for one word of whoever has the spool**: PETG and its refill, PLA and its refill, PLA
+Professional, Super PLA+ and Matte PLA. An older sheet gives other averages for the same name, so a spool may be of
+either. With the present edition named, all 7 have strengths in both directions, and PETG and its refill answer a
+question. See [below](#editions-with-other-averages).
+
+Easy PLA, Rock PLA and ASA lack a stiffness, and so do 5 of the 7. For these a part gets the answer "not supported".
+See [below](#the-stiffness-that-overture-does-not-give).
 
 | Of 2,324 products | Products |
 | --- | --- |
@@ -245,8 +251,9 @@ ASA. For these a part gets the answer "not supported", and one stiffness is what
 
 What the products have that somebody pulled across the layers, for a load of a moment:
 
-- **19 products** have what it takes: printed bars, an average with its `±`, a standard that sets the heat of the test,
+- **12 products** have what it takes: printed bars, an average with its `±`, a standard that sets the heat of the test,
   and a word on what was done to the bars, which was no treatment
+- **7 more products** of Overture have the same, but in editions of the sheet that give other averages
 - **2 more products** of Polymaker have the same, but nothing says whether the bars were annealed: PolyLite PC, whose
   sheets advise it for parts, and the new Polymaker PLA Pro. One question to the maker would settle each, and `coverage`
   names them in a row of their own
@@ -265,31 +272,32 @@ and stays at 23 °C:
 
 | Question | Products | What the others lack |
 | --- | --- | --- |
-| a load of a moment along the layers | 19 | 2 a word on treatment, 11 bars that were not treated, 2,292 a pull with crossed lines |
-| a load of a moment across the layers | 19 | 2 a word on treatment, 11 bars that were not treated, 2,292 a pull of bars printed standing up |
-| how far a part bends | 11 | 2 a word on treatment, 10 bars that were not treated, 2,301 a pull with crossed lines |
-| a load that stays for an hour, along | 0 | 19 one load that stays, 2,305 a pull and a load that stays |
-| the same across | 0 | 19 one load that stays, 2,305 a pull and a load that stays |
+| a load of a moment along the layers | 12 | 2 a word on treatment, 7 a word on the edition, 11 bars that were not treated, 2,292 a pull with crossed lines |
+| a load of a moment across the layers | 12 | 2 a word on treatment, 7 a word on the edition, 11 bars that were not treated, 2,292 a pull of bars printed standing up |
+| how far a part bends | 9 | 2 a word on treatment, 2 a word on the edition, 10 bars that were not treated, 2,301 a pull with crossed lines |
+| a load that stays for an hour, along | 0 | 12 one load that stays, 2,312 a pull and a load that stays |
+| the same across | 0 | 12 one load that stays, 2,312 a pull and a load that stays |
 
 No sheet says how the lines of its bars ran. Then only the lower one of the values along and across the layers counts,
 for a stiffness as for a strength.
 
 The 11 without untreated bars are the ones from above whose values hold for a part that is treated as their bars were.
-They are never in the same number as the first 19.
+They are never in the same number as the first 12.
 
-**No product has enough for a load that stays**, not even for an hour. For the first 19 products one test would change
+**No product has enough for a load that stays**, not even for an hour. For the first 12 products one test would change
 that: at least three printed bars of the product, not treated, that hold a load at 23 °C for as long as somebody asks.
-For a load along the layers these are flat bars with crossed lines, and for a load across the layers bars printed
-standing up. The other 2 of Polymaker need the word on treatment as well, and all others a pull test. If bars were
-tested under a load in several ways of printing, each way has to hold it for so long, and bars that broke within the
-time lower what is left. The answer names the ways that were tested.
+For a load along the layers these are flat bars with crossed lines, and for a load across the layers bars printed standing
+up. The other 2 of Polymaker need the word on treatment as well, the 7 of Overture the word on the edition, and all others
+a pull test. If bars were tested under a load in several ways of printing, each way has to hold it for so long, and bars
+that broke within the time lower what is left. The answer names the ways that were tested.
+
 
 ### The stiffness that Overture does not give
 
-Without a stiffness across the layers nobody can tell how far a part bends, and for 8 of the 19 products there is none.
-The sheets of Overture for PETG and its refill (V5.2) give it, 2,200 ± 52 MPa. Those for Easy PLA, Matte PLA, PLA and
-its refill, Rock PLA, PLA Professional, Super PLA+ and ASA (V5.1) give one for flat bars only, and do not say how their
-lines ran. The same is missing for Silk PLA.
+Without a stiffness across the layers nobody can tell how far a part bends, and for 8 products of Overture with strengths
+in both directions there is none. The sheets of Overture for PETG and its refill (V5.2) give it, 2,200 ± 52 MPa. Those
+for Easy PLA, Matte PLA, PLA and its refill, Rock PLA, PLA Professional, Super PLA+ and ASA (V5.1) give one for flat bars
+only, and do not say how their lines ran. The same is missing for Silk PLA.
 
 This is where we looked on 2026-12-24: the sheets that the catalog cites, the ones in the wiki of the maker, and older
 ones of January 2024 (V1.1 and V2.1) at its shop, for PLA, PLA Professional, Matte PLA and Super PLA+. None has it. We
@@ -307,18 +315,22 @@ printed and treated, the standards, the sizes of the bars in the drawings, and e
 has too. This rule decides what follows:
 
 - If every average, direction, standard and shape of the bars is the same, it is one series of tests, and one edition
-  may say what another leaves out. If one differs, no edition says anything about the bars. A shape can only differ
-  where both editions draw the bar
+  may say what another leaves out. If a standard or a shape differs, no edition says anything about the bars. A shape can
+  only differ where both editions draw the bar
+- If an average differs, the spool may be of either edition. That is told in the [next
+  part](#editions-with-other-averages)
 - Where editions print another `±` behind the same average, the largest one counts, and the report shows it beside the
   present one
 - Another setting of the print does not part a series, since the same averages down to the last digit are those of the
   same bars. What editions contradict counts as not said. A `Warning` of the profile has what each of them says, so the
   report and each answer of the solver show it
-- A result that was not compared refuses the file
+- A result that was not compared refuses the file. What an edition does not have, or not in a way that can be compared,
+  is named in its `lacks`, by property and direction
 
-All nine sheets passed. That settled the treatment for the 8 products above. The editions of PolyLite PC say that the
-bars rested for 24 h too, and all of them advise to anneal parts, so it stays open whether the bars were. For CosPLA
-Version B the newer edition V5.5 has `± 0.9` in place of `± 0.4` MPa along the layers.
+All nine sheets of Polymaker have the same averages in every edition. That settled the treatment for the 8 products above.
+The editions of PolyLite PC say that the bars rested for 24 h too, and all of them advise to anneal parts, so it stays
+open whether the bars were. For CosPLA Version B the newer edition V5.5 has `± 0.9` in place of `± 0.4` MPa along the
+layers.
 
 An edition counts if the maker has it on a site of its own. Six of them are gone from there, and were read in the
 copies that the Internet Archive took from the address of the maker. `kept_copy` names the copy, its day and the digest
@@ -328,6 +340,44 @@ The editions do not agree on the print, though the results are the same. For mos
 before: 210 °C and 25 °C in place of 230 °C and 50 °C for PolyLite PLA Pro. Those of PolyLite had 4 layers at the top
 and the bottom before, and 3 now. Nobody but the maker knows which is right, so all 9 products have the warning.
 `other_settings` in an edition holds what `print` has no field for.
+
+#### Editions with other averages
+
+At its own shop Overture still has sheets of January 2024 with other numbers than those of now. A spool on a shelf can be
+the plastic of either, and nobody but the maker knows whether the recipe changed or only the test:
+
+| Product | Along the layers, now | Then | Stiffness along, now | Then |
+| --- | --- | --- | --- | --- |
+| PETG and its refill, V5.2 and V1.1 | 47.9 MPa | 31.9 MPa | 2,311 MPa | 1,472 MPa |
+| PLA and its refill, V5.1 and V2.1 | 47.1 MPa | 46.6 MPa | 2,641 MPa | 2,636 MPa |
+| PLA Professional, V5.1 and V2.1 | 36.3 MPa | 35.7 MPa | 2,679 MPa | 2,681 MPa |
+| Super PLA+, V5.1 and V1.1 | 42.9 MPa | 44.1 MPa | 2,153 MPa | 2,228 MPa |
+| Matte PLA, V5.1 and V2.1 | 20.9 MPa | 20.9 MPa | 1,879 MPa | 1,882 MPa |
+
+Across the layers only the older sheet of the PLA has a value that can be used, 43.5 MPa in place of 38.9 MPa.
+
+- Both editions are kept with their numbers, and neither carries a part. The gap in the answer names both
+- Each of them still counts against a part. If own bars carry it, the lower value caps what is left
+- One average that differs is enough, however little. It shows that the bars were pulled anew
+- A load that would break the bars of both editions gets "not supported" too, and not "fails"
+
+The way out is to name the edition that belongs to the spool. Then only that one speaks:
+
+```rust
+let filament = Filament::choose("overture/PETG/petg", Some("black"), &[])?;
+assert_eq!(filament.editions(), ["Version 5.2", "Version 1.1"]);
+let filament = Filament::choose_edition("overture/PETG/petg", Some("black"), "Version 5.2", &[])?;
+```
+
+With the present edition PETG and its refill answer a question again. With the older one nothing answers, since it has
+no bars across the layers. The choice is a part of the `selection`. A word of the maker that the recipe is the same
+would settle it for everybody.
+
+Three more older sheets are there, for ABS (V2.1), TPU (V2.1) and PLA with carbon fibers (V1.1). The catalog has no
+values of Overture for these, so there is nothing to compare. No older sheet was found for Easy PLA, Rock PLA, Silk PLA,
+ASA and Easy Nylon. Older sheets were looked for only at the makers whose products carry an answer.
+
+#### A new recipe with nearly the same name
 
 **Look at the name on the spool.** Polymaker replaces PolyLite PLA Pro and PolySonic PLA Pro by another recipe with the
 name Polymaker PLA Pro (`polymaker/PLA/polymaker_pla_pro`), which is weaker:
@@ -345,7 +395,7 @@ strength changed. So it is not sure that the strengths were measured again.
 
 ### How many bars, and what a `±` is
 
-No document of a maker that was opened says it for the 19 products, nor for Overture Silk PLA. Read on 2026-12-24 were
+No document of a maker that was opened says it for the products above, nor for Overture Silk PLA. Read on 2026-12-24 were
 their data sheets with the drawings of the bars, the other editions of those of Polymaker, the copies in the wikis of
 Overture and Polymaker, the page of Overture on how to read a data sheet, and the pages of Bambu Lab on PPS-CF. The
 download page of Overture did not open. So both stay assumptions, and every answer shows them.
@@ -358,8 +408,9 @@ limits of the mean, if required" (12 o). That was read in the
 the edition of 1993. The one of 2019 has a clause of the same name at the same place, which its preview leaves out.
 
 If the `±` is the standard error of five bars, single bars differ 2.2 times as much. Nobody can rule that out, so the
-solver counts the worse of both readings. For 14 of these 20 products it changes nothing, as the average divided by 1.5
-is lower still. For the other 6 less is left, in MPa and before the safety factor:
+solver counts the worse of both readings. Of the 12 products, the 7 with two editions in their present one, and Overture
+Silk PLA, it changes nothing for 14, as the average divided by 1.5 is lower still. For the other 6 less is left, in MPa
+and before the safety factor:
 
 | Product | Pull | If it were the spread of the bars | What counts |
 | --- | --- | --- | --- |
@@ -393,8 +444,8 @@ confirmed. No value had its directions mixed up. What the sheets say and the cat
 
 ### Are prints always the weakest across their layers?
 
-Weaker in all 76 pairs, but only 3 name crossed lines and none lines square to the pull. `layers` lists all 76 pairs of
-tests along and across the layers on the same plastic in the same state, 54 of pulls and 22 of bends. Across them the
+Weaker in all 78 pairs, but only 3 name crossed lines and none lines square to the pull. `layers` lists all 78 pairs of
+tests along and across the layers on the same plastic in the same state, 56 of pulls and 22 of bends. Across them the
 bars took 5 % to 88 % less, and never more:
 
 ```sh
