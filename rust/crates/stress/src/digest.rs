@@ -1,5 +1,6 @@
 //! One short text for each result, to compare two engines bit for bit
 
+mod fields;
 mod parts;
 
 use std::fmt::Write as _;
@@ -12,6 +13,7 @@ use crate::cases::{Case, Family};
 use crate::chains::{CHAIN, Chain, Lined};
 use crate::drawings::{Flat, Sizes, Work};
 
+pub use fields::digest_grown;
 pub use parts::digest_parts;
 
 /// A number that changes with any bit of what is added to it
