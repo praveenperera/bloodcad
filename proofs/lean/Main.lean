@@ -63,9 +63,9 @@ def arms : List String :=
     let long : Length Rat := ⟨nth 4⟩
     let to : Length Rat := ⟨nth 4 + nth 5 + nth 6⟩
     line "arm" l [(strain b.thick out long).n, (force b out long).n, (tabForce b out long to).n, (swing out long to).n]
-    :: ((List.range 9).map fun (i : Nat) =>
-      let x : Length Rat := ⟨nth 4 * (i : Nat) / 6⟩
-      line "bend" [nth 0, nth 3, nth 4, x.n] [(if i ≤ 6 then snapBend out long x else snapBendPast out long x).n])
+    :: ([long, to].flatMap fun (push : Length Rat) => (List.range 9).map fun (i : Nat) =>
+      let x : Length Rat := ⟨push.n * (i : Nat) / 6⟩
+      line "bend" [nth 0, nth 3, nth 4, push.n, x.n] [(if i ≤ 6 then snapBend out long push x else snapBendPast out long push x).n])
 
 /-- Every pattern with the corners and the faces of the edges, its loops, and the triangles of every way -/
 def cells : List String :=

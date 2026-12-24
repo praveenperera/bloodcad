@@ -78,13 +78,13 @@ def tabForce (b : Bar α) (out long to : Length α) : Force α :=
 /-- `swing` there, for a push at `to` -/
 def swing (out long to : Length α) : Length α :=
   (num (2 : α) * out * to * to * to / (long * long * ((num (3 : α) * to).as - long : Length α))).as
-/-- How far `SnapBend.at` moves the middle of the beam at `x`, up to `long` -/
-def snapBend (out long x : Length α) : Length α :=
-  let u : Share α := (x / long).as
-  (out * (num (3 : α) * u * u - u * u * u) / num (2 : α)).as
-/-- And past `long` -/
-def snapBendPast (out long x : Length α) : Length α :=
-  snapBend out long long + (num (3 : α) / num (2 : α) * out / long * (x - long)).as
+/-- How far `SnapBend.at` moves the middle of the beam at `x`, up to the push at `to` -/
+def snapBend (out long to x : Length α) : Length α :=
+  (out / (long * long * ((num (3 : α) * to).as - long : Length α)) * x * x * ((num (3 : α) * to).as - x : Length α)).as
+/-- And past `to` -/
+def snapBendPast (out long to x : Length α) : Length α :=
+  snapBend out long to to
+    + (num (3 : α) * (out / (long * long * ((num (3 : α) * to).as - long : Length α))) * to * to * (x - to)).as
 
 /-! ### The curve is the one of a beam -/
 
@@ -141,13 +141,6 @@ theorem force_right (b : Bar α) (hb : b.Real) (out long : Length α) (hl : 0 < 
   obtain ⟨t, w, m, l, two, four, sixth, twelve⟩ := inverses b hb long hl
   ext; plain; products; grind
 
-/-- **7.** `SnapBend.at` draws the beam that this force bends, on both sides of the push -/
-theorem bend_right (b : Bar α) (hb : b.Real) (out long x : Length α) (hl : 0 < long.n) :
-    b.gives (force b out long) long x = snapBend out long x
-    ∧ b.gives_past (force b out long) long x = snapBendPast out long x := by
-  obtain ⟨t, w, m, l, two, four, sixth, twelve⟩ := inverses b hb long hl
-  constructor <;> ext <;> plain <;> products <;> grind
-
 /-- **7.** `strain` is the strain in the outer fiber at the held end, by Hooke's law -/
 theorem strain_right (b : Bar α) (hb : b.Real) (out long : Length α) (hl : 0 < long.n) :
     (b.stress (force b out long) long ⟨0⟩ / b.modulus).as = strain b.thick out long := by
@@ -162,6 +155,14 @@ theorem tab_right (b : Bar α) (hb : b.Real) (out long to : Length α) (hl : 0 <
   obtain ⟨t, w, m, l, two, four, sixth, twelve⟩ := inverses b hb long hl
   have r : (3 * to.n - long.n) * (3 * to.n - long.n)⁻¹ = 1 := Field.mul_inv_cancel (by grind)
   ext; plain; products; grind
+
+/-- **7.** `SnapBend.at` draws the beam that this force bends, on both sides of the push -/
+theorem bend_right (b : Bar α) (hb : b.Real) (out long to x : Length α) (hl : 0 < long.n) (far : long.n ≤ to.n) :
+    b.gives (tabForce b out long to) to x = snapBend out long to x
+    ∧ b.gives_past (tabForce b out long to) to x = snapBendPast out long to x := by
+  obtain ⟨t, w, m, l, two, four, sixth, twelve⟩ := inverses b hb long hl
+  have r : (3 * to.n - long.n) * (3 * to.n - long.n)⁻¹ = 1 := Field.mul_inv_cancel (by grind)
+  constructor <;> ext <;> plain <;> products <;> grind
 
 /-- **7.** `swing` is how far the place of that push goes out -/
 theorem swing_right (b : Bar α) (hb : b.Real) (out long to : Length α) (hl : 0 < long.n) (far : long.n ≤ to.n) :
@@ -238,45 +239,74 @@ theorem force_falls (b : Bar α) (hb : b.Real) (out long near to : Length α) (h
   have : 0 ≤ (tabForce b out long near).n * (to.n - near.n) := OrderedRing.mul_nonneg near_pos (by grind)
   grind
 
-/-- **7. Where the program looks too little.** `Joint.with_latch` moves the arm along the curve of a push at the nose, `snapBendPast`,
-to see that nothing is in its way. An arm that is pulled at `to` goes out farther there, by just this much -/
-theorem tab_goes_farther (out long to : Length α) (hl : 0 < long.n) (far : long.n ≤ to.n) :
-    ((swing out long to).n - (snapBendPast out long to).n) * (2 * long.n * long.n * (3 * to.n - long.n))
-      = out.n * (to.n - long.n) * (to.n - long.n) * (4 * to.n - long.n) := by
+/-! ### Where the arm goes for a push at any place of the tab
+
+`JointLatch.check_way` moves the arm for a push at its nose and for one at the end of its tab. These two leave out nothing -/
+
+/-- `snapBend` times what it is divided by -/
+theorem bend_product (out long to x : Length α) (hl : 0 < long.n) (far : long.n ≤ to.n) :
+    (snapBend out long to x).n * (long.n * long.n * (3 * to.n - long.n)) = out.n * (x.n * x.n) * (3 * to.n - x.n) := by
   have l : long.n * long.n⁻¹ = 1 := Field.mul_inv_cancel (by grind)
-  have two : (2 : α) * 2⁻¹ = 1 := Field.mul_inv_cancel (by grind)
+  have r : (3 * to.n - long.n) * (3 * to.n - long.n)⁻¹ = 1 := Field.mul_inv_cancel (by grind)
+  plain; products; grind
+theorem past_product (out long to x : Length α) (hl : 0 < long.n) (far : long.n ≤ to.n) :
+    (snapBendPast out long to x).n * (long.n * long.n * (3 * to.n - long.n)) = out.n * (to.n * to.n) * (3 * x.n - to.n) := by
+  have l : long.n * long.n⁻¹ = 1 := Field.mul_inv_cancel (by grind)
   have r : (3 * to.n - long.n) * (3 * to.n - long.n)⁻¹ = 1 := Field.mul_inv_cancel (by grind)
   plain; products; grind
 
-/-- **7.** So the check of the way of the arm is too kind for every arm with a tab -/
-theorem check_too_kind (out long to : Length α) (ho : 0 < out.n) (hl : 0 < long.n) (far : long.n < to.n) :
-    (snapBendPast out long to).n < (swing out long to).n := by
-  have e := tab_goes_farther out long to hl (by grind)
-  have d : 0 < to.n - long.n := by grind
-  have p := OrderedRing.mul_pos (OrderedRing.mul_pos (OrderedRing.mul_pos ho d) d) (show 0 < 4 * to.n - long.n by grind)
-  have k : 0 ≤ 2 * long.n * long.n * (3 * to.n - long.n) :=
-    OrderedRing.mul_nonneg (OrderedRing.mul_nonneg (by grind) (by grind)) (by grind)
-  apply Classical.byContradiction
-  intro n
-  have : 0 ≤ ((snapBendPast out long to).n - (swing out long to).n) * (2 * long.n * long.n * (3 * to.n - long.n)) :=
-    OrderedRing.mul_nonneg (by grind) k
+/-- What is left of an order between two fractions -/
+theorem le_of_cross {p q u v k d e : α} (hk : 0 < k) (hd : 0 < d) (he : 0 < e) (hp : p * (k * d) = u) (hq : q * (k * e) = v)
+    (h : u * e ≤ v * d) : p ≤ q := by
+  apply le_of_times (OrderedRing.mul_pos hk (OrderedRing.mul_pos hd he))
+  have a : p * (k * (d * e)) = u * e := by rw [← hp]; grind
+  have b : q * (k * (d * e)) = v * d := by rw [← hq]; grind
+  rw [a, b]; exact h
+
+/-- **7.** Between wall and nose, no push at the tab moves the arm out farther than the push at the nose -/
+theorem arm_covered (out long to x : Length α) (ho : 0 < out.n) (hl : 0 < long.n) (far : long.n ≤ to.n) (upto : x.n ≤ long.n) :
+    (snapBend out long to x).n ≤ (snapBend out long long x).n := by
+  refine le_of_cross (OrderedRing.mul_pos hl hl) (by grind) (by grind) (bend_product out long to x hl far)
+    (bend_product out long long x hl (by grind)) ?_
+  have sq : 0 ≤ x.n * x.n := by
+    rcases (show 0 ≤ x.n ∨ 0 ≤ -x.n by grind) with h | h
+    · exact OrderedRing.mul_nonneg h h
+    · have := OrderedRing.mul_nonneg h h; grind
+  have : 0 ≤ out.n * (x.n * x.n) * ((to.n - long.n) * (long.n - x.n)) :=
+    OrderedRing.mul_nonneg (OrderedRing.mul_nonneg (by grind) sq) (OrderedRing.mul_nonneg (by grind) (by grind))
   grind
 
-/-- **7.** Between wall and nose the check is not too kind: there the arm pulled at the tab stays behind the one that is checked -/
-theorem check_covers_arm (out long to x : Length α) (ho : 0 < out.n) (hl : 0 < long.n) (far : long.n ≤ to.n)
-    (start : 0 ≤ x.n) (upto : x.n ≤ long.n) (b : Bar α) (hb : b.Real) :
-    (b.gives (tabForce b out long to) to x).n ≤ (snapBend out long x).n := by
-  obtain ⟨t, w, m, l, two, four, sixth, twelve⟩ := inverses b hb long hl
-  have r : (3 * to.n - long.n) * (3 * to.n - long.n)⁻¹ = 1 := Field.mul_inv_cancel (by grind)
-  have k : 0 < 2 * long.n * long.n * long.n * (3 * to.n - long.n) :=
-    OrderedRing.mul_pos (OrderedRing.mul_pos (OrderedRing.mul_pos (by grind) hl) hl) (by grind)
-  have e : ((snapBend out long x).n - (b.gives (tabForce b out long to) to x).n) * (2 * long.n * long.n * long.n * (3 * to.n - long.n))
-      = 3 * (out.n * (x.n * x.n) * ((to.n - long.n) * (long.n - x.n))) := by
-    plain; products; grind
-  have : 0 ≤ out.n * (x.n * x.n) * ((to.n - long.n) * (long.n - x.n)) :=
-    OrderedRing.mul_nonneg (OrderedRing.mul_nonneg (by grind) (OrderedRing.mul_nonneg start start))
+/-- **7.** Past the nose, a push farther out moves the arm out farther, wherever one looks before that push -/
+theorem tab_covered (out long to far x : Length α) (ho : 0 < out.n) (hl : 0 < long.n) (near : long.n ≤ to.n) (farther : to.n ≤ far.n)
+    (from_nose : long.n ≤ x.n) :
+    (snapBend out long to x).n ≤ (snapBend out long far x).n := by
+  refine le_of_cross (OrderedRing.mul_pos hl hl) (by grind) (by grind) (bend_product out long to x hl near)
+    (bend_product out long far x hl (by grind)) ?_
+  have : 0 ≤ out.n * (x.n * x.n) * ((far.n - to.n) * (x.n - long.n)) :=
+    OrderedRing.mul_nonneg (OrderedRing.mul_nonneg (by grind) (OrderedRing.mul_nonneg (by grind) (by grind)))
       (OrderedRing.mul_nonneg (by grind) (by grind))
-  apply le_of_times k
+  grind
+
+/-- **7.** And also where the arm goes on straight past the nearer push -/
+theorem tab_covered_past (out long to far x : Length α) (ho : 0 < out.n) (hl : 0 < long.n) (near : long.n ≤ to.n) (past : to.n ≤ x.n)
+    (inside : x.n ≤ far.n) :
+    (snapBendPast out long to x).n ≤ (snapBend out long far x).n := by
+  have here : (snapBendPast out long to x).n ≤ (snapBend out long x x).n := by
+    refine le_of_cross (OrderedRing.mul_pos hl hl) (by grind) (by grind) (past_product out long to x hl near)
+      (bend_product out long x x hl (by grind)) ?_
+    -- twice the way of `x`, less that of `to`, has `x - to` in it, and what is left falls with `long`, which is at most `to`
+    have a : 0 ≤ (x.n - to.n) * (to.n - long.n) * (2 * x.n * x.n + 2 * to.n * x.n - to.n * to.n) := by
+      refine OrderedRing.mul_nonneg (OrderedRing.mul_nonneg (by grind) (by grind)) ?_
+      have := OrderedRing.mul_nonneg (show 0 ≤ to.n by grind) (show 0 ≤ x.n - to.n by grind)
+      have := OrderedRing.mul_nonneg (show 0 ≤ x.n by grind) (show 0 ≤ x.n by grind)
+      have := OrderedRing.mul_nonneg (show 0 ≤ to.n by grind) (show 0 ≤ to.n by grind)
+      grind
+    have c : 0 ≤ (x.n - to.n) * (x.n - to.n) * (to.n * (4 * x.n - to.n)) :=
+      OrderedRing.mul_nonneg (OrderedRing.mul_nonneg (by grind) (by grind)) (OrderedRing.mul_nonneg (by grind) (by grind))
+    have := OrderedRing.mul_nonneg (show 0 ≤ out.n by grind) (show 0 ≤ (x.n - to.n) * (to.n - long.n) * (2 * x.n * x.n + 2 * to.n * x.n - to.n * to.n)
+      + (x.n - to.n) * (x.n - to.n) * (to.n * (4 * x.n - to.n)) by grind)
+    grind
+  have there := tab_covered out long x far x ho hl (by grind) inside (by grind)
   grind
 
 end Order

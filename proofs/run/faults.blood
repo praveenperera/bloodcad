@@ -16,11 +16,15 @@ fn seeded() -> Vec<Fault> {
         Fault { name: "force of an arm that pushes against both ends", file: "cad/joint_latch.blood", right: "top * t * t * t * out / (4.0 * long", wrong: "top * t * t * t * out / (3.0 * long", found_by: "arms bend as in" }
         Fault { name: "force at the tab from the wrong length", file: "cad/joint_latch.blood", right: "(3.0 * (long + spec.nose + spec.tab) - long)", wrong: "(3.0 * (long + spec.tab) - long)", found_by: "random arms bend" }
         Fault { name: "strain of a beam held at both ends", file: "cad/joint_snap.blood", right: "let strain = 1.5 * t * hook", wrong: "let strain = 3.0 * t * hook", found_by: "arms bend as in" }
-        Fault { name: "curve of the bent arm", file: "cad/joint_snap.blood", right: "(3.0 * x * x - x * x * x) / 2.0", wrong: "(2.0 * x * x - x * x * x) / 1.0", found_by: "arms bend as in" }
+        Fault { name: "curve of the bent arm", file: "cad/joint_snap.blood", right: "-share * x * x * (3.0 * b.to - x)", wrong: "-share * x * x * (3.0 * b.long - x)", found_by: "arms bend as in" }
         Fault { name: "loop of a cell that ends one corner early", file: "cad/voxel_solid.blood", right: "while full >> ring[(k + 3) % 4] & 1 == 1 { k = (k + 3) % 4 }", wrong: "if full >> ring[(k + 3) % 4] & 1 == 1 { k = (k + 3) % 4 }", found_by: "every cell has" }
         Fault { name: "side of a triangle in a face of the cell", file: "cad/voxel_solid.blood", right: "k + 2 == n || edge_faces(ring[k]) & edge_faces(ring[n - 1]) == 0", wrong: "k + 2 == n || edge_faces(ring[k]) & edge_faces(ring[0]) == 0 || true", found_by: "every cell has" }
-        Fault { name: "export that lists its files too late", file: "print/save.blood", right: "        write_record(folder, during)?\n", wrong: "", found_by: "wherever an export stops, each" }
+        Fault { name: "export that lists its files too late", file: "print/save.blood", right: "        write_record(folder, plan.during)?\n", wrong: "", found_by: "wherever an export stops, each" }
         Fault { name: "export that does not ask whose a file is", file: "print/save.blood", right: "            if old is .Some(now) { check_ours(folder, path, now, record)? }\n", wrong: "", found_by: "wherever an export stops, each" }
         Fault { name: "export that forgets old files too early", file: "print/save.blood", right: "        during.push(e.clone())\n", wrong: "", found_by: "takes old files away" }
+        Fault { name: "export that shares its lock", file: "print/save.blood", right: ".ExclusiveNonBlocking", wrong: ".SharedNonBlocking", found_by: "never put a file under" }
+        Fault { name: "export that clears its mark first", file: "print/save.blood", right: "    for e in std.sys.Fs.list(path)? { if e.name != MARK { std.sys.Fs.remove_tree(\"$$path/$${e.name}\")? } }\n    std.sys.Fs.remove_tree(\"$$path/$$MARK\")?\n", wrong: "    std.sys.Fs.remove_tree(\"$$path/$$MARK\")?\n    for e in std.sys.Fs.list(path)? { std.sys.Fs.remove_tree(\"$$path/$${e.name}\")? }\n", found_by: "stops while it clears" }
+        Fault { name: "export that looks at the staging folder too late", file: "print/save.blood", right: "    check_staging(\"$$folder/$$STAGING\", !record.files.is_empty())?\n", wrong: "", found_by: "anything that forbids to write" }
+        Fault { name: "export that marks its folder with a file", file: "print/save.blood", right: "make_dir_all(\"$$folder/$$STAGING/$$MARK\")?", wrong: "make_dir_all(\"$$folder/$$STAGING\")?\n    std.sys.Fs.write(\"$$folder/$$STAGING/$$MARK\", [])?", found_by: "takes old files away" }
     ]
 }

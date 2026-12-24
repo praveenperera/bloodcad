@@ -30,6 +30,6 @@ open Proofs Proofs.Beam Proofs.Cells
 #print axioms never_more_strain
 #print axioms force_at_nose
 #print axioms force_falls
-#print axioms tab_goes_farther
-#print axioms check_too_kind
-#print axioms check_covers_arm
+#print axioms arm_covered
+#print axioms tab_covered
+#print axioms tab_covered_past

@@ -176,11 +176,11 @@ test "arms bend as in the proofs" {
             let clip = snap_fit(SnapFitSpec { length: g[4], thickness: g[0], width: 6.0, grip: g[3] - 0.2, allowed_strain: 0.5 })?
             assert tie_close(clip.strain ?? 0.0, e.found[0])
         }
-        for e in tie_examples("arms", "bend", 36)? {
+        for e in tie_examples("arms", "bend", 72)? {
             let g = e.given
-            let at = SnapBend { long: g[2], down: g[1], middle: g[0] / 2.0 }.at(v2(g[3], g[0] / 2.0))
+            let at = SnapBend { long: g[2], to: g[3], down: g[1], middle: g[0] / 2.0 }.at(v2(g[4], g[0] / 2.0))
             // the middle of the beam only sinks, by up to a few mm
-            assert at.x == g[3] && tie_near(g[0] / 2.0 - at.y, e.found[0], 64.0 * EPS * 4.0)
+            assert at.x == g[4] && tie_near(g[0] / 2.0 - at.y, e.found[0], 64.0 * EPS * 4.0)
         }
     }
 }
@@ -204,6 +204,9 @@ fn tie_bent(spec: SnapLatchSpec, wide: f64, force: f64, to: f64) -> (f64, f64, f
     (force * to * spec.thickness / 2.0 / stiff, nose, out)
 }
 
+/// How far the middle of an arm goes at `x`, for a push at `to` that moves its nose by `out`
+fn tie_sinks(long: f64, to: f64, out: f64, x: f64) -> f64 { -SnapBend { long, to, down: out, middle: 0.0 }.at(v2(x, 0.0)).y }
+
 test "random arms bend as a beam does, and a finger never strains them more" {
     let d = TieDice { state: 23 }
     for _ in 0..60 {
@@ -217,6 +220,12 @@ test "random arms bend as a beam does, and a finger never strains them more" {
         let (pulled, nose, far) = tie_bent(spec, wide, l.tab_force, end)
         assert tie_near(nose, out, 1e-6 * out) && tie_near(far, l.swing, 1e-6 * far)
         assert pulled <= strain && l.tab_force <= l.force
+        // `check` moves the arm for a push at the nose and at the end of the tab, which leaves out no place between them
+        assert tie_near(tie_sinks(long, end, out, long), out, 1e-12) && tie_near(tie_sinks(long, end, out, end), far, 1e-6 * far)
+        for _ in 0..50 {
+            let (to, x) = (d.between(long, end), d.between(0.0, end))
+            assert tie_sinks(long, to, out, x) <= tie_sinks(long, if x <= long { long } else { end }, out, x) + 1e-12
+        }
     }
 }
 

@@ -1,10 +1,10 @@
 namespace proofs
 
 /// What the command can do. Each part needs none of the others
-@derive(Copy, Eq, std.Show) enum Part { Lean, Ties, Faults, Tla, Open }
+@derive(Copy, Eq, std.Show) enum Part { Lean, Ties, Faults, Tla }
 
 fn Part.parse(word: str) -> Option<Part> {
-    match word { "lean" => .Some(.Lean), "ties" => .Some(.Ties), "faults" => .Some(.Faults), "tla" => .Some(.Tla), "open" => .Some(.Open), _ => .None }
+    match word { "lean" => .Some(.Lean), "ties" => .Some(.Ties), "faults" => .Some(.Faults), "tla" => .Some(.Tla), _ => .None }
 }
 
 /// Why something does not hold
@@ -14,13 +14,12 @@ const USAGE: str = "blood run proofs.main -- [PART]    in the folder proofs/run/
   lean             checks the proofs, prints the axioms that they use, and compares the examples
   ties             runs the real code on the examples and on random numbers
   faults [WORD]    puts faults into a copy of the code, and shows that the ties find each one
-  tla              checks the orders of steps in which exports write files, with WarpSpec
-  open             tests of faults that a proof found and that are still there"
+  tla              checks the orders of steps in which exports write files, with WarpSpec"
 
 pub fn main() -> u8 needs { Machine, std.sys.Env } fails { std.sys.IoError } {
     let args = std.os.args()
     if !std.sys.Fs.exists("../lean/lakefile.toml")? || args.len() > 2 { say(USAGE); return 2 }
-    let parts: Vec<Part> = [.Lean, .Ties, .Faults, .Tla, .Open]
+    let parts: Vec<Part> = [.Lean, .Ties, .Faults, .Tla]
     if args.len() > 0 {
         let .Some(part) = Part.parse(args[0]) else { say(USAGE); return 2 }
         parts = [part]
@@ -28,7 +27,7 @@ pub fn main() -> u8 needs { Machine, std.sys.Env } fails { std.sys.IoError } {
     let only = if args.len() == 2 { args[1].clone() } else { "" }
     for part in parts {
         try {
-            match part { .Lean => lean()?, .Ties => ties()?, .Faults => faults(only)?, .Tla => tla()?, .Open => open()? }
+            match part { .Lean => lean()?, .Ties => ties()?, .Faults => faults(only)?, .Tla => tla()? }
         } catch {
             Wrong { why } => { tell("FAIL ${why.trim()}")?; return 1 }
             _ => ?
@@ -106,9 +105,11 @@ fn lean() needs { Machine } fails { Wrong, std.sys.IoError } {
     tell("ok   the examples are those that Lean writes")?
 }
 
-/// A copy of the packages that the ties look into, without their own tests
+/// A copy of the packages that the ties look into, without most of their own tests
 const ROOM: str = "../../build/proofs/room"
 const PACKAGES: [str; 3] = ["cad", "check", "print"]
+/// Tests of a package that are a tie of a proof too
+const THEIRS: [str; 1] = ["print/save_tests.blood"]
 
 /// Brings the copy up to the code of now. Files that are right already stay, which keeps the cache of the compiler
 fn furnish() needs { Machine } fails { Wrong, std.sys.IoError } {
@@ -117,6 +118,7 @@ fn furnish() needs { Machine } fails { Wrong, std.sys.IoError } {
     for package in PACKAGES {
         for name in files("../../$package", ".blood")? { if !name.ends_with("_tests.blood") { put.push(("../../$package/$name", "$package/$name")) } }
         put.push(("../tie/${package}_ties_tests.blood", "$package/${package}_ties_tests.blood"))
+        for name in THEIRS { if name.starts_with("$package/") { put.push(("../../$name", name.clone())) } }
         std.sys.Fs.make_dir_all("$ROOM/$package")?
         // a file that is gone from the code, or that a run that was stopped left here
         for name in files("$ROOM/$package", ".blood")? { if !put.any({ one => one.1 == "$package/$name" }) { std.sys.Fs.remove("$ROOM/$package/$name")? } }
@@ -158,7 +160,8 @@ fn ties() needs { Machine } fails { Wrong, std.sys.IoError } {
 }
 /// Goes on only when all ties of a package hold, and gives how many there are
 fn tied(package: str) -> u64 needs { Machine } fails { Wrong, std.sys.IoError } {
-    let due = titles(read("../tie/${package}_ties_tests.blood")?).len()
+    let due: u64 = 0
+    for name in files("$ROOM/$package", "_tests.blood")? { due += titles(read("$ROOM/$package/$name")?).len() }
     let tally = tested(package, "", "--dev")?
     if tally.passed != due || tally.failed + tally.refused > 0 { fail Wrong { why: "${tally.passed} of $due ties of $package hold\n${tally.said}" } }
     due
@@ -187,37 +190,17 @@ fn faults(only: str) needs { Machine } fails { Wrong, std.sys.IoError } {
     tell("ok   $done faults were put into the code, and each was found")?
 }
 
-fn open() needs { Machine } fails { Wrong, std.sys.IoError } {
-    furnish()?
-    for package in PACKAGES {
-        if !std.sys.Fs.exists("../open/$package")? { continue }
-        for name in files("../open/$package", ".blood")? {
-            let path = "$ROOM/$package/$name"
-            let text = read("../open/$package/$name")?
-            save(path, text)?
-            for title in titles(text) {
-                let tally = tested(package, title, "--release") catch { e => { std.sys.Fs.remove(path)?; fail e } }
-                if tally.refused > 0 || tally.passed + tally.failed != 1 { std.sys.Fs.remove(path)?; fail Wrong { why: "open/$package/$name: \"$title\" could not run\n${tally.said}" } }
-                tell(if tally.failed == 0 { "GONE \"$title\" holds now. Move the test to those of $package/" } else { "OPEN \"$title\" still fails" })?
-            }
-            std.sys.Fs.remove(path)?
-        }
-    }
-}
-
 /// What is expected of a model, by the beginning of the name of its settings
 @derive(Copy, Eq, std.Show) enum Expected {
     /// Each statement holds in every order
     Holds
-    /// The code as it is now breaks the last statement
-    Open
     /// A fault that was put into the model breaks the last statement
     Fault
     /// Nothing that the code could do in full keeps the last statement
     Limit
 }
 fn Expected.of(name: str) -> Expected fails { Wrong } {
-    match name.split("_")[0] { "holds" => .Holds, "open" => .Open, "fault" => .Fault, "limit" => .Limit, _ => fail Wrong { why: "tla/$name does not begin with holds_, open_, fault_ or limit_" } }
+    match name.split("_")[0] { "holds" => .Holds, "fault" => .Fault, "limit" => .Limit, _ => fail Wrong { why: "tla/$name does not begin with holds_, fault_ or limit_" } }
 }
 
 // what WarpSpec says, without the parts that nothing here needs
@@ -238,6 +221,6 @@ fn tla() needs { Machine } fails { Wrong, std.sys.IoError } {
             continue
         }
         if !(verdict.violation is .Some(broken) && broken.property == last) { fail Wrong { why: "tla/$name should break $last: $said" } }
-        tell(match expected { .Open => "OPEN $name: the code of now can break $last", .Limit => "note $name: nothing keeps $last here", _ => "ok   $name: the fault breaks $last" })?
+        tell(match expected { .Limit => "note $name: nothing keeps $last here", _ => "ok   $name: the fault breaks $last" })?
     }
 }
