@@ -188,10 +188,10 @@ fn Settled.flaw(s: Settled, p: Solid, q: Solid, by: Nudge) -> Blemish {
 const BOTH_WAYS: bool = false
 
 /// Joins, cuts or intersects two solids
-fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } {
-    let quick = (try combine_marked(p, q, op)).map({ move s => s.solid })
+fn combine(p: Solid, q: Solid, op: Operation, take: Take = .Best) -> Solid fails { ShapeError } {
+    let quick = (try combine_marked(p, q, op, .Changed, take)).map({ move s => s.solid })
     if BOTH_WAYS {
-        let slow = (try combine_marked(p, q, op, .All)).map({ move s => s.solid })
+        let slow = (try combine_marked(p, q, op, .All, take)).map({ move s => s.solid })
         let alike = match (quick, slow) { (.Ok(a), .Ok(b)) => a.is_same_as(b), (.Err(a), .Err(b)) => a == b, _ => false }
         assert alike
     }
@@ -208,7 +208,7 @@ fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } {
 
 /// The union of two pieces of something larger. It does not go into a file itself, and each nudge for the sake of a file
 /// takes as long as the whole Boolean, so `.First` is enough most of the time
-fn union_of_pieces(p: Solid, q: Solid, take: Take) -> Solid fails { ShapeError } { combine_marked(p, q, .Union, .Changed, take)?.solid }
+fn union_of_pieces(p: Solid, q: Solid, take: Take) -> Solid fails { ShapeError } { combine(p, q, .Union, take)? }
 
 /// Whether two solids have the same points, triangles and face numbers in the same order
 fn Solid.is_same_as(a: Solid, b: Solid) -> bool {
