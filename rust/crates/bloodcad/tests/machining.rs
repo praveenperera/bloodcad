@@ -256,10 +256,16 @@ fn a_feature_gets_another_place_and_size() {
         told(part.move_feature(&hole, Point3::ORIGIN)).0,
         FaultCode::BadSize
     );
-    assert_eq!(
-        told(moved.resize_feature(&hole, mm(4.0))).0,
-        FaultCode::WrongSolid
-    );
+    // the fault names the feature that took the place of the lost one
+    let near = "most like it here is the hole, 6 mm, through, 10 mm long, at (-5, 4, 5)";
+    for lost in [
+        moved.resize_feature(&hole, mm(4.0)),
+        moved.move_feature(&hole, (mm(1.0), mm(0.0), mm(0.0))),
+    ] {
+        let fault = lost.unwrap_err();
+        assert_eq!(fault.code, FaultCode::WrongSolid);
+        assert!(fault.to_string().contains(near), "{fault}");
+    }
 }
 
 #[test]
@@ -283,6 +289,11 @@ fn an_edge_gets_another_shape() {
         wide.find_feature(&features().rounds()).unwrap().radius(),
         Some(mm(5.0))
     );
+
+    let lost = wide.change_edge(&round, EdgeFinish::Sharp).unwrap_err();
+    assert_eq!(lost.code, FaultCode::WrongSolid);
+    let near = "most like it here is the round, radius 5 mm";
+    assert!(lost.to_string().contains(near), "{lost}");
 
     let huge = part.change_edge(&round, EdgeFinish::Round(mm(45.0)));
     assert_eq!(told(huge), (FaultCode::NoEdgeRoom, true));

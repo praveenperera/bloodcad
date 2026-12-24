@@ -169,6 +169,10 @@ Models use these through `bloodcad`: `Solid::{features, find_feature, find_featu
 - **An edit of a feature of another solid names the most similar feature of this one**
 - **Pockets, bosses and roofs take a whole drawing** with several areas. Blood takes one profile
 - **Sizes and angles are checked once**, before anything is searched
+- **A drill may start farther in front of the part than 1 mm, also with a head.** Blood folds its tool there and refuses, or cuts with it
+- **A head deeper than its blind hole is refused.** Blood drills to the end of the head, deeper than asked
+- **A hole does not get as wide as its head.** Blood drops the head there
+- **A head can move along a round wall to where the wall begins more than 1 mm below the mouth.** Blood refuses that
 
 ### Pieces, changed on purpose
 

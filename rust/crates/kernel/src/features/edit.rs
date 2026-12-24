@@ -10,7 +10,7 @@ use crate::ids::Table;
 use crate::inspect_error::InspectError;
 use crate::solid::Solid;
 use crate::surface::Surface;
-use crate::tolerance::{REACH, SPECK};
+use crate::tolerance::{REACH, SPECK, Tolerance};
 use crate::topology::{FaceId, Topology};
 use crate::trig::tan;
 use crate::vector::{ORIGIN, V3};
@@ -123,11 +123,22 @@ impl Solid {
         else {
             return Err(EditError::OtherKind);
         };
+        let head = match feature.kind() {
+            FeatureKind::Hole {
+                mouth: HoleEnd::Counterbore { radius, .. } | HoleEnd::Countersink { radius, .. },
+                ..
+            } => radius,
+            _ => f64::INFINITY,
+        };
         let t = self.topology()?;
         let own = t.faces_of_feature(feature)?;
         let rims = Rims::new(&t);
         let mut motions = rims.at_rest(Heads::Stay);
         let wider = diameter / 2.0 - radius;
+        // a hole that gets as wide as its head would lose it
+        if wider > 0.0 && diameter / 2.0 + Tolerance::STANDARD.chord >= head {
+            return Err(EditError::TooLarge(feature.at()));
+        }
         let mut has_wall = false;
         for &f in own {
             match rims.surface(f) {

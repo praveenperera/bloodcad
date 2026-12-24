@@ -1,7 +1,8 @@
 //! Work on a finished solid: holes, pockets and bosses, and edits of the features that it has
 
 use bloodcad_kernel::{
-    self as kernel, EditError, FeatureError, FeatureErrorKind, InspectErrorKind, Tolerance,
+    self as kernel, EditError, FeatureError, FeatureErrorKind, InspectErrorKind, ShapeErrorKind,
+    Tolerance,
 };
 use bloodcad_units::{Angle, Length};
 
@@ -44,6 +45,8 @@ impl Drill {
     }
 
     /// A hole of this radius with a flat floor, so far below the place where the drill enters
+    ///
+    /// A head has to end above that floor or on it
     pub fn blind(at: impl Into<Point3>, way: Direction, radius: Length, depth: Length) -> Self {
         let Self(all) = Self::through(at, way, radius);
         Self(kernel::DrillOptions {
@@ -174,20 +177,19 @@ impl Solid {
     /// opens. Along its own axis a boss gets longer, and a blind hole deeper. Refused where it would
     /// run into something else or over an edge
     pub fn move_feature(&self, feature: &Feature, by: impl Into<Point3>) -> Result<Self> {
-        self.edited(
-            "move feature",
-            self.0.move_feature(feature.kernel(), by.into().into()),
-        )
+        let moved = self.0.move_feature(feature.kernel(), by.into().into());
+        self.edited_at("move feature", feature, moved)
     }
 
     /// Gives a round hole or boss another radius. Its place, depth, floor and head stay, and so do
     /// the rounds at its ends
+    ///
+    /// A hole has to stay narrower than its head
     pub fn resize_feature(&self, feature: &Feature, radius: Length) -> Result<Self> {
-        self.edited(
-            "resize feature",
-            self.0
-                .resize_feature(feature.kernel(), 2.0 * radius.in_mm()),
-        )
+        let sized = self
+            .0
+            .resize_feature(feature.kernel(), 2.0 * radius.in_mm());
+        self.edited_at("resize feature", feature, sized)
     }
 
     /// Gives a rounded or chamfered edge another shape: sharp, a round or a chamfer
@@ -199,7 +201,24 @@ impl Solid {
             EdgeFinish::Round(radius) => kernel::EdgeFinish::Round(radius.in_mm()),
             EdgeFinish::Chamfer(size) => kernel::EdgeFinish::Bevel(size.in_mm()),
         };
-        self.edited("change edge", self.0.change_edge(feature.kernel(), finish))
+        let changed = self.0.change_edge(feature.kernel(), finish);
+        self.edited_at("change edge", feature, changed)
+    }
+
+    /// The result of an edit of a feature. One of another solid is told with the one that is most
+    /// like it here
+    fn edited_at(
+        &self,
+        step: &str,
+        feature: &Feature,
+        done: std::result::Result<kernel::Solid, EditError>,
+    ) -> Result<Self> {
+        match done {
+            Err(EditError::Shape(e)) if e.kind == ShapeErrorKind::WrongSolid => {
+                Err(self.topology()?.foreign_feature(step, feature))
+            }
+            done => self.edited(step, done),
+        }
     }
 
     fn edited(

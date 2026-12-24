@@ -325,7 +325,17 @@ impl Solid {
             above.add(-mouth.enter.place, -mouth.before);
             below.add(wall.leave.place, wall.next);
         }
-        let start = above.beyond().ok_or_else(other)?;
+        let start = match (hole.head, above.beyond().ok_or_else(other)?) {
+            // a wall that begins below the mouth on all sides leaves the head in the open, where it
+            // needs some length too
+            (DrillHead::Counterbore { .. } | DrillHead::Countersink { .. }, start)
+                if start <= SPECK =>
+            {
+                let room = (0.5 * above.next).min(1.0);
+                (room > SPECK).then_some(room).ok_or_else(other)?
+            }
+            (_, start) => start,
+        };
         let deep = match hole.floor {
             Floor::Open => below.beyond().ok_or_else(other)?,
             _ => hole.depth,

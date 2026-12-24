@@ -3,9 +3,9 @@
 use std::f64::consts::PI;
 
 use bloodcad_kernel::{
-    Affine, Direction, DrillHead, EditError, FeatureKind, HoleEnd, Loop, ORIGIN, Profile,
-    RingOptions, RoundOptions, ShapeErrorKind, Solid, Surface, Tolerance, V3, cone, cylinder,
-    revolve, sphere, torus, v2, v3,
+    Affine, Direction, DrillHead, DrillOptions, EditError, FeatureKind, HoleEnd, Loop, ORIGIN,
+    Profile, RingOptions, RoundOptions, ShapeErrorKind, Solid, Surface, Tolerance, V3, cone,
+    cylinder, revolve, sphere, torus, v2, v3,
 };
 
 use super::parts::{
@@ -394,4 +394,82 @@ fn a_side_hole_of_a_tube_never_comes_out_of_its_other_side() {
         assert!(moved(v3(0.0, by, 0.0)).is_err());
     }
     assert_gains(&moved(v3(5.0, 0.0, 0.0)).unwrap(), &part, 0.0, 0.5);
+}
+
+#[test]
+fn a_head_never_goes_away_with_a_hole_that_gets_as_wide() {
+    let plate = cube([40.0, 40.0, 10.0], [0.0; 3]);
+    let tube = without(
+        &rod(15.0, 40.0, [0.0; 3], Direction::Z),
+        &rod(10.0, 60.0, [0.0, 0.0, -10.0], Direction::Z),
+    );
+    let heads = [
+        DrillHead::Counterbore {
+            radius: 4.0,
+            depth: 2.0,
+        },
+        DrillHead::Countersink {
+            radius: 4.0,
+            degrees: 90.0,
+        },
+    ];
+    for head in heads {
+        let on_plate = DrillOptions {
+            head,
+            ..DrillOptions::through(v3(20.0, 20.0, 10.0), Direction::Z.reversed(), 2.0)
+        };
+        let on_tube = DrillOptions {
+            head,
+            ..DrillOptions::through(v3(15.0, 0.0, 20.0), along_x().reversed(), 2.0)
+        };
+        for (solid, options) in [(&plate, on_plate), (&tube, on_tube)] {
+            let part = solid.drill(&options).unwrap();
+            let hole = nearest(&part, &any().holes().with_radius(2.0), options.at);
+            for diameter in [7.999_99, 8.0, 9.0] {
+                let refused = part.resize_feature(&hole, diameter).map(|s| s.volume());
+                assert!(
+                    matches!(refused, Err(EditError::TooLarge(_))),
+                    "{head:?} to {diameter}: {refused:?}"
+                );
+            }
+            let wider = part.resize_feature(&hole, 6.0).unwrap();
+            let kind = nearest(&wider, &any().holes().with_radius(3.0), options.at).kind();
+            let FeatureKind::Hole { mouth, .. } = kind else {
+                panic!("{kind:?}");
+            };
+            assert_ne!(mouth, HoleEnd::Open, "{head:?}");
+        }
+    }
+}
+
+#[test]
+fn a_head_goes_along_a_round_wall_that_falls_away_below_it() {
+    let tube = without(
+        &rod(50.0, 40.0, [0.0; 3], Direction::Z),
+        &rod(40.0, 60.0, [0.0, 0.0, -10.0], Direction::Z),
+    );
+    let head = DrillHead::Countersink {
+        radius: 5.0,
+        degrees: 60.0,
+    };
+    let options = DrillOptions {
+        head,
+        // through this side of the tube only
+        depth: Some(25.0),
+        ..DrillOptions::through(v3(50.0, 0.0, 20.0), along_x().reversed(), 2.0)
+    };
+    let part = tube.drill(&options).unwrap();
+    let hole = nearest(&part, &any().holes().with_radius(2.0), options.at);
+    let mouth = hole.at();
+    for by in [15.0, 16.0, 18.0] {
+        let moved = part.move_feature(&hole, v3(0.0, by, 0.0)).unwrap();
+        // the same tool at the new place takes the same from the tube
+        let again = DrillOptions {
+            at: mouth + v3(0.0, by, 0.0),
+            ..options
+        };
+        let want = tube.drill(&again).unwrap();
+        assert_near(moved.volume(), want.volume(), 0.5);
+        assert_eq!(moved.euler(), part.euler());
+    }
 }

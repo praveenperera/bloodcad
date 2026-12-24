@@ -423,12 +423,16 @@ impl Topology<'_> {
         }
     }
 
-    /// The fault of a feature of another solid, with the one of its kind that is nearest here
     fn lost_feature(&self, step: &str, lost: &Feature, e: InspectError) -> Fault {
-        let fault = Fault::of_inspect(step, e);
-        if e.kind != InspectErrorKind::Foreign {
-            return fault;
+        match e.kind {
+            InspectErrorKind::Foreign => self.foreign_feature(step, lost),
+            _ => Fault::of_inspect(step, e),
         }
+    }
+
+    /// The fault of a feature of another solid, with the one of its kind that is nearest here
+    pub(crate) fn foreign_feature(&self, step: &str, lost: &Feature) -> Fault {
+        let fault = Fault::of_inspect(step, InspectErrorKind::Foreign.into());
         let lost = lost.kernel();
         let all = self.0.features();
         let of_kind = all
