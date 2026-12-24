@@ -67,9 +67,9 @@ pub use bounds::{Bounds2, Bounds3};
 pub use budget::Budget;
 pub use design::Design;
 pub use detail::{
-    DrawnWidth, Grip, GripEnd, GripPattern, GripPrint, Gripped, HeightMap, Inlaid, Inlay, InlayLip,
-    Legibility, Nozzle, OpenEnds, PrintedFace, Projected, Projection, ReliefPrint, Skin, Texture,
-    TexturePrint, TextureSpan, Textured, WholeSkin,
+    DrawnWidth, Grip, GripEnd, GripPattern, GripPrint, Gripped, HeightMap, Inlaid, Inlay, InlayFit,
+    InlayLip, Legibility, Nozzle, OpenEnds, PrintedFace, Projected, Projection, ReliefPrint, Skin,
+    Texture, TexturePrint, TextureSpan, Textured, WholeSkin,
 };
 pub use digest::Digest;
 pub use drawing::{Drawing, Loop};

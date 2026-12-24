@@ -273,3 +273,64 @@ fn a_texture_that_a_line_smooths_is_reported() {
     let flat = fault(check(&print(6, 0.15)), FaultCode::Unprintable);
     assert_eq!(flat.required, Some(mm(0.225).into()));
 }
+
+/// The shortest way from the corners of a piece to a body
+fn gap(piece: &Solid, body: &Solid) -> Length {
+    let topology = piece.topology().unwrap();
+    let to = |p: Point3| body.nearest_to(p).unwrap().distance_to(p);
+    let corners = topology.corners().into_iter().map(|c| to(c.at()));
+    corners.fold(mm(f64::INFINITY), Length::min)
+}
+
+#[test]
+fn a_piece_that_goes_in_later_has_the_same_gap_all_around() {
+    let part = plate();
+    let on = top(&part);
+    let inlay = Inlay::new(mm(2.0)).with_gap(mm(0.15));
+    let made = part.inlaid(&bar(12.0, 8.0), &on, inlay).unwrap();
+    // the room keeps the size of the drawing, and the piece is flush with the face
+    let taken = (part.volume() - made.body.volume()).in_mm3();
+    assert!((taken - 12.0 * 8.0 * 2.0).abs() < 1e-6, "{taken}");
+    let volume = made.inlay.volume().in_mm3();
+    assert!((volume - 11.7 * 7.7 * 1.85).abs() < 1e-6, "{volume}");
+    assert_eq!(made.inlay.bounds().high().z, mm(4.0));
+    assert!((gap(&made.inlay, &made.body) - mm(0.15)).abs() < mm(1e-9));
+
+    // on a ball both sides fall straight down, and the floors are balls of 18 and 18.2 mm
+    let egg = Solid::sphere(mm(20.0), Point3::ORIGIN).unwrap();
+    let above = Plane::facing(at(0.0, 0.0, 30.0), Direction::Z).unwrap();
+    let inlay = Inlay::new(mm(2.0)).with_gap(mm(0.2));
+    let made = egg.inlaid_along(&bar(10.0, 6.0), above, inlay).unwrap();
+    let least = gap(&made.inlay, &made.body);
+    assert!((least - mm(0.2)).abs() < mm(0.02), "{least}");
+}
+
+#[test]
+fn a_gap_that_swallows_a_stroke_or_the_inlay_is_refused() {
+    let part = plate();
+    let on = top(&part);
+    let made = |d: &Drawing, gap: f64| {
+        let inlay = Inlay::new(mm(1.0)).with_gap(mm(gap));
+        part.inlaid(d, &on, inlay)
+    };
+    let cross = bar(12.0, 4.0).join(&bar(0.5, 12.0)).unwrap();
+    assert!(made(&cross, 0.2).is_ok());
+    let lost = fault(made(&cross, 0.3), FaultCode::InsetTooLarge);
+    assert!(
+        (what_works(&lost, 0.3) - mm(0.24)).abs() < mm(1e-3),
+        "{lost}"
+    );
+    assert!(matches!(lost.place, Some(FaultPlace::Drawing(p)) if p.x.abs() < mm(0.01)));
+    // two triangles that overlap at their tips part there, and no two edges face each other
+    let tip = |way: f64| {
+        let corner = |x: f64, y: f64| bloodcad::Point2::new(mm(way * x), mm(y));
+        let corners = [corner(-0.2, 0.0), corner(6.0, -6.0), corner(6.0, 6.0)];
+        Drawing::from(Loop::polygon(&corners).unwrap())
+    };
+    let bow = tip(1.0).join(&tip(-1.0)).unwrap();
+    assert!(made(&bow, 0.1).is_ok());
+    fault(made(&bow, 0.3), FaultCode::InsetTooLarge);
+    let deep = fault(made(&bar(8.0, 8.0), 1.0), FaultCode::OutOfRange);
+    assert_eq!(what_works(&deep, 1.0), mm(0.99));
+    fault(made(&bar(8.0, 8.0), 0.0), FaultCode::NotPositive);
+}

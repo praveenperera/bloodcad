@@ -22,6 +22,10 @@ fn main() -> bloodcad::Result<()> {
     let fault = knob.inlaid(&tight, &side, held).unwrap_err();
     assert_eq!(fault.code.as_str(), "loose_piece");
 
+    // a piece that goes in later has 0.15 mm of room at the sides and at the floor
+    let apart = knob.inlaid(&ring, &side, Inlay::new(mm(2.0)).with_gap(mm(0.15)))?;
+    assert!(apart.body.volume() + apart.inlay.volume() < knob.volume());
+
     // a slicer leaves out what is thinner than the line, so ask before printing
     let nozzle = Nozzle::STANDARD;
     nozzle.check_drawing(&ring)?;
@@ -36,6 +40,9 @@ fn main() -> bloodcad::Result<()> {
 - `Inlay::new(depth)` has straight sides, and only the bond of the two materials holds it. A lip keeps it in, also when they do not
   stick to each other
 - The depth is even, square to the surface. Body and inlay share their sides and their floor, so there is no overlap and no gap
+- For a piece that you print on its own and put in later, ask for room around it: `Inlay::new(mm(2.0)).with_gap(mm(0.15))`. The room in the part
+  keeps the size of the drawing, and the piece is smaller at all sides and at the floor. Around a knob the gap gets a little narrower
+  towards the axis, as the piece itself does
 - `inlaid_along` lets the drawing fall onto a part of any shape, such as a handle, also over an edge
 - An inlay that comes out on another side is refused with the deepest one that does not. A lip that runs over the edge of the face is refused too
 

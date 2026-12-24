@@ -47,6 +47,8 @@ engines. 77 of them are refused, all on bowls and funnels. `stress skins inlay 1
 - **What a nozzle cannot print is a fault with a size**: `Nozzle::check_drawing`, `check_relief`, `check_grip` and `check_texture`. Blood gives only
   the answers and numbers, which a model has to ask for
 - **A wrong lip is refused before any geometry**, with both sizes
+- **An inlay can have a gap** for a piece that is printed on its own, `InlayFit::Gap`. Blood has none. A gap that would swallow a stroke of the
+  drawing is refused
 - **Only a cut has open ends** in `bloodcad`. In Blood every texture takes them, and a raised one with them is refused
 - **A wrong option of a texture is `BadTexture` and names the option**. Too many triangles are refused with the count and the limit
 - **The stretch of a projection is part of its direction**, `Projection`, and is refused below 1
