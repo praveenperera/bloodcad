@@ -8,6 +8,7 @@ mod details;
 mod edges;
 mod features;
 mod frames;
+mod gears;
 mod grids;
 mod imports;
 mod inlays;
@@ -485,6 +486,7 @@ pub fn registry() -> Registry {
     inlays::register(&mut all);
     frames::register(&mut all);
     assemblies::register(&mut all);
+    gears::register(&mut all);
     imports::register(&mut all);
     printing(&mut all);
     designs(&mut all);

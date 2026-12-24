@@ -335,6 +335,20 @@ Some shapes have no exact step. These work on a grid of cells:
 - A wall, bar or gap needs two cells, and a thinner one is refused. Half the cell takes 8 times the memory. The grid rounds sharp edges, so cut
   holes for screws afterwards. A check that is closer than the error of the grid gets no answer
 
+## Gears
+
+- `gear(teeth: 20, module: 2mm, backlash: 0.2mm, thickness: 6mm, bore: 5mm)?` stands on the ground around z. It is as many modules wide as it
+  has teeth, up to the middle of the teeth. `gear.mate(teeth: 40)?` is a second one with teeth of the same size, and
+  `gear.ring_around(teeth: 60, rim: 4mm)?` a ring around it. `.solid()` gives the solid
+- `gear.mesh(other)?` puts the other one in its place and proves that both turn freely: `other.solid().moved(gear.mesh(other)?.place)?`. Its
+  `center_distance` is that between the axes, and from a `contact` of 1.2 on the pair runs evenly
+- `lean: .Helical(20deg, .Right)` runs more quietly, and `.Herringbone(20deg, .Right)` also pushes nothing sideways. A gear with few teeth is
+  refused with the `shift` that saves its feet. `undercut: .Allowed` takes it as it is
+- `gear.rack(teeth: 10, rim: 4mm)?`, `bevel_gears(..)?.drive()` and `worm_gears(..)?.drive()` are drives: `.first()` stays around z,
+  `.second()` goes to `.place()`, `.follow()` tells how it moves, and `.assembly("lift")?` has both as parts
+- `planetary_gears(..)?` has a sun, planets and a ring that go together after printing, and `planetary_set(..)?.part("gear")?` prints them in
+  one piece. `step_drive(steps: 6, distance: 50mm, pin: 6mm, gap: 0.4mm)?` turns a wheel by one step at a time and holds it in between
+
 ## Parts that go together
 
 - `assembly("toy", parts: [tray, wheel])?.mated(mates, held: [tray])?` puts parts in their places, so nobody works out where a lid goes. What is in

@@ -7,6 +7,7 @@ mod edges;
 mod explain;
 mod format;
 mod free;
+mod gears;
 mod habits;
 mod hints;
 mod large;

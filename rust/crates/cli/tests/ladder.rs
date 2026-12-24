@@ -70,7 +70,7 @@ fn the_ladder_agrees_with_the_reference() {
         let name = path.file_stem().expect("a name").to_string_lossy();
         models.push((name.into_owned(), path.clone()));
     }
-    assert!(models.len() >= 31, "{models:?}");
+    assert!(models.len() >= 33, "{models:?}");
 
     let out = TempDir::new().expect("a folder");
     thread::scope(|scope| {

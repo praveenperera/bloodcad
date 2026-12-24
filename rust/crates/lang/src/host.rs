@@ -6,11 +6,12 @@ use std::rc::Rc;
 
 use bloodcad::{
     Axis, BoreEnd, BoreStep, Bounds3, Direction, DrawnWidth, EdgeShape, Fault, FaultCode,
-    FaultPlace, FeatureKind, FileUnit, Fit, FrameBodies, GripPrint, Gripped, HoleEnd, Inlaid,
-    LatticeSurface, Legibility, LineEnds, MainBox, OpenEnds, OutlineShape, PictureChannel, Plane,
-    Point2, Point3, PrintedFace, Printer, Projected, ReliefPrint, RoundLetters, RoundRoom,
-    ScaleSource, ShaftFlat, Skin, Solid, Summary, Surface, SurfaceSpot, TextAlign, TextRoom,
-    TexturePrint, Textured, WallSide, WholeSkin,
+    FaultPlace, FeatureKind, FileUnit, Fit, Follow, FrameBodies, GearHand, GearMesh, GivesWay,
+    GripPrint, Gripped, HoleEnd, Inlaid, LatticeSurface, Legibility, LineEnds, MainBox, Move,
+    OpenEnds, OutlineShape, PictureChannel, Plane, Point2, Point3, PrintedFace, Printer, Projected,
+    ReliefPrint, RoundLetters, RoundRoom, ScaleSource, ShaftFlat, Skin, Solid, Summary, Surface,
+    SurfaceSpot, TextAlign, TextRoom, TexturePrint, Textured, ToothPlane, ToothStress, TrainStress,
+    Undercut, WallSide, WholeSkin,
 };
 use bloodcad_units::{
     Angle, Area, Density, Force, Length, Mass, Pressure, Time, Torque, Typed, Volume,
@@ -295,6 +296,10 @@ closed! {
     LineEnds, "LineEnds", [LineEnds::Open, LineEnds::Ring].map(|own| (own, format!("{own:?}")));
     WallSide, "WallSide", [WallSide::Front, WallSide::Back, WallSide::Middle].map(|own| (own, format!("{own:?}")));
     FrameBodies, "FrameBodies", [FrameBodies::One, FrameBodies::Several].map(|own| (own, format!("{own:?}")));
+    GearHand, "GearHand", [GearHand::Right, GearHand::Left].map(|own| (own, format!("{own:?}")));
+    ToothPlane, "ToothPlane", [ToothPlane::Normal, ToothPlane::Transverse].map(|own| (own, format!("{own:?}")));
+    GivesWay, "GivesWay", [GivesWay::RingTips, GivesWay::InnerFeet].map(|own| (own, format!("{own:?}")));
+    Undercut, "Undercut", [Undercut::Refused, Undercut::Allowed].map(|own| (own, format!("{own:?}")));
     PrintedFace, "PrintedFace", [PrintedFace::Up, PrintedFace::Upright].map(|own| (own, format!("{own:?}")));
     WhichFault, "FaultCode", WhichFault::all();
     Fit, "Fit", Fit::ALL.map(|fit| (fit, format!("{fit:?}")));
@@ -354,6 +359,10 @@ macro_rules! open_enums {
 }
 
 open_enums! {
+    Follow {
+        "it turns, counterclockwise as seen from the tip of the axis. `ratio` counts its turns for each turn of the first part, and below zero it turns the other way" Turn(around: Axis, ratio: f64) [Follow::Turn { around, ratio }];
+        "it slides by so much for each whole turn of the first part" Slide(along: Direction, per_turn: Length) [Follow::Slide { along, per_turn }];
+    }
     Surface {
         "a plane that faces away from the material" Flat(plane: Plane) [Surface::Flat(plane)];
         "a round wall. `hollow` means that the material lies around it, as in a hole"
@@ -442,6 +451,23 @@ macro_rules! open_structs {
 }
 
 open_structs! {
+    GearMesh {
+        "where the second gear goes while the first stays, with a tooth in a space" place: Move = |own: &Self| own.place;
+        "between both axes" center_distance: Length = |own: &Self| own.center_distance;
+        "how many teeth touch on average. From 1.2 on the gears run evenly" contact: f64 = |own: &Self| own.contact;
+        "how close the gears come to each other over a whole turn. Facets take up to 0.02 mm of it" gap: Length = |own: &Self| own.gap;
+        "how far the second gear turns for one turn of the first. Below zero it turns the other way" ratio: f64 = |own: &Self| own.ratio;
+    }
+    ToothStress {
+        "the stress at the foot of a tooth, as if one straight tooth took the whole load" bending: Pressure = |own: &Self| own.bending;
+        "how much of it comes from the hollow at the foot, as a factor" concentration: f64 = |own: &Self| own.concentration;
+    }
+    TrainStress {
+        "the gear in the middle" sun: ToothStress = |own: &Self| own.sun;
+        "each planet" planet: ToothStress = |own: &Self| own.planet;
+        "the ring" ring: ToothStress = |own: &Self| own.ring;
+        "the gears have shifts, which the formula leaves out" ignores_shift: bool = |own: &Self| own.ignores_shift;
+    }
     SurfaceSpot {
         "the place" at: Point3 = |own: &Self| own.at;
         "the direction away from the front" front: Direction = |own: &Self| own.front;
@@ -835,8 +861,11 @@ callable! { 7 A a B b C c D d E e G g H h }
 callable! { 8 A a B b C c D d E e G g H h I i }
 callable! { 9 A a B b C c D d E e G g H h I i J j }
 callable! { 10 A a B b C c D d E e G g H h I i J j K k }
+callable! { 11 A a B b C c D d E e G g H h I i J j K k L l }
+callable! { 12 A a B b C c D d E e G g H h I i J j K k L l M m }
 callable! { 14 A a B b C c D d E e G g H h I i J j K k L l M m N n O o }
 callable! { 15 A a B b C c D d E e G g H h I i J j K k L l M m N n O o P p }
+callable! { 18 A a B b C c D d E e G g H h I i J j K k L l M m N n O o P p Q q S s T t }
 
 /// Reads a file of an input
 pub type ReadFile = Rc<dyn Fn(&[u8]) -> Result<AnyCode, Fault>>;

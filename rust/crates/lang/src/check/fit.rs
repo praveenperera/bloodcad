@@ -336,6 +336,7 @@ pub(super) fn solid_hint(found: &Type) -> Option<&'static str> {
         Type::Geometry(KindId::Bar) => {
             Some("join all bars with `frame(bars)?`, or write `bar.solid()?` for one alone")
         }
+        Type::Geometry(KindId::Gear) => Some("write `.solid()` behind it"),
         Type::Geometry(KindId::Implicit) => Some("write `.to_solid()?` behind it"),
         Type::Geometry(KindId::MeshFile | KindId::ScannedPart | KindId::StepBody) => {
             Some("write `.solid()?` behind it")
@@ -376,6 +377,9 @@ fn choice_hint(found: &Type, expected: &Type) -> Option<&'static str> {
     let listed = |kind: KindId| *found == Type::Geometry(kind).list();
     Some(match *expected {
         KindId::Solid | KindId::Wire => return shape_hint(found, &Type::Geometry(*expected)),
+        KindId::ToothLean if *found == Type::Quantity(Dimension::ANGLE) => {
+            "write `.Helical(20deg, .Right)` or `.Herringbone(20deg, .Right)`"
+        }
         KindId::Direction if matches!(found, Type::Tuple(_) | Type::Point3) => {
             "write `X`, `-Z`, or `direction(toward: (1mm, 0mm, 1mm))?`"
         }

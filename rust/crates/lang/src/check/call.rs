@@ -1657,6 +1657,9 @@ fn unit_habit(name: &str, ty: Option<&Type>) -> Option<String> {
     }
 }
 
+/// The teeth of a gear that do not stand straight
+const LEAN: &str = "write `lean: .Helical(20deg, .Right)` or `lean: .Herringbone(20deg, .Right)`";
+
 /// An outline with equal sides, from the distance between its middle and its corners
 const REGULAR: &str = "write `polygon(for i in 0..6 { (4mm * cos(60deg * i), 4mm * sin(60deg * i)) })?`, with the distance from the middle to a corner. Between two flat sides it is that times `2 * cos(30deg)`";
 
@@ -1680,6 +1683,21 @@ fn argument_habit(function: &str, name: &str) -> Option<&'static str> {
         }
         ("ellipse", "width" | "height" | "diameter" | "radius" | "a" | "b") => {
             "write `radius_x:` and `radius_y:`, with half of the width and half of the height"
+        }
+        ("gear" | "ring_gear", "height" | "width" | "length" | "face_width") => {
+            "write `thickness:`, which goes along the axis"
+        }
+        ("gear" | "ring_gear", "diameter" | "radius" | "pitch_diameter") => {
+            "it follows from the others: a gear is as many modules wide as it has teeth, up to the middle of the teeth"
+        }
+        ("gear" | "ring_gear", "clearance" | "gap" | "play") => {
+            "write `backlash:`, the gap on either side of a tooth"
+        }
+        ("gear" | "ring_gear", "helix_angle" | "helix" | "helical" | "herringbone" | "angle") => {
+            LEAN
+        }
+        ("gear", "hole" | "bore_diameter" | "shaft") => {
+            "write `bore:`, with the diameter of the hole"
         }
         ("polygon", "sides" | "n" | "count" | "radius" | "across") => REGULAR,
         ("part", "facing" | "up" | "orientation" | "upside_down" | "rotation" | "turn") => {
@@ -1730,6 +1748,21 @@ pub fn habit(name: &str) -> Option<&'static str> {
         "ball" => "write `sphere(radius: 1mm, center: (0mm, 0mm, 0mm))?`",
         "square" | "rect" => "write `rectangle(width: 1mm, height: 1mm)?`",
         "hexagon" | "regular_polygon" | "regular" | "ngon" | "octagon" | "triangle" => REGULAR,
+        "spur_gear" | "helical_gear" | "herringbone_gear" | "involute_gear" => {
+            "write `gear(teeth: 20, module: 2mm, backlash: 0.2mm, thickness: 6mm)?`, and `lean: .Helical(20deg, .Right)` or `.Herringbone(20deg, .Right)` in it for teeth that lean"
+        }
+        "internal_gear" | "ring" | "annular_gear" => {
+            "write `gear.ring_around(teeth: 60, rim: 4mm)?` for one that runs with a gear, or `ring_gear(teeth: 60, module: 2mm, backlash: 0.2mm, thickness: 6mm, rim: 4mm)?`"
+        }
+        "geneva" | "geneva_drive" | "maltese_cross" => {
+            "write `step_drive(steps: 6, distance: 50mm, pin: 6mm, gap: 0.4mm)?`"
+        }
+        "worm" | "worm_drive" | "worm_gear" => {
+            "write `worm_gears(wheel_teeth: 24, module: 2mm, backlash: 0.2mm, worm_diameter: 20mm, worm_length: 36mm, wheel_thickness: 10mm)?`"
+        }
+        "planetary" | "planetary_gear" | "epicyclic" => {
+            "write `planetary_gears(sun_teeth: 18, planet_teeth: 18, planets: 3, module: 2mm, backlash: 0.2mm, thickness: 8mm, rim: 4mm)?`. For gears that print in their places, `planetary_set` takes a `gap` instead of the `backlash`, and a `lean`"
+        }
         "linear_extrude" | "extruded" => "write `drawing.extrude(1mm)?`",
         "rotate_extrude" | "lathe" => "write `drawing.revolve(around: Z, on: FRONT)?`",
         "move_to" | "start" | "begin" => "write `path(from: (0mm, 0mm))?`",

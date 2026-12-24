@@ -56,5 +56,5 @@ fn the_models_are_right() {
         assert_right(&path.display().to_string(), &text);
         parts += 1;
     }
-    assert!(parts >= 31, "{parts} parts");
+    assert!(parts >= 33, "{parts} parts");
 }
