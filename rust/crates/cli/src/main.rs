@@ -11,6 +11,7 @@ mod look;
 mod measure;
 mod model;
 mod new;
+mod notices;
 mod printer;
 mod ready;
 mod show;
@@ -73,6 +74,7 @@ fn answer(command: Command) -> Answer {
         Command::Measure(job) => measure::measure(&job),
         Command::Guide(job) => guide::guide(&job),
         Command::New(job) => new::new(&job),
+        Command::Notices { json } => notices::notices(json),
         Command::Fmt { files, check, json } => look::fmt(&files, check, json),
         Command::Explain { code, json } => look::explain(code.as_deref(), json),
         Command::Listing { file, body, json } => look::listing(&file, body.as_deref(), json),
