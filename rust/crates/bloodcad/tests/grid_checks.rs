@@ -15,8 +15,11 @@ fn rough() -> Solid {
 /// The answer about one subject
 fn answer(printer: &Printer, part: &Part, what: Vec<Requirement>, subject: Subject) -> Answer {
     let design = Design::new(printer, vec![part.clone()], vec![], what).unwrap();
-    let refused = design.verify(&Exceptions::none()).unwrap_err();
-    let answers = refused.report.answers;
+    let report = match design.verify(&Exceptions::none()) {
+        Ok(verified) => verified.report().clone(),
+        Err(refused) => refused.report,
+    };
+    let answers = report.answers;
     let mut of_subject = answers.into_iter().filter(|a| a.subject == subject);
     of_subject.next().expect("there is such an answer")
 }
