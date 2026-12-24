@@ -92,7 +92,8 @@ Inputs (declared sizes with ranges) + Printer
   and one that is stopped leaves each file whole, old or new. The same design gives the same bytes
 - 3MF files, STL files and `parts.json` are those of the Blood packages, entry by entry. Only the compressed bytes of an
   archive differ, as another library packs them
-- A folder of files holds the digest. A command that reads it later compares, and calls a stale report stale
+- A folder of files holds the digest, and the hash of each file. `Design::exported_in` compares them later. It refuses the
+  files of another design as stale, and those with a file that somebody changed or took away
 - A requirement has four answers: `Holds`, `Fails`, `NotClear` (the range of the measurement crosses the limit) and
   `NotSupported` (the model of the world does not cover it). Export needs `Holds` for all, unless the caller names an exception,
   which the report then shows

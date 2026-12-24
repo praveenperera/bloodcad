@@ -128,8 +128,9 @@ impl Verified {
         let project = self.project(plates)?;
         let mut files = project.threemf_files()?;
         files.extend(project.parts_files()?);
-        files.push(report::file(self.design(), report, &project)?);
         files.push(order.file()?);
+        // it lists all others, so it comes last
+        files.push(report::file(self.design(), report, &project, &files)?);
         Ok(files)
     }
 

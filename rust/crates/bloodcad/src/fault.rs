@@ -132,6 +132,8 @@ codes! {
     NotOurs = "not_ours",
     /// The files of an earlier export list the parts in another order
     OrderChanged = "order_changed",
+    /// The files in a folder are not those of this design, or changed since they were written
+    Stale = "stale",
     /// Another export is writing into the same folder
     Busy = "busy",
     /// A face or an edge was picked on another solid

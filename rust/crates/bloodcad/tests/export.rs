@@ -156,8 +156,8 @@ fn every_file_reads_back_clean_and_with_its_parts_where_they_belong() {
         "assembled/sign.plate.stl",
         "assembled/sign.bar.stl",
         "parts.json",
-        "report.json",
         "part-order.json",
+        "report.json",
     ];
     assert_eq!(names, wanted.map(Path::new));
     assert_eq!(made.saved.written, wanted);
@@ -565,5 +565,75 @@ fn a_design_has_a_free_name_and_brims_that_print() {
             (refused.code, refused.subject.as_str()),
             (FaultCode::OutOfRange, "part one, brim")
         );
+    }
+}
+
+#[test]
+fn a_folder_that_is_not_of_this_design_is_stale() {
+    let base = TempDir::new().unwrap();
+    let out = base.path().join("out");
+    let made = |size: f64| design(vec![cube("one", size)]);
+    let ten = made(10.0);
+    let code = |d: &Design| d.exported_in(&out).unwrap_err().code;
+    // a question about a folder never makes one
+    assert_eq!(code(&ten), FaultCode::File);
+    assert!(!out.exists());
+
+    let files = verified(ten.clone()).export(&out).unwrap().files;
+    assert_eq!(files.len(), 8);
+    assert_eq!(ten.exported_in(&out).unwrap(), files);
+    assert_eq!(code(&made(10.5)), FaultCode::Stale);
+    let inputs = vec![("width".into(), "10 mm".into())];
+    assert_eq!(code(&ten.clone().with_inputs(inputs)), FaultCode::Stale);
+
+    // an export of the next version makes the files of the first one stale, and old files that it
+    // leaves there do not count
+    let two = design(vec![cube("one", 10.0), cube("two", 10.0)]);
+    let more = verified(two.clone()).export(&out).unwrap().files;
+    assert_eq!(code(&ten), FaultCode::Stale);
+    assert_eq!(two.exported_in(&out).unwrap(), more);
+    verified(ten.clone()).export(&out).unwrap();
+    assert_eq!(ten.exported_in(&out).unwrap(), files);
+    fs::write(out.join("parts/two.stl"), "mine").unwrap();
+    assert_eq!(ten.exported_in(&out).unwrap(), files);
+
+    for file in &files {
+        let before = fs::read(file).unwrap();
+        fs::write(file, [&before[..], b" "].concat()).unwrap();
+        // the report may end in a space, and nothing else may change
+        let is_report = file.ends_with("report.json");
+        assert_eq!(ten.exported_in(&out).is_ok(), is_report, "{file:?}");
+        fs::remove_file(file).unwrap();
+        let wanted = if is_report {
+            FaultCode::File
+        } else {
+            FaultCode::Stale
+        };
+        assert_eq!(code(&ten), wanted, "{file:?}");
+        fs::write(file, before).unwrap();
+    }
+    let writer = fs::File::open(&out).unwrap();
+    writer.try_lock().unwrap();
+    assert_eq!(code(&ten), FaultCode::Busy);
+}
+
+#[test]
+fn a_report_that_leads_out_of_its_folder_is_refused() {
+    let base = TempDir::new().unwrap();
+    let out = base.path().join("out");
+    let ten = design(vec![cube("one", 10.0)]);
+    verified(ten.clone()).export(&out).unwrap();
+    let path = out.join("report.json");
+    let text = fs::read_to_string(&path).unwrap();
+    let changed = [
+        ("\"parts/one.stl\"", "\"../one.stl\""),
+        ("\"version\": 1", "\"version\": 2"),
+        ("bloodcad-report", "another-report"),
+    ];
+    for (from, to) in changed {
+        assert!(text.contains(from), "{from}");
+        fs::write(&path, text.replacen(from, to, 1)).unwrap();
+        let refused = ten.exported_in(&out).unwrap_err();
+        assert_eq!(refused.code, FaultCode::BadFile, "{to}");
     }
 }
