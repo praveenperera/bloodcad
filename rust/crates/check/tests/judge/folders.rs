@@ -634,3 +634,13 @@ fn the_bodies_of_one_part_have_names_but_are_no_pairs() {
     let why = "`all` compares parts, and there is only one. Its bodies need their names here";
     assert!(said.contains(why), "{said}");
 }
+
+#[test]
+fn a_list_may_begin_with_a_byte_order_mark() {
+    let list = two(8.0, 10.0);
+    let folder = folder_of(&list, &[("a.stl", file(&wedge(0.0, 6.0)))]);
+    let marked = format!("\u{feff}{list}");
+    write(folder.path().join("parts.json"), marked).expect("the folder can be written");
+    let report = check_parts(folder.path(), &Limits::USUAL).expect("the list can be read");
+    assert_eq!((report.faults.as_slice(), report.notes.len()), (&[][..], 2));
+}
