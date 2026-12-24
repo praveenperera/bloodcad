@@ -341,16 +341,17 @@ On a 16-core desktop processor with other work running, in a release build:
 | Build and check the bassinet, 12 Booleans, 6,740 and 1,680 triangles | 0.13 s |
 | 24,000 stress pairs with their judge, on all cores | 25 s |
 
-Large parts, as processor time on one core:
+Large parts, as processor time on one core and not as time on the clock. The 200 pits are those of `stress cuts`: round
+tools with radii from 0.6 to 1.6 mm that go 1 mm deep and run into each other. The times contain making the part.
 
 | Step | Time | Memory |
 | --- | ---: | ---: |
 | Make a ball of 100,000 triangles and cut it by its copy | 0.4 s | 85 MB |
 | The same with 1,000,000 triangles | 5.4 s | 630 MB |
-| Make a ball of 1,000,000 triangles and cut 200 pits into it, one after the other | 40 s | 570 MB |
-| The same with a lattice of 1,000,000 triangles | 53 s | 580 MB |
+| Make a ball of 1,000,000 triangles and cut 200 pits into it, one after the other | 42 s | 610 MB |
+| The same with a lattice of 1,000,000 triangles | 52 s | 580 MB |
 | Make the ball and cut the 200 pits with one `cut_all` | 6 s | 560 MB |
-| Make the lattice and cut the 200 pits with one `cut_all` | 18 s | 620 MB |
+| Make the lattice and cut the 200 pits with one `cut_all` | 17 s | 640 MB |
 | Make the ball, write it as a 3MF and read that again | 5 s | 420 MB |
 | Join 1,000 separate balls of 2,000 triangles each with `join_all` | 30 s | 900 MB |
 | Join 1,000 balls that touch their neighbors | 19 s | 800 MB |
