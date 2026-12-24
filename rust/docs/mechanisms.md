@@ -114,7 +114,8 @@ fn main() -> bloodcad::Result<()> {
 - `mate` makes a gear with teeth that lean the other way, and `ring_around` a ring whose tips pass the feet of the gear inside
 - A rim of less than 0.8 mm is refused, between the teeth and a hole as well as behind the teeth of a ring or rack
 - `BevelOptions` is for axes that meet, and `WormOptions` for a worm and its wheel. Both give a `GearDrive`: two parts, the place of the
-  second one and how it follows. `StepDrive` holds its wheel still between the steps
+  second one and how it follows. `StepDrive` holds its wheel still between the steps. Its pin ends
+  one `gap` below the far side of the wheel, to clear a plate there, and a wheel that the pin would hold by less than 0.8 mm is refused
 - `PlanetarySetOptions` makes a planetary gear that prints in one go, with a gap that all gears keep. `part` gives it as one part with
   the number of pieces that it falls into
 - `Torque` on a sun tells how much the teeth bend, to compare sizes. It is no promise that a printed tooth holds
