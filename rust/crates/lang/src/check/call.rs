@@ -1539,6 +1539,11 @@ fn works_on(candidates: &[Function]) -> Vec<Type> {
 
 /// What to write for a call that works on another shape, which this one can become or has a call of its own for
 fn other_shape(found: &Type, takes: &[Type], name: &str) -> Option<&'static str> {
+    if name == "direction" && matches!(found, Type::Tuple(_)) {
+        return Some(
+            "write a point, such as `direction(toward: (1mm, 0mm, 1mm))?`, or `(cos(turn) * 1mm, sin(turn) * 1mm, 0mm)`. Only its way counts, not how far it is",
+        );
+    }
     let is_flat = matches!(found, Type::Geometry(KindId::Drawing | KindId::Loop));
     if is_flat && name == "with_holes" {
         return Some(

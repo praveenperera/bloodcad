@@ -146,6 +146,10 @@ fn a_call_on_the_wrong_kind_of_shape_says_what_works_on_it() {
         ("face.normal()", "face.outward()"),
         ("a.cylinder()", "write `solid.faces(faces().cylinder(..))?`"),
         ("drawing.cut_all([outline])", "`outline.with_holes(loops)?`"),
+        (
+            "direction(toward: (1, 0, 0.5))",
+            "`direction(toward: (1mm, 0mm, 1mm))?`",
+        ),
         ("drawing.with_holes([outline])", "`drawing.cut(hole)?`"),
         ("side.join(a)", "`.filled()?`"),
         ("beam.moved((0mm, 0mm, 1mm))", "`frame(bars)?`"),
@@ -549,4 +553,37 @@ fn a_power_behind_a_unit_names_the_unit() {
     assert_eq!(errors("dbg(200mm2)"), []);
     let told = errors("dbg(width^2)");
     assert!(told[0].1.contains("`x.squared()`"), "{told:?}");
+}
+
+#[test]
+fn a_list_of_loops_is_one_of_drawings() {
+    let own = "fn two() -> Result<List<Drawing>> {
+    let both = for i in 0..2 { circle(radius: 1mm, at: (5mm * i, 0mm))? }
+    Ok(both)
+}
+fn half(counts: List<Number>) -> Number { counts.sum() / 2 }
+fn use_them() -> Result<()> {
+    dbg(two()?.len())
+    dbg(half([1, 2].reversed()))
+    Ok(())
+}
+";
+    assert_eq!(errors_of(around(own)), []);
+}
+
+#[test]
+fn a_whole_number_from_a_division_is_told_div() {
+    for line in [
+        "let half: Int = 7 / 2\ndbg(half)",
+        "let digits: List<Int> = [7 / 2, 7 % 2]\ndbg(digits)",
+    ] {
+        let told = errors(line);
+        let [(Code::TypeMismatch, hint)] = &told[..] else {
+            panic!("{line}: {told:?}")
+        };
+        assert!(hint.contains("`a.div(b)`"), "{line}: {hint}");
+    }
+    // one branch of whole numbers and one of others are both numbers
+    let line = "let digits = if condition { [7] } else { [17 / 10, 17 % 10] }\ndbg(digits)";
+    assert_eq!(errors(line), []);
 }

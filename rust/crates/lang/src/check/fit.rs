@@ -9,7 +9,7 @@ use crate::host::Make;
 use crate::kinds::{AnyCode, Code, Kind, KindId, Real, Variant, each, of_element};
 use crate::place::{Place, record};
 use crate::source::Span;
-use crate::syntax::{Expr, ExprKind};
+use crate::syntax::{Binary, Expr, ExprKind};
 use crate::types::Type;
 
 /// How values of one type turn into those of another one, which cannot fail
@@ -50,9 +50,7 @@ impl Checker<'_> {
             (Type::Result(own), Type::Result(other)) if own.is_open() => {
                 Some(Way::Inside(Variant::OK, inside(own, other)?))
             }
-            (Type::List(own), Type::List(other)) if own.is_open() => {
-                Some(Way::Each(inside(own, other)?))
-            }
+            (Type::List(own), Type::List(other)) => Some(Way::Each(inside(own, other)?)),
             (Type::Tuple(own), Type::Tuple(other))
                 if from.is_open() && own.len() == other.len() =>
             {
@@ -285,6 +283,17 @@ impl Checker<'_> {
                 ErrorCode::TypeMismatch,
                 choice_hint(found, expected).map(String::from),
             ),
+            (Type::Quantity(_), Type::Whole)
+                if *found == Type::NUMBER
+                    && matches!(&from.kind, ExprKind::Binary { operator: Binary::Divide, .. }) =>
+            {
+                (ErrorCode::TypeMismatch, Some(DIVISION.to_string()))
+            }
+            (Type::List(own), Type::List(other))
+                if **own == Type::NUMBER && **other == Type::Whole =>
+            {
+                (ErrorCode::TypeMismatch, Some(DIVISION.to_string()))
+            }
             (Type::Quantity(_), Type::Whole) if *found == Type::NUMBER => (
                 ErrorCode::TypeMismatch,
                 Some(format!("{}, or `.floor()` or `.ceil()`", call(".round()"))),
@@ -314,6 +323,9 @@ impl Checker<'_> {
         self.tell(problem)
     }
 }
+
+/// What to write for a division that has to stay whole
+const DIVISION: &str = "`a.div(b)` and `a % b` stay whole, and `/` always gives a Number. `.round()`, `.floor()` and `.ceil()` make an Int of one";
 
 /// What makes a solid of something that is none yet
 pub(super) fn solid_hint(found: &Type) -> Option<&'static str> {
