@@ -180,6 +180,9 @@ Models use these through `bloodcad`: `Solid::{features, find_feature, find_featu
 - **A hole that runs past a pocket is not drilled again only as far as the pocket.** Half of such a hole can lie in the floor of the pocket.
   Where all of it moves into the pocket, Blood cuts the near part, closes the far part, and says nothing. Here that is refused with
   `MeetsOther`
+- **One of two holes from one drill changes without losing both.** A drill through two walls gives both holes one face number. Where one of
+  them changes, it gets a number of its own with the same names. In Blood the number then stands for no surface anymore, and both
+  holes are gone from the list of features
 
 ### Pieces, changed on purpose
 

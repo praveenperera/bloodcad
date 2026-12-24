@@ -3,7 +3,7 @@
 use std::f64::consts::PI;
 
 use bloodcad_kernel::{
-    Affine, Direction, DrillHead, DrillOptions, EditError, FeatureKind, HoleEnd,
+    Affine, Direction, DrillHead, DrillOptions, EditError, FaceName, Feature, FeatureKind, HoleEnd,
     Loop, ORIGIN, Profile, RingOptions, RoundOptions, ShapeErrorKind, Solid, Surface, Tolerance,
     V3, cone, cylinder, revolve, sphere, torus, v2, v3,
 };
@@ -16,6 +16,13 @@ use crate::support::assert_near;
 
 /// Half of the tangent of a drill with a tip of 118 degrees: its radius over the height of the tip
 const SLOPE: f64 = 1.664_279_482_350_517_7;
+
+fn only_holes(s: &Solid) -> Vec<Feature> {
+    let t = s.topology().unwrap();
+    let all = t.features();
+    let is_hole = |f: &&Feature| matches!(f.kind(), FeatureKind::Hole { .. });
+    all.iter().filter(is_hole).cloned().collect()
+}
 
 /// A block with a hole of some kind and radius at some place
 fn hole_of(kind: usize, r: f64, x: f64) -> Solid {
@@ -412,6 +419,37 @@ fn a_hole_that_runs_past_a_pocket_never_loses_its_far_part() {
         }
         let under = part.move_feature(&hole, v3(0.0, 0.0, -2.0));
         assert_same_part("under the pocket", under, &with_hole_at(4.0, 1.25));
+    }
+}
+
+#[test]
+fn one_drill_through_two_walls_leaves_two_holes_that_change_on_their_own() {
+    let bracket = |r: [f64; 2]| {
+        let block = cube([40.0, 20.0, 20.0], [0.0; 3]);
+        let u = without(&block, &cube([28.0, 20.0, 16.0], [6.0, 0.0, 4.0]));
+        let axle = |r: f64, x: f64| rod(r, 20.0, [x, 10.0, 12.0], along_x());
+        without(&without(&u, &axle(r[0], -10.0)), &axle(r[1], 30.0))
+    };
+    let u = without(
+        &cube([40.0, 20.0, 20.0], [0.0; 3]),
+        &cube([28.0, 20.0, 16.0], [6.0, 0.0, 4.0]),
+    );
+    let drill = rod(2.0, 60.0, [-10.0, 10.0, 12.0], along_x());
+    let part = without(&u, &drill.named("axle").unwrap());
+    let axle = FaceName::feature("axle");
+    for (x, r) in [(0.0, [3.0, 2.0]), (40.0, [2.0, 1.2])] {
+        let hole = nearest(&part, &any().holes(), v3(x, 10.0, 12.0));
+        let size = if x == 0.0 { r[0] } else { r[1] };
+        let made = part.resize_feature(&hole, 2.0 * size).unwrap();
+        assert_same_part("bracket", Ok::<_, EditError>(made.clone()), &bracket(r));
+        // both walls still go by the name of the drill
+        let named = made.choose_named(&axle).unwrap();
+        let walls: usize = only_holes(&made).iter().map(|h| h.triangles().len()).sum();
+        assert_eq!(named.triangles_on(&made).unwrap().len(), walls);
+        // and the other one can change as well
+        let other = nearest(&made, &any().holes(), v3(40.0 - x, 10.0, 12.0));
+        let both = made.resize_feature(&other, 2.0 * size).unwrap();
+        assert_same_part("both", Ok::<_, EditError>(both), &bracket([size; 2]));
     }
 }
 

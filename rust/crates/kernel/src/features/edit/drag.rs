@@ -1,5 +1,7 @@
 //! Faces that move, while those beside them grow or shrink to meet them again
 
+use std::borrow::Cow;
+
 use crate::affine::Affine;
 use crate::error::ShapeErrorKind::OutOfReach;
 use crate::faces::FaceNumber;
@@ -82,6 +84,18 @@ struct Leads {
     own: Vec<FaceId>,
 }
 
+/// Faces with one number that are on one surface after their points moved
+struct OneWay {
+    surface: Surface,
+    faces: Vec<FaceId>,
+}
+
+/// A solid before its points move, and the surface behind each of its face numbers after that
+struct Numbered<'s> {
+    solid: Cow<'s, Solid>,
+    surfaces: Table<FaceNumber, Surface>,
+}
+
 /// What each face of a part does, with the sides of the strips
 struct Drag<'r, 't, 's> {
     rims: &'r Rims<'t, 's>,
@@ -107,9 +121,9 @@ impl Rims<'_, '_> {
         };
         let points = drag.points()?;
         let levels = drag.levels(&points)?;
-        let surfaces = drag.surfaces(&points);
-        let s = self.t.solid();
-        s.refaced(points, &levels, surfaces)
+        let Numbered { solid, surfaces } = drag.numbered(&points);
+        solid
+            .refaced(points, &levels, surfaces)
             .map_err(|e| EditError::of_planes(e, drag.first_to_go()))
     }
 }
@@ -228,12 +242,15 @@ impl Drag<'_, '_, '_> {
         s.points()[farther(farther(a, b), c)]
     }
 
-    /// The surface behind each face number after its points moved. `Free` where the faces with one
-    /// number went different ways
-    fn surfaces(&self, points: &Table<PointId, V3>) -> Table<FaceNumber, Surface> {
-        let old = &self.solid().faces().surfaces;
-        let mut out = old.clone();
-        let mut is_known = Table::filled(old.len(), false);
+    /// The surface behind each face number after its points moved
+    ///
+    /// Faces with one number can go different ways, as where one drill went through two walls and
+    /// one of the holes gets wider. The first way keeps the number, and each other one gets a number
+    /// of its own with the same names. Without that nobody would know the shape of any of them
+    fn numbered(&self, points: &Table<PointId, V3>) -> Numbered<'_> {
+        let s = self.solid();
+        let old = &s.faces().surfaces;
+        let mut ways: Table<FaceNumber, Vec<OneWay>> = old.map(|_| Vec::new());
         for (f, face) in self.rims.t.faces().numbered() {
             let i = face.number();
             let surface = old[i];
@@ -244,11 +261,36 @@ impl Drag<'_, '_, '_> {
                 Motion::Goes(way) => surface.dragged(way),
                 Motion::Follows => self.strip(f, surface, points),
             };
-            let agrees = !is_known[i] || out[i].is_flush_with(new);
-            out[i] = if agrees { new } else { Surface::Free };
-            is_known[i] = true;
+            let is_same = |w: &&mut OneWay| {
+                w.surface.is_flush_with(new) || w.surface.is_free() && new.is_free()
+            };
+            match ways[i].iter_mut().find(is_same) {
+                Some(way) => {
+                    way.surface = new;
+                    way.faces.push(f);
+                }
+                None => ways[i].push(OneWay {
+                    surface: new,
+                    faces: vec![f],
+                }),
+            }
         }
-        out
+        let mut solid = Cow::Borrowed(s);
+        let mut surfaces = old.clone();
+        for (i, ways) in ways.numbered() {
+            let Some((first, others)) = ways.split_first() else {
+                continue;
+            };
+            surfaces[i] = first.surface;
+            for way in others {
+                let own = way.faces.iter().map(|&f| self.rims.face(f).triangles());
+                let mut faces = solid.faces().clone();
+                faces.split(&own.collect::<Vec<_>>().concat());
+                surfaces.push(way.surface);
+                solid = Cow::Owned(solid.into_owned().with_faces(faces));
+            }
+        }
+        Numbered { solid, surfaces }
     }
 
     /// The surface of a round or a chamfer after its points moved
