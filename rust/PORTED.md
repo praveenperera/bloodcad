@@ -4,8 +4,8 @@ This table is for people who port the rest of the kernel, and for people who com
 for each file of the Blood package `cad` which module of `crates/kernel/src` holds it, and in what it differs. Whoever ports
 a function changes its row in the same commit.
 
-Two areas have tables of their own: [choosing, measuring and features](PORTED-topology.md), and [fields, lattices and
-free-form surfaces](PORTED-fields.md).
+Three areas have tables of their own: [choosing, measuring and features](PORTED-topology.md), [fields, lattices and
+free-form surfaces](PORTED-fields.md), and [files of other programs](PORTED-files.md).
 
 - **Ported**: every function that something ported needs is there, with the same method, constants and order of steps.
   What is missing of such a file stands in its row
@@ -62,7 +62,7 @@ free-form surfaces](PORTED-fields.md).
 | `fold` | `fold.rs`, `fold/{place,sides,spot,wall}.rs`, `facet.rs` | Ported |
 | `fold_near` | `boolean/thin.rs`, `in_file.rs` | Ported |
 | `font`, `font_cff`, `font_kerning`, `font_outline` | `font.rs`, `font/*` | Ported |
-| `import` | `solid/bodies.rs`, `mesh.rs`, `in_file.rs` | Only `Mesh.to_solids` and the steps of 32-bit numbers. What reads files not yet |
+| `import` | `solid/bodies.rs`, `mesh.rs`, `in_file.rs` | Ported, see [PORTED-files.md](PORTED-files.md) |
 | `math` | `vector.rs`, `trig.rs` | Changed: functions of angles come from `libm`, see above |
 | `mesh` | `mesh.rs` | Ported |
 | `motion_play`, `motion_search` | `slide.rs`, `slide/{contact,touch}.rs` | Changed: only a straight slide against one other solid. Turns, several neighbors and drives of several parts not yet. A slide has no turn, so what the search adds for one is left out, which changes no number |
