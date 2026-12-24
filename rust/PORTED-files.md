@@ -186,6 +186,3 @@ know without a word and give no lines. So these three readers are ours, as in Bl
 So is the one for STEP. `step-io` 0.4 covers much of the format, but it calls itself experimental, brings 250,000 lines and repairs what
 it reads, where a part to measure needs a refusal. `ruststep` 0.4 has no limit on depth or size, and its last version is from 2024. Our
 reader of records has 320 lines and gives a line for every fault. A second look is worth it when `step-io` settles
-
-### Tests of Blood that wait
-
