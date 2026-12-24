@@ -63,6 +63,16 @@ pub enum BedFit {
     },
 }
 
+impl BedFit {
+    /// Whether it fits, if need be after a turn
+    pub fn fits(self) -> bool {
+        match self {
+            Self::Fits | Self::FitsTurned { .. } => true,
+            Self::TooWide | Self::TooTall { .. } => false,
+        }
+    }
+}
+
 impl Solid {
     /// Whether the solid fits in a printer as it stands, with `margin` mm free around it
     ///

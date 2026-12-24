@@ -30,6 +30,11 @@ impl Steadiness {
         lean: -90.0,
     };
 
+    /// Whether it leans by at least so many degrees before it falls
+    pub(super) fn stands(self, least_lean: f64) -> bool {
+        self.margin > 0.0 && self.lean >= least_lean
+    }
+
     /// That of the body which falls over first, among those that touch the bed
     pub(super) fn of_all(bodies: &[Standing], lay: Affine) -> Self {
         bodies

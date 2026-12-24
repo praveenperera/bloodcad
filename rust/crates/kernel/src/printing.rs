@@ -26,8 +26,8 @@ use crate::vector::{V2, V3, v2};
 pub use air::{AirStart, Growth};
 pub use bed::{BedFit, PrintRoom};
 pub use directions::{
-    DirectionGain, DirectionRules, DirectionStep, DirectionTest, PrintDirection, PrintDirections,
-    PrintGoal,
+    BetterDirection, DirectionGain, DirectionRules, DirectionStep, DirectionTest, PrintDirection,
+    PrintDirections, PrintGoal,
 };
 pub use places::{HeldPoint, OverhangPlace, SMALL_OVERHANG};
 pub use reach::OverhangHold;

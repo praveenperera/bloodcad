@@ -1,7 +1,7 @@
 //! The stretches of low edges that nothing holds from below or from the side
 
 use super::air::START_HEIGHT;
-use super::grid::{Facing, LOOK, ON_BORDER, SupportGrid, WALL_TILT, height_on};
+use super::grid::{Facing, LOOK, ON_BORDER, SUPPORT_CELLS, SupportGrid, WALL_TILT, height_on};
 use super::places::SMALL_OVERHANG;
 use super::{LayerHeight, ON_BED, from_above};
 use crate::bounds::Bounds2;
@@ -145,7 +145,7 @@ impl<'a> Surroundings<'a> {
         Ok(Self {
             s,
             up,
-            down: SupportGrid::at_pace::<P>(s, Facing::Down)?,
+            down: SupportGrid::at_pace::<P>(s, Facing::Down, SUPPORT_CELLS)?,
             layer: layer.mm(),
         })
     }

@@ -65,6 +65,18 @@ fn support_stands_on_the_nearest_shelf_below() {
 }
 
 #[test]
+fn support_over_level_ground_beside_an_edge_is_exact() {
+    // a roof of 100 x 100 mm at a height of 30 mm, half of it over the bed and half over a step
+    let step = slab([0.0, 50.0], [0.0, 100.0], [0.0, 10.0]);
+    let post = slab([0.0, 4.0], [0.0, 100.0], [9.0, 31.0]);
+    let roof = slab([0.0, 100.0], [0.0, 100.0], [30.0, 32.0]);
+    let s = union(&union(&step, &post), &roof);
+    let exact = 46.0 * 100.0 * 20.0 + 50.0 * 100.0 * 30.0;
+    // a piece on the edge has its middle on one of the sides
+    assert_near(s.support_volume(angle(45.0)), exact, 1e-3 * exact);
+}
+
+#[test]
 fn what_stands_on_the_bed_needs_no_support() {
     assert_eq!(boxed(20.0, 20.0, 5.0).support_volume(angle(90.0)), 0.0);
     // at 0 degrees nothing hangs

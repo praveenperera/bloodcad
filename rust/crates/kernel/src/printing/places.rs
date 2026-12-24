@@ -123,7 +123,7 @@ impl Solid {
     /// otherwise an estimate from pieces of the face, about 160 along the part
     pub fn support_volume(&self, angle: OverhangAngle) -> f64 {
         let grid = SupportGrid::new(self, Facing::Up);
-        let Ok(volume) = grid.room_below::<ToTheEnd>(&self.hanging(angle));
+        let Ok(volume) = grid.room_below::<ToTheEnd>(&self.hanging(angle), f64::INFINITY);
         volume
     }
 

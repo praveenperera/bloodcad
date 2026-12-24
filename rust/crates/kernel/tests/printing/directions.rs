@@ -6,9 +6,10 @@ use std::time::{Duration, Instant};
 
 use bloodcad_kernel::trig::{acos, atan2, sin_cos_degrees};
 use bloodcad_kernel::{
-    Affine, BedFit, Budget, Direction, DirectionGain, DirectionRules, DirectionTest,
-    InspectErrorKind, Limit, Mesh, ORIGIN, PrintDirection, PrintDirections, PrintGoal, PrintRoom,
-    RingOptions, RoundOptions, ShapeErrorKind, Solid, Tolerance, V3, cylinder, sphere, v2, v3,
+    Affine, BedFit, BetterDirection, Budget, Direction, DirectionGain, DirectionRules,
+    DirectionTest, InspectErrorKind, Limit, Mesh, ORIGIN, PrintDirection, PrintDirections,
+    PrintGoal, PrintRoom, RingOptions, RoundOptions, ShapeErrorKind, Solid, Tolerance, V3,
+    cylinder, sphere, v2, v3,
 };
 
 use crate::{
@@ -691,7 +692,7 @@ fn direct_support(there: &Solid) -> f64 {
     for i in 0..count {
         let x = around.low.x + size.x * share(i, 0.4142);
         for k in 0..count {
-            let y = around.low.y + size.y * share(k, 0.5772);
+            let y = around.low.y + size.y * share(k, 0.5757);
             let mut hits: Vec<(f64, bool)> = Vec::new();
             for &([p, q, r], hangs) in &faces {
                 // shares of the corners at this place
@@ -736,4 +737,107 @@ fn support_of_random_parts_agrees_with_a_direct_computation() {
             assert_near(w.support, direct, 0.03 * direct + 0.002 * s.volume());
         }
     }
+}
+
+/// What the short way to a clearly better direction says, after a look that all ways together say
+/// the same, but for the support that it only estimates
+#[track_caller]
+fn better(s: &Solid, rules: &DirectionRules, share: f64) -> Option<BetterDirection> {
+    let short = s.better_print_direction(rules, |area, _| share * area);
+    let mut short = short.unwrap();
+    let all = by(s, rules)
+        .with_contact(|w| Some(share * w.contact))
+        .unwrap();
+    let long = all.clear_gain().map(|gain| BetterDirection {
+        gain,
+        present: all.present().clone(),
+        best: all.best().clone(),
+    });
+    if let (Some(short), Some(long)) = (&mut short, &long) {
+        let both = [
+            (&mut short.present, &long.present),
+            (&mut short.best, &long.best),
+        ];
+        for (own, whole) in both {
+            assert_near(
+                own.support,
+                whole.support,
+                0.03 * whole.support + 0.002 * s.volume(),
+            );
+            own.support = whole.support;
+        }
+    }
+    assert_eq!(short, long);
+    long
+}
+
+#[test]
+fn the_short_way_to_a_better_direction_says_the_same() {
+    let usual = DirectionRules::default();
+    let gain = |s: &Solid, rules: &DirectionRules| better(s, rules, 1.0).map(|b| b.gain);
+    let table = table();
+    assert_eq!(gain(&table, &usual), Some(DirectionGain::LessSupport));
+    assert_eq!(gain(&bracket(), &usual), None);
+    assert_eq!(gain(&boxed(20.0, 20.0, 20.0), &usual), None);
+    let (stick, needle) = (boxed(2.0, 6.0, 51.0), boxed(2.0, 6.0, 49.0));
+    assert_eq!(gain(&stick, &small_printer()), Some(DirectionGain::Fits));
+    let easy = DirectionRules {
+        least_contact: 0.0,
+        ..usual.clone()
+    };
+    assert_eq!(gain(&needle, &easy), Some(DirectionGain::Stands));
+    // nothing holds on with a tenth of its contact, and with a hundredth of it nor does the top
+    let some = better(&table, &usual, 0.1).unwrap();
+    assert_eq!(some.gain, DirectionGain::Holds);
+    assert_near(some.best.contact, 240.0, 1e-9);
+    assert_eq!(better(&table, &usual, 0.01), None);
+}
+
+#[test]
+fn the_short_way_agrees_on_random_parts_with_any_rules() {
+    let mut gains = Vec::new();
+    for seed in 1..25 {
+        let mut d = Lot(seed * 977);
+        let s = random_shape(seed);
+        let goals = PrintGoal::ALL[(d.between(0.0, 5.0) as usize)..].iter();
+        let rules = DirectionRules {
+            room: PrintRoom::new(d.between(25.0, 60.0), d.between(25.0, 60.0), 40.0).unwrap(),
+            margin: 0.0,
+            overhang: angle(d.between(20.0, 60.0)),
+            least_contact: d.between(0.0, 200.0),
+            goals: goals.copied().take(seed as usize % 3).collect(),
+            ..DirectionRules::default()
+        };
+        let turned = moved(&s, Affine::turn_x(90.0 * (seed % 4) as f64));
+        gains.extend(better(&turned, &rules, d.between(0.5, 1.0)).map(|b| b.gain));
+    }
+    // the parts are of all kinds, and some lie well
+    assert!((3..24).contains(&gains.len()), "{gains:?}");
+    assert!(gains.contains(&DirectionGain::LessSupport), "{gains:?}");
+}
+
+#[test]
+fn a_better_direction_that_nobody_knows_is_never_none() {
+    let (table, usual) = (table(), DirectionRules::default());
+    for bad in [-1.0, f64::NAN, f64::INFINITY] {
+        let refused = table.better_print_direction(&usual, |_, _| bad);
+        assert_eq!(refused.unwrap_err().kind, InspectErrorKind::BadNumber);
+    }
+    let senseless = DirectionRules {
+        least_lean: -1.0,
+        ..usual.clone()
+    };
+    let refused = table.better_print_direction(&senseless, |area, _| area);
+    assert_eq!(refused.unwrap_err().kind, InspectErrorKind::BadNumber);
+    let late = Budget {
+        time: Some(Duration::ZERO),
+        ..Budget::default()
+    };
+    let mut inside = None;
+    let ended = late.run(|| inside = Some(table.better_print_direction(&usual, |area, _| area)));
+    assert_eq!(ended, Err(Limit::Time));
+    assert_eq!(
+        inside.unwrap().unwrap_err().kind,
+        InspectErrorKind::Shape(ShapeErrorKind::OverBudget(Limit::Time))
+    );
 }

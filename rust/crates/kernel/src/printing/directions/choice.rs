@@ -5,13 +5,13 @@ use crate::inspect_error::{InspectError, InspectErrorKind};
 use crate::tolerance::REACH;
 
 /// Support is clearly less when it is at most this share of what the present direction needs
-const CLEAR_SHARE: f64 = 0.5;
+pub(super) const CLEAR_SHARE: f64 = 0.5;
 /// And when the difference is at least this share of the volume of the part
-const CLEAR_SAVING: f64 = 0.1;
+pub(super) const CLEAR_SAVING: f64 = 0.1;
 
 /// Support is as good as the least one when it is no more than this share of the part's volume
 /// above it
-const SUPPORT_SLACK: f64 = 0.01;
+pub(super) const SUPPORT_SLACK: f64 = 0.01;
 /// Loads run along the layers as well as the best ones do within this many degrees
 const ANGLE_SLACK: f64 = 5.0;
 /// Parts that all fall over do so equally soon within this many degrees
@@ -162,13 +162,10 @@ impl PrintDirections {
         let mut found = Vec::with_capacity(self.ways.len());
         for way in std::iter::once(self.present()).chain(others) {
             match contact(way) {
-                Some(area) if (0.0..=REACH * REACH).contains(&area) => {
-                    found.push(PrintDirection {
-                        contact: area,
-                        ..way.clone()
-                    });
-                }
-                Some(_) => return Err(InspectErrorKind::BadNumber.into()),
+                Some(area) => found.push(PrintDirection {
+                    contact: good_contact(area)?,
+                    ..way.clone()
+                }),
                 None if way.is_present => return Err(InspectErrorKind::NotFound.into()),
                 None => {}
             }
@@ -204,6 +201,15 @@ impl PrintDirections {
             rules,
             volume,
         }
+    }
+}
+
+/// A contact in mm² that a caller measured
+pub(super) fn good_contact(area: f64) -> Result<f64, InspectError> {
+    if (0.0..=REACH * REACH).contains(&area) {
+        Ok(area)
+    } else {
+        Err(InspectErrorKind::BadNumber.into())
     }
 }
 

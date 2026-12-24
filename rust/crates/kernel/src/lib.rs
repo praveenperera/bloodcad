@@ -195,9 +195,9 @@ pub use primitive::{
     BoxPosition, RingOptions, RoundOptions, block, cone, cylinder, ellipsoid, sphere, torus,
 };
 pub use printing::{
-    AirStart, BedFit, DirectionGain, DirectionRules, DirectionStep, DirectionTest, Growth,
-    HeldPoint, LayerHeight, ON_BED, OverhangAngle, OverhangHold, OverhangPlace, PrintDirection,
-    PrintDirections, PrintGoal, PrintRoom, SMALL_OVERHANG,
+    AirStart, BedFit, BetterDirection, DirectionGain, DirectionRules, DirectionStep, DirectionTest,
+    Growth, HeldPoint, LayerHeight, ON_BED, OverhangAngle, OverhangHold, OverhangPlace,
+    PrintDirection, PrintDirections, PrintGoal, PrintRoom, SMALL_OVERHANG,
 };
 pub use profile::Profile;
 pub use repair::{

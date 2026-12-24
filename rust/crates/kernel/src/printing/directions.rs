@@ -1,15 +1,16 @@
 //! Which way up a part prints best
 
+mod better;
 mod choice;
 mod sides;
 mod steadiness;
 mod words;
 
-use super::grid::{Facing, SupportGrid};
+use super::grid::{Facing, SUPPORT_CELLS, SupportGrid};
 use super::{AirStart, BedFit, LayerHeight, OverhangAngle, OverhangPlace, PrintRoom};
 use crate::affine::Affine;
 use crate::bounds::Bounds;
-use crate::budget::{Watched, step};
+use crate::budget::{Limit, Watched, step};
 use crate::inspect_error::{InspectError, InspectErrorKind::BadNumber};
 use crate::plane::Direction;
 use crate::solid::Solid;
@@ -20,6 +21,7 @@ use crate::vector::{ORIGIN, V3, v3};
 
 use steadiness::{Standing, Steadiness};
 
+pub use better::BetterDirection;
 pub use choice::{DirectionGain, DirectionStep, DirectionTest, PrintDirections};
 
 /// Something to compare directions by, among those that fit the printer and stand
@@ -155,10 +157,7 @@ pub struct PrintDirection {
 impl PrintDirection {
     /// Whether the part fits the printer this way
     pub fn fits(&self) -> bool {
-        match self.fit {
-            BedFit::Fits | BedFit::FitsTurned { .. } => true,
-            BedFit::TooWide | BedFit::TooTall { .. } => false,
-        }
+        self.fit.fits()
     }
 
     /// How far `lay` turns the part around the vertical axis because it does not fit the bed
@@ -176,7 +175,8 @@ impl PrintDirection {
     }
 
     fn stands(&self, least_lean: f64) -> bool {
-        self.margin > 0.0 && self.lean >= least_lean
+        let (margin, lean) = (self.margin, self.lean);
+        Steadiness { margin, lean }.stands(least_lean)
     }
 }
 
@@ -229,35 +229,83 @@ impl Solid {
         &self,
         rules: &DirectionRules,
     ) -> Result<PrintDirections, InspectError> {
-        rules.check()?;
-        // a turn around a far origin could take the solid out of reach
-        let home = Affine::shift(ORIGIN - self.bounds().center());
-        let near = self.moved(home)?;
-        let bodies: Vec<Standing> = near.bodies()?.into_iter().map(Standing::of).collect();
-        let laid = map_all(&near.upward_choices()?, |&up| {
-            near.lying_with(up, &bodies, rules)
+        let parts = Laying::new(self, rules)?;
+        let all = parts.near.upward_choices()?;
+        let measured = map_all(&all, |&up| {
+            let (laid, there) = parts.laid(up)?;
+            parts.measured(&laid, &there, SUPPORT_CELLS, f64::INFINITY)
         })?;
-        let mut found: Vec<PrintDirection> = laid.into_iter().collect::<Result<_, _>>()?;
-        for (i, way) in found.iter_mut().enumerate() {
-            way.lay = home.then(way.lay);
-            way.is_present = i == 0;
+        let mut found: Vec<PrintDirection> = Vec::with_capacity(all.len());
+        for way in measured {
+            found.extend(way?);
         }
-        Ok(PrintDirections::ranked(found, rules.clone(), near.volume()))
+        found[0].is_present = true;
+        let volume = parts.near.volume();
+        Ok(PrintDirections::ranked(found, rules.clone(), volume))
+    }
+}
+
+/// A solid that is laid on the bed in one way after another
+struct Laying<'a> {
+    /// Takes the solid to the origin
+    home: Affine,
+    /// The solid around the origin
+    near: Solid,
+    bodies: Vec<Standing>,
+    rules: &'a DirectionRules,
+}
+
+/// One way to lay a solid, with what a single look at each of its points tells
+#[derive(Clone, Copy)]
+struct Laid {
+    up: Direction,
+    /// From around the origin to the bed
+    lay: Affine,
+    fit: BedFit,
+    contact: f64,
+    steadiness: Steadiness,
+}
+
+impl Laid {
+    /// Whether it only fits the bed after a turn there
+    fn is_turned(&self) -> bool {
+        matches!(self.fit, BedFit::FitsTurned { .. })
     }
 
-    /// Measures one way to lay a solid that is around the origin
-    fn lying_with(
-        &self,
-        up: Direction,
-        bodies: &[Standing],
-        rules: &DirectionRules,
-    ) -> Result<PrintDirection, InspectError> {
-        // each pass over the whole part asks once, before it begins
-        let pass = || step(self.triangle_count());
+    /// Whether it passes the steps of the choice that come before the goals
+    fn passes(&self, rules: &DirectionRules) -> bool {
+        self.fit.fits()
+            && self.steadiness.stands(rules.least_lean)
+            && self.contact >= rules.least_contact
+    }
+}
+
+impl<'a> Laying<'a> {
+    fn new(s: &Solid, rules: &'a DirectionRules) -> Result<Self, InspectError> {
+        rules.check()?;
+        // a turn around a far origin could take the solid out of reach
+        let home = Affine::shift(ORIGIN - s.bounds().center());
+        let near = s.moved(home)?;
+        let bodies = near.bodies()?.into_iter().map(Standing::of).collect();
+        Ok(Self {
+            home,
+            near,
+            bodies,
+            rules,
+        })
+    }
+
+    /// Asks for each pass over the whole part once, before it begins
+    fn pass(&self) -> Result<(), Limit> {
+        step(self.near.triangle_count())
+    }
+
+    /// Lays the solid down, and gives it as it lies there
+    fn laid(&self, up: Direction) -> Result<(Laid, Solid), InspectError> {
         let mut turn = turned_up(up.vector());
-        let turned = |by: Affine| self.points().map(|&p| by.point(p));
+        let turned = |by: Affine| self.near.points().map(|&p| by.point(p));
         let mut points = turned(turn);
-        let fit = rules.room.fit_of(&points, rules.margin)?;
+        let fit = self.rules.room.fit_of(&points, self.rules.margin)?;
         if let BedFit::FitsTurned { degrees } = fit {
             turn = turn.then(Affine::turn_z(degrees));
             points = turned(turn);
@@ -265,23 +313,53 @@ impl Solid {
         let around = Bounds::of(&points);
         let middle = around.center();
         let lay = turn.then(Affine::shift(v3(-middle.x, -middle.y, -around.low.z)));
-        pass()?;
-        let there = self.moved(lay)?;
-        pass()?;
-        let grid = SupportGrid::at_pace::<Watched>(&there, Facing::Up)?;
-        let hanging = there.hanging(rules.overhang);
-        pass()?;
-        let Steadiness { margin, lean } = Steadiness::of_all(bodies, lay);
-        pass()?;
-        let places = there.places_of(&hanging);
-        Ok(PrintDirection {
+        self.pass()?;
+        let there = self.near.moved(lay)?;
+        self.pass()?;
+        let laid = Laid {
             up,
             lay,
-            is_present: false,
+            fit,
             contact: there.bed_contact(),
+            steadiness: Steadiness::of_all(&self.bodies, lay),
+        };
+        Ok((laid, there))
+    }
+
+    /// Measures the rest of one way, the support with so many cells along the part. `None` when it
+    /// needs more support than `most`, in mm³
+    fn measured(
+        &self,
+        laid: &Laid,
+        there: &Solid,
+        cells: f64,
+        most: f64,
+    ) -> Result<Option<PrintDirection>, InspectError> {
+        let rules = self.rules;
+        self.pass()?;
+        let grid = SupportGrid::at_pace::<Watched>(there, Facing::Up, cells)?;
+        let hanging = there.hanging(rules.overhang);
+        self.pass()?;
+        let support = grid.room_below::<Watched>(&hanging, most)?;
+        if support > most {
+            return Ok(None);
+        }
+        let places = there.places_of(&hanging);
+        let &Laid {
+            up,
+            lay,
+            fit,
+            contact,
+            steadiness: Steadiness { margin, lean },
+        } = laid;
+        Ok(Some(PrintDirection {
+            up,
+            lay: self.home.then(lay),
+            is_present: false,
+            contact,
             overhang: there.area_of(&hanging),
             places,
-            support: grid.room_below::<Watched>(&hanging)?,
+            support,
             starts: there.starts_over::<Watched>(&grid, &hanging, rules.layer)?,
             height: there.bounds().high.z,
             margin,
@@ -292,6 +370,6 @@ impl Solid {
                 .iter()
                 .map(|&load| angle_to_layers(load, up))
                 .reduce(f64::max),
-        })
+        }))
     }
 }
