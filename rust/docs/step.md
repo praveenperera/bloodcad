@@ -114,6 +114,10 @@ fn main() -> bloodcad::Result<()> {
 }
 ```
 
+A whole design goes to a CAD program as `verified.step_assembly()?.write()?`, with every part where it belongs, its name and the colors
+of its filaments. Parts with the same shape and color are in the file once, as copies with a name each. Read back with `StepFile`,
+such copies are one body with several places, under the name of the first. Only a verified design has this call, so the checks come first.
+
 ### What is exact, and what is not
 
 - **Cylinders, cones, balls and rings are exact**, with the radius of the model. A CAD program reads the diameter of a hole, finds its

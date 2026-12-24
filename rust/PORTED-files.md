@@ -58,6 +58,8 @@ That is `RoundFaces::Facets`, which writes every curved surface as flat facets, 
 
 - **An assembly is a `StepGroup`**, a tree of parts and groups. `AssemblyNode` of Blood is not ported yet. Where it comes, a node
   with a shape and children becomes a group with both, as `an_assembly_keeps_its_groups_and_leaves_out_empty_ones` shows
+- **A verified design gives its parts as a `StepAssembly`**, with their places and colors. Blood has no such call. Copies of one shape are
+  found by their points and triangles, and each keeps its name in the file
 - **A group with nothing but one part that stays in its place is written as that part**, also at the top of an assembly. Blood does
   this for lists of parts only
 - **Where a body touches itself along an edge**, the face across is the one that the solid knows. Blood takes the last of the two

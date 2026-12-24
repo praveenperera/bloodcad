@@ -128,7 +128,8 @@ impl StepAssembly {
         })
     }
 
-    /// Adds a part that stays where it is
+    /// Adds a part that stays where it is. The same [`Painted`] under several names is in the file
+    /// once, as copies with a name each
     pub fn with(self, name: &str, part: impl Into<Painted>) -> Result<Self> {
         self.with_copies(name, part, [Move::NONE])
     }
