@@ -54,3 +54,6 @@ pub fn point_in_file(p: V3) -> V3 {
 
 #[cfg(kani)]
 mod proofs;
+
+#[cfg(test)]
+mod tests;
