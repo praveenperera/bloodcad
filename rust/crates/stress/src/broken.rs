@@ -1,8 +1,8 @@
 //! Parts whose triangles were damaged in a known way, and what a repair makes of them
 
 use bloodcad_kernel::{
-    Affine, BoxPosition, Mesh, Plane, PlaneName, RepairErrorKind, RepairOptions, ShapeError, Solid,
-    V3, block, v3,
+    Affine, BoxPosition, Mesh, Plane, PlaneName, RepairErrorKind, RepairOptions, RingOptions,
+    ShapeError, Solid, V3, block, sphere, v3,
 };
 
 use crate::dice::Dice;
@@ -26,11 +26,13 @@ pub enum Damage {
     Heaped,
     /// Triangles below a height are missing or turned over, and the part is cut there
     Sawn,
+    /// Some triangles around a hollow are turned over, and the whole file can be inside out
+    Hollow,
 }
 
 impl Damage {
     /// Every kind
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Cracked,
         Self::Split,
         Self::Holed,
@@ -38,6 +40,7 @@ impl Damage {
         Self::Walled,
         Self::Heaped,
         Self::Sawn,
+        Self::Hollow,
     ];
 
     /// The name on the command line
@@ -50,6 +53,7 @@ impl Damage {
             Self::Walled => "walled",
             Self::Heaped => "heaped",
             Self::Sawn => "sawn",
+            Self::Hollow => "hollow",
         }
     }
 }
@@ -67,7 +71,8 @@ pub struct BrokenPart {
     /// What was there before, or what a cut or union of sound solids gives
     pub whole: Solid,
     /// Whether the triangles look the same as those of another part. One of two bodies is inside out,
-    /// and a surface lies in it that could be its cavity
+    /// and a surface lies in it that could be its cavity, or most triangles around a hollow say that it
+    /// is a body
     pub is_ambiguous: bool,
 }
 
@@ -199,6 +204,47 @@ impl BrokenPart {
                         places.push(if d.one_in(5) { turned(t) } else { t });
                     }
                 }
+                Mesh::from_places(&places)?
+            }
+            Damage::Hollow => {
+                options = undoubted;
+                let at = part.bounds().center() + d.shift(3.0);
+                let size = d.between(0.5, 4.0);
+                let core = if d.one_in(2) {
+                    block(v3(size, size, size), BoxPosition::Center(at))?
+                } else {
+                    let round = RingOptions {
+                        at,
+                        ..RingOptions::default()
+                    };
+                    sphere(size, round)?
+                };
+                let hollow = part.cut(&core)?;
+                let is_lining = |t: &[V3; 3]| {
+                    core.places()
+                        .any(|c| c.contains(&t[0]) && c.contains(&t[1]) && c.contains(&t[2]))
+                };
+                let share = d.between(0.0, 1.0);
+                let area = |[a, b, c]: [V3; 3]| (b - a).cross(c - a).len();
+                let (mut lining, mut over) = (0.0, 0.0);
+                let is_inside_out = d.one_in(2);
+                for t in hollow.places() {
+                    let mut is_turned = false;
+                    if is_lining(&t) {
+                        lining += area(t);
+                        is_turned = d.between(0.0, 1.0) < share;
+                        if is_turned {
+                            over += area(t);
+                        }
+                    }
+                    places.push(if is_turned == is_inside_out {
+                        t
+                    } else {
+                        turned(t)
+                    });
+                }
+                is_ambiguous = over >= 0.75 * lining && holds_some(&part, &core);
+                whole = Some(hollow);
                 Mesh::from_places(&places)?
             }
         };
