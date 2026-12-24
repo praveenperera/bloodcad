@@ -13,6 +13,7 @@ use bloodcad_lang::{InputInfo, hint_of, place_text, without_noise};
 use crate::model::{
     Build, Compared, EdgeBuild, Files, FilesThere, Judged, Misnamed, StepWritten, Written,
 };
+use crate::printer::Chosen;
 use crate::{Answer, End};
 
 /// One JSON object on a line of its own
@@ -57,6 +58,7 @@ pub enum Command {
 /// A model with everything that came of it
 pub struct Shown<'a> {
     pub source: &'a Source,
+    pub printer: &'a Chosen,
     pub build: &'a Build,
     pub edges: &'a [EdgeBuild],
     pub written: Option<&'a Written>,
@@ -74,6 +76,7 @@ impl Shown<'_> {
 
     fn text(&self) -> String {
         let mut out = String::new();
+        let _ = writeln!(out, "{}", self.printer.text());
         self.build_text(&mut out, self.build);
         for edge in self.edges {
             if edge.build.is_good() {
@@ -176,7 +179,7 @@ impl Shown<'_> {
             Judged::Stopped(fault) => fault_text(out, fault),
             Judged::Misnamed(own) => {
                 parts_text(out, &own.design);
-                let _ = writeln!(out, "{}", own.report);
+                report_text(out, &own.report);
                 open_text(out, &own.report);
                 for (message, hint) in misnamed(own) {
                     let code = Code::UnknownException.text();
@@ -186,12 +189,12 @@ impl Shown<'_> {
             Judged::Verified(verified) => {
                 parts_text(out, verified.design());
                 pieces_text(out, verified.design(), &verified.pieces());
-                let _ = writeln!(out, "{}", verified.report());
+                report_text(out, verified.report());
             }
             Judged::Refused(refused) => {
                 parts_text(out, &refused.design);
                 pieces_text(out, &refused.design, &refused.pieces());
-                let _ = writeln!(out, "{}", refused.report);
+                report_text(out, &refused.report);
                 open_text(out, &refused.report);
             }
         }
@@ -211,6 +214,7 @@ impl Shown<'_> {
             ("ok", Json::Bool(self.is_good)),
             ("file", self.source.name().into()),
             ("about", checked.about.as_str().into()),
+            ("printer", self.printer.json()),
             (
                 "inputs",
                 Json::List(checked.inputs.iter().map(input_json).collect()),
@@ -421,7 +425,7 @@ fn paths_json(files: &[PathBuf]) -> Json {
     Json::List(files.collect())
 }
 
-fn counted(count: usize, one: &'static str, more: &'static str) -> &'static str {
+pub fn counted(count: usize, one: &'static str, more: &'static str) -> &'static str {
     if count == 1 { one } else { more }
 }
 
@@ -496,6 +500,11 @@ fn misnamed(own: &Misnamed) -> impl Iterator<Item = (String, String)> {
             hint,
         )
     })
+}
+
+/// Every answer, and how many there are of each kind
+fn report_text(out: &mut String, report: &Report) {
+    let _ = writeln!(out, "{report}\n{}", report.tally());
 }
 
 /// What to do about each answer that keeps a design from being printed
@@ -632,6 +641,7 @@ fn report_json(report: &Report) -> Json {
         Json::Object(vec![
             ("id", own.id().into()),
             ("verdict", own.verdict.as_str().into()),
+            ("is_warning", Json::Bool(own.is_warning)),
             (
                 "excepted",
                 Json::Bool(own.verdict != Verdict::Holds && report.exceptions.contains(&own.id())),
@@ -658,14 +668,26 @@ fn report_json(report: &Report) -> Json {
             ("text", note.text.as_str().into()),
         ])
     });
+    let tally = report.tally();
+    let counts = [
+        ("holds", tally.holds),
+        ("warnings", tally.warnings),
+        ("excepted", tally.excepted),
+        ("open", tally.open),
+    ];
     Json::Object(vec![
         ("answers", Json::List(answers.collect())),
+        (
+            "counts",
+            Json::Object(counts.map(|(name, count)| (name, count.into())).into()),
+        ),
         ("notes", Json::List(notes.collect())),
         ("digest", report.digest.to_string().into()),
     ])
 }
 
-fn input_json(input: &InputInfo) -> Json {
+/// An input for a program that reads it
+pub fn input_json(input: &InputInfo) -> Json {
     let texts = |all: &[String]| Json::List(all.iter().map(|own| own.as_str().into()).collect());
     let range = |(low, high): &(String, String)| texts(&[low.clone(), high.clone()]);
     Json::Object(vec![

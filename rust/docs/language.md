@@ -4,6 +4,7 @@ A part is one text file that ends in `.bcad`. It declares its sizes, builds soli
 Everything is checked before anything runs, and nothing is compiled.
 
 ```sh
+bloodcad list models/starter.bcad                                    # its sizes, with defaults, ranges and what they are for
 bloodcad check models/starter.bcad width=80mm                       # check, build, and look at what it has to hold
 bloodcad check models/starter.bcad --ends                           # also with each size at both ends of its range
 bloodcad export models/starter.bcad width=80mm --out out/starter    # the same, then write the files
@@ -14,9 +15,18 @@ bloodcad listing motor.step                                         # what is in
 bloodcad fmt models/starter.bcad                                    # format in place
 ```
 
-`check` and `export` take `--printer FILE` for the profile of a measured printer. A requirement that does not hold keeps files from being
-written: change the model. Where the report says `not_supported`, nothing can tell yet, and `--except ID` goes on without that answer, as in
-`--except clearance:lid+box`. An ID that no requirement has is an error. All commands take `--json`. The exit code is 0 if all is well, 1 if the model is
+`printer.json` beside the model is the profile of a measured printer and is used by itself. `--printer FILE` names another one, which wins. The
+first line of the answer names the printer in use, as does `printer` in the JSON: `chosen` is `by_caller`, `beside_model` or `defaults`, beside
+`file` and `name`. A profile that is there and cannot be read is an error, so a part never comes out for the defaults in silence.
+
+`list --json` has `ok`, `file`, `about`, `inputs` and `problems`. Each input has `name`, `doc`, `type`, `default`, `range` with both ends or
+`null`, and `choices`. `inputs` of `check --json` is the same list.
+
+In `report` of the JSON each answer that holds and should be looked at has `is_warning`, and `counts` says how many answers there are of each kind:
+`holds`, `warnings`, `excepted` and `open`. Each answer counts once.
+
+A requirement that does not hold keeps files from being written: change the model. Where the report says `not_supported`, nothing can tell yet,
+and `--except ID` goes on without that answer, as in `--except clearance:lid+box`. An ID that no requirement has is an error. All commands take `--json`. The exit code is 0 if all is well, 1 if the model is
 refused, and 2 if an argument is wrong or a file cannot be read or written.
 
 Both name every part with its size, place and volume, and for a split part each piece and pin with its size and plate, the way it prints. In the JSON

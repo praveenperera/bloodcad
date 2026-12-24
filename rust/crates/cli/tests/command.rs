@@ -1,8 +1,12 @@
 //! The command as a caller meets it: exit codes, words and files
 
+#[path = "shared/folder.rs"]
+mod folder;
+
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+
+use folder::{Folder, assert_has};
 
 const BLOCK: &str = r#"//! A block
 
@@ -41,53 +45,11 @@ fn build() -> Result<Design> {
 }
 "#;
 
-/// A folder of its own that goes away with the test
-struct Folder(PathBuf);
-
-impl Folder {
-    fn new(name: &str, files: &[(&str, &str)]) -> Self {
-        let path = std::env::temp_dir().join(format!("bloodcad-{name}-{}", std::process::id()));
-        fs::create_dir_all(&path).expect("a folder");
-        for (name, text) in files {
-            fs::write(path.join(name), text).expect("a file");
-        }
-        Self(path)
-    }
-
-    fn run(&self, arguments: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_bloodcad"))
-            .args(arguments)
-            .current_dir(&self.0)
-            .output()
-            .expect("the command runs")
-    }
-
-    /// The exit code and what it prints
-    fn told(&self, arguments: &[&str]) -> (i32, String) {
-        let output = self.run(arguments);
-        assert!(output.stderr.is_empty(), "{output:?}");
-        let text = String::from_utf8(output.stdout).expect("text");
-        (output.status.code().expect("an exit code"), text)
-    }
-}
-
-impl Drop for Folder {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
 /// The text of a field in one line of JSON
 fn field<'a>(json: &'a str, name: &str) -> &'a str {
     let start = json.find(&format!("\"{name}\":")).expect("the field") + name.len() + 3;
     let rest = &json[start..];
     &rest[..rest.find([',', '}']).expect("its end")]
-}
-
-fn assert_has(text: &str, parts: &[&str]) {
-    for part in parts {
-        assert!(text.contains(part), "no {part:?} in\n{text}");
-    }
 }
 
 #[test]

@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use bloodcad::{
-    Budget, Design, Exceptions, Export, Fault, FaultCode, FilesIn, Printer, Refused, Report,
-    Verified, WrittenStep,
+    Budget, Design, Exceptions, Export, Fault, FaultCode, FilesIn, Refused, Report, Verified,
+    WrittenStep,
 };
 use bloodcad_lang::diagnostic::Code;
 use bloodcad_lang::nearest::nearest;
@@ -15,6 +15,7 @@ use bloodcad_lang::{FileName, InputInfo, Job, Limits, Outcome, hint_of, run};
 
 use crate::args::{CheckArgs, ExportArgs, ModelArgs};
 use crate::file::{put, read};
+use crate::printer::Chosen;
 use crate::show::{Command, Shown, failure};
 use crate::{Answer, End};
 
@@ -224,6 +225,19 @@ impl Files {
     }
 }
 
+/// Reads the text of a model
+pub fn read_model(path: &Path, json: bool) -> Result<Source, Answer> {
+    let name = path.display().to_string();
+    let refuse = |message: String| {
+        let hint = "name a model that ends in .bcad";
+        failure(Code::MissingFile, &message, hint, json)
+    };
+    let bytes = read(path).map_err(|error| refuse(format!("{name} cannot be read: {error}")))?;
+    let text =
+        String::from_utf8(bytes).map_err(|_| refuse(format!("{name} is no text in UTF-8")))?;
+    Ok(Source::new(name, text))
+}
+
 /// A model with all that its builds need
 struct Session {
     source: Source,
@@ -233,45 +247,21 @@ struct Session {
     folder: PathBuf,
     /// Where its files go
     out: PathBuf,
-    printer: Printer,
+    printer: Chosen,
     exceptions: Vec<String>,
     sizes: Vec<(String, String)>,
 }
 
 impl Session {
     fn open(args: &ModelArgs) -> Result<Self, Answer> {
-        let name = args.file.display().to_string();
-        let refuse =
-            |code: Code, message: String, hint: &str| failure(code, &message, hint, args.json);
-        let bytes = read(&args.file).map_err(|error| {
-            refuse(
-                Code::MissingFile,
-                format!("{name} cannot be read: {error}"),
-                "name a model that ends in .bcad",
-            )
-        })?;
-        let text = String::from_utf8(bytes).map_err(|_| {
-            refuse(
-                Code::MissingFile,
-                format!("{name} is no text in UTF-8"),
-                "name a model that ends in .bcad",
-            )
-        })?;
-        let printer = match &args.printer {
-            None => Printer::unmeasured(),
-            Some(path) => profile(path).map_err(|message| {
-                refuse(
-                    Code::BadProfile,
-                    message,
-                    "name the JSON file of a printer, or leave out --printer",
-                )
-            })?,
-        };
+        let source = read_model(&args.file, args.json)?;
+        let folder = args.file.parent().unwrap_or(Path::new("")).to_path_buf();
+        let printer = Chosen::new(args.printer.as_deref(), &folder, args.json)?;
         let stem = args.file.file_stem().unwrap_or_default();
         Ok(Self {
-            source: Source::new(name, text),
+            source,
             name: design_name(&stem.to_string_lossy()),
-            folder: args.file.parent().unwrap_or(Path::new("")).to_path_buf(),
+            folder,
             out: args
                 .out
                 .clone()
@@ -291,7 +281,7 @@ impl Session {
         let mut outcome = run(&Job {
             source: &self.source,
             sizes,
-            printer: self.printer.clone(),
+            printer: self.printer.printer.clone(),
             limits,
             read: &read,
         });
@@ -373,13 +363,6 @@ fn design_name(stem: &str) -> String {
     }
 }
 
-fn profile(path: &Path) -> Result<Printer, String> {
-    let name = path.display();
-    let bytes = read(path).map_err(|error| format!("{name} cannot be read: {error}"))?;
-    let text = String::from_utf8(bytes).map_err(|_| format!("{name} is no text in UTF-8"))?;
-    Printer::parse(&text).map_err(|fault| format!("{name}: {}: {}", fault.subject, fault.reason))
-}
-
 pub fn check(args: &CheckArgs) -> Answer {
     let session = match Session::open(&args.model) {
         Ok(session) => session,
@@ -394,6 +377,7 @@ pub fn check(args: &CheckArgs) -> Answer {
     let is_good = build.is_good() && edges.iter().all(|edge| edge.build.is_good());
     Shown {
         source: &session.source,
+        printer: &session.printer,
         build: &build,
         edges: &edges,
         written: None,
@@ -431,6 +415,7 @@ pub fn export(args: &ExportArgs) -> Answer {
     let there = (!is_good).then(|| (folder.as_path(), build.files_in(&folder)));
     Shown {
         source: &session.source,
+        printer: &session.printer,
         build: &build,
         edges: &[],
         written: written.as_ref(),
