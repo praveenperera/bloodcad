@@ -206,19 +206,33 @@ impl Checker<'_> {
                 })
             }
             _ => {
+                let sign = self.slice(sign);
+                if a.ty == b.ty {
+                    let message = format!("`{sign}` does not work on {}", article(&a.ty));
+                    let problem = Diagnostic::new(ErrorCode::TypeMismatch, span, message).mismatch(
+                        "numbers, quantities, texts or plain cases",
+                        a.ty.to_string(),
+                    );
+                    let is_same = self
+                        .registry
+                        .named("is_same")
+                        .filter_map(|own| own.parameters.first())
+                        .any(|first| first.ty == a.ty);
+                    let hint = match &a.ty {
+                        _ if is_same => "write `a.is_same(b)`",
+                        Type::Geometry(_) => "compare sizes of them, such as a volume or a place",
+                        _ => "look at its cases or its parts with `match`",
+                    };
+                    return Err(self.tell(problem.hint(hint)));
+                }
                 let message = format!(
-                    "`{}` cannot compare {} and {}",
-                    self.slice(sign),
+                    "`{sign}` cannot compare {} and {}",
                     article(&a.ty),
                     article(&b.ty)
                 );
                 let problem = Diagnostic::new(ErrorCode::TypeMismatch, span, message)
                     .mismatch(a.ty.to_string(), b.ty.to_string());
-                let hint = if a.ty == b.ty {
-                    "look at its cases or its parts with `match`"
-                } else {
-                    "both sides need the same type"
-                };
+                let hint = "both sides need the same type";
                 return Err(self.tell(problem.hint(hint)));
             }
         };

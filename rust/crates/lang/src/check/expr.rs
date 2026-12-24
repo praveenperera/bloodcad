@@ -683,6 +683,8 @@ impl Checker<'_> {
                 "angles need no pi: write `180deg`, or `angle.radians()` for a plain number"
                     .to_string()
             }
+            "up" | "Up" | "UP" => "write `Z`".to_string(),
+            "down" | "Down" | "DOWN" => "write `-Z`".to_string(),
             "null" | "nil" | "none" | "undefined" => "write `None`".to_string(),
             "True" | "False" => format!("write `{}`", own.to_lowercase()),
             "self" | "this" => "name the value as a parameter".to_string(),

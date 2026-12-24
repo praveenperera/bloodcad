@@ -1082,10 +1082,17 @@ impl Checker<'_> {
                             let problem = Diagnostic::new(
                                 ErrorCode::UnknownArgument,
                                 argument.value.span,
-                                format!(
-                                    "`{function}` takes {} values, and this is one more",
-                                    parameters.len()
-                                ),
+                                match (parameters.len(), &receiver) {
+                                    (1, Some(_)) => format!(
+                                        "`{function}` takes nothing besides the value before the dot"
+                                    ),
+                                    (1, None) => format!(
+                                        "`{function}` takes one value, and this is one more"
+                                    ),
+                                    (count, _) => format!(
+                                        "`{function}` takes {count} values, and this is one more"
+                                    ),
+                                },
                             );
                             let names = parameters
                                 .iter()

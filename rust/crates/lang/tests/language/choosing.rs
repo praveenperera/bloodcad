@@ -1,5 +1,6 @@
 //! How a model points at faces, edges and corners, and what it hears when they are not there
 
+use bloodcad_lang::diagnostic::Severity;
 use bloodcad_lang::source::Source;
 use bloodcad_lang::{calls, check_only};
 
@@ -341,6 +342,119 @@ dbg(part.faces(same)?.len())";
         printed(&with_plate(lines)),
         ["part.faces(ring)?.len() = 7", "part.faces(same)?.len() = 1"]
     );
+}
+
+#[test]
+fn a_choice_in_the_wrong_form_says_what_to_write() {
+    for (line, found, hint) in [
+        (
+            "part.find_faces(\"post\")",
+            "Text",
+            "`faces().named(\"post\")`",
+        ),
+        (
+            "part.find_faces(\"post\".end())",
+            "FaceName",
+            "`faces().named(\"post\")`",
+        ),
+        (
+            "part.find_edges(faces().flat())",
+            "FaceFinder",
+            "`edges().beside(faces().flat())`",
+        ),
+        (
+            "part.faces(edges().round())",
+            "EdgeFinder",
+            "`solid.find_edges(..)?`",
+        ),
+        (
+            "part.find_face(.Largest)",
+            "Order",
+            "`solid.first_face(faces(), .Largest)?`",
+        ),
+        (
+            "part.find_edge(.Largest)",
+            "Order",
+            "`solid.first_edge(edges(), .Largest)?`",
+        ),
+        (
+            "part.edges_of(faces().round())",
+            "FaceFinder",
+            "`solid.find_face(faces().facing(Z))?`",
+        ),
+        (
+            "part.edges_of(\"post\".end())",
+            "FaceName",
+            "`solid.named_face(\"post\".end())?`",
+        ),
+        (
+            "part.faces_of(edges().round())",
+            "EdgeFinder",
+            "`solid.find_edge(edges().closed())?`",
+        ),
+        (
+            "part.with_faces_named(\"a\", faces().flat())",
+            "FaceFinder",
+            "`solid.find_faces(faces().flat())?`",
+        ),
+        (
+            "part.with_faces_named(\"a\", feature(\"b\"))",
+            "FaceName",
+            "`solid.named_faces(\"post\")?`",
+        ),
+        (
+            "part.with_faces_named(\"a\", part.faces()?)",
+            "List<Face>",
+            "`solid.find_faces(faces().among(list))?`",
+        ),
+        ("faces().facing((0, 0, 1))", "(Int, Int, Int)", "`-Z`"),
+        (
+            "faces().facing((0mm, 0mm, 1mm))",
+            "Point3",
+            "`direction(toward: (1mm, 0mm, 1mm))?`",
+        ),
+        ("faces().facing(up)", "", "`Z`"),
+        (
+            "part.find_face(faces())? == part.find_face(faces())?",
+            "Face",
+            "`a.is_same(b)`",
+        ),
+        ("part == part", "Solid", "compare sizes"),
+        (
+            "part.named_surface(\"post\")? == .Free",
+            "Surface",
+            "`match`",
+        ),
+        ("edges().round(3mm)", "one more value", "leave it out"),
+        (
+            "match part.named_surface(\"post\")? { .Flat(plane) => plane }",
+            "none for .Cylinder",
+            "`_ => ..` for the others",
+        ),
+    ] {
+        let source = Source::new("example.bcad", around(&with_plate(&format!("dbg({line})"))));
+        let problems = check_only(&source).problems;
+        let [problem] = &problems[..] else {
+            panic!("one error for `{line}`: {problems:#?}");
+        };
+        let told = problem.found.clone().unwrap_or_default();
+        assert!(told.starts_with(found), "{line}: found {told}");
+        let told = problem.hint.clone().unwrap_or_default();
+        assert!(told.contains(hint), "{line}: {told}");
+        // what stands in backticks for a whole step is right by itself
+        for code in told.split('`').skip(1).step_by(2) {
+            if !code.contains('(') || code.contains("..") || code.contains("a.") {
+                continue;
+            }
+            let code = code
+                .replace("solid.", "part.")
+                .replace("list", "part.faces()?");
+            let source = Source::new("example.bcad", around(&with_plate(&format!("dbg({code})"))));
+            let mut problems = check_only(&source).problems;
+            problems.retain(|own| own.severity == Severity::Error);
+            assert!(problems.is_empty(), "`{code}`: {problems:#?}");
+        }
+    }
 }
 
 #[test]

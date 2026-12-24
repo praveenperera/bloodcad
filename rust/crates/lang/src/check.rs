@@ -1250,6 +1250,10 @@ impl Checker<'_> {
                     call(".or(..)")
                 )),
             ),
+            (_, _) if choice_hint(found, expected).is_some() => (
+                ErrorCode::TypeMismatch,
+                choice_hint(found, expected).map(String::from),
+            ),
             (Type::Quantity(_), Type::Whole) if *found == Type::NUMBER => (
                 ErrorCode::TypeMismatch,
                 Some(format!("{}, or `.floor()` or `.ceil()`", call(".round()"))),
@@ -1278,6 +1282,46 @@ impl Checker<'_> {
         problem.hint = hint;
         self.tell(problem)
     }
+}
+
+/// What to write where a direction, or something that picks faces and edges, has the wrong form
+fn choice_hint(found: &Type, expected: &Type) -> Option<&'static str> {
+    if let Type::Option(inner) = expected {
+        return choice_hint(found, inner);
+    }
+    let Type::Geometry(expected) = expected else {
+        return None;
+    };
+    use KindId::{Edge, EdgeFinder, Edges, Face, FaceFinder, FaceName, Faces, Order};
+    let of = |kind: KindId| *found == Type::Geometry(kind);
+    let listed = |kind: KindId| *found == Type::Geometry(kind).list();
+    Some(match *expected {
+        KindId::Direction if matches!(found, Type::Tuple(_) | Type::Point3) => {
+            "write `X`, `-Z`, or `direction(toward: (1mm, 0mm, 1mm))?`"
+        }
+        FaceFinder if *found == Type::Text || of(FaceName) => {
+            "a description starts with `faces()`: write `faces().named(\"post\")`"
+        }
+        FaceFinder if of(Order) => "write `solid.first_face(faces(), .Largest)?`",
+        EdgeFinder if of(Order) => "write `solid.first_edge(edges(), .Largest)?`",
+        EdgeFinder if of(FaceFinder) => {
+            "write `edges().beside(faces().flat())` for the edges of such faces"
+        }
+        FaceFinder if of(EdgeFinder) => "write `solid.find_edges(..)?` or `solid.edges(..)?`",
+        Face if of(FaceFinder) => "find it first, with `solid.find_face(faces().facing(Z))?`",
+        Face if of(FaceName) || *found == Type::Text => {
+            "find it first, with `solid.named_face(\"post\".end())?`"
+        }
+        Edge if of(EdgeFinder) => "find it first, with `solid.find_edge(edges().closed())?`",
+        Faces if of(FaceFinder) => "find them first, with `solid.find_faces(faces().flat())?`",
+        Faces if of(FaceName) || *found == Type::Text => {
+            "find them first, with `solid.named_faces(\"post\")?`"
+        }
+        Faces if listed(Face) => "write `solid.find_faces(faces().among(list))?`",
+        Edges if of(EdgeFinder) => "find them first, with `solid.find_edges(edges().convex())?`",
+        Edges if listed(Edge) => "write `solid.find_edges(edges().among(list))?`",
+        _ => return None,
+    })
 }
 
 /// `a Length` or `an Angle`

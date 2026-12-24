@@ -568,6 +568,11 @@ impl Checker<'_> {
             .map(|one| format!("`{one} => ..`"))
             .collect::<Vec<_>>()
             .join(", ");
+        let arms_to_add = if shown.len() > MOST_ARMS_SHOWN {
+            "an arm for each that matters here, and `_ => ..` for the others".to_string()
+        } else {
+            arms_to_add
+        };
         let problem = Diagnostic::new(
             ErrorCode::MissingArm,
             value,
@@ -588,6 +593,9 @@ impl Checker<'_> {
         );
     }
 }
+
+/// With more missing arms than this, an arm for the rest is what a model wants
+const MOST_ARMS_SHOWN: usize = 3;
 
 /// What the arms before one do to the frame, and what they ask
 struct Look {
