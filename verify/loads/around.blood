@@ -113,18 +113,21 @@ const FIT_OF_WALL: f64 = 1.15
 /// The largest stress that such planes have at their own places, over the stiffness, by `Tensor.whole` and by `Felt.between`
 ///
 /// Unlike a mean, a plane keeps the stress at the side of a bent wall. `is_near` counts near places more, down to nothing at the end of its reach
-@derive(Copy, Eq, std.Show) pub struct Fitted { is_near: bool, reach: f64, whole: f64, between: f64 }
+@derive(Copy, Eq, std.Show) pub struct Fitted { is_near: bool, whole: f64, between: f64 }
 
 /// Both ways to count, since the difference between them is what nobody can blame a solver for. Empty where `Field.means` is
 pub fn Field.fits(s: Field, m: Mesh, c: Case, thinnest: f64) -> Vec<Fitted> {
     if c.inside is .Core { .. } { return [] }
-    let reach = std.f64.min(FIT, FIT_OF_WALL * thinnest)
-    let cubes = s.cubes(m, c, reach / 6.0)
-    if reach < 3.9 * cubes.size { return [] }
-    let out: Vec<Fitted> = [Fitted { is_near: false, reach, whole: 0.0, between: 0.0 }, Fitted { is_near: true, reach, whole: 0.0, between: 0.0 }]
+    let least = std.f64.min(FIT, FIT_OF_WALL * thinnest)
+    // cubes narrower than a slot never join its two sides
+    let cubes = s.cubes(m, c, least / 8.0)
+    if least < 3.9 * cubes.size { return [] }
+    let out: Vec<Fitted> = [Fitted { is_near: false, whole: 0.0, between: 0.0 }, Fitted { is_near: true, whole: 0.0, between: 0.0 }]
     let side = c.up.square_to()
-    for at in s.places(m, cubes, 2) {
-        let ball = cubes.ball(at, reach)
+    for at in s.places(m, cubes, 3) {
+        let all = cubes.ball(at, FIT)
+        let reach = std.f64.min(FIT, FIT_OF_WALL * thickness(all))
+        let ball = [one for one in all if one.1.dot(one.1) <= reach * reach]
         for k in 0..2u64 {
             let .Some(stress) = cubes.plane(ball, if out[k].is_near { reach } else { std.f64.INFINITY }) else { continue }
             out[k].whole = std.f64.max(out[k].whole, stress.whole() / c.stuff.stiffness)
@@ -144,32 +147,64 @@ fn Field.places(s: Field, m: Mesh, cubes: Cubes, step: u64) -> Vec<P> {
     places
 }
 
-/// The cubes of the part within a distance of a place, with the way to each from there
+/// The cubes within a distance of a place that hang together with it, with the way to each from there. The other side of a slot does not
 fn Cubes.ball(c: Cubes, at: P, reach: f64) -> Vec<(u64, P)> {
     let to = at.minus(c.from)
     let (x, y, z) = (c.span(0, to.x - reach, to.x + reach), c.span(1, to.y - reach, to.y + reach), c.span(2, to.z - reach, to.z + reach))
-    let out: Vec<(u64, P)> = []
-    for k in z.0..z.1 { for j in y.0..y.1 { for i in x.0..x.1 {
-        let own = (k * c.wide[1] + j) * c.wide[0] + i
-        if !c.is_in[own] { continue }
-        let d = c.middle(i, j, k).minus(at)
-        if d.dot(d) <= reach * reach { out.push((own, d)) }
+    let (wide, deep, tall) = (x.1 - x.0, y.1 - y.0, z.1 - z.0)
+    let is_open = Vec.filled(wide * deep * tall, false)
+    let (first, least) = (0u64, std.f64.INFINITY)
+    for k in 0..tall { for j in 0..deep { for i in 0..wide {
+        if !c.is_in[((z.0 + k) * c.wide[1] + y.0 + j) * c.wide[0] + x.0 + i] { continue }
+        let d = c.middle(x.0 + i, y.0 + j, z.0 + k).minus(at)
+        if d.dot(d) > reach * reach { continue }
+        let own = (k * deep + j) * wide + i
+        is_open[own] = true
+        if d.dot(d) < least { first = own; least = d.dot(d) }
     } } }
+    let out: Vec<(u64, P)> = []
+    if least == std.f64.INFINITY { return out }
+    let next: Vec<u64> = [first]
+    is_open[first] = false
+    let done = 0u64
+    while done < next.len() {
+        let own = next[done]
+        done += 1
+        let (i, j, k) = (own % wide, own / wide % deep, own / wide / deep)
+        out.push((((z.0 + k) * c.wide[1] + y.0 + j) * c.wide[0] + x.0 + i, c.middle(x.0 + i, y.0 + j, z.0 + k).minus(at)))
+        // a cube at the border has itself for a neighbor, and that is no longer open
+        for step in [if i > 0 { own - 1 } else { own }, if i + 1 < wide { own + 1 } else { own }, if j > 0 { own - wide } else { own }, if j + 1 < deep { own + wide } else { own }, if k > 0 { own - wide * deep } else { own }, if k + 1 < tall { own + wide * deep } else { own }] {
+            if is_open[step] { is_open[step] = false; next.push(step) }
+        }
+    }
     out
 }
 
-/// What the plane of least squares through the stress in some cubes has at the place itself. `fade` is where a cube no longer counts
-fn Cubes.plane(c: Cubes, ball: [(u64, P)], fade: f64) -> Option<Tensor> {
+/// The thickness of a flat wall that has its material spread like these cubes
+fn thickness(ball: [(u64, P)]) -> f64 {
+    if ball.is_empty() { return 0.0 }
+    (12.0 * std.f64.max(spread_of(ball, std.f64.INFINITY).1.mains()[2], 0.0)).sqrt()
+}
+
+/// The middle of some cubes and how they spread around it
+fn spread_of(ball: [(u64, P)], fade: f64) -> (P, Tensor) {
     let (sum, middle) = (0.0f64, p(0.0, 0.0, 0.0))
     for (_, d) in ball { let w = 1.0 - d.dot(d) / (fade * fade); sum += w; middle = middle.plus(d.times(w)) }
-    if !(sum > 0.0) { return .None }
     let middle = middle.times(1.0 / sum)
-    // how the cubes spread around their own middle
     let spread = Tensor {}
     for (_, d) in ball {
         let (w, e) = (1.0 - d.dot(d) / (fade * fade), d.minus(middle))
         spread = spread.plus(Tensor { xx: e.x * e.x, yy: e.y * e.y, zz: e.z * e.z, xy: e.x * e.y, yz: e.y * e.z, zx: e.z * e.x }, w / sum)
     }
+    (middle, spread)
+}
+
+/// What the plane of least squares through the stress in some cubes has at the place itself. `fade` is where a cube no longer counts
+fn Cubes.plane(c: Cubes, ball: [(u64, P)], fade: f64) -> Option<Tensor> {
+    let sum = 0.0f64
+    for (_, d) in ball { sum += 1.0 - d.dot(d) / (fade * fade) }
+    if !(sum > 0.0) { return .None }
+    let (middle, spread) = spread_of(ball, fade)
     let (a, b, d) = (p(spread.xx, spread.xy, spread.zx), p(spread.xy, spread.yy, spread.yz), p(spread.zx, spread.yz, spread.zz))
     let size = a.dot(b.cross(d))
     let even = spread.trace() / 3.0

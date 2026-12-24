@@ -95,7 +95,7 @@ const SURE: Sure = Sure { value: 0.0, off: 0.0 }
 fn wanted(near_edge: f64, away: f64) -> Expected {
     let rings: Vec<Ring> = []
     for (at, x) in [(0.0f64, 9.0f64), (0.25, near_edge), (0.5, near_edge), (1.0, away)] { rings.push(Ring { away: at, along: Sure { value: x, off: 0.0 }, along_push: SURE, across: SURE, across_push: SURE, slide: SURE }) }
-    Expected { digest: "x", points: [1, 2], times: 1.0, way: Sure { value: 2.0, off: 0.02 }, farthest: Sure { value: 2.5, off: 0.0 }, strain: rings.clone(), stress: rings.clone(), core_strain: [], core_stress: [], means: [Ring { away: 1.5, ..rings[0] }], fits: [SureFit { is_near: true, reach: 1.5, whole: Sure { value: 0.02, off: 0.001 }, between: Sure { value: 0.004, off: 0.0 } }] }
+    Expected { digest: "x", points: [1, 2], times: 1.0, way: Sure { value: 2.0, off: 0.02 }, farthest: Sure { value: 2.5, off: 0.0 }, strain: rings.clone(), stress: rings.clone(), core_strain: [], core_stress: [], means: [Ring { away: 1.5, ..rings[0] }], fits: [SureFit { is_near: true, whole: Sure { value: 0.02, off: 0.001 }, between: Sure { value: 0.004, off: 0.0 } }] }
 }
 fn said(verdict: str, way: f64, along: f64) -> Answer fails { Trouble } {
     Answer.parse("$verdict\nmeasure strain\nway $way from ${0.9 * way} to ${1.1 * way}\nalong $along from ${0.9 * along} to ${1.1 * along}\nacross 0 from 0 to 0.0001\n")?
@@ -247,9 +247,9 @@ test "the mean stress around a place at a bent side is the one a formula gives" 
     // the middle of a half ball lies 3/8 of its radius deep, so of 0.005 there stay 0.925 and 0.85
     let means = field.means(m, c, 10.0)
     assert means.len() == 2 && near(means[0].felt.along, 0.005 * 0.925, 0.01) && near(means[1].felt.along, 0.005 * 0.85, 0.01) && means[1].felt.across < 1e-9
-    // a plane finds all of the 0.005 at the side, whichever way it counts, and in a wall of 1.2 mm it reaches 1.38 mm
-    let (fits, thin_fits) = (field.fits(m, c, 10.0), field.fits(m, c, 1.2))
-    assert fits.len() == 2 && fits.all({ fit => fit.reach == 2.0 && near(fit.whole, 0.005, 0.005) && fit.between < 1e-9 }) && near(thin_fits[1].reach, 1.38, 1e-9)
+    // a plane finds all of the 0.005 at the side, whichever way it counts
+    let fits = field.fits(m, c, 10.0)
+    assert fits.len() == 2 && fits.all({ fit => near(fit.whole, 0.005, 0.005) && fit.between < 1e-9 })
     // a wall of 3 mm takes 1.5 mm at most, and one of 1 mm the same half a mm for both
     let (thin, thinner) = (field.means(m, c, 3.0), field.means(m, c, 1.0))
     assert thin.len() == 2 && thin[1].reach == 1.5 && near(thin[1].felt.along, 0.005 * 0.8875, 0.01) && thinner.len() == 1 && near(thinner[0].felt.along, 0.005 * 0.9625, 0.01)
@@ -276,20 +276,32 @@ test "a case becomes a fact about the same places, or none" {
     }
 }
 
-test "the answer to a fact reads as shares of the limit in its direction" {
+fn fact_said(mark: str, shares: str, most: str) -> str {
+    "ok        beam: closed and clean\n$mark    2 carries 7 at 1 2 3\n   uses $shares% of what own takes, most $most at 6.1, 2.9, 17.5. The load moves it 0.44 to 1.2 mm over the years."
+}
+
+test "two answers to a fact become the strains and the verdict of a part without walls" {
     let limits = Limits { along: 0.012, across: 0.006 }
-    let held = answer_of_facts("ok        beam: closed and clean\nFAIL    2 carries 7 at 1 2 3\n   uses 133 to 238.5% of what own takes, most between the layers at 6.1, 2.9, 17.5. The load moves it 0.44 to 1.2 mm over the years.", limits)?
+    let (along, layers, walls) = ("along the layers", "between the layers", "between the lines of the walls")
+    let held = both_answers(fact_said("ok", "50 to 90", along), fact_said("FAIL", "133 to 238.5", layers), limits)?
     assert held is .Fails { .. }
     let numbers = held.numbers() ?? Numbers { measure: .Strain }
-    let (across, way) = (numbers.across ?? Range { value: 0.0, from: 0.0, to: 0.0 }, numbers.way ?? Range { value: 0.0, from: 0.0, to: 0.0 })
-    assert numbers.measure is .Fitted && numbers.along == .None && near(across.from, 0.00798, 1e-9) && near(across.to, 0.00954, 1e-9) && way.from == 0.44 && way.to == 1.2
-    // 1.5 for weak bars is in the higher number, so this one is a clear yes
-    assert answer_of_facts("NOT CLEAR 2 carries 7 at 1 2 3\nuses 58 to 132% of what own takes, most along the layers at 1, 2, 3", limits)? is .Holds { .. }
-    assert answer_of_facts("ok 2 opens 4 on 1 2 3\nuses 66 to 100% of what own takes, most along the layers at 1, 2, 3", limits)? is .Holds { .. }
-    assert answer_of_facts("NOT SUPPORTED 2 carries 7 at 1 2 3\n too thin", limits)? is .Unsupported { .. } && answer_of_facts("FAIL 2 carries 7 at 1 2 3\nuses 90 to 160% of what own takes, most along the layers at 1, 2, 3", limits)? is .Unclear { .. }
-    assert answer_of_facts("ok        beam: closed and clean\nKilled", limits)? is .Broken { .. }
+    let none = Range { value: 0.0, from: 0.0, to: 0.0 }
+    let (own, across, way) = (numbers.along ?? none, numbers.across ?? none, numbers.way ?? none)
+    // 1.5 for weak bars is in the higher number and comes out again
+    assert numbers.measure is .Fitted && near(own.from, 0.006, 1e-9) && near(own.to, 0.0072, 1e-9) && near(across.from, 0.00798, 1e-9) && near(across.to, 0.00954, 1e-9) && way.from == 0.44 && way.to == 1.2
+    assert both_answers(fact_said("NOT CLEAR", "58 to 132", along), fact_said("NOT CLEAR", "58 to 132", along), limits)? is .Holds { .. }
+    assert both_answers(fact_said("NOT CLEAR", "90 to 160", along), fact_said("NOT CLEAR", "90 to 160", along), limits)? is .Unclear { .. }
+    // the lower number is the one of the plastic here
+    assert both_answers(fact_said("NOT CLEAR", "70 to 120", along), fact_said("NOT CLEAR", "70 to 180", layers), limits)?.numbers() is .Some(mixed) && mixed.across == .None
+    // walls decide nothing that the plastic decides, and nothing if they hold
+    assert both_answers(fact_said("FAIL", "114 to 247", along), fact_said("FAIL", "114 to 457", walls), limits)? is .Fails { .. }
+    assert both_answers(fact_said("ok", "30 to 60", along), fact_said("NOT CLEAR", "60 to 120", walls), limits)? is .Holds { .. }
+    assert both_answers(fact_said("ok", "51 to 101", along), fact_said("FAIL", "101 to 201", walls), limits)? is .Unsupported { .. }
+    let without = "NOT SUPPORTED 2 carries 7 at 1 2 3\n too thin"
+    assert both_answers(without, without, limits)? is .Unsupported { .. } && both_answers("Killed", "Killed", limits)? is .Broken { .. }
     // without a number, "ok" is no answer
-    assert (try { let _ = answer_of_facts("ok 2 carries 7 at 1 2 3", limits)?; false } catch { trouble => trouble is .Unreadable { .. } })
+    assert (try { let _ = Said.parse("ok 2 carries 7 at 1 2 3")?; false } catch { trouble => trouble is .Unreadable { .. } })
 }
 
 test "push along the layers counts as pull does, and slide adds to a pull across them" {
@@ -302,4 +314,16 @@ test "push along the layers counts as pull does, and slide adds to a pull across
     // 3 MPa apart and 2 MPa sideways make 4, and the same pushed together 1
     assert near(Felt { across: 3.0, slide: 2.0 }.between(), 4.0, 1e-9) && near(Felt { across_push: 3.0, slide: 2.0 }.between(), 1.0, 1e-9)
     assert Felt { across_push: 3.0 }.between() == 0.0
+}
+
+test "the stress across a slot does not count" {
+    // two walls of 1 mm with 0.25 mm between them, the lower one pulled and the upper one pushed
+    let wide = [40u64, 40, 9]
+    let (stress, is_in): (Vec<Tensor>, Vec<bool>) = ([], [])
+    for k in 0..9u64 { for _ in 0..1600u64 { stress.push(Tensor { xx: if k < 4 { 10.0 } else { -10.0 } }); is_in.push(k != 4) } }
+    let cubes = Cubes { from: p(0.0, 0.0, 0.0), size: 0.25, wide, is_in, stress, before: [], count: [] }
+    let ball = cubes.ball(p(5.0, 5.0, 1.0), 2.0)
+    assert !ball.is_empty() && ball.all({ one => one.0 / 1600 < 4 }) && near(thickness(ball), 1.0, 0.04)
+    assert cubes.plane(ball, 2.0) is .Some(felt) && near(felt.xx, 10.0, 1e-9)
+    assert cubes.ball(p(5.0, 5.0, 1.25), 2.0).all({ one => one.0 / 1600 > 4 })
 }

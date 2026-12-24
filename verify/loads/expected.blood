@@ -9,7 +9,7 @@ pub fn Sure.high(s: Sure) -> f64 { s.value + s.off }
 @derive(Eq, std.Show) pub struct Ring { away: f64, along: Sure, along_push: Sure, across: Sure, across_push: Sure, slide: Sure }
 
 /// A `Fitted` with how much it still changed
-@derive(Copy, Eq, std.Show) pub struct SureFit { is_near: bool, reach: f64, whole: Sure, between: Sure }
+@derive(Copy, Eq, std.Show) pub struct SureFit { is_near: bool, whole: Sure, between: Sure }
 
 /// All that the reference says about a case. It belongs to one file and one text, by their digest
 pub struct Expected {
@@ -51,7 +51,7 @@ fn Expected.from(runs: [Found], c: Case, digest: str) -> Expected fails { Troubl
     // both meshes have the same walls, so the same distances
     let means: Vec<Ring> = [ring(runs[last].means[k].reach, runs[last].means[k].felt.times(times), runs[before].means[k].felt.times(earlier)) for k in 0..runs[last].means.len() if k < runs[before].means.len()]
     let fits: Vec<SureFit> = [SureFit {
-        is_near: runs[last].fits[k].is_near, reach: runs[last].fits[k].reach
+        is_near: runs[last].fits[k].is_near
         whole: change(runs[last].fits[k].whole * times, runs[before].fits[k].whole * earlier), between: change(runs[last].fits[k].between * times, runs[before].fits[k].between * earlier)
     } for k in 0..runs[last].fits.len() if k < runs[before].fits.len()]
     Expected { digest: digest.clone(), points: [r.points for r in runs], times, way: sure[0], farthest: sure[1], strain: skin.0.clone(), stress: skin.1.clone(), core_strain: core.0.clone(), core_stress: core.1.clone(), means, fits }
@@ -82,7 +82,7 @@ pub fn Expected.text(e: Expected) -> str {
     let points: Vec<str> = ["$n" for n in e.points]
     let out = "# from gmsh and CalculiX by `loads.main -- reference`, see docs/strength-check.md\ndigest ${e.digest}\npoints ${std.text.join(points, " ")}\ntimes ${short(e.times)}\nway ${e.way.words()}\nfarthest ${e.farthest.words()}\n"
     for (name, own) in [("strain", e.strain.clone()), ("stress", e.stress.clone()), ("core-strain", e.core_strain.clone()), ("core-stress", e.core_stress.clone()), ("mean", e.means.clone())] { for r in own { out.push("$name ${r.words()}\n") } }
-    for one in e.fits { out.push("fitted ${if one.is_near { "near" } else { "even" }} ${short(one.reach)} whole ${one.whole.words()} between ${one.between.words()}\n") }
+    for one in e.fits { out.push("fitted ${if one.is_near { "near" } else { "even" }} whole ${one.whole.words()} between ${one.between.words()}\n") }
     out
 }
 
@@ -107,11 +107,10 @@ pub fn Expected.parse(text: str) -> Expected fails { Trouble } {
             "mean" => out.means.push(rest.ring()?)
             "fitted" => {
                 let is_near = match rest.word()? { "near" => true, "even" => false, _ => { rest.at -= 1; fail rest.wrong("near or even") } }
-                let reach = rest.above("a distance")?
                 rest.want("whole")?
                 let whole = rest.sure()?
                 rest.want("between")?
-                out.fits.push(SureFit { is_near, reach, whole, between: rest.sure()? })
+                out.fits.push(SureFit { is_near, whole, between: rest.sure()? })
             }
             _ => { rest.at = 0; fail rest.wrong("a line of an expected answer") }
         }

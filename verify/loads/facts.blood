@@ -9,12 +9,19 @@ struct Places { words: str, count: u64 }
 pub fn by_facts(program: str, name: str, s: Surface, c: Case, work: str) -> Answer needs { Machine } fails { Trouble, std.sys.IoError } {
     let line = c.fact(s) catch { Trouble.Unreadable { why } | Trouble.Shape { why } | Trouble.Tool { why } | Trouble.Contradiction { why } => return .Unsupported { why } }
     std.sys.Fs.make_dir_all(work)?
-    let (stl, facts) = ("$work/$name.stl", "$work/$name.txt")
-    std.sys.Fs.write(stl, s.to_stl())?
-    std.sys.write_text(facts, line)?
-    let (_, said) = run_to_end(program, ["facts", stl, facts])?
-    std.sys.write_text("$work/$name.said", said)?
-    answer_of_facts(said, c.limits)?
+    std.sys.Fs.write("$work/$name.stl", s.to_stl())?
+    // the answer shows only what is used most. With layers as strong as the plastic, that is the plastic
+    let even = Case { limits: Limits { across: c.limits.along, ..c.limits }, ..c.clone() }
+    let alone = ask_facts(program, "$work/$name", "even", even.fact(s)?)?
+    let whole = ask_facts(program, "$work/$name", "said", line)?
+    both_answers(alone, whole, c.limits)?
+}
+
+fn ask_facts(program: str, base: str, kind: str, line: str) -> str needs { Machine } fails { Trouble, std.sys.IoError } {
+    std.sys.write_text("$base.txt", line)?
+    let (_, said) = run_to_end(program, ["facts", "$base.stl", "$base.txt"])?
+    std.sys.write_text("$base.$kind", said)?
+    said
 }
 
 /// The two lines for a case
@@ -122,26 +129,19 @@ fn Surface.face_around(s: Surface, start: u64) -> Vec<u64> {
 /// The higher share counts single bars this much weaker than their average. The reference has no such bars, so this is taken out again
 const WEAK_BAR: f64 = 1.5
 
-/// Reads what such a program prints: a mark before the question, then `uses A to B% of what ... takes, most along|between the layers at X, Y, Z. The load moves
-/// it C to D mm`. The shares become strains again, by the limit in their direction, and
-/// the verdict is the one for a plastic without weak bars
-pub fn answer_of_facts(said: str, limits: Limits) -> Answer fails { Trouble } {
+/// What an answer says is used most
+@derive(Copy, Eq, std.Show) pub enum Most { Along, Layers, Walls }
+
+/// What such a program prints: a mark before the question, then `uses A to B% of what ... takes, most along the layers|between the layers|between the lines of
+/// the walls at X, Y, Z. The load moves it C to D mm`
+pub enum Said { Shares { from: f64, to: f64, most: Most, way: Option<Range> }, Unsupported { why: str }, Broken { why: str } }
+
+pub fn Said.parse(said: str) -> Said fails { Trouble } {
     let words = words_of(said.replace("\n", " ").replace("%", " % "))
-    let numbers = Numbers { measure: .Fitted }
-    let share: Option<(f64, f64)> = .None
+    let (share, way): (Option<(f64, f64)>, Option<Range>) = (.None, .None)
     for i in 0..words.len() {
-        if words[i] == "uses" {
-            let (from, high) = span(words, i + 1)?
-            let to = high / WEAK_BAR
-            if to < from { fail .Unreadable("the range has no room for weak bars: $said") }
-            share = .Some((from, to))
-            let is_between = said.contains("most between the layers")
-            if !is_between && !said.contains("most along the layers") { fail .Unreadable("the answer does not say where the largest strain runs: $said") }
-            let limit = if is_between { limits.across } else { limits.along }
-            let range = Range { value: (from + to) / 200.0 * limit, from: from / 100.0 * limit, to: to / 100.0 * limit }
-            if is_between { numbers.across = .Some(range) } else { numbers.along = .Some(range) }
-        }
-        if words[i] == "moves" && i + 1 < words.len() && words[i + 1] == "it" { let (from, to) = span(words, i + 2)?; numbers.way = .Some(Range { value: (from + to) / 2.0, from, to }) }
+        if words[i] == "uses" { share = .Some(span(words, i + 1)?) }
+        if words[i] == "moves" && i + 1 < words.len() && words[i + 1] == "it" { let (from, to) = span(words, i + 2)?; way = .Some(Range { value: (from + to) / 2.0, from, to }) }
     }
     // other lines have marks of their own, as for a clean file, so only the one that repeats the question counts
     for line in said.split("\n") {
@@ -150,14 +150,39 @@ pub fn answer_of_facts(said: str, limits: Limits) -> Answer fails { Trouble } {
         match own[0] {
             "NOT" if own[1] == "SUPPORTED" => return .Unsupported { why: said.trim() }
             "ok" | "FAIL" | "NOT" => {
-                // the mark itself follows from the range with the weak bars in it
-                let .Some((from, to)) = share else { fail .Unreadable("an answer without a number: $said") }
-                return if to <= 100.0 { .Holds { numbers } } else if from > 100.0 { .Fails { numbers } } else { .Unclear { numbers } }
+                let .Some((from, high)) = share else { fail .Unreadable("an answer without a number: $said") }
+                let to = high / WEAK_BAR
+                if to < from { fail .Unreadable("the range has no room for weak bars: $said") }
+                let most = if said.contains("most along the layers") { Most.Along } else if said.contains("most between the layers") { Most.Layers } else if said.contains("most between the lines of the walls") { Most.Walls } else { fail .Unreadable("the answer does not say where the largest strain runs: $said") }
+                return .Shares { from, to, most, way }
             }
             _ => {}
         }
     }
     .Broken { why: said.trim() }
+}
+
+fn strain_of(from: f64, to: f64, limit: f64) -> Range { Range { value: (from + to) / 200.0 * limit, from: from / 100.0 * limit, to: to / 100.0 * limit } }
+
+/// Makes one answer of two, the first of them for layers as strong as the plastic
+///
+/// The shares become strains again, by the limit in their direction. The verdict follows from the shares and not from the mark, since that has the weak bars in it.
+/// The reference has no walls that come apart, so where these decide and the plastic alone does not break, nobody can say what the program thinks of the layers
+pub fn both_answers(alone: str, whole: str, limits: Limits) -> Answer fails { Trouble } {
+    let (low, high, way) = match Said.parse(alone)? {
+        .Shares { from, to, way, .. } => (from, to, way)
+        .Unsupported { why } => return .Unsupported { why }
+        .Broken { why } => return .Broken { why }
+    }
+    let (from, to, most) = match Said.parse(whole)? {
+        .Shares { from, to, most, .. } => (from, to, most)
+        .Unsupported { why } => return .Unsupported { why }
+        .Broken { why } => return .Broken { why }
+    }
+    // the lower share is the largest of all lower ones, so it belongs to the layers only if the plastic has less
+    let numbers = Numbers { measure: .Fitted, way, along: .Some(strain_of(low, high, limits.along)), across: if most is .Layers && from > low { .Some(strain_of(from, to, limits.across)) } else { .None } }
+    if most is .Walls && to > 100.0 { return if low > 100.0 { .Fails { numbers } } else { .Unsupported { why: "the walls decide, and the reference has none: ${whole.trim()}" } } }
+    if to <= 100.0 { .Holds { numbers } } else if from > 100.0 { .Fails { numbers } } else { .Unclear { numbers } }
 }
 /// `A to B`, or `A` alone
 fn span(words: [str], at: u64) -> (f64, f64) fails { Trouble } {
