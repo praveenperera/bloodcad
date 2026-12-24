@@ -82,7 +82,10 @@ impl Ask {
                 )
             }
             Self::Requirement(own) => (
-                format!("the requirement on `{}`", own.part()),
+                own.part().map_or_else(
+                    || "the requirement on a motion".into(),
+                    |part| format!("the requirement on `{part}`"),
+                ),
                 "requirements: [..]",
             ),
         }

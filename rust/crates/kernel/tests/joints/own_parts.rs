@@ -1,6 +1,6 @@
 //! Your own parts on a joint, and what the check finds about them
 
-use bloodcad_kernel::{BearingSpec, bearing_seat};
+use bloodcad_kernel::{BearingSpec, bearing_seat, dovetail};
 
 use super::super::*;
 use super::shapes::tail;
