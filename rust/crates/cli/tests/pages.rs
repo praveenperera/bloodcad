@@ -476,6 +476,8 @@ fn agents_says_what_a_run_tells() {
     let folder = AGENTS.folder();
     let (_, calls) = folder.run(["calls"]);
     assert!(calls.lines().count() > 1700);
+    let (exit, text) = folder.run(["export", "ledge.bcad"]);
+    assert_eq!(exit, 0, "{text}");
 
     // a warning in the object, and the change that takes both away
     let (exit, json) = folder.run(["check", "ledge.bcad", "--json"]);
@@ -486,6 +488,14 @@ fn agents_says_what_a_run_tells() {
         text.starts_with("warning:") && own["verdict"] == "holds"
     });
     assert_eq!((exit, warnings.count()), (0, 2));
+
+    let report = fs::read(folder.path().join("out/ledge/report.json"));
+    let report = serde_json::from_slice(&report.expect("the report of the export"));
+    let report: serde_json::Value = report.expect("one object");
+    let answers = report["answers"].as_array().expect("the answers");
+    let warnings = answers.iter().filter(|own| own["is_warning"] == true);
+    assert_eq!(warnings.count(), 2);
+
     let text = AGENTS
         .blocks()
         .iter()

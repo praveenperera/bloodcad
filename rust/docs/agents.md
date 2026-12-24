@@ -59,7 +59,8 @@ ok, ..
 
 Both warnings go away when the ledge prints upside down, with `part("ledge", body, print: turn(180deg, around: X))?`. The exit code is 0
 when all holds, 1 when the model is refused, and 2 for a wrong command or a file that cannot be read. `--json` prints everything as one
-object. A warning there has the verdict `holds` too, and its `text` begins with `warning:`.
+object. A warning there has the verdict `holds` too, and its `text` begins with `warning:`. After an export,
+`out/ledge/report.json` has the same answers, and `is_warning` in each.
 
 `dbg(value)` prints a value and gives it back. `volume()`, `bounds()` and `find_features(..)` measure a part from inside of the model, and
 `ensure(what, "why not")?` keeps what the request says true at every size.
