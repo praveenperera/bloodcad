@@ -96,6 +96,51 @@ impl Subject {
     }
 }
 
+/// The groups of answers in a report, in their order
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Group {
+    /// Each part and what lies between parts, wherever they print
+    Parts,
+    /// How the parts lie on the plates
+    Layout,
+    /// What the design asks for
+    Requirements,
+}
+
+impl Group {
+    fn of(subject: Subject) -> Self {
+        match subject {
+            Subject::Closed
+            | Subject::Crossing
+            | Subject::Pieces
+            | Subject::Bodies
+            | Subject::BodyGap
+            | Subject::FirstLayer
+            | Subject::Hollows
+            | Subject::Contact
+            | Subject::Overhang
+            | Subject::Reach
+            | Subject::MidAir
+            | Subject::Foot
+            | Subject::BodyWidth
+            | Subject::Overlap
+            | Subject::Clearance
+            | Subject::RestsOn
+            | Subject::Slide
+            | Subject::Fill => Self::Parts,
+            Subject::Bed | Subject::Plates | Subject::PlateGap => Self::Layout,
+            Subject::Volume | Subject::Mass | Subject::Size => Self::Requirements,
+        }
+    }
+}
+
+/// The answers in the order of every report, whichever check gave them first. In one group they stay
+/// as they are
+pub(crate) fn in_order(mut answers: Vec<Answer>) -> Vec<Answer> {
+    answers.sort_by_key(|a| Group::of(a.subject));
+    answers
+}
+
 /// The answer to a requirement
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Verdict {
@@ -238,17 +283,13 @@ pub struct Report {
 }
 
 impl Report {
-    /// The same with the answers about another layout of the same parts
+    /// The same with the answers about another layout of the same parts, in the place of the old
+    /// ones
     pub(crate) fn with_layout(&self, found: Vec<Answer>) -> Self {
-        let is_other = |a: &&Answer| {
-            !matches!(
-                a.subject,
-                Subject::Bed | Subject::PlateGap | Subject::Plates
-            )
-        };
+        let is_other = |a: &&Answer| Group::of(a.subject) != Group::Layout;
         let others = self.answers.iter().filter(is_other).cloned();
         Self {
-            answers: others.chain(found).collect(),
+            answers: in_order(others.chain(found).collect()),
             ..self.clone()
         }
     }

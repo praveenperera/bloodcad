@@ -35,7 +35,7 @@ impl Drawing {
     /// solid together. Here each part is a drawing of its own. A part that runs around a hole and
     /// meets itself in a point ends 0.001 mm before it. Empty when nothing is left
     pub fn cut_parts(&self, other: &Self) -> Result<Vec<Self>, ShapeError> {
-        let strands = strands_of(self, std::slice::from_ref(other));
+        let strands = strands_of(self, &[other]);
         let loops = match mix_strands(&strands, Mix::Cut, Contact::Part) {
             Err(e) if e.kind == Nothing => return Ok(Vec::new()),
             made => made?,

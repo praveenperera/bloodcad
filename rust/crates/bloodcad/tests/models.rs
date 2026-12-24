@@ -321,6 +321,28 @@ fn drawings_join_cut_share_and_grow() {
 }
 
 #[test]
+fn many_drawings_join_and_cut_in_one_step() {
+    let hole = Loop::circle(mm(1.0)).unwrap().drawing();
+    let holes: Vec<Drawing> = (0..8)
+        .map(|i| {
+            hole.moved((mm(4.5 * f64::from(i) - 15.75), mm(0.0)))
+                .unwrap()
+        })
+        .collect();
+    let plate = Loop::rectangle(mm(40.0), mm(10.0)).unwrap().drawing();
+    let pi = std::f64::consts::PI;
+    let left = plate.cut_all(&holes).unwrap();
+    assert!((left.area().in_mm2() - (400.0 - 8.0 * pi)).abs() < 1e-9);
+    let all = Drawing::join_all(&holes).unwrap();
+    assert_eq!(all.area_count(), 8);
+    assert!((all.area().in_mm2() - 8.0 * pi).abs() < 1e-9);
+    // as for solids, one stays as it is, and none leave nothing to join and nothing to cut
+    assert_eq!(Drawing::join_all(&holes[..1]).unwrap(), holes[0]);
+    assert_eq!(plate.cut_all(&[]).unwrap(), plate);
+    assert_eq!(code(Drawing::join_all(&[])), FaultCode::NothingLeft);
+}
+
+#[test]
 fn a_solid_measures_itself() {
     let s = block(20.0, 10.0, 5.0);
     assert_eq!(
@@ -547,4 +569,41 @@ fn a_joint_as_long_as_the_bed_leaves_no_room_for_pieces() {
         assert_eq!(refused.code, FaultCode::OutOfRange, "{depth}");
         assert_eq!(refused.subject, "pieces, joint");
     }
+}
+
+#[test]
+fn a_named_exception_has_to_be_about_something_and_one_for_many_sizes_may_be_about_nothing() {
+    let part = Part::new("base", &block(10.0, 10.0, 10.0)).unwrap();
+    let design = Design::new(&Printer::unmeasured(), vec![part], vec![], vec![]).unwrap();
+    let ids = ["bed:base", "bed:bace"];
+    let said = "the exception \"bed:bace\" is about no requirement of this design";
+
+    let refused = design.clone().verify(&Exceptions::named(ids)).unwrap_err();
+    // all that is wrong is the name
+    assert_eq!(refused.report.open().count(), 0);
+    assert_eq!(refused.unknown, ["bed:bace"]);
+    assert_eq!(
+        refused.to_string(),
+        format!("the design is not verified\n{said}")
+    );
+    let noted = |report: &bloodcad::Report| report.notes.iter().any(|n| n.text == said);
+    assert!(!noted(&refused.report));
+    let fault = bloodcad::Fault::from(refused);
+    assert_eq!(
+        (fault.code, fault.reason.as_str()),
+        (FaultCode::NotVerified, said)
+    );
+
+    let verified = design.clone().verify(&Exceptions::if_there(ids)).unwrap();
+    assert!(noted(verified.report()));
+    assert!(design.verify(&Exceptions::named(["bed:base"])).is_ok());
+
+    // the mild form still refuses what fails
+    let wide = Part::new("base", &block(900.0, 10.0, 10.0)).unwrap();
+    let wide = Design::new(&Printer::unmeasured(), vec![wide], vec![], vec![]).unwrap();
+    let refused = wide
+        .verify(&Exceptions::if_there(["bed:bace"]))
+        .unwrap_err();
+    assert!(refused.unknown.is_empty() && refused.report.open().count() > 0);
+    assert!(noted(&refused.report));
 }

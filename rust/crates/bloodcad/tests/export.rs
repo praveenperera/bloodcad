@@ -362,6 +362,26 @@ fn the_same_input_gives_the_same_bytes_here_and_in_another_folder() {
     }
 }
 
+/// A second export looks at the layout anew, and its report lists the answers where they were
+#[test]
+fn a_second_export_of_a_design_with_a_requirement_changes_no_file() {
+    let base = TempDir::new().unwrap();
+    let out = base.path();
+    let parts = vec![cube("one", 10.0), cube("two", 10.0)];
+    let limit = Requirement::fits_in(&parts[1], (mm(20.0), mm(20.0), mm(20.0))).unwrap();
+    let design = Design::new(&Printer::unmeasured(), parts, vec![], vec![limit]).unwrap();
+    let made = verified(design);
+    let first = made.export(out).unwrap();
+    let files = all_files(out);
+    let again = made.export(out).unwrap().saved;
+    assert_eq!(again.written, [""; 0]);
+    assert_eq!(again.unchanged.len(), first.files.len());
+    // without the list of what it wrote, an export takes only files that it would write the same way
+    fs::remove_file(out.join(".print-files.json")).unwrap();
+    assert_eq!(made.export(out).unwrap().saved.written, [""; 0]);
+    assert!(all_files(out) == files);
+}
+
 #[test]
 fn a_new_size_keeps_names_and_places_and_a_file_that_somebody_changed_stays() {
     let base = TempDir::new().unwrap();
@@ -444,7 +464,10 @@ fn a_fresh_export_forgets_the_parts_from_before_and_keeps_what_somebody_changed(
     first.export(out).unwrap();
     let refused = second.export(out).unwrap_err();
     assert_eq!(refused.code, FaultCode::OrderChanged);
-    assert!(refused.hints[0].contains("export anew, which replaces them all"));
+    assert!(
+        refused.hints[0]
+            .contains("export anew, which replaces all of them that nobody changed by hand")
+    );
     fs::write(out.join("parts/spare.stl"), [1, 2, 3]).unwrap();
     let saved = second.export_anew(out).unwrap().saved;
     assert_eq!(

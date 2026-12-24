@@ -250,6 +250,18 @@ fn build() -> Result<Design> {
   then a grid: `.solid` is the part, and `.way` says how far off it is
 - Round edges behind the hollow, or take rounds larger than the wall. A smaller round leaves a sharp edge inside
 
+## Changes of a finished part
+
+- `part.drill(at: (0mm, 0mm, 5mm), way: -Z, radius: 2.1mm, head: .Countersink(4.2mm, 90deg))?` drills all the way through from where the drill
+  enters, or as deep as `depth: 6mm`. `.Counterbore(4mm, 3mm)` is the step for a cap screw
+- `part.pocket(face, drawing, depth: 3mm)?` and `part.boss(face, drawing, height: 6mm)?` put the origin of the drawing into the middle of the face
+- `part.push_faces(faces().facing(-Z), distance: 2mm)?` moves faces, and rounds, chamfers and countersinks beside them follow.
+  `part.move_feature(hole, by: (5mm, 0mm, 0mm))?`, `part.resize_feature(hole, radius: 2.5mm)?` and
+  `part.change_edge(round, finish: .Chamfer(2mm))?` change what `find_feature` has found, also in a part from a file
+- A feature belongs to the solid that it was found on, so find it again after each step
+- `part.halved(plane)?` has a `front` and a `back`, and `part.split_by([tool])?` lists the pieces inside and outside of the tools.
+  `part.resized(x: 80mm, in_proportion: true)?` is for a file in a wrong size, as holes stretch too. `drawing.roof(30deg)?` is a hip roof
+
 ## Holes, bosses and slots
 
 `solid.features()` tells what a part has by its shape alone: holes, slots, pockets, bosses, posts, rounded edges and chamfers.
