@@ -138,3 +138,38 @@ pub(super) fn on_levels_of(by: V3, planes: &[Level]) -> V3 {
     }
     by + fit.solve()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{PlaneFit, middle_way};
+    use crate::vector::{V3, v3};
+
+    #[test]
+    fn a_corner_between_facets_that_turn_along_one_line_moves_straight_up() {
+        let ways = [v3(0.3, 0.0, 1.0), v3(-0.3, 0.0, 1.0), v3(0.0, 0.02, 1.0)].map(V3::unit);
+        let mut far = PlaneFit::default();
+        for w in ways {
+            far.add(w, 1.0);
+        }
+        // the place on all three planes is far off to the side
+        assert!(far.solve().y < -2.0);
+        let way = middle_way(&ways).unwrap();
+        assert!(
+            way.distance_to(v3(0.0, 0.0, 1.09_f64.sqrt())) < 1e-9,
+            "{way:?}"
+        );
+    }
+
+    #[test]
+    fn a_corner_between_facets_that_turn_both_ways_moves_to_all_of_them() {
+        let (up, down) = (v3(0.0, 0.0, 1.0), v3(0.0, 0.0, -1.0));
+        let ways = [v3(0.3, 0.0, 1.0), v3(-0.15, 0.2, 1.0), v3(-0.15, -0.2, 1.0)].map(V3::unit);
+        let way = middle_way(&ways).unwrap();
+        assert!(
+            way.dot(ways[0]) >= 1.0 - 1e-9 && way.len() < 1.05,
+            "{way:?}"
+        );
+        assert!(middle_way(&[up]).unwrap().distance_to(up) < 1e-12);
+        assert_eq!(middle_way(&[up, down]), None);
+    }
+}

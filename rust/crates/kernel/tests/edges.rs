@@ -6,6 +6,7 @@ mod edges {
     mod corners;
     mod crossings;
     mod faces;
+    mod foot;
     mod openings;
     mod refusals;
     mod room;

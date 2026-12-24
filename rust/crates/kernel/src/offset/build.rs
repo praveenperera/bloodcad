@@ -449,3 +449,32 @@ fn without_parts(s: &Solid, parts: &[Solid]) -> Result<Solid, OffsetError> {
     }
     Ok(left)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::LayerUse;
+    use crate::offset::error::GridWall;
+    use crate::offset::layer::{Layer, LayerSide, LayerSpec};
+    use crate::primitive::{BoxPosition, block};
+    use crate::tolerance::Tolerance;
+    use crate::vector::{ORIGIN, v3};
+
+    #[test]
+    fn a_refusal_names_no_grid_where_none_is_fine_enough() {
+        let instead = |size: f64, side, depth, what: LayerUse| {
+            let part = block(v3(size, size, size), BoxPosition::Corner(ORIGIN)).unwrap();
+            let kept = part.all_kept();
+            let spec = LayerSpec::new(side, depth, Tolerance::STANDARD).unwrap();
+            what.on_grid(Layer::new(&part, &kept, spec).unwrap())
+        };
+        let inside = |depth| instead(250.0, LayerSide::Inside, depth, LayerUse::Wall);
+        assert_eq!(inside(0.4), Some(GridWall::Thicker));
+        assert_eq!(inside(2.0), Some(GridWall::Hollow(2.0)));
+        // two of the smallest cells are 0.02 mm
+        let around = |depth| instead(2.0, LayerSide::Outside, depth, LayerUse::Around);
+        assert_eq!(around(0.019), Some(GridWall::Thicker));
+        assert_eq!(around(0.021), Some(GridWall::ShellAround(0.021)));
+        // nothing else makes a plate
+        assert_eq!(instead(2.0, LayerSide::Outside, 0.5, LayerUse::Plate), None);
+    }
+}

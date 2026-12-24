@@ -377,3 +377,112 @@ fn in_rows<R: Send>(
     })?;
     Ok(done.into_iter().flat_map(|row: Vec<R>| row).collect())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{LayerGap, Scratch};
+    use crate::affine::Affine;
+    use crate::ids::Table;
+    use crate::offset::error::{GridWall, NoExactWall, OffsetError, WallTrouble};
+    use crate::offset::layer::{Layer, LayerSide, LayerSpec};
+    use crate::path::Loop;
+    use crate::pick::FaceReach;
+    use crate::primitive::{BoxPosition, block};
+    use crate::profile::Profile;
+    use crate::solid::Solid;
+    use crate::sweep::extrude;
+    use crate::tolerance::Tolerance;
+    use crate::vector::{ORIGIN, V2, V3, v2, v3};
+
+    fn spec(side: LayerSide, depth: f64) -> LayerSpec {
+        LayerSpec {
+            instead: Some(GridWall::Shell(depth)),
+            ..LayerSpec::new(side, depth, Tolerance::STANDARD).unwrap()
+        }
+    }
+
+    /// How far the wall in a part, open at one place, is off with this in its hollow
+    fn off(part: &Solid, open: V3, wall: f64, hollow: &Solid) -> f64 {
+        let open = part.faces_at(&[open], FaceReach::Smooth).unwrap();
+        let kept = part.all_but(&open).unwrap();
+        let layer = Layer::new(part, &kept, spec(LayerSide::Inside, wall)).unwrap();
+        match layer.holds(hollow) {
+            Ok(()) => 0.0,
+            Err(OffsetError::NoExactWall(NoExactWall {
+                why: WallTrouble::Uneven { by, .. },
+                ..
+            })) => by,
+            Err(other) => panic!("{other}"),
+        }
+    }
+
+    #[test]
+    fn a_hollow_far_from_every_covered_face_is_no_proof_of_an_even_wall() {
+        let part = block(v3(20.0, 20.0, 20.0), BoxPosition::Center(ORIGIN)).unwrap();
+        let hollow = block(v3(2.0, 2.0, 2.0), BoxPosition::Center(ORIGIN)).unwrap();
+        // the middle of its top is 10 mm from the sides
+        let by = off(&part, v3(0.0, 0.0, 10.0), 1.0, &hollow);
+        assert!((by - 9.0).abs() < 1e-9, "{by}");
+    }
+
+    #[test]
+    fn a_refusal_measures_to_the_nearest_covered_face() {
+        // the corner of a block lies in the box that is searched first, and a smaller block just
+        // beside that box
+        let cube = |size, at| block(v3(size, size, size), BoxPosition::Corner(at)).unwrap();
+        let s = cube(1.0, v3(1.0, 1.0, 1.0))
+            .union(&cube(0.2, v3(1.2, -0.1, -0.1)))
+            .unwrap();
+        let kept = s.all_kept();
+        let layer = Layer::new(&s, &kept, spec(LayerSide::Outside, 1.0)).unwrap();
+        let (ruler, mut w) = (layer.ruler(), Scratch::default());
+        let gap = ruler.gap(ORIGIN, 1.1, &mut w);
+        let LayerGap { covered, .. } = gap;
+        assert!((covered - 3.0_f64.sqrt()).abs() < 1e-9, "{covered}");
+        let nearest = ruler.gap_to_covered(ORIGIN, gap, 1.1, &mut w);
+        assert!((nearest - 1.2).abs() < 1e-9, "{nearest}");
+    }
+
+    #[test]
+    fn a_wall_that_is_cut_off_square_to_a_face_over_an_open_step_is_uneven() {
+        let raised = |corners: &[V2], height| {
+            let outline = Profile::new(Loop::polygon(corners).unwrap()).unwrap();
+            extrude(&outline, height, Tolerance::STANDARD).unwrap()
+        };
+        let part = raised(
+            &[
+                v2(0.0, 0.0),
+                v2(40.0, 0.0),
+                v2(40.0, 15.0),
+                v2(20.0, 15.0),
+                v2(30.0, 35.0),
+                v2(0.0, 35.0),
+            ],
+            30.0,
+        );
+        // 3 mm behind the foot of the leaning face, square to it and level with the step
+        let root = 5.0_f64.sqrt();
+        let square = v2(20.0 - 6.0 / root, 15.0 + 3.0 / root);
+        let level = v2(20.0 - 1.5 * root, 15.0);
+        let hollow = |middle: &[V2]| {
+            let mut corners = vec![v2(3.0, 3.0), v2(37.0, 3.0), v2(37.0, 15.0)];
+            corners.extend(middle);
+            corners.extend([v2(level.x + 8.5, 32.0), v2(3.0, 32.0)]);
+            raised(&corners, 24.0)
+                .moved(Affine::shift(v3(0.0, 0.0, 3.0)))
+                .unwrap()
+        };
+        let by = |middle: &[V2]| off(&part, v3(30.0, 15.0, 15.0), 3.0, &hollow(middle));
+        assert!(by(&[level]).abs() < 1e-12);
+        let wrong = by(&[v2(20.0, 15.0), square]);
+        assert!(wrong < -1.0, "{wrong}");
+    }
+
+    #[test]
+    fn no_covered_face_is_no_layer() {
+        let part = block(v3(2.0, 2.0, 2.0), BoxPosition::Center(ORIGIN)).unwrap();
+        let none = Table::filled(part.triangle_count(), false);
+        let made = Layer::new(&part, &none, spec(LayerSide::Inside, 0.5)).map(|_| ());
+        assert_eq!(made, Err(OffsetError::NoFaces));
+    }
+}

@@ -182,3 +182,77 @@ impl Layer<'_> {
         self.spec.convex_piece(&ends, &base)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::Growth;
+    use crate::bounds::Bounds;
+    use crate::ids::Triangle;
+    use crate::offset::layer::{Layer, LayerSide, LayerSpec};
+    use crate::primitive::{RoundOptions, cylinder};
+    use crate::solid::Solid;
+    use crate::tolerance::Tolerance;
+    use crate::vector::v3;
+
+    /// A rod of 12 mm with a round of 3 mm around its top, in few facets
+    fn soft_rod() -> (Solid, Tolerance) {
+        let tolerance = Tolerance::new(0.02, 12.0).unwrap();
+        let options = RoundOptions {
+            tolerance,
+            ..RoundOptions::default()
+        };
+        let rod = cylinder(12.0, 20.0, options).unwrap();
+        let rim = rod.edges_at(&[v3(12.0, 0.0, 20.0)]).unwrap();
+        (rod.fillet(&rim, 3.0, tolerance).unwrap(), tolerance)
+    }
+
+    #[test]
+    fn a_round_as_large_as_the_wall_takes_few_pieces() {
+        let (s, tolerance) = soft_rod();
+        let kept = s.all_kept();
+        let spec = LayerSpec::new(LayerSide::Inside, 3.0, tolerance).unwrap();
+        let pieces = Layer::new(&s, &kept, spec).unwrap().pieces().unwrap();
+        // all facets of the round meet on one circle inside of it, and took a piece or more each
+        assert!(pieces.len() < 40, "{}", pieces.len());
+    }
+
+    #[test]
+    fn a_strip_goes_across_the_round_first() {
+        let (s, tolerance) = soft_rod();
+        let kept = s.all_kept();
+        let spec = LayerSpec::new(LayerSide::Inside, 3.0, tolerance).unwrap();
+        let l = Layer::new(&s, &kept, spec).unwrap();
+        let p = l.plan();
+        let round: Vec<Triangle> = l.tight(&p).marked().collect();
+        let first = round[0];
+        let left: HashSet<Triangle> = round[1..].iter().copied().collect();
+        let along = l.along_round(&p, &round, 1.0);
+        let refused = HashSet::new();
+        let growth = |walls| Growth {
+            left: &left,
+            refused: &refused,
+            walls,
+        };
+        let row = l.beside(&[first], &growth(Some(&along)), 1000);
+        // from the side to the top of the round, over one of its steps of at most 12 degrees
+        let start = l.middle(first);
+        let places: Vec<_> = row.iter().map(|&t| l.middle(t)).chain([start]).collect();
+        let high = Bounds::of(&places).size().z;
+        assert!(
+            row.len() > 8 && high > 2.3 && high < 3.0,
+            "{} {high}",
+            row.len()
+        );
+        for m in places {
+            let turn = (start.x * m.y - start.y * m.x).abs();
+            let (a, b) = (v3(start.x, start.y, 0.0), v3(m.x, m.y, 0.0));
+            assert!(turn / (a.len() * b.len()) < 0.21, "{m:?}");
+        }
+        // the rest of the round comes after that
+        let rest = l.beside(&[first], &growth(None), round.len());
+        assert_eq!(rest.len(), round.len() - 1);
+        assert!(row.len() < round.len() / 10);
+    }
+}
