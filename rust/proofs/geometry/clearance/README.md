@@ -1,0 +1,97 @@
+# Clear parts and free movements
+
+Can BloodCAD say that parts are clear of each other, or that a movement is free, when they are not? This folder has
+proofs about the parts of the search that decide this, and a list of the cases in which the answer is wrong.
+
+[Verus](https://github.com/verus-lang/verus) proves the claims below about models, which are copies of the functions with
+the geometry behind them taken as given. A proof about a model is no proof of the code. Ordinary tests run the code and
+the models, or the code and a search without any shortcut, on the same inputs. Nobody needs the tool to build, test or use
+BloodCAD.
+
+## 1. Proven
+
+With Verus 0.2026.12.20, for models. All numbers are exact there, and lengths and counts have no limit but those of the
+types.
+
+| Claim | Model | Function |
+| --- | --- | --- |
+| In a stretch of a movement, no place of a part moves faster than the first sum of `bend`, and its velocity changes by no more than the second one. For any number of turns and slides one after the other, around any axes, near or far | [bend.rs](verus/bend.rs), `no_place_bends_more` | `Frame::bend` in `kernel/src/motion/leg.rs` |
+| When the search for the first contact tells of none, each pair of triangles was farther apart than the clearance at every moment of the way. When it tells of one, this holds up to an instant before it | [decide.rs](verus/decide.rs), `decide` | `Search::hunt` in `kernel/src/motion/search.rs`, for its goal `FirstContact` |
+| An effort that is used up is told as such, and never as a free way | the same | the same |
+| The least distance of two solids is that of all pairs of triangles, whatever branches were left out, unless one was near enough to stop | [pruned.rs](verus/pruned.rs), `least_gap` | `least_gap2` in `kernel/src/gap.rs` |
+| A short list of neighbors has all boxes that meet the probe, or says that it was cut. What `skips` names is all that may be missing | `collect_few` there | `collect_few` and `collect_unless` in `kernel/src/tree.rs` |
+| A search for two boxes that meet asks about each such pair, but for those that `skips` names, before it says that there is none | `any_meeting_unless` there | `any_meeting` and `any_meeting_unless` in `kernel/src/tree.rs` |
+| A budget that is used up is an error in each of these, and never an answer | the same | the same |
+
+What the proofs take as given, as conditions that stand in the models and not as `assume`:
+
+- `bend.rs`: the rules for the velocity on a body that turns or slides while it is carried, and that a place which is never
+  faster than `v` gets no farther than `v` times the time. From the bound on the change it follows that a place leaves its
+  straight line by at most `turn * half² / 2`, which is Taylor's theorem and is not proven here either
+- `decide.rs`: each answer about two nodes or two triangles is right (`look_into`, `unclear`, `apart`, `Turning`)
+- `pruned.rs`: a box holds what is below its node, and the distance of two boxes is no more than that of what they hold.
+  The first one is proven for a model of the tree elsewhere
+
+## 2. What the tool found that is no fault of the product
+
+- `Search::hunt` puts a pair that touches in the middle of a stretch back only while the stretch is longer than an instant.
+  So the contact that it tells may be up to one instant late, 1e-7 of the way, and the claim says so
+- A stretch without pairs would keep the loop from ending. None is ever put into the list
+
+## 3. Faults in the product
+
+Each has a test that expects the right answer and is ignored until the fault is gone.
+
+- **The movement of a gear with its rack ends after one tooth.** `GearDrive::motion` says that this shows all that can
+  happen, also with parts of your own. A rack goes on, and so does all that moves with it. A stop 20 mm beyond the end of a
+  rack is told as clear, and the rack meets it after a sixth of a turn
+  (`a_rack_does_not_go_through_what_lies_in_its_way`)
+- **The tip of a dent that is a cone has no skin.** With `with_touching` a pin goes through the tip of a drilled hole
+  without a word when it is up to 1.2 times as wide as the depth that is allowed
+  (`a_pin_does_not_go_through_the_tip_of_a_drilled_dent`)
+- **`with_joined` accepts parts that turn against each other by whole thousands of turns.** It looks at thousandths of the
+  way, where they are always back in place (`parts_that_spin_against_each_other_are_never_joined`)
+- **A search that gives up calls an overlap thin.** `has_room` stops after 30,000 cells and answers as if no ball fitted. So
+  when two bodies share a wide shell that is thinner than the rounding, a tooth that goes 1 mm deep beside it is not told
+  (`a_deep_overlap_is_found_beside_a_wide_and_thin_one_that_is_round`)
+- **Two parts that stand too close hide two that overlap.** `check_plate` leaves out a pair when another one lacks more room
+  than the boxes of the pair lack, also when these boxes are in each other. Nobody can choose the place of a part, so this
+  only matters if the layout itself goes wrong
+  (`parts_that_overlap_are_told_beside_others_that_only_stand_too_close`)
+
+## 4. What stays open
+
+- The models have exact numbers. That no rounding makes a pair of triangles look farther apart than it is, rests on the
+  room that the code leaves (`CLEAR`, `MEET`, `TOUCH`) and on tests with random parts, and not on a proof
+- `decide.rs` takes the answers about two triangles as right. These are `look_into`,
+  `unclear` and `keeps_off`
+- Skins (`with_touching`, `with_joined`) and the ways down of loose parts (`at_rest`) have no model here
+- `slide_to` has a search of its own, which nothing here is about
+- Where a movement is given as a path, it starts from 37 pieces, and each is compared with the path at three places. A bump
+  between these places stays unseen
+- When the kernel cannot tell what two pressed parts share, their overlap counts as 0 mm deep. No such pair is known
+
+## 5. What ties the models to the code
+
+| Test | What it compares |
+| --- | --- |
+| `no_place_leaves_its_line_by_more_than_the_bend` in `kernel/src/motion/tests/bounds.rs` | `Frame::bend` with where 20,000 random movements bring places of a part |
+| `the_model_for_verus_has_the_same_bend` there | the sums of `bend.rs` with those of the code |
+| `the_least_gap_of_two_bodies_is_that_of_all_pairs_of_triangles` in `kernel/src/gap.rs` | `least_gap2` with all pairs |
+| `a_short_list_is_whole_or_told_as_cut_and_only_what_is_skipped_is_left_out` in `kernel/src/tree/tests.rs` | the four searches in a tree with a look at every box |
+
+`stamps.txt` has a number for the text of each function that a model copies. When a function changes, `stamps` fails until
+somebody has compared the two again and written the new numbers.
+
+## 6. Running them
+
+In `rust/proofs/geometry/clearance/run`:
+
+```sh
+cargo run --release -- prove          # 71 claims in three models, a few seconds
+cargo run --release -- faults         # plants 16 mistakes in the models, and each has to be found
+cargo run --release -- stamps         # tells which functions have changed since
+cargo run --release -- stamps --write # after a look at them
+```
+
+`verus` has to be in the path. The tests run with those of the crates.
