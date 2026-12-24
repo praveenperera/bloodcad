@@ -8,13 +8,13 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-mimalloc = { version = "0.1", default-features = false }
+mimalloc.workspace = true
 quick-xml = "0.42"
 rayon.workspace = true
 rustc-hash = "2.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10"
+sha2.workspace = true
 thiserror = "2"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
