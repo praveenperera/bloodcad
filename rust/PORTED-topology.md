@@ -202,7 +202,7 @@ number of the report agree bit for bit.
 | Damage | Blood refuses | Rust refuses | Results that differ |
 | --- | --- | --- | --- |
 | cracked | 70 | 70 | 0 |
-| split | 197 | 11 | 71, with a smaller doubt or fewer parts reported as lost |
+| split | 197 | 11 | 71, with other triangles for the same shape |
 | holed | 155 | 155 | 0 |
 | flapped | 1 | 1 | 0 |
 | walled | 30 | 30 | 8, with a larger volume left open |
