@@ -161,26 +161,33 @@ fn bodies_that_share_a_tooth_beside_a_wide_and_thin_overlap_are_refused_by_the_j
 fn each_body_that_rounding_spoils_is_refused_also_where_the_whole_is_sound() {
     // a file has steps of this size here
     let (far, step) = (3000.0, 1.0 / 4096.0);
-    // the walls of a slit. The corner in the middle of the right one goes to the left by rounding, and
-    // the left wall goes to the right there
-    let left = [(0.6, 2.0), (1.6, 10.0)];
-    let right = [(2.55, 10.0), (1.45, 6.0), (1.55, 2.0)];
-    let at = |(x, y): (f64, f64)| (far + 5.0 + x * step, y);
-    let slit: Vec<(f64, f64)> = right.into_iter().chain(left).map(at).collect();
-    let outline = |rest: [(f64, f64); 4], slit: &[(f64, f64)]| {
+    let x = |mm: f64, steps: f64| far + mm + steps * step;
+    // the left wall of a slot leans, and goes to the right by rounding. The tip of a spike from the
+    // other wall goes to the left there, through it. Nothing lies folded, as it only meets at a point
+    let slot = [(x(7.0, 0.0), 10.0), (x(7.0, 0.0), 2.0)];
+    let slot = [&slot[..], &[(x(5.0, 0.6), 2.0), (x(5.0, 1.6), 10.0)]].concat();
+    let outline = |rest: [(f64, f64); 4], slot: &[(f64, f64)]| {
         let rest = rest.map(|(x, y)| (far + x, y));
-        prism(&[&rest[..], slit].concat(), 5.0)
+        prism(&[&rest[..], slot].concat(), 5.0)
     };
-    let slitted = outline([(0.0, 10.0), (0.0, 0.0), (10.0, 0.0), (10.0, 10.0)], &slit);
-    let filling: Vec<(f64, f64)> = slit.iter().rev().copied().collect();
+    let tip = v3(x(5.0, 2.45), 6.0, 1.5);
+    let [a, b, c] = [(4.5, 0.5), (7.5, 0.5), (6.0, 3.5)].map(|(y, z)| v3(far + 8.0, y, z));
+    let spike = [[a, b, c], [tip, b, a], [tip, c, b], [tip, a, c]];
+    let spike = Triangles::from_places(&spike)
+        .and_then(Triangles::to_solid)
+        .unwrap();
+    let slotted = outline([(0.0, 10.0), (0.0, 0.0), (10.0, 0.0), (10.0, 10.0)], &slot);
+    let spiked = joined(&slotted, &spike);
+    let back: Vec<(f64, f64)> = slot.iter().rev().copied().collect();
     let filling = outline(
         [(10.0, 10.0), (10.0, 20.0), (0.0, 20.0), (0.0, 10.0)],
-        &filling,
+        &back,
     );
+    let filling = filling.cut(&spike).unwrap();
     let beside = span((far, far + 10.0), (-10.0, 0.0), (0.0, 5.0));
 
     let refused = |other: &Solid| -> Vec<String> {
-        let bodies = vec![body("slitted", &slitted, None), body("other", other, None)];
+        let bodies = vec![body("spiked", &spiked, None), body("other", other, None)];
         let part = Part::of_bodies("pair", bodies).unwrap();
         let closed = of(Subject::Closed, answers(vec![part]));
         assert_eq!(closed.len(), 2, "{closed:#?}");
@@ -195,11 +202,11 @@ fn each_body_that_rounding_spoils_is_refused_also_where_the_whole_is_sound() {
             assert!(text.contains(why), "{text}");
         }
     };
-    is_told(&refused(&beside), &["slitted"]);
-    let whole = joined(&slitted, &filling);
+    is_told(&refused(&beside), &["spiked"]);
+    let whole = joined(&spiked, &filling);
     let places: Vec<[V3; 3]> = whole.places().map(|t| t.map(rounded)).collect();
     assert_eq!(of_kernel(&places), None);
-    is_told(&refused(&filling), &["slitted", "other"]);
+    is_told(&refused(&filling), &["spiked", "other"]);
 }
 
 /// Every answer to one question of the judge, with `found` for what it can find
