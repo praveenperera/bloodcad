@@ -1,0 +1,43 @@
+//! A grip for a file, a scraper or another tool with a tang: a smooth surface through ovals
+
+/// From the foot to the round top
+input length: Length = 100mm in 60mm..=160mm
+/// At the belly, the longer way across, within 2 %
+input width: Length = 34mm in 22mm..=50mm
+/// At the belly, the shorter way across, within 2 %
+input depth: Length = 27mm in 18mm..=45mm
+/// Diameter of the hole for the tool
+input tang: Length = 6mm in 2mm..=12mm
+/// How deep the hole goes into the foot
+input reach: Length = 45mm in 10mm..=120mm
+/// Size of the bevel around the foot
+input edge: Length = 1.5mm in 0.5mm..=3mm
+
+/// An oval around the grip: how far up it lies, and how large it is, as shares of the whole grip
+struct Oval { up: Number, size: Number }
+
+/// The foot, which is the smallest oval
+let foot = Oval(up: 0, size: 0.8)
+/// From the foot to the top: the belly, the waist, and the swell below the top
+let ovals = [foot, Oval(up: 0.28, size: 1), Oval(up: 0.56, size: 0.84), Oval(up: 0.82, size: 0.94)]
+/// Least plastic around the hole
+let around = 3mm
+
+fn build() -> Result<Design> {
+    ensure(reach <= 0.8 * length, "the hole has to end below the round top. Take at most 0.8 of the length for its reach")?
+    // the bevel takes more away from the foot
+    let least = foot.size * min(width, depth) - 2 * edge
+    ensure(tang + 2 * around <= least, "less than {around} would stay around the hole at the foot. Take a wider and deeper grip, or a smaller edge")?
+
+    let outlines = for oval in ovals {
+        ellipse(radius_x: oval.size * width / 2, radius_y: oval.size * depth / 2)?
+            .on(plane(at: (0mm, 0mm, oval.up * length), facing: Z)?)
+    }
+    // upright at the foot, so that the bevel leans by 45 degrees
+    let grip = loft(outlines, start: .Leaning(0deg), end: .Round((0mm, 0mm, length)))?.filled()?
+    // a bevel, because a round would start flat above the bed and need supports
+    let grip = grip.chamfer(edges().beside(faces().facing(-Z)), size: edge)?
+        .drill(at: (0mm, 0mm, 0mm), way: Z, radius: tang / 2, depth: reach)?
+    // the end of the hole is a bridge from wall to wall
+    design(parts: [part("grip", grip, most_reach: tang / 2)?])
+}
