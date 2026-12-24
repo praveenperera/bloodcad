@@ -4,8 +4,10 @@
 //! These tests are evidence that the formulas of the proofs are those of the code. They need no Lean
 
 use crate::affine::Affine;
+use crate::gap::{closest_on_triangles, point_triangle_gap2, segment_gap2, triangle_gap2};
 use crate::ids::{Id, PointId, Side, Table};
 use crate::mesh::volume_inside;
+use crate::nearest::closest_on_triangle;
 use crate::plane::{Axis, Direction, Plane};
 use crate::solid::Solid;
 use crate::test_support::cube;
@@ -13,6 +15,7 @@ use crate::vector::{ORIGIN, V3, v3};
 
 const MAPS: &str = include_str!("../../../proofs/lean/examples/maps.txt");
 const SOLIDS: &str = include_str!("../../../proofs/lean/examples/solids.txt");
+const GAPS: &str = include_str!("../../../proofs/lean/examples/gaps.txt");
 
 /// What a line of an example gives, and what Lean found
 pub(crate) type Example<'a> = (Vec<&'a str>, Vec<&'a str>);
@@ -191,4 +194,62 @@ fn moves_keep_a_solid_closed_and_scale_its_volume_from_wherever_it_is_measured()
         }
     }
     assert!(mirrored > 20, "only {mirrored} mirror");
+}
+
+/// Also turned and enlarged, so that the numbers are not whole any more
+#[test]
+fn least_distances_are_those_of_the_proofs() {
+    let axis = Axis {
+        through: v3(3.0, -8.0, 21.0),
+        direction: Direction::new(v3(0.3, -0.7, 0.2)).unwrap(),
+    };
+    let turned = Affine::turn(77.7, axis);
+    let size = 13.7;
+    let larger = turned.then(Affine::scale(size, size, size, v3(1.1, 0.0, -40.0)));
+    for (m, size) in [(Affine::IDENTITY, 1.0), (turned, 1.0), (larger, size)] {
+        let given = |words: &[&str]| -> Vec<V3> {
+            let numbers = fractions(words);
+            let places = numbers.as_chunks::<3>().0.iter();
+            places.map(|p| m.point(place(p))).collect()
+        };
+        // a corner is rounded by less than 1e-13 where it lies, which is less than 1000 mm from the origin
+        let assert_far = |far2: f64, found: &[&str], what: &str| {
+            let wish = fractions(found)[0].sqrt() * size;
+            assert!(
+                (far2.sqrt() - wish).abs() < 1e-11,
+                "{what}: {} is not {wish}",
+                far2.sqrt()
+            );
+        };
+        for (g, found) in examples(GAPS, "edges", 600) {
+            let p = given(&g);
+            assert_far(segment_gap2([p[0], p[1]], [p[2], p[3]]), &found, "edges");
+        }
+        for (g, found) in examples(GAPS, "spot", 600) {
+            let p = given(&g);
+            let far2 = point_triangle_gap2(p[3], [p[0], p[1], p[2]]);
+            // rounding gives a triangle without area a normal of its own
+            if fractions(&found)[0] > 0.0 || m == Affine::IDENTITY {
+                assert_far(far2, &found, "spot");
+            }
+        }
+        for (g, found) in examples(GAPS, "nearest", 500) {
+            let p = given(&g);
+            let near = closest_on_triangle(p[3], [p[0], p[1], p[2]]);
+            let wish = given(&found)[0];
+            assert!((near - wish).len() < 1e-11, "{near:?} is not {wish:?}");
+        }
+        for (g, found) in examples(GAPS, "gap", 500) {
+            let p = given(&g);
+            let (one, other) = ([p[0], p[1], p[2]], [p[3], p[4], p[5]]);
+            assert_far(triangle_gap2(one, other), &found, "gap");
+            assert_far(
+                triangle_gap2(other, one),
+                &found,
+                "gap the other way around",
+            );
+            let [a, b] = closest_on_triangles(one, other);
+            assert_far((a - b).dot(a - b), &found, "closest");
+        }
+    }
 }

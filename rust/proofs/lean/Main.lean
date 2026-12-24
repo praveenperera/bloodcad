@@ -153,9 +153,34 @@ def cells : List String :=
     [s!"loops {p} = {" | ".intercalate ((loops p).map fun r => words (r.map toString))}",
      s!"ways {p} = {" | ".intercalate ((Cells.ways p).map fun w => words (w.map fun (a, b, c) => s!"{a} {b} {c}"))}"]
 
+/-- Triangles and places on a small lattice, so that many are parallel, lie in one plane, touch, or go through each other -/
+def small (wide : Nat) : Exact.Dice (V3 Rat) := do
+  let one : Exact.Dice Rat := return ((← Exact.below (2 * wide + 1) : Nat) : Rat) - wide
+  return ⟨← one, ← one, ← one⟩
+
+def gaps : Exact.Dice (List String) := do
+  let thin := (1 : Rat) / 100000000000000
+  let mut out := []
+  for i in List.range 600 do
+    let wide := [1, 2, 4, 9].getD (i % 4) 1
+    let l ← (List.range 6).mapM fun _ => small wide
+    let at_ (k : Nat) : V3 Rat := l.getD k V3.zero
+    let n := ((at_ 1).minus (at_ 0)).cross ((at_ 2).minus (at_ 0))
+    let m := ((at_ 4).minus (at_ 3)).cross ((at_ 5).minus (at_ 3))
+    let said := l.flatMap V3.list
+    out := line "edges" (said.take 12) [Triangles.segmentGap thin (at_ 0) (at_ 1) (at_ 2) (at_ 3)] :: out
+    out := line "spot" (said.take 12) [Triangles.pointGap thin (at_ 3) (at_ 0) (at_ 1) (at_ 2)] :: out
+    -- the judge asks for the place itself. A triangle without area goes another way there
+    if n.dot n ≠ 0 then
+      if let some x := Spot.nearest (at_ 0) (at_ 1) (at_ 2) (at_ 3) then
+        out := line "nearest" (said.take 12) (V3.list x) :: out
+    if n.dot n ≠ 0 ∧ m.dot m ≠ 0 then
+      out := line "gap" said [Triangles.triangleGap thin (at_ 0) (at_ 1) (at_ 2) (at_ 3) (at_ 4) (at_ 5)] :: out
+  return out.reverse
+
 def main (args : List String) : IO UInt32 := do
   let [folder] := args | do IO.eprintln "usage: examples FOLDER"; return 2
   IO.FS.createDirAll folder
-  for (name, lines) in [("exact", (Exact.lines.run 1).1), ("maps", maps), ("solids", solids), ("cells", cells)] do
+  for (name, lines) in [("exact", (Exact.lines.run 1).1), ("maps", maps), ("solids", solids), ("cells", cells), ("gaps", (gaps.run 7).1)] do
     IO.FS.writeFile s!"{folder}/{name}.txt" ("\n".intercalate lines ++ "\n")
   return 0

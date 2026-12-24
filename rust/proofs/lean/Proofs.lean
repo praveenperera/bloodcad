@@ -18,3 +18,8 @@ import Proofs.Cells.Ways
 import Proofs.Cells.Faces
 import Proofs.Pieces
 import Proofs.Movement
+import Proofs.Gap
+import Proofs.Edges
+import Proofs.Spot
+import Proofs.Triangles
+import Proofs.Judge
