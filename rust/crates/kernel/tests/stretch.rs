@@ -612,3 +612,54 @@ fn a_part_from_a_grid_keeps_the_error_of_its_faces() {
         assert_eq!(exact.count(), 5);
     }
 }
+
+#[test]
+fn a_thin_wall_that_is_left_behind_the_slab_moves_no_corner() {
+    // a bar as wide as given around y = 0, with a slot from x to x, down to a height
+    let slotted = |[l, w, h]: [f64; 3], slots: &[[f64; 3]]| {
+        let bar = box_at(v3(l, w, h), v3(0.0, -w / 2.0, 0.0));
+        slots.iter().fold(bar, |bar, &[from, to, floor]| {
+            let slot = box_at(v3(to - from, 2.0 * w, 2.0 * h), v3(from, -w, floor));
+            bar.cut(&slot).unwrap()
+        })
+    };
+    let bars = [
+        slotted(
+            [110.49774328100919, 24.405803189997116, 2.1215682896619845],
+            &[
+                [91.02357598790387, 107.18281098257891, 1.5147388849770131],
+                [102.2611652738028, 102.58413569889711, 1.1772881729457856],
+            ],
+        ),
+        slotted(
+            [161.6801038519061, 29.47147855312633, 2.5471963377845546],
+            &[[142.32570032244428, 156.8297007363489, 1.2357966932492932]],
+        ),
+        // the round wall of a hole
+        slotted(
+            [18.80596497058778, 52.80141390948041, 3.871418755753155],
+            &[],
+        )
+        .cut(&rod(
+            2.2662837187907443,
+            12.0,
+            v3(5.941415748969634, 13.655466214494554, -4.0),
+            Direction::Z,
+        ))
+        .unwrap(),
+    ];
+    for bar in bars {
+        let long = bar.bounds().high.x;
+        let end = end_at(&bar, long);
+        let refused = bar.stretched_at(&end, -0.99 * long).unwrap_err();
+        let StretchErrorKind::TooLarge { most } = refused.kind else {
+            panic!("{refused}");
+        };
+        for less in [0.0, 5e-5, 1e-4, 1e-3] {
+            let by = most - less;
+            let made = bar.stretched_at(&end, -by).unwrap();
+            let size = bar.bounds().size();
+            assert_near(made.volume(), bar.volume() - by * size.y * size.z, 1e-8);
+        }
+    }
+}

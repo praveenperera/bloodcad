@@ -92,6 +92,76 @@ fn as_much_of_a_bar_goes_away_as_the_refusal_says() {
     }
 }
 
+/// A bar from x = 0, with slots across it and holes through it that stay within its ends
+fn random_bar(dice: &mut Dice) -> (Solid, [f64; 3]) {
+    let size = [
+        dice.between(5.0, 200.0),
+        dice.between(3.0, 60.0),
+        dice.between(1.0, 40.0),
+    ];
+    let [l, w, h] = size;
+    let block = |x: [f64; 2], wide: f64, z: [f64; 2]| {
+        let middle = at((x[0] + x[1]) / 2.0, 0.0, (z[0] + z[1]) / 2.0);
+        Solid::block(mm(x[1] - x[0]), mm(wide), mm(z[1] - z[0]), middle).unwrap()
+    };
+    let mut bar = block([0.0, l], w, [0.0, h]);
+    for _ in 0..dice.count(1, 3) {
+        let tool = if dice.between(0.0, 1.0) < 0.5 {
+            let radius = dice.between(0.05, 0.3) * w.min(l);
+            let x = dice.between(radius + 0.05, l - radius - 0.05);
+            let place = at(x, dice.between(-0.6, 0.6) * w, -h);
+            Solid::cylinder(mm(radius), mm(3.0 * h), place).unwrap()
+        } else {
+            let from = dice.between(0.05, 0.9) * l;
+            let to = dice.between(from + 0.01 * l, 0.97 * l);
+            block([from, to], 2.0 * w, [dice.between(0.1, 0.9) * h, 2.0 * h])
+        };
+        bar = bar.cut(&tool).unwrap();
+    }
+    (bar, size)
+}
+
+#[test]
+fn what_is_left_of_a_bar_with_holes_and_slots_is_exact_at_the_named_limit() {
+    let mut dice = Dice(4);
+    let mut shortened = 0;
+    for i in 0..120 {
+        let (bar, [l, w, h]) = random_bar(&mut dice);
+        let top = Plane::facing(at(l, 0.0, 0.0), Direction::X).unwrap();
+        let turned = dice.turn();
+        for turned in [None, Some(turned)] {
+            let moved = turned.map(|turn| (bar.moved(turn).unwrap(), top.moved(turn).unwrap()));
+            let (part, top) = moved.unwrap_or_else(|| (bar.clone(), top));
+            let Ok(end) = part.find_face(&faces().on_plane(top)) else {
+                continue;
+            };
+            let asked = part.stretched_at(&end, mm(-0.99 * l));
+            let Err(fault) = asked else {
+                continue;
+            };
+            assert_eq!(fault.code, FaultCode::NotStraight);
+            if fault.required.is_none() {
+                continue;
+            }
+            let told = -required(&fault);
+            let made = part.stretched_at(&end, mm(-told));
+            let made = made.unwrap_or_else(|e| panic!("{i}: {fault}\n{e}"));
+            // the same as a cut there, which has no seam
+            let rest = Solid::block(
+                mm(l),
+                mm(2.0 * w),
+                mm(3.0 * h),
+                at(l / 2.0 - told, 0.0, 0.0),
+            );
+            let cut = bar.common(&rest.unwrap()).unwrap();
+            let off = (made.volume().in_mm3() - cut.volume().in_mm3()) / cut.area().in_mm2();
+            assert!(off.abs() < 1e-6, "{i}: {off:e} mm all over");
+            shortened += 1;
+        }
+    }
+    assert!(shortened > 150, "{shortened}");
+}
+
 #[test]
 fn balls_of_a_frame_as_large_as_the_refusal_says_cover_all_bars() {
     let mut dice = Dice(2);

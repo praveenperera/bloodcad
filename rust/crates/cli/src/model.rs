@@ -1,16 +1,16 @@
 //! From a model to a design that is checked, and to its files
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use bloodcad::{
-    Budget, Design, Digest, Exceptions, Export, Fault, Printer, Refused, Report, Verified,
+    Budget, Design, Exceptions, Export, Fault, FilesIn, Printer, Refused, Report, Verified,
 };
 use bloodcad_lang::diagnostic::Code;
 use bloodcad_lang::nearest::nearest;
 use bloodcad_lang::source::Source;
-use bloodcad_lang::{FileName, InputInfo, Job, Limits, Outcome, run};
-use serde::Deserialize;
+use bloodcad_lang::{FileName, InputInfo, Job, Limits, Outcome, hint_of, run};
 
 use crate::args::{CheckArgs, ExportArgs, ModelArgs};
 use crate::file::read;
@@ -54,49 +54,78 @@ impl Build {
         matches!(self.judged, Judged::Verified(_))
     }
 
-    /// The digest of the design that was judged
-    fn digest(&self) -> Option<Digest> {
+    /// The design that was judged
+    fn design(&self) -> Option<&Design> {
         match &self.judged {
             Judged::NoDesign | Judged::Stopped(_) => None,
-            Judged::Refused(own) => Some(own.report.digest),
-            Judged::Misnamed(own) => Some(own.report.digest),
-            Judged::Verified(own) => Some(own.report().digest),
+            Judged::Refused(own) => Some(&own.design),
+            Judged::Misnamed(own) => Some(&own.design),
+            Judged::Verified(own) => Some(own.design()),
         }
     }
 
-    /// Whether files are of another design than this one, such as the model before its last change or with other sizes
-    fn is_other(&self, files: &FilesThere) -> bool {
-        match files {
-            FilesThere::Nothing => false,
-            FilesThere::Unknown => true,
-            FilesThere::Of(digest) => self.digest().is_none_or(|own| own.to_string() != *digest),
+    /// What an earlier export left in a folder, seen from this design
+    fn files_in(&self, folder: &Path) -> FilesThere {
+        match self.design().map(|design| design.files_in(folder)) {
+            Some(Ok(files)) => FilesThere::of(files),
+            Some(Err(fault)) => FilesThere::Unknown {
+                why: fault.reason.clone(),
+                hint: hint_of(&fault),
+            },
+            None => Self::files_of_nobody(folder),
         }
+    }
+
+    /// The files in a folder while the model gives no design. Only one that is not there or holds nothing has none
+    fn files_of_nobody(folder: &Path) -> FilesThere {
+        let why = match folder.read_dir().map(|mut files| files.next().is_none()) {
+            Ok(true) => return FilesThere::Nothing,
+            Err(error) if error.kind() == ErrorKind::NotFound => return FilesThere::Nothing,
+            Ok(false) => "the model gives no design to compare them with".into(),
+            Err(error) => format!("the folder cannot be read: {error}"),
+        };
+        FilesThere::Unknown { why, hint: None }
     }
 }
 
 /// The files in the folder of an export
-enum FilesThere {
+pub enum FilesThere {
+    /// There is none
     Nothing,
-    /// No report says what they are of
-    Unknown,
-    /// They are of the design with this digest
-    Of(String),
+    /// Each was compared with this design
+    Compared(Compared),
+    /// Nobody can tell what they are of
+    Unknown { why: String, hint: Option<String> },
+}
+
+/// Files that are not as an export of this design leaves them. All others are
+#[derive(Default)]
+pub struct Compared {
+    /// Of another design, or of an earlier state of this one
+    pub stale: Vec<PathBuf>,
+    /// An export wrote them, and they are gone
+    pub missing: Vec<PathBuf>,
+    /// Somebody changed them by hand
+    pub changed: Vec<PathBuf>,
 }
 
 impl FilesThere {
-    fn look(folder: &Path) -> Self {
-        #[derive(Deserialize)]
-        struct Reported {
-            digest: String,
-        }
-        if !folder.read_dir().is_ok_and(|mut all| all.next().is_some()) {
-            return Self::Nothing;
-        }
-        let report = read(&folder.join("report.json")).ok();
-        match report.and_then(|own| serde_json::from_slice::<Reported>(&own).ok()) {
-            Some(own) => Self::Of(own.digest),
-            None => Self::Unknown,
-        }
+    fn of(files: FilesIn) -> Self {
+        let (others, changed) = match files {
+            FilesIn::Nothing => return Self::Nothing,
+            FilesIn::OfThis(_) => return Self::Compared(Compared::default()),
+            FilesIn::Stale { files, changed } => (files, changed),
+            FilesIn::Changed { files } => (Vec::new(), files),
+        };
+        // a user prints neither, but only one of them is there to be printed
+        let (stale, missing) = others
+            .into_iter()
+            .partition(|file| file.symlink_metadata().is_ok());
+        Self::Compared(Compared {
+            stale,
+            missing,
+            changed,
+        })
     }
 }
 
@@ -109,8 +138,24 @@ pub struct EdgeBuild {
 /// The files of an export
 pub struct Written {
     pub folder: PathBuf,
+    /// Whether the caller gave up the places of the export before
+    pub is_anew: bool,
     pub result: Result<Export, Fault>,
     pub time: Duration,
+}
+
+impl Written {
+    /// Files of an earlier export that are still in the folder though the design no longer has them, and what that means
+    pub fn left(&self) -> impl Iterator<Item = (PathBuf, &'static str)> {
+        // without `--anew` nothing is taken away, and with it only what nobody touched
+        let meaning = if self.is_anew {
+            "somebody changed it, so it stays. It belongs to the parts as they lay before, and its part numbers no longer fit, so do not open it together with the new files"
+        } else {
+            "it is of an earlier export, and this design no longer has it"
+        };
+        let files = self.result.iter().flat_map(|own| &own.saved.leftover);
+        files.map(move |file| (self.folder.join(file), meaning))
+    }
 }
 
 /// A model with all that its builds need
@@ -306,7 +351,6 @@ pub fn check(args: &CheckArgs) -> Answer {
     } else {
         Vec::new()
     };
-    let files = FilesThere::look(&session.out);
     let is_good = build.is_good() && edges.iter().all(|edge| edge.build.is_good());
     Shown {
         source: &session.source,
@@ -314,7 +358,7 @@ pub fn check(args: &CheckArgs) -> Answer {
         edges: &edges,
         written: None,
         command: Command::Check,
-        stale_files: build.is_other(&files).then_some(session.out.as_path()),
+        there: Some((&session.out, build.files_in(&session.out))),
         is_good,
     }
     .answer(
@@ -339,6 +383,7 @@ pub fn export(args: &ExportArgs) -> Answer {
                 verified.export(&folder)
             },
             folder: folder.clone(),
+            is_anew: args.anew,
             time: start.elapsed(),
         }),
         _ => None,
@@ -347,15 +392,14 @@ pub fn export(args: &ExportArgs) -> Answer {
         .as_ref()
         .is_some_and(|written| written.result.is_ok());
     // somebody who misses the error would take the files of an earlier run for new ones
-    let is_stale = !is_good && build.is_other(&FilesThere::look(&folder));
-    let stale_files = is_stale.then_some(folder.as_path());
+    let there = (!is_good).then(|| (folder.as_path(), build.files_in(&folder)));
     Shown {
         source: &session.source,
         build: &build,
         edges: &[],
         written: written.as_ref(),
         command: Command::Export,
-        stale_files,
+        there,
         is_good,
     }
     .answer(
