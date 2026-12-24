@@ -416,7 +416,7 @@ impl Checker<'_> {
                     Ok(parts) => {
                         for (name, (ty, part)) in names.iter().zip(parts) {
                             let code = part(from.clone());
-                            if &*name.text != "_" {
+                            if !name.is_nothing() {
                                 self.keep(name, Typed { ty, code }, steps);
                             } else if ty.must_use().is_some() {
                                 let code = code.map(|code| given_up(&ty, code, name.span));
@@ -608,6 +608,12 @@ impl Checker<'_> {
     }
 
     fn name(&mut self, name: &Name, want: Option<&Type>) -> Checked {
+        if name.is_nothing() {
+            let problem = Diagnostic::new(ErrorCode::UnknownName, name.span, "`_` has no value");
+            return Err(
+                self.tell(problem.hint("`_` throws a value away, give it a name to use it"))
+            );
+        }
         if let Some(at) = self
             .body
             .locals
@@ -681,6 +687,7 @@ impl Checker<'_> {
             .rev()
             .map(|own| Rc::clone(&own.name))
             .chain(self.globals.names().cloned())
+            .filter(|name| &**name != "_")
             .collect();
         let mut known: Vec<&str> = known.iter().map(|name| &**name).collect();
         for constant in self

@@ -550,7 +550,7 @@ impl<'a> Parser<'a> {
 
     fn input(&mut self, doc: String) -> Read<Input> {
         self.bump();
-        let name = self.name("a name for the size")?;
+        let name = self.readable_name("a name for the size")?;
         if !self.is(Sign::Colon) {
             return Err(self.expected_hint(
                 "`:` and a type",
@@ -604,7 +604,7 @@ impl<'a> Parser<'a> {
 
     fn function(&mut self) -> Read<Function> {
         self.bump();
-        let name = self.name("a name for the function")?;
+        let name = self.readable_name("a name for the function")?;
         if self.is(Sign::Less) {
             let span = self.token().span;
             return Err(self.foreign(
@@ -695,6 +695,7 @@ impl<'a> Parser<'a> {
                 break;
             }
             let token = self.token();
+            self.readable("the name of a field")?;
             let field = self.field("field")?;
             if token.kind == Kind::BigName {
                 let small = field.name.text.to_lowercase();
@@ -760,6 +761,23 @@ impl<'a> Parser<'a> {
             }
             _ => Err(self.expected(what)),
         }
+    }
+
+    /// The name of something that nothing else can stand for, so `_` alone is none
+    fn readable_name(&mut self, what: &str) -> Read<Name> {
+        self.readable(what)?;
+        self.name(what)
+    }
+
+    /// Refuses `_` where a name has to follow that other lines can write
+    fn readable(&mut self, what: &str) -> Read<()> {
+        let token = self.token();
+        if token.kind != Kind::Name || self.slice(token.span) != "_" {
+            return Ok(());
+        }
+        let problem = Diagnostic::new(Code::UnexpectedToken, token.span, "`_` is no name")
+            .mismatch(what, "`_`");
+        Err(self.tell(problem.hint("give it a name that other lines can write")))
     }
 
     fn big_name(&mut self, what: &str) -> Read<Name> {
@@ -1762,7 +1780,7 @@ impl<'a> Parser<'a> {
                         "write `.Case => value,`",
                     ));
                 }
-                if &*name.text == "_" {
+                if name.is_nothing() {
                     PatternKind::Any
                 } else {
                     PatternKind::Name(name)

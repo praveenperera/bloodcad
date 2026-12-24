@@ -297,7 +297,7 @@ pub fn check(source: &Source, registry: &Registry) -> Report {
         body: Body::new(Faults::EndTheRun),
         problems: parsed.problems,
     };
-    // names that a broken piece of the text declares are not known here, and that says nothing
+    // names that a broken piece of the text declares are not known here, and that says nothing. `_` declares none
     let broken = !checker.problems.is_empty();
     let program = checker.file(parsed.file, broken);
     let mut problems = checker.problems;
@@ -356,7 +356,10 @@ fn declared(source: &Source) -> BTreeSet<&str> {
                 | Word::With,
             ) => takes = true,
             LexedKind::Name | LexedKind::BigName if takes => {
-                _ = names.insert(source.slice(token.span))
+                let name = source.slice(token.span);
+                if name != "_" {
+                    _ = names.insert(name);
+                }
             }
             // `let (a, b) = ..`, and the parameters of a function
             LexedKind::Sign(Sign::Equals | Sign::OpenCurly) | LexedKind::Word(_) => takes = false,
@@ -1173,13 +1176,10 @@ impl Checker<'_> {
         variable
     }
 
-    /// Keeps a value that has no name in the model, for steps that read it
+    /// Keeps a value that has no name in the model, for steps that read it. It gets a place in the frame alone, so no name of the model,
+    /// whatever its letters, can lead to it
     fn keep_hidden(&mut self, value: Typed, steps: &mut Steps) -> Variable {
-        let name = Name {
-            text: "_".into(),
-            span: Span::default(),
-        };
-        let variable = Variable::Local(self.declare(&name, &value.ty, IfUnread::Nothing));
+        let variable = Variable::Local(self.body.places.next(value.ty.kind()));
         steps.store(value.code, variable);
         variable
     }
@@ -1198,6 +1198,9 @@ impl Checker<'_> {
     }
 
     fn add_local(&mut self, name: &Name, value: Option<(Type, Variable)>, if_unread: IfUnread) {
+        if name.is_nothing() {
+            return;
+        }
         self.body.locals.push(Local {
             name: Rc::clone(&name.text),
             span: name.span,
