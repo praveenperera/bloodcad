@@ -26,6 +26,7 @@ use crate::tolerance::REACH;
 use crate::trig::atan2;
 use crate::vector::V3;
 
+pub(crate) use faces::FACE_FLAT;
 use faces::FaceGroups;
 
 pub use curvature::Curvature;

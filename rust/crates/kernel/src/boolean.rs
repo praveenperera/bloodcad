@@ -19,7 +19,7 @@ use crate::error::{
 use crate::facet::DEEP;
 use crate::ids::{Id, Table, Triangle};
 use crate::in_file::grain;
-use crate::solid::{Draft, Solid};
+use crate::solid::{Draft, Solid, Weaving};
 use crate::tangle::FlawLimits;
 use crate::tolerance::{FINEST, LEVEL, SPECK};
 use crate::vector::ORIGIN;
@@ -135,6 +135,23 @@ pub(crate) struct Settled {
     /// same corners. When an input is not at rest, all of its triangles have a mark
     pub(crate) changed: Table<Triangle, bool>,
     blemish: Blemish,
+}
+
+impl Solid {
+    /// The same solid without points that its shape does not need, as after a Boolean. All of its
+    /// triangles get a look
+    pub(crate) fn settled(&self) -> Result<Self, ShapeError> {
+        let draft = || Draft {
+            points: self.points().clone(),
+            weaving: Weaving {
+                corners: self.corners().clone(),
+                pair: self.pair().clone(),
+            },
+            faces: self.faces().clone(),
+        };
+        let fresh = Table::filled(self.triangle_count(), true);
+        Ok(proven_clean(draft(), draft, &fresh)?.solid)
+    }
 }
 
 impl Solid {
