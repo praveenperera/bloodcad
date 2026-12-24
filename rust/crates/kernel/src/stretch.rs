@@ -94,6 +94,8 @@ impl Solid {
             })
             .collect();
         spans.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let heights = self.points().iter().map(|&p| (p - on).dot(normal));
+        let back = heights.fold(0.0, f64::min);
         let mut end = 0.0f64;
         for (low, high) in spans {
             if high >= end - 2.0 * SPECK {
@@ -104,9 +106,9 @@ impl Solid {
             // rounding leaves the face itself a little off zero on a slanted part. More than a speck
             // of material has to stay on both sides of a slab, unless rounds or other shapes follow
             // there
-            let is_at_face = end >= -2.0 * SPECK;
-            if -distance > room + LEVEL || is_at_face && -distance >= room - 2.0 * SPECK {
-                let most = if is_at_face { room - 3.0 * SPECK } else { room };
+            let is_at_end = end >= -2.0 * SPECK || high <= back + 2.0 * SPECK;
+            if -distance > room + LEVEL || is_at_end && -distance >= room - 2.0 * SPECK {
+                let most = if is_at_end { room - 3.0 * SPECK } else { room };
                 let kind = if most > SPECK {
                     TooLarge { most }
                 } else {

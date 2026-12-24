@@ -522,6 +522,43 @@ fn a_face_with_a_pocket_right_behind_it_cannot_go_back() {
 }
 
 #[test]
+fn a_part_that_is_straight_to_its_back_keeps_material_there() {
+    let lip = |room: f64| {
+        let outline = [
+            v2(0.0, 0.0),
+            v2(room, 0.0),
+            v2(room + 2.0, 2.0),
+            v2(room + 2.0, 8.0),
+            v2(room, 10.0),
+            v2(0.0, 10.0),
+        ];
+        raised(Loop::polygon(&outline).unwrap(), 5.0, Tolerance::STANDARD)
+    };
+    let part = lip(8.0);
+    let end = end_at(&part, 10.0);
+    for by in [-9.0, -8.0] {
+        let refused = part.stretched_at(&end, by).unwrap_err();
+        assert!(refused.place.is_some());
+        let StretchErrorKind::TooLarge { most } = refused.kind else {
+            panic!("{refused}");
+        };
+        assert_near(most, 8.0, 1e-4);
+        let made = part.stretched_at(&end, -most).unwrap();
+        assert_near(made.bounds().size().x, 10.0 - most, 1e-9);
+    }
+    // the same with a bar behind the straight piece, which stays
+    let bar = box_at(v3(3.0, 20.0, 5.0), v3(-3.0, -5.0, 0.0));
+    let held = part.union(&bar).unwrap();
+    let made = held.stretched_at(&end_at(&held, 10.0), -8.0).unwrap();
+    assert_near(made.volume(), 300.0 + 80.0, 1e-3);
+    let thin = lip(5e-5);
+    let end = end_at(&thin, 2.0);
+    let refused = thin.stretched_at(&end, -1.0).unwrap_err();
+    assert_eq!(refused.kind, StretchErrorKind::NotStraight);
+    assert!(refused.place.is_some());
+}
+
+#[test]
 fn a_face_on_a_slanted_part_moves_along_its_normal() {
     let part = rounded_block();
     for way in [Affine::turn_z(33.0), slant()] {
