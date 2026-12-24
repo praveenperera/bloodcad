@@ -44,14 +44,19 @@ fn jams(j: &Joint) -> JointLean {
 fn a_post_on_any_side_of_a_ball_joint_is_in_the_way() {
     let j = ball_joint(ball()).unwrap();
     let most = j.swing().unwrap().most;
-    for side in [0.0, 45.0, 90.0, 180.0, 217.0] {
+    for side in [0.0, 17.0, 45.0, 90.0, 180.0, 217.0] {
         let own = j.join(FIRST, &post(14.0, side)).unwrap();
         let at = jams(&own);
         assert!(at.lean > 25.0 && at.lean <= most + 1e-9, "{at:?}");
         let off = (at.toward - side + 180.0).rem_euclid(360.0) - 180.0;
         assert!(off.abs() < 25.0, "{at:?} for {side}");
-        // the corner of the stem goes out by 12.5 mm at most, and the post begins 15 mm out
-        assert_verdict(&j.join(FIRST, &post(17.0, side)).unwrap(), "ok");
+        // the corner of the stem goes out by 12.5 mm at most, and the posts begin from 13 mm on
+        for away in [15.0, 16.0, 18.0] {
+            assert_verdict(&j.join(FIRST, &post(away, side)).unwrap(), "ok");
+        }
+    }
+    for away in [12.0, 13.0] {
+        jams(&j.join(FIRST, &post(away, 17.0)).unwrap());
     }
 }
 

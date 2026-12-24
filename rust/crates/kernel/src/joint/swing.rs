@@ -55,9 +55,13 @@ pub struct JointLean {
 impl JointSwing {
     /// Where the second half is in the first
     pub fn at(&self, at: JointLean) -> Placement {
+        Placement::of_rigid(self.place.map().then(self.leant(at)))
+    }
+
+    /// Takes the second half there from where its stem stands upright
+    fn leant(&self, at: JointLean) -> Affine {
         let spun = Affine::turn(at.turned, self.stem());
-        let leant = Affine::turn(at.lean, self.across(at.toward));
-        Placement::of_rigid(self.place.map().then(spun).then(leant))
+        spun.then(Affine::turn(at.lean, self.across(at.toward)))
     }
 
     /// One of the swings, to look at: from one side over the middle to the other side, which is
@@ -137,6 +141,13 @@ impl JointSwing {
         }
         let left = open.pop();
         Ok(match (best, left) {
+            (Some(touch), _) if work >= MOST_WORK => {
+                // others may be nearer, so what is told is at least right for this lean
+                let mut near = self.told(touch);
+                let leant = second.moved(self.leant(near.at))?;
+                near.gap = first.gap_to(&leant)?.unwrap_or(0.0).min(near.gap);
+                SwingGap::Below(near)
+            }
             (Some(touch), _) => SwingGap::Below(self.told(touch)),
             (None, Some(pair)) if pair.gap < least => {
                 let touch = Touch::between(pair.nodes, &sides, most);
