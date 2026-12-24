@@ -167,9 +167,7 @@ impl EdgeTool {
                 continue;
             }
             self.mark(None);
-            for t in &self.soup.triangles[old..] {
-                self.backs.push(t.map(|p| self.soup.points[p]));
-            }
+            self.hide(old);
         }
     }
 
@@ -215,6 +213,60 @@ impl EdgeTool {
                 TubeEnd::Finish => [a, b, c],
                 TubeEnd::Start => [a, c, b],
             });
+        }
+    }
+
+    /// The same for an end that must not show on the result
+    pub(super) fn hidden_cap(&mut self, ring: &[PointId], end: TubeEnd) {
+        let old = self.soup.triangles.len();
+        self.cap(ring, end);
+        self.hide(old);
+    }
+
+    /// Remembers all triangles from `old` on as ones that must not show
+    fn hide(&mut self, old: usize) {
+        for t in &self.soup.triangles[old..] {
+            self.backs.push(t.map(|p| self.soup.points[p]));
+        }
+    }
+
+    /// A solid behind a wall, from rows of points on it and the way back from each row
+    ///
+    /// Only the wall itself may show on the result
+    pub(super) fn behind_wall(rows: &[Vec<V3>], ways: &[V3]) -> Result<EdgePart, Flaw> {
+        let mut t = Self::default();
+        let rings: Vec<[Ring; 2]> = rows
+            .iter()
+            .zip(ways)
+            .map(|(row, &way)| {
+                let back: Vec<V3> = row.iter().map(|&p| p + way).collect();
+                [t.ring(row), t.ring(&back)]
+            })
+            .collect();
+        for pair in rings.windows(2) {
+            let ([a, _], [b, _]) = (&pair[0], &pair[1]);
+            t.strips(a, b);
+        }
+        let old = t.soup.triangles.len();
+        for pair in rings.windows(2) {
+            let ([a, p], [b, q]) = (&pair[0], &pair[1]);
+            t.strips(q, p);
+            let last = a.len() - 1;
+            t.soup.quad([a[last], p[last], q[last], b[last]]);
+            t.soup.quad([p[0], a[0], b[0], q[0]]);
+        }
+        if let [[first, back], .., [last, far]] = &rings[..] {
+            t.strips(back, first);
+            t.strips(last, far);
+        }
+        t.hide(old);
+        t.finished()
+    }
+
+    /// Joins two rows of points
+    fn strips(&mut self, a: &[PointId], b: &[PointId]) {
+        for (from, to) in a.windows(2).zip(b.windows(2)) {
+            self.soup.quad([from[0], from[1], to[1], to[0]]);
         }
     }
 

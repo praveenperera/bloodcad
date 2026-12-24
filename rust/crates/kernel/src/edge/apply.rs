@@ -7,10 +7,12 @@ use crate::bounds::Bounds;
 use crate::edge::build::{ChainId, EdgeMade};
 use crate::edge::error::Flaw;
 use crate::edge::roll::Sags;
+use crate::edge::walk::SAME_FACE;
 use crate::edge::work::{EdgeChain, EdgeForm, EdgeWork, Turn};
 use crate::error::ShapeErrorKind;
 use crate::gap::{point_triangle_gap2, segment_gap2};
 use crate::ids::{Id, PointId, Table, Triangle};
+use crate::mesh::height_and_normal;
 use crate::solid::{Shell, Shells, Solid};
 use crate::tolerance::{LEVEL, SPECK};
 use crate::tree::BoxTree;
@@ -53,6 +55,48 @@ impl<'a> Skin<'a> {
 /// The exact places of all points of a solid
 fn places_of(s: &Solid) -> HashSet<[u64; 3]> {
     s.points().iter().map(|p| p.key()).collect()
+}
+
+/// Whether a triangle of a result is a part of another triangle
+///
+/// One that only crosses it is none, even where its middle lies on the line between both, and nor is
+/// one without a width
+fn lies_on(t: [V3; 3], whole: [V3; 3]) -> bool {
+    let middle = (t[0] + t[1] + t[2]) * (1.0 / 3.0);
+    if point_triangle_gap2(middle, whole) >= SPECK * SPECK {
+        return false;
+    }
+    let [(width, facing), (height, normal)] =
+        [t, whole].map(|[a, b, c]| height_and_normal(a, b, c));
+    // a sliver has no plane
+    width >= SPECK
+        && (height < SPECK
+            || facing.dot(normal).abs() > SAME_FACE
+                && t.iter()
+                    .all(|&p| (p - whole[0]).dot(normal).abs() < 2.0 * SPECK))
+}
+
+/// The width of the widest patch among some triangles, as the area for each mm of its length
+fn widest_patch(s: &Solid, mut is_left: Table<Triangle, bool>) -> f64 {
+    let mut widest: f64 = 0.0;
+    for first in is_left.ids() {
+        if !std::mem::take(&mut is_left[first]) {
+            continue;
+        }
+        let (mut area, mut bounds, mut next) = (0.0, Bounds::of(&s.triangle(first)), vec![first]);
+        while let Some(t) = next.pop() {
+            area += 0.5 * s.normal(t).len();
+            bounds = bounds.join(Bounds::of(&s.triangle(t)));
+            for h in t.sides() {
+                let other = s.pair()[h].triangle();
+                if std::mem::take(&mut is_left[other]) {
+                    next.push(other);
+                }
+            }
+        }
+        widest = widest.max(area / bounds.size().len());
+    }
+    widest
 }
 
 impl EdgeWork<'_> {
@@ -289,18 +333,21 @@ impl Step<'_> {
         // between coarse facets a tool cannot follow the face any closer than they do
         let slack = 2.0 * self.work.tolerance.chord + 1e-3 + sag;
         let (mut stack, mut found) = (Vec::new(), Vec::new());
-        result.places().any(|[a, b, c]| {
-            let p = (a + b + c) * (1.0 / 3.0);
-            if room.gap2(Bounds::point(p)) > 0.0 {
-                return false;
-            }
-            found.clear();
-            around.collect(Bounds::point(p).grown(SPECK), &mut stack, &mut found);
-            found
-                .iter()
-                .any(|&k| point_triangle_gap2(p, backs[k as usize]) < SPECK * SPECK)
-                && !self.old.touches(p, slack)
-        })
+        let is_shown: Table<Triangle, bool> = result
+            .places()
+            .map(|t| {
+                let p = (t[0] + t[1] + t[2]) * (1.0 / 3.0);
+                if room.gap2(Bounds::point(p)) > 0.0 {
+                    return false;
+                }
+                found.clear();
+                around.collect(Bounds::point(p).grown(SPECK), &mut stack, &mut found);
+                found.iter().any(|&k| lies_on(t, backs[k as usize])) && !self.old.touches(p, slack)
+            })
+            .collect();
+        // where two parts of a tool have facets on one and the same round, a step between them is
+        // no wider than facets are
+        widest_patch(result, is_shown) > self.work.tolerance.chord
     }
 
     /// Checks that the rounds still touch the faces beside them

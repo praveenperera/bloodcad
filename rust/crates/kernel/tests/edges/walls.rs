@@ -2,14 +2,15 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{cos, sin};
+use bloodcad_kernel::trig::{cos, hypot, sin};
 use bloodcad_kernel::{
-    Affine, ChamferSize, EdgeError, EdgeRound, FilletRoom, Loop, Solid, Tolerance, V2, V3, v2, v3,
+    Affine, ChamferSize, EdgeError, EdgeRound, FilletRoom, Loop, ORIGIN, Solid, Tolerance, V2, V3,
+    v2, v3,
 };
 
 use super::support::{
     GAP, STANDARD, around, assert_near, assert_no_room, cornered, fineness, flat, foot_post,
-    raised, round, round_to, rounds_at, slanted, sound, stood,
+    raised, rod_of, round, round_to, rounds_at, slanted, sound, stood,
 };
 
 /// A prism over a triangle with a side of 20 mm and two of 40 mm
@@ -195,6 +196,96 @@ fn one_unlike_corner_does_not_spoil_a_loop_of_edges() {
         let rim = foot.map(|p| v3(if p.y == 21.0 { 12.0 } else { p.x }, p.y, 20.0));
         assert!(sound(round(&s, &rim, 2.0)).volume() < s.volume() - 90.0);
     }
+}
+
+/// A round post of 10 mm cut off at an x, on a slab, with a round at its flat wall and one at its
+/// curved wall
+fn cut_post(at: f64, [on_flat, on_arc]: [f64; 2]) -> (Solid, Result<Solid, EdgeError>) {
+    let t = fineness(0.002, 3.0);
+    let post = rod_of(10.0, 10.0, ORIGIN, t)
+        .cut(&cornered(30.0, 30.0, 30.0, v3(at, -15.0, -5.0)))
+        .unwrap();
+    let s = cornered(50.0, 50.0, 5.0, v3(-25.0, -25.0, -5.0))
+        .union(&post)
+        .unwrap();
+    let rounds = [(v3(at, 0.0, 0.0), on_flat), (v3(-10.0, 0.0, 0.0), on_arc)];
+    let made = s.fillet_each(&rounds_at(&s, &rounds), t);
+    (s, made)
+}
+
+/// How far a place lies in the air in front of a wall on a floor with a round in the corner between
+/// them, for its distance from the wall and its height
+fn air_at_foot(from_wall: f64, height: f64, radius: f64) -> f64 {
+    if height >= radius {
+        from_wall
+    } else if from_wall >= radius {
+        height
+    } else {
+        radius - hypot(radius - from_wall, radius - height)
+    }
+}
+
+/// The most that the foot of a cut post lies off its exact surface
+fn off_cut_post(made: &Solid, at: f64, [on_flat, on_arc]: [f64; 2]) -> f64 {
+    let off = |p: V3| {
+        let flat = air_at_foot(p.x - at, p.z, on_flat);
+        let arc = air_at_foot(hypot(p.x, p.y) - 10.0, p.z, on_arc);
+        flat.max(arc).abs()
+    };
+    made.places()
+        .flat_map(|[a, b, c]| [a, b, c, (a + b + c) * (1.0 / 3.0)])
+        .filter(|p| p.z > 1e-6 && p.z < 9.99)
+        .map(off)
+        .fold(0.0, f64::max)
+}
+
+#[test]
+fn unlike_rounds_meet_at_a_curved_and_a_flat_wall() {
+    // a round post cut off through its axis and beside it, with what another CAD tool adds
+    for (at, radii, more) in [
+        (-5.0, [2.0, 2.0], 36.182),
+        (0.0, [3.0, 1.0], 46.229),
+        (0.0, [1.0, 3.0], 69.885),
+        (5.0, [2.0, 2.0], 53.312),
+    ] {
+        let (s, made) = cut_post(at, radii);
+        let m = sound(made);
+        assert_near(m.volume() - s.volume(), more, 0.15);
+        let off = off_cut_post(&m, at, radii);
+        assert!(off < 0.004, "{off} mm off at {at}");
+    }
+}
+
+/// Rounds of these sizes at the feet of a post cut off anywhere, against the exact surface
+///
+/// Both sides of the foot have facets of 0.002 mm, and where they meet one adds to the other
+fn assert_cut_posts_are_exact(radii: [f64; 2]) {
+    for at in [
+        -8.0, -6.5, -5.0, -3.0, -1.0, -0.1, 0.0, 0.1, 2.0, 5.0, 7.0, 9.0,
+    ] {
+        let made = sound(cut_post(at, radii).1);
+        assert_eq!((made.euler(), made.shell_count()), (2, 1));
+        let off = off_cut_post(&made, at, radii);
+        assert!(off < 0.004, "{off} mm off at {at} for {radii:?}");
+    }
+}
+
+#[test]
+fn like_rounds_meet_at_a_post_that_is_cut_off_anywhere() {
+    assert_cut_posts_are_exact([1.0, 1.0]);
+    assert_cut_posts_are_exact([3.0, 3.0]);
+}
+
+#[test]
+fn a_wide_round_on_the_flat_side_meets_a_narrow_one_on_the_arc() {
+    assert_cut_posts_are_exact([3.0, 0.5]);
+    assert_cut_posts_are_exact([2.0, 1.0]);
+}
+
+#[test]
+fn a_narrow_round_on_the_flat_side_meets_a_wide_one_on_the_arc() {
+    assert_cut_posts_are_exact([0.5, 3.0]);
+    assert_cut_posts_are_exact([1.0, 2.0]);
 }
 
 /// A block of 200 mm whose lowest wall in x stands on a place of the ground, turned by 30 degrees

@@ -4,7 +4,8 @@ use crate::edge::build::{ChainId, ContactLine, EdgeMade, EdgePlan, PlannedChain,
 use crate::edge::corner::CornerId;
 use crate::edge::cut::EdgeCut;
 use crate::edge::error::Flaw;
-use crate::edge::miter::{EdgeMiter, End, MiterEnd, MiterId, Onward};
+use crate::edge::meeting::{CornerEnd, CornerEndId, CornerWalls, CornerWay, Corners, corner_ends};
+use crate::edge::miter::{EdgeMiter, End, MiterEnd, MiterId, MiterWall, Onward};
 use crate::edge::tool::{EdgePart, EdgeTool, TubeEnd, against};
 use crate::edge::work::{ChainEnd, EdgeChain, EdgeWork, Turn};
 use crate::ids::Table;
@@ -16,18 +17,29 @@ use crate::vector::V3;
 /// What all edges of a crossing tool have to know about each other
 struct Crossings<'a> {
     miters: &'a Table<MiterId, EdgeMiter>,
-    /// How far the tools reach past each miter, for the wider of the two
-    past: Table<MiterId, f64>,
+    reach: Table<MiterId, MiterReach>,
     /// The points of the rings at each corner patch
     at_patches: Table<CornerId, Vec<Option<Vec<V3>>>>,
     facets: usize,
     tolerance: Tolerance,
 }
 
+/// How far tools reach at a miter, for the wider of the two
+#[derive(Clone, Copy, Debug, Default)]
+struct MiterReach {
+    /// The way past it
+    past: f64,
+    /// The width of the tool
+    width: f64,
+}
+
 /// The rings along one chain, and what its tool does past shared miters
 struct Tube {
+    /// Without any where the parts at the corners at both ends meet
     rings: Vec<Vec<V3>>,
     shared: Vec<(MiterId, EdgePart)>,
+    /// What it does at the corners at its ends where something is curved
+    corners: Vec<(MiterId, CornerEnd)>,
 }
 
 impl EdgeChain {
@@ -56,7 +68,7 @@ impl EdgeWork<'_> {
         turn: Turn,
     ) -> Result<EdgeMade, Flaw> {
         let facets = plan.facets;
-        let past = ways_past(chains, miters, plan)?;
+        let reach = reaches(chains, miters, plan)?;
         let mut parts: Vec<EdgePart> = Vec::new();
         let mut at_patches = Table::default();
         for c in &plan.corners {
@@ -72,13 +84,16 @@ impl EdgeWork<'_> {
         }
         let crossings = Crossings {
             miters,
-            past,
+            reach,
             at_patches,
             facets,
             tolerance: self.tolerance,
         };
         // what the two tools at a shared miter do past it
         let mut shared: Table<MiterId, Vec<EdgePart>> = miters.iter().map(|_| Vec::new()).collect();
+        let mut corners = Corners::default();
+        let mut at_miters: Table<MiterId, Vec<CornerEndId>> =
+            miters.iter().map(|_| Vec::new()).collect();
         let mut touches = Vec::new();
         let mut contacts = Vec::new();
         for (i, c) in chains.numbered() {
@@ -90,6 +105,13 @@ impl EdgeWork<'_> {
                 shared[m].push(part);
             }
             let mut rings = tube.rings;
+            let (own, ends): (Vec<MiterId>, Vec<CornerEnd>) = tube.corners.into_iter().unzip();
+            for (m, end) in own.into_iter().zip(corners.add(ends, rings.is_empty())) {
+                at_miters[m].push(end);
+            }
+            if rings.is_empty() {
+                continue;
+            }
             if c.is_closed {
                 rings.push(rings[0].clone());
             }
@@ -103,6 +125,11 @@ impl EdgeWork<'_> {
             parts.push(closed_tube(&rings[half..], surface)?);
         }
         let (mut lids, mut backs, mut solids) = (Vec::new(), Vec::new(), Vec::new());
+        let pairs: Vec<[CornerEndId; 2]> = at_miters
+            .iter()
+            .filter_map(|both| <[_; 2]>::try_from(&both[..]).ok())
+            .collect();
+        parts.append(&mut corners.parts(&pairs)?);
         for part in parts {
             lids.extend(part.lids);
             backs.extend(part.backs);
@@ -130,14 +157,13 @@ impl EdgeWork<'_> {
     }
 }
 
-/// How far the tools reach past each miter, for the wider of the two
-fn ways_past(
+/// How far the tools reach at each miter
+fn reaches(
     chains: &Table<ChainId, EdgeChain>,
     miters: &Table<MiterId, EdgeMiter>,
     plan: &EdgePlan<'_>,
-) -> Result<Table<MiterId, f64>, Flaw> {
-    let mut past = Table::filled(miters.len(), 0.0_f64);
-    let mut first: Table<MiterId, Option<EdgeCut>> = Table::filled(miters.len(), None);
+) -> Result<Table<MiterId, MiterReach>, Flaw> {
+    let mut reach = Table::filled(miters.len(), MiterReach::default());
     for (i, c) in chains.numbered() {
         let cuts = &plan.rows[i].cuts;
         for (end, &MiterEnd { miter, on }) in c.miters() {
@@ -146,22 +172,20 @@ fn ways_past(
                 End::High => cuts[cuts.len() - 1],
             };
             let m = &miters[miter];
-            if first[miter].is_some_and(|other| !m.fits(&cut, &other)) {
-                return Err(Flaw::BadEdge);
-            }
-            first[miter] = Some(cut);
             // where the wall of the other edge leans out, it goes on past the corner
             let ahead = match m.wall_past(end) {
-                Some(wall) => on
+                MiterWall::Flat(wall) => on
                     .ways_onto(&cut.ring(plan.facets), wall)?
                     .into_iter()
                     .fold(0.0, f64::max),
-                None => 0.0,
+                MiterWall::Bent(_) => 0.0,
             };
-            past[miter] = past[miter].max(ahead + (m.reach + 0.5) * cut.width());
+            let own = &mut reach[miter];
+            own.width = own.width.max(cut.width());
+            own.past = own.past.max(ahead + (m.reach + 0.5) * cut.width());
         }
     }
-    Ok(past)
+    Ok(reach)
 }
 
 impl Crossings<'_> {
@@ -178,7 +202,7 @@ impl Crossings<'_> {
             let is_gone = |p: V3| {
                 c.miters().any(|(_, e)| {
                     let m = &self.miters[e.miter];
-                    let far = self.past[e.miter].max(m.crossed * cut.width());
+                    let far = self.reach[e.miter].past.max(m.crossed * cut.width());
                     (p - m.at).len() <= 1.5 * (far + cut.width())
                 })
             };
@@ -219,6 +243,7 @@ impl Crossings<'_> {
     ) -> Result<Tube, Flaw> {
         let mut rings: Vec<Vec<V3>> = Vec::new();
         let mut shared = Vec::new();
+        let mut at_corners = Vec::new();
         for (k, cut) in row.cuts.iter().enumerate() {
             let points = cut.ring(self.facets);
             match row.end_at(k) {
@@ -233,20 +258,24 @@ impl Crossings<'_> {
                 }
                 Some((end, ChainEnd::Miter(before))) => {
                     let e = c.miter_at(end).ok_or(Flaw::BadEdge)?;
-                    let past = self.past[e.miter];
-                    if self.miters[e.miter].is_shared {
-                        let ways = self.ways_alone(e, end, &points)?;
+                    let past = self.reach[e.miter].past;
+                    let m = &self.miters[e.miter];
+                    if !m.is_shared {
+                        let mut own = e.on.rings(self.tolerance, &points, (0.0, before + past));
+                        if end == End::Low {
+                            own.reverse();
+                        }
+                        rings.append(&mut own);
+                    } else if let MiterWall::Flat(wall) = m.wall_past(end) {
+                        let ways = e.on.ways_onto(&points, wall)?;
                         let least = ways.iter().copied().fold(0.0, f64::min);
                         let own = self.shared_tool(e, cut, (least, past), end, surface)?;
                         shared.push((e.miter, own));
                         let moved = points.iter().zip(&ways);
                         rings.push(moved.map(|(&p, &by)| p + e.on.along * by).collect());
                     } else {
-                        let mut own = e.on.rings(self.tolerance, &points, (0.0, before + past));
-                        if end == End::Low {
-                            own.reverse();
-                        }
-                        rings.append(&mut own);
+                        at_corners.push((e, end));
+                        rings.push(points);
                     }
                 }
                 Some(at) => rings.extend(end_rings(s, c, cut, at, points)),
@@ -259,16 +288,53 @@ impl Crossings<'_> {
                 }
             }
         }
-        Ok(Tube { rings, shared })
+        let ways = at_corners
+            .iter()
+            .map(|&(e, end)| self.corner_way(e, end, row, c.turn))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut corners = Vec::new();
+        if !ways.is_empty() {
+            let own = corner_ends(&rings, &ways, surface)?;
+            rings = own.alone;
+            corners.extend(at_corners.iter().map(|(e, _)| e.miter).zip(own.ends));
+        }
+        Ok(Tube {
+            rings,
+            shared,
+            corners,
+        })
     }
 
-    /// How far each point of the last section goes on before the other tool works as well. Up to the
-    /// wall of the other edge this tool works alone
-    fn ways_alone(&self, e: &MiterEnd, end: End, points: &[V3]) -> Result<Vec<f64>, Flaw> {
-        match self.miters[e.miter].wall_past(end) {
-            Some(wall) => e.on.ways_onto(points, wall),
-            None => Ok(vec![0.0; points.len()]),
-        }
+    /// How an edge comes to a shared miter where something is curved
+    fn corner_way<'b>(
+        &self,
+        e: &MiterEnd,
+        end: End,
+        row: &'b PlannedChain<'_>,
+        turn: Turn,
+    ) -> Result<CornerWay<'b>, Flaw> {
+        let m = &self.miters[e.miter];
+        let (MiterWall::Bent(own), MiterWall::Bent(other)) = (m.wall_of(end), m.wall_past(end))
+        else {
+            return Err(Flaw::BadEdge);
+        };
+        Ok(CornerWay {
+            on: e.on,
+            end,
+            past: self.reach[e.miter].past,
+            widest: self.reach[e.miter].width,
+            cut: match end {
+                End::Low => &row.cuts[0],
+                End::High => &row.cuts[row.cuts.len() - 1],
+            },
+            walls: CornerWalls {
+                own,
+                other,
+                is_left: !m.is_common_left,
+            },
+            turn,
+            tolerance: self.tolerance,
+        })
     }
 
     /// The tool of an edge past a shared miter

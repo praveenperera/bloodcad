@@ -1,7 +1,6 @@
 //! Sharp corners between two chosen edges whose tools do not meet in a plane
 
 use crate::affine::Affine;
-use crate::edge::cut::EdgeCut;
 use crate::edge::error::Flaw;
 use crate::edge::walk::{SAME_FACE, midway};
 use crate::edge::ways::STEADY;
@@ -9,6 +8,7 @@ use crate::edge::work::{EdgeChain, EdgeWork, Passing, Turn};
 use crate::ids::{Side, Table, id};
 use crate::plane::{Axis, Direction};
 use crate::solid::Solid;
+use crate::surface::Surface;
 use crate::tolerance::{SPECK, Tolerance};
 use crate::vector::V3;
 
@@ -54,15 +54,23 @@ pub(super) struct EdgeMiter {
     pub(super) crossed: f64,
     /// Whether the face that both edges have in common is on their left
     pub(super) is_common_left: bool,
-    /// The walls of both edges, if these are straight there and all faces flat
-    walls: Option<MiterWalls>,
+    walls: MiterWalls,
 }
 
-/// The directions out of the faces that two edges at a miter do not share
+/// The faces that two edges at a miter do not share
 #[derive(Clone, Copy, Debug)]
 struct MiterWalls {
-    arriving: V3,
-    leaving: V3,
+    arriving: MiterWall,
+    leaving: MiterWall,
+}
+
+/// The wall of one edge at a miter. Those of both are of the same kind
+#[derive(Clone, Copy, Debug)]
+pub(super) enum MiterWall {
+    /// Both edges are straight there and all faces flat. This is the direction out of it
+    Flat(V3),
+    /// Something is curved there
+    Bent(Surface),
 }
 
 /// Which end of a chain is meant
@@ -119,20 +127,54 @@ impl Onward {
         points: &[V3],
         (from, to): (f64, f64),
     ) -> Vec<Vec<V3>> {
-        let n = self.around.map_or(1, |Circling { axis, rate }| {
+        let n = self.steps(tolerance, points, to - from);
+        (0..=n)
+            .map(|i| self.ring_at(points, from + (to - from) * i as f64 / n as f64))
+            .collect()
+    }
+
+    /// A section that has gone on by some mm
+    pub(super) fn ring_at(&self, points: &[V3], by: f64) -> Vec<V3> {
+        points.iter().map(|&p| self.moved(p, by)).collect()
+    }
+
+    /// How many facets a section needs on its way
+    pub(super) fn steps(&self, tolerance: Tolerance, points: &[V3], way: f64) -> usize {
+        self.around.map_or(1, |Circling { axis, rate }| {
             let far = points
                 .iter()
                 .map(|&p| axis.away(p).len())
                 .fold(0.0, f64::max);
-            let sweep = (to - from) * rate.abs() * std::f64::consts::PI / 180.0;
+            let sweep = way * rate.abs() * std::f64::consts::PI / 180.0;
             tolerance.facets(far.max(SPECK), sweep)
-        });
-        (0..=n)
-            .map(|i| {
-                let by = from + (to - from) * i as f64 / n as f64;
-                points.iter().map(|&p| self.moved(p, by)).collect()
+        })
+    }
+
+    /// How far a section has to go on until all of it lies `off` in front of a wall
+    ///
+    /// The search begins at `least` and ends once the edge has turned by a right angle, as it may
+    /// never come that far
+    pub(super) fn way_clear(
+        &self,
+        points: &[V3],
+        (wall, turn): (Surface, Turn),
+        off: f64,
+        least: f64,
+    ) -> f64 {
+        let most = self
+            .around
+            .map_or(100.0 * (least + off), |c| 90.0 / c.rate.abs());
+        let is_clear = |by: f64| {
+            points.iter().all(|&p| {
+                wall.height_over(self.moved(p, by))
+                    .is_none_or(|height| -height * turn.sign() >= off)
             })
-            .collect()
+        };
+        let mut by = least.min(most);
+        while by < most && !is_clear(by) {
+            by = (1.2 * by).min(most);
+        }
+        by
     }
 
     /// How far each point has to go on along the edge to the plane through its end with this normal
@@ -149,27 +191,21 @@ impl Onward {
 }
 
 impl EdgeMiter {
-    /// Whether the tools of two edges with these sections at their ends make the right shape around
-    /// the miter
-    ///
-    /// Beside a curved edge each tool ends square to its own edge. Around a corner that is not
-    /// square, one would then stand out over the other if they are not alike
-    pub(super) fn fits(&self, a: &EdgeCut, b: &EdgeCut) -> bool {
-        let is_square = (self.crossed - 1.0).abs() < 0.02;
-        if !self.is_shared || self.walls.is_some() || is_square {
-            return true;
-        }
-        let slack = 0.02 * a.width();
-        (a.left.len() - b.left.len()).abs() < slack && (a.right.len() - b.right.len()).abs() < slack
+    /// The wall of an edge that arrives at the miter with its high end, or leaves it with its low one
+    pub(super) fn wall_of(&self, end: End) -> MiterWall {
+        self.wall_past(match end {
+            End::Low => End::High,
+            End::High => End::Low,
+        })
     }
 
     /// The wall of the other edge behind the end of one that arrives at the miter with its high
     /// end, or that leaves it with its low one
-    pub(super) fn wall_past(&self, end: End) -> Option<V3> {
-        self.walls.map(|walls| match end {
-            End::Low => walls.arriving,
-            End::High => walls.leaving,
-        })
+    pub(super) fn wall_past(&self, end: End) -> MiterWall {
+        match end {
+            End::Low => self.walls.arriving,
+            End::High => self.walls.leaving,
+        }
     }
 }
 
@@ -230,6 +266,17 @@ impl Solid {
             direction: Direction::of_unit(up),
         };
         Onward::circle(at, up.cross(at - center).unit(), axis, per_mm / radius)
+    }
+
+    /// The surface to the left of a side. Where nobody recorded it, that is the plane of the triangle
+    fn wall_at(&self, h: Side) -> Surface {
+        match self.surface_at(h) {
+            Surface::Free | Surface::Unknown { .. } => Surface::Flat {
+                through: self.corner(h),
+                outward: Direction::of_unit(self.unit_normal(h)),
+            },
+            known => known,
+        }
     }
 
     /// Whether a chain has a sharp corner between two sides that follow each other
@@ -297,17 +344,22 @@ impl EdgeWork<'_> {
         } else {
             (-(cos / sin)).max(0.0)
         };
-        let walls = (!is_bent).then(|| {
-            let (arriving, leaving) = if is_common_left {
-                (back, off)
+        let (arriving, leaving) = if is_common_left {
+            (back, off)
+        } else {
+            (into, out)
+        };
+        let wall = |h: Side| {
+            if is_bent {
+                MiterWall::Bent(s.wall_at(h))
             } else {
-                (into, out)
-            };
-            MiterWalls {
-                arriving: s.unit_normal(arriving),
-                leaving: s.unit_normal(leaving),
+                MiterWall::Flat(s.unit_normal(h))
             }
-        });
+        };
+        let walls = MiterWalls {
+            arriving: wall(arriving),
+            leaving: wall(leaving),
+        };
         Some(EdgeMiter {
             at: s.corner(out),
             is_shared,
