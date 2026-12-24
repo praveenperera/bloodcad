@@ -7,7 +7,7 @@ use bloodcad_kernel::{
     ThreadSize, cylinder, thread_cutter, thread_ridge, threaded_rod, v3,
 };
 
-use super::support::{assert_near, assert_shape, refused, sound, tolerance};
+use super::support::{STANDARD, assert_near, assert_shape, refused, sound, tolerance};
 
 /// M8 over 10 mm
 const M8: ThreadSize = ThreadSize {
@@ -74,10 +74,10 @@ fn a_printed_bolt_turns_in_its_nut_with_the_clearance_on_all_sides() {
         let tool = sound(thread_cutter(size(8.0, clearance), &options));
         whole.cut(&tool).unwrap()
     };
-    // one pitch lower is the same place in the thread, and the cutter starts 1% of a pitch early
+    // one pitch lower is the same place in the thread
     let seated = |clearance| {
         let bolt = sound(threaded_rod(size(12.0, clearance), &options));
-        bolt.moved(Affine::shift(v3(0.0, 0.0, -2.02))).unwrap()
+        bolt.moved(Affine::shift(v3(0.0, 0.0, -2.0))).unwrap()
     };
     let loose = nut(0.4);
     assert_eq!((loose.shell_count(), loose.euler()), (1, 0));
@@ -86,9 +86,57 @@ fn a_printed_bolt_turns_in_its_nut_with_the_clearance_on_all_sides() {
         Meeting::Apart { gap } => assert_near(gap, 0.2, 0.01),
         other => panic!("{other:?}"),
     }
-    // without clearance both touch
-    let tight = seated(0.0).meeting(&nut(0.0)).unwrap();
-    assert!(!matches!(tight, Meeting::Apart { .. }), "{tight:?}");
+    // without clearance only the facets keep them apart
+    match seated(0.0).meeting(&nut(0.0)).unwrap() {
+        Meeting::Apart { gap } => assert!(gap < 0.01, "{gap}"),
+        Meeting::Unclear => (),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn facets_take_nothing_of_the_gap_between_the_flanks() {
+    let coarse = tolerance(0.1, 20.0);
+    let cases = [
+        (10.0, 2.0, 0.02, STANDARD),
+        (36.6, 3.84, 0.05, STANDARD),
+        (33.6, 3.72, 0.072, STANDARD),
+        (33.6, 3.72, 0.1, coarse),
+    ];
+    for (diameter, pitch, clearance, tolerance) in cases {
+        for hand in [Hand::Right, Hand::Left] {
+            let options = ThreadOptions {
+                lead_in: false,
+                hand,
+                tolerance,
+                ..ThreadOptions::default()
+            };
+            let size = ThreadSize {
+                diameter,
+                pitch,
+                length: 2.0 * pitch,
+                clearance,
+            };
+            // both stand on the same place
+            let bolt = sound(threaded_rod(size, &options));
+            let tool = sound(thread_cutter(size, &options));
+            let nut = rod(0.6 * diameter, pitch, 0.5 * pitch).cut(&tool).unwrap();
+            // the flanks lean sideways as well, most of all at the crests of the nut, and that takes
+            // some of the way between them
+            let crests = 0.5 * diameter + 0.5 * clearance - 0.3125 * 3f64.sqrt() * pitch;
+            let climb = pitch / (TAU * crests);
+            let true_gap = 0.5 * clearance / (1.0 + 0.75 * climb * climb).sqrt();
+            // how deep the facets are
+            let most = 4.0 * if tolerance == STANDARD { 0.01 } else { 0.1 };
+            match bolt.meeting(&nut).unwrap() {
+                Meeting::Apart { gap } => {
+                    assert!(gap > true_gap - 1e-6, "{diameter} {gap} {true_gap}");
+                    assert!(gap < true_gap + most, "{diameter} {gap}");
+                }
+                other => panic!("{diameter}: {other:?}"),
+            }
+        }
+    }
 }
 
 #[test]

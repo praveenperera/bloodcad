@@ -199,6 +199,9 @@ draft, pipe, rounded_pipe, threaded_rod, thread_cutter, thread_ridge, hull, hull
 - **Refusals say what was missed.** `FacesMissed` of a lap, `Degenerate` for a polyhedron with too few points or faces, `TooLarge` for a
   bevel. A lap that runs out of its budget says so and does not claim that the tongue cannot follow the wall
 - A hand is `Hand` and not a flag, a lap has its three gaps in `LapGaps`, and options are structs with the values of Blood as defaults
+- **A thread cutter is in step with its rod.** The cutter of Blood reaches past its hole by 1% of the pitch and takes its groove along, so one
+  flank loses that much of the gap, and more goes to the facets. A fine thread touched its rod. Here the groove stays where the rod has it,
+  and the facets of the cutter lie around the true thread, so half of the clearance is left between all flanks
 
 ### Known limits
 

@@ -14,7 +14,7 @@ use crate::primitive::{RoundOptions, cone};
 use crate::profile::Profile;
 use crate::solid::Solid;
 use crate::tolerance::{MOST_POINTS, MOST_TRIANGLES, REACH, SPECK, Tolerance};
-use crate::trig::sin_cos_degrees;
+use crate::trig::{cos, sin_cos_degrees};
 use crate::vector::{V2, v2, v3};
 use crate::wire::Hand;
 
@@ -33,7 +33,8 @@ pub struct ThreadSize {
     /// The gap between a printed rod and its hole, from crest to groove on each side
     ///
     /// The rod gives up half of it and the cutter adds the other half, so that both fit when given
-    /// the same value. Between the flanks of an ISO thread the gap is half as wide
+    /// the same value. Between the flanks of an ISO thread the gap is half as wide. Facets do not
+    /// take any of it, as those of the cutter lie around the true thread and those of the rod in it
     pub clearance: f64,
 }
 
@@ -120,6 +121,8 @@ pub fn threaded_rod(size: ThreadSize, options: &ThreadOptions) -> Result<Solid, 
         outer,
         pitch: size.pitch,
         length: size.length,
+        begins: 0.0,
+        facets: FacetSide::Inside,
     };
     let sleeve = if options.lead_in {
         screw.sloped_sleeve(depth)
@@ -144,6 +147,9 @@ pub fn thread_cutter(size: ThreadSize, options: &ThreadOptions) -> Result<Solid,
         outer,
         pitch: size.pitch,
         length: size.length + 2.0 * past,
+        // it moves down by as much in the end, and a rod on the same place has to fit into it
+        begins: past,
+        facets: FacetSide::Around,
     };
     let mut tool = screw.trimmed(&screw.sleeve(), options)?;
     if options.lead_in {
@@ -161,6 +167,39 @@ pub fn thread_cutter(size: ThreadSize, options: &ThreadOptions) -> Result<Solid,
     Ok(tool.proven()?)
 }
 
+/// On which side of the true thread its facets lie
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FacetSide {
+    Inside,
+    Around,
+}
+
+impl FacetSide {
+    /// Adds the two triangles that lie on this side of the winding surface between four corners
+    fn add_quad(self, soup: &mut Soup, corners: [PointId; 4], hand: Hand) {
+        let [a, b, c, d] = corners.map(|p| soup.points[p]);
+        let out = (c - a).cross(d - b);
+        // a left-handed winding is inside out until all of it is flipped
+        let out = match hand {
+            Hand::Right => out,
+            Hand::Left => out * -1.0,
+        };
+        // how far one diagonal lies in front of the other. Where the corners lie in a plane, both do
+        let ahead = ((a + c) - (b + d)).dot(out);
+        let is_flat = ahead.abs() <= 1e-9 * out.len();
+        let [a, b, c, d] = corners;
+        if is_flat {
+            soup.quad(corners);
+        } else if (ahead > 0.0) == (self == Self::Around) {
+            soup.triangle([a, b, c]);
+            soup.triangle([a, c, d]);
+        } else {
+            soup.triangle([a, b, d]);
+            soup.triangle([b, c, d]);
+        }
+    }
+}
+
 /// A screw between two radii, before its ends are cut
 #[derive(Clone, Copy)]
 struct Screw {
@@ -168,6 +207,9 @@ struct Screw {
     outer: f64,
     pitch: f64,
     length: f64,
+    /// The height at which the middle of a groove is over +x
+    begins: f64,
+    facets: FacetSide,
 }
 
 impl Screw {
@@ -178,6 +220,8 @@ impl Screw {
             outer,
             pitch,
             length,
+            begins,
+            facets,
         } = self;
         let around = o.tolerance.facets(outer, TAU).max(LEAST_FACETS);
         let turns = (length / pitch).ceil() + 3.0;
@@ -193,6 +237,12 @@ impl Screw {
             v2(outer, rise + o.crest),
             v2(inner, 1.0 - o.root / 2.0),
         ];
+        // a facet is nearest to the axis in its middle
+        let stretch = match facets {
+            FacetSide::Inside => 1.0,
+            FacetSide::Around => 1.0 / cos(TAU / 2.0 / around as f64),
+        };
+        let tooth = tooth.map(|p| v2(p.x * stretch, p.y));
         let wide = tooth.len();
         let steps = around * turns as usize;
         let side = match o.hand {
@@ -205,7 +255,7 @@ impl Screw {
         for s in 0..=steps + around {
             step(wide)?;
             let (sin, cos) = sin_cos_degrees(side * 360.0 * (s % around) as f64 / around as f64);
-            let low = (s as f64 / around as f64 - 1.5) * pitch;
+            let low = begins + (s as f64 / around as f64 - 1.5) * pitch;
             for p in tooth {
                 soup.points
                     .push(v3(p.x * cos, p.x * sin, low + p.y * pitch));
@@ -222,16 +272,17 @@ impl Screw {
         for s in 0..steps {
             step(wide)?;
             for k in 0..wide {
-                soup.quad([
+                let corners = [
                     point(s, k),
                     point(s + 1, k),
                     point(s + 1, k + 1),
                     point(s, k + 1),
-                ]);
+                ];
+                facets.add_quad(&mut soup, corners, o.hand);
             }
         }
         // the first and last turn close with fans around the axis
-        let bottom = soup.points.push(v3(0.0, 0.0, -pitch));
+        let bottom = soup.points.push(v3(0.0, 0.0, begins - pitch));
         let last = soup.points[point(steps, 0)].z;
         let top = soup.points.push(v3(0.0, 0.0, last + 0.5 * pitch));
         for s in 0..around {
