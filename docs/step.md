@@ -1,10 +1,10 @@
 # STEP files
 
-- [A part around something you bought](#a-part-around-something-you-bought): its maker's STEP file has every size
+- [What is in a file](#what-is-in-a-file): the sizes of a motor, a sensor or a bearing from its maker
 - [What can be read](#what-can-be-read), and [reading in a program](#reading-in-a-program)
 - [Writing a STEP file](#writing-a-step-file) for a CAD program
 
-## A part around something you bought
+## What is in a file
 
 Makers of motors, sensors and bearings offer a STEP file of each. Do not open it, since it has thousands of lines of
 numbers. This command says what is in it:
@@ -28,38 +28,15 @@ body 1 "motor": 42.3 x 42.3 x 60, from (-21.15, -21.15, 0) to (21.15, 21.15, 60)
 and three more flat faces and the plug. The largest bodies and things come first, and the answer stays under 4,000 letters. What
 did not fit is counted in the last line. To get all about one body, name it or give its number: `./bloodcad.sh step motor.step plug`.
 
-1. **Model with those numbers**, in the places of the file, so that both parts can be compared later
-2. **Add room.** The file has the size that the maker aims for. A printed pocket needs the room of a [fit](printers.md) on every
-   side, such as 0.3 mm to drop over it, and an M3 screw goes through a hole of 3.4 mm. A threaded hole is in most files as wide as its core, such as 2.5 for M3
-3. **Compare both parts.** Read the sizes of what you buy again on the part itself, since makers change parts
+**To make a part that fits it, go on with [things.md](things.md#a-part-around-something-you-bought)**: the body from the file goes into the
+design as a thing that is not printed, and `check` looks at the room around it.
 
-A cap over the front of that motor, open below:
-
-```blood
-fn cap() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
-    // from the file: the body, where it ends, the ring on it, and how far its screw holes are apart
-    let (side, front, ring, apart) = (42.3f64, 40.0f64, 22.0f64, 31.0f64)
-    let (room, wall) = (0.3f64, 3.0f64)
-    let inside = side + 2.0 * room
-    let block = cad.box(inside + 2.0 * wall, inside + 2.0 * wall, 20.0, .Center(cad.v3(0.0, 0.0, front + wall - 10.0)))?
-    let s = cad.cut(block, cad.box(inside, inside, 17.0, .Center(cad.v3(0.0, 0.0, front - 8.5)))?)?
-    s = cad.drill(s, .{ at: cad.v3(0.0, 0.0, front), radius: ring / 2.0 + room })?
-    for x in [-apart / 2.0, apart / 2.0] {
-        for y in [-apart / 2.0, apart / 2.0] { s = cad.drill(s, .{ at: cad.v3(x, y, front), radius: 1.7 })? }
-    }
-    s
-}
-```
-
-`--stl` writes what was read as an STL file, at its place. Then `measure` tells how far both parts are apart:
+`--stl` writes what was read as an STL file, at its place, to look at it or to measure it:
 
 ```sh
 ./bloodcad.sh step motor.step motor --stl out/motor.stl
 ./bloodcad.sh measure out/cap.stl out/motor.stl     # distance: 0 mm, they touch at ...
 ```
-
-Here they touch, as the cap rests on the motor. `they share ... mm3 of material` means that the cap does not fit. For the
-gap on the other sides, lift one of them a little first, as [inspect.md](inspect.md) shows for a lid.
 
 **A line that starts with `NOT READ` names a body that is missing** from all sizes and from the STL file, with the reason and
 the box around its edges. Ask for its drawing, or leave room for that box. Edges can end before a round side does, so the body can be a bit wider.

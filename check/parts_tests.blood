@@ -11,7 +11,7 @@ fn list_of_two(shift: f64, lift: f64) -> PartList {
             PartFile { id: "a", mesh: .Some("a.stl"), sha256: .Some(sum.clone()), pieces: .None, triangles: .None, volume_mm3: .None, low_mm: .None, high_mm: .None, bodies: .None, print_transform: moved(0.0, 0.0), assembly_transform: moved(0.0, 0.0) },
             PartFile { id: "b", mesh: .Some("a.stl"), sha256: .Some(sum), pieces: .None, triangles: .None, volume_mm3: .None, low_mm: .None, high_mm: .None, bodies: .None, print_transform: moved(shift, 0.0), assembly_transform: moved(0.0, lift) },
         ],
-        plates: [PlateFile { number: 1, name: "all", parts: ["a", "b"], smallest_margin_mm: .Some(14.0 - shift) }],
+        plates: [PlateFile { number: 1, name: "all", parts: ["a", "b"], smallest_margin_mm: .Some(14.0 - shift) }], things: .None,
     }
 }
 

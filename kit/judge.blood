@@ -34,6 +34,8 @@ namespace kit
     BodyWidth
     /// A gap that the model asked for
     Clearance
+    /// The air around a thing that is not printed
+    Room
     /// The same gap on one side of a part
     SideGap
     /// Whether a part lies on another one
@@ -68,6 +70,7 @@ fn CheckKind.name(k: CheckKind) -> str {
         .Overlap => "overlap"
         .BodyWidth => "body-width"
         .Clearance => "clearance"
+        .Room => "room"
         .SideGap => "side-gap"
         .RestsOn => "rests-on"
         .Fill => "fill"
@@ -122,7 +125,7 @@ fn Design.judge(d: Design, id: str, plates: [Vec<Laid>]) -> Verdict needs { std.
     let checks: Vec<Check> = []
     let parts: Vec<Vec<print.Part>> = []
     // files round every point, so all checks look at the rounded parts
-    let filed = Design { printer: d.printer.clone(), pieces: [], clearances: d.clearances.clone(), movements: d.movements.clone(), plays: d.plays.clone(), rests: d.rests.clone(), extra: [], slots: Slots { all: [] } }
+    let filed = Design { printer: d.printer.clone(), pieces: [], things: d.things.clone(), clearances: d.clearances.clone(), movements: d.movements.clone(), plays: d.plays.clone(), rests: d.rests.clone(), extra: [], slots: Slots { all: [] } }
     for on_it in plates {
         let there: Vec<Laid> = []
         let files: Vec<print.Part> = []
@@ -142,6 +145,7 @@ fn Design.judge(d: Design, id: str, plates: [Vec<Laid>]) -> Verdict needs { std.
         parts.push(files)
     }
     filed.check_overlaps(mut checks)?
+    filed.check_things(mut checks)?
     for c in filed.clearances { checks.push(filed.measure(c)?) }
     filed.check_sides(mut checks)?
     for m in filed.movements { filed.check_movement(m, mut checks)? }

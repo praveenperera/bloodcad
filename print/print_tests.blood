@@ -326,6 +326,28 @@ test "the folder also has every part where it goes in the finished object" {
     for path in paths[3..6] { assert list.contains("\"assembled_mesh\": \"$path\"") }
 }
 
+test "what is not printed goes beside the parts, and into no file of a printer" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let folder = t.path()
+        let project = sample(80.0)?
+        let plain = project.threemf_files()?
+        let coin = block(4.0, 4.0, 2.0)?
+        let two: Vec<(PartId, Mesh)> = [(PartId.new("coin-1")?, coin.clone()), (PartId.new("coin-2")?, coin.placed(Pose.moved(0.0, 0.0, 2.0)?)?)]
+        let files = project.parts_files([Thing.new(PartId.new("coin")?, two)?])?
+        let paths: Vec<str> = [f.path() for f in files]
+        assert paths[6..9].to_vec() == ["things/coin-1.stl", "things/coin-2.stl", "parts.json"]
+        assert read_stl(files[7].bytes())?.mesh.bounds().low.z == 2.0
+        let _ = save(folder, files)?
+        // a reader gets the same project, without the coins
+        let back = read_project("$folder/parts.json")?
+        for i in 0..plain.len() { assert back.threemf_files()?[i].bytes() == plain[i].bytes() }
+        let again = [Thing.new(PartId.new("coin")?, two)?, Thing.new(PartId.new("other")?, two)?].to_vec()
+        assert said(try project.parts_files(again)) == "thing \"coin-1\": the id is used twice"
+    }
+}
+
 test "a part with a tiny step can go far from the origin in the finished object" {
     // 40 x 20 mm and 10 mm high, with a step of 0.0001 mm in its top. At 1000 mm the numbers of a file are 0.00006 mm apart,
     // so rounding can turn the low triangles of the step any way

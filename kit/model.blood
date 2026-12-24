@@ -24,13 +24,14 @@ pub trait Model {
 pub shareable service Builder {
     /// Makes the parts for a printer and says how they fit
     ///
-    /// `chosen.read<Sizes>()?` gives the dimensions. Any error of `cad` may go on with `?`, if it stands after `fails`
+    /// `chosen.read<Sizes>()?` gives the dimensions. Any error of `cad` may go on with `?`, if it stands after `fails`, and so may that
+    /// of a body missing in a STEP file
     fn build(chosen: Chosen, printer: Printer) -> Design
     fails {
         Error, cad.ShapeError, cad.DrawingError, cad.SketchError, cad.DetailError, cad.InspectError, cad.FontError, cad.TextError, cad.GearError,
         cad.FeatureError, cad.ImplicitError, cad.SimplifyError, cad.ImportError, cad.PlacementError, cad.AssemblyError, cad.MateError, cad.MateFailure, cad.ClearanceError,
         cad.MotionError, cad.JointError, cad.JointFault, cad.LapError, cad.FrameError, cad.FreeformError, cad.FaceNameError,
-        cad.TrimmedError,
+        cad.TrimmedError, files.StepMissing,
     }
 }
 

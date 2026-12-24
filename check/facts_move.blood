@@ -366,7 +366,8 @@ fn Model.riders(m: Model, about: Subject, places: [Place], travel: Option<Travel
 fn Model.gap(m: Model, pairs: [(Subject, Subject)], room: Limit, when: [Move]) -> Found {
     let places = m.places(when)
     let all: Vec<(Subject, Subject)> = pairs.to_vec()
-    if all.is_empty() { for i in 0..m.units.len() { for j in (i + 1)..m.units.len() { all.push((Subject { names: [m.units[i].name.clone()] }, Subject { names: [m.units[j].name.clone()] })) } } }
+    // one thing that is not printed may be inside of another, as a screw in its wall
+    if all.is_empty() { for i in 0..m.units.len() { for j in (i + 1)..m.units.len() { if m.things.contains(m.units[i].name) && m.things.contains(m.units[j].name) { continue }; all.push((Subject { names: [m.units[i].name.clone()] }, Subject { names: [m.units[j].name.clone()] })) } } }
     let bad: Vec<str> = []
     let closest: Option<(f64, str)> = .None
     // among many pairs only those that are too close matter

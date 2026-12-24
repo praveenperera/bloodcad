@@ -18,31 +18,6 @@ test "the examples of step.md write a solid and an assembly" {
     }
 }
 
-fn cap() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
-    // from the file: the body, where it ends, the ring on it, and how far its screw holes are apart
-    let (side, front, ring, apart) = (42.3f64, 40.0f64, 22.0f64, 31.0f64)
-    let (room, wall) = (0.3f64, 3.0f64)
-    let inside = side + 2.0 * room
-    let block = cad.box(inside + 2.0 * wall, inside + 2.0 * wall, 20.0, .Center(cad.v3(0.0, 0.0, front + wall - 10.0)))?
-    let s = cad.cut(block, cad.box(inside, inside, 17.0, .Center(cad.v3(0.0, 0.0, front - 8.5)))?)?
-    s = cad.drill(s, .{ at: cad.v3(0.0, 0.0, front), radius: ring / 2.0 + room })?
-    for x in [-apart / 2.0, apart / 2.0] {
-        for y in [-apart / 2.0, apart / 2.0] { s = cad.drill(s, .{ at: cad.v3(x, y, front), radius: 1.7 })? }
-    }
-    s
-}
-
-test "the cap of step.md keeps its room around the motor" {
-    // the motor of verify/samples, without its shaft
-    let motor = cad.join_all([cad.box(42.3, 42.3, 40.0, .Center(cad.v3(0.0, 0.0, 20.0)))?, cad.cylinder(11.0, 2.0, .{ at: cad.v3(0.0, 0.0, 40.0) })?])?
-    let cap = cap()?
-    assert (cap.bounds().high.z - 43.0).abs() < 1e-9 && (cap.bounds().size().x - 48.9).abs() < 1e-9
-    assert cad.interference(cap, motor)? is .Touching { .. }
-    // off its seat, the room is the same around the body and around the ring
-    let lifted = cap.moved(cad.Affine.shift(cad.v3(0.0, 0.0, 0.5)))?
-    assert cad.interference(lifted, motor, 0.35)? is .Tight { closest } && (closest.distance - 0.3).abs() < 0.011
-}
-
 test "the example of step.md reads a solid back" {
     provide { std.sys.MemFs } {
         std.sys.Fs.write_atomic("motor.step", files.step_parts([files.StepPart { name: cad.PartName.new("motor")?, shape: cad.box(42.0, 42.0, 40.0)?.painted() }], cad.PartName.new("drive")?)?.bytes())?

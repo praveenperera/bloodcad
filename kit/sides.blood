@@ -20,17 +20,25 @@ fn Design.check_sides(d: Design, mut checks: Vec<Check>) needs { std.tasks.Tasks
     for c in move std.tasks.par_map(all, { a => try d.check_side(d.clearances[a.0], a.1) }) { checks.push(c?) }
 }
 
-/// Moves the second part one way until it meets the first one
+/// Moves the second part one way until it meets the first one, and tells about the copy that is farthest off
 fn Design.check_side(d: Design, c: Clearance, way: cad.Direction) -> Check fails { cad.ShapeError } {
-    let (first, side) = d.named(c.first)
-    let (second, other) = d.named(c.second)
+    let worst: Option<Check> = .None
+    for m in d.matched(c) { worst = .Some(c.worse(worst, c.on_side(m, way)?)) }
+    // a name always stands for something, as `misnamed` has seen to that
+    worst ?? c.check([c.first.told(), c.second.told()], 0.0, c.told())
+}
+fn Clearance.on_side(c: Clearance, m: Matched, asked: cad.Direction) -> Check fails { cad.ShapeError } {
+    // the first one goes the other way to the same place
+    let (way, pull, name) = if m.is_swapped { (asked.reversed(), c.pull.times(-1.0), c.second.told()) } else { (asked, c.pull, c.first.told()) }
+    let (second, other) = m.second.clone()
+    let first = if m.first.len() == 1 { m.first[0].0.clone() } else { name }
     let pulled = if c.pull.len() > 0.0 { ", with the second part moved by ${point_text(c.pull)}" } else { "" }
     let towards = "from $second towards ${direction_text(way)}"
     let out = Check {
         kind: .SideGap, outcome: .Failed, parts: [first.clone(), second.clone()], measured: .None,
         at_least: .Some(tidy(c.gap - c.within)), at_most: .Some(tidy(c.gap + c.within)), unit: "mm", text: "", fit: c.class(),
     }
-    let found = match how_far(other.moved(cad.Affine.shift(c.pull))?, [(first.clone(), side.clone())], .Slide { along: way, ratio: 1.0 }, "mm")? {
+    let found = match how_far(other.moved(cad.Affine.shift(pull))?, m.first, .Slide { along: way, ratio: 1.0 }, "mm")? {
         .Went(found) => found
         .Unclear(why) => { out.text = "$towards$pulled, $why"; return out }
     }

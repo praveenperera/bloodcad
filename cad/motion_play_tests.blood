@@ -20,6 +20,22 @@ test "a lid goes up freely, and stops at its box to all sides" {
     assert near(play_of(lifted, others, .Slide { along: Z_AXIS, ratio: -1.0 })?.travel, 0.5, 1e-3)
 }
 
+test "a slant slide meets what is in its way, and nothing beside it" {
+    let block = rest_box((0.0, 2.0), (0.0, 2.0), (0.0, 2.0))?
+    let others = [
+        ("ahead", rest_box((10.0, 12.0), (10.0, 12.0), (0.0, 2.0))?), ("beside", rest_box((10.0, 12.0), (0.0, 2.0), (0.0, 2.0))?),
+        ("above", rest_box((-50.0, 50.0), (-50.0, 50.0), (3.0, 5.0))?), ("far", rest_box((90.0, 92.0), (0.0, 2.0), (0.0, 2.0))?),
+    ]
+    let slant = Direction.new(v3(1.0, 1.0, 0.0))?
+    let ahead = play_of(block, others, .Slide { along: slant, ratio: 1.0 })?
+    assert ahead.stop is .Some(s) && s.part == "ahead" && near(ahead.travel, 8.0 * (2.0f64).sqrt(), 0.01)
+    // back the other way there is only what lies above, and it is past that after 50 mm in x and in y
+    let back = play_of(block, others, .Slide { along: slant, ratio: -1.0 })?
+    assert back.stop is .None && back.travel > 70.0
+    let up = play_of(block, others, .Slide { along: Z_AXIS, ratio: 1.0 })?
+    assert up.stop is .Some(t) && t.part == "above" && near(up.travel, 1.0, 1e-3)
+}
+
 test "a turn stops at the nearest part, or goes all around" {
     let arm = rest_box((2.0, 20.0), (-1.0, 1.0), (0.0, 2.0))?
     // two posts at 90 and at 200 degrees

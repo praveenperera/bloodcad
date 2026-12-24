@@ -15,6 +15,7 @@ A project with the id `box` and two plates gives:
 | `assembly.3mf` | The finished object, to look at the fit |
 | `parts/base.stl`, `parts/lid.stl` | Each part the way it prints, with its underside at z = 0 |
 | `assembled/base.stl`, `assembled/lid.stl` | The same parts where they go in the finished object, to measure or to load into another program |
+| `things/tealight-1.stl` | What is [not printed](things.md), a file for each copy, where it is in the finished object. Only for a model with such things. No 3MF file has them |
 | `parts.json` | Which file is which part, and how it lies on its plate and in the finished object |
 
 A `kit` model also writes `report.json` and `pictures/`, of which `overview.png` has everything in one, as [models.md](models.md) describes. Using `print` directly,
@@ -229,6 +230,8 @@ build/pack my-parts/parts.json out/box
   ```
 - `assembled_mesh` is in the files that `Project.parts_files` writes, beside each `mesh`. It names the same mesh in the
   finished object. Nothing reads it back, since `assembly_transform` says the same.
+- `things` lists what is not printed, each with an `id` and `copies` that have an `id`, a `mesh` and its `sha256`. `read_project` skips them, and
+  [`check facts`](facts.md) knows them by name.
 - Other fields are skipped. Sizes and volumes are measured from the mesh. The ones that
   `check` compares are listed under [Check a folder](#check-a-folder).
 

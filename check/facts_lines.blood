@@ -639,13 +639,15 @@ struct BadFacts { all: Vec<BadFact> }
 /// How the lines below a heading are read
 ///
 /// `apart` counts the parts and the bodies that lines name, which are what moves and what `gap all` compares
-struct Reader { names: Vec<str>, apart: u64, heading: Option<BadFact>, used: bool, about: Vec<Subject>, length: f64, facts: Vec<Asked> }
+struct Reader { names: Vec<str>, things: Vec<str>, apart: u64, heading: Option<BadFact>, used: bool, about: Vec<Subject>, length: f64, facts: Vec<Asked> }
 
-/// Reads all lines. `parts` are the parts that there are, and `bodies` the names of bodies in them
-fn read_facts(text: str, parts: [str], bodies: [str]) -> Vec<Asked> fails { BadFacts } {
+/// Reads all lines. `parts` are the parts that there are, and `bodies` the names of bodies in them. Some of both are `things`, which
+/// are not printed
+fn read_facts(text: str, parts: [str], bodies: [str], things: [str]) -> Vec<Asked> fails { BadFacts } {
     let names = parts.to_vec()
     for b in bodies { names.push(b.clone()) }
-    let r = Reader { names, apart: parts.len(), heading: .None, used: false, about: if parts.len() == 1 { [Subject { names: parts.to_vec() }] } else { [] }, length: LENGTH_WITHIN, facts: [] }
+    let printed = [p.clone() for p in parts if !things.any({ t => t == p })]
+    let r = Reader { names, things: [t.clone() for t in things], apart: parts.len(), heading: .None, used: false, about: if printed.len() == 1 { [Subject { names: printed }] } else { [] }, length: LENGTH_WITHIN, facts: [] }
     let bad: Vec<BadFact> = []
     let line: u64 = 0
     for t in text.split("\n") {
@@ -692,7 +694,12 @@ fn Reader.line(mut r: Reader, text: str, line: u64) fails { BadFact } {
             w.need("at")?
             let place = w.point("a place inside of the body")?
             w.done()?
+            // a body of something that is not printed is not printed either
+            let (things, printed): (Vec<str>, u64) = ([], 0)
+            for s in r.about { for n in s.names { if r.things.contains(n) { things.push(n.clone()) } else { printed += 1 } } }
+            if !things.is_empty() && printed > 0 { fail w.bad_at(0, "`${things[0]}` is not printed, and the others in the heading are. Name the body in one of them") }
             r.add(w, .Body { name: own.clone(), at: place })?
+            if !things.is_empty() { r.things.push(own.clone()) }
             r.names.push(own)
             r.apart += 1
         }
@@ -715,6 +722,9 @@ fn Reader.add(mut r: Reader, w: Words, fact: Fact) fails { BadFact } {
     if fact is .Body { .. } && r.about.len() > 1 { fail w.bad_at(0, "a body is named in one part, and the heading has several") }
     let whole = match fact { .Bodies(_) | .Tunnels(_) | .Cut { .. } | .Overhang { .. } | .Bed { .. } => true, _ => false }
     if whole { for s in r.about { if s.names.len() > 1 { fail w.bad_at(0, "this is asked of one part at a time, and the heading joins ${s.name()}") } } }
+    if fact is .Overhang { .. } | .Bed { .. } {
+        for s in r.about { for n in s.names { if r.things.contains(n) { fail w.bad_at(0, "`$n` is not printed, so nobody can ask how it lies on the bed or what hangs over") } } }
+    }
     r.used = true
     for s in r.about { r.facts.push(Asked { line: w.line, text: w.text.trim().clone(), about: s.clone(), fact: fact.clone() }) }
 }

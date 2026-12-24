@@ -112,7 +112,8 @@ fn export(id: str, all: [Made], folder: str, fresh: bool, step: bool) needs { st
 /// list, so that `print.save` protects them too. Also gives what the pictures say is wrong
 fn written(id: str, m: Made, project: print.Project, step: bool) -> (Vec<print.File>, Vec<str>) needs { std.tasks.Tasks } fails { Error, print.Error } {
     let out = project.threemf_files()?
-    for file in move project.parts_files()? { out.push(file) }
+    let things = [t.filed()? for t in m.things]
+    for file in move project.parts_files(things)? { out.push(file) }
     out.push(print.File.new("report.json", std.bytes.of_str(report_json(id, [m.clone()])))?)
     if step { out.push(step_of(id, m)?) }
     let (drawn, notes) = pictures(m, project)?

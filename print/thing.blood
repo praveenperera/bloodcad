@@ -1,0 +1,40 @@
+namespace print
+
+/// Something in the finished object that is not printed, such as a coin or a phone
+///
+/// It is no part of a `Project`, so no 3MF file and no plate can have it. `Project.parts_files` writes it beside the parts, for
+/// programs that look at how they fit
+pub struct Thing { priv id: PartId, priv copies: Vec<ThingCopy> }
+struct ThingCopy { id: PartId, mesh: Mesh }
+
+impl std.Show for Thing {
+    fn show(t: Thing, mut s: str) { s.push("Thing(${t.id.text}, ${std.text.join([c.id.text.clone() for c in t.copies], ", ")})") }
+}
+
+/// A thing with a mesh for each copy, at its place in the finished object. A single one may have the id of the thing
+pub fn Thing.new(move id: PartId, copies: [(PartId, Mesh)]) -> Thing fails { Error } {
+    let name = "thing \"${id.text}\""
+    if copies.is_empty() { fail problem(.BadProject, name, "it has no copies") }
+    let used: Set<str> = Set.new()
+    for (own, _) in copies { if !used.insert(own.text.clone()) { fail problem(.BadProject, name, "two copies have the id \"${own.text}\"") } }
+    Thing { id, copies: [ThingCopy { id: c.0.clone(), mesh: c.1.clone() } for c in copies] }
+}
+
+/// The files of the things and what `parts.json` says about them
+priv fn thing_files(things: [Thing], mut left: u64) -> (Vec<File>, Vec<RawThing>) fails { Error } {
+    let (files, raw): (Vec<File>, Vec<RawThing>) = ([], [])
+    let used: Set<str> = Set.new()
+    for t in things {
+        let copies: Vec<RawCopy> = []
+        for c in t.copies {
+            let name = "thing \"${c.id.text}\""
+            if !used.insert(c.id.text.clone()) { fail problem(.BadProject, name, "the id is used twice") }
+            take_triangles(mut left, c.mesh.triangles.len(), name)?
+            let (path, stl) = ("things/${c.id.text}.stl", c.mesh.to_stl())
+            copies.push(RawCopy { id: c.id.text.clone(), mesh: path.clone(), sha256: hash(stl) })
+            files.push(File.new(path, stl)?)
+        }
+        raw.push(RawThing { id: t.id.text.clone(), copies })
+    }
+    (files, raw)
+}

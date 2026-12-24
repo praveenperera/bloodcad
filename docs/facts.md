@@ -66,7 +66,7 @@ and the message shows every such line, the place in it and a line that is right.
 | --- | --- |
 | An STL file, binary or text | One, with the name of the file |
 | A 3MF file | One for each mesh, with the names in the file, where they lie on the plate |
-| The folder that `export` of a model writes | All parts, at their places in the finished object |
+| The folder that `export` of a model writes | All parts, at their places in the finished object, and the [things that are not printed](things.md). `screw` is all copies of a thing, and `screw-3` one of them. They are in the way of `free` and `stopped`, `gap all` counts each thing as one and leaves out pairs of things, as a screw may be in its wall, and `overhang` and `bed` refuse them |
 | Another folder | One for each STL file in it, or for each 3MF file |
 
 With several parts, `part lid` comes before the lines about the lid. `gap`, `free` and `stopped` name their parts themselves.

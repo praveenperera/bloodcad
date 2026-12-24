@@ -53,6 +53,10 @@ pub fn Design.movement(d: Design, id: str, drive: Drive, options: MovementOption
     if !(options.gap >= 0.0 && options.gap <= cad.REACH && options.climb >= 0.01 && options.climb <= 10.0) { fail problem(.BadModel, id, "the gap of a movement is 0 or more, and `climb` is from 0.01 to 10 mm") }
     let boxes: Map<str, cad.Bounds> = Map.new()
     for p in d.pieces { boxes.insert(p.id.clone(), p.placed.bounds()) }
+    for t in d.things { for c in t.copies {
+        let box = c.solid.bounds()
+        boxes.insert(t.id.clone(), if boxes.lookup(t.id) is .Some(all) { all.join(box) } else { box })
+    } }
     Movement { id: id.clone(), drive, options, boxes, followers: [], held: [], touching: [], joined: [], bent: [], stands: [], no_rest: .None }
 }
 
@@ -63,7 +67,7 @@ fn Drive.told(d: Drive, value: f64) -> str {
 }
 
 fn Movement.known(m: Movement, name: PartName) -> cad.Bounds fails { Error } {
-    let .Some(box) = m.boxes.lookup(name.id) else { fail problem(.BadModel, m.id, "the design has no part ${quoted(name.id)} yet. Add all parts before `movement`") }
+    let .Some(box) = m.boxes.lookup(name.id) else { fail problem(.BadModel, m.id, "the design has no part ${quoted(name.id)} yet. Add all parts and things before `movement`") }
     box
 }
 
@@ -143,13 +147,11 @@ pub fn Design.moves(mut d: Design, m: Movement) fails { Error } {
     for n in named {
         if d.misnamed(n) is .Some(why) { fail problem(.BadModel, m.id, why) }
         let .Some(at) = n.body else { continue }
-        for p in d.pieces { if p.id == n.id {
-            // two points can be in the same body, which then has two ways to go
-            for b in p.placed.bodies() {
-                let ways = [f.name.told() for f in m.followers if f.name.id == n.id && f.name.body.is_some() && b.contains(f.name.body ?? at)]
-                if ways.len() > 1 { fail problem(.BadModel, m.id, "${ways[0]} and ${ways[1]} are the same body, and it moves in two ways. Give all its moves at once") }
-            }
-        } }
+        // two points can be in the same body, which then has two ways to go
+        for b in d.loose(n.id) {
+            let ways = [f.name.told() for f in m.followers if f.name.id == n.id && f.name.body.is_some() && b.solid.contains(f.name.body ?? at)]
+            if ways.len() > 1 { fail problem(.BadModel, m.id, "${ways[0]} and ${ways[1]} are the same body, and it moves in two ways. Give all its moves at once") }
+        }
     }
     // two points can be in the same body, which then has two shapes
     let shaped: Map<str, str> = Map.new()
@@ -178,10 +180,10 @@ pub fn Design.moves(mut d: Design, m: Movement) fails { Error } {
 fn Design.misnamed(d: Design, n: PartName) -> Option<str> {
     if !d.has(n.id) { return .Some("the design has no part \"${n.id}\"") }
     let .Some(at) = n.body else { return .None }
-    let found: u64 = 0
-    for p in d.pieces { if p.id == n.id { for b in p.placed.bodies() { if b.contains(at) && b.distance_to(at) >= WELL_INSIDE { found += 1 } } } }
+    let found = [b.label.clone() for b in d.loose(n.id) if b.solid.contains(at) && b.solid.distance_to(at) >= WELL_INSIDE].len()
     if found == 1 { return .None }
-    .Some("$found bodies of ${n.id} have the point ${point_text(at)} in them. Give a point well inside of one body, where the part goes in the finished object")
+    let (many, one) = if d.is_thing(n.id) { ("copies", "copy") } else { ("bodies", "body") }
+    .Some("$found $many of ${n.id} have the point ${point_text(at)} in them. Give a point well inside of one $one, where it goes in the finished object")
 }
 
 fn PartName.is_like(a: PartName, b: PartName) -> bool {

@@ -147,17 +147,50 @@ fn Meeting.depth(m: Meeting) -> f64 {
     if shared.widest_ball() is .Some(ball) { 2.0 * ball.radius } else { 0.0 }
 }
 
-/// What a check calls a part or a body, and its solid
-fn Design.named(d: Design, n: PartName) -> (str, cad.Solid) {
-    for p in d.pieces { if p.id == n.id && n.body.is_none() { return (p.id.clone(), p.placed.clone()) } }
-    let found = d.bodies_named(n)
-    (found[0].label.clone(), found[0].solid.clone())
+/// What a check calls a part or a body, and its solid. A thing has one for each copy
+fn Design.named(d: Design, n: PartName) -> Vec<(str, cad.Solid)> {
+    for p in d.pieces { if p.id == n.id && n.body.is_none() { return [(p.id.clone(), p.placed.clone())] } }
+    [(b.label.clone(), b.solid.clone()) for b in d.bodies_named(n)]
 }
 
-/// Measures a gap that the model asked for
+/// Measures a gap that the model asked for, and tells about the copy that is farthest off
 fn Design.measure(d: Design, c: Clearance) -> Check fails { cad.ShapeError } {
-    let (first, side) = d.named(c.first)
-    let (second, other) = d.named(c.second)
+    let worst: Option<Check> = .None
+    for m in d.matched(c) {
+        let nearest: Option<Check> = .None
+        for first in m.first {
+            let one = if m.is_swapped { c.between(m.second, first)? } else { c.between(first, m.second)? }
+            if nearest is .Some(n) && (n.measured ?? 0.0) <= (one.measured ?? 0.0) { continue }
+            nearest = .Some(one)
+        }
+        let .Some(own) = nearest else { continue }
+        worst = .Some(c.worse(worst, own))
+    }
+    // a name always stands for something, as `misnamed` has seen to that
+    worst ?? c.check([c.first.told(), c.second.told()], 0.0, c.told())
+}
+
+/// One solid of the second name, and those of the first one that it needs the gap to, or the other way around when it `is_swapped`
+struct Matched { first: Vec<(str, cad.Solid)>, second: (str, cad.Solid), is_swapped: bool }
+
+/// Every copy has the gap to the nearest one of the others, whichever of the two names has the copies
+fn Design.matched(d: Design, c: Clearance) -> Vec<Matched> {
+    let (first, second) = (d.named(c.first), d.named(c.second))
+    if second.len() == 1 { return [Matched { first: [f.clone()], second: second[0].clone(), is_swapped: false } for f in first] }
+    let out: Vec<Matched> = [Matched { first: first.clone(), second: s.clone(), is_swapped: false } for s in second]
+    // where both have copies, one of the first may be far from all of the second
+    if first.len() > 1 { for f in first { out.push(Matched { first: second.clone(), second: f.clone(), is_swapped: true }) } }
+    out
+}
+/// The one of two checks that is farther from the wanted gap. One without a number found no gap at all
+fn Clearance.worse(c: Clearance, a: Option<Check>, b: Check) -> Check {
+    let .Some(a) = a else { return b.clone() }
+    let (.Some(x), .Some(y)) = (a.measured, b.measured) else { return if a.measured.is_none() { a.clone() } else { b.clone() } }
+    if (x - c.gap).abs() >= (y - c.gap).abs() { a.clone() } else { b.clone() }
+}
+
+fn Clearance.between(c: Clearance, a: (str, cad.Solid), b: (str, cad.Solid)) -> Check fails { cad.ShapeError } {
+    let ((first, side), (second, other)) = (a.clone(), b.clone())
     let names: Vec<str> = [first, second]
     let (low, high) = (tidy(c.gap - c.within), tidy(c.gap + c.within))
     let pulled = if c.pull.len() > 0.0 { ", with the second part moved by ${point_text(c.pull)}" } else { "" }

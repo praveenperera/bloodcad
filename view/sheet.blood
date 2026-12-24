@@ -175,6 +175,8 @@ fn Scene.of(parts: [Part], bed: Option<Bed>, spots: [Spot], zoom: Option<Zoom>) 
     for i in 0..parts.len() { for j in (i + 1)..parts.len() {
         // an open surface has no material to share
         if parts[i].flawed || parts[j].flawed { continue }
+        // a screw is in its wall, and nobody prints either
+        if !parts[i].printed && !parts[j].printed { continue }
         if overlap(parts[i], parts[j]) is .Some(o) { overlaps.push(o) }
     } }
     for q in spots { extent = Extent { low: extent.low.low(q.at), high: extent.high.high(q.at) } }

@@ -1,0 +1,139 @@
+namespace doc_examples.things
+
+struct Sizes { motor: kit.File }
+
+impl kit.Model for Sizes {
+    fn id() -> str { "things" }
+    fn about() -> str { "pieces of docs/things.md" }
+    fn folder() -> str { "verify/samples" }
+    fn sizes(mut d: kit.Dimensions) -> Sizes { Sizes { motor: d.file("motor.step") } }
+}
+
+fn cap() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    // from the file: the body, where it ends, the ring on it, and how far its screw holes are apart
+    let (side, front, ring, apart) = (42.3f64, 40.0f64, 22.0f64, 31.0f64)
+    let (room, wall) = (0.3f64, 3.0f64)
+    let inside = side + 2.0 * room
+    let block = cad.box(inside + 2.0 * wall, inside + 2.0 * wall, 20.0, .Center(cad.v3(0.0, 0.0, front + wall - 10.0)))?
+    let s = cad.cut(block, cad.box(inside, inside, 17.0, .Center(cad.v3(0.0, 0.0, front - 8.5)))?)?
+    s = cad.drill(s, .{ at: cad.v3(0.0, 0.0, front), radius: ring / 2.0 + room })?
+    for x in [-apart / 2.0, apart / 2.0] {
+        for y in [-apart / 2.0, apart / 2.0] { s = cad.drill(s, .{ at: cad.v3(x, y, front), radius: 1.7 })? }
+    }
+    s
+}
+
+layer BuildCap: kit.Builder {
+    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design fails { kit.Error, cad.ShapeError, cad.FeatureError, cad.ImportError, files.StepMissing } {
+        let sizes = chosen.read<Sizes>()?
+        let design = kit.Design.new(printer)
+        let cap = design.part("cap", cap()?, .{ print: cad.Affine.turn(180.0, cad.Axis { direction: cad.X_AXIS }) })?
+        let motor = files.read_step(sizes.motor.bytes())?.body("motor")?.placed()?[0].clone()
+        let motor = design.thing("motor", motor)?
+        design.rests_on(cap, motor)?
+        design.clearance(motor, cap, .Gap(0.3), .{ pull: cad.v3(0.0, 0.0, 0.5) })?
+        design.play(cap, .Along(cad.Z_AXIS), .Free)?
+        design
+    }
+}
+
+/// A tray with a phone, and batteries and screws beside it
+layer BuildTray: kit.Builder {
+    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design fails { kit.Error, cad.ShapeError } {
+        let _ = chosen.read<Sizes>()?
+        let design = kit.Design.new(printer)
+        let phone = cad.box(150.0, 72.0, 8.0, .Corner(cad.v3(0.0, 0.0, 2.0)))?
+        let tray = cad.cut(cad.box(156.0, 78.0, 8.0, .Corner(cad.v3(-3.0, -3.0, 0.0)))?, cad.box(150.8, 72.8, 8.0, .Corner(cad.v3(-0.4, -0.4, 2.0)))?)?
+        let tray = design.part("tray", tray)?
+        let phone = design.thing("phone", phone, .{ around: .Room(.Gap(0.4)) })?
+        design.rests_on(phone, tray)?
+        design.play(phone, .Along(cad.Z_AXIS), .AtLeast(60.0))?
+
+        let battery = cad.cylinder(7.25, 50.5, .{ at: cad.v3(-60.0, 0.0, 0.0) })?
+        let batteries = design.thing("battery", battery, .{ copies: .Row { count: 4, step: cad.v3(15.0, 0.0, 0.0) } })?
+        design.play(batteries, .Along(cad.Z_AXIS), .AtLeast(60.0))?
+        let screw = cad.cylinder(1.5, 10.0, .{ at: cad.v3(-60.0, 60.0, 0.0) })?
+        let corners: Vec<cad.Affine> = [cad.Affine.shift(cad.v3(x, y, 0.0)) for (x, y) in [(-20.0f64, -10.0f64), (20.0, -10.0), (-20.0, 10.0), (20.0, 10.0)]]
+        let screws = design.thing("screw", screw, .{ copies: .At(corners) })?
+        design.play(screws, .Along(cad.Z_AXIS), .Free)?
+        design
+    }
+}
+
+struct Shelf { scan: kit.File }
+
+impl kit.Model for Shelf {
+    fn id() -> str { "shelf" }
+    fn about() -> str { "a plate on the screws of a wall, with a scan of a grip beside it" }
+    fn sizes(mut d: kit.Dimensions) -> Shelf { Shelf { scan: d.file("scan.stl") } }
+}
+
+/// A plate with slots that are open below, on two screws whose heads stand 10 mm out of the wall
+layer BuildShelf: kit.Builder {
+    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design fails { kit.Error, cad.ShapeError, cad.ImportError } {
+        let sizes = chosen.read<Shelf>()?
+        let design = kit.Design.new(printer)
+        let away = cad.Y_AXIS.reversed()
+        let wall = cad.box(100.0, 10.0, 100.0, .Corner(cad.v3(-50.0, 0.0, 0.0)))?
+        let screw = cad.union(cad.cylinder(2.0, 18.0, .{ at: cad.v3(0.0, 8.0, 60.0), axis: away })?, cad.cylinder(4.0, 2.0, .{ at: cad.v3(0.0, -8.0, 60.0), axis: away })?)?
+        let both: Vec<cad.Affine> = [cad.Affine.shift(cad.v3(x, 0.0, 0.0)) for x in [-20.0f64, 20.0]]
+        let plate = cad.box(60.0, 4.0, 30.0, .Corner(cad.v3(-30.0, -4.0, 45.0)))?
+        for x in [-20.0f64, 20.0] { plate = cad.cut(plate, cad.box(4.6, 10.0, 22.0, .Corner(cad.v3(x - 2.3, -8.0, 40.0)))?)? }
+        let plate = design.part("plate", plate)?
+
+        let wall = design.thing("wall", wall)?
+        let screws = design.thing("screw", screw, .{ copies: .At(both) })?
+        design.rests_on(plate, screws)?
+        design.play(plate, .Along(cad.Z_AXIS), .Free)?
+        design.play(screws, .Along(away), .AtMost(0.0))?
+
+        let scan = cad.read_stl(sizes.scan.bytes())?.to_solid()?
+        let grip = design.thing("grip", scan)?
+        design.play(grip, .Along(cad.Z_AXIS), .Free)?
+
+        let lift = design.movement("lift", .Millimeters(0.0, 20.0))?
+        lift.holds(wall)?
+        lift.holds(plate)?
+        lift.holds(grip)?
+        lift.moves(plate, [.Slide { along: cad.Z_AXIS, ratio: 1.0 }])?
+        lift.touches(plate, wall)?
+        lift.touches(plate, screws)?
+        design.moves(lift)?
+        design
+    }
+}
+
+/// The lines about these checks, without the numbers
+fn passed(made: kit.Made) -> Vec<(kit.CheckKind, Vec<str>)> {
+    [(c.kind, c.parts.clone()) for c in made.checks() if c.kind == .RestsOn || c.kind == .Room || c.kind == .Clearance || c.kind == .Play]
+}
+
+test "the cap of things.md fits the motor from its file" {
+    provide { std.sys.Host, std.tasks.PoolTasks, BuildCap } {
+        assert kit.faults<Sizes>([], .unmeasured(), kit.files_of<Sizes>()?) == []
+        let made = kit.make<Sizes>([], .unmeasured(), kit.files_of<Sizes>()?)?
+        assert passed(made) == [(.Clearance, ["motor", "cap"]), (.RestsOn, ["cap", "motor"]), (.Play, ["cap"])]
+        assert made.parts().len() == 1 && (made.solid("motor")?.bounds().high.z - 60.0).abs() < 1e-6
+        // a file without the body says which there are
+        let other = files.step_parts([files.StepPart { name: cad.PartName.new("pump")?, shape: cad.box(42.0, 42.0, 40.0)?.painted() }], cad.PartName.new("drive")?)?
+        let said = kit.faults<Sizes>([], .unmeasured(), [kit.File.new("motor.step", other.bytes())])
+        assert said.len() == 1 && said[0].contains("a step gave no shape: files.StepMissing.NoBody(there are [pump])")
+    }
+}
+
+test "the phone, batteries and screws of things.md are checked" {
+    provide { std.tasks.PoolTasks, BuildTray } {
+        let made = kit.make<Sizes>([], .unmeasured(), [kit.File.new("motor.step", [0])])?
+        assert made.passed() && passed(made) == [(.Room, ["tray", "phone"]), (.RestsOn, ["phone", "tray"]), (.Play, ["phone"]), (.Play, ["battery"]), (.Play, ["screw"])]
+        assert made.solid("screw-4")?.bounds().center().distance_to(cad.v3(-40.0, 70.0, 5.0)) < 1e-6
+    }
+}
+
+test "the wall of things.md holds its screws, and a scan comes from its file" {
+    provide { std.tasks.PoolTasks, BuildShelf } {
+        let scan = cad.box(10.0, 10.0, 10.0, .Corner(cad.v3(200.0, 0.0, 0.0)))?.to_stl()?
+        let made = kit.make<Shelf>([], .unmeasured(), [kit.File.new("scan.stl", scan)])?
+        assert passed(made) == [(.RestsOn, ["plate", "screw"]), (.Play, ["plate"]), (.Play, ["screw"]), (.Play, ["grip"])]
+        assert !made.checks().any({ c => c.outcome == .Failed }) && made.solid("grip")?.bounds().low.x == 200.0
+    }
+}

@@ -18,7 +18,8 @@ struct Rest { upper: PartName, lower: PartName, down: cad.Direction, within: f64
 ///
 /// The first one lies on the second. The check slides it down until the two meet, which has to happen at once, and no other
 /// part counts. A `clearance` cannot tell this, as parts that touch have no gap to measure. It says nothing about whether the part tips
-/// over there, and a sheet thinner than 0.02 mm holds nothing. To name one body of a part that prints in place, use `PartName.body_at`
+/// over there, and a sheet thinner than 0.02 mm holds nothing. To name one body of a part that prints in place, use `PartName.body_at`.
+/// Copies of a `Design.thing` may lie on each other, as in a stack
 pub fn Design.rests_on(mut d: Design, upper: PartName, lower: PartName, options: RestOptions = RestOptions {}) fails { Error } {
     let names = "${upper.told()}, ${lower.told()}"
     for n in [upper.clone(), lower.clone()] { if d.misnamed(n) is .Some(why) { fail problem(.BadModel, names, why) } }
@@ -32,15 +33,38 @@ pub fn Design.rests_on(mut d: Design, upper: PartName, lower: PartName, options:
 }
 
 fn Design.check_rests_on(d: Design, mut checks: Vec<Check>) needs { std.tasks.Tasks } fails { cad.ShapeError } {
-    for c in move std.tasks.par_map(d.rests, { r => try d.check_rest(r) }) { checks.push(c?) }
+    // each copy of a thing rests by itself
+    let all: Vec<(u64, u64)> = []
+    let uppers = [d.named(r.upper) for r in d.rests]
+    for i in 0..uppers.len() { for k in 0..uppers[i].len() { all.push((i, k)) } }
+    let found = std.tasks.par_map(all, { a => try d.check_rest(d.rests[a.0], uppers[a.0], a.1) })
+    for i in 0..uppers.len() {
+        // one line tells about the copy that goes farthest down
+        let worst: Option<Check> = .None
+        for k in 0..all.len() {
+            if all[k].0 != i { continue }
+            let own = found[k].clone()?
+            if worst is .Some(w) && (w.measured.is_none() || own.measured is .Some(x) && x <= (w.measured ?? 0.0)) { continue }
+            worst = .Some(own)
+        }
+        if worst is .Some(w) { checks.push(w) }
+    }
 }
 
-fn Design.check_rest(d: Design, r: Rest) -> Check fails { cad.ShapeError } {
-    let (upper, above) = d.named(r.upper)
-    let (lower, below) = d.named(r.lower)
+/// Whether the copy `k` of all of a name rests on the lower one, or on another copy as in a stack
+fn Design.check_rest(d: Design, r: Rest, all: [(str, cad.Solid)], k: u64) -> Check fails { cad.ShapeError } {
+    let under = d.named(r.lower)
+    let own = all[k].1.bounds()
+    // only a copy that is this close can stop it in time
+    for i in 0..all.len() { if i != k && box_gap(all[i].1.bounds(), own) <= r.within { under.push(all[i].clone()) } }
+    r.check(all[k], under)?
+}
+fn Rest.check(r: Rest, upper: (str, cad.Solid), under: [(str, cad.Solid)]) -> Check fails { cad.ShapeError } {
+    let (upper, above) = upper.clone()
+    let lower = if under.len() == 1 { under[0].0.clone() } else { r.lower.told() }
     let towards = "towards ${direction_text(r.down)}"
     let out = Check { kind: .RestsOn, outcome: .Failed, parts: [upper, lower.clone()], measured: .None, at_least: .None, at_most: .Some(r.within), unit: "mm", text: "" }
-    let found = match how_far(above, [(lower.clone(), below.clone())], .Slide { along: r.down, ratio: 1.0 }, "mm")? {
+    let found = match how_far(above, under, .Slide { along: r.down, ratio: 1.0 }, "mm")? {
         .Went(found) => found
         .Unclear(why) => { out.text = "$towards, $why"; return out }
     }
@@ -51,6 +75,6 @@ fn Design.check_rest(d: Design, r: Rest) -> Check fails { cad.ShapeError } {
     let gone = slid(found.travel)
     out.measured = .Some(gone)
     if gone <= r.within { out.outcome = .Passed }
-    out.text = "$towards until the two meet at ${place_text(stop.place)}${if gone <= r.within { "" } else { ". That much air is between them, so the part would drop. Move it, or make one of them longer" }}"
+    out.text = "$towards until ${if under.len() == 1 { "the two meet" } else { "it meets ${stop.part}" }} at ${place_text(stop.place)}${if gone <= r.within { "" } else { ". That much air is between them, so the part would drop. Move it, or make one of them longer" }}"
     out
 }

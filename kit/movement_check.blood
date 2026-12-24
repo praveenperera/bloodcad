@@ -30,6 +30,9 @@ enum Passing {
 /// The position in which two bodies share most, among those that were looked at
 struct Deepest { value: f64, depth: f64, volume: f64, at: cad.V3 }
 
+/// The failed check of two bodies that meet, by the ids of what they belong to, and how many `others` of the same two do so as well
+struct Met { a: str, b: str, begins: f64, others: u64, check: Check }
+
 /// What came of looking at two bodies that may touch, every `stride` mm on their way against each other where they are close
 struct Slide { first: str, second: str, deep: f64, stride: f64, looks: u64, begins: Option<f64>, deepest: Option<Deepest>, positions: u64, refused: str }
 
@@ -58,16 +61,21 @@ fn loose_bodies(pieces: [Piece]) -> Vec<Mover> {
     out
 }
 
-/// The bodies that a name stands for, one unless it is a whole part
-fn Design.bodies_named(d: Design, n: PartName) -> Vec<Mover> {
-    let own = [p.clone() for p in d.pieces if p.id == n.id]
-    let all = loose_bodies(own)
-    [b.clone() for b in all if b.is_named(n)]
+/// The bodies that a name stands for, one unless it is a whole part or all copies of a thing
+fn Design.bodies_named(d: Design, n: PartName) -> Vec<Mover> { [b.clone() for b in d.loose(n.id) if b.is_named(n)] }
+/// Every body of a part, or every copy of a thing
+fn Design.loose(d: Design, id: str) -> Vec<Mover> {
+    let pieces = [p.clone() for p in d.pieces if p.id == id]
+    let things = [t.clone() for t in d.things if t.id == id]
+    let out = loose_bodies(pieces)
+    for b in loose_things(things) { out.push(b.clone()) }
+    out
 }
 
 /// The bodies with their moves. What the model says of a whole part counts for all its bodies, unless it names one of them
-fn movers_of(pieces: [Piece], m: Movement) -> Vec<Mover> {
+fn movers_of(pieces: [Piece], things: [Thing], m: Movement) -> Vec<Mover> {
     let out = loose_bodies(pieces)
+    for b in loose_things(things) { out.push(b.clone()) }
     for b in mut out {
         for is_body in [false, true] { for f in m.followers {
             if f.name.body.is_some() == is_body && b.is_named(f.name) { b.track = f.track.clone(); b.moves = true }
@@ -115,7 +123,14 @@ fn is_pair(list: [(PartName, PartName)], a: Mover, b: Mover) -> bool {
 
 /// Whether a press fit holds these two bodies together. A part with several bodies is only pressed onto those that are as
 /// close as the fit says
+///
+/// A thing that parts may grip is held as soon as one reaches into it. So is a thing in another thing, such as a screw in its wall
 fn Design.is_pressed(d: Design, a: Mover, b: Mover) -> bool {
+    if d.grip(a.id, b.id) > 0.0 || d.are_things(a.id, b.id) {
+        if box_gap(a.solid.bounds(), b.solid.bounds()) > 0.0 { return false }
+        let there: Option<Meeting> = try meeting(a.solid, b.solid)
+        return there is .Some(.Shares { .. })
+    }
     d.clearances.any { c =>
         // parts with a gap of 0 may only lie on each other
         if !(c.fit == .Press || c.gap < 0.0) || !c.is_between(a.id, b.id) { false }
@@ -129,7 +144,8 @@ fn Design.ties(d: Design, m: Movement, all: [Mover]) -> Vec<Tie> {
         let (a, b) = (all[i].clone(), all[j].clone())
         let contact: Contact = if is_pair(m.joined, a, b) { .Joined } else if is_pair(m.touching, a, b) { .Touch }
             else if d.is_pressed(a, b) { .Joined } else { .Never }
-        let deep = TOUCHING_DEPTH
+        // a clamp may reach as deep into what it slides on as into what it holds
+        let deep = TOUCHING_DEPTH.max(d.grip(a.id, b.id))
         // a press fit that slips overlaps by as much as the model says
         for c in d.clearances { if c.is_between(a.id, b.id) { deep = deep.max(c.within - c.gap) } }
         out.push(Tie { first: i, second: j, contact, deep })
@@ -157,12 +173,18 @@ fn Movement.motion(m: Movement, all: [Mover], ties: [Tie]) -> cad.Motion fails {
 
 /// Whether parts meet that move against each other, and if not, how they rest one way up after the other
 fn Design.check_movement(d: Design, m: Movement, mut checks: Vec<Check>) needs { std.tasks.Tasks } fails { Error, cad.ShapeError } {
-    let all = movers_of(d.pieces, m)
+    let all = movers_of(d.pieces, d.things, m)
     let ties = d.ties(m, all)
     // a contradiction in the model shows before anything takes time
     let motion = m.motion(all, ties) catch {
-        cad.MotionError.Torn { first, second } => fail problem(.BadModel, m.id,
-            "$first and $second are one because of a press fit or `joins`, and yet they move against each other. Give both the same moves, or name them with `touches` if they are meant to slip")
+        cad.MotionError.Torn { first, second } => {
+            let ids = [b.id.clone() for b in all if b.label == first || b.label == second]
+            fail problem(.BadModel, m.id, if ids.len() == 2 && d.are_things(ids[0], ids[1]) {
+                "$first reaches into $second, so they stay together, as a screw in its wall. To move one of them, cut its hole into the other one first"
+            } else {
+                "$first and $second are one because of a press fit or `joins`, and yet they move against each other. Give both the same moves, or name them with `touches` if they are meant to slip"
+            })
+        }
         e => fail problem(.BadModel, m.id, "cad.$e")
     }
     let pairs = [t for t in ties if t.contact == .Never && (all[t.first].moves || all[t.second].moves)]
@@ -176,8 +198,11 @@ fn Design.check_movement(d: Design, m: Movement, mut checks: Vec<Check>) needs {
     for gap in begins { if gap is .Some(g) { least = .Some((least ?? g).min(g)) } }
     if least is .Some(g) { beyond += g }
     let numbers = Vec.from_fn<u64>(pairs.len()) { k => k }
-    for passing in move std.tasks.par_map(numbers, { k => try m.passing(all[pairs[k].first], all[pairs[k].second], begins[k], beyond) }) {
-        match passing? {
+    // twenty coins that run into one lid are one fault, told by the one that meets it first
+    let met: Vec<Met> = []
+    let passings = std.tasks.par_map(numbers, { k => try m.passing(all[pairs[k].first], all[pairs[k].second], begins[k], beyond) })
+    for k in numbers {
+        match passings[k].clone()? {
             .Clear(.None) => {}
             .Clear(.Some(near)) => {
                 let least = if closest is .Some(c) { c.gap } else { std.f64.INFINITY }
@@ -185,8 +210,33 @@ fn Design.check_movement(d: Design, m: Movement, mut checks: Vec<Check>) needs {
             }
             .Refused(why) => fail problem(.BadModel, m.id, why)
             .Unproven { first, second, value } => { good = false; checks.push(m.unproven(.Movement, [first, second], value)) }
-            .Meets { first, deepest, positions, last } => { good = false; checks.push(m.meets(first, deepest, positions, last)) }
+            .Meets { first, deepest, positions, last } => {
+                good = false
+                let (a, b) = (all[pairs[k].first].id.clone(), all[pairs[k].second].id.clone())
+                let own = Met { a, b, begins: first.value, others: 0, check: m.meets(first, deepest, positions, last) }
+                let known = false
+                if d.is_thing(own.a) || d.is_thing(own.b) { for o in mut met {
+                    if o.a != own.a || o.b != own.b { continue }
+                    known = true
+                    let others = o.others + 1
+                    let from = m.drive.range().0
+                    if (own.begins - from).abs() < (o.begins - from).abs() { o = own.clone() }
+                    o.others = others
+                } }
+                if !known { met.push(own) }
+            }
         }
+    }
+    for o in met {
+        let check = o.check.clone()
+        if o.others > 0 {
+            let which: Vec<str> = []
+            if d.is_thing(o.a) { which.push(o.a.clone()) }
+            if d.is_thing(o.b) { which.push(o.b.clone()) }
+            let text = "${o.check.text}. ${o.others} more of ${std.text.join(which, " and ")} meet it too"
+            check.text = text
+        }
+        checks.push(check)
     }
     let slides = [t for t in ties if t.contact == .Touch && (all[t.first].moves || all[t.second].moves)]
     let stride: Option<f64> = .None
@@ -202,8 +252,9 @@ fn Design.check_movement(d: Design, m: Movement, mut checks: Vec<Check>) needs {
     if !good { return }
     checks.push(m.passes(all, closest, stride))
     if m.no_rest is .Some(reason) {
+        let loose: Vec<str> = [b.label.clone() for b in all if !b.held]
         checks.push(Check {
-            kind: .Rest, outcome: .Warned, parts: [b.label.clone() for b in all if !b.held], measured: .None, at_least: .None, at_most: .None, unit: "mm",
+            kind: .Rest, outcome: .Warned, parts: d.together(loose), measured: .None, at_least: .None, at_most: .None, unit: "mm",
             text: "nobody looked at what happens in `${m.id}` when the parts sink onto each other. The model leaves it out: $reason",
         })
         return
@@ -212,7 +263,7 @@ fn Design.check_movement(d: Design, m: Movement, mut checks: Vec<Check>) needs {
     if stands.is_empty() { stands.push(Standing { name: "as modeled", up: cad.Z_AXIS }) }
     let held = [b.label.clone() for b in all if b.held]
     let resting = std.tasks.par_map(stands, { s => try m.resting(motion, held, s.up) })
-    for k in 0..stands.len() { m.rests(resting[k].clone()?, stands[k].name, mut checks)? }
+    for k in 0..stands.len() { m.rests(d, resting[k].clone()?, stands[k].name, mut checks)? }
 }
 
 fn Movement.accuracy(m: Movement) -> f64 { if m.options.gap > 0.0 { GAP_ERROR.min(m.options.gap / 5.0).max(0.001) } else { GAP_ERROR } }
@@ -346,7 +397,7 @@ fn Movement.meets(m: Movement, first: cad.Approach, deepest: Option<Deepest>, po
 }
 
 /// What came of the parts sinking onto each other, as one check if all is fine, and one for each part that climbs
-fn Movement.rests(m: Movement, r: Resting, stand: str, mut checks: Vec<Check>) fails { Error } {
+fn Movement.rests(m: Movement, d: Design, r: Resting, stand: str, mut checks: Vec<Check>) fails { Error } {
     match r {
         .Refused(why) => fail problem(.BadModel, m.id, why)
         .Falls { name, value } => checks.push(Check {
@@ -355,12 +406,14 @@ fn Movement.rests(m: Movement, r: Resting, stand: str, mut checks: Vec<Check>) f
         })
         .Unproven { first, second, value } => checks.push(m.unproven(.Rest, [first.clone(), second.clone()], value))
         .Rests(all) => {
-            let how = std.text.join(["${p.name} sinks ${plain(settled(p.sinks))} mm onto ${p.onto}" for p in all], ", ")
+            let how = std.text.join(["${all[i].name} sinks ${plain(settled(all[i].sinks))} mm onto ${all[i].onto}" for i in 0..std.num.min(all.len(), MOST_SINKING)], ", ")
+            if all.len() > MOST_SINKING { how.push(", and ${all.len() - MOST_SINKING} more") }
             let most: f64 = 0.0
             for p in all { most = most.max(p.climbs) }
             if most <= m.options.climb {
+                let names: Vec<str> = [p.name.clone() for p in all]
                 checks.push(Check {
-                    kind: .Rest, outcome: .Passed, parts: [p.name.clone() for p in all], measured: .Some(rested(most)), at_least: .None, at_most: .Some(m.options.climb), unit: "mm",
+                    kind: .Rest, outcome: .Passed, parts: d.together(names), measured: .Some(rested(most)), at_least: .None, at_most: .Some(m.options.climb), unit: "mm",
                     text: "to climb in `${m.id}`, $stand${if all.is_empty() { ", as all parts are held" } else { ": $how" }}",
                 })
                 return
@@ -375,5 +428,8 @@ fn Movement.rests(m: Movement, r: Resting, stand: str, mut checks: Vec<Check>) f
         }
     }
 }
+/// More than so many parts that sink are only counted, such as the coins of a stack
+const MOST_SINKING: u64 = 12
+
 /// A climb without the noise of rounding
 fn rested(x: f64) -> f64 { (x * 1e4).round() / 1e4 + 0.0 }

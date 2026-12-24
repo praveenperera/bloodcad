@@ -160,6 +160,8 @@ const CHOSEN: Color = Color { red: 220, green: 70, blue: 210 }
 const SPOT: Color = Color { red: 170, green: 0, blue: 160 }
 const INSIDE: Color = Color { red: 205, green: 60, blue: 60 }
 const CUT_COLOR: Color = Color { red: 255, green: 222, blue: 95 }
+/// The same for what is not printed, so that nobody takes a battery for a full block of the part around it
+const CUT_BESIDE: Color = Color { red: 214, green: 217, blue: 222 }
 const AXES: [Color; 3] = [
     Color { red: 205, green: 40, blue: 30 }, Color { red: 20, green: 135, blue: 45 }, Color { red: 35, green: 80, blue: 220 },
 ]
@@ -334,7 +336,7 @@ fn Pane.finish(pane: Pane, s: Scene, solid: Layer, glass: Layer, ink: Ink, color
                     let part = (owner - CUT_FACE).to_u64()
                     // hatching runs the other way in every second part
                     let along = if part % 2 == 0 { u + v } else { u + solid.height - v }
-                    c = if along % 27 < hatch { shaded(s.color(part), 0.62) } else { CUT_COLOR }
+                    c = if along % 27 < hatch { shaded(s.color(part), 0.62) } else if s.parts[part].printed { CUT_COLOR } else { CUT_BESIDE }
                 } else if owner >= INNER { c = INSIDE } else { c = colors[owner.to_u64()] }
                 if shade < 1.0 { c = shaded(c, shade) }
             }

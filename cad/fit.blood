@@ -57,23 +57,30 @@ fn surface_gap(a: Solid, b: Solid) -> f64 { closest_triangles(a, b, b.tree(0.0))
 @derive(Copy) struct TrianglePair { gap: f64, first: u64, second: u64 }
 
 /// Finds the closest triangles. `tree` holds the triangles of `b`
-fn closest_triangles(a: Solid, b: Solid, tree: BoxTree) -> TrianglePair {
+fn closest_triangles(a: Solid, b: Solid, tree: BoxTree) -> TrianglePair { closest_triangles_lifted(a, b, tree, .None) }
+
+/// The same, where a pair counts by its distance now or after `a` moved by `lift`, whichever is more
+fn closest_triangles_lifted(a: Solid, b: Solid, tree: BoxTree, lift: Option<V3>) -> TrianglePair {
     let best = std.f64.INFINITY
     let pair = TrianglePair { gap: best, first: 0, second: 0 }
     let stack: Vec<u64> = []
     for t in 0..a.triangle_count() {
         let p = [a.corner(3 * t), a.corner(3 * t + 1), a.corner(3 * t + 2)]
         let box = Bounds.of(p)
+        let above: Option<[V3; 3]> = if lift is .Some(way) { .Some([p[0].plus(way), p[1].plus(way), p[2].plus(way)]) } else { .None }
         stack.push(0)
         while stack.try_pop() is .Some(i) {
             let node = tree.nodes[i]
             if node.bounds.gap2(box) >= best { continue }
+            if above is .Some(up) && node.bounds.gap2(Bounds.of(up)) >= best { continue }
             match node.kind {
                 .Leaf { first, count } => {
                     for k in first..(first + count) {
                         let f = tree.order[k]
                         if tree.boxes[f].gap2(box) >= best { continue }
-                        let d = triangle_gap2(p, [b.corner(3 * f), b.corner(3 * f + 1), b.corner(3 * f + 2)])
+                        let other = [b.corner(3 * f), b.corner(3 * f + 1), b.corner(3 * f + 2)]
+                        let d = triangle_gap2(p, other)
+                        if d < best && above is .Some(up) { d = d.max(triangle_gap2(up, other)) }
                         if d < best {
                             best = d
                             pair = TrianglePair { gap: d.sqrt(), first: t, second: f }
@@ -244,6 +251,16 @@ fn closest_on_triangles(p: [V3; 3], q: [V3; 3]) -> (V3, V3) {
 /// brepjs calls this `measureDistanceProps`. A solid inside the material of another has a distance to its
 /// surface too, so ask `interference` or `fit` whether two solids share volume
 pub fn closest_points(a: Solid, b: Solid) -> Closest { DistanceQuery.new(b).between(a).swapped() }
+
+/// How close two solids are when `b` lies on `a`: each place counts as it is now, or after `b` moved by `lift`, whichever is farther
+///
+/// So the floor under `b` counts as if it was that much lower, while a wall beside it and a lid above it count where they are.
+/// `b` must have the way for `lift`, which `fit` tells. The second point is on `b` as it lies
+pub fn closest_points_lying(a: Solid, b: Solid, lift: V3) -> Closest {
+    let pair = closest_triangles_lifted(b, a, a.tree(0.0), .Some(lift))
+    let (there, here) = closest_on_triangles(b.triangle(pair.first), a.triangle(pair.second))
+    Closest { distance: pair.gap, first: here, second: there }
+}
 
 fn Closest.swapped(c: Closest) -> Closest { Closest { distance: c.distance, first: c.second, second: c.first } }
 

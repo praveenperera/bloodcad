@@ -105,7 +105,8 @@ estimate.
 
 A folder with `parts.json` (see [printing.md](printing.md)) is shown
 assembled. Bodies of one part use dotted names such as `sign.letters`, and parts, bodies,
-or painted faces with filament colors are drawn in those colors.
+or painted faces with filament colors are drawn in those colors. [Things that are not printed](things.md) are not in it: look at `pictures/assembled.png`, where
+the heading says which they are.
 With `--plate 1`, you see that plate's parts on the bed, plus warnings if any hang
 off the bed, float above it, or extend below it. Multi-body parts are treated as a whole here:
 
@@ -140,7 +141,7 @@ std.sys.Fs.write_atomic("tray.png", drawing.picture.to_png())?
 
 - `Mesh.from_solid`, `Mesh.from_stl` and `Mesh.from_triangles` read a shape.
 - `Part.new` refuses an open or inverted mesh, and `Part.flawed` takes any.
-  `with_color`, `see_through`, `with_overhangs` and `with_face` change how it is drawn.
+  `with_color`, `see_through`, `not_printed`, `with_overhangs` and `with_face` change how it is drawn.
 - `Sheet.new` has the usual six views. `with_views`, `with_width`, `with_point`, `zoomed` and
   `on_bed` change it.
 - A `Drawing` has the `picture`, the `problems` in words, the `overlaps` with their

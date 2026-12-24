@@ -40,6 +40,8 @@ pub struct Made {
     priv files: Vec<FileEntry>
     /// By plate, in the order of the files. Also there when a check failed, since that is when somebody looks
     priv pieces: Vec<Laid>
+    /// What is in the finished object and not printed
+    priv things: Vec<Thing>
     priv movements: Vec<Movement>
     /// What the model chose, by slot
     priv filaments: Vec<print.Material>
@@ -63,10 +65,17 @@ impl std.Show for Made {
 pub fn Made.passed(m: Made) -> bool { m.verdict is .Good { .. } }
 /// Every check, also those that passed
 pub fn Made.checks(m: Made) -> [Check] { m.verdict.checks() }
-/// A part where it goes in the finished object, to measure it in a test
+/// A part, or a copy of a `Design.thing` such as `tealight-3`, where it goes in the finished object, to measure it in a test
 pub fn Made.solid(m: Made, id: str) -> cad.Solid fails { Error } {
     for l in m.pieces { if l.piece.id == id { return l.piece.placed.clone() } }
-    fail problem(.BadModel, quoted(id), "there is no such part. The model has ${std.text.join([l.piece.id.clone() for l in m.pieces], ", ")}")
+    for t in m.things { for c in t.copies { if c.label == id { return c.solid.clone() } } }
+    fail problem(.BadModel, quoted(id), "there is no such part. The model has ${std.text.join(m.names(), ", ")}")
+}
+/// What `Made.solid` takes
+fn Made.names(m: Made) -> Vec<str> {
+    let out = [l.piece.id.clone() for l in m.pieces]
+    for t in m.things { for c in t.copies { out.push(c.label.clone()) } }
+    out
 }
 /// The filaments that the model chose, by slot. Empty when it chose none
 pub fn Made.filaments(m: Made) -> [print.Material] { m.filaments.view_of() }
@@ -150,7 +159,7 @@ fn make_choice<M: Model>(declared: Declared, choice: Choice, printer: Printer, f
         }
     }
     let better = better_prints(pieces, verdict.checks(), printer)?
-    Made { variant: choice.variant.clone(), specs: declared.specs.clone(), values: choice.values.clone(), printer: printer.clone(), files: [f.entry() for f in files], pieces, filaments: design.slots.filaments(), movements: design.movements.clone(), walls, better, verdict }
+    Made { variant: choice.variant.clone(), specs: declared.specs.clone(), values: choice.values.clone(), printer: printer.clone(), files: [f.entry() for f in files], pieces, things: design.things.clone(), filaments: design.slots.filaments(), movements: design.movements.clone(), walls, better, verdict }
 }
 
 /// Builds the parts. When a shape fails, `blames` looks for the value that breaks it, with a build for each value that is not the default

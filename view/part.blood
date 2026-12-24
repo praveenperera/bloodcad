@@ -16,7 +16,7 @@ namespace view
 /// A named mesh as it appears in a picture
 ///
 /// A part is either closed and faces outward, or it is known to be flawed and every picture says so
-pub struct Part { priv name: str, priv owner: Option<str>, priv color: Option<Color>, priv own: Vec<Option<Color>>, priv mesh: Mesh, priv look: Look, priv flawed: bool, priv overhang: Option<Overhang>, priv shells: Shells, priv cavities: Vec<Cavity>, priv paint: Vec<Paint> }
+pub struct Part { priv name: str, priv owner: Option<str>, priv color: Option<Color>, priv own: Vec<Option<Color>>, priv mesh: Mesh, priv look: Look, priv flawed: bool, priv overhang: Option<Overhang>, priv shells: Shells, priv cavities: Vec<Cavity>, priv paint: Vec<Paint>, priv printed: bool }
 
 /// A part from a closed surface that faces outward. Anything else is refused
 pub fn Part.new(name: str, move mesh: Mesh) -> Part fails { MeshError } {
@@ -34,7 +34,7 @@ pub fn Part.flawed(name: str, move mesh: Mesh) -> Part {
     let shells = mesh.shells()
     let flawed = mesh.open_edges() > 0 || mesh.volume() <= 0.0 || shells.inward().is_some()
     let cavities: Vec<Cavity> = if flawed { [] } else { shells.cavities() }
-    Part { name: name.clone(), owner: .None, color: .None, own: Vec.filled(mesh.triangle_count(), .None), mesh, look: .Solid, flawed, overhang: .None, shells, cavities, paint }
+    Part { name: name.clone(), owner: .None, color: .None, own: Vec.filled(mesh.triangle_count(), .None), mesh, look: .Solid, flawed, overhang: .None, shells, cavities, paint, printed: true }
 }
 
 pub fn Part.name(p: Part) -> str { p.name.clone() }
@@ -60,6 +60,10 @@ pub fn Part.with_face_color(move p: Part, first: u64, count: u64, color: Color) 
 
 /// The same part drawn see-through
 pub fn Part.see_through(move p: Part) -> Part { Part { look: .SeeThrough, ..p } }
+
+/// The same mesh as a thing that is not printed, such as a battery in its holder. The heading says so, and leaves it out of the size
+/// and the volume of the parts
+pub fn Part.not_printed(move p: Part) -> Part { Part { printed: false, ..p } }
 
 /// Marks the face nearest to a place, up to the sharp edges around it
 pub fn Part.with_face(move p: Part, near: Point) -> Part {

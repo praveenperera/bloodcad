@@ -254,10 +254,13 @@ struct Entry { sample: Option<Sample>, text: str }
 @derive(Copy) enum Sample { Flat(Color), Hatched(Color) }
 
 fn Scene.heading(s: Scene, views: [View]) -> Vec<Entry> {
-    let e = s.solid_extent
+    // a picture of nothing but things is about them
+    let printed = [p.clone() for p in s.parts if p.printed]
+    let counted = if printed.is_empty() { s.parts.clone() } else { printed }
+    let e = whole_extent(counted)
     let triangles: u64 = 0
     let volume: f64 = 0.0
-    for p in s.parts {
+    for p in counted {
         triangles += p.mesh.triangle_count()
         volume += p.mesh.volume()
     }
@@ -267,12 +270,14 @@ fn Scene.heading(s: Scene, views: [View]) -> Vec<Entry> {
     ]
     if !s.parts.any({ p => p.flawed }) { list.push(Entry { sample: .None, text: "volume ${short(volume)} mm3" }) }
     list.push(Entry { sample: .None, text: "$triangles triangles" })
+    if counted.len() < s.parts.len() { list.push(Entry { sample: .None, text: "size with what is not printed ${lengths(s.solid_extent.size())}" }) }
     for i in 0..s.parts.len() {
         let p = s.parts[i]
         let glass = if p.look == Look.SeeThrough { ", see-through" } else { "" }
-        if s.parts.len() > 1 { list.push(Entry { sample: .Some(.Flat(s.color(i))), text: "${p.name}: ${lengths(p.extent().size())}$glass" }) }
+        if s.parts.len() > 1 { list.push(Entry { sample: .Some(.Flat(s.color(i))), text: "${p.name}: ${lengths(p.extent().size())}$glass${if p.printed { "" } else { ", not printed" }}" }) }
     }
     if views.any({ v => v.cut().is_some() }) { list.push(Entry { sample: .Some(.Hatched(CUT_COLOR)), text: "cut face" }) }
+    if views.any({ v => v.cut().is_some() }) && counted.len() < s.parts.len() { list.push(Entry { sample: .Some(.Hatched(CUT_BESIDE)), text: "cut through what is not printed" }) }
     if s.zoom is .Some(z) { list.push(Entry { sample: .None, text: "zoomed to ${short(z.size)} mm around ${place(z.place)}" }) }
     for p in s.parts {
         for i in 0..std.num.min(p.cavities.len(), MOST_NAMED) {

@@ -1,0 +1,62 @@
+namespace tealights
+
+/// A low bar with a round pocket for each tealight, for the ones with an LED. The cup of a burning one gets hot, and PLA soft
+@derive(Copy) struct Bar { across: f64, tall: f64, count: u64, room: f64, deep: f64, wall: f64 }
+
+/// The floor below the lights
+const FLOOR: f64 = 2.0
+
+impl kit.Model for Bar {
+    fn id() -> str { "tealights" }
+    fn about() -> str { "a holder for a row of LED tealights" }
+    fn sizes(mut d: kit.Dimensions) -> Bar {
+        Bar {
+            across: d.length("across", .{ default: 38.0, min: 30.0, max: 42.0, about: "your tealight at its widest" }),
+            tall: d.length("tall", .{ default: 17.0, min: 12.0, max: 30.0, about: "the cup of your tealight" }),
+            count: d.count("count", .{ default: 5, min: 1, max: 5, about: "tealights in the row" }),
+            room: d.length("room", .{ default: 0.5, min: 0.2, max: 1.0, about: "air around each tealight" }),
+            deep: d.length("deep", .{ default: 9.0, min: 4.0, max: 10.0, about: "how deep they stand in the bar. What is above is there to hold on to" }),
+            wall: d.length("wall", .{ default: 5.0, min: 2.0, max: 5.0, about: "between the tealights, and around them" }),
+        }
+    }
+}
+
+/// From the middle of one tealight to the next
+fn Bar.step(b: Bar) -> f64 { b.across + 2.0 * b.room + b.wall }
+
+layer Build: kit.Builder {
+    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design fails { kit.Error, cad.ShapeError, cad.FeatureError } {
+        let b = chosen.read<Bar>()?
+        let design = kit.Design.new(printer)
+        let high = FLOOR + b.deep
+        let outline = cad.Loop.rounded_rectangle(b.count.to_f64() * b.step() + b.wall, b.step() + b.wall, 8.0)?
+        let block = cad.extrude_beveled(cad.Profile.new(outline)?, high, 0.8)?
+        let first = -(b.count - 1).to_f64() / 2.0 * b.step()
+        for i in 0..b.count {
+            let mouth = cad.v3(first + i.to_f64() * b.step(), 0.0, high)
+            block = cad.drill(block, .{ at: mouth, axis: cad.Z_AXIS.reversed(), radius: b.across / 2.0 + b.room, depth: .Some(b.deep) })?
+        }
+        let holder = design.part("holder", block)?
+
+        // a tealight in each pocket. They are not printed, so no file for the printer has them
+        let light = cad.cylinder(b.across / 2.0, b.tall, .{ at: cad.v3(first, 0.0, FLOOR) })?
+        let lights = design.thing("tealight", light, .{ copies: .Row { count: b.count, step: cad.v3(b.step(), 0.0, 0.0) }, around: .Room(.Gap(b.room)) })?
+        design.rests_on(lights, holder)?
+        design.play(lights, .Along(cad.Z_AXIS), .Free)?
+        design
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    provide { std.tasks.PoolTasks, Build } { kit.run<Bar>(std.os.args())? }
+}
+
+test "five tealights stand in their pockets, come out upward, and are not printed" {
+    provide { std.tasks.PoolTasks, Build } {
+        assert kit.faults<Bar>([]) == [] && kit.faults<Bar>(["count=1", "room=1"]) == []
+        let made = kit.make<Bar>([])?
+        assert [p.id.clone() for p in made.parts()] == ["holder"] && made.solid("tealight-5")?.bounds().size().z == 17.0
+        let room = [c.measured ?? 0.0 for c in made.checks() if c.kind == .Room]
+        assert room.len() == 1 && (room[0] - 0.5).abs() < 0.02
+    }
+}

@@ -42,7 +42,7 @@ pub fn play_of(part: Solid, others: [(str, Solid)], going: PartMove) -> Play fai
         // what is behind the part, or so far that another one stops it first, is in nobody's way
         let past = part.way_past(other, going)
         let reach = best.travel.min(past)
-        if !(reach > PLAY_START) { continue }
+        if !(reach > PLAY_START) || !part.comes_near(other, going, reach) { continue }
         let hits = Motion.new(0.0, reach)?.with_part("part", part, [going])?.with_part("other", other, [])?.collisions() catch {
             MotionError.Unproven { value, .. } => fail MotionError.Unproven { first: "part", second: name.clone(), value }
             _ => ?
@@ -67,6 +67,18 @@ fn PartMove.towards(m: PartMove) -> PartMove {
         .Turn { around, ratio } => .Turn { around, ratio: if ratio < 0.0 { -1.0 } else { 1.0 } }
         .Slide { along, ratio } => .Slide { along, ratio: if ratio < 0.0 { -1.0 } else { 1.0 } }
     }
+}
+
+/// Whether the box around a slide meets the box of another part. Most parts of a large object lie beside the way
+fn Solid.comes_near(s: Solid, other: Solid, going: PartMove, reach: f64) -> bool {
+    let .Slide { along, ratio } = going else { return true }
+    let (from, box) = (s.bounds(), other.bounds())
+    let way = along.vector().times(ratio * reach)
+    let swept = from.join(Bounds { low: from.low.plus(way), high: from.high.plus(way) })
+    // numbers that are only rounded apart still count as near
+    let slack = v3(PLAY_START, PLAY_START, PLAY_START)
+    let (low, high) = (swept.low.minus(slack), swept.high.plus(slack))
+    low.x <= box.high.x && box.low.x <= high.x && low.y <= box.high.y && box.low.y <= high.y && low.z <= box.high.z && box.low.z <= high.z
 }
 
 /// How far a part has to slide until all of it is past another one. A turn never is

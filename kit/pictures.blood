@@ -2,8 +2,8 @@ namespace kit
 
 /// What one picture shows
 enum Scene {
-    /// The finished object
-    Assembled
+    /// The finished object, with the things that are not printed or without them
+    Assembled { with_things: bool }
     /// A plate, counting from 0
     Plate(u64)
     /// One part the way it prints, by its place in `Made.pieces`
@@ -18,9 +18,10 @@ enum Scene {
 /// Also gives what the pictures say is wrong, for the person who runs the program. It changes no result, as `checks`
 /// alone decide that. A pressed pair, for one, shows as a collision
 fn pictures(m: Made, project: print.Project) -> (Vec<print.File>, Vec<str>) needs { std.tasks.Tasks } fails { Error } {
-    let scenes: Vec<Scene> = [.Assembled]
+    let scenes: Vec<Scene> = [.Assembled { with_things: true }]
+    if !m.things.is_empty() { scenes.push(.Assembled { with_things: false }) }
     for i in 0..m.movements.len() {
-        let shown = m.movements[i].shown(movers_of(m.pieces.map({ l => l.piece.clone() }), m.movements[i]))
+        let shown = m.movements[i].shown(movers_of(m.pieces.map({ l => l.piece.clone() }), m.things, m.movements[i]))
         for k in 0..shown.len() { scenes.push(.Moved { movement: i, value: shown[k].0, name: shown[k].1.clone() }) }
     }
     for i in 0..project.plates().len() { scenes.push(.Plate(i)) }
@@ -33,7 +34,7 @@ fn pictures(m: Made, project: print.Project) -> (Vec<print.File>, Vec<str>) need
         for p in problems { notes.push("$path: $p") }
         out.push(print.File.new(path, bytes) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) })
     }
-    if m.pieces.len() == 1 {
+    if m.pieces.len() == 1 && m.things.is_empty() {
         // the picture of the only part, which is the last one, has everything
         out.push(print.File.new(OVERVIEW, out[out.len() - 1].bytes().to_vec()) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) })
         return (out, notes)
@@ -80,7 +81,7 @@ fn Made.overview(m: Made) -> Vec<Strip> {
 /// Whether it takes half of a row, and its picture
 fn Strip.draw(s: Strip, m: Made, project: print.Project) -> (bool, view.Picture) fails { Error } {
     let sheet = match s {
-        .Whole { width } => Scene.Assembled.sheet(m, project)?.1.with_width(width).brief()
+        .Whole { width } => Scene.Assembled { with_things: true }.sheet(m, project)?.1.with_width(width).brief()
         .Row(i) => Scene.Single(i).sheet(m, project)?.1.brief()
         .Half(i) => Scene.Single(i).sheet(m, project)?.1.with_width(view.NARROWEST).brief()
     }
@@ -101,20 +102,34 @@ fn drawn(sheet: view.Sheet, project: print.Project) -> view.Drawing fails { Erro
 /// The name of the picture, and what is on it
 fn Scene.sheet(s: Scene, m: Made, project: print.Project) -> (str, view.Sheet) fails { Error } {
     match s {
-        .Assembled => {
+        .Assembled { with_things } => {
             let parts: Vec<view.Part> = []
             for l in m.pieces { parts.push(in_colors(part_drawn(l.piece.id, l.piece.placed, cad.Affine.identity())?, l.piece.look.placed, m.first_color())) }
-            ("assembled", view.Sheet.new("${project.id()}, assembled", parts))
+            if with_things { for t in m.things {
+                let copies = [c.solid.clone() for c in t.copies]
+                parts.push(t.drawn(copies)?)
+            } }
+            let is_all = with_things || m.things.is_empty()
+            (if is_all { "assembled" } else { "assembled-parts" }, view.Sheet.new("${project.id()}, assembled${if is_all { "" } else { ", without what is not printed" }}", parts))
         }
         .Moved { movement, value, name } => {
             let of = m.movements[movement]
             let parts: Vec<view.Part> = []
-            for b in movers_of(m.pieces.map({ l => l.piece.clone() }), of) {
+            // all copies of a thing are one line of the heading, wherever they are
+            let copies: Map<str, Vec<cad.Solid>> = Map.new()
+            for b in movers_of(m.pieces.map({ l => l.piece.clone() }), m.things, of) {
                 let there = b.at(value) catch { e => fail problem(.NoShape, project.id(), "its picture cannot be drawn: cad.$e") }
+                if m.things.any({ t => t.id == b.id }) {
+                    let own = copies.lookup(b.id) ?? []
+                    own.push(there)
+                    copies.insert(b.id.clone(), own)
+                    continue
+                }
                 let part = part_drawn(b.label, there, cad.Affine.identity())?
                 for l in m.pieces { if l.piece.id == b.id { part = in_colors(part, l.piece.colors_of(b.solid), m.first_color()) } }
                 parts.push(part)
             }
+            for t in m.things { parts.push(t.drawn(copies.lookup(t.id) ?? [])?) }
             ("moves/${of.id}-$name", view.Sheet.new("${project.id()}, ${of.id} at ${of.drive.told(value)}", parts))
         }
         .Plate(i) => {
@@ -129,6 +144,25 @@ fn Scene.sheet(s: Scene, m: Made, project: print.Project) -> (str, view.Sheet) f
             ("parts/${p.id}", view.Sheet.new("${p.id}, the way it prints", [p.on_bed(cad.Affine.identity(), m.first_color())?]))
         }
     }
+}
+
+/// What a thing looks like without a color of its own. No part gets this one by itself
+const THING_COLOR: cad.Color = cad.Color { red: 176, green: 180, blue: 186 }
+
+/// All copies of a thing as one, so that a stack of coins is one line of the heading
+fn Thing.drawn(t: Thing, copies: [cad.Solid]) -> view.Part fails { Error } {
+    let (points, corners): (Vec<view.Point>, Vec<u64>) = ([], [])
+    for s in copies {
+        let first = points.len()
+        for q in s.points() { points.push(view.at(q.x, q.y, q.z)) }
+        for c in s.corners() { corners.push(first + c) }
+    }
+    let name = if copies.len() == 1 { t.id.clone() } else { "${copies.len()} of ${t.id}" }
+    let part = try { view.Part.new(name, view.Mesh.from_triangles(points, corners)?)? } catch {
+        e => fail problem(.NoShape, t.id, "its picture cannot be drawn: view.$e")
+    }
+    let color = t.color ?? THING_COLOR
+    part.not_printed().with_color(view.rgb(color.red, color.green, color.blue))
 }
 
 /// The check counts the angle from level, and a picture counts it from upright

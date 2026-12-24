@@ -73,6 +73,8 @@ of this repository. Errors of the compiler are in [blood.md](blood.md).
 | `FAIL closed`, `FAIL crossing` | Surfaces touch along an edge, or a wall is thinner than the file can hold. The message gives the place |
 | `FAIL contact` | The part stands on a point or an edge. Turn it with `print`. If it has to print that way, give it `supports: .Some(.Everywhere)` and `least_contact: 0.0` |
 | `FAIL overlap`, `FAIL clearance` | Two parts interfere, or their gap does not match the required size. The message gives the place. Inspect it with `--zoom` |
+| `FAIL overlap ... is not printed` | A part reaches into a thing from `design.thing`. Make room at the place in the message. If the thing is soft or gets clamped, say how far with `around: .Grip(0.2)`: [things.md](things.md#room-around-it-or-a-grip) |
+| `FAIL room` | A part is closer to a thing than its `around: .Room(...)` asks. The message gives the part, the copy, the gap and the place. Move the wall away there, or ask for less room: [things.md](things.md#room-around-it-or-a-grip) |
 | `FAIL side-gap` | The gap on one side is wrong, so the part does not sit in the middle. The message gives the side, the gap there and the place. Move the part by half the difference between two opposite sides: [models.md](models.md#fits) |
 | `FAIL rests-on` | The part hangs in the air above the one it should lie on, or nothing is below it. The message gives how far it would drop. Move it down by that much, or make one of them longer: [models.md](models.md#fits) |
 | `FAIL overlap ... body` | Two bodies of a part share material. Cut one out of the other, see [models.md](models.md#several-filaments) |

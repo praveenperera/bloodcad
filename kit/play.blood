@@ -33,8 +33,8 @@ struct PlayLimit { parts: Vec<PartName>, way: Going, reach: Reach, taken: Vec<Pa
 
 /// Asks how far a part can go before another one stops it, and whether that is right
 ///
-/// All others of the design are in the way, also those that come later. They start where the finished object has them and stay
-/// there, so a part may slide along those that it touches, but not push them. Every `check` and `export` tells
+/// All others of the design are in the way, also those that come later, and every `Design.thing`. They start where the finished
+/// object has them and stay there, so a part may slide along those that it touches, but not push them. Every `check` and `export` tells
 /// how far the part goes and what stops it where
 pub fn Design.play(mut d: Design, part: PartName, way: Going, reach: Reach, options: PlayOptions = PlayOptions {}) fails { Error } {
     let parts = [part.clone()].to_vec()
@@ -73,6 +73,22 @@ fn how_far(part: cad.Solid, others: [(str, cad.Solid)], move_: cad.PartMove, uni
     }
 }
 
+/// The names of bodies for a check. All copies of a thing are one name
+fn Design.together(d: Design, labels: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    let whole: Map<str, str> = Map.new()
+    for t in d.things {
+        let all = true
+        for c in t.copies { if !labels.any({ l => l == c.label }) { all = false } }
+        if all { for c in t.copies { whole.insert(c.label.clone(), t.id.clone()) } }
+    }
+    for b in labels {
+        let name = whole.lookup(b) ?? b.clone()
+        if !out.contains(name) { out.push(name) }
+    }
+    out
+}
+
 /// One check for each side that the model asks about
 fn Design.check_plays(d: Design, mut checks: Vec<Check>) needs { std.tasks.Tasks } fails { cad.ShapeError } {
     let all: Vec<(u64, bool)> = []
@@ -81,6 +97,7 @@ fn Design.check_plays(d: Design, mut checks: Vec<Check>) needs { std.tasks.Tasks
         if d.plays[k].reach is .Locked(_) { all.push((k, true)) }
     }
     let bodies = loose_bodies(d.pieces)
+    for b in loose_things(d.things) { bodies.push(b.clone()) }
     for c in move std.tasks.par_map(all, { a => try d.check_play(d.plays[a.0], bodies, a.1) }) { checks.push(c?) }
 }
 
@@ -92,7 +109,8 @@ fn Design.check_play(d: Design, p: PlayLimit, bodies: [Mover], back: bool) -> Ch
         .Around(axis) => ("degrees", .Turn { around: axis, ratio: if back { -1.0 } else { 1.0 } },
             "${if back { "clockwise" } else { "counterclockwise" }} around ${direction_text(axis.direction)} through ${place_text(axis.through)}")
     }
-    let out = Check { kind: .Play, outcome: .Failed, parts: [b.label.clone() for b in going], measured: .None, at_least: .None, at_most: .None, unit: unit.clone(), text: "" }
+    let labels: Vec<str> = [g.label.clone() for g in going]
+    let out = Check { kind: .Play, outcome: .Failed, parts: d.together(labels), measured: .None, at_least: .None, at_most: .None, unit: unit.clone(), text: "" }
     if others.is_empty() {
         out.outcome = match p.reach { .Free | .AtLeast(_) => .Passed, .AtMost(_) | .Locked(_) => .Failed }
         out.text = "$towards, there is no other part that could stop it"

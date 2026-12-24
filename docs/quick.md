@@ -1,7 +1,7 @@
 # One page for most parts
 
-A model is a program in Blood, a language that is **not Rust**. Change the one below. This page is enough for
-all steps. **Look up only the two or three calls that your main body needs, then build it**, and ask again when something fails. This prints one answer, in your own folder with
+A model is a program in Blood, a language that is **not Rust**. Change the one below. This page is enough.
+**Look up only the two or three calls that your main body needs, then build it**, and ask again when something fails. This prints one answer, in your own folder with
 `./bloodcad.sh guide`:
 
 ```sh
@@ -128,7 +128,7 @@ font: its test calls `kit.make<Sizes>([])?`.
 
 ## Compare the files with the request
 
-Each number of the request is a line. Write no program:
+A line for each number, no program:
 
 ```sh
 blood build check.main --release -o build/check
@@ -143,8 +143,8 @@ build/check facts out/mypart facts.txt  # or mypart/print
 ```
 
 Also `volume`, `wall`, `face`, `edge round`, `thread`, `teeth`, `gap A B 0.2` and `free`: `scripts/guide.sh 'facts hole'`.
-In `build`, `let _ = dbg(body.volume())` prints at each `check`, but never with `--release`. Or `dbg("$a $b")`. For parts that fit,
-`design.clearance(base, lid, .Sliding)?` checks the gap. Run tests once, at the end:
+In `build`, `let _ = dbg(body.volume())` prints at each `check`, not with `--release`. Or `dbg("$a $b")`. For parts that fit,
+`design.clearance(base, lid, .Sliding)?` checks the gap, and `design.thing` adds a bought thing. Run tests once, last:
 `blood test models/mypart --release --timeout 300`.
 
 ## Traps

@@ -61,7 +61,7 @@ fn Model.known(m: Model) -> Vec<str> {
 /// Measures all facts, and says for each what was found. The second value tells whether all of them hold
 fn Model.measure_all(mut m: Model, text: str) -> (str, bool) needs { std.tasks.Tasks } fails { BadFacts } {
     // with only one part every line is about it, also when its bodies have names
-    let asked = read_facts(text, m.parts, m.bodies)?
+    let asked = read_facts(text, m.parts, m.bodies, m.things)?
     let found: Vec<Option<Found>> = []
     // names come first, since any line may use them
     for a in asked { found.push(if a.fact is .Body { name, at } { .Some(m.name_body(a.about, name, at)) } else { .None }) }

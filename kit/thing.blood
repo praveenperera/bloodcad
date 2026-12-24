@@ -1,0 +1,356 @@
+namespace kit
+
+/// Where a thing goes, how many of it there are, and what the parts may do to it
+@derive(std.Show) pub struct ThingOptions {
+    /// Moves the thing from where its solid is to its place in the finished object. It may only turn and move
+    pub place: cad.Affine = cad.Affine.identity()
+    /// How many there are, and where
+    pub copies: Copies = .One
+    /// How close printed parts may come
+    pub around: Around = .Touch
+    /// Its color in the pictures
+    pub color: Option<cad.Color> = .None
+}
+
+/// The copies of a thing. Several of them are numbered from 1, as in `screw-1`
+@derive(std.Show) pub enum Copies {
+    One
+    /// Each copy is moved by `step` from the one before it, such as a row of batteries, or a stack of plates
+    Row { count: u64, step: cad.V3 }
+    /// One copy for each of these moves, which come after `ThingOptions.place`, such as the four corners for a screw
+    At(Vec<cad.Affine>)
+}
+
+/// How close printed parts may come to a thing
+@derive(Copy, std.Show) pub enum Around {
+    /// They may touch it, and not reach into it
+    Touch
+    /// They keep this much air on every side, such as `.Room(.Sliding)` or `.Room(.Gap(0.3))`. A thing that lies on a part is
+    /// measured where it is with that much air under it, so a round trough or a slope below it takes none of its room
+    Room(Fit)
+    /// They may reach so many mm into it, for a clamp that bends, or for a thing that is soft
+    Grip(f64)
+}
+
+/// The most copies of one thing
+pub const MAX_COPIES: u64 = 500
+
+/// What was settled about the parts around a thing, in mm
+@derive(Copy) enum Kept { Touch, Room(f64), Grip(f64) }
+
+/// A thing that is not printed, with every copy at its place in the finished object
+struct Thing { id: str, copies: Vec<ThingCopy>, kept: Kept, color: Option<cad.Color> }
+struct ThingCopy { label: str, solid: cad.Solid, mesh: print.Mesh }
+
+/// Adds a thing that is not printed, such as a battery, a phone or a screw, to see whether the parts fit it
+///
+/// No file for the printer gets it, and no check of the bed looks at it. In the finished object it is like a part: no part may
+/// overlap it, and `clearance`, `rests_on`, `play` and a `Movement` take its name. The name stands for all copies, and
+/// `PartName.body_at` picks one. The solid can come from a file, by `cad.read_stl` or `files.read_step`
+pub fn Design.thing(mut d: Design, id: str, solid: cad.Solid, options: ThingOptions = ThingOptions {}) -> PartName fails { Error, cad.ShapeError } {
+    if !is_name(id) { fail problem(.BadModel, quoted(id), "the name of a thing has lowercase letters, digits and single dashes, and starts with a letter") }
+    let kept: Kept = match options.around {
+        .Touch => .Touch
+        .Room(fit) => {
+            let gap = d.printer.gap(fit)
+            if !(gap > 0.0 && gap <= cad.REACH) { fail problem(.BadModel, id, "the room around a thing is more than 0. For parts that hold it tight, say how far they may reach into it, as in `around: .Grip(0.2)`") }
+            .Room(gap)
+        }
+        .Grip(deep) => {
+            if !(deep > 0.0 && deep <= cad.REACH) { fail problem(.BadModel, id, "how far parts may grip a thing is more than 0. Without `around`, they may only touch it") }
+            .Grip(deep)
+        }
+    }
+    let maps: Vec<cad.Affine> = match options.copies {
+        .One => [cad.Affine.identity()]
+        .Row { count, step } => {
+            if count > MAX_COPIES { fail problem(.BadModel, id, "there are $count copies of it, and at most $MAX_COPIES can be in a design") }
+            if !step.in_reach() || count > 1 && step.len() == 0.0 { fail problem(.BadModel, id, "`step` is the way from one copy to the next, so it is not 0, and in reach") }
+            [cad.Affine.shift(step.times(k.to_f64())) for k in 0..count]
+        }
+        .At(maps) => maps.clone()
+    }
+    if maps.is_empty() { fail problem(.BadModel, id, "there are 0 copies of it. For a design without the thing, leave out the call") }
+    if maps.len() > MAX_COPIES { fail problem(.BadModel, id, "there are ${maps.len()} copies of it, and at most $MAX_COPIES can be in a design") }
+    let places = [options.place].to_vec()
+    for m in maps { places.push(m) }
+    for m in places { let _ = pose(m) catch { print.Error { .. } => fail problem(.BadModel, id, "its place may only turn and move it. To mirror or stretch, use `Solid.moved` first") } }
+    let copies: Vec<ThingCopy> = []
+    for k in 0..maps.len() {
+        let label = if options.copies is .One { id.clone() } else { "$id-${k + 1}" }
+        let _ = print.PartId.new(label) catch { print.Error { reason, .. } => fail problem(.BadModel, id, "a file cannot have the name $label: $reason") }
+        if d.owner(label) is .Some(other) { fail problem(.BadModel, id, "$other already has the name $label") }
+        if d.body_named(label) is .Some(other) { fail problem(.BadModel, id, "$other already has the name $label, and a line of facts could mean either") }
+        let there = solid.moved(options.place.then(maps[k]))?
+        // a model that cannot be exported should not pass its checks first
+        let mesh = print.Mesh.of(there) catch { print.Error { reason, .. } => fail problem(.BadModel, id, "no file can hold it: $reason") }
+        copies.push(ThingCopy { label, solid: there, mesh })
+    }
+    if d.owner(id) is .Some(other) { fail problem(.BadModel, id, "$other already has this name") }
+    if d.body_named(id) is .Some(other) { fail problem(.BadModel, id, "$other already has this name, and a line of facts could mean either") }
+    d.things.push(Thing { id: id.clone(), copies, kept, color: options.color })
+    PartName { id: id.clone() }
+}
+
+/// Who has a name already, so that every line of a report and every file is about one thing
+fn Design.owner(d: Design, name: str) -> Option<str> {
+    if d.pieces.any({ p => p.id == name }) { return .Some("a part") }
+    d.thing_named(name)
+}
+fn Design.thing_named(d: Design, name: str) -> Option<str> {
+    for t in d.things { if t.id == name || t.copies.any({ c => c.label == name }) { return .Some("the thing ${t.id}") } }
+    .None
+}
+fn Design.body_named(d: Design, name: str) -> Option<str> {
+    for p in d.pieces { if p.bodies.any({ b => b.id == name }) { return .Some("a body of the part ${p.id}") } }
+    .None
+}
+
+/// The thing for its files
+fn Thing.filed(t: Thing) -> print.Thing fails { print.Error } {
+    let copies = [(print.PartId.new(c.label)?, c.mesh.clone()) for c in t.copies]
+    print.Thing.new(print.PartId.new(t.id)?, copies)?
+}
+
+fn Thing.grip(t: Thing) -> f64 { if t.kept is .Grip(deep) { deep } else { 0.0 } }
+
+/// How far these two may reach into each other because one of them is a thing that can be gripped, and 0 for all others, also
+/// for two copies of such a thing
+fn Design.grip(d: Design, a: str, b: str) -> f64 {
+    let deep: f64 = 0.0
+    if a == b { return deep }
+    for t in d.things { if t.id == a || t.id == b { deep = deep.max(t.grip()) } }
+    deep
+}
+
+/// Whether these are two different things that are not printed. One may be inside of the other, as a screw in a wall
+fn Design.are_things(d: Design, a: str, b: str) -> bool { a != b && d.is_thing(a) && d.is_thing(b) }
+
+/// Every copy on its own, standing still. A copy moves as one, also when it has several bodies
+fn loose_things(things: [Thing]) -> Vec<Mover> {
+    let out: Vec<Mover> = []
+    for t in things { for c in t.copies {
+        out.push(Mover { label: c.label.clone(), id: t.id.clone(), modeled: c.solid.clone(), solid: c.solid.clone(), track: .Moves([]), moves: false, held: false })
+    } }
+    out
+}
+
+/// A part, or a copy of a thing, as the check of overlaps sees it
+struct Solitary { id: str, label: str, solid: cad.Solid, box: cad.Bounds }
+
+/// Two that may overlap, and how they do
+struct Clash { first: Solitary, second: Solitary, most: f64, meeting: Meeting, deep: f64 }
+
+fn Clash.is_bad(c: Clash) -> bool {
+    match c.meeting { .Apart { .. } => false, .Shares { .. } | .Stuck => c.most == 0.0 || tidy(c.deep) > tidy(c.most) }
+}
+/// Whether another pair of the same two is worth telling before this one
+fn Clash.is_worse(c: Clash, than: Clash) -> bool {
+    if c.deep != than.deep { return c.deep > than.deep }
+    match (c.meeting, than.meeting) { (.Shares { volume, .. }, .Shares { volume: other, .. }) => volume > other, (.Shares { .. }, _) => true, _ => false }
+}
+
+/// Requires that no part overlaps a thing that is not printed, nor a copy another copy, and that it has the room that the model asks for
+fn Design.check_things(d: Design, mut checks: Vec<Check>) needs { std.tasks.Tasks } fails { cad.ShapeError } {
+    if d.things.is_empty() { return }
+    let parts = [Solitary { id: p.id.clone(), label: p.id.clone(), solid: p.placed.clone(), box: p.placed.bounds() } for p in d.pieces]
+    let all = parts.clone()
+    let pairs: Vec<(Solitary, Solitary)> = []
+    let inside: Vec<(Solitary, Solitary)> = []
+    for t in d.things { for c in t.copies {
+        let here = Solitary { id: t.id.clone(), label: c.label.clone(), solid: c.solid.clone(), box: c.solid.bounds() }
+        for other in all {
+            if box_gap(other.box, here.box) > 0.0 { continue }
+            if d.are_things(other.id, here.id) { inside.push((other.clone(), here.clone())) } else { pairs.push((other.clone(), here.clone())) }
+        }
+        all.push(here)
+    } }
+    // one line for two names, as twenty coins in a wrong stack are one fault
+    let worst: Vec<(Clash, u64)> = []
+    let deepest: f64 = 0.0
+    for found in move std.tasks.par_map(pairs, { p => try d.clash(p.0, p.1) }) {
+        let clash = found?
+        if !clash.is_bad() { deepest = deepest.max(clash.deep); continue }
+        let known = false
+        for w in mut worst {
+            if w.0.first.id != clash.first.id || w.0.second.id != clash.second.id { continue }
+            known = true
+            w.1 += 1
+            if clash.is_worse(w.0) { w.0 = clash.clone() }
+        }
+        if !known { worst.push((clash.clone(), 1)) }
+    }
+    for (clash, count) in worst { checks.push(clash.told(count)) }
+    for c in told_inside(inside)? { checks.push(c.clone()) }
+    if worst.is_empty() {
+        let grip: f64 = 0.0
+        for t in d.things { grip = grip.max(t.grip()) }
+        let held = if grip == 0.0 { "" } else if deepest == 0.0 { ", and none grips the ones that they may" } else { ", except where they may grip it" }
+        checks.push(Check {
+            kind: .Overlap, outcome: .Passed, parts: [t.id.clone() for t in d.things], measured: .Some(tidy(deepest)), at_least: .None, at_most: .Some(tidy(grip)),
+            unit: "mm", text: "deep. No part reaches into a thing that is not printed$held",
+        })
+    }
+    for t in d.things {
+        // what overlaps has no room either, and that is told already
+        if t.kept is .Room(room) && !worst.any({ w => parts.any({ p => p.id == w.0.first.id }) && w.0.second.id == t.id }) { checks.push(t.check_room(room, parts)?) }
+    }
+}
+
+fn Design.clash(d: Design, a: Solitary, b: Solitary) -> Clash fails { cad.ShapeError } {
+    let meeting = meeting(a.solid, b.solid)?
+    let most = d.grip(a.id, b.id)
+    let deep = meeting.depth()
+    if most > 0.0 && meeting is .Shares { shared, .. } { deep = deepest_in(b.solid, shared, deep) }
+    Clash { first: a.clone(), second: b.clone(), most, deep, meeting }
+}
+
+/// Most places to look at for the depth of one pair
+const MOST_LOOKS: u64 = 20_000
+
+/// How far the shared material gets below the surface of a thing, and at least `least`
+///
+/// The widest ball in it only tells that for two wide faces. It says 0.8 mm for a rib of that width, however far it goes in. The places
+/// come from halving triangles, and those that cannot be deeper are left out
+fn deepest_in(thing: cad.Solid, shared: cad.Solid, least: f64) -> f64 {
+    let near = thing.near_surface()
+    let deep = least
+    let corners = shared.points()
+    for p in corners { deep = deep.max(near.distance_to(p)) }
+    let ids = shared.corners()
+    let level: Vec<(cad.V3, cad.V3, cad.V3)> = [(corners[ids[3 * k]], corners[ids[3 * k + 1]], corners[ids[3 * k + 2]]) for k in 0..ids.len() / 3]
+    let looks: u64 = 0
+    while !level.is_empty() && looks < MOST_LOOKS {
+        let next: Vec<(cad.V3, cad.V3, cad.V3)> = []
+        for t in level {
+            let (ab, bc, ca) = (t.0.minus(t.1).len(), t.1.minus(t.2).len(), t.2.minus(t.0).len())
+            // from here on, `a` to `b` is the longest side
+            let (a, b, c) = if ab >= bc && ab >= ca { (t.0, t.1, t.2) } else if bc >= ca { (t.1, t.2, t.0) } else { (t.2, t.0, t.1) }
+            let middle = a.plus(b).times(0.5)
+            let here = near.distance_to(middle)
+            looks += 1
+            deep = deep.max(here)
+            let far = middle.minus(a).len().max(middle.minus(c).len())
+            if here + far > deep + DEPTH_WITHIN { next.push((a, middle, c)); next.push((middle, b, c)) }
+        }
+        level = next
+    }
+    deep
+}
+/// How well that depth is known, in mm
+const DEPTH_WITHIN: f64 = 0.01
+
+/// One line for each two things that are in the same place. It is right for a screw in its wall, and only the author can tell
+fn told_inside(pairs: [(Solitary, Solitary)]) -> Vec<Check> needs { std.tasks.Tasks } fails { cad.ShapeError } {
+    let found = std.tasks.par_map(pairs, { p => try meeting(p.0.solid, p.1.solid) })
+    let most: Vec<(u64, f64, u64)> = []
+    for k in 0..pairs.len() {
+        let .Shares { volume, .. } = found[k].clone()? else { continue }
+        let known = false
+        for m in mut most {
+            if pairs[m.0].0.id != pairs[k].0.id || pairs[m.0].1.id != pairs[k].1.id { continue }
+            known = true
+            m.2 += 1
+            if volume > m.1 { m.0 = k; m.1 = volume }
+        }
+        if !known { most.push((k, volume, 1)) }
+    }
+    let out: Vec<Check> = []
+    for (k, volume, count) in most {
+        let more = if count == 1 { "" } else { ", and ${count - 1} more pairs of them" }
+        out.push(Check {
+            kind: .Overlap, outcome: .Passed, parts: [pairs[k].0.label.clone(), pairs[k].1.label.clone()], measured: .Some(tidy(volume)), at_least: .None, at_most: .None,
+            unit: "mm3", text: "of shared material$more. Neither is printed, so one may be inside of the other, as a screw in its wall. If they belong beside each other, one is in the wrong place",
+        })
+    }
+    out
+}
+
+/// The failed check for the worst of `count` pairs with the same two names
+fn Clash.told(c: Clash, count: u64) -> Check {
+    let names: Vec<str> = [c.first.label.clone(), c.second.label.clone()]
+    let thing = c.second.id.clone()
+    let more = if count == 1 { "" } else { ", and ${count - 1} more of $thing with it" }
+    let cure = if c.first.id == c.second.id { "Copies of a thing have to go beside each other, so give them a longer `step` or other places" }
+        else { "$thing is not printed, so make room for it. If it is soft or gets clamped, say how far parts may reach into it, as in `around: .Grip(0.2)`" }
+    if c.most > 0.0 && c.meeting is .Shares { space, .. } {
+        return Check {
+            kind: .Overlap, outcome: .Failed, parts: names, measured: .Some(tidy(c.deep)), at_least: .None, at_most: .Some(tidy(c.most)), unit: "mm",
+            text: "deep in the finished object, ${inside(space)}, which is more than `around` lets anything reach into $thing$more",
+        }
+    }
+    let check = shared(.Overlap, names, c.meeting, "in the finished object")
+    let deep = if c.deep > 0.0 { ", up to ${plain(settled(c.deep))} mm deep" } else { "" }
+    check.text = "${check.text}$deep$more. $cure"
+    check
+}
+
+/// The least air around one copy of a thing
+struct Air { gap: f64, part: str, at: cad.V3 }
+
+/// How much air printed parts leave around a solid. `None` without parts
+fn air_around(s: cad.Solid, parts: [Solitary]) -> Option<Air> fails { cad.ShapeError } {
+    let out: Option<Air> = .None
+    let box = s.bounds()
+    for p in parts {
+        if out is .Some(o) && box_gap(p.box, box) >= o.gap { continue }
+        let gap = if meeting(p.solid, s)? is .Apart(gap) { gap } else { 0.0 }
+        if out is .Some(o) && gap >= o.gap { continue }
+        out = .Some(Air { gap, part: p.label.clone(), at: cad.closest_points(p.solid, s).first })
+    }
+    out
+}
+
+/// The same for a solid that lies on a part, as if that part was `room` below it
+fn air_lying(s: cad.Solid, room: f64, parts: [Solitary]) -> Option<Air> fails { cad.ShapeError } {
+    let out: Option<Air> = .None
+    let raised = s.moved(cad.Affine.shift(cad.v3(0.0, 0.0, room)))?
+    let box = s.bounds()
+    for p in parts {
+        // it is `room` higher at most, and what is farther away than both cannot be the closest
+        if out is .Some(o) && box_gap(p.box, box) >= o.gap { continue }
+        let up = room
+        if !(meeting(p.solid, raised)? is .Apart(_)) {
+            // something above it is in the way, so it goes up as far as it can. `meeting` would forgive the first bit of an overlap
+            let (free, met) = (0.0f64, room)
+            while met - free > 0.001 {
+                let half = (free + met) / 2.0
+                if cad.fit(p.solid, s.moved(cad.Affine.shift(cad.v3(0.0, 0.0, half)))?) is .Apart(_) { free = half } else { met = half }
+            }
+            up = free
+        }
+        let c = cad.closest_points_lying(p.solid, s, cad.v3(0.0, 0.0, up))
+        if out is .Some(o) && c.distance >= o.gap { continue }
+        out = .Some(Air { gap: c.distance, part: p.label.clone(), at: c.first })
+    }
+    out
+}
+
+/// Measures the least room around all copies
+fn Thing.check_room(t: Thing, room: f64, parts: [Solitary]) -> Check needs { std.tasks.Tasks } fails { cad.ShapeError } {
+    let least: Option<(str, Air)> = .None
+    let found = std.tasks.par_map(t.copies, { c => try {
+        let here = air_around(c.solid, parts)?
+        // in a funnel that it does not lie on, the way up would hide that the sides are too close
+        if here is .Some(a) && a.gap <= LIES_WITHIN { air_lying(c.solid, room, parts)? } else { here }
+    } })
+    for k in 0..t.copies.len() {
+        let .Some(air) = found[k].clone()? else { continue }
+        if least is .Some(l) && air.gap >= l.1.gap { continue }
+        least = .Some((t.copies[k].label.clone(), air))
+    }
+    let wanted = tidy(room - ROOM_WITHIN.min(room / 2.0))
+    let out = Check { kind: .Room, outcome: .Passed, parts: [t.id.clone()], measured: .None, at_least: .Some(wanted), at_most: .None, unit: "mm", text: "there is no part around it" }
+    let .Some((label, air)) = least else { return out }
+    out.parts = [air.part.clone(), label]
+    out.measured = .Some(tidy(air.gap))
+    if tidy(air.gap) < wanted { out.outcome = .Failed }
+    out.text = "of air at ${place_text(air.at)}, the least around ${t.id}. The model asks for ${plain(room)} mm on every side, and a thing may lie on what is under it"
+    out
+}
+
+/// A thing this close to a part lies on it, in mm, as for `rests_on`
+const LIES_WITHIN: f64 = 0.05
+
+/// Facets of curves take up to so much of the room around a thing, in mm
+const ROOM_WITHIN: f64 = 0.02

@@ -36,6 +36,11 @@ test "closest points of solids that face each other by face, edge and corner" {
     let far = closest_points(a, cube(2.0, 5.0, 6.0, 7.0)?)
     assert near(far.distance, (9.0f64 + 16.0 + 25.0).sqrt(), 1e-12)
     assert far.first.minus(v3(1.0, 1.0, 1.0)).len() < 1e-12 && far.second.minus(v3(4.0, 5.0, 6.0)).len() < 1e-12
+    // a plate that lies on the floor of a slot, 0.5 mm below its lid. Raised by 0.4 mm it would be 0.1 mm away from that
+    let slot = cut(cube(10.0, 5.0, 5.0, 5.0)?, box(20.0, 6.0, 2.5, .Center(v3(5.0, 5.0, 5.0)))?)?
+    let plate = box(5.0, 5.0, 2.0, .Center(v3(5.0, 5.0, 4.75)))?
+    let lying = closest_points_lying(slot, plate, v3(0.0, 0.0, 0.4))
+    assert closest_points(slot, plate).distance == 0.0 && (lying.distance - 0.4).abs() < 1e-9
     let edges = closest_points(a, cube(2.0, 5.0, 6.0, 0.0)?)
     assert near(edges.distance, 5.0, 1e-12) && near(edges.first.z, edges.second.z, 1e-12)
     // two rods that cross at a right angle are closest where their axes pass

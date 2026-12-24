@@ -42,14 +42,19 @@ pub const MAX_ALL_TRIANGLES: u64 = 5_000_000
     assembly_transform: Vec<f64>
 }
 @derive(std.Json) struct RawPlate { number: u64, name: str, parts: Vec<str> }
-@derive(std.Json) struct RawProject { format: str, version: u64, model: Option<str>, unit: str, bed_mm: RawBed, parts: Vec<RawPart>, plates: Vec<RawPlate> }
+// what is not printed, where it goes in the finished object. No reader here takes it
+@derive(std.Json) struct RawThing { id: str, copies: Vec<RawCopy> }
+@derive(std.Json) struct RawCopy { id: str, mesh: str, sha256: str }
+@derive(std.Json) struct RawProject { format: str, version: u64, model: Option<str>, unit: str, bed_mm: RawBed, parts: Vec<RawPart>, plates: Vec<RawPlate>, @std.Json(omit_empty) things: Option<Vec<RawThing>> }
 
 /// Writes `parts.json` and `parts/<id>.stl`, which `read_project` reads back as the same project, and
 /// `assembled/<id>.stl`, which has the same part where it goes in the finished object
 ///
 /// The bodies of a part with several ones are in `parts/<part id>.<body id>.stl`. Fails with `TooLarge` when
 /// `read_project` would refuse the files for their size
-pub fn Project.parts_files(p: Project) -> Vec<File> fails { Error } {
+///
+/// `things` are not printed. Each copy goes into `things/<id>.stl`, and nothing that prints reads them
+pub fn Project.parts_files(p: Project, things: Vec<Thing> = []) -> Vec<File> fails { Error } {
     let left = MAX_ALL_TRIANGLES
     let files: Vec<File> = []
     let finished: Vec<File> = []
@@ -87,8 +92,10 @@ pub fn Project.parts_files(p: Project) -> Vec<File> fails { Error } {
         }
         plates.push(RawPlate { number: i + 1, name: p.plates[i].name.clone(), parts: [part.id.text.clone() for part in p.plates[i].parts] })
     }
+    let (beside, listed) = thing_files(things, mut left)?
+    for file in move beside { finished.push(file) }
     let bed_mm = RawBed { width: p.bed.width, depth: p.bed.depth }
-    let raw = RawProject { format: FORMAT.clone(), version: 1, model: .Some(p.id.clone()), unit: UNIT.clone(), bed_mm, parts, plates }
+    let raw = RawProject { format: FORMAT.clone(), version: 1, model: .Some(p.id.clone()), unit: UNIT.clone(), bed_mm, parts, plates, things: if listed.is_empty() { .None } else { .Some(listed) } }
     let text = std.bytes.of_str("${std.json.encode_pretty(raw)}\n")
     if text.len() > MAX_MANIFEST_BYTES { fail problem(.TooLarge, "project \"${p.id}\"", "its parts.json would have ${text.len()} bytes, and at most $MAX_MANIFEST_BYTES are accepted") }
     for file in move finished { files.push(file) }

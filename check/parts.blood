@@ -1,7 +1,7 @@
 namespace check
 
 /// The fields of `parts.json` that a reader needs to place the parts
-@derive(std.Json) struct PartList { format: str, version: u64, unit: str, bed_mm: Bed, parts: Vec<PartFile>, plates: Vec<PlateFile> }
+@derive(std.Json) struct PartList { format: str, version: u64, unit: str, bed_mm: Bed, parts: Vec<PartFile>, plates: Vec<PlateFile>, things: Option<Vec<ThingFile>> }
 
 @derive(Copy, std.Json) struct Bed { width: f64, depth: f64 }
 
@@ -31,6 +31,10 @@ namespace check
     low_mm: Option<Corner>
     high_mm: Option<Corner>
 }
+
+/// What is in the finished object and not printed, with a mesh at its place for each copy
+@derive(std.Json) struct ThingFile { id: str, copies: Vec<CopyFile> }
+@derive(std.Json) struct CopyFile { id: str, mesh: str, sha256: str }
 
 @derive(Copy, std.Json) struct Corner { x: f64, y: f64, z: f64 }
 
@@ -137,6 +141,10 @@ fails { std.sys.IoError, StlError, std.Malformed, std.json.Bad } {
         if several { std.sys.Stdio.write_out("${p.id}: ${bodies.len()} bodies${if bodies.len() > 9 { "" } else { ", ${std.text.join([b.id.clone() for b in files], ", ")}" }}\n")? }
         meshes.push(bodies)
     }
+    for t in list.things ?? [] { for c in t.copies {
+        if names.contains(c.id) || names.contains(t.id) { faults.push("the thing ${c.id} has the name of a part") }
+        if digest(std.sys.Fs.read(std.path.join(folder, c.mesh))?) != c.sha256 { faults.push("${c.mesh} is not the file that parts.json describes") }
+    } }
     if faults.len() > 0 { return tell(faults)? }
 
     let placed: Set<str> = Set.new()
@@ -199,6 +207,7 @@ fails { std.sys.IoError, StlError, std.Malformed, std.json.Bad } {
     let size = high.minus(low)
     if clashes(together, 0.0).len() > 0 { faults.push("parts overlap in the assembly") }
     std.sys.Stdio.write_out("assembly: ${fixed(size.x, 2)} x ${fixed(size.y, 2)} x ${fixed(size.z, 2)} mm\n")?
+    for t in list.things ?? [] { std.sys.Stdio.write_out("${t.id}: not printed, ${t.copies.len()} in the assembly\n")? }
     tell(faults)?
 }
 

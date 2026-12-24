@@ -1,0 +1,321 @@
+namespace kit
+
+/// A block of 40 x 40 x 12 mm with a round pocket down to 2 mm, for a stack of coins that are 24 mm wide and 2 mm thick
+fn tray(pocket: f64) -> (Design, PartName) fails { Error, cad.ShapeError } {
+    let d = Design.new(Printer.unmeasured())
+    let body = cad.cut(block(40.0, 40.0, 12.0, cad.v3(0.0, 0.0, 6.0))?, cad.cylinder(pocket, 20.0, .{ at: cad.v3(0.0, 0.0, 2.0) })?)?
+    let tray = d.part("tray", body)?
+    (d, tray)
+}
+fn coin() -> cad.Solid fails { cad.ShapeError } { cad.cylinder(12.0, 2.0, .{ at: cad.v3(0.0, 0.0, 2.0) })? }
+/// Four coins on the floor of the tray, each on the one below
+fn stack(around: Around) -> ThingOptions { ThingOptions { copies: .Row { count: 4, step: cad.v3(0.0, 0.0, 2.0) }, around } }
+fn refusal_of_thing(d: Design, name: str, options: ThingOptions) -> str {
+    let other = Design { ..d.clone() }
+    try { let _ = other.thing(name, coin()?, options)?; "" } catch { Error { subject, reason, .. } => "$subject: $reason", e => "cad.$e" }
+}
+fn faults_of(d: Design) -> Vec<str> needs { std.tasks.Tasks } fails { Error, cad.ShapeError } { [c.line() for c in found(d)?] }
+
+test "a stack in its pocket has its room, rests there and comes out" {
+    provide { std.tasks.PoolTasks } {
+        let (d, tray) = tray(12.4)?
+        let coins = d.thing("coin", coin()?, stack(.Room(.Gap(0.4))))?
+        d.rests_on(coins, tray)?
+        d.play(coins, .Along(cad.Z_AXIS), .AtLeast(60.0))?
+        // the lowest coin cannot leave on its own
+        d.play(coins.body_at(cad.v3(0.0, 0.0, 3.0)), .Along(cad.Z_AXIS), .AtMost(0.0))?
+        let checks = checks_of(d)?
+        assert !checks.any({ c => c.outcome != .Passed })
+        let room = of_kind(checks, .Room)
+        assert room.len() == 1 && ((room[0].measured ?? 0.0) - 0.4).abs() < 0.02 && room[0].at_least == .Some(0.38)
+        assert lines_of(checks, .RestsOn)[0].starts_with("  ok   rests-on coin-1, tray: 0 mm (must be at most 0.05) towards -z")
+        std.test.assert_eq("all of them", lines_of(checks, .Play)[0], "  ok   play coin: 10 mm towards +z, and then it is free\n")
+        assert lines_of(checks, .Play)[1].contains("play coin-1: 0 mm (must be at most 0) towards +z, until it meets coin-2 at (")
+        // the part is alone on its plate, and nothing about printing knows the coins
+        assert [c.parts.clone() for c in checks if c.kind == .Bodies || c.kind == .Bed || c.kind == .Overhang || c.kind == .PlateGap] == [["tray"], ["tray"], ["tray"]]
+    }
+}
+
+test "a pocket that is too tight names one coin and counts the others" {
+    provide { std.tasks.PoolTasks } {
+        // the coin reaches 0.5 mm into the wall all around
+        let (narrow, _) = tray(11.5)?
+        let _ = narrow.thing("coin", coin()?, stack(.Room(.Gap(0.4))))?
+        let told = faults_of(narrow)?
+        assert told.len() == 1 && told[0].starts_with("  FAIL overlap tray, coin-") && told[0].contains(" mm3 (must be at most 0) of shared material in the finished object, inside 24 x 24 x 2 mm around (0, 0, ")
+        assert told[0].contains(", and 3 more of coin with it. coin is not printed, so make room for it. If it is soft or gets clamped, say how far parts may reach into it, as in `around: .Grip(0.2)`")
+
+        let (tight, _) = tray(12.2)?
+        let _ = tight.thing("coin", coin()?, stack(.Room(.Gap(0.4))))?
+        let told = faults_of(tight)?
+        assert told.len() == 1 && told[0].starts_with("  FAIL room tray, coin-") && told[0].contains(" (must be at least 0.38) of air at (")
+        // a funnel is wider further up, which does not help a coin that hangs in it. One that lies on the floor may have a slope beside it
+        let funnel = Design.new(Printer.unmeasured())
+        let hole = cad.revolve(cad.Profile.new(cad.Loop.polygon([cad.v2(0.0, 0.0), cad.v2(12.1, 0.0), cad.v2(12.1, 2.0), cad.v2(16.0, 4.0), cad.v2(16.0, 13.0), cad.v2(0.0, 13.0)])?)?)?
+        let _ = funnel.part("funnel", cad.cut(block(40.0, 40.0, 12.0, cad.v3(0.0, 0.0, 6.0))?, hole.moved(cad.Affine.shift(cad.v3(0.0, 0.0, -1.0)))?)?)?
+        let _ = funnel.thing("coin", coin()?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, -1.0)))?, .{ around: .Room(.Gap(0.4)) })?
+        let rooms = of_kind(checks_of(funnel)?, .Room)
+        assert rooms.len() == 1 && rooms[0].outcome == .Failed && (rooms[0].measured ?? 1.0) < 0.11
+        // touching is fine without the wish for room
+        let (free, _) = tray(12.2)?
+        let _ = free.thing("coin", coin()?, stack(.Touch))?
+        assert faults_of(free)?.is_empty()
+
+        // a lid that lies on the uppermost coin leaves no way up
+        let (closed, _) = tray(12.4)?
+        let _ = closed.part("lid", block(40.0, 40.0, 3.0, cad.v3(0.0, 0.0, 13.5))?)?
+        let _ = closed.thing("coin", coin()?, .{ copies: .Row { count: 5, step: cad.v3(0.0, 0.0, 2.0) }, around: .Room(.Gap(0.4)) })?
+        let told = faults_of(closed)?
+        assert told.len() == 1 && told[0].starts_with("  FAIL room lid, coin-5: 0 mm")
+    }
+}
+
+test "a lid counts where it is, and not from the thing raised off its floor" {
+    provide { std.tasks.PoolTasks } {
+        // the coin is 2 mm high and lies on the floor at 2 mm, so 4.5 mm leaves 0.5 mm
+        for (under, room) in [(4.5f64, 0.4f64), (4.1, 0.1), (4.0, 0.0)] {
+            let (d, _) = tray(12.4)?
+            let _ = d.part("lid", block(20.0, 20.0, 10.0, cad.v3(0.0, 0.0, under + 5.0))?)?
+            let _ = d.thing("coin", coin()?, .{ around: .Room(.Gap(0.4)) })?
+            let rooms = of_kind(checks_of(d)?, .Room)
+            let told = rooms[0].line()
+            if rooms.len() != 1 || ((rooms[0].measured ?? 9.0) - room).abs() > 0.015 || (rooms[0].outcome == .Passed) != (under == 4.5) { std.test.fail_msg("$under: $told") }
+        }
+        // under a slope the way up is longer than the air, so it is not what counts
+        let (d, _) = tray(19.0)?
+        let air: f64 = 0.276
+        let side: f64 = air * 0.70711
+        let _ = d.part("lid", block(6.0, 6.0, 4.0, cad.v3(0.0, 0.0, 2.0))?.moved(cad.Affine.turn_y(45.0).then(cad.Affine.shift(cad.v3(12.0 + side, 0.0, 4.0 + side))))?)?
+        let _ = d.thing("coin", coin()?, .{ around: .Room(.Gap(0.4)) })?
+        let rooms = of_kind(checks_of(d)?, .Room)
+        let told = rooms[0].line()
+        if rooms.len() != 1 || ((rooms[0].measured ?? 9.0) - air).abs() > 0.015 || rooms[0].outcome == .Passed || !told.contains("lid") { std.test.fail_msg("slope: $told") }
+    }
+}
+
+test "copies that share material are told as copies" {
+    provide { std.tasks.PoolTasks } {
+        let (d, _) = tray(12.4)?
+        let _ = d.thing("coin", coin()?, .{ copies: .Row { count: 4, step: cad.v3(0.0, 0.0, 1.5) } })?
+        let told = faults_of(d)?
+        assert told.len() == 1 && told[0].contains("FAIL overlap coin-") && told[0].contains("up to 0.5 mm deep, and 2 more of coin with it. Copies of a thing have to go beside each other, so give them a longer `step`")
+        // that parts may grip the coins says nothing about coins in coins
+        let (soft, _) = tray(12.4)?
+        let _ = soft.thing("coin", coin()?, .{ copies: .Row { count: 2, step: cad.v3(0.0, 0.0, 1.5) }, around: .Grip(0.6) })?
+        let told = faults_of(soft)?
+        assert told.len() == 1 && told[0].contains("FAIL overlap coin-1, coin-2: ")
+    }
+}
+
+/// Two posts of 10 mm that reach `deep` into the sides of a phone of 60 x 8 x 30 mm
+fn clamp(deep: f64, around: Around) -> (Design, PartName, PartName) fails { Error, cad.ShapeError } {
+    let d = Design.new(Printer.unmeasured())
+    let foot = block(20.0, 40.0, 4.0, cad.v3(0.0, 0.0, 2.0))?
+    for y in [-1.0f64, 1.0] { foot = cad.union(foot, block(20.0, 10.0, 20.0, cad.v3(0.0, y * (9.0 - deep), 13.0))?)? }
+    let foot = d.part("clamp", foot)?
+    let phone = d.thing("phone", block(60.0, 8.0, 30.0, cad.v3(0.0, 0.0, 19.0))?, .{ around })?
+    (d, foot, phone)
+}
+
+test "a clamp may reach into a thing as far as the model says, and then holds it" {
+    provide { std.tasks.PoolTasks } {
+        let (d, _, phone) = clamp(0.2, .Grip(0.3))?
+        d.play(phone, .Along(cad.Z_AXIS), .AtMost(0.0))?
+        let checks = checks_of(d)?
+        assert !checks.any({ c => c.outcome == .Failed })
+        let held = of_kind(checks, .Overlap)
+        assert held.len() == 1 && ((held[0].measured ?? 0.0) - 0.2).abs() < 0.002 && held[0].at_most == .Some(0.3) && held[0].parts == ["phone"]
+
+        let (deep, _, _) = clamp(0.5, .Grip(0.3))?
+        let told = faults_of(deep)?
+        assert told.len() == 1 && told[0].starts_with("  FAIL overlap clamp, phone: 0.5 mm (must be at most 0.3) deep in the finished object, inside 20 x 8 x 19 mm around (0, 0, 13.5)")
+        // a rib of 0.8 mm goes in much deeper than it is wide
+        let ribs = Design.new(Printer.unmeasured())
+        let _ = ribs.part("rib", cad.union(block(20.0, 30.0, 2.0, cad.v3(0.0, 0.0, 1.0))?, block(0.8, 4.0, 12.0, cad.v3(0.0, 0.0, 8.0))?)?)?
+        let _ = ribs.thing("roll", block(30.0, 30.0, 30.0, cad.v3(0.0, 0.0, 20.0))?, .{ around: .Grip(1.0) })?
+        let told = faults_of(ribs)?
+        assert told.len() == 1 && told[0].starts_with("  FAIL overlap rib, roll: 9 mm (must be at most 1) deep in the finished object")
+        // without `around` the same is an overlap in mm3
+        let (plain, _, _) = clamp(0.2, .Touch)?
+        assert faults_of(plain)?[0].starts_with("  FAIL overlap clamp, phone: 152 mm3 (must be at most 0)")
+
+        // what is held goes along, and cannot move against its clamp by itself
+        let away = d.movement("away", .Millimeters(0.0, 20.0))?
+        away.holds(phone)?
+        away.moves(phone, [.Slide { along: cad.Z_AXIS, ratio: 1.0 }])?
+        d.moves(away)?
+        let refused = try { let _ = checks_of(d)?; "" } catch { Error { reason, .. } => reason, e => "cad.$e" }
+        assert refused.starts_with("clamp and phone are one because of a press fit")
+    }
+}
+
+test "a movement carries a thing, and finds what is in its way" {
+    provide { std.tasks.PoolTasks } {
+        for (over, is_free) in [(false, true), (true, false)] {
+            let (d, tray) = tray(12.4)?
+            if over { let _ = d.part("roof", block(40.0, 40.0, 3.0, cad.v3(0.0, 0.0, 31.5))?, .{ place: cad.Affine.identity() })? }
+            let coins = d.thing("coin", coin()?, stack(.Touch))?
+            let lift = d.movement("lift", .Millimeters(0.0, 60.0))?
+            lift.holds(tray)?
+            lift.holds(coins)?
+            if over { lift.holds(PartName { id: "roof" })? }
+            lift.moves(coins, [.Slide { along: cad.Z_AXIS, ratio: 1.0 }])?
+            // the coins lie on the floor and slide along nothing else
+            lift.touches(coins, tray)?
+            d.moves(lift)?
+            let bad = [c.line() for c in of_kind(checks_of(d)?, .Movement) if c.outcome == .Failed]
+            assert bad.is_empty() == is_free
+            if over { assert bad.len() == 1 && bad[0].contains("FAIL movement roof, coin-4: ") && bad[0].contains("They first meet at 20.0 mm of `lift`") && bad[0].contains(". 3 more of coin meet it too") }
+        }
+        // nobody holds the coins while a lid comes off, and one name stands for all four
+        let (d, tray) = tray(12.4)?
+        let lid = d.part("lid", block(40.0, 40.0, 3.0, cad.v3(0.0, 0.0, 13.5))?)?
+        let _ = d.thing("coin", coin()?, stack(.Touch))?
+        let open = d.movement("open", .Millimeters(1.0, 20.0))?
+        open.holds(tray)?
+        open.holds(lid)?
+        open.moves(lid, [.Slide { along: cad.Z_AXIS, ratio: 1.0 }])?
+        d.moves(open)?
+        let rest = of_kind(checks_of(d)?, .Rest)
+        if rest.len() != 1 || rest[0].outcome != .Passed || rest[0].parts != ["coin"] { std.test.fail_msg(std.text.join([c.line() for c in rest], "\n")) }
+    }
+}
+
+test "a thing that stays takes no part, and another thing may be inside of it" {
+    provide { std.tasks.PoolTasks } {
+        let d = Design.new(Printer.unmeasured())
+        let wall = d.thing("wall", block(100.0, 10.0, 100.0, cad.v3(0.0, 5.0, 50.0))?)?
+        // screws whose heads stand 10 mm out of the wall, and a plate that hangs on them by square holes
+        let away = cad.Y_AXIS.reversed()
+        let screw = cad.union(cad.cylinder(2.0, 18.0, .{ at: cad.v3(0.0, 8.0, 60.0), axis: away })?, cad.cylinder(4.0, 2.0, .{ at: cad.v3(0.0, -8.0, 60.0), axis: away })?)?
+        let two: Vec<cad.Affine> = [cad.Affine.shift(cad.v3(x, 0.0, 0.0)) for x in [-20.0f64, 20.0]]
+        let screws = d.thing("screw", screw, .{ copies: .At(two) })?
+        let plate = block(60.0, 4.0, 30.0, cad.v3(0.0, -2.0, 60.0))?
+        for x in [-20.0f64, 20.0] { plate = cad.cut(plate, block(9.0, 10.0, 9.0, cad.v3(x, -2.0, 57.5))?)? }
+        let plate = d.part("plate", plate)?
+        d.rests_on(plate, screws)?
+        d.play(plate, .Along(away), .AtMost(4.01))?
+        d.play(screws, .Along(away), .AtMost(0.0))?
+        // only the wall and the hand on the plate hold still. The screws go with the wall
+        let lift = d.movement("lift", .Millimeters(0.0, 3.0))?
+        lift.holds(wall)?
+        lift.holds(plate)?
+        lift.moves(plate, [.Slide { along: cad.Z_AXIS, ratio: 1.0 }])?
+        lift.touches(plate, wall)?
+        lift.touches(plate, screws)?
+        let good = Design { ..d.clone() }
+        good.moves(lift)?
+        let checks = checks_of(good)?
+        let faults: Vec<str> = [c.line() for c in checks if c.outcome == .Failed]
+        if !faults.is_empty() { std.test.fail_msg(std.text.join(faults, "\n")) }
+        // it is told all the same, as two things beside each other could be in one place by mistake
+        let inside = [c.line() for c in of_kind(checks, .Overlap) if c.parts == ["wall", "screw-1"]]
+        if inside.len() != 1 || !inside[0].contains(" mm3 of shared material, and 1 more pairs of them. Neither is printed, so one may be inside of the other") { std.test.fail_msg(std.text.join(inside, "\n")) }
+
+        let pulled = d.movement("pulled", .Millimeters(0.0, 20.0))?
+        pulled.holds(wall)?
+        pulled.moves(screws, [.Slide { along: away, ratio: 1.0 }])?
+        d.moves(pulled)?
+        let refused = try { let _ = checks_of(d)?; "" } catch { Error { reason, .. } => reason, e => "cad.$e" }
+        assert refused.starts_with("wall reaches into screw-1, so they stay together, as a screw in its wall. To move one of them, cut its hole into the other one first")
+    }
+}
+
+test "every copy counts where a thing is measured against a part" {
+    provide { std.tasks.PoolTasks } {
+        // the second pin stands 0.1 mm closer to the wall, and the third one 1 mm above the floor
+        let d = Design.new(Printer.unmeasured())
+        let base = d.part("base", cad.union(block(60.0, 20.0, 4.0, cad.v3(0.0, 0.0, 2.0))?, block(60.0, 4.0, 20.0, cad.v3(0.0, 8.0, 10.0))?)?)?
+        let places: Vec<cad.Affine> = [cad.Affine.shift(cad.v3(-20.0, 0.0, 0.0)), cad.Affine.shift(cad.v3(0.0, 0.1, 0.0)), cad.Affine.shift(cad.v3(20.0, 0.0, 1.0))]
+        let pins = d.thing("pin", block(4.0, 4.0, 10.0, cad.v3(0.0, 0.0, 9.0))?, .{ copies: .At(places) })?
+        d.clearance(base, pins, .Gap(4.0), .{ pull: cad.v3(0.0, 0.0, 30.0), within: 0.02, sides: .Closest })?
+        d.clearance(pins, base, .Gap(1.0), .{ pull: cad.v3(0.0, 0.0, -1.0) })?
+        d.rests_on(pins, base)?
+        let checks = checks_of(d)?
+        let gaps = lines_of(checks, .Clearance)
+        assert gaps[0].starts_with("  FAIL clearance base, pin-") && gaps[1].starts_with("  FAIL clearance pin-")
+        // where both have copies, a pin without a peg beside it counts too
+        let pegs = d.thing("peg", block(4.0, 4.0, 10.0, cad.v3(-20.0, -5.0, 9.0))?, .{ copies: .Row { count: 2, step: cad.v3(20.0, 0.0, 0.0) } })?
+        d.clearance(pins, pegs, .Gap(1.0), .{ within: 0.15 })?
+        let gaps = lines_of(checks_of(d)?, .Clearance)
+        assert gaps[2].starts_with("  FAIL clearance pin-3, peg-2: 16.")
+        std.test.assert_eq("the pin in the air", lines_of(checks, .RestsOn)[0].starts_with("  FAIL rests-on pin-3, base: 1 mm (must be at most 0.05) towards -z"), true)
+    }
+}
+
+test "a thing that makes no sense is refused with what to write" {
+    let (d, tray) = tray(12.4)?
+    let still = cad.v3(0.0, 0.0, 0.0)
+    let up = cad.v3(0.0, 0.0, 2.0)
+    for (name, options, why) in [
+        ("Coin", ThingOptions {}, "\"Coin\": the name of a thing has lowercase letters"),
+        ("tray", ThingOptions {}, "tray: a part already has the name tray"),
+        ("coin", ThingOptions { copies: .Row { count: 0, step: up } }, "coin: there are 0 copies of it"),
+        ("coin", ThingOptions { copies: .At([]) }, "coin: there are 0 copies of it"),
+        ("coin", ThingOptions { copies: .Row { count: 501, step: up } }, "coin: there are 501 copies of it, and at most 500"),
+        ("coin", ThingOptions { copies: .Row { count: 2, step: still } }, "coin: `step` is the way from one copy to the next"),
+        ("coin", ThingOptions { place: cad.Affine.scale(2.0, 1.0, 1.0) }, "coin: its place may only turn and move it"),
+        ("coin", ThingOptions { around: .Room(.Press) }, "coin: the room around a thing is more than 0. For parts that hold it tight"),
+        ("coin", ThingOptions { around: .Grip(0.0) }, "coin: how far parts may grip a thing is more than 0"),
+    ] {
+        let said = refusal_of_thing(d, name, options)
+        if !said.starts_with(why) { std.test.fail_msg("$name: $said") }
+    }
+    // 63 letters fit into the name of a file, and not with the number of a copy behind them
+    let long = "a".repeat(63)
+    assert refusal_of_thing(d, long, stack(.Touch)).contains("a file cannot have the name $long-1: an id has up to 64")
+    let inks: Vec<Body> = [Body.new("sleeve", coin()?)]
+    let _ = d.part_of_bodies("cup", inks)?
+    assert refusal_of_thing(d, "sleeve", ThingOptions {}).starts_with("sleeve: a body of the part cup already has the name sleeve, and a line of facts could mean either")
+    let coins = d.thing("coin", coin()?, stack(.Touch))?
+    // the copies have names too, which nothing else may take
+    let taken = try { let _ = d.part("coin-3", coin()?)?; "" } catch { Error { subject, reason, .. } => "$subject: $reason", e => "cad.$e" }
+    assert taken == "coin-3: the thing coin already has this name"
+    let taken = try { let _ = d.part_of_bodies("sign", [Body.new("coin-2", coin()?)])?; "" } catch { Error { subject, reason, .. } => "$subject: $reason", e => "cad.$e" }
+    assert taken.starts_with("sign: the thing coin already has the name coin-2 of its body")
+    assert refusal_of_thing(d, "coin-3", ThingOptions {}).starts_with("coin-3: the thing coin already has")
+    assert refusal_of(try d.clearance(tray, coins, .Press)).contains("is said where it is added, as in `around: .Grip(0.2)`")
+    assert refusal_of(try d.play(coins.body_at(cad.v3(0.0, 0.0, 90.0)), .Along(cad.Z_AXIS), .Free)).contains("0 copies of coin have the point (0, 0, 90) in them. Give a point well inside of one copy")
+    assert "$d".contains("; things: 4 of coin")
+}
+
+/// The blocks in a row, with a table under them that no bed could hold, and three screws
+layer BuildOnTable: Builder {
+    fn build(chosen: Chosen, printer: Printer) -> Design fails { Error, cad.ShapeError } {
+        let b = chosen.read<Blocks>()?
+        let d = Design.new(printer)
+        let _ = d.part("one", cad.box(b.size, 10.0, 10.0, .Corner(cad.ORIGIN))?)?
+        let _ = d.thing("table", cad.box(900.0, 600.0, 20.0, .Corner(cad.v3(-400.0, -300.0, -20.0)))?)?
+        let screw = cad.box(3.0, 3.0, 12.0, .Corner(cad.v3(20.0, 0.0, 0.0)))?
+        let _ = d.thing("screw", screw, .{ copies: .Row { count: 3, step: cad.v3(10.0, 0.0, 0.0) }, color: .Some(cad.Color.hex("#AA2211") ?? PLAIN_COLOR) })?
+        d
+    }
+}
+
+test "files for the printer have no things, and the facts know them by name" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildOnTable } {
+        let (status, _, told) = ran(["export", "--out", "out"])?
+        std.test.assert_eq(told, status, 0)
+        assert [e.name.clone() for e in std.sys.Fs.list("out/things")?] == ["table.stl", "screw-1.stl", "screw-2.stl", "screw-3.stl"]
+        assert [e.name.clone() for e in std.sys.Fs.list("out/parts")?] == ["one.stl"] && [e.name.clone() for e in std.sys.Fs.list("out/assembled")?] == ["one.stl"]
+        assert [e.name.clone() for e in std.sys.Fs.list("out/pictures")?] == ["parts", "assembled.png", "assembled-parts.png", "plate-1.png", "overview.png"]
+        // the same files for the printer as without any things
+        let printed = std.sys.Fs.read("out/blocks.3mf")?
+        let project = print.read_project("out/parts.json")?
+        assert project.plates().len() == 1 && project.plates()[0].parts().len() == 1 && project.threemf_files()?.any({ f => f.bytes() == printed })
+        let report: ReportFile = std.json.decode<ReportFile>(std.sys.Fs.read_text("out/report.json")?)?
+        assert report.variants[0].parts.len() == 1 && report.variants[0].things.len() == 2
+        assert report.variants[0].things[1].copies == ["screw-1", "screw-2", "screw-3"] && report.variants[0].things[1].size_mm == [3.0, 3.0, 12.0]
+
+        std.sys.Stdio.CaptureControl.clear_stdout()
+        assert check.check_parts("out")?
+        assert std.sys.Stdio.CaptureControl.stdout_text()?.contains("screw: not printed, 3 in the assembly\n")
+
+        let (_, said, _) = ran(["check"])?
+        assert said.contains("  thing table: not printed, 900 x 600 x 20 mm, parts may touch it\n  thing screw: not printed, 3 of 3 x 3 x 12 mm, parts may touch it\n")
+        let made = make<Blocks>([])?
+        assert made.solid("screw-3")?.bounds().low.x == 40.0
+        let missing = try made.solid("bolt")
+        assert missing is .Err(e) && e.reason == "there is no such part. The model has one, table, screw-1, screw-2, screw-3"
+    }
+}

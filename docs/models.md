@@ -370,7 +370,8 @@ if walls >= s.width {
 
 Model each part where it goes in the finished object. `design.part(id, solid, options)` adds it and returns a handle
 for `clearance`. An id uses lowercase letters, digits, and single dashes, such as `stop-left`. To use the same solid
-twice, call `part` twice with the same solid, two ids, and a `place` for each. The options and their defaults are:
+twice, call `part` twice with the same solid, two ids, and a `place` for each. What a part has to fit and nobody prints, such as a phone or a
+battery, goes in with [`design.thing`](things.md). The options and their defaults are:
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -771,7 +772,8 @@ are checked before that rounding.
 | `contact` | Area on the bed in mm². A round part on its side has next to none, and `least_contact: 0.0` accepts that | at least `least_contact` | fails |
 | `foot` | How firmly each separate body stands for its height: the width of the square foot that would hold as well against a push from the weakest side, in mm. A rule of thumb, and not a test in a print | 5 mm up to 25 mm high, 10 mm up to 50, 15 mm up to 132 and 20 mm up to 314. None with a `brim`. When the weight is beside the foot, the check instead gives how far the part can lean until it falls over, in degrees, and wants 5, or 10 for a body more than 30 mm wide | **only warns** |
 | `body-width` | The narrowest wall, rib or stroke of each body, in mm, seen from above in cuts between its flat faces, and near both ends where walls lean. Pointed ends, wedges such as those between the strokes of a letter in a wall, and thin floors do not count. OrcaSlicer may leave out thinner ones without a message, see [orcaslicer.md](orcaslicer.md#several-filaments) | 0.5, and 0.55 for one that starts on the bed, or `least_width` | **only warns**, but fails below `least_width` |
-| `overlap` | Material that two parts share in the finished object, in mm³. Also that of two bodies of one part. For pressed parts, how deep they overlap, in mm | 0, or what the model says | fails |
+| `overlap` | Material that two parts share in the finished object, in mm³. Also that of two bodies of one part. For pressed parts, how deep they overlap, in mm. [Things that are not printed](things.md) count too | 0, or what the model says | fails |
+| `room` | The least air around a thing that asks for [room](things.md#room-around-it-or-a-grip), in mm | the room, less 0.02 | fails |
 | `clearance` | A gap that you asked for, in mm. An overlap counts below zero | the gap ± `within` | fails |
 | `side-gap` | The same gap on one side, for a clearance with `sides` | the gap ± `within` | fails |
 | `rests-on` | How far a part may still go down until it meets the one that it [rests on](#fits), in mm. Less than 0.02 mm of the other one does not hold it | `within`, 0.05 | fails |
@@ -799,7 +801,7 @@ are relative to the part's origin as it lies on the bed, before it moves to its 
   FAIL overlap base, lid: 19.2 mm3 (must be at most 0) of shared material in the finished object, inside 60 x 40 x 0.05 mm around (0, 0, 24.975)
 ```
 
-Text output shows only clearances, parts that rest on each other, body gaps, movements, plays, and checks that did not pass. `--json` shows all checks.
+Text output shows only clearances, room around things, parts that rest on each other, body gaps, movements, plays, and checks that did not pass. `--json` shows all checks.
 
 ### A better way to print
 
@@ -915,6 +917,7 @@ the widest box with the thinnest wall and the most holes, into a [file with vari
       "dimensions": [{ "name": "width", "value": 60.0, "unit": "mm", "is_default": true }],
       "filaments": [],
       "parts": [{ "id": "base", "plate": 1, "slots": [1], "bodies": [{ "id": "base", "slots": [1], "volume_mm3": 13632.0 }], "size_mm": [60.0, 40.0, 25.0], "volume_mm3": 13632.0, "triangles": 28, "first_layer_relief_mm": null, "decides_supports": false, "thinnest_wall": { "size_mm": 2.0, "at": [27.0, -18.0, 1.0] }, "sharp_edge_at": null, "better_print": null }],
+      "things": [],
       "checks": [
         {
           "check": "clearance", "outcome": "passed", "parts": ["base", "lid"],
@@ -937,6 +940,7 @@ the widest box with the thinnest wall and the most holes, into a [file with vari
 - `filaments` lists the `slot`, `name`, and `color` of each filament chosen by the model. `slots` lists which slots a part and
   each of its `bodies` print with, including `1` for those without an explicit filament.
 - `decides_supports` is true when the model settles how the part prints: it asks for supports, or turns them off and limits what hangs out, with `most_reach` or `most_overhang`.
+- `things` lists what is [not printed](things.md): its `id`, its `copies`, the `size_mm` of one, and `around` as `touch`, `room` or `grip`, with its `mm`.
 - `better_print` is the tip for a part, with `print` code to paste and a `text` summary, or null when there is none.
 - A variant's `name` is null when values do not come from a named variant.
 - `files` lists the `path`, `sha256`, and size in `bytes` of each file the model needs.
@@ -959,7 +963,7 @@ the widest box with the thinnest wall and the most holes, into a [file with vari
   re-laid out keeping the same parts on each. If a plate can no longer hold its parts, `export` refuses and you should
   write to a new folder.
 - Give a part a `spot` if it must stay fixed regardless of changes to other parts.
-- Without `--fresh`, `export` never deletes files. Files for removed parts remain in `parts/` and `assembled/`, and `export` lists them
+- Without `--fresh`, `export` never deletes files. Files for removed parts and things remain in `parts/`, `assembled/` and `things/`, and `export` lists them
   as left over from an earlier run. Do not print them. The project files and `parts.json` no longer reference them.
 - Keep a part's origin in the same place on the part, since that is where a reload anchors it.
 - `export` never overwrites a file modified by another program, such as a project saved by OrcaSlicer. Save yours under

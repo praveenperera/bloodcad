@@ -578,6 +578,31 @@ test "a sealed cavity is named, and the usual cut goes through one" {
     assert usual_cut([hollow().part("box")?]) is .Some(c) && c.through.y == 0.0
 }
 
+test "what is not printed is named as such, and adds nothing to the size of the parts" {
+    let holder = block(at(0.0, 0.0, 0.0), at(20.0, 10.0, 5.0)).part("holder")?
+    let coin = block(at(2.0, 2.0, 5.0), at(8.0, 4.0, 30.0)).part("coin")?
+    let scene = Scene.of([holder.clone(), coin.clone().not_printed()], .None, [], .None)?
+    let words = [e.text.clone() for e in scene.heading([.Front])]
+    assert words == [
+        "size 20 x 10 x 5 mm (x, y, z)", "from 0, 0, 0 to 20, 10, 5", "volume 1000 mm3", "12 triangles", "size with what is not printed 20 x 10 x 30 mm",
+        "holder: 20 x 10 x 5 mm", "coin: 6 x 2 x 25 mm, not printed",
+    ]
+    // two things may be in one place, as a screw in its wall. A thing in a part is a collision
+    let screw = block(at(4.0, 0.0, 10.0), at(6.0, 9.0, 12.0)).part("screw")?.not_printed()
+    assert Scene.of([coin.clone().not_printed(), screw.clone()], .None, [], .None)?.overlaps.is_empty()
+    assert Scene.of([coin.clone(), screw], .None, [], .None)?.overlaps.len() == 1
+    // a cut through both shows only the printed one in yellow
+    let d = Sheet.with_views(Sheet.new("cut", [holder, coin.not_printed()]), [.Cut(Cut.y(3.0))]).draw()?
+    let (in_holder, in_coin): (u64, u64) = (0, 0)
+    for i in 0..40 {
+        let x = 2.5 + i.to_f64() * 0.13
+        if d.color_at(0, at(x, 3.0, 2.0)).is_yellow() { in_holder += 1 }
+        if d.color_at(0, at(x, 3.0, 20.0)).is_yellow() { in_coin += 1 }
+    }
+    assert in_holder > 10 && in_coin == 0
+    assert scene.heading([.Cut(Cut.y(3.0))]).any({ e => e.text == "cut through what is not printed" })
+}
+
 test "rulers name the ends of the part" {
     let sheet = sheet_of(block(at(-3.7, 0.0, 0.0), at(21.3, 5.0, 11.6)), [.Front])?
     let scene = Scene.of(sheet.parts, .None, [], .None)?

@@ -17,8 +17,10 @@ struct Model {
     /// Which way is up when it prints, for each solid
     ups: Vec<Point>
     health: Vec<Health>
-    /// The parts, in the order of the file
+    /// The parts, in the order of the file, and after them the things that are not printed
     parts: Vec<str>
+    /// The names of those things and of their copies
+    things: Vec<str>
     /// What each name stands for. Bodies of a part have names too
     names: Map<str, Vec<u64>>
     /// The names of bodies, in order
@@ -31,7 +33,7 @@ struct Model {
 struct Named { name: str, solid: u64, skins: Vec<u64> }
 
 /// A part while it is loaded
-struct Loaded { name: str, bodies: Vec<(str, Vec<Point>)>, up: Point }
+struct Loaded { name: str, bodies: Vec<(str, Vec<Point>)>, up: Point, is_printed: bool }
 
 /// Reads an STL file, a 3MF file, a folder with `parts.json`, or a folder with one of these for each part
 fn load_model(path: str) -> Model needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, BadModel } {
@@ -46,7 +48,7 @@ fn load_model(path: str) -> Model needs { std.sys.Fs, std.tasks.Tasks } fails { 
             for n in names { for l in load_file(std.path.join(path, n), n)? { loaded.push(l.clone()) } }
         }
     } else { loaded = load_file(path, std.path.file_name(path) ?? path)? }
-    let m = Model { solids: [], ups: [], health: [], parts: [], names: Map.new(), bodies: [], units: [], named: [] }
+    let m = Model { solids: [], ups: [], health: [], parts: [], things: [], names: Map.new(), bodies: [], units: [], named: [] }
     for l in loaded { m.add(l)? }
     m.health = [h.clone() for h in std.tasks.par_map(m.solids, { s => s.mesh.health() })]
     m
@@ -69,15 +71,18 @@ fn Model.add(mut m: Model, l: Loaded) fails { BadModel } {
         let solid = solid_from(points)
         let .Some(s) = move solid else { fail bad_model("$name has a mesh without any area") }
         own.push(m.solids.len())
-        if l.bodies.len() > 1 {
+        // a thing with one copy has a name for that copy too, so that a line holds for any number of copies
+        if l.bodies.len() > 1 || !l.is_printed && body != name {
             let full = m.free_name(if m.names.contains(body) || body == name { "$name.$body" } else { body })
             m.names.insert(full.clone(), [m.solids.len()])
+            if !l.is_printed { m.things.push(full.clone()) }
             m.bodies.push(full)
         }
         m.solids.push(s)
         m.ups.push(l.up)
     }
     m.names.insert(name.clone(), own.clone())
+    if !l.is_printed { m.things.push(name.clone()) }
     m.parts.push(name.clone())
     m.units.push(Unit { name, solids: own })
 }
@@ -102,12 +107,12 @@ fn load_file(path: str, name: str) -> Vec<Loaded> needs { std.sys.Fs } fails { s
     let up = axis_vector(2)
     let dot = name.rfind(".") ?? name.len()
     let stem = name[0..dot].clone()
-    if !is_kind(name, ".3mf") { return [Loaded { name: stem.clone(), bodies: [(stem, stl_points(data, name)?)], up }] }
+    if !is_kind(name, ".3mf") { return [Loaded { name: stem.clone(), bodies: [(stem, stl_points(data, name)?)], up, is_printed: true }] }
     // each placed mesh is a part. An object with several of them has a name for all
     let out: Vec<Loaded> = []
     for p in read_threemf(data)? {
         let own = if p.name.is_empty() { stem.clone() } else { p.name.clone() }
-        out.push(Loaded { name: own.clone(), bodies: [(own, p.points.clone())], up })
+        out.push(Loaded { name: own.clone(), bodies: [(own, p.points.clone())], up, is_printed: true })
     }
     out
 }
@@ -156,17 +161,30 @@ fn load_listed(folder: str) -> Vec<Loaded> needs { std.sys.Fs } fails { std.sys.
         if !is_rigid(p.assembly_transform) { fail bad_model("${p.id} has an assembly_transform that is not a plain move and turn") }
         let bodies: Vec<(str, Vec<Point>)> = []
         for b in files {
-            let bytes = std.sys.Fs.read(std.path.join(folder, b.mesh))?
-            if digest(bytes) != b.sha256 { fail bad_model("${b.mesh} is not the file that parts.json describes. Make the folder anew") }
-            let mesh = try { Mesh.parse(bytes)? } catch { _ => fail bad_model("${b.mesh} is no binary STL file with triangles") }
-            bodies.push((b.id.clone(), mesh.placed(p.assembly_transform)))
+            bodies.push((b.id.clone(), listed_mesh(folder, b.mesh, b.sha256)?.placed(p.assembly_transform)))
         }
         // it prints as it lies in its file, with z up
         let m = p.assembly_transform.clone()
-        out.push(Loaded { name: p.id.clone(), bodies, up: Point { x: m[6], y: m[7], z: m[8] } })
+        out.push(Loaded { name: p.id.clone(), bodies, up: Point { x: m[6], y: m[7], z: m[8] }, is_printed: true })
     }
     if out.is_empty() { fail bad_model("parts.json lists no parts") }
+    for t in list.things ?? [] {
+        if t.copies.is_empty() { fail bad_model("the thing ${t.id} has no copies in parts.json") }
+        let copies: Vec<(str, Vec<Point>)> = []
+        for c in t.copies { copies.push((c.id.clone(), listed_mesh(folder, c.mesh, c.sha256)?.placed(AS_WRITTEN))) }
+        out.push(Loaded { name: t.id.clone(), bodies: copies, up: axis_vector(2), is_printed: false })
+    }
     out
+}
+
+/// A move by nothing, for a mesh that is at its place in its file
+const AS_WRITTEN: [f64; 12] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]
+
+/// A mesh that `parts.json` names, as long as it is still the one that was written with it
+fn listed_mesh(folder: str, path: str, sha256: str) -> Mesh needs { std.sys.Fs } fails { std.sys.IoError, BadModel } {
+    let bytes = std.sys.Fs.read(std.path.join(folder, path))?
+    if digest(bytes) != sha256 { fail bad_model("$path is not the file that parts.json describes. Make the folder anew") }
+    try { Mesh.parse(bytes)? } catch { _ => fail bad_model("$path is no binary STL file with triangles") }
 }
 
 fn Mesh.health(m: Mesh) -> Health {
@@ -301,6 +319,7 @@ fn Model.name_body(mut m: Model, part: Subject, name: str, at: Point) -> Found {
     m.named.push(Named { name: name.clone(), solid: i, skins: mine })
     m.names.insert(name.clone(), [m.solids.len()])
     m.bodies.push(name.clone())
+    if part.names.any({ n => m.things.contains(n) }) { m.things.push(name.clone()) }
     m.units.push(Unit { name: name.clone(), solids: [m.solids.len()] })
     m.push(solid, m.ups[i])
     right("a body of ${brief(m.health[m.health.len() - 1].volume)} mm3")

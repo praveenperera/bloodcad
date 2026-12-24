@@ -99,6 +99,13 @@ the solid closes whatever the shapes of the faces are. A round face is rolled ou
 filled with triangles, which are split until none is farther from the surface than the tolerance. The exact surface goes into the solid
 beside them, so a finder still sees a cylinder with its radius. A body that cannot be made so is an entry with the reason, and never left out.
 
+## Why a thing is no part
+
+A [thing that is not printed](things.md) is no `Piece` with a flag, but in a list of its own, `Design.things` in `kit/thing.blood`. Plates, the
+checks of printing and `print.Project` take pieces, so no thing can get into a file for the printer. What looks at the finished object
+asks `loose_bodies` and `loose_things`. `Project.parts_files` takes the things beside the project, and lists them in `parts.json`
+under `things`, so that `check facts` never takes an old file for one.
+
 ## Where input is checked
 
 `V2`, `V3`, `Affine` and `Affine2` are plain numbers, so arithmetic with them
