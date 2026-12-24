@@ -1,6 +1,6 @@
 // checks an answer to an everyday request
 // node check.ts REQUEST FOLDER [--no-slice] [--json] [--more FOLDER]
-import { Springy } from "./spring.ts";
+import { Springy, type Detail } from "./spring.ts";
 import { roomiest, biteOf, Body, driftOf, EVERY_WAY, FRICTION, middleOf, pullOf, roomAt, rubbingOf, SNUG, undo, WAYS, type Still } from "./hold.ts";
 import { isGone, outOf } from "./places.ts";
 import { airUnder, bedArea, LAYERS, LINES, SLIT, slits, thinWalls } from "./prints.ts";
@@ -38,6 +38,8 @@ const HAND = 250;
 const MOMENT = 2;
 /** The strain is off by up to about 30%, and what may well hold passes */
 const DOUBT = 1.3;
+/** A rough look is enough if it is this many times below or above a limit, as it is off by up to 30% */
+const CLEAR = 2;
 /** How hard printed plastic is to stretch, in N/mm² */
 const STIFF = 3000;
 /** How much more play a part has on the smallest screw than on the largest, in mm */
@@ -294,10 +296,10 @@ type Met = { bite: number; at: Move; goes?: Move };
 type Other = { tree: Tree; item: Item; at: Move };
 const SPRINGS = `whatever has to spring open for that takes no more than the plastic does, and a push of at most ${HAND} N`;
 /** The parts as springs, which take a while to work out */
-const springs = new WeakMap<Part, Springy>();
-const springOf = (part: Part): Springy => {
-  let spring = springs.get(part);
-  if (!spring) springs.set(part, spring = new Springy(part.body.triangles, part.body.tree, part.print.bodies.reduce((sum, b) => sum + b.volume, 0), upOf(part)));
+const springs = { rough: new WeakMap<Part, Springy>(), fine: new WeakMap<Part, Springy>() };
+const springOf = (part: Part, detail: Detail): Springy => {
+  let spring = springs[detail].get(part);
+  if (!spring) springs[detail].set(part, spring = new Springy(part.body.triangles, part.body.tree, part.print.bodies.reduce((sum, b) => sum + b.volume, 0), upOf(part), detail));
   return spring;
 };
 /** Whether plastic can give way where an item runs into others, for a moment if it is on its way and else for good. Things are hard, and two pieces share it by their stiffness */
@@ -306,19 +308,25 @@ function snapOf(item: Item, others: Other[], { bite, at, goes }: Met): { ok: boo
   if (bite <= 0.02) return { ok: true, said: "free all the way" };
   if (bite > SNAPS) return { ok: false, said: `it runs into something by ${n(bite)} mm` };
   const body = item.kind === "piece" ? item.body : item.most, met = others.filter((o) => (item.kind === "piece" || o.item.kind === "piece") && biteOf(body, at, [o]) > 0.02);
-  const own = item.kind === "piece" ? springOf(item).clear(at, met.map((o) => o.tree), goes) : undefined;
-  const theirs = met.flatMap((o) => (o.item.kind === "piece" ? [springOf(o.item).clear(STILL, [body.tree.moved(then(at, undo(o.at)))], goes && then(o.at, goes, undo(o.at)))] : []));
-  if ([own, ...theirs].some((bent) => bent?.used === Infinity)) return { ok: false, said: "it runs right into something" };
-  let used = 0, force = 0;
-  if (own && theirs.length === 0) { used = own.used; force = own.force; }
-  for (const other of theirs) {
-    // the softer one gives way more, since both push equally hard
-    const share = own && own.force + other.force > 0 ? own.force / (own.force + other.force) : 1;
-    used = Math.max(used, other.used * share, own ? own.used * (1 - share) : 0);
-    force = Math.max(force, other.force * share);
-  }
-  if (goes) used /= MOMENT;
-  const push = force * STIFF * FRICTION;
+  /** The strain as a share of what the plastic takes, and the push in N. Nothing if it cannot get out of the way */
+  const bend = (detail: Detail): { used: number; push: number } | undefined => {
+    const own = item.kind === "piece" ? springOf(item, detail).clear(at, met.map((o) => o.tree), goes) : undefined;
+    const theirs = met.flatMap((o) => (o.item.kind === "piece" ? [springOf(o.item, detail).clear(STILL, [body.tree.moved(then(at, undo(o.at)))], goes && then(o.at, goes, undo(o.at)))] : []));
+    if ([own, ...theirs].some((bent) => bent?.used === Infinity)) return undefined;
+    let used = 0, force = 0;
+    if (own && theirs.length === 0) { used = own.used; force = own.force; }
+    for (const other of theirs) {
+      // the softer one gives way more, since both push equally hard
+      const share = own && own.force + other.force > 0 ? own.force / (own.force + other.force) : 1;
+      used = Math.max(used, other.used * share, own ? own.used * (1 - share) : 0);
+      force = Math.max(force, other.force * share);
+    }
+    return { used: goes ? used / MOMENT : used, push: force * STIFF * FRICTION };
+  };
+  const rough = bend("rough"), most = rough && Math.max(rough.used / DOUBT, rough.push / HAND);
+  const bent = most !== undefined && most > 1 / CLEAR && most < CLEAR ? bend("fine") : rough;
+  if (!bent) return { ok: false, said: "it runs right into something" };
+  const { used, push } = bent;
   return { ok: used <= DOUBT && push <= HAND, said: `it has to give way by ${n(bite)} mm, which takes ${(used * 100).toFixed(0)}% of what the plastic does and a push of at least ${push.toFixed(0)} N` };
 }
 

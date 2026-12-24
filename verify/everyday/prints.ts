@@ -47,10 +47,12 @@ export function airUnder(tree: Tree): Air {
     for (let k = 0; k < c.length; k += 2) if (c[k] <= from && c[k + 1] >= to) return true;
     return false;
   };
-  /** Whether there is material at a height within `reach` mm of a column. The columns are too coarse to say no, so then it looks closer */
+  /** Whether there is material at a height within `reach` mm of a column. The columns are too coarse to say no if there is some a little further */
   const near = (i: number, j: number, reach: number, z: number): boolean => {
-    const most = Math.floor(reach / CELL);
-    for (let a = -most; a <= most; a++) for (let b = -most; b <= most; b++) if (Math.hypot(a, b) * CELL <= reach && solid(i + a, j + b, z, z)) return true;
+    const most = Math.floor(reach / CELL) + 1;
+    let maybe = false;
+    for (let a = -most; a <= most; a++) for (let b = -most; b <= most; b++) if (solid(i + a, j + b, z, z)) { if (Math.sqrt(a * a + b * b) * CELL <= reach) return true; maybe = true; }
+    if (!maybe) return false;
     for (let r = reach; r > 0; r -= 0.2) for (let k = 0; k < 16; k++) if (tree.depth([x(i) + r * Math.cos((k * Math.PI) / 8), y(j) + r * Math.sin((k * Math.PI) / 8), z + floor]) > 0) return true;
     return false;
   };

@@ -56,11 +56,11 @@ These lines are not trusted. They only say where to look, and what counts is mea
   to hold the part as well as the largest. A cable or a pipe that is
   pressed into a clip leaves through a narrower gap than it needs once it is in, because it or the clip gives way
 - **Springs.** A clamp may be narrower than its desk, and a lid may snap over a catch, if the shape allows it. The checker cuts the piece
-  into about 3000 small cubes, bends it until it fits, and looks at the largest strain. Plastic takes 1% for years and 2% for the moment
-  of a snap, and half of that across its layers. PLA stays bent or cracks a little above 2%. Two pieces share the bend by their
-  stiffness. Against the formulas for beams the strain is off by up to 30%, so only more than 1.3 times the limit fails. A push of more
-  than 250 N fails too, as nobody gets such a thing on or open. A catch has to get out of the way to the side, so a wall right across the
-  way is no catch
+  into about 1000 cubes, or 3000 smaller ones if the answer is not clear, bends it until it fits, and looks at the largest strain. Plastic
+  takes 1% for years and 2% for the moment of a snap, and half of that across its layers. PLA stays bent or cracks a little above 2%. Two
+  pieces share the bend by their stiffness. Against the formulas for beams the strain is off by up to 30%, so only more than 1.3 times the
+  limit fails. A push of more than 250 N fails too, as nobody gets such a thing on or open. A catch has to get out of the way to the side,
+  so a wall right across the way is no catch
 - **Changes.** Some requests go on from an earlier one. Their answer lies in a folder beside the earlier answer and is measured against it
 - **Print.** Closed and clean meshes, one body for each piece, the size of the bed, nothing in the air, walls of 0.8 mm, gaps of 0.2 mm. OrcaSlicer has to slice
   each plate without a warning

@@ -6,8 +6,12 @@ import { add, dot, length, place, scale, sub, unit, type Move, type Vec } from "
 export const STRETCH = 0.01;
 /** Layers come apart at half of that */
 const LAYERED = 0.5;
-/** About how many cubes a part is cut into, and how wide they are at least and at most, in mm. Against beams it is off by up to a quarter */
-const CUBES = 3000, FINEST = 0.5, COARSEST = 2.5;
+/**
+ * About how many cubes a part is cut into, and how wide they are at most, in mm. Against beams the fine one is off by up to a quarter.
+ * The rough one takes a small part of the time and is off from the fine one by up to 30%
+ */
+const DETAIL = { rough: { cubes: 1000, widest: 5 }, fine: { cubes: 3000, widest: 2.5 } }, FINEST = 0.5;
+export type Detail = keyof typeof DETAIL;
 /** What is strained over less than this many mm³ does not count, such as a sharp inner corner */
 const SPECK = 4;
 /** How much a pulled piece of plastic gets thinner */
@@ -98,25 +102,35 @@ class Skyline {
     for (let i = 0; i < rows.length; i++) {
       const own = rows[i], from = first[i];
       for (let j = from; j <= i; j++) {
-        const other = rows[j], start = Math.max(from, first[j]);
-        let sum = own[j - from];
-        let a = start - from, b = start - first[j];
-        const end = j - from;
-        // four at a time, since nearly all of the time goes into this line
-        for (; a + 3 < end; a += 4, b += 4) sum -= own[a] * other[b] + own[a + 1] * other[b + 1] + own[a + 2] * other[b + 2] + own[a + 3] * other[b + 3];
-        for (; a < end; a++, b++) sum -= own[a] * other[b];
+        const other = rows[j], start = Math.max(from, first[j]), sum = own[j - from] - along(own, start - from, other, start - first[j], j - start);
         own[j - from] = j === i ? Math.sqrt(sum) : sum / other[j - first[j]];
       }
     }
   }
-  solve(right: Float64Array): Float64Array {
-    const { rows, first, rank } = this, x = new Float64Array(right.length), out = new Float64Array(right.length);
-    for (let i = 0; i < x.length; i++) x[3 * rank[i / 3 | 0] + (i % 3)] = right[i];
-    for (let i = 0; i < x.length; i++) { const r = rows[i], f = first[i]; let sum = x[i]; for (let k = 0; k < i - f; k++) sum -= r[k] * x[f + k]; x[i] = sum / r[i - f]; }
+  /** The first half of solving, for a right side that is 0 at most places. What it gives is in the order of the rows */
+  half(right: Map<number, number>): Half {
+    const { rows, first, rank } = this, x = new Float64Array(rows.length);
+    let from = x.length;
+    for (const [i, value] of right) { const k = 3 * rank[(i / 3) | 0] + (i % 3); x[k] = value; from = Math.min(from, k); }
+    for (let i = from; i < x.length; i++) { const start = Math.max(first[i], from), r = rows[i]; x[i] = (x[i] - along(r, start - first[i], x, start, i - start)) / r[i - first[i]]; }
+    return { x, from };
+  }
+  /** The other half. It spoils what it is given */
+  rest(x: Float64Array): Float64Array {
+    const { rows, first, rank } = this, out = new Float64Array(x.length);
     for (let i = x.length - 1; i >= 0; i--) { const r = rows[i], f = first[i], v = x[i] /= r[i - f]; for (let k = 0; k < i - f; k++) x[f + k] -= r[k] * v; }
-    for (let i = 0; i < x.length; i++) out[i] = x[3 * rank[i / 3 | 0] + (i % 3)];
+    for (let i = 0; i < x.length; i++) out[i] = x[3 * rank[(i / 3) | 0] + (i % 3)];
     return out;
   }
+}
+/** Half of an answer, which is 0 before `from` */
+type Half = { x: Float64Array; from: number };
+/** The sum of the products of two rows, from a place in each. Nearly all of the time goes in here, so it adds up four sums that need not wait for each other */
+function along(a: Float64Array, i: number, b: Float64Array, j: number, count: number): number {
+  let s = 0, t = 0, u = 0, v = 0, k = 0;
+  for (; k + 3 < count; k += 4) { s += a[i + k] * b[j + k]; t += a[i + k + 1] * b[j + k + 1]; u += a[i + k + 2] * b[j + k + 2]; v += a[i + k + 3] * b[j + k + 3]; }
+  for (; k < count; k++) s += a[i + k] * b[j + k];
+  return s + t + u + v;
 }
 
 /** A part, cut into cubes that are as stiff as they are full */
@@ -131,9 +145,10 @@ export class Springy {
   private readonly up: Vec;
 
   /** `up` is the way in which its layers lie on each other */
-  constructor(triangles: Triangles, tree: Tree, volume: number, up: Vec) {
+  constructor(triangles: Triangles, tree: Tree, volume: number, up: Vec, detail: Detail) {
     this.up = up;
-    const { low, high } = boundsOf(triangles), size = this.size = Math.min(COARSEST, Math.max(FINEST, Math.cbrt(volume / CUBES)));
+    const { cubes, widest } = DETAIL[detail];
+    const { low, high } = boundsOf(triangles), size = this.size = Math.min(widest, Math.max(FINEST, Math.cbrt(volume / cubes)));
     // the cubes end where the part does, if they can
     this.count = high.map((h, k) => Math.max(1, Math.ceil((h - low[k]) / size - 0.02))) as unknown as Vec;
     this.low = low.map((l, k) => (l + high[k] - this.count[k] * size) / 2) as unknown as Vec;
@@ -203,17 +218,25 @@ export class Springy {
     // one place for each cube is enough, the one that has to give way most
     const most = new Map<Int32Array, Touch>();
     for (const t of touch) { const other = most.get(t.at); if (!other || t.need > other.need) most.set(t.at, t); }
-    const places = [...most.values()], count = 3 * this.nodes.length, soft = 1 / (0.2 * this.size), u = new Float64Array(count), columns = new Map<Touch, Float64Array>();
+    const places = [...most.values()], count = 3 * this.nodes.length, soft = 1 / (0.2 * this.size), halves = new Map<Touch, Half>(), moved = new Map<Touch, Map<Touch, number>>();
+    let u: Float64Array = new Float64Array(count);
     const give = (t: Touch, v: Float64Array) => t.share.reduce((sum, s, k) => sum + s * (v[3 * t.at[k]] * t.way[0] + v[3 * t.at[k] + 1] * t.way[1] + v[3 * t.at[k] + 2] * t.way[2]), 0);
     let active = places.filter((t) => t.need > 0), pushes: number[] = [];
     if (active.length === 0) return { used: 0, at: this.nodes[0], far: 0, force: 0 };
     for (let round = 0; round < 30; round++) {
-      for (const t of active) if (!columns.has(t)) { const v = new Float64Array(count); t.share.forEach((s, k) => { for (let a = 0; a < 3; a++) v[3 * t.at[k] + a] += s * t.way[a]; }); columns.set(t, this.stiffness().solve(v)); }
-      // each push moves all the other places too
-      const own = active.map((t) => columns.get(t)!);
-      pushes = solved(active.map((t, i) => own.map((v, j) => give(t, v) + (i === j ? soft : 0))), active.map((t) => t.need));
-      u.fill(0);
-      own.forEach((v, j) => { const f = pushes[j]; for (let i = 0; i < count; i++) u[i] += f * v[i]; });
+      for (const t of active) if (!halves.has(t)) { const right = new Map<number, number>(); t.share.forEach((s, k) => { for (let a = 0; a < 3; a++) right.set(3 * t.at[k] + a, s * t.way[a]); }); halves.set(t, this.stiffness().half(right)); moved.set(t, new Map()); }
+      // each push moves all the other places too, and two halves tell how far
+      const by = (t: Touch, other: Touch): number => {
+        const known = moved.get(t)!.get(other);
+        if (known !== undefined) return known;
+        const a = halves.get(t)!, b = halves.get(other)!, from = Math.max(a.from, b.from), far = along(a.x, from, b.x, from, count - from);
+        moved.get(t)!.set(other, far); moved.get(other)!.set(t, far);
+        return far;
+      };
+      pushes = solved(active.map((t, i) => active.map((other, j) => by(t, other) + (i === j ? soft : 0))), active.map((t) => t.need));
+      const all = new Float64Array(count);
+      active.forEach((t, j) => { const { x, from } = halves.get(t)!, f = pushes[j]; for (let i = from; i < count; i++) all[i] += f * x[i]; });
+      u = this.stiffness().rest(all);
       const now = places.filter((t) => t.need > give(t, u));
       if (now.length === active.length && now.every((t, i) => t === active[i])) break;
       active = now;
