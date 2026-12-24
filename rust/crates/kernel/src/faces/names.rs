@@ -362,10 +362,6 @@ impl Solid {
     }
 
     /// The rows after an edit took a part of some faces away. Names on a part of these are `Unsure`
-    #[expect(
-        dead_code,
-        reason = "rounds and shells need it, which are not here yet"
-    )]
     pub(crate) fn rows_without(&self, lost: &Table<FaceNumber, bool>) -> Vec<NameRow> {
         let rows = self.rows_now();
         let hit: HashSet<GroupKey> = rows
