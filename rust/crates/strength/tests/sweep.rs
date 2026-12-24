@@ -2,8 +2,9 @@
 //!
 //! `cargo test --release -p bloodcad-strength --test sweep -- --ignored --nocapture` prints how
 //! often each answer comes, for `CASES` parts of each kind from `SEED` on, and fails on a part that
-//! holds more than its formula allows. The formulas leave out what a corner adds, so the true stress
-//! is never below them
+//! holds more than its formula allows, or that fails while its formula is below what the bars took on
+//! average. The formulas leave out what a corner adds, so the true stress is never below them, and they
+//! are what the balance of forces proves
 
 mod common;
 
@@ -30,6 +31,8 @@ struct Case {
     toward: V3,
     /// In newtons, for an even limit
     most: f64,
+    /// How much of the stress of the formula pulls layers apart that lie flat
+    flat: f64,
     print: Print,
 }
 
@@ -43,6 +46,7 @@ fn case(name: String, part: Solid, held: Vec<Place>, on: Place, toward: V3, most
         on,
         toward,
         most,
+        flat: 0.0,
         print: full(),
     }
 }
@@ -85,11 +89,61 @@ fn groove(d: &mut Dice) -> Case {
     )
 }
 
+/// How a groove ends
+#[derive(Clone, Copy)]
+enum Bottom {
+    Round,
+    Sharp,
+}
+
+/// An arm like that of [`groove`], with a groove that is as wide as its bottom is round, and the same
+/// with a sharp one
+fn rounded(d: &mut Dice, bottom: Bottom) -> Case {
+    let (long, wide, t) = (
+        d.between(18.0, 40.0),
+        d.between(4.0, 12.0),
+        d.between(2.5, 6.0),
+    );
+    let left = t * d.between(0.35, 0.75);
+    let left = left.max(0.85);
+    let r = 10f64.powf(d.between(-0.6, 0.6)).min(t - left);
+    let at = long * d.between(0.25, 0.6);
+    let above = |low: f64| boxed(v3(at - r, -1.0, low), v3(at + r, wide + 1.0, t + 1.0));
+    let tool = match bottom {
+        Bottom::Sharp => above(left),
+        Bottom::Round => {
+            let lie = Affine::turn_x(90.0).then(Affine::shift(v3(at, 0.0, left + r)));
+            let long = cylinder(r, 2.0 * wide + 4.0, RoundOptions::default()).unwrap();
+            let middle = long.bounds().high.z / 2.0 + long.bounds().low.z / 2.0;
+            let long = long.moved(Affine::shift(v3(0.0, 0.0, -middle))).unwrap();
+            above(left + r).union(&long.moved(lie).unwrap()).unwrap()
+        }
+    };
+    let of = |arm: f64, t: f64| LIMIT * wide * t * t / (6.0 * arm);
+    let up = if d.between(0.0, 1.0) > 0.3 { 1.0 } else { -1.0 };
+    let how = match bottom {
+        Bottom::Round => "round",
+        Bottom::Sharp => "sharp",
+    };
+    case(
+        format!(
+            "groove with a {how} bottom of {r:.2}, {left:.2} of {t:.2} left at {at:.1} of {long:.1}"
+        ),
+        boxed(v3(0.0, 0.0, 0.0), v3(long, wide, t))
+            .cut(&tool)
+            .unwrap(),
+        vec![face(0.0, wide / 2.0, t / 4.0)],
+        face(long, wide / 2.0, t / 4.0),
+        v3(0.0, 0.0, up),
+        of(long, t).min(of(long - at, left)),
+    )
+}
+
 /// An arm with a slit that is thinner than any cell, and so little left below it that the end of the
 /// slit decides
 fn slit(d: &mut Dice) -> Case {
     let (long, wide) = (d.between(12.0, 30.0), d.between(3.0, 10.0));
-    let gap = 10f64.powf(d.between(-2.0, -0.7));
+    let gap = 10f64.powf(d.between(-2.3, -0.7));
     let left = d.between(0.85, 2.5);
     let t = left + d.between(0.6, 2.0);
     let at = long * d.between(0.15, 0.5);
@@ -124,14 +178,19 @@ fn hairpin(d: &mut Dice) -> Case {
         v3(root, -1.0, t),
         v3(root + long + 1.0, wide + 1.0, t + gap),
     );
-    case(
-        format!("hairpin with {gap:.2} between arms of {t:.2}, {long:.1} long"),
-        part.cut(&slot).unwrap(),
-        vec![face(root + long / 2.0, wide / 2.0, 0.0)],
-        face(root + long, wide / 2.0, high - t / 2.0),
-        v3(0.0, 0.0, 1.0),
-        LIMIT * wide * t * t / (6.0 * long),
-    )
+    // the root pulls and bends its layers apart
+    let layers = 6.0 * (long + root / 2.0) / (wide * root * root) + 1.0 / (wide * root);
+    Case {
+        flat: layers * wide * t * t / (6.0 * long),
+        ..case(
+            format!("hairpin with {gap:.2} between arms of {t:.2}, {long:.1} long"),
+            part.cut(&slot).unwrap(),
+            vec![face(root + long / 2.0, wide / 2.0, 0.0)],
+            face(root + long, wide / 2.0, high - t / 2.0),
+            v3(0.0, 0.0, 1.0),
+            LIMIT * wide * t * t / (6.0 * long),
+        )
+    }
 }
 
 /// An arm with a rib below it. The end of the rib is farthest from the middle of the section
@@ -288,14 +347,17 @@ fn ell(d: &mut Dice) -> Case {
     let lying = boxed(v3(0.0, 0.0, 0.0), v3(long, wide, t));
     let upright = boxed(v3(long - t, 0.0, 0.0), v3(long, wide, high));
     let arm = high - t / 2.0;
-    case(
-        format!("corner of {t:.2} by {wide:.1}, {long:.1} long and {high:.1} high"),
-        lying.union(&upright).unwrap(),
-        vec![face(0.0, wide / 2.0, t / 2.0)],
-        face(long - t / 2.0, wide / 2.0, high),
-        v3(1.0, 0.0, 0.0),
-        LIMIT * wide * t / (6.0 * arm / t + 1.0),
-    )
+    Case {
+        flat: 6.0 * (high - t) / t / (6.0 * arm / t + 1.0),
+        ..case(
+            format!("corner of {t:.2} by {wide:.1}, {long:.1} long and {high:.1} high"),
+            lying.union(&upright).unwrap(),
+            vec![face(0.0, wide / 2.0, t / 2.0)],
+            face(long - t / 2.0, wide / 2.0, high),
+            v3(1.0, 0.0, 0.0),
+            LIMIT * wide * t / (6.0 * arm / t + 1.0),
+        )
+    }
 }
 
 /// A round tube that is held at one end and pulled to the side at the other
@@ -374,21 +436,22 @@ fn turned(c: Case, d: &mut Dice) -> Case {
         on: place(c.on),
         toward: way(c.toward),
         most: c.most,
+        flat: c.flat,
         print: Print { stacked, ..c.print },
     }
 }
 
-/// Layers that take less than the lines in them, and how the part lies in the printer. Gives the
-/// limit of the layers
-fn layered(c: &mut Case, d: &mut Dice) -> f64 {
+/// Layers that take less than the lines in them, and how the part lies in the printer. Gives the limit
+/// of the layers, and how many times more they use of it than the formula uses of that of the lines
+fn layered(c: &mut Case, d: &mut Dice) -> (f64, f64) {
     let layers = LIMIT * d.between(0.3, 0.8);
     let how = d.between(0.0, 4.0) as u32;
     if c.print.filled < 1.0 || how == 0 {
-        return LIMIT;
+        return (LIMIT, 1.0);
     }
     if how == 1 {
         c.name += &format!(", layers with {layers:.0} MPa");
-        return layers;
+        return (layers, f64::max(1.0, c.flat * LIMIT / layers));
     }
     // the stress of the formula pulls the layers apart
     c.most *= layers / LIMIT;
@@ -399,32 +462,49 @@ fn layered(c: &mut Case, d: &mut Dice) -> f64 {
         c.print.stacked = Stacked::Unknown;
         c.name += &format!(", layers with {layers:.0} MPa in no known way");
     }
-    layers
+    (layers, 1.0)
 }
+
+/// Shares of the load at which the formula reaches the careful end: well below it, below it, above it,
+/// and just below and above the average of the bars, which is at 1.5
+const BANDS: [(f64, f64); 5] = [
+    (0.25, 0.5),
+    (0.5, 0.95),
+    (1.02, 1.4),
+    (1.42, 1.49),
+    (1.51, 1.65),
+];
 
 /// Asks many cases of one kind, and says how the answers fell
 fn sweep(kind: &str, make: fn(&mut Dice) -> Case, seed: u64) {
     let read = |name: &str, plain: u32| {
         std::env::var(name).map_or(plain, |n| n.parse().expect("a whole number"))
     };
-    let count = read("CASES", 8);
+    let count = read("CASES", 6);
+    // one case alone, to look at it
+    let only = std::env::var("ONLY").map(|n| n.parse::<u32>().expect("a whole number"));
     let mut d = Dice(seed + 100 * u64::from(read("SEED", 0)));
     let mut wrong = 0;
-    let mut tally = [[0; 4]; 3];
+    let mut tally = [[0; 4]; BANDS.len()];
     let mut least = f64::INFINITY;
-    for n in 0..count {
+    let mut most: f64 = 0.0;
+    // some more around the average of the bars, where a part may fail
+    for n in 0..count + count.div_ceil(3) {
         let mut case = make(&mut d);
-        let layers = layered(&mut case, &mut d);
+        let (layers, times) = layered(&mut case, &mut d);
         if n % 2 == 1 {
             case = turned(case, &mut d);
         }
-        // well below the formula, below it, and above it
-        let band = (n as usize / 2) % 3;
-        let share = [
-            d.between(0.25, 0.5),
-            d.between(0.5, 0.95),
-            d.between(1.02, 1.4),
-        ][band];
+        let band = if n < count {
+            (n as usize / 2) % 3
+        } else {
+            3 + (n as usize / 2) % 2
+        };
+        let share = BANDS[band];
+        let share = d.between(share.0, share.1);
+        if only.as_ref().is_ok_and(|&only| only != n) {
+            continue;
+        }
         let load = Load {
             force: Positive::new(Force::newtons(share * case.most)).unwrap(),
             toward: Direction::new(case.toward).unwrap(),
@@ -453,31 +533,32 @@ fn sweep(kind: &str, make: fn(&mut Dice) -> Case, seed: u64) {
         .unwrap()
         .with_safety(Safety::new(1.0).unwrap())
         .answer();
+        let worst = share * times;
         let verdict = answer.verdict();
         tally[band][verdict as usize] += 1;
         // how much of the formula the high end of the range reaches
         let reaches = answer
             .weakest()
-            .map_or(f64::INFINITY, |w| w.uses.high() / share);
+            .map_or(f64::INFINITY, |w| w.uses.high() / worst);
         least = least.min(reaches);
-        let is_wrong = verdict == Verdict::Holds && share > 1.0;
+        let proves = answer.weakest().map_or(0.0, |w| w.uses.low() / worst);
+        most = most.max(proves);
+        let is_wrong =
+            verdict == Verdict::Holds && worst > 1.0 || verdict == Verdict::Fails && worst < 1.5;
         wrong += usize::from(is_wrong);
         // at once, so that a sweep that is stopped still tells something
         eprintln!(
-            "{}{share:.2} of {}, {:.1?}, high end {reaches:.2} of the formula: {}",
+            "{}{n}: {share:.2} of {}, {:.1?}, ends {proves:.2} and {reaches:.2} of the formula: {}",
             if is_wrong { "WRONG " } else { "" },
             case.name,
             begun.elapsed(),
             common::told(&answer)
         );
     }
-    eprintln!("{kind}: the high end is {least:.2} of the formula or more");
+    eprintln!("{kind}: ends at most {most:.2} and at least {least:.2} of the formula");
     eprintln!("{kind}: holds, fails, not clear, not supported");
-    for (band, tally) in ["0.25 to 0.5", "0.5 to 0.95", "1.02 to 1.4"]
-        .iter()
-        .zip(tally)
-    {
-        eprintln!("{kind} at {band} of the formula: {tally:?}");
+    for ((low, high), tally) in BANDS.iter().zip(tally) {
+        eprintln!("{kind} at {low} to {high} of the formula: {tally:?}");
     }
     assert_eq!(wrong, 0);
 }
@@ -486,6 +567,19 @@ fn sweep(kind: &str, make: fn(&mut Dice) -> Case, seed: u64) {
 #[ignore = "takes minutes"]
 fn grooves() {
     sweep("grooves", groove, 1);
+}
+
+#[test]
+#[ignore = "takes minutes"]
+fn roundings() {
+    sweep("roundings", |d| rounded(d, Bottom::Round), 13);
+}
+
+/// The same parts and loads as in [`roundings`], with sharp grooves
+#[test]
+#[ignore = "takes minutes"]
+fn sharp_twins() {
+    sweep("sharp twins", |d| rounded(d, Bottom::Sharp), 13);
 }
 
 #[test]

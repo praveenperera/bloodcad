@@ -132,9 +132,14 @@ Only the safety has a default. It is 2, and every answer shows it.
 
 Tetrahedra lie behind the part in a turned lattice and are cut exactly at its surface, so no mesh has to follow it. The two sides of a slit move on their own. Held places are held at every spot.
 
-The stress of a place is the pull and the bending along a line straight into the material, up to 4 mm long. Across a web that is what beam formulas give, and a sharp corner does not make it endless.
+The stress of a place has two ends, by two rules:
 
-The cells get finer until the answer is clear. A `holds` needs a second lattice, turned another way, that says the same.
+- **The low end** is the most that the balance of forces asks of any cut that parts the material in two: an even pull and an even bending, as in the formulas for bars and arms. These formulas are made for bars. In a section of an odd shape they would ask far too much of a thin tip, so only the least that the balance proves counts there. Cuts are tried all along the part and through its worst places. One through a held place does not count, as it may meet a peak alone. A push, shear between layers and the lines of a wall do not count either, as no bars were tested like that. Only this end can end in `fails`, so no peak at a hole, a corner or a held face does
+- **The high end** is the pull and the bending along a line straight into the material, up to 4 mm long, and with it the stress at the surface of an inner rounding. Beside a sharp inner edge, the stress 0.25 mm away counts, as bars with notches tell, and so it does at the rim of a held place, which never moves. A rounding never counts for more than a sharp edge at its place would
+
+Nobody has published bars whose notch opens the layers. Where a load pulls layers apart, a sharp inner edge therefore counts with ten times the stress beside it, and the answer names the place. A rounding there helps, or another way to lay the part.
+
+The cells get finer until the answer is clear. A `holds` needs a second lattice, turned another way, that says the same. Three checks can only take an answer away: no range may end below what the forces ask of any cut through the part, the cells have to tell nearly all of it, and no held place may move.
 
 ### Why this method
 
@@ -167,4 +172,5 @@ CHOLMOD and UMFPACK were not measured, as their fast parts are under the GPL.
 - A part that turns by more than 14 degrees under its load, or that may jump aside like a thin rod
 - Walls thinner than two printed lines
 - Parts in pieces or with several bodies, wear, shocks, loads that come and go many times, light and chemicals
+- Layers that hardly hold together. The rule for sharp edges across layers is safe down to a bond of about 0.004 kJ/m², more than ten times less than the weakest that anybody published a number for. Some prints were too weak to be measured at all
 - What the slicer does in fact: seams, gaps, supports, or a print that is worse than the bars were

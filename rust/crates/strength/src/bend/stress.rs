@@ -6,6 +6,9 @@
 //! the stress of the place. Across a web that is all that it carries, by the balance of forces,
 //! however sharp a corner is. In thicker material the line ends after a length that broken bars
 //! tell (theory of critical distances)
+//!
+//! At an inner rounding or corner the surface takes more than that, by [`Rise`]. That only widens the
+//! range upward, as the balance of forces does not ask for it
 
 use std::collections::HashMap;
 
@@ -13,10 +16,13 @@ use bloodcad_kernel::{V3, v3};
 
 use crate::bend::cut::{Bits, CUT};
 use crate::bend::filling::Shell;
-use crate::bend::lattice::Lattice;
+use crate::bend::lattice::{Frame, Lattice};
+use crate::bend::rise::{Reach, Rise, rises};
 use crate::bend::skin::Skin;
 use crate::bend::space::place;
+use crate::bend::stage::size_of;
 use crate::bend::stiff::{Elastic, Stress};
+use crate::bend::touch::Patch;
 
 /// The longest line that stress is taken along, in mm
 ///
@@ -26,7 +32,7 @@ use crate::bend::stiff::{Elastic, Stress};
 pub(crate) const LONGEST: f64 = 4.0;
 
 /// Shorter lines cut off a corner, and carry nothing of their own
-const SHORTEST: f64 = 0.4;
+pub(crate) const SHORTEST: f64 = 0.4;
 
 /// The line is as thick as this share of its length on each side
 const THICK: f64 = 0.1;
@@ -88,6 +94,8 @@ pub(crate) fn between_any(s: Stress) -> f64 {
 /// The surface of a part in boxes, to find what a short line meets
 pub(crate) struct Near<'a> {
     pub(crate) skin: &'a Skin,
+    /// What the surface is like along each side of each triangle
+    rises: Vec<[Rise; 3]>,
     boxes: HashMap<[i32; 3], Vec<u32>>,
 }
 
@@ -102,7 +110,11 @@ impl<'a> Near<'a> {
                 boxes.entry(at).or_default().push(t);
             });
         }
-        Self { skin, boxes }
+        Self {
+            skin,
+            rises: rises(skin),
+            boxes,
+        }
     }
 
     /// Whether any triangle may lie in a cube of twice this width around a place
@@ -191,6 +203,8 @@ pub(crate) struct Field<'a> {
     pub(crate) lattice: &'a Lattice,
     pub(crate) bits: &'a Bits,
     pub(crate) near: &'a Near<'a>,
+    /// What does not move
+    pub(crate) held: &'a [Patch],
     /// Where the part is full, if it has hollows
     pub(crate) shell: Option<Shell>,
     /// At the corners of the cell of each bit
@@ -212,6 +226,8 @@ pub(crate) struct Spot {
     /// The other end of the line counts, where it leaves the material. Across from the end of a slit no
     /// place of the surface has a line through exactly what the slit leaves
     pub(crate) is_far: bool,
+    /// How much more than its line tells the surface may take there
+    pub(crate) rise: Rise,
 }
 
 /// The pull and the bending behind a place
@@ -221,10 +237,21 @@ pub(crate) struct Evened {
     pub(crate) stress: Stress,
     /// How long the line was
     pub(crate) long: f64,
+    /// It ended where it left the material
+    pub(crate) is_through: bool,
     /// The weights squared, summed up over the volume
     squares: f64,
     /// Bits, places as shares of the corners of their cells, and how much the stress there counts
     pub(crate) weights: Vec<(u32, [f64; 4], f64)>,
+}
+
+impl Evened {
+    pub(crate) fn reach(&self) -> Reach {
+        Reach {
+            long: self.long,
+            is_through: self.is_through,
+        }
+    }
 }
 
 /// Steps along a line. They lie closer together near its start, so that they sum up the stress at
@@ -232,17 +259,24 @@ pub(crate) struct Evened {
 const STEPS: u8 = 12;
 
 impl Field<'_> {
-    /// The pull and the bending along the line of a place, or nothing where it is too short
-    pub(crate) fn evened(&self, spot: &Spot) -> Option<Evened> {
+    /// How wide the cell of a place is
+    pub(crate) fn size_at(&self, spot: &Spot) -> f64 {
+        let cell = self.bits.all[spot.bit as usize].cell as usize;
+        size_of(Frame::new(self.lattice.places(&self.lattice.cells[cell])).volume)
+    }
+
+    /// The pull and the bending along the line of a place up to this length, or nothing where it is too
+    /// short
+    pub(crate) fn evened(&self, spot: &Spot, most: f64) -> Option<Evened> {
         let (from, way, long) = match spot.way {
             Some(way) => {
                 // a hair off the surface, so that it is not met at the start
                 let from = spot.at + way * 1e-6;
-                (from, way, self.near.depth(from, way, LONGEST))
+                (from, way, self.near.depth(from, way, most))
             }
             None => {
                 let ways = [v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, 0.0, 1.0)];
-                let half = LONGEST / 2.0;
+                let half = most / 2.0;
                 let lines = ways.map(|way| {
                     let back = self.near.depth(spot.at, -way, half);
                     let on = self.near.depth(spot.at, way, half);
@@ -252,13 +286,14 @@ impl Field<'_> {
                 lines[1..].iter().fold(lines[0], |a, &b| shorter(a, b))
             }
         };
+        let bare = long;
         let long = match self.shell {
             Some(shell) if spot.way.is_some() => shell.full_along(self.near, from, way, long),
             Some(shell) if !shell.is_full(self.near, spot.at) => return None,
             _ => long,
         };
         // a line that ends within the material has no other end
-        if spot.is_far && (long >= LONGEST || self.near.depth(from, way, LONGEST) > long) {
+        if spot.is_far && (long >= most || self.near.depth(from, way, most) > long) {
             return None;
         }
         if long < SHORTEST {
@@ -273,12 +308,29 @@ impl Field<'_> {
         let b = way.cross(a);
         let thick = THICK * long;
         // beside an edge of the part the line moves in, so that all of it lies in the material
+        let ring: [V3; 6] = std::array::from_fn(|k| {
+            let (sin, cos) = (k as f64 * std::f64::consts::FRAC_PI_3).sin_cos();
+            a * cos + b * sin
+        });
         let mut from = from + way * (0.01 * long);
-        for side in [a, -a, b, -b] {
-            // from a little way back, as a start on the surface itself meets nothing
-            let room = self.near.depth(from - side * thick, side, 2.0 * thick) - thick;
-            if room < thick {
-                from = from - side * (thick - room);
+        for _ in 0..4 {
+            let before = from;
+            for side in ring {
+                // from a little way back, as a start on the surface itself meets nothing
+                let back = from - side * thick;
+                let Some((_, t)) = self.near.first_beyond(back, side, 2.0 * thick) else {
+                    continue;
+                };
+                // straight away from that wall, or how the lattice lies would tell where the line ends up
+                let out = self.near.skin.normal(t).unit();
+                let flat = out - way * out.dot(way);
+                let room = (self.near.skin.places(t)[0] - from).dot(out) / flat.len();
+                if flat.len() > 0.3 && room < thick {
+                    from = from - flat.unit() * (thick - room);
+                }
+            }
+            if from.distance_to(before) < 1e-6 * thick {
+                break;
             }
         }
         let from = from - way * (0.01 * long);
@@ -294,8 +346,7 @@ impl Field<'_> {
                 let (out, much) = if k == 0 {
                     (V3::default(), 0.25)
                 } else {
-                    let (sin, cos) = (f64::from(k) * std::f64::consts::FRAC_PI_3).sin_cos();
-                    (a * cos + b * sin, 0.125)
+                    (ring[k - 1], 0.125)
                 };
                 let off = 0.8 * thick;
                 // what lies beyond a slit beside the line is no part of it
@@ -341,6 +392,7 @@ impl Field<'_> {
             },
             stress: Stress::default(),
             long,
+            is_through: spot.way.is_some() && long < most && long == bare,
             squares: 0.0,
             weights: Vec::with_capacity(found.len()),
         };
@@ -377,29 +429,50 @@ impl Field<'_> {
             let cell = self.bits.all[piece.bit as usize].cell as usize;
             let corners = self.lattice.places(&self.lattice.cells[cell]);
             let normal = skin.normal(piece.triangle).unit();
-            let mut add = |shares: [f64; 4], way: V3, is_far: bool| {
+            let rise_of = |side: u8| match side {
+                CUT => Rise::None,
+                side => self.near.rises[piece.triangle as usize][usize::from(side)],
+            };
+            let is_held = |side: u8, at: V3| {
+                let beside = match side {
+                    CUT => None,
+                    side => Some(skin.beside[piece.triangle as usize][usize::from(side)]),
+                };
+                let mut both = std::iter::once(piece.triangle).chain(beside);
+                both.any(|t| self.held.iter().any(|h| h.meets(t, at, at)))
+            };
+            let mut add = |shares: [f64; 4], way: V3, is_far: bool, rise: Rise| {
                 out.push(Spot {
                     bit: piece.bit,
                     shares,
                     at: place(&corners, shares),
                     way: Some(way),
                     is_far,
+                    rise,
                 });
             };
             for (n, (&shares, &side)) in piece.outline.iter().zip(&piece.sides).enumerate() {
-                add(shares, -normal, false);
+                let count = piece.sides.len();
+                let before = piece.sides[(n + count - 1) % count];
+                let mut rise = rise_of(side).or(rise_of(before));
+                let at = place(&corners, shares);
+                if is_held(side, at) || is_held(before, at) {
+                    rise = rise.or(Rise::Held);
+                }
+                add(shares, -normal, false, rise);
                 if side == CUT {
                     continue;
                 }
                 if let Some(way) = into_corner(skin, piece.triangle, side) {
                     let next = piece.outline[(n + 1) % piece.outline.len()];
                     let middle = std::array::from_fn(|k| (shares[k] + next[k]) / 2.0);
-                    add(shares, way, false);
-                    add(middle, way, false);
-                    for is_far in [false, true] {
-                        add(middle, -normal, is_far);
-                    }
-                    add(shares, -normal, true);
+                    let rise = rise_of(side);
+                    add(shares, way, false, rise);
+                    add(middle, way, false, rise);
+                    add(middle, -normal, false, rise);
+                    // across from it the surface is what it is there
+                    add(middle, -normal, true, Rise::None);
+                    add(shares, -normal, true, Rise::None);
                 }
             }
         }
@@ -414,6 +487,7 @@ impl Field<'_> {
                         at: corners[k],
                         way: None,
                         is_far: false,
+                        rise: Rise::None,
                     });
                 }
             }

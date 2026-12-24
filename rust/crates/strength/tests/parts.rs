@@ -4,13 +4,14 @@ mod common;
 
 use std::sync::Arc;
 
-use bloodcad_kernel::{Direction, Solid, v3};
+use bloodcad_kernel::{Affine, Direction, RoundOptions, Solid, cylinder, v3};
 use bloodcad_strength::{
-    Answer, Ask, Beyond, Gap, Lasts, Load, Place, Print, Profile, Question, Safety, Service,
-    Stacked, Supports, Temperature, Verdict, Weakness,
+    Answer, Ask, Assumption, Beyond, Gap, Known, Lasts, LineWay, Load, Place, Print, Profile,
+    Property, Pulled, Question, Safety, Service, Stacked, Supports, Temperature, Values, Verdict,
+    Weakness,
 };
-use bloodcad_units::{Force, Length, Positive};
-use common::{STIFF, around, boxed, face, full, loaded, plastic, told};
+use bloodcad_units::{Force, Length, Positive, Pressure};
+use common::{STIFF, around, boxed, face, full, loaded, measured, plastic, stiff_plastic, told};
 
 const UP: Direction = Direction::Z;
 
@@ -50,7 +51,9 @@ fn beyond(a: &Answer) -> Vec<Beyond> {
 }
 
 /// An earlier solver held these faces only on average and said that the plate takes 100 N. The rib
-/// with a strip of plate as wide as 10 mm, taken as a beam between two walls, takes 113 N
+/// with a strip of plate as wide as 10 mm, taken as a beam between two walls, takes 113 N. The whole
+/// plate as such a beam takes up to 270 N. A rib on a plate is no bar, so only what the balance of forces
+/// proves makes it fail
 #[test]
 fn a_plate_with_a_rib_between_two_walls() {
     let of = |newtons| {
@@ -64,9 +67,11 @@ fn a_plate_with_a_rib_between_two_walls() {
     };
     let little = of(40.0);
     assert_eq!(little.verdict(), Verdict::Holds, "{}", told(&little));
-    let much = of(220.0);
+    let more = of(130.0);
+    assert_eq!(more.verdict(), Verdict::NotClear, "{}", told(&more));
+    let much = of(900.0);
     assert_eq!(much.verdict(), Verdict::Fails, "{}", told(&much));
-    // the end of the rib at a wall
+    // the edge of the rib
     assert!(much.weakest().unwrap().at.z < 1.0, "{}", told(&much));
 }
 
@@ -145,7 +150,8 @@ fn a_ring_is_opened_with_nothing_to_hold_it() {
     );
 }
 
-/// With a filling of 15%, an arm takes what its walls and lids do as a box, and no more
+/// With a filling of 15%, an arm holds what its walls and lids do as a box, and no more. The balance of
+/// forces does not tell how much the filling takes, so it does not prove that this breaks the arm
 #[test]
 fn a_filling_carries_nothing() {
     let (long, wide, t) = (30.0, 10.0, 8.0);
@@ -162,8 +168,10 @@ fn a_filling_carries_nothing() {
     let little = of(0.3 * most, 0.15);
     assert_eq!(little.verdict(), Verdict::Holds, "{}", told(&little));
     // a full one takes 1.6 times as much, so it does not break at this
-    let much = of(1.25 * most, 0.15);
-    assert_eq!(much.verdict(), Verdict::Fails, "{}", told(&much));
+    let more = of(1.25 * most, 0.15);
+    assert_eq!(more.verdict(), Verdict::NotClear, "{}", told(&more));
+    let stress = more.weakest().unwrap().stress;
+    assert!(stress.high() > 1.25 * LIMIT && stress.low() < 1.25 * LIMIT);
     let full = of(0.4 * most, 1.0);
     assert_eq!(full.verdict(), Verdict::Holds, "{}", told(&full));
     let [hollow, full] = [&little, &full].map(|a| a.takes().unwrap().in_newtons());
@@ -171,7 +179,8 @@ fn a_filling_carries_nothing() {
 }
 
 /// A pull across the layers counts with the limit of layers, and so does one that pulls the lines of
-/// a wall apart at the end of a part
+/// a wall apart at the end of a part. Nobody measured how lines hold on to each other, so weak layers
+/// tell that such a part may break and not that it does
 #[test]
 fn the_way_that_a_part_prints_counts() {
     let part = boxed(v3(0.0, 0.0, 0.0), v3(6.0, 6.0, 30.0));
@@ -180,16 +189,16 @@ fn the_way_that_a_part_prints_counts() {
             stacked: Stacked::Along(along),
             ..full()
         };
-        let ask = pulled(12.0 * 36.0, UP, face(3.0, 3.0, 30.0));
+        let ask = pulled(15.0 * 36.0, UP, face(3.0, 3.0, 30.0));
         let hold = held(face(3.0, 3.0, 0.0));
         asked(&part, ask, hold, print, &plastic(LIMIT, layers))
     };
-    for (along, what) in [
-        (Direction::X, Weakness::Walls),
-        (Direction::Z, Weakness::Layers),
+    for (along, what, is) in [
+        (Direction::X, Weakness::Walls, Verdict::NotClear),
+        (Direction::Z, Weakness::Layers, Verdict::Fails),
     ] {
         let weak = of(along, 8.0);
-        assert_eq!(weak.verdict(), Verdict::Fails, "{}", told(&weak));
+        assert_eq!(weak.verdict(), is, "{}", told(&weak));
         assert_eq!(weak.weakest().unwrap().what, what, "{}", told(&weak));
         let good = of(along, LIMIT);
         assert_eq!(good.verdict(), Verdict::Holds, "{}", told(&good));
@@ -299,4 +308,127 @@ fn two_crossed_bars_share_a_load() {
         least < low && high < 1.05 * most,
         "{low} to {high}, {least} to {most}"
     );
+}
+
+fn standing() -> Print {
+    Print {
+        stacked: Stacked::Along(Direction::X),
+        ..full()
+    }
+}
+
+/// Peaks beside a held face once put the low end above what the forces ask, so that parts failed below
+/// what their bars took on average
+#[test]
+fn a_part_fails_only_by_what_the_forces_prove() {
+    let arm = boxed(v3(0.0, 0.0, 0.0), v3(30.0, 10.0, 4.0));
+    let bar = boxed(v3(0.0, 0.0, 0.0), v3(60.0, 10.0, 8.0));
+    // 6 F l / (w t^2) is 1.125 MPa for each newton, and F / (w t) is 1/80
+    for (part, ends, toward, each) in [
+        (&arm, (0.0, 30.0, 2.0), UP, 1.125),
+        (&bar, (0.0, 60.0, 4.0), Direction::X, 1.0 / 80.0),
+    ] {
+        let of = |mpa: f64| {
+            let (from, to, z) = ends;
+            let ask = pulled(mpa / each, toward, face(to, 5.0, z));
+            let p = plastic(10.0, 10.0);
+            asked(part, ask, held(face(from, 5.0, z)), standing(), &p)
+        };
+        // the bars took 15 on average
+        for mpa in [9.0, 14.0] {
+            let below = of(mpa);
+            assert_ne!(below.verdict(), Verdict::Fails, "{}", told(&below));
+            let low = below.weakest().unwrap().stress.low();
+            assert!(low <= mpa && low > 0.9 * mpa, "{}", told(&below));
+        }
+        let above = of(16.5);
+        assert_eq!(above.verdict(), Verdict::Fails, "{}", told(&above));
+    }
+}
+
+/// An arm of 40 by 8 by 5 with a groove across it that leaves 2 mm. Its bottom is round with 1 mm, or
+/// sharp
+fn grooved(is_round: bool) -> Solid {
+    let part = boxed(v3(0.0, 0.0, 0.0), v3(40.0, 8.0, 5.0));
+    let above = |low: f64| boxed(v3(17.0, -1.0, low), v3(19.0, 9.0, 6.0));
+    if !is_round {
+        return part.cut(&above(2.0)).unwrap();
+    }
+    let pin = cylinder(1.0, 10.0, RoundOptions::default()).unwrap();
+    let middle = 0.5 * (pin.bounds().low.z + pin.bounds().high.z);
+    let lie = Affine::shift(v3(0.0, 0.0, -middle))
+        .then(Affine::turn_x(90.0))
+        .then(Affine::shift(v3(18.0, 4.0, 3.0)));
+    let tool = above(3.0).union(&pin.moved(lie).unwrap()).unwrap();
+    part.cut(&tool).unwrap()
+}
+
+/// What is left under the groove takes 45.4 MPa by the formula, and the rounding makes 72.8 of it at its
+/// surface. An earlier version gave 46.6 to 53.3 and a wrong `Holds`
+#[test]
+fn a_rounding_counts_with_its_surface() {
+    let of = |is_round, print, mpa| {
+        let ask = pulled(11.0, UP.reversed(), face(40.0, 4.0, 2.5));
+        // stiff enough that the arm does not bend too far
+        let p = stiff_plastic(mpa, mpa, 4.0 * STIFF);
+        asked(
+            &grooved(is_round),
+            ask,
+            held(face(0.0, 4.0, 2.5)),
+            print,
+            &p,
+        )
+    };
+    let high = |a: &Answer| a.weakest().unwrap().stress.high();
+    let round = of(true, standing(), 54.6);
+    assert_eq!(round.verdict(), Verdict::NotClear);
+    assert!(high(&round) >= 72.8, "{}", told(&round));
+    // without the rounding it is never milder, and the answer names the edge and what helps
+    let sharp = of(false, standing(), 54.6);
+    assert_eq!(sharp.verdict(), Verdict::NotClear);
+    assert!(high(&sharp) > high(&round));
+    let is_told = |a: &Answer| {
+        let edge =
+            |a: &Assumption| matches!(a, Assumption::EdgeAcrossNotMeasured { at } if at.z > 1.9);
+        a.assumptions().iter().any(edge)
+    };
+    assert!(is_told(&sharp) && !is_told(&round));
+    let little = of(true, standing(), 130.0);
+    assert_eq!(little.verdict(), Verdict::Holds, "{}", told(&little));
+    // in the layers a rounding counts for no more than the sharp edge
+    let [round, sharp] = [true, false].map(|is_round| of(is_round, full(), 54.6));
+    assert!(high(&round) < 1.05 * high(&sharp), "{}", told(&round));
+}
+
+/// Bars with all lines along the pull say nothing about a part with crossed lines but what it takes at
+/// most. Beside them, weak layers cap what the part is known to take. They never tell that it breaks
+/// where nothing pulls the layers apart
+#[test]
+fn weak_layers_do_not_break_a_part_that_is_pulled_along_them() {
+    let bars = |average: f64, weakest: f64| Values::Average {
+        of: Positive::new(Pressure::mpa(average)).unwrap(),
+        spread: Known::NotSaid,
+        weakest: Known::Is(Positive::new(Pressure::mpa(weakest)).unwrap()),
+    };
+    let along = || Pulled::InLayers(Known::Is(LineWay::Along));
+    let kind = plastic(1.0, 1.0).kind().clone();
+    let all = vec![
+        measured(Property::Strength(along(), bars(110.0, 100.0))),
+        measured(Property::Strength(Pulled::AcrossLayers, bars(8.0, 6.0))),
+        measured(Property::Stiffness(along(), bars(3000.0, 2900.0))),
+        measured(Property::Stiffness(
+            Pulled::InLayers(Known::Is(LineWay::Crossed)),
+            bars(2800.0, 2700.0),
+        )),
+    ];
+    let p = Arc::new(Profile::new("test", kind, all).unwrap());
+    let (long, wide, t) = (60.0, 10.0, 4.0);
+    let part = boxed(v3(0.0, 0.0, 0.0), v3(long, wide, t));
+    let end = |x| face(x, wide / 2.0, t / 2.0);
+    // safety 2 included, up to half of what the bars took with their lines along the pull
+    for mpa in [4.0, 10.0, 20.0, 50.0] {
+        let ask = pulled(mpa * wide * t, Direction::X, end(long));
+        let answer = asked(&part, ask, held(end(0.0)), full(), &p);
+        assert_eq!(answer.verdict(), Verdict::NotClear, "{}", told(&answer));
+    }
 }

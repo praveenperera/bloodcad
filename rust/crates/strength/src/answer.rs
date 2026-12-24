@@ -6,6 +6,7 @@ use std::sync::Arc;
 use bloodcad_kernel::V3;
 use bloodcad_units::{Force, Length};
 
+use crate::bend::EVENS;
 use crate::decide::{Findings, Range, Safety, Verdict, decide};
 use crate::evidence::{Known, LineWay, PrintSettings, Source, Temperature, Treated, Water};
 use crate::gap::{Gap, UnfitData, way};
@@ -125,6 +126,15 @@ pub enum Assumption {
     Water(Water),
     /// What is done to the part after the print
     Treated(String),
+    /// Beside a sharp inner edge, the stress at this distance from it counts, as bars with notches in their
+    /// layers tell
+    EvensOutOver(Length),
+    /// A sharp inner edge at this place pulls layers apart the most. Nobody has published how layers bear
+    /// that, so ten times the stress beside it counts
+    EdgeAcrossNotMeasured {
+        /// The place, in the coordinates of the solid, in mm
+        at: V3,
+    },
     /// The plastic is as stiff across the layers as along them, and springs back
     Elastic,
     /// It is printed as well as the bars that were tested, and does not get much colder
@@ -233,6 +243,15 @@ impl fmt::Display for Assumption {
             Self::Water(Water::Dry) => f.write_str("the part stays dry"),
             Self::Water(Water::Damp) => f.write_str("the part takes water"),
             Self::Treated(how) => write!(f, "after the print, the part gets: {how}"),
+            Self::EvensOutOver(far) => write!(
+                f,
+                "beside a sharp inner edge, the stress {far} away from it counts, as in broken bars with notches in their layers"
+            ),
+            Self::EdgeAcrossNotMeasured { at } => write!(
+                f,
+                "the sharp inner edge at ({:.1}, {:.1}, {:.1}) pulls layers apart, and nobody has measured how layers bear that, so ten times the stress beside it counts. A rounding there helps, or to print the part so that the load does not pull its layers apart",
+                at.x, at.y, at.z
+            ),
             Self::Elastic => f.write_str(
                 "the plastic springs back, and is as stiff across the layers as along them",
             ),
@@ -293,6 +312,8 @@ pub(crate) struct Numbers {
     pub(crate) limits: Vec<Limit>,
     pub(crate) stiffness: Option<Stiffness>,
     pub(crate) gaps: Vec<Gap>,
+    /// Where a sharp inner edge pulls layers apart the most, if that is what they bear worst
+    pub(crate) edge_across: Option<V3>,
 }
 
 impl Numbers {
@@ -362,7 +383,10 @@ impl Answer {
                 filled: print.filled,
             });
         }
+        let edge = numbers.edge_across;
+        assumptions.extend(edge.map(|at| Assumption::EdgeAcrossNotMeasured { at }));
         assumptions.extend([
+            Assumption::EvensOutOver(Length::mm(EVENS)),
             Assumption::Elastic,
             Assumption::PrintedLikeTheBars,
             Assumption::NothingBroken,

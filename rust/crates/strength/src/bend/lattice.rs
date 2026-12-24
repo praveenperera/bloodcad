@@ -86,7 +86,7 @@ pub(crate) fn crossing(s: &Skin, t: u32, a: V3, b: V3) -> Option<f64> {
         much == (p < q)
     };
     let first = side(0);
-    (first == side(1) && first == side(2)).then(|| from / (from - to))
+    (first == side(1) && first == side(2)).then_some(from / (from - to))
 }
 
 impl Lattice {

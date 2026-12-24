@@ -163,6 +163,19 @@ pub enum Finding {
 }
 
 impl Finding {
+    /// What two of them say together about one limit. What breaks by one breaks, and nothing holds by
+    /// one alone
+    pub(crate) fn and(self, other: Self) -> Self {
+        let bad = |f: Self| match f {
+            Self::Stands(Standing::Below) => 0,
+            Self::Stands(Standing::Crosses) => 1,
+            Self::NoRange => 2,
+            Self::NoLimit => 3,
+            Self::Stands(Standing::Above) => 4,
+        };
+        if bad(self) < bad(other) { other } else { self }
+    }
+
     /// The same where a limit may tell what breaks and must not tell what holds
     pub(crate) fn at_best_not_clear(self) -> Self {
         match self {

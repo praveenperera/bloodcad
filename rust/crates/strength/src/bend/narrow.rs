@@ -1,15 +1,18 @@
 //! Finer cells where they matter, until the answer is clear
 
-use bloodcad_kernel::V3;
+use bloodcad_kernel::{V3, v3};
 
 use crate::answer::Weakness;
 use crate::bend::aside::stiffness_to_stay;
+use crate::bend::balance::{Force, least_stress};
 use crate::bend::cut::Bits;
 use crate::bend::inner::ask_at_inner_corners;
 use crate::bend::lattice::Lattice;
+use crate::bend::space::place;
 use crate::bend::stage::{Setup, Stage, Trouble};
 use crate::bend::stress::Near;
-use crate::bend::worst::{Asks, judge};
+use crate::bend::touch::{Dot, Patch};
+use crate::bend::worst::{Asks, Worst, judge};
 use crate::decide::Range;
 
 /// The first cells are cubes this wide at most, as a share of the longest side
@@ -21,6 +24,14 @@ const SMOOTH: f64 = 1.05;
 
 /// Lattices without a clear answer
 const LEVELS: usize = 14;
+
+/// A held place that moves by more than this share of the farthest movement is not held. In parts that
+/// were computed right it was less than a tenth of that
+const HELD: f64 = 0.003;
+
+/// The worst line has to tell this share of what the balance of forces asks. It would tell all of it if the
+/// stress in a cut were as even as in a long bar
+const TOLD: f64 = 0.9;
 
 /// Cells with this share of all that finer ones would help are halved in each round
 const HELPED: f64 = 0.6;
@@ -35,20 +46,26 @@ pub(crate) struct Effort {
 /// How much something is asked at its worst place
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Peak {
-    /// What the worst place is asked as computed, in MPa
+    /// What the worst line is asked as computed, in MPa
     much: f64,
     /// In MPa, for the loads as they are
     pub(crate) range: Range,
     /// In the coordinates of the solid
     pub(crate) at: V3,
+    /// Where the balance of forces asks the most
+    pub(crate) carries: V3,
     pub(crate) what: Weakness,
+    /// Whether it is on a sharp inner edge
+    pub(crate) is_edge: bool,
 }
 
 /// How a part bends under its loads. Movements are those for a stiffness of 1 MPa
 #[derive(Clone, Debug)]
 pub(crate) struct Bent {
-    /// For each measure, the plastic itself first
+    /// For each measure, in the same order
     pub(crate) peaks: Vec<Peak>,
+    /// The cells tell as much stress as the balance of forces asks. They do not if they glue a slit
+    is_told: bool,
     /// How far any place of the surface moves, in mm
     pub(crate) moves: Range,
     /// How far the loads move their own places, on average and along themselves, in N mm
@@ -68,13 +85,16 @@ impl Bent {
             } else {
                 b
             };
+            let lower = if a.range.low() <= b.range.low() { a } else { b };
             Peak {
                 range: a.range.hull(b.range),
+                carries: lower.carries,
                 ..*higher
             }
         };
         Self {
             peaks: self.peaks.iter().zip(&other.peaks).map(peak).collect(),
+            is_told: self.is_told && other.is_told,
             moves: self.moves.hull(other.moves),
             work: self.work.hull(other.work),
             turns: self.turns.hull(other.turns),
@@ -85,11 +105,12 @@ impl Bent {
 
 impl Bent {
     /// Widened by how much the worst places changed since the lattice before
-    fn after(self, before: &Self) -> Option<Self> {
+    fn after(&self, before: &Self) -> Option<Self> {
         let both = self.peaks.iter().zip(&before.peaks);
         let peaks = both.map(|(p, before)| {
             let change = (p.much - before.much).abs();
-            let low = p.range.low().min(p.much - change).max(0.0);
+            // the balance of forces hangs on the cells only by what pushes at the holds
+            let low = p.range.low().min(before.range.low());
             let high = p.range.high().max(p.much + change);
             Some(Peak {
                 range: Range::new(low, high)?,
@@ -97,22 +118,29 @@ impl Bent {
             })
         });
         let peaks = peaks.collect::<Option<_>>()?;
-        Some(Self { peaks, ..self })
+        Some(Self {
+            peaks,
+            ..self.clone()
+        })
     }
 }
 
 /// What a lattice says, if that is a range
 fn bent(stage: &Stage, near: &Near, setup: &Setup, measures: &[Asks]) -> Option<(Bent, Vec<f64>)> {
     let judged = judge(stage, near, setup, measures);
-    let peaks = judged.worst.iter().map(|&(top, most)| {
+    // what the part lacks in energy hides in what pushes at the holds, twice as below for the movements
+    let least = |w: &Worst| w.least.much * (1.0 - 2.0 * judged.lacks).max(0.0);
+    let peaks = judged.worst.iter().map(|w| {
         // what the whole part lacks shifts all of its places, and the jumps near one do not tell
-        let low = (top.much - top.off) * (1.0 - judged.lacks);
-        let high = most * (1.0 + judged.lacks) * SMOOTH;
+        let high = w.most * (1.0 + judged.lacks) * SMOOTH;
+        let low = least(w).min(high);
         Some(Peak {
-            much: top.much,
+            much: w.line.much,
             range: Range::new(low.max(0.0), high)?,
-            at: setup.skin.turn.back(top.at),
-            what: top.what,
+            at: setup.skin.turn.back(w.peak.at),
+            what: w.peak.what,
+            is_edge: w.is_edge,
+            carries: setup.skin.turn.back(w.least.at),
         })
     });
     let peaks = peaks.collect::<Option<Vec<Peak>>>()?;
@@ -124,15 +152,48 @@ fn bent(stage: &Stage, near: &Near, setup: &Setup, measures: &[Asks]) -> Option<
     }
     let (far, work) = (stage.farthest(), stage.work(&stage.moves));
     let turns = stage.most_turn();
-    let most = peaks[0].range.high();
+    // the rise at a corner is in a piece that is too small to jump aside
+    let line = judged.worst[0].line;
+    let most = (line.much + line.off) * (1.0 + judged.lacks) * SMOOTH;
     let bent = Bent {
         peaks,
+        is_told: most >= TOLD * least(&judged.worst[0]),
         moves: Range::new(far, far * slack)?,
         work: Range::new(work, work * slack)?,
         turns: Range::new(turns, turns * slack)?,
         stays_at: stiffness_to_stay(stage, setup.elastic, most),
     };
     Some((bent, judged.helps))
+}
+
+/// The least that the balance of forces asks of the part
+fn least_of(setup: &Setup, stage: &Stage) -> f64 {
+    let s = &setup.skin;
+    let at = |d: &Dot| {
+        let cell = stage.bits.all[d.bit as usize].cell as usize;
+        place(&stage.lattice.places(&stage.lattice.cells[cell]), d.shares)
+    };
+    let dots = |patches: &[Patch]| -> Vec<Dot> {
+        let each = patches.iter();
+        each.flat_map(|p| p.dots(s, &stage.lattice, &stage.bits))
+            .collect()
+    };
+    let stops = [&setup.held, &setup.against].map(|patches| dots(patches));
+    let stops: Vec<V3> = stops.iter().flatten().map(at).collect();
+    let of = |(force, patches): &(V3, Vec<Patch>)| {
+        let dots = dots(patches);
+        let area: f64 = dots.iter().map(|d| d.area).sum();
+        let middle = dots.iter();
+        let middle = middle.fold(V3::default(), |sum, d| sum + at(d) * (d.area / area));
+        Force {
+            force: *force,
+            at: middle,
+            places: dots.iter().map(at).collect(),
+        }
+    };
+    let loads: Vec<Force> = setup.loads.iter().map(of).collect();
+    let axes = [v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, 0.0, 1.0)];
+    least_stress(s, &loads, &stops, &axes.map(|way| s.turn.there(way)))
 }
 
 /// Bends a part in finer and finer cells
@@ -155,6 +216,7 @@ pub(crate) fn bend(
     let mut last: Option<Bent> = None;
     let mut was_clear = false;
     let mut presses = Vec::new();
+    let mut least = None;
     for level in 0..LEVELS {
         let mut bits = Bits::new(skin, &lattice, setup.mistakes.is_glued)?;
         while !setup.mistakes.is_glued && ask_at_inner_corners(near, &mut lattice, &bits) {
@@ -169,6 +231,9 @@ pub(crate) fn bend(
         }
         let stage = Stage::new(setup, lattice, bits, &presses)?;
         presses.clone_from(&stage.presses);
+        // two nets that do not hang on how well the cells tell the stress
+        let least = *least.get_or_insert_with(|| least_of(setup, &stage));
+        let is_held = setup.mistakes.trusts_held_faces || stage.held_share(setup) <= HELD;
         let nodes = stage.space.places.len();
         let Some((found, helps)) = bent(&stage, near, setup, measures) else {
             // too coarse to tell where it matters
@@ -179,13 +244,20 @@ pub(crate) fn bend(
             lattice.refine_all(skin, 1);
             continue;
         };
-        let is_clear = is_clear(&found);
-        let is_done = is_clear && was_clear;
+        // a lattice that fails a net asks for a finer one, as one without a clear answer does
+        let is_enough = |f: &Bent| {
+            is_held && (setup.mistakes.trusts_sums || f.is_told && f.peaks[0].range.high() >= least)
+        };
+        let is_sure = |f: &Bent| is_enough(f) && is_clear(f);
+        let is_now = is_sure(&found);
+        // the change since the lattice before can make a clear answer unclear, so it counts too
+        let told = last.as_ref().and_then(|before| found.after(before));
+        let is_done = is_now && was_clear && told.as_ref().is_some_and(is_sure);
         // the first lattice alone says nothing, however fine an inner corner made it
         let is_spent = nodes > effort.nodes && last.is_some() || level + 1 == LEVELS;
-        was_clear = is_clear;
+        was_clear = is_now;
         if is_done || is_spent {
-            return Ok(last.and_then(|before| found.after(&before)));
+            return Ok(told.filter(is_enough));
         }
         last = Some(found);
         let mut of_cell = vec![0.0; stage.lattice.cells.len()];
@@ -212,11 +284,9 @@ pub(crate) fn bend(
 /// How far the spots of a held place move in one coarse lattice, as a share of the farthest
 /// movement of the part
 #[cfg(test)]
-pub(crate) fn held_moves(setup: &Setup, held: &crate::bend::Patch) -> f64 {
+pub(crate) fn held_moves(setup: &Setup) -> f64 {
     let lattice = Lattice::new(&setup.skin, 4.0);
     let bits = Bits::new(&setup.skin, &lattice, false).unwrap();
     let stage = Stage::new(setup, lattice, bits, &[]).unwrap();
-    let dots = held.dots(&setup.skin, &stage.lattice, &stage.bits);
-    let most = dots.iter().map(|d| stage.move_at(d.bit, d.shares).len());
-    most.fold(0.0, f64::max) / stage.farthest()
+    stage.held_share(setup)
 }
