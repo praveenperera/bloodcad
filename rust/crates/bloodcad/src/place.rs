@@ -54,6 +54,15 @@ impl From<Direction> for Axis {
     }
 }
 
+impl From<Axis> for kernel::Axis {
+    fn from(axis: Axis) -> Self {
+        Self {
+            through: axis.through.into(),
+            direction: axis.direction.0,
+        }
+    }
+}
+
 /// A plane in space with a side that it faces, and a drawing's x and y on it
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Plane(pub(crate) kernel::Plane);
@@ -113,7 +122,7 @@ impl Move {
     /// Turns counterclockwise around an axis, seen from its tip. A direction stands for the axis
     /// through the origin
     pub fn turn(angle: Angle, around: impl Into<Axis>) -> Self {
-        let Axis { through, direction } = around.into();
+        let axis = around.into();
         let degrees = angle.in_degrees();
         // the world axes keep their own coordinates exact
         let upright = [
@@ -123,16 +132,10 @@ impl Move {
         ];
         let known = upright
             .iter()
-            .find(|(d, _)| *d == direction && through == Point3::ORIGIN);
+            .find(|(d, _)| *d == axis.direction && axis.through == Point3::ORIGIN);
         Self(match known {
             Some((_, turn)) => turn(degrees),
-            None => Affine::turn(
-                degrees,
-                kernel::Axis {
-                    through: through.into(),
-                    direction: direction.0,
-                },
-            ),
+            None => Affine::turn(degrees, axis.into()),
         })
     }
 

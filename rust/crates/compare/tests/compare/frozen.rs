@@ -3,11 +3,13 @@
 use std::collections::BTreeMap;
 use std::fs::write;
 use std::path::Path;
+use std::process::Command;
 
 use bloodcad_check::Limits;
 use bloodcad_compare::{
-    AskedOfCases, Built, Case, CaseAnswers, Checksum, Facts, Frozen, FrozenError, Held, Limit,
-    Named, Outcome, Quantity, Reference, Said, Sameness, Verdict, What, Within, against,
+    AskedOfCases, Built, Case, CaseAnswers, Checksum, Facts, Finding, Frozen, FrozenError, Held,
+    Limit, Named, Outcome, Quantity, Reference, Said, Sameness, Value, Verdict, What, Within,
+    against,
 };
 use tempfile::TempDir;
 
@@ -259,9 +261,31 @@ fn what_was_refused_has_to_be_refused() {
     let set = frozen(good().path());
     let part = plate([5.0, 5.0], 8.0, 3.0);
     let other = files(&part, measures(), &Said::Built(Vec::new()));
-    assert_eq!(
-        wrong(&judged(&set, other.path(), None)),
-        [("area/refused", What::Outcome, "")]
+    let all = judged(&set, other.path(), None);
+    // a refusal of the reference may be its own fault, so this is neither a difference nor agreement
+    assert_eq!(wrong(&all), []);
+    let Verdict::Unproven { unproven: 1, .. } = all.verdict() else {
+        panic!("{all}")
+    };
+    assert!(
+        all.to_string()
+            .contains("2 of 3 cases agree, and 1 are built where the reference refuses"),
+        "{all}"
+    );
+    // something else that is wrong is not hidden by it
+    write(other.path().join("set/plate/outcome.json"), saying(&no())).expect("it can be written");
+    let all = judged(&set, other.path(), None);
+    assert_eq!(wrong(&all), [("plate", What::Outcome, "")]);
+    assert!(
+        matches!(
+            all.verdict(),
+            Verdict::Differ {
+                fails: 1,
+                unproven: 1,
+                ..
+            }
+        ),
+        "{all}"
     );
     // other words are fine unless somebody asks for the same ones
     let other = files(&part, measures(), &Said::Refused("no".to_owned()));
@@ -283,6 +307,72 @@ fn what_was_refused_has_to_be_refused() {
         ("plate", What::Outcome, ""),
     ];
     assert_eq!(wrong(&judged(&set, other.path(), None)), want);
+}
+
+#[test]
+fn what_only_the_other_engine_builds_has_to_be_sound() {
+    let set = frozen(good().path());
+    let other = good();
+    let own = other.path().join("set/area/refused");
+    std::fs::remove_file(own.join("outcome.json")).expect("it is there");
+    // nothing was written at all, which is not a part
+    let all = judged(&set, other.path(), None);
+    assert_eq!(wrong(&all), [("area/refused", What::There, "")]);
+    let cube = block([0.0; 3], [10.0; 3]);
+    write(own.join("cube.stl"), stl(&cube)).expect("it can be written");
+    let all = judged(&set, other.path(), None);
+    assert_eq!(wrong(&all), []);
+    assert!(
+        matches!(all.verdict(), Verdict::Unproven { unproven: 1, .. }),
+        "{all}"
+    );
+    let volumes: Vec<&Finding> = all
+        .cases
+        .iter()
+        .filter(|c| c.id == "area/refused")
+        .flat_map(|c| &c.groups)
+        .flat_map(|g| &g.findings)
+        .filter(|f| f.what == What::Volume)
+        .collect();
+    let [volume] = volumes[..] else {
+        panic!("{volumes:?}")
+    };
+    assert_eq!(volume.held, Held::Told);
+    assert_eq!(volume.sides, Some([Value::Missing, Value::Number(1000.0)]));
+    // a part with a hole in its surface is wrong, whoever is right about the refusal
+    write(own.join("cube.stl"), stl(&cube[1..].to_vec())).expect("it can be written");
+    let all = judged(&set, other.path(), None);
+    assert_eq!(wrong(&all), [("area/refused", What::Sound, "")]);
+    write(own.join("cube.stl"), "solid").expect("it can be written");
+    let all = judged(&set, other.path(), None);
+    assert_eq!(wrong(&all), [("area/refused", What::Readable, "")]);
+}
+
+#[test]
+fn the_status_tells_a_part_that_needs_another_proof() {
+    let own = good();
+    let path = own.path().join("set.json");
+    let text = frozen(own.path()).text().expect("it has a text");
+    write(&path, text).expect("it can be written");
+    let limits = "--surface 0.02 --precision 0.001 --bounds 0.01 --center 0.01 --volume 0.1 --area 0.1 --pose 0.01 \
+                  --settings same --faces same --bytes any --angle 0.001 --reasons any --json";
+    let ended = |folder: &Path| {
+        let out = Command::new(env!("CARGO_BIN_EXE_bloodcad-compare"))
+            .arg("frozen")
+            .args([&path, &folder.join("set")])
+            .args(limits.split_whitespace())
+            .output()
+            .expect("it can be run");
+        let told: serde_json::Value = serde_json::from_slice(&out.stdout).expect("it is JSON");
+        (out.status.code(), told["verdict"]["is"].clone())
+    };
+    assert_eq!(ended(own.path()), (Some(0), "agree".into()));
+    let part = plate([5.0, 5.0], 8.0, 3.0);
+    let more = files(&part, measures(), &Said::Built(Vec::new()));
+    assert_eq!(ended(more.path()), (Some(3), "unproven".into()));
+    let moved = plate([5.05, 5.0], 8.0, 3.0);
+    let both = files(&moved, measures(), &Said::Built(Vec::new()));
+    assert_eq!(ended(both.path()), (Some(1), "differ".into()));
 }
 
 #[test]

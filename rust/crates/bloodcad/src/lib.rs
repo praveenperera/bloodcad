@@ -28,9 +28,13 @@ mod drawing;
 mod export;
 mod face;
 mod fault;
+mod feature;
+mod field;
 mod filament;
 mod finder;
 mod font;
+mod implicit;
+mod inexact;
 mod joint;
 mod measure;
 mod name;
@@ -45,7 +49,7 @@ mod solid;
 mod topology;
 mod verify;
 
-pub use bloodcad_kernel::FaceName;
+pub use bloodcad_kernel::{FaceName, LatticeSurface, PathEnds, ThinParts};
 pub use bloodcad_units::{
     Angle, Area, Clearance, Density, Dimension, Force, Length, Mass, Positive, Pressure, Quantity,
     Time, Torque, Typed, Volume,
@@ -58,9 +62,15 @@ pub use drawing::{Drawing, Loop};
 pub use export::Export;
 pub use face::{Corner, Edge, EdgeShape, Edges, Face, Faces, Surface};
 pub use fault::{Fault, FaultCode, FaultDetails, FaultPlace, Result};
+pub use feature::{
+    Bore, BoreEnd, BoreStep, Feature, FeatureFinder, FeatureKind, HoleEnd, OutlineShape, ShaftFlat,
+    features,
+};
+pub use field::{Blend, Sampling};
 pub use filament::{Color, Filament};
 pub use finder::{CornerFinder, EdgeFinder, FaceFinder, Order, corners, edges, faces};
 pub use font::Font;
+pub use implicit::{Graded, Implicit, Ramp};
 pub use joint::{Dovetails, Joint, Pins, Seam};
 pub use measure::{Balance, MainBox, Unrolled};
 pub use name::Name;
@@ -91,5 +101,13 @@ pub fn degrees(count: f64) -> Angle {
 struct FacesGuide;
 
 #[cfg(doctest)]
+#[doc = include_str!("../../../docs/features.md")]
+struct FeaturesGuide;
+
+#[cfg(doctest)]
 #[doc = include_str!("../../../docs/measuring.md")]
 struct MeasuringGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/fields.md")]
+struct FieldsGuide;

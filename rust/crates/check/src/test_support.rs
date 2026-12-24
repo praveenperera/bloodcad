@@ -35,3 +35,27 @@ pub(crate) fn cavity(low: [f64; 3], high: [f64; 3]) -> Vec<[Point; 3]> {
         .map(|[a, b, c]| [b, a, c])
         .collect()
 }
+
+/// Numbers that look random and are the same each time, by the method known as `SplitMix64`
+pub(crate) struct Dice(pub u64);
+
+impl Dice {
+    /// A number between two others
+    pub(crate) fn between(&mut self, low: f64, high: f64) -> f64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut x = self.0;
+        x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        x ^= x >> 31;
+        low + (high - low) * (x >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+/// The place that a file of 32-bit numbers has for it
+pub(crate) fn in_file(p: Point) -> Point {
+    Point::new(
+        f64::from(p.x as f32),
+        f64::from(p.y as f32),
+        f64::from(p.z as f32),
+    )
+}

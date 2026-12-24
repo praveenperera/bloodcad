@@ -7,8 +7,8 @@ use std::process::ExitCode;
 use std::{fs::File, io};
 
 use bloodcad_check::{
-    Answer, BadFacts, Deviation, Limits, Mesh, Model, NamedMesh, Point, ReadError, Report, SAME,
-    TooFine, Unchecked, check_parts, fixed, kinds, overlapping, read_file,
+    Answer, BadFacts, Deviation, InsideOut, Limits, Mesh, Model, NamedMesh, Point, ReadError,
+    Report, SAME, TooFine, Unchecked, check_parts, fixed, kinds, overlapping, read_file,
 };
 use mimalloc::MiMalloc;
 
@@ -371,6 +371,17 @@ fn describe(mesh: &Mesh, r: &Report) {
     if r.crossing.found().is_some() || r.folded.found().is_some() || r.skins.found().is_some() {
         print!("{}", mesh.explain(4));
     }
+    // the reference shows these two only as a minus before the volume, or not at all
+    match r.inside_out {
+        Answer::Found(InsideOut::Whole) => {
+            println!("inside out: the triangles face inward, so the material is outside");
+        }
+        Answer::Found(InsideOut::Pieces(n)) => println!(
+            "inside out: {n} of the closed surfaces face inward with no material around them"
+        ),
+        Answer::Passed if r.hollows > 0 => println!("note: sealed hollows inside: {}", r.hollows),
+        Answer::Passed | Answer::NotChecked(_) => {}
+    }
     match r.unchecked() {
         Some(why @ Unchecked::Open) => println!(
             "not all was checked: {why}, so it was not looked for crossings that run along edges"
@@ -385,6 +396,6 @@ fn counted<F>(answer: &Answer<F>, count: impl Fn(&F) -> u64) -> String {
     match answer {
         Answer::Passed | Answer::NotChecked(Unchecked::Open) => "0".to_owned(),
         Answer::Found(f) => count(f).to_string(),
-        Answer::NotChecked(Unchecked::TooMuchContact) => "unchecked".to_owned(),
+        Answer::NotChecked(Unchecked::TooMuchContact | Unchecked::Sides) => "unchecked".to_owned(),
     }
 }

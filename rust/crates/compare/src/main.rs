@@ -48,7 +48,7 @@ enum What {
     /// Compares a folder with frozen results of the reference
     ///
     /// The folder has a folder for each case, with the files of that case. Always judged: that cases are built or refused as
-    /// they were, what `exports` always judges, counts, words and lists of facts
+    /// they were, where one that only the reference refuses needs another proof and ends with status 3, what `exports` always judges, counts, words and lists of facts
     Frozen {
         /// The file with the frozen results, such as reference/ladder.json
         set: PathBuf,
@@ -181,6 +181,7 @@ fn main() -> ExitCode {
         Ok(Verdict::Agree { .. }) => ExitCode::SUCCESS,
         Ok(Verdict::Differ { .. }) => ExitCode::from(1),
         Ok(Verdict::NothingToCompare) => ExitCode::from(2),
+        Ok(Verdict::Unproven { .. }) => ExitCode::from(3),
         Err(why) => {
             eprintln!("{why}");
             ExitCode::from(2)
@@ -300,6 +301,7 @@ fn make(
             holds,
             fails,
             undecided: 0,
+            unproven: 0,
             not_judged: 0,
         },
         (0, 0) => Verdict::NothingToCompare,
