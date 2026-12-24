@@ -74,7 +74,8 @@ impl PictureHeights {
 /// Reads the heights for a texture from a PNG picture, black as 0 and white as 1
 ///
 /// A picture in color is refused unless `channel` says what of it counts, and one with transparent
-/// pixels always. Of 16 bits per color, and for how solid a pixel is, the upper 8 count
+/// pixels always. All 16 bits per color count where the file has them, so a slope has 65,536 steps and
+/// not 256
 pub fn read_height_picture(
     data: &[u8],
     channel: PictureChannel,
@@ -84,20 +85,20 @@ pub fn read_height_picture(
     }
     let picture = decode(data)?;
     let samples = picture.color.samples();
-    let mut heights = Vec::with_capacity(picture.bytes.len() / samples);
-    for (i, pixel) in picture.bytes.chunks_exact(samples).enumerate() {
+    let mut heights = Vec::with_capacity(picture.parts.len() / samples);
+    for (i, pixel) in picture.parts.chunks_exact(samples).enumerate() {
         let (column, row) = (i % picture.columns, i / picture.columns);
         let ([r, g, b], opacity) = match *pixel {
-            [gray] => ([gray; 3], u8::MAX),
+            [gray] => ([gray; 3], WHITE),
             [gray, a] => ([gray; 3], a),
-            [r, g, b] => ([r, g, b], u8::MAX),
+            [r, g, b] => ([r, g, b], WHITE),
             [r, g, b, a] => ([r, g, b], a),
             _ => return Err(PictureError::Unreadable),
         };
-        if opacity != u8::MAX {
+        if opacity != WHITE {
             return Err(PictureError::Transparent { column, row });
         }
-        let share = |x: u8| f64::from(x) / 255.0;
+        let share = |x: u16| f64::from(x) / f64::from(WHITE);
         heights.push(match channel {
             PictureChannel::Gray if r != g || g != b => {
                 return Err(PictureError::NotGray { column, row });
@@ -106,7 +107,7 @@ pub fn read_height_picture(
             // whole numbers up to the division, so a gray pixel has the same height as with `Gray`
             PictureChannel::Brightness => {
                 let sum = 299 * u32::from(r) + 587 * u32::from(g) + 114 * u32::from(b);
-                f64::from(sum) / 255_000.0
+                f64::from(sum) / (1000.0 * f64::from(WHITE))
             }
             PictureChannel::Green => share(g),
             PictureChannel::Blue => share(b),
@@ -121,11 +122,14 @@ pub fn read_height_picture(
     })
 }
 
-/// A picture with 8 bits per sample
+/// All of a color, or a solid pixel
+const WHITE: u16 = u16::MAX;
+
 struct Picture {
     columns: usize,
     color: ColorType,
-    bytes: Vec<u8>,
+    /// Each color of each pixel, and how solid it is, from 0 to [`WHITE`]
+    parts: Vec<u16>,
 }
 
 fn decode(data: &[u8]) -> Result<Picture, PictureError> {
@@ -134,7 +138,7 @@ fn decode(data: &[u8]) -> Result<Picture, PictureError> {
         _ => PictureError::Unreadable,
     };
     let mut decoder = Decoder::new(Cursor::new(data));
-    decoder.set_transformations(Transformations::normalize_to_color8());
+    decoder.set_transformations(Transformations::EXPAND);
     // words and color profiles may be large once unpacked, and give no heights
     decoder.set_ignore_text_chunk(true);
     decoder.set_ignore_iccp_chunk(true);
@@ -150,13 +154,22 @@ fn decode(data: &[u8]) -> Result<Picture, PictureError> {
     let frame = reader.next_frame(&mut bytes).map_err(fault)?;
     // what comes behind the pixels has to be whole too
     reader.finish().map_err(fault)?;
-    if frame.bit_depth != BitDepth::Eight || (frame.width as usize) != columns {
+    bytes.truncate(frame.buffer_size());
+    let parts = match frame.bit_depth {
+        // 255 becomes `WHITE`, and any share stays the same number
+        BitDepth::Eight => bytes.iter().map(|&x| u16::from(x) * 257).collect(),
+        BitDepth::Sixteen => {
+            let (pairs, _) = bytes.as_chunks::<2>();
+            pairs.iter().map(|&two| u16::from_be_bytes(two)).collect()
+        }
+        _ => return Err(PictureError::Unreadable),
+    };
+    if (frame.width as usize) != columns {
         return Err(PictureError::Unreadable);
     }
-    bytes.truncate(frame.buffer_size());
     Ok(Picture {
         columns,
         color: frame.color_type,
-        bytes,
+        parts,
     })
 }

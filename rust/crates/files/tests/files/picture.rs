@@ -48,10 +48,11 @@ fn a_gray_picture_gives_heights_from_its_upper_left_corner() {
     let plain = |depth, bytes: &[u8]| png_with((3, 2), ColorType::Grayscale, depth, bytes);
     let eight = plain(BitDepth::Eight, &[0, 51, 255, 102, 0, 0]);
     assert_eq!(heights(&eight, Gray).unwrap(), wanted);
-    // of 16 bits the upper 8 count
-    let bytes = [0, 255, 51, 7, 255, 0, 102, 200, 0, 0, 0, 1];
+    // all 16 bits count, from the upper to the lower ones
+    let bytes = [0, 0, 51, 51, 255, 255, 102, 102, 0, 1, 1, 0];
     let sixteen = plain(BitDepth::Sixteen, &bytes);
-    assert_eq!(heights(&sixteen, Gray).unwrap(), wanted);
+    let fine = [[0.0, 0.2, 1.0], [0.4, 1.0 / 65535.0, 256.0 / 65535.0]];
+    assert_eq!(heights(&sixteen, Gray).unwrap(), fine);
     let four = plain(BitDepth::Four, &[0x03, 0xF0, 0x60, 0x00]);
     assert_eq!(heights(&four, Gray).unwrap(), wanted);
 }
@@ -86,6 +87,28 @@ fn pictures_without_heights_are_refused() {
     };
     assert_eq!(error(&plain(4001)), Some(TooLarge));
     assert_eq!(error(&plain(4000)), None);
+}
+
+#[test]
+fn sixteen_bits_tell_colors_and_edges_apart_that_eight_do_not() {
+    let picture = |last: [u16; 4]| {
+        let mut pixels = [[0x1234; 4]; 4].map(|[x, ..]| [x, x, x, u16::MAX]);
+        pixels[3] = last;
+        let bytes: Vec<u8> = pixels
+            .iter()
+            .flatten()
+            .flat_map(|x| x.to_be_bytes())
+            .collect();
+        png_with((2, 2), ColorType::Rgba, BitDepth::Sixteen, &bytes)
+    };
+    let (column, row) = (1, 1);
+    let green = picture([0x1234, 0x1235, 0x1234, u16::MAX]);
+    assert_eq!(heights(&green, Gray).err(), Some(NotGray { column, row }));
+    let share = f64::from(0x1235) / 65535.0;
+    assert_eq!(heights(&green, Green).unwrap()[1][1], share);
+    let clear = picture([0x1234, 0x1234, 0x1234, 0xFF00]);
+    let error = heights(&clear, Gray).err();
+    assert_eq!(error, Some(Transparent { column, row }));
 }
 
 #[test]

@@ -43,7 +43,7 @@ fn main() -> bloodcad::Result<()> {
 | DXF as text | `DrawingFile::dxf(bytes, &options)` | from the file, or from `options.unit` |
 | SVG | `DrawingFile::svg(bytes)` | from a `width` in mm, cm, in, pt, pc or Q, or `svg_in(bytes, unit)` |
 | The `d` of an SVG path | `DrawingFile::svg_path(d, unit)` | name it |
-| PNG as heights | `HeightPicture::png(bytes, channel)` | heights from 0 to 1 |
+| PNG as heights | `HeightPicture::png(bytes, channel)` | heights from 0 to 1, in 65,536 steps with 16 bits |
 
 - `scale_source()` is `Assumed` when a drawing names no unit. A unit is one millimeter then. Check a size that you know before
   you use the drawing
