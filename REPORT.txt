@@ -1,0 +1,921 @@
+PARITY OF TESTS FOR SOLIDS
+
+SHA to merge: 59fc4fb8e7ae21fed4ba8698d81dad922c38e0d5 (branch cloud/tests-solids, the commit below this one)
+Only tests, one sentence in rust/PORTED.md, and three `#[cfg(test)] mod tests;` lines in src files.
+No line of kernel or SDK code changed.
+
+
+1. FAILING TESTS
+
+None. Every ported claim passes, so no test was added with #[ignore].
+Two claims of Blood do not hold in Rust as Blood states them. In both, Rust is right or meant to differ:
+
+- cad/contact_tests.blood, "a gap wider than rounding stays, and can be asked for". A cut leaves a floor of
+  0.000002 or 0.00001 mm. Blood keeps the floor (euler 2). Rust opens it (euler 0), for all floors up to
+  SPECK = 0.00002 mm. The kernel does this on purpose: `Blemish::Unfit` in crates/kernel/src/boolean.rs, and the older test
+  a_boolean_opens_a_cavity_rather_than_leave_a_film_over_it in crates/kernel/tests/booleans.rs. No file can hold such a
+  floor. The ported test states the rule of Rust: the floor stays only where it is thicker than SPECK. The union of
+  the same test keeps every gap from 0.0000011 mm on, as in Blood. PORTED.md, row `boolean`, now says so
+- cad/boolean_tests.blood, "a film far from a corner that needs another try is not returned". Blood accepts an area of
+  34 mm2, which is six blocks (32) and both sides of a slice of 1 mm2 that is 0.0000017 mm thick. The Rust test, which was
+  there before, asks for 32, without the slice. That is the exact answer, 2 x 16
+
+
+2. WHAT WAS PORTED
+
+339 tests of Blood compared, each claim by itself:
+  302 were covered already, at least as strictly
+   17 were covered but for a claim or two, which are added now
+   16 had no counterpart and have one now
+    4 are not ported, with the reason in the table
+20 new Rust tests, all in crates/kernel. By theme:
+
+  tests/engine/contacts.rs (new)      4  faces that miss each other by rounding, gaps, stacks, upright edges on one line
+  tests/engine/faces.rs               5  numbers and surfaces of faces through bevels, files, bodies, features and moves
+  tests/gaps.rs                       2  nearest places from both sides, a prepared solid gives the same distances
+  src/walls/tests.rs (new)            1  the look for the other side of a wall against a look at all triangles
+  src/fold/sides/tests.rs (new)       1  rows of triangles against each triangle alone
+  src/printing/grid/tests.rs (new)    4  room below and above a place, narrow tips, tall faces, edges and what holds them
+  src/moments.rs                      1  main axes and solving with a full matrix
+  src/exact/tests.rs                  1  what rounding leaves of 0.1 + 0.2 - 0.3
+  src/offset/tests.rs                 1  half a ball inside of a wall
+
+Stronger than in Blood:
+- "a row of triangles finds the same ones that face it": in the four rows of Blood nearly everything found comes from the way
+  back to single looks, so a fault in the common look goes unseen. The Rust test also takes all rows of 16
+- "the room below and above a place": no face of that part is so much taller than its neighbors that `tallest` matters. The
+  test the_low_part_of_a_tall_face_is_found_below_a_lower_top adds one
+- "strips thinner than the chord": also with gaps of 0.001 and 0.0001 mm between a ring and the disk in it
+To see that the new search tests can fail, six faults were put into the searches, in a working copy only: a shorter way in walls/across.rs, a missing group in fold/sides.rs, a smaller box and two early ends in
+printing/grid.rs, and a narrower look in printing/bridges.rs. Two of them went unseen at first, which
+led to the first two of the stronger tests above. Now each fault makes a test fail
+
+
+3. DECISIONS
+
+- A claim counts as covered when a Rust test checks the same thing on the same or a harder shape within the same or a smaller
+  distance. The name in the table is the main test. Claims of one Blood test are at times spread over its neighbors
+- `at_rest`: Blood takes the mark away in `with_flush_faces_joined` even where nothing is joined. Rust keeps it there, as the
+  solid stays the same. The test that was there says so, and it stays
+- The search tests are unit tests, as `Sides`, `Looks`, `SupportGrid` and `Surroundings` are private. All of these use
+  `ringed_plate`, which is now in src/test_support.rs
+- `rounded_blocks` in src/mates/tests.rs tests both the block with the drawn round, as before, and the one with a real fillet
+- A comment in src/profile/tests.rs said that a disk in a tight ring "can still cross" the ring. That is no longer so, as the
+  facets of all profiles are chosen together. The comment is gone, and the test now proves that they do not cross
+
+
+4. FAULTS FOUND
+
+In Rust: none in the areas of these files.
+In Blood:
+- cad/sketch_sheet.blood:53 and :59, `Sheet.extrude` and `extrude_by`: profiles that are closer than the tolerance can
+  cross once they are bodies. PORTED.md names it already. The test of Blood in cad/profile_tests.blood:48 cannot see it,
+  as its `sound` proves that a solid is closed and not that it does not cross itself. The Rust test asks for both
+- cad/implicit_tests.blood:34 compares a soft cut with a sharp one within 2 mm, which any value from -2 to 2 passes. The right value
+  there is exactly 0, and Rust gives it
+- cad/search_tests.blood: the two weak spots named in part 2
+
+
+5. PUBLIC FUNCTIONS OF BLOOD THAT RUST DOES NOT HAVE
+
+Compared by name and by owner, then by hand for other names. Callers are in kit/, models/ and examples/.
+
+  function                                      callers there       note
+  linear_pattern, grid_pattern,                 none                cad/pattern.blood, which PORTED.md lists as without Rust code.
+    circular_pattern, mirror_join                                   Used by cad/feature_tests and cad/select_names_tests
+  corner_finder and all of CornerFinder,        none                cad/select_sketch.blood. Drawing::cut_corners takes a condition
+    Loop.corners, Loop.find_corners,                                on place, turn and hole instead. There is no way to ask a
+    Loop.find_corners_where                                         loop for its corners
+  Solid.support_volume                          none                PORTED.md says "not yet"
+  Solid.is_convex_solid                         none                Rust only has the refusal HullError::NotConvex
+  Solid.print_problems, overhanging_faces       none                not in the files of this table, but in PORTED.md as "not yet"
+  boolean_steps                                 none                cad/feature_join.blood, used by its own tests
+  first_few                                     none                cad/show.blood, for `Show`. Used in files/. Not wanted in Rust
+
+Gone on purpose, as Rust says it another way:
+  Topology.find_faces_where                     models/ladder/level7.blood
+                                                                    faces().iter().filter(..).collect::<Found<_>>()
+  find_edges_where, find_vertices_where,        none                the same
+    find_loops_where
+  AssemblyNode.count_nodes                      none                walk().count()
+  Topology.outer_outline_of, holes_of           none                flat_outlines_of gives both
+  Solid.near_surface                            none                Solid::nearby
+Only renamed: hull_points (hull_of_points), hull (hull_of), box (block), Implicit.box (Implicit::block),
+  parts_volume_props (VolumeProps::together), mate_pair (MatePair::new), add_mate (mate), solve_assembly (solve),
+  degrees_of_freedom (freedom), add_child, remove_child, with_metadata, metadata, metadata_keys (with_child,
+  without_child, with_note, note, notes), Solid.group (grouped), same (is_same), and the free functions that are methods now
+
+
+6. WHAT WAS RUN
+
+All on 59fc4fb8e7ae21fed4ba8698d81dad922c38e0d5, with master up to ede8d11e in it, on a machine with 4 cores and stable Rust
+1.101.0. These are the five parts of the Rust workflow, with its commands:
+
+  part        passed  failed  ignored
+  lints       cargo fmt --check and clippy with -D warnings: clean
+  engine        2670       1       14   of it bloodcad-kernel: 1751 passed, 0 failed, 10 ignored
+  stress         193       0        2
+  language       214       1        0
+  same bits       16       0        0
+
+- The two failures come from the machine, where everything runs as root:
+  a_failed_or_interrupted_save_loses_nothing (crates/bloodcad/src/print/tests/save.rs) and
+  the_formatter_replaces_a_file_whole_or_not_at_all (crates/cli/tests/command.rs) lock a folder with mode 555, which does
+  not stop root. The same two test programs pass as the user nobody. Both crates are as on master
+- None of the ignored tests is from this branch
+- a_stack_becomes_one_body_whichever_way_its_heights_were_added_up ran once with 1500 seeds instead of 12, on an earlier
+  commit: 12,000 stacks in 74 seconds, all one body
+
+
+7. WHAT WAS NOT RUN, AND WHAT IS OPEN
+
+- No run on GitHub has checked this branch. Run 51681506922 of the first cloud/tests-solids-ready was canceled by hand after a
+  minute, before any part had finished. Since ede8d11e the workflow leaves such branches out, so it was not started again
+- Blood itself cannot run, so what its tests do is read from their text
+- Master has moved on since. It merges without a conflict, but the tests did not run on that state
+- Open: "the comparison of print directions" waits for `printing_direction`, and "sketch corners by place and angle" for a
+  decision on `corner_finder`. The other two tests that are not ported are not wanted
+- src/profile/tests.rs had a conflict with 3d3d52e5 on master, which proves for a gap of 0.003 mm that a disk does not cross the
+  ring around it. This branch keeps the version with three gaps, which asks for all of that
+
+
+8. TABLE
+
+Paths are below rust/crates/kernel. "covered" was there before, "STRONGER" got the claim behind "added", "NEW" is a new test.
+
+cad/affine_tests.blood
+  [covered] "transforms move points where they should"
+      maps_move_points_where_they_should (tests/engine/maps.rs)
+  [covered] "a solid refuses transforms that would break it"
+      a_solid_refuses_maps_that_would_break_it (tests/engine/maps.rs)
+  [covered] "checked columns preserve shear and reject flat or nonfinite maps"
+      checked_columns_keep_shear_and_refuse_flat_or_endless_maps (tests/engine/maps.rs)
+
+cad/any_shell_ends_tests.blood
+  [covered] "a wall around a block that leans to one side"
+      around_a_block_that_leans_to_one_side (src/shells/tests/ends.rs)
+  [covered] "a wall around a block that leans along both axes"
+      around_a_block_that_leans_along_both_axes (src/shells/tests/ends.rs)
+  [covered] "a wall around a leaning block with small cells"
+      around_a_leaning_block_with_small_cells (src/shells/tests/ends.rs)
+  [covered] "a thick wall around a leaning block"
+      a_thick_wall_around_a_leaning_block (src/shells/tests/ends.rs)
+  [covered] "the round over an edge goes on where a face ends at an open one"
+      the_round_over_an_edge_goes_on_where_a_face_ends_at_an_open_one (src/shells/tests/ends.rs)
+  [covered] "a place right above a corner is in the layer like the ones beside it"
+      a_place_right_above_a_corner_is_in_the_layer_like_the_ones_beside_it (src/shells/tests/ends.rs)
+  [covered] "no round goes on beside a face that ends square"
+      no_round_goes_on_beside_a_face_that_ends_square (src/shells/tests/ends.rs)
+  [covered] "loose crumbs go away and count as missing, and small pieces of the part itself stay"
+      loose_crumbs_go_away_and_small_pieces_of_the_part_itself_stay (src/shells/tests/missing.rs)
+  [covered] "a small hollow is no crumb"
+      a_small_hollow_is_no_crumb (src/shells/tests/missing.rs)
+  [covered] "a wall ends beside a long triangle that touches the open face with one corner"
+      a_wall_ends_beside_a_long_triangle_that_touches_the_open_face_with_one_corner (src/shells/tests/ends.rs)
+  [covered] "nothing is missing between two layers that end in one plane"
+      nothing_is_missing_between_two_layers_that_end_in_one_plane (src/shells/tests/missing.rs)
+
+cad/any_shell_tests.blood
+  [covered] "a wall in crossing rods comes from a grid and keeps its thickness"
+      a_wall_keeps_its_thickness (src/shells/tests/branches.rs)
+  [covered] "an open wall in crossing rods"
+      an_open_wall_has_a_flat_rim (src/shells/tests/branches.rs)
+  [covered] "crossing rods grow"
+      they_grow (src/shells/tests/branches.rs)
+  [covered] "crossing rods shrink"
+      they_shrink (src/shells/tests/branches.rs)
+  [covered] "a thin post that is gone after shrinking is reported"
+      a_thin_post_that_is_gone_after_shrinking_is_reported (src/shells/tests/missing.rs)
+  [covered] "a narrow gap that closes between grown walls is reported"
+      a_narrow_gap_that_closes_between_grown_walls_is_reported (src/shells/tests/missing.rs)
+  [covered] "a wall around crossing rods ends in line with the open face"
+      a_wall_around_them_ends_in_line_with_the_open_face (src/shells/tests/branches.rs)
+  [covered] "the exact way goes first"
+      the_exact_way_goes_first (tests/shells/any.rs)
+  [covered] "a grid is only for what the exact way cannot build"
+      a_grid_is_only_for_what_the_exact_way_cannot_build (src/shells/tests/sizes.rs)
+  [covered] "an exact result that no file can hold gives way to the grid"
+      an_exact_result_that_no_file_can_hold_gives_way_to_the_grid (src/shells/tests/sizes.rs)
+  [covered] "a wall around a part reports the sharp tip that it loses"
+      a_wall_around_a_part_reports_the_sharp_tip_that_it_loses (src/shells/tests/missing.rs)
+  [covered] "nothing is missing in the air above an open face"
+      nothing_is_missing_in_the_air_above_an_open_face (src/shells/tests/missing.rs)
+  [covered] "walls that no way can build are refused"
+      walls_that_no_way_can_build_are_refused (tests/shells/any.rs)
+  [covered] "both ways agree at open faces that meet the walls at any angle"
+      at_open_faces_that_meet_the_walls_at_any_angle (src/shells/tests/agree.rs)
+  [covered] "no place on the end of a wall is farther off than it says"
+      no_place_on_the_end_of_a_wall_is_farther_off_than_it_says (src/shells/tests/ends.rs)
+  [covered] "both ways agree at an open face with a single side that leans out"
+      at_an_open_face_with_a_single_side_that_leans_out (src/shells/tests/agree.rs)
+  [covered] "both ways agree at open faces that go on smoothly into the walls"
+      at_open_faces_that_go_on_smoothly_into_the_walls (src/shells/tests/agree.rs)
+  [covered] "both ways agree on a hollow that opens in an inner corner"
+      on_a_hollow_that_opens_in_an_inner_corner (src/shells/tests/agree.rs)
+  [covered] "both ways agree on a wall around an open face in an inner corner"
+      on_a_wall_around_an_open_face_in_an_inner_corner (src/shells/tests/agree.rs)
+  [covered] "both ways agree on offsets"
+      on_offsets (src/shells/tests/agree.rs)
+  [covered] "the narrow end of a hollow is filled and reported"
+      the_narrow_end_of_a_hollow_is_filled_and_reported (src/shells/tests/missing.rs)
+  [covered] "an opening too narrow for the grid is refused"
+      an_opening_too_narrow_for_the_grid_is_refused (src/shells/tests/missing.rs)
+  [covered] "a hollow too narrow for the cells is refused, and smaller ones build it"
+      a_hollow_too_narrow_for_the_cells_is_refused_and_smaller_ones_build_it (src/shells/tests/missing.rs)
+  [covered] "a wall around a thin plate does not come through its open face"
+      a_wall_around_a_thin_plate_does_not_come_through_its_open_face (src/shells/tests/ends.rs)
+  [covered] "a wall that runs on through an open face stays on its side"
+      a_wall_that_runs_on_through_an_open_face_stays_on_its_side (src/shells/tests/ends.rs)
+
+cad/any_shell_parts_tests.blood
+  [STRONGER] "a shell and an offset of a pipe with a slanted branch"
+      a_shell_of_a_pipe_with_a_slanted_branch, an_offset_of_a_pipe_with_a_slanted_branch (src/shells/tests/parts.rs)
+      added: `any_shell` takes the exact way, grid error below 0.3 instead of 0.4
+  [covered] "a wall around a pipe from round to oval ends in line with it"
+      a_wall_around_a_pipe_from_round_to_oval_ends_in_line_with_it (src/shells/tests/parts.rs)
+  [covered] "a rounded handle shrinks"
+      a_rounded_handle_shrinks (src/shells/tests/parts.rs)
+  [STRONGER] "pieces that take minutes to join are refused in seconds where there is another way"
+      pieces_that_take_minutes_to_join_are_refused_where_there_is_another_way (src/shells/tests/sizes.rs), bars_through_each_other_get_more_triangles_with_each_round_of_joins (src/offset/build.rs)
+      added: the pipe from round to oval is refused too
+
+cad/assembly_tests.blood
+  [covered] "an assembly is a tree of unique names"
+      an_assembly_is_a_tree_of_unique_names (src/assembly/tests.rs)
+  [covered] "nodes keep their data and place their solids"
+      nodes_keep_their_data_and_place_their_solids (src/assembly/tests.rs)
+  [covered] "parts leave for the printer on the bed and find their way back"
+      parts_leave_for_the_printer_on_the_bed_and_find_their_way_back (src/assembly/tests.rs)
+  [STRONGER] "a check of the clearance tells what does not fit"
+      a_check_of_the_clearance_tells_what_does_not_fit (src/assembly/tests.rs)
+      added: the gap is 0.3 within 1e-9
+  [covered] "parts that touch on a face, an edge or a corner are neither apart nor in each other"
+      parts_that_touch_are_neither_apart_nor_in_each_other (src/assembly/tests.rs)
+  [covered] "a part that is caught inside another one is apart from it, and one in solid material is not"
+      a_part_in_a_cage_is_apart_from_it_and_one_in_solid_material_is_not (src/assembly/tests.rs)
+
+cad/boolean_cross_tests.blood
+  [covered] "crossings agree with each other for blocks that share corners, edges and faces"
+      crossings_agree_with_each_other_for_blocks_that_share_corners_edges_and_faces (src/boolean/cross/tests.rs)
+  [STRONGER] "the sign of a volume is right where floats see zero"
+      the_sign_of_a_volume_is_right_where_floats_see_zero (src/boolean/cross/tests.rs)
+      added: 0.1 + 0.2 - 0.3 is kept without loss: NEW what_rounding_leaves_of_a_sum_is_kept (src/exact/tests.rs)
+  [covered] "a point on a plane goes where the imagined move takes it"
+      a_point_on_a_plane_goes_where_the_imagined_move_takes_it (src/boolean/cross/tests.rs)
+
+cad/boolean_near_tests.blood
+  [STRONGER] "a Boolean knows that its result is clean, and any change of it takes that back"
+      a_boolean_knows_that_its_result_is_clean_and_any_change_of_it_takes_that_back (src/boolean/tests.rs)
+      added: paint on three triangles gives one face more and takes the mark away
+  [covered] "cuts one after the other give the same part whether the kernel remembers the last one or not"
+      cuts_one_after_the_other_give_the_same_part_whether_the_last_one_is_known_or_not (src/boolean/tests.rs)
+  [covered] "only the triangles in the way of a tool take part, and they keep their order"
+      only_the_triangles_in_the_way_of_a_tool_take_part_and_they_keep_their_order (src/boolean/tests.rs)
+  [covered] "a cut far from most of a part copies the rest of it corner for corner"
+      a_cut_far_from_most_of_a_part_copies_the_rest_of_it_corner_for_corner (tests/booleans.rs)
+  [covered] "solids whose boxes do not meet stay as they are"
+      solids_whose_boxes_do_not_meet_stay_as_they_are (tests/booleans.rs)
+  [covered] "flat faces of thousands of triangles are never searched for crossings"
+      flat_faces_of_thousands_of_triangles_are_never_searched_for_crossings (src/tangle/tests.rs)
+  [covered] "surfaces get their numbers in the order of their first triangles"
+      surfaces_get_their_numbers_in_the_order_of_their_first_triangles (src/boolean/tests.rs)
+  [covered] "a mark tells which triangles of a part are new after a cut"
+      a_mark_tells_which_triangles_of_a_part_are_new_after_a_cut (src/boolean/tests.rs)
+  [covered] "a line that runs past a box at an angle misses it, and one through a corner of it does not"
+      a_line_that_runs_past_a_box_at_an_angle_misses_it_and_one_through_a_corner_does_not (src/boolean/cross/tests.rs)
+
+cad/boolean_tests.blood
+  [covered] "overlapping blocks"
+      overlapping_blocks (tests/booleans.rs)
+  [covered] "faces that lie on each other join, part and vanish cleanly"
+      faces_that_lie_on_each_other_join_part_and_vanish_cleanly (tests/booleans.rs)
+  [covered] "a block on the corner of a face grows onto it at any angle"
+      a_block_on_the_corner_of_a_face_grows_onto_it_at_any_angle (tests/booleans.rs)
+  [covered] "cutting everything away fails, a sealed cavity is a second surface"
+      cutting_everything_away_fails_and_a_sealed_cavity_is_a_second_surface (tests/booleans.rs)
+  [covered] "volumes add up for solids at awkward angles"
+      volumes_add_up_for_solids_at_awkward_angles (tests/booleans.rs)
+  [covered] "chains of blocks on a grid match a cell count"
+      chains_of_blocks_on_a_grid_match_a_count_of_cells (tests/booleans.rs)
+  [covered] "compartments below a room open into it"
+      compartments_below_a_room_open_into_it (tests/booleans.rs)
+  [covered] "blocks around a corner that miss by less than a hair leave no film"
+      blocks_around_a_corner_that_miss_by_less_than_a_hair_leave_no_film (tests/booleans.rs)
+  [covered] "a film far from a corner that needs another try is not returned"
+      a_film_far_from_a_corner_that_needs_another_try_is_not_returned (tests/booleans.rs)
+
+cad/chosen_tests.blood
+  [covered] "a selection works on its own solid and an exact copy, and nowhere else"
+      a_selection_works_on_its_own_solid_and_an_exact_copy_and_nowhere_else (src/chosen.rs)
+
+cad/clip_tests.blood
+  [covered] "a hole level with corners of the outline leaves no flat triangle"
+      a_hole_level_with_corners_of_the_outline_leaves_no_flat_triangle (src/clip/tests.rs)
+  [covered] "grids of holes are filled around each hole"
+      grids_of_holes_are_filled_around_each_hole (src/clip/tests.rs)
+  [covered] "long outlines with teeth and toothed holes are filled"
+      long_outlines_with_teeth_and_toothed_holes_are_filled (src/clip/tests.rs)
+  [covered] "islands in holes keep their own holes"
+      islands_in_holes_keep_their_own_holes (src/clip/tests.rs)
+  [covered] "loops that are left out change nothing"
+      loops_that_are_left_out_change_nothing (src/clip/tests.rs)
+  [covered] "an end that is filled wrongly is noticed"
+      an_end_that_is_filled_wrongly_is_noticed (src/clip/tests.rs)
+  [covered] "an end far from zero is still seen as filled"
+      an_end_far_from_zero_is_still_seen_as_filled (src/clip/tests.rs)
+  [covered] "an index of corners and holes changes no triangle"
+      an_index_of_corners_and_holes_changes_no_triangle (src/clip/tests.rs)
+  [covered] "an index finds the same outlines and ears where loops touch"
+      an_index_finds_the_same_outlines_and_ears_where_loops_touch (src/clip/tests.rs)
+
+cad/color_tests.blood
+  [covered] "tags are names, and names are tags"
+      tags_are_names_and_names_are_tags (tests/painting.rs)
+  [covered] "colors are read and written as hex"
+      colors_are_read_and_written_as_hex (tests/painting.rs)
+  [covered] "a move and a mirror keep colors and tags on their faces"
+      a_move_and_a_mirror_keep_colors_and_tags_on_their_faces (tests/painting.rs)
+  [STRONGER] "a drilled hole shows the color of the drill"
+      a_drilled_hole_shows_the_color_of_the_drill (tests/painting.rs)
+      added: every painted result in the file is also proven closed
+  [covered] "flush parts keep the border between their colors"
+      flush_parts_keep_the_border_between_their_colors (tests/painting.rs)
+  [covered] "colors on a rounded part survive a hard cut"
+      colors_on_a_rounded_part_survive_a_hard_cut (tests/painting.rs)
+  [covered] "tags carry notes, and wrong input is refused"
+      tags_carry_notes, wrong_input_is_refused (tests/painting.rs)
+  [covered] "flush faces keep their colors after a turn"
+      flush_faces_keep_their_colors_after_a_turn (tests/painting.rs)
+  [covered] "a part without a color stays without one"
+      a_part_without_a_color_stays_without_one (tests/painting.rs)
+  [covered] "colors per triangle come back on the bodies of a mesh"
+      colors_per_triangle_come_back_on_the_bodies_of_a_mesh (tests/painting.rs)
+  [covered] "a mesh with several colors on one face gives a solid whose face is split"
+      a_mesh_with_several_colors_on_one_face_gives_a_split_face (tests/painting.rs)
+  [covered] "colors follow the face numbers of the solid"
+      colors_follow_the_face_numbers_of_the_solid (tests/painting.rs)
+  [covered] "a color on half a face changes nothing but the color"
+      a_color_on_half_a_face_changes_nothing_but_the_color (tests/painting.rs)
+
+cad/contact_tests.blood
+  [NEW] "faces that miss each other by rounding meet"
+      faces_that_miss_each_other_by_rounding_meet (tests/engine/contacts.rs)
+  [NEW] "a gap wider than rounding stays, and can be asked for"
+      a_gap_wider_than_rounding_stays_and_can_be_asked_for (tests/engine/contacts.rs)
+  [NEW] "a stack becomes one body, whichever way its heights were added up"
+      a_stack_becomes_one_body_whichever_way_its_heights_were_added_up (tests/engine/contacts.rs)
+  [NEW] "a rod that ends inside of a slab joins it where their upright edges are one line"
+      a_rod_that_ends_inside_of_a_slab_joins_it_where_their_upright_edges_are_one_line (tests/engine/contacts.rs)
+
+cad/faces_tests.blood
+  [covered] "every primitive names its faces and their exact surfaces"
+      every_primitive_names_its_faces_and_their_exact_surfaces (tests/engine/faces.rs)
+  [covered] "a hole has the surface of its tool, turned inside out"
+      a_hole_has_the_surface_of_its_tool_turned_inside_out (tests/engine/faces.rs)
+  [covered] "surfaces follow every move that keeps them exact"
+      surfaces_follow_every_move_that_keeps_them_exact (tests/engine/faces.rs)
+  [covered] "flush faces of two solids stay apart until they are joined"
+      flush_faces_of_two_solids_stay_apart_until_they_are_joined (tests/engine/faces.rs)
+  [STRONGER] "a profile with holes and roundings names one wall per edge"
+      a_profile_with_holes_and_roundings_names_one_wall_per_edge (tests/engine/faces.rs)
+      added: the beveled prism with 29 faces: NEW a_beveled_prism_has_a_ring_of_faces_at_both_ends_and_one_between
+  [covered] "a part turn has two ends and a wall for each edge off the axis"
+      a_part_turn_has_two_ends_and_a_wall_for_each_edge_off_the_axis (tests/engine/faces.rs)
+  [covered] "a mesh from a file gets its faces by angle"
+      a_mesh_from_a_file_gets_its_faces_by_angle (tests/engine/faces.rs)
+  [NEW] "a file with two bodies gives each its own faces"
+      a_file_with_two_bodies_gives_each_its_own_faces (tests/engine/faces.rs)
+  [NEW] "bodies that are made or taken apart together keep their face numbers"
+      bodies_that_are_made_or_taken_apart_together_keep_their_face_numbers (tests/engine/faces.rs)
+  [NEW] "features keep the numbers of the faces that they leave alone"
+      features_keep_the_numbers_of_the_faces_that_they_leave_alone (tests/engine/faces.rs)
+  [NEW] "moved, tilted and closed faces keep their numbers and get the right surface"
+      moved_and_closed_faces_keep_their_numbers_and_get_the_right_surface (tests/engine/faces.rs), a_face_that_tilts_keeps_its_number_and_name (tests/shells/offsets.rs)
+
+cad/fit_tests.blood
+  [covered] "fit proves a gap, measures an overlap, and admits what it cannot tell"
+      a_meeting_proves_a_gap_measures_an_overlap_and_admits_what_it_cannot_tell (tests/gaps.rs)
+  [covered] "fit looks inside: a core overlaps, the same core in a cavity is apart"
+      a_core_overlaps_and_the_same_core_in_a_cavity_is_apart (tests/gaps.rs)
+  [STRONGER] "closest points of solids that face each other by face, edge and corner"
+      the_closest_points_lie_on_faces_edges_and_corners (tests/gaps.rs). `nearest` was missing: NEW the_nearest_place_of_a_surface_is_found_from_both_sides
+  [covered] "interference tells clear, tight, touching and overlapping parts apart"
+      clear_tight_touching_and_overlapping_parts_are_told_apart (src/interference.rs)
+  [covered] "group preserves separate faces and rejects contact between later parts"
+      grouped_parts_keep_their_faces_and_do_not_touch (src/interference.rs)
+  [NEW] "a prepared solid gives the same distances"
+      a_prepared_solid_gives_the_same_distances (tests/gaps.rs)
+
+cad/fold_tests.blood
+  [covered] "a wedge that closes behind needles is refused, a thicker one is written"
+      a_wedge_that_closes_behind_needles_is_refused_and_a_thicker_one_is_written (tests/engine/files.rs)
+  [STRONGER] "a needle that rounding turns over is no fold"
+      a_needle_that_rounding_turns_over_is_no_fold (tests/engine/files.rs)
+      added: the file read back is one solid
+  [covered] "a plate too thin for a file is refused, also when no neighbors fold"
+      a_plate_too_thin_for_a_file_is_refused_when_no_neighbors_fold (src/file_mesh/tests.rs)
+  [covered] "a sliver along a sharp edge that is open is no fold"
+      a_sliver_along_a_sharp_edge_that_is_open_is_no_fold (src/file_mesh/tests.rs)
+
+cad/frame_tests.blood
+  [covered] "a rod runs between its points"
+      a_rod_runs_between_its_points (tests/frame.rs)
+  [covered] "the lean of a rod counts from upright"
+      the_lean_of_a_rod_counts_from_upright (tests/frame.rs)
+  [covered] "bars between four points have a ball at each"
+      bars_between_four_points_have_a_ball_at_each (tests/frame.rs)
+  [covered] "each bar can have its own radius, and the balls follow"
+      each_bar_can_have_its_own_radius_and_the_balls_follow (tests/frame.rs)
+  [covered] "bars that cross without a point join there"
+      bars_that_cross_without_a_point_join_there (tests/frame.rs)
+  [covered] "a frame ends at the solid that trims it"
+      a_frame_ends_at_the_solid_that_trims_it (tests/frame.rs)
+  [covered] "a frame in several bodies needs leave"
+      a_frame_in_several_bodies_needs_leave (tests/frame.rs)
+  [covered] "a trim may leave one body of several"
+      a_trim_may_leave_one_body_of_several (tests/frame.rs)
+  [covered] "a bar that hangs starts in the air, however steep it is"
+      a_bar_that_hangs_starts_in_the_air_however_steep_it_is (tests/frame.rs)
+  [covered] "errors name the bar or the point"
+      errors_name_the_bar_or_the_point_and_its_place (tests/frame.rs)
+  [covered] "points closer than a bar is thick share their balls"
+      points_closer_than_a_bar_is_thick_share_their_balls (tests/frame.rs)
+  [covered] "a short bar keeps its width between small balls"
+      a_short_bar_keeps_its_width_between_small_balls (tests/frame.rs)
+  [covered] "a lattice of some hundred bars is one body"
+      a_lattice_of_some_hundred_bars_is_one_body (tests/frame.rs)
+
+cad/hull_tests.blood
+  [covered] "hulls of points, blocks and balls"
+      hulls_of_points_blocks_and_balls (tests/hull.rs)
+  [covered] "minkowski sums round and grow convex and dented shapes"
+      minkowski_sums_round_and_grow_convex_and_dented_shapes (tests/hull.rs)
+  [covered] "polyhedra from faces with many corners"
+      polyhedra_from_faces_with_many_corners (tests/hull.rs)
+  [covered] "a hull contains its points where narrow faces meet"
+      a_hull_contains_its_points_where_narrow_faces_meet (tests/hull.rs)
+  [covered] "only true corners are corners of a hull"
+      only_true_corners_are_corners_of_a_hull (src/hull.rs)
+
+cad/implicit_tests.blood
+  [covered] "distances of the basic shapes are exact"
+      distances_of_the_basic_shapes_are_exact (tests/fields/implicit.rs)
+  [STRONGER] "shapes combine, blend and move"
+      shapes_combine_blend_and_move (tests/fields/implicit.rs)
+      added: a soft cut on the tool is exactly 0, and -3.5 where both are as far. Blood only asked for 2 mm
+  [covered] "graded values follow their ramps"
+      graded_values_follow_their_ramps (tests/fields/implicit.rs)
+  [covered] "implicit shapes refuse sizes that make no shape"
+      implicit_shapes_refuse_sizes_that_make_no_shape (tests/fields/implicit.rs)
+  [covered] "a blend keeps both shapes and fills the corner between them"
+      a_blend_keeps_both_shapes_and_fills_the_corner_between_them (tests/fields/implicit.rs)
+  [covered] "a sweep follows its path"
+      a_sweep_follows_its_path (tests/fields/implicit.rs)
+  [covered] "a sweep keeps its size up to and around a corner"
+      a_sweep_keeps_its_size_up_to_and_around_a_corner (tests/fields/implicit.rs)
+  [covered] "grown shapes stay inside of their grid"
+      grown_shapes_stay_inside_of_their_grid (tests/fields/implicit.rs)
+  [covered] "offsets of a shape know the walls and gaps that are left"
+      offsets_of_a_shape_know_the_walls_and_gaps_that_are_left (tests/fields/implicit.rs)
+
+cad/lap_tests.blood
+  [covered] "a flat plate gets a tongue and the room for it"
+      a_flat_plate_gets_a_tongue_and_the_room_for_it (tests/laps.rs)
+  [covered] "the end of a tongue can have a gap of its own"
+      the_end_of_a_tongue_can_have_a_gap_of_its_own (tests/laps.rs)
+  [covered] "the room reaches to the end of a wide gap on a wall of narrow facets"
+      the_room_reaches_to_the_end_of_a_wide_gap_on_a_wall_of_narrow_facets (tests/laps.rs)
+  [covered] "both pieces know the names of the wall"
+      both_pieces_know_the_names_of_the_wall (tests/laps.rs)
+  [covered] "a tongue follows a wall around its axis"
+      a_tongue_follows_a_wall_around_its_axis (tests/laps.rs)
+  [covered] "holes go through the tongue and the wall over it"
+      holes_go_through_the_tongue_and_the_wall_over_it (tests/laps.rs)
+  [covered] "the end of a tongue may lean against its cut"
+      the_end_of_a_tongue_may_lean_against_its_cut (tests/laps.rs)
+  [covered] "a tongue that cannot be made is refused"
+      a_tongue_that_cannot_be_made_is_refused (tests/laps.rs)
+  [covered] "a wall that no layer can follow is refused with a place on it"
+      a_wall_that_no_layer_can_follow_is_refused_with_a_place_on_it (src/lap/tests.rs)
+  [covered] "a tongue has the whole width of a wall that gets wider"
+      a_tongue_has_the_whole_width_of_a_wall_that_gets_wider (tests/laps.rs)
+
+cad/lattice_tests.blood
+  [covered] "lattice walls have the thickness asked for"
+      lattice_walls_have_the_thickness_asked_for (tests/fields/lattice.rs)
+  [covered] "a strut lattice has round bars at every period"
+      a_strut_lattice_has_round_bars_at_every_period (tests/fields/lattice.rs)
+  [covered] "a lattice takes the outline of a solid"
+      a_lattice_takes_the_outline_of_a_solid (tests/fields/lattice.rs)
+  [covered] "a solid is filled with a lattice inside a wall"
+      a_solid_is_filled_with_a_lattice_inside_a_wall (tests/fields/lattice.rs)
+  [covered] "a block of lattice is closed at its bounds"
+      a_block_of_lattice_is_closed_at_its_bounds (tests/fields/lattice.rs)
+  [covered] "a mesh with a hole is filled with a lattice"
+      a_mesh_with_a_hole_is_filled_with_a_lattice (tests/fields/lattice.rs)
+  [covered] "walls in mm keep their thickness where the period changes"
+      walls_in_mm_keep_their_thickness_where_the_period_changes (tests/fields/lattice.rs)
+
+cad/mates_tests.blood
+  [covered] "mates pin a box face to face"
+      mates_pin_a_box_face_to_face (src/mates/tests.rs)
+  [covered] "a tilted face turns flat against its partner"
+      a_tilted_face_turns_flat_against_its_partner (src/mates/tests.rs)
+  [covered] "every pair of geometry lands where brepjs puts it"
+      every_pair_of_geometry_lands_where_it_is_asked_to (src/mates/tests.rs)
+  [covered] "an angle mate leaves the asked angle"
+      an_angle_mate_leaves_the_asked_angle (src/mates/tests.rs)
+  [covered] "a shaft in a bore with a shoulder and a key has no freedom left"
+      a_shaft_in_a_bore_with_a_shoulder_and_a_key_has_no_freedom_left (src/mates/tests.rs)
+  [covered] "a chain solves whatever the order of its mates"
+      a_chain_solves_whatever_the_order_of_its_mates (src/mates/tests.rs)
+  [covered] "a later mate moves earlier parts again"
+      a_later_mate_moves_earlier_parts_again (src/mates/tests.rs)
+  [covered] "a loop of parts closes"
+      a_loop_of_parts_closes (src/mates/tests.rs)
+  [covered] "a linkage of any size that can close does"
+      a_linkage_of_any_size_that_can_close_does (src/mates/tests.rs)
+  [covered] "the first axis mate also brings the points of the axes together"
+      every_pair_of_geometry_lands_where_it_is_asked_to, its Concentric case (src/mates/tests.rs)
+  [covered] "mates without a solution say why"
+      mates_without_a_solution_say_why (src/mates/tests.rs)
+  [covered] "three points in any pose are found again"
+      three_points_in_any_pose_are_found_again (src/mates/tests.rs)
+  [covered] "parts that hold each other in a loop find a place"
+      parts_that_hold_each_other_in_a_loop_find_a_place (src/mates/tests.rs)
+  [covered] "faces and edges of a solid give planes and axes"
+      faces_and_edges_of_a_solid_give_planes_and_axes (src/mates/tests.rs)
+  [STRONGER] "flat walls whose corners lie on a circle are no cylinder"
+      flat_walls_whose_corners_lie_on_a_circle_are_no_cylinder (src/mates/tests.rs)
+      added: the corner is also rounded by a real fillet (a_rounded_corner_has_an_axis_but_not_together_with_the_walls_beside_it)
+  [covered] "groups carry their parts and the tree takes the solution"
+      groups_carry_their_parts_and_the_tree_takes_the_solution (src/mates/tests.rs)
+
+cad/measure_moments_tests.blood
+  [NEW] "main axes and solving give back the matrix they came from"
+      main_axes_and_solving_give_back_the_matrix_they_came_from (src/moments.rs)
+
+cad/measure_tests.blood
+  [covered] "inertia, center and weight match the formulas"
+      inertia_center_and_weight_match_the_formulas (tests/measuring/mass.rs)
+  [covered] "several parts weigh as one body"
+      several_parts_weigh_as_one_body (tests/measuring/mass.rs)
+  [covered] "surface and edge measures of a box and a cone"
+      surface_and_edges_of_a_box_and_a_cone_balance (tests/measuring/mass.rs)
+  [covered] "the main box finds a part that lies at an angle"
+      the_main_box_finds_a_part_that_lies_at_an_angle (tests/measuring/mass.rs)
+
+cad/mesh_tests.blood
+  [covered] "open, inward and broken meshes are refused"
+      open_inward_and_broken_meshes_are_refused (tests/engine/meshes.rs)
+  [covered] "loose triangles join at equal places and give the same solid"
+      loose_triangles_join_at_equal_places_and_give_the_same_solid (tests/engine/meshes.rs)
+  [covered] "every surface has to face the right way, not only the largest"
+      every_surface_has_to_face_the_right_way_not_only_the_largest (tests/engine/meshes.rs)
+  [covered] "a point that no triangle uses does not change the volume of a mesh"
+      a_point_that_no_triangle_uses_does_not_change_the_volume_of_a_mesh (tests/engine/meshes.rs)
+
+cad/placement_tests.blood
+  [covered] "a placement turns, moves and leads back"
+      a_placement_turns_moves_and_leads_back (tests/placements.rs)
+  [covered] "a placement has the numbers of a 3MF transform"
+      a_placement_has_the_numbers_of_a_3mf_transform (tests/placements.rs)
+  [covered] "maps that change the part are not placements"
+      maps_that_change_the_part_are_not_placements (tests/placements.rs)
+
+cad/plane_tests.blood
+  [covered] "planes turn sketch points into places and back"
+      planes_turn_sketch_points_into_places_and_back (tests/engine/planes.rs)
+  [covered] "directions and planes that cannot exist are refused"
+      directions_and_planes_that_cannot_exist_are_refused (tests/engine/planes.rs)
+  [covered] "a plane goes along with the face that it lies on"
+      a_plane_goes_along_with_the_face_that_it_lies_on (tests/engine/planes.rs)
+
+cad/primitive_tests.blood
+  [covered] "round shapes approach their formulas"
+      round_shapes_approach_their_formulas (tests/engine/primitives.rs)
+  [covered] "boxes, cones and ellipsoids have the size and place they are given"
+      boxes_cones_and_ellipsoids_have_the_size_and_place_they_are_given (tests/engine/primitives.rs)
+  [covered] "primitives without size are refused"
+      primitives_without_size_are_refused (tests/engine/primitives.rs)
+
+cad/profile_tests.blood
+  [covered] "inset moves lines and arcs, and refuses to erase them"
+      inset_moves_lines_and_arcs_and_refuses_to_erase_them (tests/engine/profiles.rs)
+  [covered] "bad profiles are refused"
+      bad_profiles_are_refused (tests/engine/profiles.rs)
+  [covered] "holes that cross by less than a facet can show are refused by a finer sweep"
+      holes_that_cross_by_less_than_a_facet_can_show_are_refused_by_a_finer_sweep (tests/engine/profiles.rs)
+  [STRONGER] "strips thinner than the chord get enough facets"
+      strips_thinner_than_the_chord_get_enough_facets (src/profile/tests.rs)
+      added: the cap also as a disk cut by a square, and the ring around a disk does not cross it, at gaps of 0.003, 0.001 and 0.0001 mm
+  [covered] "more facets never hide a real crossing"
+      more_facets_never_hide_a_real_crossing (src/profile/tests.rs)
+  [covered] "edges too short to see are no crossing"
+      edges_too_short_to_see_are_no_crossing (src/profile/tests.rs)
+  [covered] "a profile without its holes is the whole outline"
+      a_profile_without_its_holes_is_the_whole_outline (tests/engine/profiles.rs)
+
+cad/projection_tests.blood
+  [covered] "the outline of a flat face lies on the face"
+      the_outline_of_a_flat_face_lies_on_the_face (tests/measuring/outlines.rs)
+  [covered] "a whole cylinder unrolls to a rectangle around the place"
+      a_whole_cylinder_unrolls_to_a_rectangle_around_the_place (tests/measuring/outlines.rs)
+  [covered] "part of a round face unrolls with its true lengths"
+      part_of_a_round_face_unrolls_with_its_true_lengths (tests/measuring/outlines.rs)
+  [covered] "a cylinder with a slanted end unrolls to a wave"
+      a_cylinder_with_a_slanted_end_unrolls_to_a_wave (tests/measuring/outlines.rs)
+  [covered] "a cone unrolls to a slice of a disk"
+      a_cone_unrolls_to_a_slice_of_a_disk (tests/measuring/outlines.rs)
+  [covered] "a frame that follows the edge of a round face goes back onto it"
+      a_frame_that_follows_the_edge_of_a_round_face_goes_back_onto_it (tests/detail/unrolled.rs)
+  [covered] "a face past the far side or through a tip keeps its shape"
+      a_face_past_the_far_side_or_through_a_tip_keeps_its_shape (tests/measuring/outlines.rs)
+  [covered] "a step on the far side is cut open on its corner"
+      a_step_on_the_far_side_is_cut_open_on_its_corner (tests/measuring/outlines.rs)
+  [covered] "an edge that winds across the far side is refused"
+      an_edge_that_winds_across_the_far_side_is_refused (tests/measuring/outlines.rs)
+
+cad/round_faces_tests.blood
+  [covered] "a round knows its surface"
+      a_round_knows_its_surface (tests/edges/faces.rs)
+  [covered] "the round where two rods cross is one free face"
+      the_round_where_two_rods_cross_is_one_free_face (tests/edges/faces.rs)
+  [covered] "the inside of a wall lies on the true surface behind a round"
+      behind_a_round_on_a_rod, over_the_foot_of_a_boss (src/offset/tests.rs)
+  [covered] "the inside of a vase lies on the true surface"
+      inside_a_vase (src/offset/tests.rs)
+  [covered] "the inside of a vase holds as much as that of a finer one"
+      the_inside_of_a_vase_holds_as_much_as_that_of_a_finer_one (src/offset/tests.rs)
+  [STRONGER] "a pointed cone shrinks and can be hollow"
+      a_pointed_cone_shrinks_and_can_be_hollow (tests/shells/cones.rs)
+      added: the hollow cone is proven closed
+  [covered] "a pointed cone grows a ball at its tip"
+      a_pointed_cone_grows_a_ball_at_its_tip (tests/shells/cones.rs)
+  [covered] "a cone that is cut through its tip and a pointed pit grow a ball there too"
+      a_cone_that_is_cut_through_its_tip_grows_a_ball_there_too, a_pointed_pit_grows_a_ball_at_its_tip (tests/shells/cones.rs)
+  [NEW] "a rod that ends in half a ball knows it, also inside of a wall"
+      a_rod_that_ends_in_half_a_ball_knows_it_also_inside_of_a_wall (src/offset/tests.rs)
+  [covered] "a layer carries only the round faces that it stands on"
+      a_layer_carries_only_the_round_faces_that_it_stands_on (src/offset/tests.rs)
+
+cad/search_tests.blood
+  [NEW] "a row of triangles finds all that each of them finds across from it"
+      a_run_of_triangles_finds_all_that_each_of_them_finds_across_from_it (src/walls/tests.rs)
+  [NEW] "a row of triangles finds the same ones that face it as each of them does"
+      a_row_of_triangles_finds_the_same_ones_that_face_it_as_each_of_them_does (src/fold/sides/tests.rs)
+  [NEW] "the room below and above a place is what a look at all faces finds"
+      the_room_below_and_above_a_place_is_what_a_look_at_all_faces_finds (src/printing/grid/tests.rs)
+  [NEW] "a face is found beside its narrow tip as far as it counts there"
+      a_face_is_found_beside_its_narrow_tip_as_far_as_it_counts_there (src/printing/grid/tests.rs)
+  [NEW] "an edge is held by the same faces as after a look at all in its cells"
+      an_edge_is_held_by_the_same_faces_as_after_a_look_at_all_in_its_cells (src/printing/grid/tests.rs)
+
+cad/select_tests.blood
+  [covered] "a box has 6 faces, 12 edges and 8 corners, found by direction, plane, size and place"
+      a_box_has_six_faces_twelve_edges_and_eight_corners (tests/topology/grouping.rs), a_box_is_searched_by_direction_plane_size_and_place (tests/topology/finders.rs)
+  [covered] "a drilled plate: the hole is a hollow cylinder with two closed rims"
+      a_hole_from_a_file_is_a_hollow_cylinder_with_two_closed_rims (tests/topology/grouping.rs), built shapes in tests/shown/kinds.rs
+  [covered] "round corners stay apart from the flat faces they run into"
+      round_corners_stay_apart_from_the_flat_faces_they_run_into (tests/topology/grouping.rs)
+  [covered] "cones, spheres and rings are recognized with their sizes"
+      cones_spheres_and_rings_have_their_sizes (tests/topology/grouping.rs)
+  [covered] "faces that Booleans cut through keep their shape"
+      faces_that_booleans_cut_through_keep_their_shape (tests/topology/grouping.rs)
+  [covered] "finders combine, and refuse what has no single answer"
+      finders_combine, finders_refuse_what_has_no_single_answer (tests/topology/finders.rs)
+  [covered] "points and directions along edges"
+      points_and_directions_along_edges (tests/topology/grouping.rs)
+  [covered] "picked faces and edges reach the operations, on their own solid only"
+      picked_faces_work_on_their_own_solid_only (tests/topology/names_kept.rs)
+  [covered] "exact angles and directions of round faces"
+      exact_angles_and_directions_of_round_faces (tests/topology/finders.rs)
+  [covered] "large faces stay whole through the rounding of a file"
+      large_faces_stay_whole_through_the_rounding_of_a_file (tests/shown/kinds.rs)
+  [covered] "faces, edges and corners of another grouping are foreign"
+      faces_edges_and_corners_of_another_grouping_are_foreign (tests/topology/finders.rs)
+  [covered] "a finder refuses a box with a corner that is no number"
+      numbers_that_nothing_can_fit_are_refused (tests/topology/finders.rs)
+  [covered] "a built part gives its exact surfaces, however few facets it has"
+      a_built_part_has_its_exact_surfaces_however_few_facets_it_has (tests/topology/grouping.rs)
+  [covered] "a built polygon with many sides has as many flat faces"
+      a_built_polygon_with_many_sides_has_as_many_flat_faces (tests/topology/grouping.rs)
+  [covered] "arcs that run into each other stay faces of their own"
+      arcs_that_run_into_each_other_stay_faces_of_their_own (tests/topology/grouping.rs)
+  [covered] "a file and a built part keep their own kind of faces after a union"
+      a_file_and_a_built_part_keep_their_own_kind_of_faces_after_a_union (tests/shown/kinds.rs)
+  [covered] "a ring bends by its tube, and around its axis by its size"
+      a_ring_bends_by_its_tube_and_around_its_axis_by_its_size (tests/topology/finders.rs)
+
+cad/select_loops_tests.blood
+  [STRONGER] "loops around faces, and a flat face as a profile"
+      walks_go_around_faces_and_a_flat_face_becomes_a_profile (tests/topology/grouping.rs), walks_are_found_by_edges_length_and_face (tests/topology/finders.rs)
+      added: the lid without a hole, extruded: 1200 mm3 from z = 5 to x = 30
+  [covered] "single faces, edges and corners are tested against a finder"
+      single_parts_are_tested_against_a_finder (tests/topology/finders.rs)
+  [covered] "curvature of flat and round faces"
+      curvature_of_flat_and_round_faces (tests/topology/finders.rs)
+  [covered] "a summary counts bodies, surfaces, faces, edges and corners"
+      a_summary_counts_bodies_surfaces_faces_edges_and_corners (tests/topology/finders.rs)
+  [-------] "sketch corners by place and angle"
+      NOT PORTED: Rust has no `corner_finder` and no `Loop.find_corners`. `Drawing::cut_corners` takes a condition on each corner instead, tested in tests/engine/corners.rs
+
+cad/select_names_tests.blood
+  [covered] "a name leads to the same face at every size"
+      a_name_leads_to_the_same_face_at_every_size (tests/topology/names.rs)
+  [covered] "names stay through moves, rounds, cuts and shells"
+      names_stay_through_moves_and_cuts (tests/topology/names.rs), names_stay_through_a_round_and_a_drill, a_tray_keeps_the_names_of_its_outside (tests/topology/names_kept.rs)
+  [covered] "a face that vanishes with a size is gone, and never another one"
+      a_face_that_vanishes_with_a_size_is_gone_and_never_another_one (tests/topology/names.rs)
+  [covered] "a slot splits a face and leaves its surface"
+      a_slot_splits_a_face_and_leaves_its_surface (tests/topology/names.rs)
+  [covered] "a flush neighbor joins a face, and its surface stays"
+      a_flush_neighbor_joins_a_face_and_its_surface_stays (tests/topology/names.rs)
+  [covered] "sides are counted, so another outline is refused"
+      sides_are_counted_so_another_outline_is_refused (tests/topology/names.rs)
+  [covered] "a feature made in several steps has no start, end or sides"
+      a_feature_made_in_several_steps_has_no_start_end_or_sides (tests/topology/names.rs)
+  [covered] "a name is refused when it is empty, taken, unknown or out of place"
+      a_name_is_refused_when_it_is_empty_taken_unknown_or_out_of_place (tests/topology/names.rs)
+  [covered] "copies share a name, and a second name tells them apart"
+      copies_share_a_name (tests/topology/names.rs), a_name_in_a_finder_narrows_it (tests/topology/finders.rs)
+  [covered] "chosen faces can have a name of their own"
+      chosen_faces_can_have_a_name_of_their_own (tests/topology/names.rs)
+  [STRONGER] "names through offsets, drafts, stretches and bodies"
+      names_stay_through_offsets_and_stretches (tests/topology/names_kept.rs), bodies_keep_their_own_names (tests/topology/names.rs), a_face_that_tilts_keeps_its_number_and_name (tests/shells/offsets.rs)
+      added: a grown, a shrunk and a thickened solid refuse with exactly `Gone`
+  [covered] "faces that move onto one plane join their names there only"
+      faces_that_move_onto_one_plane_join_their_names_there_only (tests/topology/names_kept.rs)
+  [covered] "a part of a face that a moved wall may have taken is no answer"
+      a_part_of_a_face_that_a_moved_wall_may_have_taken_is_no_answer (tests/topology/names_kept.rs)
+  [covered] "a part of a face that went with a removed boss is no answer"
+      a_part_of_a_face_that_went_with_a_removed_boss_is_no_answer (tests/topology/names_kept.rs)
+  [covered] "a part of a face that may have gone away is no answer"
+      a_part_of_a_face_that_may_have_gone_away_is_no_answer (tests/topology/names.rs)
+  [covered] "a name for a piece of a face changes no other name"
+      a_name_for_a_piece_of_a_face_changes_no_other_name (tests/topology/names.rs)
+  [covered] "names stay when a solid gets fewer triangles"
+      names_stay_when_a_solid_gets_fewer_triangles (tests/topology/names.rs)
+  [covered] "a feature covers a face that its own parts became"
+      a_feature_covers_a_face_that_its_own_parts_became (tests/topology/names.rs)
+  [covered] "a tag on a part of a face does not hide the others"
+      a_tag_on_a_part_of_a_face_does_not_hide_the_others (tests/painting.rs)
+  [covered] "a tag that grows over a whole face selects it"
+      a_tag_that_grows_over_a_whole_face_selects_it (tests/painting.rs)
+  [covered] "new faces need the solid that was edited, also when it is a free shape"
+      new_faces_need_the_solid_that_was_edited (tests/topology/names.rs)
+
+cad/show_tests.blood
+  [STRONGER] "faces, edges and corners print what they are and where, without their lists"
+      faces_edges_and_corners_say_what_they_are (tests/topology/finders.rs)
+      added: the text of a walk
+  [-------] "options and results print their fields"
+      NOT WANTED: Rust has no `Show` of its own. `Debug` is derived and prints every field
+  [-------] "types with long lists show the first members and how many more there are"
+      NOT WANTED: no `Show` and no `first_few` in Rust. `Display` exists for faces, edges, corners and walks, and those are tested
+  [-------] "the comparison of print directions fits on a screen"
+      NOT PORTED: `printing_direction` has no Rust code yet (PORTED.md says so)
+
+cad/simplify_tests.blood
+  [covered] "a finely cut block goes back to its twelve triangles and moves nowhere"
+      a_finely_cut_block_goes_back_to_its_twelve_triangles_and_moves_nowhere (tests/simplify.rs)
+  [covered] "a ball gets as coarse as the distance allows, and no coarser"
+      a_ball_gets_as_coarse_as_the_distance_allows_and_no_coarser (tests/simplify.rs)
+  [covered] "a smooth surface that bends both ways gets no ridges"
+      a_smooth_surface_that_bends_both_ways_gets_no_ridges (tests/simplify.rs)
+  [covered] "flat faces beside a rounding stay whole, and so do sharp edges"
+      flat_faces_beside_a_rounding_stay_whole_and_so_do_sharp_edges (tests/simplify.rs)
+  [covered] "a thin wall and a thin gap keep more than half of their width"
+      a_thin_wall_and_a_thin_gap_keep_more_than_half_of_their_width (tests/simplify.rs)
+  [covered] "the tip of a wedge keeps its distance from the face before it"
+      the_tip_of_a_wedge_keeps_its_distance_from_the_face_before_it (tests/simplify.rs)
+  [covered] "a face that does not stay flat does not keep its plane"
+      a_face_that_does_not_stay_flat_does_not_keep_its_plane (tests/simplify.rs)
+  [covered] "faces keep their numbers and surfaces, and the border between two of them stays"
+      faces_keep_their_numbers_and_surfaces_and_the_border_between_two_of_them_stays (tests/simplify.rs)
+  [covered] "a distance as large as the solid does not compare every triangle with every other"
+      a_distance_as_large_as_the_solid_does_not_compare_every_triangle_with_every_other (tests/simplify.rs)
+  [covered] "the search for the other side finds the same face as a look at every pair"
+      the_search_finds_the_same_face_as_a_look_at_every_pair (src/simplify/opposite/tests.rs)
+  [covered] "a sliver has all the room and takes none from others"
+      a_sliver_has_all_the_room_and_takes_none_from_others (src/simplify/opposite/tests.rs)
+  [covered] "sharp edges between curved or rough faces stay, however small the triangles are"
+      sharp_edges_between_curved_or_rough_faces_stay_however_small_the_triangles_are (tests/simplify.rs)
+  [covered] "a regular grid goes away in a short time, and leaves no pile of pieces"
+      a_regular_grid_goes_away_and_leaves_no_pile_of_pieces (src/simplify/ground/tests.rs)
+  [covered] "one triangle over tens of thousands is close to all of them"
+      one_triangle_over_tens_of_thousands_is_close_to_all_of_them (src/simplify/ground/tests.rs)
+  [covered] "a round face of long, thin triangles does not compare every one with every other"
+      a_round_face_of_long_thin_triangles_does_not_compare_every_one_with_every_other (tests/simplify.rs)
+  [covered] "a distance or an angle out of range is refused"
+      a_distance_or_an_angle_out_of_range_is_refused (tests/simplify.rs)
+  [covered] "a hull keeps the corners of edges whose points are off by rounding"
+      the_corners_of_edges_stay_whose_points_are_off_by_rounding (src/flat_hull.rs)
+
+cad/solid_tests.blood
+  [covered] "block has exact volume, area, centroid and topology"
+      a_block_has_exact_volume_area_centroid_and_topology (tests/engine/solids.rs)
+  [covered] "mirror keeps the outside out"
+      a_mirror_keeps_the_outside_out (tests/engine/solids.rs)
+  [covered] "a move that rounds the solid away is refused"
+      a_move_that_rounds_the_solid_away_is_refused (tests/engine/maps.rs)
+
+cad/tolerance_tests.blood
+  [covered] "facets stay within the tolerance of the circle"
+      facets_stay_within_the_tolerance_of_the_circle (src/curve/tests.rs)
+  [covered] "tolerances that ask for too many facets are refused"
+      tolerances_that_ask_for_too_many_facets_are_refused (tests/engine/primitives.rs)
+  [covered] "a sheared circle keeps the chord on its long radius"
+      a_sheared_circle_keeps_the_chord_on_its_long_radius (src/curve/tests.rs)
+
+cad/tree_tests.blood
+  [covered] "a tree finds every box that meets a probe and every pair of boxes that meet"
+      a_tree_finds_every_box_that_meets_a_probe_and_every_pair_of_boxes_that_meet (src/tree/tests.rs)
+  [covered] "boxes in one place and boxes without a width still make a tree"
+      boxes_in_one_place_and_boxes_without_a_width_still_make_a_tree (src/tree/tests.rs)
+
+cad/voxel_tests.blood
+  [covered] "every pattern of a cell has a way to split it that stays apart"
+      every_pattern_of_a_cell_has_a_way_to_split_it_that_stays_apart (src/field/pattern.rs)
+  [covered] "random fields always give a closed solid without crossings"
+      random_fields_always_give_a_closed_solid_without_crossings (src/field/tests.rs)
+  [covered] "volumes come closer to the exact ones as cells shrink"
+      volumes_come_closer_to_the_exact_ones_as_cells_shrink (tests/fields/exact.rs)
+  [covered] "joined, cut and shared solids match the exact kernel"
+      joined_cut_and_shared_solids_match_the_exact_kernel (tests/fields/exact.rs)
+  [covered] "solids that touch are joined, and nothing left is an error"
+      solids_that_touch_are_joined_and_nothing_left_is_an_error (tests/fields/exact.rs)
+  [covered] "offsets round outer edges and shells keep their wall"
+      offsets_round_outer_edges_and_shells_keep_their_wall (tests/fields/exact.rs)
+  [covered] "growing and shrinking again closes a slot and keeps the rest"
+      growing_and_shrinking_again_closes_a_slot_and_keeps_the_rest (tests/fields/exact.rs)
+  [covered] "fields refuse other grids and distances without room"
+      fields_refuse_other_grids_and_distances_without_room (tests/fields/exact.rs)
+  [covered] "grids are refused before they take memory"
+      grids_are_refused_before_they_take_memory (tests/fields/exact.rs)
+  [covered] "thin walls keep their size or are refused"
+      thin_walls_keep_their_size_or_are_refused (tests/fields/thin.rs)
+  [covered] "winding numbers tell inside from outside, and stay useful with holes"
+      winding_numbers_tell_inside_from_outside_and_stay_useful_with_holes (tests/fields/repair.rs)
+  [covered] "repair closes holes, turns meshes around and joins crossing shells"
+      repair_closes_holes_turns_meshes_around_and_joins_crossing_shells (tests/fields/repair.rs)
+  [covered] "repair goes on without thin parts when told to"
+      repair_goes_on_without_thin_parts_when_told_to (tests/fields/repair.rs)
+  [covered] "the skin over a hole ends at the outermost points"
+      the_skin_over_a_hole_ends_at_the_outermost_points (tests/fields/repair.rs)
+  [covered] "sizes from 1 to 400 mm come out the same"
+      sizes_from_1_to_400_mm_come_out_the_same (tests/fields/exact.rs)
+  [covered] "repair joins shells that overlap by a thin film"
+      repair_joins_shells_that_overlap_by_a_thin_film (tests/fields/repair.rs)
+  [covered] "solids whose shells overlap are sampled as one"
+      solids_whose_shells_overlap_are_sampled_as_one (tests/fields/exact.rs)
+  [covered] "a small grid looks at no more of a huge face than it covers"
+      a_small_grid_looks_at_no_more_of_a_huge_face_than_it_covers (src/field/tests.rs)
+  [covered] "fields on one grid combine like solids"
+      fields_on_one_grid_combine_like_solids (tests/fields/exact.rs)
+  [covered] "a mesh with a hole is offset"
+      a_mesh_with_a_hole_is_offset (tests/fields/exact.rs)
+  [covered] "a mesh with a hole is hollowed"
+      a_mesh_with_a_hole_is_hollowed (tests/fields/exact.rs)
+  [covered] "parts and holes that slip between all lines of samples are refused"
+      parts_and_holes_that_slip_between_all_lines_of_samples_are_refused (tests/fields/thin.rs)
+  [covered] "thin parts matter only where the result needs them"
+      thin_parts_matter_only_where_the_result_needs_them (tests/fields/thin.rs)
+  [covered] "a refused offset leaves every distance as it was"
+      a_refused_offset_leaves_every_distance_as_it_was (src/field/tests.rs)
+  [covered] "repair turns around the one surface that faces the wrong way"
+      a_grid_repair_turns_surfaces_that_face_the_wrong_way, repair_closes_holes_turns_meshes_around_and_joins_crossing_shells (tests/fields/repair.rs)
+  [covered] "sharp edges and gaps are rounded off, not refused"
+      sharp_edges_and_gaps_are_rounded_off_and_not_refused (tests/fields/thin.rs)
+  [covered] "thin rims and narrow gaps beside a rod are rounded off"
+      thin_rims_and_narrow_gaps_beside_a_rod_are_rounded_off (tests/fields/thin.rs)
+  [covered] "an offset refuses a wall that gets too thin"
+      an_offset_refuses_a_wall_gap_or_bar_that_gets_too_thin (tests/fields/thin.rs)
+  [covered] "an offset refuses a gap that gets too thin"
+      an_offset_refuses_a_wall_gap_or_bar_that_gets_too_thin (tests/fields/thin.rs)
+  [covered] "an offset refuses a bar that gets too thin"
+      an_offset_refuses_a_wall_gap_or_bar_that_gets_too_thin (tests/fields/thin.rs)
+  [covered] "an offset keeps a wall of two cells, and what is gone is no leftover"
+      an_offset_keeps_a_wall_of_two_cells_and_what_is_gone_is_no_leftover (tests/fields/thin.rs)
+  [covered] "a shell refuses a cavity that is too thin or missing"
+      a_shell_refuses_a_cavity_that_is_too_thin_or_missing (tests/fields/thin.rs)
+  [covered] "closing a gap may leave a groove that ends sharp"
+      closing_a_gap_may_leave_a_groove_that_ends_sharp (tests/fields/thin.rs)
+  [covered] "a grid keeps every body or refuses it, and leaves no crumbs"
+      a_grid_keeps_every_body_or_refuses_it_and_leaves_no_crumbs (tests/fields/thin.rs)
+  [covered] "a crumb that was left out stays out when distances are measured again"
+      a_crumb_that_was_left_out_stays_out_when_distances_are_measured_again (tests/fields/exact.rs)
+  [covered] "a small tool that only touches the part is no lost body"
+      a_small_tool_that_only_touches_the_part_is_no_lost_body (tests/fields/thin.rs)
+  [covered] "a mesh with a split seam is repaired and its patches are no lost bodies"
+      a_mesh_with_a_split_seam_is_repaired_and_its_patches_are_no_lost_bodies (tests/fields/repair.rs)
+  [covered] "a small pointed body stays or is refused, and never vanishes"
+      a_small_pointed_body_stays_or_is_refused_and_never_vanishes (tests/fields/thin.rs)
+  [covered] "a ball that an offset leaves smaller than two cells stays"
+      a_ball_that_an_offset_leaves_smaller_than_two_cells_stays (tests/fields/exact.rs)
+  [STRONGER] "a grid repair turns surfaces that face the wrong way"
+      a_grid_repair_turns_surfaces_that_face_the_wrong_way (tests/fields/repair.rs)
+      added: the number of shells of each result
+
+cad/cad_tests.blood
+  Only helpers, no tests
