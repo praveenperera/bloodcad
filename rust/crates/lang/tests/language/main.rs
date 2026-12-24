@@ -16,6 +16,7 @@ mod free;
 mod gears;
 mod habits;
 mod hints;
+mod joined;
 mod large;
 mod leaning;
 mod model;

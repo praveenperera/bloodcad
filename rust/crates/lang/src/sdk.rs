@@ -738,6 +738,27 @@ fn drawings(all: &mut Registry) {
     )
     .in_order();
     all.function(
+        "join_all",
+        "everything in any of the drawings, in one step, as in `join_all(for x in places { circle(radius: 2mm, at: (x, 0mm))? })?`. A list needs at least one",
+        ["drawings"],
+        |drawings: List<Drawing>| Drawing::join_all(&drawings.0),
+    );
+    all.function(
+        "join_all",
+        "it with all of the others, in one step",
+        ["drawing", "others"],
+        |drawing: Drawing, mut others: List<Drawing>| {
+            others.0.insert(0, drawing);
+            Drawing::join_all(&others.0)
+        },
+    );
+    all.function(
+        "cut_all",
+        "what is left without any of the others, in one step. A loop takes many holes with `with_holes`",
+        ["drawing", "others"],
+        |drawing: Drawing, others: List<Drawing>| drawing.cut_all(&others.0),
+    );
+    all.function(
         "common",
         "everything that is in both",
         ["drawing", "other"],

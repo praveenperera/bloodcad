@@ -72,7 +72,10 @@ pub fn only_problem(lines: &str) -> Diagnostic {
 #[track_caller]
 pub fn assert_wrong_unit(lines: &str) {
     let problem = only_problem(lines);
-    let is_unit = matches!(problem.code, Code::UnitMismatch | Code::TypeMismatch);
+    let is_unit = matches!(
+        problem.code,
+        Code::UnitMismatch | Code::MissingUnit | Code::TypeMismatch
+    );
     assert!(is_unit, "{problem:?}\n{lines}");
 }
 
