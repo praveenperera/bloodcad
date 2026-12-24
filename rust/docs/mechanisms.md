@@ -178,16 +178,20 @@ fn main() -> bloodcad::Result<()> {
   its own over a shorter range
 - `with_assembly` adds all parts of an `Assembly` under their names
 - Parts that slide on each other need `with_touching`, with how deep they may press into each other. That is proven for the whole way
-  as well. `with_joined` is for glue, screws and press fits
+  as well, and also for two parts that stand still or move alike. A rib that is thinner than this depth is never too deep. `with_joined` is
+  for glue, screws and press fits, and nothing is compared between the two
 - `play_along` and `play_around` tell how far a solid can go before another one stops it. It may slide along those that it touches
-- `check_rest` lets loose parts sink onto each other and proves that they do not climb on the way. Parts go straight down. They do not tilt
-  or roll, as the planets of a gearbox on its edge do
+- `check_rest` lets loose parts sink onto each other and proves for the whole way that none climbs by more than you allow, and that
+  something is always under each of them, however narrow a hole or a rib is. Parts go straight down. They do not tilt or roll, as the
+  planets of a gearbox on its edge do
 - Parts are rigid. Nothing here tells about forces or wear
 - `GearDrive`, `StepDrive` and `PlanetaryGears` have a `motion`, and `PlanetarySet::check` also proves that its teeth hold it together
 
 What the proof counts as in the way:
 
-- Parts that may not touch: everything, down to a gap of 0.0001 mm
+- Parts that may not touch: everything, down to a gap of 0.0001 mm, and a part that lies wholly inside another one. The gap that you
+  ask for is a hard limit between the facets, which lie up to 0.01 mm inside of round parts
+- Parts that move alike: what reaches 0.02 mm deep into both
 - Parts that may touch, and a part on its way in `play_along` and `play_around`: what reaches 0.02 mm deep into both. Anything thinner than
   that is contact, since facets of round parts reach into each other by about half as much. Something up to a tenth thinner can count
   as well

@@ -271,8 +271,11 @@ impl<D: Drive> Motion<D> {
 
     /// Lets two parts touch as they move, and go up to `deep` into each other
     ///
-    /// This is for parts that slide on each other without a gap, and for a press fit. Below 0.02 mm
-    /// nothing is told apart from touching, since facets of round parts reach into each other
+    /// This is for parts that slide on each other without a gap, and for a press fit. [`Motion::check`]
+    /// proves for the whole range that no ball larger than `deep` fits into what both share, also when
+    /// the two stand still or move alike. So something thinner than `deep`, such as a rib, is never
+    /// too deep. Below 0.02 mm nothing is told apart from touching, since facets of round parts reach
+    /// into each other
     pub fn with_touching(self, first: &str, second: &str, deep: Length) -> Result<Self> {
         self.changed(|m| m.with_touching(first, second, deep.in_mm()))
     }
@@ -286,10 +289,14 @@ impl<D: Drive> Motion<D> {
     /// Proves that all parts that move against each other keep this gap over the whole range, and
     /// that no others share material
     ///
-    /// With a gap of zero they only must not touch. A proof is much faster where there is some
-    /// more room than what is asked for
+    /// The gap is that of the facets, which lie up to 0.01 mm inside of round parts, and it is
+    /// compared exactly: only 0.000001 mm are left for rounding. With a gap of zero the parts only
+    /// must not touch. A part that lies wholly inside another one is in its way too. Parts that move
+    /// alike may touch, and share no more than a ball of 0.02 mm
+    ///
+    /// A proof is much faster where there is some more room than what is asked for
     pub fn check(&self, gap: Length) -> Result<()> {
-        // a finer look than a tenth of the gap finds nothing that matters
+        // this is only how well a gap that is too small gets told, and the limit itself is exact
         let accuracy = (gap.in_mm() / 10.0).clamp(0.001, 1.0);
         self.made
             .check_clearance(gap.in_mm(), accuracy)
@@ -320,6 +327,13 @@ impl<D: Drive> Motion<D> {
     ///
     /// Loose parts close their gaps downward, and may then hit what they clear in the model. `held`
     /// names what a table, a hand or a screw keeps in place, and `up` points away from the ground.
+    ///
+    /// That is proven for the whole range: nothing lifts a part by more than `climb` above the deepest
+    /// place that it ever had, and something is always under it, however narrow a hole or a rib is.
+    /// Two parts count as lifted when they would be deeper in each other than [`Motion::with_touching`]
+    /// allows them. Where the climb is too near to the limit to tell, the fault is
+    /// [`FaultCode::Undecided`]
+    ///
     /// Facets of round parts take 0.01 mm of the climb, which can be up to 10 mm. Parts go straight
     /// down. They do not tilt or roll
     pub fn check_rest(&self, held: &[&str], up: Direction, climb: Length) -> Result<Vec<Rest<D>>> {

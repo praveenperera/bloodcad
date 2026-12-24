@@ -17,7 +17,8 @@ refusal.
 | `mates_solve` | `mates/rule.rs`, `mates/system.rs` | same |
 | `mates_together` | `mates/together.rs` | same, but see "a count below zero" |
 | `fit` (`interference`, `Solid.group`) | `interference.rs` | changed, see "doubt has an answer of its own" |
-| `lap`, `drag` | none yet | wait for plates, offsets and strips of rounds from the branch with shells |
+| `lap` | | done with the sweeps, see [PORTED-curves.md](PORTED-curves.md) |
+| `drag` | | done with the edits of features, see [PORTED-topology.md](PORTED-topology.md) |
 
 | Family | Seeds | Same | Different | Judged by itself: wrong | refused |
 | --- | --- | --- | --- | --- | --- |
@@ -116,7 +117,7 @@ New for models in `bloodcad`: `Gear` (`external`, `ring`, `mate`, `ring_around`,
 | `motion_path` | `motion/path.rs` | same |
 | `motion_search` | `motion/search.rs`, `motion/leg.rs`, `motion/pair.rs` | same. Parts that turn around one axis are first compared by their rings around it (`motion/ring.rs`), which keeps every answer |
 | `motion_play` | `motion/play.rs`, `motion/skin.rs` | changed, see below |
-| `motion_drop` | `motion/drop.rs` | same |
+| `motion_drop` | `motion/drop.rs`, `motion/support.rs` | changed, see "held up all the way" |
 | `motion_rest` | `motion/rest.rs` | changed, see below |
 | `motion_looks`, `Motion.positions` | | left out. They give places to look at, and the proof needs none |
 | `kit/movement`, `kit/play` | | left out. A model calls `Motion::check` itself, and a design has no list of movements yet |
@@ -132,6 +133,21 @@ New for models in `bloodcad`: `Gear` (`external`, `ring`, `mate`, `ring_around`,
   proven, and `Motion::sinks` answers for two parts
 - **A part at rest that runs into something from the side is a collision.** Blood lifts it over, however high the thing is, or says that
   nothing is proven. A climb is only told where the shape of the parts lifts it
+- **Parts that may touch are compared wherever they are.** Two such parts that stood still or moved alike were left out, and so was
+  one part wholly inside another one, and two bars that cross with no corner in each other. All of these are answered from what lies
+  deep in both now
+- **A gap is a hard limit.** `check` could take a gap for enough that was up to a tenth too small. Only 0.000001 mm are left for rounding
+  now. The accuracy only says how well a gap that is too small gets told
+- **Held up all the way.** Blood looks at places on the way to see what a loose part lies on, so a part could cross a hole that no look had
+  under it, or climb a rib between two looks. `motion/support.rs` proves for the whole range that something is under each loose part, and
+  `motion/rest.rs` that nothing lifts one by more than `most` above the deepest place that it had. That limit is exact, where a chain
+  of loose parts could climb by twice as much before. Where the climb is too near to it, the answer is `Unproven`
+- **A press fit counts at rest too.** What `with_touching` allows two parts is also how deep they may be in each other before one lifts
+  the other. So a rib that is thinner than this depth lifts nobody
+- **Mates that hold only out of reach are refused.** Two planes that are nearly parallel can meet more than 1 km away, where rounding is
+  as large as what the mates ask for. That is `TooFar` with the name of the part
+- **Teeth that are thicker than their spaces.** Pairs, bevel gears, worms and racks with less than no backlash made parts that overlap, and
+  are refused with the backlash
 - **The begin of a stop.** Blood tells it from two balls in what both parts share. Where the part first rubs along something else, that
   guess was up to 0.14 mm early. It is now checked against how far the part has gone straight into the stop
 
@@ -167,9 +183,74 @@ of 0.02 to 1 mm on ways of up to 1,000 mm. Knobs are round parts in snug holes b
 - Something thinner than 0.02 mm counts as contact for parts that may touch and for parts on their way in `play_of`. Something up to a
   tenth thinner than the limit can count already
 - A `deep` that is allowed also hides whatever is thinner than it
-- A path is compared with its function at three places of each piece, so a jump that comes back between them stays unseen
+- A path is compared with its function at 4,000 even steps of the range and at three places of each piece. A bump that is shorter than
+  1/1000 of the range may stay unseen. The reference looks only at the three places and misses bumps of 1/100 of the range
 - A search that takes too many steps answers `Unproven` with the place that it got to
 
 New for models in `bloodcad`: `Motion` (`with_moving`, `with_still`, `with_path`, `with_assembly`, `with_touching`, `with_joined`, `check`,
 `closest`, `collisions`, `check_rest`), `Follow::around`, `Pushed`, `Solid::play_along`, `Solid::play_around`, `motion` of `GearDrive`, `StepDrive` and
 `PlanetaryGears`, and `PlanetarySet::check`.
+
+## Joints
+
+| Blood | Rust (`kernel/src`) | State |
+| --- | --- | --- |
+| `joint` | `joint.rs`, `joint/check.rs`, `joint/fault.rs`, `joint/size.rs`, `joint/shape.rs` | same, and springs are proven to have room, see below |
+| `joint_hinge` | `joint/hinge.rs`, `joint/flat_hinge.rs` | same |
+| `joint_hinge_pin` | `joint/pin.rs` | same |
+| `joint_box_hinge` | `joint/box_hinge.rs` | same |
+| `joint_snap` | `joint/snap.rs`, `joint/bend.rs`, `joint/spring.rs` | same, and `Joint::bend` tells how far it bends in mm |
+| `joint_tongue` | `joint/tongue.rs` | same |
+| `joint_slide` | `joint/slide.rs` | same |
+| `joint_ball` | `joint/ball.rs` | same |
+| `joint_bayonet` | `joint/bayonet.rs` | same |
+| `joint_latch` | `joint/latch.rs`, `joint/latch/arm.rs`, `joint/latch/seat.rs` | same, with a finer sweep of the arm, see below |
+| `joint_latch_change` | `joint/latch/change.rs` | same |
+| `joint_pocket` | `joint/pocket.rs`, `joint/pocket/insert.rs`, `joint/pocket/nut.rs`, `joint/pocket/bearing.rs` | same |
+| `joint_lid` (`screw_lid`) | none yet | waits for the threads of the branch with sweeps |
+
+Seeds 1 to 200 of nine kinds of joints gave the same bits in both engines, 1,800 of 1,800: every solid, place, way, hold, number and refusal. `check`
+said the same about seeds 1 to 40 of each kind, 360 of 360, before the changes below.
+
+### Changed on purpose
+
+- **A spring has to find room.** Blood proves the way in with both halves at their most bent, and never asks whether a hook can get there. A
+  web beside a beam, a stop between its rest and its bend, or a collar around the fingers of a socket passed the check. Only the arm of a latch was
+  looked at, and not in the joint of the latch alone. `joint/spring.rs` now moves each spring from rest to its bend and proves that your
+  own parts on both halves stay clear, by 0.2 mm at rest on its own half, where a printer would join them, and by 0.02 mm on the way.
+  `ArmBlocked` is now `SpringBlocked`
+- **The sweep of a latch.** The lid has to pass the arm at every place between rest and pulled. The steps between these places left out some
+  of the arc of the tab, up to 0.02 mm for a short arm of 1.6 mm, and now 0.005 mm. No verdict in seeds 1 to 300 changed
+- **Faults say where.** Those that come from two parts near each other carry the gap and the place
+- **Angles and counts.** A slope or a turn outside its limits was reported in mm, and a wrong number of knuckles, fingers or lugs without the
+  numbers that work
+
+What the room of springs changes in the verdicts of seeds 1 to 300, for joints with a random part or cut of your own. No joint without one
+changed, and no shape did:
+
+| Kind | Changed | From | To | Why |
+|---|---|---|---|---|
+| hooks | 15 | ok | blocked | the part joins the beam or is in the way of its hook |
+| hooks | 7 | too tight | blocked | the same, found before the gap |
+| latches | 22 | ok | blocked | the part joins the arm in the joint of the latch alone |
+| balls | 3 | ok | blocked | the part joins fingers |
+| slides | 0 | | | nothing springs there |
+
+`stress mechanisms` judges the results of this engine. The first run looks at shapes: clean files on the bed, no roof without support, gaps, places
+and the way in by drawings of its own. The second one (`checked-hinges` and so on) judges what `check` says with `bloodcad-check`, which proves
+whole ways and shares no code with the engine: ways in, travel, holds and refusals.
+
+JUDGED
+
+### Limits
+
+- Strength is not promised. The strain is that of a straight beam or a thin ring, and the forces of a latch follow from it
+- The way in is proven with a spring at its most bent. That it finds the room to bend is proven apart from that, with the other half at the
+  start of the way and in place
+- The prongs of a pin are proven to fit through their hole while they are pressed together, and not on the way there
+- `check` says nothing about parts that tilt
+
+New for models in `bloodcad`: `JointPair` (`join_first`, `join_second`, `cut_first`, `cut_second`, `with_latch`, `check`, `motion`, `assembly`, `place`,
+`way_in`, `travel`, `holds`, `bend`, `forced`, `extra`), made by `HingeOptions`, `BoxHingeOptions`, `FlatHingeOptions`, `SnapFitOptions`, `SnapRingOptions`,
+`SnapTongueOptions`, `SnapLatchOptions`, `DovetailOptions`, `BoltLatchOptions`, `BallJointOptions` and `BayonetOptions`, and `Pocket` by `InsertOptions`,
+`NutOptions` and `BearingOptions`. New faults: `CannotAssemble` and `SpringBlocked`. [docs/joints.md](docs/joints.md) shows them.
