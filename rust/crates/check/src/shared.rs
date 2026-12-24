@@ -530,3 +530,74 @@ pub(crate) fn near(tree: &Tree, p: Point, reach: f64, mut tell: impl FnMut(&Tria
         },
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::dents::{Deep, wrong};
+    use crate::test_support::mesh;
+
+    /// A ball of 0.01 mm in both, by the steps that a look takes, with as many tries as it needs
+    fn end(a: &Tree, b: &Tree, skips_known_rooms: bool) -> Shared {
+        let mut search = Search::new(Placed::new(a, Place::AS_IT_IS, b), 0.005, usize::MAX);
+        let mut faces = Vec::new();
+        for s in a.triangles.iter() {
+            for j in b.meeting(s.bounds.grown(IN)) {
+                let t = &b.triangles[j as usize];
+                match search.beside(s, t) {
+                    Contact::Ball => return search.end(),
+                    Contact::Touch => faces.extend([*s, *t]),
+                    Contact::Nothing => {}
+                }
+            }
+        }
+        let spots = SPOTS.iter().flat_map(|w| faces.iter().map(move |t| (t, w)));
+        let begins = std::mem::take(&mut search.begins);
+        let touch = search.touch.take();
+        let forget = |search: &mut Search<_>| {
+            if !skips_known_rooms {
+                search.pockets.clear();
+            }
+        };
+        for p in begins.into_iter().chain(touch) {
+            forget(&mut search);
+            if search.follow(p) {
+                return search.end();
+            }
+        }
+        for (t, w) in spots {
+            forget(&mut search);
+            if search.below_spot(t, w) {
+                return search.end();
+            }
+        }
+        for t in [a, b].map(|tree| &tree.triangles[0]) {
+            forget(&mut search);
+            if search.within(t) {
+                break;
+            }
+        }
+        search.end()
+    }
+
+    #[test]
+    fn a_room_that_is_too_small_is_not_looked_at_twice_and_hides_no_other_one() {
+        let asked = [
+            Deep::Touch,
+            Deep::Ball(0.012),
+            Deep::Nearly(0.012),
+            Deep::Beside(0.012),
+        ];
+        let wrong = wrong(&asked, |pair, by| {
+            let [a, b] = pair.faces(by).map(|s| Tree::new(&mesh(&s)));
+            let [with, without] = [true, false].map(|skips| {
+                let end = end(&a, &b, skips);
+                assert_ne!(end, Shared::Untold, "{by:?}");
+                matches!(end, Shared::Ball(_))
+            });
+            assert_eq!(with, without, "{by:?}");
+            with
+        });
+        assert!(wrong.is_empty(), "{}: {wrong:?}", wrong.len());
+    }
+}

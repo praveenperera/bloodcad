@@ -730,9 +730,11 @@ mod tests {
         assert!(apart.is_empty(), "{}: {apart:?}", apart.len());
         let together = wrong(&asked, |pair, by| {
             let report = mesh(&pair.faces(by).concat()).report();
-            // two that are the same have each edge twice, which is told first
-            let has_twins = report.edges.found().is_some();
-            has_twins || report.shared.found().is_some() || report.crossing.found().is_some()
+            if report.edges.found().is_some() {
+                // an edge that both have is a fault of its own, also where they share nothing else
+                return pair.ball(by) > 0.0;
+            }
+            report.shared.found().is_some() || report.crossing.found().is_some()
         });
         assert!(together.is_empty(), "{}: {together:?}", together.len());
     }

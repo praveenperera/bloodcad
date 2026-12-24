@@ -251,6 +251,15 @@ pub(crate) struct Pair {
     way: Point,
 }
 
+/// Nothing, or a length from 1e-9 mm up, each power of ten as often as the others
+fn little(r: &mut Dice, most: f64) -> f64 {
+    if r.between(0.0, 8.0) < 1.0 {
+        0.0
+    } else {
+        10.0_f64.powf(r.between(-9.0, most.log10()))
+    }
+}
+
 fn roll(r: &mut Dice, low: usize, high: usize) -> usize {
     r.between(low as f64, high as f64 + 1.0) as usize
 }
@@ -476,12 +485,12 @@ impl Pair {
         Some(self.way * (low + more))
     }
 
-    /// The second one's way to where a corner of one body lies in the plane of a face of the other one, but for up to 0.01 mm
-    /// and most often much less, while a ball of this radius still fits
+    /// The second one's way to where a corner of one body lies in the plane of a face of the other one or 1e-9 to 0.01 mm beside
+    /// it, while a ball of this radius still fits
     fn nearly(&self, r: &mut Dice, radius: f64) -> Option<Point> {
         (0..12).find_map(|_| {
             let [a, b] = self.some_faces(r);
-            let off = 10.0_f64.powf(r.between(-7.0, -2.0)) * r.between(-1.0, 1.0).signum();
+            let off = little(r, 0.01) * r.between(-1.0, 1.0).signum();
             let is_first = r.between(0.0, 1.0) < 0.5;
             let ([p, q, s], corner, side) = if is_first {
                 (a, b[0], 1.0)
@@ -495,8 +504,8 @@ impl Pair {
         })
     }
 
-    /// The second one's way to where a corner of one body is 0.000001 to 0.02 mm beside a corner, an edge or a face of the
-    /// other one, and whether a ball of this radius fits then. If not, they share nothing
+    /// The second one's way to where a corner of one body is in a corner, an edge or a face of the other one or 1e-9 to 0.02 mm
+    /// beside it, and whether a ball of this radius fits then. If not, they share nothing
     fn beside(&self, r: &mut Dice, radius: f64) -> Option<(Point, bool)> {
         (0..12).find_map(|_| {
             let [a, b] = self.some_faces(r);
@@ -513,7 +522,7 @@ impl Pair {
             let across = part(kind > 0.6) * (1.0 - along);
             let on = face[0] + (face[1] - face[0]) * along + (face[2] - face[0]) * across;
             let n = (face[1] - face[0]).cross(face[2] - face[0]).unit();
-            let off = 10.0_f64.powf(r.between(-6.0, 0.02_f64.log10()));
+            let off = little(r, 0.02);
             let off = match roll(r, 0, 3) {
                 0 => n * off,
                 1 => n * -off,

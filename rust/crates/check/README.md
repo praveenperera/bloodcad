@@ -37,8 +37,9 @@ off on the way.
 
 Beside a dent, such as a groove or a hole, this is tried out and not proven, and a ball could be missed. Random pairs with a
 ball of a known size in both were moved into each other: blocks, wedges, gems and round bodies, and also combs, racks, frames,
-rings, posts on a plate and shapes like an L or a U. They were turned, had all walls in line, or had a corner 0.000001
-to 0.02 mm beside a corner, an edge or a face of the other. No ball was missed.
+rings, posts on a plate and shapes like an L or a U. They were turned, had all walls in line, or had a corner in line with a
+corner, an edge or a face of the other, or 0.000000001 to 0.02 mm beside it. No ball was missed. Where parts only touch
+beside a dent, the search goes on from one of these places and not from all.
 
 `parts` asks the same about parts and bodies at rest, with much smaller balls: 0.0005 mm between parts, and 0.0012 mm between
 the bodies of one part, where a slicer decides about less. `gap`, `free` and `stopped` ask that of the parts where they begin
