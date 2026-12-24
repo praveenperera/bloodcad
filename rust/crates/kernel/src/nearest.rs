@@ -144,14 +144,15 @@ impl Solid {
 
 /// A solid that is ready to tell the nearest places of its surface for many points
 #[derive(Clone, Debug)]
-pub(crate) struct Nearby<'s> {
+pub struct Nearby<'s> {
     solid: &'s Solid,
     tree: BoxTree,
 }
 
 impl Solid {
-    /// Prepares for the nearest places to many points
-    pub(crate) fn nearby(&self) -> Nearby<'_> {
+    /// Prepares for the nearest places to many points, which is faster than to call
+    /// [`nearest`](Self::nearest) for each
+    pub fn nearby(&self) -> Nearby<'_> {
         Nearby {
             solid: self,
             tree: self.tree(0.0),
@@ -160,8 +161,11 @@ impl Solid {
 }
 
 impl Nearby<'_> {
-    /// The place of the surface that is nearest to a point
-    pub(crate) fn nearest(&self, p: V3) -> V3 {
+    /// The place of the surface that is nearest to a point. A point out of reach comes back as it is
+    pub fn nearest(&self, p: V3) -> V3 {
+        if !p.is_in_reach() {
+            return p;
+        }
         self.solid.nearest_point(&self.tree, p)
     }
 }
