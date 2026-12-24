@@ -48,7 +48,7 @@ NaN are not in it. It takes for granted that the compiler and the processor foll
 | Sums, differences and products of `Expansion` lose nothing, and the last part has the sign of the whole | `Expansion` | Numbers and pushes that are zero or at least 2⁻³⁰⁵, and at most 2²⁰ |
 | A quick answer is never wrong. `9e-16` and `4e-16` are enough, and `8.9e-16` and `3.4e-16` would be | `side_of_plane`, `side_of_line`, `volume_near` | The same numbers. Far smaller ones, such as 10⁻¹⁶⁰, can give a wrong sign |
 | `volume_term` has all terms of the volume of the moved corners, none is missing, and they come in the right order | `volume_term`, `exact_side_of_line`, `is_before` | Exact |
-| **All answers fit one and the same moved solid.** For any list of questions there are two steps, the second far tinier, so that every answer is the plain truth about the corners after them | All of the above | Coordinates and pushes that are zero or at least 2⁻³⁰⁵, and at most `REACH`, 1,000,000 mm: `Program.lean`, `all_answers_fit` and `Corner.within` |
+| **All answers fit one and the same moved solid.** For any list of questions there are two steps, the second far tinier, so that every answer is the plain truth about the corners after them | All of the above | The same numbers: `Program.lean`, `all_answers_fit` and `Corner.within` |
 
 So ties cannot contradict each other. An answer of zero means that the corners lie in one plane after both steps too.
 
@@ -59,7 +59,7 @@ What stands on what:
   also near the smallest numbers. 60,000 random questions with many ties, against whole numbers. 40,000 at the lower limit, against the same
   corners enlarged
 - **Assumed**: that `f64` rounds as the model says, that nothing fuses or reorders the steps, and that the corners are within the limits.
-  `REACH` keeps the upper one. **Nothing in the code keeps the lower one yet**, see [below](#mistakes-in-the-code)
+  `REACH`, 1,000,000 mm, keeps coordinates well below the upper one, also after a Boolean has moved them by 4 hairs of 0.00002 mm. **Nothing in the code keeps the lower one yet**, see [below](#mistakes-in-the-code)
 
 This does not cover `meet_plane` and `rounded`, which make places and no signs.
 

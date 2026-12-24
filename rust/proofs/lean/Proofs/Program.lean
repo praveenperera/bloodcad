@@ -32,11 +32,18 @@ def Corner.nudged (p : Corner) : Nudged := ⟨p.at_, p.push, if p.moves then ASI
 def Corner.Within (p : Corner) : Prop :=
   (Clear p.at_.x ∧ Clear p.at_.y ∧ Clear p.at_.z) ∧ (Clear p.push.x ∧ Clear p.push.y ∧ Clear p.push.z)
 
-/-- The code asks for less than that: every coordinate and every number of a push is a float, zero or at least `2 ^ -305`, and no more than `REACH` -/
-def InReach (x : Rat) : Prop := Fl x ∧ (x = 0 ∨ two (-305) ≤ x.abs) ∧ x.abs ≤ 1000000
+/-- The same without multiples: a float that is zero or at least `2 ^ -305`, and at most `2 ^ 20`. A coordinate is at most `REACH`, which is
+1,000,000, and a corner that a Boolean moves goes 4 hairs of 0.00002 mm farther at most, see `reach_and_hairs` -/
+def InReach (x : Rat) : Prop := Fl x ∧ (x = 0 ∨ two (-305) ≤ x.abs) ∧ x.abs ≤ two 20
 
 theorem InReach.clear {x : Rat} (h : InReach x) : Clear x :=
-  clear_of_size h.1 h.2.1 (Rat.le_trans h.2.2 (by decide +kernel))
+  clear_of_size h.1 h.2.1 h.2.2
+
+/-- There is room for 48,575 mm more. So the rounding of the sum does not matter -/
+theorem reach_and_hairs {p move : Rat} (hp : p.abs ≤ 1000000) (hm : move.abs ≤ 4 * (2 / 100000)) : (p + move).abs + 48575 ≤ two 20 := by
+  have a := abs_add p move
+  have b : (1000000 : Rat) + 4 * (2 / 100000) + 48575 ≤ two 20 := by decide +kernel
+  grind
 
 theorem Corner.within {p : Corner} (a : InReach p.at_.x ∧ InReach p.at_.y ∧ InReach p.at_.z)
     (b : InReach p.push.x ∧ InReach p.push.y ∧ InReach p.push.z) : p.Within :=
