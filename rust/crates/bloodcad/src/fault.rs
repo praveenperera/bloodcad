@@ -1,0 +1,334 @@
+//! Why a step gives nothing, with what helps to change that
+
+use std::fmt;
+use std::ops::Deref;
+
+use bloodcad_kernel::{Limit, Place, ShapeError, ShapeErrorKind};
+use bloodcad_units::{NotPositive, Quantity};
+
+use crate::point::{Point2, Point3};
+
+/// The outcome of a step that can fail
+pub type Result<T> = std::result::Result<T, Fault>;
+
+macro_rules! codes {
+    ($($(#[doc = $doc:literal])+ $name:ident = $text:literal,)+) => {
+        /// What went wrong, for a program to match on
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        #[non_exhaustive]
+        pub enum FaultCode {
+            $($(#[doc = $doc])+ $name,)+
+        }
+
+        impl FaultCode {
+            /// All codes in order
+            pub const ALL: &[Self] = &[$(Self::$name),+];
+
+            /// The stable name, as reports and messages show it
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$name => $text,)+
+                }
+            }
+
+            /// One sentence that says what the code means
+            pub fn meaning(self) -> &'static str {
+                match self {
+                    $(Self::$name => concat!($($doc),+).trim_ascii(),)+
+                }
+            }
+        }
+    };
+}
+
+codes! {
+    /// A coordinate or size is not a number, or lies farther than 1 km from the origin
+    OutOfReach = "out_of_reach",
+    /// A size, edge, direction or triangle has no extent
+    Degenerate = "degenerate",
+    /// A tolerance is outside of its range
+    BadTolerance = "bad_tolerance",
+    /// A shape needs more facets or points than a solid can have
+    TooFine = "too_fine",
+    /// An angle is outside the range of the step
+    BadAngle = "bad_angle",
+    /// A move flattens the shape
+    Flattened = "flattened",
+    /// Two directions run along each other where they have to differ
+    ParallelDirections = "parallel_directions",
+    /// The three points of an arc lie on one line
+    StraightArc = "straight_arc",
+    /// A path does not end where it starts, or a curve does not start where the last one ends
+    OpenOutline = "open_outline",
+    /// An outline crosses or touches itself or a hole
+    CrossesItself = "crosses_itself",
+    /// A hole lies outside of its outline or inside of another hole
+    StrayHole = "stray_hole",
+    /// Outlines touch in a point or along an edge
+    Touching = "touching",
+    /// Edges come so close to each other that inside and outside cannot be told apart
+    Unclear = "unclear",
+    /// A size is below zero, or too small to make a difference
+    BadSize = "bad_size",
+    /// There is no corner at that place
+    NoCorner = "no_corner",
+    /// A corner needs more room than the edges beside it have
+    CornerTooLarge = "corner_too_large",
+    /// An inset removes an edge
+    InsetTooLarge = "inset_too_large",
+    /// The sections of a loft do not match, are out of order or cross each other
+    BadSections = "bad_sections",
+    /// An outline crosses the axis that it turns around
+    CrossesAxis = "crosses_axis",
+    /// A surface is open, doubled or faces the wrong way
+    OpenSurface = "open_surface",
+    /// A surface passes through itself, or two solids are in nearly perfect contact
+    Tangled = "tangled",
+    /// The faces do not lie in one plane
+    NotFlat = "not_flat",
+    /// A step leaves nothing
+    NothingLeft = "nothing_left",
+    /// A size that has to be above zero is not
+    NotPositive = "not_positive",
+    /// A value lies outside of its range
+    OutOfRange = "out_of_range",
+    /// A part, body or filament has a name of the wrong form
+    BadName = "bad_name",
+    /// Two things have the same name
+    NameTaken = "name_taken",
+    /// A fit or a requirement is about a part that the design does not have
+    UnknownPart = "unknown_part",
+    /// A fit asks for contact or an overlap where it needs a gap
+    NoGap = "no_gap",
+    /// Two filaments claim one slot, or a slot does not exist
+    BadSlot = "bad_slot",
+    /// A design or a part has nothing in it, or too much
+    BadCount = "bad_count",
+    /// The options of a part or a seam do not go together
+    BadOptions = "bad_options",
+    /// A joint finds no room in the cut
+    NoRoom = "no_room",
+    /// The bytes are no font that this program reads
+    BadFont = "bad_font",
+    /// The font has no letter for a character
+    MissingGlyph = "missing_glyph",
+    /// The text cannot be drawn, such as an empty one
+    BadText = "bad_text",
+    /// A requirement does not hold, or nothing can tell
+    NotVerified = "not_verified",
+    /// A file cannot be read or written
+    File = "file",
+    /// The budget of the run is used up
+    OverBudget = "budget",
+    /// This step does not exist in the Rust engine yet
+    NotPorted = "not_ported",
+}
+
+impl fmt::Display for FaultCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Where a fault shows
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FaultPlace {
+    /// In the plane of a drawing
+    Drawing(Point2),
+    /// In the space of the solid
+    Space(Point3),
+}
+
+/// Everything that is known about a fault
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct FaultDetails {
+    /// What went wrong
+    pub code: FaultCode,
+    /// The step or the part that it is about
+    pub subject: String,
+    /// What is wrong, for a person to read
+    pub reason: String,
+    /// A place that shows it
+    pub place: Option<FaultPlace>,
+    /// What was found
+    pub measured: Option<Quantity>,
+    /// What would have been right, as the nearest value that works
+    pub required: Option<Quantity>,
+    /// What the reader can do about it
+    pub hints: Vec<String>,
+}
+
+/// Why a step gives nothing
+///
+/// Its fields are those of [`FaultDetails`], as in `fault.code`
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fault(Box<FaultDetails>);
+
+impl Deref for Fault {
+    type Target = FaultDetails;
+    fn deref(&self) -> &FaultDetails {
+        &self.0
+    }
+}
+
+impl Fault {
+    /// A fault without a place, numbers or hints
+    pub fn new(code: FaultCode, subject: impl Into<String>, reason: impl Into<String>) -> Self {
+        Self(Box::new(FaultDetails {
+            code,
+            subject: subject.into(),
+            reason: reason.into(),
+            place: None,
+            measured: None,
+            required: None,
+            hints: Vec::new(),
+        }))
+    }
+
+    /// The fault of a step that the engine does not have yet
+    pub(crate) fn not_ported(step: &str) -> Self {
+        Self::new(
+            FaultCode::NotPorted,
+            step,
+            "this step does not exist in the Rust engine yet",
+        )
+    }
+
+    /// The same with a place
+    #[must_use]
+    pub fn at(mut self, place: FaultPlace) -> Self {
+        self.0.place = Some(place);
+        self
+    }
+
+    /// The same with what was found and the nearest value that works
+    #[must_use]
+    pub fn measured(mut self, found: impl Into<Quantity>, required: impl Into<Quantity>) -> Self {
+        self.0.measured = Some(found.into());
+        self.0.required = Some(required.into());
+        self
+    }
+
+    /// The same with one more thing that the reader can do
+    #[must_use]
+    pub fn hint(mut self, hint: impl Into<String>) -> Self {
+        self.0.hints.push(hint.into());
+        self
+    }
+
+    /// The same about another subject, for a model that knows a better name for the step
+    #[must_use]
+    pub fn about(mut self, subject: impl Into<String>) -> Self {
+        self.0.subject = subject.into();
+        self
+    }
+
+    /// Says which step an error of the kernel comes from
+    pub(crate) fn of_shape(step: &str, e: ShapeError) -> Self {
+        let (code, hint) = coded(e.kind);
+        let mut fault = Self::new(code, step, e.kind.to_string());
+        fault.0.place = e.place.map(|place| match place {
+            Place::Sketch(p) => FaultPlace::Drawing(p.into()),
+            Place::Space(p) => FaultPlace::Space(p.into()),
+        });
+        fault.0.hints.extend(hint.map(String::from));
+        fault
+    }
+}
+
+/// The code for a kind of error, and what helps
+fn coded(kind: ShapeErrorKind) -> (FaultCode, Option<&'static str>) {
+    use ShapeErrorKind as Kind;
+    match kind {
+        Kind::OutOfReach => (FaultCode::OutOfReach, None),
+        Kind::Degenerate => (
+            FaultCode::Degenerate,
+            Some("give every size more than 0.00002 mm"),
+        ),
+        Kind::BadTolerance => (FaultCode::BadTolerance, None),
+        Kind::TooFine | Kind::TooManyPoints(_) => (
+            FaultCode::TooFine,
+            Some("use fewer holes or edges, or a coarser tolerance"),
+        ),
+        Kind::BadAngle => (FaultCode::BadAngle, None),
+        Kind::Singular | Kind::BadMirror => (FaultCode::Flattened, None),
+        Kind::ParallelAxes => (FaultCode::ParallelDirections, None),
+        Kind::StraightArc => (
+            FaultCode::StraightArc,
+            Some("use a line, or move the middle point off it"),
+        ),
+        Kind::Apart => (FaultCode::OpenOutline, None),
+        Kind::SelfCrossing => (FaultCode::CrossesItself, None),
+        Kind::StrayHole => (FaultCode::StrayHole, None),
+        Kind::Touching => (
+            FaultCode::Touching,
+            Some("let the outlines overlap a little, or move them apart"),
+        ),
+        Kind::Unclear => (
+            FaultCode::Unclear,
+            Some("move one of the outlines by 0.01 mm or more"),
+        ),
+        Kind::BadSize => (FaultCode::BadSize, None),
+        Kind::NoCorner => (FaultCode::NoCorner, None),
+        Kind::CornerTooLarge => (FaultCode::CornerTooLarge, Some("use a smaller radius")),
+        Kind::BadInset => (FaultCode::InsetTooLarge, Some("use a smaller distance")),
+        Kind::Mismatch | Kind::Folded => (FaultCode::BadSections, None),
+        Kind::CrossesAxis => (FaultCode::CrossesAxis, None),
+        Kind::StrayCorner | Kind::Open | Kind::InsideOut => (FaultCode::OpenSurface, None),
+        Kind::Tangled => (
+            FaultCode::Tangled,
+            Some("move or resize one of the shapes slightly"),
+        ),
+        Kind::NotFlat => (FaultCode::NotFlat, None),
+        Kind::Nothing => (FaultCode::NothingLeft, None),
+        Kind::OverBudget(limit) => (FaultCode::OverBudget, Some(more_of(limit))),
+    }
+}
+
+fn more_of(limit: Limit) -> &'static str {
+    match limit {
+        Limit::Time => "give the run more time, or make the model simpler",
+        Limit::Triangles => "use fewer curves, or allow more triangles",
+        Limit::Stopped => "start the run again",
+    }
+}
+
+impl From<NotPositive> for Fault {
+    fn from(e: NotPositive) -> Self {
+        let mut fault = Self::new(FaultCode::NotPositive, "size", e.to_string());
+        fault.0.measured = Some(e.found);
+        fault
+    }
+}
+
+impl fmt::Display for Fault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {} [{}]", self.subject, self.reason, self.code)?;
+        match self.place {
+            Some(FaultPlace::Drawing(p)) => write!(f, ", near {p}")?,
+            Some(FaultPlace::Space(p)) => write!(f, ", near {p}")?,
+            None => {}
+        }
+        if let (Some(found), Some(required)) = (self.measured, self.required) {
+            write!(f, ". Found {found}, and {required} works")?;
+        }
+        for hint in &self.hints {
+            write!(f, ". Hint: {hint}")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for Fault {}
+
+/// Adds the name of the step to an error of the kernel
+pub(crate) trait InStep<T> {
+    fn step(self, name: &str) -> Result<T>;
+}
+
+impl<T> InStep<T> for std::result::Result<T, ShapeError> {
+    fn step(self, name: &str) -> Result<T> {
+        self.map_err(|e| Fault::of_shape(name, e))
+    }
+}

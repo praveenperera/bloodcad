@@ -1,0 +1,148 @@
+//! Closed, sound solids
+
+use std::sync::Arc;
+
+use bloodcad_kernel::{self as kernel, BoxPosition, RingOptions, RoundOptions, ShapeError, v3};
+use bloodcad_units::{Area, Density, Length, Mass, Volume};
+
+use crate::bounds::Bounds3;
+use crate::fault::{Fault, InStep, Result};
+use crate::place::Move;
+use crate::point::Point3;
+
+/// A closed, sound solid
+///
+/// Every step refuses what would leave a damaged surface, so whoever holds a `Solid` can rely on it
+#[derive(Clone, Debug)]
+pub struct Solid(pub(crate) Arc<kernel::Solid>);
+
+impl Solid {
+    pub(crate) fn made(
+        made: std::result::Result<kernel::Solid, ShapeError>,
+        step: &str,
+    ) -> Result<Self> {
+        made.step(step).map(|s| Self(Arc::new(s)))
+    }
+
+    /// The triangles behind it, for tools that need more than the SDK offers
+    pub fn kernel(&self) -> &kernel::Solid {
+        &self.0
+    }
+
+    /// A box around a point, with its width along x, its depth along y and its height along z
+    pub fn block(
+        width: Length,
+        depth: Length,
+        height: Length,
+        center: impl Into<Point3>,
+    ) -> Result<Self> {
+        let size = v3(width.in_mm(), depth.in_mm(), height.in_mm());
+        Self::made(
+            kernel::block(size, BoxPosition::Center(center.into().into())),
+            "box",
+        )
+    }
+
+    /// An upright cylinder that stands on a point
+    pub fn cylinder(radius: Length, height: Length, at: impl Into<Point3>) -> Result<Self> {
+        let options = RoundOptions {
+            at: at.into().into(),
+            ..RoundOptions::default()
+        };
+        Self::made(
+            kernel::cylinder(radius.in_mm(), height.in_mm(), options),
+            "cylinder",
+        )
+    }
+
+    /// An upright cone that stands on a point. One of the radii may be zero
+    pub fn cone(
+        bottom: Length,
+        top: Length,
+        height: Length,
+        at: impl Into<Point3>,
+    ) -> Result<Self> {
+        let options = RoundOptions {
+            at: at.into().into(),
+            ..RoundOptions::default()
+        };
+        Self::made(
+            kernel::cone(bottom.in_mm(), top.in_mm(), height.in_mm(), options),
+            "cone",
+        )
+    }
+
+    /// A ball around a point
+    pub fn sphere(radius: Length, center: impl Into<Point3>) -> Result<Self> {
+        let options = RingOptions {
+            at: center.into().into(),
+            ..RingOptions::default()
+        };
+        Self::made(kernel::sphere(radius.in_mm(), options), "sphere")
+    }
+
+    /// A ring that lies flat around a point, with the radius of its middle line and that of its
+    /// tube
+    pub fn torus(ring: Length, tube: Length, center: impl Into<Point3>) -> Result<Self> {
+        let options = RingOptions {
+            at: center.into().into(),
+            ..RingOptions::default()
+        };
+        Self::made(kernel::torus(ring.in_mm(), tube.in_mm(), options), "torus")
+    }
+
+    /// Everything in either solid
+    pub fn join(&self, _other: &Self) -> Result<Self> {
+        Err(Fault::not_ported("join"))
+    }
+
+    /// What is left of it without the other
+    pub fn cut(&self, _other: &Self) -> Result<Self> {
+        Err(Fault::not_ported("cut"))
+    }
+
+    /// Everything that is in both
+    pub fn common(&self, _other: &Self) -> Result<Self> {
+        Err(Fault::not_ported("common part"))
+    }
+
+    /// Moves, turns, mirrors or stretches it. Three lengths move it without a turn
+    pub fn moved(&self, by: impl Into<Move>) -> Result<Self> {
+        Self::made(self.0.moved(by.into().0), "move")
+    }
+
+    /// The volume of material
+    pub fn volume(&self) -> Volume {
+        Volume::mm3(self.0.volume())
+    }
+
+    /// The area of the whole surface
+    pub fn area(&self) -> Area {
+        Area::mm2(self.0.area())
+    }
+
+    /// What it weighs without hollows in the print
+    pub fn mass(&self, density: Density) -> Mass {
+        self.volume() * density
+    }
+
+    /// The smallest box around it
+    pub fn bounds(&self) -> Bounds3 {
+        Bounds3(self.0.bounds())
+    }
+
+    /// The point where it balances
+    pub fn centroid(&self) -> Point3 {
+        self.0.centroid().into()
+    }
+
+    /// How many triangles its surface has
+    pub fn triangle_count(&self) -> usize {
+        self.0.triangle_count()
+    }
+
+    /// How many separate surfaces it has. A sealed hollow counts as one
+    pub fn surface_count(&self) -> usize {
+        self.0.shell_count()
+    }
+}

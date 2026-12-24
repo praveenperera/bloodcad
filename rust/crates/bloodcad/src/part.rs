@@ -1,0 +1,367 @@
+//! Parts of a design, and the bodies in them
+
+use std::sync::Arc;
+
+use bloodcad_units::{Area, Length, Typed};
+
+use crate::bounds::Bounds3;
+use crate::fault::{Fault, FaultCode, Result};
+use crate::filament::Filament;
+use crate::joint::Seam;
+use crate::name::Name;
+use crate::place::Move;
+use crate::solid::Solid;
+
+/// A piece of a part in a filament of its own, such as the letters on a sign
+#[derive(Clone, Debug)]
+pub struct Body {
+    name: Name,
+    solid: Solid,
+    filament: Option<Filament>,
+}
+
+impl Body {
+    /// A body in one filament. It lies where it belongs in the part
+    pub fn new(name: &str, solid: &Solid, filament: &Filament) -> Result<Self> {
+        Ok(Self {
+            name: Name::new(name)?,
+            solid: solid.clone(),
+            filament: Some(filament.clone()),
+        })
+    }
+
+    /// Its name
+    pub fn name(&self) -> &Name {
+        &self.name
+    }
+
+    /// Its shape, where it lies in the part
+    pub fn solid(&self) -> &Solid {
+        &self.solid
+    }
+
+    /// What it prints with, if somebody chose it
+    pub fn filament(&self) -> Option<&Filament> {
+        self.filament.as_ref()
+    }
+}
+
+/// Where the slicer puts supports
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Supports {
+    /// Wherever something hangs over
+    Everywhere,
+    /// Only where they can stand on the bed
+    FromBed,
+    /// Nowhere
+    Off,
+}
+
+/// The ring around the first layer that holds a tall part on the bed
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Brim {
+    /// As the slicer sees fit
+    Auto,
+    /// So wide
+    Width(Length),
+    /// None
+    Off,
+}
+
+/// What a part is made of
+#[derive(Clone, Debug)]
+pub(crate) enum Make {
+    /// Bodies that print as one object
+    Bodies(Vec<Body>),
+    /// Pieces that go together again, with at least one seam
+    Split { whole: Solid, seams: Vec<Seam> },
+}
+
+/// How a part prints and what its checks allow
+#[derive(Clone, Debug)]
+pub(crate) struct PartOptions {
+    pub(crate) print: Move,
+    pub(crate) place: Move,
+    pub(crate) plate: Option<usize>,
+    pub(crate) pieces: usize,
+    pub(crate) least_contact: Area,
+    pub(crate) most_overhang: Option<Area>,
+    pub(crate) most_reach: Option<Length>,
+    pub(crate) most_mid_air: Option<usize>,
+    pub(crate) least_width: Option<Length>,
+    pub(crate) supports: Option<Supports>,
+    pub(crate) brim: Option<Brim>,
+}
+
+impl Default for PartOptions {
+    fn default() -> Self {
+        Self {
+            print: Move::NONE,
+            place: Move::NONE,
+            plate: None,
+            pieces: 1,
+            least_contact: Area::mm2(10.0),
+            most_overhang: None,
+            most_reach: None,
+            most_mid_air: None,
+            least_width: None,
+            supports: None,
+            brim: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct PartData {
+    name: Name,
+    make: Make,
+    options: PartOptions,
+}
+
+/// A named part of a design, with the way it prints and what its checks allow
+///
+/// Model it where it goes in the finished object. The functions that start with `with_` give the
+/// same part with one more wish
+#[derive(Clone, Debug)]
+pub struct Part(Arc<PartData>);
+
+/// The most plates of a design
+const MOST_PLATES: usize = 100;
+
+/// The most cuts through one part
+const MOST_SEAMS: usize = 20;
+
+impl Part {
+    fn made(name: &str, make: Make) -> Result<Self> {
+        Ok(Self(Arc::new(PartData {
+            name: Name::new(name)?,
+            make,
+            options: PartOptions::default(),
+        })))
+    }
+
+    /// A part of one body
+    pub fn new(name: &str, solid: &Solid) -> Result<Self> {
+        let body = Body {
+            name: Name::new(name)?,
+            solid: solid.clone(),
+            filament: None,
+        };
+        Self::made(name, Make::Bodies(vec![body]))
+    }
+
+    /// A part whose bodies have filaments of their own, such as a sign with letters in another
+    /// color
+    ///
+    /// The bodies print as one object. They may touch, and must not overlap, so cut an inlay out of
+    /// the other body
+    pub fn of_bodies(name: &str, bodies: Vec<Body>) -> Result<Self> {
+        if bodies.is_empty() {
+            return Err(Fault::new(
+                FaultCode::BadCount,
+                name,
+                "a part has at least one body",
+            ));
+        }
+        for (i, b) in bodies.iter().enumerate() {
+            if bodies[..i].iter().any(|a| a.name == b.name) {
+                return Err(Fault::new(
+                    FaultCode::NameTaken,
+                    name,
+                    format!("two of its bodies are called \"{}\"", b.name),
+                ));
+            }
+        }
+        Self::made(name, Make::Bodies(bodies))
+    }
+
+    /// A part that is cut into pieces, since it is larger than the bed. Without a seam it stays
+    /// whole
+    ///
+    /// The pieces are named `name-1` and so on, and loose pins `name-pin-1`. The design makes them,
+    /// as the gaps in the joints depend on its printer. The seams count from the outside in: the
+    /// last one goes together first
+    pub fn split(name: &str, whole: &Solid, seams: Vec<Seam>) -> Result<Self> {
+        if seams.is_empty() {
+            return Self::new(name, whole);
+        }
+        if seams.len() > MOST_SEAMS {
+            let reason = format!(
+                "a part has at most {MOST_SEAMS} seams, and not {}",
+                seams.len()
+            );
+            return Err(Fault::new(FaultCode::BadCount, name, reason));
+        }
+        Self::made(
+            name,
+            Make::Split {
+                whole: whole.clone(),
+                seams,
+            },
+        )
+    }
+
+    fn with(&self, change: impl FnOnce(&mut PartOptions)) -> Self {
+        let mut data = (*self.0).clone();
+        change(&mut data.options);
+        Self(Arc::new(data))
+    }
+
+    fn refused(&self, code: FaultCode, reason: impl Into<String>) -> Fault {
+        Fault::new(code, format!("part {}", self.name()), reason)
+    }
+
+    /// Refuses a limit below zero
+    fn limit<Q: Typed>(&self, limit: Q) -> Result<Q> {
+        let is_limit = limit.stored() >= 0.0 && limit.stored().is_finite();
+        if is_limit {
+            Ok(limit)
+        } else {
+            Err(self.refused(
+                FaultCode::OutOfRange,
+                format!("{limit} is no limit, as it is below zero"),
+            ))
+        }
+    }
+
+    fn rigid(&self, by: Move) -> Result<Move> {
+        if by.is_rigid() {
+            return Ok(by);
+        }
+        let fault = self.refused(
+            FaultCode::BadOptions,
+            "the way to the bed and to its place may only turn and move",
+        );
+        Err(fault.hint("mirror or stretch the solid first, with `moved`"))
+    }
+
+    /// Turns it from the way it was modeled to the way it prints. Its height does not matter, since
+    /// the lowest point always goes to the bed
+    pub fn with_print(&self, turn: impl Into<Move>) -> Result<Self> {
+        let turn = self.rigid(turn.into())?;
+        Ok(self.with(|o| o.print = turn))
+    }
+
+    /// Moves it from where it was modeled to its place in the finished object
+    pub fn with_place(&self, by: impl Into<Move>) -> Result<Self> {
+        let by = self.rigid(by.into())?;
+        Ok(self.with(|o| o.place = by))
+    }
+
+    /// Puts it on a plate, counting from 1. Without this, parts go where there is room
+    pub fn with_plate(&self, number: usize) -> Result<Self> {
+        if !(1..=MOST_PLATES).contains(&number) {
+            return Err(self.refused(
+                FaultCode::OutOfRange,
+                format!("plates go from 1 to {MOST_PLATES}, and not to {number}"),
+            ));
+        }
+        Ok(self.with(|o| o.plate = Some(number)))
+    }
+
+    /// Allows more than one separate piece, as in a chain that prints in place. Bodies that lie on
+    /// each other are one piece
+    pub fn with_pieces(&self, count: usize) -> Result<Self> {
+        if count == 0 {
+            return Err(self.refused(FaultCode::BadCount, "a part has at least one piece"));
+        }
+        Ok(self.with(|o| o.pieces = count))
+    }
+
+    /// The least area on the bed, in place of 10 mm²
+    pub fn with_least_contact(&self, area: Area) -> Result<Self> {
+        let area = self.limit(area)?;
+        Ok(self.with(|o| o.least_contact = area))
+    }
+
+    /// The largest area that may hang over
+    pub fn with_most_overhang(&self, area: Area) -> Result<Self> {
+        let area = self.limit(area)?;
+        Ok(self.with(|o| o.most_overhang = Some(area)))
+    }
+
+    /// The farthest that anything may hang out from the walls that carry it. A ledge counts its
+    /// width and a bridge half its length
+    pub fn with_most_reach(&self, far: Length) -> Result<Self> {
+        let far = self.limit(far)?;
+        Ok(self.with(|o| o.most_reach = Some(far)))
+    }
+
+    /// How many points and edges may start in the air between steep sides
+    #[must_use]
+    pub fn with_most_mid_air(&self, count: usize) -> Self {
+        self.with(|o| o.most_mid_air = Some(count))
+    }
+
+    /// The least width of a wall, rib or stroke, seen from above
+    pub fn with_least_width(&self, width: Length) -> Result<Self> {
+        let width = self.limit(width)?;
+        Ok(self.with(|o| o.least_width = Some(width)))
+    }
+
+    /// Where the slicer puts supports. Without this, the settings of the slicer decide
+    #[must_use]
+    pub fn with_supports(&self, supports: Supports) -> Self {
+        self.with(|o| o.supports = Some(supports))
+    }
+
+    /// The ring around its first layer. Without this, the settings of the slicer decide
+    #[must_use]
+    pub fn with_brim(&self, brim: Brim) -> Self {
+        self.with(|o| o.brim = Some(brim))
+    }
+
+    /// The filament of the bodies that have none of their own
+    #[must_use]
+    pub fn with_filament(&self, filament: &Filament) -> Self {
+        let mut data = (*self.0).clone();
+        if let Make::Bodies(bodies) = &mut data.make {
+            for b in bodies.iter_mut().filter(|b| b.filament.is_none()) {
+                b.filament = Some(filament.clone());
+            }
+        }
+        Self(Arc::new(data))
+    }
+
+    /// Its name
+    pub fn name(&self) -> &Name {
+        &self.0.name
+    }
+
+    /// Its bodies as modeled. A part with seams is one body here
+    pub fn bodies(&self) -> Vec<Body> {
+        match &self.0.make {
+            Make::Bodies(bodies) => bodies.clone(),
+            Make::Split { whole, .. } => vec![Body {
+                name: self.name().clone(),
+                solid: whole.clone(),
+                filament: None,
+            }],
+        }
+    }
+
+    /// The cuts through it, if it is split
+    pub fn seams(&self) -> &[Seam] {
+        match &self.0.make {
+            Make::Bodies(_) => &[],
+            Make::Split { seams, .. } => seams,
+        }
+    }
+
+    pub(crate) fn options(&self) -> &PartOptions {
+        &self.0.options
+    }
+}
+
+/// The box around some bodies together, after a turn
+pub(crate) fn bounds_of(bodies: &[Body], turn: Move) -> Result<Bounds3> {
+    let boxes = bodies.iter().map(|b| Ok(b.solid.moved(turn)?.bounds()));
+    let joined = boxes.reduce(|a: Result<Bounds3>, b| Ok(Bounds3(a?.0.join(b?.0))));
+    joined.unwrap_or_else(|| {
+        Err(Fault::new(
+            FaultCode::BadCount,
+            "part",
+            "a part has at least one body",
+        ))
+    })
+}

@@ -1,1 +1,77 @@
 //! Typed SDK for parts that a 3D printer makes
+//!
+//! A model goes through these states, and each is a type that only the step before can make:
+//!
+//! ```text
+//! Path (open) -> Loop (closed) -> Drawing -> Solid -> Part -> Design -> Verified -> files
+//! ```
+//!
+//! Every step that can go wrong returns a [`Fault`], and none returns a damaged shape. Values are
+//! cheap to clone and nothing changes in place: `cut` or `moved` give a new value
+//!
+//! ```
+//! use bloodcad::{Length, Point3, Solid, mm};
+//!
+//! # fn main() -> bloodcad::Result<()> {
+//! let post = Solid::cylinder(mm(4.0), mm(10.0), Point3::ORIGIN)?;
+//! let long = post.moved(Point3::new(mm(0.0), mm(0.0), mm(5.0)))?;
+//! assert_eq!(long.bounds().high().z, mm(15.0));
+//! # Ok(())
+//! # }
+//! ```
+
+mod bounds;
+mod budget;
+mod design;
+mod digest;
+mod drawing;
+mod export;
+mod fault;
+mod filament;
+mod font;
+mod joint;
+mod name;
+mod part;
+mod path;
+mod place;
+mod point;
+mod printer;
+mod report;
+mod require;
+mod solid;
+mod verify;
+
+pub use bloodcad_units::{
+    Angle, Area, Clearance, Density, Dimension, Force, Length, Mass, Positive, Pressure, Quantity,
+    Time, Torque, Typed, Volume,
+};
+pub use bounds::{Bounds2, Bounds3};
+pub use budget::Budget;
+pub use design::Design;
+pub use digest::Digest;
+pub use drawing::{Drawing, Loop};
+pub use export::Export;
+pub use fault::{Fault, FaultCode, FaultDetails, FaultPlace, Result};
+pub use filament::{Color, Filament};
+pub use font::Font;
+pub use joint::{Dovetails, Joint, Pins, Seam};
+pub use name::Name;
+pub use part::{Body, Brim, Part, Supports};
+pub use path::Path;
+pub use place::{Axis, Direction, Move, Plane};
+pub use point::{Point2, Point3, polar};
+pub use printer::{Bed, Fit, Gap, Printer};
+pub use report::{Answer, Limits, Note, Report, Subject, Verdict};
+pub use require::{PartFit, Requirement};
+pub use solid::Solid;
+pub use verify::{Exceptions, Refused, Verified};
+
+/// So many millimeters
+pub fn mm(count: f64) -> Length {
+    Length::mm(count)
+}
+
+/// So many degrees
+pub fn degrees(count: f64) -> Angle {
+    Angle::degrees(count)
+}

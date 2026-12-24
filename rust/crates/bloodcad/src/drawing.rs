@@ -1,0 +1,250 @@
+//! Closed outlines, and areas with holes
+
+use std::sync::Arc;
+
+use bloodcad_kernel::{self as kernel, Affine2, CornerCut, RectanglePosition, Tolerance, V2};
+use bloodcad_units::{Angle, Area, Length, Typed};
+
+use crate::bounds::Bounds2;
+use crate::fault::{Fault, InStep, Result};
+use crate::place::{Axis, Plane};
+use crate::point::Point2;
+use crate::solid::Solid;
+
+/// One closed outline that does not cross or touch itself
+#[derive(Clone, Debug, PartialEq)]
+pub struct Loop(Arc<kernel::Profile>);
+
+impl Loop {
+    pub(crate) fn of_kernel(outline: kernel::Loop, step: &str) -> Result<Self> {
+        kernel::Profile::new(outline)
+            .step(step)
+            .map(|p| Self(Arc::new(p)))
+    }
+
+    /// Straight lines from corner to corner, in either direction
+    pub fn polygon(corners: &[Point2]) -> Result<Self> {
+        let corners: Vec<V2> = corners.iter().map(|&p| p.into()).collect();
+        Self::of_kernel(kernel::Loop::polygon(&corners).step("polygon")?, "polygon")
+    }
+
+    /// A rectangle around the origin
+    pub fn rectangle(width: Length, height: Length) -> Result<Self> {
+        let made =
+            kernel::Loop::rectangle(width.in_mm(), height.in_mm(), RectanglePosition::default());
+        Self::of_kernel(made.step("rectangle")?, "rectangle")
+    }
+
+    /// A rectangle around the origin with round corners
+    pub fn rounded_rectangle(width: Length, height: Length, radius: Length) -> Result<Self> {
+        let made = kernel::Loop::rounded_rectangle(
+            width.in_mm(),
+            height.in_mm(),
+            radius.in_mm(),
+            RectanglePosition::default(),
+        );
+        Self::of_kernel(made.step("rounded rectangle")?, "rounded rectangle")
+    }
+
+    /// A circle around the origin
+    pub fn circle(radius: Length) -> Result<Self> {
+        Self::of_kernel(
+            kernel::Loop::circle(radius.in_mm()).step("circle")?,
+            "circle",
+        )
+    }
+
+    /// An ellipse around the origin with its radii along x and y
+    pub fn ellipse(x: Length, y: Length) -> Result<Self> {
+        Self::of_kernel(
+            kernel::Loop::ellipse(x.in_mm(), y.in_mm()).step("ellipse")?,
+            "ellipse",
+        )
+    }
+
+    /// The area inside
+    pub fn area(&self) -> Area {
+        Area::mm2(self.0.area())
+    }
+
+    /// The smallest box around it
+    pub fn bounds(&self) -> Bounds2 {
+        Bounds2(self.0.bounds())
+    }
+
+    /// The area inside as a drawing
+    pub fn drawing(&self) -> Drawing {
+        Drawing(Arc::new((*self.0).clone().into()))
+    }
+
+    /// The area inside without some holes, which lie apart from each other and from the outline
+    pub fn with_holes(&self, holes: &[Self]) -> Result<Drawing> {
+        let holes = holes.iter().map(|h| h.0.loops()[0].clone()).collect();
+        let p = kernel::Profile::with_holes(self.0.loops()[0].clone(), holes).step("holes")?;
+        Ok(Drawing(Arc::new(p.into())))
+    }
+
+    /// Moves it in its plane
+    pub fn moved(&self, by: impl Into<Point2>) -> Result<Self> {
+        let by: V2 = by.into().into();
+        self.0
+            .moved(Affine2::shift(by.x, by.y))
+            .step("move")
+            .map(|p| Self(Arc::new(p)))
+    }
+
+    /// Turns it counterclockwise around the origin
+    pub fn turned(&self, angle: Angle) -> Result<Self> {
+        self.0
+            .moved(Affine2::turn(angle.in_degrees()))
+            .step("turn")
+            .map(|p| Self(Arc::new(p)))
+    }
+
+    /// The solid between the plane of the drawing and a height
+    pub fn extrude(&self, height: Length) -> Result<Solid> {
+        self.drawing().extrude(height)
+    }
+}
+
+impl From<Loop> for Drawing {
+    fn from(outline: Loop) -> Self {
+        outline.drawing()
+    }
+}
+
+/// One or more areas with holes that do not touch each other. A drawing is never empty
+#[derive(Clone, Debug, PartialEq)]
+pub struct Drawing(pub(crate) Arc<kernel::Drawing>);
+
+impl Drawing {
+    fn made(
+        made: std::result::Result<kernel::Drawing, kernel::ShapeError>,
+        step: &str,
+    ) -> Result<Self> {
+        made.step(step).map(|d| Self(Arc::new(d)))
+    }
+
+    /// The area of material
+    pub fn area(&self) -> Area {
+        Area::mm2(self.0.area())
+    }
+
+    /// The length of all outlines and holes together
+    pub fn edge_length(&self) -> Length {
+        Length::mm(self.0.edge_length())
+    }
+
+    /// The smallest box around it
+    pub fn bounds(&self) -> Bounds2 {
+        Bounds2(self.0.bounds())
+    }
+
+    /// How many separate areas it has
+    pub fn area_count(&self) -> usize {
+        self.0.profiles().len()
+    }
+
+    /// The smallest distance to another drawing, which is zero where they touch or overlap
+    pub fn distance_to(&self, other: &Self) -> Length {
+        Length::mm(self.0.distance(&other.0))
+    }
+
+    /// Moves it in its plane
+    pub fn moved(&self, by: impl Into<Point2>) -> Result<Self> {
+        let by: V2 = by.into().into();
+        Self::made(self.0.moved(Affine2::shift(by.x, by.y)), "move")
+    }
+
+    /// Turns it counterclockwise around the origin
+    pub fn turned(&self, angle: Angle) -> Result<Self> {
+        Self::made(self.0.moved(Affine2::turn(angle.in_degrees())), "turn")
+    }
+
+    /// Mirrors it from left to right, so that x becomes -x
+    pub fn mirrored(&self) -> Result<Self> {
+        Self::made(self.0.moved(Affine2::scale(-1.0, 1.0)), "mirror")
+    }
+
+    /// Makes it so many times as large, seen from the origin
+    pub fn scaled(&self, times: f64) -> Result<Self> {
+        Self::made(self.0.moved(Affine2::scale(times, times)), "scale")
+    }
+
+    /// Moves the middle of its bounds to the origin
+    pub fn centered(&self) -> Result<Self> {
+        Self::made(self.0.centered(Point2::ORIGIN.into()), "center")
+    }
+
+    /// Everything in either drawing
+    pub fn join(&self, _other: &Self) -> Result<Self> {
+        Err(Fault::not_ported("join of drawings"))
+    }
+
+    /// What is left of it without the other
+    pub fn cut(&self, _other: &Self) -> Result<Self> {
+        Err(Fault::not_ported("cut of drawings"))
+    }
+
+    /// Everything that is in both
+    pub fn common(&self, _other: &Self) -> Result<Self> {
+        Err(Fault::not_ported("common part of drawings"))
+    }
+
+    /// Moves all edges outward, or inward by a negative distance. Corners become round
+    pub fn offset(&self, distance: Length) -> Result<Self> {
+        if distance == Length::from_stored(0.0) {
+            return Ok(self.clone());
+        }
+        Err(Fault::not_ported("offset"))
+    }
+
+    /// Rounds all corners. A radius of zero leaves them sharp
+    pub fn rounded(&self, radius: Length) -> Result<Self> {
+        Self::made(
+            self.0
+                .cut_corners(CornerCut::Round(radius.in_mm()), |_| true),
+            "round",
+        )
+    }
+
+    /// Cuts all corners straight, between the points where an arc of the radius would touch
+    pub fn beveled(&self, radius: Length) -> Result<Self> {
+        Self::made(
+            self.0
+                .cut_corners(CornerCut::Bevel(radius.in_mm()), |_| true),
+            "bevel",
+        )
+    }
+
+    /// The solid between the plane of the drawing and a height, which may be below zero
+    pub fn extrude(&self, height: Length) -> Result<Solid> {
+        self.extrude_on(Plane::ground(), height)
+    }
+
+    /// The same from a plane in space, along the side that it faces
+    pub fn extrude_on(&self, plane: Plane, height: Length) -> Result<Solid> {
+        let sheet = (*self.0).clone().on(plane.0);
+        Solid::made(
+            sheet.extrude(height.in_mm(), Tolerance::STANDARD),
+            "extrude",
+        )
+    }
+
+    /// The solid that the drawing passes over when it turns around an axis in the plane, where it
+    /// lies on one side of the axis
+    ///
+    /// Less than a full turn goes counterclockwise, seen from the tip of the axis
+    pub fn revolve_on(&self, plane: Plane, axis: impl Into<Axis>, angle: Angle) -> Result<Solid> {
+        let Axis { through, direction } = axis.into();
+        let axis = kernel::Axis {
+            through: through.into(),
+            direction: direction.0,
+        };
+        let sheet = (*self.0).clone().on(plane.0);
+        Solid::made(
+            sheet.revolve(axis, angle.in_degrees(), Tolerance::STANDARD),
+            "revolve",
+        )
+    }
+}
