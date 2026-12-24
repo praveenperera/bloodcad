@@ -33,6 +33,22 @@ const ALLOWED: [Allowed; 5] = [
     },
 ];
 
+/// Words of licences that ask for more than their text, such as for the source code. A package can bring a file of others under one of them
+/// and still name only its own licence
+const DEMANDING: [&str; 8] = [
+    "mozilla public license",
+    "gnu general public license",
+    "gnu lesser general public license",
+    "gnu library general public license",
+    "gnu affero general public license",
+    "eclipse public license",
+    "common development and distribution license",
+    "european union public licence",
+];
+
+/// Packages with such a text for which somebody has read what it asks for, and NOTICES.md does that
+const CLEARED: [&str; 0] = [];
+
 /// Parentheses in parentheses. No package has more than one, and each takes a step of the stack
 const DEEPEST: usize = 16;
 
@@ -74,6 +90,15 @@ impl Licence {
         })
     }
 
+    /// A choice that this package leaves to us beside an allowed licence. The texts of the others are in its folder too, and ask nothing
+    fn leaves_a_choice(&self) -> bool {
+        match self {
+            Self::One(_) => false,
+            Self::Any(some) => some.iter().any(|licence| !licence.is_allowed()),
+            Self::All(all) => all.iter().any(Self::leaves_a_choice),
+        }
+    }
+
     fn holds(&self, one: &impl Fn(&str) -> bool) -> bool {
         match self {
             Self::One(name) => one(name),
@@ -81,6 +106,16 @@ impl Licence {
             Self::All(all) => all.iter().all(|licence| licence.holds(one)),
         }
     }
+}
+
+/// The demanding licence that the texts of a package have, and that it does not name itself
+pub(crate) fn unnamed(package: &str, licence: &Licence, texts: &[String]) -> Option<&'static str> {
+    if licence.leaves_a_choice() || CLEARED.contains(&package) {
+        return None;
+    }
+    let texts: Vec<String> = texts.iter().map(|text| plain(text)).collect();
+    let held = |words: &&str| texts.iter().any(|text| text.contains(*words));
+    DEMANDING.into_iter().find(held)
 }
 
 /// The names of the allowed licences, for a message
@@ -215,5 +250,22 @@ mod tests {
         assert!(met("MIT AND Unicode-3.0", &[UNICODE, MIT]));
         // the text of a licence that is not allowed helps nobody
         assert!(!met("GPL-3.0-only", &[MIT, "GNU General Public License"]));
+    }
+
+    #[test]
+    fn a_text_that_asks_for_more_than_the_package_says_is_found() {
+        let found = |licence: &str, texts: &[&str]| {
+            let texts: Vec<String> = texts.iter().map(|&text| text.to_owned()).collect();
+            unnamed("package", &Licence::read(licence).expect(licence), &texts)
+        };
+        let eigen = "Mozilla Public\nLicense Version 2.0";
+        assert_eq!(found("MIT", &[MIT]), None);
+        assert_eq!(found("MIT", &[MIT, eigen]), Some("mozilla public license"));
+        assert_eq!(
+            found("MIT OR Apache-2.0", &[eigen]),
+            Some("mozilla public license")
+        );
+        // whoever may take MIT need not follow the other one
+        assert_eq!(found("MIT OR MPL-2.0", &[MIT, eigen]), None);
     }
 }

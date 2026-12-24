@@ -28,8 +28,8 @@ pub enum Fault {
     #[error("cargo metadata does not look as it should: {0}")]
     Metadata(String),
     /// Dependencies whose licence is not known or not allowed
-    #[error("{}\nallowed are {}. Read the licence before you add it to the list in crates/release/src/licence.rs, or do without \
-        the package", .0.join("\n"), allowed())]
+    #[error("{}\nallowed are {}. Read what the licence asks for before you add it to the list in crates/release/src/licence.rs, or \
+        the package to CLEARED there. Or do without the package", .0.join("\n"), allowed())]
     Licences(Vec<String>),
     /// Packages that go into a program without the text of their licence
     #[error("{}\nput the text from the source of the package into release/texts, in a file with the name of the package and .txt",

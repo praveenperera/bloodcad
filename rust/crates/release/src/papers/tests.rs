@@ -141,6 +141,10 @@ fn a_licence_counts_also_where_it_only_builds_or_tests() {
     ] {
         assert!(refused.contains(part), "no {part:?} in {refused}");
     }
+    own.put("tests/COPYING.OTHERS", "Mozilla Public License Version 2.0");
+    let refused = said("MIT", "MIT", "MIT").expect_err("a file of others");
+    let words = "tests 1.0.0: MIT, but a file of it has the mozilla public license\n";
+    assert!(refused.contains(words), "{refused}");
 }
 
 #[test]

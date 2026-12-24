@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::fault::Fault;
-use crate::licence::{Licence, plain};
+use crate::licence::{Licence, plain, unnamed};
 use crate::packages::{Package, Packages, output};
 use crate::texts::{texts_in, tidy};
 
@@ -27,21 +27,27 @@ pub struct Release {
 }
 
 /// Looks at every dependency of the workspace, also at those that only build and test it, on any system. The number of packages, or
-/// all whose licence is not known or not allowed
+/// all whose licence is not known, not allowed, or not all that their files say
 pub fn check_licences(packages: &Packages) -> Result<usize, Fault> {
-    let others: Vec<&Package> = packages
-        .all()
-        .filter(|package| !package.is_ours())
-        .collect();
-    let refused = others.iter().filter(|package| {
-        let licence = package.licence();
-        !licence.is_some_and(|licence| licence.is_allowed())
-    });
-    let refused: Vec<String> = refused
-        .map(|package| format!("{package}: {}", package.licence_text()))
-        .collect();
+    let mut count = 0;
+    let mut refused = Vec::new();
+    for package in packages.all().filter(|package| !package.is_ours()) {
+        count += 1;
+        let said = package.licence_text();
+        match package.licence().filter(Licence::is_allowed) {
+            None => refused.push(format!("{package}: {said}")),
+            Some(licence) => {
+                let texts = texts_in(package.folder()?)?;
+                if let Some(words) = unnamed(&package.name, &licence, &texts) {
+                    refused.push(format!(
+                        "{package}: {said}, but a file of it has the {words}"
+                    ));
+                }
+            }
+        }
+    }
     if refused.is_empty() {
-        Ok(others.len())
+        Ok(count)
     } else {
         Err(Fault::Licences(refused))
     }
