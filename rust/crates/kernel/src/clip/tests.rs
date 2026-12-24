@@ -109,7 +109,7 @@ fn long_outlines_with_teeth_and_toothed_holes_are_filled() {
 
 /// Adds corners that lead around a loop, and returns the first of them
 fn add_loop(clipper: &mut Clipper, l: &[V2]) -> usize {
-    let start = clipper.nodes.len();
+    let start = clipper.len();
     for (i, &p) in l.iter().enumerate() {
         clipper.add(
             p,
@@ -118,7 +118,7 @@ fn add_loop(clipper: &mut Clipper, l: &[V2]) -> usize {
             start + (i + 1) % l.len(),
         );
     }
-    clipper.next_edge = clipper.nodes.len();
+    clipper.next_edge = clipper.len();
     start
 }
 
@@ -273,7 +273,7 @@ fn an_index_of_corners_and_holes_changes_no_triangle() {
             let loops = board(seed, turn, Fit::Apart);
             let (mut looked, mut indexed) = (Weave::default(), Weave::default());
             let mut one = clipper_of(&loops);
-            let count = one.nodes.len();
+            let count = one.len();
             one.clip(&mut looked, ALL);
             clipper_of(&loops).clip(&mut indexed, 0);
             assert!(count > 200 && indexed.corners.len() > count);

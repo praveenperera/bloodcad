@@ -107,7 +107,7 @@ impl Affine {
 
 impl Axis {
     /// Whether two axes lie on one line, to within `LEVEL` at both places
-    fn is_along(self, b: Self) -> bool {
+    pub(crate) fn is_along(self, b: Self) -> bool {
         let own = self.direction.vector();
         own.cross(b.direction.vector()).len() <= 1e-9
             && (b.through - self.through).cross(own).len() <= LEVEL
@@ -207,10 +207,6 @@ impl Surface {
 
     /// The surface `by` farther out of the material, or into it for a negative value. `Free` if
     /// nothing is left
-    #[expect(
-        dead_code,
-        reason = "rounds and shells need it, which are not here yet"
-    )]
     pub(crate) fn grown(self, by: f64) -> Self {
         let round = |radius: f64, hollow: bool| {
             Some(if hollow { radius - by } else { radius + by }).filter(|&r| r > SPECK)

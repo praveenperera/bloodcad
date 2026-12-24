@@ -1,0 +1,16 @@
+//! Drawings raised from faces of any shape, engraved into them and cut through walls
+
+#[path = "topology/support.rs"]
+#[allow(dead_code, reason = "shared with the tests of faces and edges")]
+mod support;
+
+mod detail {
+    mod balls;
+    mod made;
+    mod projected;
+    mod refused;
+    mod room;
+    mod through;
+    mod turned;
+    mod unrolled;
+}

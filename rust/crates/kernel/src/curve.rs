@@ -52,7 +52,7 @@ pub enum CurveKind {
 }
 
 /// Weights and places of a five point Gauss rule on 0 to 1
-const GAUSS: [(f64, f64); 5] = [
+pub(crate) const GAUSS: [(f64, f64); 5] = [
     (0.5, 0.284_444_444_444_444_44),
     (0.230_765_344_947_158_45, 0.239_314_335_249_683_24),
     (0.769_234_655_052_841_5, 0.239_314_335_249_683_24),

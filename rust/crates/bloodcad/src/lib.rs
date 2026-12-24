@@ -24,6 +24,7 @@ mod bounds;
 mod budget;
 mod checks;
 mod design;
+mod detail;
 mod digest;
 mod drawing;
 mod export;
@@ -65,6 +66,7 @@ pub use bloodcad_units::{
 pub use bounds::{Bounds2, Bounds3};
 pub use budget::Budget;
 pub use design::Design;
+pub use detail::{Projected, Projection, Skin};
 pub use digest::Digest;
 pub use drawing::{Drawing, Loop};
 pub use export::Export;
@@ -116,6 +118,10 @@ struct FeaturesGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/measuring.md")]
 struct MeasuringGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/detail.md")]
+struct DetailGuide;
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/fields.md")]
