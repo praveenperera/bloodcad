@@ -87,7 +87,7 @@ impl Warnings {
             }
             let _ = write!(
                 out,
-                "warning {} at {} of {} {}",
+                "warns {} at {} of {} {}",
                 answer.id(),
                 own.times,
                 self.judged,

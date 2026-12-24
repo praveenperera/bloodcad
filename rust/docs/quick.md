@@ -108,6 +108,7 @@ bloodcad check sensorbox.bcad
 ```
 
 ```text
+printer with defaults, as no printer.json lies beside the model
 part box: size (70mm, 50mm, 25mm), from (-35mm, -25mm, 0mm), volume 17875.328mm3
 part lid: size (70mm, 50mm, 5mm), from (-35mm, -25mm, 22mm), volume 15910.377mm3
 ..
@@ -118,8 +119,8 @@ ok, ..
 
 - **Compare the sizes and volumes with your own numbers.** The lid is a plate of 70 x 50 x 2 mm and a lip of 65.6 x 45.6 x 3 mm. That is
   15974 mm3 before the corners are round, so 15910 can be right. A hole that is missing shows here
-- `holds` is fine, unless the word `warning` stands in the line. **A warning still ends in `ok`**, so look for the word. It
-  is a question to you: can this place print without supports? Is this wall thick enough?
+- `holds` is fine. **`warns` is a question to you:** can this place print without supports? Is this wall thick enough? The files are
+  written all the same, and the last line counts them, as in `ok, with 2 warnings`
 - `fails` and `not_clear` keep the files from being written. Change the model, and do not look for a way around the check
 - An `error` names the line, what it found and what it expected, and most have a hint to copy
 
@@ -213,8 +214,9 @@ design(parts: List<Part>, fits: Option<List<PartFit>>, requirements: Option<List
 ## Look up the rest
 
 ```sh
+bloodcad guide round edges      # what these pages say about a task, or about a call or an error
 bloodcad calls Drawing          # what makes a drawing and what works on one
-bloodcad calls thread           # every call with this word in it
+bloodcad calls thread           # every call with this word in its name, and then those that tell of it
 bloodcad explain no_edge_room   # what the code of an error means
 bloodcad fmt sensorbox.bcad     # puts the file into the usual form
 ```

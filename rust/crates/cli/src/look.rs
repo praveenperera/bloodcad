@@ -8,8 +8,8 @@ use bloodcad_lang::diagnostic::Code;
 use bloodcad_lang::json::Json;
 use bloodcad_lang::source::Source;
 use bloodcad_lang::{
-    Explanation, Limits, calls as calls_of, codes, explain as explanation_of, format,
-    known_elsewhere,
+    CallInfo, Explanation, Limits, calls as calls_of, calls_that_tell, codes,
+    explain as explanation_of, format, known_elsewhere,
 };
 
 use crate::file::{read, replace};
@@ -215,30 +215,40 @@ fn unread(fault: &Fault, name: &str, json: bool) -> Answer {
 }
 
 pub fn calls(word: Option<&str>, json: bool) -> Answer {
-    let found = calls_of(word);
-    if found.is_empty() {
-        let message = format!("no call has {:?} in it", word.unwrap_or_default());
-        return failure(
-            Code::UnknownCall,
-            &message,
-            word.and_then(known_elsewhere)
-                .unwrap_or("`bloodcad calls` lists all"),
-            json,
+    let named = calls_of(word);
+    let told = word.map(calls_that_tell).unwrap_or_default();
+    if named.is_empty() && told.is_empty() {
+        let message = format!(
+            "no call has {:?} in its name or its text",
+            word.unwrap_or_default()
         );
+        let usual = "`bloodcad guide recipes.md` lists what parts often need, each with a program to copy, and `bloodcad calls` lists all calls";
+        let hint = word.and_then(known_elsewhere).unwrap_or(usual);
+        return failure(Code::UnknownCall, &message, hint, json);
     }
     let text = if json {
-        let rows = found.into_iter().map(|own| {
-            Json::Object(vec![
-                ("signature", own.signature.into()),
-                ("doc", own.doc.into()),
-            ])
-        });
-        line(vec![("calls", Json::List(rows.collect()))])
+        let rows = |all: Vec<CallInfo>| {
+            let rows = all.into_iter().map(|own| {
+                Json::Object(vec![
+                    ("signature", own.signature.into()),
+                    ("doc", own.doc.into()),
+                ])
+            });
+            Json::List(rows.collect())
+        };
+        line(vec![("calls", rows(named)), ("mentions", rows(told))])
     } else {
-        found
-            .iter()
-            .map(|own| format!("{}\n    {}\n", own.signature, own.doc))
-            .collect()
+        let lines = |all: &[CallInfo]| -> String {
+            let all = all.iter();
+            all.map(|own| format!("{}\n    {}\n", own.signature, own.doc))
+                .collect()
+        };
+        let (named, told) = (lines(&named), lines(&told));
+        match (named.is_empty(), told.is_empty()) {
+            (_, true) => named,
+            (true, false) => told,
+            (false, false) => format!("{named}\nThe text of these has the word too:\n{told}"),
+        }
     };
     Answer {
         text,

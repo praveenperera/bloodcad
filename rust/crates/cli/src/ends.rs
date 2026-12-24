@@ -75,16 +75,15 @@ impl EndBuild {
         let sizes = written(&self.moved);
         match &self.outcome {
             Outcome::Holds => {
-                let _ = write!(out, "holds with {sizes}");
                 let count = self.warned().len();
-                if count > 0 {
-                    let _ = write!(
+                let _ = match count {
+                    0 => writeln!(out, "holds with {sizes}"),
+                    _ => writeln!(
                         out,
-                        " and {count} {}",
+                        "warns with {sizes}: {count} {}",
                         counted(count, "warning", "warnings")
-                    );
-                }
-                out.push('\n');
+                    ),
+                };
             }
             Outcome::ModelRefuses(why) => {
                 let _ = writeln!(out, "the model refuses it with {sizes}: {}", why.message);

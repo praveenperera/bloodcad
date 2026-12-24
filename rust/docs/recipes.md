@@ -595,7 +595,7 @@ bloodcad check panel.bcad
 
 ```text
 ..
-holds hollows:panel: 2 (should be at most 0) warning: sealed, so nobody sees them and no support can leave. ..
+warns hollows:panel: 2 (should be at most 0) warning: sealed, so nobody sees them and no support can leave. ..
 ..
 ```
 

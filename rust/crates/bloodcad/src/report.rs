@@ -360,7 +360,13 @@ impl fmt::Display for Report {
             } else {
                 ""
             };
-            writeln!(f, "{}{excepted} {a}", a.verdict.as_str())?;
+            // its verdict is that it holds, and a reader who looks for trouble at the start of a line would go past it
+            let word = if a.is_warning {
+                "warns"
+            } else {
+                a.verdict.as_str()
+            };
+            writeln!(f, "{word}{excepted} {a}")?;
         }
         for note in &self.notes {
             let part = note

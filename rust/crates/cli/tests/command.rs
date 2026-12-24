@@ -339,12 +339,14 @@ fn only_an_answer_that_nothing_can_give_is_offered_as_an_exception() {
         &text,
         &[
             "fails bed:block",
-            "hint: change the model so that bed:block holds",
             "nothing can tell yet whether rests-on:block+long holds",
             "--except rests-on:block+long",
         ],
     );
     assert!(!text.contains("--except bed:block"), "{text}");
+    // it says itself what helps, and a hint with the same words only makes the answer longer
+    assert!(!text.contains("hint: for bed:block"), "{text}");
+    assert_eq!(text.matches("over the edge").count(), 1, "{text}");
     let except = ["--except", "bed:block"];
     let wide = [&["check", "block.bcad", "width=300mm"][..], &except].concat();
     let (_, text) = folder.told(&wide);
@@ -743,7 +745,11 @@ fn a_fit_that_is_not_there_is_refused() {
     // they touch
     let (exit, text) = told(&["way=10mm", "gap=0.03mm"]);
     assert_eq!(exit, 1);
-    assert_has(&text, &["holds overlap:a+b", "fails clearance:a+b: 0mm"]);
+    let hint = "hint: for clearance:a+b, move the faces of one of the two";
+    assert_has(
+        &text,
+        &["holds overlap:a+b", "fails clearance:a+b: 0mm", hint],
+    );
     assert!(!text.contains("--except"), "{text}");
 
     // no check of a gap this small could tell it from parts that touch
@@ -951,7 +957,41 @@ fn codes_and_calls_can_be_looked_up() {
     assert_eq!(exit, 2);
     assert_has(&text, &["drawing.rounded(1mm)?"]);
     assert_eq!(folder.told(&["calls", "body.zzz(..)"]).0, 2);
-    assert_eq!(folder.told(&["calls", "zzz"]).0, 2);
+    let (exit, text) = folder.told(&["calls", "zzz"]);
+    assert_eq!(exit, 2);
+    assert_has(
+        &text,
+        &[
+            "no call has \"zzz\" in its name or its text",
+            "`bloodcad guide recipes.md`",
+        ],
+    );
+    assert_eq!(folder.told(&["guide", "recipes.md"]).0, 0);
+
+    // names come first, and then the calls that tell of it in their text
+    let (exit, text) = folder.told(&["calls", "thread"]);
+    assert_eq!(exit, 0);
+    let (named, told) = text
+        .split_once("\nThe text of these has the word too:\n")
+        .expect("both");
+    assert_has(named, &["threaded_rod("]);
+    let of = |text: &str| -> Vec<String> {
+        let lines = text.lines().filter(|line| !line.starts_with(' '));
+        lines.map(str::to_owned).collect()
+    };
+    let (named, told) = (of(named), of(told));
+    let has_name = |own: &String| {
+        let name = own.split(['(', ':']).next().unwrap_or_default();
+        let name = name.rsplit('.').next().unwrap_or_default();
+        name.to_lowercase().contains("thread")
+    };
+    assert!(named.iter().all(has_name), "{named:?}");
+    assert!(!told.is_empty() && !told.iter().any(has_name), "{told:?}");
+    let (_, json) = folder.told(&["calls", "thread", "--json"]);
+    let json: Value = serde_json::from_str(&json).expect("one JSON object");
+    for (field, all) in [("calls", named), ("mentions", told)] {
+        assert_eq!(json[field].as_array().map(Vec::len), Some(all.len()));
+    }
 }
 
 #[test]

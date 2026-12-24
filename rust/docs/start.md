@@ -55,6 +55,7 @@ bloodcad check bitstand.bcad
 ```
 
 ```text
+printer with defaults, as no printer.json lies beside the model
 part stand: size (81.6mm, 18.6mm, 25mm), from (-40.8mm, -9.3mm, 0mm), volume 33041.065mm3
 ..
 note nobody has measured these values of the printer, so they are defaults: ..
@@ -62,8 +63,12 @@ digest ..
 ok, ..
 ```
 
-The first line has the size of your part: compare it with what you wanted. Every line that starts with `holds` is something that
-was checked and is fine. When the word `warning` stands in one, read it, since `ok` comes at the end all the same.
+The second line has the size of your part: compare it with what you wanted. Every line that starts with `holds` is something that
+was checked and is fine. Read a line that starts with `warns`: the files are written all the same, and the last line then says
+`ok, with 1 warning`.
+
+To begin with another part, `bloodcad new clip` writes a box with a lid into `clip.bcad`, for you to change. For a task,
+`bloodcad guide round edges` shows what these pages say about it.
 
 `check` writes no part. It is for while you work, and takes less than a second for a part like this one.
 
@@ -82,6 +87,7 @@ bloodcad check bitstand.bcad bits=50
 ```
 
 ```text
+printer with defaults, as no printer.json lies beside the model
 error[size_out_of_range]: bits=50 is outside of its range
   --> argument bits=50
   --> bitstand.bcad:4:7: the input
@@ -128,6 +134,13 @@ After a change, `check` calls these files stale. Then `export` again before you 
 1. Open `out/bitstand/bitstand.3mf` in OrcaSlicer, and choose your printer, filament and process
 2. Slice, and go through the layers in the preview. Look below everything that hangs over
 3. Print
+
+With Docker on your computer, one command does everything before a print. It checks the part, tries both ends of every range, slices the
+file with OrcaSlicer, and writes the files only when all of it is right. The first time downloads about 500 MB:
+
+```sh
+bloodcad ready bitstand.bcad
+```
 
 To keep settings that you make there, save the project beside the 3MF file under another name. After the next `export`, open your
 project, right-click an empty spot of the plate and choose **Reload All**. Supports and seams that you painted are lost then.
@@ -202,7 +215,7 @@ the rod in from above. The top end of the key is the one without a bevel.
 Each value is the number of the slot or hole, times 0.05 mm. Slot 3 is 0.15 mm. Only `press` may be less than 0.03 mm, and no value may
 be smaller than the one above it.
 
-Write what you found into a file `printer.json`, with the size of your bed. The numbers here are only an example:
+Write what you found into a file `printer.json` beside your models, with the size of your bed. The numbers here are only an example:
 
 ```json printer.json
 {
@@ -216,10 +229,11 @@ Write what you found into a file `printer.json`, with the size of your bed. The 
 ```
 
 ```sh
-bloodcad check bitstand.bcad --printer printer.json
+bloodcad check bitstand.bcad
 ```
 
 ```text
+printer "my printer, 0.4 mm nozzle, PLA" from printer.json, which lies beside the model
 part stand: size (80.7mm, 18.45mm, 25mm), from (-40.35mm, -9.225mm, 0mm), volume 32531.498mm3
 ..
 note nobody has measured these values of the printer, so they are defaults: first_layer.relief_mm, first_layer.height_mm
@@ -228,8 +242,8 @@ ok, ..
 ```
 
 The stand got narrower, since the holes need less room now. So the files from before are stale: `export` again. What you leave out of
-the profile stays a default, and the note names it. Give `--printer printer.json` at every run, also to `export`. Make another file for
-another printer, nozzle or material.
+the profile stays a default, and the note names it. Every command uses this file by itself for the models beside it, and says so in the first
+line. For another printer, nozzle or material make another file, and name it with `--printer other.json`.
 
 ## Go on
 

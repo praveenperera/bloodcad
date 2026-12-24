@@ -21,7 +21,7 @@ where the page says so.
 
 ## What the checks warn about
 
-For a nozzle of 0.4 mm. A warning does not stop the export, and stands in a line that starts with `holds`:
+For a nozzle of 0.4 mm. A warning does not stop the export, and stands in a line that starts with `warns`:
 
 | | From where on | What to do |
 | --- | --- | --- |

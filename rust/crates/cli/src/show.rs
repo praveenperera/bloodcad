@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use bloodcad::{
-    Answer as Found, Fault, FaultCode, Limits, Name, PrintedPiece, Report, Solid, Verdict,
+    Answer as Found, Fault, FaultCode, Limits, Name, PrintedPiece, Report, Solid, Subject, Verdict,
 };
 use bloodcad_lang::diagnostic::{Code, Diagnostic};
 use bloodcad_lang::json::Json;
@@ -155,7 +155,9 @@ impl Shown<'_> {
         }
         let good = all.iter().filter(|own| own.is_good).count();
         let _ = if good == all.len() {
-            writeln!(out, "\nok: all {good} variants")
+            let warnings = all.iter().map(|own| warnings_of(&own.build)).sum();
+            let warned = with_warnings(warnings);
+            writeln!(out, "\nok: all {good} variants{warned}")
         } else {
             let what = match self.command {
                 Command::Check => "hold",
@@ -255,10 +257,13 @@ impl Shown<'_> {
             let _ = write!(times, ", written in {}", ms(written.time));
         }
         let what = match &build.judged {
-            _ if done.is_good => match (done.pass(), &done.ready) {
-                (Some(pass), Some(ready)) => pass.text(&done.run.out.join(&ready.project)),
-                _ => "ok".to_string(),
-            },
+            _ if done.is_good => {
+                let start = match (done.pass(), &done.ready) {
+                    (Some(pass), Some(ready)) => pass.text(&done.run.out.join(&ready.project)),
+                    _ => "ok".to_string(),
+                };
+                format!("{start}{}", with_warnings(warnings_of(build)))
+            }
             Judged::ModelRefuses(_) => "refused by the model itself".to_string(),
             Judged::NoDesign => refused(problems),
             Judged::Refused(refused) => {
@@ -664,6 +669,28 @@ fn report_text(out: &mut String, report: &Report) {
     let _ = writeln!(out, "{report}\n{}", report.tally());
 }
 
+/// Everything that somebody should look at though nothing is wrong: in the lines of the model, and in what its design has to hold
+fn warnings_of(build: &Build) -> usize {
+    let problems = build.outcome.checked.problems.iter();
+    let of_model = problems.filter(|own| !own.is_error()).count();
+    let report = match &build.judged {
+        Judged::NoDesign | Judged::ModelRefuses(_) | Judged::Stopped(_) => None,
+        Judged::Misnamed(own) => Some(&own.report),
+        Judged::Refused(own) => Some(&own.report),
+        Judged::Verified(own) => Some(own.report()),
+    };
+    of_model + report.map_or(0, |own| own.tally().warnings)
+}
+
+/// Behind a word that sounds as if nothing was left to do
+fn with_warnings(count: usize) -> String {
+    match count {
+        0 => String::new(),
+        1 => ", with 1 warning".into(),
+        more => format!(", with {more} warnings"),
+    }
+}
+
 /// Only what is wrong with a build
 pub fn trouble_text(source: &Source, build: &Build) -> String {
     let mut out = String::new();
@@ -692,33 +719,48 @@ fn open_answers(out: &mut String, report: &Report) {
     }
 }
 
-/// What to do about each answer that keeps a design from being printed
+/// What to do about each answer that keeps a design from being printed. Its text stands right above, so nothing of it is told again
 ///
 /// An exception is only for what nothing can tell. A reader who is offered one for a part that fails would take it
 fn open_text(out: &mut String, report: &Report) {
     let mut told: Vec<String> = Vec::new();
     for answer in report.open() {
         let id = answer.id();
-        let hint = match answer.verdict {
-            Verdict::NotSupported => format!(
+        let hint = match (answer.verdict, change(answer.subject)) {
+            (Verdict::NotSupported, _) => format!(
                 "nothing can tell yet whether {id} holds. --except {id} goes on without this answer"
             ),
-            Verdict::NotClear => format!(
-                "change the model so that {id} has more room to its limit: {}",
-                without_noise(&answer.text)
-            ),
-            Verdict::Holds | Verdict::Fails => {
-                format!(
-                    "change the model so that {id} holds: {}",
-                    without_noise(&answer.text)
-                )
+            // without a number, something stopped the check, and its text says what
+            (Verdict::NotClear, _) if answer.measured.is_some() => {
+                format!("{id} is too close to its limit to tell. Give it more room")
             }
+            (Verdict::Fails, Some(change)) => format!("for {id}, {change}"),
+            _ => continue,
         };
         if !told.contains(&hint) {
             let _ = writeln!(out, "hint: {hint}");
             told.push(hint);
         }
     }
+}
+
+/// What helps when this does not hold, where the text of the answer does not say it itself
+fn change(subject: Subject) -> Option<&'static str> {
+    Some(match subject {
+        Subject::Overlap => {
+            "move one of the two, or cut the room for it out of the other with a gap around it"
+        }
+        Subject::Clearance => {
+            "move the faces of one of the two by what is missing to these limits, on each side where they meet"
+        }
+        Subject::Reach => {
+            "put a slope or a wall below what hangs, lay the part another way with `print:`, or ask for `supports: .Everywhere`"
+        }
+        Subject::PlateGap => {
+            "move one of the two on its plate, or leave its place out, and it gets one with room around it"
+        }
+        _ => return None,
+    })
 }
 
 /// What a reader compares with numbers of their own

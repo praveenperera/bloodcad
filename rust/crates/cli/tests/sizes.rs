@@ -648,8 +648,8 @@ fn a_warning_is_told_once_with_the_size_where_it_is_worst() {
     assert_has(
         &text,
         &[
-            "holds with wall=0.2mm and ",
-            "warning body-width:wall at 3 of 3 sizes, worst with wall=0.2mm, where it is 0.2mm and should be at least ",
+            "warns with wall=0.2mm: ",
+            "warns body-width:wall at 3 of 3 sizes, worst with wall=0.2mm, where it is 0.2mm and should be at least ",
         ],
     );
 }

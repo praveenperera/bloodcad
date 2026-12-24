@@ -34,11 +34,16 @@ const RECIPES: Page = Page {
 };
 
 /// What a page tells somebody to type that a test cannot run, since it changes the machine or needs a network
-const BY_HAND: [&str; 3] = [
+const BY_HAND: [&str; 5] = [
     "git clone https://github.com/praveenperera/bloodcad",
     "cd bloodcad/rust",
     "cargo install --locked --path crates/cli",
+    "bloodcad ready bitstand.bcad",
+    "bloodcad ready ledge.bcad",
 ];
+
+/// It is used by itself from the place on where the page has it
+const PROFILE: &str = "printer.json";
 
 /// A part with one hole, as somebody else would send it
 const BRACKET: &str = r#"//! A plate with a hole in its middle
@@ -97,11 +102,11 @@ impl Page {
         code.map(str::to_owned).collect()
     }
 
-    /// A folder with all files that the page names
+    /// A folder with all files that the page names, but for a profile, which changes every size in the folder
     fn folder(&self) -> Folder {
         let folder = Folder::new();
         for block in self.blocks() {
-            if let Some(file) = block.file {
+            if let Some(file) = block.file.filter(|own| *own != PROFILE) {
                 folder.write(file, block.text.as_bytes());
             }
         }
@@ -256,7 +261,7 @@ fn assert_programs(page: Page, count: usize) {
 
         let (exit, text) = folder.run(["check", file]);
         assert_eq!(exit, 0, "{file}: {text}");
-        for line in text.lines().filter(|line| line.contains("warning")) {
+        for line in text.lines().filter(|line| line.starts_with("warn")) {
             let is_shown = shown.lines().any(|own| own != ".." && is_line(own, line));
             assert!(is_shown, "{file}: {line}");
         }
@@ -289,17 +294,24 @@ fn assert_commands(page: Page) {
                 let all: String = answers.into_iter().map(|(_, text)| text).collect();
                 assert_shows(&all, block.text);
             }
+            _ if block.file == Some(PROFILE) => {
+                assert_fine(asked.take());
+                folder.write(PROFILE, block.text.as_bytes());
+            }
             _ => {}
         }
     }
     assert_fine(asked);
 
     for code in page.code() {
+        if BY_HAND.contains(&code.as_str()) {
+            continue;
+        }
         if code.starts_with("bloodcad ") {
             let (exit, text) = folder.typed(&code);
             assert_eq!(exit, 0, "{code}: {text}");
         } else if code.starts_with("cargo ") {
-            assert!(BY_HAND.contains(&code.as_str()), "{code}");
+            panic!("{code} is not tested");
         }
     }
 }
@@ -476,6 +488,12 @@ fn agents_says_what_a_run_tells() {
     let folder = AGENTS.folder();
     let (_, calls) = folder.run(["calls"]);
     assert!(calls.lines().count() > 1700);
+    // a task finds its program without the list at the top of the recipes
+    let (exit, text) = folder.run(["guide", "hinge"]);
+    assert!(
+        exit == 0 && text.starts_with("(recipes.md#a-hinge-with-a-pin)"),
+        "{text}"
+    );
     let (exit, text) = folder.run(["export", "ledge.bcad"]);
     assert_eq!(exit, 0, "{text}");
 
@@ -483,10 +501,7 @@ fn agents_says_what_a_run_tells() {
     let (exit, json) = folder.run(["check", "ledge.bcad", "--json"]);
     let json: serde_json::Value = serde_json::from_str(&json).expect("one object");
     let answers = json["report"]["answers"].as_array().expect("the answers");
-    let warnings = answers.iter().filter(|own| {
-        let text = own["text"].as_str().unwrap_or_default();
-        text.starts_with("warning:") && own["verdict"] == "holds"
-    });
+    let warnings = answers.iter().filter(|own| own["is_warning"] == true);
     assert_eq!((exit, warnings.count()), (0, 2));
 
     let report = fs::read(folder.path().join("out/ledge/report.json"));
@@ -640,13 +655,9 @@ fn judged(shape: &str, id: &str) -> &'static str {
     let name = format!(" {id}:p: ");
     let line = text.lines().find(|line| line.contains(&name));
     let line = line.unwrap_or_else(|| panic!("{shape} has no {id}: {text}"));
-    match (
-        exit,
-        line.starts_with("holds "),
-        line.contains(" warning: "),
-    ) {
+    match (exit, line.starts_with("holds "), line.starts_with("warns ")) {
         (0, true, false) => "holds",
-        (0, true, true) => "warning",
+        (0, false, true) => "warning",
         (1, false, false) => "fails",
         _ => panic!("{shape}: {text}"),
     }

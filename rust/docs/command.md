@@ -90,7 +90,8 @@ there.
 Both name every part with its size, place and volume, and for a split part each piece and pin with its size and plate, the way it prints. In
 the JSON `pieces` lists everything that prints.
 
-In `report` of the JSON each answer that holds and should be looked at has `is_warning`, and `counts` says how many answers there are of
+A line that begins with `warns` holds, and somebody should look at it before the print. The last line then says so too, as in
+`ok, with 2 warnings, ..`, and the exit code stays 0. In `report` of the JSON such an answer has `is_warning`, and `counts` says how many answers there are of
 each kind: `holds`, `warnings`, `excepted` and `open`. Each answer counts once.
 
 A requirement that does not hold keeps files from being written: change the model. Where the report says `not_supported`, nothing can tell
@@ -167,6 +168,9 @@ JSON in `left_out`. A topic without an answer names the nearest ones and exits w
 
 Every page of `rust/docs` is in it as soon as it lies there. The words of a title find its section, and the name of a call those that use it.
 So a page for models needs titles in the words of the task, and examples marked `bcad`: those with examples in Rust alone come later.
+
+`calls WORD` lists the calls with the word in their name, and behind them those whose text has it, in the JSON in `calls` and `mentions`. With
+the name of a type it lists what makes it and what works on it.
 
 `notices` prints whose work is in the program, with the licences, as the repository had it when the program was built. A program that
 was built without the file says so and exits with 2. With `--json`, the text is in `notices`. The
