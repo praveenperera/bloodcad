@@ -14,6 +14,7 @@ use bloodcad_kernel::Affine;
 use crate::checks::{Filed, check_layout};
 use crate::fault::{Fault, FaultCode, Result};
 use crate::part::Body;
+use crate::pictures::Pictures;
 use crate::piece::{Assembly, Piece};
 use crate::plates::{Laid, Order, Plates, Spot};
 use crate::print::{self, Extras, File, Leftovers, Lock, Mesh, PartId, Pose, Project, Saved};
@@ -29,6 +30,9 @@ pub struct Export {
     pub files: Vec<PathBuf>,
     /// Which of them are new, and what else is in the folder, with paths inside of it
     pub saved: Saved,
+    /// What the pictures show that somebody should look at, as in [`Pictures::notes`], and which of
+    /// them were not written
+    pub notes: Vec<String>,
 }
 
 impl Assembly {
@@ -64,6 +68,10 @@ impl Verified {
     ///   object
     /// - `parts.json` says which file is which part and where it goes, `report.json` what the
     ///   checks found, and `part-order.json` which parts the folder ever had
+    /// - `pictures/` has what [`pictures`](Self::pictures) draws
+    ///
+    /// No picture stands in the way of the other files. One that cannot be drawn or written is in
+    /// [`Export::notes`], and one that somebody changed stays.
     ///
     /// All files are made before the first one is written, so a refusal changes none. The parts
     /// stay on the plates of the files that this replaces, and new ones follow at the end, since
@@ -106,12 +114,21 @@ impl Verified {
             (plates, Cow::Owned(report))
         };
         let order = before.followed_by(Order::of(&plates, &self.assembly.pieces), folder)?;
-        let files = self.files_on(&plates, &order, &report)?;
-        let paths = files.iter().map(|f| folder.join(f.path())).collect();
+        let mut files = self.files_on(&plates, &order, &report)?;
+        let Pictures {
+            files: pictures,
+            mut notes,
+        } = self.pictures_on(&plates)?;
+        files.extend(pictures);
+        let mut paths: Vec<String> = files.iter().map(|f| f.path().into()).collect();
         let saved = lock.save(&[files], leftovers)?.remove(0);
+        paths.retain(|path| !saved.skipped.iter().any(|s| s.path == *path));
+        let skipped = saved.skipped.iter();
+        notes.extend(skipped.map(|s| format!("{}: it was not written, as {}", s.path, s.reason)));
         Ok(Export {
-            files: paths,
+            files: paths.iter().map(|path| folder.join(path)).collect(),
             saved,
+            notes,
         })
     }
 
@@ -120,7 +137,9 @@ impl Verified {
     pub fn files(&self) -> Result<Vec<File>> {
         let plates = self.plates.clone()?;
         let order = Order::of(&plates, &self.assembly.pieces);
-        self.files_on(&plates, &order, self.report())
+        let mut files = self.files_on(&plates, &order, self.report())?;
+        files.extend(self.pictures_on(&plates)?.files);
+        Ok(files)
     }
 
     /// The report about another layout than the one that `verify` looked at. Refused when something
@@ -146,7 +165,8 @@ impl Verified {
         let mut files = project.threemf_files()?;
         files.extend(project.parts_files()?);
         files.push(order.file()?);
-        // it lists all others, so it comes last
+        // it lists all others, so it comes last. Pictures follow it, since one that is not written
+        // would make it wrong
         files.push(report::file(self.design(), report, &project, &files)?);
         Ok(files)
     }

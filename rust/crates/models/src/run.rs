@@ -46,5 +46,8 @@ pub fn run<M: Model>() -> color_eyre::Result<()> {
     for file in &export.files {
         println!("{}", file.display());
     }
+    for note in &export.notes {
+        eprintln!("look at {}/{note}", folder.display());
+    }
     Ok(())
 }
