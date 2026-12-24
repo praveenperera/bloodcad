@@ -2,7 +2,7 @@
 
 use super::leg::{Leg, Link};
 use super::play::SKIN;
-use super::search::{Facets, Goal, Near, Search, Stop, TOUCH};
+use super::search::{Facets, Goal, Near, Search, Stop};
 use super::skin::{self, Skin};
 use super::{Motion, MotionError, PartTrack};
 use crate::affine::Affine;
@@ -401,7 +401,7 @@ impl Together<'_> {
                     share: low + (high - low) * n.share,
                     ..n
                 });
-                if n.gap <= TOUCH {
+                if n.touches() {
                     break;
                 }
             }

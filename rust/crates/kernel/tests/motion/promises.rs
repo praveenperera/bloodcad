@@ -307,3 +307,73 @@ fn joined_parts_that_turn_a_thousand_times_between_looks_are_torn() {
     // the same way there and back is no way, however fast
     assert_eq!(joined(&[turn(3.0), turn(-3.0)]), Ok(()));
 }
+
+/// A block that is moved onto a floor 0.3 mm high from its side, and its lower face at `z`
+fn onto_a_floor(z: f64, from: f64, moves: &[PartMove]) -> Motion {
+    let floor = span((-20.0, 20.0), (-20.0, 20.0), (0.0, 0.3));
+    let top = shifted(
+        &span((0.0, 10.0), (-5.0, 5.0), (0.0, 5.0)),
+        v3(from, 0.0, z),
+    );
+    Motion::new(0.0, 60.0)
+        .unwrap()
+        .with_part("floor", floor, &[])
+        .unwrap()
+        .with_part("top", top, moves)
+        .unwrap()
+}
+
+#[test]
+fn parts_touch_however_the_last_digits_of_their_places_were_summed() {
+    let along = [PartMove::Slide {
+        along: Direction::X.reversed(),
+        ratio: 1.0,
+    }];
+    let summed = std::hint::black_box(0.1) + 0.2;
+    assert!(summed > 0.3);
+    let touching = [
+        0.3,
+        summed,
+        0.3 + 1e-17,
+        0.3 - 1e-17,
+        0.3 + 1e-9,
+        0.3 - 1e-9,
+        0.3 + 5e-5,
+        0.3 - 5e-5,
+        0.3 - 2e-4,
+    ];
+    // it comes over the edge of the floor at 5, or lies on it from the start
+    let ways = [(25.0, &along, 5.0), (0.0, &along, 0.0), (0.0, &[SPIN], 0.0)];
+    for z in touching {
+        for (from, moves, met) in ways {
+            let m = onto_a_floor(z, from, moves);
+            let is_met = |a: &Approach| (a.value - met).abs() < 2e-4 && a.gap == 0.0;
+            let MotionReport::Collides(first) = m.check(0.01).unwrap() else {
+                panic!("free at {z}")
+            };
+            assert!(is_met(&first), "{z} {first:?}");
+            let all = m.collisions().unwrap();
+            assert!(all.len() == 1 && is_met(&all[0]), "{z} {all:?}");
+            for gap in [0.0, 0.05] {
+                match m.check_clearance(gap, 0.001) {
+                    Err(MotionError::Collision(a)) => assert!(is_met(&a), "{z} {a:?}"),
+                    other => panic!("{z} {gap} {other:?}"),
+                }
+            }
+        }
+    }
+    for (from, moves, _) in ways {
+        let m = onto_a_floor(0.3 + 2e-4, from, moves);
+        let MotionReport::Clear { closest: Some(a) } = m.check(1e-4).unwrap() else {
+            panic!("met")
+        };
+        assert!((a.gap - 2e-4).abs() < 1e-9, "{a:?}");
+        assert!(m.collisions().unwrap().is_empty());
+        m.check_clearance(0.0, 0.001).unwrap();
+        m.check_clearance(1.9e-4, 0.001).unwrap();
+        assert!(matches!(
+            m.check_clearance(0.05, 0.001),
+            Err(MotionError::TooClose(_))
+        ));
+    }
+}

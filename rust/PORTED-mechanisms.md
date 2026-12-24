@@ -129,6 +129,10 @@ New for models in `bloodcad`: `Gear` (`external`, `ring`, `mate`, `ring_around`,
   as in every `with_touching`. Here the surface of what lies 0.01 mm deep in each part is made (`motion/skin.rs`), and the search for a
   first contact proves over the whole way that the two surfaces stay apart. Two parts share a ball of 0.02 mm just when these
   surfaces meet
+- **Touching does not hang on the last digits.** Blood drops two parts as clear once anything more than 0 is proven between them, and only then
+  compares their gap with the 0.0001 mm that count as touching. So a block that slides onto a floor met it at once when it stood at 0.3, and
+  47 mm later or never when it stood at 0.1 + 0.2. Now a pair is only clear when it is farther apart than that, for the first contact, for
+  all contacts and for every gap that is asked for
 - **`check` proves parts that may touch.** Blood leaves such a pair out and asks the model to look at it. Here `deep` is a limit that is
   proven, and `Motion::sinks` answers for two parts
 - **A part at rest that runs into something from the side is a collision.** Blood lifts it over, however high the thing is, or says that

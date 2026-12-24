@@ -365,9 +365,10 @@ impl Motion {
     /// Finds the first collision, or else the smallest gap, over the whole range
     ///
     /// Nothing slips between two positions: the check bounds how far the parts can come towards
-    /// each other between them, and looks closer until that is less than their gap. Touching counts
-    /// as meeting, and so may a gap below 0.0001 mm. The gap is that of the facets, and is right to
-    /// within `accuracy` mm, which has to be 0.0001 to 10
+    /// each other between them, and looks closer until that is less than their gap. Parts that come
+    /// nearer than 0.0001 mm touch, and touching counts as meeting. A gap within the last tenth of
+    /// that may count as either. The gap is that of the facets, and is right to within `accuracy`
+    /// mm, which has to be 0.0001 to 10
     ///
     /// Two parts that do not move against each other may touch, as they may be joined. They only
     /// meet if they share a volume. An overlap in which no ball of 0.02 mm fits may count as contact
@@ -436,7 +437,7 @@ impl Motion {
                     None => pair.nearest(accuracy, known, limit.max(2.0 * TOUCH))?,
                 };
                 let Some(n) = near else { continue };
-                if n.gap > TOUCH {
+                if !n.touches() {
                     if n.gap < least {
                         closest = Some(self.approach([i, j], n));
                     }
@@ -446,7 +447,7 @@ impl Motion {
             let mut first = pair.first_contact(until)?;
             // two parts that were seen to meet never count as clear
             if first.is_none() && collision.is_none() {
-                first = near;
+                first = near.map(|n| Near { gap: 0.0, ..n });
             }
             if let Some(meets) = first {
                 until = meets.share;

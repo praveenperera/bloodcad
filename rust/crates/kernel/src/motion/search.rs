@@ -13,8 +13,14 @@ use crate::solid::Solid;
 use crate::tree::{BoxTree, TreeKind};
 use crate::vector::V3;
 
-/// Parts this close count as meeting, in mm. It is far above rounding, so the search always ends
+/// Parts this close touch, in mm, and touching counts as meeting. It is far above rounding, so it
+/// does not matter how the last digits of a place were summed
 pub(super) const TOUCH: f64 = 1e-4;
+
+/// Two parts are only left out as clear of each other when they are proven farther apart than this.
+/// Without that, a gap of rounding would hide a contact. It is a little less than [`TOUCH`], so
+/// that the search ends for parts that stay just as far apart as that
+const NO_TOUCH: f64 = 0.9 * TOUCH;
 
 /// The first contact is found to within this share of the range
 const INSTANT: f64 = 1e-7;
@@ -150,6 +156,13 @@ impl Work {
     }
 }
 
+impl Near {
+    /// Whether the parts touch there, which is the one rule for all checks of a motion
+    pub(super) fn touches(&self) -> bool {
+        self.gap <= TOUCH
+    }
+}
+
 impl Goal {
     /// Parts farther apart than this need no closer look
     fn enough(self) -> f64 {
@@ -159,7 +172,7 @@ impl Goal {
                 best,
                 below,
                 accuracy,
-            } => (best - accuracy).min(below).max(0.0),
+            } => (best - accuracy).min(below).max(NO_TOUCH),
         }
     }
 
@@ -175,7 +188,7 @@ impl Goal {
     pub(super) fn touch(until: f64) -> Self {
         Self::FirstContact {
             until,
-            clear: 0.0,
+            clear: NO_TOUCH,
             meet: TOUCH,
         }
     }
@@ -333,7 +346,7 @@ impl Search<'_> {
                                 };
                                 found = Some(near(t.gap));
                                 // nothing is nearer than parts that meet
-                                if t.gap <= TOUCH {
+                                if near(t.gap).touches() {
                                     return Ok(found);
                                 }
                                 enough = goal.enough();
