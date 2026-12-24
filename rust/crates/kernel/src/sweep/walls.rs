@@ -15,7 +15,7 @@ impl Affine {
     }
 
     /// Where the direction in the sketch plane goes
-    fn along(self, v: V2) -> V3 {
+    pub(crate) fn along(self, v: V2) -> V3 {
         self.vector(v.at_height(0.0))
     }
 }

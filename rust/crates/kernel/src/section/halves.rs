@@ -46,7 +46,7 @@ impl Solid {
 }
 
 /// Nothing on one side is an answer, and any other refusal is not
-pub(super) fn unless_empty(made: Result<Solid, ShapeError>) -> Result<Option<Solid>, ShapeError> {
+pub(crate) fn unless_empty(made: Result<Solid, ShapeError>) -> Result<Option<Solid>, ShapeError> {
     match made {
         Err(e) if e.kind == Nothing => Ok(None),
         made => made?.proven_made().map(Some),

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use bloodcad_kernel as kernel;
+use bloodcad_kernel::{self as kernel, V2};
 use bloodcad_units::{Area, Length, Typed};
 
 use crate::bounds::Bounds3;
@@ -12,6 +12,7 @@ use crate::filament::Filament;
 use crate::joint::Seam;
 use crate::name::Name;
 use crate::place::Move;
+use crate::point::Point2;
 use crate::print::{MOST_PLATES, check_brim};
 use crate::solid::Solid;
 
@@ -131,12 +132,42 @@ pub(crate) enum Make {
     Split { whole: Solid, seams: Vec<Seam> },
 }
 
+/// Where a part goes on the plates
+///
+/// A spot is always on a plate, so one without the other cannot be asked for
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Berth {
+    /// Wherever there is room
+    Anywhere,
+    /// On this plate, where there is room
+    On(usize),
+    /// On this plate, with the origin of the part at this place, counted from the middle of the bed
+    At { plate: usize, spot: Point2 },
+}
+
+impl Digested for Berth {
+    fn digest_into(&self, d: &mut Digester) {
+        match *self {
+            Self::Anywhere => d.count(0),
+            Self::On(plate) => {
+                d.count(1);
+                d.count(plate);
+            }
+            Self::At { plate, spot } => {
+                d.count(2);
+                d.count(plate);
+                d.all(&[&spot.x, &spot.y]);
+            }
+        }
+    }
+}
+
 /// How a part prints and what its checks allow
 #[derive(Clone, Debug)]
 pub(crate) struct PartOptions {
     pub(crate) print: Move,
     pub(crate) place: Move,
-    pub(crate) plate: Option<usize>,
+    pub(crate) berth: Berth,
     pub(crate) pieces: usize,
     pub(crate) least_contact: Area,
     pub(crate) most_overhang: Option<Area>,
@@ -152,7 +183,7 @@ impl Default for PartOptions {
         Self {
             print: Move::NONE,
             place: Move::NONE,
-            plate: None,
+            berth: Berth::Anywhere,
             pieces: 1,
             least_contact: Area::mm2(10.0),
             most_overhang: None,
@@ -170,7 +201,7 @@ impl Digested for PartOptions {
         let Self {
             print,
             place,
-            plate,
+            berth,
             pieces,
             least_contact,
             most_overhang,
@@ -183,7 +214,7 @@ impl Digested for PartOptions {
         d.all(&[
             print,
             place,
-            plate,
+            berth,
             pieces,
             least_contact,
             most_overhang,
@@ -333,15 +364,38 @@ impl Part {
         Ok(self.with(|o| o.place = by))
     }
 
-    /// Puts it on a plate, counting from 1. Without this, parts go where there is room
-    pub fn with_plate(&self, number: usize) -> Result<Self> {
-        if !(1..=MOST_PLATES).contains(&number) {
-            return Err(self.refused(
-                FaultCode::OutOfRange,
-                format!("plates go from 1 to {MOST_PLATES}, and not to {number}"),
-            ));
+    fn plate(&self, number: usize) -> Result<usize> {
+        if (1..=MOST_PLATES).contains(&number) {
+            return Ok(number);
         }
-        Ok(self.with(|o| o.plate = Some(number)))
+        let reason = format!("plates go from 1 to {MOST_PLATES}, and not to {number}");
+        Err(self.refused(FaultCode::OutOfRange, reason))
+    }
+
+    /// Puts it on a plate, counting from 1, where there is room. Without this, parts go to any plate
+    pub fn with_plate(&self, number: usize) -> Result<Self> {
+        let berth = Berth::On(self.plate(number)?);
+        Ok(self.with(|o| o.berth = berth))
+    }
+
+    /// Puts it on a plate with its origin at `spot`, counted from the middle of the bed
+    ///
+    /// For parts that reach into each other as they print, closer than boxes around them could lie.
+    /// [`with_print`](Self::with_print) turns the part around its origin first. The layout never moves
+    /// or turns it, and other parts go around the box of it. The report tells when it hangs over the
+    /// bed or comes too close to another part. The pieces of a split part have no common spot
+    pub fn with_spot(&self, plate: usize, spot: impl Into<Point2>) -> Result<Self> {
+        let spot = spot.into();
+        if matches!(self.0.make, Make::Split { .. }) {
+            let reason = "the pieces of a split part have no common spot";
+            let fault = self.refused(FaultCode::BadOptions, reason);
+            return Err(fault.hint("give it a plate, or none"));
+        }
+        if !V2::from(spot).is_in_reach() {
+            return Err(self.refused(FaultCode::OutOfRange, "its spot is out of reach"));
+        }
+        let plate = self.plate(plate)?;
+        Ok(self.with(|o| o.berth = Berth::At { plate, spot }))
     }
 
     /// Allows more than one separate piece, as in a chain that prints in place. Bodies that lie on

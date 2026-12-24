@@ -14,6 +14,7 @@ mod hints;
 mod large;
 mod model;
 mod places;
+mod plates;
 mod refusals;
 mod repairs;
 mod runs;
