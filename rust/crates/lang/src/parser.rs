@@ -647,7 +647,11 @@ impl<'a> Parser<'a> {
         self.bump();
         let mut fields = Vec::new();
         while !self.is(close) {
-            if is_case && self.token().kind == Kind::BigName && fields.is_empty() {
+            if is_case
+                && self.token().kind == Kind::BigName
+                && self.peek(1).kind != Kind::Sign(Sign::Colon)
+                && fields.is_empty()
+            {
                 // `Bore(Length)` holds one value without a name
                 let span = self.token().span;
                 fields.push(Field {
@@ -662,7 +666,21 @@ impl<'a> Parser<'a> {
                 }
                 break;
             }
-            fields.push(self.field("field")?);
+            let token = self.token();
+            let field = self.field("field")?;
+            if token.kind == Kind::BigName {
+                let small = field.name.text.to_lowercase();
+                let problem = Diagnostic::new(
+                    Code::CapitalLetter,
+                    token.span,
+                    format!(
+                        "`{}` has to start with a small letter, as a capital behind a dot is a case",
+                        field.name.text
+                    ),
+                );
+                self.tell(problem.hint(format!("write `{small}`")));
+            }
+            fields.push(field);
             if !self.eat(Sign::Comma) && !self.eat(Sign::Semicolon) && !self.token().starts_line {
                 break;
             }

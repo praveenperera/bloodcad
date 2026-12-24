@@ -384,7 +384,15 @@ impl Checker<'_> {
                         signature: None,
                         progress: Progress::Waiting,
                     };
-                    if let Some(first) = self.functions.get(&name) {
+                    if matches!(&*name, "dbg" | "Some" | "Ok" | "Err") {
+                        // these take a value of any type, which no function of a model can
+                        let problem = Diagnostic::new(
+                            ErrorCode::DuplicateName,
+                            function.name.span,
+                            format!("`{name}` is a part of the language"),
+                        );
+                        self.tell(problem.hint("choose another name"));
+                    } else if let Some(first) = self.functions.get(&name) {
                         let span = first.syntax.name.span;
                         self.duplicate(&function.name, span);
                     } else {
@@ -794,7 +802,29 @@ impl Checker<'_> {
 
     // types
 
+    /// Refuses a type that is too large to walk
+    fn in_bounds(&mut self, ty: &Type, span: Span) -> Result<(), Told> {
+        if !ty.is_too_large() {
+            return Ok(());
+        }
+        let message = format!(
+            "this holds more than {} values side by side, or more than {} inside of each other",
+            Type::MOST_PARTS,
+            Type::MOST_DEPTH
+        );
+        Err(self.tell(
+            Diagnostic::new(ErrorCode::TooDeep, span, message)
+                .hint("put what belongs together into a `struct`, and many of a kind into a list"),
+        ))
+    }
+
     fn type_named(&mut self, name: &TypeName) -> Result<Type, Told> {
+        let ty = self.any_type(name)?;
+        self.in_bounds(&ty, name.span)?;
+        Ok(ty)
+    }
+
+    fn any_type(&mut self, name: &TypeName) -> Result<Type, Told> {
         match &name.kind {
             TypeKind::Broken => Err(Told),
             TypeKind::Named(own, parts) => self.plain_type(own, parts),
@@ -1036,13 +1066,7 @@ impl Checker<'_> {
                 Err(own) => told = Some(own),
             }
         }
-        told.map_or(
-            Ok(Record {
-                name: Rc::clone(&own.name.text),
-                fields,
-            }),
-            Err,
-        )
+        told.map_or(Ok(Record::new(Rc::clone(&own.name.text), fields)), Err)
     }
 
     // variables

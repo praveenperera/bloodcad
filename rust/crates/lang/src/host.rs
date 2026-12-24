@@ -15,7 +15,7 @@ use bloodcad_units::{
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::kinds::{AnyCode, Code, Element, Elements, Kind, KindId, Text, Variant};
 use crate::lexer::MOST_INT;
-use crate::machine::{Cause, Flow, GrowingList, Machine, Raised, halt};
+use crate::machine::{Cause, Flow, GrowingList, Machine, Raised, Real, halt};
 use crate::place::record;
 use crate::source::Span;
 use crate::types::{Choice, Record, Type};
@@ -130,13 +130,13 @@ pub fn raised_problem(raised: &Raised) -> Diagnostic {
 macro_rules! typed {
     ($($ty:ident)*) => {$(
         impl Given for $ty {
-            type Held = f64;
+            type Held = Real;
             fn ty() -> Type { Type::Quantity(<$ty as Typed>::DIMENSION) }
-            fn to_held(self, _: &mut Machine, _: Span) -> Flow<f64> { Ok(self.stored()) }
+            fn to_held(self, _: &mut Machine, span: Span) -> Flow<Real> { Real::new(self.stored(), span) }
         }
 
         impl Value for $ty {
-            fn from_held(held: f64) -> Flow<Self> { Ok(Self::from_stored(held)) }
+            fn from_held(held: Real) -> Flow<Self> { Ok(Self::from_stored(held.get())) }
         }
     )*};
 }
@@ -158,10 +158,28 @@ macro_rules! as_it_is {
 }
 
 as_it_is! {
-    f64 => Type::NUMBER;
     i64 => Type::Whole;
     bool => Type::Truth;
     () => Type::Nothing;
+}
+
+/// A plain number of the SDK
+impl Given for f64 {
+    type Held = Real;
+
+    fn ty() -> Type {
+        Type::NUMBER
+    }
+
+    fn to_held(self, _: &mut Machine, span: Span) -> Flow<Real> {
+        Real::new(self, span)
+    }
+}
+
+impl Value for f64 {
+    fn from_held(held: Real) -> Flow<Self> {
+        Ok(held.get())
+    }
 }
 
 /// Letters of the SDK
@@ -199,13 +217,13 @@ impl Value for Text {
 macro_rules! points {
     ($($ty:ident [$($axis:ident)*] $count:literal;)*) => {$(
         impl Given for $ty {
-            type Held = [f64; $count];
+            type Held = [Real; $count];
             fn ty() -> Type { Type::$ty }
-            fn to_held(self, _: &mut Machine, _: Span) -> Flow<[f64; $count]> { Ok([$(self.$axis.stored()),*]) }
+            fn to_held(self, _: &mut Machine, span: Span) -> Flow<[Real; $count]> { Ok([$(Real::new(self.$axis.stored(), span)?),*]) }
         }
 
         impl Value for $ty {
-            fn from_held([$($axis),*]: [f64; $count]) -> Flow<Self> { Ok(Self::new($(Length::from_stored($axis)),*)) }
+            fn from_held([$($axis),*]: [Real; $count]) -> Flow<Self> { Ok(Self::new($(Length::from_stored($axis.get())),*)) }
         }
     )*};
 }
@@ -243,7 +261,7 @@ macro_rules! closed {
                 thread_local! {
                     static CHOICE: Rc<Choice> = Rc::new(Choice {
                         name: $name.into(),
-                        cases: $all.into_iter().map(|(_, case)| Rc::new(Record { name: case.into(), fields: Vec::new() })).collect(),
+                        cases: $all.into_iter().map(|(_, case)| Rc::new(Record::new(case.into(), Vec::new()))).collect(),
                     });
                 }
                 Type::Enum(CHOICE.with(Rc::clone))
@@ -298,10 +316,7 @@ macro_rules! open_enums {
                 thread_local! {
                     static CHOICE: Rc<Choice> = Rc::new(Choice {
                         name: stringify!($ty).into(),
-                        cases: vec![$(Rc::new(Record {
-                            name: stringify!($case).into(),
-                            fields: vec![$((stringify!($field).into(), <$held as Given>::ty())),*],
-                        })),*],
+                        cases: vec![$(Rc::new(Record::new(stringify!($case).into(), vec![$((stringify!($field).into(), <$held as Given>::ty())),*]))),*],
                     });
                 }
                 Type::Enum(CHOICE.with(Rc::clone))
@@ -351,10 +366,7 @@ macro_rules! open_structs {
 
             fn ty() -> Type {
                 thread_local! {
-                    static RECORD: Rc<Record> = Rc::new(Record {
-                        name: stringify!($ty).into(),
-                        fields: vec![$((stringify!($field).into(), <$held as Given>::ty())),*],
-                    });
+                    static RECORD: Rc<Record> = Rc::new(Record::new(stringify!($ty).into(), vec![$((stringify!($field).into(), <$held as Given>::ty())),*]));
                 }
                 Type::Struct(RECORD.with(Rc::clone))
             }

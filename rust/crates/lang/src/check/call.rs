@@ -6,13 +6,14 @@ use std::rc::Rc;
 use bloodcad_units::UNITS;
 
 use super::core::Rest;
+use super::show::debugged;
 use super::{Checked, Checker, Signature, Told, Typed, article, core};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::{Function, Parameter};
 use crate::kinds::{
     AnyCode, Banks, Code, Kind, KindId, Record as RecordValue, Text, Variant, each, of_kind,
 };
-use crate::machine::{Cause, Flow, Machine, Raised, Stop};
+use crate::machine::{Cause, Flow, Machine, Raised, Real, Stop};
 use crate::nearest::nearest;
 use crate::place::{Place, Places, Store, record};
 use crate::source::Span;
@@ -37,9 +38,7 @@ impl Checker<'_> {
     ) -> Checked {
         match &*name.text {
             "Some" | "Ok" | "Err" => return self.wrap(name, arguments, want, span),
-            "dbg" if !self.functions.contains_key(&name.text) => {
-                return self.printed(None, name, arguments, want, span);
-            }
+            "dbg" => return self.printed(None, name, arguments, want, span),
             _ => {}
         }
         if let Some(function) = self.model_function(&name.text) {
@@ -422,10 +421,10 @@ impl Checker<'_> {
                 if let Some(at) = names.iter().position(|own| *own == &*name.text) {
                     let code = match value.ty {
                         Type::Point2 => value
-                            .code::<[f64; 2]>()
+                            .code::<[Real; 2]>()
                             .map(|code| Kind::any(code.map(move |point| point[at]))),
                         _ => value
-                            .code::<[f64; 3]>()
+                            .code::<[Real; 3]>()
                             .map(|code| Kind::any(code.map(move |point| point[at]))),
                     };
                     return Ok(Typed {
@@ -968,17 +967,15 @@ impl Checker<'_> {
             }
         };
         let written = self.slice(place).to_string();
-        let shown = self.shown(&value);
-        let code = value.code.clone().zip(shown).map(|(code, _)| {
+        let code = value.code.map(|code| {
             of_kind!(value.ty.kind(), K => {
                 let code = K::known(code);
-                let write = self.writer::<K>(&value.ty);
+                let ty = value.ty.clone();
                 K::any(Code::new(move |machine: &mut Machine| {
                     // the kind is the one of the type, so there is a code
                     let Some(code) = &code else { return crate::machine::halt(Diagnostic::new(ErrorCode::Geometry, span, "nothing to print")) };
                     let value = code.run(machine)?;
-                    let line = format!("{written} = {}", write(&value)?);
-                    machine.print(line, span)?;
+                    machine.print(debugged(&written, &ty, &value)?, span)?;
                     Ok(value)
                 }))
             })

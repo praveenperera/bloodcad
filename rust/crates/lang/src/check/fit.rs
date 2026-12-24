@@ -6,7 +6,7 @@ use super::expr::{Over, Rounds, element_kind, point, to_element};
 use super::{Checker, Faults, Steps, Told, Typed, article, usual_unit};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::Make;
-use crate::kinds::{AnyCode, Code, Kind, KindId, Variant, each, of_element};
+use crate::kinds::{AnyCode, Code, Kind, KindId, Real, Variant, each, of_element};
 use crate::place::{Place, record};
 use crate::source::Span;
 use crate::syntax::{Expr, ExprKind};
@@ -109,10 +109,10 @@ impl Checker<'_> {
     fn go(&mut self, way: &Way, value: &Typed, to: &Type, span: Span) -> Option<AnyCode> {
         match (way, &value.ty, to) {
             (Way::Same, ..) => value.code.clone(),
-            (Way::Fraction, ..) => Some(Kind::any(value.code::<i64>()?.map(|whole| whole as f64))),
+            (Way::Fraction, ..) => Some(Kind::any(value.code::<i64>()?.map(Real::from))),
             // the code of a zero can have steps, such as those of its block
             (Way::Zero(Type::Whole), ..) => Some(Kind::any(value.code::<()>()?.map(|()| 0_i64))),
-            (Way::Zero(_), ..) => Some(Kind::any(value.code::<()>()?.map(|()| 0.0))),
+            (Way::Zero(_), ..) => Some(Kind::any(value.code::<()>()?.map(|()| Real::ZERO))),
             (Way::Present(way), _, Type::Option(inner)) => {
                 let code = self.go(way, value, inner, span)?;
                 Some(each!(code, code => Kind::any(code.map(Variant::some))))

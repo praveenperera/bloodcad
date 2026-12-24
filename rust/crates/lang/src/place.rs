@@ -40,7 +40,7 @@ impl Places {
     }
 
     /// The places for the fields of a record
-    fn of_fields<'t>(types: impl IntoIterator<Item = &'t Type>) -> (Self, Vec<Place>) {
+    pub fn of_fields<'t>(types: impl IntoIterator<Item = &'t Type>) -> (Self, Vec<Place>) {
         let mut places = Self::default();
         let fields = types.into_iter().map(|ty| places.next(ty.kind())).collect();
         (places, fields)
@@ -236,7 +236,7 @@ mod tests {
     use super::{Place, Places};
     use crate::diagnostic::Code;
     use crate::kinds::KindId;
-    use crate::machine::{Flow, Stop};
+    use crate::machine::{Flow, Real, Stop};
 
     fn is_internal<T>(value: Flow<T>) -> bool {
         matches!(value.map_err(|stop| *stop), Err(Stop::Halt(problem)) if problem.code == Code::Internal)
@@ -248,22 +248,22 @@ mod tests {
         let kinds = [KindId::Real, KindId::Whole, KindId::Real];
         let [width, count, height] = kinds.map(|kind| places.next(kind));
         let mut banks = places.empty();
-        assert!(is_internal(width.read::<f64>(&banks)));
+        assert!(is_internal(width.read::<Real>(&banks)));
 
         // the later place first, so that the order of the steps would show
-        assert!(height.write(&mut banks, 7.0).is_ok());
-        assert!(is_internal(width.read::<f64>(&banks)));
-        assert!(width.write(&mut banks, 3.0).is_ok());
+        assert!(height.write(&mut banks, Real::from(7)).is_ok());
+        assert!(is_internal(width.read::<Real>(&banks)));
+        assert!(width.write(&mut banks, Real::from(3)).is_ok());
         assert!(count.write(&mut banks, 4_i64).is_ok());
-        assert_eq!(width.read::<f64>(&banks).ok(), Some(3.0));
-        assert_eq!(height.read::<f64>(&banks).ok(), Some(7.0));
+        assert_eq!(width.read::<Real>(&banks).ok(), Some(Real::from(3)));
+        assert_eq!(height.read::<Real>(&banks).ok(), Some(Real::from(7)));
         assert_eq!(count.read::<i64>(&banks).ok(), Some(4));
 
         width.clear(&mut banks);
-        assert!(is_internal(width.read::<f64>(&banks)));
+        assert!(is_internal(width.read::<Real>(&banks)));
         // neither a value of another kind nor a place that nobody gave out
-        assert!(is_internal(count.read::<f64>(&banks)));
-        assert!(is_internal(count.write(&mut banks, 1.0)));
+        assert!(is_internal(count.read::<Real>(&banks)));
+        assert!(is_internal(count.write(&mut banks, Real::ZERO)));
         let outside = Place {
             kind: KindId::Whole,
             at: 1,

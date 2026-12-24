@@ -1,6 +1,7 @@
 //! What a running model has: its variables, its budget and its ways to stop
 
 mod made;
+mod real;
 
 use std::fmt;
 use std::rc::Rc;
@@ -14,6 +15,7 @@ use crate::place::Places;
 use crate::source::Span;
 
 pub use self::made::{Elements, GrowingList, GrowingText, Text};
+pub use self::real::Real;
 
 /// The value of a step, or why there is none
 pub type Flow<T> = Result<T, Box<Stop>>;
@@ -210,18 +212,6 @@ impl Machine {
 /// Ends the run
 pub fn halt<T>(problem: Diagnostic) -> Flow<T> {
     Err(Box::new(Stop::Halt(problem)))
-}
-
-/// Refuses a number without a finite value, so that every number of a model is one
-pub fn finite(value: f64, span: Span) -> Flow<f64> {
-    if value.is_finite() {
-        return Ok(value);
-    }
-    halt(
-        Diagnostic::new(ErrorCode::NotFinite, span, "this has no finite value, as after a division by zero")
-            .mismatch("a finite number", if value.is_nan() { "an undefined one" } else { "an infinite one" })
-            .hint("check the sizes that it comes from with `ensure(count > 0, \"reason\")?` before this step"),
-    )
 }
 
 /// Refuses a whole number that a `Number` could not hold exactly

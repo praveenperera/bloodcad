@@ -10,7 +10,7 @@ use super::{Checker, Faults, Told, usual_unit};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::ReadFile;
 use crate::kinds::{AnyCode, Code, Kind, Text, Variant};
-use crate::machine::{Limits, Machine, Stop};
+use crate::machine::{Limits, Machine, Real, Stop};
 use crate::nearest::nearest;
 use crate::place::{Places, Variable, framed};
 use crate::source::Span;
@@ -33,7 +33,7 @@ const DECLARATION: Limits = Limits {
 #[derive(Clone)]
 pub enum InputKind {
     /// A quantity, or a number with a fraction, between two values
-    Real(Dimension, f64, f64),
+    Real(Dimension, Real, Real),
     /// A whole number between two values
     Whole(i64, i64),
     /// `true` or `false`
@@ -66,7 +66,8 @@ pub struct ProgramInput {
 impl ProgramInput {
     /// Both ends of its range, as a caller would write them
     pub fn range(&self) -> Option<(String, String)> {
-        let real = |value: f64, dimension: Dimension| Quantity::new(value, dimension).to_string();
+        let real =
+            |value: Real, dimension: Dimension| Quantity::new(value.get(), dimension).to_string();
         match &self.kind {
             InputKind::Real(dimension, low, high) => {
                 Some((real(*low, *dimension), real(*high, *dimension)))
@@ -143,6 +144,9 @@ impl ProgramInput {
                     };
                     bad(expected.clone(), hint)
                 })?;
+                let Some(value) = Real::finite(quantity.value) else {
+                    return Err(bad(expected, format!("write {name}={}", self.default)));
+                };
                 let zero = quantity.value == 0.0 && quantity.dimension.is_none();
                 if quantity.dimension != *dimension && !zero {
                     let code = if quantity.dimension.is_none() {
@@ -160,13 +164,13 @@ impl ProgramInput {
                     problem.code = code;
                     return Err(problem);
                 }
-                if !(*low..=*high).contains(&quantity.value) {
+                if !(*low..=*high).contains(&value) {
                     let (low, high) = ends();
                     return Err(outside(low, high));
                 }
                 // a bare zero has the dimension of the input
                 let same = Quantity::new(quantity.value, *dimension).to_string();
-                Ok((Kind::any(Code::constant(quantity.value)), same))
+                Ok((Kind::any(Code::constant(value)), same))
             }
             InputKind::Whole(low, high) => {
                 let value: i64 = text.trim().parse().map_err(|_| {
@@ -373,7 +377,8 @@ impl Checker<'_> {
                 .computed::<Text>(code, syntax.default.span)?
                 .to_string(),
             Type::Quantity(dimension) => {
-                Quantity::new(self.computed(code, syntax.default.span)?, *dimension).to_string()
+                let value: Real = self.computed(code, syntax.default.span)?;
+                Quantity::new(value.get(), *dimension).to_string()
             }
             Type::Whole => self.computed::<i64>(code, syntax.default.span)?.to_string(),
             _ => self
@@ -433,13 +438,15 @@ impl Checker<'_> {
             own.value_of(expr, ty, "the input")
         });
         let code = framed(code.ok_or(Told)?, body.places);
-        Ok(match (ty, f64::known(code.clone())) {
+        Ok(match (ty, Real::known(code.clone())) {
             (Type::Quantity(dimension), Some(real)) => {
                 let dimension = *dimension;
                 // the scale of a unit skips some values, and an end that no text says would refuse the text that stands for it
                 Kind::any(real.map(move |value| {
-                    let written = Quantity::new(value, dimension).to_string();
-                    Quantity::parse(&written).map_or(value, |same| same.value)
+                    let written = Quantity::new(value.get(), dimension).to_string();
+                    let same = Quantity::parse(&written).ok();
+                    same.and_then(|same| Real::finite(same.value))
+                        .unwrap_or(value)
                 }))
             }
             _ => code,

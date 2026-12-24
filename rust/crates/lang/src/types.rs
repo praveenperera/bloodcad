@@ -49,6 +49,21 @@ pub struct Record {
     pub name: Rc<str>,
     /// In the order of the text
     pub fields: Vec<(Rc<str>, Type)>,
+    /// How many values lie inside of each other in it
+    depth: u32,
+}
+
+impl Record {
+    /// A record or a case with its fields
+    pub fn new(name: Rc<str>, fields: Vec<(Rc<str>, Type)>) -> Self {
+        let depths = fields.iter().map(|(_, ty)| ty.depth());
+        let depth = depths.max().unwrap_or(0).saturating_add(1);
+        Self {
+            name,
+            fields,
+            depth,
+        }
+    }
 }
 
 /// The cases of an enum
@@ -134,6 +149,49 @@ impl Type {
             Self::Geometry(kind) => *kind,
         }
     }
+
+    /// How many values lie inside of each other in it
+    fn depth(&self) -> u32 {
+        let inside = match self {
+            Self::List(inner) | Self::Option(inner) | Self::Result(inner) => inner.depth(),
+            Self::Tuple(parts) => parts.iter().map(Self::depth).max().unwrap_or(0),
+            Self::Struct(record) => return record.depth,
+            Self::Enum(choice) => {
+                return choice
+                    .cases
+                    .iter()
+                    .map(|case| case.depth)
+                    .max()
+                    .unwrap_or(1);
+            }
+            _ => 0,
+        };
+        inside.saturating_add(1)
+    }
+
+    /// How many types it takes to write it
+    fn parts(&self) -> usize {
+        match self {
+            Self::List(inner) | Self::Option(inner) | Self::Result(inner) => {
+                inner.parts().saturating_add(1)
+            }
+            Self::Tuple(parts) => parts.iter().map(Self::parts).fold(1, usize::saturating_add),
+            _ => 1,
+        }
+    }
+
+    /// Whether it goes past what the checker and the run can walk in a moment
+    ///
+    /// A tuple can hold another one many times over, so a few lines could make a type without an end. The checker asks this of every
+    /// type before anything else looks at it
+    pub fn is_too_large(&self) -> bool {
+        self.parts() > Self::MOST_PARTS || self.depth() > Self::MOST_DEPTH
+    }
+
+    /// The most types that it takes to write one
+    pub const MOST_PARTS: usize = 100;
+    /// The most values that lie inside of each other
+    pub const MOST_DEPTH: u32 = 32;
 
     /// Whether a bare zero is in it that has not taken a type yet
     pub fn is_open(&self) -> bool {

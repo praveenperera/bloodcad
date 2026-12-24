@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 
-pub use crate::machine::{Elements, Text};
+pub use crate::machine::{Elements, Real, Text};
 use crate::machine::{Flow, Machine};
 use crate::place::{Place, alone};
 
@@ -280,14 +280,14 @@ macro_rules! kinds {
 
 kinds! { $
     core {
-        // every quantity and every number with a fraction. It is always finite
-        Real Reals real reals: f64,
+        // every quantity and every number with a fraction
+        Real Reals real reals: crate::kinds::Real,
         Whole Wholes whole wholes: i64,
         Truth Truths truth truths: bool,
         Text Texts text texts: crate::kinds::Text,
         Nothing Nothings nothing nothings: (),
-        Point2 Points2 point2 points2: [f64; 2],
-        Point3 Points3 point3 points3: [f64; 3],
+        Point2 Points2 point2 points2: [crate::kinds::Real; 2],
+        Point3 Points3 point3 points3: [crate::kinds::Real; 3],
         Record Records record records: crate::kinds::Record,
         Variant Variants variant variants: crate::kinds::Variant,
     }

@@ -270,3 +270,65 @@ fn a_loop_with_two_values_says_to_take_them_apart_inside() {
         "{hint}"
     );
 }
+
+#[test]
+fn the_sign_for_micro_is_a_unit_behind_a_number_too() {
+    for unit in ["um", "µm", "μm"] {
+        assert_eq!(errors(&format!("let _size = 5{unit} + 1mm")), [], "{unit}");
+    }
+}
+
+#[test]
+fn the_start_of_a_comment_is_not_its_end() {
+    assert_eq!(errors("/*/ anything */ dbg(1)"), []);
+    let told = errors("/*/ dbg(1)");
+    assert!(
+        told.iter().any(|(code, _)| *code == Code::Unclosed),
+        "{told:?}"
+    );
+}
+
+#[test]
+fn a_name_that_could_never_be_used_is_refused_where_it_is_declared() {
+    let cases = [
+        (
+            "fn dbg(x: Length) -> Length { x }",
+            Code::DuplicateName,
+            "another name",
+        ),
+        (
+            "fn Some(x: Length) -> Length { x }",
+            Code::DuplicateName,
+            "another name",
+        ),
+        (
+            "struct Sides { Left: Length }",
+            Code::CapitalLetter,
+            "write `left`",
+        ),
+        (
+            "enum Side { Left(Depth: Length), Right }",
+            Code::CapitalLetter,
+            "write `depth`",
+        ),
+    ];
+    for (item, code, hint) in cases {
+        let source = Source::new("example.bcad", format!("{item}\n\n{}", model("")));
+        let problems = check_only(&source).problems;
+        let found: Vec<_> = problems
+            .iter()
+            .filter(|own| own.severity == Severity::Error)
+            .collect();
+        let [problem] = &found[..] else {
+            panic!("`{item}` gives one error: {found:?}");
+        };
+        assert_eq!(problem.code, code, "{item}");
+        assert!(
+            problem
+                .hint
+                .as_deref()
+                .is_some_and(|own| own.contains(hint)),
+            "{problem:?}"
+        );
+    }
+}

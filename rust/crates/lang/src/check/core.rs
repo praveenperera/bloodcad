@@ -9,7 +9,7 @@ use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::kinds::{
     AnyCode, Code, Elements, Kind, KindId, Record as RecordValue, Text, Variant, each, of_element,
 };
-use crate::machine::{Cause, GrowingList, Machine, Raised, finite, whole};
+use crate::machine::{Cause, GrowingList, Machine, Raised, Real, whole};
 use crate::place::Place;
 use crate::source::Span;
 use crate::syntax::{Argument, Expr, ExprKind};
@@ -355,10 +355,8 @@ impl Checker<'_> {
         let receiver = &Receiver { value, ..*receiver };
         let own = &receiver.value;
         let real = |value: &Typed| match value.ty {
-            Type::Whole => value
-                .code::<i64>()
-                .map(|code| code.map(|value| value as f64)),
-            _ => value.code::<f64>(),
+            Type::Whole => value.code::<i64>().map(|code| code.map(Real::from)),
+            _ => value.code::<Real>(),
         };
         let place = format!("the other value of `{}`", function.name);
         Ok(match function.does {
@@ -371,8 +369,8 @@ impl Checker<'_> {
             Does::Abs => Typed {
                 ty: own.ty.clone(),
                 code: own
-                    .code::<f64>()
-                    .map(|code| Kind::any(code.map(|value: f64| value.abs()))),
+                    .code::<Real>()
+                    .map(|code| Kind::any(code.map(|value: Real| value.abs()))),
             },
             Does::Min | Does::Max | Does::Clamp => {
                 let does = function.does;
@@ -382,7 +380,7 @@ impl Checker<'_> {
                     if ty == Type::Whole {
                         limit::<i64>(does, codes)
                     } else {
-                        limit::<f64>(does, codes)
+                        limit::<Real>(does, codes)
                     }
                 });
                 Typed { ty, code }
@@ -422,8 +420,8 @@ impl Checker<'_> {
                 let angle = function.does == Does::Atan2;
                 let code = one.zip(other).map(|(a, b)| {
                     Code::new(move |machine: &mut Machine| {
-                        let (a, b) = (a.run(machine)?, b.run(machine)?);
-                        finite(
+                        let (a, b) = (a.run(machine)?.get(), b.run(machine)?.get());
+                        Real::new(
                             if angle {
                                 a.atan2(b).to_degrees()
                             } else {
@@ -460,9 +458,9 @@ impl Checker<'_> {
                     Does::Ceil => f64::ceil,
                     _ => f64::round,
                 };
-                let code = own.code::<f64>().map(|code| {
+                let code = own.code::<Real>().map(|code| {
                     Code::new(move |machine: &mut Machine| {
-                        let value = step(code.run(machine)?);
+                        let value = step(code.run(machine)?.get());
                         whole(
                             (value.abs() <= crate::lexer::MOST_INT as f64).then_some(value as i64),
                             span,
@@ -491,7 +489,7 @@ impl Checker<'_> {
                     Code::new(move |machine: &mut Machine| {
                         let (a, b) = (a.run(machine)?, b.run(machine)?);
                         if b == 0 {
-                            return finite(f64::INFINITY, span).map(|_| 0);
+                            return Real::new(f64::INFINITY, span).map(|_| 0);
                         }
                         Ok(a.div_euclid(b))
                     })
@@ -504,10 +502,10 @@ impl Checker<'_> {
             Does::Pow => {
                 let exponent = self
                     .value_of(rest[0], &Type::NUMBER, &place)
-                    .and_then(f64::known);
+                    .and_then(Real::known);
                 let code = real(own).zip(exponent).map(|(a, b)| {
                     Code::new(move |machine: &mut Machine| {
-                        finite(a.run(machine)?.powf(b.run(machine)?), span)
+                        Real::new(a.run(machine)?.get().powf(b.run(machine)?.get()), span)
                     })
                 });
                 Typed {
@@ -621,13 +619,13 @@ impl Checker<'_> {
 
     fn computed_real(
         &self,
-        code: Option<Code<f64>>,
+        code: Option<Code<Real>>,
         ty: Type,
         span: Span,
         step: impl Fn(f64) -> f64 + 'static,
     ) -> Typed {
         let code = code.map(|code| {
-            Code::new(move |machine: &mut Machine| finite(step(code.run(machine)?), span))
+            Code::new(move |machine: &mut Machine| Real::new(step(code.run(machine)?.get()), span))
         });
         Typed {
             ty,
@@ -715,9 +713,12 @@ impl Checker<'_> {
                     }))
                 })
             } else {
-                <Elements<f64>>::known(code).map(|code| {
-                    Kind::any(Code::<f64>::new(move |machine| {
-                        finite(code.run(machine)?.iter().sum(), span)
+                <Elements<Real>>::known(code).map(|code| {
+                    Kind::any(Code::<Real>::new(move |machine| {
+                        Real::new(
+                            code.run(machine)?.iter().map(|value| value.get()).sum(),
+                            span,
+                        )
                     }))
                 })
             };

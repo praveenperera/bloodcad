@@ -110,7 +110,7 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "",
         ),
         Code::CapitalLetter => (
-            "Types and cases start with a capital, and values and functions with a small letter.",
+            "Types and cases start with a capital, and values, fields and functions with a small letter.",
             "struct hole { radius: Length }",
             "struct Hole { radius: Length }",
         ),

@@ -6,13 +6,13 @@ use super::expr::same_kind;
 use super::{Checked, Checker, Told, Typed, article, usual_unit};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::kinds::{Code, Kind, Text, Variant};
-use crate::machine::{Machine, finite, whole};
+use crate::machine::{Machine, Real, whole};
 use crate::source::Span;
 use crate::syntax::{Binary, Expr, ExprKind, Unary};
 use crate::types::Type;
 
 /// Two values as fractions
-type Reals = Option<(Code<f64>, Code<f64>)>;
+type Reals = Option<(Code<Real>, Code<Real>)>;
 
 impl Checker<'_> {
     pub(super) fn unary(&mut self, operator: Unary, value: &Expr, span: Span) -> Checked {
@@ -28,17 +28,17 @@ impl Checker<'_> {
         let own = self.value(value)?;
         let code = match &own.ty {
             Type::Quantity(_) => own
-                .code::<f64>()
-                .map(|code| Kind::any(code.map(|value: f64| -value))),
+                .code::<Real>()
+                .map(|code| Kind::any(code.map(|value: Real| -value))),
             Type::Whole => own
                 .code::<i64>()
                 .map(|code| Kind::any(code.map(|value: i64| -value))),
             Type::Point2 => own
-                .code::<[f64; 2]>()
-                .map(|code| Kind::any(code.map(|point: [f64; 2]| point.map(|part| -part)))),
+                .code::<[Real; 2]>()
+                .map(|code| Kind::any(code.map(|point: [Real; 2]| point.map(|part| -part)))),
             Type::Point3 => own
-                .code::<[f64; 3]>()
-                .map(|code| Kind::any(code.map(|point: [f64; 3]| point.map(|part| -part)))),
+                .code::<[Real; 3]>()
+                .map(|code| Kind::any(code.map(|point: [Real; 3]| point.map(|part| -part)))),
             // a direction the other way round
             Type::Geometry(_)
                 if self.registry.named("reversed").any(|function| {
@@ -148,10 +148,8 @@ impl Checker<'_> {
 
     fn reals(&self, a: &Typed, b: &Typed) -> Reals {
         let real = |value: &Typed| match value.ty {
-            Type::Whole => value
-                .code::<i64>()
-                .map(|code| code.map(|value| value as f64)),
-            _ => value.code::<f64>(),
+            Type::Whole => value.code::<i64>().map(|code| code.map(Real::from)),
+            _ => value.code::<Real>(),
         };
         real(a).zip(real(b))
     }
@@ -255,7 +253,7 @@ impl Checker<'_> {
                     Code::new(move |machine: &mut Machine| {
                         let (a, b) = (a.run(machine)?, b.run(machine)?);
                         if operator == Binary::Remainder && b == 0 {
-                            return finite(f64::NAN, span).map(|_| 0);
+                            return Real::new(f64::NAN, span).map(|_| 0);
                         }
                         let value = match operator {
                             Binary::Add => a.checked_add(b),
@@ -296,7 +294,7 @@ impl Checker<'_> {
             };
             let code = self.reals(a, b).map(|(a, b)| {
                 Code::new(move |machine: &mut Machine| {
-                    let (a, b) = (a.run(machine)?, b.run(machine)?);
+                    let (a, b) = (a.run(machine)?.get(), b.run(machine)?.get());
                     let value = match operator {
                         Binary::Add => a + b,
                         Binary::Subtract => a - b,
@@ -304,7 +302,7 @@ impl Checker<'_> {
                         Binary::Divide => a / b,
                         _ => a.rem_euclid(b),
                     };
-                    finite(value, span)
+                    Real::new(value, span)
                 })
             });
             return Ok(Typed {
@@ -349,10 +347,8 @@ impl Checker<'_> {
 
     fn number(&self, value: &Typed) -> Typed {
         let code = match value.ty {
-            Type::Whole => value
-                .code::<i64>()
-                .map(|code| code.map(|value| value as f64)),
-            _ => value.code::<f64>(),
+            Type::Whole => value.code::<i64>().map(|code| code.map(Real::from)),
+            _ => value.code::<Real>(),
         };
         Typed {
             ty: Type::NUMBER,
@@ -480,14 +476,14 @@ fn points<const N: usize>(
     with: fn(f64, f64) -> f64,
 ) -> Option<crate::kinds::AnyCode>
 where
-    [f64; N]: Kind,
+    [Real; N]: Kind,
 {
-    let a = a.code::<[f64; N]>()?;
+    let a = a.code::<[Real; N]>()?;
     let b = same_kind(&a, b.code.clone()?)?;
-    Some(Kind::any(Code::<[f64; N]>::new(move |machine| {
+    Some(Kind::any(Code::<[Real; N]>::new(move |machine| {
         let (mut a, b) = (a.run(machine)?, b.run(machine)?);
         for (a, b) in a.iter_mut().zip(b) {
-            *a = finite(with(*a, b), span)?;
+            *a = Real::new(with(a.get(), b.get()), span)?;
         }
         Ok(a)
     })))
@@ -500,17 +496,17 @@ fn scaled<const N: usize>(
     operator: Binary,
 ) -> Option<crate::kinds::AnyCode>
 where
-    [f64; N]: Kind,
+    [Real; N]: Kind,
 {
-    let (point, by) = (point.code::<[f64; N]>()?, by.code::<f64>()?);
-    Some(Kind::any(Code::<[f64; N]>::new(move |machine| {
-        let (mut point, by) = (point.run(machine)?, by.run(machine)?);
+    let (point, by) = (point.code::<[Real; N]>()?, by.code::<Real>()?);
+    Some(Kind::any(Code::<[Real; N]>::new(move |machine| {
+        let (mut point, by) = (point.run(machine)?, by.run(machine)?.get());
         for part in &mut point {
-            *part = finite(
+            *part = Real::new(
                 if operator == Binary::Divide {
-                    *part / by
+                    part.get() / by
                 } else {
-                    *part * by
+                    part.get() * by
                 },
                 span,
             )?;

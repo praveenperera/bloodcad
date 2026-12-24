@@ -9,7 +9,7 @@ use crate::kinds::{
     AnyCode, Code, Element, Elements, Kind, KindId, Record as RecordValue, Variant, each,
     of_element, of_kind,
 };
-use crate::machine::{Flow, GrowingList, Machine, Raised, Stop, halt};
+use crate::machine::{Flow, GrowingList, Machine, Raised, Real, Stop, halt};
 use crate::nearest::nearest;
 use crate::place::{Place, Variable, alone, record};
 use crate::source::Span;
@@ -466,13 +466,21 @@ impl Checker<'_> {
 
     /// An expression whose place wants a type, which is only a hint here
     pub(super) fn expr(&mut self, expr: &Expr, want: Option<&Type>) -> Checked {
+        let value = self.any_expr(expr, want)?;
+        self.in_bounds(&value.ty, expr.span)?;
+        Ok(value)
+    }
+
+    fn any_expr(&mut self, expr: &Expr, want: Option<&Type>) -> Checked {
         let span = expr.span;
         Ok(match &expr.kind {
             ExprKind::Broken => return Err(Told),
-            ExprKind::Real(quantity) => Typed::new(
-                Type::Quantity(quantity.dimension),
-                Code::constant(quantity.value),
-            ),
+            ExprKind::Real(quantity) => {
+                let ty = Type::Quantity(quantity.dimension);
+                // the lexer has refused a number that is too large
+                let value = Real::finite(quantity.value).ok_or(Told)?;
+                Typed::new(ty, Code::constant(value))
+            }
             // it has the type that its place asks for, and only the place knows that
             ExprKind::Whole(0) => Typed::new(Type::Zero, Code::constant(())),
             ExprKind::Whole(value) => Typed::new(Type::Whole, Code::constant(*value)),
@@ -1427,12 +1435,12 @@ fn part_of(ty: &Type, at: usize) -> Part {
     match ty {
         Type::Point2 => Box::new(move |code| {
             Some(Kind::any(
-                <[f64; 2]>::known(code)?.map(move |point| point[at]),
+                <[Real; 2]>::known(code)?.map(move |point| point[at]),
             ))
         }),
         Type::Point3 => Box::new(move |code| {
             Some(Kind::any(
-                <[f64; 3]>::known(code)?.map(move |point| point[at]),
+                <[Real; 3]>::known(code)?.map(move |point| point[at]),
             ))
         }),
         Type::Tuple(parts) => {
@@ -1450,13 +1458,13 @@ pub(super) fn point(parts: Vec<Option<AnyCode>>) -> Typed {
     } else {
         Type::Point3
     };
-    let codes: Option<Vec<Code<f64>>> = parts.into_iter().map(|part| f64::known(part?)).collect();
-    let code = codes.and_then(|codes| match <[Code<f64>; 2]>::try_from(codes) {
+    let codes: Option<Vec<Code<Real>>> = parts.into_iter().map(|part| Real::known(part?)).collect();
+    let code = codes.and_then(|codes| match <[Code<Real>; 2]>::try_from(codes) {
         Ok([x, y]) => Some(Kind::any(Code::new(move |machine| {
             Ok([x.run(machine)?, y.run(machine)?])
         }))),
         Err(codes) => {
-            let [x, y, z] = <[Code<f64>; 3]>::try_from(codes).ok()?;
+            let [x, y, z] = <[Code<Real>; 3]>::try_from(codes).ok()?;
             Some(Kind::any(Code::new(move |machine| {
                 Ok([x.run(machine)?, y.run(machine)?, z.run(machine)?])
             })))

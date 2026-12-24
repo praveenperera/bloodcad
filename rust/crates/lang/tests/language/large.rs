@@ -1,0 +1,124 @@
+//! Values that a few lines make, and that would take work without an end to walk
+
+use std::time::{Duration, Instant};
+
+use bloodcad_lang::source::Source;
+
+use crate::model::{around, errors, run_with};
+
+/// What `dbg` prints behind the equals signs, and the codes of the errors
+fn values_and_codes(lines: &str) -> (Vec<String>, Vec<String>) {
+    let source = Source::new("example.bcad", around(lines));
+    let outcome = run_with(&source, &[]);
+    let codes = errors(&outcome)
+        .into_iter()
+        .map(|own| own.code_text().to_string());
+    let codes = codes.collect();
+    let lines = outcome
+        .log
+        .iter()
+        .filter_map(|(_, line)| line.split_once(" = "));
+    (lines.map(|(_, value)| value.to_string()).collect(), codes)
+}
+
+/// Lines where each one holds the one before it, in the form that `next` gives it
+fn chain(first: &str, rounds: usize, next: impl Fn(&str, usize) -> String) -> String {
+    let mut lines = format!("let a0 = {first}\n");
+    for at in 1..=rounds {
+        let before = format!("a{}", at - 1);
+        lines += &format!("let a{at} = {}\n", next(&before, at));
+    }
+    lines
+}
+
+#[test]
+fn a_type_that_grows_with_each_line_is_refused_at_once() {
+    let declared: String = (1..=60)
+        .map(|at| format!("struct S{at} {{ a: S{} }}\n", at - 1))
+        .collect();
+    let models = [
+        // twice as many values in each line
+        around(&chain("(1mm, true)", 60, |own, _| {
+            format!("({own}, {own})")
+        })),
+        // so deep that walking or freeing it would end the stack
+        around(&chain("1mm", 5000, |own, _| format!("[{own}]"))),
+        around(&chain("1mm", 5000, |own, _| format!("Some({own})"))),
+        format!("{}\nstruct S0 {{ a: Length }}\n{declared}", around("")),
+    ];
+    for model in models {
+        let source = Source::new("example.bcad", model);
+        let start = Instant::now();
+        let outcome = run_with(&source, &[]);
+        assert!(start.elapsed() < Duration::from_secs(5));
+        let codes: Vec<&str> = errors(&outcome).iter().map(|own| own.code_text()).collect();
+        assert!(codes.contains(&"too_deep"), "{codes:?}");
+    }
+    // what a person writes is far below the limits
+    let (values, codes) = values_and_codes(&format!(
+        "{}dbg(a20)",
+        chain("1mm", 20, |own, _| format!("[{own}]"))
+    ));
+    assert_eq!(codes, [""; 0]);
+    assert_eq!(values, [format!("{}1mm{}", "[".repeat(20), "]".repeat(20))]);
+}
+
+#[test]
+fn a_value_that_holds_another_many_times_prints_one_short_line() {
+    let lists = chain("[1, 2, 3, 4, 5, 6, 7, 8]", 20, |own, _| {
+        format!("[{own}, {own}, {own}, {own}]")
+    });
+    let records: String = (1..=25)
+        .map(|at| format!("struct S{at} {{ a: S{0}, b: S{0} }}\n", at - 1))
+        .collect();
+    let of_records = chain("S0(a: 1mm)", 25, |own, at| {
+        format!("S{at}(a: {own}, b: {own})")
+    });
+    let models = [
+        (around(&format!("{lists}dbg(a20)")), "[[[["),
+        (
+            format!(
+                "{}\nstruct S0 {{ a: Length }}\n{records}",
+                around(&format!("{of_records}dbg(a25)"))
+            ),
+            "S25(a: S24(a: S23(",
+        ),
+    ];
+    for (model, begins) in models {
+        let source = Source::new("example.bcad", model);
+        let start = Instant::now();
+        let outcome = run_with(&source, &[]);
+        assert!(start.elapsed() < Duration::from_secs(5));
+        let [(_, line)] = &outcome.log[..] else {
+            panic!("one line: {:?}", errors(&outcome));
+        };
+        let (_, value) = line.split_once(" = ").expect("it has a value");
+        assert!(
+            value.starts_with(begins) && value.ends_with(" .."),
+            "{line}"
+        );
+        // 4000 letters and the two dots
+        assert_eq!(value.len(), 4003);
+    }
+}
+
+#[test]
+fn a_step_of_the_sdk_gives_no_infinite_number() {
+    let far = "let a = (1e200mm, 0mm, 0mm)\nlet b = (-1e200mm, 0mm, 0mm)\n";
+    let solid = "let s = box(width: 9mm, depth: 9mm, height: 9mm, center: (0mm, 0mm, 0mm))?\n";
+    for lines in [
+        format!("{far}dbg(a.distance_to(b))"),
+        "dbg((1e308mm, 0mm).distance_to((-1e308mm, 0mm)))".to_string(),
+        format!("{solid}dbg(s.mass(1e306t / 1mm3))"),
+    ] {
+        let (values, codes) = values_and_codes(&lines);
+        assert_eq!(
+            (values, codes),
+            (vec![], vec!["not_finite".to_string()]),
+            "{lines}"
+        );
+    }
+    // the largest mass still prints as something that reads back
+    let (values, codes) = values_and_codes("dbg(1e306t)");
+    assert_eq!((values, codes), (vec!["1e306 t".to_string()], vec![]));
+}
