@@ -7,7 +7,17 @@ use std::path::Path;
 use bloodcad_lang::{calls, said_here};
 
 /// Names in advice about steps that the language does not have yet, or in a panic about the engine itself
-const NOT_REACHED: [&str; 3] = ["solid()", "faces_colored", "new"];
+const NOT_REACHED: [&str; 9] = [
+    "solid()",
+    "faces_colored",
+    "new",
+    "mate",
+    "ring_around",
+    "root_clearance",
+    "tip_cut",
+    "ToothLean::Herringbone",
+    "Undercut::Allowed",
+];
 
 fn sources(folder: &Path, found: &mut Vec<(String, String)>) {
     for entry in fs::read_dir(folder).expect("the folder of the SDK") {
