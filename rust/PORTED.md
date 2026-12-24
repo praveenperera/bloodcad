@@ -111,7 +111,7 @@ None of these is started. They stand by what they are for.
 | Rounded and beveled edges | `edge`, `edge_blend`, `edge_build`, `edge_corner`, `edge_miter`, `edge_refusal`, `edge_remake`, `edge_roll`, `edge_room`, `edge_tool`, `edge_walk`, `round_faces`, `unround` |
 | Shells, offsets and drafts | `any_shell`, `draft`, `offset`, `offset_even`, `offset_layer`, `offset_proof`, `offset_slab`, `offset_solve`, `offset_strip`, `offset_tip`, `shell`, `wall_error`, `wall_reach` |
 | Features of a part | `drag`, `feature`, `feature_drill`, `feature_edges`, `feature_edit`, `feature_error`, `feature_find`, `feature_pick`, `feature_pockets`, `feature_remove`, `feature_roof`, `frame`, `hull`, `lap`, `pattern`, `stretch`, `thread` |
-| Surface detail | `detail_free`, `detail_inlay`, `detail_nozzle`, `detail_places`. The rest is in [PORTED-detail.md](PORTED-detail.md) |
+| Surface detail | `detail_free`, `detail_places`. The rest is in [PORTED-detail.md](PORTED-detail.md) |
 | Free surfaces | `freeform`, `freeform_controls`, `freeform_error`, `freeform_fold`, `freeform_loft`, `freeform_loft_guide`, `freeform_loft_ring`, `freeform_near`, `freeform_patch`, `freeform_plate`, `freeform_sheet`, `freeform_solid`, `freeform_sweep`, `freeform_web` |
 | Exact bodies of CAD programs | `trimmed`, `trimmed_curve`, `trimmed_roll`, `trimmed_sew`, `trimmed_sheet`, `trimmed_spline`, `trimmed_swept` |
 | Gears | `gear`, `gear_bevel`, `gear_drive`, `gear_in_place`, `gear_planetary`, `gear_profile`, `gear_rack`, `gear_ring`, `gear_root`, `gear_solid`, `gear_wall`, `gear_worm`, `geneva` |

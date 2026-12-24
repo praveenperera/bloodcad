@@ -6,7 +6,7 @@ use bloodcad_units::{Length, Quantity};
 use crate::fault::{Fault, FaultCode, Result, coded};
 
 /// The sizes that a fault recommends are whole steps of so many mm
-const SIZE_STEP: f64 = 0.01;
+pub(super) const SIZE_STEP: f64 = 0.01;
 
 /// What the kernel answers
 pub(super) type Made<T> = std::result::Result<T, DetailError>;
@@ -29,12 +29,15 @@ pub(super) enum Step {
     Grip,
     RaiseTexture,
     EngraveTexture,
+    Inlay,
+    InlayAlong,
 }
 
 /// What a detail is made of, for a hint that names it
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Drawing,
+    Inlay,
     Grip,
     Texture,
 }
@@ -50,6 +53,8 @@ impl Step {
             Self::Grip => "grip",
             Self::RaiseTexture => "raise a texture",
             Self::EngraveTexture => "engrave a texture",
+            Self::Inlay => "inlay",
+            Self::InlayAlong => "inlay along",
         }
     }
 
@@ -60,7 +65,9 @@ impl Step {
             | Self::Pierce
             | Self::EngraveAlong
             | Self::Grip
-            | Self::EngraveTexture => Way::In,
+            | Self::EngraveTexture
+            | Self::Inlay
+            | Self::InlayAlong => Way::In,
         }
     }
 
@@ -71,11 +78,22 @@ impl Step {
             }
             Self::Grip => Kind::Grip,
             Self::RaiseTexture | Self::EngraveTexture => Kind::Texture,
+            Self::Inlay | Self::InlayAlong => Kind::Inlay,
         }
     }
 
     /// Makes a detail, or says which height or depth would have worked
     pub(super) fn at_depth<T>(self, asked: Length, make: impl Fn(f64) -> Made<T>) -> Result<T> {
+        self.at_depth_over(Length::mm(0.0), asked, make)
+    }
+
+    /// The same for a detail that has to be deeper than `over`, as an inlay with a lip
+    pub(super) fn at_depth_over<T>(
+        self,
+        over: Length,
+        asked: Length,
+        make: impl Fn(f64) -> Made<T>,
+    ) -> Result<T> {
         use DetailErrorKind as Error;
         let e = match make(asked.in_mm()) {
             Ok(made) => return Ok(made),
@@ -89,7 +107,9 @@ impl Step {
             }
             _ => false,
         };
-        let most = could_fit.then(|| most_that_works(asked, make)).flatten();
+        let most = could_fit
+            .then(|| most_that_works(over, asked, make))
+            .flatten();
         let Some(most) = most else {
             return Err(self.fault(e));
         };
@@ -162,7 +182,7 @@ impl Step {
             Error::OverlapsItself => (
                 FaultCode::OverlapsItself,
                 Some(match self.kind() {
-                    Kind::Drawing | Kind::Grip => {
+                    Kind::Drawing | Kind::Inlay | Kind::Grip => {
                         "make the drawing shorter, or keep it away from the tip of a cone"
                     }
                     Kind::Texture => {
@@ -177,6 +197,9 @@ impl Step {
                     Kind::Drawing => {
                         "move the drawing or make it smaller, so that all of it lies on the face"
                     }
+                    Kind::Inlay => {
+                        "move the drawing or make it smaller, so that all of it lies on the face, and the lip around it too"
+                    }
                     Kind::Grip => {
                         "make the band shorter, or leave its end open where it passes the end of the part"
                     }
@@ -188,7 +211,7 @@ impl Step {
             Error::Blocked => (
                 FaultCode::Blocked,
                 Some(match self.kind() {
-                    Kind::Drawing => {
+                    Kind::Drawing | Kind::Inlay => {
                         "move the drawing away from the step or the narrow space there"
                     }
                     Kind::Grip | Kind::Texture => {
@@ -199,7 +222,7 @@ impl Step {
             Error::TooSteep => (
                 FaultCode::TooSteep,
                 Some(match self.kind() {
-                    Kind::Drawing | Kind::Grip => {
+                    Kind::Drawing | Kind::Inlay | Kind::Grip => {
                         "make the drawing smaller, or place it where the surface faces it"
                     }
                     Kind::Texture => "make the texture smaller, or let it go all the way around",
@@ -243,7 +266,7 @@ impl Step {
             Error::TooFine => (
                 FaultCode::TooFine,
                 Some(match self.kind() {
-                    Kind::Drawing => "use a simpler or a smaller drawing",
+                    Kind::Drawing | Kind::Inlay => "use a simpler or a smaller drawing",
                     Kind::Grip => "use a larger pitch",
                     Kind::Texture => {
                         "use larger cells or a smaller texture, or allow more triangles"
@@ -259,13 +282,18 @@ fn shown_from(least: f64) -> f64 {
     (least / SIZE_STEP).floor() + 1.0
 }
 
-/// The largest height or depth below `asked` that has been made without a fault
-fn most_that_works<T>(asked: Length, make: impl Fn(f64) -> Made<T>) -> Option<Length> {
+/// The largest height or depth between both that has been made without a fault
+fn most_that_works<T>(
+    over: Length,
+    asked: Length,
+    make: impl Fn(f64) -> Made<T>,
+) -> Option<Length> {
     let at = |steps: f64| steps * SIZE_STEP;
     let works = |steps: f64| make(at(steps)).is_ok();
+    let first = shown_from(over.in_mm());
     // the facets of a coarse part hide the first few
-    let mut least = match make(at(1.0)) {
-        Ok(_) => 1.0,
+    let mut least = match make(at(first)) {
+        Ok(_) => first,
         Err(DetailError {
             room: Some(Room::Depth { least, .. }),
             ..
@@ -274,7 +302,7 @@ fn most_that_works<T>(asked: Length, make: impl Fn(f64) -> Made<T>) -> Option<Le
     };
     let mut most = (asked.in_mm() / SIZE_STEP).ceil();
     let has_room = least < most;
-    if !has_room || (least > 1.0 && !works(least)) {
+    if !has_room || (least > first && !works(least)) {
         return None;
     }
     while most - least > 1.0 {
