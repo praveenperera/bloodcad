@@ -9,7 +9,8 @@ license = "Apache-2.0"
 publish = false
 description = "How far a file moves a point, for every point"
 
-[dependencies]
+# only the proofs use it, and only Kani builds those
+[target.'cfg(kani)'.dependencies]
 bloodcad-kernel = { path = "../../../../crates/kernel" }
 
 [lints.rust]
