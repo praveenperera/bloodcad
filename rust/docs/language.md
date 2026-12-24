@@ -147,7 +147,8 @@ begins with `_` says that a failure does not matter.
 
 To count is not to look. `len`, `is_empty`, `is_some` and `is_none` are refused for a list or an `Option` whose values can hold a failure, a fit
 or a requirement. Write `?` behind the steps first, as in `for one in all { one? }`, and count what that gives. In a `match`, a `_` that could take a failure is refused unless an arm before it names that
-failure: `Err(_) => ..` says that it is meant.
+failure: `Err(_) => ..` says that it is meant. What an arm leaves out, as in `Some => ..` or `.Slot(size, ..)`, counts as
+a `_` at the name of its case. A fit or a requirement cannot be left out either: `.Held(light: _light, ..)` gives it up.
 
 The checker promises that every name, field and parameter that can hold a failure is read in some line, by more than a count. It does not see
 whether that line runs: the `?` may stand in a branch that is not taken or in a loop without rounds, and `all[1]?` says nothing of a failed
