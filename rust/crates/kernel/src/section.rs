@@ -131,7 +131,7 @@ impl Solid {
     }
 
     /// A block on the front of a plane that is larger than the solid on all other sides
-    fn half_space(&self, by: Plane) -> Result<Self, ShapeError> {
+    pub(crate) fn half_space(&self, by: Plane) -> Result<Self, ShapeError> {
         let b = self.bounds();
         let size = b.size().len() + 1.0;
         // centered below the solid, so that a plane far away from it works as well
