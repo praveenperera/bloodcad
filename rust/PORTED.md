@@ -102,7 +102,7 @@ motion](PORTED-mechanisms.md), [pictures](PORTED-pictures.md), and [options of p
 | `text`, `text_fill`, `text_heights` | `text.rs`, `text/*` | Ported. Text around a cone or along a path not yet |
 | `tolerance` | `tolerance.rs` | Ported |
 | `tree` | `tree.rs` | Changed: the row of boxes parts where its curve goes on to the next large cell, and not always in the middle. Boxes that lie apart come into different nodes, and a search finds the same |
-| `widest_ball` | `ball.rs` | Ported |
+| `widest_ball` | `ball.rs`, `ball/over.rs` | Ported. New: `ball_over` proves that no ball is wider than a limit. The check of a press fit asks it, as twelve places on each triangle miss half of the depth below a part that lies askew |
 
 `budget.rs`, `ids.rs`, `side.rs` and `threads.rs` have no file of their own in Blood. `package.blood` only
 describes the package, which `Cargo.toml` does here.
