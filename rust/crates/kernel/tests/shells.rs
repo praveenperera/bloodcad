@@ -8,6 +8,7 @@ mod shells {
     mod foot;
     mod hollows;
     mod offsets;
+    mod pipes;
     mod plates;
     mod support;
     mod tees;
