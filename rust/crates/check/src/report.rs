@@ -5,7 +5,8 @@ use std::fmt;
 use rayon::prelude::*;
 
 use crate::contact::{
-    Budget, Contact, Contacts, Edge, Groups, Search, contact, crossing_in_line, skin, surfaces,
+    Budget, Contact, Contacts, Edge, Groups, Search, Spent, contact, crossing_in_line, skin,
+    surfaces,
 };
 use crate::mesh::{Mesh, Triangle};
 use crate::patch::{Patch, WIDE, widest_place};
@@ -54,6 +55,9 @@ pub enum Unchecked {
     /// So many triangles lie on each other that to compare them would take too long
     #[error("too many of its triangles lie on each other to compare them all")]
     TooMuchContact,
+    /// Every line from a surface that faces inward runs too close to an edge to count what it goes through
+    #[error("no line tells whether a surface that faces inward has material around it")]
+    Sides,
 }
 
 /// Pairs of triangles with something wrong between them, and a place where it is
@@ -63,6 +67,15 @@ pub struct Pairs {
     pub count: u64,
     /// A place where it is
     pub at: Point,
+}
+
+/// What has its material outside
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InsideOut {
+    /// The surface as a whole, which its volume tells
+    Whole,
+    /// So many closed surfaces that face inward with no material around them. They look like hollows by their volume alone
+    Pieces(u64),
 }
 
 /// What was found out about a surface. [`Report::verdict`] says what it means
@@ -83,13 +96,13 @@ pub struct Report {
     /// Pairs of two surfaces that have a wall without thickness between them, such as a cavity that reaches the outer face,
     /// and the middle of its widest place. Bodies that touch each other do not count
     pub skins: Answer<Pairs>,
-    /// Whether it has its material outside, which its volume tells
-    pub inside_out: Answer<()>,
+    /// Whether it, or a piece of it, has its material outside
+    pub inside_out: Answer<InsideOut>,
     /// Surfaces that share no corner with each other
     pub parts: usize,
     /// Closed surfaces that face outward, each of which is a solid of its own. Two that meet at a corner count as two
     pub pieces: usize,
-    /// Surfaces that face inward, around a sealed hollow
+    /// Surfaces that face inward, around a sealed hollow. Those that `inside_out` found are among them
     pub hollows: usize,
     /// Points - edges + triangles
     pub euler: i64,
@@ -153,7 +166,7 @@ pub enum Fault {
     /// Pairs with a wall without thickness between them
     Skin(Pairs),
     /// The material is outside
-    InsideOut,
+    InsideOut(InsideOut),
     /// Not everything could be looked at
     Unchecked(Unchecked),
 }
@@ -178,7 +191,10 @@ impl fmt::Display for Fault {
                 "{} pairs of its triangles have a wall without thickness between them",
                 p.count
             ),
-            Self::InsideOut => write!(f, "it is inside out"),
+            Self::InsideOut(InsideOut::Whole) => write!(f, "it is inside out"),
+            Self::InsideOut(InsideOut::Pieces(n)) => {
+                write!(f, "{n} of its pieces have their material outside")
+            }
             Self::Unchecked(why) => write!(f, "not all of it was checked, as {why}"),
         }
     }
@@ -193,7 +209,7 @@ impl Report {
             self.crossing.found().map(|&p| Fault::Crossing(p)),
             self.folded.found().map(|&n| Fault::Folded(n)),
             self.skins.found().map(|&p| Fault::Skin(p)),
-            self.inside_out.found().map(|()| Fault::InsideOut),
+            self.inside_out.found().map(|&i| Fault::InsideOut(i)),
         ];
         found.into_iter().flatten().collect()
     }
@@ -258,9 +274,10 @@ impl Mesh {
     pub(crate) fn report_with(&self, tree: &Tree, work: u64) -> Report {
         let edges = Edge::sorted(self);
         let surface = surfaces(self, &edges);
-        let contacts = Search::new(tree, &surface).all(&Budget::new(work));
+        let budget = Budget::new(work);
+        let contacts = Search::new(tree, &surface).all(&budget);
         let sides = Sides::of(self, &edges);
-        summary(self, &surface, contacts.ok(), sides, tree.bounds())
+        summary(self, &surface, contacts.ok(), sides, (tree, &budget))
     }
 
     /// The first pairs that cross or fold, or have a wall without thickness between them, with their corners, for finding out
@@ -377,7 +394,7 @@ fn summary(
     surface: &[u32],
     contacts: Option<Vec<(u32, Contacts)>>,
     sides: Sides,
-    bounds: Bounds,
+    (tree, budget): (&Tree, &Budget),
 ) -> Report {
     let triangles = mesh.triangles();
     let first = &triangles[0];
@@ -424,7 +441,7 @@ fn summary(
     let sum = six / 6.0;
     Report {
         triangles: triangles.len(),
-        bounds,
+        bounds: tree.bounds(),
         edges: some(sides.bad),
         flat: some(flat),
         crossing,
@@ -434,13 +451,64 @@ fn summary(
         inside_out: if is_open {
             Answer::NotChecked(Unchecked::Open)
         } else {
-            Answer::of((sum <= 0.0).then_some(()))
+            inside_out(tree, surface, &volumes, sum, budget)
         },
         parts,
         pieces,
         hollows,
         euler: mesh.corners() as i64 - sides.edges + triangles.len() as i64,
         sum,
+    }
+}
+
+/// How many triangles of a surface are tried for a line that tells on which side of it the material is
+const TRIES: usize = 8;
+
+/// How far from the surface that is asked, in mm. Nothing is that thin in a file
+const BESIDE: f64 = 1e-7;
+
+/// Whether a closed surface has its material outside, or pieces of it have
+fn inside_out(
+    tree: &Tree,
+    surface: &[u32],
+    volumes: &[f64],
+    sum: f64,
+    budget: &Budget,
+) -> Answer<InsideOut> {
+    if sum <= 0.0 {
+        return Answer::Found(InsideOut::Whole);
+    }
+    // the largest triangle has the least rounding, so it comes first
+    let size = |i: u32| tree.triangles[i as usize].cross().len();
+    let mut inward: Vec<(u32, f64, u32)> = (0..)
+        .zip(surface)
+        .filter(|&(i, &own)| volumes[own as usize] < 0.0 && size(i) > 0.0)
+        .map(|(i, &own)| (own, size(i), i))
+        .collect();
+    inward.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)).then(a.2.cmp(&b.2)));
+    let of_each: Vec<&[(u32, f64, u32)]> = inward.chunk_by(|a, b| a.0 == b.0).collect();
+    let has_material_around = |own: &&[(u32, f64, u32)]| {
+        for &(_, size, i) in own.iter().take(TRIES) {
+            let t = &tree.triangles[i as usize];
+            let middle = (t.at[0] + t.at[1] + t.at[2]) * (1.0 / 3.0);
+            let mut looks = 0;
+            let turns = tree.turns_counted(middle.along(t.cross(), -BESIDE / size), &mut looks);
+            budget
+                .take(looks)
+                .map_err(|Spent| Unchecked::TooMuchContact)?;
+            if let Some(turns) = turns {
+                return Ok(turns > 0);
+            }
+        }
+        Err(Unchecked::Sides)
+    };
+    let all: Result<Vec<bool>, Unchecked> = of_each.par_iter().map(has_material_around).collect();
+    match all {
+        Ok(all) => {
+            let upset = all.iter().filter(|&&is_around| !is_around).count() as u64;
+            Answer::of((upset > 0).then_some(InsideOut::Pieces(upset)))
+        }
+        Err(why) => Answer::NotChecked(why),
     }
 }
 

@@ -144,7 +144,7 @@ impl Budget {
         }
     }
 
-    fn take(&self, work: u64) -> Result<(), Spent> {
+    pub(crate) fn take(&self, work: u64) -> Result<(), Spent> {
         let taken = self
             .left
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {

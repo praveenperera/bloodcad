@@ -5,7 +5,7 @@ use std::io::Write as _;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use crate::shapes::{block, file};
+use crate::shapes::{Shape, all, block, cavity, file, moved};
 
 /// The exit status, what was printed and what was complained about
 fn run(folder: &Path, args: &[&str], input: &[u8]) -> (i32, String, String) {
@@ -127,5 +127,79 @@ fn the_exit_status_tells_sound_from_wrong_and_from_not_measured() {
             (said.is_empty(), complaint.is_empty()),
             "{args:?}\n{out}{err}"
         );
+    }
+}
+
+#[test]
+fn material_on_the_wrong_side_and_sealed_hollows_are_told() {
+    let folder = tempfile::tempdir().expect("there is room for a folder");
+    let block = |size: f64, at: f64| block([size; 3], [at; 3]);
+    let cavity = |size: f64, at: f64| cavity([size; 3], [at; 3]);
+    let upset = |n: u64| {
+        format!("inside out: {n} of the closed surfaces face inward with no material around them")
+    };
+    let whole = "inside out: the triangles face inward, so the material is outside".to_owned();
+    let note = |n: u64| format!("note: sealed hollows inside: {n}");
+    let cases: [(&str, Shape, i32, Option<String>); 9] = [
+        ("sound", block(10.0, 0.0), 0, None),
+        ("whole", cavity(10.0, 0.0), 1, Some(whole)),
+        (
+            "hollow",
+            all(&[block(10.0, 0.0), cavity(2.0, 3.0)]),
+            0,
+            Some(note(1)),
+        ),
+        (
+            "two hollows",
+            all(&[block(10.0, 0.0), cavity(2.0, 1.0), cavity(2.0, 6.0)]),
+            0,
+            Some(note(2)),
+        ),
+        // the volume of both together is still above zero, so only a look beside the small one tells
+        (
+            "beside",
+            all(&[block(10.0, 0.0), cavity(2.0, 20.0)]),
+            1,
+            Some(upset(1)),
+        ),
+        (
+            "loose in a hollow",
+            all(&[block(10.0, 0.0), cavity(8.0, 1.0), block(3.0, 3.0)]),
+            0,
+            Some(note(1)),
+        ),
+        (
+            "upset in a hollow",
+            all(&[block(10.0, 0.0), cavity(8.0, 1.0), cavity(3.0, 3.0)]),
+            1,
+            Some(upset(1)),
+        ),
+        (
+            "hollow in a loose one",
+            all(&[
+                block(10.0, 0.0),
+                cavity(8.0, 1.0),
+                block(6.0, 2.0),
+                cavity(2.0, 4.0),
+            ]),
+            0,
+            Some(note(2)),
+        ),
+        (
+            "far away and turned",
+            moved(
+                &all(&[block(10.0, 0.0), cavity(2.0, 3.0), cavity(2.0, 20.0)]),
+                |[x, y, z]| [0.6 * x - 0.8 * y + 900.0, 0.8 * x + 0.6 * y - 700.0, z],
+            ),
+            1,
+            Some(upset(1)),
+        ),
+    ];
+    for (name, shape, status, line) in cases {
+        write(folder.path().join("part.stl"), file(&shape)).expect("the folder can be written");
+        let (ended, out, _) = run(folder.path(), &["part.stl"], b"");
+        let told: Vec<&str> = out.lines().skip(1).collect();
+        assert_eq!(ended, status, "{name}: {out}");
+        assert_eq!(told, line.as_slice(), "{name}");
     }
 }

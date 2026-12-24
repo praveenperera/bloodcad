@@ -12,7 +12,7 @@ use crate::read::{
     Corner, Files, Limits, PartFile, PartList, ReadError, Told, corners_of, digest, listed_bytes,
     rigid,
 };
-use crate::report::Verdict;
+use crate::report::{Fault, InsideOut, Verdict};
 use crate::text::{fixed, plain, spot_fixed};
 
 /// What was found out about a folder of parts
@@ -191,8 +191,13 @@ impl PartsReport {
             left.triangles -= corners.len();
             let mesh = Mesh::new(&corners).ok_or_else(|| ReadError::NoArea(b.mesh.clone()))?;
             let r = mesh.report();
+            // the pieces of such a body can be counted, and it is told below with those that lie inside another one
+            let is_upset = matches!(
+                r.faults().as_slice(),
+                [Fault::InsideOut(InsideOut::Pieces(_))]
+            );
             match r.verdict() {
-                Verdict::Faulty(all) => {
+                Verdict::Faulty(all) if !is_upset => {
                     let all: Vec<String> = all.iter().map(ToString::to_string).collect();
                     self.faults
                         .push(format!("{name} is not a clean solid: {}", all.join(", ")));
@@ -200,8 +205,8 @@ impl PartsReport {
                 Verdict::NotChecked(why) => self
                     .faults
                     .push(format!("{name} was not checked, as {why}")),
-                Verdict::Clean(sound) => {
-                    let pieces = sound.pieces() as u64;
+                Verdict::Clean(_) | Verdict::Faulty(_) => {
+                    let pieces = r.pieces as u64;
                     if !is_several && pieces > 1 {
                         self.notes.push(format!("{name}: {pieces} separate pieces"));
                     }
@@ -216,7 +221,7 @@ impl PartsReport {
                             "{name} has {pieces} separate {noun}, and parts.json lists {told}{why}"
                         ));
                     }
-                    if !mesh.is_nested() {
+                    if is_upset || !mesh.is_nested() {
                         self.faults.push(format!(
                             "{name} has a piece that is inside out or inside another one"
                         ));

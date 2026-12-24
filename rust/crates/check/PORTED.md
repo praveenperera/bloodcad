@@ -54,10 +54,15 @@ an end:
 - A mesh, a body or a plate whose file is outside of the folder is refused
 - `pid`, `p1` and `pindex` in a 3MF file have to be whole numbers, and name a material that is there
 - A byte order mark before XML or JSON is skipped
+- A closed surface that faces inward with no material around it, such as a small body that is inside out beside a sound one, is
+  a fault of a file and of a list of facts too, with status 1. The reference looks at the volume of the whole file, which
+  stays above zero, and finds such a body only in `parts`, where the words are the same
 - An open surface cannot say whether it crosses itself in a line along its edges. That is told in a line of its own, and the
   status is 1 as before
 - So many triangles on top of each other that they cannot all be compared are told as not checked, with status 1. The
   reference goes on for as long as it takes
+- Two lines that the reference does not have: `inside out: ...` for a fault that it shows only as a minus before the volume,
+  and `note: sealed hollows inside: N`, which is no fault and leaves the status
 - A wrong limit on the command line always ends with status 2
 - In `parts`, a folder with a file that cannot be read shows only that, and not the notes on the parts before it
 - `gap all ... when ...` refuses parts with open edges as every other movement does

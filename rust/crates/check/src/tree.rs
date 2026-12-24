@@ -264,23 +264,31 @@ impl Tree {
 
     /// The same without the solid angles, which say nothing about a place on the surface itself. That one gets no answer
     pub(crate) fn turns_beside(&self, p: Point) -> Option<i64> {
-        WAYS.iter().find_map(|&way| self.turns_along(p, way))
+        self.turns_counted(p, &mut 0)
+    }
+
+    /// The same, and adds how many triangles it looked at, for callers whose files may be made to take long
+    pub(crate) fn turns_counted(&self, p: Point, looks: &mut u64) -> Option<i64> {
+        WAYS.iter().find_map(|&way| self.turns_along(p, way, looks))
     }
 
     /// The same along one line, or nothing when it passes too close to an edge
-    fn turns_along(&self, p: Point, way: Point) -> Option<i64> {
+    fn turns_along(&self, p: Point, way: Point, looks: &mut u64) -> Option<i64> {
         let mut count = 0;
         let is_unclear = self.search_until(
             |b| line_meets(p, way, *b),
-            |_, f| match Passage::of(f, p, way) {
-                Passage::Missed => ControlFlow::Continue(()),
-                Passage::Unclear => ControlFlow::Break(()),
-                Passage::Through { far, .. } if far.abs() < 1e-9 => ControlFlow::Break(()),
-                Passage::Through { far, turn, .. } => {
-                    if far > 0.0 {
-                        count -= turn;
+            |_, f| {
+                *looks += 1;
+                match Passage::of(f, p, way) {
+                    Passage::Missed => ControlFlow::Continue(()),
+                    Passage::Unclear => ControlFlow::Break(()),
+                    Passage::Through { far, .. } if far.abs() < 1e-9 => ControlFlow::Break(()),
+                    Passage::Through { far, turn, .. } => {
+                        if far > 0.0 {
+                            count -= turn;
+                        }
+                        ControlFlow::Continue(())
                     }
-                    ControlFlow::Continue(())
                 }
             },
         );
