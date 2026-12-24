@@ -76,7 +76,7 @@ test "a refusal for the size says where, why and what fits" {
     let said = refusal_said(try fillet(rod, every_edge(rod)?, 3.5))
     assert said.contains("why: the edge bends with a radius of 3.0 mm there")
     let stops = [FilletStop { share: 0.0, radius: 2.0 }, FilletStop { share: 1.0, radius: 8.0 }]
-    std.test.assert_eq("varying", refusal_said(try fillet_varying(block, front, stops)), "FeatureError.NoEdgeRoom { x: 10.0, y: 0.0, z: 6.0, why: a face beside the edge is only 6.0 mm wide there, largest: every radius times 0.75 }")
+    std.test.assert_eq("varying", refusal_said(try fillet_varying(block, front, stops)), "FeatureError.NoEdgeRoom { x: 19.6, y: 0.0, z: 6.0, why: a face beside the edge is only 6.0 mm wide there, largest: every radius times 0.75 }")
 }
 
 test "with a radius for each edge a refusal names the one to change" {
@@ -121,4 +121,32 @@ test "a refusal on many rims says where at once, and tries no size" {
     let rims = part.edges_at(places)?
     let said = refusal_said(try fillet(part, rims, 9.0))
     assert said.contains("z: 6.0, why: a face beside the edge is only 6.0 mm wide there, largest: not known, as looking for it would take long here }")
+}
+
+test "a radius that grows along the edges is judged at each place" {
+    // a wedge whose side is 2 mm high where the round begins small, and a block beside it that is 6 mm high at the large end
+    let outline = Path.start(v2(0.0, 0.0))?
+    for p in [v2(20.0, 0.0), v2(20.0, 12.0), v2(0.0, 2.0)] { outline.line_to(p)? }
+    let wedge = outline.close()?.drawing()?.extrude(20.0)?
+    let part = union(wedge, box(20.0, 10.0, 6.0, .Corner(v3(0.0, 30.0, 14.0)))?)?
+    let stops = [FilletStop { share: 0.0, radius: 1.0 }, FilletStop { share: 1.0, radius: 10.0 }]
+    let near = v3(10.0, 0.0, 20.0)
+    let far = v3(10.0, 30.0, 20.0)
+    // the near edge has room for all of it
+    let _ = fillet_varying(part, part.edges_at([near])?, stops)?
+    let .Err(.NoEdgeRoom { x, y, z, why: .Narrow(wide), largest: .Every(share) }) = (try fillet_varying(part, part.edges_at([near, far])?, stops)) else { fail FeatureError.Missed }
+    // 6 mm of height are too little from x = 11.1 on
+    assert y == 30.0 && z == 20.0 && x > 11.0 && wide == 6.0 && share >= 0.59 && share <= 0.6
+    let less: Vec<FilletStop> = [FilletStop { share: x.share, radius: x.radius * share } for x in stops]
+    let _ = fillet_varying(part, part.edges_at([near, far])?, less)?
+}
+
+test "a chamfer far larger than any part still gets a size" {
+    let block = box(20.0, 5.0, 6.0)?
+    let front = block.edges_at([v3(10.0, 0.0, 6.0)])?
+    let up = block.faces_at([v3(10.0, 2.5, 6.0)])?
+    let said = refusal_said(try chamfer(block, front, .Angled { on: 10000.0, degrees: 89.5 }, .Some(up.clone())))
+    assert said.contains("why: a face beside the edge is only 6.0 mm wide there, largest: .Angled { on: 0.05, degrees: 89.5 }, which is far less")
+    // the edge has a right angle, so a flat of nearly 90 degrees meets the other face, but not on this block
+    assert refusal_said(try chamfer(block, front, .Angled { on: 1.0, degrees: 89.9999 }, .Some(up))).contains("largest: none that works was found")
 }

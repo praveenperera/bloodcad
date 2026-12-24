@@ -17,9 +17,12 @@ fn sizes_named(shape: CornerShape, seed: u64, count: u64) -> str fails { cad.Sha
         let edges = part.edges_at(some)?
         let r = d.between(4.0, 16.0)
         let radii: Vec<f64> = [d.between(1.0, 12.0) for _ in some]
-        let made = match d.pick(3) {
+        let stops = [cad.FilletStop { share: 0.0, radius: radii[0] }, cad.FilletStop { share: 1.0, radius: r }]
+        let way = d.pick(4)
+        let made = match way {
             0 => try cad.fillet(part, edges, r)
             1 => try cad.chamfer(part, edges, .Even(r))
+            2 => try cad.fillet_varying(part, edges, stops)
             _ => try cad.fillet_each(part, each_round(part, some, radii)?)
         }
         if made is .Err(.TooLarge) { wrong.push("a refusal does not say why") }
@@ -41,8 +44,13 @@ fn sizes_named(shape: CornerShape, seed: u64, count: u64) -> str fails { cad.Sha
             }
             .Every(share) => {
                 if share >= 1.0 { wrong.push("$label, which is not less") }
-                let less: Vec<f64> = [x * share for x in radii]
-                try cad.fillet_each(part, each_round(part, some, less)?)
+                if way == 2 {
+                    let slim: Vec<cad.FilletStop> = [cad.FilletStop { share: x.share, radius: x.radius * share } for x in stops]
+                    try cad.fillet_varying(part, edges, slim)
+                } else {
+                    let less: Vec<f64> = [x * share for x in radii]
+                    try cad.fillet_each(part, each_round(part, some, less)?)
+                }
             }
             .NotFound | .Unsure => { unnamed += 1; continue }
         }
