@@ -54,6 +54,16 @@ pub fn pow(base: f64, exponent: f64) -> f64 {
     libm::pow(base, exponent)
 }
 
+/// The power of e that gives `x`
+pub fn ln(x: f64) -> f64 {
+    libm::log(x)
+}
+
+/// e to the power of `x`
+pub fn exp(x: f64) -> f64 {
+    libm::exp(x)
+}
+
 /// The power of ten that gives `x`
 pub fn log10(x: f64) -> f64 {
     libm::log10(x)

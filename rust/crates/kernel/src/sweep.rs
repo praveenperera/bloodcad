@@ -114,7 +114,7 @@ impl Soup {
     pub(crate) fn turn_over(&mut self) {
         self.flip();
         for run in &mut self.runs {
-            run.surface = run.surface.clone().flipped();
+            run.surface = run.surface.flipped();
         }
     }
 

@@ -22,7 +22,7 @@ use crate::vector::{V2, v2};
 pub use corner::{Corner, CornerCut};
 pub use pen::{Arrival, EllipseOptions, SmoothOptions, toward};
 pub use shapes::polyside_inner_radius;
-pub(crate) use spline::{Ends, slopes_through};
+pub(crate) use spline::{Ends, slopes_over, slopes_through};
 
 /// An open chain of curves under construction
 #[derive(Clone, Debug, PartialEq)]
