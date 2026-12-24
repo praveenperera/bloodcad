@@ -211,7 +211,7 @@ fn missing(facts: &[Fact]) -> Vec<Missing> {
 fn spread(fact: &Fact) -> Option<(f64, f64)> {
     Some(match fact.stress.as_ref()? {
         Values::Average { of, spread, .. } => {
-            let behind = spread.said().map_or(0.0, |s| s.by.in_mpa());
+            let behind = spread.said().map_or(0.0, |s| s.by().in_mpa());
             (of.get().in_mpa(), behind)
         }
         Values::Each(bars) => {
@@ -458,7 +458,7 @@ fn write_fact(f: &mut fmt::Formatter<'_>, fact: &Fact, source: usize) -> fmt::Re
         ..
     }) = &fact.stress
     {
-        match spread.means {
+        match spread.means() {
             Known::Is(means) => write!(f, " (± is the {means})")?,
             Known::NotSaid => f.write_str(" (the source does not say what ± means)")?,
         }
@@ -512,7 +512,9 @@ fn short(reason: &Unfit) -> &'static str {
             ..
         } => "water in the bars not said",
         Unfit::OtherWay(_) => "printed in another way",
+        Unfit::OnlyPulled(_) => "printed in a way that was only pulled",
         Unfit::NoDirection => "direction not said",
+        Unfit::InLayers => "pulled in the layers",
         Unfit::NotFound => "nobody found it in its source",
         Unfit::NoSpread => "nothing says how far the bars lie apart",
         Unfit::NoStatistic => "not said to be an average",

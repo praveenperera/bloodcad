@@ -11,6 +11,9 @@ const SPREADS: f64 = 3.0;
 /// How many bars show how far bars of a filament lie apart
 pub(crate) const BARS: usize = 3;
 
+/// How many bars a test has where nobody says it, as ISO 527 asks for at least so many
+pub(crate) const USUAL_BARS: u32 = 5;
+
 /// The average, divided by 1.5 and rounded down
 pub(crate) fn two_thirds(average: f64) -> f64 {
     (average / SCATTER).next_down()
@@ -37,6 +40,12 @@ pub(crate) fn careful_end(average: f64, deviation: Option<f64>, weakest: Option<
         end = end.min(weakest);
     }
     end
+}
+
+/// How far bars lie apart if this is the standard error of the average of so many, rounded up
+pub(crate) fn spread_behind(error: f64, bars: u32) -> f64 {
+    let times = f64::from(bars.max(1)).sqrt().next_up();
+    (error * times).next_up()
 }
 
 /// Two numbers with the exact average of some bars between them, and the weakest bar
@@ -135,6 +144,18 @@ mod tests {
         assert!(near(careful_end(45.0, None, Some(40.0)), 30.0));
         assert_eq!(careful_end(45.0, Some(f64::NAN), None), f64::NEG_INFINITY);
         assert_eq!(careful_end(45.0, Some(-1.0), None), f64::NEG_INFINITY);
+    }
+
+    #[test]
+    fn the_error_of_an_average_hides_a_wider_spread() {
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-12;
+        assert!(near(spread_behind(1.0, 4), 2.0) && spread_behind(1.0, 4) > 2.0);
+        assert!(near(spread_behind(0.5, 1), 0.5) && spread_behind(0.5, 0) >= 0.5);
+        assert_eq!(spread_behind(f64::MAX, 9), f64::INFINITY);
+        assert_eq!(
+            careful_end(45.0, Some(f64::INFINITY), None),
+            f64::NEG_INFINITY
+        );
     }
 
     #[test]

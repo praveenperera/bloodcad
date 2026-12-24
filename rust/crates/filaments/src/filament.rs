@@ -583,10 +583,9 @@ fn values(value: &Published) -> Option<Values<Pressure>> {
     Some(match value.plus_minus {
         Some(spread) => Values::Average {
             of,
-            spread: known(value.unit.stress(spread).map(|by| Spread {
-                by,
-                means: Known::NotSaid,
-            })),
+            spread: known(
+                (value.unit.stress(spread)).and_then(|by| Spread::new(by, Known::NotSaid)),
+            ),
             weakest: Known::NotSaid,
         },
         None => Values::Unnamed(of),

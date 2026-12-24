@@ -462,10 +462,9 @@ mod tests {
         let line = Said::Is(LineWay::Crossed);
         let of = |mpa: f64| Values::Average {
             of: Positive::new(Pressure::mpa(mpa)).unwrap(),
-            spread: Said::Is(Spread {
-                by: Pressure::mpa(0.0),
-                means: Said::Is(Meaning::StandardDeviation),
-            }),
+            spread: Said::Is(
+                Spread::new(Pressure::mpa(0.0), Said::Is(Meaning::StandardDeviation)).unwrap(),
+            ),
             weakest: Said::NotSaid,
         };
         let strong = of(1.5 * LIMIT + 1e-6);

@@ -8,11 +8,13 @@
 use bloodcad_units::{Positive, Pressure};
 
 use crate::answer::Assumption;
-use crate::careful::{BARS, Worth, averages, careful_end, lowest, three_halves, two_thirds};
+use crate::careful::{
+    BARS, USUAL_BARS, Worth, averages, careful_end, lowest, spread_behind, three_halves, two_thirds,
+};
 use crate::decide::LimitRange;
 use crate::evidence::{
-    Endured, Known, LineWay, Measurement, Outcome, PrintSettings, Property, Pulled, Reading,
-    Specimen, Temperature, Treated, Values, Water, WhoseData,
+    Endured, Known, LineWay, Meaning, Measurement, Outcome, PrintSettings, Property, Pulled,
+    Reading, Specimen, Spread, Temperature, Treated, Values, Water, WhoseData,
 };
 use crate::gap::{Gap, Need, Unfit, UnfitData};
 use crate::profile::{Product, Profile, ProfileKind};
@@ -139,11 +141,18 @@ enum Wanted {
 }
 
 impl Wanted {
-    /// Nothing for bars that were pulled the other way
-    fn weigh(self, pulled: &Pulled) -> Option<(Worth, Option<Unfit>)> {
-        let lines = match (self, pulled) {
+    /// Nothing for bars that were pulled in a way that tells nothing about this one
+    fn weigh(self, m: &Measurement) -> Option<(Worth, Option<Unfit>)> {
+        // nobody confirmed what it says about its direction either
+        if !is_found(m) {
+            return Some((Worth::UNKNOWN, Some(Unfit::NotFound)));
+        }
+        let lines = match (self, m.property.pulled()) {
             (_, Pulled::NotSaid) => return Some((Worth::UNKNOWN, Some(Unfit::NoDirection))),
             (Self::AcrossLayers, Pulled::AcrossLayers) => return Some((Worth::SAME, None)),
+            (Self::AcrossLayers, Pulled::InLayers(_)) => {
+                return Some((Worth::BETTER, Some(Unfit::InLayers)));
+            }
             (Self::Crossed | Self::AnyLines, Pulled::InLayers(lines)) => lines,
             _ => return None,
         };
@@ -242,10 +251,10 @@ enum What {
 }
 
 impl What {
-    fn of(self, property: &Property) -> Option<(&Pulled, &Values<Pressure>)> {
+    fn of(self, property: &Property) -> Option<&Values<Pressure>> {
         match (self, property) {
-            (Self::Strength, Property::Strength(pulled, values))
-            | (Self::Stiffness, Property::Stiffness(pulled, values)) => Some((pulled, values)),
+            (Self::Strength, Property::Strength(_, values))
+            | (Self::Stiffness, Property::Stiffness(_, values)) => Some(values),
             _ => None,
         }
     }
@@ -331,8 +340,8 @@ impl Profile {
         m: &'a Measurement,
         service: &Service,
     ) -> Option<(Weighed<'a>, Option<Numbers>)> {
-        let (pulled, values) = what.of(&m.property)?;
-        let (worth, reason) = wanted.weigh(pulled)?;
+        let values = what.of(&m.property)?;
+        let (worth, reason) = wanted.weigh(m)?;
         let mut w = Weighed::new(m);
         w.is(worth, reason);
         self.compare(&mut w, service);
@@ -353,7 +362,7 @@ impl Profile {
                 .map(|w| w.0.unfit())
                 .collect(),
         };
-        let found = sum_up(&all);
+        let found = sum_up(&all, wanted);
         if wanted != Wanted::Crossed || found.as_ref().is_some_and(|f| f.known.gaps.is_empty()) {
             return found.ok_or_else(gap);
         }
@@ -368,7 +377,7 @@ impl Profile {
                 (w, numbers)
             })
             .collect();
-        let any = sum_up(&any).filter(|f| f.known.gaps.is_empty());
+        let any = sum_up(&any, Wanted::AnyLines).filter(|f| f.known.gaps.is_empty());
         let across = self.pulls(what, Wanted::AcrossLayers, service);
         if let (Some(any), Ok(across)) = (any, across)
             && across.known.gaps.is_empty()
@@ -411,10 +420,10 @@ impl Profile {
         let mut ways: Vec<(Way, Option<(Endured, &Measurement)>)> = Vec::new();
         let mut broke: Option<f64> = None;
         for m in self.measurements() {
-            let Property::Endured(pulled, test) = &m.property else {
+            let Property::Endured(_, test) = &m.property else {
                 continue;
             };
-            let Some((worth, reason)) = wanted.weigh(pulled) else {
+            let Some((worth, reason)) = wanted.weigh(m) else {
                 continue;
             };
             let mut w = Weighed::new(m);
@@ -439,7 +448,7 @@ impl Profile {
                 if test.time.get() > asked.get() {
                     continue;
                 }
-                let is_set_aside = settings.is_other_way(&service.way);
+                let is_set_aside = is_found(m) && settings.is_other_way(&service.way);
                 if w.worth.is_against && is_set_aside {
                     known.assume(Assumption::SetAside(m.source.clone()));
                 } else if w.worth.is_against {
@@ -480,6 +489,27 @@ impl Profile {
                 unfit,
             });
         };
+        // so does a way that is only known from pulls, and that is none of those which held so long
+        for m in self.measurements() {
+            let mut w = Weighed::new(m);
+            self.compare_product(&mut w);
+            let is_pull = !matches!(m.property, Property::Endured(..));
+            let is_own = is_found(m) && w.worth.is_floor && is_state_open(m, service);
+            let settings = w.settings();
+            let is_tested = |(_, held): &(Endured, &Measurement)| {
+                !Weighed::new(held).settings().is_other_way(settings)
+            };
+            if is_pull && is_own && settings.is_way(&service.way) && !held.iter().any(is_tested) {
+                unfit.push(UnfitData {
+                    source: m.source.clone(),
+                    reasons: vec![Unfit::OnlyPulled(settings.clone())],
+                });
+                return Err(Gap::Evidence {
+                    need: wanted.need(service.lasts),
+                    unfit,
+                });
+            }
+        }
         let mut least = broke.unwrap_or(f64::INFINITY);
         for (test, _) in &held {
             least = least.min(test.stress.get().in_mpa());
@@ -499,12 +529,8 @@ impl Profile {
         self.compare_part(w, service);
     }
 
-    /// Whether it is of the same product, and somebody saw it
+    /// Whether it is of the same product
     fn compare_product(&self, w: &mut Weighed) {
-        match w.of.source.read {
-            Reading::On(_) => {}
-            Reading::NotFound(_) | Reading::NotCompared => w.is(Worth::UNKNOWN, Unfit::NotFound),
-        }
         let (variant, grade, revision) = match &w.of.of {
             WhoseData::Another(name) => {
                 return w.is(Worth::NOTHING, Unfit::OtherProduct(name.clone()));
@@ -554,6 +580,10 @@ impl Profile {
 
     /// Whether the bars were made like the part and tested as it is used
     fn compare_part(&self, w: &mut Weighed, service: &Service) {
+        // nobody confirmed what it says about the bars, so no word of it sets it aside
+        if !is_found(w.of) {
+            return;
+        }
         match &w.of.specimen {
             Known::Is(Specimen::Printed(settings)) => {
                 let worth = match settings.filled_percent {
@@ -595,7 +625,8 @@ impl Profile {
                 (!worth.is_floor).then_some(Unfit::OtherWater { asked, tested }),
             );
         } else if w.of.water == Known::Is(Water::Damp) {
-            w.is(Worth::WORSE, None);
+            // nobody has shown that water makes this plastic any weaker
+            w.is(Worth::NOT_BETTER, None);
         }
         let mut tested = w.of.temperature.clone();
         let standard = w.of.method.said().filter(|method| {
@@ -650,6 +681,33 @@ impl Way {
     }
 }
 
+/// Whether somebody saw it in its source
+fn is_found(m: &Measurement) -> bool {
+    match m.source.read {
+        Reading::On(_) => true,
+        Reading::NotFound(_) | Reading::NotCompared => false,
+    }
+}
+
+/// How far the bars lie apart, with what is taken for granted for that. Nothing if the number after `±` is
+/// known to tell something else
+fn spread_of(spread: &Spread<Pressure>, bars: Option<u32>) -> Option<(f64, Option<Assumption>)> {
+    let by = spread.by().in_mpa();
+    match spread.means() {
+        Known::Is(Meaning::StandardDeviation | Meaning::HalfRange) => Some((by, None)),
+        Known::Is(Meaning::StandardError | Meaning::Confidence95) => None,
+        Known::NotSaid => {
+            let count = bars.unwrap_or(USUAL_BARS);
+            let assumption = Assumption::SpreadNotExplained {
+                bars: count,
+                is_said: bars.is_some(),
+            };
+            // as the error of an average it hides more than as the spread itself
+            Some((by.max(spread_behind(by, count)), Some(assumption)))
+        }
+    }
+}
+
 /// Whether a part may be in the state of these bars, as far as anybody says
 fn is_state_open(m: &Measurement, service: &Service) -> bool {
     let is_printed = !matches!(m.specimen, Known::Is(Specimen::Molded | Specimen::Bulk));
@@ -666,12 +724,13 @@ fn numbers(w: &mut Weighed, values: &Values<Pressure>) -> Option<Numbers> {
             weakest,
         } => {
             let average = mpa(of);
-            let spread = spread.said().filter(|s| s.of_bars().is_some());
-            let deviation = spread.map(|s| s.by.in_mpa());
+            let bars = w.of.bars.said().copied();
+            let (deviation, assumption) = (spread.said())
+                .and_then(|spread| spread_of(spread, bars))
+                .map_or((None, None), |(by, assumption)| (Some(by), assumption));
             let weakest = weakest.said().map(mpa);
             let careful = careful_end(average, deviation, weakest);
-            let bars = w.of.bars.said();
-            let is_few = bars.is_some_and(|n| (*n as usize) < BARS);
+            let is_few = bars.is_some_and(|n| (n as usize) < BARS);
             if is_few || deviation.is_none() && weakest.is_none() || careful <= 0.0 {
                 w.is(Worth::BETTER, Unfit::NoSpread);
             } else {
@@ -681,9 +740,7 @@ fn numbers(w: &mut Weighed, values: &Values<Pressure>) -> Option<Numbers> {
                 if weakest.is_none() {
                     w.assumptions.push(Assumption::WeakestBarNotKnown);
                 }
-                if spread.is_some_and(|s| s.means == Known::NotSaid) {
-                    w.assumptions.push(Assumption::SpreadNotExplained);
-                }
+                w.assumptions.extend(assumption);
             }
             Some(Numbers {
                 careful: careful.max(f64::MIN_POSITIVE),
@@ -713,7 +770,7 @@ fn numbers(w: &mut Weighed, values: &Values<Pressure>) -> Option<Numbers> {
 /// The lowest careful end and the highest average of all pulls that say something. Nothing if no part
 /// holds by any of them, except where only the spread of the bars is missing: that still tells what
 /// breaks
-fn sum_up(all: &[(Weighed, Option<Numbers>)]) -> Option<Pulls> {
+fn sum_up(all: &[(Weighed, Option<Numbers>)], wanted: Wanted) -> Option<Pulls> {
     let all = || all.iter().filter_map(|(w, n)| Some((w, n.as_ref()?)));
     let lacks_spread =
         |w: &Weighed| !w.reasons.is_empty() && w.reasons.iter().all(|r| *r == Unfit::NoSpread);
@@ -748,7 +805,13 @@ fn sum_up(all: &[(Weighed, Option<Numbers>)]) -> Option<Pulls> {
     for (w, n) in &counted {
         known.evidence.push(w.of.clone());
         if lowers(w, n) {
-            known.assume(Assumption::LoweredBy(w.unfit()));
+            let is_so_or_so = |r: &Unfit| matches!(r, Unfit::NoDirection | Unfit::InLayers);
+            let is_settled = wanted == Wanted::AcrossLayers && w.reasons.iter().all(is_so_or_so);
+            known.assume(if is_settled {
+                Assumption::LoweredAcrossBy(w.unfit())
+            } else {
+                Assumption::LoweredBy(w.unfit())
+            });
         }
         for assumption in &w.assumptions {
             known.assume(assumption.clone());

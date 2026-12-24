@@ -24,14 +24,16 @@ fn room(lasts: Lasts) -> Service {
     Service::new(lasts, Temperature::ROOM)
 }
 
+/// The number after `±`
+fn apart(by: f64, means: Known<Meaning>) -> Known<Spread<Pressure>> {
+    Known::Is(Spread::new(Pressure::mpa(by), means).unwrap())
+}
+
 /// An average of bars that all took about the same
 fn average(count: f64) -> Values<Pressure> {
     Values::Average {
         of: mpa(count),
-        spread: Known::Is(Spread {
-            by: Pressure::mpa(0.1),
-            means: Known::Is(Meaning::StandardDeviation),
-        }),
+        spread: apart(0.1, Known::Is(Meaning::StandardDeviation)),
         weakest: Known::NotSaid,
     }
 }
@@ -111,10 +113,7 @@ fn the_careful_end_is_the_weakest_bar_or_two_thirds_of_the_average() {
     assert_eq!(each([20.0, 45.0, 70.0]), (20.0, 45.0));
     let wide = Values::Average {
         of: mpa(45.0),
-        spread: Known::Is(Spread {
-            by: Pressure::mpa(8.0),
-            means: Known::Is(Meaning::StandardDeviation),
-        }),
+        spread: apart(8.0, Known::Is(Meaning::StandardDeviation)),
         weakest: Known::NotSaid,
     };
     assert_eq!(of(wide), (21.0, 45.0));
@@ -385,7 +384,26 @@ fn each_way_in_which_a_test_differs_from_the_part() {
         (|m| of_line(m, None, Some("2")), same, CountsAgainst),
         (|m| m.specimen = Known::NotSaid, same, CountsAgainst),
         (|m| not_found(m), same, CountsAgainst),
+        // not even its own word sets it aside
+        (
+            |m| {
+                not_found(m);
+                heat(m, 60.0);
+            },
+            same,
+            CountsAgainst,
+        ),
         (|m| no_direction(m), same, CountsAgainst),
+        // layers take no more than what lies in them
+        (|m| in_layers(m), same, CountsAgainst),
+        (
+            |m| {
+                in_layers(m);
+                heat(m, 60.0);
+            },
+            same,
+            Nothing,
+        ),
         (|m| filled(m, Known::NotSaid), same, Carries),
         (|m| m.temperature = Known::NotSaid, same, CountsAgainst),
         (|m| heat(m, 22.0), same, CountsAgainst),
@@ -407,6 +425,8 @@ fn each_way_in_which_a_test_differs_from_the_part() {
         (|_| {}, damp, CountsAgainst),
         (|m| m.water = Known::Is(Water::Dry), damp, CountsAgainst),
         (|m| m.water = Known::Is(Water::Damp), damp, Carries),
+        // nobody has shown that water makes this plastic any weaker
+        (|m| m.water = Known::Is(Water::Damp), same, Carries),
     ];
     for (n, (change, service, does)) in table.into_iter().enumerate() {
         let mut asked = room(Lasts::Moment);
@@ -446,6 +466,12 @@ fn not_found(m: &mut Measurement) {
     m.source.read = Reading::NotFound(Date::new(2026, 12, 24).unwrap());
 }
 
+fn in_layers(m: &mut Measurement) {
+    if let Property::Strength(pulled, _) = &mut m.property {
+        *pulled = Pulled::InLayers(Known::Is(LineWay::Along));
+    }
+}
+
 fn no_direction(m: &mut Measurement) {
     if let Property::Strength(pulled, _) = &mut m.property {
         *pulled = Pulled::NotSaid;
@@ -461,13 +487,19 @@ fn a_strength_without_a_direction_caps_every_direction_and_tells_it() {
         let p = profile(vec![crossed.clone(), across.clone(), unsaid(x)]);
         let service = room(Lasts::Moment);
         [
-            p.strength_in_layers(Lines::Crossed, &service).unwrap(),
-            p.strength_across_layers(&service).unwrap(),
+            (p.strength_in_layers(Lines::Crossed, &service), false),
+            (p.strength_across_layers(&service), true),
         ]
-        .map(|limit| {
+        .map(|(limit, is_across)| {
+            let limit = limit.unwrap();
             let range = limit.range();
-            let tells = limit.assumptions().iter().any(|a| {
-                matches!(a, Assumption::LoweredBy(data) if data.reasons == [Unfit::NoDirection])
+            // the word of the source could only settle it in the layers
+            let tells = limit.assumptions().iter().any(|a| match a {
+                Assumption::LoweredBy(data) => !is_across && data.reasons == [Unfit::NoDirection],
+                Assumption::LoweredAcrossBy(data) => {
+                    is_across && data.reasons == [Unfit::NoDirection]
+                }
+                _ => false,
             });
             assert_eq!(tells, limit.evidence().len() == 2);
             (rounded(range.careful()), rounded(range.average()), tells)
@@ -546,10 +578,7 @@ fn a_spread_counts_by_what_the_source_calls_it() {
     let of = |means: Known<Meaning>| {
         let values = Values::Average {
             of: mpa(45.0),
-            spread: Known::Is(Spread {
-                by: Pressure::mpa(8.0),
-                means,
-            }),
+            spread: apart(8.0, means),
             weakest: Known::NotSaid,
         };
         let p = profile(vec![measured(Property::Strength(CROSSED, values))]);
@@ -557,18 +586,58 @@ fn a_spread_counts_by_what_the_source_calls_it() {
             .unwrap()
     };
     let is_told = |limit: &Limit| {
-        limit
-            .assumptions()
-            .contains(&Assumption::SpreadNotExplained)
+        let told = Assumption::SpreadNotExplained {
+            bars: 5,
+            is_said: true,
+        };
+        limit.assumptions().contains(&told)
     };
     for means in [Meaning::StandardDeviation, Meaning::HalfRange] {
         let limit = of(Known::Is(means));
         assert!(limit.carries() && !is_told(&limit), "{means}");
         assert_eq!(rounded(limit.range().careful()), 21.0);
     }
+    // the error of the average of 5 bars, which lie 17.9 MPa apart then, so that nothing is left
     let limit = of(Known::NotSaid);
+    assert!(!limit.carries());
+    assert_eq!(reasons(limit.gaps()[0].clone()), [Unfit::NoSpread]);
+    let of_five = |by, bars| {
+        let values = Values::Average {
+            of: mpa(45.0),
+            spread: apart(by, Known::NotSaid),
+            weakest: Known::NotSaid,
+        };
+        let p = profile(vec![Measurement {
+            bars,
+            ..measured(Property::Strength(CROSSED, values))
+        }]);
+        let limit = p.strength_in_layers(Lines::Crossed, &room(Lasts::Moment));
+        limit.unwrap()
+    };
+    let limit = of_five(3.0, Known::Is(5));
     assert!(limit.carries() && is_told(&limit));
-    assert_eq!(rounded(limit.range().careful()), 21.0);
+    assert_eq!(
+        rounded(limit.range().careful()),
+        rounded(45.0 - 9.0 * 5f64.sqrt())
+    );
+    let limit = of_five(3.0, Known::Is(4));
+    assert_eq!(rounded(limit.range().careful()), 27.0);
+    let limit = of_five(3.0, Known::NotSaid);
+    assert_eq!(
+        rounded(limit.range().careful()),
+        rounded(45.0 - 9.0 * 5f64.sqrt())
+    );
+    assert!(
+        limit
+            .assumptions()
+            .contains(&Assumption::SpreadNotExplained {
+                bars: 5,
+                is_said: false
+            })
+    );
+    for no_spread in [-1.0, f64::NAN, f64::INFINITY] {
+        assert_eq!(Spread::new(Pressure::mpa(no_spread), Known::NotSaid), None);
+    }
     for means in [Meaning::StandardError, Meaning::Confidence95] {
         let limit = of(Known::Is(means));
         assert!(!limit.carries(), "{means}");
@@ -579,10 +648,7 @@ fn a_spread_counts_by_what_the_source_calls_it() {
 /// One bar or two show no spread, in whatever form the source gives them
 #[test]
 fn a_spread_needs_three_bars() {
-    let spread = Known::Is(Spread {
-        by: Pressure::mpa(2.0),
-        means: Known::Is(Meaning::StandardDeviation),
-    });
+    let spread = apart(2.0, Known::Is(Meaning::StandardDeviation));
     let of = |spread: Known<Spread<Pressure>>, weakest, bars| {
         let values = Values::Average {
             of: mpa(45.0),
@@ -764,6 +830,69 @@ fn each_way_of_printing_needs_its_own_long_test() {
     assert_eq!(rounded(aside.range().careful()), 6.0);
     let is_told = |a: &Assumption| matches!(a, Assumption::SetAside(_));
     assert!(aside.assumptions().iter().any(is_told));
+}
+
+/// A way of printing that is known from pulls alone may be that of the part
+#[test]
+fn a_way_that_was_only_pulled_is_a_gap_for_a_load_that_stays() {
+    let of = |pulled_at: Known<&str>, way: Known<&str>| {
+        let settings = |speed: Known<&str>| PrintSettings {
+            filled_percent: Known::Is(100),
+            speed: match speed {
+                Known::Is(speed) => Known::Is(speed.into()),
+                Known::NotSaid => Known::NotSaid,
+            },
+            ..PrintSettings::NOT_SAID
+        };
+        let mut pulled = measured(Property::Strength(CROSSED, average(45.0)));
+        pulled.specimen = Known::Is(Specimen::Printed(settings(pulled_at)));
+        let held = at_speed(Known::Is("30 mm/s"), 9.0, 200.0, Outcome::Held);
+        let mut service = room(hours(100.0));
+        service.way = PrintSettings {
+            filled_percent: Known::NotSaid,
+            ..settings(way)
+        };
+        profile(vec![pulled, held]).strength_in_layers(Lines::Crossed, &service)
+    };
+    let (slow, fast) = (Known::Is("30 mm/s"), Known::Is("200 mm/s"));
+    let careful = |limit: Result<Limit, Gap>| rounded(limit.unwrap().range().careful());
+    assert_eq!(careful(of(Known::NotSaid, Known::NotSaid)), 6.0);
+    assert_eq!(careful(of(slow.clone(), Known::NotSaid)), 6.0);
+    let gap = of(fast.clone(), Known::NotSaid).unwrap_err();
+    assert!(
+        matches!(&reasons(gap)[..], [Unfit::OnlyPulled(way)] if way.speed == Known::Is("200 mm/s".into()))
+    );
+    assert_eq!(careful(of(fast, slow)), 6.0);
+}
+
+/// Layers take no more than what lies in them, and nobody confirmed a word of what was not found
+#[test]
+fn a_bar_that_broke_counts_for_layers_whichever_way_it_was_pulled() {
+    let of = |change: fn(&mut Measurement)| {
+        let across = |m: Measurement| {
+            let Property::Endured(_, test) = m.property else {
+                unreachable!()
+            };
+            let property = Property::Endured(Pulled::AcrossLayers, test);
+            Measurement { property, ..m }
+        };
+        let mut broke = at_speed(Known::NotSaid, 3.0, 50.0, Outcome::Broke);
+        change(&mut broke);
+        let all = vec![
+            measured(Property::Strength(Pulled::AcrossLayers, average(45.0))),
+            across(at_speed(Known::NotSaid, 9.0, 200.0, Outcome::Held)),
+            broke,
+        ];
+        let limit = profile(all).strength_across_layers(&room(hours(100.0)));
+        rounded(limit.unwrap().range().careful())
+    };
+    assert_eq!(of(|_| {}), 2.0);
+    assert_eq!(of(|m| heat(m, 60.0)), 6.0);
+    let unseen = |m: &mut Measurement| {
+        not_found(m);
+        heat(m, 60.0);
+    };
+    assert_eq!(of(unseen), 2.0);
 }
 
 /// Bars that broke colder than the part gets, or in a heat that nobody named, were once overlooked

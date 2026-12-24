@@ -122,9 +122,10 @@ Only the safety has a default. It is 2, and every answer shows it.
 ## What counts as evidence
 
 - Printed bars of the same product, tested like the part is used. A test that was colder, of another variant or of molded bars never carries a `holds`, but still counts against the part
-- The careful end is the lowest of the weakest bar, the average divided by 1.5, and the average less three times the `±`
-- A pull between layers needs bars that were pulled between layers
-- A load that stays needs bars that held one for as long and as warm, and only that long. Strength for a moment says nothing about years
+- The careful end is the lowest of the weakest bar, the average divided by 1.5, and the average less three times the `±`. A `±` that nobody explains counts as the error of an average too, which hides a wider spread. One bar or two show no spread
+- A pull between layers needs bars that were pulled between layers. Bars that were pulled in their layers never carry it, and a low one counts against it
+- A value that nobody found in its source only counts against the part
+- A load that stays needs bars that held one for as long and as warm, and only that long. Strength for a moment says nothing about years. If you do not say how the part prints, it has to hold in every way that is known for the product
 - `Filament` tells people what to load, and its profile tells what the numbers were measured on. The two may have different names, and the report shows both
 
 ## How it works

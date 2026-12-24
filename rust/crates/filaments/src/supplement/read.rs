@@ -582,10 +582,8 @@ fn results<Q: Typed + PartialOrd>(
         ];
         let means = f.word("means", &meanings)?;
         printed += &format!(" ± {number}");
-        spread = Known::Is(Spread {
-            by: make(number),
-            means,
-        });
+        let bad = || f.bad("plus_minus", "it cannot be below zero");
+        spread = Known::Is(Spread::new(make(number), means).ok_or_else(bad)?);
     } else if f.has("means") {
         return Err(f.bad("means", "there is no ± that it could be about"));
     }

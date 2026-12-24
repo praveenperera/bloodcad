@@ -95,8 +95,14 @@ pub enum Assumption {
     /// The source does not say how many bars it pulled. They are taken to be at least three, as fewer
     /// do not show how far bars lie apart
     BarsNotCounted,
-    /// The source does not say what its `±` means. It is taken to tell how far the bars lie apart
-    SpreadNotExplained,
+    /// The source does not say what its `±` means. The worse of two readings counts: how far the bars
+    /// lie apart, and the error of the average of so many
+    SpreadNotExplained {
+        /// How many bars
+        bars: u32,
+        /// Whether the source says that number. ISO 527 asks for at least five
+        is_said: bool,
+    },
     /// The bars had hollows, or nobody says that they had none. Without any they take no less
     BarsNotSolid(Known<u8>),
     /// The source names no temperature, and this standard sets the one of the laboratory
@@ -107,8 +113,11 @@ pub enum Assumption {
     /// Several tests differ in how the bars were printed. The lowest counts, which is of bars like this
     LowestOfSeveral(PrintSettings),
     /// A test that no part holds by lowers what this one is known to take, for these reasons. Settling
-    /// them may settle the question
+    /// them could settle the question
     LoweredBy(UnfitData),
+    /// A test of bars that were pulled in their layers, or in a direction that nobody names, lowers what
+    /// is known for a pull across the layers. That stays so, whatever the source would name
+    LoweredAcrossBy(UnfitData),
     /// How much water the part takes
     Water(Water),
     /// What is done to the part after the print
@@ -174,9 +183,16 @@ impl fmt::Display for Assumption {
             Self::BarsNotCounted => f.write_str(
                 "the source does not say how many bars it pulled, so they are taken to be three or more",
             ),
-            Self::SpreadNotExplained => f.write_str(
-                "the source does not say what its ± means, so it is taken for how far the bars lie apart",
-            ),
+            Self::SpreadNotExplained { bars, is_said } => {
+                write!(
+                    f,
+                    "the source does not say what its ± means. It is read as how far the bars lie apart, and as the error of the average of {bars} bars"
+                )?;
+                if !is_said {
+                    f.write_str(", which is how many ISO 527 asks for, as the source names no number")?;
+                }
+                f.write_str(". The worse of both counts")
+            }
             Self::BarsNotSolid(filled) => match filled {
                 Known::Is(filled) => write!(
                     f,
@@ -202,12 +218,12 @@ impl fmt::Display for Assumption {
                 write!(f, "the lowest of several tests counts, from bars with {settings}")
             }
             Self::LoweredBy(data) => {
-                write!(f, "a test that carries no answer lowers the limit, and may not once this is settled: {}", data.source)?;
-                for reason in &data.reasons {
-                    write!(f, ", {reason}")?;
-                }
-                Ok(())
+                write!(f, "a test that carries no answer lowers the limit. Settling this could settle it: {data}")
             }
+            Self::LoweredAcrossBy(data) => write!(
+                f,
+                "so low a value counts against the layers, whichever way its bars lay: {data}. Bars that you print standing up with your own settings would tell"
+            ),
             Self::Water(Water::Dry) => f.write_str("the part stays dry"),
             Self::Water(Water::Damp) => f.write_str("the part takes water"),
             Self::Treated(how) => write!(f, "after the print, the part gets: {how}"),

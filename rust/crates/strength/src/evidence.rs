@@ -4,7 +4,7 @@
 
 use std::fmt;
 
-use bloodcad_units::{Positive, Pressure, Time};
+use bloodcad_units::{Positive, Pressure, Time, Typed};
 
 /// Something that a source says, or that it does not say
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -143,11 +143,11 @@ impl fmt::Display for Source {
 pub enum Meaning {
     /// The standard deviation of the bars
     StandardDeviation,
-    /// The standard error of the average, which is less than the bars differ
+    /// The standard error of the average, which says nothing about single bars
     StandardError,
     /// Half of the way from the lowest to the highest bar
     HalfRange,
-    /// The range that holds the average with a confidence of 95 %, which is less than the bars differ
+    /// The range that holds the average with a confidence of 95 %, which says nothing about single bars
     Confidence95,
 }
 
@@ -162,25 +162,30 @@ impl fmt::Display for Meaning {
     }
 }
 
-/// The number behind `±`
+/// The number behind `±`, which is never below zero
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Spread<Q> {
+    by: Q,
+    means: Known<Meaning>,
+}
+
+impl<Q: Typed> Spread<Q> {
+    /// Nothing for what is below zero, without end or no number
+    pub fn new(by: Q, means: Known<Meaning>) -> Option<Self> {
+        let is_spread = (0.0..f64::INFINITY).contains(&by.stored());
+        is_spread.then_some(Self { by, means })
+    }
+
     /// As published
-    pub by: Q,
-    /// What the source says that it is
-    pub means: Known<Meaning>,
+    pub fn by(&self) -> Q {
+        self.by
+    }
 }
 
 impl<Q> Spread<Q> {
-    /// The number if it tells how far the bars lie apart, which it is taken to do if the source says
-    /// nothing about it. The error of an average is less than that
-    pub fn of_bars(&self) -> Option<&Q> {
-        match self.means {
-            Known::NotSaid | Known::Is(Meaning::StandardDeviation | Meaning::HalfRange) => {
-                Some(&self.by)
-            }
-            Known::Is(Meaning::StandardError | Meaning::Confidence95) => None,
-        }
+    /// What the source says that it is
+    pub fn means(&self) -> &Known<Meaning> {
+        &self.means
     }
 }
 
@@ -212,7 +217,7 @@ impl fmt::Display for Values<Pressure> {
             } => {
                 write!(f, "average {}", of.get())?;
                 if let Known::Is(spread) = spread {
-                    write!(f, " ± {}", spread.by)?;
+                    write!(f, " ± {}", spread.by())?;
                 }
                 match weakest {
                     Known::Is(weakest) => write!(f, ", weakest {}", weakest.get()),
