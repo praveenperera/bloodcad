@@ -5,8 +5,7 @@ const USAGE: str = "usage, in verify/loads: blood run loads.main -- formulas [NU
        ... list                                                        shows them, without a container
        ... reference [CASE ...]                                        finds the expected answers
        ... published                                                  sets the reference beside bars that others broke
-       ... compare files FOLDER | compare facts PROGRAM [CASE ...] | compare rough [CASE ...]
-                                                                       sets answers beside the expected ones
+       ... ask PROGRAM FOLDER [CASE ...]                              keeps the answers of a program of facts in a folder
        ... faults facts PROGRAM [CASE ...] | faults rough [CASE ...]        shows whether seeded mistakes are noticed
        ... facts FOLDER                                                writes what a program of facts gets for each case"
 
@@ -16,9 +15,9 @@ pub fn main() -> u8 {
             let args = std.os.args()
             if args.len() >= 1 && args[0] == "formulas" { return formulas(args)? }
             if args.len() >= 1 && args[0] == "cases" { tell("${write_cases(".", "../../out/loads/parts", args[1..args.len()])?} cases")?; return 0 }
-            if args.len() == 3 && args[0] == "compare" && args[1] == "files" { return compare(.Files { folder: args[2].clone() }, [])? }
+            if args.len() >= 3 && args[0] == "compare" && args[1] == "files" { return compare(.Files { folder: args[2].clone() }, args[3..args.len()])? }
             if args.len() == 2 && args[0] == "facts" { return write_facts(args[1])? }
-            if args.len() >= 3 && args[0] == "compare" && args[1] == "facts" { return compare(.Facts { program: args[2].clone() }, args[3..args.len()])? }
+            if args.len() >= 3 && args[0] == "ask" { return ask(args[1], args[2], args[3..args.len()])? }
             if args.len() >= 3 && args[0] == "faults" && args[1] == "facts" { return faults(.Facts { program: args[2].clone() }, args[3..args.len()])? }
             if args.len() >= 2 && args[0] == "compare" && args[1] == "rough" { return compare(.Rough { image: image(".")? }, args[2..args.len()])? }
             if args.len() >= 2 && args[0] == "faults" && args[1] == "rough" { return faults(.Rough { image: image(".")? }, args[2..args.len()])? }
@@ -108,6 +107,17 @@ fn on_walls() -> Vec<Plan> { let all = wall_plans(); all.push(piece_on_a_wall().
 /// The same, and the bars of others
 fn everything() -> Vec<Plan> { let all = judges(); for (one, _) in bars() { all.push(one.clone()) }; all.append_move(on_walls()); all }
 fn chosen(names: [str]) -> Vec<Plan> { [one.clone() for one in judges() if names.is_empty() || names.to_vec().contains(one.name)] }
+
+/// Asks a program of facts, and keeps each answer as a file for `compare files`. Several of these can run at once, each with other cases
+fn ask(program: str, folder: str, names: [str]) -> u8 needs { Machine } fails { Trouble, std.sys.IoError } {
+    std.sys.Fs.make_dir_all(folder)?
+    for one in chosen(names) {
+        let c = Case.parse(text_of("${one.folder}/${one.name}.txt")?)?
+        let said = answer(.Facts { program: program.clone() }, one.name, Surface.read(std.sys.Fs.read("${one.folder}/${c.part}")?)?, c)?
+        std.sys.write_text("$folder/${one.name}.answer", said.text())?
+    }
+    0
+}
 
 /// Writes the part and the line for each case, and says which cases a fact cannot ask
 fn write_facts(folder: str) -> u8 needs { Machine } fails { Trouble, std.sys.IoError } {

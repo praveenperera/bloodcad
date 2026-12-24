@@ -277,16 +277,16 @@ test "a case becomes a fact about the same places, or none" {
 
 test "the answer to a fact reads as shares of the limit in its direction" {
     let limits = Limits { along: 0.012, across: 0.006 }
-    let held = answer_of_facts("FAIL    carries 7\n   uses 133 to 159% of what own takes, most between the layers at 6.1, 2.9, 17.5. The load moves it 0.44 to 1.2 mm over the years.", limits)?
+    let held = answer_of_facts("ok        beam: closed and clean\nFAIL    2 carries 7 at 1 2 3\n   uses 133 to 159% of what own takes, most between the layers at 6.1, 2.9, 17.5. The load moves it 0.44 to 1.2 mm over the years.", limits)?
     assert held is .Fails { .. }
     let numbers = held.numbers() ?? Numbers { measure: .Strain }
     let (across, way) = (numbers.across ?? Range { value: 0.0, from: 0.0, to: 0.0 }, numbers.way ?? Range { value: 0.0, from: 0.0, to: 0.0 })
     assert numbers.measure is .Mean && numbers.along == .None && near(across.from, 0.00798, 1e-9) && near(across.to, 0.00954, 1e-9) && way.from == 0.44 && way.to == 1.2
-    assert answer_of_facts("ok uses 33% of what own takes, most along the layers at 1, 2, 3", limits)? is .Holds { .. }
-    assert answer_of_facts("NOT SUPPORTED too thin", limits)? is .Unsupported { .. } && answer_of_facts("NOT CLEAR no number", limits)? is .Unclear { .. }
-    assert answer_of_facts("Killed", limits)? is .Broken { .. }
+    assert answer_of_facts("ok 2 opens 4 on 1 2 3\nuses 33% of what own takes, most along the layers at 1, 2, 3", limits)? is .Holds { .. }
+    assert answer_of_facts("NOT SUPPORTED 2 carries 7 at 1 2 3\n too thin", limits)? is .Unsupported { .. } && answer_of_facts("NOT CLEAR 2 carries 7 at 1 2 3", limits)? is .Unclear { .. }
+    assert answer_of_facts("ok        beam: closed and clean\nKilled", limits)? is .Broken { .. }
     // without a number, "ok" is no answer
-    assert (try { let _ = answer_of_facts("ok", limits)?; false } catch { trouble => trouble is .Unreadable { .. } })
+    assert (try { let _ = answer_of_facts("ok 2 carries 7 at 1 2 3", limits)?; false } catch { trouble => trouble is .Unreadable { .. } })
 }
 
 test "push along the layers counts as pull does, and slide adds to a pull across them" {

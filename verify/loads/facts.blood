@@ -119,7 +119,7 @@ fn Surface.face_around(s: Surface, start: u64) -> Vec<u64> {
     out
 }
 
-/// Reads what such a program prints: a mark, then `uses A to B% of what ... takes, most along|between the layers at X, Y, Z. The load moves
+/// reads what such a program prints: a mark before the question, then `uses A to B% of what ... takes, most along|between the layers at X, Y, Z. The load moves
 /// it C to D mm`. The shares become strains again, by the limit in their direction
 pub fn answer_of_facts(said: str, limits: Limits) -> Answer fails { Trouble } {
     let words = words_of(said.replace("\n", " ").replace("%", " % "))
@@ -136,12 +136,14 @@ pub fn answer_of_facts(said: str, limits: Limits) -> Answer fails { Trouble } {
         if words[i] == "moves" && i + 1 < words.len() && words[i + 1] == "it" { let (from, to) = span(words, i + 2)?; numbers.way = .Some(Range { value: (from + to) / 2.0, from, to }) }
     }
     let has_strain = numbers.along.is_some() || numbers.across.is_some()
-    // the first mark counts, since the words behind it may name others
-    for i in 0..words.len() {
-        match words[i] {
+    // other lines have marks of their own, as for a clean file, so only the one that repeats the question counts
+    for line in said.split("\n") {
+        let own = words_of(line)
+        if !own.contains("carries") && !own.contains("opens") { continue }
+        match own[0] {
             "ok" => { if !has_strain { fail .Unreadable("an answer without a number: $said") }; return .Holds { numbers } }
             "FAIL" => { if !has_strain { fail .Unreadable("an answer without a number: $said") }; return .Fails { numbers } }
-            "NOT" => { if i + 1 < words.len() { if words[i + 1] == "CLEAR" { return .Unclear { numbers } }; if words[i + 1] == "SUPPORTED" { return .Unsupported { why: said.trim() } } } }
+            "NOT" => { if own[1] == "CLEAR" { return .Unclear { numbers } }; if own[1] == "SUPPORTED" { return .Unsupported { why: said.trim() } } }
             _ => {}
         }
     }
