@@ -120,8 +120,8 @@ Slots and cones changed, so an older program can get other answers:
 - **Open slots**: `at` is their middle now. It was off by half of the radius, so a `nearest_feature` that is given the old place still finds it
 - **Around the corner of a box**: two open slots, one in each side, each as deep as its own wall. It was one slot with a negative depth, or two
   that were too deep
-- **Slots that get wider**: none, since they have no one width. Search their round ends with `with_radius`, and take `row()` for the
-  side to which each is open
+- **Slots that get wider, and those with a wall across their open end**: pockets now, since they have no one width or no way out. Search their
+  round ends with `with_radius`
 - **Cones with a groove all around**: two cones, one on each side of it. It was one over the whole height
 - The numbers of all features after one of these move on
 

@@ -202,7 +202,32 @@ test "two halves of holes with a wall between them are no slot" {
         s = cad.cut(s, cad.intersect(whole, cad.box(10.0, 20.0, 50.0, .Center(cad.v3(x + 5.0 * side, 20.0, 0.0)))?)?)?
     }
     let lines = listed([body("a", s)])
-    assert has(lines, "  2 round notches, each 10 wide and 20 deep, through, along z, open to one side, 20 apart, at (20, 20, 0) and (40, 20, 0)") && !lines.any({ l => l.contains("slot") })
+    assert has(lines, "  2 round sides of pockets, each 10 wide and 20 deep, through, along z, round for 180 of 360 degrees, 20 apart, at (20, 20, 0) and (40, 20, 0)")
+        && has(lines, "  2 pockets, each with 1 flat side, 5 x 10 and 20 deep, through, along z, 25 apart, at (17.5, 20, 20) and (42.5, 20, 20)") && !lines.any({ l => l.contains("slot") })
+}
+
+/// The lines of a plate with these notches in its sides
+fn notched(places: [(f64, f64)]) -> Vec<str> fails { cad.ShapeError, cad.InspectError } {
+    let s = cad.box(60.0, 40.0, 6.0)?
+    for (x, y) in places { s = cad.cut(s, cad.cylinder(2.0, 20.0, .{ at: cad.v3(x, y, -5.0) })?)? }
+    listed([body("a", s)])
+}
+
+test "the list says to which side each notch is open" {
+    let what = "each 4 wide and 6 deep, through, along z, open to one side"
+    assert has(notched([(0.0, 10.0), (0.0, 30.0)])?, "  2 round notches, $what, 20 apart, at (0, 10, 0) and (0, 30, 0), toward -x")
+    assert has(notched([(0.0, 20.0), (60.0, 20.0)])?, "  2 round notches, $what, 60 apart, at (0, 20, 0) and (60, 20, 0), each away from the middle")
+    let three = notched([(0.0, 10.0), (0.0, 30.0), (25.0, 0.0)])?
+    assert has(three, "  2 round notches, $what, 20 apart, at (0, 10, 0) and (0, 30, 0), toward -x")
+    assert has(three, "  round notch ${what.replace("each ", "")}, from (25, 0, 0) to (25, 0, 6), toward -y")
+}
+
+test "no pocket goes missing without a word" {
+    let s = cad.box(90.0, 20.0, 6.0)?
+    for k in 0u64..7 { s = cad.cut(s, cad.box(5.0, 6.0 + k.to_f64(), 9.0, .Corner(cad.v3(3.0 + 12.0 * k.to_f64(), 3.0, 4.0)))?)? }
+    let lines = listed([body("a", s)])
+    assert [l.len() for l in lines if l.contains("  pocket ")].len() == 2 && has(lines, "  5 other kinds of pockets")
+    assert [l.len() for l in listed([body("a", s)], .Some(1)) if l.contains("  pocket ")].len() == 7
 }
 
 test "a screw hole at the edge of a plate is a notch, and what the list says is what find_feature takes" {

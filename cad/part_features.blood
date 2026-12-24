@@ -40,7 +40,7 @@ pub fn HoleEnd.is_open(e: HoleEnd) -> bool { match e { .Open | .Counterbore { ..
     Hole { radius: f64, depth: f64, mouth: HoleEnd, floor: HoleEnd }
     /// A round pin, or a part that is round itself. The rounds and chamfers at its ends do not count into its height
     Boss { radius: f64, height: f64 }
-    /// A hole with two half circles as ends. `length` is all of it. An `open` one leaves the part on one side
+    /// A hole with two half circles as ends. `length` is all of it. An `open` one leaves the part on one side, and is as long as its shorter wall
     Slot { width: f64, length: f64, depth: f64, through: bool, open: bool }
     /// A hole with upright walls
     Pocket { shape: OutlineShape, depth: f64, through: bool }

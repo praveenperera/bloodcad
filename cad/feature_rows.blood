@@ -33,7 +33,8 @@ pub struct RoundRow {
     /// How much of the circle has a wall somewhere along its step, in degrees and for the step with the least. A flat that ends
     /// before the step does takes nothing off
     pub around: f64
-    /// The way out of a hole that is open along its side, such as half of a screw hole at the edge of a plate
+    /// The way out of a hole that is open along its side with all its steps, such as half of a screw hole at the edge of a plate.
+    /// The round side of a pocket has none, since there are walls all around
     pub open: Option<Direction>
     /// The radius of a round core that stands in a hole from one end to the other. The hole is a ring groove then
     pub core: Option<f64>
@@ -126,15 +127,15 @@ fn FeatureSearch.rows(s: FeatureSearch, t: Topology, walls: [RoundWall]) -> (Vec
         out.push(s.row_of(t, move own, walls))
     }
     for x in s.finds {
-        let (.Slot { width, length, depth, open, .. }, .Some(axis)) = (x.kind, x.axis) else { continue }
+        let (.Slot { width, length, open, .. }, .Some(axis)) = (x.kind, x.axis) else { continue }
         for f in x.faces { homes[f] = .Some(out.len()) }
         let .Flat { outward, .. } = t.faces[x.faces[1]].surface else { continue }
         let line = Axis { through: x.at, direction: axis }
         let round = if open { 1 } else { x.faces.len() }
         let ends = (s.row_end(t, x.faces[0..round], line, false), s.row_end(t, x.faces[0..round], line, true))
         let long = Direction { v: outward.v.cross(axis.v).unit() }.upward()
-        let steps: Vec<RoundStep> = [RoundStep { from: width / 2.0, to: width / 2.0, length: depth }]
-        out.push(RoundRow { at: x.at, axis, hollow: true, steps, ends: (ends.0.0, ends.1.0), around: 360.0, open: .None, core: .None, long: .Some((length, long)), features: [] })
+        let steps: Vec<RoundStep> = [RoundStep { from: width / 2.0, to: width / 2.0, length: ends.1.1 - ends.0.1 }]
+        out.push(RoundRow { at: x.at.plus(axis.v.times(ends.0.1)), axis, hollow: true, steps, ends: (ends.0.0, ends.1.0), around: 360.0, open: .None, core: .None, long: .Some((length, long)), features: [] })
     }
     (out, homes)
 }
@@ -167,8 +168,9 @@ fn FeatureSearch.row_of(s: FeatureSearch, t: Topology, move pieces: Vec<RowPiece
         }
     }
     let ends = (if first.start != first.end && low.0 == .Sloped { RowEnd.Uneven } else { low.0 }, if last.start != last.end && high.0 == .Sloped { RowEnd.Uneven } else { high.0 })
-    let gap = t.gap_around(narrowest.faces, axis)
-    let open: Option<Direction> = if hollow && gap.0 > 360.0 - FEATURE_WHOLE { .Some(gap.1) } else { .None }
+    // a pocket has walls all around, also where one of them is half round
+    let is_shut = pieces.any({ p => s.finds.any({ x => x.kind is .Pocket { .. } && x.faces.contains(p.faces[0]) }) || t.gap_around(p.faces, axis).0 <= 360.0 - FEATURE_WHOLE })
+    let open: Option<Direction> = if hollow && !is_shut { .Some(t.gap_around(narrowest.faces, axis).1) } else { .None }
     let r = RoundRow { at: axis.through.plus(axis.direction.v.times(start)), axis: axis.direction, hollow, steps, ends, around, open, core, long: .None, features: [] }
     // the narrowest hole knows where a drill comes from, and a pin where it stands
     let way: Option<(f64, V3)> = .None

@@ -81,7 +81,9 @@ the box around its edges. Ask for its drawing, or leave room for that box. Edges
 - A hole that is split into two halves is one hole. A rounded corner is no hole, and a slot has its full length. An `open slot` runs out of the
   side of the part
 - A `round notch` is half of a hole that is `open to one side`, such as a screw hole at the edge of a plate. Its places are on the axis of the
-  screw, and the last word says which side is open
+  screw, and the last words say which side is open. Several of them on one circle can be open `away from the middle`
+- A `round side of a pocket` has walls all around, and the pocket has a line of its own. Of a body with many pockets only the first kinds are told,
+  and the number of the others. Its name in the command shows all of them
 - `through` means that the axis of a hole leaves the part. Otherwise the line says which way it opens and how much room is behind
   its round side, such as at a bottom like a ball, or that a narrower opening goes on
 - A hole that ends on a slope is measured on its axis. `up to 10 deep` means that an end is uneven, as where a hole goes across a round
@@ -121,10 +123,11 @@ let flat = t.flats_on(shaft)?[0].off
 
 | In the listing | `feature_finder()` | From there |
 | --- | --- | --- |
-| `hole`, `round groove` | `.hole()`, with the radius of its narrowest width | `row()` has all widths, both ends, and the radius of the `core` in a groove |
+| `hole`, `round groove` | `.hole()`, with the radius of its narrowest width that is no cone | `row()` has all widths, both ends, and the radius of the `core` in a groove |
 | `slot`, `open slot`, `pocket` | `.slot()`, `.pocket()` | `kind()` |
 | `shaft`, `disc` | `.boss()` | `row()`, and `Topology.flats_on` for its flats |
-| `round notch`, or a line with `round for ... of 360 degrees` | none, only `.with_radius(r)` | `row()`, where `open` is the way out of a notch |
+| `round notch`, or a `hole` that is `round for` less than 200 `of 360 degrees` | none, only `.with_radius(r)` | `row()`, where `open` is the way out of a notch |
+| `round side of a pocket` | `.pocket()`, or `.with_radius(r)` for a side that runs smoothly into flat ones | `row()`, for a pocket that of its first round side |
 | A `hole`, `shaft` or `disc` that is one cone | none, only `.at(place, slack)` with the place of its wide end | `kind()` is a `Cone`, and `row()` |
 
 - `StepModel.bodies` has the `name`, the `places` and the `shape` of each body, and `span`, the box around its edges

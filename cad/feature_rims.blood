@@ -102,6 +102,9 @@ fn Topology.reach_along(t: Topology, faces: [u64], axis: Axis) -> (f64, f64) {
     (low, high)
 }
 
+/// Whether an edge runs along the axis
+fn Topology.is_side(t: Topology, e: Edge, axis: Axis) -> bool { e.kind is .Straight(along) && along.v.dot(axis.direction.v).abs() > 0.99 }
+
 /// What the walls meet at their lower and upper end along the axis
 fn Topology.wall_ends(t: Topology, rims: Rims, walls: [u64], axis: Axis) -> (BoreEnd, BoreEnd) {
     let (low, high) = t.reach_along(walls, axis)
@@ -115,8 +118,6 @@ fn Topology.wall_ends(t: Topology, rims: Rims, walls: [u64], axis: Axis) -> (Bor
     for f in walls { for r in rims.of[f] {
         if walls.any({ x => x == r.other }) { continue }
         let e = t.edges[r.edge]
-        // a side along the axis belongs to no end
-        if e.kind is .Straight(along) && along.v.dot(axis.direction.v).abs() > 0.99 { continue }
         let (from, to) = (std.f64.INFINITY, -std.f64.INFINITY)
         for p in e.path {
             let x = p.minus(axis.through).dot(axis.direction.v)
@@ -129,6 +130,8 @@ fn Topology.wall_ends(t: Topology, rims: Rims, walls: [u64], axis: Axis) -> (Bor
             continue
         }
         if e.ends is .Some((a, b)) { for v in [a, b] { let _ = if down { tips.0.insert(v) } else { tips.1.insert(v) } } }
+        // a side along the axis belongs to no end, but where a plate has a step it leads to the rest of the rim
+        if t.is_side(e, axis) { continue }
         if down {
             first.1 = first.1.max(to)
             ends.0.touching.push(r)
@@ -151,6 +154,7 @@ fn Topology.wall_ends(t: Topology, rims: Rims, walls: [u64], axis: Axis) -> (Bor
             }
             grew = true
             for v in [a, b] { let _ = if down { tips.0.insert(v) } else { tips.1.insert(v) } }
+            if t.is_side(t.edges[r.edge], axis) { continue }
             if down {
                 first.1 = first.1.max(to)
                 ends.0.touching.push(r)

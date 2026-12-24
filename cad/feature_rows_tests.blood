@@ -73,7 +73,7 @@ test "an open slot is as deep as the plate at its end, and as long as both of it
     assert near(only_slot(cut(plate, slot)?)?.1, 13.0, 1e-6)
 }
 
-test "a cut that gets wider is no slot, and each of its round ends is open to one side" {
+test "a cut that gets wider is a pocket, and each of its round ends has a row" {
     let plate = box(60.0, 30.0, 5.0)?
     // two circles and the lines that touch both, as for the arm of a servo
     let (small, large, gap): (f64, f64, f64) = (3.0, 4.0, 20.0)
@@ -87,7 +87,8 @@ test "a cut that gets wider is no slot, and each of its round ends is open to on
     let t = cut(plate, extrude(Profile.new(Path.close(move arm)?)?, 5.0)?)?.topology()?
     assert t.features().all({ f => !(f.kind() is .Slot { .. }) })
     let ends = [t.nearest_feature(feature_finder().with_radius(small), v3(20.0, 15.0, 0.0))?.row(), t.nearest_feature(feature_finder().with_radius(large), v3(40.0, 15.0, 0.0))?.row()]
-    assert ends[0] is .Some(r) && r.open is .Some(d) && d.v.x > 0.999 && ends[1] is .Some(o) && o.open is .Some(back) && back.v.x < -0.999
+    let pocket = t.find_feature(feature_finder().pocket())?
+    for i in 0u64..2 { assert ends[i] is .Some(r) && r.open is .None && near(r.steps[0].from, [small, large][i], 1e-6) && near(r.around, 180.0, 8.0) && r.features.contains(pocket.number()) }
 }
 
 test "a cone with a groove all around it is two, and the row knows how thin it is there" {
@@ -143,4 +144,51 @@ test "a post on the flange of a shaft is no flat of the shaft" {
     let both = shaft.topology()?
     let flats = both.flats_on(both.find_feature(feature_finder().boss().with_radius(9.0))?)?
     assert flats.len() == 1 && near(flats[0].off, 8.0, 1e-6) && near(flats[0].to - flats[0].from, 22.0, 1e-6)
+}
+
+test "holes and grooves in the walls of an open slot do not end it" {
+    // a fork with a pin through both of its arms
+    let gap = union(cylinder(3.0, 40.0, .{ at: v3(10.0, -10.0, 15.0), axis: Y_AXIS })?, box(6.0, 40.0, 40.0, .Corner(v3(7.0, -10.0, 15.0)))?)?
+    let fork = cut_all(box(20.0, 20.0, 40.0)?, [gap, cylinder(3.0, 60.0, .{ at: v3(-20.0, 10.0, 30.0), axis: X_AXIS })?])?
+    let (_, long, deep, at, _) = only_slot(fork)?
+    assert near(long, 28.0, 1e-6) && near(deep, 20.0, 1e-6) && near(at.x, 10.0, 1e-6) && near(at.z, 26.0, 1e-6)
+    // down a step of the plate, where the wall gets lower
+    let plate = union(box(20.0, 30.0, 10.0)?, box(50.0, 30.0, 4.0)?)?
+    let slot = union(cylinder(3.0, 40.0, .{ at: v3(10.0, 15.0, -10.0) })?, box(60.0, 6.0, 40.0, .Corner(v3(10.0, 12.0, -10.0)))?)?
+    let (_, long, _, at, _) = only_slot(cut(plate, slot)?)?
+    assert near(long, 43.0, 1e-6) && near(at.x, 28.5, 1e-6)
+}
+
+test "a pocket with one round side is no open slot" {
+    let shape = union(cylinder(5.0, 10.0, .{ at: v3(15.0, 15.0, 5.0) })?, box(12.0, 10.0, 10.0, .Corner(v3(15.0, 10.0, 5.0)))?)?
+    let t = cut(box(50.0, 30.0, 10.0)?, shape)?.topology()?
+    assert (try t.find_feature(feature_finder().slot())).is_err()
+    let f = t.find_feature(feature_finder().pocket())?
+    assert f.kind() is .Pocket { shape: .Other { width, length, .. }, .. } && near(width, 10.0, 1e-6) && near(length, 17.0, 1e-6)
+    assert f.row() is .Some(r) && r.open is .None && near(r.length(), 5.0, 1e-6)
+    // a whole hole in the floor of a seat that is open to one side is still a hole
+    let seat = cut_all(box(40.0, 40.0, 10.0)?, [cylinder(11.0, 10.0, .{ at: v3(20.0, 1.7, 5.0) })?, cylinder(1.5, 20.0, .{ at: v3(20.0, 1.7, -5.0) })?])?
+    assert seat.topology()?.find_feature(feature_finder().hole())?.row() is .Some(r) && r.open is .None && r.steps.len() == 2
+}
+
+test "a hole over the step of a plate is as deep as the side that most of it is in" {
+    let plate = union(box(20.0, 30.0, 10.0)?, box(50.0, 30.0, 4.0)?)?
+    let f = cut(plate, cylinder(5.0, 40.0, .{ at: v3(23.0, 15.0, -10.0) })?)?.topology()?.find_feature(feature_finder().hole())?
+    assert f.kind() is .Hole { depth, .. } && near(depth, 4.0, 1e-6) && f.at().distance_to(v3(23.0, 15.0, 4.0)) < 1e-6
+    let pin = cut(cylinder(5.0, 20.0)?, box(20.0, 20.0, 20.0, .Corner(v3(-2.0, -10.0, 14.0)))?)?.topology()?.find_feature(feature_finder().boss())?
+    assert pin.kind() is .Boss { height, .. } && near(height, 14.0, 1e-6)
+}
+
+test "the row of a slot ends where its axis meets a slope, and as far as a round wall goes" {
+    let wedge = cut(box(30.0, 40.0, 30.0)?, box(80.0, 80.0, 40.0, .Center(v3(15.0, 20.0, 40.0)))?.moved(Affine.turn_x(20.0))?)?
+    let slanted = cut(wedge, hull([cylinder(2.0, 60.0, .{ at: v3(15.0, 10.0, -10.0) })?, cylinder(2.0, 60.0, .{ at: v3(15.0, 18.0, -10.0) })?])?)?
+    let (_, _, _, at, ends) = only_slot(slanted)?
+    let .Some(r) = slanted.topology()?.find_feature(feature_finder().slot())?.row() else { assert false; return }
+    let roof = [f.clone() for f in slanted.topology()?.faces() if f.surface() is .Flat { outward, .. } && outward.v.z > 0.5 && outward.v.z < 0.99]
+    assert roof.len() == 1 && ends.0 == .Sloped && roof[0].surface() is .Flat { through, outward } && near(at.minus(through).dot(outward.v), 0.0, 1e-6) && near(r.length(), at.z, 1e-6)
+    let tube = cut(cylinder(10.0, 30.0)?, cylinder(8.0, 30.0)?)?
+    let side = cut(tube, hull([cylinder(2.0, 20.0, .{ at: v3(0.0, 0.0, 11.0), axis: X_AXIS })?, cylinder(2.0, 20.0, .{ at: v3(0.0, 0.0, 17.0), axis: X_AXIS })?])?)?
+    let .Some(r) = side.topology()?.find_feature(feature_finder().slot())?.row() else { assert false; return }
+    // from the round wall at y = 0 to the inner one at y = 2
+    assert near(r.length(), 10.0 - (64.0f64 - 4.0).sqrt(), 0.02) && r.ends.0 == .Uneven
 }

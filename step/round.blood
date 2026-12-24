@@ -10,6 +10,8 @@ struct Round {
     high_end: Mouth
     inside: Inside
     is_open_slot: bool
+    /// Whether it is a round side of a pocket, which is told as well
+    is_side: bool
 }
 
 /// What stands in a hole without touching its wall
@@ -44,14 +46,19 @@ fn plain_axis(a: cad.Axis) -> cad.Axis {
 /// The holes and shafts among the features of a solid
 fn rounds_of(s: cad.Solid, features: [cad.Feature]) -> Vec<Round> {
     let out: Vec<Round> = []
+    let seen: Vec<(cad.V3, Vec<u64>)> = []
     for i in 0..features.len() {
         let .Some(row) = features[i].row() else { continue }
-        // each of its steps is a feature with the same row. A cone alone is a chamfer, or the bottom that a drill leaves
-        if row.features[0] != i + 1 || !row.steps.any({ p => p.from == p.to || !is_chamfer(p) }) { continue }
+        // each of its steps is a feature with the same row
+        if seen.any({ o => o.0 == row.at && o.1 == row.features }) { continue }
+        seen.push((row.at, row.features.clone()))
+        // a cone alone is a chamfer, or the bottom that a drill leaves
+        if !row.steps.any({ p => p.from == p.to || !is_chamfer(p) }) { continue }
         let axis = plain_axis(cad.Axis { through: row.at, direction: row.axis })
         let is_open_slot = features[i].kind() is .Slot { open: true, .. }
+        let is_side = row.features.any({ k => features[k - 1].kind() is .Pocket { .. } })
         if axis.direction.vector().dot(row.axis.vector()) < 0.0 { row = row.turned() }
-        let r = Round { first: i, row, low_end: .Shut, high_end: .Shut, inside: .Empty, is_open_slot }
+        let r = Round { first: i, row, low_end: .Shut, high_end: .Shut, inside: .Empty, is_open_slot, is_side }
         r.look(s)
         out.push(r)
     }

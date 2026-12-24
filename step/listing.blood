@@ -209,9 +209,10 @@ fn Shown.lines(s: Shown, i: u64, is_alone: bool, mut lines: Vec<Line>) {
     let rest = flat_features(s.solid)
     pockets.sort_by { a, b => a.before(b) }
     rest.sort_by { a, b => a.before(b) }
-    let some = std.num.min(pockets.len(), most / 2)
+    let some = if is_alone { pockets.len() } else { std.num.min(pockets.len(), most / 2) }
     for k in 0..some { lines.push(Line { rank: base + 40.0 + 8.0 * k.to_f64(), text: "  ${pockets[k].text}", under: .Some(head) }) }
-    for k in 0..std.num.min(rest.len(), most - some) { lines.push(Line { rank: base + 40.0 + 8.0 * (some + k).to_f64(), text: "  ${rest[k].text}", under: .Some(head) }) }
+    if some < pockets.len() { lines.push(Line { rank: base + 39.5, text: "  ${counted(pockets.len() - some, if some > 0 { "other kind of pocket" } else { "kind of pocket" }, if some > 0 { "other kinds of pockets" } else { "kinds of pockets" })}", under: .Some(head) }) }
+    for k in 0..std.num.min(rest.len(), most - std.num.min(some, most)) { lines.push(Line { rank: base + 40.0 + 8.0 * (some + k).to_f64(), text: "  ${rest[k].text}", under: .Some(head) }) }
 }
 
 /// The largest bodies that cannot be read have a line each, and the others are named by their reason

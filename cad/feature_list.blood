@@ -37,7 +37,11 @@ pub fn Topology.features(t: Topology) -> Vec<Feature> {
     let FeatureSearch { finds, .. } = move s
     finds.sort_by { a, b => a.order(b) }
     let row_of = [if x.kind is .Chamfer { .. } { Option<u64>.None } else { homes[x.faces.find({ f => homes[f] is .Some(_) }) ?? x.faces[0]] } for x in finds]
-    for i in 0..row_of.len() { if row_of[i] is .Some(k) { rows[k].features.push(i + 1) } }
+    for i in 0..row_of.len() {
+        // a pocket can have more than one round side
+        let own: Vec<u64> = if finds[i].kind is .Pocket { .. } { sorted_once([k for f in finds[i].faces if homes[f] is .Some(k)]) } else if row_of[i] is .Some(k) { [k] } else { [] }
+        for k in own { rows[k].features.push(i + 1) }
+    }
     for r in mut rows {
         // the places of two features can be one point, where a cone goes on from a pin
         let along: Vec<(f64, u64)> = []
@@ -363,12 +367,12 @@ fn FeatureSearch.add_open_slot(mut s: FeatureSearch, t: Topology, f: u64, walls:
     let (low, high) = s.ends_on(t, f, axis)
     let (low_on, high_on) = s.ends_on(t, f, Axis { through: axis.through.plus(way), direction: axis.direction })
     let rise = (low_on - low + high_on - high) / 2.0
-    // beside the middle, where triangles like to meet
-    let start = axis.through.plus(axis.direction.v.times(low + 0.487 * (high - low)))
+    // as far as both walls go at the height of the round end, since one may end earlier
+    let (start, inside) = (axis.through.plus(axis.direction.v.times((low + high) / 2.0)), 0.49 * (high - low))
     let along = way.plus(axis.direction.v.times(rise))
-    // as far as both walls go, since one may end earlier
-    let runs = [t.run_on(walls[0], start.minus(left.v.times(radius)), d, left.v).min(t.run_on(walls[1], start.minus(right.v.times(radius)), d, right.v)) for d in [along, along.times(-1.0)]]
-    let (ahead, behind) = (runs[0], runs[1])
+    let (one, two) = (t.reach_beside(walls[0], start, along, axis.direction, inside), t.reach_beside(walls[1], start, along, axis.direction, inside))
+    let (ahead, behind) = (one.1.min(two.1), -one.0.max(two.0))
+    if s.is_closed_off(t, walls, axis, way, if ahead > behind { ahead } else { -behind }) { return }
     // the round end is a part of its length too
     let middle = if ahead > behind { (ahead - radius) / 2.0 } else { (radius - behind) / 2.0 }
     let line = Axis { through: axis.through.plus(way.times(middle)), direction: axis.direction }
@@ -384,27 +388,43 @@ fn FeatureSearch.add_open_slot(mut s: FeatureSearch, t: Topology, f: u64, walls:
 /// Where a round wall ends on a line beside its axis, as if the flat faces at its ends went on that far
 fn FeatureSearch.ends_on(s: FeatureSearch, t: Topology, f: u64, line: Axis) -> (f64, f64) { (s.row_end(t, [f], line, false).1, s.row_end(t, [f], line, true).1) }
 
-/// How often `along` fits into a flat face from a place in it, before the first gap or border
-fn Topology.run_on(t: Topology, face: u64, from: V3, along: V3, outward: V3) -> f64 {
-    let across = outward.cross(along).unit()
-    // where the line goes through each triangle
-    let parts: Vec<(f64, f64)> = []
+/// How far a flat face reaches along `way`, before and behind a place. Only what lies less than `inside` above or below the line counts
+fn Topology.reach_beside(t: Topology, face: u64, from: V3, way: V3, up: Direction, inside: f64) -> (f64, f64) {
+    let level = way.minus(up.v.times(way.dot(up.v)))
+    let (least, most): (f64, f64) = (0.0, 0.0)
     for k in t.faces[face].triangles {
-        let (first, last) = (std.f64.INFINITY, -std.f64.INFINITY)
-        for i in 0u64..3 {
-            let (a, b) = (t.solid.corner(3 * k + i).minus(from), t.solid.corner(3 * k + (i + 1) % 3).minus(from))
-            let (x, y) = (a.dot(across), b.dot(across))
-            if (x > 0.0) == (y > 0.0) { continue }
-            let at = a.plus(b.minus(a).times(x / (x - y))).dot(along) / along.dot(along)
-            first = first.min(at)
-            last = last.max(at)
+        let places: Vec<(f64, f64)> = []
+        for h in (3 * k)..(3 * k + 3) {
+            let d = t.solid.corner(h).minus(from)
+            let x = d.dot(level)
+            places.push((x, d.dot(up.v) - x * way.dot(up.v)))
         }
-        if first <= last { parts.push((first, last)) }
+        for i in 0u64..3 {
+            let ((x, high), (next, other)) = (places[i], places[(i + 1) % 3])
+            if high.abs() <= inside {
+                least = least.min(x)
+                most = most.max(x)
+            }
+            // where the side goes through the upper and the lower line
+            for line in [inside, -inside] {
+                if (high > line) == (other > line) { continue }
+                let at = x + (next - x) * (line - high) / (other - high)
+                least = least.min(at)
+                most = most.max(at)
+            }
+        }
     }
-    parts.sort_by { a, b => if a.0 < b.0 { Ordering.Less } else if a.0 > b.0 { Ordering.Greater } else { Ordering.Equal } }
-    let far: f64 = 0.0
-    for (first, last) in parts { if first <= far + 1e-6 { far = far.max(last) } }
-    far
+    (least, most)
+}
+
+/// Whether something stands across the end of both walls, `run` away from the axis along `way`. A pocket with one round side has that
+fn FeatureSearch.is_closed_off(s: FeatureSearch, t: Topology, walls: [u64], axis: Axis, way: V3, run: f64) -> bool {
+    for w in walls {
+        let is_shut = false
+        for r in s.rims.of[w] { if !r.convex && t.edges[r.edge].path.all({ p => (p.minus(axis.through).dot(way) - run).abs() < ROW_NEAR }) { is_shut = true } }
+        if !is_shut { return false }
+    }
+    true
 }
 
 /// The depth and direction of a hole with upright walls
