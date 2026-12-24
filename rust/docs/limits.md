@@ -51,6 +51,7 @@ These places print without supports, and `overhang` does not warn about them:
 - A flat roof between two walls that are up to 20 mm apart
 - A ledge that is held at one side and reaches 0.6 mm out, or 1 mm when it is no longer than 10 mm
 - A round hole from the side, up to about 8.5 mm wide
+- A round edge on the bed, up to 2 mm radius
 
 For all others, the first row that fits says what to do. **These are common rules for PLA and a nozzle of 0.4 mm, and no tests of this
 project:**

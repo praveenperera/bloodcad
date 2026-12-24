@@ -555,6 +555,10 @@ fn limits_are_where_the_page_says() {
         );
         format!("{}.cut({hole})?", post("20mm", "20mm"))
     };
+    let round_foot = |radius: &str| {
+        let block = block("40mm", "30mm", "10mm");
+        format!("{block}.fillet(edges().beside(faces().facing(-Z)), radius: {radius})?")
+    };
     // a weight far beside a foot that is wide enough by itself
     let leaning = |height: &str| {
         let arm = format!(
@@ -581,6 +585,7 @@ fn limits_are_where_the_page_says() {
         ("overhang", ledge("10mm", "1mm"), ledge("10mm", "1.02mm")),
         ("overhang", ledge("10mm", "1mm"), ledge("10.1mm", "1mm")),
         ("overhang", hole("8.5mm"), hole("9mm")),
+        ("overhang", round_foot("2mm"), round_foot("3mm")),
         ("body-width", rib("0.51mm"), rib("0.49mm")),
         ("body-width", on_bed("0.56mm"), on_bed("0.54mm")),
         ("foot", post("5mm", "25mm"), post("4.9mm", "25mm")),
