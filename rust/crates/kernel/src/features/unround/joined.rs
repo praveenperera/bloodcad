@@ -36,6 +36,15 @@ pub(super) struct SharpEdges {
     on: Table<PointId, Option<Vec<FaceId>>>,
 }
 
+/// A solid with edges that are sharp again
+pub(super) struct Joined {
+    pub(super) solid: Solid,
+    /// The middle of each piece of these edges
+    pub(super) edges: Vec<V3>,
+    /// How long they are together, in mm
+    pub(super) length: f64,
+}
+
 impl SharpEdges {
     pub(super) fn new(s: &Solid) -> Self {
         Self {
@@ -123,8 +132,10 @@ impl SharpEdges {
         gone: &Table<Triangle, bool>,
         slack: f64,
         fill: FacetFill,
-    ) -> Result<Solid, RemoveError> {
+    ) -> Result<Joined, RemoveError> {
         let s = t.solid();
+        let mut edges = Vec::new();
+        let mut length = 0.0;
         let mut all = Patchwork::new(s, self.places.clone());
         for f in t.faces() {
             if gone[f.triangles()[0]] {
@@ -135,6 +146,17 @@ impl SharpEdges {
             for &k in f.triangles() {
                 // the triangle as a polygon, with the points that its rims got
                 let sides = k.sides().map(|h| self.side_of(s, h, gone, slack));
+                for (h, line) in k.sides().into_iter().zip(&sides) {
+                    if !gone[s.pair()[h].triangle()] {
+                        continue;
+                    }
+                    for piece in line.windows(2) {
+                        let [from, to] = [piece[0], piece[1]].map(|v| self.places[v]);
+                        edges.push((from + to) * 0.5);
+                        // the faces on both sides have each piece
+                        length += (to - from).len() / 2.0;
+                    }
+                }
                 let row: Vec<PointId> = sides
                     .iter()
                     .flat_map(|line| &line[..line.len() - 1])
@@ -164,7 +186,11 @@ impl SharpEdges {
                 all.push(t, number);
             }
         }
-        all.finished(gone)
+        Ok(Joined {
+            solid: all.finished(gone)?,
+            edges,
+            length,
+        })
     }
 
     /// New triangles for a whole flat face, within the outlines that it has now
