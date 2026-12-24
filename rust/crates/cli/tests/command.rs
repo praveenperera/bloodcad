@@ -262,6 +262,18 @@ fn a_refused_export_says_that_the_files_there_are_old() {
     let (exit, text) = folder.told(&arguments);
     assert_eq!(exit, 1);
     assert_has(&text, &["nothing was written. The files in made are older"]);
+
+    // a design that is right, and a place that takes no files, is no refusal of the model
+    let (exit, text) = folder.told(&[
+        "export",
+        "block.bcad",
+        "--except",
+        "printing:block",
+        "--out",
+        "block.bcad/made",
+    ]);
+    assert_eq!(exit, 2, "{text}");
+    assert_has(&text, &["failed: the files are not written"]);
 }
 
 #[test]

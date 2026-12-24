@@ -271,6 +271,11 @@ pub fn export(args: &ExportArgs) -> Answer {
     }
     .answer(
         args.model.json,
-        if is_good { End::Done } else { End::Refused },
+        match &written {
+            _ if is_good => End::Done,
+            // the design is right, and its files could not be written
+            Some(_) => End::Failed,
+            None => End::Refused,
+        },
     )
 }
