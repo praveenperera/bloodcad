@@ -1,6 +1,5 @@
 //! The outer edge of a face, unrolled into a plane
 
-use std::cmp::Ordering;
 use std::f64::consts::{PI, TAU};
 
 use super::{Base, Skin, SkinError, SkinErrorKind, Spot, Unrolled, half_turn};
@@ -9,6 +8,7 @@ use crate::drawing::Drawing;
 use crate::error::ShapeError;
 use crate::gap::point_triangle_gap2;
 use crate::ids::{Id, Side, Table, Triangle};
+use crate::order::by_size;
 use crate::path::Loop;
 use crate::plane::Direction;
 use crate::region::{polygon_area, segment_gap};
@@ -239,13 +239,7 @@ impl Unrolled {
     ///
     /// With one edge, the face ends in the tip of a cone
     fn sleeve(&self, mut edges: Vec<Vec<Spot>>) -> Vec<V2> {
-        edges.sort_by(|a, b| {
-            if a[0].along < b[0].along {
-                Ordering::Less
-            } else {
-                Ordering::Greater
-            }
-        });
+        edges.sort_by(|a, b| by_size(&a[0].along, &b[0].along));
         let mut ring: Vec<V2> = match edges.as_slice() {
             [_] => vec![self.drawn(Spot {
                 sweep: 0.0,
