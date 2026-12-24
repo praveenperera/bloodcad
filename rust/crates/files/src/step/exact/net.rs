@@ -132,6 +132,11 @@ impl Tracer<'_> {
         MOST_MOVED * deep.fold(0.0, f64::max) + EXACT
     }
 
+    /// Whether a point stays about where the triangles have it
+    fn is_near(&self, at: V3, was: V3, all: &[Group]) -> bool {
+        at.distance_to(was) <= self.reach(all)
+    }
+
     /// Every border once, those between corners first
     fn chains(&self) -> Vec<Chain> {
         let mut out = Vec::new();
@@ -188,7 +193,7 @@ impl Tracer<'_> {
         for (p, all) in self.round_corners() {
             let surfaces: Vec<Surface> = all.iter().map(|&g| self.sheets[g].surface).collect();
             match settled(&surfaces, places[p]) {
-                Some(at) if at.distance_to(places[p]) <= self.reach(&all) => places[p] = at,
+                Some(at) if self.is_near(at, places[p], &all) => places[p] = at,
                 _ => give_up(&all),
             }
         }
@@ -206,22 +211,21 @@ impl Tracer<'_> {
             let sides = both.map(|g| self.sheets[g].surface);
             let first = points[0];
             if chain.is_closed {
-                let Some(at) = settled(&sides, places[first]) else {
-                    give_up(&both);
-                    continue;
-                };
-                places[first] = at;
+                match settled(&sides, places[first]) {
+                    Some(at) if self.is_near(at, places[first], &both) => places[first] = at,
+                    _ => {
+                        give_up(&both);
+                        continue;
+                    }
+                }
             }
             let row: Vec<V3> = points.iter().map(|&p| places[p]).collect();
             let Some(found) = fitted(sides, &row, chain.is_closed) else {
                 give_up(&both);
                 continue;
             };
-            let moved = found.places.iter().zip(&row);
-            if moved
-                .clone()
-                .any(|(a, b)| a.distance_to(*b) > self.reach(&both))
-            {
+            let mut moved = found.places.iter().zip(&row);
+            if !moved.all(|(&a, &b)| self.is_near(a, b, &both)) {
                 give_up(&both);
                 continue;
             }
