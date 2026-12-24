@@ -126,18 +126,17 @@ pub(crate) fn compare_all(here: &Path, only: &Only, jobs: usize) -> Result<bool>
     }
     let count = all.len();
     let (mut good, mut lines) = (0, 0);
-    let work = |log: Log<'_>| {
-        let found = log.recorder.compare(here, &log.path)?;
-        Ok((log.name, found))
-    };
+    let work = |log: Log<'_>| (log.name, log.recorder.compare(here, &log.path));
     pool::each(all, jobs, work, |(name, found)| match found {
-        Compared::Same(count) => {
+        Ok(Compared::Same(count)) => {
             good += 1;
             lines += count;
             println!("ok    {name}, {count} lines");
         }
-        Compared::Other(at) => println!("WRONG {name}: the model cannot do {at}"),
-    })?;
+        Ok(Compared::Other(at)) => println!("WRONG {name}: the model cannot do {at}"),
+        // the others still run
+        Err(e) => println!("WRONG {name} gives no answer: {e}"),
+    });
     println!("{good} of {count} lists go with the models, {lines} lines");
     Ok(good == count && count > 0)
 }

@@ -4,15 +4,13 @@ use std::sync::Mutex;
 use std::sync::mpsc;
 use std::thread;
 
-use color_eyre::eyre::Result;
-
 /// Does the work for each item with so many threads, and gives each result to `tell`
 pub(crate) fn each<T: Send, R: Send>(
     items: Vec<T>,
     jobs: usize,
-    work: impl Fn(T) -> Result<R> + Sync,
-    mut tell: impl FnMut(R),
-) -> Result<()> {
+    work: impl Fn(T) -> R + Sync,
+    tell: impl FnMut(R),
+) {
     let left = Mutex::new(items.into_iter());
     let (done, all) = mpsc::channel();
     thread::scope(|scope| {
@@ -30,7 +28,6 @@ pub(crate) fn each<T: Send, R: Send>(
             });
         }
         drop(done);
-        // the first failure ends it, since nobody listens to the threads after it
-        all.into_iter().try_for_each(|one| one.map(&mut tell))
-    })
+        all.into_iter().for_each(tell);
+    });
 }

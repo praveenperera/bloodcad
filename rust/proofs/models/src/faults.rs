@@ -255,24 +255,34 @@ impl Fault {
             return Ok(Some((By::Test, "a test fails".into())));
         }
         let mut found: Vec<String> = Vec::new();
+        let mut stopped = None;
         let mut all = lists_in(&folder)?;
         // false is before true
         all.sort_by_key(|list| !list.to_string_lossy().contains(self.list));
         for lists in all.chunks(jobs.max(1)) {
             let work = |list: PathBuf| {
                 let name = list.file_stem().map(|n| n.to_string_lossy().into_owned());
-                Ok((name.unwrap_or_default(), recorder.compare(here, &list)?))
+                (name.unwrap_or_default(), recorder.compare(here, &list))
             };
-            pool::each(lists.to_vec(), jobs, work, |(name, compared)| {
-                if let Compared::Other(at) = compared {
-                    found.push(format!("{at} of {name}"));
-                }
-            })?;
+            pool::each(
+                lists.to_vec(),
+                jobs,
+                work,
+                |(name, compared)| match compared {
+                    Ok(Compared::Same(_)) => {}
+                    Ok(Compared::Other(at)) => found.push(format!("{at} of {name}")),
+                    Err(e) => stopped = Some(e),
+                },
+            );
             if let Some(at) = found.pop() {
                 return Ok(Some((By::Step(""), at)));
             }
         }
-        Ok((!is_good).then(|| (By::Test, "a test fails".into())))
+        // a list without an answer cannot show that the mistake is not in it
+        match stopped {
+            Some(e) => Err(e),
+            None => Ok((!is_good).then(|| (By::Test, "a test fails".into()))),
+        }
     }
 }
 
@@ -288,14 +298,22 @@ pub(crate) fn find_all(here: &Path, only: &Only, jobs: usize) -> Result<bool> {
         count += 1;
         let path = code.join("crates").join(fault.file);
         let right = fs::read_to_string(&path).wrap_err_with(|| path.display().to_string())?;
-        fs::write(&path, fault.put_into(&right)?)?;
-        let found = fault.find(here, &code, jobs)?;
+        let wrong = match fault.put_into(&right) {
+            Ok(wrong) => wrong,
+            Err(e) => {
+                println!("WRONG {}/{}: {e}", fault.model, fault.name);
+                continue;
+            }
+        };
+        fs::write(&path, wrong)?;
+        let found = fault.find(here, &code, jobs);
         fs::write(&path, right)?;
         let (is_good, words) = match (fault.by, found) {
-            (_, None) => (false, "nothing finds it".into()),
-            (By::Test, Some((By::Test, at))) => (true, at),
-            (By::Step(action), Some((By::Step(_), at))) => (at.contains(action), at),
-            (_, Some((_, at))) => (false, format!("found otherwise: {at}")),
+            (_, Err(e)) => (false, format!("no answer: {e}")),
+            (_, Ok(None)) => (false, "nothing finds it".into()),
+            (By::Test, Ok(Some((By::Test, at)))) => (true, at),
+            (By::Step(action), Ok(Some((By::Step(_), at)))) => (at.contains(action), at),
+            (_, Ok(Some((_, at)))) => (false, format!("found otherwise: {at}")),
         };
         good += usize::from(is_good);
         let mark = if is_good { "ok   " } else { "WRONG" };

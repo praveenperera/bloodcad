@@ -76,10 +76,15 @@ pub(crate) fn check(here: &Path, only: &Only, jobs: usize) -> Result<bool> {
     all.sort_by(|a, b| a.name.cmp(&b.name));
     let count = all.len();
     let mut good = 0;
-    pool::each(all, jobs, look, |(is_good, line)| {
+    // one that gives no answer is wrong, and the others still run
+    let work = |config: Config| {
+        let name = config.name.clone();
+        look(config).unwrap_or_else(|e| (false, format!("WRONG {name} gives no answer: {e}")))
+    };
+    pool::each(all, jobs, work, |(is_good, line)| {
         good += usize::from(is_good);
         println!("{line}");
-    })?;
+    });
     println!("{good} of {count} came out as they should");
     Ok(good == count && count > 0)
 }
