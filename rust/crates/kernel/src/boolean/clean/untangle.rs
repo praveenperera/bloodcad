@@ -102,7 +102,7 @@ impl Workshop<'_> {
 
     /// Gives the fan around the start of `h` its own copy of the point
     pub(super) fn renumber(&mut self, h: Side) {
-        let id = self.points.push(self.at(h));
+        let id = self.add_point(self.at(h), self.strayed[self.corners[h]]);
         let fan = self.fan(h);
         for &k in &fan {
             self.set_corner(k, id);

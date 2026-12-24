@@ -34,27 +34,43 @@ impl Workshop<'_> {
         }
         let fan = self.fan(h);
         step(fan.len())?;
-        if !self.keeps_shape(h, &fan, why)
-            || why == Slide::InPlane && !(self.keeps_open(h, &fan)? && self.keeps_borders(h, &fan))
-        {
+        let Some(way) = self.way_in_shape(h, &fan, why) else {
+            return Ok(false);
+        };
+        if why == Slide::InPlane && !(self.keeps_open(h, &fan)? && self.keeps_borders(h, &fan)) {
             return Ok(false);
         }
+        let around = fan.iter().flat_map(|&k| [k, k.after()]);
+        let Some(far) = self.moved_on(around, way) else {
+            return Ok(false);
+        };
+        // all triangles that this moves have the goal as a corner
+        let goal = self.corners[h.after()];
+        self.strayed[goal] = far;
         self.close_edge(h, &fan, why)?;
         Ok(true)
     }
 
-    /// Whether no triangle around the start of `h` turns over or leaves its plane when that point
-    /// goes to the end
-    fn keeps_shape(&self, h: Side, fan: &[Side], why: Slide) -> bool {
+    /// How far the surface moves when the start of `h` goes to the end. None when a triangle around
+    /// that point turns over or leaves its plane
+    fn way_in_shape(&self, h: Side, fan: &[Side], why: Slide) -> Option<f64> {
         let g = self.pair[h];
         let goal = self.at(h.after());
-        fan.iter().all(|&k| {
+        let mut way: f64 = match why {
+            Slide::InPlane => 0.0,
+            Slide::Speck => self.edge(h).len(),
+        };
+        let is_kept = fan.iter().all(|&k| {
             let here = self.at(k);
             let (b, c) = (self.at(k.after()), self.at(k.before()));
             let (height, normal) = height_and_normal(here, b, c);
             let is_thin = height <= self.speck;
-            if why == Slide::InPlane && !is_thin && normal.dot(goal - here).abs() > self.level {
-                return false;
+            if why == Slide::InPlane && !is_thin {
+                let off = normal.dot(goal - here).abs();
+                way = way.max(off);
+                if off > self.level {
+                    return false;
+                }
             }
             if k.triangle() == h.triangle() || k.triangle() == g.triangle() {
                 return true;
@@ -68,7 +84,8 @@ impl Workshop<'_> {
             }
             let (new_height, new_normal) = height_and_normal(goal, b, c);
             new_height > self.speck && new_normal.dot(normal) > 0.0
-        })
+        });
+        is_kept.then_some(way)
     }
 
     /// Whether the surface does not pinch when the start of `h` goes to the end

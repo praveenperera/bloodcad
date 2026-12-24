@@ -21,6 +21,10 @@ use merge::Slide;
 /// The steps of a look at one side, without those for each triangle around its ends
 const SIDE: usize = 4;
 
+/// The farthest that repairs may move any place of a surface in all, in specks. Each repair moves one by
+/// a speck at most, but a run of short edges could carry a corner on from point to point
+const FARTHEST: f64 = 2.0;
+
 /// A mesh being edited in place. Removed triangles stay in the lists with `gone` set
 ///
 /// A border between two face numbers keeps its corners, so flush faces stay apart
@@ -51,6 +55,11 @@ struct Workshop<'a> {
     stiff: &'a Table<FaceNumber, bool>,
     /// The points whose fan was changed. Those behind the end of the list are new
     loose: Table<PointId, bool>,
+    /// How far repairs have moved the surface at most so far. In a triangle that is the greatest of
+    /// its three corners
+    strayed: Table<PointId, f64>,
+    /// Whether a repair did not happen since it would have moved the surface too far
+    held_back: bool,
 }
 
 /// Goes over the sides of marked triangles in order, while the work there marks more of them
@@ -84,8 +93,11 @@ impl Draft {
     /// The solid without specks, flat slivers and points that lie inside a flat face or along a
     /// straight edge. Only the triangles marked in `fresh`, and what lies around them, can need it
     ///
-    /// Gives nothing back when every surface is thinner than a speck. The surface moves by at most
-    /// `SPECK` at specks and `LEVEL` elsewhere, per removed point
+    /// Gives nothing back when every surface is thinner than a speck. No place of the surface moves
+    /// by more than two specks, however many points go away around it. A repair that would go
+    /// farther does not happen, so an edge shorter than a speck can stay. Only a flat face whose
+    /// triangles lie on top of each other is filled again as a whole, up to four times, and each time
+    /// can move it by another speck to either side
     pub(crate) fn cleaned(
         self,
         fresh: &Table<Triangle, bool>,
@@ -108,6 +120,8 @@ impl Draft {
         } = self;
         let mut w = Workshop {
             loose: Table::filled(points.len(), false),
+            strayed: Table::filled(points.len(), 0.0),
+            held_back: false,
             beside: fresh.clone(),
             points,
             corners,
@@ -147,8 +161,9 @@ impl Draft {
                 Folds::Filled => is_tidy = w.tidy()?,
             }
         }
-        // the repairs would undo this, so a surface where it helped is not at rest
-        if w.open_lines() {
+        // the repairs would undo this, so a surface where it helped is not at rest. The next look
+        // would count anew how far a place has moved
+        if w.open_lines() || w.held_back {
             at_rest = false;
         }
         Ok(w.finish(&faces, at_rest))
@@ -335,6 +350,25 @@ impl Workshop<'_> {
         }
     }
 
+    /// How far the surface has moved at most when a repair moves it by `way` in triangles with these
+    /// corners. None when that is too far
+    fn moved_on(&mut self, corners: impl IntoIterator<Item = Side>, way: f64) -> Option<f64> {
+        let so_far = corners
+            .into_iter()
+            .map(|h| self.strayed[self.corners[h]])
+            .fold(0.0, f64::max);
+        let far = so_far + way;
+        let is_too_far = far > FARTHEST * self.speck;
+        self.held_back |= is_too_far;
+        (!is_too_far).then_some(far)
+    }
+
+    /// Adds a point where repairs have moved the surface this far at most
+    fn add_point(&mut self, at: V3, strayed: f64) -> PointId {
+        self.strayed.push(strayed);
+        self.points.push(at)
+    }
+
     #[inline]
     fn at(&self, h: Side) -> V3 {
         self.points[self.corners[h]]
@@ -459,11 +493,10 @@ impl Workshop<'_> {
         let g = self.pair[h];
         let [a, b, c] = [h, h.after(), h.before()].map(|k| self.at(k));
         let d = self.at(g.before());
-        let face = self.face[g.triangle()];
         let (height, normal) = height_and_normal(b, a, d);
         // two slivers side by side have no direction to keep, only a shorter edge to gain
         if height <= self.speck {
-            return (d - c).len() < 0.9 * (b - a).len() && self.swap_edge(h, [face, face]);
+            return (d - c).len() < 0.9 * (b - a).len() && self.swap_sliver(h);
         }
         if self.bends(g.triangle(), c) {
             return false;
@@ -484,8 +517,24 @@ impl Workshop<'_> {
         if one.0 <= self.speck && two.0 <= self.speck && (b - a).len() < 0.9 * (d - c).len() {
             return false;
         }
-        // the sliver covers next to nothing, so its place goes to the neighbor
-        self.swap_edge(h, [face, face])
+        self.swap_sliver(h)
+    }
+
+    /// Swaps the long side of a sliver. It covers next to nothing, so its place goes to the neighbor
+    fn swap_sliver(&mut self, h: Side) -> bool {
+        let g = self.pair[h];
+        let base = self.edge(h);
+        let height = base.cross(self.edge(h.after())).len() / base.len();
+        let Some(far) = self.moved_on([h, h.after(), h.before(), g.before()], height) else {
+            return false;
+        };
+        let (tip, face) = (self.corners[h.before()], self.face[g.triangle()]);
+        let is_done = self.swap_edge(h, [face, face]);
+        if is_done {
+            // both new triangles have this corner
+            self.strayed[tip] = far;
+        }
+        is_done
     }
 
     /// Swaps the edge between two triangles that lie on each other, if that takes away overlap

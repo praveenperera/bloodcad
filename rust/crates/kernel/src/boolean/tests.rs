@@ -6,13 +6,16 @@ use crate::bounds::Bounds;
 use crate::error::ShapeErrorKind;
 use crate::facet::DEEP;
 use crate::ids::{Id, Table, Triangle};
+use crate::path::Loop;
 use crate::primitive::{RingOptions, RoundOptions, cylinder, sphere};
+use crate::profile::Profile;
 use crate::solid::{Draft, Solid};
+use crate::sweep::extrude;
 use crate::tangle::MILD;
 use crate::test_support::{Beside, both_of, cube, flat_box, stood};
-use crate::tolerance::SPECK;
+use crate::tolerance::{SPECK, Tolerance};
 use crate::trig::sin_cos;
-use crate::vector::{ORIGIN, V3, v3};
+use crate::vector::{ORIGIN, V3, v2, v3};
 
 fn marked(p: &Solid, q: &Solid, op: Operation) -> Settled {
     let task = Task {
@@ -419,5 +422,40 @@ fn a_ridge_beside_a_wall_by_a_tiny_number_is_cut_as_if_it_was_on_it() {
                 }
             }
         }
+    }
+}
+
+/// Each corner of these arcs is closer than a speck to the next, or hardly off its line. Cleaning
+/// once carried corners on from one to the next, as far as the arc went
+#[test]
+fn a_run_of_short_edges_stays_where_it_is_however_many_there_are() {
+    let runs = [
+        (60, 1.8e-5),
+        (300, 1.8e-5),
+        (1_000, 1.8e-5),
+        (3_000, 2.2e-5),
+    ];
+    for (count, edge) in runs {
+        let mut outline = vec![v2(0.0, 0.0)];
+        outline.extend((0..count).map(|i| {
+            let (sin, cos) = sin_cos(edge * f64::from(i));
+            v2(cos, sin)
+        }));
+        let profile = Profile::new(Loop::polygon(&outline).unwrap()).unwrap();
+        let wedge = extrude(&profile, 2.0, Tolerance::STANDARD).unwrap();
+        let tip = stood(0.01, 0.01, 1.5, v3(-0.005, -0.005, 1.5));
+        let cut = wedge.cut(&tip).unwrap();
+        let lost = outline[1..].iter().map(|p| {
+            let gaps = [0.0, 1.0, 2.0].map(|z| cut.distance_to(v3(p.x, p.y, z)));
+            gaps.into_iter().fold(0.0, f64::max)
+        });
+        let deepest = lost.fold(0.0, f64::max);
+        assert!(deepest < 2.0 * SPECK, "{count} corners: {deepest}");
+        let off = (cut.volume() - wedge.volume()).abs();
+        // the tip that is cut off, and a film all around
+        assert!(
+            off < 5e-6 + 2.0 * SPECK * wedge.area(),
+            "{count} corners: {off}"
+        );
     }
 }

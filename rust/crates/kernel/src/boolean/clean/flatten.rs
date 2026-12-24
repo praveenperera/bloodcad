@@ -245,6 +245,7 @@ impl Workshop<'_> {
         let filling = self.filling(&pieces, normal)?;
         if filling.has_turned && filling.area >= old_area * (1.0 - 1e-9) {
             self.points.truncate(point_count);
+            self.strayed.truncate(point_count);
             return Ok(false);
         }
 
@@ -309,9 +310,9 @@ impl Workshop<'_> {
             let mut points = vec![start];
             while let Some(notch) = notches.next_if(|n| n.side == i) {
                 let id = *vertex[notch.spot].get_or_insert_with(|| {
-                    let from = self.points[self.corners[h]];
-                    let way = self.points[self.corners[h.after()]] - from;
-                    self.points.push(from + way * notch.along)
+                    let far = [h, h.after()].map(|k| self.strayed[self.corners[k]]);
+                    let at = self.at(h) + self.edge(h) * notch.along;
+                    self.add_point(at, far[0].max(far[1]))
                 });
                 points.push(id);
             }
@@ -436,7 +437,7 @@ impl Workshop<'_> {
             }
             let mut id = pieces[o.piece].vertex;
             if !used.insert(id) {
-                id = self.points.push(self.points[id]);
+                id = self.add_point(self.points[id], self.strayed[id]);
             }
             let fan = self.fan(h);
             for &k in &fan {
