@@ -31,13 +31,13 @@ pub(crate) struct Meeting {
 /// Its ends lie on the curve itself and not on the stored end points, which may be up to `MEET`
 /// away. So half of the way along `t` is never more than half of the length left to search
 #[derive(Clone, Copy)]
-struct Bow {
-    t0: f64,
-    t1: f64,
-    p0: V2,
-    p1: V2,
-    h0: V2,
-    h1: V2,
+pub(super) struct Bow {
+    pub(super) t0: f64,
+    pub(super) t1: f64,
+    pub(super) p0: V2,
+    pub(super) p1: V2,
+    pub(super) h0: V2,
+    pub(super) h1: V2,
 }
 
 impl Bow {
@@ -89,7 +89,7 @@ impl Bow {
         0f64.max(slope(self.h0)).max(slope(self.h1)) * n / 2.0
     }
 
-    fn halves(self, c: Curve) -> [Self; 2] {
+    pub(super) fn halves(self, c: Curve) -> [Self; 2] {
         let mid = self.middle();
         let p = c.raw(mid);
         let h = c.heading(mid);
@@ -142,7 +142,7 @@ impl Bow {
 
 impl Curve {
     /// Cuts a curve into pieces that bend gently and never back
-    fn bows(self, t0: f64, t1: f64) -> Vec<Bow> {
+    pub(super) fn bows(self, t0: f64, t1: f64) -> Vec<Bow> {
         if self.is_line() {
             return vec![Bow::of(self, t0, t1)];
         }

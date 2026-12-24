@@ -4,9 +4,12 @@ use std::fmt;
 
 use bloodcad_units::{Length, Quantity};
 
+use crate::bounds::Bounds3;
 use crate::design::Design;
-use crate::fault::{Fault, FaultCode, Result};
+use crate::fault::{Fault, FaultCode};
+use crate::name::Name;
 use crate::part::{Part, bounds_of};
+use crate::piece::{Assembly, Piece};
 use crate::place::Move;
 use crate::point::Point3;
 use crate::report::{Answer, Limits, Note, Report, Subject, Verdict};
@@ -34,6 +37,11 @@ impl Exceptions {
 #[derive(Clone, Debug)]
 pub struct Verified {
     design: Design,
+    #[expect(
+        dead_code,
+        reason = "the files that hold the pieces are not ported yet"
+    )]
+    pub(crate) assembly: Assembly,
     report: Report,
 }
 
@@ -85,7 +93,8 @@ impl Design {
     ///
     /// Gives a design that can be exported when all answers hold, or are among the exceptions
     pub fn verify(self, exceptions: &Exceptions) -> std::result::Result<Verified, Box<Refused>> {
-        let report = self.report(exceptions);
+        let assembly = self.assembly();
+        let report = self.report(&assembly, exceptions);
         if report.open().next().is_some() {
             Err(Box::new(Refused {
                 design: self,
@@ -94,28 +103,26 @@ impl Design {
         } else {
             Ok(Verified {
                 design: self,
+                assembly,
                 report,
             })
         }
     }
 
-    fn report(&self, exceptions: &Exceptions) -> Report {
-        let mut answers: Vec<Answer> = Vec::new();
-        for part in &self.parts {
-            answers.push(sound(part));
-            answers.push(
-                self.on_the_bed(part)
-                    .unwrap_or_else(|fault| unknown(Subject::Bed, part, fault.to_string())),
-            );
+    fn report(&self, assembly: &Assembly, exceptions: &Exceptions) -> Report {
+        let mut answers: Vec<Answer> = assembly.answers.clone();
+        for piece in &assembly.pieces {
+            answers.push(sound(piece));
+            answers.push(self.on_the_bed(piece));
             let text = "the checks of walls, contact, overhangs and gaps do not exist in the Rust engine yet";
-            answers.push(unknown(Subject::Printing, part, text.into()));
+            answers.push(unknown(Subject::Printing, &piece.name, text.into()));
         }
         for fit in &self.fits {
             let parts = fit.parts().map(Clone::clone).to_vec();
             let text = "the check of a fit does not exist in the Rust engine yet";
             answers.push(Answer {
                 parts,
-                ..answer(Subject::Fit, Verdict::NotSupported, text.into())
+                ..Answer::new(Subject::Fit, Verdict::NotSupported, text.into())
             });
         }
         for r in &self.requirements {
@@ -155,61 +162,42 @@ impl Design {
     }
 
     /// Whether the part has room on the bed, as it is or after a quarter turn
-    fn on_the_bed(&self, part: &Part) -> Result<Answer> {
-        let size = bounds_of(&part.bodies(), part.options().print)?.size();
+    fn on_the_bed(&self, piece: &Piece) -> Answer {
+        let size = Bounds3(piece.lying.bounds()).size();
         let bed = self.printer.bed();
         let fits = |x: Length, y: Length| x <= bed.width && y <= bed.depth;
         let has_room = size.z <= bed.height && (fits(size.x, size.y) || fits(size.y, size.x));
-        let is_split = !part.seams().is_empty();
-        let (verdict, text) = match (has_room, is_split) {
-            (_, true) => (
-                Verdict::NotSupported,
-                "the pieces of a split part do not exist in the Rust engine yet".into(),
-            ),
-            (true, false) => (Verdict::Holds, format!("it takes {size} of the bed")),
-            (false, false) => (
+        let (verdict, text) = if has_room {
+            (Verdict::Holds, format!("it takes {size} of the bed"))
+        } else {
+            let room = Point3::new(bed.width, bed.depth, bed.height);
+            (
                 Verdict::Fails,
-                format!(
-                    "it takes {size}, and the bed has ({}, {}, {})",
-                    bed.width, bed.depth, bed.height
-                ),
-            ),
+                format!("it takes {size}, and the bed has {room}"),
+            )
         };
-        Ok(Answer {
-            parts: vec![part.name().clone()],
-            ..answer(Subject::Bed, verdict, text)
-        })
+        Answer {
+            parts: vec![piece.name.clone()],
+            ..Answer::new(Subject::Bed, verdict, text)
+        }
     }
 }
 
-fn answer(subject: Subject, verdict: Verdict, text: String) -> Answer {
+fn unknown(subject: Subject, part: &Name, text: String) -> Answer {
     Answer {
-        subject,
-        parts: Vec::new(),
-        verdict,
-        measured: None,
-        limits: None,
-        place: None,
-        text,
-        assumptions: Vec::new(),
-    }
-}
-
-fn unknown(subject: Subject, part: &Part, text: String) -> Answer {
-    Answer {
-        parts: vec![part.name().clone()],
-        ..answer(subject, Verdict::NotSupported, text)
+        parts: vec![part.clone()],
+        ..Answer::new(subject, Verdict::NotSupported, text)
     }
 }
 
 /// A solid is closed and sound by its type
-fn sound(part: &Part) -> Answer {
+fn sound(piece: &Piece) -> Answer {
     let text = "every step that made it proved its surface closed".into();
     let assumptions = vec!["the numbers of a file are rounded, which this does not cover".into()];
     Answer {
-        parts: vec![part.name().clone()],
+        parts: vec![piece.name.clone()],
         assumptions,
-        ..answer(Subject::Sound, Verdict::Holds, text)
+        ..Answer::new(Subject::Sound, Verdict::Holds, text)
     }
 }
 
@@ -278,7 +266,8 @@ fn meets(part: &Part, r: &Requirement) -> Answer {
         }
         Rule::FitsIn(room) => {
             let made = bounds_of(&bodies, Move::NONE).map(|b| fits_in(part, b.size(), room));
-            return made.unwrap_or_else(|fault| unknown(Subject::Size, part, fault.to_string()));
+            return made
+                .unwrap_or_else(|fault| unknown(Subject::Size, part.name(), fault.to_string()));
         }
     };
     let text = format!("it has {measured}");
@@ -287,7 +276,7 @@ fn meets(part: &Part, r: &Requirement) -> Answer {
         measured: Some(measured),
         limits: Some(limits),
         assumptions,
-        ..answer(subject, verdict, text)
+        ..Answer::new(subject, verdict, text)
     }
 }
 
@@ -314,6 +303,6 @@ fn fits_in(part: &Part, size: Point3, room: Point3) -> Answer {
         parts: vec![part.name().clone()],
         measured: Some(worst.1.into()),
         limits: Some(Limits::AtMost(worst.2.into())),
-        ..answer(Subject::Size, verdict, text)
+        ..Answer::new(Subject::Size, verdict, text)
     }
 }

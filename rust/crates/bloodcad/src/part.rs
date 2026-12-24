@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use bloodcad_kernel as kernel;
 use bloodcad_units::{Area, Length, Typed};
 
 use crate::bounds::Bounds3;
@@ -28,6 +29,14 @@ impl Body {
             solid: solid.clone(),
             filament: Some(filament.clone()),
         })
+    }
+
+    /// The same body in another shape, such as after a move
+    pub(crate) fn with_solid(&self, solid: kernel::Solid) -> Self {
+        Self {
+            solid: Solid(Arc::new(solid)),
+            ..self.clone()
+        }
     }
 
     /// Its name
@@ -346,6 +355,10 @@ impl Part {
             Make::Bodies(_) => &[],
             Make::Split { seams, .. } => seams,
         }
+    }
+
+    pub(crate) fn make(&self) -> &Make {
+        &self.0.make
     }
 
     pub(crate) fn options(&self) -> &PartOptions {

@@ -1,13 +1,13 @@
 //! Ready-made outlines beyond the plain ones, and loops from finished curves
 
 use super::pen::{EllipseOptions, toward};
-use super::{Loop, Path, few_enough, radians};
+use super::{Loop, Path, circle_arc, few_enough, in_reach, radians};
 use crate::curve::{Curve, MEET};
 use crate::error::{
     ShapeError,
-    ShapeErrorKind::{Apart, BadAngle, Degenerate, Nothing, OutOfReach, TooFine},
+    ShapeErrorKind::{Apart, BadAngle, Degenerate, Nothing, OutOfReach, StraightArc, TooFine},
 };
-use crate::tolerance::{JOIN, REACH};
+use crate::tolerance::{JOIN, MOST_POINTS, REACH, Tolerance};
 use crate::vector::{V2, v2};
 
 impl Loop {
@@ -136,6 +136,18 @@ impl Loop {
                 }
             })
             .expect("a loop has a curve")
+    }
+
+    /// Points along the loop that keep straight lines between them within the tolerance
+    ///
+    /// They run counterclockwise, and the last one is not a copy of the first
+    pub fn points(&self, tolerance: Tolerance) -> Result<Vec<V2>, ShapeError> {
+        let facets: Vec<usize> = self.curves().iter().map(|c| c.facets(tolerance)).collect();
+        // each count is at most one more than the limit, so the sum cannot overflow
+        if facets.iter().sum::<usize>() > MOST_POINTS {
+            return Err(TooFine.into());
+        }
+        Ok(self.sample(&facets))
     }
 
     /// A loop out of finished curves, each starting where the last one ends
@@ -286,6 +298,24 @@ impl Curve {
             start: radians(from),
             sweep: radians(turn),
         })
+    }
+
+    /// Circular arc from one point through another to a third
+    pub fn arc_through(from: V2, middle: V2, to: V2) -> Result<Self, ShapeError> {
+        let (from, middle, to) = (in_reach(from)?, in_reach(middle)?, in_reach(to)?);
+        let a = middle - from;
+        let b = to - from;
+        if a.len() <= JOIN || b.len() <= JOIN || (to - middle).len() <= JOIN {
+            return Err(Degenerate.in_sketch(to));
+        }
+        let d = 2.0 * a.cross(b);
+        if d.abs() <= 1e-9 * a.len() * b.len() {
+            return Err(StraightArc.in_sketch(middle));
+        }
+        let aa = a.dot(a);
+        let bb = b.dot(b);
+        let center = from + v2((b.y * aa - a.y * bb) / d, (a.x * bb - b.x * aa) / d);
+        Ok(circle_arc(from, to, center, d < 0.0))
     }
 
     /// A full circle as one curve

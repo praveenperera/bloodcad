@@ -34,6 +34,11 @@ mod json;
 mod name;
 mod part;
 mod path;
+#[expect(
+    dead_code,
+    reason = "the files and most checks that read a piece are not ported yet"
+)]
+mod piece;
 mod place;
 mod point;
 mod print;
