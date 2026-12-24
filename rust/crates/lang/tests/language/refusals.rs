@@ -693,6 +693,48 @@ fn the_ends_of_a_range_are_sizes_that_a_caller_can_write() {
 }
 
 #[test]
+fn the_end_of_a_range_is_the_same_size_in_every_unit() {
+    let of = |high: &str, given: &str| {
+        let lines = format!("/// It\ninput it: Length = 5mm in 1mm..={high}");
+        let source = Source::new("example.bcad", around(&lines));
+        let outcome = run_with(&source, &[&format!("it={given}")]);
+        let codes = errors(&outcome).into_iter();
+        codes
+            .map(|error| error.code_text().to_string())
+            .collect::<Vec<_>>()
+    };
+    for (one, other) in [
+        ("1.005m", "1005mm"),
+        ("3in", "76.2mm"),
+        ("12in", "1ft"),
+        ("3ft", "0.9144m"),
+    ] {
+        assert_eq!(of(one, other), [""; 0], "{other} up to {one}");
+        assert_eq!(of(other, one), [""; 0], "{one} up to {other}");
+    }
+    // one digit further is outside
+    assert_eq!(of("3in", "76.20000000000002mm"), ["size_out_of_range"]);
+}
+
+#[test]
+fn a_size_of_minus_zero_is_the_size_zero() {
+    let source = Source::new(
+        "example.bcad",
+        around("/// It\ninput it: Length = 5mm in -5mm..=5mm"),
+    );
+    let digest = |given: &str| {
+        let outcome = run_with(&source, &[&format!("it={given}")]);
+        assert_eq!(errors(&outcome).len(), 0, "{given}");
+        outcome.design.expect("a design").digest().to_string()
+    };
+    let zero = digest("0mm");
+    for given in ["-0mm", "-0.0in", "-0", "0", "-1e-400mm"] {
+        assert_eq!(digest(given), zero, "{given}");
+    }
+    assert_ne!(digest("1mm"), zero);
+}
+
+#[test]
 fn a_text_from_a_text_counts_as_text() {
     let limits = Limits {
         letters: 1000,

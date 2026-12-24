@@ -3,9 +3,9 @@
 use std::cmp::Ordering;
 
 use bloodcad_units::{
-    Angle, Area, Clearance, Density, Dimension, Force, Length, Mass, Mismatch, NumberError,
-    ParseError, Positive, Pressure, Quantity, QuantityError, TooManyPowers, Torque, Typed, UNITS,
-    Unit, Volume, scan_number,
+    Angle, Area, Clearance, Density, Dimension, Force, Length, Mass, Mismatch, ParseError,
+    Positive, Pressure, Quantity, QuantityError, TooManyPowers, Torque, Typed, UNITS, Unit, Volume,
+    scan_number,
 };
 
 #[test]
@@ -228,9 +228,13 @@ fn texts_become_quantities_or_say_why_not() {
         ("7_0x", 3),
     ];
     for (text, len) in lengths {
-        assert_eq!(scan_number(text).map(|n| n.len), Ok(len), "{text}");
+        assert_eq!(
+            scan_number(text).map(|n| n.text().len()),
+            Some(len),
+            "{text}"
+        );
     }
-    assert_eq!(scan_number("1e400 "), Err(NumberError::TooLarge(5)));
+    assert_eq!(scan_number("1e400 ").and_then(|n| n.number()), None);
 }
 
 #[test]
@@ -242,8 +246,9 @@ fn printing_gives_a_literal_that_reads_back() {
         ),
         (Mass::grams(12.4).into(), "12.4g"),
         (Mass::kg(2.0).into(), "2kg"),
-        // it has no finite count of kilograms
-        (Quantity::new(1e306, Dimension::MASS), "1e306 t"),
+        // no `f64` holds that count of kilograms, and the text does
+        (Quantity::new(1e306, Dimension::MASS), "1e309kg"),
+        (Quantity::new(1.5e300, Dimension::DENSITY), "1.5e309g/cm3"),
         (Density::grams_per_cm3(1.24).into(), "1.24g/cm3"),
         (Angle::degrees(-0.5).into(), "-0.5deg"),
         (Quantity::number(3.0), "3"),
@@ -273,21 +278,14 @@ fn printing_gives_a_literal_that_reads_back() {
             .wrapping_mul(0x5851_f42d_4c95_7f2d)
             .wrapping_add(0x1405_7b7e_f767_814f);
         let value = f64::from_bits(state ^ (state >> 29));
-        if !value.is_finite() || !(1e-250..1e250).contains(&value.abs()) {
+        if !value.is_finite() {
             continue;
         }
         for unit in UNITS {
             let quantity = Quantity::new(value, unit.dimension);
             let back = Quantity::parse(&quantity.to_string()).unwrap();
             assert_eq!(back.dimension, unit.dimension);
-            // a scale of its own skips some values, and what comes back in their place stays the same
-            let scaled = [Dimension::MASS, Dimension::DENSITY].contains(&unit.dimension);
-            let off = (back.value - value).abs();
-            assert!(
-                off == 0.0 || scaled && off <= value.abs() * f64::EPSILON,
-                "{quantity}"
-            );
-            assert_eq!(Quantity::parse(&back.to_string()), Ok(back), "{quantity}");
+            assert_eq!(back.value.to_bits(), value.to_bits(), "{quantity}");
             read_back += 1;
         }
     }

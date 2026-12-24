@@ -1385,12 +1385,10 @@ impl<'a> Parser<'a> {
     fn primary(&mut self) -> Read<Expr> {
         let token = self.token();
         let kind = match token.kind {
-            Kind::Real(count, unit) => {
+            Kind::Real(quantity) => {
                 self.bump();
                 self.loose_unit(token)?;
-                ExprKind::Real(
-                    unit.map_or(Quantity::number(count), |unit| Quantity::of(count, unit)),
-                )
+                ExprKind::Real(quantity)
             }
             Kind::Whole(count) => {
                 self.bump();
