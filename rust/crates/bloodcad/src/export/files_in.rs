@@ -10,6 +10,10 @@ use crate::fault::{Fault, FaultCode, Result};
 use crate::print::{Listed, Reading, State, read_limited};
 
 /// What a folder holds of a design
+///
+/// The report in the folder and the hidden list of an export are all that this goes by. A copy of a
+/// folder that lacks the list has the report alone, and then every file that differs from it counts
+/// as changed
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FilesIn {
     /// No files at all, or no such folder
@@ -19,14 +23,21 @@ pub enum FilesIn {
     /// Files of another design or of another state of this one are there, or some are gone. An
     /// export writes them anew, unless one of them was changed by hand
     Stale {
-        /// Those files, and never none. When the report is the one of another design, these are all
-        /// that it names, also ones that would be the same in both
+        /// Those files, and never none
+        ///
+        /// When the report is the one of another design, these are all that it names and nobody
+        /// changed. That does not prove that each of them is old: some can be the same in both
+        /// designs, or new already where an export was cut off
         files: Vec<PathBuf>,
-        /// Files that somebody changed since an export wrote them, which no export replaces
+        /// Files that somebody changed since an export wrote them, which no export replaces. Without
+        /// the hidden list these can be files of another export too
         changed: Vec<PathBuf>,
     },
     /// Somebody changed files since an export wrote them, and all others are of this design. No
     /// export replaces a changed file
+    ///
+    /// In a copy of a folder without the hidden list this does not prove that somebody changed them:
+    /// they can be from another export
     Changed {
         /// Those files, and never none
         files: Vec<PathBuf>,
