@@ -3,8 +3,8 @@
 use bloodcad_kernel::ShapeErrorKind::Mismatch;
 use bloodcad_kernel::trig::sin_cos_degrees;
 use bloodcad_kernel::{
-    Axis, Direction, EdgeCurve, Surface, SurfaceSpline, SweptSpline, TrimmedFace, TrimmedSurface,
-    V3, v3,
+    Axis, Direction, EdgeCurve, REACH, Surface, SurfaceSpline, SweptSpline, TrimmedFace,
+    TrimmedSurface, V3, v3,
 };
 
 use super::book::{Id, Record};
@@ -98,7 +98,8 @@ impl Drawing<'_> {
                 let radius = r.real(2)? * self.units.scale;
                 let degrees = r.real(3)? * self.units.angle;
                 let is_cone = degrees.abs() > LEAST_DEGREES && degrees.abs() < 90.0;
-                if radius < 0.0 || !is_cone {
+                // it may start at its tip, where a cylinder needs a size
+                if !(0.0..=REACH).contains(&radius) || !is_cone {
                     return Err(r.fault(BadNumber));
                 }
                 let (sin, cos) = sin_cos_degrees(degrees);
