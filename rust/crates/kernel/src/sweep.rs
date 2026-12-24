@@ -1,6 +1,7 @@
 //! Solids from outlines: prisms, lofts and bodies of revolution
 
 mod along;
+mod bent;
 mod error;
 mod frames;
 mod guides;
