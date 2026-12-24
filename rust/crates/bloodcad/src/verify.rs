@@ -14,7 +14,7 @@ use crate::piece::{PieceSet, PrintedPiece};
 use crate::place::Move;
 use crate::plates::{Order, Plates};
 use crate::point::Point3;
-use crate::report::{Answer, Limits, Note, Report, Subject, Verdict};
+use crate::report::{Answer, Limits, Note, Report, Subject, Verdict, in_order};
 use crate::require::{Requirement, Rule};
 
 /// The answers that a caller goes on without, by their names as [`Answer::id`] gives them. The
@@ -207,7 +207,7 @@ impl Design {
             notes.push(Note { part: None, text });
         }
         Report {
-            answers,
+            answers: in_order(answers),
             exceptions: exceptions.ids().to_vec(),
             notes,
             digest: self.digest(),
