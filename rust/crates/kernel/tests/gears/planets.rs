@@ -162,7 +162,7 @@ fn a_loaded_planetary_train_reports_contact_stress_and_warnings() {
     assert_near(planet, 1.0 - 6.0 * 0.116_977_778_440_511, 1e-9);
     let shifted = PlanetaryGearOptions {
         ring_shift: 1.0,
-        ring_wall: Some(9.0),
+        ring_wall: Some(RingWall::FromPitch(9.0)),
         torque: Some(20.0),
         ..PlanetaryGearOptions::new(
             PlanetarySpec {

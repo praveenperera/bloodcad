@@ -352,8 +352,8 @@ fn racks_that_cannot_exist_are_refused() {
 #[test]
 fn bevel_gears_that_cannot_exist_are_refused() {
     use GearError::{
-        BadBore, BadFace, BadModule, BadShaftAngle, BadShift, BadThickness, BoreTooLarge,
-        PointedTooth, TooFewTeeth,
+        BadBore, BadFace, BadModule, BadShaftAngle, BadShift, BadThickness, PointedTooth,
+        TooFewTeeth,
     };
     let bevel = BevelSpec::new(12, 20, 2.0, 6.0);
     let face = |face| BevelSpec { face, ..bevel };
@@ -399,13 +399,6 @@ fn bevel_gears_that_cannot_exist_are_refused() {
         ),
         (
             BevelSpec {
-                bore: Some(16.0),
-                ..bevel
-            },
-            BoreTooLarge,
-        ),
-        (
-            BevelSpec {
                 mate_bore: Some(0.0),
                 ..bevel
             },
@@ -426,15 +419,11 @@ fn bevel_gears_that_cannot_exist_are_refused() {
 
 #[test]
 fn worms_that_cannot_exist_are_refused() {
-    use GearError::{BadWorm, BoreTooLarge, PointedTooth, TooFewTeeth};
+    use GearError::{BadWorm, PointedTooth, TooFewTeeth};
     let plain = WormSpec {
         worm_length: 12.0,
         tolerance: Tolerance::new(0.05, 20.0).unwrap(),
         ..worm()
-    };
-    let bored = |bore| WormSpec {
-        worm_bore: Some(bore),
-        ..plain
     };
     let made = |spec| worm_drive(spec).and_then(|w| w.worm_halves());
     let halves = made(plain).unwrap();
@@ -471,9 +460,6 @@ fn worms_that_cannot_exist_are_refused() {
             },
             BadWorm,
         ),
-        (bored(11.0), BoreTooLarge),
-        // a round hole of this size leaves a wall, but not with a roof that prints
-        (bored(9.8), BoreTooLarge),
         (
             WormSpec {
                 pressure_angle: 40.0,
@@ -495,4 +481,40 @@ fn a_drive_comes_as_two_named_parts() {
     assert_eq!(names, ["lift", "lift-first", "lift-second"]);
     let rack = tree.find("lift-second").unwrap();
     assert_eq!(rack.placement().point(ORIGIN), d.place.point(ORIGIN));
+}
+
+/// The widest bore that a refusal tells, which has to fit but for a hair
+fn widest<T>(bore: f64, make: impl Fn(f64) -> Result<T, GearError>) -> f64 {
+    let Err(GearError::BoreTooLarge { most }) = make(bore) else {
+        panic!("a bore of {bore} mm fits")
+    };
+    assert!(make(most - 0.05).is_ok());
+    assert!(matches!(
+        make(most + 0.001),
+        Err(GearError::BoreTooLarge { .. })
+    ));
+    most
+}
+
+#[test]
+fn a_bore_that_is_too_wide_is_refused_with_the_one_that_fits() {
+    let bevel = |bore| {
+        bevel_gears(BevelSpec {
+            bore: Some(bore),
+            ..BevelSpec::new(12, 20, 2.0, 6.0)
+        })
+    };
+    let most = widest(16.0, bevel);
+    assert_near(bevel(2.0).unwrap().widest_bores[0], most, 1e-12);
+    let worm = |bore| WormSpec {
+        worm_bore: Some(bore),
+        worm_length: 12.0,
+        tolerance: Tolerance::new(0.05, 20.0).unwrap(),
+        ..worm()
+    };
+    let root = worm(1.0).worm_diameter - 2.5 * worm(1.0).module;
+    assert_near(widest(11.0, |b| worm_drive(worm(b))), root, 1e-12);
+    // a round hole may be wider than one with a roof that prints
+    let halves = |b| worm_drive(worm(b)).and_then(|w| w.worm_halves());
+    assert!(widest(9.8, halves) < 9.8);
 }

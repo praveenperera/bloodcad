@@ -3,8 +3,8 @@
 use std::f64::consts::PI;
 
 use super::{
-    GivesWay, PlanetaryGear, PlanetaryGearOptions, PlanetarySpec, TrainTeeth, planetary_gear,
-    planetary_layout,
+    GivesWay, PlanetaryGear, PlanetaryGearOptions, PlanetarySpec, RingWall, TrainTeeth,
+    planetary_gear, planetary_layout,
 };
 use crate::assembly::{Assembly, AssemblyError};
 use crate::gear::ring_fit::SLIP;
@@ -33,8 +33,8 @@ pub struct PlanetarySetSpec {
     /// What changes where the tips of the ring would press on the feet of the planets. Choose
     /// [`GivesWay::InnerFeet`] to keep the heights of all teeth as they are given
     pub gives_way: GivesWay,
-    /// The material outside the pitch circle of the ring in mm, or two modules
-    pub ring_wall: Option<f64>,
+    /// The material of the ring, or two modules outside its pitch circle
+    pub ring_wall: Option<RingWall>,
     /// The diameter of the hole in the sun
     pub sun_bore: Option<f64>,
     /// The diameter of the hole in each planet

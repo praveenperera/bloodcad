@@ -5,7 +5,7 @@ use std::f64::consts::PI;
 use bloodcad_kernel::trig::{acos, cos, tan};
 use bloodcad_kernel::{
     Affine, ExternalGearOptions, Gear, GearError, GearGeometry, GearHand, GearKind, GearMesh,
-    GearSpec, InternalGearOptions, OverhangAngle, Solid, Teeth, Tolerance, ToothPlane,
+    GearSpec, InternalGearOptions, OverhangAngle, RingWall, Solid, Teeth, Tolerance, ToothPlane,
     external_gear, internal_gear, mesh_gears,
 };
 

@@ -497,7 +497,7 @@ pub(in super::super) fn judge_train(seed: u64) -> MechanismVerdict {
     };
     let mut v = MechanismVerdict::default();
     let m = asked.train.module;
-    let ring = t.ring.geometry.pitch_radius() + asked.ring_wall.unwrap_or(2.0 * m);
+    let ring = t.ring.geometry.pitch_radius() + 2.0 * m;
     let half = |bore: Option<f64>| bore.map(|b| b / 2.0);
     let walls = [half(asked.sun_bore), half(asked.planet_bore), Some(ring)];
     judge_teeth(&mut v, &t, walls);
@@ -513,7 +513,7 @@ pub(in super::super) fn judge_set(seed: u64) -> MechanismVerdict {
     };
     let mut v = MechanismVerdict::default();
     let m = asked.train.module;
-    let ring = s.train.ring.geometry.pitch_radius() + asked.ring_wall.unwrap_or(2.0 * m);
+    let ring = s.train.ring.geometry.pitch_radius() + 2.0 * m;
     judge_teeth(&mut v, &s.train, [None, None, Some(ring)]);
     judge_planets(&mut v, &s.train, asked.gap);
     v

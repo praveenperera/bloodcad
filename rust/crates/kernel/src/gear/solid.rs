@@ -47,7 +47,9 @@ pub fn external_gear(
         .map(|d| positive(d, GearError::BadBore).map(|d| d / 2.0))
         .transpose()?;
     if bore.is_some_and(|radius| radius >= geometry.root) {
-        return Err(GearError::BoreTooLarge);
+        return Err(GearError::BoreTooLarge {
+            most: 2.0 * geometry.root,
+        });
     }
     Ok(Gear {
         solid: geometry.wound(thickness, bore, options.tolerance)?,
@@ -69,7 +71,9 @@ pub fn internal_gear(
     )?;
     let outside = geometry.pitch + wall;
     if outside <= geometry.root {
-        return Err(GearError::WallTooThin);
+        return Err(GearError::WallTooThin {
+            least: geometry.root - geometry.pitch,
+        });
     }
     Ok(Gear {
         solid: geometry.wound(thickness, Some(outside), options.tolerance)?,

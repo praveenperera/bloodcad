@@ -32,6 +32,15 @@ pub enum GivesWay {
     InnerFeet,
 }
 
+/// How far out the ring of a planetary train goes
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RingWall {
+    /// So many mm outside of the pitch circle
+    FromPitch(f64),
+    /// So many mm behind the spaces between the teeth
+    Rim(f64),
+}
+
 /// A planetary train with its thickness, holes and load
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlanetaryGearOptions {
@@ -50,8 +59,8 @@ pub struct PlanetaryGearOptions {
     pub backlash: f64,
     /// The profile shift of the ring in modules
     pub ring_shift: f64,
-    /// The material of the ring outside the pitch circle, or two modules
-    pub ring_wall: Option<f64>,
+    /// The material of the ring, or two modules outside the pitch circle
+    pub ring_wall: Option<RingWall>,
     /// The diameter of the hole in the sun
     pub sun_bore: Option<f64>,
     /// The diameter of the hole in each planet
@@ -221,6 +230,17 @@ impl TrainTeeth {
         })
     }
 
+    /// The material of the ring outside of its pitch circle
+    fn ring_wall(&self, wall: RingWall) -> Result<f64, GearError> {
+        match wall {
+            RingWall::FromPitch(wall) => Ok(wall),
+            RingWall::Rim(rim) => {
+                let ring = GearGeometry::new(self.ring, GearKind::Internal)?;
+                Ok(ring.root - ring.pitch + positive(rim, GearError::BadWall)?)
+            }
+        }
+    }
+
     /// How close the gears come to each other over a whole turn
     fn gap(&self) -> Result<f64, GearError> {
         let planet = GearGeometry::new(self.planet, GearKind::External)?;
@@ -274,7 +294,7 @@ pub fn planetary_gear(options: PlanetaryGearOptions) -> Result<PlanetaryGear, Ge
         teeth.ring,
         thickness,
         InternalGearOptions {
-            wall: options.ring_wall,
+            wall: options.ring_wall.map(|w| teeth.ring_wall(w)).transpose()?,
             tolerance,
         },
     )?;

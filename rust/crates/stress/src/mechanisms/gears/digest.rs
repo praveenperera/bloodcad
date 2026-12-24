@@ -42,7 +42,13 @@ fn made_text(made: &Result<Gear, GearError>) -> String {
 
 /// The error as the reference prints it
 fn refused(e: GearError) -> String {
-    format!("refused GearError.{e:?}")
+    // the reference does not tell the size that would fit
+    let name = match e {
+        GearError::BoreTooLarge { .. } => "BoreTooLarge".into(),
+        GearError::WallTooThin { .. } => "WallTooThin".into(),
+        e => format!("{e:?}"),
+    };
+    format!("refused GearError.{name}")
 }
 
 pub(in super::super) fn digest_gear(seed: u64) -> String {

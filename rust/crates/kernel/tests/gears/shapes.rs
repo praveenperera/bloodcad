@@ -372,7 +372,13 @@ fn gears_refuse_sizes_that_leave_no_body() {
     for (thickness, bore, wanted) in [
         (0.0, None, GearError::BadThickness),
         (f64::NAN, None, GearError::BadThickness),
-        (5.0, Some(43.0), GearError::BoreTooLarge),
+        (
+            5.0,
+            Some(43.0),
+            GearError::BoreTooLarge {
+                most: 2.0 * external(size).root_radius(),
+            },
+        ),
         (5.0, Some(-1.0), GearError::BadBore),
     ] {
         assert_eq!(made(size, thickness, bore).err(), Some(wanted));
@@ -389,7 +395,12 @@ fn gears_refuse_sizes_that_leave_no_body() {
         };
         internal_gear(size, thickness, options)
     };
-    assert_eq!(ring(5.0, 2.5).err(), Some(GearError::WallTooThin));
+    // the roots of a ring are 1.25 modules from its pitch circle
+    let least = 1.25 * size.module;
+    let Err(GearError::WallTooThin { least: told }) = ring(5.0, 2.5) else {
+        panic!("a thin ring was made")
+    };
+    assert_near(told, least, 1e-9);
     assert_eq!(ring(5.0, 0.0).err(), Some(GearError::BadWall));
     assert_eq!(ring(-5.0, 6.0).err(), Some(GearError::BadThickness));
     assert!(is_sound(&ring(5.0, 2.9).unwrap().solid));

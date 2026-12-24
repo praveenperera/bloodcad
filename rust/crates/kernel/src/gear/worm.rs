@@ -170,7 +170,7 @@ pub fn worm_drive(spec: WormSpec) -> Result<WormDrive, GearError> {
         None => 0.0,
     };
     if hole > 0.0 && hole >= inner - SPECK {
-        return Err(GearError::BoreTooLarge);
+        return Err(GearError::BoreTooLarge { most: 2.0 * inner });
     }
     let long = spec.screw(&thread, pitch, length)?;
     let slab = lathe(&[
@@ -241,7 +241,8 @@ impl WormDrive {
             let wheel = self.wheel.spec();
             let root = self.radius - wheel.module * (1.0 + wheel.clearance);
             if hypot(top, flat) > root - 0.1 {
-                return Err(GearError::BoreTooLarge);
+                let most = 2.0 * ((root - 0.1) / hypot(1.0, JOINT_EIGHTH) - JOINT_FACET);
+                return Err(GearError::BoreTooLarge { most });
             }
             for k in [1.0, -1.0] {
                 let roof = Loop::polygon(&[

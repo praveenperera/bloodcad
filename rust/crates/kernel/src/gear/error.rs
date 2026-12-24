@@ -54,9 +54,15 @@ pub enum GearError {
     /// undercut
     NoFlank,
     /// The bore would cut into the teeth
-    BoreTooLarge,
+    BoreTooLarge {
+        /// The diameter in mm at which it reaches them
+        most: f64,
+    },
     /// The ring would end inside its own tooth spaces
-    WallTooThin,
+    WallTooThin {
+        /// The wall in mm that ends where they do
+        least: f64,
+    },
     /// No pressure angle lets gears with these shifts mesh
     ShiftOutOfRange,
     /// Gears with another module, pressure angle, helix angle or hand do not mesh
@@ -148,8 +154,16 @@ impl fmt::Display for GearError {
                  the cone"
             }
             Self::NoFlank => "nothing is left of the involute",
-            Self::BoreTooLarge => "the bore would cut into the teeth",
-            Self::WallTooThin => "the ring would end inside its own tooth spaces",
+            Self::BoreTooLarge { most } => {
+                return write!(f, "a bore of {most} mm cuts into the teeth");
+            }
+            Self::WallTooThin { least } => {
+                return write!(
+                    f,
+                    "the ring ends inside its own tooth spaces, which are {least} mm deep outside \
+                     of the pitch circle"
+                );
+            }
             Self::ShiftOutOfRange => "no pressure angle lets gears with these shifts mesh",
             Self::Mismatch => {
                 "gears with another module, pressure angle, helix angle or hand do not mesh"

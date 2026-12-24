@@ -86,6 +86,9 @@ pub struct BevelGears {
     /// Where the axes meet, above the first gear and above the second before it goes to its place,
     /// in mm
     pub apex: [f64; 2],
+    /// The diameters in mm at which a hole through the first gear and one through the second would
+    /// reach the teeth
+    pub widest_bores: [f64; 2],
 }
 
 /// Makes two bevel gears that run together
@@ -164,6 +167,7 @@ pub fn bevel_gears(spec: BevelSpec) -> Result<BevelGears, GearError> {
         },
         cone_angles: [first * degrees, second * degrees],
         apex: [low.apex, high.apex],
+        widest_bores: [low.widest_bore, high.widest_bore],
     })
 }
 
@@ -171,6 +175,7 @@ pub fn bevel_gears(spec: BevelSpec) -> Result<BevelGears, GearError> {
 struct OnBed {
     solid: Solid,
     apex: f64,
+    widest_bore: f64,
 }
 
 fn bevel_solid(
@@ -213,7 +218,7 @@ fn bevel_solid(
         lid * tan(g.root)
     };
     if hole > 0.0 && hole >= room - SPECK {
-        return Err(GearError::BoreTooLarge);
+        return Err(GearError::BoreTooLarge { most: 2.0 * room });
     }
     let body = if is_wide {
         let mut corners = vec![v2(hole, 0.0), v2(at[0].x, 0.0)];
@@ -254,5 +259,6 @@ fn bevel_solid(
     Ok(OnBed {
         solid: cone.intersect(&lathe(&body)?)?,
         apex,
+        widest_bore: 2.0 * room,
     })
 }
