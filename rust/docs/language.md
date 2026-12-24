@@ -115,10 +115,13 @@ Types are written at the borders of functions and on inputs. Inside, they follow
 
 - the value before the dot, or the first argument of a function of your own
 - a variable that is named like the parameter: `circle(radius)`
-- a parameter whose type no other parameter of the call has: `drawing.extrude(5mm)`
+- a value that only one parameter of the call could take: `drawing.extrude(5mm)`. An `Option<Length>` takes a length too, a `Number` a whole number,
+  a `Drawing` a `Loop`, and a bare `0` can be any quantity
+- the values of a few calls whose words say the order, as in `cut(plate, hole)`, `distance_to(a, b)` or `rgb(255, 80, 0)`
 
-So two lengths cannot be swapped without a word. The sizes and places of shapes always need theirs, as in `circle(radius: 4mm)`: a bare `4mm` could be
-meant as the diameter. `bloodcad calls circle` shows the names. The three parts of `rgb(255, 80, 0)` go in order. Arguments of type `Option<T>` may be left out, and take a plain `T`. Records and cases are made the same way:
+So two lengths cannot be swapped without a word: in another order, the values give the same call, or an error that says which names to write. The
+sizes and places of shapes always need theirs, as in `circle(radius: 4mm)`: a bare `4mm` could be meant as the diameter. `bloodcad calls circle`
+shows the names. Arguments of type `Option<T>` may be left out, and take a plain `T`. Records and cases are made the same way:
 `Hole(at: (0mm, 0mm), radius: 2mm)`, `.Countersink(radius: 3mm, angle: 90deg)`.
 
 ## Drawings and solids
@@ -141,6 +144,22 @@ also when it has a name that nothing reads or lies in a list or record. The same
 that takes a `Result` and never looks at it, and for a field that no place of the model reads while it reads others beside it. That goes by
 the type: where the field is read from one value, nothing is said about another value of the same type whose field nobody reads. A name that
 begins with `_` says that a failure does not matter.
+
+To count is not to look. `len`, `is_empty`, `is_some` and `is_none` are refused for a list or an `Option` whose values can hold a failure, a fit
+or a requirement. Write `?` behind the steps first, as in `for one in all { one? }`, and count what that gives. In a `match`, a `_` that could take a failure is refused unless an arm before it names that
+failure: `Err(_) => ..` says that it is meant.
+
+What the checker does promise: every name, field and parameter that can hold a failure is read somewhere, by more than a count. What it
+does not see is one element of a list. `all[1]?` looks at `all`, and says nothing of a failed `all[0]`. Write `?` behind each step while the list is
+made, or go through it with `for one in all { one? }`.
+
+The same rules hold for a fit and a requirement, and for a list or a record with one in it: only a design that has it is checked for it. What the
+checker cannot see, such as one element of a list that is left out, ends the run with `lost_requirement`. So the design that `build` returns
+has every fit and requirement that the model made about its parts, each with all that it asks for: a loose limit does not stand for a strict one.
+A design that the model tried and replaced does not count, so what it asked for goes into the new one or is given up. A name with `_` in front
+gives up all fits and requirements in its value, however deep they lie, as a `let`, a parameter, a field or in a pattern. A `_` alone for all other
+cases of a `match` gives up nothing. A fit or a requirement about a part that is not in the design, as in a search over sizes, may stay behind.
+
 A function that returns `Result<T>` may end in a `T` or in a `Result<T>`. `ensure(wall < width / 4, "the walls leave no room")?` refuses sizes
 that do not go together, and `return Err(fault("why"))` ends a function anywhere. A value that may be missing, an
 `Option`, becomes one that can fail with `value.ok_or("why it has to be there")?`, or another value with `value.or(other)`. To go on after a
@@ -300,7 +319,7 @@ fn build() -> Result<Design> {
 ## Changes of a finished part
 
 - `part.drill(at: (0mm, 0mm, 5mm), way: -Z, radius: 2.1mm, head: .Countersink(4.2mm, 90deg))?` drills all the way through from where the drill
-  enters, or as deep as `depth: 6mm`. `.Counterbore(4mm, 3mm)` is the step for a cap screw
+  enters, or as deep as `depth: 6mm`. `.Counterbore(radius: 4mm, depth: 3mm)` is the step for a cap screw
 - `part.pocket(face, drawing, depth: 3mm)?` and `part.boss(face, drawing, height: 6mm)?` put the origin of the drawing into the middle of the face
 - `part.push_faces(faces().facing(-Z), distance: 2mm)?` moves faces, and rounds, chamfers and countersinks beside them follow.
   `part.move_feature(hole, by: (5mm, 0mm, 0mm))?`, `part.resize_feature(hole, radius: 2.5mm)?` and

@@ -46,7 +46,7 @@ let _hills = dbg(hills.bounds().size())";
 
 #[test]
 fn a_feature_moves_and_gets_another_size_or_edge() {
-    let lines = "let drilled = plate.drill(at: (20mm, 0mm, 4mm), way: -Z, radius: 2.2mm, head: .Counterbore(4mm, 2mm))?
+    let lines = "let drilled = plate.drill(at: (20mm, 0mm, 4mm), way: -Z, radius: 2.2mm, head: .Counterbore(radius: 4mm, depth: 2mm))?
 let moved = drilled.move_feature(drilled.find_feature(features().holes())?, by: (-5mm, 0mm, 0mm))?
 let wider = moved.resize_feature(moved.find_feature(features().holes())?, radius: 2.5mm)?
 let hole = wider.find_feature(features().holes())?
