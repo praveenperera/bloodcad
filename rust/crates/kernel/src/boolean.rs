@@ -220,6 +220,15 @@ pub(crate) fn combine_marked(p: &Solid, q: &Solid, task: Task) -> Result<Settled
     best.map(|(made, _)| made).ok_or_else(|| Tangled.into())
 }
 
+impl Solid {
+    /// The surface without specks, slivers and folds
+    pub(crate) fn settled(&self) -> Result<Self, ShapeError> {
+        let all = Table::filled(self.triangle_count(), true);
+        let draft = || Draft::from(self.clone());
+        proven_clean(draft(), draft, &all).map(|made| made.solid)
+    }
+}
+
 impl Settled {
     /// The worst that is wrong with a result of `p` and `q` that this nudge gave
     fn flaw(&self, p: &Solid, q: &Solid, by: Nudge) -> Blemish {

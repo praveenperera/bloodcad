@@ -14,7 +14,7 @@ use crate::vector::{V3, v3};
 pub const MOST_SAMPLES: usize = 134_217_728;
 
 /// The smallest cell in mm. Crossings stay a hundredth of a cell apart, well above `SPECK`
-const LEAST_CELL: f64 = 0.01;
+pub(crate) const LEAST_CELL: f64 = 0.01;
 
 /// How many cells the longest side gets unless someone asks for another number
 const STANDARD_ACROSS: usize = 48;

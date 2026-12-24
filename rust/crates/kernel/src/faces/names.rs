@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::{FaceNumber, root_of};
-use crate::ids::{Id, Table, Triangle, id};
+use crate::ids::{Id, PointId, Table, Triangle, id};
 use crate::solid::Solid;
 use crate::surface::Surface;
 use crate::tolerance::SPECK;
@@ -179,15 +179,15 @@ pub(crate) struct FaceLink {
     pub(crate) to: FaceNumber,
 }
 
-/// The area of the triangles with each number of `of`
+/// The area of the triangles at these places by their numbers in `of`
 pub(crate) fn face_areas(
-    s: &Solid,
+    places: impl IntoIterator<Item = [V3; 3]>,
     of: &Table<Triangle, FaceNumber>,
     count: usize,
 ) -> Table<FaceNumber, f64> {
     let mut out = Table::filled(count, 0.0);
-    for (t, &f) in of.numbered() {
-        out[f] += s.normal(t).len() / 2.0;
+    for ([a, b, c], &f) in places.into_iter().zip(of) {
+        out[f] += (b - a).cross(c - a).len() / 2.0;
     }
     out
 }
@@ -337,7 +337,7 @@ impl Solid {
         if !self.has_part_names() {
             return faces.names.clone();
         }
-        let areas = face_areas(self, &faces.of, self.face_count());
+        let areas = face_areas(self.places(), &faces.of, self.face_count());
         // cleaning moves a rim by a speck at most
         let mut slack = areas.map(|a| 1e-9 * a);
         for (h, &other) in self.pair().numbered() {
@@ -379,11 +379,7 @@ impl Solid {
 
     /// Which faces lose something when every point goes to its place in `points`, as their rim
     /// moves inward somewhere
-    #[expect(dead_code, reason = "shells need it, which are not here yet")]
-    pub(crate) fn faces_cut_back(
-        &self,
-        points: &Table<crate::PointId, V3>,
-    ) -> Table<FaceNumber, bool> {
+    pub(crate) fn faces_cut_back(&self, points: &Table<PointId, V3>) -> Table<FaceNumber, bool> {
         let faces = self.faces();
         let mut out = Table::filled(self.face_count(), false);
         for (h, &other) in self.pair().numbered() {
@@ -414,7 +410,7 @@ impl Solid {
         if !self.has_part_names() {
             return self;
         }
-        let areas = face_areas(&self, &self.faces().of, self.face_count());
+        let areas = face_areas(self.places(), &self.faces().of, self.face_count());
         let now = group_sums(&self.faces().names, &areas);
         let measured = |r: &NameRow| match (r.place, r.group_key()) {
             (NamePlace::Within { face, group, .. }, Some(key)) => r.at(NamePlace::Within {
