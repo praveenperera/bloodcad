@@ -190,8 +190,8 @@ pub use printing::{
 };
 pub use profile::Profile;
 pub use repair::{
-    CutFace, DroppedPiece, FilledHole, MeshFaults, RepairError, RepairErrorKind, RepairOptions,
-    RepairReport, Repaired,
+    CutFace, DroppedPiece, FilledHole, InnerFacing, InnerSurface, MeshFaults, RepairError,
+    RepairErrorKind, RepairOptions, RepairReport, Repaired,
 };
 pub use sheet::Sheet;
 pub use shells::{GridMade, WallError, WallWay, Walled};

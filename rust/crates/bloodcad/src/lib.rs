@@ -73,7 +73,7 @@ pub use assembly::{Assembly, Mate, Mated, Seat};
 pub use bloodcad_files::{DxfOptions, FilePlace, FileUnit, GlbList, PictureChannel, ScaleSource};
 pub use bloodcad_kernel::{ControlOptions, LineEnds, SurfaceOptions, WallSide};
 pub use bloodcad_kernel::{FaceName, FrameBodies, LatticeSurface, MeshFaults, PathEnds, ThinParts};
-pub use bloodcad_kernel::{GearHand, GivesWay, ToothPlane};
+pub use bloodcad_kernel::{GearHand, GivesWay, InnerFacing, ToothPlane};
 pub use bloodcad_kernel::{RoundLetters, TextAlign};
 pub use bloodcad_units::{
     Angle, Area, Clearance, Density, Dimension, Force, Length, Mass, Positive, Pressure, Quantity,
@@ -124,7 +124,9 @@ pub use place::{Axis, Direction, Move, Plane};
 pub use point::{Point2, Point3, polar};
 pub use print::{File, Leftovers, Project, Saved, save};
 pub use printer::{Bed, Fit, Gap, Printer};
-pub use repair::{DroppedPiece, Fewer, FewerTriangles, FilledHole, Repair, RepairReport, Repaired};
+pub use repair::{
+    DroppedPiece, Fewer, FewerTriangles, FilledHole, InnerSurface, Repair, RepairReport, Repaired,
+};
 pub use report::{Answer, Limits, Note, Report, Subject, Verdict};
 pub use require::{PartFit, Requirement};
 pub use shell::{WallWay, Walled};

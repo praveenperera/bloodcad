@@ -144,7 +144,7 @@ impl fmt::Display for RepairErrorKind {
             Self::Misfacing => f.write_str("a surface faces inward and lies in no body"),
             Self::UncertainVolume { share, most } => write!(
                 f,
-                "the holes leave {share} of the volume open, and at most {most} is allowed"
+                "holes and surfaces inside leave {share} of the volume open, and at most {most} is allowed"
             ),
             Self::Shape(kind) => kind.fmt(f),
         }

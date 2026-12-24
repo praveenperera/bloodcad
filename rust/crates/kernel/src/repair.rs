@@ -17,7 +17,10 @@ use crate::mesh::edges::Edges;
 use crate::solid::Solid;
 
 pub use error::{RepairError, RepairErrorKind};
-pub use report::{CutFace, DroppedPiece, FilledHole, RepairOptions, RepairReport, Repaired};
+pub use report::{
+    CutFace, DroppedPiece, FilledHole, InnerFacing, InnerSurface, RepairOptions, RepairReport,
+    Repaired,
+};
 
 use bench::{Bench, Origin, is_collapsed};
 use bodies::Closed;
@@ -165,7 +168,7 @@ impl Mesh {
             origin, mut report, ..
         } = b;
         let closed = Closed { solid, origin }.without_specks(smallest_piece, &mut report)?;
-        let Closed { solid, origin } = closed.faced_outward()?;
+        let Closed { solid, origin } = closed.faced_outward(&mut report)?;
         let is_turned = |o: &&Origin| **o == Origin::Given { turned: true };
         report.flipped = origin.iter().filter(is_turned).count();
         let solid = solid.with_bodies_joined(&mut report)?;

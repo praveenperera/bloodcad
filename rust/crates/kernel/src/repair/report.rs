@@ -68,6 +68,27 @@ pub struct DroppedPiece {
     pub triangles: usize,
 }
 
+/// Which way a closed surface inside of the material faces
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InnerFacing {
+    /// Outward, so it is a body within another one, and the material goes on through it
+    Outward,
+    /// Its triangles do not agree, so it can be a body or a hollow. The result has what the larger
+    /// part of its area says, and its volume counts as doubt
+    Unclear,
+}
+
+/// A closed surface inside of the material that the file does not give as a hollow
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InnerSurface {
+    /// The middle of the box around it
+    pub center: V3,
+    /// What it encloses, in mm³
+    pub volume: f64,
+    /// Which way its triangles face
+    pub facing: InnerFacing,
+}
+
 /// The flat face that a cut left
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CutFace {
@@ -101,6 +122,9 @@ pub struct RepairReport {
     pub dropped: Vec<DroppedPiece>,
     /// Bodies that ran into each other and were joined into one
     pub joined: usize,
+    /// Surfaces inside of the material that are filled, or of which nothing tells whether they are
+    /// hollow
+    pub inner: Vec<InnerSurface>,
     /// Whether the mesh already was a closed surface with all triangles turned the same way
     pub was_closed: bool,
     /// Volume within the triangles as given, seen from the middle of their box. For an open surface
@@ -108,7 +132,8 @@ pub struct RepairReport {
     pub volume_before: f64,
     /// The volume of the solid, in mm³
     pub volume_after: f64,
-    /// The doubt of all holes together and the volume of all flaps, in mm³
+    /// The doubt of all holes together and the volume of all flaps and unclear inner surfaces, in
+    /// mm³
     pub volume_doubt: f64,
     /// The area of the triangles as given, in mm²
     pub area_before: f64,
@@ -130,6 +155,7 @@ impl RepairReport {
             holes,
             dropped,
             joined,
+            inner,
             was_closed,
             volume_before: _,
             volume_after: _,
@@ -143,14 +169,20 @@ impl RepairReport {
             && cut.is_none()
             && holes.is_empty()
             && dropped.is_empty()
+            && inner.is_empty()
     }
 
-    /// The middle of the hole or flap that leaves the most volume open
+    /// The middle of the hole, flap or inner surface that leaves the most volume open
     pub(super) fn doubtful_place(&self) -> Option<V3> {
         let holes = self.holes.iter().map(|h| (h.volume_doubt, h.center));
         let flaps = self.dropped.iter().map(|d| (d.volume.abs(), d.center));
+        let unclear = self
+            .inner
+            .iter()
+            .filter(|s| s.facing == InnerFacing::Unclear)
+            .map(|s| (s.volume, s.center));
         let most = |a: (f64, V3), b: (f64, V3)| if b.0 > a.0 { b } else { a };
-        let (doubt, place) = holes.chain(flaps).fold((0.0, ORIGIN), most);
+        let (doubt, place) = holes.chain(flaps).chain(unclear).fold((0.0, ORIGIN), most);
         (doubt > 0.0).then_some(place)
     }
 }

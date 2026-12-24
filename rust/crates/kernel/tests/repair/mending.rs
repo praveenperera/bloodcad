@@ -4,9 +4,9 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use bloodcad_kernel::{
-    Affine, Axis, Budget, Direction, Id, Limit, Loop, Mesh, MeshFaults, ORIGIN, Profile,
-    RepairErrorKind, RepairOptions, RingOptions, ShapeErrorKind, Solid, Surface, Tolerance, V3,
-    extrude, sphere, torus, trig::sin_cos_degrees, v2, v3,
+    Affine, Axis, Budget, Direction, Id, InnerFacing, Limit, Loop, Mesh, MeshFaults, ORIGIN,
+    Profile, RepairErrorKind, RepairOptions, RingOptions, ShapeErrorKind, Solid, Surface,
+    Tolerance, V3, extrude, sphere, torus, trig::sin_cos_degrees, v2, v3,
 };
 
 use super::soups::{
@@ -682,4 +682,57 @@ fn a_mesh_is_not_mended_again_with_another_weld_once_the_budget_is_used_up() {
     let e = seen.unwrap();
     let kind = RepairErrorKind::Shape(ShapeErrorKind::OverBudget(Limit::Stopped));
     assert_eq!((e.kind, e.place), (kind, None));
+}
+
+#[test]
+fn a_surface_in_the_material_is_a_hollow_only_if_its_triangles_say_so() {
+    let whole = cube(20.0, 0.0, 0.0, 0.0);
+    let ball = sphere(3.0, RingOptions::default()).unwrap();
+    let (all, inside) = (ball.triangle_count(), ball.volume());
+    // the first `many` triangles of the ball face outward, and the others line a hollow
+    let soup_with = |many: usize, is_inside_out: bool| {
+        let lining = ball.places().enumerate();
+        let lining = lining.map(|(i, t)| if i < many { t } else { turned(t) });
+        let places: Vec<[V3; 3]> = whole
+            .places()
+            .chain(lining)
+            .map(|t| if is_inside_out { turned(t) } else { t })
+            .collect();
+        Mesh::from_places(&places).unwrap()
+    };
+    let anyway = RepairOptions {
+        largest_doubt: f64::INFINITY,
+        ..RepairOptions::default()
+    };
+    for is_inside_out in [false, true] {
+        for many in [0, all / 10] {
+            let r = mended(&soup_with(many, is_inside_out));
+            assert_near(r.solid.volume(), 8000.0 - inside, 1e-6);
+            assert_eq!((r.report.inner.len(), r.report.volume_doubt), (0, 0.0));
+        }
+        // a file whose triangles all agree has a body in a body
+        for many in [all - all / 10, all] {
+            let r = mended(&soup_with(many, is_inside_out));
+            assert_near(r.solid.volume(), 8000.0, 1e-6);
+            let [inner] = r.report.inner[..] else {
+                panic!("{:?}", r.report.inner);
+            };
+            assert_eq!(inner.facing, InnerFacing::Outward);
+            assert_near(inner.volume, inside, 1e-6);
+            assert_eq!(r.report.volume_doubt, 0.0);
+        }
+        for many in [4 * all / 10, 6 * all / 10] {
+            let m = soup_with(many, is_inside_out);
+            let e = m.repair(&RepairOptions::default()).unwrap_err();
+            let RepairErrorKind::UncertainVolume { share, most } = e.kind else {
+                panic!("{e:?}");
+            };
+            assert!(share > most, "{share}");
+            // the facets are not even on all sides of the ball
+            assert!(e.place.unwrap().len() < 0.1);
+            let r = mended_with(&m, &anyway);
+            assert_near(r.report.volume_doubt, inside, 1e-6);
+            assert_eq!(r.report.inner[0].facing, InnerFacing::Unclear);
+        }
+    }
 }

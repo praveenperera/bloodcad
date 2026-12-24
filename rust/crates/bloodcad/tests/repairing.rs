@@ -2,8 +2,8 @@
 
 use bloodcad::{
     Answer, Area, Design, Direction, Exceptions, Fault, FaultCode, FaultPlace, Fewer, FileUnit,
-    Length, MeshFile, Part, Plane, Point3, Printer, Repair, Requirement, Result, Sampling, Solid,
-    Subject, ThinParts, Verdict, Volume, degrees, mm, write_stl_text,
+    InnerFacing, Length, MeshFile, Part, Plane, Point3, Printer, Repair, Requirement, Result,
+    Sampling, Solid, Subject, ThinParts, Verdict, Volume, degrees, mm, write_stl_text,
 };
 
 type Places = Vec<[[f64; 3]; 3]>;
@@ -287,4 +287,34 @@ fn a_distance_that_is_no_number_gets_no_nearest_one() {
         .with_fewer_triangles(Fewer::within(mm(20.0)))
         .unwrap_err();
     assert_eq!(far.required, Some(mm(10.0).into()));
+}
+
+#[test]
+fn a_repair_tells_which_surfaces_inside_the_part_are_filled_or_unclear() {
+    let hollow = places(&block([10.0; 3], [0.0, 0.0, 10.0]));
+    let mended = |turned: usize, how: Repair| {
+        let mut all = places(&cube());
+        let lining = hollow.iter().enumerate();
+        all.extend(lining.map(|(i, &[a, b, c])| if i < turned { [a, b, c] } else { [a, c, b] }));
+        file(&all).parts()[0].repaired(how)
+    };
+    let clear = mended(2, Repair::standard()).unwrap();
+    assert!((clear.solid.volume().in_mm3() - 7000.0).abs() < 1e-6);
+    let filled = mended(12, Repair::standard()).unwrap().report;
+    assert_eq!(
+        filled.to_string(),
+        "1 body ran into another one and joined it\n\
+         a surface around 1000mm3 near (0mm, 0mm, 10mm) is a body within the part, so it is filled"
+    );
+    let fault = mended(6, Repair::standard()).unwrap_err();
+    assert_eq!(fault.code, FaultCode::Undecided);
+    assert_eq!(
+        fault.place,
+        Some(FaultPlace::Space(Point3::new(mm(0.0), mm(0.0), mm(10.0))))
+    );
+    let guess = mended(5, Repair::standard().allow_doubt(1.0))
+        .unwrap()
+        .report;
+    assert_eq!(guess.inner[0].facing, InnerFacing::Unclear);
+    assert!((guess.volume_doubt.in_mm3() - 1000.0).abs() < 1e-6);
 }
