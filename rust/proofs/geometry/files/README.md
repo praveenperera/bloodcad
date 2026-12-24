@@ -43,7 +43,7 @@ at a place: 0.000015 mm at 256 mm, and 0.0078 mm at 100,000 mm, the farthest tha
 
 ## 2. Counterexamples of tools
 
-None yet. No tool has run here so far.
+None. The run over all numbers of a 3MF file found the one that list 1 names, which does no harm.
 
 ## 3. Mistakes in the code
 
@@ -52,19 +52,21 @@ Each has a replay in `tests/walls.rs`, which is ignored with its reason while th
 | Mistake | Replay | In the frozen reference |
 | --- | --- | --- |
 | **The SDK passes thin walls off its cuts.** `check_widths` cuts halfway between flat faces. Two level bores 0.2 mm apart hold at any other height, and so does a wall with a groove for a snap | `two_level_bores_side_by_side_are_too_close_at_any_height`, `a_groove_for_a_snap_makes_a_wall_too_thin` | The same |
-| **The SDK drops levels without a word.** It looks at the 256 largest, and what lies beside the others holds | `a_neck_beside_a_stair_with_many_steps_is_too_thin` | The same code by reading, not run |
+| **The SDK drops levels without a word.** It looks at the 256 largest, and what lies beside the others holds | `a_neck_beside_a_stair_with_many_steps_is_too_thin` | The same |
 | **The SDK takes a wall on a thin foot for a pointed tip.** `checks/width/tip.rs` lets a stroke end in a jump to wide material as if it ended in air. A wall beside a dovetail slot stands on 0.25 mm without a warning | `a_wall_beside_a_dovetail_stands_on_a_thin_foot` | The same |
 | **`wall min` passes grooves and corners.** It looks straight in from faces, and leaves out a far side that leans by more than 45 degrees. A groove that leaves 0.05 mm of a plate passes for 1 mm | `a_groove_that_nearly_cuts_a_plate_leaves_a_thin_wall`, `pockets_corner_to_corner_leave_a_thin_wall` | The same |
 
 How often this happens on finished parts: `tests/survey.rs` compares both checks with `src/narrow.rs`, which finds every place where the way
-through material is shorter than any beside it. It shares no code with either. Of 502 finished files it measured 391, among them 162 parts that
-somebody made to use.
+through material is shorter than any beside it. It shares no code with either. Of 502 finished files it measured 479, among them 194 of models
+that somebody made to use. Of the others, 22 hold several bodies and one is cut short on purpose.
 
 - At its usual limit of 0.5 mm the SDK misses one wall, 0.24 mm thick, which stands on its thin end
-- With the limit set 0.1 mm above the thinnest place that a level cut shows, the SDK passes 15 files. Seven are walls that it misses beside its
-  cuts: a basket (in two files), three lids with grooves for a snap, and both halves of a track. One is the wall on a thin
-  foot. The rest are ridges, points and ends that the check leaves out on purpose, or feather edges at a rim, where the comparison itself
-  finds a wall that is none
+- With the limit set 0.1 mm above the thinnest place that a level cut shows, the SDK passes 19 files:
+  - Seven are walls that it misses beside its cuts: a basket (in two files), three lids with grooves for a snap, and both halves of a track
+  - One is the wall on a thin foot
+  - Four are ridges and pointed ends that the check leaves out on purpose
+  - Seven have no thin wall there. They are feather edges, or rims where rounded points turn a face a little, and the comparison takes that
+    for a narrow place
 - `wall min` misses three places for certain, all in parts made to test the kernel. Three more are undecided
 
 ## 4. What is still open
@@ -72,7 +74,6 @@ somebody made to use.
 - `verify` can pass a part whose export then refuses, as `assembled/` is rounded once more. It took gaps of 0.0001 mm in a part 2 m from the
   origin, or 0.00003 mm near it. The refusal says why, and no file is written
 - A repair fills a cavity whose triangles face outward and calls it "1 body ran into another one and joined it"
-- The survey stopped at a time limit, with about 90 of 502 files not looked at. 20 more are no single solid
 
 ## 5. Tests and ties
 
