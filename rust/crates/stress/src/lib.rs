@@ -20,6 +20,7 @@ pub mod free;
 pub mod grown;
 pub mod judge;
 pub mod known;
+pub mod laid;
 pub mod machined;
 pub mod mechanisms;
 pub mod pictures;
