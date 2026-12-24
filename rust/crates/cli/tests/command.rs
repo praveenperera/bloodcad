@@ -738,3 +738,88 @@ fn a_split_part_says_what_it_prints_as() {
     let block = r#"{"name":"block","plate":1,"size_mm":[20,5,5],"volume_mm3":500}"#;
     assert_has(&json, &[block]);
 }
+
+#[test]
+fn a_step_file_holds_the_finished_object_for_a_cad_program() {
+    let round = BLOCK.replace(
+        "box(width, depth: 5mm, height: 5mm, center: (0mm, 0mm, 2.5mm))?",
+        "cylinder(radius: width / 2, height: 5mm, at: (0mm, 0mm, 0mm))?",
+    );
+    let folder = Folder::new("step", &[("disk.bcad", &round), ("old.step", "old")]);
+    let export = ["export", "disk.bcad", "--step", "old.step"];
+    let (exit, text) = folder.told(&export);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(&text, &["wrote old.step: 1 body, 3 faces, 1 exact curve\n"]);
+    let (_, json) = folder.told(&[&export[..], &["--json"]].concat());
+    let told =
+        r#""step":{"file":"old.step","bodies":1,"faces":3,"exact_curves":1,"faceted_curves":0,"#;
+    assert_has(&json, &[told]);
+    let (_, listing) = folder.told(&["listing", "old.step"]);
+    assert_has(&listing, &["block"]);
+
+    // no other file is taken, and one that cannot be written is told
+    let slip = folder.run(&["export", "disk.bcad", "--step", "disk.bcad"]);
+    assert_eq!(slip.status.code(), Some(2));
+    let kept = fs::read_to_string(folder.0.join("disk.bcad")).expect("the model");
+    assert_eq!(kept, round);
+    let (exit, text) = folder.told(&["export", "disk.bcad", "--step", "none/disk.step"]);
+    assert_eq!(exit, 2, "{text}");
+    assert_has(
+        &text,
+        &[
+            "STEP file none/disk.step",
+            "the files for the slicer are written",
+        ],
+    );
+
+    // a design that is refused leaves the file as it was
+    let before = fs::read_to_string(folder.0.join("old.step")).expect("a file");
+    let (exit, _) = folder.told(&[&export[..], &["width=290mm"]].concat());
+    assert_eq!(exit, 1);
+    let after = fs::read_to_string(folder.0.join("old.step")).expect("a file");
+    assert!(before == after, "the file is of the design before");
+}
+
+#[test]
+fn a_step_file_tells_which_faces_nobody_can_measure() {
+    let oval = BLOCK.replace(
+        "box(width, depth: 5mm, height: 5mm, center: (0mm, 0mm, 2.5mm))?",
+        "ellipse(radius_x: width / 2, radius_y: 6mm)?.extrude(5mm)?",
+    );
+    let folder = Folder::new("facets", &[("oval.bcad", &oval)]);
+    let export = ["export", "oval.bcad", "--step", "oval.stp"];
+    let (exit, text) = folder.told(&export);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(
+        &text,
+        &[
+            "0 exact curves. 1 curved face is flat facets, so no program can read a size from that\n",
+        ],
+    );
+    let (_, json) = folder.told(&[&export[..], &["--json"]].concat());
+    assert_has(&json, &[r#""exact_curves":0,"faceted_curves":1,"#]);
+}
+
+#[test]
+fn a_picture_that_stays_is_a_note_and_no_failure() {
+    let folder = Folder::new("pictures", &[("block.bcad", BLOCK)]);
+    let export = ["export", "block.bcad", "--out", "made"];
+    let (exit, text) = folder.told(&export);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(&text, &["pictures/overview.png\n"]);
+    assert!(!text.contains("note: "), "{text}");
+
+    let picture = folder.0.join("made/pictures/overview.png");
+    fs::write(&picture, "drawn over by hand").expect("a file");
+    let (exit, text) = folder.told(&export);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(&text, &["note: pictures/overview.png: it was not written"]);
+    assert!(!text.contains("wrote made/pictures/overview.png"), "{text}");
+    let (_, json) = folder.told(&[&export[..], &["--json"]].concat());
+    assert_has(
+        &json,
+        &[r#""notes":["pictures/overview.png: it was not written"#],
+    );
+    let kept = fs::read_to_string(&picture).expect("the picture");
+    assert_eq!(kept, "drawn over by hand");
+}
