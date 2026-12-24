@@ -103,6 +103,14 @@ const REFUSALS: &[Refusal] = &[
         hint: "write `circle(radius: width)?`",
     },
     Refusal {
+        lines: "let line = wire([(0mm, 0mm, 0mm), (0mm, 0mm, 9mm)])?\nlet _height = line.at(0.5).z",
+        code: "ignored_failure",
+        at: "line.at(0.5)",
+        found: "Result<Point3>",
+        expected: "Point3",
+        hint: "write `line.at(0.5)?`",
+    },
+    Refusal {
         lines: "let _half = widht / 2",
         code: "unknown_name",
         at: "widht",

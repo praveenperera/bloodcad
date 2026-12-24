@@ -47,9 +47,9 @@ impl Model for Funnel {
             neck,
             wall,
         } = self;
-        // the wall leans in by less than 45 degrees, so the funnel prints on its mouth without
-        // supports
-        let slope = 0.75 * (width - spout);
+        // steep enough that the corners, which come in further than the sides, lean by 40 degrees at
+        // most. So the funnel prints on its mouth without supports
+        let slope = 0.75 * width - 0.6 * spout;
         let corner = 0.2 * width;
         let mouth = square(width, corner)?.cut(&square(width - 2.0 * wall, corner - wall)?)?;
         let ring = round(spout / 2.0)?.cut(&round(spout / 2.0 - wall)?)?;

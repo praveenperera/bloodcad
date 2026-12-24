@@ -237,7 +237,7 @@ fn textures(all: &mut Registry) {
     );
     all.function(
         "engraved_texture",
-        "a height map that goes into a face. A 0 lies deepest, and a 1 just below the surface",
+        "a height map that goes into a face. A 0 lies deepest, and a 1 just below the surface. `relief` is how deep a 0 lies, or 0.6 mm",
         [
             "solid",
             "map",
@@ -301,7 +301,7 @@ fn free_textures(all: &mut Registry) {
     );
     all.function(
         "raised_free_texture",
-        "a height map that stands out from a face that a free surface gave the solid. The solid has to be where the surface made it",
+        "a height map that stands out from a face that a free surface gave the solid. `relief` is how far a 1 stands out, or 0.6 mm. The solid has to be where the surface made it",
         ["solid", "map", "on", "!span", "!height", "!relief", "!cell", "!fade", "!most_triangles"],
         |solid: Solid, map: HeightMap, on: FreeSkin, span: Reach, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<i64>| {
             let look = Look { span, height, relief, cell, fade, most_triangles };
@@ -310,7 +310,7 @@ fn free_textures(all: &mut Registry) {
     );
     all.function(
         "engraved_free_texture",
-        "a height map that goes into a face that a free surface gave the solid. A 0 lies deepest, and a 1 just below the surface",
+        "a height map that goes into a face that a free surface gave the solid. A 0 lies deepest, and a 1 just below the surface. `relief` is how deep a 0 lies, or 0.6 mm",
         ["solid", "map", "on", "!span", "!height", "!relief", "!cell", "!fade", "!most_triangles", "!open"],
         |solid: Solid, map: HeightMap, on: FreeSkin, span: Reach, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<i64>, open: Option<OpenEnds>| {
             let look = Look { span, height, relief, cell, fade, most_triangles };
