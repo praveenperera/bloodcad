@@ -47,6 +47,8 @@ enum Met {
     Nothing,
     Surface,
     Material,
+    /// A face that lies in the plane of the cut, on which either answer is right
+    Plane,
 }
 
 /// The corners of all triangles of a solid
@@ -117,10 +119,15 @@ impl Seen {
             }
             _ => f64::INFINITY,
         };
+        let near = 1.0 / self.scale;
         let mut met = Met::Nothing;
         for s in solids {
             let (kept, gone): (Vec<f64>, Vec<f64>) =
                 s.crossings(o, self.toward).partition(|far| *far < plane);
+            let is_in_plane = |far: &f64| f64::abs(far - plane) < near;
+            if kept.iter().chain(&gone).any(is_in_plane) {
+                return Met::Plane;
+            }
             if gone.len() % 2 == 1 {
                 return Met::Material;
             }
@@ -147,6 +154,9 @@ impl Seen {
             [-1.0, -1.0],
         ];
         let here = self.met(solids, [x, y]);
+        if here == Met::Plane {
+            return None;
+        }
         let is_same = |[dx, dy]: [f64; 2]| self.met(solids, [x + dx, y + dy]) == here;
         AROUND.into_iter().all(is_same).then_some(here)
     }
@@ -244,13 +254,14 @@ impl PictureVerdict {
                 (x - REACH..=x + REACH).filter_map(move |x| drawing.picture.pixel(x, y))
             })
         };
-        // the whole square shows the same, but for hatching and the lines and words of marks
+        // the whole square shows the same, but for hatching, outlines that cross, and marks
         let is_seen = |looks: fn(Color) -> bool| {
             let right = square().filter(|c| looks(*c)).count();
-            4 * right >= square().count()
+            8 * right >= square().count()
         };
         self.pixels += 1;
         let fault = match met {
+            Met::Plane => None,
             Met::Nothing => {
                 self.empty += 1;
                 // a bed and marks of places lie beside the solids
