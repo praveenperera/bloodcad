@@ -219,6 +219,7 @@ dependencies = [
  "bloodcad-check",
  "bloodcad-files",
  "bloodcad-kernel",
+ "bloodcad-view",
  "eyre",
  "mimalloc",
  "png",
