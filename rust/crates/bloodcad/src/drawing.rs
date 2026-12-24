@@ -2,11 +2,13 @@
 
 use std::sync::Arc;
 
-use bloodcad_kernel::{self as kernel, Affine2, CornerCut, RectanglePosition, Tolerance, V2};
+use bloodcad_kernel::{
+    self as kernel, Affine2, CornerCut, CornerJoin, RectanglePosition, Tolerance, V2,
+};
 use bloodcad_units::{Angle, Area, Length, Typed};
 
 use crate::bounds::Bounds2;
-use crate::fault::{Fault, InStep, Result};
+use crate::fault::{InStep, Result};
 use crate::place::{Axis, Plane};
 use crate::point::Point2;
 use crate::solid::Solid;
@@ -177,18 +179,18 @@ impl Drawing {
     }
 
     /// Everything in either drawing
-    pub fn join(&self, _other: &Self) -> Result<Self> {
-        Err(Fault::not_ported("join of drawings"))
+    pub fn join(&self, other: &Self) -> Result<Self> {
+        Self::made(self.0.join(&other.0), "join of drawings")
     }
 
     /// What is left of it without the other
-    pub fn cut(&self, _other: &Self) -> Result<Self> {
-        Err(Fault::not_ported("cut of drawings"))
+    pub fn cut(&self, other: &Self) -> Result<Self> {
+        Self::made(self.0.cut(&other.0), "cut of drawings")
     }
 
     /// Everything that is in both
-    pub fn common(&self, _other: &Self) -> Result<Self> {
-        Err(Fault::not_ported("common part of drawings"))
+    pub fn common(&self, other: &Self) -> Result<Self> {
+        Self::made(self.0.common(&other.0), "common part of drawings")
     }
 
     /// Moves all edges outward, or inward by a negative distance. Corners become round
@@ -196,7 +198,7 @@ impl Drawing {
         if distance == Length::from_stored(0.0) {
             return Ok(self.clone());
         }
-        Err(Fault::not_ported("offset"))
+        Self::made(self.0.offset(distance.in_mm(), CornerJoin::Round), "offset")
     }
 
     /// Rounds all corners. A radius of zero leaves them sharp

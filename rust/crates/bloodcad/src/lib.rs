@@ -26,8 +26,10 @@ mod design;
 mod digest;
 mod drawing;
 mod export;
+mod face;
 mod fault;
 mod filament;
+mod finder;
 mod font;
 mod joint;
 mod name;
@@ -39,8 +41,10 @@ mod printer;
 mod report;
 mod require;
 mod solid;
+mod topology;
 mod verify;
 
+pub use bloodcad_kernel::FaceName;
 pub use bloodcad_units::{
     Angle, Area, Clearance, Density, Dimension, Force, Length, Mass, Positive, Pressure, Quantity,
     Time, Torque, Typed, Volume,
@@ -51,8 +55,10 @@ pub use design::Design;
 pub use digest::Digest;
 pub use drawing::{Drawing, Loop};
 pub use export::Export;
+pub use face::{Corner, Edge, EdgeShape, Edges, Face, Faces, Surface};
 pub use fault::{Fault, FaultCode, FaultDetails, FaultPlace, Result};
 pub use filament::{Color, Filament};
+pub use finder::{CornerFinder, EdgeFinder, FaceFinder, Order, corners, edges, faces};
 pub use font::Font;
 pub use joint::{Dovetails, Joint, Pins, Seam};
 pub use name::Name;
@@ -64,6 +70,7 @@ pub use printer::{Bed, Fit, Gap, Printer};
 pub use report::{Answer, Limits, Note, Report, Subject, Verdict};
 pub use require::{PartFit, Requirement};
 pub use solid::Solid;
+pub use topology::{Summary, Topology};
 pub use verify::{Exceptions, Refused, Verified};
 
 /// So many millimeters
@@ -75,3 +82,8 @@ pub fn mm(count: f64) -> Length {
 pub fn degrees(count: f64) -> Angle {
     Angle::degrees(count)
 }
+
+/// Runs the examples of the guides
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/faces.md")]
+struct FacesGuide;

@@ -1,0 +1,14 @@
+//! Random hard cases for the geometry engine, judged without its own logic
+//!
+//! Every case comes from a seed, so whoever has the seed has the case. [`digest`] turns results
+//! into short texts, which shows whether two engines give the same bits
+
+pub mod answer;
+pub mod arrays;
+pub mod cases;
+pub mod chains;
+pub mod cuts;
+pub mod dice;
+pub mod digest;
+pub mod drawings;
+pub mod judge;

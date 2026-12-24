@@ -1,6 +1,7 @@
 //! Which triangles make up a face of the model, and what keeps a face the same through an edit
 
 pub(crate) mod names;
+mod naming;
 
 use std::collections::HashMap;
 use std::f64::consts::PI;
@@ -12,8 +13,11 @@ use crate::plane::Direction;
 use crate::solid::Solid;
 use crate::surface::Surface;
 use crate::tolerance::SPECK;
-use crate::vector::{V3, sin_cos_degrees};
-use names::{FaceLink, NameRow, face_areas, numbers_in_use, rows_in_use, rows_joined};
+use crate::trig::{cos, sin_cos_degrees};
+use crate::vector::V3;
+use names::{FaceLink, NamePlace, NameRow, face_areas, numbers_in_use, rows_in_use, rows_joined};
+
+pub use naming::{FaceName, FaceNameError, FaceNameErrorKind};
 
 id! {
     /// The number of a model face, such as the lid of a box or the round side of a hole
@@ -215,7 +219,11 @@ impl Faces {
 
     /// The names without any face, for an operation that makes all faces anew
     pub(crate) fn names_gone(&self) -> Vec<NameRow> {
-        rows_in_use(&self.names, &Table::filled(self.surfaces.len(), false))
+        let mut rows = rows_in_use(&self.names, &Table::filled(self.surfaces.len(), false));
+        for r in &mut rows {
+            r.place = NamePlace::Gone(None);
+        }
+        rows
     }
 
     /// The faces of some of the triangles, in the order given, numbered anew without gaps
@@ -267,7 +275,7 @@ fn doubtful_flats(
     leans: &Leans,
     degrees: f64,
 ) -> Vec<FaceNumber> {
-    let least = SHAPE_TURN.max(degrees * PI / 180.0).cos();
+    let least = cos(SHAPE_TURN.max(degrees * PI / 180.0));
     let mut first: Table<FaceNumber, Option<FaceNumber>> = Table::filled(surfaces.len(), None);
     let mut seen = Table::filled(surfaces.len(), false);
     let mut out = Vec::new();

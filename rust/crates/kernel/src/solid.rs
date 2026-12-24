@@ -1,5 +1,6 @@
 //! A closed surface of flat triangles that face outward
 
+mod bodies;
 mod shells;
 
 use std::collections::HashMap;
@@ -17,9 +18,11 @@ use crate::ids::{Id, PointId, Side, Table, Triangle};
 use crate::mesh::{Mesh, volume_inside};
 use crate::surface::Surface;
 use crate::tolerance::SPECK;
+use crate::trig::{log10, pow};
 use crate::vector::{ORIGIN, V3, v3};
 
-pub(crate) use shells::solid_angle;
+pub(crate) use bodies::Bodies;
+pub(crate) use shells::{Shell, Shells, shells_of, solid_angle};
 
 /// A closed surface of flat triangles that face outward
 ///
@@ -179,7 +182,10 @@ impl Solid {
     }
 
     /// Whether a Boolean cleaned this very surface, found nothing more to do anywhere and no flaw
-    pub(crate) fn is_at_rest(&self) -> bool {
+    ///
+    /// The next Boolean then only looks at what it changes itself, so it takes less time. The
+    /// result is the same either way
+    pub fn is_at_rest(&self) -> bool {
         self.rest == Rest::Clean
     }
 
@@ -242,6 +248,12 @@ impl Solid {
         self.corners[h] < self.corners[self.pair[h]]
     }
 
+    /// The side that stands for the edge at side `h`
+    #[inline]
+    pub(crate) fn leader(&self, h: Side) -> Side {
+        if self.leads(h) { h } else { self.pair[h] }
+    }
+
     /// Twice the area as a vector along the outward normal of a triangle
     #[inline]
     pub fn normal(&self, t: Triangle) -> V3 {
@@ -256,7 +268,7 @@ impl Solid {
 
     /// The first point, to measure from. A point on the surface keeps sums accurate far from the
     /// origin
-    fn near(&self) -> V3 {
+    pub(crate) fn near(&self) -> V3 {
         self.points.as_slice()[0]
     }
 
@@ -420,7 +432,7 @@ fn is_short(x: f64) -> bool {
     if f64::from(x as f32) == x {
         return true;
     }
-    let scaled = x.abs() * 10f64.powf(8.0 - x.abs().log10().floor());
+    let scaled = x.abs() * pow(10.0, 8.0 - log10(x.abs()).floor());
     (scaled - scaled.round()).abs() <= 1e-6
 }
 

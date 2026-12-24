@@ -6,6 +6,7 @@ use crate::path::Loop;
 use crate::profile::Profile;
 use crate::region::encloses;
 use crate::tolerance::Tolerance;
+use crate::trig::{cos, sin};
 use crate::vector::{V2, v2};
 
 /// Where a point lies
@@ -42,7 +43,7 @@ impl Loop {
         let mut best = 0.0;
         let mut answer = 0;
         for angle in [0.3f64, 1.4, 2.9, 3.7, 4.4, 5.6] {
-            let d = v2(angle.cos(), angle.sin());
+            let d = v2(cos(angle), sin(angle));
             let mut clear = 1f64;
             let mut count = 0;
             for c in self.curves() {

@@ -1,0 +1,22 @@
+[package]
+name = "bloodcad-stress"
+description = "Random hard cases for the geometry engine, judged without its own logic"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "stress"
+path = "src/main.rs"
+
+[dependencies]
+bloodcad-check = { workspace = true }
+bloodcad-kernel = { workspace = true }
+eyre = "0.6"
+mimalloc = { version = "0.1", default-features = false }
+rayon = "1.12"
+
+[lints]
+workspace = true

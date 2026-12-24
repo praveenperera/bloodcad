@@ -3,6 +3,7 @@
 use super::{Curve, by_place, is_round, quadratic_zeros};
 use crate::region::{segment_gap, segments_meet};
 use crate::tolerance::{JOIN, REACH, SPECK};
+use crate::trig::{asin, atan2};
 use crate::vector::V2;
 
 /// Points of two curves closer than this are one point, in mm
@@ -30,13 +31,13 @@ pub(crate) struct Meeting {
 /// Its ends lie on the curve itself and not on the stored end points, which may be up to `MEET`
 /// away. So half of the way along `t` is never more than half of the length left to search
 #[derive(Clone, Copy)]
-struct Bow {
-    t0: f64,
-    t1: f64,
-    p0: V2,
-    p1: V2,
-    h0: V2,
-    h1: V2,
+pub(super) struct Bow {
+    pub(super) t0: f64,
+    pub(super) t1: f64,
+    pub(super) p0: V2,
+    pub(super) p1: V2,
+    pub(super) h0: V2,
+    pub(super) h1: V2,
 }
 
 impl Bow {
@@ -53,7 +54,7 @@ impl Bow {
 
     /// The half angle between the headings at both ends, in radians
     fn turn(self) -> f64 {
-        self.h0.cross(self.h1).atan2(self.h0.dot(self.h1)).abs() / 2.0
+        atan2(self.h0.cross(self.h1), self.h0.dot(self.h1)).abs() / 2.0
     }
 
     fn middle(self) -> f64 {
@@ -88,7 +89,7 @@ impl Bow {
         0f64.max(slope(self.h0)).max(slope(self.h1)) * n / 2.0
     }
 
-    fn halves(self, c: Curve) -> [Self; 2] {
+    pub(super) fn halves(self, c: Curve) -> [Self; 2] {
         let mid = self.middle();
         let p = c.raw(mid);
         let h = c.heading(mid);
@@ -141,7 +142,7 @@ impl Bow {
 
 impl Curve {
     /// Cuts a curve into pieces that bend gently and never back
-    fn bows(self, t0: f64, t1: f64) -> Vec<Bow> {
+    pub(super) fn bows(self, t0: f64, t1: f64) -> Vec<Bow> {
         if self.is_line() {
             return vec![Bow::of(self, t0, t1)];
         }
@@ -438,9 +439,8 @@ impl Meeting {
             }
             let lean = a.p1 - a.p0;
             let other = b.p1 - b.p0;
-            let angle = (lean.cross(other).abs() / (lean.len() * other.len()).max(1e-300))
-                .min(1.0)
-                .asin();
+            let angle =
+                asin((lean.cross(other).abs() / (lean.len() * other.len()).max(1e-300)).min(1.0));
             // then the pieces can cross only once
             if angle > 1.5 * (a.turn() + b.turn()) * 2.0 + 1e-7
                 && let Some(at) = c.crossing(d, a, b)
