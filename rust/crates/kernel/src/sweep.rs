@@ -24,6 +24,7 @@ use walls::wall_between;
 
 pub use revolve::revolve;
 pub(crate) use revolve::{revolve_with, turn_steps};
+pub(crate) use rings::quad_twist;
 
 /// A profile placed in space for a loft. The sketch plane is the x-y plane before `place`
 #[derive(Clone, Debug, PartialEq)]
@@ -56,7 +57,7 @@ impl Section {
 }
 
 /// A face under construction: its surface and its first triangle
-struct Run {
+pub(crate) struct Run {
     surface: Surface,
     first: usize,
 }
@@ -65,7 +66,7 @@ struct Run {
 #[derive(Default)]
 pub(crate) struct Soup {
     pub(crate) points: Table<PointId, V3>,
-    triangles: Vec<[PointId; 3]>,
+    pub(crate) triangles: Vec<[PointId; 3]>,
     /// The faces in order
     runs: Vec<Run>,
 }
@@ -109,9 +110,17 @@ impl Soup {
     }
 
     /// Turns every triangle over
-    fn flip(&mut self) {
+    pub(crate) fn flip(&mut self) {
         for t in &mut self.triangles {
             t.swap(1, 2);
+        }
+    }
+
+    /// Turns every triangle over, and the surfaces of the faces with them
+    pub(crate) fn turn_over(&mut self) {
+        self.flip();
+        for run in &mut self.runs {
+            run.surface = run.surface.flipped();
         }
     }
 

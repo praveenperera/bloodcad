@@ -5,7 +5,9 @@ use bloodcad_units::{Angle, Length};
 
 use crate::drawing::Loop;
 use crate::fault::{InStep, Result};
+use crate::place::Plane;
 use crate::point::Point2;
+use crate::wire::Wire;
 
 /// An open row of lines and curves. [`Path::close`] makes a [`Loop`] of it, which can become a
 /// solid
@@ -80,6 +82,11 @@ impl Path {
     /// The direction where the pen goes, counterclockwise from +x
     pub fn heading(&self) -> Angle {
         Angle::degrees(self.0.pen_angle())
+    }
+
+    /// Lays it on a plane in space
+    pub fn on(&self, plane: Plane) -> Result<Wire> {
+        self.0.on(plane.0).step("path on a plane").map(Wire)
     }
 
     /// Goes back to the start in a straight line, unless the pen is there already

@@ -7,8 +7,10 @@ mod support;
 mod detail {
     mod balls;
     mod grips;
+    mod inlays;
     mod letters;
     mod made;
+    mod nozzle;
     mod projected;
     mod refused;
     mod room;
