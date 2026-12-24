@@ -222,7 +222,7 @@ impl Frame {
         let [level, upright] = self.rulers()?;
         let (f, k) = (self.field(), self.size as f64);
         // the numbers of the upright ruler stay clear of the title and of the other ruler
-        let (top, bottom) = (f.top + 6.0 * k, f.bottom - 1.5 * k);
+        let (top, bottom) = (f.top + 3.0 * k, f.bottom - 1.5 * k);
         Some([
             self.numbers(b, level, f.left, f.right),
             self.numbers(b, upright, top, bottom),

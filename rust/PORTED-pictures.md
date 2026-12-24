@@ -67,6 +67,7 @@ they are written. With 2 threads that is 0.8 s, 1.5 s and 130 MB.
   whole export for either
 - Names in the heading are broken between letters and not between bytes
 - **Pictures side by side end where the last one ends.** Blood adds one empty row of pixels
+- **The upright ruler names the top of the parts.** In Blood that number fell out of the field in each view that a part fills
 - The program is `bloodcad-view` and not `view`. `clap` reads its options, so its help and its errors look as in the other programs
 
 ## Left out

@@ -41,6 +41,25 @@ fn numbers_of_a_ruler_keep_apart() {
     }
 }
 
+#[test]
+fn the_ends_of_a_part_that_fills_its_view_have_their_numbers() {
+    let tall = [block(at(0.0, 0.0, 0.0), at(10.0, 10.0, 87.3)).part("tall")];
+    let wide = [block(at(0.0, 0.0, 0.0), at(187.3, 10.0, 10.0)).part("wide")];
+    for (parts, ruler) in [(tall, 1), (wide, 0)] {
+        let scene = Scene::new(&parts, None, &[], None).unwrap();
+        for high in [420, 421, 700] {
+            let frame = &table(900, high).lay_out(&[View::Front], &scene)[0];
+            let numbers = &frame.all_numbers(scene.part_bounds).unwrap()[ruler];
+            let ends: Vec<&str> = numbers
+                .iter()
+                .filter(|n| n.end && n.shown)
+                .map(|n| n.text.as_str())
+                .collect();
+            assert_eq!(ends, ["0", ["187.3", "87.3"][ruler]]);
+        }
+    }
+}
+
 fn heading(parts: &[Part], spots: &[Spot], problems: &[String], width: usize) -> Heading {
     let scene = Scene::new(parts, None, spots, None).unwrap();
     Heading::new(&scene, &[View::Top], problems, width, 2)
