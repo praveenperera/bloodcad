@@ -31,7 +31,8 @@ A file that somebody changed is never replaced: the export is refused then, also
 it does not know of files that no export has named. Only a changed picture just stays. Lines that begin with `left` name files of an earlier export that are still there.
 After `--anew` such a file no longer fits the new ones, so do not open it together with them.
 
-The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bcad) and [channel](../models/channel.bcad) show most of it.
+The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bcad), [channel](../models/channel.bcad) and
+[bassinet](../models/bassinet.bcad) show most of it. The last one has curved skins and parts with a spot.
 
 An export draws the design too. Look at `pictures/overview.png` in its folder first, and at `pictures/assembled.png`, which has the finished object from
 six sides and cut open: a wall that is missing shows there and in no number. `note:` in the answer says what a picture found, or why there is none.
@@ -410,6 +411,14 @@ Some shapes have no exact step. These work on a grid of cells:
 - `mated.freedom_of(wheel)?` counts the ways that a part can still move, of six. A wheel on its pin has one
 - `mated.assembly().check_clearance(least: 0.15mm, touching: [pair(lid, box)])?` refuses parts that overlap or come too close
 - A part stands for its name in all of these. Give a rough `place:` where several places would be right
+
+## Plates
+
+A part goes where there is room, or with `plate: 2` where there is room on that plate. `print: turn(180deg, around: X)` lays it on another side.
+Parts keep 5 mm between the boxes around them. Some can lie closer, such as frames whose arms reach beside each other:
+`part("left", frame, plate: 2, spot: (-9mm, 20mm))?` puts the origin of the part, after its `print` turn, at that place, counted from the middle of
+the bed. Nothing moves or turns it there, and other parts go around the box of it. The report measures the real gap between the shapes, and tells
+when a part hangs over the bed. A spot needs a `plate`, and the pieces of a `split` part have none in common.
 
 ## Text and long parts
 

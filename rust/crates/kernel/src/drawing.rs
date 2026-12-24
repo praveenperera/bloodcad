@@ -2,7 +2,7 @@
 
 mod gather;
 mod mix;
-mod offset;
+pub(crate) mod offset;
 mod sort;
 #[cfg(test)]
 mod tests;
@@ -137,6 +137,11 @@ impl Drawing {
             .map(|&m| self.moved(m))
             .collect::<Result<_, _>>()?;
         Self::join_all(&all.iter().collect::<Vec<_>>())
+    }
+
+    /// A drawing of profiles that are known to stay apart
+    pub(crate) fn of_profiles(profiles: Vec<Profile>) -> Self {
+        Self { profiles }
     }
 
     /// Makes sure that the profiles stay apart, and that no edge lies on another one

@@ -56,7 +56,7 @@ fn parts_on_one_plate_need_room_between_them() {
     }
     assert_says(
         &gap(cube_named("a"), cube_named("b"), 9.0),
-        "of shared material on plate 1. Without `plate`, a part goes where there is room, inside 1 x 10 x 10 mm",
+        "of shared material on plate 1. Without `plate` or a spot, a part goes where there is room, inside 1 x 10 x 10 mm",
     );
     // files round 10.2 mm, which leaves a gap that nobody can print
     let wide = |name| part(name, &cube(10.2, 10.0, 10.0, ORIGIN));
@@ -137,6 +137,49 @@ fn a_design_without_a_layout_still_has_its_parts_looked_at() {
     assert_says(&beds[0], "The part is 10 x 150 x 10 mm, and the bed");
     let plates = of(Subject::Plates, all);
     assert_eq!(plates[0].verdict, Verdict::Fails);
+}
+
+/// Two angles whose arms reach beside each other, so that their boxes overlap
+fn angles(apart: f64) -> Vec<Answer> {
+    let arms = [
+        span((0.0, 60.0), (0.0, 10.0), (0.0, 5.0)),
+        span((0.0, 10.0), (0.0, 60.0), (0.0, 5.0)),
+    ];
+    let angle = part("a", &joined(&arms[0], &arms[1]));
+    let half = Move(Affine::turn_z(180.0));
+    let far = Move(Affine::shift(v3(200.0, 0.0, 0.0)));
+    let other = part("b", &joined(&arms[0], &arms[1]));
+    let other = other.with_print(half).unwrap().with_place(far).unwrap();
+    // the ends of its arms lie so far from the arms of the first one
+    answers(vec![
+        angle.with_spot(1, (mm(-35.0), mm(-35.0))).unwrap(),
+        other.with_spot(1, (mm(35.0 + apart), mm(30.0))).unwrap(),
+    ])
+}
+
+#[test]
+fn parts_with_a_spot_are_judged_by_their_shapes_and_not_by_their_boxes() {
+    for (apart, came, measured) in [
+        (2.2, Passed, 2.2),
+        (1.0, Passed, 1.0),
+        (0.5, Warned, 0.5),
+        (0.0, Failed, 0.0),
+    ] {
+        let all = angles(apart);
+        let gaps = of(Subject::PlateGap, all.clone());
+        assert_eq!(gaps.len(), 1);
+        assert_is(&gaps[0], Subject::PlateGap, came, measured);
+        let plates = of(Subject::Plates, all);
+        assert_says(&plates[0], "the parts take 1 plate");
+    }
+}
+
+#[test]
+fn a_spot_that_leaves_a_part_over_the_edge_fails_and_stays() {
+    let aside = cube_named("a").with_spot(1, (mm(0.0), mm(-125.0)));
+    let bed = of(Subject::Bed, answers(vec![aside.unwrap()]));
+    assert_is(&bed[0], Subject::Bed, Failed, 2.0);
+    assert!(bed[0].text.ends_with("256 mm high"));
 }
 
 #[test]

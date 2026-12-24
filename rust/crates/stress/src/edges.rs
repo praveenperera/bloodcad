@@ -4,7 +4,7 @@ use std::fmt;
 
 use bloodcad_kernel::{
     ChamferSize, EdgeError, EdgeRound, FaceReach, FilletStop, InspectError, ShapeError, Solid,
-    Tolerance, V3,
+    SweepError, Tolerance, V3,
 };
 
 pub mod ball;
@@ -108,6 +108,8 @@ pub enum CaseError {
     Pick(InspectError),
     /// A round or flat that the case is made of
     Edge(EdgeError),
+    /// A sweep that the case is made of
+    Sweep(SweepError),
 }
 
 impl From<ShapeError> for CaseError {
@@ -128,12 +130,19 @@ impl From<EdgeError> for CaseError {
     }
 }
 
+impl From<SweepError> for CaseError {
+    fn from(e: SweepError) -> Self {
+        Self::Sweep(e)
+    }
+}
+
 impl fmt::Display for CaseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Shape(e) => e.fmt(f),
             Self::Pick(e) => e.fmt(f),
             Self::Edge(e) => e.fmt(f),
+            Self::Sweep(e) => e.fmt(f),
         }
     }
 }

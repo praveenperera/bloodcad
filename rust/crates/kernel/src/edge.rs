@@ -260,6 +260,18 @@ impl Solid {
             .collect()
     }
 
+    /// The same solid with a round on these edges, which are at least one, or nothing where the round
+    /// does not fit or cannot follow them. Unlike [`Solid::fillet`], this looks for no other size
+    pub(crate) fn rounded_if_room(
+        &self,
+        sides: &[Side],
+        radius: f64,
+        tolerance: Tolerance,
+    ) -> Option<Self> {
+        let form = EdgeWish::Round(radius).form(self, sides).ok()?;
+        form.built(self, sides, tolerance).ok()
+    }
+
     /// Works on some edges, at least one. A refusal for their size says where, what is in the way and which size
     /// works
     fn wished(
