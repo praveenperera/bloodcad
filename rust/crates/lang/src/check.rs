@@ -313,7 +313,7 @@ pub fn check(source: &Source, registry: &Registry) -> Report {
             !is_lost
                 || !matches!(
                     problem.code,
-                    ErrorCode::UnknownVariable | ErrorCode::UnknownCall | ErrorCode::UnknownType
+                    ErrorCode::UnknownName | ErrorCode::UnknownCall | ErrorCode::UnknownType
                 )
         });
     }

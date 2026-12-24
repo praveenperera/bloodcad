@@ -139,7 +139,7 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "",
             "",
         ),
-        Code::UnknownVariable => (
+        Code::UnknownName => (
             "No input, value or variable in reach has this name. A variable ends with its block.",
             "let half = widht / 2",
             "let half = width / 2",

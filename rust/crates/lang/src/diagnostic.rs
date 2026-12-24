@@ -56,7 +56,7 @@ codes! {
     NoCases "no_cases"
     // names
     /// A value that does not exist
-    UnknownVariable "unknown_variable"
+    UnknownName "unknown_name"
     /// A type that does not exist
     UnknownType "unknown_type"
     /// A function or method that does not exist

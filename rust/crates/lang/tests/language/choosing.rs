@@ -259,7 +259,7 @@ fn a_search_without_a_result_says_what_is_near() {
         ("dbg(part.faces(faces().any_of([]))?)", "empty_list", ""),
         (
             "dbg(part.named_faces(\"boar\")?)",
-            "unknown_name",
+            "unknown_face_name",
             "bore, plate",
         ),
         (
