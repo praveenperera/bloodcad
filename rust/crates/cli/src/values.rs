@@ -207,6 +207,23 @@ mod tests {
     use super::{Name, Parsed, parse};
 
     #[test]
+    fn the_files_of_the_page_are_read() {
+        let page = include_str!("../../../docs/command.md");
+        let examples = page.split("```json\n").skip(1);
+        let examples = examples.map(|own| own.split("```").next().unwrap_or_default());
+        let all: Vec<Parsed> = examples
+            .map(|own| parse(own.as_bytes()).unwrap_or_else(|why| panic!("{why}: {own}")))
+            .collect();
+        let variants: Vec<&str> = all
+            .iter()
+            .flat_map(|own| &own.variants)
+            .map(|(name, _)| name.as_str())
+            .collect();
+        assert_eq!(variants, ["small", "large"]);
+        assert!(all.iter().any(|own| !own.sizes.is_empty()));
+    }
+
+    #[test]
     fn values_are_what_somebody_would_write_on_the_command_line() {
         let text = r#" {"sizes": {"a": "80mm", "b": 3, "c": 3.0, "d": -1e-2, "e": true, "f": "A \"B\" \u00e9", "g": ""}} "#;
         let wanted = [

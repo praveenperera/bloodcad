@@ -1,12 +1,14 @@
 use std::time::Duration;
 
+use bloodcad::{Name, Point3, PrintedPiece, Volume};
+
 use super::orca::PlateTold;
-use super::{Checked, FilesTold, Hanging, Look, Pass, Slicing, in_the_air};
+use super::{Checked, FilesTold, Hanging, Look, Looked, Pass, Slicing, in_the_air};
 
 fn checked(slicing: Slicing) -> Checked {
     Checked {
         project: "clip.3mf".into(),
-        files: FilesTold::default(),
+        files: Looked::Done(FilesTold::default()),
         slicing,
         changed: Vec::new(),
         is_starter: false,
@@ -63,10 +65,14 @@ fn only_a_file_that_was_sliced_without_a_problem_is_ready() {
             ..checked(Slicing::Done(look()))
         },
         Checked {
-            files: FilesTold {
+            files: Looked::Done(FilesTold {
                 notes: Vec::new(),
                 faults: vec![gone.clone()],
-            },
+            }),
+            ..checked(Slicing::LeftOut)
+        },
+        Checked {
+            files: Looked::NotDone(gone.clone()),
             ..checked(Slicing::LeftOut)
         },
     ] {
@@ -81,6 +87,60 @@ fn only_a_file_that_was_sliced_without_a_problem_is_ready() {
         ..look()
     }));
     assert_eq!(settled.pass(), Some(Pass::Ready));
+}
+
+#[test]
+fn a_look_that_nobody_took_is_no_fault_of_the_design() {
+    let why = || "the disk is full".to_string();
+    let unread = |slicing| Checked {
+        files: Looked::NotDone(why()),
+        ..checked(slicing)
+    };
+    for (own, is_refused) in [
+        (checked(Slicing::NotDone(why())), false),
+        (unread(Slicing::LeftOut), false),
+        (unread(Slicing::NotDone(why())), false),
+        (checked(Slicing::Refused(why())), true),
+        (
+            checked(Slicing::Done(Look {
+                problems: vec![why()],
+                ..look()
+            })),
+            true,
+        ),
+        (checked(Slicing::Done(look())), false),
+    ] {
+        let mut text = String::new();
+        own.text(&mut text);
+        assert_eq!(own.is_refused(), is_refused, "{text}");
+    }
+}
+
+#[test]
+fn only_a_piece_that_settles_its_supports_may_hang_in_the_air() {
+    let piece = |name: &str, settles_supports| PrintedPiece {
+        name: Name::new(name).expect("a name"),
+        plate: Some(1),
+        size: Point3::ORIGIN,
+        volume: Volume::mm3(1.0),
+        settles_supports,
+    };
+    let warning = |name: &str| {
+        vec![format!(
+            "It seems object {name} has floating regions. Please re-orient the object or enable support generation."
+        )]
+    };
+    for (name, pieces, pass) in [
+        ("arm", vec![piece("arm", true)], Some(Pass::Ready)),
+        ("arm", vec![piece("arm", false), piece("leg", true)], None),
+        // a warning about something that nobody knows is no yes
+        ("head", vec![piece("arm", true)], None),
+    ] {
+        let mut own = look();
+        own.warn(&warning(name), &pieces);
+        assert_eq!(own.hanging.len(), 1);
+        assert_eq!(checked(Slicing::Done(own)).pass(), pass, "{name}");
+    }
 }
 
 #[test]

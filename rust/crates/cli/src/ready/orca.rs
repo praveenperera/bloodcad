@@ -217,7 +217,7 @@ impl Orca {
             }
         };
         // these are of Docker itself
-        if let Some(125..=127) = ran.code {
+        if matches!(ran.code, Some(125..=127)) {
             return Err(Trouble::NotDone(format!(
                 "OrcaSlicer could not be started: {}",
                 ran.last_words()
@@ -286,13 +286,29 @@ impl Sliced {
         };
         let result = text("result.json")
             .and_then(|own| serde_json::from_str(&own).map_err(|error| error.to_string()));
-        let result: ResultFile = match result {
-            Ok(own) => own,
-            Err(_) if !ran.is_good => return Err(refused(ran.last_words())),
-            Err(error) => return Err(refused(error)),
-        };
-        if result.return_code != 0 || !ran.is_good {
-            return Err(refused(result.error_string));
+        // it writes this for a file that it refuses too. Without it the run was ended from outside, such as for its memory, or broke
+        // down, and neither says anything about the file
+        let result: ResultFile = result.map_err(|error| {
+            let words = ran.last_words();
+            Trouble::NotDone(format!(
+                "OrcaSlicer came to its end without a result, with {}: {words} ({error})",
+                ran.code_text()
+            ))
+        })?;
+        if result.return_code != 0 {
+            let why = result.error_string.trim();
+            return Err(refused(if why.is_empty() {
+                format!("code {}, {}", result.return_code, ran.last_words())
+            } else {
+                why.into()
+            }));
+        }
+        if !ran.is_good {
+            return Err(Trouble::NotDone(format!(
+                "OrcaSlicer broke off behind its result, with {}: {}",
+                ran.code_text(),
+                ran.last_words()
+            )));
         }
         let project = Self {
             folder: folder.into(),
@@ -397,6 +413,15 @@ impl Stopped {
 }
 
 impl Ran {
+    fn code_text(&self) -> String {
+        match self.code {
+            // a container that takes more memory than it may is ended with this one
+            Some(137) => "exit code 137, as when it needs more than 4 GB".into(),
+            Some(code) => format!("exit code {code}"),
+            None => "no exit code".into(),
+        }
+    }
+
     /// The end of what it said, as a cause stands there
     fn last_words(&self) -> String {
         let lines = self.said.lines().map(str::trim);
@@ -464,4 +489,62 @@ fn read_all(mut from: Box<dyn std::io::Read + Send>) -> thread::JoinHandle<Strin
         let _ = from.read_to_end(&mut bytes);
         String::from_utf8_lossy(&bytes).into_owned()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::{Ran, Sliced, Trouble};
+
+    fn ran(code: i32) -> Ran {
+        Ran {
+            is_good: code == 0,
+            code: Some(code),
+            said: "starting\nreading the file".into(),
+        }
+    }
+
+    /// What a run is taken for that left this result and ended with this code
+    fn trouble(result: Option<&str>, code: i32) -> Trouble {
+        let folder = tempfile::tempdir().expect("a folder");
+        if let Some(text) = result {
+            fs::write(folder.path().join("result.json"), text).expect("a file");
+        }
+        match Sliced::read(folder.path(), &ran(code)) {
+            Ok(_) => panic!("{result:?} with {code} is a sliced file"),
+            Err(own) => own,
+        }
+    }
+
+    #[test]
+    fn only_a_result_of_the_slicer_speaks_against_the_file() {
+        // killed for its memory, broken down, and gone without a word
+        for (result, code) in [
+            (None, 137),
+            (None, 139),
+            (None, 0),
+            (Some("{\"return_"), 137),
+            (Some(r#"{"return_code": 0}"#), 143),
+        ] {
+            let own = trouble(result, code);
+            assert!(
+                matches!(&own, Trouble::NotDone(why) if why.contains("reading the file")),
+                "{result:?} {code}: {own:?}"
+            );
+        }
+        // its own codes are below zero, so a system tells -100 as 156
+        let own = trouble(
+            Some(r#"{"return_code": -100, "error_string": "Some objects are outside"}"#),
+            156,
+        );
+        let why = "OrcaSlicer does not slice it: Some objects are outside";
+        assert_eq!(own, Trouble::Refused(why.into()));
+        let own = trouble(Some(r#"{"return_code": -100}"#), 156);
+        let why = "OrcaSlicer does not slice it: code -100, starting; reading the file";
+        assert_eq!(own, Trouble::Refused(why.into()));
+        // it slices, and there is no plate
+        let own = trouble(Some(r#"{"return_code": 0}"#), 0);
+        assert!(matches!(own, Trouble::Refused(_)), "{own:?}");
+    }
 }

@@ -8,10 +8,11 @@ mod same;
 use std::fmt::Write as _;
 use std::fs;
 use std::io;
+use std::panic::resume_unwind;
 use std::path::Path;
 use std::thread;
 
-use bloodcad::{Bed, Design, File};
+use bloodcad::{Bed, File, PrintedPiece, Verified};
 use bloodcad_check::{Limits, check_parts, read_project};
 use bloodcad_lang::json::Json;
 
@@ -30,12 +31,19 @@ pub struct Checked {
     /// The file for OrcaSlicer, in the folder of the export
     pub project: String,
     /// What another program finds in the files of the parts
-    files: FilesTold,
+    files: Looked,
     slicing: Slicing,
     /// Files that somebody changed while this ran, so that the checks were about something else
     changed: Vec<String>,
     /// The model is still the one that `bloodcad new` writes
     is_starter: bool,
+}
+
+/// Whether another program saw the files of the parts
+enum Looked {
+    /// It could not get them, so nobody knows
+    NotDone(String),
+    Done(FilesTold),
 }
 
 #[derive(Default)]
@@ -87,21 +95,26 @@ pub enum Pass {
 impl Checked {
     /// Nothing, unless every single check passed
     pub fn pass(&self) -> Option<Pass> {
-        if !self.files.faults.is_empty() || !self.changed.is_empty() {
+        if self.is_refused() || !self.changed.is_empty() {
             return None;
         }
-        match &self.slicing {
-            Slicing::NotDone(_) | Slicing::Refused(_) => None,
-            Slicing::Done(own) if !own.is_good() => None,
-            Slicing::LeftOut => Some(Pass::NotSliced),
-            Slicing::Done(_) if self.is_starter => Some(Pass::Starter),
-            Slicing::Done(_) => Some(Pass::Ready),
+        match (&self.files, &self.slicing) {
+            (Looked::NotDone(_), _) | (_, Slicing::NotDone(_) | Slicing::Refused(_)) => None,
+            (_, Slicing::LeftOut) => Some(Pass::NotSliced),
+            (_, Slicing::Done(_)) if self.is_starter => Some(Pass::Starter),
+            (_, Slicing::Done(_)) => Some(Pass::Ready),
         }
     }
 
-    /// Whether the machine is at fault and not the model
-    fn is_undone(&self) -> bool {
-        matches!(self.slicing, Slicing::NotDone(_))
+    /// Whether somebody looked and found the design at fault. A look that nobody could take says nothing about it
+    fn is_refused(&self) -> bool {
+        let has_faults = matches!(&self.files, Looked::Done(own) if !own.faults.is_empty());
+        has_faults
+            || match &self.slicing {
+                Slicing::LeftOut | Slicing::NotDone(_) => false,
+                Slicing::Refused(_) => true,
+                Slicing::Done(own) => !own.is_good(),
+            }
     }
 
     pub fn text(&self, out: &mut String) {
@@ -110,10 +123,15 @@ impl Checked {
                 let _ = writeln!(out, "{start}{own}");
             }
         };
-        if self.files.faults.is_empty() {
-            out.push_str("ok   the files of the parts, as another program reads them\n");
+        match &self.files {
+            Looked::NotDone(why) => {
+                let _ = writeln!(out, "FAIL nobody looked at the files of the parts: {why}");
+            }
+            Looked::Done(own) if own.faults.is_empty() => {
+                out.push_str("ok   the files of the parts, as another program reads them\n");
+            }
+            Looked::Done(own) => lines(out, "FAIL files: ", &own.faults),
         }
-        lines(out, "FAIL files: ", &self.files.faults);
         match &self.slicing {
             Slicing::LeftOut => {
                 out.push_str(
@@ -148,6 +166,10 @@ impl Checked {
             Slicing::Refused(why) => ("refused", Some(why.as_str()), None),
             Slicing::Done(own) => ("done", None, Some(own)),
         };
+        let (unread, faults, notes) = match &self.files {
+            Looked::NotDone(why) => (Some(why.as_str()), &[][..], &[][..]),
+            Looked::Done(own) => (None, &own.faults[..], &own.notes[..]),
+        };
         let mut slicer = vec![("state", state.into()), ("reason", Json::text_or_null(why))];
         slicer.extend(match look {
             Some(own) => own.fields(),
@@ -156,8 +178,9 @@ impl Checked {
         Json::Object(vec![
             ("verdict", verdict.into()),
             ("project", self.project.as_str().into()),
-            ("faults", texts(&self.files.faults)),
-            ("notes", texts(&self.files.notes)),
+            ("unread", Json::text_or_null(unread)),
+            ("faults", texts(faults)),
+            ("notes", texts(notes)),
             ("slicer", Json::Object(slicer)),
             ("changed", texts(&self.changed)),
         ])
@@ -298,16 +321,21 @@ fn ready_all(args: &ReadyArgs) -> Result<Answer, Answer> {
                 let Judged::Verified(verified) = &runs[at].1.judged else {
                     continue;
                 };
-                let checks = Checked::of(own, verified.design(), orca.as_ref(), args.walls);
+                let checks = Checked::of(own, verified, orca.as_ref(), args.walls);
                 checked[at] = Some(Checked {
                     is_starter: session.text() == STARTER,
                     ..checks
                 });
             }
             for ((run, build), ends) in runs.iter().zip(&mut ends) {
-                if !args.no_ends && build.is_good() {
-                    *ends = session.ends(run, build, args.builds.unwrap_or(MOST_BUILDS));
+                if !build.is_good() {
+                    continue;
                 }
+                *ends = if args.no_ends {
+                    EndsTried::LeftOut
+                } else {
+                    session.ends(run, build, args.builds.unwrap_or(MOST_BUILDS))
+                };
             }
             // last, as the ends take the most time
             let changed = session.changed(&args.model);
@@ -324,7 +352,6 @@ fn ready_all(args: &ReadyArgs) -> Result<Answer, Answer> {
             }
         }
     }
-    let is_undone = checked.iter().flatten().any(Checked::is_undone);
     let all = runs.into_iter().zip(checked).zip(ends).zip(written);
     let all: Vec<Done<'_>> = all
         .map(|((((run, build), ready), ends), written)| {
@@ -342,11 +369,14 @@ fn ready_all(args: &ReadyArgs) -> Result<Answer, Answer> {
         .collect();
     let end = if all.iter().all(|own| own.is_good) {
         End::Done
-    } else if is_undone || all.iter().all(|own| own.passes()) {
-        // the design is right as far as anybody knows, and the machine is not
-        End::Failed
-    } else {
+    } else if all.iter().any(|own| {
+        let is_refused = own.ready.as_ref().is_some_and(Checked::is_refused);
+        is_refused || !own.build.is_good() || !own.ends.is_good()
+    }) {
         End::Refused
+    } else {
+        // the designs are right as far as anybody knows, and the machine is not
+        End::Failed
     };
     Ok(session.answer(session.results(all), Command::Ready, json, end))
 }
@@ -354,14 +384,15 @@ fn ready_all(args: &ReadyArgs) -> Result<Answer, Answer> {
 impl Checked {
     fn of(
         files: &ReadyFiles,
-        design: &Design,
+        verified: &Verified,
         orca: Option<&Result<Orca, Trouble>>,
         walls: u8,
     ) -> Self {
+        let design = verified.design();
         let project = format!("{}.3mf", design.name());
         let mut own = Self {
             project,
-            files: FilesTold::default(),
+            files: Looked::Done(FilesTold::default()),
             slicing: Slicing::LeftOut,
             changed: Vec::new(),
             is_starter: false,
@@ -376,15 +407,15 @@ impl Checked {
         let folder = match folder {
             Ok(own) => own,
             Err(error) => {
-                let why = format!("no copy of the files could be written to look at: {error}");
-                own.files.faults.push(why.clone());
+                let why = format!("no copy of them could be written: {error}");
+                own.files = Looked::NotDone(why.clone());
                 if orca.is_some() {
                     own.slicing = Slicing::NotDone(why);
                 }
                 return own;
             }
         };
-        own.files = FilesTold::of(folder.path());
+        own.files = Looked::Done(FilesTold::of(folder.path()));
         own.slicing = match orca {
             None => Slicing::LeftOut,
             Some(Err(Trouble::NotDone(why) | Trouble::Refused(why))) => {
@@ -392,7 +423,8 @@ impl Checked {
             }
             Some(Ok(orca)) => {
                 let bed = design.printer().bed();
-                match look(orca, &folder.path().join(&own.project), bed, walls) {
+                let project = folder.path().join(&own.project);
+                match look(orca, &project, bed, walls, &verified.pieces()) {
                     Ok(look) => Slicing::Done(look),
                     Err(Trouble::NotDone(why)) => Slicing::NotDone(why),
                     Err(Trouble::Refused(why)) => Slicing::Refused(why),
@@ -429,7 +461,13 @@ impl FilesTold {
 }
 
 /// Slices the file as most people print, and once with every place filled
-fn look(orca: &Orca, file: &Path, bed: Bed, walls: u8) -> Result<Look, Trouble> {
+fn look(
+    orca: &Orca,
+    file: &Path,
+    bed: Bed,
+    walls: u8,
+    pieces: &[PrintedPiece],
+) -> Result<Look, Trouble> {
     let refused = |error: String| Trouble::Refused(format!("the file for OrcaSlicer: {error}"));
     let given = read_project(file, &Limits::USUAL).map_err(|own| refused(own.to_string()))?;
     let size = [bed.width, bed.depth].map(|own| own.in_mm());
@@ -445,12 +483,8 @@ fn look(orca: &Orca, file: &Path, bed: Bed, walls: u8) -> Result<Look, Trouble> 
     let (usual, solid) = thread::scope(|scope| {
         let solid = scope.spawn(|| slice(Fill::Solid { filaments }, "solid"));
         let usual = slice(Fill::Usual { walls }, "usual");
-        let gone = || {
-            Err(Trouble::NotDone(
-                "a look at the sliced file broke off".into(),
-            ))
-        };
-        (usual, solid.join().unwrap_or_else(|_| gone()))
+        // a fault of this program stays one, and is not told as one of the slicer
+        (usual, solid.join().unwrap_or_else(|own| resume_unwind(own)))
     });
     let (usual, solid) = (usual?, solid?);
     let opened = read_project(&usual.project(), &Limits::USUAL)
@@ -474,7 +508,7 @@ fn look(orca: &Orca, file: &Path, bed: Bed, walls: u8) -> Result<Look, Trouble> 
     for (at, parts) in plates.iter().enumerate() {
         out.cover(&solid, at, parts);
     }
-    out.warn(&usual, plates.iter().flatten());
+    out.warn(&usual.warnings, pieces);
     Ok(out)
 }
 
@@ -516,16 +550,16 @@ impl Look {
     }
 
     /// Takes the warnings of the slicer apart
-    fn warn<'a>(&mut self, usual: &Sliced, parts: impl Iterator<Item = &'a same::Part>) {
-        let parts: Vec<&same::Part> = parts.collect();
-        for text in &usual.warnings {
+    fn warn(&mut self, warnings: &[String], pieces: &[PrintedPiece]) {
+        for text in warnings {
             let Some((name, what)) = in_the_air(text) else {
                 self.notes.push(format!("OrcaSlicer says: {text}"));
                 continue;
             };
-            // two parts can have one name, and then both have to be settled
-            let mut own = parts.iter().filter(|own| own.name == name).peekable();
-            let is_settled = own.peek().is_some() && own.all(|own| own.decides_supports);
+            // the file cannot tell it, as `.Off` without a limit is in there too. A name that no piece has settles nothing
+            let mut own = pieces.iter().filter(|own| own.name.as_str() == name);
+            let is_settled = own.next().is_some_and(|own| own.settles_supports)
+                && own.all(|own| own.settles_supports);
             if is_settled {
                 self.notes.push(format!(
                     "{name}: OrcaSlicer finds {what}, and the model says itself how it prints"
@@ -537,7 +571,7 @@ impl Look {
                 is_settled,
             });
         }
-        let support: f64 = usual.plates.iter().map(|own| own.support).sum();
+        let support: f64 = self.plates.iter().map(|own| own.support).sum();
         if support > 0.0 {
             self.notes
                 .push(format!("OrcaSlicer adds {support:.0} mm³ of supports"));

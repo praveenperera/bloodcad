@@ -129,6 +129,43 @@ fn an_end_that_fails_keeps_all_files_back() {
 }
 
 #[test]
+fn a_fault_of_the_model_counts_more_than_a_slicer_that_is_not_there() {
+    let broken = PLATE.replace("ensure(width < 55mm", "let _hole = box(width: 55mm - width, depth: 1mm, height: 1mm, center: (0mm, 0mm, 0mm))?\n    ensure(width < 99mm");
+    let folder = Folder::new("ready-both", &[("plate.bcad", &broken)]);
+    let (exit, text) = alone(&folder, &["ready", "plate.bcad"]);
+    assert_eq!(exit, 1, "{text}");
+    assert_has(
+        &text,
+        &["FAIL slicing was not done: ", "NOT READY: refused: "],
+    );
+}
+
+#[test]
+fn a_folder_that_does_not_take_the_files_is_no_fault_of_the_model() {
+    let folder = Folder::new("ready-taken", &[("plate.bcad", PLATE), ("taken", "")]);
+    for command in [
+        &["export", "plate.bcad", "--out", "taken"][..],
+        &["ready", "plate.bcad", "--out", "taken", "--no-slicer"],
+    ] {
+        let (exit, text) = alone(&folder, command);
+        assert_eq!(exit, 2, "{text}");
+        assert_has(&text, &["taken", "error["]);
+    }
+}
+
+#[test]
+fn ends_that_were_left_out_are_told() {
+    let folder = Folder::new("ready-no-ends", &[("plate.bcad", PLATE)]);
+    let (exit, text) = alone(
+        &folder,
+        &["ready", "plate.bcad", "--no-ends", "--no-slicer"],
+    );
+    assert_eq!(exit, 0, "{text}");
+    let note = "note the ends of the ranges were left out. Before others change the sizes: bloodcad check plate.bcad --ends\n";
+    assert_has(&text, &[note]);
+}
+
+#[test]
 fn a_number_of_walls_that_nobody_prints_is_refused() {
     let folder = Folder::new("ready-walls", &[("plate.bcad", PLATE)]);
     for walls in [
@@ -150,12 +187,14 @@ fn orca_slicer_judges_the_files_that_are_written() {
         "part(\"table\", post.join(top)?)",
         "part(\"table\", post.join(top)?, supports: .Everywhere)",
     );
+    let off = settled.replace(".Everywhere", ".Off");
     let folder = Folder::new(
         "ready-orca",
         &[
             ("plate.bcad", PLATE),
             ("table.bcad", TABLE),
             ("settled.bcad", &settled),
+            ("off.bcad", &off),
         ],
     );
     let (exit, text) = folder.told(&["ready", "plate.bcad", "--walls", "3"]);
@@ -187,6 +226,10 @@ fn orca_slicer_judges_the_files_that_are_written() {
         &["FAIL table would print in the air", "supports: .Everywhere"],
     );
     assert!(!folder.0.join("out/table/table.3mf").exists());
+    // without a limit for what hangs over, this only repeats what the slicer does anyway
+    let (exit, text) = folder.told(&["ready", "off.bcad"]);
+    assert_eq!(exit, 1, "{text}");
+    assert_has(&text, &["FAIL table would print in the air"]);
     let (exit, text) = folder.told(&["ready", "settled.bcad"]);
     assert_eq!(exit, 0, "{text}");
     assert_has(&text, &["of supports\n", "READY: "]);

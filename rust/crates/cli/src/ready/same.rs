@@ -226,7 +226,6 @@ pub fn placed(project: &Project, plate: usize, bed: [f64; 2]) -> Result<Vec<Part
         let setting = |key: &str| item.settings.get(key).map(String::as_str);
         Ok(Part {
             name: item.name.clone(),
-            decides_supports: setting("enable_support").is_some(),
             has_raft: setting("raft_layers").is_some_and(|own| own != "0"),
             bodies: bodies.collect::<Result<_, String>>()?,
         })
@@ -237,8 +236,6 @@ pub fn placed(project: &Project, plate: usize, bed: [f64; 2]) -> Result<Vec<Part
 /// A part on a plate
 pub struct Part {
     pub name: String,
-    /// The model says whether it gets supports, so nobody has to guess
-    pub decides_supports: bool,
     pub has_raft: bool,
     pub bodies: Vec<Placed>,
 }

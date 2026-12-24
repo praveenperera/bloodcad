@@ -15,6 +15,7 @@ use bloodcad_lang::{
 };
 
 use crate::blame::Blame;
+use crate::list::shell_word;
 use crate::model::{
     Build, Compared, Done, EndsTried, Files, FilesThere, Judged, Misnamed, Results, StepWritten,
     Written,
@@ -174,6 +175,13 @@ impl Shown<'_> {
         self.build_text(out, &done.build);
         match &done.ends {
             EndsTried::NotAsked => {}
+            EndsTried::LeftOut => {
+                let _ = writeln!(
+                    out,
+                    "note the ends of the ranges were left out. Before others change the sizes: bloodcad check {} --ends",
+                    shell_word(self.source.name())
+                );
+            }
             EndsTried::Skipped => out.push_str(
                 "the ends of the ranges were not tried, as the sizes as given do not hold\n",
             ),
@@ -341,7 +349,7 @@ impl Shown<'_> {
         let blame = done.build.blame.as_ref();
         fields.push(("blame", blame.map_or(Json::Null, Blame::json)));
         let ends = match &done.ends {
-            EndsTried::NotAsked | EndsTried::Skipped => Json::Null,
+            EndsTried::NotAsked | EndsTried::LeftOut | EndsTried::Skipped => Json::Null,
             EndsTried::Tried(ends) => ends.json(),
         };
         fields.push(("ends", ends));

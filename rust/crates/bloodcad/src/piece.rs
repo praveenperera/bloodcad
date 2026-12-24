@@ -69,6 +69,9 @@ pub struct PrintedPiece {
     pub size: Point3,
     /// The volume of its facets
     pub volume: Volume,
+    /// Whether the model settles how it prints where it hangs over: with supports, or with
+    /// [`Supports::Off`] and a limit for its overhangs. `Off` alone only repeats what a slicer does anyway
+    pub settles_supports: bool,
 }
 
 /// Everything of a design that prints, with what the seams of split parts add to its checks
@@ -97,6 +100,7 @@ impl PieceSet {
                 plate,
                 size: piece.lying.bounds().size().into(),
                 volume: Volume::mm3(piece.lying.volume()),
+                settles_supports: piece.options.settles_supports(),
             })
             .collect()
     }

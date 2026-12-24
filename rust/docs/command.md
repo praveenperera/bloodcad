@@ -41,10 +41,10 @@ One file can hold several sets of sizes. `sizes` goes for all of them:
 ```json
 {
   "sizes": {"wall": "2mm"},
-  "variants": [
-    {"name": "small", "sizes": {"width": "60mm"}},
-    {"name": "large", "sizes": {"width": "120mm"}}
-  ]
+  "variants": {
+    "small": {"width": "60mm"},
+    "large": {"width": "120mm"}
+  }
 }
 ```
 
@@ -98,7 +98,8 @@ yet, and `--except ID` goes on without that answer, as in `--except clearance:li
 
 ## Exit codes and JSON
 
-All commands take `--json` and then print one object on one line. The exit codes are the same with and without it:
+All commands take `--json` and then print one object on one line, also when an argument is wrong. That one has `ok` and `problems`. The
+exit codes are the same with and without it:
 
 | Code | Meaning |
 | --- | --- |
@@ -138,23 +139,24 @@ sees your projects or settings.
 - Every part has to keep its name, size, place, filament, paint and supports, and with walls and infill everywhere no place of it may stay
   without plastic
 - A part that would print in the air fails, unless the model says itself how it prints: `supports: .Everywhere`, or `.Off` with a
-  `most_reach`
+  `most_reach` or a `most_overhang`. `.Off` alone settles nothing
 - Each plate comes with its grams and its time, for `--walls N` walls and 15% infill at slow speeds, so your own slicer says less
-- `--no-ends` and `--no-slicer` leave a step out. Only a file that OrcaSlicer sliced is ever called ready. Without Docker the answer is that
-  slicing was not done, with exit code 2
+- `--no-ends` and `--no-slicer` leave a step out, and the answer says so. Only a file that OrcaSlicer sliced is ever called ready
+- Without Docker, or when OrcaSlicer ends without a result, the answer is that slicing was not done, with exit code 2. When something is
+  wrong with the model too, that counts, with 1
 
 In the JSON `ready` is `null` for the other commands, and when the checks do not get that far. `verdict` is `ready`, `not_ready`,
 `not_sliced`, or `still_the_starter` for a model of `bloodcad new` that nobody changed. `project` is the file to open in the folder of the
 export. `slicer` has `state`, which is `done`, `refused`, `not_done` or `left_out`, with `reason`, `walls`, `plates` with `grams`, `layers`,
-`seconds` and `support_mm3`, `problems`, `in_the_air` and `notes`. `faults` and `notes` are about the files of the parts, and `changed`
-names files that somebody changed while it ran.
+`seconds` and `support_mm3`, `problems`, `in_the_air` and `notes`. `faults` and `notes` are about the files of the parts, `unread` says why
+nobody could look at them, and `changed` names files that somebody changed while it ran.
 
 ## Measuring a file
 
 `measure FILE` reads STL, 3MF, OBJ, GLB or STEP and gives each part with its box, volume, thinnest wall, sharpest edge and narrowest gap,
 and `measure A B` how far two parts are apart or how much of them overlaps. `--features` lists holes, slots, pockets, bosses, rounds and
 chamfers, and `--faces` the faces. Take parts that go together from the folder `assembled` of an export. An STL or an OBJ has no unit, and
-is taken in mm. What cannot be measured is `unknown` with a reason, never zero.
+is taken in mm. What cannot be measured is `unknown` with a reason, never zero. So is the distance when two files have more than two parts.
 
 ## Looking something up
 
