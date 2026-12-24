@@ -120,7 +120,8 @@ impl Design {
         &self.name
     }
 
-    pub(crate) fn inputs(&self) -> &[(String, String)] {
+    /// The sizes that it was made with, as [`with_inputs`](Self::with_inputs) took them
+    pub fn inputs(&self) -> &[(String, String)] {
         &self.inputs
     }
 

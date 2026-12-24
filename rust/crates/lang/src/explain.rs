@@ -134,6 +134,11 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "",
             "",
         ),
+        Code::BadValues => (
+            "The file behind `--file` is no JSON object with `sizes` or `variants`, each name in it once, or `--variant` names none of them. Values are written as on the command line, so a length is a text with its unit, and whole numbers, true and false go without quotes.",
+            "",
+            "",
+        ),
         Code::UnwritableFile => (
             "A file could not be written, so the one from before is still there as it was. The message has the reason of the system.",
             "",

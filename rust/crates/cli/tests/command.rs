@@ -170,8 +170,8 @@ fn both_ends_of_every_range_are_built() {
         &text,
         &[
             "holds with width=4mm",
-            "refused with width=300mm",
-            "1 of 2 edges",
+            "fails with width=300mm",
+            "1 of 2 ends failed",
         ],
     );
     let small = BLOCK.replace("300mm", "200mm");

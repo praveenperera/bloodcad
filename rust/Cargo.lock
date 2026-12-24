@@ -145,6 +145,7 @@ dependencies = [
  "bloodcad",
  "bloodcad-check",
  "bloodcad-compare",
+ "bloodcad-kernel",
  "bloodcad-lang",
  "bloodcad-models",
  "bloodcad-trig",
@@ -152,6 +153,7 @@ dependencies = [
  "mimalloc",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
 ]
 

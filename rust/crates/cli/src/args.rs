@@ -69,6 +69,12 @@ pub struct ModelArgs {
     /// Sizes that differ from the model, such as width=80mm
     #[arg(value_name = "NAME=VALUE", value_parser = size)]
     pub sizes: Vec<(String, String)>,
+    /// A JSON file with sizes, as in {"sizes": {"width": "80mm"}}. Those on the command line win
+    #[arg(long = "file", value_name = "VALUES.json")]
+    pub values: Option<PathBuf>,
+    /// Only this one of the variants in VALUES.json. Without it, each of them, in a folder of its own
+    #[arg(long, value_name = "NAME", requires = "values")]
+    pub variant: Option<String>,
     /// The profile of a measured printer. Without it, printer.json beside the model is used if there is one
     #[arg(long, value_name = "FILE")]
     pub printer: Option<PathBuf>,
@@ -88,9 +94,13 @@ pub struct ModelArgs {
 pub struct CheckArgs {
     #[command(flatten)]
     pub model: ModelArgs,
-    /// Also build it with each size at both ends of its range
+    /// Also build it with each size at both ends of its range, and then with pairs of them. A size that the model itself refuses there is
+    /// no failure
     #[arg(long)]
     pub ends: bool,
+    /// The most builds of sizes that stand at an end together. Without it, 40
+    #[arg(long, value_name = "N", requires = "ends")]
+    pub builds: Option<usize>,
 }
 
 #[derive(ClapArgs)]

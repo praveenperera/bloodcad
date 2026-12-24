@@ -1,28 +1,34 @@
 //! From a model to a design that is checked, and to its files
 
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
+use std::mem;
 use std::path::{Path, PathBuf};
+use std::slice;
 use std::time::{Duration, Instant};
 
 use bloodcad::{
-    Budget, Design, Exceptions, Export, Fault, FaultCode, FilesIn, Refused, Report, Verified,
-    WrittenStep,
+    Budget, Design, Exceptions, Export, Fault, FaultCode, FilesIn, Leftovers, Name, ReadyExport,
+    Refused, Report, Verified, WrittenStep,
 };
-use bloodcad_lang::diagnostic::Code;
+use bloodcad_lang::diagnostic::{Code, Diagnostic};
 use bloodcad_lang::nearest::nearest;
 use bloodcad_lang::source::Source;
-use bloodcad_lang::{FileName, InputInfo, Job, Limits, Outcome, hint_of, run};
+use bloodcad_lang::{Checked, FileName, Job, Limits, Outcome, check_sizes, hint_of, run};
 
 use crate::args::{CheckArgs, ExportArgs, ModelArgs};
+use crate::ends::{self, EndBuild, Ends, MOST_BUILDS, Moved, try_ends};
 use crate::file::{put, read};
 use crate::printer::Chosen;
-use crate::show::{Command, Shown, failure};
+use crate::show::{Command, Shown, build_json, failure, trouble_text};
+use crate::values::{Sizes, Values};
 use crate::{Answer, End};
 
 /// What came of a design
 pub enum Judged {
-    /// There is none, as the model has errors
+    /// There is none, as the model has errors or a step gave no shape
     NoDesign,
+    /// There is none, as the model says itself that these sizes do not go together
+    ModelRefuses(Box<Diagnostic>),
     /// Something in it does not hold, or nobody can tell
     Refused(Box<Refused>),
     /// An exception names no answer, so the caller thinks of something that is not looked at
@@ -80,15 +86,33 @@ impl Build {
     /// The design that was judged
     fn design(&self) -> Option<&Design> {
         match &self.judged {
-            Judged::NoDesign | Judged::Stopped(_) => None,
+            Judged::NoDesign | Judged::ModelRefuses(_) | Judged::Stopped(_) => None,
             Judged::Refused(own) => Some(&own.design),
             Judged::Misnamed(own) => Some(&own.design),
             Judged::Verified(own) => Some(own.design()),
         }
     }
 
+    /// The same without its solids, as there can be many of these builds
+    fn at_ends(&self, source: &Source, moved: Moved) -> EndBuild {
+        let (outcome, warnings) = match &self.judged {
+            Judged::Verified(own) => (ends::Outcome::Holds, Some(warnings(own.report()))),
+            Judged::ModelRefuses(why) => (ends::Outcome::ModelRefuses(why.clone()), None),
+            Judged::Refused(own) => (ends::Outcome::Fails, Some(warnings(&own.report))),
+            Judged::Misnamed(own) => (ends::Outcome::Fails, Some(warnings(&own.report))),
+            Judged::NoDesign | Judged::Stopped(_) => (ends::Outcome::Fails, None),
+        };
+        EndBuild {
+            moved,
+            outcome,
+            warnings,
+            trouble: trouble_text(source, self),
+            json: build_json(source, self),
+        }
+    }
+
     /// What an earlier export left in a folder, seen from this design
-    fn files_in(&self, folder: &Path) -> FilesThere {
+    pub fn files_in(&self, folder: &Path) -> FilesThere {
         match self.design().map(|design| design.files_in(folder)) {
             Some(Ok(files)) => FilesThere::of(files),
             Some(Err(fault)) => FilesThere::Unknown {
@@ -108,6 +132,31 @@ impl Build {
             Err(error) => format!("the folder cannot be read: {error}"),
         };
         FilesThere::Unknown { why, hint: None }
+    }
+}
+
+/// The answers that hold and that somebody should look at
+fn warnings(report: &Report) -> Vec<bloodcad::Answer> {
+    let all = report.answers.iter();
+    all.filter(|own| own.is_warning).cloned().collect()
+}
+
+/// What a check does about the ends of the ranges
+pub enum EndsTried {
+    /// Nobody asked for them
+    NotAsked,
+    /// The sizes as given do not hold, so each end would only tell the same
+    Skipped,
+    Tried(Ends),
+}
+
+impl EndsTried {
+    pub fn is_good(&self) -> bool {
+        match self {
+            Self::NotAsked => true,
+            Self::Skipped => false,
+            Self::Tried(ends) => ends.is_good(),
+        }
     }
 }
 
@@ -152,12 +201,6 @@ impl FilesThere {
     }
 }
 
-/// A build with one size at an end of its range
-pub struct EdgeBuild {
-    pub size: String,
-    pub build: Build,
-}
-
 /// The files of an export
 pub struct Written {
     pub folder: PathBuf,
@@ -198,21 +241,47 @@ pub struct StepWritten {
     pub contents: WrittenStep,
 }
 
-impl Files {
-    fn write(verified: &Verified, folder: &Path, args: &ExportArgs) -> Result<Self, Fault> {
-        // what cannot become a STEP file is refused before anything is written
-        let step = match &args.step {
+/// What a caller wants beside the files for a slicer
+pub struct Wanted<'a> {
+    /// Give up the places of the export before
+    pub is_anew: bool,
+    /// The STEP file to write
+    pub step: Option<&'a Path>,
+}
+
+/// All files of an export, which their folder takes. Nothing is written yet
+pub struct ReadyFiles {
+    export: ReadyExport,
+    step: Option<StepWritten>,
+    /// How long it took to make them
+    time: Duration,
+}
+
+impl ReadyFiles {
+    fn of(verified: &Verified, folder: &Path, wanted: &Wanted<'_>) -> Result<Self, Fault> {
+        let step = match wanted.step {
             Some(path) => Some(StepWritten {
-                path: path.clone(),
+                path: path.into(),
                 contents: verified.step_assembly()?.write()?,
             }),
             None => None,
         };
-        let export = if args.anew {
-            verified.export_anew(folder)?
+        let leftovers = if wanted.is_anew {
+            Leftovers::Remove
         } else {
-            verified.export(folder)?
+            Leftovers::Keep
         };
+        let export = verified.ready_export(folder, leftovers)?;
+        Ok(Self {
+            export,
+            step,
+            time: Duration::ZERO,
+        })
+    }
+
+    fn write(self) -> Result<Files, Fault> {
+        let Self { export, step, .. } = self;
+        let export = export.write()?;
         if let Some(step) = &step {
             put(&step.path, step.contents.text()).map_err(|error| {
                 let what = format!("STEP file {}", step.path.display());
@@ -221,7 +290,7 @@ impl Files {
                 )
             })?;
         }
-        Ok(Self { export, step })
+        Ok(Files { export, step })
     }
 }
 
@@ -239,45 +308,161 @@ pub fn read_model(path: &Path, json: bool) -> Result<Source, Answer> {
 }
 
 /// A model with all that its builds need
-struct Session {
+pub struct Session {
     source: Source,
     /// What the design and its file with all plates are called
     name: String,
     /// Where the model lies
     folder: PathBuf,
-    /// Where its files go
-    out: PathBuf,
     printer: Chosen,
     exceptions: Vec<String>,
-    sizes: Vec<(String, String)>,
+    /// Those of the command line
+    given: Vec<(String, String)>,
+    /// Those of a file
+    values: Option<Values>,
+    runs: Runs,
+}
+
+/// The builds that a caller asks for
+enum Runs {
+    One(Run),
+    /// One for each variant of a file with sizes. They hold together or not at all
+    Each(Vec<Run>),
+}
+
+impl Runs {
+    fn all(&self) -> &[Run] {
+        match self {
+            Self::One(run) => slice::from_ref(run),
+            Self::Each(runs) => runs,
+        }
+    }
+}
+
+/// The sizes of one build, and where its files go
+pub struct Run {
+    pub variant: Option<Name>,
+    /// From the command line and the file with sizes
+    sizes: Sizes,
+    pub out: PathBuf,
 }
 
 impl Session {
-    fn open(args: &ModelArgs) -> Result<Self, Answer> {
+    pub fn open(args: &ModelArgs) -> Result<Self, Answer> {
         let source = read_model(&args.file, args.json)?;
         let folder = args.file.parent().unwrap_or(Path::new("")).to_path_buf();
         let printer = Chosen::new(args.printer.as_deref(), &folder, args.json)?;
+        let values = match &args.values {
+            Some(path) => Some(Values::read(path, args.json)?),
+            None => None,
+        };
         let stem = args.file.file_stem().unwrap_or_default();
+        let out = args.out.clone();
+        let out = out.unwrap_or_else(|| Path::new("out").join(stem));
+        let runs = Self::sizes_of(args, values.as_ref(), out)?;
         Ok(Self {
             source,
             name: design_name(&stem.to_string_lossy()),
             folder,
-            out: args
-                .out
-                .clone()
-                .unwrap_or_else(|| Path::new("out").join(stem)),
             printer,
             exceptions: args.except.clone(),
-            sizes: args.sizes.clone(),
+            given: args.sizes.clone(),
+            values,
+            runs,
         })
+    }
+
+    fn sizes_of(args: &ModelArgs, values: Option<&Values>, out: PathBuf) -> Result<Runs, Answer> {
+        let variants = values.map_or(&[][..], |own| &own.variants);
+        let run = |own: &(Name, Sizes)| {
+            let (name, sizes) = own;
+            Run {
+                variant: Some(name.clone()),
+                sizes: values.map_or(Vec::new(), |own| own.under(Some(sizes), &args.sizes)),
+                out: out.join(name.as_str()),
+            }
+        };
+        if let Some(wanted) = &args.variant {
+            if let Some(own) = variants.iter().find(|(name, _)| name.as_str() == wanted) {
+                return Ok(Runs::One(run(own)));
+            }
+            let message = format!("there is no variant {wanted:?}");
+            let names: Vec<&str> = variants.iter().map(|(name, _)| name.as_str()).collect();
+            let hint = match nearest(wanted, names.iter().copied()) {
+                Some(near) => format!("write --variant {near}"),
+                None if names.is_empty() => {
+                    r#"name a file with {"variants": {..}} behind --file"#.into()
+                }
+                None => format!("the variants are {}", names.join(", ")),
+            };
+            return Err(failure(Code::BadValues, &message, &hint, args.json));
+        }
+        Ok(if variants.is_empty() {
+            Runs::One(Run {
+                variant: None,
+                sizes: match values {
+                    Some(own) => own.under(None, &args.sizes),
+                    None => args.sizes.clone(),
+                },
+                out,
+            })
+        } else {
+            Runs::Each(variants.iter().map(run).collect())
+        })
+    }
+
+    /// Refuses what is for one build where the caller asks for several
+    fn only_one(&self, option: &str, json: bool) -> Result<(), Answer> {
+        let Runs::Each(runs) = &self.runs else {
+            return Ok(());
+        };
+        let names = runs.iter().filter_map(|own| own.variant.as_ref());
+        let names: Vec<&str> = names.map(Name::as_str).collect();
+        let message = format!("{option} is for one build, and the file with sizes has variants");
+        let hint = format!("add --variant with one of {}", names.join(", "));
+        Err(failure(Code::BadValues, &message, &hint, json))
+    }
+
+    /// Reads a file that an input names
+    fn read(&self, name: FileName<'_>) -> io::Result<Vec<u8>> {
+        let path = match name {
+            FileName::OfModel(path) => self.folder.join(path),
+            FileName::OfCaller(path) => path.into(),
+        };
+        read(&path)
+    }
+
+    /// What is wrong with a size of the file, also in a variant that nobody asked for and where the command line has the same size.
+    /// Then all that is wrong is told at once
+    fn bad_values(&self) -> Option<Checked> {
+        let values = self.values.as_ref()?;
+        let read = |name: FileName<'_>| self.read(name);
+        let of = |sizes: &[(String, String)]| check_sizes(&self.source, sizes, &read);
+        let is_of_size = |own: &Diagnostic| own.argument.is_some();
+        let mut checked = of(&values.sizes);
+        let all = mem::take(&mut checked.problems);
+        let (mut sizes, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(is_of_size);
+        sizes = sizes
+            .into_iter()
+            .map(|own| values.blamed(None, own))
+            .collect();
+        for (name, variant) in &values.variants {
+            let own = of(variant).problems.into_iter().filter(is_of_size);
+            sizes.extend(own.map(|own| values.blamed(Some(name), own)));
+        }
+        sizes.extend(of(&self.given).problems.into_iter().filter(is_of_size));
+        checked.problems = rest.into_iter().chain(sizes).collect();
+        // each build would tell the same
+        checked
+            .problems
+            .iter()
+            .any(Diagnostic::is_error)
+            .then_some(checked)
     }
 
     fn build(&self, sizes: &[(String, String)], exceptions: &Exceptions) -> Build {
         let limits = Limits::default();
-        let read = |name: FileName<'_>| match name {
-            FileName::OfModel(path) => read(&self.folder.join(path)),
-            FileName::OfCaller(path) => read(Path::new(path)),
-        };
+        let read = |name: FileName<'_>| self.read(name);
         let mut outcome = run(&Job {
             source: &self.source,
             sizes,
@@ -288,7 +473,10 @@ impl Session {
         let start = Instant::now();
         // the design moves on, so nothing can look at it beside its report
         let judged = match outcome.design.take() {
-            None => Judged::NoDesign,
+            None => match refusal(&outcome.checked.problems) {
+                Some(why) => Judged::ModelRefuses(Box::new(why.clone())),
+                None => Judged::NoDesign,
+            },
             Some(design) => {
                 let budget = Budget::new().time(limits.time).triangles(limits.triangles);
                 match budget.run(|| Ok(design.with_name(&self.name)?.verify(exceptions))) {
@@ -308,8 +496,8 @@ impl Session {
     /// The build that the caller asked for. Its exceptions have to be about something
     ///
     /// At the edges of a size a part or a fit may be gone, so they count only here
-    fn main_build(&self) -> Build {
-        let build = self.build(&self.sizes, &Exceptions::named(&self.exceptions));
+    pub fn main_build(&self, run: &Run) -> Build {
+        let build = self.build(&run.sizes, &Exceptions::named(&self.exceptions));
         let judged = match build.judged {
             Judged::Refused(refused) if !refused.unknown.is_empty() => {
                 Judged::Misnamed(Box::new(Misnamed::of(*refused)))
@@ -319,22 +507,37 @@ impl Session {
         Build { judged, ..build }
     }
 
-    /// Builds with every size at the edges of its range, and the others as they are
-    fn edges(&self, inputs: &[InputInfo]) -> Vec<EdgeBuild> {
+    /// Builds with the sizes at the ends of their ranges, if the sizes as given hold
+    pub fn ends(&self, run: &Run, first: &Build, most: usize) -> EndsTried {
+        let Judged::Verified(verified) = &first.judged else {
+            return EndsTried::Skipped;
+        };
         let exceptions = Exceptions::if_there(&self.exceptions);
-        let mut builds = Vec::new();
-        for input in inputs {
-            for edge in &input.edges {
-                let mut sizes = self.sizes.clone();
-                sizes.retain(|(name, _)| *name != input.name);
-                sizes.push((input.name.clone(), edge.clone()));
-                builds.push(EdgeBuild {
-                    size: format!("{}={edge}", input.name),
-                    build: self.build(&sizes, &exceptions),
-                });
-            }
-        }
-        builds
+        let mut build = |moved: Moved| {
+            let is_moved = |own: &str| moved.iter().any(|(name, _)| name == own);
+            let mut sizes = run.sizes.clone();
+            sizes.retain(|(name, _)| !is_moved(name));
+            sizes.extend(moved.iter().cloned());
+            self.build(&sizes, &exceptions).at_ends(&self.source, moved)
+        };
+        EndsTried::Tried(try_ends(
+            &first.outcome.checked.inputs,
+            verified.design().inputs(),
+            warnings(verified.report()),
+            most,
+            &mut build,
+        ))
+    }
+}
+
+/// What the model says by an `ensure` or a fault of its own, if that is all that is wrong
+///
+/// Only words of the model have this code. A fault of the geometry that it hands on keeps its own
+fn refusal(problems: &[Diagnostic]) -> Option<&Diagnostic> {
+    let mut errors = problems.iter().filter(|own| own.is_error());
+    match (errors.next(), errors.next()) {
+        (Some(own), None) if own.code == Code::Refused => Some(own),
+        _ => None,
     }
 }
 
@@ -363,73 +566,226 @@ fn design_name(stem: &str) -> String {
     }
 }
 
-pub fn check(args: &CheckArgs) -> Answer {
-    let session = match Session::open(&args.model) {
-        Ok(session) => session,
-        Err(answer) => return answer,
-    };
-    let build = session.main_build();
-    let edges = if args.ends && build.is_good() {
-        session.edges(&build.outcome.checked.inputs)
-    } else {
-        Vec::new()
-    };
-    let is_good = build.is_good() && edges.iter().all(|edge| edge.build.is_good());
-    Shown {
-        source: &session.source,
-        printer: &session.printer,
-        build: &build,
-        edges: &edges,
-        written: None,
-        command: Command::Check,
-        there: Some((&session.out, build.files_in(&session.out))),
-        is_good,
+/// What came of one run
+pub struct Done<'a> {
+    pub run: &'a Run,
+    pub build: Build,
+    pub ends: EndsTried,
+    pub written: Option<Written>,
+    /// What an earlier export left in its folder. Nothing after a new export
+    pub there: Option<FilesThere>,
+    pub is_good: bool,
+}
+
+/// What a command has to show
+pub enum Results<'a> {
+    One(Box<Done<'a>>),
+    /// One for each variant
+    Each(Vec<Done<'a>>),
+    /// Something is wrong with the model or its sizes already, so no variant was built
+    NoSizes(Checked),
+}
+
+impl Session {
+    /// What to show if the model or a size is wrong, before anything is built
+    pub fn no_sizes(&self) -> Option<Results<'_>> {
+        let checked = self.bad_values()?;
+        Some(match &self.runs {
+            Runs::Each(_) => Results::NoSizes(checked),
+            Runs::One(run) => {
+                let build = Build {
+                    outcome: Outcome {
+                        checked,
+                        design: None,
+                        log: Vec::new(),
+                        check_time: Duration::ZERO,
+                        run_time: Duration::ZERO,
+                    },
+                    judged: Judged::NoDesign,
+                    verify_time: Duration::ZERO,
+                };
+                Results::One(Box::new(Done {
+                    run,
+                    there: Some(build.files_in(&run.out)),
+                    build,
+                    ends: EndsTried::NotAsked,
+                    written: None,
+                    is_good: false,
+                }))
+            }
+        })
     }
-    .answer(
-        args.model.json,
-        if is_good { End::Done } else { End::Refused },
-    )
+
+    pub fn results<'a>(&self, mut all: Vec<Done<'a>>) -> Results<'a> {
+        match (&self.runs, all.pop()) {
+            (Runs::One(_), Some(only)) => Results::One(only.into()),
+            (_, last) => {
+                all.extend(last);
+                Results::Each(all)
+            }
+        }
+    }
+
+    pub fn answer(&self, results: Results<'_>, command: Command, json: bool, end: End) -> Answer {
+        let shown = Shown {
+            source: &self.source,
+            printer: &self.printer,
+            values: self.values.as_ref(),
+            results,
+            command,
+        };
+        shown.answer(json, end)
+    }
+
+    fn check<'a>(&'a self, run: &'a Run, args: &CheckArgs) -> Done<'a> {
+        let build = self.main_build(run);
+        let ends = if args.ends {
+            self.ends(run, &build, args.builds.unwrap_or(MOST_BUILDS))
+        } else {
+            EndsTried::NotAsked
+        };
+        Done {
+            run,
+            is_good: build.is_good() && ends.is_good(),
+            there: Some(build.files_in(&run.out)),
+            build,
+            ends,
+            written: None,
+        }
+    }
+}
+
+pub fn check(args: &CheckArgs) -> Answer {
+    check_all(args).unwrap_or_else(|answer| answer)
+}
+
+fn check_all(args: &CheckArgs) -> Result<Answer, Answer> {
+    let json = args.model.json;
+    let session = Session::open(&args.model)?;
+    if args.ends {
+        session.only_one("--ends", json)?;
+    }
+    if let Some(results) = session.no_sizes() {
+        return Ok(session.answer(results, Command::Check, json, End::Refused));
+    }
+    let runs = session.runs.all().iter();
+    let all: Vec<Done<'_>> = runs.map(|run| session.check(run, args)).collect();
+    let is_good = all.iter().all(|own| own.is_good);
+    let end = if is_good { End::Done } else { End::Refused };
+    Ok(session.answer(session.results(all), Command::Check, json, end))
 }
 
 pub fn export(args: &ExportArgs) -> Answer {
-    let session = match Session::open(&args.model) {
-        Ok(session) => session,
-        Err(answer) => return answer,
-    };
-    let folder = session.out.clone();
-    let build = session.main_build();
-    let start = Instant::now();
-    let written = match &build.judged {
-        Judged::Verified(verified) => Some(Written {
-            result: Files::write(verified, &folder, args),
-            folder: folder.clone(),
-            is_anew: args.anew,
-            time: start.elapsed(),
-        }),
-        _ => None,
-    };
-    let is_good = written
-        .as_ref()
-        .is_some_and(|written| written.result.is_ok());
-    // somebody who misses the error would take the files of an earlier run for new ones
-    let there = (!is_good).then(|| (folder.as_path(), build.files_in(&folder)));
-    Shown {
-        source: &session.source,
-        printer: &session.printer,
-        build: &build,
-        edges: &[],
-        written: written.as_ref(),
-        command: Command::Export,
-        there,
-        is_good,
+    export_all(args).unwrap_or_else(|answer| answer)
+}
+
+fn export_all(args: &ExportArgs) -> Result<Answer, Answer> {
+    let json = args.model.json;
+    let session = Session::open(&args.model)?;
+    if args.step.is_some() {
+        session.only_one("--step", json)?;
     }
-    .answer(
-        args.model.json,
-        match &written {
-            _ if is_good => End::Done,
-            // the design is right, and its files could not be written
-            Some(_) => End::Failed,
-            None => End::Refused,
-        },
-    )
+    if let Some(results) = session.no_sizes() {
+        return Ok(session.answer(results, Command::Export, json, End::Refused));
+    }
+    let runs: Vec<(&Run, Build)> = session
+        .runs
+        .all()
+        .iter()
+        .map(|run| (run, session.main_build(run)))
+        .collect();
+    let wanted = Wanted {
+        is_anew: args.anew,
+        step: args.step.as_deref(),
+    };
+    let written = match make_all(&runs, &wanted) {
+        Ok(ready) => write_all(&runs, ready, &wanted),
+        Err(own) => {
+            let (at, refusal) = *own;
+            let mut out: Vec<Option<Written>> = runs.iter().map(|_| None).collect();
+            out[at] = Some(refusal);
+            out
+        }
+    };
+    let done = |((run, build), written): ((_, Build), Option<Written>)| {
+        let run: &Run = run;
+        let is_good = written.as_ref().is_some_and(|own| own.result.is_ok());
+        Done {
+            run,
+            // somebody who misses the error would take the files of an earlier run for new ones
+            there: (!is_good).then(|| build.files_in(&run.out)),
+            build,
+            ends: EndsTried::NotAsked,
+            written,
+            is_good,
+        }
+    };
+    let all: Vec<Done<'_>> = runs.into_iter().zip(written).map(done).collect();
+    let end = if all.iter().all(|own| own.is_good) {
+        End::Done
+    } else if all.iter().all(|own| own.build.is_good()) {
+        // the designs are right, and their files could not be written
+        End::Failed
+    } else {
+        End::Refused
+    };
+    Ok(session.answer(session.results(all), Command::Export, json, end))
+}
+
+/// The files of each build, or none while one of them does not hold. A folder that refuses its files is told with the place of its
+/// build
+pub fn make_all(
+    runs: &[(&Run, Build)],
+    wanted: &Wanted<'_>,
+) -> Result<Vec<ReadyFiles>, Box<(usize, Written)>> {
+    let mut out = Vec::new();
+    if !runs.iter().all(|(_, build)| build.is_good()) {
+        return Ok(out);
+    }
+    for (at, (run, build)) in runs.iter().enumerate() {
+        let Judged::Verified(verified) = &build.judged else {
+            continue;
+        };
+        let start = Instant::now();
+        match ReadyFiles::of(verified, &run.out, wanted) {
+            Ok(files) => out.push(ReadyFiles {
+                time: start.elapsed(),
+                ..files
+            }),
+            Err(fault) => {
+                let refusal = Written {
+                    folder: run.out.clone(),
+                    is_anew: wanted.is_anew,
+                    result: Err(fault),
+                    time: start.elapsed(),
+                };
+                return Err(Box::new((at, refusal)));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Writes the files of all builds, or nothing if there are none
+pub fn write_all(
+    runs: &[(&Run, Build)],
+    ready: Vec<ReadyFiles>,
+    wanted: &Wanted<'_>,
+) -> Vec<Option<Written>> {
+    let mut out: Vec<Option<Written>> = runs.iter().map(|_| None).collect();
+    for ((written, (run, _)), files) in out.iter_mut().zip(runs).zip(ready) {
+        let (start, made) = (Instant::now(), files.time);
+        let result = files.write();
+        let is_written = result.is_ok();
+        *written = Some(Written {
+            folder: run.out.clone(),
+            is_anew: wanted.is_anew,
+            result,
+            time: made + start.elapsed(),
+        });
+        if !is_written {
+            break;
+        }
+    }
+    out
 }

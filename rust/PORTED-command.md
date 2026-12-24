@@ -9,3 +9,8 @@ does the work of both, since a model needs no compiler and no project around it.
 | `check --json`: `outcome` of each check | `is_warning` of each answer, and `counts` | changed: a warning is an answer that holds. `counts` has each answer once, also those that the caller goes on without |
 | `printer.json` of a project | `printer.json` beside the model, `cli/src/printer.rs` | changed: it goes with the model and not with the folder where the command runs, so a model gives the same part from everywhere. Every answer names it |
 | bare numbers, as in `width=80` | refused, with `width=80mm` as the hint | changed on purpose: a number without a unit may be meant in another one |
+| `--file VALUES.json` | the same, `cli/src/values.rs` | stricter: a name that is there twice and a second top field are errors, and the sizes of the file are judged also where the command line replaces them |
+| `--ends`, one size at a time | `check --ends`, `cli/src/ends.rs` | same. A refusal of the model itself is told apart by the code of its fault, which only words of the model have, and not by its text |
+| `--ends`, sizes together, `--builds N` | the same, `cli/src/ends/search.rs` | same rules: pairs of ends within 40 builds, the fewest ends to blame, and the count of all combinations. Only the limits of a run hold it, as in `check` |
+| warnings of all ends, each once with its worst size | the same, `cli/src/ends/warnings.rs` | same |
+| `variants` in VALUES.json, `--variant` | the same, `cli/src/values.rs`, `cli/src/model.rs` | same. Changed: all files are ready before the first is written, so one variant that is refused leaves the files of all others as they were |

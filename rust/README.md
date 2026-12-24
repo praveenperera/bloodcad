@@ -33,6 +33,7 @@ bloodcad-stress -- skins all 1 1000`.
 | To | Read |
 | --- | --- |
 | write a model in the language | [docs/language.md](docs/language.md), and the models in `models/` |
+| look up a command, its options, its JSON or its exit codes | [docs/command.md](docs/command.md) |
 | write a model in Rust | `cargo doc --open -p bloodcad`, the pages in `docs/`, and the models in `crates/models` |
 | judge a finished file | [crates/check/README.md](crates/check/README.md) |
 | compare the files of two engines | [crates/compare/README.md](crates/compare/README.md) |
