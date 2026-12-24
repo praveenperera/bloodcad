@@ -801,7 +801,7 @@ fn a_failure_with_a_name_that_nothing_reads_is_refused() {
         let found = told_by(lines);
         assert_eq!(found.len(), 1, "{lines}: {found:?}");
         let (code, place, help) = &found[0];
-        assert_eq!((code.as_str(), place.as_str()), ("unread_failure", at));
+        assert_eq!((code.as_str(), place.as_str()), ("must_be_used", at));
         assert!(help.contains(hint), "{lines}: {help}");
     }
 
@@ -819,7 +819,7 @@ fn a_failure_with_a_name_that_nothing_reads_is_refused() {
         let found = told_by(lines);
         assert_eq!(found.len(), 1, "{lines}: {found:?}");
         let (code, place, help) = &found[0];
-        assert_eq!((code.as_str(), place.as_str()), ("unread_failure", "q"));
+        assert_eq!((code.as_str(), place.as_str()), ("must_be_used", "q"));
         assert!(help.contains(hint), "{lines}: {help}");
     }
 
@@ -851,8 +851,8 @@ fn a_failure_with_a_name_that_nothing_reads_is_refused() {
             format!(
                 "enum E {{ Plain, Held(made: Result<Solid>) }}\nlet e: E = .Held(made: {hollow})\nlet _w = match e {{ .Plain => 1, _ => 2 }}"
             ),
-            "made",
-            "`_made`",
+            "_",
+            "`.Held(Err(_)) => ..` says what to do then. A name such as `_other`",
         ),
         (
             format!(
@@ -865,7 +865,7 @@ fn a_failure_with_a_name_that_nothing_reads_is_refused() {
         let found = told_by(&lines);
         assert_eq!(found.len(), 1, "{lines}: {found:?}");
         let (code, place, help) = &found[0];
-        assert_eq!((code.as_str(), place.as_str()), ("unread_failure", at));
+        assert_eq!((code.as_str(), place.as_str()), ("must_be_used", at));
         assert!(help.contains(hint), "{lines}: {help}");
     }
     for meant in [
@@ -876,7 +876,7 @@ fn a_failure_with_a_name_that_nothing_reads_is_refused() {
             "struct H {{ a: Length, _b: Result<Solid> }}\nlet h = H(a: 1mm, _b: {hollow})\nlet _w = h.a"
         ),
         format!(
-            "enum E {{ Plain, Held(made: Result<Solid>) }}\nlet e: E = .Held(made: {hollow})\nlet _w = match e {{ .Plain => 1, .Held(_) => 2 }}"
+            "enum E {{ Plain, Held(made: Result<Solid>) }}\nlet e: E = .Held(made: {hollow})\nlet _w = match e {{ .Plain => 1, .Held(_made) => 2 }}"
         ),
     ] {
         assert_eq!(told_by(&meant), [], "{meant}");
@@ -887,7 +887,7 @@ fn a_failure_with_a_name_that_nothing_reads_is_refused() {
     // what reads the name has a problem of its own, which is the one to tell
     let elsewhere = told_by("let q = circle(radius: 0mm)\nlet _r = q.nothing_like_it()");
     assert!(
-        elsewhere.iter().all(|own| own.0 != "unread_failure"),
+        elsewhere.iter().all(|own| own.0 != "must_be_used"),
         "{elsewhere:?}"
     );
     for meant in [
@@ -899,5 +899,103 @@ fn a_failure_with_a_name_that_nothing_reads_is_refused() {
         "let q = circle(radius: 0mm)\nlet _r = match q { Ok(_) => 1, Err(_) => 2 }",
     ] {
         assert_eq!(told_by(meant), [], "{meant}");
+    }
+}
+
+#[test]
+fn two_values_without_names_never_change_places() {
+    for (items, call, at, names) in [
+        (
+            "fn tube(at: Point2, inner: Option<Length>, outer: Length) -> Text { \"{at.x} {inner.or(0mm)} {outer}\" }",
+            "tube((0mm, 0mm), 3mm, 5mm)",
+            "3mm, 5mm",
+            "write `inner: 3mm, outer: 5mm`",
+        ),
+        (
+            "fn row(at: Point2, share: Number, count: Int) -> Text { \"{at.x} {share} {count}\" }",
+            "row((0mm, 0mm), 2, 3)",
+            "2, 3",
+            "write `share: 2, count: 3`",
+        ),
+        (
+            "fn rows(at: Point2, shares: List<Number>, counts: List<Int>) -> Text { \"{at.x} {shares.len()} {counts.len()}\" }",
+            "rows((0mm, 0mm), [2], [3])",
+            "[2], [3]",
+            "write `shares: [2], counts: [3]`",
+        ),
+        (
+            "fn sizes(at: Point2, wide: List<Number>, all: List<Int>) -> Text { \"{at.x} {wide.len()} {all.len()}\" }",
+            "sizes((0mm, 0mm), for i in 0..2 { i }, for i in 0..3 { i })",
+            "for i in 0..2 { i }, for i in 0..3 { i }",
+            "wide: for",
+        ),
+        (
+            "fn plate(at: Point2, hole: Drawing, rim: Loop) -> Result<Text> { \"{at.x} {hole.area()} {rim.area()}\" }",
+            "plate((0mm, 0mm), circle(radius: 1mm)?, circle(radius: 2mm)?)?",
+            "circle(radius: 1mm)?, circle(radius: 2mm)?",
+            "write `hole: circle(radius: 1mm)?, rim: circle(radius: 2mm)?`",
+        ),
+        // the first value lies in its place, and another one could be meant for it
+        (
+            "fn ring(inner: Option<Length>, outer: Length) -> Text { \"{inner.or(0mm)} {outer}\" }",
+            "ring(3mm, 5mm)",
+            "3mm, 5mm",
+            "write `inner: 3mm, outer: 5mm`",
+        ),
+        // a branch without a type of its own gets it from the other one
+        (
+            "fn row(word: Text, gap: Option<Number>, count: Option<Int>) -> Text { \"{word} {gap.or(1)} {count.or(1)}\" }",
+            "row(\"a\", match 1 { 1 => None, _ => 2 }, 3)",
+            "match 1 { 1 => None, _ => 2 }, 3",
+            "count: 3",
+        ),
+        // the name in the arm is not the length around it
+        (
+            "fn row(word: Text, gap: Option<Length>, count: Option<Int>) -> Text { \"{word} {gap.or(1mm)} {count.or(1)}\" }
+fn inner(one: Length) -> Text {
+    dbg(one)
+    row(\"a\", match Some(3) { Some(one) => Some(one), None => None }, 3)
+}",
+            "inner(1mm)",
+            "match Some(3) { Some(one) => Some(one), None => None }",
+            "gap: match",
+        ),
+        // a bare zero can be a length and a number
+        (
+            "fn slot(at: Point2, width: Length, count: Int) -> Text { \"{at.x} {width} {count}\" }",
+            "slot((0mm, 0mm), 0, 5mm)",
+            "0",
+            "write `count: 0`",
+        ),
+        (
+            "fn row(word: Text, gap: Length, count: Int) -> Text { \"{word} {gap} {count}\" }",
+            "row(\"a\", 0, 3)",
+            "0",
+            "write `gap: 0`",
+        ),
+        (
+            "fn row(word: Text, gap: Option<Length>, count: Int) -> Text { \"{word} {gap.or(1mm)} {count}\" }",
+            "row(\"a\", 0)",
+            "0",
+            "write `gap: 0`",
+        ),
+        (
+            "struct Tube { at: Point2, inner: Option<Length>, outer: Length }",
+            "Tube((0mm, 0mm), 3mm, 5mm)",
+            "3mm, 5mm",
+            "write `inner: 3mm, outer: 5mm`",
+        ),
+        (
+            "enum Shape { None, Tube(at: Point2, share: Number, count: Int) }",
+            "Shape.Tube((0mm, 0mm), 2, 3)",
+            "2, 3",
+            "write `share: 2, count: 3`",
+        ),
+    ] {
+        let found = told_by(&format!("{items}\nlet _shown = {call}"));
+        assert_eq!(found.len(), 1, "{call}: {found:?}");
+        let (code, place, help) = &found[0];
+        assert_eq!((code.as_str(), place.as_str()), ("unnamed_argument", at));
+        assert!(help.contains(names), "{call}: {help}");
     }
 }
