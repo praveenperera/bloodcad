@@ -155,6 +155,7 @@ fn coded(kind: InspectErrorKind) -> (FaultCode, Option<&'static str>) {
         ),
         InspectErrorKind::BadNumber => (FaultCode::OutOfRange, None),
         InspectErrorKind::NotFlat => (FaultCode::NotFlat, None),
+        InspectErrorKind::NoLength => (FaultCode::Undecided, None),
         InspectErrorKind::Empty => (FaultCode::EmptyList, None),
         InspectErrorKind::UnknownCurve => (FaultCode::Undecided, None),
         InspectErrorKind::NoSuchName => (

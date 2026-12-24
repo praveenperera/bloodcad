@@ -32,6 +32,9 @@ answer. [docs/faces.md](docs/faces.md) shows them.
   fits nothing, and a face of another solid behind `beside` is refused there too
 - **An edge without length has a center.** Rounding in a file can put both of its ends into one place, and Blood divides by its
   length there
+- **An edge that goes on level is neither convex nor concave.** `convex` and `concave` of Blood both take an edge of 180 degrees, as its
+  range of angles has 0.0001 degrees of room at both ends
+- **An edge without a length has no direction.** It fails with `NoLength`, where Blood gives the direction (0, 0, 0)
 
 ### Left out
 
