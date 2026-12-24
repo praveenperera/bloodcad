@@ -232,22 +232,20 @@ fn EdgeWork.crossing_tools(w: EdgeWork, chains: [EdgeChain], miters: [EdgeMiter]
         if miters[e.miter].wall_past(k == 0) is .Some(wall) { for by in ways_onto(plan.rows[i][k].ring(facets), e.on, wall)? { ahead = ahead.max(by) } }
         past[e.miter] = past[e.miter].max(ahead + (miters[e.miter].reach + 0.5) * plan.rows[i][k].width())
     } }
-    let parts: Vec<Solid> = []
+    let parts: Vec<EdgePart> = []
     // the points of the rings at each corner patch
     let patch_points: Vec<Vec<Vec<V3>>> = []
-    let lids: Vec<[V3; 3]> = []
     for c in plan.corners {
-        let own = EdgeTool { soup: Soup { points: [], corners: [] } }
+        let own = EdgeTool.new()
         let rings = own.corner_patch(c, facets, chains[0].turns)?
         // a mixed corner has no rings for the edges of another step
         for r in rings { if r.len() > 0 { own.cap(r, true) } }
         own.mark(0)
         patch_points.push([[own.soup.points[k] for k in r] for r in rings])
-        for l in own.lids { lids.push(l) }
-        parts.push(own.solid()?)
+        parts.push(own.finished()?)
     }
     // what the two tools at a shared miter do past it
-    let shared: Vec<Vec<Solid>> = [[] for _ in miters]
+    let shared: Vec<Vec<EdgePart>> = [[] for _ in miters]
     let touches: Vec<V3> = []
     let contacts: Vec<ContactLine> = []
     for i in 0..chains.len() {
@@ -303,17 +301,30 @@ fn EdgeWork.crossing_tools(w: EdgeWork, chains: [EdgeChain], miters: [EdgeMiter]
         parts.push(w.closed_tube(rings[0..=half], false, surface)?)
         parts.push(w.closed_tube(rings[half..rings.len()], false, surface)?)
     }
-    for both in shared { if both.len() == 2 { parts.push(core(try intersect(both[0], both[1]))?) } }
-    let joined = try join_checked(parts)
+    let lids: Vec<[V3; 3]> = []
+    // where a back lies inside of another tool, no part of it is left on the result to be found
+    let backs: Vec<[V3; 3]> = []
+    let solids: Vec<Solid> = []
+    for part in parts {
+        for l in part.lids { lids.push(l) }
+        for b in part.backs { backs.push(b) }
+        solids.push(part.solid.clone())
+    }
+    for both in shared {
+        if both.len() != 2 { continue }
+        for part in both { for b in part.backs { backs.push(b) } }
+        solids.push(core(try intersect(both[0].solid, both[1].solid))?)
+    }
+    let joined = try join_checked(solids)
     if joined is .Err(.Tangled) { fail .TooLarge }
-    EdgeMade { tool: joined?.with_flush_faces_joined(), touches, contacts, lids }
+    EdgeMade { tool: joined?.with_flush_faces_joined(), touches, contacts, lids, backs }
 }
 
 /// The tool of an edge past a shared miter
 ///
 /// Over the face that is its own, on its left if `left`, it reaches so far that only the other tool ends the
 /// work there. `way` has the places behind the corner where it begins and ends
-fn EdgeWork.shared_tool(w: EdgeWork, on: Onward, cut: EdgeCut, left: bool, way: (f64, f64), facets: u64, against: bool, surface: Option<Surface>) -> Solid fails { FeatureError } {
+fn EdgeWork.shared_tool(w: EdgeWork, on: Onward, cut: EdgeCut, left: bool, way: (f64, f64), facets: u64, against: bool, surface: Option<Surface>) -> EdgePart fails { FeatureError } {
     let (corner, contact) = if left { (cut.left_out, cut.left) } else { (cut.right_out, cut.right) }
     let room = on.room(cut.place(corner), corner.minus(contact).unit())
     let wide = cut.widened(left, (way.1 + cut.width()).min(room)).ring(facets)
@@ -348,8 +359,8 @@ fn points_between(a: V3, b: V3) -> Vec<V3> { [a.plus(b.minus(a).times(i.to_f64()
 
 /// A solid tube through rings of the same size, which share the points that are at the same place. `against`
 /// says that the rings run towards the start
-fn EdgeWork.closed_tube(w: EdgeWork, rings: [Vec<V3>], against: bool, surface: Option<Surface>) -> Solid fails { FeatureError } {
-    let t = EdgeTool { soup: Soup { points: [], corners: [] } }
+fn EdgeWork.closed_tube(w: EdgeWork, rings: [Vec<V3>], against: bool, surface: Option<Surface>) -> EdgePart fails { FeatureError } {
+    let t = EdgeTool.new()
     let round = t.name(surface)
     let last: Vec<u64> = []
     for i in 0..rings.len() {
@@ -359,15 +370,15 @@ fn EdgeWork.closed_tube(w: EdgeWork, rings: [Vec<V3>], against: bool, surface: O
     }
     t.cap(last, true)
     t.mark(0)
-    t.solid()?
+    t.finished()?
 }
 
 /// The finished tool as a solid
-fn EdgeTool.solid(move t: EdgeTool) -> Solid fails { FeatureError } {
-    let EdgeTool { soup, rounds, of, .. } = move t
+fn EdgeTool.finished(move t: EdgeTool) -> EdgePart fails { FeatureError } {
+    let EdgeTool { soup, rounds, of, lids, backs } = move t
     let attempt = try soup.solid()
     match move attempt {
-        .Ok(made) => made.with_rounds(of, rounds)
+        .Ok(made) => EdgePart { solid: made.with_rounds(of, rounds), lids, backs }
         // tools that cross each other or themselves have no room on the faces
         .Err(.Tangled) => fail .TooLarge
         .Err(other) => fail other

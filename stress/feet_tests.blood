@@ -75,6 +75,8 @@ fn round_feet(seed: u64, k: FootWork, lean: f64, spare: u64) -> str fails { cad.
             .Ok(whole) => {
                 let off = (whole.volume() - right.volume()) / (right.volume() - s.volume())
                 if !(off.abs() < 6e-3) || !whole.is_sound() { said.push("post $i with $n walls and $one mm is off by $off") }
+                let size = whole.bounds()
+                if size.low.minus(s.bounds().low).len() + size.high.minus(s.bounds().high).len() > 0.05 { said.push("post $i grows to $size") }
             }
             .Err(e) => if e is .NoEdgeRoom { .. } { refused += 1 } else { said.push("post $i with $n walls and $one mm: $e") }
         }
@@ -87,4 +89,7 @@ test "rounds of one size at a foot cross where they are equally high" { assert r
 test "rounds of any size at a foot cross where they are equally high" { assert round_feet(2, .Rounds, 0.0, 0)? == "" }
 test "rounds of any size at a slanted foot cross where they are equally high" { assert round_feet(3, .Rounds, 15.0, 0)? == "" }
 test "flats at a slanted foot cross where they are equally high" { assert round_feet(4, .Flat, 15.0, 0)? == "" }
-test "uneven flats at a slanted foot cross where they are equally high" { assert round_feet(5, .Uneven, 15.0, 0)? == "" }
+test "uneven flats at a slanted foot cross where they are equally high" {
+    // one post comes so near to the side of the slab that its flats would meet 1.5 mm past it
+    assert round_feet(5, .Uneven, 15.0, 1)? == ""
+}

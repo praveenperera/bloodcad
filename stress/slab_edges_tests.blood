@@ -1,0 +1,106 @@
+namespace stress
+
+/// What else is rounded or beveled in the same step as the foot of a block
+@derive(Copy) enum OtherCorner { None, Below, OwnEdge }
+
+/// The edge of a wall, as the way out of it and how far from the middle it stands
+@derive(Copy) struct FootLine { x: f64, y: f64, far: f64, size: f64 }
+
+fn FootLine.ahead(l: FootLine, x: f64, y: f64) -> f64 { l.x * x + l.y * y - l.far }
+
+/// All that lies behind the line, from the slab up to `top`
+fn FootLine.block(l: FootLine, top: f64) -> cad.Solid fails { cad.ShapeError } {
+    let turned = cad.box(400.0, 300.0, top, .Center(cad.v3(l.far - 200.0, 0.0, 0.5 * top)))?
+    turned.moved(cad.Affine.turn_z(std.f64.atan2(l.y, l.x) * 180.0 / std.f64.PI))?
+}
+
+/// Rounds or bevels the feet of random blocks whose walls end close to a corner of their slab
+///
+/// The right shape has each wall alone on a wide floor, and is then cut to the size of the slab. What is made has to be
+/// that and stay within the slab. It may be refused only where a corner of the slab is closer than the size
+///
+/// With `Below`, two edges of another post meet at a miter under the slab. With `OwnEdge`, a second wall of the block meets the first
+fn block_feet(seed: u64, other: OtherCorner, is_flat: bool) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let d = Dice.new(seed)
+    let said = ""
+    let (made_well, refused): (u64, u64) = (0, 0)
+    let slab = cad.box(80.0, 80.0, 5.0, .Center(cad.v3(0.0, 0.0, -2.5)))?
+    let above = cad.box(80.0, 80.0, 14.0, .Center(cad.v3(0.0, 0.0, 7.0)))?
+    let floor = cad.box(400.0, 400.0, 5.0, .Center(cad.v3(0.0, 0.0, -2.5)))?
+    for i in 0u64..25 {
+        let one = d.between(0.5, 3.0)
+        let sizes = [if is_flat { one } else { d.between(0.5, 3.0) } for _ in 0u64..4]
+        // the wall begins on the side at y = 40, up to 6 mm from the corner at x = -40, or leans the other way there
+        let lean = d.between(10.0, 80.0)
+        let a = (180.0 + lean) * std.f64.PI / 180.0
+        let start = d.between(0.3, 6.0)
+        let (nx, ny) = (std.f64.cos(a), std.f64.sin(a))
+        let lines: Vec<FootLine> = [FootLine { x: nx, y: ny, far: nx * (start - 40.0) + ny * 40.0, size: sizes[0] }]
+        // along the wall, away from where it begins
+        let begin = cad.v3(start - 40.0, 40.0, 0.0)
+        let along = cad.v3(-ny, nx, 0.0)
+        // the wall ends at one of the two sides across
+        let long = ((80.0 - start) / along.x).min(80.0 / along.y.abs())
+        let bend = d.between(5.0, 0.7 * long)
+        let places: Vec<cad.V3> = [begin.plus(along.times(0.5 * long))]
+        if other is .OwnEdge {
+            // the second wall does not turn back to the side at y = 40
+            let b = a + d.between(35.0, (150.0 - lean).min(100.0)) * std.f64.PI / 180.0
+            let at = begin.plus(along.times(bend))
+            let l = FootLine { x: std.f64.cos(b), y: std.f64.sin(b), far: std.f64.cos(b) * at.x + std.f64.sin(b) * at.y, size: sizes[1] }
+            lines.push(l)
+            places = [begin.plus(along.times(0.5 * bend)), cad.v3(at.x - 1.5 * l.y, at.y + 1.5 * l.x, 0.0)]
+        }
+        let block = above.clone()
+        for l in lines { block = cad.intersect(block, l.block(14.0)?)? }
+        let s = cad.union(slab, block)?
+        let right = cad.box(80.0, 80.0, 19.0, .Center(cad.v3(0.0, 0.0, 4.5)))?
+        for l in lines {
+            let wide = cad.union(floor, l.block(20.0)?)?
+            let edge = wide.edges_at([cad.v3(l.x * l.far, l.y * l.far, 0.0)])?
+            right = cad.intersect(right, if is_flat { cad.chamfer(wide, edge, .Even(l.size))? } else { cad.fillet(wide, edge, l.size)? })?
+        }
+        let expected = right.volume()
+        let radii: Vec<f64> = [l.size for l in lines]
+        if other is .Below {
+            let post = cad.union(slab, cad.box(8.0, 8.0, 14.0, .Center(cad.v3(10.0, 5.0, -12.0)))?)?
+            let feet = [cad.v3(6.0, 5.0, -5.0), cad.v3(10.0, 1.0, -5.0)]
+            let soft = if is_flat { cad.chamfer(post, post.edges_at(feet)?, .Even(one))? } else { cad.fillet_each(post, each_round(post, feet, [sizes[2], sizes[3]])?)? }
+            expected += soft.volume() - slab.volume()
+            s = cad.union(s, cad.box(8.0, 8.0, 14.0, .Center(cad.v3(10.0, 5.0, -12.0)))?)?
+            for k in 0u64..2 { places.push(feet[k]); radii.push(sizes[2 + k]) }
+        }
+        let label = "block $i of seed $seed, start $start, sizes ${std.text.show(radii)}"
+        let made = if is_flat { try cad.chamfer(s, s.edges_at(places)?, .Even(one)) } else { try cad.fillet_each(s, each_round(s, places, radii)?) }
+        // a corner of the slab in front of the block needs one of the walls to be farther away than the work there
+        let has_room = true
+        for (cx, cy) in [(-40.0f64, 40.0f64), (40.0, 40.0), (40.0, -40.0), (-40.0, -40.0)] {
+            if lines.all({ l => l.ahead(cx, cy) < 1.0e-6 }) { continue }
+            if !lines.any({ l => l.ahead(cx, cy) > 1.05 * l.size + 0.05 }) { has_room = false }
+        }
+        match made {
+            .Ok(m) => {
+                let off = m.volume() - expected
+                let (was, now) = (s.bounds(), m.bounds())
+                if !(off.abs() < 0.01 * (expected - s.volume()) + 1e-3) || !m.is_sound() { said = "$said\n$label: off by $off of ${expected - s.volume()}" }
+                // up to 0.02 mm in the middle of a triangle count as facets, which is three times as much at one of its corners
+                if now.low.minus(was.low).len() > 0.065 || now.high.minus(was.high).len() > 0.065 { said = "$said\n$label: grows to $now" }
+                made_well += 1
+            }
+            .Err(e) => {
+                if !(e is .NoEdgeRoom { .. }) || has_room { said = "$said\n$label: $e" }
+                refused += 1
+            }
+        }
+    }
+    // both have to come up
+    if made_well < 5 || refused < 2 { said = "$said\n$made_well made, $refused refused" }
+    said
+}
+
+test "a round at the foot of a block stays on its slab" { assert block_feet(1, .None, false)? == "" }
+test "a flat at the foot of a block stays on its slab" { assert block_feet(2, .None, true)? == "" }
+test "a round at the foot of a block stays on its slab beside a miter elsewhere" { assert block_feet(3, .Below, false)? == "" }
+test "a flat at the foot of a block stays on its slab beside a miter elsewhere" { assert block_feet(4, .Below, true)? == "" }
+test "rounds at the foot of a block with two walls stay on their slab" { assert block_feet(5, .OwnEdge, false)? == "" }
+test "flats at the foot of a block with two walls stay on their slab" { assert block_feet(6, .OwnEdge, true)? == "" }

@@ -5,7 +5,14 @@ namespace cad
 /// `of` says for each triangle which of the known surfaces in `rounds` it stands for, counted from 1, or 0
 ///
 /// `lids` has the triangles that close it far off the surface at mixed corners, and `backs` those behind its rounds
-struct EdgeTool { soup: Soup, rounds: Vec<Surface> = [], of: Vec<u64> = [], lids: Vec<[V3; 3]> = [], backs: Vec<[V3; 3]> = [] }
+///
+/// No field has a default, so that none of them can be forgotten without a word
+struct EdgeTool { soup: Soup, rounds: Vec<Surface>, of: Vec<u64>, lids: Vec<[V3; 3]>, backs: Vec<[V3; 3]> }
+
+fn EdgeTool.new() -> EdgeTool { EdgeTool { soup: Soup { points: [], corners: [] }, rounds: [], of: [], lids: [], backs: [] } }
+
+/// A finished tool, or one of several that are joined to one, with those of its triangles that must not show afterwards
+struct EdgePart { solid: Solid, lids: Vec<[V3; 3]>, backs: Vec<[V3; 3]> }
 
 /// Gives all triangles since the last call to a round
 fn EdgeTool.mark(mut t: EdgeTool, round: u64) { while t.of.len() < t.soup.corners.len() / 3 { t.of.push(round) } }
@@ -125,7 +132,7 @@ fn EdgeTool.ball_patch(mut t: EdgeTool, left: [u64], right: [u64], base: [u64], 
 /// The tool for all chosen edges, and the places that must stay on the finished surface
 ///
 /// `contacts` has the lines where the rounds touch the faces beside miters. The rounds there may take a part of each other
-struct EdgeMade { tool: Solid, touches: Vec<V3>, contacts: Vec<ContactLine> = [], lids: Vec<[V3; 3]>, backs: Vec<[V3; 3]> = [] }
+struct EdgeMade { tool: Solid, touches: Vec<V3>, contacts: Vec<ContactLine>, lids: Vec<[V3; 3]>, backs: Vec<[V3; 3]> }
 
 /// Points of the line where a round touches a face. On a flat face they are exact
 struct ContactLine { points: Vec<V3>, is_flat: bool }
@@ -197,7 +204,7 @@ fn EdgeWork.end_rings(w: EdgeWork, c: EdgeChain, cut: EdgeCut, points: [V3], at_
 /// One closed mesh around all edges, which share their corner patches
 fn EdgeWork.single_tool(w: EdgeWork, chains: [EdgeChain], plan: EdgePlan) -> EdgeMade fails { FeatureError } {
     let facets = plan.facets
-    let t = EdgeTool { soup: Soup { points: [], corners: [] } }
+    let t = EdgeTool.new()
     let touches: Vec<V3> = []
     // the rings at corner patches come first, because two edges share the points on the face between them
     let patch_rings = [t.corner_patch(c, facets, chains[0].turns)? for c in plan.corners]
@@ -229,8 +236,9 @@ fn EdgeWork.single_tool(w: EdgeWork, chains: [EdgeChain], plan: EdgePlan) -> Edg
         }
     }
     t.mark(0)
-    let (lids, backs) = (t.lids.clone(), t.backs.clone())
-    EdgeMade { tool: t.solid()?, touches, lids, backs }
+    let EdgePart { solid, lids, backs } = t.finished()?
+    // `touches` has every contact here, so none of the lines can be gone
+    EdgeMade { tool: solid, touches, contacts: [], lids, backs }
 }
 
 fn moved_by(points: [V3], by: V3) -> Vec<V3> { [p.plus(by) for p in points] }
@@ -622,7 +630,7 @@ fn EdgeRow.is_good(r: EdgeRow, w: EdgeWork, mut room: BallRoom, row: [EdgeCut], 
 fn EdgeWork.makes_a_tool(w: EdgeWork, row: [EdgeCut], closed: bool) -> bool {
     let facets = w.least
     for cut in row { let own = w.tolerance.facets(cut.radius, cut.angle()); if own > facets { facets = own } }
-    let t = EdgeTool { soup: Soup { points: [], corners: [] } }
+    let t = EdgeTool.new()
     let first: Vec<u64> = []
     let last: Vec<u64> = []
     for cut in row {
@@ -634,7 +642,7 @@ fn EdgeWork.makes_a_tool(w: EdgeWork, row: [EdgeCut], closed: bool) -> bool {
         t.cap(first, false)
         t.cap(last, true)
     }
-    (try t.solid()) is .Ok(_)
+    (try t.finished()) is .Ok(_)
 }
 
 /// All sections in a row, without those that would run into others, and with the outside of the tool raised by `extra`

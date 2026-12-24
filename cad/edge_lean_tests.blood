@@ -93,3 +93,47 @@ test "a round may be wider than half of a plate" {
     let around = 2.0 * (52.0 + 112.0) + 2.0 * std.f64.PI * (14.0 - inward)
     assert sound(made) && near(plate.volume() - made.volume(), area * around, 0.01 * 3.2 * around)
 }
+
+/// A slab of 80 x 80 mm, and on it a block whose wall ends 1 mm before a corner of the slab and leans by 30 degrees from its side
+///
+/// With `bend`, the block has a second wall, which meets the first one 10 mm further in
+fn slab_with_block(bend: bool) -> Solid fails { ShapeError, FeatureError } {
+    let slab = box(80.0, 80.0, 5.0, .Center(v3(0.0, 0.0, -2.5)))?
+    let block = intersect(box(80.0, 80.0, 14.0, .Center(v3(0.0, 0.0, 7.0)))?, box(200.0, 200.0, 200.0, .Center(v3(100.0, 0.0, 0.0)))?.moved(Affine.turn_z(30.0).then(Affine.shift(v3(-39.0, 40.0, 0.0))))?)?
+    if bend { block = intersect(block, box(200.0, 200.0, 200.0, .Center(v3(0.0, 140.0 - 10.0 * 0.75f64.sqrt(), 0.0)))?)? }
+    union(slab, block)?
+}
+
+test "a filling that would stand out is refused beside a miter elsewhere on the part" {
+    let s = union(slab_with_block(false)?, box(8.0, 8.0, 14.0, .Center(v3(-20.0, -20.0, 7.0)))?)?
+    let edge = v3(-24.0, 40.0 - 30.0 * 0.75f64.sqrt(), 0.0)
+    let feet = [v3(-24.0, -20.0, 0.0), v3(-20.0, -24.0, 0.0)]
+    let alone = fillet_each(s, [EdgeRound { edges: s.edges_at([feet[0]])?, radius: 1.0 }, EdgeRound { edges: s.edges_at([feet[1]])?, radius: 1.5 }])?
+    for (size, fits) in [(2.0f64, false), (0.8, true)] {
+        let made = try fillet_each(s, [
+            EdgeRound { edges: s.edges_at([edge])?, radius: size },
+            EdgeRound { edges: s.edges_at([feet[0]])?, radius: 1.0 },
+            EdgeRound { edges: s.edges_at([feet[1]])?, radius: 1.5 },
+        ])
+        let flat = try chamfer(s, s.edges_at([edge, feet[0], feet[1]])?, .Even(size))
+        if !fits { assert made is .Err(.NoEdgeRoom { .. }) && flat is .Err(.NoEdgeRoom { .. }); continue }
+        let (.Ok(m), .Ok(f)) = (made, flat) else { assert false; return }
+        for x in [m.clone(), f] { assert sound(x) && near(x.bounds().low.x, -40.0, 1e-9) && near(x.bounds().high.y, 40.0, 1e-9) }
+        let area = size * size * (1.0 - 0.25 * std.f64.PI)
+        // the round at the block runs from y = 40 to y = -40
+        assert near(m.volume() - alone.volume(), area * 80.0 / 0.75f64.sqrt(), 0.02 * area * 93.0)
+    }
+}
+
+test "a filling that would stand out is refused where its own edge has a miter" {
+    let s = slab_with_block(true)?
+    let (first, second) = (v3(-36.5, 40.0 - 5.0 * 0.75f64.sqrt(), 0.0), v3(0.0, 40.0 - 10.0 * 0.75f64.sqrt(), 0.0))
+    for (one, two, fits) in [(2.0f64, 1.5f64, false), (2.0, 2.0, false), (0.8, 0.6, true), (0.8, 2.0, true)] {
+        let made = try fillet_each(s, [EdgeRound { edges: s.edges_at([first])?, radius: one }, EdgeRound { edges: s.edges_at([second])?, radius: two }])
+        if !fits { assert made is .Err(.NoEdgeRoom { .. }); continue }
+        let .Ok(m) = made else { assert false; return }
+        assert sound(m) && near(m.bounds().low.x, -40.0, 1e-9) && near(m.bounds().high.y, 40.0, 1e-9)
+    }
+    let flat = try chamfer(s, s.edges_at([first, second])?, .Even(2.0))
+    assert flat is .Err(.NoEdgeRoom { .. }) && (try chamfer(s, s.edges_at([first, second])?, .Even(0.8))) is .Ok(_)
+}
