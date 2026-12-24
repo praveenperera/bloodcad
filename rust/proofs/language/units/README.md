@@ -74,17 +74,12 @@ what the model takes for granted, so together they hold for the code. They do no
 
 ## 3. Actual faults
 
-Two of five are open. Their tests are left out until they are mended:
-
-| Fault | Test |
-| --- | --- |
-| Two values without names change places when the type of the first parameter is wider: `tube(at, 3mm, 5mm)` with `inner: Option<Length>, outer: Length` makes the 3 mm the outer one. A bare zero for `gap: Option<Length>, count: Int` goes to `count` in the same way. Only calls of functions, records and cases of the model's own are hit | `two_lengths_do_not_change_places_without_a_word` |
-| `DrillHead.Counterbore(3mm, 4mm)` takes its radius and its depth without names, and the other way round makes another hole. The first value goes by its place, and the second one takes what is left | `the_step_for_a_screw_asks_for_names` |
-
-These are mended, and their tests keep it so:
+None is open. Five are mended, and their tests keep it so:
 
 | Fault | Cure | Test |
 | --- | --- | --- |
+| Two values without names changed places when the type of the first parameter was wider: `tube(at, 3mm, 5mm)` with `inner: Option<Length>, outer: Length` made the 3 mm the outer one. A bare zero for `gap: Option<Length>, count: Int` went to `count` in the same way | a value without a name is taken only where exactly one parameter could take it | `two_lengths_do_not_change_places_without_a_word` |
+| `DrillHead.Counterbore(3mm, 4mm)` took its radius and its depth without names, and the other way round made another hole | the same, also for the first value | `the_step_for_a_screw_asks_for_names`, `no_call_takes_values_that_could_change_places_without_a_name` |
 | A literal was rounded two or three times, so `3in` was not `76.2mm`, and a range that ended at `3in` refused `76.2mm` | it is rounded once | `a_literal_is_the_nearest_number_to_what_it_says`, `the_end_of_a_range_is_in_it_in_every_unit` |
 | A zero with a sign printed as `0mm` and equaled it, but `atan2` gave -180 where 0 gives 180 degrees | no number of a model is a zero with a sign | `a_zero_has_no_sign` |
 | `a % b` gave `b` for a tiny negative `a` | it gives 0 | `a_rest_is_smaller_than_its_divisor` |

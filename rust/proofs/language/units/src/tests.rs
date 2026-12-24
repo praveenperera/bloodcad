@@ -104,7 +104,7 @@ fn no_step_gives_an_infinite_or_undefined_number() {
         "b.squared()",
         "b.cubed()",
         "[b, b].sum()",
-        "hypot(b, b)",
+        "b.hypot(b)",
         "1mm / 1e-320",
         "(b, 0mm) + (b, 0mm)",
         "(b, 0mm) - (-b, 0mm)",
@@ -164,7 +164,6 @@ fn brackets_decide_only_past_a_power_of_twelve() {
 }
 
 #[test]
-#[ignore = "an open fault: a value without a name goes to an exact type before one that it only fits"]
 fn two_lengths_do_not_change_places_without_a_word() {
     let of = "fn tube(at: Point2, inner: Option<Length>, outer: Length) -> Text { \"{inner.or(0mm)} {outer}\" }";
     assert_eq!(
@@ -181,7 +180,6 @@ fn two_lengths_do_not_change_places_without_a_word() {
 }
 
 #[test]
-#[ignore = "an open fault: the first value of a call without a dot goes by its place, and the last one takes what is left"]
 fn the_step_for_a_screw_asks_for_names() {
     let of = "fn step(a: Length, b: Length) -> DrillHead { .Counterbore(a, b) }";
     assert_eq!(said(of, "dbg(1)"), ["unnamed_argument"]);
