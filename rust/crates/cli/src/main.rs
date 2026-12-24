@@ -1,12 +1,14 @@
 //! The bloodcad command: from a model and its sizes to files for a slicer, or to what has to change
 
 mod args;
+mod ends;
 mod file;
 mod list;
 mod look;
 mod model;
 mod printer;
 mod show;
+mod values;
 
 use std::io::{self, Write as _};
 use std::process::ExitCode;

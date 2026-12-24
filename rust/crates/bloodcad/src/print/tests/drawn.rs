@@ -39,11 +39,12 @@ fn once<K: PartialEq, V: Clone>(
 /// The same as `Verified::export`, or `export_anew` when the leftovers go
 pub(super) fn export_as(verified: &Verified, folder: &Path, is_anew: bool) -> Result<Export> {
     let leftovers = [Leftovers::Keep, Leftovers::Remove][usize::from(is_anew)];
-    verified.export_drawn(folder, leftovers, |verified, plates| {
+    let ready = verified.ready_drawn(folder, leftovers, |verified, plates| {
         once(&PICTURES, verified, plates.clone(), || {
             verified.pictures_on(plates)
         })
-    })
+    })?;
+    ready.write()
 }
 
 /// The same as `Verified::files`

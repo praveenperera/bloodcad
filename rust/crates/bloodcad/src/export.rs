@@ -22,6 +22,42 @@ use crate::printer::Bed;
 use crate::report::{Report, Subject, Verdict};
 use crate::verify::Verified;
 
+/// An export whose files are all made, for a folder that they may go into
+///
+/// Whoever has several of these knows that none of them is refused, so the files of all go out or none do. Only a disk that
+/// fails can still get in between. No other export can write into the folder as long as this is there
+#[must_use = "nothing is written yet"]
+pub struct ReadyExport {
+    lock: Lock<'static>,
+    folder: PathBuf,
+    files: Vec<File>,
+    leftovers: Leftovers,
+    notes: Vec<String>,
+}
+
+impl ReadyExport {
+    /// Writes the files, as [`Verified::export`] does
+    pub fn write(self) -> Result<Export> {
+        let Self {
+            lock,
+            folder,
+            files,
+            leftovers,
+            mut notes,
+        } = self;
+        let mut paths: Vec<String> = files.iter().map(|f| f.path().into()).collect();
+        let saved = lock.save(&files, leftovers)?;
+        paths.retain(|path| !saved.skipped.iter().any(|s| s.path == *path));
+        let skipped = saved.skipped.iter();
+        notes.extend(skipped.map(|s| format!("{}: it was not written, as {}", s.path, s.reason)));
+        Ok(Export {
+            files: paths.iter().map(|path| folder.join(path)).collect(),
+            saved,
+            notes,
+        })
+    }
+}
+
 /// What an export did with the files of a folder
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -79,7 +115,7 @@ impl Verified {
     /// [`FaultCode::OrderChanged`], and a file that somebody changed with [`FaultCode::NotOurs`].
     /// Files that this design no longer has stay
     pub fn export(&self, folder: &Path) -> Result<Export> {
-        self.export_as(folder, Leftovers::Keep)
+        self.ready_export(folder, Leftovers::Keep)?.write()
     }
 
     /// The same as the first export of a folder: the parts go on any plates, in any order, and
@@ -94,20 +130,25 @@ impl Verified {
     /// When it is cut off, files of two designs can be there, and [`Self::export`] refuses the folder
     /// with [`FaultCode::OrderChanged`] until this has come to its end
     pub fn export_anew(&self, folder: &Path) -> Result<Export> {
-        self.export_as(folder, Leftovers::Remove)
+        self.ready_export(folder, Leftovers::Remove)?.write()
     }
 
-    fn export_as(&self, folder: &Path, leftovers: Leftovers) -> Result<Export> {
-        self.export_drawn(folder, leftovers, Self::pictures_on)
+    /// Makes all files of an export and looks whether the folder takes them, without writing any
+    ///
+    /// This is for designs that belong together, such as the sizes of one product: make all of them ready, and write them
+    /// then. [`Leftovers::Keep`] is what [`export`](Self::export) does, and [`Leftovers::Remove`] what
+    /// [`export_anew`](Self::export_anew) does. The folder is made if it is not there
+    pub fn ready_export(&self, folder: &Path, leftovers: Leftovers) -> Result<ReadyExport> {
+        self.ready_drawn(folder, leftovers, Self::pictures_on)
     }
 
-    /// An export with the pictures that `draw` gives for its layout
-    pub(crate) fn export_drawn(
+    /// An export that is ready, with the pictures that `draw` gives for its layout
+    pub(crate) fn ready_drawn(
         &self,
         folder: &Path,
         leftovers: Leftovers,
         draw: impl FnOnce(&Self, &Plates) -> Result<Pictures>,
-    ) -> Result<Export> {
+    ) -> Result<ReadyExport> {
         // the order of the parts is read while nobody else can write there, so it is still true for
         // the last file
         let lock = Lock::of(folder)?;
@@ -127,17 +168,15 @@ impl Verified {
         let mut files = self.files_on(&plates, &order, &report)?;
         let Pictures {
             files: pictures,
-            mut notes,
+            notes,
         } = draw(self, &plates)?;
         files.extend(pictures);
-        let mut paths: Vec<String> = files.iter().map(|f| f.path().into()).collect();
-        let saved = lock.save(&files, leftovers)?;
-        paths.retain(|path| !saved.skipped.iter().any(|s| s.path == *path));
-        let skipped = saved.skipped.iter();
-        notes.extend(skipped.map(|s| format!("{}: it was not written, as {}", s.path, s.reason)));
-        Ok(Export {
-            files: paths.iter().map(|path| folder.join(path)).collect(),
-            saved,
+        lock.check(&files, leftovers)?;
+        Ok(ReadyExport {
+            lock,
+            folder: folder.into(),
+            files,
+            leftovers,
             notes,
         })
     }

@@ -1,0 +1,107 @@
+# The command
+
+Every command and what it is for. `bloodcad check --help` lists the options of one.
+
+```sh
+bloodcad list models/starter.bcad                                    # its sizes, with defaults, ranges and what they are for
+bloodcad check models/starter.bcad width=80mm                       # check, build, and look at what it has to hold
+bloodcad check models/starter.bcad --file sizes.json                # sizes from a file
+bloodcad check models/starter.bcad --ends                           # also with the sizes at the ends of their ranges
+bloodcad export models/starter.bcad width=80mm --out out/starter    # the same, then write the files
+bloodcad export models/starter.bcad --step starter.step               # also a STEP file of the finished object, for a CAD program
+bloodcad calls Solid                                                # what makes a Solid and what works on one
+bloodcad explain open_path                                          # what a code in an error means, with an example
+bloodcad listing motor.step                                         # what is in a STEP file: bodies, sizes, holes, shafts
+bloodcad fmt models/starter.bcad                                    # format in place
+```
+
+## The printer
+
+`printer.json` beside the model is the profile of a measured printer and is used by itself. `--printer FILE` names another one, which wins.
+The first line of the answer names the printer in use, as does `printer` in the JSON: `chosen` is `by_caller`, `beside_model` or `defaults`,
+beside `file` and `name`. A profile that is there and cannot be read is an error, so a part never comes out for the defaults in silence.
+
+## Sizes and variants
+
+`list --json` has `ok`, `file`, `about`, `inputs` and `problems`. Each input has `name`, `doc`, `type`, `default`, `range` with both ends or
+`null`, and `choices`. `inputs` of `check --json` is the same list.
+
+`--file VALUES.json` reads sizes from a file, as in `{"sizes": {"width": "80mm", "holes": 3, "post": false}}`. It is read as strictly as the
+command line: a name that the model lacks, a name that is there twice, a missing or wrong unit and a value outside of its range are errors,
+also where the command line has the same size. What stands on the command line wins. The answer names the file, in the JSON as
+`values_file`.
+
+One file can hold several sets of sizes. `sizes` goes for all of them:
+
+```json
+{
+  "sizes": {"wall": "2mm"},
+  "variants": [
+    {"name": "small", "sizes": {"width": "60mm"}},
+    {"name": "large", "sizes": {"width": "120mm"}}
+  ]
+}
+```
+
+`check` and `export` then do each of them, and `--variant small` only this one. The files of a variant go into a folder of its name, as in
+`out/starter/small`. They are written together or not at all, so a variant that is refused holds the others back. `--ends` needs one
+`--variant`. In the JSON the answer of each stands in `variants`, in the shape that a single model has and with its name in `variant`,
+beside `ok`, `file`, `values_file` and `problems`.
+
+## The ends of the ranges
+
+`check --ends` builds the model with each size at both ends of its range, or in each of its choices, while the others stay as given. Then it
+puts ends together. All combinations would be too many, so it goes for all pairs of ends, which share their builds, within 40 builds or
+`--builds N`. The answer says how many of the pairs and of all combinations were built, and `--builds 0` moves only one size at a time.
+
+- An `ensure` or a `fault` of the model that ends a build there is an answer and no failure: `the model refuses it with crank=30mm: ..`. The
+  model knows that these sizes do not go together. The sizes as given have to hold
+- Everything else fails the check: a step that gives no shape, a requirement that does not hold or that nothing can tell, and a limit that
+  is used up
+- Of ends that go wrong together it names the fewest that it takes
+- A warning of several builds is told once, with the sizes where it is farthest from its limit
+
+In the JSON `ends` is `null` when nobody asked or the sizes as given do not hold, and else
+
+```text
+{"alone": [{"sizes": [{"name": "width", "value": "300mm"}], "result": "holds", ..}],
+ "together": {"builds": 14, "most_builds": 40, "combinations": 474, "pairs": 50, "pairs_tried": 50, "warned_again": 0, "sets": [..]},
+ "warnings": [{"id": "body-width:wall", "times": 3, "of": 9, "first": {"sizes": "as given", ..}, "worst": {"sizes": "wall=0.2mm", ..}}]}
+```
+
+`result` is `holds`, `model_refuses` or `fails`, and beside it stands what a check has for its own build, from `problems` to `verify_ms`.
+`sets` has all sizes low, all high, and each combination that goes wrong or warns about something new. `warned_again` counts those that only
+repeat a warning. A warning has `times`, the builds with it, `of` as many as came to a design, and `first` and `worst` with the answer
+there.
+
+## What a check answers
+
+Both name every part with its size, place and volume, and for a split part each piece and pin with its size and plate, the way it prints. In
+the JSON `pieces` lists everything that prints.
+
+In `report` of the JSON each answer that holds and should be looked at has `is_warning`, and `counts` says how many answers there are of
+each kind: `holds`, `warnings`, `excepted` and `open`. Each answer counts once.
+
+A requirement that does not hold keeps files from being written: change the model. Where the report says `not_supported`, nothing can tell
+yet, and `--except ID` goes on without that answer, as in `--except clearance:lid+box`. An ID that no requirement has is an error.
+
+## Exit codes and JSON
+
+All commands take `--json` and then print one object on one line. The exit codes are the same with and without it:
+
+| Code | Meaning |
+| --- | --- |
+| 0 | all is well |
+| 1 | the model, its sizes or its design are refused |
+| 2 | an argument is wrong, a name is unknown, or a file cannot be read or written |
+
+## The files of an export
+
+The files go to `out/` and the name of the model, or to `--out FOLDER`. `check` says when files there are stale, so of another design such
+as the model before its last change, and names those that somebody changed by hand. With `--json` it is `state` in `files_there`: `nothing`,
+`of_this_design`, `stale`, `incomplete` where files are gone, `changed`, or `unknown` where nobody can tell, with `reason` and `hint`. The
+lists `stale`, `missing` and `changed` name the files. A second export keeps each part at its place in the files, as projects of OrcaSlicer
+know them by it. `--anew` lays them out as for the first time and removes the files of parts that are gone. A file that somebody changed is
+never replaced: the export is refused then, also where `check` had only called the files stale, as it does not know of files that no export
+has named. Only a changed picture just stays. Lines that begin with `left` name files of an earlier export that are still there. After
+`--anew` such a file no longer fits the new ones, so do not open it together with them.

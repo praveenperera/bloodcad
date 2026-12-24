@@ -256,3 +256,586 @@ fn a_broken_printer_beside_the_model_never_becomes_the_defaults() {
         refused("a link that leads nowhere");
     }
 }
+
+#[test]
+fn sizes_of_a_file_are_those_of_the_command_line() {
+    let values = r#"{"sizes": {"width": "8cm", "holes": 2, "slack": 0.25, "post": false, "words": "Ada L.", "fit": "loose"}}"#;
+    let folder = Folder::new("values", &[("tag.bcad", TAG), ("sizes.json", values)]);
+    let check = |more: &[&str]| {
+        let (exit, text) = folder.told(&[&["check", "tag.bcad", "--json"], more].concat());
+        let told = parsed(&text);
+        assert_eq!((exit, &told["ok"]), (0, &json!(true)), "{text}");
+        (told["report"]["digest"].clone(), told)
+    };
+    let written = [
+        "width=80mm",
+        "holes=2",
+        "slack=0.25",
+        "post=false",
+        "words=Ada L.",
+        "fit=Loose",
+    ];
+    let (of_file, told) = check(&["--file", "sizes.json"]);
+    assert_eq!(of_file, check(&written).0);
+    assert_ne!(of_file, check(&[]).0);
+    assert_eq!(told["values_file"], "sizes.json");
+    assert_eq!(check(&[]).1["values_file"], Value::Null);
+    let (_, text) = folder.told(&["check", "tag.bcad", "--file", "sizes.json"]);
+    assert_has(
+        &text,
+        &["sizes from sizes.json\n", "part plate: size (80mm, "],
+    );
+
+    // the command line wins, and what it leaves out still comes from the file
+    let mut wider = written;
+    wider[0] = "width=90mm";
+    assert_eq!(
+        check(&["--file", "sizes.json", "width=90mm"]).0,
+        check(&wider).0
+    );
+}
+
+#[test]
+fn a_wrong_size_in_a_file_is_an_error_and_names_the_file() {
+    let folder = Folder::new("bad-values", &[("tag.bcad", TAG)]);
+    let told = |values: &str, more: &[&str]| {
+        fs::write(folder.0.join("sizes.json"), values).expect("a file");
+        folder.told(&[&["check", "tag.bcad", "--file", "sizes.json"], more].concat())
+    };
+    for (size, code, about, hint) in [
+        (
+            r#""widht": "80mm""#,
+            "unknown_size",
+            "widht=80mm in sizes.json",
+            r#"write "width": "80mm""#,
+        ),
+        (
+            r#""width": 80"#,
+            "missing_unit",
+            "width=80 in sizes.json",
+            r#"write "width": "80mm""#,
+        ),
+        (
+            r#""width": "80deg""#,
+            "unit_mismatch",
+            "width=80deg in sizes.json",
+            r#""width": "60mm""#,
+        ),
+        (
+            r#""width": "350mm""#,
+            "size_out_of_range",
+            "width=350mm in",
+            "from 20mm to 300mm",
+        ),
+        (
+            r#""holes": 2.0"#,
+            "unreadable_size",
+            "holes=2.0 in",
+            r#""holes": "1""#,
+        ),
+        (
+            r#""post": "maybe""#,
+            "unreadable_size",
+            "post=maybe in",
+            "post=true or post=false",
+        ),
+    ] {
+        let values = format!(r#"{{"sizes": {{{size}}}}}"#);
+        let (exit, text) = told(&values, &[]);
+        assert_eq!(exit, 1, "{text}");
+        assert_has(
+            &text,
+            &[&format!("error[{code}]"), about, hint, "refused: 1 error"],
+        );
+    }
+    // also where the command line has a right one, and together with what is wrong there
+    let bad = r#"{"sizes": {"width": 80, "depth": "3mm"}}"#;
+    let (exit, text) = told(bad, &["width=80mm", "holes=9"]);
+    assert_eq!(exit, 1);
+    assert_has(
+        &text,
+        &[
+            "argument width=80 in sizes.json",
+            "argument depth=3mm in sizes.json",
+            "argument holes=9\n",
+            "refused: 3 errors",
+        ],
+    );
+    // what is no file with sizes never reaches the model
+    for values in ["", r#"{"sizes": {"width": "80mm", "width": "80mm"}}"#] {
+        let (exit, text) = told(values, &["--json"]);
+        let answer = parsed(&text);
+        assert_eq!((exit, &answer["ok"]), (2, &json!(false)));
+        assert_eq!(answer["problems"][0]["code"], "bad_values_file");
+    }
+    let (exit, text) = folder.told(&["export", "tag.bcad", "--file", "none.json"]);
+    assert_eq!(exit, 2);
+    assert_has(&text, &["error[missing_file]: none.json cannot be read"]);
+    assert!(!folder.0.join("out").exists());
+}
+
+/// The longest crank needs a longer rod than the one as given, and the rod can stand at its low end only with a short crank
+const CRANK: &str = r#"//! A rod and a crank
+
+/// Between its bearings
+input rod: Length = 40mm in 20mm..=60mm
+/// From its axis to its pin
+input crank: Length = 10mm in 5mm..=30mm
+
+fn build() -> Result<Design> {
+    ensure(rod >= crank * 2, "the crank of {crank} hits the rod of {rod}")?
+    design(parts: [part("rod", box(width: rod, depth: crank, height: 5mm, center: (0mm, 0mm, 2.5mm))?)?])
+}
+"#;
+
+/// The names and values of the sizes in a list of builds, with what came of them
+fn results(builds: &Value) -> Vec<(String, String)> {
+    let builds = builds.as_array().expect("a list");
+    let text = |own: &Value| own.as_str().expect("a text").to_string();
+    let result = |own: &Value| {
+        let sizes = own["sizes"].as_array().expect("sizes").iter();
+        let sizes = sizes.map(|own| format!("{}={}", text(&own["name"]), text(&own["value"])));
+        (sizes.collect::<Vec<_>>().join(" "), text(&own["result"]))
+    };
+    builds.iter().map(result).collect()
+}
+
+fn pairs(all: &[(&str, &str)]) -> Vec<(String, String)> {
+    all.iter()
+        .map(|(a, b)| ((*a).into(), (*b).into()))
+        .collect()
+}
+
+#[test]
+fn what_the_model_refuses_at_an_end_is_no_failure() {
+    let folder = Folder::new("crank", &[("crank.bcad", CRANK)]);
+    let check = ["check", "crank.bcad", "--ends"];
+    let (exit, text) = folder.told(&check);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(
+        &text,
+        &[
+            "holds with rod=20mm\nholds with rod=60mm\nholds with crank=5mm\n",
+            "the model refuses it with crank=30mm: the crank of 30mm hits the rod of 40mm\n",
+            "4 ends: 3 hold, the model refuses 1, which is no failure\n",
+            "together: all 4 pairs of ends, in builds of all 4 combinations\n",
+            "\nok, ",
+        ],
+    );
+    let (exit, text) = folder.told(&[&check[..], &["--json"]].concat());
+    let told = parsed(&text);
+    assert_eq!((exit, &told["ok"]), (0, &json!(true)));
+    let alone = [
+        ("rod=20mm", "holds"),
+        ("rod=60mm", "holds"),
+        ("crank=5mm", "holds"),
+        ("crank=30mm", "model_refuses"),
+    ];
+    assert_eq!(results(&told["ends"]["alone"]), pairs(&alone));
+    let refused = &told["ends"]["alone"][3];
+    assert_eq!(refused["problems"][0]["code"], "refused");
+    assert_eq!(refused["report"], Value::Null);
+    let together = &told["ends"]["together"];
+    assert_eq!(
+        (
+            &together["pairs"],
+            &together["pairs_tried"],
+            &together["builds"]
+        ),
+        (&json!(4), &json!(4), &json!(4))
+    );
+    // the long rod takes the long crank, though the model refuses that crank with the rod as given
+    let sets = results(&together["sets"]);
+    assert!(
+        sets.contains(&("rod=60mm crank=30mm".into(), "holds".into())),
+        "{sets:?}"
+    );
+
+    // the same refusal of the sizes as given is one, and then nobody tries the ends
+    let (exit, text) = folder.told(&[&check[..], &["crank=30mm"]].concat());
+    assert_eq!(exit, 1);
+    assert_has(
+        &text,
+        &[
+            "the ends of the ranges were not tried",
+            "refused by the model itself",
+        ],
+    );
+    let (exit, text) = folder.told(&[&check[..], &["crank=30mm", "--json"]].concat());
+    let told = parsed(&text);
+    assert_eq!(
+        (exit, &told["ok"], &told["ends"]),
+        (1, &json!(false), &Value::Null)
+    );
+}
+
+/// Every trouble that a model can have at one end, and that is not a word of its own
+const TROUBLE: &str = r#"//! A block with troubles
+
+/// What goes wrong
+input trouble: Trouble = .Nothing
+
+enum Trouble { Nothing, Shape, HandedOn, Bed, Unknown, Endless }
+
+fn block(width: Length) -> Result<Solid> {
+    box(width, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))
+}
+
+fn build() -> Result<Design> {
+    let wide = match trouble {
+        .Shape => block(0mm)?
+        .HandedOn => match block(0mm) {
+            Ok(own) => own
+            Err(why) => return Err(why)
+        }
+        .Bed => block(900mm)?
+        _ => block(100mm)?
+    }
+    let rounds = if trouble == .Endless { 9000000 } else { 1 }
+    for i in 0..rounds { let _x = i }
+    let middle = plane(at: (0mm, 0mm, 0mm), facing: X)?
+    let long = if trouble == .Unknown {
+        split("long", wide, seams: [seam(middle, .Pins(diameter: 5mm, depth: 12mm, count: 2))?])?
+    } else {
+        part("long", wide)?
+    }
+    let top = part("top", box(width: 20mm, depth: 5mm, height: 5mm, center: (0mm, 0mm, 12.5mm))?)?
+    design(parts: [long, top], fits: [rests_on(top, long)?])
+}
+"#;
+
+#[test]
+fn every_other_trouble_at_an_end_is_a_failure() {
+    let folder = Folder::new("trouble", &[("trouble.bcad", TROUBLE)]);
+    let (exit, text) = folder.told(&["check", "trouble.bcad", "--ends", "--json"]);
+    let told = parsed(&text);
+    assert_eq!((exit, &told["ok"]), (1, &json!(false)), "{text}");
+    let names = ["Shape", "HandedOn", "Bed", "Unknown", "Endless"];
+    let wanted = names.map(|own| (format!("trouble={own}"), "fails".to_string()));
+    assert_eq!(results(&told["ends"]["alone"]), wanted);
+    let alone = |at: usize| &told["ends"]["alone"][at];
+    for (at, code) in [(0, "degenerate"), (1, "degenerate"), (4, "too_many_steps")] {
+        assert_eq!(alone(at)["problems"][0]["code"], code, "{}", alone(at));
+    }
+    let verdicts = |at: usize| {
+        let answers = alone(at)["report"]["answers"].as_array().expect("answers");
+        let bad = answers.iter().filter(|own| own["verdict"] != "holds");
+        bad.map(|own| (own["id"].clone(), own["verdict"].clone()))
+            .collect::<Vec<_>>()
+    };
+    assert!(verdicts(2).contains(&(json!("bed:long"), json!("fails"))));
+    assert!(verdicts(3).iter().any(|own| own.1 == "not_supported"));
+
+    let (exit, text) = folder.told(&["check", "trouble.bcad", "--ends"]);
+    assert_eq!(exit, 1);
+    assert_has(
+        &text,
+        &[
+            "fails with trouble=Bed\nfails bed:long: ",
+            "fails with trouble=Endless\nerror[too_many_steps]",
+            "5 ends: 0 hold, 5 failed\n",
+            "refused: 5 of 5 ends failed, ",
+        ],
+    );
+}
+
+/// Each size holds at both ends alone, and two of them do not go together
+const REACH: &str = r#"//! A block of three lengths
+
+/// The first
+input a: Length = 50mm in 10mm..=150mm
+/// The second
+input b: Length = 50mm in 10mm..=150mm
+/// Its depth
+input c: Length = 20mm in 10mm..=30mm
+
+fn build() -> Result<Design> {
+    design(parts: [part("block", box(width: a + b, depth: c, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+"#;
+
+#[test]
+fn ends_that_only_fail_together_are_found_within_the_builds() {
+    let folder = Folder::new("reach", &[("reach.bcad", REACH)]);
+    let check = |more: &[&str]| {
+        let (exit, text) = folder.told(&[&["check", "reach.bcad"], more].concat());
+        (exit, text)
+    };
+    let (exit, text) = check(&["--ends"]);
+    assert_eq!(exit, 1);
+    assert_has(
+        &text,
+        &[
+            "6 ends: 6 hold\n",
+            "fails with a=150mm b=150mm\nfails bed:block: ",
+            "together: all 12 pairs of ends, in builds of ",
+            " of 20 combinations\nthe other combinations, and values between the ends, can still go wrong\n",
+            "refused: 1 combination of ends failed, ",
+        ],
+    );
+    let (exit, text) = check(&["--ends", "--json"]);
+    let together = parsed(&text)["ends"]["together"].clone();
+    assert_eq!(exit, 1);
+    let sets = results(&together["sets"]);
+    let failed: Vec<_> = sets.iter().filter(|own| own.1 == "fails").collect();
+    assert_eq!(
+        failed,
+        [&("a=150mm b=150mm".to_string(), "fails".to_string())]
+    );
+    assert_eq!(together["combinations"], 20);
+
+    // what was left out is told, and never called all
+    let (exit, text) = check(&["--ends", "--builds", "1"]);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(
+        &text,
+        &[
+            "together: 3 of 12 pairs of ends, in builds of 1 of 20 combinations. --builds 2 tries more\n",
+        ],
+    );
+    let (exit, text) = check(&["--ends", "--builds", "0"]);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(
+        &text,
+        &["only one size moved at a time. --builds 40 also tries them together\n"],
+    );
+    assert!(!text.contains("all 12"), "{text}");
+    let (_, text) = check(&["--ends", "--builds", "1", "--json"]);
+    let together = &parsed(&text)["ends"]["together"];
+    assert_eq!(
+        (
+            &together["builds"],
+            &together["most_builds"],
+            &together["pairs_tried"]
+        ),
+        (&json!(1), &json!(1), &json!(3))
+    );
+    // it is about nothing without the ends
+    assert_eq!(
+        folder
+            .run(&["check", "reach.bcad", "--builds", "9"])
+            .status
+            .code(),
+        Some(2)
+    );
+    assert_eq!(check(&["--json"]).0, 0);
+    assert_eq!(parsed(&check(&["--json"]).1)["ends"], Value::Null);
+}
+
+#[test]
+fn a_warning_is_told_once_with_the_size_where_it_is_worst() {
+    let folder = Folder::new("worst", &[("thin.bcad", THIN)]);
+    let (exit, text) = folder.told(&["check", "thin.bcad", "--ends", "--json"]);
+    let told = parsed(&text);
+    assert_eq!(exit, 0, "{text}");
+    let warnings = told["ends"]["warnings"].as_array().expect("a list");
+    let thin: Vec<&Value> = warnings
+        .iter()
+        .filter(|own| own["id"] == "body-width:wall")
+        .collect();
+    assert_eq!(thin.len(), 1, "{warnings:?}");
+    let (first, worst) = (&thin[0]["first"], &thin[0]["worst"]);
+    assert_eq!((&thin[0]["times"], &thin[0]["of"]), (&json!(3), &json!(3)));
+    assert_eq!(
+        (&first["sizes"], &worst["sizes"]),
+        (&json!("as given"), &json!("wall=0.2mm"))
+    );
+    assert_eq!(
+        (&first["measured"], &worst["measured"]),
+        (&json!("0.3mm"), &json!("0.2mm"))
+    );
+    let (_, text) = folder.told(&["check", "thin.bcad", "--ends"]);
+    assert_has(
+        &text,
+        &[
+            "holds with wall=0.2mm and ",
+            "warning body-width:wall at 3 of 3 sizes, worst with wall=0.2mm, where it is 0.2mm and should be at least ",
+        ],
+    );
+}
+
+const VARIANTS: &str = r#"{"sizes": {"post": false, "width": "70mm"}, "variants": {"small": {"width": "40mm"}, "plain": {}}}"#;
+
+/// The files in a folder, with what they hold
+fn contents(folder: &Folder, path: &str) -> Vec<(String, Vec<u8>)> {
+    let entries = fs::read_dir(folder.0.join(path)).expect("a folder");
+    let mut out: Vec<(String, Vec<u8>)> = entries
+        .map(|own| own.expect("a file").path())
+        .filter(|own| own.is_file())
+        .map(|own| (own.display().to_string(), fs::read(&own).expect("a file")))
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn each_variant_of_a_file_is_a_build_with_a_folder_of_its_own() {
+    let folder = Folder::new("variants", &[("tag.bcad", TAG), ("v.json", VARIANTS)]);
+    let export = ["export", "tag.bcad", "--file", "v.json", "--json"];
+    let (exit, text) = folder.told(&export);
+    let told = parsed(&text);
+    assert_eq!((exit, &told["ok"]), (0, &json!(true)), "{text}");
+    assert_eq!(
+        (&told["values_file"], &told["problems"]),
+        (&json!("v.json"), &json!([]))
+    );
+    let variants = told["variants"].as_array().expect("a list");
+    let names: Vec<&Value> = variants.iter().map(|own| &own["variant"]).collect();
+    assert_eq!(names, [&json!("small"), &json!("plain")]);
+    // each is what the same sizes on the command line give
+    for (at, width) in [(0, "width=40mm"), (1, "width=70mm")] {
+        let (_, one) = folder.told(&["check", "tag.bcad", "post=false", width, "--json"]);
+        let one = parsed(&one);
+        assert_eq!(variants[at]["ok"], true);
+        assert_eq!(variants[at]["report"]["digest"], one["report"]["digest"]);
+        assert_eq!(one["variant"], Value::Null);
+        let keys = |own: &Value| {
+            own.as_object()
+                .expect("fields")
+                .keys()
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(keys(&variants[at]), keys(&one));
+    }
+    for name in ["small", "plain"] {
+        assert!(
+            folder.0.join(format!("out/tag/{name}/tag.3mf")).is_file(),
+            "{name}"
+        );
+    }
+    assert!(!folder.0.join("out/tag/tag.3mf").exists());
+
+    // the command line wins over all of the file, and one can be taken alone
+    let plain = [
+        "check",
+        "tag.bcad",
+        "--file",
+        "v.json",
+        "--variant",
+        "plain",
+    ];
+    let (exit, text) = folder.told(&[&plain[..], &["width=50mm"]].concat());
+    assert_eq!(exit, 0, "{text}");
+    assert_has(
+        &text,
+        &[
+            "sizes from v.json, variant plain\n",
+            "part plate: size (50mm, ",
+        ],
+    );
+    assert!(!text.contains("variant small"), "{text}");
+    let (_, text) = folder.told(&[&plain[..], &["width=50mm", "--json"]].concat());
+    assert_eq!(parsed(&text)["variant"], "plain");
+    let (exit, text) = folder.told(&["check", "tag.bcad", "--file", "v.json"]);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(
+        &text,
+        &[
+            "sizes from v.json\n\nvariant small\n",
+            "part plate: size (40mm, ",
+            "\nvariant plain\n",
+            "part plate: size (70mm, ",
+            "\nok: all 2 variants\n",
+        ],
+    );
+}
+
+#[test]
+fn one_bad_variant_keeps_the_files_of_all_from_being_written() {
+    let bad = VARIANTS.replace("{}}}", r#"{"width": "300mm", "holes": 3, "post": true}}}"#);
+    let folder = Folder::new("bad-variant", &[("tag.bcad", TAG), ("v.json", &bad)]);
+    let export = ["export", "tag.bcad", "--file", "v.json"];
+    let (exit, text) = folder.told(&export);
+    assert_eq!(exit, 1, "{text}");
+    assert_has(
+        &text,
+        &[
+            "held back: the files of all variants go out together, and plain is not ready",
+            "refused: 0 of 2 variants are written. Look at plain\n",
+        ],
+    );
+    assert!(!folder.0.join("out").exists());
+    let (exit, text) = folder.told(&[&export[..], &["--json"]].concat());
+    let told = parsed(&text);
+    assert_eq!((exit, &told["ok"]), (1, &json!(false)));
+    let small = &told["variants"][0];
+    assert_eq!(
+        (
+            &small["ok"],
+            &small["export"],
+            &small["report"]["counts"]["open"]
+        ),
+        (&json!(false), &Value::Null, &json!(0))
+    );
+
+    // a file that somebody changed in the last folder keeps the first one as it is
+    fs::write(folder.0.join("v.json"), VARIANTS).expect("a file");
+    assert_eq!(folder.told(&export).0, 0);
+    let small = contents(&folder, "out/tag/small");
+    fs::write(folder.0.join("out/tag/plain/tag.3mf"), "mine").expect("a file");
+    let other = VARIANTS.replace("40mm", "45mm");
+    fs::write(folder.0.join("v.json"), other).expect("a file");
+    let (exit, text) = folder.told(&export);
+    assert_eq!(exit, 2, "{text}");
+    assert_has(&text, &["out/tag/plain/tag.3mf", "Look at plain\n"]);
+    assert!(!text.contains("\nwrote "), "{text}");
+    assert_eq!(contents(&folder, "out/tag/small"), small);
+}
+
+#[test]
+fn what_is_wrong_in_any_variant_is_told_at_once() {
+    let bad = r#"{"sizes": {"width": 80}, "variants": {"small": {"holes": 9}, "wide": {"widht": "9mm"}}}"#;
+    let folder = Folder::new("wrong", &[("tag.bcad", TAG), ("v.json", bad)]);
+    // also when somebody asks for another one
+    for more in [&[][..], &["--variant", "small"]] {
+        let check = [&["check", "tag.bcad", "--file", "v.json", "slack=9"], more].concat();
+        let (exit, text) = folder.told(&check);
+        assert_eq!(exit, 1);
+        assert_has(
+            &text,
+            &[
+                "argument width=80 in v.json\n",
+                "argument holes=9 in variant small of v.json\n",
+                "argument widht=9mm in variant wide of v.json\n",
+                "argument slack=9\n",
+                "refused: 4 errors",
+            ],
+        );
+    }
+    let (_, text) = folder.told(&["check", "tag.bcad", "--file", "v.json", "--json"]);
+    let told = parsed(&text);
+    assert_eq!(
+        (&told["ok"], &told["variants"]),
+        (&json!(false), &json!([]))
+    );
+    assert_eq!(told["problems"].as_array().map(Vec::len), Some(3));
+
+    fs::write(folder.0.join("v.json"), VARIANTS).expect("a file");
+    let file = ["--file", "v.json"];
+    for (arguments, told) in [
+        (
+            &["check", "tag.bcad", "--variant", "smal"][..],
+            "hint: write --variant small",
+        ),
+        (
+            &["check", "tag.bcad", "--variant", "huge"],
+            "there is no variant \"huge\"\n  hint: the variants are small, plain",
+        ),
+        (
+            &["check", "tag.bcad", "--ends"],
+            "add --variant with one of small, plain",
+        ),
+        (
+            &["export", "tag.bcad", "--step", "a.step"],
+            "--step is for one build",
+        ),
+    ] {
+        let (exit, text) = folder.told(&[arguments, &file].concat());
+        assert_eq!(exit, 2, "{text}");
+        assert_has(&text, &["error[bad_values_file]: ", told]);
+    }
+    let run = folder.run(&["check", "tag.bcad", "--variant", "small"]);
+    assert_eq!(run.status.code(), Some(2));
+    assert!(!folder.0.join("out").exists());
+}

@@ -1,7 +1,11 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
 use bloodcad_kernel::v2;
 
 use crate::fault::FaultCode;
 use crate::plates::{Laid, Spot, Turn};
+use crate::print::Leftovers;
 use crate::report::{Subject, Verdict};
 use crate::{Design, Exceptions, Part, Point3, Printer, Solid, Verified, mm};
 
@@ -59,4 +63,35 @@ fn a_layout_for_a_folder_with_files_is_checked_before_anything_is_written() {
     let beds = report.answers.iter().filter(|a| a.subject == Subject::Bed);
     let verdicts: Vec<Verdict> = beds.map(|a| a.verdict).collect();
     assert_eq!(verdicts, [Verdict::Holds, Verdict::Fails]);
+}
+
+#[test]
+fn an_export_that_is_ready_has_written_nothing() {
+    let verified = two_cubes(&Exceptions::none());
+    let folder = tempfile::tempdir().unwrap();
+    let [first, second] = ["first", "second"].map(|name| folder.path().join(name));
+    let project = second.join("design.3mf");
+    let written = verified.export(&second).unwrap();
+    assert!(written.files.contains(&project), "{:?}", written.files);
+
+    // one folder takes the files and the other has work of somebody, so neither gets any
+    fs::write(&project, "mine").unwrap();
+    let ready = verified.ready_export(&first, Leftovers::Keep).unwrap();
+    let refused = verified
+        .ready_export(&second, Leftovers::Keep)
+        .err()
+        .unwrap();
+    assert_eq!(refused.code, FaultCode::NotOurs);
+    assert_eq!(fs::read_dir(&first).unwrap().count(), 0);
+
+    // nobody else can write there until it is done
+    let busy = verified.export(&first).unwrap_err();
+    assert_eq!(busy.code, FaultCode::Busy);
+    let names = |files: &[PathBuf], folder: &Path| -> Vec<PathBuf> {
+        let inner = files.iter().map(|own| own.strip_prefix(folder).unwrap());
+        inner.map(Path::to_path_buf).collect()
+    };
+    let export = ready.write().unwrap();
+    assert_eq!(names(&export.files, &first), names(&written.files, &second));
+    assert!(export.files.iter().all(|own| own.is_file()));
 }

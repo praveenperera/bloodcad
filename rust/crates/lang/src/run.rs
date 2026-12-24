@@ -109,6 +109,27 @@ pub fn check_only(source: &Source) -> Checked {
     })
 }
 
+/// Checks a model and these sizes without running it. Inputs without one of these sizes are not looked at, so nothing is said about
+/// the file of a default
+pub fn check_sizes(source: &Source, sizes: &[(String, String)], read: ReadFile<'_>) -> Checked {
+    on_big_stack(|| {
+        let report = check(source, &sdk::registry());
+        let mut checked = checked(report.program.as_ref(), report.problems);
+        let job = Job {
+            source,
+            sizes,
+            printer: Printer::unmeasured(),
+            limits: Limits::default(),
+            read,
+        };
+        if let Some(Err(problems)) = report.program.map(|own| self::sizes(&own, &job)) {
+            let given = problems.into_iter().filter(|own| own.argument.is_some());
+            checked.problems.extend(given);
+        }
+        checked
+    })
+}
+
 /// Checks a model, and runs it if nothing is wrong
 pub fn run(job: &Job<'_>) -> Outcome {
     on_big_stack(|| {

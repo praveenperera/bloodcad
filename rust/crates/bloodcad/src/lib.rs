@@ -101,7 +101,7 @@ pub use detail::{
 pub use digest::Digest;
 pub use drawing::{Drawing, Loop};
 pub use edge::{Across, RadiusAt, RoundRoom};
-pub use export::{Export, FilesIn};
+pub use export::{Export, FilesIn, ReadyExport};
 pub use extrude::{ExtrudeOptions, LoftCourse, LoftOptions, PunchOptions};
 pub use face::{Corner, Edge, EdgeShape, Edges, Face, Faces, Surface};
 pub use fault::{Fault, FaultCode, FaultDetails, FaultPlace, Result};

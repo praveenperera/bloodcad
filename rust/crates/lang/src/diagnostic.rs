@@ -147,6 +147,8 @@ codes! {
     UnknownCode "unknown_code"
     /// The profile of a printer that is none
     BadProfile "bad_printer_profile"
+    /// A file with sizes that is none
+    BadValues "bad_values_file"
     /// A file that cannot be written
     UnwritableFile "unwritable_file"
     /// A mistake in BloodCAD itself
