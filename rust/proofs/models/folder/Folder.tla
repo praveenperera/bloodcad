@@ -16,7 +16,7 @@ CONSTANTS
     Designs,      \* the designs that somebody switches between, by name
     MayKill,      \* whether exports are killed
     Look,         \* "digest" as the command compares, or "files" as `exported_in` does
-    OrderFirst,   \* whether part-order.json goes into the folder before the files whose order it remembers
+    Sequence,     \* the order in which the kinds of files go into the folder, see `Moves`
     Crowded,      \* whether `spare` lies badly beside parts that keep their places
     Fault         \* a mistake put into the steps, or "none"
 
@@ -44,8 +44,12 @@ Digest(d) == IF Fault = "digest misses" /\ d = "large" THEN "small" ELSE d
 NoList == <<>>
 Lists == {NoList} \cup {PartsOf(d) : d \in Designs}
 
-(* The kinds of files, in the order they go into the folder *)
-Moves == IF OrderFirst THEN <<"order", "3mf", "parts", "report">> ELSE <<"3mf", "parts", "report", "order">>
+(* The kinds of files, in the order they go into the folder: as the code has them, as a version on its way does, whose report
+   lists all other files, and with the repair of `found_place` *)
+Moves ==
+    CASE Sequence = "now" -> <<"3mf", "parts", "report", "order">>
+      [] Sequence = "report last" -> <<"3mf", "parts", "order", "report">>
+      [] Sequence = "order first" -> <<"order", "3mf", "parts", "report">>
 
 VARIABLES
     design,    \* the design that somebody has now

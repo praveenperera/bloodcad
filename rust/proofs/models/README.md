@@ -56,6 +56,9 @@ model follows.
 | Two callers share a thread pool. One gets the limit of the other, because its run began on a thread that waited | `budget/found_in_pool` | `crates/kernel/src/threads/steps.rs` |
 | An export is refused as busy although the one before has ended, when the program starts another program in that moment | not from a model: a test that kills real programs met it | `crates/bloodcad/tests/starting.rs` |
 
+`folder/…_report_last` has the files in the order of a version on its way, whose report comes last and lists all others. The
+first two happen there as well.
+
 `folder/holds_kills_order_first`, `folder/holds_kills_files` and `budget/holds_in_pool_aside…` are models of a repair,
 and hold.
 
