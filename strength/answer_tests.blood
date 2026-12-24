@@ -202,7 +202,9 @@ test "a load gets one of four answers, and one that stays only as long as somebo
     let .Some(petg) = material_named("petg") else { assert false; return }
     asked.material = petg
     asked.safety = .None
-    let .Ok(a) = try s.bends(asked, MOST_WORK) else { assert false; return }
+    // lines that all cross, as walls turn around at the held end and come apart there
+    asked.print.walls = .Some(0)
+    let .Ok(a) = try s.bends(asked, 2e9) else { assert false; return }
     // the load in N that breaks petg at once
     let all = asked.material.breaks * asked.material.stiff / strain
     let day = Span.Stays { hours: 24.0 }
@@ -235,12 +237,18 @@ test "a load gets one of four answers, and one that stays only as long as somebo
         std.test.assert_eq("lines one way, $share of the strength", which(a.verdict(asked)), answer)
     }
     asked.print.lines = .None
+    // so it is when only the coarser cubes say that layers decide, as the higher end of the range may be theirs
+    let coarse = a.clone()
+    asked.ask = .Force(0.05 * all)
+    assert which(coarse.verdict(asked)) == "holds"
+    coarse.rough.across.peak.much = 0.42 * coarse.rough.along.much
+    assert which(coarse.verdict(asked)) == "not supported"
     // the same holds for layers that are pulled apart, as in an arm that is printed standing
     let standing = asked.clone()
     standing.print.up = .Along([1.0, 0.0, 0.0])
-    let .Ok(b) = try s.bends(standing, MOST_WORK) else { assert false; return }
+    let .Ok(b) = try s.bends(standing, 2e9) else { assert false; return }
     standing.ask = .Force(0.05 * all)
-    let .NotSupported { why: .LayersStay, now: .Some(now) } = b.verdict(standing) else { assert false; return }
+    let .NotSupported { why: .LayersStay { bond: .Layers, .. }, now: .Some(now) } = b.verdict(standing) else { assert false; return }
     assert now.weak is .Apart(_) && now.strong() == .Within
     // how long others were tested is said as well
     asked.ask = .Force(0.09 * all)
@@ -273,15 +281,15 @@ test "the place that moves the farthest has to stay within the limit, up to the 
     // 1 N at 38 mm of an arm of 8 x 2 mm moves it by 0.45 mm in petg, and one at 10 mm by 0.01 mm
     let .Some(s) = Skin.new(thick_arm(2.0)) else { assert false; return }
     let tip = Push { spot: .Around { at: [38.0, 0.0, 1.0], wide: 4.0 }, way: [0.0, 0.0, -1.0] }
-    let case = Case { holds: [.Face([0.0, 0.0, 0.0])], against: [], pushes: [tip], print: solid(), material: Plastic.Petg.material(), span: .Moment, ask: .Force(0.5), safety: .None, sag: .Some(0.8) }
-    let one = numbers(s, case)?
+    let case = Case { holds: [.Face([0.0, 0.0, 0.0])], against: [], pushes: [tip], print: Print { up: .Along(Z), lines: .None, walls: .Some(0), filled: .Some(1.0) }, material: Plastic.Petg.material(), span: .Moment, ask: .Force(0.5), safety: .None, sag: .Some(0.8) }
+    let one = quick(s, case, case.material.at_once(.Crossed))?
     case.sag = .Some(0.9 * one.first.low)
-    assert which(s.under(case)?) == "fails"
+    assert which(s.bends(case, 1e9)?.verdict(case)) == "fails"
     // half a N more beside the hold, and the tip still goes as far
     case.pushes = [Push { spot: tip.spot, way: [0.0, 0.0, -0.5] }, Push { spot: .Around { at: [10.0, 0.0, 1.0], wide: 4.0 }, way: [0.0, 0.0, -0.5] }]
     case.ask = .Force(1.0)
-    assert which(s.under(case)?) == "fails"
-    assert (numbers(s, case)?.first.high / one.first.high - 1.0).abs() < 0.1
+    assert which(s.bends(case, 1e9)?.verdict(case)) == "fails"
+    assert (quick(s, case, case.material.at_once(.Crossed))?.first.high / one.first.high - 1.0).abs() < 0.1
     // a thin one that bends a quarter of its length at first goes on to more than the model can tell
     let .Some(thin) = Skin.new(thick_arm(0.6)) else { assert false; return }
     case.pushes = [tip]
@@ -289,12 +297,32 @@ test "the place that moves the farthest has to stay within the limit, up to the 
     case.sag = .None
     case.span = .Stays { hours: 100.0 }
     case.ask = .Force(1.0)
-    let far = numbers(thin, case)?.first.high
+    let far = quick(thin, case, case.material.at_once(.Crossed))?.first.high
     case.ask = .Force(9.0 / far)
-    let v = thin.under(case)?
+    let v = thin.bends(case, 1e9)?.verdict(case)
     std.test.assert_eq("at first", which(v), "not supported")
     let .NotSupported { why: .BendsFar { moves, .. }, .. } = v else { assert false; return }
     assert moves > 12.0
+}
+
+test "a load that stays and pulls layers apart names the side to print on" {
+    // an arm that is printed standing. Lying down, its lines run along it
+    let .Some(s) = Skin.new(thick_arm(3.0)) else { assert false; return }
+    let case = Case { holds: [.Face([0.0, 0.0, 0.0])], against: [], pushes: [Push { spot: .Face([40.0, 0.0, 0.0]), way: [0.0, 0.0, -1.0] }], print: solid(), material: Plastic.Petg.material(), span: .Stays { hours: 100.0 }, ask: .Force(1.0), safety: .None, sag: .None }
+    case.print.up = .Along([1.0, 0.0, 0.0])
+    case.print.walls = .Some(0)
+    let .NotSupported { why: .LayersStay { bond: .Layers, at }, now: .Some(t) } = s.under(case)? else { assert false; return }
+    let .Turn { up, uses, .. } = t.helps[0] else { assert false; return }
+    assert at[0] < 3.0 && t.weak == .Apart(.Layers) && t.strong() == .Within
+    // whoever does that gets the answer that was said
+    case.print.up = .Along(up)
+    let .Holds(lying) = s.under(case)? else { assert false; return }
+    std.test.assert_eq("lying down", lying.uses.high, uses)
+    // pulled along its length, the walls at its ends come apart lying and the layers standing
+    case.print.walls = .None
+    case.pushes[0].way = [1.0, 0.0, 0.0]
+    let .NotSupported { why: .LayersStay { bond: .Walls, .. }, now: .Some(t) } = s.under(case)? else { assert false; return }
+    assert t.helps == [.Split]
 }
 
 test "what is said to help does help" {

@@ -126,7 +126,11 @@ breaking, and says nothing about longer times. These are the longest ones that w
   the bars carried. A load between the two is `NOT CLEAR`.
 - **For more than a week nothing is `ok`,** as we found no longer test of printed bars. Molded ABS and ASA carry a strain of 0.5% for 1000 hours by their datasheets, and keep about 68% of their stiffness.
   `material own stiffness 2300 strain 0.018 across 0.5 stays 0.005 for 1000 h` counts with that. Whether it is true of a print is your guess then, and not ours.
-- Between layers, between the lines of walls and at corners, we found no long test either. Where what pulls layers or walls apart decides, a load that stays is `NOT SUPPORTED`. Where the lines themselves decide, layers and walls count as if they lost no more of their hold than lines do, and the answer says so.
+- Between layers, between the lines of walls and at corners, we found no long test either. So a load that stays is `NOT SUPPORTED` where layers or walls are nearer to their limit than the lines are to theirs, in either of the two sizes of cubes. The answer then has the place, what the part uses at once, and
+  which side up puts the load along the lines, which it looks at as well. If none does, only other pieces or a screw help.
+- **There is no floor for "no pull at all".** Every part with a bend is pulled a little across its layers, whichever side is up: the material beside the bend cannot get thinner freely, which alone gives up to 0.35 of the main stress. Our own parts had 0.3 to 0.4 on their good
+  side, and the cubes are off by about 0.15. So the two limits are compared instead: a pull across counts as beside the point below 0.6 of the main stress for PLA and 0.4 for PETG, the smallest share in the table above. In such a part layers and walls count as if they lost no more of their hold than lines do, and
+  the answer says that nobody has tested it.
 - All of this is at room temperature. At 60°C bars of PLA and ABS broke under 20 N/mm2 within three hours, the one of ABS after three minutes. So for a load that never goes away, stay well below 100%, keep it cool, and look at the
   part now and then.
 
@@ -162,7 +166,16 @@ hairpins the lowest at 2 cubes is 0.87. Parts like these two get a wider range. 
   at 3.2 to 5.8 times the force that they are said to hold with `safety 1`, of which 1.5 is for the weakest bar. So with the usual safety, expect a bent part that is `ok` to break at six times its load or more. Bars bent at a notch also bear more than their strength in a plain pull says, and no limit here was raised for that. None of our own parts has been printed and
   broken yet.
 
-A normal part takes 1 to 5 seconds and up to 400 MB.
+| What makes the answer careful | About how many times | Why |
+| --- | --- | --- |
+| Safety | 2 | For the load, and for what else nobody knows. `safety` changes it |
+| Weakest bar | 1.5 | Makers publish averages only, and [single bars broke](#plastics) as much as a third below |
+| Bends, notches and the range | 2.1 to 3.9 | Printed bars that are bent or notched take more than in a plain pull, and the higher end of the range counts. Measured on the nine bars |
+| All together | 6 to 12 | That is how far above the load of an `ok` those nine bars broke. In a plain pull without a notch, only the first two and the range are there |
+
+The answer says how far away its own limit is: `It is known to take 13 N`, with all of these inside.
+
+A normal part takes 1 to 5 seconds and up to 400 MB. Under a load that stays and pulls layers apart it takes up to three times as long, as the other sides up are looked at too.
 
 ### The average at corners
 

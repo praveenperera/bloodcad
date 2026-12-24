@@ -38,17 +38,53 @@ impl std.Show for Answer { fn show(a: Answer, mut out: str) { out.push("an answe
 /// What can be said about a part with this surface under the load of a case
 pub fn Skin.under(s: Skin, k: Case) -> Verdict fails { Mistake } {
     let bent = try s.bends(k, MOST_WORK)
-    match move bent { .Ok(a) => a.verdict(k), .Err(.Asked(why)) => { fail why }, .Err(.Unknown(why)) => .NotSupported { why, now: .None } }
+    match move bent {
+        .Ok(a) => match a.verdict(k) {
+            // turned another way, another skin is the thick one, so the other sides are worth a look of their own
+            .NotSupported { why: .LayersStay { bond, at }, now: .Some(t) } => .NotSupported { why: .LayersStay { bond, at }, now: .Some(t.and_helps(s.other_side(k))) }
+            v => v
+        }
+        .Err(.Asked(why)) => { fail why }
+        .Err(.Unknown(why)) => .NotSupported { why, now: .None }
+    }
+}
+
+/// The side to print on that puts a load which stays along the lines, for a part whose layers it pulls apart. With as much
+/// work as the answer itself, so that whoever turns the part gets what was said
+fn Skin.other_side(s: Skin, k: Case) -> Help {
+    let best: Option<([f64; 3], f64)> = .None
+    for up in Up.Unknown.ways() {
+        if k.print.up is .Along(own) { if dot(unit(own), up).abs() > 0.99 { continue } }
+        let turned = k.clone()
+        turned.print.up = .Along(up)
+        let .Ok(a) = try s.bends(turned, MOST_WORK) else { continue }
+        let (.Holds(t) | .NotClear(t) | .Fails(t)) = a.verdict(turned) else { continue }
+        if t.taken.span == k.span && !(best is .Some((_, least)) && least <= t.uses.high) { best = .Some((up, t.uses.high)) }
+    }
+    if best is .Some((up, uses)) { .Turn { up, uses, span: k.span } } else { .Split }
+}
+/// With this help first, which also says what `Sideways` would
+fn Told.and_helps(t: Told, first: Help) -> Told {
+    let out = t.clone()
+    out.helps = [first]
+    for h in t.helps { if !(h is .Sideways { .. }) { out.helps.push(h) } }
+    out
 }
 
 /// The verdict on a case, from how the part bends. That has to be for the same places and print, but may be for another load
 fn Answer.verdict(a: Answer, k: Case) -> Verdict {
     let lines = k.print.lines ?? .Crossed
-    let why: Unknown = .LayersStay
+    let why: Unknown = .LinesStay
     if k.span == .Moment { return a.told(k, k.material.at_once(lines)).judged(k.sag, a.long) }
     if k.material.limit(k.span) is .Some(limit) {
         let t = a.told(k, limit)
-        if t.weak == .Plastic && lines == .Crossed { return t.judged(k.sag, a.long) }
+        let share = k.material.across.low
+        let pulled: Option<Apart> = if a.fine.apart(a.fine.across, share) { .Some(a.fine.across) } else if a.rough.apart(a.rough.across, share) { .Some(a.rough.across) } else { .None }
+        if lines == .Crossed {
+            // the coarser cubes count as well, as the higher end of the range may be theirs
+            let .Some(pulled) = pulled else { return t.judged(k.sag, a.long) }
+            why = .LayersStay { bond: pulled.bond, at: pulled.peak.at }
+        }
     } else { why = k.untested() }
     // nobody knows what comes later, but a part that is too weak at first stays that
     let now = k.clone()
@@ -58,6 +94,9 @@ fn Answer.verdict(a: Answer, k: Case) -> Verdict {
         other => .NotSupported { why, now: other.told() }
     }
 }
+
+/// Whether what is only stuck together gives before the plastic itself, when it takes this share of what that takes
+fn Bent.apart(b: Bent, a: Apart, share: f64) -> bool { a.peak.much > share * b.along.much }
 
 fn Case.untested(k: Case) -> Unknown {
     let hours = match k.span { .Moment => 0.0, .Stays { hours } => hours }

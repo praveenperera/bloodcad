@@ -41,8 +41,11 @@ const FAR: f64 = 0.3
     /// The load stays longer than anybody has tested the plastic. `longest` is the longest test in hours, and `others` are the plastics
     /// that were tested for long enough
     Untested { plastic: str, hours: f64, longest: Option<f64>, others: Vec<str> }
-    /// How long layers and the lines of walls hold together under a load that stays, which matters more here than what the lines take
-    LayersStay
+    /// How long layers, or the lines of walls, hold together under a load that stays and pulls them apart at this place, which matters more
+    /// than what the lines take
+    LayersStay { bond: Bond, at: [f64; 3] }
+    /// The same for lines that all run one way
+    LinesStay
     /// How much further it goes while the load stays, which nobody has measured
     Creep { plastic: str }
     /// It moves so far, in mm, that a part this long bends otherwise than the model says
@@ -77,7 +80,7 @@ const FAR: f64 = 0.3
     Unknown
 }
 
-/// Something that would help, about as much as needed. Each on its own, and all but `Sideways` with the print as it is
+/// Something that would help, about as much as needed. Each on its own, and all but `Sideways` and `Turn` with the print as it is
 @derive(Copy, Eq, std.Show) pub enum Help {
     /// So many mm more material at the worst place
     Thicker(f64)
@@ -87,6 +90,10 @@ const FAR: f64 = 0.3
     Rounding(f64)
     /// Layers that are stacked this way, which would use so much of the material
     Sideways { up: [f64; 3], uses: f64 }
+    /// Layers that are stacked this way, which would put a load that stays along the lines. With the share of the material that it would use for so long
+    Turn { up: [f64; 3], uses: f64, span: Span }
+    /// Other pieces, as no side up does that
+    Split
     /// This many walls, which then reach the worst place, or a denser filling
     Walls(u64)
     Filling

@@ -46,9 +46,11 @@ fn Taken.says(t: Taken) -> str {
     out
 }
 
+fn Span.says(s: Span) -> str { match s { .Moment => "for a moment", .Stays { hours } => "for ${hours_told(hours)}" } }
+
 /// What the load does, in one line
 fn Told.says(t: Told) -> str {
-    let long = match t.taken.span { .Moment => "for a moment", .Stays { hours } => "for ${hours_told(hours)}" }
+    let long = t.taken.span.says()
     let out = "uses ${percent(t.uses.low)} to ${percent(t.uses.high)}% of what ${t.taken.plastic} takes $long, most ${match t.weak { .Plastic => "along the layers", .Apart(.Layers) => "between the layers", .Apart(.Walls) => "between the lines of the walls" }} at ${place_of(t.at)}. "
     let (unit, limit) = match t.asked { .Force(_) => ("mm", "N"), .Move(_) => ("N", "mm") }
     out.push(match t.asked { .Force(_) => "The load moves it ${t.first.told("mm")}", .Move(_) => "It takes ${t.first.told("N")}" })
@@ -66,6 +68,8 @@ fn Help.says(h: Help) -> str {
         .Thinner(x) => "about ${coarse(x)} mm less material there helps, or a longer arm"
         .Rounding(r) => "a sharp inner corner is there. A rounding of ${coarse(r)} mm takes about a tenth off"
         .Sideways { up, uses } => "it is pulled apart there. Printed with ${way_of(up)} up, it would use about ${percent(uses)}%"
+        .Turn { up, uses, span } => "printed with ${way_of(up)} up, the load runs along the lines, and it would use about ${percent(uses)}% ${span.says()}"
+        .Split => "no side up (x, y or z) puts this load along the lines. Split the part into pieces that each print on their own side, or let a screw or a metal rod take the pull"
         .Walls(n) => "that is behind the walls, where only some of the part is filled. $n walls reach it, or take a denser filling"
         .Filling => "that is behind the walls, where only some of the part is filled. A denser filling helps"
         .WiderLoad => "that is where the load pushes. Spreading it over more of the part helps"
@@ -127,7 +131,8 @@ fn Unknown.says(u: Unknown) -> str {
             let out = if longest is .Some(x) { "no test is known in which $plastic carried a load for ${hours_told(hours)}, only for ${hours_told(x)}" } else { "no test is known in which $plastic carried a load that stays" }
             if others.is_empty() { out } else { "$out. There are such tests of ${std.text.join(others, " and ")}" }
         }
-        .LayersStay => "no test is known of how long layers or the lines of walls hold together under a load that stays, and here that matters most"
+        .LayersStay { bond, at } => "the load stays and pulls ${match bond { .Layers => "layers", .Walls => "the lines of the walls" }} apart at ${place_of(at)}, and no test is known of how long they hold together then"
+        .LinesStay => "with all lines one way, a load that stays may pull them apart, and no test is known of how long they hold together then"
         .Creep { plastic } => "how much further $plastic bends while a load stays is not known, and so the movement in the end"
         .BendsFar { moves, long } => "it moves up to ${coarse(moves)} mm, which is a lot for a part ${coarse(long)} mm long. Its shape is then another one than what was looked at"
     }
