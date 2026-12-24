@@ -9,13 +9,14 @@ use bloodcad_kernel::{
 };
 
 use super::super::{Host, SkinVerdict, Wall};
-use super::{LaidTexture, Probes, Relief, Unlaid, Waves, checked, refused};
+use super::{LaidTexture, Probes, Relief, Site, Unlaid, Waves, checked, lift, refused};
 use crate::dice::Dice;
 
 /// A texture on a wall
 pub(super) struct WallTexture {
     wall: Wall,
     laid: LaidTexture,
+    on: Skin,
     waves: Waves,
     /// From the map to the up direction of the wall
     turned: Affine2,
@@ -83,12 +84,13 @@ impl WallTexture {
             laid: LaidTexture {
                 part: wall.part.clone(),
                 map,
-                on,
+                on: Site::Face(Box::new(on.clone())),
                 relief: way,
                 options,
                 tolerance,
                 chord,
             },
+            on,
             wall,
             waves,
             turned,
@@ -150,23 +152,7 @@ impl WallTexture {
             Relief::Raised => value * share,
             Relief::Engraved => 1.0 - (1.0 - value) * share,
         };
-        self.laid.height(t, value) + self.lift(t, near)
-    }
-
-    /// How much a texture that runs out moves towards the surface, and through it, close to its edge
-    fn lift(&self, t: &Texture, near: f64) -> f64 {
-        let fade = self.laid.options.fade;
-        let runs_out = fade > 0.0;
-        if !runs_out {
-            return 0.0;
-        }
-        let run = fade.max(t.cell.x).max(t.cell.y);
-        // past the surface there is nothing left of it, which the slack of the integral allows for
-        let lift = 2.0 * t.margin * (1.0 - near / run).max(0.0);
-        match self.laid.relief {
-            Relief::Raised => -lift,
-            Relief::Engraved => lift,
-        }
+        self.laid.height(t, value) + lift(&self.laid, t, near)
     }
 
     /// What stands over 1 mm² of the map up to a height, at a place of the wall
@@ -242,7 +228,7 @@ impl WallTexture {
             };
             let mut d = self.dice.clone();
             let height = |x: f64, y: f64| self.height(&t, x, y);
-            let faults = probes.look(&t, &self.laid.on, &mut d, what, height);
+            let faults = probes.look(&t, &self.on, &mut d, what, height);
             v.faults.extend(faults);
             self.dice = d;
         }

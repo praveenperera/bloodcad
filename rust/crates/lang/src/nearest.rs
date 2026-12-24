@@ -8,13 +8,22 @@ pub fn nearest<'a>(
     candidates: impl IntoIterator<Item = &'a str>,
 ) -> Option<&'a str> {
     let low = written.to_lowercase();
-    let most = 1 + low.chars().count() / 3;
+    // two letters of four make another word, not a slip
+    let long = low.chars().count();
+    let most = match long {
+        0..=2 => 0,
+        3..=5 => 1,
+        many => many / 3,
+    };
     candidates
         .into_iter()
         .filter_map(|candidate| {
             let other = candidate.to_lowercase();
             let edits = if other == low {
                 0
+            } else if long == 2 && other.len() == 3 && other.starts_with(&low) {
+                // `lo` for `low`
+                1
             } else {
                 edits(&low, &other, most)?
             };

@@ -2,10 +2,11 @@
 
 use std::fmt;
 
+use crate::budget::Limit;
 use crate::error::{Place, ShapeError, ShapeErrorKind};
 use crate::inspect_error::{InspectError, InspectErrorKind};
-use crate::topology::short::Short;
 use crate::vector::V3;
+use crate::works::AtMost;
 
 /// Why a part cannot be stretched, and where, if that is known
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -29,7 +30,7 @@ pub enum StretchErrorKind {
     NotFlat,
     /// The straight piece behind the face is shorter than what has to go away
     TooLarge {
-        /// The longest distance that can go away, in mm
+        /// The longest distance that can go away, in mm. More than 0.00002, so that much works
         most: f64,
     },
     /// Nobody knows the faces of the part, as those of one from a file
@@ -50,6 +51,12 @@ impl StretchErrorKind {
 impl From<StretchErrorKind> for StretchError {
     fn from(kind: StretchErrorKind) -> Self {
         Self { kind, place: None }
+    }
+}
+
+impl From<Limit> for StretchError {
+    fn from(limit: Limit) -> Self {
+        ShapeError::from(limit).into()
     }
 }
 
@@ -91,7 +98,7 @@ impl fmt::Display for StretchErrorKind {
                 return write!(
                     f,
                     "only {} mm can go away where the part runs straight",
-                    Short(*most)
+                    AtMost(*most)
                 );
             }
             Self::Faces(kind) => return kind.fmt(f),

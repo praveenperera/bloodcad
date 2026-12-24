@@ -1,6 +1,7 @@
 //! Parts sheets that hang together where they should not
 
 use super::Workshop;
+use crate::budget::{Limit, step};
 use crate::ids::{PointId, Side, Table, Triangle};
 
 impl Workshop<'_> {
@@ -44,7 +45,7 @@ impl Workshop<'_> {
     /// other way round cuts the surface along that loop without moving anything. A tube that shrank
     /// to a point comes apart at its specks. Cutting at a long edge first could undo a union,
     /// because the loop there runs through the seam and the collapsed wall behind it
-    pub(super) fn untangle(&mut self, h: Side, longest: f64) -> bool {
+    pub(super) fn untangle(&mut self, h: Side, longest: f64) -> Result<bool, Limit> {
         let mut work = vec![h, self.pair[h]];
         let mut has_changed = false;
         while let Some(start) = work.pop() {
@@ -60,7 +61,7 @@ impl Workshop<'_> {
                 has_changed = true;
                 continue;
             }
-            let Some((a, b)) = self.twins_around(start, longest) else {
+            let Some((a, b)) = self.twins_around(start, longest)? else {
                 continue;
             };
             let (a2, b2) = (self.pair[a], self.pair[b]);
@@ -77,23 +78,26 @@ impl Workshop<'_> {
                 }
             }
         }
-        has_changed
+        Ok(has_changed)
     }
 
     /// The last two sides from the start of `h` that lead to the same point, up to `longest` away
-    fn twins_around(&self, h: Side, longest: f64) -> Option<(Side, Side)> {
+    fn twins_around(&self, h: Side, longest: f64) -> Result<Option<(Side, Side)>, Limit> {
         let fan = self.fan(h);
         let end = |k: Side| self.corners[k.after()];
-        (0..fan.len()).rev().find_map(|i| {
-            let a = fan[i];
+        step(fan.len())?;
+        for (i, &a) in fan.iter().enumerate().rev() {
             // merging can leave an edge that starts and ends in this point. Both its sides are in
             // the fan, so it is no pair of twins, and it goes away as a speck
             if self.edge(a).len() > longest || end(a) == self.corners[a] {
-                return None;
+                continue;
             }
-            let twin = fan[i + 1..].iter().rfind(|&&b| end(b) == end(a));
-            twin.map(|&b| (a, b))
-        })
+            step(fan.len() - i)?;
+            if let Some(&b) = fan[i + 1..].iter().rfind(|&&b| end(b) == end(a)) {
+                return Ok(Some((a, b)));
+            }
+        }
+        Ok(None)
     }
 
     /// Gives the fan around the start of `h` its own copy of the point

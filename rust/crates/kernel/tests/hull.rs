@@ -20,7 +20,7 @@ fn assert_near(found: f64, wanted: f64, off: f64) {
 /// One closed surface without holes through it, which a file can hold
 #[track_caller]
 fn assert_whole(s: &Solid) {
-    assert_eq!((s.euler(), s.self_crossing()), (2, None));
+    assert_eq!((s.euler(), s.self_crossing()), (2, Ok(None)));
     FileMesh::new([s]).unwrap();
 }
 

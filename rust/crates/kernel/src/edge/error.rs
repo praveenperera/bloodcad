@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use crate::budget::Limit;
 use crate::edge::wish::ChamferSize;
 use crate::error::{ShapeError, ShapeErrorKind};
 use crate::vector::V3;
@@ -18,6 +19,12 @@ pub(super) enum Flaw {
     /// The surface passes through itself
     Tangled,
     Shape(ShapeError),
+}
+
+impl From<Limit> for Flaw {
+    fn from(limit: Limit) -> Self {
+        ShapeError::from(limit).into()
+    }
 }
 
 impl From<ShapeError> for Flaw {
@@ -194,6 +201,12 @@ impl fmt::Display for EdgeError {
 }
 
 impl std::error::Error for EdgeError {}
+
+impl From<Limit> for EdgeError {
+    fn from(limit: Limit) -> Self {
+        ShapeError::from(limit).into()
+    }
+}
 
 impl From<ShapeError> for EdgeError {
     fn from(e: ShapeError) -> Self {

@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use crate::budget::Limit;
 use crate::error::{ShapeError, ShapeErrorKind};
 use crate::vector::V3;
 
@@ -75,6 +76,12 @@ impl OffsetError {
     /// Whether the pieces of a layer do not fit together, which another overlap can cure
     pub(super) fn is_tangled(self) -> bool {
         matches!(self, Self::Shape(e) if e.kind == ShapeErrorKind::Tangled)
+    }
+}
+
+impl From<Limit> for OffsetError {
+    fn from(limit: Limit) -> Self {
+        ShapeError::from(limit).into()
     }
 }
 

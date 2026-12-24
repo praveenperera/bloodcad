@@ -84,7 +84,7 @@ impl Solid {
             let shared = Tool::of(&[on.wrap(area, heights, tolerance)?])?.shared(self)?;
             // the end of the wall, and the nearest material behind it
             let (mut end, mut next, mut place) = (0.0_f64, look, middle);
-            for body in shared.bodies() {
+            for body in shared.bodies()? {
                 let mut all = Span::EMPTY;
                 let mut top = middle;
                 for t in body.triangles() {

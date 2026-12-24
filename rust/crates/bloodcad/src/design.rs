@@ -10,7 +10,7 @@ use crate::fault::{Fault, FaultCode, Result};
 use crate::filament::Filament;
 use crate::name::Name;
 use crate::part::Part;
-use crate::print::{check_brim, is_free_name};
+use crate::print::is_free_name;
 use crate::printer::Printer;
 use crate::require::{PartFit, Requirement};
 use crate::solid::Solid;
@@ -32,8 +32,8 @@ pub struct Design {
 impl Design {
     /// Puts parts together, with the fits between them and what else has to hold
     ///
-    /// Names are unique, a slot stands for one filament, a brim is as wide as a slicer can print
-    /// it, and every fit and requirement is about a part of this design
+    /// Names are unique, a slot stands for one filament, and every fit and requirement is about a part of this design. A clearance is large enough
+    /// on this printer to tell it from parts that touch
     pub fn new(
         printer: &Printer,
         parts: Vec<Part>,
@@ -53,9 +53,6 @@ impl Design {
                     format!("part {}", part.name()),
                     reason,
                 ));
-            }
-            if let Some(brim) = part.options().brim {
-                check_brim(brim).map_err(|e| e.about(format!("part {}, brim", part.name())))?;
             }
             for filament in part.bodies().iter().filter_map(|b| b.filament()) {
                 let known = slots
@@ -87,6 +84,9 @@ impl Design {
                 );
                 return Err(fault.hint(format!("the parts are {}", listed(&parts))));
             }
+        }
+        for fit in &fits {
+            fit.limits(printer)?;
         }
         Ok(Self {
             name: Name::new("design")?,

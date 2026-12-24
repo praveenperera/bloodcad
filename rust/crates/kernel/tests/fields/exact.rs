@@ -349,3 +349,23 @@ fn any_number_of_threads_gives_the_same_triangles() {
         assert_eq!(again, refused);
     }
 }
+
+#[test]
+fn the_faces_of_a_solid_from_a_grid_can_be_found_and_keep_its_error() {
+    let grown = centered(10.0, 10.0, 10.0)
+        .voxel_offset(1.0, cells(0.25))
+        .unwrap();
+    let error = grown.most_grid_error();
+    assert!(error > 0.0);
+    // six sides, twelve edges and eight corners. The rounds are four cells wide, and with two they
+    // would fall apart into facets
+    assert_eq!(grown.topology().unwrap().faces().len(), 26);
+    let known = grown.with_surfaces_found(None).unwrap();
+    assert_eq!(known.face_count(), 26);
+    assert!(
+        known
+            .face_numbers()
+            .iter()
+            .all(|&f| known.grid_error(f) == error)
+    );
+}

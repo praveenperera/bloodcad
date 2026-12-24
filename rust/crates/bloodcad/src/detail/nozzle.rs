@@ -180,7 +180,7 @@ impl Nozzle {
             return Err(if thin.width < least {
                 fault
                     .at(FaultPlace::Drawing(thin.at))
-                    .measured(thin.width, least)
+                    .at_least(thin.width, least)
             } else {
                 fault
             });
@@ -196,7 +196,7 @@ impl Nozzle {
         let narrow = [found.narrowest_gap, found.smallest_opening];
         let narrow = narrow.into_iter().flatten().find(|w| w.width < least);
         Err(match narrow {
-            Some(w) => fault.at(FaultPlace::Drawing(w.at)).measured(w.width, least),
+            Some(w) => fault.at(FaultPlace::Drawing(w.at)).at_least(w.width, least),
             None => fault,
         })
     }
@@ -212,7 +212,7 @@ impl Nozzle {
             let widest = Length::mm(self.0.widest_ledge());
             let reason = "its lower side hangs in the air on an upright face";
             return Err(lost(subject, reason)
-                .measured(depth, widest)
+                .at_most(depth, widest)
                 .hint("use a smaller height, or print it with support"));
         }
         Ok(())
@@ -229,7 +229,7 @@ impl Nozzle {
         if grip.narrowest_pitch < least_pitch {
             return Err(
                 lost(subject, "two lines side by side do not fit into a groove")
-                    .measured(grip.narrowest_pitch, least_pitch)
+                    .at_least(grip.narrowest_pitch, least_pitch)
                     .hint("use a larger pitch"),
             );
         }
@@ -238,7 +238,7 @@ impl Nozzle {
             (0.5 * Length::mm(grip.groove.depth)).max(Length::mm(kernel::Nozzle::LEAST_GROOVE));
         let reason = "the line rounds the crests and fills the grooves, so little of them is left";
         Err(lost(subject, reason)
-            .measured(print.depth_left, least)
+            .at_least(print.depth_left, least)
             .hint("use a larger pitch, and a depth of at most half of it"))
     }
 
@@ -266,7 +266,7 @@ impl Nozzle {
             PrintedFace::Upright => "it has less than half the width of a line",
         };
         lost(subject, reason)
-            .measured(depth, Length::mm(self.0.least_relief(face)))
+            .at_least(depth, Length::mm(self.0.least_relief(face)))
             .hint("use a larger height or depth")
     }
 }

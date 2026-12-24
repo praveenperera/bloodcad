@@ -282,32 +282,6 @@ impl Unrolled {
         }
     }
 
-    /// The spot of the surface where a point of the drawing lies
-    fn spot(&self, p: V2) -> Spot {
-        match *self {
-            Self::Flat(_) => Spot {
-                sweep: p.x / FLAT_SPREAD,
-                along: p.y,
-            },
-            Self::Cylinder { radius, turn, .. } => {
-                let q = turn.vector(p);
-                Spot {
-                    sweep: q.x / radius,
-                    along: q.y,
-                }
-            }
-            Self::Cone {
-                sin, start, turn, ..
-            } => {
-                let q = turn.vector(p) + v2(0.0, start);
-                Spot {
-                    sweep: atan2(q.x, q.y) / sin,
-                    along: q.len(),
-                }
-            }
-        }
-    }
-
     /// Where a spot lies in the drawing
     fn drawn(&self, s: Spot) -> V2 {
         match *self {
@@ -420,7 +394,8 @@ impl Skin {
 
     /// The point of the drawing for a place in space, straight under it on the surface
     ///
-    /// Around an axis it is less than half a turn from the origin of the drawing
+    /// Around an axis it is less than half a turn from the origin of the drawing. For a place past the
+    /// end of a turned face that is not a cylinder or a cone it is at that end
     pub fn point(&self, p: V3) -> V2 {
         match &self.base {
             Base::Unrolls(k) => k.drawn(k.spot_of(p)),
@@ -569,7 +544,9 @@ impl Solid {
         if !near.iter().any(|&t| self.is_unknown(t)) {
             return Ok(None);
         }
-        let known = self.with_surfaces_known(self.rounding());
+        let known = self
+            .with_surfaces_known(self.rounding())
+            .map_err(|limit| SkinError::of(limit.into(), at))?;
         Ok((!near.iter().any(|&t| known.is_unknown(t))).then_some(known))
     }
 

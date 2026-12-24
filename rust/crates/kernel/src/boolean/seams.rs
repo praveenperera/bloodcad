@@ -6,6 +6,7 @@ use super::cross::Hit;
 use super::cutout::{Borrowed, Cutout, NearPoint, NearSide, NearTriangle};
 use super::which::Which;
 use crate::bounds::Bounds;
+use crate::budget::Limit;
 use crate::clip::{Clipper, EdgeSide, SCANNED, Seam, Weave};
 use crate::ids::{Id, PointId, Side, Table, id};
 use crate::solid::Solid;
@@ -413,12 +414,12 @@ impl<'a> Rings<'a> {
         normal: V3,
         clipper: &mut Clipper,
         weave: &mut Weave,
-    ) {
+    ) -> Result<(), Limit> {
         let end = Source::new(source.row() + 1);
         let sides = &self.sides[self.first[source] as usize..self.first[end] as usize];
         let n = sides.len();
         if n == 0 {
-            return;
+            return Ok(());
         }
         clipper.clear();
         // each point starts one side of a face and ends one, so points alone link the sides
@@ -442,6 +443,6 @@ impl<'a> Rings<'a> {
             clipper.add(at, from, Seam::Edge(side.across()), next);
         }
         clipper.close_loops(&follower, |_| true);
-        clipper.clip(weave, SCANNED);
+        clipper.clip(weave, SCANNED)
     }
 }

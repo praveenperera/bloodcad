@@ -1,5 +1,8 @@
 //! Broken meshes that a grid turns into solids
 
+use std::f64::consts::TAU;
+
+use bloodcad_kernel::trig::{cos, sin};
 use bloodcad_kernel::{
     FieldErrorKind, Id, Mesh, ORIGIN, RingOptions, Solid, ThinParts, V3, sphere, v3,
 };
@@ -182,5 +185,26 @@ fn a_grid_repair_turns_surfaces_that_face_the_wrong_way() {
             assert_sound(&s);
             assert_near(s.volume(), *volume, 0.02 * volume);
         }
+    }
+}
+
+#[test]
+fn a_skin_far_from_all_triangles_is_where_the_true_distances_put_it() {
+    // in the middle of a tube of this length the winding number is one half and hardly changes, so
+    // only the distance to the wall, many cells away, tells where the skin goes
+    for n in [24, 32] {
+        let corner = |k: usize, z: f64| {
+            let turn = TAU * k as f64 / n as f64;
+            v3(6.0 * cos(turn), 6.0 * sin(turn), z)
+        };
+        let open = mesh((0..n).flat_map(|k| {
+            let [a, b, c, d] =
+                [(k, -3.5), (k + 1, -3.5), (k + 1, 3.5), (k, 3.5)].map(|(k, z)| corner(k % n, z));
+            [[a, b, c], [a, c, d]]
+        }));
+        let measured = open.to_field(cells(0.8)).unwrap().to_solid().unwrap();
+        let s = repaired(&open, 0.8);
+        assert_eq!(s.triangle_count(), 2232);
+        assert!(s.is_same_as(&measured));
     }
 }

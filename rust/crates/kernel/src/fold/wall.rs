@@ -4,6 +4,7 @@ use super::OPPOSITE;
 use super::place::{PLACE, Places};
 use super::sides::Sides;
 use super::spot::{FoldSpot, Spotted};
+use crate::budget::{Limit, step};
 use crate::facet::Facet;
 use crate::ids::{Table, Triangle};
 use crate::in_file::depth_across;
@@ -53,10 +54,10 @@ impl<'a, W: FnOnce() -> Solid> WallSearch<'a, W> {
         spot: &FoldSpot<'_>,
         facets: &Table<Spotted, Facet>,
         sides: &mut Sides,
-    ) -> Option<V3> {
+    ) -> Result<Option<V3>, Limit> {
         // one side of such a wall is always a cavity
         if self.volumes.iter().all(|&v| v >= 0.0) {
-            return None;
+            return Ok(None);
         }
         let mut thin: Table<Shell, Places> = Table::filled(self.shells.count, Places::default());
         let mut found = Vec::new();
@@ -70,6 +71,7 @@ impl<'a, W: FnOnce() -> Solid> WallSearch<'a, W> {
                 continue;
             }
             sides.collect_opposite(a, &mut found);
+            step(1 + found.len())?;
             for &u in &found {
                 let b = &facets[u];
                 let other = self.shells.of[spot.own[u]];
@@ -90,10 +92,10 @@ impl<'a, W: FnOnce() -> Solid> WallSearch<'a, W> {
                     continue;
                 }
                 if let Some(whole) = whole.take() {
-                    bodies = Some(Bodies::new(&whole(), self.shells));
+                    bodies = Some(Bodies::new(&whole(), self.shells)?);
                 }
                 let bodies = bodies.as_mut().expect("just made");
-                let (Some(body), beside) = (bodies.home(own), bodies.home(other)) else {
+                let (Some(body), beside) = (bodies.home(own)?, bodies.home(other)?) else {
                     continue;
                 };
                 if beside != Some(body) {
@@ -101,10 +103,10 @@ impl<'a, W: FnOnce() -> Solid> WallSearch<'a, W> {
                 }
                 let middle = piece.room.center();
                 if thin[body].add(piece, limit) > PLACE {
-                    return Some(middle);
+                    return Ok(Some(middle));
                 }
             }
         }
-        None
+        Ok(None)
     }
 }

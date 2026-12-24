@@ -4,17 +4,18 @@ use std::collections::HashMap;
 use std::f64::consts::PI;
 
 use bloodcad_kernel::{
-    self as kernel, Affine2, Bounds2, Direction, Loop, Profile, RoundOptions, Section, ShapeError,
-    Tolerance, V2, V3, cylinder, loft, triangle_gap2, v2, v3,
+    self as kernel, Affine2, AtLeast, AtMost, Bounds2, Direction, Loop, Profile, RoundOptions,
+    Section, ShapeError, Tolerance, V2, V3, cylinder, loft, triangle_gap2, v2, v3,
 };
 use bloodcad_units::Length;
 
 use crate::fault::{FaultCode, Result};
 use crate::joint::Pins;
 use crate::printer::{Gap, Printer};
+use crate::require::{GAP_WITHIN, GapLimits};
 
 use super::touch::{Circle, Touch};
-use super::{Between, Cutter, Fence, LAP, ON_PLANE, told};
+use super::{Between, Cutter, Fence, LAP, ON_PLANE};
 
 /// How far a hole goes on behind its pin, for glue and dust. A wider gap than this one is there too
 const END: f64 = 0.5;
@@ -54,6 +55,9 @@ impl PinTool {
                 cutter.number
             );
             return Err(cutter.refused(FaultCode::BadOptions, reason));
+        }
+        if gap > 0.0 {
+            GapLimits::new(gap, allowance, GAP_WITHIN).map_err(|e| cutter.no_gap(&e))?;
         }
         Ok(Self {
             radius: diameter / 2.0,
@@ -190,13 +194,16 @@ impl PinTool {
         }
         if chosen.len() < self.count {
             let diameter = Length::mm(2.0 * self.radius);
+            // rounded apart, so that they never look the same
+            let room = Length::mm(AtMost(best.1.max(0.0)).number());
+            let need = Length::mm(AtLeast(need).number());
             let found = if good.is_empty() {
                 format!(
                     "the widest place there has {} around the middle of a pin, and a pin of \
                      {diameter} with a wall of {} needs {}",
-                    told(best.1.max(0.0)),
+                    room,
                     Length::mm(self.wall),
-                    told(need)
+                    need
                 )
             } else {
                 format!(
@@ -214,7 +221,7 @@ impl PinTool {
                 .at(cutter.place(v3(best.0.x, best.0.y, 0.0)))
                 .hint("move the seam, or use smaller or fewer pins");
             if good.is_empty() {
-                fault = fault.measured(told(best.1.max(0.0)), told(need));
+                fault = fault.measured(room, need);
             }
             return Err(fault);
         }

@@ -122,7 +122,7 @@ pub(super) fn assert_sound(s: &Solid) {
         assert_eq!([s.corners()[g.after()], s.corners()[g]], ends);
         assert!(seen.insert(ends), "two sides run from {}", ends[0].row());
     }
-    assert_eq!(s.self_crossing(), None);
+    assert_eq!(s.self_crossing().unwrap(), None);
 }
 
 /// Asserts one sound body with as many holes as the part had

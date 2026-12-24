@@ -4,6 +4,7 @@
 //! does not leave it. So they would step over the fold and give a wall that ends too early
 
 use super::net::{Net, Pole};
+use crate::budget::{Limit, step};
 use crate::vector::{ORIGIN, V3};
 
 /// A path that turns back within this length turns at once. A tight bend turns bit by bit when seen
@@ -34,14 +35,22 @@ impl Net {
     /// Where a path along the columns or the rows turns back
     ///
     /// No fold along a path is too short to be found. One that is narrower than a thirty-second of
-    /// a piece may be missed
-    pub(crate) fn turns_back(&self) -> Option<V3> {
+    /// a piece may be missed. Fails only when the budget is used up
+    pub(crate) fn turns_back(&self) -> Result<Option<V3>, Limit> {
         let (rows, columns) = (self.pieces_up(), self.pieces_along());
         let up = |c: usize| (0..rows).map(|r| self.patch_up(r, c)).collect();
         let along = |r: usize| (0..columns).map(|c| self.patch_along(r, c)).collect();
-        (0..columns)
-            .find_map(|c| fold_in(up(c)))
-            .or_else(|| (0..rows).find_map(|r| fold_in(along(r))))
+        for c in 0..columns {
+            if let Some(at) = fold_in(up(c))? {
+                return Ok(Some(at));
+            }
+        }
+        for r in 0..rows {
+            if let Some(at) = fold_in(along(r))? {
+                return Ok(Some(at));
+            }
+        }
+        Ok(None)
     }
 
     fn patch_up(&self, row: usize, column: usize) -> Patch {
@@ -168,19 +177,25 @@ fn go_one_way(steps: &[V3]) -> bool {
     steps.iter().all(|s| s.dot(sum) > 0.0)
 }
 
+/// The steps of cutting a patch in half
+const HALVED: usize = 32;
+
 /// Where a path of a strip turns back. The pieces of the strip follow each other along the paths
-fn fold_in(strip: Vec<Patch>) -> Option<V3> {
+fn fold_in(strip: Vec<Patch>) -> Result<Option<V3>, Limit> {
     let paths =
         |part: &[Patch], j: usize| -> Vec<Curve> { part.iter().map(|p| p.curve(j)).collect() };
-    let across = strip.first()?.across;
+    let Some(across) = strip.first().map(|p| p.across) else {
+        return Ok(None);
+    };
     if let Some(at) = [0, across]
         .into_iter()
         .find_map(|j| fold_on(&paths(&strip, j)))
     {
-        return Some(at);
+        return Ok(Some(at));
     }
     let mut todo = vec![(strip, HALVINGS)];
     while let Some((part, halvings)) = todo.pop() {
+        step(HALVED * part.len())?;
         if !part.iter().any(|p| p.may_turn(HALVINGS)) {
             continue;
         }
@@ -192,14 +207,14 @@ fn fold_in(strip: Vec<Patch>) -> Option<V3> {
             })
             .unzip();
         if let Some(at) = fold_on(&paths(&right, 0)) {
-            return Some(at);
+            return Ok(Some(at));
         }
         if halvings > 0 {
             todo.push((left, halvings - 1));
             todo.push((right, halvings - 1));
         }
     }
-    None
+    Ok(None)
 }
 
 /// Where a path of Bezier curves turns back at once

@@ -3,7 +3,8 @@
 use std::ptr;
 
 use bloodcad_kernel::{
-    Color, FaceNumber, InspectError, Painted, Placement, Solid, Table, V3, in_parallel,
+    Color, FaceNumber, InspectError, InspectErrorKind, Limit, Painted, Placement,
+    ShapeErrorKind::OverBudget, Solid, Table, V3, in_parallel,
 };
 use thiserror::Error;
 
@@ -32,9 +33,21 @@ pub enum StepWriteError {
         .0.x, .0.y, .0.z
     )]
     TooThin(V3),
-    /// The faces of a part cannot be told, which happens when the budget of the run is used up
+    /// The faces of a part cannot be told
     #[error(transparent)]
-    Faces(#[from] InspectError),
+    Faces(InspectError),
+    /// The budget is used up
+    #[error(transparent)]
+    OverBudget(#[from] Limit),
+}
+
+impl From<InspectError> for StepWriteError {
+    fn from(e: InspectError) -> Self {
+        match e.kind {
+            InspectErrorKind::Shape(OverBudget(limit)) => Self::OverBudget(limit),
+            _ => Self::Faces(e),
+        }
+    }
 }
 
 /// What becomes of the round faces of a solid in a STEP file
@@ -275,7 +288,7 @@ fn bodies_of(paint: &Painted, round: RoundFaces) -> Result<Vec<Body>, StepWriteE
     for (t, &face) in solid.face_numbers().numbered() {
         colors[face] = shown[t];
     }
-    in_parallel(&solid.bodies(), |body| Body::of(body, &colors, round))
+    in_parallel(&solid.bodies()?, |body| Body::of(body, &colors, round))
         .into_iter()
         .collect()
 }

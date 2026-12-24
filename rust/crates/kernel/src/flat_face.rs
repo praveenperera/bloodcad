@@ -42,7 +42,7 @@ pub fn triangles_of_face(corners: &[V3]) -> Result<Vec<[usize; 3]>, ShapeError> 
     }
     let plane = Plane::facing(first, Direction::new(n)?)?;
     let flat = corners.iter().map(|&p| plane.to_local(p)).collect();
-    let triangles = Region::new(vec![flat])?.triangles();
+    let triangles = Region::new(vec![flat])?.triangles()?;
     Ok(triangles
         .into_iter()
         .map(|t| t.map(|corner| corner.row()))

@@ -116,6 +116,9 @@ fn refused(name: &PartName, e: StepWriteError) -> Fault {
         .at(FaultPlace::Space(place.into()))
         .hint("make the wall or the slit there thicker, or close it"),
         StepWriteError::Faces(e) => Fault::of_inspect(&format!("STEP file {name}"), e),
+        StepWriteError::OverBudget(limit) => {
+            Fault::of_shape(&format!("STEP file {name}"), limit.into())
+        }
     }
 }
 

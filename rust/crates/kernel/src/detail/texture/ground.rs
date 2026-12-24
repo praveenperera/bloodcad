@@ -8,6 +8,7 @@ use super::super::stretch::{LEAST_BEND, Stretch, Tips, chord_turn, half_chord};
 use super::super::strips::Strips;
 use super::super::{LEAST_GAP, most_turn};
 use super::TextureScale;
+use super::free::NetGround;
 use crate::path::{Loop, RectanglePosition};
 use crate::profile::Profile;
 use crate::skin::turned::{CurveSpot, SMOOTH, Turned};
@@ -36,9 +37,83 @@ fn ball_shrink(arc: f64) -> f64 {
 }
 
 /// The surface below a map
-pub(super) type Ground = Base;
+pub(super) enum Ground {
+    /// One that a skin lies on
+    Skin(Base),
+    /// A free surface, by the corners of the cells on it
+    Free(NetGround),
+}
 
 impl Ground {
+    /// The place in space of a point of the map at a height over the surface
+    pub(super) fn over(&self, p: V2, height: f64) -> V3 {
+        match self {
+            Self::Skin(base) => base.over(p, height),
+            Self::Free(net) => net.over(p, height),
+        }
+    }
+
+    /// The place on the surface at a height of the map, in its middle column
+    pub(super) fn middle(&self, y: f64) -> V3 {
+        self.over(v2(0.0, y), 0.0)
+    }
+
+    pub(super) fn is_flat(&self) -> bool {
+        matches!(self, Self::Skin(base) if base.is_flat())
+    }
+
+    /// Whether the triangles of a tool cannot cross as long as those of its edge do not
+    pub(super) fn is_even(&self) -> bool {
+        matches!(
+            self,
+            Self::Skin(Base::Unrolls(Unrolled::Flat(_) | Unrolled::Cylinder { .. }))
+        )
+    }
+
+    /// How far the surface leans at a height of the map, as a slope from the direction that stands
+    /// upright
+    pub(super) fn end_slope(&self, y: f64) -> f64 {
+        match self {
+            Self::Skin(base) => base.end_slope(y),
+            Self::Free(net) => net.end_slope(y),
+        }
+    }
+
+    /// Whether a tool can go on past the lower or the upper edge of a texture, `wide` across,
+    /// without a fold
+    pub(super) fn goes_past(&self, y: f64, away: f64, wide: f64, heights: Span) -> bool {
+        match self {
+            Self::Skin(base) => base.goes_past(y, away, wide, heights),
+            Self::Free(net) => net.goes_past(y, away, heights),
+        }
+    }
+
+    /// The smooth surface at a height below or above a texture that reaches over `along`. `above`
+    /// tells that the material of the tool lies on the far side
+    pub(super) fn surface_at(&self, height: f64, above: bool, along: Span) -> Surface {
+        match self {
+            Self::Skin(base) => base.surface_at(height, above, along),
+            Self::Free(_) => Surface::Free,
+        }
+    }
+
+    /// The direction that stands upright in a print, and how much the map rises along it
+    ///
+    /// That is the axis of a round surface, with the end up that the skin points to. A skin that
+    /// points around the part leaves the end open. A flat face stands upright with the skin, and a
+    /// free surface square to its ring
+    pub(super) fn upright(&self) -> Upright {
+        match self {
+            Self::Skin(base) => base.upright(),
+            Self::Free(net) => Upright {
+                way: net.upright,
+                rises: 1.0,
+            },
+        }
+    }
+}
+
+impl Base {
     /// Looks at the surface below a piece of a map. Fails where a texture overlaps itself or
     /// reaches the axis
     pub(super) fn bends(
@@ -118,8 +193,7 @@ impl Ground {
         (0..=rows).map(width).collect()
     }
 
-    /// How far the surface leans from the axis at a height of the map, as a slope
-    pub(super) fn end_slope(&self, y: f64) -> f64 {
+    fn end_slope(&self, y: f64) -> f64 {
         match self {
             Self::Unrolls(Unrolled::Cone { sin, cos, .. }) => (sin / cos).abs(),
             Self::Unrolls(_) | Self::Ball(_) => 0.0,
@@ -130,9 +204,7 @@ impl Ground {
         }
     }
 
-    /// Whether a tool can go on past the lower or the upper edge of a texture, `wide` across,
-    /// without a fold
-    pub(super) fn goes_past(&self, y: f64, away: f64, wide: f64, heights: Span) -> bool {
+    fn goes_past(&self, y: f64, away: f64, wide: f64, heights: Span) -> bool {
         let end = if y < 0.0 { y - away } else { y + away };
         let (low, high) = (y.min(end), y.max(end));
         let (left, right) = (-0.5 * wide, 0.5 * wide);
@@ -156,9 +228,7 @@ impl Ground {
         }
     }
 
-    /// The smooth surface at a height below or above a texture that reaches over `along`. `above`
-    /// tells that the material of the tool lies on the far side
-    pub(super) fn surface_at(&self, height: f64, above: bool, along: Span) -> Surface {
+    fn surface_at(&self, height: f64, above: bool, along: Span) -> Surface {
         match self {
             Self::Unrolls(k) => k.surface_at(height, above),
             Self::Ball(b) => Surface::Sphere {
@@ -172,11 +242,7 @@ impl Ground {
         }
     }
 
-    /// The direction that stands upright in a print, and how much the map rises along it
-    ///
-    /// That is the axis of a round surface, with the end up that the skin points to. A skin that
-    /// points around the part leaves the end open. A flat face stands upright with the skin
-    pub(super) fn upright(&self) -> Upright {
+    fn upright(&self) -> Upright {
         let (way, rises) = match self {
             Self::Unrolls(Unrolled::Flat(plane)) => {
                 let way = plane.normal().vector().cross(plane.x().vector());
@@ -188,19 +254,6 @@ impl Ground {
             Self::Turned(k) => (k.up, k.spot(0.0).way.y * k.turn.y.y),
         };
         Upright { way, rises }
-    }
-
-    /// Whether the triangles of a tool cannot cross as long as those of its edge do not
-    pub(super) fn is_even(&self) -> bool {
-        matches!(
-            self,
-            Self::Unrolls(Unrolled::Flat(_) | Unrolled::Cylinder { .. })
-        )
-    }
-
-    /// The place on the surface at a height of the map, in its middle column
-    pub(super) fn middle(&self, y: f64) -> V3 {
-        self.over(v2(0.0, y), 0.0)
     }
 }
 

@@ -1,8 +1,8 @@
 use std::f64::consts::PI;
 
 use bloodcad_kernel::{
-    BoxPosition, Direction, ORIGIN, RingOptions, RoundOptions, ShapeErrorKind, Tolerance, block,
-    cone, cylinder, ellipsoid, sphere, torus, v3,
+    BoxPosition, Direction, Loop, ORIGIN, Profile, RectanglePosition, RingOptions, RoundOptions,
+    ShapeErrorKind, Tolerance, block, cone, cylinder, ellipsoid, extrude, sphere, torus, v3,
 };
 
 use crate::support::{assert_near, assert_refused, assert_sound, tolerance};
@@ -97,6 +97,68 @@ fn primitives_without_size_are_refused() {
     assert_refused(torus(1.0, 2.0, rings), ShapeErrorKind::CrossesAxis);
     let flat = ellipsoid(v3(1.0, 0.0, 1.0), ORIGIN, Tolerance::STANDARD);
     assert_refused(flat, ShapeErrorKind::Degenerate);
+}
+
+#[test]
+fn a_size_without_an_end_is_out_of_reach_in_every_shape() {
+    let (rods, rings) = (RoundOptions::default(), RingOptions::default());
+    let standard = Tolerance::STANDARD;
+    let square = Loop::rectangle(2.0, 2.0, RectanglePosition::default()).unwrap();
+    let square = Profile::new(square).unwrap();
+    for far in [f64::INFINITY, 1e300, 3e6] {
+        let corner = BoxPosition::Corner(ORIGIN);
+        let made = [
+            ("block x", block(v3(far, 1.0, 1.0), corner)),
+            ("block z", block(v3(1.0, 1.0, far), corner)),
+            ("cylinder radius", cylinder(far, 1.0, rods)),
+            ("cylinder height", cylinder(1.0, far, rods)),
+            ("cone bottom", cone(far, 1.0, 1.0, rods)),
+            ("cone top", cone(1.0, far, 1.0, rods)),
+            ("cone height", cone(1.0, 2.0, far, rods)),
+            ("ball", sphere(far, rings)),
+            ("ring", torus(far, 1.0, rings)),
+            ("tube", torus(far, far / 2.0, rings)),
+            (
+                "ellipsoid x",
+                ellipsoid(v3(far, 10.0, 10.0), ORIGIN, standard),
+            ),
+            (
+                "ellipsoid z",
+                ellipsoid(v3(10.0, 10.0, far), ORIGIN, standard),
+            ),
+            ("extrude", extrude(&square, far, standard)),
+        ];
+        for (what, made) in made {
+            assert_eq!(
+                made.map_err(|e| e.kind).err(),
+                Some(ShapeErrorKind::OutOfReach),
+                "{what} of {far}"
+            );
+        }
+        let flat = [
+            ("ellipse", Loop::ellipse(1.0, far)),
+            (
+                "rectangle",
+                Loop::rectangle(far, 1.0, RectanglePosition::default()),
+            ),
+            (
+                "rounded",
+                Loop::rounded_rectangle(far, 5.0, 1.0, RectanglePosition::default()),
+            ),
+            ("soft", Loop::soft_rectangle(1.0, far, 0.2, 0.2)),
+            ("sector", Loop::sector(far, 0.0, 90.0, 1.0)),
+            ("polysides", Loop::polysides(far, 6, 0.0)),
+            ("sagitta", Loop::polysides(1.0, 6, far)),
+            ("inset", square.loops()[0].inset(-far)),
+        ];
+        for (what, made) in flat {
+            assert_eq!(
+                made.map_err(|e| e.kind).err(),
+                Some(ShapeErrorKind::OutOfReach),
+                "{what} of {far}"
+            );
+        }
+    }
 }
 
 #[test]

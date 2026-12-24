@@ -165,7 +165,13 @@ pub fn judged(made: &Solid) -> ExactVerdict {
             return v;
         }
     };
-    let parts = made.bodies();
+    let parts = match made.bodies() {
+        Ok(parts) => parts,
+        Err(limit) => {
+            v.faults.push(limit.to_string());
+            return v;
+        }
+    };
     if read.len() != parts.len() {
         v.faults
             .push(format!("{} bodies for {}", read.len(), parts.len()));

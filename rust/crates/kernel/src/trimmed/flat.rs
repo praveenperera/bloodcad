@@ -46,7 +46,7 @@ pub(super) fn triangles_between(
         return Err(BadOutlines { face });
     }
     let flat = loops.concat();
-    let corners = Region::unchecked(loops).triangles();
+    let corners = Region::unchecked(loops).triangles()?;
     // outlines that cross leave triangles that are turned over
     let covered = corners.iter().fold(0.0, |sum, t| {
         let [a, b, c] = t.map(|c| flat[c.row()]);

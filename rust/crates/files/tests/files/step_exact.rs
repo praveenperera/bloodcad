@@ -1,34 +1,33 @@
 //! STEP files with exact round faces
 
+use std::time::Duration;
+
 use bloodcad_files::{
     CurvedFaces, PartName, RoundFaces, StepChild, StepFile, StepForm, StepGroup, StepPart,
-    read_step, write_step,
+    StepWriteError, read_step, write_step,
 };
 use bloodcad_kernel::trig::{acos, atan2, sin_cos_degrees};
 use bloodcad_kernel::{
-    Affine, BoxPosition, Color, Direction, FaceNumber, Loop, ORIGIN, Painted, Placement, Profile,
-    RingOptions, RoundOptions, Solid, Surface, Table, Tolerance, Triangle, V3, block, cone,
-    cylinder, extrude, sphere, torus, v2, v3,
+    Affine, BoxPosition, Budget, Color, Direction, FaceNumber, Limit, Loop, ORIGIN, Painted,
+    Placement, Profile, RingOptions, RoundOptions, Solid, Surface, Table, Tolerance, Triangle, V3,
+    block, cone, cylinder, extrude, sphere, torus, v2, v3,
 };
 
 use super::support::{assert_near, plate, rod, stood};
 
-fn written(shape: &Painted) -> StepFile {
-    let name = PartName::default;
+fn try_written(shape: &Painted, round: RoundFaces) -> Result<StepFile, StepWriteError> {
+    let name = PartName::default();
     let part = StepPart {
-        name: name(),
+        name: name.clone(),
         shape,
         places: vec![Placement::STILL],
     };
     let children = vec![StepChild::Part(part)];
-    write_step(
-        &StepGroup {
-            name: name(),
-            children,
-        },
-        RoundFaces::Exact,
-    )
-    .unwrap()
+    write_step(&StepGroup { name, children }, round)
+}
+
+fn written(shape: &Painted) -> StepFile {
+    try_written(shape, RoundFaces::Exact).unwrap()
 }
 
 /// The solid that a file makes, with facets fine enough to compare sizes
@@ -373,4 +372,21 @@ fn an_arc_that_goes_past_the_edge_beside_it_stays_facets() {
     };
     assert_eq!(curved(-1.4), (1, 0));
     assert_eq!(curved(1.4), (0, 1));
+}
+
+#[test]
+fn a_file_that_runs_out_of_time_says_so_and_does_not_fall_back_to_facets() {
+    let shape = rod(5.0, 10.0, ORIGIN).painted();
+    for round in [RoundFaces::Exact, RoundFaces::Facets] {
+        let mut found = None;
+        let budget = Budget {
+            time: Some(Duration::ZERO),
+            ..Budget::default()
+        };
+        let spent = budget.run(|| {
+            found = try_written(&shape, round).err();
+        });
+        assert_eq!(spent, Err(Limit::Time));
+        assert_eq!(found, Some(StepWriteError::OverBudget(Limit::Time)));
+    }
 }

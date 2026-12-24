@@ -85,12 +85,12 @@ fn supports_and_brims_need_more_room() {
     // two brims need room for both, and one next to a part without any needs its own
     let wide = Brim::Width(mm(20.0));
     for (second, x, came, wanted) in [
-        (b.with_brim(wide), 18.0, Warned, 25.0),
-        (b.with_brim(wide), 35.0, Passed, 25.0),
+        (b.with_brim(wide).unwrap(), 18.0, Warned, 25.0),
+        (b.with_brim(wide).unwrap(), 35.0, Passed, 25.0),
         (b.clone(), 14.0, Warned, 5.0),
-        (b.with_brim(Brim::Auto), 15.0, Passed, 5.0),
+        (b.with_brim(Brim::Auto).unwrap(), 15.0, Passed, 5.0),
     ] {
-        let told = gap(a.with_brim(Brim::Width(mm(5.0))), second, x);
+        let told = gap(a.with_brim(Brim::Width(mm(5.0))).unwrap(), second, x);
         assert_is(&told, Subject::PlateGap, came, x - 10.0);
         assert_eq!(least(&told), Some(wanted));
         assert_says(&told, "The brims that they ask for need that much");

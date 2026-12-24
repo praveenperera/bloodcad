@@ -1,6 +1,7 @@
 //! Sorts loops into outlines with their holes
 
 use crate::bounds::{Bounds, Bounds2};
+use crate::budget::step;
 use crate::curve::by_place;
 use crate::error::{ShapeError, ShapeErrorKind::Unclear};
 use crate::path::Loop;
@@ -66,7 +67,9 @@ pub(super) fn gather_profiles(loops: Vec<Loop>) -> Result<Vec<Profile>, ShapeErr
         around.sort_unstable();
         let mut home = None;
         for &k in around.iter() {
-            if outlines[k as usize].outline.winds_around(p)? != 0 {
+            let outline = &outlines[k as usize].outline;
+            step(outline.curves().len())?;
+            if outline.winds_around(p)? != 0 {
                 home = Some(k as usize);
                 break;
             }

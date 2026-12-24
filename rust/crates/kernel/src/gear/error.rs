@@ -3,6 +3,7 @@
 use std::fmt;
 
 use crate::error::{ShapeError, ShapeErrorKind};
+use crate::works::AtLeast;
 
 /// A gear or gear train that cannot exist
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -155,13 +156,14 @@ impl fmt::Display for GearError {
             }
             Self::NoFlank => "nothing is left of the involute",
             Self::BoreTooLarge { most } => {
-                return write!(f, "a bore of {most} mm cuts into the teeth");
+                return write!(f, "a bore of {} mm cuts into the teeth", AtLeast(*most));
             }
             Self::WallTooThin { least } => {
                 return write!(
                     f,
                     "the ring ends inside its own tooth spaces, which are {least} mm deep outside \
-                     of the pitch circle"
+                     of the pitch circle",
+                    least = AtLeast(*least)
                 );
             }
             Self::ShiftOutOfRange => "no pressure angle lets gears with these shifts mesh",
@@ -173,7 +175,8 @@ impl fmt::Display for GearError {
                 return write!(
                     f,
                     "the tips of the teeth run into the feet of the other gear. Make the teeth of \
-                     both {cut} modules shorter"
+                     both {cut} modules shorter",
+                    cut = AtLeast(*cut)
                 );
             }
             Self::TeethTooTall { tip_cut: None } => {
@@ -190,12 +193,11 @@ impl fmt::Display for GearError {
                 "the tips of the gear run into those of the ring. Make the teeth of both shorter"
             }
             Self::RingTooTight { shift } => {
-                // sums of shifts are off in their last digit
-                let shift = (shift * 1e9).round() / 1e9;
                 return write!(
                     f,
                     "the teeth of the ring press on the planets, which need a ring shift of \
-                     {shift} modules"
+                     {shift} modules",
+                    shift = AtLeast(*shift)
                 );
             }
             Self::RingTooTall => {
@@ -206,7 +208,8 @@ impl fmt::Display for GearError {
                 return write!(
                     f,
                     "the gap does not fit between the tips and the roots, which need a clearance \
-                     of {clearance} modules"
+                     of {clearance} modules",
+                    clearance = AtLeast(*clearance)
                 );
             }
             Self::FallsOut => "only herringbone teeth hold a set together that prints in place",

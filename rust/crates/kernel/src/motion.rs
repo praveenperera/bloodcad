@@ -1,53 +1,507 @@
-//! How the parts of a mechanism follow its drive
+//! Parts that move together, because one drive moves all of them
+//!
+//! Everything here holds for the whole range of the drive and not only for some places on it. What
+//! cannot be proven is an error that says from where on nothing is known
+
+mod drop;
+mod error;
+mod leg;
+mod moves;
+mod pair;
+mod path;
+mod play;
+mod rest;
+mod ring;
+mod search;
+mod skin;
+
+use std::sync::Arc;
 
 use crate::affine::Affine;
-use crate::placement::{Placement, PlacementError};
-use crate::plane::{Axis, Direction};
+use crate::placement::Placement;
+use crate::solid::Solid;
+use crate::tolerance::REACH;
+use crate::vector::{ORIGIN, V3};
+use moves::map_of;
+use pair::{PartNumber, Together};
+use search::{EFFORT, Facets, Near, TOUCH};
+use skin::Skin;
 
-/// How a part follows the drive of a mechanism, such as the angle of a hinge or the travel of a
-/// slider
+pub use error::MotionError;
+pub use moves::{PartMove, placement_at, screw_moves};
+pub use path::PartPath;
+pub use play::{Play, PlayStop, play_of};
+pub use rest::PartRest;
+
+/// The accuracy of a smallest gap may lie between these, in mm
+const MOST_ACCURACY: f64 = 10.0;
+
+/// Parts are never proven to be in each other by less than this, in mm. The facets of round parts
+/// that touch reach into each other by about half as much
+const LEAST_DEEP: f64 = 0.02;
+
+/// How far joined parts may move against each other, in mm. A path is only right to within 0.004 mm
+const JOIN_SLIP: f64 = 0.02;
+
+/// Shares of a leg at which joined parts are compared. They have no common step, so that no whole
+/// number of turns hides between them
+const JOIN_LOOKS: [f64; 6] = [0.0, 0.137, 0.311, 0.548, 0.823, 1.0];
+
+/// How a part follows the drive over the range
+#[derive(Clone, Debug)]
+enum PartTrack {
+    Moves(Vec<PartMove>),
+    Path(PartPath),
+}
+
+#[derive(Clone, Debug)]
+struct MovingPart {
+    name: String,
+    solid: Arc<Solid>,
+    track: PartTrack,
+    /// How far the part is from there on top of its moves
+    sunk: V3,
+}
+
+/// How deep in two parts nothing may meet when they may be in each other by this much, in mm. A
+/// little less than half of it, so that something exactly as thin still has something that deep
+fn skin_depth(deep: f64) -> f64 {
+    deep.max(LEAST_DEEP) * 0.495
+}
+
+/// Why two parts may touch
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum PartMove {
-    /// Turns by `ratio` degrees for each unit of the drive, counterclockwise as seen from the tip
-    /// of the axis
-    Turn {
-        /// The axis, which stays where it is
-        around: Axis,
-        /// In degrees for each unit
-        ratio: f64,
-    },
-    /// Slides by `ratio` mm for each unit of the drive
-    Slide {
-        /// The way that it goes
-        along: Direction,
-        /// In mm for each unit
-        ratio: f64,
+enum Contact {
+    /// They are meant to touch, and may reach so far into each other, in mm
+    Touch { deep: f64 },
+    /// Something holds them together
+    Joined,
+}
+
+/// Two parts that may touch
+#[derive(Clone, Copy, Debug)]
+struct Bond {
+    parts: [PartNumber; 2],
+    contact: Contact,
+}
+
+/// Parts that move together, because one drive moves all of them
+///
+/// Add every part where it is when the drive is at 0. A hinge has one part that turns and one that
+/// stays. For two gears, each turns at its own ratio. A screw turns and slides at once
+#[derive(Clone, Debug)]
+pub struct Motion {
+    from: f64,
+    to: f64,
+    parts: Vec<MovingPart>,
+    bonds: Vec<Bond>,
+    /// Most pairs of triangles that one search looks at
+    effort: u64,
+}
+
+/// Where two parts are nearest to each other
+#[derive(Clone, Debug, PartialEq)]
+pub struct Approach {
+    /// The name of one of them
+    pub first: String,
+    /// The name of the other one
+    pub second: String,
+    /// In mm, and 0 if they meet
+    pub gap: f64,
+    /// Where the drive is then
+    pub value: f64,
+    /// The middle between the two nearest points, with both parts where they are then
+    pub place: V3,
+}
+
+/// What happens over the whole range of a motion
+#[derive(Clone, Debug, PartialEq)]
+pub enum MotionReport {
+    /// Two parts meet, and this is the first time
+    Collides(Approach),
+    /// Proven for every position in the range: no parts meet, and none come closer than this by
+    /// more than the accuracy. There is no nearest pair if no part moves against another
+    Clear {
+        /// The nearest pair
+        closest: Option<Approach>,
     },
 }
 
-impl PartMove {
-    /// How far it goes for each unit of the drive, in degrees or mm
-    pub fn ratio(self) -> f64 {
-        match self {
-            Self::Turn { ratio, .. } | Self::Slide { ratio, .. } => ratio,
+impl Motion {
+    /// Moves the drive from one value to another, which may also be lower
+    pub fn new(from: f64, to: f64) -> Result<Self, MotionError> {
+        let is_range = from.abs() <= REACH && to.abs() <= REACH && from != to;
+        if !is_range {
+            return Err(MotionError::BadRange);
+        }
+        Ok(Self {
+            from,
+            to,
+            parts: Vec::new(),
+            bonds: Vec::new(),
+            effort: EFFORT,
+        })
+    }
+
+    /// Adds a part that follows the drive by all `moves`, one after the other. Without moves, it
+    /// stays
+    ///
+    /// The axis of a later move does not follow the earlier ones. A planet of a gear train turns
+    /// around its own axis first, and then around the sun
+    pub fn with_part(
+        self,
+        name: &str,
+        solid: impl Into<Arc<Solid>>,
+        moves: &[PartMove],
+    ) -> Result<Self, MotionError> {
+        // a ratio that is no number is refused too
+        let is_known = moves.iter().all(|m| m.ratio().abs() <= REACH);
+        if !is_known {
+            return Err(MotionError::BadRatio);
+        }
+        self.with(name, solid.into(), PartTrack::Moves(moves.to_vec()))
+    }
+
+    /// Adds a part that follows the drive along a path, such as a connecting rod
+    ///
+    /// The path has to be for the range of this motion
+    pub fn with_path(
+        self,
+        name: &str,
+        solid: impl Into<Arc<Solid>>,
+        path: PartPath,
+    ) -> Result<Self, MotionError> {
+        if path.from != self.from || path.to != self.to {
+            return Err(MotionError::BadRange);
+        }
+        self.with(name, solid.into(), PartTrack::Path(path))
+    }
+
+    fn with(
+        mut self,
+        name: &str,
+        solid: Arc<Solid>,
+        track: PartTrack,
+    ) -> Result<Self, MotionError> {
+        let name = name.to_owned();
+        if self.parts.iter().any(|p| p.name == name) {
+            return Err(MotionError::SameName { name });
+        }
+        self.parts.push(MovingPart {
+            name,
+            solid,
+            track,
+            sunk: ORIGIN,
+        });
+        Ok(self)
+    }
+
+    /// Allows two parts to touch or to press on each other
+    ///
+    /// `deep` is how far they may reach into each other then, in mm, by a press fit or by the
+    /// facets of round faces. That is measured by the widest ball in what they share, so something
+    /// thinner than `deep` never counts as too deep. Less than 0.02 mm counts as 0.02 mm
+    pub fn with_touching(
+        mut self,
+        first: &str,
+        second: &str,
+        deep: f64,
+    ) -> Result<Self, MotionError> {
+        let parts = [self.number(first)?, self.number(second)?];
+        let is_size = (0.0..=REACH).contains(&deep);
+        if !is_size {
+            return Err(MotionError::BadSize);
+        }
+        self.bonds.push(Bond {
+            parts,
+            contact: Contact::Touch { deep },
+        });
+        Ok(self)
+    }
+
+    /// Makes two parts one, because a press fit, a screw or glue holds them together
+    ///
+    /// They are not checked against each other. They have to move the same way to within 0.02 mm,
+    /// and fail with [`MotionError::Torn`] if they do not
+    pub fn with_joined(mut self, first: &str, second: &str) -> Result<Self, MotionError> {
+        let parts = [self.number(first)?, self.number(second)?];
+        if self.slips(parts) {
+            return Err(MotionError::Torn {
+                first: first.to_owned(),
+                second: second.to_owned(),
+            });
+        }
+        self.bonds.push(Bond {
+            parts,
+            contact: Contact::Joined,
+        });
+        Ok(self)
+    }
+
+    /// Whether a part leaves its place on another one
+    fn slips(&self, [i, j]: [PartNumber; 2]) -> bool {
+        let both = self
+            .part(i)
+            .solid
+            .bounds()
+            .join(self.part(j).solid.bounds());
+        let seen = |share: f64| {
+            let there = Placement::of_rigid(self.pose(j, share)).inverse();
+            self.pose(i, share).then(there.map())
+        };
+        // the same motion can be written in two ways, such as a path and a slide, so places tell
+        // and not the moves
+        let start = seen(0.0);
+        let (ends, legs) = self.legs(i, j);
+        ends.array_windows::<2>()
+            .zip(&legs)
+            .filter(|(_, leg)| leg.moves())
+            .flat_map(|([low, high], _)| JOIN_LOOKS.map(|look| low + (high - low) * look))
+            .any(|share| {
+                let there = seen(share);
+                let slip = |p| (there.point(p) - start.point(p)).len();
+                both.corners().into_iter().any(|p| slip(p) > JOIN_SLIP)
+            })
+    }
+
+    /// The gap between two parts where the drive starts, or `None` when they do not move against
+    /// each other
+    ///
+    /// It takes far less than [`Motion::check`], whose smallest gap is never larger by more than
+    /// the accuracy
+    pub fn first_gap(&self, first: &str, second: &str) -> Result<Option<f64>, MotionError> {
+        let (i, j) = (self.number(first)?, self.number(second)?);
+        if !self.legs(i, j).1.iter().any(|l| l.moves()) {
+            return Ok(None);
+        }
+        let one = self.part(i).solid.moved(self.pose(i, 0.0))?;
+        let two = self.part(j).solid.moved(self.pose(j, 0.0))?;
+        let closest = one.closest_points(&two)?;
+        Ok(Some(closest.distance))
+    }
+
+    /// Finds the first collision, or else the smallest gap, over the whole range
+    ///
+    /// Nothing slips between two positions: the check bounds how far the parts can come towards
+    /// each other between them, and looks closer until that is less than their gap. Touching counts
+    /// as meeting, and so may a gap below 0.0001 mm. The gap is that of the facets, and is right to
+    /// within `accuracy` mm, which has to be 0.0001 to 10
+    ///
+    /// Two parts that do not move against each other may touch, as they may be joined. They only
+    /// meet if they share a volume. An overlap too thin for the kernel to measure counts as contact
+    ///
+    /// Two parts that may touch meet where they go deeper into each other than they may. That is
+    /// proven for the whole range too, and no gap is told for them
+    pub fn check(&self, accuracy: f64) -> Result<MotionReport, MotionError> {
+        self.closest(accuracy, f64::INFINITY)
+    }
+
+    /// Proves that all parts that move against each other keep `clearance` mm apart over the whole
+    /// range, to within `accuracy` mm, and that no others share a volume
+    pub fn check_clearance(&self, clearance: f64, accuracy: f64) -> Result<(), MotionError> {
+        let is_size = (0.0..=REACH).contains(&clearance);
+        if !is_size {
+            return Err(MotionError::BadSize);
+        }
+        match self.closest(accuracy, clearance)? {
+            MotionReport::Collides(a) => Err(MotionError::Collision(a)),
+            MotionReport::Clear { closest: Some(a) } => Err(MotionError::TooClose(a)),
+            MotionReport::Clear { closest: None } => Ok(()),
         }
     }
 
-    /// Where the move takes a part when the drive is at `value`
-    pub(crate) fn at(self, value: f64) -> Affine {
-        match self {
-            Self::Turn { around, ratio } => Affine::turn(value * ratio, around),
-            Self::Slide { along, ratio } => Affine::shift(along.vector() * (value * ratio)),
+    /// Proves that all parts that move against each other keep `gap` mm apart over the whole range
+    ///
+    /// A finer look than a tenth of the gap finds nothing that matters
+    pub(crate) fn check_gap(&self, gap: f64) -> Result<(), MotionError> {
+        self.check_clearance(gap, (gap / 10.0).clamp(0.001, 1.0))
+    }
+
+    /// The first collision, or else the smallest gap if it is below `limit`
+    fn closest(&self, accuracy: f64, limit: f64) -> Result<MotionReport, MotionError> {
+        let is_size = (TOUCH..=MOST_ACCURACY).contains(&accuracy);
+        if !is_size {
+            return Err(MotionError::BadSize);
+        }
+        let facets = self.facets();
+        let mut collision = None;
+        let mut closest: Option<Approach> = None;
+        // a later pair only matters if it meets sooner, or if nothing meets and it comes closer
+        let mut until = 1.0;
+        for [i, j] in self.pairs() {
+            let pair = self.together([i, j], [&facets[i.0], &facets[j.0]]);
+            match self.contact([i, j]) {
+                Some(Contact::Joined) => continue,
+                Some(Contact::Touch { deep }) => {
+                    if let Some(meets) = self.sink([i, j], &pair, deep, until)? {
+                        until = meets.share;
+                        collision = Some(self.approach([i, j], meets));
+                    }
+                    continue;
+                }
+                None => {}
+            }
+            let mut near = None;
+            if collision.is_none() {
+                let least = closest.as_ref().map_or(limit, |c| c.gap);
+                near = match pair.overlap()? {
+                    Some(meets) => Some(meets),
+                    None => pair.nearest(accuracy, least.max(2.0 * TOUCH))?,
+                };
+                let Some(n) = near else { continue };
+                if n.gap > TOUCH {
+                    if n.gap < least {
+                        closest = Some(self.approach([i, j], n));
+                    }
+                    continue;
+                }
+            }
+            let mut first = pair.first_contact(until)?;
+            // two parts that were seen to meet never count as clear
+            if first.is_none() && collision.is_none() {
+                first = near;
+            }
+            if let Some(meets) = first {
+                until = meets.share;
+                collision = Some(self.approach([i, j], meets));
+            }
+        }
+        Ok(match collision {
+            Some(c) => MotionReport::Collides(c),
+            None => MotionReport::Clear { closest },
+        })
+    }
+
+    /// Where two parts that move against each other are first in each other by more than their
+    /// contact allows
+    fn sink(
+        &self,
+        parts: [PartNumber; 2],
+        pair: &Together<'_>,
+        deep: f64,
+        until: f64,
+    ) -> Result<Option<Near>, MotionError> {
+        if !pair.moves() {
+            return Ok(None);
+        }
+        let [mut one, mut two] = parts.map(|i| Skin::of(&self.part(i).solid, skin_depth(deep)));
+        pair.first_sink([&mut one, &mut two], [0.0, until])
+    }
+
+    /// The first place at which two parts are in each other by more than `deep`, however much they
+    /// touch, or a proof that they never are
+    ///
+    /// This is for parts that lie on each other or slide along each other, for which
+    /// [`Motion::check`] only finds that they touch. `deep` is the diameter of a ball in what both
+    /// share, in mm, from 0.02 on. One that is up to a tenth smaller can count too
+    pub fn sinks(
+        &self,
+        first: &str,
+        second: &str,
+        deep: f64,
+    ) -> Result<Option<Approach>, MotionError> {
+        let parts = [self.number(first)?, self.number(second)?];
+        let is_size = (LEAST_DEEP..=REACH).contains(&deep) && parts[0] != parts[1];
+        if !is_size {
+            return Err(MotionError::BadSize);
+        }
+        let facets = parts.map(|i| Facets::of(&self.part(i).solid));
+        let pair = self.together(parts, [&facets[0], &facets[1]]);
+        let sink = self.sink(parts, &pair, deep, 1.0)?;
+        Ok(sink.map(|near| self.approach(parts, near)))
+    }
+
+    /// Every pair of parts that meets, with the first time that it does
+    ///
+    /// [`Motion::check`] stops at the first pair of all, and this one looks at each pair on its own
+    pub fn collisions(&self) -> Result<Vec<Approach>, MotionError> {
+        let facets = self.facets();
+        let mut out = Vec::new();
+        for [i, j] in self.pairs() {
+            let pair = self.together([i, j], [&facets[i.0], &facets[j.0]]);
+            let meets = match self.contact([i, j]) {
+                Some(Contact::Joined) => continue,
+                Some(Contact::Touch { deep }) => self.sink([i, j], &pair, deep, 1.0)?,
+                None => pair.first_contact(1.0)?,
+            };
+            if let Some(meets) = meets {
+                out.push(self.approach([i, j], meets));
+            }
+        }
+        Ok(out)
+    }
+
+    fn facets(&self) -> Vec<Facets> {
+        self.parts.iter().map(|p| Facets::of(&p.solid)).collect()
+    }
+
+    /// All pairs of parts
+    fn pairs(&self) -> impl Iterator<Item = [PartNumber; 2]> + use<> {
+        let count = self.parts.len();
+        (0..count).flat_map(move |i| (i + 1..count).map(move |j| [i, j].map(PartNumber)))
+    }
+
+    fn part(&self, i: PartNumber) -> &MovingPart {
+        &self.parts[i.0]
+    }
+
+    fn number(&self, name: &str) -> Result<PartNumber, MotionError> {
+        let at = self.parts.iter().position(|p| p.name == name);
+        at.map(PartNumber).ok_or_else(|| MotionError::NoSuchPart {
+            name: name.to_owned(),
+        })
+    }
+
+    fn may_touch(&self, parts: [PartNumber; 2]) -> bool {
+        self.contact(parts).is_some()
+    }
+
+    /// Why two parts may touch, by the bond that allows the most
+    fn contact(&self, parts: [PartNumber; 2]) -> Option<Contact> {
+        let own = self.bonds.iter().filter(|b| b.is_of(parts));
+        own.map(|b| b.contact).reduce(|a, b| match (a, b) {
+            (Contact::Touch { deep }, Contact::Touch { deep: other }) => Contact::Touch {
+                deep: deep.max(other),
+            },
+            _ => Contact::Joined,
+        })
+    }
+
+    fn value(&self, share: f64) -> f64 {
+        self.from + (self.to - self.from) * share
+    }
+
+    fn share(&self, value: f64) -> f64 {
+        (value - self.from) / (self.to - self.from)
+    }
+
+    /// Where a part is at a share of the range
+    fn pose(&self, i: PartNumber, share: f64) -> Affine {
+        let p = self.part(i);
+        let there = match &p.track {
+            PartTrack::Moves(moves) => map_of(moves, self.value(share)),
+            PartTrack::Path(path) => path.at(share),
+        };
+        there.then(Affine::shift(p.sunk))
+    }
+
+    fn approach(&self, [i, j]: [PartNumber; 2], near: Near) -> Approach {
+        Approach {
+            first: self.part(i).name.clone(),
+            second: self.part(j).name.clone(),
+            gap: near.gap,
+            value: self.value(near.share),
+            // the search looks at the first part from the second one
+            place: self.pose(j, near.share).point(near.place),
         }
     }
 }
 
-/// Where the moves take a part, one after the other, when the drive is at `value`. Fails for a
-/// place beyond [`REACH`](crate::REACH)
-pub fn placement_at(moves: &[PartMove], value: f64) -> Result<Placement, PlacementError> {
-    Placement::new(
-        moves
-            .iter()
-            .fold(Affine::IDENTITY, |map, m| map.then(m.at(value))),
-    )
+impl Bond {
+    fn is_of(self, [i, j]: [PartNumber; 2]) -> bool {
+        self.parts == [i, j] || self.parts == [j, i]
+    }
 }
+
+#[cfg(test)]
+mod tests;

@@ -6,6 +6,7 @@ use bloodcad_units::{Angle, Length};
 use super::drives::in_place;
 use crate::assembly::Assembly;
 use crate::fault::{Fault, Result};
+use crate::motion::Motion;
 use crate::place::Move;
 use crate::solid::Solid;
 
@@ -99,6 +100,18 @@ impl StepDrive {
     /// made. It turns against the crank, so this is below zero for a crank that goes forward
     pub fn wheel_turn(&self, crank: Angle) -> Angle {
         Angle::degrees(self.made.wheel_turn(crank.in_degrees()))
+    }
+
+    /// The drive in motion for one turn of the crank, with the parts `crank` and `wheel`
+    ///
+    /// Every step is the same, so this shows all that can happen. Add your own parts to see
+    /// whether they stay clear too
+    pub fn motion(&self) -> Result<Motion<Angle>> {
+        let range = [Angle::ZERO, Angle::degrees(360.0)];
+        self.made
+            .motion()
+            .map(|m| Motion::of_kernel(m, range))
+            .map_err(|e| Fault::of_motion::<Angle>(e, Length::ZERO))
     }
 
     /// Both parts in place, named after the drive, such as `counter-crank` and `counter-wheel`

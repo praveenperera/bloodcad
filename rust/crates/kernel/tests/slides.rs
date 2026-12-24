@@ -139,3 +139,40 @@ fn the_widest_ball_is_as_wide_as_a_wall_and_stays_inside() {
     assert_eq!(step.widest_ball(0.6, f64::INFINITY), None);
     assert_near(step.widest_ball(0.0, 0.3).unwrap().radius, 0.3, 1e-6);
 }
+
+#[test]
+fn a_thin_wall_stops_a_thin_plate_between_two_looks() {
+    // a plate stands on a long rail, with a wall across the way
+    for (plate, wall, way) in [
+        (0.05, 0.05, 97.0),
+        (0.03, 1.0, 433.3),
+        (0.8, 0.03, 433.3),
+        (0.021, 0.021, 31.7),
+    ] {
+        let part = rest((0.0, plate), (-5.0, 5.0), (0.0, 10.0));
+        let rail = rest((-5.0, way + 30.0), (-8.0, 8.0), (-3.0, 0.0));
+        let whole = rest((way, way + wall), (-8.0, 8.0), (-2.0, 14.0));
+        let along = Direction::X;
+        let (travel, place) = stop(&part, &rail.union(&whole).unwrap(), along);
+        assert_near(travel, way - plate, 0.02);
+        assert_near(place.x, way, 0.05);
+        // through a window in the wall it goes on
+        let window = rest((way - 1.0, way + 2.0), (-6.0, 6.0), (-1.0, 11.0));
+        let open = rail.union(&whole.cut(&window).unwrap()).unwrap();
+        assert_near(free(&part, &open, along), way + 30.0, 1e-6);
+        // a wall that leans, and so meets the plate at one side first
+        let turned = |s: &Solid| s.moved(Affine::turn_z(20.0)).unwrap();
+        let leaning = rest((way, way + wall), (-30.0, 30.0), (-2.0, 14.0));
+        let leaning = leaning
+            .moved(Affine::shift(v3(-way, 0.0, 0.0)).then(Affine::turn_z(20.0)))
+            .and_then(|s| s.moved(Affine::shift(v3(way, 0.0, 0.0))))
+            .unwrap();
+        let (travel, _) = stop(&part, &rail.union(&leaning).unwrap(), along);
+        // the tangent of 20 degrees is 0.364
+        assert_near(travel, way - plate - 5.0 * 0.364, 0.12);
+        // the way does not have to be along an axis
+        let along = Direction::new(Affine::turn_z(20.0).vector(v3(1.0, 0.0, 0.0))).unwrap();
+        let (travel, _) = stop(&turned(&part), &turned(&rail.union(&whole).unwrap()), along);
+        assert_near(travel, way - plate, 0.02);
+    }
+}

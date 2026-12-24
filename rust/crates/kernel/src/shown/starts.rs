@@ -29,8 +29,8 @@ impl Net<'_> {
             let next = self.solid.pair()[h.before()];
             let (a, b) = (self.owner[h.triangle()], self.owner[next.triangle()]);
             if a != b {
-                let (k, bend, _) = self.beyond(a).find(|&(_, _, other)| other == b)?;
-                if bend.turn > self.turn {
+                let k = self.bend_between(a, b)?;
+                if self.bends[k].turn > self.turn {
                     return None;
                 }
                 out.push(k);
