@@ -314,6 +314,7 @@ kinds! { $
         Body Bodies body all_body: bloodcad::Body,
         Part Parts part all_part: bloodcad::Part,
         PartFit PartFits part_fit all_part_fit: crate::asks::Asked<bloodcad::PartFit>,
+        PartItem PartItems part_item all_part_item: crate::sdk::Item,
         FitSide FitSides fit_side all_fit_side: crate::sdk::Side,
         Requirement Requirements requirement all_requirement: crate::asks::Asked<bloodcad::Requirement>,
         Printer Printers printer all_printer: bloodcad::Printer,

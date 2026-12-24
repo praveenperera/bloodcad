@@ -7,6 +7,7 @@ use bloodcad_units::{Clearance, Density, Length, Mass, Positive, Typed, Volume};
 
 use crate::digest::{Digested, Digester};
 use crate::fault::{Fault, FaultCode, Result};
+use crate::item::PartItem;
 use crate::measure::MaterialDensity;
 use crate::name::Name;
 use crate::part::Part;
@@ -225,7 +226,7 @@ impl PartFit {
     /// Fails unless both sides are something else in the parts of a design, which may not be those
     /// that the fit was made with
     pub(crate) fn is_about(&self, parts: &[Part]) -> Result<()> {
-        if self.first.inside().or(self.second.inside()).is_none() {
+        if !self.sides().into_iter().any(FitSide::is_inside_part) {
             return Ok(());
         }
         let own = |side: &FitSide| {
@@ -241,7 +242,8 @@ impl PartFit {
     /// The measured gap may be off by 0.02 mm, which facets of curves take up. A length has to be
     /// larger than that, or parts that touch would pass. [`Design::new`](crate::Design::new) knows
     /// the printer, and refuses a class whose gap is too small. [`Part::body_at`] gives one body of
-    /// a part that prints in place
+    /// a part that prints in place, and [`Part::piece`] and [`Part::pin`] give what a split part
+    /// comes apart into
     pub fn clearance(
         first: impl Into<FitSide>,
         second: impl Into<FitSide>,
@@ -249,7 +251,7 @@ impl PartFit {
     ) -> Result<Self> {
         let (first, second, gap) = (first.into(), second.into(), gap.into());
         if gap == Gap::Fit(Fit::Press) {
-            let subject = format!("{}, {}", first.part(), second.part());
+            let subject = format!("{}, {}", first.item(), second.item());
             let fault = Fault::new(
                 FaultCode::NoGap,
                 subject,
@@ -337,7 +339,7 @@ impl PartFit {
 
     /// The fault with both parts in it
     fn names(&self, fault: Fault) -> Fault {
-        let [first, second] = self.parts();
+        let [first, second] = self.sides().map(FitSide::item);
         fault.about(format!("{first}, {second}"))
     }
 
@@ -347,11 +349,12 @@ impl PartFit {
     /// part `pulled` before the gap is measured. Parts that press sit tight in place, so it makes no
     /// difference to them
     pub fn of_class(
-        first: &Part,
-        second: &Part,
+        first: impl Into<PartItem>,
+        second: impl Into<PartItem>,
         class: Fit,
         pulled: impl Into<Point3>,
     ) -> Result<Self> {
+        let (first, second) = (first.into(), second.into());
         match class {
             Fit::Press => Self::press(first, second),
             Fit::Snug | Fit::Sliding | Fit::Loose => {
@@ -361,9 +364,10 @@ impl PartFit {
     }
 
     /// Parts that go together with force. They may overlap by what the printer needs, but nowhere
-    /// deeper. Only whole parts press, as nobody pushes the bodies of one together
-    pub fn press(first: &Part, second: &Part) -> Result<Self> {
-        Self::between(first.into(), second.into(), FitRule::Press)
+    /// deeper. The pieces and pins of a split part press too, but no bodies of a part that prints in
+    /// place, as nobody pushes those together
+    pub fn press(first: impl Into<PartItem>, second: impl Into<PartItem>) -> Result<Self> {
+        Self::between(first.into().into(), second.into().into(), FitRule::Press)
     }
 
     /// The same with an overlap that no printer changes, such as one that a test print showed to hold
@@ -385,8 +389,13 @@ impl PartFit {
     /// # Ok(())
     /// # }
     /// ```
-    pub fn press_by(first: &Part, second: &Part, overlap: Length) -> Result<Self> {
-        let names = format!("{}, {}, overlap", first.name(), second.name());
+    pub fn press_by(
+        first: impl Into<PartItem>,
+        second: impl Into<PartItem>,
+        overlap: Length,
+    ) -> Result<Self> {
+        let (first, second) = (first.into(), second.into());
+        let names = format!("{first}, {second}, overlap");
         let chosen = Positive::new(overlap).map_err(|e| Fault::from(e).about(names.clone()))?;
         if overlap.in_mm() > REACH {
             let fault = Fault::new(FaultCode::OutOfRange, names, "it is out of reach");
@@ -524,12 +533,12 @@ impl PartFit {
         self.names(Fault::new(FaultCode::BadOptions, "fit", reason))
     }
 
-    /// The names of both parts, which are the same for two bodies of one part
+    /// The names of both parts, which are the same for two bodies or pieces of one part
     pub fn parts(&self) -> [&Name; 2] {
         [self.first.part(), self.second.part()]
     }
 
-    /// Both parts, or the bodies of them that it is about
+    /// Both parts, or the pieces or bodies of them that it is about
     pub fn sides(&self) -> [&FitSide; 2] {
         [&self.first, &self.second]
     }

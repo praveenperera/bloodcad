@@ -68,8 +68,8 @@ struct Asked<'a> {
 impl<'a> Asked<'a> {
     /// Fails with the answer for all of its sides
     fn of(
-        filed: &[Filed<'_>],
-        fit: &'a PartFit,
+        filed: &'a [Filed<'_>],
+        fit: &PartFit,
         sides: Sides,
         printer: &Printer,
     ) -> Result<Self, Box<Answer>> {

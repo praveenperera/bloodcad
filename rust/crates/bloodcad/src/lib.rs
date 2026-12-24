@@ -45,6 +45,7 @@ mod hull;
 mod implicit;
 mod import;
 mod inexact;
+mod item;
 mod joint;
 mod json;
 mod lap;
@@ -126,6 +127,7 @@ pub use import::{
     DrawingFile, FileOutline, HeightPicture, MeshFile, ScannedPart, StepAssembly, StepBody,
     StepFile, WrittenStep, write_obj, write_step, write_stl_text,
 };
+pub use item::PartItem;
 pub use joint::{Dovetails, Joint, Pins, Seam};
 pub use lap::{Lap, LapGaps, Lapped};
 pub use machining::{Drill, EdgeFinish};

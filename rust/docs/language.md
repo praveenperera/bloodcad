@@ -440,6 +440,8 @@ A design also has to name how its parts meet, and `check` measures that in the f
   be off by `within`, 0.02 mm unless you say otherwise. In a `round_hole: true`, it is the overlap after the hole has printed too small
 - A part that prints in place, such as a hinge, has several bodies. `hinge.body_at((-20mm, 0mm, 2mm))?` names the one that has this point in it, and
   goes where a part goes: `left.clearance(right, gap: 0.3mm)?`
+- A `split` part comes apart into pieces, and `beam.piece(2)?` names the second one, `beam-2` in the files. `beam.pin(1)?` is its first loose pin. Both
+  go where a part goes, also in a press fit: `clip.rests_on(beam.piece(2)?)?`. A number that is larger than the count fails in the report
 
 ## Plates
 

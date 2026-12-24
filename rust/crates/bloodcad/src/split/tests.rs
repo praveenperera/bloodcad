@@ -61,7 +61,9 @@ fn assert_joined(a: &PieceSet) {
     assert_eq!(count(a, Subject::Fill), 1);
     let printer = Printer::unmeasured();
     for fit in &a.fits {
-        let [first, second] = fit.parts().map(|name| &piece(a, name.as_str()).placed);
+        let [first, second] = fit
+            .sides()
+            .map(|side| &piece(a, &side.item().to_string()).placed);
         let FitRule::Clearance {
             gap,
             pull,

@@ -6,14 +6,14 @@ use bloodcad_kernel::{self as kernel, Table, v3};
 use bloodcad_units::{Area, Clearance, Length, Quantity, Volume};
 
 use crate::fault::{InStep, Result};
-use crate::name::Name;
+use crate::item::{PartItem, Which};
 use crate::part::{Body, Brim, PartOptions};
 use crate::piece::{Piece, PieceSet};
 use crate::place::Move;
 use crate::point::Point3;
 use crate::printer::Printer;
 use crate::report::{Answer, Limits, Subject, Verdict};
-use crate::require::{FitRule, FitSide, GAP_WITHIN, GapLimits, PartFit, Sides};
+use crate::require::{FitRule, GAP_WITHIN, GapLimits, PartFit, Sides};
 
 use super::pins::{Pin, PinTool};
 use super::tails::{Tail, TailTool};
@@ -31,7 +31,7 @@ struct Finish<'a> {
     cells: &'a Cells,
     /// With joints
     pieces: &'a Pieces,
-    names: Table<CellId, Name>,
+    items: Table<CellId, PartItem>,
     pins: usize,
     /// What of the whole is in no part so far
     left: f64,
@@ -68,17 +68,18 @@ impl Whole<'_> {
             whole: self,
             cells,
             pieces,
-            names: (1..=pieces.len())
-                .map(|number| Name::new(&format!("{}-{number}", self.name)))
-                .collect::<Result<_>>()?,
+            items: (1..=pieces.len())
+                .map(|number| PartItem::new(self.name.clone(), Which::Piece(number)))
+                .collect(),
             pins: 0,
             left: self.solid.volume(),
             gaps: 0.0,
         };
         for id in pieces.ids() {
-            let name = out.names[id].clone();
+            let item = out.items[id].clone();
+            let name = item.name()?;
             let body = Body::plain(name.clone(), pieces[id].clone(), self.filament.cloned());
-            let piece = Piece::new(name.clone(), self.name, &[body], self.options, printer)
+            let piece = Piece::new(item, &[body], self.options, printer)
                 .map_err(|e| e.about(format!("part {name}")))?;
             set.pieces.push(piece);
             out.left -= pieces[id].volume();
@@ -102,7 +103,11 @@ impl Whole<'_> {
             settled(out.gaps)
         );
         set.answers.push(Answer {
-            parts: out.names.iter().cloned().collect(),
+            parts: out
+                .items
+                .iter()
+                .map(PartItem::name)
+                .collect::<Result<_>>()?,
             measured: Some(settled(out.left)),
             limits: Some(Limits::Between(
                 settled(out.gaps - slack),
@@ -119,8 +124,13 @@ impl Whole<'_> {
 }
 
 impl Finish<'_> {
-    /// The fit of a pin between two names
-    fn pin_fit(tool: &PinTool, first: &Name, second: &Name, pull: Point3) -> Result<PartFit> {
+    /// The fit of a pin between two objects
+    fn pin_fit(
+        tool: &PinTool,
+        first: &PartItem,
+        second: &PartItem,
+        pull: Point3,
+    ) -> Result<PartFit> {
         let rule = if tool.gap() > 0.0 {
             FitRule::Clearance {
                 gap: tool.wanted,
@@ -133,8 +143,8 @@ impl Finish<'_> {
             FitRule::Press
         };
         Ok(PartFit {
-            first: FitSide::whole(first.clone()),
-            second: FitSide::whole(second.clone()),
+            first: first.into(),
+            second: second.into(),
             rule,
         })
     }
@@ -153,8 +163,8 @@ impl Finish<'_> {
         for pin in places.iter().filter(|p| p.between.later() == id) {
             self.gaps += tool.space().step(&step)?;
             let (back, front) = (
-                &self.names[pin.between.back],
-                &self.names[pin.between.front],
+                &self.items[pin.between.back],
+                &self.items[pin.between.front],
             );
             if tool.is_fixed() {
                 if !joined.contains(&pin.between) {
@@ -169,7 +179,7 @@ impl Finish<'_> {
             let shape = tool.loose_pin(pin.at).step(&step)?;
             self.left -= shape.volume();
             self.pins += 1;
-            let name = Name::new(&format!("{}-pin-{}", self.whole.name, self.pins))?;
+            let item = PartItem::new(self.whole.name.clone(), Which::Pin(self.pins));
             let own = self.whole.options;
             let options = PartOptions {
                 print: Move(cutter.back),
@@ -180,18 +190,13 @@ impl Finish<'_> {
             };
             let solid = shape.moved(cutter.frame).step(&step)?;
             let filament = self.whole.filament.cloned();
-            let body = Body::plain(name.clone(), Arc::new(solid), filament);
+            let body = Body::plain(item.name()?, Arc::new(solid), filament);
             for piece in [back, front] {
-                let fit = Self::pin_fit(tool, piece, &name, Point3::ORIGIN)?;
+                let fit = Self::pin_fit(tool, piece, &item, Point3::ORIGIN)?;
                 set.fits.push(fit);
             }
-            set.pieces.push(Piece::new(
-                name,
-                self.whole.name,
-                &[body],
-                &options,
-                printer,
-            )?);
+            set.pieces
+                .push(Piece::new(item, &[body], &options, printer)?);
         }
         Ok(())
     }
@@ -213,7 +218,7 @@ impl Finish<'_> {
             let bar = within(tool.tail(tail)).step(&step)?;
             let slot = within(tool.slot(tail)).step(&step)?;
             self.gaps += slot.volume() - bar.volume();
-            let parts = vec![self.names[back].clone(), self.names[front].clone()];
+            let parts = vec![self.items[back].name()?, self.items[front].name()?];
             let place = Point3::from(cutter.frame.point(v3(tail.x, tail.end, 0.0)));
 
             // the whole pieces rest on each other, so only the tail shows the gap

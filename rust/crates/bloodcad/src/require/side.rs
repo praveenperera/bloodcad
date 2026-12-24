@@ -1,7 +1,9 @@
-//! What a fit is about: a whole part, or one body of a part that prints in place
+//! What a fit is about: a whole part, a piece or a loose pin of a split one, or one body of a part
+//! that prints in place
 
 use crate::digest::{Digested, Digester};
 use crate::fault::{Fault, FaultCode, Result};
+use crate::item::{PartItem, Which};
 use crate::name::Name;
 use crate::part::Part;
 use crate::point::Point3;
@@ -11,13 +13,14 @@ use crate::text::point_text;
 /// surface by less, so the point is in the same body there
 const WELL_INSIDE: f64 = 0.001;
 
-/// One of the two things that meet in a fit: a part, or one body of a part that prints in place,
-/// which [`Part::body_at`] names
+/// One of the two things that meet in a fit: a part, a piece or a loose pin of a split one, which
+/// [`Part::piece`] and [`Part::pin`] name, or one body of a part that prints in place, which
+/// [`Part::body_at`] names
 ///
 /// It is no more than a name, so a design takes it for its own part of that name
 #[derive(Clone, Debug, PartialEq)]
 pub struct FitSide {
-    pub(crate) part: Name,
+    pub(crate) item: PartItem,
     pub(crate) body: Option<BodyPoint>,
 }
 
@@ -31,48 +34,73 @@ pub(crate) struct BodyPoint {
 }
 
 impl FitSide {
-    pub(crate) fn whole(part: Name) -> Self {
-        Self { part, body: None }
-    }
-
     /// The name of the part
     pub fn part(&self) -> &Name {
-        &self.part
+        self.item.part()
     }
 
-    /// The point that names the body, or none for the whole part
+    /// What it is, or what the body is one of
+    pub fn item(&self) -> &PartItem {
+        &self.item
+    }
+
+    /// The point that names the body, or none for all of it
     pub fn inside(&self) -> Option<Point3> {
         self.body.map(|body| body.inside)
+    }
+
+    /// Whether it is more than the name of a part, so that only the part can tell what it is
+    pub(super) fn is_inside_part(&self) -> bool {
+        self.body.is_some() || self.item.which() != Which::Whole
     }
 
     /// The same for a part of a design, whose body may be another one than when the side was made
     pub(super) fn of(&self, part: &Part) -> Result<Self> {
         match self.body {
-            None => Ok(self.clone()),
+            None => self.item.of(part).map(Self::from),
             Some(body) => part.body_at(body.inside),
         }
     }
 
     /// Fails for two that are the same thing, or a thing and a part of it
     pub(super) fn differs_from(&self, other: &Self) -> Result<()> {
-        if self.part != other.part {
+        if self.part() != other.part() {
             return Ok(());
         }
+        let is_cut = |side: &Self| side.item.which() != Which::Whole;
         let reason = match (self.body, other.body) {
             (Some(one), Some(two)) if one.row != two.row => return Ok(()),
             (Some(_), Some(_)) => "both points are in the same body",
+            _ if is_cut(self) && is_cut(other) => {
+                if self.item != other.item {
+                    return Ok(());
+                }
+                "both sides are the same piece or pin"
+            }
             _ => {
-                "a fit is between two different parts, or two bodies of one part that prints in place, which `body_at` names"
+                "a fit is between two different parts, two bodies of one part that prints in place, which `body_at` names, or two pieces or loose pins of a split one, which `piece` and `pin` name"
             }
         };
-        let subject = format!("part {}", self.part);
+        let subject = format!("part {}", self.part());
         Err(Fault::new(FaultCode::BadOptions, subject, reason))
     }
 }
 
 impl From<&Part> for FitSide {
     fn from(part: &Part) -> Self {
-        Self::whole(part.name().clone())
+        PartItem::from(part).into()
+    }
+}
+
+impl From<PartItem> for FitSide {
+    fn from(item: PartItem) -> Self {
+        Self { item, body: None }
+    }
+}
+
+impl From<&PartItem> for FitSide {
+    fn from(item: &PartItem) -> Self {
+        item.clone().into()
     }
 }
 
@@ -84,14 +112,14 @@ impl From<&Self> for FitSide {
 
 impl Digested for FitSide {
     fn digest_into(&self, d: &mut Digester) {
-        let Self { part, body } = self;
+        let Self { item, body } = self;
         match body {
-            // a whole part has the digest that it had before a fit could name a body
-            None => part.digest_into(d),
+            // a side without a body has the digest that it had before a fit could name one
+            None => item.digest_into(d),
             // no part has a name with a space. The row follows from the part and the point
             Some(BodyPoint { inside, row: _ }) => {
                 d.text("body at");
-                d.all(&[part, inside]);
+                d.all(&[item, inside]);
             }
         }
     }
@@ -141,7 +169,7 @@ impl Part {
             ));
         };
         Ok(FitSide {
-            part: self.name().clone(),
+            item: self.into(),
             body: Some(BodyPoint { inside, row }),
         })
     }

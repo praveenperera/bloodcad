@@ -16,7 +16,7 @@ use crate::fault::Result;
 use crate::name::Name;
 use crate::printer::{Fit, Gap, Printer};
 use crate::report::{Answer, Limits, Subject, Verdict};
-use crate::require::{FitRule, GAP_WITHIN, PartFit, SLIDE_ERROR};
+use crate::require::{FitRule, FitSide, GAP_WITHIN, PartFit, SLIDE_ERROR};
 use crate::text::{plain, point_text, tidy};
 
 /// A gap that the design asked for, for a printer
@@ -163,7 +163,6 @@ pub(super) fn check<'a>(
     check_overlaps(filed, &pressed, answers);
     let fits: Vec<&PartFit> = fits.collect();
     answers.extend(in_parallel(&fits, |fit| {
-        let parts = fit.parts();
         let subject = match fit.rule {
             FitRule::RestsOn(_) => Subject::RestsOn,
             FitRule::Clearance { .. } | FitRule::Press | FitRule::PressBy { .. } => {
@@ -174,7 +173,7 @@ pub(super) fn check<'a>(
             Ok(both) => both,
             Err(answer) => return *answer,
         };
-        let [a, b] = both.solids();
+        let ([a, b], parts) = (both.solids(), both.parts);
         if let FitRule::RestsOn(options) = fit.rule {
             let rests = rest::check(&both, options);
             return both.told(rests.unwrap_or_else(|e| cannot_compare(subject, parts, e)));
@@ -212,7 +211,11 @@ fn check_overlaps(filed: &[Filed<'_>], pressed: &[(&PartFit, Wanted)], answers: 
     let faults: Vec<Answer> = in_parallel(&close, |&(i, j)| {
         let (a, b) = (&filed[i], &filed[j]);
         let parts = [&a.piece.name, &b.piece.name];
-        let is_between = |f: &PartFit| f.parts() == parts || f.parts() == [parts[1], parts[0]];
+        let items = [&a.piece.item, &b.piece.item];
+        let is_between = |f: &PartFit| {
+            let own = f.sides().map(FitSide::item);
+            own == items || own == [items[1], items[0]]
+        };
         let found = Relation::of(&a.placed, &b.placed);
         match (found, pressed.iter().find(|(f, _)| is_between(f))) {
             (Err(e), _) => Some(cannot_compare(Subject::Overlap, parts, e)),
