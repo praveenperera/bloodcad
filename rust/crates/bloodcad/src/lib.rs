@@ -52,6 +52,7 @@ mod name;
 mod painted;
 mod part;
 mod path;
+mod pattern;
 mod pictures;
 mod piece;
 mod pieces;
@@ -124,6 +125,7 @@ pub use name::Name;
 pub use painted::Painted;
 pub use part::{Body, Brim, Part, Supports};
 pub use path::Path;
+pub use pattern::Row;
 pub use pictures::Pictures;
 pub use piece::PrintedPiece;
 pub use pieces::{Halves, Resize};
@@ -212,6 +214,10 @@ struct SurfacesGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/stretch.md")]
 struct StretchGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/patterns.md")]
+struct PatternsGuide;
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/frames.md")]

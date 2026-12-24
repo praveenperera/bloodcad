@@ -141,7 +141,7 @@ Its family `bars` puts bars and keys at known depths into 45,000 holes, slots an
 | `feature_remove` | `features/remove.rs`, `features/remove/across.rs` | same |
 | `feature_roof` | `roof.rs`, `roof/shrink.rs` | same. `straight_skeleton` gives one list for each area of a drawing |
 | `halved`, `split_by`, `check_boolean` in `feature_join` | `section/halves.rs`, `boolean/doubt.rs` | same, see "pieces" |
-| `pattern` | `pattern.rs` | same |
+| `pattern` | `pattern.rs` | same. In `bloodcad`: `Row`, `Solid::{in_row, in_grid, in_circle, in_arc, with_mirror}`, shown in [docs/patterns.md](docs/patterns.md) |
 | the new size in `feature` | `resize.rs` | same, see "pieces" |
 
 Models use these through `bloodcad`: `Solid::{features, find_feature, find_features}`, `Topology::{nearest_feature, flats_on}` and
