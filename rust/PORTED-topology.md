@@ -166,6 +166,8 @@ Models use these through `bloodcad`: `Solid::{features, find_feature, find_featu
 - A chamfer around a boss that is wider than 0.35 of its radius is a cone. It stays where it is when the boss gets wider or shorter
 - A chamfer beside a wall shorter than 1.5 of its width is a side of its pocket, and has no name of its own
 - Holes in a boss that moves stay where they are
+- A pin in a hole, or the core of a ring groove, stays where it is when the hole moves
+- An open slot in a file that gets so short that its straight sides are narrower than a facet of its round end is no longer told as a slot
 
 ### Edits, changed on purpose
 

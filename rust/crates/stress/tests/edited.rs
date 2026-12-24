@@ -45,8 +45,27 @@ fn edits_that_are_hard_to_judge_are_judged() {
         (Edited::Workshop, vec![199, 359]),
         // the middle of a round is told somewhere else after the way back
         (Edited::Workshop, vec![216, 250, 263]),
+        // heads that move, and round walls that get wider as a whole
+        (Edited::Workshop, vec![10038, 10765, 11233, 10181, 10596]),
+        // pins and cores that stay where they stand when the hole around them moves
+        (Edited::Workshop, vec![20445, 21422]),
+        // holes of one drill, of which one changes
+        (Edited::Workshop, vec![20642]),
+        // a slanted end that meets its wall farther on
+        (Edited::Workshop, vec![21424]),
+        (Edited::WorkshopFromFile, vec![20114, 21092]),
+        // flat ends of a round boss that are pushed
+        (Edited::Workshop, vec![10147, 10292, 10354]),
+        // holes with a slanted end, and one that crosses another
+        (Edited::Workshop, vec![10294, 10640, 10261]),
+        // two bosses that start at one place
+        (Edited::Workshop, vec![10667]),
         // a bevel wide enough to be a cone stays where it is
         (Edited::Soft, vec![126, 130, 220, 274, 345]),
+        // a wall that gets wider keeps its facets
+        (Edited::Dials, vec![10133, 11159]),
+        // a pocket that gets very shallow
+        (Edited::Soft, vec![10229, 11036]),
     ];
     for (family, seeds) in hard {
         for seed in seeds {

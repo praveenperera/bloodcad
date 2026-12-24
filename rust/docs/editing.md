@@ -56,7 +56,7 @@ fn main() -> bloodcad::Result<()> {
 - A chamfer around a pin that is wider than about a third of its radius is a cone, and a cone stays where it is. So the chamfer gets wider
   with a wider pin, and shorter when the end of the pin is pushed in. `change_edge` gives it the size that you want
 - `move_feature` closes the old place and opens the new one. Along its own axis, a boss gets longer and a blind hole deeper. Holes in a boss
-  stay where they are
+  stay where they are, and so does a pin that stands in a hole
 - `resize_feature` keeps the place, the depth, the floor and the head of a hole, or the height of a boss
 - `change_edge` takes `Sharp`, `Round` or `Chamfer`, for a round or a chamfer or the countersink of a hole
 - `without_faces(&feature.faces())` takes a feature away

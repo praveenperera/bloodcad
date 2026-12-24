@@ -3,12 +3,12 @@
 //! Nothing says what the part would be with other sizes from the start, so the judge asks points
 //! near the change, and takes the edit back
 
-use bloodcad_kernel::trig::hypot;
 use bloodcad_kernel::{
-    Bounds, EdgeFinish, FaceReach, Feature, FeatureKind, HoleEnd, RoundRow, RowEnd, Solid, Surface,
-    Topology, Triangle, V3, closest_on_triangle, v3,
+    Bounds, Direction, EdgeFinish, FaceReach, Feature, FeatureKind, Solid, Surface, Topology,
+    Triangle, V3, closest_on_triangle, v3,
 };
 
+use super::tubes::{CLEAR, Others, Room, Tube, box_around, grown, holds, is_all_of, plain_row};
 use super::{FACETS, Findings, Source, Tried, Wanted, other_features};
 use crate::dice::Dice;
 use crate::machined::{Machined, MachinedPart};
@@ -19,8 +19,14 @@ enum Change {
     Resize { feature: Feature, radius: f64 },
     /// A feature moves
     Move { feature: Feature, by: V3 },
-    /// A flat face moves the way it looks. The place is on it
-    Push { at: V3, out: V3, by: f64 },
+    /// A flat face moves the way it looks. The place is on it. A round wall gets wider or narrower
+    /// as a whole when one of its facets is chosen, and then it is that of a feature
+    Push {
+        at: V3,
+        out: V3,
+        by: f64,
+        round: Option<Feature>,
+    },
     /// An edge gets another shape
     Finish {
         feature: Feature,
@@ -34,6 +40,8 @@ pub(super) struct Work {
     change: Change,
     /// Whether the middle of a face that moves is farther from all others than it moves
     is_clear: bool,
+    others: Others,
+    source: Source,
 }
 
 impl Change {
@@ -48,10 +56,19 @@ impl Change {
         if kind == 0 {
             let t = part.triangles().nth(d.row(part.triangle_count()))?;
             let [a, b, c] = part.triangle(t);
+            let topology = part.topology().ok()?;
+            let all = topology.features();
+            let is_round = topology.faces().iter().any(|f| {
+                matches!(f.surface(), Surface::Cylinder { .. }) && f.triangles().contains(&t)
+            });
+            let is_its_wall = |f: &&Feature| {
+                is_round && radius_of(f.kind()).is_some() && f.triangles().contains(&t)
+            };
             return Some(Self::Push {
                 at: (a + b + c) * (1.0 / 3.0),
                 out: part.normal(t).unit(),
                 by,
+                round: all.iter().find(is_its_wall).cloned(),
             });
         }
         let topology = part.topology().ok()?;
@@ -111,6 +128,16 @@ impl Change {
         }
     }
 
+    /// The feature that it means, if any
+    fn feature(&self) -> Option<&Feature> {
+        match self {
+            Self::Resize { feature, .. }
+            | Self::Move { feature, .. }
+            | Self::Finish { feature, .. } => Some(feature),
+            Self::Push { round, .. } => round.as_ref(),
+        }
+    }
+
     fn is_clear_in(&self, part: &Solid) -> bool {
         let Self::Push { at, by, .. } = *self else {
             return false;
@@ -146,6 +173,7 @@ impl Work {
         let change = Change::of(&mut d, &part)?;
         let after = change.done(&part);
         let is_clear = change.is_clear_in(&part);
+        let others = Others::of(&part, change.feature());
         Some(Self {
             tried: Tried {
                 what: change.words(),
@@ -154,6 +182,8 @@ impl Work {
             },
             change,
             is_clear,
+            others,
+            source,
         })
     }
 
@@ -168,7 +198,7 @@ impl Work {
         let room = self.room();
         let size = room.size();
         let close = |d: &mut Dice| {
-            if let Change::Push { at, out, by } = self.change
+            if let Change::Push { at, out, by, .. } = self.change
                 && self.is_clear
                 && d.one_in(3)
             {
@@ -199,23 +229,22 @@ impl Work {
     fn room(&self) -> Bounds {
         match &self.change {
             Change::Resize { feature, radius } => {
-                let own = self.box_of(feature.triangles());
-                let more = match feature.kind() {
-                    FeatureKind::Hole { radius: r, .. } | FeatureKind::Boss { radius: r, .. } => {
-                        (radius - r).abs()
-                    }
-                    _ => 0.0,
-                };
-                grown(own, 4.0 * more + 1.0)
+                let more = radius_of(feature.kind()).map_or(0.0, |r| (radius - r).abs());
+                grown(self.whole(feature), 4.0 * more + 1.0)
             }
             Change::Move { feature, by } => {
-                let own = self.box_of(feature.triangles());
+                let own = self.whole(feature);
                 let there = Bounds {
                     low: own.low + *by,
                     high: own.high + *by,
                 };
                 grown(own.join(there), 1.0)
             }
+            Change::Push {
+                by,
+                round: Some(wall),
+                ..
+            } => grown(self.whole(wall), 4.0 * by.abs() + 1.0),
             Change::Push { at, by, .. } => {
                 let face = self.tried.before.faces_at(&[*at], FaceReach::Flat);
                 let on = face
@@ -227,20 +256,56 @@ impl Work {
         }
     }
 
+    /// The box around a feature with all widths on its axis, so with the head of a hole
+    fn whole(&self, feature: &Feature) -> Bounds {
+        let own = self.box_of(feature.triangles());
+        feature.row().map_or(own, |row| {
+            let tube = Tube::of(feature, row);
+            own.join(tube.bounds())
+        })
+    }
+
     fn wanted(&self, room: Bounds, p: V3) -> Wanted {
         if !holds(grown(room, FACETS), p) {
             return Wanted::AsBefore(p);
         }
+        // other holes stay where they are, also where this one closes or comes
+        match self.changed(p) {
+            Wanted::Material if self.others.may_open(p) => Wanted::Unsaid,
+            Wanted::AsBefore(q)
+                if q != p && (self.others.may_open(p) || self.others.may_open(q)) =>
+            {
+                Wanted::Unsaid
+            }
+            wanted => wanted,
+        }
+    }
+
+    /// What the edit alone wants at a point near it
+    fn changed(&self, p: V3) -> Wanted {
+        let before = &self.tried.before;
+        let wider = |feature: &Feature, radius: f64| match plain_row(feature) {
+            Some(row) => Room::of(feature, row, before).resized(radius, p),
+            None => Wanted::Unsaid,
+        };
         match &self.change {
-            Change::Resize { feature, radius } => match plain_row(feature) {
-                Some(row) => resized(&Room::of(feature, row), *radius, p),
-                None => Wanted::Unsaid,
-            },
-            Change::Move { feature, by } => match feature.row() {
-                Some(row) if is_all_of(feature, row) => moved(&Room::of(feature, row), *by, p),
+            Change::Resize { feature, radius } => wider(feature, *radius),
+            Change::Push {
+                by,
+                round: Some(wall),
+                ..
+            } => match wall.kind() {
+                FeatureKind::Hole { radius, .. } => wider(wall, radius - by),
+                FeatureKind::Boss { radius, .. } => wider(wall, radius + by),
                 _ => Wanted::Unsaid,
             },
-            Change::Push { at, out, by } if self.is_clear => pushed(*at, *out, *by, p),
+            Change::Move { feature, by } => match feature.row() {
+                Some(row) if is_all_of(feature, row) => {
+                    Room::of(feature, row, before).moved(*by, p, &self.others)
+                }
+                _ => Wanted::Unsaid,
+            },
+            Change::Push { at, out, by, .. } if self.is_clear => pushed(*at, *out, *by, p),
             Change::Push { .. } | Change::Finish { .. } => Wanted::Unsaid,
         }
     }
@@ -297,10 +362,30 @@ impl Work {
         };
         let all = t.features();
         // a slot that is open at its end gets longer or shorter, and its middle goes by half of that
-        let gap = |f: &&Feature| (f.at() - feature.at() - by).len();
-        let alike = all.iter().filter(|f| same_sort(f.kind(), feature.kind()));
+        // and two bosses can start at one place
+        let radius = match &self.change {
+            Change::Resize { radius, .. } => Some(*radius),
+            _ => radius_of(feature.kind()),
+        };
+        let gap = |f: &&Feature| {
+            let other = radius_of(f.kind()).zip(radius);
+            (f.at() - feature.at() - by).len() + other.map_or(0.0, |(a, b)| (a - b).abs())
+        };
+        let axis = feature.axis().map_or(V3::default(), Direction::vector);
+        let is_near = |f: &&Feature| {
+            let way = f.at() - feature.at() - by;
+            (way - axis * way.dot(axis)).len() < 0.5 * by.len() + 0.1
+        };
+        let alike = all
+            .iter()
+            .filter(|f| same_sort(f.kind(), feature.kind()) && is_near(f));
         let Some(now) = alike.min_by(|a, b| gap(a).total_cmp(&gap(b))) else {
-            v.faults.push(format!("{what}: gone from the list"));
+            // the triangles of a file tell no straight side that is narrower than a facet of the
+            // round one next to it
+            match self.source {
+                Source::Built => v.faults.push(format!("{what}: gone from the list")),
+                Source::File => v.is_one_way = true,
+            }
             return;
         };
         let back = match (&self.change, feature.kind()) {
@@ -326,34 +411,16 @@ impl Work {
     }
 }
 
+fn radius_of(kind: FeatureKind) -> Option<f64> {
+    match kind {
+        FeatureKind::Hole { radius, .. } | FeatureKind::Boss { radius, .. } => Some(radius),
+        _ => None,
+    }
+}
+
 fn same_sort(a: FeatureKind, b: FeatureKind) -> bool {
     std::mem::discriminant(&a) == std::mem::discriminant(&b)
 }
-
-/// The row of a feature of one width with level ends all around
-fn plain_row(f: &Feature) -> Option<&RoundRow> {
-    f.row().filter(|r| {
-        r.steps.len() == 1
-            && is_all_of(f, r)
-            && r.steps[0].from == r.steps[0].to
-            && r.ends == [RowEnd::Level; 2]
-            && r.core.is_none()
-    })
-}
-
-/// Whether a row has nothing but this one feature. The steps of a shaft are features of their own
-fn is_all_of(feature: &Feature, row: &RoundRow) -> bool {
-    row.long.is_none() && row.around > 359.0 && row.features.iter().all(|&i| i == feature.number())
-}
-
-/// How far a point lies along the axis of a row and from it
-fn on_axis(row: &RoundRow, p: V3) -> (f64, f64) {
-    let along = (p - row.at).dot(row.axis.vector());
-    (along, (p - row.at - row.axis.vector() * along).len())
-}
-
-/// Farther than this from a wall, a point is clear of its facets
-const CLEAR: f64 = 2.0 * FACETS;
 
 /// Whether a flat face cuts a right corner where an edge was, this far along both walls
 fn has_bevel(t: &Topology, edge: &Feature, size: f64) -> bool {
@@ -369,55 +436,6 @@ fn has_bevel(t: &Topology, edge: &Feature, size: f64) -> bool {
     })
 }
 
-/// The room that a round hole or boss takes up
-struct Room<'a> {
-    row: &'a RoundRow,
-    /// Whether half a ball of the same radius goes on where the wall ends
-    has_ball: bool,
-}
-
-impl<'a> Room<'a> {
-    fn of(feature: &Feature, row: &'a RoundRow) -> Self {
-        let has_ball = matches!(
-            feature.kind(),
-            FeatureKind::Hole {
-                floor: HoleEnd::Ball,
-                ..
-            }
-        );
-        Self { row, has_ball }
-    }
-
-    /// How deep a point lies in it with this radius. Below zero outside
-    fn depth(&self, radius: f64, p: V3) -> f64 {
-        let (along, radial) = on_axis(self.row, p);
-        let beyond = along - self.row.length();
-        if self.has_ball && beyond > 0.0 {
-            return radius - hypot(radial, beyond);
-        }
-        let wall = (radius - radial).min(along);
-        if self.has_ball {
-            wall
-        } else {
-            wall.min(-beyond)
-        }
-    }
-}
-
-fn resized(room: &Room, radius: f64, p: V3) -> Wanted {
-    let was = room.depth(room.row.steps[0].from, p);
-    let is = room.depth(radius, p);
-    if was.abs() < CLEAR || is.abs() < CLEAR {
-        Wanted::Unsaid
-    } else if (was > 0.0) == (is > 0.0) {
-        Wanted::AsBefore(p)
-    } else if room.row.hollow == (is > 0.0) {
-        Wanted::Nothing
-    } else {
-        Wanted::Material
-    }
-}
-
 /// The middle of a face that moves, where nothing else is near
 fn pushed(at: V3, out: V3, by: f64, p: V3) -> Wanted {
     let up = (p - at).dot(out);
@@ -431,49 +449,6 @@ fn pushed(at: V3, out: V3, by: f64, p: V3) -> Wanted {
     } else {
         Wanted::AsBefore(p)
     }
-}
-
-fn moved(room: &Room, by: V3, p: V3) -> Wanted {
-    let steps = &room.row.steps;
-    let widest = steps.iter().fold(0.0, |w: f64, s| w.max(s.from).max(s.to));
-    let is_one_wide = steps.iter().all(|s| s.from == widest && s.to == widest);
-    let (there, here) = (room.depth(widest, p - by), room.depth(widest, p));
-    if there.abs() < CLEAR || here.abs() < CLEAR {
-        return Wanted::Unsaid;
-    }
-    match (there > 0.0, here > 0.0) {
-        (false, false) => Wanted::AsBefore(p),
-        // holes in a boss stay where they are
-        (true, true) if !room.row.hollow && is_one_wide => Wanted::AsBefore(p),
-        (true, false) if !room.row.hollow && is_one_wide => Wanted::Material,
-        (true, _) => Wanted::AsBefore(p - by),
-        (false, true) if room.row.hollow => Wanted::Material,
-        (false, true) => Wanted::Nothing,
-    }
-}
-
-fn box_around(points: impl Iterator<Item = V3>) -> Bounds {
-    let far = v3(f64::INFINITY, f64::INFINITY, f64::INFINITY);
-    let none = Bounds {
-        low: far,
-        high: -far,
-    };
-    points.fold(none, |b, p| Bounds {
-        low: v3(b.low.x.min(p.x), b.low.y.min(p.y), b.low.z.min(p.z)),
-        high: v3(b.high.x.max(p.x), b.high.y.max(p.y), b.high.z.max(p.z)),
-    })
-}
-
-fn grown(b: Bounds, by: f64) -> Bounds {
-    let more = v3(by, by, by);
-    Bounds {
-        low: b.low - more,
-        high: b.high + more,
-    }
-}
-
-fn holds(b: Bounds, p: V3) -> bool {
-    b.holds(Bounds { low: p, high: p })
 }
 
 #[cfg(test)]

@@ -4,9 +4,12 @@
 mod dials;
 mod roofs;
 mod tools;
+mod tubes;
 mod workshop;
 
-use bloodcad_kernel::{Feature, FeatureKind, ShapeError, Solid, V3, closest_on_triangle};
+use bloodcad_kernel::{
+    Bounds, Feature, FeatureKind, ShapeError, Solid, V3, closest_on_triangle, v3,
+};
 
 use crate::dice::Dice;
 use crate::judge::{Filed, in_file, surrounds};
@@ -51,7 +54,7 @@ pub struct Findings {
     pub faults: Vec<String>,
     /// Points where the result was held against what it should be
     pub samples: usize,
-    /// Whether the edit back was refused. That is no fault, as it is another edit
+    /// Whether there is no edit back: it was refused, as it is another edit, or the feature is not told
     pub is_one_way: bool,
 }
 
@@ -190,7 +193,7 @@ impl Findings {
         for i in 0..SAMPLES {
             let p = if i % 3 == 0 {
                 let [x, y, z] = [size.x, size.y, size.z].map(|s| d.between(0.0, s));
-                room.low + bloodcad_kernel::v3(x, y, z)
+                room.low + v3(x, y, z)
             } else {
                 close(d)
             };
@@ -213,6 +216,18 @@ impl Findings {
             }
         }
     }
+}
+
+/// The exact box around a round wall, from the middles of its two ends
+fn round_box(ends: [V3; 2], axis: V3, radius: f64) -> Bounds {
+    let a = axis.unit();
+    let [x, y, z] = [a.x, a.y, a.z].map(|along| radius * (1.0 - along * along).max(0.0).sqrt());
+    let out = v3(x, y, z);
+    let around = |p: V3| Bounds {
+        low: p - out,
+        high: p + out,
+    };
+    around(ends[0]).join(around(ends[1]))
 }
 
 fn is_inside(s: &Solid, p: V3) -> bool {

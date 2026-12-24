@@ -1,12 +1,15 @@
 //! Plates whose sizes turn like dials, so the part with the new size can also be built from scratch
 
 use bloodcad_kernel::{
-    BoxPosition, ChamferSize, Direction, DrillHead, DrillOptions, FaceReach, FeatureFinder,
-    FeatureKind, RoundOptions, Solid, Tolerance, V3, block, cylinder, v3,
+    Affine, Bounds, BoxPosition, ChamferSize, Direction, DrillHead, DrillOptions, FaceReach,
+    FeatureFinder, FeatureKind, RoundOptions, Solid, Tolerance, V3, block, cylinder, v3,
 };
 
-use super::{Findings, Source, Tried, other_features};
+use super::{Findings, Source, Tried, other_features, round_box};
 use crate::dice::Dice;
+
+/// The facets of `Tolerance::STANDARD` lie this far inside a round wall at most, in mm
+const CHORD: f64 = 0.01;
 
 /// A plate with holes, a pocket and a boss, at places and of sizes that change one at a time
 #[derive(Clone, Copy, Debug)]
@@ -36,6 +39,8 @@ pub(super) struct Turned {
     pub(super) tried: Tried,
     /// None when no plate has the new size
     want: Option<Solid>,
+    /// The exact box around a boss that got another radius, and how far its facets may stay inside
+    boss: Option<(Bounds, f64)>,
     is_soft_file: bool,
 }
 
@@ -76,7 +81,7 @@ impl Dial {
         if let Some(soft) = self.soft {
             let y = 4.0 + self.pocket;
             let corners = [(40.0, 4.0), (52.0, 4.0), (40.0, y), (52.0, y)];
-            let places = corners.map(|(x, y)| v3(x, y, h - 0.5));
+            let places = corners.map(|(x, y)| v3(x, y, h - 0.5 * self.deep));
             hollow = rounded(&hollow, &places, soft.inner)?;
         }
         s = s.cut(&hollow).ok()?;
@@ -95,12 +100,31 @@ impl Dial {
     }
 }
 
+/// The exact box around the wall of the boss, and how far inside its facets may lie
+///
+/// A wall that gets wider keeps its facets, so they lie farther from it in the same measure
+fn wide_boss(old: Dial, new: Dial, place: Affine) -> (Bounds, f64) {
+    let top = new.high + new.tall - new.soft.map_or(0.0, |s| s.lid);
+    let ends = [new.high, top].map(|z| place.point(v3(65.0, 25.0, z)));
+    let axis = place.vector(v3(0.0, 0.0, 1.0));
+    let sag = CHORD * (new.boss / old.boss).max(1.0);
+    (round_box(ends, axis, new.boss), sag)
+}
+
 fn has_boss_cone(part: &Solid) -> bool {
     part.topology().is_ok_and(|t| {
         let all = t.features();
         let mut kinds = all.iter().map(|f| f.kind());
         kinds.any(|k| matches!(k, FeatureKind::Cone { hollow: false, .. }))
     })
+}
+
+/// How far a box reaches out of another one along any axis, in mm
+fn past(a: Bounds, b: Bounds) -> f64 {
+    let (low, high) = (b.low - a.low, a.high - b.high);
+    [low.x, low.y, low.z, high.x, high.y, high.z]
+        .into_iter()
+        .fold(0.0, f64::max)
 }
 
 impl Turned {
@@ -219,6 +243,7 @@ impl Turned {
                 after,
             },
             want,
+            boss: (kind == 2).then(|| wide_boss(old, new, place)),
             is_soft_file: old.soft.is_some() && source == Source::File,
         })
     }
@@ -240,9 +265,16 @@ impl Turned {
         if share.abs() > 2e-4 {
             v.faults.push(format!("{what}: volume off by {share}"));
         }
-        let (a, b) = (made.bounds(), want.bounds());
-        let off = (a.low - b.low).len() + (a.high - b.high).len();
-        if off > 1e-3 {
+        let (is, wanted) = (made.bounds(), want.bounds());
+        let off = match self.boss {
+            // facets of both walls lie inside the round one, and not at the same places
+            Some((boss, sag)) => {
+                let exact = wanted.join(boss);
+                past(is, exact).max(past(exact, is) - sag)
+            }
+            None => past(is, wanted).max(past(wanted, is)),
+        };
+        if off > 2.5e-4 {
             v.faults.push(format!("{what}: box off by {off} mm"));
         }
         // rounds that follow the facets of a file are of no ring that the finder knows
