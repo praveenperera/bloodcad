@@ -50,9 +50,8 @@ pub use filament::{Bars, Fact, Filament, FilamentError, Of, Selection, UsersFile
 pub use layers::{Layers, layers};
 pub use outlook::{Lacks, Outlook, Question, outlook};
 pub use published::{Condition, Direction, Kind, Process, Published, SourceType, Specimen, Unit};
-pub use report::{Conflict, Enough, Missing, NotEnough, Report, Standing, Totals, Way};
-pub use state::{TakesWater, Treated, Water};
+pub use report::{Conflict, Enough, Missing, Report, Standing, Totals, Way};
 pub use supplement::{
-    CatalogBars, Color, Counted, Document, Index, Loading, Made, Meaning, Measured, Reading,
-    Record, Results, Settings, Size, SourceFile, SourceKind, Standards, Supplement, Tested, Whose,
+    CatalogBars, Color, Counted, Document, Index, Loading, Made, Measured, Reading, Record,
+    Results, Settings, Size, SourceFile, SourceKind, Standards, Supplement, Tested, Whose,
 };

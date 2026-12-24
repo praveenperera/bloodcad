@@ -85,7 +85,7 @@ fn pairs_of(product: &str, facts: &[Fact]) -> Vec<Layers> {
     let mut pairs = Vec::new();
     for across in strengths
         .clone()
-        .filter(|f| f.pulled == Known::Is(Pulled::AcrossLayers))
+        .filter(|f| f.pulled == Pulled::AcrossLayers)
     {
         for along in strengths.clone().filter(|f| is_pair(f, across)) {
             if let (Some(a), Some(b)) = (value(along), value(across)) {
@@ -123,7 +123,7 @@ fn is_pair(along: &Fact, across: &Fact) -> bool {
         return false;
     };
     along.what == across.what
-        && matches!(along.pulled, Known::Is(Pulled::InLayers(_)))
+        && matches!(along.pulled, Pulled::InLayers(_))
         && along.of == across.of
         && along.conditioning == across.conditioning
         && along.treated == across.treated

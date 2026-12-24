@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use bloodcad_strength::Date;
+use bloodcad_strength::{Date, Reading};
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::{Catalog, DataError};
@@ -25,8 +25,8 @@ pub enum Confirmed {
     WordForWord(Date),
     /// Somebody looked at the document on this day and saw it, though its text does not give the words of the catalog
     ByEye(Date),
-    /// Somebody opened the document and did not find it, for this reason
-    NotFound(String),
+    /// Somebody opened the document on this day and did not find it, for this reason
+    NotFound(Date, String),
     /// Nobody has opened the document for these values
     NotCompared,
 }
@@ -36,6 +36,15 @@ impl Confirmed {
     pub fn is_found(&self) -> bool {
         matches!(self, Self::WordForWord(_) | Self::ByEye(_))
     }
+
+    /// The same for the solver
+    pub(crate) fn reading(&self) -> Reading {
+        match self {
+            Self::WordForWord(day) | Self::ByEye(day) => Reading::On(*day),
+            Self::NotFound(day, _) => Reading::NotFound(*day),
+            Self::NotCompared => Reading::NotCompared,
+        }
+    }
 }
 
 impl fmt::Display for Confirmed {
@@ -43,7 +52,7 @@ impl fmt::Display for Confirmed {
         match self {
             Self::WordForWord(day) => write!(f, "found in its source word for word on {day}"),
             Self::ByEye(day) => write!(f, "seen in its source by eye on {day}"),
-            Self::NotFound(why) => write!(f, "NOT CONFIRMED: {why}"),
+            Self::NotFound(_, why) => write!(f, "NOT CONFIRMED: {why}"),
             Self::NotCompared => {
                 f.write_str("NOT CONFIRMED: nobody has compared it with its source")
             }
@@ -238,10 +247,10 @@ impl Current {
         let is_by_eye = compared.by_eye.contains(&line);
         let why = compared.not_found.get(&line);
         match (why, date(&compared.on)) {
-            (Some(why), _) => Confirmed::NotFound(why.clone()),
+            (Some(why), Some(day)) => Confirmed::NotFound(day, why.clone()),
             (None, Some(day)) if is_by_eye => Confirmed::ByEye(day),
             (None, Some(day)) => Confirmed::WordForWord(day),
-            (None, None) => Confirmed::NotCompared,
+            (_, None) => Confirmed::NotCompared,
         }
     }
 }

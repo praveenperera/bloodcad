@@ -7,8 +7,9 @@
 use std::fmt;
 
 use bloodcad_strength::{
-    Date, Endured, Known, Measurement, PrintSettings, Product as Named, Profile, ProfileError,
-    ProfileKind, Property, Pulled, Source, Specimen as Tried, Temperature, Values, WhoseData,
+    Endured, Known, Measurement, PrintSettings, Product as Named, Profile, ProfileError,
+    ProfileKind, Property, Pulled, Source, Specimen as Tried, Spread, Temperature, Treated, Values,
+    Water, WhoseData,
 };
 use bloodcad_units::{Length, Positive, Pressure};
 
@@ -16,12 +17,11 @@ use crate::catalog::{Catalog, Choice, DataError, DatasetVersion, NoProduct};
 use crate::confirmed::Confirmed;
 use crate::contents::Contents;
 use crate::digest::sha256;
-use crate::outlook::fits_untreated;
 use crate::published::{Condition, Direction, Kind, Process, Published, SourceType, Specimen};
-use crate::state::{TakesWater, Treated, Water, is_polyamide, of_words};
+use crate::state::{is_polyamide, of_words};
 use crate::supplement::{
-    CatalogBars, Color, Document, Made, Meaning, Measured, Reading, Record, Settings, SourceFile,
-    SourceKind, Supplement, Tested, Whose, date, in_words,
+    CatalogBars, Color, Document, Made, Measured, Reading, Record, Settings, SourceFile,
+    SourceKind, Supplement, Tested, Whose, in_words,
 };
 
 /// Which stuff a fact is of, seen from the chosen filament
@@ -125,7 +125,7 @@ pub struct Fact {
     /// Which stuff was tested
     pub of: Of,
     /// How the bars were pulled or bent
-    pub pulled: Known<Pulled>,
+    pub pulled: Pulled,
     /// How they were made
     pub bars: Bars,
     /// How they were printed, with what the types of the solver have no place for
@@ -136,29 +136,24 @@ pub struct Fact {
     pub treated: Known<Treated>,
     /// How much water they held
     pub water: Known<Water>,
-    /// Whether the number stands in its source. One that nobody found there comes without a measurement
+    /// Whether the number stands in its source
     pub confirmed: Confirmed,
     /// The numbers and the unit of the source
     pub printed: String,
     /// The same as stresses, for every strength and stiffness, also where nothing else is known about the test
     pub stress: Option<Values<Pressure>>,
-    /// The number behind `±` as a stress, and what the source means by it
-    pub spread: Option<(Pressure, Known<Meaning>)>,
     /// Where it can be read
     pub source: Source,
     /// What a reader has to know before relying on it
     pub note: Known<String>,
-    /// The same for the solver. Nothing if its types have no place for it, as for a value without a direction
+    /// The same for the solver. Nothing if its types have no place for it, as for an elongation
     pub measurement: Option<Measurement>,
 }
 
 impl Fact {
     /// How the bars were pulled, in words
     pub fn direction(&self) -> &'static str {
-        match &self.pulled {
-            Known::Is(pulled) => in_words(pulled),
-            Known::NotSaid => "direction not said",
-        }
+        in_words(&self.pulled)
     }
 }
 
@@ -241,9 +236,7 @@ pub enum FilamentError {
 pub struct Filament {
     selection: Selection,
     profile: Profile,
-    for_untreated: Profile,
     contents: Contents,
-    takes_water: Option<TakesWater>,
     facts: Vec<Fact>,
 }
 
@@ -303,7 +296,7 @@ impl Filament {
             selection,
             kind,
             choice.contents(),
-            [&product.material, &product.line],
+            Some(&product.material),
             facts,
         )
     }
@@ -360,47 +353,29 @@ impl Filament {
         // a digest of all three names, since a profile may have only small letters, digits and - in its id
         let names = format!("{maker}\n{line}\n{color:?}");
         let id = format!("own-{}", &sha256(names.as_bytes())[..16]);
-        Self::with(
-            &id,
-            selection,
-            kind,
-            Contents::AsLine,
-            [&line.into()],
-            facts,
-        )
+        Self::with(&id, selection, kind, Contents::AsLine, None, facts)
     }
 
-    fn with<const N: usize>(
+    fn with(
         id: &str,
         selection: Selection,
         kind: ProfileKind,
         contents: Contents,
-        names: [&String; N],
+        plastic: Option<&str>,
         facts: Vec<Fact>,
     ) -> Result<Self, FilamentError> {
         let measurements = facts.iter().filter_map(|f| f.measurement.clone()).collect();
-        let polyamide = names.into_iter().find(|name| is_polyamide(name));
-        let takes_water = match polyamide {
-            Some(name) => Some(TakesWater::Polyamide(name.clone())),
-            None => weaker_when_damp(&facts),
-        };
-        let fits = |f: &&Fact| fits_untreated(f, takes_water.is_some());
-        let fitting = facts.iter().filter(fits);
-        let fitting = fitting.filter_map(|f| f.measurement.clone()).collect();
+        let mut profile = Profile::new(id, kind, measurements)?;
+        // the solver looks at the name of the line, and the catalog knows the plastic too
+        if let Some(name) = plastic.filter(|name| is_polyamide(name)) {
+            profile = profile.that_takes_water(&format!("{name} is a polyamide or has one in it"));
+        }
         Ok(Self {
             selection,
-            for_untreated: Profile::new(id, kind.clone(), fitting)?,
-            profile: Profile::new(id, kind, measurements)?,
+            profile,
             contents,
-            takes_water,
             facts,
         })
-    }
-
-    /// Only the measurements that may carry an answer for a part that was not treated. The types of the solver do not
-    /// tell them apart from the others
-    pub(crate) fn for_untreated(&self) -> &Profile {
-        &self.for_untreated
     }
 
     /// What was chosen, and from which data
@@ -420,40 +395,14 @@ impl Filament {
 
     /// Why a part of it has to count as damp, unless its user says that it stays dry. Without a reason nobody has
     /// tested it, which is no proof that water does it no harm
-    pub fn takes_water(&self) -> Option<&TakesWater> {
-        self.takes_water.as_ref()
+    pub fn takes_water(&self) -> Option<&str> {
+        self.profile.takes_water()
     }
 
     /// Every value, also those that are evidence for nothing
     pub fn facts(&self) -> &[Fact] {
         &self.facts
     }
-}
-
-/// A pair of tests in the same direction, of which the damp one was the weaker
-fn weaker_when_damp(facts: &[Fact]) -> Option<TakesWater> {
-    let of = |water: Water| {
-        let own = facts.iter().filter(move |f| f.water == Known::Is(water));
-        own.filter_map(|f| Some((f, average(f.stress.as_ref()?))))
-    };
-    // otherwise something else than water may have made the difference
-    let is_pair = |a: &Fact, b: &Fact| {
-        a.what == b.what
-            && a.pulled == b.pulled
-            && a.of == b.of
-            && a.bars == b.bars
-            && a.treated == b.treated
-            && a.confirmed.is_found()
-            && b.confirmed.is_found()
-    };
-    of(Water::Dry).find_map(|(dry, strong)| {
-        let mut weaker =
-            of(Water::Damp).filter(|(damp, weak)| is_pair(dry, damp) && *weak < strong);
-        weaker.next().map(|(damp, _)| TakesWater::Tested {
-            dry: dry.id.clone(),
-            damp: damp.id.clone(),
-        })
-    })
 }
 
 /// The average in MPa, or the one number that there is
@@ -498,15 +447,16 @@ fn of_sheet(choice: Choice<'_>, value: &Published, number: usize, supplement: &S
     });
     let lines = told.map_or(Known::NotSaid, |(_, bars)| bars.lines.clone());
     let pulled = match value.direction {
-        Direction::Flat | Direction::OnEdge => Known::Is(Pulled::InLayers(lines)),
-        Direction::Upright => Known::Is(Pulled::AcrossLayers),
-        Direction::NotSaid => Known::NotSaid,
+        Direction::Flat | Direction::OnEdge => Pulled::InLayers(lines),
+        Direction::Upright => Pulled::AcrossLayers,
+        Direction::NotSaid => Pulled::NotSaid,
     };
     let bars = match (value.process(), told) {
         (Process::Moulded, _) => Bars::NotPrinted,
         (Process::Printed, _) | (Process::Unknown, Some(_)) => Bars::Printed,
         (Process::Unknown, None) => Bars::NotSaid,
     };
+    let confirmed = supplement.confirmed(product, value);
     let source = Source {
         document: match (told, value.source_type) {
             (Some((document, _)), _) => format!("{}, {}", document.by, document.title),
@@ -515,12 +465,11 @@ fn of_sheet(choice: Choice<'_>, value: &Published, number: usize, supplement: &S
         },
         place: value.source_url.clone(),
         revision: told.map_or(Known::NotSaid, |(document, _)| document.revision.clone()),
-        read_on: read_on(value),
+        read: confirmed.reading(),
     };
     let bars_told = told.map(|(_, bars)| bars);
     let conditioning = conditioning(value, bars_told);
     let (treated, water) = state(value, bars_told);
-    let confirmed = supplement.confirmed(product, value);
     let standard = match (&value.standard, bars_told) {
         (Some(own), _) => Known::Is(own.clone()),
         (None, Some(bars)) => bars.standards.of(value.property).clone(),
@@ -537,12 +486,7 @@ fn of_sheet(choice: Choice<'_>, value: &Published, number: usize, supplement: &S
         Kind::FlexuralModulus => What::BendingStiffness,
         other => What::Sheet(other),
     };
-    let property = match (&pulled, &confirmed) {
-        (Known::Is(pulled), Confirmed::WordForWord(_) | Confirmed::ByEye(_)) => {
-            values(value).and_then(|v| property(what, pulled, v))
-        }
-        _ => None,
-    };
+    let property = values(value).and_then(|v| property(what, &pulled, v));
     let settings = match told {
         Some((_, bars)) => Known::Is(bars.settings.clone()),
         None => known(value.specimen.as_ref().map(|s| Box::new(of_specimen(s)))),
@@ -565,7 +509,9 @@ fn of_sheet(choice: Choice<'_>, value: &Published, number: usize, supplement: &S
             Bars::NotSaid => Known::NotSaid,
         },
         method: standard,
-        conditioning: state_in_words(&conditioning, &treated, &water),
+        conditioning: conditioning.clone(),
+        treated: treated.clone(),
+        water: water.clone(),
         temperature: told.map_or(Known::NotSaid, |(_, bars)| bars.temperature.clone()),
         bars: Known::NotSaid,
     });
@@ -583,8 +529,6 @@ fn of_sheet(choice: Choice<'_>, value: &Published, number: usize, supplement: &S
         confirmed,
         printed: value.as_printed(),
         stress: values(value),
-        spread: (value.plus_minus)
-            .and_then(|spread| Some((value.unit.stress(spread)?, Known::NotSaid))),
         source,
         note: join(&[
             told.and_then(|(_, bars)| bars.note.said()),
@@ -593,15 +537,6 @@ fn of_sheet(choice: Choice<'_>, value: &Published, number: usize, supplement: &S
         ]),
         measurement,
     }
-}
-
-/// The day of a value. The catalog was read with a check of it
-fn read_on(value: &Published) -> Date {
-    #[expect(
-        clippy::expect_used,
-        reason = "the reader of the catalog refuses other texts"
-    )]
-    date(&value.retrieved).expect("the catalog has only days")
 }
 
 fn known<T>(value: Option<T>) -> Known<T> {
@@ -622,27 +557,6 @@ fn conditioning(value: &Published, bars: Option<&CatalogBars>) -> Known<String> 
         (Some(state), None) => Known::Is(state.into()),
         (None, Some(words)) => Known::Is(words.clone()),
         (None, None) => Known::NotSaid,
-    }
-}
-
-/// All that is known about the state of the bars, for the solver, whose types have one text for it
-fn state_in_words(
-    conditioning: &Known<String>,
-    treated: &Known<Treated>,
-    water: &Known<Water>,
-) -> Known<String> {
-    let mut words: Vec<String> = conditioning.said().cloned().into_iter().collect();
-    if let Known::Is(Treated::Was(how)) = treated
-        && !words.contains(how)
-    {
-        words.push(how.clone());
-    }
-    if let Known::Is(water) = water {
-        words.push(format!("{water} in the test"));
-    }
-    match words.is_empty() {
-        true => Known::NotSaid,
-        false => Known::Is(words.join(". ")),
     }
 }
 
@@ -669,7 +583,10 @@ fn values(value: &Published) -> Option<Values<Pressure>> {
     Some(match value.plus_minus {
         Some(spread) => Values::Average {
             of,
-            deviation: known(value.unit.stress(spread)),
+            spread: known(value.unit.stress(spread).map(|by| Spread {
+                by,
+                means: Known::NotSaid,
+            })),
             weakest: Known::NotSaid,
         },
         None => Values::Unnamed(of),
@@ -687,18 +604,25 @@ fn property(what: What, pulled: &Pulled, values: Values<Pressure>) -> Option<Pro
     })
 }
 
-/// How the solver reads whose the bars were. Only the words of a maker about a line leave the variant open
+/// How the solver reads whose the bars were. No source names a grade or a revision of a recipe. The revision of a sheet is
+/// none, and stands with the source
 fn whose(of: &Of, line: &str, variant: Option<&str>) -> WhoseData {
+    let (grade, revision) = (Known::NotSaid, Known::NotSaid);
     let variant = match of {
-        Of::TheLine => Known::NotSaid,
+        Of::TheLine => return WhoseData::TheLine { grade, revision },
         Of::ThisColor => known(variant.map(str::to_string)),
         Of::OtherColor(id) => Known::Is(id.clone()),
-        Of::SomeColor(_) => Known::Is("one that the source does not say".into()),
+        // the words of a source for its color are no id, also if they look like one
+        Of::SomeColor(_) => Known::NotSaid,
         Of::WithoutThese(more) => {
             return WhoseData::Another(format!("{line} without {}", more.join(", ")));
         }
     };
-    WhoseData::ThisLine { variant }
+    WhoseData::ThisLine {
+        variant,
+        grade,
+        revision,
+    }
 }
 
 /// What the catalog says about how bars were printed. The reader of the catalog refused numbers that cannot be
@@ -765,6 +689,10 @@ pub(crate) fn of_record(choice: Option<Choice<'_>>, document: &Document, record:
         Whose::Dataset => String::new(),
         Whose::User(file) => format!(", in the file {file} of the user"),
     };
+    let confirmed = match record.reading {
+        Reading::Printed => Confirmed::WordForWord(document.read_on),
+        Reading::OffAGraph { .. } => Confirmed::ByEye(document.read_on),
+    };
     let source = Source {
         document: format!("{}, {}{user}", document.by, document.title),
         place: format!("{}, {}", document.address, record.found),
@@ -772,7 +700,7 @@ pub(crate) fn of_record(choice: Option<Choice<'_>>, document: &Document, record:
             (Known::Is(revision), _) => Known::Is(revision.clone()),
             (Known::NotSaid, published) => published.clone(),
         },
-        read_on: document.read_on,
+        read: confirmed.reading(),
     };
     // the note goes under the source in a report, so it names its record
     let reading = match record.reading {
@@ -799,7 +727,9 @@ pub(crate) fn of_record(choice: Option<Choice<'_>>, document: &Document, record:
             Known::NotSaid => Known::NotSaid,
         },
         method: record.standard.clone(),
-        conditioning: state_in_words(&record.conditioning, &record.treated, &record.water),
+        conditioning: record.conditioning.clone(),
+        treated: record.treated.clone(),
+        water: record.water.clone(),
         temperature: record.temperature.clone(),
         bars: known(record.bars.said().and_then(|b| u32::try_from(*b).ok())),
     });
@@ -824,13 +754,9 @@ pub(crate) fn of_record(choice: Option<Choice<'_>>, document: &Document, record:
         conditioning: record.conditioning.clone(),
         treated: record.treated.clone(),
         water: record.water.clone(),
-        confirmed: match record.reading {
-            Reading::Printed => Confirmed::WordForWord(document.read_on),
-            Reading::OffAGraph { .. } => Confirmed::ByEye(document.read_on),
-        },
+        confirmed,
         printed: record.measured.as_printed().into(),
         stress: results.map(|r| r.values.clone()),
-        spread: results.and_then(|r| r.spread.clone()),
         source,
         note: join(&[reading.as_ref(), record.note.said(), document.note.said()]),
         measurement,
@@ -855,8 +781,7 @@ fn of_color(color: &Color, kind: SourceKind, choice: Choice<'_>) -> Of {
 
 fn what_was_measured(record: &Record) -> (What, Option<Property>) {
     let stress = |what: What, values: &Values<Pressure>| {
-        let pulled = record.pulled.said();
-        (what, pulled.and_then(|p| property(what, p, values.clone())))
+        (what, property(what, &record.pulled, values.clone()))
     };
     match &record.measured {
         Measured::Strength(r) => stress(What::Strength, &r.values),
@@ -875,9 +800,8 @@ fn what_was_measured(record: &Record) -> (What, Option<Property>) {
                 time: *time,
                 outcome: *outcome,
             };
-            let pulled = record.pulled.said();
-            let property = pulled.map(|p| Property::Endured(p.clone(), test));
-            (What::Endured, property)
+            let pulled = record.pulled.clone();
+            (What::Endured, Some(Property::Endured(pulled, test)))
         }
         Measured::CreepStrain { .. } => (What::CreepStrain, None),
         Measured::Fatigue { .. } => (What::Fatigue, None),

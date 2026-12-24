@@ -11,7 +11,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::OnceLock;
 
-use bloodcad_strength::{Date, Known, LineWay, Outcome, Pulled, Temperature, Values};
+use bloodcad_strength::{
+    Date, Known, LineWay, Outcome, Pulled, Temperature, Treated, Values, Water,
+};
 use bloodcad_units::{Force, Length, Positive, Pressure, Time};
 use serde::{Deserialize, Serialize};
 
@@ -19,7 +21,6 @@ use crate::catalog::{Catalog, DataError, DatasetVersion, Product};
 use crate::confirmed::{self, Comparisons, Confirmed, Current};
 use crate::digest::sha256;
 use crate::published::{Kind, Process, Published, Specimen};
-use crate::state::{Treated, Water};
 
 const INDEX: &str = include_str!("../data/supplement/index.json");
 
@@ -155,38 +156,11 @@ impl fmt::Display for Tested {
     }
 }
 
-/// What a source means by the number behind `±`
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Meaning {
-    /// The standard deviation of the bars
-    StandardDeviation,
-    /// The standard error of the average, which is less than the deviation of the bars
-    StandardError,
-    /// Half of the way from the lowest to the highest bar
-    HalfRange,
-    /// The range that holds the average with a confidence of 95 %
-    Confidence95,
-}
-
-impl fmt::Display for Meaning {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::StandardDeviation => "standard deviation",
-            Self::StandardError => "standard error",
-            Self::HalfRange => "half of the range",
-            Self::Confidence95 => "95 % confidence",
-        })
-    }
-}
-
 /// Values of several bars, as the source gives them
 #[derive(Clone, Debug, PartialEq)]
 pub struct Results<Q> {
-    /// In the form that an answer reads them in. Its deviation is there if the source gives the one of the bars or half
-    /// of their range, or a `±` without a word on what it means
+    /// In the form that an answer reads them in
     pub values: Values<Q>,
-    /// The number behind `±`, and what it means
-    pub spread: Option<(Q, Known<Meaning>)>,
     /// The numbers and the unit of the source
     pub printed: String,
 }
@@ -321,8 +295,13 @@ impl Measured {
     /// What the numbers alone do not tell, and an answer depends on
     fn beside_the_numbers(&self) -> Option<String> {
         fn meaning<Q>(results: &Results<Q>) -> Option<String> {
-            let (_, means) = results.spread.as_ref()?;
-            Some(format!("meaning of the ±: {means}"))
+            match &results.values {
+                Values::Average {
+                    spread: Known::Is(spread),
+                    ..
+                } => Some(format!("meaning of the ±: {}", spread.means)),
+                _ => None,
+            }
         }
         match self {
             Self::Strength(r)
@@ -453,7 +432,7 @@ pub struct Record {
     /// How the bars were made
     pub made: Known<Made>,
     /// How they were pulled, for printed bars
-    pub pulled: Known<Pulled>,
+    pub pulled: Pulled,
     /// What was done to them before the test, as written
     pub conditioning: Known<String>,
     /// Whether that was a treatment that changes the plastic
@@ -499,10 +478,8 @@ impl fmt::Display for Record {
         if let Some(more) = measured.beside_the_numbers() {
             write!(f, ", {more}")?;
         }
-        match pulled {
-            Known::Is(pulled) => write!(f, ", {}", in_words(pulled))?,
-            Known::NotSaid => f.write_str(", direction not said")?,
-        }
+        write!(f, ", {}", in_words(pulled))?;
+        let treatment = treatment(treated);
         match made {
             Known::Is(Made::Printed(settings)) => write!(f, ", printed, {settings}")?,
             Known::Is(Made::Molded) => f.write_str(", molded")?,
@@ -511,7 +488,7 @@ impl fmt::Display for Record {
         }
         write!(
             f,
-            ", bars {bars}, at {temperature}, humidity in %: {humidity_percent}, before the test: {conditioning}, treatment: {treated}, water: {water}, by {standard}"
+            ", bars {bars}, at {temperature}, humidity in %: {humidity_percent}, before the test: {conditioning}, treatment: {treatment}, water: {water}, by {standard}"
         )?;
         match reading {
             Reading::Printed => Ok(()),
@@ -527,6 +504,16 @@ pub(crate) fn in_words(pulled: &Pulled) -> &'static str {
         Pulled::InLayers(Known::Is(LineWay::Square)) => "square to the lines",
         Pulled::InLayers(Known::NotSaid) => "in the layers",
         Pulled::AcrossLayers => "across the layers",
+        Pulled::NotSaid => "direction not said",
+    }
+}
+
+/// The treatment in the words of the index, which have to stay the same as long as the data do
+fn treatment(treated: &Known<Treated>) -> &str {
+    match treated {
+        Known::Is(Treated::No) => "none",
+        Known::Is(Treated::Was(how)) => how,
+        Known::NotSaid => "not said",
     }
 }
 
@@ -605,9 +592,10 @@ impl fmt::Display for CatalogBars {
             Known::Is(_) => in_words(&Pulled::InLayers(lines.clone())),
             Known::NotSaid => "way of the lines not said",
         };
+        let treatment = treatment(treated);
         write!(
             f,
-            "bars of the catalog values of {}: {settings}, {lines}, at {temperature}, before the test: {conditioning}, treatment: {treated}, water: {water}, pulls by {pull}, bends by {bend}",
+            "bars of the catalog values of {}: {settings}, {lines}, at {temperature}, before the test: {conditioning}, treatment: {treatment}, water: {water}, pulls by {pull}, bends by {bend}",
             products.join(", "),
         )
     }

@@ -4,12 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bloodcad_filaments::{
     Bars, Catalog, Confirmed, Conflict, Contents, Direction, Fact, Filament, FilamentError, Kind,
-    Lacks, NotEnough, Of, Process, Question, Supplement, TakesWater, Tested, Totals, Treated,
-    UsersFile, Water, Way, What, layers, outlook,
+    Lacks, Of, Process, Question, Supplement, Tested, Totals, UsersFile, Way, What, layers,
+    outlook,
 };
 use bloodcad_strength::{
-    Gap, Known, Lasts, LineWay, Lines, Measurement, Need, ProfileKind, Property, Pulled, Service,
-    Specimen, Temperature, Unfit, Values, WhoseData,
+    Assumption, Gap, Known, Lasts, LineWay, Lines, Measurement, Need, ProfileKind, Property,
+    Pulled, Reading, Service, Specimen, Temperature, Treated, Unfit, Values, Water, WhoseData,
 };
 use bloodcad_units::{Positive, Time};
 
@@ -22,17 +22,16 @@ fn filament(path: &str, variant: Option<&str>) -> Filament {
 }
 
 /// A load of a moment in a room
-const MOMENT: Service = Service {
-    lasts: Lasts::Moment,
-    warmest: Temperature::ROOM,
-};
+const MOMENT: Service = Service::new(Lasts::Moment, Temperature::ROOM);
 
 /// A load that stays for a day in a room
 fn a_day() -> Service {
-    Service {
-        lasts: Lasts::For(Positive::new(Time::seconds(86400.0)).unwrap()),
-        warmest: Temperature::ROOM,
-    }
+    stays(24.0)
+}
+
+fn stays(hours: f64) -> Service {
+    let time = Positive::new(Time::minutes(60.0 * hours)).unwrap();
+    Service::new(Lasts::For(time), Temperature::ROOM)
 }
 
 /// The averages of the strength that the solver gets, by how the bars were pulled
@@ -80,15 +79,15 @@ fn along_and_across_never_change_places() {
         for (value, fact) in product.mechanical.iter().zip(filament.facts()) {
             let is_right = match value.direction {
                 Direction::Flat | Direction::OnEdge => {
-                    matches!(fact.pulled, Known::Is(Pulled::InLayers(_)))
+                    matches!(fact.pulled, Pulled::InLayers(_))
                 }
-                Direction::Upright => fact.pulled == Known::Is(Pulled::AcrossLayers),
-                Direction::NotSaid => fact.pulled == Known::NotSaid,
+                Direction::Upright => fact.pulled == Pulled::AcrossLayers,
+                Direction::NotSaid => fact.pulled == Pulled::NotSaid,
             };
             assert!(is_right, "{}: {:?}", fact.id, fact.pulled);
             assert_eq!(fact.printed, value.as_printed());
             if let Some(m) = &fact.measurement {
-                assert_eq!(Known::Is(m.property.pulled().clone()), fact.pulled);
+                assert_eq!(m.property.pulled(), &fact.pulled);
                 seen += 1;
             }
         }
@@ -115,12 +114,7 @@ fn a_value_of_the_line_never_becomes_a_test_of_a_color() {
                     fact.of
                 );
                 let of = fact.measurement.as_ref().map(|m| &m.of);
-                let names_a_color = matches!(
-                    of,
-                    Some(WhoseData::ThisLine {
-                        variant: Known::Is(_)
-                    })
-                );
+                let names_a_color = matches!(of, Some(WhoseData::ThisLine { .. }));
                 assert!(!names_a_color, "{} {}", fact.id, variant.id);
             }
         }
@@ -151,7 +145,8 @@ fn a_variant_with_something_else_in_it_gets_nothing_from_the_line() {
             m.of
         );
     }
-    let Err(Gap::Evidence { unfit, .. }) = filament.profile().strength_across_layers(MOMENT) else {
+    let Err(Gap::Evidence { unfit, .. }) = filament.profile().strength_across_layers(&MOMENT)
+    else {
         panic!("a glowing plastic got the strength of its line")
     };
     assert!(
@@ -208,6 +203,8 @@ fn one_color_does_not_speak_for_another() {
     };
     let tested = |id: &str| WhoseData::ThisLine {
         variant: Known::Is(id.into()),
+        grade: Known::NotSaid,
+        revision: Known::NotSaid,
     };
     let both = vec![tested("natural"), tested("traffic_black")];
     assert_eq!(says("natural"), (both.clone(), 2));
@@ -219,28 +216,41 @@ fn one_color_does_not_speak_for_another() {
     for fact in creep.facts() {
         assert_eq!(fact.of, Of::SomeColor(Known::NotSaid), "{}", fact.id);
         let of = fact.measurement.as_ref().map(|m| &m.of);
-        assert!(
-            !matches!(
+        let is_of_one = of.is_none_or(|of| {
+            matches!(
                 of,
-                Some(WhoseData::ThisLine {
-                    variant: Known::NotSaid
-                })
-            ),
-            "{}",
-            fact.id
-        );
+                WhoseData::ThisLine {
+                    variant: Known::NotSaid,
+                    ..
+                }
+            )
+        });
+        assert!(is_of_one, "{}", fact.id);
     }
 }
 
 #[test]
-fn molded_bars_and_values_without_direction_are_evidence_for_nothing() {
-    let mut without = 0;
+fn no_part_holds_by_molded_bars_or_values_without_direction() {
+    let (mut without, mut strengths) = (0, 0);
     for product in catalog().products() {
         let filament = filament(&product.path, None);
         for (value, fact) in product.mechanical.iter().zip(filament.facts()) {
             if value.direction == Direction::NotSaid {
-                assert!(fact.measurement.is_none(), "{}", fact.id);
                 without += 1;
+                strengths += usize::from(fact.what == What::Strength);
+                let pulled = fact.measurement.as_ref().map(|m| m.property.pulled());
+                assert!(pulled.is_none_or(|p| *p == Pulled::NotSaid), "{}", fact.id);
+                if fact.what != What::Strength {
+                    continue;
+                }
+                let profile = filament.profile();
+                let limits = [
+                    profile.strength_in_layers(Lines::Crossed, &MOMENT),
+                    profile.strength_across_layers(&MOMENT),
+                ];
+                for limit in limits {
+                    assert!(!limit.is_ok_and(|l| l.carries()), "{}", fact.id);
+                }
             }
             let specimen = fact.measurement.as_ref().map(|m| &m.specimen);
             let is_printed = matches!(specimen, Some(Known::Is(Specimen::Printed(_))));
@@ -251,11 +261,18 @@ fn molded_bars_and_values_without_direction_are_evidence_for_nothing() {
             );
         }
     }
-    assert_eq!(without, 335);
+    // one of the strengths is on a page that did not open
+    assert_eq!((without, strengths), (335, 30));
     let molded = filament("arianeplast/PLA/cf_pla", None);
     assert!(molded.facts().iter().any(|f| f.what == What::Strength));
-    let found = molded.profile().strength_in_layers(Lines::Crossed, MOMENT);
-    assert!(matches!(found, Err(Gap::Evidence { unfit, .. }) if unfit.is_empty()));
+    let found = molded.profile().strength_in_layers(Lines::Crossed, &MOMENT);
+    let Err(Gap::Evidence { unfit, .. }) = found else {
+        panic!("{found:?}")
+    };
+    assert!(
+        unfit[0].reasons.contains(&Unfit::NotPrinted)
+            && unfit[0].reasons.contains(&Unfit::NoDirection)
+    );
 }
 
 #[test]
@@ -321,13 +338,8 @@ fn what_a_sheet_says_about_its_bars_goes_along() {
     };
     assert_eq!(settings.filled_percent, Known::Is(100));
     let hollow = filament("voxel_pla/PETG/high_speed_petg", None);
-    let Err(Gap::Evidence { unfit, .. }) = hollow.profile().strength_across_layers(MOMENT) else {
-        panic!("bars with hollows gave a strength")
-    };
-    assert!(
-        unfit[0].reasons.contains(&Unfit::NotSolid(Known::Is(20))),
-        "{unfit:?}"
-    );
+    let kept = |m: &Measurement| matches!(&m.specimen, Known::Is(Specimen::Printed(s)) if s.filled_percent == Known::Is(20));
+    assert!(hollow.profile().measurements().iter().all(kept));
 }
 
 #[test]
@@ -389,7 +401,8 @@ fn own_bars(product: &str) -> String {
 #[test]
 fn own_bars_count_for_their_color_and_are_marked() {
     let black = r#"{"catalog": "polylite/PLA/pla_pro", "variant": "black"}"#;
-    let file = UsersFile::read("bars.json", &own_bars(black)).unwrap();
+    let text = own_bars(black).replacen(r#""treated": "not said""#, r#""treated": "no""#, 1);
+    let file = UsersFile::read("bars.json", &text).unwrap();
     let choose = |variant| {
         Filament::choose(
             "polylite/PLA/pla_pro",
@@ -405,7 +418,7 @@ fn own_bars_count_for_their_color_and_are_marked() {
             .to_string()
             .contains("in the file bars.json of the user")
     );
-    let limit = own.profile().strength_across_layers(MOMENT).unwrap();
+    let limit = own.profile().strength_across_layers(&MOMENT).unwrap();
     // the average is 30, so the careful end is 30 / 1.5 and not the weakest bar with 24
     assert!(
         (limit.range().careful() - 20.0).abs() < 1e-9
@@ -413,12 +426,12 @@ fn own_bars_count_for_their_color_and_are_marked() {
     );
     assert!(
         own.profile()
-            .strength_in_layers(Lines::Crossed, MOMENT)
+            .strength_in_layers(Lines::Crossed, &MOMENT)
             .is_ok()
     );
 
     // no creep test, so nothing holds a load that stays, however strong the bars were in a short pull
-    let stays = own.profile().strength_across_layers(a_day());
+    let stays = own.profile().strength_across_layers(&a_day());
     assert!(
         matches!(
             stays,
@@ -429,7 +442,7 @@ fn own_bars_count_for_their_color_and_are_marked() {
         ),
         "{stays:?}"
     );
-    let stays = own.profile().strength_in_layers(Lines::Crossed, a_day());
+    let stays = own.profile().strength_in_layers(Lines::Crossed, &a_day());
     assert!(
         matches!(
             stays,
@@ -445,7 +458,7 @@ fn own_bars_count_for_their_color_and_are_marked() {
     assert!(
         choose("white")
             .profile()
-            .strength_across_layers(MOMENT)
+            .strength_across_layers(&MOMENT)
             .is_err()
     );
     // without the file there is nothing of a user
@@ -461,17 +474,17 @@ fn own_bars_count_for_their_color_and_are_marked() {
 fn no_product_has_an_answer_for_a_load_that_stays() {
     for product in catalog().products() {
         let filament = filament(&product.path, None);
-        let across = filament.profile().strength_across_layers(a_day());
+        let across = filament.profile().strength_across_layers(&a_day());
         let along = filament
             .profile()
-            .strength_in_layers(Lines::Crossed, a_day());
+            .strength_in_layers(Lines::Crossed, &a_day());
         assert!(across.is_err() && along.is_err(), "{}", product.path);
     }
 }
 
 #[test]
-fn a_report_gives_no_limit_from_bars_in_another_state() {
-    let report_of = |change: &[(&str, &str)]| {
+fn bars_in_another_state_carry_no_answer() {
+    let choose = |change: &[(&str, &str)]| {
         let nylon = r#"{"catalog": "polymide/PA6/copa", "variant": "black"}"#;
         let mut text = own_bars(nylon);
         for (from, to) in change {
@@ -483,24 +496,20 @@ fn a_report_gives_no_limit_from_bars_in_another_state() {
     };
     let untreated = (r#""treated": "not said""#, r#""treated": "no""#);
     let damp = (r#""water": "not said""#, r#""water": "damp""#);
-    let good = report_of(&[untreated, damp]);
-    let limit = good.report().enough.across_layers.unwrap();
-    assert!((limit.range().careful() - 20.0).abs() < 1e-9);
+    let good = choose(&[untreated, damp]);
+    assert_eq!(good.lacks(Question::Across), Lacks::Nothing);
 
     let dry = (damp.0, r#""water": "dry""#);
     let annealed = (untreated.0, r#""treated": "annealed at 110 °C""#);
-    let lacks = |filament: &Filament| match filament.report().enough.across_layers {
-        Err(NotEnough::ByTheRules(lacks)) => lacks,
-        other => panic!("{other:?}"),
-    };
+    let lacks = |filament: &Filament| filament.lacks(Question::Across);
     // the damp bars of its sheet are enough for a part that is annealed as they were
-    assert_eq!(lacks(&report_of(&[untreated, dry])), Lacks::UntreatedBars);
-    assert_eq!(lacks(&report_of(&[damp])), Lacks::AWordOnTreatment);
-    let both = report_of(&[annealed, dry]);
+    assert_eq!(lacks(&choose(&[untreated, dry])), Lacks::UntreatedBars);
+    assert_eq!(lacks(&choose(&[damp])), Lacks::AWordOnTreatment);
+    let both = choose(&[annealed, dry]);
     assert_eq!(lacks(&both), Lacks::UntreatedBars);
     let shown = both.report().to_string();
     assert!(
-        shown.contains("across the layers: missing: a pull of bars that were not treated"),
+        shown.contains("For an answer it lacks a pull of bars that were not treated"),
         "{shown}"
     );
     // two bars have no spread that anybody knows
@@ -511,7 +520,7 @@ fn a_report_gives_no_limit_from_bars_in_another_state() {
         ("[45, 47, 44, 46, 48]", "[45, 47]"),
         ("[30, 33, 24, 31, 32]", "[30, 33]"),
     ];
-    assert_eq!(lacks(&report_of(&two)), Lacks::UntreatedBars);
+    assert_eq!(lacks(&choose(&two)), Lacks::UntreatedBars);
 
     // a filament without a sheet has only the bars of the user, and two of them are too few in any state
     let mine = r#"{"maker": "Workshop", "line": "Own Blend", "variant": "grey"}"#;
@@ -526,12 +535,13 @@ fn a_report_gives_no_limit_from_bars_in_another_state() {
         assert_eq!(lacks(&own), lack);
     }
 
-    // the solver has one text for the state, so nothing of it may get lost
     let own = both.facts().iter().find(|f| f.id == "bars.json/across");
+    let own = own.unwrap().measurement.as_ref().unwrap();
     assert_eq!(
-        own.unwrap().measurement.as_ref().unwrap().conditioning,
-        Known::Is("annealed at 110 °C. dry in the test".to_string())
+        own.treated,
+        Known::Is(Treated::Was("annealed at 110 °C".into()))
     );
+    assert_eq!(own.water, Known::Is(Water::Dry));
 }
 
 #[test]
@@ -539,7 +549,7 @@ fn a_filament_of_a_user_needs_its_exact_name() {
     let mine = r#"{"maker": "Workshop", "line": "Own Blend", "variant": "grey"}"#;
     let file = [UsersFile::read("mine.json", &own_bars(mine)).unwrap()];
     let own = Filament::from_files("Workshop", "Own Blend", Some("grey"), &file).unwrap();
-    assert!(own.profile().strength_across_layers(MOMENT).is_ok());
+    assert_eq!(own.profile().measurements().len(), 2);
     assert!(matches!(own.profile().kind(), ProfileKind::Users(_)));
     for (line, color) in [
         ("Own blend", Some("grey")),
@@ -623,17 +633,14 @@ fn the_totals_are_those_of_the_guide() {
             totals.in_layers.enough.len(),
             totals.across_layers.enough.len()
         ),
-        (0, 0)
+        (12, 12)
     );
-    assert_eq!(totals.across_layers.short_of.values().sum::<usize>(), 41);
+    // 41 have a value across the layers, and 30 others a strength without a direction
+    assert_eq!(
+        totals.across_layers.short_of.values().sum::<usize>(),
+        41 - 12 + 30
+    );
     assert_eq!(totals.conflicts.len(), 28);
-    // 29 without a direction, and one that has none either and that nobody could compare
-    assert_eq!(totals.dropped.len(), 30);
-    assert!(
-        totals
-            .dropped
-            .contains(&"inland/PETG/petg_regular".to_string())
-    );
     let yields = catalog().products().iter().flat_map(|p| &p.mechanical);
     assert_eq!(
         yields.filter(|v| v.property == Kind::YieldStrength).count(),
@@ -670,8 +677,8 @@ fn a_treatment_and_water_are_told_apart() {
 
 #[test]
 fn polyamides_count_as_damp() {
-    let takes = |path: &str| filament(path, None).takes_water().cloned();
-    let polyamide = |name: &str| Some(TakesWater::Polyamide(name.into()));
+    let takes = |path: &str| filament(path, None).takes_water().map(str::to_string);
+    let polyamide = |name: &str| Some(format!("{name} is a polyamide or has one in it"));
     assert_eq!(takes("overture/PA6/easy_nylon"), polyamide("PA6"));
     assert_eq!(takes("fiberthree/PA12/f3_pa_cf_lite"), polyamide("PA12"));
     assert_eq!(takes("bambu_lab/PPA/ppa_cf"), polyamide("PPA"));
@@ -694,10 +701,11 @@ fn polyamides_count_as_damp() {
     let damp = UsersFile::read("damp.json", &test("damp", "damp", "[35, 37, 34, 36, 38]")).unwrap();
     let files = [dry, damp];
     let both = Filament::choose("polylite/PLA/pla_pro", Some("black"), &files).unwrap();
-    let Some(TakesWater::Tested { dry, damp }) = both.takes_water() else {
-        panic!("{:?}", both.takes_water())
-    };
-    assert_eq!((&**dry, &**damp), ("dry.json/dry", "damp.json/damp"));
+    let why = both.takes_water().unwrap();
+    assert!(
+        why.starts_with("damp bars were weaker than dry ones") && why.contains("damp.json"),
+        "{why}"
+    );
     // if they were annealed too, nobody knows which of the two made them stronger
     let annealed = test("dry", "dry", "[45, 47, 44, 46, 48]");
     let annealed = annealed.replacen(
@@ -735,11 +743,13 @@ fn a_standard_for_both_directions_reaches_both() {
 }
 
 #[test]
-fn a_value_that_nobody_found_in_its_source_is_evidence_for_nothing() {
+fn no_part_holds_by_a_value_that_nobody_found_in_its_source() {
     let filament = filament("arianeplast/PLA/cf_pla", None);
     let notch = |f: &&Fact| f.what == What::Sheet(Kind::ImpactStrengthNotched);
     let notch = filament.facts().iter().find(notch).unwrap();
-    assert!(matches!(&notch.confirmed, Confirmed::NotFound(why) if why.contains("cannot be read")));
+    assert!(
+        matches!(&notch.confirmed, Confirmed::NotFound(_, why) if why.contains("cannot be read"))
+    );
     let others = filament.facts().iter().filter(|f| f.id != notch.id);
     assert!(others.clone().count() == 7);
     assert!(others.into_iter().all(|f| f.confirmed.is_found()));
@@ -750,7 +760,16 @@ fn a_value_that_nobody_found_in_its_source_is_evidence_for_nothing() {
         inland
             .facts()
             .iter()
-            .all(|f| f.confirmed == Confirmed::NotCompared && f.measurement.is_none())
+            .all(|f| f.confirmed == Confirmed::NotCompared)
+    );
+    let [strength] = inland.profile().measurements() else {
+        panic!("{:?}", inland.profile())
+    };
+    assert_eq!(strength.source.read, Reading::NotCompared);
+    let found = inland.profile().strength_across_layers(&MOMENT);
+    assert!(
+        matches!(&found, Err(Gap::Evidence { unfit, .. }) if unfit[0].reasons.contains(&Unfit::NotFound)),
+        "{found:?}"
     );
     let shown = inland.report().to_string();
     assert!(
@@ -817,19 +836,21 @@ fn the_guide_says_which_single_test_helps() {
         assert_eq!(one.products.values().map(Vec::len).sum::<usize>(), 2324);
         let others = one.products.iter().filter(|(l, _)| **l != Lacks::Nothing);
         let others: Vec<_> = others.map(|(l, products)| (*l, products.len())).collect();
-        (one.today, one.lacking(Lacks::Nothing).len(), others)
+        (one.lacking(Lacks::Nothing).len(), others)
     };
     let word = (Lacks::AWordOnTreatment, 9);
     let treated = (Lacks::UntreatedBars, 12);
     let along = vec![word, treated, (Lacks::PullAlong, 2291)];
-    assert_eq!(of(Question::Along), (0, 12, along.clone()));
-    assert_eq!(of(Question::Bends), (0, 12, along));
+    assert_eq!(of(Question::Along), (12, along));
+    // the sheets of Overture have no stiffness across the layers and do not say how the lines ran
+    let bends = vec![word, (Lacks::UntreatedBars, 11), (Lacks::PullAlong, 2303)];
+    assert_eq!(of(Question::Bends), (1, bends));
     let across = vec![word, treated, (Lacks::PullAcross, 2291)];
-    assert_eq!(of(Question::Across), (0, 12, across));
+    assert_eq!(of(Question::Across), (12, across));
     let stays = |test| vec![(test, 12), (Lacks::TwoTests, 2312)];
-    let along = (0, 0, stays(Lacks::StayAlong));
+    let along = (0, stays(Lacks::StayAlong));
     assert_eq!(of(Question::AlongForAnHour), along);
-    let across = (0, 0, stays(Lacks::StayAcross));
+    let across = (0, stays(Lacks::StayAcross));
     assert_eq!(of(Question::AcrossForAnHour), across);
 
     // one question to Polymaker is worth nine products, so they are named
@@ -847,18 +868,20 @@ fn the_guide_says_which_single_test_helps() {
     );
 }
 
-/// What the guide says that the data hold for a load of a moment across the layers, by the rules in it
+/// What the data hold for a load of a moment across the layers, judged here by hand after the rules in the guide. The
+/// solver has to come to the same for every product
 #[test]
 fn the_guide_counts_what_the_data_hold() {
     let is_across = |f: &&Fact| {
         let is_strength = f.what == What::Strength && f.bars == Bars::Printed;
-        is_strength && f.pulled == Known::Is(Pulled::AcrossLayers)
+        is_strength && f.pulled == Pulled::AcrossLayers
     };
     let mut counts = BTreeMap::new();
     for product in catalog().products() {
         let filament = filament(&product.path, None);
         let own: Vec<&Fact> = filament.facts().iter().filter(is_across).collect();
         if own.is_empty() {
+            assert_eq!(filament.lacks(Question::Across), Lacks::PullAcross);
             continue;
         }
         // the heat of the test is said, or set by a standard that is named
@@ -874,7 +897,7 @@ fn the_guide_counts_what_the_data_hold() {
                 matches!(
                     v,
                     Values::Average {
-                        deviation: Known::Is(_),
+                        spread: Known::Is(_),
                         ..
                     }
                 )
@@ -897,6 +920,13 @@ fn the_guide_counts_what_the_data_hold() {
         } else {
             "treatment not said"
         };
+        let judged = match filament.lacks(Question::Across) {
+            Lacks::Nothing => "enough",
+            Lacks::AWordOnTreatment => "treatment not said",
+            Lacks::UntreatedBars => "for treated parts",
+            _ => "too little",
+        };
+        assert_eq!(name, judged, "{}", product.path);
         *counts.entry(name).or_insert(0) += 1;
     }
     let expected = [
@@ -906,6 +936,17 @@ fn the_guide_counts_what_the_data_hold() {
         ("too little", 8),
     ];
     assert_eq!(counts, BTreeMap::from(expected));
+}
+
+/// The careful end and the average of a limit across the layers that a part may hold by, to a tenth of a MPa
+fn ends(filament: &Filament, service: &Service) -> (f64, f64) {
+    let limit = filament.profile().strength_across_layers(service).unwrap();
+    assert!(limit.carries(), "{limit:?}");
+    let tenth = |mpa: f64| (10.0 * mpa).round() / 10.0;
+    (
+        tenth(limit.range().careful()),
+        tenth(limit.range().average()),
+    )
 }
 
 /// One record of a file of a paper about the Own Blend of a workshop, with its state, its speed and what was measured
@@ -947,58 +988,46 @@ fn a_limit_rests_only_on_bars_that_fit() {
         a_record(id, "across the layers", treated, "40", bars, &measured)
     };
     let good = up("good", "no", 5, "[30, 33, 24, 31, 32]");
-    let limit = |others: &[String]| {
+    let ends = |others: &[String]| {
         let records = [std::slice::from_ref(&good), others].concat();
-        a_blend(&records).report().enough.across_layers
+        ends(&a_blend(&records), &MOMENT)
     };
-    let alone = limit(&[]).unwrap();
-    assert!((alone.range().average() - 30.0).abs() < 1e-9);
-    // stronger or weaker, neither annealed bars nor two of them change what the good ones give
+    assert_eq!(ends(&[]), (20.0, 30.0));
+    // no other bars raise what the good ones give, however strong they are
+    let annealed = "annealed at 100 °C for 2 h";
     for other in [
-        up("annealed", "annealed at 100 °C for 2 h", 3, "[60, 62, 64]"),
-        up("annealed", "annealed at 100 °C for 2 h", 3, "[10, 11, 12]"),
-        up("two", "no", 2, "[60, 62]"),
+        up("annealed", annealed, 3, "[60, 62, 64]"),
         up("unknown", "not said", 3, "[60, 62, 64]"),
     ] {
-        assert_eq!(limit(&[other]).unwrap(), alone);
+        assert_eq!(ends(&[other]), (20.0, 30.0));
     }
-    // too little is known about these for a limit, and still they took less than its careful end of 20 MPa
-    for (id, treated, bars, each) in [
-        ("two", "no", 2, "[18, 40]"),
-        ("unknown", "not said", 3, "[18, 19, 40]"),
-    ] {
-        let ids = vec![format!("blend.json/{id}")];
-        assert_eq!(
-            limit(&[up(id, treated, bars, each)]),
-            Err(NotEnough::OthersAreLower(ids))
-        );
-    }
-
-    // the sheet of the line fits by the rules, which must not open the door for the annealed bars of a user
-    let black = r#"{"catalog": "overture/PLA/pla", "variant": "black"}"#;
-    let text = own_bars(black).replacen(
-        r#""treated": "not said""#,
-        r#""treated": "annealed at 100 °C""#,
-        1,
+    // but what took less counts against a part
+    assert_eq!(ends(&[up("annealed", annealed, 3, "[10, 11, 12]")]).0, 7.3);
+    assert_eq!(ends(&[up("two", "no", 2, "[18, 40]")]).0, 18.0);
+    assert_eq!(
+        ends(&[up("unknown", "not said", 3, "[18, 19, 40]")]).0,
+        17.1
     );
+
+    // the sheet of the line is enough, which must not open the door for the annealed bars of a user
+    let black = r#"{"catalog": "overture/PLA/pla", "variant": "black"}"#;
+    let line = filament("overture/PLA/pla", Some("black"));
+    let text = own_bars(black)
+        .replacen(
+            r#""treated": "not said""#,
+            r#""treated": "annealed at 100 °C""#,
+            1,
+        )
+        .replacen("[30, 33, 24, 31, 32]", "[60, 62, 64, 61, 63]", 1);
     let file = [UsersFile::read("bars.json", &text).unwrap()];
     let own = Filament::choose("overture/PLA/pla", Some("black"), &file).unwrap();
-    assert_eq!(own.lacks(Question::Across), Lacks::Nothing);
-    assert!(own.profile().strength_across_layers(MOMENT).is_ok());
-    let found = own.report().enough;
-    assert!(
-        matches!(found.across_layers, Err(NotEnough::Gap(_))),
-        "{found:?}"
-    );
-    assert!(
-        matches!(found.in_layers, Err(NotEnough::Gap(_))),
-        "{found:?}"
-    );
+    assert_eq!(self::ends(&own, &MOMENT), self::ends(&line, &MOMENT));
+    assert_eq!(self::ends(&line, &MOMENT), (25.9, 38.9));
 }
 
-/// A strength without a direction may be of the weakest one, so a limit above its careful end is none
+/// A strength without a direction may be of the weakest one
 #[test]
-fn a_strength_without_a_direction_is_told_and_never_exceeded() {
+fn a_strength_without_a_direction_lowers_a_limit_and_makes_none() {
     let with = |stress: u8| {
         let unnamed = format!(r#"{{"kind": "strength", "unit": "MPa", "unnamed": {stress}}}"#);
         a_blend(&[
@@ -1007,29 +1036,20 @@ fn a_strength_without_a_direction_is_told_and_never_exceeded() {
             a_record("unclear", "not said", "no", "40", 5, &unnamed),
         ])
     };
-    let ids = vec!["blend.json/unclear".to_string()];
     // 36 / 1.5 is above the 20 MPa of the good bars, and 27 / 1.5 is below
-    let high = with(36);
-    let report = high.report();
-    assert_eq!(report.dropped, ids);
-    assert!(report.enough.in_layers.is_ok() && report.enough.across_layers.is_ok());
-    let shown = report.to_string();
-    assert!(
-        shown.contains("stay below these in every direction\n  36 MPa (blend.json/unclear)"),
-        "{shown}"
-    );
+    assert_eq!(ends(&with(36), &MOMENT), (20.0, 30.0));
     let low = with(27);
-    let enough = low.report().enough;
-    assert_eq!(
-        enough.across_layers,
-        Err(NotEnough::OthersAreLower(ids.clone()))
-    );
-    assert_eq!(enough.in_layers, Err(NotEnough::OthersAreLower(ids)));
+    assert_eq!(ends(&low, &MOMENT), (18.0, 30.0));
+    let flat = low
+        .profile()
+        .strength_in_layers(Lines::Crossed, &MOMENT)
+        .unwrap();
+    assert!((flat.range().careful() - 18.0).abs() < 1e-9);
+    let told = |a: &Assumption| matches!(a, Assumption::LoweredBy(data) if data.reasons.contains(&Unfit::NoDirection));
+    assert!(flat.assumptions().iter().any(told));
 
     let alone = a_blend(&[a_record("unclear", "not said", "no", "40", 5, EACH)]);
     assert_eq!(alone.lacks(Question::Across), Lacks::PullAcross);
-    let inland = filament("inland/PETG/petg_regular", None);
-    assert_eq!(inland.report().dropped, ["inland/PETG/petg_regular#1"]);
 }
 
 /// Every product that the guide counts for its line has a variant that gets the same, if the catalog has any of it
@@ -1094,8 +1114,7 @@ fn the_weakest_bar_is_a_careful_end_from_three_bars_on() {
             &measured,
         )])
     };
-    let limit = up(5, "30").report().enough.across_layers.unwrap();
-    assert!((limit.range().careful() - 24.0).abs() < 1e-9);
+    assert_eq!(ends(&up(5, "30"), &MOMENT), (24.0, 36.0));
     for few in [up(2, "30"), up(5, r#""not said""#)] {
         assert_eq!(few.lacks(Question::Across), Lacks::PullAcross);
     }
@@ -1170,31 +1189,26 @@ fn a_load_that_stays_needs_a_test_in_every_way_of_printing() {
         Lacks::StayAcross
     );
 
-    // fast prints were pulled, and nobody knows for how long they hold
-    let fast = pull("fast", "no", "200");
+    // every way of printing that somebody tested under a load has to hold it for so long
+    let short = stay("fast-held", "no", "200", 5, 50, "held");
     assert_eq!(
-        lacks(&[slow.clone(), fast.clone(), held.clone()]),
+        lacks(&[slow.clone(), held.clone(), short]),
         Lacks::StayAcross
     );
-    let both = stay("fast-held", "no", "200", 5, 120, "held");
-    assert_eq!(
-        lacks(&[slow.clone(), fast, held.clone(), both]),
-        Lacks::Nothing
-    );
+    let long = stay("fast-held", "no", "200", 5, 120, "held");
+    let both = a_blend(&[slow.clone(), held.clone(), long]);
+    assert_eq!(ends(&both, &stays(1.0)).0, 3.3);
 
-    // bars that broke in the hour under no more than that
-    for (stress, minutes, lack) in [
-        (20, 10, Lacks::StayAcross),
-        (15, 10, Lacks::StayAcross),
-        (25, 10, Lacks::Nothing),
-        (20, 90, Lacks::Nothing),
+    // bars that broke in the hour lower what is left, and never raise it
+    for (stress, minutes, careful) in [
+        (20, 10, 13.3),
+        (15, 10, 10.0),
+        (25, 10, 13.3),
+        (15, 90, 13.3),
     ] {
         let broke = stay("broke", "no", "40", stress, minutes, "broke");
-        assert_eq!(
-            lacks(&[slow.clone(), held.clone(), broke]),
-            lack,
-            "{stress} MPa, {minutes} min"
-        );
+        let found = ends(&a_blend(&[slow.clone(), held.clone(), broke]), &stays(1.0));
+        assert_eq!(found.0, careful, "{stress} MPa, {minutes} min");
     }
 
     // bars with all lines along the pull hold the longest, so they show nothing by holding and much by breaking
@@ -1205,10 +1219,18 @@ fn a_load_that_stays_needs_a_test_in_every_way_of_printing() {
     let along = |records: &[String]| a_blend(records).lacks(Question::AlongForAnHour);
     let crossed = flat("crossed", "crossed lines", 20, "held");
     let lines = flat("lines", "along the lines", 20, "held");
-    let broke = flat("broke", "along the lines", 20, "broke");
+    let broke = flat("broke", "along the lines", 9, "broke");
     assert_eq!(along(&[pulled.clone(), crossed.clone()]), Lacks::Nothing);
     assert_eq!(along(&[pulled.clone(), lines]), Lacks::StayAlong);
-    assert_eq!(along(&[pulled, crossed, broke]), Lacks::StayAlong);
+    let broke = a_blend(&[pulled, crossed, broke]);
+    let limit = broke
+        .profile()
+        .strength_in_layers(Lines::Crossed, &stays(1.0))
+        .unwrap();
+    assert!(
+        limit.carries() && (limit.range().careful() - 6.0).abs() < 1e-9,
+        "{limit:?}"
+    );
 
     // one word on treatment is all that these lack
     let unknown = stay("held", "not said", "40", 20, 120, "held");

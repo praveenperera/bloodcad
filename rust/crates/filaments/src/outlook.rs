@@ -1,22 +1,20 @@
-//! For which questions the data are enough by the rules of `rust/docs/filaments.md`, and which test would make them so
+//! For which questions the data are enough for the solver, and which test would make them so
 //!
-//! This decides nothing about a part. It counts what a solver with all of these rules can find, so that whoever has time
-//! for one test knows which one helps
+//! This decides nothing about a part and judges no measurement. It asks the solver, so that whoever has time for one test
+//! knows which one helps
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use bloodcad_strength::{
-    Endured, Known, Lasts, LineWay, Lines, Outcome, Property, Pulled, Service, Temperature, Values,
+    Date, Endured, Known, Lasts, LineWay, Lines, Measurement, Outcome, PrintSettings, Profile,
+    Property, Pulled, Reading, Service, Source, Specimen, Temperature, Treated, Values, Water,
+    WhoseData,
 };
 use bloodcad_units::{Positive, Pressure, Time};
 
 use crate::catalog::Catalog;
-use crate::filament::{Bars, Fact, Filament, FilamentError, Of, What};
-use crate::state::{Treated, Water};
-
-/// The standards for pulls and bends that also set the heat of the laboratory
-const SET_THE_HEAT: [&str; 4] = ["ISO 527", "ISO 178", "D638", "D790"];
+use crate::filament::{Filament, FilamentError, Of};
 
 /// A kind of question about a part that was not treated after the print, in a room
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -98,251 +96,184 @@ impl fmt::Display for Lacks {
     }
 }
 
-/// How well a value fits a part in one state
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Fit {
-    Whole,
-    TreatmentNotSaid,
-    No,
+impl Question {
+    /// Whether the solver has a limit that a part may hold by
+    fn is_answered(self, profile: &Profile, treated: &Treated) -> bool {
+        let lasts = match self {
+            Self::Along | Self::Across | Self::Bends => Lasts::Moment,
+            Self::AlongForAnHour | Self::AcrossForAnHour => Lasts::For(hour()),
+        };
+        let service = Service {
+            treated: treated.clone(),
+            ..Service::new(lasts, Temperature::ROOM)
+        };
+        match self {
+            Self::Along | Self::AlongForAnHour => {
+                let limit = profile.strength_in_layers(Lines::Crossed, &service);
+                limit.is_ok_and(|limit| limit.carries())
+            }
+            Self::Across | Self::AcrossForAnHour => {
+                let limit = profile.strength_across_layers(&service);
+                limit.is_ok_and(|limit| limit.carries())
+            }
+            Self::Bends => {
+                let stiffness = profile.stiffness(Lines::Crossed, &service);
+                stiffness.is_ok_and(|stiffness| stiffness.carries())
+            }
+        }
+    }
+
+    /// How the bars have to be pulled, and what helps if nobody did it
+    fn pull(self) -> (Pulled, Lacks) {
+        match self {
+            Self::Along | Self::Bends | Self::AlongForAnHour => {
+                let crossed = Known::Is(LineWay::Crossed);
+                (Pulled::InLayers(crossed), Lacks::PullAlong)
+            }
+            Self::Across | Self::AcrossForAnHour => (Pulled::AcrossLayers, Lacks::PullAcross),
+        }
+    }
+
+    /// The same for a load that stays, if that is asked
+    fn stay(self) -> Option<Lacks> {
+        match self {
+            Self::Along | Self::Across | Self::Bends => None,
+            Self::AlongForAnHour => Some(Lacks::StayAlong),
+            Self::AcrossForAnHour => Some(Lacks::StayAcross),
+        }
+    }
+}
+
+#[expect(clippy::expect_used, reason = "sixty is above zero")]
+fn hour() -> Positive<Time> {
+    Positive::new(Time::minutes(60.0)).expect("an hour is some time")
+}
+
+/// How much the bars of a test take that nobody has made. It is more than any plastic does, so that it lowers no limit
+#[expect(clippy::expect_used, reason = "the number is above zero")]
+fn plenty() -> Positive<Pressure> {
+    Positive::new(Pressure::mpa(1e4)).expect("it is some stress")
+}
+
+/// A test with nothing wrong with it, on bars of the line that were printed in this way
+#[expect(clippy::expect_used, reason = "January has a first day")]
+fn good_test(property: Property, way: PrintSettings) -> Measurement {
+    let day = Date::new(2026, 1, 1).expect("it is a day");
+    Measurement {
+        property,
+        source: Source {
+            document: "a test that nobody has made".into(),
+            place: "nowhere".into(),
+            revision: Known::NotSaid,
+            read: Reading::On(day),
+        },
+        of: WhoseData::TheLine {
+            grade: Known::NotSaid,
+            revision: Known::NotSaid,
+        },
+        specimen: Known::Is(Specimen::Printed(PrintSettings {
+            filled_percent: Known::Is(100),
+            ..way
+        })),
+        method: Known::NotSaid,
+        conditioning: Known::NotSaid,
+        treated: Known::Is(Treated::No),
+        water: Known::Is(Water::Damp),
+        temperature: Known::Is(Temperature::ROOM),
+        bars: Known::Is(3),
+    }
 }
 
 impl Filament {
-    /// What is missing for an answer to this question by the rules, for the variant that was chosen
+    /// What is missing for an answer to this question, for the variant that was chosen
+    ///
+    /// Only the solver judges. It is asked again as if the missing word were said or the missing test made, so this can
+    /// never tell something else than an answer does
     pub fn lacks(&self, question: Question) -> Lacks {
+        let own = self.profile();
         let untreated = &Treated::No;
-        let is_for_treated = |fit: &dyn Fn(&Treated) -> Fit| {
-            let states = self.facts().iter().filter_map(|f| f.treated.said());
-            let mut other = states.filter(|state| *state != untreated);
-            other.any(|state| fit(state) == Fit::Whole)
+        let is_enough = |all: Vec<Measurement>| {
+            self.asked_again(all)
+                .is_some_and(|profile| question.is_answered(&profile, untreated))
         };
-        let pull = |fit: &dyn Fn(&Treated) -> Fit, test: Lacks| match fit(untreated) {
-            Fit::Whole => Lacks::Nothing,
-            Fit::TreatmentNotSaid => Lacks::AWordOnTreatment,
-            Fit::No if is_for_treated(fit) => Lacks::UntreatedBars,
-            Fit::No => test,
-        };
-        let stay = |pull: Fit, across: bool, test: Lacks| match (pull, self.stays(across)) {
-            (Fit::Whole, Fit::Whole) => Lacks::Nothing,
-            (Fit::Whole | Fit::TreatmentNotSaid, Fit::Whole | Fit::TreatmentNotSaid) => {
-                Lacks::AWordOnTreatment
-            }
-            (Fit::Whole, Fit::No) => test,
-            (Fit::No, Fit::Whole) if across => Lacks::PullAcross,
-            (Fit::No, Fit::Whole) => Lacks::PullAlong,
-            (Fit::No, Fit::TreatmentNotSaid) | (Fit::TreatmentNotSaid | Fit::No, Fit::No) => {
-                Lacks::TwoTests
-            }
-        };
-        match question {
-            Question::Along => pull(&|part| self.along(part), Lacks::PullAlong),
-            Question::Across => pull(&|part| self.across(part), Lacks::PullAcross),
-            Question::Bends => {
-                let is_right = |p: &Pulled| matches!(p, Pulled::InLayers(_));
-                let bends = |part: &Treated| self.best(What::Stiffness, part, is_right);
-                pull(&bends, Lacks::PullAlong)
-            }
-            Question::AlongForAnHour => stay(self.along(untreated), false, Lacks::StayAlong),
-            Question::AcrossForAnHour => stay(self.across(untreated), true, Lacks::StayAcross),
+        let with = |tests: Vec<Measurement>| is_enough([own.measurements(), &tests].concat());
+        if question.is_answered(own, untreated) {
+            return Lacks::Nothing;
         }
-    }
+        let said = own.measurements().iter().cloned().map(|m| match m.treated {
+            Known::Is(_) => m,
+            Known::NotSaid => Measurement {
+                treated: Known::Is(Treated::No),
+                ..m
+            },
+        });
+        if is_enough(said.collect()) {
+            return Lacks::AWordOnTreatment;
+        }
 
-    fn across(&self, part: &Treated) -> Fit {
-        self.best(What::Strength, part, |p| *p == Pulled::AcrossLayers)
-    }
-
-    /// Bars whose lines ran in an unknown way, or all along the pull, count only together with bars across the layers
-    fn along(&self, part: &Treated) -> Fit {
-        let is_crossed = |p: &Pulled| {
-            matches!(
-                p,
-                Pulled::InLayers(Known::Is(LineWay::Crossed | LineWay::Square))
-            )
-        };
-        let any = self.best(What::Strength, part, |p| matches!(p, Pulled::InLayers(_)));
-        self.best(What::Strength, part, is_crossed)
-            .min(any.max(self.across(part)))
-    }
-
-    fn best(&self, what: What, part: &Treated, is_right: impl Fn(&Pulled) -> bool) -> Fit {
-        let facts = self.facts().iter().filter(|f| f.what == what);
-        let right = facts.filter(|f| f.pulled.said().is_some_and(&is_right));
-        right
-            .map(|f| fit(f, part, self.takes_water().is_some()))
-            .min()
-            .unwrap_or(Fit::No)
-    }
-
-    /// Whether bars held a load for an hour, in every way of printing that somebody tested. One that nobody tested for
-    /// so long may be weaker
-    fn stays(&self, across: bool) -> Fit {
-        let is_right = |f: &&Fact| match f.pulled.said() {
-            Some(Pulled::AcrossLayers) => across,
-            Some(Pulled::InLayers(_)) => !across,
-            None => false,
-        };
-        let is_plain =
-            |f: &&Fact| is_own_print(f) && !matches!(f.treated.said(), Some(Treated::Was(_)));
-        let own = self.facts().iter().filter(is_right).filter(is_plain);
-        let own: Vec<&Fact> = own.collect();
-        // bars with all lines along the pull are the strongest, so they tell when others break and never how long they
-        // hold
-        let is_like_a_part =
-            |f: &&&Fact| f.pulled != Known::Is(Pulled::InLayers(Known::Is(LineWay::Along)));
-        let takes_water = self.takes_water().is_some();
-        let held = |way: &Fact| {
-            let long = own.iter().filter(is_like_a_part).filter(|f| {
-                endured(f).is_some_and(|test| {
-                    let is_long = test.time.get() >= Time::minutes(60.0);
-                    let is_known = way_of_lines_is_known(f);
-                    let broke = |other: &&Fact| broke_within_an_hour(other, test.stress.get());
-                    test.outcome == Outcome::Held && is_long && is_known && !own.iter().any(broke)
-                }) && !is_other_way(f, way)
+        let (pulled, lacks_pull) = question.pull();
+        if let Some(lacks_stay) = question.stay() {
+            // bars that somebody tested for too short a time need the test, and else any will do
+            let short = own.measurements().iter().filter_map(|m| match &m.specimen {
+                Known::Is(Specimen::Printed(way))
+                    if matches!(m.property, Property::Endured(..)) =>
+                {
+                    Some((way.clone(), m.water.clone()))
+                }
+                _ => None,
             });
-            let fits = long.map(|f| fit(f, &Treated::No, takes_water));
-            fits.min().unwrap_or(Fit::No)
-        };
-        let ways = own
-            .iter()
-            .filter(is_like_a_part)
-            .filter(|f| matches!(f.what, What::Strength | What::Endured));
-        ways.map(|way| held(way)).max().unwrap_or(Fit::No)
-    }
-
-    /// Whether the solver of this version answers it
-    fn has_answer_today(&self, question: Question) -> bool {
-        let service = |lasts| Service {
-            lasts,
-            warmest: Temperature::ROOM,
-        };
-        let moment = service(Lasts::Moment);
-        let hour = Positive::new(Time::minutes(60.0)).map(|hour| service(Lasts::For(hour)));
-        let profile = self.profile();
-        match (question, hour) {
-            (Question::Along, _) => profile.strength_in_layers(Lines::Crossed, moment).is_ok(),
-            (Question::Across, _) => profile.strength_across_layers(moment).is_ok(),
-            (Question::Bends, _) => profile.stiffness(moment).is_ok(),
-            (Question::AlongForAnHour, Ok(hour)) => {
-                profile.strength_in_layers(Lines::Crossed, hour).is_ok()
+            let mut ways = short.chain([(PrintSettings::NOT_SAID, Known::Is(Water::Damp))]);
+            let test = Endured {
+                stress: plenty(),
+                time: hour(),
+                outcome: Outcome::Held,
+            };
+            let stay = Property::Endured(pulled.clone(), test);
+            if ways.any(|(way, water)| {
+                let test = good_test(stay.clone(), way);
+                with(vec![Measurement { water, ..test }])
+            }) {
+                return lacks_stay;
             }
-            (Question::AcrossForAnHour, Ok(hour)) => profile.strength_across_layers(hour).is_ok(),
-            (_, Err(_)) => false,
+        } else {
+            let states = own.measurements().iter().filter_map(|m| m.treated.said());
+            let mut others = states.filter(|state| *state != untreated);
+            if others.any(|state| question.is_answered(own, state)) {
+                return Lacks::UntreatedBars;
+            }
+        }
+        // one pull gives both
+        let values = Values::Each(vec![plenty(); 3]);
+        let pull = [
+            Property::Strength(pulled.clone(), values.clone()),
+            Property::Stiffness(pulled, values),
+        ];
+        match with(pull.map(|p| good_test(p, PrintSettings::NOT_SAID)).to_vec()) {
+            true => lacks_pull,
+            false => Lacks::TwoTests,
         }
     }
-}
 
-/// Whether a value may carry an answer for a part that was not treated
-pub(crate) fn fits_untreated(fact: &Fact, takes_water: bool) -> bool {
-    fit(fact, &Treated::No, takes_water) == Fit::Whole
-}
-
-fn fit(fact: &Fact, part: &Treated, takes_water: bool) -> Fit {
-    let stays = fact.what == What::Endured;
-    let has_heat = fact.measurement.as_ref().is_some_and(|m| {
-        let is_set = |method: &String| SET_THE_HEAT.iter().any(|name| method.contains(name));
-        match m.temperature {
-            Known::Is(heat) => heat >= Temperature::ROOM,
-            Known::NotSaid => !stays && m.method.said().is_some_and(is_set),
-        }
-    });
-    let fits = is_own_print(fact)
-        && (stays || has_careful_end(fact))
-        && has_heat
-        && (!takes_water || fact.water == Known::Is(Water::Damp));
-    match (&fact.treated, fits) {
-        (Known::Is(state), true) if state == part => Fit::Whole,
-        (Known::NotSaid, true) if *part == Treated::No => Fit::TreatmentNotSaid,
-        _ => Fit::No,
-    }
-}
-
-/// Printed bars of the chosen filament or of its line, with a value that stands in its source
-pub(crate) fn is_own_print(fact: &Fact) -> bool {
-    fact.bars == Bars::Printed
-        && matches!(fact.of, Of::TheLine | Of::ThisColor)
-        && fact.confirmed.is_found()
-}
-
-fn endured(fact: &Fact) -> Option<&Endured> {
-    match &fact.measurement.as_ref()?.property {
-        Property::Endured(_, test) => Some(test),
-        _ => None,
-    }
-}
-
-fn way_of_lines_is_known(fact: &Fact) -> bool {
-    fact.pulled.said() != Some(&Pulled::InLayers(Known::NotSaid))
-}
-
-/// Whether bars broke in an hour or less under no more than this. Only a test that was warmer than a room says nothing
-fn broke_within_an_hour(fact: &Fact, stress: Pressure) -> bool {
-    let is_warmer = (fact.measurement.as_ref())
-        .and_then(|m| m.temperature.said())
-        .is_some_and(|heat| *heat > Temperature::ROOM);
-    endured(fact).is_some_and(|test| {
-        test.outcome == Outcome::Broke
-            && test.stress.get() <= stress
-            && test.time.get() <= Time::minutes(60.0)
-            && !is_warmer
-    })
-}
-
-/// Whether both were printed in ways that are known to differ, in what changes how long a print holds
-fn is_other_way(a: &Fact, b: &Fact) -> bool {
-    fn differs<T: PartialEq>(a: &Known<T>, b: &Known<T>) -> bool {
-        a.said().zip(b.said()).is_some_and(|(a, b)| a != b)
-    }
-    a.settings
-        .said()
-        .zip(b.settings.said())
-        .is_some_and(|(a, b)| {
-            differs(&a.speed, &b.speed)
-                || differs(&a.layer, &b.layer)
-                || differs(&a.nozzle, &b.nozzle)
-                || differs(&a.nozzle_heat, &b.nozzle_heat)
-                || differs(&a.raster, &b.raster)
+    /// The same filament with other measurements
+    fn asked_again(&self, all: Vec<Measurement>) -> Option<Profile> {
+        let own = self.profile();
+        let other = Profile::new(own.id(), own.kind().clone(), all).ok()?;
+        Some(match own.takes_water() {
+            Some(why) => other.that_takes_water(why),
+            None => other,
         })
-}
-
-/// Three bars or more, or an average with its weakest bar or with a `±` that leaves something of it. Fewer than three
-/// bars tell nothing about how far others are from them
-fn has_careful_end(fact: &Fact) -> bool {
-    let bars = fact.measurement.as_ref().and_then(|m| m.bars.said());
-    if bars.is_some_and(|bars| *bars < 3) {
-        return false;
-    }
-    let Some(values) = &fact.stress else {
-        return false;
-    };
-    match values {
-        Values::Each(bars) => bars.len() >= 3,
-        Values::Average {
-            weakest: Known::Is(_),
-            ..
-        } if bars.is_some() => true,
-        Values::Average {
-            of,
-            deviation: Known::Is(deviation),
-            ..
-        } => of.get().in_mpa() > 3.0 * deviation.in_mpa(),
-        Values::Average {
-            deviation: Known::NotSaid,
-            ..
-        }
-        | Values::Unnamed(_) => false,
     }
 }
 
 /// For how many products of the catalog a question can be answered
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Outlook {
-    /// By the solver of this version
-    pub today: usize,
-    /// All products by the least that is missing for a solver with all rules, for the line or for at least one color
+    /// All products by the least that is missing, for the line or for at least one color
     pub products: BTreeMap<Lacks, Vec<String>>,
 }
 
 impl Outlook {
-    /// Those that lack exactly this. The ones that lack nothing have an answer by the rules
+    /// Those that lack exactly this. The ones that lack nothing have a limit
     pub fn lacking(&self, lacks: Lacks) -> &[String] {
         self.products.get(&lacks).map_or(&[], Vec::as_slice)
     }
@@ -370,7 +301,6 @@ pub fn outlook() -> Result<BTreeMap<Question, Outlook>, FilamentError> {
             let least = least.unwrap_or(Lacks::TwoTests);
             let same = one.products.entry(least).or_default();
             same.push(product.path.clone());
-            one.today += usize::from(choices.iter().any(|f| f.has_answer_today(question)));
         }
     }
     Ok(all)

@@ -2,16 +2,17 @@
 
 use std::collections::BTreeSet;
 
-use bloodcad_strength::{Date, Known, LineWay, Outcome, Pulled, Temperature, Values};
+use bloodcad_strength::{
+    Date, Known, LineWay, Meaning, Outcome, Pulled, Spread, Temperature, Treated, Values, Water,
+};
 use bloodcad_units::{Force, Length, Positive, Pressure, Time, Typed};
 
 use super::{
-    CatalogBars, Color, Counted, Document, Loading, Made, Meaning, Measured, Reading, Record,
-    Results, Settings, Size, SourceFile, SourceKind, Standards, Tested, Whose,
+    CatalogBars, Color, Counted, Document, Loading, Made, Measured, Reading, Record, Results,
+    Settings, Size, SourceFile, SourceKind, Standards, Tested, Whose,
 };
 use crate::catalog::DataError;
 use crate::fields::{Fields, NOT_SAID, Node};
-use crate::state::{Treated, Water};
 
 pub(super) fn source_file(name: &str, text: &str, whose: &Whose) -> Result<SourceFile, DataError> {
     let node: Node = serde_json::from_str(text).map_err(|e| DataError::at(name, &e))?;
@@ -190,9 +191,10 @@ fn record(
         ),
         ("in the layers", Pulled::InLayers(Known::NotSaid)),
         ("across the layers", Pulled::AcrossLayers),
+        (NOT_SAID, Pulled::NotSaid),
     ];
-    let pulled = f.known("direction", |f, name| f.word(name, &ways))?;
-    if !is_printed && pulled != Known::NotSaid {
+    let pulled = f.word("direction", &ways)?;
+    if !is_printed && pulled != Pulled::NotSaid {
         return Err(f.bad("direction", "only a printed bar has lines and layers"));
     }
     let bars = f.known("bars", |f, name| match f.whole(name)? {
@@ -541,7 +543,6 @@ fn results<Q: Typed + PartialOrd>(
         }
         return Ok(Results {
             values: Values::Each(bars),
-            spread: None,
             printed: format!("{} {unit}", printed.join(", ")),
         });
     }
@@ -552,7 +553,6 @@ fn results<Q: Typed + PartialOrd>(
         f.only(&["kind", "unit", "unnamed"])?;
         return Ok(Results {
             values: Values::Unnamed(positive(f, "unnamed", make)?),
-            spread: None,
             printed: format!("{} {unit}", f.number("unnamed")?),
         });
     }
@@ -571,8 +571,7 @@ fn results<Q: Typed + PartialOrd>(
         }
     })?;
     let mut printed = average.to_string();
-    let mut spread = None;
-    let mut deviation = Known::NotSaid;
+    let mut spread = Known::NotSaid;
     if let Known::Is(number) = plus_minus {
         let meanings = [
             ("standard deviation", Known::Is(Meaning::StandardDeviation)),
@@ -583,14 +582,10 @@ fn results<Q: Typed + PartialOrd>(
         ];
         let means = f.word("means", &meanings)?;
         printed += &format!(" ± {number}");
-        // the error or the confidence of an average is less than the bars differ, so it must not pass for their spread
-        if matches!(
+        spread = Known::Is(Spread {
+            by: make(number),
             means,
-            Known::NotSaid | Known::Is(Meaning::StandardDeviation | Meaning::HalfRange)
-        ) {
-            deviation = Known::Is(make(number));
-        }
-        spread = Some((make(number), means));
+        });
     } else if f.has("means") {
         return Err(f.bad("means", "there is no ± that it could be about"));
     }
@@ -600,10 +595,9 @@ fn results<Q: Typed + PartialOrd>(
     Ok(Results {
         values: Values::Average {
             of,
-            deviation,
+            spread,
             weakest,
         },
-        spread,
         printed: format!("{printed} {unit}"),
     })
 }

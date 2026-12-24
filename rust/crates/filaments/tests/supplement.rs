@@ -8,7 +8,7 @@ use bloodcad_filaments::{
     Catalog, Color, Comparisons, Confirmed, DataError, Index, Made, Measured, Reading, SourceFile,
     SourceKind, Supplement, Tested, Whose,
 };
-use bloodcad_strength::{Date, Known, LineWay, Pulled, Values};
+use bloodcad_strength::{Date, Known, LineWay, Meaning, Pulled, Values};
 
 const INDEX: &str = include_str!("../data/supplement/index.json");
 const FILES: &[(&str, &str)] = &include!("../data/supplement/files.in");
@@ -107,19 +107,17 @@ fn a_whole_record_is_read_as_it_stands() {
     };
     let Values::Average {
         of,
-        deviation: Known::Is(deviation),
+        spread: Known::Is(spread),
         weakest: Known::Is(weakest),
     } = &results.values
     else {
         panic!("{results:?}")
     };
     let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
-    assert!(near(of.get().in_mpa(), 40.5) && near(deviation.in_mpa(), 1.5));
+    assert!(near(of.get().in_mpa(), 40.5) && near(spread.by.in_mpa(), 1.5));
+    assert_eq!(spread.means, Known::Is(Meaning::StandardDeviation));
     assert!(near(weakest.get().in_mpa(), 38.0));
-    assert_eq!(
-        one.pulled,
-        Known::Is(Pulled::InLayers(Known::Is(LineWay::Crossed)))
-    );
+    assert_eq!(one.pulled, Pulled::InLayers(Known::Is(LineWay::Crossed)));
     let Known::Is(Made::Printed(print)) = &one.made else {
         panic!("{:?}", one.made)
     };

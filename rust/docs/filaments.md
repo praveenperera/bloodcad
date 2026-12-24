@@ -73,7 +73,7 @@ cargo run -p bloodcad-filaments-update -- compared ADDRESS --on 2026-12-24 \
 
 A value whose words do not stand in the document as they are, but that somebody saw there, say in a picture, is named
 with `--by-eye "…"`. The report keeps the two kinds apart. Then seal the supplement as below. A value that is not
-confirmed stays in the report with that word, and the solver does not get it.
+confirmed stays in the report with that word. No part holds by it, and a low one still counts against a part.
 
 ## The engineering supplement
 
@@ -176,24 +176,20 @@ together, and what keeps the rest from being evidence. These rules hold:
 - A test of one color is of that color. If a paper does not say the color, it is of no color
 - A variant with something else in it than the line gets the values of the line as those of another product. That it
   wears out a nozzle is nothing else if the line has fibers
-- A value without a direction, or from molded bars, is in the report and never becomes a limit
-- A number that nobody found in its document is in the report, marked, and never becomes a limit
-- A strength without a direction may be the one across the layers. So an answer has to stay below its careful end (the
-  average divided by 1.5, or less with a wide `±`) in every direction, and the same goes for a strength that nobody
-  found in its document. The solver has no place for these yet and does not get them. `Report::dropped` lists them, and
-  the report gives no limit above one
-- Bars that were annealed or treated in another way tell only about a part that is treated in the same way. The report
-  and every fact say so
-- The last lines of the report are for a part that was not treated. Treated bars, bars without a word on it, dry ones of
-  a plastic that takes water, fewer than three bars, and an average without its `±` or its weakest bar give no limit
-  there. If full bars of which the treatment or the number is not enough took less than the careful end of the good
-  ones, there is no limit at all. The `profile` still has them, with their state in words, for whoever prints and treats
-  a part in the same way
+- No part holds by a value without a direction, from molded bars, or that nobody found in its document. Such a strength
+  may still be right and of the weakest direction, so it lowers what a part is known to take, along the layers and
+  across them, and never raises it
+- Bars that were annealed or treated in another way, bars without a word on it, dry ones of a plastic that takes water,
+  fewer than three bars in whatever form, and an average without its `±` or its weakest bar carry no answer for a part
+  that was not treated. If they took less than the good ones, they count against it
+- Only the solver judges. The last lines of the report are what it says about a part that was not treated, with
+  everything that it takes for granted. `Filament::lacks` asks it again as if one more test were there, to tell which
+  one would help
 - A polyamide (nylon, also with fibers) counts as damp unless its user says that it stays dry, and so does any filament
   whose damp bars were weaker. `Filament::takes_water` gives the reason
-- The report says what each `±` is, or that its source does not say it. A standard deviation and half of
-  the range count as the spread of the bars, and so does one that the source says nothing about. A standard error and a
-  confidence are of the average and less than the bars differ, so they count as no word on the spread
+- The report says what each `±` is, or that its source does not say it. A standard deviation and half of the range count
+  as the spread of the bars, and so does one that the source says nothing about. A standard error and a confidence are
+  of the average and less than the bars differ, so they count as no word on the spread
 - Two values that lie further apart than their `±` are both kept and shown, with what the tests differ in. For bars that
   are wet or printed fast, the report shows them next to the ones of the catalog
 - An answer has to hold the `selection`. When a dataset changes, its digest changes, and so an old answer is stale
@@ -224,14 +220,12 @@ Counted on 2026-12-24 with `coverage`, for the catalog of commit `c2834d9b` and 
 | the same, all lines square to the pull | 8 |
 | the same, way of the lines not said | 44 |
 | strength across the layers, printed bars | 41 |
-| strength without a direction, 1 of them on a page that did not open. The solver does not get these yet | 30 |
+| strength without a direction, 1 of them on a page that did not open | 30 |
 | stiffness across the layers, printed bars | 27 |
 | a load that stayed on printed bars, along the layers | 3 |
 | a load that stayed on printed bars, across the layers | 0 |
 
-The strength solver of this version takes no value of a line for one of its colors, and no test whose heat is not said,
-so it has an answer for none of them yet. For a load of a moment on a part that was not treated, this is what the data
-hold for it:
+For a load of a moment on a part that was not treated and stays at 23 °C, this is what the data hold for the solver:
 
 - **12 products** have what it takes in both directions: printed bars, an average with its `±`, a standard that sets the
   heat of the test, and a word on what was done to the bars, which was no treatment. They are the ones of Overture but
@@ -239,24 +233,29 @@ hold for it:
 - **9 products** of Polymaker, all but the nylon and the TPU, have the same, but their sheets do not say whether the
   bars were annealed. One question to the maker would settle it, and `coverage` names them in a row of their own. For
   PolyLite PC the sheet recommends annealing for parts
-- The filling of all these bars was 100 %. No sheet says how the lines ran
+- The filling of all these bars was 100 %. No sheet says how the lines ran, how many bars were pulled or what its `±`
+  is. The solver takes the bars for three or more and the `±` for how far they lie apart, and every answer says so
 - **12 more** have it for a part that is annealed as their bars were: ten of Bambu Lab, and the two nylons whose damp
   bars were tested, Overture Easy Nylon and PolyMide CoPA
 - **8 fall short.** Four nylons of Bambu Lab have no test of damp bars. 3D-Fuel, American Filament and Voxel give one
   number without a spread. The test on PETG PrimaSelect was on a color that the paper does not name clearly
 - The other products have no printed bars that were pulled across the layers, or their sheets do not say the direction
 
-`coverage` also counts for each question what the solver answers today, what it can answer once it has all rules of this
-page, and which single test the others lack. A test here is one of three printed bars or more with everything about them
-told. The part is not treated and stays at 23 °C:
+`coverage` also counts for how many products the solver has a limit that a part may hold by, and which single test the
+others lack. A test here is one of three printed bars or more with everything about them told. The part is not treated
+and stays at 23 °C:
 
-| Question | Today | By the rules | What the others lack |
-| --- | --- | --- | --- |
-| a load of a moment along the layers | 0 | 12 | 9 a word on treatment, 12 bars that were not treated, 2,291 a pull with crossed lines |
-| a load of a moment across the layers | 0 | 12 | 9 a word on treatment, 12 bars that were not treated, 2,291 a pull of bars printed standing up |
-| how far a part bends | 0 | 12 | 9 a word on treatment, 12 bars that were not treated, 2,291 a pull with crossed lines |
-| a load that stays for an hour, along | 0 | 0 | 12 one load that stays, 2,312 a pull and a load that stays |
-| the same across | 0 | 0 | 12 one load that stays, 2,312 a pull and a load that stays |
+| Question | Products | What the others lack |
+| --- | --- | --- |
+| a load of a moment along the layers | 12 | 9 a word on treatment, 12 bars that were not treated, 2,291 a pull with crossed lines |
+| a load of a moment across the layers | 12 | 9 a word on treatment, 12 bars that were not treated, 2,291 a pull of bars printed standing up |
+| how far a part bends | 1 | 9 a word on treatment, 11 bars that were not treated, 2,303 a pull with crossed lines |
+| a load that stays for an hour, along | 0 | 12 one load that stays, 2,312 a pull and a load that stays |
+| the same across | 0 | 12 one load that stays, 2,312 a pull and a load that stays |
+
+No sheet says how the lines of its bars ran. Then only the lower one of the values along and across the layers counts,
+and the sheets of Overture have no stiffness across them. So how far a part bends is known for PPS-CF of Bambu Lab
+alone. One pull of bars with crossed lines settles it for each of the others.
 
 The 12 without untreated bars are the ones from above whose values hold for a part that is treated as their bars were.
 They are never in the same number as the first 12.
@@ -264,9 +263,9 @@ They are never in the same number as the first 12.
 **No product has enough for a load that stays**, not even for an hour. For the first 12 products one test would change
 that: at least three printed bars of the product, not treated, that hold a load at 23 °C for as long as somebody asks.
 For a load along the layers these are flat bars with crossed lines, and for a load across the layers bars printed
-standing up. The 9 of Polymaker need the word on treatment as well, and all others a pull test. A way
-of printing (speed, nozzle, height or angles of the lines) that a source names needs a test of its own, and bars that
-broke within the time under no more stress count against the ones that held.
+standing up. The 9 of Polymaker need the word on treatment as well, and all others a pull test. If bars were tested
+under a load in several ways of printing, each way has to hold it for so long, and bars that broke within the time lower
+what is left. The answer names the ways that were tested.
 
 ### Where the catalog says less than its sources
 
