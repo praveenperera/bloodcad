@@ -385,7 +385,8 @@ impl Motion {
     /// Proves that all parts that move against each other keep `clearance` mm apart over the whole
     /// range, and that no others share a volume
     ///
-    /// Only 0.000001 mm for rounding are left out of the clearance. The facets of round parts lie up
+    /// Only 0.000001 mm for rounding are left out of the clearance. One of 0.0001 mm or less asks
+    /// that no parts touch, as in [`Motion::check`]. The facets of round parts lie up
     /// to 0.01 mm inside of them, so gaps around those are that much off. A gap that is too small
     /// is told to within `accuracy` mm
     pub fn check_clearance(&self, clearance: f64, accuracy: f64) -> Result<(), MotionError> {
@@ -432,18 +433,16 @@ impl Motion {
             }
             let mut near = None;
             if collision.is_none() {
-                let known = closest.as_ref().map_or(f64::INFINITY, |c| c.gap);
-                let least = known.min(limit);
-                near = match pair.overlap()? {
-                    Some(meets) => Some(meets),
-                    None => pair.nearest(accuracy, known, limit.max(2.0 * TOUCH))?,
-                };
-                let Some(n) = near else { continue };
-                if !n.touches() {
-                    if n.gap < least {
+                near = pair.overlap()?;
+                // no gap below that counts, only a contact does, and that has a search of its own
+                if near.is_none() && limit > TOUCH {
+                    let known = closest.as_ref().map_or(f64::INFINITY, |c| c.gap);
+                    near = pair.nearest(accuracy, known, limit)?;
+                    let Some(n) = near else { continue };
+                    if !n.touches() {
                         closest = Some(self.approach([i, j], n));
+                        continue;
                     }
-                    continue;
                 }
             }
             let mut first = pair.first_contact(until)?;

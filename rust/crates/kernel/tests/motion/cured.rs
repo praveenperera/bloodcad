@@ -1,5 +1,4 @@
-//! Movements that are told as free and are not. Each of these is a fault that is still there, and
-//! loses its `ignore` once it is repaired
+//! Movements that were once told as free and are not
 
 use super::super::*;
 use bloodcad_kernel::{
@@ -7,7 +6,6 @@ use bloodcad_kernel::{
 };
 
 #[test]
-#[ignore = "GearDrive::motion ends after one tooth, and a rack goes on"]
 fn a_rack_does_not_go_through_what_lies_in_its_way() {
     let gear = GearSpec {
         flank_thinning: 0.1,
@@ -25,7 +23,7 @@ fn a_rack_does_not_go_through_what_lies_in_its_way() {
     let middle = v3(end.x, end.y + 25.0, 3.0);
     let stop = block(v3(10.0, 10.0, 10.0), BoxPosition::Center(middle)).unwrap();
     let m = drive
-        .motion()
+        .motion(0.0, 360.0)
         .unwrap()
         .with_part("stop", stop, &[])
         .unwrap();
@@ -34,7 +32,6 @@ fn a_rack_does_not_go_through_what_lies_in_its_way() {
 }
 
 #[test]
-#[ignore = "the skin has a hole below the tip of a dent that is a cone"]
 fn a_pin_does_not_go_through_the_tip_of_a_drilled_dent() {
     // the tip of a drill of 118 degrees, at the origin, with 9 mm of material below it
     let (radius, deep) = (11.0, 6.6);
@@ -63,7 +60,6 @@ fn a_pin_does_not_go_through_the_tip_of_a_drilled_dent() {
 }
 
 #[test]
-#[ignore = "the looks at joined parts are all whole turns apart then"]
 fn parts_that_spin_against_each_other_are_never_joined() {
     let bar = |size| block(size, BoxPosition::Center(ORIGIN)).unwrap();
     let across = bar(v3(2.0, 20.0, 2.0))
@@ -82,7 +78,6 @@ fn parts_that_spin_against_each_other_are_never_joined() {
 }
 
 #[test]
-#[ignore = "parts less than 0.0001 mm apart are dropped before their gap is compared with that"]
 fn a_block_meets_the_floor_that_it_slides_on_however_its_height_was_added_up() {
     let floor = block(
         v3(40.0, 40.0, 0.3),
@@ -107,5 +102,68 @@ fn a_block_meets_the_floor_that_it_slides_on_however_its_height_was_added_up() {
             "{height}: {all:?}"
         );
         assert!(m.check_clearance(0.0, 0.001).is_err(), "{height}");
+    }
+}
+
+#[test]
+fn a_clearance_between_one_and_two_ten_thousandths_counts_exactly() {
+    let floor = block(v3(20.0, 20.0, 1.0), BoxPosition::Center(v3(0.0, 0.0, -0.5))).unwrap();
+    let down = PartMove::Slide {
+        along: Direction::Z,
+        ratio: -1.0,
+    };
+    // it comes down by 1 mm to that gap
+    let fall = |gap: f64| {
+        let top = block(
+            v3(5.0, 5.0, 5.0),
+            BoxPosition::Center(v3(0.0, 0.0, 3.5 + gap)),
+        )
+        .unwrap();
+        Motion::new(0.0, 1.0)
+            .and_then(|m| m.with_part("top", top, &[down]))
+            .and_then(|m| m.with_part("floor", floor.clone(), &[]))
+            .unwrap()
+    };
+    for (gap, asked) in [
+        (1.2e-4, 1.6e-4),
+        (1.2e-4, 1.3e-4),
+        (1.01e-4, 1.6e-4),
+        (1.5e-4, 1.6e-4),
+    ] {
+        let m = fall(gap);
+        for accuracy in [1e-4, 1e-3, 0.1] {
+            let told = m.check_clearance(asked, accuracy);
+            let Err(MotionError::TooClose(near)) = &told else {
+                panic!("{asked} at a gap of {gap}: {told:?}");
+            };
+            // it is told to within the accuracy, so any gap on the last bit of the way is right
+            let is_seen = near.gap > gap - 1e-9 && near.gap < asked;
+            assert!(is_seen, "{near:?} at {gap}");
+            assert_eq!(m.check_clearance(gap, accuracy), Ok(()));
+        }
+    }
+}
+
+#[test]
+fn parts_that_slide_along_very_close_to_each_other_are_clear_without_a_search_for_ever() {
+    let floor = block(v3(60.0, 20.0, 1.0), BoxPosition::Center(v3(0.0, 0.0, -0.5))).unwrap();
+    let along = PartMove::Slide {
+        along: Direction::X,
+        ratio: 1.0,
+    };
+    for gap in [1.1e-4, 2e-4, 3e-4] {
+        let top = block(
+            v3(5.0, 5.0, 5.0),
+            BoxPosition::Center(v3(-20.0, 0.0, 2.5 + gap)),
+        )
+        .unwrap();
+        let m = Motion::new(0.0, 40.0)
+            .and_then(|m| m.with_part("top", top, &[along]))
+            .and_then(|m| m.with_part("floor", floor.clone(), &[]))
+            .unwrap();
+        assert_eq!(m.check_clearance(0.0, 0.001), Ok(()), "{gap}");
+        assert_eq!(m.check_clearance(gap, 0.001), Ok(()), "{gap}");
+        let told = m.check_clearance(gap + 1e-5, 0.001);
+        assert!(matches!(told, Err(MotionError::TooClose(_))), "{told:?}");
     }
 }

@@ -20,7 +20,7 @@ pub(super) const TOUCH: f64 = 1e-4;
 /// Two parts are only left out as clear of each other when they are proven farther apart than this.
 /// Without that, a gap of rounding would hide a contact. It is a little less than [`TOUCH`], so
 /// that the search ends for parts that stay just as far apart as that
-const NO_TOUCH: f64 = 0.9 * TOUCH;
+pub(super) const NO_TOUCH: f64 = 0.9 * TOUCH;
 
 /// The first contact is found to within this share of the range
 const INSTANT: f64 = 1e-7;
@@ -103,7 +103,8 @@ pub(super) enum Goal {
     /// `clear`. The rest of the way is proven to be farther apart than that
     FirstContact { until: f64, clear: f64, meet: f64 },
     /// The smallest gap below `below`, to within `accuracy`. The accuracy does not count for that
-    /// limit: when nothing is found, no gap is below it
+    /// limit: when nothing is found, no gap is below it. Neither it nor `best` may be less than
+    /// [`TOUCH`], as contacts alone are for the other goal
     SmallestGap {
         best: f64,
         below: f64,
