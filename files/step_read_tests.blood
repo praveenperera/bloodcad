@@ -164,9 +164,7 @@ test "a shape that is used by a map has the places of its uses" {
 
 test "a body on an unknown surface is named with it, and the others are read" {
     let s = StepSample.new()
-    let knots = s.add("B_SPLINE_SURFACE_WITH_KNOTS('',1,1,((#1,#1),(#1,#1)),.UNSPECIFIED.,.F.,.F.,.F.,(2,2),(2,2),(0.,1.),(0.,1.),.UNSPECIFIED.)")
-    let _ = knots
-    let odd = s.bar("odd", 3.0, 4.0, "B_SPLINE_SURFACE_WITH_KNOTS('',1,1,((#1,#1),(#1,#1)),.UNSPECIFIED.,.F.,.F.,.F.,(2,2),(2,2),(0.,1.),(0.,1.),.UNSPECIFIED.)")
+    let odd = s.bar("odd", 3.0, 4.0, "OFFSET_SURFACE('',#1,1.,.F.)")
     let good = s.bar("good", 1.0, 2.0)
     let c = s.context()
     let _ = s.part("Odd", "#$odd", c)
@@ -174,12 +172,12 @@ test "a body on an unknown surface is named with it, and the others are read" {
     let m = s.read()?
     assert m.bodies.len() == 2
     let b = m.body("Odd")?
-    assert (try b.solid()).err() == .Some(StepMissing.Unread { name: "Odd", fault: .Surface { kind: "spline", faces: 1 } })
+    assert (try b.solid()).err() == .Some(StepMissing.Unread { name: "Odd", fault: .Surface { kind: "offset surface", faces: 1 } })
     let .Some(span) = b.span else { assert false; return }
     assert is_close(span.high.x, 3.0, 1e-9) && span.low.z == 0.0 && span.high.z == 4.0
     assert is_close(m.body("Good")?.solid()?.volume(), 2.0 * std.f64.PI, 0.02)
     // no list of solids without it
-    assert (try m.solids()).err() == .Some(StepMissing.Unread { name: "Odd", fault: .Surface { kind: "spline", faces: 1 } })
+    assert (try m.solids()).err() == .Some(StepMissing.Unread { name: "Odd", fault: .Surface { kind: "offset surface", faces: 1 } })
     assert (try m.body("Bad")).err() == .Some(StepMissing.NoBody { names: ["Odd", "Good"] })
 }
 

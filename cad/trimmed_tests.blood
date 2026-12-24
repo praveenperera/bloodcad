@@ -19,7 +19,7 @@ fn boxed(corners: Vec<V3>, sides: [Vec<u64>], surfaces: [Surface]) -> TrimmedBod
             }
             outline.push(EdgeUse { edge, forward: from == key.0 })
         }
-        if f < surfaces.len() { faces.push(TrimmedFace { surface: surfaces[f], outlines: [outline] }) } else { faces[(f - surfaces.len()) % 2].outlines.push(outline) }
+        if f < surfaces.len() { faces.push(TrimmedFace { surface: .Plain(surfaces[f]), outlines: [outline] }) } else { faces[(f - surfaces.len()) % 2].outlines.push(outline) }
     }
     TrimmedBody { corners: corners.clone(), edges, faces }
 }
@@ -44,9 +44,9 @@ fn trimmed_bar(radius: f64, inner: f64, height: f64) -> TrimmedBody {
         corners: [v3(radius, 0.0, 0.0), v3(radius, 0.0, height)],
         edges: [TrimmedEdge { from: 0, to: 0, curve: circle_at(0.0, radius) }, TrimmedEdge { from: 1, to: 1, curve: circle_at(height, radius) }, TrimmedEdge { from: 0, to: 1, curve: .Line }],
         faces: [
-            TrimmedFace { surface: flat(0.0, 0.0, 0.0, v3(0.0, 0.0, -1.0)), outlines: [[use_of(0, false)]] },
-            TrimmedFace { surface: flat(0.0, 0.0, height, v3(0.0, 0.0, 1.0)), outlines: [[use_of(1, true)]] },
-            TrimmedFace { surface: .Cylinder { axis, radius, hollow: false }, outlines: [[use_of(0, true), use_of(2, true), use_of(1, false), use_of(2, false)]] },
+            TrimmedFace { surface: .Plain(flat(0.0, 0.0, 0.0, v3(0.0, 0.0, -1.0))), outlines: [[use_of(0, false)]] },
+            TrimmedFace { surface: .Plain(flat(0.0, 0.0, height, v3(0.0, 0.0, 1.0))), outlines: [[use_of(1, true)]] },
+            TrimmedFace { surface: .Plain(.Cylinder { axis, radius, hollow: false }), outlines: [[use_of(0, true), use_of(2, true), use_of(1, false), use_of(2, false)]] },
         ],
     }
     if inner == 0.0 { return b }
@@ -55,7 +55,7 @@ fn trimmed_bar(radius: f64, inner: f64, height: f64) -> TrimmedBody {
     b.faces[0].outlines.push([use_of(3, true)])
     b.faces[1].outlines.push([use_of(4, false)])
     // without a seam, as some programs do
-    b.faces.push(TrimmedFace { surface: .Cylinder { axis, radius: inner, hollow: true }, outlines: [[use_of(3, false)], [use_of(4, true)]] })
+    b.faces.push(TrimmedFace { surface: .Plain(.Cylinder { axis, radius: inner, hollow: true }), outlines: [[use_of(3, false)], [use_of(4, true)]] })
     b
 }
 
@@ -83,22 +83,22 @@ test "a tube keeps its two exact cylinders, with a seam and without" {
 
 test "a cone with a tip, a half ball, a whole ball and a whole ring" {
     let axis = Axis { through: v3(0.0, 0.0, 5.0), direction: Direction { v: v3(0.0, 0.0, -1.0) } }
-    let floor = TrimmedFace { surface: flat(0.0, 0.0, 0.0, v3(0.0, 0.0, -1.0)), outlines: [[use_of(0, false)]] }
+    let floor = TrimmedFace { surface: .Plain(flat(0.0, 0.0, 0.0, v3(0.0, 0.0, -1.0))), outlines: [[use_of(0, false)]] }
     let rim = TrimmedEdge { from: 0, to: 0, curve: circle_at(0.0, 5.0) }
-    let cone = TrimmedBody { corners: [v3(5.0, 0.0, 0.0)], edges: [rim.clone()], faces: [floor.clone(), TrimmedFace { surface: .Cone { axis, degrees: 45.0, hollow: false }, outlines: [[use_of(0, true)]] }] }
+    let cone = TrimmedBody { corners: [v3(5.0, 0.0, 0.0)], edges: [rim.clone()], faces: [floor.clone(), TrimmedFace { surface: .Plain(.Cone { axis, degrees: 45.0, hollow: false }), outlines: [[use_of(0, true)]] }] }
     assert near(cone.to_solid(FINE_TRIM)?.volume(), 125.0 * std.f64.PI / 3.0, 0.1)
-    let dome = TrimmedBody { corners: [v3(5.0, 0.0, 0.0)], edges: [rim], faces: [floor, TrimmedFace { surface: .Sphere { center: ORIGIN, radius: 5.0, hollow: false }, outlines: [[use_of(0, true)]] }] }
+    let dome = TrimmedBody { corners: [v3(5.0, 0.0, 0.0)], edges: [rim], faces: [floor, TrimmedFace { surface: .Plain(.Sphere { center: ORIGIN, radius: 5.0, hollow: false }), outlines: [[use_of(0, true)]] }] }
     assert near(dome.to_solid(FINE_TRIM)?.volume(), 250.0 * std.f64.PI / 3.0, 0.2)
-    let ball = TrimmedBody { corners: [], edges: [], faces: [TrimmedFace { surface: .Sphere { center: ORIGIN, radius: 5.0, hollow: false }, outlines: [] }] }
+    let ball = TrimmedBody { corners: [], edges: [], faces: [TrimmedFace { surface: .Plain(.Sphere { center: ORIGIN, radius: 5.0, hollow: false }), outlines: [] }] }
     assert near(ball.to_solid(FINE_TRIM)?.volume(), 500.0 * std.f64.PI / 3.0, 0.4)
-    let ring = TrimmedBody { corners: [], edges: [], faces: [TrimmedFace { surface: .Torus { axis, ring_radius: 6.0, tube_radius: 1.0, hollow: false }, outlines: [] }] }
+    let ring = TrimmedBody { corners: [], edges: [], faces: [TrimmedFace { surface: .Plain(.Torus { axis, ring_radius: 6.0, tube_radius: 1.0, hollow: false }), outlines: [] }] }
     let round = ring.to_solid(FINE_TRIM)?
     assert near(round.volume(), 12.0 * std.f64.PI * std.f64.PI, 0.2) && near(round.area(), 24.0 * std.f64.PI * std.f64.PI, 0.3)
 }
 
 test "an edge that misses a face a little still closes the body, and says by how much" {
     let b = trimmed_bar(11.0, 0.0, 7.0)
-    b.faces[2].surface = .Cylinder { axis: Axis { through: ORIGIN, direction: Z_AXIS }, radius: 11.004, hollow: false }
+    b.faces[2].surface = .Plain(.Cylinder { axis: Axis { through: ORIGIN, direction: Z_AXIS }, radius: 11.004, hollow: false })
     assert near(b.off()?, 0.004, 1e-9)
     assert near(b.to_solid(FINE_TRIM)?.volume(), 7.0 * std.f64.PI * 121.0, 2.0)
 }
@@ -125,10 +125,10 @@ test "every way in which a trimmed body can be wrong is told apart" {
     stray.faces[4].outlines = [[use_of(99, true)]]
     assert (try stray.off()).err() == .Some(TrimmedError.BrokenOutline { face: 4 })
     let odd = trimmed_block()
-    odd.faces[2].surface = .Free
+    odd.faces[2].surface = .Plain(.Free)
     assert (try odd.to_solid()).err() == .Some(TrimmedError.NoPlainSurface { face: 2 })
     let out = trimmed_block()
-    out.faces[0].surface = flat(0.0, 0.0, 0.0, v3(0.0, 0.0, 1.0))
+    out.faces[0].surface = .Plain(flat(0.0, 0.0, 0.0, v3(0.0, 0.0, 1.0)))
     assert (try out.to_solid()).err() == .Some(TrimmedError.BadOutlines { face: 0 })
     let bent = trimmed_block()
     bent.edges[0].curve = .Parabola { tip: ORIGIN, x: v3(0.0, 0.0, 1.0), y: v3(0.0, 0.0, 1.0) }
@@ -209,10 +209,10 @@ fn ring_foot(is_round_above: bool) -> TrimmedBody {
         corners: [v3(4.0, 0.0, 0.0), v3(5.0, 0.0, 1.0), v3(above, 0.0, if is_round_above { 2.0 } else { 4.0 })],
         edges: [TrimmedEdge { from: 0, to: 0, curve: circle_at(0.0, 4.0) }, TrimmedEdge { from: 1, to: 1, curve: circle_at(1.0, 5.0) }, TrimmedEdge { from: 2, to: 2, curve: circle_at(if is_round_above { 2.0 } else { 4.0 }, above) }],
         faces: [
-            TrimmedFace { surface: flat(0.0, 0.0, 0.0, v3(0.0, 0.0, -1.0)), outlines: [[use_of(0, false)]] },
-            TrimmedFace { surface: flat(0.0, 0.0, if is_round_above { 2.0 } else { 4.0 }, v3(0.0, 0.0, 1.0)), outlines: [[use_of(2, true)]] },
-            TrimmedFace { surface: ring, outlines: [[use_of(0, false)], [use_of(1, true)]] },
-            TrimmedFace { surface: if is_round_above { ring } else { .Cylinder { axis, radius: 5.0, hollow: false } }, outlines: if is_round_above { [[use_of(1, false)], [use_of(2, true)]] } else { [[use_of(1, true)], [use_of(2, false)]] } },
+            TrimmedFace { surface: .Plain(flat(0.0, 0.0, 0.0, v3(0.0, 0.0, -1.0))), outlines: [[use_of(0, false)]] },
+            TrimmedFace { surface: .Plain(flat(0.0, 0.0, if is_round_above { 2.0 } else { 4.0 }, v3(0.0, 0.0, 1.0))), outlines: [[use_of(2, true)]] },
+            TrimmedFace { surface: .Plain(ring), outlines: [[use_of(0, false)], [use_of(1, true)]] },
+            TrimmedFace { surface: .Plain(if is_round_above { ring } else { .Cylinder { axis, radius: 5.0, hollow: false } }), outlines: if is_round_above { [[use_of(1, false)], [use_of(2, true)]] } else { [[use_of(1, true)], [use_of(2, false)]] } },
         ],
     }
 }

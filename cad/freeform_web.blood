@@ -65,6 +65,45 @@ fn FreeWeb.settle(mut w: FreeWeb, move steps: Vec<u64>) {
     }
 }
 
+/// How high the third corner of triangle `t` is over its longest step, as a share of that step, and the step
+fn FreeWeb.height(w: FreeWeb, t: u64) -> (f64, u64) {
+    let (long, k): (f64, u64) = (-1.0, 3 * t)
+    for h in (3 * t)..(3 * t + 3) {
+        let far = w.at[w.corners[free_next(h)]].minus(w.at[w.corners[h]]).len()
+        if far > long {
+            long = far
+            k = h
+        }
+    }
+    let (a, b, c) = (w.at[w.corners[k]], w.at[w.corners[free_next(k)]], w.at[w.corners[free_next(free_next(k))]])
+    (if long > 0.0 { b.minus(a).cross(c.minus(a)) / (long * long) } else { 0.0 }, k)
+}
+
+/// Turns the long step of every triangle whose corners lie on one line, as several points on a straight side of the outline do
+///
+/// Its two angles give no answer to `settle`, and a new point on that step would come to lie on the third corner
+fn FreeWeb.open_needles(mut w: FreeWeb) {
+    // every round opens at least one, and rounding may make a new one now and then
+    for _ in 0..w.corners.len() {
+        let turned = false
+        for t in 0..(w.corners.len() / 3) {
+            let (height, h) = w.height(t)
+            if height.abs() > FREE_NEEDLE { continue }
+            let .Some(g) = w.pair[h] else { continue }
+            // of several on one line the last one goes first
+            if w.height(g / 3).0.abs() <= FREE_NEEDLE { continue }
+            let (a, b, c) = (w.at[w.corners[h]], w.at[w.corners[free_next(h)]], w.at[w.corners[free_next(free_next(h))]])
+            if c.distance_to(a).min(c.distance_to(b)) <= FREE_NEEDLE * a.distance_to(b) { continue }
+            let _ = w.flip(h, g)
+            turned = true
+        }
+        if !turned { return }
+    }
+}
+
+/// A triangle that is less high than this share of its longest step is a line
+const FREE_NEEDLE: f64 = 1e-7
+
 /// Adds a point inside of a triangle, or on step `on` of it
 fn FreeWeb.add(mut w: FreeWeb, t: u64, p: V2, on: Option<u64>) {
     let v = w.at.len()

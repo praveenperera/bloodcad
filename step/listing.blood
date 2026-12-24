@@ -193,6 +193,7 @@ fn Shown.lines(s: Shown, i: u64, is_alone: bool, mut lines: Vec<Line>) {
     let rounds = round_features(s.solid)
     rounds.sort_by { a, b => if a.worth > b.worth { std.Ordering.Less } else if a.worth < b.worth { std.Ordering.Greater } else { std.Ordering.Equal } }
     for k in 0..rounds.len() { lines.push(Line { rank: base + 2.0 + 3.0 * k.to_f64(), text: "  ${rounds[k].text}", under: .Some(head) }) }
+    if free_words(s.solid) is .Some(text) { lines.push(Line { rank: base + 39.0, text: "  $text", under: .Some(head) }) }
     let flats = flat_features(s.solid)
     flats.sort_by { a, b => if a.worth > b.worth { std.Ordering.Less } else if a.worth < b.worth { std.Ordering.Greater } else { std.Ordering.Equal } }
     let most: u64 = if is_alone { 40 } else if i == 0 { 4 } else if i < 3 { 2 } else { 0 }
