@@ -267,8 +267,12 @@ fn the_size_of_the_page_sets_the_scale() {
     for bad in [2e6, 1e200, f64::INFINITY] {
         assert_eq!(fixed(bad).unwrap_err(), too_large.into());
     }
-    let path = read_svg_path("M0 0H1V1Z", 1e200);
-    assert_eq!(path.unwrap_err().kind, too_large);
+    let path = |mm| read_svg_path("M0 0H1V1Z", mm).unwrap_err().kind;
+    assert_eq!(path(1e200), too_large);
+    // a size below zero would turn the drawing around
+    for bad in [0.0, -1.0, f64::NAN] {
+        assert_eq!(path(bad), out_of_reach);
+    }
     let speck = page(square, "width=\"1mm\" viewBox=\"0 0 1e-200 1e-200\"");
     assert_eq!(speck.unwrap_err(), on_line(too_large, 3));
 }

@@ -168,6 +168,11 @@ fn a_drawing_file_gives_drawings_open_paths_and_what_it_left_out() {
     // a web icon, whose holes come from the direction of its outlines
     let icon = DrawingFile::svg_path("M0 0h24v24h-24zM8 8v8h8v-8z", mm(0.5)).unwrap();
     assert!((area(icon.outlines()[0].drawing().unwrap()) - 128.0).abs() < 1e-9);
+    // a unit below zero would turn it around
+    fault(
+        DrawingFile::svg_path("M0 0h24v24h-24z", mm(-0.5)),
+        FaultCode::OutOfReach,
+    );
     let bad = fault(
         DrawingFile::svg(b"<svg>\n<rect\n</svg>"),
         FaultCode::BadFile,

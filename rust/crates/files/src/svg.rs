@@ -216,14 +216,8 @@ impl Reader {
         }
         let place = match self.scale {
             SvgScale::Millimeters(mm) => {
-                if mm > 1e6 {
-                    return Err(ImportErrorKind::ScaleTooLarge.into());
-                }
-                if mm.is_nan() || mm <= 0.0 {
-                    return Err(ImportErrorKind::Shape(OutOfReach.into()).into());
-                }
                 self.source = ScaleSource::Caller;
-                Affine2::scale(mm, -mm)
+                caller_scale(mm)?
             }
             SvgScale::FromFile => {
                 if let Some(page) = Page::of(e)? {
@@ -325,12 +319,22 @@ impl Reader {
     }
 }
 
+/// The millimeters in a unit that the caller names. The y axis of SVG points down, so y changes its
+/// sign, and a size below zero would turn the drawing around without a word
+fn caller_scale(mm: f64) -> Result<Affine2, ImportErrorKind> {
+    if mm > 1e6 {
+        Err(ImportErrorKind::ScaleTooLarge)
+    } else if mm.is_nan() || mm <= 0.0 {
+        Err(ImportErrorKind::Shape(OutOfReach.into()))
+    } else {
+        Ok(Affine2::scale(mm, -mm))
+    }
+}
+
 /// Reads the `d` text of one SVG path. `scale` is the size of its unit in mm
-///
-/// The y axis of SVG points down, so y changes its sign
 pub fn read_svg_path(d: &str, scale: f64) -> Result<Vec<Chain>, ImportError> {
     check_length(d.as_bytes())?;
-    let mut pen = Pen::new(Affine2::scale(scale, -scale), 0);
+    let mut pen = Pen::new(caller_scale(scale)?, 0);
     pen.path(d)?;
     let (chains, _) = pen.into_chains();
     if chains.is_empty() {
