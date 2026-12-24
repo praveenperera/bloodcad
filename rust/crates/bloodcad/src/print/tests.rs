@@ -12,7 +12,6 @@ mod overlap;
 mod parts;
 mod reference;
 mod replays;
-mod room;
 mod save;
 mod steps;
 mod there;
