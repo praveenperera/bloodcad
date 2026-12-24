@@ -163,7 +163,7 @@ export function rubbingOf(body: Body, at: Move, still: Still, first: (part: numb
 /** How much a shake lifts a thing, in mm. A rim lower than this holds nothing */
 const HOP = 0.4;
 /** A body slides or tips only if it sinks by at least this share of its way, as plastic is not free of friction */
-const FRICTION = 0.15;
+export const FRICTION = 0.15;
 /** To tip over takes almost nothing, as nothing has to slide */
 const ROLLING = 0.03;
 

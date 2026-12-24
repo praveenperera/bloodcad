@@ -8,12 +8,14 @@ const CELL = 0.4;
 export const BRIDGE = 25;
 /** The widest hole on its side that prints with a round top */
 const ARCH = 12;
-/** How far an underside may step out for each mm that it rises. That is 50° from upright, and a little for the columns */
+/** How far an underside may step out for each mm that it rises. That is 50° from upright */
 const LEAN = Math.tan((50 * Math.PI) / 180);
 /** Beside a bridge, plastic holds on to it this far. So there may be a hole in the bridge */
 const BESIDE = 1.7;
-/** This much of a wall is judged at a time, in mm of height */
-const RISE = 1;
+/** A layer may stick out by one line more than that, since its outer line sticks to the one beside it */
+const LINE = 0.4;
+/** This much of a wall is judged at a time, in mm of height, and layer by layer */
+const RISE = 1, LAYER = 0.2;
 /** The first layers rest on the bed even where an edge is rounded */
 const FOOT = 0.45;
 
@@ -43,11 +45,17 @@ export function airUnder(tree: Tree): Air {
     for (let k = 0; k < c.length; k += 2) if (c[k] <= from && c[k + 1] >= to) return true;
     return false;
   };
-  /** Whether something reaches from well below a height up to it, no further away than a lean wall would have it */
-  const held = (i: number, j: number, z: number): boolean => {
-    const rise = Math.min(RISE, z), reach = (LEAN * rise + 0.5 * CELL) / CELL, most = Math.floor(reach);
-    for (let a = -most; a <= most; a++) for (let b = -most; b <= most; b++) if (a * a + b * b <= reach * reach && solid(i + a, j + b, z - rise + 0.02, z + 0.02)) return true;
+  /** Whether there is material at a height within `reach` mm of a column. The columns are too coarse to say no, so then it looks closer */
+  const near = (i: number, j: number, reach: number, z: number): boolean => {
+    const most = Math.floor(reach / CELL);
+    for (let a = -most; a <= most; a++) for (let b = -most; b <= most; b++) if (Math.hypot(a, b) * CELL <= reach && solid(i + a, j + b, z, z)) return true;
+    for (let r = reach; r > 0; r -= 0.2) for (let k = 0; k < 16; k++) if (tree.depth([x(i) + r * Math.cos((k * Math.PI) / 8), y(j) + r * Math.sin((k * Math.PI) / 8), z + floor]) > 0) return true;
     return false;
+  };
+  /** Whether each layer below an underside reaches far enough to hold the next one, down to the bed or for 1 mm */
+  const held = (i: number, j: number, z: number): boolean => {
+    for (let down = LAYER; down < RISE + LAYER / 2 && down < z + LAYER; down += LAYER) if (!near(i, j, LEAN * Math.min(down, z) + LINE, Math.max(0.02, z - down))) return false;
+    return true;
   };
   const bridged = (i: number, j: number, z: number): boolean => {
     /** How many mm it takes to a place that is held, through material or over anything */

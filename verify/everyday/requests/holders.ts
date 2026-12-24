@@ -7,8 +7,7 @@ import { headphones, phone, tape, usbC, wall, woodScrew } from "../things.ts";
 
 /** A desk top is off by a few tenths of a mm from what its owner says */
 const desk = (thick: number) => ({
-  // a clamp of plastic springs open by half a millimeter and grips
-  name: "desk", fixed: true as const, squeeze: 0.5, least: block([-400, -400, -thick + 0.3], [0, 400, 0]), most: block([-400, -400, -thick - 0.2], [0, 400, 0]),
+  name: "desk", fixed: true as const, springs: true as const, least: block([-400, -400, -thick + 0.3], [0, 400, 0]), most: block([-400, -400, -thick - 0.2], [0, 400, 0]),
   pose: "the desk top. Its upper side is at z = 0, its front edge is at x = 0, and from there it goes toward -x and far along y both ways",
 });
 
@@ -16,7 +15,8 @@ const hanging = {
   name: "headphones", ...headphones, near: 3,
   pose: "the headphones, hanging. The headband goes along y in an arch, with the middle of its underside at the origin and both ear cups below. It is wide along x",
 };
-/** A cable of 3.5 to 5 mm. It is soft, and the lips of a clip give way too, so it leaves through a slot of 2.4 mm */
+/** A cable of 3.5 to 5 mm. It is soft, and the lips of a clip give way too, so it leaves through a slot of 2.4 mm. That is more
+ * than half of the smallest and almost half of the largest, and the cable does most of it, so the shape of the lips does not count here */
 const cable = { least: turned(rod(3.5, 200, -100), [1, 0, 0], 90), most: turned(rod(5, 200, -100), [1, 0, 0], 90), leaves: turned(rod(2.4, 200, -100), [1, 0, 0], 90), squeeze: 0.3, grams: 10 };
 const screws = { name: "screw", count: 2, ...woodScrew, into: { name: "wall", least: 20 } };
 const OFF_THE_WALL: Vec[] = [[0, 0, -1], [0, -1, 0], [1, 0, 0], [-1, 0, 0]];
@@ -35,7 +35,7 @@ export const holders: Request[] = [{
   things: [desk(25), hanging],
   pieces: [{ name: "hook", what: "the piece that goes on the desk" }],
   rules: [
-    { id: "goes on the desk", kind: "opens", piece: "hook", snap: 1, why: "a clamp may be up to 1 mm narrower than the desk and spring open" },
+    { id: "goes on the desk", kind: "opens", piece: "hook", why: "a clamp may be narrower than the desk if its jaws spring open, and a hand has to get it on" },
     { id: "stays on the desk", kind: "mounted", on: ["desk"], ways: [[0, 0, -1], ...tilted(5, 4)], most: 4, why: "with the headphones on it, the hook leans by its play and then stays" },
     { id: "keeps the headphones", kind: "held", what: "headphones", ways: [[0, 0, -1], ...tilted(12, 8)], most: 35, why: "a bump is like a tilt of 12°. A narrow band may slide along a wide hook until a rim stops it" },
     { id: "is strong enough", kind: "carries", thing: "headphones", newtons: 10, on: ["desk"], why: "headphones weigh up to 0.5 kg, and somebody pulls at them" },
@@ -47,7 +47,7 @@ export const holders: Request[] = [{
   things: [desk(38), { ...hanging, count: 2 }],
   pieces: [{ name: "hook", what: "the piece that goes on the desk" }],
   rules: [
-    { id: "goes on the desk", kind: "opens", piece: "hook", snap: 1, why: "as before" },
+    { id: "goes on the desk", kind: "opens", piece: "hook", why: "as before" },
     { id: "stays on the desk", kind: "mounted", on: ["desk"], ways: [[0, 0, -1], ...tilted(5, 4)], most: 5, why: "as before, with twice the weight" },
     { id: "keeps the headphones", kind: "held", what: "headphones", ways: [[0, 0, -1], ...tilted(12, 8)], most: 80, why: "a narrow band may slide along the hook until a rim or the other band stops it" },
     { id: "is strong enough", kind: "carries", thing: "headphones", newtons: 20, on: ["desk"], why: "two pairs, and somebody pulls at them" },
