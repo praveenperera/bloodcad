@@ -4,7 +4,7 @@
 //! way and proves for each that the two stay apart, or cuts it in half
 
 mod contact;
-mod touch;
+pub(crate) mod touch;
 
 use std::fmt;
 

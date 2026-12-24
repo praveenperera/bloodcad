@@ -150,7 +150,10 @@ pub use joint::JointError;
 pub use mass::{Inertia, LinearProps, MainBox, SurfaceProps, VolumeProps};
 pub use mates::{MateError, MateFailure, MateGeometry, MatePair, MateRule, MateSolution, Mates};
 pub use mesh::Mesh;
-pub use motion::{PartMove, placement_at};
+pub use motion::{
+    Approach, Motion, MotionError, MotionReport, PartMove, PartPath, PartRest, Play, PlayStop,
+    placement_at, play_of, screw_moves,
+};
 pub use nearest::closest_on_triangle;
 pub use paint::{Color, PaintError, Painted};
 pub use path::{
