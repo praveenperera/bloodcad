@@ -207,10 +207,12 @@ number of the report agree bit for bit.
 | split | 197 | 11 | 71, with other triangles for the same shape |
 | holed | 155 | 155 | 0 |
 | flapped | 1 | 1 | 0 |
-| walled | 30 | 30 | 8, with a larger volume left open |
+| walled | 30 | 67 | 8, with a larger volume left open |
 | sawn | 22 | 7 | 1 |
 
-Out of seeds 1 to 1,500 for each. All results that differ are right in Rust.
+Out of seeds 1 to 1,500 for each. All results that differ are right in Rust, or within the
+volume they leave open. The 37 walled parts that only Rust refuses are right in Blood within what it leaves open: where a wall may be half of a
+cavity, nothing tells the two apart, and other parts of the kind came out wrong in silence
 
 ### Known limits
 
