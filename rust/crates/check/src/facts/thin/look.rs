@@ -573,7 +573,7 @@ fn square_to_both([a, b]: [Point; 2], [c, d]: [Point; 2], beside: f64) -> Option
 /// what it ends at. The thinnest one comes last
 ///
 /// `least` is how far inside of the piece that place has to be for rounding to change nothing
-fn thin_places(piece: &Piece, slope: &Slope, least: f64) -> Vec<(f64, Flat, Rim)> {
+pub(super) fn thin_places(piece: &Piece, slope: &Slope, least: f64) -> Vec<(f64, Flat, Rim)> {
     let [x, y] = slope.down;
     let steep = long(slope.down);
     let middle = piece.middle();
@@ -597,6 +597,17 @@ fn thin_places(piece: &Piece, slope: &Slope, least: f64) -> Vec<(f64, Flat, Rim)
     }
     let on = [-x / steep, -y / steep];
     let wide = piece.width();
+    // how straight a way on goes out through a side. The one that it goes through most counts also where a piece is so sharp
+    // that it runs along all of them
+    let through = |a: Flat, b: Flat| {
+        let side = [b[0] - a[0], b[1] - a[1]];
+        (side[1] * on[0] - side[0] * on[1]) / long(side).max(f64::MIN_POSITIVE)
+    };
+    let most = piece
+        .sides()
+        .map(|(a, b, _)| through(a, b))
+        .fold(0.0, f64::max);
+    let least_through = ASIDE.min(0.5 * most);
     let mut out: Vec<(f64, Flat, Rim)> = piece
         .sides()
         .filter_map(|(a, b, rim)| {
@@ -607,8 +618,8 @@ fn thin_places(piece: &Piece, slope: &Slope, least: f64) -> Vec<(f64, Flat, Rim)
             }
             // out of the piece, whose corners go around to the left
             let out = [side[1] / size, -side[0] / size];
-            let through = out[0] * on[0] + out[1] * on[1];
-            if through <= ASIDE {
+            let through = through(a, b);
+            if through <= least_through {
                 return None;
             }
             let (low, high) = if slope.at(a) <= slope.at(b) {
@@ -634,7 +645,9 @@ fn thin_places(piece: &Piece, slope: &Slope, least: f64) -> Vec<(f64, Flat, Rim)
             let inside = (ASIDE / 2.0 * size * through)
                 .min(ASIDE * wide)
                 .min((AT_ONCE / 2.0 * slope.at(low)).max(least));
-            let near = [near[0] - inside * out[0], near[1] - inside * out[1]];
+            // straight in from the side can be out of the piece again at a sharp corner, and toward its middle never is
+            let deep = (near[0] - middle[0]) * out[0] + (near[1] - middle[1]) * out[1];
+            let near = mixed(near, middle, (inside / deep.max(inside)).min(1.0));
             Some((slope.at(low), near, rim))
         })
         .collect();

@@ -1,8 +1,10 @@
 //! What a search says when it cannot look at everything, and walks along surfaces of very low triangles
 
+use super::look::thin_places;
+use super::plate::{Rim, Slope};
 use super::*;
 use crate::overlap::Owner;
-use crate::test_support::{brick, cavity, globe, mesh};
+use crate::test_support::{Dice, brick, cavity, globe, mesh};
 
 fn solid(triangles: &[[Point; 3]]) -> Solid {
     Solid::new(mesh(triangles), Owner::Nobody)
@@ -147,4 +149,40 @@ fn a_walk_around_low_triangles_ends_where_it_began() {
     let mut out = Vec::new();
     surface.along_faces(&plane, wide, at, &mut out, &Work::new(&steps, 1 << 20));
     assert_eq!(out.len(), rim.len(), "{out:?}");
+}
+
+/// A place beside a corner that is out of the piece would be asked again and again
+#[test]
+fn thin_places_are_inside_of_their_piece() {
+    let mut dice = Dice(11);
+    let mut sharp = 0;
+    for _ in 0..20_000 {
+        // triangles with a corner of 0.05 to 60 degrees
+        let (long, wide) = (
+            dice.between(0.1, 20.0),
+            10.0_f64.powf(dice.between(-3.0, 0.0)),
+        );
+        let corner = |x: f64, y: f64| Point::new(x, y, 0.0);
+        let other = dice.between(0.2, 1.0) * long;
+        let t = Triangle::new(
+            [
+                corner(0.0, 0.0),
+                corner(long, 0.0),
+                corner(other, other * wide),
+            ],
+            [0, 1, 2],
+        );
+        sharp += usize::from(wide < 0.1);
+        let plate = Plate::new(&t).unwrap();
+        let [x, y] = [0, 1].map(|_| dice.between(-0.8, 0.8));
+        let below = Point::new(0.0, 0.0, -30.0);
+        let slope = Slope::new(&plate, below, -Point::new(x, y, 1.0).unit());
+        let all = thin_places(&plate.whole(), &slope, 1e-6);
+        assert!(!all.is_empty());
+        for (_, at, _) in all {
+            let room = plate.borders().map(|h| h.of(at));
+            assert!(room.iter().all(|&r| r > 0.0), "{t:?} {x} {y} {room:?}");
+        }
+    }
+    assert!(sharp > 1000);
 }
