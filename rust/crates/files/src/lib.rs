@@ -4,8 +4,10 @@
 //! it, says the line or the entry of a fault, and never guesses what is missing. All lengths are in
 //! millimeters after reading
 
+mod colored;
 mod dxf;
 mod error;
+mod glb;
 mod mesh;
 mod obj;
 mod outline;
@@ -17,8 +19,10 @@ mod text;
 mod unit;
 mod xml;
 
+pub use colored::ColoredMesh;
 pub use dxf::{Dxf, DxfOptions, DxfOutline, read_dxf};
-pub use error::{FilePlace, ImportError, ImportErrorKind};
+pub use error::{FilePlace, GlbList, ImportError, ImportErrorKind};
+pub use glb::{Glb, GlbPart, read_glb};
 pub use mesh::{MOST_TRIANGLES, MeshPart, mesh_of};
 pub use obj::{read_obj, write_obj};
 pub use outline::{MOST_CURVES, drawing_of};

@@ -2,6 +2,7 @@
 
 mod files {
     mod dxf;
+    mod glb;
     mod obj;
     mod stl;
     mod support;

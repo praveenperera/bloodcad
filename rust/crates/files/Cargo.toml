@@ -10,6 +10,8 @@ publish.workspace = true
 [dependencies]
 bloodcad-kernel = { workspace = true }
 quick-xml = "0.42"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 thiserror = "2"
 
 [lints]

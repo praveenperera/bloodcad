@@ -12,6 +12,35 @@ pub enum FilePlace {
     Line(usize),
     /// A triangle of a binary file, counted from 0
     Triangle(usize),
+    /// An entry of a GLB file, by its list and its place in it, counted from 0
+    Entry(GlbList, usize),
+}
+
+/// The lists of a GLB file
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(missing_docs, reason = "the names are those of the format")]
+pub enum GlbList {
+    Buffer,
+    View,
+    Accessor,
+    Material,
+    Mesh,
+    Node,
+    Scene,
+}
+
+impl fmt::Display for GlbList {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Buffer => "buffers",
+            Self::View => "bufferViews",
+            Self::Accessor => "accessors",
+            Self::Material => "materials",
+            Self::Mesh => "meshes",
+            Self::Node => "nodes",
+            Self::Scene => "scenes",
+        })
+    }
 }
 
 impl fmt::Display for FilePlace {
@@ -19,6 +48,7 @@ impl fmt::Display for FilePlace {
         match self {
             Self::Line(n) => write!(f, "line {n}"),
             Self::Triangle(n) => write!(f, "triangle {n}"),
+            Self::Entry(list, n) => write!(f, "{list}[{n}]"),
         }
     }
 }
@@ -95,6 +125,18 @@ pub enum ImportErrorKind {
     /// Geometry that would be lost, as the reader does not know it
     #[error("the reader does not know this geometry, and it would be lost")]
     Unsupported,
+    /// Data that is in another file
+    #[error("the data is in another file")]
+    OtherFile,
+    /// An entry of a GLB file whose numbers do not fit each other or the rest of the file
+    #[error("the numbers of this entry do not fit each other or the rest of the file")]
+    BadEntry,
+    /// Triangles that are only there in a packed form, such as Draco or meshopt
+    #[error("the triangles are packed, and the reader cannot unpack them")]
+    Compressed,
+    /// A shape that a skeleton or a blend changes, so its triangles are not what the file shows
+    #[error("a skeleton or a blend changes this shape, and only its rest pose is stored")]
+    Posed,
     /// Outlines that cross or touch each other
     #[error("two outlines cross or touch each other")]
     OutlinesMeet,
