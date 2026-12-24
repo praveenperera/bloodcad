@@ -193,6 +193,13 @@ impl Region {
         Ok(Self { loops })
     }
 
+    /// Outlines that nobody has compared with each other yet
+    ///
+    /// Its triangles only say something once their areas add up to that of the outlines
+    pub(crate) fn unchecked(loops: Vec<Vec<V2>>) -> Self {
+        Self { loops }
+    }
+
     pub(crate) fn loops(&self) -> &[Vec<V2>] {
         &self.loops
     }

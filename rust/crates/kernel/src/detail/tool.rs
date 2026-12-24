@@ -49,13 +49,13 @@ pub(super) struct Facing {
 
 /// The largest triangle so far, for the place of a fault
 #[derive(Default)]
-struct Largest {
+pub(super) struct Largest {
     size: f64,
-    middle: Option<V3>,
+    pub(super) middle: Option<V3>,
 }
 
 impl Largest {
-    fn look(&mut self, size: f64, corners: [V3; 3]) {
+    pub(super) fn look(&mut self, size: f64, corners: [V3; 3]) {
         if size > self.size {
             self.size = size;
             self.middle = Some(triangle_middle(corners));

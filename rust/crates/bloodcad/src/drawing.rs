@@ -12,6 +12,7 @@ use crate::fault::{InStep, Result};
 use crate::place::{Axis, Plane};
 use crate::point::Point2;
 use crate::solid::Solid;
+use crate::wire::Wire;
 
 /// One closed outline that does not cross or touch itself
 #[derive(Clone, Debug, PartialEq)]
@@ -72,6 +73,11 @@ impl Loop {
     /// The smallest box around it
     pub fn bounds(&self) -> Bounds2 {
         Bounds2(self.0.bounds())
+    }
+
+    /// Lays it on a plane in space, as an outline of a loft or the loop of a patch
+    pub fn on(&self, plane: Plane) -> Wire {
+        Wire(self.0.loops()[0].on(plane.0))
     }
 
     /// The area inside as a drawing

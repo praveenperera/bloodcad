@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use bloodcad_kernel::{self as kernel, Tolerance};
+use bloodcad_kernel::{self as kernel, Groove, Tolerance};
 use bloodcad_units::{Angle, Length};
 
 use super::Skin;
@@ -127,6 +127,7 @@ pub struct Gripped {
     /// How far the steepest flank leans out over the layers below it when the part stands upright,
     /// with the up direction of the skin upwards
     pub overhang: Angle,
+    pub(super) groove: Groove,
 }
 
 /// Grips
@@ -142,6 +143,7 @@ impl Solid {
             self.0.gripped(&on.0, grip.options(mm), Tolerance::STANDARD)
         })?;
         Ok(Gripped {
+            groove: made.narrowest(),
             solid: Self(Arc::new(made.solid)),
             grooves: made.grooves,
             pitch: Length::mm(made.pitch),

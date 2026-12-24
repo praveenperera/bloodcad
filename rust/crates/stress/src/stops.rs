@@ -10,14 +10,18 @@ use std::time::{Duration, Instant};
 
 use bloodcad_kernel::trig::sin_cos;
 use bloodcad_kernel::{
-    Affine, Affine2, Budget, CornerCut, CornerJoin, Direction, Drawing, FillRule, Font,
-    GripOptions, HeightMap, Loop, OverhangAngle, Plane, PlaneName, Profile, RectanglePosition,
-    RoundOptions, Section, ShapeError, Skin, Solid, Taper, TextOptions, TextureOptions,
-    TextureSpan, Tolerance, V2, cylinder, extrude, loft, revolve, v2, v3,
+    Affine, Affine2, BarRadius, Budget, CornerCut, CornerJoin, Direction, Drawing, FillRule, Font,
+    FrameOptions, FreePatch, GripOptions, HeightMap, Loop, OverhangAngle, PatchOptions, Plane,
+    PlaneName, Profile, RectanglePosition, RoundOptions, Section, ShapeError, Skin, Solid, Taper,
+    TextOptions, TextureOptions, TextureSpan, Tolerance, V2, V3, WallSide, Wire, cylinder, extrude,
+    frame, loft, revolve, v2, v3,
 };
-use eyre::{Result, WrapErr};
+use eyre::{Result, WrapErr, bail};
 
 use crate::cuts::{large_ball, large_lattice};
+use crate::dice::Dice;
+use crate::free::{Free, Plan};
+use crate::trimmed::Trimmed;
 
 type Work = Box<dyn Fn() -> Result<()> + Sync>;
 
@@ -505,6 +509,99 @@ pub const TASKS: &[Task] = &[
             let (s, on) = post()?;
             Ok(Box::new(move || {
                 s.gripped(&on, GripOptions::new(180.0), Tolerance::STANDARD)?;
+                Ok(())
+            }))
+        },
+    },
+    Task {
+        name: "stretch a plate of pins",
+        start: || {
+            let s = squares(5000)?.on(Plane::named(PlaneName::Xy, 0.0)?);
+            let s = s.extrude(5.0, Tolerance::STANDARD)?;
+            let at = Plane::named(PlaneName::Xy, 2.0)?;
+            Ok(Box::new(move || {
+                s.stretched(at, 5.0)?;
+                Ok(())
+            }))
+        },
+    },
+    Task {
+        name: "thicken a free surface",
+        start: || {
+            let plan = Free::Sheet.plan(&mut Dice::new(1))?;
+            let Plan::Grid(plan) = plan else {
+                bail!("a sheet is a grid");
+            };
+            let fine = Tolerance::new(0.002, 20.0)?;
+            Ok(Box::new(move || {
+                plan.surface()?.with_thickness(0.03, WallSide::Back, fine)?;
+                Ok(())
+            }))
+        },
+    },
+    Task {
+        name: "loft along guides",
+        start: || {
+            let plan = Free::Loft.plan(&mut Dice::new(1))?;
+            let Plan::Loft(plan) = plan else {
+                bail!("a loft has outlines");
+            };
+            let fine = Tolerance::new(0.002, 20.0)?;
+            Ok(Box::new(move || {
+                plan.surface()?.filled(fine)?;
+                Ok(())
+            }))
+        },
+    },
+    Task {
+        name: "build a body of trimmed faces",
+        start: || {
+            let body = Trimmed::Bumpy.body(3)?;
+            let fine = Tolerance::new(0.00005, 1.0)?;
+            Ok(Box::new(move || {
+                body.to_solid(fine)?;
+                Ok(())
+            }))
+        },
+    },
+    Task {
+        name: "lay a patch over a loop",
+        start: || {
+            let rim: Vec<V3> = around(24, 50.0).map(|p| v3(p.x, p.y, 0.0)).collect();
+            let inside = around(200, 0.9).enumerate().map(|(i, p)| {
+                let p = p * (5.0 + (i * 7 % 40) as f64);
+                v3(p.x, p.y, 10.0 - (p.x * p.x + p.y * p.y) / 250.0)
+            });
+            let options = PatchOptions {
+                points: inside.collect(),
+                ..PatchOptions::default()
+            };
+            let fine = Tolerance::new(0.0005, 5.0)?;
+            let rim = Wire::ring_through(&rim)?;
+            Ok(Box::new(move || {
+                FreePatch::across(&rim, &options)?.with_thickness(1.0, WallSide::Back, fine)?;
+                Ok(())
+            }))
+        },
+    },
+    Task {
+        name: "join a frame",
+        start: || {
+            let at = |i: usize| v3((i % 10) as f64, (i / 10 % 10) as f64, (i / 100) as f64) * 10.0;
+            let points: Vec<V3> = (0..500).map(at).collect();
+            let is_bar =
+                |&(i, k): &(usize, usize)| (points[i].distance_to(points[k]) - 10.0).abs() < 1.0;
+            let bars: Vec<(usize, usize)> = (0..500)
+                .flat_map(|i| (i + 1..500).map(move |k| (i, k)))
+                .filter(is_bar)
+                .collect();
+            Ok(Box::new(move || {
+                frame(
+                    &points,
+                    &bars,
+                    BarRadius::Even(1.0),
+                    &FrameOptions::default(),
+                )?;
                 Ok(())
             }))
         },
