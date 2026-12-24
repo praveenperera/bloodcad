@@ -23,9 +23,10 @@ use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 
 use self::asked::{Asked, Measure, Move, Movement, Pair, PartFact, Question, Subject};
-use self::found::{Finding, Found};
+use self::found::{Finding, Found, Verdict};
 use self::shape::SPECK;
 use self::skins::Skins;
+use self::steps::Pace;
 use crate::point::Point;
 use crate::text::{brief, spot};
 pub use kinds::kinds;
@@ -45,20 +46,30 @@ pub struct Judged {
     pub count: usize,
     /// Those that do not hold, each with its line in the list, its part and its words
     pub missed: Vec<String>,
+    /// Those that nobody knows, in the same words. Nothing says that they are wrong, and they are not proven either
+    pub untold: Vec<String>,
 }
 
 impl Judged {
-    /// Whether every fact holds
+    /// Whether every fact holds and is proven
     pub fn holds(&self) -> bool {
-        self.missed.is_empty()
+        self.missed.is_empty() && self.untold.is_empty()
     }
 
-    fn add(&mut self, holds: bool, about: &str, told: &str, notes: &[String]) {
+    fn add(&mut self, verdict: Verdict, about: &str, told: &str, notes: &[String]) {
         self.count += 1;
-        if !holds {
-            self.missed.push(about.trim_start().to_owned());
-        }
-        let ok = if holds { "ok  " } else { "FAIL" };
+        let about_it = || about.trim_start().to_owned();
+        let ok = match verdict {
+            Verdict::Holds => "ok  ",
+            Verdict::Fails => {
+                self.missed.push(about_it());
+                "FAIL"
+            }
+            Verdict::Untold => {
+                self.untold.push(about_it());
+                "????"
+            }
+        };
         let _ = write!(self.told, "{ok} {about}\n          {told}\n");
         for n in notes {
             let _ = writeln!(self.told, "          {n}");
@@ -98,6 +109,7 @@ impl Model {
             told: String::new(),
             count: 0,
             missed: Vec::new(),
+            untold: Vec::new(),
         };
         // a surface that is not whole makes all else doubtful, so it comes first
         for p in &self.parts {
@@ -109,9 +121,13 @@ impl Model {
                 .about()
                 .filter(|_| !is_alone)
                 .map_or_else(String::new, |s| format!("{}: ", s.name()));
-            let notes = if f.holds { &[][..] } else { &f.notes };
+            let notes = if f.verdict == Verdict::Holds {
+                &[][..]
+            } else {
+                &f.notes
+            };
             out.add(
-                f.holds,
+                f.verdict,
                 &format!("{:>4} {about}{}", a.line, a.text),
                 &f.said,
                 notes,
@@ -130,8 +146,13 @@ impl Model {
         let _ = if out.holds() {
             writeln!(out.told, "all {} facts hold", out.count)
         } else {
-            let wrong = out.missed.len();
-            writeln!(out.told, "{wrong} of {} facts do not hold", out.count)
+            let (wrong, unknown) = (out.missed.len(), out.untold.len());
+            let more = if unknown > 0 {
+                format!(", and {unknown} could not be told")
+            } else {
+                String::new()
+            };
+            writeln!(out.told, "{wrong} of {} facts do not hold{more}", out.count)
         };
         Ok(out)
     }
@@ -156,7 +177,7 @@ impl Model {
             let _ = writeln!(out.told, "ok        {part}: closed and clean{more}");
         } else {
             out.add(
-                false,
+                Verdict::Fails,
                 &format!("     {part}: closed and clean"),
                 &troubles.join(", "),
                 &[],
@@ -210,12 +231,12 @@ impl Model {
         match m {
             Measure::Part { about, fact } => self.answer_part(about, fact),
             Measure::Gap { pair, room, when } => self.gap(pair, *room, when),
-            Measure::Free { movement, least } => {
-                at_each(&movement.ways, |w| self.free(w, *least, movement))
-            }
-            Measure::Stopped { movement, after } => {
-                at_each(&movement.ways, |w| self.stopped(w, *after, movement))
-            }
+            Measure::Free { movement, least } => at_each(&movement.ways, |w| {
+                self.free(w, *least, movement, Pace::START)
+            }),
+            Measure::Stopped { movement, after } => at_each(&movement.ways, |w| {
+                self.stopped(w, *after, movement, Pace::START)
+            }),
         }
     }
 

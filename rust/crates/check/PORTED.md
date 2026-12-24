@@ -73,13 +73,23 @@ an end:
   and finds a body within another one only in `parts`. The question is the one that is asked of two meshes, whether a ball of
   0.0004 mm fits into both, or a larger one far from the origin, where rounding is coarser. Bodies that touch pass. A
   hollow that comes out of its body by less than a crossing of triangles shows is not found
-- `free` and `stopped` find thin parts and fine meshes that the reference lets through each other. There a box of 0.5 mm that
-  slides 300 mm goes through a wall of 0.5 mm: `free` holds, and `stopped` says that nothing stops it. Between two looks the
-  reference lets two faces come 0.005 mm into each other along any direction, so a face that went through another one is
-  clear of it again on the far side, and triangles lower than that never meet. Here two triangles are clear only with room
-  between them, or while one lies on the outer side of the other. Where parts scrape along each other, the first contact can
-  be told at another place, by less than the 0.1 mm of movement that both judges leave between two looks. A slide along a
-  face in full contact can take twice as long
+- `free` and `stopped` prove what they say about the whole way. The reference looks at 40 to 240 places and lets thin parts
+  and fine meshes through each other between them: a box of 0.5 mm that slides 300 mm goes through a wall of 0.5 mm, `free`
+  holds, and `stopped` says that nothing stops it. Between two looks it lets two faces come 0.005 mm into each other along any
+  direction, so a face that went through another one is clear of it again on the far side, and triangles lower than that never
+  meet. Here two triangles stay clear only with room between them, while one lies on the outer side of the other, or while the
+  plane of a face beside them keeps them apart. Where none of that proves a stretch, the judge looks again after 0.02 mm of
+  movement. An overlap is still a ball of 0.01 mm in both parts at a place that is looked at. What is promised for the way
+  between two looks is that no ball of 0.02 mm fits anywhere, and that a smallest gap is kept up to 0.01 mm
+- A third answer to a line, `????`, for a movement that would take more than about 30,000,000 pairs of triangles to prove. The
+  line says why, it does not hold, and the last line counts it apart. The reference looks at places farther apart then and
+  says `ok` with a note. An overlap that is found is told as before, and `stopped` without `after` then holds
+- `stopped` tells the place at which parts meet to 0.0005 mm of movement, and `free` tells the first place at which it saw them
+  overlap, which can be some hundredths later. The reference tells both less closely, so numbers of both can differ by some
+  hundredths of a mm: a pin with 0.5 mm of air below it runs into the floor after 0.519 mm here and after 0.55 mm there
+- How close parts come is at most a tenth less than the number that `free` tells. The reference tells the closest of the
+  places it looks at. After 3,000,000 pairs of triangles only for that number it is such a place here too. Use `min` where
+  the number matters
 - An open surface cannot say whether it crosses itself in a line along its edges. That is told in a line of its own, and the
   status is 1 as before
 - So many triangles on top of each other that they cannot all be compared are told as not checked, with status 1. The

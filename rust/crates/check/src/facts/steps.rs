@@ -10,18 +10,25 @@ use crate::point::{Bounds, Point};
 use crate::text::brief;
 use crate::tree::{Inside, Tree};
 
-/// The movement between two looks near a place where parts touch, or are as close as they may get, in mm. A contact that
-/// lasts longer than this is seen
-const STRIDE: f64 = 0.1;
+/// The movement between two looks near a place where parts touch, or are as close as they may get, in mm
+///
+/// This is what makes `free` a proof. The largest ball that fits into both parts changes its width by at most half of the
+/// movement, up and down again. So where none of 0.01 mm fits at two looks, none of 0.02 mm fits at any time between them,
+/// and a smallest gap is kept up to 0.01 mm
+const STRIDE: f64 = 0.02;
 
-/// How many pairs of faces one line compares before it looks at places twice as far apart, and says so
+/// How many pairs of faces one line compares before it looks at places twice as far apart. From then on it can only find
+/// that parts meet, and not that they do not
 const MOST_WORK: u64 = 30_000_000;
 
 /// How closely a line looks
 pub(super) struct Pace {
     /// Grows when it takes too long
     pub stride: f64,
-    work: u64,
+    /// How many pairs of faces were compared since that
+    pub work: u64,
+    /// How many may be
+    pub most: u64,
     /// The longest movement between two looks near a place where parts were close
     pub passed: f64,
 }
@@ -30,29 +37,37 @@ impl Pace {
     pub(super) const START: Self = Self {
         stride: STRIDE,
         work: 0,
+        most: MOST_WORK,
         passed: 0.0,
     };
+
+    #[cfg(test)]
+    pub(super) const fn with_most(most: u64) -> Self {
+        Self {
+            most,
+            ..Self::START
+        }
+    }
 
     /// Counts how many pairs of faces were compared
     pub(super) fn add(&mut self, work: u64) {
         self.work += work;
         // from then on, less is left for each stride
-        if self.work > MOST_WORK {
-            self.work = MOST_WORK / 4 * 3;
+        if self.work > self.most {
+            self.work = self.most / 4 * 3;
             self.stride *= 2.0;
         }
     }
 
-    /// What a line has to say about its own answer
-    pub(super) fn note(&self) -> String {
-        if self.passed <= STRIDE * 1.001 {
-            return String::new();
-        }
-        format!(
-            ". This takes long, so a contact that is shorter than {} mm of movement can be there unseen. A shorter way, or \
-             `against` with the part that matters, is looked at more closely",
-            brief(self.passed)
-        )
+    /// What stays unknown when parts moved too far between two looks for a proof
+    pub(super) fn doubt(&self) -> Option<String> {
+        (self.passed > STRIDE * 1.001).then(|| {
+            format!(
+                "To look at all of it closely takes too long, so a contact that is shorter than {} mm of movement can be \
+                 there unseen. A shorter way, or `against` with the part that matters, is looked at more closely",
+                brief(self.passed)
+            )
+        })
     }
 }
 
@@ -87,8 +102,15 @@ impl Room {
 /// How far two triangles that touch may sink into each other before somebody has to look. Smaller ones show earlier that one
 /// goes through the other, but no earlier than rounding would
 fn sinks(a: &Triangle, b: &Triangle) -> f64 {
-    GRAZE.min(a.height().min(b.height()) / 4.0).max(DEEP)
+    let rounding = DEEP.max(2.0 * a.grain(b));
+    GRAZE.min(a.height().min(b.height()) / 4.0).max(rounding)
 }
+
+/// How far two triangles beside a plane in which their bodies touch may reach through it, in mm. It is for rounding only
+const HAIR: f64 = 1e-4;
+
+/// How many planes in which two bodies touch are kept in mind
+const MOST_CONTACTS: usize = 16;
 
 /// The largest turn between two looks, in radians, which keeps the bound on a curved way simple
 pub(super) const MOST_TURN: f64 = 0.2;
@@ -187,6 +209,8 @@ struct Kept {
     sure: f64,
     speed: f64,
     bend: f64,
+    /// Nothing is between them, and that is allowed
+    is_touching: bool,
 }
 
 /// A face that moves, with its normal and the speed of its corners
@@ -214,6 +238,18 @@ impl Runner {
 }
 
 impl Triangle {
+    /// Whether it reaches as far as it does along a direction with one corner only, and is clearly lower everywhere else
+    fn is_tip(&self, n: Point) -> bool {
+        let level = self.top(n);
+        let clearly = |p: Point, top: Point| level - n.dot(p) >= 0.3 * (p - top).len();
+        (0..3).any(|k| {
+            let top = self.at[k];
+            n.dot(top) >= level
+                && clearly(self.at[(k + 1) % 3], top)
+                && clearly(self.at[(k + 2) % 3], top)
+        })
+    }
+
     /// How far it reaches along a direction
     fn top(&self, n: Point) -> f64 {
         n.dot(self.at[0])
@@ -312,6 +348,7 @@ impl Drift {
             sure,
             speed: 0.0,
             bend: 0.0,
+            is_touching: false,
         };
         let mut best = self.clear_of(&r.swept, b.bounds, gap);
         if best >= until {
@@ -329,7 +366,9 @@ impl Drift {
                 return enough(best);
             }
         }
-        if let Some(c) = a.closest(b, f64::INFINITY).filter(|c| c.far > 1e-9) {
+        let closest = a.closest(b, f64::INFINITY);
+        let is_touching = room.may_touch && closest.as_ref().is_some_and(|c| c.far <= HAIR);
+        if let Some(c) = closest.filter(|c| c.far > 1e-9) {
             let m = (c.own - c.other) * (1.0 / c.far);
             best = best.max(r.beyond(m, b.top(m) + gap));
         }
@@ -352,6 +391,7 @@ impl Drift {
             sure: best,
             speed: near.way.len() + self.spin.len() * near.half.len(),
             bend: near.bend,
+            is_touching,
         }
     }
 }
@@ -374,7 +414,71 @@ pub(super) struct Reach {
     pub until: f64,
 }
 
+/// How long two triangles that a plane keeps apart stay on their sides of it, and the way across it
+struct Parted {
+    time: f64,
+    out: Point,
+}
+
 impl Moved<'_> {
+    /// How long a plane keeps two triangles apart in which their bodies touch
+    ///
+    /// The walls of two boxes that stand on each other meet along their edges, and no wall lies on the outer side of the
+    /// other. What keeps them apart is the face beside the edge of one of them. Most planes between two triangles prove
+    /// nothing: a box that goes through another one of its height has its top above all sides of the other one. A plane
+    /// counts here in two cases, as the surfaces cannot go through each other in a line along it:
+    ///
+    /// - It is the plane of a face beside a triangle, at an edge that sticks out, and the other triangle does not lie in it
+    ///   with its material on the same side
+    /// - Only one corner of a triangle comes to it
+    fn parted(&mut self, r: &Runner, k: usize, b: &Tree, l: usize) -> Option<Parted> {
+        let t = &b.triangles[l];
+        let sink = HAIR.min(sinks(&r.face, t));
+        let mut best: Option<Parted> = None;
+        let mut look = |out: Point, is_at_edge: bool| {
+            if is_at_edge || t.is_tip(out) || r.face.is_tip(-out) {
+                let time = r.beyond(out, t.top(out) - sink);
+                if best.as_ref().is_none_or(|b| time > b.time) {
+                    best = Some(Parted { time, out });
+                }
+            }
+        };
+        // the triangle has to lie behind the face beside it
+        let is_at_edge = |own: &Triangle, beside: &Triangle, n: Point, other: Option<Point>| {
+            let (level, low) = (n.dot(beside.at[0]), -own.top(-n));
+            own.top(n) <= level + sink
+                && low < level - sink
+                && other.is_some_and(|o| o.dot(n) < 0.9)
+        };
+        for i in b.beside(l).into_iter().flatten() {
+            let beside = &b.triangles[i as usize];
+            if let Some(n) = beside.unit_normal() {
+                look(n, is_at_edge(t, beside, n, r.normal));
+            }
+        }
+        for i in self.tree.beside(k).into_iter().flatten() {
+            let beside = self.triangle(i as usize);
+            if let Some(n) = beside.unit_normal() {
+                look(-n, is_at_edge(&r.face, &beside, n, t.unit_normal()));
+            }
+        }
+        for &out in &self.contacts {
+            look(out, false);
+        }
+        best.filter(|b| b.time > 0.0)
+    }
+
+    /// Keeps a plane in mind in which the bodies touch, since many triangles come to it with one corner
+    fn learn(&mut self, out: Point) {
+        if self.contacts.iter().any(|c| c.dot(out) > 1.0 - 1e-9) {
+            return;
+        }
+        if self.contacts.len() == MOST_CONTACTS {
+            self.contacts.remove(0);
+        }
+        self.contacts.push(out);
+    }
+
     /// Whether the planes of all faces in a last cell alone keep a box away for this time
     fn stays(&mut self, i: usize, b: Bounds, d: &Drift, gap: f64, time: f64) -> bool {
         let (middle, half) = ((b.low + b.high) * 0.5, (b.high - b.low) * 0.5);
@@ -412,6 +516,8 @@ impl Moved<'_> {
         let gap = room.gap;
         // what is sure for all faces, and the most that any of those that are close moves
         let (mut best, mut sure, mut fast, mut bend) = (until, until, 0.0_f64, 0.0_f64);
+        // those that touch, and that nothing else keeps apart
+        let mut touching: Vec<(u32, u32, Kept)> = Vec::new();
         let mut stack = vec![(d.clear_of(&d.sweep(self.bounds(0)), b.bounds(), gap), 0, 0)];
         while let Some((t, i, j)) = stack.pop() {
             if t >= best || rings.is_some_and(|(o, p)| o.cells[i].apart(&p.cells[j]) >= gap) {
@@ -435,6 +541,17 @@ impl Moved<'_> {
                             self.work += 1;
                             let next = d.keeps(&s, &b.triangles[l as usize], room, stride, best);
                             if next.sure >= best {
+                                continue;
+                            }
+                            if room.may_touch
+                                && let Some(p) = self.parted(&s, k as usize, b, l as usize)
+                                && p.time >= best
+                            {
+                                self.learn(p.out);
+                                continue;
+                            }
+                            if next.is_touching {
+                                touching.push((k, l, next));
                                 continue;
                             }
                             best = best.min(next.sure.max(time_of(stride, next.speed, next.bend)));
@@ -467,6 +584,18 @@ impl Moved<'_> {
             let (p, q) = (time(self, p), time(self, q));
             // the sooner one comes from the stack first
             stack.extend(if p.0 < q.0 { [q, p] } else { [p, q] });
+        }
+        // by now all planes are known in which they touch
+        for (k, l, next) in touching {
+            let s = d.runner(self.triangle(k as usize));
+            let parted = self.parted(&s, k as usize, b, l as usize);
+            let own = parted.map_or(next.sure, |p| p.time.max(next.sure));
+            if own < best {
+                best = own.max(time_of(stride, next.speed, next.bend)).min(best);
+                sure = sure.min(own);
+                fast = fast.max(next.speed);
+                bend = bend.max(next.bend);
+            }
         }
         let passed = if sure < best {
             stride.min(fast * best + bend * best * best / 2.0)
@@ -612,12 +741,13 @@ mod tests {
         let mut pace = Pace::START;
         pace.passed = STRIDE;
         pace.add(MOST_WORK);
-        assert_eq!((pace.stride, pace.note()), (STRIDE, String::new()));
+        assert_eq!((pace.stride, pace.doubt()), (STRIDE, None));
         pace.add(1);
         pace.passed = 0.17;
         assert_eq!(pace.stride, 2.0 * STRIDE);
+        let doubt = pace.doubt().expect("0.17 mm is too far");
         assert!(
-            pace.note()
+            doubt
                 .contains("a contact that is shorter than 0.17 mm of movement can be there unseen")
         );
     }

@@ -3,7 +3,7 @@
 use std::f64::consts::PI;
 
 use super::asked::{Axis, Cut, Line, Screw, Teeth};
-use super::found::{Finding, Found, axis_of, end_named, listed};
+use super::found::{Finding, Found, Verdict, axis_of, end_named, listed};
 use super::shape::{SPECK, Shape, Span, air_of, upward};
 use crate::point::Point;
 use crate::text::{brief, spot};
@@ -127,7 +127,7 @@ impl Shape<'_> {
         }
         let said = format!("{} to {}", spot(self.bounds.low), spot(self.bounds.high));
         Found {
-            holds: notes.is_empty(),
+            verdict: Verdict::of(notes.is_empty()),
             said,
             notes,
         }
@@ -147,7 +147,7 @@ impl Shape<'_> {
             }
         }
         Found {
-            holds: notes.is_empty(),
+            verdict: Verdict::of(notes.is_empty()),
             said: spot(own),
             notes,
         }
@@ -218,7 +218,11 @@ impl Shape<'_> {
                 notes.push(format!("its holes: {}", listed(&holes, 6)));
             }
         }
-        Found { holds, said, notes }
+        Found {
+            verdict: Verdict::of(holds),
+            said,
+            notes,
+        }
     }
 
     /// Whether a flat face of the part lies in this plane
