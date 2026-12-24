@@ -22,7 +22,7 @@ mod threemf;
 
 pub use file::File;
 pub use project::Project;
-pub use save::{Leftovers, Saved, save};
+pub use save::{Leftovers, Saved, Skipped, save};
 
 pub(crate) use disk::read_limited;
 pub(crate) use extras::{Extras, MOST_BRIM, check_brim};

@@ -159,6 +159,13 @@ fn every_file_reads_back_clean_and_with_its_parts_where_they_belong() {
         "parts.json",
         "part-order.json",
         "report.json",
+        "pictures/assembled.png",
+        "pictures/plate-1.png",
+        "pictures/plate-2.png",
+        "pictures/parts/base.png",
+        "pictures/parts/peg.png",
+        "pictures/parts/sign.png",
+        "pictures/overview.png",
     ];
     assert_eq!(names, wanted.map(Path::new));
     assert_eq!(made.saved.written, wanted);
@@ -277,7 +284,14 @@ fn the_folder_has_each_part_the_way_it_prints_and_where_it_goes() {
 
     // without the second leg, its files stay and are named, and the list has only the other parts
     let fewer = export(bench(1), out).unwrap().saved;
-    assert_eq!(fewer.leftover, ["parts/leg-2.stl", "assembled/leg-2.stl"]);
+    assert_eq!(
+        fewer.leftover,
+        [
+            "parts/leg-2.stl",
+            "assembled/leg-2.stl",
+            "pictures/parts/leg-2.png"
+        ]
+    );
     assert!(fewer.unchanged.contains(&"assembled/leg-1.stl".into()));
     let list = fs::read_to_string(out.join("parts.json")).unwrap();
     assert!(list.contains("assembled/leg-1.stl") && !list.contains("leg-2"));
@@ -435,7 +449,13 @@ fn a_fresh_export_forgets_the_parts_from_before_and_keeps_what_somebody_changed(
     let saved = second.export_anew(out).unwrap().saved;
     assert_eq!(
         saved.removed,
-        ["parts/one.stl", "assembled/one.stl", "assembled/spare.stl"]
+        [
+            "parts/one.stl",
+            "assembled/one.stl",
+            "assembled/spare.stl",
+            "pictures/parts/one.png",
+            "pictures/parts/spare.png"
+        ]
     );
     assert_eq!(saved.leftover, ["parts/spare.stl"]);
     assert_eq!(fs::read(out.join("parts/spare.stl")).unwrap(), [1, 2, 3]);
@@ -718,11 +738,17 @@ fn a_design_has_a_free_name_and_brims_that_print() {
     }
 }
 
-/// A folder with an export of one cube, the design, and the files that were written
+/// The files that the report counts, so all but the pictures
+fn counted(files: Vec<PathBuf>) -> Vec<PathBuf> {
+    let is_picture = |f: &PathBuf| f.extension().is_some_and(|e| e == "png");
+    files.into_iter().filter(|f| !is_picture(f)).collect()
+}
+
+/// A folder with an export of one cube, the design, and the files that its report counts
 fn cube_in_a_folder() -> (TempDir, Design, Vec<PathBuf>) {
     let out = TempDir::new().unwrap();
     let ten = design(vec![cube("one", 10.0)]);
-    let files = verified(ten.clone()).export(out.path()).unwrap().files;
+    let files = counted(verified(ten.clone()).export(out.path()).unwrap().files);
     assert_eq!(files.len(), 8);
     (out, ten, files)
 }
@@ -750,11 +776,14 @@ fn a_folder_that_is_not_of_this_design_is_stale() {
     // an export of the next version makes the files of the first one stale, and old files that it
     // leaves there do not count
     let two = design(vec![cube("one", 10.0), cube("two", 10.0)]);
-    let more = verified(two.clone()).export(out).unwrap().files;
+    let more = counted(verified(two.clone()).export(out).unwrap().files);
     assert_eq!(ten.files_in(out).unwrap(), stale(&more));
     assert_eq!(two.files_in(out).unwrap(), FilesIn::OfThis(more));
     verified(ten.clone()).export(out).unwrap();
     fs::write(out.join("parts/two.stl"), "mine").unwrap();
+    // nor does a picture, whatever somebody did with it
+    add_a_space(&out.join("pictures/overview.png"));
+    fs::remove_file(out.join("pictures/assembled.png")).unwrap();
     assert_eq!(ten.files_in(out).unwrap(), FilesIn::OfThis(files));
 }
 
@@ -806,7 +835,7 @@ fn a_file_that_somebody_changed_is_not_one_that_is_old_or_gone() {
 
     // a copy without the hidden list has the report alone to go by
     let copy = TempDir::new().unwrap();
-    let copied = verified(ten.clone()).export(copy.path()).unwrap().files;
+    let copied = counted(verified(ten.clone()).export(copy.path()).unwrap().files);
     fs::remove_file(copy.path().join(".print-files.json")).unwrap();
     assert_eq!(others.len() + 1, copied.len());
     let found = FilesIn::OfThis(copied.clone());
@@ -857,6 +886,8 @@ fn a_folder_that_nobody_can_judge_is_refused_with_a_hint() {
     for file in files.iter().filter(|&f| *f != report) {
         fs::remove_file(file).unwrap();
     }
+    assert_eq!(refused("export the design"), FaultCode::File);
+    fs::remove_dir_all(out.join("pictures")).unwrap();
     assert!(list.exists() && out.join("parts").exists());
     assert_eq!(ten.files_in(out).unwrap(), FilesIn::Nothing);
 

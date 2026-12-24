@@ -1,0 +1,29 @@
+# Roadmap of the language
+
+What the [language](language.md) may get after the first release. Nothing here works yet, and the order can change.
+
+## Next
+
+- **Rules between inputs.** Today each input has a range of its own, and `ensure` refuses sizes that do not go together once the model runs. A rule
+  such as `require diameter > 2 * wall` beside the inputs would be known before anything is built, so that a caller sees which sizes are allowed
+- **Types with a condition.** A `Length` that is always above zero, or a wall that is never thinner than 0.8 mm, checked once where the value
+  is made. Functions could then ask for it by its type
+- **Tests inside of a model.** Sizes to try and what has to come out, beside the model and run by one command. A test asks for volumes, places,
+  gaps and refusals, never for numbers of faces
+- **Kinds of evidence.** Each answer of a report would say by its type what it rests on: a proof, a check of every case, a bound on a
+  number, samples, or nothing. An answer from samples can never pass for a proof, and an unknown never for a yes
+- **Frames.** A point belongs to the frame of its part or its assembly, and points of two frames do not mix without a move between them. That is
+  the mistake that units cannot find
+
+## Later
+
+- **All sizes at once.** `check --ends` tries both ends of each range. A check over whole ranges would go through all cases of whole numbers,
+  and use bounds and proofs for lengths. It has to say which part of the range is proven, which is only sampled, and which is open
+- **Search for the best sizes.** Sizes that make a part lighter or faster to print while every requirement holds. Each result is
+  built and checked like any other model, and the search says when its limit ended it
+
+## To decide first
+
+How to show in a function what it may touch. Four kinds seem enough: pure functions that only compute, reads of files and of the printer
+that are recorded with the design, checks, and the export. Models are pure apart from their named files and the printer today, so this
+is worth its price only if models are to call checks or tools by themselves.

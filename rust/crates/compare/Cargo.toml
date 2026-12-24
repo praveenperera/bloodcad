@@ -11,6 +11,7 @@ publish.workspace = true
 bloodcad-check = { workspace = true }
 clap = { workspace = true }
 mimalloc = { workspace = true }
+png = "0.18"
 rayon = { workspace = true }
 sha2 = { workspace = true }
 serde = { version = "1", features = ["derive"] }

@@ -4,10 +4,13 @@ mod assembly;
 mod clean;
 mod cross;
 mod cutout;
+mod doubt;
 mod many;
 mod seams;
 mod thin;
 mod which;
+
+pub use doubt::BooleanDoubt;
 
 use crate::bounds::Bounds;
 use crate::budget::{Limit, check_budget, check_triangles, step};
