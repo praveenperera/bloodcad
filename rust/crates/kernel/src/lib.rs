@@ -223,10 +223,10 @@ pub use surface::Surface;
 pub use surface::beside::RoundGap;
 pub use sweep::{
     ExtrudeOptions, LoftCourse, LoftOptions, RidgeOptions, ScaleLaw, Section, SizeStop,
-    SweepChange, SweepError, SweepFrame, SweepGuides, SweepOptions, SweepSize, SweepStop,
-    SweepTwist, SweepWall, ThreadOptions, ThreadSize, TwistStop, extrude, extrude_beveled,
-    extrude_shaped, loft, loft_shaped, revolve, sweep, sweep_between, thread_cutter, thread_ridge,
-    threaded_rod,
+    SurfaceSweepError, SurfaceSweepOptions, SweepChange, SweepError, SweepFrame, SweepGuides,
+    SweepOptions, SweepSize, SweepStop, SweepTwist, SweepWall, ThreadOptions, ThreadSize,
+    TwistStop, extrude, extrude_beveled, extrude_shaped, loft, loft_shaped, revolve, sweep,
+    sweep_between, thread_cutter, thread_ridge, threaded_rod,
 };
 pub use text::{
     FontMetrics, RoundLetters, TextAlign, TextError, TextMetrics, TextOptions, TextSpacing,

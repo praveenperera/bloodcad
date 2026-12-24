@@ -54,6 +54,18 @@ pub(super) struct Station {
 }
 
 impl Station {
+    /// A place of the path itself, with its directions before and after it
+    pub(super) fn of_path(at: V3, [before, after]: [V3; 2], share: f64) -> Self {
+        Self {
+            at,
+            before,
+            after,
+            share,
+            cause: Cause::Path,
+            slope: ORIGIN,
+        }
+    }
+
     /// A stop between two others, `t` of the way, that nobody asked for
     pub(super) fn toward(self, b: Self, t: f64) -> Self {
         let heading = (self.after * (1.0 - t) + b.before * t).unit();
@@ -316,14 +328,7 @@ impl Wire {
                     }
                     way += (at - last.at).len();
                 }
-                out.push(Station {
-                    at,
-                    before: heading,
-                    after: heading,
-                    share: way,
-                    cause: Cause::Path,
-                    slope: ORIGIN,
-                });
+                out.push(Station::of_path(at, [heading; 2], way));
             }
         }
         if self.is_closed() {

@@ -366,7 +366,12 @@ impl Plan {
 }
 
 /// Like [`cubic_poles`], but with a corner at every point in `breaks`
-fn broken_poles(step: &[f64], points: &[V3], ends: LineEnds, breaks: &[usize]) -> Vec<V3> {
+pub(crate) fn broken_poles(
+    step: &[f64],
+    points: &[V3],
+    ends: LineEnds,
+    breaks: &[usize],
+) -> Vec<V3> {
     if breaks.is_empty() {
         return cubic_poles(step, points, ends.into());
     }

@@ -320,7 +320,7 @@ fn seam_shift(outline: &[usize], first: &[V3], last: &[V3], reach: f64) -> Optio
 
 impl SweepOutline {
     /// The size along the path that guides ask for
-    fn guided(
+    pub(super) fn guided(
         &self,
         path: &Wire,
         o: &SweepOptions,
