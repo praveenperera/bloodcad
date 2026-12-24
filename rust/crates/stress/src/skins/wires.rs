@@ -111,17 +111,13 @@ impl<'a> LaidCurve<'a> {
 
     /// The distance to a place past what is vague, or endless if it is clearly more than a step
     fn gap(&self, p: V3) -> f64 {
-        let far: Vec<f64> = self.net.iter().map(|q| q.distance_to(p)).collect();
-        let last = far.len() - 1;
-        let is_low = |i: usize| {
-            let around = [i.saturating_sub(1), (i + 1).min(last)];
-            far[i] <= self.step + self.vague + WIRE_SLACK
-                && around.iter().all(|&k| far[i] <= far[k])
-        };
-        // a curve that crosses itself comes close more than once
+        // the next place of the net need not be the nearest one, as a path can double back in a
+        // sharp bend and cross itself
+        let reach = self.step + self.vague + WIRE_SLACK;
         (0..=STEPS)
-            .filter(|&i| is_low(i as usize))
-            .map(|i| self.gap_near(p, i) - self.vague)
+            .zip(&self.net)
+            .filter(|(_, q)| q.distance_to(p) <= reach)
+            .map(|(i, _)| self.gap_near(p, i) - self.vague)
             .fold(f64::INFINITY, f64::min)
     }
 

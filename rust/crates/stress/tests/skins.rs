@@ -68,8 +68,9 @@ fn lines_that_follow_a_face() {
     assert_eq!(solids(SkinRun::Wire, 1..19), 11);
     // these go past the end of a barrel, where it goes on straight
     assert_eq!(solids(SkinRun::Wire, [19, 63, 71, 163, 247]), 5);
-    // a Boolean moved an end of an arc in these outlines by up to 0.00006 mm
-    for seed in [3249, 5748, 6102, 10689] {
+    // a Boolean moved an end of an arc in the first four outlines by up to 0.00006 mm. The other
+    // paths double back in sharp bends
+    for seed in [3249, 5748, 6102, 10689, 495, 3069, 7821] {
         assert_eq!(SkinRun::Wire.judge(seed).faults, [""; 0], "{seed}");
     }
 }
