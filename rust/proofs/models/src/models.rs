@@ -10,9 +10,11 @@ use crate::warpspec::{Found, check as run};
 use crate::{Only, pool};
 
 /// The folders of the models, each with the module that is checked
-const MODELS: [(&str, &str); 3] = [
+const MODELS: [(&str, &str); 5] = [
     ("budget", "Budget.tla"),
     ("save", "Save.tla"),
+    ("look", "Look.tla"),
+    ("replace", "Replace.tla"),
     ("folder", "Folder.tla"),
 ];
 
