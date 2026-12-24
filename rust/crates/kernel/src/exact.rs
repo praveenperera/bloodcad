@@ -185,10 +185,13 @@ const MOST: f64 = 1_048_576.0;
 /// A quick answer in floats counts only if it is farther than this from zero
 ///
 /// To take what is below `LEAST` as zero changes an answer by 1e-77 at most, as differences are
-/// below 2^21 and a volume sums six products of three. So the quick answers are also those for the
-/// settled points, without a look at each number. This is far more too than what is lost where a
-/// product is smaller than any float
-const UNSURE: f64 = 1e-70;
+/// below 2^21 and a volume sums six products of three. The 2^21 is twice `MOST`, which `MOST_AT` and
+/// `MOST_PUSH` stay below. So the quick answers are also those for the settled points, without a look
+/// at each number. This is far more too than what is lost where a product is smaller than any float
+///
+/// It holds for products of up to three differences. A question with more factors needs a margin of
+/// its own
+pub(crate) const UNSURE: f64 = 1e-70;
 
 /// The farthest a point can be from zero along an axis: the reach of a solid and four of the widest
 /// hairs

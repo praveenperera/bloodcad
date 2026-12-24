@@ -158,7 +158,7 @@ fn a_line_that_runs_past_a_box_at_an_angle_misses_it_and_one_through_a_corner_do
     assert!(!b.is_passed_by(ORIGIN, v3(8.0, 1.0, 0.0)));
     assert!(!b.is_passed_by(ORIGIN, v3(4.0, 1.0, 0.0)));
     assert!(!b.is_passed_by(ORIGIN, ORIGIN));
-    let sides: [(V3, V3, V3, Sign); 4] = [
+    let sides: [(V3, V3, V3, Sign); 6] = [
         (ORIGIN, v3(3.0, 1.0, 9.0), v3(0.0, 1.0, 5.0), Sign::Plus),
         (ORIGIN, v3(3.0, 1.0, 9.0), v3(1.0, 0.0, -5.0), Sign::Minus),
         // on the line, and off it by less than the last digit can tell
@@ -169,6 +169,9 @@ fn a_line_that_runs_past_a_box_at_an_angle_misses_it_and_one_through_a_corner_do
             v3(0.3, 0.300_000_000_000_000_04, 0.0),
             Sign::Zero,
         ),
+        // off it by less than the exact answers take for zero, and by more
+        (ORIGIN, v3(0.0, 3.0, 1.0), v3(1e-100, 1.0, 0.0), Sign::Zero),
+        (ORIGIN, v3(0.0, 3.0, 1.0), v3(1e-60, 1.0, 0.0), Sign::Minus),
     ];
     for (p, q, at, side) in sides {
         assert_eq!(clear_side(p, q, at), side, "{at:?}");

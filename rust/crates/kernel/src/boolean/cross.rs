@@ -16,7 +16,7 @@ use super::cutout::{Cutout, NearPoint, NearSide, NearTriangle, Outward, is_stuck
 use super::which::{Both, Which};
 use crate::bounds::Bounds;
 use crate::budget::{Limit, step};
-use crate::exact::{Nudged, Sign, is_before, meet_plane, side_of_line, side_of_plane};
+use crate::exact::{Nudged, Sign, UNSURE, is_before, meet_plane, side_of_line, side_of_plane};
 use crate::ids::{Id, Table};
 use crate::solid::Solid;
 use crate::tolerance::{HAIR, SPECK, WIDE_HAIR};
@@ -112,10 +112,13 @@ pub(super) struct Hit {
 
 /// On which side of the line from `p` to `q` a point lies, seen from above, or `Zero` where
 /// rounding could tell it wrong
+///
+/// The exact answers take the tiniest numbers as zero. Where they see a tie, a side from here would
+/// contradict them and leave the surface open, so this has their margin too
 fn clear_side(p: V3, q: V3, at: V3) -> Sign {
     let one = (q.x - p.x) * (at.y - p.y);
     let two = (q.y - p.y) * (at.x - p.x);
-    let doubt = 1e-14 * (one.abs() + two.abs());
+    let doubt = 1e-14 * (one.abs() + two.abs()) + UNSURE;
     if one - two > doubt {
         Sign::Plus
     } else if two - one > doubt {
