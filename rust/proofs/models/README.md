@@ -12,6 +12,7 @@ real runs, which are evidence and no proof. Nothing here is needed to build, tes
 | [save](save/Save.tla) | How files get into a folder, or none of them | `print/save.rs`: `save`, `Lock`, `Plan`, `Record` |
 | [folder](folder/Folder.tla) | Whether a folder belongs to the design, its report and its order of parts | `verify.rs`, `export.rs`, `plates/order.rs`, `FilesThere::look` of the command |
 | [budget](budget/Budget.tla) | What becomes of work on several threads when a limit is reached | kernel `budget.rs`, `threads.rs` |
+| [order](order/Order.tla) | How `part-order.json` can go in and out so that it knows every part beside it | `Plan::move_all` and its way back, `Order`; a repair that is not in the code yet |
 | [look](look/Look.tla) | What a `check` says while an export writes | `FilesThere::look`; `exported_in` with its shared lock, which is on its way |
 | [replace](replace/Replace.tla) | `fmt` of one model file by several programs | `file::replace` of the command |
 
@@ -59,8 +60,15 @@ model follows.
 `folder/…_report_last` has the files in the order of a version on its way, whose report comes last and lists all others. The
 first two happen there as well.
 
-`folder/holds_kills_order_first`, `folder/holds_kills_files` and `budget/holds_in_pool_aside…` are models of a repair,
-and hold.
+`folder/holds_kills_order_first`, `folder/holds_kills_files`, `budget/holds_in_pool_aside…` and `order/holds_…` are models of a repair,
+and hold. For the first row it is not enough that `part-order.json` goes in before the project files (`order/fault_first_alone_…`):
+
+- What a failed export moved has to go back with the last file first, or the order goes back while a project file is still new
+- When a file cannot be put back and the others still are, the order has to stay new (`order/fault_goes_on`)
+
+With both, no project file has a part at a place that the order does not know, over any number of exports of 4 designs, killed
+after any step, with up to 3 steps that the disk refuses in each: 2,736 states, depth 19. After a kill the order can then
+know a part that no file has yet, and a design with another part in its place is refused.
 
 ## Known limits
 
@@ -69,6 +77,8 @@ They are in the models as `limit_….cfg`, and no fault of the steps:
 - Work that a person saves in the moments while an export or `fmt` already replaces that file is lost
 - A disk that knows no locks, such as some network drives, lets two exports write at once. Then a folder can end with
   files of both
+- An export that lays a folder out anew forgets the order from before. If it is killed, project files from before can lie beside
+  the new order (`order/limit_anew`). Its caller says that nobody uses them any more
 - A look that compares every file but keeps no export away can call a folder good that never was as a whole
 
 ## Not proven
