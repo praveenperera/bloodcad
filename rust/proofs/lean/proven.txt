@@ -61,8 +61,8 @@ crates/kernel/src/gap.rs point_triangle_gap2 6ddc0f72cc7240cd Triangles:point_ga
 crates/kernel/src/gap.rs point_segment_gap2 4b93928535b3eded Edges:segment_gap_least
 crates/kernel/src/gap.rs segment_gap2 aeaf3aef1fbadd19 Edges:segment_gap_least Edges:segment_gap_is_there
 crates/kernel/src/nearest.rs is_above 8f51b2f5ba687c30 Triangles:in_if_above
-crates/kernel/src/tolerance.rs facets 9d5a76f24982f925 Facets:turned_facet
-crates/kernel/src/in_file.rs STEPS f782bed49e9dfd96 Facets:step_is_close
+crates/kernel/src/tolerance.rs facets 9d5a76f24982f925 Facets:turned_facet Facets:step_is_close Facets:round_twice
+crates/kernel/src/in_file.rs STEPS f782bed49e9dfd96 Facets:in_file_close Facets:corner_in_file
 crates/kernel/src/in_file.rs round32 2a3ccad24b0d1666 Facets:in_file_close
 crates/kernel/src/in_file.rs point_in_file 3319185df5ccb41d Facets:corner_in_file
 crates/check/src/facts/steps.rs STRIDE 8c0ef64f60437a5f Movement:free_as_measured
@@ -73,8 +73,13 @@ crates/check/src/facts/steps.rs time_of 4fa36acaa0ab73d8 Movement:time_of
 crates/check/src/facts/steps.rs beyond 1ee74605b29da167 Movement:plane_keeps
 crates/check/src/facts/steps.rs clear_of f61ceb0187350069 Movement:spin_in_box
 crates/check/src/facts/meet.rs BITE dc4d6b6cc459751d Movement:free_as_measured
+crates/check/src/facts/meet.rs is_beyond b9710d9d1b0d7d3e Movement:plane_keeps
 crates/check/src/facts/meet.rs closest 440bfd04694086ce Judge:closest_least
 crates/check/src/mesh.rs nearest 2412f4f2817027d0 Spot:nearest_is_nearest
+crates/check/src/mesh.rs distance2 50f847ef40c4aba1 Spot:nearest_is_nearest
 crates/check/src/mesh.rs edges_apart 666e3aad379222f1 Edges:edges_apart_least
 crates/check/src/farthest.rs triangle 515afd0958e18361 Judge:farthest_at_corners Judge:farthest_from_middle
 crates/check/src/farthest.rs cut 365367ddff9e37ec Judge:halves_cover
+crates/check/src/overlap.rs STOPS 9b2d03075dc7045a Look:beside_a_stop
+crates/check/src/overlap.rs SPOTS d0df462155b96d59 Look:below_a_face
+crates/check/src/overlap.rs corner_spots 6e07e7d971f26866 Look:back_from_planes Look:beside_a_stop Look:third_face_hides

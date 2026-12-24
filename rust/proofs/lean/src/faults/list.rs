@@ -262,6 +262,36 @@ pub(super) const GROUPS: &[Group] = &[
         }],
     },
     Group {
+        file: "crates/check/src/overlap.rs",
+        finder: Finder::Check("a_look_tries_the_places_of_the_proofs"),
+        faults: &[
+            Fault {
+                name: "a line has no stop at three quarters",
+                right: "const STOPS: [f64; 5] = [0.5, 0.25, 0.75, 0.02, 0.98];",
+                wrong: "const STOPS: [f64; 5] = [0.5, 0.25, 0.7, 0.02, 0.98];",
+                says: "stops too far apart",
+            },
+            Fault {
+                name: "a ball beside a line touches one face only",
+                right: ".along(n, -radius / open);",
+                wrong: ".along(n, -radius);",
+                says: "a ball does not touch both",
+            },
+            Fault {
+                name: "a line ends where one triangle does",
+                right: "(p.low.max(q.low), p.high.min(q.high))",
+                wrong: "(p.low.max(q.low), p.high)",
+                says: "is_shared(share(1.0))",
+            },
+            Fault {
+                name: "no spot lies in the middle of a face",
+                right: "[0.34, 0.33, 0.33]",
+                wrong: "[0.6, 0.2, 0.2]",
+                says: "the spots leave room for 0.22",
+            },
+        ],
+    },
+    Group {
         file: "crates/check/src/facts/steps.rs",
         finder: Finder::Check("a_gap_is_there_as_long_as_the_proofs_say"),
         faults: &[
@@ -535,6 +565,48 @@ pub(super) const GROUPS: &[Group] = &[
                 wrong: "¬ Near x y (gap - (one + two)) := by",
                 says: "breaks clearance_in_files",
             },
+            Fault {
+                name: "proof: a ball is off by the tolerance once",
+                right: "(turnedPlace radius up u v) (one + two) := by",
+                wrong: "(turnedPlace radius up u v) two := by",
+                says: "breaks round_twice",
+            },
+        ],
+    },
+    Group {
+        file: "proofs/lean/Proofs/Look.lean",
+        finder: Finder::Lean("Proofs.Look"),
+        faults: &[
+            Fault {
+                name: "proof: a stop is as good as the best place of the line",
+                right: "    Holds C (spot f way back one ((1 - gap) * radius)) ((1 - gap) * radius)",
+                wrong: "    Holds C (spot f way back one radius) radius",
+                says: "breaks beside_a_stop",
+            },
+            Fault {
+                name: "proof: the middle spot lies closer to one corner",
+                right: "[⟨34/100, 33/100, 33/100⟩,",
+                wrong: "[⟨40/100, 30/100, 30/100⟩,",
+                says: "breaks below_a_face",
+            },
+            Fault {
+                name: "proof: a third face hides a ball from twice as far",
+                right: "(close : high < 3/8 * r)",
+                wrong: "(close : high < 3/4 * r)",
+                says: "breaks third_face_hides",
+            },
+            Fault {
+                name: "proof: a face may cut off a part of the body",
+                right: "∀ x, C x → s.1.dot x ≤ s.2) (none_",
+                wrong: "∀ x, C x → s.1.dot x ≤ s.2 + 1) (none_",
+                says: "breaks may_give_up",
+            },
+            Fault {
+                name: "proof: four planes on one side hold a ball",
+                right: "= ⟨0, 0, 0⟩)\n    (ha",
+                wrong: "= ⟨0, 0, 1⟩)\n    (ha",
+                says: "breaks four_hold",
+            },
         ],
     },
     Group {
@@ -583,7 +655,25 @@ pub(super) const GROUPS: &[Group] = &[
                 name: "proof: a gap is left with sorry",
                 right: "/-- What `facets` asks for",
                 wrong: "theorem open_end : (0 : Nat) = 1 := by sorry\n\n/-- What `facets` asks for",
+                says: "declaration uses `sorry`",
+            },
+            Fault {
+                name: "proof: an example is left with sorry",
+                right: "/-- What `facets` asks for",
+                wrong: "example : (0 : Nat) = 1 := by sorry\n\n/-- What `facets` asks for",
+                says: "declaration uses `sorry`",
+            },
+            Fault {
+                name: "proof: a gap is left without a warning",
+                right: "/-- What `facets` asks for",
+                wrong: "set_option warningAsError false in\ntheorem open_end : (0 : Nat) = 1 := by sorry\n\n/-- What `facets` asks for",
                 says: "sorryAx",
+            },
+            Fault {
+                name: "proof: a formula is hidden",
+                right: "/-- What `facets` asks for",
+                wrong: "opaque hidden : Nat\n\n/-- What `facets` asks for",
+                says: "is opaque",
             },
             Fault {
                 name: "proof: the compiler is trusted",

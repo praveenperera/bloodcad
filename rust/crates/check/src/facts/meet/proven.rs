@@ -3,6 +3,7 @@
 //! Lean works the examples out without rounding. They are evidence that its formulas are those of the code
 
 use super::*;
+use crate::test_support::Dice;
 
 const GAPS: &str = include_str!("../../../../../proofs/lean/examples/gaps.txt");
 
@@ -81,4 +82,82 @@ fn distances_are_those_of_the_proofs() {
         }
         assert!(cleared > 200, "{cleared}");
     }
+}
+
+/// How far a place is from the plane of a triangle, above it
+fn above(t: &Triangle, p: Point) -> f64 {
+    t.normal().dot(p - t.at[0])
+}
+
+#[test]
+fn a_look_tries_the_places_of_the_proofs() {
+    let mut r = Dice(26);
+    let mut lines = 0;
+    while lines < 2000 {
+        let mut point = || {
+            Point::new(
+                r.between(-9.0, 9.0),
+                r.between(-9.0, 9.0),
+                r.between(-9.0, 9.0),
+            )
+        };
+        let [t, u] = [(); 2].map(|()| Triangle::new([point(), point(), point()], [0, 1, 2]));
+        let mut on = corner_spots(&t, &u, 0.0);
+        let mut deep = corner_spots(&t, &u, 0.3);
+        // where planes nearly lie in each other, rounding moves their line
+        let slant = t.normal().dot(u.normal());
+        if on.is_empty() || slant.abs() > 0.99 {
+            continue;
+        }
+        let way = on[1] - on[2];
+        for places in [&mut on, &mut deep] {
+            places.sort_by(|a, b| a.dot(way).total_cmp(&b.dot(way)));
+        }
+        // the first and the last stop leave a fiftieth of the line
+        let (first, last) = (on[0], on[on.len() - 1]);
+        let line = (last - first) * (1.0 / 0.96);
+        if line.len() < 0.01 {
+            continue;
+        }
+        lines += 1;
+        let share = |s: f64| first.along(line, s - 0.02);
+        let is_shared = |p: Point| t.distance2(p) < 1e-18 && u.distance2(p) < 1e-18;
+        assert!(is_shared(share(0.0)) && is_shared(share(1.0)));
+        assert!(!is_shared(share(-0.001)) && !is_shared(share(1.001)));
+        // no two are farther apart than a quarter
+        let stops: Vec<f64> = on
+            .iter()
+            .map(|&p| (p - share(0.0)).dot(line) / line.dot(line))
+            .collect();
+        for (a, b) in [0.0].iter().chain(&stops).zip(stops.iter().chain(&[1.0])) {
+            assert!(b - a <= 0.25 + 1e-9, "stops too far apart: {stops:?}");
+        }
+        for (&p, &q) in on.iter().zip(&deep) {
+            let off = [
+                above(&t, q) + 0.3,
+                above(&u, q) + 0.3,
+                (q - p).dot(line) / line.len(),
+            ];
+            assert!(
+                off.iter().all(|x| x.abs() < 1e-11),
+                "a ball does not touch both: {off:?}"
+            );
+        }
+    }
+    // the spots below a face
+    let mut least = f64::INFINITY;
+    for i in 0..=350 {
+        for j in 0..=350 - i {
+            let place = [i, j, 350 - i - j].map(|x| f64::from(x) / 350.0);
+            let room = SPOTS.map(|w| {
+                let parts = (0..3).filter(|&k| place[k] > 0.0);
+                parts.map(|k| w[k] / place[k]).fold(1.0, f64::min)
+            });
+            least = least.min(room.into_iter().fold(0.0, f64::max));
+        }
+    }
+    assert!(
+        (least - 0.35).abs() < 1e-12,
+        "the spots leave room for {least}"
+    );
 }

@@ -6,7 +6,7 @@
 use super::*;
 use crate::facts::meet::Meeting;
 use crate::overlap::{Owner, Solid};
-use crate::test_support::{Dice, mesh};
+use crate::test_support::{Dice, brick, mesh};
 
 fn point(r: &mut Dice, wide: f64) -> Point {
     Point::new(
@@ -407,4 +407,28 @@ fn a_look_finds_every_ball_that_it_asks_for() {
     assert!(ball > 0.0055, "{ball}");
     let found = look(&solid(&a), &solid(&raised), Place::AS_IT_IS);
     assert!(matches!(found, Meeting::Overlap(_)), "{found:?}");
+}
+
+/// The top of the plate lies right above the sharp edge of the gem. The lower faces of the gem then hide every place that a
+/// look tries, so that parts count as touching that are 2 mm deep in each other
+#[test]
+#[ignore = "a look takes this overlap of 2 mm for a touch"]
+fn a_gem_that_is_deep_in_a_plate_is_no_touch() {
+    let p = Point::new;
+    let edge = [
+        p(5.0, 0.0, 0.0),
+        p(0.0, 5.0, 0.0),
+        p(-5.0, 0.0, 0.0),
+        p(0.0, -5.0, 0.0),
+    ];
+    let (above, below) = (p(0.0, 0.0, 2.0), p(0.0, 0.0, -2.0));
+    let sides = |k: usize| [edge[k], edge[(k + 1) % 4]];
+    let upper = (0..4).map(|k| [sides(k)[0], sides(k)[1], above]);
+    let lower = (0..4).map(|k| [sides(k)[1], sides(k)[0], below]);
+    let gem = solid(&upper.chain(lower).collect::<Vec<_>>());
+    for high in [0.01, 0.0001] {
+        let plate = solid(&brick([-20.0, -25.0, -30.0], [70.0, 55.0, high]));
+        let found = look(&gem, &plate, Place::AS_IT_IS);
+        assert!(matches!(found, Meeting::Overlap(_)), "{high}: {found:?}");
+    }
 }

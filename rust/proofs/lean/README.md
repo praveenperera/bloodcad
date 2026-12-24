@@ -21,7 +21,7 @@ cargo run -- ties           # runs the tests that compare the code with the proo
 cargo run -- faults [WORD]  # puts mistakes into a copy, one after the other. A proof or a tie has to find each
 ```
 
-`lean` takes a few minutes the first time, with two threads and less than 4 GB. `faults` builds a crate for each mistake in the code and takes
+`lean` takes a minute or two the first time, with two threads and less than 4 GB. `faults` builds a crate for each mistake in the code and takes
 much longer, so `WORD` picks those with it in their name or file.
 
 The proofs contain no `sorry` and no `native_decide`. They rest on `propext`, `Classical.choice` and `Quot.sound`, which belong to Lean, and
@@ -82,11 +82,23 @@ Exact, in `Movement.lean`. Functions in `crates/check/src/facts/steps.rs`.
 | Claim | Function | Tie |
 | --- | --- | --- |
 | Were every ball of 0.01 mm seen that fits into both parts, none of 0.02 mm would fit at any time between two looks | `STRIDE` | The code does **not** see every one, see [below](#mistakes-in-the-code) |
-| As balls of 0.0134 mm are seen, none of 0.0234 mm fits at any time | `STRIDE`, `BITE` | 1,500 random pairs with a ball of 0.0134 mm. That a look sees it is measured, not proven |
+| Where looks see every ball of 0.0134 mm, none of 0.0234 mm fits at any time | `STRIDE`, `BITE` | 1,500 random pairs with a ball of 0.0134 mm. Looks do **not** always see it |
 | A smallest gap is kept but for 0.01 mm | `STRIDE` | None of its own |
 | A gap is there for all of the time that is told, when its speed changes by no more than `bend` | `used_up`, `time_of`, `beyond`, `clear_of`, `Drift` | 200,000 random gaps, 20,000 boxes and 1,500 bodies, each moved at random |
 
 **Not proven**: that `bend` bounds how much a way curves. 20,000 random movements stay below it.
+
+### What one look finds
+
+Exact, in `Look.lean`, and only about parts without dents. Functions in `crates/check/src/overlap.rs` and `facts/meet.rs`. A look tries a ball at
+five stops along each line in which two faces cross, and at seven spots below faces.
+
+| Claim | Function | Tie |
+| --- | --- | --- |
+| Between two stops that are a quarter of the line apart, one has room for three quarters of the ball. This holds for a ball that touches both faces, across from the line between its ends. So one of more than 0.0133 mm is found | `STOPS`, `corner_spots` | 2,000 random pairs of triangles |
+| Below a face that both parts have, one of the spots has room for 0.35 of the ball. So one of more than 0.0286 mm is found | `SPOTS` | All places of a grid on the face |
+| **No size of a ball is enough when a third face comes in.** One right beside the line hides every stop, however deep the parts are in each other | `corner_spots` | See [below](#mistakes-in-the-code) |
+| A search that puts planes of faces around the shared body may give up when no ball fits behind those | Not in the code yet | None |
 
 ### The least distance
 
@@ -96,8 +108,11 @@ Exact, in `Edges.lean`, `Spot.lean`, `Triangles.lean` and `Judge.lean`.
 | --- | --- | --- |
 | No two places of two triangles are closer than the answer, and two places are just that far apart | `triangle_gap2` | More than 500 examples of each kind, as they are, turned, and turned and enlarged |
 | The same for a point and a triangle, and for two segments, also when they are points | `point_triangle_gap2`, `segment_gap2` | The same |
-| The same for the crate that checks files. It needs sides that are longer than nothing | `Triangle::closest`, `Triangle::nearest`, `edges_apart` | The same |
+| For the crate that checks files: no two places are closer than the answer, unless a side of one triangle goes through the other. It needs sides that are longer than nothing | `Triangle::closest`, `Triangle::nearest`, `edges_apart` | The same, and there that two places are just that far apart |
 | No place of a flat piece is farther from a surface than its corners are from one triangle of that, nor than its middle is with the way to its farthest corner | `Mesh::farthest_from` | Four pairs of sheets with waves, looked at in many places |
+
+**Not proven** for the checking crate: that `crossing_with` finds each side that goes through a triangle, and the way of `nearest` for triangles
+without area.
 
 For sides that are nearly parallel, both take a shorter way. It makes the answer too large by no more than 10⁻⁷ of a side in the kernel, and
 10⁻⁶ in the check. Trees of boxes that leave out far triangles are not covered, and of the cuts in `farthest_from` only those into two halves.
@@ -108,11 +123,12 @@ Exact, in `Facets.lean`.
 
 | Claim | Function | Tie |
 | --- | --- | --- |
-| All facets of a cylinder or cone lie inside of it, and no deeper than the tolerance. Those of a ball lie inside, and no deeper than **twice** the tolerance. Those of a ring are off by twice the tolerance at most | `cylinder`, `cone`, `sphere`, `torus` | 300 sizes and tolerances of each |
+| A facet of a turned profile lies inside of the round surface, and no deeper than the tolerance. Where the profile itself is made of straight pieces, as for a ball or a ring, it is off by **twice** the tolerance at most | `cylinder`, `cone`, `sphere`, `torus` | 300 sizes and tolerances of each |
 | A file moves a corner by 0.0000133 mm at most, within 256 mm of the origin, and a place of a triangle no farther than its corners | `point_in_file` | 200,000 random corners |
 | A clearance is still there in the files, but for the depth of the facets of both parts and 0.0000266 mm | All of these | None of its own |
 
-**Not proven**: that `Tolerance::facets`, which takes a cosine, picks enough steps. The tie measures it.
+**Not proven**: that `Tolerance::facets`, which takes a cosine, picks enough steps, and that the triangles of these four shapes are facets of a
+turned profile. The tie measures both on the finished shapes.
 
 ### Maps, meshes and voxels
 
@@ -128,20 +144,23 @@ That a whole grid gives a closed surface follows from the last line, but Lean do
 
 ## Mistakes in the code
 
-Both were found here, are small, and have a test that is ignored until they are repaired.
+All were found here and have a test that is ignored until they are repaired.
 
+- **Parts deep in each other can count as touching.** A gem with a sharp edge lies 2 mm deep in a plate, whose top is 0.0001 mm above that edge.
+  `free` and `gap` then say that the two only touch. It happens when the top is up to about 0.005 mm above an edge, also for a finished ball that
+  is half sunk in a block. Test: `a_gem_that_is_deep_in_a_plate_is_no_touch`
 - **Tiny coordinates.** `side_of_plane` can give the wrong side, and `Solid::hull_of_points` can fail, when a coordinate is not zero and below
   about 10⁻¹⁰⁸ mm. Nobody writes such a number, but a calculation could leave one. Tests: `a_quick_side_is_right_for_the_smallest_coordinates` and
   `a_hull_goes_around_points_with_tiny_coordinates`
-- **A look can miss a ball of 0.01 mm**, which `STRIDE` says it does not. The widest one that was missed had 0.0128 mm. So `free` proves
-  0.0234 mm and not 0.02 mm. No movement was found where the answer itself is wrong. Test: `a_look_finds_every_ball_that_it_asks_for`
+- **A look can miss a ball of 0.01 mm**, which `STRIDE` says it does not. The widest one that was missed had 0.0128 mm. So `free` can promise
+  0.0234 mm at most and not 0.02 mm, even where no third face comes in. Test: `a_look_finds_every_ball_that_it_asks_for`
 
 ## What is not proven
 
 - That the formulas in Lean are those of the code. The ties and the digests are what there is
 - What rounding does to distances, facets, maps, volumes and movements. The ties allow for it with small limits that are measured
 - Hulls, cutting faces, joining pieces and cleaning up, and the places where edges cross
-- That a look finds a ball. It tries a few places, and random bodies are what there is
+- That a look finds a ball beside dents, or where a third face comes in
 - The short ways for parts that touch or turn within each other, in `touches`, `parted` and `Rings`
 - That a printer makes what is in the file
 - The arm of a snap latch, which has proofs for the older BloodCAD, has no function in Rust yet
