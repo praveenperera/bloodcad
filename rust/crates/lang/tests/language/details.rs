@@ -42,7 +42,10 @@ fn numbers_do_what_the_page_says() {
             ("count", "10000"),
             ("max(0, 0)", "0"),
             ("[1mm, (0)][1]", "0mm"),
-            ("0.1 + 0.2", "0.30000000000000004"),
+            ("0.1 + 0.2", "0.3"),
+            ("0.1 + 0.2 == 0.3", "false"),
+            ("2 / 3", "0.666667"),
+            ("0.0000001", "0"),
             ("\"a\" == \"a\"", "true"),
             ("printer.hole(4mm)", "4.2mm"),
         ],
@@ -107,11 +110,14 @@ fn ends_and_patterns_are_those_of_the_page() {
         "fn one(a: Int) -> Result<Int> {\n    if a > 1 { return Err(fault(\"no\")) }\n    2\n}",
         "fn one(a: Int) -> Int {\n    let b = a\n        + 1\n    b\n        .abs()\n}",
         "fn one(a: Text) -> Int { match a { \"b\" => 1, _ => 2 } }",
+        "fn one(a: Int) -> Int { if a > 1 { return 2 }\n    3 }",
+        "fn one() -> Result<Int> {\n    for i in 0..3 { if i > 1 { return Err(fault(\"no\")) } }\n    1\n}",
     ] {
         assert!(codes(lines).is_empty(), "{lines}: {:?}", codes(lines));
     }
     for lines in [
-        "fn one(a: Int) -> Int { if a > 1 { return 2 }\n    3 }",
+        "fn one(a: Int) -> Int { for i in 0..3 { if i > a { return 2 } }\n    3 }",
+        "fn one(a: Int) -> Int { if a > 1 { if a > 3 { return 2 } }\n    3 }",
         "fn one(a: Int) -> Int { match a { 1 => 2, _ => return 3 } }",
         "fn one() -> Result<Int> {\n    let a = return Err(fault(\"no\"))\n    1\n}",
         "fn one(a: Length) -> Int { match a { 1mm => 1, _ => 2 } }",

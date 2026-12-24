@@ -110,7 +110,7 @@ fn a_failure_that_no_line_answers_is_told_after_the_run() {
         assert_eq!(place, HOLLOW, "{text}");
         assert!(text.contains(words), "{text}");
         let first = text.lines().next().unwrap_or_default();
-        assert!(first.contains("width"), "it says why: {text}");
+        assert!(first.contains("has no size"), "it says why: {text}");
     }
 }
 
@@ -165,8 +165,7 @@ fn an_answered_failure_is_not_told() {
 #[test]
 fn many_failures_are_told_by_their_places() {
     let many = "let all = for i in 0..100000 { ensure(i < 0, \"{i} is not below zero\") }
-let v = if 1 > 2 { all[0]? } else { () }
-dbg(v)";
+if 1 > 2 { all[0]? }";
     let found = warnings("", many);
     assert_eq!(found.len(), 1, "{found:?}");
     let (place, text) = &found[0];
@@ -197,7 +196,10 @@ fn a_failure_without_an_answer_is_told_below_what_ended_the_run() {
     for (last, code) in [
         ("ensure(1 > 2, \"one is less\")?", "refused"),
         ("dbg([1, 2][r_place()])", "bad_index"),
-        ("for i in 0..10000000 { dbg(i) }", "too_many_steps"),
+        (
+            "let sum = for i in 0..10000000 with sum = 0 { sum + i }\ndbg(sum)",
+            "too_many_steps",
+        ),
     ] {
         let (source, outcome) = made(
             "fn r_place() -> Int { 7 }",

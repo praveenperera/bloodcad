@@ -507,7 +507,8 @@ Numbers
   `Number` beside one, and a bare `None`, `[]` or `Err(..)` waits for the others. So `[1, 1.5]` and `[(1.5, 2), (1, 2)]` are right,
   `[(1, 2), (1.5, 2)]` is refused at `1.5`, and `[(1, None), (1, Some(2))]` at `None`
 - `==` compares numbers, quantities, `Bool`, `Text`, and enums whose cases hold no values
-- Numbers are printed with the fewest digits that give the same one back
+- `dbg` and texts show a number with six places after its point at most, and calculate with all of them: `0.1 + 0.2` shows as `0.3`, but is not
+  equal to it, and `0.0000001` shows as `0`. Print `x * 1000000` to see more
 
 Order and names
 
@@ -522,8 +523,9 @@ Order and names
 
 Ends and patterns
 
-- `return x` stands at the end of a function, or of an `if`, a block or an arm that is itself such an end. `return Err(..)` also ends an `if` without
-  `else` anywhere in a function. In an arm, `return x` needs braces. It is no value: `let a = return Err(..)` is refused
+- `return x` stands at the end of a function, or of an `if`, a block or an arm that is itself such an end. An `if` without `else` that ends in
+  `return x` may also stand before that end: `if a > 1 { return 2 }`, and what follows is for all others. Inside of a loop or of another `if` in the
+  middle of a function only `return Err(..)` does so. In an arm, `return x` needs braces. It is no value: `let a = return Err(..)` is refused
 - A place outside of a list, `sizes[9]`, is no fault: it ends the run with `bad_index`. `first()` and `last()` give an `Option`
 - A line ends a statement, unless the next one begins with `.` or a sign that needs a left side. `(` and `[` at the start of a line begin a new
   statement
