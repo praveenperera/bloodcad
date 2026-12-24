@@ -36,6 +36,18 @@ impl Moments {
         self.yz += weight * v.y * v.z;
     }
 
+    /// Both spreads together
+    pub(crate) fn plus(self, b: Self) -> Self {
+        Self {
+            xx: self.xx + b.xx,
+            yy: self.yy + b.yy,
+            zz: self.zz + b.zz,
+            xy: self.xy + b.xy,
+            xz: self.xz + b.xz,
+            yz: self.yz + b.yz,
+        }
+    }
+
     pub(crate) fn times(self, v: V3) -> V3 {
         v3(
             self.xx * v.x + self.xy * v.y + self.xz * v.z,
