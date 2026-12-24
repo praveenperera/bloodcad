@@ -13,13 +13,22 @@ const QUICK: Page = Page {
     text: include_str!("../../../docs/quick.md"),
 };
 
+const START: Page = Page {
+    name: "start.md",
+    text: include_str!("../../../docs/start.md"),
+};
+
 const RECIPES: Page = Page {
     name: "recipes.md",
     text: include_str!("../../../docs/recipes.md"),
 };
 
 /// What a page tells somebody to type that a test cannot run, since it changes the machine or needs a network
-const BY_HAND: [&str; 1] = ["cargo install --locked --path crates/cli"];
+const BY_HAND: [&str; 3] = [
+    "git clone https://github.com/praveenperera/bloodcad",
+    "cd bloodcad/rust",
+    "cargo install --locked --path crates/cli",
+];
 
 /// A part with one hole, as somebody else would send it
 const BRACKET: &str = r#"//! A plate with a hole in its middle
@@ -343,6 +352,103 @@ fn recipes_make_their_parts() {
     assert_programs(RECIPES, 35);
     assert_commands(RECIPES);
     assert_links(RECIPES);
+}
+
+#[test]
+fn start_makes_a_part_and_a_gauge() {
+    assert_programs(START, 2);
+    assert_commands(START);
+    assert_links(START);
+}
+
+#[test]
+fn start_names_the_files_of_an_export() {
+    let folder = START.folder();
+    let (exit, text) = folder.run(["export", "bitstand.bcad"]);
+    assert_eq!(exit, 0, "{text}");
+    let table = START.text.split("## Write the files").nth(1);
+    let table = table.and_then(|rest| rest.split("\n## ").next());
+    let files = table.expect("the files").lines();
+    let files = files.filter_map(|line| line.strip_prefix("| `")?.split('`').next());
+    let files: Vec<&str> = files.collect();
+    assert_eq!(files.len(), 6);
+    for file in files {
+        assert!(
+            folder.path().join("out/bitstand").join(file).is_file(),
+            "{file}"
+        );
+    }
+
+    let (exit, text) = folder.run(["check", "bitstand.bcad", "bits=5"]);
+    assert!(
+        exit == 0 && text.contains("\nstale out/bitstand/parts/stand.stl"),
+        "{text}"
+    );
+}
+
+/// Without a profile the printer has the values of the table, and a profile keeps to the rules below it
+#[test]
+fn start_knows_the_values_of_a_printer() {
+    let is = |call: &str, size: &str| {
+        format!("ensure(abs({call} - {size}) < 0.000001mm, \"another value\")?\n")
+    };
+    let row = |name: &str| {
+        let start = format!("| `{name}` | ");
+        let mut rows = START.text.lines().filter(|line| line.starts_with(&start));
+        let cells = rows.next().expect("the value in the table").split(" | ");
+        cells.last().expect("its default").trim_end_matches(" |")
+    };
+    let mut lines = String::from("let b = a\n");
+    for fit in ["Press", "Snug", "Sliding", "Loose"] {
+        let gap = row(&fit.to_lowercase()).replace(' ', "");
+        lines += &is(&format!("printer.gap(.{fit})"), &gap);
+    }
+    let more = row("hole_allowance_mm").replace(' ', "");
+    lines += &is("printer.hole(6mm)", &format!("(6mm + {more})"));
+    assert_eq!(row("bed_mm"), "256 x 256 x 256 mm");
+    lines += &is("printer.bed().x", "256mm");
+    lines += &is("printer.bed().y", "256mm");
+    lines += &is("printer.bed().z", "256mm");
+    let (exit, text) = on_a_plate(&lines);
+    assert_eq!(exit, 0, "{text}");
+
+    let folder = START.folder();
+    for (fits, is_right) in [
+        (
+            r#""press": -0.05, "snug": 0.03, "sliding": 0.03, "loose": 0.4"#,
+            true,
+        ),
+        (r#""snug": 0.029"#, false),
+        (r#""snug": 0.15, "sliding": 0.1"#, false),
+    ] {
+        let profile =
+            format!(r#"{{ "format": "kit-printer", "version": 1, "fits_mm": {{ {fits} }} }}"#);
+        folder.write("own.json", profile.as_bytes());
+        let (exit, text) = folder.run(["check", "bitstand.bcad", "--printer", "own.json"]);
+        assert_eq!(exit, if is_right { 0 } else { 2 }, "{fits}: {text}");
+    }
+}
+
+/// The number of a slot or hole times 0.05 mm is its gap
+#[test]
+fn the_gauge_of_start_has_the_steps_that_it_says() {
+    let blocks = START.blocks();
+    let gauge = blocks.iter().find(|block| block.file == Some("gauge.bcad"));
+    let gauge = gauge.expect("the gauge").text;
+    let measure = "
+    for i in 0..9 {
+        let gap = (slots[i].bounds().width - 10mm) / 2
+        ensure(abs(gap - i * 0.05mm) < 0.000001mm, \"another gap\")?
+        let hole = plate.find_feature(features().holes().through().with_radius((rod + i * 0.05mm) / 2))?
+        ensure(abs(hole.at().x - (7.5mm + i * 15mm)) < 0.000001mm, \"another place\")?
+    }
+";
+    let (start, end) = gauge.split_once("    let key = box(").expect("the key");
+    let folder = Folder::new();
+    let text = format!("{start}{measure}    let key = box({end}");
+    folder.write("measured.bcad", text.as_bytes());
+    let (exit, text) = folder.run(["check", "measured.bcad", "rod=5.98mm"]);
+    assert_eq!(exit, 0, "{text}");
 }
 
 /// A model whose `build` has these lines

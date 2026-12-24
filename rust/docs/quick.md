@@ -5,8 +5,8 @@ Change the model below: this page is enough for most parts. Look up the rest onl
 
 ## From nothing to a file
 
-The command is one file, which you build once, in the folder `rust` of this repository: `cargo install --locked --path crates/cli`.
-Then save the model below as `sensorbox.bcad`, in any folder, and type there:
+Install the command once, as [start.md](start.md#install) shows: `cargo install --locked --path crates/cli`, in the folder `rust` of this
+repository. Then save the model below as `sensorbox.bcad`, in any folder, and type there:
 
 ```sh
 bloodcad check sensorbox.bcad                    # builds it, and tells what is wrong. It writes no part
@@ -96,7 +96,7 @@ fn level(z: Length) -> Result<Plane> { plane(at: (0mm, 0mm, z), facing: Z) }
 - `faces().facing(Z)` are the faces that look up, and `edges().beside(faces().facing(-Z))` the edges around the bottom. They are
   still the right ones when a size changes
 - `printer.hole(2.5mm)` is the size to model for a hole that is 2.5 mm wide after printing, and `printer.gap(fit)` the room on each
-  side between two parts. Both come from the [profile of your printer](language.md#a-file), or are guesses until you have one
+  side between two parts. Both come from the [profile of your printer](start.md#measure-your-printer), or are guesses until you have one
 - Model each part where it goes in the finished object. `print:` turns it to the way it prints
 - `fit_of` checks the room between the box and the lid. `pulled` lifts the lid by 1 mm first, since the lid lies on the box and there is no
   room between them at all
