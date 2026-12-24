@@ -1,0 +1,119 @@
+# Proofs about the code
+
+Two tools look at every input of a function, where a test looks at some. [Kani](https://github.com/model-checking/kani)
+takes the production code itself, up to a size. [Verus](https://github.com/verus-lang/verus) takes any size, but here it
+takes copies of the functions, which are called models below. Nobody needs either tool to build, test or use BloodCAD.
+
+A proof about a model is no proof of the code. For each one there is an ordinary test that runs both on the same inputs.
+
+## 1. Proven
+
+### On the production code, with Kani 0.68.0
+
+The proofs lie in files called `proofs.rs` beside the code. `f64` is taken bit by bit, so "any number" is every `f64`
+there is.
+
+| Claim | Function | Bounds and assumptions |
+| --- | --- | --- |
+| A size holds exactly when all three axes surely fit, and the axis that is named is the worst | `judge_sides` in `bloodcad/src/verify.rs` | any numbers but NaN. 1e-9 mm over the limit still fits |
+| A volume or mass, an error or a limit that is not a number is told as not clear | `judge` in `verify.rs` | no infinite volume or error |
+| A volume or mass holds only when all that it may be is within the limit, and fails only when nothing is | `judge` in `verify.rs` | numbers of 24 bits, from zero up |
+| A box has room exactly when it lies on the bed | `over_the_edge` in `checks/layout.rs` | finite numbers |
+| Boxes with a gap between them share no point | `box_gap` in `checks.rs` | finite numbers |
+| The checker calls a surface clean only when every question passed, and faulty whenever something was found | `Report::verdict` in `check/src/report.rs` | all answers, with one fault of each kind |
+| A point is rounded to single precision once, or refused when it is too far away or not a number, and equal bits mean the same place | `single`, `bits` in `print/mesh.rs` | any numbers |
+| Rounding for a file changes nothing the second time, turns no two numbers around, and knows one zero | `round32` in `kernel/src/in_file.rs` | any numbers but NaN |
+| The mirror image of a closed surface has its sides in pairs | `Solid::mirrored` in `kernel/src/solid.rs` | two triangles. Each side is looked at by itself, so more add nothing new |
+| Copies of triangles that were neighbors stay neighbors | `Copied::side` in `boolean/assembly.rs` | any triangle |
+| A bridge makes one loop of two, and keeps all corners and edges | `Clipper::bridge` in `clip.rs` | 4 corners |
+| Each side of each edge has a row of its own | `EdgeSide::row` in `clip.rs` | any edge |
+| A row of boxes is parted into two shorter ones, so the search tree ends | `turn_of` in `tree.rs` | rows of up to 6 |
+| Corners have one order along x, and those of two solids never tie | `is_before` in `exact.rs` | finite numbers, pushes along x |
+| The first sign that is not zero counts, and a sign is that of its number | `Sign` in `exact.rs` | no NaN |
+| Sides go around their triangle, keys sort as numbers do, bits of the curve go where they belong, and a joined box holds both | `ids.rs`, `tree.rs`, `bounds.rs` in `kernel` | any triangle, finite numbers |
+| Too many triangles are told, by the inner and the outer limit, and never forgotten | `Watch` in `budget.rs` | one limit inside of another, without a clock |
+| Chunks of a GLB file lie in the file, whatever it says | `split` in `files/src/glb/chunks.rs` | up to 40 bytes. Whether the text is UTF-8 is left out |
+| Rows of numbers end before their buffer does, and no row is read from outside of it | `BufferView::checked`, `Accessor::checked` in `glb/scene.rs`, `rows.rs` | any numbers in the description. The reads themselves with 14 bytes |
+| Corners of a binary STL file are those at their places, or are refused | `read_binary` in `files/src/stl.rs`, `binary` in `check/src/read/stl.rs` | one triangle |
+| A table of a font lies in the file, and a search finds the last entry up to the wanted one | `Span`, `Data::search` in `kernel/src/font/data.rs` | 14 bytes, 5 entries |
+| Products, quotients, powers and roots of dimensions are exact or refused | `units/src/dimension.rs` | but for the known fault in list 3 |
+| `Positive` and `Clearance` hold only finite values above zero | `units/src/bounded.rs` | any numbers |
+
+### On models, with Verus 0.2026.12.20
+
+Any number of steps, so of boxes, sides, edges or parts.
+
+| Claim | Model | Assumptions |
+| --- | --- | --- |
+| A search finds every box that meets the probe, once, in the order of the row, and no other | `verus/tree.rs` | coordinates are whole numbers. The row comes sorted, with each box once |
+| Sides are paired exactly when each edge joins two triangles in opposite directions. Each side leads back from its partner | `weave` in `verus/sides.rs` | a search through all sides stands for the hash map |
+| Each fan of triangles gets a point of its own at its old place, and the walk around it ends | `part_fans` in `verus/sides.rs` | sides are paired. A point that is not marked as loose has one fan, which the callers have to know |
+| Joins through any number of edges lead from each side to one other side, and back | `verus/joins.rs` | no seam is joined twice, and both sides of an edge are joined |
+| No part is missing from a layout, each is on its plate once and in order, and an old list of files stays the start of the new one | `verus/lists.rs` | which plate a part takes comes from outside. Names are numbers |
+
+No proof has an `assume`, an `admit` or a trusted function of its own. The assumptions of Kani are those in the tables, and
+two functions are replaced for it: `alloc::fmt::format` gives an empty text, and `from_utf8` takes every text.
+
+## 2. What the tools found that is no fault of the product
+
+- Kani read a row of a GLB file from outside. The proof had taken rows of single numbers for places, and the reader keeps
+  the two apart (`Scene::places`). The proof does so too now
+- Kani told of `inf - inf` in `judge`. No solid has an infinite volume, so the proof leaves that out
+
+## 3. Faults in the product
+
+Each has a proof that expects it, and that fails once the fault is repaired.
+
+- `Requirement::fits_in` with a limit that is not a number holds, and hides another axis that is too long.
+  `a_limit_that_is_no_number_still_holds`
+- `Dimension::power` panics when a power comes to exactly -128, as with `Dimension::AREA.power(-64)`.
+  `a_power_of_minus_128_still_panics`
+
+## 4. What stays open
+
+- **Geometry.** Nothing here says that a Boolean, a round or a shell is right. Exact sums and products are not covered
+- **Long products.** `judge` is proven for numbers of 24 bits only. That two points are no closer than their boxes was too
+  much for the solver, also with whole numbers of 16 bits
+- **Mass.** A negative density gives a negative mass, which is within every limit. The proof is about the comparison
+- **Joins of the clipper.** Kani ran out of memory on the function itself, with 6 seams. So there is only the model
+- **What comes before a verdict.** How sizes, volumes and boxes are measured
+- **`shared` in the report of the checker.** `check_body` in `checks/file.rs` never asks for it. A body within a body was
+  refused before that on every way that we tried: from a file, and from triangles in the kernel
+- **Limits of the language.** Its steps, letters and elements are counted down with `checked_sub`. That is read, not proven
+- **Readers.** Whole archives, XML, JSON, STEP and the text form of STL
+- **`collect_few`** in `tree.rs`, which gives up after some steps, has no model
+
+## 5. Ties and tests
+
+These are evidence and no proofs. All but the last two run with `cargo test`.
+
+| Test | Compares |
+| --- | --- |
+| `the_model_for_verus_makes_the_same_tree_and_finds_the_same_boxes` in `kernel/src/tree/tests.rs` | 600 trees of up to 47 boxes with whole coordinates: every node and 4,800 answers |
+| `the_model_for_verus_pairs_the_same_sides_…` in `kernel/src/solid/tests.rs` | 4,000 surfaces, a third of them damaged or not |
+| `the_model_for_verus_gives_the_same_points_…` in the same file | 3,000 sets of paired sides, with loose points |
+| `each_side_gets_one_partner_…`, `long_chains_of_joins_…` in `kernel/src/clip/tests.rs` | every order of up to 8 seams, and 500 chains with up to 59 edges |
+| three tests in `bloodcad/src/plates/order/tests.rs` | 12,000 layouts, 30 designs, 5,000 pairs of orders |
+| `kernel/tests/small.rs` under Miri | two small operations, without undefined behavior. The workspace denies `unsafe`, and has none |
+| `stamps.txt` | the text of 13 functions with that from the last look at their models |
+
+The ties do not cover boxes with fractions, points in one place that only rounding made one, or inputs of a size that no
+test has. When one of the functions changes, a tie fails if its results differ, and `stamps` tells also when they do not.
+A proof of Kani runs on the code as it is, so it needs neither.
+
+## Running them
+
+From `rust/`:
+
+```text
+cargo run --release --manifest-path proofs/code/run/Cargo.toml -- verus
+cargo run --release --manifest-path proofs/code/run/Cargo.toml -- kani
+cargo run --release --manifest-path proofs/code/run/Cargo.toml -- stamps
+cargo run --release --manifest-path proofs/code/run/Cargo.toml -- faults verus
+cargo run --release --manifest-path proofs/code/run/Cargo.toml -- faults tests
+cargo run --release --manifest-path proofs/code/run/Cargo.toml -- faults kani
+```
+
+A name behind them picks some. `kani` also tells when a condition of a proof can never be met. `faults` changes one place
+in a copy of the code or of a model, and the proof or test has to refuse it for the reason that is written beside it in
+[the list](run/src/faults/list.rs). After a look at a changed function and its model, `stamps --write` records it.
