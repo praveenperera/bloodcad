@@ -643,9 +643,9 @@ const TASKS: &[Task] = &[
         },
     },
     Task {
-        name: "find the way up that a lattice prints best",
+        name: "compare all ways up of a ball",
         start: || {
-            let s = lattice()?;
+            let s = large_ball(200_000.0)?;
             Ok(Box::new(move || {
                 s.print_directions(&DirectionRules::default())?;
                 Ok(())
