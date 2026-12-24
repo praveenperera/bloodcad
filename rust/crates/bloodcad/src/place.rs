@@ -2,7 +2,7 @@
 
 use std::ops::Neg;
 
-use bloodcad_kernel::{self as kernel, Affine, V3};
+use bloodcad_kernel::{self as kernel, Affine, Affine2, V3, v2};
 use bloodcad_units::Angle;
 
 use crate::fault::{InStep, Result};
@@ -63,6 +63,10 @@ impl From<Axis> for kernel::Axis {
     }
 }
 
+/// The sine of the most that a plane may lean and still be level, about 0.006 degrees. Rounding in a
+/// file leans a level face by less, and must not turn the drawings on it
+const LEVEL: f64 = 1e-4;
+
 /// A plane in space with a side that it faces, and a drawing's x and y on it
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Plane(pub(crate) kernel::Plane);
@@ -75,10 +79,38 @@ impl Plane {
     }
 
     /// A plane through a point that faces a direction
+    ///
+    /// The y of a drawing on it goes up, as on a wall, or as near to it as the plane allows. A level
+    /// plane has no such way, so there the x goes to the right as on the [`ground`](Self::ground),
+    /// also when it faces down. [`with_x`](Self::with_x) turns the drawing
     pub fn facing(at: impl Into<Point3>, normal: Direction) -> Result<Self> {
-        kernel::Plane::facing(at.into().into(), normal.0)
-            .step("plane")
-            .map(Self)
+        let right = kernel::Direction::Z.vector().cross(normal.0.vector());
+        let is_level = right.len() < LEVEL;
+        let x = if is_level {
+            Direction::X
+        } else {
+            Direction(kernel::Direction::new(right).step("plane")?)
+        };
+        Self(kernel::Plane::facing(at.into().into(), normal.0).step("plane")?).with_x(x)
+    }
+
+    /// The same for a cut, where no drawing of the user goes. The joints of a seam sit where those of
+    /// the Blood engine do
+    pub(crate) fn across(at: V3, normal: Direction) -> Result<Self> {
+        kernel::Plane::facing(at, normal.0).step("plane").map(Self)
+    }
+
+    /// The turn that leads from a drawing on another plane with the same origin and side to this one
+    pub(crate) fn seen_from(self, other: kernel::Plane) -> Affine2 {
+        let of = |way: kernel::Direction| {
+            let way = way.vector();
+            v2(way.dot(self.0.x().vector()), way.dot(self.0.y().vector()))
+        };
+        Affine2 {
+            x: of(other.x()),
+            y: of(other.y()),
+            origin: v2(0.0, 0.0),
+        }
     }
 
     /// The same with the x of a drawing along a direction, or as near to it as the plane allows

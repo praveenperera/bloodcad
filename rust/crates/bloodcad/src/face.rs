@@ -62,7 +62,7 @@ impl From<kernel::Surface> for Surface {
         match s {
             kernel::Surface::Flat { through, outward } => {
                 // a face lies in reach, so the origin of its plane does too
-                kernel::Plane::facing(through, outward).map_or(Self::Free, |p| Self::Flat(Plane(p)))
+                Plane::facing(through, Direction(outward)).map_or(Self::Free, Self::Flat)
             }
             kernel::Surface::Cylinder {
                 axis,

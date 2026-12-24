@@ -75,7 +75,7 @@ surfaces](PORTED-fields.md), [files of other programs](PORTED-files.md), [surfac
 | `path_pen` | `path/pen.rs` | Ported. Left out: steps relative to the pen, such as `h_line`, `v_sagitta_arc`, `half_ellipse` and `tangent_arc`. They only add the place of the pen and call a form that is there |
 | `path_shapes` | `path/shapes.rs`, `affine.rs` (`Affine2`) | Ported. `Curve.line` and `Curve.bezier` left out: write the enum. `Curve.arc_through`, `tangent_arc`, `offset` and `placed` not yet |
 | `path_spline` | `path/spline.rs` | Ported |
-| `plane` | `plane.rs` | Ported |
+| `plane` | `plane.rs` | Ported. `Plane::facing` of the SDK turns a drawing in another way: its y goes up, and its x to the right on a level plane. In Blood a drawing for a lid lies a quarter off the ground, and no check sees that |
 | `primitive` | `primitive.rs` | Ported. An ellipsoid without an end is out of reach, and not too fine as in Blood. `box` is called `block`, since `box` is a reserved word |
 | `printing` | `printing.rs`, `printing/{places,bed}.rs`, `solid/bodies.rs`, `nearest.rs` | Changed: angles and layers are types that only hold good values, so a search cannot refuse them. `print_problems`, `support_volume` and `overhanging_faces` not yet |
 | `printing_air` | `printing/air.rs` | Ported |

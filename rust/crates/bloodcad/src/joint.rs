@@ -173,7 +173,7 @@ impl Seam {
             .map(|i| {
                 let level = low + (high - low) * i as f64 / pieces as f64;
                 let at = middle + n * (level - middle.dot(n));
-                Self::new(Plane::facing(at, along)?, joint)
+                Self::new(Plane::across(at, along)?, joint)
             })
             .collect()
     }

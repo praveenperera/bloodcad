@@ -67,6 +67,26 @@ impl Solid {
         )
     }
 
+    /// A cylinder from one point to another, such as a rod or a hole at any angle
+    pub fn cylinder_along(
+        radius: Length,
+        from: impl Into<Point3>,
+        to: impl Into<Point3>,
+    ) -> Result<Self> {
+        let at = kernel::V3::from(from.into());
+        let way = kernel::V3::from(to.into()) - at;
+        let axis = kernel::Direction::new(way).step("cylinder")?;
+        let options = RoundOptions {
+            at,
+            axis,
+            ..RoundOptions::default()
+        };
+        Self::made(
+            kernel::cylinder(radius.in_mm(), way.len(), options),
+            "cylinder",
+        )
+    }
+
     /// An upright cone that stands on a point. One of the radii may be zero
     pub fn cone(
         bottom: Length,
@@ -84,7 +104,7 @@ impl Solid {
         )
     }
 
-    /// A ball around a point
+    /// A ball around a point. The middle of a facet lies up to 0.02 mm inside of the true ball
     pub fn sphere(radius: Length, center: impl Into<Point3>) -> Result<Self> {
         let options = RingOptions {
             at: center.into().into(),

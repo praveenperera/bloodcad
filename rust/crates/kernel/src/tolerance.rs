@@ -62,6 +62,9 @@ impl Default for Tolerance {
 
 impl Tolerance {
     /// A chord of 0.01 mm and turns of 8 degrees, finer than a printer can show
+    ///
+    /// A shape that curves both ways, such as a ball, has the chord in both, so the middle of a facet
+    /// can lie twice as deep
     pub const STANDARD: Self = Self {
         chord: 0.01,
         step: 8.0 * PI / 180.0,

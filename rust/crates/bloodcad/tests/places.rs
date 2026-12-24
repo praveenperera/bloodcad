@@ -1,0 +1,112 @@
+//! How a drawing lies on a plane, and a cylinder between two points
+
+use bloodcad::{
+    Direction, FaultCode, Length, Loop, Plane, Point2, Point3, Solid, Surface, faces, mm,
+};
+
+fn at(x: f64, y: f64, z: f64) -> Point3 {
+    Point3::new(mm(x), mm(y), mm(z))
+}
+
+fn toward(x: f64, y: f64, z: f64) -> Direction {
+    Direction::toward(at(x, y, z)).unwrap()
+}
+
+/// The box around a sheet of 1 mm that is 3 mm wide and 5 mm high, right of and above the origin of
+/// the drawing
+fn sheet_on(plane: Plane) -> [Point3; 2] {
+    let corner = |x, y| Point2::new(mm(x), mm(y));
+    let corners = [
+        corner(1.0, 2.0),
+        corner(4.0, 2.0),
+        corner(4.0, 7.0),
+        corner(1.0, 7.0),
+    ];
+    let outline = Loop::polygon(&corners).unwrap().drawing();
+    let bounds = outline.extrude_on(plane, mm(1.0)).unwrap().bounds();
+    [bounds.low(), bounds.high()]
+}
+
+#[track_caller]
+fn assert_near(found: [Point3; 2], want: [Point3; 2], slack: Length) {
+    for (f, w) in found.into_iter().zip(want) {
+        assert!(f.distance_to(w) <= slack, "{found:?} is not {want:?}");
+    }
+}
+
+#[test]
+fn a_drawing_on_a_plane_stands_upright_and_lies_like_the_ground() {
+    let (x, y, z) = (Direction::X, Direction::Y, Direction::Z);
+    let cases = [
+        (z, at(1.0, 2.0, 0.0), at(4.0, 7.0, 1.0)),
+        (-z, at(1.0, -7.0, -1.0), at(4.0, -2.0, 0.0)),
+        (-y, at(1.0, -1.0, 2.0), at(4.0, 0.0, 7.0)),
+        (y, at(-4.0, 0.0, 2.0), at(-1.0, 1.0, 7.0)),
+        (x, at(0.0, 1.0, 2.0), at(1.0, 4.0, 7.0)),
+        (-x, at(-1.0, -4.0, 2.0), at(0.0, -1.0, 7.0)),
+    ];
+    for (normal, low, high) in cases {
+        let plane = Plane::facing(Point3::ORIGIN, normal).unwrap();
+        assert_near(sheet_on(plane), [low, high], Length::ZERO);
+    }
+    let ground = Plane::facing(Point3::ORIGIN, z).unwrap();
+    assert_eq!(ground, Plane::ground());
+    // on a slope the drawing runs up the slope
+    let slope = Plane::facing(Point3::ORIGIN, toward(0.0, -3.0, 4.0)).unwrap();
+    let want = [at(1.0, 1.0, 1.2), at(4.0, 5.6, 5.0)];
+    assert_near(sheet_on(slope), want, mm(1e-9));
+}
+
+#[test]
+fn rounding_does_not_turn_a_drawing_on_a_level_face() {
+    let want = [at(1.0, 2.0, 0.0), at(4.0, 7.0, 1.0)];
+    for (x, y) in [(1e-6, 0.0), (-1e-6, 0.0), (0.0, 1e-6), (2e-7, -3e-5)] {
+        let plane = Plane::facing(Point3::ORIGIN, toward(x, y, 1.0)).unwrap();
+        assert_near(sheet_on(plane), want, mm(1e-3));
+    }
+}
+
+#[test]
+fn the_planes_of_faces_turn_drawings_the_same_way() {
+    let part = Solid::block(mm(80.0), mm(40.0), mm(5.0), at(0.0, 0.0, 2.5)).unwrap();
+    let t = part.topology().unwrap();
+    let sizes = [
+        (Direction::Z, 80.0, 40.0),
+        (-Direction::Z, 80.0, 40.0),
+        (-Direction::Y, 80.0, 5.0),
+        (Direction::X, 40.0, 5.0),
+    ];
+    for (way, wide, high) in sizes {
+        let face = t.find_face(&faces().facing(way)).unwrap();
+        let Surface::Flat(plane) = face.surface() else {
+            panic!("a side of a box is flat");
+        };
+        assert_eq!(plane, Plane::facing(plane.origin(), way).unwrap());
+        let (drawing, on) = t.drawing_of(&face).unwrap();
+        let bounds = drawing.bounds();
+        assert_eq!((bounds.width(), bounds.height()), (mm(wide), mm(high)));
+        // a lid out of the drawing covers the face, and the box grows by it
+        let lid = drawing.extrude_on(on, mm(1.0)).unwrap();
+        let grown = part.join(&lid).unwrap().volume() - part.volume();
+        assert!((grown.in_mm3() - wide * high).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn a_cylinder_runs_from_one_point_to_another() {
+    let rod = Solid::cylinder_along(mm(2.0), at(1.0, 2.0, 3.0), at(1.0, 14.0, 8.0)).unwrap();
+    // 13 mm long, with a rim that stands square to it
+    let b = rod.bounds();
+    let (low, high) = (b.low(), b.high());
+    assert!((low.y.in_mm() - (2.0 - 2.0 * 5.0 / 13.0)).abs() < 0.01);
+    assert!((high.z.in_mm() - (8.0 + 2.0 * 12.0 / 13.0)).abs() < 0.01);
+    assert!((low.x.in_mm() + 1.0).abs() < 0.01 && (high.x.in_mm() - 3.0).abs() < 0.01);
+    let whole = std::f64::consts::PI * 4.0 * 13.0;
+    assert!((rod.volume().in_mm3() / whole - 1.0).abs() < 0.005);
+    // straight up it is the upright cylinder
+    let post = Solid::cylinder_along(mm(2.0), at(0.0, 0.0, 1.0), at(0.0, 0.0, 6.0)).unwrap();
+    let upright = Solid::cylinder(mm(2.0), mm(5.0), at(0.0, 0.0, 1.0)).unwrap();
+    assert_eq!(post.kernel().points(), upright.kernel().points());
+    let nowhere = Solid::cylinder_along(mm(2.0), Point3::ORIGIN, Point3::ORIGIN).unwrap_err();
+    assert_eq!(nowhere.code, FaultCode::Degenerate);
+}

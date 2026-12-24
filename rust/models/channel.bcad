@@ -35,7 +35,7 @@ fn build() -> Result<Design> {
     // along the outside, which is the longest way
     let pieces = printer.pieces_for(outer * turn.radians(), joint)?
     // each cut stands straight across the channel
-    let start = plane(at: (radius, 0mm, 0mm), facing: Y)?
+    let start = plane(at: (radius, 0mm, 0mm), facing: Y)?.with_x(Z)?
     let seams = for i in 1..pieces {
         seam(start.moved(turn(turn * (i / pieces - 0.5), around: Z))?, joint)?
     }

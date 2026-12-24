@@ -106,7 +106,8 @@ impl Model for Channel {
         let outer = self.radius + self.width / 2.0;
         let pieces = printer.pieces_for(outer * self.turn.radians(), &joint)?;
         // each cut stands straight across the channel
-        let start = Plane::facing((self.radius, Length::ZERO, Length::ZERO), Direction::Y)?;
+        let start = Plane::facing((self.radius, Length::ZERO, Length::ZERO), Direction::Y)?
+            .with_x(Direction::Z)?;
         let seams = (1..pieces)
             .map(|i| {
                 let along = i as f64 / pieces as f64 - 0.5;
