@@ -54,7 +54,7 @@ pub(crate) struct Bent {
     /// How far the loads move their own places, on average and along themselves, in N mm
     pub(crate) work: Range,
     /// The most that any small piece turns
-    pub(crate) turns: f64,
+    pub(crate) turns: Range,
     /// At what stiffness the part is about to jump aside
     pub(crate) stays_at: f64,
 }
@@ -77,7 +77,7 @@ impl Bent {
             peaks: self.peaks.iter().zip(&other.peaks).map(peak).collect(),
             moves: self.moves.hull(other.moves),
             work: self.work.hull(other.work),
-            turns: self.turns.max(other.turns),
+            turns: self.turns.hull(other.turns),
             stays_at: self.stays_at.max(other.stays_at),
         }
     }
@@ -123,12 +123,13 @@ fn bent(stage: &Stage, near: &Near, setup: &Setup, measures: &[Asks]) -> Option<
         return None;
     }
     let (far, work) = (stage.farthest(), stage.work(&stage.moves));
+    let turns = stage.most_turn();
     let most = peaks[0].range.high();
     let bent = Bent {
         peaks,
         moves: Range::new(far, far * slack)?,
         work: Range::new(work, work * slack)?,
-        turns: stage.most_turn() * slack,
+        turns: Range::new(turns, turns * slack)?,
         stays_at: stiffness_to_stay(stage, setup.elastic, most),
     };
     Some((bent, judged.helps))
@@ -153,6 +154,7 @@ pub(crate) fn bend(
     let mut lattice = Lattice::new(skin, size);
     let mut last: Option<Bent> = None;
     let mut was_clear = false;
+    let mut presses = Vec::new();
     for level in 0..LEVELS {
         let mut bits = Bits::new(skin, &lattice, setup.mistakes.is_glued)?;
         while !setup.mistakes.is_glued && ask_at_inner_corners(near, &mut lattice, &bits) {
@@ -165,7 +167,8 @@ pub(crate) fn bend(
         if let Some(shell) = setup.shell {
             shell.thin_out(near, &lattice, &mut bits, setup.filling);
         }
-        let stage = Stage::new(setup, lattice, bits)?;
+        let stage = Stage::new(setup, lattice, bits, &presses)?;
+        presses.clone_from(&stage.presses);
         let nodes = stage.space.places.len();
         let Some((found, helps)) = bent(&stage, near, setup, measures) else {
             // too coarse to tell where it matters
@@ -212,7 +215,7 @@ pub(crate) fn bend(
 pub(crate) fn held_moves(setup: &Setup, held: &crate::bend::Patch) -> f64 {
     let lattice = Lattice::new(&setup.skin, 4.0);
     let bits = Bits::new(&setup.skin, &lattice, false).unwrap();
-    let stage = Stage::new(setup, lattice, bits).unwrap();
+    let stage = Stage::new(setup, lattice, bits, &[]).unwrap();
     let dots = held.dots(&setup.skin, &stage.lattice, &stage.bits);
     let most = dots.iter().map(|d| stage.move_at(d.bit, d.shares).len());
     most.fold(0.0, f64::max) / stage.farthest()

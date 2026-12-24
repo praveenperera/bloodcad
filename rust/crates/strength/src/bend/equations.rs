@@ -1,5 +1,7 @@
 //! Forces and movements of all nodes, solved by elimination
 
+use std::sync::Arc;
+
 use faer::dyn_stack::{MemBuffer, MemStack};
 use faer::sparse::linalg::cholesky::{
     LltRef, SymbolicCholesky, SymmetricOrdering, factorize_symbolic_cholesky,
@@ -96,39 +98,45 @@ impl Lower {
         }
     }
 
-    fn len(&self) -> usize {
-        self.start.len() - 1
+    fn pattern(&self) -> SymbolicSparseColMatRef<'_, usize> {
+        let n = self.start.len() - 1;
+        SymbolicSparseColMatRef::new_checked(n, n, &self.start, None, &self.rows)
     }
 }
 
 // on one thread, as several ones wait for each other in a loop that takes minutes when the machine is
 // busy, and seconds at most are won here
 
+/// In what order to take the nodes, so that few numbers are needed
+#[derive(Clone)]
+pub(crate) struct Order(Arc<SymbolicCholesky<usize>>);
+
+impl Order {
+    /// Nothing if there is no room for it
+    pub(crate) fn new(m: &Lower) -> Option<Self> {
+        let how = SymmetricOrdering::Amd;
+        let found = factorize_symbolic_cholesky(m.pattern(), Side::Lower, how, Default::default());
+        Some(Self(Arc::new(found.ok()?)))
+    }
+}
+
 /// A part that is ready to tell how it moves under any load
 pub(crate) struct Factor {
-    symbolic: SymbolicCholesky<usize>,
+    symbolic: Order,
     values: Vec<f64>,
 }
 
 impl Factor {
     /// Nothing if something in the part can move freely
-    pub(crate) fn new(m: &Lower) -> Option<Self> {
-        let n = m.len();
-        let pattern = SymbolicSparseColMatRef::new_checked(n, n, &m.start, None, &m.rows);
-        let symbolic = factorize_symbolic_cholesky(
-            pattern,
-            Side::Lower,
-            SymmetricOrdering::Amd,
-            Default::default(),
-        )
-        .ok()?;
+    pub(crate) fn new(m: &Lower, order: Order) -> Option<Self> {
         let par = Par::Seq;
+        let symbolic = &order.0;
         let mut values = vec![0.0; symbolic.len_val()];
         let need = symbolic.factorize_numeric_llt_scratch::<f64>(par, Default::default());
         symbolic
             .factorize_numeric_llt(
                 &mut values,
-                SparseColMatRef::new(pattern, &m.values),
+                SparseColMatRef::new(m.pattern(), &m.values),
                 Side::Lower,
                 Default::default(),
                 par,
@@ -136,7 +144,10 @@ impl Factor {
                 Default::default(),
             )
             .ok()?;
-        Some(Self { symbolic, values })
+        Some(Self {
+            symbolic: order,
+            values,
+        })
     }
 
     /// Turns loads, one after the other in one list, into the movements that they cause
@@ -146,8 +157,8 @@ impl Factor {
         }
         let n = loads.len() / count;
         let par = Par::Seq;
-        let need = self.symbolic.solve_in_place_scratch::<f64>(count, par);
-        LltRef::<'_, usize, f64>::new(&self.symbolic, &self.values).solve_in_place_with_conj(
+        let need = self.symbolic.0.solve_in_place_scratch::<f64>(count, par);
+        LltRef::<'_, usize, f64>::new(&self.symbolic.0, &self.values).solve_in_place_with_conj(
             Conj::No,
             MatMut::from_column_major_slice_mut(loads, n, count),
             par,

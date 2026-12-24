@@ -76,11 +76,17 @@ impl Shell {
         });
         for (bit, full) in each.into_iter().flatten().flatten() {
             let own = &mut bits.all[bit as usize];
-            // the sum over small pieces misses a bit of a cut cell, so only its share counts
             let volume = |m: &Moments| PAIRS.iter().flatten().map(|&k| m[k]).sum::<f64>();
-            let much = volume(&own.moments) / volume(&full.1).max(f64::MIN_POSITIVE);
-            for (own, full) in own.moments.iter_mut().zip(full.0) {
-                *own = share * *own + (1.0 - share) * (full * much).min(*own);
+            let (part, all) = (volume(&full.0), volume(&full.1));
+            // a sliver that no piece falls into lies at the surface, where all is full
+            if part >= all * (1.0 - 1e-9) {
+                continue;
+            }
+            // the pieces of a cut cell stand for its bit as a whole. Sums over places with weights
+            // above zero always resist, which a mixture of these and the exact ones may not
+            let much = volume(&own.moments) / all;
+            for (own, (full, all)) in own.moments.iter_mut().zip(full.0.iter().zip(full.1)) {
+                *own = much * (full + share * (all - full));
             }
         }
     }
@@ -109,14 +115,16 @@ impl Shell {
             .fold(0.0, f64::max);
         let reach = self.walls.max(self.lids) + wide;
         if is_whole && !near.is_any_within(middle, reach) {
-            if let Some((_, (_, all))) = out.first_mut() {
-                all[0] = volume;
+            if let Some((bit, (_, all))) = out.first_mut() {
+                *all = bits.all[*bit as usize].moments;
             }
             return out;
         }
+        // two rounds at least where the surface runs through the cell
+        let most = if is_whole { volume } else { volume / 64.0 } * (1.0 + 1e-9);
         let mut parts = vec![(UNIT, volume)];
         while let Some((of, volume)) = parts.pop() {
-            if size_of(volume) > least {
+            if size_of(volume) > least || volume > most {
                 parts.extend(crate::bend::stress::eighths(of).map(|part| (part, volume / 8.0)));
                 continue;
             }

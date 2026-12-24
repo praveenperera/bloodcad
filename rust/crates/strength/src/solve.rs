@@ -77,6 +77,8 @@ struct Judged {
     far: Option<Range>,
     takes: Option<f64>,
     beyond: Vec<Beyond>,
+    /// It bends too far even as stiff as coarse cells make it, so finer ones do not change that
+    stays_outside: bool,
 }
 
 /// Everything that the profile knows for a question
@@ -103,6 +105,7 @@ impl Known<'_> {
             far: None,
             takes: None,
             beyond: Vec::new(),
+            stays_outside: false,
         };
         // without a stiffness nobody knows whether the part keeps its shape
         let Some(stiffness) = self.stiffness else {
@@ -124,9 +127,10 @@ impl Known<'_> {
             Ask::Opens { .. } => 1.0,
         };
         out.far = times(bent.moves, scale.soft);
-        let turned = bent.turns * scale.soft.high() * more;
+        let turned = bent.turns.high() * scale.soft.high() * more;
         let aside = bent.stays_at * scale.soft.high() * more;
         out.coverage = Coverage::Within;
+        out.stays_outside = bent.turns.low() * scale.soft.high() * more > TURNS;
         if turned > TURNS {
             out.coverage = Coverage::Outside;
             out.beyond.push(Beyond::LargeBend {
@@ -280,7 +284,8 @@ impl Question {
         let is_clear = |b: &Bent| {
             let judged = known.judge(self, Some(b));
             let is = |f: Finding| f != Finding::Stands(Standing::Crosses) && f != Finding::NoRange;
-            is(judged.lines) && is(judged.bonds) && judged.moves.is_none_or(is)
+            let is_known = is(judged.lines) && is(judged.bonds) && judged.moves.is_none_or(is);
+            is_known || judged.stays_outside
         };
         let holds = |b: &Bent| {
             let judged = known.judge(self, Some(b));

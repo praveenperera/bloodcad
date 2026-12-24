@@ -3,12 +3,13 @@
 use bloodcad_kernel::V3;
 
 use crate::bend::cut::{Bits, TooClose};
-use crate::bend::equations::{Factor, Lower};
+use crate::bend::equations::{Factor, Lower, Order};
 use crate::bend::filling::Shell;
 use crate::bend::lattice::{Frame, Lattice};
 use crate::bend::skin::Skin;
-use crate::bend::space::{Space, counts};
+use crate::bend::space::{Space, counts, place};
 use crate::bend::stiff::{Elastic, Stress, resistance, slopes, stress_at_corners};
+use crate::bend::support::{Pressed, Support};
 use crate::bend::touch::{Dot, Patch};
 
 /// How hard a held place is held at every spot, as if a layer of the plastic itself lay between it
@@ -17,9 +18,6 @@ const HOLD: f64 = 1000.0;
 
 /// How hard a part that nothing holds is kept from floating away
 const SOFT: f64 = 1e-7;
-
-/// How often a guess of what lifts off a support may be wrong
-const GUESSES: usize = 25;
 
 /// Mistakes of an earlier solver. Tests make them again, to see that they are caught
 #[derive(Clone, Copy, Debug, Default)]
@@ -56,7 +54,7 @@ pub(crate) enum Trouble {
     Loose,
     /// A load or a hold touches nothing
     NothingThere,
-    /// No guess of what lifts off a support was right
+    /// It did not come out in time what lifts off a support
     Unsettled,
 }
 
@@ -74,10 +72,16 @@ pub(crate) struct Stage {
     pub(crate) factor: Factor,
     pub(crate) load: Vec<f64>,
     pub(crate) moves: Vec<f64>,
+    /// Where the part presses on its supports
+    pub(crate) presses: Vec<Pressed>,
 }
 
 /// The nodes that a place in a bit hangs on, and how much each counts
-fn weights(space: &Space, bit: u32, shares: [f64; 4]) -> impl Iterator<Item = (usize, f64)> + '_ {
+pub(crate) fn weights(
+    space: &Space,
+    bit: u32,
+    shares: [f64; 4],
+) -> impl Iterator<Item = (usize, f64)> + '_ {
     let much = counts(shares);
     (0..10).flat_map(move |n| {
         let terms = space.terms(bit as usize, n).iter();
@@ -91,8 +95,14 @@ pub(crate) fn size_of(volume: f64) -> f64 {
 }
 
 impl Stage {
-    /// Solves for the movement in cells whose bits are known
-    pub(crate) fn new(setup: &Setup, lattice: Lattice, bits: Bits) -> Result<Self, Trouble> {
+    /// Solves for the movement in cells whose bits are known. `before` says what pressed in the
+    /// lattice before, if there was one
+    pub(crate) fn new(
+        setup: &Setup,
+        lattice: Lattice,
+        bits: Bits,
+        before: &[Pressed],
+    ) -> Result<Self, Trouble> {
         let s = &setup.skin;
         let space = Space::new(&lattice, &bits);
         let all_dots = |patches: &[Patch]| {
@@ -128,66 +138,81 @@ impl Stage {
         for (n, d) in stops.iter().enumerate() {
             stops_of[d.bit as usize].push(n);
         }
-        let hold = |bit: u32| {
-            let frame =
-                Frame::new(lattice.places(&lattice.cells[bits.all[bit as usize].cell as usize]));
-            HOLD / size_of(frame.volume)
-        };
+        let frame =
+            |bit: usize| Frame::new(lattice.places(&lattice.cells[bits.all[bit].cell as usize]));
+        let hold = |f: &Frame| HOLD / size_of(f.volume);
         // a part that is opened with nothing to hold it would float away on the smallest rounding
         let soft = if setup.held.is_empty() { SOFT } else { 0.0 };
-        // everything presses at first. Then only what the part moves into, until that is so
-        let mut presses = vec![true; stops.len()];
-        for _ in 0..GUESSES {
+        let mut known = None;
+        let solved = |presses: &[bool]| {
             let table = |b: usize| {
-                let f = Frame::new(lattice.places(&lattice.cells[bits.all[b].cell as usize]));
+                let f = frame(b);
                 let mut out = resistance(&bits.all[b], &f, setup.elastic);
-                let hold = HOLD / size_of(f.volume);
                 for (n, row) in out.iter_mut().enumerate() {
                     row[n] += soft * size_of(f.volume);
                 }
-                add_held(&mut out, &held[b], hold, setup.mistakes.holds_on_average);
+                add_held(
+                    &mut out,
+                    &held[b],
+                    hold(&f),
+                    setup.mistakes.holds_on_average,
+                );
                 for &n in stops_of[b].iter().filter(|&&n| presses[n]) {
                     let d = &stops[n];
                     let (c, way) = (counts(d.shares), [d.out.x, d.out.y, d.out.z]);
                     for i in 0..30 {
                         for j in 0..30 {
                             out[i][j] +=
-                                hold * d.area * c[i / 3] * way[i % 3] * c[j / 3] * way[j % 3];
+                                hold(&f) * d.area * c[i / 3] * way[i % 3] * c[j / 3] * way[j % 3];
                         }
                     }
                 }
                 out
             };
             let lower = Lower::new(&space, bits.all.len(), table);
-            let factor = Factor::new(&lower).ok_or(Trouble::Loose)?;
-            let mut moves = load.clone();
-            factor.solve(&mut moves, 1);
-            let (mut wrong, mut all) = (0.0, 0.0);
-            for (d, presses) in stops.iter().zip(&mut presses) {
-                let mut far = 0.0;
-                for (node, much) in weights(&space, d.bit, d.shares) {
-                    let m = &moves[3 * node..3 * node + 3];
-                    far += much * (m[0] * d.out.x + m[1] * d.out.y + m[2] * d.out.z);
-                }
-                let force = hold(d.bit) * d.area * far.abs();
-                if (far > 0.0) != *presses {
-                    wrong += force;
-                    *presses = far > 0.0;
-                }
-                all += force;
+            // which numbers are not zero stays the same, whatever presses
+            if known.is_none() {
+                known = Order::new(&lower);
             }
-            if wrong <= 1e-4 * all {
-                return Ok(Self {
-                    lattice,
-                    bits,
-                    space,
-                    factor,
-                    load,
-                    moves,
-                });
-            }
-        }
-        Err(Trouble::Unsettled)
+            let order = known.clone().ok_or(Trouble::Loose)?;
+            Factor::new(&lower, order).ok_or(Trouble::Loose)
+        };
+        let places: Vec<V3> = stops
+            .iter()
+            .map(|d| {
+                let corners =
+                    lattice.places(&lattice.cells[bits.all[d.bit as usize].cell as usize]);
+                place(&corners, d.shares)
+            })
+            .collect();
+        // everything presses at first, or what did in the lattice before
+        let guess = |p: &V3| {
+            let near = before
+                .iter()
+                .min_by(|a, b| a.0.distance_to(*p).total_cmp(&b.0.distance_to(*p)));
+            near.is_none_or(|n| n.1)
+        };
+        let support = Support {
+            space: &space,
+            dots: &stops,
+            hard: stops
+                .iter()
+                .map(|d| hold(&frame(d.bit as usize)) * d.area)
+                .collect(),
+            load: &load,
+            force: setup.loads.iter().map(|(force, _)| force.len()).sum(),
+        };
+        let presses = places.iter().map(guess).collect();
+        let (moves, factor, presses) = support.settle(presses, solved)?;
+        Ok(Self {
+            presses: places.into_iter().zip(presses).collect(),
+            lattice,
+            bits,
+            space,
+            factor,
+            load,
+            moves,
+        })
     }
 
     /// The work of the loads on some movements
