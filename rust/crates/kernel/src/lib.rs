@@ -7,6 +7,7 @@
 //! place
 
 mod affine;
+mod assembly;
 mod ball;
 mod boolean;
 mod bounds;
@@ -32,11 +33,13 @@ mod implicit;
 mod in_file;
 mod inspect_error;
 mod mass;
+mod mates;
 mod mesh;
 mod moments;
 mod nearest;
 mod paint;
 mod path;
+mod placement;
 mod plane;
 mod primitive;
 mod printing;
@@ -70,6 +73,9 @@ mod vector;
 mod winding;
 
 pub use affine::{Affine, Affine2};
+pub use assembly::{
+    Assembly, AssemblyError, ClearanceError, PartFit, PlacedPart, PrintPart, Visited,
+};
 pub use ball::InnerBall;
 pub use boolean::{Look, Operation};
 pub use bounds::{Bounds, Bounds2};
@@ -103,6 +109,7 @@ pub use implicit::{Implicit, PathEnds};
 pub use in_file::point_in_file;
 pub use inspect_error::{InspectError, InspectErrorKind};
 pub use mass::{Inertia, LinearProps, MainBox, SurfaceProps, VolumeProps};
+pub use mates::{MateError, MateFailure, MateGeometry, MatePair, MateRule, MateSolution, Mates};
 pub use mesh::Mesh;
 pub use nearest::closest_on_triangle;
 pub use paint::{Color, PaintError, Painted};
@@ -110,6 +117,7 @@ pub use path::{
     Arrival, Chain, ChainPen, Corner, CornerCut, EllipseOptions, Loop, Path, RectanglePosition,
     SmoothOptions, polyside_inner_radius, toward,
 };
+pub use placement::{Placement, PlacementError};
 pub use plane::{Axis, Direction, Plane, PlaneName};
 pub use primitive::{
     BoxPosition, RingOptions, RoundOptions, block, cone, cylinder, ellipsoid, sphere, torus,

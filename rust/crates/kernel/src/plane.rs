@@ -146,6 +146,11 @@ impl Plane {
         Self::new(normal.0 * offset, x, normal)
     }
 
+    /// A plane whose x direction is known to be square to its normal
+    pub(crate) fn of_square(origin: V3, x: Direction, normal: Direction) -> Self {
+        Self { origin, x, normal }
+    }
+
     /// The same directions with the sketch origin at another place
     pub fn at(self, origin: V3) -> Result<Self, ShapeError> {
         in_reach(origin)?;
