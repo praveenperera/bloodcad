@@ -1,5 +1,7 @@
 //! Parts whose features are known from how they were made, to judge what the finder says
 
+mod bars;
+
 use std::f64::consts::PI;
 
 use bloodcad_kernel::trig::{cos, tan};
@@ -10,6 +12,7 @@ use bloodcad_kernel::{
 };
 
 use crate::dice::Dice;
+use crate::stored::Digits;
 
 /// A family of such parts
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,6 +21,12 @@ pub enum Known {
     Plates,
     /// A turned shaft of cylinders and cones, some with a bore of several widths
     Shafts,
+    /// Such a plate after a binary file has held it
+    PlatesFromFile,
+    /// Such a shaft after a binary file has held it
+    ShaftsFromFile,
+    /// A plate with 15 holes, slots and windows, most of them with a bar across
+    Bars,
 }
 
 /// What the finder said about one part
@@ -29,9 +38,32 @@ pub struct KnownVerdict {
     pub faults: Vec<String>,
 }
 
-/// The largest error of a size or a place, in mm or degrees. Facets lie farther off than this, so
-/// the finder has to go by the surfaces
-const EXACT: f64 = 1e-6;
+/// Where the finder gets a part from
+#[derive(Clone, Copy)]
+enum Source {
+    Built,
+    File,
+}
+
+impl Source {
+    fn hold(self, s: &Solid) -> Result<Solid, ShapeError> {
+        match self {
+            Self::Built => Ok(s.clone()),
+            Self::File => Digits::Binary.of(s),
+        }
+    }
+
+    /// The largest error of a size or a place, in mm or degrees
+    ///
+    /// Facets lie farther off than this, so the finder has to go by the surfaces, and for a file by
+    /// those that it fits
+    fn slack(self) -> f64 {
+        match self {
+            Self::Built => 1e-6,
+            Self::File => 1e-3,
+        }
+    }
+}
 
 /// The distance between the middles of two fields
 const FIELD: f64 = 16.0;
@@ -41,13 +73,22 @@ type Made = (FeatureKind, V3, V3);
 
 impl Known {
     /// Every family
-    pub const ALL: [Self; 2] = [Self::Plates, Self::Shafts];
+    pub const ALL: [Self; 5] = [
+        Self::Plates,
+        Self::Shafts,
+        Self::PlatesFromFile,
+        Self::ShaftsFromFile,
+        Self::Bars,
+    ];
 
     /// The name on the command line
     pub fn name(self) -> &'static str {
         match self {
             Self::Plates => "plates",
             Self::Shafts => "shafts",
+            Self::PlatesFromFile => "plates-from-file",
+            Self::ShaftsFromFile => "shafts-from-file",
+            Self::Bars => "bars",
         }
     }
 }
@@ -57,8 +98,11 @@ impl Known {
 pub fn known_judge(family: Known, seed: u64) -> Result<KnownVerdict, ShapeError> {
     let mut d = Dice::new(seed);
     match family {
-        Known::Plates => plate(&mut d),
-        Known::Shafts => shaft(&mut d),
+        Known::Plates => plate(&mut d, Source::Built),
+        Known::Shafts => shaft(&mut d, Source::Built),
+        Known::PlatesFromFile => plate(&mut d, Source::File),
+        Known::ShaftsFromFile => shaft(&mut d, Source::File),
+        Known::Bars => bars::barred(&mut d),
     }
 }
 
@@ -76,7 +120,7 @@ fn numbers(kind: FeatureKind) -> (String, Vec<f64>) {
     (words, found)
 }
 
-fn is_like(a: FeatureKind, b: FeatureKind) -> bool {
+fn is_like(a: FeatureKind, b: FeatureKind, slack: f64) -> bool {
     // the finder takes the length of a rounded edge from the area of its facets
     if let (
         FeatureKind::Round {
@@ -91,15 +135,26 @@ fn is_like(a: FeatureKind, b: FeatureKind) -> bool {
         },
     ) = (a, b)
     {
-        return inner == i && (radius - r).abs() < EXACT && (length / l - 1.0).abs() < 0.01;
+        return inner == i && (radius - r).abs() < slack && (length / l - 1.0).abs() < 0.01;
     }
     let ((words, sizes), (other, others)) = (numbers(a), numbers(b));
-    let near = |(x, y): (&f64, &f64)| (x - y).abs() < EXACT;
+    let near = |(x, y): (&f64, &f64)| (x - y).abs() < slack;
     words == other && sizes.len() == others.len() && sizes.iter().zip(&others).all(near)
 }
 
 /// Compares the list of the finder with the features that a part has
-fn judged(s: &Solid, made: &[Made], high: f64) -> KnownVerdict {
+fn judged(s: &Solid, made: &[Made], high: f64, slack: f64) -> KnownVerdict {
+    judged_of(s, made, high, slack, |_| true)
+}
+
+/// Compares only features of some kinds
+fn judged_of(
+    s: &Solid,
+    made: &[Made],
+    high: f64,
+    slack: f64,
+    is_asked: impl Fn(FeatureKind) -> bool,
+) -> KnownVerdict {
     let mut verdict = KnownVerdict {
         features: made.len(),
         faults: Vec::new(),
@@ -112,20 +167,20 @@ fn judged(s: &Solid, made: &[Made], high: f64) -> KnownVerdict {
         }
     };
     let mut left: Vec<Made> = made.to_vec();
-    for f in &t.features() {
+    for f in t.features().iter().filter(|f| is_asked(f.kind())) {
         let fits = |&(kind, at, way): &Made| {
             let axis = f.axis().map_or(way, |a| a.vector());
-            let lies = (f.at() - at).len() < EXACT && (axis - way).len() < EXACT;
+            let lies = (f.at() - at).len() < slack && (axis - way).len() < slack;
             // both ends of a hole that is open at both can be its mouth
             let is_even = match kind {
                 FeatureKind::Hole { mouth, floor, .. } => mouth == floor,
                 _ => kind.goes_through() == Some(true),
             };
             let turned =
-                is_even && (f.at() - (at + way * high)).len() < EXACT && (axis + way).len() < EXACT;
+                is_even && (f.at() - (at + way * high)).len() < slack && (axis + way).len() < slack;
             // an inner corner is found somewhere along its edge, looking either way
             let is_corner = matches!(kind, FeatureKind::Round { .. });
-            is_like(f.kind(), kind) && (lies || turned || is_corner)
+            is_like(f.kind(), kind, slack) && (lies || turned || is_corner)
         };
         match left.iter().position(fits) {
             Some(i) => {
@@ -153,7 +208,7 @@ fn prism(outline: Loop, turn: f64, height: f64) -> Result<Solid, ShapeError> {
     extrude(&Profile::new(turned)?, height, Tolerance::default())
 }
 
-fn plate(d: &mut Dice) -> Result<KnownVerdict, ShapeError> {
+fn plate(d: &mut Dice, from: Source) -> Result<KnownVerdict, ShapeError> {
     let high = d.between(4.0, 12.0);
     let size = v3(5.0 * FIELD, 3.0 * FIELD, high);
     let mut part = block(size, BoxPosition::Corner(ORIGIN))?;
@@ -181,7 +236,8 @@ fn plate(d: &mut Dice) -> Result<KnownVerdict, ShapeError> {
         m.1 = to.point(m.1);
         m.2 = to.vector(m.2);
     }
-    Ok(judged(&part.moved(to)?, &made, high))
+    let part = from.hold(&part.moved(to)?)?;
+    Ok(judged(&part, &made, high, from.slack()))
 }
 
 /// What one field of a plate gets: a tool with its mouth or foot in the origin, the features that it
@@ -403,7 +459,7 @@ fn some_steps(d: &mut Dice, low: f64, high: f64, length: Option<f64>) -> Vec<Rou
     steps
 }
 
-fn shaft(d: &mut Dice) -> Result<KnownVerdict, ShapeError> {
+fn shaft(d: &mut Dice, from: Source) -> Result<KnownVerdict, ShapeError> {
     let steps = some_steps(d, 4.0, 15.0, None);
     let length: f64 = steps.iter().map(|s| s.length).sum();
     let mut part = lathed(&outline_of(&steps))?;
@@ -420,7 +476,8 @@ fn shaft(d: &mut Dice) -> Result<KnownVerdict, ShapeError> {
         part = part.cut(&lathed(&points)?)?;
         rows.push((true, bore));
     }
-    let part = part.moved(d.place(80.0))?;
+    let part = from.hold(&part.moved(d.place(80.0))?)?;
+    let slack = from.slack();
     let mut verdict = KnownVerdict {
         features: rows.iter().map(|(_, steps)| steps.len()).sum(),
         faults: Vec::new(),
@@ -437,7 +494,7 @@ fn shaft(d: &mut Dice) -> Result<KnownVerdict, ShapeError> {
         let same = |found: &[RoundStep]| {
             let near = |(a, b): (&RoundStep, &RoundStep)| {
                 let gaps = [a.from - b.from, a.to - b.to, a.length - b.length];
-                gaps.iter().all(|g| g.abs() < EXACT)
+                gaps.iter().all(|g| g.abs() < slack)
             };
             found.len() == steps.len() && found.iter().zip(steps).all(near)
         };
@@ -445,14 +502,20 @@ fn shaft(d: &mut Dice) -> Result<KnownVerdict, ShapeError> {
             r.hollow == *hollow && (same(&r.steps) || same(&(*r).clone().turned().steps))
         });
         match found {
-            None => verdict.faults.push(format!("no row {hollow} {steps:?}")),
+            None => {
+                let list: Vec<String> = all.iter().map(ToString::to_string).collect();
+                let list = list.join(", ");
+                verdict
+                    .faults
+                    .push(format!("no row {hollow} {steps:?} among: {list}"));
+            }
             Some(r) => {
-                if r.ends != [RowEnd::Level; 2] || (r.around - 360.0).abs() > EXACT {
+                if r.ends != [RowEnd::Level; 2] || (r.around - 360.0).abs() > slack {
                     verdict
                         .faults
                         .push(format!("ends {:?} {}", r.ends, r.around));
                 }
-                if (r.length() - length).abs() > EXACT {
+                if (r.length() - length).abs() > slack {
                     verdict.faults.push(format!("length {}", r.length()));
                 }
             }

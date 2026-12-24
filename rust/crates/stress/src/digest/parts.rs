@@ -21,10 +21,21 @@ impl Hash {
         }
     }
 
-    fn surface(&mut self, s: Surface) {
+    /// Adds a surface, and gives the number of its kind
+    pub(super) fn surface(&mut self, s: Surface) -> u64 {
+        let kind = match s {
+            Surface::Flat { .. } => 1,
+            Surface::Cylinder { .. } => 2,
+            Surface::Cone { .. } => 3,
+            Surface::Sphere { .. } => 4,
+            Surface::Torus { .. } => 5,
+            Surface::Turned { .. } => 6,
+            Surface::Free => 7,
+            Surface::Unknown { .. } => 8,
+        };
+        self.add(kind);
         match s {
             Surface::Flat { through, outward } => {
-                self.add(1);
                 self.place(through);
                 self.place(outward.vector());
             }
@@ -33,7 +44,6 @@ impl Hash {
                 radius,
                 hollow,
             } => {
-                self.add(2);
                 self.place(axis.through);
                 self.place(axis.direction.vector());
                 self.number(radius);
@@ -44,7 +54,6 @@ impl Hash {
                 degrees,
                 hollow,
             } => {
-                self.add(3);
                 self.place(axis.through);
                 self.place(axis.direction.vector());
                 self.number(degrees);
@@ -55,7 +64,6 @@ impl Hash {
                 radius,
                 hollow,
             } => {
-                self.add(4);
                 self.place(center);
                 self.number(radius);
                 self.add(hollow.into());
@@ -66,7 +74,6 @@ impl Hash {
                 tube_radius,
                 hollow,
             } => {
-                self.add(5);
                 self.place(axis.through);
                 self.place(axis.direction.vector());
                 self.number(ring_radius);
@@ -74,14 +81,13 @@ impl Hash {
                 self.add(hollow.into());
             }
             Surface::Turned { axis, off, .. } => {
-                self.add(6);
                 self.place(axis.through);
                 self.place(axis.direction.vector());
                 self.number(off);
             }
-            Surface::Free => self.add(7),
-            Surface::Unknown { .. } => self.add(8),
+            Surface::Free | Surface::Unknown { .. } => {}
         }
+        kind
     }
 
     pub(super) fn done(&self, name: &str, count: usize) -> String {
@@ -459,7 +465,7 @@ fn digest_searches(t: &Topology<'_>, asked: &Asked) -> String {
     out.join(",")
 }
 
-fn digest_solid(s: &Solid, seed: u64) -> String {
+pub(super) fn digest_solid(s: &Solid, seed: u64) -> String {
     let t = match s.topology() {
         Ok(t) => t,
         Err(e) => return error(e.kind),

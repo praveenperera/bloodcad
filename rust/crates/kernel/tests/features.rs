@@ -4,7 +4,12 @@
 #[allow(dead_code, reason = "shared with the tests of faces and edges")]
 mod support;
 
+#[path = "shown/files.rs"]
+#[allow(dead_code, reason = "shared with the tests of surfaces from files")]
+mod files;
+
 mod features {
+    mod files;
     mod finding;
     mod kinds;
     mod parts;

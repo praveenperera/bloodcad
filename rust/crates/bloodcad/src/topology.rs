@@ -161,7 +161,6 @@ fn coded(kind: InspectErrorKind) -> (FaultCode, Option<&'static str>) {
             FaultCode::UnknownFaceName,
             Some("`face_names` lists the names that the solid has"),
         ),
-        InspectErrorKind::Unrecorded => (FaultCode::NotExact, None),
         InspectErrorKind::Shape(kind) => crate::fault::coded(kind),
     }
 }
