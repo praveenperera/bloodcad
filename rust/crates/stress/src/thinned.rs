@@ -163,7 +163,7 @@ fn close_bodies(d: &mut Dice, gap: f64) -> Result<[Solid; 2], ShapeError> {
         d.shift(1.0).unit() * 40.0
     };
     let second = second.moved(Affine::shift(aside))?;
-    let near = first.closest_points(&second);
+    let near = first.closest_points(&second)?;
     let way = near.first - near.second;
     let second = second.moved(Affine::shift(way * (1.0 - gap / near.distance)))?;
     Ok([first, second])
@@ -225,10 +225,12 @@ pub fn fault_of(part: &ThinnedPart, new: &Solid, farthest: f64) -> Option<String
         return Some(format!("volume {before} became {after}"));
     }
     if let Some(gap) = part.gap {
-        let [a, b] = &new.bodies()[..] else {
-            return Some(format!("{} bodies are left", new.bodies().len()));
+        // a judge runs without a budget
+        let bodies = new.bodies().expect("nobody stops it");
+        let [a, b] = &bodies[..] else {
+            return Some(format!("{} bodies are left", bodies.len()));
         };
-        let left = a.closest_points(b).distance;
+        let left = a.closest_points(b).expect("nobody stops it").distance;
         if left < gap / 2.0 - 1e-6 {
             return Some(format!("a gap of {gap} mm became {left}"));
         }

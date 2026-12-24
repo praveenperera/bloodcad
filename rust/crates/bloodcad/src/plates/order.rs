@@ -223,6 +223,7 @@ impl Order {
         };
         let text = pretty(&raw)
             .map_err(|e| Fault::new(FaultCode::BadFile, ORDER, format!("it has no text: {e}")))?;
-        File::new(ORDER, text.into_bytes())
+        // a project may never list a part that this file does not know, also when the export is cut off
+        File::new(ORDER, text.into_bytes()).map(File::guarding)
     }
 }

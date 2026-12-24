@@ -1,5 +1,6 @@
 //! Layers over a surface without tiny steps
 
+use crate::budget::Limit;
 use crate::ids::{Id, Table, Triangle};
 use crate::offset::layer::{Layer, LayerSpec};
 use crate::solid::{Draft, Solid};
@@ -55,29 +56,32 @@ impl Layer<'_> {
     /// Along the seam of a round, facets that miss each other by a few thousandths of a millimeter
     /// leave narrow triangles that stand upright. Each would get rounds as large as the depth of
     /// the layer, with thousands of triangles, and none of them shows in the result
-    pub(super) fn evened(self, stay: Stay) -> Option<EvenBase> {
+    pub(super) fn evened(self, stay: Stay) -> Result<Option<EvenBase>, Limit> {
         let chord = self.spec.tolerance.chord;
-        EVEN_MOVES.into_iter().find_map(|most| {
-            FACET_STEPS.into_iter().find_map(|times| {
+        for most in EVEN_MOVES {
+            for times in FACET_STEPS {
                 let limits = EvenLimits {
                     step: times * chord,
                     most: most * chord,
                 };
-                self.evened_below(limits, stay)
-            })
-        })
+                if let Some(even) = self.evened_below(limits, stay)? {
+                    return Ok(Some(even));
+                }
+            }
+        }
+        Ok(None)
     }
 
-    fn evened_below(self, limits: EvenLimits, stay: Stay) -> Option<EvenBase> {
+    fn evened_below(self, limits: EvenLimits, stay: Stay) -> Result<Option<EvenBase>, Limit> {
         let s = self.solid;
         let EvenLimits { step, most } = limits;
         // the layer starts below the lowest place of a step, which takes a part of its depth
         if step > 0.1 * self.spec.depth {
-            return None;
+            return Ok(None);
         }
         let steps: Table<Triangle, bool> = s.triangles().map(|t| self.is_step(t, step)).collect();
         if !steps.iter().any(|&is| is) {
-            return None;
+            return Ok(None);
         }
         // a second set of face numbers for the triangles without a layer, which also keeps the
         // border between both in place
@@ -102,16 +106,17 @@ impl Layer<'_> {
             Stay::Loose => Table::new(),
         };
         let split = s.clone().with_faces(faces);
-        let made = Draft::from(split)
-            .cleaned_beside(&steps, step, &stiff)?
-            .solid;
+        let Some(made) = Draft::from(split).cleaned_beside(&steps, step, &stiff)? else {
+            return Ok(None);
+        };
+        let made = made.solid;
         // a step may also go when narrow triangles turn, with as many as before
         if made.corners() == s.corners() {
-            return None;
+            return Ok(None);
         }
         // the far side of the layer is off by no more than the surface has moved
-        if !made.stays_near(&s.facets(), most) || !s.stays_near(&made.facets(), most) {
-            return None;
+        if !made.stays_near(&s.facets(), most)? || !s.stays_near(&made.facets(), most)? {
+            return Ok(None);
         }
         let even = EvenBase {
             kept: made.face_numbers().map(|f| f.row() < count),
@@ -124,7 +129,7 @@ impl Layer<'_> {
         // with some steps gone and others not, a wall takes long, or comes out uneven beside them
         let layer = even.layer();
         let has_step = || layer.solid.triangles().any(|t| layer.is_step(t, step));
-        (stay == Stay::Loose || !has_step()).then_some(even)
+        Ok((stay == Stay::Loose || !has_step()).then_some(even))
     }
 
     /// Whether a triangle is narrower than `step` and stands off its neighbors like a step, away

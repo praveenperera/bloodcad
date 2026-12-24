@@ -1,6 +1,6 @@
 //! What goes into a STEP file, and the choice of its form
 
-use bloodcad_kernel::{Color, FaceNumber, Painted, Placement, Table, V3, in_parallel};
+use bloodcad_kernel::{Color, FaceNumber, Limit, Painted, Placement, Table, V3, in_parallel};
 use thiserror::Error;
 
 use super::flat::{FlatBody, FlatFace};
@@ -24,6 +24,9 @@ pub enum StepWriteError {
     /// read STEP files take places so close to each other for one
     #[error("a wall, a slit or an edge is too thin for a STEP file, near {0:?}")]
     TooThin(V3),
+    /// The budget is used up
+    #[error(transparent)]
+    OverBudget(#[from] Limit),
 }
 
 /// How a STEP file describes the flat faces of a body
@@ -212,7 +215,7 @@ fn bodies_of(paint: &Painted) -> Result<Vec<FlatBody>, StepWriteError> {
     for (t, &face) in solid.face_numbers().numbered() {
         colors[face] = shown[t];
     }
-    in_parallel(&solid.bodies(), |body| FlatBody::of(body, &colors))
+    in_parallel(&solid.bodies()?, |body| FlatBody::of(body, &colors))
         .into_iter()
         .collect()
 }

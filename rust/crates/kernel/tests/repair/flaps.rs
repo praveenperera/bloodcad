@@ -86,7 +86,7 @@ fn a_folded_flap_leaves_neither_a_body_nor_a_notch() {
         for flap in [[[a, p, b], [p, q, b]], [[a, b, p], [p, b, q]]] {
             let r = mended(&soup(&[&s], &flap));
             assert_near(r.solid.volume(), 12000.0, 1e-6);
-            assert_eq!(r.solid.bodies().len(), 1);
+            assert_eq!(r.solid.bodies().unwrap().len(), 1);
             assert_eq!(r.report.dropped.len(), 1);
             assert!(r.report.volume_doubt > 1.0 && r.report.volume_doubt < 100.0);
         }

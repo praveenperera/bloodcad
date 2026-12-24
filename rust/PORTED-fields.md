@@ -45,10 +45,6 @@ of each family, no point of 518,640 lies farther off than the part itself says, 
   the place, and nothing refuses it when it gets thin
 - brepjs calls its operations by other names. They stand in the comments of the kernel
 
-### Tests of Blood that wait
-
-- `a post with a blend prints without a problem` needs the checks of printing. The files of 289 blends pass `bloodcad-check`
-
 ## Free-form surfaces
 
 `stress digest free all 1 300` and `stress digest stretched all 1 1500` compare whole results as `fields` does.
@@ -64,7 +60,9 @@ of each family, no point of 518,640 lies farther off than the part itself says, 
 | `stretch` | `stretch.rs`, `stretch/{prism,slab}.rs` | same |
 | `freeform_sweep` | none yet | needs the frames and laws of sweeps along a path |
 
-Of 7,136 solids and refusals of free surfaces all are the same, and so are 6,000 stretches, refusals among them.
+Of 7,136 solids and refusals of free surfaces 7,098 are the same. The others are refusals of surfaces that run into themselves in
+several places. Since the core searches faster, it can come upon another one of these first. Of 6,000 stretches and refusals 5,999 are
+the same, and one refusal differs on purpose (below).
 
 Models use these through `bloodcad`: `Wire`, `FreeSurface`, `FreePatch`, `GuidedLoft`, `Solid::stretched` and
 `Solid::stretched_at`. [docs/surfaces.md](docs/surfaces.md) and [docs/stretch.md](docs/stretch.md) show them.
@@ -76,7 +74,14 @@ before: 3,000 parts with 118,891 places, 0 wrong. It takes a refusal as right on
 ### Changed on purpose
 
 - **A stretch tells a leaning wall apart from a face that is not flat**, with a place on the wall. Blood says `NotFlat` for both
-- **A stretch that takes too much says how much can go away**, and that much works
+- **A stretch that takes too much says how much can go away**, and that much works. Where nothing can, it says that the part does not
+  run straight there
+- **A stretch that takes the whole straight piece at the back end says how much of it can go away.** Blood says `Missed` there, as its
+  plane ends up on the end of the part
+- **A plane in the open air between two bodies is refused for both ways.** Blood refuses to make such a part longer, but moves its
+  bodies closer for a distance below zero
+- **Knots that tear a ring open or leave a control point without any pull are refused.** Blood takes them at the ends, and fills a torn
+  ring as if it were whole
 - **A stretched part from a grid keeps the error of its faces**
 - More refusals carry a place, such as a guide that misses an outline
 
@@ -105,6 +110,8 @@ ball in halves whose rim does not say which half is meant.
 - **A corner that is off the tip of a cone by the digits of a file is the tip.** Blood gives the face a sliver
 - **The search for a place on a surface goes on where its steps ran out**, and does not take the last one for an answer. In Blood an edge
   can lie 0.00006 mm beside its surface
+- **A turned surface that starts beside a knot by a rounding starts at the knot.** Its pole was there twice otherwise, and a search beside
+  the pole could stop at it. Blood has this fault too
 - More refusals carry a place
 
 ## Frames and trusses
@@ -122,5 +129,8 @@ Models use these through `bloodcad`: `Bar`, `Solid::frame` and `FrameOptions`. [
 ### Changed on purpose
 
 - Every refusal has a place where one shows it
+- A radius of the balls that is not above zero is no size (`BadBall`). Blood says that such balls are too small
+- Balls that are too small are refused at the point that needs the largest one. Blood names the first point, and the size that it
+  tells can be too small for the next one
 - Whether a frame may fall apart is `FrameBodies::One` or `Several`, and not `true`
 - In `bloodcad` a bar goes from place to place. Nobody numbers points, so no number can be wrong and no point can be left over

@@ -132,7 +132,7 @@ impl Path {
     pub fn through(&mut self, points: &[V2]) -> Result<&mut Self, ShapeError> {
         let all: Vec<V2> = [self.last].iter().chain(points).copied().collect();
         for c in curves_through(&all, Ends::Open)? {
-            self.follow(c);
+            self.follow(c)?;
         }
         Ok(self)
     }
@@ -168,7 +168,7 @@ impl Path {
             curves[first] = curves[first].pinned(p.first, curves[first].to_point());
             curves[last] = curves[last].pinned(curves[last].from_point(), p.first);
             for c in curves {
-                p.follow(c);
+                p.follow(c)?;
             }
         } else {
             p.through(&points[1..])?;
@@ -182,6 +182,9 @@ impl Loop {
     pub fn through(points: &[V2]) -> Result<Self, ShapeError> {
         let first = points.first().ok_or(Degenerate)?;
         let all: Vec<V2> = points.iter().chain([first]).copied().collect();
-        curves_through(&all, Ends::Closed).map(Self::of_curves)
+        // the control points can lie beyond the points that the curve runs through
+        let curves = curves_through(&all, Ends::Closed)?.into_iter();
+        let in_reach: Option<Vec<Curve>> = curves.map(Curve::if_in_reach).collect();
+        Ok(Self::of_curves(in_reach.ok_or(OutOfReach)?))
     }
 }

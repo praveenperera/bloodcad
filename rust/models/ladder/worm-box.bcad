@@ -1,0 +1,91 @@
+//! A gearbox for a turntable: one turn of the worm moves the wheel by one of its 24 teeth
+
+let teeth = 24
+let module = 2mm
+let box_height = 32mm
+let split = box_height / 2
+/// The room beside each flank of a tooth
+input backlash: Length = 0.2mm in 0.15mm..=0.4mm
+
+/// A size of ball bearing
+struct Bearing { outside: Length, wide: Length }
+let bearing = Bearing(outside: 22mm, wide: 7mm)
+let seat = bearing.outside / 2 + 0.1mm
+
+/// A piece of a round shaft: its radius, and where it starts and ends
+struct Step { radius: Length, from: Length, to: Length }
+
+fn build() -> Result<Design> {
+    let gears = worm_gears(
+        wheel_teeth: teeth,
+        module: module,
+        measured: .Transverse,
+        backlash: backlash,
+        worm_diameter: 20mm,
+        worm_length: 36mm,
+        wheel_thickness: 10mm,
+    )?.drive()
+    let worm = part("worm", worm(gears)?, supports: .Everywhere, most_overhang: 2000mm2, least_contact: 0mm2)?
+    let wheel = part("wheel", wheel(gears.first())?, supports: .Everywhere, most_overhang: 2000mm2)?
+    let bottom = part("bottom", bottom()?)?
+    let top = part("top", top()?, print: turn(180deg, around: X))?
+    design(
+        parts: [bottom, top, worm, wheel],
+        fits: [clearance(worm, wheel, gap: backlash)?],
+    )
+}
+
+/// The gears come with the wheel on the ground and the worm on its x side. Here the worm lies on the side of -y
+fn home(solid: Solid) -> Result<Solid> { solid.moved(turn(-90deg, around: Z))?.moved((0mm, 0mm, 11mm)) }
+
+fn along(step: Step) -> Result<Solid> {
+    bar(from: (step.from, -34mm, split), to: (step.to, -34mm, split), radius: step.radius).solid()
+}
+fn upright(step: Step) -> Result<Solid> {
+    cylinder(radius: step.radius, height: step.to - step.from, at: (0mm, 0mm, step.from))
+}
+
+fn worm(gears: GearDrive) -> Result<Solid> {
+    let shaft = [Step(5.5mm, from: -22mm, to: 22mm), Step(3.95mm, from: -29mm, to: 50mm)]
+    let flat = box(width: 20mm, depth: 5mm, height: 10mm, center: (46mm, -39.5mm, split))?
+    home(gears.second().moved(gears.place())?)?.join_all(for step in shaft { along(step)? })?.cut(flat)
+}
+
+fn wheel(gear: Solid) -> Result<Solid> {
+    let shaft = [Step(5.5mm, from: 10.2mm, to: 21.8mm), Step(3.95mm, from: 3.5mm, to: 45mm)]
+    let flat = box(width: 10mm, depth: 5mm, height: 14mm, center: (0mm, 5.5mm, 40mm))?
+    home(gear)?.join_all(for step in shaft { upright(step)? })?.cut(flat)
+}
+
+let screws: List<Point2> = [(-26mm, -51.5mm), (26mm, -51.5mm), (-26mm, 26mm), (26mm, 26mm)]
+
+/// The half below the split. That above it has the same rooms, turned over
+fn half() -> Result<Solid> {
+    let outside = rounded_rectangle(width: 64mm, height: 90mm, radius: 6mm, at: (0mm, -13mm))?.extrude(split)?
+    let room = upright(Step(27.5mm, from: 3mm, to: split + 1mm))?
+    let ring = upright(Step(14mm, from: 2mm, to: 3mm + bearing.wide))?
+    let rooms = [
+        upright(Step(seat, from: 3mm, to: 11mm))?,
+        along(Step(13mm, from: -19mm, to: 19mm))?,
+        along(Step(6.5mm, from: -22mm, to: 22mm))?,
+        along(Step(seat, from: -29.1mm, to: -21.9mm))?,
+        along(Step(seat, from: 21.9mm, to: 29.1mm))?,
+        // the end of the shaft turns, so it gets more room than the bearing behind it
+        along(Step(4.5mm, from: -29.6mm, to: -29mm))?,
+        along(Step(4.5mm, from: 29mm, to: 33mm))?,
+    ]
+    let holes = for at in screws { cylinder(radius: 2.2mm, height: split + 2mm, at: (at.x, at.y, -1mm))? }
+    outside.cut(room)?.join(ring)?.cut_all(rooms.concat(holes))
+}
+
+fn bottom() -> Result<Solid> {
+    let corner = 3.6mm / cos(30deg)
+    let nut = polygon(for i in 0..6 { (corner * sin(60deg * i), -corner * cos(60deg * i)) })?
+    half()?.cut_all(for at in screws { nut.moved(at)?.extrude(5.4mm)? })
+}
+
+fn top() -> Result<Solid> {
+    let heads = for at in screws { cylinder(radius: 4mm, height: 6mm, at: (at.x, at.y, box_height - 5.4mm))? }
+    let shaft = cylinder(radius: 4.5mm, height: 5mm, at: (0mm, 0mm, 28mm))?
+    half()?.moved(mirror(through: GROUND.moved((0mm, 0mm, split))?))?.cut_all(heads.concat([shaft]))
+}

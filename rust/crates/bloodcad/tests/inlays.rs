@@ -144,10 +144,9 @@ fn an_inlay_falls_onto_a_part_of_any_shape() {
         .unwrap();
     let both = made.body.volume() + made.inlay.volume();
     assert!((both - egg.volume()).in_mm3().abs() < 1e-3);
-    // the drawing lies with its x along the y of the part
     // straight sides keep the outline, and the floor is a ball of 18 mm
     let bounds = made.inlay.bounds();
-    assert!((bounds.high().y - mm(5.0)).abs() < mm(1e-6), "{bounds:?}");
+    assert!((bounds.high().x - mm(5.0)).abs() < mm(1e-6), "{bounds:?}");
     let corner = (18.0_f64 * 18.0 - 34.0).sqrt();
     assert!((bounds.low().z - mm(corner)).abs() < mm(0.03), "{bounds:?}");
     let lean = egg.inlaid_along(&bar(30.0, 6.0), above, Inlay::new(mm(2.0)));

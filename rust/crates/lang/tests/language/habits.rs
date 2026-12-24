@@ -67,12 +67,18 @@ fn a_known_name_from_elsewhere_gets_code_that_works_here() {
         ("cube(1mm)", "box("),
         ("ball(1mm)", "sphere("),
         ("square(1mm)", "rectangle("),
+        ("hexagon(4mm)", "polygon(for i in 0..6 {"),
         ("c.linear_extrude(1mm)", "drawing.extrude(1mm)?"),
         ("c.lathe()", "drawing.revolve(around: Z, on: FRONT)?"),
         ("move_to(1mm)", "path(from: (0mm, 0mm))?"),
         ("path.line_to(1mm)", "path.line((1mm, 2mm))?"),
         ("path.bezier(1mm)", "path.curve("),
         ("a.bevel(1mm)", "drawing.beveled(1mm)?"),
+        ("side.thickened(1mm)", "side.with_thickness(2mm, .Back)?"),
+        (
+            "edges().of(faces().flat())",
+            "edges().beside(faces().flat())",
+        ),
         ("a.fillet_edges(1mm)", "drawing.rounded(1mm)?"),
         ("a.delete_face(1mm)", "a.without_faces("),
         (
@@ -83,8 +89,19 @@ fn a_known_name_from_elsewhere_gets_code_that_works_here() {
             "a.knurl()",
             "a.gripped(on: a.skin_at(at: place, up: Z)?, length: 10mm)?",
         ),
-        ("a.hollow(1mm)", "a.voxel_shell(wall: 2mm, cell: 0.5mm)?"),
+        (
+            "a.hollowed(1mm)",
+            "a.shell(open: faces().facing(Z), wall: 2mm)?",
+        ),
         ("load_stl(1)", "scan.read_stl(unit: .Millimeter)?.solid()?"),
+        (
+            "a.fill_holes()",
+            "scan.read_stl(unit: .Millimeter)?.parts()[0].repaired()?.solid",
+        ),
+        (
+            "a.decimate(0.5)",
+            "a.with_fewer_triangles(within: 0.05mm)?.solid",
+        ),
         ("a.select(1)", "a.find_face(faces().facing(Z))?"),
         ("a.select_edges()", "a.find_edges(edges().convex())?"),
         ("a.topology()", "a.edges_of(face)?"),
@@ -143,8 +160,18 @@ fn a_call_on_the_wrong_kind_of_shape_says_what_works_on_it() {
         ("a.turned(30deg)", "a.moved(turn(30deg, around: Z))?"),
         ("a.scaled(2)", "a.moved(stretch("),
         ("a.mirrored()", "a.moved(mirror(through: plane))?"),
+        ("a.mirror(X)", "`a.moved(mirror(through: plane))?`"),
+        ("a.split(plane)", "seams: [seam(plane, .Flat)?])?`"),
+        (
+            "edges().on(faces().flat())",
+            "`edges().beside(faces().flat())`",
+        ),
+        ("faces().flat().edges()", "`edges().beside(faces().flat())`"),
         ("a.rounded(1mm)", "drawing.rounded(1mm)?"),
-        ("a.offset(1mm)", "bloodcad calls Solid"),
+        (
+            "side.thicken(faces().flat(), thickness: 1mm)",
+            "`.with_thickness(2mm, .Back)?`",
+        ),
         ("face.normal()", "face.outward()"),
         ("a.cylinder()", "write `solid.faces(faces().cylinder(..))?`"),
         ("drawing.cut_all([outline])", "`outline.with_holes(loops)?`"),
@@ -157,6 +184,14 @@ fn a_call_on_the_wrong_kind_of_shape_says_what_works_on_it() {
         ("beam.moved((0mm, 0mm, 1mm))", "`frame(bars)?`"),
         ("part(\"side\", side)", "`.with_thickness(2mm, .Back)?`"),
         ("loft([outline, outline])", "`outline.on(GROUND)`"),
+        (
+            "part(\"scan\", scan.read_stl(unit: .Millimeter)?)",
+            "`.solid()?`",
+        ),
+        (
+            "part(\"ball\", implicit_sphere(radius: 5mm)?)",
+            "`.to_solid()?`",
+        ),
         ("patch(path)", "`path.on(GROUND)?`"),
         ("drawing.join_all([outline])", "{ all.join(other)? }`"),
         ("outline.filled()", "leave `.filled()` out"),
@@ -190,8 +225,22 @@ fn an_argument_of_another_program_says_what_it_is_here() {
             "cone(bottom: 1mm, top: 2mm, height: 2mm, at: place, along: X)",
             "`.moved(turn(90deg, around: Y))?`",
         ),
+        (
+            "a.shell(open: faces().facing(Z), thickness: 0.1mm)",
+            "`wall:`",
+        ),
+        ("a.shell(faces: faces().facing(Z), wall: 0.1mm)", "`open:`"),
         ("plane(at: place, facing: -Y, right: X)", "?.with_x(X)?`"),
         ("circle(diameter: 2mm)", "`radius:`"),
+        ("polygon(sides: 6, radius: 4mm)", "`polygon(for i in 0..6 {"),
+        (
+            "part(\"a\", a, facing: -Z)",
+            "`print: turn(180deg, around: X)`",
+        ),
+        (
+            "ellipse(width: 4mm, radius_y: 2mm)",
+            "with half of the width",
+        ),
         ("slot(length: 9mm, width: 2mm)", "radius: 1.5mm)?`"),
         (
             "box(width: 1mm, depth: 1mm, height: 1mm, at: place)",
@@ -212,6 +261,7 @@ fn an_argument_of_another_program_says_what_it_is_here() {
         "dbg(cone(bottom: 1mm, top: 2mm, height: 2mm, at: place)?.moved(turn(90deg, around: Y))?)",
         "dbg(plane(at: (0mm, 0mm, 0mm), facing: -Y)?.with_x(X)?)",
         "dbg(rounded_rectangle(width: 10mm, height: 3mm, radius: 1.5mm)?)",
+        "dbg(part(\"a\", a, print: turn(180deg, around: X))?)",
     ] {
         assert_eq!(errors(line), [], "{line}");
     }
@@ -592,4 +642,106 @@ fn a_whole_number_from_a_division_is_told_div() {
     // one branch of whole numbers and one of others are both numbers
     let line = "let digits = if condition { [7] } else { [17 / 10, 17 % 10] }\ndbg(digits)";
     assert_eq!(errors(line), []);
+}
+
+#[test]
+fn a_name_whose_value_cannot_be_read_says_nothing_more() {
+    // calls of the SDK have some of these names too, and must not be meant
+    for lines in [
+        "let on = |r| r * 2\n    dbg(on(5mm))",
+        "let on = |r: Length| {\n        r * 2\n    }\n    dbg([on(5mm), on(6mm)])",
+        "let turned = r => r * 2\n    dbg(turned(5mm).mm())",
+        "let area = 5mm as Float\n    dbg(area * 2 + 1mm)",
+    ] {
+        let told = errors(lines);
+        assert_eq!(told.len(), 1, "{lines}: {told:?}");
+        assert_eq!(told[0].0, Code::ForeignSyntax, "{lines}: {told:?}");
+    }
+}
+
+#[test]
+fn a_short_name_is_not_taken_for_another_word() {
+    // each is two letters away from a call, and none of them was meant
+    for call in ["hull(1mm)", "knob(1mm)", "a.hull()"] {
+        let told = errors(&format!("dbg({call})"));
+        let [(Code::UnknownCall, hint)] = &told[..] else {
+            panic!("`{call}` gives one unknown call: {told:?}");
+        };
+        assert!(hint.contains("bloodcad calls"), "`{call}`: {hint}");
+    }
+    // a slip of the pen still is
+    let told = errors("dbg(shpere(radius: 1mm, center: place))");
+    assert_eq!(told[0].1, "write `sphere`");
+    let told = errors("dbg(a.jion(b))");
+    assert_eq!(told[0].1, "write `join`");
+}
+
+#[test]
+fn faces_that_are_kept_together_say_how_to_get_a_list() {
+    let block = "let block = box(width: 9mm, depth: 9mm, height: 9mm, center: (0mm, 0mm, 0mm))?
+let flat = block.find_faces(faces().flat())?
+let sharp = block.find_edges(edges().convex())?
+";
+    let list = "`part.faces(faces().flat())?` gives a list";
+    for (line, right) in [
+        ("dbg(flat.len())", list),
+        ("dbg(flat.count())", list),
+        ("dbg(flat[0])", list),
+        ("dbg(for face in flat { face.area() })", list),
+        (
+            "dbg(sharp.first())",
+            "`part.edges(edges().convex())?` gives a list",
+        ),
+    ] {
+        let told = errors(&format!("{block}{line}"));
+        let [(_, hint)] = &told[..] else {
+            panic!("`{line}` gives one error: {told:?}");
+        };
+        assert!(hint.contains(right), "`{line}`: {hint}");
+    }
+}
+
+#[test]
+fn a_list_in_a_list_a_way_in_numbers_and_a_corner_say_what_to_write() {
+    let sizes = "width: 9mm, height: 9mm";
+    for (line, right) in [
+        ("dbg([1mm, ..[2mm, 3mm]])", "`[a, b].concat(list)`"),
+        ("dbg([...[2mm, 3mm], 1mm])", "`[a, b].concat(list)`"),
+        (
+            "dbg(direction(1, 1, 0)?)",
+            "`direction(toward: (1mm, 0mm, 1mm))?`",
+        ),
+        (
+            &format!("dbg(rectangle({sizes}, corner: (0mm, 0mm))?)"),
+            "write `at:` with its middle",
+        ),
+        (
+            "dbg(box(width: 9mm, depth: 9mm, height: 9mm, corner: (0mm, 0mm, 0mm))?)",
+            "write `center:`",
+        ),
+        (
+            "let disks = for x in [0mm, 9mm] { circle(radius: 2mm, at: (x, 0mm))? }
+    dbg(join_all(disks)?.area())",
+            "for other in list with all = list[0].drawing()",
+        ),
+        (
+            "let one = circle(radius: 2mm)?
+    dbg(for x in [1mm, 2mm] with all = one { all.join(circle(radius: x)?)? })",
+            "start with `one.drawing()`",
+        ),
+    ] {
+        let told = errors(line);
+        let [(_, hint)] = &told[..] else {
+            panic!("`{line}` gives one error: {told:?}");
+        };
+        assert!(hint.contains(right), "`{line}`: {hint}");
+    }
+}
+
+#[test]
+fn a_case_behind_an_unknown_value_says_nothing_of_its_own() {
+    // two enums have this case, and the call that would say which one is meant is not known
+    let told = errors("dbg(square(2mm)?.fit(.Diamond, true))");
+    let codes: Vec<Code> = told.iter().map(|(code, _)| *code).collect();
+    assert_eq!(codes, [Code::UnknownCall], "{told:?}");
 }

@@ -12,7 +12,7 @@ use crate::wire::Wire;
 /// An open row of lines and curves. [`Path::close`] makes a [`Loop`] of it, which can become a
 /// solid
 #[derive(Clone, Debug, PartialEq)]
-pub struct Path(kernel::Path);
+pub struct Path(pub(crate) kernel::Path);
 
 impl From<kernel::Path> for Path {
     fn from(path: kernel::Path) -> Self {

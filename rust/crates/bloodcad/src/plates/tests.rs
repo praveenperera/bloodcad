@@ -165,7 +165,7 @@ fn every_brim_that_a_part_asks_for_has_room_for_its_width() {
         ("c", Brim::Auto),
         ("d", Brim::Width(mm(2.0))),
     ];
-    let parts = brims.map(|(name, brim)| part(name, 40.0, 40.0).with_brim(brim));
+    let parts = brims.map(|(name, brim)| part(name, 40.0, 40.0).with_brim(brim).unwrap());
     let pieces = pieces(parts.to_vec());
     let plates = fresh(&pieces);
     assert_eq!(plates.iter().len(), 1);
@@ -187,7 +187,7 @@ fn no_brim_ends_at_the_edge_of_the_bed_while_another_plate_has_room_for_it() {
     for (size, count) in [(90.0, 2), (80.0, 1)] {
         let parts = ["a", "b"].map(|name| {
             let brim = Brim::Width(mm(20.0));
-            part(name, size, size).with_brim(brim)
+            part(name, size, size).with_brim(brim).unwrap()
         });
         let pieces = pieces(parts.to_vec());
         let plates = fresh(&pieces);

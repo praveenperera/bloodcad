@@ -4,17 +4,20 @@
 //! way and proves for each that the two stay apart, or cuts it in half
 
 mod contact;
-mod touch;
+mod thin;
+pub(crate) mod touch;
 
 use std::fmt;
 
 use crate::affine::Affine;
 use crate::ball::{BALL_STEP, InnerBall};
+use crate::budget::Limit;
 use crate::error::{ShapeError, ShapeErrorKind::Nothing};
 use crate::plane::Direction;
 use crate::solid::Solid;
 use crate::vector::{ORIGIN, V3};
 use contact::{Contact, Way};
+use thin::{ThinLooks, thin_looks};
 
 /// How deep a part that slides along another one may go into it before that stops it, in mm. The
 /// facets of round faces that touch reach into each other by about half as much
@@ -75,6 +78,12 @@ impl fmt::Display for SlideError {
 
 impl std::error::Error for SlideError {}
 
+impl From<Limit> for SlideError {
+    fn from(limit: Limit) -> Self {
+        Self::Shape(limit.into())
+    }
+}
+
 impl From<ShapeError> for SlideError {
     fn from(e: ShapeError) -> Self {
         Self::Shape(e)
@@ -85,6 +94,7 @@ impl From<ShapeError> for SlideError {
 struct Pushed<'a> {
     part: &'a Solid,
     other: &'a Solid,
+    along: Direction,
     way: Way,
 }
 
@@ -92,20 +102,22 @@ impl Solid {
     /// How far it can slide before another solid stops it, or whether it comes free
     ///
     /// Until the two touch, nothing in the way is missed. From there on it may slide along the
-    /// other one, which stops it when they reach 0.02 mm into each other anywhere. The two are only
-    /// compared every 0.2 mm then, or 720 times on a long way, so something thinner may be missed.
+    /// other one, which stops it when they reach 0.02 mm into each other anywhere. The two are
+    /// compared every 0.2 mm then, or 720 times on a long way, and once more wherever a wall is so
+    /// thin that the part would be through it between two looks. So what may be missed is only where
+    /// the two share little more than that 0.02 mm across the way too, such as two rims that graze.
     /// Solids that share more than that from the start give a travel of 0
     pub fn slide_to(&self, other: &Self, along: Direction) -> Result<Slide, SlideError> {
-        let along = along.vector();
+        let toward = along.vector();
         // how far it has to go until all of it is past the other one
         let low = self
             .points()
             .iter()
-            .fold(f64::INFINITY, |low, p| low.min(p.dot(along)));
+            .fold(f64::INFINITY, |low, p| low.min(p.dot(toward)));
         let high = other
             .points()
             .iter()
-            .fold(f64::NEG_INFINITY, |high, p| high.max(p.dot(along)));
+            .fold(f64::NEG_INFINITY, |high, p| high.max(p.dot(toward)));
         let past = high - low;
         let free = Slide::Free {
             travel: past.max(0.0),
@@ -114,10 +126,11 @@ impl Solid {
         if past.is_nan() || past <= START {
             return Ok(free);
         }
-        let way = Way::new(along, past)?;
+        let way = Way::new(toward, past)?;
         let pushed = Pushed {
             part: self,
             other,
+            along,
             way,
         };
         let Some(first) = pushed.way.first_contact(self, other)? else {
@@ -152,10 +165,18 @@ impl Pushed<'_> {
             let ball = self.sunk_after(value, 0.0, enough)?;
             Ok(ball.map_or(0.0, |b| b.radius))
         };
-        // something thin may be passed before the first look
         let early = [first + (next - first) / 4.0, first + (next - first) / 2.0];
+        let mut all: Vec<f64> = early.into_iter().chain(looks).collect();
+        let ThinLooks { at, cut_off } = thin_looks(self.part, self.other, self.along, first, &all)?;
+        all.extend(at);
+        all.sort_unstable_by(f64::total_cmp);
         let mut before = first;
-        for value in early.into_iter().chain(looks) {
+        for value in all {
+            if let Some(from) = cut_off
+                && value >= from
+            {
+                return Err(SlideError::Unproven { from });
+            }
             if self
                 .sunk_after(value, enough - BALL_STEP, enough)?
                 .is_none()
@@ -236,6 +257,7 @@ impl Pushed<'_> {
         match there.intersect(self.other) {
             Ok(shared) => Ok(shared.widest_ball(over, most)),
             Err(e) if e.kind == Nothing => Ok(None),
+            Err(e) if e.is_over_budget() => Err(e.into()),
             // nobody knows what they share, so this is no way that is free
             Err(_) => Err(SlideError::Unproven { from: value }),
         }

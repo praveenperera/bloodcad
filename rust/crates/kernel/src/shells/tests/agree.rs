@@ -17,7 +17,7 @@ fn assert_same(s: &Solid, kept: &super::Covered, what: WallUse, most: f64) {
     let grid = by_grid(&made);
     let solid = &made.solid;
     assert!(solid.to_mesh().to_solid().is_ok(), "not closed");
-    assert_eq!(solid.self_crossing(), None);
+    assert_eq!(solid.self_crossing(), Ok(None));
     assert!(grid.error <= grid.cell, "{} mm off", grid.error);
     assert_eq!(solid.shell_count(), exact.shell_count());
     let off = (solid.volume() / exact.volume() - 1.0).abs();

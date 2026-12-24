@@ -2,6 +2,7 @@
 
 use super::judge::{Corner, Judge};
 use super::{FreePatch, region};
+use crate::budget::step;
 use crate::freeform::MOST_SPOTS;
 use crate::freeform::error::{
     FreeformError,
@@ -37,8 +38,9 @@ impl FreePatch {
             }
         }
         let count = flat.len();
-        let mut w = Web::new(&region(self.plane, flat)?);
+        let mut w = Web::new(&region(self.plane, flat)?)?;
         for &q in &self.through {
+            step(self.plate.steps() + w.triangle_count())?;
             let l = self.look(q);
             let home = w.find(q).ok_or_else(|| Outside.at(l.at))?;
             corners.push(judge.corner(&l));
@@ -74,6 +76,7 @@ impl FreePatch {
     ) -> Result<(), FreeformError> {
         w.touched = w.triangles().collect();
         while let Some(t) = w.touched.pop() {
+            step(self.plate.steps())?;
             if w.at.len() > MOST_SPOTS / 4 {
                 judge.check()?;
                 return Err(TooFine.into());
@@ -121,6 +124,7 @@ impl FreePatch {
             if out.len() > MOST_POINTS {
                 return Err(TooFine.into());
             }
+            step(3 * self.plate.steps())?;
             let places = [from, (from + to) / 2.0, to].map(|t| self.plane.to_local(c.at(t)));
             let ends = places.map(|p| judge.corner(&self.look(p)));
             let bow = |[a, m, b]: [V3; 3]| (m - (a + b) * 0.5).len();

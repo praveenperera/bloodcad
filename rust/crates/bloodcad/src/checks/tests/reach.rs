@@ -98,7 +98,7 @@ fn an_overhang_that_starts_in_the_air_fails_any_limit_in_mm() {
         &span((0.0, 40.0), (0.0, 10.0), (35.0, 40.0)),
     );
     let hook = joined(&arm, &span((35.0, 40.0), (0.0, 10.0), (20.0, 40.0)));
-    let told = &hanging(up_to(&hook, 1000.0).with_brim(Brim::Auto))[1];
+    let told = &hanging(up_to(&hook, 1000.0).with_brim(Brim::Auto).unwrap())[1];
     assert_eq!((outcome(told), number(told)), (Some(Failed), None));
     assert_says(told, "Nothing carries the one at (");
     // the lower side of a bridge sags 5 mm in the middle, so that it is printed before the ends

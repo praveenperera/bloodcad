@@ -1,14 +1,18 @@
 //! Directions, axes, planes and moves
 
-use std::ops::Neg;
+use std::fmt;
+use std::ops::{Mul, Neg};
 
-use bloodcad_kernel::{self as kernel, Affine, V3};
-use bloodcad_units::Angle;
+use bloodcad_kernel::{self as kernel, Affine, Affine2, V3, v2};
+use bloodcad_units::{Angle, Length};
 
 use crate::fault::{InStep, Result};
 use crate::point::Point3;
+use crate::text::tidy;
 
 /// A direction in space
+///
+/// Times a length it is the step that far along it, to add to a point
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Direction(pub(crate) kernel::Direction);
 
@@ -26,12 +30,53 @@ impl Direction {
             .step("direction")
             .map(Self)
     }
+
+    /// How much of it goes to the right, from -1 to 1. The squares of the three shares add up to 1
+    pub fn x(self) -> f64 {
+        self.0.vector().x
+    }
+
+    /// How much of it goes to the back
+    pub fn y(self) -> f64 {
+        self.0.vector().y
+    }
+
+    /// How much of it goes up
+    pub fn z(self) -> f64 {
+        self.0.vector().z
+    }
+
+    /// The angle to another direction, from 0 to 180 degrees
+    pub fn angle_to(self, other: Self) -> Angle {
+        Angle::degrees(self.0.angle_to(other.0))
+    }
+}
+
+impl fmt::Display for Direction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let [x, y, z] = [self.x(), self.y(), self.z()].map(tidy);
+        write!(f, "({x}, {y}, {z})")
+    }
 }
 
 impl Neg for Direction {
     type Output = Self;
     fn neg(self) -> Self {
         Self(self.0.reversed())
+    }
+}
+
+impl Mul<Length> for Direction {
+    type Output = Point3;
+    fn mul(self, length: Length) -> Point3 {
+        (self.0.vector() * length.in_mm()).into()
+    }
+}
+
+impl Mul<Direction> for Length {
+    type Output = Point3;
+    fn mul(self, way: Direction) -> Point3 {
+        way * self
     }
 }
 
@@ -42,6 +87,23 @@ pub struct Axis {
     pub through: Point3,
     /// The way that it runs
     pub direction: Direction,
+}
+
+impl Axis {
+    /// The point that far from [`through`](Self::through) along the direction, or against it for a
+    /// length below zero
+    ///
+    /// ```
+    /// use bloodcad::{Axis, Direction, Point3, mm};
+    ///
+    /// let through = Point3::new(mm(1.0), mm(2.0), mm(3.0));
+    /// let drill = Axis { through, direction: Direction::Y };
+    /// assert_eq!(drill.at(mm(38.0)), Point3::new(mm(1.0), mm(40.0), mm(3.0)));
+    /// assert_eq!(drill.at(mm(-2.0)), through - Direction::Y * mm(2.0));
+    /// ```
+    pub fn at(self, length: Length) -> Point3 {
+        self.through + self.direction * length
+    }
 }
 
 impl From<Direction> for Axis {
@@ -63,6 +125,10 @@ impl From<Axis> for kernel::Axis {
     }
 }
 
+/// The sine of the most that a plane may lean and still be level, about 0.006 degrees. Rounding in a
+/// file leans a level face by less, and must not turn the drawings on it
+const LEVEL: f64 = 1e-4;
+
 /// A plane in space with a side that it faces, and a drawing's x and y on it
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Plane(pub(crate) kernel::Plane);
@@ -75,10 +141,38 @@ impl Plane {
     }
 
     /// A plane through a point that faces a direction
+    ///
+    /// The y of a drawing on it goes up, as on a wall, or as near to it as the plane allows. A level
+    /// plane has no such way, so there the x goes to the right as on the [`ground`](Self::ground),
+    /// also when it faces down. [`with_x`](Self::with_x) turns the drawing
     pub fn facing(at: impl Into<Point3>, normal: Direction) -> Result<Self> {
-        kernel::Plane::facing(at.into().into(), normal.0)
-            .step("plane")
-            .map(Self)
+        let right = kernel::Direction::Z.vector().cross(normal.0.vector());
+        let is_level = right.len() < LEVEL;
+        let x = if is_level {
+            Direction::X
+        } else {
+            Direction(kernel::Direction::new(right).step("plane")?)
+        };
+        Self(kernel::Plane::facing(at.into().into(), normal.0).step("plane")?).with_x(x)
+    }
+
+    /// The same for a cut, where no drawing of the user goes. The joints of a seam sit where those of
+    /// the Blood engine do
+    pub(crate) fn across(at: V3, normal: Direction) -> Result<Self> {
+        kernel::Plane::facing(at, normal.0).step("plane").map(Self)
+    }
+
+    /// The turn that leads from a drawing on another plane with the same origin and side to this one
+    pub(crate) fn seen_from(self, other: kernel::Plane) -> Affine2 {
+        let of = |way: kernel::Direction| {
+            let way = way.vector();
+            v2(way.dot(self.0.x().vector()), way.dot(self.0.y().vector()))
+        };
+        Affine2 {
+            x: of(other.x()),
+            y: of(other.y()),
+            origin: v2(0.0, 0.0),
+        }
     }
 
     /// The same with the x of a drawing along a direction, or as near to it as the plane allows

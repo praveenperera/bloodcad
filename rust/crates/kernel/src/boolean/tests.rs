@@ -196,12 +196,14 @@ fn a_crumb_inside_of_the_material_goes_away_and_one_in_the_open_or_a_large_one_s
         let clean = Draft::from(s.clone())
             .cleaned(&all_of(&s, true), SPECK)
             .unwrap()
+            .unwrap()
             .solid;
         assert_eq!(clean.shell_count(), shells, "{size:?} at {place:?}");
         assert!((clean.volume() - s.volume()).abs() < 1e-7);
         // a surface that a Boolean did not touch is not looked at
         let old = Draft::from(s.clone())
             .cleaned(&all_of(&s, false), SPECK)
+            .unwrap()
             .unwrap()
             .solid;
         assert_eq!(old.shell_count(), 2);
@@ -251,11 +253,15 @@ fn only_what_a_boolean_did_counts_as_too_thin_after_it() {
     let far = stood(1.0, 1.0, 1.0, v3(20.0, 0.0, 0.0));
     let both = both_of(&thin, &far, Beside::AsItIs);
     let all = all_of(&both, true);
-    assert!(!both.is_thin_near(&all, 1.0, &thin, &far));
+    assert!(!both.is_thin_near(&all, 1.0, &thin, &far).unwrap());
     // the same triangles count when neither solid had them
-    assert!(both.is_thin_near(&all, 1.0, &far, &far));
+    assert!(both.is_thin_near(&all, 1.0, &far, &far).unwrap());
     // a mark on none of them leaves nothing to look at
-    assert!(!both.is_thin_near(&all_of(&both, false), 1.0, &far, &far));
+    assert!(
+        !both
+            .is_thin_near(&all_of(&both, false), 1.0, &far, &far)
+            .unwrap()
+    );
 }
 
 #[test]
@@ -266,7 +272,10 @@ fn a_wall_without_thickness_beside_a_cavity_counts_as_too_thin_after_a_boolean()
         let hollow = both_of(&block, &inside, Beside::InsideOut);
         assert!((hollow.volume() - 936.0).abs() < 1e-9);
         let all = all_of(&hollow, true);
-        assert_eq!(hollow.is_thin_near(&all, 1.0, &block, &inside), is_thin);
+        assert_eq!(
+            hollow.is_thin_near(&all, 1.0, &block, &inside).unwrap(),
+            is_thin
+        );
         assert_eq!(crate::FileMesh::new([&hollow]).is_err(), is_thin);
     }
 }
@@ -280,13 +289,21 @@ fn surfaces_that_cross_along_nothing_but_edges_count_only_where_the_boolean_made
     let both = both_of(&bar, &next, Beside::AsItIs);
     let all = all_of(&both, true);
     assert_eq!(MILD.deep, DEEP);
-    assert!(!both.flaws_near(&all, MILD).tangled);
-    assert!(both.crosses_near(&all, &bar, &next));
+    assert!(!both.flaws_near(&all, MILD).unwrap().tangled);
+    assert!(both.crosses_near(&all, &bar, &next).unwrap());
     // the same without a mark, and in a part that came like this
-    assert!(!both.crosses_near(&all_of(&both, false), &bar, &next));
-    assert!(!both.crosses_near(&all, &both, &next));
+    assert!(
+        !both
+            .crosses_near(&all_of(&both, false), &bar, &next)
+            .unwrap()
+    );
+    assert!(!both.crosses_near(&all, &both, &next).unwrap());
     let sound = bar.union(&next).unwrap();
-    assert!(!sound.crosses_near(&all_of(&sound, true), &bar, &next));
+    assert!(
+        !sound
+            .crosses_near(&all_of(&sound, true), &bar, &next)
+            .unwrap()
+    );
 }
 
 /// What `kept_pieces` in `rust/proofs/lean/Proofs/Pieces.lean` says about the counts that `Counting`

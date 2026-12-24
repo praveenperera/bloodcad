@@ -1,6 +1,8 @@
 //! What a model hears when a detail does not fit, and the search for a size that does
 
-use bloodcad_kernel::{DetailError, DetailErrorKind, Room, ShapeErrorKind, SkinErrorKind};
+use bloodcad_kernel::{
+    DetailError, DetailErrorKind, Room, ShapeErrorKind, ShapeErrorKind::OverBudget, SkinErrorKind,
+};
 use bloodcad_units::{Length, Quantity};
 
 use crate::fault::{Fault, FaultCode, Result, coded};
@@ -26,9 +28,12 @@ pub(super) enum Step {
     Pierce,
     RaiseAlong,
     EngraveAlong,
+    Line,
     Grip,
     RaiseTexture,
     EngraveTexture,
+    RaiseFreeTexture,
+    EngraveFreeTexture,
     Inlay,
     InlayAlong,
 }
@@ -40,6 +45,8 @@ enum Kind {
     Inlay,
     Grip,
     Texture,
+    /// On a free surface, which has no axis
+    FreeTexture,
 }
 
 impl Step {
@@ -50,9 +57,10 @@ impl Step {
             Self::Pierce => "cut through a wall",
             Self::RaiseAlong => "raise along",
             Self::EngraveAlong => "engrave along",
+            Self::Line => "lay a line on a face",
             Self::Grip => "grip",
-            Self::RaiseTexture => "raise a texture",
-            Self::EngraveTexture => "engrave a texture",
+            Self::RaiseTexture | Self::RaiseFreeTexture => "raise a texture",
+            Self::EngraveTexture | Self::EngraveFreeTexture => "engrave a texture",
             Self::Inlay => "inlay",
             Self::InlayAlong => "inlay along",
         }
@@ -60,12 +68,16 @@ impl Step {
 
     fn way(self) -> Way {
         match self {
-            Self::Raise | Self::RaiseAlong | Self::RaiseTexture => Way::Out,
+            Self::Raise | Self::RaiseAlong | Self::RaiseTexture | Self::RaiseFreeTexture => {
+                Way::Out
+            }
             Self::Engrave
             | Self::Pierce
             | Self::EngraveAlong
+            | Self::Line
             | Self::Grip
             | Self::EngraveTexture
+            | Self::EngraveFreeTexture
             | Self::Inlay
             | Self::InlayAlong => Way::In,
         }
@@ -73,11 +85,15 @@ impl Step {
 
     fn kind(self) -> Kind {
         match self {
-            Self::Raise | Self::Engrave | Self::Pierce | Self::RaiseAlong | Self::EngraveAlong => {
-                Kind::Drawing
-            }
+            Self::Raise
+            | Self::Engrave
+            | Self::Pierce
+            | Self::RaiseAlong
+            | Self::EngraveAlong
+            | Self::Line => Kind::Drawing,
             Self::Grip => Kind::Grip,
             Self::RaiseTexture | Self::EngraveTexture => Kind::Texture,
+            Self::RaiseFreeTexture | Self::EngraveFreeTexture => Kind::FreeTexture,
             Self::Inlay | Self::InlayAlong => Kind::Inlay,
         }
     }
@@ -107,9 +123,11 @@ impl Step {
             }
             _ => false,
         };
-        let most = could_fit
-            .then(|| most_that_works(over, asked, make))
-            .flatten();
+        let most = if could_fit {
+            most_that_works(over, asked, make).map_err(|e| self.fault(e))?
+        } else {
+            None
+        };
         let Some(most) = most else {
             return Err(self.fault(e));
         };
@@ -171,7 +189,16 @@ impl Step {
             Error::Shape(kind) => coded(kind),
             Error::Skin(SkinErrorKind::NoDirection) => (
                 FaultCode::ParallelDirections,
-                Some("let the up direction of the skin run along the axis of the part"),
+                Some(match self.kind() {
+                    Kind::FreeTexture => {
+                        "let the texture go around the surface where that ends in a point, or keep it away from there"
+                    }
+                    _ => "let the up direction of the skin run along the axis of the part",
+                }),
+            ),
+            Error::Skin(_) if self.kind() == Kind::FreeTexture => (
+                FaultCode::NotFound,
+                Some("give the height at which the face of the part lies in front of the surface"),
             ),
             // a model has its skin before it draws on it
             Error::Skin(_) => (FaultCode::NotFound, None),
@@ -185,12 +212,15 @@ impl Step {
                     Kind::Drawing | Kind::Inlay | Kind::Grip => {
                         "make the drawing shorter, or keep it away from the tip of a cone"
                     }
-                    Kind::Texture => {
+                    Kind::Texture | Kind::FreeTexture => {
                         "make the texture smaller, or let it go all the way around the part"
                     }
                 }),
             ),
-            Error::TooDeep => (FaultCode::DetailTooDeep, None),
+            Error::TooDeep => (
+                FaultCode::DetailTooDeep,
+                (self == Self::Line).then_some("keep the line away from the tip of the cone"),
+            ),
             Error::OffFace => (
                 FaultCode::OffFace,
                 Some(match self.kind() {
@@ -203,7 +233,7 @@ impl Step {
                     Kind::Grip => {
                         "make the band shorter, or leave its end open where it passes the end of the part"
                     }
-                    Kind::Texture => {
+                    Kind::Texture | Kind::FreeTexture => {
                         "make the texture smaller, so that all of it lies on the face. An engraved one with an open end has to pass the end of the part"
                     }
                 }),
@@ -214,7 +244,7 @@ impl Step {
                     Kind::Drawing | Kind::Inlay => {
                         "move the drawing away from the step or the narrow space there"
                     }
-                    Kind::Grip | Kind::Texture => {
+                    Kind::Grip | Kind::Texture | Kind::FreeTexture => {
                         "end it before the step or the narrow space there"
                     }
                 }),
@@ -225,7 +255,9 @@ impl Step {
                     Kind::Drawing | Kind::Inlay | Kind::Grip => {
                         "make the drawing smaller, or place it where the surface faces it"
                     }
-                    Kind::Texture => "make the texture smaller, or let it go all the way around",
+                    Kind::Texture | Kind::FreeTexture => {
+                        "make the texture smaller, or let it go all the way around"
+                    }
                 }),
             ),
             Error::AreasMeet => (
@@ -241,7 +273,14 @@ impl Step {
             Error::BadNozzle => (FaultCode::OutOfRange, None),
             Error::CannotClose => (
                 FaultCode::CannotClose,
-                Some("choose a face that turns around an axis, such as a cylinder"),
+                Some(match self.kind() {
+                    Kind::FreeTexture => "make the rows of the surface rings, or give a width",
+                    _ => "choose a face that turns around an axis, such as a cylinder",
+                }),
+            ),
+            Error::Creased => (
+                FaultCode::Creased,
+                Some("end the texture before the edge, or give each smooth piece its own"),
             ),
             Error::BadPitch => (
                 FaultCode::BadPitch,
@@ -268,7 +307,7 @@ impl Step {
                 Some(match self.kind() {
                     Kind::Drawing | Kind::Inlay => "use a simpler or a smaller drawing",
                     Kind::Grip => "use a larger pitch",
-                    Kind::Texture => {
+                    Kind::Texture | Kind::FreeTexture => {
                         "use larger cells or a smaller texture, or allow more triangles"
                     }
                 }),
@@ -282,43 +321,86 @@ fn shown_from(least: f64) -> f64 {
     (least / SIZE_STEP).floor() + 1.0
 }
 
-/// The largest height or depth between both that has been made without a fault
+/// The largest height or depth between both that has been made without a fault. Fails only when the
+/// budget is used up
 fn most_that_works<T>(
     over: Length,
     asked: Length,
     make: impl Fn(f64) -> Made<T>,
-) -> Option<Length> {
-    let at = |steps: f64| steps * SIZE_STEP;
-    let works = |steps: f64| make(at(steps)).is_ok();
+) -> Made<Option<Length>> {
+    let made = |steps: f64| match make(steps * SIZE_STEP) {
+        Err(e) if matches!(e.kind, DetailErrorKind::Shape(OverBudget(_))) => Err(e),
+        other => Ok(other),
+    };
+    let works = |steps: f64| made(steps).map(|made| made.is_ok());
     let first = shown_from(over.in_mm());
     // the facets of a coarse part hide the first few
-    let mut least = match make(at(first)) {
+    let mut least = match made(first)? {
         Ok(_) => first,
         Err(DetailError {
             room: Some(Room::Depth { least, .. }),
             ..
         }) => shown_from(least),
-        Err(_) => return None,
+        Err(_) => return Ok(None),
     };
     let mut most = (asked.in_mm() / SIZE_STEP).ceil();
     let has_room = least < most;
-    if !has_room || (least > first && !works(least)) {
-        return None;
+    if !has_room || (least > first && !works(least)?) {
+        return Ok(None);
     }
     while most - least > 1.0 {
         let middle = ((least + most) / 2.0).floor();
-        if works(middle) {
+        if works(middle)? {
             least = middle;
         } else {
             most = middle;
         }
     }
-    Some(Length::mm(at(least)))
+    Ok(Some(Length::mm(least * SIZE_STEP)))
 }
 
 fn placed(fault: Fault, e: DetailError) -> Fault {
     match e.place {
         Some(place) => fault.at(place.into()),
         None => fault,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use bloodcad_kernel::{Limit, ShapeErrorKind};
+    use bloodcad_units::Length;
+
+    use super::{DetailError, DetailErrorKind, most_that_works};
+
+    #[test]
+    fn the_search_for_a_depth_that_works_ends_with_the_budget() {
+        let tries = Cell::new(0);
+        let up_to = |most: f64, end: DetailErrorKind| {
+            tries.set(0);
+            most_that_works(Length::ZERO, Length::mm(5.0), |mm| {
+                tries.set(tries.get() + 1);
+                let kind = if mm <= most {
+                    return Ok(());
+                } else if tries.get() > 2 {
+                    end
+                } else {
+                    DetailErrorKind::TooDeep
+                };
+                Err(DetailError {
+                    kind,
+                    place: None,
+                    room: None,
+                })
+            })
+        };
+        let found = up_to(1.234, DetailErrorKind::TooDeep).unwrap();
+        assert!((found.unwrap().in_mm() - 1.23).abs() < 1e-9);
+        assert_eq!(tries.get(), 10);
+        let over = DetailErrorKind::Shape(ShapeErrorKind::OverBudget(Limit::Time));
+        assert_eq!(up_to(1.234, over).unwrap_err().kind, over);
+        assert!(tries.get() < 5);
     }
 }

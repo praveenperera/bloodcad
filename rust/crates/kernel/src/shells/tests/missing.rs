@@ -189,16 +189,31 @@ fn loose_crumbs_go_away_and_small_pieces_of_the_part_itself_stay() {
         .union(&stood(0.5, 0.5, 0.5, v3(20.0, 0.0, 0.0)))
         .unwrap();
     assert_eq!(part.shell_count(), 2);
-    assert_kept(&part.clone().without_crumbs(&big, 0.3), 1, 729.0, 11.5);
-    assert_kept(&part.clone().without_crumbs(&part, 0.3), 2, 729.125, 0.0);
-    assert_kept(&part.clone().without_crumbs(&big, 0.1), 2, 729.125, 0.0);
+    assert_kept(
+        &part.clone().without_crumbs(&big, 0.3).unwrap(),
+        1,
+        729.0,
+        11.5,
+    );
+    assert_kept(
+        &part.clone().without_crumbs(&part, 0.3).unwrap(),
+        2,
+        729.125,
+        0.0,
+    );
+    assert_kept(
+        &part.clone().without_crumbs(&big, 0.1).unwrap(),
+        2,
+        729.125,
+        0.0,
+    );
 }
 
 #[test]
 fn a_small_hollow_is_no_crumb() {
     let big = stood(9.0, 9.0, 9.0, ORIGIN);
     let bubble = big.cut(&stood(0.5, 0.5, 0.5, v3(3.0, 3.0, 3.0))).unwrap();
-    assert_kept(&bubble.without_crumbs(&big, 0.3), 2, 728.875, 0.0);
+    assert_kept(&bubble.without_crumbs(&big, 0.3).unwrap(), 2, 728.875, 0.0);
     let bar = rod(2.0, 4.0, v3(0.0, 0.0, -2.0));
     let rods = bar
         .union(&bar.moved(Affine::turn_x(90.0)).unwrap())

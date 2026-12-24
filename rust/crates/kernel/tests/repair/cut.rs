@@ -84,7 +84,10 @@ fn a_sound_solid_is_cut_like_a_boolean_does_it() {
         let same = above(&block, z);
         assert_near(r.solid.volume(), same.volume(), 1e-9);
         assert_near(r.solid.area(), same.area(), 1e-9);
-        assert_eq!(r.solid.bodies().len(), same.bodies().len());
+        assert_eq!(
+            r.solid.bodies().unwrap().len(),
+            same.bodies().unwrap().len()
+        );
     }
 }
 
@@ -102,7 +105,7 @@ fn walls_around_a_hollow_and_walls_inside_of_those_get_their_own_faces() {
     let pipes = [pipe(20.0, 0.0), pipe(12.0, 0.5), pipe(4.0, 1.0)];
     let all = pipes[0].union(&pipes[1]).unwrap().union(&pipes[2]).unwrap();
     let r = mended_with(&torn(&all, |p| p.z < 1.5), &cut_at(level(5.0)));
-    assert_eq!(r.solid.bodies().len(), 3);
+    assert_eq!(r.solid.bodies().unwrap().len(), 3);
     assert_near(r.solid.volume(), above(&all, 5.0).volume(), 1e-6);
     assert_near(cut_face(&r).area, all.section_area(5.0).unwrap(), 1e-6);
 }
@@ -171,7 +174,7 @@ fn many_walls_around_hollows_are_cut_in_one_go() {
         places.extend(pipe.places().map(|t| t.map(|p| p + by)));
     }
     let r = mended_with(&soup(&[], &places), &cut_at(level(1.0)));
-    assert_eq!(r.solid.bodies().len(), 400);
+    assert_eq!(r.solid.bodies().unwrap().len(), 400);
     assert_near(cut_face(&r).area, 4800.0, 1e-6);
 }
 
@@ -254,7 +257,7 @@ fn random_triangles_become_a_solid_or_fail() {
             };
             if let Ok(r) = m.repair(&options) {
                 assert!(r.solid.volume() > 0.0);
-                assert_eq!(r.solid.self_crossing(), None);
+                assert_eq!(r.solid.self_crossing(), Ok(None));
                 assert!(r.report.cut.is_none_or(|face| face.area > 0.0));
                 made += 1;
             }

@@ -1,0 +1,99 @@
+//! A blower for solder fumes: a wheel in a room like a snail shell, with a cover and a pipe for a hose
+
+/// Around the wheel
+input blades: Int = 9 in 5..=12
+
+let wall = 2.4mm
+/// Where the walls end and the cover lies
+let top = 24.4mm
+/// The end of the open room, where the pipe starts
+let out = 50mm
+
+fn build() -> Result<Design> {
+    let room = snail()?
+    let outline = room.offset(wall)?.cut(beyond(out)?)?
+    let screws = [on_circle(110deg), on_circle(200deg), on_circle(290deg), (50mm, 40mm), (18mm, 44mm)]
+    let posts = for at in screws { circle(radius: 4mm, at: at)? }
+    let shape = for post in posts with all = outline { all.join(post)? }
+
+    let holes = for (x, y) in screws { cylinder(radius: 1.45mm, height: 13mm, at: (x, y, top - 12mm))? }
+    let motor = for i in 0..4 {
+        let turn = 45deg + 90deg * i
+        cylinder(radius: 1.6mm, height: 4mm, at: (12.5mm * cos(turn), 12.5mm * sin(turn), -1mm))?
+    }
+    let hollow = room.extrude(30mm, on: level(wall)?)?
+    let box = shape.extrude(top)?.cut(hollow)?
+    let shaft = cylinder(radius: 5mm, height: 4mm, at: (0mm, 0mm, -1mm))?
+    let housing = box.join(pipe()?)?.cut_all(holes.concat(motor).concat([shaft]))?
+
+    let housing = part("housing", housing, supports: .Everywhere)?
+    let cover = part("cover", cover(shape.cut(beyond(out - 0.2mm)?)?, screws: screws)?)?
+    let wheel = part("wheel", wheel()?)?
+    design(
+        parts: [housing, cover, wheel],
+        fits: [rests_on(cover, housing)?, clearance(wheel, housing, gap: 1mm)?, clearance(wheel, cover, gap: 2mm)?],
+    )
+}
+
+/// The room from above: a wall that moves away from the axis, and the straight way out
+fn snail() -> Result<Drawing> {
+    let start = path(from: (33mm, 0mm))?
+    let around = for i in 0..360 with pen = start { pen.arc(through: on_wall(1deg * i + 0.5deg), to: on_wall(1deg * i + 1deg))? }
+    around.close()?.join(rectangle(width: 22mm, height: out, at: (34mm, out / 2))?)
+}
+fn on_wall(turn: Angle) -> Point2 { at_turn(turn, 33mm + 12mm * (turn / 360deg)) }
+fn on_circle(turn: Angle) -> Point2 { at_turn(turn, 38mm + 12mm * (turn / 360deg)) }
+fn at_turn(turn: Angle, far: Length) -> Point2 { (far * cos(turn), far * sin(turn)) }
+
+/// All that lies behind a line across the way out
+fn beyond(y: Length) -> Result<Loop> { rectangle(width: 200mm, height: 100mm, at: (0mm, y + 50mm)) }
+fn level(z: Length) -> Result<Plane> { plane(at: (0mm, 0mm, z), facing: Z) }
+
+fn pipe() -> Result<Solid> {
+    // a loft comes within a thousandth of its outlines, and the bed needs all of the underside level
+    let room = box(width: 26.8mm, depth: 60mm, height: 26.8mm, center: (34mm, out + 25mm, 13.4mm))?
+    way(26.8mm, more: 0mm)?.common(room)?.cut(way(22mm, more: 1mm)?)
+}
+
+/// From a square to a circle, whose corners get rounder evenly
+fn way(wide: Length, more: Length) -> Result<Solid> {
+    let half = wide / 2
+    let end = circle(radius: half)?
+    // the flat sides run out where the circle begins, and a slanted cone goes to each corner of the square
+    let side = polygon([(-half, 0mm), (half, 0mm), (0mm, 25mm)])?
+    let upright = side.extrude(wide, on: plane(at: (34mm, out, 13.4mm - half), facing: Z)?)?
+    let level = upright.moved(turn(90deg, around: axis(through: (34mm, out, 13.4mm), along: Y)))?
+    let corners = for x in [-half, half] { for z in [-half, half] { loft([end.on(across(out + 25mm)?)], end: .Point((34mm + x, out, 13.4mm + z)))?.filled()? } }.flat()
+    let behind = end.extrude(20mm + more, on: across(out + 25mm)?)?
+    let changing = upright.join(level)?.join_all(corners)?.join(behind)?
+    if more > 0mm { changing.join(rectangle(width: wide, height: wide)?.extrude(more, on: across(out - more)?)?) } else { Ok(changing) }
+}
+fn across(y: Length) -> Result<Plane> { plane(at: (34mm, y, 13.4mm), facing: Y) }
+
+fn cover(shape: Drawing, screws: List<Point2>) -> Result<Solid> {
+    let holes = for (x, y) in screws { cylinder(radius: 1.7mm, height: 5mm, at: (x, y, top - 1mm))? }
+    let plate = shape.extrude(wall, on: level(top)?)?.cut(cylinder(radius: 19mm, height: 5mm, at: (0mm, 0mm, top - 1mm))?)?
+    // the lip lies between two arcs around one middle, up to the same height
+    let high = 31mm - top
+    let inner = asin(high / 10mm)
+    let outer = asin(high / 8mm)
+    let lip = path(from: on_lip(10mm, 0deg))?
+        .arc(through: on_lip(10mm, inner / 2), to: on_lip(10mm, inner))?
+        .line(to: on_lip(8mm, outer))?
+        .arc(through: on_lip(8mm, outer / 2), to: on_lip(8mm, 0deg))?
+        .close()?
+    plate.join(lip.revolve(around: Z, on: FRONT)?)?.cut_all(holes)
+}
+fn on_lip(radius: Length, turn: Angle) -> Point2 { (28mm - radius * cos(turn), top + radius * sin(turn)) }
+
+fn wheel() -> Result<Solid> {
+    let ring = circle(radius: 20.8mm, at: (24mm, 0mm))?.cut(circle(radius: 19.2mm, at: (24mm, 0mm))?)?
+    let reach = circle(radius: 30mm)?.cut(circle(radius: 12mm)?)?.cut(rectangle(width: 100mm, height: 50mm, at: (0mm, -25mm))?)?
+    let blade = ring.common(reach)?.extrude(18mm, on: level(4.4mm)?)?
+    let all = for i in 0..blades { blade.moved(turn(360deg / blades * i, around: Z))? }
+    let disk = cylinder(radius: 30mm, height: 2mm, at: (0mm, 0mm, 3.4mm))?
+    let hub = cylinder(radius: 7mm, height: 16.6mm, at: (0mm, 0mm, 3.4mm))?
+    let flat = rectangle(width: 2mm, height: 6mm, at: (3mm, 0mm))?
+    let bore = circle(radius: 2.5mm)?.cut(flat)?.extrude(30mm)?
+    disk.join(hub)?.join_all(all)?.cut(bore)
+}

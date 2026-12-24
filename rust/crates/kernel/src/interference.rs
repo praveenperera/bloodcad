@@ -52,10 +52,10 @@ impl Solid {
     pub fn interference(&self, other: &Self, clearance: f64) -> Result<Interference, InspectError> {
         check_room(clearance)?;
         let closest = || self.closest_points(other);
-        Ok(match self.meeting(other) {
+        Ok(match self.meeting(other)? {
             Meeting::Overlaps { volume } => Interference::Overlapping(volume),
             Meeting::Apart { .. } => {
-                let closest = closest();
+                let closest = closest()?;
                 if closest.distance > clearance {
                     Interference::Clear(closest)
                 } else {
@@ -63,7 +63,7 @@ impl Solid {
                 }
             }
             Meeting::Unclear => {
-                let closest = closest();
+                let closest = closest()?;
                 if closest.distance > MEETING {
                     Interference::Unknown(closest)
                 } else {
@@ -113,11 +113,11 @@ impl Solid {
             return Err(Nothing.into());
         }
         for (i, a) in parts.iter().enumerate() {
-            let is_apart = |b: &&Self| {
-                a.bounds().gap2(b.bounds()) > MEETING * MEETING || a.gap_to(b).is_some()
-            };
-            if let Some(b) = parts[i + 1..].iter().find(|b| !is_apart(b)) {
-                return Err(Tangled.at(a.closest_points(b).first));
+            for b in &parts[i + 1..] {
+                let is_far = a.bounds().gap2(b.bounds()) > MEETING * MEETING;
+                if !is_far && a.gap_to(b)?.is_none() {
+                    return Err(Tangled.at(a.closest_points(b)?.first));
+                }
             }
         }
         Self::side_by_side(parts)

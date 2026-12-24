@@ -5,6 +5,7 @@ use std::ops::{ControlFlow, Deref};
 
 use super::Drawing;
 use crate::bounds::Bounds2;
+use crate::budget::{Limit, step};
 use crate::error::{
     ShapeError,
     ShapeErrorKind::{Nothing, TooFine},
@@ -142,9 +143,9 @@ impl Drawing {
         let mut thinnest: Option<WidthAt> = None;
         let mut widest: Option<WidthAt> = None;
         for own in &areas {
-            let room = own.widest_circle(Room::Ink);
+            let room = own.widest_circle(Room::Ink)?;
             let below = thinnest.map_or(f64::INFINITY, |t| t.width);
-            thinnest = own.thinner_stroke(room, below).or(thinnest);
+            thinnest = own.thinner_stroke(room, below)?.or(thinnest);
             widest = Some(match widest {
                 Some(w) if w.width >= room.circle.width => w,
                 _ => room.circle,
@@ -154,13 +155,14 @@ impl Drawing {
         for hole in areas.iter().flat_map(|a| a.rings.iter().skip(1)) {
             let mut own = WidthEdges::default();
             own.add(hole.as_slice());
+            step(all.edges.len())?;
             for other in &areas {
                 let outline = other.outline();
                 if encloses(hole.as_slice(), outline[0]) {
                     own.add(outline);
                 }
             }
-            let room = own.widest_circle(Room::Gap).circle;
+            let room = own.widest_circle(Room::Gap)?.circle;
             smallest = Some(match smallest {
                 Some(s) if s.width <= room.width => s,
                 _ => room,
@@ -177,7 +179,7 @@ impl Drawing {
         let mut limit = least.width.max(SPECK);
         loop {
             let below = limit.min(gap.map_or(limit, |g| g.width));
-            gap = all.narrowest_facing(Room::Gap, below).or(gap);
+            gap = all.narrowest_facing(Room::Gap, below)?.or(gap);
             if gap.is_some_and(|g| g.width <= limit) || limit > reach {
                 break;
             }
@@ -218,16 +220,16 @@ impl Drawing {
         for own in self.width_edges(tolerance)?.1 {
             let below = best.map_or(width, |b| b.width);
             let found = if own.has_room(below) {
-                own.narrowest_where(Room::Ink, below, &mut counts)
+                own.narrowest_where(Room::Ink, below, &mut counts)?
             } else {
-                let Widest { circle, error } = own.widest_circle(Room::Ink);
-                let facing = own.narrowest_where(Room::Ink, below, &mut counts);
+                let Widest { circle, error } = own.widest_circle(Room::Ink)?;
+                let facing = own.narrowest_where(Room::Ink, below, &mut counts)?;
                 // without edges that face each other the circle counts, and those are known better
                 // than it
                 let is_alone = facing.is_none()
                     && circle.width < below
                     && own
-                        .narrowest_facing(Room::Ink, circle.width + error)
+                        .narrowest_facing(Room::Ink, circle.width + error)?
                         .is_none();
                 if is_alone && counts(circle) {
                     Some(circle)
@@ -340,22 +342,24 @@ impl WidthEdges {
 
     /// The distance from a point to the nearest edge, negative outside of the first line or inside
     /// of another
-    fn room_at(&self, p: V2) -> f64 {
+    fn room_at(&self, p: V2) -> Result<f64, Limit> {
+        step(2 * self.edges.len())?;
         let near = self
             .edges
             .iter()
             .fold(f64::INFINITY, |near, e| near.min(segment_gap(p, e.a, e.b)));
         let is_in = |(i, ring): (usize, &Table<Step, V2>)| encloses(ring.as_slice(), p) == (i == 0);
-        if self.rings.iter().enumerate().all(is_in) {
+        Ok(if self.rings.iter().enumerate().all(is_in) {
             near
         } else {
             -near
-        }
+        })
     }
 
     /// The largest circle on one side of an edge that touches it in its middle. None if no edge is
     /// on that side
-    fn circle_on(&self, e: &WidthEdge, room: Room) -> Option<WidthAt> {
+    fn circle_on(&self, e: &WidthEdge, room: Room) -> Result<Option<WidthAt>, Limit> {
+        step(self.edges.len())?;
         let side = room.side();
         let p = (e.a + e.b) * 0.5;
         let up = e.left * side;
@@ -375,14 +379,14 @@ impl WidthEdges {
                 r = r.min(own);
             }
         }
-        (r < f64::INFINITY).then(|| WidthAt {
+        Ok((r < f64::INFINITY).then(|| WidthAt {
             width: 2.0 * r,
             at: p + up * r,
-        })
+        }))
     }
 
     /// The largest circle inside of the first line and outside of the others
-    fn widest_circle(&self, room: Room) -> Widest {
+    fn widest_circle(&self, room: Room) -> Result<Widest, Limit> {
         let outline = self.outline();
         let bounds = outline
             .iter()
@@ -396,14 +400,11 @@ impl WidthEdges {
             width: 0.0,
             at: outline[0],
         };
-        let step = self.edges.len() / FIRST_EDGES + 1;
-        for c in self
-            .edges
-            .iter()
-            .step_by(step)
-            .filter_map(|e| self.circle_on(e, room))
-        {
-            if c.width > best.width {
+        let every = self.edges.len() / FIRST_EDGES + 1;
+        for e in self.edges.iter().step_by(every) {
+            if let Some(c) = self.circle_on(e, room)?
+                && c.width > best.width
+            {
                 best = c;
             }
         }
@@ -417,7 +418,10 @@ impl WidthEdges {
             .collect();
         // squares that can still hold a better center fall into four smaller ones
         while !open.is_empty() {
-            let kept: Vec<(V2, f64)> = open.iter().map(|&c| (c, self.room_at(c))).collect();
+            let kept = open
+                .iter()
+                .map(|&c| Ok((c, self.room_at(c)?)))
+                .collect::<Result<Vec<(V2, f64)>, Limit>>()?;
             for &(at, r) in &kept {
                 if 2.0 * r > best.width {
                     best = WidthAt { width: 2.0 * r, at };
@@ -433,10 +437,10 @@ impl WidthEdges {
             }
             half *= 0.5;
         }
-        Widest {
+        Ok(Widest {
             circle: best,
             error,
-        }
+        })
     }
 
     /// Whether two places on one line lie at both sides of its tip, so that the room between them
@@ -444,11 +448,13 @@ impl WidthEdges {
     ///
     /// Such a room is half as wide after half of the way to the point, and half as wide again as
     /// far away from it
-    fn is_tip(&self, one: Spot, other: Spot, room: Room, width: f64) -> bool {
+    fn is_tip(&self, one: Spot, other: Spot, room: Room, width: f64) -> Result<bool, Limit> {
         if one.edge.ring != other.edge.ring {
-            return false;
+            return Ok(false);
         }
-        [(one, other), (other, one)].iter().any(|&(from, to)| {
+        for (from, to) in [(one, other), (other, one)] {
+            // around the line, and four times across it
+            step(5 * self.edges.len())?;
             // the way around the end of the room, from one place to the other
             let mut way = -from.share * from.edge.length + to.share * to.edge.length;
             let mut i = from.edge;
@@ -456,15 +462,19 @@ impl WidthEdges {
                 way += i.length;
                 i = self.after(&i);
             }
-            let step = 0.25 * way;
+            let far = 0.25 * way;
             let across = |spot: Spot, by: f64| self.across_from(self.place(spot, by), room);
             let closes = |x: Option<f64>| x.is_some_and(|c| c <= 0.8 * width);
             let opens = |x: Option<f64>| x.is_none_or(|c| c >= 1.05 * width);
-            closes(across(from, step))
-                && closes(across(to, -step))
-                && opens(across(from, -step))
-                && opens(across(to, step))
-        })
+            if closes(across(from, far))
+                && closes(across(to, -far))
+                && opens(across(from, -far))
+                && opens(across(to, far))
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// How far it is straight across the room from a place of an edge. None if the edge there does
@@ -508,18 +518,18 @@ impl WidthEdges {
 
 impl SortedEdges {
     /// The thinnest stroke of one area, if it is below a width. `room` is the largest circle in it
-    fn thinner_stroke(&self, room: Widest, below: f64) -> Option<WidthAt> {
+    fn thinner_stroke(&self, room: Widest, below: f64) -> Result<Option<WidthAt>, Limit> {
         let Widest { circle, error } = room;
         if circle.width >= below {
             return self.narrowest_facing(Room::Ink, below);
         }
         // edges that face each other are known better than the circle. No stroke is wider than it
-        let facing = self.narrowest_facing(Room::Ink, circle.width + error);
-        Some(facing.unwrap_or(circle)).filter(|stroke| stroke.width < below)
+        let facing = self.narrowest_facing(Room::Ink, circle.width + error)?;
+        Ok(Some(facing.unwrap_or(circle)).filter(|stroke| stroke.width < below))
     }
 
     /// The narrowest circle below a width that touches two edges which face each other
-    fn narrowest_facing(&self, room: Room, below: f64) -> Option<WidthAt> {
+    fn narrowest_facing(&self, room: Room, below: f64) -> Result<Option<WidthAt>, Limit> {
         self.narrowest_where(room, below, &mut |_| true)
     }
 
@@ -528,12 +538,13 @@ impl SortedEdges {
         room: Room,
         below: f64,
         counts: &mut impl FnMut(WidthAt) -> bool,
-    ) -> Option<WidthAt> {
+    ) -> Result<Option<WidthAt>, Limit> {
         let mut best = None;
         let mut limit = below;
         for (i, e) in self.edges.iter().enumerate() {
             let (right, low, high) = (e.a.x.max(e.b.x), e.a.y.min(e.b.y), e.a.y.max(e.b.y));
             for f in &self.edges[i + 1..] {
+                step(1)?;
                 if f.left_end() > right + limit {
                     break;
                 }
@@ -541,9 +552,9 @@ impl SortedEdges {
                     continue;
                 }
                 let found = [
-                    self.facing_circle(e, f, room, limit),
-                    self.corner_circle(e, f, room, limit),
-                    self.corner_circle(f, e, room, limit),
+                    self.facing_circle(e, f, room, limit)?,
+                    self.corner_circle(e, f, room, limit)?,
+                    self.corner_circle(f, e, room, limit)?,
                 ];
                 for c in found.into_iter().flatten() {
                     if c.width < limit && counts(c) {
@@ -553,11 +564,12 @@ impl SortedEdges {
                 }
             }
         }
-        best
+        Ok(best)
     }
 
     /// An edge that comes into a circle
-    fn in_the_way(&self, c: WidthAt) -> Option<&WidthEdge> {
+    fn in_the_way(&self, c: WidthAt) -> Result<Option<&WidthEdge>, Limit> {
+        step(self.edges.len())?;
         let r = 0.499 * c.width;
         let found = self.edges.iter().try_for_each(|e| {
             if e.left_end() > c.at.x + r {
@@ -568,7 +580,7 @@ impl SortedEdges {
             }
             ControlFlow::Continue(())
         });
-        found.break_value().flatten()
+        Ok(found.break_value().flatten())
     }
 
     /// The narrowest free circle that touches both edges between their ends
@@ -578,9 +590,9 @@ impl SortedEdges {
         f: &WidthEdge,
         room: Room,
         limit: f64,
-    ) -> Option<WidthAt> {
+    ) -> Result<Option<WidthAt>, Limit> {
         if e.left.dot(f.left) > -FACING {
-            return None;
+            return Ok(None);
         }
         let circle = |t: f64| e.circle_to(f, room, t).0;
         // both change evenly along the edge
@@ -592,7 +604,7 @@ impl SortedEdges {
             (first.0.width, last.0.width),
         ] {
             if a < 0.0 && b < 0.0 {
-                return None;
+                return Ok(None);
             }
             if a < 0.0 {
                 from = from.max(a / (a - b));
@@ -602,7 +614,7 @@ impl SortedEdges {
             }
         }
         if from > to {
-            return None;
+            return Ok(None);
         }
         let (narrow, wide) = if circle(from).width <= circle(to).width {
             (from, to)
@@ -611,7 +623,7 @@ impl SortedEdges {
         };
         let (least, most) = (circle(narrow).width, circle(wide).width);
         if most <= SPECK || least >= limit {
-            return None;
+            return Ok(None);
         }
         let mut good = if least > SPECK {
             narrow
@@ -621,20 +633,20 @@ impl SortedEdges {
         loop {
             let (c, share) = e.circle_to(f, room, good);
             if c.width >= limit {
-                return None;
+                return Ok(None);
             }
-            let Some(edge) = self.in_the_way(c) else {
+            let Some(edge) = self.in_the_way(c)? else {
                 let one = Spot {
                     edge: *e,
                     share: good,
                 };
-                let is_tip = self.is_tip(one, Spot { edge: *f, share }, room, c.width);
-                return (!is_tip).then_some(c);
+                let is_tip = self.is_tip(one, Spot { edge: *f, share }, room, c.width)?;
+                return Ok((!is_tip).then_some(c));
             };
             // the circles between two lines grow evenly, so an edge is in the way along one stretch
             // only. The search goes on where that stretch ends
             if edge.blocks(circle(wide)) {
-                return None;
+                return Ok(None);
             }
             let (mut bad, mut clear) = (good, wide);
             for _ in 0..40 {
@@ -657,16 +669,16 @@ impl SortedEdges {
         f: &WidthEdge,
         room: Room,
         limit: f64,
-    ) -> Option<WidthAt> {
+    ) -> Result<Option<WidthAt>, Limit> {
         if room.side() * e.turn >= 0.0 {
-            return None;
+            return Ok(None);
         }
         let t = ((e.a - f.a).dot(f.along) / f.length).clamp(0.0, 1.0);
         let way = f.a + (f.b - f.a) * t - e.a;
         let width = way.len();
         let is_near = width > SPECK && width < limit;
         if !is_near || room.side() * way.dot(e.left + e.before) <= 0.0 {
-            return None;
+            return Ok(None);
         }
         let c = WidthAt {
             width,
@@ -679,8 +691,8 @@ impl SortedEdges {
             },
             Spot { edge: *f, share: t },
         );
-        let is_free = self.in_the_way(c).is_none() && !self.is_tip(corner, foot, room, width);
-        is_free.then_some(c)
+        let is_free = self.in_the_way(c)?.is_none() && !self.is_tip(corner, foot, room, width)?;
+        Ok(is_free.then_some(c))
     }
 }
 
