@@ -35,6 +35,8 @@ pub(crate) enum LayerUse {
     Shrunk,
     /// The layer alone
     Plate,
+    /// The layer alone, for another Boolean whose result is measured. It may come out of the solid
+    Tool,
 }
 
 /// A proven result
@@ -82,6 +84,12 @@ impl Base<'_> {
 }
 
 impl LayerUse {
+    /// Whether the result is a layer that stands on its faces alone, so that other faces do not
+    /// trim it
+    pub(super) fn is_alone(self) -> bool {
+        matches!(self, Self::Plate | Self::Tool)
+    }
+
     /// The call that does the same on a grid. There is none for a plate
     fn on_grid(self, l: Layer<'_>) -> Option<GridWall> {
         let depth = l.spec.depth;
@@ -92,7 +100,7 @@ impl LayerUse {
             Self::Around => GridWall::ShellAround(depth),
             Self::Grown => GridWall::Offset(depth),
             Self::Shrunk => GridWall::Offset(-depth),
-            Self::Plate => return None,
+            Self::Plate | Self::Tool => return None,
         };
         let out = l.spec.height().max(0.0);
         let has_grid = wall_grid(l.solid.bounds().grown(out), depth, None).is_ok();
@@ -181,7 +189,7 @@ impl<'a> Layer<'a> {
                 let is_true = start == LayerStart::True;
                 // the true surface has more to join than one without steps, and would take even
                 // longer
-                if is_true && pace == LayerPace::GivenUp || !is_true && what == LayerUse::Plate {
+                if is_true && pace == LayerPace::GivenUp || !is_true && what.is_alone() {
                     continue;
                 }
                 let Some(base) = self.base(start)? else {
@@ -264,6 +272,7 @@ impl<'a> Layer<'a> {
                 self.stays(&made)?;
                 self.tidied(self.full_to_faces(made)?)
             }
+            LayerUse::Tool => self.tidied(added_up(layer)?.settled()?),
             LayerUse::Around => {
                 let made = self.without_crumbs(added_up(layer)?.cut(s)?);
                 self.stays(&made)?;
@@ -455,10 +464,11 @@ fn without_parts(s: &Solid, parts: &[Solid]) -> Result<Solid, OffsetError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{LayerUse, Take, count_triangles, joined_parts};
+    use super::{FileMesh, LayerPace, LayerUse, Take, count_triangles, joined_parts};
     use crate::affine::Affine;
     use crate::offset::error::GridWall;
     use crate::offset::layer::{Layer, LayerSide, LayerSpec};
+    use crate::offset::tests::handles::{handle_fineness, waisted_handle};
     use crate::primitive::{BoxPosition, block};
     use crate::tolerance::Tolerance;
     use crate::vector::{ORIGIN, v3};
@@ -492,5 +502,25 @@ mod tests {
         let made = joined(200).unwrap();
         assert!(count_triangles(&made) > 48, "{}", count_triangles(&made));
         assert!(joined(48).is_none());
+    }
+
+    #[test]
+    fn a_handle_shrinks_the_same_with_its_tiny_steps_and_without_them() {
+        let t = handle_fineness();
+        let s = waisted_handle(t);
+        let made = s.offset(-3.0, t).unwrap();
+        assert!(FileMesh::new([&made]).is_ok() && made.shell_count() == 1);
+        assert_eq!(made.self_crossing(), Ok(None));
+        let kept = s.all_kept();
+        let spec = LayerSpec::new(LayerSide::Inside, 3.0, t).unwrap();
+        let l = Layer::new(&s, &kept, spec).unwrap();
+        let mut pace = LayerPace::Quick;
+        let slow = l
+            .made_over(l, LayerUse::Shrunk, Take::Best, &mut pace)
+            .unwrap()
+            .solid;
+        let slack = 1e-4 * slow.area();
+        assert!((made.volume() - slow.volume()).abs() < slack);
+        assert!((made.area() - slow.area()).abs() < slack);
     }
 }

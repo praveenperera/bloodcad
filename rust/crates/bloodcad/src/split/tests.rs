@@ -633,3 +633,20 @@ fn the_filament_of_a_split_part_counts_as_that_of_a_whole_one() {
     assert_ne!(red, digest(bar().with_filament(&ink(3, "Red"))));
     assert_ne!(red, digest(bar().with_filament(&ink(2, "Rust"))));
 }
+
+#[test]
+fn a_split_part_has_no_common_spot() {
+    let at = (crate::mm(1.0), crate::mm(2.0));
+    let bar = centered(300.0, 40.0, 20.0, ORIGIN).into();
+    let cuts = vec![seam(ORIGIN, X, Joint::Flat)];
+    let refused = Part::split("bar", &bar, cuts).unwrap().with_spot(1, at);
+    let refused = refused.unwrap_err();
+    assert_eq!(refused.code, FaultCode::BadOptions);
+    assert_eq!(
+        refused.reason,
+        "the pieces of a split part have no common spot"
+    );
+    // without a seam it is a part like any other
+    let whole = Part::split("bar", &bar, vec![]).unwrap();
+    assert!(whole.with_spot(1, at).is_ok());
+}
