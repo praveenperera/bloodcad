@@ -7,6 +7,7 @@ mod sort;
 #[cfg(test)]
 mod tests;
 mod thin;
+mod widths;
 
 use crate::affine::Affine2;
 use crate::bounds::{Bounds, Bounds2};
@@ -28,6 +29,7 @@ use gather::gather_profiles;
 use mix::{Contact, Mix, Strand, Winding, mix_strands};
 pub use offset::CornerJoin;
 pub use sort::FillRule;
+pub use widths::{DrawingWidths, WidthAt};
 
 /// One or more separate profiles in one sketch. No two of them touch, and it is never empty
 #[derive(Clone, Debug, PartialEq)]

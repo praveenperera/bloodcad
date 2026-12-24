@@ -507,3 +507,24 @@ fn damaged_fonts_give_an_error_or_a_shape_and_nothing_else() {
     }
     assert_eq!(Font::parse(vec![]).err(), Some(FontError::NotAFont));
 }
+
+#[test]
+fn the_widths_of_letters_tell_where_they_are_thin() {
+    let f = inter();
+    let widths = |d: &Drawing| d.widths(Tolerance::STANDARD).unwrap();
+    // the strokes of S, the joint of the bowl of d, and the room between the bars of e
+    let s = drawn(&f, "S", 10.0);
+    assert_near(widths(&s).thinnest_stroke.width, 1.25, 0.01);
+    assert_eq!(widths(&s).smallest_opening, None);
+    let d = widths(&drawn(&f, "d", 10.0));
+    assert_near(d.thinnest_stroke.width, 0.588, 0.01);
+    assert_near(d.thinnest_stroke.at.x, 3.967, 0.05);
+    assert_near(d.widest_stroke.width, 1.674, 0.02);
+    let e = widths(&drawn(&f, "e", 10.0));
+    assert_near(e.narrowest_gap.unwrap().width, 0.709, 0.01);
+    // the notches of M end in points, so they are no gap
+    assert_eq!(widths(&drawn(&f, "M", 10.0)).narrowest_gap, None);
+    // an offset adds the same to both sides of a stroke
+    let grown = s.offset(0.1, CornerJoin::Round).unwrap();
+    assert_near(widths(&grown).thinnest_stroke.width, 1.45, 0.01);
+}
