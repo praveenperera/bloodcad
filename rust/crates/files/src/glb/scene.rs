@@ -299,9 +299,10 @@ fn roots(top: &Top<'_>, nodes: &[Node]) -> Result<Vec<usize>, ImportError> {
         return Ok((0..nodes.len()).filter(|&i| !is_held[i]).collect());
     }
     let chosen = top.scene.map_or(0, |s| s.0);
-    let bad = ImportErrorKind::BadEntry.at(FilePlace::Entry(GlbList::Scene, chosen));
-    let scene: SceneEntry = scenes.get(chosen).and_then(|raw| entry(raw)).ok_or(bad)?;
-    existing(&scene.nodes, nodes.len()).ok_or(bad)
+    let bad = || ImportErrorKind::BadEntry.at(FilePlace::Entry(GlbList::Scene, chosen));
+    let scene: Option<SceneEntry> = scenes.get(chosen).and_then(|raw| entry(raw));
+    let scene = scene.ok_or_else(bad)?;
+    existing(&scene.nodes, nodes.len()).ok_or_else(bad)
 }
 
 /// Numbers of entries, if there are as many

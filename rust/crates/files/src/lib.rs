@@ -16,6 +16,7 @@ mod skipped;
 mod stl;
 mod svg;
 mod text;
+mod threemf;
 mod unit;
 mod xml;
 
@@ -30,4 +31,5 @@ pub use part_name::{NameError, PartName};
 pub use stl::{read_stl, write_stl_text};
 pub use svg::{Svg, SvgScale, SvgShape, read_svg, read_svg_path};
 pub use text::MOST_BYTES;
+pub use threemf::{ThreeMf, ThreeMfPart, read_threemf};
 pub use unit::{FileUnit, Scale, ScaleSource};

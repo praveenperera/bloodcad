@@ -54,17 +54,22 @@ impl fmt::Display for FilePlace {
 }
 
 /// Why a file cannot be read
-#[derive(Clone, Copy, Debug, PartialEq, Error)]
+#[derive(Clone, Debug, PartialEq, Error)]
 pub struct ImportError {
     /// What is wrong
     #[source]
     pub kind: ImportErrorKind,
     /// Where it is, if one place is to blame
     pub place: Option<FilePlace>,
+    /// The file inside an archive that `place` is in
+    pub file: Option<Box<str>>,
 }
 
 impl fmt::Display for ImportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(file) = &self.file {
+            write!(f, "{file}: ")?;
+        }
         match self.place {
             Some(place) => write!(f, "{place}: {}", self.kind),
             None => self.kind.fmt(f),
@@ -128,6 +133,12 @@ pub enum ImportErrorKind {
     /// Data that is in another file
     #[error("the data is in another file")]
     OtherFile,
+    /// Objects that contain themselves
+    #[error("an object contains itself")]
+    Cycle,
+    /// No zip archive, a damaged one, or one with unsafe or doubled names
+    #[error("the archive is damaged, or a name in it is doubled or leaves its folder")]
+    BadArchive,
     /// An entry of a GLB file whose numbers do not fit each other or the rest of the file
     #[error("the numbers of this entry do not fit each other or the rest of the file")]
     BadEntry,
@@ -158,13 +169,28 @@ impl ImportErrorKind {
         ImportError {
             kind: self,
             place: Some(place),
+            file: None,
+        }
+    }
+}
+
+impl ImportError {
+    /// The error with the file inside an archive that it is in
+    pub(crate) fn in_file(self, file: &str) -> Self {
+        Self {
+            file: Some(file.into()),
+            ..self
         }
     }
 }
 
 impl From<ImportErrorKind> for ImportError {
     fn from(kind: ImportErrorKind) -> Self {
-        Self { kind, place: None }
+        Self {
+            kind,
+            place: None,
+            file: None,
+        }
     }
 }
 

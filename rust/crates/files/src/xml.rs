@@ -7,6 +7,7 @@ use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 
 use crate::error::{ImportError, ImportErrorKind};
+use crate::text::number;
 
 /// Most elements inside each other
 const MOST_DEPTH: usize = 200;
@@ -75,6 +76,29 @@ impl<'a> Walk<'a> {
             has_said: false,
             linked: 0,
         }
+    }
+
+    /// Whether the text had no element at all, once it is at its end
+    pub(crate) fn is_blank(&self) -> bool {
+        self.stage == Stage::Before
+    }
+
+    /// Number of open elements
+    pub(crate) fn depth(&self) -> usize {
+        self.starts.len()
+    }
+
+    /// Whether the innermost open elements have these names, the last one innermost
+    pub(crate) fn is_inside(&self, names: &[&str]) -> bool {
+        let mut end = self.names.len();
+        let mut starts = self.starts.iter().rev();
+        names.iter().rev().all(|&name| {
+            starts.next().is_some_and(|&start| {
+                let open = &self.names[start..end];
+                end = start;
+                open == name
+            })
+        })
     }
 
     pub(crate) fn linked(&self) -> usize {
@@ -192,16 +216,24 @@ impl Element<'_> {
         self.tag.local_name().into_inner()
     }
 
+    pub(crate) fn line(&self) -> usize {
+        self.line
+    }
+
     pub(crate) fn fault(&self, kind: ImportErrorKind) -> ImportError {
         kind.on_line(self.line)
     }
 
     /// The text of an attribute, by its name with its prefix
     pub(crate) fn text(&self, name: &str) -> Result<Option<Cow<'_, str>>, ImportError> {
+        self.value(|key| key == name)
+    }
+
+    fn value(&self, is_wanted: impl Fn(&str) -> bool) -> Result<Option<Cow<'_, str>>, ImportError> {
         // the walk has checked them all
         let mut all = self.tag.attributes();
         let own = all.with_checks(false).flatten();
-        let mut own = own.filter(|a| a.key.as_ref() == name);
+        let mut own = own.filter(|a| is_wanted(a.key.as_ref()));
         let value = own
             .next()
             .map(|a| a.normalized_value(XmlVersion::Implicit1_0));
@@ -209,4 +241,39 @@ impl Element<'_> {
             .transpose()
             .map_err(|_| self.fault(ImportErrorKind::BadSyntax))
     }
+
+    /// The text of the first attribute with this name behind any prefix, as each file chooses its own
+    pub(crate) fn local_text(&self, name: &str) -> Result<Option<Cow<'_, str>>, ImportError> {
+        self.value(|key| key.rsplit(':').next() == Some(name))
+    }
+
+    /// A number that has to be there
+    pub(crate) fn number(&self, name: &str) -> Result<f64, ImportError> {
+        let x = self
+            .text(name)?
+            .and_then(|text| number(text.trim_ascii().as_bytes()));
+        x.ok_or_else(|| self.fault(ImportErrorKind::BadNumber))
+    }
+
+    /// A number from 0 up that has to be there
+    pub(crate) fn index(&self, name: &str) -> Result<usize, ImportError> {
+        self.count(name)?
+            .ok_or_else(|| self.fault(ImportErrorKind::BadNumber))
+    }
+
+    /// A number from 0 up that may be missing
+    pub(crate) fn count(&self, name: &str) -> Result<Option<usize>, ImportError> {
+        let Some(text) = self.text(name)? else {
+            return Ok(None);
+        };
+        whole(text.trim_ascii())
+            .map(Some)
+            .ok_or_else(|| self.fault(ImportErrorKind::BadNumber))
+    }
+}
+
+/// A number from 0 up with at most 10 digits
+fn whole(word: &str) -> Option<usize> {
+    let is_good = (1..=10).contains(&word.len()) && word.bytes().all(|b| b.is_ascii_digit());
+    if is_good { word.parse().ok() } else { None }
 }

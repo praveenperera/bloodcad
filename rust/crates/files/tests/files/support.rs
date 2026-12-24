@@ -32,6 +32,7 @@ pub(crate) fn on_line(kind: ImportErrorKind, n: usize) -> ImportError {
     ImportError {
         kind,
         place: Some(FilePlace::Line(n)),
+        file: None,
     }
 }
 

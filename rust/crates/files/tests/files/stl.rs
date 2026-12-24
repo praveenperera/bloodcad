@@ -107,7 +107,14 @@ fn damaged_binary_files_are_refused_with_the_place() {
     nan[196..200].copy_from_slice(&f32::NAN.to_le_bytes());
     let place = Some(FilePlace::Triangle(2));
     let kind = out_of_reach();
-    assert_eq!(refused(nan), ImportError { kind, place });
+    assert_eq!(
+        refused(nan),
+        ImportError {
+            kind,
+            place,
+            file: None
+        }
+    );
 }
 
 #[test]

@@ -390,6 +390,7 @@ impl InList for Kind {
         ImportError {
             kind: self,
             place: Some(Entry(list, index)),
+            file: None,
         }
     }
 }
@@ -495,8 +496,8 @@ fn files_whose_shape_would_be_lost_are_refused_with_the_reason() {
         (r#""nodes":[0]}]}"#, r#""nodes":[0]}]}}"#, syntax(1)),
         (r#""scenes":[{"nodes":[0]}]"#, r#""scenes":5"#, syntax(1)),
     ];
-    for &(from, to, error) in lost {
-        assert_eq!(changed(from, to), Some(error), "{from} to {to}");
+    for (from, to, error) in lost {
+        assert_eq!(changed(from, to), Some(error.clone()), "{from} to {to}");
     }
 }
 

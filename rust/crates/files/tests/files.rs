@@ -7,4 +7,5 @@ mod files {
     mod stl;
     mod support;
     mod svg;
+    mod threemf;
 }
