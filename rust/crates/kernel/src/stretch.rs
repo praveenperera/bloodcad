@@ -65,7 +65,7 @@ impl Solid {
         };
         let done = joined
             .with_names_measured()
-            .settled()?
+            .settled_along_seams()?
             .without_spare_faces(self.face_count());
         match done.self_crossing() {
             Some(p) => Err(Tangled.at(p).into()),
