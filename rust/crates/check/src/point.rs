@@ -250,6 +250,15 @@ impl Bounds {
         out
     }
 
+    /// The most that rounding to 32 bits can have moved a place of the box
+    ///
+    /// Each coordinate moves by half a step at most, and the steps have one size from each power of two to the next
+    pub(crate) fn rounding(self) -> f64 {
+        let reach = self.low.reach().max(self.high.reach());
+        let power = f64::from_bits(reach.to_bits() & f64::INFINITY.to_bits());
+        3.0_f64.sqrt() * power / (2.0 * crate::mesh::STEPS)
+    }
+
     /// How far rounding to 32 bits can move two places of the box against each other, or `DEEP` if that is more
     pub(crate) fn grain(self) -> f64 {
         crate::mesh::DEEP.max(self.low.reach().max(self.high.reach()) / crate::mesh::STEPS)
