@@ -3,9 +3,9 @@
 use std::f64::consts::PI;
 
 use bloodcad::{
-    ControlOptions, Direction, FaceName, FaultCode, FaultPlace, FreePatch, FreeSurface, GuidedLoft,
-    Length, LineEnds, LoftEnd, Loop, Move, PatchOptions, Path, Plane, Point3, Result, Solid,
-    SurfaceOptions, WallSide, Wire, degrees, faces, mm,
+    ControlOptions, Direction, DrawingAt, FaceName, FaultCode, FaultPlace, FreePatch, FreeSurface,
+    GuidedLoft, Length, LineEnds, LoftEnd, Loop, Move, PatchOptions, Path, Plane, Point3, Result,
+    Solid, SurfaceOptions, SurfaceSweep, SweepSize, SweepTwist, WallSide, Wire, degrees, faces, mm,
 };
 use bloodcad_trig::asin;
 
@@ -111,6 +111,69 @@ fn a_guide_shapes_the_side_of_a_loft_and_has_to_touch_every_outline() {
     let beside = guide(11.0).unwrap().moved(at(1.0, 0.0, 0.0)).unwrap();
     let astray = FreeSurface::loft(&outlines, &with(vec![beside]));
     assert_eq!(code(astray), FaultCode::StrayGuide);
+}
+
+#[test]
+fn an_outline_along_a_bent_path_has_a_skin_that_becomes_a_wall() {
+    let corners = [at(0.0, 0.0, 0.0), at(0.0, 0.0, 30.0), at(40.0, 0.0, 30.0)];
+    let path = Wire::bent(&corners, mm(12.0)).unwrap();
+    let round = Loop::circle(mm(4.0)).unwrap();
+    let plain = SurfaceSweep::default();
+    let skin = FreeSurface::sweep(&round, &path, &plain).unwrap();
+    let wall = skin.with_thickness(mm(1.0), WallSide::Back).unwrap();
+    // two straight pieces of 18 and 28 mm with a quarter of a circle of 12 mm between them
+    let length = 18.0 + 28.0 + 0.5 * PI * 12.0;
+    assert_near(
+        wall.volume().in_mm3(),
+        PI * (16.0 - 9.0) * length,
+        0.06 * length,
+    );
+
+    // a sharp corner has no smooth skin, and a bend that is too tight shows in the solid
+    let sharp = Wire::lines(&corners).unwrap();
+    assert_eq!(
+        code(FreeSurface::sweep(&round, &sharp, &plain)),
+        FaultCode::BadPath
+    );
+    let tight = Wire::bent(&corners, mm(3.0)).unwrap();
+    let tight = FreeSurface::sweep(&round, &tight, &plain).and_then(|s| s.filled());
+    assert_eq!(code(tight), FaultCode::Tangled);
+
+    // twice as large and a quarter turned at the end
+    let how = SurfaceSweep {
+        twist: SweepTwist::Total(degrees(90.0)),
+        size: SweepSize::To(2.0),
+        ..plain.clone()
+    };
+    let up = Wire::lines(&[at(0.0, 0.0, 0.0), at(0.0, 0.0, 40.0)]).unwrap();
+    let flat = Loop::ellipse(mm(6.0), mm(3.0)).unwrap();
+    let horn = FreeSurface::sweep(&flat, &up, &how)
+        .unwrap()
+        .filled()
+        .unwrap();
+    let area = PI * 6.0 * 3.0;
+    assert_near(
+        horn.volume().in_mm3(),
+        area * 40.0 * 7.0 / 3.0,
+        0.002 * area * 40.0,
+    );
+    let size = horn.bounds().size();
+    assert_near(size.y.in_mm(), 24.0, 0.02);
+
+    // a collar between two drawings swells past them, and the fault says how far and where
+    let drawn = |part: f64, radius: f64| DrawingAt {
+        part,
+        drawing: Loop::circle(mm(radius)).unwrap().drawing(),
+    };
+    let stops = [drawn(0.0, 9.0), drawn(0.4, 9.0), drawn(1.0, 4.0)];
+    let fault = FreeSurface::sweep_between(&stops, &up, &plain).unwrap_err();
+    assert_eq!(fault.code, FaultCode::Bulges);
+    assert!(fault.place.is_some() && fault.measured.is_some());
+    let allowed = SurfaceSweep {
+        bulge: mm(2.0),
+        ..plain
+    };
+    assert!(FreeSurface::sweep_between(&stops, &up, &allowed).is_ok());
 }
 
 #[test]

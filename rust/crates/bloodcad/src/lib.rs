@@ -114,7 +114,9 @@ pub use filament::{Color, Filament};
 pub use finder::{CornerFinder, EdgeFinder, FaceFinder, Order, corners, edges, faces};
 pub use font::{Font, TextOptions, TextRoom};
 pub use frame::{Bar, FrameOptions};
-pub use free::{FreePatch, FreeSurface, GuidedLoft, LoftEnd, PatchOptions, SurfaceSpot};
+pub use free::{
+    FreePatch, FreeSurface, GuidedLoft, LoftEnd, PatchOptions, SurfaceSpot, SurfaceSweep,
+};
 pub use gears::{
     BevelGears, BevelOptions, Follow, Gear, GearDrive, GearMesh, GearOptions, PlanetaryGears,
     PlanetaryOptions, PlanetarySet, PlanetarySetOptions, StepDrive, StepDriveOptions, ToothLean,
