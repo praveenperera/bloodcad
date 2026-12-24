@@ -103,15 +103,17 @@ Steps are separated by commas, and are done one after the other. There are two:
 The MM of "rise" are for the whole turn, however many degrees it has, and it rises along the line that it turns around.
 
 A piece starts the way its file has it, and a thing the way it is described below. "out" and what follows says how it comes off again while
-all from the lines above it are still in place, and all from the lines below it are gone or open. Leave it away for what stays. An example,
-for a box that prints upright, a lid that prints upside down, and a pencil that starts lying along x from the origin:
+all from the lines above it are still in place, and all from the lines below it are gone or open. Leave it away for what stays. What starts
+at its place needs no steps before "out", as in "NAME: out move 0 0 30". An example, for a box that prints upright, a lid that prints upside
+down, and a pencil that starts lying along x from the origin:
 
   box:
   pencil: turn y -90, move 5 10 3, out move 0 0 40
   lid: turn x 180, move 0 0 22, out move 0 0 30
 
 Of the steps to the place only the end counts, so they may go through anything. The way out is the real one: it has to be free, and what
-goes in goes in the same way backward. At its place a thing may touch what it rests on, but it needs a little room to go in and out.
+goes in goes in the same way backward. At its place a thing may touch what it rests on, but it needs a little room to go in and out. Screws
+cut their own way into what they are driven into, so there they overlap it, as in a wall. Your pieces need holes for them.
 
 Plastic may spring open or snap, such as a clamp that is a little narrower than what it grips, a catch or a thread. Then the two may
 overlap, as far as the shape can bend. That needs no words. Write the way as if nothing bends.
