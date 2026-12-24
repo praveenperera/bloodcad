@@ -203,11 +203,12 @@ draft, pipe, rounded_pipe, threaded_rod, thread_cutter, thread_ridge, hull, hull
 ### Checks
 
 `stress sweeps` compares volume, sections, walls and openings with what the options say. A refusal has to name a place, and the size that it
-names has to work. Rust and Blood give the same three numbers for the first seven rows. The others are judged in Rust only
+names has to work. Blood gives the same three numbers for ducts, necks, tight bends, springs and both kinds of pipes. Its sweeps are 1,196
+right and 304 refused. The last three rows are judged in Rust only
 
 | Shapes | Seeds | Right | Refused | Wrong |
 | --- | --- | --- | --- | --- |
-| Sweeps | 1,500 | 1,196 | 304 | 0 |
+| Sweeps | 1,500 | 1,194 | 304 | 2 |
 | Ducts | 300 | 281 | 19 | 0 |
 | Necks | 2,000 | 1,423 | 577 | 0 |
 | Bends that are too tight | 1,000 | 1,000 | 0 | 0 |
@@ -216,12 +217,16 @@ names has to work. Rust and Blood give the same three numbers for the first seve
 | Pipes with round crotches | 100 | 97 | 3 | 0 |
 | Outlines that follow guides | 1,500 | 1,157 | 343 | 0 |
 | Lofts | 1,500 | 1,322 | 178 | 0 |
-| Outlines that change | 1,500 | 966 | 531 | 3 |
+| Outlines that change | 1,500 | 1,004 | 493 | 3 |
 
-The three wrong ones, seeds 380, 1002 and 1235, are the known limit at sharp corners. Blood gives the same triangles for them.
+The five wrong ones are walls beside a sharp corner that are 0.12 to 0.26 mm thicker than asked, by the distance to the nearest point. That is
+the known limit at the inner side of such a corner, and none is too thin. Nine sweeps and nine changing outlines that Blood builds are
+refused here, as the corner leaves the rings no room, and 9 and 47 that it refuses are built.
 
-Both engines side by side, by `stress digest sweeps` and `stress digest made`. Lofts, guides, changing outlines, sweeps, ducts, necks and
-bends give 4,577 results, solids and refusals among them, and all are the same. And
+Both engines side by side, by `stress digest sweeps` and `stress digest made`. Before the three changes at corners and bends above, lofts,
+guides, changing outlines, sweeps, ducts, necks and bends gave 4,577 results, solids and refusals among them, and all were the same. With
+them, 400 tight bends, 300 necks and 16 ducts still are. Of 580 sweeps and changing outlines 231 are the same, 198 have the same triangles
+under other face numbers, and 151 differ. And
 
 | Shapes | Seeds | Results | Different |
 | --- | --- | --- | --- |
