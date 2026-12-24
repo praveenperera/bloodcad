@@ -31,7 +31,7 @@ use bloodcad::{
 use crate::asks::{About, Asked};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::{Given, List, Opaque, OrEnd, Outcome, Registry, WhichFault};
-use crate::machine::{Cause, Flow, Machine, Raised, halt};
+use crate::machine::{Cause, Flow, Machine, Raised, Shared, halt};
 use crate::source::Span;
 use crate::types::Type;
 
@@ -170,13 +170,13 @@ impl<F: Clone + 'static> Outcome for Wider<F>
 where
     Description<F>: Opaque,
 {
-    type Held = Description<F>;
+    type Held = <Description<F> as Opaque>::Kept;
 
     fn ty() -> Type {
         <Description<F> as Given>::ty()
     }
 
-    fn held(self, machine: &mut Machine, span: Span) -> Flow<Description<F>> {
+    fn held(self, machine: &mut Machine, span: Span) -> Flow<Self::Held> {
         let Size { conditions, listed } = self.size;
         if conditions > MOST_CONDITIONS {
             let message = format!("this description has more than {MOST_CONDITIONS} conditions");
@@ -187,10 +187,11 @@ where
             );
         }
         machine.elements(conditions.saturating_add(listed), span)?;
-        Ok(Description {
+        let wider = Description {
             finder: Rc::new((self.make)()),
             size: self.size,
-        })
+        };
+        Ok(wider.keep())
     }
 }
 
@@ -292,8 +293,6 @@ impl<T: 'static> Load for Among<T> {
 
 macro_rules! described {
     ($($name:ident)*) => {$(
-        impl Opaque for $name {}
-
         impl Describe for $name {
             fn describe(&self) -> String {
                 self.finder.to_string()
@@ -318,6 +317,12 @@ fn counted(what: &str, count: i64) -> Result<usize> {
 pub trait Describe {
     /// In a few words
     fn describe(&self) -> String;
+}
+
+impl<T: Describe> Describe for Shared<T> {
+    fn describe(&self) -> String {
+        T::describe(self)
+    }
 }
 
 macro_rules! describe {
@@ -395,15 +400,6 @@ describe! {
 fn asks<T>(all: Option<List<Asked<T>>>) -> Vec<T> {
     let all = all.map(|own| own.0).unwrap_or_default();
     all.into_iter().map(|own| own.ask).collect()
-}
-
-macro_rules! opaque {
-    ($($ty:ty)*) => { $(impl Opaque for $ty {})* };
-}
-
-opaque! {
-    Raised Path Loop Drawing Solid Direction Axis Plane Move Bounds2 Bounds3 Gap Joint Seam Supports Brim Color Filament Body Part Asked<PartFit>
-    Asked<Requirement> Printer Design Verified Font Order FaceName Face Edge Corner Faces Edges
 }
 
 /// How a part prints and what its checks allow, as the last arguments of a call that makes one

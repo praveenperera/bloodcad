@@ -20,7 +20,7 @@ use bloodcad_units::{
 
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::hint::{hint_of, place_text, without_noise};
-use crate::kinds::{AnyCode, Code, Element, Elements, Kind, KindId, Text, Variant};
+use crate::kinds::{AnyCode, Code, Element, Elements, Kind, KindId, Shared, Text, Variant};
 use crate::lexer::MOST_INT;
 use crate::machine::{Cause, Flow, GrowingList, Machine, Raised, Real, halt};
 use crate::place::{Place, alone, record};
@@ -672,8 +672,9 @@ open_structs! {
 macro_rules! read_back {
     ($($ty:ident from $whole:ident;)*) => {$(
         impl Value for $ty {
-            fn from_held(held: crate::kinds::Record, _: &mut Machine, _: Span) -> Flow<Self> {
-                Place::only(<$whole as Kind>::ID).read(&held).map(|own: $whole| own.0)
+            fn from_held(held: crate::kinds::Record, machine: &mut Machine, span: Span) -> Flow<Self> {
+                let whole = Place::only(<<$whole as Opaque>::Kept as Kind>::ID).read(&held)?;
+                <$whole as Opaque>::take(whole, machine, span).map(|own| own.0)
             }
         }
     )*};
@@ -712,23 +713,32 @@ impl<A: Given, B: Given> Given for (A, B) {
 }
 
 /// An opaque value of the SDK, which does not grow by itself. What does is made by an [`Outcome`] of its own that pays for it
-pub trait Opaque: Kind {}
+pub trait Opaque: Sized + 'static {
+    /// What holds it while a model runs, whose copies take no memory
+    type Kept: Kind;
+
+    /// To what a model holds
+    fn keep(self) -> Self::Kept;
+
+    /// From what a model holds
+    fn take(kept: Self::Kept, machine: &mut Machine, span: Span) -> Flow<Self>;
+}
 
 impl<T: Opaque> Given for T {
-    type Held = T;
+    type Held = T::Kept;
 
     fn ty() -> Type {
-        Type::Geometry(T::ID)
+        Type::Geometry(<T::Kept as Kind>::ID)
     }
 
-    fn to_held(self, _: &mut Machine, _: Span) -> Flow<T> {
-        Ok(self)
+    fn to_held(self, _: &mut Machine, _: Span) -> Flow<T::Kept> {
+        Ok(self.keep())
     }
 }
 
 impl<T: Opaque> Value for T {
-    fn from_held(held: T, _: &mut Machine, _: Span) -> Flow<Self> {
-        Ok(held)
+    fn from_held(held: T::Kept, machine: &mut Machine, span: Span) -> Flow<Self> {
+        T::take(held, machine, span)
     }
 }
 
@@ -889,7 +899,7 @@ impl Function {
 }
 
 /// The printer of the run
-pub fn caller_printer(span: Span) -> Code<Printer> {
+pub fn caller_printer(span: Span) -> Code<Shared<Printer>> {
     Code::new(move |machine| match &machine.printer {
         Some(printer) => Ok(printer.clone()),
         // the checker refuses this where a value has to be known without a run
@@ -1123,7 +1133,7 @@ impl Registry {
             name,
             doc,
             <T as Given>::ty(),
-            Kind::any(Code::constant(value)),
+            Kind::any(Code::constant(value.keep())),
         ));
         self
     }
@@ -1139,7 +1149,8 @@ impl Registry {
         &mut self,
         read: impl Fn(&[u8]) -> Result<T, Fault> + 'static,
     ) -> &mut Self {
-        let read = move |bytes: &[u8]| read(bytes).map(|value| Kind::any(Code::constant(value)));
+        let read =
+            move |bytes: &[u8]| read(bytes).map(|value| Kind::any(Code::constant(value.keep())));
         self.know(&<T as Given>::ty());
         self.files.push((<T as Given>::ty(), Rc::new(read)));
         self

@@ -12,7 +12,7 @@ use sha2::{Digest as _, Sha256};
 use crate::check::{InputKind, Program, ProgramInput, check};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::{ReadFile as ParseFile, raised_problem};
-use crate::kinds::{AnyCode, Variant};
+use crate::kinds::{AnyCode, Shared, Variant};
 use crate::machine::{Limits, Machine, Raised, Stop};
 use crate::nearest::nearest;
 use crate::place::{Step, Variable};
@@ -332,7 +332,10 @@ fn steps(
     }
     let made = program.build.run(machine).map_err(ended)?;
     if made.tag == Variant::OK {
-        let design: Design = made.only().map_err(ended)?;
+        let design: Shared<Design> = made.only().map_err(ended)?;
+        // with nobody else who has it, it is moved out and not copied
+        drop(made);
+        let design = design.into_inner();
         return match machine.asks.lost(&design) {
             Some(problem) => Err(Box::new(problem)),
             None => Ok(design),

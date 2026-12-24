@@ -30,7 +30,7 @@ use self::named::Declared;
 use crate::asks::given_up;
 use crate::diagnostic::{Code as ErrorCode, Diagnostic, Severity};
 use crate::host::{Parameter, Registry};
-use crate::kinds::{AnyCode, Code, Kind, KindId, Variant, each};
+use crate::kinds::{AnyCode, Code, Kind, KindId, Shared, Variant, each};
 use crate::lexer::{Kind as LexedKind, Sign, Word, lex};
 use crate::machine::{Flow, Machine};
 use crate::nearest::nearest;
@@ -610,7 +610,9 @@ impl Checker<'_> {
             .ok()?
             .code?;
         if signature.result == design {
-            return Some(Design::known(call)?.map(|design| Variant::of(Variant::OK, design)));
+            return Some(
+                <Shared<Design>>::known(call)?.map(|design| Variant::of(Variant::OK, design)),
+            );
         }
         Variant::known(call)
     }

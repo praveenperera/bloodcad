@@ -12,7 +12,9 @@ use bloodcad::{Design, Name, Part, PartFit, Requirement};
 
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::{Given, Opaque};
-use crate::kinds::{AnyCode, Code, Elements, Kind, KindId, Record, Variant, each, of_element};
+use crate::kinds::{
+    AnyCode, Code, Elements, Kind, KindId, Record, Shared, Variant, each, of_element,
+};
 use crate::machine::{Flow, Machine, Raised};
 use crate::place::{Place, Places, alone};
 use crate::source::Span;
@@ -100,13 +102,13 @@ impl<T: Clone + Into<Ask> + 'static> Given for About<T>
 where
     Asked<T>: Opaque,
 {
-    type Held = Asked<T>;
+    type Held = <Asked<T> as Opaque>::Kept;
 
     fn ty() -> Type {
         <Asked<T> as Given>::ty()
     }
 
-    fn to_held(self, machine: &mut Machine, span: Span) -> Flow<Asked<T>> {
+    fn to_held(self, machine: &mut Machine, span: Span) -> Flow<Self::Held> {
         // the list of all of them grows like one of the model
         machine.elements(1, span)?;
         let number = machine.asks.0.len();
@@ -116,10 +118,11 @@ where
             span,
             given_up: false,
         });
-        Ok(Asked {
+        let asked = Asked {
             ask: self.ask,
             number,
-        })
+        };
+        Ok(asked.keep())
     }
 }
 
@@ -270,12 +273,12 @@ fn give_up(ty: &Type, held: &Record, machine: &mut Machine, span: Span) -> Flow<
             Ok(())
         }),
         Type::Geometry(KindId::PartFit) => {
-            let own: Asked<PartFit> = of(held)?;
+            let own: Shared<Asked<PartFit>> = of(held)?;
             machine.asks.0[own.number].given_up = true;
             Ok(())
         }
         Type::Geometry(KindId::Requirement) => {
-            let own: Asked<Requirement> = of(held)?;
+            let own: Shared<Asked<Requirement>> = of(held)?;
             machine.asks.0[own.number].given_up = true;
             Ok(())
         }

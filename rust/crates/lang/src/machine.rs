@@ -14,7 +14,7 @@ use crate::kinds::Banks;
 use crate::place::Places;
 use crate::source::Span;
 
-pub use self::made::{Elements, GrowingList, GrowingText, Text};
+pub use self::made::{Elements, GrowingList, GrowingText, Shared, Text};
 pub use self::raised::{Cause, Failures, Raised};
 pub use self::real::Real;
 
@@ -69,7 +69,7 @@ pub struct Machine {
     /// Inputs and values of the outermost level
     pub globals: Banks,
     /// The printer of the caller. What is known while a file is checked has none
-    pub printer: Option<Printer>,
+    pub printer: Option<Shared<Printer>>,
     /// The fits and requirements that it made
     pub asks: Asks,
     failures: Failures,
@@ -118,7 +118,7 @@ impl Machine {
         Self {
             frame: Banks::default(),
             globals: globals.empty(),
-            printer,
+            printer: printer.map(Shared::new),
             asks: Asks::default(),
             failures: Failures::default(),
             log: Vec::new(),

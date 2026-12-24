@@ -7,7 +7,7 @@ use bloodcad::{
 };
 
 use super::{Describe, FaceChoice, corner, counted, way};
-use crate::host::{List, Lists, Opaque, Registry};
+use crate::host::{List, Lists, Registry};
 
 impl Describe for Wire {
     fn describe(&self) -> String {
@@ -43,11 +43,6 @@ impl Describe for LoftEnd {
         }
     }
 }
-
-impl Opaque for Wire {}
-impl Opaque for FreeSurface {}
-impl Opaque for FreePatch {}
-impl Opaque for LoftEnd {}
 
 /// Rows of points for a surface
 fn grid<T>(rows: Lists<T>) -> Vec<Vec<T>> {
