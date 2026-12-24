@@ -15,6 +15,13 @@ pub struct Name {
     pub span: Span,
 }
 
+impl Name {
+    /// Whether it is `_` alone, which names nothing and throws a value away
+    pub fn is_nothing(&self) -> bool {
+        &*self.text == "_"
+    }
+}
+
 /// All of a model
 #[derive(Debug, Default)]
 pub struct File {

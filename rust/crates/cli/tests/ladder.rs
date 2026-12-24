@@ -4,7 +4,8 @@ use std::collections::HashMap;
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::{env, fs, thread};
+use std::sync::Mutex;
+use std::{env, fs, iter, thread};
 
 use bloodcad_check::{Limits, Point, read_file};
 use bloodcad_compare::{
@@ -323,6 +324,36 @@ fn compared(mut frozen: Frozen, placed: &Path, is_here: impl Fn(&str) -> bool) -
     all
 }
 
+/// One run of the command
+type Run<'a> = Box<dyn FnOnce() + Send + 'a>;
+
+/// Does all runs, only as many at once as there are processors. Each has a limit on its time, and with all of them side by side a slow
+/// machine would give each one too little of it
+fn in_turn(runs: Vec<Run<'_>>) {
+    let at_once = thread::available_parallelism().map_or(1, usize::from);
+    let count = runs.len();
+    let waiting = Mutex::new(runs);
+    let next = || waiting.lock().expect("the runs").pop();
+    let good: usize = thread::scope(|scope| {
+        let workers: Vec<_> = (0..at_once)
+            .map(|_| {
+                scope.spawn(|| {
+                    // a failed run is told by its panic, and the others go on
+                    iter::from_fn(next)
+                        .map(|run| thread::scope(|own| own.spawn(run).join().is_ok()))
+                        .filter(|good| *good)
+                        .count()
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .map(|own| own.join().expect("a worker"))
+            .sum()
+    });
+    assert_eq!(good, count, "runs that ended well");
+}
+
 /// Runs the command on a model, which must end well
 fn run(name: &str, command: &mut Command) {
     let output = command.output().expect("the command runs");
@@ -635,12 +666,15 @@ fn the_ladder_agrees_with_the_reference() {
     assert!(models.len() >= 47, "{models:?}");
 
     let out = TempDir::new().expect("a folder");
-    thread::scope(|scope| {
-        for (name, path) in &models {
-            scope.spawn(|| check(path, name));
-            scope.spawn(|| export(path, name, out.path()));
-        }
+    let out_path = out.path();
+    let runs = models.iter().flat_map(|(name, path)| {
+        let (first, second) = (
+            move || check(path, name),
+            move || export(path, name, out_path),
+        );
+        [Box::new(first) as Run<'_>, Box::new(second)]
     });
+    in_turn(runs.collect());
 
     let frozen = Frozen::read(&rust.join("reference/ladder.json")).expect("the frozen results");
     let is_here = |id: &str| models.iter().any(|(name, _)| name == id);
