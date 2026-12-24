@@ -94,12 +94,20 @@ flat one that meet at another angle than 90 degrees (`BadEdge`); a fillet that d
 fit on its faces, or has a second wall or part within 0.1 mm behind them (`NoEdgeRoom`); two
 radii on one edge, also if one is 0, which includes a rim that goes on smoothly around its
 bends (`BadEdge`); and a chamfer at a corner with two inner and two outer edges
-(`BadEdge`). Where very different sizes meet between inner and outer edges, as at the foot
-of a post, a fillet can fail with `NoEdgeRoom` although it would fit. More similar sizes
-work. There is no setback at corners. A fillet also has `NoEdgeRoom` in the narrow side of a
+(`BadEdge`). A filling that would stand out past the side of a slab, because its edge ends beside a corner of the
+slab, has `NoEdgeRoom` as well. There is no setback at corners. A fillet also has `NoEdgeRoom` in the narrow side of a
 crotch, where a ball of that size would cut back into its own fillet. On a 24 mm pipe with
 an 18 mm arm leaning 45 degrees, 5 mm fits and 7 mm does not. In a still narrower crotch,
-a large fillet can fail with `NoEdgeRoom` although the ball fits, and a smaller one works.
+a large fillet can fail with `NoEdgeRoom` although the ball fits, and a smaller one works. So can
+the foot of a post that leans: 9 of 240 random ones did.
+On a rounded rim under a dome, the radius has to be smaller than that of the corners of the walls.
+
+The foot of a screw post may stand on the round between a floor and a wall. The ball has to fit
+between the post and the wall: 3 mm of air above a round of 6 mm take a foot of 1.2 mm, and
+`fillet_room` tells how much there is elsewhere.
+Two feet are refused with `BadEdge`: that of a post which only just touches a wall or leans into
+it, because the edge fades out there, and that around the blunt ends of a thread ridge. Round the
+flanks of the ridge alone, or `blend` the ridge or the post with the wall.
 
 On an inner edge between two solids that you joined yourself, [blend](fields.md#smooth-joins)
 may still work where the fillet has `NoEdgeRoom`. Call it with the two solids instead of
@@ -336,7 +344,7 @@ fn bottle() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 ### What a sweep refuses, and the foot of a duct
 
 To round the foot of a duct on a plate, join both with the passage open and `fillet` the edge between them.
-Where a wide oval leaves no room for the ball, [`blend`](fields.md#smooth-joins) the duct and the plate instead.
+That works for a duct from round to oval too, straight or in a bend.
 
 Refused, each reporting the location in mm along the path: a path that turns straight back (`TurnsBack`); a bend tighter than the
 outline is wide, along with the minimum working radius (`TightBend`); two corners too
@@ -635,6 +643,9 @@ inner wall: 0.006 mm for a 10 mm passage in a 20 mm bend.
 A doubly curved surface, such as a sphere, can be off by twice the tolerance: a 20 mm sphere was
 0.019 mm off with the default. Where three rounds meet at a corner, `fillet` can miss the sphere there by about 2.5 times the
 tolerance: 0.022 mm with the default, and 0.005 mm with `Tolerance.new(0.002, 4.0)`.
+A fillet along a bent edge is off by up to 1.5 times the tolerance, plus what the facets of the faces beside it are off.
+The feet of 240 random leaning posts were at most 0.017 mm off with the default. An 8 mm foot around uprights of 0.3 mm was
+0.0103 mm off, and 0.001 mm with `Tolerance.new(0.001, 5.0)`.
 [recipes.md](recipes.md#compare-a-curved-surface-with-its-true-shape) shows how to measure that.
 
 `shell` and `offset` put the new surface at the right distance from the true round face, not from
@@ -666,5 +677,5 @@ fn pipe_tee() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 }
 ```
 
-`verify/` compares 67 of these cases with brepjs. `stress/features_tests.blood` runs them
+`verify/` compares 70 of these cases with brepjs. `stress/features_tests.blood` runs them
 on parts from 1 to 400 mm with walls down to 0.4 mm and reads every result with `check`.

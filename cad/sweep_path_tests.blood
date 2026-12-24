@@ -240,3 +240,17 @@ test "a drawing with a hole goes along a path that was drawn on a plane" {
     // the middle of the ring runs on the wire
     assert near(tube.volume(), 3.0 * std.f64.PI * (15.0 + 4.0 * std.f64.PI), 0.5) && tube.euler() == 0 && sound(tube)
 }
+
+test "a pipe from round to oval bends no sharper than its facets" {
+    for wide in [13.0f64, 15.0, 22.0] {
+        let stops = [SweepStop { profile: Profile.new(Loop.ellipse(12.0, 12.0)?)?, at: 0.0 }, SweepStop { profile: Profile.new(Loop.ellipse(7.0, wide)?)?, at: 1.0 }]
+        let pipe = sweep_between(stops, Wire.line(ORIGIN, v3(0.0, 0.0, 40.0))?, .{ up: Y_AXIS }, .Smooth)?
+        let least: f64 = 1.0
+        for h in 0..pipe.corners.len() {
+            let (own, other) = (pipe.normal(h / 3).unit(), pipe.normal(pipe.pair[h] / 3).unit())
+            if own.z.abs() < 0.9 && other.z.abs() < 0.9 { least = least.min(own.dot(other)) }
+        }
+        // the default tolerance allows 10 degrees in each outline, and the change between two rings adds a little
+        assert least > std.f64.cos(14.0 * std.f64.PI / 180.0)
+    }
+}

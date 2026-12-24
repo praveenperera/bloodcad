@@ -46,16 +46,35 @@ fn EdgeCut.ring(c: EdgeCut, facets: u64) -> Vec<V3> {
 
 /// Whether all of this section lies before all of the next one, apart from points closer than `weld` that
 /// become one
-fn EdgeCut.is_before(c: EdgeCut, next: EdgeCut, weld: f64) -> bool {
+fn EdgeCut.is_before(c: EdgeCut, next: EdgeCut, weld: f64) -> bool { c.is_before_but(next, weld, weld) }
+
+/// The same with points outside of the solid that may be `wide` apart
+fn EdgeCut.is_before_but(c: EdgeCut, next: EdgeCut, weld: f64, wide: f64) -> bool {
     for (p, q) in [(c.left, next.left), (c.right, next.right), (c.left_out, next.left_out), (c.right_out, next.right_out), (c.ridge, next.ridge)] {
         let (from, to) = (c.place(p), next.place(q))
         // an outer corner that hangs on the edge follows the edge
         if (c.beside.len() > 0.0 || next.beside.len() > 0.0) && p == c.ridge && q == next.ridge { continue }
-        if from.minus(to).len() < weld { continue }
+        let is_out = p == c.left_out && q == next.left_out || p == c.right_out && q == next.right_out
+        if from.minus(to).len() < (if is_out { wide } else { weld }) { continue }
         if to.minus(c.at).dot(c.plane) <= 0.0 || from.minus(next.at).dot(next.plane) >= 0.0 { return false }
     }
     true
 }
+
+/// Whether another section is at the same place, up to `weld`
+fn EdgeCut.is_at(c: EdgeCut, other: EdgeCut, weld: f64) -> bool {
+    [(c.left, other.left), (c.right, other.right), (c.beside, other.beside)].all({ pair => c.place(pair.0).minus(other.place(pair.1)).len() < weld })
+}
+
+/// Whether this section of a true ball lies before the next one
+///
+/// Around the ridge of a facet the contact stands still, and with `swings` the points outside of the solid may go back a little
+fn EdgeCut.rolls_before(c: EdgeCut, next: EdgeCut, weld: f64, swings: bool) -> bool {
+    c.is_before_but(next, weld, if swings { out_weld(weld, c.left_out.minus(c.left).len()) } else { weld })
+}
+
+/// How close two points of the tool outside of the solid may be to become one, if they are `margin` off the surface
+fn out_weld(weld: f64, margin: f64) -> f64 { weld.max(0.1 * margin) }
 
 /// The section with its outside moved out by some distance
 fn EdgeCut.raised(c: EdgeCut, by: f64) -> EdgeCut {

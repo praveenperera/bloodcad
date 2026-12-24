@@ -14,6 +14,9 @@ fn add_features(mut r: Report) {
     r.case("fillet-the-foot-of-a-sharp-post", try feature_fillet_the_foot_of_a_sharp_post())
     r.case("fillet-the-foot-of-a-six-sided-post", try feature_fillet_the_foot_of_a_six_sided_post())
     r.case("fillet-under-a-dome", try feature_fillet_under_a_dome())
+    r.case("fillet-a-post-on-a-round", try feature_fillet_a_post_on_a_round())
+    r.case("fillet-a-wide-foot-around-sharp-uprights", try feature_fillet_a_wide_foot())
+    r.case("fillet-an-oval-foot", try feature_fillet_an_oval_foot())
     r.case("fillet-crossed-bars", try feature_fillet_crossed_bars())
     r.case("fillet-that-grows", try feature_fillet_that_grows())
     r.case("chamfer-every-edge", try feature_chamfer_every_edge())
@@ -207,6 +210,29 @@ fn feature_fillet_the_foot_of_a_six_sided_post() -> Found fails { Refused } {
     let rounds: Vec<cad.EdgeRound> = []
     for k in 0u64..6 { rounds.push(cad.EdgeRound { edges: edges(s, [around[k].plus(around[(k + 1) % 6]).times(0.5)])?, radius: if k % 2 == 1 { 1.0 } else { 3.0 } }) }
     one(need(try cad.fillet_each(s, rounds))?)?
+}
+/// A screw post that stands half on the round between floor and wall
+fn feature_fillet_a_post_on_a_round() -> Found fails { Refused } {
+    let floor = need(try cad.box(60.0, 60.0, 4.0, .Corner(cad.v3(-4.0, -30.0, -4.0))))?
+    let wall = need(try cad.box(4.0, 60.0, 24.0, .Corner(cad.v3(-4.0, -30.0, -4.0))))?
+    let bare = need(try cad.union(floor, wall))?
+    let tray = need(try cad.fillet(bare, edges(bare, [cad.ORIGIN])?, 6.0))?
+    let s = need(try cad.union(tray, need(try cad.cylinder(4.0, 17.0, .{ at: cad.v3(9.0, 0.0, -2.0) }))?))?
+    one(need(try cad.fillet(s, edges(s, [cad.v3(13.0, 0.0, 0.0)])?, 1.0))?)?
+}
+fn feature_fillet_a_wide_foot() -> Found fails { Refused } {
+    let slab = need(try cad.box(40.0, 40.0, 8.0, .Center(cad.v3(0.0, 0.0, -4.0))))?
+    let s = need(try cad.union(slab, need(try cad.box(12.0, 12.0, 20.0, .Center(cad.v3(0.0, 0.0, 2.0))))?))?
+    let uprights = edges(s, [cad.v3(6.0, 6.0, 6.0), cad.v3(-6.0, 6.0, 6.0), cad.v3(6.0, -6.0, 6.0), cad.v3(-6.0, -6.0, 6.0)])?
+    let foot = edges(s, [cad.v3(6.0, 0.0, 0.0), cad.v3(-6.0, 0.0, 0.0), cad.v3(0.0, 6.0, 0.0), cad.v3(0.0, -6.0, 0.0)])?
+    one(need(try cad.fillet_each(s, [cad.EdgeRound { edges: uprights, radius: 0.5 }, cad.EdgeRound { edges: foot, radius: 6.0 }]))?)?
+}
+/// The foot of an oval pipe that leans outward to the side
+fn feature_fillet_an_oval_foot() -> Found fails { Refused } {
+    let oval = need(try cad.Profile.new(need(try cad.Loop.ellipse(12.0, 8.0))?))?
+    let pipe = need(try cad.sweep(oval, need(try cad.Wire.line(cad.ORIGIN, cad.v3(0.0, 0.0, 30.0)))?, .{ up: cad.Y_AXIS, size: .To(1.4) }))?
+    let s = need(try cad.union(need(try cad.box(50.0, 50.0, 5.0, .Center(cad.v3(0.0, 0.0, -2.5))))?, pipe))?
+    one(need(try cad.fillet(s, edges(s, [cad.v3(12.0, 0.0, 0.0)])?, 2.0))?)?
 }
 fn feature_fillet_under_a_dome() -> Found fails { Refused } {
     let block = need(try cad.box(90.0, 60.0, 50.0))?

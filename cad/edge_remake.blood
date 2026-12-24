@@ -1,0 +1,128 @@
+namespace cad
+
+/// How sections are remade from true balls
+///
+/// With `keeps`, those that are right already stay as they are. `swings` is for `EdgeCut.rolls_before`
+@derive(Copy) struct Remake { hung: ToolCorner, keeps: bool, swings: bool }
+
+/// The same sections, each made from the ball that touches both faces there
+///
+/// A ball leaves the round where it is square to its way, and that is the plane through its center and both contacts.
+/// So such a section is right wherever it lies, while one from the direction of the edge or of a path is only as right as
+/// that direction. More of them go in until the round between two of them stays within the tolerance
+fn EdgeWork.on_true_balls(w: EdgeWork, mut room: BallRoom, c: EdgeChain, row: [EdgeCut], how: Remake) -> Vec<EdgeCut> {
+    let n = row.len()
+    let pieces = w.pieces(c, row)
+    let piece_of: Vec<Option<u64>> = Vec.filled(n, .None)
+    for i in 0..pieces.len() { for k in pieces[i].first..pieces[i].end { piece_of[k] = .Some(i) } }
+    // the sections at corners stay, and so do those at the ends of a chain
+    let stays = [piece_of[k] is .None || !c.closed && (k == 0 || k + 1 == n) for k in 0..n]
+    let cuts = [cut for cut in row]
+    for i in 0..pieces.len() {
+        for k in pieces[i].first..pieces[i].end {
+            if stays[k] { continue }
+            room.look_at(pieces[i], k)
+            // around a corner as tight as the ball, contacts jump from facet to facet, and a good section shows better ones
+            if !how.keeps || !w.is_on_ball(room, row[k]) { cuts[k] = w.on_true_ball(room, c, row[k], how.hung) ?? row[k] }
+        }
+    }
+    let out: Vec<EdgeCut> = [cuts[0]]
+    for k in 1..(if c.closed { n + 1 } else { n }) {
+        let next = cuts[k % n]
+        if k < n && stays[k] { while out.len() > 1 && !out[out.len() - 1].rolls_before(next, w.weld(), how.swings) { out.truncate(out.len() - 1) } }
+        // of two at the same place one is enough, and with both of them the outer corner has no direction to run in
+        else if out[out.len() - 1].is_at(next, w.weld()) || c.closed && k + 1 == n && next.is_at(cuts[0], w.weld()) { continue }
+        else if !out[out.len() - 1].rolls_before(next, w.weld(), how.swings) || c.closed && k + 1 == n && !next.rolls_before(cuts[0], w.weld(), how.swings) { continue }
+        // between two corners without a section between them the edge is straight
+        if (if piece_of[k % n] is .None { piece_of[k - 1] } else { piece_of[k % n] }) is .Some(i) {
+            room.look_at(pieces[i], if piece_of[k % n] is .None { k - 1 } else { k % n })
+            w.fill_with_balls(room, c, mut out, next, how, 0)
+        }
+        if k < n { out.push(next) }
+    }
+    with_ridges_in_order(out, c.closed)
+}
+
+/// Whether a section lies within half of the tolerance of the balls beside it, at five places
+fn EdgeWork.is_on_ball(w: EdgeWork, room: BallRoom, cut: EdgeCut) -> bool {
+    let slack = 0.5 * w.tolerance.chord
+    let ball = w.solid.ball_of(room, cut, slack) ?? return false
+    let ring = cut.ring(4)
+    ring[0..=4].all({ p => w.solid.has_ball_at(room, ball, cut.radius, p, slack) })
+}
+
+/// Two sections get no more than 2^6 - 1 others between them
+const MOST_HALVINGS: u64 = 6
+
+/// Adds sections between the last one and `next` until the round between them is as close to the balls as it has to be
+fn EdgeWork.fill_with_balls(w: EdgeWork, room: BallRoom, c: EdgeChain, mut out: Vec<EdgeCut>, next: EdgeCut, how: Remake, depth: u64) {
+    if depth >= MOST_HALVINGS { return }
+    let a = out[out.len() - 1]
+    let r = next.radius
+    let (left, right) = (midway(a.place(a.left), next.place(next.left)), midway(a.place(a.right), next.place(next.right)))
+    let ball = w.solid.ball_near(room, midway(a.place(a.center), next.place(next.center)), left, right, r) ?? return
+    let arcs = [cut.place(cut.center.plus(swing(cut.left.minus(cut.center), cut.right.minus(cut.center), 1, 2, r))) for cut in [a, next]]
+    let off: f64 = 0.0
+    for p in [left, right, midway(arcs[0], arcs[1])] { off = off.max((p.minus(ball.center).len() - r).abs()) }
+    if off <= 0.5 * w.tolerance.chord { return }
+    let foot = w.solid.foot_of(c, ball, how.hung, midway(a.at.plus(a.beside), next.at.plus(next.beside)))
+    let margin = a.left_out.minus(a.left).len().max(next.left_out.minus(next.left).len())
+    let cut = ball.cut(a.plane.plus(next.plane), foot, midway(a.ridge, next.ridge), margin, r)
+    if !a.rolls_before(cut, w.weld(), how.swings) || !cut.rolls_before(next, w.weld(), how.swings) { return }
+    w.fill_with_balls(room, c, mut out, cut, how, depth + 1)
+    out.push(cut)
+    w.fill_with_balls(room, c, mut out, next, how, depth + 1)
+}
+
+/// The section made from the ball beside it, if there is one
+fn EdgeWork.on_true_ball(w: EdgeWork, room: BallRoom, c: EdgeChain, cut: EdgeCut, hung: ToolCorner) -> Option<EdgeCut> {
+    let ball = w.solid.ball_of(room, cut, 0.0) ?? return .None
+    .Some(ball.cut(cut.plane, w.solid.foot_of(c, ball, hung, cut.at.plus(cut.beside)), cut.ridge, cut.left_out.minus(cut.left).len(), cut.radius))
+}
+
+/// Where the plane through a ball and its contacts crosses the edge, as close to `near` as it does
+///
+/// The tool goes from the contacts to the edge in this plane, and to another place of the edge it would cut a corner
+fn Solid.foot_of(s: Solid, c: EdgeChain, b: RolledBall, hung: ToolCorner, near: V3) -> V3 {
+    if hung is .Kept { return s.nearest_on_chain(c, near) }
+    let way = b.way()
+    let best: Option<V3> = .None
+    for h in c.sides {
+        let (p, q) = (s.corner(h), s.corner(after(h)))
+        let (from, to) = (p.minus(b.center).dot(way), q.minus(b.center).dot(way))
+        if from * to > 0.0 || from == to { continue }
+        let own = p.plus(q.minus(p).times(from / (from - to)))
+        if best is .Some(x) { if own.minus(near).len() >= x.minus(near).len() { continue } }
+        best = .Some(own)
+    }
+    best ?? s.nearest_on_chain(c, near)
+}
+
+/// Where the outer corner of the tool hangs on the edge
+///
+/// The tool goes from the contacts of a ball to the edge in the plane of the ball, or it would cut a corner. In a narrow
+/// crotch these planes cross each other before they come to the edge, and there the tool keeps to its old places
+@derive(Copy) enum ToolCorner { Square, Kept }
+
+/// The point of a chain that is closest to another point
+fn Solid.nearest_on_chain(s: Solid, c: EdgeChain, p: V3) -> V3 {
+    let best = s.corner(c.sides[0])
+    for h in c.sides {
+        let own = nearest_on(p, s.corner(h), s.corner(after(h))).0
+        if own.minus(p).len() < best.minus(p).len() { best = own }
+    }
+    best
+}
+
+/// The section through a ball and both of its contacts, on the way that `like` shows about
+///
+/// Its outer corner hangs on the edge at `foot`, and lies `ridge` behind it
+fn RolledBall.cut(b: RolledBall, like: V3, foot: V3, ridge: V3, margin: f64, r: f64) -> EdgeCut {
+    let way = b.way()
+    if way.dot(like) < 0.0 { way = way.times(-1.0) }
+    let (left, right) = (b.left.minus(b.center), b.right.minus(b.center))
+    EdgeCut {
+        at: b.center, along: way, plane: way, left, right, center: ORIGIN, radius: r, loose: true, beside: foot.minus(b.center),
+        left_out: left.plus(left.unit().times(margin)), right_out: right.plus(right.unit().times(margin)), ridge,
+    }
+}
