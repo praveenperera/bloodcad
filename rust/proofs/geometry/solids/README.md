@@ -6,6 +6,9 @@ cleaning may change afterwards. Which pieces are kept, and the signs that decide
 **No proof here runs on the Rust code itself.** Lean proves things about formulas that were written down from the code, and a test compares the
 code with them. Such a tie is evidence and no proof.
 
+The ties look at all triangles of two solids, while `union`, `cut` and `intersect` leave out those that are far from the other one. Whether both
+ways end at the same solid is only tested, by `stress chains` and `tests/chains.rs`.
+
 ## The command
 
 It needs [elan](https://github.com/leanprover/elan), which gets Lean 4.37.1. Mathlib is not used. In `lean/`:
@@ -49,8 +52,11 @@ in the tie.
 | Where starts and ends balance, the split in the middle parts them | `split_is_clean` | `pair_stops` |
 | Each crossing and each corner that stays starts one side of a face and ends one | `crossing_has_two`, `corner_has_two` | `Rings::fill` |
 
-This holds for any answers of the questions about signs, as long as the same question gets the same answer. That it does is proven in
-`rust/proofs/lean`.
+This holds for any answers of the questions about signs, on two conditions:
+
+- The same question gets the same answer. That is proven in `rust/proofs/lean`, under the conditions that stand there
+- A pair of an edge and a triangle that is left out has no crossing. `passes_beside`, the search of the tree and the box in `winding` leave
+  pairs out to save time. **Nothing proves that they are right to.** The tie finds the balance in all of its pairs with these shortcuts in place
 
 ### Cleaning
 
@@ -62,11 +68,16 @@ This holds for any answers of the questions about signs, as long as the same que
 | When a point goes somewhere else | `moved_closed` | `close_edge` |
 | When an edge without length goes away with its two triangles | `edge_closed` | `close_edge` |
 | When doubled edges come apart, or two triangles back to back go away | `untangle_closed`, `back_to_back_closed` | `untangle` |
-| Afterwards each point belongs to one fan of triangles | `one_fan_each` | `Draft::part_fans` |
+
+What comes before cleaning has one more claim: when a Boolean has put the pieces together, `Draft::part_fans` gives each fan of triangles a point
+of its own (`one_fan_each`). After every edit of the tie each point has one fan too, which is tested and not proven.
 
 `edge_closed` leaves out two triangles that share more than the one edge. The tie does those too, and finds the surface closed after each.
 
-**Not proven**: how far cleaning moves the surface. There is no bound over all steps, see [below](#what-is-known-to-go-wrong).
+**Not proven**: `flatten.rs`, which fills flat faces again and joins their sides anew, and `crumbs.rs` and `outline.rs`. No theorem, tie or planted
+mistake is about them. If one of them opened a surface, only the tests of whole Booleans could tell.
+
+**Not proven either**: how far cleaning moves the surface. There is no bound over all steps, see [below](#what-is-known-to-go-wrong).
 
 ## What is tested
 
@@ -86,9 +97,11 @@ Each has a test that replays it. Those marked open are ignored tests, and fail w
 | Sheets under about two specks may count as nothing, and it can depend on the order | Up to 0.00004 mm thick | `sheets_under_two_specks_can_count_as_nothing_in_one_order` |
 
 Steps that each reach less than a speck farther than the last are ignored one by one, and the error adds up. After 100 such steps up to
-0.0008 mm were measured.
+0.0008 mm were measured. `steps_below_a_speck_add_up_to_a_few_thousandths_at_most` does the worst of them again.
 
 A speck is 0.00002 mm whatever the size of the part. A file in meters that was taken for millimeters, cut, and only then made 1,000 times larger
 has specks of 0.02 mm: round sides with points closer than that got flattened by up to 0.27 mm in `tests/units.rs`. Read with its unit, the same
-part is cut without that. Drift of ordinary sources (text, SVG, repaired scans, hulls) was at most 0.000022 mm, and
-0.00013 mm in a drawing with an arc of a thousandth of its unit.
+part is cut without that.
+
+Measured once, and by no test here: cuts moved the surface of text, SVG drawings, repaired scans and hulls by at most 0.000023 mm, and by 0.00013 mm
+in a drawing with an arc of a thousandth of its unit.
