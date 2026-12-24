@@ -29,6 +29,8 @@ mod look;
 mod outline;
 mod plate;
 mod surface;
+#[cfg(test)]
+mod tests;
 
 /// The cosine of the most that a way through a wall may be off from straight where it comes out. That is 40 degrees, so a
 /// bevel of 45 degrees is none also where it goes around a curve in flat pieces
