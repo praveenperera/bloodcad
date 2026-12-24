@@ -119,6 +119,8 @@ pub(crate) const JOINT_GAP: f64 = 0.05;
 pub(crate) const JOINT_OPEN: f64 = 0.2;
 /// Least overlap of two parts that hold each other
 pub(crate) const JOINT_HOLD: f64 = 0.3;
+/// How much of the thread or the press fit of a third part has to be left, as a share
+pub(super) const JOINT_BITTEN: f64 = 0.8;
 /// Largest size of a joint
 const JOINT_REACH: f64 = 1000.0;
 /// Facets of a hole reach into it by this much, so holes are that much larger
@@ -157,6 +159,25 @@ pub(crate) fn overlap(overlap: f64, least: f64) -> Result<(), JointError> {
         Ok(())
     } else {
         Err(JointError::NoHold { overlap, least })
+    }
+}
+
+/// Refuses halves that reach behind each other by too little to hold
+pub(super) fn joined(by: f64) -> Result<(), JointError> {
+    overlap(by, JOINT_HOLD)
+}
+
+/// Refuses a part that stretches by more than `allowed`, both as shares
+pub(super) fn stretch(strain: f64, allowed: f64) -> Result<(), JointError> {
+    let is_share = allowed > 0.0 && allowed < 1.0;
+    if !is_share {
+        Err(JointError::BadSize {
+            name: "allowed strain",
+        })
+    } else if strain > allowed {
+        Err(JointError::TooMuchStrain { strain, allowed })
+    } else {
+        Ok(())
     }
 }
 

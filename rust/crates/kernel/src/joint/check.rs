@@ -1,0 +1,204 @@
+//! Proves that the halves of a joint go together, move and hold
+
+use std::sync::Arc;
+
+use super::latch::Latched;
+use super::shape::slide;
+use super::size::JOINT_BITTEN;
+use super::{
+    Gives, HeldBy, Joint, JointExtra, JointFault, JointHalf, JointTravel, Kept, Moves, motion_of,
+    some_of,
+};
+use crate::error::ShapeError;
+use crate::motion::{Motion, MotionError, MotionReport, PartMove};
+use crate::solid::Solid;
+
+/// How closely a movement is looked at that only has to be stopped, in mm
+const LOOK: f64 = 0.01;
+
+/// Rounding may take a little off a clearance, in mm
+const ROUNDING: f64 = 1e-6;
+
+impl Joint {
+    /// Proves that the halves go together, move through their range with their clearance, and hold
+    /// each other
+    ///
+    /// Halves that bend, stretch or melt on the way in only have to pass. While the second half
+    /// moves, the arm of a latch is out and may be anywhere on its way, and it is at rest in the
+    /// end
+    pub fn check(&self) -> Result<(), JointFault> {
+        self.check_moves()?;
+        if let Some(open) = self.open_latch()? {
+            return Err(JointFault::Unlatched {
+                value: open.value,
+                change: self.latch_change(&open)?,
+            });
+        }
+        self.check_holds()
+    }
+
+    /// All of `check` but whether latches and holds stop the second half
+    pub(super) fn check_moves(&self) -> Result<(), JointFault> {
+        if let Moves::Latched { latched, .. } = &self.moves {
+            self.check_arms(latched)?;
+        }
+        for half in [JointHalf::First, JointHalf::Second] {
+            if self.half(half).bodies().len() > 1 {
+                return Err(JointFault::InPieces { half });
+            }
+        }
+        for (step, t) in self.way_in.iter().enumerate() {
+            // the third part goes in last
+            let (m, least) = match self.gives.forced() {
+                Some(f) => (motion_of(&f.first, &f.second, None, t)?, 0.0),
+                // a finger holds a latch out of the way
+                None => (
+                    motion_of(self.pulled(), &self.second, None, t)?,
+                    self.clearance,
+                ),
+            };
+            if first_fault(&m, least)?.is_some() {
+                return Err(JointFault::Blocked { step });
+            }
+        }
+        if let Some(e) = &self.extra
+            && let Some(t) = &e.way_in
+        {
+            self.check_extra(e, t, self.way_in.len())?;
+        }
+        let jam = |first: &Arc<Solid>, travel: &JointTravel| {
+            let m = motion_of(first, &self.second, self.extra.as_ref(), travel)?;
+            match first_fault(&m, self.clearance)? {
+                Some(value) => Err(JointFault::Jams { value }),
+                None => Ok(()),
+            }
+        };
+        match (&self.moves, &self.gives) {
+            (Moves::Free { travel, repeats }, _) => {
+                let to = repeats.map_or(travel.to, |r| travel.from + r);
+                jam(&self.first, &travel.clone().with_range(travel.from, to))
+            }
+            // nobody knows how far out an arm is while the lid moves: the lid pushes it, and a
+            // finger may let go
+            (Moves::Latched { travel, latched }, _) => jam(&Arc::new(latched.swept()?), travel),
+            (Moves::No, Gives::Melts(_)) => Ok(()),
+            // the way in only shows forced halves in their bent shape
+            (Moves::No, Gives::Nothing | Gives::Springs(_)) => {
+                self.check_gap(&self.second.moved(self.place.map())?)
+            }
+        }
+    }
+
+    /// Fails if a part comes closer to the first half than the clearance
+    pub(super) fn check_gap(&self, part: &Solid) -> Result<(), JointFault> {
+        let gap = gap_of(&self.first, part);
+        if gap < self.clearance - ROUNDING {
+            Err(JointFault::Tight { gap })
+        } else {
+            Ok(())
+        }
+    }
+
+    pub(super) fn check_holds(&self) -> Result<(), JointFault> {
+        for (hold, h) in self.holds.iter().enumerate() {
+            let pull = slide(self.place, h.along, 0.0, h.play);
+            if stop(&self.motion(&pull)?)?.is_none() {
+                return Err(JointFault::Slips { hold });
+            }
+        }
+        Ok(())
+    }
+
+    /// Proves that the third part goes in last, that it cannot leave the way it came or go on
+    /// through, and that both halves close around it
+    fn check_extra(&self, e: &JointExtra, t: &JointTravel, step: usize) -> Result<(), JointFault> {
+        let other = self.second.moved(self.place.map())?;
+        let open;
+        let first = match e.held_by() {
+            Some(HeldBy::Bite { room, .. }) => {
+                open = Arc::new(self.first.cut(room)?);
+                &open
+            }
+            Some(HeldBy::Shape { .. }) | None => &self.first,
+        };
+        let m = motion_of(first, e.on_way(), None, t)?.with_part("other", other.clone(), &[])?;
+        if first_fault(&m, self.clearance)?.is_some() {
+            return Err(JointFault::Blocked { step });
+        }
+        let Kept::Held(held) = &e.kept else {
+            return Ok(());
+        };
+        match &held.by {
+            HeldBy::Shape { .. } => {
+                self.check_gap(&e.solid.moved(e.place.map())?)?;
+                let ways = t.moves.iter().filter_map(|m| match m {
+                    PartMove::Slide { along, .. } => Some(*along),
+                    PartMove::Turn { .. } => None,
+                });
+                for d in ways.flat_map(|along| [along, along.reversed()]) {
+                    let pull = slide(e.place, d, 0.0, 2.0 * self.clearance + 0.1);
+                    if stop(&motion_of(&self.first, &e.solid, None, &pull)?)?.is_none() {
+                        return Err(JointFault::FallsOut);
+                    }
+                }
+            }
+            HeldBy::Bite { grip, core, .. } => {
+                // it only makes room for its thread, and does not drill a hole that your own part
+                // has closed
+                if gap_of(&self.first, core) == 0.0 {
+                    return Err(JointFault::Blocked { step });
+                }
+                if shared_volume(&self.first, grip)? < JOINT_BITTEN * grip.volume() {
+                    return Err(JointFault::FallsOut);
+                }
+            }
+        }
+        let around = &held.around;
+        if around.closes(&self.first, JointHalf::First)?
+            && around.closes(&other, JointHalf::Second)?
+        {
+            Ok(())
+        } else {
+            Err(JointFault::FallsOut)
+        }
+    }
+
+    /// The half that stays, with every latch held open as by a finger. Without a latch, it is the
+    /// same as [`first`](Self::first)
+    pub fn pulled(&self) -> &Arc<Solid> {
+        match &self.moves {
+            Moves::Latched {
+                latched: Latched { pulled, .. },
+                ..
+            } => pulled,
+            Moves::No | Moves::Free { .. } => &self.first,
+        }
+    }
+}
+
+/// Where the drive is when parts meet or come closest, if that is closer than the clearance
+pub(super) fn first_fault(m: &Motion, clearance: f64) -> Result<Option<f64>, MotionError> {
+    let least = (clearance - ROUNDING).max(0.0);
+    Ok(match m.closest((clearance / 10.0).max(LOOK), least)? {
+        MotionReport::Collides(a) => Some(a.value),
+        MotionReport::Clear { closest } => closest.map(|a| a.value),
+    })
+}
+
+/// Where the drive is when a part is stopped by another one
+pub(super) fn stop(m: &Motion) -> Result<Option<f64>, MotionError> {
+    Ok(match m.check(LOOK)? {
+        MotionReport::Collides(a) => Some(a.value),
+        MotionReport::Clear { .. } => None,
+    })
+}
+
+/// What two solids share, in mm³
+pub(super) fn shared_volume(a: &Solid, b: &Solid) -> Result<f64, ShapeError> {
+    Ok(some_of(a.intersect(b))?.map_or(0.0, |both| both.volume()))
+}
+
+/// The distance of two solids, 0 if they meet
+pub(super) fn gap_of(a: &Solid, b: &Solid) -> f64 {
+    a.gap_to(b).unwrap_or(0.0)
+}
