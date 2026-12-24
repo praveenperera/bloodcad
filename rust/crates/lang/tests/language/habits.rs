@@ -144,3 +144,47 @@ fn a_call_on_the_wrong_kind_of_shape_says_what_works_on_it() {
         assert!(hint.contains(right), "`{call}` is told `{right}`: {hint}");
     }
 }
+
+#[test]
+fn arms_on_one_line_without_a_comma_are_told_to_take_one() {
+    let arms = [
+        (".Some(v) => v .None => 0mm", "."),
+        (".Some(v) => v.abs() .None => 0mm", "."),
+        (".Some(v) => 7mm .None | .None => 0mm", "."),
+        (".None => 0mm .Some(v) => v", "."),
+        (".None => (0mm) .Some(at: v) => v", "."),
+        (".None => 0mm Option.Some(v) => v", "Option"),
+        (".None => 0mm _ => 1mm", "_"),
+        (".None => 0mm other => 1mm", "other"),
+    ];
+    for (arms, found) in arms {
+        let source = Source::new(
+            "example.bcad",
+            model(&format!("dbg(match value {{ {arms} }})")),
+        );
+        let told = check_only(&source).problems;
+        let [problem] = &told[..] else {
+            panic!("`{arms}` gives one problem: {told:?}");
+        };
+        let text = problem.render(&source);
+        assert_eq!(problem.code, Code::UnexpectedToken, "{text}");
+        assert!(
+            text.contains("expected a comma or a new line between two arms")
+                && text.contains("write `,` behind the value of each arm"),
+            "{text}"
+        );
+        assert_eq!(&source.text()[problem.span.range()], found, "{text}");
+    }
+    // a line each, commas, and a case behind its type in the value are all fine
+    for arms in [
+        ".Some(v) => v, .None => 0mm",
+        ".Some(v) => v\n .None => 0mm",
+        ".Some(v) => v, .None => { dbg(FaultCode.NotFound)\n 0mm }",
+    ] {
+        assert_eq!(
+            errors(&format!("dbg(match value {{ {arms} }})")),
+            [],
+            "{arms}"
+        );
+    }
+}

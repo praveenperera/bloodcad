@@ -168,7 +168,8 @@ fn build() -> Result<Design> {
 
 ## Control
 
-- `if a { x } else { y }` and `match` are values. A `match` has an arm for every case, or `_`
+- `if a { x } else { y }` and `match` are values. A `match` has an arm for every case, or `_`. Arms
+  on one line need a comma between them
 - `for i in 0..7 { hole(i)? }` gives the list of its values. `for x in xs if x > 0mm { x }` leaves some out
 - Nothing changes after it is made. A loop hands a value on with `with`: `for at in places with body = plate { body.cut(post(at)?)? }`
   gives the last `body`. A later `let` may use a name again

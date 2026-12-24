@@ -1106,8 +1106,10 @@ impl<'a> Parser<'a> {
             };
             match sign {
                 Sign::Dot | Sign::Colons => {
-                    // a case in the next line starts an arm of its own
-                    if token.starts_line && self.peek(1).kind == Kind::BigName {
+                    // a case in the next line starts an arm of its own, and one before `=>` was meant to
+                    if self.peek(1).kind == Kind::BigName
+                        && (token.starts_line || self.starts_arm())
+                    {
                         return Ok(value);
                     }
                     self.bump();
@@ -1156,6 +1158,26 @@ impl<'a> Parser<'a> {
                 _ => return Ok(value),
             }
         }
+    }
+
+    /// Whether the case behind this dot, with what it holds, is followed by `=>` or `|`
+    fn starts_arm(&self) -> bool {
+        let mut open = 0_usize;
+        for token in &self.tokens[(self.at + 2).min(self.tokens.len())..] {
+            match token.kind {
+                Kind::Sign(Sign::OpenRound | Sign::OpenCurly | Sign::OpenSquare) => open += 1,
+                Kind::Sign(Sign::CloseRound | Sign::CloseCurly | Sign::CloseSquare) => {
+                    if open == 0 {
+                        return false;
+                    }
+                    open -= 1;
+                }
+                Kind::Sign(Sign::FatArrow | Sign::Bar) if open == 0 => return true,
+                _ if open == 0 => return false,
+                _ => {}
+            }
+        }
+        false
     }
 
     /// What follows a dot
@@ -1511,9 +1533,25 @@ impl<'a> Parser<'a> {
                     pattern,
                     value: own.expr()?,
                 });
-                if !own.eat(Sign::Comma) && !own.eat(Sign::Semicolon) && !own.token().starts_line {
-                    break;
+                let next = own.token();
+                if own.eat(Sign::Comma) || own.eat(Sign::Semicolon) || next.starts_line {
+                    continue;
                 }
+                // whatever can begin a pattern was meant as the next arm
+                if matches!(
+                    next.kind,
+                    Kind::Sign(Sign::Dot | Sign::FatArrow | Sign::Minus)
+                        | Kind::Name
+                        | Kind::BigName
+                        | Kind::Whole(_)
+                        | Kind::Word(Word::True | Word::False | Word::Else)
+                ) {
+                    return Err(own.expected_hint(
+                        "a comma or a new line between two arms",
+                        Some("write `,` behind the value of each arm, as in `.Ok(x) => x, .Err(e) => 0mm`"),
+                    ));
+                }
+                break;
             }
             own.close(Sign::CloseCurly, open)
         })?;
