@@ -4,8 +4,11 @@ use std::fmt;
 
 use crate::budget::Limit;
 use crate::error::{Place, ShapeError, ShapeErrorKind};
-use crate::topology::short::Short;
 use crate::vector::V3;
+use crate::works::{AtLeast, AtMost};
+
+/// The part of a bend that a wall can take up and still stay apart from itself
+pub const MOST_OF_BEND: f64 = 0.998;
 
 /// Why the engine refuses a free surface or a solid from one, and where, if that is known
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -41,7 +44,8 @@ pub enum FreeformErrorKind {
     Creased,
     /// The surface bends more tightly here than the wall allows
     TooThick {
-        /// How thick the wall may be on that side of the surface, in mm
+        /// The radius of the bend in mm. On that side of the surface the wall may take up
+        /// [`MOST_OF_BEND`] of it
         radius: f64,
     },
     /// The surface or its wall runs into itself here
@@ -138,7 +142,7 @@ impl fmt::Display for FreeformErrorKind {
                 return write!(
                     f,
                     "the surface bends too tightly for the wall, which may be {} mm thick on that side",
-                    Short(*radius)
+                    AtMost(MOST_OF_BEND * radius)
                 );
             }
             Self::Crosses => "the surface or its wall runs into itself",
@@ -150,7 +154,7 @@ impl fmt::Display for FreeformErrorKind {
             Self::Askew => "the direction does not fit to the loop or to the level top",
             Self::Astray => "a guide does not touch an outline, or parts from another one",
             Self::Bulges { by } => {
-                return write!(f, "the loft goes {} mm past its outlines", Short(*by));
+                return write!(f, "the loft goes {} mm past its outlines", AtLeast(*by));
             }
             Self::NotClosed => "the surface is open, and its end is not flat",
         };

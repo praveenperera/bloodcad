@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use super::{Look, Operation, Settled, Take, Task, combine_marked};
 use crate::affine::Affine;
 use crate::bounds::Bounds;
+use crate::error::ShapeErrorKind;
 use crate::facet::DEEP;
 use crate::ids::{Id, Table, Triangle};
 use crate::primitive::{RingOptions, RoundOptions, cylinder, sphere};
@@ -303,4 +304,120 @@ fn surfaces_that_cross_along_nothing_but_edges_count_only_where_the_boolean_made
             .crosses_near(&all_of(&sound, true), &bar, &next)
             .unwrap()
     );
+}
+
+/// What `kept_pieces` in `rust/proofs/lean/Proofs/Pieces.lean` says about the counts that `Counting`
+/// gives, looked at in finished results. The proof takes the pieces as they are, and says nothing of
+/// how they are cut and joined
+#[test]
+fn a_result_surrounds_a_place_as_often_as_the_proofs_say() {
+    let hollow = cube(12.0, 0.0, 0.0, 0.0)
+        .cut(&cube(6.0, 0.0, 0.0, 0.0))
+        .unwrap();
+    let bodies = [
+        cube(10.0, 0.0, 0.0, 0.0),
+        bar(6.0, 14.0, ORIGIN),
+        ball(),
+        hollow,
+    ];
+    let mut state = 9u64;
+    let mut between = |low: f64, high: f64| {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        low + (high - low) * (state >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let mut met = [0usize; 4];
+    for round in 0..32 {
+        // every other pair has flush faces and shared edges
+        let step = |x: f64| {
+            if round % 2 == 0 {
+                x
+            } else {
+                (x / 2.5).round() * 2.5
+            }
+        };
+        let turn = if round % 2 == 0 {
+            between(0.0, 90.0)
+        } else {
+            90.0
+        };
+        let shift = v3(
+            step(between(-8.0, 8.0)),
+            step(between(-8.0, 8.0)),
+            step(between(-8.0, 8.0)),
+        );
+        let p = &bodies[round % 4];
+        let q = bodies[round / 4 % 4]
+            .moved(Affine::turn_x(turn).then(Affine::shift(shift)))
+            .unwrap();
+        let results = [
+            (p.union(&q), [0, 1, 1, 1]),
+            (p.cut(&q), [0, 1, 0, 0]),
+            (p.intersect(&q), [0, 0, 0, 1]),
+        ]
+        .map(|(result, wanted)| match result {
+            Ok(s) => (Some(s), wanted),
+            // no material is an error, and has to be right too
+            Err(e) if e.kind == ShapeErrorKind::Nothing => (None, wanted),
+            Err(e) => panic!("round {round}: {e}"),
+        });
+        for _ in 0..60 {
+            let at = v3(
+                between(-12.0, 12.0),
+                between(-12.0, 12.0),
+                between(-12.0, 16.0),
+            );
+            // a hair from a surface, a point lies on the side to which the hair moved it
+            if p.distance_to(at).min(q.distance_to(at)) < 1e-3 {
+                continue;
+            }
+            let around = |s: &Solid| {
+                let n = s.winding_at(at);
+                assert!((n - n.round()).abs() < 1e-6, "{n}");
+                n.round() as i32
+            };
+            let (own, other) = (around(p), around(&q));
+            assert!((0..=1).contains(&own) && (0..=1).contains(&other));
+            let case = (own + 2 * other) as usize;
+            met[case] += 1;
+            for (result, wanted) in &results {
+                let found = result.as_ref().map_or(0, around);
+                assert_eq!(found, wanted[case], "round {round} at {at:?}");
+            }
+        }
+    }
+    assert!(met.iter().all(|&n| n > 30), "{met:?}");
+}
+
+/// The quick look at what lies beside each other and the exact questions have to see the same
+/// numbers. If only one of them takes a tiny coordinate for zero, the surface stays open
+#[test]
+fn a_ridge_beside_a_wall_by_a_tiny_number_is_cut_as_if_it_was_on_it() {
+    for tip in [-5.0, 9.0] {
+        let ridge = [
+            v3(0.0, -3.0, -2.0),
+            v3(0.0, 3.0, 4.0),
+            v3(-2.0, 0.0, tip),
+            v3(2.0, 0.0, tip),
+        ];
+        let p = Solid::hull_of_points(&ridge).unwrap();
+        for side in [1.0, -1.0] {
+            let volumes = |x: f64| {
+                let whole = cube(2.0, side, 0.0, 0.0);
+                let wall = |c: &V3| if c.x == 0.0 { v3(x, c.y, c.z) } else { *c };
+                let corners = whole.triangles();
+                let corners = corners.map(|t| t.sides().map(|h| whole.corners()[h]));
+                let points = whole.points().map(wall);
+                let q = Solid::from_triangles(points, corners.collect(), None).unwrap();
+                [p.union(&q), p.cut(&q), q.cut(&p), p.intersect(&q)].map(|r| r.unwrap().volume())
+            };
+            let flush = volumes(0.0);
+            for x in [1e-13, 1e-60, 1e-100, 1e-160, -1e-60, -1e-100, -1e-160] {
+                for (a, b) in volumes(x).into_iter().zip(flush) {
+                    assert!((a - b).abs() < 1e-9, "{tip} {side} {x:e}: {a} and {b}");
+                }
+            }
+        }
+    }
 }

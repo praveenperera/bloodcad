@@ -49,7 +49,8 @@ requirement and no verdict: if a model needs one, it goes into the SDK, where Ru
   with `Budget::run(|| ..)`, and the language always does
 - Long runs that need nothing from each other go on several threads: the checks of each part and each pair of parts, the pieces of
   a split part, the halves of a long join, and packing files. Only `in_parallel` of the kernel does that. It takes the budget along
-  and keeps the order of the answers, so any number of threads gives the same bytes
+  and keeps the order of the answers, so any number of threads gives the same bytes. A thread that waits for the others puts its
+  own budget aside, since it can take on work of another caller meanwhile
 
 ### What the SDK offers to a model
 
@@ -71,8 +72,10 @@ Rust models and the language call the same functions. The language takes its typ
 ## Faults
 
 `Fault { code, subject, reason, place, measured, required, hints }`. `code` is an enum with a stable text form, `place` a
-point in the part, `measured` and `required` are quantities. Every hint is something the reader can do. The language adds
-the span in the source and the chain of calls. JSON output has the same fields.
+point in the part, `measured` and `required` are quantities. A limit that was computed goes through `AtMost` or `AtLeast`
+(`Fault::at_most`, `at_least`), which round it to the side that works, so what a text names is not refused when somebody types
+it. Every hint is something the reader can do. The language adds the span in the source and the chain of calls. JSON output has
+the same fields.
 
 A model can `match` on a fault by its code and go on. A fault of the budget is no such value: it ends the run, so no model can
 hide that a limit was reached.
