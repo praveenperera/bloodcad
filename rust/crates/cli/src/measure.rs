@@ -64,10 +64,12 @@ pub fn measure(args: &MeasureArgs) -> Answer {
     }
     let between = match &parts[..] {
         [first, second] => match budget.run(|| between(&first.solid, &second.solid)) {
-            Ok(found) => Some(found),
+            Ok(found) => Between::Measured(found),
             Err(fault) => return unmeasured(&fault, &second.file, args.json),
         },
-        _ => None,
+        // whoever names two files wants to know it
+        more if args.files.len() > 1 => Between::TooMany(more.len()),
+        _ => Between::NotAsked,
     };
     let text = if args.json {
         line(vec![
@@ -76,22 +78,59 @@ pub fn measure(args: &MeasureArgs) -> Answer {
                 "parts",
                 Json::List(parts.iter().map(Measured::to_json).collect()),
             ),
-            ("between", between.map_or(Json::Null, between_json)),
+            ("between", between.to_json()),
         ])
     } else {
         let mut out = String::new();
         for part in &parts {
             part.text(&mut out);
         }
-        if let Some(found) = between {
-            between_text(&mut out, found);
-        }
+        between.text(&mut out);
         out
     };
     Answer {
         text,
         end: End::Done,
     }
+}
+
+/// What is known about how two parts stand to each other
+enum Between {
+    /// The caller named one file, which has no two parts
+    NotAsked,
+    Measured(Interference),
+    /// The files have so many parts that nobody can tell which two are meant
+    TooMany(usize),
+}
+
+impl Between {
+    fn text(&self, out: &mut String) {
+        match *self {
+            Self::NotAsked => {}
+            Self::Measured(found) => between_text(out, found),
+            Self::TooMany(parts) => {
+                let _ = writeln!(out, "distance: not known, as {}", too_many(parts));
+            }
+        }
+    }
+
+    fn to_json(&self) -> Json {
+        match *self {
+            Self::NotAsked => Json::Null,
+            Self::Measured(found) => between_json(found),
+            Self::TooMany(parts) => Json::Object(vec![
+                ("state", "unknown".into()),
+                ("distance_mm", Json::Null),
+                ("reason", too_many(parts).into()),
+            ]),
+        }
+    }
+}
+
+fn too_many(parts: usize) -> String {
+    format!(
+        "it goes between two parts and these files have {parts}. Name two files with one part each, such as those in the folder `assembled` of an export"
+    )
 }
 
 fn unmeasured(fault: &Fault, path: &Path, json: bool) -> Answer {

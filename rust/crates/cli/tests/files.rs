@@ -203,6 +203,20 @@ fn the_parts_of_an_export_tell_their_features_and_faces() {
         );
         assert!(!text.contains("names no unit"), "{text}");
     }
+    // three parts have three distances, and none of them is left out in silence
+    let three = ["measure", "a.step", "out/assembled/block.stl"];
+    let (exit, text) = folder.told(&three);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(
+        &text,
+        &["distance: not known, as it goes between two parts and these files have 3. "],
+    );
+    let (_, text) = folder.told(&[&three[..], &["--json"]].concat());
+    let between = &parsed(&text)["between"];
+    assert_eq!(between["state"], "unknown");
+    assert_eq!(between["distance_mm"], Value::Null);
+    assert!(between["reason"].is_string(), "{between}");
+
     let (_, text) = folder.told(&["measure", "a.step", "--faces"]);
     assert_has(
         &text,
