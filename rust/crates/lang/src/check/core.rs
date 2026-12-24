@@ -1,5 +1,6 @@
 //! Functions for any quantity and any list, which no Rust function with fixed types could be
 
+use bloodcad_trig::{acos, asin, atan, atan2, exp, hypot, ln, pow};
 use bloodcad_units::{Angle, Dimension};
 
 use super::call::Receiver;
@@ -409,11 +410,13 @@ impl Checker<'_> {
                 self.computed_real(real(own), Type::Quantity(root), span, f64::sqrt)
             }
             Does::Squared | Does::Cubed => {
-                let power = if function.does == Does::Squared { 2 } else { 3 };
+                let is_squared = function.does == Does::Squared;
+                let power = if is_squared { 2 } else { 3 };
                 let dimension = own.ty.dimension().unwrap_or(Dimension::NONE);
                 let ty = self.combined(span, dimension.power(power))?;
                 self.computed_real(real(own), ty, span, move |value| {
-                    value.powi(i32::from(power))
+                    let square = value * value;
+                    if is_squared { square } else { square * value }
                 })
             }
             Does::Hypot | Does::Atan2 => {
@@ -432,9 +435,9 @@ impl Checker<'_> {
                         let (a, b) = (a.run(machine)?.get(), b.run(machine)?.get());
                         Real::new(
                             if angle {
-                                a.atan2(b).to_degrees()
+                                atan2(a, b).to_degrees()
                             } else {
-                                a.hypot(b)
+                                hypot(a, b)
                             },
                             span,
                         )
@@ -514,7 +517,7 @@ impl Checker<'_> {
                     .and_then(Real::known);
                 let code = real(own).zip(exponent).map(|(a, b)| {
                     Code::new(move |machine: &mut Machine| {
-                        Real::new(a.run(machine)?.get().powf(b.run(machine)?.get()), span)
+                        Real::new(pow(a.run(machine)?.get(), b.run(machine)?.get()), span)
                     })
                 });
                 Typed {
@@ -522,21 +525,21 @@ impl Checker<'_> {
                     code: code.map(Kind::any),
                 }
             }
-            Does::Exp => self.computed_real(real(own), Type::NUMBER, span, f64::exp),
-            Does::Ln => self.computed_real(real(own), Type::NUMBER, span, f64::ln),
+            Does::Exp => self.computed_real(real(own), Type::NUMBER, span, exp),
+            Does::Ln => self.computed_real(real(own), Type::NUMBER, span, ln),
             Does::Asin => {
                 self.computed_real(real(own), Type::Quantity(Dimension::ANGLE), span, |value| {
-                    value.asin().to_degrees()
+                    asin(value).to_degrees()
                 })
             }
             Does::Acos => {
                 self.computed_real(real(own), Type::Quantity(Dimension::ANGLE), span, |value| {
-                    value.acos().to_degrees()
+                    acos(value).to_degrees()
                 })
             }
             Does::Atan => {
                 self.computed_real(real(own), Type::Quantity(Dimension::ANGLE), span, |value| {
-                    value.atan().to_degrees()
+                    atan(value).to_degrees()
                 })
             }
             Does::Sin => self.computed_real(real(own), Type::NUMBER, span, |value| {
