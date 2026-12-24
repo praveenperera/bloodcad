@@ -10,7 +10,7 @@ use bloodcad_strength::{
     Date, Endured, Known, Measurement, PrintSettings, Product as Named, Profile, ProfileError,
     ProfileKind, Property, Pulled, Source, Specimen as Tried, Temperature, Values, WhoseData,
 };
-use bloodcad_units::{Positive, Pressure};
+use bloodcad_units::{Length, Positive, Pressure};
 
 use crate::catalog::{Catalog, Choice, DataError, DatasetVersion, NoProduct};
 use crate::confirmed::Confirmed;
@@ -127,6 +127,8 @@ pub struct Fact {
     pub pulled: Known<Pulled>,
     /// How they were made
     pub bars: Bars,
+    /// How they were printed, with what the types of the solver have no place for
+    pub settings: Known<Box<Settings>>,
     /// What was done to them before the test
     pub conditioning: Known<String>,
     /// Whether that was a treatment that changes the plastic, so that it tells nothing about a part without it
@@ -420,7 +422,16 @@ fn weaker_when_damp(facts: &[Fact]) -> Option<TakesWater> {
         let own = facts.iter().filter(move |f| f.water == Known::Is(water));
         own.filter_map(|f| Some((f, average(f.stress.as_ref()?))))
     };
-    let is_pair = |a: &Fact, b: &Fact| a.what == b.what && a.pulled == b.pulled;
+    // otherwise something else than water may have made the difference
+    let is_pair = |a: &Fact, b: &Fact| {
+        a.what == b.what
+            && a.pulled == b.pulled
+            && a.of == b.of
+            && a.bars == b.bars
+            && a.treated == b.treated
+            && a.confirmed.is_found()
+            && b.confirmed.is_found()
+    };
     of(Water::Dry).find_map(|(dry, strong)| {
         let mut weaker =
             of(Water::Damp).filter(|(damp, weak)| is_pair(dry, damp) && *weak < strong);
@@ -518,6 +529,10 @@ fn of_sheet(choice: Choice<'_>, value: &Published, number: usize, supplement: &S
         }
         _ => None,
     };
+    let settings = match told {
+        Some((_, bars)) => Known::Is(bars.settings.clone()),
+        None => known(value.specimen.as_ref().map(|s| Box::new(of_specimen(s)))),
+    };
     let measurement = property.map(|property| Measurement {
         property,
         source: source.clone(),
@@ -527,18 +542,16 @@ fn of_sheet(choice: Choice<'_>, value: &Published, number: usize, supplement: &S
             choice.variant().map(|v| v.id.as_str()),
         ),
         specimen: match bars {
-            Bars::Printed => {
-                let settings = match told {
-                    Some((_, bars)) => settings(&bars.settings),
-                    None => sheet_settings(value.specimen.as_ref()),
-                };
-                Known::Is(Tried::Printed(settings))
-            }
+            Bars::Printed => Known::Is(Tried::Printed(
+                settings
+                    .said()
+                    .map_or(PrintSettings::NOT_SAID, |s| for_solver(s)),
+            )),
             Bars::NotPrinted => Known::Is(Tried::Molded),
             Bars::NotSaid => Known::NotSaid,
         },
         method: standard,
-        conditioning: conditioning.clone(),
+        conditioning: state_in_words(&conditioning, &treated, &water),
         temperature: told.map_or(Known::NotSaid, |(_, bars)| bars.temperature.clone()),
         bars: Known::NotSaid,
     });
@@ -549,6 +562,7 @@ fn of_sheet(choice: Choice<'_>, value: &Published, number: usize, supplement: &S
         of,
         pulled,
         bars,
+        settings,
         conditioning,
         treated,
         water,
@@ -592,6 +606,27 @@ fn conditioning(value: &Published, bars: Option<&CatalogBars>) -> Known<String> 
         (Some(state), None) => Known::Is(state.into()),
         (None, Some(words)) => Known::Is(words.clone()),
         (None, None) => Known::NotSaid,
+    }
+}
+
+/// All that is known about the state of the bars, for the solver, whose types have one text for it
+fn state_in_words(
+    conditioning: &Known<String>,
+    treated: &Known<Treated>,
+    water: &Known<Water>,
+) -> Known<String> {
+    let mut words: Vec<String> = conditioning.said().cloned().into_iter().collect();
+    if let Known::Is(Treated::Was(how)) = treated
+        && !words.contains(how)
+    {
+        words.push(how.clone());
+    }
+    if let Known::Is(water) = water {
+        words.push(format!("{water} in the test"));
+    }
+    match words.is_empty() {
+        true => Known::NotSaid,
+        false => Known::Is(words.join(". ")),
     }
 }
 
@@ -650,23 +685,25 @@ fn whose(of: &Of, line: &str, variant: Option<&str>) -> WhoseData {
     WhoseData::ThisLine { variant }
 }
 
-fn sheet_settings(specimen: Option<&Specimen>) -> PrintSettings {
-    let Some(s) = specimen else {
-        return PrintSettings::NOT_SAID;
-    };
-    let text = |number: Option<f64>, unit: &str| known(number.map(|n| format!("{n} {unit}")));
-    PrintSettings {
-        filled_percent: known(s.infill_percent.map(filled)),
-        nozzle: text(s.print_temperature, "°C"),
-        bed: text(s.bed_temperature, "°C"),
-        speed: text(s.print_speed, "mm/s"),
-        layer: text(s.layer_height, "mm"),
-        fan: Known::NotSaid,
-        walls: known(s.perimeters.map(|walls| walls.to_string())),
+/// What the catalog says about how bars were printed. The reader of the catalog refused numbers that cannot be
+fn of_specimen(s: &Specimen) -> Settings {
+    let mm = |number: Option<f64>| known(number.and_then(|n| Positive::new(Length::mm(n)).ok()));
+    let heat = |number: Option<f64>| known(number.and_then(Temperature::celsius));
+    Settings {
+        printer: known(s.printer.clone()),
+        nozzle: mm(s.nozzle_diameter),
+        layer: mm(s.layer_height),
+        walls: known(s.perimeters.map(u64::from)),
+        infill_percent: known(s.infill_percent),
+        pattern: Known::NotSaid,
+        raster: known(s.raster_angle.clone()),
+        nozzle_heat: heat(s.print_temperature),
+        bed_heat: heat(s.bed_temperature),
+        speed: known(s.print_speed),
     }
 }
 
-fn settings(s: &Settings) -> PrintSettings {
+fn for_solver(s: &Settings) -> PrintSettings {
     fn text<T>(known: &Known<T>, write: impl Fn(&T) -> String) -> Known<String> {
         match known {
             Known::Is(value) => Known::Is(write(value)),
@@ -740,13 +777,13 @@ pub(crate) fn of_record(choice: Option<Choice<'_>>, document: &Document, record:
             (None, other) => WhoseData::Another(other.to_string()),
         },
         specimen: match &record.made {
-            Known::Is(Made::Printed(s)) => Known::Is(Tried::Printed(settings(s))),
+            Known::Is(Made::Printed(s)) => Known::Is(Tried::Printed(for_solver(s))),
             Known::Is(Made::Molded) => Known::Is(Tried::Molded),
             Known::Is(Made::Strand) => Known::Is(Tried::Bulk),
             Known::NotSaid => Known::NotSaid,
         },
         method: record.standard.clone(),
-        conditioning: record.conditioning.clone(),
+        conditioning: state_in_words(&record.conditioning, &record.treated, &record.water),
         temperature: record.temperature.clone(),
         bars: known(record.bars.said().and_then(|b| u32::try_from(*b).ok())),
     });
@@ -757,6 +794,10 @@ pub(crate) fn of_record(choice: Option<Choice<'_>>, document: &Document, record:
         of,
         pulled: record.pulled.clone(),
         bars,
+        settings: match &record.made {
+            Known::Is(Made::Printed(s)) => Known::Is(s.clone()),
+            Known::Is(Made::Molded | Made::Strand) | Known::NotSaid => Known::NotSaid,
+        },
         conditioning: record.conditioning.clone(),
         treated: record.treated.clone(),
         water: record.water.clone(),

@@ -76,6 +76,35 @@ pub struct Document {
     pub note: Known<String>,
 }
 
+/// In one line with what decides about its values: whether they are of a line or of one spool, which values of the
+/// catalog came from there, and for which version of the product they are
+impl fmt::Display for Document {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            id: _,
+            kind,
+            title: _,
+            by: _,
+            address,
+            published,
+            revision,
+            licence: _,
+            read_on: _,
+            note: _,
+        } = self;
+        let kind = match kind {
+            SourceKind::Paper => "paper",
+            SourceKind::DataSheet => "data sheet",
+            SourceKind::StandardsBody => "standards body",
+            SourceKind::OwnTest => "own test",
+        };
+        write!(
+            f,
+            "{kind}, {address}, published: {published}, revision: {revision}"
+        )
+    }
+}
+
 /// The color or variant of a catalog product that was tested
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Color {
@@ -137,6 +166,17 @@ pub enum Meaning {
     HalfRange,
     /// The range that holds the average with a confidence of 95 %
     Confidence95,
+}
+
+impl fmt::Display for Meaning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::StandardDeviation => "standard deviation",
+            Self::StandardError => "standard error",
+            Self::HalfRange => "half of the range",
+            Self::Confidence95 => "95 % confidence",
+        })
+    }
 }
 
 /// Values of several bars, as the source gives them
@@ -277,6 +317,33 @@ impl Measured {
             | Self::Calibration { printed, .. } => printed,
         }
     }
+
+    /// What the numbers alone do not tell, and an answer depends on
+    fn beside_the_numbers(&self) -> Option<String> {
+        fn meaning<Q>(results: &Results<Q>) -> Option<String> {
+            let (_, means) = results.spread.as_ref()?;
+            Some(format!("meaning of the ±: {means}"))
+        }
+        match self {
+            Self::Strength(r)
+            | Self::Stiffness(r)
+            | Self::BendingStrength(r)
+            | Self::BendingStiffness(r) => meaning(r),
+            Self::Load(r) => meaning(r),
+            Self::CreepStrain { counted, .. } => Some(match counted {
+                Counted::AllStrain => "all strain".into(),
+                Counted::AfterTheFirstMoment => "strain after the first moment".into(),
+            }),
+            Self::Fatigue { loading, hertz, .. } => {
+                let loading = match loading {
+                    Loading::Pull => "pulled",
+                    Loading::Bend => "bent",
+                };
+                Some(format!("{loading} at {hertz} Hz"))
+            }
+            Self::Endured { .. } | Self::Calibration { .. } => None,
+        }
+    }
 }
 
 /// How the bars were made
@@ -313,6 +380,33 @@ pub struct Settings {
     pub bed_heat: Known<Temperature>,
     /// In mm/s
     pub speed: Known<f64>,
+}
+
+impl fmt::Display for Settings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            printer,
+            nozzle,
+            layer,
+            walls,
+            infill_percent,
+            pattern,
+            raster,
+            nozzle_heat,
+            bed_heat,
+            speed,
+        } = self;
+        let mm = |length: &Known<Positive<Length>>| match length {
+            Known::Is(length) => format!("{} mm", length.get().in_mm()),
+            Known::NotSaid => Known::<String>::NotSaid.to_string(),
+        };
+        write!(
+            f,
+            "{infill_percent} % filled, printer: {printer}, nozzle: {} at {nozzle_heat}, bed: {bed_heat}, layers: {}, speed in mm/s: {speed}, walls: {walls}, pattern: {pattern}, raster: {raster}",
+            mm(nozzle),
+            mm(layer)
+        )
+    }
 }
 
 /// How a number came out of the source
@@ -378,39 +472,50 @@ pub struct Record {
     pub note: Known<String>,
 }
 
-/// In one line with everything that a limit depends on, so that two of them differ if an answer could
+/// In one line with everything that a limit depends on, so that two of them differ if an answer could. A new field does
+/// not compile until somebody has decided whether it belongs here
 impl fmt::Display for Record {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (kind, printed) = (self.measured.name(), self.measured.as_printed());
-        write!(f, "{}: {kind} {printed}", self.tested)?;
-        match &self.pulled {
+        let Self {
+            id: _,
+            whose: _,
+            tested,
+            measured,
+            bars,
+            standard,
+            made,
+            pulled,
+            conditioning,
+            treated,
+            water,
+            temperature,
+            humidity_percent,
+            found: _,
+            reading,
+            note: _,
+        } = self;
+        let (kind, printed) = (measured.name(), measured.as_printed());
+        write!(f, "{tested}: {kind} {printed}")?;
+        if let Some(more) = measured.beside_the_numbers() {
+            write!(f, ", {more}")?;
+        }
+        match pulled {
             Known::Is(pulled) => write!(f, ", {}", in_words(pulled))?,
             Known::NotSaid => f.write_str(", direction not said")?,
         }
-        match &self.made {
-            Known::Is(Made::Printed(s)) => {
-                write!(f, ", printed, {} % filled", s.infill_percent)?;
-            }
+        match made {
+            Known::Is(Made::Printed(settings)) => write!(f, ", printed, {settings}")?,
             Known::Is(Made::Molded) => f.write_str(", molded")?,
             Known::Is(Made::Strand) => f.write_str(", strand")?,
             Known::NotSaid => f.write_str(", how it was made not said")?,
         }
-        let Self {
-            bars,
-            temperature,
-            conditioning,
-            treated,
-            water,
-            standard,
-            ..
-        } = self;
         write!(
             f,
-            ", bars {bars}, at {temperature}, before the test: {conditioning}, treatment: {treated}, water: {water}, by {standard}"
+            ", bars {bars}, at {temperature}, humidity in %: {humidity_percent}, before the test: {conditioning}, treatment: {treated}, water: {water}, by {standard}"
         )?;
-        match self.reading {
+        match reading {
             Reading::Printed => Ok(()),
-            Reading::OffAGraph { .. } => write!(f, ", {}", self.reading),
+            Reading::OffAGraph { .. } => write!(f, ", {reading}"),
         }
     }
 }
@@ -484,6 +589,7 @@ pub struct CatalogBars {
 impl fmt::Display for CatalogBars {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Self {
+            id: _,
             products,
             settings,
             lines,
@@ -492,7 +598,8 @@ impl fmt::Display for CatalogBars {
             water,
             standards: Standards { pull, bend },
             temperature,
-            ..
+            found: _,
+            note: _,
         } = self;
         let lines = match lines {
             Known::Is(_) => in_words(&Pulled::InLayers(lines.clone())),
@@ -500,9 +607,8 @@ impl fmt::Display for CatalogBars {
         };
         write!(
             f,
-            "bars of the catalog values of {}: {} % filled, {lines}, at {temperature}, before the test: {conditioning}, treatment: {treated}, water: {water}, pulls by {pull}, bends by {bend}",
+            "bars of the catalog values of {}: {settings}, {lines}, at {temperature}, before the test: {conditioning}, treatment: {treated}, water: {water}, pulls by {pull}, bends by {bend}",
             products.join(", "),
-            settings.infill_percent,
         )
     }
 }
@@ -601,7 +707,7 @@ fn chosen<'a>(
 
 /// The version of the supplement and the digests of its files. What does not fit it is refused
 ///
-/// It has every record in one line too, so that a change shows which of them it changes
+/// It has every document and every record in one line too, so that a change shows which of them it changes
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Index {
@@ -609,7 +715,7 @@ pub struct Index {
     pub version: String,
     /// The digest of each file
     pub files: BTreeMap<String, String>,
-    /// What each record says
+    /// What each document and each record says, by their ids
     pub records: BTreeMap<String, String>,
 }
 
@@ -627,6 +733,8 @@ impl Index {
                 return Err(DataError::at(*name, &"the file is there twice"));
             }
             let file = SourceFile::read(name, text, &Whose::Dataset)?;
+            let says = file.document.to_string();
+            index.records.insert(file.document.id, says);
             for record in file.records {
                 let says = record.to_string();
                 index.records.insert(record.id, says);

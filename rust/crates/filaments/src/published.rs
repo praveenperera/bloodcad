@@ -5,6 +5,7 @@
 
 use std::fmt;
 
+use bloodcad_strength::Temperature;
 use bloodcad_units::Pressure;
 use serde::{Deserialize, Serialize};
 
@@ -295,6 +296,31 @@ pub struct Specimen {
 }
 
 impl Specimen {
+    /// What is wrong with it, if anything
+    fn fault(&self) -> Option<String> {
+        let above_zero = [
+            ("nozzle_diameter", self.nozzle_diameter),
+            ("layer_height", self.layer_height),
+            ("print_speed", self.print_speed),
+        ];
+        let heats = [
+            ("print_temperature", self.print_temperature),
+            ("bed_temperature", self.bed_temperature),
+            ("chamber_temperature", self.chamber_temperature),
+        ];
+        let is_size = |number: f64| number.is_finite() && number > 0.0;
+        let is_heat = |number: f64| Temperature::celsius(number).is_some();
+        let is_part = |number: f64| (0.0..=100.0).contains(&number);
+        let find = |all: &[(&'static str, Option<f64>)], is_right: &dyn Fn(f64) -> bool| {
+            let mut said = all.iter().filter_map(|(name, n)| Some((*name, (*n)?)));
+            said.find(|(_, number)| !is_right(*number))
+        };
+        let wrong = find(&above_zero, &is_size)
+            .or_else(|| find(&heats, &is_heat))
+            .or_else(|| find(&[("infill_percent", self.infill_percent)], &is_part));
+        wrong.map(|(name, number)| format!("{name}: {number} cannot be"))
+    }
+
     /// Whether it says more than that the bars were printed or molded
     pub(crate) fn has_settings(&self) -> bool {
         let silent = Self {
@@ -383,6 +409,9 @@ impl Published {
         }
         if self.source_url.trim().is_empty() || self.source_quote.trim().is_empty() {
             return Some(format!("{property} has no source"));
+        }
+        if let Some(what) = self.specimen.as_ref().and_then(Specimen::fault) {
+            return Some(format!("{property}, specimen, {what}"));
         }
         date(&self.retrieved)
             .is_none()

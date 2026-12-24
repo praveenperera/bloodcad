@@ -1,5 +1,12 @@
 # Changes of the engineering supplement
 
+## 1.4.0
+
+- The index says everything about a test that an answer depends on: all settings of the print, what the `±` means, the
+  humidity, how a load came and went, and the kind, the address and the revision of the document
+
+No number changed.
+
 ## 1.3.0
 
 - `confirmed.json` keeps apart the 740 values of the catalog whose words stand in their document, and the 5 that were

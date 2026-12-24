@@ -9,7 +9,7 @@ use bloodcad_strength::{Known, Pulled};
 use crate::catalog::Catalog;
 use crate::filament::{Bars, Fact, Filament, FilamentError, What, average, of_record};
 use crate::report::Way;
-use crate::supplement::{Supplement, Tested};
+use crate::supplement::{Settings, Supplement, Tested};
 
 /// Strength in a pull or in a bend of printed bars of one plastic in one state, along its layers and across them
 #[derive(Clone, Debug, PartialEq)]
@@ -102,6 +102,21 @@ fn pairs_of(product: &str, facts: &[Fact]) -> Vec<Layers> {
     pairs
 }
 
+/// Whether everything but the angle of the lines was the same, which makes the direction
+fn is_same_print(a: &Known<Box<Settings>>, b: &Known<Box<Settings>>) -> bool {
+    match (a, b) {
+        (Known::Is(a), Known::Is(b)) => {
+            let raster = b.raster.clone();
+            Settings {
+                raster,
+                ..(**a).clone()
+            } == **b
+        }
+        (Known::NotSaid, Known::NotSaid) => true,
+        _ => false,
+    }
+}
+
 /// Whether only the direction differs between two tests
 fn is_pair(along: &Fact, across: &Fact) -> bool {
     let (Some(a), Some(b)) = (&along.measurement, &across.measurement) else {
@@ -111,7 +126,9 @@ fn is_pair(along: &Fact, across: &Fact) -> bool {
         && matches!(along.pulled, Known::Is(Pulled::InLayers(_)))
         && along.of == across.of
         && along.conditioning == across.conditioning
+        && along.treated == across.treated
+        && along.water == across.water
+        && is_same_print(&along.settings, &across.settings)
         && a.source.document == b.source.document
-        && a.specimen == b.specimen
         && a.temperature == b.temperature
 }

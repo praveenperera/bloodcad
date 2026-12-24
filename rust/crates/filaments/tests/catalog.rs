@@ -95,6 +95,20 @@ fn a_bad_line_refuses_all_and_says_where() {
         "\"retrieved\":\"2026-13-18\"",
     );
     assert!(day.contains("is no day"), "{day}");
+    let bars = "\"infill_percent\":100.0,\"print_temperature\":260.0,\"bed_temperature\":80.0,\"print_speed\":200.0";
+    for (from, to, says) in [
+        ("100.0", "150.0", "infill_percent: 150 cannot be"),
+        ("260.0", "-300.0", "print_temperature: -300 cannot be"),
+        ("200.0", "0.0", "print_speed: 0 cannot be"),
+        (
+            "\"infill",
+            "\"layer_height\":-0.2,\"infill",
+            "layer_height: -0.2 cannot be",
+        ),
+    ] {
+        let found = refused(bars, &bars.replacen(from, to, 1));
+        assert!(found.contains(says), "{found}");
+    }
 }
 
 #[test]
@@ -214,6 +228,10 @@ fn a_variant_with_something_else_in_it_is_not_its_line() {
             .iter()
             .all(|v| fibers.contents(v) == Contents::AsLine)
     );
+
+    // its sheet is about PLA+, and its only color has a matte finish
+    let plus = contents("primavalue/PLA/pla+", "matte_black");
+    assert_eq!(plus, Contents::More(vec!["matte".into()]));
 
     let glows = |p: &&Product| p.path == "3d_fuel/PLA/tough_pro_pla";
     let line = catalog().products().iter().find(glows).unwrap();

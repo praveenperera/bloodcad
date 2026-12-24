@@ -129,8 +129,10 @@ fn a_whole_record_is_read_as_it_stands() {
     );
     assert_eq!(
         one.to_string(),
-        "polylite/PLA/pla_pro, black: strength 40.5 ± 1.5, weakest 38 MPa, crossed lines, printed, \
-         100 % filled, bars 5, at 23 °C, before the test: dried, treatment: none, water: dry, by ISO 527"
+        "polylite/PLA/pla_pro, black: strength 40.5 ± 1.5, weakest 38 MPa, meaning of the ±: standard \
+         deviation, crossed lines, printed, 100 % filled, printer: a printer, nozzle: 0.4 mm at 215 °C, bed: 60 °C, \
+         layers: 0.2 mm, speed in mm/s: 50, walls: 3, pattern: lines, raster: ±45°, bars 5, at 23 °C, humidity in %: \
+         50, before the test: dried, treatment: none, water: dry, by ISO 527"
     );
 }
 
@@ -417,6 +419,18 @@ fn what_a_sheet_says_about_bars_cannot_go_to_other_values() {
         1
     );
 
+    // nothing reads what is shared by no record
+    let own = sheet("polylite/PLA/pla_pro", &pro);
+    let shared = refused_in(
+        &own,
+        r#""shared": {}"#,
+        r#""shared": {"standard": "ISO 527"}"#,
+    );
+    assert!(
+        shared.contains("on-bars, shared, standard: there is no such field here"),
+        "{shared}"
+    );
+
     let says = |path: &str, address: &str| read(&sheet(path, address)).unwrap_err().to_string();
     let other = says("polysonic/PLA/pla_pro", &pro);
     assert!(other.contains("on-bars/bars, products: polysonic/PLA/pla_pro: the catalog has no value of it from this address"), "{other}");
@@ -450,8 +464,10 @@ fn values_are_those_of_their_documents() {
     // the catalog has 50.3 MPa for the same plastic when it is dry
     assert_eq!(
         says("overture-easy-nylon/wet-upright-strength"),
-        "overture/PA6/easy_nylon, color not said: strength 14.4 ± 1.8 MPa, across the layers, printed, 100 % filled, \
-         bars not said, at not said, before the test: annealed at 80 °C for 30 min, then 15 days in air with a \
+        "overture/PA6/easy_nylon, color not said: strength 14.4 ± 1.8 MPa, meaning of the ±: not said, across \
+         the layers, printed, 100 % filled, printer: not said, nozzle: not said at 265 °C, bed: 50 °C, layers: not \
+         said, speed in mm/s: 45, walls: not said, pattern: not said, raster: not said, bars not said, at not said, \
+         humidity in %: not said, before the test: annealed at 80 °C for 30 min, then 15 days in air with a \
          humidity of 50 %, treatment: annealed at 80 °C for 30 min, water: damp, by ISO 527, GB/T 1040"
     );
     // the catalog has 110 MPa for lines along the pull
@@ -573,6 +589,8 @@ fn a_value_that_changed_after_the_comparison_is_not_confirmed() {
     assert!(nobody.unwrap_err().to_string().contains("no value from"));
     let day = list.add(catalog(), address, "2026-12-32", BTreeSet::new(), none);
     assert!(day.unwrap_err().to_string().contains("is no day"));
+    // what was refused is not in the list
+    assert!(Comparisons::read(&list.to_text()).is_ok());
 }
 
 #[test]

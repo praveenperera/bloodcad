@@ -120,15 +120,17 @@ pub(crate) fn beside(product: &Product, variant: &Variant) -> Contents {
     }
 }
 
-/// What the line itself is, by its own tags, by its name, or since every one of its variants is so
+/// What the line itself is, by its own tags, by its name, or since every one of its variants is so. A line with one
+/// variant says nothing with it, since the tag may be about that color alone
 fn of_line(product: &Product) -> BTreeSet<&str> {
     let mut line = tags(&product.traits);
     line.extend(words(&product.line));
-    let mut shared = product.variants.iter().map(|v| tags(&v.traits));
-    if let Some(first) = shared.next() {
-        line.extend(shared.fold(first, |all, next| {
-            all.intersection(&next).copied().collect()
-        }));
+    if let [first, others @ ..] = product.variants.as_slice()
+        && !others.is_empty()
+    {
+        let mut shared = tags(&first.traits);
+        shared.retain(|tag| others.iter().all(|v| v.traits.iter().any(|own| own == tag)));
+        line.extend(shared);
     }
     line
 }

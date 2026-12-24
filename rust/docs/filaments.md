@@ -18,7 +18,8 @@ colors and variants, and 748 values for 128 of the products.
 - A variant that has something else in it than its line gets no value of the line. That is told by the tags of the
   database and by words in the names, such as glow, silk, matte, marble, wood or carbon. A new tag counts as a change
   until somebody says otherwise. A color with the name of a metal, such as copper or silver, may be a pigment or a
-  powder. The database does not tell which, so it counts as a change too
+  powder. The database does not tell which, so it counts as a change too. Something that every variant has is of the
+  line. If there is only one variant, nobody knows that, so its tags count as a change
 
 ## Choosing a product
 
@@ -145,12 +146,14 @@ Open the document itself and read all of it. A number from a search result, a sh
 Write the file into `sources`, tell the change in `CHANGES.md` under the new version, and seal it:
 
 ```sh
-cargo run -p bloodcad-filaments-update -- seal 1.4.0
+cargo run -p bloodcad-filaments-update -- seal 1.5.0
 ```
 
 This reads every file, looks for its products in the catalog, prints which records are new, changed or gone, and writes
-the index with the digests. A record that changes or goes needs `--accept-changed-values`, and a changed file needs
-another version. The program refuses files that differ from the index.
+the index with the digests. A record counts as changed when anything about it does that an answer may depend on, also a
+setting of the print or what its `±` means. Only notes and places in the text do not count. A change needs
+`--accept-changed-values`, and a changed file needs another version. The program refuses files that differ from the
+index.
 
 ## What is known about one filament
 
@@ -176,6 +179,9 @@ together, and what keeps the rest from being evidence. These rules hold:
 - A number that nobody found in its document is in the report, marked, and never becomes a limit
 - Bars that were annealed or treated in another way tell only about a part that is treated in the same way. The report
   and every fact say so
+- The last lines of the report are for a part that was not treated. Treated bars, bars without a word on it, dry ones of
+  a plastic that takes water, and fewer than three without a `±` give no limit there. The `profile` still has them, with
+  their state in words, for whoever prints and treats a part in the same way
 - A polyamide (nylon, also with fibers) counts as damp unless its user says that it stays dry, and so does any filament
   whose damp bars were weaker. `Filament::takes_water` gives the reason
 - Two values that lie further apart than their `±` are both kept and shown, with what the tests differ in. For bars that
@@ -198,17 +204,17 @@ line and the color that your file gives it.
 
 ## What the data can answer today
 
-Counted on 2026-12-24 with `coverage`, for the catalog of commit `c2834d9b` and the supplement 1.3.0:
+Counted on 2026-12-24 with `coverage`, for the catalog of commit `c2834d9b` and the supplement 1.4.0:
 
 | Of 2,324 products | Products |
 | --- | --- |
-| with a value of any kind | 131 |
+| with a value of any kind, also of one that nobody could compare | 131 |
 | strength along the layers, printed bars: all lines along the pull | 12 |
 | the same, crossed lines | 12 |
 | the same, all lines square to the pull | 8 |
 | the same, way of the lines not said | 44 |
 | strength across the layers, printed bars | 41 |
-| strength without a direction | 30 |
+| strength without a direction | 29 |
 | stiffness across the layers, printed bars | 27 |
 | a load that stayed on printed bars, along the layers | 3 |
 | a load that stayed on printed bars, across the layers | 0 |
@@ -245,8 +251,8 @@ told. The part is not treated and stays at 23 °C:
 
 122 documents are behind the 748 values. 121 could be opened, and 740 of the quotes stand in them word for word. Five
 more were found there by eye. For the impact strength of Arianeplast CF PLA the row is there, but its number cannot be
-made out. Two values, of `inland/PETG/petg_regular`, are on a page that did not open. These last three are not confirmed.
-No value had its directions mixed up. What the sheets say and the catalog leaves out is in the supplement:
+made out. Two values, of `inland/PETG/petg_regular`, are on a page that did not open. These last three are not
+confirmed. No value had its directions mixed up. What the sheets say and the catalog leaves out is in the supplement:
 
 - **Wet nylon.** Overture Easy Nylon takes 50.3 MPa across the layers when it is dry, and 14.4 MPa after 15 days in air
   of 50 % humidity. PolyMide CoPA takes 45.8 and 13.7 MPa. The catalog has the dry values only, and for CoPA not even

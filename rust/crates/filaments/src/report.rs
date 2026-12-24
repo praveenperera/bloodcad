@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use bloodcad_strength::{
-    Gap, Known, Lasts, Limit, LineWay, Lines, Measurement, Pulled, Service, Source, Specimen,
-    Stiffness, Temperature, Unfit, Values,
+    Gap, Known, Lasts, Limit, LineWay, Lines, Pulled, Service, Source, Stiffness, Temperature,
+    Unfit, Values,
 };
 use bloodcad_units::Pressure;
 
@@ -134,15 +134,26 @@ impl fmt::Display for Conflict {
     }
 }
 
-/// What the strength solver makes of the filament for a load that comes and goes at once, in a room
+/// Why there is no limit
+#[derive(Clone, Debug, PartialEq)]
+pub enum NotEnough {
+    /// The solver finds none
+    Gap(Gap),
+    /// The solver of this version would take what is there, and the rules of `rust/docs/filaments.md` do not, for a part
+    /// that was not treated: bars that were treated, or dry ones of a plastic that takes water, or fewer than three
+    /// without a `±`
+    ByTheRules(Lacks),
+}
+
+/// What the filament is enough for, for a load that comes and goes at once, in a room, on a part that was not treated
 #[derive(Clone, Debug, PartialEq)]
 pub struct Enough {
     /// For pulls along the layers, with crossed lines as slicers print them
-    pub in_layers: Result<Limit, Gap>,
+    pub in_layers: Result<Limit, NotEnough>,
     /// For pulls across the layers
-    pub across_layers: Result<Limit, Gap>,
+    pub across_layers: Result<Limit, NotEnough>,
     /// For how far a part bends
-    pub stiffness: Result<Stiffness, Gap>,
+    pub stiffness: Result<Stiffness, NotEnough>,
 }
 
 /// Everything that is known about a filament, and everything that is not
@@ -170,10 +181,23 @@ impl Filament {
             missing: missing(self.facts()),
             conflicts: conflicts(self.facts()),
             enough: Enough {
-                in_layers: profile.strength_in_layers(Lines::Crossed, service),
-                across_layers: profile.strength_across_layers(service),
-                stiffness: profile.stiffness(service),
+                in_layers: self.by_the_rules(
+                    Question::Along,
+                    profile.strength_in_layers(Lines::Crossed, service),
+                ),
+                across_layers: self
+                    .by_the_rules(Question::Across, profile.strength_across_layers(service)),
+                stiffness: self.by_the_rules(Question::Bends, profile.stiffness(service)),
             },
+        }
+    }
+
+    /// The solver of this version knows nothing of treatment and water, so what it finds is checked again
+    fn by_the_rules<T>(&self, question: Question, found: Result<T, Gap>) -> Result<T, NotEnough> {
+        let found = found.map_err(NotEnough::Gap)?;
+        match self.lacks(question) {
+            Lacks::Nothing => Ok(found),
+            lacks => Err(NotEnough::ByTheRules(lacks)),
         }
     }
 }
@@ -185,7 +209,8 @@ fn is_own(fact: &Fact) -> bool {
 
 fn missing(facts: &[Fact]) -> Vec<Missing> {
     let has = |what: What, is_right: fn(Way) -> bool| {
-        let mut own = facts.iter().filter(|f| f.what == what && is_own(f));
+        let is_known = |f: &&Fact| f.what == what && is_own(f) && f.confirmed.is_found();
+        let mut own = facts.iter().filter(is_known);
         own.any(|f| is_right(Way::of(&f.pulled)))
     };
     let mut missing = Vec::new();
@@ -226,6 +251,7 @@ fn spread(values: &Values<Pressure>) -> (f64, f64) {
     }
 }
 
+/// A value that nobody found in its document is compared too, since a gap to another one may show that it is wrong
 fn conflicts(facts: &[Fact]) -> Vec<Conflict> {
     let named = |f: &Fact| (f.id.clone(), f.printed.clone());
     let own: Vec<&Fact> = facts.iter().filter(|f| is_own(f)).collect();
@@ -277,43 +303,48 @@ fn conflicts(facts: &[Fact]) -> Vec<Conflict> {
 /// What both sources say, and say differently
 fn differences(a: &Fact, b: &Fact) -> Vec<&'static str> {
     let mut differs = Vec::new();
-    let is_other = |a: &Known<String>, b: &Known<String>| match (a, b) {
-        (Known::Is(a), Known::Is(b)) => a != b,
-        _ => false,
-    };
-    if is_other(&a.conditioning, &b.conditioning) {
+    fn is_other<T: PartialEq>(a: &Known<T>, b: &Known<T>) -> bool {
+        match (a, b) {
+            (Known::Is(a), Known::Is(b)) => a != b,
+            _ => false,
+        }
+    }
+    let is_other_state = is_other(&a.conditioning, &b.conditioning)
+        || is_other(&a.treated, &b.treated)
+        || is_other(&a.water, &b.water);
+    if is_other_state {
         differs.push("treatment before the test");
     }
     if a.of != b.of {
         differs.push("color");
     }
-    let (Some(a), Some(b)) = (&a.measurement, &b.measurement) else {
-        return differs;
+    let degrees = |f: &Fact| {
+        let heat = f.measurement.as_ref().map(|m| &m.temperature);
+        heat.and_then(|t| t.said()).map(|t| t.in_celsius())
     };
-    let degrees = |m: &Measurement| m.temperature.said().map(|t| t.in_celsius());
     if degrees(a).zip(degrees(b)).is_some_and(|(a, b)| a != b) {
         differs.push("heat in the test");
     }
-    let (Known::Is(Specimen::Printed(p)), Known::Is(Specimen::Printed(q))) =
-        (&a.specimen, &b.specimen)
-    else {
+    let (Known::Is(p), Known::Is(q)) = (&a.settings, &b.settings) else {
         return differs;
     };
-    let filled = p.filled_percent.said().zip(q.filled_percent.said());
-    if filled.is_some_and(|(p, q)| p != q) {
-        differs.push("filling");
-    }
-    for (name, p, q) in [
-        ("heat of the nozzle", &p.nozzle, &q.nozzle),
-        ("heat of the bed", &p.bed, &q.bed),
-        ("speed", &p.speed, &q.speed),
-        ("height of the layers", &p.layer, &q.layer),
-        ("walls", &p.walls, &q.walls),
-    ] {
-        if is_other(p, q) {
-            differs.push(name);
-        }
-    }
+    let settings = [
+        ("filling", is_other(&p.infill_percent, &q.infill_percent)),
+        ("printer", is_other(&p.printer, &q.printer)),
+        ("width of the nozzle", is_other(&p.nozzle, &q.nozzle)),
+        (
+            "heat of the nozzle",
+            is_other(&p.nozzle_heat, &q.nozzle_heat),
+        ),
+        ("heat of the bed", is_other(&p.bed_heat, &q.bed_heat)),
+        ("speed", is_other(&p.speed, &q.speed)),
+        ("height of the layers", is_other(&p.layer, &q.layer)),
+        ("walls", is_other(&p.walls, &q.walls)),
+        ("pattern of the filling", is_other(&p.pattern, &q.pattern)),
+        ("angles of the lines", is_other(&p.raster, &q.raster)),
+    ];
+    let is_changed = settings.into_iter().filter(|(_, is_other)| *is_other);
+    differs.extend(is_changed.map(|(name, _)| name));
     differs
 }
 
@@ -465,9 +496,11 @@ fn short(reason: &Unfit) -> &'static str {
 }
 
 /// The reasons against the measurement that comes closest, or nothing if there is none of this kind
-fn closest(gap: &Gap) -> Option<Vec<&'static str>> {
-    let Gap::Evidence { unfit, .. } = gap else {
-        return None;
+fn closest(gap: &NotEnough) -> Option<Vec<&'static str>> {
+    let unfit = match gap {
+        NotEnough::Gap(Gap::Evidence { unfit, .. }) => unfit,
+        NotEnough::Gap(_) => return None,
+        NotEnough::ByTheRules(_) => return Some(vec![NOT_BY_THE_RULES]),
     };
     let reasons = unfit.iter().map(|data| {
         let mut reasons: Vec<_> = data.reasons.iter().map(short).collect();
@@ -477,14 +510,22 @@ fn closest(gap: &Gap) -> Option<Vec<&'static str>> {
     reasons.min_by_key(Vec::len)
 }
 
+const NOT_BY_THE_RULES: &str =
+    "bars treated, dry though the plastic takes water, too few, or nothing said about it";
+
 /// Why there is no limit, with the reasons against what comes closest
-fn brief(gap: &Gap) -> String {
-    match (gap, closest(gap)) {
-        (Gap::Evidence { need, .. }, Some(reasons)) => format!(
-            "missing: {need}. What comes closest falls short: {}",
-            reasons.join(", ")
-        ),
-        _ => gap.to_string(),
+fn brief(gap: &NotEnough) -> String {
+    let short = closest(gap).map(|reasons| {
+        let reasons = reasons.join(", ");
+        format!(". What comes closest falls short: {reasons}")
+    });
+    let short = short.unwrap_or_default();
+    match gap {
+        NotEnough::Gap(Gap::Evidence { need, .. }) if !short.is_empty() => {
+            format!("missing: {need}{short}")
+        }
+        NotEnough::Gap(gap) => gap.to_string(),
+        NotEnough::ByTheRules(lacks) => format!("missing: {lacks}{short}"),
     }
 }
 
@@ -498,7 +539,7 @@ pub struct Standing {
 }
 
 impl Standing {
-    fn add<T>(&mut self, product: &str, found: &Result<T, Gap>) {
+    fn add<T>(&mut self, product: &str, found: &Result<T, NotEnough>) {
         match found {
             Ok(_) => self.enough.push(product.into()),
             Err(gap) => {
@@ -518,7 +559,7 @@ pub struct Totals {
     /// Those with a value of any kind, in one of the two datasets
     pub with_a_value: usize,
     /// Products by what was measured on them, how the bars were pulled and whether they were printed. Tests on
-    /// single colors count here too
+    /// single colors count here too, and values that nobody found in their documents do not
     pub by_kind: BTreeMap<(What, Way, bool), usize>,
     /// Strength along the layers, with crossed lines, for a load of a moment in a room
     pub in_layers: Standing,
@@ -563,7 +604,8 @@ impl Totals {
                 }
             }
             let kind = |f: &Fact| (f.what, Way::of(&f.pulled), f.bars == Bars::Printed);
-            let kinds: BTreeSet<_> = filament.facts().iter().map(kind).collect();
+            let found = filament.facts().iter().filter(|f| f.confirmed.is_found());
+            let kinds: BTreeSet<_> = found.map(kind).collect();
             for kind in kinds {
                 *totals.by_kind.entry(kind).or_default() += 1;
             }

@@ -181,8 +181,9 @@ impl Comparisons {
             by_eye,
             not_found,
         };
-        self.0.insert(address.into(), compared);
-        Self::read(&self.to_text())?;
+        let mut list = self.clone();
+        list.0.insert(address.into(), compared);
+        *self = Self::read(&list.to_text())?;
         Ok(lines.len())
     }
 

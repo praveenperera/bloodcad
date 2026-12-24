@@ -12,9 +12,9 @@ use color_eyre::eyre::{WrapErr, bail, ensure};
 /// The differences between two versions of the supplement
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct SupplementChanges {
-    /// Records that are only in the new one
+    /// Documents and records that are only in the new one
     pub added: Vec<String>,
-    /// Records that say something else now, or are gone. These change answers
+    /// Documents and records that say something else now, or are gone. These change answers
     pub changed: Vec<String>,
     /// Files that changed while each of their records says the same, as with a note
     pub described: Vec<String>,
@@ -35,9 +35,9 @@ impl SupplementChanges {
         let added = new.records.iter().filter(fresh);
         changes.added = added.map(|(id, is)| format!("{id}: {is}")).collect();
         let is_told = |file: &str| {
-            let own = format!("{file}/");
             let all = changes.added.iter().chain(&changes.changed);
-            all.into_iter().any(|line| line.starts_with(&own))
+            let rest = |line: &String| line.strip_prefix(file).map(|r| r.starts_with(['/', ':']));
+            all.into_iter().any(|line| rest(line) == Some(true))
         };
         changes.described = old
             .files

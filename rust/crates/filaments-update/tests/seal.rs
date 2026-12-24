@@ -51,7 +51,7 @@ impl Drop for Folder {
 fn a_changed_number_needs_a_version_a_word_and_a_yes() {
     let folder = Folder::new("changed");
     let first = seal(&folder.0, "1.0.0", false).unwrap();
-    assert_eq!((first.added.len(), first.changed.len()), (6, 0));
+    assert_eq!((first.added.len(), first.changed.len()), (7, 0));
     let index = Index::read(&folder.read("index.json")).unwrap();
     assert_eq!((index.version.as_str(), index.files.len()), ("1.0.0", 2));
     assert!(
@@ -74,10 +74,35 @@ fn a_changed_number_needs_a_version_a_word_and_a_yes() {
     let silent = folder.refused("1.1.0", false);
     assert!(silent.contains("1 records would change or go"), "{silent}");
     assert!(
-        silent.contains("strength 14.4 ± 1.8 MPa, across") && silent.contains("41.4 ± 1.8"),
+        silent.contains("strength 14.4 ± 1.8 MPa, meaning of the ±: not said, across")
+            && silent.contains("41.4 ± 1.8"),
         "{silent}"
     );
     assert_eq!(seal(&folder.0, "1.1.0", true).unwrap().changed.len(), 1);
+}
+
+#[test]
+fn nothing_that_an_answer_depends_on_changes_in_silence() {
+    let folder = Folder::new("silence");
+    seal(&folder.0, "1.0.0", false).unwrap();
+    folder.write("CHANGES.md", "## 1.0.0\n## 1.0.1\n");
+    for (from, to) in [
+        (r#""means": "not said""#, r#""means": "standard error""#),
+        (r#""layer_mm": "not said""#, r#""layer_mm": 0.3"#),
+        (
+            r#""humidity_percent": "not said""#,
+            r#""humidity_percent": 50"#,
+        ),
+        (
+            r#""revision": "Version 5.1""#,
+            r#""revision": "Version 5.2""#,
+        ),
+    ] {
+        assert!(SHEET.contains(from), "{from}");
+        folder.write("sources/nylon.json", &SHEET.replacen(from, to, 1));
+        let silent = folder.refused("1.0.1", false);
+        assert!(silent.contains("would change or go"), "{from}: {silent}");
+    }
 }
 
 #[test]

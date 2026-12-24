@@ -35,6 +35,10 @@ pub(super) fn source_file(name: &str, text: &str, whose: &Whose) -> Result<Sourc
         bars.push(catalog_bars(id, &fields)?);
         fields.done()?;
     }
+    if records.is_empty() {
+        // with records each of them has asked for these, and here nothing would read them
+        shared.done()?;
+    }
     if records.is_empty() && bars.is_empty() {
         return Err(file.bad("records", "a source without records says nothing"));
     }

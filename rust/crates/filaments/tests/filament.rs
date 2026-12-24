@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bloodcad_filaments::{
     Bars, Catalog, Confirmed, Conflict, Contents, Direction, Fact, Filament, FilamentError, Kind,
-    Lacks, Of, Process, Question, Supplement, TakesWater, Tested, Totals, Treated, UsersFile,
-    Water, Way, What, layers, outlook,
+    Lacks, NotEnough, Of, Process, Question, Supplement, TakesWater, Tested, Totals, Treated,
+    UsersFile, Water, Way, What, layers, outlook,
 };
 use bloodcad_strength::{
     Gap, Known, Lasts, LineWay, Lines, Measurement, Need, ProfileKind, Property, Pulled, Service,
@@ -470,6 +470,57 @@ fn no_product_has_an_answer_for_a_load_that_stays() {
 }
 
 #[test]
+fn a_report_gives_no_limit_from_bars_in_another_state() {
+    let report_of = |change: &[(&str, &str)]| {
+        let nylon = r#"{"catalog": "polymide/PA6/copa", "variant": "black"}"#;
+        let mut text = own_bars(nylon);
+        for (from, to) in change {
+            assert!(text.contains(from), "{from}");
+            text = text.replacen(from, to, 1);
+        }
+        let file = [UsersFile::read("bars.json", &text).unwrap()];
+        Filament::choose("polymide/PA6/copa", Some("black"), &file).unwrap()
+    };
+    let untreated = (r#""treated": "not said""#, r#""treated": "no""#);
+    let damp = (r#""water": "not said""#, r#""water": "damp""#);
+    let good = report_of(&[untreated, damp]);
+    let limit = good.report().enough.across_layers.unwrap();
+    assert!((limit.range().careful() - 20.0).abs() < 1e-9);
+
+    let dry = (damp.0, r#""water": "dry""#);
+    let annealed = (untreated.0, r#""treated": "annealed at 110 °C""#);
+    let lacks = |filament: &Filament| match filament.report().enough.across_layers {
+        Err(NotEnough::ByTheRules(lacks)) => lacks,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(lacks(&report_of(&[untreated, dry])), Lacks::PullAcross);
+    assert_eq!(lacks(&report_of(&[damp])), Lacks::AWordOnTreatment);
+    let both = report_of(&[annealed, dry]);
+    assert_eq!(lacks(&both), Lacks::PullAcross);
+    let shown = both.report().to_string();
+    assert!(
+        shown.contains("across the layers: missing: a pull of bars that printed standing up"),
+        "{shown}"
+    );
+    // two bars have no spread that anybody knows
+    let two = [
+        untreated,
+        damp,
+        (r#""bars": 5"#, r#""bars": 2"#),
+        ("[45, 47, 44, 46, 48]", "[45, 47]"),
+        ("[30, 33, 24, 31, 32]", "[30, 33]"),
+    ];
+    assert_eq!(lacks(&report_of(&two)), Lacks::PullAcross);
+
+    // the solver has one text for the state, so nothing of it may get lost
+    let own = both.facts().iter().find(|f| f.id == "bars.json/across");
+    assert_eq!(
+        own.unwrap().measurement.as_ref().unwrap().conditioning,
+        Known::Is("annealed at 110 °C. dry in the test".to_string())
+    );
+}
+
+#[test]
 fn a_filament_of_a_user_needs_its_exact_name() {
     let mine = r#"{"maker": "Workshop", "line": "Own Blend", "variant": "grey"}"#;
     let file = [UsersFile::read("mine.json", &own_bars(mine)).unwrap()];
@@ -626,6 +677,19 @@ fn polyamides_count_as_damp() {
         panic!("{:?}", both.takes_water())
     };
     assert_eq!((&**dry, &**damp), ("dry.json/dry", "damp.json/damp"));
+    // if they were annealed too, nobody knows which of the two made them stronger
+    let annealed = test("dry", "dry", "[45, 47, 44, 46, 48]");
+    let annealed = annealed.replacen(
+        r#""treated": "not said""#,
+        r#""treated": "annealed at 80 °C""#,
+        1,
+    );
+    let files = [
+        UsersFile::read("dry.json", &annealed).unwrap(),
+        files[1].clone(),
+    ];
+    let both = Filament::choose("polylite/PLA/pla_pro", Some("black"), &files).unwrap();
+    assert_eq!(both.takes_water(), None);
 }
 
 #[test]
