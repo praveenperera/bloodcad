@@ -38,9 +38,21 @@ const LEAF: usize = 4;
 /// many rows of a thread with thin facets gave up for nothing
 const STEPS_PER_BOX: usize = 16;
 
+/// Where the row between `first` and `end` goes on to the next cell of the largest size that it
+/// spans
+fn turn_of(keyed: &[(u64, u32)], first: usize, end: usize) -> usize {
+    let (low, high) = (keyed[first].0, keyed[end - 1].0);
+    if low == high {
+        return first + (end - first) / 2;
+    }
+    let bit = 1u64 << (low ^ high).ilog2();
+    first + keyed[first..end].partition_point(|k| k.0 & bit == 0)
+}
+
 impl BoxTree {
     /// Puts the boxes in the order of a curve that fills space and stays close to where it was, and
-    /// then halves that row again and again. This needs a single sort
+    /// then parts that row again and again where the curve goes on to the next large cell. This
+    /// needs a single sort, and boxes that lie apart come into different nodes
     pub(crate) fn new(boxes: Vec<Bounds>) -> Self {
         let n = boxes.len();
         let Some(first) = boxes.first() else {
@@ -64,15 +76,15 @@ impl BoxTree {
         keyed.sort_unstable();
         let mut tree = Self {
             boxes,
-            order: keyed.into_iter().map(|k| k.1).collect(),
+            order: keyed.iter().map(|k| k.1).collect(),
             nodes: Vec::with_capacity(n),
         };
-        tree.split(0, n);
+        tree.split(&keyed, 0, n);
         tree
     }
 
     /// Adds the node over a piece of the row, and the nodes below it. Returns its box
-    fn split(&mut self, first: usize, end: usize) -> Bounds {
+    fn split(&mut self, keyed: &[(u64, u32)], first: usize, end: usize) -> Bounds {
         let at = self.nodes.len();
         let count = end - first;
         if count <= LEAF {
@@ -92,10 +104,10 @@ impl BoxTree {
             bounds: Bounds::NONE,
             kind: TreeKind::Branch { right: 0 },
         });
-        let middle = first + count / 2;
-        let left = self.split(first, middle);
+        let middle = turn_of(keyed, first, end);
+        let left = self.split(keyed, first, middle);
         let right = self.nodes.len() as u32;
-        let bounds = left.join(self.split(middle, end));
+        let bounds = left.join(self.split(keyed, middle, end));
         self.nodes[at] = TreeNode {
             bounds,
             kind: TreeKind::Branch { right },
