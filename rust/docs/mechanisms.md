@@ -223,8 +223,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 What the proof counts as in the way:
 
 - Parts that may not touch: everything that comes nearer than 0.0001 mm, and a part that lies wholly inside another one. That near counts
-  as touching from the first moment on, so it does not matter whether a place was written as 0.3 or summed from 0.1 and 0.2. The gap that you
-  ask for is a hard limit between the facets, which lie up to 0.01 mm inside of round parts
+  as touching from the first moment on, so it does not matter whether a place was written as 0.3 or summed from 0.1 and 0.2. Only a gap
+  between 0.00009 and 0.0001 mm may count as either. The gap that you ask for is a hard limit between the facets, which lie up to 0.01 mm
+  inside of round parts
 - Parts that move alike: what reaches 0.02 mm deep into both
 - Parts that may touch, and a part on its way in `play_along` and `play_around`: what reaches 0.02 mm deep into both. Anything thinner than
   that is contact, since facets of round parts reach into each other by about half as much. Something up to a tenth thinner can count
