@@ -204,19 +204,22 @@ test "the skin is as thick as it says" {
 }
 
 test "a check of the stress is blamed for bars that broke at a load it allows" {
-    let text = "from a chose printed Table 1\nx PLA pulled 50 real 1.25 own 45 weakest 40 across - loads 3000 2000 1000\nfrom b tests plotted Figure 2\n- ABS pulled 10 real - own 45 weakest - across - loads 280 310\nz ABS bent real - own - weakest - across - mean 10 of 5\n"
+    let text = "from a chose printed Table 1\nx PLA pulled 50 real 1.25 lines crossed own 45 weakest 40 across - loads 3000 2000 1000\nfrom b tests plotted Figure 2\n- ABS pulled 10 real - lines unsaid own 45 weakest - across - loads 280 310\nz ABS bent real - lines crossed own - weakest - across - mean 10 of 5\n- PLA pulled 1 real 1 lines one-way own 45 weakest 40 across 24 borrowed loads 17 15 9 7\n"
     let rows = Broke.parse(text)?
-    assert rows.len() == 3 && rows[0].done == .Pulled { area: 50.0 } && rows[0].mean() == 2000.0 && rows[0].role == .Chose && rows[1].origin == .Plotted
+    assert rows.len() == 4 && rows[0].done == .Pulled { area: 50.0 } && rows[0].mean() == 2000.0 && rows[0].role == .Chose && rows[1].origin == .Plotted
     assert rows[1].place == "Figure 2" && rows[1].case == .None && rows[2].along == .None && rows[2].case == .Some("z")
     let none = Band { low: 0.0, high: 0.0 }
-    // 50 mm2 as drawn and 62.5 in truth: 48, 32 and 16 MPa broke these bars, and 20 is what the rule allows
+    // 50 mm2 as drawn and 62.5 in truth: 48, 32 and 16 MPa broke these bars. The mean allows less than the weakest one, and the rule 15
     let first = rate([(rows[0].clone(), rows[0].evenly() ?? none)])
-    assert first.bars == 3 && first.mean == 2 && first.spread == 1 && first.low == 2 && first.safe == 1
-    assert near(first.shares[0], 20.0 / 48.0, 1e-9) && near(first.shares[2], 20.0 / 16.0, 1e-9)
+    assert first.bars == 3 && first.mean == 2 && first.spread == 1 && first.low == 1 && first.safe == 0
+    assert near(first.shares[0], 15.0 / 48.0, 1e-9) && near(first.shares[2], 15.0 / 16.0, 1e-9)
     // 28 and 31 MPa beside a mean alone, whose low end is 30
     let second = rate([(rows[1].clone(), rows[1].evenly() ?? none), (rows[2].clone(), Band { low: 1.0, high: 1.0 })])
     assert second.bars == 2 && second.mean == 2 && second.spread == 1 && second.low == 1 && second.safe == 0
-    for bad in ["x PLA bent real - own - weakest - across - loads 1", "from a tests said Table 1", "from a printed Table 1", "from a seen printed", "from a seen printed T\nx PLA pulled real - own - weakest - across - loads 1", "from a seen printed T\n- PLA bent real - own - weakest - across - loads 1", "from a seen printed T\nx PLA bent real - own - weakest 3 across - loads 1"] {
+    // one way in every layer: the limit across the layers judges it, 24 over 1.5 and then over 2
+    let third = rate([(rows[3].clone(), rows[3].evenly() ?? none)])
+    assert rows[3].across == .Some(Across { mean: 24.0, is_borrowed: true }) && third.mean == 4 && third.low == 3 && third.safe == 1 && near(third.shares[0], 8.0 / 17.0, 1e-9)
+    for bad in ["from a seen printed T\n- PLA pulled 1 real 1 lines both own - weakest - across - loads 1", "x PLA bent real - lines crossed own - weakest - across - loads 1", "from a tests said Table 1", "from a printed Table 1", "from a seen printed", "from a seen printed T\nx PLA pulled real - lines crossed own - weakest - across - loads 1", "from a seen printed T\n- PLA bent real - lines crossed own - weakest - across - loads 1", "from a seen printed T\nx PLA bent real - lines crossed own - weakest 3 across - loads 1"] {
         assert (try { let _ = Broke.parse(bad)?; false } catch { trouble => trouble is .Unreadable { .. } })
     }
 }

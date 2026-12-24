@@ -24,14 +24,27 @@ namespace loads
 pub const SPREAD: f64 = 1.5
 /// How far a load has to stay below the low end if nobody states anything else
 pub const SAFETY: f64 = 2.0
-/// What the weakest single bar bears, or what the mean lets hope for where the source has no more
-pub fn Strength.low(s: Strength) -> f64 { s.weakest ?? s.mean / SPREAD }
+/// The lower of what the weakest single bar bears and of what the mean lets hope for. A few plain bars seldom hold a weak one
+pub fn Strength.low(s: Strength) -> f64 { std.f64.min(s.weakest ?? std.f64.INFINITY, s.mean / SPREAD) }
+
+/// How the printed lines of a part run, from one layer to the next
+@derive(Copy, Eq, std.Show) pub enum Infill {
+    /// They cross from layer to layer, so that a layer is about as strong in all directions
+    Crossed
+    /// In every layer the same way. Across them such a part is as weak as across its layers
+    OneWay
+    /// Nobody says it, and a check takes them for crossed
+    Unsaid
+}
 
 /// What was done to the bars. A pull uses the whole section, while a bend pulls hard only at one side
 @derive(Copy, Eq, std.Show) pub enum Done { Pulled { area: f64 }, Bent }
 
 /// The loads in N that broke the bars of one row
 @derive(Eq, std.Show) pub enum Loads { Each { all: Vec<f64> }, Mean { load: f64, count: u64 } }
+
+/// A mean strength across the layers in MPa
+@derive(Copy, Eq, std.Show) pub struct Across { mean: f64, is_borrowed: bool }
 
 /// Bars of one kind from one source, all broken by a load at the same place
 pub struct Broke {
@@ -46,9 +59,11 @@ pub struct Broke {
     done: Done
     /// How much stronger the measured section is than the drawn one, where the source gives both
     real: Option<f64>
-    /// The strength of the source's own bars along the layers, and the mean across them, where it says one
+    lines: Infill
+    /// The strength of the source's own bars along the layers
     along: Option<Strength>
-    across: Option<f64>
+    /// The mean across the layers, which may come from another source
+    across: Option<Across>
     loads: Loads
 }
 pub fn Broke.mean(b: Broke) -> f64 { match b.loads { .Mean { load, .. } => load, .Each { all } => { let sum = 0.0f64; for load in all { sum += load }; sum / all.len().to_f64() } } }
@@ -76,6 +91,8 @@ pub fn Broke.parse(text: str) -> Vec<Broke> fails { Trouble } {
         let done = match rest.word()? { "pulled" => Done.Pulled { area: rest.above("an area")? }, "bent" => Done.Bent, _ => { rest.at -= 1; fail rest.wrong("pulled or bent") } }
         rest.want("real")?
         let real = rest.maybe()?
+        rest.want("lines")?
+        let lines = match rest.word()? { "crossed" => Infill.Crossed, "one-way" => Infill.OneWay, "unsaid" => Infill.Unsaid, _ => { rest.at -= 1; fail rest.wrong("crossed, one-way or unsaid") } }
         rest.want("own")?
         let mean = rest.maybe()?
         rest.want("weakest")?
@@ -83,7 +100,9 @@ pub fn Broke.parse(text: str) -> Vec<Broke> fails { Trouble } {
         let along: Option<Strength> = match mean { .Some(mean) => Option.Some(Strength { mean, weakest }), .None => .None }
         if along.is_none() && weakest.is_some() { fail rest.wrong("a mean beside the weakest bar") }
         rest.want("across")?
-        let across = rest.maybe()?
+        let is_borrowed = rest.at + 1 < rest.words.len() && rest.words[rest.at + 1] == "borrowed"
+        let across: Option<Across> = match rest.maybe()? { .Some(mean) => Option.Some(Across { mean, is_borrowed }), .None => .None }
+        if is_borrowed { rest.at += 1 }
         if case == "-" && done == .Bent { fail rest.wrong("a case for a bent bar") }
         let loads = match rest.word()? {
             "loads" => {
@@ -96,7 +115,7 @@ pub fn Broke.parse(text: str) -> Vec<Broke> fails { Trouble } {
             _ => { rest.at -= 1; fail rest.wrong("loads or mean") }
         }
         if rest.at < rest.words.len() { fail rest.wrong("the end of the line") }
-        out.push(Broke { case: if case == "-" { .None } else { .Some(case) }, plastic, source: source.clone(), role, origin, place: place.clone(), done, real, along, across, loads })
+        out.push(Broke { case: if case == "-" { .None } else { .Some(case) }, plastic, source: source.clone(), role, origin, place: place.clone(), done, real, lines, along, across, loads })
     }
     out
 }
@@ -132,11 +151,15 @@ pub fn Broke.evenly(b: Broke) -> Option<Band> {
     /// Up to which share of its breaking load each bar still gets "holds" by the rule, from the least on
     shares: Vec<f64> = []
 }
+/// The strength that a part is judged by when it is pulled along its layers
+pub fn Broke.judged_by(b: Broke) -> Option<Strength> {
+    match b.lines { .Crossed | .Unsaid => b.along, .OneWay => match b.across { .Some(own) => .Some(Strength { mean: own.mean, weakest: .None }), .None => .None } }
+}
 /// Rows without a strength of their own say nothing here, nor do those with a mean alone, which hides the weak ones
 pub fn rate(all: [(Broke, Band)]) -> Rate {
     let r = Rate {}
     for (one, each) in all {
-        let .Some(strength) = one.along else { continue }
+        let .Some(strength) = one.judged_by() else { continue }
         let .Each { all: loads } = one.loads else { continue }
         for load in loads {
             let stress = load * each.high
