@@ -35,11 +35,18 @@ Models use these through `bloodcad`: `Solid::{skin_at, raised, engraved, pierced
 `stress skins` judges the parts by their files and by the exact surface of the host. It also looks at places on the sides of each detail, which
 must lie within 0.03 mm of the way straight down from the drawing. Of 24,000 drawings from seeds 1 to 6000, 44 are refused: 43 have
 areas that nearly touch and would meet on the way in, and one is refused without need in both engines. No part is wrong.
+`stress skins fall 1 12000` lets 12,000 drawings fall onto balls up to 80 mm from the origin: 1 refused, 0 wrong. Before the changes below
+it found 14 faults in the first 6,000.
 `stress textures all 31 200` judges 2,800 textures on walls, vases, bowls, pods and rings, with 0 faults and the same counts in both
 engines. 77 of them are refused, all on bowls and funnels. `stress skins inlay 1 3000` judges 3,000 inlays, with 0 faults and 51 refused in both.
 
 ### Changed on purpose
 
+- **A drawing that falls onto a ball always gives a part that a file can hold.** In Blood an edge of the wall could run right through the edge
+  of a facet, which left triangles too thin for a file, in 5 of 690 random cuts. The straight walls now go up in a zigzag that no
+  facet edge meets, so projected walls differ from Blood on purpose
+- **Rounding does not refuse a projected drawing.** Blood compares volumes as thin as a foot of 0.01 mm to a millionth, and refused 1 in 200
+  drawings on a ball that were right. What rounding moves is now allowed, less than a cube of 0.1 mm
 - **Deep sides in round walls follow the drawing all the way down.** A side that crosses the wall at a slant is twisted, and Blood lays two
   triangles over it, which are up to 0.14 mm off between its edges at 4 mm deep. Such sides now have as many rows as they need to stay
   within the chord, all of one area the same number. So `stress digest skins` differs from Blood here. It was the same in every case at
@@ -60,7 +67,8 @@ engines. 77 of them are refused, all on bowls and funnels. `stress skins inlay 1
 
 ### Known limits, the same in Blood
 
-- **A projected cut in a ball** gave a part with corners too close for a file in 2 of 511 random drawings
+- **A projected drawing may miss a speck of its area**: 1 of 12,000 random drawings on balls is refused with `off_face`, as 0.000006 mm² of it
+  found no surface. A drawing moved by any amount works
 - **Areas that nearly touch**: two areas of one drawing that keep less than about 0.01 mm apart can be refused in a cut through a wall,
   where the drawing gets narrower on the way in
 

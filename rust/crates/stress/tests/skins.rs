@@ -47,6 +47,15 @@ fn narrow_notches_whose_deep_sides_twist_alike() {
     let funnels = [223, 653, 3473];
     assert_eq!(solids(SkinRun::Wall(Host::Funnel), funnels), funnels.len());
 }
+
+#[test]
+fn drawings_that_fall_onto_balls_far_from_the_origin() {
+    // 1392 once gave a triangle that no file holds, and the others were refused for a speck of volume
+    let hard = [256, 295, 967, 1020, 1392, 1853];
+    assert_eq!(solids(SkinRun::Fall, hard), hard.len());
+    // the shapes of two drawings only touch, so there are none
+    assert_eq!(solids(SkinRun::Fall, 1..41), 38);
+}
 #[test]
 fn inlays_with_and_without_a_lip() {
     assert_eq!(solids(SkinRun::Inlay, 1..41), 40);

@@ -1,5 +1,6 @@
 //! Drawings, grips, inlays and textures on random round parts, judged by integrals over the exact surface
 
+mod falls;
 mod grips;
 mod inlays;
 mod textures;
@@ -58,17 +59,20 @@ pub enum SkinRun {
     Grip,
     /// An inlay in a wall, square to the face or projected onto it
     Inlay,
+    /// A drawing that falls onto a ball
+    Fall,
 }
 
 impl SkinRun {
     /// All of them
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Wall(Host::Tube),
         Self::Wall(Host::Funnel),
         Self::Wall(Host::Shell),
         Self::Wall(Host::Bulge),
         Self::Grip,
         Self::Inlay,
+        Self::Fall,
     ];
 
     /// The word for it on the command line
@@ -77,6 +81,7 @@ impl SkinRun {
             Self::Wall(host) => host.name(),
             Self::Grip => "grip",
             Self::Inlay => "inlay",
+            Self::Fall => "fall",
         }
     }
 
@@ -86,6 +91,7 @@ impl SkinRun {
             Self::Wall(host) => skin_judge(host, seed),
             Self::Grip => grips::grip_judge(seed),
             Self::Inlay => inlays::inlay_judge(seed),
+            Self::Fall => falls::fall_judge(seed),
         }
     }
 }

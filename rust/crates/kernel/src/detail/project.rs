@@ -17,10 +17,14 @@ use crate::solid::Solid;
 use crate::surface::Surface;
 use crate::sweep::{Soup, extrude};
 use crate::tolerance::{SPECK, Tolerance};
-use crate::vector::{V2, V3, v3};
+use crate::vector::{V2, V3, v2, v3};
 
 /// How much of an area or a volume may be lost to rounding
 const ROUNDING: f64 = 1e-6;
+
+/// How high a strip of a wall a corner carries along when rounding moves it, in mm. A cavity that
+/// hides in what this allows has less volume than a cube of 0.1 mm
+const CARRIED: f64 = 0.1;
 
 /// Rows of places in each triangle of a drawing where a gap below it is looked for
 const GAP_ROWS: u32 = 8;
@@ -131,26 +135,67 @@ impl Patch {
         for t in &self.triangles {
             soup.triangle(t.map(above));
         }
+        soup.begin(Surface::Free);
+        let outline = self.outline();
+        let mut stood: HashSet<PointId> = HashSet::new();
+        if let Some(up) = self.straight_way() {
+            let fence = Fence {
+                points: &self.points,
+                up,
+                height: heights.length(),
+            };
+            for line in fence.lines(&outline) {
+                let Some(wall) = fence.zigzag(&line) else {
+                    continue;
+                };
+                stood.extend(&line[..line.len() - 1]);
+                for t in wall {
+                    soup.triangle(t.map(|r| match r {
+                        Rung::Low(p) => p,
+                        Rung::High(p) => above(p),
+                    }));
+                }
+            }
+        }
+        for &[a, b] in outline.iter().filter(|[a, _]| !stood.contains(a)) {
+            soup.quad([a, b, above(b), above(a)]);
+        }
+        soup.into_solid()
+    }
+
+    /// The sides around the patch, each with the patch on its left
+    fn outline(&self) -> Vec<[PointId; 2]> {
         let sides = || {
             self.triangles
                 .iter()
                 .flat_map(|&[a, b, c]| [[a, b], [b, c], [c, a]])
         };
         let known: HashSet<[PointId; 2]> = sides().collect();
-        soup.begin(Surface::Free);
-        for [a, b] in sides().filter(|&[a, b]| !known.contains(&[b, a])) {
-            soup.quad([a, b, above(b), above(a)]);
-        }
-        soup.into_solid()
+        sides().filter(|&[a, b]| !known.contains(&[b, a])).collect()
+    }
+
+    /// The volume by which rounding may move the walls of the solid of so much height over the patch.
+    /// It moves corners one at a time, so walls that go deep lose no more than low ones
+    fn slack(&self, height: f64) -> f64 {
+        let around = self.outline().iter().fold(0.0, |sum, &[a, b]| {
+            sum + (self.points[b] - self.points[a]).len()
+        });
+        SPECK * around * height.min(CARRIED)
+    }
+
+    /// The way up where all points go the same one
+    fn straight_way(&self) -> Option<V3> {
+        let first = self.ways.as_slice()[0];
+        let is_even = self.ways.iter().all(|&w| (w - first).len() <= 1e-9);
+        is_even.then_some(first)
     }
 
     /// The shape of the surface at a height over the patch. `Free` unless all points go the same way
     fn surface_at(&self, height: f64) -> Surface {
-        let first = self.ways.as_slice()[0];
-        if self.ways.iter().any(|&w| (w - first).len() > 1e-9) {
-            return Surface::Free;
+        match self.straight_way() {
+            Some(up) => self.surface.moved(Affine::shift(up * height)),
+            None => Surface::Free,
         }
-        self.surface.moved(Affine::shift(first * height))
     }
 
     /// The area of the patch, seen along the normal of the plane
@@ -160,6 +205,97 @@ impl Patch {
             sum + (b - a).cross(c - a).dot(n) / 2.0
         })
     }
+}
+
+/// The sides of a patch that goes straight up, from corner to corner of the drawing
+struct Fence<'a> {
+    points: &'a Table<PointId, V3>,
+    /// The way up
+    up: V3,
+    /// How far apart the low and the high points are
+    height: f64,
+}
+
+impl Fence<'_> {
+    /// The straight walls with points between their ends. Each has its points in order. None where
+    /// the outline touches itself, as there it has no single way on
+    fn lines(&self, outline: &[[PointId; 2]]) -> Vec<Vec<PointId>> {
+        let next: HashMap<PointId, PointId> = outline.iter().map(|&[a, b]| (a, b)).collect();
+        let before: HashMap<PointId, PointId> = outline.iter().map(|&[a, b]| (b, a)).collect();
+        if next.len() < outline.len() || before.len() < outline.len() {
+            return Vec::new();
+        }
+        let is_corner = |b: PointId| !self.is_straight([before[&b], b, next[&b]]);
+        // in the order of their numbers, as that of a map changes from run to run
+        let mut corners: Vec<PointId> = next.keys().copied().filter(|&p| is_corner(p)).collect();
+        corners.sort_unstable();
+        let line = |&first: &PointId| {
+            let mut line = vec![first, next[&first]];
+            while let Some(&last) = line.last().filter(|&&p| !is_corner(p)) {
+                line.push(next[&last]);
+            }
+            line
+        };
+        corners.iter().map(line).filter(|l| l.len() > 2).collect()
+    }
+
+    /// Whether the outline goes on straight at `b`, seen from above
+    fn is_straight(&self, [a, b, c]: [PointId; 3]) -> bool {
+        let flat = |p: PointId, q: PointId| {
+            let way = self.points[q] - self.points[p];
+            way - self.up * way.dot(self.up)
+        };
+        let (whole, start) = (flat(a, c), flat(a, b));
+        whole.dot(start) > 0.0 && whole.cross(start).len() < SPECK * whole.len()
+    }
+
+    /// The low and high points that the triangles of one straight wall lie on, or nothing when
+    /// these would leave the wall
+    ///
+    /// The surface crosses the wall in a line whose corners lie right between a low point and the
+    /// high one over it. An edge there would run through the edge of a facet, and which one passes
+    /// in front of the other is up to rounding. So each low point goes with the high one before it
+    fn zigzag(&self, line: &[PointId]) -> Option<Vec<[Rung; 3]>> {
+        let last = line.len() - 1;
+        let mut out = Vec::with_capacity(2 * last);
+        let (mut low, mut high) = (0, 0);
+        while low < last || high < last {
+            let goes_low = low < last && low < high + 2;
+            let from = [Rung::Low(line[low]), Rung::High(line[high])];
+            let next = if goes_low {
+                low += 1;
+                Rung::Low(line[low])
+            } else {
+                high += 1;
+                Rung::High(line[high])
+            };
+            out.push([from[0], next, from[1]]);
+        }
+        let first = self.points[line[0]];
+        let along = self.points[line[last]] - first;
+        let along = (along - self.up * along.dot(self.up)).unit();
+        let at = |r: Rung| {
+            let (p, over) = match r {
+                Rung::Low(p) => (p, 0.0),
+                Rung::High(p) => (p, self.height),
+            };
+            let way = self.points[p] - first;
+            v2(way.dot(along), way.dot(self.up) + over)
+        };
+        let stands = |t: &[Rung; 3]| {
+            let [a, b, c] = t.map(at);
+            let longest = (b - a).len().max((c - b).len()).max((a - c).len());
+            left_of(a, b, c) > 10.0 * SPECK * longest
+        };
+        out.iter().all(stands).then_some(out)
+    }
+}
+
+/// A corner of a wall, on the low side of a patch or on the high one
+#[derive(Clone, Copy, Debug)]
+enum Rung {
+    Low(PointId),
+    High(PointId),
 }
 
 /// The solids between two heights over the patches
@@ -368,8 +504,9 @@ impl Tool {
     ) -> Result<(), DetailError> {
         let n = plane.normal().vector();
         let whole = patches.iter().fold(0.0, |sum, p| sum + p.shadow(n) * depth);
+        let slack: f64 = patches.iter().map(|p| p.slack(depth)).sum();
         let off = (self.shared(part)?.volume() - whole).abs();
-        if off > LEAST_AREA + ROUNDING * whole {
+        if off > LEAST_AREA + ROUNDING * whole + slack {
             return Err(DetailErrorKind::OffFace.at(self.spot_outside(&self.lows, part)));
         }
         Ok(())
