@@ -86,14 +86,21 @@ impl FreeSurface {
         let last_column = n.is_tip(Lines::Columns, End::Last) && !seams.rows;
         for (r, row) in up.iter().enumerate() {
             let line = n.line(row);
+            let is_end = last_row && r + 1 == rows;
             for (c, column) in along.iter().enumerate() {
                 let i = PointId::new(m.at.len());
                 let l = line.look(n.degree_along, column);
-                let one = if first_row && r == 0 || last_row && r + 1 == rows {
+                // a tip of columns has the number of its place in the first row. A row that is a
+                // tip too shares that point, as they meet in a corner
+                let in_first_row = |c: usize| m.ids.get(c).copied().unwrap_or(i);
+                let one = if first_row && r == 0 {
+                    PointId::new(0)
+                } else if first_column && (c == 0 || is_end) {
+                    in_first_row(0)
+                } else if last_column && (c + 1 == columns || is_end) {
+                    in_first_row(columns - 1)
+                } else if is_end {
                     PointId::new(r * columns)
-                } else if first_column && c == 0 || last_column && c + 1 == columns {
-                    // a tip of columns has the number of its place in the first row
-                    PointId::new(c)
                 } else {
                     i
                 };

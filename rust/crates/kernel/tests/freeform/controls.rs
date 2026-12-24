@@ -248,6 +248,37 @@ fn knots_that_tear_a_surface_or_drop_a_control_point_are_refused() {
 }
 
 #[test]
+fn a_surface_may_close_to_one_point_on_two_borders() {
+    // the first row and the last column are one point, so two borders are left
+    let rows = vec![
+        vec![ORIGIN; 3],
+        vec![v3(4.0, 0.0, 0.0), v3(4.0, 2.0, 0.0), ORIGIN],
+        vec![v3(8.0, 0.0, 0.0), v3(6.0, 6.0, 0.0), ORIGIN],
+    ];
+    for turned in [false, true] {
+        // the same surface with the point on the last row and the first column
+        let rows: Vec<Vec<V3>> = if turned {
+            rows.iter()
+                .rev()
+                .map(|r| r.iter().rev().copied().collect())
+                .collect()
+        } else {
+            rows.clone()
+        };
+        let s = FreeSurface::from_controls(&rows, &degrees(2, 2)).unwrap();
+        let t = Tolerance::default();
+        let wall = s.with_thickness(0.4, WallSide::Middle, t).unwrap();
+        assert_sound(&wall);
+        assert_eq!((wall.euler(), shell_count(&wall)), (2, 1));
+        // one border is a parabola from corner to corner, with two thirds of its triangle inside
+        assert_near(wall.volume(), 16.0 * 0.4, 0.02);
+        let block = s.down_to(level(-2.0), t).unwrap();
+        assert_sound(&block);
+        assert_near(block.volume(), 16.0 * 2.0, 0.1);
+    }
+}
+
+#[test]
 fn a_flat_surface_keeps_the_curves_of_its_border() {
     // a quarter of a ring with radii of 10 and 20 mm
     let points: Vec<Vec<V3>> = [20.0, 10.0]
