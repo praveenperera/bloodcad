@@ -46,6 +46,7 @@ mod inexact;
 mod joint;
 mod json;
 mod measure;
+mod motion;
 mod name;
 mod painted;
 mod part;
@@ -82,14 +83,14 @@ pub use bounds::{Bounds2, Bounds3};
 pub use budget::Budget;
 pub use design::Design;
 pub use detail::{
-    DrawnWidth, Grip, GripEnd, GripPattern, GripPrint, Gripped, HeightMap, Inlaid, Inlay, InlayFit,
-    InlayLip, Legibility, Nozzle, OpenEnds, PrintedFace, Projected, Projection, ReliefPrint, Skin,
-    Texture, TexturePrint, TextureSpan, Textured, WholeSkin,
+    DrawnWidth, FreeSkin, Grip, GripEnd, GripPattern, GripPrint, Gripped, HeightMap, Inlaid, Inlay,
+    InlayFit, InlayLip, Legibility, Nozzle, OpenEnds, PrintedFace, Projected, Projection,
+    ReliefPrint, Skin, Texture, TexturePrint, TextureSpan, Textured, WholeSkin,
 };
 pub use digest::Digest;
 pub use drawing::{Drawing, Loop};
 pub use edge::{Across, RadiusAt, RoundRoom};
-pub use export::Export;
+pub use export::{Export, FilesIn};
 pub use face::{Corner, Edge, EdgeShape, Edges, Face, Faces, Surface};
 pub use fault::{Fault, FaultCode, FaultDetails, FaultPlace, Result};
 pub use feature::{
@@ -114,6 +115,7 @@ pub use import::{
 };
 pub use joint::{Dovetails, Joint, Pins, Seam};
 pub use measure::{Balance, MainBox, Unrolled};
+pub use motion::{Approach, Drive, Motion, Play, Pushed, Rest, Stop};
 pub use name::Name;
 pub use painted::Painted;
 pub use part::{Body, Brim, Part, Supports};

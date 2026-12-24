@@ -16,7 +16,7 @@ use crate::wire::Wire;
 
 /// One closed outline that does not cross or touch itself
 #[derive(Clone, Debug, PartialEq)]
-pub struct Loop(Arc<kernel::Profile>);
+pub struct Loop(pub(crate) Arc<kernel::Profile>);
 
 impl Loop {
     pub(crate) fn of_kernel(outline: kernel::Loop, step: &str) -> Result<Self> {

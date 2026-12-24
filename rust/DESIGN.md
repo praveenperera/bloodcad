@@ -46,7 +46,8 @@ requirement and no verdict: if a model needs one, it goes into the SDK, where Ru
   with `Budget::run(|| ..)`, and the language always does
 - Long runs that need nothing from each other go on several threads: the checks of each part and each pair of parts, the pieces of
   a split part, the halves of a long join, and packing files. Only `in_parallel` of the kernel does that. It takes the budget along
-  and keeps the order of the answers, so any number of threads gives the same bytes
+  and keeps the order of the answers, so any number of threads gives the same bytes. A thread that waits for the others puts its
+  own budget aside, since it can take on work of another caller meanwhile
 
 ### What the SDK offers to a model
 
@@ -68,8 +69,10 @@ Rust models and the language call the same functions. The language takes its typ
 ## Faults
 
 `Fault { code, subject, reason, place, measured, required, hints }`. `code` is an enum with a stable text form, `place` a
-point in the part, `measured` and `required` are quantities. Every hint is something the reader can do. The language adds
-the span in the source and the chain of calls. JSON output has the same fields.
+point in the part, `measured` and `required` are quantities. A limit that was computed goes through `AtMost` or `AtLeast`
+(`Fault::at_most`, `at_least`), which round it to the side that works, so what a text names is not refused when somebody types
+it. Every hint is something the reader can do. The language adds the span in the source and the chain of calls. JSON output has
+the same fields.
 
 A model can `match` on a fault by its code and go on. A fault of the budget is no such value: it ends the run, so no model can
 hide that a limit was reached.
@@ -93,13 +96,17 @@ Inputs (declared sizes with ranges) + Printer
   an older shape cannot travel with a newer one
 - `Verified` also holds which piece lies on which plate. A folder that has files already keeps its plates, since OrcaSlicer
   knows a part by its place in the list: `part-order.json` remembers every part it ever had, and another order is refused
+- `part-order.json` is new before any 3MF file is, and goes back after all of them, so it knows every part of a project on disk
+  also when the program is killed. It may then know a part that no project has. A fresh export that is cut off is followed
+  only by another one
 - All files are made before the first one is written. Files that somebody changed are never replaced, two exports never mix,
-  and one that is stopped leaves each file whole, old or new. The same design gives the same bytes
+  and one that is stopped leaves each file whole, old or new. A loss of power is not covered. The same design gives the same bytes
 - 3MF files, STL files and `parts.json` are those of the Blood packages, entry by entry, with the same sine and cosine in both.
   Only the compressed bytes of an archive differ, as another library packs them. With its own sine and cosine, Blood has
   points in turned parts that lie up to 0.00001 mm elsewhere
-- A folder of files holds the digest, and the hash of each file. `Design::exported_in` compares them later. It refuses the
-  files of another design as stale, and those with a file that somebody changed or took away
+- A folder of files holds the digest, and the hash of each file. `Design::files_in` compares them later. With
+  the hidden list of the folder it tells files of another design or state, or that are gone, from files that somebody changed,
+  and names them all. It refuses only a folder that nobody can judge
 - A requirement has four answers: `Holds`, `Fails`, `NotClear` (the range of the measurement crosses the limit) and
   `NotSupported` (the model of the world does not cover it). Export needs `Holds` for all, unless the caller names an exception,
   which the report then shows

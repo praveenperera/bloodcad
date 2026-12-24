@@ -84,6 +84,8 @@ pub enum DetailErrorKind {
     Loose,
     /// The surface leans so much that the drawing would stretch more than allowed
     TooSteep,
+    /// A texture that reaches over a sharp edge of a free surface
+    Creased,
     /// Two areas of the drawing that overlap, or come so close to each other that they meet when
     /// they bend
     AreasMeet,
@@ -178,6 +180,7 @@ impl fmt::Display for DetailErrorKind {
             Self::Blocked => "the part has more material over the drawing",
             Self::Loose => "the lip cuts a piece of the part loose",
             Self::TooSteep => "the surface leans too much for the drawing",
+            Self::Creased => "the texture reaches over a sharp edge of the surface",
             Self::AreasMeet => "two areas of the drawing meet on the surface",
             Self::CannotClose => "nothing can go around the face",
             Self::BadPitch => "the pitch leaves fewer than 6 grooves around the part",

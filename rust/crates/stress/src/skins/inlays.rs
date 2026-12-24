@@ -8,7 +8,7 @@ use bloodcad_kernel::{
 
 use super::{Host, SkinVerdict, Wall, check_file, is_too_close};
 use crate::dice::Dice;
-use crate::drawings::Flat;
+use crate::drawings::{Flat, gap};
 
 /// A drawing for an inlay in a wall
 #[derive(Clone, Debug)]
@@ -238,16 +238,33 @@ impl InlayCase {
         {
             faults.push(format!("shares {volume} mm3"));
         }
-        // each corner lies on the face, on the floor or on the top of the lip
+        // each corner lies on the face, on the floor or on the top of the lip, or else on a side
         let frame = self.wall.frame(normal);
+        let on = self.wall.part.skin_at(self.wall.at, self.wall.up).ok();
+        let off_side = |p: V3, deep: f64| {
+            let drawn = if deep < below { &self.shape } else { &wide };
+            let is_between = !self.is_projected && deep > 0.0 && deep < self.depth;
+            match &on {
+                Some(on) if is_between => gap(drawn.loops(), on.point(p)),
+                _ => f64::INFINITY,
+            }
+        };
+        let slack = 0.021 + 0.01 * self.depth;
         let worst = inlay.points().iter().fold(0.0_f64, |worst, &p| {
             let deep = self.wall.depth_at(&frame, p);
             let levels = [0.0, below, self.depth];
             let off = levels.map(|l| (deep - l).abs());
-            worst.max(off[0].min(off[1]).min(off[2]))
+            let off = off[0].min(off[1]).min(off[2]);
+            worst.max(if off > slack {
+                off.min(off_side(p, deep))
+            } else {
+                off
+            })
         });
-        if worst > 0.021 + 0.01 * self.depth {
-            faults.push(format!("has a corner {worst} off its level"));
+        if worst > slack {
+            faults.push(format!(
+                "has a corner {worst} off its level and off its sides"
+            ));
         }
         for (name, piece) in [("body", body), ("inlay", inlay)] {
             faults.extend(check_file(piece).err().map(|why| format!("{name} {why}")));

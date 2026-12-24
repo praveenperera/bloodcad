@@ -12,8 +12,10 @@ use crate::error::ShapeError;
 use crate::joint::{
     JOINT_FACET, JOINT_GAP, JOINT_HOLD, JOINT_WALL, JointError, overlap, size_between, size_from,
 };
+use crate::motion::{Motion, MotionError, PartMove, PartPath};
 use crate::path::{Loop, Path, RectanglePosition};
 use crate::placement::Placement;
+use crate::plane::Axis;
 use crate::primitive::{RoundOptions, cylinder};
 use crate::profile::Profile;
 use crate::solid::Solid;
@@ -263,6 +265,33 @@ impl GenevaDrive {
             step / 2.0 + atan2(reach * s, 1.0 - reach * c) * 180.0 / PI
         };
         -(step * turns + past)
+    }
+
+    /// The drive in motion for one turn of the crank, with the parts `crank` and `wheel`
+    ///
+    /// Every step is the same, so this shows all that can happen. Add your own parts to see
+    /// whether they stay clear too
+    pub fn motion(&self) -> Result<Motion, MotionError> {
+        let wheel = self.wheel.moved(self.place.map())?;
+        let middle = self.place.map().origin.x;
+        let [there, back] = [-middle, middle].map(|x| Affine::shift(v3(x, 0.0, 0.0)));
+        let path = PartPath::new(0.0, 360.0, wheel.bounds(), |crank| {
+            there
+                .then(Affine::turn_z(self.wheel_turn(crank)))
+                .then(back)
+        })?;
+        let turn = PartMove::Turn {
+            around: Axis::default(),
+            ratio: 1.0,
+        };
+        Motion::new(0.0, 360.0)?
+            .with_part("crank", self.crank.clone(), &[turn])?
+            .with_path("wheel", wheel, path)
+    }
+
+    /// Proves that crank and wheel keep `gap` mm apart for a whole turn of the crank
+    pub fn check(&self, gap: f64) -> Result<(), MotionError> {
+        self.motion()?.check_gap(gap)
     }
 
     /// Both parts in place, as an assembly that also knows how they print

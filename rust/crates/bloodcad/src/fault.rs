@@ -4,7 +4,7 @@ use std::fmt;
 use std::ops::Deref;
 
 use bloodcad_files::FilePlace;
-use bloodcad_kernel::{Limit, Place, ShapeError, ShapeErrorKind};
+use bloodcad_kernel::{AtLeast, AtMost, Limit, Place, ShapeError, ShapeErrorKind};
 use bloodcad_units::{NotPositive, Quantity};
 
 use crate::point::{Point2, Point3};
@@ -148,8 +148,6 @@ codes! {
     NotOurs = "not_ours",
     /// The files of an earlier export list the parts in another order
     OrderChanged = "order_changed",
-    /// The files in a folder are not those of this design, or changed since they were written
-    Stale = "stale",
     /// Another export is writing into the same folder
     Busy = "busy",
     /// A face or an edge was picked on another solid
@@ -276,6 +274,16 @@ codes! {
     TooMuchStrain = "too_much_strain",
     /// A latch opens at less or more force than allowed
     WrongForce = "wrong_force",
+    /// Two parts run into each other as they move
+    Collides = "collides",
+    /// A part that rests on others is lifted by more than allowed as they move
+    Climbs = "climbs",
+    /// Nothing holds a loose part up
+    Falls = "falls",
+    /// Parts are joined and move against each other
+    Torn = "torn",
+    /// A part cannot follow its drive by this ratio or along this path
+    BadMove = "bad_move",
     /// The budget of the run is used up
     OverBudget = "budget",
 }
@@ -320,7 +328,8 @@ pub struct FaultDetails {
     pub in_file: Option<FilePlace>,
     /// What was found
     pub measured: Option<Quantity>,
-    /// What would have been right, as the nearest value that works
+    /// What would have been right, as the nearest value that works. A limit that was computed is
+    /// rounded to the side that works, so that it still does when somebody types what is shown
     pub required: Option<Quantity>,
     /// What the reader can do about it
     pub hints: Vec<String>,
@@ -374,6 +383,31 @@ impl Fault {
         self.0.measured = Some(found.into());
         self.0.required = Some(required.into());
         self
+    }
+
+    /// The same with what was found and the most that works, rounded down to what a person types
+    ///
+    /// For a limit that was computed. One that somebody chose stays as it is with
+    /// [`measured`](Self::measured)
+    #[must_use]
+    pub fn at_most(self, found: impl Into<Quantity>, most: impl Into<Quantity>) -> Self {
+        let most = most.into();
+        self.measured(
+            found,
+            Quantity::new(AtMost(most.value).number(), most.dimension),
+        )
+    }
+
+    /// The same with what was found and the least that works, rounded up to what a person types
+    ///
+    /// For a limit that was computed, like [`at_most`](Self::at_most)
+    #[must_use]
+    pub fn at_least(self, found: impl Into<Quantity>, least: impl Into<Quantity>) -> Self {
+        let least = least.into();
+        self.measured(
+            found,
+            Quantity::new(AtLeast(least.value).number(), least.dimension),
+        )
     }
 
     /// The same with one more thing that the reader can do

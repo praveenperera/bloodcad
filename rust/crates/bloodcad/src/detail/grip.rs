@@ -98,7 +98,7 @@ impl Grip {
         if self.length < ends {
             let reason = "the grooves need a longer band to run out at both ends";
             return Err(Fault::new(FaultCode::BadBand, "grip", reason)
-                .measured(self.length, ends)
+                .at_least(self.length, ends)
                 .hint("make the band longer, or let the grooves run out faster"));
         }
         Ok(())
