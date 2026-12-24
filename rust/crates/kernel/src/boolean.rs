@@ -26,6 +26,7 @@ use crate::solid::{Draft, Solid};
 use crate::tangle::FlawLimits;
 use crate::tolerance::{FINEST, LEVEL, SPECK};
 use crate::vector::ORIGIN;
+
 use assembly::{Assembly, Raw, Remains, Woven};
 use cross::{Hair, Nudge, Pairing, Stuck};
 use cutout::Cutout;
