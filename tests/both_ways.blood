@@ -1,0 +1,51 @@
+namespace tests
+
+/// The code that runs each Boolean both ways
+@derive(Copy, Eq, std.Show) enum Both { Cad, Kit, Stress, Features, Simplify }
+
+fn Both.name(both: Both) -> str { match both { .Cad => "cad", .Kit => "kit", .Stress => "stress", .Features => "features", .Simplify => "simplify" } }
+fn all_both() -> Vec<Both> { [Both.Cad, .Kit, .Stress, .Features, .Simplify] }
+
+/// The parts with these names, or all when there is none. Nothing if a name is wrong
+fn chosen_both(names: [str]) -> Option<Vec<Both>> {
+    let known = [one.name() for one in all_both()]
+    if names.any({ name => !known.contains(name) }) { return .None }
+    .Some([one for one in all_both() if names.is_empty() || names.any({ name => name == one.name() })])
+}
+
+/// Campaigns of `stress` with the Booleans of skins, sweeps and drawings, on shapes that tend to break them
+const HARD_FEATURES: [str; 13] = [
+    "arrays all 1 400", "pockets all 1 40", "wide-pockets all 1 40", "skins all 1 40", "shadows all 1 100", "sweeps 1 60", "ducts 1 60",
+    "necks 1 60", "plates all 0.1 15", "springs 1 30", "pipes 1 60", "grilles 12", "strokes",
+]
+
+/// Runs feature code in a copy of the repository where each Boolean also runs with nothing left out, and stops where the two
+/// results differ
+///
+/// This takes a few times as long as the same work without it, so it is no check of a whole run
+fn both_ways(room: Room, parts: [Both]) needs { Shop } fails { Fault, std.sys.IoError } {
+    let other = Room { repo: "${room.work}/both-ways", ..room.clone() }
+    room.copy_repository(other.repo)?
+    steps.save("${other.repo}/cad/boolean.blood", turned_on(other.read("cad/boolean.blood")?)?)?
+    std.sys.Fs.make_dir_all("${other.repo}/build/db")?
+    if parts.any({ part => part == .Features || part == .Simplify }) { let _ = other.build("stress", "stress", "--release")? }
+    for part in parts {
+        match part {
+            .Cad => { let _ = other.tests_of(["./cad"], "--release")? }
+            .Kit => { let _ = other.tests_of(["./kit"], "--release")? }
+            .Stress => { let _ = other.tests_of(["./stress"], "--release")? }
+            .Features => { for line in HARD_FEATURES { let _ = must(other.campaign(line))? } }
+            .Simplify => { let _ = must(other.campaign("simplify all 1000 12"))? }
+        }
+        steps.tell("ok   ${part.name()}: every Boolean gave the same result with nothing left out")
+    }
+}
+
+fn Room.campaign(room: Room, line: str) -> std.sys.Command { at(capped(steps.child("${room.repo}/build/stress", line.split(" ")), SMALL, 1200), room.repo) }
+
+/// The code of `cad/boolean.blood` with `BOTH_WAYS` turned on. Without the one line that does it, this would compare nothing
+fn turned_on(code: str) -> str fails { Fault } {
+    let around = code.split("\nconst BOTH_WAYS: bool = false\n")
+    need(around.len() == 2, "FAIL cad/boolean.blood has to turn BOTH_WAYS off in exactly one line, and has ${around.len() - 1}")?
+    std.text.join(around, "\nconst BOTH_WAYS: bool = true\n")
+}

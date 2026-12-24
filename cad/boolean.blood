@@ -184,7 +184,7 @@ fn Settled.flaw(s: Settled, p: Solid, q: Solid, by: Nudge) -> Blemish {
 }
 
 /// Whether every Boolean runs a second time with `Look.All`, and the program stops where the two results differ. Only
-/// `scripts/test-both-ways.sh` sets this, in a copy of the code, so other builds pay nothing for it
+/// `blood run tests.main -- both-ways` sets this, in a copy of the code, so other builds pay nothing for it
 const BOTH_WAYS: bool = false
 
 /// Joins, cuts or intersects two solids

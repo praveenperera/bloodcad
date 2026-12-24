@@ -189,10 +189,11 @@ out, and both have to give the same corners, triangles and face numbers. In
 steps. `stress cuts ball 998 200` does the same with 200 pits, one after the other, in a ball of
 997,002 triangles, and `stress cuts lattice 997 200` in a lattice of 999,312. No cut differed.
 
-`scripts/test-both-ways.sh` does this for the Booleans inside the other features. It copies the
+`blood run tests.main -- both-ways` does this for the Booleans inside the other features. It copies the
 code, turns on `BOTH_WAYS` in `cad/boolean.blood`, and runs the tests of `cad`, `kit` and `stress` and
 some of the campaigns below: skins, sweeps, pipes, springs, pockets, grilles, shadows and fewer triangles.
-A normal build has no trace of it. Pass `cad`, `kit`, `stress`, `features` or `simplify` to run one part.
+A normal build has no trace of it. Add `cad`, `kit`, `stress`, `features` or `simplify` to run only those parts. It takes a
+few times as long as the same work without it, so a whole run of the checks leaves it out.
 
 ### Fewer triangles
 

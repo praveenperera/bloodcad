@@ -221,7 +221,7 @@ A Boolean seals its result, and the next one looks only at what it changes. The 
 triangles and face numbers in `cad/solid_seal.blood`. So a function that changes any of them breaks it, and need not
 remember to. A new part of `Solid` that a Boolean cleans also has to go into `Solid.seal`.
 
-`scripts/test-both-ways.sh` runs every Boolean of the feature code a second time with nothing left out, and stops where
+`blood run tests.main -- both-ways` runs every Boolean of the feature code a second time with nothing left out, and stops where
 the results differ. Run it after a change to `cad/boolean*.blood`: [kernel.md](kernel.md#booleans).
 
 ## Adding an operation

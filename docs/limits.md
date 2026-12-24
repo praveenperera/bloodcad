@@ -31,6 +31,10 @@ measurements, and a bed of another size, go into a `printer.json` in your folder
   [features.md](features.md) lists the limits of each feature. `blend` rounds the seam between any two solids, see [fields.md](fields.md#smooth-joins).
 - `shell` and `offset` refuse a few parts, about 1 in 100 vases, pipes, handles and domed boxes. The error names
   the call that builds the wall on a grid instead, and that one says how far off it is.
+- `to_stl` can refuse a plate made from a drawing that `offset` shrank, with `FlatTriangle`, which 1 of
+  18,000 random drawings did. Shrink it by a slightly different amount.
+- Many cuts, one after the other, into a part of about a million triangles can take seconds each instead of a fraction, when a cut
+  leaves a film too thin for a file or strips too close to tell apart. The result is the same.
 - The checks only inspect geometry. They know nothing about strength, the force of a spring or whether a fit works after
   printing. `check` prints the thinnest wall found by `cad.Solid.thinnest`. It judges only walls and
   strokes that are too thin seen from above, not thin floors or lids.
