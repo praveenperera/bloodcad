@@ -1,10 +1,16 @@
 //! Edits of parts that were made as a half and mirrored, so one wall has two face numbers
 
+use std::f64::consts::PI;
+
 use bloodcad_kernel::{
-    Direction, EditError, Feature, FeatureKind, ORIGIN, Plane, Solid, Surface, v3,
+    Direction, DrillHead, EditError, FaceReach, Feature, FeatureKind, ORIGIN, Plane, Solid,
+    Surface, v3,
 };
 
-use super::parts::{any, assert_same_part, cube, nearest, pin, rod, rounded, with, without};
+use super::parts::{
+    any, assert_same_part, cube, drilled, nearest, pin, rod, rounded, with, without,
+};
+use crate::support::assert_near;
 
 /// The half behind the plane y = 0 and its mirror image
 fn doubled(half: &Solid) -> Solid {
@@ -116,4 +122,28 @@ fn one_of_two_mirrored_holes_of_one_drill_changes() {
         let made = assert_true("bracket", made, &bracket(radii));
         assert_eq!(made.face_count(), part.face_count() + 2);
     }
+}
+
+#[test]
+fn a_pushed_wall_keeps_its_counterbore_or_fails() {
+    let block = cube([60.0, 40.0, 20.0], [0.0; 3]);
+    let head = DrillHead::Counterbore {
+        radius: 4.0,
+        depth: 2.0,
+    };
+    let part = drilled(&block, v3(30.0, 20.0, 20.0), 2.0, None, head);
+    let wall = part.faces_at(&[v3(32.0, 20.0, 5.0)], FaceReach::Smooth);
+    let wall = wall.unwrap();
+    // the ring under the head is 0.1 mm wide, and with the last one 0.00001 mm
+    let made = part.push_faces(&wall, -1.9).unwrap();
+    let [hole] = &holes(&made)[..] else {
+        panic!("one hole");
+    };
+    assert!(hole.to_string().contains("counterbore 8 mm"), "{hole}");
+    for by in [-1.995, -1.99999, -2.0] {
+        let fault = part.push_faces(&wall, by).unwrap_err();
+        assert!(matches!(fault, EditError::TooLarge(_)), "{by}: {fault}");
+    }
+    let ring = PI * (3.9 * 3.9 - 2.0 * 2.0) * 18.0;
+    assert_near(made.volume(), part.volume() - ring, 3.0);
 }

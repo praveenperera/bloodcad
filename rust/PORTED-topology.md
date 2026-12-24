@@ -188,6 +188,8 @@ Models use these through `bloodcad`: `Solid::{features, find_feature, find_featu
 - **A drill may start farther in front of the part than 1 mm, also with a head.** Blood folds its tool there and refuses, or cuts with it
 - **A head deeper than its blind hole is refused.** Blood drills to the end of the head, deeper than asked
 - **A hole does not get as wide as its head.** Blood drops the head there
+- **No face gets narrower than 0.01 mm in an edit.** Nothing would find it anymore. A wall that was pushed to 0.00001 mm from its counterbore
+  gave a plain hole
 - **A head can move along a round wall to where the wall begins more than 1 mm below the mouth.** Blood refuses that
 - **A hole that runs past a pocket is not drilled again only as far as the pocket.** Half of such a hole can lie in the floor of the pocket.
   Where all of it moves into the pocket, Blood cuts the near part, closes the far part, and says nothing. Here that is refused with

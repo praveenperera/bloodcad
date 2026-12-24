@@ -28,7 +28,7 @@ pub enum EditError {
     Parted(V3),
     /// Every face would only slide in itself
     Unchanged,
-    /// A face near this place would vanish or run into another one
+    /// A face near this place would vanish, get narrower than 0.01 mm or turn over
     TooLarge(V3),
     /// What moves would run into another face at this place, or come out of the part there, as a
     /// blind hole does that gets deeper than its plate

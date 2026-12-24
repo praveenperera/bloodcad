@@ -12,6 +12,7 @@ use crate::plane::{Axis, Direction};
 use crate::plane_fit::PlaneFit;
 use crate::solid::Solid;
 use crate::surface::Surface;
+use crate::tolerance::Tolerance;
 use crate::topology::FaceId;
 use crate::trig::sin_cos_degrees;
 use crate::vector::{ORIGIN, V3};
@@ -122,6 +123,7 @@ impl Rims<'_, '_> {
         };
         let points = drag.points()?;
         let levels = drag.levels(&points)?;
+        drag.check_widths(&points)?;
         let Numbered { solid, surfaces } = drag.numbered(&points);
         solid
             .refaced(points, &levels, surfaces)
@@ -232,6 +234,52 @@ impl Drag<'_, '_, '_> {
             }
         };
         s.triangles().map(level).collect()
+    }
+
+    /// Refuses a face that gets narrower than the facets of a round one are exact
+    ///
+    /// Nothing would find it anymore, so a hole that is as wide as its counterbore but for that
+    /// would silently have none
+    fn check_widths(&self, points: &Table<PointId, V3>) -> Result<(), EditError> {
+        let s = self.solid();
+        let old = s.points();
+        for (f, face) in self.rims.t.faces().numbered() {
+            let went = |&&t: &&Triangle| {
+                let mut corners = t.sides().into_iter().map(|h| s.corners()[h]);
+                corners.any(|v| points[v] != old[v])
+            };
+            let Some(&first) = face.triangles().iter().find(went) else {
+                continue;
+            };
+            let least = Tolerance::STANDARD.chord;
+            if self.width(f, points) <= least && self.width(f, old) > least {
+                return Err(EditError::TooLarge(self.farthest(first, points)));
+            }
+        }
+        Ok(())
+    }
+
+    /// How wide a long or ring-shaped face is with its points at these places
+    fn width(&self, f: FaceId, points: &Table<PointId, V3>) -> f64 {
+        let s = self.solid();
+        let face_of = self.rims.t.face_of();
+        let (mut area, mut around) = (0.0, 0.0);
+        for t in self.rims.face(f).triangles() {
+            let [a, b, c] = t.sides().map(|h| points[s.corners()[h]]);
+            area += (b - a).cross(c - a).len() / 2.0;
+            for h in t.sides() {
+                if face_of[s.pair()[h].triangle()] != f {
+                    let [p, q] = [h, h.after()].map(|h| points[s.corners()[h]]);
+                    around += (q - p).len();
+                }
+            }
+        }
+        // a whole ball has no border
+        if around > 0.0 {
+            2.0 * area / around
+        } else {
+            f64::INFINITY
+        }
     }
 
     /// The corner of a triangle that moves the most
