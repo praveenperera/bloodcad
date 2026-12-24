@@ -81,7 +81,7 @@ impl SledCase {
     }
 
     /// How high a rib is that the feet come to and share at least so much with, across the way and
-    /// along it
+    /// along it. Neither of the two is thinner than that
     fn highest(&self, least: f64) -> f64 {
         let pairs = self.sled[1..]
             .iter()
@@ -90,15 +90,22 @@ impl SledCase {
             .filter(|(foot, rib)| {
                 let aside = foot.high.y.min(rib.high.y) - foot.low.y.max(rib.low.y);
                 let along = self.long - (rib.low.x - foot.high.x);
-                aside.min(along) > least
+                let thin = (foot.high.x - foot.low.x).min(rib.high.x - rib.low.x);
+                aside.min(along).min(thin) > least
             })
             .fold(0.0, |most, (_, rib)| f64::max(most, rib.high.z))
+    }
+
+    /// What the two share counts for sure from this width on. Parts that may be in each other pass
+    /// through whatever is thinner than that
+    fn sure(&self) -> f64 {
+        if self.lift == 0.0 { 1.02 * DEEP } else { SURE }
     }
 
     /// Whether a foot runs into the side of a rib, as it is modeled lower than the top of it
     fn holds(&self) -> bool {
         let deep = if self.lift == 0.0 { DEEP } else { 0.0 };
-        self.highest(SURE) >= self.lift + deep + SURE
+        self.highest(self.sure()) >= self.lift + deep + SURE
     }
 
     pub(in super::super) fn digest(&self) -> String {
@@ -124,15 +131,21 @@ impl SledCase {
         v.check(!self.holds(), || {
             format!("a rib is in its way, and {rest:?} was said")
         });
+        // a foot all inside of a rib that it may go through has no floor under it any more, and that
+        // is told as a climb
+        if self.lift == 0.0 && rest.climbs > MOST && self.highest(0.0) > DEEP {
+            return v;
+        }
         v.check((rest.sinks - self.lift).abs() < 1e-6, || {
             format!("it sinks by {} and not by {}", rest.sinks, self.lift)
         });
-        let (least, climb) = (self.highest(SURE), self.highest(0.0));
+        let (least, climb) = (self.highest(self.sure()), self.highest(0.0));
         v.check(rest.climbs <= climb + 1e-6, || {
             format!("it climbs by {} and not by {climb}", rest.climbs)
         });
-        // what is promised is twice the limit, and a little more for parts that touch
-        v.check(least <= 2.0 * MOST + 0.03 || rest.climbs > MOST, || {
+        // parts that may be in each other may go through a rib by as much instead of over it
+        let slack = if self.lift == 0.0 { DEEP } else { 1e-6 };
+        v.check(least <= MOST + slack || rest.climbs > MOST, || {
             format!("it climbs by {least}, and {} was said", rest.climbs)
         });
         v

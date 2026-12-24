@@ -1,9 +1,13 @@
 //! Parts that move, made of boxes, so that where they meet follows from their sides alone
 
 mod arms;
+mod gaps;
+mod hubs;
 mod knobs;
 mod rails;
 mod sleds;
+mod stacks;
+mod stills;
 mod swings;
 
 use bloodcad_kernel::{
@@ -15,9 +19,13 @@ use super::gears::hash_of;
 use crate::dice::Dice;
 
 pub(super) use arms::ArmCase;
+pub(super) use gaps::GapCase;
+pub(super) use hubs::HubCase;
 pub(super) use knobs::KnobCase;
 pub(super) use rails::RailCase;
 pub(super) use sleds::SledCase;
+pub(super) use stacks::StackCase;
+pub(super) use stills::StillCase;
 pub(super) use swings::SwingCase;
 
 /// What two boxes share across the way counts for sure from this width on, in mm. A part stops when

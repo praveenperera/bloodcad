@@ -10,7 +10,9 @@ mod trees;
 pub use joints::JointKind;
 
 use mated::MateRun;
-use motions::{ArmCase, KnobCase, RailCase, SledCase, SwingCase};
+use motions::{
+    ArmCase, GapCase, HubCase, KnobCase, RailCase, SledCase, StackCase, StillCase, SwingCase,
+};
 
 /// A family of mechanisms
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +55,14 @@ pub enum Mechanism {
     Sleds,
     /// A round knob with a key in a hole with thin posts around it
     Knobs,
+    /// Two boxes that stand still or move alike, in each other in every way
+    Stills,
+    /// A box that passes others with about the gap that is asked for
+    Gaps,
+    /// Loose parts that hold each other and slide over ribs and holes
+    Stacks,
+    /// A loose wheel on a turning pin with a flat
+    Hubs,
     /// Joints of random sizes
     Joints(JointKind),
     /// The proofs of such joints, as they are and with a bar or a cut of their own
@@ -82,7 +92,7 @@ impl MechanismVerdict {
 
 impl Mechanism {
     /// Every family
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 41] = [
         Self::Chains,
         Self::Loops,
         Self::Linkages,
@@ -102,6 +112,10 @@ impl Mechanism {
         Self::Swings,
         Self::Sleds,
         Self::Knobs,
+        Self::Stills,
+        Self::Gaps,
+        Self::Stacks,
+        Self::Hubs,
         Self::Joints(JointKind::Hinges),
         Self::Joints(JointKind::Flaps),
         Self::Joints(JointKind::Lids),
@@ -144,6 +158,10 @@ impl Mechanism {
             Self::Swings => "swings",
             Self::Sleds => "sleds",
             Self::Knobs => "knobs",
+            Self::Stills => "stills",
+            Self::Gaps => "gaps",
+            Self::Stacks => "stacks",
+            Self::Hubs => "hubs",
             Self::Joints(kind) => kind.name(),
             Self::Checked(kind) => kind.checked_name(),
         }
@@ -171,6 +189,10 @@ impl Mechanism {
             Self::Swings => SwingCase::new(seed).judge(),
             Self::Sleds => SledCase::new(seed).judge(),
             Self::Knobs => KnobCase::new(seed).judge(),
+            Self::Stills => StillCase::new(seed).judge(),
+            Self::Gaps => GapCase::new(seed).judge(),
+            Self::Stacks => StackCase::new(seed).judge(),
+            Self::Hubs => HubCase::new(seed).judge(),
             Self::Joints(kind) => joints::judge_joint(kind, seed),
             Self::Checked(kind) => joints::judge_checked(kind, seed),
         }
@@ -198,6 +220,10 @@ impl Mechanism {
             Self::Swings => SwingCase::new(seed).digest(),
             Self::Sleds => SledCase::new(seed).digest(),
             Self::Knobs => KnobCase::new(seed).digest(),
+            Self::Stills => StillCase::new(seed).digest(),
+            Self::Gaps => GapCase::new(seed).digest(),
+            Self::Stacks => StackCase::new(seed).digest(),
+            Self::Hubs => HubCase::new(seed).digest(),
             Self::Joints(kind) => joints::digest_joint(kind, seed),
             Self::Checked(kind) => joints::digest_checked(kind, seed),
         }

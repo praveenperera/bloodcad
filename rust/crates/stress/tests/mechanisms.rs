@@ -104,6 +104,20 @@ fn sleds_rest_on_the_highest_rib_under_them_and_run_into_no_other() {
     assert!(refused <= 114 && compared > 740, "{refused} {compared}");
 }
 
+/// Before the whole way was proven, 103 of 300 stills, 6 of 300 gaps, 19 of 300 stacks and 3 of 1,000
+/// hubs were told wrong
+#[test]
+fn an_answer_of_a_motion_promises_no_more_than_it_proved() {
+    let (refused, compared) = judged(Mechanism::Stills, 0..300);
+    assert!(refused == 0 && compared > 1_050, "{refused} {compared}");
+    let (refused, compared) = judged(Mechanism::Gaps, 0..300);
+    assert!(refused == 0 && compared > 440, "{refused} {compared}");
+    let (refused, compared) = judged(Mechanism::Stacks, 0..150);
+    assert!(refused <= 5 && compared > 1_300, "{refused} {compared}");
+    let (refused, compared) = judged(Mechanism::Hubs, 0..30);
+    assert!(refused <= 1 && compared > 80, "{refused} {compared}");
+}
+
 #[test]
 fn a_round_knob_goes_as_far_in_its_hole_as_the_judge_of_files_says() {
     let (refused, compared) = judged(Mechanism::Knobs, 2001..2013);
