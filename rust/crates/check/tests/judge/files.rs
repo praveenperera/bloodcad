@@ -5,8 +5,8 @@ use std::panic::catch_unwind;
 use std::time::{Duration, Instant};
 
 use bloodcad_check::{
-    Limits, NamedMesh, ReadError, StlError, ThreeMfError, Verdict, overlapping, read_bytes,
-    read_file,
+    Limits, Material, NamedMesh, ReadError, Settings, StlError, ThreeMfError, Verdict, overlapping,
+    read_bytes, read_file, read_parts, read_project,
 };
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
@@ -599,4 +599,198 @@ fn garbled_files_get_an_answer_and_never_a_panic() {
         assert!(*refused > 0 && *clean > 0, "kind {kind}: {seen:?}");
         assert!(kind == 0 || *faulty > 0, "kind {kind}: {seen:?}");
     }
+}
+
+#[test]
+fn a_project_tells_all_that_a_slicer_reads() {
+    let cube = block([10.0; 3], [0.0; 3]);
+    let mesh = mesh_xml(&cube);
+    // the first triangle has 50 mm2 and a filament of its own, in both ways to say so
+    let painted = mesh.replacen(
+        "v3=\"2\"/>",
+        "v3=\"2\" pid=\"9\" p1=\"1\" paint_color=\"8\"/>",
+        1,
+    );
+    assert_ne!(mesh, painted);
+    let text = format!(
+        "<model unit=\"millimeter\"><metadata name=\"Application\">A &amp; B&#33;</metadata><metadata name=\"empty\"/>
+         <resources><basematerials id=\"9\"><base name=\"black\" displaycolor=\"#000000\"/><base name=\"red\" displaycolor=\"#FF0000\"/></basematerials>
+         <object id=\"1\" name=\"base\" pid=\"9\" pindex=\"0\">{painted}</object><object id=\"2\" name=\"post\" type=\"support\">{mesh}</object>
+         <object id=\"3\" name=\"sign\"><components><component objectid=\"1\"/><component objectid=\"2\"/></components></object></resources>
+         <build><item objectid=\"3\" transform=\"1 0 0 0 1 0 0 0 1 5 0 0\"/><item objectid=\"3\" transform=\"1 0 0 0 1 0 0 0 1 50 0 0\"/></build></model>"
+    );
+    let settings = "<config><object id=\"3\"><metadata key=\"name\" value=\"the sign\"/><metadata key=\"enable_support\" value=\"1\"/>
+         <part id=\"1\" subtype=\"normal_part\"><metadata key=\"extruder\" value=\"2\"/></part></object>
+         <plate><metadata key=\"plater_id\" value=\"1\"/><model_instance><metadata key=\"object_id\" value=\"3\"/><metadata key=\"instance_id\" value=\"1\"/></model_instance></plate>
+         <plate><metadata key=\"plater_id\" value=\"2\"/><model_instance><metadata key=\"object_id\" value=\"3\"/><metadata key=\"instance_id\" value=\"0\"/></model_instance></plate></config>";
+    let read = |text: &str| {
+        let folder = tempfile::tempdir().expect("there is room for a folder");
+        let path = folder.path().join("a.3mf");
+        let files = [
+            ("3D/3dmodel.model", text),
+            ("Metadata/model_settings.config", settings),
+        ];
+        std::fs::write(&path, packed(&files)).expect("the folder can be written");
+        read_project(&path, &Limits::USUAL)
+    };
+    let project = read(&text).expect("the file is sound");
+    let map = |all: &[(&str, &str)]| -> Settings {
+        all.iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect()
+    };
+    let material = |name: &str, color: &str| Material {
+        name: name.to_owned(),
+        color: color.to_owned(),
+    };
+    assert_eq!(
+        project.metadata,
+        map(&[("Application", "A & B!"), ("empty", "")])
+    );
+    assert_eq!(project.items.len(), 2);
+    let sign = &project.items[0];
+    assert_eq!(
+        (sign.name.as_str(), &sign.settings),
+        (
+            "the sign",
+            &map(&[("name", "the sign"), ("enable_support", "1")])
+        )
+    );
+    let [base, post] = sign.bodies.as_slice() else {
+        panic!("the sign has {} bodies", sign.bodies.len())
+    };
+    assert_eq!(
+        (base.name.as_str(), base.kind.as_str(), &base.settings),
+        ("base", "normal_part", &map(&[("extruder", "2")]))
+    );
+    assert_eq!(
+        (post.name.as_str(), post.kind.as_str()),
+        ("post", "support")
+    );
+    assert_eq!(
+        (&base.material, &post.material),
+        (&Some(material("black", "#000000")), &None)
+    );
+    assert_eq!(
+        base.painted
+            .iter()
+            .map(|(k, v)| (k.as_str(), *v))
+            .collect::<Vec<_>>(),
+        [("8", 50.0)]
+    );
+    assert_eq!(
+        base.colored
+            .iter()
+            .map(|(k, v)| (k.clone(), *v))
+            .collect::<Vec<_>>(),
+        [(material("red", "#FF0000"), 50.0)]
+    );
+    assert_eq!(
+        (
+            base.mesh.bounds().low.x,
+            project.items[1].bodies[0].mesh.bounds().low.x
+        ),
+        (5.0, 50.0)
+    );
+    // the first plate has the second of the two places
+    assert_eq!(
+        project
+            .plates
+            .iter()
+            .map(|p| p.items.clone())
+            .collect::<Vec<_>>(),
+        [[1], [0]]
+    );
+    assert_eq!(project.plates[1].settings, map(&[("plater_id", "2")]));
+
+    // a plate that names a part which is not there says so
+    let lost = read(&text.replace(
+        "<item objectid=\"3\" transform=\"1 0 0 0 1 0 0 0 1 50 0 0\"/>",
+        "",
+    ))
+    .expect("it is sound");
+    assert_eq!(
+        lost.plates
+            .iter()
+            .map(|p| (p.items.clone(), p.missing))
+            .collect::<Vec<_>>(),
+        [(vec![], 1), (vec![0], 0)]
+    );
+
+    // a material that no list has is no material
+    let error =
+        read(&text.replace("p1=\"1\"", "p1=\"2\"")).expect_err("the list has two materials");
+    assert!(
+        matches!(
+            error,
+            ReadError::ThreeMf(ThreeMfError::NoMaterial { list: 9, place: 2 })
+        ),
+        "{error:?}"
+    );
+}
+
+/// Whatever a project file holds, it is read or refused, without a panic
+#[test]
+fn garbled_projects_do_no_harm() {
+    let mesh = mesh_xml(&block([10.0; 3], [0.0; 3]));
+    let text = format!(
+        "<model><resources><basematerials id=\"9\"><base name=\"b\" displaycolor=\"#000000\"/></basematerials><object id=\"1\" pid=\"9\" pindex=\"0\">{mesh}</object><object id=\"3\"><components><component objectid=\"1\"/></components></object></resources><build><item objectid=\"3\"/></build></model>"
+    );
+    let settings = "<config><object id=\"3\"><metadata key=\"name\" value=\"s\"/><part id=\"1\" subtype=\"normal_part\"/></object><plate><model_instance><metadata key=\"object_id\" value=\"3\"/><metadata key=\"instance_id\" value=\"0\"/></model_instance></plate></config>";
+    let folder = tempfile::tempdir().expect("there is room for a folder");
+    let path = folder.path().join("a.3mf");
+    let mut dice = Dice(77);
+    let (mut good, mut refused) = (0, 0);
+    for round in 0..rounds() {
+        let [mut model, mut marks] = [text.clone().into_bytes(), settings.as_bytes().to_vec()];
+        let target = if round % 2 == 0 {
+            &mut model
+        } else {
+            &mut marks
+        };
+        for _ in 0..1 + dice.roll(3) {
+            let at = dice.roll(target.len());
+            match dice.roll(3) {
+                0 => target[at] = b" <>/=\"0123456789az"[dice.roll(18)],
+                1 => drop(target.remove(at)),
+                _ => target.truncate(target.len() - dice.roll(20).min(target.len() - 1)),
+            }
+        }
+        let [model, marks] =
+            [model, marks].map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+        let files = [
+            ("3D/3dmodel.model", model.as_str()),
+            ("Metadata/model_settings.config", marks.as_str()),
+        ];
+        std::fs::write(&path, packed(&files)).expect("the folder can be written");
+        match read_project(&path, &Limits::USUAL) {
+            Ok(_) => good += 1,
+            Err(_) => refused += 1,
+        }
+    }
+    assert!(
+        good > 100 && refused > 100,
+        "{good} read, {refused} refused"
+    );
+}
+
+#[test]
+fn parts_come_with_their_names_from_a_folder_and_from_a_file() {
+    let folder = tempfile::tempdir().expect("there is room for a folder");
+    let at = |name: &str| folder.path().join(name);
+    std::fs::write(at("foot.stl"), file(&block([1.0, 2.0, 3.0], [0.0; 3])))
+        .expect("it can be written");
+    std::fs::write(at("cap.stl"), file(&block([4.0; 3], [0.0; 3]))).expect("it can be written");
+    let told = |path: &std::path::Path| -> Vec<(String, usize, f64)> {
+        let parts = read_parts(path, &Limits::USUAL).expect("the files are sound");
+        parts
+            .into_iter()
+            .map(|p| (p.name, p.bodies.len(), p.bodies[0].1.bounds().high.z))
+            .collect()
+    };
+    assert_eq!(
+        told(folder.path()),
+        [("cap".to_owned(), 1, 4.0), ("foot".to_owned(), 1, 3.0)]
+    );
+    assert_eq!(told(&at("foot.stl")), [("foot".to_owned(), 1, 3.0)]);
 }

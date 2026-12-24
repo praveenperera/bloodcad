@@ -6,6 +6,7 @@ use std::path::{Component, Path};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
+use super::listed::Listed;
 use super::{Limits, ReadError, StlError, binary_corners, bytes};
 use crate::place::Place;
 use crate::point::Point;
@@ -207,14 +208,6 @@ pub(crate) fn digest(data: &[u8]) -> String {
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
-}
-
-/// A listed part at its place in the finished object
-pub(crate) struct Listed {
-    pub name: String,
-    pub bodies: Vec<(String, Vec<[Point; 3]>)>,
-    /// Which way is up when it prints
-    pub up: Point,
 }
 
 impl Listed {
