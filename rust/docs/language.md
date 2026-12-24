@@ -122,7 +122,7 @@ meant as the diameter. `bloodcad calls circle` shows the names. The three parts 
 
 A call that can fail gives a `Result`. `?` takes the value out, or ends the function with the `Fault`. Leaving a `Result` unused is an error,
 also when it has a name that nothing reads or lies in a list or record. The same holds for a parameter
-that takes a `Result` and never looks at it. A name that begins with `_` says that a failure does not matter.
+that takes a `Result` and never looks at it, and for a field that no place of the model reads while it reads others beside it. A name that begins with `_` says that a failure does not matter.
 A function that returns `Result<T>` may end in a `T` or in a `Result<T>`. `ensure(wall < width / 4, "the walls leave no room")?` refuses sizes
 that do not go together, and `return Err(fault("why"))` ends a function anywhere. A value that may be missing, an
 `Option`, becomes one that can fail with `value.ok_or("why it has to be there")?`, or another value with `value.or(other)`. To go on after a

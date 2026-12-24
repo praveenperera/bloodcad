@@ -423,6 +423,7 @@ impl Checker<'_> {
         let known: Vec<String> = match &value.ty {
             Type::Struct(record) => {
                 if let Some(at) = at(&record.fields) {
+                    self.looks_into(&value.ty, 0, [at]);
                     let place = Place::of_field(record.fields.iter().map(|(_, ty)| ty), at);
                     let whole = value.code::<RecordValue>();
                     return Ok(Typed {

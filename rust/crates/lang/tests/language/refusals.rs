@@ -823,6 +823,65 @@ fn a_failure_with_a_name_that_nothing_reads_is_refused() {
         assert!(help.contains(hint), "{lines}: {help}");
     }
 
+    // a value that is looked into, but not where it holds the failure
+    let hollow = "box(width: 0mm, depth: 1mm, height: 1mm, center: ORIGIN)";
+    for (lines, at, hint) in [
+        (
+            format!(
+                "struct H {{ a: Length, b: Result<Solid> }}\nlet h = H(a: 1mm, b: {hollow})\nlet _w = h.a"
+            ),
+            "b",
+            "write `b: Solid` here and `?` behind the step that makes it, or name it `_b`",
+        ),
+        (
+            format!(
+                "struct H {{ a: Length, b: Result<Solid> }}\nlet _all = for h in [H(a: 1mm, b: {hollow})] {{ h.a }}"
+            ),
+            "b",
+            "`_b`",
+        ),
+        (
+            format!(
+                "struct H {{ a: Length, many: List<Result<Solid>> }}\nfn w(h: H) -> Length {{ h.a }}\nlet _w = w(H(a: 1mm, many: [{hollow}]))"
+            ),
+            "many",
+            "take the value without the failure",
+        ),
+        (
+            format!(
+                "enum E {{ Plain, Held(made: Result<Solid>) }}\nlet e: E = .Held(made: {hollow})\nlet _w = match e {{ .Plain => 1, _ => 2 }}"
+            ),
+            "made",
+            "`_made`",
+        ),
+        (
+            format!(
+                "enum E {{ Plain, Held(made: Result<Solid>) }}\nlet e: E = .Held(made: {hollow})\nlet _w = match e {{ .Plain => 1, .Held => 2 }}"
+            ),
+            "made",
+            "`_made`",
+        ),
+    ] {
+        let found = told_by(&lines);
+        assert_eq!(found.len(), 1, "{lines}: {found:?}");
+        let (code, place, help) = &found[0];
+        assert_eq!((code.as_str(), place.as_str()), ("unread_failure", at));
+        assert!(help.contains(hint), "{lines}: {help}");
+    }
+    for meant in [
+        format!(
+            "struct H {{ a: Length, b: Result<Solid> }}\nfn w(h: H) -> Result<Volume> {{ Ok(h.b?.volume()) }}\nlet h = H(a: 1mm, b: {hollow})\nlet _w = h.a\nlet _v = w(h)"
+        ),
+        format!(
+            "struct H {{ a: Length, _b: Result<Solid> }}\nlet h = H(a: 1mm, _b: {hollow})\nlet _w = h.a"
+        ),
+        format!(
+            "enum E {{ Plain, Held(made: Result<Solid>) }}\nlet e: E = .Held(made: {hollow})\nlet _w = match e {{ .Plain => 1, .Held(_) => 2 }}"
+        ),
+    ] {
+        assert_eq!(told_by(&meant), [], "{meant}");
+    }
+
     let printed = told_by("fn w() -> Length { dbg([circle(radius: 0mm)])\n5mm }");
     assert_eq!(printed[0].0, "ignored_failure", "{printed:?}");
     // what reads the name has a problem of its own, which is the one to tell
