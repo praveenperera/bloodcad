@@ -137,6 +137,16 @@ impl VolumeProps {
         self.inertia.around(d) + self.volume * arm * arm
     }
 
+    /// The same with each bit of volume counted this often, such as by a density
+    #[must_use]
+    pub fn times(self, weight: f64) -> Self {
+        Self {
+            volume: self.volume * weight,
+            inertia: Moments::from(self.inertia).weighted(weight).into(),
+            ..self
+        }
+    }
+
     /// Volume, center and inertia of several parts as one body. Volume that two parts share counts
     /// twice
     pub fn together(parts: &[Self]) -> Result<Self, InspectError> {

@@ -32,6 +32,7 @@ mod filament;
 mod finder;
 mod font;
 mod joint;
+mod measure;
 mod name;
 mod part;
 mod path;
@@ -61,6 +62,7 @@ pub use filament::{Color, Filament};
 pub use finder::{CornerFinder, EdgeFinder, FaceFinder, Order, corners, edges, faces};
 pub use font::Font;
 pub use joint::{Dovetails, Joint, Pins, Seam};
+pub use measure::{Balance, MainBox, Unrolled};
 pub use name::Name;
 pub use part::{Body, Brim, Part, Supports};
 pub use path::Path;
@@ -87,3 +89,7 @@ pub fn degrees(count: f64) -> Angle {
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/faces.md")]
 struct FacesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/measuring.md")]
+struct MeasuringGuide;
