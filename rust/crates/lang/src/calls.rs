@@ -3,7 +3,7 @@
 use crate::check::CORE;
 use bloodcad::FaultCode;
 
-use crate::host::{Function, Value as _, WhichFault};
+use crate::host::{Function, Given as _, WhichFault};
 use crate::sdk;
 use crate::types::Type;
 
@@ -63,6 +63,11 @@ pub fn calls(search: Option<&str>) -> Vec<CallInfo> {
                         .into(),
                 }),
             );
+        let parts = registry.open_parts().filter(|(own, ..)| **own == ty);
+        let parts = parts.map(|(_, _, signature, doc)| CallInfo {
+            signature,
+            doc: doc.into(),
+        });
         let on = registry.functions().iter().filter(|own| works(own));
         let core = CORE.iter().filter(|own| own.takes(&ty));
         let core = core.map(|own| CallInfo {
@@ -73,6 +78,7 @@ pub fn calls(search: Option<&str>) -> Vec<CallInfo> {
             .map(|own| of(own, own.signature()))
             .chain(cases)
             .chain(faults)
+            .chain(parts)
             .chain(on.map(|own| of(own, own.signature())))
             .chain(core)
             .collect();
@@ -112,6 +118,13 @@ fn everything() -> Vec<(String, CallInfo)> {
         };
         (case.name.to_string(), call)
     });
+    let parts = registry.open_parts().map(|(_, name, signature, doc)| {
+        let call = CallInfo {
+            signature,
+            doc: doc.into(),
+        };
+        (name.to_string(), call)
+    });
     let constants = registry.constants().map(|(name, doc, ty)| {
         let call = CallInfo {
             signature: format!("{name}: {ty}"),
@@ -132,6 +145,7 @@ fn everything() -> Vec<(String, CallInfo)> {
     };
     functions
         .chain(cases)
+        .chain(parts)
         .chain(constants)
         .chain(core)
         .chain([("dbg".to_string(), print)])
