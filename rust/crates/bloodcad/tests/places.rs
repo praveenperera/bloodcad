@@ -12,6 +12,23 @@ fn toward(x: f64, y: f64, z: f64) -> Direction {
     Direction::toward(at(x, y, z)).unwrap()
 }
 
+#[test]
+fn a_direction_reads_back_and_has_an_angle_to_others() {
+    let way = toward(3.0, 0.0, -4.0);
+    for (part, wanted) in [(way.x(), 0.6), (way.y(), 0.0), (way.z(), -0.8)] {
+        assert!((part - wanted).abs() < 1e-15, "{part}");
+    }
+    assert_eq!(way.to_string(), "(0.6, 0, -0.8)");
+    assert_eq!((-Direction::Z).to_string(), "(0, 0, -1)");
+    let angle = |a: Direction, b| a.angle_to(b).in_degrees();
+    assert!((angle(Direction::Z, way) - 143.130_102_354_156).abs() < 1e-12);
+    assert_eq!(angle(way, way), 0.0);
+    assert_eq!(angle(Direction::X, -Direction::X), 180.0);
+    // the cosine of so small an angle is 1, which would hide it
+    let near = toward(1.0, 1e-9, 0.0);
+    assert!((angle(Direction::X, near) / 1e-9f64.to_degrees() - 1.0).abs() < 1e-12);
+}
+
 /// The box around a sheet of 1 mm that is 3 mm wide and 5 mm high, right of and above the origin of
 /// the drawing
 fn sheet_on(plane: Plane) -> [Point3; 2] {

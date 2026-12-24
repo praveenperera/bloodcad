@@ -1,5 +1,6 @@
 //! Directions, axes, planes and moves
 
+use std::fmt;
 use std::ops::Neg;
 
 use bloodcad_kernel::{self as kernel, Affine, Affine2, V3, v2};
@@ -7,6 +8,7 @@ use bloodcad_units::Angle;
 
 use crate::fault::{InStep, Result};
 use crate::point::Point3;
+use crate::text::tidy;
 
 /// A direction in space
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -25,6 +27,33 @@ impl Direction {
         kernel::Direction::new(point.into().into())
             .step("direction")
             .map(Self)
+    }
+
+    /// How much of it goes to the right, from -1 to 1. The squares of the three shares add up to 1
+    pub fn x(self) -> f64 {
+        self.0.vector().x
+    }
+
+    /// How much of it goes to the back
+    pub fn y(self) -> f64 {
+        self.0.vector().y
+    }
+
+    /// How much of it goes up
+    pub fn z(self) -> f64 {
+        self.0.vector().z
+    }
+
+    /// The angle to another direction, from 0 to 180 degrees
+    pub fn angle_to(self, other: Self) -> Angle {
+        Angle::degrees(self.0.angle_to(other.0))
+    }
+}
+
+impl fmt::Display for Direction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let [x, y, z] = [self.x(), self.y(), self.z()].map(tidy);
+        write!(f, "({x}, {y}, {z})")
     }
 }
 
