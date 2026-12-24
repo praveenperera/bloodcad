@@ -99,7 +99,7 @@ motion](PORTED-mechanisms.md), [pictures](PORTED-pictures.md), and [options of p
 | `sweep_proof` | `sound.rs` | Ported. `Solid.is_sound` left out: whoever makes a solid proves it, and the proof says where it fails |
 | `sweep_rings` | `sweep/rings.rs`, `sweep/rings/meeting.rs` | Ported |
 | `tangle` | `tangle.rs`, `facet.rs` | Ported. `crossing_sides` not yet |
-| `text`, `text_fill`, `text_heights` | `text.rs`, `text/*` | Ported. Text around a cone or along a path not yet |
+| `text`, `text_fill`, `text_heights` | `text.rs`, `text/*` | Ported. A text follows a line or a circle (`bend`), as in Blood |
 | `tolerance` | `tolerance.rs` | Ported |
 | `tree` | `tree.rs` | Changed: the row of boxes parts where its curve goes on to the next large cell, and not always in the middle. Boxes that lie apart come into different nodes, and a search finds the same |
 | `widest_ball` | `ball.rs` | Ported |
