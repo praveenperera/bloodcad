@@ -17,7 +17,7 @@ fn values_and_codes(lines: &str) -> (Vec<String>, Vec<String>) {
     let lines = outcome
         .log
         .iter()
-        .filter_map(|(_, line)| line.split_once(" = "));
+        .filter_map(|(_, line)| line.rsplit_once(" = "));
     (lines.map(|(_, value)| value.to_string()).collect(), codes)
 }
 
@@ -121,4 +121,70 @@ fn a_step_of_the_sdk_gives_no_infinite_number() {
     // the largest mass still prints as something that reads back
     let (values, codes) = values_and_codes("dbg(1e306t)");
     assert_eq!((values, codes), (vec!["1e306 t".to_string()], vec![]));
+}
+
+#[test]
+fn going_through_a_long_value_again_and_again_uses_the_steps_up() {
+    let text = "let a0 = \"aaaaaaaaaa\"\nlet a1 = \"{a0}{a0}{a0}{a0}{a0}{a0}{a0}{a0}{a0}{a0}\"\n\
+        let a2 = \"{a1}{a1}{a1}{a1}{a1}{a1}{a1}{a1}{a1}{a1}\"\nlet a3 = \"{a2}{a2}{a2}{a2}{a2}{a2}{a2}{a2}{a2}{a2}\"\n\
+        let a4 = \"{a3}{a3}{a3}{a3}{a3}{a3}{a3}{a3}{a3}{a3}\"\nlet other = \"{a4}b\"\nlet same = \"{a4}c\"\n";
+    let list = "let xs = for i in 0..200000 { i }\nlet lengths = for i in 0..200000 { 1mm }\n";
+    let many = |step: &str| format!("dbg(for _i in 0..500000 with n = 0 {{ n + {step} }})");
+    for lines in [
+        format!("{text}{}", many("if other == same { 1 } else { 2 }")),
+        format!(
+            "{text}{}",
+            many("(match other { \"b\" => 1, _ => 2 } + if other != same { 1 } else { 2 })")
+        ),
+        format!("{text}{}", many("a4.upper().len()")),
+        format!("{list}{}", many("xs.sum()")),
+        format!("{list}{}", many("(lengths.sum() / 1mm).floor()")),
+    ] {
+        let start = Instant::now();
+        let (values, codes) = values_and_codes(&lines);
+        let limits = [["too_many_steps"], ["text_too_long"]];
+        assert!(
+            values.is_empty() && limits.iter().any(|own| *own == codes[..]),
+            "{codes:?}"
+        );
+        assert!(start.elapsed() < Duration::from_secs(10), "{lines}");
+    }
+    // how long it is takes no walk
+    let lines = format!("{text}{list}{}", many("(a4.len() + xs.len())"));
+    assert_eq!(
+        values_and_codes(&lines),
+        (vec!["150000000000".to_string()], vec![])
+    );
+}
+
+#[test]
+fn a_match_too_large_to_look_through_is_refused_and_never_run() {
+    let names: Vec<char> = ('a'..='m').collect();
+    let list = |form: &str| {
+        let all: Vec<String> = names
+            .iter()
+            .map(|name| form.replace('$', &name.to_string()))
+            .collect();
+        all.join(", ")
+    };
+    let arms: String = names
+        .iter()
+        .map(|name| format!("        .Pair({name}: .T, ..) => \"{name}\"\n"))
+        .collect();
+    let items = format!(
+        "enum Bit {{ T, F }}\nenum Two {{ Pair({}, msg: Text), Other(x: Length) }}\n\n\
+         fn bad(v: Two) -> Text {{\n    match v {{\n{arms}        .Pair({}, msg: s) => s\n    }}\n}}\n\n\
+         fn example() -> Result<()> {{ dbg(bad(.Other(x: 5mm))) }}\n",
+        list("$: Bit"),
+        list("$: .F"),
+    );
+    let model = around("").replace("fn example() -> Result<()> {\n\n}\n", &items);
+    let source = Source::new("example.bcad", model);
+    let outcome = run_with(&source, &[]);
+    let codes: Vec<&str> = errors(&outcome).iter().map(|own| own.code_text()).collect();
+    assert!(
+        matches!(codes[..], ["too_deep"] | ["missing_arm"]),
+        "{codes:?}"
+    );
+    assert!(outcome.log.is_empty());
 }

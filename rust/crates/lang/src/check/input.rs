@@ -319,7 +319,7 @@ impl Checker<'_> {
             self.no_range(syntax)?;
             let path = self.constant_of(&syntax.default, &Type::Text)?;
             let path: Text = self.computed(path, syntax.default.span)?;
-            return Ok((path.to_string(), InputKind::File(read)));
+            return Ok((path.letters().to_string(), InputKind::File(read)));
         }
         let kind = match ty {
             Type::Truth => {
@@ -375,6 +375,7 @@ impl Checker<'_> {
         let default = match ty {
             Type::Text => self
                 .computed::<Text>(code, syntax.default.span)?
+                .letters()
                 .to_string(),
             Type::Quantity(dimension) => {
                 let value: Real = self.computed(code, syntax.default.span)?;

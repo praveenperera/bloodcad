@@ -332,3 +332,76 @@ fn a_name_that_could_never_be_used_is_refused_where_it_is_declared() {
         );
     }
 }
+
+#[test]
+fn two_values_of_one_type_need_their_names() {
+    let items = "fn area_of(w: Length, h: Length) -> Area { w * h }\n\nfn labelled(w: Length, h: Length, text: Text) -> Text { \"{w}{h}{text}\" }\n\n\
+        struct Pair { w: Length, h: Length }\n\nenum Shape { Rect(w: Length, h: Length), Dot }\n\nfn joined(base: Solid, tool: Solid, by: Length) -> Length { by }\n\n";
+    let told = |line: &str| {
+        let source = Source::new("example.bcad", format!("{items}{}", model(line)));
+        let problems = check_only(&source).problems;
+        let errors = problems
+            .into_iter()
+            .filter(|own| own.severity == Severity::Error);
+        errors
+            .map(|own| (own.code, own.hint.unwrap_or_default()))
+            .collect::<Vec<_>>()
+    };
+    for (line, hint) in [
+        ("dbg(area_of(3mm, 4mm))", "write `w: 3mm, h: 4mm`"),
+        ("dbg(labelled(3mm, 4mm, \"x\"))", "write `w: 3mm, h: 4mm`"),
+        ("dbg(Pair(3mm, 4mm))", "write `w: 3mm, h: 4mm`"),
+        ("let _s: Shape = .Rect(3mm, 4mm)", "write `w: 3mm, h: 4mm`"),
+        ("dbg(joined(a, b, 1mm))", "write `base: a, tool: b`"),
+    ] {
+        assert_eq!(
+            told(line),
+            [(Code::UnnamedArgument, hint.to_string())],
+            "{line}"
+        );
+    }
+    for line in [
+        "dbg(area_of(3mm, h: 4mm))",
+        "dbg((3mm).area_of(4mm))",
+        "let h = 4mm\n    dbg(area_of(3mm, h))",
+        "dbg(a.joined(b, 1mm))",
+    ] {
+        assert_eq!(told(line), [], "{line}");
+    }
+}
+
+#[test]
+fn a_printed_failure_is_still_one_that_nobody_looked_at() {
+    let [(Code::IgnoredFailure, hint)] = &errors("dbg(circle(radius: 1mm))")[..] else {
+        panic!("the result is ignored");
+    };
+    assert!(hint.contains("`dbg(step()?)`"), "{hint}");
+    for line in [
+        "dbg(circle(radius: 1mm)?)",
+        "match dbg(circle(radius: 1mm)) { .Ok(_) => dbg(1), .Err(_) => dbg(2) }",
+        "let _loop = dbg(circle(radius: 1mm))?",
+    ] {
+        assert_eq!(errors(line), [], "{line}");
+    }
+}
+
+#[test]
+fn a_name_twice_points_at_the_first_one() {
+    for (item, first, second) in [
+        ("fn f(x: Int, x: Int) -> Int { x }", 5, 13),
+        ("struct S { x: Int, x: Int }", 11, 19),
+        ("enum E { Big, Big }", 9, 14),
+    ] {
+        let source = Source::new("example.bcad", format!("{item}\n\n{}", model("")));
+        let problems = check_only(&source).problems;
+        let twice = problems
+            .iter()
+            .find(|own| own.code == Code::DuplicateName)
+            .expect("it is told");
+        assert_eq!(
+            (twice.span.start, twice.notes[0].span.start),
+            (second, first),
+            "{item}"
+        );
+    }
+}

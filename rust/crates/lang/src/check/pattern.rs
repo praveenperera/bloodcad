@@ -7,6 +7,7 @@ use super::expr::{Branch, Want, same_kind};
 use super::{Checked, Checker, Steps, Told, Typed, article};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::kinds::{AnyCode, Code, Kind, KindId, Record as RecordValue, Text, Variant, each};
+use crate::machine::Machine;
 use crate::nearest::nearest;
 use crate::place::Place;
 use crate::source::Span;
@@ -311,12 +312,14 @@ impl Checker<'_> {
                     return None;
                 }
                 let letters: Rc<str> = letters.as_str().into();
-                let own = Rc::clone(&letters);
-                look.tests.extend(
-                    place
-                        .and_then(Text::known)
-                        .map(|place| place.map(move |value| *value == *own)),
-                );
+                let own = Text::of_source(&letters);
+                let pattern_span = pattern.span;
+                let place = place.and_then(Text::known);
+                look.tests.extend(place.map(|place| {
+                    Code::new(move |machine: &mut Machine| {
+                        place.run(machine)?.is_same(&own, machine, pattern_span)
+                    })
+                }));
                 Some(Pat::Text(letters))
             }
             PatternKind::Either(all) => {
@@ -509,7 +512,16 @@ impl Checker<'_> {
         Some(taken)
     }
 
-    /// Finds cases without an arm, and arms that are never reached
+    fn too_many_cases(&mut self, span: Span) {
+        let message = "this `match` has too many cases to look through";
+        self.tell(
+            Diagnostic::new(ErrorCode::TooDeep, span, message)
+                .hint("look at one part after the other, or add an arm `_ => ..` for the rest"),
+        );
+    }
+
+    /// Finds cases without an arm, and arms that are never reached. Every way out without a problem has looked at all cases, as the
+    /// last arm runs without a test
     fn complete(&mut self, ty: &Type, patterns: &[Pat], arms: &[Arm], value: Span, span: Span) {
         let mut looks = 0;
         let mut rows: Vec<Vec<&Pat>> = Vec::new();
@@ -525,17 +537,7 @@ impl Checker<'_> {
                     );
                     self.tell(problem.hint("leave it out, or move it up"));
                 }
-                Search::TooLong => {
-                    self.tell(
-                        Diagnostic::new(
-                            ErrorCode::TooDeep,
-                            span,
-                            "this `match` has too many cases to look through",
-                        )
-                        .hint("look at one part after the other"),
-                    );
-                    return;
-                }
+                Search::TooLong => return self.too_many_cases(span),
             }
         }
         let any = Pat::Any;
@@ -552,11 +554,12 @@ impl Checker<'_> {
                         break;
                     }
                 },
-                _ => break,
+                // one missing case is enough to tell
+                Search::TooLong if witnesses.is_empty() => return self.too_many_cases(span),
+                Search::TooLong => break,
+                Search::Nothing if witnesses.is_empty() => return,
+                Search::Nothing => break,
             }
-        }
-        if witnesses.is_empty() {
-            return;
         }
         let shown: Vec<String> = witnesses.iter().map(|own| print(own, ty)).collect();
         let what = if shown.len() == 1 {

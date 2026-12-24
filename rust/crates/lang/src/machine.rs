@@ -41,7 +41,7 @@ impl fmt::Display for Cause {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Step(fault) => write!(f, "{}: {}", fault.subject, fault.reason),
-            Self::Own(reason) => f.write_str(reason),
+            Self::Own(reason) => f.write_str(reason.letters()),
         }
     }
 }
@@ -157,7 +157,18 @@ impl Machine {
 
     /// Pays for a call or a round of a loop
     pub fn step(&mut self, span: Span) -> Flow<()> {
-        let Some(left) = self.left.steps.checked_sub(1) else {
+        self.steps(1, span)
+    }
+
+    /// Pays for going through so many letters or elements
+    fn walk(&mut self, count: usize, span: Span) -> Flow<()> {
+        // the work of one step goes through about that many
+        self.steps(count as u64 / 64, span)
+    }
+
+    fn steps(&mut self, count: u64, span: Span) -> Flow<()> {
+        let before = self.left.steps;
+        let Some(left) = before.checked_sub(count) else {
             let message = format!("the model takes more than {} steps", self.limits.steps);
             return halt(
                 Diagnostic::new(ErrorCode::TooManySteps, span, message)
@@ -166,7 +177,7 @@ impl Machine {
         };
         self.left.steps = left;
         // reading the clock costs more than a step
-        if left % 1024 == 0 && Instant::now() > self.end {
+        if before / 1024 != left / 1024 && Instant::now() > self.end {
             let message = format!("the model takes more than {} s", self.limits.time.as_secs());
             return halt(
                 Diagnostic::new(ErrorCode::TooManySteps, span, message)

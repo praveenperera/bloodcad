@@ -107,9 +107,9 @@ core! {
     Quantity Does::Cubed, "cubed" "cubed(x: Q) -> Q^3" "times itself twice";
     Quantity Does::Hypot, "hypot" "hypot(a: Q, b: Q) -> Q" "the diagonal of a rectangle";
     Quantity Does::Atan2, "atan2" "atan2(y: Q, x: Q) -> Angle" "the angle from the x axis to the point (x, y)";
-    Quantity Does::Floor, "floor" "floor(x: Number) -> Int" "the next whole number below. Of a quantity, divide it by a unit first";
-    Quantity Does::Ceil, "ceil" "ceil(x: Number) -> Int" "the next whole number above";
-    Quantity Does::Round, "round" "round(x: Number) -> Int" "the nearest whole number";
+    Number Does::Floor, "floor" "floor(x: Number) -> Int" "the next whole number below. Of a quantity, divide it by a unit first";
+    Number Does::Ceil, "ceil" "ceil(x: Number) -> Int" "the next whole number above";
+    Number Does::Round, "round" "round(x: Number) -> Int" "the nearest whole number";
     Number Does::Pow, "pow" "pow(x: Number, exponent: Number) -> Number" "a power";
     Number Does::Exp, "exp" "exp(x: Number) -> Number" "a power of e";
     Number Does::Ln, "ln" "ln(x: Number) -> Number" "the natural logarithm";
@@ -575,14 +575,14 @@ impl Checker<'_> {
                 ty: Type::Whole,
                 code: own
                     .code::<Text>()
-                    .map(|code| Kind::any(code.map(|text: Text| text.chars().count() as i64))),
+                    .map(|code| Kind::any(code.map(|text: Text| text.count() as i64))),
             },
             Does::Chars => {
                 let code = own.code::<Text>().map(|code| {
                     Code::<Elements<Text>>::new(move |machine| {
                         let text = code.run(machine)?;
                         let mut all = GrowingList::default();
-                        for letter in text.chars() {
+                        for letter in text.read(machine, span)?.chars() {
                             let letter = Text::new(machine, letter.encode_utf8(&mut [0; 4]), span)?;
                             all.push(machine, letter, span)?;
                         }
@@ -636,7 +636,7 @@ impl Checker<'_> {
     fn changed_text(&self, own: &Typed, span: Span, change: fn(&str) -> String) -> Typed {
         let code = own.code::<Text>().map(|code| {
             Code::new(move |machine: &mut Machine| {
-                let text = change(&code.run(machine)?);
+                let text = change(code.run(machine)?.read(machine, span)?);
                 Text::new(machine, &text, span)
             })
         });
@@ -706,7 +706,8 @@ impl Checker<'_> {
                     Kind::any(Code::<i64>::new(move |machine| {
                         let list = code.run(machine)?;
                         whole(
-                            list.iter()
+                            list.read(machine, span)?
+                                .iter()
                                 .try_fold(0_i64, |sum, value| sum.checked_add(*value)),
                             span,
                         )
@@ -716,7 +717,11 @@ impl Checker<'_> {
                 <Elements<Real>>::known(code).map(|code| {
                     Kind::any(Code::<Real>::new(move |machine| {
                         Real::new(
-                            code.run(machine)?.iter().map(|value| value.get()).sum(),
+                            code.run(machine)?
+                                .read(machine, span)?
+                                .iter()
+                                .map(|value| value.get())
+                                .sum(),
                             span,
                         )
                     }))
@@ -736,18 +741,21 @@ impl Checker<'_> {
                 OfList::IsEmpty => Some(Kind::any(code.map(|list| list.is_empty()))),
                 OfList::Reversed => Some(Kind::any(Code::<Elements<K>>::new(move |machine| {
                     let list = code.run(machine)?;
-                    Elements::new(machine, list.iter().rev().cloned(), span)
+                    let all = list.read(machine, span)?.iter().rev().cloned();
+                    Elements::new(machine, all, span)
                 }))),
                 OfList::Concat => {
                     let more = same_kind(&code, more?)?;
                     Some(Kind::any(Code::<Elements<K>>::new(move |machine| {
                         let (list, more) = (code.run(machine)?, more.run(machine)?);
-                        Elements::new(machine, list.iter().chain(more.iter()).cloned(), span)
+                        let first = list.read(machine, span)?.iter();
+                        let all = first.chain(more.read(machine, span)?).cloned();
+                        Elements::new(machine, all, span)
                     })))
                 }
                 OfList::First | OfList::Last => {
                     let first = does == OfList::First;
-                    let one = code.map(move |list| if first { list.first().cloned() } else { list.last().cloned() });
+                    let one = code.map(move |list| list.get(if first { 0 } else { list.len().wrapping_sub(1) }).cloned());
                     let one = one.map(|one| one.map_or_else(Variant::none, Variant::some));
                     // an inner list lies in a record of its own
                     Some(Kind::any(if is_list { unwrapped(one) } else { one }))
@@ -776,9 +784,9 @@ fn unwrapped(own: Code<Variant>) -> Code<Variant> {
 fn flat(inner: KindId, code: Code<Elements<RecordValue>>, span: Span) -> AnyCode {
     of_element!(inner.element(), K => Kind::any(Code::<Elements<K>>::new(move |machine| {
         let mut all = GrowingList::default();
-        for list in code.run(machine)?.iter() {
+        for list in code.run(machine)?.read(machine, span)? {
             let list: Elements<K> = Place::only(inner).read(list)?;
-            for element in list.iter() {
+            for element in list.read(machine, span)? {
                 all.push(machine, element.clone(), span)?;
             }
         }

@@ -1,5 +1,6 @@
 //! Values as letters, inside of texts and for `dbg`
 
+use std::fmt;
 use std::rc::Rc;
 
 use bloodcad_units::Quantity;
@@ -41,6 +42,11 @@ impl Line {
         }
     }
 
+    /// Whatever writes many pieces ends with the first one that finds the line full
+    fn write(&mut self, value: impl fmt::Display) {
+        _ = fmt::Write::write_fmt(self, format_args!("{value}"));
+    }
+
     fn push(&mut self, letters: &str) {
         if self.full {
             return;
@@ -58,6 +64,13 @@ impl Line {
 
     fn done(self) -> String {
         self.letters
+    }
+}
+
+impl fmt::Write for Line {
+    fn write_str(&mut self, letters: &str) -> fmt::Result {
+        self.push(letters);
+        if self.full { Err(fmt::Error) } else { Ok(()) }
     }
 }
 
@@ -80,7 +93,7 @@ fn write<K: Kind>(ty: &Type, value: &K, line: &mut Line) -> Flow<()> {
         Type::Whole => line.push(&of::<K, i64>(value)?.to_string()),
         Type::Zero => line.push("0"),
         Type::Truth => line.push(&of::<K, bool>(value)?.to_string()),
-        Type::Text => line.push(&of::<K, Text>(value)?),
+        Type::Text => line.push(of::<K, Text>(value)?.letters()),
         Type::Nothing => line.push("()"),
         Type::Point2 => line.push(&lengths(&of::<K, [Real; 2]>(value)?)),
         Type::Point3 => line.push(&lengths(&of::<K, [Real; 3]>(value)?)),
@@ -108,7 +121,9 @@ fn write<K: Kind>(ty: &Type, value: &K, line: &mut Line) -> Flow<()> {
                 line.push("Ok");
                 write_fields([(None, &**inner)], &value.fields, line)?;
             } else {
-                line.push(&format!("Err({})", value.only::<Raised>()?.cause));
+                line.push("Err(");
+                line.write(&value.only::<Raised>()?.cause);
+                line.push(")");
             }
         }
         // each element of a list of lists lies in a record of its own
@@ -165,12 +180,12 @@ fn write_named(own: &crate::types::Record, record: &Record, line: &mut Line) -> 
 }
 
 fn write_list<T>(
-    list: &[T],
+    list: &Elements<T>,
     line: &mut Line,
     write: impl Fn(&T, &mut Line) -> Flow<()>,
 ) -> Flow<()> {
     line.push("[");
-    for (at, value) in list.iter().take(MOST_SHOWN).enumerate() {
+    for (at, value) in list.start(MOST_SHOWN).iter().enumerate() {
         if at > 0 {
             line.push(", ");
         }

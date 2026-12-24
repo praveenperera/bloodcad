@@ -179,10 +179,14 @@ impl Checker<'_> {
                 .code::<bool>()
                 .zip(b.code::<bool>())
                 .map(|(a, b)| ordered(operator, a, b)),
-            (Type::Text, Type::Text) if equality => a
-                .code::<Text>()
-                .zip(b.code::<Text>())
-                .map(|(a, b)| ordered(operator, a, b)),
+            (Type::Text, Type::Text) if equality => {
+                a.code::<Text>().zip(b.code::<Text>()).map(|(a, b)| {
+                    Code::new(move |machine| {
+                        let (a, b) = (a.run(machine)?, b.run(machine)?);
+                        Ok(a.is_same(&b, machine, span)? == wanted)
+                    })
+                })
+            }
             (Type::Enum(one), Type::Enum(other))
                 if equality
                     && a.ty == b.ty

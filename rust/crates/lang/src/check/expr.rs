@@ -11,7 +11,7 @@ use crate::kinds::{
 };
 use crate::machine::{Flow, GrowingList, Machine, Raised, Real, Stop, halt};
 use crate::nearest::nearest;
-use crate::place::{Place, Variable, alone, record};
+use crate::place::{Place, Variable, alone, misplaced, record};
 use crate::source::Span;
 use crate::syntax::{
     Argument, Binding, Block, Expr, ExprKind, For, Name, Series, Statement, Target,
@@ -249,7 +249,7 @@ impl Checker<'_> {
                 steps.broken = true;
                 continue;
             };
-            self.unused(expr, &step.ty);
+            self.unused(expr, &step);
             steps.drop_value(step.code);
         }
         let value = match result {
@@ -322,7 +322,7 @@ impl Checker<'_> {
 
     /// A step in the place of nothing: `dbg` may stand there, and everything else tells
     fn dropped(&mut self, expr: &Expr, value: Typed) -> Checked {
-        if !self.unused(expr, &value.ty) {
+        if !self.unused(expr, &value) {
             let code = value
                 .code
                 .map(|code| each!(code, code => Kind::any(code.map(|_| ()))));
@@ -335,13 +335,19 @@ impl Checker<'_> {
     }
 
     /// Tells about a step whose value nobody takes, if that matters
-    fn unused(&mut self, expr: &Expr, ty: &Type) -> bool {
+    fn unused(&mut self, expr: &Expr, value: &Typed) -> bool {
+        // a step without code has a problem of its own, which comes first
+        if value.code.is_none() {
+            return true;
+        }
+        let ty = &value.ty;
         let printed = is_dbg(expr);
         let problem = match ty {
             Type::Nothing => return false,
-            _ if printed => return false,
             Type::Result(_) => {
-                let hint = if matches!(self.body.faults, Faults::NotAllowed(..)) {
+                let hint = if printed {
+                    "write `?` behind the step in it, as in `dbg(step()?)`, so that the function ends with the fault"
+                } else if matches!(self.body.faults, Faults::NotAllowed(..)) {
                     "write `?` behind it, and let the function give a `Result<..>`"
                 } else {
                     "write `?` behind it, so that the function ends with the fault"
@@ -354,6 +360,7 @@ impl Checker<'_> {
                 .mismatch("a step without a value", ty.to_string())
                 .hint(hint)
             }
+            _ if printed => return false,
             _ => {
                 let hint = "nothing changes a value after it is made. Give the new one a name with `let`, or write it in the last line";
                 Diagnostic::new(
@@ -1159,7 +1166,7 @@ impl Checker<'_> {
         let (code, count) = of_element!(element_kind(element), K => (
             K::any(Code::new(move |machine: &mut Machine| {
                 let at = round.read::<i64>(machine)? as usize;
-                Ok(list.read::<Elements<K>>(machine)?[at].clone())
+                list.read::<Elements<K>>(machine)?.get(at).cloned().map_or_else(misplaced, Ok)
             })),
             Code::new(move |machine: &mut Machine| Ok(list.read::<Elements<K>>(machine)?.len() as i64)),
         ));

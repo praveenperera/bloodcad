@@ -176,11 +176,14 @@ fn build() -> Result<Design> {
 - Two values go through a loop as one: `with both = start { let (count, at) = both .. }`. `(0, 0mm)` is a point, so a number beside a length
   needs its type: `let start: (Int, Length) = (0, 0mm)`
 - A function cannot call itself, also not through another one
-- `dbg(x)` prints a value with its line, and gives it back
+- `dbg(x)` prints a value with its line, and gives it back. A long value is cut and ends in ` ..`. A step that can fail still needs its `?`:
+  `dbg(circle(radius: 4mm)?)`
 
 ## Limits
 
-A run has a budget of steps, list elements, text length, triangles and time. A model that needs more stops with the code of the limit. Files, the clock, the network
+A run has a budget of steps, list elements, text length, triangles and time. A model that needs more stops with the code of the limit. A number
+that grows past what a computer can hold stops it too. A type holds at most 100 parts, counted all the way down, and a `match` is refused
+when its cases are too many to look through. Files, the clock, the network
 and chance cannot be reached.
 
 ## Errors
@@ -191,6 +194,6 @@ of the geometry such as `crosses_itself` look the same. A check reports all erro
 ## How it is made
 
 `text → tokens → syntax tree → checked program → design`. The syntax tree has names and no types. The checker turns it into functions of
-Rust that are typed by what they return: a `Solid` in the language is a `Code<Solid>`, a length a `Code<f64>`. So a value of the wrong kind has no way to be
+Rust that are typed by what they return: a `Solid` in the language is a `Code<Solid>`, a length a `Code<Real>`, and a `Real` is always finite. So a value of the wrong kind has no way to be
 written down once a program is checked, and the evaluator has no case for one. Calls of the SDK enter through a registry that reads the types of the language
 off the Rust functions, so the two cannot disagree.

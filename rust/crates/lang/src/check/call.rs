@@ -1046,6 +1046,9 @@ impl Checker<'_> {
             }
         }
         let mut unclear: Vec<(usize, Vec<usize>)> = Vec::new();
+        // whether the first value of a function of the model went by its place alone. Another one of its type could be meant for it
+        let mut by_place = false;
+        let mut swapped: Vec<(usize, usize)> = Vec::new();
         // the problem of a value is told, and nobody knows where it goes
         let mut told = false;
         for (at, argument) in arguments.iter().enumerate() {
@@ -1061,7 +1064,10 @@ impl Checker<'_> {
                     let is_first = at == 0 && receiver.is_none() && open.first() == Some(&true);
                     let left: Vec<usize> = (0..parameters.len()).filter(|own| open[*own]).collect();
                     match left.as_slice() {
-                        _ if is_first => 0,
+                        _ if is_first => {
+                            by_place = host.is_none();
+                            0
+                        }
                         [] => {
                             let _ = self.value(&argument.value);
                             let problem = Diagnostic::new(
@@ -1091,13 +1097,21 @@ impl Checker<'_> {
                             );
                             continue;
                         }
-                        [only] => *only,
+                        [only] => {
+                            if by_place && parameters[*only].ty == parameters[0].ty {
+                                swapped.push((at, *only));
+                            }
+                            *only
+                        }
                         [next, ..] if host.is_some_and(|host| host.in_order) => *next,
                         _ => {
                             let taken = self.by_type(&argument.value, parameters, &left);
                             match taken {
                                 ByType::One(place, value) => {
                                     open[place] = false;
+                                    if by_place && parameters[place].ty == parameters[0].ty {
+                                        swapped.push((at, place));
+                                    }
                                     let parameter = &parameters[place];
                                     if self.needs_name(parameter, argument) {
                                         unclear.push((at, vec![place]));
@@ -1140,6 +1154,13 @@ impl Checker<'_> {
                 &parameter.ty,
                 &format!("`{}` of `{function}`", parameter.name),
             ));
+        }
+        if !swapped.is_empty() {
+            swapped.insert(0, (0, 0));
+            let both: Vec<usize> = swapped.iter().map(|(_, place)| *place).collect();
+            open.iter_mut().for_each(|open| *open = false);
+            both.iter().for_each(|place| open[*place] = true);
+            unclear = swapped.iter().map(|(at, _)| (*at, both.clone())).collect();
         }
         if !unclear.is_empty() {
             self.unnamed(function, parameters, arguments, &unclear, &open);

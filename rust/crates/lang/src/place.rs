@@ -220,7 +220,7 @@ pub fn alone<K: Kind>(value: K) -> Record {
 }
 
 /// Ends the run, as a wrong size would make a wrong part
-fn misplaced<T>() -> Flow<T> {
+pub fn misplaced<T>() -> Flow<T> {
     halt(
         Diagnostic::new(
             ErrorCode::Internal,

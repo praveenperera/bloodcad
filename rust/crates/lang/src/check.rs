@@ -29,7 +29,7 @@ use crate::machine::{Flow, Machine};
 use crate::nearest::nearest;
 use crate::place::{Place, Places, Step, Variable, framed};
 use crate::source::{Source, Span};
-use crate::syntax::{Binding, File, Function, Item, Name, Target, TypeKind, TypeName};
+use crate::syntax::{Binding, Field, File, Function, Item, Name, Target, TypeKind, TypeName};
 use crate::types::{Choice, Record, Type};
 
 /// Functions that call each other, from the first to the last
@@ -651,8 +651,8 @@ impl Checker<'_> {
         let mut parameters: Vec<Parameter> = Vec::new();
         let mut told = None;
         for field in &syntax.parameters {
-            if parameters.iter().any(|own| own.name == field.name.text) {
-                self.duplicate(&field.name, syntax.name.span);
+            if let Some(first) = first_field(&syntax.parameters, field) {
+                self.duplicate(&field.name, first);
             }
             match self.type_named(&field.ty) {
                 Ok(ty) => parameters.push(Parameter {
@@ -1020,8 +1020,12 @@ impl Checker<'_> {
                 let mut cases: Vec<Rc<Record>> = Vec::new();
                 let mut told = None;
                 for case in &own.cases {
-                    if cases.iter().any(|other| other.name == case.name.text) {
-                        self.duplicate(&case.name, own.name.span);
+                    let first = own
+                        .cases
+                        .iter()
+                        .find(|other| other.name.text == case.name.text);
+                    if let Some(first) = first.filter(|first| first.name.span != case.name.span) {
+                        self.duplicate(&case.name, first.name.span);
                     }
                     match self.record(case) {
                         Ok(case) => cases.push(Rc::new(case)),
@@ -1058,8 +1062,8 @@ impl Checker<'_> {
         let mut fields: Vec<(Rc<str>, Type)> = Vec::new();
         let mut told = None;
         for field in &own.fields {
-            if fields.iter().any(|(name, _)| *name == field.name.text) {
-                self.duplicate(&field.name, own.name.span);
+            if let Some(first) = first_field(&own.fields, field) {
+                self.duplicate(&field.name, first);
             }
             match self.type_named(&field.ty) {
                 Ok(ty) => fields.push((Rc::clone(&field.name.text), ty)),
@@ -1171,4 +1175,12 @@ fn article(ty: &Type) -> String {
 /// The usual unit of a dimension
 fn usual_unit(dimension: Dimension) -> Option<&'static str> {
     Unit::of(dimension).next().map(|unit| unit.symbol)
+}
+
+/// Where the name of a field stands the first time, if that is before this field
+fn first_field(fields: &[Field], own: &Field) -> Option<Span> {
+    let first = fields
+        .iter()
+        .find(|other| other.name.text == own.name.text)?;
+    (first.name.span != own.name.span).then_some(first.name.span)
 }

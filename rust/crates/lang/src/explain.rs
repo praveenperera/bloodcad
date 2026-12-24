@@ -85,7 +85,7 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "let total = for i in 0..3 with total = 0mm { total + i * width }",
         ),
         Code::TooDeep => (
-            "Brackets, branches or calls lie so deep in each other that nobody could follow. Give a part of them a name or a function of its own.",
+            "Brackets, branches, calls, types or the cases of a match lie so deep in each other, or are so many, that nobody could follow. Give a part of them a name, a function or a match of its own.",
             "",
             "",
         ),

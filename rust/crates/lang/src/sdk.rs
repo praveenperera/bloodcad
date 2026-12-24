@@ -14,7 +14,6 @@ use bloodcad::{
 
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::{Given, List, Opaque, OrEnd, Outcome, Registry, WhichFault, whole};
-use crate::kinds::Text;
 use crate::machine::{Cause, Flow, Machine, Raised, halt};
 use crate::source::Span;
 use crate::types::Type;
@@ -697,7 +696,7 @@ fn drawings(all: &mut Registry) {
         },
     );
     all.file(Font::parse);
-    all.function("draw", "one line of text that starts at the origin and stands on the x axis. Capitals are about 0.7 of the size", ["font", "text", "size"], |font: Font, text: Text, size: Length| font.draw(&text, size));
+    all.function("draw", "one line of text that starts at the origin and stands on the x axis. Capitals are about 0.7 of the size", ["font", "text", "size"], |font: Font, text: String, size: Length| font.draw(&text, size));
 }
 
 fn solids(all: &mut Registry) {
@@ -919,18 +918,18 @@ fn side(name: FaceName, number: i64, of: i64) -> OrEnd<FaceName> {
 }
 
 fn names(all: &mut Registry) {
-    all.function("named", "names every face of it. Do this right after the shape is made: moves, joins and cuts keep the name on the faces", ["solid", "name"], |solid: Solid, name: Text| solid.named(&name));
+    all.function("named", "names every face of it. Do this right after the shape is made: moves, joins and cuts keep the name on the faces", ["solid", "name"], |solid: Solid, name: String| solid.named(&name));
     all.function(
         "with_new_faces_named",
         "names the faces that it has more than the solid before, such as the walls of a pocket",
         ["solid", "name", "before"],
-        |solid: Solid, name: Text, before: Solid| solid.with_new_faces_named(&name, &before),
+        |solid: Solid, name: String, before: Solid| solid.with_new_faces_named(&name, &before),
     );
     all.function(
         "with_faces_named",
         "names faces that were found on it",
         ["solid", "name", "faces"],
-        |solid: Solid, name: Text, faces: Faces| solid.with_faces_named(&name, &faces),
+        |solid: Solid, name: String, faces: Faces| solid.with_faces_named(&name, &faces),
     );
     all.function(
         "face_names",
@@ -942,9 +941,9 @@ fn names(all: &mut Registry) {
         "feature",
         "all faces with a name. A `Text` alone means the same where a FaceName is expected",
         ["name"],
-        |name: Text| FaceName::feature(&name),
+        |name: String| FaceName::feature(&name),
     );
-    all.widening(|name: Text| FaceName::feature(&name));
+    all.widening(|name: String| FaceName::feature(&name));
     all.function(
         "start",
         "the face where the shape with this name begins, such as the bottom of a box",
@@ -1489,7 +1488,7 @@ fn printing(all: &mut Registry) {
         "filament",
         "a filament in a slot of the printer, from 1 to 32",
         ["slot", "name", "color"],
-        |slot: i64, name: Text, color: Color| {
+        |slot: i64, name: String, color: Color| {
             let slot = u32::try_from(slot).map_err(|_| {
                 Fault::new(
                     FaultCode::BadSlot,
@@ -1507,28 +1506,28 @@ fn designs(all: &mut Registry) {
         "body",
         "a piece of a part in a filament of its own",
         ["name", "solid", "filament"],
-        |name: Text, solid: Solid, filament: Filament| Body::new(&name, &solid, &filament),
+        |name: String, solid: Solid, filament: Filament| Body::new(&name, &solid, &filament),
     );
     part_call!(
         all,
         "part",
         "a part of one body, modeled where it goes. `print` turns it to the way it prints",
         ["name", "solid"],
-        |name: Text, solid: Solid| Part::new(&name, &solid)
+        |name: String, solid: Solid| Part::new(&name, &solid)
     );
     part_call!(
         all,
         "part_of_bodies",
         "a part whose bodies have filaments of their own. They may touch, and must not overlap",
         ["name", "bodies"],
-        |name: Text, bodies: List<Body>| Part::of_bodies(&name, bodies.0)
+        |name: String, bodies: List<Body>| Part::of_bodies(&name, bodies.0)
     );
     part_call!(
         all,
         "split",
         "a part that seams cut into pieces, for one that is larger than the bed",
         ["name", "whole", "seams"],
-        |name: Text, whole: Solid, seams: List<Seam>| Part::split(&name, &whole, seams.0)
+        |name: String, whole: Solid, seams: List<Seam>| Part::split(&name, &whole, seams.0)
     );
 
     all.function("clearance", "a gap between two parts: a class, or a length above zero. `pull` moves the second part before the gap is measured", ["first", "second", "gap", "!pull", "!within", "round_hole"], |first: Part, second: Part, gap: Gap, pull: Option<Point3>, within: Option<Length>, round_hole: Option<bool>| {

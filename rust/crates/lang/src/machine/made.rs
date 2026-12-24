@@ -2,42 +2,60 @@
 //!
 //! They can grow without an end, so the only way to make one takes the machine and pays from its budget. A constant of the source is
 //! as long as the source, and is the one exception
+//!
+//! Going through all of one is work as well, however often a loop does it, so that takes the machine too. How long it is, one element
+//! and the start cost nothing
 
-use std::fmt;
-use std::ops::Deref;
 use std::rc::Rc;
 
 use super::{Flow, Machine};
 use crate::source::Span;
 
 /// Letters
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Text(Rc<str>);
+#[derive(Clone, Debug)]
+pub struct Text {
+    letters: Rc<str>,
+    /// How many characters it has, which are not its bytes
+    count: usize,
+}
 
 impl Text {
     /// Letters that the run made, which it pays for
     pub fn new(machine: &mut Machine, letters: &str, span: Span) -> Flow<Self> {
         machine.letters(letters.len(), span)?;
-        Ok(Self(letters.into()))
+        Ok(Self::of_source(letters))
     }
 
     /// Letters that stand in the source
     pub fn of_source(letters: &str) -> Self {
-        Self(letters.into())
+        Self {
+            count: letters.chars().count(),
+            letters: letters.into(),
+        }
     }
-}
 
-impl Deref for Text {
-    type Target = str;
-
-    fn deref(&self) -> &str {
-        &self.0
+    /// How many characters it has
+    pub fn count(&self) -> usize {
+        self.count
     }
-}
 
-impl fmt::Display for Text {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+    /// All letters, for a step that goes through them
+    pub fn read(&self, machine: &mut Machine, span: Span) -> Flow<&str> {
+        machine.walk(self.letters.len(), span)?;
+        Ok(&self.letters)
+    }
+
+    /// Whether it has the same letters
+    pub fn is_same(&self, other: &Self, machine: &mut Machine, span: Span) -> Flow<bool> {
+        if self.letters.len() != other.letters.len() || Rc::ptr_eq(&self.letters, &other.letters) {
+            return Ok(self.letters.len() == other.letters.len());
+        }
+        Ok(self.read(machine, span)? == other.read(machine, span)?)
+    }
+
+    /// All letters, after the run or for somebody who only takes the start
+    pub fn letters(&self) -> &str {
+        &self.letters
     }
 }
 
@@ -55,7 +73,7 @@ impl GrowingText {
 
     /// The whole text
     pub fn done(self) -> Text {
-        Text(self.0.into())
+        Text::of_source(&self.0)
     }
 }
 
@@ -88,11 +106,31 @@ impl<K> Elements<K> {
     }
 }
 
-impl<K> Deref for Elements<K> {
-    type Target = [K];
+impl<K> Elements<K> {
+    /// How many there are
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
 
-    fn deref(&self) -> &[K] {
-        &self.0
+    /// Whether there is none
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The one at a place
+    pub fn get(&self, at: usize) -> Option<&K> {
+        self.0.get(at)
+    }
+
+    /// The first ones, so many at most
+    pub fn start(&self, most: usize) -> &[K] {
+        &self.0[..most.min(self.0.len())]
+    }
+
+    /// All of them, for a step that goes through them
+    pub fn read(&self, machine: &mut Machine, span: Span) -> Flow<&[K]> {
+        machine.walk(self.0.len(), span)?;
+        Ok(&self.0)
     }
 }
 

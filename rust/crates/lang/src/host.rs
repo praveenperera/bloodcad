@@ -34,8 +34,8 @@ pub trait Given: Sized + 'static {
 
 /// A Rust type that calls also take
 pub trait Value: Given {
-    /// From what a model holds
-    fn from_held(held: Self::Held) -> Flow<Self>;
+    /// From what a model holds. What can be long is paid for on the way
+    fn from_held(held: Self::Held, machine: &mut Machine, span: Span) -> Flow<Self>;
 }
 
 /// What a function gives back: a value, or a `Result` of one
@@ -105,7 +105,7 @@ impl<T: Given> Outcome for OrEnd<T> {
 /// A fault as a problem at its call
 pub fn raised_problem(raised: &Raised) -> Diagnostic {
     let mut problem = match &*raised.cause {
-        Cause::Own(reason) => Diagnostic::new(ErrorCode::Refused, raised.span, &**reason),
+        Cause::Own(reason) => Diagnostic::new(ErrorCode::Refused, raised.span, reason.letters()),
         Cause::Step(fault) => {
             let mut problem =
                 Diagnostic::new(ErrorCode::Geometry, raised.span, raised.cause.to_string());
@@ -136,7 +136,7 @@ macro_rules! typed {
         }
 
         impl Value for $ty {
-            fn from_held(held: Real) -> Flow<Self> { Ok(Self::from_stored(held.get())) }
+            fn from_held(held: Real, _: &mut Machine, _: Span) -> Flow<Self> { Ok(Self::from_stored(held.get())) }
         }
     )*};
 }
@@ -152,7 +152,7 @@ macro_rules! as_it_is {
         }
 
         impl Value for $held {
-            fn from_held(held: $held) -> Flow<Self> { Ok(held) }
+            fn from_held(held: $held, _: &mut Machine, _: Span) -> Flow<Self> { Ok(held) }
         }
     )*};
 }
@@ -177,7 +177,7 @@ impl Given for f64 {
 }
 
 impl Value for f64 {
-    fn from_held(held: Real) -> Flow<Self> {
+    fn from_held(held: Real, _: &mut Machine, _: Span) -> Flow<Self> {
         Ok(held.get())
     }
 }
@@ -195,22 +195,9 @@ impl Given for String {
     }
 }
 
-/// Letters of the model, as a call takes them
-impl Given for Text {
-    type Held = Self;
-
-    fn ty() -> Type {
-        Type::Text
-    }
-
-    fn to_held(self, _: &mut Machine, _: Span) -> Flow<Self> {
-        Ok(self)
-    }
-}
-
-impl Value for Text {
-    fn from_held(held: Self) -> Flow<Self> {
-        Ok(held)
+impl Value for String {
+    fn from_held(held: Text, machine: &mut Machine, span: Span) -> Flow<Self> {
+        held.read(machine, span).map(Self::from)
     }
 }
 
@@ -223,7 +210,7 @@ macro_rules! points {
         }
 
         impl Value for $ty {
-            fn from_held([$($axis),*]: [Real; $count]) -> Flow<Self> { Ok(Self::new($(Length::from_stored($axis.get())),*)) }
+            fn from_held([$($axis),*]: [Real; $count], _: &mut Machine, _: Span) -> Flow<Self> { Ok(Self::new($(Length::from_stored($axis.get())),*)) }
         }
     )*};
 }
@@ -274,7 +261,7 @@ macro_rules! closed {
         }
 
         impl Value for $ty {
-            fn from_held(held: Variant) -> Flow<Self> {
+            fn from_held(held: Variant, _: &mut Machine, _: Span) -> Flow<Self> {
                 Ok($all[held.tag].0)
             }
         }
@@ -430,7 +417,7 @@ impl<T: Opaque> Given for T {
 }
 
 impl<T: Opaque> Value for T {
-    fn from_held(held: T) -> Flow<Self> {
+    fn from_held(held: T, _: &mut Machine, _: Span) -> Flow<Self> {
         Ok(held)
     }
 }
@@ -464,8 +451,9 @@ where
     T::Held: Element,
     Elements<T::Held>: Kind,
 {
-    fn from_held(held: Self::Held) -> Flow<Self> {
-        let all: Flow<Vec<T>> = held.iter().cloned().map(T::from_held).collect();
+    fn from_held(held: Self::Held, machine: &mut Machine, span: Span) -> Flow<Self> {
+        let all = held.read(machine, span)?.iter().cloned();
+        let all: Flow<Vec<T>> = all.map(|one| T::from_held(one, machine, span)).collect();
         all.map(Self)
     }
 }
@@ -487,11 +475,11 @@ impl<T: Given> Given for Option<T> {
 }
 
 impl<T: Value> Value for Option<T> {
-    fn from_held(held: Variant) -> Flow<Self> {
+    fn from_held(held: Variant, machine: &mut Machine, span: Span) -> Flow<Self> {
         if held.tag == Variant::NONE {
             return Ok(None);
         }
-        T::from_held(held.only()?).map(Some)
+        T::from_held(held.only()?, machine, span).map(Some)
     }
 }
 
@@ -599,7 +587,7 @@ macro_rules! callable {
                     let call = Rc::clone(&call);
                     Some(Kind::any(Code::new(move |machine| {
                         machine.step(span)?;
-                        $(let $code = $value::from_held($code.run(machine)?)?;)*
+                        $(let $code = $value::from_held($code.run(machine)?, machine, span)?;)*
                         call($($code),*).held(machine, span)
                     })))
                 })
