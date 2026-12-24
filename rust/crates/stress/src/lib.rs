@@ -23,6 +23,7 @@ pub mod skins;
 mod steps;
 pub mod stored;
 pub mod stretched;
+pub mod thinned;
 pub mod trimmed;
 pub mod truth;
 pub mod written;
