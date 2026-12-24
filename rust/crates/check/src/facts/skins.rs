@@ -41,7 +41,7 @@ impl Skin {
 }
 
 /// Which triangle goes on beyond each side, and which of its own sides that is
-type Beyond = Vec<(u32, u32)>;
+pub(super) type Beyond = Vec<(u32, u32)>;
 
 /// All sides that go from one corner to another
 #[derive(Clone, Copy)]
@@ -52,7 +52,7 @@ struct Same {
 
 /// The triangle that goes on beyond each side, through the material when more than two meet at an edge. Bodies that touch
 /// there stay apart. Nothing when some edge has more triangles on one side than on the other
-fn beyond(mesh: &Mesh) -> Option<Beyond> {
+pub(super) fn beyond(mesh: &Mesh) -> Option<Beyond> {
     let triangles = mesh.triangles();
     let mut sides: FxHashMap<(u32, u32), Same> = FxHashMap::default();
     sides.reserve(3 * triangles.len());

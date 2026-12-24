@@ -15,6 +15,7 @@ mod ride;
 mod shape;
 mod skins;
 mod steps;
+mod thin;
 mod words;
 
 use std::fmt::Write as _;
@@ -24,10 +25,11 @@ use rustc_hash::FxHashSet;
 
 use self::asked::{Asked, Measure, Move, Movement, Pair, PartFact, Question, Subject};
 use self::found::{Finding, Found, Verdict};
-use self::shape::SPECK;
+use self::shape::{SPECK, Shape};
 use self::skins::Skins;
 use self::steps::Pace;
-use crate::point::Point;
+use self::thin::{Searched, Thin, thinnest};
+use crate::point::{Bounds, Point};
 use crate::text::{brief, spot};
 pub use kinds::kinds;
 pub use model::Model;
@@ -281,25 +283,7 @@ impl Model {
             } => at_each(lines, |l| shape.stretch(*is_solid, l, *within)),
             PartFact::Bore { bore, lines } => Found::together(bore::bores(&shape, bore, lines)),
             PartFact::Wall { thick, at } => at_each(at, |p| shape.wall(*thick, *p)),
-            PartFact::Walls { least, within } => {
-                let t = shape.thinnest(least - SPECK, *within);
-                if t.looked == 0 {
-                    let there = within.map_or_else(String::new, |b| {
-                        format!(" from {} to {}", spot(b.low), spot(b.high))
-                    });
-                    return Found::wrong(format!(
-                        "no surface lies{there}, so there is no wall to measure"
-                    ));
-                }
-                match t.least {
-                    Some((x, p)) => Found::wrong(format!(
-                        "a wall is only {} mm thick at {}",
-                        brief(x),
-                        spot(p)
-                    )),
-                    None => Found::right(format!("no wall is thinner than {} mm", brief(*least))),
-                }
-            }
+            PartFact::Walls { least, within } => walls(&shape, *least, *within),
             PartFact::Face { at, within } => at_each(at, |t| shape.face(t, *within)),
             PartFact::Edge {
                 shape: edge,
@@ -316,6 +300,36 @@ impl Model {
             } => at_each(lines, |l| shape.reach(*is_far, *radius, l, *within)),
             PartFact::Thread { screw, lines } => at_each(lines, |l| shape.thread(screw, l)),
             PartFact::Teeth { teeth, lines } => at_each(lines, |l| shape.teeth(teeth, l)),
+        }
+    }
+}
+
+/// Whether every wall of a shape is so thick, all over or in a box
+fn walls(shape: &Shape, least: f64, within: Option<Bounds>) -> Found {
+    let too_thin = |t: Thin| {
+        format!(
+            "a wall is only {} mm thick at {}",
+            brief(t.thick),
+            spot(t.at)
+        )
+    };
+    match thinnest(shape, least - SPECK, within, thin::WORK) {
+        Searched::AllThick => Found::right(format!("no wall is thinner than {} mm", brief(least))),
+        Searched::Thinnest(t) => Found::wrong(too_thin(t)),
+        Searched::Unfinished(Some(t)) => Found::wrong(format!(
+            "{}. To look at all of it takes too long, so there may be thinner ones",
+            too_thin(t)
+        )),
+        Searched::Unfinished(None) => Found::untold(
+            "to look at all walls takes too long, and none that is too thin was found until then",
+        ),
+        Searched::NoSurface => {
+            let there = within.map_or_else(String::new, |b| {
+                format!(" from {} to {}", spot(b.low), spot(b.high))
+            });
+            Found::wrong(format!(
+                "no surface lies{there}, so there is no wall to measure"
+            ))
         }
     }
 }

@@ -1,0 +1,532 @@
+//! Walls that are too thin, wherever they are, and tips that are no walls
+
+use std::f64::consts::PI;
+
+use crate::asking::{Parts, cup, lathe, shifted, told};
+use crate::shapes::{P, Shape, all, block, faces, inside_out, moved};
+
+/// What `wall min` says about a shape: how thin its thinnest wall is and where, or nothing when all are as thick as asked
+fn thinnest_in(shape: &[[P; 3]], line: &str) -> Option<(f64, P)> {
+    let said = told(&[("a", shape.to_vec())] as &Parts, line);
+    assert!(said.contains("a: closed and clean"), "{said}");
+    if said.contains("no wall is thinner than") {
+        assert!(said.contains("ok      1 wall min"), "{said}");
+        return None;
+    }
+    let (_, rest) = said
+        .split_once("a wall is only ")
+        .unwrap_or_else(|| panic!("neither thick nor thin: {said}"));
+    assert!(said.contains("FAIL    1 wall min"), "{said}");
+    let (thick, rest) = rest.split_once(" mm thick at ").unwrap();
+    let at: Vec<f64> = rest
+        .lines()
+        .next()
+        .unwrap()
+        .split(", ")
+        .map(|x| x.parse().unwrap())
+        .collect();
+    Some((thick.parse().unwrap(), [at[0], at[1], at[2]]))
+}
+
+fn thinnest(shape: &[[P; 3]], least: f64) -> Option<f64> {
+    thinnest_in(shape, &format!("wall min {least}")).map(|(thick, _)| thick)
+}
+
+/// A turn by three angles in degrees, and a step to somewhere else
+fn turned(shape: &[[P; 3]], angles: P) -> Shape {
+    let turn = |p: P, k: usize| {
+        let (s, c) = (angles[k] * PI / 180.0).sin_cos();
+        let (i, j) = ((k + 1) % 3, (k + 2) % 3);
+        let mut out = p;
+        (out[i], out[j]) = (c * p[i] - s * p[j], s * p[i] + c * p[j]);
+        out
+    };
+    let shape = moved(shape, |p| (0..3).fold(p, turn));
+    shifted(&shape, [3.1, -7.7, 12.3])
+}
+
+/// As it stands, and at odd angles
+const TURNS: [P; 4] = [
+    [0.0, 0.0, 0.0],
+    [17.0, 0.0, 0.0],
+    [31.3, 58.1, 11.9],
+    [-73.7, 21.1, 160.3],
+];
+
+/// Fails unless the thinnest wall is `thick`, seen with a limit above it, and none is seen with one below it
+#[track_caller]
+fn expect_thin(shape: &[[P; 3]], thick: f64) {
+    for turn in TURNS {
+        let shape = turned(shape, turn);
+        let found = thinnest(&shape, thick + 0.002);
+        assert!(
+            found.is_some_and(|t| (t - thick).abs() < 0.001),
+            "turned by {turn:?}: {found:?} in place of {thick}"
+        );
+        let far = thinnest(&shape, 2.0 * thick).unwrap();
+        assert!((far - thick).abs() < 0.001, "{far} in place of {thick}");
+        assert_eq!(thinnest(&shape, thick - 0.002), None, "turned by {turn:?}");
+    }
+}
+
+/// Fails if a shape has a wall that is thinner than this
+#[track_caller]
+fn expect_thick(shape: &[[P; 3]], least: f64) {
+    for turn in TURNS {
+        let shape = turned(shape, turn);
+        let found = thinnest_in(&shape, &format!("wall min {least}"));
+        assert_eq!(found, None, "turned by {turn:?}");
+    }
+}
+
+type Flat = [f64; 2];
+
+/// Where the outlines are at some x, from the lowest to the highest
+fn heights(outlines: &[Vec<Flat>], x: f64, middle: f64) -> Vec<f64> {
+    let mut out = Vec::new();
+    for o in outlines {
+        for (i, &a) in o.iter().enumerate() {
+            let b = o[(i + 1) % o.len()];
+            // always from the left, so that both sides of an upright line find the same numbers
+            let (a, b) = if a[0] < b[0] { (a, b) } else { (b, a) };
+            if a[0] < middle && middle < b[0] {
+                let at = if x == a[0] {
+                    a[1]
+                } else if x == b[0] {
+                    b[1]
+                } else {
+                    a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])
+                };
+                out.push((a[1] + (b[1] - a[1]) * (middle - a[0]) / (b[0] - a[0]), at));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out.into_iter().map(|(_, at)| at).collect()
+}
+
+/// A plate between two heights from its outline, which goes around to the left, and those of its holes, which may go either
+/// way. Its upper and lower faces are cut into upright strips
+fn plate(outlines: &[Vec<Flat>], [low, high]: Flat) -> Shape {
+    let rounded = |x: f64| f64::from(x as f32);
+    let outlines: Vec<Vec<Flat>> = outlines
+        .iter()
+        .map(|o| o.iter().map(|p| p.map(rounded)).collect())
+        .collect();
+    let mut stops: Vec<f64> = outlines.iter().flatten().map(|p| p[0]).collect();
+    stops.sort_by(f64::total_cmp);
+    stops.dedup();
+    // the places on each upright line, of the strips on both sides of it and of the corners
+    let mut on_line: Vec<Vec<f64>> = stops
+        .iter()
+        .map(|&x| {
+            outlines
+                .iter()
+                .flatten()
+                .filter(|p| p[0] == x)
+                .map(|p| p[1])
+                .collect()
+        })
+        .collect();
+    let strips: Vec<[Vec<f64>; 2]> = stops
+        .windows(2)
+        .map(|w| {
+            let middle = f64::midpoint(w[0], w[1]);
+            [w[0], w[1]].map(|x| {
+                heights(&outlines, x, middle)
+                    .into_iter()
+                    .map(rounded)
+                    .collect()
+            })
+        })
+        .collect();
+    for (i, s) in strips.iter().enumerate() {
+        on_line[i].extend(&s[0]);
+        on_line[i + 1].extend(&s[1]);
+    }
+    for l in &mut on_line {
+        l.sort_by(f64::total_cmp);
+        l.dedup();
+    }
+    let mut out = Shape::new();
+    let mut flat = |[a, b, c]: [Flat; 3]| {
+        let up = |[x, y]: Flat, z| [x, y, z];
+        out.push([up(a, high), up(b, high), up(c, high)]);
+        out.push([up(b, low), up(a, low), up(c, low)]);
+    };
+    let mut walls = Vec::new();
+    for (i, [left, right]) in strips.iter().enumerate() {
+        for k in (0..left.len()).step_by(2) {
+            let along = |line: usize, from: f64, to: f64| -> Vec<Flat> {
+                let ys = on_line[line].iter().filter(|&&y| from <= y && y <= to);
+                ys.map(|&y| [stops[line], y]).collect()
+            };
+            let (l, r) = (
+                along(i, left[k], left[k + 1]),
+                along(i + 1, right[k], right[k + 1]),
+            );
+            walls.push([l[0], r[0]]);
+            walls.push([r[r.len() - 1], l[l.len() - 1]]);
+            let (mut a, mut b) = (0, 0);
+            while a + 1 < l.len() || b + 1 < r.len() {
+                let goes_left = b + 1 == r.len() || a + 1 < l.len() && l[a + 1][1] <= r[b + 1][1];
+                if goes_left {
+                    flat([l[a], r[b], l[a + 1]]);
+                    a += 1;
+                } else {
+                    flat([l[a], r[b], r[b + 1]]);
+                    b += 1;
+                }
+            }
+        }
+    }
+    // upright pieces of the outlines, wherever the material is on one side of a line only
+    for (i, line) in on_line.iter().enumerate() {
+        let has = |s: Option<&[Vec<f64>; 2]>, side: usize, y: f64| {
+            s.is_some_and(|s| s[side].chunks(2).any(|c| c[0] < y && y < c[1]))
+        };
+        for w in line.windows(2) {
+            let y = f64::midpoint(w[0], w[1]);
+            let before = has(i.checked_sub(1).map(|i| &strips[i]), 1, y);
+            let after = has(strips.get(i), 0, y);
+            let (a, b) = ([stops[i], w[0]], [stops[i], w[1]]);
+            match (before, after) {
+                (true, false) => walls.push([a, b]),
+                (false, true) => walls.push([b, a]),
+                _ => {}
+            }
+        }
+    }
+    for [[ax, ay], [bx, by]] in walls {
+        let corners = [[ax, ay, low], [bx, by, low], [bx, by, high], [ax, ay, high]];
+        out.extend(faces(&corners, &[[0, 1, 2], [0, 2, 3]]));
+    }
+    out
+}
+
+/// A regular outline
+fn round(r: f64, [x, y]: Flat, sides: u32, from: f64) -> Vec<Flat> {
+    (0..sides)
+        .map(|k| {
+            let (s, c) = (2.0 * PI * (f64::from(k) + from) / f64::from(sides)).sin_cos();
+            [x + r * c, y + r * s]
+        })
+        .collect()
+}
+
+fn rect([x, y]: Flat, [wide, deep]: Flat) -> Vec<Flat> {
+    vec![[x, y], [x + wide, y], [x + wide, y + deep], [x, y + deep]]
+}
+
+/// A plate 3 mm thick with a groove of 53 degrees that ends `web` over its other side, 20 mm long
+fn grooved(web: f64) -> Shape {
+    let half = (3.0 - web) * (26.5 * PI / 180.0).tan();
+    plate(
+        &[vec![
+            [0.0, 0.0],
+            [40.0, 0.0],
+            [40.0, 3.0],
+            [20.0 + half, 3.0],
+            [20.0, web],
+            [20.0 - half, 3.0],
+            [0.0, 3.0],
+        ]],
+        [0.0, 20.0],
+    )
+}
+
+#[test]
+fn a_groove_that_nearly_cuts_a_plate_leaves_a_thin_wall() {
+    // the turns have the wall upright too
+    for web in [0.05, 0.3, 1.7] {
+        expect_thin(&grooved(web), web);
+    }
+}
+
+#[test]
+fn pockets_corner_to_corner_leave_a_thin_wall() {
+    for web in [0.05, 0.3] {
+        let at = 10.0 + web / 2.0_f64.sqrt();
+        let pockets = [rect([5.0, 5.0], [5.0, 5.0]), rect([at, at], [5.0, 5.0])];
+        let [a, b] = pockets;
+        expect_thin(
+            &plate(&[rect([0.0; 2], [40.0, 20.0]), a, b], [0.0, 20.0]),
+            web,
+        );
+    }
+}
+
+#[test]
+fn walls_beside_round_holes_are_as_thick_as_the_flat_pieces_leave_them() {
+    // corner to corner, and flat to flat
+    for (from, thick) in [(0.0, 0.7), (0.5, 0.7 + 5.0 * (1.0 - (PI / 24.0).cos()))] {
+        let holes = [
+            round(2.5, [10.0, 10.0], 24, from),
+            round(2.5, [15.7, 10.0], 24, from),
+        ];
+        let [a, b] = holes;
+        expect_thin(
+            &plate(&[rect([0.0; 2], [30.0, 20.0]), a, b], [0.0, 9.0]),
+            thick,
+        );
+    }
+    // a bore beside the side of a block
+    let hole = round(3.0, [10.0, 3.4], 32, 0.0);
+    expect_thin(
+        &plate(&[rect([0.0; 2], [30.0, 20.0]), hole], [0.0, 9.0]),
+        0.4,
+    );
+}
+
+#[test]
+fn a_wall_that_narrows_is_as_thin_as_its_thin_end() {
+    // between other material on both sides, and with an end of its own
+    for (low, high) in [(0.6, 3.0), (1.0, 1.3), (0.3, 7.0)] {
+        let taper = |x: f64| low + (high - low) * x / 40.0;
+        let alone = vec![[0.0, 0.0], [40.0, 0.0], [40.0, taper(40.0)], [0.0, low]];
+        // straight across the lower side
+        expect_thin(&plate(&[alone], [0.0, 15.0]), low);
+        let joined = vec![
+            [-9.0, -9.0],
+            [0.0, -9.0],
+            [0.0, 0.0],
+            [40.0, 0.0],
+            [40.0, 9.0],
+            [0.0, taper(-0.0)],
+            [0.0, 9.0],
+            [-9.0, 9.0],
+        ];
+        let joined: Vec<Flat> = joined
+            .into_iter()
+            .map(|p| if p == [40.0, 9.0] { [40.0, high] } else { p })
+            .collect();
+        expect_thin(&plate(&[joined], [0.0, 15.0]), low);
+    }
+}
+
+#[test]
+fn a_thin_rib_on_a_thick_plate_is_found() {
+    let rib = vec![
+        [0.0, 0.0],
+        [30.0, 0.0],
+        [30.0, 5.0],
+        [15.4, 5.0],
+        [15.4, 6.5],
+        [15.0, 6.5],
+        [15.0, 5.0],
+        [0.0, 5.0],
+    ];
+    expect_thin(&plate(&[rib], [0.0, 20.0]), 0.4);
+}
+
+#[test]
+fn a_wall_under_a_slanted_roof_is_measured_from_the_edge_of_its_room() {
+    // a room whose ceiling is level, below a roof that leans by 50 degrees
+    let slope = (50.0 * PI / 180.0).tan();
+    let (corner, thick) = ([20.0, 10.0], 0.8);
+    // the roof passes the upper right corner of the room at this distance
+    let over = thick / (50.0 * PI / 180.0).cos();
+    let roof = |x: f64| corner[1] + over + (corner[0] - x) * slope;
+    let wide = corner[0] + (corner[1] + over) / slope;
+    let house = vec![[0.0, 0.0], [wide, 0.0], [0.0, roof(0.0)]];
+    let room = rect([4.0, 3.0], [16.0, 7.0]);
+    expect_thin(&plate(&[house, room], [0.0, 12.0]), thick);
+}
+
+/// Eight faces around a middle, which reach out by these
+fn gem([x, y, z]: P, [a, b, c]: P) -> Shape {
+    let points = [
+        [x + a, y, z],
+        [x - a, y, z],
+        [x, y + b, z],
+        [x, y - b, z],
+        [x, y, z + c],
+        [x, y, z - c],
+    ];
+    let mut out = Shape::new();
+    for i in 0..8_usize {
+        let corners = [i & 1, 2 + (i >> 1 & 1), 4 + (i >> 2)];
+        let [p, q, r] = corners;
+        let is_odd = i.count_ones() % 2 == 1;
+        out.extend(faces(
+            &points,
+            &[if is_odd { [q, p, r] } else { [p, q, r] }],
+        ));
+    }
+    out
+}
+
+#[test]
+fn a_place_that_is_thin_only_at_a_corner_is_found() {
+    let around = block([20.0, 20.0, 20.0], [0.0; 3]);
+    // the point of a hollow under the top, one beside another one, and one beside the corner of a room
+    let to_face = all(&[
+        around.clone(),
+        inside_out(&gem([10.0, 10.0, 15.0], [2.0, 2.0, 4.6])),
+    ]);
+    expect_thin(&to_face, 0.4);
+    let two = [
+        gem([6.0, 10.0, 10.0], [3.0, 2.0, 2.0]),
+        gem([12.5, 10.0, 10.0], [3.0, 2.0, 2.0]),
+    ];
+    expect_thin(&all(&[around.clone(), inside_out(&two.concat())]), 0.5);
+    let step = 0.6 / 3.0_f64.sqrt();
+    let rooms = [
+        block([4.0, 4.0, 4.0], [5.0, 5.0, 5.0]),
+        block([4.0, 4.0, 4.0], [9.0 + step, 9.0 + step, 9.0 + step]),
+    ];
+    expect_thin(&all(&[around, inside_out(&rooms.concat())]), 0.6);
+}
+
+/// A wedge that begins with this height and leads to a sharp edge
+fn wedge(long: f64, high: f64) -> Shape {
+    plate(&[vec![[0.0, 0.0], [long, 0.0], [0.0, high]]], [0.0, 12.0])
+}
+
+#[test]
+fn tips_are_no_walls() {
+    for angle in [8.0, 15.0, 25.0, 39.0, 45.0, 60.0_f64] {
+        let high = 10.0;
+        let long = high / (angle * PI / 180.0).tan();
+        expect_thick(&wedge(long, high), 3.0);
+        // the same with its point in the middle
+        let both = plate(
+            &[vec![[0.0, -high / 2.0], [long, 0.0], [0.0, high / 2.0]]],
+            [0.0, 12.0],
+        );
+        expect_thick(&both, 3.0);
+        // a cone with a point, and a flat one with a sharp rim
+        let r = high * (angle / 2.0 * PI / 180.0).tan();
+        expect_thick(&lathe(&[(0.0, 0.0), (r, 0.0), (0.0, high)]), 0.9 * r);
+        let low = 20.0 * (angle * PI / 180.0).tan();
+        expect_thick(&lathe(&[(0.0, 0.0), (20.0, 0.0), (0.0, low)]), 2.0);
+    }
+}
+
+#[test]
+fn a_countersink_and_a_bevel_make_no_wall() {
+    // through a plate of 4 mm, down to a sharp edge at its lower side
+    let sink = |r: f64, wide: f64, land: f64| {
+        lathe(&[(r, 0.0), (20.0, 0.0), (20.0, 4.0), (wide, 4.0), (r, land)])
+    };
+    expect_thick(
+        &lathe(&[(2.0, 0.0), (20.0, 0.0), (20.0, 4.0), (6.0, 4.0)]),
+        3.9,
+    );
+    expect_thick(
+        &lathe(&[(2.0, 0.0), (20.0, 0.0), (20.0, 4.0), (9.0, 4.0)]),
+        3.9,
+    );
+    expect_thick(&sink(2.0, 5.0, 1.0), 3.9);
+    // bevels of 45 degrees on a block and on a plate
+    let beveled = |high: f64, c: f64| {
+        plate(
+            &[vec![
+                [0.0, 0.0],
+                [30.0, 0.0],
+                [30.0, high - c],
+                [30.0 - c, high],
+                [c, high],
+                [0.0, high - c],
+            ]],
+            [0.0, 15.0],
+        )
+    };
+    expect_thick(&beveled(12.0, 0.4), 11.0);
+    expect_thick(&beveled(3.0, 1.0), 2.9);
+    expect_thick(&block([9.0, 8.0, 7.0], [0.0; 3]), 6.9);
+}
+
+/// The corners of a quarter of a circle, from one angle to the next in degrees
+fn arc([x, y]: Flat, r: f64, from: f64, to: f64, steps: u32) -> Vec<Flat> {
+    (0..=steps)
+        .map(|k| {
+            let a = (from + (to - from) * f64::from(k) / f64::from(steps)) * PI / 180.0;
+            [x + r * a.cos(), y + r * a.sin()]
+        })
+        .collect()
+}
+
+#[test]
+fn a_rounded_edge_is_no_wall_and_a_round_nose_is_as_thick_as_it_is() {
+    for steps in [3, 6, 11, 40] {
+        for r in [0.5, 1.0, 1.9] {
+            // the upper edge of a plate of 2 mm
+            let mut outline = vec![[0.0, 0.0], [30.0, 0.0]];
+            outline.extend(arc([30.0 - r, 2.0 - r], r, 0.0, 90.0, steps));
+            outline.extend([[0.0, 2.0]]);
+            expect_thick(&plate(&[outline], [0.0, 15.0]), 2.0);
+        }
+    }
+    // a bar that ends in half a circle of 0.6 mm, and a rod
+    let mut nose = vec![[0.0, 0.3], [0.0, -0.3]];
+    nose.extend(arc([12.0, 0.0], 0.3, -90.0, 90.0, 24));
+    let nose = plate(&[nose], [0.0, 15.0]);
+    assert!((thinnest(&nose, 1.0).unwrap() - 0.6).abs() < 0.01);
+    expect_thick(&nose, 0.59);
+    for sides in [8, 11, 15, 24, 63] {
+        let rod = plate(&[round(1.0, [0.0; 2], sides, 0.0)], [0.0, 15.0]);
+        let found = thinnest(&rod, 2.1).unwrap_or(99.0);
+        let least = 2.0 * (PI / f64::from(sides)).cos().powi(2);
+        assert!((least - 0.001..=2.0).contains(&found), "{sides}: {found}");
+    }
+}
+
+#[test]
+fn a_blunt_tip_is_as_thick_as_its_end() {
+    for angle in [8.0, 20.0, 35.0_f64] {
+        let slope = (angle * PI / 180.0).tan();
+        let blunt = plate(
+            &[vec![
+                [0.0, 0.0],
+                [20.0, 0.0],
+                [20.0, 0.5],
+                [0.0, 0.5 + 20.0 * slope],
+            ]],
+            [0.0, 12.0],
+        );
+        expect_thin(&blunt, 0.5);
+    }
+}
+
+#[test]
+fn sides_that_run_together_slowly_are_a_wall_down_to_nothing() {
+    let slow = wedge(40.0, 2.0);
+    for least in [0.01, 0.5, 1.9] {
+        assert_eq!(thinnest(&slow, least), Some(0.0));
+    }
+}
+
+#[test]
+fn a_box_takes_the_walls_that_begin_in_it() {
+    let shape = grooved(0.3);
+    let look = |line: &str| thinnest_in(&shape, line).map(|(t, _)| t);
+    assert_eq!(look("wall min 1 from 10 -1 -1 to 30 5 21"), Some(0.3));
+    assert_eq!(look("wall min 1 from 0 -1 -1 to 15 5 21"), None);
+    // a wedge that is thicker than asked in the box, and one that is not
+    let blunt = plate(
+        &[vec![[0.0, 0.0], [20.0, 0.0], [20.0, 0.5], [0.0, 4.5]]],
+        [0.0, 12.0],
+    );
+    let look = |line: &str| thinnest_in(&blunt, line).map(|(t, _)| t);
+    assert_eq!(look("wall min 1 from 0 -1 -1 to 15 5 21"), None);
+    let cut = look("wall min 2 from 0 -1 -1 to 15 5 21").unwrap();
+    assert!(
+        (cut - 1.5 * (0.2_f64.atan()).cos()).abs() < 0.001 || (cut - 1.5).abs() < 0.001,
+        "{cut}"
+    );
+    assert_eq!(
+        thinnest_in(&wedge(20.0, 6.0), "wall min 2 from 0 -1 -1 to 15 9 21"),
+        None
+    );
+}
+
+#[test]
+fn the_place_is_in_the_middle_of_the_wall() {
+    let (thick, [x, y, z]) = thinnest_in(&grooved(0.3), "wall min 1").unwrap();
+    assert_eq!((thick, x, y), (0.3, 20.0, 0.15));
+    assert!((0.0..=20.0).contains(&z));
+    let (thick, [x, y, z]) = thinnest_in(&cup(), "wall min 4").unwrap();
+    assert_eq!((thick, z), (3.0, 1.5));
+    assert!(x.hypot(y) < 4.01, "{x} {y} {z}");
+}

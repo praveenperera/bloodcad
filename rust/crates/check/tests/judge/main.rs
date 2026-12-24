@@ -13,6 +13,7 @@ mod meshes;
 mod planted;
 mod shapes;
 mod skins;
+mod thin;
 mod truth;
 mod walls;
 mod ways;
