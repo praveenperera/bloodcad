@@ -191,10 +191,6 @@ const MOST: f64 = 1_048_576.0;
 /// hairs
 const MOST_AT: f64 = REACH + 4.0 * WIDE_HAIR;
 
-/// The most that a push has along an axis. It is a normal of length 1, or in a hull a way of no more
-/// than that and a billionth
-const MOST_PUSH: f64 = 1.0 + 2e-9;
-
 /// The number that all answers take for this one
 fn settle(x: f64) -> f64 {
     // the sign of a zero stays
@@ -223,8 +219,8 @@ impl Nudged {
     fn new(at: V3, push: V3, moves: bool) -> Self {
         let is_within = |p: V3, most: f64| [p.x, p.y, p.z].iter().all(|x| x.abs() <= most);
         debug_assert!(is_within(at, MOST_AT), "{at:?} is out of reach");
-        debug_assert!(is_within(push, MOST_PUSH), "{push:?} is no push");
-        // also in a release, as nothing is known about the answers beyond it
+        // also in a release, as nothing is known about the answers beyond it. A push is about 1 long. In a
+        // hull it can be longer, as the middle of very many points close together is off by rounding
         for p in [at, push] {
             assert!(
                 is_within(p, MOST),

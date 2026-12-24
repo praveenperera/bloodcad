@@ -7,6 +7,7 @@ use crate::exact::{
 };
 use crate::proven::{examples, whole};
 use crate::solid::Solid;
+use crate::tolerance::REACH;
 use crate::trig::pow;
 use crate::vector::{ORIGIN, V3, v3};
 
@@ -257,4 +258,23 @@ fn a_hull_goes_around_points_with_tiny_coordinates() {
     };
     assert_eq!(hull(2e-90), Ok(1.0));
     assert_eq!(hull(2e-110), Ok(1.0));
+}
+
+/// The middle of many points that are close together is only as good as their sum, so a push of a hull
+/// is longer than 1 here
+#[test]
+fn a_hull_takes_many_points_at_the_end_of_the_reach() {
+    let steps = |n: usize| n as f64 * pow(2.0, -33.0);
+    let near = (0..91_107).map(|i| {
+        let [x, y, z] = [i / 2025, i / 45 % 45, i % 45].map(steps);
+        v3(REACH - x, y, z)
+    });
+    let far = [
+        v3(REACH - 0.02, 0.0, 0.0),
+        v3(REACH, 1.6e-4, 0.0),
+        v3(REACH, 0.0, 1.6e-4),
+    ];
+    let points: Vec<V3> = far.into_iter().chain(near).collect();
+    let hull = Solid::hull_of_points(&points).unwrap();
+    assert!((hull.bounds().size().x - 0.02).abs() < 1e-9);
 }
