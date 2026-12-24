@@ -56,9 +56,12 @@ fn held<N: Number>(all: &[Side], far: f64) -> Option<Ball> {
     let little = N::from(BEYOND / 10.0);
     let mut held = [4, 3, 2, 1].map(|k| all.len() - k);
     let mut ball = touching(held.map(|k| planes[k]))?;
-    // between two planes that face each other the ball can lie in many places and gets no smaller for a while. Should the
-    // same planes ever take turns, nobody can tell
-    for _ in 0..200 + 10 * all.len() {
+    // between two planes that face each other the ball can lie in many places and gets no smaller for a while. Then the same
+    // planes can take turns for ever when each time the one that is worst comes in. The first one that is any too far in and
+    // the first one that can go never do, which is known as Bland's rule. It takes more steps, so it comes second
+    let usual = 40 + 2 * all.len();
+    for step in 0..10 * usual {
+        let is_in_order = step >= usual;
         let mut next = None;
         let mut most = little;
         for (k, plane) in planes.iter().enumerate() {
@@ -66,6 +69,9 @@ fn held<N: Number>(all: &[Side], far: f64) -> Option<Ball> {
             if by > most {
                 next = Some(k);
                 most = by;
+                if is_in_order && !held.contains(&k) {
+                    break;
+                }
             }
         }
         // the ball is only as exact as four planes that hardly differ let it be, and then one of them is the worst
@@ -77,7 +83,8 @@ fn held<N: Number>(all: &[Side], far: f64) -> Option<Ball> {
                 most: most_behind(held.map(|k| planes[k]), far),
             });
         };
-        let goes = leaving(held.map(|k| planes[k].way), planes[next].way)?;
+        let first = is_in_order.then_some(held);
+        let goes = leaving(held.map(|k| planes[k].way), planes[next].way, first)?;
         held[goes] = next;
         ball = touching(held.map(|k| planes[k]))?;
     }
@@ -176,8 +183,12 @@ impl<N: Number> Shares<N> {
 /// Which of four planes that hold a ball makes way for one that cuts it, so that the others hold it with the new one
 ///
 /// The pushes of the four on the ball add up to nothing. The new plane takes over a part of each, and one whose push is used
-/// up first goes
-fn leaving<N: Number>(ways: [Way<N>; 4], next: Way<N>) -> Option<usize> {
+/// up first goes. Where a few are used up at once, that is the one with the lowest number, if there are numbers
+fn leaving<N: Number>(
+    ways: [Way<N>; 4],
+    next: Way<N>,
+    numbers: Option<[usize; 4]>,
+) -> Option<usize> {
     let zero = N::from(0.0);
     let shares = Shares::of(ways);
     let (push, taken) = (shares.taken([zero; 3]), shares.taken(next));
@@ -190,6 +201,9 @@ fn leaving<N: Number>(ways: [Way<N>; 4], next: Way<N>) -> Option<usize> {
     // told by what is left of a push. Between normals that nearly lie in one plane all parts get so large that the ratios of
     // different pushes hardly differ
     let ties = can_go().filter(|&k| push[k] - first * taken[k] <= little);
+    if let Some(numbers) = numbers {
+        return ties.min_by_key(|&k| numbers[k]);
+    }
     // the one that is replaced the most leaves the others farthest from lying in each other
     ties.max_by(|&i, &j| taken[i].near().total_cmp(&taken[j].near()))
 }
@@ -353,6 +367,52 @@ mod tests {
             }
         }
         out
+    }
+
+    /// What there is around a place in a thin gap: walls of a few flat pieces that hardly differ, and across the gap their exact
+    /// opposites
+    fn gap(r: &mut Dice) -> Vec<Side> {
+        let mut way = |size: f64| {
+            let mut part = || size * r.between(-1.0, 1.0);
+            Point::new(part(), part(), part())
+        };
+        let (n, x) = (way(1.0).unit(), way(1.0).unit());
+        let y = x.cross(way(1.0)).unit();
+        let is_straight = r.between(0.0, 1.0) < 0.5;
+        let axes = if is_straight {
+            [0, 1, 2].map(crate::point::axis)
+        } else {
+            [x, y, x.cross(y)]
+        };
+        let around = axes.into_iter().flat_map(|n| [n, n * -1.0]);
+        let mut out: Vec<Side> = around.map(|n| (n, r.between(0.0, 20.0))).collect();
+        let mut power = |low, high| 10.0_f64.powf(r.between(low, high));
+        let (little, noise) = (power(-6.5, -0.5), power(-9.0, -5.0));
+        let walls = [power(-4.0, -1.0), power(-4.0, -1.0)];
+        let ways: Vec<Point> = (0..r.between(2.0, 7.0) as usize)
+            .map(|_| {
+                let mut part = || little * r.between(-1.0, 1.0);
+                (n + Point::new(part(), part(), part())).unit()
+            })
+            .collect();
+        for (side, far) in [1.0, -1.0].into_iter().zip(walls) {
+            for &n in &ways {
+                if r.between(0.0, 1.0) < 0.9 {
+                    out.push((n * side, far + noise * r.between(-1.0, 1.0)));
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn planes_across_a_thin_gap_do_not_take_turns_for_ever() {
+        let mut r = Dice(8);
+        for k in 0..30_000 {
+            let (sides, far) = (gap(&mut r), r.between(5.0, 100.0));
+            // it counts only when four planes show that no other ball is larger
+            assert!(largest_ball(&sides, far).is_some(), "{k} {far}: {sides:?}");
+        }
     }
 
     #[test]
