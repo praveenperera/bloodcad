@@ -52,6 +52,7 @@ fn quantities_keep_track_of_their_units() {
             ("hypot(3mm, 4mm)", "5mm"),
             ("max(1mm, 0)", "1mm"),
             ("clamp(9mm, 1mm, 5mm)", "5mm"),
+            ("clamp(9mm, 5mm, 5mm)", "5mm"),
             ("(width / 1mm).floor()", "20"),
             ("(2.4mm / 1mm).round()", "2"),
             ("1kg / 1cm3", "1000g/cm3"),

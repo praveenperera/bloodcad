@@ -133,6 +133,22 @@ const RUNNING: &[Refusal] = &[
         hint: "places count from 0. Go over all elements with `for x in list { .. }`",
     },
     Refusal {
+        lines: "let _size = clamp(5mm, 3mm, 1mm)",
+        code: "nothing_between",
+        at: "clamp(5mm, 3mm, 1mm)",
+        found: "1mm",
+        expected: "a `high` of 3mm or more",
+        hint: "`low` comes first. Where the sizes can cross, say which one counts, as in `min(max(x, low), high)`",
+    },
+    Refusal {
+        lines: "let _count = 5.clamp(low: 3, high: 1)",
+        code: "nothing_between",
+        at: "5.clamp(low: 3, high: 1)",
+        found: "1",
+        expected: "a `high` of 3 or more",
+        hint: "`low` comes first. Where the sizes can cross, say which one counts, as in `min(max(x, low), high)`",
+    },
+    Refusal {
         lines: "let _more = for i in 0..3000000 with _more = 0 { i }",
         code: "too_many_steps",
         at: "for i in 0..3000000 with _more = 0 { i }",

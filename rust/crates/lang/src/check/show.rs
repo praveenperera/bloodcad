@@ -313,6 +313,13 @@ impl Checker<'_> {
     }
 }
 
+/// A value of a kind that never gets long, such as a number
+pub(super) fn written<K: Kind>(ty: &Type, value: &K) -> Flow<String> {
+    let mut line = Line::up_to(MOST_LETTERS);
+    write(ty, value, &mut line)?;
+    Ok(line.done())
+}
+
 /// The line that `dbg` prints for a value
 pub(super) fn debugged<K: Kind>(written: &str, ty: &Type, value: &K) -> Flow<String> {
     let mut place = Line::up_to(MOST_WRITTEN);

@@ -5,13 +5,14 @@ use bloodcad_units::{Angle, Dimension};
 
 use super::call::Receiver;
 use super::expr::{element_kind, same_kind};
+use super::show::written;
 use super::{Checked, Checker, Told, Typed, article};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::kinds::{
     AnyCode, Code, Elements, Kind, KindId, Record as RecordValue, Text, Variant, each, of_element,
     of_kind,
 };
-use crate::machine::{Cause, GrowingList, Machine, Raised, Real, whole};
+use crate::machine::{Cause, GrowingList, Machine, Raised, Real, halt, whole};
 use crate::place::Place;
 use crate::source::Span;
 use crate::syntax::{Argument, Expr, ExprKind};
@@ -104,7 +105,7 @@ core! {
     Quantity Does::Abs, "abs" "abs(x: Q) -> Q" "without its sign";
     Quantity Does::Min, "min" "min(a: Q, b: Q) -> Q" "the smaller one";
     Quantity Does::Max, "max" "max(a: Q, b: Q) -> Q" "the larger one";
-    Quantity Does::Clamp, "clamp" "clamp(x: Q, low: Q, high: Q) -> Q" "the nearest value within the two";
+    Quantity Does::Clamp, "clamp" "clamp(x: Q, low: Q, high: Q) -> Q" "the nearest value from `low` to `high`, where `low` is not above `high`";
     Quantity Does::Sqrt, "sqrt" "sqrt(x: Q^2) -> Q" "the square root, so the side of a square with an area";
     Quantity Does::Squared, "squared" "squared(x: Q) -> Q^2" "times itself";
     Quantity Does::Cubed, "cubed" "cubed(x: Q) -> Q^3" "times itself twice";
@@ -382,15 +383,15 @@ impl Checker<'_> {
                     .code::<Real>()
                     .map(|code| Kind::any(code.map(|value: Real| value.abs()))),
             },
-            Does::Min | Does::Max | Does::Clamp => {
-                let does = function.does;
+            Does::Min | Does::Max => {
+                let is_least = function.does == Does::Min;
                 let (ty, codes) = self.alike(receiver, rest, &place)?;
                 let codes: Option<Vec<AnyCode>> = codes.into_iter().collect();
                 let code = codes.and_then(|codes| {
                     if ty == Type::Whole {
-                        limit::<i64>(does, codes)
+                        nearest_end::<i64>(is_least, codes)
                     } else {
-                        limit::<Real>(does, codes)
+                        nearest_end::<Real>(is_least, codes)
                     }
                 });
                 Typed { ty, code }
@@ -418,6 +419,19 @@ impl Checker<'_> {
                     let square = value * value;
                     if is_squared { square } else { square * value }
                 })
+            }
+            Does::Clamp => {
+                let (ty, codes) = self.alike(receiver, rest, &place)?;
+                let codes: Option<Vec<AnyCode>> = codes.into_iter().collect();
+                let code = codes.and_then(|codes| {
+                    let codes: [AnyCode; 3] = codes.try_into().ok()?;
+                    if ty == Type::Whole {
+                        clamped::<i64>(&ty, codes, span)
+                    } else {
+                        clamped::<Real>(&ty, codes, span)
+                    }
+                });
+                Typed { ty, code }
             }
             Does::Hypot | Does::Atan2 => {
                 let (ty, codes) = self.alike(receiver, rest, &place)?;
@@ -847,36 +861,49 @@ fn flat(inner: KindId, code: Code<Elements<RecordValue>>, span: Span) -> AnyCode
     })))
 }
 
-/// The code of `min`, `max` and `clamp`
-fn limit<K: Kind + PartialOrd + Copy>(does: Does, codes: Vec<AnyCode>) -> Option<AnyCode> {
+/// The code of `min` and `max`
+fn nearest_end<K: Kind + PartialOrd + Copy>(
+    is_least: bool,
+    codes: Vec<AnyCode>,
+) -> Option<AnyCode> {
     let codes: Vec<Code<K>> = codes.into_iter().map(K::known).collect::<Option<_>>()?;
+    let (first, others) = codes.split_first()?;
+    let (first, others) = (first.clone(), others.to_vec());
     Some(Kind::any(Code::<K>::new(move |machine| {
-        let values = codes
-            .iter()
-            .map(|code| code.run(machine))
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(limited(does, &values))
+        others.iter().try_fold(first.run(machine)?, |own, other| {
+            let other = other.run(machine)?;
+            let is_nearer = if is_least { other < own } else { other > own };
+            Ok(if is_nearer { other } else { own })
+        })
     })))
 }
 
-fn limited<T: PartialOrd + Copy>(does: Does, values: &[T]) -> T {
-    let mut values = values.iter().copied();
-    let Some(first) = values.next() else {
-        unreachable!("a call has a first value")
-    };
-    match does {
-        Does::Min => values.fold(first, |a, b| if b < a { b } else { a }),
-        Does::Max => values.fold(first, |a, b| if b > a { b } else { a }),
-        _ => {
-            let low = values.next().unwrap_or(first);
-            let high = values.next().unwrap_or(first);
-            if first < low {
-                low
-            } else if first > high {
-                high
-            } else {
-                first
-            }
+/// The code of `clamp`. With its ends in the wrong order no value lies between them, so the run ends
+fn clamped<K: Kind + PartialOrd + Copy>(
+    ty: &Type,
+    codes: [AnyCode; 3],
+    span: Span,
+) -> Option<AnyCode> {
+    let [value, low, high] = codes.map(K::known);
+    let (value, low, high, ty) = (value?, low?, high?, ty.clone());
+    Some(Kind::any(Code::<K>::new(move |machine| {
+        let (value, low, high) = (value.run(machine)?, low.run(machine)?, high.run(machine)?);
+        if low > high {
+            let (low, high) = (written(&ty, &low)?, written(&ty, &high)?);
+            let message =
+                format!("no value lies from {low} to {high}, so `clamp` has none to give");
+            return halt(
+                Diagnostic::new(ErrorCode::NothingBetween, span, message)
+                    .mismatch(format!("a `high` of {low} or more"), high)
+                    .hint("`low` comes first. Where the sizes can cross, say which one counts, as in `min(max(x, low), high)`"),
+            );
         }
-    }
+        Ok(if value < low {
+            low
+        } else if value > high {
+            high
+        } else {
+            value
+        })
+    })))
 }

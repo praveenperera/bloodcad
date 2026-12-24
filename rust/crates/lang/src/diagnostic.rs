@@ -124,6 +124,8 @@ codes! {
     WholeTooLarge "whole_too_large"
     /// A place behind the end of a list
     BadIndex "bad_index"
+    /// `clamp` with its low end above its high one
+    NothingBetween "nothing_between"
     /// A fit or a requirement about parts of the design that did not reach it
     LostRequirement "lost_requirement"
     /// `ensure` that did not hold
