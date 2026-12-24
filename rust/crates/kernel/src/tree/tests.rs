@@ -75,7 +75,7 @@ fn boxes_in_one_place_and_boxes_without_a_width_still_make_a_tree() {
     assert_eq!(found, Vec::new());
 }
 
-/// `proofs/geometry/clearance/verus/pruned.rs` has models of both searches
+/// `proofs/geometry/clearance/verus/pruned.rs` has models of these searches
 #[test]
 fn a_short_list_is_whole_or_told_as_cut_and_only_what_is_skipped_is_left_out() {
     let boxes = scattered(400);
@@ -106,6 +106,32 @@ fn a_short_list_is_whole_or_told_as_cut_and_only_what_is_skipped_is_left_out() {
     }
     assert!(whole > 20 && cut > 20, "{whole} whole and {cut} cut");
 
+    // the boxes below each node, by the tree itself
+    let below = |node: usize| {
+        let (mut open, mut all) = (vec![node], Vec::new());
+        while let Some(n) = open.pop() {
+            match tree.nodes[n].kind {
+                TreeKind::Leaf { first, count } => {
+                    all.extend(tree.order[TreeKind::leaf(first, count)].iter().copied());
+                }
+                TreeKind::Branch { right } => open.extend([n + 1, right as usize]),
+            }
+        }
+        all
+    };
+    let unwanted = |node: usize| node % 7 == 5;
+    let hidden: Vec<u32> = (0..tree.nodes.len())
+        .filter(|&n| unwanted(n))
+        .flat_map(below)
+        .collect();
+    let probe = tree.nodes[0].bounds;
+    found.clear();
+    tree.collect_unless(probe, unwanted, &mut stack, &mut found);
+    found.sort_unstable();
+    let shown: Vec<u32> = (0..400).filter(|i| !hidden.contains(i)).collect();
+    assert_eq!(found, shown);
+    assert!(!hidden.is_empty() && !shown.is_empty());
+
     let is_skipped = |i: usize, j: usize| (i * 31 + j) % 11 == 3;
     let mut skipped = Vec::new();
     let mut pairs = Vec::new();
@@ -122,19 +148,6 @@ fn a_short_list_is_whole_or_told_as_cut_and_only_what_is_skipped_is_left_out() {
         },
     );
     assert_eq!(none, Ok(false));
-    // the boxes below each node, by the tree itself
-    let below = |node: usize| {
-        let (mut open, mut all) = (vec![node], Vec::new());
-        while let Some(n) = open.pop() {
-            match tree.nodes[n].kind {
-                TreeKind::Leaf { first, count } => {
-                    all.extend(tree.order[TreeKind::leaf(first, count)].iter().copied());
-                }
-                TreeKind::Branch { right } => open.extend([n + 1, right as usize]),
-            }
-        }
-        all
-    };
     for (i, j) in skipped {
         for a in below(i) {
             for b in below(j) {
@@ -152,6 +165,15 @@ fn a_short_list_is_whole_or_told_as_cut_and_only_what_is_skipped_is_left_out() {
         .filter(|&(i, k)| boxes[i].touches(boxes[k]))
         .collect();
     assert_eq!(pairs, want);
+
+    let mut asked = Vec::new();
+    let none = tree.any_meeting(|a, b| {
+        asked.push((a.min(b), a.max(b)));
+        Ok(false)
+    });
+    assert_eq!(none, Ok(false));
+    asked.sort_unstable();
+    assert_eq!(asked, want);
 }
 
 /// The model that Verus proves something about

@@ -54,19 +54,28 @@ fn counts(text: &str) -> Option<(usize, usize)> {
     Some((number(holds)?, number(fails)?))
 }
 
+/// What a model is called, without its folder
+fn name_of(file: &Path) -> String {
+    let stem = file.file_stem().unwrap_or_default();
+    stem.to_string_lossy().into_owned()
+}
+
 /// Proves every model that is wanted. Returns how many do not hold
 pub fn prove(folder: &Path, names: &[String]) -> Result<usize> {
     let mut files: Vec<_> = std::fs::read_dir(folder)?
         .map(|e| Ok(e?.path()))
         .collect::<Result<_>>()?;
-    files.retain(|f| is_wanted(&f.to_string_lossy(), names));
+    files.retain(|f| {
+        let is_model = f.extension().is_some_and(|e| e == "rs");
+        is_model && is_wanted(&name_of(f), names)
+    });
     files.sort();
     if files.is_empty() {
         bail!("no model has such a name");
     }
     let mut bad = 0;
     for file in files {
-        let name = file.file_stem().unwrap_or_default().to_string_lossy();
+        let name = name_of(&file);
         match verus(&file)? {
             Verdict::Holds { count, seconds } => println!("{name}: {count} hold, {seconds:.1} s"),
             Verdict::Fails { text, .. } => {

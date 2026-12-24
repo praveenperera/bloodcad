@@ -485,7 +485,9 @@ pub open spec fn is_due(t: Tree, work: Seq<(u32, u32)>, x: int, y: int) -> bool 
 }
 
 pub open spec fn is_left_out<P: Pairs>(all: &P, x: int, y: int) -> bool {
-    exists|i: int, j: int| all.tree().has(i, x) && all.tree().has(j, y) && #[trigger] all.is_unwanted(i, j)
+    exists|i: int, j: int|
+        0 <= i < all.tree().nodes@.len() && 0 <= j < all.tree().nodes@.len() && all.tree().has(i, x) && all.tree().has(j, y)
+            && #[trigger] all.is_unwanted(i, j)
 }
 
 /// `any_meeting_unless`. When it says no, `holds` is false for each two boxes that meet, but for
