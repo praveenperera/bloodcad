@@ -236,11 +236,12 @@ impl Settled {
             Blemish::Tight
         };
         let worst = thin.max(self.blemish);
-        // the search behind `blemish` misses surfaces that cross along their edges, and only a wide
-        // hair leaves such
-        let crosses = by.hair == Hair::Wide
-            && worst != Blemish::Unfit
-            && self.solid.crosses_near(&self.changed, p, q)?;
+        // the search behind `blemish` misses surfaces that cross along nothing but their edges. A wide
+        // hair leaves such now and then, and a fine one hardly ever and only beside some other flaw. So
+        // a clean result of a fine one does not pay for the slow search
+        let is_asked = by.hair == Hair::Wide || worst != Blemish::None;
+        let crosses =
+            is_asked && worst != Blemish::Unfit && self.solid.crosses_near(&self.changed, p, q)?;
         Ok(if crosses { Blemish::Unfit } else { worst })
     }
 }

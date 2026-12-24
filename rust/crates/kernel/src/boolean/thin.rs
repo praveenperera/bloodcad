@@ -76,8 +76,8 @@ impl Solid {
     /// nothing but edges
     ///
     /// This is `self_crossing` around the triangles marked in `changed`. The search that every
-    /// result goes through misses such places, and only a wide hair leaves them, so no other result
-    /// pays for this
+    /// result goes through misses such places. They come from wide hairs, or stand beside another flaw,
+    /// so a clean result of a fine hair does not pay for this
     pub(super) fn crosses_near(
         &self,
         changed: &Table<Triangle, bool>,

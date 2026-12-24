@@ -56,11 +56,12 @@ impl Solid {
     /// Surfaces that only touch do not count. Refusing a sound solid is worse than missing a flaw
     /// too small to see. So a crossing has to be deeper than rounding, and a triangle too low to
     /// have a sure direction says nothing about a fold. The limits are the mildest that a Boolean
-    /// uses, so everything it returns passes
+    /// uses, so what it finds sound passes here
     ///
     /// Every operation that can bend a surface through itself asks this one search. Only a Boolean
     /// has a faster one, `flaws`, which misses surfaces that cross along nothing but edges, like
-    /// two boxes with parallel sides
+    /// two boxes with parallel sides. It asks for those only where a wide hair moved a solid or the
+    /// result has another flaw, and gives one that crosses back when no nudge makes a better one
     ///
     /// Fails only when the budget is used up
     pub fn self_crossing(&self) -> Result<Option<V3>, Limit> {
