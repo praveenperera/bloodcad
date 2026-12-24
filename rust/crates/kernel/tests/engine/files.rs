@@ -164,6 +164,7 @@ fn a_needle_that_rounding_turns_over_is_no_fold() {
     assert_eq!(back.len(), part.triangle_count());
     let there = Mesh::from_places(&back).unwrap();
     assert_near(there.volume(), part.volume(), 1e-3 * part.volume());
+    assert_eq!(there.to_solids().unwrap().len(), 1);
     assert_eq!(part.bodies().unwrap().len(), 1);
 }
 

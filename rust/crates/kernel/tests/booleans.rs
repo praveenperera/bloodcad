@@ -623,6 +623,7 @@ fn many_solids_join_and_cut_in_one_step() {
     let pairs = [&five[0..2], &five[2..4]].map(|p| p[0].union(&p[1]).unwrap());
     let by_hand = pairs[0].union(&pairs[1]).unwrap().union(&five[4]).unwrap();
     assert!(bar.is_same_as(&by_hand));
+    assert!(!bar.is_same_as(&plate));
 
     assert!(plate.cut_all(&[]).unwrap().is_same_as(&plate));
     let kind = |made: Made| made.unwrap_err().kind;
