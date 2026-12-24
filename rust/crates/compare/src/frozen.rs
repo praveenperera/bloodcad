@@ -5,7 +5,7 @@
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{read, read_to_string};
+use std::fs::{File, read_to_string};
 use std::path::{Path, PathBuf};
 
 use bloodcad_check::{
@@ -367,11 +367,11 @@ impl Frozen {
 impl Checksum {
     /// Reads a file and adds it up
     pub fn of(path: &Path) -> std::io::Result<Self> {
-        let data = read(path)?;
-        let sum = Sha256::digest(&data);
+        let mut sum = Sha256::new();
+        let bytes = std::io::copy(&mut File::open(path)?, &mut sum)?;
         Ok(Self {
-            bytes: data.len() as u64,
-            sha256: sum.iter().map(|b| format!("{b:02x}")).collect(),
+            bytes,
+            sha256: sum.finalize().iter().map(|b| format!("{b:02x}")).collect(),
         })
     }
 }
