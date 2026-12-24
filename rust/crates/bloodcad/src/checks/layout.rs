@@ -137,7 +137,9 @@ impl Filed<'_> {
             unclear(
                 Subject::Bed,
                 &parts,
-                format!("{text}. A grid rounded some of its faces, so it may be {farther} mm over"),
+                format!(
+                    "{text}. A grid or fewer triangles rounded some of its faces, so it may be {farther} mm over"
+                ),
             )
         } else {
             Outcome::Passed.answer(Subject::Bed, &parts, text)

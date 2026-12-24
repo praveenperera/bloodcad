@@ -155,7 +155,7 @@ impl Solid {
             .collect()
     }
 
-    fn split_shells(&self, shells: &Shells) -> Table<Shell, Self> {
+    pub(crate) fn split_shells(&self, shells: &Shells) -> Table<Shell, Self> {
         let mut members: Table<Shell, Vec<Triangle>> = Table::filled(shells.count, Vec::new());
         for (t, &shell) in shells.of.numbered() {
             members[shell].push(t);
@@ -164,7 +164,7 @@ impl Solid {
     }
 
     /// The solid of some triangles. They must be whole surfaces
-    fn part_of(&self, triangles: &[Triangle]) -> Self {
+    pub(crate) fn part_of(&self, triangles: &[Triangle]) -> Self {
         let places: HashMap<Triangle, Triangle> = triangles
             .iter()
             .enumerate()

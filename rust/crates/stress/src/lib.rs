@@ -5,12 +5,14 @@
 
 pub mod answer;
 pub mod arrays;
+pub mod broken;
 pub mod cases;
 pub mod chains;
 pub mod cuts;
 pub mod dice;
 pub mod digest;
 pub mod drawings;
+pub mod edges;
 pub mod frames;
 pub mod free;
 pub mod grown;
@@ -18,11 +20,13 @@ pub mod judge;
 pub mod known;
 pub mod machined;
 pub mod mechanisms;
+pub mod shells;
 pub mod shown;
 pub mod skins;
 mod steps;
 pub mod stored;
 pub mod stretched;
+pub mod thinned;
 pub mod trimmed;
 pub mod truth;
 pub mod written;

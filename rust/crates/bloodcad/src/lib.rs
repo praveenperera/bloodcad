@@ -28,6 +28,7 @@ mod design;
 mod detail;
 mod digest;
 mod drawing;
+mod edge;
 mod export;
 mod face;
 mod fault;
@@ -55,8 +56,10 @@ mod plates;
 mod point;
 mod print;
 mod printer;
+mod repair;
 mod report;
 mod require;
+mod shell;
 mod solid;
 mod split;
 mod stretch;
@@ -68,7 +71,7 @@ mod wire;
 pub use assembly::{Assembly, Mate, Mated, Seat};
 pub use bloodcad_files::{DxfOptions, FilePlace, FileUnit, GlbList, PictureChannel, ScaleSource};
 pub use bloodcad_kernel::{ControlOptions, LineEnds, SurfaceOptions, WallSide};
-pub use bloodcad_kernel::{FaceName, FrameBodies, LatticeSurface, PathEnds, ThinParts};
+pub use bloodcad_kernel::{FaceName, FrameBodies, LatticeSurface, MeshFaults, PathEnds, ThinParts};
 pub use bloodcad_kernel::{GearHand, GivesWay, ToothPlane};
 pub use bloodcad_kernel::{RoundLetters, TextAlign};
 pub use bloodcad_units::{
@@ -85,6 +88,7 @@ pub use detail::{
 };
 pub use digest::Digest;
 pub use drawing::{Drawing, Loop};
+pub use edge::{Across, RadiusAt, RoundRoom};
 pub use export::Export;
 pub use face::{Corner, Edge, EdgeShape, Edges, Face, Faces, Surface};
 pub use fault::{Fault, FaultCode, FaultDetails, FaultPlace, Result};
@@ -105,8 +109,8 @@ pub use gears::{
 };
 pub use implicit::{Graded, Implicit, Ramp};
 pub use import::{
-    DrawingFile, FileOutline, HeightPicture, MeshFile, ScannedPart, StepAssembly, WrittenStep,
-    write_obj, write_step, write_stl_text,
+    DrawingFile, FileOutline, HeightPicture, MeshFile, ScannedPart, StepAssembly, StepBody,
+    StepFile, WrittenStep, write_obj, write_step, write_stl_text,
 };
 pub use joint::{Dovetails, Joint, Pins, Seam};
 pub use measure::{Balance, MainBox, Unrolled};
@@ -118,8 +122,10 @@ pub use place::{Axis, Direction, Move, Plane};
 pub use point::{Point2, Point3, polar};
 pub use print::{File, Leftovers, Project, Saved, save};
 pub use printer::{Bed, Fit, Gap, Printer};
+pub use repair::{DroppedPiece, Fewer, FewerTriangles, FilledHole, Repair, RepairReport, Repaired};
 pub use report::{Answer, Limits, Note, Report, Subject, Verdict};
 pub use require::{PartFit, Requirement};
+pub use shell::{WallWay, Walled};
 pub use solid::Solid;
 pub use topology::{Summary, Topology};
 pub use verify::{Exceptions, Refused, Verified};
@@ -169,8 +175,20 @@ struct InlaysGuide;
 struct FieldsGuide;
 
 #[cfg(doctest)]
+#[doc = include_str!("../../../docs/edges.md")]
+struct EdgesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/shells.md")]
+struct ShellsGuide;
+
+#[cfg(doctest)]
 #[doc = include_str!("../../../docs/files.md")]
 struct FilesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/repair.md")]
+struct RepairGuide;
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/step.md")]

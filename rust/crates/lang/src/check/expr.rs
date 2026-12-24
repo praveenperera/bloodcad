@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use super::{Checked, Checker, Faults, Steps, Told, Typed, article};
+use super::{Checked, Checker, Faults, IfUnread, Steps, Told, Typed, article};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::caller_printer;
 use crate::kinds::{
@@ -397,7 +397,7 @@ impl Checker<'_> {
         };
         match target {
             Target::Name(name) => {
-                self.keep(name, value, steps, false);
+                self.keep(name, value, steps, IfUnread::Tell);
             }
             Target::Parts(names, place) => {
                 let parts = self.parts_of(&value.ty, names.len(), *place, span);
@@ -405,7 +405,7 @@ impl Checker<'_> {
                     text: "_".into(),
                     span: *place,
                 };
-                let from = self.keep(&whole, value, steps, true).code();
+                let from = self.keep(&whole, value, steps, IfUnread::Nothing).code();
                 match parts {
                     Err(Told) => {
                         steps.broken = true;
@@ -417,7 +417,7 @@ impl Checker<'_> {
                                 continue;
                             }
                             let code = part(from.clone());
-                            self.keep(name, Typed { ty, code }, steps, false);
+                            self.keep(name, Typed { ty, code }, steps, IfUnread::Tell);
                         }
                     }
                 }
@@ -734,7 +734,7 @@ impl Checker<'_> {
                 )
                 .mismatch("Result<..>", result.ty.to_string());
                 return Err(self.tell(problem.hint(
-                    "take another value with `.or(..)`, or look at both cases with `match`",
+                    "write `.ok_or(\"why it has to be there\")?`, take another value with `.or(..)`, or look at both cases with `match`",
                 )));
             }
             let problem = Diagnostic::new(ErrorCode::BadQuestionMark, sign, "this cannot fail")
@@ -1202,7 +1202,7 @@ impl Checker<'_> {
         match value {
             Ok(value) => {
                 let ty = value.ty.clone();
-                Ok((ty, self.keep(name, value, around, false)))
+                Ok((ty, self.keep(name, value, around, IfUnread::Tell)))
             }
             Err(told) => {
                 self.declare_broken(name);

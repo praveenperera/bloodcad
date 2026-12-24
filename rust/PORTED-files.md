@@ -37,14 +37,17 @@ purpose".
 | `files/xml_walk` | `files/src/xml.rs` | changed, see below |
 | `files/threemf` | `files/src/threemf.rs`, `files/src/threemf/*` | changed, see below |
 | `files/height_map` | `files/src/picture.rs` | same. It gives rows of numbers, and the type `HeightMap` comes with textures |
-| `files/step`, `files/step_text`, `files/step_faces` | `files/src/step/write.rs`, `files/src/step/lines.rs`, `files/src/step/flat.rs`, `files/src/step/flat/*` | same bytes, see "STEP files" |
-| `files/step_read`, `step_book`, `step_draw`, `step_spline`, `step_tree` | none yet | next |
+| `files/step`, `files/step_text`, `files/step_faces` | `files/src/step/write.rs`, `files/src/step/lines.rs`, `files/src/step/flat.rs`, `files/src/step/flat/*` | same bytes, see "Writing STEP files" |
+| `files/step_read`, `step_book`, `step_draw`, `step_spline`, `step_tree` | `files/src/step/read.rs`, `files/src/step/read/*`, `kernel/src/trimmed/simplest.rs` | same shapes, see "Reading STEP files" |
+| `step/listing` and its parts | `files/src/step/list.rs`, `files/src/step/list/*` | same text but for better rows, see "The listing" |
+| `step/main` | none | the commands belong to `cli` |
+| `steps/` | left out | It runs other programs with a limit on their time, and has nothing to do with STEP files |
 
 Models use these through `bloodcad`: `MeshFile`, `ScannedPart`, `DrawingFile`, `FileOutline`, `HeightPicture`, `Painted`,
-`write_obj`, `write_stl_text`, `write_step`, `StepAssembly` and `WrittenStep`. [docs/files.md](docs/files.md) and
+`write_obj`, `write_stl_text`, `write_step`, `StepAssembly`, `WrittenStep`, `StepFile` and `StepBody`. [docs/files.md](docs/files.md) and
 [docs/step.md](docs/step.md) show them.
 
-### STEP files
+### Writing STEP files
 
 `stress digest steps all 1 700` writes 30,870 files with unions, cuts, hollows, painted parts and assemblies. Both engines give the
 same bytes for all of them, and refuse the same 292 solids at the same places. Of 11,490 more, from seed 5000 on, one differs in the
@@ -57,7 +60,41 @@ bytes too, for 8,790 files.
   this for lists of parts only
 - **Where a body touches itself along an edge**, the face across is the one that the solid knows. Blood takes the last of the two
 
-### Changed on purpose
+### Reading STEP files
+
+`stress files step` writes random bodies as other programs do, with splines, turned and pulled curves, assemblies, units and notes, one
+file in four whole and the others cut, changed or nested. The shape is known by formulas, so the judge does not depend on the reader.
+**Of 40,000 files none was read wrong, stopped the reader or took more than its time**, and 15,891 damaged ones were refused.
+
+`stress digest files step` compares both engines:
+
+| Files | Same | Free surfaces with other triangles | Refused for another reason or line | Only Blood reads | Only Rust reads |
+| --- | --- | --- | --- | --- | --- |
+| 10,000 | 9,022 | 948 | 11 | 15 | 0 |
+
+The other 4 differ in the last digit of a gap, in a name of thousands of letters, or in the box of a body that neither can read. The free surfaces follow the better rules of
+[PORTED-fields.md](PORTED-fields.md), and all bodies between plain faces are the same bit for bit.
+
+Changed on purpose:
+
+- **A unit is there or it is not.** `StepModel::unit` is `None` when no body has one, and a body without a unit is a fault, never taken
+  as millimeters. A length has to be a length in SI, and a prefix on an angle is refused. These are most of the files that only Blood reads
+- **Every fault names the line** of the record, also the ones of a single body
+- **Limits come before memory**: bytes, values, depth, faces and places, words of up to 128 letters, and a budget for records that name
+  each other over and over (`Repeated`). Names are cut at 200 letters, and a list of unknown surfaces after 8 kinds
+- **Whether a body was read is a `Result`** with its shape, so `off` cannot be asked of a body that has none
+
+### The listing
+
+The listing of the same random files is the same text in both engines, but for these changes:
+
+- **Holes, shafts and flats come from the engine's own finder**, which models use too, and not from a second one. Two flush faces count
+  as one, a groove all around parts a shaft, a slot that is open at an edge is a slot and not half of a hole, and a hole with a chamfer
+  says so
+- A damaged record is told in words with its line, and not as the name of an error in the code
+- A body is asked for with `find_body`, which gives a number that is right, or says which bodies there are
+
+### Changed on purpose in the other formats
 
 - **A fault has a place wherever there is one**: the line, the triangle, or the list and number of a GLB entry, and the file
   inside of a 3MF archive. Blood leaves it out for faults of a shape and for missing files. A tag without its end is named by the line
@@ -92,6 +129,9 @@ around it:
 DXF, OBJ and STL are lines and records of numbers, for which the crates do less than is needed here: they drop what they do not
 know without a word and give no lines. So these three readers are ours, as in Blood.
 
+So is the one for STEP. `step-io` 0.4 covers much of the format, but it calls itself experimental, brings 250,000 lines and repairs what
+it reads, where a part to measure needs a refusal. `ruststep` 0.4 has no limit on depth or size, and its last version is from 2024. Our
+reader of records has 320 lines and gives a line for every fault. A second look is worth it when `step-io` settles
+
 ### Tests of Blood that wait
 
-- `a color on half a face changes nothing but the color` compares a simplified solid too, which the kernel cannot make yet

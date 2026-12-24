@@ -1,7 +1,7 @@
 use bloodcad_kernel::{
-    Affine, Direction, FaceFinder, FaceName, FaceNameError, FaceNameErrorKind, FaceNumber, Loop,
-    ORIGIN, RingOptions, RoundOptions, ShapeError, Solid, Surface, Tolerance, Triangle, V3, cone,
-    cylinder, ellipsoid, sphere, v2, v3,
+    Affine, Direction, FaceFinder, FaceName, FaceNameError, FaceNameErrorKind, FaceNumber,
+    FewerOptions, Loop, ORIGIN, RingOptions, RoundOptions, ShapeError, Solid, Surface, Tolerance,
+    Triangle, V3, cone, cylinder, ellipsoid, sphere, v2, v3,
 };
 
 use super::support::{around, assert_near, raised, rod, shifted, stood};
@@ -531,4 +531,38 @@ fn a_name_says_itself_and_its_fault_in_words() {
             .len(),
         0
     );
+}
+
+#[test]
+fn names_stay_when_a_solid_gets_fewer_triangles() {
+    let round = |at: V3| {
+        let options = RoundOptions {
+            at,
+            tolerance: Tolerance::new(0.005, 5.0).unwrap(),
+            ..RoundOptions::default()
+        };
+        cylinder(10.0, 5.0, options).unwrap()
+    };
+    let left = round(ORIGIN).named("left").unwrap();
+    let right = round(v3(15.0, 0.0, 0.0)).named("right").unwrap();
+    let whole = left.union(&right).unwrap();
+    let fewer = |s: &Solid| {
+        let made = s.with_fewer_triangles(0.1, &FewerOptions::default());
+        made.unwrap().solid
+    };
+    let light = fewer(&whole);
+    assert!(light.triangle_count() < whole.triangle_count() / 2);
+    let side = light.named_surface(&feature("left").side(0, 1)).unwrap();
+    assert!(matches!(side, Surface::Cylinder { radius: 10.0, .. }));
+    let end = feature("left").end();
+    assert!(area_of(&light, &end) < area_of(&whole, &end) - 0.5);
+    // the joined top gets smaller as its outline has fewer points, and the part with the name is
+    // still there
+    let joined_tops = fewer(&whole.with_flush_faces_joined());
+    assert!(joined_tops.area() < whole.area() - 1.0);
+    assert_eq!(top_of(&joined_tops, &end), 5.0);
+    // a cut after it takes that part away
+    let tool = around(30.0, 30.0, 10.0, v3(-5.0, 0.0, 3.0));
+    let rest = joined_tops.cut(&tool).unwrap();
+    assert_fails(rest.named_surface(&end), &end, joined(&["right"]));
 }

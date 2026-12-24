@@ -115,7 +115,7 @@ pub(crate) fn point_segment_gap2(p: V3, s: [V3; 2]) -> f64 {
 }
 
 /// The squared distance between two segments, either of which may be a point
-fn segment_gap2([a, b]: [V3; 2], [c, d]: [V3; 2]) -> f64 {
+pub(crate) fn segment_gap2([a, b]: [V3; 2], [c, d]: [V3; 2]) -> f64 {
     let (u, v, w) = (b - a, d - c, a - c);
     let (uu, vv, uv, uw, vw) = (u.dot(u), v.dot(v), u.dot(v), u.dot(w), v.dot(w));
     let wide = uu * vv - uv * uv;
@@ -152,7 +152,7 @@ fn closest_on_segments([a, b]: [V3; 2], [c, d]: [V3; 2]) -> [V3; 2] {
 }
 
 /// The points of two triangles that are closest to each other
-fn closest_on_triangles(p: [V3; 3], q: [V3; 3]) -> [V3; 2] {
+pub(crate) fn closest_on_triangles(p: [V3; 3], q: [V3; 3]) -> [V3; 2] {
     if let Some(x) = pierce_point(p, q).or_else(|| pierce_point(q, p)) {
         return [x, x];
     }

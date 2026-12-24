@@ -55,14 +55,31 @@ pub fn find_fold(at: &[[V3; 3]], pair: &Table<Side, Side>) -> Result<Option<V3>,
 /// edge is within the limit of its neighbor however far the edge is open. It is a fold only if its
 /// surface lies on itself somewhere. A face that consists of nothing but needles is missed
 pub(crate) fn fold_in_file(at: &[[V3; 3]], pair: &Table<Side, Side>) -> Option<V3> {
+    let own = (0..at.len()).map(Id::new).collect();
+    fold_among(at, pair, &FoldSpot::whole(&own))
+}
+
+/// The same for folds that at least one of the triangles marked in `fresh` takes part in
+pub(crate) fn fold_of_new(
+    at: &[[V3; 3]],
+    pair: &Table<Side, Side>,
+    fresh: Table<Spotted, bool>,
+) -> Option<V3> {
+    if !fresh.iter().any(|&is| is) {
+        return None;
+    }
+    let own = (0..at.len()).map(Id::new).collect();
+    let origins = fresh.map(|&is| if is { Origin::New } else { Origin::First });
+    fold_among(at, pair, &FoldSpot::new(&own, fresh, || origins))
+}
+
+fn fold_among(at: &[[V3; 3]], pair: &Table<Side, Side>, spot: &FoldSpot<'_>) -> Option<V3> {
     let facets = file_facets(at);
     let shells = shells_of(pair);
-    let own: Table<Spotted, Triangle> = (0..at.len()).map(Id::new).collect();
-    let spot = FoldSpot::whole(&own);
     let mut sides = Sides::of(&facets);
     let mut surfaces = Surfaces::known(shells.clone());
     spot.fold(&facets, pair, NEEDLE_IN_FILE, &mut surfaces, &mut sides)
-        .or_else(|| lost_wall_between(at, pair, &shells, &facets, &mut sides))
+        .or_else(|| lost_wall_between(at, pair, &shells, &facets, spot, &mut sides))
 }
 
 /// Where the wall between a cavity and the surface around it is too thin for a file
@@ -74,7 +91,9 @@ pub(crate) fn lost_wall(at: &[[V3; 3]], pair: &Table<Side, Side>) -> Option<V3> 
         return None;
     }
     let facets = file_facets(at);
-    lost_wall_between(at, pair, &shells, &facets, &mut Sides::of(&facets))
+    let own: Table<Spotted, Triangle> = (0..at.len()).map(Id::new).collect();
+    let spot = FoldSpot::whole(&own);
+    lost_wall_between(at, pair, &shells, &facets, &spot, &mut Sides::of(&facets))
 }
 
 fn file_facets(at: &[[V3; 3]]) -> Table<Spotted, Facet> {
@@ -88,10 +107,9 @@ fn lost_wall_between(
     pair: &Table<Side, Side>,
     shells: &Shells,
     facets: &Table<Spotted, Facet>,
+    spot: &FoldSpot<'_>,
     sides: &mut Sides,
 ) -> Option<V3> {
-    let own: Table<Spotted, Triangle> = (0..at.len()).map(Id::new).collect();
-    let spot = FoldSpot::whole(&own);
     let whole = || {
         let corners = (0..pair.len()).map(Id::new).collect();
         let points = at.iter().flatten().copied().collect();
@@ -105,5 +123,5 @@ fn lost_wall_between(
         )
     };
     let place = |t: Triangle| at[t.row()];
-    WallSearch::new(shells, place, 1.0, whole).lost_wall(&spot, facets, sides)
+    WallSearch::new(shells, place, 1.0, whole).lost_wall(spot, facets, sides)
 }

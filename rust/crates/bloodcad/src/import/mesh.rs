@@ -4,13 +4,15 @@ use std::num::NonZeroU8;
 use std::sync::Arc;
 
 use bloodcad_files::{self as files, ColoredMesh, FileUnit, PartName};
-use bloodcad_kernel::{self as kernel, FileError, ShapeError};
+use bloodcad_kernel::{self as kernel, FileError, MeshFaults, ShapeError, ThinParts};
 
 use super::refused;
 use crate::bounds::Bounds3;
 use crate::fault::{Fault, FaultCode, InStep, Result};
+use crate::field::{InGridStep, Sampling};
 use crate::filament::Color;
 use crate::painted::Painted;
+use crate::repair::{Repair, Repaired};
 use crate::solid::Solid;
 
 /// The meshes of an STL, OBJ, 3MF or GLB file, in millimeters and in place
@@ -190,11 +192,34 @@ impl ScannedPart {
     /// The separate bodies of the part, each with its cavities. They may overlap
     ///
     /// Fails with the place where the surface is open, faces inward or passes through itself.
-    /// Nothing is repaired in silence
+    /// Nothing is repaired in silence: [`ScannedPart::repaired`] says what it changed
     pub fn solids(&self) -> Result<Vec<Solid>> {
         let solids = self.mesh.mesh().clone().to_solids();
         let solids = solids.map_err(|e| self.damaged(e))?;
         Ok(solids.into_iter().map(Solid::from).collect())
+    }
+
+    /// What keeps the triangles from being a solid. Bodies that face inward or cross each other are
+    /// not in it, as only [`ScannedPart::solids`] looks for them
+    pub fn faults(&self) -> MeshFaults {
+        self.mesh.mesh().faults()
+    }
+
+    /// One sound solid out of the triangles, with what was changed to get it
+    ///
+    /// Bodies that overlap become one, and colors are lost. Fails with the place where a surface
+    /// cannot be saved, or where the repair would have to guess more than allowed
+    pub fn repaired(&self, how: Repair) -> Result<Repaired> {
+        how.of(self.mesh.mesh(), &self.subject())
+    }
+
+    /// A solid built anew from cells around the triangles, for what [`ScannedPart::repaired`] refuses
+    ///
+    /// Edges get as round as the cells are large, and [`Solid::grid_error`] says how far a face may be
+    /// off. It closes a hole of any width without a word, so look at [`ScannedPart::faults`] first
+    pub fn voxel_repaired(&self, sampling: Sampling, thin: ThinParts) -> Result<Solid> {
+        let made = self.mesh.mesh().voxel_repair(sampling.0, thin);
+        made.on_grid(&self.subject()).map(Solid::from)
     }
 
     /// The same bodies with the colors of their faces

@@ -49,7 +49,8 @@ fn main() -> bloodcad::Result<()> {
   you use the drawing
 - `parts()` of a mesh file have a name, and in 3MF and GLB files a color. A 3MF part of a slicer also has its filament
   `slot()`. `solids()` splits a part into its bodies, and `painted()` gives them with the colors of their faces
-- A mesh that is open, inside out or passes through itself is a fault with the place. Nothing is repaired in silence
+- A mesh that is open, inside out or passes through itself is a fault with the place. Nothing is repaired in silence. `repaired()`
+  makes a solid of it and says what it changed, as [repair.md](repair.md) shows
 - `outlines()` of a drawing file have the layer or the `id` as their name. Take them one by one when some are open or cross each
   other. `open_paths()` gives the ones that are open, and `close()` joins the ends of one
 - `DxfOptions { layer, .. }` reads one layer. All others are ignored then, with everything in them that the reader does not know
@@ -57,7 +58,7 @@ fn main() -> bloodcad::Result<()> {
   What would change a shape, such as a pose or packed triangles, is a fault instead
 - A file may have up to 512 MB and 4,000,000 triangles, or 200,000 curves
 - `write_obj` and `write_stl_text` write solids for other programs. For a printer, export the verified design
-- [step.md](step.md) shows how to write a STEP file for a CAD program
+- [step.md](step.md) shows how to read a STEP file of a maker, and how to write one for a CAD program
 
 `Painted` holds a solid with colors and tags on its faces, which `join`, `cut` and `moved` carry along.
 `solid.painted().with_face_color(&face, color)?` starts one.

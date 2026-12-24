@@ -9,12 +9,14 @@ mod holes;
 mod kinds;
 mod passage;
 mod pockets;
+mod remove;
 mod rims;
 mod rolled;
 mod rounds;
 mod rows;
 mod slots;
 mod strips;
+mod unround;
 mod walls;
 
 use std::fmt;
@@ -173,14 +175,12 @@ impl<'s> Topology<'s> {
         s.add_rest();
         s.add_floors();
         let rows = s.rows(&walls);
-        Features {
-            t: self,
-            all: self.numbered(s.finds.into_vec(), rows),
-        }
+        let (all, rows) = self.numbered(s.finds.into_vec(), rows);
+        Features { t: self, all, rows }
     }
 
-    /// Puts the finds in order and tells each its row
-    fn numbered(&self, mut finds: Vec<Find>, rows: Rows) -> Vec<Feature> {
+    /// Puts the finds in order and tells each its row. Gives all rows too
+    fn numbered(&self, mut finds: Vec<Find>, rows: Rows) -> (Vec<Feature>, Vec<RoundRow>) {
         let Rows { mut all, homes } = rows;
         finds.sort_by(|a, b| FeatureKind::order((a.kind, a.at), (b.kind, b.at)));
         let home_of = |x: &Find| match x.kind {
@@ -228,7 +228,8 @@ impl<'s> Topology<'s> {
                 faces: x.faces,
             }
         };
-        finds.into_iter().enumerate().map(feature).collect()
+        let features = finds.into_iter().enumerate().map(feature).collect();
+        (features, all.into_vec())
     }
 }
 

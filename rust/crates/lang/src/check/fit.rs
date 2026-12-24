@@ -9,7 +9,7 @@ use crate::host::Make;
 use crate::kinds::{AnyCode, Code, Kind, KindId, Real, Variant, each, of_element};
 use crate::place::{Place, record};
 use crate::source::Span;
-use crate::syntax::{Expr, ExprKind};
+use crate::syntax::{Binary, Expr, ExprKind};
 use crate::types::Type;
 
 /// How values of one type turn into those of another one, which cannot fail
@@ -50,9 +50,7 @@ impl Checker<'_> {
             (Type::Result(own), Type::Result(other)) if own.is_open() => {
                 Some(Way::Inside(Variant::OK, inside(own, other)?))
             }
-            (Type::List(own), Type::List(other)) if own.is_open() => {
-                Some(Way::Each(inside(own, other)?))
-            }
+            (Type::List(own), Type::List(other)) => Some(Way::Each(inside(own, other)?)),
             (Type::Tuple(own), Type::Tuple(other))
                 if from.is_open() && own.len() == other.len() =>
             {
@@ -285,6 +283,17 @@ impl Checker<'_> {
                 ErrorCode::TypeMismatch,
                 choice_hint(found, expected).map(String::from),
             ),
+            (Type::Quantity(_), Type::Whole)
+                if *found == Type::NUMBER
+                    && matches!(&from.kind, ExprKind::Binary { operator: Binary::Divide, .. }) =>
+            {
+                (ErrorCode::TypeMismatch, Some(DIVISION.to_string()))
+            }
+            (Type::List(own), Type::List(other))
+                if **own == Type::NUMBER && **other == Type::Whole =>
+            {
+                (ErrorCode::TypeMismatch, Some(DIVISION.to_string()))
+            }
             (Type::Quantity(_), Type::Whole) if *found == Type::NUMBER => (
                 ErrorCode::TypeMismatch,
                 Some(format!("{}, or `.floor()` or `.ceil()`", call(".round()"))),
@@ -315,18 +324,54 @@ impl Checker<'_> {
     }
 }
 
+/// What to write for a division that has to stay whole
+const DIVISION: &str = "`a.div(b)` and `a % b` stay whole, and `/` always gives a Number. `.round()`, `.floor()` and `.ceil()` make an Int of one";
+
+/// What makes a solid of something that is none yet
+pub(super) fn solid_hint(found: &Type) -> Option<&'static str> {
+    match found {
+        Type::Geometry(KindId::FreeSurface | KindId::FreePatch) => Some(
+            "make a solid of it first, with `.filled()?`, `.with_thickness(2mm, .Back)?` or `.down_to(GROUND)?`",
+        ),
+        Type::Geometry(KindId::Bar) => {
+            Some("join all bars with `frame(bars)?`, or write `bar.solid()?` for one alone")
+        }
+        _ => None,
+    }
+}
+
+/// What makes the shape that a step takes of another one
+fn shape_hint(found: &Type, expected: &Type) -> Option<&'static str> {
+    match (found, expected) {
+        (_, Type::Geometry(KindId::Solid)) => solid_hint(found),
+        (Type::Geometry(KindId::Loop), Type::Geometry(KindId::Wire)) => {
+            Some("lay it on a plane in space first, as in `outline.on(GROUND)`")
+        }
+        (Type::Geometry(KindId::Path), Type::Geometry(KindId::Wire)) => {
+            Some("lay it on a plane in space first, as in `path.on(GROUND)?`")
+        }
+        _ => None,
+    }
+}
+
 /// What to write where a direction, or something that picks faces and edges, has the wrong form
 fn choice_hint(found: &Type, expected: &Type) -> Option<&'static str> {
+    if let (Type::List(found), Type::List(expected)) = (found, expected) {
+        return shape_hint(found, expected);
+    }
     if let Type::Option(inner) = expected {
         return choice_hint(found, inner);
     }
     let Type::Geometry(expected) = expected else {
         return None;
     };
-    use KindId::{Edge, EdgeFinder, Edges, Face, FaceFinder, FaceName, Faces, Order};
+    use KindId::{
+        Edge, EdgeChoice, EdgeFinder, Edges, Face, FaceChoice, FaceFinder, FaceName, Faces, Order,
+    };
     let of = |kind: KindId| *found == Type::Geometry(kind);
     let listed = |kind: KindId| *found == Type::Geometry(kind).list();
     Some(match *expected {
+        KindId::Solid | KindId::Wire => return shape_hint(found, &Type::Geometry(*expected)),
         KindId::Direction if matches!(found, Type::Tuple(_) | Type::Point3) => {
             "write `X`, `-Z`, or `direction(toward: (1mm, 0mm, 1mm))?`"
         }
@@ -335,7 +380,15 @@ fn choice_hint(found: &Type, expected: &Type) -> Option<&'static str> {
         }
         FaceFinder if of(Order) => "write `solid.first_face(faces(), .Largest)?`",
         EdgeFinder if of(Order) => "write `solid.first_edge(edges(), .Largest)?`",
-        EdgeFinder if of(FaceFinder) => {
+        EdgeChoice if *found == Type::Quantity(Dimension::LENGTH) => {
+            "say which edges first, as in `edges().along(Z)` or `edges().convex()`"
+        }
+        EdgeChoice if listed(Edge) => "write `edges().among(list)`",
+        FaceChoice if listed(Face) => "write `faces().among(list)`",
+        FaceChoice if *found == Type::Text || of(FaceName) => {
+            "a description starts with `faces()`: write `faces().named(\"post\")`"
+        }
+        EdgeFinder | EdgeChoice if of(FaceFinder) => {
             "write `edges().beside(faces().flat())` for the edges of such faces"
         }
         FaceFinder if of(EdgeFinder) => "write `solid.find_edges(..)?` or `solid.edges(..)?`",

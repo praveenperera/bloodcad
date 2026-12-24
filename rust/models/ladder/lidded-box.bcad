@@ -1,0 +1,23 @@
+//! A box with rounded corners, and a lid with a rim that reaches into it
+
+/// Outside, without the lid
+input height: Length = 40mm in 20mm..=120mm
+
+fn build() -> Result<Design> {
+    let outside = rounded_rectangle(width: 80mm, height: 60mm, radius: 5mm)?
+    let room = between(outside.offset(-2mm)?, low: 2mm, high: height + 1mm)?
+    let base = between(outside, low: 0mm, high: height)?.cut(room)?
+    // 0.2 mm away from the wall. The rim begins inside of the plate, so that both become one body
+    let rim = outside.offset(-2.2mm)?
+    let hollow = between(rim.offset(-1.6mm)?, low: height - 7mm, high: height)?
+    let plate = between(outside, low: height, high: height + 2.4mm)?
+    let lid = plate.join(between(rim, low: height - 6mm, high: height + 1mm)?)?.cut(hollow)?
+    let base = part("box", base)?
+    let lid = part("lid", lid, print: turn(180deg, around: X))?
+    design(parts: [base, lid], fits: [clearance(base, lid, gap: 0.2mm, pulled: (0mm, 0mm, 1mm))?])
+}
+
+/// An upright solid with this outline between two heights
+fn between(outline: Drawing, low: Length, high: Length) -> Result<Solid> {
+    outline.extrude(high - low, on: plane(at: (0mm, 0mm, low), facing: Z)?)
+}

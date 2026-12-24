@@ -140,6 +140,8 @@ name = "bloodcad-cli"
 version = "0.1.0"
 dependencies = [
  "bloodcad",
+ "bloodcad-check",
+ "bloodcad-compare",
  "bloodcad-lang",
  "bloodcad-models",
  "clap",

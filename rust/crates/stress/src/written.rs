@@ -10,10 +10,12 @@ mod meshes;
 mod outline;
 mod pictures;
 mod scenes;
+mod step;
 
 use crate::dice::Dice;
 
 pub use judge::{FileVerdict, file_judge};
+pub use step::WrittenBody;
 
 use damage::Damage;
 
@@ -36,10 +38,12 @@ pub enum Written {
     ThreeMf,
     /// PNG in gray and in color
     Picture,
+    /// STEP with exact surfaces, splines, assemblies, units and colors
+    Step,
 }
 
 /// What a whole file holds
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Contents {
     /// Placed meshes
     Parts {
@@ -57,6 +61,8 @@ pub enum Contents {
         /// Of all of them
         sum: f64,
     },
+    /// Bodies with their exact surfaces
+    Bodies(Vec<WrittenBody>),
 }
 
 /// A file with what it holds, or nothing for a damaged one
@@ -70,7 +76,7 @@ pub struct Sample {
 
 impl Written {
     /// All of them
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Stl,
         Self::StlText,
         Self::Obj,
@@ -79,6 +85,7 @@ impl Written {
         Self::Glb,
         Self::ThreeMf,
         Self::Picture,
+        Self::Step,
     ];
 
     /// The word for it in the command
@@ -92,6 +99,7 @@ impl Written {
             Self::Glb => "glb",
             Self::ThreeMf => "3mf",
             Self::Picture => "png",
+            Self::Step => "step",
         }
     }
 
@@ -113,6 +121,7 @@ impl Written {
             Self::Glb => scenes::glb(&mut dice, &mut damage),
             Self::ThreeMf => scenes::threemf(&mut dice, &mut damage),
             Self::Picture => pictures::png(&mut dice, &mut damage),
+            Self::Step => step::step(&mut dice, &mut damage),
         };
         Sample {
             bytes,

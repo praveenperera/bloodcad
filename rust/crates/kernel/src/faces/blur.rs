@@ -35,6 +35,14 @@ impl Blur {
             .map_or(0.0, |i| self.rows[i].1)
     }
 
+    /// The same with every error raised to at least this one
+    pub(crate) fn raised(&self, least: f64) -> Self {
+        let rows = self.rows.iter().map(|&(f, error)| (f, error.max(least)));
+        Self {
+            rows: rows.collect(),
+        }
+    }
+
     /// The same errors when the solid has grown by a map
     pub(crate) fn stretched(&self, by: f64) -> Self {
         Self {
@@ -52,6 +60,14 @@ impl Blur {
         Self {
             rows: self.rows.iter().copied().chain(behind).collect(),
         }
+    }
+
+    /// The errors when the surface moved once more, each face by up to `moved` of its number
+    ///
+    /// Here `count` is how many faces there are
+    pub(crate) fn moved_on(&self, count: usize, moved: impl Fn(FaceNumber) -> f64) -> Self {
+        let faces = (0..count).map(FaceNumber::new);
+        Self::of_faces(faces.map(|f| (f, self.of(f) + moved(f))))
     }
 
     /// The errors after face `f` became `now[f]`, or went away

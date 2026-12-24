@@ -1,24 +1,27 @@
 //! One short text for each result, to compare two engines bit for bit
 
+mod broken;
 mod features;
 mod fields;
 mod files;
 mod frames;
 mod free;
 mod parts;
+mod shells;
 mod sizes;
 mod skins;
 mod steps;
 mod stored;
 mod stretched;
+mod thinned;
 mod trimmed;
 mod walls;
 
 use std::fmt::Write as _;
 
 use bloodcad_kernel::{
-    Affine, Bounds, Curve, Drawing, Growth, Id, LayerHeight, OverhangAngle, OverhangHold,
-    OverhangPlace, ShapeError, Solid, V3, v3,
+    Affine, Bounds, ChamferSize, Curve, Drawing, EdgeError, EdgeTrouble, Growth, Id, LargestEdge,
+    LayerHeight, NoEdgeRoom, OverhangAngle, OverhangHold, OverhangPlace, ShapeError, Solid, V3, v3,
 };
 
 use crate::answer::Answer;
@@ -26,18 +29,23 @@ use crate::arrays::{Array, Plan};
 use crate::cases::{Case, Family};
 use crate::chains::{CHAIN, Chain, Lined};
 use crate::drawings::{Flat, Sizes, Work};
+use crate::edges::CaseError;
+use crate::edges::family::{Edges, Worked};
 
+pub use broken::digest_broken;
 pub use features::{digest_features, digest_machined};
 pub use fields::digest_grown;
 pub use files::digest_file;
 pub use frames::digest_frame;
 pub use free::digest_free;
 pub use parts::digest_parts;
+pub use shells::{digest_any_shells, digest_mixed, digest_shells};
 pub use sizes::digest_sizes;
 pub use skins::{digest_grip, digest_inlay, digest_nozzle, digest_skin, digest_texture};
 pub use steps::digest_steps;
 pub use stored::{digest_found, digest_stored};
 pub use stretched::digest_stretched;
+pub use thinned::digest_thinned;
 pub use trimmed::digest_trimmed;
 pub use walls::digest_walls;
 
@@ -78,6 +86,32 @@ pub fn digest_of(s: &Solid) -> String {
         h.add(f.index() as u64);
     }
     format!("{}:{}", s.triangle_count(), h.0)
+}
+
+/// Three texts for a solid: its points and triangles, its face numbers, and how many faces it has
+///
+/// So that a change to the faces does not hide whether the shape is still the same
+fn digest_shape(s: &Solid) -> String {
+    let mut shape = Hash::new();
+    for n in [s.points().len(), s.triangle_count()] {
+        shape.add(n as u64);
+    }
+    for p in s.points() {
+        for x in [p.x, p.y, p.z] {
+            shape.add((x + 0.0).to_bits());
+        }
+    }
+    for c in s.corners() {
+        shape.add(c.row() as u64);
+    }
+    let mut numbers = Hash::new();
+    numbers.add(s.face_count() as u64);
+    for f in s.face_numbers() {
+        numbers.add(f.index() as u64);
+    }
+    let found = s.topology();
+    let found = found.map_or_else(|_| "none".into(), |t| t.faces().len().to_string());
+    format!("{}:{}/{}/{found}", s.triangle_count(), shape.0, numbers.0)
 }
 
 fn digest_answer(a: &Answer) -> String {
@@ -184,6 +218,65 @@ pub fn digest_flat(family: Flat, seed: u64) -> String {
     });
     let [a, b] = pair.map(|d| digest_drawing(&d));
     format!("{a} {b} {}", made.join(" "))
+}
+
+/// The bits of a number, with both zeros as the same
+fn bits(x: f64) -> u64 {
+    (x + 0.0).to_bits()
+}
+
+fn digest_edge_error(e: &CaseError) -> String {
+    let NoEdgeRoom {
+        place: p,
+        why,
+        largest,
+    } = match e {
+        CaseError::Edge(EdgeError::NoRoom(room)) => room,
+        CaseError::Edge(EdgeError::Shape(e)) | CaseError::Shape(e) => {
+            return format!("ShapeError.{:?}", e.kind);
+        }
+        CaseError::Edge(e) => return format!("{e:?}"),
+        CaseError::Pick(e) => return format!("{:?}", e.kind),
+    };
+    let why = match *why {
+        EdgeTrouble::Bend(r) => format!("Bend,{}", bits(r)),
+        EdgeTrouble::Narrow(w) => format!("Narrow,{}", bits(w)),
+        EdgeTrouble::Together => "Together".into(),
+        EdgeTrouble::NotSeen => "NotSeen".into(),
+    };
+    let largest = match *largest {
+        LargestEdge::Radius { radius, .. } => format!("Radius,{}", bits(radius)),
+        LargestEdge::Chamfer { size, .. } => match size {
+            ChamferSize::Even(on) => format!("Even,{}", bits(on)),
+            ChamferSize::Uneven { on, across } => {
+                format!("Uneven,{},{}", bits(on), bits(across))
+            }
+            ChamferSize::Angled { on, degrees } => {
+                format!("Angled,{},{}", bits(on), bits(degrees))
+            }
+        },
+        LargestEdge::InPlaceOf { asked, radius } => {
+            format!("InPlaceOf,{},{}", bits(asked), bits(radius))
+        }
+        LargestEdge::Every(share) => format!("Every,{}", bits(share)),
+        LargestEdge::NotFound => "NotFound".into(),
+        LargestEdge::Unsure => "Unsure".into(),
+    };
+    let [x, y, z] = [p.x, p.y, p.z].map(bits);
+    format!("NoEdgeRoom,{x},{y},{z},{why},{largest}")
+}
+
+/// The solids of a family of edges, each before and after the work
+pub fn digest_edges(family: Edges, seed: u64) -> String {
+    let made = match family.results(seed) {
+        Ok(made) => made,
+        Err(e) => return format!("unbuilt {e}"),
+    };
+    let one = |Worked { solid, made }: &Worked| {
+        let made = made.as_ref().map_or_else(digest_edge_error, digest_shape);
+        format!("{}={made}", digest_of(solid))
+    };
+    made.iter().map(one).collect::<Vec<_>>().join(" ")
 }
 
 /// The hash of some numbers, with how many things they describe

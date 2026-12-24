@@ -8,6 +8,7 @@ use super::{Checked, Checker, Told, Typed, article};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::kinds::{
     AnyCode, Code, Elements, Kind, KindId, Record as RecordValue, Text, Variant, each, of_element,
+    of_kind,
 };
 use crate::machine::{Cause, GrowingList, Machine, Raised, Real, whole};
 use crate::place::Place;
@@ -69,6 +70,7 @@ enum Does {
     Or,
     IsSome,
     IsNone,
+    OkOr,
     Upper,
     Lower,
     Chars,
@@ -132,6 +134,7 @@ core! {
     Option Does::Or, "or" "or(value: Option<T>, other: T) -> T" "the value, or the other one if it is missing";
     Option Does::IsSome, "is_some" "is_some(value: Option<T>) -> Bool" "whether it is there";
     Option Does::IsNone, "is_none" "is_none(value: Option<T>) -> Bool" "whether it is missing";
+    Option Does::OkOr, "ok_or" "ok_or(value: Option<T>, reason: Text) -> Result<T>" "the value, or a fault with this reason if it is missing";
     Text Does::Upper, "upper" "upper(text: Text) -> Text" "in capitals";
     Text Does::Lower, "lower" "lower(text: Text) -> Text" "in small letters";
     Text Does::Chars, "chars" "chars(text: Text) -> List<Text>" "its characters";
@@ -593,6 +596,28 @@ impl Checker<'_> {
                     ty: Type::Text.list(),
                     code: code.map(Kind::any),
                 }
+            }
+            Does::OkOr => {
+                let Type::Option(inner) = &own.ty else {
+                    return Err(Told);
+                };
+                let ty = (**inner).clone().result();
+                let reason = self
+                    .value_of(rest[0], &Type::Text, "the reason of `ok_or`")
+                    .and_then(Text::known);
+                let kind = inner.kind();
+                let code = own.code::<Variant>().zip(reason).map(|(own, reason)| {
+                    Kind::any(Code::new(move |machine: &mut Machine| {
+                        let own = own.run(machine)?;
+                        if own.tag != Variant::SOME {
+                            let reason = reason.run(machine)?;
+                            let fault = Raised::new(Cause::Own(reason), span);
+                            return Ok(Variant::of(Variant::ERR, fault));
+                        }
+                        of_kind!(kind, K => Ok(Variant::of(Variant::OK, own.only::<K>()?)))
+                    }))
+                });
+                Typed { ty, code }
             }
             Does::Fault => Typed {
                 ty: Type::Geometry(KindId::Fault),
