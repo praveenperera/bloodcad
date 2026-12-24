@@ -4,7 +4,7 @@ mod project;
 mod settings;
 mod xml;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 use std::io::{Cursor, Read as _};
 use std::rc::Rc;
 
@@ -138,6 +138,8 @@ const SOLID: &str = "model";
 
 /// An object of the file. It has a mesh, other objects, or both
 struct Object {
+    /// The file of the archive that it is in, whose lists of materials it names
+    file: Rc<str>,
     name: String,
     kind: String,
     /// The material of all triangles without one of their own
@@ -169,21 +171,23 @@ struct Reference {
 
 type Objects = FxHashMap<(Rc<str>, u32), Object>;
 
+/// Lists of base materials by the file of the archive and their number there
+type Materials = FxHashMap<(Rc<str>, u32), Vec<Material>>;
+
 /// All that a 3MF file says, with its numbers still in place of what they name
 struct Loaded {
     objects: Objects,
     items: Vec<Reference>,
     settings: SlicerSettings,
     metadata: Settings,
-    /// Base materials by the number of their list
-    materials: BTreeMap<u32, Vec<Material>>,
+    materials: Materials,
 }
 
 impl Loaded {
     fn read(data: &[u8], limits: &Limits) -> Result<Self> {
         let mut archive = Archive::open(data, limits)?;
         let start = archive.start()?;
-        let mut objects = Objects::default();
+        let (mut objects, mut materials) = (Objects::default(), Materials::default());
         let mut main = None;
         let mut seen = FxHashSet::default();
         let mut waiting = VecDeque::from([Rc::clone(&start)]);
@@ -194,7 +198,7 @@ impl Loaded {
             let text = archive
                 .file(&path)?
                 .ok_or_else(|| ThreeMfError::Missing(shortened(&path)))?;
-            let mut model = read_model(&text, &path, limits, &mut objects)?;
+            let mut model = read_model(&text, &path, limits, &mut objects, &mut materials)?;
             waiting.extend(model.files.drain(..));
             waiting.extend(model.items.iter().map(|i| Rc::clone(&i.file)));
             // the main model is the first one that is read
@@ -205,10 +209,7 @@ impl Loaded {
             None => SlicerSettings::default(),
         };
         let Some(ModelFile {
-            items,
-            metadata,
-            materials,
-            ..
+            items, metadata, ..
         }) = main
         else {
             return Err(ThreeMfError::NoMesh);
@@ -359,15 +360,15 @@ struct ModelFile {
     items: Vec<Reference>,
     files: Vec<Rc<str>>,
     metadata: Settings,
-    materials: BTreeMap<u32, Vec<Material>>,
 }
 
-/// Reads one model file into `objects`
+/// Reads one model file into `objects` and `materials`
 fn read_model(
     data: &[u8],
     path: &Rc<str>,
     limits: &Limits,
     objects: &mut Objects,
+    materials: &mut Materials,
 ) -> Result<ModelFile> {
     let mut tags = Tags::new(data, limits.nesting);
     let mut out = ModelFile::default();
@@ -442,6 +443,7 @@ fn read_model(
             }
         } else if tags.within(Element::Resources, Element::Object) {
             let object = Object {
+                file: Rc::clone(path),
                 name: text_of(&element, "name")?
                     .unwrap_or_default()
                     .trim()
@@ -467,14 +469,17 @@ fn read_model(
             out.items.push(reference(&element, path, scale)?);
         } else if tags.within(Element::Resources, Element::BaseMaterials) {
             list = whole_of(&element, "id")?;
-            out.materials.insert(list, Vec::new());
+            materials.insert((Rc::clone(path), list), Vec::new());
         } else if tags.within(Element::BaseMaterials, Element::Base) {
             let said = |name| Ok(text_of(&element, name)?.unwrap_or_default());
             let material = Material {
                 name: said("name")?,
                 color: said("displaycolor")?,
             };
-            out.materials.entry(list).or_default().push(material);
+            materials
+                .entry((Rc::clone(path), list))
+                .or_default()
+                .push(material);
         } else if tags.within(Element::Model, Element::Metadata) {
             about = text_of(&element, "name")?;
         }

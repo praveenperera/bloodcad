@@ -794,3 +794,52 @@ fn parts_come_with_their_names_from_a_folder_and_from_a_file() {
     );
     assert_eq!(told(&at("foot.stl")), [("foot".to_owned(), 1, 3.0)]);
 }
+
+#[test]
+fn each_file_of_a_project_has_its_own_lists_of_materials() {
+    let mesh = mesh_xml(&block([10.0; 3], [0.0; 3]));
+    let list = |name: &str| {
+        format!(
+            "<basematerials id=\"9\"><base name=\"{name}\" displaycolor=\"#000000\"/></basematerials>"
+        )
+    };
+    let own = |list: &str| {
+        format!(
+            "<model><resources>{list}<object id=\"1\" pid=\"9\" pindex=\"0\">{mesh}</object></resources></model>"
+        )
+    };
+    let main = |list: &str| {
+        format!(
+            "<model><resources>{list}<object id=\"2\"><components><component path=\"/3D/one.model\" objectid=\"1\"/></components></object></resources>
+             <build><item objectid=\"2\"/></build></model>"
+        )
+    };
+    let folder = tempfile::tempdir().expect("there is room for a folder");
+    let path = folder.path().join("a.3mf");
+    let material = |main: &str, one: &str| {
+        let data = packed(&[("3D/3dmodel.model", main), ("3D/one.model", one)]);
+        std::fs::write(&path, data).expect("the folder can be written");
+        let mut all = read_project(&path, &Limits::USUAL)?;
+        Ok::<_, ReadError>(
+            all.items
+                .remove(0)
+                .bodies
+                .remove(0)
+                .material
+                .map(|m| m.name),
+        )
+    };
+    // the main file has the same number for another material, or for none
+    for other in [list("white"), String::new()] {
+        let found = material(&main(&other), &own(&list("black"))).expect("the file is sound");
+        assert_eq!(found.as_deref(), Some("black"), "{other}");
+    }
+    let error = material(&main(&list("white")), &own("")).unwrap_err();
+    assert!(
+        matches!(
+            error,
+            ReadError::ThreeMf(ThreeMfError::NoMaterial { list: 9, place: 0 })
+        ),
+        "{error:?}"
+    );
+}

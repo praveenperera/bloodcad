@@ -61,8 +61,10 @@ struct Agreement {
 
 impl Agreement {
     fn parse(limit: Option<&str>, spacing: Option<&str>, usual: f64) -> Option<Self> {
-        let limit = limit.map_or(Some(f64::INFINITY), |t| t.parse().ok())?;
-        let spacing = spacing.map_or(Some(usual), |t| t.parse().ok())?;
+        // words such as `inf` are numbers for Rust. Places without end between them would measure the corners only
+        let number = |t: &str| t.parse().ok().filter(|x: &f64| x.is_finite());
+        let limit = limit.map_or(Some(f64::INFINITY), number)?;
+        let spacing = spacing.map_or(Some(usual), number)?;
         (limit >= 0.0 && spacing >= 0.05).then_some(Self { limit, spacing })
     }
 

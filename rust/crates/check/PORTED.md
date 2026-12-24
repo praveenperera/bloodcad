@@ -52,7 +52,8 @@ an end:
   second is refused
 - Coordinates that do not fit into 32 bits are refused, as no binary STL file can hold them
 - A mesh, a body or a plate whose file is outside of the folder is refused
-- `pid`, `p1` and `pindex` in a 3MF file have to be whole numbers, and name a material that is there
+- `pid`, `p1` and `pindex` in a 3MF file have to be whole numbers. Whether they name a base material that is there is asked
+  only where materials are read, for `crates/compare`, as other lists of colors carry no shape
 - A byte order mark before XML or JSON is skipped
 - A closed surface that faces inward with no material around it, such as a small body that is inside out beside a sound one, is
   a fault of a file and of a list of facts too, with status 1. The reference looks at the volume of the whole file, which
@@ -85,7 +86,7 @@ an end:
   reference goes on for as long as it takes
 - Two more lines that the reference does not have: `inside out: ...` for a fault that it shows only as a minus before the
   volume, and `note: sealed hollows inside: N`, which is no fault and leaves the status
-- A wrong limit on the command line always ends with status 2
+- A wrong limit on the command line always ends with status 2, and `inf` is one
 - In `parts`, a folder with a file that cannot be read shows only that, and not the notes on the parts before it
 - `gap all ... when ...` refuses parts with open edges as every other movement does
 - Two outlines that leave less than 0.000001 mm of each other have nothing left
