@@ -1,0 +1,70 @@
+//! A mudguard that bends around a bicycle wheel, in three pieces that slide into each other
+
+/// Thickness of the wall. Where two pieces meet, each has half of it, less the room for glue
+input wall: Length = 2.4mm in 2mm..=3mm
+
+/// From the axle to the middle of the arch
+let wheel = 330mm
+let front = 42deg
+let rear = 138deg
+/// How far a tongue reaches under the next piece, and the gaps along and across the wall
+let tongue = 2deg
+let slit = 0.05deg
+let glue = 0.2mm
+let half = (wall - glue) / 2
+
+fn build() -> Result<Design> {
+    let first = piece(from: front, to: 74deg)?.cut(over_tongue(74deg)?)?
+    let second = piece(from: 74deg + slit, to: 106deg)?.cut_all([over_tongue(106deg)?, under_start(74deg)?])?
+    let third = arch(from: 106deg + slit, to: rear, outer: 0mm, inner: wall, side: 70deg)?.cut(under_start(106deg)?)?
+    let lugs = for y in [-22mm, 27mm] { lug(y)? }
+
+    let first = part("front", first, print: turn(front, around: Y))?
+    let second = part("middle", second.join_all(lugs)?, print: turn(74deg + slit, around: Y), supports: .Everywhere, most_overhang: 1000mm2)?
+    let third = part("rear", third, print: turn(rear - 180deg, around: Y))?
+    design(
+        parts: [first, second, third],
+        fits: [clearance(first, second, gap: 0.2mm)?, clearance(second, third, gap: 0.2mm)?],
+    )
+}
+
+/// The wall with a tongue behind its end, which is as thick as the wall until it is cut
+fn piece(from: Angle, to: Angle) -> Result<Solid> { arch(from: from, to: to + tongue, outer: 0mm, inner: wall, side: 70deg) }
+
+/// What lies over a tongue, and what the next piece leaves out for it
+fn over_tongue(at: Angle) -> Result<Solid> { arch(from: at, to: at + 2 * tongue, outer: -1mm, inner: wall - half, side: 75deg) }
+fn under_start(end: Angle) -> Result<Solid> { arch(from: end - tongue, to: end + tongue + slit, outer: half, inner: wall + 1mm, side: 75deg) }
+
+/// A part of the arch between two depths below its outside
+fn arch(from: Angle, to: Angle, outer: Length, inner: Length, side: Angle) -> Result<Solid> {
+    let steps = 8
+    let cuts = for i in 0..=steps {
+        let at = from + (to - from) * (i / steps)
+        let radius = 26mm + 8mm * ((at - front) / (rear - front))
+        cut_at(at, outer: radius - outer, inner: radius - inner, side: side)?
+    }
+    loft(cuts)?.filled()
+}
+
+/// The cut through the wall in a plane through the axle
+fn cut_at(at: Angle, outer: Length, inner: Length, side: Angle) -> Result<Wire> {
+    joined_wires([
+        wire_arc(from: on_ring(at, outer, -side), through: on_ring(at, outer, 0deg), to: on_ring(at, outer, side))?,
+        wire([on_ring(at, outer, side), on_ring(at, inner, side)])?,
+        wire_arc(from: on_ring(at, inner, side), through: on_ring(at, inner, 0deg), to: on_ring(at, inner, -side))?,
+        wire([on_ring(at, inner, -side), on_ring(at, outer, -side)])?,
+    ])
+}
+
+/// A place on the ring around the middle of the arch
+fn on_ring(at: Angle, radius: Length, angle: Angle) -> Point3 {
+    let out = wheel + radius * cos(angle)
+    (out * cos(at), radius * sin(angle), out * sin(at))
+}
+
+/// A plate for a stay, round below around its hole
+fn lug(y: Length) -> Result<Solid> {
+    let on = plane(at: (0mm, y, 334mm), facing: -Y)?
+    let shape = rectangle(width: 16mm, height: 8mm, at: (0mm, 4mm))?.join(circle(radius: 8mm)?)?
+    shape.cut(circle(radius: 2.1mm)?)?.extrude(5mm, on: on)
+}
