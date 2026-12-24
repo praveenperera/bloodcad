@@ -415,8 +415,12 @@ impl Fault {
                     Err(e) => stopped = Some(e),
                 },
             );
-            if let Some(at) = found.pop() {
-                return Ok(Some((By::Step(""), at)));
+            // several lists can show it, each at another step, and any of them may be the first to end
+            found.sort();
+            let is_there =
+                |at: &&String| matches!(self.by, By::Step(action) if at.contains(action));
+            if let Some(at) = found.iter().find(is_there).or(found.first()) {
+                return Ok(Some((By::Step(""), at.clone())));
             }
         }
         // a list without an answer cannot show that the mistake is not in it

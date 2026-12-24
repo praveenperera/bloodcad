@@ -24,19 +24,19 @@ killed after any step.
 
 | Claim | Property | Bounds, distinct states and depth |
 |---|---|---|
-| No file ever has the contents of another path | `RightFile` | save, 3 runs of 2 or 3 files: 179,111, depth 112 |
+| No file ever has the contents of another path | `RightFile` | save, 4 runs of up to 3 files, any kills, and work of a person between them: 179,111, depth 112 |
 | An export that says "done" has written all of its files | `SaysDone` | the same |
-| One that is refused, or says that no file changed, changed none, in exports without pictures | `SaysRefused`, `SaysUnchanged` | the same, and up to 2 steps that the disk refuses: 48,829, depth 79 |
-| When files cannot be put back, the error names every one that stayed new | `SaysMixed` | the same |
-| When one stays new, the order of parts stays new with it. An export anew that was cut off leaves its mark | `GuardStays`, `CutIsMarked` | the same, and in a folder that is laid out anew: 56,841, depth 79 |
+| One that is refused, or says that no file changed, changed none, in exports without pictures | `SaysRefused`, `SaysUnchanged` | the same, and 3 runs with up to 2 steps that the disk refuses: 75,444, depth 90 |
+| When files cannot be put back, the error names every one that stayed new | `SaysMixed` | 3 runs with 2 refusals, as above |
+| When one stays new, the order of parts stays new with it. An export anew that was cut off leaves its mark | `GuardStays`, `CutIsMarked` | the same, and in a folder that is laid out anew: 84,058, depth 90 |
 | After a kill at any step the next export works, and takes no file of its own for foreign | `Knows`, `Clears`, `LastWorks` | the same |
-| Work that a person saves between two exports is never written over | `KeepsWork` | save, up to 2 failures: 91,473, depth 87 |
-| A picture that cannot be written, or that a person changed, stays out alone, and the claims above hold for the other files. What an error says is then true of the last try only, see `found_second_try` below | the same, and `KeepsWork` | save with a picture, 3 runs of 3 files, 2 steps that the disk refuses: 117,341, depth 118. With work of a person and one refusal: 146,872, depth 106 |
+| Work that a person saves between two exports is never written over | `KeepsWork` | save, 3 runs with 2 refusals: 243,993, depth 90 |
+| A picture that cannot be written, or that a person changed, stays out alone, and the claims above hold for the other files. What an error says is then true of the last try only, see `found_second_try` below | the same, and `KeepsWork` | save with a picture, 3 runs of 3 files, 2 steps that the disk refuses: 117,341, depth 118. With work of a person: 409,935, depth 118. Laid out anew: 131,111, depth 118 |
 | Every export ends, and the last one ends well, if the system gives each program its turn | `AllEnd`, `LastEndsWell` | save: 75,444, depth 90. With a picture: 117,341, depth 118 |
-| Only the design that was verified last goes into a folder, and never one that changed since | `OnlyVerified` | folder, 6 designs, 4 lists of exceptions, any number of changes and exports: 6,214,354, depth 43 |
+| Only the design that was verified last goes into a folder, and never one that changed since | `OnlyVerified` | folder, 6 designs, 4 lists of exceptions, any number of changes and exports: 6,214,489, depth 43 |
 | An export that is done leaves one design in all of its files | `DoneIsWhole` | the same |
 | The report has every answer that does not hold on the layout beside it, and an exception covers only its own answer | `ReportFits`, `OnlyExcepted` | the same |
-| An exception whose name no answer has is refused, unless somebody asked for those that are there only | `NamedIsKnown` | the same, with strict exceptions: 3,318,055, depth 43 |
+| An exception whose name no answer has is refused, unless somebody asked for those that are there only | `NamedIsKnown` | the same, with strict exceptions: 3,318,175, depth 43 |
 | A folder is told as stale exactly when it is, also after a kill, unless nobody can tell, which is said | `SameIsSame`, `StaleIsStale` | the same |
 | The place of a part never becomes that of another, until somebody lays the folder out anew | `PlaceStays`, `KnowsParts` | the same |
 | After a kill the same export is not refused for the order of its parts | `AgainWorks` | the same |
@@ -44,10 +44,10 @@ killed after any step.
 | Files are called those of this design only when all of them are as its export writes them, and when they are, no other answer comes but that nobody can tell | `FreshIsFresh`, `CannotTellIsSaid`, `FreshIsTold` | there, 4 exports of 3 designs, 2 changes by a person, 2 failures: 987,996, depth 30 |
 | Exactly the files that a person changed are called changed, and no export replaces them. Old and missing ones are called stale | `ChangedIsByHand`, `ChangedIsKept`, `StaleIsNotByHand` | the same. Where the hidden list can get lost, only the row above and `ChangedIsKept`: 1,133,614, depth 30 |
 | A look at a folder says what was so at some moment of it | `SameWasSo`, `StaleWasSo` | look, 3 exports: 253, depth 17 |
-| Work in a budget says "ok" only when each piece was done in full, also when the work hides a refusal | `OkIsWhole`, `OkIsSmall` | budget, 3 runs, one of them inside another, 5 pieces, 2 threads and all limits: 121,604,120, depth 69. 3 threads and one limit at a time: up to 28,645,629, depth 68 |
+| Work in a budget says "ok" only when each piece was done in full, also when the work hides a refusal, unless one solid is too large for a run and for the one around it, see `found_both` below | `OkIsWhole`, `OkIsSmall` | budget, 3 runs, one of them inside another, 5 pieces, 2 threads and all limits: 121,604,120, depth 69. 3 threads and one limit at a time: up to 28,645,629, depth 68 |
 | A run tells only a limit of its own or of the run around it, also when both callers are threads of one pool | `TellsOwn`, `RightBudget` | the same; in one pool: 2,352,095, depth 60 |
 | No run gives an answer while a piece of it still works, and each run ends if its threads get their turn | `NobodyLeft`, `AllEnd` | the same; the end with 4 pieces: 736,940, depth 51 |
-| A model file is whole at every moment, and `fmt` leaves nothing behind unless it is killed | `Whole`, `Clean` | replace, 3 programs, 2 saves of a person: 43,984, depth 18 |
+| A model file is whole at every moment, and `fmt` leaves nothing behind unless it is killed, also when the disk refuses a step | `Whole`, `Clean` | replace, 3 programs, 2 saves of a person: 92,152, depth 18 |
 
 More runs, files or parts could still show something that needs all of them at once. For the steps of saving, three files
 are the least that show a failed way back, and three runs the least with a kill of a repair. A fourth of either only
@@ -66,6 +66,10 @@ It is not enough that `part-order.json` goes in first. `order/fault_…` shows w
 that second try comes back. The first one may have left new files behind, or all of them without their list. When the second one
 then cannot even begin, as on a disk that is full or gone, it says that no file was changed. The claims about errors above are about
 the last try alone.
+
+`budget/found_both`: a solid can be too large for a run and also for the one around it. Then only the inner budget remembers it. Work that
+hides the refusal of the inner run lets the outer one say "ok", although its own limit was reached too. No solid comes out of that, since
+the inner run is refused (`a_solid_that_is_too_large_for_two_budgets_ends_both_runs` in `crates/kernel/src/threads/steps.rs`).
 
 Earlier versions had six more, which these models or their ties found. They are repaired, and each is a mistake here
 now that has to be found, or an ordinary test: a part in the place of another after a kill (`folder/fault_order_last`), a
@@ -119,8 +123,7 @@ since `folder` and `save` have that. The lists of steps are of the version besid
 
 Against an earlier version in another language, whose model was the start of this one, the steps of saving differ so: a link
 in the way is refused instead of followed; the list of files is written in the staging folder and moved, instead of beside
-the files; a new copy can be there half under its own name, since only the staging folder has it; all folders are locked
-one after the other before any is read; the order of parts goes in first and out last; and what cannot be put back is named in full.
+the files; a new copy can be there half under its own name, since only the staging folder has it; the order of parts goes in first and out last; and what cannot be put back is named in full.
 
 ## Running them
 
