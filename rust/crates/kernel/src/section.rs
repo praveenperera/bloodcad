@@ -1,5 +1,7 @@
 //! The flat outline of a solid on a plane
 
+use std::collections::HashSet;
+
 use crate::affine::Affine;
 use crate::curve::{Curve, MEET};
 use crate::drawing::{Drawing, FillRule};
@@ -63,7 +65,7 @@ impl Solid {
         // seen against the normal of the cut face the outlines run the other way round, and mirror
         // back
         let loops: Vec<Loop> = half
-            .rims(&lies)
+            .rims(&lies, half.corners().ids())
             .iter()
             .map(|ring| ring.iter().map(|&p| on.to_local(p)).collect::<Vec<V2>>())
             .filter_map(|points| tidy_loop(&points))
@@ -149,19 +151,23 @@ impl Solid {
     }
 
     /// The loops around the marked triangles, each with the marked side on its left seen from
-    /// outside
-    fn rims(&self, marked: &Table<Triangle, bool>) -> Vec<Vec<V3>> {
-        let mut seen: Table<Side, bool> = Table::filled(self.corners().len(), false);
+    /// outside. `among` has at least the sides of all marked triangles
+    pub(crate) fn rims(
+        &self,
+        marked: &Table<Triangle, bool>,
+        among: impl IntoIterator<Item = Side>,
+    ) -> Vec<Vec<V3>> {
+        let mut seen: HashSet<Side> = HashSet::new();
         let is_beside = |h: Side| marked[self.pair()[h].triangle()];
         let mut out = Vec::new();
-        for start in self.corners().ids() {
-            if seen[start] || !marked[start.triangle()] || is_beside(start) {
+        for start in among {
+            if seen.contains(&start) || !marked[start.triangle()] || is_beside(start) {
                 continue;
             }
             let mut ring = Vec::new();
             let mut h = start;
             loop {
-                seen[h] = true;
+                seen.insert(h);
                 ring.push(self.corner(h));
                 // turn around the next corner through marked triangles until the next rim
                 h = h.after();
