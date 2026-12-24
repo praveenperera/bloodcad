@@ -108,14 +108,14 @@ pub fn plans() -> Vec<Plan> {
         plan("post", "post", [PLA, LYING, POST_FOOT, POST_SIDE, " -35 0 0\n"]), round_post
         plan("post-pressed", "post", [PLA, LYING, POST_FOOT, POST_TOP, " 0 0 -520\n"]), plan("post-pulled", "post", [PLA, LYING, POST_FOOT, POST_TOP, " 0 0 800\n"])
         plan("cup", "cup", [PETG, LYING, CUP_WALL, " 0 -15 0\n"])
-        plan("hollow-block", "hollow-block", [PLA, LYING, "hold face 0 15 6 facing -1 0 0 size 30 12 along 0 1 0\nload face 30 15 12 facing 0 0 1 size 12 12 along 1 0 0 force 0 0 -60\n"])
+        plan("hollow-block", "hollow-block", [PLA, LYING, "hold face 0 15 6 facing -1 0 0 size 30 12 along 0 1 0\nload face 30 15 12 facing 0 0 1 size 12 12 along 1 0 0 force 0 0 -200\n"])
         plan("long-arm", "long-arm", [PLA, ALONG_Y, LONG_ENDS, " 0 0 -68\n"])
         plan("block-filled", "block", [PLA, FILLED, LYING, BLOCK_END, " 0 0 -200\n"]), plan("block-filled-pulled", "block", [PLA, FILLED, ALONG_X, BLOCK_END, " 500 0 0\n"])
-        plan("beam-filled", "beam", [PLA, FILLED, ALONG_X, BEAM_END, " 0 0 -5\n"]), plan("long-arm-filled", "long-arm", [PLA, FILLED, ALONG_Y, LONG_ENDS, " 0 0 -10\n"])
-        plan("angle-filled", "angle", [PLA, FILLED, ALONG_Y, ANGLE_ENDS, " 0 0 -80\n"]), plan("angle-filled-standing", "angle", [PETG, FILLED, LYING, ANGLE_ENDS, " 0 0 -30\n"])
+        plan("beam-filled", "beam", [PLA, FILLED, ALONG_X, BEAM_END, " 0 0 -5\n"]), plan("long-arm-filled", "long-arm", [PLA, FILLED, ALONG_Y, LONG_ENDS, " 0 0 -40\n"])
+        plan("angle-filled", "angle", [PLA, FILLED, ALONG_Y, ANGLE_ENDS, " 0 0 -110\n"]), plan("angle-filled-standing", "angle", [PETG, FILLED, LYING, ANGLE_ENDS, " 0 0 -20\n"])
         plan("shelf-bracket-filled", "shelf-bracket", [PLA, FILLED, ALONG_Y, BRACKET_ENDS, " 0 0 -25\n"]), plan("shelf-bracket-filled-standing", "shelf-bracket", [PLA, FILLED, LYING, BRACKET_ENDS, " 0 0 -10\n"])
         plan("bearing-arm-filled", "bearing-arm", [PLA, FILLED, LYING, BEARING, " 0 0 -40\n"]), plan("post-filled", "post", [PLA, FILLED, LYING, POST_FOOT, POST_SIDE, " -10 0 0\n"])
-        plan("beam-layered", "beam", [LAYERED, ALONG_X, BEAM_END, " 0 0 -5\n"]), plan("angle-layered", "angle", [LAYERED, LYING, ANGLE_ENDS, " 0 0 -70\n"])
+        plan("beam-layered", "beam", [LAYERED, ALONG_X, BEAM_END, " 0 0 -5\n"]), plan("angle-layered", "angle", [LAYERED, LYING, ANGLE_ENDS, " 0 0 -30\n"])
     ]
     out
 }

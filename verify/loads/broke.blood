@@ -1,66 +1,124 @@
 namespace loads
 
+/// Where a load comes from
+@derive(Copy, Eq, std.Show) pub enum Origin {
+    Printed
+    /// Read off a plot, so less exact than its digits
+    Plotted
+    /// From a stress that the source prints
+    WorkedOut
+}
+
+/// What was done to the bars. A pull uses the whole section, while a bend pulls hard only at one side
+@derive(Copy, Eq, std.Show) pub enum Done { Pulled { area: f64 }, Bent }
+
+/// The loads in N that broke the bars of one row
+@derive(Eq, std.Show) pub enum Loads { Each { all: Vec<f64> }, Mean { load: f64, count: u64 } }
+
 /// Bars of one kind from one source, all broken by a load at the same place
 pub struct Broke {
     case: str
     plastic: str
     source: str
+    origin: Origin
+    /// The table, page or slide with the loads
+    place: str
+    done: Done
+    /// How much stronger the measured section is than the drawn one, where the source gives both
+    real: Option<f64>
     /// The tensile strength of the source's own bars in MPa, along the layers and across them, where it says one
     along: Option<f64>
     across: Option<f64>
-    /// Loads in N, and their mean alone where the source has no more
-    mean: f64
-    least: f64
-    most: f64
-    count: u64
+    loads: Loads
 }
+pub fn Broke.mean(b: Broke) -> f64 { match b.loads { .Mean { load, .. } => load, .Each { all } => { let sum = 0.0f64; for load in all { sum += load }; sum / all.len().to_f64() } } }
 
 /// Reads `published/broke.txt`, which explains its own lines
 pub fn Broke.parse(text: str) -> Vec<Broke> fails { Trouble } {
     let out: Vec<Broke> = []
-    let (row, source) = (0u64, "")
+    let (row, source, origin, place): (u64, str, Origin, str) = (0, "", .Printed, "")
     for line in text.lines() {
         row += 1
         let words = words_of(line.split("#")[0])
         if words.is_empty() { continue }
         let rest = Words { words, at: 0, row }
         let case = rest.word()?
-        if case == "from" { source = rest.word()?; continue }
+        if case == "from" {
+            source = rest.word()?
+            origin = match rest.word()? { "printed" => Origin.Printed, "plotted" => .Plotted, "worked-out" => .WorkedOut, _ => { rest.at -= 1; fail rest.wrong("printed, plotted or worked-out") } }
+            place = std.text.join(rest.words[rest.at..rest.words.len()].to_vec(), " ")
+            if place.is_empty() { fail rest.wrong("the table or page") }
+            continue
+        }
+        if source.is_empty() { fail .Unreadable("line $row: a row needs a source before it") }
         let plastic = rest.word()?
+        let done = match rest.word()? { "pulled" => Done.Pulled { area: rest.above("an area")? }, "bent" => Done.Bent, _ => { rest.at -= 1; fail rest.wrong("pulled or bent") } }
+        rest.want("real")?
+        let real = rest.maybe()?
         rest.want("own")?
         let (along, across) = (rest.maybe()?, rest.maybe()?)
-        let one = match rest.word()? {
+        let loads = match rest.word()? {
             "loads" => {
-                let loads: Vec<f64> = []
-                while rest.at < rest.words.len() { loads.push(rest.above("a load")?) }
-                if loads.is_empty() { fail rest.wrong("a load") }
-                let (least, most, sum) = (loads[0], loads[0], 0.0f64)
-                for load in loads { least = std.f64.min(least, load); most = std.f64.max(most, load); sum += load }
-                Broke { case, plastic, source: source.clone(), along, across, mean: sum / loads.len().to_f64(), least, most, count: loads.len() }
+                let all: Vec<f64> = []
+                while rest.at < rest.words.len() { all.push(rest.above("a load")?) }
+                if all.is_empty() { fail rest.wrong("a load") }
+                Loads.Each { all }
             }
-            "mean" => {
-                let mean = rest.above("a load")?
-                rest.want("of")?
-                Broke { case, plastic, source: source.clone(), along, across, mean, least: mean, most: mean, count: rest.above("a count")?.to_u64() }
-            }
+            "mean" => { let load = rest.above("a load")?; rest.want("of")?; Loads.Mean { load, count: rest.above("a count")?.to_u64() } }
             _ => { rest.at -= 1; fail rest.wrong("loads or mean") }
         }
         if rest.at < rest.words.len() { fail rest.wrong("the end of the line") }
-        out.push(one)
+        out.push(Broke { case, plastic, source: source.clone(), origin, place: place.clone(), done, real, along, across, loads })
     }
     out
 }
 fn Words.maybe(mut w: Words) -> Option<f64> fails { Trouble } {
     if w.at < w.words.len() && w.words[w.at] == "-" { w.at += 1; return .None }
-    .Some(w.above("a strength in MPa")?)
+    .Some(w.above("a number")?)
 }
 
-/// The largest pull that the reference finds when the bar broke, in MPa, 1 mm away from sharp lines and 0.25 mm away
-pub fn Broke.stress(b: Broke, c: Case, e: Expected) -> (Band, Band) {
+/// The largest pull in MPa that the reference finds for each N, along the layers and across them, 1 mm away from sharp lines and 0.25 mm away
+pub fn Broke.for_each_newton(b: Broke, c: Case, e: Expected) -> (Band, Band) {
     // the loads of one case all grow together, and the stress with them
     let whole = p(0.0, 0.0, 0.0)
     for (_, push) in c.loads { if push is .Force { way } { whole = whole.plus(way) } }
-    let k = b.mean / whole.len() * c.stuff.stiffness
+    let k = c.stuff.stiffness / whole.len() / (b.real ?? 1.0)
     (e.along(.Stress).times(k), e.across(.Stress).times(k))
 }
-fn Band.times(b: Band, k: f64) -> Band { Band { low: b.low * k, high: b.high * k } }
+pub fn Band.times(b: Band, k: f64) -> Band { Band { low: b.low * k, high: b.high * k } }
+
+/// What a check of the stress would have said about loads that did break bars
+@derive(Copy, Eq, std.Show) pub struct Missed {
+    asked: u64 = 0
+    /// It would have said "holds"
+    holds: u64 = 0
+    /// Near an edge it is above the limit, and farther away below it
+    unclear: u64 = 0
+    /// The least stress that broke one, as a share of its own strength
+    least: f64 = 1e9
+}
+fn Missed.add(mut m: Missed, load: f64, each: Band, strength: f64) {
+    m.asked += 1
+    if load * each.high <= strength { m.holds += 1 } else if load * each.low <= strength { m.unclear += 1 }
+    m.least = std.f64.min(m.least, load * each.high / strength)
+}
+/// For single bars, and for rows by their mean. A row without a strength of its own says nothing here, and one without single loads
+/// counts only as a row
+pub fn missed(all: [(Broke, Band)]) -> (Missed, Missed) {
+    let (bars, rows) = (Missed {}, Missed {})
+    for (one, each) in all {
+        let .Some(strength) = one.along else { continue }
+        rows.add(one.mean(), each, strength)
+        if one.loads is .Each { all: loads } { for load in loads { bars.add(load, each, strength) } }
+    }
+    (bars, rows)
+}
+/// The pull for each N if it spread evenly over what is left of a pulled bar, as it does in one without a notch
+pub fn Broke.evenly(b: Broke) -> Option<Band> {
+    match b.done { .Bent => .None, .Pulled { area } => { let each = 1.0 / area / (b.real ?? 1.0); .Some(Band { low: each, high: each }) } }
+}
+pub fn Missed.words(m: Missed) -> str {
+    if m.asked == 0 { return "none" }
+    let more = if m.least < 1.0 { "\"holds\" is right for all of them only with a limit ${digits(1.0 / m.least, 3)} times lower" } else { "the weakest bore ${digits(m.least, 3)} times the limit" }
+    "${m.holds} of ${m.asked} (${digits(100.0 * m.holds.to_f64() / m.asked.to_f64(), 2)} %) broke at a load that it calls \"holds\", ${m.unclear} more at one where it is not clear; $more"
+}

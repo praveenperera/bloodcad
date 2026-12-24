@@ -4,4 +4,4 @@ allowed along 0.015 across 0.008
 inside from 1.2 stiffness 200 ratio 0.3 allowed along 0.01 across 0.005
 up 0 0 1
 hold face 0 12 25 facing -1 0 0 size 24 50 along 0 1 0
-load face 38 12 50 facing 0 0 1 size 10 24 along 1 0 0 force 0 0 -30
+load face 38 12 50 facing 0 0 1 size 10 24 along 1 0 0 force 0 0 -20
