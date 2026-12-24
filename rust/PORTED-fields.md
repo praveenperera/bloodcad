@@ -58,7 +58,7 @@ of each family, no point of 518,640 lies farther off than the part itself says, 
 | `loft_bulge` | `bulge.rs`, `flat_hull.rs` | same |
 | `freeform_patch`, `freeform_plate`, `freeform_web` | `freeform/patch.rs`, `freeform/patch/*.rs`, `freeform/plate.rs` | same |
 | `stretch` | `stretch.rs`, `stretch/{prism,slab}.rs` | same |
-| `freeform_sweep` | none yet | needs the frames and laws of sweeps along a path |
+| `freeform_sweep` | `sweep/surface.rs` | same |
 
 Of 7,136 solids and refusals of free surfaces 7,098 are the same. The others are refusals of surfaces that run into themselves in
 several places. Since the core searches faster, it can come upon another one of these first. Of 6,000 stretches and refusals 5,981 are

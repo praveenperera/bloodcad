@@ -63,7 +63,7 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress skins FAMILY|all FIRST_SEED COUNT           details on random round walls, drawings that fall onto balls, and lines on faces
        stress textures FAMILY|all FIRST_SEED COUNT        textures on random round walls, whole turned faces and free surfaces
        stress fields FAMILY|all FIRST_SEED COUNT          offsets, lattices, sweeps, repairs and blends from a grid
-       stress free FAMILY|all FIRST_SEED COUNT            walls, blocks and filled solids from free surfaces, patches and lofts
+       stress free FAMILY|all FIRST_SEED COUNT            walls, blocks and filled solids from free surfaces, patches, lofts and sweeps
        stress trimmed FAMILY|all FIRST_SEED COUNT         bodies of exact surfaces that are cut out along edges
        stress stretched FAMILY|all FIRST_SEED COUNT       parts that get longer or shorter where they run straight
        stress frames FAMILY|all FIRST_SEED COUNT          round bars between random points, some of them trimmed

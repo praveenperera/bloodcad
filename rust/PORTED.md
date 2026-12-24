@@ -123,7 +123,6 @@ These files have no Rust code yet. They stand by what they are for.
 | Sketches with rules, shadows and drawings from wires | `sketch`, `sketch_shadow`, `sketch_wire` |
 | Edits of a feature | `drag`, `feature`, `feature_drill`, `feature_edit`, `feature_join`, `feature_pick`, `feature_remove`, `feature_roof` |
 | Rows and mirrors of a part | `pattern` |
-| Free surfaces | `freeform_sweep` |
 | Joints | `joint`, `joint_ball`, `joint_bayonet`, `joint_box_hinge`, `joint_hinge`, `joint_hinge_pin`, `joint_latch`, `joint_latch_change`, `joint_lid`, `joint_pocket`, `joint_slide`, `joint_snap`, `joint_tongue` |
 | Measuring and printing | `printing_direction` |
 

@@ -3,11 +3,11 @@
 
 use bloodcad_kernel::{
     END_FACE, FaceNumber, FreePatch, FreeSurface, FreeformError, FreeformErrorKind, LineEnds,
-    LoftEnd, START_FACE, ShapeErrorKind, Solid, SurfaceSpot, V3, WallSide, trig::sin_cos_degrees,
-    v3,
+    LoftEnd, START_FACE, ShapeErrorKind, Solid, SurfaceSpot, SurfaceSweepError, V3, WallSide,
+    trig::sin_cos_degrees, v3,
 };
 
-use super::{FREE_CHORD, Free, GridPlan, LoftPlan, PatchPlan, Plan, Pull, Skin, Wall};
+use super::{FREE_CHORD, Free, GridPlan, LoftPlan, PatchPlan, Plan, Pull, Skin, SweepPlan, Wall};
 use crate::dice::Dice;
 use crate::judge::{Filed, in_file, surrounds};
 
@@ -18,6 +18,8 @@ const HOLD: f64 = 1.5 * FREE_CHORD;
 const LOOKS: usize = 12;
 /// How far rounding may put a spot off
 const ROUNDING: f64 = 1e-6;
+/// How far a sweep may put a spot off, in mm. Between its rows it leaves the outline by a little
+const SWEEP_HOLD: f64 = 0.01;
 
 /// What the judge says about the solids of a seed
 #[derive(Clone, Debug, Default)]
@@ -61,6 +63,8 @@ impl Form {
                 [false, false] => Self::Tube,
                 _ => Self::Disc,
             },
+            Plan::Sweep(plan) if plan.path.is_closed() => Self::Torus,
+            Plan::Sweep(_) => Self::Tube,
             Plan::Grid(plan) => match (plan.ends.rows, plan.ends.columns) {
                 (LineEnds::Ring, LineEnds::Ring) => Self::Torus,
                 (LineEnds::Open, LineEnds::Open) => Self::Disc,
@@ -108,6 +112,8 @@ struct Odds {
     has_corners: bool,
     /// Whether the whole surface lies in one plane
     is_flat: bool,
+    /// How far a surface may swing past its outlines, in mm
+    bulge: f64,
 }
 
 impl Odds {
@@ -116,6 +122,7 @@ impl Odds {
             thickness: wall.thickness,
             has_corners: false,
             is_flat: false,
+            bulge: 0.1,
         }
     }
 }
@@ -143,7 +150,7 @@ pub fn free_judge(family: Free, seed: u64) -> FreeVerdict {
     let skin = match plan.skin() {
         Ok(skin) => skin,
         Err(e) => {
-            v.refuse("surface", e, Odds::none(wall));
+            v.refuse_plan(&plan, e, Odds::none(wall));
             return v;
         }
     };
@@ -152,11 +159,15 @@ pub fn free_judge(family: Free, seed: u64) -> FreeVerdict {
     let held = plan.places(&mut d);
     let spots = v.spots(&plan, &skin, &mut d);
     let form = Form::of(&plan);
-    let has_corners = matches!(&plan, Plan::Loft(p) if p.slices.iter().any(|s| s.has_corners));
+    let has_corners = match &plan {
+        Plan::Loft(plan) => plan.slices.iter().any(|s| s.has_corners),
+        Plan::Sweep(plan) => plan.has_corners(),
+        Plan::Grid(_) | Plan::Patch(_) => false,
+    };
     let odds = Odds {
-        thickness: wall.thickness,
         has_corners,
         is_flat: is_flat(&spots),
+        ..Odds::none(wall)
     };
     match skin.wall(wall) {
         Ok(s) => {
@@ -200,6 +211,7 @@ pub fn free_judge(family: Free, seed: u64) -> FreeVerdict {
             v.holds("filled", &s, FaceNumber::wall(0), &held);
             let places: Vec<V3> = spots.iter().map(|spot| spot.at).collect();
             v.holds("filled", &s, FaceNumber::wall(0), &places);
+            v.has_volume_of(&plan, &s);
         }
         Err(e) => v.refuse("filled", e, odds),
     }
@@ -210,7 +222,8 @@ impl Plan {
     /// Places that every surface of this plan has to run through
     fn places(&self, d: &mut Dice) -> Vec<V3> {
         match self {
-            Self::Grid(GridPlan { pull: Some(_), .. }) => Vec::new(),
+            // a sweep is compared with its path instead
+            Self::Grid(GridPlan { pull: Some(_), .. }) | Self::Sweep(_) => Vec::new(),
             Self::Grid(plan) => plan.points.concat(),
             Self::Patch(plan) => {
                 let rim = plan.rim.curves().iter();
@@ -246,6 +259,7 @@ impl FreeVerdict {
             }
             (Plan::Patch(plan), Skin::Patch(p)) => self.patched(plan, p, d),
             (Plan::Loft(plan), Skin::Surface(s)) => self.leaves_as_told(plan, s, d),
+            (Plan::Sweep(plan), Skin::Surface(s)) => self.follows(plan, s, d),
             _ => self.fault("a surface of another kind"),
         }
     }
@@ -330,6 +344,70 @@ impl FreeVerdict {
         }
     }
 
+    /// Whether every spot of a sweep lies square beside its place on the path, and as far away from
+    /// it as the same spot of the first outline, times the size there
+    fn follows(&mut self, plan: &SweepPlan, s: &FreeSurface, d: &mut Dice) {
+        for _ in 0..2 * LOOKS {
+            let (along, up) = (d.between(0.0, 1.0), d.between(0.0, 1.0));
+            let (Ok(here), Ok(first)) = (s.spot(along, up), s.spot(along, 0.0)) else {
+                self.unclear += 1;
+                continue;
+            };
+            let (Ok(at), Ok(way)) = (plan.path.at(up), plan.path.tangent(up)) else {
+                self.fault("a path without a place");
+                continue;
+            };
+            self.samples += 1;
+            let arm = here.at - at;
+            let off = arm.dot(way.vector()).abs();
+            if off > SWEEP_HOLD {
+                self.fault(format!(
+                    "{off} before or behind its place at {up}, {}",
+                    plan.label
+                ));
+            }
+            let Some(growth) = plan.growth(up) else {
+                continue;
+            };
+            let off = (arm.len() - growth * first.at.distance_to(plan.path.first_place())).abs();
+            if off > SWEEP_HOLD {
+                self.fault(format!("{off} too near or too far at {up}, {}", plan.label));
+            }
+        }
+    }
+
+    /// Whether a solid holds as much as the outline sweeps. Facets take up to their tolerance away
+    fn has_volume_of(&mut self, plan: &Plan, s: &Solid) {
+        let Plan::Sweep(plan) = plan else { return };
+        let Some(volume) = plan.volume else { return };
+        self.samples += 1;
+        if (s.volume() - volume).abs() > FREE_CHORD * s.area() {
+            self.fault(format!(
+                "holds {} and not {volume}, {}",
+                s.volume(),
+                plan.label
+            ));
+        }
+    }
+
+    /// Counts a plan without a surface
+    fn refuse_plan(&mut self, plan: &Plan, e: SurfaceSweepError, odds: Odds) {
+        match (e, plan) {
+            (SurfaceSweepError::Surface(e), Plan::Sweep(plan)) => {
+                let bulge = plan.options.bulge;
+                self.refuse("surface", e, Odds { bulge, ..odds });
+            }
+            (SurfaceSweepError::Surface(e), _) => self.refuse("surface", e, odds),
+            (SurfaceSweepError::Sweep(e), Plan::Sweep(plan)) if plan.explains(e) => {
+                self.refused += 1;
+            }
+            (SurfaceSweepError::Sweep(e), Plan::Sweep(plan)) => {
+                self.fault(format!("surface refused: {e}, {}", plan.label));
+            }
+            (SurfaceSweepError::Sweep(e), _) => self.fault(format!("surface refused: {e}")),
+        }
+    }
+
     /// Random spots of the surface, away from the borders, where the facets of the rim come close
     fn spots(&mut self, plan: &Plan, skin: &Skin, d: &mut Dice) -> Vec<SurfaceSpot> {
         let mut out = Vec::with_capacity(LOOKS);
@@ -402,7 +480,7 @@ impl FreeVerdict {
         self.refused += 1;
         let is_reason = match e.kind {
             TooThick { radius } => radius < 1.01 * odds.thickness,
-            Bulges { by } => by > 0.1,
+            Bulges { by } => by > odds.bulge,
             Pinched | Crosses | Overhang | Overlaps => true,
             // a box with sharp corners has no wall of one thickness
             Creased => name == "wall" && odds.has_corners,

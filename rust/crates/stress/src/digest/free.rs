@@ -1,7 +1,8 @@
 //! Texts for solids from free surfaces
 
-use bloodcad_kernel::{FreeformError, FreeformErrorKind, Solid};
+use bloodcad_kernel::{FreeformError, FreeformErrorKind, Solid, SurfaceSweepError};
 
+use super::swept::refusal;
 use super::{Hash, digest_of};
 use crate::dice::Dice;
 use crate::free::{Free, Wall};
@@ -46,6 +47,7 @@ pub fn digest_free(family: Free, seed: u64) -> String {
         Ok(skin) => [skin.wall(wall), skin.block(), skin.filled()]
             .map(answer)
             .join(" "),
-        Err(e) => reason(e),
+        Err(SurfaceSweepError::Surface(e)) => reason(e),
+        Err(SurfaceSweepError::Sweep(e)) => refusal(e),
     }
 }
