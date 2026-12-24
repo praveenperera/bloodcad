@@ -268,9 +268,15 @@ test "a case becomes a fact about the same places, or none" {
         // two loads become one, and a strip of 2 x 10 mm five circles
         let lying = fact_of("loadtest-lying")?
         assert lying.contains("carries 45 at 10 0 1 d 2, 10 0 3 d 2") && lying.contains("110 0 9 d 2 toward 0 1 0 held at 60 4 9 d 2")
+        // two walls and a filling of 30 % stand for the skin and the core
+        let filled = Case.parse(text_of("cases/beam-filled.txt")?)?
+        let part = Surface.read(std.sys.Fs.read("cases/beam.stl")?)?
+        assert filled.fact(part)?.contains(" for moment walls 2 filled 30% up 1 0 0 ")
+        let other = Case { inside: .Core { skin: 1.2, stuff: even(252.0, 0.35), limits: Limits { along: 0.015, across: 0.0075 } }, ..filled }
+        assert (try { let _ = other.fact(part)?; false } catch { Trouble.Contradiction { why: said } => said.contains("any given core"), _ => false })
         // the whole wall of each screw hole
         assert fact_of("screw-plate")?.split(" held on ")[1].split(", ").len() == 4
-        for (name, why) in [("tube-twisted", "only forces"), ("beam-filled", "a given core"), ("beam-layered", "softer layers")] {
+        for (name, why) in [("tube-twisted", "only forces"), ("beam-layered", "softer layers")] {
             assert (try { let _ = fact_of(name)?; false } catch { Trouble.Contradiction { why: said } => said.contains(why), _ => false })
         }
     }

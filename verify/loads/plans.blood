@@ -53,9 +53,10 @@ const POST_TOP: str = "load face 0 0 40 facing 0 0 1 size 8 8 along 1 0 0 force"
 const CUP_WALL: str = "hold face 25 20 0 facing 0 0 -1 size 50 40 along 1 0 0\nload face 25 1.6 25 facing 0 1 0 size 12 8 along 1 0 0 force"
 const LONG_ENDS: str = "hold face 0 3 10 facing -1 0 0 size 6 20 along 0 1 0\nload face 195 3 20 facing 0 0 1 size 10 6 along 1 0 0 force"
 
-/// What stands for a grid of 15 % between walls of 1.2 mm. Given, not measured: about a fourteenth of the stiffness of the plastic, and a
-/// little less strain than it takes
-const FILLED: str = "inside from 1.2 stiffness 200 ratio 0.3 allowed along 0.01 across 0.005\n"
+/// What stands for two walls of 0.42 mm and a filling of 30 %, as `strength` says that it takes them: the share squared of the stiffness, and 1.25 times the strain
+/// that the plastic takes. It counts 0.84 mm beside upright faces and 0.8 mm at top and bottom, and this is one skin between the two. Given, not measured
+const FILLED: str = "inside from 0.82 stiffness 252 ratio 0.35 allowed along 0.015 across 0.0075\n"
+const FILLED_PETG: str = "inside from 0.82 stiffness 171 ratio 0.38 allowed along 0.01875 across 0.01\n"
 /// PLA whose layers are softer on each other by a quarter, as El Mehtedi and Azcaray measured it for PETG
 const LAYERED: str = "stiffness 2800 ratio 0.35 across 2100\nallowed along 0.012 across 0.006\n"
 /// A bracket that leans on a wall, with two screws whose heads hold it and whose shafts carry it
@@ -112,7 +113,7 @@ pub fn plans() -> Vec<Plan> {
         plan("long-arm", "long-arm", [PLA, ALONG_Y, LONG_ENDS, " 0 0 -68\n"])
         plan("block-filled", "block", [PLA, FILLED, LYING, BLOCK_END, " 0 0 -200\n"]), plan("block-filled-pulled", "block", [PLA, FILLED, ALONG_X, BLOCK_END, " 500 0 0\n"])
         plan("beam-filled", "beam", [PLA, FILLED, ALONG_X, BEAM_END, " 0 0 -5\n"]), plan("long-arm-filled", "long-arm", [PLA, FILLED, ALONG_Y, LONG_ENDS, " 0 0 -40\n"])
-        plan("angle-filled", "angle", [PLA, FILLED, ALONG_Y, ANGLE_ENDS, " 0 0 -110\n"]), plan("angle-filled-standing", "angle", [PETG, FILLED, LYING, ANGLE_ENDS, " 0 0 -20\n"])
+        plan("angle-filled", "angle", [PLA, FILLED, ALONG_Y, ANGLE_ENDS, " 0 0 -110\n"]), plan("angle-filled-standing", "angle", [PETG, FILLED_PETG, LYING, ANGLE_ENDS, " 0 0 -20\n"])
         plan("shelf-bracket-filled", "shelf-bracket", [PLA, FILLED, ALONG_Y, BRACKET_ENDS, " 0 0 -25\n"]), plan("shelf-bracket-filled-standing", "shelf-bracket", [PLA, FILLED, LYING, BRACKET_ENDS, " 0 0 -10\n"])
         plan("bearing-arm-filled", "bearing-arm", [PLA, FILLED, LYING, BEARING, " 0 0 -40\n"]), plan("post-filled", "post", [PLA, FILLED, LYING, POST_FOOT, POST_SIDE, " -10 0 0\n"])
         plan("beam-layered", "beam", [LAYERED, ALONG_X, BEAM_END, " 0 0 -5\n"]), plan("angle-layered", "angle", [LAYERED, LYING, ANGLE_ENDS, " 0 0 -30\n"])

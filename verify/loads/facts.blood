@@ -11,7 +11,8 @@ pub fn by_facts(program: str, name: str, s: Surface, c: Case, work: str) -> Answ
     std.sys.Fs.make_dir_all(work)?
     std.sys.Fs.write("$work/$name.stl", s.to_stl())?
     // the answer shows only what is used most. With layers as strong as the plastic, that is the plastic
-    let even = Case { limits: Limits { across: c.limits.along, ..c.limits }, ..c.clone() }
+    let inside = match c.inside { .Solid => Inside.Solid, .Core { skin, stuff, limits } => Inside.Core { skin, stuff, limits: Limits { across: limits.along, ..limits } } }
+    let even = Case { limits: Limits { across: c.limits.along, ..c.limits }, inside, ..c.clone() }
     let alone = ask_facts(program, "$work/$name", "even", even.fact(s)?)?
     let whole = ask_facts(program, "$work/$name", "said", line)?
     both_answers(alone, whole, c.limits)?
@@ -26,7 +27,7 @@ fn ask_facts(program: str, base: str, kind: str, line: str) -> str needs { Machi
 
 /// The two lines for a case
 pub fn Case.fact(c: Case, s: Surface) -> str fails { Trouble } {
-    if c.inside is .Core { .. } { fail .Contradiction("a fact tells of walls and a filling, and not of a skin with a given core") }
+    let filling = c.filling()?
     if !c.stuff.is_even() { fail .Contradiction("a fact takes no softer layers") }
     let fixed: Vec<Patch> = [patch for (patch, grip) in c.holds if grip is .Fixed]
     let holds = c.places(s, fixed)?
@@ -50,7 +51,21 @@ pub fn Case.fact(c: Case, s: Surface) -> str fails { Trouble } {
     let kinds: Vec<str> = [one.words.split(" ")[0].clone() for one in loads]
     if kinds.any({ kind => kind != kinds[0] }) { fail .Contradiction("the places of a fact are all named in one way") }
     let where = "${kinds[0]} ${where.replace("${kinds[0]} ", "")}"
-    "material own stiffness ${short(c.stuff.stiffness)} strain ${short(c.limits.along)} across ${short(c.limits.across / c.limits.along)}\n$begin $where toward ${to.words()} held ${holds.words}$leaning for moment filled 100% up ${c.up.words()} safety 1\n"
+    "material own stiffness ${short(c.stuff.stiffness)} strain ${short(c.limits.along)} across ${short(c.limits.across / c.limits.along)}\n$begin $where toward ${to.words()} held ${holds.words}$leaning for moment $filling up ${c.up.words()} safety 1\n"
+}
+
+fn is_like(a: f64, b: f64) -> bool { (a - b).abs() <= 0.03 * b }
+
+/// The walls and the share that a program of facts takes for a skin and a core. It has 0.42 mm for each wall, 0.8 mm at top and bottom, the share squared of the
+/// stiffness and 1.25 times the strain
+fn Case.filling(c: Case) -> str fails { Trouble } {
+    let .Core { skin, stuff, limits } = c.inside else { return "filled 100%" }
+    let walls = (skin / 0.42).round()
+    let share = ((stuff.stiffness / c.stuff.stiffness).sqrt() * 100.0).round()
+    if !is_like(skin, 0.42 * walls) || !is_like(skin, 0.8) || !is_like(stuff.stiffness, share * share / 1e4 * c.stuff.stiffness) || !is_like(limits.along, 1.25 * c.limits.along) || !is_like(limits.across, 1.25 * c.limits.across) {
+        fail .Contradiction("a fact tells of walls and a filling, and not of any given core")
+    }
+    "walls ${walls.to_u64()} filled ${share.to_u64()}%"
 }
 
 /// All places of some patches, named in one way
