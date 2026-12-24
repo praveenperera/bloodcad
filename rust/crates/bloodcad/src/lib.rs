@@ -46,6 +46,7 @@ mod inexact;
 mod joint;
 mod json;
 mod measure;
+mod motion;
 mod name;
 mod painted;
 mod part;
@@ -114,6 +115,7 @@ pub use import::{
 };
 pub use joint::{Dovetails, Joint, Pins, Seam};
 pub use measure::{Balance, MainBox, Unrolled};
+pub use motion::{Approach, Drive, Motion, Play, Pushed, Rest, Stop};
 pub use name::Name;
 pub use painted::Painted;
 pub use part::{Body, Brim, Part, Supports};

@@ -7,7 +7,7 @@ use std::path::Path;
 use bloodcad_lang::{calls, said_here};
 
 /// Names in advice about steps that the language does not have yet, or in a panic about the engine itself
-const NOT_REACHED: [&str; 14] = [
+const NOT_REACHED: [&str; 15] = [
     "voxel_repaired",
     "close_holes",
     "cut_at",
@@ -22,6 +22,7 @@ const NOT_REACHED: [&str; 14] = [
     "tip_cut",
     "ToothLean::Herringbone",
     "Undercut::Allowed",
+    "with_touching",
 ];
 
 fn sources(folder: &Path, found: &mut Vec<(String, String)>) {
