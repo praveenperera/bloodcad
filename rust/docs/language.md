@@ -425,6 +425,10 @@ design. `part("lid", solid, filament: blue)?` prints in it, and one without a fi
 `part_of_bodies("sign", [body("plate", plate)?, body("letters", letters, blue)?], filament: white)?` prints several bodies as one object. A body
 without a filament takes the one of its part.
 
+Single faces can have a filament too. `solid.painted().with_color(white)?.with_face_color(faces().facing(Z), red)?` colors a shape, and
+`painted_body("tile", shape, [white_filament, red_filament])?` prints it. Each color needs the one filament with the same color, and the color of the
+whole shape is that of the inside. The slicer decides how deep the color of a face goes, so make letters a body of their own if that matters.
+
 ## Text and long parts
 
 - `font.draw(text, size, align: .Center)?` gives a `Drawing` from an `input font: Font = "file.ttf"`. Let raised letters begin a little inside of

@@ -1,6 +1,7 @@
 //! Parts of a design, and the bodies in them
 
 mod bed;
+mod paint;
 
 use std::sync::Arc;
 
@@ -25,7 +26,10 @@ pub(crate) use bed::check_bed;
 pub struct Body {
     name: Name,
     solid: Solid,
+    /// The one of its inside, if it is painted
     filament: Option<Filament>,
+    /// The filaments of its faces, if there are several
+    paint: Option<paint::Paint>,
 }
 
 impl Body {
@@ -42,6 +46,7 @@ impl Body {
             name: Name::new(name)?,
             solid: solid.clone(),
             filament: filament.into().cloned(),
+            paint: None,
         })
     }
 
@@ -51,14 +56,7 @@ impl Body {
             name,
             solid: Solid(solid),
             filament,
-        }
-    }
-
-    /// The same body in another shape, such as after a move
-    pub(crate) fn with_solid(&self, solid: kernel::Solid) -> Self {
-        Self {
-            solid: Solid(Arc::new(solid)),
-            ..self.clone()
+            paint: None,
         }
     }
 
@@ -72,7 +70,8 @@ impl Body {
         &self.solid
     }
 
-    /// What it prints with, if somebody chose it
+    /// What it prints with, if somebody chose it. That of a painted body is the one of its inside, and
+    /// [`filaments`](Self::filaments) has those of its faces too
     pub fn filament(&self) -> Option<&Filament> {
         self.filament.as_ref()
     }
@@ -84,8 +83,13 @@ impl Digested for Body {
             name,
             solid,
             filament,
+            paint,
         } = self;
         d.all(&[name, solid, filament]);
+        // a body in one filament is written as it always was
+        if let Some(paint) = paint {
+            paint.digest_into(d);
+        }
     }
 }
 
@@ -283,6 +287,7 @@ impl Part {
             name: Name::new(name)?,
             solid: solid.clone(),
             filament: None,
+            paint: None,
         };
         Self::made(name, Make::Bodies(vec![body]))
     }

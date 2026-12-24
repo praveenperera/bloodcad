@@ -311,6 +311,7 @@ kinds! { $
         Color Colors color all_color: crate::sdk::Color,
         Filament Filaments filament all_filament: bloodcad::Filament,
         Body Bodies body all_body: bloodcad::Body,
+        Painted AllPainted painted all_painted: bloodcad::Painted,
         Part Parts part all_part: bloodcad::Part,
         PartFit PartFits part_fit all_part_fit: bloodcad::PartFit,
         Requirement Requirements requirement all_requirement: bloodcad::Requirement,

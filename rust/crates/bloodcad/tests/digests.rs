@@ -2,7 +2,7 @@
 
 use bloodcad::{
     Area, Body, Brim, Clearance, Color, Density, Design, Direction, Dovetails, FaceName, Filament,
-    Fit, Joint, Length, Mass, Move, Part, PartFit, Pins, Plane, Point2, Point3, Printer,
+    Fit, Joint, Length, Mass, Move, Painted, Part, PartFit, Pins, Plane, Point2, Point3, Printer,
     Requirement, Seam, Solid, Supports, Volume, degrees, mm,
 };
 
@@ -87,6 +87,19 @@ fn different() -> Vec<Design> {
         let bodies = bodies.map(|(solid, name)| Body::new(name, &solid, &ink).unwrap());
         with_base(Part::of_bodies("base", bodies.collect()).unwrap())
     };
+    let (top, bottom) = (&face.end(), &face.start());
+    let ink = |slot: u32| Filament::new(slot, "PETG", Color::rgb(1, 2, slot as u8)).unwrap();
+    let painted = |faces: &[&FaceName], inks: &[Filament]| {
+        let solid = block(30.0).named("block").unwrap();
+        let paint = |shape: Painted, face: &&FaceName| {
+            let faces = solid.named_faces(face).unwrap();
+            shape.with_face_color(faces, inks[1].color()).unwrap()
+        };
+        let whole = solid.painted().with_color(inks[0].color());
+        let shape = faces.iter().fold(whole, paint);
+        let body = Body::painted("base", &shape, inks).unwrap();
+        with_base(Part::of_bodies("base", vec![body]).unwrap())
+    };
     vec![
         plain(),
         plain().with_name("shelf").unwrap(),
@@ -97,6 +110,11 @@ fn different() -> Vec<Design> {
         with_base(Part::new("foot", &block(30.0)).unwrap()),
         bodies(["one", "two"]),
         bodies(["one", "too"]),
+        // the filaments of faces
+        painted(&[top], &[ink(1), ink(2)]),
+        painted(&[top], &[ink(1), ink(3)]),
+        painted(&[top, bottom], &[ink(1), ink(2)]),
+        painted(&[bottom], &[ink(1), ink(2)]),
         // each option of a part
         with_base(base().with_print(turn(90.0)).unwrap()),
         with_base(base().with_print(turn(180.0)).unwrap()),

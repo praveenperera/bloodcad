@@ -13,6 +13,7 @@ mod gears;
 mod grids;
 mod imports;
 mod inlays;
+mod paint;
 mod repairs;
 mod surfaces;
 mod textures;
@@ -506,6 +507,7 @@ pub fn registry() -> Registry {
     imports::register(&mut all);
     printing(&mut all);
     designs(&mut all);
+    paint::register(&mut all);
     all
 }
 

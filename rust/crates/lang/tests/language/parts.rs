@@ -115,3 +115,53 @@ let bodies = [body(\"low\", low)?, body(\"far\", far, blue)?]";
     found.sort_unstable();
     assert_eq!(found, [("far", "blue"), ("low", "white")]);
 }
+
+const TILE: &str = "let white = rgb(255, 255, 255)
+let red = rgb(200, 20, 20)
+let plate = box(width: 40mm, depth: 20mm, height: high, center: (0mm, 0mm, 0mm))?.named(\"plate\")?
+let shape = plate.painted().with_color(white)?.with_face_color(faces().facing(Z), red)?
+let white = filament(slot: 1, name: \"white\", color: white)?
+let red = filament(slot: 2, name: \"red\", color: red)?";
+
+#[test]
+fn a_painted_face_prints_in_a_filament_of_its_own() {
+    let part = "part_of_bodies(\"tile\", [painted_body(\"tile\", shape, [white, red])?])?";
+    let (_folder, made) = export(&model(TILE, part), &["high=3mm"]);
+    let project = read_project(&made.files[0], &Limits::USUAL).unwrap();
+    let body = &project.items[0].bodies[0];
+    assert_eq!(body.material.as_ref().unwrap().name, "white");
+    let colored: Vec<(&str, f64)> = body.colored.iter().map(|(m, a)| (&*m.name, *a)).collect();
+    assert_eq!(colored, [("red", 800.0)]);
+    assert_eq!(body.painted.values().copied().collect::<Vec<_>>(), [800.0]);
+}
+
+#[test]
+fn colors_without_a_filament_are_refused_at_their_body() {
+    for (call, code, told) in [
+        (
+            "painted_body(\"tile\", shape, [white])",
+            "bad_options",
+            "it shows #C81414, and none of its filaments has that color",
+        ),
+        (
+            "painted_body(\"tile\", plate.painted(), [white])",
+            "bad_options",
+            "it has faces without a color",
+        ),
+        (
+            "painted_body(\"tile\", shape, [white, red, white])",
+            "bad_options",
+            "it has two filaments in #FFFFFF",
+        ),
+        (
+            "shape.with_face_color(faces().facing(X), rgb(300, 0, 0))",
+            "out_of_range",
+            "each part goes from 0 to 255",
+        ),
+    ] {
+        let lines = format!("{TILE}\nlet _body = {call}?");
+        let (found, at, text) = error(&model(&lines, "part(\"part\", plate)?"));
+        assert_eq!((&*found, &*at), (code, call), "{text}");
+        assert!(text.contains(told), "{text}");
+    }
+}

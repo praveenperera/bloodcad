@@ -13,6 +13,7 @@ mod manifest;
 mod material;
 mod mesh;
 mod overlap;
+mod paint;
 mod pose;
 mod project;
 mod room;
