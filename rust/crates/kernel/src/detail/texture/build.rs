@@ -21,6 +21,8 @@ const MOST_TOOL_TRIANGLES: usize = 1_000_000;
 /// The tool for a texture
 pub(super) struct TextureTool {
     pub(super) tool: Tool,
+    /// How far its smooth side lies from the surface
+    pub(super) away: f64,
     /// How far the steepest cell leans out, in degrees
     pub(super) overhang: f64,
     /// The faces beyond the open ends
@@ -308,6 +310,7 @@ impl Layout {
                 lows: vec![START_FACE],
                 highs: vec![END_FACE],
             },
+            away,
             overhang: textured.sheet.steepest_lean(self.ground.upright()),
             end_faces,
             open: self.open_edges(o.ends, o.relief, smooth),

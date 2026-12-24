@@ -3,12 +3,16 @@
 //! The tool reaches past the end, and there it may meet what lies behind it, such as the lid. It
 //! may not meet a hole or the inside of a thin wall
 
+use std::collections::HashSet;
+
 use super::super::error::{DetailError, DetailErrorKind};
 use super::super::tool::{Facing, REACH_OUT, Tool};
 use super::{Ends, Layout, TextureEnd};
+use crate::bounds::Bounds;
 use crate::faces::FaceNumber;
 use crate::ids::{Id, PointId, Table};
 use crate::mesh::height_and_normal;
+use crate::nearest::closest_on_triangle;
 use crate::skin::turned::triangle_middle;
 use crate::skin::{PICK, Span};
 use crate::solid::Solid;
@@ -32,6 +36,12 @@ const HOLLOW_LEAN: f64 = 0.05;
 /// How far a surface goes on before a triangle counts as the inside of a hollow, in mm
 const HOLLOW_GAP: f64 = 0.001;
 
+/// An end that goes less along the axis than this, as a cosine, looks away from it
+const LEAST_RISE: f64 = 0.05;
+
+/// How much shorter a part may get at an open edge, in mm
+const END_SLACK: f64 = 0.001;
+
 /// How often the search for how far a tool can go past an end halves the way
 const HALVES: usize = 12;
 
@@ -45,6 +55,8 @@ struct OpenEdge {
     out: Vec<V3>,
     /// How far before the edge the part may end
     reach: f64,
+    /// Straight out of the end of the part, along the axis where the surface has one
+    straight: V3,
 }
 
 /// The nearest place on an edge
@@ -61,6 +73,28 @@ struct OpenPlace {
 /// The open edges of a texture
 #[derive(Default)]
 pub(super) struct OpenEdges(Vec<OpenEdge>);
+
+/// How far a point is from what a triangle has at a level along a direction or farther out
+fn gap_above(p: V3, t: [V3; 3], way: V3, level: f64) -> f64 {
+    let mut kept: Vec<V3> = Vec::with_capacity(4);
+    for i in 0..3 {
+        let (a, b) = (t[i], t[(i + 1) % 3]);
+        let (from, to) = (a.dot(way) - level, b.dot(way) - level);
+        if from >= 0.0 {
+            kept.push(a);
+        }
+        if (from >= 0.0) != (to >= 0.0) {
+            kept.push(a + (b - a) * (from / (from - to)));
+        }
+    }
+    let [first, rest @ ..] = kept.as_slice() else {
+        return f64::INFINITY;
+    };
+    rest.windows(2).fold(f64::INFINITY, |least, w| {
+        let near = closest_on_triangle(p, [*first, w[0], w[1]]);
+        least.min(near.distance_to(p))
+    })
+}
 
 /// The surface under a texture
 struct Rim {
@@ -182,7 +216,46 @@ impl OpenEdges {
             let place = self.break_out(tool, part, is_surface);
             return Err(DetailErrorKind::OffFace.at(place));
         }
-        Ok(())
+        match self.shortened(&rim, part, made) {
+            Some(place) => Err(DetailErrorKind::OffFace.at(place)),
+            None => Ok(()),
+        }
+    }
+
+    /// A corner at the end of a part that a cut took away, with nothing left beside it that reaches as
+    /// far
+    ///
+    /// Where the wall is thinner than the cut is deep, that goes through the end into the hollow. It
+    /// leaves no hole behind, but the rim gets lower
+    fn shortened(&self, rim: &Rim, part: &Solid, made: &Solid) -> Option<V3> {
+        let bits = |p: V3| [p.x, p.y, p.z].map(|x| (x + 0.0).to_bits());
+        // the edge of the surface goes in any case
+        let left: HashSet<_> = made.points().iter().map(|&p| bits(p)).collect();
+        let surface: HashSet<_> = rim.points.iter().map(|&p| bits(p)).collect();
+        let is_gone = |p: &V3| !left.contains(&bits(*p)) && !surface.contains(&bits(*p));
+        let gone: Vec<V3> = part.points().iter().copied().filter(is_gone).collect();
+        self.0.iter().find_map(|e| {
+            let far = 2.0 * e.reach;
+            let here: Vec<V3> = gone
+                .iter()
+                .copied()
+                .filter(|&p| e.next_to(p).gap <= far)
+                .collect();
+            let level = |p: V3| p.dot(e.straight) - END_SLACK;
+            let lowest = here.iter().fold(f64::INFINITY, |low, &p| low.min(level(p)));
+            let near = Bounds::of(&here);
+            let ends: Vec<[V3; 3]> = made
+                .triangles()
+                .map(|t| made.triangle(t))
+                .filter(|t| t.iter().any(|&p| p.dot(e.straight) >= lowest))
+                .filter(|t| Bounds::of(t).gap2(near) <= far * far)
+                .collect();
+            let goes_on = |p: V3| {
+                ends.iter()
+                    .any(|&t| gap_above(p, t, e.straight, level(p)) <= far)
+            };
+            here.into_iter().find(|&p| !goes_on(p))
+        })
     }
 
     /// The place where the tool comes out of a part farthest before an open end
@@ -282,7 +355,18 @@ impl Layout {
             } else {
                 y + REACH_OUT
             };
+            // every place lies on the same side of its end
+            let middle = self.ground.over(v2(0.0, y), 0.0);
+            let past = (self.ground.over(v2(0.0, on), 0.0) - middle).unit();
+            let axis = self.ground.upright().way;
+            let rise = past.dot(axis);
+            let straight = if rise.abs() > LEAST_RISE {
+                axis * rise.signum()
+            } else {
+                past
+            };
             let mut edge = OpenEdge {
+                straight,
                 at: Vec::with_capacity(count + 1),
                 past: Vec::with_capacity(count + 1),
                 out: Vec::with_capacity(count + 1),

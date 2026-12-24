@@ -9,7 +9,7 @@ pub(crate) mod error;
 mod fold;
 mod grid;
 mod loft;
-mod mesh;
+pub(crate) mod mesh;
 mod near;
 pub(crate) mod net;
 mod patch;

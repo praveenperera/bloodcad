@@ -340,5 +340,11 @@ pub(super) fn wrap(
         })
     };
     let (low, high) = (sheet(heights.low, true)?, sheet(heights.high, false)?);
-    Ok(stand_up(low, high, &net.walls, |p| net.points[p].x)?)
+    Ok(stand_up(
+        low,
+        high,
+        &net.walls,
+        |p| net.points[p].x,
+        tolerance.chord,
+    )?)
 }

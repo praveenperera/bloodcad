@@ -22,6 +22,10 @@ fn main() -> bloodcad::Result<()> {
     let marked = tube.raised(&arrow, &front, mm(0.8))?;
     assert!(marked.volume() > tube.volume());
 
+    // the edge of a label of 12 by 6 mm, as a line in space that follows the wall
+    let edge = Loop::rectangle(mm(12.0), mm(6.0))?.on_skin(&front)?;
+    assert!(edge.is_closed() && (edge.length() - mm(36.0)).abs() < mm(0.01));
+
     // the wall is 3 mm thick, so this cut would come out in the bore
     let fault = tube.engraved(&arrow, &front, mm(3.5)).unwrap_err();
     assert_eq!(fault.code.as_str(), "through_wall");
@@ -49,6 +53,10 @@ fn main() -> bloodcad::Result<()> {
   narrower elsewhere. On a cylinder and a vase it may go on over the edge to a face that continues it smoothly
 - `skin.place(point, height)` tells where a point of the drawing ends up, and `skin.turn_length()` how long a drawing around the
   part can be
+- `on_skin` of a `Loop` or a `Path` gives its line on the face as a `Wire`, for a [surface](surfaces.md) that starts there. A path may go around
+  the part more than once
+- The sides of a cut or a raised drawing follow its lines at every depth, to within 0.03 mm at the standard fineness, also where a slanted
+  line crosses a round wall
 - `pierced` stops in the first space behind the wall. A solid part has none, so cut a long solid out of it instead
 - `raised_along` and `engraved_along` work on every shape. The surface may lean until a line of the drawing gets 1.25 times as long.
   `Projection::from(plane).with_stretch(1.6)?` allows more
