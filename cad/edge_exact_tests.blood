@@ -1,0 +1,51 @@
+namespace cad
+
+/// How far the points of a round stand off the exact one, at the bottom of a plate of 100 x 64 mm whose corners have a radius of 10 mm
+fn off_rounded_plate(s: Solid, r: f64) -> (f64, u64) {
+    let (most, count): (f64, u64) = (0.0, 0)
+    for p in s.points() {
+        if p.z < 1e-6 || p.z > r - 1e-6 { continue }
+        let (x, y) = (p.x.abs() - 40.0, p.y.abs() - 22.0)
+        // how far out from the straight lines through the centers of the corners
+        let out = if x > 0.0 && y > 0.0 { v3(x, y, 0.0).len() } else { x.max(y) }
+        most = most.max((v3(out - 10.0 + r, p.z - r, 0.0).len() - r).abs())
+        count += 1
+    }
+    (most, count)
+}
+
+/// How far the points strictly between `low` and `high` stand off a torus around z
+fn off_torus(s: Solid, ring: f64, z: f64, r: f64, low: f64, high: f64) -> (f64, u64) {
+    let (most, count): (f64, u64) = (0.0, 0)
+    for p in s.points() {
+        if p.z < low + 1e-6 || p.z > high - 1e-6 { continue }
+        most = most.max((v3(v3(p.x, p.y, 0.0).len() - ring, p.z - z, 0.0).len() - r).abs())
+        count += 1
+    }
+    (most, count)
+}
+
+fn lists(s: Solid, words: str) -> bool fails { InspectError } { s.topology()?.features().any({ f => f.in_words().contains(words) }) }
+
+test "a round beside facets keeps to the curves that they stand for" {
+    let body = Loop.rounded_rectangle(100.0, 64.0, 10.0)?.drawing()?.on(Plane.named(.Xy, 0.0)?).extrude(28.0)?
+    for (r, most) in [(1.0f64, 1e-4f64), (2.5, 6e-4), (4.0, 0.0022), (7.0, 0.0055), (9.0, 7e-4)] {
+        let made = fillet(body, body.edges_at([v3(50.0, 0.0, 0.0)])?, r)?
+        let (off, count) = off_rounded_plate(made, r)
+        // on the facets themselves the ball lies up to 0.0095 mm deeper
+        assert sound(made) && count > 100 && off < most
+        // the way of the center: four sides, and a circle of the radius that is left
+        if r == 4.0 { assert lists(made, "round, radius 4 mm, 301.3 mm long")? }
+    }
+}
+
+test "the round at the rim of a cylinder is a torus" {
+    let bar = cylinder(20.0, 30.0)?
+    let made = fillet(bar, bar.edges_at([v3(20.0, 0.0, 30.0)])?, 5.0)?
+    let (off, count) = off_torus(made, 15.0, 25.0, 5.0, 25.0, 30.0)
+    assert sound(made) && count > 100 && off < 1e-6 && lists(made, "round, radius 5 mm")?
+    let hole = cut(box(60.0, 60.0, 10.0, .Center(ORIGIN))?, cylinder(10.0, 30.0, .{ at: v3(0.0, 0.0, -15.0) })?)?
+    let rim = fillet(hole, hole.edges_at([v3(10.0, 0.0, 5.0)])?, 3.0)?
+    let (off, count) = off_torus(rim, 13.0, 2.0, 3.0, 2.0, 5.0)
+    assert sound(rim) && count > 100 && off < 0.0096 && lists(rim, "round, radius 3 mm")?
+}

@@ -55,7 +55,7 @@ fn EdgeWork.rolls_along(w: EdgeWork, mut room: BallRoom, c: EdgeChain, row: [Edg
     let sags = w.sags_beside(c)
     // a ring with one corner or more begins somewhere between two, and to look at its first and last piece apart misses
     // only what comes back over its start
-    for piece in w.pieces(c, row) { if !w.rolls_past(mut room, piece, row, sags, within) { return false } }
+    for piece in w.pieces(c, row) { if !w.rolls_past(mut room, c, piece, row, sags, within) { return false } }
     true
 }
 
@@ -150,9 +150,12 @@ fn EdgeWork.is_cut_into(w: EdgeWork, mut room: BallRoom, piece: EdgePiece, row: 
 
 /// Whether no ball reaches into the round that these sections make. `sags` are how far the facets on both sides stand
 /// off the curves that they are made of
-fn EdgeWork.rolls_past(w: EdgeWork, mut room: BallRoom, piece: EdgePiece, row: [EdgeCut], sags: (f64, f64), within: BallSlack) -> bool {
+fn EdgeWork.rolls_past(w: EdgeWork, mut room: BallRoom, c: EdgeChain, piece: EdgePiece, row: [EdgeCut], sags: (f64, f64), within: BallSlack) -> bool {
     let part = row[piece.first..piece.end]
     let sag = sags.0.max(sags.1)
+    let is_even = part.all({ x => x.radius == part[0].radius })
+    // a ball on facets lies as far off the round as they stand off their curves, and says nothing against one that is exact
+    if is_even && w.is_exact(mut room, c, piece, row, sag) { return !w.is_cut_into(mut room, piece, row, w.facet_slack(part, sag) + sags.0 + sags.1) }
     let (slack, more) = match within {
         // where the facets of both sides together stand off their curves by more than the tolerance, a ball on them tells
         // no more about the round
@@ -161,7 +164,105 @@ fn EdgeWork.rolls_past(w: EdgeWork, mut room: BallRoom, piece: EdgePiece, row: [
     }
     if w.is_cut_into(mut room, piece, row, slack) { return false }
     // a ball that grows on its way leaves another shape, for which only the first of the two is known
-    part.any({ c => c.radius != part[0].radius }) || w.stays_on_balls(mut room, piece, row, slack, more)
+    !is_even || w.stays_on_balls(mut room, piece, row, slack, more)
+}
+
+/// Whether the round that these sections make is the one of a ball between the known surfaces of both sides
+///
+/// At the sections and halfway between two of them it has to be as close as facets are
+fn EdgeWork.is_exact(w: EdgeWork, mut room: BallRoom, c: EdgeChain, piece: EdgePiece, row: [EdgeCut], sag: f64) -> bool {
+    let outside = w.solid.edge_bulge(c.sides[0]) < 0.0
+    let slack = w.facet_slack(row[piece.first..piece.end], sag)
+    let reach = 2.0 * (w.tolerance.chord + sag)
+    let last: Option<(Vec<V3>, Vec<RollingBall>)> = .None
+    for k in piece.first..piece.end {
+        room.look_at(piece, k)
+        let (cut, r) = (row[k], row[k].radius)
+        let ones = w.solid.surfaces_near(room, cut.place(cut.left), reach)
+        let twos = w.solid.surfaces_near(room, cut.place(cut.right), reach)
+        // where one surface goes on smoothly into the next, the ball may touch either
+        let balls: Vec<RollingBall> = []
+        for one in ones { for two in twos { balls.push(RollingBall { one, two, outside }) } }
+        let (ring, center) = (cut.ring(4), cut.place(cut.center))
+        if !ring[0..=4].all({ p => gap_to(balls, center, p, r) <= slack }) { return false }
+        if last is .Some((points, before)) { for i in 0u64..=4 {
+            let p = midway(points[i], ring[i])
+            if gap_to(balls, center, p, r).min(gap_to(before, center, p, r)) > slack { return false }
+        } }
+        last = .Some((ring, balls))
+    }
+    true
+}
+
+/// How far a point of a round lies from the nearest of these balls, or from the wall beside one. The search begins at a center near by
+///
+/// A facet leans a little against its curve, so the contact on it may lie past the one on the curve. The wall is the surface there
+fn gap_to(balls: [RollingBall], center: V3, p: V3, r: f64) -> f64 {
+    let least = std.f64.INFINITY
+    for b in balls {
+        let (c, one, two) = b.beside(center, p, r) ?? continue
+        let way = p.minus(c)
+        let width = angle_between(one, two)
+        let over = if angle_between(way, one).max(angle_between(way, two)) <= width { way.len() - r } else { (b.one.height_over(p) ?? std.f64.INFINITY).abs().min((b.two.height_over(p) ?? std.f64.INFINITY).abs()) }
+        least = least.min(over.abs())
+    }
+    least
+}
+
+/// The center of the ball that has a point beside it, square to its way, and the ways to its contacts
+///
+/// `RollingBall.at` goes from the point to the ball, which leads nowhere in a corner less than twice as wide as the ball
+fn RollingBall.beside(b: RollingBall, start: V3, p: V3, r: f64) -> Option<(V3, V3, V3)> {
+    let side = if b.outside { 1.0f64 } else { -1.0 }
+    let c = start
+    let walk = BallWalk.new()
+    for _ in 0u64..60 {
+        let (high, far) = (b.one.height_over(c)?, b.two.height_over(c)?)
+        let (up, out) = (b.one.outward_beside(c)?.unit(), b.two.outward_beside(c)?.unit())
+        let along = up.cross(out)
+        let square = along.dot(along)
+        if square < 1e-6 { return .None }
+        // onto both surfaces first
+        let step = out.cross(along).times((side * r - high) / square).plus(along.cross(up).times((side * r - far) / square))
+        if step.len() > SPECK { c = c.plus(step); continue }
+        let left = p.minus(c).dot(along.unit())
+        if left.abs() < SPECK { return .Some((c, up.times(-side), out.times(-side))) }
+        c = c.plus(along.unit().times(walk.step_for(left)))
+    }
+    .None
+}
+
+/// A walk along the way of a ball to the place where a point is beside it
+///
+/// On the inside of a bend the ball comes to the point sooner than the way straight ahead says, because it turns
+/// as well. In a bend less than twice as wide as the ball, such steps would go to and fro and never end. So each step learns
+/// from the last one
+struct BallWalk { last: Option<(f64, f64)> }
+
+fn BallWalk.new() -> BallWalk { BallWalk { last: .None } }
+
+/// The next step, if the point is still `left` ahead
+fn BallWalk.step_for(mut walk: BallWalk, left: f64) -> f64 {
+    // how much closer each mm of the last step came
+    let gain = if walk.last is .Some((step, before)) { std.f64.clamp((before - left) / step, 0.2, 50.0) } else { 1.0 }
+    walk.last = .Some((left / gain, left))
+    left / gain
+}
+
+/// The surfaces of the walls that come as near to a point as `reach`
+fn Solid.surfaces_near(s: Solid, room: BallRoom, p: V3, reach: f64) -> Vec<Surface> {
+    let stack: Vec<u64> = []
+    let found: Vec<u64> = []
+    room.tree.collect(Bounds { low: p, high: p }.grown(reach), mut stack, mut found)
+    let faces: Vec<FaceNumber> = []
+    let out: Vec<Surface> = []
+    for t in found {
+        let f = s.faces.of[t]
+        if !room.walls[t] || room.beyond.contains(f) || faces.contains(f) || point_gap2(p, s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)) > reach * reach { continue }
+        faces.push(f)
+        out.push(s.surface_at(3 * t))
+    }
+    out
 }
 
 /// How far facets move a ball that rolls over them
@@ -340,13 +441,23 @@ fn Solid.has_ball_at(s: Solid, room: BallRoom, from: RolledBall, r: f64, p: V3, 
     let ball = from
     // where the way bends a lot, only a short step leads to the next ball
     let longest = std.f64.INFINITY
+    let walk = BallWalk.new()
     for _ in 0u64..24 {
         if p.minus(ball.center).len() <= r + slack { return true }
         let way = ball.way()
         let far = p.minus(ball.center).dot(way)
         if far.abs() < SPECK { return false }
-        let step = std.f64.clamp(far, -longest, longest)
-        match s.ball_after(room, ball, way.times(step), r, slack) { .Some(next) => { ball = next }, .None => { longest = 0.5 * step.abs() } }
+        let step = std.f64.clamp(walk.step_for(far), -longest, longest)
+        match s.ball_after(room, ball, way.times(step), r, slack) {
+            .Some(next) => {
+                ball = next
+                walk.last = .Some((step, far))
+            }
+            .None => {
+                longest = 0.5 * step.abs()
+                walk = BallWalk.new()
+            }
+        }
         // so near to a place without a ball no other one is found
         if longest < SPECK { return false }
     }

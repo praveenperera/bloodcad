@@ -1,0 +1,56 @@
+namespace stress
+
+/// Where the round runs: around the bottom of a plate, the rim of a pocket, the floor of a pocket, or the foot of a boss
+@derive(Copy) enum PlainEdge { Bottom, Rim, Floor, Foot }
+
+/// Rounds an edge along the outline of random rounded rectangles, and measures the points against the exact torus and cylinder
+///
+/// These are the usual rounds. The facets of the corners stand off their curves by up to 0.01 mm, and the round must not. Its
+/// features have to be listed as well. Short pieces of a few facets merge into others, but no more than `most_unlisted` rounds may be missing
+fn plain_rounds(seed: u64, k: PlainEdge, most_unlisted: u64) -> str fails { cad.ShapeError, cad.FeatureError, cad.InspectError } {
+    let d = Dice.new(seed)
+    let said = ""
+    let unlisted: u64 = 0
+    for i in 0u64..30 {
+        let soft = d.between(1.0, 12.0)
+        let (x, y) = (soft + d.between(3.0, 30.0), soft + d.between(3.0, 30.0))
+        let outside = k is .Rim | .Foot
+        // inside of the corners the ball has to be smaller than they are
+        let r = if outside { d.between(0.4, 8.0) } else { soft * d.between(0.1, 0.95) }
+        let degrees = d.between(0.0, 90.0)
+        let (turn, away) = (cad.Affine.turn_z(degrees), cad.Affine.turn_z(-degrees))
+        let shape = cad.Loop.rounded_rectangle(2.0 * x, 2.0 * y, soft)?.drawing()?.on(cad.Plane.named(.Xy, 0.0)?).extrude(20.0)?.moved(turn)?
+        let s = match k {
+            .Bottom => shape.clone()
+            .Rim => cad.cut(cad.box(140.0, 140.0, 15.0, .Center(cad.v3(0.0, 0.0, 7.5)))?, shape.moved(cad.Affine.shift(cad.v3(0.0, 0.0, -2.0)))?)?
+            .Floor => cad.cut(cad.box(140.0, 140.0, 20.0, .Center(cad.v3(0.0, 0.0, 5.0)))?, shape)?
+            .Foot => cad.union(cad.box(140.0, 140.0, 20.0, .Center(cad.v3(0.0, 0.0, -10.0)))?, shape)?
+        }
+        // the height of the edge, and that of the center of the ball
+        let (edge, middle): (f64, f64) = match k { .Bottom => (0.0f64, r), .Rim => (15.0, 15.0 - r), .Floor => (0.0, r), .Foot => (0.0, r) }
+        let label = "outline $x x $y with corners of $soft, round $r"
+        match (try cad.fillet(s, s.edges_at([turn.point(cad.v3(x, 0.0, edge))])?, r)) {
+            .Err(e) => { said = "$said\n$label: $e" }
+            .Ok(m) => {
+                let most: f64 = 0.0
+                for p in m.points() {
+                    if p.z < middle.min(edge) + 1e-6 || p.z > middle.max(edge) - 1e-6 { continue }
+                    let q = away.point(p)
+                    let (a, b) = (q.x.abs() - x + soft, q.y.abs() - y + soft)
+                    let out = if a > 0.0 && b > 0.0 { cad.v3(a, b, 0.0).len() } else { a.max(b) } - soft
+                    if out > r + 1.0 { continue }
+                    let far = if outside { out - r } else { out + r }
+                    most = most.max((cad.v3(far, p.z - middle, 0.0).len() - r).abs())
+                }
+                if most > 0.0105 || !m.is_sound() { said = "$said\n$label: off by $most" }
+                if m.topology()?.features().len() == s.topology()?.features().len() { unlisted += 1 }
+            }
+        }
+    }
+    if unlisted > most_unlisted { said = "$said\n$unlisted rounds are not listed" }
+    said
+}
+test "a round at the bottom of a plate keeps to its curves" { assert plain_rounds(1, .Bottom, 7)? == "" }
+test "a round at the rim of a pocket keeps to its curves" { assert plain_rounds(2, .Rim, 8)? == "" }
+test "a round at the floor of a pocket keeps to its curves" { assert plain_rounds(3, .Floor, 8)? == "" }
+test "a round at the foot of a boss keeps to its curves" { assert plain_rounds(4, .Foot, 0)? == "" }
