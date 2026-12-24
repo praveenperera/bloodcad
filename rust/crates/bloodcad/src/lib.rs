@@ -45,6 +45,7 @@ mod import;
 mod inexact;
 mod joint;
 mod json;
+mod machining;
 mod measure;
 mod name;
 mod painted;
@@ -113,6 +114,7 @@ pub use import::{
     StepFile, WrittenStep, write_obj, write_step, write_stl_text,
 };
 pub use joint::{Dovetails, Joint, Pins, Seam};
+pub use machining::{Drill, EdgeFinish};
 pub use measure::{Balance, MainBox, Unrolled};
 pub use name::Name;
 pub use painted::Painted;
@@ -205,3 +207,7 @@ struct StretchGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/frames.md")]
 struct FramesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/editing.md")]
+struct EditingGuide;
