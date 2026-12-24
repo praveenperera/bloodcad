@@ -196,7 +196,7 @@ impl SplineSheet {
 
     /// The place inside of a flat triangle where the surface is farthest from the facet between
     /// `corners`, if that is more than `most`. It only looks where the surface can have a bump of
-    /// its own
+    /// its own, and in the middle
     pub(super) fn hidden(&self, [a, b, c]: [V2; 3], corners: [V3; 3], most: f64) -> Option<V2> {
         let size = (b - a).cross(c - a);
         let has_size = size > 0.0;
@@ -211,6 +211,21 @@ impl SplineSheet {
             self.closed.x,
         );
         let (mut best, mut found) = (most, None);
+        let mut look = |uv: V2, at: V2, [x, y]: [f64; 2]| {
+            let there = self.at(uv).at;
+            let facet = corners[0] * (1.0 - x - y) + corners[1] * x + corners[2] * y;
+            // the same place on the facet can be to the side of the nearest one
+            if there.distance_to(facet) <= best {
+                return;
+            }
+            let far = there.distance_to(closest_on_triangle(there, corners));
+            if far > best {
+                (best, found) = (far, Some(at));
+            }
+        };
+        // a surface that bends both ways can rise in the middle although it keeps to the three sides
+        let middle = (a + b + c) * (1.0 / 3.0);
+        look(self.unflat(middle), middle, [1.0 / 3.0; 2]);
         for u in us {
             // only the part of the row that is inside
             let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
@@ -234,16 +249,7 @@ impl SplineSheet {
                 if x < 0.0 || y < 0.0 || x + y > 1.0 {
                     continue;
                 }
-                let there = self.at(v2(u, v)).at;
-                let facet = corners[0] * (1.0 - x - y) + corners[1] * x + corners[2] * y;
-                // the same place on the facet can be to the side of the nearest one
-                if there.distance_to(facet) <= best {
-                    continue;
-                }
-                let far = there.distance_to(closest_on_triangle(there, corners));
-                if far > best {
-                    (best, found) = (far, Some(at));
-                }
+                look(v2(u, v), at, [x, y]);
             }
         }
         found
