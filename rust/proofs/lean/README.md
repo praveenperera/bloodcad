@@ -89,9 +89,10 @@ Exact, in `Edges.lean`, `Spot.lean`, `Triangles.lean` and `Judge.lean`.
 | No two places of two triangles are closer than the answer, and two places are just that far apart | `triangle_gap2` | More than 500 examples of each kind, as they are, turned, and turned and enlarged |
 | The same for a point and a triangle, and for two segments, also when they are points | `point_triangle_gap2`, `segment_gap2` | The same |
 | The same for the crate that checks files. It needs sides that are longer than nothing | `Triangle::closest`, `Triangle::nearest`, `edges_apart` | The same |
+| No place of a flat piece is farther from a surface than its corners are from one triangle of that, nor than its middle is with the way to its farthest corner | `Mesh::farthest_from` | Four pairs of sheets with waves, looked at in many places |
 
 For sides that are nearly parallel, both take a shorter way. It makes the answer too large by no more than 10⁻⁷ of a side in the kernel, and
-10⁻⁶ in the check. Trees of boxes that leave out far triangles are not covered.
+10⁻⁶ in the check. Trees of boxes that leave out far triangles are not covered, and of the cuts in `farthest_from` only those into two halves.
 
 ### Facets, files and clearances
 

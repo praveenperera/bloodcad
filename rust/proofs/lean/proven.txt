@@ -76,3 +76,5 @@ crates/check/src/facts/meet.rs BITE dc4d6b6cc459751d Movement:free_as_measured
 crates/check/src/facts/meet.rs closest 440bfd04694086ce Judge:closest_least
 crates/check/src/mesh.rs nearest 2412f4f2817027d0 Spot:nearest_is_nearest
 crates/check/src/mesh.rs edges_apart 666e3aad379222f1 Edges:edges_apart_least
+crates/check/src/farthest.rs triangle 515afd0958e18361 Judge:farthest_at_corners Judge:farthest_from_middle
+crates/check/src/farthest.rs cut 365367ddff9e37ec Judge:halves_cover

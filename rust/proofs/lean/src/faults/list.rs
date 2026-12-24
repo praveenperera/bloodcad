@@ -346,6 +346,16 @@ pub(super) const GROUPS: &[Group] = &[
         ],
     },
     Group {
+        file: "crates/check/src/farthest.rs",
+        finder: Finder::Check("nothing_is_farther_than_the_proven_distance"),
+        faults: &[Fault {
+            name: "a piece is as far away as its middle",
+            right: ".min(far + round)",
+            wrong: ".min(far)",
+            says: "0.1799690137777014",
+        }],
+    },
+    Group {
         file: "crates/check/src/mesh.rs",
         finder: Finder::Check("distances_are_those_of_the_proofs"),
         faults: &[
@@ -497,6 +507,16 @@ pub(super) const GROUPS: &[Group] = &[
             right: "if d1 ≤ 0 ∧ d2 ≤ 0 then some a else",
             wrong: "if d1 ≤ 0 then some a else",
             says: "breaks nearest_is_nearest",
+        }],
+    },
+    Group {
+        file: "proofs/lean/Proofs/Judge.lean",
+        finder: Finder::Lean("Proofs.Judge"),
+        faults: &[Fault {
+            name: "proof: a piece is as far away as its middle",
+            right: ": Near (at3 p q s t) (at3 a b c u) (far + r) := by",
+            wrong: ": Near (at3 p q s t) (at3 a b c u) far := by",
+            says: "breaks farthest_from_middle",
         }],
     },
     Group {
