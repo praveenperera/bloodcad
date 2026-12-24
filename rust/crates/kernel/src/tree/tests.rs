@@ -75,6 +75,107 @@ fn boxes_in_one_place_and_boxes_without_a_width_still_make_a_tree() {
     assert_eq!(found, Vec::new());
 }
 
+/// `proofs/geometry/clearance/verus/pruned.rs` has models of these searches
+#[test]
+fn a_short_list_is_whole_or_told_as_cut_and_only_what_is_skipped_is_left_out() {
+    let boxes = scattered(400);
+    let tree = BoxTree::new(boxes.clone());
+    let (mut stack, mut found) = (Vec::new(), Vec::new());
+    let (mut whole, mut cut) = (0, 0);
+    for probe in scattered(40) {
+        // probes of all sizes, up to one around everything
+        let probe = Bounds {
+            low: probe.low * 0.5,
+            ..probe
+        };
+        let want: Vec<u32> = (0u32..)
+            .zip(&boxes)
+            .filter(|(_, b)| b.touches(probe))
+            .map(|(i, _)| i)
+            .collect();
+        for most in [1, 8, 64] {
+            if tree.collect_few(probe, most, &mut stack, &mut found) {
+                found.sort_unstable();
+                assert_eq!(found, want);
+                whole += 1;
+            } else {
+                assert!(found.iter().all(|i| want.contains(i)));
+                cut += 1;
+            }
+        }
+    }
+    assert!(whole > 20 && cut > 20, "{whole} whole and {cut} cut");
+
+    // the boxes below each node, by the tree itself
+    let below = |node: usize| {
+        let (mut open, mut all) = (vec![node], Vec::new());
+        while let Some(n) = open.pop() {
+            match tree.nodes[n].kind {
+                TreeKind::Leaf { first, count } => {
+                    all.extend(tree.order[TreeKind::leaf(first, count)].iter().copied());
+                }
+                TreeKind::Branch { right } => open.extend([n + 1, right as usize]),
+            }
+        }
+        all
+    };
+    let unwanted = |node: usize| node % 7 == 5;
+    let hidden: Vec<u32> = (0..tree.nodes.len())
+        .filter(|&n| unwanted(n))
+        .flat_map(below)
+        .collect();
+    let probe = tree.nodes[0].bounds;
+    found.clear();
+    tree.collect_unless(probe, unwanted, &mut stack, &mut found);
+    found.sort_unstable();
+    let shown: Vec<u32> = (0..400).filter(|i| !hidden.contains(i)).collect();
+    assert_eq!(found, shown);
+    assert!(!hidden.is_empty() && !shown.is_empty());
+
+    let is_skipped = |i: usize, j: usize| (i * 31 + j) % 11 == 3;
+    let mut skipped = Vec::new();
+    let mut pairs = Vec::new();
+    let none = tree.any_meeting_unless(
+        |i, j| {
+            if is_skipped(i, j) {
+                skipped.push((i, j));
+            }
+            is_skipped(i, j)
+        },
+        |a, b| {
+            pairs.push((a.min(b), a.max(b)));
+            Ok(false)
+        },
+    );
+    assert_eq!(none, Ok(false));
+    for (i, j) in skipped {
+        for a in below(i) {
+            for b in below(j) {
+                let (a, b) = (a as usize, b as usize);
+                let is_once = i != j || a < b;
+                if is_once && boxes[a].touches(boxes[b]) {
+                    pairs.push((a.min(b), a.max(b)));
+                }
+            }
+        }
+    }
+    pairs.sort_unstable();
+    let want: Vec<(usize, usize)> = (0..boxes.len())
+        .flat_map(|i| (i + 1..boxes.len()).map(move |k| (i, k)))
+        .filter(|&(i, k)| boxes[i].touches(boxes[k]))
+        .collect();
+    assert_eq!(pairs, want);
+
+    let mut asked = Vec::new();
+    let none = tree.any_meeting(|a, b| {
+        asked.push((a.min(b), a.max(b)));
+        Ok(false)
+    });
+    assert_eq!(none, Ok(false));
+    asked.sort_unstable();
+    assert_eq!(asked, want);
+}
+
 /// The model that Verus proves something about
 #[expect(
     clippy::manual_while_let_some,

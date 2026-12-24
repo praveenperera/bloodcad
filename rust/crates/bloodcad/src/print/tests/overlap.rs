@@ -163,3 +163,23 @@ fn a_body_whose_surface_crosses_itself_says_so() {
         (FaultCode::BadMesh, "body \"a\"")
     );
 }
+
+#[test]
+#[ignore = "the search for a thick spot gives up after 30,000 cells and calls the overlap thin"]
+fn a_deep_overlap_is_found_beside_a_wide_and_thin_one_that_is_round() {
+    let round = |radius| cylinder(radius, 100.0, RoundOptions::default()).unwrap();
+    let hole = brick(v3(100.0, 100.0, 100.0), v3(-50.0, -50.0, 0.0))
+        .cut(&round(40.0))
+        .unwrap();
+    // the plug alone is less than the rounding too wide, all around
+    let plug = round(40.0005);
+    assert!(are_apart(&hole, &plug));
+    // teeth that go 0.5 to 2 mm deep into the block around the hole
+    let found: Vec<(f64, bool)> = [2.0, 1.0, 0.5]
+        .map(|size| {
+            let tooth = brick(v3(size + 1.0, size, size), v3(39.0, 0.3, 50.0));
+            (size, !are_apart(&hole, &plug.union(&tooth).unwrap()))
+        })
+        .to_vec();
+    assert!(found.iter().all(|f| f.1), "{found:?}");
+}

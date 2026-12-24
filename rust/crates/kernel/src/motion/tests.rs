@@ -1,5 +1,8 @@
 //! What can only be seen from inside: the effort of a search and a single fall
 
+mod bounds;
+mod looks;
+
 use super::drop::{Hanging, SUNK};
 use super::search::Facets;
 use super::*;
