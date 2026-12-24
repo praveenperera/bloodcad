@@ -284,7 +284,7 @@ fn check_plate(plate: usize, all: &[OnPlate<'_>], answers: &mut Vec<Answer>) {
                     is_touching = true;
                     closest = None;
                     let place = format!(
-                        "on plate {plate}. Without `plate`, a part goes where there is room"
+                        "on plate {plate}. Without `plate` or a spot, a part goes where there is room"
                     );
                     answers.extend(met.fault(Subject::PlateGap, parts, &place));
                 }
@@ -317,3 +317,6 @@ fn check_plate(plate: usize, all: &[OnPlate<'_>], answers: &mut Vec<Answer>) {
         ..outcome.answer(Subject::PlateGap, &parts, text)
     });
 }
+
+#[cfg(kani)]
+mod proofs;

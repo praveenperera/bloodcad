@@ -12,12 +12,15 @@ bloodcad-check = { workspace = true }
 bloodcad-files = { workspace = true }
 bloodcad-kernel = { workspace = true }
 bloodcad-units = { workspace = true }
+bloodcad-view = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = { workspace = true }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
+bloodcad-trig = { workspace = true }
+rayon.workspace = true
 png = "0.18"
 tempfile = "3"
 

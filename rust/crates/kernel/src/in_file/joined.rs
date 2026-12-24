@@ -89,12 +89,17 @@ impl Solid {
     }
 }
 
+/// Tells whether two rounded numbers are the same
+pub(super) fn bits(x: f64) -> u32 {
+    (x as f32).to_bits()
+}
+
 /// For each point the first one at its place
 fn first_at_place(rounded: &[V3]) -> Vec<u32> {
     // sorted, as a table with a hash for each point takes longer and more room
     let mut spots: Vec<([u32; 3], u32)> = rounded
         .iter()
-        .map(|p| [p.x, p.y, p.z].map(|x| (x as f32).to_bits()))
+        .map(|p| [p.x, p.y, p.z].map(bits))
         .zip(0..)
         .collect();
     spots.sort_unstable();

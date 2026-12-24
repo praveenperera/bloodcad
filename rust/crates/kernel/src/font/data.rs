@@ -152,3 +152,6 @@ impl<'a> Data<'a> {
         Ok(low.checked_sub(1).map(|last| list.at + list.step * last))
     }
 }
+
+#[cfg(kani)]
+mod proofs;

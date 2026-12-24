@@ -1,0 +1,544 @@
+//! All faults, by the place of what they break
+
+use super::By::{Kani, Test, Verus};
+use super::Fault;
+
+const UNITS: &str = "bloodcad-units";
+const KERNEL: &str = "bloodcad-kernel";
+const CHECK: &str = "bloodcad-check";
+const FILES: &str = "bloodcad-files";
+const SDK: &str = "bloodcad";
+
+const fn fault(
+    name: &'static str,
+    file: &'static str,
+    change: (&'static str, &'static str),
+    by: super::By,
+    says: &'static str,
+) -> Fault {
+    Fault {
+        name,
+        file,
+        change,
+        by,
+        says,
+    }
+}
+
+pub(super) const FAULTS: &[Fault] = &[
+    fault(
+        "a quotient adds the powers",
+        "crates/units/src/dimension.rs",
+        ("|a, b| a - b", "|a, b| a + b"),
+        Kani(
+            UNITS,
+            "products_and_quotients_have_the_exact_powers_or_are_refused",
+        ),
+        "is_exact(a.over(b)",
+    ),
+    fault(
+        "a power adds its exponent",
+        "crates/units/src/dimension.rs",
+        ("a * i16::from(exponent)", "a + i16::from(exponent)"),
+        Kani(UNITS, "whole_powers_are_exact_or_refused"),
+        "assertion failed",
+    ),
+    fault(
+        "the least number of 8 bits has no size to compare",
+        "crates/units/src/dimension.rs",
+        (
+            "p.unsigned_abs() <= Self::MOST_POWER.unsigned_abs()",
+            "p.abs() <= Self::MOST_POWER",
+        ),
+        Kani(UNITS, "whole_powers_are_exact_or_refused"),
+        "attempt to negate with overflow",
+    ),
+    fault(
+        "a root keeps the power of time",
+        "crates/units/src/dimension.rs",
+        ("self.time / 2", "self.time"),
+        Kani(UNITS, "a_root_squared_is_the_dimension_itself"),
+        "assertion failed",
+    ),
+    fault(
+        "zero counts as positive",
+        "crates/units/src/bounded.rs",
+        ("stored > 0.0", "stored >= 0.0"),
+        Kani(UNITS, "only_finite_values_above_zero_are_positive"),
+        "is_good",
+    ),
+    fault(
+        "the side before the first is the second",
+        "crates/kernel/src/ids.rs",
+        ("Self(self.0 + 2)", "Self(self.0 + 1)"),
+        Kani(KERNEL, "sides_go_around_their_triangle"),
+        "assertion failed",
+    ),
+    fault(
+        "two sides of a triangle trade places",
+        "crates/kernel/src/ids.rs",
+        (
+            "$side(first + 1), $side(first + 2)",
+            "$side(first + 2), $side(first + 1)",
+        ),
+        Kani(KERNEL, "a_triangle_has_its_three_sides_and_no_others"),
+        "assertion failed",
+    ),
+    fault(
+        "numbers below zero sort backwards",
+        "crates/kernel/src/tree.rs",
+        ("        !bits\n", "        bits\n"),
+        Kani(KERNEL, "ranks_sort_as_numbers_do"),
+        "assertion failed",
+    ),
+    fault(
+        "a mask loses a bit",
+        "crates/kernel/src/tree.rs",
+        ("0x10c3_0c30_c30c_30c3", "0x10c3_0c30_c30c_30c1"),
+        Kani(KERNEL, "each_bit_goes_to_the_third_place_of_it"),
+        "assertion failed",
+    ),
+    fault(
+        "a joined box ends where the second one does",
+        "crates/kernel/src/bounds.rs",
+        (
+            "high: self.high.high(b.high),\n        }\n    }\n\n    /// Whether all of `b`",
+            "high: b.high,\n        }\n    }\n\n    /// Whether all of `b`",
+        ),
+        Kani(
+            KERNEL,
+            "a_joined_box_holds_both_and_meets_what_either_meets",
+        ),
+        "assertion failed",
+    ),
+    fault(
+        "a sign takes the next answer when it has one",
+        "crates/kernel/src/exact.rs",
+        (
+            "if self == Self::Zero { next() }",
+            "if self == Self::Plus { next() }",
+        ),
+        Kani(KERNEL, "signs_keep_their_first_answer"),
+        "assertion failed",
+    ),
+    fault(
+        "a sign has the wrong direction",
+        "crates/kernel/src/exact.rs",
+        (
+            "} else if x < 0.0 {\n            Self::Minus",
+            "} else if x < 0.0 {\n            Self::Plus",
+        ),
+        Kani(KERNEL, "a_sign_is_that_of_its_number"),
+        "assertion failed",
+    ),
+    fault(
+        "a part may start in its table and end behind it",
+        "crates/kernel/src/font/data.rs",
+        ("if length > tail.len() {", "if length > self.len() {"),
+        Kani(KERNEL, "a_part_of_a_part_lies_in_the_file_or_is_refused"),
+        "assertion failed",
+    ),
+    fault(
+        "a search gives the first entry of equal ones",
+        "crates/kernel/src/font/data.rs",
+        ("if key <= wanted {", "if key < wanted {"),
+        Kani(KERNEL, "a_search_finds_the_last_entry_up_to_the_wanted_one"),
+        "assertion failed",
+    ),
+    fault(
+        "the checker reads the corners two bytes late",
+        "crates/check/src/read/stl.rs",
+        ("let at = 12 + 4 * k;", "let at = 14 + 4 * k;"),
+        Kani(CHECK, "a_file_is_read_as_it_stands_or_refused"),
+        "assertion failed",
+    ),
+    fault(
+        "a sum forgets what it lost of the second number",
+        "crates/kernel/src/exact.rs",
+        ("(a - (x - v)) + (b - v)", "a - (x - v)"),
+        Kani(KERNEL, "a_sum_and_its_rest_are_exact"),
+        "assertion failed",
+    ),
+    fault(
+        "corners of one solid forget their pushes",
+        "crates/kernel/src/exact.rs",
+        (
+            "a.push.x != b.push.x",
+            "a.moves != b.moves && a.push.x != b.push.x",
+        ),
+        Kani(KERNEL, "corners_have_one_order_along_x"),
+        "assertion failed",
+    ),
+    fault(
+        "a tie is settled by the places again",
+        "crates/kernel/src/exact.rs",
+        ("a.push.x < b.push.x", "a.at.x < b.at.x"),
+        Kani(KERNEL, "corners_have_one_order_along_x"),
+        "is_before(a, b) || is_before(b, a)",
+    ),
+    fault(
+        "a file keeps two zeros",
+        "crates/kernel/src/in_file.rs",
+        ("x as f32 + 0.0", "x as f32"),
+        Kani(KERNEL, "a_rounded_number_stays_as_it_is"),
+        "assertion failed",
+    ),
+    fault(
+        "a turned copy goes the wrong way round",
+        "crates/kernel/src/boolean/assembly.rs",
+        ("Turn::One => h.after()", "Turn::One => h.before()"),
+        Kani(
+            KERNEL,
+            "a_copy_has_the_sides_of_its_triangle_in_the_same_circle",
+        ),
+        "assertion failed",
+    ),
+    fault(
+        "as many triangles as allowed are too many",
+        "crates/kernel/src/budget.rs",
+        ("triangles > most", "triangles >= most"),
+        Kani(KERNEL, "too_many_triangles_are_told_and_never_forgotten"),
+        "assertion failed",
+    ),
+    fault(
+        "a limit further out is not asked",
+        "crates/kernel/src/budget.rs",
+        (
+            "self.outer.as_ref()?.look_at(triangles)",
+            "self.outer.as_ref()?.look_at(0 * triangles)",
+        ),
+        Kani(KERNEL, "too_many_triangles_are_told_and_never_forgotten"),
+        "assertion failed",
+    ),
+    fault(
+        "two edges share a row",
+        "crates/kernel/src/clip.rs",
+        (
+            "2 * self.edge() + usize::from(self.back)",
+            "self.edge() + usize::from(self.back)",
+        ),
+        Kani(KERNEL, "each_side_of_an_edge_has_a_row_of_its_own"),
+        "assertion failed",
+    ),
+    fault(
+        "a bridge leads back to the wrong corner",
+        "crates/kernel/src/clip.rs",
+        ("self.nodes[b2].prev = nb.prev;", "self.nodes[b2].prev = b;"),
+        Kani(KERNEL, "a_bridge_makes_one_loop_of_two_and_keeps_all_edges"),
+        "assertion failed",
+    ),
+    fault(
+        "a row is parted at the wrong bit",
+        "crates/kernel/src/tree.rs",
+        ("k.0 & bit == 0", "k.0 & bit != 0"),
+        Kani(KERNEL, "a_row_is_parted_inside_of_itself"),
+        "first < middle && middle < end",
+    ),
+    fault(
+        "a mirror keeps the places of the sides",
+        "crates/kernel/src/solid.rs",
+        (
+            "h.triangle().side(2 - h.place())",
+            "h.triangle().side(h.place())",
+        ),
+        Kani(KERNEL, "a_mirror_image_has_its_sides_in_pairs"),
+        "is_closed(&mirror.corners, &mirror.pair)",
+    ),
+    fault(
+        "bodies in one place are forgotten when nobody looked",
+        "crates/check/src/report.rs",
+        ("            .or(why(&self.shared))\n", ""),
+        Kani(CHECK, "a_surface_is_clean_only_when_every_question_passed"),
+        "assertion failed",
+    ),
+    fault(
+        "a file may be shorter than it says",
+        "crates/files/src/glb/chunks.rs",
+        ("if whole != data.len()", "if whole < data.len()"),
+        Kani(FILES, "chunks_lie_in_the_file_whatever_it_says"),
+        "assertion failed",
+    ),
+    fault(
+        "rows may start late and end behind the file",
+        "crates/files/src/glb/scene.rs",
+        ("+ size > len - skip", "+ size > len"),
+        Kani(FILES, "rows_end_before_their_buffer_does"),
+        "last + row <= length",
+    ),
+    fault(
+        "a large file has room for one number of three",
+        "crates/files/src/glb/scene.rs",
+        (
+            "let size = width * kind.bytes();",
+            "let size = kind.bytes();",
+        ),
+        Kani(FILES, "rows_end_before_their_buffer_does"),
+        "last + row <= length",
+    ),
+    fault(
+        "a row of three numbers has the room of one",
+        "crates/files/src/glb/scene.rs",
+        (
+            "let size = width * kind.bytes();",
+            "let size = kind.bytes();",
+        ),
+        Kani(FILES, "no_row_is_read_from_outside_of_the_file"),
+        "index out of bounds",
+    ),
+    fault(
+        "a corner starts in the normal",
+        "crates/files/src/stl.rs",
+        ("[3, 6, 9].map", "[2, 6, 9].map"),
+        Kani(FILES, "corners_come_from_their_places_or_are_refused"),
+        "assertion failed",
+    ),
+    fault(
+        "only the axis that is surely the worst is looked at",
+        "crates/bloodcad/src/verify.rs",
+        ("possible[may_be_out] > slack", "possible[is_out] > slack"),
+        Kani(SDK, "a_size_holds_when_all_three_axes_surely_fit"),
+        "assertion failed",
+    ),
+    fault(
+        "only what a size surely is has to be a number",
+        "crates/bloodcad/src/verify.rs",
+        (
+            "sure[axis].is_nan() || possible[axis].is_nan()",
+            "sure[axis].is_nan()",
+        ),
+        Kani(SDK, "a_size_holds_when_all_three_axes_surely_fit"),
+        "assertion failed",
+    ),
+    fault(
+        "a mass counts against its density",
+        "crates/units/src/kinds.rs",
+        (
+            "$product(self.0 * other.0)\n            }\n        }\n\n        impl Div",
+            "$product(self.0 * -other.0)\n            }\n        }\n\n        impl Div",
+        ),
+        Kani(SDK, "a_mass_is_never_below_zero"),
+        "assertion failed",
+    ),
+    fault(
+        "a density may be negative",
+        "crates/kernel/src/mass.rs",
+        ("density > 0.0 && density <=", "density <="),
+        Kani(SDK, "limits_and_densities_are_finite_and_above_zero"),
+        "assertion failed",
+    ),
+    fault(
+        "what is not above the limit is within it",
+        "crates/bloodcad/src/verify.rs",
+        (
+            "(high <= limit, low > limit)",
+            "(!(high > limit), low > limit)",
+        ),
+        Kani(SDK, "a_value_that_is_no_number_never_holds"),
+        "assertion failed",
+    ),
+    fault(
+        "an error counts only upward",
+        "crates/bloodcad/src/verify.rs",
+        ("(found - error, found + error)", "(found, found + error)"),
+        Kani(SDK, "a_verdict_is_about_all_that_a_value_may_be"),
+        "least",
+    ),
+    fault(
+        "the most that a value may be has to stay below its limit",
+        "crates/bloodcad/src/verify.rs",
+        (
+            "(high <= limit, low > limit)",
+            "(high < limit, low > limit)",
+        ),
+        Kani(SDK, "a_verdict_on_whole_numbers_is_the_exact_one"),
+        "assertion failed",
+    ),
+    fault(
+        "a gap goes from far end to far end",
+        "crates/bloodcad/src/checks.rs",
+        ("axis(b.low) - axis(a.high)", "axis(b.high) - axis(a.low)"),
+        Kani(SDK, "boxes_with_a_gap_share_no_point"),
+        "gap <= 0.0 || p != q",
+    ),
+    fault(
+        "the left edge of the bed is not looked at",
+        "crates/bloodcad/src/checks/layout.rs",
+        ("(-b.low.x - width / 2.0)", "(b.low.x - width / 2.0)"),
+        Kani(SDK, "a_box_has_room_exactly_when_it_lies_on_the_bed"),
+        "assertion failed",
+    ),
+    fault(
+        "a point that is no number is near",
+        "crates/bloodcad/src/print/mesh.rs",
+        (
+            "all(|x| x.abs() <= MOST_DISTANCE)",
+            "all(|x| !(x.abs() > MOST_DISTANCE))",
+        ),
+        Kani(SDK, "a_point_is_rounded_once_or_refused"),
+        "assertion failed",
+    ),
+    fault(
+        "places are told apart by half of their bits",
+        "crates/kernel/src/in_file/joined.rs",
+        ("(x as f32).to_bits()", "x.to_bits() as u32"),
+        Kani(KERNEL, "equal_bits_mean_the_same_place"),
+        "bits(a) == bits(b)",
+    ),
+    fault(
+        "a search leaves out the first box of each leaf",
+        "proofs/code/verus/tree.rs",
+        (
+            "let mut k = first;\n                    #[cfg_attr(verus_keep_ghost, verus_spec(\n                        invariant",
+            "let mut k = first + 1;\n                    #[cfg_attr(verus_keep_ghost, verus_spec(\n                        invariant",
+        ),
+        Verus("tree"),
+        "invariant not satisfied before loop",
+    ),
+    fault(
+        "a node has only the box of its first half",
+        "proofs/code/verus/tree.rs",
+        ("let bounds = left.join(other);", "let bounds = left;"),
+        Verus("tree"),
+        "postcondition not satisfied",
+    ),
+    fault(
+        "a fan is walked the wrong way",
+        "proofs/code/verus/sides.rs",
+        ("k = after(pair[k]);", "k = pair[after(k)];"),
+        Verus("sides"),
+        "around(pair@, fan.last())",
+    ),
+    fault(
+        "every known point counts as one with a single fan",
+        "proofs/code/verus/sides.rs",
+        (
+            "if old < loose.len() && !loose[old]",
+            "if old < loose.len()",
+        ),
+        Verus("sides"),
+        "is_loose(loose@, was[x])",
+    ),
+    fault(
+        "an edge may be used twice in one direction",
+        "proofs/code/verus/sides.rs",
+        (
+            "if side_between(corners, h, from, to).is_some()",
+            "if side_between(corners, 0, from, to).is_some()",
+        ),
+        Verus("sides"),
+        "assertion failed",
+    ),
+    fault(
+        "a chain stays on its side of an edge",
+        "proofs/code/verus/joins.rs",
+        ("at = beyond[beside(row)];", "at = beyond[row];"),
+        Verus("joins"),
+        "at == seam(joins@, way.last())",
+    ),
+    fault(
+        "the first part loses its place",
+        "proofs/code/verus/lists.rs",
+        ("let mut at = 0;", "let mut at = 1;"),
+        Verus("lists"),
+        "invariant not satisfied before loop",
+    ),
+    fault(
+        "every part comes to the first plate",
+        "proofs/code/verus/lists.rs",
+        ("plates[on].push(piece);", "plates[0].push(piece);"),
+        Verus("lists"),
+        "assertion failed",
+    ),
+    fault(
+        "a part may change its plate",
+        "proofs/code/verus/lists.rs",
+        (
+            "(before[i].id != now[i].id || before[i].plate != now[i].plate)",
+            "(before[i].id != now[i].id)",
+        ),
+        Verus("lists"),
+        "is_same(before[i], now[i])",
+    ),
+    fault(
+        "the code goes to the second half first",
+        "crates/kernel/src/tree.rs",
+        (
+            "TreeKind::Branch { right } => stack.extend([right, i + 1]),\n            }\n        }\n    }\n\n    /// ",
+            "TreeKind::Branch { right } => stack.extend([i + 1, right]),\n            }\n        }\n    }\n\n    /// ",
+        ),
+        Test(
+            KERNEL,
+            "the_model_for_verus_makes_the_same_tree_and_finds_the_same_boxes",
+        ),
+        "assertion `left == right` failed",
+    ),
+    fault(
+        "the code gives an old point to every loose fan",
+        "crates/kernel/src/solid.rs",
+        (
+            "if loose.get(old) == Some(&false)",
+            "if loose.get(old).is_some()",
+        ),
+        Test(
+            KERNEL,
+            "the_model_for_verus_gives_the_same_points_to_the_same_fans",
+        ),
+        "assertion `left == right` failed",
+    ),
+    fault(
+        "the code takes an edge that three triangles use",
+        "crates/kernel/src/solid.rs",
+        (
+            "if open.insert((from, to), h).is_some() {",
+            "if open.insert((from, to), h).is_some() && h.row() % 2 == 0 {",
+        ),
+        Test(
+            KERNEL,
+            "the_model_for_verus_pairs_the_same_sides_and_refuses_the_same_surfaces",
+        ),
+        "assertion `left == right` failed",
+    ),
+    fault(
+        "the code links a side with the near end of its chain",
+        "crates/kernel/src/clip.rs",
+        (
+            "links.push((h, end_of(other)));",
+            "links.push((h, end_of(one)));",
+        ),
+        Test(
+            KERNEL,
+            "each_side_gets_one_partner_that_leads_back_whatever_lies_between_them",
+        ),
+        "assertion `left == right` failed",
+    ),
+    fault(
+        "the code forgets a part that is larger than the bed",
+        "crates/bloodcad/src/plates/pack.rs",
+        (
+            "stack.found[i] = Some(Found { spot, room: None });\n                plate",
+            "plate",
+        ),
+        Test(
+            SDK,
+            "every_part_has_one_place_and_the_list_is_that_of_the_model_for_verus",
+        ),
+        "assertion `left == right` failed",
+    ),
+    fault(
+        "the code lists the parts of a plate backwards",
+        "crates/bloodcad/src/plates.rs",
+        (
+            "plates[spot.plate - 1].push(Laid { piece, spot });",
+            "plates[spot.plate - 1].insert(0, Laid { piece, spot });",
+        ),
+        Test(SDK, "plates_hold_the_lists_of_the_model_for_verus"),
+        "assertion `left == right` failed",
+    ),
+    fault(
+        "the code forgets a part that a version left out",
+        "crates/bloodcad/src/plates/order.rs",
+        (".skip(all.len())", ".skip(all.len() + 1)"),
+        Test(SDK, "orders_follow_each_other_as_in_the_model_for_verus"),
+        "assertion `left == right` failed",
+    ),
+];

@@ -1,7 +1,24 @@
 //! Solids from outlines: prisms, lofts and bodies of revolution
 
+mod along;
+mod bent;
+mod error;
+mod frames;
+mod guides;
+mod joined;
+mod laws;
+mod outline;
+mod prism;
 mod revolve;
 mod rings;
+mod rod;
+mod round;
+mod screw;
+mod shaped;
+mod shares;
+mod smooth;
+mod stations;
+mod wall;
 mod walls;
 
 use crate::affine::Affine;
@@ -23,9 +40,25 @@ use crate::vector::{V3, v3};
 use rings::{Rings, Rows, ruled_rows};
 use walls::wall_between;
 
+pub use along::{SweepOptions, SweepStop, sweep, sweep_between};
+pub use error::SweepError;
+pub(crate) use error::in_hundredths;
+pub use frames::SweepFrame;
+pub use guides::SweepGuides;
+pub(crate) use joined::Placed;
+pub use laws::{SizeStop, SweepSize, SweepTwist, TwistStop};
+pub use outline::SweepChange;
+pub use prism::{ExtrudeOptions, ScaleLaw, extrude_beveled, extrude_shaped};
 pub use revolve::revolve;
 pub(crate) use revolve::{revolve_with, turn_steps};
 pub(crate) use rings::quad_twist;
+pub(crate) use rod::stepped_rod;
+pub use screw::{
+    RidgeOptions, ThreadOptions, ThreadSize, thread_cutter, thread_ridge, threaded_rod,
+};
+pub(crate) use shaped::loft_paired;
+pub use shaped::{LoftCourse, LoftOptions, loft_shaped};
+pub use wall::SweepWall;
 
 /// A profile placed in space for a loft. The sketch plane is the x-y plane before `place`
 #[derive(Clone, Debug, PartialEq)]
@@ -199,6 +232,12 @@ fn section_regions(
     })
 }
 
+/// Whether loops of one of the sections meet each other
+fn any_meet(sections: &[Section]) -> Result<bool, ShapeError> {
+    let mut loops = sections.iter().map(|s| loops_meet(s.profile.loops()));
+    loops.find(|met| *met != Ok(false)).unwrap_or(Ok(false))
+}
+
 /// Fails unless each section lies on one side of its neighbors' planes
 fn check_order(sections: &[Section], rows: &[Vec<V3>], forward: bool) -> Result<(), ShapeError> {
     for i in 1..sections.len() {
@@ -249,10 +288,7 @@ pub(crate) fn loft_with(
     let [first, .., last] = sections else {
         return Err(Mismatch.into());
     };
-    let meet = || {
-        let mut loops = sections.iter().map(|s| loops_meet(s.profile.loops()));
-        loops.find(|met| *met != Ok(false)).unwrap_or(Ok(false))
-    };
+    let meet = || any_meet(sections);
     let FacetedSections { regions, facets } =
         facets_apart(meet, |times| section_regions(sections, wanted, times))?;
     if 2 * regions[0].point_count() * sections.len() > MOST_TRIANGLES {

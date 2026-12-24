@@ -1,5 +1,7 @@
 //! Taking faces away and closing the part without them
 
+mod across;
+
 use crate::chosen::{ChosenFaces, FacesFrom};
 use crate::heal::RemoveError;
 use crate::ids::{Side, Table, Triangle};
@@ -22,6 +24,9 @@ impl Solid {
     /// also works for rounds that run around a corner, when all of them are chosen. When neither
     /// works, the faces that go on smoothly from the chosen ones go with them, such as the round at
     /// the mouth of a hole. Flat walls that [`Solid::faces_at`] chose along with a round stay
+    ///
+    /// Round holes that the faces cross, such as an oil bore through a groove, close with them and
+    /// are drilled again
     ///
     /// All other faces keep their numbers. Fails with [`RemoveError::NoEdge`] when the faces around
     /// the opening do not meet nearby, and for the faces of a [`Feature`](crate::Feature) when only
@@ -83,10 +88,11 @@ impl Solid {
         };
         let round = self.spread_over(gone, |h| self.is_smooth(h) && !is_flat(h));
         t.capped(&round)
+            .or_else(|e| rims.closed_across(gone).ok_or(e))
     }
 
     /// Marks the triangles that go on from the marked ones over each side that `goes_on` allows
-    fn spread_over(
+    pub(super) fn spread_over(
         &self,
         from: &Table<Triangle, bool>,
         goes_on: impl Fn(Side) -> bool,
@@ -139,7 +145,7 @@ impl Rims<'_, '_> {
     ///
     /// Pieces that go on in the same plane or cylinder count as one face. Fails with `Several` for a
     /// place on the edge between two
-    fn meant_at(
+    pub(super) fn meant_at(
         &self,
         place: &[Triangle],
         chosen: &Table<Triangle, bool>,

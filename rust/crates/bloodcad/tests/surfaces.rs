@@ -7,6 +7,7 @@ use bloodcad::{
     Length, LineEnds, LoftEnd, Loop, Move, PatchOptions, Path, Plane, Point3, Result, Solid,
     SurfaceOptions, WallSide, Wire, degrees, faces, mm,
 };
+use bloodcad_trig::asin;
 
 fn at(x: f64, y: f64, z: f64) -> Point3 {
     Point3::new(mm(x), mm(y), mm(z))
@@ -117,7 +118,7 @@ fn a_wall_along_a_bend_has_the_thickness_that_the_fault_names() {
     let trough = trough();
     let wall = trough.with_thickness(mm(2.0), WallSide::Middle).unwrap();
     // the middle layer of a wall has the mean area
-    let length = 2.0 * 12.0 * (10.0f64 / 12.0).asin();
+    let length = 2.0 * 12.0 * asin(10.0 / 12.0);
     assert_near(wall.volume().in_mm3(), 2.0 * 10.0 * length, 0.5);
 
     // the center of the bend is in front of the sheet, and nothing stops a wall behind it
@@ -137,7 +138,7 @@ fn a_wall_along_a_bend_has_the_thickness_that_the_fault_names() {
 fn a_block_under_a_surface_needs_to_see_all_of_it() {
     let block = trough().down_to(level(-2.0)).unwrap();
     // what the circle leaves under it: the mean of 12 - sqrt(144 - x²) over 20 mm
-    let circle = 10.0 * (144.0f64 - 100.0).sqrt() + 144.0 * (10.0f64 / 12.0).asin();
+    let circle = 10.0 * (144.0f64 - 100.0).sqrt() + 144.0 * asin(10.0 / 12.0);
     let mean = 12.0 - circle / 20.0;
     assert_near(block.volume().in_mm3(), 20.0 * 10.0 * (mean + 2.0), 0.5);
     assert_eq!(code(trough().down_to(level(1.0))), FaultCode::BelowFloor);

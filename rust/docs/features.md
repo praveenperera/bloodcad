@@ -50,3 +50,4 @@ fn main() -> bloodcad::Result<()> {
   window with a bar anywhere across does not go through either
 - A flat face alone is no feature. Ask for it with `faces()`
 - A feature belongs to the solid that it was found on. After a cut, find it again
+- [editing.md](editing.md) moves, widens and removes what was found

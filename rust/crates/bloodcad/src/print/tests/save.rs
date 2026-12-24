@@ -13,8 +13,8 @@ use tempfile::TempDir;
 
 use super::super::disk::{Disk, Host, hash};
 use super::super::file::File;
-use super::super::save::{Leftovers, Lock, MARK, RECORD, STAGING, Saved, save, save_on};
-use super::{FaultCode, Result, code, said};
+use super::super::save::{Leftovers, Lock, MARK, RECORD, STAGING, save, save_on};
+use super::{FaultCode, code, said};
 
 const KEEP: Leftovers = Leftovers::Keep;
 
@@ -295,93 +295,25 @@ fn copies_that_an_earlier_version_left_without_their_mark_are_known_by_their_nam
     }
 }
 
-/// Saves the same files into several folders
-fn save_all(folders: &[&Path], files: &[File]) -> Result<Vec<Saved>> {
-    let all = vec![files.to_vec(); folders.len()];
-    Lock::on(&Host, folders)?.save(&all, KEEP)
-}
-
 #[test]
 fn a_second_export_is_told_to_wait_and_the_lock_goes_away_with_the_first() {
     let base = TempDir::new().unwrap();
-    let (one, two) = (&*base.path().join("one"), &*base.path().join("two"));
+    let out = base.path();
     let files = files_of("first", &["base.stl"]);
-    let lock = Lock::on(&Host, &[one, two]).unwrap();
-    // another export into the last of the folders, which would find the first one free
-    let wait = save(two, &files, KEEP).unwrap_err();
+    let lock = Lock::on(&Host, out).unwrap();
+    let wait = save(out, &files, KEEP).unwrap_err();
     assert_eq!(wait.code, FaultCode::Busy);
     assert_eq!(
         wait.reason,
         "another export is writing into this folder now, so nothing was replaced. Export again when it is done"
     );
-    assert!(!one.join("base.stl").exists());
-    let saved = lock.save(&[files.clone(), files.clone()], KEEP).unwrap();
-    assert!(saved.len() == 2 && saved.iter().all(|s| s.written == ["base.stl"]));
-    assert_eq!(save(two, &files, KEEP).unwrap().unchanged, ["base.stl"]);
+    assert!(!out.join("base.stl").exists());
+    assert_eq!(lock.save(&files, KEEP).unwrap().written, ["base.stl"]);
+    assert_eq!(save(out, &files, KEEP).unwrap().unchanged, ["base.stl"]);
     // one that failed keeps no lock either
-    let double = save(one, &[files[0].clone(), files[0].clone()], KEEP);
+    let double = save(out, &[files[0].clone(), files[0].clone()], KEEP);
     assert_eq!(said(double), "base.stl: it is there twice");
-    let twice = save_all(&[one, one], &files).unwrap_err();
-    assert_eq!(twice.reason, "it is there twice");
-    // neither can one be inside another, whichever comes first
-    let inner = one.join("parts");
-    for pair in [[one, &*inner], [&*inner, one]] {
-        let nested = save_all(&pair, &files).unwrap_err();
-        assert_eq!(nested.code, FaultCode::BadName);
-        assert!(
-            nested
-                .reason
-                .starts_with("one of the folders is inside another")
-        );
-    }
-    assert_eq!(save(one, &files, KEEP).unwrap().unchanged, ["base.stl"]);
-}
-
-#[test]
-fn anything_that_forbids_to_write_into_the_last_folder_keeps_the_first_one_as_it_is() {
-    for path in ["base.stl", ".print-staging/notes.txt", RECORD] {
-        let base = TempDir::new().unwrap();
-        let folders = ["one", "two"].map(|name| base.path().join(name));
-        let folders = [&*folders[0], &*folders[1]];
-        save_all(&folders, &files_of("old", &["base.stl"])).unwrap();
-        fs::create_dir(folders[1].join(STAGING)).unwrap();
-        fs::write(folders[1].join(path), "mine").unwrap();
-        let next = save_all(&folders, &files_of("next", &["base.stl"]));
-        assert_eq!(code(next), FaultCode::NotOurs);
-        assert_eq!(text(folders[0], "base.stl"), "old base.stl");
-        assert_eq!(text(folders[1], path), "mine");
-    }
-}
-
-#[test]
-fn a_disk_that_fails_in_a_later_folder_says_which_ones_have_the_new_files() {
-    let base = TempDir::new().unwrap();
-    let folders = ["one", "two"].map(|name| base.path().join(name));
-    let folders = [&*folders[0], &*folders[1]];
-    let files = files_of("new", &["base.stl"]);
-    let run = |at| {
-        let disk = Meddled {
-            folder: folders[1],
-            at,
-            meddle: Meddle::Stop,
-            done: Cell::new(0),
-        };
-        let all = [files.clone(), files.clone()];
-        Lock::on(&disk, &folders).and_then(|lock| lock.save(&all, KEEP))
-    };
-    // the first step that the second folder fails at
-    let refused = (0..100)
-        .filter_map(|at| run(at).err())
-        .find(|e| e.reason.contains("already has the new files"))
-        .unwrap();
-    assert!(refused.subject.starts_with(folders[1].to_str().unwrap()));
-    let wanted = format!(
-        "could not write it, so no file was changed: permission denied. That is about {} alone: {} already has the new files, so export again",
-        folders[1].display(),
-        folders[0].display()
-    );
-    assert_eq!(refused.reason, wanted);
-    assert!(folders[0].join("base.stl").exists() && !folders[1].join("base.stl").exists());
+    assert_eq!(save(out, &files, KEEP).unwrap().unchanged, ["base.stl"]);
 }
 
 #[test]
@@ -518,4 +450,99 @@ fn a_failed_or_interrupted_save_loses_nothing() {
     // an empty one is what a run leaves that was cut off at its first step
     fs::remove_file(staging.join("notes.txt")).unwrap();
     assert_eq!(save(out, &fourth, KEEP).unwrap().written, ["a.3mf"]);
+}
+
+/// A disk without room for a file of more than so many bytes
+struct Small(usize);
+
+impl Disk for Small {
+    fn make_dirs(&self, path: &Path) -> io::Result<()> {
+        Host.make_dirs(path)
+    }
+
+    fn write(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        if bytes.len() > self.0 {
+            return Err(ErrorKind::StorageFull.into());
+        }
+        Host.write(path, bytes)
+    }
+
+    fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
+        Host.copy(from, to)
+    }
+
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        Host.rename(from, to)
+    }
+
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        Host.remove(path)
+    }
+
+    fn remove_all(&self, path: &Path) -> io::Result<()> {
+        Host.remove_all(path)
+    }
+}
+
+#[test]
+fn a_spare_file_that_the_disk_has_no_room_for_stays_out_alone() {
+    let base = TempDir::new().unwrap();
+    let out = base.path();
+    let files = |text: &str, long: usize| {
+        let picture = file("pictures/base.png", &text.repeat(long)).spare();
+        [file("base.stl", text), picture]
+    };
+    save(out, &files("a", 1), KEEP).unwrap();
+    let saved = save_on(&Small(5000), out, &files("b", 6000), KEEP).unwrap();
+    assert_eq!(saved.written, ["base.stl"]);
+    assert_eq!(saved.leftover, [""; 0]);
+    let [skipped] = &saved.skipped[..] else {
+        panic!("{saved:?}");
+    };
+    assert_eq!(skipped.path, "pictures/base.png");
+    assert!(skipped.reason.contains("no file was changed"));
+    let texts = [text(out, "base.stl"), text(out, "pictures/base.png")];
+    assert_eq!(texts, ["b", "a"]);
+    // with room again it is still one that an export wrote
+    let saved = save(out, &files("b", 6000), KEEP).unwrap();
+    assert_eq!(saved.written, ["pictures/base.png"]);
+
+    // an export of everything takes the old picture away, and still comes to its end
+    let saved = save_on(&Small(5000), out, &files("d", 6000), Leftovers::Remove).unwrap();
+    assert_eq!(saved.written, ["base.stl"]);
+    assert_eq!(saved.removed, ["pictures/base.png"]);
+    assert_eq!(saved.skipped[0].path, "pictures/base.png");
+    assert!(!out.join("pictures/base.png").exists());
+    let saved = save(out, &files("b", 6000), KEEP).unwrap();
+    assert_eq!(saved.written, ["base.stl", "pictures/base.png"]);
+
+    // a file that is needed stops everything, as before
+    let large = [
+        file("base.stl", &"c".repeat(6000)),
+        files("c", 1)[1].clone(),
+    ];
+    let refused = save_on(&Small(5000), out, &large, KEEP).unwrap_err();
+    assert_eq!(refused.code, FaultCode::File);
+    assert_eq!(text(out, "base.stl"), "b");
+}
+
+#[test]
+fn a_spare_file_that_somebody_changed_stays_and_the_others_are_replaced() {
+    let base = TempDir::new().unwrap();
+    let out = base.path();
+    let files = |text: &str| [file("base.stl", text), file("base.png", text).spare()];
+    save(out, &files("a"), KEEP).unwrap();
+    fs::write(out.join("base.png"), "mine").unwrap();
+    for _ in 0..2 {
+        let saved = save(out, &files("b"), KEEP).unwrap();
+        assert_eq!(saved.skipped[0].path, "base.png");
+        assert_eq!(
+            [text(out, "base.stl"), text(out, "base.png")],
+            ["b", "mine"]
+        );
+    }
+    // it is replaced again when the one of the export is back
+    fs::write(out.join("base.png"), "a").unwrap();
+    assert_eq!(save(out, &files("b"), KEEP).unwrap().skipped, []);
+    assert_eq!(text(out, "base.png"), "b");
 }

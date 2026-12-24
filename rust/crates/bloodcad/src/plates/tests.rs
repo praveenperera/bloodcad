@@ -24,13 +24,13 @@ fn part(name: &str, x: f64, y: f64) -> Part {
 
 fn pieces(parts: Vec<Part>) -> Vec<Piece> {
     let design = Design::new(&Printer::unmeasured(), parts, vec![], vec![]);
-    let assembly = design.unwrap().assembly();
-    assert!(assembly.answers.is_empty());
-    assembly.pieces
+    let set = design.unwrap().piece_set();
+    assert!(set.answers.is_empty());
+    set.pieces
 }
 
 /// Flat blocks named `p0`, `p1` and so on, away from the origin
-fn blocks(sizes: &[(f64, f64)]) -> Vec<Piece> {
+pub(super) fn blocks(sizes: &[(f64, f64)]) -> Vec<Piece> {
     let parts = sizes.iter().enumerate().map(|(i, &(x, y))| {
         let aside = Move::from((mm(7.0), mm(-9.0), mm(1.0)));
         Part::new(&format!("p{i}"), &block(x, y).moved(aside).unwrap()).unwrap()
@@ -43,7 +43,7 @@ fn plates(pieces: &[Piece], before: &Order) -> Result<Plates> {
     Plates::of(pieces, Printer::unmeasured().bed(), before)
 }
 
-fn fresh(pieces: &[Piece]) -> Plates {
+pub(super) fn fresh(pieces: &[Piece]) -> Plates {
     plates(pieces, &Order::default()).unwrap()
 }
 
@@ -387,4 +387,81 @@ fn an_order_that_this_program_never_wrote_is_refused() {
         assert_eq!(refused.code, FaultCode::NotOurs);
         assert!(refused.subject.ends_with(file));
     }
+}
+
+/// The place of each part as its plate, its turn and how far its origin is from the middle of the bed
+fn places(pieces: &[Piece], before: &Order) -> Vec<(usize, super::Turn, f64, f64)> {
+    let plates = plates(pieces, before).unwrap();
+    let mut all: Vec<_> = plates.iter().flatten().collect();
+    all.sort_by_key(|l| l.piece);
+    let place = |l: &super::Laid| (l.spot.plate, l.spot.turn, l.spot.to.x, l.spot.to.y);
+    all.into_iter().map(place).collect()
+}
+
+#[test]
+fn a_design_may_choose_the_place_of_a_part() {
+    let on = |name, x, y| {
+        let part = part(name, 20.0, 20.0);
+        part.with_spot(1, (mm(x), mm(y))).unwrap()
+    };
+    let none = Order::default();
+    let still = super::Turn::None;
+    let second = part("b", 20.0, 20.0).with_plate(2).unwrap();
+    let three = pieces(vec![part("a", 20.0, 20.0), second, on("c", -128.0, -128.0)]);
+    // the first one goes around the last one, although that comes later
+    assert_eq!(layout(&three, &none), "a c / b");
+    let found = places(&three, &none);
+    assert_eq!(found[2], (1, still, -128.0, -128.0));
+    assert!(found[0].2 > -109.0);
+
+    // no turn and no move, however little room there is, and not for another plate either
+    let close = pieces(vec![
+        on("a", 0.0, 0.0),
+        on("b", 20.5, 0.0),
+        on("c", 120.0, 0.0),
+    ]);
+    let there = [(0.0, 0.0), (20.5, 0.0), (120.0, 0.0)].map(|(x, y)| (1, still, x, y));
+    assert_eq!(places(&close, &none), there);
+
+    // a place of the design wins over the one that the files had, and one that is gone leaves it
+    let before = read(json!([
+        {"id": "a", "plate": 1, "place": {"turn": 0.0, "x": -50.0, "y": 10.0}},
+        {"id": "b", "plate": 1, "place": {"turn": 90.0, "x": 50.0, "y": 10.0}},
+    ]))
+    .unwrap();
+    let plain = || part("b", 20.0, 20.0);
+    let two = |a: Part| pieces(vec![a, plain()]);
+    let turned = (1, super::Turn::Quarter, 50.0, 10.0);
+    let old = places(&two(part("a", 20.0, 20.0)), &before);
+    assert_eq!(old, [(1, still, -50.0, 10.0), turned]);
+    let new = places(&two(on("a", -80.0, 30.0)), &before);
+    assert_eq!(new, [(1, still, -80.0, 30.0), turned]);
+    // what was there makes room
+    let new = places(&two(on("a", 30.0, 10.0)), &before);
+    assert_eq!(new[0], (1, still, 30.0, 10.0));
+    assert_ne!(new[1], turned);
+}
+
+#[test]
+fn a_spot_has_a_plate_and_is_within_reach() {
+    let small = part("a", 20.0, 20.0);
+    let said = |x: f64, plate: usize| {
+        let refused = small.with_spot(plate, (mm(x), mm(0.0))).unwrap_err();
+        assert_eq!(refused.subject, "part a");
+        (refused.code, refused.reason.clone())
+    };
+    for x in [f64::NAN, f64::INFINITY, 1e9] {
+        assert_eq!(
+            said(x, 1),
+            (FaultCode::OutOfRange, "its spot is out of reach".into())
+        );
+    }
+    let (code, reason) = said(0.0, 37);
+    assert_eq!(code, FaultCode::OutOfRange);
+    assert_eq!(reason, "plates go from 1 to 36, and not to 37");
+    // a later wish for a plate alone gives the spot up
+    let free = small.with_spot(1, (mm(50.0), mm(50.0))).unwrap();
+    let free = pieces(vec![free.with_plate(1).unwrap()]);
+    let middle = (1, super::Turn::None, -10.0, -10.0);
+    assert_eq!(places(&free, &Order::default()), [middle]);
 }

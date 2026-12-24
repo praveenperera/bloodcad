@@ -1,10 +1,12 @@
 //! The flat outline of a solid on a plane
 
+use std::collections::HashSet;
+
 use crate::affine::Affine;
 use crate::budget::check_budget;
 use crate::curve::{Curve, MEET};
 use crate::drawing::{Drawing, FillRule};
-use crate::error::{ShapeError, ShapeErrorKind::Nothing};
+use crate::error::ShapeError;
 use crate::ids::{PointId, Side, Table, Triangle};
 use crate::path::Loop;
 use crate::path::tidy::tidy_curves;
@@ -16,6 +18,12 @@ use crate::solid::Solid;
 use crate::sweep::extrude;
 use crate::tolerance::{LEVEL, Tolerance};
 use crate::vector::{V2, V3, v2};
+
+mod halves;
+
+pub use halves::Halves;
+
+pub(crate) use halves::unless_empty;
 
 /// A corner closer to a plane than this counts as on it, in mm
 const CLEAR_OF_PLANE: f64 = 1e-4;
@@ -44,9 +52,8 @@ impl Solid {
         if !self.points().iter().any(|&p| height(p) < -LEVEL) {
             return Ok(None);
         }
-        let half = match self.intersect(&self.half_space(on)?) {
-            Err(e) if e.kind == Nothing => return Ok(None),
-            half => half?.proven_made()?,
+        let Some(half) = unless_empty(self.intersect(&self.half_space(on)?))? else {
+            return Ok(None);
         };
         let down = on.normal().vector() * -1.0;
         let lies: Table<Triangle, bool> = half
@@ -65,7 +72,7 @@ impl Solid {
         // seen against the normal of the cut face the outlines run the other way round, and mirror
         // back
         let loops: Vec<Loop> = half
-            .rims(&lies)
+            .rims(&lies, half.corners().ids())
             .iter()
             .map(|ring| ring.iter().map(|&p| on.to_local(p)).collect::<Vec<V2>>())
             .filter_map(|points| tidy_loop(&points))
@@ -133,7 +140,7 @@ impl Solid {
     }
 
     /// A block on the front of a plane that is larger than the solid on all other sides
-    fn half_space(&self, by: Plane) -> Result<Self, ShapeError> {
+    pub(crate) fn half_space(&self, by: Plane) -> Result<Self, ShapeError> {
         let b = self.bounds();
         let size = b.size().len() + 1.0;
         // centered below the solid, so that a plane far away from it works as well
@@ -151,19 +158,23 @@ impl Solid {
     }
 
     /// The loops around the marked triangles, each with the marked side on its left seen from
-    /// outside
-    fn rims(&self, marked: &Table<Triangle, bool>) -> Vec<Vec<V3>> {
-        let mut seen: Table<Side, bool> = Table::filled(self.corners().len(), false);
+    /// outside. `among` has at least the sides of all marked triangles
+    pub(crate) fn rims(
+        &self,
+        marked: &Table<Triangle, bool>,
+        among: impl IntoIterator<Item = Side>,
+    ) -> Vec<Vec<V3>> {
+        let mut seen: HashSet<Side> = HashSet::new();
         let is_beside = |h: Side| marked[self.pair()[h].triangle()];
         let mut out = Vec::new();
-        for start in self.corners().ids() {
-            if seen[start] || !marked[start.triangle()] || is_beside(start) {
+        for start in among {
+            if seen.contains(&start) || !marked[start.triangle()] || is_beside(start) {
                 continue;
             }
             let mut ring = Vec::new();
             let mut h = start;
             loop {
-                seen[h] = true;
+                seen.insert(h);
                 ring.push(self.corner(h));
                 // turn around the next corner through marked triangles until the next rim
                 h = h.after();

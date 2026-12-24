@@ -1,18 +1,21 @@
 //! One short text for each result, to compare two engines bit for bit
 
 mod broken;
+mod edited;
 mod features;
 mod fields;
 mod files;
 mod frames;
 mod free;
 mod parts;
+mod pictures;
 mod shells;
 mod sizes;
 mod skins;
 mod steps;
 mod stored;
 mod stretched;
+mod swept;
 mod thinned;
 mod trimmed;
 mod walls;
@@ -33,12 +36,14 @@ use crate::edges::CaseError;
 use crate::edges::family::{Edges, Worked};
 
 pub use broken::digest_broken;
+pub use edited::digest_edited;
 pub use features::{digest_features, digest_machined};
 pub use fields::digest_grown;
 pub use files::digest_file;
 pub use frames::digest_frame;
 pub use free::digest_free;
 pub use parts::digest_parts;
+pub use pictures::digest_picture;
 pub use shells::{digest_any_shells, digest_mixed, digest_shells};
 pub use sizes::digest_sizes;
 pub use skins::{
@@ -47,6 +52,7 @@ pub use skins::{
 pub use steps::digest_steps;
 pub use stored::{digest_found, digest_stored};
 pub use stretched::digest_stretched;
+pub use swept::{digest_made, digest_swept};
 pub use thinned::digest_thinned;
 pub use trimmed::digest_trimmed;
 pub use walls::digest_walls;
@@ -239,6 +245,7 @@ fn digest_edge_error(e: &CaseError) -> String {
         }
         CaseError::Edge(e) => return format!("{e:?}"),
         CaseError::Pick(e) => return format!("{:?}", e.kind),
+        CaseError::Sweep(e) => return format!("{e:?}"),
     };
     let why = match *why {
         EdgeTrouble::Bend(r) => format!("Bend,{}", bits(r)),

@@ -14,6 +14,7 @@ mod finding;
 mod frozen;
 mod make;
 mod paired;
+mod pictures;
 mod project;
 mod shape;
 mod step;
@@ -29,6 +30,7 @@ pub use frozen::{
     Part, Quantity, Reference, Said, Within,
 };
 pub use make::{MakeError, Maker, Set};
+pub use pictures::{PictureAnswer, PictureAnswers, PictureProblem, compare_pictures};
 pub use project::{Told, ToldBody, ToldItem, ToldPlate};
 pub use shape::{Inside, Measured, State};
 pub use step::{Solid, StepError, StepModel};

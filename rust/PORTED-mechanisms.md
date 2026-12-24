@@ -17,7 +17,8 @@ refusal.
 | `mates_solve` | `mates/rule.rs`, `mates/system.rs` | same |
 | `mates_together` | `mates/together.rs` | same, but see "a count below zero" |
 | `fit` (`interference`, `Solid.group`) | `interference.rs` | changed, see "doubt has an answer of its own" |
-| `lap`, `drag` | none yet | wait for plates, offsets and strips of rounds from the branch with shells |
+| `lap` | `lap.rs`, `lap/*.rs` | same, see [PORTED-curves.md](PORTED-curves.md) |
+| `drag` | none yet | what it waited for is here now |
 
 | Family | Seeds | Same | Different | Judged by itself: wrong | refused |
 | --- | --- | --- | --- | --- | --- |

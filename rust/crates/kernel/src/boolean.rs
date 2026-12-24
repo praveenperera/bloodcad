@@ -4,10 +4,13 @@ mod assembly;
 mod clean;
 mod cross;
 mod cutout;
+mod doubt;
 mod many;
 mod seams;
 mod thin;
 mod which;
+
+pub use doubt::BooleanDoubt;
 
 use crate::bounds::Bounds;
 use crate::budget::{Limit, check_budget, check_triangles, step};
@@ -23,6 +26,7 @@ use crate::solid::{Draft, Solid};
 use crate::tangle::FlawLimits;
 use crate::tolerance::{FINEST, LEVEL, SPECK};
 use crate::vector::ORIGIN;
+
 use assembly::{Assembly, Raw, Remains, Woven};
 use cross::{Hair, Nudge, Pairing, Stuck};
 use cutout::Cutout;

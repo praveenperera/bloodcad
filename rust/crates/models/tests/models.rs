@@ -146,8 +146,7 @@ fn a_channel_comes_apart_into_pieces_that_fill_it() {
     // a ring of 520 to 580 mm less one of 524 to 576 mm above the floor, and seven screw holes
     let ring = PI * 64.0 / 360.0;
     let whole = ring
-        * ((580.0f64.powi(2) - 520.0f64.powi(2)) * 35.0
-            - (576.0f64.powi(2) - 524.0f64.powi(2)) * 25.0)
+        * ((580.0 * 580.0 - 520.0 * 520.0) * 35.0 - (576.0 * 576.0 - 524.0 * 524.0) * 25.0)
         - 7.0 * PI * 6.25 * 10.0;
     for (tails, count, gaps) in [("tails=off", 7, 253.0), ("tails=on", 3, 80.0)] {
         let parts = exported(&made::<Channel>(&[tails]));
@@ -185,7 +184,7 @@ fn any_number_of_threads_gives_the_same_files() {
             .install(|| made::<Channel>(&["tails=on"]).files().unwrap())
     };
     let one = files(1);
-    assert_eq!(one.len(), 13);
+    assert_eq!(one.len(), 20);
     for threads in [2, 7] {
         for (a, b) in one.iter().zip(files(threads)) {
             assert_eq!(a.path(), b.path());

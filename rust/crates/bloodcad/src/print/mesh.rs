@@ -27,6 +27,11 @@ pub(super) fn has_too_many() -> Fault {
     Fault::new(FaultCode::TooLarge, "mesh", reason)
 }
 
+/// Whether a point is near enough for a file. One that is no number is not
+fn is_in_reach(p: V3) -> bool {
+    [p.x, p.y, p.z].iter().all(|x| x.abs() <= MOST_DISTANCE)
+}
+
 /// The box around points. There has to be one
 pub(super) fn box_of(points: impl IntoIterator<Item = V3>) -> Bounds {
     points
@@ -98,9 +103,7 @@ impl Traced {
                 )));
             }
         }
-        let is_near = |x: f64| x.abs() <= MOST_DISTANCE;
-        let is_far = |p: &V3| !(is_near(p.x) && is_near(p.y) && is_near(p.z));
-        if let Some(at) = points.iter().position(is_far) {
+        if let Some(at) = points.iter().position(|&p| !is_in_reach(p)) {
             let far = short(MOST_DISTANCE);
             return Err(refused(format!(
                 "point {at} is not a position within {far} mm"
@@ -355,3 +358,6 @@ fn root(parent: &mut [usize], of: usize) -> usize {
     }
     at
 }
+
+#[cfg(kani)]
+mod proofs;

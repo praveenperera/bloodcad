@@ -8,14 +8,18 @@ repository stay as the reference that results are compared with.
 
 | Crate | Holds | May use |
 | --- | --- | --- |
-| `units` | quantities, dimensions, the table of units | nothing here |
-| `kernel` | solids, drawings, Booleans, rounds, text outlines, measuring. Plain `f64` in mm and degrees | nothing here |
+| `trig` | sines, roots and powers of plain numbers, with the same bits on every machine | nothing here |
+| `units` | quantities, dimensions, the table of units | `trig` |
+| `kernel` | solids, drawings, Booleans, rounds, text outlines, measuring. Plain `f64` in mm and degrees | `trig` |
 | `files` | readers and writers for the files of other programs. Plain `f64` in mm | `kernel` |
-| `bloodcad` (SDK) | typed geometry, sizes, printers and fits, designs, requirements, verification, files | `units`, `kernel`, `files`, `check` |
+| `bloodcad` (SDK) | typed geometry, sizes, printers and fits, designs, requirements, verification, files, pictures of a design | `units`, `kernel`, `files`, `check`, `view` |
 | `check` | reads finished files and judges them against facts | nothing here, on purpose |
-| `compare` | compares the exports of two engines, and exports with frozen results of the reference | `check` |
+| `view` | pictures of parts as PNG files, and the program that draws them | `kernel`, `files` |
+| `compare` | compares the exports of two engines, and exports with frozen results of the reference | `check`, `trig` |
 | `lang` | syntax, types, evaluator, diagnostics | `units`, `bloodcad` |
 | `cli` | the `bloodcad` command | all |
+| `models` | three of the models in `models/` as Rust programs, to compare both ways | `bloodcad` |
+| `stress` | random parts that are judged against exact surfaces, and digests to compare two engines | `kernel`, `files`, `check` |
 
 `check` shares no code with `kernel`, so a fault in one does not hide in the other. `lang` holds no geometry, no
 requirement and no verdict: if a model needs one, it goes into the SDK, where Rust models get it too.
@@ -104,19 +108,26 @@ Inputs (declared sizes with ranges) + Printer
 - 3MF files, STL files and `parts.json` are those of the Blood packages, entry by entry, with the same sine and cosine in both.
   Only the compressed bytes of an archive differ, as another library packs them. With its own sine and cosine, Blood has
   points in turned parts that lie up to 0.00001 mm elsewhere
+- An export draws the design too. The pictures come from the same solids as the files, and what they show as wrong is a note and
+  no answer: the checks decide. No picture stands in the way of the other files: they are `File::spare`, so one that cannot be
+  drawn, has no room on the disk or was changed by somebody stays out alone, and the report does not count them
 - A folder of files holds the digest, and the hash of each file. `Design::files_in` compares them later. With
   the hidden list of the folder it tells files of another design or state, or that are gone, from files that somebody changed,
   and names them all. It refuses only a folder that nobody can judge
+- The digest covers each field by its value and never by the text of the code, so new names in the code change none. A new field
+  does not compile until it is part of the digest. A digest that has to change gets another mark at its start
 - A requirement has four answers: `Holds`, `Fails`, `NotClear` (the range of the measurement crosses the limit) and
   `NotSupported` (the model of the world does not cover it). Export needs `Holds` for all, unless the caller names an exception,
-  which the report then shows
+  which the report then shows. An exception that is about nothing refuses the design, as it may be a slip of the pen. The builds
+  at the edges of a size ask for the mild form, `Exceptions::IfThere`, as a part may be gone there
 - An answer that holds can be a warning: it keeps nothing from being printed, and a person should look at it, as at a thin wall or
   a tall part on a small foot. It keeps its number, limit and place, which a note has no room for
 - `verify` looks at every part the way the files hold it, with points in single precision. Only thin walls and overhangs are
   looked for in the solid as it was made, since rounding tilts flat faces
-- Two proofs that share no code tell whether the triangles of a part are closed and free of crossings: that of the kernel and
-  that of `check`. Both have to pass, and neither excuses the other. Gaps, fits, slides, sizes, volume and mass are the
-  engine's own answers, and `check` stays a second opinion on them
+- Two proofs that share no code tell whether the triangles of a part are closed and free of crossings, and whether bodies in one
+  file share material: that of the kernel and that of `check`. Both have to pass, and neither excuses the other. The report of
+  `check` is taken apart field by field, so a new field does not compile until `verify` uses it or leaves it out by name. Gaps,
+  fits, slides, sizes, volume and mass are the engine's own answers, and `check` stays a second opinion on them
 - This has a cost. For closed triangles, crossings and bodies that overlap in one part, a later run of `bloodcad-check` over the
   files repeats code that `verify` has run already. It finds faults of writing and of the files, but not a fault of `check`
   itself. The independent views there are the proof of the kernel and the comparison with the kept results of Blood

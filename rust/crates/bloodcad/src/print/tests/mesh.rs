@@ -1,6 +1,6 @@
 //! Which triangles are a solid that a file can hold
 
-use bloodcad_kernel::{Affine, FileMesh, RoundOptions, Solid, V3, cylinder, v3};
+use bloodcad_kernel::{Affine, FileMesh, RoundOptions, Solid, V3, cylinder, trig, v3};
 
 use super::super::mesh::Traced;
 use super::{BLOCK, Mesh, Result, between, block, corners, reversed, said, two};
@@ -313,7 +313,7 @@ fn random(seed: u64) -> impl FnMut() -> f64 {
 fn far_part(seed: u64) -> Solid {
     let mut next = random(seed);
     let mut between = |low: f64, high: f64| low + (high - low) * next();
-    let radius = 10f64.powf(between(-1.6, 0.0));
+    let radius = trig::pow(10.0, between(-1.6, 0.0));
     let rod = cylinder(radius, radius * between(0.2, 3.0), RoundOptions::default()).unwrap();
     let hole = RoundOptions {
         at: v3(between(0.0, radius), 0.0, -1.0),
@@ -322,7 +322,7 @@ fn far_part(seed: u64) -> Solid {
     let hole = cylinder(radius * between(0.1, 0.9), 9.0, hole).unwrap();
     let part = rod.cut(&hole).unwrap();
     // each step is as likely to be small as to be large
-    let far = 10f64.powf(between(4.5, 4.95));
+    let far = trig::pow(10.0, between(4.5, 4.95));
     let turn = Affine::turn_x(between(0.0, 360.0)).then(Affine::turn_z(between(0.0, 360.0)));
     let place = v3(far, far * between(0.0, 1.0), far * between(0.0, 1.0));
     part.moved(turn.then(Affine::shift(place))).unwrap()
