@@ -2,8 +2,9 @@
 
 use bloodcad_check::{Limits, Mesh as FiledMesh, read_bytes};
 use bloodcad_kernel::{
-    Affine, Axis, BoxPosition, FieldErrorKind, FileMesh, Graded, Implicit, LatticeSurface,
-    LatticeWall, ORIGIN, Ramp, RoundOptions, Sampling, Solid, V3, block, cylinder, v3,
+    Affine, Axis, Blend, BoxPosition, FieldErrorKind, FileMesh, Graded, Implicit, LatticeSurface,
+    LatticeWall, ORIGIN, Ramp, RingOptions, RoundOptions, Sampling, Solid, V3, block, cone,
+    cylinder, sphere, v3,
 };
 use bloodcad_stress::cuts::{cut_judge, large_lattice};
 use bloodcad_stress::dice::Dice;
@@ -261,4 +262,87 @@ fn pits_in_a_lattice_come_out_the_same_when_nothing_is_left_out() {
     let v = cut_judge(&part, 4).unwrap();
     assert_eq!(v.faults, [""; 0]);
     assert_eq!((v.steps, v.kept), (4, 4));
+}
+
+/// A box, cylinder, ball or cone of random size around the origin
+fn blend_shape(d: &mut Dice, is_turned: bool) -> Solid {
+    let sizes = [
+        d.between(4.0, 14.0),
+        d.between(4.0, 14.0),
+        d.between(4.0, 20.0),
+    ];
+    // whole sizes and steps let some faces lie in one plane
+    let [a, b, c] = sizes.map(|x| {
+        if is_turned {
+            x
+        } else {
+            2.0 * (x / 2.0).round()
+        }
+    });
+    let upright = RoundOptions {
+        centered: true,
+        ..RoundOptions::default()
+    };
+    match d.pick(4) {
+        0 => centered(v3(a, b, c)),
+        1 => cylinder(a / 2.0, c, upright).unwrap(),
+        2 => sphere(a / 2.0 + 1.0, RingOptions::default()).unwrap(),
+        _ => cone(a / 2.0 + 1.0, b / 4.0, c, upright).unwrap(),
+    }
+}
+
+/// Blends random pairs, of which at least `least` have to meet
+#[track_caller]
+fn check_blends(seed: u64, pairs: usize, is_turned: bool, least: usize) {
+    let mut d = Dice::new(seed);
+    let mut made = 0;
+    for i in 0..pairs {
+        let mut p = blend_shape(&mut d, is_turned);
+        let mut q = blend_shape(&mut d, is_turned);
+        let mut at = d.shift(6.0);
+        if is_turned {
+            p = p.moved(d.turn()).unwrap();
+            q = q.moved(d.turn()).unwrap();
+        } else {
+            at = v3(at.x.round(), at.y.round(), 0.0);
+        }
+        let q = q.moved(Affine::shift(at)).unwrap();
+        // every other one gets an inner corner
+        if i % 2 == 1 {
+            let aside = Affine::shift(v3(at.y, -at.x, 0.0));
+            let more = blend_shape(&mut d, is_turned).moved(aside).unwrap();
+            p = p.union(&more).unwrap();
+        }
+        let radius = d.between(1.5, 4.0);
+        let how = Blend {
+            cell: Some(radius / 5.0),
+            ..Blend::of(radius)
+        };
+        let s = match p.blend(&q, how) {
+            Ok(s) => s,
+            Err(e) => {
+                assert_eq!(e.kind, FieldErrorKind::Apart, "pair {i} of {seed}");
+                continue;
+            }
+        };
+        let whole = p.union(&q).unwrap();
+        let (a, b) = (s.bounds(), whole.bounds());
+        assert!((a.low - b.low).len() < 1e-9 && (a.high - b.high).len() < 1e-9);
+        assert_eq!(s.shell_count(), whole.shell_count(), "pair {i} of {seed}");
+        assert!(s.volume() >= whole.volume());
+        assert_clean(&s);
+        made += 1;
+    }
+    assert!(made >= least, "only {made} were made");
+}
+
+#[test]
+fn blends_of_random_turned_solids_stay_closed_and_within_their_bounds() {
+    check_blends(1, 3, true, 2);
+    check_blends(3, 3, true, 2);
+}
+
+#[test]
+fn blends_of_random_upright_solids_stay_closed_and_within_their_bounds() {
+    check_blends(2, 8, false, 6);
 }
