@@ -95,6 +95,11 @@ All commands take `--json` and then print one object on one line. The exit codes
 | 1 | the model, its sizes or its design are refused |
 | 2 | an argument is wrong, a name is unknown, or a file cannot be read or written |
 
+## The time of a build
+
+A build may take 120 s, and its checks as long again. `--seconds N` of `check` and `export` changes that, up to 3600. The limits of
+memory and steps stay.
+
 ## The files of an export
 
 The files go to `out/` and the name of the model, or to `--out FOLDER`. `check` says when files there are stale, so of another design such

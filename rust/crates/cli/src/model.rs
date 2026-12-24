@@ -316,6 +316,8 @@ pub struct Session {
     folder: PathBuf,
     printer: Chosen,
     exceptions: Vec<String>,
+    /// What one build may take, and then its checks
+    limits: Limits,
     /// Those of the command line
     given: Vec<(String, String)>,
     /// Those of a file
@@ -366,6 +368,10 @@ impl Session {
             folder,
             printer,
             exceptions: args.except.clone(),
+            limits: Limits {
+                time: Duration::from_secs(args.seconds),
+                ..Limits::default()
+            },
             given: args.sizes.clone(),
             values,
             runs,
@@ -461,7 +467,7 @@ impl Session {
     }
 
     fn build(&self, sizes: &[(String, String)], exceptions: &Exceptions) -> Build {
-        let limits = Limits::default();
+        let limits = self.limits;
         let read = |name: FileName<'_>| self.read(name);
         let mut outcome = run(&Job {
             source: &self.source,

@@ -519,8 +519,8 @@ Ends and patterns
 
 ## Limits
 
-A run has a budget of steps, list elements, text length, triangles, memory and time. A model that needs more stops with the code of the limit, such as
-`too_many_steps`, `list_too_long` or `text_too_long`. A second name for a large value, or a list that holds it 300 times, takes no more memory than the
+A run has a budget of steps, list elements, text length, triangles, memory and time. Only the time can be changed, with `--seconds`. A model that needs more
+stops with the code of the limit, such as `too_many_steps`, `list_too_long` or `text_too_long`. A second name for a large value, or a list that holds it 300 times, takes no more memory than the
 value itself. A type holds at most 100 values, counted all the way down, at most 32 levels deep. A tuple, a record
 and a list count as one more than what they hold, an enum as one more than
 its largest case holds. Functions call each other at most 50 deep, and brackets, blocks and calls lie in each other about 80 deep,
