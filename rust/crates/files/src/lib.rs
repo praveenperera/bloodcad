@@ -32,8 +32,8 @@ pub use outline::{MOST_CURVES, drawing_of};
 pub use part_name::{NameError, PartName};
 pub use picture::{MOST_PIXELS, PictureChannel, PictureError, PictureHeights, read_height_picture};
 pub use step::{
-    StepBody, StepChild, StepFault, StepFile, StepForm, StepGroup, StepMissing, StepModel,
-    StepPart, StepShape, StepWriteError, read_step, write_step,
+    BodyNumber, NoSuchBody, StepBody, StepChild, StepFault, StepFile, StepForm, StepGroup,
+    StepMissing, StepModel, StepPart, StepShape, StepWriteError, read_step, write_step,
 };
 pub use stl::{read_stl, write_stl_text};
 pub use svg::{Svg, SvgScale, SvgShape, read_svg, read_svg_path};

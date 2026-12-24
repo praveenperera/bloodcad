@@ -5,6 +5,7 @@ mod files {
     mod glb;
     mod obj;
     mod picture;
+    mod step_list;
     mod step_read;
     mod step_sample;
     mod step_spline;
