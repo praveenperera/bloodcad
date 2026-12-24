@@ -1,3 +1,5 @@
+mod proven;
+
 use super::{Expansion, Sign, two_product, two_sum};
 
 /// Whole numbers from 0 to 2^64, one after the other and always the same
