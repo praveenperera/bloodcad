@@ -11,8 +11,16 @@ namespace cad
 ///
 /// Round holes that the faces cross, such as an oil bore through a groove, close with them and are drilled again
 ///
-/// All other faces keep their face numbers. Fails with `BadEdge` when the faces around the opening do not meet nearby
+/// All other faces keep their face numbers. Fails with `BadEdge` when the faces around the opening do not meet nearby,
+/// and for the faces of a `Feature` when only something else would close, such as the slots around a ring
 pub fn remove_faces(s: Solid, faces: ChosenFaces) -> Solid fails { FeatureError } {
+    let whole = s.closed_without(faces)?
+    // the openings beside a ring close as well as the ring goes away, and only one of these is what a feature asks for
+    if faces.from is .Feature { hollow } && (whole.volume() > s.volume()) != hollow { fail .BadEdge }
+    whole
+}
+
+fn Solid.closed_without(s: Solid, faces: ChosenFaces) -> Solid fails { FeatureError } {
     let chosen: Vec<bool> = Vec.filled(s.triangle_count(), false)
     for t in core(try faces.triangles_on(s))? { chosen[t] = true }
     if chosen.all({ x => x }) || !chosen.any({ x => x }) { fail .Mismatch }
@@ -25,10 +33,10 @@ pub fn remove_faces(s: Solid, faces: ChosenFaces) -> Solid fails { FeatureError 
     let walls = t.faces.any({ f => chosen[f.triangles[0]] && f.surface is .Cylinder { axis, .. } && t.covered_around([f.id], axis) > FEATURE_WHOLE })
     if !walls {
         let sharp = try t.sharpened(chosen)
-        if sharp is .Ok(done) { return done.solid.clone() }
+        if sharp is .Ok(done) { return done.as_edge()? }
         // a place on a round chooses the flat walls that it runs into as well, and they stay
         let strips: Vec<bool> = [chosen[k] && !(t.faces[t.face_of[k]].surface is .Flat { .. }) for k in 0..chosen.len()]
-        if strips != chosen && strips.any({ x => x }) && (try t.sharpened(strips)) is .Ok(done) { return done.solid.clone() }
+        if faces.from is .Places(_) && !faces.meant_on(t)?.any({ f => t.faces[f].surface is .Flat { .. } }) && strips.any({ x => x }) && (try t.sharpened(strips)) is .Ok(done) { return done.as_edge()? }
     }
     let smooth = s.spread_over(chosen, { h => s.is_smooth(h) })
     let more = try s.capped(smooth, view)

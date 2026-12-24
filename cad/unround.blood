@@ -1,7 +1,16 @@
 namespace cad
 
-/// A solid without some rounds, and the middle of each piece of the edges that came back
-struct Sharpened { solid: Solid, edges: Vec<V3> }
+/// So many times its radius the sides of a round may be away from the edge that it replaced. 4 is a turn of 152 degrees
+const SPIKE: f64 = 4.0
+
+/// A solid without some rounds, the middle of each piece of the edges that came back, and how long they are together
+///
+/// `far` is the longest way of a point to its new edge, in radii of the round
+struct Sharpened { solid: Solid, edges: Vec<V3>, length: f64, far: f64 }
+
+/// The solid with its sharp edges. The sides of a round that turns nearly back meet far away in a spike, which is no edge that
+/// was rounded, so this fails with `BadEdge`
+fn Sharpened.as_edge(s: Sharpened) -> Solid fails { FeatureError } { if s.far > SPIKE { fail .BadEdge }; s.solid.clone() }
 
 /// Takes strips between faces away and lets the faces beside them meet again
 ///
@@ -37,11 +46,13 @@ fn Topology.sharpened(t: Topology, gone: [bool]) -> Sharpened fails { FeatureErr
     let places: Vec<V3> = s.points.clone()
     let number: Vec<u64> = Vec.from_fn<u64>(s.points.len()) { i => i }
     let ends: Vec<u64> = []
+    let far: f64 = 0.0
     for h in 0..s.corners.len() {
         if gone[h / 3] || !gone[s.pair[h] / 3] { continue }
         for v in [s.corners[h], s.corners[after(h)]] {
             if number[v] != v || ends.contains(v) { continue }
             let (to, faces) = t.within_rims(rims, v, t.corner_of(rims, v, slack)?, slack)
+            if rims.at[v].ball is .Some(r) { far = far.max(to.minus(s.points[v]).len() / r) }
             on[v] = faces
             // both rims of a strip come to the same places
             let same = ends.find({ e => places[e].minus(to).len() <= 2.0 * slack })
@@ -49,7 +60,7 @@ fn Topology.sharpened(t: Topology, gone: [bool]) -> Sharpened fails { FeatureErr
         }
     }
     let joined = SharpEdges { number, places, ends, on }
-    joined.closed(t, gone, slack)?
+    joined.closed(t, gone, slack, far)?
 }
 
 /// The faces beside one that goes away. `sure` when they are the two sides of a strip along one edge, and else some of them
@@ -294,11 +305,12 @@ fn SharpEdges.between(e: SharpEdges, a: u64, b: u64, slack: f64) -> Vec<u64> {
     [x.1 for x in found]
 }
 
-fn SharpEdges.closed(e: SharpEdges, t: Topology, gone: [bool], slack: f64) -> Sharpened fails { FeatureError } {
+fn SharpEdges.closed(e: SharpEdges, t: Topology, gone: [bool], slack: f64, far: f64) -> Sharpened fails { FeatureError } {
     let s = t.solid
     let corners: Vec<u64> = []
     let of: Vec<FaceNumber> = []
     let edges: Vec<V3> = []
+    let length: f64 = 0.0
     for f in t.faces {
         if gone[f.triangles[0]] { continue }
         let (own, numbers, folds): (Vec<u64>, Vec<FaceNumber>, bool) = ([], [], false)
@@ -309,7 +321,11 @@ fn SharpEdges.closed(e: SharpEdges, t: Topology, gone: [bool], slack: f64) -> Sh
                 let line = e.side_of(s, h, gone, slack)
                 for i in 1..line.len() {
                     row.push(line[i - 1])
-                    if gone[s.pair[h] / 3] { edges.push(e.places[line[i - 1]].plus(e.places[line[i]]).times(0.5)) }
+                    if !gone[s.pair[h] / 3] { continue }
+                    let (from, to) = (e.places[line[i - 1]], e.places[line[i]])
+                    edges.push(from.plus(to).times(0.5))
+                    // the faces on both sides have each piece
+                    length += to.minus(from).len() / 2.0
                 }
             }
             if row.len() < 3 { continue }
@@ -334,7 +350,7 @@ fn SharpEdges.closed(e: SharpEdges, t: Topology, gone: [bool], slack: f64) -> Sh
         while of.len() < corners.len() / 3 { of.push(number) }
     }
     let solid = s.rebuilt(e.places, move corners, move of, gone)?
-    Sharpened { solid, edges }
+    Sharpened { solid, edges, length, far }
 }
 
 /// The new points along one side of a triangle, from its corner to the next. A side beside a strip got those of both rims
@@ -376,23 +392,33 @@ fn SharpEdges.filled(e: SharpEdges, t: Topology, f: u64, gone: [bool], slack: f6
     [order[c] for c in core(try Region.new(loops))?.triangles()]
 }
 
-/// Triangles that fill a triangle whose sides have more points
+/// Triangles that fill a triangle whose sides have more points, so that the narrowest is as wide as it can be
+///
+/// Points on one side stay with that side: a triangle of three of them has no width, and on a curved wall it would lie across
+/// the wall
 fn SharpEdges.cut_up(e: SharpEdges, row: [u64], normal: V3) -> Vec<(u64, u64, u64)> {
-    let left = row.to_vec()
-    let out: Vec<(u64, u64, u64)> = []
-    while left.len() > 3 {
-        // the corner with the widest triangle first, so that none is left without area
-        let (best, most, n) = (0u64, -std.f64.INFINITY, left.len())
-        for i in 0..n {
-            let (a, b, c) = (e.places[left[i]], e.places[left[(i + 1) % n]], e.places[left[(i + 2) % n]])
-            let long = c.minus(a).len().max(b.minus(a).len()).max(c.minus(b).len())
-            let wide = b.minus(a).cross(c.minus(a)).dot(normal) / (long * long)
-            if wide > most { best = i; most = wide }
+    let n = row.len()
+    // for the part of the outline from one point to another, its narrowest triangle and the point that the line between them meets
+    let least: Vec<f64> = Vec.filled(n * n, std.f64.INFINITY)
+    let tip: Vec<u64> = Vec.filled(n * n, 0)
+    for long in 2..n { for i in 0..n - long {
+        let k = i + long
+        least[i * n + k] = -std.f64.INFINITY
+        for m in i + 1..k {
+            let (a, b, c) = (e.places[row[i]], e.places[row[m]], e.places[row[k]])
+            let side = c.minus(a).len().max(b.minus(a).len()).max(c.minus(b).len())
+            let wide = (b.minus(a).cross(c.minus(a)).dot(normal) / (side * side)).min(least[i * n + m]).min(least[m * n + k])
+            if wide > least[i * n + k] || m == i + 1 { least[i * n + k] = wide; tip[i * n + k] = m }
         }
-        let cut = (best + 1) % n
-        out.push((left[best], left[cut], left[(best + 2) % n]))
-        left = [left[i] for i in 0..n if i != cut]
+    } }
+    let out: Vec<(u64, u64, u64)> = []
+    let work: Vec<(u64, u64)> = [(0, n - 1)]
+    while work.try_pop() is .Some((i, k)) {
+        if k < i + 2 { continue }
+        let m = tip[i * n + k]
+        out.push((row[i], row[m], row[k]))
+        work.push((i, m))
+        work.push((m, k))
     }
-    out.push((left[0], left[1], left[2]))
     out
 }

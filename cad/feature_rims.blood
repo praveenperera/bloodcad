@@ -26,14 +26,22 @@ fn Topology.rims(t: Topology) -> Rims {
                 h = k
             }
         }
-        let p = t.solid.corner(h).plus(t.solid.corner(after(h))).times(0.5)
-        let (one, two) = (t.faces[t.face_of[h / 3]].surface.outward_beside(p), t.faces[t.face_of[t.solid.pair[h] / 3]].surface.outward_beside(p))
-        let turn = angle_between(one ?? t.solid.normal(h / 3), two ?? t.solid.normal(t.solid.pair[h] / 3)) * 180.0 / std.f64.PI
-        let smooth = turn < if one is .None || two is .None { RIM_SMOOTH_FACETS } else { RIM_SMOOTH }
+        let (from, to) = (t.solid.corner(h), t.solid.corner(after(h)))
+        let (turn, known) = t.turn_beside(h, from.plus(to).times(0.5))
+        // the middle of a long side lies deep under a thin round, and its ends lie on it
+        let (first, last) = (t.turn_beside(h, from).0, t.turn_beside(h, to).0)
+        turn = turn.min(first.max(last))
+        let smooth = turn < if known { RIM_SMOOTH } else { RIM_SMOOTH_FACETS }
         of[a].push(FaceRim { edge: e.id, other: b, turn, convex: e.is_convex(), smooth })
         of[b].push(FaceRim { edge: e.id, other: a, turn, convex: e.is_convex(), smooth })
     }
     Rims { of }
+}
+
+/// The angle in degrees between the faces beside a triangle side at a place, and whether the surfaces of both tell it
+fn Topology.turn_beside(t: Topology, h: u64, p: V3) -> (f64, bool) {
+    let (one, two) = (t.faces[t.face_of[h / 3]].surface.outward_beside(p), t.faces[t.face_of[t.solid.pair[h] / 3]].surface.outward_beside(p))
+    (angle_between(one ?? t.solid.normal(h / 3), two ?? t.solid.normal(t.solid.pair[h] / 3)) * 180.0 / std.f64.PI, one is .Some(_) && two is .Some(_))
 }
 
 /// The two ends of a row of upright walls

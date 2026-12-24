@@ -178,12 +178,16 @@ fn Solid.gathered_shapes(s: Solid, move all: Vec<FoundSurface>, noise: f64) -> V
 
 /// Whether a triangle can be part of a facet of a surface, at most `deep` under it
 fn Solid.lies_on(s: Solid, t: u64, surface: Surface, deep: f64, slack: f64) -> bool {
-    for h in (3 * t)..(3 * t + 3) {
-        let (gap, slope) = surface.round_gap(s.corner(h))
+    let row: Vec<V3> = [s.corner(h) for h in (3 * t)..(3 * t + 3)]
+    for p in row {
+        let (gap, slope) = surface.round_gap(p)
         let out = if surface.is_hollow() { slope.times(-1.0) } else { slope }
         if gap > slack || gap < -deep || out.dot(s.normal(t)) < 0.8 * s.normal(t).len() { return false }
     }
-    true
+    let .Torus { axis, .. } = surface else { return true }
+    // the lid that a round runs into has all its corners on the top line of the round, and a facet has some on both of its sides
+    let places = [{ let at = axis.view(p); (at.out, at.along) } for p in row]
+    places.any({ a => std.f64.hypot(a.0 - places[0].0, a.1 - places[0].1) > 4.0 * slack })
 }
 
 /// Whether two surfaces are of one kind and size, with the material on the same side

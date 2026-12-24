@@ -139,18 +139,21 @@ let done = cad.change_edge(thick, corner, .Round { radius: 5.0 })?
 | `stretch_face(part, face, distance)` | Makes the part longer behind a flat face, and moves all that is on that end |
 
 `push_faces` and `move_faces` differ in the rounds: `move_faces` moves what goes on smoothly from a face with it. `stretch`
-makes the part longer in the middle.
+makes the part longer in the middle. Of the faces that `faces_at` gives, `push_faces` and `stretch_face` move only those right
+at the places, not the walls behind a round. To make a slot with round ends wider all around, push `feature.faces()`.
 
 After a change, find the next feature in the new part. The old ones belong to the part before it, and fail with `WrongSolid`.
 
 An edit that cannot give a clean solid fails, and the part stays as it was:
 
-- `BadEdge`: a face beside the feature cannot follow, such as a round wall that another one runs into. Holes in round walls work
+- `BadEdge`: a face beside the feature cannot follow, such as a round wall that another one runs into. Holes in round walls work.
+  A round that turns nearly all the way back cannot get `.Sharp`, and an edge cannot get another size where that of a wider
+  chamfer goes on in line with it
 - `TooLarge`: the feature would run over an edge or into another one, or a hole would start or end in another face than before
 - `Mismatch`: that kind of feature has no such size
 
 One chamfer of several that meet in a corner cannot change alone. Choose the faces of all of them and use `remove_faces`,
-then `chamfer` the edges again. A round at the foot of a boss, a post or a wall is one feature all around, and `change_edge`
+then `chamfer` the edges again. A pocket with two depths closes when you choose both floors and the step between them too. A round at the foot of a boss, a post or a wall is one feature all around, and `change_edge`
 gives it another radius. Where it runs along a round wall that fails with `BadEdge`. `move_feature` takes it along.
 
 ## Finders

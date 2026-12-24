@@ -179,10 +179,14 @@ pub fn change_edge(s: Solid, feature: Feature, shape: EdgeShape) -> Solid fails 
         let piece: Vec<bool> = [band[f.id] || f.surface is .Free | .Unknown { .. } for f in t.faces]
         t.sharpened(s.spread_over(round, { h => s.is_smooth(h) && piece[t.face_of[s.pair[h] / 3]] }))?
     }
-    if shape == .Sharp { return bare.solid }
+    if shape == .Sharp { return bare.as_edge()? }
     // a round beside a wall follows the wall, which a file does not tell
     let clean = if bare.solid.faces.surfaces.any({ f => f is .Unknown { .. } }) { core(try bare.solid.with_surfaces_found())? } else { bare.solid.clone() }
     let edges = clean.edges_at(bare.edges)?
+    // where the edge goes on in line as that of another face, such as the lower side of a wider chamfer, it would change too
+    let length: f64 = 0.0
+    for h in core(try edges.sides_on(clean))? { length += clean.corner(after(h)).minus(clean.corner(h)).len() }
+    if length > 1.01 * bare.length + SPECK { fail .BadEdge }
     match shape {
         .Round { radius } => fillet(clean, edges, radius)?
         .Bevel { size } => chamfer(clean, edges, .Even(size))?
