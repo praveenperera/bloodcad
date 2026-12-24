@@ -181,7 +181,7 @@ impl Pairing<'_> {
                     .turn_from(Placed {
                         outline: &own[0],
                         place,
-                    });
+                    })?;
                     let holes = |loops: &[Loop], place| {
                         let loops: Vec<&Loop> = loops[1..].iter().collect();
                         marks(&loops, place)

@@ -143,7 +143,8 @@ pub fn sweep_between(
     if size > 1.0 {
         outline = matched(size)?;
     }
-    if let Some(past) = allowed.and_then(|bulge| outline.swing_past(bulge)) {
+    let past = allowed.map_or(Ok(None), |bulge| outline.swing_past(bulge))?;
+    if let Some(past) = past {
         return Err(SweepError::Bulges {
             at: path.at(past.share)?,
             by: past.by,

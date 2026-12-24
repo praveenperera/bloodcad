@@ -6,6 +6,7 @@ use super::rings::twist_steps;
 use super::shaped::MatchedRings;
 use super::smooth::SmoothWalls;
 use crate::affine::Affine;
+use crate::budget::Limit;
 use crate::bulge::{LOFT_BULGE, LoftReach, Ring};
 use crate::error::ShapeErrorKind::TooFine;
 use crate::region::Region;
@@ -165,9 +166,9 @@ impl SweepOutline {
     }
 
     /// Where smooth walls swing past the outlines of the stops by more than allowed
-    pub(super) fn swing_past(&self, allowed: f64) -> Option<SwingPast> {
+    pub(super) fn swing_past(&self, allowed: f64) -> Result<Option<SwingPast>, Limit> {
         let Course::Smooth(_) = self.course else {
-            return None;
+            return Ok(None);
         };
         // the height tells the share of the way, and rises evenly
         let rings: Vec<Vec<V3>> = self
@@ -188,12 +189,12 @@ impl SweepOutline {
         let walls = SmoothWalls::at_stops(rings.clone(), self.way.clone());
         for k in 0..rings.len() - 1 {
             let poles = walls.poles(k);
-            reach.look(poles.each_ref().map(Vec::as_slice), false, allowed);
+            reach.look(poles.each_ref().map(Vec::as_slice), false, allowed)?;
         }
-        reach.beyond(allowed).map(|worst| SwingPast {
+        Ok(reach.beyond(allowed).map(|worst| SwingPast {
             share: worst.at.z.clamp(0.0, 1.0),
             by: worst.by,
-        })
+        }))
     }
 
     /// The outline at a share of the way

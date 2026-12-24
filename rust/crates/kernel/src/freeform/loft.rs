@@ -13,6 +13,7 @@ use super::error::{
 use super::grid::{Grid, cubic_poles, poles_between, stops_after};
 use super::net::{Net, Pole};
 use super::{FreeSurface, LineEnds, SurfaceOptions};
+use crate::budget::Limit;
 use crate::bulge::{Bulge, LOFT_BULGE, LoftReach, Ring, side_gap};
 use crate::error::ShapeErrorKind::OutOfReach;
 use crate::path::{Ends, slopes_over};
@@ -152,7 +153,7 @@ impl FreeSurface {
             } else if is_guided {
                 return Ok(s);
             } else if marks.guides.is_empty() {
-                return match plan.bulge(&s.net, options, &rings) {
+                return match plan.bulge(&s.net, options, &rings)? {
                     Some(Bulge { at, by }) => Err(Bulges { by }.at(at)),
                     None => Ok(s),
                 };
@@ -302,7 +303,12 @@ impl Plan {
     ///
     /// A direction that was asked for may lead out of it to the side, so the way there counts as an
     /// outline
-    fn bulge(&self, net: &Net, options: &GuidedLoftOptions, rings: &[Track]) -> Option<Bulge> {
+    fn bulge(
+        &self,
+        net: &Net,
+        options: &GuidedLoftOptions,
+        rings: &[Track],
+    ) -> Result<Option<Bulge>, Limit> {
         let n = self.columns.at.len();
         let spans = self.rows.len() - 1;
         let has_first = options.start.tip().is_some();
@@ -342,9 +348,9 @@ impl Plan {
         let mut reach = LoftReach::new(&[n], &all, &normals, &handles);
         for k in 0..spans {
             let poles = [0, 1, 2, 3].map(|i| row[3 * k + i].as_slice());
-            reach.look(poles, is_tip(k) || is_tip(k + 1), options.bulge);
+            reach.look(poles, is_tip(k) || is_tip(k + 1), options.bulge)?;
         }
-        reach.beyond(options.bulge)
+        Ok(reach.beyond(options.bulge))
     }
 
     /// The steps between columns in which the surface leaves an outline
