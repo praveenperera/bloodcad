@@ -17,7 +17,7 @@ refusal.
 | `mates_solve` | `mates/rule.rs`, `mates/system.rs` | same |
 | `mates_together` | `mates/together.rs` | same, but see "a count below zero" |
 | `fit` (`interference`, `Solid.group`) | `interference.rs` | changed, see "doubt has an answer of its own" |
-| `lap` | | done with the sweeps, see [PORTED-curves.md](PORTED-curves.md) |
+| `lap` | `lap.rs`, `lap/*.rs` | done with the sweeps, see [PORTED-curves.md](PORTED-curves.md) |
 | `drag` | | done with the edits of features, see [PORTED-topology.md](PORTED-topology.md) |
 
 | Family | Seeds | Same | Different | Judged by itself: wrong | refused |

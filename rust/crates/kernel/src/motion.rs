@@ -52,10 +52,12 @@ const JOIN_SLIP: f64 = 0.02;
 /// moves in the same order need none
 const MOST_JOIN_LOOKS: u32 = 1_000_000;
 
-/// How a part follows the drive over the range
+/// How a part of a [`Motion`] follows the drive over the range
 #[derive(Clone, Debug)]
-enum PartTrack {
+pub enum PartTrack {
+    /// By all of these, one after the other. Without any, it stays
     Moves(Vec<PartMove>),
+    /// From one place to the next
     Path(PartPath),
 }
 
@@ -105,15 +107,14 @@ pub struct Motion {
 }
 
 /// One part of a [`Motion`] as it was added
-///
-/// As a debug text it is the name with every digit of how the part moves, without its triangles
 #[derive(Clone, Copy)]
 pub struct MotionPart<'a> {
     /// Its name
     pub name: &'a str,
     /// Its shape, where it is when the drive is at 0
     pub solid: &'a Arc<Solid>,
-    track: &'a PartTrack,
+    /// How it moves
+    pub track: &'a PartTrack,
 }
 
 impl MotionPart<'_> {
@@ -123,6 +124,7 @@ impl MotionPart<'_> {
     }
 }
 
+/// Without the triangles, which would fill pages
 impl fmt::Debug for MotionPart<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{:?} {:?}", self.name, self.track)

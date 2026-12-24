@@ -44,6 +44,7 @@ mod in_file;
 mod inspect_error;
 mod interference;
 mod joint;
+mod lap;
 mod level;
 mod machining;
 mod mass;
@@ -57,6 +58,7 @@ mod order;
 mod paint;
 mod path;
 mod pick;
+mod pipe;
 mod placement;
 mod plane;
 mod plane_fit;
@@ -81,6 +83,7 @@ mod skin;
 mod slide;
 mod solid;
 mod sound;
+mod spring;
 mod stretch;
 mod surface;
 mod sweep;
@@ -93,13 +96,14 @@ mod threads;
 mod tolerance;
 mod topology;
 mod tree;
-pub mod trig;
 mod trimmed;
 mod vector;
 mod walls;
 mod winding;
 mod wire;
 mod works;
+
+pub use bloodcad_trig as trig;
 
 pub use affine::{Affine, Affine2};
 pub use assembly::{
@@ -108,7 +112,7 @@ pub use assembly::{
 pub use ball::InnerBall;
 pub use boolean::{BooleanDoubt, Look, Operation};
 pub use bounds::{Bounds, Bounds2};
-pub use budget::{Budget, Limit, check_budget};
+pub use budget::{Budget, Limit, check_budget, outside_budget};
 pub use bulge::LOFT_BULGE;
 pub use chosen::{ChosenEdges, ChosenFaces};
 pub use curve::{Curve, CurveKind, OnCurve, Shared};
@@ -175,6 +179,7 @@ pub use joint::{
     pin_hinge, print_in_place_hinge, snap_fit, snap_latch, snap_ring, snap_tongue,
     split_bearing_seat,
 };
+pub use lap::{LapError, LapGaps, LapPieces, LapSpec};
 pub use machining::{
     DrillHead, DrillOptions, FeatureError, FeatureErrorKind, ReliefOptions, relief,
 };
@@ -183,7 +188,7 @@ pub use mates::{MateError, MateFailure, MateGeometry, MatePair, MateRule, MateSo
 pub use mesh::Mesh;
 pub use motion::{
     Approach, MayTouch, Motion, MotionError, MotionPart, MotionReport, PartMove, PartPath,
-    PartRest, Play, PlayStop, placement_at, play_of, screw_moves,
+    PartRest, PartTrack, Play, PlayStop, placement_at, play_of, screw_moves,
 };
 pub use nearest::Nearby;
 pub use nearest::closest_on_triangle;
@@ -194,6 +199,7 @@ pub use path::{
     SmoothOptions, polyside_inner_radius, toward,
 };
 pub use pick::FaceReach;
+pub use pipe::{PipeArm, PipeOptions, branched_pipe, rounded_branched_pipe};
 pub use placement::{Placement, PlacementError};
 pub use plane::{Axis, Direction, Plane, PlaneName};
 pub use primitive::{
@@ -211,7 +217,7 @@ pub use repair::{
 pub use resize::Resize;
 pub use roof::SkeletonLine;
 pub use section::Halves;
-pub use sheet::Sheet;
+pub use sheet::{PunchOptions, Sheet};
 pub use shells::{GridMade, WallError, WallWay, Walled};
 pub use shown::{FoundSurface, Sureness};
 pub use side::PointSide;
@@ -219,10 +225,20 @@ pub use simplify::{FewerOptions, FewerTriangles, SimplifyError, SimplifyErrorKin
 pub use skin::{FaceOutline, Skin, SkinError, SkinErrorKind};
 pub use slide::{Slide, SlideError};
 pub use solid::{ClosedSurface, Solid};
+pub use spring::{
+    CompressionSpec, ExtensionSpec, Spring, SpringEnds, SpringHook, SpringRise, SpringShape,
+    SpringWire, TorsionSpec, compression_spring, extension_spring, torsion_spring,
+};
 pub use stretch::{StretchError, StretchErrorKind};
 pub use surface::Surface;
 pub use surface::beside::RoundGap;
-pub use sweep::{Section, extrude, loft, revolve};
+pub use sweep::{
+    ExtrudeOptions, LoftCourse, LoftOptions, RidgeOptions, ScaleLaw, Section, SizeStop,
+    SweepChange, SweepError, SweepFrame, SweepGuides, SweepOptions, SweepSize, SweepStop,
+    SweepTwist, SweepWall, ThreadOptions, ThreadSize, TwistStop, extrude, extrude_beveled,
+    extrude_shaped, loft, loft_shaped, revolve, sweep, sweep_between, thread_cutter, thread_ridge,
+    threaded_rod,
+};
 pub use text::{
     FontMetrics, RoundLetters, TextAlign, TextError, TextMetrics, TextOptions, TextSpacing,
 };

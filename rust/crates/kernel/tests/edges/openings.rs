@@ -1,11 +1,22 @@
 //! Holes, pockets, bosses and grooves that go away, so that the faces around them close
 
 use bloodcad_kernel::{
-    ChosenFaces, RemoveError, RoundOptions, Solid, Surface, Triangle, V3, cone, v3,
+    ChosenFaces, Id, Mesh, RemoveError, RoundOptions, Solid, Surface, Triangle, V3, cone, v3,
 };
 
 use super::sharp::{assert_same_part, faces_where, slanted_rod};
 use super::support::{assert_near, cornered, rod, stood};
+
+/// A part, and the same part as an STL file keeps it: rounded triangles without surfaces
+fn both_ways(s: Solid) -> [Solid; 2] {
+    let short = |x: f64| f64::from(x as f32);
+    let points = s.points().iter();
+    let points = points.map(|p| v3(short(p.x), short(p.y), short(p.z)));
+    let corners = |t: Triangle| t.sides().map(|h| s.corners()[h].row() as u32);
+    let read = Mesh::new(points.collect(), s.triangles().map(corners).collect()).unwrap();
+    let read = read.to_solid().unwrap();
+    [s, read]
+}
 
 /// The triangles inside of a box
 fn faces_within(s: &Solid, low: V3, high: V3) -> ChosenFaces {
@@ -114,16 +125,17 @@ fn holes_and_pockets_in_round_walls_close_to_the_same_facets() {
             cornered(20.0, 3.0, 9.0, v3(5.0, -1.0, 12.0)),
             slanted_rod(4.0, 20.0, v3(0.0, 0.0, 15.0), v3(1.0, 1.0, 0.4)),
         ] {
-            let s = whole.cut(&tool).unwrap();
-            // all faces that lie on neither the wall nor an end
-            let gone = faces_where(&s, |surface, center| match surface {
-                Surface::Cylinder { axis, .. } => axis.direction.vector().z.abs() < 0.9,
-                Surface::Flat { outward, .. } => {
-                    outward.vector().z.abs() < 0.9 || center.z > 1.0 && center.z < 39.0
-                }
-                _ => false,
-            });
-            assert_same_part(&s.without_faces(&gone).unwrap(), &whole);
+            for s in both_ways(whole.cut(&tool).unwrap()) {
+                // all faces that lie on neither the wall nor an end
+                let gone = faces_where(&s, |surface, center| match surface {
+                    Surface::Cylinder { axis, .. } => axis.direction.vector().z.abs() < 0.9,
+                    Surface::Flat { outward, .. } => {
+                        outward.vector().z.abs() < 0.9 || center.z > 1.0 && center.z < 39.0
+                    }
+                    _ => false,
+                });
+                assert_same_part(&s.without_faces(&gone).unwrap(), &whole);
+            }
         }
     }
 }
@@ -146,18 +158,19 @@ fn a_groove_around_a_bore_or_a_pin_goes_away() {
         .cut(&rod(6.0, 9.0, v3(20.0, 20.0, 11.0)))
         .unwrap();
     for whole in [bore, pin] {
-        let s = whole.cut(&ring).unwrap();
-        let gone = faces_where(&s, |surface, center| {
-            let is_in = center.z > 12.9 && center.z < 17.1;
-            is_in
-                && match surface {
-                    Surface::Cylinder { radius, .. } => {
-                        (radius - 12.0).abs() < 1e-3 || (radius - 6.0).abs() < 1e-3
+        for s in both_ways(whole.cut(&ring).unwrap()) {
+            let gone = faces_where(&s, |surface, center| {
+                let is_in = center.z > 12.9 && center.z < 17.1;
+                is_in
+                    && match surface {
+                        Surface::Cylinder { radius, .. } => {
+                            (radius - 12.0).abs() < 1e-3 || (radius - 6.0).abs() < 1e-3
+                        }
+                        Surface::Flat { outward, .. } => outward.vector().z.abs() > 0.9,
+                        _ => false,
                     }
-                    Surface::Flat { outward, .. } => outward.vector().z.abs() > 0.9,
-                    _ => false,
-                }
-        });
-        assert_same_part(&s.without_faces(&gone).unwrap(), &whole);
+            });
+            assert_same_part(&s.without_faces(&gone).unwrap(), &whole);
+        }
     }
 }

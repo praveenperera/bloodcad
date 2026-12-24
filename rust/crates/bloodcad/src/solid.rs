@@ -2,10 +2,11 @@
 
 use std::sync::Arc;
 
-use bloodcad_kernel::{self as kernel, BoxPosition, RingOptions, RoundOptions, ShapeError, v3};
+use bloodcad_kernel::{self as kernel, BoxPosition, Id, RingOptions, RoundOptions, ShapeError, v3};
 use bloodcad_units::{Area, Density, Length, Mass, Volume};
 
 use crate::bounds::Bounds3;
+use crate::digest::{Digested, Digester};
 use crate::fault::{InStep, Result};
 use crate::measure::MaterialDensity;
 use crate::place::Move;
@@ -193,5 +194,22 @@ impl Solid {
     /// How many separate surfaces it has. A sealed hollow counts as one
     pub fn surface_count(&self) -> usize {
         self.0.shell_count()
+    }
+}
+
+impl Digested for Solid {
+    fn digest_into(&self, d: &mut Digester) {
+        self.kernel().digest_into(d);
+    }
+}
+
+impl Digested for kernel::Solid {
+    /// Only of the triangles, which is all that files hold of it
+    fn digest_into(&self, d: &mut Digester) {
+        self.points().as_slice().digest_into(d);
+        d.count(self.corners().len());
+        for corner in self.corners() {
+            d.count(corner.row());
+        }
     }
 }

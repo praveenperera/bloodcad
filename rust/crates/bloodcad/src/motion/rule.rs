@@ -2,11 +2,14 @@
 
 use std::fmt;
 
-use bloodcad_kernel::{self as kernel, Direction as Way, MayTouch, MotionError, MotionReport};
+use bloodcad_kernel::{
+    self as kernel, Direction as Way, MayTouch, MotionError, MotionReport, PartMove, PartTrack,
+};
 use bloodcad_units::{Angle, Length};
 
+use super::sealed::Counted;
 use super::{Drive, Motion, rough};
-use crate::digest::{Digest, Digester};
+use crate::digest::{Digest, Digested, Digester};
 use crate::fault::{Fault, FaultCode, FaultPlace, Result};
 use crate::part::Part;
 use crate::place::Direction;
@@ -259,19 +262,6 @@ impl<D: Drive> Motion<D> {
             }
         });
     }
-
-    fn digested(&self, d: &mut Digester) {
-        for end in self.range {
-            d.number(super::sealed::Counted::count(end));
-        }
-        d.count(self.made.parts().count());
-        for part in self.made.parts() {
-            d.text(&format!("{part:?}"));
-            d.solid(part.solid);
-        }
-        let touching: Vec<_> = self.made.touching().collect();
-        d.text(&format!("{touching:?}"));
-    }
 }
 
 impl AnyMotion {
@@ -325,24 +315,105 @@ impl MotionRule {
         }
     }
 
-    pub(crate) fn digested(&self, d: &mut Digester) {
-        d.text(&format!("{:?}", self.asked));
-        match &self.motion {
+    fn digest(&self) -> Digest {
+        let mut d = Digester::default();
+        self.digest_into(&mut d);
+        d.end()
+    }
+}
+
+impl Digested for MotionRule {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self { motion, asked } = self;
+        asked.digest_into(d);
+        match motion {
             AnyMotion::Turns(m) => {
                 d.text("turns");
-                m.digested(d);
+                m.digest_into(d);
             }
             AnyMotion::Slides(m) => {
                 d.text("slides");
-                m.digested(d);
+                m.digest_into(d);
             }
         }
     }
+}
 
-    fn digest(&self) -> Digest {
-        let mut d = Digester::default();
-        self.digested(&mut d);
-        d.end()
+impl Digested for Asked {
+    fn digest_into(&self, d: &mut Digester) {
+        match self {
+            Self::KeepsClear { gap } => {
+                d.text("keeps clear");
+                gap.digest_into(d);
+            }
+            Self::StaysDown { held, up, climb } => {
+                d.text("stays down");
+                d.all(&[held, &up.vector(), climb]);
+            }
+        }
+    }
+}
+
+impl<D: Drive> Digested for Motion<D> {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self { made, range } = self;
+        range.iter().for_each(|end| d.number(end.count()));
+        d.count(made.parts().count());
+        for kernel::MotionPart { name, solid, track } in made.parts() {
+            d.text(name);
+            d.all(&[&**solid, track]);
+        }
+        d.count(made.touching().count());
+        for ([first, second], may) in made.touching() {
+            d.text(first);
+            d.text(second);
+            match may {
+                MayTouch::UpTo(deep) => {
+                    d.text("up to");
+                    d.number(deep);
+                }
+                MayTouch::Joined => d.text("joined"),
+            }
+        }
+    }
+}
+
+impl Digested for PartTrack {
+    fn digest_into(&self, d: &mut Digester) {
+        match self {
+            Self::Moves(moves) => {
+                d.text("moves");
+                moves.digest_into(d);
+            }
+            Self::Path(path) => {
+                d.text("path");
+                // with the range of the motion, these are all that a path is
+                path.middle().digest_into(d);
+                d.count(path.places().count());
+                for (value, place) in path.places() {
+                    d.number(value);
+                    place.map().digest_into(d);
+                }
+            }
+        }
+    }
+}
+
+impl Digested for PartMove {
+    fn digest_into(&self, d: &mut Digester) {
+        match self {
+            Self::Turn { around, ratio } => {
+                d.text("turn");
+                let kernel::Axis { through, direction } = around;
+                d.all(&[through, &direction.vector()]);
+                d.number(*ratio);
+            }
+            Self::Slide { along, ratio } => {
+                d.text("slide");
+                along.vector().digest_into(d);
+                d.number(*ratio);
+            }
+        }
     }
 }
 

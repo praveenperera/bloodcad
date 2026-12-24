@@ -108,7 +108,7 @@ codes! {
     BadCount = "bad_count",
     /// The options of a part or a seam do not go together
     BadOptions = "bad_options",
-    /// A joint finds no room in its cut, or a part on the plate that the design puts it on
+    /// A size leaves no room for what is around it, such as a joint in its cut or a part on its plate
     NoRoom = "no_room",
     /// A round or a chamfer does not fit on the edges
     NoEdgeRoom = "no_edge_room",
@@ -211,7 +211,7 @@ codes! {
     Endless = "endless",
     /// The surfaces of two solids do not meet, so there is no seam to fill
     NoSeam = "no_seam",
-    /// A path to sweep along has too few or too many points, or one out of reach
+    /// A path has too few or too many points, one out of reach, or leads where nothing can follow it
     BadPath = "bad_path",
     /// A move stretches a shape that is given by distances
     Stretched = "stretched",
@@ -223,8 +223,16 @@ codes! {
     Pinched = "pinched",
     /// A free surface has a sharp edge, where a wall has no direction
     Creased = "creased",
-    /// A free surface bends too tightly for the wall
+    /// A surface or a path bends too tightly for the wall or the outline that follows it
     BendTooTight = "bend_too_tight",
+    /// A piece of a path is too short for the bends or miters at its ends
+    ShortPiece = "short_piece",
+    /// What follows a path runs into itself
+    MeetsItself = "meets_itself",
+    /// The coils of a spring are too close to each other
+    CoilsTouch = "coils_touch",
+    /// An open end or a start lies inside of the material
+    Buried = "buried",
     /// Seen from the plane below it, a free surface stands upright, hangs over or covers itself
     Overhangs = "overhangs",
     /// A free surface reaches the plane that a block goes down to
@@ -237,8 +245,8 @@ codes! {
     StrayGuide = "stray_guide",
     /// A loft goes past its outlines by more than allowed
     Bulges = "bulges",
-    /// A plane has no material on one of its sides or lies between two bodies, or a
-    /// tool misses the part
+    /// A plane has no material on one of its sides or lies between two bodies, a tool misses
+    /// the part, or a shape does not reach what it has to meet
     Missed = "missed",
     /// A part leans, bends or ends where it has to run straight
     NotStraight = "not_straight",

@@ -1,9 +1,8 @@
 //! What a design asks of its parts
 
-use std::fmt;
-
 use bloodcad_units::{Clearance, Density, Length, Mass, Positive, Typed, Volume};
 
+use crate::digest::{Digested, Digester};
 use crate::fault::{Fault, FaultCode, Result};
 use crate::measure::MaterialDensity;
 use crate::motion::rule::MotionRule;
@@ -37,6 +36,35 @@ pub(crate) enum FitRule {
     },
     Press,
     RestsOn,
+}
+
+impl Digested for PartFit {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self {
+            first,
+            second,
+            rule,
+        } = self;
+        d.all(&[first, second, rule]);
+    }
+}
+
+impl Digested for FitRule {
+    fn digest_into(&self, d: &mut Digester) {
+        match self {
+            Self::Clearance {
+                gap,
+                within,
+                pull,
+                in_round_hole,
+            } => {
+                d.text("clearance");
+                d.all(&[gap, &within.gap(), pull, in_round_hole]);
+            }
+            Self::Press => d.text("press"),
+            Self::RestsOn => d.text("rests on"),
+        }
+    }
 }
 
 /// The gap of a clearance on one printer, in mm. Parts that touch are never within its limits
@@ -306,20 +334,10 @@ enum Asked {
 }
 
 /// What has to hold for one part
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PartRule {
     pub(crate) part: Name,
     pub(crate) rule: Rule,
-}
-
-/// This text goes into the digest of a design, so it is the one from before there were motions
-impl fmt::Debug for PartRule {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Requirement")
-            .field("part", &self.part)
-            .field("rule", &self.rule)
-            .finish()
-    }
 }
 
 /// What a requirement asks for
@@ -333,6 +351,43 @@ pub(crate) enum Rule {
     },
     /// Along x, y and z
     FitsIn([Positive<Length>; 3]),
+}
+
+impl Digested for Requirement {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self(asked) = self;
+        match asked {
+            // this has no name of its own, as it was the only kind once
+            Asked::OfPart(PartRule { part, rule }) => d.all(&[part, rule]),
+            Asked::OfMotion(motion) => {
+                d.text("motion");
+                motion.digest_into(d);
+            }
+        }
+    }
+}
+
+impl Digested for Rule {
+    fn digest_into(&self, d: &mut Digester) {
+        match self {
+            Self::VolumeAtMost(most) => {
+                d.text("volume at most");
+                most.digest_into(d);
+            }
+            Self::VolumeAtLeast(least) => {
+                d.text("volume at least");
+                least.digest_into(d);
+            }
+            Self::MassAtMost { limit, density } => {
+                d.text("mass at most");
+                d.all(&[limit, &density.get()]);
+            }
+            Self::FitsIn(room) => {
+                d.text("fits in");
+                room.digest_into(d);
+            }
+        }
+    }
 }
 
 /// A limit of a requirement. Nothing can be told of a part from one that is no number, and none holds

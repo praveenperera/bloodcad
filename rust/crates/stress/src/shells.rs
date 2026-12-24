@@ -3,13 +3,14 @@
 pub mod family;
 pub mod judge;
 pub mod mixed;
-mod tree;
+mod smooth;
+pub(crate) mod tree;
 
 use std::fmt;
 
 use bloodcad_kernel::{
-    EdgeError, FaceReach, InspectError, OffsetError, ShapeError, Solid, Tolerance, V3, WallError,
-    Walled,
+    EdgeError, FaceReach, FreeformError, InspectError, OffsetError, ShapeError, Solid, SweepError,
+    Tolerance, V3, WallError, Walled,
 };
 
 /// What to do with a shape
@@ -95,6 +96,10 @@ pub enum WallCaseError {
     Pick(InspectError),
     /// A round that the case is made of
     Edge(EdgeError),
+    /// A sweep or a loft that the case is made of
+    Sweep(SweepError),
+    /// A free surface that the case is made of
+    Freeform(FreeformError),
     /// The wall
     Wall(OffsetError),
     /// The wall by either way
@@ -119,6 +124,18 @@ impl From<EdgeError> for WallCaseError {
     }
 }
 
+impl From<SweepError> for WallCaseError {
+    fn from(e: SweepError) -> Self {
+        Self::Sweep(e)
+    }
+}
+
+impl From<FreeformError> for WallCaseError {
+    fn from(e: FreeformError) -> Self {
+        Self::Freeform(e)
+    }
+}
+
 impl From<WallError> for WallCaseError {
     fn from(e: WallError) -> Self {
         Self::AnyWall(e)
@@ -137,6 +154,8 @@ impl fmt::Display for WallCaseError {
             Self::Shape(e) => e.fmt(f),
             Self::Pick(e) => e.fmt(f),
             Self::Edge(e) => e.fmt(f),
+            Self::Sweep(e) => e.fmt(f),
+            Self::Freeform(e) => e.fmt(f),
             Self::Wall(e) => e.fmt(f),
             Self::AnyWall(e) => e.fmt(f),
         }

@@ -31,7 +31,8 @@ A file that somebody changed is never replaced: the export is refused then, also
 it does not know of files that no export has named. Only a changed picture just stays. Lines that begin with `left` name files of an earlier export that are still there.
 After `--anew` such a file no longer fits the new ones, so do not open it together with them.
 
-The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bcad) and [channel](../models/channel.bcad) show most of it.
+The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bcad), [channel](../models/channel.bcad) and
+[bassinet](../models/bassinet.bcad) show most of it. The last one has curved skins and parts with a spot.
 
 An export draws the design too. Look at `pictures/overview.png` in its folder first, and at `pictures/assembled.png`, which has the finished object from
 six sides and cut open: a wall that is missing shows there and in no number. `note:` in the answer says what a picture found, or why there is none.
@@ -246,6 +247,18 @@ fn build() -> Result<Design> {
   then a grid: `.solid` is the part, and `.way` says how far off it is
 - Round edges behind the hollow, or take rounds larger than the wall. A smaller round leaves a sharp edge inside
 
+## Changes of a finished part
+
+- `part.drill(at: (0mm, 0mm, 5mm), way: -Z, radius: 2.1mm, head: .Countersink(4.2mm, 90deg))?` drills all the way through from where the drill
+  enters, or as deep as `depth: 6mm`. `.Counterbore(4mm, 3mm)` is the step for a cap screw
+- `part.pocket(face, drawing, depth: 3mm)?` and `part.boss(face, drawing, height: 6mm)?` put the origin of the drawing into the middle of the face
+- `part.push_faces(faces().facing(-Z), distance: 2mm)?` moves faces, and rounds, chamfers and countersinks beside them follow.
+  `part.move_feature(hole, by: (5mm, 0mm, 0mm))?`, `part.resize_feature(hole, radius: 2.5mm)?` and
+  `part.change_edge(round, finish: .Chamfer(2mm))?` change what `find_feature` has found, also in a part from a file
+- A feature belongs to the solid that it was found on, so find it again after each step
+- `part.halved(plane)?` has a `front` and a `back`, and `part.split_by([tool])?` lists the pieces inside and outside of the tools.
+  `part.resized(x: 80mm, in_proportion: true)?` is for a file in a wrong size, as holes stretch too. `drawing.roof(30deg)?` is a hip roof
+
 ## Holes, bosses and slots
 
 `solid.features()` tells what a part has by its shape alone: holes, slots, pockets, bosses, posts, rounded edges and chamfers.
@@ -394,6 +407,14 @@ Some shapes have no exact step. These work on a grid of cells:
 - `mated.freedom_of(wheel)?` counts the ways that a part can still move, of six. A wheel on its pin has one
 - `mated.assembly().check_clearance(least: 0.15mm, touching: [pair(lid, box)])?` refuses parts that overlap or come too close
 - A part stands for its name in all of these. Give a rough `place:` where several places would be right
+
+## Plates
+
+A part goes where there is room, or with `plate: 2` where there is room on that plate. `print: turn(180deg, around: X)` lays it on another side.
+Parts keep 5 mm between the boxes around them. Some can lie closer, such as frames whose arms reach beside each other:
+`part("left", frame, plate: 2, spot: (-9mm, 20mm))?` puts the origin of the part, after its `print` turn, at that place, counted from the middle of
+the bed. Nothing moves or turns it there, and other parts go around the box of it. The report measures the real gap between the shapes, and tells
+when a part hangs over the bed. A spot needs a `plate`, and the pieces of a `split` part have none in common.
 
 ## Text and long parts
 

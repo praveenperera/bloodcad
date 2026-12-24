@@ -230,6 +230,23 @@ impl PartPath {
         Placement::of_rigid(self.at(share))
     }
 
+    /// Where the part is at the ends of the pieces, by the value of the drive
+    pub fn places(&self) -> impl Iterator<Item = (f64, Placement)> {
+        let place = |key: &Key| {
+            (
+                self.range().value(key.share),
+                Placement::of_rigid(key.place),
+            )
+        };
+        self.keys.iter().map(place)
+    }
+
+    /// The place in the modeled part that goes straight in each piece, while the part turns
+    /// around it
+    pub fn middle(&self) -> V3 {
+        self.middle
+    }
+
     fn range(&self) -> Range {
         Range {
             from: self.from,

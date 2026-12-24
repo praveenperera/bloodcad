@@ -1,10 +1,13 @@
 //! Parts that move, through the calls of a model
 
+use std::f64::consts::{PI, SQRT_2};
+
 use bloodcad::{
     Assembly, Axis, BevelOptions, Direction, FaultCode, FaultPlace, Follow, Gear, GearOptions,
     Length, Motion, Move, Part, PlanetaryBase, PlanetaryOptions, PlanetarySetOptions, Point3,
     Pushed, Quantity, Solid, StepDriveOptions, ToothLean, degrees, mm,
 };
+use bloodcad_trig::acos;
 
 fn at(x: f64, y: f64, z: f64) -> Point3 {
     Point3::new(mm(x), mm(y), mm(z))
@@ -109,7 +112,7 @@ fn a_part_on_a_path_is_followed_between_its_places() {
     let wave = |x: Length| {
         let angle = std::f64::consts::PI * x.in_mm() / 60.0;
         // a parabola through the same three points
-        let high = 4.0 * angle * (std::f64::consts::PI - angle) / std::f64::consts::PI.powf(2.0);
+        let high = 4.0 * angle * (PI - angle) / (PI * PI);
         Move::shift(Point3::new(x, mm(10.0 * high), mm(0.0)))
     };
     let run = |pin: f64| {
@@ -227,7 +230,7 @@ fn a_solid_tells_how_far_it_can_go() {
     assert_eq!(side.stop.unwrap().part, "tray");
     let turn = lid.play_around(&others, Direction::Z).unwrap();
     // a square of 29.6 mm turns in one of 30 mm until its corners meet the walls
-    let half = 45.0 - (30.0 / (29.6 * 2.0_f64.sqrt())).acos().to_degrees();
+    let half = 45.0 - acos(30.0 / (29.6 * SQRT_2)).to_degrees();
     assert!(
         (turn.travel - degrees(half)).abs() < degrees(0.01),
         "{:?} instead of {half}",

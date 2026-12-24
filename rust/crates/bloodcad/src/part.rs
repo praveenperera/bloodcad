@@ -2,15 +2,17 @@
 
 use std::sync::Arc;
 
-use bloodcad_kernel as kernel;
+use bloodcad_kernel::{self as kernel, V2};
 use bloodcad_units::{Area, Length, Typed};
 
 use crate::bounds::Bounds3;
+use crate::digest::{Digested, Digester};
 use crate::fault::{Fault, FaultCode, Result};
 use crate::filament::Filament;
 use crate::joint::Seam;
 use crate::name::Name;
 use crate::place::Move;
+use crate::point::Point2;
 use crate::print::{MOST_PLATES, check_brim};
 use crate::solid::Solid;
 
@@ -65,6 +67,17 @@ impl Body {
     }
 }
 
+impl Digested for Body {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self {
+            name,
+            solid,
+            filament,
+        } = self;
+        d.all(&[name, solid, filament]);
+    }
+}
+
 /// Where the slicer puts supports
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Supports {
@@ -74,6 +87,16 @@ pub enum Supports {
     FromBed,
     /// Nowhere
     Off,
+}
+
+impl Digested for Supports {
+    fn digest_into(&self, d: &mut Digester) {
+        d.text(match self {
+            Self::Everywhere => "everywhere",
+            Self::FromBed => "from bed",
+            Self::Off => "off",
+        });
+    }
 }
 
 /// The ring around the first layer that holds a tall part on the bed
@@ -87,17 +110,56 @@ pub enum Brim {
     Off,
 }
 
+impl Digested for Brim {
+    fn digest_into(&self, d: &mut Digester) {
+        match self {
+            Self::Auto => d.text("auto"),
+            Self::Width(width) => {
+                d.text("width");
+                width.digest_into(d);
+            }
+            Self::Off => d.text("off"),
+        }
+    }
+}
+
 /// What a part is made of
 #[derive(Clone, Debug)]
 pub(crate) enum Make {
     /// Bodies that print as one object
     Bodies(Vec<Body>),
     /// Pieces that go together again, with at least one seam
-    Split {
-        whole: Solid,
-        seams: Vec<Seam>,
-        filament: Option<Filament>,
-    },
+    Split { whole: Solid, seams: Vec<Seam> },
+}
+
+/// Where a part goes on the plates
+///
+/// A spot is always on a plate, so one without the other cannot be asked for
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Berth {
+    /// Wherever there is room
+    Anywhere,
+    /// On this plate, where there is room
+    On(usize),
+    /// On this plate, with the origin of the part at this place, counted from the middle of the bed
+    At { plate: usize, spot: Point2 },
+}
+
+impl Digested for Berth {
+    fn digest_into(&self, d: &mut Digester) {
+        match *self {
+            Self::Anywhere => d.count(0),
+            Self::On(plate) => {
+                d.count(1);
+                d.count(plate);
+            }
+            Self::At { plate, spot } => {
+                d.count(2);
+                d.count(plate);
+                d.all(&[&spot.x, &spot.y]);
+            }
+        }
+    }
 }
 
 /// How a part prints and what its checks allow
@@ -105,7 +167,7 @@ pub(crate) enum Make {
 pub(crate) struct PartOptions {
     pub(crate) print: Move,
     pub(crate) place: Move,
-    pub(crate) plate: Option<usize>,
+    pub(crate) berth: Berth,
     pub(crate) pieces: usize,
     pub(crate) least_contact: Area,
     pub(crate) most_overhang: Option<Area>,
@@ -121,7 +183,7 @@ impl Default for PartOptions {
         Self {
             print: Move::NONE,
             place: Move::NONE,
-            plate: None,
+            berth: Berth::Anywhere,
             pieces: 1,
             least_contact: Area::mm2(10.0),
             most_overhang: None,
@@ -134,10 +196,43 @@ impl Default for PartOptions {
     }
 }
 
+impl Digested for PartOptions {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self {
+            print,
+            place,
+            berth,
+            pieces,
+            least_contact,
+            most_overhang,
+            most_reach,
+            most_mid_air,
+            least_width,
+            supports,
+            brim,
+        } = self;
+        d.all(&[
+            print,
+            place,
+            berth,
+            pieces,
+            least_contact,
+            most_overhang,
+            most_reach,
+            most_mid_air,
+            least_width,
+            supports,
+            brim,
+        ]);
+    }
+}
+
 #[derive(Clone, Debug)]
 struct PartData {
     name: Name,
     make: Make,
+    /// What the bodies without a filament of their own print with
+    filament: Option<Filament>,
     options: PartOptions,
 }
 
@@ -156,6 +251,7 @@ impl Part {
         Ok(Self(Arc::new(PartData {
             name: Name::new(name)?,
             make,
+            filament: None,
             options: PartOptions::default(),
         })))
     }
@@ -217,7 +313,6 @@ impl Part {
             Make::Split {
                 whole: whole.clone(),
                 seams,
-                filament: None,
             },
         )
     }
@@ -269,15 +364,38 @@ impl Part {
         Ok(self.with(|o| o.place = by))
     }
 
-    /// Puts it on a plate, counting from 1. Without this, parts go where there is room
-    pub fn with_plate(&self, number: usize) -> Result<Self> {
-        if !(1..=MOST_PLATES).contains(&number) {
-            return Err(self.refused(
-                FaultCode::OutOfRange,
-                format!("plates go from 1 to {MOST_PLATES}, and not to {number}"),
-            ));
+    fn plate(&self, number: usize) -> Result<usize> {
+        if (1..=MOST_PLATES).contains(&number) {
+            return Ok(number);
         }
-        Ok(self.with(|o| o.plate = Some(number)))
+        let reason = format!("plates go from 1 to {MOST_PLATES}, and not to {number}");
+        Err(self.refused(FaultCode::OutOfRange, reason))
+    }
+
+    /// Puts it on a plate, counting from 1, where there is room. Without this, parts go to any plate
+    pub fn with_plate(&self, number: usize) -> Result<Self> {
+        let berth = Berth::On(self.plate(number)?);
+        Ok(self.with(|o| o.berth = berth))
+    }
+
+    /// Puts it on a plate with its origin at `spot`, counted from the middle of the bed
+    ///
+    /// For parts that reach into each other as they print, closer than boxes around them could lie.
+    /// [`with_print`](Self::with_print) turns the part around its origin first. The layout never moves
+    /// or turns it, and other parts go around the box of it. The report tells when it hangs over the
+    /// bed or comes too close to another part. The pieces of a split part have no common spot
+    pub fn with_spot(&self, plate: usize, spot: impl Into<Point2>) -> Result<Self> {
+        let spot = spot.into();
+        if matches!(self.0.make, Make::Split { .. }) {
+            let reason = "the pieces of a split part have no common spot";
+            let fault = self.refused(FaultCode::BadOptions, reason);
+            return Err(fault.hint("give it a plate, or none"));
+        }
+        if !V2::from(spot).is_in_reach() {
+            return Err(self.refused(FaultCode::OutOfRange, "its spot is out of reach"));
+        }
+        let plate = self.plate(plate)?;
+        Ok(self.with(|o| o.berth = Berth::At { plate, spot }))
     }
 
     /// Allows more than one separate piece, as in a chain that prints in place. Bodies that lie on
@@ -334,20 +452,11 @@ impl Part {
         Ok(self.with(|o| o.brim = Some(brim)))
     }
 
-    /// The filament of the bodies that have none of their own
+    /// The filament of the bodies that have none of their own. The last call counts
     #[must_use]
     pub fn with_filament(&self, filament: &Filament) -> Self {
         let mut data = (*self.0).clone();
-        match &mut data.make {
-            Make::Bodies(bodies) => {
-                for b in bodies.iter_mut().filter(|b| b.filament.is_none()) {
-                    b.filament = Some(filament.clone());
-                }
-            }
-            Make::Split { filament: own, .. } => {
-                own.get_or_insert_with(|| filament.clone());
-            }
-        }
+        data.filament = Some(filament.clone());
         Self(Arc::new(data))
     }
 
@@ -356,13 +465,19 @@ impl Part {
         &self.0.name
     }
 
-    /// Its bodies as modeled. A part with seams is one body here
+    /// Its bodies as modeled, with the filaments that they print with. A part with seams is one body
+    /// here
     pub fn bodies(&self) -> Vec<Body> {
+        let filament = &self.0.filament;
         match &self.0.make {
-            Make::Bodies(bodies) => bodies.clone(),
-            Make::Split {
-                whole, filament, ..
-            } => vec![Body::plain(
+            Make::Bodies(bodies) => {
+                let chosen = |b: &Body| Body {
+                    filament: b.filament.as_ref().or(filament.as_ref()).cloned(),
+                    ..b.clone()
+                };
+                bodies.iter().map(chosen).collect()
+            }
+            Make::Split { whole, .. } => vec![Body::plain(
                 self.name().clone(),
                 whole.0.clone(),
                 filament.clone(),
@@ -378,12 +493,41 @@ impl Part {
         }
     }
 
-    pub(crate) fn make(&self) -> &Make {
-        &self.0.make
+    /// The cut solid with its seams and the filament of its pieces, or None for a part that stays
+    /// whole
+    pub(crate) fn cut(&self) -> Option<(&Solid, &[Seam], Option<&Filament>)> {
+        match &self.0.make {
+            Make::Bodies(_) => None,
+            Make::Split { whole, seams } => Some((whole, seams, self.0.filament.as_ref())),
+        }
     }
 
     pub(crate) fn options(&self) -> &PartOptions {
         &self.0.options
+    }
+}
+
+impl Digested for Part {
+    fn digest_into(&self, d: &mut Digester) {
+        let PartData {
+            name,
+            make,
+            filament,
+            options,
+        } = &*self.0;
+        name.digest_into(d);
+        match make {
+            // with the filaments that they print with, as it says nothing more who chose them
+            Make::Bodies(_) => {
+                d.text("bodies");
+                self.bodies().digest_into(d);
+            }
+            Make::Split { whole, seams } => {
+                d.text("split");
+                d.all(&[whole, seams, filament]);
+            }
+        }
+        options.digest_into(d);
     }
 }
 

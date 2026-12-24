@@ -10,27 +10,50 @@ use crate::design::Design;
 use crate::fault::{Fault, FaultCode, Result};
 use crate::inexact::{SizeRange, volume_error};
 use crate::part::{Part, bounds_of};
-use crate::piece::{Assembly, PrintedPiece};
+use crate::piece::{PieceSet, PrintedPiece};
 use crate::place::Move;
 use crate::plates::{Order, Plates};
 use crate::point::Point3;
-use crate::report::{Answer, Limits, Note, Report, Subject, Verdict};
+use crate::report::{Answer, Limits, Note, Report, Subject, Verdict, in_order};
 use crate::require::{PartRule, Rule};
 
-/// The answers that a caller goes on without, by their names. The report shows them
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Exceptions(Vec<String>);
+/// The answers that a caller goes on without, by their names as [`Answer::id`] gives them. The
+/// report shows them
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Exceptions {
+    /// Each has to be about an answer. A name that no answer has is likely a slip, so the design is
+    /// refused, and [`Refused::unknown`] has the name
+    Named(Vec<String>),
+    /// Those about no answer do nothing, and a note tells them
+    ///
+    /// This is for one model in many sizes, as a part or a fit may be gone in some of them
+    IfThere(Vec<String>),
+}
 
 impl Exceptions {
     /// No exceptions
-    pub fn none() -> Self {
-        Self::default()
+    pub const fn none() -> Self {
+        Self::Named(Vec::new())
     }
 
-    /// Goes on without the answers of these names, as [`Answer::id`] gives them
+    /// Goes on without the answers of these names, all of which have to be there
     pub fn named<S: Into<String>>(ids: impl IntoIterator<Item = S>) -> Self {
-        Self(ids.into_iter().map(Into::into).collect())
+        Self::Named(ids.into_iter().map(Into::into).collect())
     }
+
+    /// Goes on without those answers of these names that are there
+    pub fn if_there<S: Into<String>>(ids: impl IntoIterator<Item = S>) -> Self {
+        Self::IfThere(ids.into_iter().map(Into::into).collect())
+    }
+
+    fn ids(&self) -> &[String] {
+        let (Self::Named(ids) | Self::IfThere(ids)) = self;
+        ids
+    }
+}
+
+fn about_nothing(id: &str) -> String {
+    format!("the exception \"{id}\" is about no requirement of this design")
 }
 
 /// A design that may be printed, with the report about it
@@ -39,7 +62,7 @@ impl Exceptions {
 #[derive(Clone, Debug)]
 pub struct Verified {
     design: Design,
-    pub(crate) assembly: Assembly,
+    pub(crate) set: PieceSet,
     /// Why there can be no files, for a design that somebody made an exception for
     pub(crate) plates: Result<Plates>,
     report: Report,
@@ -59,18 +82,22 @@ impl Verified {
     /// Everything that prints, in the order of the parts. A split part has one entry for each piece
     /// and each loose pin
     pub fn pieces(&self) -> Vec<PrintedPiece> {
-        self.assembly.printed(self.plates.as_ref().ok())
+        self.set.printed(self.plates.as_ref().ok())
     }
 }
 
-/// A design with a requirement that does not hold, or that nothing can tell
+/// A design with a requirement that does not hold or that nothing can tell, or with an exception
+/// that is about nothing
 #[derive(Clone, Debug)]
 pub struct Refused {
     /// The design as it was
     pub design: Design,
     /// What the checks found
     pub report: Report,
-    assembly: Assembly,
+    /// Those of [`Exceptions::Named`] that no answer has the name of. All answers may hold beside
+    /// them
+    pub unknown: Vec<String>,
+    set: PieceSet,
     plates: Option<Plates>,
 }
 
@@ -78,16 +105,23 @@ impl Refused {
     /// Everything that would print, as [`Verified::pieces`] lists it. A part that cannot be laid on
     /// the bed or cut is missing, and an answer says why
     pub fn pieces(&self) -> Vec<PrintedPiece> {
-        self.assembly.printed(self.plates.as_ref())
+        self.set.printed(self.plates.as_ref())
+    }
+
+    /// All that stands in the way
+    fn reasons(&self) -> Vec<String> {
+        let open = self.report.open();
+        let open = open.map(|a| format!("{} {a}", a.verdict.as_str()));
+        let unknown = self.unknown.iter().map(|id| about_nothing(id));
+        open.chain(unknown).collect()
     }
 }
 
 impl fmt::Display for Refused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("the design is not verified")?;
-        self.report
-            .open()
-            .try_for_each(|a| write!(f, "\n{} {a}", a.verdict.as_str()))
+        let mut reasons = self.reasons().into_iter();
+        reasons.try_for_each(|reason| write!(f, "\n{reason}"))
     }
 }
 
@@ -95,50 +129,60 @@ impl std::error::Error for Refused {}
 
 impl From<Box<Refused>> for Fault {
     fn from(refused: Box<Refused>) -> Self {
-        let open: Vec<String> = refused
-            .report
-            .open()
-            .map(|a| format!("{} {a}", a.verdict.as_str()))
-            .collect();
-        Self::new(FaultCode::NotVerified, "design", open.join("; "))
+        Self::new(
+            FaultCode::NotVerified,
+            "design",
+            refused.reasons().join("; "),
+        )
     }
 }
 
 impl Design {
     /// Looks at everything that the design has to hold, also after something fails
     ///
-    /// Gives a design that can be exported when all answers hold, or are among the exceptions
+    /// Gives a design that can be exported when all answers hold, or are among the exceptions, and
+    /// each of [`Exceptions::Named`] is about one of them
     pub fn verify(self, exceptions: &Exceptions) -> std::result::Result<Verified, Box<Refused>> {
-        let assembly = self.assembly();
-        let plates = assembly.plates(self.printer.bed(), &Order::default());
-        let report = self.report(&assembly, &plates, exceptions);
-        if report.open().next().is_some() {
+        let set = self.piece_set();
+        let plates = set.plates(self.printer.bed(), &Order::default());
+        let mut report = self.report(&set, &plates, exceptions);
+        let is_known = |id: &String| report.answers.iter().any(|a| a.id() == *id);
+        let strange = exceptions.ids().iter().filter(|id| !is_known(id));
+        let strange: Vec<String> = strange.cloned().collect();
+        let unknown = match exceptions {
+            Exceptions::Named(_) => strange,
+            Exceptions::IfThere(_) => {
+                let note = |id: &String| Note {
+                    part: None,
+                    text: about_nothing(id),
+                };
+                report.notes.extend(strange.iter().map(note));
+                Vec::new()
+            }
+        };
+        if !unknown.is_empty() || report.open().next().is_some() {
             Err(Box::new(Refused {
                 design: self,
                 report,
-                assembly,
+                unknown,
+                set,
                 plates: plates.ok(),
             }))
         } else {
             Ok(Verified {
                 design: self,
-                assembly,
+                set,
                 plates,
                 report,
             })
         }
     }
 
-    fn report(
-        &self,
-        assembly: &Assembly,
-        plates: &Result<Plates>,
-        exceptions: &Exceptions,
-    ) -> Report {
-        let mut answers: Vec<Answer> = assembly.answers.clone();
-        let (filed, found) = assembly
+    fn report(&self, set: &PieceSet, plates: &Result<Plates>, exceptions: &Exceptions) -> Report {
+        let mut answers: Vec<Answer> = set.answers.clone();
+        let (filed, found) = set
             .judge(&self.fits, &self.printer)
-            .unwrap_or_else(|limit| (Vec::new(), vec![not_judged(assembly, limit)]));
+            .unwrap_or_else(|limit| (Vec::new(), vec![not_judged(set, limit)]));
         answers.extend(found);
         let bed = self.printer.bed();
         answers.extend(match plates {
@@ -161,20 +205,9 @@ impl Design {
             );
             notes.push(Note { part: None, text });
         }
-        // an exception that is about nothing would hide a mistake in its name
-        for id in exceptions
-            .0
-            .iter()
-            .filter(|&id| !answers.iter().any(|a| a.id() == *id))
-        {
-            notes.push(Note {
-                part: None,
-                text: format!("the exception \"{id}\" is about no requirement of this design"),
-            });
-        }
         Report {
-            answers,
-            exceptions: exceptions.0.clone(),
+            answers: in_order(answers),
+            exceptions: exceptions.ids().to_vec(),
             notes,
             digest: self.digest(),
         }
@@ -183,10 +216,10 @@ impl Design {
 
 /// The answer in place of all others when the budget ends the checks. The run ends with that limit
 /// too, whatever comes of the design
-fn not_judged(assembly: &Assembly, limit: Limit) -> Answer {
+fn not_judged(set: &PieceSet, limit: Limit) -> Answer {
     let text = format!("the checks ended before they knew: {limit}");
     Answer {
-        parts: assembly.pieces.iter().map(|p| p.name.clone()).collect(),
+        parts: set.pieces.iter().map(|p| p.name.clone()).collect(),
         ..Answer::new(Subject::Bodies, Verdict::NotClear, text)
     }
 }

@@ -10,10 +10,15 @@ use crate::plates::{Laid, Spot, Turn};
 
 /// The answers about two parts whose origins are so far from each other
 fn beside(first: Part, second: Part, x: f64) -> Vec<Answer> {
-    let design = Design::new(&Printer::unmeasured(), vec![first, second], vec![], vec![]);
+    on_one_plate(vec![first, second], &[0.0, x])
+}
+
+/// The answers about parts on one plate, each this far along x
+fn on_one_plate(parts: Vec<Part>, along: &[f64]) -> Vec<Answer> {
+    let design = Design::new(&Printer::unmeasured(), parts, vec![], vec![]);
     let design = design.unwrap();
-    let assembly = design.assembly();
-    let filed: Vec<Filed<'_>> = assembly.pieces.iter().map(Filed::of).collect();
+    let set = design.piece_set();
+    let filed: Vec<Filed<'_>> = set.pieces.iter().map(Filed::of).collect();
     let at = |piece: usize, x: f64| Laid {
         piece,
         spot: Spot {
@@ -22,7 +27,7 @@ fn beside(first: Part, second: Part, x: f64) -> Vec<Answer> {
             to: v2(x, 0.0),
         },
     };
-    let plate = [at(0, 0.0), at(1, x)];
+    let plate: Vec<Laid> = along.iter().enumerate().map(|(i, &x)| at(i, x)).collect();
     let bed = Printer::unmeasured().bed();
     check_layout(&filed, [plate.as_slice()].into_iter(), bed)
 }
@@ -51,7 +56,7 @@ fn parts_on_one_plate_need_room_between_them() {
     }
     assert_says(
         &gap(cube_named("a"), cube_named("b"), 9.0),
-        "of shared material on plate 1. Without `plate`, a part goes where there is room, inside 1 x 10 x 10 mm",
+        "of shared material on plate 1. Without `plate` or a spot, a part goes where there is room, inside 1 x 10 x 10 mm",
     );
     // files round 10.2 mm, which leaves a gap that nobody can print
     let wide = |name| part(name, &cube(10.2, 10.0, 10.0, ORIGIN));
@@ -132,4 +137,65 @@ fn a_design_without_a_layout_still_has_its_parts_looked_at() {
     assert_says(&beds[0], "The part is 10 x 150 x 10 mm, and the bed");
     let plates = of(Subject::Plates, all);
     assert_eq!(plates[0].verdict, Verdict::Fails);
+}
+
+/// Two angles whose arms reach beside each other, so that their boxes overlap
+fn angles(apart: f64) -> Vec<Answer> {
+    let arms = [
+        span((0.0, 60.0), (0.0, 10.0), (0.0, 5.0)),
+        span((0.0, 10.0), (0.0, 60.0), (0.0, 5.0)),
+    ];
+    let angle = part("a", &joined(&arms[0], &arms[1]));
+    let half = Move(Affine::turn_z(180.0));
+    let far = Move(Affine::shift(v3(200.0, 0.0, 0.0)));
+    let other = part("b", &joined(&arms[0], &arms[1]));
+    let other = other.with_print(half).unwrap().with_place(far).unwrap();
+    // the ends of its arms lie so far from the arms of the first one
+    answers(vec![
+        angle.with_spot(1, (mm(-35.0), mm(-35.0))).unwrap(),
+        other.with_spot(1, (mm(35.0 + apart), mm(30.0))).unwrap(),
+    ])
+}
+
+#[test]
+fn parts_with_a_spot_are_judged_by_their_shapes_and_not_by_their_boxes() {
+    for (apart, came, measured) in [
+        (2.2, Passed, 2.2),
+        (1.0, Passed, 1.0),
+        (0.5, Warned, 0.5),
+        (0.0, Failed, 0.0),
+    ] {
+        let all = angles(apart);
+        let gaps = of(Subject::PlateGap, all.clone());
+        assert_eq!(gaps.len(), 1);
+        assert_is(&gaps[0], Subject::PlateGap, came, measured);
+        let plates = of(Subject::Plates, all);
+        assert_says(&plates[0], "the parts take 1 plate");
+    }
+}
+
+#[test]
+fn a_spot_that_leaves_a_part_over_the_edge_fails_and_stays() {
+    let aside = cube_named("a").with_spot(1, (mm(0.0), mm(-125.0)));
+    let bed = of(Subject::Bed, answers(vec![aside.unwrap()]));
+    assert_is(&bed[0], Subject::Bed, Failed, 2.0);
+    assert!(bed[0].text.ends_with("256 mm high"));
+}
+
+#[test]
+#[ignore = "two parts with wide brims that stand too close hide others that overlap"]
+fn parts_that_overlap_are_told_beside_others_that_only_stand_too_close() {
+    let brim = |name: &str| {
+        let part = cube_named(name).with_brim(Brim::Width(mm(5.0)));
+        part.unwrap()
+    };
+    let all = [brim("a"), brim("b"), cube_named("c"), cube_named("d")];
+    // `a` and `b` have 4 mm between them and need 10, and `c` and `d` go 3 mm into each other
+    let told = on_one_plate(all.to_vec(), &[-60.0, -46.0, 50.0, 57.0]);
+    let failed: Vec<String> = of(Subject::PlateGap, told)
+        .iter()
+        .filter(|a| a.verdict == Verdict::Fails)
+        .map(Answer::id)
+        .collect();
+    assert_eq!(failed, ["plate-gap:c+d"]);
 }
