@@ -12,6 +12,7 @@ bloodcad export models/starter.bcad --step starter.step               # also a S
 bloodcad calls Solid                                                # what makes a Solid and what works on one
 bloodcad explain open_path                                          # what a code in an error means, with an example
 bloodcad listing motor.step                                         # what is in a STEP file: bodies, sizes, holes, shafts
+bloodcad measure out/starter/parts/lid.stl                           # size, volume, thinnest wall and narrowest gap of a file
 bloodcad fmt models/starter.bcad                                    # format in place
 ```
 
@@ -116,3 +117,10 @@ know them by it. `--anew` lays them out as for the first time and removes the fi
 never replaced: the export is refused then, also where `check` had only called the files stale, as it does not know of files that no export
 has named. Only a changed picture just stays. Lines that begin with `left` name files of an earlier export that are still there. After
 `--anew` such a file no longer fits the new ones, so do not open it together with them.
+
+## Measuring a file
+
+`measure FILE` reads STL, 3MF, OBJ, GLB or STEP and gives each part with its box, volume, thinnest wall, sharpest edge and narrowest gap,
+and `measure A B` how far two parts are apart or how much of them overlaps. `--features` lists holes, slots, pockets, bosses, rounds and
+chamfers, and `--faces` the faces. Take parts that go together from the folder `assembled` of an export. An STL or an OBJ has no unit, and
+is taken in mm. What cannot be measured is `unknown` with a reason, never zero.

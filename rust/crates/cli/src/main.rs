@@ -6,6 +6,7 @@ mod ends;
 mod file;
 mod list;
 mod look;
+mod measure;
 mod model;
 mod printer;
 mod show;
@@ -64,6 +65,7 @@ fn answer(command: Command) -> Answer {
         Command::Check(job) => model::check(&job),
         Command::Export(job) => model::export(&job),
         Command::List(job) => list::list(&job),
+        Command::Measure(job) => measure::measure(&job),
         Command::Fmt { files, check, json } => look::fmt(&files, check, json),
         Command::Explain { code, json } => look::explain(code.as_deref(), json),
         Command::Listing { file, body, json } => look::listing(&file, body.as_deref(), json),
