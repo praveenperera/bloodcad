@@ -1,0 +1,58 @@
+//! A knob with a diamond grip, a raised name around its foot, and a hole for a shaft with one flat side
+
+/// Around the foot. More letters need a smaller size
+input name: Text = "VOLUME" in 1..=16
+/// Of the letters. Capitals are about 0.7 of it. A nozzle of 0.4 mm closes smaller ones, and larger ones reach over the foot
+input size: Length = 7mm in 5mm..=13mm
+/// For the name
+input font: Font = "../../fonts/inter/Inter-Bold-subset.ttf"
+
+/// The knob stands on the bed, with the opening for the shaft down
+let radius = 18mm
+let height = 26mm
+/// The upper edge slopes, so that it does not cut into fingers
+let slope = 1mm
+
+/// The shaft of a common potentiometer is 6 mm wide, and flat on one side 1.5 mm from its middle. Both get 0.1 mm of room
+let shaft_radius = 3.1mm
+let shaft_flat = 1.6mm
+let shaft_depth = 14mm
+
+/// The middle of the grip and its length, and the middle of the name, seen from the bed
+let grip_at = 17mm
+let grip_length = 13mm
+let name_at = 5mm
+/// How far the letters stand out
+let raised = 0.6mm
+
+fn build() -> Result<Design> {
+    let letters = font.draw(name, size, align: .Center)?.centered()?
+    // a nozzle of 0.4 mm has to draw every stroke and leave every gap open
+    STANDARD_NOZZLE.check_drawing(letters)?
+    STANDARD_NOZZLE.check_relief(raised, .Upright)?
+
+    let blank = blank()?
+    let grip = blank.gripped(on: blank.skin_at(at: front_at(grip_at), up: Z)?, length: grip_length)?
+    STANDARD_NOZZLE.check_grip(grip)?
+    let knob = grip.solid.raised(letters, on: blank.skin_at(at: front_at(name_at), up: Z)?, height: raised)?
+    design(parts: [part("knob", knob)?])
+}
+
+/// The knob without a grip and a name
+fn blank() -> Result<Solid> {
+    cylinder(radius, height: height - slope, at: (0mm, 0mm, 0mm))?
+        .join(cone(bottom: radius, top: radius - slope, height: slope, at: (0mm, 0mm, height - slope))?)?
+        .cut(shaft()?)
+}
+
+/// The hole for the shaft, with its flat side towards the back
+fn shaft() -> Result<Solid> {
+    // everything beyond the flat side is taken away from the round hole
+    let beyond = rectangle(width: 4 * shaft_radius, height: 2 * shaft_radius, at: (0mm, shaft_flat + shaft_radius))?
+    // from a little below the bed, so that no skin stays over the opening
+    let below = 1mm
+    circle(radius: shaft_radius)?.cut(beyond)?.extrude(shaft_depth + below)?.moved((0mm, 0mm, -below))
+}
+
+/// The front of the knob at a height
+fn front_at(up: Length) -> Point3 { (0mm, -radius, up) }

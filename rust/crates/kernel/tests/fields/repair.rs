@@ -171,18 +171,27 @@ fn a_grid_repair_turns_surfaces_that_face_the_wrong_way() {
         .map(|t| if t[0].z > 4.0 { turned(t) } else { t });
     let cases = [
         // two that overlap
-        (mesh(one.places().chain(two.places().map(turned))), 1825.0),
+        (
+            mesh(one.places().chain(two.places().map(turned))),
+            1825.0,
+            1,
+        ),
         // a ball whose cap is turned
-        (mesh(capped), ball.volume()),
+        (mesh(capped), ball.volume(), 1),
         // a hollow box that is inside out beside a good one
-        (mesh(one.places().chain(away)), 1784.0),
+        (mesh(one.places().chain(away)), 1784.0, 3),
         // two apart
-        (mesh(one.places().chain(small.places().map(turned))), 1216.0),
+        (
+            mesh(one.places().chain(small.places().map(turned))),
+            1216.0,
+            2,
+        ),
     ];
-    for (m, volume) in &cases {
+    for (m, volume, shells) in &cases {
         for thin in [ThinParts::Refuse, ThinParts::LeaveOut] {
             let s = m.voxel_repair(cells(0.5), thin).unwrap();
             assert_sound(&s);
+            assert_eq!(s.shell_count(), *shells);
             assert_near(s.volume(), *volume, 0.02 * volume);
         }
     }
