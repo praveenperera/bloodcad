@@ -255,8 +255,8 @@ measures each wall itself, between its corners too. One that is off by more than
 error that comes with the wall may be added. `any` calls `any_shell` and the calls like it, `exact` calls `shell` and
 those like it. Of 1,500 parts with `any`, 1,481 walls were exact and 16 came from a grid, 10 of them for
 handles. Three seeds gave no vase. Two exact walls were 0.052 mm too thick along a line, at the tip of an oval pipe
-much sharper than its wall. Nineteen of 20 took less than 5 s. Nine took more than 10 s, four of them
-large vases on a grid with 25 to 90 s.
+much sharper than its wall. Nineteen of 20 took less than 5 s. Fifteen took more than 10 s, four of them
+large vases on a grid with 29 to 93 s.
 
 `stress pockets` cuts one drawing of each pair into a block with walls that lean
 by 0.0001 to 40 degrees. It compares the volume with the offsets of the drawing at 40
