@@ -464,6 +464,12 @@ fn a_run_ends_when_its_time_is_over() {
         limits,
     );
     assert_eq!(problems[0].code_text(), "too_many_steps");
+    let hint = problems[0].hint.as_deref().unwrap_or_default();
+    assert!(
+        hint.starts_with("give the run more time")
+            && hint.ends_with("make the ranges of the loops around this place smaller"),
+        "{hint}"
+    );
     assert!(start.elapsed() < Duration::from_secs(5));
 }
 

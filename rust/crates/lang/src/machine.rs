@@ -10,6 +10,7 @@ use bloodcad::Printer;
 
 use crate::asks::Asks;
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
+use crate::hint::said_here;
 use crate::kinds::Banks;
 use crate::place::Places;
 use crate::source::Span;
@@ -229,10 +230,11 @@ impl Machine {
         let now = Instant::now();
         if now > self.end {
             let message = format!("the model takes more than {} s", self.limits.time.as_secs());
-            return halt(
-                Diagnostic::new(ErrorCode::TooManySteps, span, message)
-                    .hint("make the ranges of the loops around this place smaller"),
+            // the start is the one that the SDK has, so both name the same way to ask for more
+            let hint = said_here(
+                "give the run more time, or make the ranges of the loops around this place smaller",
             );
+            return halt(Diagnostic::new(ErrorCode::TooManySteps, span, message).hint(hint));
         }
         if self.memory.is_over(now) {
             let message = format!(
