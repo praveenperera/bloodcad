@@ -29,6 +29,13 @@ struct ShellSize {
     bounds: Bounds,
 }
 
+/// A solid whose surfaces all face outward, or into a hollow
+pub(super) struct Faced {
+    pub(super) closed: Closed,
+    /// How many bodies lie whole inside of another one
+    pub(super) filled: usize,
+}
+
 impl Closed {
     /// Leaves out surfaces that enclose next to nothing
     pub(super) fn without_specks(
@@ -90,9 +97,9 @@ impl Closed {
     /// out: nothing tells, so it is refused
     ///
     /// Whether a surface inside of the material is a hollow or a second body, only its triangles tell.
-    /// Where they do not agree, its whole volume stays open. A body there is filled, and the report
-    /// lists it
-    pub(super) fn faced_outward(self, report: &mut RepairReport) -> Result<Self, RepairError> {
+    /// A hollow that a program wrote inside out looks like a body, and one whose triangles do not agree
+    /// can be both. So the volume of all but a clear hollow stays open, and the report lists them
+    pub(super) fn faced_outward(self, report: &mut RepairReport) -> Result<Faced, RepairError> {
         let Self { solid: s, origin } = self;
         let shells = s.shells();
         let mut volume: Table<Shell, f64> = Table::filled(shells.count, 0.0);
@@ -108,7 +115,7 @@ impl Closed {
         let ids = || volume.ids();
         let is_apart = || ids().all(|i| ids().all(|k| i <= k || !boxes[i].touches(boxes[k])));
         if volume.iter().all(|&v| v >= 0.0) && is_apart() {
-            return Ok(Self { solid: s, origin });
+            return Ok(Self { solid: s, origin }.with_filled(0));
         }
         let parts = s.split_shells(&shells);
         let trees = parts.map(|p| p.tree(0.0));
@@ -126,6 +133,7 @@ impl Closed {
         let mut order: Vec<(usize, Shell)> = around.numbered().map(|(i, a)| (a.len(), i)).collect();
         order.sort_unstable();
         let mut flip: Table<Shell, bool> = Table::filled(shells.count, false);
+        let mut filled = 0;
         for (_, i) in order {
             let is_outward = |k: Shell, flip: &Table<Shell, bool>| (volume[k] > 0.0) != flip[k];
             // each surface that faces outward leads into material, and each other one out of it
@@ -150,10 +158,9 @@ impl Closed {
                     volume: volume[i].abs() / 6.0,
                     facing,
                 };
-                if facing == InnerFacing::Unclear {
-                    report.volume_doubt += inner.volume;
-                }
+                report.volume_doubt += inner.volume;
                 report.inner.push(inner);
+                filled += usize::from(is_inside && is_outward(i, &flip));
             }
             if is_outward(i, &flip) || is_inside {
                 continue;
@@ -168,14 +175,22 @@ impl Closed {
             }
         }
         if !flip.iter().any(|&f| f) {
-            return Ok(Self { solid: s, origin });
+            return Ok(Self { solid: s, origin }.with_filled(filled));
         }
         let is_over = shells.of.map(|&i| flip[i]);
         let turned = origin.numbered().map(|(t, o)| o.turned_by(is_over[t]));
-        Ok(Self {
+        let turned = Self {
             origin: turned.collect(),
             solid: s.turned_over(&is_over),
-        })
+        };
+        Ok(turned.with_filled(filled))
+    }
+
+    fn with_filled(self, filled: usize) -> Faced {
+        Faced {
+            closed: self,
+            filled,
+        }
     }
 }
 
@@ -230,7 +245,14 @@ impl Solid {
 
     /// Joins bodies that share volume. Bodies that are clear of each other or only touch stay as they
     /// are
-    pub(super) fn with_bodies_joined(self, report: &mut RepairReport) -> Result<Self, RepairError> {
+    ///
+    /// Of these, `filled` lie whole inside of another one. They ran into nothing, and the report lists
+    /// them as inner surfaces already
+    pub(super) fn with_bodies_joined(
+        self,
+        filled: usize,
+        report: &mut RepairReport,
+    ) -> Result<Self, RepairError> {
         let bodies = self.bodies();
         if bodies.len() == 1 {
             return Ok(self);
@@ -279,6 +301,7 @@ impl Solid {
             // the groups are clear of each other or only touch, so their surfaces stand side by side
             parts.push(one);
         }
+        report.joined = report.joined.saturating_sub(filled);
         Ok(Self::gathered(&parts))
     }
 }

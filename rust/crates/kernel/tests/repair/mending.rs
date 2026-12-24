@@ -208,8 +208,23 @@ fn bodies_that_run_into_each_other_become_one_and_those_that_touch_stay_apart() 
     assert_eq!(r.report.joined, 1);
     assert_near(r.solid.volume(), 16.0 - 1.0 * 1.5 * 1.75, 1e-9);
     assert_near(r.report.volume_before, 16.0, 1e-9);
-    let swallowed = mended(&heap(&[&cube(6.0, 0.0, 0.0, 0.0), &a]));
-    assert_eq!(swallowed.report.joined, 1);
+    // one that lies whole in the other ran into nothing, and it can be a hollow that is inside out
+    let heaped = heap(&[&cube(6.0, 0.0, 0.0, 0.0), &a]);
+    let refused = heaped.repair(&RepairOptions::default()).unwrap_err();
+    assert!(matches!(
+        refused.kind,
+        RepairErrorKind::UncertainVolume { .. }
+    ));
+    let anyway = RepairOptions {
+        largest_doubt: 0.04,
+        ..RepairOptions::default()
+    };
+    let swallowed = mended_with(&heaped, &anyway);
+    assert_eq!(
+        (swallowed.report.joined, swallowed.report.inner.len()),
+        (0, 1)
+    );
+    assert_near(swallowed.report.volume_doubt, 8.0, 1e-9);
     assert_near(swallowed.solid.volume(), 216.0, 1e-9);
     // two cubes on one edge, with common point numbers there
     let pair = soup(&[&a, &cube(2.0, 2.0, 2.0, 0.0)], &[]);
@@ -710,16 +725,21 @@ fn a_surface_in_the_material_is_a_hollow_only_if_its_triangles_say_so() {
             assert_near(r.solid.volume(), 8000.0 - inside, 1e-6);
             assert_eq!((r.report.inner.len(), r.report.volume_doubt), (0, 0.0));
         }
-        // a file whose triangles all agree has a body in a body
+        // a program that writes a hollow inside out writes a body in a body
         for many in [all - all / 10, all] {
-            let r = mended(&soup_with(many, is_inside_out));
+            let m = soup_with(many, is_inside_out);
+            let e = m.repair(&RepairOptions::default()).unwrap_err();
+            assert!(matches!(e.kind, RepairErrorKind::UncertainVolume { .. }));
+            assert!(e.place.unwrap().len() < 0.1);
+            let r = mended_with(&m, &anyway);
             assert_near(r.solid.volume(), 8000.0, 1e-6);
             let [inner] = r.report.inner[..] else {
                 panic!("{:?}", r.report.inner);
             };
             assert_eq!(inner.facing, InnerFacing::Outward);
             assert_near(inner.volume, inside, 1e-6);
-            assert_eq!(r.report.volume_doubt, 0.0);
+            assert_near(r.report.volume_doubt, inside, 1e-6);
+            assert_eq!(r.report.joined, 0);
         }
         for many in [4 * all / 10, 6 * all / 10] {
             let m = soup_with(many, is_inside_out);

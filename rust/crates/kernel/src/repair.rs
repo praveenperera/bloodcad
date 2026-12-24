@@ -23,7 +23,7 @@ pub use report::{
 };
 
 use bench::{Bench, Origin, is_collapsed};
-use bodies::Closed;
+use bodies::{Closed, Faced};
 
 /// The farthest that points on open borders may be apart to become one, in mm
 const MOST_WELD: f64 = 1.0;
@@ -168,10 +168,11 @@ impl Mesh {
             origin, mut report, ..
         } = b;
         let closed = Closed { solid, origin }.without_specks(smallest_piece, &mut report)?;
-        let Closed { solid, origin } = closed.faced_outward(&mut report)?;
+        let Faced { closed, filled } = closed.faced_outward(&mut report)?;
+        let Closed { solid, origin } = closed;
         let is_turned = |o: &&Origin| **o == Origin::Given { turned: true };
         report.flipped = origin.iter().filter(is_turned).count();
-        let solid = solid.with_bodies_joined(&mut report)?;
+        let solid = solid.with_bodies_joined(filled, &mut report)?;
         check_budget()?;
         if let Some(place) = solid.self_crossing() {
             return Err(RepairErrorKind::CrossesItself.at(place));

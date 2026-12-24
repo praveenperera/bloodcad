@@ -225,25 +225,15 @@ impl BrokenPart {
                         .any(|c| c.contains(&t[0]) && c.contains(&t[1]) && c.contains(&t[2]))
                 };
                 let share = d.between(0.0, 1.0);
-                let area = |[a, b, c]: [V3; 3]| (b - a).cross(c - a).len();
-                let (mut lining, mut over) = (0.0, 0.0);
                 let is_inside_out = d.one_in(2);
                 for t in hollow.places() {
-                    let mut is_turned = false;
-                    if is_lining(&t) {
-                        lining += area(t);
-                        is_turned = d.between(0.0, 1.0) < share;
-                        if is_turned {
-                            over += area(t);
-                        }
-                    }
+                    let is_turned = is_lining(&t) && d.between(0.0, 1.0) < share;
                     places.push(if is_turned == is_inside_out {
                         t
                     } else {
                         turned(t)
                     });
                 }
-                is_ambiguous = over >= 0.75 * lining && holds_some(&part, &core);
                 whole = Some(hollow);
                 Mesh::from_places(&places)?
             }

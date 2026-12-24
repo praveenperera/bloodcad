@@ -121,7 +121,8 @@ pub struct DroppedPiece {
     pub triangles: usize,
 }
 
-/// A closed surface inside of the material that the file does not give as a hollow
+/// A closed surface inside of the material that the file does not give as a hollow. Its volume counts
+/// as doubt
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct InnerSurface {
@@ -153,7 +154,8 @@ pub struct RepairReport {
     pub holes: Vec<FilledHole>,
     /// The pieces that were left out
     pub dropped: Vec<DroppedPiece>,
-    /// Bodies that ran into each other and became one
+    /// Bodies that ran into each other and became one. Those that lie whole in another one are in
+    /// `inner`
     pub joined: usize,
     /// Surfaces inside of the material that are filled, or that may be a hollow
     pub inner: Vec<InnerSurface>,
@@ -284,7 +286,9 @@ impl fmt::Display for RepairReport {
                 facing,
             } = s;
             let told = match facing {
-                InnerFacing::Outward => "is a body within the part, so it is filled",
+                InnerFacing::Outward => {
+                    "faces outward, so it is filled as a body, and it can be a hollow written inside out"
+                },
                 InnerFacing::Unclear => {
                     "has triangles that face both ways, so it can be a hollow or a body"
                 }

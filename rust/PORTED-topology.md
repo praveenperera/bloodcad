@@ -218,9 +218,10 @@ number of the report agree bit for bit.
   the wall, filled it, and turned the other one inside out in silence. Here what is left has to face alike without a bent wall
 - **An inner wall that hung on a dropped flap leaves its volume open too.** It can be the other half of a cavity
 - The volume that a dropped flap may have held counts no edge where the flap touches itself
-- **A surface inside the material whose triangles do not agree is unclear.** It is a hollow or a body, and Blood goes by the larger half of
-  its triangles without a word. Here its volume counts as doubt when less than three quarters of its area agree, and a body inside
-  another one, which is filled, is listed
+- **A surface inside the material is told unless it is a clear hollow.** Blood goes by the larger half of its triangles, and
+  fills one that faces outward with the words that a body ran into another one. That can be a hollow which a program wrote inside
+  out. Here such a surface, and one of which less than three quarters of the area agree, is listed with its place, and its volume
+  counts as doubt. It is no more a body that ran into another one
 - **A speck that faces inward is listed with the volume it took away**, not with one below zero
 
 | Damage | Blood refuses | Rust refuses | Results that differ |

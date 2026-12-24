@@ -71,14 +71,16 @@ pub struct DroppedPiece {
 /// Which way a closed surface inside of the material faces
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InnerFacing {
-    /// Outward, so it is a body within another one, and the material goes on through it
+    /// Outward, so the material goes on through it. It is a body within another one, or a hollow that
+    /// a program wrote inside out
     Outward,
     /// Its triangles do not agree, so it can be a body or a hollow. The result has what the larger
-    /// part of its area says, and its volume counts as doubt
+    /// part of its area says
     Unclear,
 }
 
-/// A closed surface inside of the material that the file does not give as a hollow
+/// A closed surface inside of the material that the file does not give as a hollow. Its volume counts
+/// as doubt
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct InnerSurface {
     /// The middle of the box around it
@@ -120,7 +122,8 @@ pub struct RepairReport {
     pub holes: Vec<FilledHole>,
     /// The surfaces that were left out
     pub dropped: Vec<DroppedPiece>,
-    /// Bodies that ran into each other and were joined into one
+    /// Bodies that ran into each other and were joined into one, without those that lie whole inside of
+    /// another one, which are in `inner`
     pub joined: usize,
     /// Surfaces inside of the material that are filled, or of which nothing tells whether they are
     /// hollow
@@ -132,7 +135,7 @@ pub struct RepairReport {
     pub volume_before: f64,
     /// The volume of the solid, in mm³
     pub volume_after: f64,
-    /// The doubt of all holes together and the volume of all flaps and unclear inner surfaces, in
+    /// The doubt of all holes together and the volume of all flaps and inner surfaces, in
     /// mm³
     pub volume_doubt: f64,
     /// The area of the triangles as given, in mm²
@@ -176,13 +179,9 @@ impl RepairReport {
     pub(super) fn doubtful_place(&self) -> Option<V3> {
         let holes = self.holes.iter().map(|h| (h.volume_doubt, h.center));
         let flaps = self.dropped.iter().map(|d| (d.volume.abs(), d.center));
-        let unclear = self
-            .inner
-            .iter()
-            .filter(|s| s.facing == InnerFacing::Unclear)
-            .map(|s| (s.volume, s.center));
+        let inner = self.inner.iter().map(|s| (s.volume, s.center));
         let most = |a: (f64, V3), b: (f64, V3)| if b.0 > a.0 { b } else { a };
-        let (doubt, place) = holes.chain(flaps).chain(unclear).fold((0.0, ORIGIN), most);
+        let (doubt, place) = holes.chain(flaps).chain(inner).fold((0.0, ORIGIN), most);
         (doubt > 0.0).then_some(place)
     }
 }

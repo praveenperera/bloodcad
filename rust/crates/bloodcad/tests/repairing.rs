@@ -300,18 +300,19 @@ fn a_repair_tells_which_surfaces_inside_the_part_are_filled_or_unclear() {
     };
     let clear = mended(2, Repair::standard()).unwrap();
     assert!((clear.solid.volume().in_mm3() - 7000.0).abs() < 1e-6);
-    let filled = mended(12, Repair::standard()).unwrap().report;
+    let filled = mended(12, Repair::standard().allow_doubt(0.2));
     assert_eq!(
-        filled.to_string(),
-        "1 body ran into another one and joined it\n\
-         a surface around 1000mm3 near (0mm, 0mm, 10mm) is a body within the part, so it is filled"
+        filled.unwrap().report.to_string(),
+        "a surface around 1000mm3 near (0mm, 0mm, 10mm) faces outward, so it is filled as a body, and it \
+         can be a hollow written inside out"
     );
-    let fault = mended(6, Repair::standard()).unwrap_err();
-    assert_eq!(fault.code, FaultCode::Undecided);
-    assert_eq!(
-        fault.place,
-        Some(FaultPlace::Space(Point3::new(mm(0.0), mm(0.0), mm(10.0))))
-    );
+    for turned in [6, 12] {
+        let fault = mended(turned, Repair::standard()).unwrap_err();
+        assert_eq!(fault.code, FaultCode::Undecided);
+        assert!(fault.to_string().contains("allow_doubt"), "{fault}");
+        let middle = Point3::new(mm(0.0), mm(0.0), mm(10.0));
+        assert_eq!(fault.place, Some(FaultPlace::Space(middle)));
+    }
     let guess = mended(5, Repair::standard().allow_doubt(1.0))
         .unwrap()
         .report;
