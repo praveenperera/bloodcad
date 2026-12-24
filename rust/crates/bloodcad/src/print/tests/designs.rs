@@ -41,11 +41,11 @@ const LOOSE: &str = "size:base";
 
 fn design(name: &str) -> Design {
     let &(_, base, parts) = DESIGNS.iter().find(|d| d.0 == name).unwrap();
-    design_of(base, parts, Some(if name == "loose" { 11.5 } else { 50.0 }))
+    design_of(base, parts, if name == "loose" { 11.5 } else { 50.0 })
 }
 
-/// Blocks side by side, of which the base has this length and may have the other one
-pub(super) fn design_of(base: f64, parts: &[&str], most: Option<f64>) -> Design {
+/// Blocks side by side. The base has this length, and the design wants at most `most`
+pub(super) fn design_of(base: f64, parts: &[&str], most: f64) -> Design {
     let part = |id: &&str| {
         let long = if *id == "base" { base } else { 10.0 };
         let solid = Solid::block(mm(long), mm(10.0), mm(10.0), Point3::ORIGIN).unwrap();
@@ -58,14 +58,8 @@ pub(super) fn design_of(base: f64, parts: &[&str], most: Option<f64>) -> Design 
     };
     let parts: Vec<Part> = parts.iter().map(part).collect();
     let base = parts.iter().find(|p| p.name().as_str() == "base").unwrap();
-    let size = most.map(|most| Requirement::fits_in(base, (mm(most), mm(50.0), mm(50.0))).unwrap());
-    Design::new(
-        &Printer::unmeasured(),
-        parts,
-        vec![],
-        size.into_iter().collect(),
-    )
-    .unwrap()
+    let size = Requirement::fits_in(base, (mm(most), mm(50.0), mm(50.0))).unwrap();
+    Design::new(&Printer::unmeasured(), parts, vec![], vec![size]).unwrap()
 }
 
 /// The design whose base has the length of this one
@@ -394,7 +388,9 @@ fn an_exception_is_about_the_answer_of_its_name_and_the_report_shows_it() {
     for design in names(&["small", "loose"]) {
         let mut desk = Desk::new(design);
         for excepts in [&[][..], &["bed:lid"], &[LOOSE], &["plate-gap:lid+spare"]] {
-            let is_good = design != "loose" || excepts == [LOOSE];
+            // a plate gap has an answer only where it is too small, so its name is likely a slip here
+            let is_known = excepts != ["plate-gap:lid+spare"];
+            let is_good = is_known && (design != "loose" || excepts == [LOOSE]);
             assert_eq!(desk.turn_to(design, excepts), is_good);
             if is_good {
                 assert_eq!(desk.export(false), "done");

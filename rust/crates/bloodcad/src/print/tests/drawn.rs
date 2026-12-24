@@ -54,7 +54,7 @@ pub(super) fn files_of(verified: &Verified) -> Arc<Vec<File>> {
 #[test]
 fn an_export_with_known_pictures_writes_the_files_of_an_export() {
     let blocks = |parts: &[&str]| {
-        let design = super::designs::design_of(10.0, parts, None);
+        let design = super::designs::design_of(10.0, parts, 50.0);
         design.verify(&crate::verify::Exceptions::none()).unwrap()
     };
     let [first, next] = [&["base", "lid"][..], &["base", "lid", "spare"]].map(blocks);

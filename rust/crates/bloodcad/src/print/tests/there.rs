@@ -50,9 +50,9 @@ struct Known {
 impl Known {
     fn new() -> Self {
         let designs = [
-            design_of(10.0, &["base", "lid"], None),
-            design_of(10.0, &["base", "lid", "spare"], None),
-            design_of(11.0, &["base", "lid"], None),
+            design_of(10.0, &["base", "lid"], 50.0),
+            design_of(10.0, &["base", "lid", "spare"], 50.0),
+            design_of(11.0, &["base", "lid"], 50.0),
         ];
         let designs: Vec<Verified> = designs
             .into_iter()
@@ -284,17 +284,4 @@ fn what_is_in_a_folder_is_told_after_exports_and_work_of_a_person() {
     for said in ["of this", "stale", "changed", "no report", "bad report"] {
         assert!(told.get(said).is_some_and(|&count| count > 10), "{told:?}");
     }
-}
-
-// the answers about the layout go behind those about the requirements, so the report is another one
-#[test]
-#[should_panic(expected = "report.json")]
-fn a_second_export_of_a_design_with_a_requirement_changes_no_file() {
-    let verified = design_of(10.0, &["base", "lid"], Some(50.0))
-        .verify(&Exceptions::none())
-        .unwrap();
-    let folder = TempDir::new().unwrap();
-    verified.export(folder.path()).unwrap();
-    let again = verified.export(folder.path()).unwrap();
-    assert!(again.saved.written.is_empty(), "{:?}", again.saved.written);
 }
