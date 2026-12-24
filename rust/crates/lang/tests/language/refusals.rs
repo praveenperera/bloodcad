@@ -716,6 +716,36 @@ fn the_end_of_a_range_is_the_same_size_in_every_unit() {
     assert_eq!(of("3in", "76.20000000000002mm"), ["size_out_of_range"]);
 }
 
+/// These sizes are whole grams, and a mass is stored in tonnes and printed in kilograms
+#[test]
+fn a_mass_at_the_end_of_its_range_is_inside() {
+    let outside = |range: &str, given: &str| {
+        let lines = format!("/// It\ninput it: Mass = {range}");
+        let source = Source::new("example.bcad", around(&lines));
+        let outcome = run_with(&source, &[&format!("it={given}")]);
+        let expected = errors(&outcome).into_iter();
+        expected
+            .map(|error| error.expected.clone().unwrap_or_default())
+            .collect::<Vec<_>>()
+    };
+    let above = "21519g in 21518g..=21521g";
+    let below = "-21519g in -21521g..=-21518g";
+    for given in ["21518g", "21.518kg", "21521g", "21.521kg"] {
+        assert_eq!(outside(above, given), [""; 0], "{given}");
+        assert_eq!(outside(below, &format!("-{given}")), [""; 0], "-{given}");
+    }
+    // the ends are shown as they were written
+    for given in ["21517.99999999999g", "21521.00000000001g"] {
+        assert_eq!(outside(above, given), ["21.518kg to 21.521kg"], "{given}");
+        let given = format!("-{given}");
+        assert_eq!(
+            outside(below, &given),
+            ["-21.521kg to -21.518kg"],
+            "{given}"
+        );
+    }
+}
+
 #[test]
 fn a_size_of_minus_zero_is_the_size_zero() {
     let source = Source::new(
