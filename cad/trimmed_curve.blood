@@ -40,15 +40,42 @@ const MOST_EDGE_DEGREE: u64 = 25
 /// Takes every knot as often as it counts, so there are `degree` + 1 more of them than controls. Without `weights` all count alike
 ///
 /// Fails with `Mismatch` when the numbers do not fit together, and with `Degenerate` when knots go back or weights are not
-/// above zero
+/// above zero, or when they differ too much: one weight by more than a million times from another, or the length of a piece by
+/// more than a billion times from the whole
 pub fn EdgeSpline.new(degree: u64, move controls: Vec<V3>, move knots: Vec<f64>, move weights: Vec<f64> = []) -> EdgeSpline fails { ShapeError } {
     if degree < 1 || degree > MOST_EDGE_DEGREE || controls.len() <= degree || knots.len() != controls.len() + degree + 1 { fail .Mismatch }
     if !weights.is_empty() && weights.len() != controls.len() { fail .Mismatch }
     for p in controls { if !p.in_reach() { fail .OutOfReach } }
-    for w in weights { if !(w > 0.0 && std.f64.is_finite(w)) { fail .Degenerate } }
-    for i in 0..knots.len() { if !std.f64.is_finite(knots[i]) || (i > 0 && knots[i] < knots[i - 1]) { fail .Degenerate } }
-    if !(knots[degree] < knots[controls.len()]) { fail .Degenerate }
-    EdgeSpline { degree, controls, weights, knots }
+    EdgeSpline { degree, weights: even_weights(weights)?, knots: even_knots(knots, degree, controls.len())?, controls }
+}
+
+/// Weights differ by at most this many times. Those of real parts differ by 2, and beyond this one all of a bend hides in a
+/// step too short to look at
+const MOST_WEIGHT: f64 = 1e6
+/// The length of a spline is at most this many times that of a piece. More is a damaged number
+const MOST_KNOT_PARTS: f64 = 1e9
+
+/// The same weights with 1 as the largest, as only their ratios matter
+fn even_weights(weights: [f64]) -> Vec<f64> fails { ShapeError } {
+    let most: f64 = 0.0
+    for w in weights {
+        if !(w > 0.0 && std.f64.is_finite(w)) { fail .Degenerate }
+        most = most.max(w)
+    }
+    if weights.any({ w => w / most < 1.0 / MOST_WEIGHT }) { fail .Degenerate }
+    [w / most for w in weights]
+}
+
+/// The same knots with the spline from 0 to 1, as only the ratios of its pieces matter
+fn even_knots(knots: [f64], degree: u64, count: u64) -> Vec<f64> fails { ShapeError } {
+    let (low, long) = (knots[degree], knots[count] - knots[degree])
+    if !(long > 0.0 && std.f64.is_finite(long)) { fail .Degenerate }
+    let out: Vec<f64> = [(k - low) / long for k in knots]
+    for i in 0..out.len() {
+        if !std.f64.is_finite(out[i]) || (i > 0 && knots[i] < knots[i - 1]) { fail .Degenerate }
+        if i > 0 && knots[i] > knots[i - 1] && out[i] - out[i - 1] < 1.0 / MOST_KNOT_PARTS { fail .Degenerate }
+    }
+    out
 }
 
 /// The point where the knot count is `t`
@@ -99,15 +126,26 @@ fn EdgeSpline.nearest(p: EdgeSpline, stops: [f64], at: V3) -> (f64, f64) {
     let far = [p.at(t).distance_to(at) for t in tries]
     let best: u64 = 0
     for i in 0..far.len() { if far[i] < far[best] { best = i } }
-    let low = tries[if best == 0 { 0 } else { best - 1 }]
-    let high = tries[std.num.min(best + 1, tries.len() - 1)]
+    let last = tries.len() - 1
+    let found = p.nearest_from(tries[if best == 0 { 0 } else { best - 1 }], tries[best], tries[std.num.min(best + 1, last)], at)
+    // the nearest place on a closed curve can lie on the other side of where it starts
+    if (best == 0 || best == last) && p.at(tries[0]).distance_to(p.at(tries[last])) <= 1e-4 {
+        let other = if best == 0 { p.nearest_from(tries[last - 1], tries[last], tries[last], at) } else { p.nearest_from(tries[0], tries[0], tries[1], at) }
+        if other.1 < found.1 { return other }
+    }
+    found
+}
+
+/// The nearest place between two others that `middle` is closer than, or `middle` itself
+fn EdgeSpline.nearest_from(p: EdgeSpline, from: f64, middle: f64, to: f64, at: V3) -> (f64, f64) {
+    let (low, high) = (from, to)
     for _ in 0..80 {
         let (a, b) = (low + (high - low) * 0.382, low + (high - low) * 0.618)
         if p.at(a).distance_to(at) < p.at(b).distance_to(at) { high = b } else { low = a }
     }
     let t = (low + high) / 2.0
-    let d = p.at(t).distance_to(at)
-    if d < far[best] { (t, d) } else { (tries[best], far[best]) }
+    let (d, own) = (p.at(t).distance_to(at), p.at(middle).distance_to(at))
+    if d < own { (t, d) } else { (middle, own) }
 }
 
 /// Whether an edge between two corners at one place goes nowhere, and not all the way around
@@ -178,6 +216,17 @@ fn TrimmedEdge.between(e: TrimmedEdge, corners: [V3], t: Tolerance) -> Vec<V3> f
     if out.len() > MOST_POINTS { fail .Shape(.TooFine) }
     if e.reversed { out.reverse() }
     out
+}
+
+/// A place on the curve close to one that is nearly on it
+fn TrimmedEdge.beside(e: TrimmedEdge, p: V3) -> V3 {
+    match e.curve {
+        .Line => p
+        .Ellipse { center, x, y } => e.at(std.f64.atan2(p.minus(center).dot(y) / y.dot(y), p.minus(center).dot(x) / x.dot(x)))
+        .Hyperbola { center, y, .. } => e.at(area_sine(p.minus(center).dot(y) / y.dot(y)))
+        .Parabola { tip, y, .. } => e.at(p.minus(tip).dot(y) / y.dot(y))
+        .Spline(s) => s.at(s.nearest(s.stops(), p).0)
+    }
 }
 
 /// The number whose hyperbolic sine is `x`

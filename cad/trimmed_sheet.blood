@@ -1,0 +1,278 @@
+namespace cad
+
+/// A free surface with what it takes to roll it out flat and to find places on it
+///
+/// Its u becomes the `x` of the flat surface and its v the `y`, each stretched evenly. Where one of its sides is a single
+/// point, a pole, that is an end of v
+struct TrimmedSheet {
+    spline: SurfaceSpline
+    /// 1 if u cross v points to the outside, and otherwise -1
+    turn: f64
+    low: V2
+    high: V2
+    /// How long one of u and one of v are on the flat surface
+    scale: V2
+    /// Whether the surface meets itself at the two ends of u and of v
+    closed: [bool; 2]
+    /// The point at the low and the high end of v if there is only one
+    poles: [Option<V3>; 2]
+    /// Places all over the surface, a row of v for each u
+    us: Vec<f64>
+    vs: Vec<f64>
+    grid: Vec<V3>
+    /// Numbers of u and of v so close that no bump hides between them
+    every: (Vec<f64>, Vec<f64>)
+}
+
+/// Sides of a surface that are this close, in mm, are one line or one point
+const SHEET_SAME: f64 = 1e-5
+/// An edge misses its surface by less than this, in mm, or another part of the surface is meant
+const SHEET_MISS: f64 = 1e-4
+
+/// Facets beside a crease get no shorter than this many times the tolerance
+const SHEET_CREASE: f64 = 8.0
+
+fn TrimmedSheet.of(spline: SurfaceSpline, outward: bool, t: Tolerance) -> TrimmedSheet {
+    let s = TrimmedSheet.seen(spline.clone(), if outward { 1.0 } else { -1.0 }, t)
+    if s.poles[0] is .Some(_) || s.poles[1] is .Some(_) { return s }
+    let other = TrimmedSheet.seen(spline.swapped(), if outward { -1.0 } else { 1.0 }, t)
+    if other.poles[0] is .Some(_) || other.poles[1] is .Some(_) { other } else { s }
+}
+
+fn TrimmedSheet.seen(move spline: SurfaceSpline, turn: f64, t: Tolerance) -> TrimmedSheet {
+    let (us, vs) = spline.stops()
+    let spots = spline.spots(us, vs)
+    let grid: Vec<V3> = [s.at for s in spots]
+    let (n, m) = (us.len(), vs.len())
+    let (low, high) = (v2(spline.u.low(), spline.v.low()), v2(spline.u.high(), spline.v.high()))
+    let every = (spline.u.parted(spline.u.degree + 1), spline.v.parted(spline.v.degree + 1))
+    let closed: [bool; 2] = [true, true]
+    let poles: [Option<V3>; 2] = [.Some(grid[0]), .Some(grid[m - 1])]
+    for v in every.1 { if spline.at(low.x, v).at.distance_to(spline.at(high.x, v).at) > SHEET_SAME { closed[0] = false } }
+    for u in every.0 {
+        let (a, b) = (spline.at(u, low.y).at, spline.at(u, high.y).at)
+        if a.distance_to(b) > SHEET_SAME { closed[1] = false }
+        if a.distance_to(grid[0]) > SHEET_SAME { poles[0] = .None }
+        if b.distance_to(grid[m - 1]) > SHEET_SAME { poles[1] = .None }
+    }
+    // a facet as wide and as tall as the tolerance lets it be becomes about square
+    let (along, across): ((f64, f64), (f64, f64)) = ((0.0, 1.0), (0.0, 1.0))
+    for j in 0..m {
+        let row: Vec<SheetSpot> = [spots[i * m + j] for i in 0..n]
+        along = longer(along, straight_parts(row, t))
+    }
+    for i in 0..n {
+        let row: Vec<SheetSpot> = [spots[i * m + j] for j in 0..m]
+        across = longer(across, straight_parts(row, t))
+    }
+    let side = (along.0 / along.1).min(across.0 / across.1)
+    let scale = v2(side * along.1 / (high.x - low.x), side * across.1 / (high.y - low.y))
+    TrimmedSheet { spline, turn, low, high, scale, closed, poles, us, vs, grid, every }
+}
+
+fn longer(a: (f64, f64), b: (f64, f64)) -> (f64, f64) { (a.0.max(b.0), a.1.max(b.1)) }
+
+/// The length of a row of places, and how many facets it takes to follow how the surface turns along it, at least 1
+///
+/// A twisted surface turns along lines that are straight, and wants more facets there too
+fn straight_parts(row: [SheetSpot], t: Tolerance) -> (f64, f64) {
+    let (long, count): (f64, f64) = (0.0, 0.0)
+    for i in 1..row.len() {
+        let step = row[i].at.distance_to(row[i - 1].at)
+        long += step
+        let (a, b) = (row[i - 1].by_u.cross(row[i - 1].by_v), row[i].by_u.cross(row[i].by_v))
+        // a direction that is none makes no angle
+        let angle = std.f64.atan2(a.cross(b).len(), a.dot(b))
+        count += (angle * step / (8.0 * t.chord)).sqrt().max(angle / t.step)
+    }
+    (long, count.max(1.0))
+}
+
+fn TrimmedSheet.flat(s: TrimmedSheet, uv: V2) -> V2 { v2(s.turn * s.scale.x * (uv.x - s.low.x), s.scale.y * (uv.y - s.low.y)) }
+fn TrimmedSheet.unflat(s: TrimmedSheet, at: V2) -> V2 { v2(s.low.x + s.turn * at.x / s.scale.x, s.low.y + at.y / s.scale.y) }
+
+/// The place inside of a flat triangle where the surface is farthest from the facet between `corners`, if that is more than
+/// `most`. It only looks where the surface can have a bump of its own
+fn TrimmedSheet.hidden(s: TrimmedSheet, flat: [V2; 3], corners: [V3; 3], most: f64) -> Option<V2> {
+    let (a, b, c) = (flat[0], flat[1], flat[2])
+    let size = b.minus(a).cross(c.minus(a))
+    if !(size > 0.0) { return .None }
+    let (p, q, r) = (s.unflat(a), s.unflat(b), s.unflat(c))
+    let us = numbers_between(s.every.0, p.x.min(q.x).min(r.x), p.x.max(q.x).max(r.x), s.closed[0])
+    let best: (f64, Option<V2>) = (most, .None)
+    for u in us {
+        // only the part of the row that is inside
+        let (low, high) = (std.f64.INFINITY, -std.f64.INFINITY)
+        for (from, to) in [(p, q), (q, r), (r, p)] {
+            if (from.x - u) * (to.x - u) > 0.0 { continue }
+            let ends: [f64; 2] = if from.x == to.x { [from.y, to.y] } else { [from.y + (to.y - from.y) * (u - from.x) / (to.x - from.x); 2] }
+            for v in ends {
+                low = low.min(v)
+                high = high.max(v)
+            }
+        }
+        for v in numbers_between(s.every.1, low, high, s.closed[1]) {
+            let at = s.flat(v2(u, v))
+            let (x, y) = (at.minus(a).cross(c.minus(a)) / size, b.minus(a).cross(at.minus(a)) / size)
+            if x < 0.0 || y < 0.0 || x + y > 1.0 { continue }
+            let there = s.at(v2(u, v)).at
+            let far = there.distance_to(corners[0].times(1.0 - x - y).plus(corners[1].times(x)).plus(corners[2].times(y)))
+            // the same place on the facet can be to the side of the nearest one
+            if far <= best.0 { continue }
+            far = there.distance_to(closest_on_triangle(there, corners[0], corners[1], corners[2]))
+            if far > best.0 { best = (far, .Some(at)) }
+        }
+    }
+    best.1
+}
+
+/// Those of the rising numbers that lie from `low` to `high`. A closed row starts anew behind its last one
+fn numbers_between(row: [f64], low: f64, high: f64, closed: bool) -> Vec<f64> {
+    let (first, last) = (row[0], row[row.len() - 1])
+    let out: Vec<f64> = []
+    let turn = if closed { std.f64.floor((low - first) / (last - first)) } else { 0.0 }
+    loop {
+        let by = turn * (last - first)
+        let (from, to) = (0u64, row.len())
+        while from < to {
+            let middle = (from + to) / 2
+            if row[middle] + by < low { from = middle + 1 } else { to = middle }
+        }
+        while from < row.len() && row[from] + by <= high {
+            out.push(row[from] + by)
+            from += 1
+        }
+        turn += 1.0
+        if !closed || first + turn * (last - first) > high { return out }
+    }
+}
+
+/// Places beyond an end go on at the other one if the surface is closed there, and otherwise stop at the end
+fn TrimmedSheet.kept(s: TrimmedSheet, uv: V2) -> V2 {
+    v2(kept_within(uv.x, s.low.x, s.high.x, s.closed[0]), kept_within(uv.y, s.low.y, s.high.y, s.closed[1]))
+}
+
+fn kept_within(x: f64, low: f64, high: f64, closed: bool) -> f64 {
+    if x >= low && x <= high { x } else if closed { x - (high - low) * std.f64.floor((x - low) / (high - low)) } else { x.max(low).min(high) }
+}
+
+fn TrimmedSheet.at(s: TrimmedSheet, uv: V2) -> SheetSpot {
+    let p = s.kept(uv)
+    s.spline.at(p.x, p.y)
+}
+
+/// The direction that the outside is in, or `None` where the surface has no direction
+fn TrimmedSheet.normal(s: TrimmedSheet, uv: V2) -> Option<V3> { s.faced(uv).1 }
+
+/// A place on the surface and the direction that the outside is in there
+fn TrimmedSheet.faced(s: TrimmedSheet, uv: V2) -> (V3, Option<V3>) {
+    let at = s.kept(uv)
+    let spot = s.spline.at(at.x, at.y)
+    if s.spline.direction(spot) is .Some(n) { return (spot.at, .Some(n.times(s.turn))) }
+    // at a pole u leads nowhere, so a place a little beside it tells the direction
+    let middle = s.low.plus(s.high).times(0.5)
+    for by in [1e-6f64, 1e-3] {
+        let near = s.spline.at(at.x + (if s.poles[0] is .None && s.poles[1] is .None { (middle.x - at.x) * by } else { 0.0 }), at.y + (middle.y - at.y) * by)
+        if s.spline.direction(near) is .Some(n) { return (spot.at, .Some(n.times(s.turn))) }
+    }
+    (spot.at, .None)
+}
+
+/// Whether all places with this v are one point
+fn TrimmedSheet.is_pole(s: TrimmedSheet, v: f64) -> bool { (v <= s.low.y && s.poles[0] is .Some(_)) || (v >= s.high.y && s.poles[1] is .Some(_)) }
+
+/// The place on the surface nearest to a point. `near` is a guess, such as the place of the point before it
+fn TrimmedSheet.nearest(s: TrimmedSheet, p: V3, near: Option<V2>) -> V2 {
+    let best: (V2, f64) = (s.low, std.f64.INFINITY)
+    if near is .Some(uv) {
+        best = s.settled(p, uv)
+        if best.1 <= SHEET_MISS { return best.0 }
+    }
+    let (n, m) = (s.us.len(), s.vs.len())
+    let far = [q.distance_to(p) for q in s.grid]
+    let starts: Vec<(f64, u64)> = []
+    for i in 0..n {
+        for j in 0..m {
+            let own = far[i * m + j]
+            // a pole is one place for every u, so it neither tells where to start nor hides the row beside it
+            if s.is_pole(s.vs[j]) && i > 0 { continue }
+            let is_least = (i == 0 || own <= far[(i - 1) * m + j]) && (i + 1 == n || own <= far[(i + 1) * m + j]) && (j == 0 || s.is_pole(s.vs[j - 1]) || own <= far[i * m + j - 1]) && (j + 1 == m || s.is_pole(s.vs[j + 1]) || own <= far[i * m + j + 1])
+            if is_least { starts.push((own, i * m + j)) }
+        }
+    }
+    starts.sort_by { a, b => if a.0 < b.0 { Ordering.Less } else if a.0 > b.0 { Ordering.Greater } else { a.1.cmp(b.1) } }
+    for k in 0..std.num.min(starts.len(), 6) {
+        let at = starts[k].1
+        let found = s.settled(p, v2(s.us[at / m], s.vs[at % m]))
+        if found.1 < best.1 { best = found }
+    }
+    best.0
+}
+
+/// The nearest place that small steps from `from` lead to, and how far it is from the point
+///
+/// One that lies on a side as far as anybody can tell is put there exactly, so a straight side stays straight
+fn TrimmedSheet.settled(s: TrimmedSheet, p: V3, from: V2) -> (V2, f64) {
+    let (uv, far) = s.stepped(p, from)
+    let spot = s.at(uv)
+    let (wide, tall) = (LEVEL / spot.by_u.len().max(1e-9), LEVEL / spot.by_v.len().max(1e-9))
+    let x = if uv.x - s.low.x <= wide { s.low.x } else if s.high.x - uv.x <= wide { s.high.x } else { uv.x }
+    let y = if uv.y - s.low.y <= tall { s.low.y } else if s.high.y - uv.y <= tall { s.high.y } else { uv.y }
+    (v2(x, y), far)
+}
+
+fn TrimmedSheet.stepped(s: TrimmedSheet, p: V3, from: V2) -> (V2, f64) {
+    let uv = s.kept(from)
+    let spot = s.at(uv)
+    let far = spot.at.distance_to(p)
+    let damp: f64 = 0.0
+    for _ in 0..60 {
+        let away = p.minus(spot.at)
+        let (a, b, c) = (spot.by_u.dot(spot.by_u), spot.by_u.dot(spot.by_v), spot.by_v.dot(spot.by_v))
+        let (g, h) = (spot.by_u.dot(away), spot.by_v.dot(away))
+        // an end that the step would lead over holds its direction, and at a pole u leads nowhere
+        let holds_u = s.is_pole(uv.y) || spot.by_u.len() * (s.high.x - s.low.x) <= 1e-9 || !s.closed[0] && ((uv.x <= s.low.x && g <= 0.0) || (uv.x >= s.high.x && g >= 0.0))
+        let holds_v = !s.closed[1] && ((uv.y <= s.low.y && h <= 0.0) || (uv.y >= s.high.y && h >= 0.0))
+        let (a1, c1) = (a * (1.0 + damp) + 1e-300, c * (1.0 + damp) + 1e-300)
+        let size = a1 * c1 - b * b
+        let by = if holds_u && holds_v { return (uv, far) }
+            else if holds_u { v2(0.0, h / c1) }
+            else if holds_v { v2(g / a1, 0.0) }
+            else if size > 1e-14 * a1 * c1 { v2((g * c1 - h * b) / size, (h * a1 - g * b) / size) }
+            else { v2(g / (2.0 * a1), h / (2.0 * c1)) }
+        let next = s.kept(uv.plus(by))
+        let there = s.at(next)
+        let left = there.at.distance_to(p)
+        if left <= far + 1e-13 {
+            let step = there.at.distance_to(spot.at)
+            uv = next
+            spot = there
+            far = left
+            damp = if damp < 1e-6 { 0.0 } else { damp * 0.1 }
+            if step <= 1e-11 { break }
+        } else {
+            damp = (damp * 10.0).max(1e-3)
+            if damp > 1e12 { break }
+        }
+    }
+    (uv, far)
+}
+
+fn TrimmedSheet.on_cut(s: TrimmedSheet, k: u64, line: f64, along: f64) -> V3 { s.at(s.unflat(picked(k, line, along))).at }
+
+/// New points on a cut along the surface between two places of the flat one, where it bends. At least one
+fn TrimmedSheet.seam(s: TrimmedSheet, k: u64, line: f64, from: f64, to: f64, mut w: TrimmedWork) -> Vec<u64> {
+    let out: Vec<u64> = []
+    // steps still to do, the next one last
+    let left: Vec<(f64, f64, u64)> = [((7 - i).to_f64() / 8.0, (8 - i).to_f64() / 8.0, 0u64) for i in 0u64..8]
+    while left.try_pop() is .Some((a, b, depth)) {
+        let middle = (a + b) / 2.0
+        let (p, m, q) = (s.on_cut(k, line, from + (to - from) * a), s.on_cut(k, line, from + (to - from) * middle), s.on_cut(k, line, from + (to - from) * b))
+        let bent = m.distance_to(closest_on_segment(m, p, q)) > w.tolerance.chord || m.minus(p).dot(q.minus(m)) < std.f64.cos(w.tolerance.step / 2.0) * m.distance_to(p) * q.distance_to(m)
+        if bent && depth < 16 && p.distance_to(q) > SPECK {
+            left.push((middle, b, depth + 1))
+            left.push((a, middle, depth + 1))
+        } else if b < 1.0 { out.push(w.point(q)) }
+    }
+    out
+}

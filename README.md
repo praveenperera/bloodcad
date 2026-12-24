@@ -110,7 +110,7 @@ they are:
 build/step motor.step
 ```
 
-Bodies with spline faces cannot be read yet, and are named. See [docs/step.md](docs/step.md).
+Bodies with faces of a rarer kind, such as one that is turned or pulled from a curve, cannot be read yet, and are named. See [docs/step.md](docs/step.md).
 
 Writing a STEP file for a CAD program:
 
@@ -241,8 +241,8 @@ To read 3MF, SVG, PNG or STEP files or write STEP files, add `bloodcad/files` th
   inserts, nuts and bearings
 - STL export (checked the way a slicer reads it before writing) and OBJ export
 - STEP export with names, colors and places. Faces are flat, so curves are facets
-- Reading the STEP files of makers with their exact holes and shafts, except for spline faces, and
-  a list of the sizes in them
+- Reading the STEP files of makers with their exact holes and shafts, and a list of the
+  sizes in them. Not yet with rarer faces, such as those turned or pulled from a curve
 - Reading STL, OBJ, 3MF and GLB files as solids, with units, names, colors, filaments
   and places
 - Reading outlines from DXF and SVG files to extrude or cut, keeping curves as curves.

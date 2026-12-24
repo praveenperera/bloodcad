@@ -1,0 +1,123 @@
+namespace files
+
+/// The controls of a circle around z, eight and the first one again, as points of the file with their weights
+fn StepSample.round_points(mut s: StepSample, radius: f64, z: f64) -> str {
+    let out: Vec<str> = []
+    for (x, y) in [(1.0f64, 0.0f64), (1.0, 1.0), (0.0, 1.0), (-1.0, 1.0), (-1.0, 0.0), (-1.0, -1.0), (0.0, -1.0), (1.0, -1.0), (1.0, 0.0)] { out.push("#${s.point(x * radius, y * radius, z)}") }
+    std.text.join(out, ",")
+}
+
+const HALF: f64 = 0.7071067811865476
+const CLOSED: str = ".UNSPECIFIED.,.T.,.F.,.F."
+
+/// A wall around z that is `radii` wide at even steps up to `height`, as circles pulled along a curve. `knots` is the word and
+/// the numbers that tell its knots
+fn StepSample.wall(mut s: StepSample, radii: [f64], height: f64, knots: str) -> str {
+    let rings: Vec<str> = []
+    for i in 0..radii.len() { rings.push(s.round_points(radii[i], height * i.to_f64() / (radii.len() - 1).to_f64())) }
+    // the file goes along the first direction from list to list, so u runs up the wall here
+    let rows: Vec<str> = ["($r)" for r in rings]
+    let weights: Vec<str> = ["(1.,$HALF,1.,$HALF,1.,$HALF,1.,$HALF,1.)" for _ in rings]
+    "(BOUNDED_SURFACE()B_SPLINE_SURFACE(${radii.len() - 1},2,(${std.text.join(rows, ",")}),$CLOSED)${knots}GEOMETRIC_REPRESENTATION_ITEM()RATIONAL_B_SPLINE_SURFACE((${std.text.join(weights, ",")}))REPRESENTATION_ITEM('')SURFACE())"
+}
+
+const ROUND_KNOTS: str = "(3,2,2,2,3)"
+
+/// A bar whose side is this wall. It runs against u cross v, as u goes up and v around
+fn walled(radii: [f64], knots: str) -> StepSample {
+    let s = StepSample.new()
+    let wall = s.wall(radii, 4.0, knots)
+    let body = s.bar("wall", radii[0], 4.0, wall)
+    let c = s.context()
+    let _ = s.part("Wall", "#$body", c)
+    // only the wall faces the other way
+    let at = s.lines.len()
+    let seen: u64 = 0
+    for i in 0..at {
+        if !s.lines[i].contains("ADVANCED_FACE") { continue }
+        seen += 1
+        if seen == 3 { s.lines[i] = s.lines[i].replace(",.T.)", ",.F.)") }
+    }
+    s
+}
+
+fn surfaces_of(s: cad.Solid) -> Vec<Option<cad.Surface>> { [s.surface(cad.FaceNumber { index: i }) for i in 0..s.face_count()] }
+
+test "a wall that is a spline is a cylinder if it can be, and else a face of its own" {
+    let m = walled([3.0, 3.0], "B_SPLINE_SURFACE_WITH_KNOTS((2,2),$ROUND_KNOTS,(0.,1.),(0.,1.,2.,3.,4.),.UNSPECIFIED.)").read()?
+    let s = m.body("Wall")?.solid()?
+    assert is_close(s.volume(), 36.0 * std.f64.PI, 0.05) && s.face_count() == 3
+    assert surfaces_of(s).any({ x => match x { .Some(.Cylinder { radius, hollow, .. }) => is_close(radius, 3.0, 1e-9) && !hollow, _ => false } })
+    // the width along a barrel is 3 + 2 t (1 - t) from end to end
+    let volume = 4.0 * std.f64.PI * (9.0 + 2.0 + 4.0 / 30.0)
+    for knots in ["B_SPLINE_SURFACE_WITH_KNOTS((3,3),$ROUND_KNOTS,(0.,1.),(0.,1.,2.,3.,4.),.UNSPECIFIED.)", "BEZIER_SURFACE()"] {
+        let s = walled([3.0, 4.0, 3.0], knots).read()?.body("Wall")?.solid()?
+        assert is_close(s.volume(), volume, 0.05) && s.volume() < volume && s.face_count() == 3 && is_close(s.bounds().high.x, 3.5, 0.002)
+        assert surfaces_of(s).any({ x => x is .Some(.Free) })
+    }
+}
+
+test "flat faces and round edges may be written as any kind of spline" {
+    let s = StepSample.new()
+    let p = [s.point(-5.0, -5.0, 0.0), s.point(-5.0, 5.0, 0.0), s.point(5.0, -5.0, 0.0), s.point(5.0, 5.0, 0.0)]
+    let ring = s.round_points(3.0, 0.0)
+    let body = s.bar("bar", 3.0, 4.0)
+    let c = s.context()
+    let _ = s.part("Bar", "#$body", c)
+    let circle = s.lines.find_index({ l => l.contains("=CIRCLE") }) ?? 0
+    let floor = s.lines.find_index({ l => l.contains("=PLANE") }) ?? 0
+    // u goes toward +y and v toward +x, so the plane looks down like the one it stands for
+    let grid = "((#${p[0]},#${p[2]}),(#${p[1]},#${p[3]}))"
+    let weights = "(1.,$HALF,1.,$HALF,1.,$HALF,1.,$HALF,1.)"
+    let curves = ["(BEZIER_CURVE()B_SPLINE_CURVE(2,($ring),.UNSPECIFIED.,.T.,.F.)RATIONAL_B_SPLINE_CURVE($weights))",
+        "(B_SPLINE_CURVE(2,($ring),.UNSPECIFIED.,.T.,.F.)B_SPLINE_CURVE_WITH_KNOTS($ROUND_KNOTS,(0.,1.,2.,3.,4.),.UNSPECIFIED.)RATIONAL_B_SPLINE_CURVE($weights))"]
+    for surface in ["B_SPLINE_SURFACE_WITH_KNOTS('',1,1,$grid,.PLANE_SURF.,.F.,.F.,.F.,(2,2),(2,2),(0.,1.),(0.,1.),.UNSPECIFIED.)",
+        "BEZIER_SURFACE('',1,1,$grid,.PLANE_SURF.,.F.,.F.,.F.)", "UNIFORM_SURFACE('',1,1,$grid,.PLANE_SURF.,.F.,.F.,.F.)", "QUASI_UNIFORM_SURFACE('',1,1,$grid,.PLANE_SURF.,.F.,.F.,.F.)"] {
+        for curve in curves {
+            let own = StepSample { lines: s.lines.clone() }
+            own.lines[circle] = "#${circle + 1}=$curve;"
+            own.lines[floor] = "#${floor + 1}=$surface;"
+            let b = own.read()?.body("Bar")?.solid()?
+            assert is_close(b.volume(), 36.0 * std.f64.PI, 0.05) && b.face_count() == 3
+            assert surfaces_of(b).any({ x => match x { .Some(.Flat { outward, .. }) => outward.v.z < -0.999999, _ => false } })
+        }
+    }
+}
+
+test "a spline without a list of knots has those of its kind" {
+    assert StepSpline.Bezier.even_knots(2, 5) == [0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 2.0]
+    assert StepSpline.Uniform.even_knots(1, 3) == [0.0, 1.0, 2.0, 3.0, 4.0]
+    assert StepSpline.QuasiUniform.even_knots(2, 4) == [0.0, 0.0, 0.0, 1.0, 2.0, 2.0, 2.0]
+    // pieces of two steps do not fit into four controls
+    assert StepSpline.Bezier.even_knots(2, 4) == []
+}
+
+test "a damaged spline face is an error of its body" {
+    let whole = walled([3.0, 4.0, 3.0], "B_SPLINE_SURFACE_WITH_KNOTS((3,3),$ROUND_KNOTS,(0.,1.),(0.,1.,2.,3.,4.),.UNSPECIFIED.)").text()
+    for (old, new, wanted) in [("((3,3)", "((3,2)", "Mismatch"), ("((3,3)", "((3,3,3)", "BadSyntax"), ("((3,3)", "((3,0)", "BadNumber"), ("(0.,1.),", "(1.,0.),", "Degenerate"),
+        ("((1.,$HALF", "((-1.,$HALF", "Degenerate"), ("((1.,$HALF", "(($HALF", "Mismatch"), ("SURFACE(2,2,((", "SURFACE(2,2,(),((", "BadSyntax"), ("SURFACE(2,2,", "SURFACE(2,99,", "Mismatch"),
+        ("SURFACE(2,2,", "SURFACE(2,2.5,", "BadNumber"), ("((3,3)", "((3,3.5)", "BadNumber"), ("((1.,$HALF", "((9999999.,$HALF", "Degenerate"), ("(0.,1.),", "(-1.E308,1.E308),", "Degenerate"),
+        // as many weights as controls, but in lists of another length
+        ("1.),(1.,$HALF", "1.,1.),($HALF", "Mismatch")] {
+        std.test.assert_eq("the sample has $old", whole.contains(old), true)
+        let told = "${(try read_step(std.bytes.of_str(whole.replace(old, new)))?.body("Wall")?.solid()).err()}"
+        std.test.assert_eq("tells $wanted", told.contains(wanted), true)
+    }
+}
+
+test "a small file that asks for very much work is refused, and so is a face without a size" {
+    let s = walled([3.0, 3.0], "B_SPLINE_SURFACE_WITH_KNOTS((2,2),$ROUND_KNOTS,(0.,1.),(0.,1.,2.,3.,4.),.UNSPECIFIED.)")
+    let (p, q, r) = (s.point(0.0, 0.0, 0.0), s.point(1.0, 0.0, 0.0), s.point(0.0, 1.0, 0.0))
+    let shell = s.lines.find_index({ l => l.contains("=CLOSED_SHELL") }) ?? 0
+    let wall = s.lines.find_index({ l => l.contains("B_SPLINE_SURFACE") }) ?? 0
+    let face = s.lines.find_index({ l => l.contains("ADVANCED_FACE") && l.contains(",#${wall + 1},") }) ?? 0
+    // all controls at one point, and a zigzag of the highest degree that the shell names twice
+    for (one, two, times, wanted) in [(p, p, 1u64, "Degenerate"), (q, r, 2, "TooFine")] {
+        let (even, odd) = ("(${std.text.join([if j % 2 == 0 { "#$p" } else { "#$one" } for j in 0u64..26], ",")})", "(${std.text.join([if j % 2 == 0 { "#$two" } else { "#$p" } for j in 0u64..26], ",")})")
+        let grid = std.text.join([if i % 2 == 0 { even.clone() } else { odd.clone() } for i in 0u64..26], ",")
+        s.lines[wall] = "#${wall + 1}=UNIFORM_SURFACE('',25,25,($grid),.UNSPECIFIED.,.F.,.F.,.F.);"
+        s.lines[shell] = "#${shell + 1}=CLOSED_SHELL('',(${std.text.join(["#${face + 1}" for _ in 0..times], ",")}));"
+        let told = "${(try s.read()?.body("Wall")?.solid()).err()}"
+        std.test.assert_eq("tells $wanted", told.contains(wanted), true)
+    }
+}

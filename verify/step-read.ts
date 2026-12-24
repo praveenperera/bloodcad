@@ -12,8 +12,8 @@ if (!folder || rest.length > 0 || !Number.isInteger(turn) || !Number.isInteger(o
 const areas: Area[] = ["foundation", "curves-2d", "solids", "io", "text-projection"];
 // each file has another unit and another version of the format than the one before it
 const forms = [{ unit: "mm", schema: 214 }, { unit: "inch", schema: 203 }, { unit: "m", schema: 242 }, { unit: "cm", schema: 214 }];
-/** Surfaces and curves that the reader does not know yet */
-const unknown = /B_SPLINE_SURFACE|SURFACE_OF_(REVOLUTION|LINEAR_EXTRUSION)|OFFSET_SURFACE/;
+/** Surfaces that the reader does not know yet */
+const unknown = /SURFACE_OF_(REVOLUTION|LINEAR_EXTRUSION)|OFFSET_SURFACE/;
 
 /** Open CASCADE prints a page for each file that it writes */
 function quietly<T>(make: () => T): T {
