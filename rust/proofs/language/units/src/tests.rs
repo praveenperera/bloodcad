@@ -78,6 +78,22 @@ fn a_bare_zero_takes_the_unit_beside_it() {
     assert_eq!(said(wrong, "dbg(l)"), ["unit_mismatch"]);
 }
 
+/// The count of kilograms or of grams per cm3 is too large for an `f64`, and its text is still read
+#[test]
+fn the_largest_values_are_read_as_they_are_shown() {
+    for (ty, value, shown) in [
+        ("Mass", "1e306t", "1e309kg"),
+        ("Density", "1e300t / 1mm3", "1e309g/cm3"),
+        ("Length", "1e305m", "1e308mm"),
+    ] {
+        assert_eq!(said("", &format!("dbg({value})")), [shown]);
+        assert_eq!(said("", &format!("dbg({shown} == {value})")), ["true"]);
+        let items = format!("/// A\ninput m: {ty} = {value} in {value}..={value}\n");
+        assert_eq!(said_with(&items, "dbg(m)", &[("m", shown)]), [shown]);
+        assert_eq!(said(&items, "dbg(m)"), [shown]);
+    }
+}
+
 #[test]
 fn no_step_gives_an_infinite_or_undefined_number() {
     let cases = [

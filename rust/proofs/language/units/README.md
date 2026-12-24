@@ -92,7 +92,9 @@ These are mended, and their tests keep it so:
 - **`clamp`** takes its two ends in order without names, and with the larger one first it gives that one without a word
 - **Small numbers.** Below 5e-324 of the stored unit a size is 0 without a word, as in `1e-400mm`. Texts and `dbg` show six places,
   so 1e-7 mm shows as 0
-- **Printing.** That every value reads back as itself is tested with random numbers, not proven
+- **Printing.** That every value with a unit reads back as itself is tested with random numbers, not proven. `dbg` and text show six
+  places, so what they show may be rounded. The ranges and defaults of inputs show all digits. A type without a unit, such as
+  `Length^4`, shows one that no literal has
 - **Types of Rust.** `Length::mm(f64::NAN)` is a `Length`. Only `Positive`, `Clearance` and the interpreter refuse it. The compiler
   tells no two lengths apart: 21 functions of the SDK take several of them in a row, such as `block(width, depth, height)`, and
   8 take plain numbers, such as `scaled(times)` and `mm(count)`
@@ -120,6 +122,13 @@ shows that a difference is seen.
 Later changes of the code are noticed in three ways. Proofs of Kani run on the code as it is. A new unit makes
 `sizes.rs` fail until somebody adds it, and a new type with a name `pairs.rs` and the rules. A new place of the language that joins two values is **not** noticed, so
 it has to be added to `src/places.rs` by hand.
+
+## 6. Assumptions
+
+- The `%` of Rust gives an exact rest that is smaller than its second number, as `fmod` of C does
+- The standard library reads digits as the nearest `f64`, and writes the fewest digits that read back as the same one
+- The processor rounds one product, quotient or sum to the nearest `f64`
+- Kani, Lean and the compiler are right themselves
 
 ## Running them
 
