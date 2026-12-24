@@ -150,7 +150,8 @@ impl Mesh {
     /// tell. Bodies may still overlap each other
     ///
     /// Points at one place are one point, so nothing says which sides of an edge belong together
-    /// when two bodies share only that edge. Such a mesh fails with `Open`
+    /// when two bodies share only that edge. Such a mesh fails with `Open`, and one with more than
+    /// 50,000 separate surfaces with `TooManySurfaces`
     pub fn to_solids(self) -> Result<Vec<Solid>, ShapeError> {
         Solid::bodies_of(&self.points, self.triangles)
     }

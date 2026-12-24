@@ -319,6 +319,7 @@ pub(crate) fn coded(kind: ShapeErrorKind) -> (FaultCode, Option<&'static str>) {
             FaultCode::TooFine,
             Some("use fewer holes or edges, or a coarser tolerance"),
         ),
+        Kind::TooManySurfaces(_) => (FaultCode::TooLarge, None),
         Kind::BadAngle => (FaultCode::BadAngle, None),
         Kind::Singular | Kind::BadMirror => (FaultCode::Flattened, None),
         Kind::ParallelAxes => (FaultCode::ParallelDirections, None),

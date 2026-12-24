@@ -6,11 +6,12 @@ use super::shells::{Shell, Shells};
 use super::{Rest, Solid, Weaving};
 use crate::bounds::Bounds;
 use crate::error::{
-    ShapeError,
-    ShapeErrorKind::{InsideOut, Tangled},
+    Excess, ShapeError,
+    ShapeErrorKind::{InsideOut, Tangled, TooManySurfaces},
 };
 use crate::ids::{Id, PointId, Side, Table, Triangle};
 use crate::mesh::Mesh;
+use crate::tolerance::MOST_SURFACES;
 use crate::tree::BoxTree;
 use crate::vector::V3;
 
@@ -102,6 +103,13 @@ impl Solid {
     ) -> Result<Vec<Self>, ShapeError> {
         let all = Self::from_sides(points, Weaving::of(points, triangles)?, None);
         let shells = all.shells();
+        if shells.count > MOST_SURFACES {
+            return Err(TooManySurfaces(Excess {
+                count: shells.count,
+                most: MOST_SURFACES,
+            })
+            .into());
+        }
         let mut bodies = Bodies::new(&all, &shells);
         let mut members: Table<Shell, Vec<Triangle>> = Table::filled(shells.count, Vec::new());
         let numbers = (0..shells.count).map(Shell::new);

@@ -46,6 +46,8 @@ pub enum ShapeErrorKind {
     /// A drawing with more points or edges than a solid can be made of. Leave out some holes, or
     /// use fewer edges
     TooManyPoints(Excess),
+    /// A mesh with more separate surfaces than one part can have
+    TooManySurfaces(Excess),
     /// An angle outside the range of the operation
     BadAngle,
     /// A transform that flattens the shape
@@ -119,6 +121,14 @@ impl ShapeErrorKind {
     }
 }
 
+impl ShapeError {
+    /// Whether a limit of the [`Budget`](crate::Budget) ended the work. Nothing else should be tried
+    /// then
+    pub fn is_over_budget(&self) -> bool {
+        matches!(self.kind, ShapeErrorKind::OverBudget(_))
+    }
+}
+
 impl From<Limit> for ShapeError {
     fn from(limit: Limit) -> Self {
         ShapeErrorKind::OverBudget(limit).into()
@@ -146,6 +156,13 @@ impl fmt::Display for ShapeErrorKind {
                 return write!(
                     f,
                     "the drawing has {} points, and at most {} work",
+                    e.count, e.most
+                );
+            }
+            Self::TooManySurfaces(e) => {
+                return write!(
+                    f,
+                    "the mesh has {} separate surfaces, and at most {} work",
                     e.count, e.most
                 );
             }

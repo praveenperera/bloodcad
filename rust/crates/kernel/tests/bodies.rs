@@ -3,7 +3,7 @@
 use std::slice::from_ref;
 
 use bloodcad_kernel::{
-    Affine, BoxPosition, Id, Mesh, ORIGIN, ShapeErrorKind, Side, Solid, Table, V3, block,
+    Affine, BoxPosition, Excess, Id, Mesh, ORIGIN, ShapeErrorKind, Side, Solid, Table, V3, block,
     closest_on_triangle, find_fold, v3,
 };
 
@@ -304,4 +304,30 @@ fn a_cavity_may_touch_the_outside_of_its_body_at_a_point() {
     let back = part.to_mesh().to_solids().unwrap();
     assert_eq!(back.len(), 1);
     assert!((back[0].volume() - wanted).abs() < 1e-9);
+}
+
+#[test]
+fn a_mesh_has_at_most_50000_surfaces() {
+    let corners = [
+        ORIGIN,
+        v3(1.0, 0.0, 0.0),
+        v3(0.0, 1.0, 0.0),
+        v3(0.0, 0.0, 1.0),
+    ];
+    let sides = [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]];
+    let many = |count: usize| {
+        let places: Vec<[V3; 3]> = (0..count)
+            .flat_map(|i| {
+                let at = v3((i % 300) as f64 * 2.0, (i / 300) as f64 * 2.0, 0.0);
+                sides.map(|t| t.map(|c| corners[c] + at))
+            })
+            .collect();
+        Mesh::from_places(&places).unwrap()
+    };
+    assert_eq!(many(1000).to_solids().unwrap().len(), 1000);
+    let excess = Excess {
+        count: 50_001,
+        most: 50_000,
+    };
+    assert_eq!(kind(many(50_001)), ShapeErrorKind::TooManySurfaces(excess));
 }

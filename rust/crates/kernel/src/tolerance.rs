@@ -43,6 +43,10 @@ pub(crate) const MOST_DRAWN: usize = 500_000;
 /// Most triangles of one swept shape
 pub(crate) const MOST_TRIANGLES: usize = 4_000_000;
 
+/// Most separate surfaces in one mesh. The search for the body around a cavity may look at all of
+/// them
+pub(crate) const MOST_SURFACES: usize = 50_000;
+
 /// How closely flat facets follow a curve
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tolerance {
