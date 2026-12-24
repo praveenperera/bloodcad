@@ -274,6 +274,9 @@ const fn same(a: &[u8], b: &[u8]) -> bool {
     true
 }
 
+#[cfg(kani)]
+mod proofs;
+
 #[cfg(test)]
 mod tests {
     use super::scaled;
