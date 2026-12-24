@@ -5,8 +5,8 @@ use std::f64::consts::PI;
 use bloodcad_kernel::trig::sin_cos_degrees;
 use bloodcad_kernel::{
     Affine, BoxPosition, ChamferSize, Direction, FaceName, FaceReach, JointError, LapError,
-    LapGaps, LapPieces, LapSpec, Loop, ORIGIN, Plane, PlaneName, Profile, RoundOptions, Solid,
-    Surface, Tolerance, V2, V3, block, cylinder, extrude, v2, v3,
+    LapGaps, LapPieces, LapSpec, Loop, ORIGIN, Plane, PlaneName, Profile, RingOptions,
+    RoundOptions, Solid, Surface, Tolerance, V2, V3, block, cylinder, extrude, sphere, v2, v3,
 };
 
 const STANDARD: Tolerance = Tolerance::STANDARD;
@@ -492,5 +492,61 @@ fn a_tongue_has_the_whole_width_of_a_wall_that_gets_wider() {
         let made = Wish { on, ..Wish::new() }.split(&wall).unwrap();
         assert_near(made.back.volume(), 30.0 * 60.0 + 8.0 * 1.4 * width, 0.01);
         assert_near(made.back.closest_points(&made.front).distance, 0.2, 1e-6);
+    }
+}
+
+/// The front of a hollow ball without its poles
+fn ball_wall(radius: f64, wall: f64) -> Solid {
+    let ball = |r| sphere(r, RingOptions::default()).unwrap();
+    let front = cornered(
+        v3(4.0 * radius, 2.0 * radius, 1.2 * radius),
+        v3(-2.0 * radius, 0.0, -0.6 * radius),
+    );
+    let hollow = ball(radius).cut(&ball(radius - wall)).unwrap();
+    hollow.intersect(&front).unwrap()
+}
+
+/// The corner of a wall nearest to a place on its equator
+fn corner_near(wall: &Solid, place: V3) -> V3 {
+    let away = |p: &V3| (*p - place).len();
+    let nearest = wall
+        .points()
+        .iter()
+        .min_by(|p, q| away(p).total_cmp(&away(q)));
+    *nearest.unwrap()
+}
+
+#[test]
+fn walls_that_bend_both_ways_get_tongues_on_either_side() {
+    let on_equator = |r: f64, degrees| {
+        let (s, c) = sin_cos_degrees(degrees);
+        v3(r * c, r * s, 0.0)
+    };
+    for (radius, wall, degrees) in [(30.0, 2.4, 10.0), (60.0, 4.0, 6.0), (12.0, 2.2, 25.0)] {
+        let shell = ball_wall(radius, wall);
+        for (side, inward) in [(radius, -1.0), (radius - wall, 1.0)] {
+            let wish = Wish {
+                at: radial(80.0),
+                end: radial(80.0 + degrees),
+                on: corner_near(&shell, on_equator(side, 60.0)),
+                thickness: 1.0,
+                ..Wish::new()
+            };
+            let made = wish.split(&shell).unwrap();
+            for piece in [&made.back, &made.front] {
+                assert!(piece.to_mesh().to_solid().is_ok() && piece.self_crossing().is_none());
+                assert_eq!(piece.shell_count(), 1);
+            }
+            let gap = made.back.closest_points(&made.front).distance;
+            assert!(gap > 0.17 && gap < 0.202, "{gap} mm in a ball of {radius}");
+            // the tongue at its middle, and what lies over it
+            let held = [0.5, 1.1, 1.7].map(|depth| {
+                holds(
+                    &made,
+                    on_equator(side + inward * depth, 80.0 + degrees / 2.0),
+                )
+            });
+            assert_eq!(held, [(true, false), (false, false), (false, true)]);
+        }
     }
 }
