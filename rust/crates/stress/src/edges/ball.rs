@@ -3,6 +3,7 @@
 use bloodcad_kernel::{Id, Nearby, Solid, Tolerance, V3};
 use rayon::prelude::*;
 
+use super::way::BallWay;
 use super::{CaseError, EdgeCase, EdgeWork};
 
 /// How often a ball is moved until it touches both solids
@@ -21,6 +22,8 @@ pub struct Crotch {
     pub stem: Solid,
     /// A place on each edge between them that gets a round
     pub places: Vec<V3>,
+    /// How a ball rolls along both, where it is known
+    pub way: Option<BallWay>,
 }
 
 impl Crotch {
@@ -43,6 +46,7 @@ impl Crotch {
             ground,
             stem,
             places,
+            way: None,
         })
     }
 

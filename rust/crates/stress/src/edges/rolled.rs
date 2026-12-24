@@ -9,6 +9,7 @@ use bloodcad_kernel::{
 };
 
 use super::ball::Crotch;
+use super::way::BallWay;
 use super::{CaseError, EdgeCase, EdgeWork};
 use crate::dice::Dice;
 
@@ -49,11 +50,20 @@ pub fn arm_on_pipe(
             direction: Direction::Y,
         },
     );
-    Crotch::between(
+    let crotch = Crotch::between(
         format!("pipe {pipe} arm {arm} lean {degrees}"),
         cylinder(pipe / 2.0, 320.0, ground)?,
         cylinder(arm / 2.0, 140.0, options)?.moved(lean)?,
-    )
+    )?;
+    let way = BallWay::Arm {
+        pipe: pipe / 2.0,
+        arm: arm / 2.0,
+        lean: degrees,
+    };
+    Ok(Crotch {
+        way: Some(way),
+        ..crotch
+    })
 }
 
 /// Arms of any size that lean by `low` to `high` degrees
@@ -116,6 +126,7 @@ pub fn post_on_round(x: f64, post: f64, round: f64) -> Result<Crotch, CaseError>
         ground,
         stem: cylinder(post, 17.0, options)?,
         places: vec![v3(x + post, 0.0, height)],
+        way: Some(BallWay::Post { post, round, x }),
     })
 }
 
@@ -179,10 +190,11 @@ impl Crotch {
         }
         self.rounded(least, Tolerance::STANDARD)?;
         let less = self.rounded(0.8 * least, Tolerance::STANDARD)?;
-        let (off, places) = self.off_the_ball(&less, 0.8 * least);
-        if off > 0.06 || places == 0 {
-            out.push(format!("a round of 0.8 times {least} is {off} mm off"));
-        }
+        let fault = match self.beside_way(&less, 0.8 * least) {
+            Some(b) => b.fault(),
+            None => Some("has no exact way to compare with".into()),
+        };
+        out.extend(fault.map(|f| format!("a round of 0.8 times {least} {f}")));
         Ok(out)
     }
 }

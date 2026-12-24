@@ -19,6 +19,7 @@ pub mod refusals;
 pub mod rolled;
 pub mod slabs;
 pub mod verdict;
+pub mod way;
 
 /// What the edges of a case get
 #[derive(Clone, Debug)]

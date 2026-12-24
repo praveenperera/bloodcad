@@ -49,7 +49,7 @@ struct Look {
 }
 
 /// The larger of two numbers, or none if one is none
-fn nan_max(a: f64, b: f64) -> f64 {
+pub(super) fn nan_max(a: f64, b: f64) -> f64 {
     if a > b || a.is_nan() { a } else { b }
 }
 
@@ -131,11 +131,9 @@ impl EdgeVerdict {
         Ok(())
     }
 
-    /// Judges a round between two solids by the balls that roll along both. Tells whether it was
+    /// Judges a round between two solids by the ball that rolls along both. Tells whether it was
     /// made
-    ///
-    /// `slack` is how far it may be off
-    fn on_balls(&mut self, crotch: &Crotch, radius: f64, slack: f64) -> Result<bool, CaseError> {
+    fn on_balls(&mut self, crotch: &Crotch, radius: f64) -> Result<bool, CaseError> {
         let case = crotch.case(radius)?;
         let made = case.made();
         // a ball that comes back into its own round in a narrow crotch can also tangle the tool
@@ -144,12 +142,14 @@ impl EdgeVerdict {
             return Ok(false);
         }
         self.count(&case.name, &case.solid, &made, |m| {
-            let (off, places) = crotch.off_the_ball(m, radius);
-            let mut look = Look::off(off, places, slack);
-            if places == 0 {
-                look.faults.push("has no round".into());
-            }
-            Ok(look)
+            Ok(match crotch.beside_way(m, radius) {
+                Some(b) => Look {
+                    faults: b.fault().into_iter().collect(),
+                    places: b.places,
+                    off: b.off,
+                },
+                None => Look::default().with(vec!["has no exact way to compare with".into()]),
+            })
         })?;
         Ok(made.is_ok())
     }
@@ -348,7 +348,7 @@ impl Edges {
             Self::Arms(_, arms) => {
                 for arm in arms.row(seed)? {
                     for &r in &arm.radii {
-                        if !v.on_balls(&arm.crotch, r, 0.02 + 0.003 * r)? {
+                        if !v.on_balls(&arm.crotch, r)? {
                             break;
                         }
                     }
@@ -365,7 +365,7 @@ impl Edges {
             }
             Self::Stands => {
                 for (foot, radius) in stands(seed)? {
-                    if !v.on_balls(&foot, radius, foot.slack(radius)?)? {
+                    if !v.on_balls(&foot, radius)? {
                         for what in foot.room_faults(radius)? {
                             v.wrong
                                 .push(format!("{} radius {radius}: {what}", foot.name));

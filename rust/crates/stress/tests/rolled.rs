@@ -70,10 +70,17 @@ fn unlike_rounds_meet_at_posts_that_are_cut_off() {
 
 #[test]
 fn a_round_between_coarse_facets_is_right_as_far_as_they_are() {
-    // facets of 20 degrees that stand off the pipe and the arm by up to 0.1 mm move the ball as much
+    // facets of 20 degrees stand off the pipe and the arm by up to 0.08 mm, and in the crotch they
+    // move the ball by 2.6 times as much. Two rounds that end at its tip like at a corner are 0.5 to
+    // 0.7 mm off there
     let crotch = arm_on_pipe(24.0, 18.0, 45.0, Tolerance::new(0.1, 20.0).unwrap()).unwrap();
     for r in [2.0, 3.0, 4.0] {
-        rounded(&crotch, r, STANDARD, 0.13);
+        let made = crotch.rounded(r, STANDARD).unwrap();
+        let beside = crotch.beside_way(&made, r).unwrap();
+        assert!(
+            beside.off < 0.165 && beside.places > 1000,
+            "{r}: {beside:?}"
+        );
     }
 }
 
