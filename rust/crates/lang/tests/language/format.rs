@@ -19,7 +19,7 @@ fn f( a:Length,b : Option< List<Number> > )->Result<Solid>{
   let y=if a>1mm&&!(a<2mm){a}else{-a};let q = xs[0]
   let v = a+
   y
-  match kind{ .A(x)|.B=>1
+  match kind{ .A(x,..)|.B=>1
   _=>3 }
      box( width:a,
    depth : 2 * -a, height:3mm ,
@@ -41,7 +41,7 @@ fn f(a: Length, b: Option<List<Number>>) -> Result<Solid> {
     let q = xs[0]
     let v = a +
         y
-    match kind { .A(x) | .B => 1
+    match kind { .A(x, ..) | .B => 1
         _ => 3 }
     box(width: a,
         depth: 2 * -a, height: 3mm,

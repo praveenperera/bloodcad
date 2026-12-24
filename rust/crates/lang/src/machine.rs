@@ -90,6 +90,11 @@ pub struct Limits {
     pub letters: u64,
     /// Triangles of any one solid
     pub triangles: usize,
+    /// Bytes that the process takes while the run goes on, over what it had before
+    ///
+    /// Lists, texts and triangles have limits of their own. This one is for everything together, as a loop can keep any number of
+    /// solids, maps and files. Another run in the same process counts as well, and where the system does not tell, there is no limit
+    pub memory: u64,
     /// Time for all of it, geometry included
     pub time: Duration,
 }
@@ -101,6 +106,7 @@ impl Default for Limits {
             elements: 1_000_000,
             letters: 10_000_000,
             triangles: 4_000_000,
+            memory: 4_000_000_000,
             time: Duration::from_secs(120),
         }
     }
@@ -118,12 +124,44 @@ pub struct Machine {
     limits: Limits,
     left: Limits,
     end: Instant,
+    memory: Memory,
+}
+
+/// What the process takes, looked at from time to time
+struct Memory {
+    before: u64,
+    next_look: Instant,
+}
+
+impl Memory {
+    /// A look takes some microseconds. In the time between two of them, a run can fill some hundred megabytes at most
+    const BETWEEN_LOOKS: Duration = Duration::from_millis(10);
+
+    fn new(now: Instant) -> Self {
+        Self {
+            before: Self::taken(),
+            next_look: now + Self::BETWEEN_LOOKS,
+        }
+    }
+
+    fn taken() -> u64 {
+        memory_stats::memory_stats().map_or(0, |own| own.physical_mem as u64)
+    }
+
+    /// How much came since the start, if it is time for a look
+    fn look(&mut self, now: Instant) -> Option<u64> {
+        if now < self.next_look {
+            return None;
+        }
+        self.next_look = now + Self::BETWEEN_LOOKS;
+        Some(Self::taken().saturating_sub(self.before))
+    }
 }
 
 impl Machine {
     /// Before its first step
     pub fn new(limits: Limits, globals: &Places, printer: Option<Printer>) -> Self {
-        let end = Instant::now() + limits.time;
+        let now = Instant::now();
         Self {
             frame: Banks::default(),
             globals: globals.empty(),
@@ -131,7 +169,8 @@ impl Machine {
             log: Vec::new(),
             limits,
             left: limits,
-            end,
+            end: now + limits.time,
+            memory: Memory::new(now),
         }
     }
 
@@ -160,10 +199,16 @@ impl Machine {
         self.steps(1, span)
     }
 
+    /// Pays for a call of the SDK, which can take any time and memory
+    pub fn call(&mut self, span: Span) -> Flow<()> {
+        self.steps(1, span)?;
+        self.look(span)
+    }
+
     /// Pays for going through so many letters or elements
     fn walk(&mut self, count: usize, span: Span) -> Flow<()> {
-        // the work of one step goes through about that many
-        self.steps(count as u64 / 64, span)
+        // the work of one step goes through about that many, and many short walks are work as well
+        self.steps(count.div_ceil(64) as u64, span)
     }
 
     fn steps(&mut self, count: u64, span: Span) -> Flow<()> {
@@ -177,11 +222,35 @@ impl Machine {
         };
         self.left.steps = left;
         // reading the clock costs more than a step
-        if before / 1024 != left / 1024 && Instant::now() > self.end {
+        if before / 1024 != left / 1024 {
+            self.look(span)?;
+        }
+        Ok(())
+    }
+
+    /// Ends the run if its time or its memory is used up
+    fn look(&mut self, span: Span) -> Flow<()> {
+        let now = Instant::now();
+        if now > self.end {
             let message = format!("the model takes more than {} s", self.limits.time.as_secs());
             return halt(
                 Diagnostic::new(ErrorCode::TooManySteps, span, message)
                     .hint("make the ranges of the loops around this place smaller"),
+            );
+        }
+        if self
+            .memory
+            .look(now)
+            .is_some_and(|taken| taken > self.limits.memory)
+        {
+            let message = format!(
+                "the model takes more than {} MB of memory",
+                self.limits.memory / 1_000_000
+            );
+            return halt(
+                Diagnostic::new(ErrorCode::TooMuchMemory, span, message).hint(
+                    "keep fewer or smaller solids, maps and files in the lists around this place",
+                ),
             );
         }
         Ok(())
