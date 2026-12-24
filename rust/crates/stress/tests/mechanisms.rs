@@ -49,6 +49,12 @@ fn flanks_of_gears_and_rings_are_involutes() {
 }
 
 #[test]
+fn pairs_of_gears_stay_apart_by_the_gap_that_is_told() {
+    let (refused, compared) = judged(Mechanism::Meshes, 0..150);
+    assert!(refused <= 30 && compared > 750, "{refused} {compared}");
+}
+
+#[test]
 fn racks_bevels_and_worms_run_over_a_whole_tooth_without_an_overlap() {
     for family in [Mechanism::Racks, Mechanism::Bevels, Mechanism::Worms] {
         let (refused, compared) = judged(family, 0..12);

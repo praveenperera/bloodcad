@@ -63,6 +63,24 @@ pub enum GearError {
     Mismatch,
     /// Two rings, or a ring with too few teeth for the gear inside
     NoMesh,
+    /// The tips of two gears side by side run into the feet of each other
+    TeethTooTall {
+        /// How many modules shorter the teeth of both have to be, for
+        /// [`GearSpec::tip_cut`](crate::GearSpec::tip_cut), if any height works
+        tip_cut: Option<f64>,
+    },
+    /// The tips of a gear and of the ring around it run into each other, as the ring has only a few
+    /// more teeth
+    RingTooSmall {
+        /// The least number of teeth of a ring that works, if there is one close by
+        teeth: Option<usize>,
+    },
+    /// The flanks of the ring of a train press on those of the planets, which sit where the sun puts
+    /// them
+    RingTooTight {
+        /// The profile shift of the ring that fits, in modules
+        shift: f64,
+    },
     /// No foot of the planets makes room for the teeth of the ring. Give all teeth a `tip_cut`, or
     /// let the ring give way
     RingTooTall,
@@ -137,6 +155,35 @@ impl fmt::Display for GearError {
                 "gears with another module, pressure angle, helix angle or hand do not mesh"
             }
             Self::NoMesh => "two rings, or a ring with too few teeth for the gear inside",
+            Self::TeethTooTall { tip_cut: Some(cut) } => {
+                return write!(
+                    f,
+                    "the tips of the teeth run into the feet of the other gear. Make the teeth of \
+                     both {cut} modules shorter"
+                );
+            }
+            Self::TeethTooTall { tip_cut: None } => {
+                "the tips of the teeth run into the feet of the other gear at any height. Give the \
+                 gears more teeth or a profile shift"
+            }
+            Self::RingTooSmall { teeth: Some(least) } => {
+                return write!(
+                    f,
+                    "the tips of the gear run into those of the ring, which needs {least} teeth"
+                );
+            }
+            Self::RingTooSmall { teeth: None } => {
+                "the tips of the gear run into those of the ring. Make the teeth of both shorter"
+            }
+            Self::RingTooTight { shift } => {
+                // sums of shifts are off in their last digit
+                let shift = (shift * 1e9).round() / 1e9;
+                return write!(
+                    f,
+                    "the teeth of the ring press on the planets, which need a ring shift of \
+                     {shift} modules"
+                );
+            }
             Self::RingTooTall => {
                 "no foot of the planets makes room for the teeth of the ring. Give all teeth a tip \
                  cut, or let the ring give way"

@@ -202,6 +202,9 @@ pub(in super::super) fn judge_mesh(seed: u64) -> MechanismVerdict {
     }
 }
 
+/// What gears without play lose in modules, on each flank, before they have to run clear
+const TOUCH: f64 = 1e-3;
+
 fn run_pair(pair: &Pair) -> Result<MechanismVerdict, GearError> {
     let mut v = MechanismVerdict::default();
     let kind = if pair.is_ring {
@@ -247,7 +250,7 @@ fn run_pair(pair: &Pair) -> Result<MechanismVerdict, GearError> {
         first_cut.flanks_of(&first.geometry, false),
         second_cut.flanks_of(&second.geometry, pair.is_ring),
     ];
-    let (mut least, mut do_cross) = (f64::INFINITY, false);
+    let (mut least, mut nearest) = (f64::INFINITY, Some(f64::INFINITY));
     for k in 0..PLACES {
         let turn = TAU / z1 * k as f64 / PLACES as f64;
         let one = |cut: &Cut| {
@@ -264,12 +267,44 @@ fn run_pair(pair: &Pair) -> Result<MechanismVerdict, GearError> {
             cut.moved(phase + ratio * turn, at)
                 .near(|p| p.len() < a.tip + margin)
         };
-        do_cross |= one(&first_cut).gap_to(&other(&second_cut)).is_none();
+        let whole = one(&first_cut).gap_to(&other(&second_cut));
+        nearest = nearest.zip(whole).map(|(a, b)| a.min(b));
         let gap = one(&flanks[0]).gap_to(&other(&flanks[1]));
         least = least.min(gap.unwrap_or(0.0));
     }
-    v.check(!do_cross, || "the teeth overlap".into());
-    v.check(least > play - 1e-6, || {
+    let deep = chord / pair.first.module;
+    let is_shallow = pair.is_ring && pair.first.clearance < deep;
+    if nearest.is_none() && (play == 0.0 || is_shallow) {
+        // teeth without play touch, and facets may then reach into each other by a rounding. The
+        // facets of the root of a ring stand in by up to a chord too. The same gears with a speck
+        // of play and roots that are so much deeper have to run
+        let speck = TOUCH * pair.first.module;
+        let thinner = |g: GearSpec| GearSpec {
+            flank_thinning: g.flank_thinning + speck,
+            clearance: g.clearance.max(deep),
+            ..g
+        };
+        return run_pair(&Pair {
+            first: thinner(pair.first),
+            second: thinner(pair.second),
+            ..*pair
+        });
+    }
+    v.check(nearest.is_some(), || "the teeth overlap".into());
+    // the gap that was told is that of the smooth teeth, and holds for the facets up to a chord
+    let slack = 0.01 * pair.first.module;
+    v.check(nearest.is_none_or(|n| n > mesh.gap - slack), || {
+        format!("{nearest:?} mm apart instead of {} mm", mesh.gap)
+    });
+    let is_straight = pair.first.lean == Teeth::Straight;
+    v.check(
+        !is_straight || nearest.is_none_or(|n| n < mesh.gap + slack),
+        || format!("{nearest:?} mm apart, more than the {} mm told", mesh.gap),
+    );
+    // the ends of the flanks of a ring with a few more teeth may pass each other closer than that,
+    // which the pair has to tell
+    let kept = (play - 1e-6).min(mesh.gap - slack);
+    v.check(least > kept, || {
         format!("flanks {least} mm apart instead of {play} mm")
     });
     if mesh.contact >= 1.0 {

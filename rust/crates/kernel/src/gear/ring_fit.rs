@@ -17,17 +17,17 @@ pub(super) struct RingFit<'a> {
 
 /// Points on a foot, and on the way of a tip past it. Both errors stay below `SLIP`
 const FOOT_POINTS: usize = 128;
-const WAY_POINTS: usize = 256;
+pub(super) const WAY_POINTS: usize = 512;
 
 /// The part of a module that a tip may come closer to a foot than to a flank, for the points above
-const SLIP: f64 = 1e-4;
+pub(super) const SLIP: f64 = 1e-4;
 
 /// The most thousandths of a module that a foot gives way. No rack reaches that deep
 const MOST_RELIEF: usize = 1500;
 const STRIDE: usize = 50;
 
 /// Thousandths in modules
-fn thousandths(k: usize) -> f64 {
+pub(super) fn thousandths(k: usize) -> f64 {
     k as f64 / 1000.0
 }
 
@@ -41,7 +41,7 @@ impl RingFit<'_> {
     }
 
     /// Half the room between the flanks on both sides of a tooth, square to them
-    fn flank_gap(&self) -> f64 {
+    pub(super) fn flank_gap(&self) -> f64 {
         let (g, r) = (&self.gear, self.ring);
         // both flanks unwind along the line that touches the base circles
         let lean = acos(((r.base - g.base) / self.distance).min(1.0));
@@ -140,12 +140,12 @@ impl GearGeometry {
     ///
     /// `arm` is how far the line of that way passes from the axis. The farther it does, the more
     /// the winding shortens it
-    fn square_gap(&self, gap: f64, arm: f64) -> f64 {
+    pub(super) fn square_gap(&self, gap: f64, arm: f64) -> f64 {
         gap / hypot(1.0, arm * tan(self.helix) / self.pitch)
     }
 
     /// The same for a way that ends at `p`
-    fn way_gap(&self, p: V2, way: V2) -> f64 {
+    pub(super) fn way_gap(&self, p: V2, way: V2) -> f64 {
         let long = way.len();
         if long == 0.0 {
             0.0
@@ -155,7 +155,7 @@ impl GearGeometry {
     }
 
     /// Points on the foot of the tooth on x from the inside out, where its flank begins
-    fn foot_line(&self) -> Vec<V2> {
+    pub(super) fn foot_line(&self) -> Vec<V2> {
         match self.foot {
             Foot::Cut(c) => (0..=FOOT_POINTS)
                 .map(|k| {
@@ -175,7 +175,7 @@ impl GearGeometry {
     /// Infinite beyond the tip
     ///
     /// It measures square to the tooth, along which the place winds too
-    fn side_gap(&self, foot: &[V2], radius: f64, angle: f64) -> f64 {
+    pub(super) fn side_gap(&self, foot: &[V2], radius: f64, angle: f64) -> f64 {
         let (start, end) = (tan(self.flank_start), tan(self.flank_end));
         if radius >= self.base {
             // the shortest way to an involute runs along the string that unwinds from the base

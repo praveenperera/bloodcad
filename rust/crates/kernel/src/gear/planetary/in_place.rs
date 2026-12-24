@@ -3,13 +3,18 @@
 use std::f64::consts::PI;
 
 use super::{
-    GivesWay, PlanetaryGear, PlanetaryGearOptions, PlanetarySpec, planetary_gear, planetary_layout,
+    GivesWay, PlanetaryGear, PlanetaryGearOptions, PlanetarySpec, TrainTeeth, planetary_gear,
+    planetary_layout,
 };
 use crate::assembly::{Assembly, AssemblyError};
+use crate::gear::ring_fit::SLIP;
 use crate::gear::{GearError, GearGeometry, GearKind, Teeth, positive, radians};
 use crate::joint::JOINT_OPEN;
 use crate::tolerance::{REACH, Tolerance};
 use crate::trig::{cos, sin, tan};
+
+/// How often the play of a set grows until its corners keep the gap too
+const MOST_WIDENINGS: usize = 16;
 
 /// A planetary set that prints in one piece, already together
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -87,26 +92,38 @@ pub fn print_in_place_planetary(spec: PlanetarySetSpec) -> Result<PlanetarySet, 
     // the flanks, and the backlash runs along the pitch circle
     let square = GearGeometry::new(train.sun_size(), GearKind::External)?.square;
     let room = spec.gap + 2.0 * spec.tolerance.chord;
-    let backlash = room / (cos(square) * cos(radians(degrees)));
+    let along = cos(square) * cos(radians(degrees));
     // shifted gears sit closer than their shifts ask for, and facets of a tip and of the root that
     // it passes may both stand out
     let deep = (room + layout.closer()?) / m - train.tip_cut;
     if spec.clearance.is_some_and(|given| given < deep) {
         return Err(GearError::ShallowRoot { clearance: deep });
     }
-    let made = planetary_gear(PlanetaryGearOptions {
+    let mut options = PlanetaryGearOptions {
         train,
         thickness: spec.thickness,
         clearance: spec.clearance.unwrap_or(deep.max(0.25)),
-        backlash,
+        backlash: room / along,
         gives_way: spec.gives_way,
-        ring_shift: train.sun_shift + 2.0 * train.planet_shift,
+        ring_shift: super::even_ring_shift(train),
         ring_wall: spec.ring_wall,
         sun_bore: spec.sun_bore,
         planet_bore: spec.planet_bore,
         torque: None,
         tolerance: spec.tolerance,
-    })?;
+    };
+    // flanks keep the room now, but a corner of a tip may pass a foot closer than that
+    let wanted = room - 2.0 * SLIP * m;
+    options = widened(options, wanted, along)?;
+    if spec
+        .clearance
+        .is_some_and(|given| given < options.clearance)
+    {
+        return Err(GearError::ShallowRoot {
+            clearance: options.clearance,
+        });
+    }
+    let made = planetary_gear(options)?;
     let between = 2.0 * made.layout.center_distance() * sin(PI / train.planets as f64);
     if between < 2.0 * made.planet.geometry.tip_radius() + spec.gap {
         return Err(GearError::PlanetsCollide);
@@ -114,8 +131,43 @@ pub fn print_in_place_planetary(spec: PlanetarySetSpec) -> Result<PlanetarySet, 
     Ok(PlanetarySet {
         train: made,
         gap: spec.gap,
-        play: backlash / tan(radians(degrees)),
+        play: options.backlash / tan(radians(degrees)),
     })
+}
+
+/// Adds play or deeper roots, whichever helps more, until the gears keep this gap over a whole turn
+///
+/// `along` is how much of a gap along the pitch circle is left square to the flanks
+fn widened(
+    mut options: PlanetaryGearOptions,
+    wanted: f64,
+    along: f64,
+) -> Result<PlanetaryGearOptions, GearError> {
+    let gap = |o: &PlanetaryGearOptions| TrainTeeth::of(o)?.gap();
+    let mut now = gap(&options)?;
+    for _ in 0..MOST_WIDENINGS {
+        if now >= wanted {
+            return Ok(options);
+        }
+        // a little more than what is missing, as a step only comes close
+        let step = wanted - now + SLIP * options.train.module;
+        let wider = PlanetaryGearOptions {
+            backlash: options.backlash + step / along,
+            ..options
+        };
+        let deeper = PlanetaryGearOptions {
+            clearance: options.clearance + step / options.train.module,
+            ..options
+        };
+        // teeth may get pointed on one of both ways
+        (options, now) = match (gap(&wider), gap(&deeper)) {
+            (Ok(a), Ok(b)) if b > a => (deeper, b),
+            (Ok(a), _) => (wider, a),
+            (Err(_), Ok(b)) => (deeper, b),
+            (Err(e), Err(_)) => return Err(e),
+        };
+    }
+    Err(GearError::BadBacklash)
 }
 
 impl PlanetarySet {

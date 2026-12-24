@@ -3,7 +3,9 @@
 use std::f64::consts::PI;
 
 use crate::affine::Affine;
-use crate::gear::{GearError, GearGeometry, GearKind, GearSpec, Teeth, ToothPlane, mesh_gears};
+use crate::gear::{
+    GearError, GearGeometry, GearKind, GearSpec, Teeth, ToothPlane, pair::place_gears,
+};
 use crate::placement::Placement;
 use crate::trig::{sin, sin_cos_degrees};
 use crate::vector::{V3, v3};
@@ -124,7 +126,7 @@ pub fn planetary_layout(spec: PlanetarySpec) -> Result<PlanetaryLayout, GearErro
     teeth_fit(spec.sun_teeth, spec.planet_teeth, spec.planets)?;
     let planet = GearGeometry::new(spec.planet_size(), GearKind::External)?;
     let sun = GearGeometry::new(spec.sun_size(), GearKind::External)?;
-    let mesh = mesh_gears(&sun, &planet, 1.0)?;
+    let mesh = place_gears(&sun, &planet, 1.0)?;
     if mesh.center_distance * sin(PI / spec.planets as f64) <= planet.tip {
         return Err(GearError::PlanetsCollide);
     }

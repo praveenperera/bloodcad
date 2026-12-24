@@ -9,6 +9,7 @@ mod pair;
 mod planetary;
 mod rack;
 mod ring_fit;
+mod room;
 mod solid;
 #[cfg(test)]
 mod tests;
@@ -143,7 +144,8 @@ pub struct GearSpec {
     pub pressure_angle: f64,
     /// The profile shift in modules
     pub shift: f64,
-    /// The extra depth of the root in modules
+    /// The extra depth of the root in modules. The facets between the teeth of a ring stand in by up
+    /// to the chord of the tolerance, so a gear inside needs more than that
     pub clearance: f64,
     /// The millimeters taken off each flank along the pitch circle. A tooth between two others then
     /// has the thinning of both gears as its gap on either side

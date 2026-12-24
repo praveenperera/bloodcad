@@ -7,8 +7,8 @@ use std::f64::consts::{FRAC_PI_2, PI};
 use bloodcad_check::{Judged, Limits, Model, NamedMesh, Point, overlapping, read_bytes};
 use bloodcad_kernel::trig::{acos, asin, atan, atan2, cos, hypot, sin, tan};
 use bloodcad_kernel::{
-    Axis, BevelSpec, Direction, FileMesh, GearDrive, GearWarning, ORIGIN, PartMove, Placement,
-    PlanetaryGear, RackSpec, Solid, ToothPlane, V3, placement_at, v2,
+    Axis, BevelSpec, Direction, FileMesh, GearDrive, ORIGIN, PartMove, Placement, PlanetaryGear,
+    RackSpec, Solid, ToothPlane, V3, placement_at, v2,
 };
 
 use super::chord_for;
@@ -500,15 +500,8 @@ pub(in super::super) fn judge_train(seed: u64) -> MechanismVerdict {
     let ring = t.ring.geometry.pitch_radius() + asked.ring_wall.unwrap_or(2.0 * m);
     let half = |bore: Option<f64>| bore.map(|b| b / 2.0);
     let walls = [half(asked.sun_bore), half(asked.planet_bore), Some(ring)];
-    // the train says itself when its ring does not fit these planets
-    let is_even = !t
-        .warnings
-        .iter()
-        .any(|w| matches!(w, GearWarning::UnevenShift { .. }));
     judge_teeth(&mut v, &t, walls);
-    if is_even {
-        judge_planets(&mut v, &t, 0.0);
-    }
+    judge_planets(&mut v, &t, 0.0);
     v
 }
 
@@ -529,6 +522,9 @@ pub(in super::super) fn judge_set(seed: u64) -> MechanismVerdict {
 /// How many places of a step drive are looked at over a turn of its crank. The wheel follows
 /// unevenly, so no judge knows its way
 const STEP_LOOKS: usize = 40;
+
+/// How many turns of a wheel at rest up to half a step are looked at
+const HOLD_LOOKS: u32 = 12;
 
 pub(in super::super) fn judge_steps(seed: u64) -> MechanismVerdict {
     let case = StepCase::new(seed);
@@ -575,8 +571,11 @@ pub(in super::super) fn judge_steps(seed: u64) -> MechanismVerdict {
     }
     // at rest the disk holds the wheel on both sides
     for way in [-0.5, 0.5] {
-        let found = clash(0.0, way * step);
-        v.check(found == Ok(true), || {
+        // a narrow disk may fit into a wide slot half a step on, but not on the way there
+        let found: Vec<_> = (1..=HOLD_LOOKS)
+            .map(|k| clash(0.0, way * step * f64::from(k) / f64::from(HOLD_LOOKS)))
+            .collect();
+        v.check(found.contains(&Ok(true)), || {
             format!("nothing holds the wheel: {found:?}")
         });
     }

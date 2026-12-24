@@ -3,7 +3,9 @@
 mod in_place;
 mod layout;
 
+use super::pair::collides;
 use super::ring_fit::RingFit;
+use super::room::Room;
 use super::{
     ExternalGearOptions, Gear, GearError, GearGeometry, GearKind, GearSpec, InternalGearOptions,
     external_gear, internal_gear, mesh_gears, positive,
@@ -147,6 +149,8 @@ pub struct PlanetaryGear {
     pub sun_contact: f64,
     /// The average number of teeth of planet and ring that touch
     pub ring_contact: f64,
+    /// The least way in mm between any two gears that mesh over a whole turn, square to the teeth
+    pub gap: f64,
     /// Only for a train with a torque
     pub stress: Option<TrainStress>,
     /// What may not work well
@@ -156,65 +160,134 @@ pub struct PlanetaryGear {
 /// Fewer teeth than this on average pass the load on with a jerk
 const LEAST_CONTACT: f64 = 1.2;
 
+/// The shift in modules at which the teeth of the ring fit those of the planets, which sit where the
+/// sun puts them
+fn even_ring_shift(train: PlanetarySpec) -> f64 {
+    train.sun_shift + 2.0 * train.planet_shift
+}
+
+/// The teeth of a train before it becomes solid
+#[derive(Clone, Copy)]
+struct TrainTeeth {
+    layout: PlanetaryLayout,
+    sun: GearSpec,
+    planet: GearSpec,
+    ring: GearSpec,
+}
+
+impl TrainTeeth {
+    fn of(options: &PlanetaryGearOptions) -> Result<Self, GearError> {
+        let train = options.train;
+        let layout = planetary_layout(train)?;
+        if !(options.backlash >= 0.0 && options.backlash.is_finite()) {
+            return Err(GearError::BadBacklash);
+        }
+        if let Some(torque) = options.torque {
+            positive(torque, GearError::BadTorque)?;
+        }
+        let sun = GearSpec {
+            clearance: options.clearance,
+            flank_thinning: options.backlash / 2.0,
+            ..train.sun_size()
+        };
+        let mut planet = GearSpec {
+            teeth: train.planet_teeth,
+            shift: train.planet_shift,
+            lean: train.lean.mirrored(),
+            ..sun
+        };
+        let mut ring = GearSpec {
+            teeth: layout.ring_teeth(),
+            shift: options.ring_shift,
+            ..planet
+        };
+        let inner = GearGeometry::new(planet, GearKind::External)?;
+        let fit = RingFit {
+            gear: inner,
+            ring: &GearGeometry::new(ring, GearKind::Internal)?,
+            distance: layout.center_distance(),
+        };
+        match options.gives_way {
+            GivesWay::RingTips => ring.tip_cut += fit.tip_cut(),
+            GivesWay::InnerFeet => {
+                planet.foot_relief = fit.foot_relief().ok_or(GearError::RingTooTall)?;
+            }
+        }
+        Ok(Self {
+            layout,
+            sun,
+            planet,
+            ring,
+        })
+    }
+
+    /// How close the gears come to each other over a whole turn
+    fn gap(&self) -> Result<f64, GearError> {
+        let planet = GearGeometry::new(self.planet, GearKind::External)?;
+        let sun = GearGeometry::new(self.sun, GearKind::External)?;
+        let ring = GearGeometry::new(self.ring, GearKind::Internal)?;
+        let beside = mesh_gears(&sun, &planet, 1.0)?.gap;
+        Ok(beside.min(ring_gap(&planet, &ring, &self.layout)?))
+    }
+}
+
+/// How close a planet comes to the ring over a whole turn. The sun decides where it sits
+fn ring_gap(
+    planet: &GearGeometry,
+    ring: &GearGeometry,
+    layout: &PlanetaryLayout,
+) -> Result<f64, GearError> {
+    let around = Room {
+        gear: planet,
+        other: ring,
+        distance: layout.center_distance(),
+    };
+    let gap = around.least();
+    if !collides(gap, planet) {
+        return Ok(gap);
+    }
+    Err(if collides(around.play(), planet) {
+        GearError::RingTooTight {
+            shift: even_ring_shift(layout.spec()),
+        }
+    } else {
+        GearError::RingTooTall
+    })
+}
+
 /// Makes a sun, its planets and their ring, and checks how they run
 pub fn planetary_gear(options: PlanetaryGearOptions) -> Result<PlanetaryGear, GearError> {
     let train = options.train;
-    let layout = planetary_layout(train)?;
-    if !(options.backlash >= 0.0 && options.backlash.is_finite()) {
-        return Err(GearError::BadBacklash);
-    }
-    if let Some(torque) = options.torque {
-        positive(torque, GearError::BadTorque)?;
-    }
+    let teeth = TrainTeeth::of(&options)?;
+    let layout = teeth.layout;
     let (thickness, tolerance) = (options.thickness, options.tolerance);
-    let sun_size = GearSpec {
-        clearance: options.clearance,
-        flank_thinning: options.backlash / 2.0,
-        ..train.sun_size()
-    };
-    let mut planet_size = GearSpec {
-        teeth: train.planet_teeth,
-        shift: train.planet_shift,
-        lean: train.lean.mirrored(),
-        ..sun_size
-    };
-    let mut ring_size = GearSpec {
-        teeth: layout.ring_teeth(),
-        shift: options.ring_shift,
-        ..planet_size
-    };
-    let full_ring = GearGeometry::new(planet_size, GearKind::External)
-        .and_then(|planet| Ok((planet, GearGeometry::new(ring_size, GearKind::Internal)?)))?;
-    let fit = RingFit {
-        gear: full_ring.0,
-        ring: &full_ring.1,
-        distance: layout.center_distance(),
-    };
-    match options.gives_way {
-        GivesWay::RingTips => ring_size.tip_cut += fit.tip_cut(),
-        GivesWay::InnerFeet => {
-            planet_size.foot_relief = fit.foot_relief().ok_or(GearError::RingTooTall)?;
-        }
-    }
     let external =
         |spec, bore| external_gear(spec, thickness, ExternalGearOptions { bore, tolerance });
-    let sun = external(sun_size, options.sun_bore)?;
-    let planet = external(planet_size, options.planet_bore)?;
+    let sun = external(teeth.sun, options.sun_bore)?;
+    let planet = external(teeth.planet, options.planet_bore)?;
     // the sun decides where the planets sit, but the shift of the ring must allow some place at all
     planet.geometry.working_angle(
         options.ring_shift - train.planet_shift,
         (train.sun_teeth + train.planet_teeth) as f64,
     )?;
     let ring = internal_gear(
-        ring_size,
+        teeth.ring,
         thickness,
         InternalGearOptions {
             wall: options.ring_wall,
             tolerance,
         },
     )?;
-    let sun_contact = mesh_gears(&sun.geometry, &planet.geometry, thickness)?.contact;
-    let line = planet.geometry.contact_length(&ring.geometry, fit.across());
+    let sun_mesh = mesh_gears(&sun.geometry, &planet.geometry, thickness)?;
+    let sun_contact = sun_mesh.contact;
+    let ring_gap = ring_gap(&planet.geometry, &ring.geometry, &layout)?;
+    let across = RingFit {
+        gear: planet.geometry,
+        ring: &ring.geometry,
+        distance: layout.center_distance(),
+    }
+    .across();
+    let line = planet.geometry.contact_length(&ring.geometry, across);
     let ring_contact = line / sun.geometry.base_pitch() + sun.geometry.overlap(thickness);
     let stress = options.torque.map(|torque| {
         // the same force acts on the teeth of all three gears
@@ -244,7 +317,7 @@ pub fn planetary_gear(options: PlanetaryGearOptions) -> Result<PlanetaryGear, Ge
     if stress.is_some() && shifts > 0.05 {
         warnings.push(GearWarning::StressIgnoresShift);
     }
-    let by = options.ring_shift - (train.sun_shift + 2.0 * train.planet_shift);
+    let by = options.ring_shift - even_ring_shift(train);
     if by.abs() > 1e-6 {
         warnings.push(GearWarning::UnevenShift { by });
     }
@@ -256,6 +329,7 @@ pub fn planetary_gear(options: PlanetaryGearOptions) -> Result<PlanetaryGear, Ge
         layout,
         sun_contact,
         ring_contact,
+        gap: sun_mesh.gap.min(ring_gap),
         stress,
         warnings,
     })

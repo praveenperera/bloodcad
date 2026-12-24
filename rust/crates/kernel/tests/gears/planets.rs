@@ -160,8 +160,8 @@ fn a_loaded_planetary_train_reports_contact_stress_and_warnings() {
     };
     assert_near(sun, 1.0 - 7.5 * 0.116_977_778_440_511, 1e-9);
     assert_near(planet, 1.0 - 6.0 * 0.116_977_778_440_511, 1e-9);
-    let shifted = made(PlanetaryGearOptions {
-        ring_shift: 0.8,
+    let shifted = PlanetaryGearOptions {
+        ring_shift: 1.0,
         ring_wall: Some(9.0),
         torque: Some(20.0),
         ..PlanetaryGearOptions::new(
@@ -172,15 +172,37 @@ fn a_loaded_planetary_train_reports_contact_stress_and_warnings() {
             },
             10.0,
         )
-    });
+    };
+    let gears = made(shifted);
     let [
         GearWarning::StressIgnoresShift,
         GearWarning::UnevenShift { by },
-    ] = shifted.warnings[..]
+    ] = gears.warnings[..]
     else {
-        panic!("{:?}", shifted.warnings)
+        panic!("{:?}", gears.warnings)
     };
-    assert_near(by, -0.1, 1e-12);
+    assert_near(by, 0.1, 1e-12);
+    // a ring that is shifted as much the other way presses on the planets
+    let tight = PlanetaryGearOptions {
+        ring_shift: 0.8,
+        ..shifted
+    };
+    let refused = planetary_gear(tight).unwrap_err();
+    let GearError::RingTooTight { shift } = refused else {
+        panic!("{refused:?}")
+    };
+    assert_near(shift, 0.9, 1e-12);
+    assert!(
+        refused
+            .to_string()
+            .ends_with("need a ring shift of 0.9 modules")
+    );
+    // unless the play makes room for it: tan 20 degrees of 0.1 modules on either side
+    let loose = made(PlanetaryGearOptions {
+        backlash: 0.1 * train().module * 0.36398,
+        ..tight
+    });
+    assert!(loose.gap >= 0.0 && loose.gap < 0.01, "{}", loose.gap);
 }
 
 #[test]
@@ -222,11 +244,15 @@ fn a_ring_with_a_shift_of_its_own_ends_where_the_planets_really_touch_it() {
     let g = made(PlanetaryGearOptions {
         clearance: 0.2,
         ring_shift: 0.4,
+        backlash: 0.1,
         ..PlanetaryGearOptions::new(train, 2.0)
     });
-    // both follow from the base circles, 12.5170 and 34.7694 mm wide and 24.4955 mm apart
-    assert_near(g.ring.geometry.tip_radius(), 36.68306, 1e-5);
-    assert_near(g.ring_contact, 1.6208, 1e-4);
+    // both follow from the base circles, 12.5170 and 34.7694 mm wide and 24.4955 mm apart, and from
+    // flanks that a rack cuts 1.35 mm deep, and 0.0347 mm more for the play
+    assert_near(g.ring.geometry.tip_radius(), 36.6536, 1e-4);
+    // the strings to both ends of a flank are 8.5350 and 1.3607 mm long, with 4.3692 mm from tooth to
+    // tooth
+    assert_near(g.ring_contact, 1.6420, 1e-4);
 }
 
 #[test]
@@ -343,6 +369,26 @@ fn a_planetary_set_prints_where_its_gears_belong() {
         assert!(laid[0].closest_points(part).distance > least);
     }
     assert_near(laid[1].closest_points(&laid[4]).distance, 0.3, 0.1);
+}
+
+#[test]
+fn corners_keep_the_gap_of_a_set_as_flanks_do() {
+    // with flanks 0.487 mm apart, tips of the planets still came within 0.461 mm of the feet of
+    // this sun
+    let train = PlanetarySpec {
+        lean: arrow(20.6, GearHand::Right),
+        sun_shift: -0.068,
+        planet_shift: -0.013,
+        ..PlanetarySpec::new(1.027, 23, 13, 2)
+    };
+    let spec = PlanetarySetSpec {
+        tolerance: Tolerance::new(0.0103, 12.0).unwrap(),
+        ..PlanetarySetSpec::new(train, 7.0, 0.4662)
+    };
+    let s = print_in_place_planetary(spec).unwrap();
+    assert!(s.train.gap >= 0.4662 + 0.02);
+    let tree = s.assembly("set").unwrap();
+    assert_eq!(tree.check_clearance(0.4662, &[]), Ok(()));
 }
 
 #[test]

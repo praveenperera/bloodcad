@@ -144,11 +144,45 @@ fn ring_teeth_end_where_the_gear_inside_can_touch_them() {
 }
 
 #[test]
-fn teeth_cross_each_other_in_a_ring_with_only_four_more() {
+fn a_ring_with_too_few_more_teeth_is_refused_with_the_number_that_works() {
     let gear = spur(thinned(20, 2.0, 0.05), 3.0);
-    let ring = ring_around(&gear, 24, 3.0);
+    let around = |teeth| {
+        internal(GearSpec {
+            teeth,
+            ..gear.geometry.spec()
+        })
+    };
+    let refused = mesh_gears(&gear.geometry, &around(24), 3.0).unwrap_err();
+    assert_eq!(refused, GearError::RingTooSmall { teeth: Some(26) });
+    assert!(refused.to_string().ends_with("which needs 26 teeth"));
+    // one tooth less still crosses, and the number that was told runs with the whole play
+    let refused = mesh_gears(&gear.geometry, &around(25), 3.0).err();
+    assert_eq!(refused, Some(GearError::RingTooSmall { teeth: Some(26) }));
+    let ring = ring_around(&gear, 26, 3.0);
     let mesh = mesh_gears(&gear.geometry, &ring.geometry, 3.0).unwrap();
-    assert!(gap(&gear, &ring, &mesh) < -0.2);
+    assert!(mesh.gap > 0.0);
+    assert!(gap(&gear, &ring, &mesh) > mesh.gap - 0.01);
+}
+
+#[test]
+fn tips_that_reach_the_feet_are_refused_with_the_height_that_works() {
+    // without a clearance, and with shifts that pull the axes closer than the teeth are high
+    let tall = GearSpec {
+        shift: 0.6,
+        clearance: 0.0,
+        ..thinned(18, 2.0, 0.05)
+    };
+    let refused = mesh_gears(&external(tall), &external(tall), 3.0).unwrap_err();
+    let GearError::TeethTooTall { tip_cut: Some(cut) } = refused else {
+        panic!("{refused:?}")
+    };
+    let short = |tip_cut| external(GearSpec { tip_cut, ..tall });
+    let mesh = mesh_gears(&short(cut), &short(cut), 3.0).unwrap();
+    assert!(mesh.gap > -2e-4 && mesh.gap < 2e-3);
+    // full tips are 21.2 mm from their axis and roots 17.2 mm, so 38.4 mm have to fit between both
+    assert_near(2.0 * cut, 38.4 - mesh.center_distance, 2.2e-3);
+    let refused = mesh_gears(&short(cut - 0.001), &short(cut - 0.001), 3.0);
+    assert!(matches!(refused, Err(GearError::TeethTooTall { .. })));
 }
 
 #[test]
