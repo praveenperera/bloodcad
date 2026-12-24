@@ -45,10 +45,6 @@ of each family, no point of 518,640 lies farther off than the part itself says, 
   the place, and nothing refuses it when it gets thin
 - brepjs calls its operations by other names. They stand in the comments of the kernel
 
-### Tests of Blood that wait
-
-- `a post with a blend prints without a problem` needs the checks of printing. The files of 289 blends pass `bloodcad-check`
-
 ## Free-form surfaces
 
 `stress digest free all 1 300` and `stress digest stretched all 1 1500` compare whole results as `fields` does.
@@ -64,7 +60,9 @@ of each family, no point of 518,640 lies farther off than the part itself says, 
 | `stretch` | `stretch.rs`, `stretch/{prism,slab}.rs` | same |
 | `freeform_sweep` | none yet | needs the frames and laws of sweeps along a path |
 
-Of 7,136 solids and refusals of free surfaces all are the same, and so are 6,000 stretches, refusals among them.
+Of 7,136 solids and refusals of free surfaces 7,098 are the same. The others are refusals of surfaces that run into themselves in
+several places. Since the core searches faster, it can come upon another one of these first. All 6,000 stretches are the same, refusals
+among them.
 
 Models use these through `bloodcad`: `Wire`, `FreeSurface`, `FreePatch`, `GuidedLoft`, `Solid::stretched` and
 `Solid::stretched_at`. [docs/surfaces.md](docs/surfaces.md) and [docs/stretch.md](docs/stretch.md) show them.

@@ -50,5 +50,6 @@ fn main() -> bloodcad::Result<()> {
 
 - A wall, bar or gap needs two cells. A thinner one is refused with its place and never lost without a word
 - A sharp edge is rounded by up to 0.9 of a cell, so cut holes for screws and flat faces after the step on a grid and not before
+- To choose a round face afterwards, its radius should be at least four cells. On fewer it falls apart into flat facets
 - Half the cell takes 8 times the memory. A grid with too many samples is refused before it takes any, and the fault has a cell that fits
 - A check within the error of the grid answers `not_clear` and never `holds`. Use smaller cells, or leave more room
