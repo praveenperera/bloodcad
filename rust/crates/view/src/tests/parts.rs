@@ -3,7 +3,7 @@
 use std::f64::consts::{PI, SQRT_2};
 
 use bloodcad_kernel::trig::sin;
-use bloodcad_kernel::{BoxPosition, block as solid_block, v3};
+use bloodcad_kernel::{BoxPosition, V3, block as solid_block, v3};
 
 use crate::mesh::Bend;
 use crate::paint::SPOT;
@@ -296,4 +296,27 @@ fn a_part_in_a_color_of_its_own_has_it_where_the_light_falls_straight() {
         drawn(&cube, &[View::Top]).color_at(0, middles[0]),
         shaded(blue, bright)
     );
+}
+
+#[test]
+fn a_step_around_the_first_layer_is_no_overhang() {
+    let span = |low: V3, high: V3| solid_block(high - low, BoxPosition::Corner(low)).unwrap();
+    // a plate with a recess whose ceiling of 60 mm² is 2 mm above the bed
+    let whole = span(at(0.0, 0.0, 0.0), at(20.0, 10.0, 5.0));
+    let whole = whole.cut(&span(at(5.0, 2.0, -1.0), at(15.0, 8.0, 2.0)));
+    let whole = whole.unwrap();
+    // without 1 mm on every side, up to 1 mm above the bed
+    let ring = span(at(-1.0, -1.0, -1.0), at(21.0, 11.0, 1.0));
+    let ring = ring.cut(&span(at(1.0, 1.0, -2.0), at(19.0, 9.0, 2.0)));
+    let own = Mesh::of_solid(&whole.cut(&ring.unwrap()).unwrap()).unwrap();
+    let whole = Mesh::of_solid(&whole).unwrap();
+    let part = || Part::new("plate", own.clone()).unwrap();
+
+    let plain = part().with_overhangs(45.0).unwrap();
+    assert!(is_near(plain.overhang.unwrap().area, 60.0 + 56.0, 1e-9));
+    let known = part().with_overhangs_of(45.0, &whole).unwrap();
+    assert!(is_near(known.overhang.unwrap().area, 60.0, 1e-9));
+    assert!(is_near(known.painted(Paint::Overhang), 60.0, 1e-9));
+    let refused = part().with_overhangs_of(91.0, &whole);
+    assert_eq!(refused.unwrap_err(), SheetError::BadAngle);
 }
