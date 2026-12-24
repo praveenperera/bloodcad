@@ -2,7 +2,9 @@
 
 use std::time::Duration;
 
-use bloodcad::{Design, Length, Part, PartFit, Point3, Printer, Requirement, Solid, Volume};
+use bloodcad::{
+    Clearance, Design, Length, Part, PartFit, Point3, Printer, Requirement, Solid, Volume,
+};
 
 use super::{About, Known, Pace};
 use crate::diagnostic::Code as ErrorCode;
@@ -73,7 +75,8 @@ fn a_run_without_time_ends_while_it_looks_for_lost_requirements() {
 fn an_equal_ask_is_found_and_no_other() {
     let (own, other) = (cube("own", 0.0), cube("other", 5.0));
     let fit = |gap: f64, z: f64| {
-        let fit = PartFit::clearance(&own, &other, mm(gap)).expect("the gap is wide");
+        let gap = Clearance::new(mm(gap)).expect("the gap is wide");
+        let fit = PartFit::clearance(&own, &other, gap).expect("two parts");
         let way = Point3::new(mm(z), mm(0.0), mm(1.0));
         fit.pulled(way).expect("it is a clearance")
     };

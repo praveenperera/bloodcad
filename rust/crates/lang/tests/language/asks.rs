@@ -70,8 +70,8 @@ fn build() -> Result<Design> {
         .Limited(part, ..) => design(parts: [part])
     }
 }",
-            "Limited",
-            "`light`, which this leaves out, asks something of a part",
+            "light",
+            "a `Limited` asks something of its parts here",
         ),
         // a parameter
         (
