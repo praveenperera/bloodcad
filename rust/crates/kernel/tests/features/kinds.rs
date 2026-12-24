@@ -5,6 +5,7 @@ use bloodcad_kernel::{
 
 use super::super::support::{around, assert_near, raised, stood};
 use super::parts::{any, cube, drilled, funnel, joined, only, pin, prism, rod, told, without};
+use crate::files::stored;
 use bloodcad_kernel::Direction;
 
 #[test]
@@ -35,21 +36,20 @@ fn a_plate_tells_every_kind_of_hole_in_it() {
             rod(1.0, 60.0, v3(80.0, 0.0, 5.0), Direction::Y),
         ],
     );
-    assert_eq!(
-        told(&part),
-        [
-            "hole, 2 mm, through, 50 mm long, at (80, 50, 5) along -y",
-            "hole, 3 mm, through, 10 mm long, countersink 6 mm wide at 90 degrees, \
+    let expected = [
+        "hole, 2 mm, through, 50 mm long, at (80, 50, 5) along -y",
+        "hole, 3 mm, through, 10 mm long, countersink 6 mm wide at 90 degrees, \
              at (32, 25, 10) along -z",
-            "hole, 3.4 mm, through, 10 mm long, counterbore 6 mm wide and 4 mm deep, \
+        "hole, 3.4 mm, through, 10 mm long, counterbore 6 mm wide and 4 mm deep, \
              at (44, 25, 10) along -z",
-            "hole, 4 mm, blind, 6 mm deep, flat floor, at (20, 25, 10) along -z",
-            "hole, 4.2 mm, through, 10 mm long, at (10, 25, 10) along -z",
-            "hole, 5 mm, blind, 5 mm deep, pointed floor of 118.072 degrees, \
+        "hole, 4 mm, blind, 6 mm deep, flat floor, at (20, 25, 10) along -z",
+        "hole, 4.2 mm, through, 10 mm long, at (10, 25, 10) along -z",
+        "hole, 5 mm, blind, 5 mm deep, pointed floor of 118.072 degrees, \
              at (56, 25, 10) along -z",
-            "hole, 6 mm, blind, 5 mm deep, round floor, at (68, 25, 10) along -z",
-        ]
-    );
+        "hole, 6 mm, blind, 5 mm deep, round floor, at (68, 25, 10) along -z",
+    ];
+    assert_eq!(told(&part), expected);
+    assert_eq!(told(&stored(&part)), expected);
 }
 
 #[test]
@@ -94,10 +94,12 @@ fn a_hole_goes_through_only_where_a_drill_could_leave() {
     .into_iter()
     .enumerate()
     {
-        let t = s.topology().unwrap();
-        let count = |finder| t.features().find(&finder).unwrap().count();
-        let found = (count(any().holes().through()), count(any().holes().blind()));
-        assert_eq!(found, (through, shut), "part {n}: {:?}", told(&s));
+        for s in [stored(&s), s] {
+            let t = s.topology().unwrap();
+            let count = |finder| t.features().find(&finder).unwrap().count();
+            let found = (count(any().holes().through()), count(any().holes().blind()));
+            assert_eq!(found, (through, shut), "part {n}: {:?}", told(&s));
+        }
     }
     assert_eq!(
         told(&taper)[0],
@@ -110,22 +112,20 @@ fn a_wide_bore_over_two_narrower_ones_narrows_and_a_hole_aside_leaves_its_floor_
     let block = drilled(&stood(40.0, 40.0, 10.0), v3(20.0, 20.0, 10.0), 2.0, None);
     let steps = drilled(&block, v3(20.0, 20.0, 10.0), 4.0, Some(5.0));
     let steps = drilled(&steps, v3(20.0, 20.0, 10.0), 7.0, Some(2.0));
-    assert_eq!(
-        told(&steps),
-        [
-            "hole, 4 mm, through, 8 mm long, counterbore 8 mm wide and 3 mm deep, \
+    let expected = [
+        "hole, 4 mm, through, 8 mm long, counterbore 8 mm wide and 3 mm deep, \
              at (20, 20, 8) along -z",
-            "hole, 14 mm, through, 2 mm long, narrows to 8 mm, at (20, 20, 10) along -z",
-        ]
-    );
+        "hole, 14 mm, through, 2 mm long, narrows to 8 mm, at (20, 20, 10) along -z",
+    ];
+    assert_eq!(told(&steps), expected);
+    assert_eq!(told(&stored(&steps)), expected);
     let aside = drilled(&block, v3(22.0, 20.0, 10.0), 6.0, Some(5.0));
-    assert_eq!(
-        told(&aside),
-        [
-            "hole, 4 mm, through, 5 mm long, at (20, 20, 5) along -z",
-            "hole, 12 mm, blind, 5 mm deep, flat floor, at (22, 20, 10) along -z",
-        ]
-    );
+    let expected = [
+        "hole, 4 mm, through, 5 mm long, at (20, 20, 5) along -z",
+        "hole, 12 mm, blind, 5 mm deep, flat floor, at (22, 20, 10) along -z",
+    ];
+    assert_eq!(told(&aside), expected);
+    assert_eq!(told(&stored(&aside)), expected);
 }
 
 #[test]

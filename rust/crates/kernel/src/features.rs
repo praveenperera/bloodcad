@@ -20,12 +20,13 @@ use std::fmt;
 
 use crate::chosen::{ChosenFaces, FacesFrom, sorted_once};
 use crate::ids::{Id, Table, Triangle, id};
+use crate::order::by_key;
 use crate::plane::{Axis, Direction};
 use crate::topology::{FaceId, Grouping, Topology};
 use crate::vector::V3;
 
 use kinds::{Spot, Way};
-use rims::{Rims, by_key};
+use rims::Rims;
 use rows::Rows;
 
 pub use find::{FeatureFinder, FeatureRule, FeatureShape, Features};

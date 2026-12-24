@@ -11,9 +11,10 @@ use crate::topology::{FaceId, Topology};
 use crate::trig::tan;
 use crate::vector::V3;
 
-use super::rims::{Arc, End, Reach, by_size, turned};
+use super::rims::{Arc, End, Reach, turned};
 use super::walls::RoundWall;
 use super::{Feature, FeatureKind, Find, NEAR, Search, WHOLE};
+use crate::order::by_size;
 
 /// Less of a circle than this is an arc in a wall, and not half of a hole that somebody cut through
 const HALF_HOLE: f64 = 160.0;

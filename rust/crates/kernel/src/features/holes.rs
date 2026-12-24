@@ -6,9 +6,10 @@ use crate::surface::Surface;
 use crate::topology::FaceId;
 use crate::vector::V3;
 
-use super::rims::{ConeEnds, End, WallEnd, by_key};
+use super::rims::{ConeEnds, End, WallEnd};
 use super::walls::RoundWall;
 use super::{FeatureKind, Find, HoleEnd, NEAR, Search, WHOLE};
+use crate::order::by_key;
 
 /// The end of a hole, where it is measured from, and the faces that belong to it
 struct EndFind {

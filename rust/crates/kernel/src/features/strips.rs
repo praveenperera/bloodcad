@@ -6,9 +6,10 @@ use crate::surface::Surface;
 use crate::topology::{EdgeKind, FaceId};
 use crate::vector::V3;
 
-use super::rims::{ConeEnds, FaceRim, by_key};
+use super::rims::{ConeEnds, FaceRim};
 use super::rounds::middle_way;
 use super::{FeatureKind, Find, Search};
+use crate::order::by_key;
 
 /// A cone wider than this part of its radius is a shape of its own and no chamfer
 const CONE_WIDTH: f64 = 0.35;

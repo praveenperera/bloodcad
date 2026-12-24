@@ -180,7 +180,7 @@ impl Solid {
             ),
             SkinErrorKind::Unrecorded => (
                 FaultCode::NotExact,
-                "use a solid that this program made, not one from a file",
+                "choose a flat, cylindrical or conical face",
             ),
             SkinErrorKind::NoDirection => (
                 FaultCode::ParallelDirections,

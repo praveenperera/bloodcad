@@ -40,7 +40,7 @@ pub enum SkinErrorKind {
     OnEdge,
     /// A face that bulges, or a free one
     CannotUnroll,
-    /// Triangles that nobody recorded a surface for, as from a file
+    /// Triangles from a file that curve in a way that nobody can name
     Unrecorded,
     /// An upright direction that points straight out of the surface, or a place on an axis or at the
     /// tip of a cone
@@ -75,7 +75,7 @@ impl fmt::Display for SkinErrorKind {
             Self::OffSurface => "the part has no surface within 0.1 mm of the place",
             Self::OnEdge => "the place is on an edge between two faces",
             Self::CannotUnroll => "the face bulges, so no flat drawing fits on it",
-            Self::Unrecorded => "nobody recorded the surface of the face",
+            Self::Unrecorded => "the triangles of the face show no surface with a name",
             Self::NoDirection => "the upright direction points straight out of the surface",
             Self::AcrossCut => "the edge of the face winds across the line on its far side",
             Self::Shape(kind) => return kind.fmt(f),
@@ -405,14 +405,27 @@ impl Solid {
     ///
     /// `at` may lie up to 0.1 mm from the surface. `up` is the direction on the surface where the y
     /// axis of the drawing points, or as near to it as the surface allows. Works on flat,
-    /// cylindrical and conical faces, outside of a part and in a hole
+    /// cylindrical and conical faces, outside of a part and in a hole. On a part from a file it looks
+    /// for the surface first, as [`Solid::with_surfaces_found`] does
     pub fn skin_at(&self, at: V3, up: Direction) -> Result<Skin, SkinError> {
-        let face = self.skin_face(at)?;
-        Unrolled::new(self.faces().surfaces[face], at, up).map(Skin)
+        let near = self.skin_triangles(at)?;
+        let known = self.known_at(&near);
+        let s = known.as_ref().unwrap_or(self);
+        let face = s.skin_face(at, &near)?;
+        Unrolled::new(s.faces().surfaces[face], at, up).map(Skin)
     }
 
-    /// The face at a place, which may lie up to 0.1 mm from it
-    fn skin_face(&self, at: V3) -> Result<FaceNumber, SkinError> {
+    /// The solid with the surfaces of its file found, if that tells what lies at a place
+    fn known_at(&self, near: &[Triangle]) -> Option<Self> {
+        if !near.iter().any(|&t| self.is_unknown(t)) {
+            return None;
+        }
+        let known = self.with_surfaces_known(self.rounding());
+        (!near.iter().any(|&t| known.is_unknown(t))).then_some(known)
+    }
+
+    /// The triangles at a place, which may lie up to 0.1 mm from them. At least one
+    fn skin_triangles(&self, at: V3) -> Result<Vec<Triangle>, SkinError> {
         let gap = |t: Triangle| point_triangle_gap2(at, self.triangle(t)).sqrt();
         let gaps: Vec<(Triangle, f64)> = self.triangles().map(|t| (t, gap(t))).collect();
         let nearest = gaps.iter().fold(f64::INFINITY, |least, g| least.min(g.1));
@@ -420,14 +433,19 @@ impl Solid {
         if !is_near {
             return Err(SkinErrorKind::OffSurface.at(at));
         }
+        let near = gaps.iter().filter(|g| g.1 <= nearest + LEVEL);
+        Ok(near.map(|&(t, _)| t).collect())
+    }
+
+    /// The face of the triangles at a place
+    fn skin_face(&self, at: V3, near: &[Triangle]) -> Result<FaceNumber, SkinError> {
         let of = &self.faces().of;
-        let mut here = gaps
-            .iter()
-            .filter(|g| g.1 <= nearest + LEVEL)
-            .map(|&(t, _)| t);
-        let face = of[here.next().expect("the nearest triangle is near")];
+        let face = of[near[0]];
         // flat faces that go on in one plane are as good as one
-        if here.any(|t| of[t] != face && !self.goes_on(face, t)) {
+        if near
+            .iter()
+            .any(|&t| of[t] != face && !self.goes_on(face, t))
+        {
             return Err(SkinErrorKind::OnEdge.at(at));
         }
         Ok(face)
