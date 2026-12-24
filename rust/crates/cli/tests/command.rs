@@ -380,7 +380,7 @@ fn a_check_tells_files_that_a_killed_export_of_another_design_left() {
     assert_has(
         &text,
         &[
-            "The files in made are stale",
+            "The files in made are stale: they are not of this design. Do not print them, and export again",
             "stale made/block.3mf: it is of another design or of an earlier state of this one",
         ],
     );
@@ -403,6 +403,41 @@ fn a_check_tells_files_that_a_killed_export_of_another_design_left() {
     let (_, text) = folder.told(&[&check[..], &["--json"]].concat());
     assert_eq!(field(&text, "state"), "\"incomplete\"");
     assert_has(&text, &["\"stale\":[]", "\"missing\":[\"made/block.3mf\"]"]);
+}
+
+/// Without a design nobody can compare files, but a folder without any holds nothing to print
+#[cfg(unix)]
+#[test]
+fn a_folder_that_cannot_be_read_is_not_an_empty_one() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let folder = Folder::new("unread", &[("bad.bcad", "model { design(parts: [none]) }")]);
+    let made = folder.0.join("made");
+    let state = || {
+        let (exit, text) = folder.told(&["check", "bad.bcad", "--out", "made", "--json"]);
+        assert_eq!(exit, 1, "{text}");
+        let start = text.find("\"files_there\":").expect("the files there");
+        ["state", "reason"].map(|name| field(&text[start..], name).to_string())
+    };
+    let nothing = ["\"nothing\"", "null"];
+    assert_eq!(state(), nothing);
+    fs::create_dir(&made).expect("a folder");
+    assert_eq!(state(), nothing);
+
+    fs::write(made.join("block.3mf"), "from before").expect("a file");
+    let compared = "\"the model gives no design to compare them with\"";
+    assert_eq!(state(), ["\"unknown\"", compared]);
+
+    // the superuser can read any folder
+    let mode = |mode| fs::set_permissions(&made, fs::Permissions::from_mode(mode));
+    mode(0o000).expect("permissions");
+    let is_closed = fs::read_dir(&made).is_err();
+    let told = state();
+    mode(0o755).expect("permissions");
+    if is_closed {
+        assert_eq!(told[0], "\"unknown\"");
+        assert!(told[1].contains("the folder cannot be read"), "{told:?}");
+    }
 }
 
 /// What a kill leaves in the list while an export with `--anew` replaces the files

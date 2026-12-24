@@ -323,7 +323,9 @@ fn there_text(out: &mut String, start: &str, folder: &Path, there: &FilesThere) 
     };
     let headline = match state(own) {
         State::OfThisDesign => return,
-        State::Stale => "are stale: they are not of this design. Do not print them",
+        State::Stale => {
+            "are stale: they are not of this design. Do not print them, and export again"
+        }
         State::Incomplete => "are not complete. Export again",
         State::Changed => "are of this design, but for what somebody changed since",
     };

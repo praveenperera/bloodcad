@@ -1,5 +1,6 @@
 //! From a model to a design that is checked, and to its files
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -71,12 +72,19 @@ impl Build {
                 why: fault.reason.clone(),
                 hint: hint_of(&fault),
             },
-            None if folder.read_dir().is_err() => FilesThere::Nothing,
-            None => FilesThere::Unknown {
-                why: "the model gives no design to compare them with".into(),
-                hint: None,
-            },
+            None => Self::files_of_nobody(folder),
         }
+    }
+
+    /// The files in a folder while the model gives no design. Only one that is not there or holds nothing has none
+    fn files_of_nobody(folder: &Path) -> FilesThere {
+        let why = match folder.read_dir().map(|mut files| files.next().is_none()) {
+            Ok(true) => return FilesThere::Nothing,
+            Err(error) if error.kind() == ErrorKind::NotFound => return FilesThere::Nothing,
+            Ok(false) => "the model gives no design to compare them with".into(),
+            Err(error) => format!("the folder cannot be read: {error}"),
+        };
+        FilesThere::Unknown { why, hint: None }
     }
 }
 

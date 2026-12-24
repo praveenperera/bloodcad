@@ -26,7 +26,8 @@ such as the model before its last change, and names those that somebody changed 
 `nothing`, `of_this_design`, `stale`, `incomplete` where files are gone, `changed`, or `unknown` where nobody can tell, with `reason`
 and `hint`. The lists `stale`, `missing` and `changed` name the files. A second export keeps each part at its place in the files, as
 projects of OrcaSlicer know them by it. `--anew` lays them out as for the first time and removes the files of parts that are gone.
-A file that somebody changed is never replaced. Lines that begin with `left` name files of an earlier export that are still there.
+A file that somebody changed is never replaced: the export is refused then, also where `check` had only called the files stale, as
+it does not know of files that no export has named. Lines that begin with `left` name files of an earlier export that are still there.
 After `--anew` such a file no longer fits the new ones, so do not open it together with them.
 
 The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bcad) and [channel](../models/channel.bcad) show most of it.
