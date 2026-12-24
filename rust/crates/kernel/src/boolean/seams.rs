@@ -452,4 +452,6 @@ impl<'a> Rings<'a> {
 }
 
 #[cfg(test)]
+mod balance;
+#[cfg(test)]
 mod tests;

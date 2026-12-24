@@ -94,6 +94,11 @@ fn line(made: Made<kernel::Wire>) -> Result<Wire> {
 
 /// How a drawing falls onto a part: straight along the normal of a plane, against its direction
 ///
+/// The fall starts at the plane. Each area lands on the first surface below it, and what lies over
+/// the plane does not count, so a plane between a roof and a floor puts the drawing on the floor. A
+/// plane inside of the material is refused, and so is an area that would land on two pieces of
+/// surface
+///
 /// A plane does for one, with a stretch of up to 1.25
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Projection {

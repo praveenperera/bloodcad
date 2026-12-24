@@ -4,6 +4,7 @@ use std::collections::VecDeque;
 use std::f64::consts::TAU;
 
 use super::net::{Cells, Net};
+use crate::skin::Span;
 use crate::tolerance::{JOIN, SPECK};
 use crate::trig::sin_cos;
 use crate::vector::{V2, v2};
@@ -16,7 +17,7 @@ const RIM: u32 = 8;
 pub(in super::super) struct Drawn {
     /// How much of the ups and downs the line can follow, from 0 to 1
     pub(in super::super) share_left: f64,
-    /// From the lowest to the highest point of the map, in mm
+    /// From the lowest to the highest point of what the line leaves, in mm
     pub(in super::super) depth: f64,
 }
 
@@ -48,11 +49,8 @@ impl TextureShape {
             .outermost(r, Reach::Highest)
             .outermost(r, Reach::Highest)
             .outermost(r, Reach::Lowest);
-        let heights = &self.net.heights;
-        let low = heights.iter().fold(f64::INFINITY, |low, &h| low.min(h));
-        let high = heights
-            .iter()
-            .fold(f64::NEG_INFINITY, |high, &h| high.max(h));
+        // from what the line leaves, as a narrow ridge over the rest does not print
+        let heights = Span::of(drawn.heights.iter().copied());
         let before = self.net.spread();
         Drawn {
             share_left: if before > SPECK {
@@ -60,7 +58,7 @@ impl TextureShape {
             } else {
                 1.0
             },
-            depth: high - low,
+            depth: heights.length(),
         }
     }
 }

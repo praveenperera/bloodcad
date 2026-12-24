@@ -100,3 +100,26 @@ fn lines_that_follow_a_face() {
         assert_eq!(SkinRun::Wire.judge(seed).faults, [""; 0], "{seed}");
     }
 }
+
+#[test]
+fn drawings_that_fall_past_overhangs_holes_and_other_floors() {
+    // the others meet a hole, a second floor or a step, which has to be refused
+    assert_eq!(solids(SkinRun::Landing, 1..41), 13);
+}
+
+#[test]
+fn grips_that_go_out_over_the_end_of_a_part() {
+    // where the grooves of these run out, rounding once decided whether they end in long triangles
+    assert_eq!(solids(SkinRun::OpenGrip, 1..41), 17);
+    assert_eq!(solids(SkinRun::OpenGrip, [298]), 1);
+}
+
+#[test]
+fn small_holes_through_thin_walls_around_small_radii() {
+    // the tool of these crossed itself behind the wall, where it only had to end sooner
+    assert_eq!(solids(SkinRun::Small, [447, 1854]), 2);
+    // these holes are smaller than the engine can keep apart
+    assert_eq!(solids(SkinRun::Small, [736, 977]), 0);
+    // one of the drawings touches itself, so there is none
+    assert_eq!(solids(SkinRun::Small, 1..41), 39);
+}

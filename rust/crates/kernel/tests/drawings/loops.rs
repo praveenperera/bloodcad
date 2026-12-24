@@ -100,10 +100,10 @@ fn loose_loops_may_lie_closer_than_the_chord() {
     assert_near(ring.as_arcs(0.001, 1000).unwrap().area(), ring.area(), 1e-9);
     // loops that really cross or touch are still found, with their place
     let hole = circle(1.0).moved(Affine2::turn(2.0)).unwrap();
-    for x in [49.0001, 49.0] {
+    for (x, off) in [(49.0001, 0.02), (49.0, 0.01)] {
         let out = hole.moved(Affine2::shift(x, 0.0)).unwrap();
         let at = refused_at(sorted(&[circle(50.0), out]), ShapeErrorKind::Touching);
-        assert!((at - v2(50.0, 0.0)).len() < 0.02, "{at:?}");
+        assert!((at - v2(50.0, 0.0)).len() < off, "{at:?}");
     }
     // also halfway between two corners of the facets, where those stay apart
     for (far, is_apart) in [(9.999, false), (10.0, false), (10.0001, true)] {
