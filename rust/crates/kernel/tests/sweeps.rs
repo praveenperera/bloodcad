@@ -9,6 +9,7 @@ mod sweeps {
     mod paths;
     mod pipes;
     mod prisms;
+    mod punches;
     mod screws;
     mod springs;
     mod support;

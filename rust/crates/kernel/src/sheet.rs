@@ -1,7 +1,9 @@
 //! Drawings on planes in space, and what they sweep
 
+mod drafted;
 mod lofts;
 mod nest;
+mod punch;
 mod until;
 
 use crate::affine::{Affine, Affine2};
@@ -19,6 +21,8 @@ use crate::solid::{Solid, Weaving};
 use crate::sweep::{Section, loft_with, revolve_with, turn_steps};
 use crate::tolerance::{JOIN, MOST_TRIANGLES, REACH, Tolerance};
 use crate::vector::{ORIGIN, V3, v2};
+
+pub use punch::PunchOptions;
 
 /// A drawing on a plane in space: flat faces that can become solids
 #[derive(Clone, Debug, PartialEq)]

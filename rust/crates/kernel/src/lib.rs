@@ -170,7 +170,7 @@ pub use printing::{
     OverhangPlace, PrintRoom, SMALL_OVERHANG,
 };
 pub use profile::Profile;
-pub use sheet::Sheet;
+pub use sheet::{PunchOptions, Sheet};
 pub use shells::{GridMade, WallError, WallWay, Walled};
 pub use shown::{FoundSurface, Sureness};
 pub use side::PointSide;
