@@ -102,10 +102,11 @@ impl Placed {
     }
 }
 
-/// A straight way or a turn of one part, as the judge writes it
+/// A straight way, a turn or a screw of one part, as the judge writes it
 pub(in super::super) struct Move {
     part: String,
-    how: How,
+    /// One, or a turn and a slide at the same time
+    how: Vec<How>,
 }
 
 enum How {
@@ -118,15 +119,32 @@ impl Move {
     fn turn_z(part: String, degrees: f64, at: [f64; 2]) -> Self {
         Self {
             part,
-            how: How::Turn(degrees, "z", at),
+            how: vec![How::Turn(degrees, "z", at)],
         }
     }
 
     /// The move of a drive, or none if its axis leans
-    pub(in super::super) fn of(part: &str, m: PartMove, value: f64) -> Option<Self> {
+    pub(in super::super) fn of(part: &str, moves: &[PartMove], value: f64) -> Option<Self> {
+        let how: Option<Vec<_>> = moves.iter().map(|&m| How::of(m, value)).collect();
+        Some(Self {
+            part: part.into(),
+            how: how?,
+        })
+    }
+
+    /// This share of it
+    pub(in super::super) fn written(&self, share: f64) -> String {
+        let all = self.how.iter().map(|h| h.written(share));
+        let all: Vec<_> = all.collect();
+        format!("{} {}", self.part, all.join(" "))
+    }
+}
+
+impl How {
+    fn of(m: PartMove, value: f64) -> Option<Self> {
         let far = m.ratio() * value;
-        let how = match m {
-            PartMove::Slide { along, .. } => How::Slide(along.vector() * far),
+        Some(match m {
+            PartMove::Slide { along, .. } => Self::Slide(along.vector() * far),
             PartMove::Turn { around, .. } => {
                 let (way, at) = (around.direction.vector(), around.through);
                 let ways = [
@@ -135,25 +153,19 @@ impl Move {
                     (way.z, "z", [at.x, at.y]),
                 ];
                 let (w, name, at) = ways.into_iter().find(|(w, ..)| w.abs() > 1.0 - 1e-12)?;
-                How::Turn(far * w.signum(), name, at)
+                Self::Turn(far * w.signum(), name, at)
             }
-        };
-        Some(Self {
-            part: part.into(),
-            how,
         })
     }
 
-    /// This share of it
-    pub(in super::super) fn written(&self, share: f64) -> String {
-        let part = &self.part;
-        match self.how {
-            How::Slide(by) => {
+    fn written(&self, share: f64) -> String {
+        match *self {
+            Self::Slide(by) => {
                 let by = by * share;
-                format!("{part} slide {} {} {}", by.x, by.y, by.z)
+                format!("slide {} {} {}", by.x, by.y, by.z)
             }
-            How::Turn(degrees, axis, [a, b]) => {
-                format!("{part} turn {} around {axis} {a} {b}", degrees * share)
+            Self::Turn(degrees, axis, [a, b]) => {
+                format!("turn {} around {axis} {a} {b}", degrees * share)
             }
         }
     }
@@ -181,7 +193,7 @@ fn judge_way(v: &mut MechanismVerdict, d: &GearDrive) {
         Ok(s) => s,
         Err(e) => return v.check(false, || format!("{e:?}")),
     };
-    if let Some(follow) = Move::of("second", d.follow, d.tooth) {
+    if let Some(follow) = Move::of("second", &[d.follow], d.tooth) {
         let parts = Placed::of(&[("first", &d.first), ("second", &second)]);
         let drive = Move::turn_z("first".into(), d.tooth, [0.0; 2]);
         return parts.are_free(v, &[&drive, &follow], 0.0);

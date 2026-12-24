@@ -388,7 +388,7 @@ fn a_lamp_on_a_ball_keeps_clear_of_everything_around_it_or_is_refused() {
     let far = with_post(17.0);
     far.check().unwrap();
     // a lamp that is long to one side comes there once somebody turns it
-    let top = far.second().bounds().high.z.in_mm();
+    let top = far.second().bounds().high().z.in_mm();
     let lamp = boxed([2.0, 28.0, 2.0], [-1.0, -14.0, top - 0.5]);
     let fault = far.join_second(&lamp).unwrap().check().unwrap_err();
     assert_eq!(fault.code, FaultCode::Collides);

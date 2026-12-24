@@ -104,10 +104,8 @@ impl Way<'_> {
         let start = self.going.moved(self.t.at(from).map())?;
         let mut parts = self.others.clone();
         parts.push(("moving", &start));
-        let [one] = self.t.moves[..] else {
-            unreachable!("every way of a joint is a single move")
-        };
-        let way = Move::of("moving", one, to - from).expect("the axes of joints do not lean");
+        let way = Move::of("moving", &self.t.moves, to - from);
+        let way = way.expect("the axes of joints do not lean");
         Ok((Placed::of(&parts), way))
     }
 
