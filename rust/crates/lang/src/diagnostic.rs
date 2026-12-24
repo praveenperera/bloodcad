@@ -226,6 +226,11 @@ impl Diagnostic {
         self
     }
 
+    /// Whether it keeps the model from running
+    pub fn is_error(&self) -> bool {
+        self.severity == Severity::Error
+    }
+
     /// The code that a reader looks up: the one of the geometry, if it has one
     pub fn code_text(&self) -> &str {
         let geometry = self.details.iter().find(|(name, _)| *name == "code");

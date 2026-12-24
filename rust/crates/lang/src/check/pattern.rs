@@ -182,7 +182,10 @@ impl Checker<'_> {
                     local.used = true;
                 }
             }
-            let value = (!waits).then(|| own.expr(&arm.value, want));
+            let value = (!waits).then(|| match want {
+                Some(ty) => own.hinted(&arm.value, ty),
+                None => own.expr(&arm.value, None),
+            });
             let tests = look.tests;
             let test = Code::new(move |machine| {
                 for test in &tests {

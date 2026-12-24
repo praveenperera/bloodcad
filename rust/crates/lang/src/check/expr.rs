@@ -87,7 +87,7 @@ impl Checker<'_> {
     fn end(&mut self, expr: &Expr, want: Want<'_>) -> Checked {
         match want {
             Want::Any => self.expr(expr, None),
-            Want::Hint(ty) => self.expr(expr, Some(ty)),
+            Want::Hint(ty) => self.hinted(expr, ty),
             Want::End(ty) => {
                 let value = self.expr(expr, Some(ty))?;
                 if *ty == Type::Nothing && value.ty != Type::Nothing {
@@ -280,6 +280,15 @@ impl Checker<'_> {
         }
     }
 
+    /// An expression that is probably of this type. A `dbg` where nothing is wanted gives nothing
+    pub(super) fn hinted(&mut self, expr: &Expr, ty: &Type) -> Checked {
+        let value = self.expr(expr, Some(ty))?;
+        if *ty == Type::Nothing && is_dbg(expr) {
+            return self.dropped(expr, value);
+        }
+        Ok(value)
+    }
+
     /// A step in the place of nothing: `dbg` may stand there, and everything else tells
     fn dropped(&mut self, expr: &Expr, value: Typed) -> Checked {
         if !self.unused(expr, &value.ty) {
@@ -296,7 +305,7 @@ impl Checker<'_> {
 
     /// Tells about a step whose value nobody takes, if that matters
     fn unused(&mut self, expr: &Expr, ty: &Type) -> bool {
-        let printed = matches!(&expr.kind, ExprKind::Call { name, .. } | ExprKind::Method { name, .. } if &*name.text == "dbg");
+        let printed = is_dbg(expr);
         let problem = match ty {
             Type::Nothing => return false,
             _ if printed => return false,
@@ -746,10 +755,7 @@ impl Checker<'_> {
     }
 
     fn list(&mut self, parts: &[Expr], want: Option<&Type>, span: Span) -> Checked {
-        let wanted = match want {
-            Some(Type::List(element)) => Some(&**element),
-            _ => None,
-        };
+        let wanted = element_wanted(want);
         if parts.is_empty() {
             let Some(element) = wanted else {
                 let problem = Diagnostic::new(
@@ -965,7 +971,10 @@ impl Checker<'_> {
 
     fn branch(&mut self, branch: &Branch<'_>, want: Option<&Type>) -> Checked {
         match branch {
-            Branch::Value(expr) => self.expr(expr, want),
+            Branch::Value(expr) => match want {
+                Some(ty) => self.hinted(expr, ty),
+                None => self.expr(expr, None),
+            },
             Branch::Block(block) => self.block(block, want.map_or(Want::Any, Want::Hint)),
         }
     }
@@ -1142,8 +1151,10 @@ impl Checker<'_> {
 
     /// One round of a loop that gives a list
     fn listed(&mut self, step: &For, want: Option<&Type>) -> Checked {
-        let Some(Type::List(wanted)) = want else {
-            return self.block(&step.body, Want::Any);
+        let Some(wanted) = element_wanted(want) else {
+            // a loop in the place of a step makes no list
+            let steps = want.filter(|want| **want == Type::Nothing);
+            return self.block(&step.body, steps.map_or(Want::Any, Want::Hint));
         };
         let body = self.block(&step.body, Want::Hint(wanted))?;
         let wider = step
@@ -1152,6 +1163,19 @@ impl Checker<'_> {
             .as_deref()
             .and_then(|last| self.widen(&body, last, wanted));
         Ok(wider.unwrap_or(body))
+    }
+}
+
+fn is_dbg(expr: &Expr) -> bool {
+    matches!(&expr.kind, ExprKind::Call { name, .. } | ExprKind::Method { name, .. } if &*name.text == "dbg")
+}
+
+/// What a list should hold, also where the list may be left out or the step may fail
+fn element_wanted(want: Option<&Type>) -> Option<&Type> {
+    match want? {
+        Type::List(element) => Some(element),
+        Type::Option(inner) | Type::Result(inner) => element_wanted(Some(inner)),
+        _ => None,
     }
 }
 

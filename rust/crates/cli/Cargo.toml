@@ -9,8 +9,9 @@ publish.workspace = true
 
 [dependencies]
 bloodcad = { workspace = true }
-bloodcad-check = { workspace = true }
 bloodcad-lang = { workspace = true }
+clap = { workspace = true }
+mimalloc = { workspace = true }
 
 [lints]
 workspace = true

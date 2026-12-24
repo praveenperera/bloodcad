@@ -63,6 +63,29 @@ impl ProgramInput {
         }
     }
 
+    /// Values at the edges of what it takes, as a caller would write them. A file has none
+    pub fn edges(&self) -> Vec<String> {
+        match &self.kind {
+            InputKind::Real(..) | InputKind::Whole(..) => self
+                .range()
+                .map_or(Vec::new(), |(low, high)| vec![low, high]),
+            InputKind::Truth => vec!["false".into(), "true".into()],
+            // as many characters as it takes, from the ones that it has
+            InputKind::Text(low, high) => {
+                let own = if self.default.is_empty() {
+                    "M"
+                } else {
+                    &self.default
+                };
+                [low, high]
+                    .map(|count| own.chars().cycle().take(*count as usize).collect())
+                    .into()
+            }
+            InputKind::Choice(names) => names.iter().map(|(name, _)| name.to_string()).collect(),
+            InputKind::File(_) => Vec::new(),
+        }
+    }
+
     /// The names to choose from, if it is a choice
     pub fn choices(&self) -> Vec<Rc<str>> {
         match &self.kind {
@@ -71,8 +94,9 @@ impl ProgramInput {
         }
     }
 
-    /// Reads the text of a caller by the declared type and range
-    pub(crate) fn parse(&self, text: &str) -> Result<AnyCode, Box<Diagnostic>> {
+    /// Reads the text of a caller by the declared type and range. Gives the value, and the one text that stands for it, so that
+    /// `6cm` and `60mm` are the same size
+    pub(crate) fn parse(&self, text: &str) -> Result<(AnyCode, String), Box<Diagnostic>> {
         let name = &self.name;
         let bad = |expected: String, hint: String| {
             let message = format!("{name}={text} is no {}", self.ty);
@@ -124,7 +148,9 @@ impl ProgramInput {
                     let (low, high) = ends();
                     return Err(outside(low, high));
                 }
-                Ok(Kind::any(Code::constant(quantity.value)))
+                // a bare zero has the dimension of the input
+                let same = Quantity::new(quantity.value, *dimension).to_string();
+                Ok((Kind::any(Code::constant(quantity.value)), same))
             }
             InputKind::Whole(low, high) => {
                 let value: i64 = text.trim().parse().map_err(|_| {
@@ -136,11 +162,11 @@ impl ProgramInput {
                 if !(*low..=*high).contains(&value) {
                     return Err(outside(low.to_string(), high.to_string()));
                 }
-                Ok(Kind::any(Code::constant(value)))
+                Ok((Kind::any(Code::constant(value)), value.to_string()))
             }
             InputKind::Truth => match text.trim() {
-                "true" | "on" | "yes" => Ok(Kind::any(Code::constant(true))),
-                "false" | "off" | "no" => Ok(Kind::any(Code::constant(false))),
+                "true" | "on" | "yes" => Ok((Kind::any(Code::constant(true)), "true".into())),
+                "false" | "off" | "no" => Ok((Kind::any(Code::constant(false)), "false".into())),
                 _ => Err(bad(
                     "true or false".into(),
                     format!("write {name}=true or {name}=false"),
@@ -153,25 +179,27 @@ impl ProgramInput {
                     problem.found = Some(format!("{count} characters"));
                     return Err(problem);
                 }
-                Ok(Kind::any(Code::constant(Text::from(text))))
+                Ok((Kind::any(Code::constant(Text::from(text))), text.into()))
             }
             InputKind::Choice(names) => {
                 let text = text.trim().trim_start_matches('.');
                 let exact = names.iter().find(|(own, _)| **own == *text);
                 let found =
                     exact.or_else(|| names.iter().find(|(own, _)| own.eq_ignore_ascii_case(text)));
-                found.map(|(_, code)| code.clone()).ok_or_else(|| {
-                    let all = names
-                        .iter()
-                        .map(|(own, _)| own.to_string())
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    let hint = match nearest(text, names.iter().map(|(own, _)| &**own)) {
-                        Some(near) => format!("write {name}={near}"),
-                        None => format!("write one of {all}"),
-                    };
-                    bad(format!("one of {all}"), hint)
-                })
+                found
+                    .map(|(own, code)| (code.clone(), own.to_string()))
+                    .ok_or_else(|| {
+                        let all = names
+                            .iter()
+                            .map(|(own, _)| own.to_string())
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        let hint = match nearest(text, names.iter().map(|(own, _)| &**own)) {
+                            Some(near) => format!("write {name}={near}"),
+                            None => format!("write one of {all}"),
+                        };
+                        bad(format!("one of {all}"), hint)
+                    })
             }
             InputKind::File(_) => Err(bad("a file".into(), "name the path of a file".into())),
         }

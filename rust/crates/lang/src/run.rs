@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use bloodcad::{Budget, Design, Printer};
 
 use crate::check::{InputKind, Program, ProgramInput, check};
-use crate::diagnostic::{Code as ErrorCode, Diagnostic, Severity};
+use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::{ReadFile as ParseFile, raised_problem};
 use crate::kinds::{AnyCode, Kind, Variant};
 use crate::machine::{Limits, Machine, Raised, Stop};
@@ -62,6 +62,8 @@ pub struct InputInfo {
     pub range: Option<(String, String)>,
     /// The names to choose from
     pub choices: Vec<String>,
+    /// Values at the edges of what it takes, as the caller would write them. A file has none
+    pub edges: Vec<String>,
 }
 
 /// What a file declares, and what is wrong with it
@@ -78,9 +80,7 @@ pub struct Checked {
 impl Checked {
     /// Whether an error keeps the model from running
     pub fn is_refused(&self) -> bool {
-        self.problems
-            .iter()
-            .any(|problem| problem.severity == Severity::Error)
+        self.problems.iter().any(Diagnostic::is_error)
     }
 }
 
@@ -166,6 +166,7 @@ fn checked(program: Option<&Program>, problems: Vec<Diagnostic>) -> Checked {
         default: input.default.clone(),
         range: input.range(),
         choices: input.choices().iter().map(Rc::to_string).collect(),
+        edges: input.edges(),
     };
     Checked {
         about: program.about.clone(),
@@ -216,13 +217,15 @@ fn sizes(program: &Program, job: &Job<'_>) -> Result<Sizes, Vec<Diagnostic>> {
             .map(|(_, value)| value.as_str());
         let text = given.unwrap_or(&input.default);
         let value = match &input.kind {
-            InputKind::File(parse) => file(input, parse, given, job),
+            InputKind::File(parse) => {
+                file(input, parse, given, job).map(|value| (value, text.to_string()))
+            }
             _ => input.parse(text),
         };
         match value {
-            Ok(value) => {
+            Ok((value, same)) => {
                 values.push(value);
-                texts.push((input.name.to_string(), text.to_string()));
+                texts.push((input.name.to_string(), same));
             }
             Err(problem) => problems.push(match given {
                 Some(given) => problem.about(format!("{}={given}", input.name)),

@@ -457,7 +457,7 @@ impl Checker<'_> {
             );
             if !name.starts_with('_') {
                 self.problems
-                    .push(problem.warning().hint("use it, or leave it out"));
+                    .push(problem.warning().hint("use it, leave it out, or write `_`"));
             }
         }
         let build = self.build(broken);
@@ -1114,7 +1114,7 @@ impl Checker<'_> {
                     local.name
                 )
             } else {
-                "use it, or leave it out".to_string()
+                "use it, leave it out, or write `_`".to_string()
             };
             self.problems.push(problem.hint(hint));
         }

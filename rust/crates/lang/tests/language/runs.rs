@@ -233,3 +233,25 @@ fn whole_numbers_stay_exact() {
     assert_value("abs(-3)", "3");
     assert_value("1e20 / 1e20", "1");
 }
+
+#[test]
+fn an_empty_list_takes_its_type_from_where_it_goes() {
+    let lines = "let block = part(\"block\", sphere(radius: 5mm, center: (0mm, 0mm, 0mm))?)?
+let made = design(parts: [block], fits: [], requirements: for i in 0..0 { volume_at_most(block, 1cm3) })?
+match made.verify() {
+    Ok(_) => dbg(\"judged\"),
+    Err(_) => dbg(\"judged\"),
+}";
+    assert_eq!(printed(lines), ["\"judged\" = judged"]);
+}
+
+#[test]
+fn dbg_prints_wherever_a_step_stands() {
+    let lines = "if width > 1mm { dbg(1) }
+if width < 1mm { dbg(2) } else { dbg(\"three\") }
+for i in 0..2 { dbg(i) }";
+    assert_eq!(
+        printed(lines),
+        ["1 = 1", "\"three\" = three", "i = 0", "i = 1"]
+    );
+}
