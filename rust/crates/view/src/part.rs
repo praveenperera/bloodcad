@@ -182,7 +182,7 @@ impl Part {
     ///
     /// `limit` is an angle in degrees: 0 marks every face that looks down, 45 those that lean out
     /// more than a corner of 45 degrees, and 90 none. Faces on the lowest level lie on the bed.
-    /// Fails for any other angle
+    /// Fails for any other angle. The marks of an earlier limit go away
     pub fn with_overhangs(self, limit: f64) -> Result<Self, SheetError> {
         let hanging = hanging(&self.mesh, limit)?;
         let area = hanging.iter().map(|&t| self.mesh.area(t)).sum();
@@ -211,6 +211,9 @@ impl Part {
     }
 
     fn marked(mut self, limit: f64, area: f64, hanging: &[usize]) -> Self {
+        for paint in self.paint.iter_mut().filter(|p| **p == Paint::Overhang) {
+            *paint = Paint::Plain;
+        }
         for &t in hanging {
             if self.paint[t] == Paint::Plain {
                 self.paint[t] = Paint::Overhang;

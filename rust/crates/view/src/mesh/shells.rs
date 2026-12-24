@@ -147,34 +147,67 @@ struct Columns {
     list: Vec<u32>,
 }
 
+/// The most entries in the lists of all cells, for so many triangles
+fn most_in_cells(triangles: usize) -> usize {
+    4 * triangles + 4_000_000
+}
+
 impl Columns {
     fn of(m: &Mesh) -> Self {
         let b = m.bounds();
         let wide = (m.corners.len() as f64).sqrt().clamp(1.0, 256.0) as usize;
-        let mut out = Self {
+        let grid = |wide: usize| Self {
             low: b.low,
             cell: b.size().x.max(b.size().y).max(1e-9) / wide as f64,
             wide,
-            start: vec![0; wide * wide + 1],
+            start: Vec::new(),
             list: Vec::new(),
         };
-        let mut pairs = Vec::new();
+        let mut out = grid(wide);
+        // large triangles lie over very many cells, so they get fewer and larger ones. With one cell
+        // each triangle counts once
+        let most = most_in_cells(m.corners.len());
+        while out.wide > 1 && out.count(m) > most {
+            out = grid(out.wide / 2);
+        }
+        let mut start = vec![0; out.wide * out.wide + 1];
+        for places in m.triangles() {
+            out.cells_under(places)
+                .for_each(|cell| start[cell + 1] += 1);
+        }
+        for i in 1..start.len() {
+            start[i] += start[i - 1];
+        }
+        let mut next = start.clone();
+        let mut list = vec![0; start[start.len() - 1]];
         for (t, places) in m.triangles().enumerate() {
-            let b = bounds_of(places);
-            let ([x0, y0], [x1, y1]) = (out.cell_of(b.low), out.cell_of(b.high));
-            for y in y0..=y1 {
-                for x in x0..=x1 {
-                    pairs.push((y * wide + x, t as u32));
-                    out.start[y * wide + x + 1] += 1;
-                }
+            for cell in out.cells_under(places) {
+                list[next[cell]] = t as u32;
+                next[cell] += 1;
             }
         }
-        for i in 1..out.start.len() {
-            out.start[i] += out.start[i - 1];
-        }
-        pairs.sort_unstable();
-        out.list = pairs.into_iter().map(|(_, t)| t).collect();
-        out
+        Self { start, list, ..out }
+    }
+
+    /// The first and the last cell below a triangle in each direction
+    fn span_of(&self, triangle: [V3; 3]) -> [[usize; 2]; 2] {
+        let b = bounds_of(triangle);
+        [self.cell_of(b.low), self.cell_of(b.high)]
+    }
+
+    /// How many entries the lists of all cells have together
+    fn count(&self, m: &Mesh) -> usize {
+        let cells = m.triangles().map(|places| {
+            let [[x0, y0], [x1, y1]] = self.span_of(places);
+            (x1 - x0 + 1) * (y1 - y0 + 1)
+        });
+        cells.sum()
+    }
+
+    fn cells_under(&self, triangle: [V3; 3]) -> impl Iterator<Item = usize> + use<> {
+        let [[x0, y0], [x1, y1]] = self.span_of(triangle);
+        let wide = self.wide;
+        (y0..=y1).flat_map(move |y| (x0..=x1).map(move |x| y * wide + x))
     }
 
     fn cell_of(&self, p: V3) -> [usize; 2] {
@@ -243,5 +276,28 @@ impl Groups {
     fn join(&mut self, a: u32, b: u32) {
         let (p, q) = (self.root(a), self.root(b));
         self.0[p.max(q) as usize] = p.min(q);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{at, block};
+
+    #[test]
+    fn wide_triangles_over_each_other_take_little_memory() {
+        // three thousand plates, each with four triangles that lie over all cells
+        let mut h = block(at(0.0, 0.0, -10.0), at(100.0, 100.0, -1.0))
+            .with_cavity(at(40.0, 40.0, -7.0), at(60.0, 60.0, -4.0));
+        for i in 0..3000 {
+            let low = f64::from(i) * 0.02;
+            h.block(at(0.0, 0.0, low), at(100.0, 100.0, low + 0.01));
+        }
+        let m = h.mesh().unwrap();
+        let columns = Columns::of(&m);
+        assert!(columns.wide > 1 && columns.list.len() <= most_in_cells(m.corners.len()));
+        let cavities = Shells::of(&m).cavities();
+        assert_eq!(cavities.len(), 1);
+        assert!((cavities[0].volume - 1200.0).abs() < 1e-6);
     }
 }

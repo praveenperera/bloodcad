@@ -194,6 +194,32 @@ fn a_zoom_shows_a_small_place_at_a_large_scale() {
 }
 
 #[test]
+fn a_zoom_is_as_wide_as_its_numbers_and_its_way_to_the_parts_need() {
+    let far = -999_999.0;
+    for (low, side, place, least, views) in [
+        // so far from the parts that samples would have no numbers
+        (0.0, 1e-5, at(1e6, 0.0, 0.0), 1000.0, 6),
+        (0.0, 1e-5, at(-1e6, 0.0, 0.0), 1000.0, 6),
+        // so narrow that places so far away have no numbers in it. The part is thinner than the
+        // steps between the numbers of a file, so there is no cut either
+        (far, 1e-9, at(far, far, far), 1e-6, 5),
+    ] {
+        let low = at(low, low, low);
+        let part = block(low, low + at(side, side, side)).part("part");
+        let sheet = Sheet::new("part", vec![part]).with_width(NARROWEST);
+        let zoomed = |size: f64| sheet.clone().zoomed(place, size).draw();
+        let refused = zoomed(0.9 * least).unwrap_err();
+        let SheetError::BadZoom { least: named } = refused else {
+            panic!("{refused}");
+        };
+        assert!((named - least).abs() < 1e-6 * least);
+        let d = zoomed(1.0001 * least).unwrap();
+        assert_eq!(d.panes.len(), views);
+        assert!(d.panes.iter().all(|p| p.scale() > 0.0));
+    }
+}
+
+#[test]
 fn the_scale_bar_is_as_long_as_it_says() {
     let d = drawn(
         &block(at(0.0, 0.0, 0.0), at(100.0, 70.0, 30.0)),
@@ -220,7 +246,7 @@ fn rows_of_pictures_become_one_and_a_brief_sheet_has_the_two_corners_and_the_cut
     let (one, two) = (picture(View::Corner, 1000), picture(View::Top, NARROWEST));
     let all = stacked(&[vec![one.clone()], vec![two.clone(), two.clone()]]).unwrap();
     assert_eq!(all.width(), 2 * NARROWEST);
-    assert_eq!(all.height(), one.height() + two.height() + 1);
+    assert_eq!(all.height(), one.height() + two.height());
     for (x, y) in [(5, 5), (500, 300), (999, one.height() - 1)] {
         assert_eq!(all.pixel(x, y), one.pixel(x, y));
     }
@@ -268,6 +294,10 @@ fn views_sizes_and_cuts_that_give_no_picture_are_refused() {
     }
     let none = at(0.0, 0.0, 0.0);
     assert_eq!(Cut::plane(none, none), Err(SheetError::NoDirection));
+    for long in [1e200, f64::INFINITY, f64::NAN] {
+        let refused = Cut::plane(none, at(long, 0.0, 0.0));
+        assert_eq!(refused, Err(SheetError::NoDirection));
+    }
     let odd = V3 {
         x: f64::NAN,
         ..none

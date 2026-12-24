@@ -11,7 +11,7 @@ use crate::part::Paint;
 use crate::test_support::{
     Heap, at, ball, block, circle, corners_of, drawn, hollow, is_near, is_red,
 };
-use crate::{Cut, Look, Mesh, MeshError, Part, Sheet, SheetError, View};
+use crate::{Bed, Cut, Look, Mesh, MeshError, Part, Sheet, SheetError, View};
 
 fn refused(h: &Heap) -> MeshError {
     Part::new("part", h.mesh().unwrap()).unwrap_err()
@@ -197,6 +197,11 @@ fn overhangs_are_marked_by_their_angle_but_not_on_the_bed() {
             "{limit}"
         );
     }
+    // another limit takes the marks of the first one away
+    let steep = |limit| wedge.part("wedge").with_overhangs(limit).unwrap();
+    let again = steep(40.0).with_overhangs(45.0).unwrap();
+    assert_eq!(again.paint, steep(45.0).paint);
+    assert_ne!(again.paint, steep(40.0).paint);
     for limit in [-0.1, 90.1, f64::NAN] {
         let refused = wedge.part("wedge").with_overhangs(limit).unwrap_err();
         assert_eq!(refused, SheetError::BadAngle);
@@ -248,6 +253,24 @@ fn triangles_that_cannot_be_drawn_are_refused() {
             MeshError::OutOfReach { point: 1 }
         );
     }
+}
+
+#[test]
+fn a_triangle_that_is_left_out_does_not_make_the_part_larger() {
+    let cube = block(at(0.0, 0.0, 0.0), at(10.0, 10.0, 10.0))
+        .mesh()
+        .unwrap();
+    let mut facets: Vec<[V3; 3]> = cube.triangles().collect();
+    // two corners in one place, far away and below the bed
+    let far = at(500.0, 0.0, -50.0);
+    facets.insert(5, [far, far, at(500.0, 0.0, -40.0)]);
+    let mesh = Mesh::of_facets(&facets).unwrap();
+    assert_eq!((mesh.triangle_count(), mesh.points.len()), (12, 8));
+    assert_eq!(mesh.bounds(), cube.bounds());
+    assert!(is_near(mesh.volume(), 1000.0, 1e-9));
+    let sheet = Sheet::new("cube", vec![Part::new("cube", mesh).unwrap()]);
+    let sheet = sheet.on_bed(Bed::new(256.0, 256.0).unwrap());
+    assert_eq!(sheet.draw().unwrap().problems, [""; 0]);
 }
 
 #[test]
