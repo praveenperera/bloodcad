@@ -1,10 +1,15 @@
 //! What a finder can ask of a corner
 
+use std::fmt;
+
+use super::words::{Away, Inside};
 use super::{
     FaceFinder, Finder, Ordered, PLACE, Rule, Test, check_place, check_size, checked_box, fitting,
     is_in, own_ids,
 };
 use crate::inspect_error::InspectError;
+use crate::topology::near::{Size, SizeGap};
+use crate::topology::short::ShortPlace;
 use crate::topology::{Edge, Found, Topology, Vertex};
 use crate::vector::V3;
 
@@ -62,6 +67,18 @@ impl VertexFinder {
 impl Rule for VertexRule {
     type Part = Vertex;
 
+    fn sizes(&self, _t: &Topology<'_>, c: &Vertex) -> Option<SizeGap> {
+        let (from, wanted) = match *self {
+            Self::At(place) => (place, 0.0),
+            Self::Distance { size, from } => (from, size),
+            _ => return None,
+        };
+        Some(SizeGap {
+            found: Size::Length((c.at() - from).len()),
+            wanted: Size::Length(wanted),
+        })
+    }
+
     fn test<'a>(&'a self, t: &'a Topology<'_>) -> Result<Test<'a, Vertex>, InspectError> {
         Ok(match *self {
             Self::At(place) => {
@@ -90,6 +107,19 @@ impl Rule for VertexRule {
                 Box::new(move |c| ids.contains(&c.id()))
             }
         })
+    }
+}
+
+/// What it asks for, to go behind "a corner that is"
+impl fmt::Display for VertexRule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::At(place) => write!(f, "at {}", ShortPlace(*place)),
+            Self::Distance { size, from } => write!(f, "{}", Away(*size, *from)),
+            Self::Within(a, b) => write!(f, "{}", Inside(*a, *b)),
+            Self::Beside(face) => write!(f, "beside a face that is ({face})"),
+            Self::Among(_) => f.write_str("one of the listed corners"),
+        }
     }
 }
 

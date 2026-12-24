@@ -6,6 +6,7 @@ mod faces;
 mod finder;
 mod found;
 mod loops;
+mod near;
 mod short;
 mod summary;
 
@@ -36,6 +37,7 @@ pub use finder::{
 };
 pub use found::Found;
 pub use loops::{FaceLoop, Outlines};
+pub use near::{Miss, NearMiss, Size, SizeGap};
 pub use summary::SolidSummary;
 
 id! {

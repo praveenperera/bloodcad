@@ -1,12 +1,17 @@
 //! What a finder can ask of an edge
 
+use std::fmt;
+
+use super::words::{Away, InPlane, Inside, UpTo};
 use super::{
     FaceFinder, Finder, FinderOrder, NearSize, Ordered, PLACE, Rule, SIZE_SLACK, Sizes, TILT, Test,
-    angle_of_lines, check_place, check_size, checked_angle, checked_box, fitting, is_in, is_on,
-    own_ids,
+    angle_of_lines, check_place, check_size, checked_angle, checked_box, fitting, in_degrees,
+    is_in, is_on, own_ids,
 };
 use crate::inspect_error::{InspectError, InspectErrorKind::BadNumber};
 use crate::plane::{Direction, Plane};
+use crate::topology::near::{Size, SizeGap};
+use crate::topology::short::{Short, ShortPlace};
 use crate::topology::{Edge, EdgeKind, Found, Topology};
 use crate::vector::V3;
 
@@ -177,6 +182,32 @@ impl EdgeFinder {
 impl Rule for EdgeRule {
     type Part = Edge;
 
+    fn sizes(&self, _t: &Topology<'_>, e: &Edge) -> Option<SizeGap> {
+        let turn = |way: Direction| {
+            let own = e.tangent_at(0.5).ok()?;
+            Some(in_degrees(angle_of_lines(own.vector(), way.vector())))
+        };
+        let (found, wanted) = match *self {
+            Self::Along { way, degrees } | Self::Tilted { way, degrees } => {
+                (Size::Angle(turn(way)?), Size::Angle(degrees))
+            }
+            Self::Length { size, .. } => (Size::Length(e.length()), Size::Length(size)),
+            Self::Radius { size, .. } => match e.kind() {
+                EdgeKind::Round { radius, .. } => (Size::Length(radius), Size::Length(size)),
+                EdgeKind::Straight { .. } | EdgeKind::Curved => return None,
+            },
+            Self::Angle { from, to } => {
+                let nearest = if e.angle() < from { from } else { to };
+                (Size::Angle(e.angle()), Size::Angle(nearest))
+            }
+            Self::Distance { size, from } => {
+                (Size::Length(e.distance_to(from)), Size::Length(size))
+            }
+            _ => return None,
+        };
+        Some(SizeGap { found, wanted })
+    }
+
     fn test<'a>(&'a self, t: &'a Topology<'_>) -> Result<Test<'a, Edge>, InspectError> {
         // the way at half the length, which every edge has
         let way_of = |e: &Edge| e.tangent_at(0.5).map(Direction::vector);
@@ -246,6 +277,54 @@ impl Rule for EdgeRule {
                 Box::new(move |e| ids.contains(&e.id()))
             }
         })
+    }
+}
+
+impl fmt::Display for EdgeShape {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Straight => "straight",
+            Self::Round => "round",
+            Self::Curved => "curved",
+        })
+    }
+}
+
+/// What it asks for, to go behind "an edge that is"
+impl fmt::Display for EdgeRule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Shape(shape) => shape.fmt(f),
+            Self::Along { way, degrees } => {
+                write!(f, "along {}{}", ShortPlace(way.vector()), UpTo(*degrees))
+            }
+            Self::Tilted { way, degrees } => {
+                write!(
+                    f,
+                    "at {} degrees to {}",
+                    Short(*degrees),
+                    ShortPlace(way.vector())
+                )
+            }
+            Self::Length { size, .. } => write!(f, "{} mm long", Short(*size)),
+            Self::Radius { size, .. } => write!(f, "round with a radius of {} mm", Short(*size)),
+            Self::Angle { from, to } => {
+                let (from, to) = (Short(*from), Short(*to));
+                write!(f, "at {from} to {to} degrees through the material")
+            }
+            Self::Distance { size, from } => write!(f, "{}", Away(*size, *from)),
+            Self::OnPlane(plane) => write!(f, "in {}", InPlane(*plane)),
+            Self::Within(a, b) => write!(f, "{}", Inside(*a, *b)),
+            Self::Closed => f.write_str("without ends"),
+            Self::Beside(face) => write!(f, "beside a face that is ({face})"),
+            Self::Between(one, other) => {
+                write!(
+                    f,
+                    "between a face that is ({one}) and one that is ({other})"
+                )
+            }
+            Self::Among(_) => f.write_str("one of the listed edges"),
+        }
     }
 }
 

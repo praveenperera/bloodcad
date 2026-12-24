@@ -4,12 +4,15 @@ mod corners;
 mod edges;
 mod faces;
 mod walks;
+mod words;
 
 use std::cmp::Ordering;
+use std::fmt;
 
+use super::near::{Miss, NearMiss, SizeGap};
 use super::{Topology, angle_between};
 use crate::bounds::Bounds;
-use crate::ids::Table;
+use crate::ids::{Id, Table};
 use crate::inspect_error::{
     InspectError,
     InspectErrorKind::{BadNumber, Empty, NotFound, Several},
@@ -35,6 +38,9 @@ pub const SIZE_SLACK: f64 = 1e-3;
 /// A test that a rule becomes for one solid, once its numbers were found to make sense
 pub type Test<'a, P> = Box<dyn Fn(&P) -> bool + 'a>;
 
+/// The conditions of a finder, each with its test for one solid
+type Tests<'a, R> = Vec<(&'a Condition<R>, Test<'a, <R as Rule>::Part>)>;
+
 /// What a finder can ask of a face, an edge, a corner or a walk
 pub trait Rule: Sized {
     /// The kind of thing that it asks about
@@ -45,6 +51,11 @@ pub trait Rule: Sized {
     /// Refuses numbers that no shape can fit, and parts of another solid, since they would look
     /// like an empty result
     fn test<'a>(&'a self, t: &'a Topology<'_>) -> Result<Test<'a, Self::Part>, InspectError>;
+
+    /// The size that a part has and the one that the rule wants, when it is about one
+    fn sizes(&self, _t: &Topology<'_>, _part: &Self::Part) -> Option<SizeGap> {
+        None
+    }
 }
 
 /// A description of faces, edges, corners or walks. Every call narrows it, so all conditions have
@@ -116,34 +127,109 @@ impl<R> Finder<R> {
     }
 }
 
+impl<R: Rule> Condition<R> {
+    fn test<'a>(&'a self, t: &'a Topology<'_>) -> Result<Test<'a, R::Part>, InspectError> {
+        match self {
+            Self::Is(rule) => rule.test(t),
+            Self::Any(others) if others.is_empty() => Err(Empty.into()),
+            Self::Any(others) => {
+                let tests = others
+                    .iter()
+                    .map(|o| o.test(t))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(Box::new(move |x| tests.iter().any(|test| test(x))))
+            }
+            Self::Not(other) => {
+                let test = other.test(t)?;
+                Ok(Box::new(move |x| !test(x)))
+            }
+        }
+    }
+}
+
 impl<R: Rule> Finder<R> {
     /// The test for one solid. This looks at every rule, also behind one that nothing fits
     pub(crate) fn test<'a>(
         &'a self,
         t: &'a Topology<'_>,
     ) -> Result<Test<'a, R::Part>, InspectError> {
-        let tests = self
-            .conditions
-            .iter()
-            .map(|condition| -> Result<Test<'a, R::Part>, InspectError> {
-                match condition {
-                    Condition::Is(rule) => rule.test(t),
-                    Condition::Any(others) if others.is_empty() => Err(Empty.into()),
-                    Condition::Any(others) => {
-                        let tests = others
-                            .iter()
-                            .map(|o| o.test(t))
-                            .collect::<Result<Vec<_>, _>>()?;
-                        Ok(Box::new(move |x| tests.iter().any(|test| test(x))))
-                    }
-                    Condition::Not(other) => {
-                        let test = other.test(t)?;
-                        Ok(Box::new(move |x| !test(x)))
-                    }
+        let tests = self.tests(t)?;
+        Ok(Box::new(move |x| tests.iter().all(|(_, test)| test(x))))
+    }
+
+    /// Every condition with its test
+    fn tests<'a>(&'a self, t: &'a Topology<'_>) -> Result<Tests<'a, R>, InspectError> {
+        let bound = |c: &'a Condition<R>| Ok((c, c.test(t)?));
+        self.conditions.iter().map(bound).collect()
+    }
+}
+
+impl<R: Rule + fmt::Display> Finder<R> {
+    /// The part that lacks the least, or nothing when there are no parts or one fits. Of those
+    /// that lack equally many things, the one whose sizes are the least off
+    pub(super) fn near_miss<'t, I: Id>(
+        &self,
+        t: &'t Topology<'_>,
+        parts: &'t Table<I, R::Part>,
+    ) -> Result<Option<NearMiss<'t, R::Part>>, InspectError> {
+        let tests = self.tests(t)?;
+        let mut best: Option<(usize, f64, NearMiss<'t, R::Part>)> = None;
+        for part in parts {
+            let missing: Vec<Miss> = tests
+                .iter()
+                .filter(|(_, test)| !test(part))
+                .map(|(condition, _)| Miss {
+                    asked: condition.to_string(),
+                    sizes: match condition {
+                        Condition::Is(rule) => rule.sizes(t, part),
+                        Condition::Any(_) | Condition::Not(_) => None,
+                    },
+                })
+                .collect();
+            if missing.is_empty() {
+                return Ok(None);
+            }
+            let shares = missing.iter().map(|m| m.sizes.map_or(1.0, SizeGap::share));
+            let (count, off) = (missing.len(), shares.sum::<f64>());
+            let is_better = best
+                .as_ref()
+                .is_none_or(|(fewest, least, _)| (count, off) < (*fewest, *least));
+            if is_better {
+                best = Some((count, off, NearMiss { part, missing }));
+            }
+        }
+        Ok(best.map(|(.., miss)| miss))
+    }
+}
+
+/// What it asks for, in words
+impl<R: fmt::Display> fmt::Display for Condition<R> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Is(rule) => rule.fmt(f),
+            Self::Not(other) => write!(f, "other than ({other})"),
+            Self::Any(others) => {
+                for (i, other) in others.iter().enumerate() {
+                    let before = if i == 0 { "" } else { " or " };
+                    write!(f, "{before}({other})")?;
                 }
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(Box::new(move |x| tests.iter().all(|test| test(x))))
+                Ok(())
+            }
+        }
+    }
+}
+
+/// What it asks for, in words
+impl<R: fmt::Display> fmt::Display for Finder<R> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.conditions.is_empty() {
+            return f.write_str("any");
+        }
+        for (i, condition) in self.conditions.iter().enumerate() {
+            let before = if i == 0 { "" } else { ", " };
+            write!(f, "{before}{condition}")?;
+        }
+        Ok(())
     }
 }
 
@@ -274,6 +360,10 @@ fn is_on(plane: Plane, p: V3) -> bool {
     (p - plane.origin()).dot(plane.normal().vector()).abs() <= PLACE
 }
 
+fn in_degrees(radians: f64) -> f64 {
+    radians * 180.0 / std::f64::consts::PI
+}
+
 /// The angle between the lines along two unit vectors, in radians
 fn angle_of_lines(a: V3, b: V3) -> f64 {
     let turn = angle_between(a, b);
@@ -292,9 +382,6 @@ fn own_ids<P, I>(
 }
 
 /// The parts of a table that fit
-fn fitting<'t, I: crate::ids::Id, P>(
-    all: &'t Table<I, P>,
-    test: &Test<'_, P>,
-) -> impl Iterator<Item = &'t P> {
+fn fitting<'t, I: Id, P>(all: &'t Table<I, P>, test: &Test<'_, P>) -> impl Iterator<Item = &'t P> {
     all.iter().filter(move |x| test(x))
 }

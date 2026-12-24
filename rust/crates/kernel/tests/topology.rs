@@ -4,5 +4,6 @@ mod topology {
     mod finders;
     mod grouping;
     mod names;
+    mod near;
     mod support;
 }

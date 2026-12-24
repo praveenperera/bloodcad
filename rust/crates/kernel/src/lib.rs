@@ -84,7 +84,7 @@ pub use tolerance::{REACH, Tolerance};
 pub use topology::{
     Curvature, Edge, EdgeFinder, EdgeId, EdgeKind, EdgeRule, EdgeShape, Face, FaceFinder, FaceId,
     FaceLoop, FaceRule, FaceShape, FaceSpot, Finder, FinderOrder, Found, LoopFinder, LoopRule,
-    Outlines, Rule, SIZE_SLACK, SolidSummary, Test, Topology, Vertex, VertexFinder, VertexId,
-    VertexRule,
+    Miss, NearMiss, Outlines, Rule, SIZE_SLACK, Size, SizeGap, SolidSummary, Test, Topology,
+    Vertex, VertexFinder, VertexId, VertexRule,
 };
 pub use vector::{ORIGIN, V2, V3, v2, v3};

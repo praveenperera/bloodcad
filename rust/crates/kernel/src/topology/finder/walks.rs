@@ -1,8 +1,11 @@
 //! What a finder can ask of a walk around a face
 
+use std::fmt;
+
 use super::{FaceFinder, Finder, NearSize, Rule, SIZE_SLACK, Test, own_ids};
 use crate::ids::Side;
 use crate::inspect_error::InspectError;
+use crate::topology::short::Short;
 use crate::topology::{FaceLoop, Found, Topology};
 
 /// A description of the walks around faces. Every one is closed, so there is no condition for that
@@ -70,6 +73,18 @@ impl Rule for LoopRule {
                 Box::new(move |l| sides.contains(&l.side()))
             }
         })
+    }
+}
+
+/// What it asks for, to go behind "a walk that is"
+impl fmt::Display for LoopRule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EdgeCount(count) => write!(f, "along {count} edges"),
+            Self::Length { size, .. } => write!(f, "{} mm long", Short(*size)),
+            Self::Around(face) => write!(f, "around a face that is ({face})"),
+            Self::Among(_) => f.write_str("one of the listed walks"),
+        }
     }
 }
 

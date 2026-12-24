@@ -1,15 +1,20 @@
 //! What a finder can ask of a face
 
+use std::fmt;
+
+use super::words::{Away, InPlane, Inside, UpTo};
 use super::{
     Finder, FinderOrder, NearSize, Ordered, PLACE, Rule, SIZE_SLACK, Sizes, TILT, Test,
-    angle_of_lines, check_place, check_size, checked_angle, checked_box, fitting, is_in, is_on,
-    own_ids,
+    angle_of_lines, check_place, check_size, checked_angle, checked_box, fitting, in_degrees,
+    is_in, is_on, own_ids,
 };
 use crate::faces::{FaceName, FaceNumber};
 use crate::ids::Table;
 use crate::inspect_error::{InspectError, InspectErrorKind::BadNumber};
 use crate::plane::{Direction, Plane};
 use crate::surface::Surface;
+use crate::topology::near::{Size, SizeGap};
+use crate::topology::short::{Short, ShortPlace};
 use crate::topology::{Face, Found, Topology, angle_between};
 use crate::vector::V3;
 
@@ -221,6 +226,32 @@ impl FaceFinder {
 impl Rule for FaceRule {
     type Part = Face;
 
+    fn sizes(&self, t: &Topology<'_>, f: &Face) -> Option<SizeGap> {
+        let turn = |way: Direction, both: bool| {
+            let angle = if both { angle_of_lines } else { angle_between };
+            f.outward()
+                .map(|out| in_degrees(angle(out.vector(), way.vector())))
+        };
+        let (found, wanted) = match *self {
+            Self::Facing { way, degrees, both } => {
+                (Size::Angle(turn(way, both)?), Size::Angle(degrees))
+            }
+            Self::Tilted { way, degrees } => (Size::Angle(turn(way, true)?), Size::Angle(degrees)),
+            Self::Area { size, .. } => (Size::Area(f.area()), Size::Area(size)),
+            Self::Radius { size, .. } => match f.surface() {
+                Surface::Cylinder { radius, .. } | Surface::Sphere { radius, .. } => {
+                    (Size::Length(radius), Size::Length(size))
+                }
+                _ => return None,
+            },
+            Self::Distance { size, from } => {
+                (Size::Length(t.face_distance(f, from)), Size::Length(size))
+            }
+            _ => return None,
+        };
+        Some(SizeGap { found, wanted })
+    }
+
     fn test<'a>(&'a self, t: &'a Topology<'_>) -> Result<Test<'a, Face>, InspectError> {
         let number_of = &t.solid().faces().of;
         Ok(match *self {
@@ -288,6 +319,54 @@ impl Rule for FaceRule {
                 Box::new(move |f| ids.contains(&f.id()))
             }
         })
+    }
+}
+
+impl fmt::Display for FaceShape {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Flat => "flat",
+            Self::Round => "round",
+            Self::Cylinder => "part of a cylinder",
+            Self::Cone => "part of a cone",
+            Self::Sphere => "part of a ball",
+            Self::Torus => "part of a ring",
+        })
+    }
+}
+
+/// What it asks for, to go behind "a face that is"
+impl fmt::Display for FaceRule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Shape(shape) => shape.fmt(f),
+            Self::Numbered(n) => write!(f, "number {}", n.index()),
+            Self::Named(name) => write!(f, "named {name}"),
+            Self::Facing { way, degrees, both } => {
+                let or = if *both { " or away from it" } else { "" };
+                write!(
+                    f,
+                    "facing {}{or}{}",
+                    ShortPlace(way.vector()),
+                    UpTo(*degrees)
+                )
+            }
+            Self::Tilted { way, degrees } => {
+                write!(
+                    f,
+                    "at {} degrees to {}",
+                    Short(*degrees),
+                    ShortPlace(way.vector())
+                )
+            }
+            Self::Area { size, .. } => write!(f, "{} mm2 large", Short(*size)),
+            Self::Radius { size, .. } => write!(f, "round with a radius of {} mm", Short(*size)),
+            Self::Distance { size, from } => write!(f, "{}", Away(*size, *from)),
+            Self::OnPlane(plane) => write!(f, "in {}", InPlane(*plane)),
+            Self::Within(a, b) => write!(f, "{}", Inside(*a, *b)),
+            Self::Beside(other) => write!(f, "beside a face that is ({other})"),
+            Self::Among(_) => f.write_str("one of the listed faces"),
+        }
     }
 }
 
