@@ -33,8 +33,19 @@ pub(crate) const SPOTS: [[f64; 3]; 7] = [
     [0.495, 0.01, 0.495],
 ];
 
+/// How much smaller than asked for a ball may be that still counts as fitting, for rounding
+pub(crate) const SNUG: f64 = 0.99;
+
+/// The most of the line between two of [`STOPS`]
+pub(crate) const APART: f64 = 0.1;
+
 /// Where on the line in which two triangles cross the overlap test looks
-const STOPS: [f64; 5] = [0.5, 0.25, 0.75, 0.02, 0.98];
+///
+/// The largest ball that touches both triangles gets no smaller, on the way to an end of the line, than in proportion to
+/// what is left of it. So at one of the two stops beside the largest one there is still 1 - [`APART`] of it
+const STOPS: [f64; 11] = [
+    0.5, 0.212, 0.788, 0.02, 0.98, 0.404, 0.596, 0.308, 0.692, 0.116, 0.884,
+];
 
 /// Whom a solid belongs to, which decides whether it may touch another one
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,31 +98,28 @@ impl Solid {
         // long parts that lie turned on the bed are rounded there, so back in place their flush faces cross a little
         let shallow = if least == 0.0 { 2.0 * BELOW } else { 0.0 };
         let near = |t: &&Triangle| t.bounds.meets(other.bounds());
+        let moved = self.rounding + other.rounding;
+        let radius = radius_of(least);
         self.mesh.triangles().iter().filter(near).any(|t| {
-            let cut = other.tree.cut_by(t, shallow);
-            let has_ball = |u: &Triangle, radius: f64| {
-                corner_spots(t, u, radius)
-                    .into_iter()
-                    .any(|p| self.holds_ball(other, p, radius))
-            };
-            if least == 0.0 {
-                let moved = self.rounding + other.rounding;
+            other.tree.meeting(t.bounds).into_iter().any(|j| {
+                let u = &other.tree.triangles[j as usize];
                 // where rounding may have made the crossing, material that both have next to it still tells
-                return cut.iter().any(|u| {
-                    let deep = t.grain(u).max(shallow);
-                    t.crossing_with(u, deep, moved).is_some() || has_ball(u, BELOW)
-                });
-            }
-            cut.iter().any(|u| has_ball(u, least / 2.0))
+                let is_deep =
+                    least == 0.0 && t.crossing_with(u, t.grain(u).max(shallow), moved).is_some();
+                // edges that run exactly through each other are no crossing, so each line that both share is looked at
+                is_deep
+                    || corner_spots(t, u, radius)
+                        .into_iter()
+                        .any(|p| self.holds_ball(other, p, radius))
+            })
         })
     }
 
     /// Whether a ball fits into both solids, but for a hundredth of its radius
     fn holds_ball(&self, other: &Self, p: Point, radius: f64) -> bool {
-        let clear = 0.99 * 0.99 * radius * radius;
-        other.bounds().holds(p)
-            && other.tree.turns(p) > 0
-            && self.tree.turns(p) > 0
+        let clear = SNUG * SNUG * radius * radius;
+        other.tree.has_inside(p)
+            && self.tree.has_inside(p)
             && self.tree.distance2(p, clear) >= clear
             && other.tree.distance2(p, clear) >= clear
     }
@@ -132,6 +140,11 @@ impl Solid {
     }
 }
 
+/// The radius of the ball that tells whether solids share material that is `least` mm thick
+fn radius_of(least: f64) -> f64 {
+    BELOW.max(least / 2.0)
+}
+
 /// The pairs of solids that share material at least `least` mm thick, except two of one part. A `least` of zero stands for
 /// as little as can be told from rounding
 pub(crate) fn clashes(all: &[Solid], least: f64) -> Vec<(usize, usize)> {
@@ -144,7 +157,7 @@ pub(crate) fn clashes(all: &[Solid], least: f64) -> Vec<(usize, usize)> {
             }
         }
     }
-    let radius = BELOW.max(least / 2.0);
+    let radius = radius_of(least);
     near.into_par_iter()
         .filter(|&(i, j)| {
             let (a, b) = (&all[i], &all[j]);
@@ -252,7 +265,7 @@ impl Both<'_> {
                 }
                 is_alone = false;
                 // with one of the pair both are looked at
-                if i < j && t.crossing_with(u, t.grain(u), 0.0).is_some() {
+                if i < j {
                     beside_lines.append(&mut corner_spots(t, u, self.radius));
                 }
             },
@@ -282,7 +295,7 @@ impl Both<'_> {
 
     /// Whether no surface comes into the ball, but for a hundredth of its radius
     fn is_free(&self, p: Point) -> bool {
-        let clear = 0.99 * 0.99 * self.radius * self.radius;
+        let clear = SNUG * SNUG * self.radius * self.radius;
         self.tree.distance2(p, clear) >= clear
     }
 
@@ -450,6 +463,55 @@ mod tests {
         }
     }
 
+    /// A square post, whose lower end can lean
+    fn post(wide: f64, low: impl Fn(f64) -> f64, high: f64) -> Vec<[Point; 3]> {
+        let around = [(0.0, 0.0), (wide, 0.0), (wide, wide), (0.0, wide)];
+        let a = around.map(|(x, y)| Point::new(x, y, low(x)));
+        let b = around.map(|(x, y)| Point::new(x, y, high));
+        let mut out = vec![
+            [a[0], a[2], a[1]],
+            [a[0], a[3], a[2]],
+            [b[0], b[1], b[2]],
+            [b[0], b[2], b[3]],
+        ];
+        for k in 0..4 {
+            let l = (k + 1) % 4;
+            out.extend([[a[k], a[l], b[l]], [a[k], b[l], b[k]]]);
+        }
+        out
+    }
+
+    #[test]
+    fn posts_with_one_outline_are_found_in_each_other_by_a_leaning_end() {
+        // no edge goes through a face, as all of them lie in each other or cross. The two share a wedge at one side, and the
+        // ball in it is 2 - sqrt(2) times as wide as the wedge is deep
+        for wide in [0.1, 0.4, 2.0, 10.0, 60.0] {
+            for (deep, parts, bodies) in [
+                (-0.01, false, false),
+                (0.0, false, false),
+                (0.0005, false, false),
+                (0.0008, true, false),
+                (0.0016, true, false),
+                (0.0019, true, true),
+                (0.01, true, true),
+                (0.04, true, true),
+                (0.09, true, true),
+            ] {
+                let lower = post(wide, |_| 0.0, 5.0);
+                let upper = post(wide, |x| 5.0 - deep + x, 6.0 + 2.0 * wide);
+                assert_eq!(share(&lower, &upper), parts, "{wide} {deep}");
+                let own = [&lower, &upper].map(|s| Solid::new(mesh(s), Owner::Nobody));
+                assert_eq!(!clashes(&own, SHARED).is_empty(), bodies, "{wide} {deep}");
+                // and as two bodies of one file
+                let both = mesh(&[lower, upper].concat()).report().shared;
+                assert!(
+                    !parts || matches!(both, Answer::Found(_)),
+                    "{wide} {deep}: {both:?}"
+                );
+            }
+        }
+    }
+
     /// The place that a file gives a block that lies turned and `away` from the origin: rounded there, and then moved back
     fn filed(shape: Vec<[Point; 3]>, degrees: f64, away: f64) -> Vec<[Point; 3]> {
         let (sin, cos) = (degrees * PI / 180.0).sin_cos();
@@ -516,6 +578,15 @@ mod tests {
         out
     }
 
+    /// Whether a triangle of a mesh goes through this one, or this one through it, by more than rounding
+    fn is_cut(t: &Triangle, by: &Tree) -> bool {
+        by.meeting(t.bounds).into_iter().any(|j| {
+            let u = &by.triangles[j as usize];
+            t.crossing_with(u, t.grain(u).max(2.0 * BELOW), 0.0)
+                .is_some()
+        })
+    }
+
     #[test]
     fn a_thin_triangle_on_a_shared_plane_does_not_make_an_overlap() {
         let mut dice = Dice(3);
@@ -529,7 +600,7 @@ mod tests {
             let [a, b] = [&first, &second].map(|s| Solid::new(mesh(s), Owner::Nobody));
             assert!(a.mesh.report().is_clean() && b.mesh.report().is_clean());
             // rounding tilts the thin triangle so much that an edge of the other body seems to go through
-            let goes_through = |t: &Triangle| !b.tree.cut_by(t, 2.0 * BELOW).is_empty();
+            let goes_through = |t: &Triangle| is_cut(t, &b.tree);
             tilted += u32::from(a.mesh.triangles().iter().any(goes_through));
             assert!(!share(&first, &second), "{thin:?} {on:?}");
             // and with 0.0005 mm of both in one place there is an overlap, with the same thin triangle
@@ -563,7 +634,7 @@ mod tests {
             .mesh
             .triangles()
             .iter()
-            .filter(|t| !b.tree.cut_by(t, 2.0 * BELOW).is_empty())
+            .filter(|t| is_cut(t, &b.tree))
             .map(Triangle::height)
             .collect();
         assert!(

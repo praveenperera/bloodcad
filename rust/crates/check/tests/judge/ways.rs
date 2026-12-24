@@ -47,7 +47,7 @@ volume 3300 to 4300",
             ),
             (
                 "free pin slide 0 0 -2",
-                "pin slide 0, 0, -2: pin runs into cup after 0.519 mm, at 3.742, -0.618, 2.995",
+                "pin slide 0, 0, -2: pin runs into cup after 0.517 mm, at 3.742, -0.618, 2.995",
             ),
             (
                 "free pin turn 360 around z 0 0 min 0.3",
@@ -230,7 +230,7 @@ fn a_turn_tells_how_close_it_comes_to_a_thin_nose() {
     );
     // a gap that is too small by a hair counts too
     let parts = [("arm", arm(1.099)), ("floor", floor_with_nose(91.7))];
-    let said = "arm and floor are 0.099 mm apart after 91.";
+    let said = "arm and floor are 0.1 mm apart after 91.";
     expect_told(
         &parts,
         "free arm turn 180 around z 0 0 min 0.1",
@@ -488,4 +488,39 @@ fn a_blade_on_its_way_meets_what_it_meets_at_fixed_places() {
         }
     }
     assert!(hits > 20 && misses > 10, "{hits} and {misses}");
+}
+
+/// A square post, whose lower end leans by 45 degrees or lies flat
+fn post(wide: f64, low: f64, leans: bool, high: f64) -> Shape {
+    let post = block([wide, wide, high - low], [0.0, 0.0, low]);
+    moved(&post, |[x, y, z]| {
+        let up = if leans && z == low { x } else { 0.0 };
+        [x, y, z + up]
+    })
+}
+
+#[test]
+fn posts_with_one_outline_do_not_go_into_each_other_unseen() {
+    // the lower edge of the upper post touches after 1 mm. Then both share a wedge of 45 degrees at one side, and the ball
+    // in it is 2 - sqrt(2) times as wide as it is deep. One of 0.02 mm fits at 0.0341 mm
+    for wide in [0.1, 0.2, 0.4, 3.0, 20.0] {
+        let parts = [
+            ("lower", post(wide, 0.0, false, 5.0)),
+            ("upper", post(wide, 6.0, true, 10.0 + 2.0 * wide)),
+        ];
+        expect_right(
+            &parts,
+            "free upper slide 0 0 -1
+free upper slide 0 0 -1.0165
+stopped upper slide 0 0 -1.0342 after 1.017",
+        );
+        for deep in [1.0342, 1.04, 1.044, 1.1] {
+            let slide = format!("upper slide 0 0 -{deep}");
+            let all = told(&parts, &format!("free {slide}"));
+            assert!(
+                all.contains(&format!("FAIL    1 free {slide}")),
+                "{wide}: {all}"
+            );
+        }
+    }
 }

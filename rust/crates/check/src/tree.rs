@@ -256,21 +256,6 @@ impl Tree {
             .collect()
     }
 
-    /// The triangles that go through one of another mesh, or it through them, by more than `least` mm and more than
-    /// rounding
-    pub(crate) fn cut_by(&self, a: &Triangle, least: f64) -> Vec<Triangle> {
-        let mut out = Vec::new();
-        self.search(
-            |c| a.bounds.meets(*c),
-            |_, b| {
-                if a.crossing_with(b, a.grain(b).max(least), 0.0).is_some() {
-                    out.push(*b);
-                }
-            },
-        );
-        out
-    }
-
     /// How often the surface closes around a place: 1 inside, 0 outside, and -1 inside a piece that is inside out
     ///
     /// Counts what a line from the place meets. A line that passes close to an edge can miss or count twice, so another
@@ -327,7 +312,27 @@ impl Tree {
     }
 
     pub(crate) fn has_inside(&self, p: Point) -> bool {
-        self.bounds().holds(p) && self.turns(p) > 0
+        let around = self.bounds();
+        if !around.holds(p) {
+            return false;
+        }
+        // the way that leaves the box soonest meets the fewest triangles
+        let far = |way: Point| {
+            let ends = [around.low, around.high].map(|end| end - p);
+            let one = |k| {
+                let w = way.part(k);
+                ends[usize::from(w > 0.0)].part(k) / w
+            };
+            one(0).min(one(1)).min(one(2))
+        };
+        let nearest = WAYS
+            .iter()
+            .flat_map(|&way| [way, way * -1.0])
+            .min_by(|&a, &b| far(a).total_cmp(&far(b)));
+        nearest
+            .and_then(|way| self.turns_along(p, way, &mut 0))
+            .unwrap_or_else(|| self.turns(p))
+            > 0
     }
 }
 

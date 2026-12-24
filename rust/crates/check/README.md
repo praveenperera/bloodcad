@@ -28,6 +28,11 @@ contact can stay unseen, holds for the judge written in Blood only.
   0.01 mm
 - An overlap between these two sizes is found when the judge looks at that place, and can be missed between two looks
 
+The step from two looks to the time between them is proven. It takes for granted that one look finds every ball of 0.011 mm.
+For parts without dents that is tried out on random pairs, also where all walls of both lie in each other, and none was
+missed. Beside a dent, such as a groove or a hole, a look tries many places and proves nothing: a ball that fits into both
+only between those places can be missed.
+
 The size is that of a ball and not of the overlap between two planes. In a sharp corner a ball is smaller: a corner that cuts
 0.023 mm into an edge can hold no ball of 0.02 mm, and is then not promised to be found.
 
@@ -45,7 +50,7 @@ squarely are 0.01 mm into each other there. The flatter the way leads onto the f
 The corner of a box that meets a face or another corner is up to about twice as late, and a sharper one later still. Without
 `within` the limit is 0.1 mm of way, so give a flat way a `within` that leaves room for this.
 
-Where nothing proves that parts stay clear, the judge looks again after each 0.02 mm of movement. A line that needs more than
+Where nothing proves that parts stay clear, the judge looks again after each 0.018 mm of movement. A line that needs more than
 about 30,000,000 pairs of triangles for this is answered with `????`:
 
 ```text

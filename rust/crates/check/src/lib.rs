@@ -14,6 +14,7 @@ mod overlay;
 mod parts;
 mod patch;
 mod place;
+mod pocket;
 mod point;
 mod read;
 mod report;

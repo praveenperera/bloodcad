@@ -6,13 +6,17 @@ use rustc_hash::FxHashSet;
 
 use super::asked::Travel;
 use crate::mesh::{Triangle, edges_apart};
-use crate::overlap::{SPOTS, corner_spots};
+use crate::overlap::{APART, SNUG, SPOTS, corner_spots};
 use crate::place::Place;
-use crate::point::{Bounds, Point};
+use crate::pocket::{Side, largest_ball};
+use crate::point::{Bounds, Point, axis};
 use crate::tree::{Inside, Tree};
 
 /// Two parts overlap when a ball with this diameter fits into both, in mm. Less is a touch
 const BITE: f64 = 0.01;
+
+/// The widest ball that a look can miss between two faces that cross, in mm. That holds where neither part has a dent
+pub(super) const UNSEEN: f64 = BITE * SNUG / (1.0 - APART);
 
 /// To find out whether a ball fits into two solids takes as long as to compare so many pairs of faces
 const BALL_WORK: u64 = 10;
@@ -30,6 +34,45 @@ pub(super) enum Meeting {
     Clear,
     Close(Apart),
     Overlap(Point),
+}
+
+/// How deep below the surface the places are that both have to share before a ball is looked for there, as a part of its
+/// radius. Parts that touch are rounded into each other by less
+const SHALLOW: f64 = 0.1;
+
+/// How often faces cut off a ball that does not fit yet
+const MOST_CUTS: usize = 40;
+
+/// How many places of one look are followed to the largest ball near them. Parts without dents need one. A pin that is pressed
+/// a little into its hole has thousands, and none of them leads anywhere
+const MOST_TRIES: usize = 16;
+
+/// Where one look has found that no ball fits
+#[derive(Default)]
+struct Closed {
+    /// The planes around each such room
+    pockets: Vec<Vec<Side>>,
+    tried: usize,
+}
+
+impl Closed {
+    fn hold(&self, p: Point) -> bool {
+        let is_behind = |sides: &Vec<Side>| sides.iter().all(|&(n, level)| n.dot(p) <= level);
+        self.pockets.iter().any(is_behind)
+    }
+}
+
+/// Tells which triangles are as close to a place as the closest one, and all within `reach`
+fn near(tree: &Tree, p: Point, reach: f64, mut tell: impl FnMut(usize)) {
+    let far = (tree.distance2(p, f64::INFINITY) * (1.0 + 1e-9) + 1e-18).max(reach * reach);
+    tree.search(
+        |b| b.distance2(p) <= far,
+        |i, t| {
+            if t.distance2(p) <= far {
+                tell(i);
+            }
+        },
+    );
 }
 
 impl Travel {
@@ -284,6 +327,7 @@ impl<'a> Moved<'a> {
         let radius = BITE / 2.0;
         let (mut seen, mut others) = (FxHashSet::default(), FxHashSet::default());
         let (mut ours, mut theirs) = (Vec::new(), Vec::new());
+        let mut closed = Closed::default();
         let mut stack = vec![(0, 0)];
         while let Some((i, j)) = stack.pop() {
             let other = b.cells[j].bounds;
@@ -322,12 +366,16 @@ impl<'a> Moved<'a> {
                         theirs.push(t);
                     }
                     self.work += 1;
-                    // only a place to look, as a ball has to fit there
-                    if s.crossing_with(&t, s.grain(&t), 0.0).is_none() {
-                        continue;
-                    }
                     let spots = corner_spots(&s, &t, radius);
-                    if let Some(p) = spots.into_iter().find(|&p| self.tries_ball(b, p, radius)) {
+                    // next to the line both have material where a ball in its corner is beyond a third face
+                    let shallow = corner_spots(&s, &t, SHALLOW * radius);
+                    let first = shallow.first().copied().zip(spots.first().copied());
+                    if let Some(p) = spots
+                        .iter()
+                        .map(|&p| (p, p))
+                        .chain(first)
+                        .find_map(|p| self.finds_ball(b, p, radius, &mut closed))
+                    {
                         return Some(p);
                     }
                 }
@@ -339,30 +387,104 @@ impl<'a> Moved<'a> {
             SPOTS
                 .iter()
                 .map(|w| {
-                    (t.at[0] * w[0])
-                        .along(t.at[1], w[1])
-                        .along(t.at[2], w[2])
-                        .along(n, -radius)
+                    let on = (t.at[0] * w[0]).along(t.at[1], w[1]).along(t.at[2], w[2]);
+                    (on.along(n, -SHALLOW * radius), on.along(n, -radius))
                 })
-                .find(|&p| self.tries_ball(b, p, radius))
+                .find_map(|p| self.finds_ball(b, p, radius, &mut closed))
         })
     }
 
-    /// The same as `holds_ball` and counted as work
-    fn tries_ball(&mut self, b: &Tree, p: Point, radius: f64) -> bool {
+    /// The middle of a ball that fits into both, when both have a place and there is one next to it. The second place is
+    /// tried first
+    fn finds_ball(
+        &mut self,
+        b: &Tree,
+        (p, middle): (Point, Point),
+        radius: f64,
+        closed: &mut Closed,
+    ) -> Option<Point> {
         self.work += BALL_WORK;
-        self.holds_ball(b, p, radius)
+        if !self.shares(b, p) {
+            return None;
+        }
+        if self.is_clear(b, middle, radius) && self.shares(b, middle) {
+            return Some(middle);
+        }
+        // the same faces would come up again
+        if closed.tried == MOST_TRIES || closed.hold(p) {
+            return None;
+        }
+        closed.tried += 1;
+        self.widest_near(b, p, radius).unwrap_or_else(|sides| {
+            closed.pockets.push(sides);
+            None
+        })
     }
 
-    /// Whether a ball fits into both, but for a hundredth of its radius
-    fn holds_ball(&self, b: &Tree, p: Point, radius: f64) -> bool {
-        let clear = 0.99 * 0.99 * radius * radius;
+    /// The middle of a ball that fits into both around a place that both have, or the planes that leave no room for one
+    ///
+    /// Faces that come into the largest ball so far cut it off, until it fits or gets too small. Where neither part has a
+    /// dent this finds every ball that is there, as the largest one behind a few of the faces is never the smaller one
+    fn widest_near(&mut self, b: &Tree, p: Point, radius: f64) -> Result<Option<Point>, Vec<Side>> {
+        let (one, two) = (self.whole(), b.bounds());
+        let (low, high) = (one.low.highest(two.low), one.high.lowest(two.high));
+        let far = (high - low).len().max(radius);
+        let mut sides: Vec<Side> = (0..3)
+            .flat_map(|k| {
+                let n = axis(k);
+                [(n, n.dot(high)), (n * -1.0, -n.dot(low))]
+            })
+            .collect();
+        for _ in 0..MOST_CUTS {
+            let here: Vec<Side> = sides
+                .iter()
+                .map(|&(n, level)| (n, level - n.dot(p)))
+                .collect();
+            let Some((off, room)) = largest_ball(&here, far) else {
+                return Ok(None);
+            };
+            if room < SNUG * radius {
+                return Err(sides);
+            }
+            let middle = p + off;
+            self.work += BALL_WORK;
+            if self.shares(b, middle) && self.is_clear(b, middle, radius) {
+                return Ok(Some(middle));
+            }
+            let count = sides.len();
+            let mut cut = |t: Triangle| {
+                if let Some(n) = t.unit_normal() {
+                    let level = n.dot(t.at[0]);
+                    // a face that has the place itself on its other side belongs to a dent
+                    if n.dot(p) < level && n.dot(middle) + room > level + 1e-9 {
+                        sides.push((n, level));
+                    }
+                }
+            };
+            let q = self.back.point(middle);
+            near(self.tree, q, radius, |i| cut(self.moved(i)));
+            near(b, middle, radius, |i| cut(b.triangles[i]));
+            if sides.len() == count {
+                return Ok(None);
+            }
+        }
+        Ok(None)
+    }
+
+    /// Whether a place is in both
+    fn shares(&self, b: &Tree, p: Point) -> bool {
         // moving the place back to the tree is the same as moving the tree
-        let q = self.back.point(p);
-        b.has_inside(p)
-            && self.tree.has_inside(q)
-            && self.tree.distance2(q, clear) >= clear
-            && b.distance2(p, clear) >= clear
+        b.has_inside(p) && self.tree.has_inside(self.back.point(p))
+    }
+
+    /// Whether no surface comes into the ball around a place, but for a hundredth of its radius
+    fn is_clear(&self, b: &Tree, p: Point, radius: f64) -> bool {
+        let clear = SNUG * SNUG * radius * radius;
+        self.tree.distance2(self.back.point(p), clear) >= clear && b.distance2(p, clear) >= clear
+    }
+
+    fn holds_ball(&self, b: &Tree, p: Point, radius: f64) -> bool {
+        self.shares(b, p) && self.is_clear(b, p, radius)
     }
 
     /// How it lies to another solid. `limit` is the largest distance that matters, and a touch is a distance of 0. `ours`
@@ -418,3 +540,6 @@ impl<'a> Moved<'a> {
         near.map_or(Meeting::Clear, Meeting::Close)
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -3,19 +3,25 @@
 use std::f64::consts::PI;
 
 use super::asked::Travel;
-use super::meet::Moved;
+use super::meet::{Moved, UNSEEN};
 use crate::mesh::{DEEP, Triangle};
 use crate::place::Place;
 use crate::point::{Bounds, Point};
 use crate::text::brief;
 use crate::tree::{Inside, Tree};
 
+/// The widest ball that may fit into both parts somewhere on a way that is told as free, in mm
+const PROMISED: f64 = 0.02;
+
 /// The movement between two looks near a place where parts touch, or are as close as they may get, in mm
 ///
-/// This is what makes `free` a proof. The largest ball that fits into both parts changes its width by at most half of the
-/// movement, up and down again. So where none of 0.01 mm fits at two looks, none of 0.02 mm fits at any time between them,
-/// and a smallest gap is kept up to 0.01 mm
-const STRIDE: f64 = 0.02;
+/// The step from two looks to the time between them is proven: the largest ball that fits into both parts changes its width
+/// by at most half of the movement, up and down again. So where nothing wider than [`UNSEEN`] fits at two looks, nothing
+/// wider than [`PROMISED`] fits at any time between them, and a smallest gap is kept but for half of this.
+///
+/// That a look sees everything wider than [`UNSEEN`] is reasoned only for faces that cross on parts without dents, and
+/// tried out on random ones of those, also with walls that lie in each other. Beside a dent nothing proves it
+const STRIDE: f64 = 2.0 * (PROMISED - UNSEEN);
 
 /// How many pairs of faces one line compares before it looks at places twice as far apart. From then on it can only find
 /// that parts meet, and not that they do not
@@ -57,7 +63,7 @@ impl Pace {
     /// Notes that parts moved so far from a share of the way on without a look
     pub(super) fn pass(&mut self, share: f64, moved: f64) {
         self.passed = self.passed.max(moved);
-        if moved > STRIDE * 1.001 {
+        if moved > STRIDE {
             self.since = self.since.min(share);
         }
     }
