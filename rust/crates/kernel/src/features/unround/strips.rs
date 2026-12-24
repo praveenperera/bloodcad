@@ -12,7 +12,7 @@ use crate::order::by_key;
 
 /// The faces beside one that goes away
 #[derive(Clone, Debug)]
-pub(super) enum StripSides {
+pub(in crate::features) enum StripSides {
     /// The two sides of a strip along one edge
     Both([FaceId; 2]),
     /// All faces beside a corner or a strip over several edges. Some of them are beside each point
@@ -20,7 +20,7 @@ pub(super) enum StripSides {
 }
 
 impl StripSides {
-    fn faces(&self) -> &[FaceId] {
+    pub(in crate::features) fn faces(&self) -> &[FaceId] {
         match self {
             Self::Both(both) => both,
             Self::Some(all) => all,
@@ -29,15 +29,15 @@ impl StripSides {
 }
 
 /// The strips that go away, by the numbers of all faces
-pub(super) struct Strips {
-    pub(super) sides: Table<FaceId, StripSides>,
+pub(in crate::features) struct Strips {
+    pub(in crate::features) sides: Table<FaceId, StripSides>,
     /// The radius of each that is a round
     pub(super) radius: Table<FaceId, Option<f64>>,
 }
 
 impl Strips {
     /// Fails when only a part of a face or of a round is marked
-    pub(super) fn new(
+    pub(in crate::features) fn new(
         rims: &Rims<'_, '_>,
         gone: &Table<Triangle, bool>,
     ) -> Result<Self, RemoveError> {

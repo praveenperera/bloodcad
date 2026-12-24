@@ -3,8 +3,8 @@
 use std::fmt;
 
 use bloodcad_kernel::{
-    self as kernel, FewerOptions, RepairError, RepairErrorKind, RepairOptions, ShapeErrorKind,
-    SimplifyError, SimplifyErrorKind,
+    self as kernel, FewerOptions, InnerFacing, RepairError, RepairErrorKind, RepairOptions,
+    ShapeErrorKind, SimplifyError, SimplifyErrorKind,
 };
 use bloodcad_units::{Angle, Area, Length, Quantity, Volume};
 
@@ -121,6 +121,19 @@ pub struct DroppedPiece {
     pub triangles: usize,
 }
 
+/// A closed surface inside of the material that the file does not give as a hollow. Its volume counts
+/// as doubt
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct InnerSurface {
+    /// The middle of the surface
+    pub center: Point3,
+    /// What it encloses
+    pub volume: Volume,
+    /// Whether it is a body, which is filled, or nothing tells
+    pub facing: InnerFacing,
+}
+
 /// Everything that a repair changed. As text, it has a line for each change
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -141,9 +154,12 @@ pub struct RepairReport {
     pub holes: Vec<FilledHole>,
     /// The pieces that were left out
     pub dropped: Vec<DroppedPiece>,
-    /// Bodies that ran into each other and became one
+    /// Bodies that ran into each other and became one. Those that lie whole in another one are in
+    /// `inner`
     pub joined: usize,
-    /// How much of the volume is a guess, for all holes and flaps together
+    /// Surfaces inside of the material that are filled, or that may be a hollow
+    pub inner: Vec<InnerSurface>,
+    /// How much of the volume is a guess, for all holes, flaps and inner surfaces together
     pub volume_doubt: Volume,
     is_unchanged: bool,
 }
@@ -177,6 +193,15 @@ impl From<&kernel::RepairReport> for RepairReport {
                 })
                 .collect(),
             joined: r.joined,
+            inner: r
+                .inner
+                .iter()
+                .map(|s| InnerSurface {
+                    center: s.center.into(),
+                    volume: Volume::mm3(s.volume),
+                    facing: s.facing,
+                })
+                .collect(),
             volume_doubt: Volume::mm3(r.volume_doubt),
             is_unchanged: r.is_unchanged(),
         }
@@ -254,6 +279,22 @@ impl fmt::Display for RepairReport {
                 near(*center)
             )
         }));
+        lines.extend(self.inner.iter().map(|s| {
+            let InnerSurface {
+                center,
+                volume,
+                facing,
+            } = s;
+            let told = match facing {
+                InnerFacing::Outward => {
+                    "faces outward, so it is filled as a body, and it can be a hollow written inside out"
+                },
+                InnerFacing::Unclear => {
+                    "has triangles that face both ways, so it can be a hollow or a body"
+                }
+            };
+            format!("a surface around {volume:.3} near {} {told}", near(*center))
+        }));
         if lines.is_empty() {
             lines.push("the surface was turned around".into());
         }
@@ -304,7 +345,8 @@ fn of_repair(step: &str, e: RepairError) -> Fault {
         Kind::UncertainVolume { share, most } => Fault::new(
             FaultCode::Undecided,
             step,
-            "the holes leave more of the volume open than `allow_doubt` says",
+            "holes, flaps or surfaces inside the part leave more of the volume open than `allow_doubt` \
+             says",
         )
         .at_least(Quantity::number(most), Quantity::number(share))
         .hint("allow that share if a guess is good enough, or cut the part flat with `cut_at`"),

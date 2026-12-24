@@ -7,6 +7,7 @@ Everything is checked before anything runs, and nothing is compiled.
 bloodcad check models/starter.bcad width=80mm                       # check, build, and look at what it has to hold
 bloodcad check models/starter.bcad --ends                           # also with each size at both ends of its range
 bloodcad export models/starter.bcad width=80mm --out out/starter    # the same, then write the files
+bloodcad export models/starter.bcad --step starter.step               # also a STEP file of the finished object, for a CAD program
 bloodcad calls Solid                                                # what makes a Solid and what works on one
 bloodcad explain open_path                                          # what a code in an error means, with an example
 bloodcad listing motor.step                                         # what is in a STEP file: bodies, sizes, holes, shafts
@@ -27,10 +28,14 @@ such as the model before its last change, and names those that somebody changed 
 and `hint`. The lists `stale`, `missing` and `changed` name the files. A second export keeps each part at its place in the files, as
 projects of OrcaSlicer know them by it. `--anew` lays them out as for the first time and removes the files of parts that are gone.
 A file that somebody changed is never replaced: the export is refused then, also where `check` had only called the files stale, as
-it does not know of files that no export has named. Lines that begin with `left` name files of an earlier export that are still there.
+it does not know of files that no export has named. Only a changed picture just stays. Lines that begin with `left` name files of an earlier export that are still there.
 After `--anew` such a file no longer fits the new ones, so do not open it together with them.
 
 The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bcad) and [channel](../models/channel.bcad) show most of it.
+
+An export draws the design too. Look at `pictures/overview.png` in its folder first, and at `pictures/assembled.png`, which has the finished object from
+six sides and cut open: a wall that is missing shows there and in no number. `note:` in the answer says what a picture found, or why there is none.
+None of it stops an export, see [pictures.md](pictures.md).
 
 ## A whole model
 
