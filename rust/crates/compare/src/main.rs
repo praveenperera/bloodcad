@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use bloodcad_check::Limits;
 use bloodcad_compare::{
     Asked, AskedOfCases, CaseAnswers, Comparison, Frozen, FrozenError, Limit, MakeError, Maker,
-    Problem, Sameness, Set, Spacing, Verdict, against, compare,
+    Precision, Problem, Sameness, Set, Verdict, against, compare,
 };
 use clap::{Args, Parser, Subcommand};
 use mimalloc::MiMalloc;
@@ -100,9 +100,9 @@ struct AskedFor {
     /// Largest distance between the surfaces in either direction, in mm, or `any`
     #[arg(long, value_name = "MM")]
     surface: Limit,
-    /// How far apart the places are at which that distance is measured, in mm
+    /// How exactly that distance is found where it is above the limit, in mm
     #[arg(long, value_name = "MM")]
-    spacing: Spacing,
+    precision: Precision,
     /// Largest move of a side of the box around a body, and difference of other measures in mm, or `any`
     #[arg(long, value_name = "MM")]
     bounds: Limit,
@@ -133,7 +133,7 @@ impl From<AskedFor> for Asked {
     fn from(a: AskedFor) -> Self {
         Self {
             surface: a.surface,
-            spacing: a.spacing,
+            precision: a.precision,
             bounds: a.bounds,
             center: a.center,
             volume: a.volume,

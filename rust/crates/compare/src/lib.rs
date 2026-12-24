@@ -21,7 +21,7 @@ mod steps;
 mod text;
 
 pub use against::{AskedOfCases, CaseAnswer, CaseAnswers, against};
-pub use asked::{Asked, BadLimit, Limit, Sameness, Spacing};
+pub use asked::{Asked, BadLimit, Limit, Precision, Sameness};
 pub use files::{OUTCOME, Problem, compare};
 pub use finding::{Apart, Comparison, Finding, Group, Held, Subject, Unit, Value, Verdict, What};
 pub use frozen::{

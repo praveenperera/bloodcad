@@ -33,7 +33,8 @@ status, so either one can stand in for the other. `bloodcad-check` takes the sam
 
 Every test of the reference has one here with the same cases. New are `tests/judge/planted.rs`, which plants one fault at a
 time in a sound part, the garbled files and lines, and `src/read/threemf/project.rs` and `src/read/threemf/settings.rs`, which
-read what a slicer finds in a 3MF file for `crates/compare`.
+read what a slicer finds in a 3MF file for `crates/compare`. `src/farthest.rs` proves the largest distance of two surfaces for
+`crates/compare`, where `A B LIMIT SPACING` still measures the places of the reference.
 
 ## Left out
 

@@ -12,7 +12,7 @@ own results. It has three commands:
 
 ```sh
 cargo run --release -p bloodcad-compare -- exports FIRST SECOND \
-  --surface 0.01 --spacing 0.5 --bounds 0.001 --center 0.01 --volume 0.05 --area 0.1 \
+  --surface 0.01 --precision 0.001 --bounds 0.001 --center 0.01 --volume 0.05 --area 0.1 \
   --pose 0.001 --settings same --faces any --bytes any
 ```
 
@@ -23,7 +23,7 @@ not judged. `--json` prints every finding with both values, the difference, the 
 | --- | --- |
 | the same parts and bodies by name, every file can be read, both surfaces sound | always |
 | as many solids, hollows and tunnels | always |
-| largest distance between the surfaces, each way, with its place | `--surface`, measured every `--spacing` mm and at every corner |
+| largest distance between the surfaces, each way, with its place | `--surface`, found to `--precision` where it is above that |
 | box, middle of the volume, volume, area | `--bounds`, `--center`, `--volume`, `--area` |
 | 3MF: where a part lies on its plate. Its shape is compared after that move | `--pose` |
 | 3MF: names, filaments, supports, plates, the kind of each body, materials, all marks of OrcaSlicer | `--settings` |
@@ -34,11 +34,13 @@ not judged. `--json` prints every finding with both values, the difference, the 
 The exit status is 0 when all that was judged holds, 1 when something does not or could not be decided, and 2 when nothing
 was compared.
 
+A distance between surfaces is told as two numbers: a place was measured that is so far away, and no place is farther than
+the second number. That one is proven for the whole surface and not only for samples, so a dent between the corners cannot
+hide. When the limit lies between the two, the finding is undecided until `--precision` is finer. Below the limit nobody
+looks closer, so the second number can then be as large as the limit.
+
 What it cannot see:
 
-- A distance is measured at places, so it is never too large, and the largest one between them can be up to the spacing
-  more. A round hole that is filled in 4 mm deep shows as 3.89 mm with places every 0.5 mm. All corners of both surfaces are
-  among the places
 - The faces of a STEP file are counted by their kind. Their geometry is not compared, only the box around their corners
 - Whether parts of one folder overlap each other is a question for `bloodcad-check parts`
 - Pictures and reports are compared by their bytes only
@@ -58,7 +60,7 @@ measures or why it is refused, and the checksum of every file:
 
 ```sh
 cargo run --release -p bloodcad-compare -- frozen rust/reference/ladder.json out/ladder \
-  --surface 0.02 --spacing 0.5 --bounds 0.01 --center 0.01 --volume 0.1 --area 0.5 \
+  --surface 0.02 --precision 0.001 --bounds 0.01 --center 0.01 --volume 0.1 --area 0.5 \
   --pose 0.001 --settings same --faces any --bytes any --angle 0.001 --reasons any
 ```
 

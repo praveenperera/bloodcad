@@ -25,18 +25,18 @@ pub enum Sameness {
     Same,
 }
 
-/// How far apart the places are at which the distance of two surfaces is measured, in mm
+/// How exactly the largest distance of two surfaces is found, in mm
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(transparent)]
-pub struct Spacing(f64);
+pub struct Precision(f64);
 
 /// All that a comparison is asked to judge. There are no usual values for any of it
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Asked {
     /// The largest distance between the surfaces in either direction, in mm
     pub surface: Limit,
-    /// How far apart the places are at which it is measured
-    pub spacing: Spacing,
+    /// How exactly that is found where it is above the limit
+    pub precision: Precision,
     /// The largest move of a side of the box around a body, in mm
     pub bounds: Limit,
     /// The move of the middle of the volume, in mm. A hole that moved moves it by the share that the hole has of the volume
@@ -66,7 +66,7 @@ pub enum BadLimit {
     Word,
     /// Not above zero
     #[error("this has to be a number of mm above 0")]
-    Spacing,
+    Precision,
 }
 
 impl FromStr for Limit {
@@ -95,19 +95,19 @@ impl FromStr for Sameness {
     }
 }
 
-impl FromStr for Spacing {
+impl FromStr for Precision {
     type Err = BadLimit;
 
     fn from_str(text: &str) -> Result<Self, BadLimit> {
         match text.parse::<f64>() {
             Ok(x) if x.is_finite() && x > 0.0 => Ok(Self(x)),
-            _ => Err(BadLimit::Spacing),
+            _ => Err(BadLimit::Precision),
         }
     }
 }
 
-impl Spacing {
-    /// The distance in mm, which is above zero
+impl Precision {
+    /// The number of mm, which is above zero
     pub fn mm(self) -> f64 {
         self.0
     }

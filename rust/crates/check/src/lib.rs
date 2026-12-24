@@ -7,6 +7,7 @@
 mod contact;
 mod deviation;
 mod facts;
+mod farthest;
 mod mesh;
 mod overlap;
 mod overlay;
@@ -24,6 +25,7 @@ mod test_support;
 
 pub use deviation::{Deviation, MOST_PLACES, TooFine};
 pub use facts::{BadFact, BadFacts, Judged, Model, kinds};
+pub use farthest::{Endless, Farthest};
 pub use mesh::Mesh;
 pub use overlap::overlapping;
 pub use overlay::{Lay, Overlay, SAME};

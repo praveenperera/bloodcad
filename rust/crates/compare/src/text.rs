@@ -82,7 +82,10 @@ impl fmt::Display for Finding {
             let places = apart
                 .places
                 .map_or(String::new(), |n| format!(" of {n} places"));
-            told.push(format!("{:.6} {unit} apart{at}{places}", apart.by));
+            let most = apart.at_most.map_or(String::new(), |most| {
+                format!(", proven below {most:.6} {unit}")
+            });
+            told.push(format!("{:.6} {unit} apart{at}{places}{most}", apart.by));
         }
         if let Some(limit) = self.limit {
             told.push(format!("at most {limit}"));

@@ -217,6 +217,7 @@ pub(crate) fn share(what: What, first: f64, second: f64, limit: Limit) -> Findin
     };
     let apart = Apart {
         by,
+        at_most: None,
         unit: Unit::Percent,
         at: None,
         places: None,
@@ -243,12 +244,18 @@ pub(crate) fn surfaces(first: &Mesh, second: &Mesh, is_same: bool, asked: &Asked
             let still = Finding::near(what, None, Apart::millimeters(0.0), asked.surface);
             return still.with_key("the same triangles");
         }
-        match of.deviation(to, asked.spacing.mm()) {
+        // how far apart they are below the limit is not asked, so nothing is spent on it
+        let enough = match asked.surface {
+            Limit::Any => 0.0,
+            Limit::Most(most) => most,
+        };
+        match of.farthest_from(to, enough, asked.precision.mm()) {
             Ok(far) => {
                 let apart = Apart {
+                    at_most: Some(far.at_most),
                     at: Some(far.at),
-                    places: Some(far.samples),
-                    ..Apart::millimeters(far.largest)
+                    places: Some(far.places),
+                    ..Apart::millimeters(far.at_least)
                 };
                 Finding::near(what, None, apart, asked.surface)
             }

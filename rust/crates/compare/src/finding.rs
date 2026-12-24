@@ -141,6 +141,8 @@ pub enum Unit {
 pub struct Apart {
     /// How large it is, which is infinite beside a first side of nothing
     pub by: f64,
+    /// What it is proven not to be above, where it was not found exactly
+    pub at_most: Option<f64>,
     /// In which unit
     pub unit: Unit,
     /// Where it is, if it has a place
@@ -153,6 +155,7 @@ impl Apart {
     pub(crate) fn millimeters(by: f64) -> Self {
         Self {
             by,
+            at_most: None,
             unit: Unit::Millimeters,
             at: None,
             places: None,
@@ -228,7 +231,14 @@ impl Finding {
         let (held, limit) = match limit {
             Limit::Any => (Held::NotJudged, None),
             // a difference that is no number is not below any limit
-            Limit::Most(most) if apart.by <= most => (Held::Holds, Some(most)),
+            Limit::Most(most) if apart.at_most.unwrap_or(apart.by) <= most => {
+                (Held::Holds, Some(most))
+            }
+            Limit::Most(most) if apart.by <= most => {
+                let why = "the limit is between what was measured and what is proven, so it takes a \
+                           finer precision";
+                (Held::Undecided(why.to_owned()), Some(most))
+            }
             Limit::Most(most) => (Held::Fails, Some(most)),
         };
         Self {
@@ -287,12 +297,13 @@ impl Finding {
 
 impl Serialize for Finding {
     fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
-        let mut out = to.serialize_struct("Finding", 11)?;
+        let mut out = to.serialize_struct("Finding", 12)?;
         out.serialize_field("what", &self.what)?;
         out.serialize_field("key", &self.key)?;
         out.serialize_field("first", &self.sides.as_ref().map(|s| &s[0]))?;
         out.serialize_field("second", &self.sides.as_ref().map(|s| &s[1]))?;
         out.serialize_field("apart", &self.apart.map(|a| a.by))?;
+        out.serialize_field("at_most", &self.apart.and_then(|a| a.at_most))?;
         out.serialize_field("unit", &self.apart.map(|a| a.unit))?;
         out.serialize_field("at", &self.apart.and_then(|a| a.at))?;
         out.serialize_field("places", &self.apart.and_then(|a| a.places))?;

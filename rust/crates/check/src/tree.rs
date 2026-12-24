@@ -128,7 +128,7 @@ impl Tree {
         &self,
         p: Point,
         best: &mut f64,
-        mut each: impl FnMut(&Triangle, &mut f64),
+        mut each: impl FnMut(u32, &Triangle, &mut f64),
     ) {
         let mut stack = Stack::new();
         stack.push(0);
@@ -140,7 +140,7 @@ impl Tree {
             match self.inside(at) {
                 Inside::Leaf => {
                     for &i in &self.order[c.range()] {
-                        each(&self.triangles[i as usize], best);
+                        each(i, &self.triangles[i as usize], best);
                     }
                 }
                 Inside::Halves(l, r) => {
@@ -160,8 +160,26 @@ impl Tree {
     /// The squared distance to the closest triangle, or `limit` when none is closer
     pub(crate) fn distance2(&self, p: Point, limit: f64) -> f64 {
         let mut best = limit;
-        self.nearest_first(p, &mut best, |t, best| *best = best.min(t.distance2(p)));
+        self.nearest_first(p, &mut best, |_, t, best| {
+            *best = best.min(t.distance2(p));
+        });
         best
+    }
+
+    /// The distance to the closest triangle, and its number. The search begins with the distance to the triangle `first`
+    pub(crate) fn nearest(&self, p: Point, first: u32) -> (f64, u32) {
+        let mut near = first;
+        let mut best = self.triangles[first as usize].distance2(p);
+        if best.is_nan() {
+            best = f64::INFINITY;
+        }
+        self.nearest_first(p, &mut best, |i, t, best| {
+            let far = t.distance2(p);
+            if far < *best {
+                (*best, near) = (far, i);
+            }
+        });
+        (best.sqrt(), near)
     }
 
     /// Whether a triangle of another piece than `own` is closer than `reach` to a place

@@ -125,7 +125,7 @@ pub fn folder<T: AsRef<[u8]>>(files: &[(&str, T)]) -> TempDir {
 pub fn close() -> Asked {
     Asked {
         surface: Limit::Most(0.01),
-        spacing: "0.5".parse().expect("it is above 0"),
+        precision: "0.0005".parse().expect("it is above 0"),
         bounds: Limit::Most(0.001),
         center: Limit::Most(0.001),
         volume: Limit::Most(0.01),

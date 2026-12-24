@@ -8,7 +8,7 @@ use crate::made::{folder, plate, stl};
 const ALL: &[&str] = &[
     "--surface",
     "0.01",
-    "--spacing",
+    "--precision",
     "0.5",
     "--bounds",
     "0.001",

@@ -43,8 +43,12 @@ fn the_same_part_agrees() {
         .findings()
         .find(|f| f.what == What::SurfaceThere)
         .expect("it is asked");
-    let places = there.apart.and_then(|a| a.places).expect("it was measured");
-    assert!(places > 5000, "{places} places on 1900 mm2, 0.5 mm apart");
+    let apart = there.apart.expect("it was measured");
+    assert!(apart.at_most.is_some_and(|most| most < 1e-6), "{apart:?}");
+    assert!(
+        apart.places.is_some_and(|n| n > part.len() as u64),
+        "{apart:?}"
+    );
 }
 
 #[test]
@@ -96,7 +100,11 @@ fn a_wider_hole_shows_in_volume_and_area() {
         (What::SurfaceBack, 0.02_f64.sqrt()),
     ] {
         let by = apart(&c, way);
-        assert!((by - want).abs() < 1e-5, "{way:?} is {by} mm");
+        // what was measured is never too large, and as near as `close` asks for
+        assert!(
+            by <= want + 1e-6 && by > want - 0.0005,
+            "{way:?} is {by} mm"
+        );
     }
 }
 
@@ -113,9 +121,9 @@ fn a_filled_hole_and_a_hollow_are_counted() {
     };
     let c = of(&plate([5.0, 5.0], 8.0, 3.0), &whole, &any);
     assert_eq!(wrong(&c), [What::Tunnels]);
-    // the middle of the filled hole is 4 mm from the walls, and the places that are measured lie 0.5 mm apart
+    // the hole goes all the way through, so its filled middle is 4 mm from the walls
     let by = apart(&c, What::SurfaceBack);
-    assert!(by > 3.7 && by <= 4.0, "{by} mm");
+    assert!(by > 3.99 && by <= 4.0, "{by} mm");
 
     let mut hollow = whole.clone();
     hollow.extend(
@@ -166,27 +174,46 @@ fn a_damaged_surface_never_agrees() {
 }
 
 #[test]
-fn what_cannot_be_measured_is_undecided() {
+fn a_limit_that_was_not_reached_exactly_is_undecided() {
+    // the middle of the filled hole is 4 mm from its walls, and one place in it tells at once that this is nearly all
     let (a, b) = (
-        block([0.0; 3], [400.0; 3]),
-        block([0.0; 3], [400.0, 400.0, 400.0005]),
+        block([0.0; 3], [40.0, 20.0, 30.0]),
+        plate([10.0, 10.0], 8.0, 30.0),
     );
-    let fine = Asked {
-        spacing: "0.001".parse().expect("it is above 0"),
+    let coarse = Asked {
+        surface: Limit::Most(4.01),
+        precision: "2".parse().expect("it is above 0"),
         ..close()
     };
-    let c = of(&a, &b, &fine);
-    assert_eq!(wrong(&c), [What::SurfaceThere, What::SurfaceBack]);
+    let there = |asked: &Asked| {
+        let c = of(&a, &b, asked);
+        let mut found = c.findings().filter(|f| f.what == What::SurfaceThere);
+        found
+            .next()
+            .expect("the surfaces are compared")
+            .held
+            .clone()
+    };
     assert!(
-        c.findings()
-            .filter(|f| f.what == What::SurfaceThere)
-            .all(|f| matches!(&f.held, Held::Undecided(why) if why.contains("0.001 mm")))
+        matches!(there(&coarse), Held::Undecided(why) if why.contains("finer precision")),
+        "{:?}",
+        there(&coarse)
     );
-    let asked_not = Asked {
-        surface: Limit::Any,
+    let fine = Asked {
+        precision: "0.001".parse().expect("it is above 0"),
+        ..coarse
+    };
+    assert_eq!(there(&fine), Held::Holds);
+    let less = Asked {
+        surface: Limit::Most(3.9),
         ..fine
     };
-    assert_eq!(wrong(&of(&a, &b, &asked_not)), []);
+    assert_eq!(there(&less), Held::Fails);
+    let asked_not = Asked {
+        surface: Limit::Any,
+        ..coarse
+    };
+    assert_eq!(there(&asked_not), Held::NotJudged);
 }
 
 #[test]
