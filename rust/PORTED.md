@@ -62,7 +62,7 @@ free-form surfaces](PORTED-fields.md).
 | `fold` | `fold.rs`, `fold/{place,sides,spot,wall}.rs`, `facet.rs` | Ported |
 | `fold_near` | `boolean/thin.rs`, `in_file.rs` | Ported |
 | `font`, `font_cff`, `font_kerning`, `font_outline` | `font.rs`, `font/*` | Ported |
-| `import` | `solid/bodies.rs`, `mesh.rs`, `in_file.rs` | Only `Mesh.to_solids` and the steps of 32-bit numbers. What reads files not yet |
+| `import` | `solid/bodies.rs`, `mesh.rs`, `in_file.rs` | Only `Mesh.to_solids`, with its limit of 50,000 surfaces, and the steps of 32-bit numbers. What reads files not yet |
 | `math` | `vector.rs`, `trig.rs` | Changed: functions of angles come from `libm`, see above |
 | `mesh` | `mesh.rs` | Ported |
 | `motion_play`, `motion_search` | `slide.rs`, `slide/{contact,touch}.rs` | Changed: only a straight slide against one other solid. Turns, several neighbors and drives of several parts not yet. A slide has no turn, so what the search adds for one is left out, which changes no number |
