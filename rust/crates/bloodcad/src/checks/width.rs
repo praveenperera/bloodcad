@@ -254,6 +254,7 @@ impl Cut {
             Ok(Some(sheet)) => sheet,
             // between two pieces, one above the other
             Ok(None) => return Ok(false),
+            Err(e) if e.is_over_budget() => return Err(e),
             // the middle of a symmetric part can be the one height at which two of its hollows
             // touch
             Err(_) => {

@@ -1,9 +1,12 @@
 //! How parts of the finished object sit against each other
 
-use bloodcad_kernel::{Affine, ORIGIN, V3, v3};
+use std::time::Duration;
+
+use bloodcad_kernel::{self as kernel, Affine, Limit, ORIGIN, V3, v3};
 use bloodcad_units::Clearance;
 
 use super::super::Outcome::{Failed, Passed};
+use super::super::relation::Relation;
 use super::*;
 use crate::Fit;
 
@@ -315,4 +318,18 @@ fn a_fit_with_a_part_that_is_cut_into_pieces_is_not_supported() {
     let told = rests(&[long.clone(), block.clone()], &block, &long);
     assert_eq!(told.verdict, Verdict::NotSupported);
     assert_says(&told, "long is no single part of the finished object");
+}
+
+#[test]
+fn a_comparison_ends_with_the_budget() {
+    let [a, b] = pair(-1.0).map(|p| p.bodies()[0].solid().kernel().clone());
+    let late = kernel::Budget {
+        time: Some(Duration::ZERO),
+        ..kernel::Budget::default()
+    };
+    let mut seen = None;
+    let ended = late.run(|| seen = Relation::of(&a, &b).err());
+    assert_eq!(ended, Err(Limit::Time));
+    assert!(seen.unwrap().is_over_budget());
+    assert!(matches!(Relation::of(&a, &b), Ok(Relation::Share(_))));
 }

@@ -20,6 +20,10 @@ pub struct Budget {
     pub stop: Option<Arc<AtomicBool>>,
 }
 
+/// After so many small steps, a long search asks whether it may go on. The question costs more than
+/// one of the steps
+pub(crate) const STEPS: u64 = 1024;
+
 /// The limit that a run has come to
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Limit {

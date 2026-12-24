@@ -1,6 +1,7 @@
 //! Drawings on planes in space, and what they sweep
 
 use crate::affine::{Affine, Affine2};
+use crate::budget::check_triangles;
 use crate::drawing::Drawing;
 use crate::error::{
     ShapeError,
@@ -36,7 +37,10 @@ impl Drawing {
 impl Solid {
     /// Puts solids next to each other that neither touch nor overlap. Their faces follow each other
     pub(crate) fn side_by_side(parts: &[Self]) -> Result<Self, ShapeError> {
-        if parts.iter().map(Self::triangle_count).sum::<usize>() > MOST_TRIANGLES {
+        let count = parts.iter().map(Self::triangle_count).sum();
+        // each part alone may be within the budget
+        check_triangles(count)?;
+        if count > MOST_TRIANGLES {
             return Err(TooFine.into());
         }
         Ok(Self::gathered(parts))

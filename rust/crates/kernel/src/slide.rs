@@ -236,6 +236,7 @@ impl Pushed<'_> {
         match there.intersect(self.other) {
             Ok(shared) => Ok(shared.widest_ball(over, most)),
             Err(e) if e.kind == Nothing => Ok(None),
+            Err(e) if e.is_over_budget() => Err(e.into()),
             // nobody knows what they share, so this is no way that is free
             Err(_) => Err(SlideError::Unproven { from: value }),
         }

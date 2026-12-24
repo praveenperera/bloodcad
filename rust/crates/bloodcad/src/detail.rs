@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use bloodcad_kernel::{
-    self as kernel, DetailError, DetailErrorKind, MOST_STRETCH, Room, Tolerance,
+    self as kernel, DetailError, DetailErrorKind, MOST_STRETCH, Room, ShapeErrorKind::OverBudget,
+    Tolerance,
 };
 use bloodcad_units::{Length, Quantity};
 
@@ -225,7 +226,11 @@ fn at_depth<T>(step: &str, way: Way, asked: Length, make: impl Fn(f64) -> Made<T
         Err(e) => e,
     };
     let could_fit = matches!(e.kind, Kind::OffFace | Kind::TooDeep | Kind::AreasMeet);
-    let most = could_fit.then(|| most_that_works(asked, make)).flatten();
+    let most = if could_fit {
+        most_that_works(asked, make).map_err(|e| detail_fault(step, e))?
+    } else {
+        None
+    };
     let Some(most) = most else {
         return Err(detail_fault(step, e));
     };
@@ -255,24 +260,29 @@ fn at_depth<T>(step: &str, way: Way, asked: Length, make: impl Fn(f64) -> Made<T
     }))
 }
 
-/// The largest height or depth below `asked` that has been made without a fault
-fn most_that_works<T>(asked: Length, make: impl Fn(f64) -> Made<T>) -> Option<Length> {
+/// The largest height or depth below `asked` that has been made without a fault. Fails only when the
+/// budget is used up
+fn most_that_works<T>(asked: Length, make: impl Fn(f64) -> Made<T>) -> Made<Option<Length>> {
     let at = |steps: f64| steps * SIZE_STEP;
-    let works = |steps: f64| make(at(steps)).is_ok();
+    let works = |steps: f64| match make(at(steps)) {
+        Ok(_) => Ok(true),
+        Err(e) if matches!(e.kind, DetailErrorKind::Shape(OverBudget(_))) => Err(e),
+        Err(_) => Ok(false),
+    };
     let (mut least, mut most) = (1.0, (asked.in_mm() / SIZE_STEP).ceil());
     let has_room = least < most;
-    if !has_room || !works(least) {
-        return None;
+    if !has_room || !works(least)? {
+        return Ok(None);
     }
     while most - least > 1.0 {
         let middle = ((least + most) / 2.0).floor();
-        if works(middle) {
+        if works(middle)? {
             least = middle;
         } else {
             most = middle;
         }
     }
-    Some(Length::mm(at(least)))
+    Ok(Some(Length::mm(at(least))))
 }
 
 fn placed(fault: Fault, e: DetailError) -> Fault {
@@ -335,5 +345,44 @@ fn detail_fault(step: &str, e: DetailError) -> Fault {
     match hint {
         Some(hint) => fault.hint(hint),
         None => fault,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use bloodcad_kernel::{Limit, ShapeErrorKind};
+    use bloodcad_units::Length;
+
+    use super::{DetailError, DetailErrorKind, most_that_works};
+
+    #[test]
+    fn the_search_for_a_depth_that_works_ends_with_the_budget() {
+        let tries = Cell::new(0);
+        let up_to = |most: f64, end: DetailErrorKind| {
+            tries.set(0);
+            most_that_works(Length::mm(5.0), |mm| {
+                tries.set(tries.get() + 1);
+                let kind = if mm <= most {
+                    return Ok(());
+                } else if tries.get() > 2 {
+                    end
+                } else {
+                    DetailErrorKind::TooDeep
+                };
+                Err(DetailError {
+                    kind,
+                    place: None,
+                    room: None,
+                })
+            })
+        };
+        let found = up_to(1.234, DetailErrorKind::TooDeep).unwrap();
+        assert!((found.unwrap().in_mm() - 1.23).abs() < 1e-9);
+        assert_eq!(tries.get(), 10);
+        let over = DetailErrorKind::Shape(ShapeErrorKind::OverBudget(Limit::Time));
+        assert_eq!(up_to(1.234, over).unwrap_err().kind, over);
+        assert!(tries.get() < 5);
     }
 }

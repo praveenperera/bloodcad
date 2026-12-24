@@ -4,12 +4,13 @@ use std::thread;
 use std::time::Duration;
 
 use bloodcad_kernel::{
-    Affine, BoxPosition, Budget, Limit, ORIGIN, RoundOptions, ShapeError, ShapeErrorKind, Solid,
-    Tolerance, block, check_budget, cylinder, extrude, in_parallel, v3,
+    Affine, BoxPosition, Budget, Direction, Drawing, Limit, ORIGIN, Plane, RoundOptions,
+    ShapeError, ShapeErrorKind, SlideError, Solid, Tolerance, block, check_budget, cylinder,
+    extrude, in_parallel, v3,
 };
 use rayon::ThreadPoolBuilder;
 
-use crate::support::{assert_refused, circle, cornered, profile};
+use crate::support::{aside, assert_refused, circle, cornered, profile};
 
 #[test]
 fn a_solid_may_not_have_more_triangles_than_the_budget() {
@@ -189,4 +190,40 @@ fn time_and_a_stop_end_one_cut_with_many_tools() {
     assert_eq!(ended, Err(Limit::Stopped));
     let kind = seen.unwrap().kind;
     assert_eq!(kind, ShapeErrorKind::OverBudget(Limit::Stopped));
+}
+
+#[test]
+fn outlines_side_by_side_count_as_one_solid() {
+    let rod = circle(2.0);
+    let rods = Drawing::filled(&[aside(&rod, 10.0, 0.0), rod]).unwrap();
+    let made = || {
+        let floor = Plane::facing(ORIGIN, Direction::Z).unwrap();
+        rods.clone().on(floor).extrude(5.0, Tolerance::STANDARD)
+    };
+    let count = made().unwrap().triangle_count();
+    let most = |triangles| Budget {
+        triangles: Some(triangles),
+        ..Budget::default()
+    };
+    // each of the two alone has half of the triangles
+    assert_eq!(
+        most(count - 1).run(|| made().is_err()),
+        Err(Limit::Triangles)
+    );
+    assert_eq!(most(count).run(|| made().is_ok()), Ok(true));
+}
+
+#[test]
+fn a_slide_ends_with_the_budget() {
+    let a = cylinder(2.0, 5.0, RoundOptions::default()).unwrap();
+    let b = a.moved(Affine::shift(v3(20.0, 0.0, 0.0))).unwrap();
+    let late = Budget {
+        time: Some(Duration::ZERO),
+        ..Budget::default()
+    };
+    let mut seen = None;
+    let ended = late.run(|| seen = a.slide_to(&b, Direction::X).err());
+    assert_eq!(ended, Err(Limit::Time));
+    let over = ShapeErrorKind::OverBudget(Limit::Time);
+    assert_eq!(seen, Some(SlideError::Shape(over.into())));
 }
