@@ -92,6 +92,14 @@ const FAULTS: &[Fault] = &[
         says: "at 0 mm",
     },
     Fault {
+        name: "nobody hears that shared material was not looked for",
+        file: JUDGE,
+        right: "Some(unclear(Subject::Overlap, &parts, text))",
+        wrong: "(pieces > 1).then(|| unclear(Subject::Overlap, &parts, text))",
+        finder: ANSWERS,
+        says: "left: true\n right: false",
+    },
+    Fault {
         name: "gaps are measured on other points than the file has",
         file: JUDGE,
         right: ".map(|x| f64::from(x as f32));",

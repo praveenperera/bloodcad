@@ -61,7 +61,8 @@ fn profile() {
             continue;
         };
         let [a, z] = n.ends;
-        let long = (z[0] - a[0]).hypot(z[1] - a[1]);
+        let (x, y) = (z[0] - a[0], z[1] - a[1]);
+        let long = (x * x + y * y).sqrt();
         let way = ((z[0] - a[0]) / long, (z[1] - a[1]) / long);
         // aside by odd bits, so that no line meets an edge
         let mid = [

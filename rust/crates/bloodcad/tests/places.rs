@@ -4,6 +4,7 @@ use bloodcad::{
     Angle, Axis, Direction, FaultCode, Length, Loop, Move, Plane, Point2, Point3, Solid, Surface,
     faces, mm,
 };
+use bloodcad_trig::tan;
 
 fn at(x: f64, y: f64, z: f64) -> Point3 {
     Point3::new(mm(x), mm(y), mm(z))
@@ -180,7 +181,7 @@ fn a_regular_outline_stands_on_a_side_and_measures_from_flat_to_flat() {
         let bounds = made.bounds();
         // each side is the foot of a triangle to the middle, 5 mm high
         let count = f64::from(sides);
-        let side = 10.0 * (std::f64::consts::PI / count).tan();
+        let side = 10.0 * tan(std::f64::consts::PI / count);
         let area = made.area().in_mm2() / (2.5 * side * count);
         assert!((area - 1.0).abs() < 1e-12, "{sides} sides: {area}");
         assert!((bounds.low().y.in_mm() + 5.0).abs() < 1e-12);

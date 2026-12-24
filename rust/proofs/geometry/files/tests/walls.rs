@@ -49,7 +49,7 @@ fn prism(outline: &[(f64, f64)]) -> Solid {
 /// bed. The wall beside it leans by 30 degrees and stands on its thin end
 fn dovetailed(web: f64) -> Solid {
     let foot = 20.0 - web;
-    let top = foot - 6.0 * 30.0_f64.to_radians().tan();
+    let top = foot - 6.0 / 3.0_f64.sqrt();
     prism(&[
         (0.0, 0.0),
         (20.0, 0.0),

@@ -6,69 +6,121 @@ use bloodcad_check::{
 use bloodcad_kernel::{Mesh as Triangles, ORIGIN, ShapeErrorKind};
 
 use super::super::Outcome::{Failed, Passed};
-use super::super::file::{Filed, closed, crossing, judged};
+use super::super::file::{Filed, closed, crossed, judged, sharing};
 use super::*;
-use crate::print::Mesh;
 
-/// An STL file of several blocks, as some other program could write it
-fn stl(blocks: &[Solid]) -> Vec<u8> {
-    let files: Vec<Vec<u8>> = blocks
-        .iter()
-        .map(|s| Mesh::of(s).unwrap().to_stl())
-        .collect();
-    let count = blocks
-        .iter()
-        .map(|s| s.triangle_count() as u32)
-        .sum::<u32>();
-    let mut all = files[0][..80].to_vec();
-    all.extend(count.to_le_bytes());
-    files.iter().for_each(|f| all.extend(&f[84..]));
-    all
+/// An STL file of triangles, as some other program could write it
+fn stl(places: &[[V3; 3]]) -> Vec<u8> {
+    let mut file = vec![0; 80];
+    file.extend((places.len() as u32).to_le_bytes());
+    for t in places {
+        file.extend([0; 12]);
+        let numbers = t.iter().flat_map(|p| [p.x, p.y, p.z]);
+        file.extend(numbers.flat_map(|x| (x as f32).to_le_bytes()));
+        file.extend([0; 2]);
+    }
+    file
 }
 
-/// What the judge says about triangles
-fn told(file: &[u8]) -> [(Subject, Option<Outcome>); 2] {
+fn triangles_of(blocks: &[Solid]) -> Vec<[V3; 3]> {
+    blocks.iter().flat_map(Solid::places).collect()
+}
+
+/// All that the judge says about triangles
+fn answers_to(places: &[[V3; 3]]) -> Vec<Answer> {
+    of_file(&stl(places))
+}
+
+fn of_file(file: &[u8]) -> Vec<Answer> {
     let block = thing(&cube(1.0, 1.0, 1.0, ORIGIN));
     let design = Design::new(&Printer::unmeasured(), vec![block], vec![], vec![]).unwrap();
     let mut answers = Vec::new();
-    assert!(judged(file, &design.assembly().pieces[0], "", &mut answers));
-    assert_eq!(answers.len(), 2);
-    [0, 1].map(|i| (answers[i].subject, outcome(&answers[i])))
+    let piece = &design.piece_set().pieces[0];
+    assert_eq!(judged(file, piece, "", &mut answers), Ok(true));
+    answers
+}
+
+fn told(answers: &[Answer]) -> Vec<(Subject, Option<Outcome>)> {
+    answers.iter().map(|a| (a.subject, outcome(a))).collect()
+}
+
+const SOUND: [(Subject, Option<Outcome>); 2] = [
+    (Subject::Closed, Some(Passed)),
+    (Subject::Crossing, Some(Passed)),
+];
+
+fn of_kernel(places: &[[V3; 3]]) -> Option<ShapeErrorKind> {
+    let made = Triangles::from_places(places).and_then(|m| m.to_solid());
+    made.err().map(|e| e.kind)
 }
 
 #[test]
 fn triangles_that_only_the_kernel_finds_faulty_are_refused() {
-    // a block inside of another one. To the judge both are sound bodies, and to the kernel the inner
-    // one is a hollow that faces the wrong way
-    let blocks = [cube(10.0, 10.0, 10.0, ORIGIN), cube(4.0, 4.0, 4.0, ORIGIN)];
-    let sound = [
-        (Subject::Closed, Some(Passed)),
-        (Subject::Crossing, Some(Passed)),
-    ];
-    assert_eq!(told(&stl(&blocks)), sound);
-    // no part can hold what is no solid, so nothing gets as far as a file
-    let places: Vec<[V3; 3]> = blocks.iter().flat_map(Solid::places).collect();
-    let refused = Triangles::from_places(&places).unwrap().to_solid();
-    assert_eq!(refused.unwrap_err().kind, ShapeErrorKind::InsideOut);
+    // a sound block, but so far away that the kernel promises nothing about it
+    let block = cube(10.0, 10.0, 10.0, ORIGIN);
+    let far = |t: [V3; 3]| t.map(|p| p + v3(1.5e6, 0.0, 0.0));
+    let places: Vec<[V3; 3]> = block.places().map(far).collect();
+    assert_eq!(told(&answers_to(&places)), SOUND);
+    assert_eq!(of_kernel(&places), Some(ShapeErrorKind::OutOfReach));
+}
+
+#[test]
+fn bodies_in_one_file_that_share_material_are_refused_also_where_nothing_crosses() {
+    let block = cube(10.0, 10.0, 10.0, ORIGIN);
+    // one inside of the other. To the kernel the inner one is a hollow that faces the wrong way
+    let inside = triangles_of(&[block.clone(), cube(4.0, 4.0, 4.0, ORIGIN)]);
+    let [closed, crossing] = SOUND;
+    let answers = answers_to(&inside);
+    assert_eq!(
+        told(&answers),
+        [closed, crossing, (Subject::Overlap, Some(Failed))]
+    );
+    assert_eq!(of_kernel(&inside), Some(ShapeErrorKind::InsideOut));
+    let at = V3::from(answers[2].place.unwrap());
+    assert!([at.x, at.y, at.z].iter().all(|x| x.abs() <= 2.0), "{at:?}");
+
+    // the same body twice has two triangles at each edge, so nothing is inside of it or outside
+    let twice = triangles_of(&[block.clone(), block.clone()]);
+    assert_eq!(
+        told(&answers_to(&twice)),
+        [
+            (Subject::Closed, Some(Failed)),
+            (Subject::Crossing, Some(Failed)),
+            (Subject::Overlap, None)
+        ]
+    );
+    assert_eq!(of_kernel(&twice), Some(ShapeErrorKind::Open));
+
+    // bodies that touch or lie apart share nothing, and one alone has no such answer
+    for way in [v3(10.0, 3.0, 3.0), v3(10.0, 10.0, 10.0), v3(11.0, 0.0, 0.0)] {
+        let beside = triangles_of(&[block.clone(), shifted(&block, way.x, way.y, way.z)]);
+        assert_eq!(
+            told(&answers_to(&beside)),
+            [closed, crossing, (Subject::Overlap, Some(Passed))]
+        );
+        assert_eq!(of_kernel(&beside), None);
+    }
+    assert_eq!(told(&answers_to(&triangles_of(&[block]))), SOUND);
 }
 
 #[test]
 fn triangles_that_only_the_judge_finds_faulty_are_refused() {
     let one = cube(10.0, 10.0, 10.0, ORIGIN);
-    let both = stl(&[one.clone(), shifted(&one, 5.0, 5.0, 5.0)]);
+    let both = triangles_of(&[one.clone(), shifted(&one, 5.0, 5.0, 5.0)]);
     // the part itself is sound, and only the triangles of its file are not
     assert_eq!(
-        told(&both),
+        told(&answers_to(&both)),
         [
             (Subject::Closed, Some(Passed)),
-            (Subject::Crossing, Some(Failed))
+            (Subject::Crossing, Some(Failed)),
+            (Subject::Overlap, Some(Failed))
         ]
     );
     // without its last triangle, a block has three open edges
-    let mut open = stl(&[one]);
+    let mut open = stl(&triangles_of(&[one]));
     open.truncate(84 + 11 * 50);
     open[80] = 11;
-    assert_eq!(told(&open)[0], (Subject::Closed, Some(Failed)));
+    assert_eq!(told(&of_file(&open))[0], (Subject::Closed, Some(Failed)));
 }
 
 /// Every answer to one question of the judge, with `found` for what it can find
@@ -102,11 +154,7 @@ fn assert_honest<A, B, C>(
 fn what_the_judge_does_not_know_never_passes() {
     let block = thing(&cube(1.0, 1.0, 1.0, ORIGIN));
     let design = Design::new(&Printer::unmeasured(), vec![block], vec![], vec![]).unwrap();
-    let piece = &design.assembly().pieces[0];
-    let file = stl(&[cube(1.0, 1.0, 1.0, ORIGIN)]);
-    let sound = read_bytes(&file, "body.stl", &Reads::USUAL).unwrap()[0]
-        .mesh
-        .report();
+    let piece = &design.piece_set().pieces[0];
     let numbers = every(&[1_u64, 1 << 40]);
     let sides = every(&[InsideOut::Whole, InsideOut::Pieces(1), InsideOut::Pieces(9)]);
     let at = Point::new(1.0, 2.0, 3.0);
@@ -115,32 +163,34 @@ fn what_the_judge_does_not_know_never_passes() {
     for &a in &numbers {
         for &b in &numbers {
             for &inside_out in &sides {
-                let found = check::Report {
-                    edges: a,
-                    flat: b,
-                    inside_out,
-                    ..sound.clone()
-                };
-                let verdict = closed(&found, piece, "").verdict;
+                let verdict = closed([&a, &b], &inside_out, piece, "").verdict;
                 assert_honest(verdict, &a, &b, &inside_out);
                 looked += 1;
             }
         }
         for &c in &pairs {
             for &skins in &pairs {
-                let found = check::Report {
-                    crossing: c,
-                    folded: a,
-                    skins,
-                    ..sound.clone()
-                };
-                let verdict = crossing(&found, piece, "").verdict;
+                let verdict = crossed([&c, &skins], &a, piece, "").verdict;
                 assert_honest(verdict, &c, &a, &skins);
                 looked += 1;
             }
         }
     }
-    assert_eq!(looked, 6 * 6 * 7 + 6 * 6 * 6);
+    for shared in every(&[at]) {
+        for pieces in 0..4 {
+            let verdict = sharing(&shared, pieces, piece, "").map(|a| a.verdict);
+            // a single piece shares nothing, so the answer is left out, but never when it is not known
+            let is_left_out = shared.has_passed() && pieces < 2;
+            assert_eq!(verdict.is_none(), is_left_out);
+            assert_eq!(
+                verdict == Some(Verdict::Holds),
+                shared.has_passed() && pieces > 1
+            );
+            assert_eq!(verdict == Some(Verdict::Fails), shared.found().is_some());
+            looked += 1;
+        }
+    }
+    assert_eq!(looked, 6 * 6 * 7 + 6 * 6 * 6 + 5 * 4);
 }
 
 /// Gaps, fits and overlaps are measured on `lying`, which rounds its points on its own
@@ -156,7 +206,7 @@ fn what_is_measured_has_the_points_of_the_file() {
         .unwrap();
         let part = thing(&shifted(&slanted, far, -far / 7.0, 0.0));
         let design = Design::new(&Printer::unmeasured(), vec![part], vec![], vec![]).unwrap();
-        let piece = &design.assembly().pieces[0];
+        let piece = &design.piece_set().pieces[0];
         let file = piece.body_for_file(&piece.bodies[0]).unwrap();
         let read = read_bytes(&file.mesh().to_stl(), "body.stl", &Reads::USUAL).unwrap();
         let printed: Vec<[f64; 9]> = read[0]

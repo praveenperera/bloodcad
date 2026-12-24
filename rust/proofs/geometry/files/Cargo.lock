@@ -120,7 +120,7 @@ dependencies = [
 name = "bloodcad-kernel"
 version = "0.1.0"
 dependencies = [
- "libm",
+ "bloodcad-trig",
  "rayon",
 ]
 
@@ -135,8 +135,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bloodcad-trig"
+version = "0.1.0"
+dependencies = [
+ "libm",
+]
+
+[[package]]
 name = "bloodcad-units"
 version = "0.1.0"
+dependencies = [
+ "bloodcad-trig",
+]
 
 [[package]]
 name = "bloodcad-view"

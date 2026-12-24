@@ -13,7 +13,7 @@ use bloodcad_kernel::{
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
-use super::support::{assert_near, plate};
+use super::support::{PYRAMID, PYRAMID_SIDES, assert_near, assert_pyramid, plate};
 
 const MAIN: &str = "3D/3dmodel.model";
 const CONFIG: &str = "Metadata/model_settings.config";
@@ -613,6 +613,19 @@ fn the_name_of_a_material_is_that_of_the_largest_area_also_when_two_have_one_col
         (colors.len(), colors[11], colors[10]),
         (12, Some(RED), Some(WHITE))
     );
+}
+
+#[test]
+fn numbers_that_no_product_can_hold_make_no_wrong_hull() {
+    let points = PYRAMID.map(|[x, y, z]| format!(r#"<vertex x="{x}" y="{y}" z="{z}"/>"#));
+    let sides = PYRAMID_SIDES.map(|[a, b, c]| format!(r#"<triangle v1="{a}" v2="{b}" v3="{c}"/>"#));
+    let object = format!(
+        r#"<object id="1"><mesh><vertices>{}</vertices><triangles>{}</triangles></mesh></object>"#,
+        points.concat(),
+        sides.concat()
+    );
+    let file = read(&model(&object, r#"<item objectid="1"/>"#)).unwrap();
+    assert_pyramid(file.parts[0].mesh.mesh());
 }
 
 #[test]
