@@ -193,6 +193,10 @@ struct MechanismsGuide;
 struct MeasuringGuide;
 
 #[cfg(doctest)]
+#[doc = include_str!("../../../docs/directions.md")]
+struct DirectionsGuide;
+
+#[cfg(doctest)]
 #[doc = include_str!("../../../docs/detail.md")]
 struct DetailGuide;
 
