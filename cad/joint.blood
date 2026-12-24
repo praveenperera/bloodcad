@@ -27,8 +27,8 @@ namespace cad
     /// The second half slips out along the hold with this number
     Slips { hold: u64 }
     /// A latch lets go: it does not stop the second half before the drive is back at `value`, once that half has slid away from
-    /// the nose as far as the joint lets it
-    Unlatched { value: f64 }
+    /// the nose as far as the joint lets it. `change` says which size to change, and to what
+    Unlatched { value: f64, change: LatchChange }
     /// The foot of a latch is beside the wall and not on it, or the arm is no longer one body with the half that stays
     ArmLoose
     /// The arm of a latch cannot bend. Your own part or another latch is `gap` mm from it at rest or on its way out, which is 0 if
@@ -211,6 +211,15 @@ fn Motion.with_extra(move m: Motion, extra: Option<JointExtra>) -> Motion fails 
 /// Halves that bend, stretch or melt on the way in only have to pass. While the second half moves, the arm of a latch is out and
 /// may be anywhere on its way, and it is at rest in the end. This takes seconds
 pub fn Joint.check(j: Joint) fails { ShapeError, MotionError, JointFault } {
+    j.check_moves()?
+    if j.open_latch()? is .Some((latch, value)) {
+        let (.Some(l), .Some(t)) = (j.latched.clone(), j.travel.clone()) else { return }
+        fail JointFault.Unlatched { value, change: j.latch_change(l, t, latch)? }
+    }
+    j.check_holds()?
+}
+/// All of `check` but whether latches and holds stop the second half
+fn Joint.check_moves(j: Joint) fails { ShapeError, MotionError, JointFault } {
     if j.latched is .Some(l) { j.check_arms(l)? }
     if j.first.bodies().len() > 1 { fail JointFault.InPieces { half: .First } }
     if j.second.bodies().len() > 1 { fail JointFault.InPieces { half: .Second } }
@@ -233,7 +242,6 @@ pub fn Joint.check(j: Joint) fails { ShapeError, MotionError, JointFault } {
         let m = joint_motion(j.swept()?, j.second, j.extra, JointTravel { place: t.place, from: t.from, to: end, moves: t.moves.clone() })?
         let value = m.first_fault(j.clearance)?
         if value is .Some(value) { fail JointFault.Jams { value } }
-        if j.latched is .Some(l) { j.check_latches(l, t)? }
     } else if !j.pressed {
         // the way in only shows forced halves in their bent shape
         let gap = match fit(j.first, j.second.moved(j.place.map())?) {
@@ -242,6 +250,8 @@ pub fn Joint.check(j: Joint) fails { ShapeError, MotionError, JointFault } {
         }
         if gap < j.clearance - 1e-6 { fail JointFault.Tight { gap } }
     }
+}
+fn Joint.check_holds(j: Joint) fails { ShapeError, MotionError, JointFault } {
     for i in 0..j.holds.len() {
         let h = j.holds[i]
         let pull = JointTravel { place: j.place, from: 0.0, to: h.play, moves: [.Slide { along: h.along, ratio: 1.0 }] }

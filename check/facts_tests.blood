@@ -235,6 +235,9 @@ fn stepped_ring(low: f64 = 0.0) -> Vec<Point> {
     out
 }
 
+/// How the answer about the ends of a post begins, whose ends in a request are often only those of a piece of it
+const REAL_ENDS: str = "`from` and `to` are where the material really ends. Its wall"
+
 test "the end of a wall may slope, but not jump" {
     let slanted = [("ring", [Point { x: p.x, y: p.y, z: if p.z > 5.0 { p.z - 2.0 + p.x / 6.0 } else { p.z } } for p in ring()])]
     expect_right(slanted, "hole d 20 at 0 0 from 0 to 8\npost d 24 at 0 0 from 0 to 8")
@@ -244,8 +247,8 @@ test "the end of a wall may slope, but not jump" {
     expect_wrong(stepped, [
         ("hole d 20 at 0 0 from 0 to 10", "hole at 0, 0: its wall goes all the way around only up to 6, not 10, $step"),
         ("hole d 20 at 0 0 from 0 to 8", "hole at 0, 0: its wall goes all the way around only up to 6, not 8, $step"),
-        ("post d 24 at 0 0 from 0 to 10", "post at 0, 0: its wall goes all the way around only up to 6, not 10, $step"),
-        ("post d 24 along z at 0 0 from 10 to 0", "post at 0, 0: its wall goes all the way around only up to 6, not 10, $step"),
+        ("post d 24 at 0 0 from 0 to 10", "post at 0, 0: $REAL_ENDS goes all the way around only up to 6, not 10, $step"),
+        ("post d 24 along z at 0 0 from 10 to 0", "post at 0, 0: $REAL_ENDS goes all the way around only up to 6, not 10, $step"),
     ])
     expect_right(stepped, "hole d 20 at 0 0 from 0 to out\nhole d 20 at 0 0 from 0 to 6\npost d 24 at 0 0 from 0 to 6")
 }
@@ -321,6 +324,7 @@ fn four(a: Point, b: Point, c: Point, d: Point) -> Vec<Point> {
 
 test "beside a neck or a slot, the end of a wall that widens is no step" {
     for (hole, name) in [(false, "post"), (true, "hole")] {
+        let wall = if hole { "its wall" } else { REAL_ENDS }
         let right = [("a", keyed(hole, 0.0, 0.0, (0.0, 50.0)))]
         for within in ["0.02", "0.05", "0.1"] {
             expect_right(right, "within $within
@@ -331,20 +335,20 @@ $name d 19 to 16 at 0 0 from 4 to 0 arc 300")
         }
         assert told(right, "within 0.05\n$name d 19 to 16 at 0 0 from 4 to 8 arc 300").contains(" to 8\n")
         // the neck takes 44 degrees at the end, so there are no 328 degrees of the wall
-        assert told(right, "within 0.05\n$name d 19 to 16 at 0 0 from 4 to 8 arc 328").contains("its wall goes up to 8 for only 313 degrees in one piece of the 328 asked. ")
+        assert told(right, "within 0.05\n$name d 19 to 16 at 0 0 from 4 to 8 arc 328").contains("wall goes up to 8 for only 313 degrees in one piece of the 328 asked. ")
         // a real step beside the neck, just before the end. 270 degrees of the wall do go on to the end
         let step = "and ends in a step there. (With `out` as an end, any end is right)"
         expect_wrong([("a", keyed(hole, 0.0, 0.5, (0.0, 50.0)))], [
-            ("$name d 19 to 16 at 0 0 from 4 to 8 arc 270 within 0.05", "$name at 0, 0: its wall goes all the way around only up to 7.5, not 8, $step"),
-            ("$name d 16 to 19 at 0 0 from 8 to 4 arc 270 within 0.05", "$name at 0, 0: its wall goes all the way around only up to 7.5, not 8, $step"),
+            ("$name d 19 to 16 at 0 0 from 4 to 8 arc 270 within 0.05", "$name at 0, 0: $wall goes all the way around only up to 7.5, not 8, $step"),
+            ("$name d 16 to 19 at 0 0 from 8 to 4 arc 270 within 0.05", "$name at 0, 0: $wall goes all the way around only up to 7.5, not 8, $step"),
         ])
         expect_wrong([("a", keyed(hole, 0.5, 0.0, (0.0, 50.0)))], [
-            ("$name d 16 to 19 at 0 0 from 0 to 4 arc 270 within 0.05", "$name at 0, 0: its wall goes all the way around only down to 0.5, not 0, $step"),
-            ("$name d 19 to 16 at 0 0 from 4 to 0 arc 270 within 0.05", "$name at 0, 0: its wall goes all the way around only down to 0.5, not 0, $step"),
+            ("$name d 16 to 19 at 0 0 from 0 to 4 arc 270 within 0.05", "$name at 0, 0: $wall goes all the way around only down to 0.5, not 0, $step"),
+            ("$name d 19 to 16 at 0 0 from 4 to 0 arc 270 within 0.05", "$name at 0, 0: $wall goes all the way around only down to 0.5, not 0, $step"),
         ])
         // a notch of 3 degrees, with a piece of the wall that goes on to the end between it and the neck
         for (cut, arc) in [((25.0f64, 28.0f64), 300u64), ((24.0, 27.0), 300), ((25.0, 28.0), 270)] {
-            expect_wrong([("a", keyed(hole, 0.0, 0.5, cut))], [("$name d 19 to 16 at 0 0 from 4 to 8 arc $arc within 0.05", "$name at 0, 0: its wall goes all the way around only up to 7.5, not 8, $step")])
+            expect_wrong([("a", keyed(hole, 0.0, 0.5, cut))], [("$name d 19 to 16 at 0 0 from 4 to 8 arc $arc within 0.05", "$name at 0, 0: $wall goes all the way around only up to 7.5, not 8, $step")])
         }
     }
 }
@@ -373,11 +377,11 @@ test "a wall that is wrong at both ends names both" {
     let up = "goes all the way around only up to 6, not 10, and ends in a step there"
     expect_wrong(both, [
         ("hole d 20 at 0 0 from 0 to 10", "hole at 0, 0: its wall $down. It $up. $any"),
-        ("post d 24 at 0 0 from 10 to 0", "post at 0, 0: its wall $up. It $down. $any"),
-        ("post d 24 at 0 0 from 0 to 10 arc 300", "post at 0, 0: its wall $down. It $up. $any"),
+        ("post d 24 at 0 0 from 10 to 0", "post at 0, 0: $REAL_ENDS $up. It $down. $any"),
+        ("post d 24 at 0 0 from 0 to 10 arc 300", "post at 0, 0: $REAL_ENDS $down. It $up. $any"),
     ])
-    expect_wrong([("ring", stepped_ring())], [("post d 24 at 0 0 from -1 to 10", "post at 0, 0: its wall $up. It goes down to 0, not to -1. $any")])
-    expect_wrong([("ring", ring())], [("post d 24 at 0 0 from -1 to 12", "post at 0, 0: its wall goes from 0 to 10, not from -1 to 12. $any")])
+    expect_wrong([("ring", stepped_ring())], [("post d 24 at 0 0 from -1 to 10", "post at 0, 0: $REAL_ENDS $up. It goes down to 0, not to -1. $any")])
+    expect_wrong([("ring", ring())], [("post d 24 at 0 0 from -1 to 12", "post at 0, 0: $REAL_ENDS goes from 0 to 10, not from -1 to 12. $any")])
 }
 
 test "a hole with something in it is none" {

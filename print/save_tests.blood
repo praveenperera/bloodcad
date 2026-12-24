@@ -155,6 +155,34 @@ test "an export that stops while it clears its copies does not stop the next one
     assert halfway > 0
 }
 
+test "a run that stops around its mark never leaves a staging folder that the next one refuses" {
+    // the mark is a folder, since a file gets another name first and would be nobody's under that one
+    let seen: u64 = 0
+    for at in 0..30 {
+        provide { std.sys.MemFs } {
+            let _ = stopped(OUT, files_of("new", ["base.stl"])?, at, .Stop)
+            if std.sys.Fs.exists("$OUT/$STAGING/$MARK")? { assert std.sys.Fs.stat("$OUT/$STAGING/$MARK")?.kind == .Dir; seen += 1 }
+        }
+    }
+    assert seen > 0
+    // what a stop can leave on a real disk before the first export ended: nothing in it, the mark alone, and the mark of an earlier
+    // version, which was a file, with a copy beside it
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move t)
+        for (name, left) in [("empty", ""), ("mark", "$MARK/"), ("file", MARK)] {
+            let to = "${t.path()}/$name"
+            std.sys.Fs.make_dir_all("$to/$STAGING/${if left.ends_with("/") { left } else { "" }}")?
+            if left == MARK {
+                std.sys.Fs.write("$to/$STAGING/$MARK", [])?
+                std.sys.Fs.write("$to/$STAGING/new-0", std.bytes.of_str("half"))?
+            }
+            assert save(to, files_of("next", ["base.stl"])?)?.written == ["base.stl"]
+            assert !std.sys.Fs.exists("$to/$STAGING")? && std.sys.Fs.read_text("$to/base.stl")?.starts_with("next")
+        }
+    }
+}
+
 test "copies that an earlier version left without their mark are known by their names, and nothing else is" {
     // it took the mark away first
     for (names, ours) in [(["new-0", "old-0", "old-11"].to_vec(), true), (["old-1"].to_vec(), true), (["old-1", "notes.txt"].to_vec(), false), (["new-"].to_vec(), false), (["old-1a"].to_vec(), false)] {

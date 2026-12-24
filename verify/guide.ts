@@ -179,9 +179,9 @@ if (import.meta.main) {
   // every field and case, with its type and alone
   const fields = ["cad", "kit", "files", "print", "view", "step"].flatMap(folder => sources(folder).flatMap(file => fieldsOf(readFileSync(file, "utf8")).map(name => `${folder}.${name}`))).filter(name => !/(?:Error|Fault|Failure)\./.test(name));
   const options = [...new Set(fields.map(name => name.split(".")[2]!))].filter(name => name.includes("_"));
-  // every kind of every error, and every check of a model, as a message names them
+  // every kind of every error, and every check of a model, as a message names them. The one about a latch never fails
   const errors = ["cad", "kit", "files", "print", "view", "step"].flatMap(folder => sources(folder).flatMap(file => [...readFileSync(file, "utf8").matchAll(/^(?:@derive\([^)]*\) )?pub enum (\w+(?:Error|Fault|Failure)) \{\n(.*?)^\}/gms)].flatMap(([, type, body = ""]) => [...body.matchAll(/^    ([A-Z]\w*)/gm)].map(([, kind]) => `${folder}.${type}.${kind}`))));
-  const checks = named("kit/judge.blood", /^        \.\w+ => "([a-z-]+)"$/gm).map(kind => `FAIL ${kind} lid: 3 mm (must be 0)`);
+  const checks = named("kit/judge.blood", /^        \.\w+ => "([a-z-]+)"$/gm).filter(kind => kind !== "latch").map(kind => `FAIL ${kind} lid: 3 mm (must be 0)`);
   const texts = [...pages.values(), readFileSync("scripts/project.sh", "utf8")];
   const written = texts.flatMap(askedIn);
   if (calls.length < 900 || fields.length < 1200 || options.length < 100 || errors.length < 100 || checks.length < 20 || written.length < 10 || sections.length < 200) {
@@ -220,7 +220,7 @@ if (import.meta.main) {
     ["expected 3 arguments, got 4: match the signature — every parameter with no default is required", "one is too many"], ["expected 1 argument, got 3: match the signature", "one is too many"],
     ["rejected unbound_name: w is not bound; did you mean cad.W?", "no such name"], ["rejected unbound_name: println (lid/main.blood)", "eprintln"],
     ["`cad.InspectError` is not handled here — add `cad.InspectError` to this function's `fails { ... }` clause", "after `fails`"], ["`try` wraps exactly one failure into a `Result<T, E>` and this call names 2", "by name"],
-    ["trailing brace closure cannot be written unparenthesized in a condition", "parentheses"], ["the operand of `?` is a call that can fail", "leave out the `?`"], ["a step gave no shape: cad.FeatureError.NoExactWall { why: WallTrouble.Uneven { x: 31.7, y: 28.2, z: 118.9, by: -0.3 }, instead: cad.any_shell(part, open, 2.78) }", "Use that one"],
+    ["error: expected exactly one build entry: models/lid/main.blood", "blood build lid.main"], ["trailing brace closure cannot be written unparenthesized in a condition", "parentheses"], ["the operand of `?` is a call that can fail", "leave out the `?`"], ["a step gave no shape: cad.FeatureError.NoExactWall { why: WallTrouble.Uneven { x: 31.7, y: 28.2, z: 118.9, by: -0.3 }, instead: cad.any_shell(part, open, 2.78) }", "Use that one"],
     ["the round corners: it gave no shape: cad.FeatureError.NoEdgeRoom { x: 60.0, y: 0.0, z: 12.5, why: the rounds or chamfers of two edges meet there, largest: radius 30.0 }", "is what to write instead"],
     ["pin and arm are one because of a press fit or `joins`, and yet they move against each other", "Give both parts the same moves"]] as const) {
     const { text } = await run([message]);
@@ -234,8 +234,8 @@ if (import.meta.main) {
     const { text } = await run([message]);
     if (!text.includes(advice) || text.includes(wrong)) problems.push(`the answer for ${message} is about another cause: ${text.slice(0, 300)}`);
   }
-  // one word is a task, and neither a piece of a message nor a call that no model needs
-  for (const [word, section] of [["tolerance", "cad.Tolerance"], ["supports", "models.md#supports-and-a-brim"], ["brim", "models.md#supports-and-a-brim"]] as const) {
+  // a word or a few are a task, and neither a piece of a message nor a call that no model needs
+  for (const [word, section] of [["check at both ends", "(models.md#the-ends-of-the-ranges)"], ["spool holder", "(recipes.md#a-holder-for-a-spool-or-a-roll-on-a-rod)"], ["folder beside a clone", "(start.md"], ["tolerance", "cad.Tolerance"], ["supports", "models.md#supports-and-a-brim"], ["brim", "models.md#supports-and-a-brim"]] as const) {
     const { text } = await run([word]);
     if (!text.includes(section)) problems.push(`${word} does not lead to ${section}: ${text.slice(0, 300)}`);
   }

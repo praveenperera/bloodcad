@@ -27,6 +27,7 @@ What tripped up people writing their first parts in Blood 0.0.19. `blood guide l
 | The characters of a string | `for c in text.chars() { ... }`. Compare with `c == '4'`, and get a string back with `std.text.from_scalar(c)` |
 | `expected (), found ...` at the end of a test | The last line of a test gives nothing back. Write `let _ = dbg(volume)` |
 | A formatter | There is none yet, so `blood fmt` does nothing |
+| `expected exactly one build entry: ...`, or `cannot derive a default output filename from entry` a file | `blood` takes the name of a program and not its file: `blood build lid.main --dev -o build/lid`, where `lid` is the name in its `package.blood` |
 
 ## Values that are gone, and names that are not there
 

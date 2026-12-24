@@ -9,7 +9,6 @@ fn refusal(args: [str]) -> str {
     } catch {
         UsageError.Help => "help"
         UsageError.Missing { option } => "missing $option"
-        UsageError.UnusedCut => "unused --cut"
         UsageError.ManyFeatures => "many --features"
         UsageError.Unknown { option } => "unknown $option"
         UsageError.BadValue { option, value } => "$option $value"
@@ -31,8 +30,11 @@ test "a command line is taken whole or refused by name" {
     assert refusal(["a.stl", "-o", "a.png", "--cut", "0,0,0@1,2,3"]) == "--cut 0,0,0@1,2,3"
     assert refusal(["a.stl", "-o", "a.png", "--point", "1,2"]) == "--point 1,2"
     assert refusal(["a.stl", "-o", "a.png", "--overhangs", "91"]) == "--overhangs 91"
-    assert refusal(["a.stl", "-o", "a.png", "--cut", "x", "--sides", "top"]) == "unused --cut"
-    assert refusal(["a.stl", "-o", "a.png", "--cut", "x", "--sides", "top,open"]) == "accepted"
+    // a cut among sides that do not show it adds its own view
+    for (list, views, cuts) in [("top", 2u64, 1u64), ("top,open", 2, 0), ("cut,top", 2, 1), ("top,front,left", 4, 1)] {
+        let r = Request.parse(["a.stl", "-o", "a.png", "--cut", "x", "--sides", list.clone()])?
+        assert r.sides is .Some(sides) && sides.len() == views && sides.filter({ s => s is .Cut }).len() == cuts
+    }
     assert refusal(["a.stl", "b.stl", "-o", "a.png", "--features"]) == "many --features"
     assert refusal(["folder", "-o", "a.png", "--features"]) == "many --features"
     assert refusal(["a.stl", "-o", "a.png", "--spin=3"]) == "unknown --spin"

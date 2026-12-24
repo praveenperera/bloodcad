@@ -523,6 +523,23 @@ A brim holds the foot, and does nothing about a thin part that sways higher up.
 `foot` also warns about a part whose weight is beside its foot, such as a hook that stands or a bent pipe, which tips over by itself.
 Turn it first. If it has to stand that way, supports below what reaches out hold it, and so does a brim of the width that the warning names.
 
+## A holder for a spool or a roll on a rod
+
+A spool, a roll, a reel or a wheel turns on a holder with a rod through its hole. Measure what turns: the width of its hole, how wide it
+is, and how far it reaches from its axis when it is full. These are common rules, not tests of this project:
+
+| Question | What to do |
+| --- | --- |
+| How thick is the rod? | Thinner than the hole by 1 mm or more. It turns on one line at the top of the rod, so it does not have to fit. A hole in cardboard is rarely round |
+| Which way does the rod print? | Lying. A load across a rod that stood on the bed pulls its layers apart. A flat along its underside, as wide as 0.7 of its thickness, lets it lie without support |
+| One end or two? | A rod held at both ends carries more. With one free end, make it thick where it leaves the wall, with a [round](features.md#edges) around its foot |
+| What keeps it on the rod? | An end that is larger than the hole, at least 2 mm on each side. One of them has to come off or stay open, or the rod lies in two notches that are open at the top |
+| Does it turn? | The axis is farther from every wall than what turns reaches, and 2 mm more. Between its sides and the holder is 1 mm on each side |
+| Does it tip over? | The weight has to stay above the foot, also while somebody pulls on it. [A tall part on a small foot](#a-tall-part-on-a-small-foot) has more |
+
+In a test, let a plain ring of the size of what turns take its place, and ask for the smallest distance: `cad.fit(holder, ring)` is
+`.Apart` with a `gap` if they do not meet.
+
 ## A large flat part whose corners lift
 
 Plastic shrinks as it cools, and that can pull the corners of a large flat part off the bed. `check` does not look for it, so think of it

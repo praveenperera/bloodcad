@@ -54,6 +54,9 @@ pub struct SnapLatch {
     priv proof: JointLatch
 }
 
+/// The sizes and limits that it was made with
+pub fn SnapLatch.spec(l: SnapLatch) -> SnapLatchSpec { l.proof.shape.spec }
+
 /// Shear is this much softer than pull in plastics, whose Poisson's ratio is about 0.35
 const LATCH_SHEAR: f64 = 2.7
 /// How far an edge may reach out level without support
@@ -334,11 +337,24 @@ fn joint_slides(against: Solid, part: Solid, slide: JointTravel) -> f64 fails { 
     }
 }
 
-/// Proves that the halves fit at the end of the travel with the latches at rest, and that each one stops the way back
-fn Joint.check_latches(j: Joint, l: JointLatched, t: JointTravel) fails { ShapeError, MotionError, JointFault } {
+/// How far the joint lets the lid slide away from the nose, on its own or together with a loose pin, up to `most`
+fn Joint.latch_play(j: Joint, l: JointLatched, t: JointTravel, latch: JointLatch, most: f64) -> f64 fails { ShapeError, MotionError } {
+    let away = JointTravel { place: t.at(t.to), from: 0.0, to: most, moves: [.Slide { along: latch.out.reversed(), ratio: 1.0 }] }
+    let play = joint_slides(l.rest, j.second, away)?
+    if j.extra is .Some(e) {
+        let pin = e.solid.moved(e.place.map())?
+        let loose = if e.kept is .Caught { .. } { joint_slides(l.rest, e.solid, JointTravel { place: e.place, ..away.clone() })? } else { 0.0 }
+        play = play.min(loose + joint_slides(pin, j.second, away)?)
+    }
+    play
+}
+
+/// Proves that the halves fit at the end of the travel with the latches at rest, and that each one stops the way back. Otherwise
+/// it gives the first latch that lets go, and up to which value of the drive it does
+fn Joint.open_latch(j: Joint) -> Option<(JointLatch, f64)> fails { ShapeError, MotionError, JointFault } {
+    let (.Some(l), .Some(t)) = (j.latched.clone(), j.travel.clone()) else { return .None }
     let shut = t.at(t.to)
-    let lid = j.second.moved(shut.map())?
-    let gap = solid_gap(j.first, lid)
+    let gap = solid_gap(j.first, j.second.moved(shut.map())?)
     if gap < j.clearance - 1e-6 { fail JointFault.Tight { gap } }
     for latch in l.latches {
         // the lid may lift by the gap and a little more at the nose until it is stopped
@@ -348,18 +364,12 @@ fn Joint.check_latches(j: Joint, l: JointLatched, t: JointTravel) fails { ShapeE
             let value = (near + far) / 2.0
             if t.at(value).point(under).distance_to(latch.tip) > latch.shape.spec.clearance + 0.1 { far = value } else { near = value }
         }
-        // how far the joint lets the lid slide away from the nose, on its own or together with a loose pin
-        let away = JointTravel { place: shut, from: 0.0, to: latch.shape.spec.grip, moves: [.Slide { along: latch.out.reversed(), ratio: 1.0 }] }
-        let play = joint_slides(l.rest, j.second, away)?
-        if j.extra is .Some(e) {
-            let pin = e.solid.moved(e.place.map())?
-            let loose = if e.kept is .Caught { .. } { joint_slides(l.rest, e.solid, JointTravel { place: e.place, ..away.clone() })? } else { 0.0 }
-            play = play.min(loose + joint_slides(pin, j.second, away)?)
-        }
-        if play >= latch.shape.spec.grip { fail JointFault.Unlatched { value: far } }
+        let play = j.latch_play(l, t, latch, latch.shape.spec.grip)?
+        if play >= latch.shape.spec.grip { return .Some((latch.clone(), far)) }
         // an arm that is farther out by as much meets the lid just as the lid that has slid away meets the arm
         let arm = intersect(latch.arm, j.first)?.moved(Affine.shift(latch.out.vector().times(play + JOINT_HOLD)))?
         let back = Motion.new(t.to, far)?.with_part("arm", arm, [])?.with_part("second", j.second.moved(t.place.map())?, t.moves)?
-        if !(back.check()? is .Collides(_)) { fail JointFault.Unlatched { value: far } }
+        if !(back.check()? is .Collides(_)) { return .Some((latch.clone(), far)) }
     }
+    .None
 }

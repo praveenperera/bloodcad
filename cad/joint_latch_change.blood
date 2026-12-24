@@ -1,0 +1,94 @@
+namespace cad
+
+/// What to change on a latch that lets go
+///
+/// A `height` or `grip` that is named here was tried: the joint then passes its whole `check` with the latch of these sizes
+/// alone. As a text it is what to do
+@derive(Copy, Eq) pub enum LatchChange {
+    /// The nose is not right above the lid. This is the `height` that fits
+    Height(f64)
+    /// The nose does not reach far enough over the lid. This is the `grip` that does
+    Grip(f64)
+    /// Neither alone is enough
+    Both { height: f64, grip: f64 }
+    /// No nose that prints is long enough. The edge of the lid ends `behind` mm behind the front wall, and the joint lets it slide
+    /// away by `play` mm more. Both together may be `most` mm
+    Lid { behind: f64, play: f64, most: f64 }
+    /// A cut of your own took away some of the nose. The right size can only be told once that cut is gone
+    OwnCut
+    /// No size that holds was found
+    NotFound
+}
+
+impl std.Show for LatchChange {
+    fn show(c: LatchChange, mut s: str) {
+        match c {
+            .Height(height) => s.push("height to $height, since the nose is not right above the lid")
+            .Grip(grip) => s.push("grip to $grip, since the nose has to reach farther over the lid")
+            .Both { height, grip } => s.push("height to $height and grip to $grip")
+            .Lid { behind, play, most } => {
+                s.push("no size of the latch. The edge of the lid is $behind mm behind the front wall, and the joint lets it slide away by $play mm more. ")
+                s.push("Both together may be $most mm, so ")
+                s.push(match true {
+                    _ if behind > most => "bring the edge of the lid forward. A smaller clearance of the joint is not enough"
+                    _ if behind > 0.0 => "bring the edge of the lid forward, or make the clearance of the joint smaller"
+                    _ => "make the clearance of the joint smaller"
+                })
+            }
+            .OwnCut => s.push("your own cut first, which takes away some of its nose. Then check again")
+            .NotFound => s.push("not found")
+        }
+    }
+}
+
+/// The next number up with two decimals, so that a named size is short and still no smaller than what it stands for
+fn latch_size(x: f64) -> f64 { (x * 100.0 - 1e-4).ceil() / 100.0 }
+
+fn latch_shown(x: f64) -> f64 { (x * 100.0).round() / 100.0 }
+
+/// What makes a latch hold that lets go
+fn Joint.latch_change(j: Joint, l: JointLatched, t: JointTravel, latch: JointLatch) -> LatchChange fails { ShapeError, MotionError } {
+    let spec = latch.shape.spec
+    // all sizes are tried on a whole arm, so with a cut in the nose they would say nothing
+    let nose = intersect(latch.arm, box(spec.nose, spec.gap + spec.grip + 1.0, latch.shape.top + 1.0, .Corner(v3(spec.length, -spec.gap, 0.0)))?.moved(latch.place.map())?)?
+    if shared_volume(nose, j.first)? < nose.volume() - 1e-3 { return .OwnCut }
+    // what is below the nose, seen from the latch
+    let lid = j.second.moved(t.at(t.to).map())?.moved(latch.place.inverse().map())?
+    let below = box(spec.nose, 11.0, 2.0 * spec.height, .Corner(v3(spec.length, -1.0, 0.0)))?
+    let near = intersect(lid, below) catch {
+        ShapeError.Nothing => return .NotFound
+        _ => ?
+    }
+    let behind = near.bounds().low.y.max(0.0)
+    let edge = intersect(near, box(spec.nose, LATCH_LEDGE + 1.0, 2.0 * spec.height, .Corner(v3(spec.length, behind - 1.0, 0.0)))?)?
+    let play = j.latch_play(l, t, latch, LATCH_LEDGE)?
+    let (height, need) = (latch_size(edge.bounds().high.z), behind + play + JOINT_HOLD)
+    let most = LATCH_LEDGE - spec.clearance * (JOINT_SLANT - 1.0)
+    // the way of the lid is only known to about 0.01 mm
+    let grip = latch_size(need + 0.02).min((most * 100.0).floor() / 100.0)
+    let long_enough = need <= most
+    if (height - spec.height).abs() > 1e-6 && j.holds_with(l, latch.place, SnapLatchSpec { height, ..spec })? { return .Height(height) }
+    if long_enough && grip > spec.grip {
+        if j.holds_with(l, latch.place, SnapLatchSpec { grip, ..spec })? { return .Grip(grip) }
+        if j.holds_with(l, latch.place, SnapLatchSpec { height, grip, ..spec })? { return .Both { height, grip } }
+    }
+    if long_enough { return .NotFound }
+    .Lid { behind: latch_shown(behind), play: latch_shown(play), most: ((most - JOINT_HOLD) * 100.0).floor() / 100.0 }
+}
+
+/// Whether the joint passes its check with a latch of these sizes in place of all that it has
+fn Joint.holds_with(j: Joint, l: JointLatched, place: Placement, spec: SnapLatchSpec) -> bool fails { ShapeError, MotionError } {
+    try {
+        let whole = Joint { first: l.rest.clone(), latched: .None, ..j.clone() }.with_latch(snap_latch(spec)?, place)?
+        whole.check_moves()?
+        if whole.open_latch()? is .Some(_) { return false }
+        whole.check_holds()?
+        true
+    } catch {
+        JointError.BadSize { .. } | JointError.TooSmall { .. } | JointError.TooLarge { .. } | JointError.NoHold { .. } | JointError.TooMuchStrain { .. }
+            | JointError.WrongForce { .. } => false
+        JointFault.Blocked { .. } | JointFault.Jams { .. } | JointFault.Tight { .. } | JointFault.Slips { .. } | JointFault.Unlatched { .. } | JointFault.ArmLoose
+            | JointFault.ArmBlocked { .. } | JointFault.FallsOut | JointFault.InPieces { .. } => false
+        _ => ?
+    }
+}

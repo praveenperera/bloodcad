@@ -61,7 +61,7 @@ cut open, and [models.md](models.md) names the others.
 | Option | Use |
 | --- | --- |
 | `--sides LIST` | Any of `top`, `bottom`, `front`, `back`, `left`, `right`, `corner`, `under`, `cut` and `open`, joined by commas. One or two views come out larger |
-| `--cut PLACE` | Where `cut` and `open` cut. See below |
+| `--cut PLACE` | Where `cut` and `open` cut, see below. If `--sides` names neither of them, it adds `cut` |
 | `--size PIXELS` | Width of the picture, 900 to 3000. Use `--zoom` for more detail |
 | `--title TEXT` | Heading of the picture |
 | `--see-through NAME` | Draws a part see-through, with its hidden edges. `all` means every part |

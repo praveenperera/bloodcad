@@ -1,0 +1,16 @@
+namespace kit
+
+/// Tells what it takes to open a latch of a part, at every `check` and `export` and in the report
+///
+/// `latch` comes from `cad.snap_latch`, which refuses one that takes less or more than its `least_force` and `most_force`. So this never
+/// fails, and is there for the person who reads it. It says nothing about the lid: `cad.Joint.check` proves that the latch holds it
+pub fn Design.latch(mut d: Design, part: PartName, latch: cad.SnapLatch) fails { Error } {
+    if d.misnamed(part) is .Some(why) { fail problem(.BadModel, part.id, why) }
+    let spec = latch.spec()
+    d.extra.push(Check {
+        kind: .Latch, outcome: .Passed, parts: [part.told()], measured: .Some(tidy(latch.tab_force)), at_least: .Some(spec.least_force), at_most: .Some(spec.most_force), unit: "N",
+        text: "at the end of its tab opens it, and ${newtons(latch.force)} N at its nose. The lid may push up with ${newtons(latch.hold)} N",
+    })
+}
+
+fn newtons(x: f64) -> str { std.text.fmt_f64_fixed(x, 1) }

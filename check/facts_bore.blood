@@ -285,11 +285,13 @@ fn Bore.at_place(b: Bore, s: Shape, f: Frame, range: Option<Range>, pinned: bool
             else if !b.ends_at(s, f, range, walls, seen, up, wish, to) { others.push("goes $way to ${b.ends(seen, to)}, not to ${brief(wish)}") }
         }
         let any = "(With `out` as an end, any end is right)"
+        // a request may give only some of the height, while a post has to be asked for in full
+        let wall = if b.hole { "its wall" } else { "`from` and `to` are where the material really ends. Its wall" }
         if !steps.is_empty() {
             for o in others { steps.push(o.clone()) }
-            return .Wrong("${b.name()} at ${f.show(f.at)}: its wall ${std.text.join(steps, ". It ")}. $any")
+            return .Wrong("${b.name()} at ${f.show(f.at)}: $wall ${std.text.join(steps, ". It ")}. $any")
         }
-        if !others.is_empty() { return .Wrong("${b.name()} at ${f.show(f.at)}: its wall goes from ${if r.from > r.to { high } else { low }} to ${if r.from > r.to { low } else { high }}, not from ${b.told(range)}. $any") }
+        if !others.is_empty() { return .Wrong("${b.name()} at ${f.show(f.at)}: $wall goes from ${if r.from > r.to { high } else { low }} to ${if r.from > r.to { low } else { high }}, not from ${b.told(range)}. $any") }
     }
     if b.hole && !b.ring && b.arc >= 360.0 { if b.filled(s, f, range, seen, up) is .Some(p) { return .Wrong("the hole at ${f.show(f.at)} is not empty, there is material at ${p.show_brief()}. (A groove around something is a `ring`)") } }
     if b.through { if b.blocked(s, f) is .Some(p) { return .Wrong("the hole at ${f.show(f.at)} does not go through, there is material at ${p.show_brief()}") } }

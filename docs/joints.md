@@ -261,12 +261,18 @@ as a model with sizes to choose.
 `latch.hold` tells how hard the lid may push up from inside before the arm twists away, about 25 N. Compare it with what is in the
 box: 200 g push with 2 N as they turn upside down, and with 20 N in a jolt of 10 g.
 
+In a model, `design.latch(part, latch)?` puts these forces into what `check`, `ready` and the report say, with the limits that you gave:
+
+```
+  ok   latch cardbox: 1.7809 N (must be 1 to 10) at the end of its tab opens it, and 3.2 N at its nose. The lid may push up with 34.2 N
+```
+
 | To change | Do this |
 | --- | --- |
 | `TooMuchStrain`: the arm would break | A longer or thinner arm |
 | `WrongForce` above `most`, or it is hard to open | A longer arm. Twice the length takes an eighth of the force |
 | `WrongForce` below `least`, or it opens in a bag | A thicker or shorter arm, or a shorter `tab`. Twice the thickness takes eight times the force to open |
-| `JointFault.Unlatched` from `check`: the lid lifts | `height` is the top of the shut lid above the bed, and the edge of the lid ends flush with the front wall. The hinge lets the lid slide back a little, and 0.3 mm of the grip have to be left then. A smaller `clearance` of the hinge helps |
+| `JointFault.Unlatched` from `check`: the lid lifts | `change` in the message names the size and what to set it to, such as `grip to 0.76`. That latch was built and passed `check`. If it names your own cut, that took away some of the nose, so change it first. If it says that no size of the latch helps, the lid ends too far behind the wall or slides too far on its hinge. `height` is the top of the shut lid above the bed, and the edge of the lid ends flush with the front wall. The hinge lets the lid slide back a little, and 0.3 mm of the grip have to be left then. A smaller `clearance` of the hinge helps |
 | `JointFault.ArmLoose` from `check` | The foot needs a wall behind it. It goes on for 2 thicknesses from the start of the arm toward -x, so keep that far from a corner of the box |
 | `JointFault.ArmBlocked` from `check` | Your own part or another latch is in the way of the arm or one with it, such as a base plate that is wider than the box. Leave a slot of 0.4 mm around the arm, and `latch.swing` in front of its tab, which goes out farther than the nose when a finger pulls there |
 | `JointFault.Jams` from `check`, on a box that opens without the latch | A part of yours on the lid, such as a hook, meets the arm at some place of its way out. Keep it as far from the arm as the box |

@@ -5,7 +5,7 @@
 
 | Task | Look up |
 | --- | --- |
-| Commands of a folder with your own designs, from the first one on | [start.md](start.md) |
+| Commands of a folder with your own designs, also beside a clone | [start.md](start.md) |
 | Steps from a request to a checked part: sizes, side on the bed, tests, pictures, warnings | [working.md](working.md) |
 | What a printer can do: walls, floors, overhangs, gaps, holes, letters | [limits.md](limits.md) |
 | Error messages, failed checks, warnings | [errors.md](errors.md), of the compiler [blood.md](blood.md) |
@@ -13,8 +13,9 @@
 | Options of a part: plate, print side, supports, brim, bodies | [models.md](models.md#parts), [models.md](models.md#supports-and-a-brim) |
 | Fits, clearance and gaps between parts | [models.md](models.md#fits), joints with gaps of their own [joints.md](joints.md) |
 | Variants, JSON reports | [models.md](models.md#variants), [models.md](models.md#the-report) |
+| A check at both ends of a range | [models.md](models.md#the-ends-of-the-ranges) |
 | Many holes in one cut, a honeycomb, a grille | [recipes.md](recipes.md#many-holes-at-once) |
-| Slots, round parts, a bevel on one end, a countersunk screw hole, exact sizes | [recipes.md](recipes.md) |
+| Slots, round parts, a bevel on one end, a countersunk screw hole, a spool holder, exact sizes | [recipes.md](recipes.md) |
 | Comparing exported parts with the numbers of the request, without a program | [facts.md](facts.md) |
 | Comparing a new version of a part with an STL file of the old one | [start.md](start.md#a-new-version-of-an-old-part) |
 | Measuring a bend, a thread or a groove, or a curved surface against a formula | [recipes.md](recipes.md#measure-along-a-bend), [recipes.md](recipes.md#compare-a-curved-surface-with-its-true-shape) |

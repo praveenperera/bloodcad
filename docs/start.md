@@ -155,6 +155,12 @@ What `new` writes is an ordinary Blood workspace, so you can also use the compil
 | `workspace.blood`, `package.lock` | Your designs and the packages of BloodCAD, side by side |
 | `out/`, `build/` | Trials and programs. Delete them whenever you like, unless you saved an OrcaSlicer project in `out/` |
 
+If a clone of BloodCAD is on the machine already, a folder beside it can take BloodCAD from there and not from the network. In the new, empty
+folder, with the full path of the clone in both places:
+`BLOODCAD_URL=/path/to/bloodcad sh /path/to/bloodcad/scripts/bloodcad.sh new bitstand`. Your folder gets a copy of its own at the
+commit of the clone, without changes that are not committed there, and nothing in the clone changes. `./bloodcad.sh update` asks GitHub
+for the newest commit, unless `BLOODCAD_URL` stands before it as well.
+
 An error in one design stops the builds of all others in the folder, and a package with no source files fails with
 `matched no files`. Finish a design, or take it out of `workspace.blood`, before you go on with the next one. After you
 delete a design, take its name out of that line too and run `./bloodcad.sh blood pkg lock`.
