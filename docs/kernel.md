@@ -33,8 +33,8 @@ are and maybe not after a move, and walls, gaps and edges too thin for a file. W
 you get the solid with the mildest flaw, or `Tangled` when no result was sound.
 
 A cleanup pass then removes specks and slivers below 0.00002 mm, and separate pieces that are thinner than that all
-over. Where pieces of
-a flat face overlap, it extracts their outline, splits self-intersections, and
+over. It also removes crumbs of up to 0.002 mm that ended up inside of the material, and hollows of that size in the
+open. Where pieces of a flat face overlap, it extracts their outline, splits self-intersections, and
 retriangulates. Cleanup can damage a wall roughly as thin as a speck; when the
 kernel detects that, it retries with a speck threshold of 0.000002 mm and then 0.0000002
 mm.

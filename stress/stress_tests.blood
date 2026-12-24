@@ -99,6 +99,13 @@ test "a flaw that a file holds does not make a Boolean close walls and gaps" {
     }
 }
 
+test "cleaning moves no surface over a crumb beside it" {
+    let c = build(.Echo, 12580)?
+    let done = cad.cut(c.p, c.q)?
+    // a crumb of 0.0002 mm was left inside of the material
+    assert done.shell_count() == 32 && done.to_mesh().to_solid()?.triangle_count() == done.triangle_count()
+}
+
 test "flush faces stay with the first solid, even if only a move of the second one leaves no flaw" {
     // two faces 0.000001 mm apart cross here, which a file takes
     let c = build(.Corner, 380)?
