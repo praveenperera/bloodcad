@@ -1,0 +1,89 @@
+namespace batterybox
+
+@derive(Copy) struct Sizes { across: f64, cell: f64, play: f64, wall: f64, cover: f64, arm: f64 }
+
+/// What the data sheet of the filament says: how far it may stretch each time, and its Young's modulus in MPa
+const STRAIN: f64 = 0.02
+const MODULUS: f64 = 2400.0
+/// The gap between the parts of the hinge, and between the lid and the rim
+const GAP: f64 = 0.25
+/// How far the hinge ends before each side of the box, so that the head of its pin does not stick out
+const INSET: f64 = 6.0
+
+impl kit.Model for Sizes {
+    fn id() -> str { "batterybox" }
+    fn about() -> str { "a box for 8 AA cells with a lid on a hinge, and a latch that keeps it shut in a bag" }
+
+    fn sizes(mut d: kit.Dimensions) -> Sizes {
+        Sizes {
+            across: d.length("across", .{ default: 14.5, min: 10.0, max: 20.0, about: "diameter of a cell" }),
+            cell: d.length("cell", .{ default: 50.5, min: 40.0, max: 70.0, about: "length of a cell" }),
+            play: d.length("play", .{ default: 0.8, min: 0.4, max: 3.0, about: "room inside beside, behind and over the cells" }),
+            wall: d.length("wall", .{ default: 2.0, min: 1.2, max: 4.0, about: "sides" }),
+            cover: d.length("cover", .{ default: 2.0, min: 1.2, max: 3.0, about: "floor and lid" }),
+            arm: d.length("arm", .{ default: 38.0, min: 30.0, max: 45.0, about: "of the latch. A longer one opens more easily. It ends with the front" }),
+        }
+    }
+}
+
+layer Build: kit.Builder {
+    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design
+    fails { kit.Error, cad.ShapeError, cad.FeatureError, cad.PlacementError, cad.JointError, cad.MotionError, cad.JointFault } {
+        let s = chosen.read<Sizes>()?
+        // two layers of four cells, which lie from the hinge to the latch
+        let (wide, deep, high) = (4.0 * s.across + s.play, s.cell + s.play, 2.0 * s.across + s.play)
+        let (long, reach, rim) = (wide + 2.0 * s.wall, deep + 2.0 * s.wall, s.cover + high)
+
+        // the pin prints too, and snaps in
+        let hinge = cad.box_hinge(.{
+            length: long - 2.0 * INSET, height: rim, lid: s.cover, pin: 4.0, held: .Snaps { allowed_strain: STRAIN }, clearance: GAP,
+        })?
+        let box = cad.box(long, reach, rim, .Corner(cad.v3(-INSET, -reach, 0.0)))?
+        box = cad.cut(box, cad.box(wide, deep, rim, .Corner(cad.v3(s.wall - INSET, s.wall - reach, s.cover)))?)?
+        // it lies on its outer face, and turns over onto the box
+        let lid = cad.box(long, reach, s.cover, .Corner(cad.v3(-INSET, 0.0, 0.0)))?
+
+        // the foot of the arm starts 1 mm from the corner and is 3.6 mm long, and nose and tab take 14 mm
+        let latch = cad.snap_latch(.{
+            length: s.arm.min(long - 18.6), thickness: 1.8, height: rim + GAP + s.cover, lid: s.cover, grip: 0.9, allowed_strain: STRAIN, modulus: MODULUS,
+        })?
+        let place = cad.Placement.new(cad.Affine.shift(cad.v3(4.6 - INSET, -reach, 0.0)))?
+        let whole = hinge.join_first(box)?.join_second(lid)?.with_latch(latch, place)?
+        // all goes together, the pin stays in, and the shut lid stays shut until the arm is out of its way
+        whole.check()?
+
+        let design = kit.Design.new(printer)
+        let box = design.part("box", whole.first(), .{ most_reach: .Some(1.5) })?
+        let lid = design.part("lid", whole.second(), .{ place: whole.place.map(), most_reach: .Some(1.5) })?
+        if whole.extra is .Some(pin) { design.part("pin", pin.solid, .{ place: pin.place.map() })? }
+
+        // a finger holds the arm while the lid goes over to the back
+        // the open lid hangs on the loose pin, and climbs back onto the rim as it shuts
+        let opening = design.movement("opening", .Degrees(0.0, 180.0), .{ climb: 0.4 })?
+        opening.holds(box)?
+        opening.bends(box, whole.pulled())?
+        if whole.travel is .Some(t) { opening.moves(lid, t.moves)? }
+        design.moves(opening)?
+        design
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    provide { std.tasks.PoolTasks, Build } { kit.run<Sizes>(std.os.args())? }
+}
+
+test "eight cells fit under the shut lid" {
+    provide { std.tasks.PoolTasks, Build } {
+        let made = kit.make<Sizes>([])?
+        assert made.passed()
+        let (box, lid) = (made.solid("box")?, made.solid("lid")?)
+        // the inside goes from x = -4 to 54.8, from y = -53.3 to -2 and from z = 2 to 31.8
+        for row in 0..2u64 { for k in 0..4u64 {
+            let at = cad.v3(-3.6 + 14.5 * (k.to_f64() + 0.5), -52.9, 2.1 + 14.5 * (row.to_f64() + 0.5))
+            let cell = cad.cylinder(7.25, 50.5, .{ at, axis: cad.Y_AXIS })?
+            assert cad.fit(cell, box) is .Apart { .. } && cad.fit(cell, lid) is .Apart { .. }
+        } }
+        // the nose is over the edge of the lid, whose top is at 34.05
+        assert box.contains(cad.v3(39.0, -54.7, 34.4)) && lid.contains(cad.v3(39.0, -54.7, 33.0))
+    }
+}

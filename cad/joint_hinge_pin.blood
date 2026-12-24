@@ -1,0 +1,200 @@
+namespace cad
+
+/// How the pin of a hinge stays in. It always goes in from the side of the first knuckle
+@derive(Copy, std.Show) pub enum HingePin {
+    /// A printed pin with a head at one end and two prongs at the other, which spring apart behind a step in the last knuckle
+    ///
+    /// `allowed_strain` is the share by which the material may stretch for a moment, from its data sheet. 0.02 is 2 percent
+    Snaps { allowed_strain: f64 }
+    /// A piece of filament. Melt a head onto one end, push it through, and melt one onto the other end
+    Filament
+    /// A metal pin without a head, pressed into the last knuckle. The hole there is closed at its end, and narrower than the pin
+    /// by `by` mm
+    Pressed { by: f64 }
+    /// A screw that cuts its own thread into the last knuckle, where the hole is `hole` mm wide. The others are clear of it
+    Screw { hole: f64 }
+}
+
+/// How far the prongs of a pin reach behind their step once they are inside
+const PIN_GRIP: f64 = JOINT_HOLD
+/// How much of the slot between the prongs is left when they are pressed together
+const PIN_SLOT: f64 = 0.2
+/// By how much the tip of a printed pin is narrower than the pin on each side, to find the hole
+const PIN_TIP: f64 = 0.3
+/// How far a head that is melted on reaches out over the edge of its hole
+const PIN_MELTED: f64 = 0.4
+/// How deep a hole is wide before it gets narrow, so that the pin starts straight
+const PIN_START: f64 = 0.5
+
+/// The hole for a pin and the pin itself
+struct PinFit { bore: Solid, extra: JointExtra, strain: Option<f64> = .None }
+
+/// The sizes of a round thing around the axis of a hinge: the place of the axis, and where along it
+@derive(Copy) struct PinAxis { y: f64, z: f64 }
+fn PinAxis.hole(a: PinAxis, radius: f64, from: f64, to: f64) -> Solid fails { ShapeError } { joint_bar(joint_round(a.y, a.z, radius, true)?, from, to)? }
+/// A round bar around the axis
+fn pin_bar(radius: f64, from: f64, to: f64) -> Solid fails { ShapeError } { cylinder(radius, to - from, .{ at: v3(from, 0.0, 0.0), axis: X_AXIS })? }
+
+/// The radius of the hole in the knuckles
+fn HingeSpec.hole(s: HingeSpec) -> f64 { s.pin / 2.0 + s.clearance + JOINT_FACET }
+
+/// A printed pin with its head at the first knuckle, around the origin. A flat takes off everything that would hang over
+fn HingeShape.printed_pin(h: HingeShape, to: f64) -> Solid fails { ShapeError } {
+    let c = h.spec.clearance
+    let head = (h.barrel - JOINT_FACET).min(h.spec.hole() + 2.0 * JOINT_WALL)
+    union(pin_bar(h.spec.pin / 2.0, -c, to)?, pin_bar(head, -c - 2.0 * JOINT_WALL, -c)?)?
+}
+/// How far the axis of a printed pin is above the bed
+fn HingeSpec.pin_low(s: HingeSpec) -> f64 { s.pin / 2.0 / JOINT_SLANT }
+fn HingeShape.flat_pin(h: HingeShape, pin: Solid) -> Solid fails { ShapeError } {
+    let far = h.spec.length + 10.0 + 4.0 * h.barrel
+    intersect(pin, box(2.0 * far, 2.0 * far, far, .Corner(v3(-far, -far, -h.spec.pin_low())))?)?.moved(Affine.shift(v3(0.0, 0.0, h.spec.pin_low())))?
+}
+
+/// The pin that goes in last, and its hole through all knuckles. `.None` is a printed pin that nothing holds but glue
+fn HingeShape.pinned(h: HingeShape, how: Option<HingePin>, axis: PinAxis) -> PinFit fails { ShapeError, JointError } {
+    let .Some(held) = how else {
+        let bore = axis.hole(h.spec.hole(), -1.0, h.spec.length + 1.0)?
+        return h.pin_fit(bore, h.flat_pin(h.printed_pin(h.spec.length)?)?, axis, h.spec.pin_low(), h.spec.length, .Unproven)
+    }
+    match held {
+        .Snaps { allowed_strain } => h.snap_pin(allowed_strain, axis)?
+        .Filament => h.melted_pin(axis)?
+        .Pressed { by } => {
+            joint_size("press", by, 0.02, (0.1 * h.spec.pin).min(0.4))?
+            h.biting_pin(h.spec.pin - by, true, axis)?
+        }
+        .Screw { hole } => {
+            joint_size("hole of the screw", hole, 0.7 * h.spec.pin, h.spec.pin - 0.1)?
+            h.biting_pin(hole, false, axis)?
+        }
+    }
+}
+fn HingeShape.pin_fit(h: HingeShape, move bore: Solid, move pin: Solid, axis: PinAxis, low: f64, long: f64, move kept: JointKept) -> PinFit {
+    let place = joint_shift(0.0, axis.y, axis.z - low)
+    PinFit { bore, extra: JointExtra { solid: pin, place, way_in: .Some(joint_slide_in(place, X_AXIS, long + 1.0)), kept } }
+}
+
+/// How many directions around a pin are tried
+const PIN_LOOKS: u64 = 36
+
+/// Proves that no slot along the knuckles lets a pin out to any side
+///
+/// Each half has to close around the pin in its first knuckle and in its last one, as a pin that is held at one end only would
+/// tilt
+struct PinHold {
+    /// Bars as wide as the pin at its narrowest, on the axis where the halves are together
+    first: Vec<Solid>
+    second: Vec<Solid>
+    /// How far a bar moves to be in a slot with all of its width
+    way: f64
+}
+/// `least` is the radius of a round bar that passes wherever the pin does
+fn HingeShape.pin_hold(h: HingeShape, axis: PinAxis, least: f64) -> PinHold fails { ShapeError } {
+    let hole = h.spec.hole()
+    let way = (hole * hole - least * least).sqrt() + 0.1
+    // the slot may lie between two of the directions, and is narrower for the bar by this much then
+    let (aside, _) = sin_cos_degrees(180.0 / PIN_LOOKS.to_f64())
+    let thin = least - way * aside
+    let there = Affine.shift(v3(0.0, axis.y, axis.z))
+    let last = h.spec.knuckles - 1
+    let bars: Vec<Solid> = []
+    for k in [0u64, last, 1, last - 1] { bars.push(pin_bar(thin, h.start(k), h.start(k) + h.knuckle)?.moved(there)?) }
+    PinHold { first: [bars[0].clone(), bars[1].clone()], second: [bars[2].clone(), bars[3].clone()], way }
+}
+fn PinHold.closed(p: PinHold, bars: [Solid], half: Solid) -> bool fails { ShapeError } {
+    let near = DistanceQuery.new(half)
+    for bar in bars { for k in 0..PIN_LOOKS {
+        let (s, c) = sin_cos_degrees(360.0 * k.to_f64() / PIN_LOOKS.to_f64())
+        if near.between(bar.moved(Affine.shift(v3(0.0, c * p.way, s * p.way)))?).distance > 0.0 { return false }
+    } }
+    true
+}
+
+/// A pin whose end is split. Its prongs bend toward each other along the bed, and so along their layers
+fn HingeShape.snap_pin(h: HingeShape, allowed: f64, axis: PinAxis) -> PinFit fails { ShapeError, JointError } {
+    let (c, r, end) = (h.spec.clearance, h.spec.pin / 2.0, h.spec.length)
+    // each prong gives way by this much, which clears the hole on both sides
+    let out = PIN_GRIP + c
+    let slot = 2.0 * out + PIN_SLOT
+    let thick = r - slot / 2.0
+    joint_size("pin", h.spec.pin, slot + 2.0 * JOINT_WALL)?
+    // the corners of the level roof over the prongs come closest to the outside
+    let wide = r + out
+    let room = wide + c + JOINT_FACET
+    joint_size("wall", h.spec.wall, room / JOINT_ROUND + JOINT_WALL - h.spec.hole())?
+    let ramp = out + PIN_TIP
+    let catch_at = end - JOINT_WALL - ramp
+    let step = catch_at - c
+    joint_size("length of a knuckle", h.knuckle, end - step + JOINT_WALL)?
+    if !(allowed > 0.0 && allowed < 1.0) { fail .BadSize { name: "allowed strain" } }
+    // just as long as the strain asks for, and the slot has to end before the first knuckle does
+    let long = (1.5 * thick * out / allowed).sqrt().max(3.0 * thick)
+    let missing = long - (catch_at - slot / 2.0 - h.start(1))
+    // a longer hinge gives all of its length but that of the first knuckle to them
+    if missing > 0.0 { fail .TooSmall { name: "length", size: end, least: end + missing / (1.0 - 1.0 / h.spec.knuckles.to_f64()) } }
+
+    // from above, the barbs end in a tip that finds the hole
+    let tip = r - PIN_TIP
+    let outline = Loop.polygon([
+        v2(catch_at, -wide), v2(catch_at + JOINT_WALL, -wide), v2(end, -tip), v2(end, tip), v2(catch_at + JOINT_WALL, wide), v2(catch_at, wide),
+    ])?
+    let from_above = extrude(Profile.new(outline)?, 4.0 * r)?.moved(Affine.shift(v3(0.0, 0.0, -2.0 * r)))?
+    // each side is round from the flat below up to the top
+    let low = h.spec.pin_low()
+    let p = Path.start(v2(-out - low, -low))?
+    p.line_to(v2(out + low, -low))?
+    p.arc_through(v2(out + r, 0.0), v2(out, r))?
+    p.line_to(v2(-out, r))?
+    p.arc_through(v2(-out - r, 0.0), v2(-out - low, -low))?
+    let barbs = intersect(joint_bar(Path.close(move p)?, catch_at, end)?, from_above)?
+    let shaft = h.printed_pin(catch_at + JOINT_WALL / 2.0)?
+    let gap = union(
+        box(end + 1.0 - catch_at + long, slot, 4.0 * r, .Corner(v3(catch_at - long, -slot / 2.0, -2.0 * r)))?,
+        cylinder(slot / 2.0, 4.0 * r, .{ at: v3(catch_at - long, 0.0, -2.0 * r) })?,
+    )?
+    let pin = cut(union(shaft, barbs)?, gap)?
+    // pressed together, both prongs are inside of the round pin
+    let squeezed = union(shaft, intersect(pin_bar(r, catch_at, end)?, from_above)?)?
+
+    let bore = union(axis.hole(h.spec.hole(), -1.0, end + 1.0)?, axis.hole(room, step, end + 1.0)?)?
+    let flat = h.flat_pin(pin)?
+    let kept = JointKept.Caught { on_way: h.flat_pin(squeezed)?, around: h.pin_hold(axis, (r + h.spec.pin_low()) / 2.0)? }
+    PinFit { strain: .Some(1.5 * thick * out / (long * long)), ..h.pin_fit(bore, flat, axis, h.spec.pin_low(), end, kept) }
+}
+
+/// A piece of filament with a melted head at both ends
+fn HingeShape.melted_pin(h: HingeShape, axis: PinAxis) -> PinFit fails { ShapeError, JointError } {
+    let (c, r, end) = (h.spec.clearance, h.spec.pin / 2.0, h.spec.length)
+    let head = h.spec.hole() + PIN_MELTED
+    // what a head takes to melt
+    let stock = JOINT_WALL * head * head / (r * r)
+    let one = union(pin_bar(r, -c, end + c)?, pin_bar(head, -c - JOINT_WALL, -c)?)?
+    let both = union(one, pin_bar(head, end + c, end + c + JOINT_WALL)?)?
+    let on_way = union(one, pin_bar(r, end, end + c + stock)?)?
+    let up = Affine.shift(v3(0.0, 0.0, head))
+    let pin = both.moved(up)?
+    let kept = JointKept.Caught { on_way: on_way.moved(up)?, around: h.pin_hold(axis, r)? }
+    h.pin_fit(axis.hole(h.spec.hole(), -1.0, end + 1.0)?, pin, axis, head, end + stock + c, kept)
+}
+
+/// A metal pin or a screw that makes its own way into the last knuckle, whose hole is `narrow` mm wide
+fn HingeShape.biting_pin(h: HingeShape, narrow: f64, closed: bool, axis: PinAxis) -> PinFit fails { ShapeError, JointError } {
+    let (c, r, end) = (h.spec.clearance, h.spec.pin / 2.0, h.spec.length)
+    // as long a hold as the pin is thick
+    let floor = if closed { JOINT_WALL } else { 0.0 }
+    joint_size("length of a knuckle", h.knuckle, 2.0 * r + PIN_START + floor + c)?
+    let bite = h.start(h.spec.knuckles - 1) + PIN_START
+    let (past, stop) = if closed { (end - floor, end - floor - c) } else { (end + 1.0, end) }
+    let tight = axis.hole(narrow / 2.0, bite - 0.1, past)?
+    let bore = union(axis.hole(h.spec.hole(), -1.0, bite)?, tight)?
+    // the pin ends flush with the first knuckle, and a screw has a head of twice its width in front of it
+    let shaft = if closed { pin_bar(r, 0.0, stop)? } else { union(pin_bar(r, -c, stop)?, pin_bar(2.0 * r, -c - 1.6 * r, -c)?)? }
+    let low = if closed { r } else { 2.0 * r }
+    let there = Affine.shift(v3(0.0, axis.y, axis.z))
+    let grip = cut(pin_bar(r, bite, stop)?.moved(there)?, tight)?
+    let pin = shaft.moved(Affine.shift(v3(0.0, 0.0, low)))?
+    let core = pin_bar(narrow / 2.0 - 3.0 * JOINT_FACET, bite - 0.1, stop)?.moved(there)?
+    let kept = JointKept.Bites { room: axis.hole(h.spec.hole(), bite - 0.1, past)?, grip, core, around: h.pin_hold(axis, r)? }
+    h.pin_fit(bore, pin, axis, low, end, kept)
+}

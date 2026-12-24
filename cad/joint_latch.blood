@@ -294,6 +294,14 @@ fn JointLatch.check_way(l: JointLatch, others: [Solid]) fails { ShapeError, Join
 /// Where the second half is at a value of the drive
 fn JointTravel.at(t: JointTravel, value: f64) -> Placement { Placement { map: t.place.map().then(motion_map(t.moves, value)) } }
 
+/// How far a part gets on a slide until it meets another one, or the whole slide if nothing stops it
+fn joint_slides(against: Solid, part: Solid, slide: JointTravel) -> f64 fails { ShapeError, MotionError } {
+    match joint_motion(against, part, .None, slide)?.check()? {
+        .Collides(at) => at.value
+        _ => slide.to
+    }
+}
+
 /// Proves that the halves fit at the end of the travel with the latches at rest, and that each one stops the way back
 fn Joint.check_latches(j: Joint, l: JointLatched, t: JointTravel) fails { ShapeError, MotionError, JointFault } {
     let shut = t.at(t.to)
@@ -308,14 +316,15 @@ fn Joint.check_latches(j: Joint, l: JointLatched, t: JointTravel) fails { ShapeE
             let value = (near + far) / 2.0
             if t.at(value).point(under).distance_to(latch.tip) > latch.shape.spec.clearance + 0.1 { far = value } else { near = value }
         }
-        // how far the joint lets the lid slide away from the nose
-        let away = [PartMove.Slide { along: latch.out.reversed(), ratio: 1.0 }]
-        let slide = Motion.new(0.0, latch.shape.spec.grip)?.with_part("first", l.rest, [])?.with_part("second", lid, away)?
-        if j.extra is .Some(e) { slide = slide.with_part("extra", e.solid.moved(e.place.map())?, [])? }
-        let play = match slide.check()? {
-            .Collides(at) => at.value
-            _ => fail JointFault.Unlatched { value: far }
+        // how far the joint lets the lid slide away from the nose, on its own or together with a loose pin
+        let away = JointTravel { place: shut, from: 0.0, to: latch.shape.spec.grip, moves: [.Slide { along: latch.out.reversed(), ratio: 1.0 }] }
+        let play = joint_slides(l.rest, j.second, away)?
+        if j.extra is .Some(e) {
+            let pin = e.solid.moved(e.place.map())?
+            let loose = if e.kept is .Caught { .. } { joint_slides(l.rest, e.solid, JointTravel { place: e.place, ..away.clone() })? } else { 0.0 }
+            play = play.min(loose + joint_slides(pin, j.second, away)?)
         }
+        if play >= latch.shape.spec.grip { fail JointFault.Unlatched { value: far } }
         // an arm that is farther out by as much meets the lid just as the lid that has slid away meets the arm
         let arm = intersect(latch.arm, j.first)?.moved(Affine.shift(latch.out.vector().times(play + JOINT_HOLD)))?
         let back = Motion.new(t.to, far)?.with_part("arm", arm, [])?.with_part("second", j.second.moved(t.place.map())?, t.moves)?

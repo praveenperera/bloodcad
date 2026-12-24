@@ -21,6 +21,20 @@ fn cabinet() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionErro
     whole
 }
 
+/// A chest for pens, 60 mm deep. Box, lid and pin print apart, and the pin snaps in
+fn pen_chest() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, cad.JointFault } {
+    // 0.02 is the strain that the data sheet of the filament allows
+    let j = cad.box_hinge(cad.BoxHingeSpec { length: 60.0, height: 60.0, lid: 2.0, pin: 4.0, held: .Snaps { allowed_strain: 0.02 } })?
+    // the box is in front of its back wall at y = 0, and 5 mm longer than the hinge on both sides
+    let chest = cad.cut(cad.box(70.0, 40.0, 60.0, .Corner(cad.v3(-5.0, -40.0, 0.0)))?, cad.box(66.0, 36.0, 60.0, .Corner(cad.v3(-3.0, -38.0, 2.0)))?)?
+    // the lid lies on its outer face, with its back edge at y = 0
+    let lid = cad.box(70.0, 40.0, 2.0, .Corner(cad.v3(-5.0, 0.0, 0.0)))?
+    let whole = j.join_first(chest)?.join_second(lid)?
+    // the pin goes in and stays, and the lid opens by 180 degrees
+    whole.check()?
+    whole
+}
+
 /// The arm of a lamp with a joint in its middle, printed flat and in one piece
 fn folding_arm() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, cad.JointFault } {
     let j = cad.flat_hinge(cad.FlatHingeSpec {

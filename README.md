@@ -164,6 +164,7 @@ To read 3MF, SVG, PNG or STEP files or write STEP files, add `bloodcad/files` th
 | `models/channel/` | A 615 mm curved cable channel, split into pieces that fit the bed |
 | `models/crank/` | A crank that pushes a slider, with a check that it does not jam |
 | `models/cardbox/` | A flat box that prints in one piece with its lid, and snaps shut |
+| `models/batterybox/` | A box for 8 AA cells. Its lid prints beside it and goes onto a hinge, and a latch keeps it shut |
 | `models/handle/` | A grip for a file or a scraper, a smooth surface through four ovals |
 | `models/vase/` | A vase with a picture all the way around in a wall of even thickness, which a light inside shows |
 | `stress/` | Stress-tests Booleans and drawings on random hard shapes, plus gears and joints across many sizes |
@@ -238,7 +239,7 @@ To read 3MF, SVG, PNG or STEP files or write STEP files, add `bloodcad/files` th
   planetary sets that also print in one piece, and step drives
 - Checks that moving parts stay clear of each other in every position, not just
   some of them
-- Pin hinges, hinges that print in place, also between flat bars, snap fits, dovetails,
+- Pin hinges, also for the lid of a deep box, hinges that print in place, also between flat bars, snap fits, dovetails,
   latches, also for lids that open often, ball joints, lids, bayonets, tongues along bent walls, and pockets for
   inserts, nuts and bearings
 - STL export (checked the way a slicer reads it before writing) and OBJ export

@@ -21,6 +21,7 @@ fn case() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, 
 | Function | Makes | Stands on the bed |
 | --- | --- | --- |
 | `pin_hinge` | Two leaves and a pin, or a piece of wire. Folds by 180 degrees | All three lie flat |
+| `box_hinge` | The same between a box of any depth and its flat lid, with a pin that snaps in, a piece of filament, a metal pin or a screw | The box upright, the lid flat beside it, the pin lying |
 | `print_in_place_hinge` | The same in one print, with cones for a pin | Flat and open |
 | `flat_hinge` | Two flat bars that turn beside each other, in one print. The pin is widest halfway up, and its socket is open for the other bar | Flat, at the angle `at` |
 | `snap_fit` | A beam with a hook, and a housing with a ledge | On their sides, so that layers run along the beam |
@@ -65,11 +66,14 @@ fn case() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, 
 `Joint.check` verifies the halves using the [motion](mechanisms.md#motion) checker. It
 proves that they assemble, keep their clearance across the full range of motion, and
 hold in every direction of `holds`. With a latch, the lid moves while the arm is pulled out, and has to stay shut
-once the arm is at rest, also after it has slid back as far as the hinge lets it. Call it again after joining your own
+once the arm is at rest, also after it has slid back as far as the hinge lets it. The pin of a hinge has to go in last and
+stay in, unless it is the one of `pin_hinge` that you glue. Call it again after joining your own
 parts. It takes about a second in a release build and several seconds in a debug build. Round
 halves check one facet of rotation on their own, and the full range once you attach parts to them; that takes
 3 seconds for a 20 mm ring and up to 30 seconds for a 200 mm ring in a release build. A screw lid
 takes about 2 seconds per turn until closed.
+
+Each half has to be one piece, and a pin has to be held at both ends. `check` moves parts straight and does not tilt them.
 
 Functions refuse unworkable dimensions, naming the parameter in the error:
 
@@ -100,6 +104,7 @@ reduces strain.
 | `snap_fit` | A uniform straight beam: 1.5 x thickness x deflection / (length x length) |
 | `snap_tongue` | The same, for the length from its foot to the hook |
 | `snap_latch` | The same, for the length from the wall to the nose |
+| `pin_hinge`, `box_hinge` with `.Snaps` | The same, for each prong of the pin. The prongs get as long as the strain asks for |
 | `snap_ring` | The cap rim stretches around a rigid plug: bead / radius |
 | `ball_joint` | Each finger bends as a beam; its curvature counts as thickness, so real fingers experience less |
 
@@ -124,6 +129,50 @@ fn cabinet() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionErro
     whole
 }
 ```
+
+### `box_hinge`
+
+```blood
+/// A chest for pens, 60 mm deep. Box, lid and pin print apart, and the pin snaps in
+fn pen_chest() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, cad.JointFault } {
+    // 0.02 is the strain that the data sheet of the filament allows
+    let j = cad.box_hinge(cad.BoxHingeSpec { length: 60.0, height: 60.0, lid: 2.0, pin: 4.0, held: .Snaps { allowed_strain: 0.02 } })?
+    // the box is in front of its back wall at y = 0, and 5 mm longer than the hinge on both sides
+    let chest = cad.cut(cad.box(70.0, 40.0, 60.0, .Corner(cad.v3(-5.0, -40.0, 0.0)))?, cad.box(66.0, 36.0, 60.0, .Corner(cad.v3(-3.0, -38.0, 2.0)))?)?
+    // the lid lies on its outer face, with its back edge at y = 0
+    let lid = cad.box(70.0, 40.0, 2.0, .Corner(cad.v3(-5.0, 0.0, 0.0)))?
+    let whole = j.join_first(chest)?.join_second(lid)?
+    // the pin goes in and stays, and the lid opens by 180 degrees
+    whole.check()?
+    whole
+}
+```
+
+This is the hinge for a box that is too deep to print in one piece with its lid. The knuckles sit behind the back wall, on slopes of
+45 degrees that need no supports, and end flush with the top of the shut lid. `first()` is the box, `second()` the lid, and
+`extra` the pin, each lying the way it prints. The rim ends `clearance` below the lid, and the play of the pin lets the lid down onto it.
+Put the hinge a few millimeters inside both ends of the box, so that the head of its pin does not stick out.
+
+`held` says how the pin stays in. It goes in from the first knuckle, at x = 0:
+
+| `held` | Pin | How it goes in |
+| --- | --- | --- |
+| `.Snaps { allowed_strain: 0.02 }` | The printed `extra`, 4 mm thick. Below 3 mm it has no room for its prongs | Push it until it clicks. To take it out, press its two prongs together at the far end |
+| `.Filament` | A piece of filament, with `pin: 1.75`. Cut it 7 mm longer than the hinge | Melt a head onto one end, for example with a soldering iron, push it through, and melt the other end |
+| `.Pressed { by: 0.1 }` | A metal pin without a head, 1.05 mm shorter than the hinge | Press it into the last knuckle, whose hole is `by` mm narrower and closed at its end. Printers make such holes narrower on their own, so try it on a short hinge first |
+| `.Screw { hole: 2.5 }` | A screw, here for `pin: 3.0`, as long as the hinge | It cuts its thread into the last knuckle, where the hole is 2.5 mm. Stop before the head clamps the knuckles |
+
+`pin_hinge(spec, .Some(held))` takes the same pins. The lid opens by 180 degrees and lies level behind the box. If nothing else is
+in its way, it goes on to about 230 degrees, where it meets the slopes.
+
+To keep the lid shut, add a [`snap_latch`](#snap_latch) whose `height` is that of the box, `clearance` and `lid` together.
+`models/batterybox` is a box for 8 AA cells with this hinge and this latch. In a model, make a part of each solid:
+
+| Part | How |
+| --- | --- |
+| Box | `design.part("box", whole.first())` |
+| Lid | `design.part("lid", whole.second(), .{ place: whole.place.map() })` shuts it in the finished object |
+| Pin | `design.part("pin", pin.solid, .{ place: pin.place.map() })` with `if whole.extra is .Some(pin)`. A bought pin is no part. Say `opening.holds(lid)?` in the movement then, as nothing else carries the open lid |
 
 ### `flat_hinge`
 
@@ -231,7 +280,7 @@ fn stiff_latch() -> cad.SnapLatch fails { cad.ShapeError, cad.JointError } {
 The level part of the nose prints without support, but `kit` warns about its overhang. `most_reach: .Some(1.0)` for that part answers it.
 For an arm that is used every day, stay below half of the strain that the data sheet allows. To print in one piece with a flat
 lid, the barrel of the hinge is as wide as the shut box is high. For a box deeper than about 25 mm, print the lid beside it instead, on a
-hinge of your own.
+[`box_hinge`](#box_hinge).
 
 ### `snap_ring`
 
@@ -433,6 +482,7 @@ For a flat cut through a thick part, with pins, see `design.split` in [models.md
 - For a hinged lid that is opened often, use a `snap_latch`. On a lid that prints flat, a `snap_tongue` stands up, with its layers across the bend
 - Nothing stops the arm of a `snap_latch` when a finger pulls it farther than it has to go. At twice the way, the strain doubles too.
   Its force and hold are estimates for a stiff wall, and for an arm that is longer than it is high
+- The hold of a hinge pin that is pressed or screwed in is that of the plastic, and `check` only proves that it overlaps its hole
 - Nothing constrains a `snap_fit` along its width; use two, or add a guide
 - Only friction keeps a `bolt_latch` closed, or a `bayonet` or `screw_lid` locked
 - `screw_lid` chooses its own thread profile and lid dimensions. When a request specifies them, build both
