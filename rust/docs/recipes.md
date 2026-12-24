@@ -557,7 +557,7 @@ fn build() -> Result<Design> {
 
 ### A slot below a bridge
 
-A flat roof between two walls prints without supports when it is short, and `most_reach` says that you know about it.
+A flat roof between two walls that are up to 20 mm apart prints without supports, and the check knows that.
 
 ```bcad bridge.bcad
 //! A rail with a slot below it, whose roof is a short bridge
@@ -568,8 +568,7 @@ input slot: Length = 12mm in 5mm..=20mm
 fn build() -> Result<Design> {
     let rail = box(width: slot + 16mm, depth: 60mm, height: 20mm, center: (0mm, 0mm, 10mm))?
     let room = box(width: slot, depth: 62mm, height: 24mm, center: (0mm, 0mm, 0mm))?
-    // the roof reaches half of the slot from each wall
-    design(parts: [part("rail", rail.cut(room)?, most_reach: slot / 2 + 0.1mm)?])
+    design(parts: [part("rail", rail.cut(room)?)?])
 }
 ```
 
