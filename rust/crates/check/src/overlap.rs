@@ -416,7 +416,17 @@ mod tests {
 
     #[test]
     fn a_corner_that_rests_on_a_face_at_a_flat_angle_is_not_in_it() {
-        let plate = brick([-30.0, -30.0, -5.0], [30.0, 30.0, 0.0]);
+        // both lie askew, as a box straight around what two level ones share is so flat that no ball is looked for
+        let askew = Place::turn(
+            Point::ORIGIN,
+            Point::new(0.6, -0.7, 0.4).unit(),
+            40.0,
+            Point::ORIGIN,
+        );
+        let turned = |faces: &[[Point; 3]], place: &Place| -> Vec<[Point; 3]> {
+            faces.iter().map(|t| t.map(|p| place.point(p))).collect()
+        };
+        let plate = turned(&brick([-30.0, -30.0, -5.0], [30.0, 30.0, 0.0]), &askew);
         let mut r = Dice(47);
         for _ in 0..300 {
             let mut turn = |around: Point| {
@@ -424,10 +434,7 @@ mod tests {
                 Place::turn(Point::ORIGIN, around, degrees, Point::ORIGIN)
             };
             let (first, second) = (turn(axis(0)), turn(axis(1)));
-            let leaning = brick([0.0; 3], [10.0, 7.0, 4.0])
-                .iter()
-                .map(|t| t.map(|p| second.point(first.point(p))))
-                .collect::<Vec<_>>();
+            let leaning = turned(&turned(&brick([0.0; 3], [10.0, 7.0, 4.0]), &first), &second);
             let low = leaning
                 .as_flattened()
                 .iter()
@@ -436,8 +443,13 @@ mod tests {
             for (deep, want) in [(deep, false), (0.0, false), (0.01, true)] {
                 let down = axis(2) * -(low + deep);
                 let block: Vec<_> = leaning.iter().map(|t| t.map(|p| p + down)).collect();
-                assert_eq!(share(&plate, &block), want, "{deep} {block:?}");
-                assert_eq!(share(&block, &plate), want, "{deep} {block:?}");
+                let mut block = turned(&block, &askew);
+                // the search begins where the first two faces touch, and only some of them are flat on each other
+                for _ in 0..block.len() {
+                    block.rotate_left(1);
+                    assert_eq!(share(&plate, &block), want, "{deep} {block:?}");
+                    assert_eq!(share(&block, &plate), want, "{deep} {block:?}");
+                }
             }
         }
     }
