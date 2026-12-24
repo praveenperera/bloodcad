@@ -9,7 +9,7 @@ use crate::tree::{BoxTree, TreeKind};
 use crate::vector::V3;
 
 /// The point of a triangle nearest to `p`
-pub(crate) fn closest_on_triangle(p: V3, [a, b, c]: [V3; 3]) -> V3 {
+pub fn closest_on_triangle(p: V3, [a, b, c]: [V3; 3]) -> V3 {
     let n = (b - a).cross(c - a);
     let nn = n.dot(n);
     if nn > 0.0 {
