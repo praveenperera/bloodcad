@@ -95,8 +95,9 @@ Inputs (declared sizes with ranges) + Printer
   knows a part by its place in the list: `part-order.json` remembers every part it ever had, and another order is refused
 - All files are made before the first one is written. Files that somebody changed are never replaced, two exports never mix,
   and one that is stopped leaves each file whole, old or new. The same design gives the same bytes
-- 3MF files, STL files and `parts.json` are those of the Blood packages, entry by entry. Only the compressed bytes of an
-  archive differ, as another library packs them
+- 3MF files, STL files and `parts.json` are those of the Blood packages, entry by entry, with the same sine and cosine in both.
+  Only the compressed bytes of an archive differ, as another library packs them. With its own sine and cosine, Blood has
+  points in turned parts that lie up to 0.00001 mm elsewhere
 - A folder of files holds the digest, and the hash of each file. `Design::exported_in` compares them later. It refuses the
   files of another design as stale, and those with a file that somebody changed or took away
 - A requirement has four answers: `Holds`, `Fails`, `NotClear` (the range of the measurement crosses the limit) and
