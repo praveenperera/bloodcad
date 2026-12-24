@@ -161,11 +161,11 @@ impl Step {
         let fault = match e.room {
             Some(Room::Length { found, most } | Room::Reach { found, most }) => {
                 // one step less where it is a whole one, so that the number itself works
-                let works = ((most / SIZE_STEP).ceil() - 1.0) * SIZE_STEP;
+                let works = steps_below(most) * SIZE_STEP;
                 fault.measured(Length::mm(found), Length::mm(works))
             }
             Some(Room::Depth { found, least }) => {
-                let works = shown_from(least) * SIZE_STEP;
+                let works = steps_above(least) * SIZE_STEP;
                 fault.measured(Length::mm(found), Length::mm(works))
             }
             Some(Room::Triangles { found, most }) => fault.measured(
@@ -320,9 +320,25 @@ impl Step {
     }
 }
 
-/// The first whole step above a depth that does not show yet
-fn shown_from(least: f64) -> f64 {
-    (least / SIZE_STEP).floor() + 1.0
+/// The first count of whole steps that is more than a size, such as a depth that does not show yet
+pub(super) fn steps_above(size: f64) -> f64 {
+    let steps = (size / SIZE_STEP).floor() + 1.0;
+    // 0.29 mm are a hair less than 29 steps
+    if steps * SIZE_STEP > size {
+        steps
+    } else {
+        steps + 1.0
+    }
+}
+
+/// The last count of whole steps that is less than a size
+pub(super) fn steps_below(size: f64) -> f64 {
+    let steps = (size / SIZE_STEP).ceil() - 1.0;
+    if steps * SIZE_STEP < size {
+        steps
+    } else {
+        steps - 1.0
+    }
 }
 
 /// The largest height or depth between both that has been made without a fault. Fails only when the
@@ -337,14 +353,14 @@ fn most_that_works<T>(
         other => Ok(other),
     };
     let works = |steps: f64| made(steps).map(|made| made.is_ok());
-    let first = shown_from(over.in_mm());
+    let first = steps_above(over.in_mm());
     // the facets of a coarse part hide the first few
     let mut least = match made(first)? {
         Ok(_) => first,
         Err(DetailError {
             room: Some(Room::Depth { least, .. }),
             ..
-        }) => shown_from(least),
+        }) => steps_above(least),
         Err(_) => return Ok(None),
     };
     let mut most = (asked.in_mm() / SIZE_STEP).ceil();

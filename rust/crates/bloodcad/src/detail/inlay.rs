@@ -5,7 +5,7 @@ use std::sync::Arc;
 use bloodcad_kernel::{self as kernel, Tolerance};
 use bloodcad_units::Length;
 
-use super::fault::{Made, SIZE_STEP, Step};
+use super::fault::{Made, SIZE_STEP, Step, steps_above, steps_below};
 use super::{Projection, Skin};
 use crate::drawing::Drawing;
 use crate::fault::{Fault, FaultCode, FaultPlace, InStep, Result};
@@ -76,6 +76,7 @@ impl Inlay {
         drawing: &Drawing,
         make: impl Fn(&kernel::Drawing, f64, Option<kernel::InlayLip>) -> Made<kernel::Inlay>,
     ) -> Result<Inlaid> {
+        self.check_depth()?;
         let made = match self.fit {
             InlayFit::Bonded => step.at_depth(self.depth, |mm| make(&drawing.0, mm, None))?,
             InlayFit::Lip(lip) => {
@@ -105,10 +106,33 @@ impl Inlay {
         })
     }
 
+    /// Fails unless the depth is one. Whatever has to stay above the floor is measured against it
+    fn check_depth(&self) -> Result<()> {
+        if is_size(self.depth) {
+            return Ok(());
+        }
+        let reason = format!("an inlay {} deep is none", self.depth);
+        Err(Fault::new(FaultCode::BadSize, DEPTH, reason).hint("give a depth above zero"))
+    }
+
+    /// What to change where `size` leaves nothing of the depth. The size can shrink only where the
+    /// inlay is deeper than the least step
+    fn no_room_for(&self, subject: &str, size: Length, reason: &str, hint: &str) -> Fault {
+        let in_steps = |steps: f64| Length::mm(steps * SIZE_STEP);
+        let most = steps_below(self.depth.in_mm());
+        if most > 0.0 {
+            Fault::new(FaultCode::OutOfRange, subject, reason).at_most(size, in_steps(most))
+        } else {
+            let least = in_steps(steps_above(size.in_mm()));
+            Fault::new(FaultCode::OutOfRange, DEPTH, reason).at_least(self.depth, least)
+        }
+        .hint(hint)
+    }
+
     /// Fails unless the lip lies between the surface and the floor
     fn check_lip(&self, lip: InlayLip) -> Result<()> {
         const LIP: &str = "lip of an inlay";
-        let is_shape = lip.width > Length::mm(0.0) && lip.below > Length::mm(0.0);
+        let is_shape = [lip.width, lip.below].into_iter().all(is_size);
         if !is_shape {
             let reason = format!(
                 "a lip {} wider than the drawing, {} under the surface, is none",
@@ -121,15 +145,13 @@ impl Inlay {
             return Ok(());
         }
         let reason = "a lip begins above the floor of the inlay";
-        Err(Fault::new(FaultCode::OutOfRange, LIP, reason)
-            .at_most(lip.below, self.depth - Length::mm(SIZE_STEP))
-            .hint("let the lip begin higher up, or make the inlay deeper"))
+        let hint = "let the lip begin higher up, or make the inlay deeper";
+        Err(self.no_room_for(LIP, lip.below, reason, hint))
     }
 
     /// Fails unless something is left of the inlay below a gap
     fn check_gap(&self, gap: Length) -> Result<()> {
-        let is_gap = gap > Length::mm(0.0);
-        if !is_gap {
+        if !is_size(gap) {
             let reason = format!("a gap of {gap} is none");
             return Err(Fault::new(FaultCode::NotPositive, GAP, reason)
                 .hint("give a gap above zero, or none for an inlay that prints in the part"));
@@ -138,13 +160,18 @@ impl Inlay {
             return Ok(());
         }
         let reason = "the gap at the floor takes up all of the inlay";
-        Err(Fault::new(FaultCode::OutOfRange, GAP, reason)
-            .at_most(gap, self.depth - Length::mm(SIZE_STEP))
-            .hint("use a smaller gap, or make the inlay deeper"))
+        let hint = "use a smaller gap, or make the inlay deeper";
+        Err(self.no_room_for(GAP, gap, reason, hint))
     }
 }
 
 const GAP: &str = "gap of an inlay";
+
+const DEPTH: &str = "depth of an inlay";
+
+fn is_size(l: Length) -> bool {
+    l > Length::mm(0.0) && l.in_mm().is_finite()
+}
 
 /// The drawing of a piece that goes into a room with a gap at all sides. Fails when a stroke is too
 /// thin for that, as it would get lost without a word
@@ -164,9 +191,13 @@ fn with_room(drawing: &Drawing, gap: Length) -> Result<Drawing> {
         .hint("use a smaller gap or a wider drawing")
     };
     if width <= least {
-        return Err(too_thin()
-            .at(FaultPlace::Drawing(thinnest.at.into()))
-            .at_most(gap, 0.5 * width - Length::mm(SIZE_STEP)));
+        let fault = too_thin().at(FaultPlace::Drawing(thinnest.at.into()));
+        let most = steps_below(0.5 * width.in_mm());
+        return Err(if most > 0.0 {
+            fault.at_most(gap, Length::mm(most * SIZE_STEP))
+        } else {
+            fault
+        });
     }
     let small = drawing.offset(-gap).map_err(|f| f.about(GAP))?;
     // a neck between two corners has no stroke of its own, and an area can part there
