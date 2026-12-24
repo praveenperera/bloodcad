@@ -1,0 +1,144 @@
+name: Release
+
+# a tag makes a draft of a release, which a person looks at and publishes. By hand it only builds, and keeps the archives with the run
+on:
+  push:
+    tags: ["v*"]
+    # only until this file is on master, from where it can be started by hand
+    branches: ["cloud/release"]
+  workflow_dispatch:
+
+# each job says what it needs
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+defaults:
+  run:
+    # also on Windows, where it comes with Git
+    shell: bash
+    working-directory: rust
+
+jobs:
+  build:
+    name: ${{ matrix.system }}
+    strategy:
+      # one report shows every problem
+      fail-fast: false
+      matrix:
+        # the names are those in rust/release/names.sh
+        include:
+          # programs without a C library of the system run on every distribution
+          - system: linux-x64
+            target: x86_64-unknown-linux-musl
+            runner: ubuntu-26.04
+          - system: linux-arm64
+            target: aarch64-unknown-linux-musl
+            runner: ubuntu-26.04-arm
+          - system: macos-arm64
+            target: aarch64-apple-darwin
+            runner: macos-15
+          - system: macos-x64
+            target: x86_64-apple-darwin
+            runner: macos-15-intel
+          - system: windows-x64
+            target: x86_64-pc-windows-msvc
+            runner: windows-2025
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      # the compiler takes some GB for the language
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+    steps:
+      # Git of Windows would change the ends of lines, and with them the models and the scripts
+      - run: git config --global core.autocrlf false
+        working-directory: .
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # nothing comes from a cache, so that no other run can have a hand in a release
+      - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends musl-tools
+      # the licences of all dependencies, and the installer with the shell of this system
+      - run: cargo test --locked --package bloodcad-release
+      - run: release/pack.sh ${{ matrix.target }} ${{ matrix.system }}
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+      - run: release/try.sh target/pack/*-${{ matrix.system }}.* target/made/${{ matrix.system }}
+      # for the next job only
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archive-${{ matrix.system }}
+          path: rust/target/pack/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: made-${{ matrix.system }}
+          path: rust/target/made/*
+          # an export keeps a list of its files in a hidden one
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  # no archive is kept unless all systems made the same files
+  together:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: shellcheck --external-sources release/*.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: made-*
+          path: rust/target/made
+      - run: |
+          for folder in target/made/made-*; do mv "$folder" "target/made/${folder##*/made-}"; done
+          release/same.sh target/made
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: archive-*
+          path: rust/target/pack
+          merge-multiple: true
+      - run: release/sums.sh target/pack
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: rust/target/pack/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+  draft:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: together
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      # the only job that may change something, and all it does is to make the draft
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: rust/target/pack
+      - run: release/draft.sh "$TAG" target/pack
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
