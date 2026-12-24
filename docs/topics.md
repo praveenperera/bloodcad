@@ -19,6 +19,7 @@
 | Comparing a new version of a part with an STL file of the old one | [start.md](start.md#a-new-version-of-an-old-part) |
 | Measuring a bend, a thread or a groove, or a curved surface against a formula | [recipes.md](recipes.md#measure-along-a-bend), [recipes.md](recipes.md#compare-a-curved-surface-with-its-true-shape) |
 | Overhangs, bridges, edges in the air | [recipes.md](recipes.md#is-this-overhang-fine) |
+| Warping: a large flat part whose corners lift off the bed | [recipes.md](recipes.md#a-large-flat-part-whose-corners-lift) |
 | Tests, and sizes that have to be refused | [models.md](models.md#test) |
 | Hinges, chains and gears that print in place, linked in one piece, also as separate files | [models.md](models.md#parts-that-print-linked-in-one-piece) |
 | Fits, holes and the bed of the person's own printer | [printers.md](printers.md) |
