@@ -114,6 +114,10 @@ cargo run --release --manifest-path proofs/code/run/Cargo.toml -- faults tests
 cargo run --release --manifest-path proofs/code/run/Cargo.toml -- faults kani
 ```
 
-A name behind them picks some. `kani` also tells when a condition of a proof can never be met. `faults` changes one place
-in a copy of the code or of a model, and the proof or test has to refuse it for the reason that is written beside it in
-[the list](run/src/faults/list.rs). After a look at a changed function and its model, `stamps --write` records it.
+`kani` takes about 12 minutes and `faults kani` about 17, on two cores and with 3 GB of memory. The others take a minute
+or two. A name behind them picks some. `kani` also tells when a condition of a proof can never be met, and when a proof
+was left out.
+
+`faults` changes one place in a copy of the code or of a model, and the proof or test has to refuse it for the reason
+that is written beside it in [the list](run/src/faults/list.rs). Each proof has at least one, and all 53 are found. After
+a look at a changed function and its model, `stamps --write` records it.
