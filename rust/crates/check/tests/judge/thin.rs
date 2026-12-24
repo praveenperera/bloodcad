@@ -393,6 +393,120 @@ fn a_place_that_is_thin_only_at_a_corner_is_found() {
     expect_thin(&all(&[around, inside_out(&rooms.concat())]), 0.6);
 }
 
+#[test]
+fn a_row_of_pins_that_grow_together_is_thin_between_them() {
+    // four pins of 2 mm, 1.5 mm from each other, which stand 3 mm high
+    let sides = 64;
+    let neck = (0.75_f64 / 1.0).acos() * 180.0 / PI;
+    let mut outline = Vec::new();
+    for k in 0..4 {
+        let from = if k == 0 { -180.0 } else { -180.0 + neck };
+        let to = if k == 3 { 0.0 } else { -neck };
+        outline.extend(arc([1.5 * f64::from(k), 0.0], 1.0, from, to, sides / 2));
+    }
+    let upper: Vec<Flat> = outline.iter().rev().map(|&[x, y]| [x, -y]).collect();
+    outline.extend(upper);
+    outline.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-6);
+    outline.pop();
+    let row = plate(&[outline], [0.0, 3.0]);
+    expect_thin(&row, 2.0 * (1.0 - 0.75_f64.powi(2)).sqrt());
+}
+
+#[test]
+fn a_ring_of_blocks_is_thin_where_two_of_them_overlap() {
+    // five blocks of 4 x 1 mm around a middle, 2.5 mm out, and one after the other a fifth of a turn on
+    let turn = |k: usize, [x, y]: Flat| {
+        let (s, c) = (k as f64 * 0.4 * PI).sin_cos();
+        [c * x - s * y, s * x + c * y]
+    };
+    let meet = |[a, b]: [Flat; 2], [c, d]: [Flat; 2]| {
+        let (u, v) = ([b[0] - a[0], b[1] - a[1]], [d[0] - c[0], d[1] - c[1]]);
+        let turned = u[0] * v[1] - u[1] * v[0];
+        let share = ((c[0] - a[0]) * v[1] - (c[1] - a[1]) * v[0]) / turned;
+        assert!((0.0..=1.0).contains(&share));
+        [a[0] + share * u[0], a[1] + share * u[1]]
+    };
+    let corners = [[0.5, -0.5], [4.5, -0.5], [4.5, 0.5], [0.5, 0.5]];
+    let block = |k: usize| corners.map(|p| turn(k, p));
+    let (mut outer, mut inner) = (Vec::new(), Vec::new());
+    for k in 0..5 {
+        let (own, next) = (block(k), block(k + 1));
+        // around the end of a block, and in where its upper side meets the lower one of the next
+        outer.extend([own[1], own[2]]);
+        outer.push(meet([own[3], own[2]], [next[0], next[1]]));
+        // the inner ends of two neighbors cross each other
+        inner.push(meet([own[0], own[3]], [next[0], next[3]]));
+    }
+    let neck = (outer[2][0] - inner[0][0]).hypot(outer[2][1] - inner[0][1]);
+    assert!((neck - 0.2326).abs() < 1e-4, "{neck}");
+    expect_thin(&plate(&[outer, inner], [0.0, 1.0]), neck);
+}
+
+#[test]
+fn a_pocket_in_the_underside_is_thin_beside_it() {
+    // a block of 6 x 5 x 4 mm with a pocket of three corners 0.8 mm deep, 1.1 mm from its side
+    let outline = rect([0.0; 2], [6.0, 5.0]);
+    let pocket = [[2.0, 3.5], [3.2, 1.1], [4.0, 3.5]];
+    let whole = |p: &[Flat], z: f64| p.iter().map(|&[x, y]| [x, y, z]).collect::<Vec<P>>();
+    let (o, low, high) = (
+        whole(&outline, 0.0),
+        whole(&pocket, 0.0),
+        whole(&pocket, 0.8),
+    );
+    let points: Vec<P> = [o, whole(&outline, 4.0), low, high].concat();
+    let mut corners: Vec<[usize; 3]> = vec![[4, 5, 6], [4, 6, 7], [11, 13, 12]];
+    for k in 0..4 {
+        let next = (k + 1) % 4;
+        corners.extend([[k, next, next + 4], [k, next + 4, k + 4]]);
+    }
+    for k in 0..3 {
+        let next = (k + 1) % 3;
+        corners.extend([[8 + k, 11 + next, 8 + next], [8 + k, 11 + k, 11 + next]]);
+    }
+    // the underside around the pocket, whose corners go around to the left seen from above
+    corners.extend([
+        [0, 9, 1],
+        [1, 9, 10],
+        [1, 10, 2],
+        [2, 10, 8],
+        [2, 8, 3],
+        [3, 8, 0],
+        [0, 8, 9],
+    ]);
+    expect_thin(&faces(&points, &corners), 1.1);
+}
+
+#[test]
+fn walls_that_lean_out_or_have_a_notch_are_thin_there() {
+    // a dovetail slot whose lower corner nearly reaches the side
+    for web in [0.25, 1.4] {
+        let foot = 20.0 - web;
+        let top = foot - 6.0 / 3.0_f64.sqrt();
+        let bar = vec![
+            [0.0, 0.0],
+            [20.0, 0.0],
+            [20.0, 10.0],
+            [top, 10.0],
+            [foot, 4.0],
+            [4.0, 4.0],
+            [4.0, 10.0],
+            [0.0, 10.0],
+        ];
+        expect_thin(&plate(&[bar], [0.0, 30.0]), web);
+    }
+    // a groove for a snap in a wall of 1.6 mm
+    let wall = vec![
+        [0.0, 0.0],
+        [1.6, 0.0],
+        [1.6, 6.45],
+        [1.05, 7.0],
+        [1.6, 7.55],
+        [1.6, 20.0],
+        [0.0, 20.0],
+    ];
+    expect_thin(&plate(&[wall], [0.0, 30.0]), 1.05);
+}
+
 /// A wedge that begins with this height and leads to a sharp edge
 fn wedge(long: f64, high: f64) -> Shape {
     plate(&[vec![[0.0, 0.0], [long, 0.0], [0.0, high]]], [0.0, 12.0])
