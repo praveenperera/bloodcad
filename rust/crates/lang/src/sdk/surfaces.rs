@@ -1,9 +1,9 @@
 //! Curves in space, the smooth surfaces through them, and parts that get longer
 
 use bloodcad::{
-    Angle, Axis, ControlOptions, Direction, FreePatch, FreeSurface, GuidedLoft, Length, LineEnds,
-    LoftEnd, Loop, Move, PatchOptions, Path, Plane, Point3, Result, Solid, SurfaceOptions,
-    SurfaceSpot, WallSide, Wire,
+    Angle, Axis, ControlOptions, Direction, FreePatch, FreeSurface, GuidedLoft, Hand, Length,
+    LineEnds, LoftEnd, Loop, Move, PatchOptions, Path, Plane, Point3, Result, Solid,
+    SurfaceOptions, SurfaceSpot, WallSide, Wire,
 };
 
 use super::{Describe, FaceChoice, corner, counted, way};
@@ -76,6 +76,50 @@ fn wires(all: &mut Registry) {
         "an arc of a circle in space, through a point on its way to another",
         ["from", "through", "to"],
         |from: Point3, through: Point3, to: Point3| Wire::arc(from, through, to),
+    );
+    all.function(
+        "wire_tangent_arc",
+        "an arc of a circle in space that leaves a point in a direction, on its way to another",
+        ["from", "!leave", "to"],
+        |from: Point3, leave: Direction, to: Point3| Wire::tangent_arc(from, leave, to),
+    );
+    all.function(
+        "wire_bent",
+        "straight lines from corner to corner with an arc of this radius at each of them, as a tube or a handle is bent. Repeat the first corner at the end to close it",
+        ["corners", "!radius"],
+        |corners: List<Point3>, radius: Length| Wire::bent(&corners.0, radius),
+    );
+    all.function(
+        "wire_helix",
+        "a screw line that climbs by `pitch` with each turn, up to `height` above where the axis starts. It turns like common screws if `hand` is not named",
+        ["!radius", "!pitch", "!height", "!around", "!hand"],
+        |radius: Length, pitch: Length, height: Length, around: Axis, hand: Option<Hand>| {
+            Wire::helix(radius, pitch, height, hand.unwrap_or_default(), around)
+        },
+    );
+    all.function(
+        "wire_bezier",
+        "a curve that leaves the first point towards the second one and arrives at the last one from the one before it, as drawing programs have it",
+        ["points"],
+        |points: List<Point3>| Wire::bezier(&points.0),
+    );
+    all.function(
+        "at",
+        "the point at a part of the way, from 0 at its start to 1 at its end",
+        ["wire", "part"],
+        |wire: Wire, part: f64| wire.at(part),
+    );
+    all.function(
+        "direction",
+        "the direction that it has at a part of the way, from 0 at its start to 1 at its end",
+        ["wire", "part"],
+        |wire: Wire, part: f64| wire.direction(part),
+    );
+    all.function(
+        "reversed",
+        "the same from its end to its start",
+        ["wire"],
+        |wire: Wire| wire.reversed(),
     );
     all.function(
         "wire_circle",

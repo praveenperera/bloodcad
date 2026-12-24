@@ -269,6 +269,30 @@ fn build() -> Result<Design> {
   then a grid: `.solid` is the part, and `.way` says how far off it is
 - Round edges behind the hollow, or take rounds larger than the wall. A smaller round leaves a sharp edge inside
 
+## Sweeps, lofts and hulls
+
+- `drawing.sweep(path)?` moves a drawing along a `Wire`, with its origin on the path. `wire_bent(corners, radius: 12mm)?` bends a path like a
+  tube, and `wire_helix(radius: 8mm, pitch: 4mm, height: 20mm, around: Z)?` winds it. The y of the drawing points to `up` at the start, which is `Z`
+  if it is not named. `frame`, `twist: 90deg`, `size: .To(0.5)` and `wall: .Inside(1.2mm)` do more on the way
+- `sweep_between([drawing_at(0, square), drawing_at(1, round)], path)?` goes from one drawing to others
+- `loft([section(square, on: GROUND), section(round, on: high)])?` is the solid through drawings on planes. `course: .Smooth(1mm)` bends its walls,
+  and `end: tip` closes it in a point
+- `drawing.extrude_shaped(20mm, taper: 5deg)?` leans the walls of a prism, or turns it with `twist`. `extrude_beveled` takes the edges off both ends,
+  and `extrude_to(solid, into: 0.2mm)?` goes on until it meets another part
+- `part.punch(drawing, on: plane, depth: 18mm, draft: 5deg)?` is a hole whose walls lean. `part.draft(faces, angle: 2deg, neutral: GROUND)?` tilts walls
+  that are there, for a mold
+- `hull(solids)?` is the smallest solid without dents around others, and `a.grown_by(tool)?` what a tool covers while it moves through `a`
+- `pipe([pipe_arm(run, bore: 10mm), pipe_arm(branch, bore: 6mm)], wall: 1.5mm)?` has one open passage through all arms, and `rounded_pipe` rounds
+  where they meet
+- `part.halved(plane)?` gives both sides in `front` and `back`, and `wall.split_lap(..)?` cuts a wall so that a tongue joins it again
+
+## Threads and springs
+
+- `threaded_rod(diameter: 12mm, pitch: 1.75mm, length: 20mm, clearance: 0.4mm)?` stands on the origin. Cut `thread_cutter(..)` with the same sizes from
+  a part for its nut, and both fit. `thread_ridge(radius: 20mm, pitch: 4mm, height: 8mm)?` is the ridge alone, for a cap or a jar
+- `compression_spring(wire: 2mm, coil: 16mm, turns: 5, rise: .Length(40mm))?` gives a `Spring`, whose `solid()?` is the part. `free_length()` and
+  `solid_length()` tell how far it can go. `extension_spring` has loops, and `torsion_spring` two legs
+
 ## Changes of a finished part
 
 - `part.drill(at: (0mm, 0mm, 5mm), way: -Z, radius: 2.1mm, head: .Countersink(4.2mm, 90deg))?` drills all the way through from where the drill

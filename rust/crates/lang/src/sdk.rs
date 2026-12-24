@@ -11,10 +11,13 @@ mod features;
 mod frames;
 mod gears;
 mod grids;
+mod hulls;
 mod imports;
 mod inlays;
 mod repairs;
+mod springs;
 mod surfaces;
+mod sweeps;
 mod textures;
 mod walls;
 
@@ -41,6 +44,8 @@ pub use editing::DrillHead;
 pub use features::FeatureFinder;
 pub use grids::{Graded, Implicit};
 pub use imports::File;
+pub use springs::SpringTip;
+pub use sweeps::Section;
 pub use textures::{CutGrip, LaidTexture, Reach};
 
 /// The room between two walls: a class of the printer, or a length that a step still has to check
@@ -503,6 +508,9 @@ pub fn registry() -> Registry {
     gears::register(&mut all);
     editing::register(&mut all);
     repairs::register(&mut all);
+    sweeps::register(&mut all);
+    hulls::register(&mut all);
+    springs::register(&mut all);
     walls::register(&mut all);
     imports::register(&mut all);
     printing(&mut all);

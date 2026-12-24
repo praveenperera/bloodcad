@@ -7,12 +7,13 @@ use std::rc::Rc;
 use bloodcad::{
     Axis, BoreEnd, BoreStep, Bounds3, Direction, DrawnWidth, DroppedPiece, EdgeShape, Fault,
     FaultCode, FeatureKind, FewerTriangles, FileUnit, FilledHole, Fit, Follow, FrameBodies,
-    GearHand, GearMesh, GivesWay, GripPrint, Gripped, Halves, HoleEnd, Inlaid, InnerFacing,
-    InnerSurface, LatticeSurface, Legibility, LineEnds, MainBox, MeshFaults, Move, OpenEnds,
-    OutlineShape, PictureChannel, Plane, Point2, Point3, PrintedFace, Printer, Projected,
+    GearHand, GearMesh, GivesWay, GripPrint, Gripped, Halves, Hand, HoleEnd, Inlaid, InnerFacing,
+    InnerSurface, Lapped, LatticeSurface, Legibility, LineEnds, MainBox, MeshFaults, Move,
+    OpenEnds, OutlineShape, PictureChannel, Plane, Point2, Point3, PrintedFace, Printer, Projected,
     ReliefPrint, RepairReport, Repaired, RoundLetters, RoundRoom, ScaleSource, ShaftFlat, Skin,
-    Solid, Summary, Surface, SurfaceSpot, TextAlign, TextRoom, TexturePrint, Textured, ThinParts,
-    ToothPlane, ToothStress, TrainStress, Undercut, WallSide, WallWay, Walled, WholeSkin,
+    Solid, SpringEnds, Summary, Surface, SurfaceSpot, TextAlign, TextRoom, TexturePrint, Textured,
+    ThinParts, ToothPlane, ToothStress, TrainStress, Undercut, WallSide, WallWay, Walled,
+    WholeSkin,
 };
 use bloodcad_units::{
     Angle, Area, Density, Force, Length, Mass, Pressure, Time, Torque, Typed, Volume,
@@ -335,6 +336,8 @@ closed! {
     WallSide [Front, Back, Middle];
     FrameBodies [One, Several];
     GearHand [Right, Left];
+    Hand [Right, Left];
+    SpringEnds [Open, OpenGround, Closed, ClosedGround];
     ToothPlane [Normal, Transverse];
     GivesWay [RingTips, InnerFeet];
     Undercut [Refused, Allowed];
@@ -509,6 +512,10 @@ open_structs! {
         "each planet" planet: ToothStress = |own: &Self| own.planet;
         "the ring" ring: ToothStress = |own: &Self| own.ring;
         "the gears have shifts, which the formula leaves out" ignores_shift: bool = |own: &Self| own.ignores_shift;
+    }
+    Lapped {
+        "the piece behind the cut, with the tongue" back: Solid = |own: &Self| own.back.clone();
+        "the piece in front of the cut, with the room for the tongue" front: Solid = |own: &Self| own.front.clone();
     }
     Walled {
         "the part" solid: Solid = |own: &Self| own.solid.clone();

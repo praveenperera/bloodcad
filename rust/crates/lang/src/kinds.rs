@@ -420,6 +420,22 @@ kinds! { $
         EdgeFinish EdgeFinishes edge_finish all_edge_finish: copied bloodcad::EdgeFinish,
         StepFile StepFiles step_file all_step_file: shared bloodcad::StepFile,
         StepBody StepBodies step_body all_step_body: shared bloodcad::StepBody,
+        Section Sections section all_section: shared crate::sdk::Section,
+        SweepFrame SweepFrames sweep_frame all_sweep_frame: shared bloodcad::SweepFrame,
+        TwistAt AllTwistAt twist_at all_twist_at: copied bloodcad::TwistAt,
+        SweepTwist SweepTwists sweep_twist all_sweep_twist: shared bloodcad::SweepTwist,
+        SizeAt AllSizeAt size_at all_size_at: copied bloodcad::SizeAt,
+        SweepSize SweepSizes sweep_size all_sweep_size: shared bloodcad::SweepSize,
+        SweepWall SweepWalls sweep_wall all_sweep_wall: copied bloodcad::SweepWall,
+        DrawingAt AllDrawingAt drawing_at all_drawing_at: shared bloodcad::DrawingAt,
+        SweepChange SweepChanges sweep_change all_sweep_change: copied bloodcad::SweepChange,
+        LoftCourse LoftCourses loft_course all_loft_course: copied bloodcad::LoftCourse,
+        PipeArm PipeArms pipe_arm all_pipe_arm: shared bloodcad::PipeArm,
+        SpringTip SpringTips spring_tip all_spring_tip: copied crate::sdk::SpringTip,
+        SpringWire SpringWires spring_wire all_spring_wire: copied bloodcad::SpringWire,
+        SpringRise SpringRises spring_rise all_spring_rise: copied bloodcad::SpringRise,
+        SpringShape SpringShapes spring_shape all_spring_shape: copied bloodcad::SpringShape,
+        Spring Springs spring all_spring: shared bloodcad::Spring,
     }
 }
 
