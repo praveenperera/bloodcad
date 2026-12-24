@@ -26,6 +26,7 @@ use ground::Ground;
 use net::{Cells, Net, Rise};
 
 pub use drawn::TextureShape;
+pub(super) use ends::Rim;
 pub use free::FreeSkin;
 
 /// The most cells of one texture. Each takes up some 300 bytes on the way

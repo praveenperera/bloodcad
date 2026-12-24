@@ -8,6 +8,7 @@ mod detail {
     mod balls;
     mod grips;
     mod inlays;
+    mod landing;
     mod letters;
     mod made;
     mod nozzle;

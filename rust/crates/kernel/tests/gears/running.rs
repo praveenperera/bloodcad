@@ -344,6 +344,10 @@ fn the_wide_gap_of_a_set_reaches_down_to_the_feet() {
 #[track_caller]
 fn assert_steps(spec: GenevaSpec, gap: f64) {
     let g = geneva_drive(spec).unwrap();
+    for part in [&g.crank, &g.wheel] {
+        assert_near(part.bounds().low.z, 0.0, 1e-9);
+        assert!(is_sound(part));
+    }
     assert_eq!(g.check(gap), Ok(()));
     let engaged = 90.0 - 180.0 / spec.steps as f64;
     let around = Axis {

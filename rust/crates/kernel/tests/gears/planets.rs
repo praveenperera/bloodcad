@@ -1,5 +1,5 @@
 use bloodcad_kernel::{
-    GearWarning, GivesWay, ORIGIN, PlanetaryGear, PlanetaryGearOptions, PlanetaryLayout,
+    GearWarning, GivesWay, Meeting, ORIGIN, PlanetaryGear, PlanetaryGearOptions, PlanetaryLayout,
     PlanetarySetSpec, PlanetarySpec, planetary_gear, planetary_layout, print_in_place_planetary,
     v3, validate_planetary,
 };
@@ -120,7 +120,11 @@ fn a_planetary_train_comes_as_parts_that_keep_their_backlash() {
         assert_eq!(names, wanted);
         assert_eq!(tree.check_clearance(0.17, &[]), Ok(()));
         // three planets each meet the sun and the ring
-        assert!(tree.part_fits(0.5).unwrap().len() >= 6);
+        let fits = tree.part_fits(0.5).unwrap();
+        assert!(fits.len() >= 6);
+        for f in &fits {
+            assert!(matches!(f.meeting, Meeting::Apart { .. }), "{f:?}");
+        }
         for p in tree.print_parts().unwrap() {
             assert_eq!(p.mesh.bounds().low.z, 0.0);
         }
@@ -241,11 +245,18 @@ fn a_ring_with_a_shift_of_its_own_ends_where_the_planets_really_touch_it() {
         ..PlanetarySpec::new(1.5, 14, 18, 4)
     };
     // an even ring has a shift of 0.45, so this one would like the planets 0.06 mm farther in
-    let g = made(PlanetaryGearOptions {
+    let tight = PlanetaryGearOptions {
         clearance: 0.2,
         ring_shift: 0.4,
-        backlash: 0.1,
         ..PlanetaryGearOptions::new(train, 2.0)
+    };
+    let Err(GearError::RingTooTight { shift }) = planetary_gear(tight) else {
+        panic!("a ring without play took planets that it has no room for")
+    };
+    assert_near(shift, 0.45, 1e-12);
+    let g = made(PlanetaryGearOptions {
+        backlash: 0.1,
+        ..tight
     });
     // both follow from the base circles, 12.5170 and 34.7694 mm wide and 24.4955 mm apart, and from
     // flanks that a rack cuts 1.35 mm deep, and 0.0347 mm more for the play
@@ -308,7 +319,7 @@ fn trains_that_cannot_run_are_refused() {
     let tall = PlanetaryGearOptions {
         ring_shift: -0.3,
         gives_way: GivesWay::InnerFeet,
-        ..PlanetaryGearOptions::new(PlanetarySpec::new(1.0, 18, 15, 3), 3.0)
+        ..PlanetaryGearOptions::new(PlanetarySpec::new(3.0, 18, 15, 3), 3.0)
     };
     for (options, wanted) in [
         (
@@ -352,6 +363,16 @@ fn a_planetary_set_prints_where_its_gears_belong() {
     // the gap and two facets of 0.03 mm
     assert_near(s.play, 0.36 / (cos(TWENTY) * 0.5), 1e-9);
     let tree = s.assembly("set").unwrap();
+    let names: Vec<_> = tree.walk().map(|v| v.node.name()).collect();
+    let wanted = [
+        "set",
+        "set-sun",
+        "set-planet-1",
+        "set-planet-2",
+        "set-planet-3",
+        "set-ring",
+    ];
+    assert_eq!(names, wanted);
     let place = bloodcad_kernel::Placement::shift(v3(50.0, 0.0, 8.0)).unwrap();
     let whole = bloodcad_kernel::Assembly::new("box").unwrap();
     let whole = whole.with_child(tree.with_placement(place)).unwrap();

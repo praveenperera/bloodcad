@@ -1,9 +1,12 @@
 //! The two proofs of the triangles in a file, of which neither excuses the other
 
-use bloodcad_kernel::{Mesh as Triangles, ORIGIN, ShapeErrorKind};
+use bloodcad_check::{
+    self as check, InsideOut, Limits as Reads, NamedMesh, Pairs, Point, Unchecked, read_bytes,
+};
+use bloodcad_kernel::{Mesh as Triangles, ORIGIN, RoundOptions, ShapeErrorKind, cylinder};
 
 use super::super::Outcome::{Failed, Passed};
-use super::super::file::judged;
+use super::super::file::{Filed, closed, crossed, judged, sharing, sharing_bodies};
 use super::*;
 
 /// An STL file of triangles, as some other program could write it
@@ -23,17 +26,23 @@ fn triangles_of(blocks: &[Solid]) -> Vec<[V3; 3]> {
     blocks.iter().flat_map(Solid::places).collect()
 }
 
+/// What the judge reads in a file, and all that it says about it
+fn read(file: &[u8]) -> (Option<NamedMesh>, Vec<Answer>) {
+    let block = thing(&cube(1.0, 1.0, 1.0, ORIGIN));
+    let design = Design::new(&Printer::unmeasured(), vec![block], vec![], vec![]).unwrap();
+    let mut answers = Vec::new();
+    let mesh = judged(file, &design.piece_set().pieces[0], "", &mut answers).unwrap();
+    (mesh, answers)
+}
+
 /// All that the judge says about triangles
 fn answers_to(places: &[[V3; 3]]) -> Vec<Answer> {
     of_file(&stl(places))
 }
 
 fn of_file(file: &[u8]) -> Vec<Answer> {
-    let block = thing(&cube(1.0, 1.0, 1.0, ORIGIN));
-    let design = Design::new(&Printer::unmeasured(), vec![block], vec![], vec![]).unwrap();
-    let mut answers = Vec::new();
-    let piece = &design.piece_set().pieces[0];
-    assert_eq!(judged(file, piece, "", &mut answers), Ok(true));
+    let (mesh, answers) = read(file);
+    assert!(mesh.is_some());
     answers
 }
 
@@ -118,4 +127,125 @@ fn triangles_that_only_the_judge_finds_faulty_are_refused() {
     open.truncate(84 + 11 * 50);
     open[80] = 11;
     assert_eq!(told(&of_file(&open))[0], (Subject::Closed, Some(Failed)));
+}
+
+#[test]
+fn bodies_that_share_a_tooth_beside_a_wide_and_thin_overlap_are_refused_by_the_judge_alone() {
+    let round = |radius| cylinder(radius, 100.0, RoundOptions::default()).unwrap();
+    let mesh = |s: &Solid| {
+        read(&stl(&triangles_of(std::slice::from_ref(s))))
+            .0
+            .unwrap()
+    };
+    let hole = cube(100.0, 100.0, 100.0, v3(0.0, 0.0, 50.0));
+    let hole = mesh(&hole.cut(&round(40.0)).unwrap());
+    // the plug alone shares less with the block than a slicer cares about
+    let plug = round(40.0005);
+    let sharing = |plug: &Solid| sharing_bodies(&[hole.clone(), mesh(plug)]).unwrap();
+    assert_eq!(sharing(&plug), []);
+    for size in [2.0, 1.0, 0.2] {
+        let tooth = cube(2.0 * size, size, size, v3(40.0, 0.0, 50.0));
+        assert_eq!(sharing(&plug.union(&tooth).unwrap()), [(0, 1)], "{size} mm");
+    }
+}
+
+/// Every answer to one question of the judge, with `found` for what it can find
+fn every<F: Copy>(found: &[F]) -> Vec<check::Answer<F>> {
+    let why = [Unchecked::Open, Unchecked::TooMuchContact, Unchecked::Sides];
+    let found = found.iter().map(|&f| check::Answer::Found(f));
+    let unknown = why.into_iter().map(check::Answer::NotChecked);
+    [check::Answer::Passed]
+        .into_iter()
+        .chain(found)
+        .chain(unknown)
+        .collect()
+}
+
+/// A verdict holds when all three questions passed and in no other case, and fails only when
+/// something was found
+fn assert_honest<A, B, C>(
+    verdict: Verdict,
+    a: &check::Answer<A>,
+    b: &check::Answer<B>,
+    c: &check::Answer<C>,
+) {
+    let passed = a.has_passed() && b.has_passed() && c.has_passed();
+    assert_eq!(verdict == Verdict::Holds, passed);
+    let found = a.found().is_some() || b.found().is_some() || c.found().is_some();
+    assert!(found || verdict != Verdict::Fails);
+}
+
+/// These are all combinations there are, but for how many of something were found
+#[test]
+fn what_the_judge_does_not_know_never_passes() {
+    let block = thing(&cube(1.0, 1.0, 1.0, ORIGIN));
+    let design = Design::new(&Printer::unmeasured(), vec![block], vec![], vec![]).unwrap();
+    let piece = &design.piece_set().pieces[0];
+    let numbers = every(&[1_u64, 1 << 40]);
+    let sides = every(&[InsideOut::Whole, InsideOut::Pieces(1), InsideOut::Pieces(9)]);
+    let at = Point::new(1.0, 2.0, 3.0);
+    let pairs = every(&[1, 1 << 40].map(|count| Pairs { count, at }));
+    let mut looked = 0;
+    for &a in &numbers {
+        for &b in &numbers {
+            for &inside_out in &sides {
+                let verdict = closed([&a, &b], &inside_out, piece, "").verdict;
+                assert_honest(verdict, &a, &b, &inside_out);
+                looked += 1;
+            }
+        }
+        for &c in &pairs {
+            for &skins in &pairs {
+                let verdict = crossed([&c, &skins], &a, piece, "").verdict;
+                assert_honest(verdict, &c, &a, &skins);
+                looked += 1;
+            }
+        }
+    }
+    for shared in every(&[at]) {
+        for pieces in 0..4 {
+            let verdict = sharing(&shared, pieces, piece, "").map(|a| a.verdict);
+            // a single piece shares nothing, so the answer is left out, but never when it is not known
+            let is_left_out = shared.has_passed() && pieces < 2;
+            assert_eq!(verdict.is_none(), is_left_out);
+            assert_eq!(
+                verdict == Some(Verdict::Holds),
+                shared.has_passed() && pieces > 1
+            );
+            assert_eq!(verdict == Some(Verdict::Fails), shared.found().is_some());
+            looked += 1;
+        }
+    }
+    assert_eq!(looked, 6 * 6 * 7 + 6 * 6 * 6 + 5 * 4);
+}
+
+/// Gaps, fits and overlaps are measured on `lying`, which rounds its points on its own
+#[test]
+fn what_is_measured_has_the_points_of_the_file() {
+    for far in [0.0, 200.0, 2000.0, 90_000.0] {
+        // none of these corners is a number of 32 bits
+        let slanted = extrude(
+            &outline(&[(0.1, 0.1), (17.3, 2.7), (9.9, 13.3)]),
+            7.7,
+            Tolerance::STANDARD,
+        )
+        .unwrap();
+        let part = thing(&shifted(&slanted, far, -far / 7.0, 0.0));
+        let design = Design::new(&Printer::unmeasured(), vec![part], vec![], vec![]).unwrap();
+        let piece = &design.piece_set().pieces[0];
+        let file = piece.body_for_file(&piece.bodies[0]).unwrap();
+        let read = read_bytes(&file.mesh().to_stl(), "body.stl", &Reads::USUAL).unwrap();
+        let printed: Vec<[f64; 9]> = read[0]
+            .mesh
+            .faces()
+            .map(|[a, b, c]| [a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z])
+            .collect();
+        let measured: Vec<[f64; 9]> = Filed::of(piece)
+            .lying
+            .places()
+            .map(|[a, b, c]| [a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z])
+            .collect();
+        assert_eq!(measured.len(), 8);
+        assert_eq!(measured, printed, "at {far} mm");
+    }
 }
