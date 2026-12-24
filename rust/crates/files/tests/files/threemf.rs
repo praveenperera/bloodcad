@@ -610,3 +610,86 @@ fn the_name_of_a_material_is_that_of_the_largest_area_also_when_two_have_one_col
         (12, Some(RED), Some(WHITE))
     );
 }
+
+#[test]
+fn transforms_around_each_other_are_checked_as_one() {
+    let nested = |levels: usize, transform: &str| {
+        let mut all = format!(r#"<object id="1">{}</object>"#, brick(1.0, 1.0, 1.0));
+        for i in 2..=levels + 1 {
+            all += &format!(
+                r#"<object id="{i}"><components><component objectid="{}" transform="{transform}"/></components></object>"#,
+                i - 1
+            );
+        }
+        model(&all, &format!(r#"<item objectid="{}"/>"#, levels + 1))
+    };
+    let singular = Kind::Shape(Singular.into());
+    for (levels, transform, kind) in [
+        (4, "1e-100 0 0 0 1e-100 0 0 0 1e-100 0 0 0", singular),
+        (3, "1e4 0 0 0 1e4 0 0 0 1e4 0 0 0", Kind::ScaleTooLarge),
+        (14, "1 0 0 1e8 1 0 0 0 1 0 0 0", singular),
+    ] {
+        assert_eq!(
+            refused(&nested(levels, transform)),
+            (kind, Some(3)),
+            "{transform}"
+        );
+    }
+    let large = read(&nested(2, "10 0 0 0 10 0 0 0 10 0 0 0")).unwrap();
+    assert_near(only_solid(&large.parts[0]).volume(), 1e6, 1.0);
+}
+
+#[test]
+fn a_color_outside_of_the_resources_belongs_to_no_list() {
+    let good = format!(
+        r##"<colorgroup id="10"><color color="#FF0000"/></colorgroup><object id="1" pid="10" pindex="1">{}</object>"##,
+        brick(1.0, 1.0, 1.0)
+    );
+    let stray = r##"<other><colorgroup><color color="#00FF00"/></colorgroup></other>"##;
+    let text = model(&good, ONE);
+    let colors = |text: &str| -> Vec<Option<Color>> {
+        read(text).unwrap().parts.iter().map(|p| p.color).collect()
+    };
+    assert_eq!(
+        colors(&text.replace("<build>", &format!("{stray}<build>"))),
+        [None]
+    );
+    // the same entry inside the list is its second one
+    let second = text.replace(
+        "</colorgroup>",
+        r##"<color color="#00FF00"/></colorgroup>"##,
+    );
+    assert_eq!(colors(&second), ["#00FF00".parse().ok()]);
+}
+
+#[test]
+fn what_says_nothing_has_a_limit_too() {
+    let most = 100_000;
+    let too_many = Kind::TooMany { most };
+    let each = |count: usize, from: usize, one: fn(usize) -> String| -> String {
+        (from..from + count).map(one).collect()
+    };
+    let empty = |i| format!(r#"<object id="{i}"/>"#);
+    let list = |i| format!(r#"<colorgroup id="{i}"/>"#);
+    for one in [empty, list] {
+        assert_eq!(
+            refused(&model(&each(most + 1, 1, one), ONE)),
+            (too_many, Some(3))
+        );
+    }
+    let good = format!(r#"<object id="1">{}</object>"#, brick(1.0, 1.0, 1.0));
+    let whole = model(&format!("{good}{}", each(most - 1, 2, empty)), ONE);
+    assert_eq!(read(&whole).unwrap().parts.len(), 1);
+    // the files of one archive share the limit
+    let main = model_in(
+        &each(most / 2, 1, empty),
+        r#"<item objectid="1" p:path="/3D/other.model"/>"#,
+        "millimeter",
+        PRODUCTION,
+    );
+    let other = model(&each(most / 2 + 1, 1, empty), "");
+    let error = read_threemf(&archive(&[(MAIN, &main), ("3D/other.model", &other)])).unwrap_err();
+    assert_eq!(error.kind, too_many);
+    let labels = with_config(&model(&good, ONE), &each(most + 2, 1, empty)).unwrap_err();
+    assert_eq!(labels.kind, too_many);
+}

@@ -9,6 +9,7 @@ use bloodcad_kernel::{Affine, Color};
 use crate::colored::{ColoredMesh, ColoredTriangles};
 use crate::error::{ImportError, ImportErrorKind};
 use crate::mesh::MOST_TRIANGLES;
+use crate::unit::check_place;
 
 use super::model::{MOST_PLACED, Model, Object, Paint, Reference, Shape, Surface};
 use super::names::{Label, Names, Role};
@@ -117,6 +118,7 @@ impl<'a> Build<'a> {
             place: r.place.then(around.place),
             ..around
         };
+        check_place(at.place).map_err(fault)?;
         match &object.shape {
             Shape::Surface(surface) => {
                 let placed = self.place_surface(model, r.object, object, surface, at);

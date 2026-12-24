@@ -1,5 +1,7 @@
 //! What the numbers of a file mean
 
+use bloodcad_kernel::{Affine, ShapeErrorKind::Singular, V3};
+
 use crate::error::ImportErrorKind;
 
 /// The unit of the numbers in a file
@@ -46,6 +48,17 @@ const MOST_SCALE: f64 = 1e9;
 pub(crate) fn check_scale(ways: &[f64]) -> Result<(), ImportErrorKind> {
     let is_fine = ways.iter().all(|&long| long <= MOST_SCALE);
     is_fine.then_some(()).ok_or(ImportErrorKind::ScaleTooLarge)
+}
+
+/// Refuses a transform that nothing fits or that flattens what it moves. The ones around each other
+/// have to be checked as one, since many small steps make a large one
+pub(crate) fn check_place(at: Affine) -> Result<(), ImportErrorKind> {
+    let [x, y, z] = [at.x, at.y, at.z].map(V3::len);
+    check_scale(&[x, y, z])?;
+    let is_solid = at.x.cross(at.y).dot(at.z).abs() > 1e-9 * x * y * z;
+    is_solid
+        .then_some(())
+        .ok_or(ImportErrorKind::Shape(Singular.into()))
 }
 
 /// How long one unit of a drawing is
