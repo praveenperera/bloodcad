@@ -6,7 +6,7 @@ use std::rc::Rc;
 use bloodcad_units::UNITS;
 
 use super::core::Rest;
-use super::fit::solid_hint;
+use super::fit::{listed_hint, solid_hint};
 use super::show::debugged;
 use super::{Checked, Checker, Local, Signature, Told, Typed, article, core};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
@@ -379,7 +379,8 @@ impl Checker<'_> {
                 ),
             );
             let found = receiver.value.ty.to_string();
-            let hint = other_shape(&receiver.value.ty, &takes, &name.text)
+            let hint = kept_together(&receiver.value.ty, &name.text)
+                .or_else(|| other_shape(&receiver.value.ty, &takes, &name.text))
                 .map(String::from)
                 .or_else(|| described(&receiver.value.ty, &takes, &name.text))
                 .or_else(|| habit(&name.text).map(String::from))
@@ -520,7 +521,11 @@ impl Checker<'_> {
         let own: &str = &name.text;
         let is_field = matches!(ty, Some(Type::Struct(record)) if record.fields.iter().any(|(field, _)| **field == *own));
         let of_list = matches!(ty, Some(Type::List(_))).then(|| list_habit(own));
-        let known = of_list.flatten().or_else(|| habit(own)).map(String::from);
+        let known = of_list
+            .flatten()
+            .or_else(|| kept_together(ty?, own))
+            .or_else(|| habit(own))
+            .map(String::from);
         let hint = match known.or_else(|| unit_habit(own, ty)) {
             Some(known) => known,
             None if is_field => format!("`{own}` is a field: leave out the brackets"),
@@ -1613,6 +1618,12 @@ fn described(found: &Type, takes: &[Type], name: &str) -> Option<String> {
     Some(format!(
         "a description says which {all}: write `solid.{all}({all}().{name}(..))?`"
     ))
+}
+
+/// What to write for a call that works on lists, behind faces or edges that are kept together
+fn kept_together(found: &Type, name: &str) -> Option<&'static str> {
+    let is_for_lists = core::find(name).is_some() || list_habit(name).is_some();
+    listed_hint(found).filter(|_| is_for_lists)
 }
 
 /// What to write for a call that lists have elsewhere

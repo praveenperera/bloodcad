@@ -675,3 +675,28 @@ fn a_short_name_is_not_taken_for_another_word() {
     let told = errors("dbg(a.jion(b))");
     assert_eq!(told[0].1, "write `join`");
 }
+
+#[test]
+fn faces_that_are_kept_together_say_how_to_get_a_list() {
+    let block = "let block = box(width: 9mm, depth: 9mm, height: 9mm, center: (0mm, 0mm, 0mm))?
+let flat = block.find_faces(faces().flat())?
+let sharp = block.find_edges(edges().convex())?
+";
+    let list = "`part.faces(faces().flat())?` gives a list";
+    for (line, right) in [
+        ("dbg(flat.len())", list),
+        ("dbg(flat.count())", list),
+        ("dbg(flat[0])", list),
+        ("dbg(for face in flat { face.area() })", list),
+        (
+            "dbg(sharp.first())",
+            "`part.edges(edges().convex())?` gives a list",
+        ),
+    ] {
+        let told = errors(&format!("{block}{line}"));
+        let [(_, hint)] = &told[..] else {
+            panic!("`{line}` gives one error: {told:?}");
+        };
+        assert!(hint.contains(right), "`{line}`: {hint}");
+    }
+}

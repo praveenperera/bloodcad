@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use super::fit::listed_hint;
 use super::{Checked, Checker, Faults, IfUnread, Steps, Told, Typed, article};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::caller_printer;
@@ -770,9 +771,8 @@ impl Checker<'_> {
                 "only a list has places",
             )
             .mismatch("List<..>", list.ty.to_string());
-            return Err(
-                self.tell(problem.hint("a point has `.x`, `.y` and `.z`, and a record its fields"))
-            );
+            let usual = "a point has `.x`, `.y` and `.z`, and a record its fields";
+            return Err(self.tell(problem.hint(listed_hint(&list.ty).unwrap_or(usual))));
         };
         let element = (**element).clone();
         let code = list.code.clone().zip(index).and_then(|(list, index)| {
@@ -1148,6 +1148,8 @@ impl Checker<'_> {
                     .mismatch("a list, or a range such as 0..10", value.ty.to_string());
                     let hint = if value.ty == Type::Whole {
                         format!("write `0..{}`", self.slice(list.span))
+                    } else if let Some(known) = listed_hint(&value.ty) {
+                        known.to_string()
                     } else {
                         "put the values in a list: `[a, b]`".to_string()
                     };

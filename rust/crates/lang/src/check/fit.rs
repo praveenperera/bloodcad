@@ -345,6 +345,19 @@ pub(super) fn solid_hint(found: &Type) -> Option<&'static str> {
     }
 }
 
+/// How to get what was found together one by one
+pub(super) fn listed_hint(found: &Type) -> Option<&'static str> {
+    match found {
+        Type::Geometry(KindId::Faces) => Some(
+            "`find_faces` keeps them together for a step. `part.faces(faces().flat())?` gives a list",
+        ),
+        Type::Geometry(KindId::Edges) => Some(
+            "`find_edges` keeps them together for a step. `part.edges(edges().convex())?` gives a list",
+        ),
+        _ => None,
+    }
+}
+
 /// What makes the shape that a step takes of another one
 fn shape_hint(found: &Type, expected: &Type) -> Option<&'static str> {
     match (found, expected) {
