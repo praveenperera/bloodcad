@@ -191,8 +191,9 @@ together, and what keeps the rest from being evidence. These rules hold:
   a part in the same way
 - A polyamide (nylon, also with fibers) counts as damp unless its user says that it stays dry, and so does any filament
   whose damp bars were weaker. `Filament::takes_water` gives the reason
-- The report says what each `±` is, or that its source does not say it. The solver takes it as the standard deviation
-  only if the source calls it that or nothing
+- The report says what each `±` is, or that its source does not say it. A standard deviation and half of
+  the range count as the spread of the bars, and so does one that the source says nothing about. A standard error and a
+  confidence are of the average and less than the bars differ, so they count as no word on the spread
 - Two values that lie further apart than their `±` are both kept and shown, with what the tests differ in. For bars that
   are wet or printed fast, the report shows them next to the ones of the catalog
 - An answer has to hold the `selection`. When a dataset changes, its digest changes, and so an old answer is stale

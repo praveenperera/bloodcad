@@ -182,8 +182,8 @@ impl fmt::Display for Meaning {
 /// Values of several bars, as the source gives them
 #[derive(Clone, Debug, PartialEq)]
 pub struct Results<Q> {
-    /// In the form that an answer reads them in. Its deviation is there only if the source gives one, or a `±` without
-    /// a word on what it means
+    /// In the form that an answer reads them in. Its deviation is there if the source gives the one of the bars or half
+    /// of their range, or a `±` without a word on what it means
     pub values: Values<Q>,
     /// The number behind `±`, and what it means
     pub spread: Option<(Q, Known<Meaning>)>,

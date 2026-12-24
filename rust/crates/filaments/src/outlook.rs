@@ -177,16 +177,20 @@ impl Filament {
     fn stays(&self, across: bool) -> Fit {
         let is_right = |f: &&Fact| match f.pulled.said() {
             Some(Pulled::AcrossLayers) => across,
-            Some(Pulled::InLayers(lines)) => !across && *lines != Known::Is(LineWay::Along),
+            Some(Pulled::InLayers(_)) => !across,
             None => false,
         };
         let is_plain =
             |f: &&Fact| is_own_print(f) && !matches!(f.treated.said(), Some(Treated::Was(_)));
         let own = self.facts().iter().filter(is_right).filter(is_plain);
         let own: Vec<&Fact> = own.collect();
+        // bars with all lines along the pull are the strongest, so they tell when others break and never how long they
+        // hold
+        let is_like_a_part =
+            |f: &&&Fact| f.pulled != Known::Is(Pulled::InLayers(Known::Is(LineWay::Along)));
         let takes_water = self.takes_water().is_some();
         let held = |way: &Fact| {
-            let long = own.iter().filter(|f| {
+            let long = own.iter().filter(is_like_a_part).filter(|f| {
                 endured(f).is_some_and(|test| {
                     let is_long = test.time.get() >= Time::minutes(60.0);
                     let is_known = way_of_lines_is_known(f);
@@ -199,6 +203,7 @@ impl Filament {
         };
         let ways = own
             .iter()
+            .filter(is_like_a_part)
             .filter(|f| matches!(f.what, What::Strength | What::Endured));
         ways.map(|way| held(way)).max().unwrap_or(Fit::No)
     }

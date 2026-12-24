@@ -1123,6 +1123,31 @@ fn what_a_spread_means_stays_with_its_value() {
     }
 }
 
+/// The error or the confidence of an average is less than the bars differ
+#[test]
+fn only_a_spread_of_the_bars_makes_a_careful_end() {
+    for (means, lack) in [
+        ("standard deviation", Lacks::Nothing),
+        ("half of the range", Lacks::Nothing),
+        ("not said", Lacks::Nothing),
+        ("standard error", Lacks::PullAcross),
+        ("95 % confidence", Lacks::PullAcross),
+    ] {
+        let measured = format!(
+            r#"{{"kind": "strength", "unit": "MPa", "average": 36, "plus_minus": 1, "means": "{means}", "weakest": "not said"}}"#
+        );
+        let up = a_blend(&[a_record(
+            "up",
+            "across the layers",
+            "no",
+            "40",
+            5,
+            &measured,
+        )]);
+        assert_eq!(up.lacks(Question::Across), lack, "{means}");
+    }
+}
+
 #[test]
 fn a_load_that_stays_needs_a_test_in_every_way_of_printing() {
     let pull = |id: &str, treated: &str, speed: &str| {
@@ -1171,6 +1196,19 @@ fn a_load_that_stays_needs_a_test_in_every_way_of_printing() {
             "{stress} MPa, {minutes} min"
         );
     }
+
+    // bars with all lines along the pull hold the longest, so they show nothing by holding and much by breaking
+    let flat = |id: &str, lines: &str, stress: u8, outcome: &str| {
+        stay(id, "no", "40", stress, 60, outcome).replacen("across the layers", lines, 1)
+    };
+    let pulled = pull("flat", "no", "40").replacen("across the layers", "crossed lines", 1);
+    let along = |records: &[String]| a_blend(records).lacks(Question::AlongForAnHour);
+    let crossed = flat("crossed", "crossed lines", 20, "held");
+    let lines = flat("lines", "along the lines", 20, "held");
+    let broke = flat("broke", "along the lines", 20, "broke");
+    assert_eq!(along(&[pulled.clone(), crossed.clone()]), Lacks::Nothing);
+    assert_eq!(along(&[pulled.clone(), lines]), Lacks::StayAlong);
+    assert_eq!(along(&[pulled, crossed, broke]), Lacks::StayAlong);
 
     // one word on treatment is all that these lack
     let unknown = stay("held", "not said", "40", 20, 120, "held");

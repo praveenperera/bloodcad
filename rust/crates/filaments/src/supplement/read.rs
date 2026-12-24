@@ -583,10 +583,10 @@ fn results<Q: Typed + PartialOrd>(
         ];
         let means = f.word("means", &meanings)?;
         printed += &format!(" ± {number}");
-        // a number that is known to be something else than the deviation of the bars must not pass for it
+        // the error or the confidence of an average is less than the bars differ, so it must not pass for their spread
         if matches!(
             means,
-            Known::NotSaid | Known::Is(Meaning::StandardDeviation)
+            Known::NotSaid | Known::Is(Meaning::StandardDeviation | Meaning::HalfRange)
         ) {
             deviation = Known::Is(make(number));
         }
