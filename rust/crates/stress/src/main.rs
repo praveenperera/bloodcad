@@ -14,8 +14,8 @@ use bloodcad_stress::cuts::{
 };
 use bloodcad_stress::digest::{
     digest_array, digest_chain, digest_features, digest_flat, digest_grip, digest_grown,
-    digest_machined, digest_of, digest_pair, digest_parts, digest_printing, digest_sizes,
-    digest_skin, digest_texture,
+    digest_inlay, digest_machined, digest_nozzle, digest_of, digest_pair, digest_parts,
+    digest_printing, digest_sizes, digest_skin, digest_texture,
 };
 use bloodcad_stress::drawings::{Flat, FlatVerdict, flat_judge};
 use bloodcad_stress::grown::{Grown, GrownVerdict, grown_judge};
@@ -34,13 +34,13 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress chains FAMILY|all FIRST_SEED COUNT          runs of Booleans, each with and without what the kernel leaves out
        stress arrays FAMILY|all FIRST_SEED COUNT          parts of many steps with an exact volume, area and number of shells
        stress drawings FAMILY|all FIRST_SEED COUNT        Booleans, offsets and cut corners of flat drawings
-       stress skins FAMILY|all FIRST_SEED COUNT           drawings and grips on random round walls
+       stress skins FAMILY|all FIRST_SEED COUNT           drawings, grips and inlays on random round walls
        stress textures FAMILY|all FIRST_SEED COUNT        textures on random round walls and on whole turned faces
        stress fields FAMILY|all FIRST_SEED COUNT          offsets, lattices, sweeps, repairs and blends from a grid
        stress features FAMILY|all FIRST_SEED COUNT        what the finder says about parts with known holes, slots and steps
        stress cuts PART COUNT                             pits in a large part, each with and without what the kernel leaves out
        stress time cuts PART COUNT RUNS                   how long the same pits take one after the other and at once
-       stress digest pairs|chains|parts|sizes|features|machined|arrays|drawings|skins|grips|textures|fields|printing FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
+       stress digest pairs|chains|parts|sizes|features|machined|arrays|drawings|skins|grips|inlays|textures|nozzles|fields|printing FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
 A PART is `ball TRIANGLES`, `lattice TRIANGLES` or `file FILE.off`
 The exit status is 0 when nothing is wrong, 1 when something is and 2 for a wrong command line";
 
@@ -157,6 +157,8 @@ enum Task {
     DigestSkins(Vec<Host>),
     DigestGrips(Vec<Host>),
     DigestTextures(Vec<TextureRun>),
+    DigestInlays,
+    DigestNozzles(Vec<Flat>),
     DigestFields(Vec<Grown>),
 }
 
@@ -205,6 +207,10 @@ fn parse(args: &[String]) -> Option<Command> {
         ["digest", "grips", name, first, count] => (Task::DigestGrips(hosts(name)?), first, count),
         ["digest", "textures", name, first, count] => {
             (Task::DigestTextures(textures(name)?), first, count)
+        }
+        ["digest", "inlays", "all", first, count] => (Task::DigestInlays, first, count),
+        ["digest", "nozzles", name, first, count] => {
+            (Task::DigestNozzles(flats(name)?), first, count)
         }
         ["digest", "fields", name, first, count] => {
             (Task::DigestFields(grown(name)?), first, count)
@@ -549,6 +555,8 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
         Task::DigestSkins(f) => digests(&f, Host::name, seeds, digest_skin)?,
         Task::DigestGrips(f) => digests(&f, Host::name, seeds, digest_grip)?,
         Task::DigestTextures(f) => digests(&f, TextureRun::name, seeds, digest_texture)?,
+        Task::DigestInlays => digests(&[()], |()| "inlay", seeds, |(), seed| digest_inlay(seed))?,
+        Task::DigestNozzles(f) => digests(&f, Flat::name, seeds, digest_nozzle)?,
         Task::DigestFields(f) => digests(&f, Grown::name, seeds, digest_grown)?,
     })
 }

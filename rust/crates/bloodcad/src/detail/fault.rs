@@ -209,6 +209,13 @@ impl Step {
                 FaultCode::AreasMeet,
                 Some("move the areas apart, or join them into one"),
             ),
+            Error::Loose => (
+                FaultCode::LoosePiece,
+                Some(
+                    "make the lip narrower, or leave wider bridges between the parts of the drawing",
+                ),
+            ),
+            Error::BadNozzle => (FaultCode::OutOfRange, None),
             Error::CannotClose => (
                 FaultCode::CannotClose,
                 Some("choose a face that turns around an axis, such as a cylinder"),

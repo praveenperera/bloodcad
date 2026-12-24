@@ -1,6 +1,7 @@
 //! Pictures of heights raised from a surface or engraved into it, on one side or all the way around
 
 mod build;
+mod drawn;
 mod ends;
 mod ground;
 mod net;
@@ -22,6 +23,8 @@ use crate::vector::{V2, V3, v2};
 use build::TextureTool;
 use ground::Ground;
 use net::{Cells, Net, Rise};
+
+pub use drawn::TextureShape;
 
 /// The most cells of one texture. Each takes up some 300 bytes on the way
 const MOST_CELLS: f64 = 4e6;
@@ -149,6 +152,8 @@ pub struct Texture {
     /// the surface itself. A `fade` counts, and the small wall around a texture without one does
     /// not
     pub overhang: f64,
+    /// What the line of a printer has to follow
+    pub shape: TextureShape,
 }
 
 impl Texture {
@@ -468,7 +473,7 @@ impl Layout {
                 Relief::Engraved => *h * deep - o.relief,
             };
         }
-        let made = self.tool(net, margin, relief, o)?;
+        let made = self.tool(net.clone(), margin, relief, o)?;
         let (solid, textured) = self.joined(part, &made, relief, o, is_surface)?;
         let of = &solid.faces().of;
         let triangles = of.iter().filter(|&&f| f == textured).count();
@@ -486,6 +491,11 @@ impl Layout {
             triangles,
             margin,
             overhang: made.overhang,
+            shape: TextureShape {
+                net,
+                cell: self.cell(),
+                overhang: made.overhang,
+            },
         })
     }
 

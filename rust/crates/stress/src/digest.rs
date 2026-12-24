@@ -23,7 +23,7 @@ pub use features::{digest_features, digest_machined};
 pub use fields::digest_grown;
 pub use parts::digest_parts;
 pub use sizes::digest_sizes;
-pub use skins::{digest_grip, digest_skin, digest_texture};
+pub use skins::{digest_grip, digest_inlay, digest_nozzle, digest_skin, digest_texture};
 
 /// A number that changes with any bit of what is added to it
 struct Hash(u64);
