@@ -8,10 +8,11 @@ use bloodcad_stress::cases::{Case, Family};
 use bloodcad_stress::chains::{ChainVerdict, chain_judge, line_judge};
 use bloodcad_stress::cuts::{cut_judge, large_ball};
 use bloodcad_stress::digest::{
-    digest_array, digest_chain, digest_flat, digest_pair, digest_parts, digest_sizes,
+    digest_array, digest_chain, digest_flat, digest_pair, digest_parts, digest_sizes, digest_skin,
 };
 use bloodcad_stress::drawings::{Flat, FlatVerdict, flat_judge};
 use bloodcad_stress::judge::{Verdict, judge};
+use bloodcad_stress::skins::{Host, SkinVerdict, skin_judge};
 use eyre::{Result, bail};
 use mimalloc::MiMalloc;
 use rayon::prelude::*;
@@ -23,8 +24,9 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress chains FAMILY|all FIRST_SEED COUNT          runs of Booleans, each with and without what the kernel leaves out
        stress arrays FAMILY|all FIRST_SEED COUNT          parts of many steps with an exact volume, area and number of shells
        stress drawings FAMILY|all FIRST_SEED COUNT        Booleans, offsets and cut corners of flat drawings
+       stress skins FAMILY|all FIRST_SEED COUNT           random drawings raised from round walls, engraved and cut through
        stress cuts TRIANGLES COUNT                        pits in a large ball, each with and without what the kernel leaves out
-       stress digest pairs|chains|parts|sizes|arrays|drawings FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
+       stress digest pairs|chains|parts|sizes|arrays|drawings|skins FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
 The exit status is 0 when nothing is wrong, 1 when something is and 2 for a wrong command line";
 
 /// How many faulty seeds of a family get a line of their own
@@ -78,12 +80,14 @@ enum Task {
     Chains(Vec<Family>),
     Arrays(Vec<Array>),
     Drawings(Vec<Flat>),
+    Skins(Vec<Host>),
     DigestPairs(Vec<Family>),
     DigestChains(Vec<Family>),
     DigestParts(Vec<Family>),
     DigestSizes(Vec<Family>),
     DigestArrays(Vec<Array>),
     DigestDrawings(Vec<Flat>),
+    DigestSkins(Vec<Host>),
 }
 
 fn parse(args: &[String]) -> Option<Command> {
@@ -91,11 +95,13 @@ fn parse(args: &[String]) -> Option<Command> {
     let pairs = |name: &str| families(&Family::ALL, name, Family::name);
     let arrays = |name: &str| families(&Array::ALL, name, Array::name);
     let flats = |name: &str| families(&Flat::ALL, name, Flat::name);
+    let hosts = |name: &str| families(&Host::ALL, name, Host::name);
     let (task, first, count) = match *words.as_slice() {
         ["pairs", name, first, count] => (Task::Pairs(pairs(name)?), first, count),
         ["chains", name, first, count] => (Task::Chains(pairs(name)?), first, count),
         ["arrays", name, first, count] => (Task::Arrays(arrays(name)?), first, count),
         ["drawings", name, first, count] => (Task::Drawings(flats(name)?), first, count),
+        ["skins", name, first, count] => (Task::Skins(hosts(name)?), first, count),
         ["digest", "pairs", name, first, count] => (Task::DigestPairs(pairs(name)?), first, count),
         ["digest", "chains", name, first, count] => {
             (Task::DigestChains(pairs(name)?), first, count)
@@ -108,6 +114,7 @@ fn parse(args: &[String]) -> Option<Command> {
         ["digest", "drawings", name, first, count] => {
             (Task::DigestDrawings(flats(name)?), first, count)
         }
+        ["digest", "skins", name, first, count] => (Task::DigestSkins(hosts(name)?), first, count),
         ["cuts", triangles, count] => {
             return Some(Command::Cuts {
                 triangles: triangles.parse().ok()?,
@@ -233,6 +240,26 @@ fn drawing_campaign(family: Flat, seeds: Seeds) -> Result<usize> {
     Ok(bad)
 }
 
+fn skin_campaign(host: Host, seeds: Seeds) -> Result<usize> {
+    let name = host.name();
+    let mut out = stdout().lock();
+    let verdicts = seeds.each(|seed| skin_judge(host, seed));
+    let count = |is: fn(&SkinVerdict) -> bool| verdicts.iter().filter(|(_, v)| is(v)).count();
+    let faulty = || verdicts.iter().filter(|(_, v)| !v.faults.is_empty());
+    for (seed, v) in faulty().take(SHOWN) {
+        writeln!(out, "  {name} {seed}: {}", v.faults.join(", "))?;
+    }
+    let bad = faulty().count();
+    writeln!(
+        out,
+        "{name}: {} cases, {bad} faults, {} refused, {} solids",
+        seeds.count,
+        count(|v| v.refused.is_some()),
+        count(|v| v.is_built),
+    )?;
+    Ok(bad)
+}
+
 fn digests<F: Copy + Sync>(
     families: &[F],
     name_of: impl Fn(F) -> &'static str,
@@ -306,11 +333,17 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
                 .map(|f| drawing_campaign(f, seeds))
                 .collect::<Result<_>>()?,
         ),
+        Task::Skins(f) => total(
+            f.into_iter()
+                .map(|f| skin_campaign(f, seeds))
+                .collect::<Result<_>>()?,
+        ),
         Task::DigestPairs(f) => digests(&f, Family::name, seeds, digest_pair)?,
         Task::DigestChains(f) => digests(&f, Family::name, seeds, digest_chain)?,
         Task::DigestParts(f) => digests(&f, Family::name, seeds, digest_parts)?,
         Task::DigestSizes(f) => digests(&f, Family::name, seeds, digest_sizes)?,
         Task::DigestArrays(f) => digests(&f, Array::name, seeds, digest_array)?,
         Task::DigestDrawings(f) => digests(&f, Flat::name, seeds, digest_flat)?,
+        Task::DigestSkins(f) => digests(&f, Host::name, seeds, digest_skin)?,
     })
 }

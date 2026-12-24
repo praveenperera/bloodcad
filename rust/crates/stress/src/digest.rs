@@ -2,6 +2,7 @@
 
 mod parts;
 mod sizes;
+mod skins;
 
 use std::fmt::Write as _;
 
@@ -15,6 +16,7 @@ use crate::drawings::{Flat, Sizes, Work};
 
 pub use parts::digest_parts;
 pub use sizes::digest_sizes;
+pub use skins::digest_skin;
 
 /// A number that changes with any bit of what is added to it
 struct Hash(u64);

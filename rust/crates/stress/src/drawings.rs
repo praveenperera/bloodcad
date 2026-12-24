@@ -53,7 +53,7 @@ impl Flat {
         }
     }
 
-    fn shape(self, d: &mut Dice) -> Made {
+    pub(crate) fn shape(self, d: &mut Dice) -> Made {
         match self {
             Self::Grid | Self::Turned => {
                 Drawing::join_all(&[bar(d, 1.0, 0.5)?, bar(d, 1.0, 0.5)?, bar(d, 1.0, 0.5)?])
@@ -253,8 +253,11 @@ pub fn flat_judge(family: Flat, seed: u64) -> FlatVerdict {
         let on = curves[d.row(curves.len())].at(d.between(0.0, 1.0));
         let way = toward(d.between(0.0, 360.0));
         let at = on + way * d.tiny(-3.0, 0.5);
-        let to_a = gap(a, at);
-        if to_a < FLAT_MARGIN || gap(b, at) < FLAT_MARGIN || (to_a - width).abs() < FLAT_MARGIN {
+        let to_a = gap(a.loops(), at);
+        if to_a < FLAT_MARGIN
+            || gap(b.loops(), at) < FLAT_MARGIN
+            || (to_a - width).abs() < FLAT_MARGIN
+        {
             continue;
         }
         let (Ok(in_a), Ok(in_b)) = (is_inside(a, at), is_inside(b, at)) else {
@@ -305,7 +308,7 @@ impl FlatVerdict {
             (_, ShapeErrorKind::Touching) => true,
             // edges that nearly lie on each other may be refused
             (Work::Join | Work::Cut | Work::Common, ShapeErrorKind::Unclear) => match e.place {
-                Some(Place::Sketch(at)) => pair.iter().all(|d| gap(d, at) < 1e-4),
+                Some(Place::Sketch(at)) => pair.iter().all(|d| gap(d.loops(), at) < 1e-4),
                 Some(Place::Space(_)) | None => false,
             },
             _ => false,
@@ -376,8 +379,9 @@ fn is_inside(d: &Drawing, p: V2) -> Result<bool, ShapeError> {
     Ok(sum > PI)
 }
 
-fn gap(d: &Drawing, p: V2) -> f64 {
-    d.loops()
+pub(crate) fn gap<'a>(loops: impl IntoIterator<Item = &'a Loop>, p: V2) -> f64 {
+    loops
+        .into_iter()
         .map(|l| l.nearest(p).distance)
         .fold(f64::INFINITY, f64::min)
 }
