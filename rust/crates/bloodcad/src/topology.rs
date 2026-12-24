@@ -12,6 +12,7 @@ use crate::bounds::Bounds3;
 use crate::drawing::Drawing;
 use crate::face::{Corner, Edge, Edges, Face, Faces, Surface};
 use crate::fault::{Fault, FaultCode, FaultPlace, Result};
+use crate::feature::{Feature, FeatureFinder, ShaftFlat};
 use crate::finder::{CornerFinder, EdgeFinder, FaceFinder, Order};
 use crate::place::{Direction, Plane};
 use crate::point::Point3;
@@ -73,6 +74,14 @@ impl Shown for kernel::Edge {
 
 impl Shown for kernel::Vertex {
     const WORDS: [&'static str; 2] = ["corner", "corners"];
+
+    fn place(&self) -> Point3 {
+        self.at().into()
+    }
+}
+
+impl Shown for kernel::Feature {
+    const WORDS: [&'static str; 2] = ["feature", "features"];
 
     fn place(&self) -> Point3 {
         self.at().into()
@@ -149,7 +158,7 @@ fn coded(kind: InspectErrorKind) -> (FaultCode, Option<&'static str>) {
         InspectErrorKind::Empty => (FaultCode::EmptyList, None),
         InspectErrorKind::UnknownCurve => (FaultCode::Undecided, None),
         InspectErrorKind::NoSuchName => (
-            FaultCode::UnknownName,
+            FaultCode::UnknownFaceName,
             Some("`face_names` lists the names that the solid has"),
         ),
         InspectErrorKind::Unrecorded => (FaultCode::NotExact, None),
@@ -278,6 +287,61 @@ impl Topology<'_> {
         }
     }
 
+    /// The holes, bosses, slots, pockets, rounded edges and the like, in the order of kind, size and
+    /// place. Each tells itself in a line
+    ///
+    /// A flat face alone is no feature
+    pub fn features(&self) -> Vec<Feature> {
+        self.0.features().iter().map(Feature::of_kernel).collect()
+    }
+
+    /// The features that fit, maybe none
+    pub fn find_features(&self, finder: &FeatureFinder) -> Result<Vec<Feature>> {
+        let all = self.0.features();
+        let found = all.find(&finder.0).asked("find features")?;
+        Ok(found
+            .as_slice()
+            .iter()
+            .map(|f| Feature::of_kernel(f))
+            .collect())
+    }
+
+    /// The only feature that fits. The fault names the nearest one when none does
+    pub fn find_feature(&self, finder: &FeatureFinder) -> Result<Feature> {
+        let step = "find feature";
+        let all = self.0.features();
+        let found = all.find(&finder.0).asked(step)?;
+        let near = || all.near_miss(&finder.0).asked(step);
+        only(step, &finder.to_string(), found.as_slice(), near).map(Feature::of_kernel)
+    }
+
+    /// The feature that fits and whose place is nearest to a point, such as one that was read off a
+    /// picture. Fails with `several` when two are equally near
+    pub fn nearest_feature(
+        &self,
+        finder: &FeatureFinder,
+        to: impl Into<Point3>,
+    ) -> Result<Feature> {
+        let step = "nearest feature";
+        let all = self.0.features();
+        match all.nearest(&finder.0, to.into().into()) {
+            Ok(f) => Ok(Feature::of_kernel(f)),
+            Err(e) if e.kind == InspectErrorKind::NotFound => {
+                let near = all.near_miss(&finder.0).asked(step)?;
+                Err(nothing_fits(step, finder.to_string(), near))
+            }
+            Err(e) => Err(Fault::of_inspect(step, e)),
+        }
+    }
+
+    /// The flat faces along the whole shaft that a boss is a step of, from its first end on. Others
+    /// have none
+    pub fn flats_on(&self, f: &Feature) -> Result<Vec<ShaftFlat>> {
+        let found = self.0.flats_on(f.kernel());
+        let found = found.map_err(|e| self.lost_feature("flats on a shaft", f, e))?;
+        Ok(found.into_iter().map(ShaftFlat::from).collect())
+    }
+
     /// The edges around a face. A whole ball has none
     pub fn edges_of(&self, f: &Face) -> Result<Vec<Edge>> {
         let found = self
@@ -359,6 +423,26 @@ impl Topology<'_> {
         }
     }
 
+    /// The fault of a feature of another solid, with the one of its kind that is nearest here
+    fn lost_feature(&self, step: &str, lost: &Feature, e: InspectError) -> Fault {
+        let fault = Fault::of_inspect(step, e);
+        if e.kind != InspectErrorKind::Foreign {
+            return fault;
+        }
+        let lost = lost.kernel();
+        let all = self.0.features();
+        let of_kind = all
+            .iter()
+            .filter(|f| f.kind().shape() == lost.kind().shape());
+        let gap = |f: &kernel::Feature| (f.at() - lost.at()).len();
+        match of_kind.min_by(|a, b| gap(a).total_cmp(&gap(b))) {
+            Some(near) => fault
+                .at(FaultPlace::Space(near.place()))
+                .hint(format!("most like it here is the {near}")),
+            None => fault,
+        }
+    }
+
     fn lost_edge(&self, step: &str, lost: &Edge, e: InspectError) -> Fault {
         let fault = Fault::of_inspect(step, e);
         match self.0.edge_like(lost.kernel()) {
@@ -421,11 +505,11 @@ impl Fault {
             Kind::NoNewFace => (FaultCode::NotFound, None),
             Kind::BadSide => (FaultCode::OutOfRange, None),
             Kind::Unknown { .. } => (
-                FaultCode::UnknownName,
+                FaultCode::UnknownFaceName,
                 Some("give a solid its name with `named` before it is joined or cut"),
             ),
             Kind::NoParts => (
-                FaultCode::UnknownName,
+                FaultCode::UnknownFaceName,
                 Some("give the shape its name before any other step, or ask for the whole feature"),
             ),
             Kind::OtherSides { .. } => (
@@ -510,6 +594,32 @@ impl Solid {
         }
         let picked = t.0.pick_edges(found.as_slice().iter().copied());
         picked.asked(step).map(|e| Edges(Arc::new(e)))
+    }
+
+    /// Its holes, bosses, slots, pockets, rounded edges and the like
+    pub fn features(&self) -> Result<Vec<Feature>> {
+        Ok(self.topology()?.features())
+    }
+
+    /// The only feature that fits a description
+    ///
+    /// The fault names the nearest feature when none fits, and shows some when more than one does
+    pub fn find_feature(&self, finder: &FeatureFinder) -> Result<Feature> {
+        self.topology()?.find_feature(finder)
+    }
+
+    /// The features that fit a description, at least one
+    pub fn find_features(&self, finder: &FeatureFinder) -> Result<Vec<Feature>> {
+        let step = "find features";
+        let t = self.topology()?;
+        let all = t.0.features();
+        let found = all.find(&finder.0).asked(step)?;
+        if found.count() == 0 {
+            let near = all.near_miss(&finder.0).asked(step)?;
+            return Err(nothing_fits(step, finder.to_string(), near));
+        }
+        let found = found.as_slice().iter();
+        Ok(found.map(|f| Feature::of_kernel(f)).collect())
     }
 
     /// Names every face of it

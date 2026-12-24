@@ -92,7 +92,7 @@ fn a_wrong_size_is_refused_with_what_to_write() {
         ("widht=60mm", "error[unknown_size]", "write width=60mm"),
         ("width=60", "error[missing_unit]", "write width=60mm"),
         ("width=60deg", "error[unit_mismatch]", "write width=20mm"),
-        ("width=wide", "error[bad_size]", "Write width=20mm"),
+        ("width=wide", "error[unreadable_size]", "Write width=20mm"),
         (
             "width=301mm",
             "error[size_out_of_range]",
@@ -117,20 +117,69 @@ fn a_wrong_size_is_refused_with_what_to_write() {
 }
 
 #[test]
-fn a_requirement_that_does_not_hold_refuses_the_design_and_names_the_exception() {
+fn only_an_answer_that_nothing_can_give_is_offered_as_an_exception() {
     let folder = Folder::new("bed", &[("block.bcad", BLOCK)]);
     let (exit, text) = folder.told(&["check", "block.bcad", "width=300mm"]);
     assert_eq!(exit, 1);
-    assert_has(&text, &["fails bed:block", "--except bed:block"]);
-    let (_, text) = folder.told(&[
-        "check",
-        "block.bcad",
-        "width=300mm",
-        "--except",
-        "bed:block",
-    ]);
-    assert_has(&text, &["fails bed:block, excepted"]);
+    assert_has(
+        &text,
+        &[
+            "fails bed:block",
+            "hint: change the model so that bed:block holds",
+            "--except printing:block",
+        ],
+    );
     assert!(!text.contains("--except bed:block"), "{text}");
+    let except = ["--except", "bed:block"];
+    let wide = [&["check", "block.bcad", "width=300mm"][..], &except].concat();
+    let (_, text) = folder.told(&wide);
+    assert_has(&text, &["fails bed:block, excepted"]);
+}
+
+#[test]
+fn an_exception_that_names_no_requirement_is_an_error() {
+    let folder = Folder::new("except", &[("block.bcad", BLOCK)]);
+    let with = |id: &str, more: &[&str]| {
+        folder.told(&[&["check", "block.bcad", "--except", id][..], more].concat())
+    };
+    assert_eq!(with("printing:block", &[]).0, 0);
+
+    let (exit, text) = with("printing:blok", &[]);
+    assert_eq!(exit, 1);
+    assert_has(
+        &text,
+        &[
+            "error[unknown_exception]: no requirement of this design is named printing:blok",
+            "hint: write --except printing:block",
+            "refused: 1 exception names no requirement",
+        ],
+    );
+    // one run tells about the wrong name and about the part
+    let (_, text) = with("printing:blok", &["width=300mm"]);
+    assert_has(&text, &["so that bed:block holds", "unknown_exception"]);
+    let (exit, text) = with("nonsense", &[]);
+    assert_eq!(exit, 1);
+    assert_has(&text, &["The requirements are ", "bed:block, "]);
+
+    // also where all that the design needs is excepted
+    let (exit, text) = with("printing:block", &["--except", "bed:blok", "--json"]);
+    assert_eq!((exit, field(&text, "ok")), (1, "false"));
+    assert_has(
+        &text,
+        &["\"unknown_exception\"", "write --except bed:block"],
+    );
+    let (exit, _) = folder.told(&[
+        "export",
+        "block.bcad",
+        "--except",
+        "printing:block",
+        "--except",
+        "bed:blok",
+        "--out",
+        "made",
+    ]);
+    assert_eq!(exit, 1);
+    assert!(!folder.0.join("made").exists());
 }
 
 #[test]
@@ -213,6 +262,18 @@ fn a_refused_export_says_that_the_files_there_are_old() {
     let (exit, text) = folder.told(&arguments);
     assert_eq!(exit, 1);
     assert_has(&text, &["nothing was written. The files in made are older"]);
+
+    // a design that is right, and a place that takes no files, is no refusal of the model
+    let (exit, text) = folder.told(&[
+        "export",
+        "block.bcad",
+        "--except",
+        "printing:block",
+        "--out",
+        "block.bcad/made",
+    ]);
+    assert_eq!(exit, 2, "{text}");
+    assert_has(&text, &["failed: the files are not written"]);
 }
 
 #[test]
@@ -239,6 +300,49 @@ fn the_formatter_changes_files_in_place_and_leaves_broken_ones() {
     assert_eq!(exit, 1);
     assert_has(&text, &["broken.bcad:1:"]);
     assert_eq!(read("broken.bcad"), "fn {");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_formatter_replaces_a_file_whole_or_not_at_all() {
+    use std::os::unix::fs::{PermissionsExt as _, symlink};
+
+    let ugly = BLOCK.replace("(width, depth: 5mm", "( width,depth:5mm");
+    let folder = Folder::new("whole", &[("real.bcad", &ugly)]);
+    let real = folder.0.join("real.bcad");
+    let mode = |path: &PathBuf, mode: u32| {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("permissions");
+    };
+    let names = || fs::read_dir(&folder.0).expect("a folder").count();
+
+    // no file may be made beside it, as on a full disk
+    mode(&folder.0, 0o555);
+    let (exit, text) = folder.told(&["fmt", "real.bcad"]);
+    mode(&folder.0, 0o755);
+    assert_eq!(exit, 2);
+    assert_has(&text, &["error[unwritable_file]: real.bcad: "]);
+    assert_eq!(fs::read_to_string(&real).expect("a file"), ugly);
+
+    mode(&real, 0o444);
+    assert_eq!(folder.told(&["fmt", "real.bcad"]).0, 2);
+    assert_eq!(fs::read_to_string(&real).expect("a file"), ugly);
+
+    mode(&real, 0o640);
+    symlink("real.bcad", folder.0.join("link.bcad")).expect("a link");
+    assert_eq!(
+        folder.told(&["fmt", "link.bcad"]),
+        (0, "formatted: link.bcad\n".into())
+    );
+    assert_eq!(fs::read_to_string(&real).expect("a file"), BLOCK);
+    let kept = fs::metadata(&real).expect("a file").permissions().mode();
+    assert_eq!(kept & 0o777, 0o640);
+    let link = fs::symlink_metadata(folder.0.join("link.bcad")).expect("a link");
+    assert!(link.is_symlink());
+    assert_eq!(names(), 2, "nothing is left beside them");
+    assert_has(
+        &folder.told(&["fmt", "none.bcad"]).1,
+        &["error[missing_file]: none.bcad: "],
+    );
 }
 
 #[test]

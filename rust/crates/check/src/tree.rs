@@ -128,7 +128,7 @@ impl Tree {
         &self,
         p: Point,
         best: &mut f64,
-        mut each: impl FnMut(&Triangle, &mut f64),
+        mut each: impl FnMut(u32, &Triangle, &mut f64),
     ) {
         let mut stack = Stack::new();
         stack.push(0);
@@ -140,7 +140,7 @@ impl Tree {
             match self.inside(at) {
                 Inside::Leaf => {
                     for &i in &self.order[c.range()] {
-                        each(&self.triangles[i as usize], best);
+                        each(i, &self.triangles[i as usize], best);
                     }
                 }
                 Inside::Halves(l, r) => {
@@ -160,8 +160,26 @@ impl Tree {
     /// The squared distance to the closest triangle, or `limit` when none is closer
     pub(crate) fn distance2(&self, p: Point, limit: f64) -> f64 {
         let mut best = limit;
-        self.nearest_first(p, &mut best, |t, best| *best = best.min(t.distance2(p)));
+        self.nearest_first(p, &mut best, |_, t, best| {
+            *best = best.min(t.distance2(p));
+        });
         best
+    }
+
+    /// The distance to the closest triangle, and its number. The search begins with the distance to the triangle `first`
+    pub(crate) fn nearest(&self, p: Point, first: u32) -> (f64, u32) {
+        let mut near = first;
+        let mut best = self.triangles[first as usize].distance2(p);
+        if best.is_nan() {
+            best = f64::INFINITY;
+        }
+        self.nearest_first(p, &mut best, |i, t, best| {
+            let far = t.distance2(p);
+            if far < *best {
+                (*best, near) = (far, i);
+            }
+        });
+        (best.sqrt(), near)
     }
 
     /// Whether a triangle of another piece than `own` is closer than `reach` to a place
@@ -214,7 +232,7 @@ impl Tree {
         self.search(
             |c| a.bounds.meets(*c),
             |_, b| {
-                if a.crossing_with(b, a.grain(b).max(least)).is_some() {
+                if a.crossing_with(b, a.grain(b).max(least), 0.0).is_some() {
                     out.push(*b);
                 }
             },
@@ -246,23 +264,31 @@ impl Tree {
 
     /// The same without the solid angles, which say nothing about a place on the surface itself. That one gets no answer
     pub(crate) fn turns_beside(&self, p: Point) -> Option<i64> {
-        WAYS.iter().find_map(|&way| self.turns_along(p, way))
+        self.turns_counted(p, &mut 0)
+    }
+
+    /// The same, and adds how many triangles it looked at, for callers whose files may be made to take long
+    pub(crate) fn turns_counted(&self, p: Point, looks: &mut u64) -> Option<i64> {
+        WAYS.iter().find_map(|&way| self.turns_along(p, way, looks))
     }
 
     /// The same along one line, or nothing when it passes too close to an edge
-    fn turns_along(&self, p: Point, way: Point) -> Option<i64> {
+    fn turns_along(&self, p: Point, way: Point, looks: &mut u64) -> Option<i64> {
         let mut count = 0;
         let is_unclear = self.search_until(
             |b| line_meets(p, way, *b),
-            |_, f| match Passage::of(f, p, way) {
-                Passage::Missed => ControlFlow::Continue(()),
-                Passage::Unclear => ControlFlow::Break(()),
-                Passage::Through { far, .. } if far.abs() < 1e-9 => ControlFlow::Break(()),
-                Passage::Through { far, turn, .. } => {
-                    if far > 0.0 {
-                        count -= turn;
+            |_, f| {
+                *looks += 1;
+                match Passage::of(f, p, way) {
+                    Passage::Missed => ControlFlow::Continue(()),
+                    Passage::Unclear => ControlFlow::Break(()),
+                    Passage::Through { far, .. } if far.abs() < 1e-9 => ControlFlow::Break(()),
+                    Passage::Through { far, turn, .. } => {
+                        if far > 0.0 {
+                            count -= turn;
+                        }
+                        ControlFlow::Continue(())
                     }
-                    ControlFlow::Continue(())
                 }
             },
         );

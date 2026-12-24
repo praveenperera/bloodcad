@@ -2,28 +2,11 @@
 
 use crate::plane::{Axis, Direction};
 use crate::surface::Surface;
-use crate::vector::{V3, v2};
 
 impl Surface {
     /// Whether the surface is known and bends
     pub(super) fn is_round(self) -> bool {
         !matches!(self, Self::Flat { .. } | Self::Free | Self::Unknown { .. })
-    }
-
-    /// How far a point lies outside of the surface, negative in the material. `None` where nobody
-    /// recorded it
-    pub(super) fn height_over(self, p: V3) -> Option<f64> {
-        let over = match self {
-            Self::Turned { axis, curve, off } => {
-                let at = axis.view(p);
-                let place = v2(at.out, at.along);
-                let near = curve.nearest(place);
-                let heading = curve.heading(near.t);
-                (place - near.at).dot(v2(heading.y, -heading.x)) - off
-            }
-            _ => self.round_gap(p)?.off,
-        };
-        Some(if self.is_hollow() { -over } else { over })
     }
 
     /// The axis that both surfaces run around, if the edge between them is a circle

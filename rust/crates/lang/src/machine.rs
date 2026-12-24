@@ -29,16 +29,6 @@ pub enum Cause {
     Own(Text),
 }
 
-impl Cause {
-    /// The stable text form of its kind
-    pub fn code(&self) -> &'static str {
-        match self {
-            Self::Step(fault) => fault.code.as_str(),
-            Self::Own(_) => ErrorCode::Refused.text(),
-        }
-    }
-}
-
 /// What is wrong, for a person to read
 impl fmt::Display for Cause {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

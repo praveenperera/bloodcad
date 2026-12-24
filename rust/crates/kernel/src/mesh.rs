@@ -1,5 +1,7 @@
 //! Triangles as a file or a calculation gives them
 
+pub(crate) mod alike;
+
 use std::collections::HashMap;
 
 use crate::bounds::Bounds;

@@ -12,4 +12,8 @@ pub mod dice;
 pub mod digest;
 pub mod drawings;
 pub mod edges;
+pub mod grown;
 pub mod judge;
+pub mod known;
+pub mod machined;
+pub mod truth;

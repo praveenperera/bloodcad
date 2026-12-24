@@ -2,10 +2,11 @@
 
 use std::fmt;
 
-use bloodcad_units::{Length, Quantity};
+use bloodcad_units::{Length, Quantity, Volume};
 
 use crate::design::Design;
 use crate::fault::{Fault, FaultCode, Result};
+use crate::inexact::{SizeRange, volume_error};
 use crate::part::{Part, bounds_of};
 use crate::place::Move;
 use crate::point::Point3;
@@ -156,18 +157,29 @@ impl Design {
 
     /// Whether the part has room on the bed, as it is or after a quarter turn
     fn on_the_bed(&self, part: &Part) -> Result<Answer> {
-        let size = bounds_of(&part.bodies(), part.options().print)?.size();
+        // a face from a grid may lie a little farther out
+        let (bodies, turn) = (part.bodies(), part.options().print);
+        let size = bounds_of(&bodies, turn)?.size();
+        let range = SizeRange::of(&bodies, turn)?;
         let bed = self.printer.bed();
         let fits = |x: Length, y: Length| x <= bed.width && y <= bed.depth;
-        let has_room = size.z <= bed.height && (fits(size.x, size.y) || fits(size.y, size.x));
+        let has_room =
+            |size: Point3| size.z <= bed.height && (fits(size.x, size.y) || fits(size.y, size.x));
         let is_split = !part.seams().is_empty();
-        let (verdict, text) = match (has_room, is_split) {
-            (_, true) => (
+        let (verdict, text) = match (has_room(range.most), has_room(range.least), is_split) {
+            (_, _, true) => (
                 Verdict::NotSupported,
                 "the pieces of a split part do not exist in the Rust engine yet".into(),
             ),
-            (true, false) => (Verdict::Holds, format!("it takes {size} of the bed")),
-            (false, false) => (
+            (true, _, false) => (Verdict::Holds, format!("it takes {size} of the bed")),
+            (false, true, false) => (
+                Verdict::NotClear,
+                format!(
+                    "it takes {size}, or up to {} with the error of its grid, and the bed has ({}, {}, {})",
+                    range.most, bed.width, bed.depth, bed.height
+                ),
+            ),
+            (false, false, false) => (
                 Verdict::Fails,
                 format!(
                     "it takes {size}, and the bed has ({}, {}, {})",
@@ -218,19 +230,18 @@ const FACET_SHARE: f64 = 0.005;
 
 fn meets(part: &Part, r: &Requirement) -> Answer {
     let bodies = part.bodies();
-    let volume = bodies
-        .iter()
-        .map(|b| b.solid().volume())
-        .sum::<bloodcad_units::Volume>();
+    let volume = bodies.iter().map(|b| b.solid().volume()).sum::<Volume>();
+    let error = volume_error(&bodies);
     let facets = "facets make a round shape up to 0.5 % smaller than its formula";
     // the measure of the facets is exact, but that of the round shape behind them may lie a little
     // above
-    let judge = |found: f64, limit: f64, is_most: bool| {
-        let high = found * (1.0 + FACET_SHARE);
+    let judge = |found: f64, error: f64, limit: f64, is_most: bool| {
+        let low = found - error;
+        let high = found * (1.0 + FACET_SHARE) + error;
         let (is_sure, is_out) = if is_most {
-            (high <= limit, found > limit)
+            (high <= limit, low > limit)
         } else {
-            (found >= limit, high < limit)
+            (low >= limit, high < limit)
         };
         if is_sure {
             Verdict::Holds
@@ -240,9 +251,9 @@ fn meets(part: &Part, r: &Requirement) -> Answer {
             Verdict::NotClear
         }
     };
-    let (subject, verdict, measured, limits, assumptions) = match r.rule {
+    let (subject, verdict, measured, limits, mut assumptions) = match r.rule {
         Rule::VolumeAtMost(limit) => {
-            let verdict = judge(volume.in_mm3(), limit.in_mm3(), true);
+            let verdict = judge(volume.in_mm3(), error.in_mm3(), limit.in_mm3(), true);
             (
                 Subject::Volume,
                 verdict,
@@ -252,7 +263,7 @@ fn meets(part: &Part, r: &Requirement) -> Answer {
             )
         }
         Rule::VolumeAtLeast(limit) => {
-            let verdict = judge(volume.in_mm3(), limit.in_mm3(), false);
+            let verdict = judge(volume.in_mm3(), error.in_mm3(), limit.in_mm3(), false);
             (
                 Subject::Volume,
                 verdict,
@@ -263,7 +274,8 @@ fn meets(part: &Part, r: &Requirement) -> Answer {
         }
         Rule::MassAtMost { limit, density } => {
             let mass = volume * density;
-            let verdict = judge(mass.in_grams(), limit.in_grams(), true);
+            let error = error * density;
+            let verdict = judge(mass.in_grams(), error.in_grams(), limit.in_grams(), true);
             let assumptions = vec![
                 facets.into(),
                 format!("it prints without hollows, at {density}"),
@@ -277,10 +289,18 @@ fn meets(part: &Part, r: &Requirement) -> Answer {
             )
         }
         Rule::FitsIn(room) => {
-            let made = bounds_of(&bodies, Move::NONE).map(|b| fits_in(part, b.size(), room));
+            let made = bounds_of(&bodies, Move::NONE).and_then(|b| {
+                let range = SizeRange::of(&bodies, Move::NONE)?;
+                Ok(fits_in(part, b.size(), range, room))
+            });
             return made.unwrap_or_else(|fault| unknown(Subject::Size, part, fault.to_string()));
         }
     };
+    if error > Volume::ZERO {
+        assumptions.push(format!(
+            "a grid rounded some faces, so the volume is off by up to {error}"
+        ));
+    }
     let text = format!("it has {measured}");
     Answer {
         parts: vec![part.name().clone()],
@@ -292,28 +312,43 @@ fn meets(part: &Part, r: &Requirement) -> Answer {
 }
 
 /// Compares the axis that is the farthest over its limit, or the closest to it
-fn fits_in(part: &Part, size: Point3, room: Point3) -> Answer {
-    let axes = [
-        ("x", size.x, room.x),
-        ("y", size.y, room.y),
-        ("z", size.z, room.z),
-    ];
-    let over = |(_, size, room): &(&str, Length, Length)| size.in_mm() - room.in_mm();
-    let worst = axes
-        .iter()
-        .max_by(|a, b| over(a).total_cmp(&over(b)))
-        .expect("there are three axes");
-    // a size from a sum of others is off by its rounding
-    let verdict = if over(worst) <= 1e-9 {
-        Verdict::Holds
-    } else {
-        Verdict::Fails
+fn fits_in(part: &Part, size: Point3, range: SizeRange, room: Point3) -> Answer {
+    let axes = ["x", "y", "z"];
+    let sides = |of: Point3| [of.x, of.y, of.z];
+    let (size, room) = (sides(size), sides(room));
+    // how far each axis is over its limit
+    let over = |of: Point3| {
+        let of = sides(of);
+        [0, 1, 2].map(|axis| (of[axis] - room[axis]).in_mm())
     };
-    let text = format!("along {} it takes {}", worst.0, worst.1);
+    let worst = |over: [f64; 3]| {
+        let axis = (0..3).max_by(|&a, &b| over[a].total_cmp(&over[b]));
+        axis.expect("there are three axes")
+    };
+    let (sure, possible) = (over(range.least), over(range.most));
+    let (is_out, may_be_out) = (worst(sure), worst(possible));
+    // a size from a sum of others is off by its rounding
+    let slack = 1e-9;
+    let (verdict, axis) = if sure[is_out] > slack {
+        (Verdict::Fails, is_out)
+    } else if possible[may_be_out] > slack {
+        (Verdict::NotClear, may_be_out)
+    } else {
+        (Verdict::Holds, may_be_out)
+    };
+    let mut assumptions = Vec::new();
+    let error = sides(range.most)[axis] - size[axis];
+    if error > Length::ZERO {
+        assumptions.push(format!(
+            "a grid rounded some faces, so this size may be up to {error} larger"
+        ));
+    }
+    let text = format!("along {} it takes {}", axes[axis], size[axis]);
     Answer {
         parts: vec![part.name().clone()],
-        measured: Some(worst.1.into()),
-        limits: Some(Limits::AtMost(worst.2.into())),
+        measured: Some(size[axis].into()),
+        limits: Some(Limits::AtMost(room[axis].into())),
+        assumptions,
         ..answer(Subject::Size, verdict, text)
     }
 }

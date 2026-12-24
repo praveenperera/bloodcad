@@ -2,10 +2,10 @@
 
 use std::ops::{Add, Mul, Neg, Sub};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// A place, or a way from one place to another, in mm
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Point {
     /// Along the first axis
     pub x: f64,
@@ -148,7 +148,7 @@ impl Neg for Point {
 }
 
 /// A box between its lowest and its highest corner
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Bounds {
     /// The lowest corner
     pub low: Point,
@@ -248,6 +248,15 @@ impl Bounds {
             );
         }
         out
+    }
+
+    /// The most that rounding to 32 bits can have moved a place of the box
+    ///
+    /// Each coordinate moves by half a step at most, and the steps have one size from each power of two to the next
+    pub(crate) fn rounding(self) -> f64 {
+        let reach = self.low.reach().max(self.high.reach());
+        let power = f64::from_bits(reach.to_bits() & f64::INFINITY.to_bits());
+        3.0_f64.sqrt() * power / (2.0 * crate::mesh::STEPS)
     }
 
     /// How far rounding to 32 bits can move two places of the box against each other, or `DEEP` if that is more

@@ -34,8 +34,17 @@ pub(super) enum Want<'t> {
 
 impl Want<'_> {
     /// Whether the value is the one of the whole function
-    fn ends(self) -> bool {
+    pub(super) fn ends(self) -> bool {
         matches!(self, Self::End(_) | Self::EndOfResult(_))
+    }
+
+    /// The whole type that it asks for
+    pub(super) fn ty(self) -> Option<Type> {
+        match self {
+            Self::Any => None,
+            Self::Hint(ty) | Self::End(ty) => Some(ty.clone()),
+            Self::EndOfResult(inner) => Some(inner.clone().result()),
+        }
     }
 }
 
@@ -84,7 +93,31 @@ impl Checker<'_> {
         Ok(Typed { ty, code })
     }
 
-    fn end(&mut self, expr: &Expr, want: Want<'_>) -> Checked {
+    pub(super) fn end(&mut self, expr: &Expr, want: Want<'_>) -> Checked {
+        // each branch of the last line ends the function too, so one can be a value and the other an `Err`
+        if want.ends() {
+            match &expr.kind {
+                ExprKind::Block(block) => return self.block(block, want),
+                ExprKind::Match { value, arms } => {
+                    return self.match_value(value, arms, want, expr.span);
+                }
+                ExprKind::If {
+                    condition,
+                    then,
+                    otherwise: Some(otherwise),
+                } => {
+                    let condition =
+                        self.value_of(condition, &Type::Truth, "the condition of an `if`");
+                    let (then, otherwise) = (self.block(then, want), self.block(otherwise, want));
+                    let (then, otherwise) = (then?, otherwise?);
+                    return Ok(Typed {
+                        ty: then.ty,
+                        code: choose(condition, then.code, otherwise.code),
+                    });
+                }
+                _ => {}
+            }
+        }
         match want {
             Want::Any => self.expr(expr, None),
             Want::Hint(ty) => self.hinted(expr, ty),
@@ -505,7 +538,9 @@ impl Checker<'_> {
                     code: choose(condition, then.code, otherwise.code),
                 }
             }
-            ExprKind::Match { value, arms } => return self.match_value(value, arms, want, span),
+            ExprKind::Match { value, arms } => {
+                return self.match_value(value, arms, want.map_or(Want::Any, Want::Hint), span);
+            }
             ExprKind::For(step) => return self.for_each(step, want, span),
             ExprKind::Block(block) => return self.block(block, want.map_or(Want::Any, Want::Hint)),
             ExprKind::List(parts) => return self.list(parts, want, span),
@@ -580,20 +615,8 @@ impl Checker<'_> {
                 code: Some(code.clone()),
             });
         }
-        if let Some(what) = self.constant
-            && (self.globals.contains_key(&name.text) || &*name.text == "printer")
-        {
-            let problem = Diagnostic::new(
-                ErrorCode::BadInput,
-                name.span,
-                format!(
-                    "{what} is a plain value, and cannot depend on `{}`",
-                    name.text
-                ),
-            );
-            return Err(self.tell(
-                problem.hint("write the value itself. Sizes that follow from others are a `let`"),
-            ));
+        if self.globals.contains_key(&name.text) || &*name.text == "printer" {
+            self.reads(&name.text, name.span)?;
         }
         if self.globals.contains_key(&name.text) {
             let ready = self.global_item(&name.text, name.span, true)?;
@@ -818,21 +841,30 @@ impl Checker<'_> {
     }
 
     fn tuple(&mut self, parts: &[Expr], want: Option<&Type>, span: Span) -> Checked {
-        let wanted: Vec<Type> = match want {
-            Some(Type::Point2) if parts.len() == 2 => vec![Type::LENGTH; 2],
-            Some(Type::Point3) if parts.len() == 3 => vec![Type::LENGTH; 3],
-            Some(Type::Tuple(types)) if parts.len() == types.len() => types.to_vec(),
-            // a call may take a point where it wants something wider, such as a move
-            _ => Vec::new(),
+        // what the place takes once the value is there: a point for a place that may be empty, or for a move
+        let plain = match want {
+            Some(Type::Option(inner)) => Some(&**inner),
+            other => other,
         };
-        let point_wanted = matches!(want, Some(Type::Point2 | Type::Point3)) && !wanted.is_empty();
-        if point_wanted {
+        let stands_for = |own: &Self, point: &Type| {
+            plain.is_some_and(|ty| ty == point || own.registry.widen(point, ty).is_some())
+        };
+        let is_point_wanted = match parts.len() {
+            2 => stands_for(self, &Type::Point2),
+            3 => stands_for(self, &Type::Point3),
+            _ => false,
+        };
+        if is_point_wanted {
             let codes: Vec<Option<AnyCode>> = parts
                 .iter()
                 .map(|part| self.value_of(part, &Type::LENGTH, "a part of a point"))
                 .collect();
             return Ok(point(codes));
         }
+        let wanted: Vec<Type> = match plain {
+            Some(Type::Tuple(types)) if parts.len() == types.len() => types.to_vec(),
+            _ => Vec::new(),
+        };
         let values: Vec<Checked> = parts
             .iter()
             .enumerate()
@@ -941,7 +973,15 @@ impl Checker<'_> {
             let code = match branch.last() {
                 Some(last) => self.fitted(value, last, &joined, place),
                 None if value.ty == joined => value.code.clone(),
-                None => return Err(Told),
+                None => {
+                    let problem = Diagnostic::new(
+                        ErrorCode::MissingValue,
+                        branch.span(),
+                        format!("{place} needs a value, and this one ends without"),
+                    )
+                    .mismatch(joined.to_string(), value.ty.to_string());
+                    return Err(self.tell(problem.hint("write the value in its last line")));
+                }
             };
             fitted.push(Typed {
                 ty: joined.clone(),
@@ -988,7 +1028,7 @@ impl Checker<'_> {
             let round = own.keep_hidden(first, &mut around);
             let source = own.source(&step.source, &mut around, round);
             let (element, count) = match source {
-                Ok((element, count)) => (Ok(element), count),
+                Ok((element, count)) => (Ok(element), Some(count)),
                 Err(Told) => (Err(Told), None),
             };
             let state = step.state.as_ref().map(|(name, start)| own.state(name, start, want, &mut around));
@@ -1041,27 +1081,27 @@ impl Checker<'_> {
         source: &Series,
         around: &mut Steps,
         round: usize,
-    ) -> Result<(Typed, Option<Code<i64>>), Told> {
+    ) -> Result<(Typed, Code<i64>), Told> {
         match source {
             Series::Range { from, to, with_end } => {
-                let from = self.value_of(from, &Type::Whole, "the start of a range");
-                let to = self
-                    .value_of(to, &Type::Whole, "the end of a range")
-                    .and_then(i64::known);
-                let from = Typed {
-                    ty: Type::Whole,
-                    code: from,
+                // each end takes its place before the next one is checked, so that places are counted in the order of the run
+                let mut end = |expr: &Expr, what: &str| {
+                    let value = Typed {
+                        ty: Type::Whole,
+                        code: self.value_of(expr, &Type::Whole, what),
+                    };
+                    self.keep_hidden(value, around)
                 };
-                let place = self.keep_hidden(from, around);
+                let start = end(from, "the start of a range");
+                let end = end(to, "the end of a range");
                 let element = Code::new(move |machine: &mut Machine| {
                     let whole = i64::bank(&machine.frame);
-                    Ok(whole[place] + whole[round])
+                    Ok(whole[start] + whole[round])
                 });
                 let more = i64::from(*with_end);
-                let count = to.map(|to| {
-                    Code::new(move |machine: &mut Machine| {
-                        Ok(to.run(machine)? - i64::bank(&machine.frame)[place] + more)
-                    })
+                let count = Code::new(move |machine: &mut Machine| {
+                    let whole = i64::bank(&machine.frame);
+                    Ok(whole[end] - whole[start] + more)
                 });
                 Ok((Typed::new(Type::Whole, element), count))
             }
@@ -1091,7 +1131,7 @@ impl Checker<'_> {
                     Code::new(move |machine: &mut Machine| Ok(<Rc<[K]>>::bank(&machine.frame)[place].len() as i64)),
                 ));
                 let code = Some(from_element(&element, code));
-                Ok((Typed { ty: element, code }, Some(count)))
+                Ok((Typed { ty: element, code }, count))
             }
         }
     }
@@ -1273,9 +1313,27 @@ impl<'s> Branch<'s> {
         Some(expr)
     }
 
+    fn span(&self) -> Span {
+        match self {
+            Self::Value(expr) => expr.span,
+            Self::Block(block) => block.span,
+        }
+    }
+
     /// Whether the value needs others to know its type
     pub(super) fn is_vague(&self) -> bool {
         self.last().is_some_and(|last| match &last.kind {
+            ExprKind::Match { arms, .. } => {
+                arms.iter().all(|arm| Self::Value(&arm.value).is_vague())
+            }
+            ExprKind::If {
+                then,
+                otherwise: Some(otherwise),
+                ..
+            } => [then, otherwise]
+                .map(Self::Block)
+                .iter()
+                .all(Self::is_vague),
             ExprKind::Name(name) => &*name.text == "None",
             ExprKind::Call { name, .. } => &*name.text == "Err",
             ExprKind::List(parts) => parts.is_empty(),

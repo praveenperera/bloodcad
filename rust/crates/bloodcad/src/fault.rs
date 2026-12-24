@@ -127,7 +127,7 @@ codes! {
     /// A list of faces, edges or finders has nothing in it
     EmptyList = "empty_list",
     /// The solid has no face with this name
-    UnknownName = "unknown_name",
+    UnknownFaceName = "unknown_face_name",
     /// The outline of a named shape has another number of sides than the name says
     OtherSides = "other_sides",
     /// Nothing is left of the face with this name
@@ -138,8 +138,24 @@ codes! {
     NotBeside = "not_beside",
     /// Only triangles tell where a face is, and no exact surface
     NotExact = "not_exact",
+    /// A face bulges, so no flat drawing lies on it without a stretch
+    CannotUnroll = "cannot_unroll",
     /// Nothing can tell the answer to this question
     Undecided = "undecided",
+    /// A wall, bar or gap is too thin for the cells of a grid
+    TooThin = "too_thin",
+    /// The cells of a grid are too coarse for the size, below 0.01 mm, or there are none
+    BadCells = "bad_cells",
+    /// A grid needs more samples than it may have
+    TooManyCells = "too_many_cells",
+    /// A shape without end is used as a solid
+    Endless = "endless",
+    /// The surfaces of two solids do not meet, so there is no seam to fill
+    NoSeam = "no_seam",
+    /// A path to sweep along has too few or too many points, or one out of reach
+    BadPath = "bad_path",
+    /// A move stretches a shape that is given by distances
+    Stretched = "stretched",
     /// The budget of the run is used up
     OverBudget = "budget",
     /// This step does not exist in the Rust engine yet

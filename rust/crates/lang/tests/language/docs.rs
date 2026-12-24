@@ -1,0 +1,43 @@
+//! The models of the page about the language and of the repository have no problems, and are formatted
+
+use bloodcad_lang::source::Source;
+use bloodcad_lang::{check_only, format};
+
+fn assert_right(name: &str, text: &str) {
+    let source = Source::new(name, text);
+    let checked = check_only(&source);
+    let told: Vec<String> = checked
+        .problems
+        .iter()
+        .map(|own| own.render(&source))
+        .collect();
+    assert!(told.is_empty(), "{}", told.join("\n"));
+    assert!(!checked.inputs.is_empty(), "{name} has inputs");
+    assert_eq!(format(&source).as_deref(), Ok(text), "{name}");
+}
+
+#[test]
+fn the_page_shows_a_right_model() {
+    let page = include_str!("../../../../docs/language.md");
+    let models: Vec<&str> = page
+        .split("```bcad\n")
+        .skip(1)
+        .map(|rest| rest.split("```").next().expect("its end"))
+        .collect();
+    assert_eq!(models.len(), 1);
+    assert_right("language.md", models[0]);
+}
+
+#[test]
+fn the_models_are_right() {
+    for (name, text) in [
+        ("starter", include_str!("../../../../models/starter.bcad")),
+        (
+            "nameplate",
+            include_str!("../../../../models/nameplate.bcad"),
+        ),
+        ("channel", include_str!("../../../../models/channel.bcad")),
+    ] {
+        assert_right(name, text);
+    }
+}

@@ -154,14 +154,17 @@ impl Triangle {
         e.dot(e)
     }
 
-    /// Where an edge of one triangle goes through the inside of the other
-    pub(crate) fn crossing_with(&self, other: &Self, deep: f64) -> Option<Point> {
-        self.pierced_at(other, deep)
-            .or_else(|| other.pierced_at(self, deep))
+    /// Where an edge of one triangle goes through the inside of the other, by more than `deep`
+    ///
+    /// Rounding may have moved corners of both towards each other by `moved` together, and a crossing that this can explain
+    /// does not count. With zero the triangles are taken as they stand
+    pub(crate) fn crossing_with(&self, other: &Self, deep: f64, moved: f64) -> Option<Point> {
+        self.pierced_at(other, deep, moved)
+            .or_else(|| other.pierced_at(self, deep, moved))
     }
 
     /// Where an edge of `other` goes through the inside of this one
-    pub(crate) fn pierced_at(&self, other: &Self, deep: f64) -> Option<Point> {
+    fn pierced_at(&self, other: &Self, deep: f64, moved: f64) -> Option<Point> {
         let n = self.cross();
         let size = n.len();
         if size == 0.0 {
@@ -181,8 +184,25 @@ impl Triangle {
                 let far = d.cross(x - self.at[e]).dot(n) / (size * d.len());
                 far > deep || far.is_nan()
             });
-            is_inside.then_some(x)
+            (is_inside && self.is_surely_pierced([p, q], moved)).then_some(x)
         })
+    }
+
+    /// Whether an edge that goes through the triangle still does so with each corner back where it was before rounding
+    ///
+    /// `deep` alone does not tell. A triangle 0.003 mm high tilts so much when a corner moves by 0.00002 mm that its plane
+    /// is off by 0.02 mm two millimeters away, and then an edge that lies flat on it has its ends on both sides.
+    /// While corners move, an edge can only come out of a triangle over its border, or with one of its own ends. No place of
+    /// either moves farther than the corners do. So the crossing is sure when both ways out are farther than that, whatever
+    /// the shape of the triangle is and however flat the edge runs
+    fn is_surely_pierced(&self, edge: [Point; 2], moved: f64) -> bool {
+        // written so that a side without length does not make it unsure, as nothing can be told from it
+        let is_far = |square: f64| square >= moved * moved || square.is_nan();
+        edge.iter().all(|&p| is_far(self.distance2(p)))
+            && (0..3).all(|k| {
+                let (on, off) = edges_apart(edge, [self.at[k], self.at[(k + 1) % 3]]);
+                is_far((on - off).dot(on - off))
+            })
     }
 
     /// Whether all of `other` lies on one side of the plane of this one, by `deep` times the length of `up`
@@ -190,6 +210,27 @@ impl Triangle {
         let far = other.at.map(|p| (p - self.at[0]).dot(up));
         far.iter().all(|&x| x > deep) || far.iter().all(|&x| x < -deep)
     }
+}
+
+/// The closest places of two edges
+pub(crate) fn edges_apart([a, b]: [Point; 2], [c, d]: [Point; 2]) -> (Point, Point) {
+    let (u, v, r) = (b - a, d - c, a - c);
+    let (uu, vv, uv, ur, vr) = (u.dot(u), v.dot(v), u.dot(v), u.dot(r), v.dot(r));
+    let spread = uu * vv - uv * uv;
+    let p = if spread > 1e-12 * uu * vv {
+        ((uv * vr - ur * vv) / spread).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let q = (uv * p + vr) / vv;
+    let (p, q) = if q < 0.0 {
+        ((-ur / uu).clamp(0.0, 1.0), 0.0)
+    } else if q > 1.0 {
+        (((uv - ur) / uu).clamp(0.0, 1.0), 1.0)
+    } else {
+        (p, q)
+    };
+    (a.along(u, p), c.along(v, q))
 }
 
 /// A surface of at least one triangle, in file order
@@ -272,6 +313,11 @@ impl Mesh {
         }
     }
 
+    /// The same surface somewhere else
+    pub fn shifted(&self, by: Point) -> Self {
+        self.moved(|p| p + by)
+    }
+
     /// The box around it
     pub fn bounds(&self) -> Bounds {
         self.triangles
@@ -282,5 +328,81 @@ impl Mesh {
     /// The area of all triangles, in mm2
     pub fn area(&self) -> f64 {
         self.triangles.iter().map(|t| t.cross().len() / 2.0).sum()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{Dice, in_file};
+
+    #[test]
+    fn rounding_makes_no_crossing_and_hides_none_that_is_deeper() {
+        let mut dice = Dice(7);
+        let (mut made_up, mut crossing, mut thin_crossing) = (0, 0, 0);
+        for _ in 0..40_000 {
+            // a triangle far from the origin, most of them very thin, and one that lies almost flat on it
+            let turn = [0, 1, 2].map(|_| dice.between(-1.0, 1.0));
+            let u = Point::new(turn[0], turn[1], turn[2]).unit();
+            let v = u.cross(Point::new(turn[1], turn[2], -turn[0])).unit();
+            let up = u.cross(v);
+            let at = Point::new(
+                dice.between(-500.0, 500.0),
+                dice.between(-500.0, 500.0),
+                dice.between(0.0, 50.0),
+            );
+            let height = 10.0_f64.powf(dice.between(-3.0, 1.0));
+            let place = |x: f64, y: f64, z: f64| at.along(u, x).along(v, y).along(up, z);
+            let own = [
+                place(0.0, 0.0, 0.0),
+                place(dice.between(2.0, 9.0), 0.0, 0.0),
+                place(dice.between(0.0, 9.0), height, 0.0),
+            ];
+            let steep = 10.0_f64.powf(dice.between(-6.0, 0.0));
+            let other = [0, 1, 2].map(|_| {
+                let (x, y) = (dice.between(-3.0, 12.0), dice.between(-4.0, 4.0));
+                place(x, y, steep * dice.between(-1.0, 1.0))
+            });
+            let pair = |to: &dyn Fn(Point) -> Point| {
+                [own, other].map(|t| Triangle::new(t.map(to), [0; 3]))
+            };
+            let ([a, b], [c, d]) = (pair(&|p| p), pair(&in_file));
+            let moved = 2.0 * c.bounds.join(d.bounds).rounding();
+            let (before, after) = (
+                a.crossing_with(&b, 0.0, 0.0),
+                c.crossing_with(&d, 0.0, moved),
+            );
+            if before.is_none() {
+                assert_eq!(after, None, "{own:?} {other:?}");
+                made_up += u32::from(c.crossing_with(&d, 0.0, 0.0).is_some());
+            } else if a.crossing_with(&b, 0.0, 2.0 * moved).is_some() {
+                assert!(after.is_some(), "{own:?} {other:?}");
+                crossing += 1;
+                thin_crossing += u32::from(height < 0.01);
+            }
+        }
+        // rounding did make some, and enough of the true ones were there to be missed
+        assert!(
+            made_up > 100 && crossing > 1000 && thin_crossing > 100,
+            "{made_up}, {crossing} and {thin_crossing}"
+        );
+    }
+
+    #[test]
+    fn distance_to_the_inside_an_edge_and_a_corner_of_a_triangle() {
+        let p = Point::new;
+        let t = Triangle::new(
+            [p(0.0, 0.0, 0.0), p(4.0, 0.0, 0.0), p(0.0, 4.0, 0.0)],
+            [0, 1, 2],
+        );
+        let cases = [
+            (p(1.0, 1.0, 3.0), 9.0),
+            (p(2.0, -2.0, 0.0), 4.0),
+            (p(-3.0, -4.0, 0.0), 25.0),
+            (p(4.0, 4.0, 1.0), 9.0),
+        ];
+        for (at, want) in cases {
+            assert!((t.distance2(at) - want).abs() < 1e-12, "{at:?}");
+        }
     }
 }

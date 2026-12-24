@@ -55,7 +55,7 @@ pub struct Input {
 }
 
 /// `let target: Type = value`
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Binding {
     /// What gets the value
     pub target: Target,
@@ -115,7 +115,7 @@ pub struct Enum {
 }
 
 /// A type as it is written
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct TypeName {
     /// What is written
     pub kind: TypeKind,
@@ -124,7 +124,7 @@ pub struct TypeName {
 }
 
 /// The forms of a type
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum TypeKind {
     /// `Length`, or `List<Solid>` with what it is made of
     Named(Name, Vec<TypeName>),
@@ -141,7 +141,7 @@ pub enum TypeKind {
 }
 
 /// `{ statements result }`
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Block {
     /// Everything before the result
     pub statements: Vec<Statement>,
@@ -152,7 +152,7 @@ pub struct Block {
 }
 
 /// One step of a block
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Statement {
     /// Names a value
     Let(Binding),
@@ -161,7 +161,7 @@ pub enum Statement {
 }
 
 /// An expression where it stands
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Expr {
     /// What it is
     pub kind: ExprKind,
@@ -181,6 +181,15 @@ impl Expr {
     /// The longest way down to a leaf
     pub fn height(&self) -> u32 {
         self.height
+    }
+
+    /// Whether it is a bare zero, which stands for a zero of any unit, or a block that ends in one
+    pub fn is_zero(&self) -> bool {
+        match &self.kind {
+            ExprKind::Whole(0) => true,
+            ExprKind::Block(block) => block.result.as_deref().is_some_and(Self::is_zero),
+            _ => false,
+        }
     }
 }
 
@@ -263,7 +272,7 @@ impl ExprKind {
 }
 
 /// The forms of an expression
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum ExprKind {
     /// `2.5mm` or `0.5`
     Real(Quantity),
@@ -360,7 +369,7 @@ pub enum ExprKind {
 }
 
 /// A part of a text
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Piece {
     /// Letters as they are
     Letters(String),
@@ -369,7 +378,7 @@ pub enum Piece {
 }
 
 /// A value for a parameter
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Argument {
     /// `name:`, if it is written
     pub name: Option<Name>,
@@ -378,7 +387,7 @@ pub struct Argument {
 }
 
 /// One arm of a `match`
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Arm {
     /// What it takes
     pub pattern: Pattern,
@@ -387,7 +396,7 @@ pub struct Arm {
 }
 
 /// A loop with an end that is known before it starts
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct For {
     /// Gets each element
     pub target: Target,
@@ -402,7 +411,7 @@ pub struct For {
 }
 
 /// What a loop goes over
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Series {
     /// `from..to`, or `from..=to` with its end
     Range {
@@ -458,7 +467,7 @@ pub enum Binary {
 }
 
 /// What an arm takes
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Pattern {
     /// Its form
     pub kind: PatternKind,
@@ -467,7 +476,7 @@ pub struct Pattern {
 }
 
 /// The forms of a pattern
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum PatternKind {
     /// `_`
     Any,
@@ -497,7 +506,7 @@ pub enum PatternKind {
 }
 
 /// `field: pattern`, or `field` for a name of its own
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct PatternPart {
     /// The field, if it is written
     pub field: Option<Name>,

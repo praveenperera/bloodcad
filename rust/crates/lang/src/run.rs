@@ -7,6 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use bloodcad::{Budget, Design, Printer};
+use sha2::{Digest as _, Sha256};
 
 use crate::check::{InputKind, Program, ProgramInput, check};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
@@ -217,9 +218,8 @@ fn sizes(program: &Program, job: &Job<'_>) -> Result<Sizes, Vec<Diagnostic>> {
             .map(|(_, value)| value.as_str());
         let text = given.unwrap_or(&input.default);
         let value = match &input.kind {
-            InputKind::File(parse) => {
-                file(input, parse, given, job).map(|value| (value, text.to_string()))
-            }
+            InputKind::File(parse) => file(input, parse, given, job)
+                .map(|(value, digest)| (value, format!("{text} {digest}"))),
             _ => input.parse(text),
         };
         match value {
@@ -240,13 +240,13 @@ fn sizes(program: &Program, job: &Job<'_>) -> Result<Sizes, Vec<Diagnostic>> {
     }
 }
 
-/// Reads what the file of an input holds
+/// Reads what the file of an input holds, and gives the digest of its bytes beside, since the same path can hold other ones later
 fn file(
     input: &ProgramInput,
     parse: &ParseFile,
     given: Option<&str>,
     job: &Job<'_>,
-) -> Result<AnyCode, Box<Diagnostic>> {
+) -> Result<(AnyCode, String), Box<Diagnostic>> {
     let name = given.map_or(FileName::OfModel(&input.default), FileName::OfCaller);
     let bytes = (job.read)(name).map_err(|error| {
         let (path, from) = match name {
@@ -265,7 +265,8 @@ fn file(
                 .hint(hint),
         )
     })?;
-    parse(&bytes).map_err(|fault| {
+    let digest = format!("sha256:{:x}", Sha256::digest(&bytes));
+    let value = parse(&bytes).map_err(|fault| {
         let raised = Raised::new(crate::machine::Cause::Step(fault), input.span);
         let mut problem = raised_problem(&raised);
         problem.message = format!(
@@ -273,7 +274,8 @@ fn file(
             input.name, input.ty, problem.message
         );
         Box::new(problem)
-    })
+    })?;
+    Ok((value, digest))
 }
 
 type Log = Vec<(Span, String)>;

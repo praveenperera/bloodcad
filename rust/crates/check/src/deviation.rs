@@ -40,6 +40,13 @@ impl Mesh {
         self.deviation_from(&Tree::new(other), spacing)
     }
 
+    /// The distance of each of these places from the surface, in mm
+    pub fn distances(&self, places: &[Point]) -> Vec<f64> {
+        let tree = Tree::new(self);
+        let far = |&p| tree.distance2(p, f64::INFINITY).sqrt();
+        places.par_iter().map(far).collect()
+    }
+
     pub(crate) fn deviation_from(&self, tree: &Tree, spacing: f64) -> Result<Deviation, TooFine> {
         let places: f64 = self
             .triangles()

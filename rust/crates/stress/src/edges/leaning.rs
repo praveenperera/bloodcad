@@ -119,7 +119,6 @@ impl LeaningPost {
 
 /// How far the farthest of these points lies off a surface
 pub fn farthest_off(s: &Solid, points: &[V3]) -> f64 {
-    let near = s.nearby();
-    let off = points.iter().map(|&p| (near.nearest(p) - p).len());
+    let off = points.iter().map(|&p| s.distance_to(p));
     off.fold(0.0, f64::max)
 }

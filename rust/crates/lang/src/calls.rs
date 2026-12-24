@@ -1,7 +1,9 @@
 //! What a model can call, for a reader who looks something up
 
 use crate::check::CORE;
-use crate::host::Function;
+use bloodcad::FaultCode;
+
+use crate::host::{Function, Value as _, WhichFault};
 use crate::sdk;
 use crate::types::Type;
 
@@ -45,6 +47,22 @@ pub fn calls(search: Option<&str>) -> Vec<CallInfo> {
         let cases = registry
             .cases_of(&ty)
             .map(|case| of(case, format!("{word}{}", case_text(case))));
+        // too many to list beside all calls, so they come with their type only
+        let is_fault = ty == WhichFault::ty();
+        let faults = FaultCode::ALL
+            .iter()
+            .filter(|_| is_fault)
+            .map(|code| CallInfo {
+                signature: format!("{word}.{code:?}"),
+                doc: code.meaning().into(),
+            })
+            .chain(
+                is_fault.then(|| CallInfo {
+                    signature: format!("{word}.Refused"),
+                    doc: "The model refused something by itself, with `fault(..)` or `ensure(..)`"
+                        .into(),
+                }),
+            );
         let on = registry.functions().iter().filter(|own| works(own));
         let core = CORE.iter().filter(|own| own.takes(&ty));
         let core = core.map(|own| CallInfo {
@@ -54,6 +72,7 @@ pub fn calls(search: Option<&str>) -> Vec<CallInfo> {
         return makes
             .map(|own| of(own, own.signature()))
             .chain(cases)
+            .chain(faults)
             .chain(on.map(|own| of(own, own.signature())))
             .chain(core)
             .collect();
