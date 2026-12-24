@@ -36,7 +36,8 @@ const SPOTS: [[f64; 3]; 12] = [
 ];
 
 /// A surface that is ready for the distances of many points
-struct NearSurface {
+#[derive(Clone)]
+pub(crate) struct NearSurface {
     /// In the order of the tree
     triangles: Vec<[V3; 3]>,
     nodes: Vec<TreeNode>,
@@ -108,7 +109,7 @@ impl Solid {
 }
 
 impl NearSurface {
-    fn of(s: &Solid) -> Self {
+    pub(crate) fn of(s: &Solid) -> Self {
         let BoxTree { order, nodes, .. } = s.tree(0.0);
         let place = |&t: &u32| s.triangle(Triangle::new(t as usize));
         Self {
@@ -124,7 +125,7 @@ impl NearSurface {
     }
 
     /// Squared distance to the nearest triangle, or `limit` if none is nearer
-    fn nearest2(&self, p: V3, limit: f64) -> f64 {
+    pub(crate) fn nearest2(&self, p: V3, limit: f64) -> f64 {
         let probe = Bounds::point(p);
         let mut best = limit;
         let mut stack = vec![(0.0, 0u32)];
@@ -152,7 +153,7 @@ impl NearSurface {
 }
 
 /// Squared distance from a point to a triangle, by the part of it that is nearest
-fn facet_gap2(p: V3, t: [V3; 3]) -> f64 {
+pub(crate) fn facet_gap2(p: V3, t: [V3; 3]) -> f64 {
     let ab = t[1] - t[0];
     let ac = t[2] - t[0];
     let ap = p - t[0];
