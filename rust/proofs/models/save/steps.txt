@@ -1,0 +1,17 @@
+make the folder
+make .print-staging/made-by-print
+make the folder
+write .print-staging/new-0
+copy a to .print-staging/old-0
+make the folder
+write .print-staging/new-1
+write .print-staging/new-record
+move .print-staging/new-record to .print-files.json
+move .print-staging/new-0 to a
+move .print-staging/new-1 to b
+remove gone
+write .print-staging/new-record
+move .print-staging/new-record to .print-files.json
+remove .print-staging/old-0
+remove .print-staging/made-by-print
+remove .print-staging
