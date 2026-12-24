@@ -220,6 +220,42 @@ fn a_requirement_that_does_not_reach_the_design_ends_the_run() {
             "volume_at_most(own, 1cm3)",
             "one that the model tried before does not count",
         ),
+        // an earlier shape of the part, of which the design asks nothing
+        (
+            "fn build() -> Result<Design> {
+    let first = lid()?
+    let limits = [volume_at_most(first, 9cm3)?]
+    if printer.gap(.Snug) > 5mm { return design(parts: [first], requirements: limits) }
+    let own = part(\"lid\", box(width: 20mm, depth: 20mm, height: 9mm, center: (0mm, 0mm, 25mm))?)?
+    design(parts: [own])
+}",
+            "volume_at_most(first, 9cm3)",
+            "lacks the requirement on `lid`, which was made for an earlier shape, so nothing would check it",
+        ),
+        // the design asks something else of the last shape
+        (
+            "fn build() -> Result<Design> {
+    let first = lid()?
+    let limits = [volume_at_most(first, 9cm3)?]
+    dbg(limits)
+    let own = part(\"lid\", box(width: 20mm, depth: 20mm, height: 9mm, center: (0mm, 0mm, 25mm))?)?
+    design(parts: [own], requirements: [volume_at_least(own, 1cm3)?])
+}",
+            "volume_at_most(first, 9cm3)",
+            "finish the part first, ask for it then, and hand it on with `design(.., requirements: [..])`",
+        ),
+        // one of two parts has another shape
+        (
+            "fn build() -> Result<Design> {
+    let (top, low) = (lid()?, tray()?)
+    let gaps = [clearance(top, low, gap: 1mm)?]
+    dbg(gaps)
+    let top = part(\"lid\", box(width: 20mm, depth: 20mm, height: 9mm, center: (0mm, 0mm, 24.5mm))?)?
+    design(parts: [top, low], fits: [press(top, low)?])
+}",
+            "clearance(top, low, gap: 1mm)",
+            "the fit between `lid` and `tray`, which was made for an earlier shape",
+        ),
         // one tuple of a list, and one side of a record in a record
         (
             "fn build() -> Result<Design> {
@@ -447,13 +483,28 @@ fn build() -> Result<Design> {
         Err(_) => design(parts: [top, low], fits: [clearance(top, low, gap: 10mm)?])
     }
 }",
-        // the part got another solid afterwards, so it counts as another part. The page names this limit
+        // the part got another shape afterwards, and the design asks the same of that one, with whatever limit
         "fn build() -> Result<Design> {
     let first = lid()?
     let limits = [volume_at_most(first, 1cm3)?]
     dbg(limits)
     let own = part(\"lid\", box(width: 20mm, depth: 20mm, height: 9mm, center: (0mm, 0mm, 25mm))?)?
-    design(parts: [own])
+    design(parts: [own], requirements: [volume_at_most(own, 9cm3)?])
+}",
+        // a gap is the same from both sides
+        "fn build() -> Result<Design> {
+    let (top, low) = (lid()?, tray()?)
+    let gaps = [clearance(top, low, gap: 1mm)?]
+    dbg(gaps)
+    let top = part(\"lid\", box(width: 20mm, depth: 20mm, height: 9mm, center: (0mm, 0mm, 24.5mm))?)?
+    design(parts: [top, low], fits: [clearance(low, top, gap: 10mm)?])
+}",
+        // one of the parts is in no design
+        "fn build() -> Result<Design> {
+    let (top, low) = (lid()?, tray()?)
+    let gaps = [clearance(top, low, gap: 1mm)?]
+    dbg(gaps)
+    design(parts: [low])
 }",
         // the part is in no design
         "fn build() -> Result<Design> {

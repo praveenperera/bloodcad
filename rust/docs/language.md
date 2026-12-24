@@ -184,9 +184,12 @@ has every fit and requirement that the model made about its parts, each with all
 A design that the model tried and replaced does not count, so what it asked for goes into the new one or is given up. A name such as `_limit`
 gives up all fits and requirements in its value, however deep they lie, as a `let`, a parameter, a field or in a pattern. `_` alone gives up none
 of them, and neither does what a pattern leaves out: it says that this line does not need the value, and the design still has to get it from
-another one. A fit or a requirement about a part that is not in the design, as in a search over sizes, may stay behind.
-A part is known by its name and its solids there. So a requirement that was made before the solid changed is about another part, and the run does not
-tell that it stayed behind. Finish the part first, and ask for its limits then.
+another one. A fit or a requirement about a part whose name is not in the design may stay behind, as a part that is not
+made needs no limit. One about an earlier shape of a part, as in a search over sizes, may stay behind too if the design has one of the same sort
+for the last shape: from the same call, such as `volume_at_most`, for the part of the same name, or for a fit for both names. Without one it is
+lost. So finish the part first, and ask for its limits then.
+A `match` that takes a whole case with a name such as `_other` does not read what is in it: the field of a case that can hold a requirement still
+has to be read somewhere.
 
 A function that returns `Result<T>` may end in a `T` or in a `Result<T>`. `ensure(wall < width / 4, "the walls leave no room")?` refuses sizes
 that do not go together, and `return Err(fault("why"))` ends a function early, as the last line of an `if`. A value that may be missing, an
@@ -513,7 +516,7 @@ when a part hangs over the bed. A spot needs a `plate`, and the pieces of a `spl
 - Nothing changes after it is made. A loop hands a value on with `with`: `for at in places with body = plate { body.cut(post(at)?)? }`.
   A `let body = ..` in the loop that nothing there reads would leave the `body` outside as it is, so it is refused
   gives the last `body`. A later `let` may use a name again
-- `_` alone leaves a value out where it stands: it is no name, so nothing can read it. `_made` is a name like any other, which may be read or not, and
+- `_` alone leaves a value out where it stands: it is no name, so nothing can read it, and no function, field or input can be called that. `_made` is a name like any other, which may be read or not, and
   nobody is told if it is not
 - Two values go through a loop as one: `with both = start { let (count, at) = both .. }`. `(0, 0mm)` is a point, so a number beside a length
   needs its type: `let start: (Int, Length) = (0, 0mm)`
@@ -571,7 +574,7 @@ Ends and patterns
 ## Limits
 
 A run has a budget of steps, list elements, text length, triangles, memory and time. A model that needs more stops with the code of the limit, such as
-`too_many_steps`, `list_too_long` or `text_too_long`. There are 2,000,000 steps. Each round of a loop and each call takes one, also a call of
+`too_many_steps`, `list_too_long` or `text_too_long`. A step that failed, and whose `Fault` the model holds, counts as one element of a list. There are 2,000,000 steps. Each round of a loop and each call takes one, also a call of
 a function of the model. So a value that is the same in every round is worked out once, in a `let` above the loop. A second name for a large value,
 or a list that holds it 300 times, takes no more memory than the value itself. The memory is looked at between the steps, so a run can stand
 above its limit by what its last step makes. A type holds at most 100 values, counted all the way down, at most 32 levels deep. A tuple, a record

@@ -6,7 +6,7 @@ use bloodcad::{
     Clearance, Design, Length, Part, PartFit, Point3, Printer, Requirement, Solid, Volume,
 };
 
-use super::{About, Known, Pace};
+use super::{About, Known, Pace, Sort};
 use crate::diagnostic::Code as ErrorCode;
 use crate::host::Given as _;
 use crate::machine::{Limits, Machine, Stop};
@@ -48,7 +48,7 @@ fn a_run_without_time_ends_while_it_looks_for_lost_requirements() {
         let mut machine = machine(Duration::ZERO);
         for at in 1..=count {
             let ask = Requirement::volume_at_least(&own, Volume::mm3(f64::from(at)));
-            let made = About::new(ask.expect("it is a size"), [&own]);
+            let made = About::new(ask.expect("it is a size"), Sort::VolumeAtLeast, [&own]);
             assert!(made.to_held(&mut machine, Span::default()).is_ok());
             machine.asks.0.last_mut().expect("it was made").given_up = !ends;
         }

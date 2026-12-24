@@ -5,7 +5,7 @@
 //! list whose elements are only counted. So the machine knows each one that a run makes, and a finished design has all that are
 //! about its parts, or the run ends. A name such as `_limit` gives one up, and `_` alone, which names nothing, does not
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::{self, Debug, Write as _};
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 
@@ -27,6 +27,19 @@ mod tests;
 /// The most places that one problem names
 const MOST_TOLD: usize = 6;
 
+/// What a fit or a requirement asks about, whatever its limit is. A search asks the same of each shape that it tries, and the design only
+/// of the last one, which then stands for the others
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Sort {
+    Clearance,
+    Press,
+    RestsOn,
+    VolumeAtMost,
+    VolumeAtLeast,
+    MassAtMost,
+    FitsIn,
+}
+
 /// A fit or a requirement in a running model. Only a call that says which parts it is about can make one
 #[derive(Clone)]
 pub struct Asked<T> {
@@ -38,14 +51,16 @@ pub struct Asked<T> {
 /// A fit or a requirement that a call has made, with the parts that it is about
 pub struct About<T> {
     ask: T,
+    sort: Sort,
     parts: Vec<Shape>,
 }
 
 impl<T> About<T> {
     /// It asks something of these parts
-    pub fn new<const N: usize>(ask: T, parts: [&Part; N]) -> Self {
+    pub fn new<const N: usize>(ask: T, sort: Sort, parts: [&Part; N]) -> Self {
         Self {
             ask,
+            sort,
             parts: parts.map(Shape::of).into(),
         }
     }
@@ -111,6 +126,7 @@ where
         let number = machine.asks.0.len();
         machine.asks.0.push(Made {
             ask: self.ask.clone().into(),
+            sort: self.sort,
             parts: self.parts,
             span,
             given_up: false,
@@ -160,9 +176,22 @@ impl Shape {
 /// What a run knows of a fit or a requirement that it made
 struct Made {
     ask: Ask,
+    sort: Sort,
     parts: Vec<Shape>,
     span: Span,
     given_up: bool,
+}
+
+impl Made {
+    /// What it is about, whatever its limit is and whatever shape the parts had
+    fn about(&self) -> (Sort, Vec<&Name>) {
+        let mut names: Vec<&Name> = self.parts.iter().map(|part| &part.name).collect();
+        // which one lies on the other matters, and a gap is the same from both sides
+        if self.sort != Sort::RestsOn {
+            names.sort();
+        }
+        (self.sort, names)
+    }
 }
 
 /// All fits and requirements that a run made
@@ -241,7 +270,8 @@ impl Asks {
     }
 
     /// The problem of the design that `build` returns, if it lacks some of them though it has the parts that they are about. They are
-    /// compared with all that they ask for, so a loose limit in the design does not stand for a strict one that got lost
+    /// compared with all that they ask for, so a loose limit in the design does not stand for a strict one that got lost. One about an
+    /// earlier shape of a part may only stay behind if the design has one of its sort, as after a search over sizes
     ///
     /// `build` is the place of the function, for a run whose time ends in here
     pub fn lost(
@@ -258,16 +288,16 @@ impl Asks {
         let fits = Known::new(design.fits(), &mut pace)?;
         let requirements = Known::new(design.requirements(), &mut pace)?;
         let mut lacking = Vec::new();
+        let mut asked = HashSet::new();
         for own in &self.0 {
             pace.one()?;
-            if own.given_up {
-                continue;
-            }
             let is_there = match &own.ask {
                 Ask::Fit(own) => fits.has(own),
                 Ask::Requirement(own) => requirements.has(own),
             };
-            if !is_there {
+            if is_there {
+                asked.insert(own.about());
+            } else if !own.given_up {
                 lacking.push(own);
             }
         }
@@ -280,32 +310,50 @@ impl Asks {
             pace.machine.look(build)?;
             parts.insert(Shape::of(part));
         }
+        let names: HashSet<&Name> = design.parts().iter().map(Part::name).collect();
         // a call in a loop is one place, and one that makes many parts has many of them
         let mut told: BTreeSet<(Span, String)> = BTreeSet::new();
-        let mut lost: Vec<(Span, String, &str)> = Vec::new();
+        let mut lost: Vec<(Span, String, &str, bool)> = Vec::new();
         for own in lacking {
             pace.one()?;
-            if !own.parts.iter().all(|part| parts.contains(part)) {
+            let is_earlier = !own.parts.iter().all(|part| parts.contains(part));
+            let is_there = own.parts.iter().all(|part| names.contains(&part.name));
+            if is_earlier && (!is_there || asked.contains(&own.about())) {
                 continue;
             }
             let (what, place) = own.ask.words();
             if told.insert((own.span, what.clone())) {
-                lost.push((own.span, what, place));
+                lost.push((own.span, what, place, is_earlier));
             }
         }
-        let Some((span, what, place)) = lost.first() else {
+        let Some((span, what, place, is_earlier)) = lost.first() else {
             return Ok(None);
+        };
+        let (whose, cure) = if *is_earlier {
+            (
+                ", which was made for an earlier shape",
+                format!(
+                    "finish the part first, ask for it then, and hand it on with `design(.., {place})`"
+                ),
+            )
+        } else {
+            (
+                "",
+                format!(
+                    "hand it on to that design with `design(.., {place})`, as one that the model tried before does not count"
+                ),
+            )
         };
         let mut problem = Diagnostic::new(
             ErrorCode::LostRequirement,
             *span,
-            format!("the design that `build` returns lacks {what}, so nothing would check it"),
+            format!("the design that `build` returns lacks {what}{whose}, so nothing would check it"),
         )
         .mismatch("a design that has it", "a design without it")
         .hint(format!(
-            "hand it on to that design with `design(.., {place})`, as one that the model tried before does not count. A name such as `_limit` says that it does not have to hold, which `_` alone does not"
+            "{cure}. A name such as `_limit` says that it does not have to hold, which `_` alone does not"
         ));
-        for (span, what, _) in &lost[1..lost.len().min(MOST_TOLD)] {
+        for (span, what, ..) in &lost[1..lost.len().min(MOST_TOLD)] {
             problem = problem.note(*span, format!("{what} is missing too"));
         }
         if let Some((span, ..)) = lost.get(MOST_TOLD) {
