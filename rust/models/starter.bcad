@@ -27,8 +27,11 @@ fn build() -> Result<Design> {
     let base = part("base", base)?
     // modeled where it goes, and printed upside down
     let lid = part("lid", lid, print: turn(180deg, around: X))?
-    // the lid rests on the box, so the gap beside the lip shows after lifting it a little
-    let beside = clearance(base, lid, fit, pull: (0mm, 0mm, lip / 2))?
+    let beside = match fit {
+        .Press => press(base, lid)?
+        // the lid rests on the box, so the gap beside the lip shows after lifting it a little
+        _ => clearance(base, lid, fit, pull: (0mm, 0mm, lip / 2))?
+    }
     design(parts: [base, lid], fits: [beside])
 }
 

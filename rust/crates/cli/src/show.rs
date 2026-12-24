@@ -111,7 +111,7 @@ impl Shown<'_> {
             Judged::Refused(refused) => {
                 let open = refused.report.open().count();
                 let all = refused.report.answers.len();
-                format!("refused: {open} of {all} requirements do not hold")
+                format!("refused: {open} of {all} requirements are open")
             }
             Judged::Misnamed(own) => {
                 let count = own.exceptions.len();
@@ -333,12 +333,17 @@ fn parts_text(out: &mut String, design: &bloodcad::Design) {
                 out,
                 "part {}{own}: size {}, from {}, volume {:.3}",
                 part.name(),
-                bounds.size(),
-                bounds.low(),
+                corner(bounds.size()),
+                corner(bounds.low()),
                 solid.volume()
             );
         }
     }
+}
+
+/// A place with as many digits as a reader needs. The JSON has all of them
+fn corner(at: bloodcad::Point3) -> String {
+    format!("({:.3}, {:.3}, {:.3})", at.x, at.y, at.z)
 }
 
 fn parts_json(design: &bloodcad::Design) -> Json {

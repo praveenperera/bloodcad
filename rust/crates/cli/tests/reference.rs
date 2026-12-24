@@ -59,7 +59,16 @@ fn point(json: &str) -> [f64; 3] {
     parts.try_into().expect("three numbers")
 }
 
-fn compare(model: &str) {
+/// How much of a design there is to compare
+#[derive(Clone, Copy, PartialEq)]
+enum Compared {
+    /// Only the shapes, as the engine cannot judge all requirements yet. None of them may fail
+    Shapes,
+    /// The shapes, and whether the design holds
+    All,
+}
+
+fn compare(model: &str, compared: Compared) {
     let table = include_str!("reference.tsv");
     let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../models");
     let mut count = 0;
@@ -75,11 +84,16 @@ fn compare(model: &str) {
             .output()
             .expect("the command runs");
         let json = String::from_utf8(output.stdout).expect("text");
-        assert_eq!(
-            output.status.success(),
-            result == "passed",
-            "{case}\n{json}"
-        );
+        let is_open = json.contains("\"verdict\":\"not_supported\"");
+        if compared == Compared::Shapes && result == "passed" && is_open {
+            assert!(!json.contains("\"verdict\":\"fails\""), "{case}\n{json}");
+        } else {
+            assert_eq!(
+                output.status.success(),
+                result == "passed",
+                "{case}\n{json}"
+            );
+        }
         if parts.is_empty() {
             assert!(
                 json.contains("\"parts\":[]"),
@@ -128,19 +142,24 @@ fn compare(model: &str) {
 }
 
 #[test]
-#[ignore = "waits for cuts and the printing checks of the engine"]
+fn the_starter_has_the_shape_of_the_reference() {
+    compare("starter", Compared::Shapes);
+}
+
+#[test]
+#[ignore = "waits for the fit check and the printing checks of the engine"]
 fn the_starter_is_the_one_of_the_reference() {
-    compare("starter");
+    compare("starter", Compared::All);
 }
 
 #[test]
 #[ignore = "waits for text and the printing checks of the engine"]
 fn the_nameplate_is_the_one_of_the_reference() {
-    compare("nameplate");
+    compare("nameplate", Compared::All);
 }
 
 #[test]
 #[ignore = "waits for split parts and the printing checks of the engine"]
 fn the_channel_is_the_one_of_the_reference() {
-    compare("channel");
+    compare("channel", Compared::All);
 }
