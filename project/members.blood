@@ -3,8 +3,8 @@ namespace bloodcad
 const WORKSPACE: str = "workspace.blood"
 const LOCK: str = "package.lock"
 /// The packages that a design uses, and the calibration plate
-const LIBRARY: [str; 8] = [
-    "bloodcad/cad", "bloodcad/check", "bloodcad/files", "bloodcad/print", "bloodcad/kit", "bloodcad/view", "bloodcad/examples/measure", "bloodcad/models/calibration",
+const LIBRARY: [str; 9] = [
+    "bloodcad/cad", "bloodcad/check", "bloodcad/files", "bloodcad/print", "bloodcad/kit", "bloodcad/strength", "bloodcad/view", "bloodcad/examples/measure", "bloodcad/models/calibration",
 ]
 
 /// The text of workspace.blood with its list of packages, which starts behind `open`. Each package has its name and where it stands in the

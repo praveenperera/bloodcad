@@ -156,7 +156,7 @@ test "a project gets the packages of the commit that it moves to" {
         for name in LIBRARY { std.sys.Fs.make_dir_all(name)?; std.sys.write_text("$name/package.blood", "")? }
         let old = Workspace.parse("Workspace { members: [\"clip\", \"bloodcad/cad\", \"bloodcad/gone\", \"bloodcad/kit\"] }")?
         let now = old.current()?
-        assert now.names() == ["clip", "bloodcad/cad", "bloodcad/kit", "bloodcad/check", "bloodcad/files", "bloodcad/print", "bloodcad/view", "bloodcad/examples/measure", "bloodcad/models/calibration"]
+        assert now.names() == ["clip", "bloodcad/cad", "bloodcad/kit", "bloodcad/check", "bloodcad/files", "bloodcad/print", "bloodcad/strength", "bloodcad/view", "bloodcad/examples/measure", "bloodcad/models/calibration"]
         assert now.current()? == now
     }
 }

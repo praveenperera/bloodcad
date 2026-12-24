@@ -3,7 +3,7 @@ namespace tests
 /// Follows docs/models.md in a workspace of its own: copies the starter, changes a size, and exports variants
 fn kit_starter(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
     let work = room.work.clone()
-    for folder in ["cad", "check", "files", "print", "view", "kit", "fonts", "models/starter", "models/calibration", "models/channel", "models/crank", "models/nameplate"] {
+    for folder in ["cad", "check", "files", "print", "strength", "view", "kit", "fonts", "models/starter", "models/calibration", "models/channel", "models/crank", "models/nameplate"] {
         for file in room.files(["$folder/*"])? {
             if ["print/pack/", "print/example/", "view/example/"].any({ other => file.starts_with(other) }) { continue }
             std.sys.Fs.make_dir_all("$work/${std.path.parent(file) ?? ""}")?
@@ -11,7 +11,7 @@ fn kit_starter(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError 
         }
     }
     let _ = std.sys.Fs.copy_file("${room.repo}/package.lock", "$work/package.lock")?
-    steps.save("$work/workspace.blood", "Workspace { members: [\"cad\", \"check\", \"files\", \"print\", \"view\", \"kit\", \"models/*\"] }\n")?
+    steps.save("$work/workspace.blood", "Workspace { members: [\"cad\", \"check\", \"files\", \"print\", \"strength\", \"view\", \"kit\", \"models/*\"] }\n")?
     std.sys.Fs.make_dir_all("$work/models/mybox")?
     for file in std.sys.Fs.list("$work/models/starter")? {
         let text = steps.read("$work/models/starter/${file.name}")?
