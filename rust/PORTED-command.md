@@ -15,5 +15,6 @@ does the work of both, since a model needs no compiler and no project around it.
 | warnings of all ends, each once with its worst size | the same, `cli/src/ends/warnings.rs` | same |
 | a text with a character that nobody sees | refused when an input is read, `lang/src/visible.rs` | same list, with the tags beyond U+E0000. Changed: blanks around a text stay, as it is taken as written. Messages show the code of such a character in its place, so that a terminal obeys none |
 | `variants` in VALUES.json, `--variant` | the same, `cli/src/values.rs`, `cli/src/model.rs` | same. Changed: all files are ready before the first is written, so one variant that is refused leaves the files of all others as they were |
+| `measure FILE [OTHER]`, `--features`, `--faces` | the same, `cli/src/measure.rs` | same questions, also for GLB and STEP. The numbers come from the exact kernel. What it cannot tell is `unknown`, also whether two parts overlap |
 | no limit of its own | `--seconds N` of `check` and `export`, `cli/src/args.rs` | new: from 1 to 3600, for a build and again for its checks, and the hint about time names it |
 | a trace of the program | exit code 3, `cli/src/crash.rs` | new: told as a mistake of bloodcad, with its place and the files that were written |

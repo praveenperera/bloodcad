@@ -45,6 +45,9 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Measure the parts of an STL, 3MF, OBJ, GLB or STEP file: size, volume, thinnest wall and narrowest gap, and between two parts how far
+    /// apart they are
+    Measure(MeasureArgs),
     /// List what a model can call: all of it, what works on a type such as Solid, or what has a word in it
     Calls {
         word: Option<String>,
@@ -62,6 +65,7 @@ impl Command {
             Self::List(own) => vec![own.file.clone()],
             Self::Fmt { files, .. } => files.clone(),
             Self::Listing { file, .. } => vec![file.clone()],
+            Self::Measure(own) => own.files.clone(),
             Self::Explain { .. } | Self::Calls { .. } => Vec::new(),
         }
     }
@@ -71,6 +75,7 @@ impl Command {
             Self::Check(own) => own.model.json,
             Self::Export(own) => own.model.json,
             Self::List(own) => own.json,
+            Self::Measure(own) => own.json,
             Self::Fmt { json, .. }
             | Self::Explain { json, .. }
             | Self::Listing { json, .. }
@@ -83,6 +88,22 @@ impl Command {
 pub struct ListArgs {
     /// The model, a file that ends in .bcad
     pub file: PathBuf,
+    /// Print one JSON object
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(ClapArgs)]
+pub struct MeasureArgs {
+    /// One file, or two. Of two parts take the ones that lie where they go, from the folder `assembled`
+    #[arg(required = true, num_args = 1..=2, value_name = "FILE")]
+    pub files: Vec<PathBuf>,
+    /// Also list holes, slots, pockets, bosses, rounds and chamfers
+    #[arg(long)]
+    pub features: bool,
+    /// Also list each face with its place, direction, radius or angle
+    #[arg(long)]
+    pub faces: bool,
     /// Print one JSON object
     #[arg(long)]
     pub json: bool,
