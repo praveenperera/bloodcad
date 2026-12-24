@@ -231,7 +231,9 @@ impl ExprKind {
             } => arguments(a).max(target.height),
             Self::Field { target, .. } => target.height,
             Self::Index { target, index } => most(&[target, index]),
-            Self::Unary(_, value) | Self::Try(value) | Self::Return(Some(value)) => value.height,
+            Self::Unary(_, value) | Self::Try { value, .. } | Self::Return(Some(value)) => {
+                value.height
+            }
             Self::Binary { left, right, .. } => most(&[left, right]),
             Self::If {
                 condition,
@@ -328,7 +330,12 @@ pub enum ExprKind {
         right: Box<Expr>,
     },
     /// `value?`
-    Try(Box<Expr>),
+    Try {
+        /// Before the sign
+        value: Box<Expr>,
+        /// Where the sign stands. Brackets around it all widen the span of the whole
+        sign: Span,
+    },
     /// `if condition { } else { }`
     If {
         /// Has to be a `Bool`
