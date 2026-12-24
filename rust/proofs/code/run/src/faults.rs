@@ -39,6 +39,8 @@ enum By {
     Verus(&'static str),
     /// An ordinary test, in a crate, which compares the code with a model
     Test(&'static str, &'static str),
+    /// A test in a file of its own beside a crate: the crate, the file and the test
+    TestIn(&'static str, &'static str, &'static str),
     /// Lean, on the proofs in this folder, which have to break in this file
     Lean(&'static str, &'static str),
 }
@@ -48,7 +50,7 @@ impl By {
         match self {
             Self::Kani(..) => Looker::Kani,
             Self::Verus(_) => Looker::Verus,
-            Self::Test(..) => Looker::Tests,
+            Self::Test(..) | Self::TestIn(..) => Looker::Tests,
             Self::Lean(..) => Looker::Lean,
         }
     }
@@ -56,9 +58,11 @@ impl By {
     /// The proof, model or test
     fn name(self) -> &'static str {
         match self {
-            Self::Kani(_, name) | Self::Verus(name) | Self::Test(_, name) | Self::Lean(_, name) => {
-                name
-            }
+            Self::Kani(_, name)
+            | Self::Verus(name)
+            | Self::Test(_, name)
+            | Self::TestIn(_, _, name)
+            | Self::Lean(_, name) => name,
         }
     }
 }
@@ -119,12 +123,18 @@ fn missed(root: &Path, by: By, says: &str) -> Result<Option<String>> {
                     .then(|| format!("for another reason:\n{}", last(&text)))
             }
         }
-        By::Test(package, test) => {
+        By::Test(package, test) | By::TestIn(package, _, test) => {
+            let place = match by {
+                By::TestIn(_, file, _) => vec!["--test", file],
+                _ => vec!["--lib"],
+            };
             let Said { text, .. } = said(
                 Command::new("cargo")
                     .current_dir(root)
                     .env("CARGO_TARGET_DIR", target("tests"))
-                    .args(["test", "-p", package, "--lib", test]),
+                    .args(["test", "-p", package])
+                    .args(place)
+                    .arg(test),
             )?;
             if text.contains("test result: ok") {
                 Some("the test still passes".into())

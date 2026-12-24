@@ -1,6 +1,6 @@
 //! All faults, by the place of what they break
 
-use super::By::{Kani, Lean, Test, Verus};
+use super::By::{Kani, Lean, Test, TestIn, Verus};
 use super::Fault;
 
 const UNITS: &str = "bloodcad-units";
@@ -10,9 +10,10 @@ const FILES: &str = "bloodcad-files";
 const SDK: &str = "bloodcad";
 /// The numbers of a running model, in a crate that takes in their file
 const REAL: &str = "bloodcad-proofs-real";
-/// The proofs of Lean about units, and their two files
+/// The proofs of Lean about units, and their files
 const UNITS_IN_LEAN: &str = "proofs/language/units/lean";
 const ALGEBRA: &str = "proofs/language/units/lean/Proofs/Dimension.lean";
+const LITERAL: &str = "proofs/language/units/lean/Proofs/Literal.lean";
 const LIMIT: &str = "proofs/language/units/lean/Proofs/Bounded.lean";
 
 const fn fault(
@@ -155,11 +156,97 @@ pub(super) const FAULTS: &[Fault] = &[
         "a degree is half a degree",
         "crates/units/src/unit.rs",
         (
-            r#""degrees", Dimension::ANGLE, 1.0, 1.0"#,
-            r#""degrees", Dimension::ANGLE, 1.0, 2.0"#,
+            r#""degrees", Dimension::ANGLE, decimal(1, 0)"#,
+            r#""degrees", Dimension::ANGLE, decimal(5, 1)"#,
         ),
         Kani(UNITS, "the_stored_units_change_nothing"),
         "assertion failed",
+    ),
+    fault(
+        "a literal is rounded before its unit",
+        "crates/units/src/unit.rs",
+        (
+            "=> count.nearest(digits, places),",
+            "=> self.store(count.nearest(1, 0)),",
+        ),
+        TestIn(
+            UNITS,
+            "sizes",
+            "a_literal_is_the_nearest_number_to_what_it_says",
+        ),
+        "a_literal_is_the_nearest_number_to_what_it_says",
+    ),
+    fault(
+        "a count is scaled in two steps",
+        "crates/units/src/unit.rs",
+        (
+            "=> scaled(count, digits.into(), ten_to(places)),",
+            "=> count * f64::from(digits) / ten_to(places) as f64,",
+        ),
+        TestIn(UNITS, "sizes", "a_count_is_scaled_with_one_rounding"),
+        "assertion",
+    ),
+    fault(
+        "a scaled count is cut off",
+        "crates/units/src/unit.rs",
+        ("(kept + u128::from(is_up)) as u64", "kept as u64"),
+        TestIn(UNITS, "sizes", "a_count_is_scaled_with_one_rounding"),
+        "panicked at crates/units/tests/sizes.rs",
+    ),
+    fault(
+        "a tie always goes up",
+        "crates/units/src/unit.rs",
+        ("(rest == half && kept % 2 == 1)", "rest == half"),
+        TestIn(UNITS, "sizes", "a_count_is_scaled_with_one_rounding"),
+        "assertion",
+    ),
+    fault(
+        "a whole number on a half goes up",
+        "crates/units/src/unit.rs",
+        ("(rest == half && kept % 2 == 1)", "rest == half"),
+        Kani(UNITS, "a_whole_number_is_rounded_to_the_nearest"),
+        "kept % 2 == 0",
+    ),
+    fault(
+        "the point of a unit moves to the right",
+        LITERAL,
+        (
+            "w.exponent - w.behind - s.places)",
+            "w.exponent - w.behind + s.places)",
+        ),
+        Lean(UNITS_IN_LEAN, "Proofs/Literal.lean"),
+        "error",
+    ),
+    fault(
+        "a quotient has no bit for its rest",
+        LITERAL,
+        (
+            "above / down ||| (if above % down = 0 then 0 else 1)",
+            "above / down",
+        ),
+        Lean(UNITS_IN_LEAN, "Proofs/Literal.lean"),
+        "error",
+    ),
+    fault(
+        "the rest of a quotient is forgotten",
+        "crates/units/src/unit.rs",
+        (" | u128::from(product % down != 0)", ""),
+        Test(UNITS, "a_rest_far_behind_a_half_still_rounds_up"),
+        "assertion",
+    ),
+    fault(
+        "a printed mass is a power of ten off",
+        "crates/units/src/quantity.rs",
+        (
+            "exponent + i32::from(places)",
+            "exponent + i32::from(places.max(4))",
+        ),
+        TestIn(
+            UNITS,
+            "quantities",
+            "printing_gives_a_literal_that_reads_back",
+        ),
+        "assertion",
     ),
     fault(
         "a step of a model may give an infinite number",
@@ -180,6 +267,37 @@ pub(super) const FAULTS: &[Fault] = &[
         "crates/lang/src/machine/real.rs",
         ("Self(whole as f64)", "Self(f64::from(whole as f32))"),
         Kani(REAL, "a_whole_number_of_a_model_stays_exact_as_a_fraction"),
+        "assertion failed",
+    ),
+    fault(
+        "a zero of a model keeps its sign",
+        "crates/lang/src/machine/real.rs",
+        ("Self(value + 0.0)", "Self(value)"),
+        Kani(REAL, "a_step_gives_a_finite_number_or_ends_the_run"),
+        "is_same(own, x)",
+    ),
+    fault(
+        "a sign in front of zero stays",
+        "crates/lang/src/machine/real.rs",
+        ("Self(0.0 - self.0)", "Self(-self.0)"),
+        Kani(REAL, "a_written_number_is_finite"),
+        "is_sound(-own)",
+    ),
+    fault(
+        "a tiny rest gives the size itself",
+        "crates/lang/src/machine/real.rs",
+        ("if above < size { above } else { 0.0 }", "above"),
+        Kani(REAL, "a_rest_is_at_least_zero_and_below_the_size"),
+        "found.get() < size",
+    ),
+    fault(
+        "a rest of no size is zero",
+        "crates/lang/src/machine/real.rs",
+        (
+            "    if rest < 0.0 {",
+            "    if rest.is_nan() {\n        0.0\n    } else if rest < 0.0 {",
+        ),
+        Kani(REAL, "a_rest_of_no_size_ends_the_run"),
         "assertion failed",
     ),
     fault(
