@@ -1,0 +1,38 @@
+# What the reference in Blood makes of the same models: case, result, part, plate, size along x, y and z in mm, and the volume of each body in mm3
+starter	passed	base	1	60.0	40.0	25.0	base=13632.0
+starter	passed	lid	1	60.0	40.0	6.0	lid=12717.44
+starter width=80mm depth=60mm height=40mm fit=loose	passed	base	1	80.0	60.0	40.0	base=30272.0
+starter width=80mm depth=60mm height=40mm fit=loose	passed	lid	1	80.0	60.0	6.0	lid=26308.64
+starter width=20mm depth=20mm height=10mm wall=0.8mm fit=snug	passed	base	1	20.0	20.0	10.0	base=885.248
+starter width=20mm depth=20mm height=10mm wall=0.8mm fit=snug	passed	lid	1	20.0	20.0	4.8	lid=1644.96
+starter width=250mm depth=125mm height=200mm wall=5mm fit=press	passed	base	1	250.0	125.0	200.0	base=868000.0
+starter width=250mm depth=125mm height=200mm wall=5mm fit=press	passed	lid	1	250.0	125.0	9.0	lid=266650.0
+starter width=33.3mm depth=47.1mm height=11.9mm wall=1.3mm	passed	base	1	33.3	47.1	11.9	base=4183.127
+starter width=33.3mm depth=47.1mm height=11.9mm wall=1.3mm	passed	lid	1	33.3	47.1	5.3	lid=7383.879
+nameplate	passed	plate	1	79.52832	23.042969	3.2	plate=4635.57246
+nameplate lettering=engraved	passed	plate	1	79.52832	23.042969	2.4	plate=4123.286375
+nameplate lettering=inlaid	passed	plate	1	79.52832	23.042969	2.4	base=4123.286375 letters=256.143042
+nameplate text=Hi size=8mm relief=0.4mm	passed	plate	1	17.179688	16.140625	2.8	plate=655.855044
+nameplate text=AVA size=40mm relief=1.6mm lettering=inlaid	passed	plate	1	91.347656	39.101563	2.4	base=6744.144148 letters=1809.527246
+nameplate text=AVA-Toy.8%&@ size=40mm relief=1.6mm lettering=inlaid	failed	plate	1	321.09375	47.929688	2.4	base=30623.60715 letters=6293.473058
+nameplate text=i size=14mm lettering=engraved relief=1.2mm	passed	plate	1	12.249023	20.746094	2.4	plate=567.876046
+channel	passed	channel-1	1	128.992965	211.105425	35.0	channel-1=162905.261913
+channel	passed	channel-2	1	68.993819	214.710111	35.0	channel-2=162181.023553
+channel	passed	channel-pin-1	1	5.0	5.0	24.0	channel-pin-1=466.239559
+channel	passed	channel-pin-2	1	5.0	5.0	24.0	channel-pin-2=466.239559
+channel	passed	channel-3	2	128.992965	211.105425	35.0	channel-3=162905.261913
+channel	passed	channel-pin-3	2	5.0	5.0	24.0	channel-pin-3=466.239559
+channel	passed	channel-pin-4	2	5.0	5.0	24.0	channel-pin-4=466.239559
+channel radius=200mm turn=90deg width=60mm height=20mm floor=8mm	refused
+channel radius=900mm turn=20deg width=120mm height=80mm floor=20mm wall=10mm	passed	channel-1	1	132.751874	166.702251	80.0	channel-1=563056.405395
+channel radius=900mm turn=20deg width=120mm height=80mm floor=20mm wall=10mm	passed	channel-2	2	132.751874	166.702251	80.0	channel-2=563056.405395
+channel radius=900mm turn=20deg width=120mm height=80mm floor=20mm wall=10mm	passed	channel-pin-1	2	5.0	5.0	24.0	channel-pin-1=466.239559
+channel radius=900mm turn=20deg width=120mm height=80mm floor=20mm wall=10mm	passed	channel-pin-2	2	5.0	5.0	24.0	channel-pin-2=466.239559
+channel radius=900mm turn=20deg width=120mm height=80mm floor=20mm wall=10mm	passed	channel-pin-3	2	5.0	5.0	24.0	channel-pin-3=466.239559
+channel radius=900mm turn=20deg width=120mm height=80mm floor=20mm wall=10mm	passed	channel-pin-4	2	5.0	5.0	24.0	channel-pin-4=466.239559
+channel tails=on	passed	channel-1	1	128.992965	211.105425	35.0	channel-1=162694.06941
+channel tails=on	passed	channel-2	1	68.993819	217.358215	35.0	channel-2=163199.92349
+channel tails=on	passed	channel-3	2	128.992965	213.753529	35.0	channel-3=164135.354352
+channel radius=400mm turn=40deg width=80mm tails=on	refused
+channel radius=200mm turn=90deg width=40mm height=15mm floor=2mm wall=2mm	refused
+channel radius=300mm turn=45deg height=50mm tails=on	refused

@@ -18,6 +18,44 @@ refused, and 2 if a file or an argument is wrong.
 
 The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bcad) and [channel](../models/channel.bcad) show most of it.
 
+## A whole model
+
+```bcad
+//! A bracket for a wall, with screw holes along its middle
+
+/// Along the wall
+input length: Length = 80mm in 30mm..=200mm
+/// How many screws hold it
+input screws: Int = 2 in 1..=5
+
+/// The hole that a screw goes through, wider at the top for its head
+struct Screw { hole: Length, head: Length }
+
+fn build() -> Result<Design> {
+    let screw = Screw(hole: printer.hole(4mm), head: 8.5mm)
+    let thick = 5mm
+    let gap = length / screws
+    ensure(gap > screw.head + 4mm, "the screws are too close together")?
+
+    let bar = rounded_rectangle(width: length, height: 20mm, radius: 4mm)?.extrude(thick)?
+    let bracket = for i in 0..screws with bracket = bar {
+        let x = (i + 0.5) * gap - length / 2
+        bracket.cut(screw_hole(screw, thick)?.moved((x, 0mm, 0mm))?)?
+    }
+
+    let bracket = part("bracket", bracket)?
+    design(parts: [bracket], requirements: [mass_at_most(bracket, 30g, density: 1.24g/cm3)])
+}
+
+fn screw_hole(screw: Screw, thick: Length) -> Result<Solid> {
+    let through = cylinder(radius: screw.hole / 2, height: thick + 2mm, at: (0mm, 0mm, -1mm))?
+    let sink = cone(bottom: screw.hole / 2, top: screw.head / 2, height: 2.5mm, at: (0mm, 0mm, thick - 2.5mm))?
+    // a little more on top, so that the cut goes through the face
+    let above = cylinder(radius: screw.head / 2, height: 1mm, at: (0mm, 0mm, thick))?
+    through.join(sink)?.join(above)
+}
+```
+
 ## A file
 
 | Item | Example |
