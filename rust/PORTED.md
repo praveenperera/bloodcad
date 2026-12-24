@@ -109,10 +109,11 @@ None of these is started. They stand by what they are for.
 | Repair, and surfaces found in files | `heal`, `heal_edge`, `repair`, `repair_cut`, `repair_doubt`, `repair_flaps`, `repair_holes`, `shapes`, `shapes_faces`, `shapes_family`, `shapes_fit`, `shapes_grow`, `shapes_net`, `shapes_proof`, `shapes_rolled`, `shapes_scatter`, `shapes_snap`, `simplify`, `simplify_ground`, `simplify_proof`, `simplify_thin` |
 | Files, colors and messages | `color`, `dxf`, `glb`, `glb_scene`, `import_outline`, `obj`, `show` |
 
-## A fault that both engines have
+## A fault of Blood that Rust does not have
 
-`Sheet::extrude`, `Sheet::extrude_by` and `Sheet::revolve` can return two bodies that cross each other. It takes a drawing
-with two profiles that are closer together than the tolerance, such as a disk in a ring with a gap of 0.003 mm. The check of
-the drawing uses more facets until the profiles stay apart, but each profile is then swept with facets of its own.
-`FileMesh::new` refuses such a solid, so it does not reach a file. A repair hands the facets that the check found on to the
-sweep.
+`Sheet.extrude`, `extrude_by` and `revolve` of Blood can return bodies that cross each other. It takes a drawing with two
+profiles that are closer together than the tolerance, such as a disk in a ring with a gap of 0.003 mm. The check of the
+drawing uses more facets until the profiles stay apart, but each profile is then swept with facets of its own, and turned in
+steps of its own. Here all profiles get the facets that the check found, and turn in the same steps. Drawings with one
+profile, and with several that lie farther apart, give the same prisms as before. A turn of several profiles can have more
+steps for those near the axis.
