@@ -31,7 +31,8 @@ A file that somebody changed is never replaced: the export is refused then, also
 it does not know of files that no export has named. Only a changed picture just stays. Lines that begin with `left` name files of an earlier export that are still there.
 After `--anew` such a file no longer fits the new ones, so do not open it together with them.
 
-The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bcad) and [channel](../models/channel.bcad) show most of it.
+The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bcad), [channel](../models/channel.bcad) and
+[bassinet](../models/bassinet.bcad) show most of it. The last one has curved skins and parts with a spot.
 
 An export draws the design too. Look at `pictures/overview.png` in its folder first, and at `pictures/assembled.png`, which has the finished object from
 six sides and cut open: a wall that is missing shows there and in no number. `note:` in the answer says what a picture found, or why there is none.
@@ -407,7 +408,6 @@ Some shapes have no exact step. These work on a grid of cells:
 - `mated.assembly().check_clearance(least: 0.15mm, touching: [pair(lid, box)])?` refuses parts that overlap or come too close
 - A part stands for its name in all of these. Give a rough `place:` where several places would be right
 
-## Text and long parts
 ## Plates
 
 A part goes where there is room, or with `plate: 2` where there is room on that plate. `print: turn(180deg, around: X)` lays it on another side.
@@ -416,6 +416,7 @@ Parts keep 5 mm between the boxes around them. Some can lie closer, such as fram
 the bed. Nothing moves or turns it there, and other parts go around the box of it. The report measures the real gap between the shapes, and tells
 when a part hangs over the bed. A spot needs a `plate`, and the pieces of a `split` part have none in common.
 
+## Text and long parts
 
 - `font.draw(text, size, align: .Center)?` gives a `Drawing` from an `input font: Font = "file.ttf"`. Let raised letters begin a little inside of
   the part, and engraved ones end a little outside of its face

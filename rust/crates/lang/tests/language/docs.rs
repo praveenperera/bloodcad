@@ -44,6 +44,7 @@ fn the_models_are_right() {
             include_str!("../../../../models/nameplate.bcad"),
         ),
         ("channel", include_str!("../../../../models/channel.bcad")),
+        ("bassinet", include_str!("../../../../models/bassinet.bcad")),
     ] {
         assert_right(name, text);
     }
