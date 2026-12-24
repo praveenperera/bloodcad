@@ -7,7 +7,6 @@
 
 mod common;
 
-use std::fmt::Write;
 use std::sync::Arc;
 
 use bloodcad_kernel::{Affine, Direction, RoundOptions, Solid, V3, cylinder, v3};
@@ -81,6 +80,30 @@ fn groove(d: &mut Dice) -> Case {
         part.cut(&slot).unwrap(),
         vec![face(0.0, wide / 2.0, t / 4.0)],
         face(long, wide / 2.0, t / 4.0),
+        v3(0.0, 0.0, up),
+        of(long, t).min(of(long - at, left)),
+    )
+}
+
+/// An arm with a slit that is thinner than any cell, and so little left below it that the end of the
+/// slit decides
+fn slit(d: &mut Dice) -> Case {
+    let (long, wide) = (d.between(12.0, 30.0), d.between(3.0, 10.0));
+    let gap = 10f64.powf(d.between(-2.0, -0.7));
+    let left = d.between(0.85, 2.5);
+    let t = left + d.between(0.6, 2.0);
+    let at = long * d.between(0.15, 0.5);
+    let part = boxed(v3(0.0, 0.0, 0.0), v3(long, wide, t));
+    let slot = boxed(v3(at, -1.0, left), v3(at + gap, wide + 1.0, t + 1.0));
+    let of = |arm: f64, t: f64| LIMIT * wide * t * t / (6.0 * arm);
+    let up = if d.between(0.0, 1.0) > 0.2 { 1.0 } else { -1.0 };
+    case(
+        format!(
+            "slit {gap:.3} wide, {left:.2} of {t:.2} left at {at:.1} of {long:.1} by {wide:.1}"
+        ),
+        part.cut(&slot).unwrap(),
+        vec![face(0.0, wide / 2.0, left / 2.0)],
+        face(long, wide / 2.0, left / 2.0),
         v3(0.0, 0.0, up),
         of(long, t).min(of(long - at, left)),
     )
@@ -386,8 +409,9 @@ fn sweep(kind: &str, make: fn(&mut Dice) -> Case, seed: u64) {
     };
     let count = read("CASES", 8);
     let mut d = Dice(seed + 100 * u64::from(read("SEED", 0)));
-    let (mut out, mut wrong) = (String::new(), 0);
+    let mut wrong = 0;
     let mut tally = [[0; 4]; 3];
+    let mut least = f64::INFINITY;
     for n in 0..count {
         let mut case = make(&mut d);
         let layers = layered(&mut case, &mut d);
@@ -412,32 +436,43 @@ fn sweep(kind: &str, make: fn(&mut Dice) -> Case, seed: u64) {
         };
         let service = Service::new(Lasts::Moment, Temperature::ROOM);
         let begun = std::time::Instant::now();
+        // a part that is asked too much would bend too far to be judged, which hides a wrong answer
+        let plastic = if share > 1.0 {
+            common::stiff_plastic(LIMIT, layers, 1e6)
+        } else {
+            plastic(LIMIT, layers)
+        };
         let answer = Question::new(
             &Arc::new(case.part),
             Ask::Carries(vec![load]),
             supports,
             service,
             case.print,
-            &plastic(LIMIT, layers),
+            &plastic,
         )
         .unwrap()
         .with_safety(Safety::new(1.0).unwrap())
         .answer();
         let verdict = answer.verdict();
         tally[band][verdict as usize] += 1;
+        // how much of the formula the high end of the range reaches
+        let reaches = answer
+            .weakest()
+            .map_or(f64::INFINITY, |w| w.uses.high() / share);
+        least = least.min(reaches);
         let is_wrong = verdict == Verdict::Holds && share > 1.0;
         wrong += usize::from(is_wrong);
-        writeln!(
-            out,
-            "{}{share:.2} of {}, {:.1?}: {}",
+        // at once, so that a sweep that is stopped still tells something
+        eprintln!(
+            "{}{share:.2} of {}, {:.1?}, high end {reaches:.2} of the formula: {}",
             if is_wrong { "WRONG " } else { "" },
             case.name,
             begun.elapsed(),
             common::told(&answer)
-        )
-        .unwrap();
+        );
     }
-    eprintln!("{out}{kind}: holds, fails, not clear, not supported");
+    eprintln!("{kind}: the high end is {least:.2} of the formula or more");
+    eprintln!("{kind}: holds, fails, not clear, not supported");
     for (band, tally) in ["0.25 to 0.5", "0.5 to 0.95", "1.02 to 1.4"]
         .iter()
         .zip(tally)
@@ -451,6 +486,12 @@ fn sweep(kind: &str, make: fn(&mut Dice) -> Case, seed: u64) {
 #[ignore = "takes minutes"]
 fn grooves() {
     sweep("grooves", groove, 1);
+}
+
+#[test]
+#[ignore = "takes minutes"]
+fn slits() {
+    sweep("slits", slit, 12);
 }
 
 #[test]
