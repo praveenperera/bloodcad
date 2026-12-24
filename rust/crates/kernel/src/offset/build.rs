@@ -3,7 +3,6 @@
 use crate::boolean::{Look, Operation, Take, Task, combine_marked};
 use crate::budget::Limit;
 use crate::error::ShapeErrorKind::{Nothing, Tangled};
-use crate::file_mesh::FileMesh;
 use crate::ids::Table;
 use crate::offset::error::{GridWall, OffsetError};
 use crate::offset::even::{EvenBase, Stay};
@@ -335,7 +334,7 @@ impl<'a> Layer<'a> {
                 Err(e) if e.kind == Tangled => continue,
                 Err(e) => return Err(e.into()),
             };
-            if FileMesh::new([&solid]).is_ok() {
+            if solid.keeps_every_triangle_in_file() {
                 return Ok(Tidied {
                     solid,
                     for_file: true,

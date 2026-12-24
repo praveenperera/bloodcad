@@ -49,8 +49,8 @@ fn at_point(p: V3) -> Bounds {
 /// Bodies may touch. Surfaces that cross are not looked for, and a cavity is only tested at one of
 /// its points
 ///
-/// The points are in the order in which the triangles use them. [`kernel::FileMesh`] keeps that of
-/// the solid and refuses a triangle that rounding took away, where this one leaves it out
+/// The points are in the order in which the triangles use them, where [`kernel::FileMesh`] keeps that
+/// of the solid. Both leave out a triangle that rounding takes away
 #[derive(Clone, PartialEq)]
 pub(crate) struct Mesh {
     pub(super) points: Vec<V3>,

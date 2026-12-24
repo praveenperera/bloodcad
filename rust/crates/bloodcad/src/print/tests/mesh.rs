@@ -1,6 +1,6 @@
 //! Which triangles are a solid that a file can hold
 
-use bloodcad_kernel::{V3, v3};
+use bloodcad_kernel::{Affine, FileMesh, RoundOptions, Solid, V3, cylinder, v3};
 
 use super::super::mesh::Traced;
 use super::{BLOCK, Mesh, Result, between, block, corners, reversed, said, two};
@@ -294,4 +294,81 @@ fn a_broken_stl_file_is_refused() {
     );
     let text = "solid box".repeat(20);
     assert!(said(read(text.as_bytes())).ends_with("Text STL files are not supported"));
+}
+
+/// Numbers from 0 to 1 that are the same in every run
+fn random(seed: u64) -> impl FnMut() -> f64 {
+    let mut state = seed;
+    move || {
+        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut x = state;
+        x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        ((x ^ (x >> 31)) >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+/// A small round part with a hole, turned any way and far from the origin, where rounding takes many
+/// of its triangles away
+fn far_part(seed: u64) -> Solid {
+    let mut next = random(seed);
+    let mut between = |low: f64, high: f64| low + (high - low) * next();
+    let radius = 10f64.powf(between(-1.6, 0.0));
+    let rod = cylinder(radius, radius * between(0.2, 3.0), RoundOptions::default()).unwrap();
+    let hole = RoundOptions {
+        at: v3(between(0.0, radius), 0.0, -1.0),
+        ..RoundOptions::default()
+    };
+    let hole = cylinder(radius * between(0.1, 0.9), 9.0, hole).unwrap();
+    let part = rod.cut(&hole).unwrap();
+    // each step is as likely to be small as to be large
+    let far = 10f64.powf(between(4.5, 4.95));
+    let turn = Affine::turn_x(between(0.0, 360.0)).then(Affine::turn_z(between(0.0, 360.0)));
+    let place = v3(far, far * between(0.0, 1.0), far * between(0.0, 1.0));
+    part.moved(turn.then(Affine::shift(place))).unwrap()
+}
+
+/// The triangles by the bits of their corners, each from its lowest corner on
+fn by_bits(all: impl Iterator<Item = [[f32; 3]; 3]>) -> Vec<[[u32; 3]; 3]> {
+    let mut all: Vec<[[u32; 3]; 3]> = all
+        .map(|t| {
+            let mut t = t.map(|p| p.map(f32::to_bits));
+            let low = (0..3).min_by_key(|&i| t[i]).unwrap();
+            t.rotate_left(low);
+            t
+        })
+        .collect();
+    all.sort_unstable();
+    all
+}
+
+#[test]
+fn text_files_take_what_the_export_takes_and_hold_the_same_triangles() {
+    let (mut whole, mut fewer, mut refused) = (0, 0, 0);
+    for seed in 0..600 {
+        let part = far_part(seed);
+        let (export, text) = (Mesh::of(&part), FileMesh::new([&part]));
+        match (export, text) {
+            (Ok(export), Ok(text)) => {
+                let spots = |t: [V3; 3]| t.map(|p| [p.x as f32, p.y as f32, p.z as f32]);
+                let of_text = |t: &[u32; 3]| t.map(|p| text.points()[p as usize]);
+                assert_eq!(
+                    by_bits(export.places().map(spots)),
+                    by_bits(text.triangles().iter().map(of_text)),
+                    "seed {seed}"
+                );
+                if export.triangle_count() < part.triangle_count() {
+                    fewer += 1;
+                } else {
+                    whole += 1;
+                }
+            }
+            (Err(_), Err(_)) => refused += 1,
+            (export, text) => panic!("seed {seed}: {export:?} and {:?}", text.err()),
+        }
+    }
+    assert!(
+        whole > 50 && fewer > 50 && refused > 50,
+        "{whole} {fewer} {refused}"
+    );
 }

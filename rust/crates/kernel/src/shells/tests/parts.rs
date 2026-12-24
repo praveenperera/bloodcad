@@ -20,7 +20,7 @@ fn slanted_branch(less: f64) -> Solid {
 /// Checks that a part is in one piece that a file can hold, with nothing missing
 #[track_caller]
 fn assert_good(made: &Walled) {
-    assert!(made.solid.fits_file());
+    assert!(made.solid.keeps_every_triangle_in_file());
     assert_eq!(made.solid.shell_count(), 1);
     assert_eq!(by_grid(made).left_out, 0.0);
 }
