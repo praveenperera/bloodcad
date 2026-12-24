@@ -455,3 +455,31 @@ let f = circle(radius: 3)?";
         ]
     );
 }
+
+#[test]
+fn a_press_fit_is_no_clearance() {
+    let lines = |fit: &str| {
+        format!(
+            "let a = part(\"a\", box(width, depth: 5mm, height: 5mm, center: (0mm, 0mm, 0mm))?)?
+let b = part(\"b\", box(width, depth: 5mm, height: 5mm, center: (0mm, 6mm, 0mm))?)?
+let _made = design(parts: [a, b], fits: [{fit}?])?"
+        )
+    };
+    let told = |fit: &str| {
+        let source = Source::new("example.bcad", around(&lines(fit)));
+        let outcome = run_with(&source, &[]);
+        errors(&outcome).into_iter().cloned().collect::<Vec<_>>()
+    };
+    let refused = told("clearance(a, b, .Press)");
+    assert_eq!(refused.len(), 1);
+    assert_eq!(refused[0].code_text(), "no_gap");
+    assert!(
+        refused[0]
+            .hint
+            .as_deref()
+            .unwrap_or_default()
+            .contains("`press`")
+    );
+    assert!(told("press(a, b)").is_empty());
+    assert!(told("clearance(a, b, .Sliding)").is_empty());
+}
