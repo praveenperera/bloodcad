@@ -304,3 +304,6 @@ impl Looks<'_> {
         floor.unblocked(far, shared, &steeper).concat()
     }
 }
+
+#[cfg(test)]
+mod tests;
