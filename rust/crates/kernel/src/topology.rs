@@ -3,11 +3,11 @@
 mod curvature;
 mod edges;
 mod faces;
-mod finder;
+pub(crate) mod finder;
 mod found;
 mod loops;
 mod near;
-mod short;
+pub(crate) mod short;
 mod summary;
 
 use crate::budget::check_budget;

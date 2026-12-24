@@ -4,6 +4,7 @@
 //! the surfaces of the faces and by how these meet, never by how the part was made
 
 mod cones;
+mod find;
 mod holes;
 mod kinds;
 mod pockets;
@@ -27,6 +28,7 @@ use kinds::{Spot, Way};
 use rims::{Rims, by_key};
 use rows::Rows;
 
+pub use find::{FeatureFinder, FeatureRule, FeatureShape, Features};
 pub use kinds::{FeatureKind, HoleEnd, OutlineShape};
 pub use rows::{RoundRow, RoundStep, RowEnd, RowLong, ShaftFlat};
 
@@ -152,7 +154,7 @@ impl<'s> Topology<'s> {
     ///
     /// A flat face alone is no feature. Neither is a curved face whose surface nobody knows: look
     /// for `Free` in [`Topology::faces`]. Two holes on one line with a gap between them are two
-    pub fn features(&self) -> Vec<Feature> {
+    pub fn features(&self) -> Features<'_, 's> {
         let mut s = Search::new(self);
         let walls = self.round_walls();
         // narrow kinds come before wide ones, since a face goes to the first that takes it
@@ -167,7 +169,10 @@ impl<'s> Topology<'s> {
         s.add_rest();
         s.add_floors();
         let rows = s.rows(&walls);
-        self.numbered(s.finds.into_vec(), rows)
+        Features {
+            t: self,
+            all: self.numbered(s.finds.into_vec(), rows),
+        }
     }
 
     /// Puts the finds in order and tells each its row
