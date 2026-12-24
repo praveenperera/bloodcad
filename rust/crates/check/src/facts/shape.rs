@@ -3,6 +3,8 @@
 use std::cmp::Ordering;
 use std::ops::ControlFlow;
 
+use rayon::prelude::*;
+
 use crate::mesh::Triangle;
 use crate::overlap::Solid;
 use crate::point::{Bounds, Point, axis};
@@ -260,7 +262,7 @@ impl<'a> Shape<'a> {
         let beyond = |far: f64| (far * far).next_up();
         for s in &self.solids {
             let mut best = beyond(found.far);
-            s.tree.nearest_first(p, &mut best, |f, best| {
+            s.tree.nearest_first(p, &mut best, |_, f, best| {
                 let at = f.nearest(p);
                 let far = (at - p).len();
                 if far < found.far && f.cross().len() > 0.0 {
@@ -325,9 +327,15 @@ impl<'a> Shape<'a> {
         let whole: f64 = self.triangles().map(|t| t.cross().len()).sum();
         let count = f64::from(WALL_PLACES);
         let (mut before, mut done) = (0.0, 0_u32);
-        let mut found = Thinnest {
-            least: None,
-            looked: 0,
+        let mut search = ThinSearch {
+            shape: self,
+            limit: most,
+            found: Thinnest {
+                least: None,
+                looked: 0,
+            },
+            waiting: Vec::new(),
+            room: LEAST_WAITING,
         };
         for t in self.triangles() {
             let (u, v) = t.sides();
@@ -359,16 +367,64 @@ impl<'a> Shape<'a> {
             }
             let out = t.normal();
             for p in places {
-                if within.is_some_and(|b| !b.holds(p)) {
-                    continue;
-                }
-                found.looked += 1;
-                let limit = found.least.map_or(most, |(x, _)| x);
-                if let Some(x) = self.wall_below(p, out, limit).filter(|&x| x < limit) {
-                    found.least = Some((x, p.along(out, -x / 2.0)));
+                if within.is_none_or(|b| b.holds(p)) {
+                    search.add(p, out);
                 }
             }
         }
-        found
+        search.finish()
+    }
+}
+
+/// How many places are measured at once at the least and at the most
+const LEAST_WAITING: usize = 256;
+const MOST_WAITING: usize = 1 << 15;
+
+/// Measures walls one after another in many threads
+///
+/// A place is only asked for a wall that is thinner than all before it. A line that is shorter meets fewer edges that leave
+/// it without an answer, so the limit of each place has to be the one that it has when they are measured in order
+struct ThinSearch<'a, 'b> {
+    shape: &'a Shape<'b>,
+    limit: f64,
+    found: Thinnest,
+    waiting: Vec<(Point, Point)>,
+    room: usize,
+}
+
+impl ThinSearch<'_, '_> {
+    fn add(&mut self, p: Point, out: Point) {
+        self.found.looked += 1;
+        self.waiting.push((p, out));
+        if self.waiting.len() >= self.room {
+            self.measure();
+        }
+    }
+
+    fn measure(&mut self) {
+        let mut left = self.waiting.as_slice();
+        while !left.is_empty() {
+            let limit = self.limit;
+            let thinner = |(i, &(p, out)): (usize, &(Point, Point))| {
+                let wall = self.shape.wall_below(p, out, limit);
+                wall.filter(|&x| x < limit)
+                    .map(|x| (i, x, p.along(out, -x / 2.0)))
+            };
+            // all before the first one that is thinner were asked with their own limit, and those behind it are asked again
+            let Some((i, x, at)) = left.par_iter().enumerate().find_map_first(thinner) else {
+                break;
+            };
+            self.limit = x;
+            self.found.least = Some((x, at));
+            left = &left[i + 1..];
+            self.room = LEAST_WAITING;
+        }
+        self.waiting.clear();
+        self.room = (2 * self.room).min(MOST_WAITING);
+    }
+
+    fn finish(mut self) -> Thinnest {
+        self.measure();
+        self.found
     }
 }

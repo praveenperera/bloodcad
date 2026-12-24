@@ -446,7 +446,7 @@ fn garbled_lines_get_an_answer_and_never_a_panic() {
             match judged {
                 Ok(judged) => {
                     assert!(
-                        judged.count > names.len() && judged.wrong <= judged.count,
+                        judged.count > names.len() && judged.missed.len() <= judged.count,
                         "{line}"
                     );
                     1

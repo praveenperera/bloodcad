@@ -1,0 +1,30 @@
+[package]
+name = "bloodcad-compare"
+description = "Compares the files of two engines without any code of either"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+bloodcad-check = { workspace = true }
+clap = { workspace = true }
+mimalloc = { workspace = true }
+rayon = "1.12"
+sha2 = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+# numbers that are read back have to be the ones that were written, since sets are compared as they are
+serde_json = { version = "1", features = ["float_roundtrip"] }
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[lints]
+workspace = true
+
+[[test]]
+name = "compare"
+path = "tests/compare/main.rs"

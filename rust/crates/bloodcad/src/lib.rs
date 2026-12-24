@@ -35,6 +35,7 @@ mod font;
 mod implicit;
 mod inexact;
 mod joint;
+mod measure;
 mod name;
 mod part;
 mod path;
@@ -66,6 +67,7 @@ pub use finder::{CornerFinder, EdgeFinder, FaceFinder, Order, corners, edges, fa
 pub use font::Font;
 pub use implicit::{Graded, Implicit, Ramp};
 pub use joint::{Dovetails, Joint, Pins, Seam};
+pub use measure::{Balance, MainBox, Unrolled};
 pub use name::Name;
 pub use part::{Body, Brim, Part, Supports};
 pub use path::Path;
@@ -92,3 +94,11 @@ pub fn degrees(count: f64) -> Angle {
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/faces.md")]
 struct FacesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/measuring.md")]
+struct MeasuringGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/fields.md")]
+struct FieldsGuide;

@@ -11,11 +11,11 @@ use crate::cases::{Case, Family};
 use crate::dice::Dice;
 
 impl Hash {
-    fn number(&mut self, x: f64) {
+    pub(super) fn number(&mut self, x: f64) {
         self.add(bits(x));
     }
 
-    fn place(&mut self, p: V3) {
+    pub(super) fn place(&mut self, p: V3) {
         for x in [p.x, p.y, p.z] {
             self.number(x);
         }
@@ -84,7 +84,7 @@ impl Hash {
         }
     }
 
-    fn done(&self, name: &str, count: usize) -> String {
+    pub(super) fn done(&self, name: &str, count: usize) -> String {
         format!("{name}{count}:{}", self.0)
     }
 }
@@ -106,7 +106,7 @@ fn name_error(kind: &FaceNameErrorKind) -> String {
     }
 }
 
-fn error(kind: InspectErrorKind) -> String {
+pub(super) fn error(kind: InspectErrorKind) -> String {
     format!("InspectError.{kind:?}")
 }
 

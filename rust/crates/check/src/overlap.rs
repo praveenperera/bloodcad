@@ -272,3 +272,65 @@ impl Mesh {
         pieces.iter().all(|&p| seen[p as usize])
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::f64::consts::PI;
+
+    use super::*;
+    use crate::test_support::{brick, mesh};
+
+    fn share(a: &[[Point; 3]], b: &[[Point; 3]]) -> bool {
+        let solids = [a, b].map(mesh);
+        let [a, b] = solids;
+        let all = [Solid::new(a, Owner::Part(1)), Solid::new(b, Owner::Part(2))];
+        !clashes(&all, 0.0).is_empty()
+    }
+
+    #[test]
+    fn thin_overlaps_along_shared_planes_are_found_and_contact_is_not_one() {
+        let cube = brick([0.0; 3], [10.0; 3]);
+        let cases = [
+            (9.999, 0.0, true),
+            (9.0, 9.0, true),
+            (0.0, 0.0, true),
+            (5.0, 9.999, true),
+            (10.0, 0.0, false),
+            (10.0, 10.0, false),
+            (12.0, 0.0, false),
+            (10.000_05, 3.0, false),
+        ];
+        for (x, y, want) in cases {
+            let copy = brick([x, y, 0.0], [x + 10.0, y + 10.0, 10.0]);
+            assert_eq!(share(&cube, &copy), want, "{x}, {y}");
+        }
+    }
+
+    /// The place that a file gives a block that lies turned and `away` from the origin: rounded there, and then moved back
+    fn filed(shape: Vec<[Point; 3]>, degrees: f64, away: f64) -> Vec<[Point; 3]> {
+        let (sin, cos) = (degrees * PI / 180.0).sin_cos();
+        let round = |x: f64| f64::from(x as f32);
+        let place = |p: Point| {
+            let x = round(p.x * cos + p.y * sin + away) - away;
+            let y = round(p.y * cos - p.x * sin);
+            Point::new(x * cos - y * sin, x * sin + y * cos, round(p.z))
+        };
+        shape.into_iter().map(|t| t.map(place)).collect()
+    }
+
+    #[test]
+    fn long_parts_that_lie_turned_on_the_bed_may_touch_though_their_files_are_rounded() {
+        for i in 0..60 {
+            let degrees = 3.7 + f64::from(i) * 1.3;
+            let first = brick([0.0, -300.0, 0.0], [10.0, 300.0, 35.0]);
+            let first = filed(first, degrees, 700.0);
+            let across = PI * f64::from(i) / 60.0;
+            // beside it without a gap, and then 0.001 mm too close
+            for (x, want) in [(10.0, false), (9.999, true)] {
+                let second = brick([x, -299.0, 0.0], [x + 10.0, 301.0 - across, 35.0]);
+                let second = filed(second, -degrees, -700.0);
+                assert_eq!(share(&first, &second), want, "at {degrees} degrees and {x}");
+            }
+        }
+    }
+}

@@ -52,8 +52,8 @@ impl SizeRange {
 
 /// How far the volume of some bodies may be off, as every face can move by its own error
 ///
-/// This leaves out what the edges between moved faces add. The error of a face is three times what the
-/// stress runs ever found, which leaves room for that
+/// This leaves out what the edges between moved faces add. The error of a face is more than twice
+/// what the stress runs ever found, which leaves room for that
 pub(crate) fn volume_error(bodies: &[Body]) -> Volume {
     let of_body = |body: &Body| -> f64 {
         let s = body.solid().kernel();
