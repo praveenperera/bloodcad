@@ -408,6 +408,14 @@ Some shapes have no exact step. These work on a grid of cells:
 - A part stands for its name in all of these. Give a rough `place:` where several places would be right
 
 ## Text and long parts
+## Plates
+
+A part goes where there is room, or with `plate: 2` where there is room on that plate. `print: turn(180deg, around: X)` lays it on another side.
+Parts keep 5 mm between the boxes around them. Some can lie closer, such as frames whose arms reach beside each other:
+`part("left", frame, plate: 2, spot: (-9mm, 20mm))?` puts the origin of the part, after its `print` turn, at that place, counted from the middle of
+the bed. Nothing moves or turns it there, and other parts go around the box of it. The report measures the real gap between the shapes, and tells
+when a part hangs over the bed. A spot needs a `plate`, and the pieces of a `split` part have none in common.
+
 
 - `font.draw(text, size, align: .Center)?` gives a `Drawing` from an `input font: Font = "file.ttf"`. Let raised letters begin a little inside of
   the part, and engraved ones end a little outside of its face
