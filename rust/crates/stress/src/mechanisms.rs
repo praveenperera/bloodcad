@@ -1,6 +1,7 @@
 //! Assemblies and mechanisms, judged by places and shapes that are known from how they were made
 
 mod boxes;
+mod gears;
 mod mated;
 mod trees;
 
@@ -21,6 +22,22 @@ pub enum Mechanism {
     Trees,
     /// Planes and axes of a leaning plate with a bore
     Axes,
+    /// Gears and rings of all sizes, some of which cannot exist
+    Gears,
+    /// Two gears side by side, or one in a ring
+    Meshes,
+    /// A gear beside a rack
+    Racks,
+    /// Two gears whose axes meet
+    Bevels,
+    /// A worm and its wheel, whole and in halves
+    Worms,
+    /// A sun, planets and their ring
+    Trains,
+    /// Planetary sets that print together
+    Sets,
+    /// A crank that moves a wheel by steps
+    Steps,
 }
 
 /// What came out of one case
@@ -46,13 +63,21 @@ impl MechanismVerdict {
 
 impl Mechanism {
     /// Every family
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 14] = [
         Self::Chains,
         Self::Loops,
         Self::Linkages,
         Self::Torn,
         Self::Trees,
         Self::Axes,
+        Self::Gears,
+        Self::Meshes,
+        Self::Racks,
+        Self::Bevels,
+        Self::Worms,
+        Self::Trains,
+        Self::Sets,
+        Self::Steps,
     ];
 
     /// The name on the command line
@@ -64,6 +89,14 @@ impl Mechanism {
             Self::Torn => "torn",
             Self::Trees => "trees",
             Self::Axes => "axes",
+            Self::Gears => "gears",
+            Self::Meshes => "meshes",
+            Self::Racks => "racks",
+            Self::Bevels => "bevels",
+            Self::Worms => "worms",
+            Self::Trains => "trains",
+            Self::Sets => "sets",
+            Self::Steps => "steps",
         }
     }
 
@@ -76,6 +109,14 @@ impl Mechanism {
             Self::Torn => MateRun::torn(seed).judge(),
             Self::Trees => trees::judge_tree(seed),
             Self::Axes => trees::judge_axes(seed),
+            Self::Gears => gears::judge_gear(seed),
+            Self::Meshes => gears::judge_mesh(seed),
+            Self::Racks => gears::judge_rack(seed),
+            Self::Bevels => gears::judge_bevel(seed),
+            Self::Worms => gears::judge_worm(seed),
+            Self::Trains => gears::judge_train(seed),
+            Self::Sets => gears::judge_set(seed),
+            Self::Steps => gears::judge_steps(seed),
         }
     }
 
@@ -88,6 +129,14 @@ impl Mechanism {
             Self::Torn => MateRun::torn(seed).digest(),
             Self::Trees => trees::digest_tree(seed),
             Self::Axes => trees::digest_axes(seed),
+            Self::Gears => gears::digest_gear(seed),
+            Self::Meshes => gears::digest_mesh(seed),
+            Self::Racks => gears::digest_rack(seed),
+            Self::Bevels => gears::digest_bevel(seed),
+            Self::Worms => gears::digest_worm(seed),
+            Self::Trains => gears::digest_train(seed),
+            Self::Sets => gears::digest_set(seed),
+            Self::Steps => gears::digest_steps(seed),
         }
     }
 }
