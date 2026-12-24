@@ -936,3 +936,39 @@ fn a_direction_too_long_for_its_length_is_refused_and_not_left_out() {
     assert_eq!(placed("0.,7.,0.").unwrap(), 1.0);
     assert_eq!(placed("0.,1.E200,0.").unwrap_err().kind, BadNumber);
 }
+
+#[test]
+fn a_body_that_is_only_a_surface_has_its_color_too() {
+    let (red, green) = ("1.,0.,0.", "0.,1.,0.");
+    let color = |is_model: bool, styles: &[(&str, &str)]| {
+        let mut s = Sample::default();
+        let bar = s.bar("bar", 1.0, 2.0);
+        let c = s.context();
+        let shell = s.all("CLOSED_SHELL")[0];
+        if is_model {
+            s.set(bar, format!("SHELL_BASED_SURFACE_MODEL('',({shell}))"));
+        } else {
+            // the solid stands on its shell by way of another record
+            let turned = s.add(format!("ORIENTED_CLOSED_SHELL('',*,{shell},.T.)"));
+            s.set(bar, format!("MANIFOLD_SOLID_BREP('bar',{turned})"));
+        }
+        s.part("Bar", &[bar], c);
+        for (word, share) in styles {
+            for item in s.all(word) {
+                let color = s.add(format!("COLOUR_RGB('',{share})"));
+                let style = s.add(format!("PRESENTATION_STYLE_ASSIGNMENT(({color}))"));
+                s.add(format!("STYLED_ITEM('',({style}),{item})"));
+            }
+        }
+        s.read().bodies[0].painted().unwrap().color()
+    };
+    let (model, shell, face) = ("SHELL_BASED_SURFACE_MODEL", "CLOSED_SHELL", "ADVANCED_FACE");
+    assert_eq!(color(true, &[]), None);
+    for word in [model, shell, face] {
+        assert_eq!(color(true, &[(word, red)]), Some(RED), "{word}");
+    }
+    assert_eq!(color(true, &[(model, red), (face, green)]), Some(RED));
+    assert_eq!(color(true, &[(model, red), (shell, green)]), Some(GREEN));
+    assert_eq!(color(false, &[(face, red)]), Some(RED));
+    assert_eq!(color(false, &[(shell, red)]), Some(RED));
+}

@@ -124,6 +124,8 @@ Changed on purpose:
   broken outline
 - **A direction whose length is beyond all numbers is refused.** Blood divides by it and gets no direction, which it takes for one that the
   file leaves out, so a part can stand turned the wrong way
+- **Bodies written as nothing but their surface have their color**, and so have faces and shells behind an `ORIENTED_CLOSED_SHELL`. Blood gives
+  them none. The color of a surface counts before that of the model it is in, and both before those of the faces
 - **Whether a body was read is a `Result`** with its shape, so `off` cannot be asked of a body that has none
 
 ### The listing
