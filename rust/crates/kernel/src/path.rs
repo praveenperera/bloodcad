@@ -1,5 +1,6 @@
 //! Outlines: an open [`Path`] that grows curve by curve, and the closed [`Loop`] that it ends as
 
+mod chain;
 mod corner;
 mod pen;
 mod shapes;
@@ -19,6 +20,7 @@ use crate::tolerance::{JOIN, MOST_POINTS, REACH, Tolerance, is_off, whole_steps}
 use crate::trig::atan2;
 use crate::vector::{V2, v2};
 
+pub use chain::{Chain, ChainPen};
 pub use corner::{Corner, CornerCut};
 pub use pen::{Arrival, EllipseOptions, SmoothOptions, toward};
 pub use shapes::polyside_inner_radius;
@@ -202,7 +204,7 @@ impl Path {
 }
 
 /// Mirrors at the line through a point along a unit direction
-fn mirror_at(through: V2, d: V2) -> Affine2 {
+pub(crate) fn mirror_at(through: V2, d: V2) -> Affine2 {
     // columns of the reflection 2 d dᵀ - 1
     let x = v2(2.0 * d.x * d.x - 1.0, 2.0 * d.x * d.y);
     let y = v2(2.0 * d.x * d.y, 2.0 * d.y * d.y - 1.0);

@@ -156,7 +156,7 @@ fn every_unit_reads_back_and_is_unique() {
             "row {at}"
         );
         assert_eq!(
-            Unit::at_start(&format!("{} + 1", unit.symbol)).map(|u| u.symbol),
+            Unit::at_start(&format!("{} + 1", unit.symbol)).map(|(own, _)| own.symbol),
             Some(unit.symbol)
         );
         let one = Quantity::parse(&format!("1{}", unit.symbol)).unwrap();
@@ -165,7 +165,10 @@ fn every_unit_reads_back_and_is_unique() {
             (unit.dimension, unit.store(1.0))
         );
     }
-    assert_eq!(Unit::at_start("mm2 ").unwrap().symbol, "mm2");
+    assert_eq!(
+        Unit::at_start("mm2 ").map(|(own, len)| (own.symbol, len)),
+        Some(("mm2", 3))
+    );
     assert!(Unit::at_start("mmx").is_none() && Unit::at_start("mm_").is_none());
 }
 
@@ -179,6 +182,7 @@ fn texts_become_quantities_or_say_why_not() {
         ("2e-1cm", Length::mm(2.0).into()),
         ("0.5", Quantity::number(0.5)),
         ("3µm", Length::um(3.0).into()),
+        ("3μm", Length::um(3.0).into()),
         ("250g", Mass::kg(0.25).into()),
     ];
     for (text, expected) in good {
@@ -222,6 +226,8 @@ fn printing_gives_a_literal_that_reads_back() {
         ),
         (Mass::grams(12.4).into(), "12.4g"),
         (Mass::kg(2.0).into(), "2kg"),
+        // it has no finite count of kilograms
+        (Quantity::new(1e306, Dimension::MASS), "1e306 t"),
         (Density::grams_per_cm3(1.24).into(), "1.24g/cm3"),
         (Angle::degrees(-0.5).into(), "-0.5deg"),
         (Quantity::number(3.0), "3"),

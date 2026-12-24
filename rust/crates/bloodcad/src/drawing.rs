@@ -119,6 +119,12 @@ impl From<Loop> for Drawing {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drawing(pub(crate) Arc<kernel::Drawing>);
 
+impl From<kernel::Drawing> for Drawing {
+    fn from(drawing: kernel::Drawing) -> Self {
+        Self(Arc::new(drawing))
+    }
+}
+
 impl Drawing {
     fn made(
         made: std::result::Result<kernel::Drawing, kernel::ShapeError>,

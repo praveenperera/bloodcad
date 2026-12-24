@@ -1,17 +1,16 @@
 //! Functions for any quantity and any list, which no Rust function with fixed types could be
 
-use std::rc::Rc;
-
 use bloodcad_units::{Angle, Dimension};
 
 use super::call::Receiver;
 use super::expr::{element_kind, same_kind};
-use super::{Checked, Checker, Told, Typed};
+use super::{Checked, Checker, Told, Typed, article};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::kinds::{
-    AnyCode, Banks, Code, Kind, KindId, Record as RecordValue, Text, Variant, each, of_element,
+    AnyCode, Code, Elements, Kind, KindId, Record as RecordValue, Text, Variant, each, of_element,
 };
-use crate::machine::{Cause, Machine, Raised, finite, whole};
+use crate::machine::{Cause, GrowingList, Machine, Raised, Real, whole};
+use crate::place::Place;
 use crate::source::Span;
 use crate::syntax::{Argument, Expr, ExprKind};
 use crate::types::Type;
@@ -26,6 +25,7 @@ pub struct CoreFunction {
     /// What it does
     pub doc: &'static str,
     on: On,
+    does: Does,
 }
 
 /// What the first value of a function can be
@@ -40,53 +40,103 @@ enum On {
     Condition,
 }
 
+/// Which function it is, so that none can be in the table without code that does it
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Does {
+    Abs,
+    Min,
+    Max,
+    Clamp,
+    Sqrt,
+    Squared,
+    Cubed,
+    Hypot,
+    Atan2,
+    Floor,
+    Ceil,
+    Round,
+    Pow,
+    Exp,
+    Ln,
+    Div,
+    Asin,
+    Acos,
+    Atan,
+    Sin,
+    Cos,
+    Tan,
+    Radians,
+    Or,
+    IsSome,
+    IsNone,
+    Upper,
+    Lower,
+    Chars,
+    Fault,
+    Ensure,
+    List(OfList),
+}
+
+/// What a function does with a list
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OfList {
+    Len,
+    IsEmpty,
+    First,
+    Last,
+    Reversed,
+    Concat,
+    Flat,
+    Sum,
+}
+
 macro_rules! core {
-    ($($on:ident $name:literal $signature:literal $doc:literal;)*) => {
+    ($($on:ident $does:expr, $name:literal $signature:literal $doc:literal;)*) => {
         /// Every function of the language itself
-        pub const CORE: &[CoreFunction] = &[$(CoreFunction { name: $name, signature: $signature, doc: $doc, on: On::$on }),*];
+        pub const CORE: &[CoreFunction] = &[$(CoreFunction { name: $name, signature: $signature, doc: $doc, on: On::$on, does: $does }),*];
     };
 }
 
 core! {
-    Quantity "abs" "abs(x: Q) -> Q" "without its sign";
-    Quantity "min" "min(a: Q, b: Q) -> Q" "the smaller one";
-    Quantity "max" "max(a: Q, b: Q) -> Q" "the larger one";
-    Quantity "clamp" "clamp(x: Q, low: Q, high: Q) -> Q" "the nearest value within the two";
-    Quantity "sqrt" "sqrt(x: Q^2) -> Q" "the square root, so the side of a square with an area";
-    Quantity "squared" "squared(x: Q) -> Q^2" "times itself";
-    Quantity "cubed" "cubed(x: Q) -> Q^3" "times itself twice";
-    Quantity "hypot" "hypot(a: Q, b: Q) -> Q" "the diagonal of a rectangle";
-    Quantity "atan2" "atan2(y: Q, x: Q) -> Angle" "the angle from the x axis to the point (x, y)";
-    Quantity "floor" "floor(x: Number) -> Int" "the next whole number below. Of a quantity, divide it by a unit first";
-    Quantity "ceil" "ceil(x: Number) -> Int" "the next whole number above";
-    Quantity "round" "round(x: Number) -> Int" "the nearest whole number";
-    Number "pow" "pow(x: Number, exponent: Number) -> Number" "a power";
-    Number "exp" "exp(x: Number) -> Number" "a power of e";
-    Number "ln" "ln(x: Number) -> Number" "the natural logarithm";
-    Number "div" "div(count: Int, by: Int) -> Int" "how often `by` fits into it. `count % by` is the rest";
-    Number "asin" "asin(x: Number) -> Angle" "the angle with this sine";
-    Number "acos" "acos(x: Number) -> Angle" "the angle with this cosine";
-    Number "atan" "atan(x: Number) -> Angle" "the angle with this tangent";
-    Angle "sin" "sin(angle: Angle) -> Number" "exact at each quarter of a turn";
-    Angle "cos" "cos(angle: Angle) -> Number" "exact at each quarter of a turn";
-    Angle "tan" "tan(angle: Angle) -> Number" "of an angle that is no quarter of a turn";
-    Angle "radians" "radians(angle: Angle) -> Number" "for a formula that needs a plain number, such as the length of an arc";
-    List "len" "len(list: List<T>) -> Int" "how many elements. Also of a Text, in characters";
-    List "is_empty" "is_empty(list: List<T>) -> Bool" "whether it has no elements";
-    List "first" "first(list: List<T>) -> Option<T>" "the first element, if there is one";
-    List "last" "last(list: List<T>) -> Option<T>" "the last element, if there is one";
-    List "reversed" "reversed(list: List<T>) -> List<T>" "from the last to the first";
-    List "concat" "concat(list: List<T>, more: List<T>) -> List<T>" "one behind the other";
-    List "flat" "flat(list: List<List<T>>) -> List<T>" "all inner lists as one, as after a loop in a loop";
-    List "sum" "sum(list: List<Q>) -> Q" "all elements together";
-    Option "or" "or(value: Option<T>, other: T) -> T" "the value, or the other one if it is missing";
-    Option "is_some" "is_some(value: Option<T>) -> Bool" "whether it is there";
-    Option "is_none" "is_none(value: Option<T>) -> Bool" "whether it is missing";
-    Text "upper" "upper(text: Text) -> Text" "in capitals";
-    Text "lower" "lower(text: Text) -> Text" "in small letters";
-    Text "chars" "chars(text: Text) -> List<Text>" "its characters";
-    Text "fault" "fault(reason: Text) -> Fault" "a fault of the model's own, for `return Err(fault(..))`";
-    Condition "ensure" "ensure(condition: Bool, reason: Text) -> Result<()>" "a fault with this reason unless the condition holds";
+    Quantity Does::Abs, "abs" "abs(x: Q) -> Q" "without its sign";
+    Quantity Does::Min, "min" "min(a: Q, b: Q) -> Q" "the smaller one";
+    Quantity Does::Max, "max" "max(a: Q, b: Q) -> Q" "the larger one";
+    Quantity Does::Clamp, "clamp" "clamp(x: Q, low: Q, high: Q) -> Q" "the nearest value within the two";
+    Quantity Does::Sqrt, "sqrt" "sqrt(x: Q^2) -> Q" "the square root, so the side of a square with an area";
+    Quantity Does::Squared, "squared" "squared(x: Q) -> Q^2" "times itself";
+    Quantity Does::Cubed, "cubed" "cubed(x: Q) -> Q^3" "times itself twice";
+    Quantity Does::Hypot, "hypot" "hypot(a: Q, b: Q) -> Q" "the diagonal of a rectangle";
+    Quantity Does::Atan2, "atan2" "atan2(y: Q, x: Q) -> Angle" "the angle from the x axis to the point (x, y)";
+    Number Does::Floor, "floor" "floor(x: Number) -> Int" "the next whole number below. Of a quantity, divide it by a unit first";
+    Number Does::Ceil, "ceil" "ceil(x: Number) -> Int" "the next whole number above";
+    Number Does::Round, "round" "round(x: Number) -> Int" "the nearest whole number";
+    Number Does::Pow, "pow" "pow(x: Number, exponent: Number) -> Number" "a power";
+    Number Does::Exp, "exp" "exp(x: Number) -> Number" "a power of e";
+    Number Does::Ln, "ln" "ln(x: Number) -> Number" "the natural logarithm";
+    Number Does::Div, "div" "div(count: Int, by: Int) -> Int" "how often `by` fits into it. `count % by` is the rest";
+    Number Does::Asin, "asin" "asin(x: Number) -> Angle" "the angle with this sine";
+    Number Does::Acos, "acos" "acos(x: Number) -> Angle" "the angle with this cosine";
+    Number Does::Atan, "atan" "atan(x: Number) -> Angle" "the angle with this tangent";
+    Angle Does::Sin, "sin" "sin(angle: Angle) -> Number" "exact at each quarter of a turn";
+    Angle Does::Cos, "cos" "cos(angle: Angle) -> Number" "exact at each quarter of a turn";
+    Angle Does::Tan, "tan" "tan(angle: Angle) -> Number" "of an angle that is no quarter of a turn";
+    Angle Does::Radians, "radians" "radians(angle: Angle) -> Number" "for a formula that needs a plain number, such as the length of an arc";
+    List Does::List(OfList::Len), "len" "len(list: List<T>) -> Int" "how many elements. Also of a Text, in characters";
+    List Does::List(OfList::IsEmpty), "is_empty" "is_empty(list: List<T>) -> Bool" "whether it has no elements";
+    List Does::List(OfList::First), "first" "first(list: List<T>) -> Option<T>" "the first element, if there is one";
+    List Does::List(OfList::Last), "last" "last(list: List<T>) -> Option<T>" "the last element, if there is one";
+    List Does::List(OfList::Reversed), "reversed" "reversed(list: List<T>) -> List<T>" "from the last to the first";
+    List Does::List(OfList::Concat), "concat" "concat(list: List<T>, more: List<T>) -> List<T>" "one behind the other";
+    List Does::List(OfList::Flat), "flat" "flat(list: List<List<T>>) -> List<T>" "all inner lists as one, as after a loop in a loop";
+    List Does::List(OfList::Sum), "sum" "sum(list: List<Q>) -> Q" "all elements together";
+    Option Does::Or, "or" "or(value: Option<T>, other: T) -> T" "the value, or the other one if it is missing";
+    Option Does::IsSome, "is_some" "is_some(value: Option<T>) -> Bool" "whether it is there";
+    Option Does::IsNone, "is_none" "is_none(value: Option<T>) -> Bool" "whether it is missing";
+    Text Does::Upper, "upper" "upper(text: Text) -> Text" "in capitals";
+    Text Does::Lower, "lower" "lower(text: Text) -> Text" "in small letters";
+    Text Does::Chars, "chars" "chars(text: Text) -> List<Text>" "its characters";
+    Text Does::Fault, "fault" "fault(reason: Text) -> Fault" "a fault of the model's own, for `return Err(fault(..))`";
+    Condition Does::Ensure, "ensure" "ensure(condition: Bool, reason: Text) -> Result<()>" "a fault with this reason unless the condition holds";
 }
 
 /// The function with a name
@@ -105,7 +155,8 @@ impl CoreFunction {
         match self.on {
             On::Quantity => ty.dimension().is_some(),
             On::Number => ty.dimension() == Some(Dimension::NONE),
-            On::Angle => ty.dimension() == Some(Dimension::ANGLE),
+            // a bare zero is an angle too
+            On::Angle => *ty == Type::Zero || ty.dimension() == Some(Dimension::ANGLE),
             On::List => matches!(ty, Type::List(_)) || self.name == "len" && *ty == Type::Text,
             On::Option => matches!(ty, Type::Option(_)),
             On::Text => *ty == Type::Text,
@@ -203,8 +254,7 @@ impl Checker<'_> {
         ))
     }
 
-    /// Values that have to be of one type, which the first one with more than a bare zero says. Whole numbers stay whole among each
-    /// other
+    /// Values that have to be of one type, which the first one says that is no bare zero. Whole numbers stay whole among each other
     fn alike(
         &mut self,
         receiver: &Receiver<'_>,
@@ -212,10 +262,10 @@ impl Checker<'_> {
         place: &str,
     ) -> Result<(Type, Vec<Option<AnyCode>>), Told> {
         let mut values = vec![(receiver.value.clone(), receiver.expr)];
-        let mut ty = is_more_than_zero(receiver.expr).then(|| receiver.value.ty.clone());
+        let mut ty = Some(receiver.value.ty.clone()).filter(|ty| !ty.is_open());
         for &expr in rest {
             let value = self.expr(expr, ty.as_ref())?;
-            if ty.is_none() && is_more_than_zero(expr) && value.ty.dimension().is_some() {
+            if ty.is_none() && !value.ty.is_open() && value.ty.dimension().is_some() {
                 ty = Some(value.ty.clone());
             }
             values.push((value, expr));
@@ -240,18 +290,6 @@ impl Checker<'_> {
         span: Span,
     ) -> Option<Checked> {
         let name = function.name;
-        // a bare zero is an angle too
-        let zero = (function.on == On::Angle && !is_more_than_zero(receiver.expr))
-            .then(|| {
-                self.widen(
-                    &receiver.value,
-                    receiver.expr,
-                    &Type::Quantity(Dimension::ANGLE),
-                )
-            })
-            .flatten()
-            .map(|value| Receiver { value, ..*receiver });
-        let receiver = zero.as_ref().unwrap_or(receiver);
         let ty = receiver.value.ty.clone();
         if !function.takes(&ty) {
             // an angle for a number, a length for an angle: the units say best what is wrong
@@ -302,47 +340,58 @@ impl Checker<'_> {
         rest: &[&Expr],
         span: Span,
     ) -> Checked {
+        // these bring all of their values to one type, and the others need to know what they work on
+        let value = match (function.does, function.on) {
+            (Does::Min | Does::Max | Does::Clamp | Does::Hypot | Does::Atan2, _) => {
+                receiver.value.clone()
+            }
+            (_, On::Angle) => {
+                let angle = Type::Quantity(Dimension::ANGLE);
+                let value = self.turned(&receiver.value, &angle, receiver.expr.span);
+                value.ok_or(Told)?
+            }
+            _ => self.closed(receiver.value.clone(), receiver.expr.span),
+        };
+        let receiver = &Receiver { value, ..*receiver };
         let own = &receiver.value;
         let real = |value: &Typed| match value.ty {
-            Type::Whole => value
-                .code::<i64>()
-                .map(|code| code.map(|value| value as f64)),
-            _ => value.code::<f64>(),
+            Type::Whole => value.code::<i64>().map(|code| code.map(Real::from)),
+            _ => value.code::<Real>(),
         };
         let place = format!("the other value of `{}`", function.name);
-        Ok(match function.name {
-            "abs" if own.ty == Type::Whole => Typed {
+        Ok(match function.does {
+            Does::Abs if own.ty == Type::Whole => Typed {
                 ty: Type::Whole,
                 code: own
                     .code::<i64>()
                     .map(|code| Kind::any(code.map(|value: i64| value.abs()))),
             },
-            "abs" => Typed {
+            Does::Abs => Typed {
                 ty: own.ty.clone(),
                 code: own
-                    .code::<f64>()
-                    .map(|code| Kind::any(code.map(|value: f64| value.abs()))),
+                    .code::<Real>()
+                    .map(|code| Kind::any(code.map(|value: Real| value.abs()))),
             },
-            "min" | "max" | "clamp" => {
-                let name = function.name;
+            Does::Min | Does::Max | Does::Clamp => {
+                let does = function.does;
                 let (ty, codes) = self.alike(receiver, rest, &place)?;
                 let codes: Option<Vec<AnyCode>> = codes.into_iter().collect();
                 let code = codes.and_then(|codes| {
                     if ty == Type::Whole {
-                        limit::<i64>(name, codes)
+                        limit::<i64>(does, codes)
                     } else {
-                        limit::<f64>(name, codes)
+                        limit::<Real>(does, codes)
                     }
                 });
                 Typed { ty, code }
             }
-            "sqrt" => {
+            Does::Sqrt => {
                 let dimension = own.ty.dimension().unwrap_or(Dimension::NONE);
                 let Some(root) = dimension.root() else {
                     let problem = Diagnostic::new(
                         ErrorCode::UnitMismatch,
                         receiver.expr.span,
-                        format!("a {} has no square root", own.ty),
+                        format!("{} has no square root", article(&own.ty)),
                     )
                     .mismatch("a Number, an Area, or another square", own.ty.to_string());
                     return Err(self
@@ -350,15 +399,15 @@ impl Checker<'_> {
                 };
                 self.computed_real(real(own), Type::Quantity(root), span, f64::sqrt)
             }
-            "squared" | "cubed" => {
-                let power = if function.name == "squared" { 2 } else { 3 };
+            Does::Squared | Does::Cubed => {
+                let power = if function.does == Does::Squared { 2 } else { 3 };
                 let dimension = own.ty.dimension().unwrap_or(Dimension::NONE);
                 let ty = self.combined(span, dimension.power(power))?;
                 self.computed_real(real(own), ty, span, move |value| {
                     value.powi(i32::from(power))
                 })
             }
-            "hypot" | "atan2" => {
+            Does::Hypot | Does::Atan2 => {
                 let (ty, codes) = self.alike(receiver, rest, &place)?;
                 let mut reals = codes.into_iter().map(|code| {
                     real(&Typed {
@@ -368,11 +417,11 @@ impl Checker<'_> {
                 });
                 let (one, other) = (reals.next().flatten(), reals.next().flatten());
                 let ty = if ty == Type::Whole { Type::NUMBER } else { ty };
-                let angle = function.name == "atan2";
+                let angle = function.does == Does::Atan2;
                 let code = one.zip(other).map(|(a, b)| {
                     Code::new(move |machine: &mut Machine| {
-                        let (a, b) = (a.run(machine)?, b.run(machine)?);
-                        finite(
+                        let (a, b) = (a.run(machine)?.get(), b.run(machine)?.get());
+                        Real::new(
                             if angle {
                                 a.atan2(b).to_degrees()
                             } else {
@@ -391,7 +440,7 @@ impl Checker<'_> {
                     code: code.map(Kind::any),
                 }
             }
-            "floor" | "ceil" | "round" => {
+            Does::Floor | Does::Ceil | Does::Round => {
                 if own.ty == Type::Whole {
                     return Ok(own.clone());
                 }
@@ -404,14 +453,14 @@ impl Checker<'_> {
                         &format!("the value that `{}` works on", function.name),
                     ));
                 }
-                let step: fn(f64) -> f64 = match function.name {
-                    "floor" => f64::floor,
-                    "ceil" => f64::ceil,
+                let step: fn(f64) -> f64 = match function.does {
+                    Does::Floor => f64::floor,
+                    Does::Ceil => f64::ceil,
                     _ => f64::round,
                 };
-                let code = own.code::<f64>().map(|code| {
+                let code = own.code::<Real>().map(|code| {
                     Code::new(move |machine: &mut Machine| {
-                        let value = step(code.run(machine)?);
+                        let value = step(code.run(machine)?.get());
                         whole(
                             (value.abs() <= crate::lexer::MOST_INT as f64).then_some(value as i64),
                             span,
@@ -423,7 +472,7 @@ impl Checker<'_> {
                     code: code.map(Kind::any),
                 }
             }
-            "div" => {
+            Does::Div => {
                 if own.ty != Type::Whole {
                     let ty = own.ty.clone();
                     return Err(self.mismatch(
@@ -440,7 +489,7 @@ impl Checker<'_> {
                     Code::new(move |machine: &mut Machine| {
                         let (a, b) = (a.run(machine)?, b.run(machine)?);
                         if b == 0 {
-                            return finite(f64::INFINITY, span).map(|_| 0);
+                            return Real::new(f64::INFINITY, span).map(|_| 0);
                         }
                         Ok(a.div_euclid(b))
                     })
@@ -450,13 +499,13 @@ impl Checker<'_> {
                     code: code.map(Kind::any),
                 }
             }
-            "pow" => {
+            Does::Pow => {
                 let exponent = self
                     .value_of(rest[0], &Type::NUMBER, &place)
-                    .and_then(f64::known);
+                    .and_then(Real::known);
                 let code = real(own).zip(exponent).map(|(a, b)| {
                     Code::new(move |machine: &mut Machine| {
-                        finite(a.run(machine)?.powf(b.run(machine)?), span)
+                        Real::new(a.run(machine)?.get().powf(b.run(machine)?.get()), span)
                     })
                 });
                 Typed {
@@ -464,36 +513,36 @@ impl Checker<'_> {
                     code: code.map(Kind::any),
                 }
             }
-            "exp" => self.computed_real(real(own), Type::NUMBER, span, f64::exp),
-            "ln" => self.computed_real(real(own), Type::NUMBER, span, f64::ln),
-            "asin" => {
+            Does::Exp => self.computed_real(real(own), Type::NUMBER, span, f64::exp),
+            Does::Ln => self.computed_real(real(own), Type::NUMBER, span, f64::ln),
+            Does::Asin => {
                 self.computed_real(real(own), Type::Quantity(Dimension::ANGLE), span, |value| {
                     value.asin().to_degrees()
                 })
             }
-            "acos" => {
+            Does::Acos => {
                 self.computed_real(real(own), Type::Quantity(Dimension::ANGLE), span, |value| {
                     value.acos().to_degrees()
                 })
             }
-            "atan" => {
+            Does::Atan => {
                 self.computed_real(real(own), Type::Quantity(Dimension::ANGLE), span, |value| {
                     value.atan().to_degrees()
                 })
             }
-            "sin" => self.computed_real(real(own), Type::NUMBER, span, |value| {
+            Does::Sin => self.computed_real(real(own), Type::NUMBER, span, |value| {
                 Angle::degrees(value).sin()
             }),
-            "cos" => self.computed_real(real(own), Type::NUMBER, span, |value| {
+            Does::Cos => self.computed_real(real(own), Type::NUMBER, span, |value| {
                 Angle::degrees(value).cos()
             }),
-            "tan" => self.computed_real(real(own), Type::NUMBER, span, |value| {
+            Does::Tan => self.computed_real(real(own), Type::NUMBER, span, |value| {
                 Angle::degrees(value).tan()
             }),
-            "radians" => self.computed_real(real(own), Type::NUMBER, span, |value| {
+            Does::Radians => self.computed_real(real(own), Type::NUMBER, span, |value| {
                 Angle::degrees(value).radians()
             }),
-            "or" => {
+            Does::Or => {
                 let Type::Option(inner) = &own.ty else {
                     return Err(Told);
                 };
@@ -502,13 +551,13 @@ impl Checker<'_> {
                 let code = own.code::<Variant>().zip(other).map(|(own, other)| {
                     each!(other, other => Kind::any(Code::new(move |machine| {
                         let own = own.run(machine)?;
-                        if own.tag == Variant::SOME { Ok(own.only()) } else { other.run(machine) }
+                        if own.tag == Variant::SOME { own.only() } else { other.run(machine) }
                     })))
                 });
                 Typed { ty: inner, code }
             }
-            "is_some" | "is_none" => {
-                let tag = if function.name == "is_some" {
+            Does::IsSome | Does::IsNone => {
+                let tag = if function.does == Does::IsSome {
                     Variant::SOME
                 } else {
                     Variant::NONE
@@ -520,20 +569,24 @@ impl Checker<'_> {
                         .map(|code| Kind::any(code.map(move |own: Variant| own.tag == tag))),
                 }
             }
-            "upper" => self.changed_text(own, span, |text| text.to_uppercase()),
-            "lower" => self.changed_text(own, span, |text| text.to_lowercase()),
-            "len" if own.ty == Type::Text => Typed {
+            Does::Upper => self.changed_text(own, span, |text| text.to_uppercase()),
+            Does::Lower => self.changed_text(own, span, |text| text.to_lowercase()),
+            Does::List(OfList::Len) if own.ty == Type::Text => Typed {
                 ty: Type::Whole,
                 code: own
                     .code::<Text>()
-                    .map(|code| Kind::any(code.map(|text: Text| text.chars().count() as i64))),
+                    .map(|code| Kind::any(code.map(|text: Text| text.count() as i64))),
             },
-            "chars" => {
+            Does::Chars => {
                 let code = own.code::<Text>().map(|code| {
-                    Code::<Rc<[Text]>>::new(move |machine| {
+                    Code::<Elements<Text>>::new(move |machine| {
                         let text = code.run(machine)?;
-                        machine.elements(text.chars().count(), span)?;
-                        Ok(text.chars().map(|c| Text::from(c.to_string())).collect())
+                        let mut all = GrowingList::default();
+                        for letter in text.read(machine, span)?.chars() {
+                            let letter = Text::new(machine, letter.encode_utf8(&mut [0; 4]), span)?;
+                            all.push(machine, letter, span)?;
+                        }
+                        Ok(all.done())
                     })
                 });
                 Typed {
@@ -541,13 +594,13 @@ impl Checker<'_> {
                     code: code.map(Kind::any),
                 }
             }
-            "fault" => Typed {
+            Does::Fault => Typed {
                 ty: Type::Geometry(KindId::Fault),
                 code: own.code::<Text>().map(|code| {
                     Kind::any(code.map(move |reason: Text| Raised::new(Cause::Own(reason), span)))
                 }),
             },
-            "ensure" => {
+            Does::Ensure => {
                 let reason = self
                     .value_of(rest[0], &Type::Text, "the reason of `ensure`")
                     .and_then(Text::known);
@@ -560,19 +613,19 @@ impl Checker<'_> {
                     code,
                 }
             }
-            _ => self.list_value(function.name, receiver, rest, span)?,
+            Does::List(does) => self.list_value(does, receiver, rest, span)?,
         })
     }
 
     fn computed_real(
         &self,
-        code: Option<Code<f64>>,
+        code: Option<Code<Real>>,
         ty: Type,
         span: Span,
         step: impl Fn(f64) -> f64 + 'static,
     ) -> Typed {
         let code = code.map(|code| {
-            Code::new(move |machine: &mut Machine| finite(step(code.run(machine)?), span))
+            Code::new(move |machine: &mut Machine| Real::new(step(code.run(machine)?.get()), span))
         });
         Typed {
             ty,
@@ -583,9 +636,8 @@ impl Checker<'_> {
     fn changed_text(&self, own: &Typed, span: Span, change: fn(&str) -> String) -> Typed {
         let code = own.code::<Text>().map(|code| {
             Code::new(move |machine: &mut Machine| {
-                let text = change(&code.run(machine)?);
-                machine.letters(text.len(), span)?;
-                Ok(Text::from(text))
+                let text = change(code.run(machine)?.read(machine, span)?);
+                Text::new(machine, &text, span)
             })
         });
         Typed {
@@ -596,7 +648,7 @@ impl Checker<'_> {
 
     fn list_value(
         &mut self,
-        name: &str,
+        does: OfList,
         receiver: &Receiver<'_>,
         rest: &[&Expr],
         span: Span,
@@ -606,12 +658,12 @@ impl Checker<'_> {
             return Err(Told);
         };
         let element = (**element).clone();
-        let ty = match name {
-            "len" => Type::Whole,
-            "is_empty" => Type::Truth,
-            "first" | "last" => element.clone().option(),
-            "reversed" | "concat" => own.ty.clone(),
-            "sum" => {
+        let ty = match does {
+            OfList::Len => Type::Whole,
+            OfList::IsEmpty => Type::Truth,
+            OfList::First | OfList::Last => element.clone().option(),
+            OfList::Reversed | OfList::Concat => own.ty.clone(),
+            OfList::Sum => {
                 if element.dimension().is_none() {
                     let problem = Diagnostic::new(
                         ErrorCode::TypeMismatch,
@@ -623,7 +675,7 @@ impl Checker<'_> {
                 }
                 element.clone()
             }
-            _ => {
+            OfList::Flat => {
                 if !matches!(element, Type::List(_)) {
                     let problem = Diagnostic::new(
                         ErrorCode::TypeMismatch,
@@ -636,8 +688,8 @@ impl Checker<'_> {
                 element.clone()
             }
         };
-        let more = match (name, rest) {
-            ("concat", [more]) => {
+        let more = match (does, rest) {
+            (OfList::Concat, [more]) => {
                 match self.value_of(more, &own.ty, "the other value of `concat`") {
                     Some(more) => Some(more),
                     None => return Ok(Typed::told(ty)),
@@ -648,122 +700,120 @@ impl Checker<'_> {
         let Some(code) = own.code.clone() else {
             return Ok(Typed::told(ty));
         };
-        if name == "sum" {
+        if does == OfList::Sum {
             let code = if element == Type::Whole {
-                <Rc<[i64]>>::known(code).map(|code| {
+                <Elements<i64>>::known(code).map(|code| {
                     Kind::any(Code::<i64>::new(move |machine| {
                         let list = code.run(machine)?;
                         whole(
-                            list.iter()
+                            list.read(machine, span)?
+                                .iter()
                                 .try_fold(0_i64, |sum, value| sum.checked_add(*value)),
                             span,
                         )
                     }))
                 })
             } else {
-                <Rc<[f64]>>::known(code).map(|code| {
-                    Kind::any(Code::<f64>::new(move |machine| {
-                        finite(code.run(machine)?.iter().sum(), span)
+                <Elements<Real>>::known(code).map(|code| {
+                    Kind::any(Code::<Real>::new(move |machine| {
+                        Real::new(
+                            code.run(machine)?
+                                .read(machine, span)?
+                                .iter()
+                                .map(|value| value.get())
+                                .sum(),
+                            span,
+                        )
                     }))
                 })
             };
             return Ok(Typed { ty, code });
         }
-        if name == "flat" {
+        if does == OfList::Flat {
             let kind = element.kind();
-            let code = <Rc<[RecordValue]>>::known(code).map(|code| flat(kind, code, span));
+            let code = <Elements<RecordValue>>::known(code).map(|code| flat(kind, code, span));
             return Ok(Typed { ty, code });
         }
-        let wrapped = element.kind();
+        let is_list = element.kind().is_list();
         let code = of_element!(element_kind(&element), K => {
-            <Rc<[K]>>::known(code).and_then(|code| match name {
-                "len" => Some(Kind::any(code.map(|list| list.len() as i64))),
-                "is_empty" => Some(Kind::any(code.map(|list| list.is_empty()))),
-                "reversed" => Some(Kind::any(Code::<Rc<[K]>>::new(move |machine| {
+            <Elements<K>>::known(code).and_then(|code| match does {
+                OfList::Len => Some(Kind::any(code.map(|list| list.len() as i64))),
+                OfList::IsEmpty => Some(Kind::any(code.map(|list| list.is_empty()))),
+                OfList::Reversed => Some(Kind::any(Code::<Elements<K>>::new(move |machine| {
                     let list = code.run(machine)?;
-                    machine.elements(list.len(), span)?;
-                    Ok(list.iter().rev().cloned().collect())
+                    let all = list.read(machine, span)?.iter().rev().cloned();
+                    Elements::new(machine, all, span)
                 }))),
-                "concat" => {
+                OfList::Concat => {
                     let more = same_kind(&code, more?)?;
-                    Some(Kind::any(Code::<Rc<[K]>>::new(move |machine| {
+                    Some(Kind::any(Code::<Elements<K>>::new(move |machine| {
                         let (list, more) = (code.run(machine)?, more.run(machine)?);
-                        machine.elements(list.len() + more.len(), span)?;
-                        Ok(list.iter().chain(more.iter()).cloned().collect())
+                        let first = list.read(machine, span)?.iter();
+                        let all = first.chain(more.read(machine, span)?).cloned();
+                        Elements::new(machine, all, span)
                     })))
                 }
-                _ => {
-                    let first = name == "first";
-                    let one = code.map(move |list| if first { list.first().cloned() } else { list.last().cloned() });
-                    let is_list = wrapped.is_list();
-                    Some(Kind::any(one.map(move |one| match one {
-                        None => Variant::none(),
-                        // the record around an inner list is just what a case holds
-                        Some(one) if is_list => {
-                            let mut banks = Banks::default();
-                            K::bank_mut(&mut banks).push(one);
-                            let around = RecordValue::bank(&banks).first().cloned();
-                            Variant { tag: Variant::SOME, fields: around.unwrap_or_default() }
-                        }
-                        Some(one) => Variant::some(one),
-                    })))
+                OfList::First | OfList::Last => {
+                    let first = does == OfList::First;
+                    let one = code.map(move |list| list.get(if first { 0 } else { list.len().wrapping_sub(1) }).cloned());
+                    let one = one.map(|one| one.map_or_else(Variant::none, Variant::some));
+                    // an inner list lies in a record of its own
+                    Some(Kind::any(if is_list { unwrapped(one) } else { one }))
                 }
+                // both are done above
+                OfList::Sum | OfList::Flat => None,
             })
         });
         Ok(Typed { ty, code })
     }
 }
 
+/// A case that holds what the record in it holds
+fn unwrapped(own: Code<Variant>) -> Code<Variant> {
+    Code::new(move |machine| {
+        let own = own.run(machine)?;
+        if own.tag == Variant::NONE {
+            return Ok(own);
+        }
+        let fields = own.only()?;
+        Ok(Variant { fields, ..own })
+    })
+}
+
 /// The inner lists one behind the other
-fn flat(inner: KindId, code: Code<Rc<[RecordValue]>>, span: Span) -> AnyCode {
-    /// Joins lists of any kind that lie in records
-    trait Joined: Kind {
-        fn joined(lists: Vec<Self>) -> Self;
-        fn count(&self) -> usize;
-    }
-    impl<K: crate::kinds::Element> Joined for Rc<[K]>
-    where
-        Rc<[K]>: Kind,
-    {
-        fn joined(lists: Vec<Self>) -> Self {
-            lists.iter().flat_map(|list| list.iter().cloned()).collect()
+fn flat(inner: KindId, code: Code<Elements<RecordValue>>, span: Span) -> AnyCode {
+    of_element!(inner.element(), K => Kind::any(Code::<Elements<K>>::new(move |machine| {
+        let mut all = GrowingList::default();
+        for list in code.run(machine)?.read(machine, span)? {
+            let list: Elements<K> = Place::only(inner).read(list)?;
+            for element in list.read(machine, span)? {
+                all.push(machine, element.clone(), span)?;
+            }
         }
-        fn count(&self) -> usize {
-            self.len()
-        }
-    }
-    of_element!(inner.element(), K => Kind::any(Code::<Rc<[K]>>::new(move |machine| {
-        let lists: Vec<Rc<[K]>> = code.run(machine)?.iter().map(|record| <Rc<[K]>>::bank(record)[0].clone()).collect();
-        machine.elements(lists.iter().map(Joined::count).sum(), span)?;
-        Ok(Joined::joined(lists))
+        Ok(all.done())
     })))
 }
 
-/// Whether an expression says of which type it is. A bare zero stands for a zero of any quantity
-fn is_more_than_zero(expr: &Expr) -> bool {
-    !expr.is_zero()
-}
-
 /// The code of `min`, `max` and `clamp`
-fn limit<K: Kind + PartialOrd + Copy>(name: &'static str, codes: Vec<AnyCode>) -> Option<AnyCode> {
+fn limit<K: Kind + PartialOrd + Copy>(does: Does, codes: Vec<AnyCode>) -> Option<AnyCode> {
     let codes: Vec<Code<K>> = codes.into_iter().map(K::known).collect::<Option<_>>()?;
     Some(Kind::any(Code::<K>::new(move |machine| {
         let values = codes
             .iter()
             .map(|code| code.run(machine))
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(limited(name, &values))
+        Ok(limited(does, &values))
     })))
 }
 
-fn limited<T: PartialOrd + Copy>(name: &str, values: &[T]) -> T {
+fn limited<T: PartialOrd + Copy>(does: Does, values: &[T]) -> T {
     let mut values = values.iter().copied();
     let Some(first) = values.next() else {
         unreachable!("a call has a first value")
     };
-    match name {
-        "min" => values.fold(first, |a, b| if b < a { b } else { a }),
-        "max" => values.fold(first, |a, b| if b > a { b } else { a }),
+    match does {
+        Does::Min => values.fold(first, |a, b| if b < a { b } else { a }),
+        Does::Max => values.fold(first, |a, b| if b > a { b } else { a }),
         _ => {
             let low = values.next().unwrap_or(first);
             let high = values.next().unwrap_or(first);

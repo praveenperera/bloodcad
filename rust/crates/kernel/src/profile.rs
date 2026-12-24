@@ -294,3 +294,6 @@ impl Loop {
         between <= 2.0 * MEET
     }
 }
+
+#[cfg(test)]
+mod tests;

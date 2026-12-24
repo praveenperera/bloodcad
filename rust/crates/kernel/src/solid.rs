@@ -22,6 +22,7 @@ use crate::trig::{log10, pow};
 use crate::vector::{ORIGIN, V3, v3};
 
 pub(crate) use bodies::Bodies;
+pub use shells::ClosedSurface;
 pub(crate) use shells::{Shell, Shells, shells_of, solid_angle};
 
 /// A closed surface of flat triangles that face outward
@@ -58,17 +59,61 @@ pub(crate) struct Weaving {
     pub(crate) pair: Table<Side, Side>,
 }
 
-impl Solid {
-    /// Builds a solid from triangles that share point numbers
+/// The lists of a surface that a Boolean still works on
+///
+/// Every point has a single fan of triangles, as in a [`Solid`]. But points that no triangle uses
+/// can be left over, and nobody has proven anything about the surface. Cleaning makes a
+/// solid of it
+pub(crate) struct Draft {
+    pub(crate) points: Table<PointId, V3>,
+    pub(crate) weaving: Weaving,
+    pub(crate) faces: Faces,
+}
+
+impl Draft {
+    /// Gives each fan around a corner of the triangles marked in `new` a point of its own
     ///
-    /// Fails unless every edge joins exactly two triangles in opposite directions, and every
-    /// separate surface faces outward or lines a cavity. It does not search for triangles that pass
-    /// through each other. Without `faces` the triangles get face numbers by angle
-    pub(crate) fn from_triangles(
-        points: Table<PointId, V3>,
-        triangles: Vec<[PointId; 3]>,
-        faces: Option<Faces>,
-    ) -> Result<Self, ShapeError> {
+    /// All other triangles come from solids, where every point had one fan already. A fan without a
+    /// new triangle is still that one, so nobody has to walk around the points of a large part that
+    /// only changed in one place
+    pub(crate) fn part_fans(&mut self, new: &Table<Triangle, bool>) {
+        let Weaving { corners, pair } = &mut self.weaving;
+        let mut is_done: Table<Side, bool> = Table::filled(corners.len(), false);
+        for h in new.marked().flat_map(Triangle::sides) {
+            if is_done[h] {
+                continue;
+            }
+            let id = self.points.push(self.points[corners[h]]);
+            let mut k = h;
+            loop {
+                corners[k] = id;
+                is_done[k] = true;
+                k = pair[k].after();
+                if k == h {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+impl From<Solid> for Draft {
+    fn from(s: Solid) -> Self {
+        Self {
+            points: s.points,
+            weaving: Weaving {
+                corners: s.corners,
+                pair: s.pair,
+            },
+            faces: s.faces,
+        }
+    }
+}
+
+impl Weaving {
+    /// Finds the other side of every edge. Fails unless each joins exactly two triangles in
+    /// opposite directions
+    fn of(points: &Table<PointId, V3>, triangles: Vec<[PointId; 3]>) -> Result<Self, ShapeError> {
         check_budget()?;
         check_triangles(triangles.len())?;
         if triangles.len() < 4 {
@@ -100,7 +145,23 @@ impl Solid {
             .numbered()
             .map(other)
             .collect::<Result<Table<Side, Side>, _>>()?;
-        let s = Self::from_sides(&points, Weaving { corners, pair }, faces);
+        Ok(Self { corners, pair })
+    }
+}
+
+impl Solid {
+    /// Builds a solid from triangles that share point numbers
+    ///
+    /// Fails unless every edge joins exactly two triangles in opposite directions, and every
+    /// separate surface faces outward or lines a cavity. It does not search for triangles that pass
+    /// through each other. Without `faces` the triangles get face numbers by angle
+    pub(crate) fn from_triangles(
+        points: Table<PointId, V3>,
+        triangles: Vec<[PointId; 3]>,
+        faces: Option<Faces>,
+    ) -> Result<Self, ShapeError> {
+        let weaving = Weaving::of(&points, triangles)?;
+        let s = Self::from_sides(&points, weaving, faces);
         if s.has_outside_out() {
             Ok(s)
         } else {
@@ -117,24 +178,29 @@ impl Solid {
         weaving: Weaving,
         faces: Option<Faces>,
     ) -> Self {
-        let Weaving { corners, pair } = weaving;
-        let mut fresh: Table<Side, Option<PointId>> = Table::filled(corners.len(), None);
-        let mut kept: Table<PointId, V3> = Table::with_capacity(points.len());
-        for (h, &old) in corners.numbered() {
-            if fresh[h].is_some() {
-                continue;
-            }
-            let id = kept.push(points[old]);
-            let mut k = h;
-            loop {
-                fresh[k] = Some(id);
-                k = pair[k].after();
-                if k == h {
-                    break;
-                }
-            }
+        Self::from_loose_sides(points, weaving, faces, &Table::new())
+    }
+
+    /// The same where only the points marked in `loose`, and those behind its end, can belong to
+    /// several fans. All others keep the fan that they had in another solid
+    pub(crate) fn from_loose_sides(
+        points: &Table<PointId, V3>,
+        weaving: Weaving,
+        faces: Option<Faces>,
+        loose: &Table<PointId, bool>,
+    ) -> Self {
+        let Weaving { mut corners, pair } = weaving;
+        let kept = part_fans(points, &mut corners, &pair, loose);
+        if cfg!(debug_assertions) && !loose.is_empty() {
+            // points that are numbered already get the same numbers again, unless some fan of
+            // theirs was missed
+            let mut again = corners.clone();
+            let all = part_fans(&kept, &mut again, &pair, &Table::new());
+            assert!(
+                again == corners && all.len() == kept.len(),
+                "a point that is not loose has several fans"
+            );
         }
-        let corners = fresh.map(|id| id.expect("every corner is in a fan"));
         let faces = faces.unwrap_or_else(|| {
             Faces::by_angle(&kept, &corners, &pair, SMOOTH, rounding_of(kept.as_slice()))
         });
@@ -391,6 +457,42 @@ impl Solid {
             .reduce(f64::max);
         most.map_or_else(|| rounding_of(self.points.as_slice()), |most| most.max(0.0))
     }
+}
+
+/// Gives each fan of triangles a point of its own, numbered in the order of the sides. Returns the
+/// places of these points
+///
+/// Walking around a point jumps in memory, so only points that can have several fans are worth it
+fn part_fans(
+    points: &Table<PointId, V3>,
+    corners: &mut Table<Side, PointId>,
+    pair: &Table<Side, Side>,
+    loose: &Table<PointId, bool>,
+) -> Table<PointId, V3> {
+    let mut kept: Table<PointId, V3> = Table::with_capacity(points.len());
+    let mut number: Table<PointId, Option<PointId>> = Table::filled(loose.len(), None);
+    let mut is_done: Table<Side, bool> = Table::filled(corners.len(), false);
+    for h in corners.ids() {
+        if is_done[h] {
+            continue;
+        }
+        let old = corners[h];
+        if loose.get(old) == Some(&false) {
+            corners[h] = *number[old].get_or_insert_with(|| kept.push(points[old]));
+            continue;
+        }
+        let id = kept.push(points[old]);
+        let mut k = h;
+        loop {
+            corners[k] = id;
+            is_done[k] = true;
+            k = pair[k].after();
+            if k == h {
+                break;
+            }
+        }
+    }
+    kept
 }
 
 /// The points of a built part lie up to this far off their surfaces, in mm, since close ones become

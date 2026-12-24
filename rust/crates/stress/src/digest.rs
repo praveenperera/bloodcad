@@ -2,12 +2,17 @@
 
 mod features;
 mod fields;
+mod files;
 mod parts;
 mod sizes;
+mod skins;
 
 use std::fmt::Write as _;
 
-use bloodcad_kernel::{Curve, Drawing, Id, Solid};
+use bloodcad_kernel::{
+    Affine, Bounds, Curve, Drawing, Growth, Id, LayerHeight, OverhangAngle, OverhangHold,
+    OverhangPlace, ShapeError, Solid, V3, v3,
+};
 
 use crate::answer::Answer;
 use crate::arrays::{Array, Plan};
@@ -17,8 +22,10 @@ use crate::drawings::{Flat, Sizes, Work};
 
 pub use features::{digest_features, digest_machined};
 pub use fields::digest_grown;
+pub use files::digest_file;
 pub use parts::digest_parts;
 pub use sizes::digest_sizes;
+pub use skins::{digest_grip, digest_skin, digest_texture};
 
 /// A number that changes with any bit of what is added to it
 struct Hash(u64);
@@ -159,4 +166,120 @@ pub fn digest_flat(family: Flat, seed: u64) -> String {
     });
     let [a, b] = pair.map(|d| digest_drawing(&d));
     format!("{a} {b} {}", made.join(" "))
+}
+
+/// The hash of some numbers, with how many things they describe
+struct Things {
+    count: usize,
+    numbers: Hash,
+}
+
+impl Things {
+    fn new(count: usize) -> Self {
+        Self {
+            count,
+            numbers: Hash::new(),
+        }
+    }
+
+    fn with(mut self, numbers: impl IntoIterator<Item = f64>) -> Self {
+        for x in numbers {
+            self.numbers.add((x + 0.0).to_bits());
+        }
+        self
+    }
+
+    fn done(self) -> String {
+        format!("{}:{}", self.count, self.numbers.0)
+    }
+}
+
+fn place_of(p: V3) -> [f64; 3] {
+    [p.x, p.y, p.z]
+}
+
+fn box_numbers(b: Bounds) -> impl Iterator<Item = f64> {
+    [b.low, b.high].into_iter().flat_map(place_of)
+}
+
+fn digest_places(places: &[OverhangPlace]) -> String {
+    let numbers = places
+        .iter()
+        .flat_map(|p| std::iter::once(p.area).chain(box_numbers(p.bounds)));
+    Things::new(places.len()).with(numbers).done()
+}
+
+/// Everything that a part on the bed is measured for, in one short text for each measure
+pub fn digest_print(s: &Solid, angle: OverhangAngle, layer: LayerHeight) -> String {
+    let one = |x: f64| Things::new(1).with([x]).done();
+    let reach = match s.overhang_reach(angle, Some(layer)) {
+        None => "none".into(),
+        Some(OverhangHold::Loose { at }) => {
+            format!("loose{}", Things::new(0).with(place_of(at)).done())
+        }
+        Some(OverhangHold::Reaches { far, at }) => {
+            Things::new(1).with([far]).with(place_of(at)).done()
+        }
+    };
+    let starts = s.air_starts(angle, layer);
+    let mut air = Things::new(starts.len());
+    for a in &starts {
+        air = air
+            .with(box_numbers(a.bounds))
+            .with([a.length, a.area, a.gap]);
+        air.numbers.add(u64::from(a.growth == Growth::Free));
+        air = air.with([a.overhang]);
+    }
+    let points = s.held_from_bed(angle);
+    let mut held = Things::new(points.len());
+    for p in &points {
+        held.numbers.add(p.triangle.row() as u64);
+        held = held.with(place_of(p.at));
+    }
+    [
+        one(s.bed_contact()),
+        one(s.overhang(angle)),
+        one(s.overhang_above_itself(angle)),
+        one(s.first_layer_area(layer)),
+        reach,
+        digest_places(&s.overhang_in_need(angle, Some(layer))),
+        digest_places(&s.overhang_places(angle)),
+        air.done(),
+        held.done(),
+    ]
+    .join(" ")
+}
+
+/// A solid that stands on the bed, after a turn around x in degrees
+fn on_bed(s: &Solid, turn: f64) -> Result<Solid, ShapeError> {
+    let turned = if turn == 0.0 {
+        s.clone()
+    } else {
+        s.moved(Affine::turn_x(turn))?
+    };
+    turned.moved(Affine::shift(v3(0.0, 0.0, -turned.bounds().low.z)))
+}
+
+/// How both solids of a case and their union would print, as they are and leaned over
+///
+/// With faces that hang from 40 degrees on and layers of 0.2 mm
+pub fn digest_printing(family: Family, seed: u64) -> String {
+    let (Ok(angle), Ok(layer)) = (OverhangAngle::new(40.0), LayerHeight::new(0.2)) else {
+        return "unmeasured".into();
+    };
+    let Ok(c) = Case::build(family, seed) else {
+        return "unbuilt".into();
+    };
+    let union = c.p.union(&c.q).ok();
+    let mut out = String::new();
+    for s in [Some(c.p), Some(c.q), union].into_iter().flatten() {
+        for turn in [0.0, 35.0] {
+            out.push_str(" | ");
+            match on_bed(&s, turn) {
+                Ok(s) => out.push_str(&digest_print(&s, angle, layer)),
+                Err(_) => out.push_str("refused"),
+            }
+        }
+    }
+    out.trim_start().to_owned()
 }

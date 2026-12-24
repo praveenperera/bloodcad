@@ -23,6 +23,7 @@ use rings::{Rings, ruled_rows, ruled_steps};
 use walls::wall_between;
 
 pub use revolve::revolve;
+pub(crate) use revolve::{revolve_with, turn_steps};
 
 /// A profile placed in space for a loft. The sketch plane is the x-y plane before `place`
 #[derive(Clone, Debug, PartialEq)]
@@ -62,8 +63,8 @@ struct Run {
 
 /// Points and triangles under construction
 #[derive(Default)]
-struct Soup {
-    points: Table<PointId, V3>,
+pub(crate) struct Soup {
+    pub(crate) points: Table<PointId, V3>,
     triangles: Vec<[PointId; 3]>,
     /// The faces in order
     runs: Vec<Run>,
@@ -74,7 +75,7 @@ const ENDS: usize = 2;
 
 impl Soup {
     /// Adds a face. The triangles that follow belong to it, up to the next face
-    fn begin(&mut self, surface: Surface) {
+    pub(crate) fn begin(&mut self, surface: Surface) {
         self.runs.push(Run {
             surface,
             first: self.triangles.len(),
@@ -82,14 +83,19 @@ impl Soup {
     }
 
     /// Adds a triangle, unless two of its corners are one point
-    fn triangle(&mut self, [a, b, c]: [PointId; 3]) {
+    pub(crate) fn triangle(&mut self, [a, b, c]: [PointId; 3]) {
         if a != b && b != c && c != a {
             self.triangles.push([a, b, c]);
         }
     }
 
+    /// How many triangles there are so far
+    pub(crate) fn triangle_count(&self) -> usize {
+        self.triangles.len()
+    }
+
     /// Fills the quad `a b c d` along its shorter diagonal
-    fn quad(&mut self, [a, b, c, d]: [PointId; 4]) {
+    pub(crate) fn quad(&mut self, [a, b, c, d]: [PointId; 4]) {
         let ac = (self.points[a] - self.points[c]).len();
         let bd = (self.points[b] - self.points[d]).len();
         // the margin keeps the choice stable when both diagonals have the same length
@@ -110,7 +116,7 @@ impl Soup {
     }
 
     /// Proves the surface closed
-    fn into_solid(self) -> Result<Solid, ShapeError> {
+    pub(crate) fn into_solid(self) -> Result<Solid, ShapeError> {
         let Self {
             points,
             triangles,
@@ -196,7 +202,7 @@ fn check_order(sections: &[Section], rows: &[Vec<V3>], forward: bool) -> Result<
 /// must lie on one side of its neighbors' planes. Fails with `Tangled` when a twist pulls the bands
 /// through each other
 pub fn loft(sections: &[Section], tolerance: Tolerance) -> Result<Solid, ShapeError> {
-    let [first, .., last] = sections else {
+    let Some(first) = sections.first() else {
         return Err(Mismatch.into());
     };
     // every section gets the facet count that its roundest partner needs
@@ -208,9 +214,21 @@ pub fn loft(sections: &[Section], tolerance: Tolerance) -> Result<Solid, ShapeEr
         }
         raise_facets(&mut wanted, &own);
     }
+    loft_with(sections, &wanted, tolerance)
+}
+
+/// The same with at least so many facets for each curve
+pub(crate) fn loft_with(
+    sections: &[Section],
+    wanted: &FacetCounts,
+    tolerance: Tolerance,
+) -> Result<Solid, ShapeError> {
+    let [first, .., last] = sections else {
+        return Err(Mismatch.into());
+    };
     let meet = || sections.iter().any(|s| loops_meet(s.profile.loops()));
     let FacetedSections { regions, facets } =
-        facets_apart(meet, |times| section_regions(sections, &wanted, times))?;
+        facets_apart(meet, |times| section_regions(sections, wanted, times))?;
     if 2 * regions[0].point_count() * sections.len() > MOST_TRIANGLES {
         return Err(TooFine.into());
     }

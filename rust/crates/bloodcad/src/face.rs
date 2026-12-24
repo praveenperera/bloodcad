@@ -112,7 +112,7 @@ impl From<kernel::Surface> for Surface {
 ///
 /// It belongs to the solid that it was found on, and every other one refuses it
 #[derive(Clone, Debug)]
-pub struct Face(Arc<kernel::Face>);
+pub struct Face(pub(crate) Arc<kernel::Face>);
 
 impl Face {
     pub(crate) fn of_kernel(f: &kernel::Face) -> Self {

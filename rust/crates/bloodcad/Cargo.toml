@@ -8,9 +8,18 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+bloodcad-check = { workspace = true }
+bloodcad-files = { workspace = true }
 bloodcad-kernel = { workspace = true }
 bloodcad-units = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = { workspace = true }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+png = "0.18"
+tempfile = "3"
 
 [lints]
 workspace = true

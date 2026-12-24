@@ -3,6 +3,7 @@
 use std::fmt;
 use std::ops::Deref;
 
+use bloodcad_files::FilePlace;
 use bloodcad_kernel::{Limit, Place, ShapeError, ShapeErrorKind};
 use bloodcad_units::{NotPositive, Quantity};
 
@@ -106,7 +107,7 @@ codes! {
     BadCount = "bad_count",
     /// The options of a part or a seam do not go together
     BadOptions = "bad_options",
-    /// A joint finds no room in the cut
+    /// A joint finds no room in its cut, or a part on the plate that the design puts it on
     NoRoom = "no_room",
     /// The bytes are no font that this program reads
     BadFont = "bad_font",
@@ -114,10 +115,32 @@ codes! {
     MissingGlyph = "missing_glyph",
     /// The text cannot be drawn, such as an empty one
     BadText = "bad_text",
+    /// A file has more bytes, triangles or levels than the engine reads
+    FileTooLarge = "file_too_large",
+    /// A file has no shape that the reader knows
+    EmptyFile = "empty_file",
+    /// A file has content that the reader does not know, and the shape would be wrong without it
+    UnreadContent = "unread_content",
     /// A requirement does not hold, or nothing can tell
     NotVerified = "not_verified",
+    /// The triangles of a body bound nothing that a file can hold, such as a wall that is too thin
+    BadMesh = "bad_mesh",
+    /// Two bodies of one part share material
+    Overlap = "overlap",
+    /// A part does not lie flat on its bed, or its place does more than turn and move it
+    BadPlace = "bad_place",
+    /// There is more of something than a file may have
+    TooLarge = "too_large",
     /// A file cannot be read or written
     File = "file",
+    /// A file is damaged, or holds something else than what this program reads
+    BadFile = "bad_file",
+    /// Somebody else made or changed a file that an export would replace
+    NotOurs = "not_ours",
+    /// The files of an earlier export list the parts in another order
+    OrderChanged = "order_changed",
+    /// Another export is writing into the same folder
+    Busy = "busy",
     /// A face or an edge was picked on another solid
     WrongSolid = "wrong_solid",
     /// No face, edge or corner fits the description
@@ -140,6 +163,26 @@ codes! {
     NotExact = "not_exact",
     /// A face bulges, so no flat drawing lies on it without a stretch
     CannotUnroll = "cannot_unroll",
+    /// A drawing goes all the way around a part and meets itself, or lies around the tip of a cone
+    OverlapsItself = "overlaps_itself",
+    /// A detail reaches the axis or the center of a part, or folds into itself over a sharp bend
+    DetailTooDeep = "detail_too_deep",
+    /// A cut that needs a floor comes out on another side of the part
+    ThroughWall = "through_wall",
+    /// Part of a drawing has no surface below it, as beyond an edge or over a hole
+    OffFace = "off_face",
+    /// The part has more material in the way of a detail, or no free space where a cut has to end
+    Blocked = "blocked",
+    /// The surface leans so much that a drawing would stretch more than allowed
+    TooSteep = "too_steep",
+    /// Two areas of one drawing meet on the surface
+    AreasMeet = "areas_meet",
+    /// Nothing can go around the face as a closed band
+    CannotClose = "cannot_close",
+    /// Too few grooves fit around a part, or none
+    BadPitch = "bad_pitch",
+    /// A band is too short for its ends, or longer than the surface that it goes around
+    BadBand = "bad_band",
     /// Nothing can tell the answer to this question
     Undecided = "undecided",
     /// A wall, bar or gap is too thin for the cells of a grid
@@ -158,8 +201,6 @@ codes! {
     Stretched = "stretched",
     /// The budget of the run is used up
     OverBudget = "budget",
-    /// This step does not exist in the Rust engine yet
-    NotPorted = "not_ported",
 }
 
 impl fmt::Display for FaultCode {
@@ -177,6 +218,15 @@ pub enum FaultPlace {
     Space(Point3),
 }
 
+impl From<Place> for FaultPlace {
+    fn from(place: Place) -> Self {
+        match place {
+            Place::Sketch(p) => Self::Drawing(p.into()),
+            Place::Space(p) => Self::Space(p.into()),
+        }
+    }
+}
+
 /// Everything that is known about a fault
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -189,6 +239,8 @@ pub struct FaultDetails {
     pub reason: String,
     /// A place that shows it
     pub place: Option<FaultPlace>,
+    /// The line or the entry of the file that is to blame, which `reason` names as well
+    pub in_file: Option<FilePlace>,
     /// What was found
     pub measured: Option<Quantity>,
     /// What would have been right, as the nearest value that works
@@ -218,25 +270,24 @@ impl Fault {
             subject: subject.into(),
             reason: reason.into(),
             place: None,
+            in_file: None,
             measured: None,
             required: None,
             hints: Vec::new(),
         }))
     }
 
-    /// The fault of a step that the engine does not have yet
-    pub(crate) fn not_ported(step: &str) -> Self {
-        Self::new(
-            FaultCode::NotPorted,
-            step,
-            "this step does not exist in the Rust engine yet",
-        )
-    }
-
     /// The same with a place
     #[must_use]
     pub fn at(mut self, place: FaultPlace) -> Self {
         self.0.place = Some(place);
+        self
+    }
+
+    /// The same with the place in the file that is to blame
+    #[must_use]
+    pub(crate) fn in_file(mut self, place: Option<FilePlace>) -> Self {
+        self.0.in_file = place;
         self
     }
 
@@ -266,10 +317,7 @@ impl Fault {
     pub(crate) fn of_shape(step: &str, e: ShapeError) -> Self {
         let (code, hint) = coded(e.kind);
         let mut fault = Self::new(code, step, e.kind.to_string());
-        fault.0.place = e.place.map(|place| match place {
-            Place::Sketch(p) => FaultPlace::Drawing(p.into()),
-            Place::Space(p) => FaultPlace::Space(p.into()),
-        });
+        fault.0.place = e.place.map(FaultPlace::from);
         fault.0.hints.extend(hint.map(String::from));
         fault
     }
@@ -288,6 +336,10 @@ pub(crate) fn coded(kind: ShapeErrorKind) -> (FaultCode, Option<&'static str>) {
         Kind::TooFine | Kind::TooManyPoints(_) => (
             FaultCode::TooFine,
             Some("use fewer holes or edges, or a coarser tolerance"),
+        ),
+        Kind::TooManySurfaces(_) => (
+            FaultCode::TooFine,
+            Some("leave out loose parts, or split them over several meshes"),
         ),
         Kind::BadAngle => (FaultCode::BadAngle, None),
         Kind::Singular | Kind::BadMirror => (FaultCode::Flattened, None),

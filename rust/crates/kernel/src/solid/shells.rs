@@ -5,7 +5,7 @@ use std::f64::consts::PI;
 use super::Solid;
 use crate::bounds::Bounds;
 use crate::ids::{Id, Side, Table, Triangle, id};
-use crate::mesh::six_volumes;
+use crate::mesh::{six_volumes, volume_inside};
 use crate::tolerance::{JOIN, LEVEL};
 use crate::trig::atan2;
 use crate::vector::V3;
@@ -38,15 +38,15 @@ pub(crate) fn shells_of(pair: &Table<Side, Side>) -> Shells {
     // Going over the sides in order stays close in memory, where a walk from neighbor to neighbor
     // jumps
     let mut lower: Table<Triangle, Triangle> = (0..pair.len() / 3).map(Triangle::new).collect();
-    for (h, &other) in pair.numbered() {
-        if other >= h {
-            continue;
+    for t in (0..pair.len() / 3).map(Triangle::new) {
+        let mut own = t;
+        for other in t.sides().map(|h| pair[h].triangle()) {
+            if other < t {
+                let far = lowest(&mut lower, other);
+                lower[own.max(far)] = own.min(far);
+                own = own.min(far);
+            }
         }
-        let (a, b) = (
-            lowest(&mut lower, h.triangle()),
-            lowest(&mut lower, other.triangle()),
-        );
-        lower[a.max(b)] = a.min(b);
     }
     let mut of: Table<Triangle, Shell> = Table::with_capacity(lower.len());
     let mut count = 0;
@@ -80,6 +80,15 @@ pub(crate) struct ShellBoxes {
     boxes: Table<Shell, Bounds>,
 }
 
+/// A closed surface of a solid: the outside of a body, or the wall of a sealed hollow
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ClosedSurface {
+    /// What it goes around in mm³, below zero for a hollow
+    pub volume: f64,
+    /// The box around it
+    pub bounds: Bounds,
+}
+
 impl Solid {
     /// The connected surfaces
     pub(crate) fn shells(&self) -> Shells {
@@ -89,6 +98,20 @@ impl Solid {
     /// Number of separate closed surfaces. A sealed cavity counts as one
     pub fn shell_count(&self) -> usize {
         self.shells().count
+    }
+
+    /// Every closed surface, at least one
+    pub fn closed_surfaces(&self) -> Vec<ClosedSurface> {
+        let all = self.shell_boxes(&self.shells());
+        let own = all.members.iter().zip(all.boxes.iter());
+        own.map(|(own, &bounds)| {
+            let triangles = own.iter().map(|&t| self.triangle(t));
+            ClosedSurface {
+                volume: volume_inside(triangles, self.triangle(own[0])[0]),
+                bounds,
+            }
+        })
+        .collect()
     }
 
     /// Whether each surface lies in the open and faces outward, or lies in material and faces

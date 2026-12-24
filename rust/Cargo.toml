@@ -12,6 +12,7 @@ publish = false
 [workspace.dependencies]
 bloodcad = { path = "crates/bloodcad" }
 bloodcad-check = { path = "crates/check" }
+bloodcad-files = { path = "crates/files" }
 bloodcad-kernel = { path = "crates/kernel" }
 bloodcad-lang = { path = "crates/lang" }
 bloodcad-units = { path = "crates/units" }
@@ -29,6 +30,9 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
 # a wrong index or an overflow in geometry must stop, not make a wrong part
 overflow-checks = true
 debug = "line-tables-only"
+# the kernel is many small functions over several crates, and Booleans take a fifth less time so
+lto = "fat"
+codegen-units = 1
 
 # the tests cut thousands of solids, which takes seconds instead of minutes this way, and debug
 # assertions and overflow checks stay on

@@ -106,3 +106,12 @@ fn a_name_like_a_type_can_be_compared() {
     let text = "fn f(List: Int, b: List<Int>) -> Bool { List < 5 && b.len() > 2 }\n\nlet a = 1mm\n";
     assert_eq!(formatted(text), text);
 }
+
+#[test]
+fn a_space_behind_the_dot_of_a_case_changes_once() {
+    let written =
+        "fn f(x: E) -> Int {\n    match x {\n        . A => 1\n        . B => 2\n    }\n}\n";
+    let neat = "fn f(x: E) -> Int {\n    match x {\n        .A => 1\n        .B => 2\n    }\n}\n";
+    assert_eq!(formatted(written), neat);
+    assert_eq!(formatted(neat), neat);
+}
