@@ -199,6 +199,26 @@ fn a_pressed_part_overlaps_as_much_as_the_printer_needs_and_no_more() {
 }
 
 #[test]
+fn a_point_in_what_a_relief_takes_away_names_no_body() {
+    let (hinge, [left, right]) = hinge(0.3);
+    let hinge = hinge.with_relief(crate::Relief::By(mm(0.15))).unwrap();
+    let judge = |right: &FitSide| {
+        let fit = PartFit::clearance(&left, right, exact(0.3)).unwrap();
+        let all = answers_with(&Printer::unmeasured(), vec![hinge.clone()], vec![fit]);
+        of(Subject::Clearance, all).remove(0)
+    };
+    // the first layer is narrower, and the gap above it is the same
+    assert_is(&judge(&right), Subject::Clearance, Passed, 0.3);
+    let in_the_step = hinge.body_at(spot(19.95, 5.0, 0.1)).unwrap();
+    let told = judge(&in_the_step);
+    assert_eq!((told.verdict, number(&told)), (Verdict::NotClear, None));
+    assert_says(
+        &told,
+        "0 bodies of hinge have the point (19.95, 5, 0.1) in them",
+    );
+}
+
+#[test]
 fn a_design_may_choose_how_far_pressed_parts_overlap() {
     let press = |gap: f64| judged(pair(gap), |a, b| PartFit::press_by(a, b, mm(0.05)).unwrap());
     for gap in [-0.05, -0.069, -0.031] {
