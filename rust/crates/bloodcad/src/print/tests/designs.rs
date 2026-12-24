@@ -235,8 +235,10 @@ impl Desk {
         let said = ["killed", "killed anew"][usize::from(is_anew)];
         self.write_down(Some("Kill"), said);
         let found = self.look();
-        // an answer about a folder with the mark would be a guess
-        assert_eq!(found == "cannot tell", self.is_marked());
+        // an answer about a folder with the mark, or without a report, would be a guess
+        let has_report = self.file("report.json").exists();
+        let is_guess = self.is_marked() || (!has_report && self.file("part-order.json").exists());
+        assert_eq!(found == "cannot tell", is_guess);
         assert!(found != "same" || self.is_whole());
         Some(())
     }
@@ -245,9 +247,13 @@ impl Desk {
     fn look(&mut self) -> &'static str {
         let found = self::design(self.design).files_in(self.folder.path());
         let said = match found {
+            Ok(FilesIn::Nothing) => "nothing",
             Ok(FilesIn::OfThis(_)) => "same",
             Ok(FilesIn::Stale { changed, .. }) if changed.is_empty() => "stale",
-            Err(fault) if fault.code == FaultCode::OrderChanged => "cannot tell",
+            // the mark of an export anew that was cut off, or no report
+            Err(fault) if [FaultCode::OrderChanged, FaultCode::File].contains(&fault.code) => {
+                "cannot tell"
+            }
             other => panic!("the model has no word for {other:?}"),
         };
         self.write_down(Some("Check"), said);
@@ -318,64 +324,72 @@ fn names(few: &[&'static str]) -> Vec<&'static str> {
     few.into()
 }
 
+/// Kills an export of `second` after so many moves, over one of `first` or into an empty folder, and
+/// then exports `third`. Gives whether that went through at once, or nothing when no kill was left
+fn after_a_kill(
+    first: Option<&'static str>,
+    second: &'static str,
+    is_anew: bool,
+    moves: usize,
+    third: &'static str,
+) -> Option<bool> {
+    let name = format!("{first:?} {second} {is_anew} {moves} {third}");
+    let mut desk = Desk::new(first.unwrap_or(second));
+    if let Some(first) = first {
+        assert!(desk.turn_to(first, needed(first)));
+        assert_eq!(desk.export(false), "done");
+        assert!(desk.is_whole());
+    }
+    assert!(desk.turn_to(second, needed(second)));
+    if let (Some(first), false) = (first, is_anew) {
+        // an export with other parts in the same places is refused, so nothing is there to kill
+        let mut copy = Desk::new(first);
+        copy.lines.clear();
+        copy_all(desk.folder.path(), copy.folder.path());
+        let made = export_as(desk.verified.as_ref().unwrap(), copy.folder.path(), false);
+        if word(&made) == "order changed" {
+            let files = |desk: &Desk| fs::read(desk.file(RECORD)).unwrap();
+            assert_eq!(files(&copy), files(&desk));
+            assert_eq!(desk.export(false), "order changed");
+            return None;
+        }
+    }
+    desk.killed_export(is_anew, moves)?;
+    assert!(desk.turn_to(third, needed(third)));
+    let found = desk.look();
+    assert!(found != "same" || desk.is_whole(), "{name}");
+    // nothing has moved yet, so the files of the first design are all there
+    assert!(moves > 0 || (found == "same") == (Some(third) == first));
+    let remembered = desk.remembered();
+    let own = design(third);
+    let own = own.parts().iter().map(|p| p.name().as_str());
+    let is_marked = desk.is_marked();
+    // the mark comes with the first move, and only such an export over another one has it
+    assert_eq!(is_marked, is_anew && moves > 0 && first.is_some(), "{name}");
+    let goes = !is_marked && remembered.iter().zip(own).all(|(a, b)| a == b);
+    let wanted = if goes { "done" } else { "order changed" };
+    assert_eq!(desk.export(false), wanted, "{name}");
+    assert!(!goes || desk.is_whole());
+    // the way out that a refusal names, which is there after every kill
+    if !goes {
+        assert_eq!(desk.export(true), "done");
+        assert!(desk.is_whole() && !desk.is_marked());
+    }
+    Some(goes)
+}
+
 #[test]
 fn a_folder_after_a_kill_takes_a_design_whose_parts_go_with_what_it_remembers() {
     let mut said = [0, 0];
-    for first in names(&["small", "spare"]) {
+    let firsts = names(&["small", "spare"]).into_iter().map(Some);
+    for first in firsts.chain([None]) {
         for second in names(&["large", "other", "turned"]) {
-            // an export with other parts in the same places is refused, so nothing is there to kill
             for is_anew in [false, true] {
                 for (moves, third) in (0..).flat_map(|n| [(n, "small"), (n, "other")]) {
-                    let mut desk = Desk::new(first);
-                    assert!(desk.turn_to(first, needed(first)));
-                    assert_eq!(desk.export(false), "done");
-                    assert!(desk.is_whole());
-                    assert!(desk.turn_to(second, needed(second)));
-                    let files = |desk: &Desk| fs::read(desk.file(RECORD)).unwrap();
-                    let before = files(&desk);
-                    if !is_anew {
-                        let mut copy = Desk::new(first);
-                        copy.lines.clear();
-                        copy_all(desk.folder.path(), copy.folder.path());
-                        if word(&export_as(
-                            desk.verified.as_ref().unwrap(),
-                            copy.folder.path(),
-                            false,
-                        )) == "order changed"
-                        {
-                            assert_eq!(files(&copy), before);
-                            assert_eq!(desk.export(false), "order changed");
-                            break;
-                        }
+                    match after_a_kill(first, second, is_anew, moves, third) {
+                        Some(goes) => said[usize::from(goes)] += 1,
+                        None => break,
                     }
-                    let Some(()) = desk.killed_export(is_anew, moves) else {
-                        break;
-                    };
-                    assert!(desk.turn_to(third, needed(third)));
-                    let found = desk.look();
-                    assert!(found != "same" || desk.is_whole(), "{moves} {third}");
-                    // nothing has moved yet, so the files of the first design are all there
-                    assert!(moves > 0 || (found == "same") == (third == first));
-                    let remembered = desk.remembered();
-                    let own = design(third);
-                    let own = own.parts().iter().map(|p| p.name().as_str());
-                    let is_marked = desk.is_marked();
-                    // the mark comes with the first move, and only such an export has it
-                    assert_eq!(is_marked, is_anew && moves > 0, "{moves}");
-                    let goes = !is_marked && remembered.iter().zip(own).all(|(a, b)| a == b);
-                    let wanted = if goes { "done" } else { "order changed" };
-                    assert_eq!(
-                        desk.export(false),
-                        wanted,
-                        "{first} {second} {moves} {third}"
-                    );
-                    assert!(!goes || desk.is_whole());
-                    // the way out that a refusal names, which is there after every kill
-                    if !goes {
-                        assert_eq!(desk.export(true), "done");
-                        assert!(desk.is_whole() && !desk.is_marked());
-                    }
-                    said[usize::from(goes)] += 1;
                 }
             }
         }

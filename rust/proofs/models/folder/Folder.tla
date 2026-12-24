@@ -85,7 +85,7 @@ TypeOK ==
     /\ doing \in 0..6
     /\ plan \in [file : Contents, order : Lists, open : SUBSET Names, excepts : Exceptions, anew : BOOLEAN]
     /\ loaded \in [1..3 -> SUBSET Parts]
-    /\ said \in {"", "done", "refused", "order changed", "not verified", "stale", "same", "cannot tell", "killed", "killed anew"}
+    /\ said \in {"", "done", "refused", "order changed", "not verified", "stale", "same", "cannot tell", "nothing", "killed", "killed anew"}
 
 Init ==
     /\ design \in Designs
@@ -164,7 +164,7 @@ List ==
 Move ==
     /\ doing \in 2..5
     /\ LET kind == Moves[doing - 1] IN
-       /\ file' = [file EXCEPT ![kind] = plan.file]
+       /\ file' = [file EXCEPT ![kind] = IF Fault = "old parts stay" /\ kind = "parts" /\ @ # NoFile THEN @ ELSE plan.file]
        /\ IF kind = "3mf"
           THEN /\ lists' = PartsOf(plan.file[1])
                /\ loaded' = [i \in 1..3 |->
@@ -189,16 +189,15 @@ Kill ==
     /\ said' = IF plan.anew THEN "killed anew" ELSE "killed"
     /\ UNCHANGED <<design, excepts, verified, folder>>
 
-(* `files_in` says whether the files in the folder are of the design. A folder without files is never stale *)
+(* `files_in` says whether the files in the folder are of the design. Without a report, which is the last file, nobody can tell *)
 IsEmptyFolder == \A k \in Kinds : file[k] = NoFile
 Differs(d) ==
-    \/ file["report"] = NoFile
+    \/ Fault = "layout counts" /\ file["report"][2] = "later"
     \/ Digest(file["report"][1]) # Digest(d)
     \/ (Fault # "digest alone" /\ \E k \in Kinds : file[k] # file["report"])
 Check ==
     /\ doing = 0
-    /\ ~IsEmptyFolder
-    /\ said' = IF Fault # "digest alone" /\ marked THEN "cannot tell" ELSE IF Differs(design) THEN "stale" ELSE "same"
+    /\ said' = IF IsEmptyFolder /\ ~marked THEN "nothing" ELSE IF Fault # "digest alone" /\ (marked \/ file["report"] = NoFile) THEN "cannot tell" ELSE IF Differs(design) THEN "stale" ELSE "same"
     /\ UNCHANGED <<design, excepts, verified, folder, doing, plan>>
 
 Next == Change \/ Verify \/ Export \/ ExportAnew \/ List \/ Move \/ Finish \/ Kill \/ Check
