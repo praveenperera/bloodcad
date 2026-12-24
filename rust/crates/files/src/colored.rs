@@ -29,6 +29,16 @@ impl ColoredMesh {
     }
 }
 
+impl From<Mesh> for ColoredMesh {
+    /// Triangles without any color
+    fn from(mesh: Mesh) -> Self {
+        Self {
+            colors: vec![None; mesh.triangles().len()],
+            mesh,
+        }
+    }
+}
+
 /// Triangles that are put together one by one
 #[derive(Debug, Default)]
 pub(crate) struct ColoredTriangles {
