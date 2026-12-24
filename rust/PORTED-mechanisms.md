@@ -157,6 +157,8 @@ New for models in `bloodcad`: `Gear` (`external`, `ring`, `mate`, `ring_around`,
 - **A drive moves over a range that you tell.** `motion` of gears, step drives and planets covered one tooth or one step. That is all for
   the teeth and nothing for a part beside them: a rack ran past its end into a block, and the answer was that all is free. It takes the
   range now, planets also whether the carrier or the ring stands still, and `check(gap)` is the proof for the teeth alone
+- **The gap of a ring counts its round corners.** Where the tip of the gear passes beside a flank of the ring, the round corner behind
+  the end of the flank can be nearer. The told gap was up to 0.006 mm too large for teeth of 1 mm module
 - **The begin of a stop.** Blood tells it from two balls in what both parts share. Where the part first rubs along something else, that
   guess was up to 0.14 mm early. It is now checked against how far the part has gone straight into the stop
 

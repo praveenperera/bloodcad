@@ -210,9 +210,17 @@ fn trains_with_teeth_of_full_height_keep_their_gap() {
 }
 
 /// The smallest gap of a gear and its ring while they turn past each other
-fn ring_gap(gear: GearSpec, ring: GearSpec) -> f64 {
-    let inner = spur(gear, 1.0);
-    let outer = internal_gear(ring, 1.0, InternalGearOptions::default()).unwrap();
+fn ring_gap(gear: GearSpec, ring: GearSpec, tolerance: Tolerance) -> f64 {
+    let options = ExternalGearOptions {
+        tolerance,
+        ..ExternalGearOptions::default()
+    };
+    let inner = external_gear(gear, 1.0, options).unwrap();
+    let options = InternalGearOptions {
+        tolerance,
+        ..InternalGearOptions::default()
+    };
+    let outer = internal_gear(ring, 1.0, options).unwrap();
     let mesh = mesh_gears(&inner.geometry, &outer.geometry, 1.0).unwrap();
     let drive = GearDrive {
         first: inner.solid,
@@ -246,14 +254,43 @@ fn short_ring_teeth_with_a_wide_gap_still_tell_what_the_foot_takes_from_it() {
     assert!(relief > 0.01 && relief < 0.3);
     // both flanks together take 0.4 mm off along the pitch circle
     let wanted = 0.4 * cos(TWENTY);
-    let short = ring_gap(spec, ring);
+    let short = ring_gap(spec, ring, Tolerance::STANDARD);
     assert!(short < wanted - 0.005 && short > 0.94 * wanted, "{short}");
     let relieved = GearSpec {
         foot_relief: relief,
         ..spec
     };
-    let whole = ring_gap(relieved, ring);
+    let whole = ring_gap(relieved, ring, Tolerance::STANDARD);
     assert!(whole > wanted - 0.0015, "{whole}");
+}
+
+#[test]
+fn the_round_corners_of_a_ring_count_for_the_gap_that_is_told() {
+    // teeth of both, and what is taken off their flanks
+    for (teeth, around, thin, thin_around) in [
+        (20, 29, 0.2, 0.05),
+        (20, 29, 0.05, 0.2),
+        (18, 40, 0.1, 0.3),
+        (30, 41, 0.15, 0.15),
+        (12, 60, 0.3, 0.0),
+    ] {
+        let gear = GearSpec {
+            flank_thinning: thin,
+            ..GearSpec::new(teeth, 1.0)
+        };
+        let ring = GearSpec {
+            flank_thinning: thin_around,
+            ..GearSpec::new(around, 1.0)
+        };
+        let mesh = |ring| mesh_gears(&external(gear), &internal(ring), 1.0).unwrap();
+        let ring = GearSpec {
+            tip_cut: mesh(ring).tip_cut,
+            ..ring
+        };
+        // the told gap is that of smooth teeth
+        let fine = Tolerance::new(0.0005, 15.0).unwrap();
+        assert_near(mesh(ring).gap, ring_gap(gear, ring, fine), 0.0015);
+    }
 }
 
 /// A set of 9 teeth on sun and planets, 6 mm thick

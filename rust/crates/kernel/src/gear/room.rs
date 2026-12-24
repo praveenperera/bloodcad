@@ -171,14 +171,30 @@ impl GearGeometry {
                 self.way_gap(p, p - corner)
             };
         }
-        if radius <= self.flank_radius() {
+        // a place may lie beside the flank and still be nearer to the round corner behind its end
+        if string + turned.max(0.0) <= tan(self.flank_end) {
             return self.square_gap(self.base * turned, self.base);
         }
         match self.foot {
             Foot::Rounded {
                 radius: round,
                 angle,
-            } if around > angle => round - (p - polar(self.root - round, angle)).len(),
+            } => {
+                let middle = polar(self.root - round, angle);
+                let flank = polar(self.flank_radius(), self.half_angle(self.flank_end));
+                let (way, last) = (p - middle, polar(self.root, angle));
+                let corner =
+                    if (last - middle).cross(way) >= 0.0 && way.cross(flank - middle) >= 0.0 {
+                        round - way.len()
+                    } else {
+                        self.way_gap(p, p - flank)
+                    };
+                if around > angle {
+                    corner
+                } else {
+                    corner.min(self.root - radius)
+                }
+            }
             _ => self.root - radius,
         }
     }

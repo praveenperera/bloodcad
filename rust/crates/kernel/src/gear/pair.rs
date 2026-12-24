@@ -33,8 +33,10 @@ pub struct GearMesh {
     /// a little closer than the flanks
     pub foot_relief: Option<f64>,
     /// The least way in mm between both gears over a whole turn, square to the teeth. It is the
-    /// play between the flanks unless the corner of a tip passes a foot closer than that. With a
-    /// `tip_cut` it counts for the ring with teeth that are so much shorter
+    /// play between the flanks unless the corner of a tip passes a foot closer than that. It counts
+    /// for smooth teeth, and facets can take the chord of their tolerance off on each side. With a
+    /// `tip_cut` it counts for the ring with teeth that are so much shorter. It is a formula, and
+    /// the [`check`](super::GearDrive::check) of a drive is the proof
     pub gap: f64,
     /// Where the second gear goes while the first stays at the origin
     pub place: Placement,
