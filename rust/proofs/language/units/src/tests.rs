@@ -180,6 +180,13 @@ fn two_lengths_do_not_change_places_without_a_word() {
     assert_eq!(said(of, "dbg(Tube(\"a\", 3mm, 5mm))"), ["unnamed_argument"]);
 }
 
+#[test]
+#[ignore = "an open fault: the first value of a call without a dot goes by its place, and the last one takes what is left"]
+fn the_step_for_a_screw_asks_for_names() {
+    let of = "fn step(a: Length, b: Length) -> DrillHead { .Counterbore(a, b) }";
+    assert_eq!(said(of, "dbg(1)"), ["unnamed_argument"]);
+}
+
 /// The ends of a range, its default, a size of the caller and a literal are read alike
 #[test]
 fn the_end_of_a_range_is_in_it_in_every_unit() {

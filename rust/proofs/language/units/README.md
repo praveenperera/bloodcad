@@ -70,11 +70,12 @@ what the model takes for granted, so together they hold for the code. They do no
 
 ## 3. Actual faults
 
-One of four is open. Its test is left out until it is mended:
+Two of five are open. Their tests are left out until they are mended:
 
 | Fault | Test |
 | --- | --- |
 | Two values without names change places when the type of the first parameter is wider: `tube(at, 3mm, 5mm)` with `inner: Option<Length>, outer: Length` makes the 3 mm the outer one. Only calls of functions, records and cases of the model's own are hit | `two_lengths_do_not_change_places_without_a_word` |
+| `DrillHead.Counterbore(3mm, 4mm)` takes its radius and its depth without names, and the other way round makes another hole. The first value goes by its place, and the second one takes what is left | `the_step_for_a_screw_asks_for_names` |
 
 These are mended, and their tests keep it so:
 
