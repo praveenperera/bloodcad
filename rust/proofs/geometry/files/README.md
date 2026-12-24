@@ -73,7 +73,8 @@ that somebody made to use. Of the others, 22 hold several bodies and one is cut 
 
 - `verify` can pass a part whose export then refuses, as `assembled/` is rounded once more. It took gaps of 0.0001 mm in a part 2 m from the
   origin, or 0.00003 mm near it. The refusal says why, and no file is written
-- A repair fills a cavity whose triangles face outward and calls it "1 body ran into another one and joined it"
+- A repair fills a small cavity whose triangles face outward, since nothing tells it from a body. `RepairReport::inner` lists it, and one that
+  is larger than the allowed doubt is refused
 
 ## 5. Tests and ties
 
