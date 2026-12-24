@@ -1,0 +1,147 @@
+//! The sizes of a model, as somebody types them
+
+use std::ops::RangeInclusive;
+
+use bloodcad::{Angle, Fault, FaultCode, Fit, Length, Quantity, Result, degrees, mm};
+
+/// Sizes by name, such as `width=80mm`. A model takes those that it knows, and
+/// [`Inputs::finish`] refuses what is left
+#[derive(Clone, Debug, Default)]
+pub struct Inputs {
+    given: Vec<(String, String)>,
+    /// Every size that a model took, with the value that it got
+    taken: Vec<(String, String)>,
+}
+
+impl Inputs {
+    /// Takes `name=value` for each size that is not to be the default
+    pub fn parse<S: AsRef<str>>(all: impl IntoIterator<Item = S>) -> Result<Self> {
+        let mut given: Vec<(String, String)> = Vec::new();
+        for one in all {
+            let one = one.as_ref();
+            let Some((name, value)) = one.split_once('=') else {
+                return Err(bad(one, "a size is given as name=value"));
+            };
+            if given.iter().any(|(known, _)| known == name) {
+                return Err(bad(name, "the size is given twice"));
+            }
+            given.push((name.into(), value.into()));
+        }
+        Ok(Self {
+            given,
+            taken: Vec::new(),
+        })
+    }
+
+    fn take<T: ToString>(
+        &mut self,
+        name: &str,
+        default: T,
+        read: impl FnOnce(&str) -> Result<T>,
+    ) -> Result<T> {
+        let place = self.given.iter().position(|(known, _)| known == name);
+        let value = match place {
+            Some(i) => read(&self.given.swap_remove(i).1)?,
+            None => default,
+        };
+        self.taken.push((name.into(), value.to_string()));
+        Ok(value)
+    }
+
+    /// A length in a range, such as `2.5mm`. A number alone is in millimeters
+    pub fn length(
+        &mut self,
+        name: &str,
+        default: Length,
+        range: RangeInclusive<Length>,
+    ) -> Result<Length> {
+        self.take(name, default, |text| {
+            within(name, mm(number(name, text, "mm")?), range)
+        })
+    }
+
+    /// An angle in a range, such as `90deg`. A number alone is in degrees
+    pub fn angle(
+        &mut self,
+        name: &str,
+        default: Angle,
+        range: RangeInclusive<Angle>,
+    ) -> Result<Angle> {
+        self.take(name, default, |text| {
+            within(name, degrees(number(name, text, "deg")?), range)
+        })
+    }
+
+    /// A text of 1 to `most` characters
+    pub fn text(&mut self, name: &str, default: &str, most: usize) -> Result<String> {
+        self.take(name, default.into(), |text| {
+            if (1..=most).contains(&text.chars().count()) {
+                Ok(text.into())
+            } else {
+                Err(bad(name, &format!("the text has 1 to {most} characters")))
+            }
+        })
+    }
+
+    /// One of several values by its name
+    pub fn choice<T: Copy>(
+        &mut self,
+        name: &str,
+        default: &str,
+        among: &[(&str, T)],
+    ) -> Result<T> {
+        let find = |text: &str| among.iter().find(|(known, _)| *known == text);
+        let names: Vec<&str> = among.iter().map(|(known, _)| *known).collect();
+        let refused = || bad(name, &format!("it is one of {}", names.join(", ")));
+        let chosen = self.take(name, default.to_string(), |text| {
+            find(text).map(|_| text.into()).ok_or_else(refused)
+        })?;
+        find(&chosen).map(|&(_, value)| value).ok_or_else(refused)
+    }
+
+    /// `on` or `off`
+    pub fn switch(&mut self, name: &str) -> Result<bool> {
+        self.choice(name, "off", &[("off", false), ("on", true)])
+    }
+
+    /// A class of fit
+    pub fn fit(&mut self, name: &str, default: Fit) -> Result<Fit> {
+        self.choice(name, default.as_str(), &Fit::ALL.map(|f| (f.as_str(), f)))
+    }
+
+    /// Every size with its value, for the report. Fails when one was given that no model took
+    pub fn finish(self) -> Result<Vec<(String, String)>> {
+        match self.given.first() {
+            None => Ok(self.taken),
+            Some((name, _)) => {
+                let known: Vec<&str> = self.taken.iter().map(|(known, _)| &known[..]).collect();
+                let reason = format!("the model has no such size, only {}", known.join(", "));
+                Err(bad(name, &reason))
+            }
+        }
+    }
+}
+
+fn bad(name: &str, reason: &str) -> Fault {
+    Fault::new(FaultCode::OutOfRange, name, reason)
+}
+
+/// The number before a unit, which may be left out
+fn number(name: &str, text: &str, unit: &str) -> Result<f64> {
+    let digits = text.strip_suffix(unit).unwrap_or(text);
+    let refused = |_| bad(name, &format!("{text:?} is no number with {unit}"));
+    digits.trim().parse().map_err(refused)
+}
+
+fn within<T>(name: &str, value: T, range: RangeInclusive<T>) -> Result<T>
+where
+    T: Copy + PartialOrd + std::fmt::Display + Into<Quantity>,
+{
+    if range.contains(&value) {
+        return Ok(value);
+    }
+    let (least, most) = (*range.start(), *range.end());
+    let near = if value > most { most } else { least };
+    let reason = format!("{value} is outside of its range from {least} to {most}");
+    Err(bad(name, &reason).measured(value, near))
+}
