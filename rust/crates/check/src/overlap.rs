@@ -539,6 +539,41 @@ mod tests {
         assert!(tilted > 10, "{tilted}");
     }
 
+    #[test]
+    fn a_rod_through_nothing_but_a_thin_triangle_is_found() {
+        // a block with a corner in its lower face 0.003 mm from the edge, and a rod that goes in between
+        let block = beside_a_cut(1.0, [6.0, 0.003], 0.0, 0.0);
+        let (sin, cos) = (-22.5 * PI / 180.0).sin_cos();
+        let rod = |deep: f64| -> Vec<[Point; 3]> {
+            let turn = |p: Point| {
+                let along = 440.0 + p.x;
+                in_file(Point::new(
+                    along * cos - p.y * sin,
+                    along * sin + p.y * cos,
+                    p.z,
+                ))
+            };
+            brick([5.999, -3.0, 0.0006], [6.001, deep, 0.0022])
+                .into_iter()
+                .map(|t| t.map(turn))
+                .collect()
+        };
+        let [a, b] = [&block, &rod(1.0)].map(|s| Solid::new(mesh(s), Owner::Nobody));
+        let pierced: Vec<f64> = a
+            .mesh
+            .triangles()
+            .iter()
+            .filter(|t| !b.tree.cut_by(t, 2.0 * BELOW).is_empty())
+            .map(Triangle::height)
+            .collect();
+        assert!(
+            matches!(pierced[..], [height] if height < 0.0031),
+            "{pierced:?}"
+        );
+        assert!(share(&block, &rod(1.0)) && share(&block, &rod(0.001)));
+        assert!(!share(&block, &rod(-0.0001)));
+    }
+
     /// A round or square bar that is cut along a tilted plane
     struct Bar {
         slope: [f64; 2],
