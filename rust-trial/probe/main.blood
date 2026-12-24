@@ -1,6 +1,6 @@
 namespace probe
 
-const USAGE: str = "usage: probe pairs FAMILY|all FIRST COUNT CASES RESULTS | probe judge FAMILY|all FIRST COUNT RESULTS | probe chains FAMILY|all FIRST COUNT CASES RESULTS | probe part ball|lattice THOUSANDS CUTS PART TOOLS | probe proofs RESULTS VERDICTS | probe cuts one|all|joined PART TOOLS COUNT [RESULT]"
+const USAGE: str = "usage: probe pairs FAMILY|all FIRST COUNT CASES RESULTS | probe judge FAMILY|all FIRST COUNT RESULTS | probe judge-chains CASES RESULTS | probe chains FAMILY|all FIRST COUNT CASES RESULTS | probe part ball|lattice THOUSANDS CUTS PART TOOLS | probe proofs RESULTS VERDICTS | probe cuts one|all|joined PART TOOLS COUNT [RESULT]"
 
 fn put_answer(mut b: std.bytes.Bytes, a: stress.Answer) fails { BadFile } {
     match a {
@@ -104,6 +104,12 @@ fn judge_answers(c: stress.Case, seed: u64, both: stress.Answer, less: stress.An
     v.trace(both, c, false, seed)
     v.trace(less, c, true, seed)
     v.trace(common, c, false, seed)
+    sample(mut v, c, seed, [("union", both.clone(), .Union), ("cut", less.clone(), .Cut), ("intersect", common.clone(), .Intersect)])
+    v
+}
+
+/// Looks at spots near the surfaces of both solids, whether every answer has them on the right side
+fn sample(mut v: stress.Verdict, c: stress.Case, seed: u64, asked: [(str, stress.Answer, cad.Operation)]) {
     let d = stress.Dice.new(seed ^ 0x5eed)
     for i in 0u64..60 {
         let host = if i % 2 == 0 { c.p } else { c.q }
@@ -120,11 +126,66 @@ fn judge_answers(c: stress.Case, seed: u64, both: stress.Answer, less: stress.An
         let in_p = stress.surrounds(c.p, at) > 0.5
         let in_q = stress.surrounds(c.q, at) > 0.5
         v.samples += 1
-        v.expect("union", both, at, in_p || in_q)
-        v.expect("cut", less, at, in_p && !in_q)
-        v.expect("intersect", common, at, in_p && in_q)
+        for (name, answer, op) in asked {
+            let inside = match op {
+                .Union => in_p || in_q
+                .Cut => in_p && !in_q
+                .Intersect => in_p && in_q
+            }
+            v.expect(name, answer, at, inside)
+        }
     }
-    v
+}
+/// One step of a chain: the part and the tool that went in, and what came out
+struct Step { c: stress.Case, op: cad.Operation, answer: stress.Answer, name: str, seed: u64 }
+
+/// Judges every step of the chains in a file on its own, against the part that the step before left. Returns how many are faulty
+fn judge_chains(cases: str, results: str) -> u64
+needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, BadFile, cad.ShapeError } {
+    let r = Reader { bytes: std.sys.Fs.read(cases)?, at: 0 }
+    let made = Reader { bytes: std.sys.Fs.read(results)?, at: 0 }
+    let steps: Vec<Step> = []
+    let chain: u64 = 0
+    while r.at < r.bytes.len() {
+        chain += 1
+        let is_built = r.whole()?
+        let _ = made.whole()?
+        if is_built == 0 { continue }
+        let part = r.solid()?
+        let tools: Vec<cad.Solid> = []
+        for _ in 0..r.whole()? { tools.push(r.solid()?) }
+        for i in 0..r.whole()? {
+            let tool = r.whole()?
+            let op = match r.whole()? { 0 => cad.Operation.Union, 1 => cad.Operation.Cut, _ => cad.Operation.Intersect }
+            let answer = made.answer()?
+            let c = stress.Case { p: part.clone(), q: tools[tool].clone() }
+            if answer is .Solid(s) { part = s.clone() }
+            steps.push(Step { c, op, answer, name: "chain $chain step $i", seed: 8 * chain + i })
+        }
+    }
+    let verdicts = std.tasks.par_map_dynamic(steps, 4, { x =>
+        let v = stress.Verdict { faults: [], refused: 0, samples: 0, touching: 0, too_thin: 0, named: 0, misnamed: 0, astray: 0.0 }
+        v.inspect("step", x.answer, x.c)
+        v.trace(x.answer, x.c, x.op == .Cut, x.seed)
+        sample(mut v, x.c, x.seed, [("step", x.answer.clone(), x.op)])
+        v
+    })
+    let (faulty, refused, thin, touching, misnamed, samples) = (0u64, 0u64, 0u64, 0u64, 0u64, 0u64)
+    for i in 0..verdicts.len() {
+        let v = verdicts[i]
+        refused += v.refused
+        thin += v.too_thin
+        touching += v.touching
+        misnamed += v.misnamed
+        samples += v.samples
+        if v.faults.len() > 0 {
+            faulty += 1
+            let list = std.text.join([" ${x.0}:${stress.label(x.1)}" for x in v.faults], "")
+            std.sys.Stdio.write_out("  ${steps[i].name}$list\n")?
+        }
+    }
+    std.sys.Stdio.write_out("chains: ${steps.len()} steps, $faulty faulty, $refused refused, $thin too thin, $touching touching, $misnamed misnamed, $samples points\n")?
+    faulty
 }
 
 /// Judges the results in a file against the cases that the seeds make. Returns how many are faulty
@@ -255,6 +316,7 @@ fails { std.sys.IoError, std.Malformed, std.Overflow, BadFile, cad.ShapeError, c
         if args.len() == 5 && args[0] == "judge" {
             return if judge_all(args[1], std.num.parse_u64(args[2])?, std.num.parse_u64(args[3])?, args[4])? == 0 { 0 } else { 1 }
         }
+        if args.len() == 3 && args[0] == "judge-chains" { return if judge_chains(args[1], args[2])? == 0 { 0 } else { 1 } }
         if args.len() == 6 && args[0] == "part" {
             return if dump_part(args[1], std.num.parse_f64(args[2])?, std.num.parse_u64(args[3])?, args[4], args[5])? { 0 } else { 2 }
         }

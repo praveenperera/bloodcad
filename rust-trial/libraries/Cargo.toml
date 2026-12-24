@@ -1,0 +1,24 @@
+[workspace]
+
+[package]
+name = "libraries"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+kernel = { path = "../kernel" }
+manifold3d = { version = "=0.5.1", optional = true }
+manifold-rust = { version = "=0.19.10", optional = true }
+
+[features]
+default = ["cpp", "port"]
+# Manifold in C++ through its C interface
+cpp = ["dep:manifold3d"]
+# the port of Manifold to Rust
+port = ["dep:manifold-rust"]
+port-parallel = ["port", "manifold-rust/parallel"]
+
+[profile.release]
+overflow-checks = true

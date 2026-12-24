@@ -10,6 +10,7 @@ the language differs. Nothing in the rest of the repository needs it.
 | `shape` | builds one box and writes STL and 3MF | `box` |
 | `bend` | bends beams, rings and plates with known answers | `strength` with `bend/blood` |
 | `variants` | patches for other data layouts, more cores, a quicker way to cut one by one and a rule against turning an edge back and forth (the last three in both languages) | |
+| `libraries` | Manifold in C++ and its Rust port on the same cases, judged by `probe judge` and `probe judge-chains` | |
 | `verus` | a proof of how corners are numbered | |
 
 Build Rust as Blood builds: whole numbers and indexes checked, for processors with AVX2.
