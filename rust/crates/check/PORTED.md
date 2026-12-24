@@ -70,4 +70,5 @@ its own.
 
 In the last digit. The sine and cosine of the reference differ from those of the system in the last bit for some angles, and
 two sums of the same degrees can differ in the last digit. Where two places are equally good, the other one can be named. It
-happened in 8 of 603 lists that were made up at random, and the verdict was the same in all of them.
+happened in 8 of 603 lists that were made up at random, and the verdict was the same in all of them. An explanation can also
+count one degree of a missing edge more or less.
