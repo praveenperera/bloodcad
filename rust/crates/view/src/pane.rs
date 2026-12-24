@@ -236,75 +236,57 @@ impl Frame {
         // with several parts, the hatching has to show whose material it is
         let hatch = if s.parts.len() > 1 { 9 } else { 4 };
         let marks = self.overlap_marks(s);
-        let in_front = |i: usize| glass.as_ref().filter(|g| g.depth[i] > solid.depth[i]);
         for y in 0..self.height {
             for (x, pixel) in picture.row_mut(y).iter_mut().enumerate() {
                 let [red, green, blue] = *pixel;
                 let paper = rgb(red, green, blue);
                 let shade = solid.shade(x, y, self.scale);
-                let color_at = |u: usize, v: usize| {
-                    let i = v * solid.width + u;
-                    let mut c = match solid.owner[i].seen() {
-                        Seen::Nothing => paper,
-                        Seen::Outside(t) => colors[t],
-                        Seen::Inside => INSIDE,
-                        Seen::Shared => PROBLEM,
-                        Seen::CutFace(part) => {
-                            // hatching runs the other way in every second part
-                            let along = if part % 2 == 0 { v } else { solid.height - v };
-                            if (u + along) % 27 < hatch {
-                                shaded(s.color(part), 0.62)
-                            } else {
-                                paint::CUT
-                            }
-                        }
-                    };
-                    if shade < 1.0 && solid.owner[i] != Owner::NOTHING {
-                        c = shaded(c, shade);
-                    }
-                    if let Some(glass) = in_front(i) {
-                        let color = match glass.owner[i].seen() {
+                let mut sums = [0_u32; 3];
+                for v in y * FINE..(y + 1) * FINE {
+                    for u in x * FINE..(x + 1) * FINE {
+                        let i = v * solid.width + u;
+                        let mut c = match solid.owner[i].seen() {
+                            Seen::Nothing => paper,
                             Seen::Outside(t) => colors[t],
-                            _ => INSIDE,
-                        };
-                        c = mixed(c, color, 0.34);
-                    }
-                    match ink.line[i] {
-                        Line::None => c,
-                        Line::Faint => mixed(c, INK, 0.3),
-                        Line::Crease => mixed(c, INK, 0.85),
-                        Line::Outline => mixed(c, INK, 0.95),
-                        Line::Torn => PROBLEM,
-                    }
-                };
-                let (left, top) = (x * FINE, y * FINE);
-                let first = solid.owner[top * solid.width + left];
-                let is_alike = !matches!(first.seen(), Seen::CutFace(_))
-                    && (top..top + FINE).all(|v| {
-                        let start = v * solid.width + left;
-                        (start..start + FINE).all(|i| {
-                            solid.owner[i] == first
-                                && ink.line[i] == Line::None
-                                && in_front(i).is_none()
-                        })
-                    });
-                let mut c = if is_alike {
-                    // most pixels show one thing only, and the mean of equal colors is that color
-                    color_at(left, top)
-                } else {
-                    let mut sums = [0_u32; 3];
-                    for v in top..top + FINE {
-                        for u in left..left + FINE {
-                            let c = color_at(u, v);
-                            for (sum, part) in sums.iter_mut().zip([c.red, c.green, c.blue]) {
-                                *sum += u32::from(part);
+                            Seen::Inside => INSIDE,
+                            Seen::Shared => PROBLEM,
+                            Seen::CutFace(part) => {
+                                // hatching runs the other way in every second part
+                                let along = if part % 2 == 0 { v } else { solid.height - v };
+                                if (u + along) % 27 < hatch {
+                                    shaded(s.color(part), 0.62)
+                                } else {
+                                    paint::CUT
+                                }
                             }
+                        };
+                        if shade < 1.0 && solid.owner[i] != Owner::NOTHING {
+                            c = shaded(c, shade);
+                        }
+                        if let Some(glass) = glass
+                            && glass.depth[i] > solid.depth[i]
+                        {
+                            let color = match glass.owner[i].seen() {
+                                Seen::Outside(t) => colors[t],
+                                _ => INSIDE,
+                            };
+                            c = mixed(c, color, 0.34);
+                        }
+                        c = match ink.line[i] {
+                            Line::None => c,
+                            Line::Faint => mixed(c, INK, 0.3),
+                            Line::Crease => mixed(c, INK, 0.85),
+                            Line::Outline => mixed(c, INK, 0.95),
+                            Line::Torn => PROBLEM,
+                        };
+                        for (sum, part) in sums.iter_mut().zip([c.red, c.green, c.blue]) {
+                            *sum += u32::from(part);
                         }
                     }
-                    const SAMPLES: u32 = (FINE * FINE) as u32;
-                    let [red, green, blue] = sums.map(|n| ((n + SAMPLES / 2) / SAMPLES) as u8);
-                    rgb(red, green, blue)
-                };
+                }
+                const SAMPLES: u32 = (FINE * FINE) as u32;
+                let [red, green, blue] = sums.map(|n| ((n + SAMPLES / 2) / SAMPLES) as u8);
+                let mut c = rgb(red, green, blue);
                 if marks.as_ref().is_some_and(|m| m[y * self.width + x]) {
                     c = mixed(c, PROBLEM, 0.6);
                 }
