@@ -418,3 +418,6 @@ impl<'a> Moved<'a> {
         near.map_or(Meeting::Clear, Meeting::Close)
     }
 }
+
+#[cfg(test)]
+mod proven;
