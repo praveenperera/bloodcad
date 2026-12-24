@@ -350,3 +350,6 @@ fn exact_shares(from: Nudged, to: Nudged, face: [Nudged; 3]) -> (f64, f64) {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(kani)]
+mod proofs;

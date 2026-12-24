@@ -185,3 +185,6 @@ pub(crate) fn push_numbers(out: &mut String, numbers: [f32; 3]) {
         write!(out, " {x:?}").expect("a string takes everything");
     }
 }
+
+#[cfg(kani)]
+mod proofs;

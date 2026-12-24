@@ -1,6 +1,8 @@
 //! What the text of a GLB file describes
 
 mod node;
+#[cfg(kani)]
+mod proofs;
 
 use bloodcad_kernel::{Affine, Color, trig};
 use serde::Deserialize;

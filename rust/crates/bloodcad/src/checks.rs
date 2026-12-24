@@ -152,3 +152,6 @@ impl Assembly {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(kani)]
+mod proofs;
