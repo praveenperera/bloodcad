@@ -8,8 +8,10 @@ use crate::error::ShapeErrorKind::{Folded, Nothing, Tangled};
 use crate::plane::Plane;
 use crate::profile::Profile;
 use crate::solid::Solid;
-use crate::sweep::{ExtrudeOptions, LoftOptions, Section, SweepError, extrude_shaped, loft_paired};
-use crate::tolerance::JOIN;
+use crate::sweep::{
+    ExtrudeOptions, LoftOptions, Section, SweepError, extrude_beveled, extrude_shaped, loft_paired,
+};
+use crate::tolerance::{JOIN, Tolerance};
 use crate::vector::{V3, v2};
 
 impl Sheet {
@@ -38,6 +40,25 @@ impl Sheet {
             parts.try_fold(first, |whole, p| whole.union(&p))?
         };
         Ok(whole.moved(Affine::onto(self.plane))?)
+    }
+
+    /// Prism along the normal of the plane with a flat bevel of 45 degrees along all edges of both
+    /// ends. See [`extrude_beveled`](crate::extrude_beveled)
+    pub fn extrude_beveled(
+        &self,
+        height: f64,
+        bevel: f64,
+        tolerance: Tolerance,
+    ) -> Result<Solid, SweepError> {
+        self.drawing.regions(tolerance)?;
+        let parts = self
+            .drawing
+            .profiles()
+            .iter()
+            .map(|p| extrude_beveled(p, height, bevel, tolerance))
+            .collect::<Result<Vec<Solid>, _>>()?;
+        // a bevel only takes away, so bodies stay as far apart as their drawings
+        Ok(Solid::side_by_side(&parts)?.moved(Affine::onto(self.plane))?)
     }
 
     /// Solid from this drawing to the next ones, in order, with straight or smooth walls and an

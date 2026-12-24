@@ -30,6 +30,7 @@ mod digest;
 mod drawing;
 mod edge;
 mod export;
+mod extrude;
 mod face;
 mod fault;
 mod feature;
@@ -40,17 +41,20 @@ mod font;
 mod frame;
 mod free;
 mod gears;
+mod hull;
 mod implicit;
 mod import;
 mod inexact;
 mod joint;
 mod json;
+mod lap;
 mod measure;
 mod name;
 mod painted;
 mod part;
 mod path;
 mod piece;
+mod pipe;
 mod place;
 mod plates;
 mod point;
@@ -61,8 +65,11 @@ mod require;
 mod shell;
 mod solid;
 mod split;
+mod spring;
 mod stretch;
+mod sweep;
 mod text;
+mod thread;
 mod topology;
 mod verify;
 mod wire;
@@ -72,6 +79,7 @@ pub use bloodcad_files::{DxfOptions, FilePlace, FileUnit, GlbList, PictureChanne
 pub use bloodcad_kernel::{ControlOptions, LineEnds, SurfaceOptions, WallSide};
 pub use bloodcad_kernel::{FaceName, FrameBodies, LatticeSurface, PathEnds, ThinParts};
 pub use bloodcad_kernel::{GearHand, GivesWay, ToothPlane};
+pub use bloodcad_kernel::{Hand, SpringEnds};
 pub use bloodcad_kernel::{RoundLetters, TextAlign};
 pub use bloodcad_units::{
     Angle, Area, Clearance, Density, Dimension, Force, Length, Mass, Positive, Pressure, Quantity,
@@ -89,6 +97,7 @@ pub use digest::Digest;
 pub use drawing::{Drawing, Loop};
 pub use edge::{Across, RadiusAt, RoundRoom};
 pub use export::Export;
+pub use extrude::{ExtrudeOptions, LoftCourse, LoftOptions, PunchOptions};
 pub use face::{Corner, Edge, EdgeShape, Edges, Face, Faces, Surface};
 pub use fault::{Fault, FaultCode, FaultDetails, FaultPlace, Result};
 pub use feature::{
@@ -106,17 +115,20 @@ pub use gears::{
     PlanetaryOptions, PlanetarySet, PlanetarySetOptions, StepDrive, StepDriveOptions, ToothLean,
     ToothStress, TrainStress, Undercut, WormGears, WormOptions,
 };
+pub use hull::Halves;
 pub use implicit::{Graded, Implicit, Ramp};
 pub use import::{
     DrawingFile, FileOutline, HeightPicture, MeshFile, ScannedPart, StepAssembly, StepBody,
     StepFile, WrittenStep, write_obj, write_step, write_stl_text,
 };
 pub use joint::{Dovetails, Joint, Pins, Seam};
+pub use lap::{Lap, LapGaps, Lapped};
 pub use measure::{Balance, MainBox, Unrolled};
 pub use name::Name;
 pub use painted::Painted;
 pub use part::{Body, Brim, Part, Supports};
 pub use path::Path;
+pub use pipe::PipeArm;
 pub use place::{Axis, Direction, Move, Plane};
 pub use point::{Point2, Point3, polar};
 pub use print::{File, Leftovers, Project, Saved, save};
@@ -125,6 +137,15 @@ pub use report::{Answer, Limits, Note, Report, Subject, Verdict};
 pub use require::{PartFit, Requirement};
 pub use shell::{WallWay, Walled};
 pub use solid::Solid;
+pub use spring::{
+    CompressionSpring, ExtensionSpring, Spring, SpringHook, SpringRise, SpringShape, SpringWire,
+    TorsionSpring,
+};
+pub use sweep::{
+    DrawingAt, SizeAt, SweepChange, SweepFrame, SweepGuides, SweepOptions, SweepSize, SweepTwist,
+    SweepWall, TwistAt,
+};
+pub use thread::{RidgeOptions, ThreadOptions, ThreadSize};
 pub use topology::{Summary, Topology};
 pub use verify::{Exceptions, Refused, Verified};
 pub use wire::Wire;
@@ -199,3 +220,11 @@ struct StretchGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/frames.md")]
 struct FramesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/sweeps.md")]
+struct SweepsGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/springs.md")]
+struct SpringsGuide;
