@@ -74,20 +74,22 @@ impl std.Show for TrimmedFace {
 pub fn TrimmedBody.to_solid(b: TrimmedBody, tolerance: Tolerance = Tolerance.standard()) -> Solid fails { TrimmedError } {
     b.check_edges()?
     let open: Vec<u64> = [f for f in 0..b.faces.len() if b.faces[f].is_open_side]
-    let seams: Vec<Option<bool>> = []
-    if open.is_empty() { return b.refined(tolerance, mut seams)? }
+    let end = TrimmedEnd { seams: [], is_cut_short: false }
+    if open.is_empty() { return b.refined(tolerance, mut end)? }
     // a seam lies on its face, which tells the side of most
     let sides = TrimmedBody { corners: b.corners.clone(), edges: b.edges.clone(), faces: b.faces.clone() }
-    let first = try sides.refined(tolerance, mut seams)
-    let wrong: Vec<u64> = [f for f in open if seams[f] == .Some(false)]
+    let first = try sides.refined(tolerance, mut end)
+    let wrong: Vec<u64> = [f for f in open if end.seams[f] == .Some(false)]
     if !wrong.is_empty() {
         for f in wrong { sides.faces[f].surface = sides.faces[f].surface.other_side() }
-        first = try sides.refined(tolerance, mut seams)
+        first = try sides.refined(tolerance, mut end)
     }
     // and for the others only one way makes a solid. If both do, the file does not say what it means
-    let left: Vec<u64> = [f for f in open if seams[f] != .Some(true)]
+    let left: Vec<u64> = [f for f in open if end.seams[f] != .Some(true)]
     if left.is_empty() { return first? }
     if left.len() > MOST_OPEN_SIDES { fail .EitherSide { face: left[0] } }
+    // a way that a limit stopped may have made one as well, so no other wins against it unless seams say so
+    let (is_any_cut_short, is_sure) = (end.is_cut_short, false)
     let ways: u64 = 1
     for _ in left { ways *= 2 }
     for way in 1..ways {
@@ -97,29 +99,49 @@ pub fn TrimmedBody.to_solid(b: TrimmedBody, tolerance: Tolerance = Tolerance.sta
             if bits % 2 == 1 { other.faces[f].surface = other.faces[f].surface.other_side() }
             bits /= 2
         }
-        let made = try other.refined(tolerance, mut seams)
+        let made = try other.refined(tolerance, mut end)
+        if end.is_cut_short { is_any_cut_short = true }
         if made is .Err(_) { continue }
         if first is .Ok(_) { fail .EitherSide { face: left[0] } }
         first = move made
+        is_sure = left.all({ f => end.seams[f] == .Some(true) })
     }
+    if is_any_cut_short && !is_sure && first is .Ok(_) { fail .Shape(.TooFine) }
     first?
 }
 
 /// Each more doubles the number of bodies to try
 const MOST_OPEN_SIDES: u64 = 4
 
-/// The solid as the faces say, with finer facets where they help. `seams` tells for each face whether it covers its seams, if it has
-/// any and got that far
-fn TrimmedBody.refined(b: TrimmedBody, tolerance: Tolerance, mut seams: Vec<Option<bool>>) -> Solid fails { TrimmedError } {
+/// How the last try to make a solid ended
+struct TrimmedEnd {
+    /// Whether each face covers its seams, if it has any and got that far
+    seams: Vec<Option<bool>>
+    /// It failed, but more triangles than are allowed might have made one. So the failure does not show that the faces are wrong
+    is_cut_short: bool
+}
+
+/// The solid as the faces say, with finer facets where they help
+fn TrimmedBody.refined(b: TrimmedBody, tolerance: Tolerance, mut end: TrimmedEnd) -> Solid fails { TrimmedError } {
     let work = TrimmedDetail { body: 1.0, edges: Vec.filled(b.edges.len(), 1.0f64) }
     let crossed: Option<TrimmedError> = .None
+    // the last outlines still crossed with the finest edges, so they do for good
+    let is_settled = false
     loop {
-        let tried = TrimmedTry { count: 0, points: 0, crossed: [], seams: Vec.filled(b.faces.len(), Option<bool>.None) }
+        let tried = TrimmedTry { count: 0, points: .None, crossed: [], seams: Vec.filled(b.faces.len(), Option<bool>.None) }
         let done = try b.faceted(tolerance, work, mut tried)
         // each time takes about four times as many triangles, or twice as many points along the edges
-        let may_help = match done { .Ok(_) => false, .Err(e) => (e is .Tangled(_) && tried.count <= MOST_RETRIED / 4) || (e is .BadOutlines { .. } && tried.points <= MOST_RETRIED_POINTS) }
-        let is_last = !may_help || !work.refine(b, tried.crossed)
-        seams = move tried.seams
+        let (may_help, is_too_large) = match done {
+            .Err(.Tangled(_)) => (true, tried.count > MOST_RETRIED / 4)
+            .Err(.BadOutlines { .. }) => (true, (tried.points ?? 0) > MOST_RETRIED_POINTS)
+            _ => (false, false)
+        }
+        let more = if may_help { work.refine(b, tried.crossed) } else { MoreDetail.Nothing }
+        let is_last = more is .Nothing || is_too_large
+        // a try whose edges take too many points has no outlines, and says nothing new about them
+        if tried.points is .Some(_) { is_settled = done is .Err(.BadOutlines { .. }) && !(more is .Edges) }
+        let is_cut_short = !is_settled && ((is_too_large && !(more is .Nothing)) || done is .Err(.Shape(.TooFine)))
+        end = TrimmedEnd { seams: move tried.seams, is_cut_short }
         if is_last {
             // that edges cannot get any finer is not what is wrong with the body
             if crossed is .Some(e) && done is .Err(.Shape(.TooFine)) { fail e }
@@ -132,21 +154,30 @@ fn TrimmedBody.refined(b: TrimmedBody, tolerance: Tolerance, mut seams: Vec<Opti
 /// How many times finer than asked for the facets of a body and those of its edges are
 struct TrimmedDetail { body: f64, edges: Vec<f64> }
 
-/// What came out of making facets, also when they do not make a solid: the number of triangles, that of points along the edges, the
-/// faces whose edges cross, and whether each face covers its seams
-struct TrimmedTry { count: u64, points: u64, crossed: Vec<u64>, seams: Vec<Option<bool>> }
+/// What `TrimmedDetail.refine` made finer
+enum MoreDetail {
+    /// Edges around the crossed faces
+    Edges
+    /// The whole body, as those edges are as fine as they get
+    Body
+    Nothing
+}
 
-/// Asks for more detail around the crossed faces, and for more everywhere when that is used up. Returns whether there is any left
-fn TrimmedDetail.refine(mut d: TrimmedDetail, b: TrimmedBody, crossed: [u64]) -> bool {
+/// What came out of making facets, also when they do not make a solid: the number of triangles, that of points along the edges if it
+/// got that far, the faces whose edges cross, and whether each face covers its seams
+struct TrimmedTry { count: u64, points: Option<u64>, crossed: Vec<u64>, seams: Vec<Option<bool>> }
+
+/// Asks for more detail around the crossed faces, and for more everywhere when that is used up
+fn TrimmedDetail.refine(mut d: TrimmedDetail, b: TrimmedBody, crossed: [u64]) -> MoreDetail {
     let own: Set<u64> = Set.new()
     for f in crossed { for o in b.faces[f].outlines { for u in o { if d.edges[u.edge] < 256.0 { own.insert(u.edge) } } } }
     if !own.is_empty() {
         for e in 0..d.edges.len() { if own.contains(e) { d.edges[e] *= 4.0 } }
-        return true
+        return .Edges
     }
-    if d.body >= 16.0 { return false }
+    if d.body >= 16.0 { return .Nothing }
     d.body *= 4.0
-    true
+    .Body
 }
 
 /// A body of more triangles than this is not tried with finer ones. A thin wall of it would have come out well by then
@@ -178,7 +209,7 @@ fn TrimmedBody.faceted(b: TrimmedBody, wanted: Tolerance, detail: TrimmedDetail,
         way.push(root_of(same, e.to))
         work.ways.push(way)
     }
-    tried.points = work.points.len()
+    tried.points = .Some(work.points.len())
     // a face that needs one more point on an edge gets it before anybody uses that edge
     let rolls: Vec<Option<Roll>> = []
     for f in 0..b.faces.len() {

@@ -114,6 +114,7 @@ fn why(f: files.StepFault) -> str {
         .Broken(.Tangled(p)) => "it passes through itself near ${place(p)} in its own places"
         .Broken(.OpenEdge(p)) => "its surface has a gap at ${place(p)} in its own places"
         .Broken(.EitherSide { .. }) => "the file does not say whether one of its turned faces is a dome or a hollow"
+        .Broken(.Shape(.TooFine)) => "it needs too many triangles to come as close to its faces as asked"
         .Broken(e) => "its faces do not close: $e"
         .Damaged(e) => "its records are damaged: $e"
     }
