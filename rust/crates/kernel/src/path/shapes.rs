@@ -8,6 +8,7 @@ use crate::error::{
     ShapeErrorKind::{Apart, BadAngle, Degenerate, Nothing, OutOfReach, StraightArc, TooFine},
 };
 use crate::tolerance::{JOIN, MOST_POINTS, REACH, Tolerance};
+use crate::trig::sin_cos_degrees;
 use crate::vector::{V2, v2};
 
 impl Loop {
@@ -122,6 +123,37 @@ impl Loop {
             p.sagitta_arc_to(corners[i % sides], -sagitta)?;
         }
         p.close()
+    }
+
+    /// Regular polygon around the origin that stands on one of its sides, `across` from flat to flat
+    ///
+    /// With an odd number of sides no two of them face each other. There `across` is twice the way
+    /// from the origin to a side, which is the diameter of the largest circle that fits
+    pub fn regular(across: f64, sides: usize) -> Result<Self, ShapeError> {
+        let is_in_reach = across <= REACH;
+        if !is_in_reach {
+            return Err(OutOfReach.into());
+        }
+        if sides < 3 || across <= JOIN {
+            return Err(Degenerate.into());
+        }
+        if !few_enough(sides) {
+            return Err(TooFine.into());
+        }
+        let turn = 180.0 / sides as f64;
+        let (_, to_side) = sin_cos_degrees(turn);
+        // counted from the foot in halves of a side. Every quarter takes the numbers of the first, so
+        // that opposite sides are exactly parallel
+        let corner = |i: usize| {
+            let halves = 2 * i + 1;
+            let from_foot = halves.min(2 * sides - halves);
+            let from_axis = from_foot.min(sides - from_foot);
+            let (sin, cos) = sin_cos_degrees(turn * from_axis as f64);
+            let x = if halves > sides { -sin } else { sin };
+            let y = if from_foot > from_axis { cos } else { -cos };
+            v2(x, y) * (across / 2.0 / to_side)
+        };
+        Self::polygon(&(0..sides).map(corner).collect::<Vec<_>>())
     }
 
     /// The place on the outline nearest to a point

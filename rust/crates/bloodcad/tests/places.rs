@@ -1,4 +1,4 @@
-//! How a drawing lies on a plane, and a cylinder between two points
+//! Points along directions, how a drawing lies on a plane, and shapes that are made from both
 
 use bloodcad::{
     Angle, Axis, Direction, FaultCode, Length, Loop, Move, Plane, Point2, Point3, Solid, Surface,
@@ -171,4 +171,42 @@ fn a_cylinder_runs_from_one_point_to_another() {
     assert_eq!(post.kernel().points(), upright.kernel().points());
     let nowhere = Solid::cylinder_along(mm(2.0), Point3::ORIGIN, Point3::ORIGIN).unwrap_err();
     assert_eq!(nowhere.code, FaultCode::Degenerate);
+}
+
+#[test]
+fn a_regular_outline_stands_on_a_side_and_measures_from_flat_to_flat() {
+    let size = |sides: u8| {
+        let made = Loop::regular(sides.into(), mm(10.0)).unwrap();
+        let bounds = made.bounds();
+        // each side is the foot of a triangle to the middle, 5 mm high
+        let count = f64::from(sides);
+        let side = 10.0 * (std::f64::consts::PI / count).tan();
+        let area = made.area().in_mm2() / (2.5 * side * count);
+        assert!((area - 1.0).abs() < 1e-12, "{sides} sides: {area}");
+        assert!((bounds.low().y.in_mm() + 5.0).abs() < 1e-12);
+        assert!((bounds.low().x + bounds.high().x).abs() < mm(1e-12));
+        [bounds.width().in_mm(), bounds.high().y.in_mm()]
+    };
+    let root = 3f64.sqrt();
+    let cases = [
+        // the corner of a triangle lies twice as far from the middle as its sides
+        (3, [10.0 * root, 10.0]),
+        (4, [10.0, 5.0]),
+        (6, [20.0 / root, 5.0]),
+        (8, [10.0, 5.0]),
+    ];
+    for (sides, wanted) in cases {
+        for (found, wanted) in size(sides).into_iter().zip(wanted) {
+            assert!((found - wanted).abs() < 1e-12, "{sides} sides: {found}");
+        }
+    }
+    size(5);
+    size(97);
+    let refused = |sides, across| Loop::regular(sides, across).unwrap_err().code;
+    assert_eq!(refused(2, mm(10.0)), FaultCode::BadCount);
+    assert_eq!(refused(0, mm(10.0)), FaultCode::BadCount);
+    assert_eq!(refused(6, mm(0.0)), FaultCode::Degenerate);
+    assert_eq!(refused(6, mm(-1.0)), FaultCode::Degenerate);
+    assert_eq!(refused(6, mm(f64::NAN)), FaultCode::OutOfReach);
+    assert_eq!(refused(usize::MAX, mm(10.0)), FaultCode::TooFine);
 }
