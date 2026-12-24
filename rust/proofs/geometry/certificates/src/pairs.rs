@@ -35,7 +35,7 @@ pub enum Family {
     /// The same with bodies of an ordinary shape, about as near as what counts as contact
     Rest,
     /// Small bodies in the wall of a box, or beside it on either side
-    Wall,
+    Inlaid,
 }
 
 /// All of them
@@ -52,7 +52,7 @@ pub const FAMILIES: [Family; 13] = [
     Family::Remote,
     Family::Thin,
     Family::Rest,
-    Family::Wall,
+    Family::Inlaid,
 ];
 
 fn cube(size: V3, at: V3) -> Option<Solid> {
@@ -256,7 +256,7 @@ pub fn pair(family: Family, seed: u64) -> Option<[Solid; 2]> {
             // the nearest places stay the nearest ones on the way there, unless a part has dents
             [a, b.moved(Affine::shift(way - way.unit() * off)).ok()?]
         }
-        Family::Wall => {
+        Family::Inlaid => {
             let (side, thick) = (r.between(8.0, 20.0), r.size(0.05, 2.0));
             let (whole, room) = (side + 2.0 * thick, v3(1.0, 1.0, 1.0) * side);
             let mut walls = cube(v3(whole, whole, whole), ORIGIN)?

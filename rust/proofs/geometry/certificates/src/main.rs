@@ -58,8 +58,10 @@ enum What {
         #[arg(long, default_value_t = 0)]
         from: u64,
         /// How many pairs of each family
-        #[arg(long, default_value_t = 20)]
+        #[arg(long, default_value_t = 4)]
         count: u64,
+        /// Only families with one of these in their names
+        names: Vec<String>,
     },
     /// Compares time and size with those of the engine
     Measure,
@@ -111,7 +113,7 @@ fn hunt(family: Family, seeds: std::ops::Range<u64>) {
                     Ok(_) => shown_gaps += 1,
                     // a hollow without an opening is a part of the body for a certificate, but not for the engine
                     Err(NotMade::NoWayOut(_))
-                        if matches!(family, Family::Hollow | Family::Wall) =>
+                        if matches!(family, Family::Hollow | Family::Inlaid) =>
                     {
                         closed_in += 1
                     }
@@ -151,35 +153,46 @@ fn hunt(family: Family, seeds: std::ops::Range<u64>) {
 }
 
 /// What is false about a pair, by places of both that are too close or in each other
-fn falsehoods(family: Family, a: &Solid, b: &Solid) -> Vec<False> {
-    match a.gap_to(b).expect("there is no budget") {
-        Some(gap) if gap > 1e-3 => {
-            // two places of the parts are closer than that
-            let near = a.closest_points(b).expect("there is no budget").distance;
-            vec![
-                False::too_far(a, b, near * 1.001 + 1e-6),
-                False::too_far(a, b, near * 2.0),
-            ]
-        }
-        _ if family == Family::Swallowed => vec![
-            False::too_far(a, b, 1e-3),
-            False::too_far(a, b, 0.5),
-            False::no_touch(a, b, 1e-3),
-        ],
-        _ if family == Family::Gem => vec![False::too_far(a, b, 1e-6), False::no_touch(a, b, 1e-3)],
-        _ => Vec::new(),
+fn falsehoods(a: &Solid, b: &Solid) -> Vec<False> {
+    if a.gap_to(b).expect("there is no budget").is_none() {
+        // a ball that the engine finds in both, and so narrower ones fit too
+        let shared = a.intersect(b).ok();
+        let ball = shared.and_then(|s| s.widest_ball(0.0, f64::INFINITY));
+        return match ball.map(|b| 2.0 * b.radius) {
+            Some(width) if width > 1e-5 => vec![
+                False::no_touch(a, b, width * 0.98),
+                False::no_touch(a, b, width * 0.2),
+                False::too_far(a, b, 1e-6),
+                False::too_far(a, b, 0.5),
+            ],
+            _ => Vec::new(),
+        };
     }
+    // two places of the parts are closer than that
+    let near = a.closest_points(b).expect("there is no budget").distance;
+    vec![
+        False::too_far(a, b, near * 1.001 + 1e-6),
+        False::too_far(a, b, near * 2.0 + 1e-6),
+    ]
 }
 
-fn attack_all(seeds: std::ops::Range<u64>) -> Result<()> {
+/// Those with one of these words in their names, or all of them
+fn families(names: &[String]) -> impl Iterator<Item = Family> {
+    FAMILIES.into_iter().filter(|family| {
+        let name = format!("{family:?}").to_lowercase();
+        names.is_empty() || names.iter().any(|n| name.contains(n.as_str()))
+    })
+}
+
+fn attack_all(seeds: std::ops::Range<u64>, names: &[String]) -> Result<()> {
     let mut all = Tally::default();
-    for family in FAMILIES {
+    for family in families(names) {
         let mut tally = Tally::default();
         for seed in seeds.clone() {
             let Some([a, b]) = pair(family, seed) else {
                 continue;
             };
-            for f in falsehoods(family, &a, &b) {
+            for f in falsehoods(&a, &b) {
                 tally.add(attack(&f, &mut Dice::new(seed)));
             }
         }
@@ -273,14 +286,11 @@ fn main() -> Result<()> {
             }
         }
         What::Hunt { from, count, names } => {
-            for family in FAMILIES {
-                let name = format!("{family:?}").to_lowercase();
-                if names.is_empty() || names.iter().any(|n| name.contains(n)) {
-                    hunt(family, from..from + count);
-                }
+            for family in families(&names) {
+                hunt(family, from..from + count);
             }
         }
-        What::Attack { from, count } => attack_all(from..from + count)?,
+        What::Attack { from, count, names } => attack_all(from..from + count, &names)?,
         What::Measure => measure()?,
         What::Proofs => prove()?,
         What::Mistakes { names } => plant(&names)?,

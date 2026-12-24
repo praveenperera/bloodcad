@@ -68,12 +68,14 @@ fn is_clear(space: &Space, from: V3, to: V3, need: f64) -> bool {
 /// The corners of a way from some corner of a surface to above `other`, which keeps `need` from it everywhere
 ///
 /// `corners` are numbers of `places`. Returns the number of the first corner, and the places after that
+/// Only `in_cages` looks for ways with many turns, which takes long
 pub fn way_out(
     places: &[V3],
     corners: &[u32],
     other: &Space,
     top: f64,
     need: f64,
+    in_cages: bool,
 ) -> Option<(u32, Vec<V3>)> {
     let up = |p: V3| v3(p.x, p.y, top + 1.0);
     let mut starts = corners.to_vec();
@@ -101,7 +103,11 @@ pub fn way_out(
             }
         }
     }
-    through_grid(places, &starts, other, need, up)
+    if in_cages {
+        through_grid(places, &starts, other, need, up)
+    } else {
+        None
+    }
 }
 
 /// Goes from cell to cell, for a part in a cage

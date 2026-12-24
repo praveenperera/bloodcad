@@ -129,12 +129,8 @@ fn no_attack_gets_a_yes() {
     assert_eq!(all.wrong_yes, 0, "{all:?}");
     assert!(all.tries > 20_000, "{}", all.tries);
     for reason in REASONS {
-        let is_asked_elsewhere = matches!(reason, No::Empty | No::CornerOutOfReach | No::BadClaim);
         let count = all.reasons.get(&format!("{reason:?}"));
-        assert!(
-            is_asked_elsewhere || count.is_some(),
-            "{reason:?} never came"
-        );
+        assert!(count.is_some(), "{reason:?} never came");
     }
 }
 

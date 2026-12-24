@@ -168,7 +168,14 @@ fn with_ways(
         }
         let some = places[surface[0] as usize];
         let high = top as f64 / STEPS;
-        let way = way_out(&places, &surface, other, high, need);
+        let way = way_out(
+            &places,
+            &surface,
+            other,
+            high,
+            need,
+            honesty == Honesty::Strict,
+        );
         let (mut from, way) = match honesty {
             Honesty::Strict => way.ok_or(NotMade::NoWayOut(some))?,
             Honesty::Forging => {
