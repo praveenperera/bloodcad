@@ -185,7 +185,7 @@ impl Solid {
             SkinErrorKind::CannotUnroll => (FaultCode::CannotUnroll, other),
             SkinErrorKind::Unrecorded => (
                 FaultCode::NotExact,
-                "use a solid that this program made, not one from a file",
+                "choose a flat, cylindrical or conical face",
             ),
             SkinErrorKind::NoDirection => (
                 FaultCode::ParallelDirections,
