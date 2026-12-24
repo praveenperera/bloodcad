@@ -7,7 +7,7 @@ use crate::solid::Solid;
 use crate::surface::Surface;
 use crate::tolerance::Tolerance;
 use crate::{
-    Affine, BoxPosition, Direction, FaceNumber, Id, ORIGIN, Plane, Profile, block, extrude, v2, v3,
+    BoxPosition, Direction, FaceNumber, Id, ORIGIN, Plane, Profile, block, extrude, v2, v3,
 };
 
 fn chosen(s: &Solid, places: &[&[Triangle]], all: &[Triangle]) -> ChosenFaces {

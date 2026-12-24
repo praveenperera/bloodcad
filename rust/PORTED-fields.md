@@ -76,7 +76,10 @@ before: 3,000 parts with 118,891 places, 0 wrong. It takes a refusal as right on
 ### Changed on purpose
 
 - **A stretch tells a leaning wall apart from a face that is not flat**, with a place on the wall. Blood says `NotFlat` for both
-- **A stretch that takes too much says how much can go away**, and that much works
+- **A stretch that takes too much says how much can go away**, and that much works. Where nothing can, it says that the part does not
+  run straight there
+- **A plane in the open air between two bodies is refused for both ways.** Blood refuses to make such a part longer, but moves its
+  bodies closer for a distance below zero
 - **A stretched part from a grid keeps the error of its faces**
 - More refusals carry a place, such as a guide that misses an outline
 

@@ -214,7 +214,11 @@ fn a_slab_between_two_thick_ends_lets_them_touch() {
         .union(&box_at(small, v3(10.0, 0.0, 0.0)))
         .unwrap();
     let missed = StretchErrorKind::Missed;
-    assert_eq!(kind_of(apart.stretched(side_at(7.0), 3.0)), missed);
+    for by in [3.0, -1.0, -2.0] {
+        assert_eq!(kind_of(apart.stretched(side_at(7.0), by)), missed);
+    }
+    // nor does one whose slab is all of the air between them
+    assert_eq!(kind_of(apart.stretched(side_at(10.0), -5.0)), missed);
     assert_eq!(kind_of(bone.stretched(side_at(31.0), 3.0)), missed);
     assert_eq!(kind_of(bone.stretched(side_at(5.0), -6.0)), missed);
     let long = bone.stretched(side_at(15.0), 5.0).unwrap();
@@ -494,6 +498,27 @@ fn holes_behind_a_moved_face_stay_however_close_they_are() {
     }
     let short = bar.stretched_at(&end, -9.9).unwrap();
     assert_near(short.volume(), 1.6, 1e-9);
+}
+
+#[test]
+fn a_face_with_a_pocket_right_behind_it_cannot_go_back() {
+    let bar = box_at(v3(10.0, 10.0, 10.0), ORIGIN);
+    for (skin, has_room) in [(5e-5, false), (7e-5, false), (1e-3, true)] {
+        let pocket = box_at(v3(2.0, 4.0, 4.0), v3(8.0 - skin, 3.0, 3.0));
+        let part = bar.cut(&pocket).unwrap();
+        let end = end_at(&part, 10.0);
+        let refused = part.stretched_at(&end, -1.0).unwrap_err();
+        assert!(refused.place.is_some());
+        let StretchErrorKind::TooLarge { most } = refused.kind else {
+            assert_eq!(refused.kind, StretchErrorKind::NotStraight);
+            assert!(!has_room);
+            continue;
+        };
+        assert!(has_room);
+        // what the refusal says is possible
+        let made = part.stretched_at(&end, -most).unwrap();
+        assert_near(made.bounds().high.x, 10.0 - most, 1e-9);
+    }
 }
 
 #[test]

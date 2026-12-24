@@ -30,6 +30,7 @@ impl Solid {
     ///
     /// The solid has to run straight along the normal where the plane cuts it. A negative distance
     /// takes a slab of that thickness out behind the plane, which has to be straight all the way.
+    /// Fails with `Missed` when the plane lies in the open air between two bodies, for both.
     /// All faces keep their numbers and names, and the walls along the gap get longer
     pub fn stretched(&self, at: Plane, distance: f64) -> Result<Self, StretchError> {
         if !(distance.abs() > SPECK && distance.abs() <= REACH) {
@@ -44,6 +45,15 @@ impl Solid {
         // walls that lean would leave a step or a kink
         if let Some(p) = self.bend_between(at, push.low()) {
             return Err(NotStraight.at(p));
+        }
+        // without a wall through it, a slab of air would go away and nothing get shorter
+        let middle = 0.5 * push.low();
+        let is_held = self.triangles().any(|t| {
+            let [a, b, c] = t.sides().map(|h| heights[self.corners()[h]]);
+            a.min(b).min(c) < middle && a.max(b).max(c) >= middle
+        });
+        if !is_held {
+            return Err(Missed.into());
         }
         let joined = if distance < 0.0 {
             let whole = push.without_overlaps(self)?;
@@ -69,7 +79,8 @@ impl Solid {
     ///
     /// So the rounds and holes at that end keep their size, and what lies behind that place stays.
     /// Everything else in front of it moves along. Fails with `NotFlat` when the face is not flat,
-    /// and with `TooLarge` when a negative distance is longer than the straight piece
+    /// with `TooLarge` when a negative distance is longer than the straight piece, and with
+    /// `NotStraight` when that piece is too short to take anything away
     pub fn stretched_at(&self, face: &ChosenFaces, distance: f64) -> Result<Self, StretchError> {
         let (on, facing) = self.plane_of(face)?;
         let normal = facing.vector();
@@ -96,7 +107,12 @@ impl Solid {
             let is_at_face = end >= -2.0 * SPECK;
             if -distance > room + LEVEL || is_at_face && -distance >= room - 2.0 * SPECK {
                 let most = if is_at_face { room - 3.0 * SPECK } else { room };
-                return Err(TooLarge { most }.at(on));
+                let kind = if most > SPECK {
+                    TooLarge { most }
+                } else {
+                    NotStraight
+                };
+                return Err(kind.at(on));
             }
             // the gap or the slab lies in the middle of the straight piece
             let height = 0.5 * (end + high - distance.min(0.0));
