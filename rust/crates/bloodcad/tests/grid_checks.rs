@@ -1,7 +1,7 @@
 //! What checks make of parts that a grid rounded
 
 use bloodcad::{
-    Answer, Density, Design, Direction, Exceptions, Length, Mass, Part, Point3, Printer,
+    Answer, Blend, Density, Design, Direction, Exceptions, Length, Mass, Part, Point3, Printer,
     Requirement, Sampling, Solid, Subject, Verdict, Volume, mm,
 };
 
@@ -148,4 +148,24 @@ fn a_part_that_may_be_larger_than_the_bed_is_not_clear() {
     let part = Part::new("exact", &up).unwrap();
     let found = answer(&Printer::unmeasured(), &part, vec![], Subject::Bed);
     assert_eq!(found.verdict, Verdict::Holds);
+}
+
+#[test]
+fn a_post_with_a_blend_has_nothing_that_keeps_it_from_printing() {
+    let at = |z| Point3::new(mm(0.0), mm(0.0), mm(z));
+    let plate = Solid::block(mm(24.0), mm(24.0), mm(4.0), at(2.0)).unwrap();
+    let post = Solid::cylinder(mm(6.0), mm(12.0), at(3.0)).unwrap();
+    let made = plate.blend(&post, &Blend::of(mm(3.0))).unwrap();
+    let part = Part::new("post", &made).unwrap();
+    let design = Design::new(&Printer::unmeasured(), vec![part], vec![], vec![]).unwrap();
+    let report = match design.verify(&Exceptions::none()) {
+        Ok(verified) => verified.report().clone(),
+        Err(refused) => refused.report,
+    };
+    for a in &report.answers {
+        assert_eq!(a.verdict, Verdict::Holds, "{}", a.text);
+    }
+    for subject in [Subject::Crossing, Subject::Overhang, Subject::MidAir] {
+        assert!(report.answers.iter().any(|a| a.subject == subject));
+    }
 }

@@ -30,7 +30,7 @@ pub enum StretchErrorKind {
     NotFlat,
     /// The straight piece behind the face is shorter than what has to go away
     TooLarge {
-        /// The longest distance that can go away, in mm
+        /// The longest distance that can go away, in mm. More than 0.00002, so that much works
         most: f64,
     },
     /// Nobody knows the faces of the part, as those of one from a file

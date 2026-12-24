@@ -83,7 +83,7 @@ pub enum FrameErrorKind {
         /// The smallest radius that does, in mm
         least: f64,
     },
-    /// The radius of the balls is not a number or beyond [`REACH`](crate::REACH)
+    /// The radius of the balls is not a number, not above zero or beyond [`REACH`](crate::REACH)
     BadBall,
     /// This point is not in one body with the first one. Join them with bars, or allow
     /// [`Several`](crate::FrameBodies::Several) bodies
