@@ -100,8 +100,8 @@ pub use frame::{Bar, FrameOptions};
 pub use free::{FreePatch, FreeSurface, GuidedLoft, LoftEnd, PatchOptions, SurfaceSpot};
 pub use implicit::{Graded, Implicit, Ramp};
 pub use import::{
-    DrawingFile, FileOutline, HeightPicture, MeshFile, ScannedPart, StepAssembly, WrittenStep,
-    write_obj, write_step, write_stl_text,
+    DrawingFile, FileOutline, HeightPicture, MeshFile, ScannedPart, StepAssembly, StepBody,
+    StepFile, WrittenStep, write_obj, write_step, write_stl_text,
 };
 pub use joint::{Dovetails, Joint, Pins, Seam};
 pub use measure::{Balance, MainBox, Unrolled};
