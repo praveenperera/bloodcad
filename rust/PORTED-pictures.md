@@ -72,6 +72,8 @@ they are written. With 2 threads that is 0.8 s, 1.5 s and 130 MB.
 - **The volume of an overlap comes from the direction that sees its largest side**, and not from the one that finds the most. For a layer of
   0.1 mm between two boxes that was off by a third, and now by less than 2 of 100
 - **Names of marks at the same place stand above each other.** In Blood the last one covers the others
+- **A caption is whole or shorter.** A narrow view cut it off within a word or a number. The number of the scale no longer runs into the
+  ends of its bar
 - The program is `bloodcad-view` and not `view`. `clap` reads its options, so its help and its errors look as in the other programs
 
 ## Left out

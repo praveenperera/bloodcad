@@ -210,15 +210,18 @@ impl Frame {
             p.frame(0, 0, width, height, BORDER);
         }
 
-        let (name, mut from) = self.view.title();
-        if self.enlarged {
-            from.push_str(", larger scale");
-        }
+        let (name, _) = self.view.title();
         p.text(5 * k, 5 * k, size, INK, name);
         // a second print one pixel to the right makes the name bold
         p.text(5 * k + 1, 5 * k, size, INK, name);
         let after = 11 * k + text_width(name, size) as i64;
-        p.text(after, 5 * k, size, QUIET, &from);
+        p.text(
+            after,
+            5 * k,
+            size,
+            QUIET,
+            &self.caption(width - after - 2 * k),
+        );
 
         if let Some(numbers) = numbers {
             self.draw_rulers(p, numbers);
@@ -253,6 +256,27 @@ impl Frame {
         for spot in s.spots {
             self.draw_spot(p, spot.at, &spot.name, &mut names);
         }
+    }
+
+    /// What stands beside the name of the view, or less of it where a narrow view has only so many
+    /// pixels. It is never cut off, as half a number would be a wrong one
+    fn caption(&self, room: i64) -> String {
+        let (_, from) = self.view.title();
+        let brief = if self.enlarged {
+            "larger scale"
+        } else if self.view.cut().is_some() {
+            ""
+        } else {
+            from.split(", ").next().unwrap_or_default()
+        };
+        let brief = brief.to_owned();
+        let whole = if self.enlarged {
+            format!("{from}, larger scale")
+        } else {
+            from
+        };
+        let fits = |text: &String| text_width(text, self.size) as i64 <= room;
+        [whole, brief].into_iter().find(fits).unwrap_or_default()
     }
 
     /// The marks of both rulers, for parts in this box
@@ -377,16 +401,43 @@ impl Frame {
         p.fill(right - wide, bottom - 4 * k, k, 4 * k, INK);
         p.fill(right - k, bottom - 4 * k, k, 4 * k, INK);
         let left = right - wide / 2 - (text_width(&text, self.size) / 2) as i64;
-        p.text(left, bottom - 10 * k, self.size, INK, &text);
+        // a number wider than its bar stays above the ends of the bar
+        let is_inside = text_width(&text, self.size) as i64 <= wide - 4 * k;
+        let above = if is_inside { 10 } else { 12 };
+        p.text(left, bottom - above * k, self.size, INK, &text);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::View;
     use crate::sheet::layout::Table;
     use crate::test_support::{at, block, is_near};
+    use crate::{Cut, View};
+
+    #[test]
+    fn a_caption_is_whole_or_shorter_but_never_cut_off() {
+        let parts = [block(at(0.0, 0.0, 0.0), at(20.0, 5.0, 10.0)).part("part")];
+        let scene = Scene::new(&parts, None, &[], None).unwrap();
+        let table = Table {
+            columns: 1,
+            gap: 0,
+            wide: 900,
+            high: 700,
+            size: 2,
+        };
+        let views = [View::Corner, View::Cut(Cut::y(2.5))];
+        let mut frames = table.lay_out(&views, &scene);
+        // a letter takes 12 pixels, and the last one 10
+        let captions = |f: &Frame| [900, 274, 273, 118, 117].map(|room| f.caption(room));
+        let (long, short) = ("from above, front right", "from above");
+        assert_eq!(captions(&frames[0]), [long, long, short, short, ""]);
+        assert_eq!(frames[1].caption(118), "at y = 2.5");
+        assert_eq!(frames[1].caption(117), "");
+        frames[1].enlarged = true;
+        assert_eq!(frames[1].caption(286), "at y = 2.5, larger scale");
+        assert_eq!(frames[1].caption(285), "larger scale");
+    }
 
     #[test]
     fn names_at_the_same_place_do_not_cover_each_other() {
