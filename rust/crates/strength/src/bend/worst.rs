@@ -8,15 +8,15 @@ use crate::answer::Weakness;
 use crate::bend::miss::{Miss, misses};
 use crate::bend::stage::{Setup, Stage};
 use crate::bend::stiff::{Elastic, Stress};
-use crate::bend::stress::{Evened, Field, Near, Spot, between, mix, slope, together};
+use crate::bend::stress::{Evened, Field, Near, Spot, between, between_any, mix, slope, together};
 
 /// What is only stuck together in a print
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Bonds {
-    /// The way in which the layers are stacked
-    pub(crate) up: V3,
-    /// Whether lines run along the outline of each layer
-    pub(crate) has_walls: bool,
+pub(crate) enum Bonds {
+    /// Layers that are stacked along `up`, and the lines that run along the outline of each one
+    Along { up: V3, has_walls: bool },
+    /// Nobody knows, so it is the worst of all ways to print
+    AnyWay,
 }
 
 /// What a stress asks of a print
@@ -24,8 +24,8 @@ pub(crate) struct Bonds {
 pub(crate) enum Asks {
     /// The plastic itself, in any direction
     Lines,
-    /// To pull layers off each other, or the lines of a wall. The worst of these ways to print
-    Bonds(Vec<Bonds>),
+    /// To pull layers off each other, or the lines of a wall
+    Bonds(Bonds),
 }
 
 impl Asks {
@@ -33,26 +33,22 @@ impl Asks {
     pub(crate) fn of(&self, s: Stress, way: Option<V3>) -> (f64, Weakness) {
         match self {
             Self::Lines => (together(s), Weakness::Plastic),
-            Self::Bonds(all) => {
-                let mut most = (0.0, Weakness::Layers);
-                for bonds in all {
-                    let layers = between(s, bonds.up);
-                    if layers > most.0 {
-                        most = (layers, Weakness::Layers);
-                    }
-                    // the lines of a wall lie side by side along the way into it
-                    let flat = way.map(|way| way - bonds.up * way.dot(bonds.up));
-                    if let Some(flat) = flat
-                        && bonds.has_walls
-                        && flat.len() > 0.3
-                    {
+            Self::Bonds(Bonds::AnyWay) => (between_any(s), Weakness::Layers),
+            Self::Bonds(Bonds::Along { up, has_walls }) => {
+                let layers = between(s, *up);
+                // the lines of a wall lie side by side along the way into it
+                let flat = way.map(|way| way - *up * way.dot(*up));
+                match flat {
+                    Some(flat) if *has_walls && flat.len() > 0.3 => {
                         let walls = between(s, flat.unit());
-                        if walls > most.0 {
-                            most = (walls, Weakness::Walls);
+                        if walls > layers {
+                            (walls, Weakness::Walls)
+                        } else {
+                            (layers, Weakness::Layers)
                         }
                     }
+                    _ => (layers, Weakness::Layers),
                 }
-                most
             }
         }
     }

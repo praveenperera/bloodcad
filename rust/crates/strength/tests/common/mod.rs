@@ -6,8 +6,8 @@ use std::sync::Arc;
 use bloodcad_kernel::{Affine, BoxPosition, Direction, Solid, V3, block, v3};
 use bloodcad_strength::{
     Answer, Ask, Date, Known, Lasts, LineWay, Lines, Load, Measurement, Place, Print,
-    PrintSettings, Product, Profile, ProfileKind, Property, Pulled, Question, Safety, Service,
-    Source, Specimen, Stacked, Supports, Temperature, Values, WhoseData,
+    PrintSettings, Product, Profile, ProfileKind, Property, Pulled, Question, Reading, Safety,
+    Service, Source, Specimen, Stacked, Supports, Temperature, Treated, Values, WhoseData,
 };
 use bloodcad_units::{Force, Length, Positive, Pressure};
 
@@ -27,15 +27,18 @@ pub fn measured(property: Property) -> Measurement {
             document: "bars of the test".into(),
             place: "this file".into(),
             revision: Known::NotSaid,
-            read_on: Date::new(2026, 12, 24).unwrap(),
+            read: Reading::On(Date::new(2026, 12, 24).unwrap()),
         },
         of: WhoseData::ThisLine {
             variant: Known::Is("black".into()),
             grade: Known::NotSaid,
+            revision: Known::NotSaid,
         },
         specimen: Known::Is(Specimen::Printed(settings)),
         method: Known::NotSaid,
         conditioning: Known::NotSaid,
+        treated: Known::Is(Treated::No),
+        water: Known::NotSaid,
         temperature: Known::Is(Temperature::ROOM),
         bars: Known::Is(5),
     }
@@ -44,12 +47,17 @@ pub fn measured(property: Property) -> Measurement {
 pub fn each(mpa: f64) -> Values<Pressure> {
     // a bar at 1.5 times the least one makes the least one the careful end
     let bar = |x: f64| Positive::new(Pressure::mpa(x)).unwrap();
-    Values::Each(vec![bar(mpa), bar(2.0 * mpa)])
+    Values::Each(vec![bar(mpa), bar(1.5 * mpa), bar(2.0 * mpa)])
 }
 
 /// A plastic of which the weakest bars took `lines` in and `layers` across their layers, in MPa,
-/// and other bars twice that. The average is 1.5 times the weakest one
+/// and others up to twice that. The average is 1.5 times the weakest one
 pub fn plastic(lines: f64, layers: f64) -> Arc<Profile> {
+    stiff_plastic(lines, layers, STIFF)
+}
+
+/// The same with another stiffness
+pub fn stiff_plastic(lines: f64, layers: f64, stiff: f64) -> Arc<Profile> {
     let kind = ProfileKind::Users(Product {
         maker: "Somebody".into(),
         line: "PLA Test".into(),
@@ -59,8 +67,8 @@ pub fn plastic(lines: f64, layers: f64) -> Arc<Profile> {
         revision: Known::NotSaid,
     });
     let stiff = Values::Average {
-        of: Positive::new(Pressure::mpa(STIFF)).unwrap(),
-        deviation: Known::NotSaid,
+        of: Positive::new(Pressure::mpa(stiff)).unwrap(),
+        deviation: Known::Is(Pressure::mpa(0.0)),
         weakest: Known::NotSaid,
     };
     let all = vec![
@@ -116,10 +124,7 @@ pub fn loaded(
         held,
         against: Vec::new(),
     };
-    let service = Service {
-        lasts: Lasts::Moment,
-        warmest: Temperature::ROOM,
-    };
+    let service = Service::new(Lasts::Moment, Temperature::ROOM);
     Question::new(
         &Arc::new(part),
         Ask::Carries(vec![load]),

@@ -73,6 +73,18 @@ pub(crate) fn between(s: Stress, up: V3) -> f64 {
     pull / 2.0 + (pull * pull / 4.0 + shear).sqrt()
 }
 
+/// The most that [`between`] gives for layers that are stacked in any way
+///
+/// The pull `n` and the shear `t` on all planes lie in Mohr's circle around `m` with radius `r`.
+/// The measure is `k` where `t^2 = k (k - n)`, and the largest such `k` touches the circle
+pub(crate) fn between_any(s: Stress) -> f64 {
+    let [most, _, least] = main_values(s);
+    let (m, r) = ((most + least) / 2.0, (most - least) / 2.0);
+    let touches = 2.0 / 3.0 * (m + (m * m + 3.0 * r * r).sqrt());
+    // else it is the end of the circle, a plain pull on a plane without shear
+    if touches <= 2.0 * r { touches } else { most }
+}
+
 /// The surface of a part in boxes, to find what a short line meets
 pub(crate) struct Near<'a> {
     pub(crate) skin: &'a Skin,
@@ -437,4 +449,37 @@ pub(crate) fn eighths([a, b, c, d]: [[f64; 4]; 4]) -> [[[f64; 4]; 4]; 8] {
         [ac, ad, bd, cd],
         [ac, bc, bd, cd],
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn any_way_to_stack_is_as_bad_as_the_worst_one() {
+        for s in [
+            [10.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 7.0, 0.0, 0.0],
+            [10.0, 9.0, 8.0, 0.5, 0.2, 0.1],
+            [-10.0, 2.0, 1.0, 3.0, -4.0, 5.0],
+            [-10.0, -9.0, -12.0, 1.0, 2.0, -1.0],
+        ] {
+            let mut worst: f64 = 0.0;
+            for i in 0..400 {
+                for j in 0..400 {
+                    let (z, turn) = (
+                        f64::from(i) / 200.0 - 1.0,
+                        f64::from(j) * std::f64::consts::PI / 200.0,
+                    );
+                    let flat = (1.0 - z * z).sqrt();
+                    worst = worst.max(between(s, v3(flat * turn.cos(), flat * turn.sin(), z)));
+                }
+            }
+            let any = between_any(s);
+            assert!(worst <= any + 1e-9 && worst > 0.998 * any, "{worst} {any}");
+        }
+        // a plain shear is hardest on layers that lie a bit askew to it
+        let shear = between_any([0.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+        assert!((shear - 2.0 / 3f64.sqrt()).abs() < 1e-12);
+    }
 }

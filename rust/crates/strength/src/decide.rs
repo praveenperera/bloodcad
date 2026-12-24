@@ -157,6 +157,16 @@ pub enum Finding {
     NoLimit,
 }
 
+impl Finding {
+    /// The same where a limit may tell what breaks and must not tell what holds
+    pub(crate) fn at_best_not_clear(self) -> Self {
+        match self {
+            Self::Stands(Standing::Below) => Self::Stands(Standing::Crosses),
+            other => other,
+        }
+    }
+}
+
 /// Whether the model covers how the part behaves
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Coverage {

@@ -1,6 +1,5 @@
 //! From a question to its answer
 
-use bloodcad_kernel::V3;
 use bloodcad_units::Length;
 
 use crate::answer::{Answer, Numbers, Weakest};
@@ -48,14 +47,15 @@ impl Scale {
         match q.ask() {
             Ask::Carries(_) => Some(Self {
                 force: Range::new(1.0, 1.0)?,
-                soft: Range::new(1.0 / most, 1.0 / least)?,
+                // without a most, nobody knows how little it may bend
+                soft: Range::new(most.map_or(0.0, |most| 1.0 / most), 1.0 / least)?,
             }),
             Ask::Opens { by, .. } => {
                 // the part is as stiff as it is, so the way that it is bent asks for a force
                 let by = by.get().in_mm();
                 let soft = Range::new(by / bent.work.high(), by / bent.work.low())?;
                 Some(Self {
-                    force: Range::new(soft.low() * least, soft.high() * most)?,
+                    force: Range::new(soft.low() * least, soft.high() * most?)?,
                     soft,
                 })
             }
@@ -79,6 +79,8 @@ struct Judged {
     beyond: Vec<Beyond>,
     /// It bends too far even as stiff as coarse cells make it, so finer ones do not change that
     stays_outside: bool,
+    /// No range crosses its limit
+    is_clear: bool,
 }
 
 /// Everything that the profile knows for a question
@@ -106,6 +108,7 @@ impl Known<'_> {
             takes: None,
             beyond: Vec::new(),
             stays_outside: false,
+            is_clear: false,
         };
         // without a stiffness nobody knows whether the part keeps its shape
         let Some(stiffness) = self.stiffness else {
@@ -182,6 +185,17 @@ impl Known<'_> {
                 .zip(Safety::new(1.0))
                 .map(|(limit, once)| Finding::Stands(Standing::of(far, once, limit)));
         }
+        let is = |f: Finding| f != Finding::Stands(Standing::Crosses) && f != Finding::NoRange;
+        out.is_clear = is(out.lines) && is(out.bonds) && out.moves.is_none_or(is);
+        // numbers of bars that carry nothing still tell what breaks
+        let carries = |l: Option<&Limit>| l.is_none_or(Limit::carries);
+        let is_known = stiffness.carries() && carries(self.lines) && carries(self.bonds);
+        if !is_known {
+            out.lines = out.lines.at_best_not_clear();
+            out.bonds = out.bonds.at_best_not_clear();
+            out.moves = out.moves.map(Finding::at_best_not_clear);
+            return out;
+        }
         if let Ask::Carries(loads) = q.ask()
             && let [load] = &loads[..]
         {
@@ -215,7 +229,7 @@ impl Question {
             .profile()
             .strength_in_layers(self.print().lines, service);
         let bonds = self.profile().strength_across_layers(service);
-        let stiffness = self.profile().stiffness(service);
+        let stiffness = self.profile().stiffness(self.print().lines, service);
         let known = Known {
             lines: lines.as_ref().ok(),
             bonds: bonds.as_ref().ok(),
@@ -238,12 +252,24 @@ impl Question {
         numbers
             .limits
             .extend([&lines, &bonds].into_iter().flatten().cloned());
+        for gap in [&lines, &bonds].into_iter().flatten().flat_map(Limit::gaps) {
+            numbers.add_gap(gap.clone());
+        }
+        if let Ok(stiffness) = &stiffness {
+            for gap in stiffness.gaps() {
+                numbers.add_gap(gap.clone());
+            }
+            if matches!(self.ask(), Ask::Opens { .. }) && stiffness.most().is_none() {
+                numbers.add_gap(Gap::Evidence {
+                    need: Need::StiffestPossible,
+                    unfit: Vec::new(),
+                });
+            }
+            numbers.stiffness = Some(stiffness.clone());
+        }
         let missing = [lines.err(), bonds.err(), stiffness.err()];
         for gap in missing.into_iter().flatten() {
-            // with all lines one way, both limits are the same one
-            if !numbers.gaps.contains(&gap) {
-                numbers.gaps.push(gap);
-            }
+            numbers.add_gap(gap);
         }
         if self.most_move().is_some() && matches!(service.lasts, Lasts::For(_)) {
             numbers.gaps.push(Gap::Evidence {
@@ -283,9 +309,7 @@ impl Question {
         };
         let is_clear = |b: &Bent| {
             let judged = known.judge(self, Some(b));
-            let is = |f: Finding| f != Finding::Stands(Standing::Crosses) && f != Finding::NoRange;
-            let is_known = is(judged.lines) && is(judged.bonds) && judged.moves.is_none_or(is);
-            is_known || judged.stays_outside
+            judged.is_clear || judged.stays_outside
         };
         let holds = |b: &Bent| {
             let judged = known.judge(self, Some(b));
@@ -338,24 +362,15 @@ impl Question {
         }
     }
 
-    fn ups(&self) -> Vec<V3> {
-        match self.print().stacked {
-            Stacked::Along(way) => vec![way.vector()],
-            Stacked::Unknown => vec![
-                bloodcad_kernel::v3(1.0, 0.0, 0.0),
-                bloodcad_kernel::v3(0.0, 1.0, 0.0),
-                bloodcad_kernel::v3(0.0, 0.0, 1.0),
-            ],
-        }
-    }
-
     fn measures(&self, skin: &Skin) -> [Asks; 2] {
-        let has_walls = self.print().walls > 0;
-        let bonds = |up| Bonds {
-            up: skin.turn.there(up),
-            has_walls,
+        let print = self.print();
+        let bonds = match print.stacked {
+            Stacked::Along(way) => Bonds::Along {
+                up: skin.turn.there(way.vector()),
+                has_walls: print.walls > 0,
+            },
+            Stacked::Unknown => Bonds::AnyWay,
         };
-        let bonds = self.ups().into_iter().map(bonds).collect();
         [Asks::Lines, Asks::Bonds(bonds)]
     }
 
@@ -423,15 +438,15 @@ mod tests {
 
     use std::sync::Arc;
 
-    use bloodcad_kernel::{BoxPosition, Direction, Solid, block, v3};
+    use bloodcad_kernel::{BoxPosition, Direction, Solid, V3, block, v3};
     use bloodcad_units::{Force, Positive, Pressure};
 
     use super::*;
     use crate::bend::held_moves;
     use crate::decide::Verdict;
     use crate::evidence::{
-        Date, Known as Said, LineWay, Measurement, PrintSettings, Property, Pulled, Source,
-        Specimen, Temperature, Values, WhoseData,
+        Date, Known as Said, LineWay, Measurement, PrintSettings, Property, Pulled, Reading,
+        Source, Specimen, Temperature, Treated, Values, WhoseData,
     };
     use crate::profile::{Profile, ProfileKind};
     use crate::question::{Lines, Load, Print, Service, Supports};
@@ -447,7 +462,7 @@ mod tests {
         let line = Said::Is(LineWay::Crossed);
         let of = |mpa: f64| Values::Average {
             of: Positive::new(Pressure::mpa(mpa)).unwrap(),
-            deviation: Said::NotSaid,
+            deviation: Said::Is(Pressure::mpa(0.0)),
             weakest: Said::NotSaid,
         };
         let strong = of(1.5 * LIMIT + 1e-6);
@@ -462,15 +477,18 @@ mod tests {
                 document: "bars of the test".into(),
                 place: "this file".into(),
                 revision: Said::NotSaid,
-                read_on: Date::new(2026, 12, 24).unwrap(),
+                read: Reading::On(Date::new(2026, 12, 24).unwrap()),
             },
             of: WhoseData::ThisLine {
                 variant: Said::NotSaid,
                 grade: Said::NotSaid,
+                revision: Said::NotSaid,
             },
             specimen: Said::Is(Specimen::Printed(settings.clone())),
             method: Said::NotSaid,
             conditioning: Said::NotSaid,
+            treated: Said::Is(Treated::No),
+            water: Said::NotSaid,
             temperature: Said::Is(Temperature::ROOM),
             bars: Said::Is(5),
         });
@@ -500,10 +518,7 @@ mod tests {
             held,
             against: Vec::new(),
         };
-        let service = Service {
-            lasts: Lasts::Moment,
-            warmest: Temperature::ROOM,
-        };
+        let service = Service::new(Lasts::Moment, Temperature::ROOM);
         let ask = Ask::Carries(vec![load]);
         let once = Safety::new(1.0).unwrap();
         Question::new(&Arc::new(part), ask, supports, service, print, &plastic())

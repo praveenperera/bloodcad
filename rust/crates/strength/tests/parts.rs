@@ -18,10 +18,7 @@ const UP: Direction = Direction::Z;
 const LIMIT: f64 = 30.0;
 
 fn asked(part: &Solid, ask: Ask, supports: Supports, print: Print, p: &Arc<Profile>) -> Answer {
-    let service = Service {
-        lasts: Lasts::Moment,
-        warmest: Temperature::ROOM,
-    };
+    let service = Service::new(Lasts::Moment, Temperature::ROOM);
     Question::new(&Arc::new(part.clone()), ask, supports, service, print, p)
         .unwrap()
         .with_safety(Safety::new(1.0).unwrap())

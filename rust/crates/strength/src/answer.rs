@@ -7,9 +7,9 @@ use bloodcad_kernel::V3;
 use bloodcad_units::{Force, Length};
 
 use crate::decide::{Findings, Range, Safety, Verdict, decide};
-use crate::evidence::Temperature;
-use crate::gap::Gap;
-use crate::limit::Limit;
+use crate::evidence::{Known, LineWay, PrintSettings, Source, Temperature, Treated, Water};
+use crate::gap::{Gap, UnfitData, way};
+use crate::limit::{Limit, Stiffness};
 use crate::profile::{Profile, ProfileKind};
 use crate::question::{Lasts, Lines, Question, Stacked};
 
@@ -68,7 +68,7 @@ pub enum Assumption {
     CrossedLines,
     /// All lines run one way, so the limit of layers counts in every direction
     LinesOneWay,
-    /// Nobody said which way is up, so the worst of x, y and z counts
+    /// Nobody said which way is up, so the worst of all directions counts
     WorstStacking,
     /// How long the load stays, and how warm the part gets
     Service(Lasts, Temperature),
@@ -79,6 +79,35 @@ pub enum Assumption {
         /// The share of the inside that is plastic
         filled: f64,
     },
+    /// The load stays, and these are the ways of printing for which somebody tested that. Nobody named
+    /// the one of the part, so the lowest of them counts
+    TestedWays(Vec<PrintSettings>),
+    /// The part prints in this way, as somebody named it
+    PrintsThisWay(PrintSettings),
+    /// A bar broke under a load that stayed, and was printed in another way than the one that was named
+    /// for the part
+    SetAside(Source),
+    /// The numbers are of the product line, and not of this color
+    MeasuredOnTheLine,
+    /// The weakest bar is not published. It is taken to be no weaker than the average divided by 1.5,
+    /// and than the average without three times the `±`
+    WeakestBarNotKnown,
+    /// The bars had hollows, or nobody says that they had none. Without any they take no less
+    BarsNotSolid(Known<u8>),
+    /// The source names no temperature, and this standard sets the one of the laboratory
+    HeatByStandard(String),
+    /// The lines of the bars ran along the pull or in an unknown way, so the strength across the layers
+    /// counts too
+    LinesNotLikeThePart(Known<LineWay>),
+    /// Several tests differ in how the bars were printed. The lowest counts, which is of bars like this
+    LowestOfSeveral(PrintSettings),
+    /// A test that no part holds by lowers what this one is known to take, for these reasons. Settling
+    /// them may settle the question
+    LoweredBy(UnfitData),
+    /// How much water the part takes
+    Water(Water),
+    /// What is done to the part after the print
+    Treated(String),
     /// The plastic is as stiff across the layers as along them, and springs back
     Elastic,
     /// It is printed as well as the bars that were tested, and does not get much colder
@@ -107,7 +136,7 @@ impl fmt::Display for Assumption {
                 "all lines run one way, so the limit of layers counts in every direction",
             ),
             Self::WorstStacking => {
-                f.write_str("nobody said which way is up, so the worst of x, y and z counts")
+                f.write_str("nobody said which way is up, so the worst of all directions counts")
             }
             Self::Service(lasts, warmest) => {
                 write!(
@@ -120,6 +149,57 @@ impl fmt::Display for Assumption {
                 "{walls} walls carry everything, and the filling of {:.0}% nothing",
                 filled * 100.0
             ),
+            Self::TestedWays(ways) => {
+                let ways: Vec<String> = ways.iter().map(PrintSettings::to_string).collect();
+                write!(
+                    f,
+                    "nobody named how it prints. Loads that stay were tested with: {}",
+                    ways.join("; ")
+                )
+            }
+            Self::PrintsThisWay(way) => write!(f, "it prints with {way}"),
+            Self::SetAside(source) => write!(
+                f,
+                "bars that broke under a load that stayed are set aside, as they were printed in another way than you named: {source}"
+            ),
+            Self::MeasuredOnTheLine => f.write_str("measured on the line, not on this color"),
+            Self::WeakestBarNotKnown => f.write_str(
+                "the weakest bar is not published, so it is the average divided by 1.5, or less three times the ± if that is lower, whatever the source means by ±",
+            ),
+            Self::BarsNotSolid(filled) => match filled {
+                Known::Is(filled) => write!(
+                    f,
+                    "the bars were {filled}% full, and a full one takes no less"
+                ),
+                Known::NotSaid => f.write_str(
+                    "nobody says how full the bars were, and a full one takes no less",
+                ),
+            },
+            Self::HeatByStandard(standard) => write!(
+                f,
+                "the bars were at {}, by the standard {standard} and not said",
+                Temperature::ROOM
+            ),
+            Self::LinesNotLikeThePart(lines) => {
+                match lines {
+                    Known::Is(lines) => write!(f, "the bars had {}", way(*lines))?,
+                    Known::NotSaid => f.write_str("how the lines of the bars ran is not said")?,
+                }
+                f.write_str(", so the strength across the layers counts")
+            }
+            Self::LowestOfSeveral(settings) => {
+                write!(f, "the lowest of several tests counts, from bars with {settings}")
+            }
+            Self::LoweredBy(data) => {
+                write!(f, "a test that carries no answer lowers the limit, and may not once this is settled: {}", data.source)?;
+                for reason in &data.reasons {
+                    write!(f, ", {reason}")?;
+                }
+                Ok(())
+            }
+            Self::Water(Water::Dry) => f.write_str("the part stays dry"),
+            Self::Water(Water::Damp) => f.write_str("the part takes water"),
+            Self::Treated(how) => write!(f, "after the print, the part gets: {how}"),
             Self::Elastic => f.write_str(
                 "the plastic springs back, and is as stiff across the layers as along them",
             ),
@@ -136,7 +216,7 @@ impl fmt::Display for Assumption {
 /// The answer to a question, which only this crate makes
 #[derive(Clone, Debug)]
 pub struct Answer {
-    verdict: Verdict,
+    conclusion: Conclusion,
     findings: Findings,
     profile: Arc<Profile>,
     safety: Safety,
@@ -144,8 +224,29 @@ pub struct Answer {
     moves: Option<Range>,
     takes: Option<f64>,
     limits: Vec<Limit>,
+    stiffness: Option<Stiffness>,
     assumptions: Vec<Assumption>,
-    gaps: Vec<Gap>,
+}
+
+/// A verdict with what is missing for a better one. `Holds` has no place for a gap
+#[derive(Clone, Debug)]
+enum Conclusion {
+    Holds,
+    Fails(Vec<Gap>),
+    NotClear(Vec<Gap>),
+    NotSupported(Vec<Gap>),
+}
+
+impl Conclusion {
+    fn new(verdict: Verdict, gaps: Vec<Gap>) -> Self {
+        match verdict {
+            Verdict::Holds if gaps.is_empty() => Self::Holds,
+            // a gap beside it would mean that something was overlooked
+            Verdict::Holds | Verdict::NotSupported => Self::NotSupported(gaps),
+            Verdict::Fails => Self::Fails(gaps),
+            Verdict::NotClear => Self::NotClear(gaps),
+        }
+    }
 }
 
 /// The numbers of an answer. The verdict is not among them, as it follows from the findings
@@ -157,7 +258,17 @@ pub(crate) struct Numbers {
     /// In N
     pub(crate) takes: Option<f64>,
     pub(crate) limits: Vec<Limit>,
+    pub(crate) stiffness: Option<Stiffness>,
     pub(crate) gaps: Vec<Gap>,
+}
+
+impl Numbers {
+    /// With all lines one way, both limits are the same one and lack the same
+    pub(crate) fn add_gap(&mut self, gap: Gap) {
+        if !self.gaps.contains(&gap) {
+            self.gaps.push(gap);
+        }
+    }
 }
 
 impl Answer {
@@ -173,11 +284,37 @@ impl Answer {
             times: q.safety(),
             is_usual: q.safety() == Safety::USUAL,
         });
+        // what the numbers of the filament stand for goes before what is taken for granted of any part
+        let stiffness = numbers.stiffness.iter().flat_map(Stiffness::assumptions);
+        let told = numbers
+            .limits
+            .iter()
+            .flat_map(Limit::assumptions)
+            .chain(stiffness);
+        for told in told {
+            if !assumptions.contains(told) {
+                assumptions.push(told.clone());
+            }
+        }
+        // for which ways of printing it holds has to be read first
+        assumptions
+            .sort_by_key(|a| !matches!(a, Assumption::TestedWays(_) | Assumption::Generic(_)));
         if q.most_move().is_some() {
             assumptions.push(Assumption::MovesWithoutSafety);
         }
         let service = q.service();
         assumptions.push(Assumption::Service(service.lasts, service.warmest));
+        if !service.way.is_silent() {
+            assumptions.push(Assumption::PrintsThisWay(service.way.clone()));
+        }
+        if let Treated::Was(how) = &service.treated {
+            assumptions.push(Assumption::Treated(how.clone()));
+        }
+        match (&service.water, q.profile().takes_water()) {
+            (Known::Is(water), _) => assumptions.push(Assumption::Water(*water)),
+            (Known::NotSaid, Some(_)) => assumptions.push(Assumption::Water(Water::Damp)),
+            (Known::NotSaid, None) => {}
+        }
         let print = q.print();
         assumptions.push(match print.lines {
             Lines::Crossed => Assumption::CrossedLines,
@@ -197,13 +334,8 @@ impl Answer {
             Assumption::PrintedLikeTheBars,
             Assumption::NothingBroken,
         ]);
-        // a gap beside it would mean that something was overlooked
-        let verdict = match decide(findings) {
-            Verdict::Holds if !numbers.gaps.is_empty() => Verdict::NotSupported,
-            verdict => verdict,
-        };
         Self {
-            verdict,
+            conclusion: Conclusion::new(decide(findings), numbers.gaps),
             findings,
             profile: q.profile().clone(),
             safety: q.safety(),
@@ -211,14 +343,19 @@ impl Answer {
             moves: numbers.moves,
             takes: numbers.takes,
             limits: numbers.limits,
+            stiffness: numbers.stiffness,
             assumptions,
-            gaps: numbers.gaps,
         }
     }
 
     /// Whether it holds
     pub fn verdict(&self) -> Verdict {
-        self.verdict
+        match self.conclusion {
+            Conclusion::Holds => Verdict::Holds,
+            Conclusion::Fails(_) => Verdict::Fails,
+            Conclusion::NotClear(_) => Verdict::NotClear,
+            Conclusion::NotSupported(_) => Verdict::NotSupported,
+        }
     }
 
     /// What the verdict follows from
@@ -256,6 +393,11 @@ impl Answer {
         &self.limits
     }
 
+    /// The stiffness that counted, with its measurements
+    pub fn stiffness(&self) -> Option<&Stiffness> {
+        self.stiffness.as_ref()
+    }
+
     /// What the answer takes for granted
     pub fn assumptions(&self) -> &[Assumption] {
         &self.assumptions
@@ -263,6 +405,11 @@ impl Answer {
 
     /// What is missing for a full answer
     pub fn gaps(&self) -> &[Gap] {
-        &self.gaps
+        match &self.conclusion {
+            Conclusion::Holds => &[],
+            Conclusion::Fails(gaps)
+            | Conclusion::NotClear(gaps)
+            | Conclusion::NotSupported(gaps) => gaps,
+        }
     }
 }

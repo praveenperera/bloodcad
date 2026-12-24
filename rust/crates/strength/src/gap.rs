@@ -5,7 +5,7 @@ use std::fmt;
 use bloodcad_kernel::V3;
 use bloodcad_units::Length;
 
-use crate::evidence::{Known, LineWay, Source, Temperature};
+use crate::evidence::{Known, LineWay, PrintSettings, Source, Temperature, Treated, Water};
 use crate::question::Lasts;
 
 /// Evidence that a question needs
@@ -21,11 +21,15 @@ pub enum Need {
     AcrossLayersFor(Lasts),
     /// How stiff printed bars are
     Stiffness,
+    /// How stiff they are at most, from bars that are known to be no softer than the part
+    StiffestPossible,
+    /// How far the bars of a test lie apart: the value of each of at least three, or a `±`
+    Spread,
     /// How much of the stiffness is left after this long
     StiffnessAfter(Lasts),
 }
 
-fn way(lines: LineWay) -> &'static str {
+pub(crate) fn way(lines: LineWay) -> &'static str {
     match lines {
         LineWay::Along => "lines along the pull",
         LineWay::Crossed => "crossed lines",
@@ -50,6 +54,12 @@ impl fmt::Display for Need {
                 "creep test of the layers, from bars that printed standing up, that took {lasts}"
             ),
             Self::Stiffness => f.write_str("stiffness of printed bars"),
+            Self::StiffestPossible => f.write_str(
+                "the most that the stiffness may be, from bars that are known to be no softer than the part",
+            ),
+            Self::Spread => {
+                f.write_str("the value of each of at least three bars, or how far they lie apart")
+            }
             Self::StiffnessAfter(lasts) => {
                 write!(f, "stiffness of printed bars after a load of {lasts}")
             }
@@ -76,10 +86,15 @@ pub enum Unfit {
         /// What was tested
         tested: Known<String>,
     },
+    /// It is of another revision of the recipe, or only one side names one
+    OtherRevision {
+        /// What prints
+        asked: Known<String>,
+        /// What was tested
+        tested: Known<String>,
+    },
     /// The bars were not printed, or the source does not say that they were
     NotPrinted,
-    /// The bars had hollows, or the source does not say that they had none
-    NotSolid(Known<u8>),
     /// The lines ran another way, or the source does not say how
     OtherLines(Known<LineWay>),
     /// The bars were colder than the part will be, or the source does not say how warm they were
@@ -89,8 +104,32 @@ pub enum Unfit {
         /// How warm the bars were
         tested: Known<Temperature>,
     },
+    /// Something was done to the bars after the print that is not done to the part, or the other way
+    /// around, or the source does not say it
+    OtherTreatment {
+        /// What is done to the part
+        asked: Treated,
+        /// What was done to the bars
+        tested: Known<Treated>,
+    },
+    /// The bars were dry and the part is not, or the source does not say it
+    OtherWater {
+        /// The part
+        asked: Water,
+        /// The bars
+        tested: Known<Water>,
+    },
+    /// The bars were printed in another way than the one that was named for the part, or the source
+    /// does not say it
+    OtherWay(PrintSettings),
+    /// The source does not say which way the bars were pulled, seen from their layers
+    NoDirection,
+    /// Nobody could find or read it in the document that is named for it
+    NotFound,
     /// The source does not say whether the number is an average
     NoStatistic,
+    /// Nobody says how far the bars lie apart, or they lie so far apart that nothing is left
+    NoSpread,
     /// The test was shorter than the load stays
     TooShort,
     /// The bars broke
@@ -107,14 +146,10 @@ impl fmt::Display for Unfit {
             Self::OtherGrade { asked, tested } => {
                 write!(f, "it is of grade {tested}, and this one is {asked}")
             }
-            Self::NotPrinted => f.write_str("nothing says that the bars were printed"),
-            Self::NotSolid(filled) => {
-                write!(
-                    f,
-                    "the bars have to be without hollows, and their filling is {filled}"
-                )?;
-                f.write_str(if filled.said().is_some() { "%" } else { "" })
+            Self::OtherRevision { asked, tested } => {
+                write!(f, "it is of revision {tested}, and this one is {asked}")
             }
+            Self::NotPrinted => f.write_str("nothing says that the bars were printed"),
             Self::OtherLines(lines) => match lines {
                 Known::Is(lines) => write!(f, "the bars had {}", way(*lines)),
                 Known::NotSaid => f.write_str("the source does not say how the lines ran"),
@@ -123,6 +158,26 @@ impl fmt::Display for Unfit {
                 f,
                 "the part gets as warm as {asked}, and the bars were at {tested}"
             ),
+            Self::OtherTreatment { asked, tested } => {
+                write!(
+                    f,
+                    "after the print, the bars were: {tested}. The part: {asked}"
+                )
+            }
+            Self::OtherWater { asked, tested } => {
+                write!(f, "water in the bars: {tested}. In the part: {asked}")
+            }
+            Self::OtherWay(settings) => {
+                write!(
+                    f,
+                    "the bars were not printed in the way that was named: {settings}"
+                )
+            }
+            Self::NoDirection => f.write_str(
+                "the source does not say whether the bars were pulled along or across their layers",
+            ),
+            Self::NotFound => f.write_str("it was not found in its source"),
+            Self::NoSpread => f.write_str("nothing says how far the bars may lie apart"),
             Self::NoStatistic => {
                 f.write_str("the source does not say whether the number is an average")
             }
