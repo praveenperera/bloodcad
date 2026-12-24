@@ -179,6 +179,39 @@ fn a_wall_in_a_goblet_whose_foot_is_open_on_top() {
 }
 
 #[test]
+fn a_wall_in_a_pipe_that_twists_from_round_to_oval() {
+    check_exact_wall(Shells::Pipes, 19);
+}
+
+#[test]
+fn a_wall_in_a_pipe_with_an_oval_end_sharper_than_the_wall() {
+    check_exact_wall(Shells::Pipes, 5);
+}
+
+#[test]
+fn a_wall_in_a_short_pipe_whose_oval_is_little_wider_than_its_round_end() {
+    check_exact_wall(Shells::Pipes, 1016);
+}
+
+#[test]
+fn a_hollow_in_a_vase_whose_rim_flares() {
+    check_exact_wall(Shells::Vases, 57);
+}
+
+#[test]
+fn a_handle_whose_narrow_facets_only_have_to_turn_grows_without_a_grid() {
+    let [case] = &Shells::Handles.cases(42).unwrap()[..] else {
+        panic!("a seed is one handle");
+    };
+    assert_eq!(case.work, WallWork::Grown);
+    let made = case.any().unwrap();
+    assert_eq!(made.way, WallWay::Exact);
+    // about one triangle over each of the old ones, as no step got rounds
+    let triangles = made.solid.triangle_count();
+    assert!((5000..9000).contains(&triangles), "{triangles} triangles");
+}
+
+#[test]
 fn random_turned_parts_get_walls_and_grow_and_shrink() {
     // some slabs of 409 and 422 go twice along the same side before they are parted, and corners in
     // the valleys of 134 and 339 would stray to the side
