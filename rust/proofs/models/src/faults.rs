@@ -38,9 +38,11 @@ struct Fault {
 const SAVE: &str = "bloodcad/src/print/save.rs";
 const ORDER: &str = "bloodcad/src/plates/order.rs";
 const REPORT: &str = "bloodcad/src/report.rs";
+const LISTED: &str = "bloodcad/src/print/listed.rs";
+const FILES_IN: &str = "bloodcad/src/export/files_in.rs";
 const BUDGET: &str = "kernel/src/budget.rs";
 
-const FAULTS: [Fault; 20] = [
+const FAULTS: [Fault; 23] = [
     Fault {
         name: "files move before the list knows them",
         model: "save",
@@ -153,8 +155,8 @@ const FAULTS: [Fault; 20] = [
         model: "save",
         file: SAVE,
         edits: &[(
-            "if let Err(TryLockError::WouldBlock) = file.try_lock() {",
-            "if let (Err(TryLockError::WouldBlock), true) = (file.try_lock(), folder.as_os_str().is_empty()) {",
+            "if !held.alone(file) {",
+            "if !held.alone(file) && folder.as_os_str().is_empty() {",
         )],
         by: By::Test,
         list: "",
@@ -201,6 +203,39 @@ const FAULTS: [Fault; 20] = [
             "self.exceptions.is_empty()",
         )],
         by: By::Step("Verify"),
+        list: "",
+    },
+    Fault {
+        name: "a file of an earlier export counts as changed",
+        model: "there",
+        file: LISTED,
+        edits: &[(
+            "There::File(now) if self.record.has(&file.path, &now) => State::Older,",
+            "There::File(now) if self.record.has(&file.path, &now) => State::Changed,",
+        )],
+        by: By::Step("Look"),
+        list: "",
+    },
+    Fault {
+        name: "nobody misses a file",
+        model: "there",
+        file: LISTED,
+        edits: &[(
+            "There::Nothing => State::Older,",
+            "There::Nothing => State::Written,",
+        )],
+        by: By::Step("Look"),
+        list: "",
+    },
+    Fault {
+        name: "any report is of this design",
+        model: "there",
+        file: FILES_IN,
+        edits: &[(
+            "let is_ours = origin.digest == self.digest().to_string();",
+            "let is_ours = !origin.digest.is_empty();",
+        )],
+        by: By::Step("Look"),
         list: "",
     },
     Fault {
