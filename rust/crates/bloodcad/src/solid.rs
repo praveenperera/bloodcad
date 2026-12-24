@@ -24,7 +24,7 @@ impl From<kernel::Solid> for Solid {
 }
 
 /// The solids of the kernel behind some
-fn inner(solids: &[Solid]) -> Vec<&kernel::Solid> {
+pub(crate) fn inner(solids: &[Solid]) -> Vec<&kernel::Solid> {
     solids.iter().map(|s| &*s.0).collect()
 }
 

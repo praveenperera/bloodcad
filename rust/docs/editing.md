@@ -59,3 +59,11 @@ fn main() -> bloodcad::Result<()> {
 - `without_faces(&feature.faces())` takes a feature away
 - A feature belongs to the solid that it was found on, so find it again after each step
 - An edit that would run into something else is refused with the place where it does, and never gives half a part
+
+## Pieces, sizes and roofs
+
+- `halved(plane)` gives what lies in `front` of a plane and what lies in the `back`, each `None` without material. `split_by(&tools)`
+  gives every piece inside and outside of the tools
+- `resized(Resize::x(mm(80.0)).in_proportion())` stretches a part to a size, which helps with a file in a wrong unit or scale. Holes
+  stretch too. `stretched` keeps them, see [stretch.md](stretch.md)
+- `drawing.roof(degrees(30.0))` raises a slope over every edge of a drawing until they meet
