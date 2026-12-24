@@ -15,6 +15,7 @@ CONSTANTS
     Designs,      \* the designs that somebody switches between, by name
     MayKill,      \* whether exports are killed
     Crowded,      \* whether `spare` lies badly beside parts that keep their places
+    Strict,       \* whether an exception that is about no answer is refused, as in `Exceptions::named`, or only told, as in `if_there`
     Fault         \* a mistake put into the steps, or "none"
 
 (* What is in a design. `small` and `large` differ by a size, `spare` and `other` add a part at the same place, `turned` has the
@@ -33,6 +34,8 @@ OpenOn(d, isFirst) ==
       [] d = "spare" -> IF isFirst \/ ~Crowded THEN {} ELSE {"plate-gap:lid+spare"}
       [] OTHER -> {}
 Names == {"size:base", "plate-gap:lid+spare", "bed:lid"}
+(* The names of all answers. A plate gap has one only where it is too small *)
+AnswersOn(d, isFirst) == {"size:base", "bed:lid"} \cup OpenOn(d, isFirst)
 (* The exceptions that somebody may give: none, one that is about something else, and the right ones *)
 Exceptions == {{}, {"bed:lid"}, {"size:base"}, {"plate-gap:lid+spare"}}
 
@@ -109,12 +112,12 @@ Change ==
     /\ said' = ""
     /\ UNCHANGED <<folder, doing, plan>>
 
-(* `Design::verify`. The command also refuses an exception that names no answer *)
+(* `Design::verify`, which knows the first layout alone *)
 Open(d, isFirst, e) == OpenOn(d, isFirst) \ (IF Fault = "covers all" /\ e # {} THEN Names ELSE e)
 Verify ==
     /\ doing = 0
     /\ verified = None
-    /\ IF Open(design, TRUE, excepts) = {}
+    /\ IF Open(design, TRUE, excepts) = {} /\ (Strict /\ Fault # "takes any name" => excepts \subseteq AnswersOn(design, TRUE))
        THEN verified' = design /\ said' = ""
        ELSE verified' = None /\ said' = "refused"
     /\ UNCHANGED <<design, excepts, folder, doing, plan>>
@@ -219,6 +222,9 @@ StaleIsStale == said = "stale" => ~IsWhole \/ file["3mf"][1] # design
 ReportFits == said \in {"done", "same"} =>
     /\ report.open = OpenOn(file["3mf"][1], file["3mf"][2] = "first")
     /\ report.open \subseteq report.excepts
+
+(* A strict exception is always about an answer, so no slip in a name goes on unseen *)
+NamedIsKnown == Strict /\ verified # None => excepts \subseteq AnswersOn(verified, TRUE)
 
 (* No file holds a design with an open answer that nobody excepted by name *)
 OnlyExcepted == doing # 0 => OpenOn(plan.file[1], plan.file[2] = "first") \subseteq plan.excepts

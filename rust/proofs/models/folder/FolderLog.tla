@@ -8,7 +8,7 @@
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
-CONSTANTS Designs, MayKill, Crowded, Fault
+CONSTANTS Designs, MayKill, Crowded, Strict, Fault
 VARIABLES design, excepts, verified, file, lists, remembers, report, listed, marked, doing, plan, loaded, said, of, round, begun, rest
 
 F == INSTANCE Folder
@@ -63,6 +63,7 @@ OnlyVerified == F!OnlyVerified
 DoneIsWhole == F!DoneIsWhole
 ReportFits == F!ReportFits
 OnlyExcepted == F!OnlyExcepted
+NamedIsKnown == F!NamedIsKnown
 PlaceStays == F!PlaceStays
 KnowsParts == F!KnowsParts
 AgainWorks == F!AgainWorks
