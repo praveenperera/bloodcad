@@ -15,6 +15,7 @@ use bloodcad::{
 use bloodcad_check::{Limits, Model, Point, read_file};
 use bloodcad_compare::{Asked, AskedOfCases, Frozen, Limit, Outcome, Sameness, Verdict, against};
 use bloodcad_trig::{asin, atan2, hypot, sin, sin_cos_degrees};
+use serde_json::Value;
 use tempfile::TempDir;
 
 fn rust() -> PathBuf {
@@ -113,22 +114,26 @@ fn refused(model: &str, values: &[&str], code: &str, words: &str) {
     assert!(error.contains(words), "{model} {values:?}: {error}");
 }
 
-/// The ends of the ranges that `check --ends` refuses, each of them by a rule of the model itself
+/// The ends of the ranges that the model itself refuses by one of its rules, which is an answer: every other end holds
+#[track_caller]
 fn refused_ends(model: &str) -> Vec<String> {
-    let told = run("check", model, &["--ends"], &[]);
-    let mut lines = told.text.lines();
+    // one size at a time, as in the reference. Ends that stand together have their own tests
+    let told = run("check", model, &["--ends", "--builds", "0", "--json"], &[]);
+    assert!(told.is_good, "{model}: {}", told.text);
+    let answer: Value = serde_json::from_str(&told.text).expect("one JSON object");
+    let ends = answer["ends"]["alone"].as_array().expect("the ends");
+    let word = |own: &Value| own.as_str().expect("a text").to_owned();
     let mut refused = Vec::new();
-    let mut held = 0;
-    while let Some(line) = lines.next() {
-        held += usize::from(line.starts_with("holds with "));
-        if let Some(end) = line.strip_prefix("refused with ") {
-            let why = lines.next().expect("a reason");
-            assert!(why.starts_with("error[refused]: "), "{model} {end}: {why}");
-            refused.push(end.to_owned());
+    for end in ends {
+        let size = &end["sizes"][0];
+        let size = format!("{}={}", word(&size["name"]), word(&size["value"]));
+        match end["result"].as_str() {
+            Some("holds") => {}
+            Some("model_refuses") => refused.push(size),
+            other => panic!("{model} {size}: {other:?} in {}", told.text),
         }
     }
-    assert!(held > 0, "{model}: {}", told.text);
-    assert_eq!(told.is_good, refused.is_empty(), "{model}: {}", told.text);
+    assert!(ends.len() > refused.len(), "{model}: no end holds");
     refused
 }
 
