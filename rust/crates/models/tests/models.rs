@@ -184,7 +184,7 @@ fn any_number_of_threads_gives_the_same_files() {
             .install(|| made::<Channel>(&["tails=on"]).files().unwrap())
     };
     let one = files(1);
-    assert_eq!(one.len(), 13);
+    assert_eq!(one.len(), 20);
     for threads in [2, 7] {
         for (a, b) in one.iter().zip(files(threads)) {
             assert_eq!(a.path(), b.path());

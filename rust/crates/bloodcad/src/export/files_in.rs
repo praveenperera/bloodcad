@@ -81,7 +81,7 @@ impl Design {
     /// printer or a requirement is different is another design. The list that each export keeps
     /// there tells files of an export from those that somebody changed. In a copy of a folder that
     /// lacks this list, every file that differs from the report counts as changed. Files that the
-    /// report does not name do not count, such as those of an earlier export
+    /// report does not name do not count, such as pictures and those of an earlier export
     ///
     /// Refused when nobody can tell: files without a report with [`FaultCode::File`], a broken
     /// report with [`FaultCode::BadFile`], a broken list with [`FaultCode::NotOurs`], an

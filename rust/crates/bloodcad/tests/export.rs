@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use bloodcad::{
     Body, Bounds3, Brim, Color, Density, Design, Direction, Dovetails, Exceptions, Export, Fault,
     FaultCode, Filament, FilesIn, Fit, Joint, Length, Mass, Move, Part, Plane, Point3, Printer,
-    Project, Requirement, Seam, Solid, Supports, Verified, degrees, mm,
+    Project, Requirement, Seam, Solid, StepFile, Supports, Verified, degrees, mm,
 };
 use bloodcad_check::{
     Bounds, Limits, NamedMesh, Point, Sound, Verdict, check_parts, overlapping, read_file,
@@ -159,6 +159,13 @@ fn every_file_reads_back_clean_and_with_its_parts_where_they_belong() {
         "parts.json",
         "part-order.json",
         "report.json",
+        "pictures/assembled.png",
+        "pictures/plate-1.png",
+        "pictures/plate-2.png",
+        "pictures/parts/base.png",
+        "pictures/parts/peg.png",
+        "pictures/parts/sign.png",
+        "pictures/overview.png",
     ];
     assert_eq!(names, wanted.map(Path::new));
     assert_eq!(made.saved.written, wanted);
@@ -277,7 +284,14 @@ fn the_folder_has_each_part_the_way_it_prints_and_where_it_goes() {
 
     // without the second leg, its files stay and are named, and the list has only the other parts
     let fewer = export(bench(1), out).unwrap().saved;
-    assert_eq!(fewer.leftover, ["parts/leg-2.stl", "assembled/leg-2.stl"]);
+    assert_eq!(
+        fewer.leftover,
+        [
+            "parts/leg-2.stl",
+            "assembled/leg-2.stl",
+            "pictures/parts/leg-2.png"
+        ]
+    );
     assert!(fewer.unchanged.contains(&"assembled/leg-1.stl".into()));
     let list = fs::read_to_string(out.join("parts.json")).unwrap();
     assert!(list.contains("assembled/leg-1.stl") && !list.contains("leg-2"));
@@ -435,7 +449,13 @@ fn a_fresh_export_forgets_the_parts_from_before_and_keeps_what_somebody_changed(
     let saved = second.export_anew(out).unwrap().saved;
     assert_eq!(
         saved.removed,
-        ["parts/one.stl", "assembled/one.stl", "assembled/spare.stl"]
+        [
+            "parts/one.stl",
+            "assembled/one.stl",
+            "assembled/spare.stl",
+            "pictures/parts/one.png",
+            "pictures/parts/spare.png"
+        ]
     );
     assert_eq!(saved.leftover, ["parts/spare.stl"]);
     assert_eq!(fs::read(out.join("parts/spare.stl")).unwrap(), [1, 2, 3]);
@@ -536,14 +556,132 @@ fn a_design_without_one_of_its_parts_gives_no_files() {
     });
     let bar = block([80.0, 10.0, 10.0], [-40.0, 0.0, 0.0]);
     let split = Part::split("bar", &bar, vec![Seam::new(cut, tails).unwrap()]).unwrap();
-    let refused = export(vec![split, cube("one", 10.0)], base.path()).unwrap_err();
-    assert_eq!(refused.code, FaultCode::NotVerified);
-    assert!(
-        refused
-            .reason
-            .starts_with("a part is missing, and files without it")
-    );
+    let made = verified(design(vec![split, cube("one", 10.0)]));
+    let refusals = [
+        made.export(base.path()).unwrap_err(),
+        made.step_assembly().unwrap_err(),
+    ];
+    for refused in refusals {
+        assert_eq!(refused.code, FaultCode::NotVerified);
+        assert!(
+            refused
+                .reason
+                .starts_with("a part is missing, and files without it")
+        );
+    }
     assert_eq!(all_files(base.path()), []);
+}
+
+/// Each body of a file by its name, with its color and the solids at its places
+fn cad_bodies(file: &StepFile) -> Vec<(String, Option<Color>, Vec<Solid>)> {
+    let all = file.bodies().map(|b| {
+        let color = b.painted().unwrap().color();
+        (b.name().to_owned(), color, b.placed().unwrap())
+    });
+    all.collect()
+}
+
+#[test]
+fn a_cad_program_gets_every_part_in_its_place_and_copies_once() {
+    let ink = |slot, name, color| Filament::new(slot, name, color).unwrap();
+    let (white, red) = (Color::rgb(255, 255, 255), Color::rgb(200, 0, 0));
+    let (paper, paint) = (ink(1, "white", white), ink(3, "red", red));
+    let hole = Solid::cylinder(mm(4.0), mm(60.0), Point3::ORIGIN).unwrap();
+    let base = block([60.0, 40.0, 20.0], [-30.0, -20.0, 0.0])
+        .cut(&hole)
+        .unwrap();
+    // each leg is made anew, lies down to print and stands turned in the finished object
+    let leg = || {
+        let post = Solid::cylinder(mm(5.0), mm(30.0), (mm(0.0), mm(0.0), mm(15.0))).unwrap();
+        post.cut(&block([4.0, 10.0, 6.0], [2.0, -5.0, 24.0]))
+            .unwrap()
+    };
+    let turned = Move::turn(degrees(30.0), Direction::Z);
+    let shift = |x: f64, y: f64, z: f64| Move::shift((mm(x), mm(y), mm(z)));
+    let to = [
+        shift(-20.0, 0.0, -30.0),
+        turned.then(shift(20.0, 0.0, -30.0)),
+    ];
+    let legs = ["left-leg", "right-leg"].iter().zip(to).map(|(name, to)| {
+        let part = Part::new(name, &leg()).unwrap().with_filament(&paint);
+        let part = part.with_print(Move::turn(degrees(90.0), Direction::Y));
+        part.unwrap().with_place(to).unwrap()
+    });
+    // two signs of two bodies, in the same colors
+    let bar = block([30.0, 4.0, 1.0], [-15.0, 8.0, 3.0]);
+    let plate = block([50.0, 20.0, 4.0], [-25.0, 0.0, 0.0])
+        .cut(&bar)
+        .unwrap();
+    let away = [shift(0.0, 100.0, 0.0), turned.then(shift(0.0, 200.0, 7.0))];
+    let signs = ["front", "back"].iter().zip(away).map(|(name, to)| {
+        let bodies = vec![
+            Body::new("plate", &plate, &paper).unwrap(),
+            Body::new("bar", &bar, &paint).unwrap(),
+        ];
+        let sign = Part::of_bodies(name, bodies).unwrap();
+        sign.with_place(to).unwrap()
+    });
+    let long = block([80.0, 20.0, 20.0], [-40.0, -10.0, 0.0]);
+    let cut = Plane::facing(Point3::ORIGIN, Direction::X).unwrap();
+    let tails = Joint::Dovetails(Dovetails::along(-Direction::Z));
+    let rail = Part::split("rail", &long, vec![Seam::new(cut, tails).unwrap()]).unwrap();
+    let rail = rail.with_place(shift(0.0, -80.0, 0.0)).unwrap();
+
+    let mut parts = vec![Part::new("base", &base).unwrap()];
+    parts.extend(legs.chain(signs).chain([rail]));
+    let made = verified(design(parts).with_name("stand").unwrap());
+    let written = made.step_assembly().unwrap().write().unwrap();
+    // the base, one leg, both bodies of one sign and the halves of the rail
+    assert_eq!(written.body_count(), 6);
+    assert!(written.exact_curve_count() >= 2);
+    for name in ["stand", "left-leg", "right-leg", "front", "back"] {
+        assert!(written.text().contains(&format!("'{name}'")), "{name}");
+    }
+
+    let file = StepFile::read(written.text().as_bytes()).unwrap();
+    let bodies = cad_bodies(&file);
+    let names: Vec<&str> = bodies.iter().map(|(name, ..)| name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["base", "left-leg", "plate", "bar", "rail-1", "rail-2"]
+    );
+    let at = |s: &Solid, places: &[Move]| -> Vec<Solid> {
+        places.iter().map(|&to| s.moved(to).unwrap()).collect()
+    };
+    let wanted = [
+        (None, at(&base, &[Move::NONE])),
+        (Some(red), at(&leg(), &to)),
+        (Some(white), at(&plate, &away)),
+        (Some(red), at(&bar, &away)),
+    ];
+    for ((name, color, found), (own, solids)) in bodies.iter().zip(wanted) {
+        assert_eq!(*color, own, "{name}");
+        assert_eq!(found.len(), solids.len(), "{name}");
+        for (s, w) in found.iter().zip(&solids) {
+            let share = s.volume().in_mm3() / w.volume().in_mm3();
+            assert!((share - 1.0).abs() < 2e-3, "{name}: {share}");
+            // facets of a round wall may lie elsewhere, 0.01 mm deep at most
+            for (p, q) in [
+                (s.bounds().low(), w.bounds().low()),
+                (s.bounds().high(), w.bounds().high()),
+            ] {
+                let off = p - q;
+                let most = [off.x, off.y, off.z].map(|x| x.in_mm().abs());
+                assert!(most.iter().all(|&x| x < 0.03), "{name}: {most:?}");
+            }
+        }
+    }
+    let halves: f64 = bodies[4..]
+        .iter()
+        .flat_map(|(_, _, s)| s)
+        .map(|s| {
+            let (low, high) = (s.bounds().low(), s.bounds().high());
+            assert!((low.y.in_mm() + 90.0).abs() < 0.01 && (high.y.in_mm() + 70.0).abs() < 0.01);
+            s.volume().in_mm3()
+        })
+        .sum();
+    // the joint has a gap
+    assert!(halves < 32_000.0 && halves > 31_000.0, "{halves}");
 }
 
 #[test]
@@ -600,11 +738,17 @@ fn a_design_has_a_free_name_and_brims_that_print() {
     }
 }
 
-/// A folder with an export of one cube, the design, and the files that were written
+/// The files that the report counts, so all but the pictures
+fn counted(files: Vec<PathBuf>) -> Vec<PathBuf> {
+    let is_picture = |f: &PathBuf| f.extension().is_some_and(|e| e == "png");
+    files.into_iter().filter(|f| !is_picture(f)).collect()
+}
+
+/// A folder with an export of one cube, the design, and the files that its report counts
 fn cube_in_a_folder() -> (TempDir, Design, Vec<PathBuf>) {
     let out = TempDir::new().unwrap();
     let ten = design(vec![cube("one", 10.0)]);
-    let files = verified(ten.clone()).export(out.path()).unwrap().files;
+    let files = counted(verified(ten.clone()).export(out.path()).unwrap().files);
     assert_eq!(files.len(), 8);
     (out, ten, files)
 }
@@ -632,11 +776,14 @@ fn a_folder_that_is_not_of_this_design_is_stale() {
     // an export of the next version makes the files of the first one stale, and old files that it
     // leaves there do not count
     let two = design(vec![cube("one", 10.0), cube("two", 10.0)]);
-    let more = verified(two.clone()).export(out).unwrap().files;
+    let more = counted(verified(two.clone()).export(out).unwrap().files);
     assert_eq!(ten.files_in(out).unwrap(), stale(&more));
     assert_eq!(two.files_in(out).unwrap(), FilesIn::OfThis(more));
     verified(ten.clone()).export(out).unwrap();
     fs::write(out.join("parts/two.stl"), "mine").unwrap();
+    // nor does a picture, whatever somebody did with it
+    add_a_space(&out.join("pictures/overview.png"));
+    fs::remove_file(out.join("pictures/assembled.png")).unwrap();
     assert_eq!(ten.files_in(out).unwrap(), FilesIn::OfThis(files));
 }
 
@@ -688,7 +835,7 @@ fn a_file_that_somebody_changed_is_not_one_that_is_old_or_gone() {
 
     // a copy without the hidden list has the report alone to go by
     let copy = TempDir::new().unwrap();
-    let copied = verified(ten.clone()).export(copy.path()).unwrap().files;
+    let copied = counted(verified(ten.clone()).export(copy.path()).unwrap().files);
     fs::remove_file(copy.path().join(".print-files.json")).unwrap();
     assert_eq!(others.len() + 1, copied.len());
     let found = FilesIn::OfThis(copied.clone());
@@ -739,6 +886,8 @@ fn a_folder_that_nobody_can_judge_is_refused_with_a_hint() {
     for file in files.iter().filter(|&f| *f != report) {
         fs::remove_file(file).unwrap();
     }
+    assert_eq!(refused("export the design"), FaultCode::File);
+    fs::remove_dir_all(out.join("pictures")).unwrap();
     assert!(list.exists() && out.join("parts").exists());
     assert_eq!(ten.files_in(out).unwrap(), FilesIn::Nothing);
 

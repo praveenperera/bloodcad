@@ -12,8 +12,9 @@ repository stay as the reference that results are compared with.
 | `units` | quantities, dimensions, the table of units | `trig` |
 | `kernel` | solids, drawings, Booleans, rounds, text outlines, measuring. Plain `f64` in mm and degrees | `trig` |
 | `files` | readers and writers for the files of other programs. Plain `f64` in mm | `kernel` |
-| `bloodcad` (SDK) | typed geometry, sizes, printers and fits, designs, requirements, verification, files | `units`, `kernel`, `files`, `check` |
+| `bloodcad` (SDK) | typed geometry, sizes, printers and fits, designs, requirements, verification, files, pictures of a design | `units`, `kernel`, `files`, `check`, `view` |
 | `check` | reads finished files and judges them against facts | nothing here, on purpose |
+| `view` | pictures of parts as PNG files, and the program that draws them | `kernel`, `files` |
 | `compare` | compares the exports of two engines, and exports with frozen results of the reference | `check`, `trig` |
 | `lang` | syntax, types, evaluator, diagnostics | `units`, `bloodcad` |
 | `cli` | the `bloodcad` command | all |
@@ -107,6 +108,9 @@ Inputs (declared sizes with ranges) + Printer
 - 3MF files, STL files and `parts.json` are those of the Blood packages, entry by entry, with the same sine and cosine in both.
   Only the compressed bytes of an archive differ, as another library packs them. With its own sine and cosine, Blood has
   points in turned parts that lie up to 0.00001 mm elsewhere
+- An export draws the design too. The pictures come from the same solids as the files, and what they show as wrong is a note and
+  no answer: the checks decide. No picture stands in the way of the other files: they are `File::spare`, so one that cannot be
+  drawn, has no room on the disk or was changed by somebody stays out alone, and the report does not count them
 - A folder of files holds the digest, and the hash of each file. `Design::files_in` compares them later. With
   the hidden list of the folder it tells files of another design or state, or that are gone, from files that somebody changed,
   and names them all. It refuses only a folder that nobody can judge

@@ -2,6 +2,8 @@
 
 mod ears;
 mod holes;
+#[cfg(kani)]
+mod proofs;
 
 use crate::bounds::Bounds;
 use crate::budget::{Limit, step};

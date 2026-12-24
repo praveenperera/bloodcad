@@ -112,6 +112,7 @@ dependencies = [
  "bloodcad-kernel",
  "bloodcad-trig",
  "bloodcad-units",
+ "bloodcad-view",
  "png",
  "serde",
  "serde_json",
@@ -161,6 +162,7 @@ dependencies = [
  "bloodcad-trig",
  "clap",
  "mimalloc",
+ "png",
  "rayon",
  "serde",
  "serde_json",
@@ -221,6 +223,7 @@ dependencies = [
  "bloodcad-check",
  "bloodcad-files",
  "bloodcad-kernel",
+ "bloodcad-view",
  "eyre",
  "mimalloc",
  "png",
@@ -240,6 +243,24 @@ name = "bloodcad-units"
 version = "0.1.0"
 dependencies = [
  "bloodcad-trig",
+]
+
+[[package]]
+name = "bloodcad-view"
+version = "0.1.0"
+dependencies = [
+ "bloodcad-files",
+ "bloodcad-kernel",
+ "clap",
+ "mimalloc",
+ "png",
+ "rayon",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
 ]
 
 [[package]]
