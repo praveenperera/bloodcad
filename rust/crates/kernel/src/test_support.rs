@@ -1,5 +1,6 @@
 //! Shapes that the tests of several modules use
 
+use crate::affine::Affine;
 use crate::ids::{PointId, Table};
 use crate::mesh::Mesh;
 use crate::primitive::{BoxPosition, block};
@@ -60,4 +61,16 @@ pub(crate) fn finely_cut(s: &Solid, times: usize) -> Solid {
             .collect();
     }
     Mesh::from_places(&places).unwrap().to_solid().unwrap()
+}
+
+/// Whether two points are as near as `slack` along every axis
+pub(crate) fn are_close(a: V3, b: V3, slack: f64) -> bool {
+    [a.x - b.x, a.y - b.y, a.z - b.z]
+        .iter()
+        .all(|d| d.abs() <= slack)
+}
+
+/// Compares maps by where they carry the origin and two unit points
+pub(crate) fn is_same_place(a: Affine, b: Affine, slack: f64) -> bool {
+    are_close(a.origin, b.origin, slack) && are_close(a.x, b.x, slack) && are_close(a.y, b.y, slack)
 }

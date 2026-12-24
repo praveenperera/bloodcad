@@ -18,6 +18,7 @@ pub mod grown;
 pub mod judge;
 pub mod known;
 pub mod machined;
+pub mod mechanisms;
 pub mod shown;
 pub mod skins;
 mod steps;

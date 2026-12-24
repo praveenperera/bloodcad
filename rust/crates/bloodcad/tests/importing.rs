@@ -4,8 +4,9 @@ use std::fs;
 
 use bloodcad::{
     Body, Color, Design, Direction, DrawingFile, DxfOptions, Exceptions, Face, Fault, FaultCode,
-    Filament, FilePlace, FileUnit, HeightPicture, Length, MeshFile, Part, PictureChannel, Point3,
-    Printer, Result, ScaleSource, Solid, faces, mm, write_obj, write_stl_text,
+    FaultPlace, Filament, FilePlace, FileUnit, HeightPicture, Length, MeshFile, Move, Part,
+    PictureChannel, Plane, Point3, Printer, Result, ScaleSource, Solid, StepAssembly, degrees,
+    faces, mm, write_obj, write_step, write_stl_text,
 };
 use tempfile::TempDir;
 
@@ -232,4 +233,68 @@ fn colors_and_tags_follow_the_faces_through_joins_and_moves() {
     fault(both.faces_tagged("wall"), FaultCode::NotFound);
     // a face of the solid before the join
     fault(both.with_face_color(&top, WHITE), FaultCode::WrongSolid);
+}
+
+#[test]
+fn parts_go_into_a_step_file_with_their_names_colors_places_and_hollows() {
+    let bolt = Solid::cylinder(mm(2.0), mm(12.0), Point3::ORIGIN).unwrap();
+    let case = block([20.0; 3], [0.0; 3]);
+    let case = case.cut(&block([16.0; 3], [0.0; 3])).unwrap();
+    let left = Move::turn(degrees(90.0), Direction::Y).then((mm(-30.0), mm(0.0), mm(0.0)));
+    let right = Move::shift((mm(30.0), mm(0.0), mm(0.0)));
+    let lid = StepAssembly::new("lid").unwrap();
+    let lid = lid.with("plate", &block([20.0, 20.0, 2.0], [0.0; 3]));
+    let whole = StepAssembly::new("Case with bolts").unwrap();
+    let whole = whole.with("case", case.painted().with_color(RED)).unwrap();
+    let whole = whole.with_copies("bolt", &bolt, [left, right]).unwrap();
+    let whole = whole.with_group(lid.unwrap(), (mm(0.0), mm(0.0), mm(11.0)));
+    let file = whole.unwrap().write().unwrap();
+    // two boxes, a plate, and a bolt with a facet for each side
+    assert_eq!(file.body_count(), 3);
+    assert_eq!(
+        file.face_count(),
+        12 + 6 + bolt.kernel().triangle_count() / 4 + 3
+    );
+    assert!(file.off() <= mm(1e-7) && !file.is_short());
+    let text = file.text();
+    for (word, count) in [
+        ("=PRODUCT('Case with bolts'", 1),
+        ("=PRODUCT('case'", 1),
+        ("=PRODUCT('bolt'", 1),
+        ("=PRODUCT('lid'", 1),
+        ("=PRODUCT('plate'", 1),
+        ("=BREP_WITH_VOIDS(", 1),
+        ("=MANIFOLD_SOLID_BREP(", 2),
+        ("=NEXT_ASSEMBLY_USAGE_OCCURRENCE(", 5),
+    ] {
+        assert_eq!(text.matches(word).count(), count, "{word}");
+    }
+    // alone, a part needs no assembly
+    let alone = write_step("bolt", &bolt).unwrap().into_text();
+    assert!(alone.contains("'bolt'") && !alone.contains("NEXT_ASSEMBLY"));
+}
+
+#[test]
+fn a_step_file_refuses_a_place_that_changes_the_part_and_a_wall_without_thickness() {
+    let cube = block([10.0; 3], [0.0; 3]);
+    let empty = || StepAssembly::new("all").unwrap();
+    let none = fault(empty().write(), FaultCode::File);
+    assert!(none.subject.contains("all"), "{none}");
+    let wide = Move::stretch(2.0, 1.0, 1.0, Point3::ORIGIN);
+    let bent = fault(
+        empty().with_copies("cube", &cube, [wide]),
+        FaultCode::BadPlace,
+    );
+    assert_eq!(bent.subject, "place of cube");
+    let mirrored = Move::mirror(Plane::ground());
+    fault(empty().with_group(empty(), mirrored), FaultCode::BadPlace);
+    fault(empty().with("two\nlines", &cube), FaultCode::BadName);
+    // no thicker than the numbers of the file tell
+    let foil = Move::stretch(1.0, 1e-8, 1.0, Point3::ORIGIN);
+    let foil = cube.moved(foil).unwrap();
+    let thin = fault(write_step("foil", &foil), FaultCode::BadMesh);
+    let Some(FaultPlace::Space(at)) = thin.place else {
+        panic!("{thin}")
+    };
+    assert!(near(at.y, 0.0) && at.x.in_mm().abs() <= 5.0, "{thin}");
 }

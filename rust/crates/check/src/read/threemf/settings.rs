@@ -104,10 +104,11 @@ pub(super) fn read_settings(data: &[u8], limits: &Limits) -> Result<SlicerSettin
             && let Some(key) = text_of(&element, "key")?
             && let Some(value) = text_of(&element, "value")?
         {
-            let own = out.objects.entry(object).or_default();
             if tags.within(Element::Object, Element::Metadata) {
+                let own = out.objects.entry(object).or_default();
                 own.own.insert(key, value);
             } else if tags.within(Element::Part, Element::Metadata) {
+                let own = out.objects.entry(object).or_default();
                 own.meshes.entry(mesh).or_default().own.insert(key, value);
             } else if tags.within(Element::ModelInstance, Element::Metadata) {
                 match key.as_str() {

@@ -28,6 +28,7 @@ use bloodcad_stress::grown::{Grown, GrownVerdict, grown_judge};
 use bloodcad_stress::judge::{Verdict, judge};
 use bloodcad_stress::known::{Known, KnownVerdict, known_judge};
 use bloodcad_stress::machined::Machined;
+use bloodcad_stress::mechanisms::{Mechanism, MechanismVerdict};
 use bloodcad_stress::shown::{ShownVerdict, shown_judge};
 use bloodcad_stress::skins::{Host, SkinRun, SkinVerdict, TextureRun};
 use bloodcad_stress::stored::Digits;
@@ -58,10 +59,11 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress broken DAMAGE|all FIRST_SEED COUNT          repairs of damaged parts against the sound ones
        stress simplify FAMILY|gaps|all FIRST_SEED COUNT   solids with fewer triangles against what they were
        stress files FORMAT|all FIRST_SEED COUNT           files of other programs, one in four whole and the others damaged
+       stress mechanisms FAMILY|all FIRST_SEED COUNT      assemblies, mates, gears and movements against known places and shapes
        stress save FORMAT|all FIRST_SEED COUNT FOLDER     the files of these seeds, for another program to read
        stress cuts PART COUNT                             pits in a large part, each with and without what the kernel leaves out
        stress time cuts PART COUNT RUNS                   how long the same pits take one after the other and at once
-       stress digest pairs|chains|parts|sizes|features|machined|stored|found|broken|simplify|arrays|drawings|skins|grips|inlays|textures|nozzles|fields|free|trimmed|stretched|frames|printing|walls|steps|files FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
+       stress digest pairs|chains|parts|sizes|features|machined|stored|found|broken|simplify|arrays|drawings|skins|grips|inlays|textures|nozzles|fields|free|trimmed|stretched|frames|printing|walls|steps|files|mechanisms FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
 A PART is `ball TRIANGLES`, `lattice TRIANGLES` or `file FILE.off`
 The exit status is 0 when nothing is wrong, 1 when something is and 2 for a wrong command line";
 
@@ -183,6 +185,7 @@ enum Task {
     Broken(Vec<Damage>),
     Thinned(Vec<Thinned>),
     Files(Vec<Written>),
+    Mechanisms(Vec<Mechanism>),
     DigestPairs(Vec<Family>),
     DigestChains(Vec<Family>),
     DigestParts(Vec<Family>),
@@ -209,6 +212,7 @@ enum Task {
     DigestStretched(Vec<Stretched>),
     DigestFrames(Vec<Framed>),
     DigestFiles(Vec<Written>),
+    DigestMechanisms(Vec<Mechanism>),
 }
 
 fn parse(args: &[String]) -> Option<Command> {
@@ -229,6 +233,7 @@ fn parse(args: &[String]) -> Option<Command> {
     let known = |name: &str| families(&Known::ALL, name, Known::name);
     let damages = |name: &str| families(&Damage::ALL, name, Damage::name);
     let thinned = |name: &str| families(&Thinned::all(), name, Thinned::name);
+    let mechanisms = |name: &str| families(&Mechanism::ALL, name, Mechanism::name);
     let (task, first, count) = match *words.as_slice() {
         ["pairs", name, first, count] => (Task::Pairs(pairs(name)?), first, count),
         ["chains", name, first, count] => (Task::Chains(pairs(name)?), first, count),
@@ -249,6 +254,10 @@ fn parse(args: &[String]) -> Option<Command> {
         ["broken", name, first, count] => (Task::Broken(damages(name)?), first, count),
         ["simplify", name, first, count] => (Task::Thinned(thinned(name)?), first, count),
         ["files", name, first, count] => (Task::Files(formats(name)?), first, count),
+        ["mechanisms", name, first, count] => (Task::Mechanisms(mechanisms(name)?), first, count),
+        ["digest", "mechanisms", name, first, count] => {
+            (Task::DigestMechanisms(mechanisms(name)?), first, count)
+        }
         ["digest", "files", name, first, count] => {
             (Task::DigestFiles(formats(name)?), first, count)
         }
@@ -755,6 +764,26 @@ fn file_campaign(format: Written, seeds: Seeds) -> Result<usize> {
     Ok(bad)
 }
 
+fn mechanism_campaign(family: Mechanism, seeds: Seeds) -> Result<usize> {
+    let name = family.name();
+    let verdicts = seeds.each(|seed| family.judge(seed));
+    let mut out = stdout().lock();
+    let faulty = || verdicts.iter().filter(|(_, v)| !v.faults.is_empty());
+    for (seed, v) in faulty().take(SHOWN) {
+        writeln!(out, "  {name} {seed}: {}", v.faults.join(", "))?;
+    }
+    let bad = faulty().count();
+    let is_refused = |v: &MechanismVerdict| v.refused.is_some();
+    writeln!(
+        out,
+        "{name}: {} cases, {bad} wrong, {} refused, {} things compared",
+        seeds.count,
+        verdicts.iter().filter(|(_, v)| is_refused(v)).count(),
+        verdicts.iter().map(|(_, v)| v.compared).sum::<usize>(),
+    )?;
+    Ok(bad)
+}
+
 fn save(formats: &[Written], seeds: Seeds, folder: &Path) -> Result<()> {
     create_dir_all(folder)?;
     for &format in formats {
@@ -929,6 +958,12 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
                 .map(|f| file_campaign(f, seeds))
                 .collect::<Result<_>>()?,
         ),
+        Task::Mechanisms(f) => total(
+            f.into_iter()
+                .map(|f| mechanism_campaign(f, seeds))
+                .collect::<Result<_>>()?,
+        ),
+        Task::DigestMechanisms(f) => digests(&f, Mechanism::name, seeds, Mechanism::digest)?,
         Task::DigestFiles(f) => digests(&f, Written::name, seeds, digest_file)?,
         Task::DigestPairs(f) => digests(&f, Family::name, seeds, digest_pair)?,
         Task::DigestChains(f) => digests(&f, Family::name, seeds, digest_chain)?,

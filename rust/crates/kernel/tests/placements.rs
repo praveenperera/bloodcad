@@ -60,3 +60,14 @@ fn maps_that_change_the_part_are_not_placements() {
         assert_eq!(Placement::new(map).err(), Some(wanted), "{map:?}");
     }
 }
+
+#[test]
+fn a_shift_out_of_reach_is_no_placement() {
+    assert_eq!(
+        Placement::shift(v3(1.0, 2.0, 3.0)).unwrap().point(ORIGIN),
+        v3(1.0, 2.0, 3.0)
+    );
+    for by in [v3(0.0, f64::NAN, 0.0), v3(0.0, 0.0, 2e6)] {
+        assert_eq!(Placement::shift(by), Err(PlacementError::OutOfReach));
+    }
+}

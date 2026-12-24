@@ -10,7 +10,9 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 pub use folder::PartsError;
-pub(crate) use folder::{Corner, Files, PartFile, PartList, Told, digest, listed_bytes, rigid};
+pub(crate) use folder::{
+    Corner, Files, PartFile, PartList, Told, digest, listed_bytes, listed_corners, rigid,
+};
 pub(crate) use listed::{Listed, alone, load};
 pub use listed::{Part, read_parts};
 pub use stl::StlError;
@@ -184,7 +186,7 @@ pub(crate) fn bytes(path: &Path, limits: &Limits) -> Result<Vec<u8>, ReadError> 
     // a pipe or a file that grows tells no length beforehand
     File::open(path)
         .map_err(io)?
-        .take(limits.bytes + 1)
+        .take(limits.bytes.saturating_add(1))
         .read_to_end(&mut out)
         .map_err(io)?;
     if out.len() as u64 > limits.bytes {

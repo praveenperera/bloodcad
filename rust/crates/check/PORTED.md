@@ -53,7 +53,8 @@ an end:
 - Coordinates that do not fit into 32 bits are refused, as no binary STL file can hold them
 - A mesh, a body or a plate whose file is outside of the folder is refused
 - `pid`, `p1` and `pindex` in a 3MF file have to be whole numbers. Whether they name a base material that is there is asked
-  only where materials are read, for `crates/compare`, as other lists of colors carry no shape
+  only where materials are read, for `crates/compare`, as other lists of colors carry no shape. A triangle with `p1` and no
+  `pid` means the list of its object
 - A byte order mark before XML or JSON is skipped
 - A closed surface that faces inward with no material around it, such as a small body that is inside out beside a sound one, is
   a fault of a file and of a list of facts too, with status 1. The reference looks at the volume of the whole file, which
@@ -90,6 +91,11 @@ an end:
 - How close parts come is at most a tenth less than the number that `free` tells. The reference tells the closest of the
   places it looks at. After 3,000,000 pairs of triangles only for that number it is such a place here too. Use `min` where
   the number matters
+- A triangle with two corners at one place is as far away as its line. The reference divides zero by zero for a place beside
+  it and leaves the triangle out, so a file of nothing else is `inf` mm away
+- Below the counts of a faulty file, `lying on each other` and `folded behind a needle` name only triangles that share a
+  place. The reference also names some that lie side by side in one plane. The counts are the same, and in a file that is not
+  closed `folded` can include such pairs in both
 - An open surface cannot say whether it crosses itself in a line along its edges. That is told in a line of its own, and the
   status is 1 as before
 - So many triangles on top of each other that they cannot all be compared are told as not checked, with status 1. The

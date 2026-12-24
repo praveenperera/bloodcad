@@ -4,7 +4,7 @@ use std::error::Error;
 use std::fmt;
 
 use crate::affine::Affine;
-use crate::plane::{Direction, Plane};
+use crate::plane::{Axis, Direction, Plane};
 use crate::vector::{ORIGIN, V3, v3};
 
 /// How far the axes of a map may be from square and from length one
@@ -66,6 +66,16 @@ impl Placement {
         Self(Affine::onto(plane))
     }
 
+    /// Moves without turning. Fails out of reach
+    pub fn shift(by: V3) -> Result<Self, PlacementError> {
+        Self::new(Affine::shift(by))
+    }
+
+    /// A map that is known to turn and move only
+    pub(crate) fn of_rigid(map: Affine) -> Self {
+        Self(map)
+    }
+
     /// The map, for [`Solid::moved`](crate::Solid::moved)
     pub fn map(self) -> Affine {
         self.0
@@ -78,8 +88,7 @@ impl Placement {
 
     /// Where a direction of the part points
     pub fn direction(self, d: Direction) -> Direction {
-        // rounding of many turns in a row must not change the length
-        Direction::of_unit(self.0.vector(d.vector()).unit())
+        d.turned(self.0)
     }
 
     /// Applies `self` first and then `next`
@@ -111,5 +120,23 @@ impl Placement {
         [
             x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z, origin.x, origin.y, origin.z,
         ]
+    }
+}
+
+impl Direction {
+    /// Where it points after a map that only turns and moves
+    pub(crate) fn turned(self, by: Affine) -> Self {
+        // rounding of many turns in a row must not change the length
+        Self::of_unit(by.vector(self.vector()).unit())
+    }
+}
+
+impl Axis {
+    /// The line after a map that only turns and moves
+    pub(crate) fn carried(self, by: Affine) -> Self {
+        Self {
+            through: by.point(self.through),
+            direction: self.direction.turned(by),
+        }
     }
 }
