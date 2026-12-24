@@ -289,3 +289,26 @@ impl Mesh {
         self.triangles.iter().map(|t| t.cross().len() / 2.0).sum()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn distance_to_the_inside_an_edge_and_a_corner_of_a_triangle() {
+        let p = Point::new;
+        let t = Triangle::new(
+            [p(0.0, 0.0, 0.0), p(4.0, 0.0, 0.0), p(0.0, 4.0, 0.0)],
+            [0, 1, 2],
+        );
+        let cases = [
+            (p(1.0, 1.0, 3.0), 9.0),
+            (p(2.0, -2.0, 0.0), 4.0),
+            (p(-3.0, -4.0, 0.0), 25.0),
+            (p(4.0, 4.0, 1.0), 9.0),
+        ];
+        for (at, want) in cases {
+            assert!((t.distance2(at) - want).abs() < 1e-12, "{at:?}");
+        }
+    }
+}

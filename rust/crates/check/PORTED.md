@@ -1,0 +1,72 @@
+# What was ported from the reference judge
+
+The judge in `check/` is written in Blood. This crate answers the same questions with the same words and the same exit
+status, so either one can stand in for the other. `bloodcad-check` takes the same command lines as `build/check`.
+
+## Where things went
+
+| Reference | Here | Notes |
+| --- | --- | --- |
+| `main.blood` | `src/main.rs` | `--help` ends with 0. Plain `FILE` takes text STL and 3MF too |
+| `mesh.blood`: triangles, corners, bounds, area | `src/mesh.rs`, `src/point.rs` | |
+| `mesh.blood`: report, deviation | `src/report.rs`, `src/deviation.rs` | A report gives an `Answer` for each question, and a question that was not looked at has an answer of its own |
+| `mesh.blood`: STL | `src/read/stl.rs` | |
+| `fold.blood`, `line.blood` | `src/contact.rs`, `src/patch.rs` | Folds, crossings along edges, walls without thickness |
+| `tree.blood` | `src/tree.rs` | Built with all cores |
+| `overlap.blood` | `src/overlap.rs` | |
+| `lay.blood` | `src/overlay.rs` | |
+| `parts.blood` | `src/parts.rs`, `src/read/folder.rs`, `src/place.rs` | The list is read once into parts with all their places |
+| `threemf.blood` | `src/read/threemf.rs`, `src/read/threemf/xml.rs` | |
+| `facts.blood`, `facts_measure.blood` | `src/facts.rs`, `src/facts/measure.rs`, `src/facts/shape.rs`, `src/facts/edges.rs`, `src/facts/found.rs` | |
+| `facts_lines.blood` | `src/facts/reader.rs`, `src/facts/clauses.rs`, `src/facts/asked.rs` | A line becomes a `Question` with everything it needs, or says why not |
+| `facts_words.blood` | `src/facts/words.rs`, `src/text.rs` | |
+| `facts_kinds.blood` | `src/facts/kinds.rs` | |
+| `facts_model.blood` | `src/facts/model.rs`, `src/read/listed.rs` | |
+| `facts_bore.blood`, `facts_ray.blood` | `src/facts/bore.rs`, `src/facts/bore/rim.rs`, `src/facts/skins.rs` | |
+| `facts_cut.blood` | `src/facts/cut.rs` | |
+| `facts_move.blood`, `facts_steps.blood` | `src/facts/meet.rs`, `src/facts/ride.rs`, `src/facts/steps.rs` | |
+| `mesh_tests.blood` | `tests/judge/meshes.rs`, `src/mesh.rs` | |
+| `lay_tests.blood` | `src/overlay.rs` | |
+| `parts_tests.blood` | `tests/judge/folders.rs`, `tests/judge/skins.rs`, `src/overlap.rs`, `src/tree.rs`, `src/contact.rs` | |
+| `facts_tests.blood` | `tests/judge/facts.rs`, `tests/judge/walls.rs`, `tests/judge/ways.rs`, `tests/judge/lines.rs` | |
+| `facts_steps_tests.blood` | `tests/judge/ways.rs`, `src/facts/steps.rs` | |
+
+Every test of the reference has one here with the same cases. New are `tests/judge/planted.rs`, which plants one fault at a
+time in a sound part, the garbled files and lines, and `src/read/threemf/project.rs` and `src/read/threemf/settings.rs`, which
+read what a slicer finds in a 3MF file for `crates/compare`.
+
+## Left out
+
+| Reference | Reason |
+| --- | --- |
+| `Mesh.placed` and other helpers that only tests or other packages call | Nothing here needs them |
+| The capabilities (`needs { Fs }`) and the effects that tests replace | Rust has no such thing. Tests use folders that are deleted again |
+
+## Where the answer differs
+
+On purpose. Each of these is a file or a line that the reference reads wrongly or not at all, or where it would not come to
+an end:
+
+- A 3MF file with an object that closes itself (`<object/>`), or with two objects of one number. The first is skipped, the
+  second is refused
+- Coordinates that do not fit into 32 bits are refused, as no binary STL file can hold them
+- A mesh, a body or a plate whose file is outside of the folder is refused
+- `pid`, `p1` and `pindex` in a 3MF file have to be whole numbers, and name a material that is there
+- A byte order mark before XML or JSON is skipped
+- An open surface cannot say whether it crosses itself in a line along its edges. That is told in a line of its own, and the
+  status is 1 as before
+- So many triangles on top of each other that they cannot all be compared are told as not checked, with status 1. The
+  reference goes on for as long as it takes
+- A wrong limit on the command line always ends with status 2
+- In `parts`, a folder with a file that cannot be read shows only that, and not the notes on the parts before it
+- `gap all ... when ...` refuses parts with open edges as every other movement does
+- Two outlines that leave less than 0.000001 mm of each other have nothing left
+
+Limits, as files and lists come from outside: 1,500,000,000 bytes, 30,000,000 triangles, 1,000,000 objects, 40 objects in each
+other, 256 levels and 256 attributes in XML. In lists of facts: 16 MiB, 10,000 repeats of a line, 1,000,000 places of one line
+and 3,000,000 of all, 100 brackets in each other, 10,000 mm for an outline and 360,000 degrees for a turn. Each has a message of
+its own.
+
+In the last digit. The sine and cosine of the reference differ from those of the system in the last bit for some angles, and
+two sums of the same degrees can differ in the last digit. Where two places are equally good, the other one can be named. It
+happened in 8 of 603 lists that were made up at random, and the verdict was the same in all of them.

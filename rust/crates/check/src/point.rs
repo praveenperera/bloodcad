@@ -2,10 +2,10 @@
 
 use std::ops::{Add, Mul, Neg, Sub};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// A place, or a way from one place to another, in mm
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Point {
     /// Along the first axis
     pub x: f64,
@@ -148,7 +148,7 @@ impl Neg for Point {
 }
 
 /// A box between its lowest and its highest corner
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Bounds {
     /// The lowest corner
     pub low: Point,
