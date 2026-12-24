@@ -74,7 +74,7 @@ const FAULTS: [Fault; 14] = [
         finder: PIECES,
         right: "const BLOCKED: f64 = -1.0;",
         wrong: "const BLOCKED: f64 = 1.9;",
-        says: "all.deep",
+        says: "a piece is turned",
     },
     Fault {
         name: "a swapped edge gets the neighbors of the other side",

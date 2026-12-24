@@ -85,4 +85,10 @@ Each has a test that replays it. Those marked open are ignored tests, and fail w
 | A result crosses itself along edges, and nothing but `verify` tells. Open | Less than a millionth of a millimeter deep in the one known case | `a_result_does_not_cross_itself_along_edges` |
 | Sheets under about two specks may count as nothing, and it can depend on the order | Up to 0.00004 mm thick | `sheets_under_two_specks_can_count_as_nothing_in_one_order` |
 
-Steps that each reach less than a speck farther than the last are ignored one by one, so 100 of them can be off by up to 100 specks together.
+Steps that each reach less than a speck farther than the last are ignored one by one, and the error adds up. After 100 such steps up to
+0.0008 mm were measured.
+
+A speck is 0.00002 mm whatever the size of the part. A file in meters that was taken for millimeters, cut, and only then made 1,000 times larger
+has specks of 0.02 mm: round sides with points closer than that got flattened by up to 0.27 mm in `tests/units.rs`. Read with its unit, the same
+part is cut without that. Drift of ordinary sources (text, SVG, repaired scans, hulls) was at most 0.000022 mm, and
+0.00013 mm in a drawing with an arc of a thousandth of its unit.

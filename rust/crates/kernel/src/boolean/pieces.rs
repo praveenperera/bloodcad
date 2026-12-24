@@ -259,7 +259,7 @@ fn pieces_of_a_cut_triangle_lie_the_right_way_round() {
     let count = std::env::var("PIECES").map_or(60, |n| n.parse().unwrap());
     let all = sum_of(0..count);
     // a piece is turned only where rounding moved a point over a side, by less than a hair
-    assert!(all.deep < 1e-8, "{all:?}");
+    assert!(all.deep < 1e-8, "a piece is turned: {all:?}");
     assert_eq!(all.refused, 0, "{all:?}");
     assert!(all.pieces > 1000 && all.faces > 500, "{all:?}");
 }
