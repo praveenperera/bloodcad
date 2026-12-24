@@ -6,6 +6,7 @@ use bloodcad_kernel::{
 };
 
 use super::mixed::random_walls;
+use super::smooth::{VaseSizes, handle, pipe};
 use super::{Opening, WallCase, WallCaseError, WallWork};
 use crate::dice::Dice;
 
@@ -16,6 +17,10 @@ pub enum Shells {
     Vases,
     /// Boxes and rods under a wide dome, open below or closed all around
     Domes,
+    /// Straight pipes from a round end to an oval one, open at both
+    Pipes,
+    /// Grips through ovals, with round ends or with one flat end
+    Handles,
     /// Blocks and turned goblets that are open on a step in an inner corner
     Steps,
     /// Two shapes turned any way and joined, for three walls with coarse cells
@@ -23,7 +28,7 @@ pub enum Shells {
 }
 
 /// One digit after the point is enough to tell cases apart
-fn short(x: f64) -> String {
+pub(super) fn short(x: f64) -> String {
     format!("{x:.1}")
 }
 
@@ -45,85 +50,68 @@ fn raised(outline: Loop, height: f64) -> Result<Solid, WallCaseError> {
 
 impl Shells {
     /// All of them
-    pub const ALL: [Self; 4] = [Self::Vases, Self::Domes, Self::Steps, Self::Random];
+    pub const ALL: [Self; 6] = [
+        Self::Vases,
+        Self::Domes,
+        Self::Pipes,
+        Self::Handles,
+        Self::Steps,
+        Self::Random,
+    ];
 
     /// The word for it on the command line
     pub fn name(self) -> &'static str {
         match self {
             Self::Vases => "vases",
             Self::Domes => "domes",
+            Self::Pipes => "pipes",
+            Self::Handles => "handles",
             Self::Steps => "steps",
             Self::Random => "random",
         }
     }
 
-    /// The cases of a seed. There are none for a shape that no operation here makes yet
+    /// The cases of a seed
     pub fn cases(self, seed: u64) -> Result<Vec<WallCase>, WallCaseError> {
         let mut d = Dice::new(seed);
-        let size = |d: &mut Dice| d.between(0.8, 3.0);
-        match self {
-            Self::Vases => {
-                let wall = size(&mut d);
-                Ok(vase(&mut d, wall)?.into_iter().collect())
-            }
-            Self::Domes => {
-                let wall = size(&mut d);
-                Ok(vec![dome(&mut d, wall)?])
-            }
-            Self::Steps => {
-                let wall = size(&mut d);
-                Ok(vec![step(&mut d, wall)?])
-            }
-            Self::Random => Ok(random_walls(&mut d)?),
-        }
+        let make = match self {
+            Self::Vases => vase,
+            Self::Domes => dome,
+            Self::Pipes => pipe,
+            Self::Handles => handle,
+            Self::Steps => step,
+            Self::Random => return Ok(random_walls(&mut d)?),
+        };
+        let wall = d.between(0.8, 3.0);
+        Ok(vec![make(&mut d, wall)?])
     }
 }
 
-/// Turned from smooth curves or from straight lines
-fn vase(d: &mut Dice, wall: f64) -> Result<Option<WallCase>, WallCaseError> {
+/// Turned from smooth curves or from straight lines, twisted, a free surface, or lofted through
+/// outlines
+fn vase(d: &mut Dice, wall: f64) -> Result<WallCase, WallCaseError> {
     let (r, height) = (d.between(18.0, 50.0), d.between(50.0, 150.0));
-    let foot = r * d.between(0.5, 0.95);
-    let neck = r * d.between(0.35, 0.9);
-    let rim = r * d.between(0.5, 1.1);
+    let sizes = VaseSizes {
+        r,
+        height,
+        foot: r * d.between(0.5, 0.95),
+        neck: r * d.between(0.35, 0.9),
+        rim: r * d.between(0.5, 1.1),
+    };
     let work = if d.one_in(3) {
         WallWork::Around
     } else {
         WallWork::Inside
     };
-    let mut side = Path::start(v2(0.0, 0.0))?;
-    side.line_to(v2(foot, 0.0))?;
-    let name = match d.pick(5) {
-        0 => {
-            let belly = height * d.between(0.25, 0.5);
-            let narrow = height * d.between(0.7, 0.88);
-            side.cubic_to(
-                v2(foot + 0.4 * (r - foot), 0.35 * belly),
-                v2(r, 0.6 * belly),
-                v2(r, belly),
-            )?;
-            side.cubic_to(
-                v2(r, belly + 0.45 * (narrow - belly)),
-                v2(neck, narrow - 0.4 * (narrow - belly)),
-                v2(neck, narrow),
-            )?;
-            side.cubic_to(
-                v2(neck, narrow + 0.4 * (height - narrow)),
-                v2(rim - 0.3 * (rim - neck), height - 0.3 * (height - narrow)),
-                v2(rim, height),
-            )?;
-            "smooth"
-        }
-        1 => {
-            side.line_to(v2(r, height * d.between(0.2, 0.45)))?;
-            side.line_to(v2(neck, height * d.between(0.6, 0.85)))?;
-            side.line_to(v2(rim, height))?;
-            "cones"
-        }
-        _ => return Ok(None),
+    let (part, name) = match d.pick(5) {
+        0 => (smooth_vase(d, &sizes)?, "smooth".into()),
+        1 => (cone_vase(d, &sizes)?, "cones".into()),
+        2 => sizes.twisted(d)?,
+        3 => (sizes.free(d)?, "free".into()),
+        _ => (sizes.lofted(d)?, "lofted".into()),
     };
-    side.line_to(v2(0.0, height))?;
-    Ok(Some(WallCase {
-        part: turned(side.close()?)?,
+    Ok(WallCase {
+        part,
         open: vec![Opening {
             at: v3(0.0, 0.0, height),
             out: v3(0.0, 0.0, 1.0),
@@ -132,7 +120,51 @@ fn vase(d: &mut Dice, wall: f64) -> Result<Option<WallCase>, WallCaseError> {
         wall,
         cell: None,
         label: format!("{name} r={} h={}", short(r), short(height)),
-    }))
+    })
+}
+
+fn smooth_vase(d: &mut Dice, sizes: &VaseSizes) -> Result<Solid, WallCaseError> {
+    let &VaseSizes {
+        r,
+        height,
+        foot,
+        neck,
+        rim,
+    } = sizes;
+    let belly = height * d.between(0.25, 0.5);
+    let narrow = height * d.between(0.7, 0.88);
+    let mut side = Path::start(v2(0.0, 0.0))?;
+    side.line_to(v2(foot, 0.0))?;
+    side.cubic_to(
+        v2(foot + 0.4 * (r - foot), 0.35 * belly),
+        v2(r, 0.6 * belly),
+        v2(r, belly),
+    )?;
+    side.cubic_to(
+        v2(r, belly + 0.45 * (narrow - belly)),
+        v2(neck, narrow - 0.4 * (narrow - belly)),
+        v2(neck, narrow),
+    )?;
+    side.cubic_to(
+        v2(neck, narrow + 0.4 * (height - narrow)),
+        v2(rim - 0.3 * (rim - neck), height - 0.3 * (height - narrow)),
+        v2(rim, height),
+    )?;
+    side.line_to(v2(0.0, height))?;
+    turned(side.close()?)
+}
+
+fn cone_vase(d: &mut Dice, sizes: &VaseSizes) -> Result<Solid, WallCaseError> {
+    let height = sizes.height;
+    let outline = [
+        v2(0.0, 0.0),
+        v2(sizes.foot, 0.0),
+        v2(sizes.r, height * d.between(0.2, 0.45)),
+        v2(sizes.neck, height * d.between(0.6, 0.85)),
+        v2(sizes.rim, height),
+        v2(0.0, height),
+    ];
+    turned(Loop::polygon(&outline)?)
 }
 
 fn dome(d: &mut Dice, wall: f64) -> Result<WallCase, WallCaseError> {
