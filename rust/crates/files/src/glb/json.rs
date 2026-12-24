@@ -110,11 +110,11 @@ impl<'de> Deserialize<'de> for Anything {
     }
 }
 
-/// A value that may be missing, but not `null`, which the format has no use for
-pub(super) fn given<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+/// A member that may be missing or `null`, which some programs write for nothing
+pub(super) fn or_missing<'de, D, T>(d: D) -> Result<T, D::Error>
 where
     D: Deserializer<'de>,
-    T: Deserialize<'de>,
+    T: Deserialize<'de> + Default,
 {
-    T::deserialize(d).map(Some)
+    Option::deserialize(d).map(Option::unwrap_or_default)
 }

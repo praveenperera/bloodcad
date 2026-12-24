@@ -3,29 +3,23 @@
 use bloodcad_kernel::{Affine, ORIGIN, v3};
 use serde::Deserialize;
 
-use super::super::json::{Anything, Object, Whole, given};
+use super::super::json::{Anything, Object, Whole, or_missing};
 use super::{Extensions, Form, Mesh, Node, existing, is_mixed, name_of};
 
 #[derive(Deserialize)]
 pub(super) struct NodeEntry {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_missing")]
     name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_missing")]
     children: Vec<Whole>,
-    #[serde(default, deserialize_with = "given")]
     mesh: Option<Whole>,
-    #[serde(default, deserialize_with = "given")]
     weights: Option<Vec<f64>>,
     skin: Option<Anything>,
-    #[serde(default, deserialize_with = "given")]
     matrix: Option<[f64; 16]>,
-    #[serde(default, deserialize_with = "given")]
     scale: Option<[f64; 3]>,
-    #[serde(default, deserialize_with = "given")]
     rotation: Option<[f64; 4]>,
-    #[serde(default, deserialize_with = "given")]
     translation: Option<[f64; 3]>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_missing")]
     extensions: Object<Extensions>,
 }
 
@@ -51,7 +45,11 @@ impl NodeEntry {
             mesh,
             children: existing(&self.children, nodes)?,
             place: self.place()?,
-            is_hidden: self.extensions.0.visibility.is_some_and(|v| !v.0.visible),
+            is_hidden: self
+                .extensions
+                .0
+                .visibility
+                .is_some_and(|v| v.0.visible == Some(false)),
             form,
         })
     }

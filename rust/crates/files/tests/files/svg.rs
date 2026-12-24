@@ -296,6 +296,18 @@ fn damaged_files_are_refused_with_the_line() {
         ("<circle r=\"3\" r=\"4\"/>", BadSyntax),
         ("<circle r=3/>", BadSyntax),
         ("<circle r=\"&three;\"/>", BadSyntax),
+        ("<circle r=\"3\" id=\"&three;\"/>", BadSyntax),
+        ("<circle r=\"3\" id=\"<g>\"/>", BadSyntax),
+        ("<circle r=\"3\"id=\"4\"/>", BadSyntax),
+        ("< r=\"3\"/>", BadSyntax),
+        ("<circle\"3\"/>", BadSyntax),
+        ("<circle r=\"3\" <!--id=\"3\"/>", BadSyntax),
+        ("<g>&three;</g>", BadSyntax),
+        ("<?<g/> ?>", BadSyntax),
+        ("<g>&#0;</g>", BadSyntax),
+        ("<g>a ]]> b</g>", BadSyntax),
+        ("<g>\u{1}</g>", BadSyntax),
+        ("<!-- a -- b -->", BadSyntax),
     ] {
         assert_eq!(refused(body), on_line(kind, 3), "{body}");
     }
@@ -443,4 +455,17 @@ fn names_may_have_marks_and_other_encodings() {
     let latin = b"\xef\xbb\xbf<svg><circle id=\"f\xfc\xdfe\" r=\"1\"/></svg>";
     let s = read_svg(latin, SvgScale::FromFile).unwrap();
     assert_eq!(s.shapes[0].id, "f\u{fffd}\u{fffd}e");
+}
+
+#[test]
+fn names_that_the_file_declares_may_stand_where_nothing_reads_them() {
+    let drawing = |place: &str| {
+        raw(&format!(
+            "<!DOCTYPE svg [\n<!ENTITY ns_svg \"http://www.w3.org/2000/svg\">\n]>\n\
+             <svg xmlns=\"&ns_svg;\"><circle r=\"2\"{place}/></svg>"
+        ))
+    };
+    assert_eq!(drawing(" class=\"&ns_svg;\"").unwrap().shapes.len(), 1);
+    let bad = on_line(ImportErrorKind::BadSyntax, 4);
+    assert_eq!(drawing(" id=\"&ns_svg;\"").unwrap_err(), bad);
 }

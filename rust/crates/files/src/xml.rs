@@ -3,6 +3,8 @@
 use std::borrow::Cow;
 
 use quick_xml::errors::{Error, IllFormedError, SyntaxError};
+use quick_xml::escape::resolve_xml_entity;
+use quick_xml::events::attributes::Attribute;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 
@@ -30,6 +32,9 @@ pub(crate) struct Walk<'a> {
     has_said: bool,
     /// Style sheets in files of their own, which the top of the file names
     linked: usize,
+    /// The top of the file gives names to texts of its own, as Illustrator writes them. They are not
+    /// put in, so an attribute that uses one is refused once something asks for it
+    declares: bool,
 }
 
 /// How far a walk is
@@ -65,9 +70,11 @@ pub(crate) struct Element<'a> {
 
 impl<'a> Walk<'a> {
     pub(crate) fn new(text: &'a str) -> Self {
+        let mut reader = Reader::from_str(text);
+        reader.config_mut().check_comments = true;
         Self {
             text,
-            reader: Reader::from_str(text),
+            reader,
             names: String::new(),
             starts: Vec::new(),
             stage: Stage::Before,
@@ -75,6 +82,7 @@ impl<'a> Walk<'a> {
             counted: 0,
             has_said: false,
             linked: 0,
+            declares: false,
         }
     }
 
@@ -137,12 +145,17 @@ impl<'a> Walk<'a> {
         if self.starts.len() == MOST_DEPTH {
             return Err(self.fault(ImportErrorKind::TooDeep { most: MOST_DEPTH }));
         }
+        if !is_name(tag.name().into_inner()) || !are_apart(tag.attributes_raw()) {
+            return Err(self.fault(ImportErrorKind::BadSyntax));
+        }
         for (i, attribute) in tag.attributes().enumerate() {
             if i == MOST_ATTRIBUTES {
                 let most = MOST_ATTRIBUTES;
                 return Err(self.fault(ImportErrorKind::TooMany { most }));
             }
-            attribute.map_err(|_| self.fault(ImportErrorKind::BadSyntax))?;
+            if !attribute.is_ok_and(|a| is_well_formed(&a, self.declares)) {
+                return Err(self.fault(ImportErrorKind::BadSyntax));
+            }
         }
         self.starts.push(self.names.len());
         self.names.push_str(tag.local_name().as_ref());
@@ -175,16 +188,44 @@ impl<'a> Walk<'a> {
                 Ok(_) => start,
                 Err(_) => self.reader.error_position() as usize,
             });
-            match event.map_err(|e| self.fault(kind_of(&e)))? {
+            let event = event.map_err(|e| {
+                // a tag without its end swallows all that follows, so another one shows that the
+                // file goes on
+                let at = self.reader.error_position() as usize;
+                let goes_on = self.text.get(at + 1..).is_some_and(|s| s.contains('<'));
+                self.fault(kind_of(&e, goes_on))
+            })?;
+            let passed = &self.text.as_bytes()[start..self.reader.buffer_position() as usize];
+            if passed.iter().any(is_forbidden) {
+                return Err(self.fault(ImportErrorKind::BadSyntax));
+            }
+            match event {
                 Event::Start(tag) => return self.open(tag, Stage::Inside),
                 Event::Empty(tag) => return self.open(tag, Stage::Empty),
                 Event::End(_) => return Ok(self.close()),
+                // the end of a part that never started
+                Event::Text(text) if text.contains("]]>") => {
+                    return Err(self.fault(ImportErrorKind::BadSyntax));
+                }
                 Event::Text(text) => self.say(&text)?,
                 Event::CData(text) => self.say(&text)?,
                 // a letter by its number or name, such as &amp;
-                Event::GeneralRef(_) => self.say("&")?,
+                Event::GeneralRef(letter) => {
+                    let is_known = letter.is_char_ref()
+                        && matches!(letter.resolve_char_ref(), Ok(Some(_)))
+                        || resolve_xml_entity(&letter).is_some()
+                        || self.declares && is_name(&letter);
+                    if !is_known {
+                        return Err(self.fault(ImportErrorKind::BadSyntax));
+                    }
+                    self.say("&")?;
+                }
+                Event::PI(p) if !is_name(p.target()) => {
+                    return Err(self.fault(ImportErrorKind::BadSyntax));
+                }
                 Event::PI(p) => self.linked += usize::from(p.target() == "xml-stylesheet"),
-                Event::Decl(_) | Event::DocType(_) | Event::Comment(_) => {}
+                Event::DocType(top) => self.declares |= top.contains("<!ENTITY"),
+                Event::Decl(_) | Event::Comment(_) => {}
                 Event::Eof if self.starts.is_empty() => return Ok(Step::End),
                 Event::Eof => return Err(self.fault(ImportErrorKind::Truncated)),
             }
@@ -192,15 +233,56 @@ impl<'a> Walk<'a> {
     }
 }
 
-fn kind_of(e: &Error) -> ImportErrorKind {
-    let is_cut_off = match e {
-        Error::Syntax(e) => !matches!(e, SyntaxError::InvalidBangMarkup),
-        Error::IllFormed(e) => {
-            matches!(
-                e,
-                IllFormedError::MissingEndTag(_) | IllFormedError::UnclosedReference
-            )
+/// Whether an element or attribute may have this name. Letters outside of ASCII all pass
+fn is_name(name: &str) -> bool {
+    let is_first = |c: char| c.is_ascii_alphabetic() || matches!(c, '_' | ':') || !c.is_ascii();
+    name.starts_with(is_first)
+        && name
+            .chars()
+            .all(|c| is_first(c) || c.is_ascii_digit() || matches!(c, '-' | '.'))
+}
+
+/// Whether blanks part the attributes. Every one of them has to have its quotes
+fn are_apart(mut attributes: &str) -> bool {
+    while let Some(open) = attributes.find(['"', '\'']) {
+        let (quote, rest) = attributes[open..].split_at(1);
+        let Some(close) = rest.find(quote) else {
+            return false;
+        };
+        attributes = &rest[close + 1..];
+        if !attributes.is_empty() && !attributes.starts_with([' ', '\t', '\r', '\n']) {
+            return false;
         }
+    }
+    true
+}
+
+/// Control characters, which XML allows nowhere
+fn is_forbidden(b: &u8) -> bool {
+    *b < b' ' && !matches!(b, b'\t' | b'\r' | b'\n')
+}
+
+/// What the parser lets pass although XML forbids it. A lost quote would otherwise swallow the next
+/// element without a word
+fn is_well_formed(a: &Attribute, declares: bool) -> bool {
+    is_name(a.key.as_ref())
+        && !a.value.contains('<')
+        && (declares
+            || !a.value.contains('&')
+            || a.normalized_value(XmlVersion::Implicit1_0).is_ok())
+}
+
+fn kind_of(e: &Error, goes_on: bool) -> ImportErrorKind {
+    use SyntaxError::{
+        InvalidBangMarkup, UnclosedDoubleQuotedAttributeValue, UnclosedSingleQuotedAttributeValue,
+        UnclosedTag,
+    };
+    let is_cut_off = match e {
+        Error::Syntax(InvalidBangMarkup) => false,
+        Error::Syntax(
+            UnclosedTag | UnclosedSingleQuotedAttributeValue | UnclosedDoubleQuotedAttributeValue,
+        ) => !goes_on,
+        Error::Syntax(_) | Error::IllFormed(IllFormedError::MissingEndTag(_)) => true,
         _ => false,
     };
     if is_cut_off {

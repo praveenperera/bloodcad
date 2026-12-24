@@ -297,7 +297,6 @@ fn damaged_files_are_refused_with_the_entry_that_is_wrong() {
             0,
         ),
         (r#""byteOffset":96"#, r#""byteOffset":-1"#, View, 1),
-        (r#""byteOffset":96"#, r#""byteOffset":null"#, View, 1),
         (
             r#"{"buffer":0,"byteLength":96"#,
             r#"{"buffer":1,"byteLength":96"#,
@@ -399,6 +398,12 @@ impl InList for Kind {
 fn whole_numbers_count_in_any_way_and_packed_triangles_may_have_plain_ones_beside_them() {
     let draco = r#""indices":1,"extensions":{"KHR_draco_mesh_compression":{"bufferView":0,"attributes":{"POSITION":0}}}"#;
     for (from, to) in [
+        // some programs write null for what is not there
+        (r#""byteOffset":96"#, r#""byteOffset":96,"byteStride":null"#),
+        (
+            r#""mesh":0"#,
+            r#""mesh":0,"children":null,"name":null,"skin":null"#,
+        ),
         (r#""count":8"#, r#""count":8.0"#),
         (r#""count":36"#, r#""count":3.6e1"#),
         (r#""mesh":0"#, r#""mesh":0.0"#),

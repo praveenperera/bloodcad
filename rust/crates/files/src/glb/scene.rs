@@ -9,7 +9,7 @@ use serde_json::value::RawValue;
 use crate::error::{FilePlace, GlbList, ImportError, ImportErrorKind};
 
 use super::chunks::Chunks;
-use super::json::{Anything, Entries, Object, Whole, given};
+use super::json::{Anything, Entries, Object, Whole, or_missing};
 use super::rows::{IndexRows, NumberKind, PlaceRows, Rows};
 
 /// Most bytes of a name that are kept
@@ -160,23 +160,22 @@ impl Scene {
 #[serde(rename_all = "camelCase")]
 struct Top<'a> {
     asset: Object<Asset>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_missing")]
     extensions_required: Vec<String>,
-    #[serde(borrow, default)]
+    #[serde(borrow, default, deserialize_with = "or_missing")]
     buffers: Entries<'a>,
-    #[serde(borrow, default)]
+    #[serde(borrow, default, deserialize_with = "or_missing")]
     buffer_views: Entries<'a>,
-    #[serde(borrow, default)]
+    #[serde(borrow, default, deserialize_with = "or_missing")]
     accessors: Entries<'a>,
-    #[serde(borrow, default)]
+    #[serde(borrow, default, deserialize_with = "or_missing")]
     materials: Entries<'a>,
-    #[serde(borrow, default)]
+    #[serde(borrow, default, deserialize_with = "or_missing")]
     meshes: Entries<'a>,
-    #[serde(borrow, default)]
+    #[serde(borrow, default, deserialize_with = "or_missing")]
     nodes: Entries<'a>,
-    #[serde(borrow, default)]
+    #[serde(borrow, default, deserialize_with = "or_missing")]
     scenes: Entries<'a>,
-    #[serde(default, deserialize_with = "given")]
     scene: Option<Whole>,
 }
 
@@ -184,12 +183,7 @@ struct Top<'a> {
 #[serde(rename_all = "camelCase")]
 struct Asset {
     version: String,
-    #[serde(default = "first_version")]
-    min_version: String,
-}
-
-fn first_version() -> String {
-    "2.0".into()
+    min_version: Option<String>,
 }
 
 /// Parses the text once into entries whose numbers all lead somewhere
@@ -200,7 +194,8 @@ pub(super) fn read(file: &Chunks<'_>) -> Result<Scene, ImportError> {
     let asset = &top.asset.0;
     // the number at the start of the file is only the version of its chunks. A later 2.x only adds
     // what an older reader may leave out, unless the file says otherwise
-    if !asset.version.starts_with("2.") || asset.min_version != first_version() {
+    if !asset.version.starts_with("2.") || asset.min_version.as_deref().is_some_and(|v| v != "2.0")
+    {
         return Err(ImportErrorKind::Unsupported.into());
     }
     check_required(&top.extensions_required)?;
@@ -286,7 +281,7 @@ fn check_required(names: &[String]) -> Result<(), ImportError> {
 fn roots(top: &Top<'_>, nodes: &[Node]) -> Result<Vec<usize>, ImportError> {
     #[derive(Deserialize)]
     struct SceneEntry {
-        #[serde(default)]
+        #[serde(default, deserialize_with = "or_missing")]
         nodes: Vec<Whole>,
     }
 
@@ -336,12 +331,7 @@ struct Extensions {
 
 #[derive(Clone, Copy, Deserialize)]
 struct Visibility {
-    #[serde(default = "is_shown")]
-    visible: bool,
-}
-
-fn is_shown() -> bool {
-    true
+    visible: Option<bool>,
 }
 
 impl Extensions {
@@ -356,7 +346,7 @@ impl Extensions {
 struct Buffer {
     byte_length: Whole,
     uri: Option<Anything>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_missing")]
     extensions: Object<Extensions>,
 }
 
@@ -364,13 +354,10 @@ struct Buffer {
 #[serde(rename_all = "camelCase")]
 struct BufferView {
     buffer: Whole,
-    #[serde(default, deserialize_with = "given")]
     byte_offset: Option<Whole>,
-    #[serde(default, deserialize_with = "given")]
     byte_length: Option<Whole>,
-    #[serde(default, deserialize_with = "given")]
     byte_stride: Option<Whole>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_missing")]
     extensions: Object<Extensions>,
 }
 
@@ -403,15 +390,13 @@ impl BufferView {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Accessor {
-    #[serde(default, deserialize_with = "given")]
     buffer_view: Option<Whole>,
-    #[serde(default, deserialize_with = "given")]
     byte_offset: Option<Whole>,
     component_type: Option<Whole>,
     count: Option<Whole>,
     #[serde(rename = "type")]
     width: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_missing")]
     normalized: bool,
     sparse: Option<Anything>,
 }
@@ -464,9 +449,8 @@ impl Accessor {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Material {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_missing")]
     extensions: Object<Extensions>,
-    #[serde(default, deserialize_with = "given")]
     pbr_metallic_roughness: Option<Object<Roughness>>,
 }
 
@@ -474,7 +458,6 @@ struct Material {
 #[serde(rename_all = "camelCase")]
 struct Roughness {
     base_color_texture: Option<Anything>,
-    #[serde(default, deserialize_with = "given")]
     base_color_factor: Option<[f64; 4]>,
 }
 
@@ -512,24 +495,21 @@ fn on_screen(light: f64) -> u8 {
 
 #[derive(Deserialize)]
 struct MeshEntry {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_missing")]
     name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_missing")]
     weights: Vec<f64>,
     primitives: Vec<Object<Primitive>>,
 }
 
 #[derive(Deserialize)]
 struct Primitive {
-    #[serde(default, deserialize_with = "given")]
     mode: Option<Whole>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_missing")]
     attributes: Option<Object<Attributes>>,
-    #[serde(default, deserialize_with = "given")]
     indices: Option<Whole>,
-    #[serde(default, deserialize_with = "given")]
     material: Option<Whole>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_missing")]
     extensions: Object<Extensions>,
 }
 
