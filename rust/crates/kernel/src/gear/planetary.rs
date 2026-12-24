@@ -1,0 +1,301 @@
+//! Planetary trains: a sun, planets around it and a ring
+
+mod in_place;
+mod layout;
+
+use super::ring_fit::RingFit;
+use super::{
+    ExternalGearOptions, Gear, GearError, GearGeometry, GearKind, GearSpec, InternalGearOptions,
+    external_gear, internal_gear, mesh_gears, positive,
+};
+use crate::assembly::{Assembly, AssemblyError};
+use crate::placement::Placement;
+use crate::tolerance::Tolerance;
+use crate::trig::pow;
+
+pub use in_place::{PlanetarySet, PlanetarySetSpec, print_in_place_planetary};
+pub use layout::{
+    PlanetPlacement, PlanetaryLayout, PlanetarySpec, planetary_layout, validate_planetary,
+};
+
+/// What gives way if teeth of full height would press the tips of a ring on the feet of the gear
+/// inside
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GivesWay {
+    /// The teeth of the ring get shorter by the [`GearMesh::tip_cut`](crate::GearMesh::tip_cut)
+    #[default]
+    RingTips,
+    /// All teeth keep their height, and the feet of the gear inside are hollowed by the
+    /// [`GearMesh::foot_relief`](crate::GearMesh::foot_relief)
+    InnerFeet,
+}
+
+/// A planetary train with its thickness, holes and load
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlanetaryGearOptions {
+    /// The teeth
+    pub train: PlanetarySpec,
+    /// Of all gears
+    pub thickness: f64,
+    /// The extra depth of all roots in modules. Without a shift they lie one module and this much
+    /// from the pitch circle
+    pub clearance: f64,
+    /// Where the tips of the ring would press on the feet of the planets, one of them changes. Choose
+    /// [`GivesWay::InnerFeet`] to keep the heights of all teeth as they are given
+    pub gives_way: GivesWay,
+    /// The gap on either side of a tooth along the pitch circle in millimeters, taken half from each
+    /// gear
+    pub backlash: f64,
+    /// The profile shift of the ring in modules
+    pub ring_shift: f64,
+    /// The material of the ring outside the pitch circle, or two modules
+    pub ring_wall: Option<f64>,
+    /// The diameter of the hole in the sun
+    pub sun_bore: Option<f64>,
+    /// The diameter of the hole in each planet
+    pub planet_bore: Option<f64>,
+    /// The torque on the sun in newton meters, for the stress in the teeth
+    pub torque: Option<f64>,
+    /// How closely the facets follow the flanks
+    pub tolerance: Tolerance,
+}
+
+impl PlanetaryGearOptions {
+    /// A root clearance of 0.25 modules, no play, no holes and no load
+    pub fn new(train: PlanetarySpec, thickness: f64) -> Self {
+        Self {
+            train,
+            thickness,
+            clearance: 0.25,
+            gives_way: GivesWay::RingTips,
+            backlash: 0.0,
+            ring_shift: 0.0,
+            ring_wall: None,
+            sun_bore: None,
+            planet_bore: None,
+            torque: None,
+            tolerance: Tolerance::STANDARD,
+        }
+    }
+}
+
+/// The bending of a loaded tooth
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ToothStress {
+    /// The stress in megapascals at the root by Lewis, with the concentration. It takes the teeth as
+    /// straight
+    pub bending: f64,
+    /// How much the fillet at the root raises the stress
+    pub concentration: f64,
+}
+
+/// One value for each gear of a planetary train
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[expect(missing_docs, reason = "the gears are named")]
+pub struct TrainStress {
+    pub sun: ToothStress,
+    pub planet: ToothStress,
+    pub ring: ToothStress,
+}
+
+/// Something that a planetary train works with but may not work well with
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GearWarning {
+    /// Less than 1.2 teeth of sun and planet touch on average
+    LowSunContact {
+        /// How many do
+        ratio: f64,
+    },
+    /// Less than 1.2 teeth of planet and ring touch on average
+    LowRingContact {
+        /// How many do
+        ratio: f64,
+    },
+    /// The sun is undercut and needs this much more shift
+    UndercutSun {
+        /// In modules
+        shortfall: f64,
+    },
+    /// The planets are undercut and need this much more shift
+    UndercutPlanet {
+        /// In modules
+        shortfall: f64,
+    },
+    /// The stress takes no account of the shifts, about 5% for each 0.1
+    StressIgnoresShift,
+    /// The ring shift should be the sun shift and twice the planet shift, and is off by this much
+    UnevenShift {
+        /// In modules
+        by: f64,
+    },
+}
+
+/// The gears of a planetary train and how they run together
+#[derive(Clone, Debug)]
+pub struct PlanetaryGear {
+    /// The gear in the middle
+    pub sun: Gear,
+    /// One planet around the origin, for every place in [`PlanetaryLayout::planet_placements`]
+    pub planet: Gear,
+    /// The ring around them
+    pub ring: Gear,
+    /// The turn that brings the teeth of the ring between those of the planets
+    pub ring_placement: Placement,
+    /// Where the planets sit
+    pub layout: PlanetaryLayout,
+    /// The average number of teeth of sun and planet that touch
+    pub sun_contact: f64,
+    /// The average number of teeth of planet and ring that touch
+    pub ring_contact: f64,
+    /// Only for a train with a torque
+    pub stress: Option<TrainStress>,
+    /// What may not work well
+    pub warnings: Vec<GearWarning>,
+}
+
+/// Fewer teeth than this on average pass the load on with a jerk
+const LEAST_CONTACT: f64 = 1.2;
+
+/// Makes a sun, its planets and their ring, and checks how they run
+pub fn planetary_gear(options: PlanetaryGearOptions) -> Result<PlanetaryGear, GearError> {
+    let train = options.train;
+    let layout = planetary_layout(train)?;
+    if !(options.backlash >= 0.0 && options.backlash.is_finite()) {
+        return Err(GearError::BadBacklash);
+    }
+    if let Some(torque) = options.torque {
+        positive(torque, GearError::BadTorque)?;
+    }
+    let (thickness, tolerance) = (options.thickness, options.tolerance);
+    let sun_size = GearSpec {
+        clearance: options.clearance,
+        flank_thinning: options.backlash / 2.0,
+        ..train.sun_size()
+    };
+    let mut planet_size = GearSpec {
+        teeth: train.planet_teeth,
+        shift: train.planet_shift,
+        lean: train.lean.mirrored(),
+        ..sun_size
+    };
+    let mut ring_size = GearSpec {
+        teeth: layout.ring_teeth(),
+        shift: options.ring_shift,
+        ..planet_size
+    };
+    let full_ring = GearGeometry::new(planet_size, GearKind::External)
+        .and_then(|planet| Ok((planet, GearGeometry::new(ring_size, GearKind::Internal)?)))?;
+    let fit = RingFit {
+        gear: full_ring.0,
+        ring: &full_ring.1,
+        distance: layout.center_distance(),
+    };
+    match options.gives_way {
+        GivesWay::RingTips => ring_size.tip_cut += fit.tip_cut(),
+        GivesWay::InnerFeet => {
+            planet_size.foot_relief = fit.foot_relief().ok_or(GearError::RingTooTall)?;
+        }
+    }
+    let external =
+        |spec, bore| external_gear(spec, thickness, ExternalGearOptions { bore, tolerance });
+    let sun = external(sun_size, options.sun_bore)?;
+    let planet = external(planet_size, options.planet_bore)?;
+    // the sun decides where the planets sit, but the shift of the ring must allow some place at all
+    planet.geometry.working_angle(
+        options.ring_shift - train.planet_shift,
+        (train.sun_teeth + train.planet_teeth) as f64,
+    )?;
+    let ring = internal_gear(
+        ring_size,
+        thickness,
+        InternalGearOptions {
+            wall: options.ring_wall,
+            tolerance,
+        },
+    )?;
+    let sun_contact = mesh_gears(&sun.geometry, &planet.geometry, thickness)?.contact;
+    let line = planet.geometry.contact_length(&ring.geometry, fit.across());
+    let ring_contact = line / sun.geometry.base_pitch() + sun.geometry.overlap(thickness);
+    let stress = options.torque.map(|torque| {
+        // the same force acts on the teeth of all three gears
+        let force = 1000.0 * torque / sun.geometry.pitch;
+        let [sun, planet, ring] =
+            [&sun, &planet, &ring].map(|g| ToothStress::of(&g.geometry, force, thickness));
+        TrainStress { sun, planet, ring }
+    });
+    let mut warnings = Vec::new();
+    if sun_contact < LEAST_CONTACT {
+        warnings.push(GearWarning::LowSunContact { ratio: sun_contact });
+    }
+    if ring_contact < LEAST_CONTACT {
+        warnings.push(GearWarning::LowRingContact {
+            ratio: ring_contact,
+        });
+    }
+    let shortfall = sun.geometry.undercut();
+    if shortfall > 0.0 {
+        warnings.push(GearWarning::UndercutSun { shortfall });
+    }
+    let shortfall = planet.geometry.undercut();
+    if shortfall > 0.0 {
+        warnings.push(GearWarning::UndercutPlanet { shortfall });
+    }
+    let shifts = train.sun_shift.abs() + train.planet_shift.abs() + options.ring_shift.abs();
+    if stress.is_some() && shifts > 0.05 {
+        warnings.push(GearWarning::StressIgnoresShift);
+    }
+    let by = options.ring_shift - (train.sun_shift + 2.0 * train.planet_shift);
+    if by.abs() > 1e-6 {
+        warnings.push(GearWarning::UnevenShift { by });
+    }
+    Ok(PlanetaryGear {
+        sun,
+        planet,
+        ring,
+        ring_placement: layout.ring_placement(),
+        layout,
+        sun_contact,
+        ring_contact,
+        stress,
+        warnings,
+    })
+}
+
+impl PlanetaryGear {
+    /// The train as named parts in their places
+    ///
+    /// The names of the parts start with that of the train, such as `slow-sun`, `slow-planet-1` and
+    /// `slow-ring`, so that several trains go into one assembly
+    pub fn assembly(&self, name: &str) -> Result<Assembly, AssemblyError> {
+        let part = |own: &str, gear: &Gear, place: Placement| {
+            Ok(Assembly::new(&format!("{name}-{own}"))?
+                .with_shape(gear.solid.clone())
+                .with_placement(place))
+        };
+        let mut tree =
+            Assembly::new(name)?.with_child(part("sun", &self.sun, Placement::default())?)?;
+        for (i, p) in self.layout.planet_placements().iter().enumerate() {
+            let own = format!("planet-{}", i + 1);
+            tree = tree.with_child(part(&own, &self.planet, p.placement)?)?;
+        }
+        tree.with_child(part("ring", &self.ring, self.ring_placement)?)
+    }
+}
+
+impl ToothStress {
+    /// Lewis bending with the fillet factor of Dolan and Broghamer, 0.85 of it for the hollow fillet
+    /// of a ring
+    fn of(g: &GearGeometry, force: f64, thickness: f64) -> Self {
+        let z = g.spec.count();
+        let form = if z < 8.0 { 0.2 } else { 0.485 - 2.88 / z };
+        let external = (1.4 + 6.5 / z) * pow(20.0 / g.spec.pressure_angle, 0.15);
+        let concentration = match g.kind {
+            GearKind::Internal => 0.85 * external,
+            GearKind::External => external,
+        };
+        Self {
+            bending: force / (thickness * g.spec.module * form) * concentration,
+            concentration,
+        }
+    }
+}
