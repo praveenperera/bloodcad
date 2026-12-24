@@ -257,7 +257,7 @@ impl Solid {
     /// What lies over the plane does not count, so a plane between a roof and a floor puts the
     /// drawing on the floor. A plane inside of the material is refused with `StartsInside`. All of
     /// an area has to land on one piece of surface that hangs together and does not pass over itself
-    /// there. Over an edge or a hole, and where a part of it would land on a shelf above the rest, it
+    /// there. Over an edge, a step or a hole, and where a part of it would land on a shelf above the rest, it
     /// is refused with `OffFace`
     ///
     /// Faces are numbered as in [`raised`](Self::raised), but all walls of an area are

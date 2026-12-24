@@ -235,9 +235,9 @@ fn ramp(x: (f64, f64), y: (f64, f64), z: (f64, f64), thickness: Option<f64>) -> 
         .unwrap()
 }
 
-/// A square stair of ramps that winds around a hole of 8 mm and goes on over its own start. Its
-/// ways are 6 mm wide
-fn spiral() -> Solid {
+/// A square stair of ramps that winds around a hole of 8 mm. Its ways are 6 mm wide, and the fifth
+/// side goes over its own start
+fn stair(sides: u32) -> Solid {
     let turned = |s: Solid, degrees: f64| s.moved(Affine::turn_z(degrees)).unwrap();
     // one side of the square with the corner at its end, seen from the front
     let side = |k: u32| {
@@ -251,20 +251,47 @@ fn spiral() -> Solid {
         );
         turned(way.union(&end).unwrap(), 90.0 * f64::from(k))
     };
-    joined(side(0), &[side(1), side(2), side(3), side(4)])
+    let rest: Vec<Solid> = (1..sides).map(side).collect();
+    joined(side(0), &rest)
+}
+
+/// A square of 18 mm with a hole of 10 mm, which goes once around the way of a stair
+fn ring() -> Profile {
+    Profile::with_holes(
+        Loop::rectangle(18.0, 18.0, RectanglePosition::default()).unwrap(),
+        vec![Loop::rectangle(10.0, 10.0, RectanglePosition::default()).unwrap()],
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_drawing_across_a_step_is_refused_where_the_surface_hangs_together_around_it() {
+    // after one turn the stair ends 4 mm over its start, right beside it. Each place of the ring
+    // has one surface below it, and a groove would come out through the riser between both
+    let part = stair(4);
+    let step = -4.0;
+    for made in all_ways(&part, &[ring()], level(20.0)) {
+        let e = made.unwrap_err();
+        assert_eq!(e.kind, OffFace);
+        let at = e.spot().unwrap();
+        assert!(
+            (at.x - step).abs() < 1e-6 && at.y < -5.0 && at.y > -9.0,
+            "{at:?}"
+        );
+    }
+    // beside the riser there is room
+    let beside = [bar_at(3.0, 4.0, (step + 2.0, -7.0))];
+    for made in all_ways(&part, &beside, level(20.0)) {
+        made.unwrap();
+    }
 }
 
 #[test]
 fn a_surface_that_winds_over_itself_takes_only_what_lands_on_its_top() {
-    let part = spiral();
-    let ring = Profile::with_holes(
-        Loop::rectangle(18.0, 18.0, RectanglePosition::default()).unwrap(),
-        vec![Loop::rectangle(10.0, 10.0, RectanglePosition::default()).unwrap()],
-    )
-    .unwrap();
+    let part = stair(5);
     // the whole ring lies twice over the start. A full square also lies over the hole, which what
     // winds over itself makes up for
-    refused(&part, ring, 20.0, OffFace);
+    refused(&part, ring(), 20.0, OffFace);
     refused(&part, bar(18.0, 18.0), 20.0, OffFace);
     // a square on the way at the front lies over the start of the same surface, 4 mm lower
     let front = [bar_at(4.0, 4.0, (0.0, -7.0))];

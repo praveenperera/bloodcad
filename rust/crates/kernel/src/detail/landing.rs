@@ -38,6 +38,9 @@ const BESIDE: f64 = 10.0 * SPECK;
 /// Rows of places in each triangle of a drawing where a gap below it is looked for
 const GAP_ROWS: u32 = 8;
 
+/// From how many mm on two heights beside each other are a step in the surface, and not rounding
+const LEAST_STEP: f64 = 0.01;
+
 /// Where one area of a drawing lands
 pub(super) struct Landing {
     /// The surface that it lands on
@@ -316,13 +319,15 @@ impl<'a> Fall<'a> {
                 .all(|l| ends(l).all(|(&a, &b)| segment_gap(q, a, b) > 2.0 * SPECK))
     }
 
-    /// A place where the surface ends within the area, or passes over or under itself
+    /// A place where the surface ends within the area, passes over or under itself, or goes on at
+    /// another height, as where one turn of a stair ends beside its start
     ///
     /// How often a surface covers the places of an area changes only where the surface ends. So
     /// where it ends at the edge of the area alone, it covers all places equally often. Its area
     /// tells nothing about that, since what winds over itself can make up for a hole
     fn flaw(
         &self,
+        patch: &Patch,
         shadow: &Shadow,
         is_landed: &Table<Triangle, bool>,
     ) -> Result<Option<V3>, Limit> {
@@ -342,10 +347,19 @@ impl<'a> Fall<'a> {
                 }
                 let middle = (a + b) * 0.5;
                 let left = way.left() * (BESIDE / way.len());
+                let place = (from + to) * 0.5;
+                let mut levels = Span::EMPTY;
                 for q in [middle - left, middle + left] {
-                    if self.is_in_area(q) && shadow.over(q)?.len() != 1 {
-                        return Ok(Some((from + to) * 0.5));
+                    if !self.is_in_area(q) {
+                        continue;
                     }
+                    let &[k] = shadow.over(q)?.as_slice() else {
+                        return Ok(Some(place));
+                    };
+                    levels = levels.with(patch.height_over(k, place, self.up));
+                }
+                if levels.length() > LEAST_STEP {
+                    return Ok(Some(place));
                 }
             }
         }
@@ -416,7 +430,7 @@ impl Solid {
             return Err(DetailErrorKind::OffFace.at(place));
         }
         let shadow = Shadow::new(&patch, plane);
-        if let Some(place) = fall.flaw(&shadow, &is_landed)? {
+        if let Some(place) = fall.flaw(&patch, &shadow, &is_landed)? {
             return Err(DetailErrorKind::OffFace.at(place));
         }
         let hidden = fall.hidden_by(&patch, &shadow, &is_landed)?;
