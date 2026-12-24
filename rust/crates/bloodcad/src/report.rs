@@ -50,6 +50,9 @@ pub enum Subject {
     Overlap,
     /// A gap that the design asked for
     Clearance,
+    /// The way that a part slides to one side until it meets the other one, where the design asks
+    /// for the gap on it
+    SideGap,
     /// Whether a part lies on another one
     RestsOn,
     /// The way that a tail slides into its slot
@@ -86,6 +89,7 @@ impl Subject {
             Self::BodyWidth => "body-width",
             Self::Overlap => "overlap",
             Self::Clearance => "clearance",
+            Self::SideGap => "side-gap",
             Self::RestsOn => "rests-on",
             Self::Slide => "slide",
             Self::Fill => "fill",
@@ -125,6 +129,7 @@ impl Group {
             | Subject::BodyWidth
             | Subject::Overlap
             | Subject::Clearance
+            | Subject::SideGap
             | Subject::RestsOn
             | Subject::Slide
             | Subject::Fill => Self::Parts,

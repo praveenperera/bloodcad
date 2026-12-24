@@ -127,6 +127,17 @@ These files have no Rust code yet. They stand by what they are for.
 | Joints | `joint`, `joint_ball`, `joint_bayonet`, `joint_box_hinge`, `joint_hinge`, `joint_hinge_pin`, `joint_latch`, `joint_latch_change`, `joint_lid`, `joint_pocket`, `joint_slide`, `joint_snap`, `joint_tongue` |
 | Measuring and printing | `printing_direction` |
 
+## How two parts fit
+
+What a design asks about two of its parts is in the package `kit`, and here in `require.rs` and `checks/fits.rs` of the crate `bloodcad`.
+
+| Blood | Rust | State |
+| --- | --- | --- |
+| `kit/sides`, `Sides` of `kit/design` | `Sides`, `PartFit::on_sides`, `checks/fits/sides.rs` | Changed: a side that nothing is proven about is `not_clear` instead of failed. Both do not pass. A part that is cut into pieces has a `side-gap` that is `not_supported` |
+| `PartName.body_at`, `Design.misnamed` of `kit/movement` | `FitSide`, `Part::body_at` in `require/side.rs`, `checks/fits/bodies.rs` | Changed: the point is looked up where it is written, and again by the design. A press fit takes only parts, so one between bodies cannot be written down. When rounding in a file moves the point out of the body, the answer is `not_clear`. An answer has the names of the parts, and tells the bodies in its text |
+| `Fit.Gap` below zero, of `kit/printer` | `PartFit::press_by`, `checks/fits/pressed.rs` | Changed: a class and an overlap are two calls, so a clearance has no number below zero. An overlap that is not larger than what it may be off is refused, as Blood passes parts 0.01 mm apart when it asks for an overlap of 0.01 mm. In a round hole the overlap is the one after printing, also when the model has a small gap or none, which Blood refuses. Parts that touch on every side while their comparison fails are `not_clear`, where Blood takes them for 0 mm |
+| `Design.rests_on`, `RestOptions` of `kit/rests_on` | `PartFit::rests_on_with`, `RestOptions`, `checks/fits/rest.rs` | Same. A way that is not proven is `not_clear` instead of failed |
+
 ## A fault of Blood that Rust does not have
 
 `Sheet.extrude`, `extrude_by` and `revolve` of Blood can return bodies that cross each other. It takes a drawing with two

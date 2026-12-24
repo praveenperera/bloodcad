@@ -134,7 +134,8 @@ fn groups(all: &mut Registry) {
         "two parts, by themselves or by their names",
         ["first", "second"],
         |first: Member, second: Member| MemberPair([first, second]),
-    );
+    )
+    .in_order();
     all.widening(|part: Part| Member(part.name().to_string()));
     all.widening(|name: String| Member(name));
 
