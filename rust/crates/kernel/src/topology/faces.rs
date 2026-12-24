@@ -107,6 +107,11 @@ impl Face {
         self.center
     }
 
+    /// The sum of the normals, each as long as the area of its triangle
+    pub(crate) fn mean(&self) -> V3 {
+        self.mean
+    }
+
     /// The box around the face
     pub fn bounds(&self) -> Bounds {
         self.bounds
