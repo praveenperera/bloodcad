@@ -6,6 +6,8 @@ use std::f64::consts::PI;
 use super::net::{BAND_SPREAD, FACET_CORNERS, Net, PatchId};
 use super::snap::SnapProof;
 use super::{PLANES_MOST, SLACK, Sureness};
+use crate::budget::check_budget;
+use crate::error::ShapeError;
 use crate::faces::root_of;
 use crate::ids::{Table, Triangle};
 use crate::order::by_key;
@@ -36,11 +38,11 @@ const ROUNDING_TILT: f64 = 4.0;
 impl Solid {
     /// Every face that the unknown triangles form: the round ones that are sure, the flat ones, and as
     /// `Unknown` those that curve in a way that nobody can name
-    pub(crate) fn surfaces_shown(&self, noise: f64) -> Vec<ShownFace> {
+    pub(crate) fn surfaces_shown(&self, noise: f64) -> Result<Vec<ShownFace>, ShapeError> {
         let mut out = Vec::new();
         let mut open: Table<Triangle, bool> =
             self.triangles().map(|t| self.is_unknown(t)).collect();
-        for f in self.shapes_in(noise) {
+        for f in self.shapes_in(noise)? {
             if f.sureness != Sureness::Sure {
                 continue;
             }
@@ -53,10 +55,12 @@ impl Solid {
             });
         }
         if !open.iter().any(|&o| o) {
-            return out;
+            return Ok(out);
         }
+        check_budget()?;
         let net = Net::new(self, noise, 2.5 * noise);
         net.take_crests(&mut out, &mut open);
+        check_budget()?;
         // on a rough file a patch can hold triangles of a known face too
         let free = net.patches.map(|p| p.triangles.iter().any(|&t| open[t]));
         let curved = net.curved_groups(&free);
@@ -72,6 +76,7 @@ impl Solid {
         let mut planes: Vec<Surface> = known.take(PLANES_MOST).collect();
         // the largest flat face gives its plane to the others that lie in it
         for i in net.largest_first(&free) {
+            check_budget()?;
             let (triangles, surface) = match curved[i] {
                 None => (net.triangles_in(&[i], &open), net.plane_of(i, &mut planes)),
                 Some(home) if home == i => (
@@ -82,7 +87,7 @@ impl Solid {
             };
             out.push(ShownFace { triangles, surface });
         }
-        out
+        Ok(out)
     }
 
     /// The pieces of some triangles that hang together, in the order of their first triangle

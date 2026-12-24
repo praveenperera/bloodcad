@@ -8,6 +8,8 @@ use super::grow::Growth;
 use super::net::{Bend, BendId, Net, PatchId};
 use super::proof::Claim;
 use super::round::{FIT_POINTS, Round};
+use crate::budget::check_budget;
+use crate::error::ShapeError;
 use crate::ids::Table;
 use crate::plane::{Axis, Direction};
 use crate::trig::{atan, cos};
@@ -98,11 +100,16 @@ impl Net<'_> {
 
     /// Gives pieces to the surfaces that others found, and finds those that only show in many pieces,
     /// such as the rim of a knob between its scallops
-    pub(super) fn join_pieces(&self, free: &mut Table<PatchId, bool>, claims: &mut Vec<Claim>) {
+    pub(super) fn join_pieces(
+        &self,
+        free: &mut Table<PatchId, bool>,
+        claims: &mut Vec<Claim>,
+    ) -> Result<(), ShapeError> {
         let within = SLACK * self.noise;
         let mut rest = Vec::new();
         let count = claims.len();
         for p in self.pieces(free) {
+            check_budget()?;
             let mut homes = claims
                 .iter()
                 .take(if count > HOMES_MOST { 0 } else { count });
@@ -117,9 +124,10 @@ impl Net<'_> {
             }
         }
         if rest.len() > PIECE_CROWD {
-            return;
+            return Ok(());
         }
         for i in 0..rest.len() {
+            check_budget()?;
             if !free[rest[i].patches[0]] {
                 continue;
             }
@@ -149,6 +157,7 @@ impl Net<'_> {
                 claims.push(found);
             }
         }
+        Ok(())
     }
 
     /// Joins the claims that are parts of one surface
@@ -156,7 +165,7 @@ impl Net<'_> {
     /// On a rough file the search stops at a facet that rounding has tilted, and starts again behind it
     /// with slightly other numbers. On an exact one that happens inside of a ring, and only claims side
     /// by side are parts of one
-    pub(super) fn joined_claims(&self, claims: Vec<Claim>) -> Vec<Claim> {
+    pub(super) fn joined_claims(&self, claims: Vec<Claim>) -> Result<Vec<Claim>, ShapeError> {
         let rough = self.is_rough();
         let beside = if rough {
             Vec::new()
@@ -169,6 +178,7 @@ impl Net<'_> {
         let mut left: Vec<Option<Claim>> = claims.into_iter().map(Some).collect();
         let mut out = Vec::new();
         for first in order {
+            check_budget()?;
             let Some(mut home) = left[first].take() else {
                 continue;
             };
@@ -196,7 +206,7 @@ impl Net<'_> {
             }
             out.push(home);
         }
-        out
+        Ok(out)
     }
 
     /// The claims that meet each claim smoothly

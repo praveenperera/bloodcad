@@ -6,6 +6,7 @@ use super::short::{Short, ShortPlace};
 use super::{FaceId, Grouping};
 use crate::bounds::Bounds;
 use crate::chosen::{ChosenFaces, FacesFrom};
+use crate::error::ShapeError;
 use crate::faces::FaceNumber;
 use crate::ids::{Id, Table, Triangle};
 use crate::plane::Direction;
@@ -177,10 +178,10 @@ impl fmt::Display for Face {
 
 impl Solid {
     /// Groups the triangles into faces
-    pub(super) fn group_faces(&self) -> FaceGroups {
+    pub(super) fn group_faces(&self) -> Result<FaceGroups, ShapeError> {
         let mut all = self.recorded_groups();
         if all.iter().map(|g| g.triangles.len()).sum::<usize>() < self.triangle_count() {
-            all.extend(self.shown_groups());
+            all.extend(self.shown_groups()?);
             all.sort_by_key(|g| g.triangles[0]);
         }
         let all: Table<FaceId, FaceGroup> = all.into();
@@ -191,7 +192,7 @@ impl Solid {
                 face_of[t] = id;
             }
         }
-        FaceGroups { all, face_of }
+        Ok(FaceGroups { all, face_of })
     }
 
     /// The faces whose surface is known. Pieces that touch are one face when they have one number
@@ -233,21 +234,20 @@ impl Solid {
     }
 
     /// The faces that only their triangles describe. A cut can part a surface into several
-    fn shown_groups(&self) -> impl Iterator<Item = FaceGroup> {
-        self.surfaces_shown(self.rounding())
-            .into_iter()
-            .flat_map(|f| {
-                let surface = match f.surface {
-                    Surface::Unknown { .. } => Surface::Free,
-                    known => known,
-                };
-                let pieces = self.pieces_of(&f.triangles).into_iter();
-                pieces.map(move |triangles| FaceGroup {
-                    triangles,
-                    surface,
-                    is_exact: false,
-                })
+    fn shown_groups(&self) -> Result<impl Iterator<Item = FaceGroup>, ShapeError> {
+        let shown = self.surfaces_shown(self.rounding())?;
+        Ok(shown.into_iter().flat_map(|f| {
+            let surface = match f.surface {
+                Surface::Unknown { .. } => Surface::Free,
+                known => known,
+            };
+            let pieces = self.pieces_of(&f.triangles).into_iter();
+            pieces.map(move |triangles| FaceGroup {
+                triangles,
+                surface,
+                is_exact: false,
             })
+        }))
     }
 
     /// The face that some triangles make up

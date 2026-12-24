@@ -3,6 +3,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
+use crate::error::{Place, ShapeError, ShapeErrorKind};
 use crate::vector::V3;
 
 /// Why [`Solid::with_fewer_triangles`](crate::Solid::with_fewer_triangles) failed, and where
@@ -25,6 +26,8 @@ pub enum SimplifyErrorKind {
     Tangled,
     /// A distance or a clean surface that could not be shown even with the hard places left alone
     Unproven,
+    /// The budget of the run is used up
+    Shape(ShapeErrorKind),
 }
 
 impl SimplifyErrorKind {
@@ -43,6 +46,19 @@ impl From<SimplifyErrorKind> for SimplifyError {
     }
 }
 
+impl From<ShapeError> for SimplifyError {
+    fn from(e: ShapeError) -> Self {
+        let place = match e.place {
+            Some(Place::Space(p)) => Some(p),
+            Some(Place::Sketch(_)) | None => None,
+        };
+        Self {
+            kind: SimplifyErrorKind::Shape(e.kind),
+            place,
+        }
+    }
+}
+
 impl Display for SimplifyErrorKind {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -53,6 +69,7 @@ impl Display for SimplifyErrorKind {
                 "the distance or a clean surface could not be shown, even with the hard places left \
                  alone"
             }
+            Self::Shape(kind) => return kind.fmt(f),
         })
     }
 }

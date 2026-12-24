@@ -3,6 +3,8 @@
 use std::f64::consts::PI;
 
 use crate::bounds::Bounds;
+use crate::budget::check_budget;
+use crate::error::ShapeError;
 use crate::faces::SMOOTH;
 use crate::facet::{DEEP, Facet, are_folded};
 use crate::ids::{Id, PointId, Side, Table, Triangle};
@@ -125,7 +127,7 @@ impl<'a> Ground<'a> {
 
     /// Checks a new surface against the old one from scratch, without anything that the search
     /// remembers
-    pub(super) fn judge(&self, new: &Solid) -> Judged {
+    pub(super) fn judge(&self, new: &Solid) -> Result<Judged, ShapeError> {
         let facets: Table<Triangle, Facet> = new.places().map(|t| Facet::new(t, DEEP)).collect();
         let mut out = Judged::default();
         for (h, &g) in new.pair().numbered() {
@@ -145,6 +147,7 @@ impl<'a> Ground<'a> {
             out.crossings.extend(b.pierced_at(a));
             false
         });
+        check_budget()?;
         let (mut farthest, mut known, mut stack) = (0f64, 0.0, Vec::new());
         let mut take = |reach: Reach| match reach {
             Reach::Within(far) => farthest = farthest.max(far),
@@ -155,6 +158,7 @@ impl<'a> Ground<'a> {
             most_steps: self.old.most_steps(),
         };
         for (t, f) in facets.numbered() {
+            check_budget()?;
             let normal = target.normals[t];
             take(
                 self.old
@@ -162,6 +166,7 @@ impl<'a> Ground<'a> {
             );
         }
         for (t, &limit) in self.room.numbered() {
+            check_budget()?;
             let look = Look {
                 limit,
                 most_steps: target.most_steps(),
@@ -170,7 +175,7 @@ impl<'a> Ground<'a> {
             take(target.reach_of(at, normal, look, &mut known, &mut stack));
         }
         out.farthest = farthest.sqrt();
-        out
+        Ok(out)
     }
 }
 

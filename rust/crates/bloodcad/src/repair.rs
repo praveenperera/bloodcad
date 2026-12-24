@@ -395,6 +395,10 @@ fn of_simplify(within: Length, e: SimplifyError) -> Fault {
                 .hint("use `simplified` to move nothing at all")
         }
         Kind::BadAngle => plain(FaultCode::BadAngle),
+        Kind::Shape(kind) => {
+            let (code, hint) = crate::fault::coded(kind);
+            hint.into_iter().fold(plain(code), Fault::hint)
+        }
         Kind::Tangled => {
             plain(FaultCode::Tangled).hint("build it anew from cells with `voxel_offset` by 0 mm")
         }
