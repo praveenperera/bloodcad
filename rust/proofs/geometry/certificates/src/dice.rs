@@ -1,6 +1,7 @@
 //! Random numbers that are the same each time
 
 use bloodcad_kernel::{V3, v3};
+use bloodcad_trig::{exp, ln};
 
 /// Rolls numbers from a seed
 pub struct Dice(u64);
@@ -33,7 +34,7 @@ impl Dice {
 
     /// A size between two others, where small ones come as often as large ones
     pub fn size(&mut self, low: f64, high: f64) -> f64 {
-        self.between(low.ln(), high.ln()).exp()
+        exp(self.between(ln(low), ln(high)))
     }
 
     /// A way of length one
