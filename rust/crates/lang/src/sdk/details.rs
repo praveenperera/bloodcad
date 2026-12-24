@@ -126,7 +126,7 @@ fn drawings_on_faces(all: &mut Registry) {
 fn lines_on_faces(all: &mut Registry) {
     all.function(
         "on_skin",
-        "lays it on a face, where it bends as a drawing does, as in `ball.sweep(path((0mm, 0mm))?.line((200mm, 8mm))?.on_skin(skin)?)?`. A slanted line on a cylinder becomes a screw line, and may go around several times",
+        "lays it on a face, where it bends as a drawing does, as in `circle(radius: 1mm)?.sweep(path((0mm, 0mm))?.line((130mm, 8mm))?.on_skin(skin)?)?`. A slanted line on a cylinder becomes a screw line, and may go around several times",
         ["path", "skin"],
         |path: Path, skin: Skin| path.on_skin(&skin),
     );
