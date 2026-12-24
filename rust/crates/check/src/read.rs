@@ -9,7 +9,9 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 pub use folder::PartsError;
-pub(crate) use folder::{Corner, Files, PartFile, PartList, Told, digest, listed_bytes, rigid};
+pub(crate) use folder::{
+    Corner, Files, Listed, PartFile, PartList, Told, digest, listed_bytes, rigid,
+};
 pub use stl::StlError;
 pub(crate) use threemf::Placement;
 pub use threemf::ThreeMfError;
@@ -143,6 +145,14 @@ pub(crate) fn corners_of(
         name: name.to_owned(),
         why,
     })
+}
+
+/// The corners of each triangle of a binary STL file
+pub(crate) fn binary_corners(
+    data: &[u8],
+    limits: &Limits,
+) -> Result<Vec<[crate::Point; 3]>, StlError> {
+    stl::binary(data, limits.triangles)
 }
 
 /// The placed meshes of a 3MF file

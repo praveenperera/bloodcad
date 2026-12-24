@@ -268,6 +268,10 @@ impl Tree {
         );
         is_unclear.is_none().then_some(count)
     }
+
+    pub(crate) fn has_inside(&self, p: Point) -> bool {
+        self.bounds().holds(p) && self.turns(p) > 0
+    }
 }
 
 /// Directions for `Tree::turns`, which no usual model has edges or faces along
@@ -284,8 +288,9 @@ pub(crate) enum Passage {
     Missed,
     /// Too close to an edge to tell
     Unclear,
-    /// `far` along the line. `turn` is 1 into the material and -1 out of it
-    Through { far: f64, turn: i64 },
+    /// `far` along the line. `turn` is 1 into the material and -1 out of it. `sum` is six times the volume between the line
+    /// and the edges
+    Through { far: f64, turn: i64, sum: f64 },
 }
 
 impl Passage {
@@ -314,6 +319,7 @@ impl Passage {
         Self::Through {
             far: a.dot(b.cross(d)) / sum,
             turn: if is_ahead { -1 } else { 1 },
+            sum,
         }
     }
 }
