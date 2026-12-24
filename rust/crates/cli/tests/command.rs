@@ -131,6 +131,242 @@ fn a_wrong_size_is_refused_with_what_to_write() {
     );
 }
 
+/// A plate with holes on a leg, which has every kind of size
+const SHELF: &str = r#"//! A plate with holes
+
+/// From left to right
+input width: Length = 60mm in 20mm..=300mm
+/// Turn of the leg
+input lean: Angle = 0deg in -45deg..=45deg
+/// Holes in a row
+input holes: Int = 2 in 0..=8
+/// With a leg of its own
+input legs: Bool = true
+
+fn build() -> Result<Design> {
+    if holes * 10mm > width { return Err(fault("each hole takes 10 mm of the width")) }
+    let plate = box(width, depth: 20mm, height: 4mm, center: (0mm, 0mm, 2mm))?
+    let tools = for i in 0..holes { box(width: 6mm, depth: 6mm, height: 6mm, center: (10mm * (i - (holes - 1) / 2), 0mm, 2mm))? }
+    let plate = part("plate", plate.cut_all(tools)?)?
+    let leg = box(width: 10mm, depth: 10mm, height: 30mm, center: (0mm, 0mm, -15mm))?
+    let leg = part("leg", leg.moved(turn(lean, around: Z))?)?
+    design(parts: if legs { [plate, leg] } else { [plate] })
+}
+"#;
+
+/// Plain numbers, with decimals and below zero
+const COIL: &str = r#"//! A block as long as a coil has turns
+
+/// Of the wire
+input turns: Number = 2.5 in 0.5..=20
+/// Of width to height
+input ratio: Number = -0.125 in -1..=1
+
+fn build() -> Result<Design> {
+    design(parts: [part("coil", box(width: 10mm * turns, depth: 10mm + 1mm * ratio, height: 5mm, center: (0mm, 0mm, 2.5mm))?)?])
+}
+"#;
+
+#[test]
+fn sizes_of_every_kind_change_the_parts() {
+    let folder = Folder::new("kinds", &[("shelf.bcad", SHELF), ("coil.bcad", COIL)]);
+    let whole = "part plate: size (60mm, 20mm, 4mm), from (-30mm, -10mm, 0mm), volume 4512mm3\n";
+    let wide = "part plate: size (80mm, 20mm, 4mm), from (-40mm, -10mm, 0mm), volume 6400mm3\n";
+    // the leg is told in its place below the plate, and not the way it prints
+    let leg = "part leg: size (10mm, 10mm, 30mm), from (-5mm, -5mm, -30mm), volume 3000mm3\n";
+    let all = ["width=80 mm", "holes=0", "legs=false", "lean=10deg"];
+    for (model, sizes, parts) in [
+        ("shelf.bcad", &[][..], &[whole, leg][..]),
+        ("shelf.bcad", &all, &[wide]),
+        (
+            "coil.bcad",
+            &["turns=3.25"],
+            &["size (32.5mm, 9.875mm, 5mm)"],
+        ),
+        (
+            "coil.bcad",
+            &["turns= 3.25 "],
+            &["size (32.5mm, 9.875mm, 5mm)"],
+        ),
+        ("coil.bcad", &["ratio=0.5"], &["size (25mm, 10.5mm, 5mm)"]),
+        (
+            "coil.bcad",
+            &["turns=0.7500000004"],
+            &["size (7.5mm, 9.875mm, 5mm)"],
+        ),
+    ] {
+        let (exit, text) = folder.told(&[&["check", model], sizes].concat());
+        assert_eq!(exit, 0, "{text}");
+        assert_has(&text, parts);
+        let count = text.lines().filter(|l| l.starts_with("part ")).count();
+        assert_eq!(count, parts.len(), "{text}");
+    }
+}
+
+#[test]
+fn each_wrong_size_is_told_by_itself_and_all_of_them_in_one_run() {
+    let folder = Folder::new("each", &[("shelf.bcad", SHELF), ("coil.bcad", COIL)]);
+    let (wide, holes) = ("take a value from 20mm to 300mm", "write holes=2");
+    let switch = "write legs=true or legs=false";
+    for (model, size, code, hint) in [
+        ("shelf.bcad", "lean=5mm", "unit_mismatch", "write lean=0deg"),
+        (
+            "shelf.bcad",
+            "width=",
+            "unreadable_size",
+            "Write width=60mm",
+        ),
+        (
+            "shelf.bcad",
+            "width=nan",
+            "unreadable_size",
+            "Write width=60mm",
+        ),
+        (
+            "shelf.bcad",
+            "width=nanmm",
+            "unreadable_size",
+            "Write width=60mm",
+        ),
+        (
+            "shelf.bcad",
+            "width=infmm",
+            "unreadable_size",
+            "Write width=60mm",
+        ),
+        (
+            "shelf.bcad",
+            "width=1e400mm",
+            "unreadable_size",
+            "the number is too large",
+        ),
+        ("shelf.bcad", "width=19.99mm", "size_out_of_range", wide),
+        ("shelf.bcad", "width=300.01mm", "size_out_of_range", wide),
+        ("shelf.bcad", "holes=2.5", "unreadable_size", holes),
+        ("shelf.bcad", "holes=2mm", "unreadable_size", holes),
+        (
+            "shelf.bcad",
+            "holes=9",
+            "size_out_of_range",
+            "take a value from 0 to 8",
+        ),
+        ("shelf.bcad", "legs=2", "unreadable_size", switch),
+        ("shelf.bcad", "legs=onmm", "unreadable_size", switch),
+        (
+            "coil.bcad",
+            "turns=2.5mm",
+            "unit_mismatch",
+            "write turns=2.5",
+        ),
+        (
+            "coil.bcad",
+            "turns=2 laps",
+            "unreadable_size",
+            "there is no unit \"laps\"",
+        ),
+        (
+            "coil.bcad",
+            "turns=21",
+            "size_out_of_range",
+            "take a value from 0.5 to 20",
+        ),
+        (
+            "coil.bcad",
+            "ratio=half",
+            "unreadable_size",
+            "Write ratio=-0.125",
+        ),
+        (
+            "coil.bcad",
+            "ratio=45deg",
+            "unit_mismatch",
+            "write ratio=-0.125",
+        ),
+    ] {
+        let (exit, text) = folder.told(&["check", model, size]);
+        assert_eq!(exit, 1, "{size}");
+        let (code, place) = (format!("error[{code}]: "), format!("argument {size}\n"));
+        assert_has(&text, &[&code, &place, hint, "refused: 1 error,"]);
+    }
+
+    let shelf = |sizes: &[&str]| {
+        let (exit, text) = folder.told(&[&["check", "shelf.bcad"], sizes].concat());
+        assert_eq!(exit, 1, "{text}");
+        text
+    };
+    let three = shelf(&["width=1mm", "holes=99", "nope=1"]);
+    let arguments = [
+        "argument width=1mm\n",
+        "argument holes=99\n",
+        "argument nope=1\n",
+    ];
+    assert_has(&three, &arguments);
+    assert_has(
+        &three,
+        &[
+            "the inputs are width, lean, holes, legs",
+            "refused: 3 errors",
+        ],
+    );
+    let twice = shelf(&["width=30mm", "width=40mm"]);
+    assert_has(
+        &twice,
+        &["error[duplicate_argument]: `width` is given twice"],
+    );
+
+    // both are right by themselves, and the model says why they do not go together
+    let crowded = shelf(&["holes=7"]);
+    let why = "error[refused]: each hole takes 10 mm of the width\n";
+    assert_has(&crowded, &[why, "refused: 1 error,"]);
+    let long = shelf(&["width=300mm", "legs=false"]);
+    assert_has(
+        &long,
+        &["fails bed:plate: 22mm (should be at most 0mm) over the edge"],
+    );
+}
+
+#[test]
+fn a_command_line_that_says_nothing_clear_ends_with_the_usage() {
+    let folder = Folder::new("usage", &[("shelf.bcad", SHELF)]);
+    let model = "shelf.bcad";
+    for (arguments, why) in [
+        (&["print"][..], "unrecognized subcommand 'print'"),
+        (&["check"], "<FILE>"),
+        (&["export"], "<FILE>"),
+        (
+            &["export", model, "--out"],
+            "a value is required for '--out",
+        ),
+        (&["check", model, "width"], "a size is written NAME=VALUE"),
+        (&["check", model, "=5mm"], "a size is written NAME=VALUE"),
+        // what only one of the two commands does is no option of the other
+        (&["check", model, "--step", "a.step"], "'--step'"),
+        (&["check", model, "--anew"], "'--anew'"),
+        (&["export", model, "--ends"], "'--ends'"),
+        (
+            &["check", model, "--printer", "a", "--printer", "b"],
+            "'--printer <FILE>' cannot be used multiple times",
+        ),
+        (
+            &["export", model, "--out", "a", "--out", "b"],
+            "'--out <FOLDER>' cannot be used multiple times",
+        ),
+    ] {
+        let output = folder.run(arguments);
+        assert_eq!(output.status.code(), Some(2), "{arguments:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        let told = String::from_utf8(output.stderr).expect("text");
+        assert!(told.starts_with("error: "), "{told}");
+        assert_has(&told, &[why, "try '--help'"]);
+    }
+    let output = folder.run(&[]);
+    assert_eq!(output.status.code(), Some(2));
+    let told = String::from_utf8(output.stderr).expect("text");
+    assert_has(&told, &["Usage: bloodcad <COMMAND>", "check ", "export "]);
+    let left = fs::read_dir(&folder.0).expect("a folder").count();
+    assert_eq!(left, 1, "only the model is there");
+}
+
 #[test]
 fn only_an_answer_that_nothing_can_give_is_offered_as_an_exception() {
     let folder = Folder::new("bed", &[("block.bcad", RESTS)]);
@@ -254,6 +490,8 @@ fn files_that_are_missing_or_no_files_are_told() {
             "from the folder where the command runs",
         ],
     );
+    let (exit, _) = folder.told(&["export", "letters.bcad", "--out", "made"]);
+    assert_eq!((exit, folder.0.join("made").exists()), (1, false));
     // a folder is no file, and neither is a device that never ends
     for path in [".", "/dev/zero"] {
         let (exit, text) = folder.told(&["check", "letters.bcad", &format!("font={path}")]);
@@ -549,6 +787,39 @@ fn a_fit_that_is_not_there_is_refused() {
     let (exit, text) = told(&["gap=0.01mm"]);
     assert_eq!(exit, 1);
     assert_has(&text, &["error[no_gap]", "hint: ask for more than 0.02mm"]);
+}
+
+/// Two blocks whose corners are 50 mm apart
+const PAIR: &str = r#"//! Two blocks
+
+/// Of each block
+input size: Length = 10mm in 1mm..=60mm
+
+fn block(x: Length) -> Result<Solid> { box(width: size, depth: 10mm, height: 10mm, center: (x + size / 2, 5mm, 5mm)) }
+
+fn build() -> Result<Design> {
+    design(parts: [part("one", block(0mm)?)?, part("two", block(50mm)?)?])
+}
+"#;
+
+#[test]
+fn parts_that_overlap_are_told_with_the_place_and_get_no_files() {
+    let folder = Folder::new("overlap", &[("pair.bcad", PAIR)]);
+    // 10 x 10 x 10 mm are in both
+    let (exit, text) = folder.told(&["check", "pair.bcad", "size=60mm"]);
+    assert_eq!(exit, 1);
+    let line = "fails overlap:one+two: 1000mm3 (should be at most 0mm3) of shared material in the finished object, inside 10 x 10 x 10 mm around (55, 5, 5)\n";
+    assert_has(&text, &[line, "refused: 1 of "]);
+    for size in ["size=60mm", "size=0.5mm"] {
+        let export = ["export", "pair.bcad", size, "--out", "bad", "--json"];
+        let (exit, text) = folder.told(&export);
+        assert_eq!((exit, field(&text, "ok")), (1, "false"), "{text}");
+        assert!(!folder.0.join("bad").exists(), "{size}");
+    }
+    // the same blocks without the overlap do get theirs
+    let (exit, text) = folder.told(&["export", "pair.bcad", "--out", "good"]);
+    assert_eq!(exit, 0, "{text}");
+    assert!(folder.0.join("good/pair.3mf").is_file());
 }
 
 #[test]

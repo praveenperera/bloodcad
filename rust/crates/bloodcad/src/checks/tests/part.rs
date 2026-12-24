@@ -26,6 +26,52 @@ fn two_pieces_are_a_fault_until_they_are_wanted() {
     let all = answers(vec![thing(&two).with_pieces(2).unwrap()]);
     assert_eq!(all.len(), 14);
     assert_eq!(found(all), []);
+    // and one more than there are is as wrong as one less
+    for (solid, wanted, has) in [(&two, 3, 2.0), (&post(10.0, 10.0), 2, 1.0)] {
+        let short = fault(thing(solid).with_pieces(wanted).unwrap());
+        assert_is(&short, Subject::Bodies, Failed, has);
+        assert_eq!(
+            (least(&short), most(&short)),
+            (Some(wanted as f64), Some(wanted as f64))
+        );
+    }
+    let none = thing(&two).with_pieces(0).unwrap_err();
+    assert_eq!(none.code, crate::FaultCode::BadCount);
+}
+
+#[test]
+fn everything_that_is_wrong_with_a_part_is_told_at_once() {
+    // a thin plate with a post, a wide top on that, and a cube that hangs in the air beside them
+    let lid = joined(
+        &joined(&span((0.0, 40.0), (0.0, 30.0), (0.0, 0.4)), &post(1.0, 9.0)),
+        &span((-8.0, 12.0), (0.0, 20.0), (9.0, 11.0)),
+    );
+    let bad = joined(&lid, &span((60.0, 62.0), (0.0, 2.0), (5.0, 7.0)));
+    let small = mm(60.0);
+    let bed = crate::Bed {
+        width: small,
+        depth: small,
+        height: small,
+    };
+    let printer = Printer::unmeasured().with_bed(bed).unwrap();
+    let bad = thing(&bad)
+        .with_least_contact(Area::mm2(1201.0))
+        .and_then(|p| p.with_most_overhang(Area::mm2(402.0)))
+        .and_then(|p| p.with_least_width(mm(1.1)))
+        .unwrap();
+    let all = found(answers_with(&printer, vec![bad], vec![]));
+    let told: Vec<_> = all.iter().map(|a| (a.subject, outcome(a))).collect();
+    let wanted = [
+        (Subject::Bodies, 2.0),
+        (Subject::Contact, 1200.0),
+        (Subject::Overhang, 403.0),
+        (Subject::BodyWidth, 1.0),
+        (Subject::Bed, 5.0),
+    ];
+    assert_eq!(told, wanted.map(|(subject, _)| (subject, Some(Failed))));
+    for (a, (subject, number)) in all.iter().zip(wanted) {
+        assert_is(a, subject, Failed, number);
+    }
 }
 
 #[test]

@@ -26,6 +26,8 @@ pub enum Looker {
     Verus,
     /// Tests that compare the code with its models
     Tests,
+    /// Proofs of Lean about the algebra of dimensions
+    Lean,
 }
 
 /// What looks at the faulty code
@@ -37,6 +39,10 @@ enum By {
     Verus(&'static str),
     /// An ordinary test, in a crate, which compares the code with a model
     Test(&'static str, &'static str),
+    /// A test in a file of its own beside a crate: the crate, the file and the test
+    TestIn(&'static str, &'static str, &'static str),
+    /// Lean, on the proofs in this folder, which have to break in this file
+    Lean(&'static str, &'static str),
 }
 
 impl By {
@@ -44,14 +50,19 @@ impl By {
         match self {
             Self::Kani(..) => Looker::Kani,
             Self::Verus(_) => Looker::Verus,
-            Self::Test(..) => Looker::Tests,
+            Self::Test(..) | Self::TestIn(..) => Looker::Tests,
+            Self::Lean(..) => Looker::Lean,
         }
     }
 
     /// The proof, model or test
     fn name(self) -> &'static str {
         match self {
-            Self::Kani(_, name) | Self::Verus(name) | Self::Test(_, name) => name,
+            Self::Kani(_, name)
+            | Self::Verus(name)
+            | Self::Test(_, name)
+            | Self::TestIn(_, _, name)
+            | Self::Lean(_, name) => name,
         }
     }
 }
@@ -97,12 +108,33 @@ fn missed(root: &Path, by: By, says: &str) -> Result<Option<String>> {
                 }
             }
         }
-        By::Test(package, test) => {
+        By::Lean(folder, file) => {
+            let Said { text, .. } = said(
+                Command::new("lake")
+                    .current_dir(root.join(folder))
+                    .arg("build"),
+            )?;
+            // a line of the build names the file, whether it holds or not
+            if text.contains("Build completed successfully") {
+                Some("the proofs still hold".into())
+            } else {
+                let place = format!("error: {file}");
+                (!text.contains(&place) || !text.contains(says))
+                    .then(|| format!("for another reason:\n{}", last(&text)))
+            }
+        }
+        By::Test(package, test) | By::TestIn(package, _, test) => {
+            let place = match by {
+                By::TestIn(_, file, _) => vec!["--test", file],
+                _ => vec!["--lib"],
+            };
             let Said { text, .. } = said(
                 Command::new("cargo")
                     .current_dir(root)
                     .env("CARGO_TARGET_DIR", target("tests"))
-                    .args(["test", "-p", package, "--lib", test]),
+                    .args(["test", "-p", package])
+                    .args(place)
+                    .arg(test),
             )?;
             if text.contains("test result: ok") {
                 Some("the test still passes".into())

@@ -1,0 +1,31 @@
+[package]
+name = "bloodcad-certificates"
+description = "A trial: results of the engine with a certificate, and a small checker whose yes is proven"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+# no part of the product needs this, so it is no member of the workspace around it
+[workspace]
+
+[dependencies]
+bloodcad = { path = "../../../crates/bloodcad" }
+bloodcad-check = { path = "../../../crates/check" }
+bloodcad-kernel = { path = "../../../crates/kernel" }
+bloodcad-trig = { path = "../../../crates/trig" }
+clap = { version = "4.6", features = ["derive"] }
+color-eyre = "0.6"
+mimalloc = "0.1"
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_keep_ghost)"] }
+
+[profile.release]
+overflow-checks = true
+debug = "line-tables-only"
+
+[profile.dev]
+opt-level = 1
