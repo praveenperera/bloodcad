@@ -38,16 +38,31 @@ pub fn child(program: str, args: [str]) -> std.sys.Command {
     command
 }
 
+/// The same command, which the program `timeout` ends after some seconds. What it said until then is kept, unlike with
+/// `Command.timeout_ns`
+pub fn within(command: std.sys.Command, seconds: u64) -> std.sys.Command {
+    let args: Vec<str> = ["$seconds", command.program.clone()]
+    for arg in command.args { args.push(arg.clone()) }
+    let out = child(TIMEOUT, args)
+    out.cwd = command.cwd.clone()
+    out
+}
+const TIMEOUT: str = "timeout"
+
 /// Runs a program to its end and keeps what it says
 pub fn run(command: std.sys.Command) -> Outcome needs { Machine } {
     try {
         let output = std.sys.Process.run_status(command)?
-        if output.status is .Code(0) { return .Passed(output.stdout.clone()) }
-        // a program that a signal ended may have said nothing
-        let why = if output.timed_out { "${command.program} ran out of time\n" } else if output.status is .Signal(number) { "${command.program} was ended by signal $number\n" } else { "" }
+        // a program that was ended may have said nothing
+        let why = match output.status {
+            .Code(0) => return .Passed(output.stdout.clone())
+            .Code(124) => if command.program == TIMEOUT || command.args.contains(TIMEOUT) { "it ran out of time\n" } else { "" }
+            .Signal(number) => "${command.program} was ended by signal $number\n"
+            _ => ""
+        }
         .Failed("${output.stdout}$why")
     } catch {
-        std.sys.IoError { .. } => .Failed("${command.program} could not be started")
+        std.sys.IoError { .. } => .Failed("${command.program} could not be started\n")
     }
 }
 
@@ -79,11 +94,20 @@ pub fn hand_over_with_signals(program: str, args: [str]) -> u8 needs { Machine, 
     let watcher = std.sys.Signals.open([.Int, .Term, .Hup])?
     defer { let _ = try std.sys.Signals.close(move watcher) }
     let streams = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true }
+    // `blood run` does not pass a signal on, and does not wait for this program when one ends it
+    let starter = parent()
+    let stopped = false
     let running = std.sys.spawn_io(child(program, args), streams)?
     while true {
         // it comes back at once when the program ends, so the time only says how soon a signal is passed on
         if try { std.sys.IoChild.wait_within(mut running, 100_000_000)? is .Some(_) } catch { std.sys.IoError { .. } => true } { break }
-        if try { std.sys.Signals.try_recv(watcher)? is .Some(_) } catch { std.sys.IoError { .. } => false } { let _ = try std.sys.Process.kill(running.pid().to_u64(), TERM) }
+        let is_left = starter is .Some((id, "blood")) && !(parent() is .Some((now, _)) && now == id)
+        let is_told = try { std.sys.Signals.try_recv(watcher)? is .Some(_) } catch { std.sys.IoError { .. } => false }
+        // Docker leaves its container alone after the third signal, so a starter that is gone counts once
+        if is_told || (is_left && !stopped) {
+            stopped = true
+            let _ = try std.sys.Process.kill(running.pid().to_u64(), TERM)
+        }
     }
     status(std.sys.IoChild.wait(move running)?)
 }
@@ -91,3 +115,13 @@ pub fn hand_over_with_signals(program: str, args: [str]) -> u8 needs { Machine, 
 const TERM: i32 = 15
 
 fn status(exit: std.sys.Exit) -> u8 { match exit { .Code { code } => code, .Signal { number } => 128 + number, .Unknown => 1 } }
+
+/// The number and the name of the program that started this one
+pub fn parent() -> Option<(u64, str)> needs { std.sys.Fs } {
+    try {
+        // the fourth word is its number. The second one may hold blanks, and ends with the only bracket
+        let words = std.sys.Fs.read_text("/proc/self/stat")?.split(") ")
+        let id = std.text.parse_u64(words[words.len() - 1].split(" ")[1])?
+        .Some((id, std.sys.Fs.read_text("/proc/$id/comm")?.trim()))
+    } catch { std.sys.IoError { .. } | std.Malformed { .. } | std.Overflow { .. } => .None }
+}

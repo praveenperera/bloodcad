@@ -59,10 +59,8 @@ fn StandIn.work(one: StandIn, folder: str, args: [str]) -> u8 needs { steps.Mach
             let command = std.text.join(args.to_vec(), " ")
             if std.sys.Fs.exists("$folder/blood-refuses")? && command.starts_with(steps.read("$folder/blood-refuses")?) { return 1 }
             if std.sys.Fs.exists("$folder/blood-interrupts")? && command.starts_with(steps.read("$folder/blood-interrupts")?) {
-                // the fourth word is the program that started this one. The second one may hold blanks, and ends with the only bracket
-                let words = steps.read("/proc/self/stat")?.split(") ")
-                let parent = std.text.parse_u64(words[words.len() - 1].split(" ")[1]) catch { std.Malformed { .. } | std.Overflow { .. } => return 1 }
-                let _ = try std.sys.Process.kill(parent, INTERRUPT)
+                let .Some((starter, _)) = steps.parent() else { return 1 }
+                let _ = try std.sys.Process.kill(starter, INTERRUPT)
                 return 0
             }
             steps.hand_over(steps.read("$folder/blood")?, args)?

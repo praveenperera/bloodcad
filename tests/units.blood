@@ -74,7 +74,7 @@ fn units_complete(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoErr
     let listed = every_check()
     for line in between(room.read("tests/checks.blood")?, "enum Check {\n", "\n}")?.lines() {
         if line.contains("{") { continue }
-        for name in line.split(",") { need(listed.any({ one => "${one.check}" == name.trim() }), "FAIL every_check in tests/checks.blood leaves out ${name.trim()}")? }
+        for name in line.split(",") { need(listed.any({ one => "${one.check}" == "Check.${name.trim()}" }), "FAIL every_check in tests/checks.blood leaves out ${name.trim()}")? }
     }
     "ok: every one of ${all.len()} tests is in a part, and every check on the list"
 }

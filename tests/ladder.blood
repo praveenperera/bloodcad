@@ -50,6 +50,10 @@ const SLOWEST: [str; 5] = ["vent-grille", "planetary-gearbox", "sensor-housing",
 /// Writes every part of the ladder and the bassinet as STL and 3MF files, reads them again, and compares the features that are
 /// found with those of the built part. verify/read_back/known.txt lists the parts that differ, and why
 fn read_back(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
+    // GitHub keeps what is in out/ when a check fails
+    let folder = "${room.repo}/out/read-back"
+    forget(folder)?
+    std.sys.Fs.make_dir_all(folder)?
     let parts = SLOWEST.to_vec()
     let names = between(room.read("models/ladder/main.blood")?, "fn parts()", "\n}")?.split("\"")
     for i in 0..names.len() { if i % 2 == 1 && !parts.contains(names[i]) { parts.push(names[i].clone()) } }
@@ -60,7 +64,7 @@ fn read_back(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } 
     std.tasks.par_for([0u64, 1, 2, 3], { _ => read_parts(room, parts, next, told) })
     let (count, differ, missed): (u64, Vec<str>, str) = (0, [], "")
     for (part, outcome) in std.sync.Mutex.into_inner(move told) {
-        steps.save("${room.work}/$part", outcome.said())?
+        steps.save("$folder/$part", outcome.said())?
         if outcome.failed() { missed.push("${outcome.said()}FAIL $part\n") }
         for line in outcome.said().lines() {
             if !line.contains(" built, ") { continue }
@@ -72,7 +76,7 @@ fn read_back(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } 
     let known = [line.clone() for line in room.read("verify/read_back/known.txt")?.lines() if !line.is_empty() && !line.starts_with("#")]
     let wrong = ["  no longer: $line" for line in known if !differ.contains(line)]
     for line in differ { if !known.contains(line) { wrong.push("  new: $line") } }
-    need(wrong.is_empty(), "FAIL other parts differ than verify/read_back/known.txt says. See ${room.work} for what is missing (only built) and new (only read):\n${std.text.join(wrong, "\n")}")?
+    need(wrong.is_empty(), "FAIL other parts differ than verify/read_back/known.txt says. See out/read-back for what is missing (only built) and new (only read):\n${std.text.join(wrong, "\n")}")?
     "ok: $count files have the features of their parts, except for ${differ.len()} that are known"
 }
 

@@ -23,14 +23,11 @@ const SMALL: u64 = 8_000_000_000
 /// For commands that start Blood several times
 const LARGE: u64 = 16_000_000_000
 
-/// Puts a limit in bytes on the memory of a command and of all that it starts, and one in seconds on its time
+/// Puts a limit in bytes on the memory of a command and of each program that it starts, and one in seconds on its time
 fn capped(command: std.sys.Command, memory: u64, seconds: u64) -> std.sys.Command {
     let args: Vec<str> = ["--as=$memory", command.program.clone()]
     for arg in command.args { args.push(arg.clone()) }
-    let out = steps.child("prlimit", args)
-    out.cwd = command.cwd.clone()
-    out.timeout_ns = seconds * 1_000_000_000
-    out
+    at(steps.within(steps.child("prlimit", args), seconds), command.cwd)
 }
 
 /// Runs a program from build/ under the usual limits
