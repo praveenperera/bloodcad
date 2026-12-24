@@ -892,7 +892,7 @@ At the end, each warning has one line, with how many sizes have it. The words ar
 
 ```
   WARN body-width box, at 3 of 21 sizes, first with wall=0.8: 0.42 mm (must be at least 0.5) wide at the narrowest place...
-  WARN foot box, as above at 15 of 21 sizes, worst with height=200 (5.2 mm)
+  WARN foot box, as above at 15 of 21 sizes, worst with height=200 (5.2 mm, must be at least 14.1)
 ```
 
 `as above` stands for a warning that the sizes as given have too. `worst` names the size where it is farthest from its limit.

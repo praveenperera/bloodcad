@@ -251,3 +251,30 @@ test "check --ends tells about a pair that is refused for a new reason" {
         assert !told.contains("a=1 c=") && told.contains("  together: all 12 pairs") && told.contains(", 1 combination refused by the model")
     }
 }
+
+/// A thin post whose foot has to be wider the higher it is, on a sign whose two bodies are thin strokes
+@derive(Copy) struct Growing { high: f64 }
+impl Model for Growing {
+    fn id() -> str { "growing" }
+    fn about() -> str { "a post and two strokes" }
+    fn sizes(mut d: Dimensions) -> Growing { Growing { high: d.length("high", .{ default: 60.0, min: 60.0, max: 120.0, about: "of the post" }) } }
+}
+layer BuildGrowing: Builder {
+    fn build(chosen: Chosen, printer: Printer) -> Design fails { Error, cad.ShapeError } {
+        let d = Design.new(printer)
+        let _ = d.part("post", cad.box(5.0, 5.0, chosen.read<Growing>()?.high, .Corner(cad.v3(0.0, 0.0, 0.0)))?)?
+        let strokes = [Body.new("stroke$i", cad.box(0.3, 20.0, 2.0, .Corner(cad.v3(50.0 + 5.0 * i.to_f64(), 0.0, 0.0)))?) for i in 1..3u64]
+        let _ = d.part_of_bodies("sign", strokes, .{ bodies: 2 })?
+        d
+    }
+}
+
+test "check --ends goes by the limit of each size, and keeps bodies with numbers in their names apart" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildGrowing } {
+        assert run<Growing>(["check", "--ends"])? == 0
+        let lines = [l.clone() for l in std.sys.Stdio.CaptureControl.stdout_text()?.split("\n") if l.contains(", as above")]
+        // the foot has 5 mm at both sizes, but the higher post needs more
+        assert lines.any { l => l.starts_with("  WARN foot post, as above at 2 of 2 sizes, worst with high=120 (5 mm, must be at least ") }
+        std.test.assert_eq("strokes", [l.clone() for l in lines if l == "  WARN body-width sign, as above at 2 of 2 sizes"].len(), 2)
+    }
+}
