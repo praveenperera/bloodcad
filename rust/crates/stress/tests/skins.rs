@@ -40,6 +40,14 @@ fn drawings_whose_walls_once_crossed_because_neighbors_bent_to_different_sides()
 }
 
 #[test]
+fn narrow_notches_whose_deep_sides_twist_alike() {
+    // cut into rows of their own, the two sides of each notch would run into each other
+    let tubes = [334, 1056, 1327];
+    assert_eq!(solids(SkinRun::Wall(Host::Tube), tubes), tubes.len());
+    let funnels = [223, 653, 3473];
+    assert_eq!(solids(SkinRun::Wall(Host::Funnel), funnels), funnels.len());
+}
+#[test]
 fn inlays_with_and_without_a_lip() {
     assert_eq!(solids(SkinRun::Inlay, 1..41), 40);
 }

@@ -451,6 +451,45 @@ pub fn check_file(solid: &Solid) -> Result<(), String> {
     }
 }
 
+/// How far the sides of a detail may miss the way straight up or down from the drawing, in mm. The
+/// facets of the wall, of a curve in the drawing and of the side itself are off by 0.01 each
+const SIDE_SLACK: f64 = 0.03;
+
+/// How many places on the sides of a detail are looked at
+const SIDE_PLACES: usize = 48;
+
+/// Places along the outline of a drawing, each with the share of the depth to look at below it.
+/// `None` when the drawing has no facets
+fn places_along(shape: &Drawing, radius: f64) -> Option<Vec<(V2, f64)>> {
+    let fine = Tolerance::new(0.001, 5.0).ok()?;
+    let mut places = Vec::new();
+    for l in shape.loops() {
+        let points = l.points(fine).ok()?;
+        for (&p, &q) in points.iter().zip(points.iter().cycle().skip(1)) {
+            // long sides twist the most, between their ends
+            let count = ((q - p).len() / (0.05 * radius)).ceil().min(20.0) as usize;
+            places.extend((0..count).map(|i| p + (q - p) * ((i as f64 + 0.5) / count as f64)));
+        }
+    }
+    let every = places.len().div_ceil(SIDE_PLACES).max(1);
+    let shares = [0.25, 0.5, 0.75].into_iter().cycle();
+    Some(places.into_iter().step_by(every).zip(shares).collect())
+}
+
+/// The place on the sides of a detail that the solid misses by the most, where these go up or down
+/// to a height from the drawing
+fn side_off(wall: &Wall, shape: &Drawing, height: f64, solid: &Solid) -> Option<(f64, V3)> {
+    let on = wall.part.skin_at(wall.at, wall.up).ok()?;
+    places_along(shape, wall.radius)?
+        .into_iter()
+        .filter_map(|(p, share)| {
+            let there = on.place(p, share * height);
+            let near = solid.nearest(there).ok()?;
+            Some((near.distance_to(there), there))
+        })
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+}
+
 /// Puts a random drawing on a random wall, and judges what it adds or takes
 fn skin_judge(host: Host, seed: u64) -> SkinVerdict {
     let mut v = SkinVerdict::default();
@@ -499,6 +538,13 @@ fn skin_judge(host: Host, seed: u64) -> SkinVerdict {
     if (taken - wanted).abs() > slack {
         v.faults
             .push(format!("{what} has {taken} mm3 and not {wanted}"));
+    }
+    match side_off(&wall, &shape, height, &solid) {
+        Some((off, at)) if off > SIDE_SLACK => v
+            .faults
+            .push(format!("{what} has a side that is {off} mm off at {at:?}")),
+        Some(_) => {}
+        None => v.faults.push(format!("{what} has no sides to look at")),
     }
     match check_file(&solid) {
         Ok(()) => v.is_built = true,

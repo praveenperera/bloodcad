@@ -32,13 +32,18 @@ Models use these through `bloodcad`: `Solid::{skin_at, raised, engraved, pierced
 [docs/textures.md](docs/textures.md) shows. `Solid::{inlaid, inlaid_along}` with `Inlay` and `InlayLip`, and `Nozzle` with its checks, are in
 [docs/inlays.md](docs/inlays.md).
 
-`stress skins` judges the parts by their files and by the exact surface of the host. Of 8,000 drawings from seeds 1000 to 2999, 24 are
-refused, and 2 of these should not be, see "areas that nearly touch". No part is wrong.
+`stress skins` judges the parts by their files and by the exact surface of the host. It also looks at places on the sides of each detail, which
+must lie within 0.03 mm of the way straight down from the drawing. Of 24,000 drawings from seeds 1 to 6000, 44 are refused: 43 have
+areas that nearly touch and would meet on the way in, and one is refused without need in both engines. No part is wrong.
 `stress textures all 31 200` judges 2,800 textures on walls, vases, bowls, pods and rings, with 0 faults and the same counts in both
 engines. 77 of them are refused, all on bowls and funnels. `stress skins inlay 1 3000` judges 3,000 inlays, with 0 faults and 51 refused in both.
 
 ### Changed on purpose
 
+- **Deep sides in round walls follow the drawing all the way down.** A side that crosses the wall at a slant is twisted, and Blood lays two
+  triangles over it, which are up to 0.14 mm off between its edges at 4 mm deep. Such sides now have as many rows as they need to stay
+  within the chord, all of one area the same number. So `stress digest skins` differs from Blood here. It was the same in every case at
+  the merge of inlays, before this change
 - **A refusal says what fits**: the length around a part, the reach on a ball or the stretch where the surface leans. For a height or a
   depth `bloodcad` looks for the largest that works, in steps of 0.01 mm, and has made the detail with it before it says so
 - **A cut that breaks through is called that.** Blood says that part of the drawing has no surface, as over an edge. When a smaller
@@ -55,8 +60,6 @@ engines. 77 of them are refused, all on bowls and funnels. `stress skins inlay 1
 
 ### Known limits, the same in Blood
 
-- **Steep sides in round walls**: the side of a deep cut that crosses the wall at a slant is up to 0.14 mm off between its edges, at 4 mm
-  deep. The edges themselves are right
 - **A projected cut in a ball** gave a part with corners too close for a file in 2 of 511 random drawings
 - **Areas that nearly touch**: two areas of one drawing that keep less than about 0.01 mm apart can be refused in a cut through a wall,
   where the drawing gets narrower on the way in
