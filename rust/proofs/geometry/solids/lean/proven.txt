@@ -1,0 +1,19 @@
+# What the proofs are about: file, function or constant, its digest when somebody last compared it with the proof, and the
+# theorems. `name#2` is the second one of that name in the file. `cargo run -- changed` finds what is no longer the same
+
+crates/kernel/src/clip.rs bridge 0 Clip:bridge_goes_around
+crates/kernel/src/clip.rs emit 0 Clip:pieces_go_around Clip:covered_once
+crates/kernel/src/clip.rs clip_loop 0 Clip:pieces_go_around Clip:piece_count
+crates/kernel/src/boolean/seams.rs pair_stops 0 Cutting:split_is_clean
+crates/kernel/src/boolean/seams.rs run 0 Cutting:along_balances Cutting:corner_has_two
+crates/kernel/src/boolean/seams.rs traces 0 Cutting:line_balances Cutting:crossing_has_two
+crates/kernel/src/boolean/seams.rs trace 0 Cutting:line_balances
+crates/kernel/src/boolean/seams.rs fill 0 Cutting:crossing_has_two Cutting:corner_has_two
+crates/kernel/src/boolean/cross.rs pierce 0 Cutting:same_from_both
+crates/kernel/src/boolean/clean.rs link 0 Edits:untangle_closed
+crates/kernel/src/boolean/clean.rs fan 0 Edits:moved_closed
+crates/kernel/src/boolean/clean.rs swap_edge 0 Edits:swap_closed
+crates/kernel/src/boolean/clean/merge.rs close_edge 0 Edits:moved_closed Edits:edge_closed
+crates/kernel/src/boolean/clean/untangle.rs untangle 0 Edits:untangle_closed Edits:back_to_back_closed
+crates/kernel/src/solid.rs part_fans#1 0 Edits:one_fan_each
+crates/kernel/src/solid.rs part_fans#2 0 Edits:one_fan_each
