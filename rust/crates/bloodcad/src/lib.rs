@@ -36,11 +36,13 @@ mod filament;
 mod finder;
 mod font;
 mod implicit;
+mod import;
 mod inexact;
 mod joint;
 mod json;
 mod measure;
 mod name;
+mod painted;
 mod part;
 mod path;
 mod piece;
@@ -57,6 +59,7 @@ mod text;
 mod topology;
 mod verify;
 
+pub use bloodcad_files::{DxfOptions, FilePlace, FileUnit, GlbList, PictureChannel, ScaleSource};
 pub use bloodcad_kernel::{FaceName, LatticeSurface, PathEnds, ThinParts};
 pub use bloodcad_kernel::{RoundLetters, TextAlign};
 pub use bloodcad_units::{
@@ -85,9 +88,13 @@ pub use filament::{Color, Filament};
 pub use finder::{CornerFinder, EdgeFinder, FaceFinder, Order, corners, edges, faces};
 pub use font::{Font, TextOptions, TextRoom};
 pub use implicit::{Graded, Implicit, Ramp};
+pub use import::{
+    DrawingFile, FileOutline, HeightPicture, MeshFile, ScannedPart, write_obj, write_stl_text,
+};
 pub use joint::{Dovetails, Joint, Pins, Seam};
 pub use measure::{Balance, MainBox, Unrolled};
 pub use name::Name;
+pub use painted::Painted;
 pub use part::{Body, Brim, Part, Supports};
 pub use path::Path;
 pub use place::{Axis, Direction, Move, Plane};
@@ -138,3 +145,7 @@ struct InlaysGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/fields.md")]
 struct FieldsGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/files.md")]
+struct FilesGuide;

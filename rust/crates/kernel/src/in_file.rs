@@ -42,9 +42,9 @@ pub(crate) fn round32(x: f64) -> f32 {
     x as f32 + 0.0
 }
 
-/// A point as a file holds it
+/// A point as a file holds it, with 32 bits for each number and one zero
 #[inline]
-pub(crate) fn point_in_file(p: V3) -> V3 {
+pub fn point_in_file(p: V3) -> V3 {
     v3(
         round32(p.x).into(),
         round32(p.y).into(),

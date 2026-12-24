@@ -40,14 +40,22 @@ pub fn failure(code: Code, message: &str, hint: &str, json: bool) -> Answer {
     }
 }
 
+/// What a caller asked for
+#[derive(Clone, Copy)]
+pub enum Command {
+    Check,
+    Export,
+}
+
 /// A model with everything that came of it
 pub struct Shown<'a> {
     pub source: &'a Source,
     pub build: &'a Build,
     pub edges: &'a [EdgeBuild],
     pub written: Option<&'a Written>,
-    /// A folder that still holds files of an earlier run
-    pub old_files: Option<&'a Path>,
+    pub command: Command,
+    /// A folder with files of another design
+    pub stale_files: Option<&'a Path>,
     pub is_good: bool,
 }
 
@@ -78,10 +86,15 @@ impl Shown<'_> {
                 Err(fault) => fault_text(&mut out, fault),
             }
         }
-        if let Some(folder) = self.old_files {
+        if let Some(folder) = self.stale_files {
+            // only an export would have written something
+            let start = match self.command {
+                Command::Check => "",
+                Command::Export => "nothing was written. ",
+            };
             let _ = writeln!(
                 out,
-                "nothing was written. The files in {} are older than this model",
+                "{start}The files in {} are stale: they are not of this design",
                 folder.display()
             );
         }
@@ -202,8 +215,8 @@ impl Shown<'_> {
             Err(fault) => Json::Object(vec![("problem", fault_json(fault))]),
         });
         fields.push(("export", files.unwrap_or(Json::Null)));
-        let old = self.old_files.map(|folder| folder.display().to_string());
-        fields.push(("older_files_in", Json::text_or_null(old)));
+        let stale = self.stale_files.map(|folder| folder.display().to_string());
+        fields.push(("stale_files_in", Json::text_or_null(stale)));
         line(fields)
     }
 
