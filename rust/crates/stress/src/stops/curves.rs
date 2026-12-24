@@ -1,5 +1,7 @@
 //! Sweeps, lofts, threads, springs, punches and laps that take long
 
+use std::slice::from_ref;
+
 use bloodcad_kernel::{
     Affine, Affine2, CompressionSpec, Direction, Drawing, ExtrudeOptions, FaceReach, Hand, LapGaps,
     LapSpec, LoftCourse, LoftOptions, Loop, ORIGIN, Plane, PlaneName, Profile, PunchOptions,
@@ -116,7 +118,7 @@ pub(super) const TASKS: &[Task] = &[
             };
             let (low, high) = (sheet(0.0, 0.0)?, sheet(5.0, 20.0)?);
             Ok(Box::new(move || {
-                low.loft(&[high.clone()], &LoftOptions::default())?;
+                low.loft(from_ref(&high), &LoftOptions::default())?;
                 Ok(())
             }))
         },
