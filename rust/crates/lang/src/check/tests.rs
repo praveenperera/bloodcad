@@ -294,6 +294,30 @@ fn three{other}(k: Key, a: {first}, b: {second}) -> Int {{ 1 }}"
             format!("{form}.Own")
         };
         let (a, b) = (&values.fitting[one], &values.fitting[other]);
+        // a variable goes by its name, wherever it stands, and a value beside it must not be meant for the same place
+        if one != other {
+            _ = writeln!(
+                sheet.items,
+                "fn first{other}(v{one}: {first}, v{other}: {second}) -> Int {{ 1 }}
+fn last{other}(v{other}: {second}, v{one}: {first}) -> Int {{ 1 }}"
+            );
+            for w in tried.iter().filter(|w| **w != one) {
+                let fits = b.contains(w);
+                let is_taken = *w == other || fits && !a.contains(w);
+                let w = &values.texts[*w];
+                for call in [
+                    format!("first{other}({w}, v{one})"),
+                    format!("last{other}(v{one}, {w})"),
+                ] {
+                    expected.push(Expected {
+                        call: format!("{call} with v{one}: {first}, v{other}: {second}"),
+                        fits,
+                        is_taken,
+                    });
+                    sheet.calls.push(call);
+                }
+            }
+        }
         for v in &tried {
             for w in &tried {
                 let in_turn = a.contains(v) && b.contains(w);

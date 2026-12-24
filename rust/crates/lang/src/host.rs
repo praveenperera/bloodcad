@@ -7,12 +7,13 @@ use std::rc::Rc;
 use bloodcad::{
     Axis, BoreEnd, BoreStep, Bounds3, Direction, DrawnWidth, DroppedPiece, EdgeShape, Fault,
     FaultCode, FeatureKind, FewerTriangles, FileUnit, FilledHole, Fit, Follow, FrameBodies,
-    GearHand, GearMesh, GivesWay, GripPrint, Gripped, Halves, HoleEnd, Inlaid, InnerFacing,
-    InnerSurface, LatticeSurface, Legibility, LineEnds, MainBox, MeshFaults, Move, OpenEnds,
-    OutlineShape, PictureChannel, Plane, Point2, Point3, PrintedFace, Printer, Projected,
+    GearHand, GearMesh, GivesWay, GripPrint, Gripped, Halves, Hand, HoleEnd, Inlaid, InnerFacing,
+    InnerSurface, Lapped, LatticeSurface, Legibility, LineEnds, MainBox, MeshFaults, Move,
+    OpenEnds, OutlineShape, PictureChannel, Plane, Point2, Point3, PrintedFace, Printer, Projected,
     ReliefPrint, RepairReport, Repaired, RoundLetters, RoundRoom, ScaleSource, ShaftFlat, Skin,
-    Solid, Summary, Surface, SurfaceSpot, TextAlign, TextRoom, TexturePrint, Textured, ThinParts,
-    ToothPlane, ToothStress, TrainStress, Undercut, WallSide, WallWay, Walled, WholeSkin,
+    Solid, SpringEnds, Summary, Surface, SurfaceSpot, TextAlign, TextRoom, TexturePrint, Textured,
+    ThinParts, ToothPlane, ToothStress, TrainStress, Undercut, WallSide, WallWay, Walled,
+    WholeSkin,
 };
 use bloodcad_units::{
     Angle, Area, Density, Force, Length, Mass, Pressure, Time, Torque, Typed, Volume,
@@ -20,7 +21,7 @@ use bloodcad_units::{
 
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::hint::{hint_of, place_text, without_noise};
-use crate::kinds::{AnyCode, Code, Element, Elements, Kind, KindId, Text, Variant};
+use crate::kinds::{AnyCode, Code, Element, Elements, Kind, KindId, Shared, Text, Variant};
 use crate::lexer::MOST_INT;
 use crate::machine::{Cause, Flow, GrowingList, Machine, Raised, Real, halt};
 use crate::place::{Place, alone, record};
@@ -84,10 +85,7 @@ impl<T: Given> Outcome for Result<T, Fault> {
             Err(fault) if fault.code == FaultCode::OverBudget => {
                 halt(raised_problem(&Raised::new(Cause::Step(fault), span)))
             }
-            Err(fault) => Ok(Variant::of(
-                Variant::ERR,
-                Raised::new(Cause::Step(fault), span),
-            )),
+            Err(fault) => Raised::new(Cause::Step(fault), span).into_value(machine, span),
         }
     }
 }
@@ -112,13 +110,13 @@ impl<T: Given> Outcome for OrEnd<T> {
 
 /// A fault as a problem at its call
 pub fn raised_problem(raised: &Raised) -> Diagnostic {
-    let mut problem = match &*raised.cause {
+    let mut problem = match raised.cause() {
         Cause::Own(reason) => Diagnostic::new(ErrorCode::Refused, raised.span, reason.letters()),
         Cause::Step(fault) => {
             let mut problem = Diagnostic::new(
                 ErrorCode::Geometry,
                 raised.span,
-                without_noise(&raised.cause.to_string()),
+                without_noise(&raised.cause().to_string()),
             );
             problem.details.push(("code", fault.code.as_str().into()));
             let found = fault.measured.map(|found| found.to_string());
@@ -338,6 +336,8 @@ closed! {
     WallSide [Front, Back, Middle];
     FrameBodies [One, Several];
     GearHand [Right, Left];
+    Hand [Right, Left];
+    SpringEnds [Open, OpenGround, Closed, ClosedGround];
     ToothPlane [Normal, Transverse];
     GivesWay [RingTips, InnerFeet];
     Undercut [Refused, Allowed];
@@ -513,6 +513,10 @@ open_structs! {
         "the ring" ring: ToothStress = |own: &Self| own.ring;
         "the gears have shifts, which the formula leaves out" ignores_shift: bool = |own: &Self| own.ignores_shift;
     }
+    Lapped {
+        "the piece behind the cut, with the tongue" back: Solid = |own: &Self| own.back.clone();
+        "the piece in front of the cut, with the room for the tongue" front: Solid = |own: &Self| own.front.clone();
+    }
     Walled {
         "the part" solid: Solid = |own: &Self| own.solid.clone();
         "how it was made, and how exact it is" way: WallWay = |own: &Self| own.way;
@@ -675,8 +679,9 @@ open_structs! {
 macro_rules! read_back {
     ($($ty:ident from $whole:ident;)*) => {$(
         impl Value for $ty {
-            fn from_held(held: crate::kinds::Record, _: &mut Machine, _: Span) -> Flow<Self> {
-                Place::only(<$whole as Kind>::ID).read(&held).map(|own: $whole| own.0)
+            fn from_held(held: crate::kinds::Record, machine: &mut Machine, span: Span) -> Flow<Self> {
+                let whole = Place::only(<<$whole as Opaque>::Kept as Kind>::ID).read(&held)?;
+                <$whole as Opaque>::take(whole, machine, span).map(|own| own.0)
             }
         }
     )*};
@@ -715,23 +720,32 @@ impl<A: Given, B: Given> Given for (A, B) {
 }
 
 /// An opaque value of the SDK, which does not grow by itself. What does is made by an [`Outcome`] of its own that pays for it
-pub trait Opaque: Kind {}
+pub trait Opaque: Sized + 'static {
+    /// What holds it while a model runs, whose copies take no memory
+    type Kept: Kind;
+
+    /// To what a model holds
+    fn keep(self) -> Self::Kept;
+
+    /// From what a model holds
+    fn take(kept: Self::Kept, machine: &mut Machine, span: Span) -> Flow<Self>;
+}
 
 impl<T: Opaque> Given for T {
-    type Held = T;
+    type Held = T::Kept;
 
     fn ty() -> Type {
-        Type::Geometry(T::ID)
+        Type::Geometry(<T::Kept as Kind>::ID)
     }
 
-    fn to_held(self, _: &mut Machine, _: Span) -> Flow<T> {
-        Ok(self)
+    fn to_held(self, _: &mut Machine, _: Span) -> Flow<T::Kept> {
+        Ok(self.keep())
     }
 }
 
 impl<T: Opaque> Value for T {
-    fn from_held(held: T, _: &mut Machine, _: Span) -> Flow<Self> {
-        Ok(held)
+    fn from_held(held: T::Kept, machine: &mut Machine, span: Span) -> Flow<Self> {
+        T::take(held, machine, span)
     }
 }
 
@@ -892,7 +906,7 @@ impl Function {
 }
 
 /// The printer of the run
-pub fn caller_printer(span: Span) -> Code<Printer> {
+pub fn caller_printer(span: Span) -> Code<Shared<Printer>> {
     Code::new(move |machine| match &machine.printer {
         Some(printer) => Ok(printer.clone()),
         // the checker refuses this where a value has to be known without a run
@@ -1127,7 +1141,7 @@ impl Registry {
             name,
             doc,
             <T as Given>::ty(),
-            Kind::any(Code::constant(value)),
+            Kind::any(Code::constant(value.keep())),
         ));
         self
     }
@@ -1143,7 +1157,8 @@ impl Registry {
         &mut self,
         read: impl Fn(&[u8]) -> Result<T, Fault> + 'static,
     ) -> &mut Self {
-        let read = move |bytes: &[u8]| read(bytes).map(|value| Kind::any(Code::constant(value)));
+        let read =
+            move |bytes: &[u8]| read(bytes).map(|value| Kind::any(Code::constant(value.keep())));
         self.know(&<T as Given>::ty());
         self.files.push((<T as Given>::ty(), Rc::new(read)));
         self

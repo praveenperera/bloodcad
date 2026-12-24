@@ -6,7 +6,7 @@ use bloodcad::{
 };
 
 use super::{Describe, FaceChoice};
-use crate::host::{List, Lists, Opaque, Registry};
+use crate::host::{List, Lists, Registry};
 
 /// What a drill leaves for the head of a screw where it enters
 #[derive(Clone, Copy, Debug)]
@@ -47,9 +47,6 @@ impl Describe for EdgeFinish {
         }
     }
 }
-
-impl Opaque for DrillHead {}
-impl Opaque for EdgeFinish {}
 
 pub(super) fn register(all: &mut Registry) {
     additions(all);

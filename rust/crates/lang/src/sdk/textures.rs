@@ -6,7 +6,7 @@ use bloodcad::{
 };
 
 use super::{Describe, counted};
-use crate::host::{Lists, Opaque, Registry};
+use crate::host::{Lists, Registry};
 
 /// A count from a model that the step turns into a number of its own
 #[derive(Clone, Copy, Debug)]
@@ -34,9 +34,6 @@ impl Describe for LaidTexture {
         format!("LaidTexture({} triangles)", self.0.triangles)
     }
 }
-
-impl Opaque for CutGrip {}
-impl Opaque for LaidTexture {}
 
 impl Describe for GripPattern {
     fn describe(&self) -> String {
@@ -71,11 +68,6 @@ impl Describe for Reach {
         }
     }
 }
-
-impl Opaque for GripPattern {}
-impl Opaque for GripEnd {}
-impl Opaque for HeightMap {}
-impl Opaque for Reach {}
 
 /// How a texture lies on its face, as the last arguments of a call that makes one
 struct Look {
