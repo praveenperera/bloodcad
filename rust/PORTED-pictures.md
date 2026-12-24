@@ -22,7 +22,30 @@ means the same color in every pixel and the same words in the heading and on the
 
 ## Compared
 
-COUNTS
+| Pictures | Same | Different |
+| --- | --- | --- |
+| Six designs and files, with 45 pictures of all views, cuts, zooms, overhangs, beds and marks | 81,662,618 pixels | 0 |
+| 500 random ones, 100 each of whole, from the side, cut, close by and broken | 500 pictures and what they say is wrong | 0 |
+| Pictures of a design: the box with a lid, and the nameplate raised, engraved and in two colors | every pixel | 0 |
+| Pictures of a curved channel in pieces | all but 26,000 to 73,000 pixels in each | those, most of them by 1 of 255 |
+
+The channel differs since its solid does, in the last digits of its points. The same STL files give the same pictures in both.
+
+`bloodcad-compare pictures FIRST SECOND` counts the pixels of two files or folders. `stress digest pictures` gives a line for each random
+picture, and `stress pictures` holds them against rays through all triangles, away from edges: 0 wrong.
+
+The tests of the crate need no reference. They hold boxes, balls, cylinders and turned plates against formulas, owner and height at
+every sample of ten views, and show that an overlap of 0.1 mm, a hole of 0.4 mm and a gap of 0.4 mm are seen.
+
+| Processor time | Blood | Rust |
+| --- | --- | --- |
+| Box with a lid, six views | 0.16 s | 0.15 s |
+| Channel, ten views, 2,400 pixels wide | 0.38 to 0.44 s | 0.34 s |
+| Calibration part | 0.19 s | 0.13 s |
+
+The pictures of an export take 0.3 s for the box with a lid and 1 s for a channel of eight parts, with 8 threads, and up to 410 MB until
+they are written. With 2 threads that is 0.8 s, 1.5 s and 130 MB.
+
 
 ## Changed on purpose
 
