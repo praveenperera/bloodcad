@@ -18,9 +18,17 @@ written: change the model. Where the report says `not_supported`, nothing can te
 `--except clearance:lid+box`. An ID that no requirement has is an error. All commands take `--json`. The exit code is 0 if all is well, 1 if the model is
 refused, and 2 if an argument is wrong or a file cannot be read or written.
 
-The files go to `out/` and the name of the model, or to `--out FOLDER`. `check` says when the files there are of another design, such as the
-model before its last change. A second export keeps each part at its place in the files, as projects of OrcaSlicer know them by it. `--anew`
-lays them out as for the first time and removes the files of parts that are gone. A file that somebody changed is never replaced.
+Both name every part with its size, place and volume, and for a split part each piece and pin with its size and plate, the way it prints. In the JSON
+`pieces` lists everything that prints.
+
+The files go to `out/` and the name of the model, or to `--out FOLDER`. `check` says when files there are stale, so of another design
+such as the model before its last change, and names those that somebody changed by hand. With `--json` it is `state` in `files_there`:
+`nothing`, `of_this_design`, `stale`, `incomplete` where files are gone, `changed`, or `unknown` where nobody can tell, with `reason`
+and `hint`. The lists `stale`, `missing` and `changed` name the files. A second export keeps each part at its place in the files, as
+projects of OrcaSlicer know them by it. `--anew` lays them out as for the first time and removes the files of parts that are gone.
+A file that somebody changed is never replaced: the export is refused then, also where `check` had only called the files stale, as
+it does not know of files that no export has named. Lines that begin with `left` name files of an earlier export that are still there.
+After `--anew` such a file no longer fits the new ones, so do not open it together with them.
 
 The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bcad) and [channel](../models/channel.bcad) show most of it.
 
@@ -108,21 +116,24 @@ meant as the diameter. `bloodcad calls circle` shows the names. The three parts 
 
 ## Drawings and solids
 
-- `rectangle`, `circle`, `rounded_rectangle`, `polygon(points)?` and `path(from)?.line(to)?..close()?` give a `Loop`. All but the last two lie around
+- `rectangle`, `circle`, `rounded_rectangle`, `regular(sides: 6, across: 7mm)?`, `polygon(points)?` and `path(from)?.line(to)?..close()?` give a `Loop`. All but the last two lie around
   the origin, or around a point as in `circle(radius: 2mm, at: (9mm, 0mm))?`. Loops and drawings join and cut each other,
   and `outline.with_holes(loops)?` takes many holes at once
 - `drawing.extrude(5mm)?` goes up from the ground. `on: plane` puts the drawing elsewhere: `GROUND` faces up, `FRONT` faces -Y with the y of the drawing
   upward, and `SIDE` faces X. `FRONT.moved((0mm, 10mm, 0mm))?` is farther back, and `plane(at, facing)?` is any other. The y of a
   drawing goes up on every plane that is not level, and `.with_x(X)?` turns it there
 - `half.revolve(around: Z, on: FRONT)?` makes a turned part from half of its section, with the distance from the axis as x and the height as y
-- `cylinder` and `cone` stand upright at a point. `bar(from: a, to: b, radius: 2mm).solid()?` lies or leans, as for a hole from the side
+- `cylinder` and `cone` stand upright at a point. `cylinder_along(from: a, to: b, radius: 2mm)?` lies or leans, as for a hole from the side
+- `at + Z * 5mm` is the point 5 mm above another, and `axis.at(5mm)` one along an axis. `way.angle_to(other)` is the angle between two directions
 - `solid.moved((0mm, 0mm, 5mm))?` shifts, `solid.moved(turn(30deg, around: Z))?` turns, and `mirror(through: plane)` mirrors
 
 ## Steps that can fail
 
 A call that can fail gives a `Result`. `?` takes the value out, or ends the function with the `Fault`. Leaving a `Result` unused is an error,
 also when it has a name that nothing reads or lies in a list or record. The same holds for a parameter
-that takes a `Result` and never looks at it. A name that begins with `_` says that a failure does not matter.
+that takes a `Result` and never looks at it, and for a field that no place of the model reads while it reads others beside it. That goes by
+the type: where the field is read from one value, nothing is said about another value of the same type whose field nobody reads. A name that
+begins with `_` says that a failure does not matter.
 A function that returns `Result<T>` may end in a `T` or in a `Result<T>`. `ensure(wall < width / 4, "the walls leave no room")?` refuses sizes
 that do not go together, and `return Err(fault("why"))` ends a function anywhere. A value that may be missing, an
 `Option`, becomes one that can fail with `value.ok_or("why it has to be there")?`, or another value with `value.or(other)`. To go on after a

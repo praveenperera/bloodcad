@@ -40,8 +40,8 @@ whole_skin}`, `FreeSkin` and `Solid::{raised_free_texture, engraved_free_texture
 [docs/inlays.md](docs/inlays.md).
 
 `stress skins` judges the parts by their files and by the exact surface of the host. It also looks at places on the sides of each detail, which
-must lie within 0.03 mm of the way straight down from the drawing. Of 24,000 drawings from seeds 1 to 6000, 44 are refused: 43 have
-areas that nearly touch and would meet on the way in, and one is refused without need in both engines. No part is wrong.
+must lie within 0.03 mm of the way straight down from the drawing. Of 24,000 drawings from seeds 1 to 6000, 44 are refused, all as
+they have areas that nearly touch or would meet on the way in. No part is wrong.
 `stress skins fall 1 12000` lets 12,000 drawings fall onto balls up to 80 mm from the origin: 1 refused, 0 wrong. Before the changes below
 it found 14 faults in the first 6,000.
 `stress textures all 31 200` judges 2,800 textures on walls, vases, bowls, pods and rings, with 0 faults and the same counts in both
@@ -66,6 +66,8 @@ bends more tightly than the relief is deep. `stress skins inlay 1 3000` judges 3
 - **A cut that breaks through is called that.** Blood says that part of the drawing has no surface, as over an edge. When a smaller
   depth works, `bloodcad` says `through_wall`, or `blocked` when a raised drawing runs into an overhang. Nobody has to name
   the thickness of a wall, as Blood asks for
+- **Areas a hair apart are called areas that meet**, with the place between them. Two areas 0.00045 mm apart, as at seed 553 of `skins bulge`,
+  end in a fold that no Boolean can undo, and Blood says that the surface of the part folds back onto itself, without a place
 - **What a nozzle cannot print is a fault with a size**: `Nozzle::check_drawing`, `check_relief`, `check_grip` and `check_texture`. Blood gives only
   the answers and numbers, which a model has to ask for
 - **A wrong lip is refused before any geometry**, with both sizes

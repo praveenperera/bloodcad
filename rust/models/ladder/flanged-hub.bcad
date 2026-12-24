@@ -8,8 +8,7 @@ fn build() -> Result<Design> {
     let hub = flange.join(cylinder(radius: 12mm, height: 26mm, at: (0mm, 0mm, 0mm))?)?
     let bore = cylinder(radius: 4.2mm, height: 28mm, at: (0mm, 0mm, -1mm))?
     // 13.3 mm from flat to flat, and two of the flats face along x
-    let corner = 13.3mm / 2 / cos(30deg)
-    let hexagon = polygon(for i in 0..6 { (corner * sin(60deg * i), corner * cos(60deg * i)) }.reversed())?
+    let hexagon = regular(sides: 6, across: 13.3mm)?.turned(90deg)?
     let nut = hexagon.extrude(10mm, on: plane(at: (0mm, 0mm, 19.2mm), facing: Z)?)?
     let holes = for i in 0..screws {
         let turn = 360deg / screws * i

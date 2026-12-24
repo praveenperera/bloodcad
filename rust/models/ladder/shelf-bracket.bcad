@@ -12,7 +12,7 @@ fn bracket() -> Result<Solid> {
     let brace = upright([(3mm, 3mm), (50mm, 3mm), (50mm, 6mm), (6mm, 60mm), (3mm, 60mm)], width: 6mm)?
     for y in [-12mm, 12mm] with body = sides.join(brace)? {
         let down = cylinder(radius: 2.75mm, height: 8mm, at: (45mm, y, -1mm))?
-        let into = bar(from: (-1mm, y, 55mm), to: (7mm, y, 55mm), radius: 2.75mm).solid()?
+        let into = cylinder_along(from: (-1mm, y, 55mm), to: (7mm, y, 55mm), radius: 2.75mm)?
         body.cut(down)?.cut(into)?
     }
 }

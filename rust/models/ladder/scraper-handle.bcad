@@ -1,0 +1,61 @@
+//! A bent handle for a scraper: a hard core with a plate, and a soft skin around it that swells between four fingers
+
+/// How deep the skin narrows for the fingers, to each side
+input waves: Length = 1.5mm in 0mm..=2mm
+
+/// The spine is an arc around a line along y below the front
+let bend = 160mm
+let turn_of_skin = 45deg
+let hub = (0mm, 0mm, -bend)
+
+fn build() -> Result<Design> {
+    let around = axis(through: hub, along: Y)
+    let half = 7mm
+    let side = half / cos(30deg)
+    let hexagon = polygon([(side, 0mm), (side / 2, half), (-side / 2, half), (-side, 0mm), (-side / 2, -half), (side / 2, -half)])?
+    let bar = hexagon.revolve(around: around, angle: 110mm / bend * 1rad, on: SIDE)?
+    let plate = shield()?.revolve(around: axis(through: hub, along: -Y), angle: 4mm / bend * 1rad, on: SIDE)?
+    let inside = bar.join(plate)?
+
+    let pins = for x in [8mm, 18mm] { bar(from: (x, -30mm, 0mm), to: (x, 30mm, 0mm), radius: 1.6mm).solid()? }
+    let slot = box(width: 34mm, depth: 2.2mm, height: 8mm, center: (7mm, 0mm, 0mm))?
+    let core = inside.cut_all(pins.concat([slot]))?
+    let skin = skin()?.join(tip()?)?.cut(inside)?.cut_all(pins)?
+    let bodies = [
+        body("core", core, filament(slot: 1, name: "hard", color: rgb(60, 60, 60))?)?,
+        body("skin", skin, filament(slot: 2, name: "soft", color: rgb(220, 90, 40))?)?,
+    ]
+    design(parts: [part_of_bodies("handle", bodies, supports: .Everywhere, least_contact: 0mm2, most_overhang: 4000mm2)?])
+}
+
+/// The outline of the plate, of two half ellipses
+fn shield() -> Result<Drawing> {
+    let above = rectangle(width: 40mm, height: 20mm, at: (0mm, 10mm))?
+    let below = rectangle(width: 40mm, height: 20mm, at: (0mm, -10mm))?
+    ellipse(radius_x: 17mm, radius_y: 15mm)?.common(above)?.join(ellipse(radius_x: 17mm, radius_y: 15.5mm)?.common(below)?)
+}
+
+fn skin() -> Result<Solid> {
+    let rows = for i in 0..=80 { ring(turn_of_skin * (i / 80), t: i / 80, share: 1) }
+    surface_through(rows, row_ends: .Ring)?.filled()
+}
+/// The skin closes behind the end of the spine like the end of an ellipse
+fn tip() -> Result<Solid> {
+    let rows = for i in 0..=24 {
+        let on = 90deg * (i / 24)
+        ring(turn_of_skin + 10mm / bend * 1rad * sin(on), t: 1, share: cos(on))
+    }
+    surface_through(rows, row_ends: .Ring)?.filled()
+}
+
+/// One cut through the skin, square to the spine
+fn ring(at: Angle, t: Number, share: Number) -> List<Point3> {
+    let wide = 11mm + 3mm * (2 * t - 1).pow(2)
+    let below = 14mm - waves * cos(360deg * 4 * t)
+    for i in 0..96 {
+        let way = 360deg * i / 96
+        let y = wide * cos(way) * share
+        let up = (if i <= 48 { 12mm } else { below }) * sin(way) * share
+        ((bend + up) * sin(at), y, (bend + up) * cos(at) - bend)
+    }
+}

@@ -1,16 +1,16 @@
 //! Results as text for people and as JSON for programs, with the same content
 
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use bloodcad::{Answer as Found, Fault, FaultPlace, Limits, Report, Solid, Verdict};
+use bloodcad::{Answer as Found, Fault, Limits, PrintedPiece, Report, Solid, Verdict};
 use bloodcad_lang::diagnostic::Code;
 use bloodcad_lang::json::Json;
 use bloodcad_lang::source::Source;
-use bloodcad_lang::{InputInfo, hint_of};
+use bloodcad_lang::{InputInfo, hint_of, place_text, without_noise};
 
-use crate::model::{Build, EdgeBuild, Judged, Misnamed, Written};
+use crate::model::{Build, Compared, EdgeBuild, FilesThere, Judged, Misnamed, Written};
 use crate::{Answer, End};
 
 /// One JSON object on a line of its own
@@ -59,8 +59,8 @@ pub struct Shown<'a> {
     pub edges: &'a [EdgeBuild],
     pub written: Option<&'a Written>,
     pub command: Command,
-    /// A folder with files of another design
-    pub stale_files: Option<&'a Path>,
+    /// The folder of the files, and what an earlier export left there. Nothing after a new export
+    pub there: Option<(&'a Path, FilesThere)>,
     pub is_good: bool,
 }
 
@@ -87,21 +87,27 @@ impl Shown<'_> {
                     for file in &export.files {
                         let _ = writeln!(out, "wrote {}", file.display());
                     }
+                    for (file, meaning) in written.left() {
+                        let _ = writeln!(out, "left {}: {meaning}", file.display());
+                    }
                 }
                 Err(fault) => fault_text(&mut out, fault),
             }
         }
-        if let Some(folder) = self.stale_files {
+        if let Some((folder, there)) = &self.there {
             // only an export would have written something
             let start = match self.command {
                 Command::Check => "",
                 Command::Export => "nothing was written. ",
             };
-            let _ = writeln!(
-                out,
-                "{start}The files in {} are stale: they are not of this design",
-                folder.display()
-            );
+            // what stops an export can also be why nobody can tell, and once is enough
+            let is_told = match (self.written.map(|own| &own.result), there) {
+                (Some(Err(fault)), FilesThere::Unknown { why, .. }) => fault.reason == *why,
+                _ => false,
+            };
+            if !is_told {
+                there_text(&mut out, start, folder, there);
+            }
         }
         let _ = writeln!(out, "{}", self.last_line());
         out
@@ -171,10 +177,12 @@ impl Shown<'_> {
             }
             Judged::Verified(verified) => {
                 parts_text(out, verified.design());
+                pieces_text(out, verified.design(), &verified.pieces());
                 let _ = writeln!(out, "{}", verified.report());
             }
             Judged::Refused(refused) => {
                 parts_text(out, &refused.design);
+                pieces_text(out, &refused.design, &refused.pieces());
                 let _ = writeln!(out, "{}", refused.report);
                 open_text(out, &refused.report);
             }
@@ -215,13 +223,28 @@ impl Shown<'_> {
                             .collect(),
                     ),
                 ),
+                (
+                    "left",
+                    Json::List(
+                        written
+                            .left()
+                            .map(|(file, meaning)| {
+                                Json::Object(vec![
+                                    ("file", file.display().to_string().into()),
+                                    ("text", meaning.into()),
+                                ])
+                            })
+                            .collect(),
+                    ),
+                ),
                 ("write_ms", in_ms(written.time)),
             ]),
             Err(fault) => Json::Object(vec![("problem", fault_json(fault))]),
         });
         fields.push(("export", files.unwrap_or(Json::Null)));
-        let stale = self.stale_files.map(|folder| folder.display().to_string());
-        fields.push(("stale_files_in", Json::text_or_null(stale)));
+        let there = self.there.as_ref();
+        let there = there.map(|(folder, there)| there_json(folder, there));
+        fields.push(("files_there", there.unwrap_or(Json::Null)));
         line(fields)
     }
 
@@ -239,11 +262,12 @@ impl Shown<'_> {
                 ("text", text.as_str().into()),
             ])
         });
-        let (parts, report) = match &build.judged {
-            Judged::NoDesign => (Json::List(Vec::new()), Json::Null),
+        let none = || Json::List(Vec::new());
+        let (parts, pieces, report) = match &build.judged {
+            Judged::NoDesign => (none(), none(), Json::Null),
             Judged::Stopped(fault) => {
                 problems.push(fault_json(fault));
-                (Json::List(Vec::new()), Json::Null)
+                (none(), none(), Json::Null)
             }
             Judged::Misnamed(own) => {
                 problems.extend(misnamed(own).map(|(message, hint)| {
@@ -254,11 +278,16 @@ impl Shown<'_> {
                         ("hint", hint.into()),
                     ])
                 }));
-                (parts_json(&own.design), report_json(&own.report))
+                (parts_json(&own.design), none(), report_json(&own.report))
             }
-            Judged::Refused(refused) => (parts_json(&refused.design), report_json(&refused.report)),
+            Judged::Refused(refused) => (
+                parts_json(&refused.design),
+                pieces_json(&refused.pieces()),
+                report_json(&refused.report),
+            ),
             Judged::Verified(verified) => (
                 parts_json(verified.design()),
+                pieces_json(&verified.pieces()),
                 report_json(verified.report()),
             ),
         };
@@ -266,12 +295,117 @@ impl Shown<'_> {
             ("problems", Json::List(problems)),
             ("log", Json::List(log.collect())),
             ("parts", parts),
+            ("pieces", pieces),
             ("report", report),
             ("check_ms", in_ms(outcome.check_time)),
             ("build_ms", in_ms(outcome.run_time)),
             ("verify_ms", in_ms(build.verify_time)),
         ]
     }
+}
+
+/// Says what is wrong with the files of an earlier export, and nothing if they are of this design
+fn there_text(out: &mut String, start: &str, folder: &Path, there: &FilesThere) {
+    let folder = folder.display();
+    let own = match there {
+        FilesThere::Nothing => return,
+        FilesThere::Unknown { why, hint } => {
+            let _ = writeln!(
+                out,
+                "{start}Nobody can tell whether the files in {folder} are of this design: {why}"
+            );
+            if let Some(hint) = hint {
+                let _ = writeln!(out, "  hint: {hint}");
+            }
+            return;
+        }
+        FilesThere::Compared(own) => own,
+    };
+    let headline = match state(own) {
+        State::OfThisDesign => return,
+        State::Stale => {
+            "are stale: they are not of this design. Do not print them, and export again"
+        }
+        State::Incomplete => "are not complete. Export again",
+        State::Changed => "are of this design, but for what somebody changed since",
+    };
+    let _ = writeln!(out, "{start}The files in {folder} {headline}");
+    for (files, word, meaning) in [
+        (
+            &own.stale,
+            "stale",
+            "it is of another design or of an earlier state of this one",
+        ),
+        (&own.missing, "missing", "an export wrote it and it is gone"),
+        (
+            &own.changed,
+            "changed",
+            "somebody changed it since an export wrote it",
+        ),
+    ] {
+        for file in files {
+            let _ = writeln!(out, "{word} {}: {meaning}", file.display());
+        }
+    }
+}
+
+/// What a reader has to know first about files that were compared
+#[derive(Clone, Copy)]
+enum State {
+    OfThisDesign,
+    Stale,
+    Incomplete,
+    Changed,
+}
+
+/// The worst that is true of any of them
+fn state(own: &Compared) -> State {
+    if !own.stale.is_empty() {
+        State::Stale
+    } else if !own.missing.is_empty() {
+        State::Incomplete
+    } else if !own.changed.is_empty() {
+        State::Changed
+    } else {
+        State::OfThisDesign
+    }
+}
+
+fn there_json(folder: &Path, there: &FilesThere) -> Json {
+    let none = Compared::default();
+    let (name, own, unknown) = match there {
+        FilesThere::Nothing => ("nothing", &none, None),
+        FilesThere::Unknown { why, hint } => ("unknown", &none, Some((why, hint))),
+        FilesThere::Compared(own) => {
+            let name = match state(own) {
+                State::OfThisDesign => "of_this_design",
+                State::Stale => "stale",
+                State::Incomplete => "incomplete",
+                State::Changed => "changed",
+            };
+            (name, own, None)
+        }
+    };
+    Json::Object(vec![
+        ("folder", folder.display().to_string().into()),
+        ("state", name.into()),
+        ("stale", paths_json(&own.stale)),
+        ("missing", paths_json(&own.missing)),
+        ("changed", paths_json(&own.changed)),
+        (
+            "reason",
+            Json::text_or_null(unknown.map(|(why, _)| why.clone())),
+        ),
+        (
+            "hint",
+            Json::text_or_null(unknown.and_then(|(_, hint)| hint.clone())),
+        ),
+    ])
+}
+
+fn paths_json(files: &[PathBuf]) -> Json {
+    let files = files.iter().map(|file| file.display().to_string().into());
+    Json::List(files.collect())
 }
 
 fn counted(count: usize, one: &'static str, more: &'static str) -> &'static str {
@@ -323,10 +457,13 @@ fn open_text(out: &mut String, report: &Report) {
             ),
             Verdict::NotClear => format!(
                 "change the model so that {id} has more room to its limit: {}",
-                answer.text
+                without_noise(&answer.text)
             ),
             Verdict::Holds | Verdict::Fails => {
-                format!("change the model so that {id} holds: {}", answer.text)
+                format!(
+                    "change the model so that {id} holds: {}",
+                    without_noise(&answer.text)
+                )
             }
         };
         if !told.contains(&hint) {
@@ -359,19 +496,50 @@ fn parts_text(out: &mut String, design: &bloodcad::Design) {
     }
 }
 
+/// What a split part prints as. Any other part prints as one piece with its own name
+fn pieces_text(out: &mut String, design: &bloodcad::Design, pieces: &[PrintedPiece]) {
+    for piece in pieces {
+        if design.parts().iter().any(|part| *part.name() == piece.name) {
+            continue;
+        }
+        let plate = piece.plate.map(|own| format!(" on plate {own}"));
+        let _ = writeln!(
+            out,
+            "piece {}: prints{} with size {}, volume {:.3}",
+            piece.name,
+            plate.unwrap_or_default(),
+            corner(piece.size),
+            piece.volume
+        );
+    }
+}
+
 /// A place with as many digits as a reader needs. The JSON has all of them
 fn corner(at: bloodcad::Point3) -> String {
     format!("({:.3}, {:.3}, {:.3})", at.x, at.y, at.z)
 }
 
+fn point(at: bloodcad::Point3) -> Json {
+    Json::List(
+        [at.x, at.y, at.z]
+            .map(|own| Json::Number(own.in_mm()))
+            .into(),
+    )
+}
+
+fn pieces_json(pieces: &[PrintedPiece]) -> Json {
+    let pieces = pieces.iter().map(|piece| {
+        Json::Object(vec![
+            ("name", piece.name.as_str().into()),
+            ("plate", piece.plate.map_or(Json::Null, Json::from)),
+            ("size_mm", point(piece.size)),
+            ("volume_mm3", Json::Number(piece.volume.in_mm3())),
+        ])
+    });
+    Json::List(pieces.collect())
+}
+
 fn parts_json(design: &bloodcad::Design) -> Json {
-    let point = |at: bloodcad::Point3| {
-        Json::List(
-            [at.x, at.y, at.z]
-                .map(|own| Json::Number(own.in_mm()))
-                .into(),
-        )
-    };
     let parts = design.parts().iter().map(|part| {
         let bodies = part.bodies();
         let bodies = bodies.iter().map(|body| {
@@ -461,11 +629,16 @@ fn fault_text(out: &mut String, fault: &Fault) {
     let _ = writeln!(
         out,
         "error[{}]: {}: {}",
-        fault.code, fault.subject, fault.reason
+        fault.code,
+        fault.subject,
+        without_noise(&fault.reason)
     );
+    if let Some(place) = fault.place {
+        let _ = writeln!(out, "  near: {}", place_text(place));
+    }
     for (name, value) in [("found", fault.measured), ("expected", fault.required)] {
         if let Some(value) = value {
-            let _ = writeln!(out, "  {name}: {value}");
+            let _ = writeln!(out, "  {name}: {}", without_noise(&value.to_string()));
         }
     }
     if let Some(hint) = hint_of(fault) {
@@ -474,16 +647,12 @@ fn fault_text(out: &mut String, fault: &Fault) {
 }
 
 fn fault_json(fault: &Fault) -> Json {
-    let place = fault.place.map(|place| match place {
-        FaultPlace::Drawing(at) => at.to_string(),
-        FaultPlace::Space(at) => at.to_string(),
-    });
     Json::Object(vec![
         ("code", fault.code.as_str().into()),
         ("severity", "error".into()),
         (
             "message",
-            format!("{}: {}", fault.subject, fault.reason).into(),
+            format!("{}: {}", fault.subject, without_noise(&fault.reason)).into(),
         ),
         (
             "found",
@@ -493,7 +662,7 @@ fn fault_json(fault: &Fault) -> Json {
             "expected",
             Json::text_or_null(fault.required.map(|own| own.to_string())),
         ),
-        ("place", Json::text_or_null(place)),
+        ("place", Json::text_or_null(fault.place.map(place_text))),
         ("hint", Json::text_or_null(hint_of(fault))),
     ])
 }

@@ -36,7 +36,7 @@ fn start(i: Int) -> Length { -long / 2 + step * i }
 
 /// A bar along the axis of the pin
 fn rod(radius: Length, from: Length, to: Length) -> Result<Solid> {
-    bar(from: (0mm, from, 6mm), to: (0mm, to, 6mm), radius: radius).solid()
+    cylinder_along(from: (0mm, from, 6mm), to: (0mm, to, 6mm), radius: radius)
 }
 fn block(from: Point3, to: Point3) -> Result<Solid> {
     let size = to - from
