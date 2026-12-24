@@ -129,6 +129,11 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "",
             "",
         ),
+        Code::UnknownTopic => (
+            "The guide has nothing about these words, and the answer names what is most like them. `bloodcad guide` without words lists all sections.",
+            "",
+            "",
+        ),
         Code::BadProfile => (
             "The file behind `--printer`, or printer.json beside the model, is not the JSON profile of a printer. It is never left out in silence, since the parts would then fit another printer.",
             "",

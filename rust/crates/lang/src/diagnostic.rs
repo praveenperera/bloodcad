@@ -146,6 +146,8 @@ codes! {
     UnknownException "unknown_exception"
     /// A code that does not exist, looked up
     UnknownCode "unknown_code"
+    /// A topic that the guide does not have
+    UnknownTopic "unknown_topic"
     /// The profile of a printer that is none
     BadProfile "bad_printer_profile"
     /// A file with sizes that is none

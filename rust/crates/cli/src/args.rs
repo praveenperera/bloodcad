@@ -48,6 +48,8 @@ pub enum Command {
     /// Measure the parts of an STL, 3MF, OBJ, GLB or STEP file: size, volume, thinnest wall and narrowest gap, and between two parts how far
     /// apart they are
     Measure(MeasureArgs),
+    /// Look something up: a task in a few words, a call, an error, or a section of the guide. Without a topic, say what there is
+    Guide(GuideArgs),
     /// Start a model from a box with a lid
     New(NewArgs),
     /// List what a model can call: all of it, what works on a type such as Solid, or what has a word in it
@@ -68,7 +70,7 @@ impl Command {
             Self::Fmt { files, .. } => files.clone(),
             Self::Listing { file, .. } => vec![file.clone()],
             Self::Measure(own) => own.files.clone(),
-            Self::New(_) | Self::Explain { .. } | Self::Calls { .. } => Vec::new(),
+            Self::New(_) | Self::Guide(_) | Self::Explain { .. } | Self::Calls { .. } => Vec::new(),
         }
     }
 
@@ -78,6 +80,7 @@ impl Command {
             Self::Export(own) => own.model.json,
             Self::List(own) => own.json,
             Self::Measure(own) => own.json,
+            Self::Guide(own) => own.json,
             Self::New(own) => own.json,
             Self::Fmt { json, .. }
             | Self::Explain { json, .. }
@@ -107,6 +110,16 @@ pub struct MeasureArgs {
     /// Also list each face with its place, direction, radius or angle
     #[arg(long)]
     pub faces: bool,
+    /// Print one JSON object
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(ClapArgs)]
+pub struct GuideArgs {
+    /// Such as: round edges, extrude, too_thin or faces.md#names. Loose words are one topic, and each name or quoted text is one of its own
+    #[arg(value_name = "WORDS")]
+    pub words: Vec<String>,
     /// Print one JSON object
     #[arg(long)]
     pub json: bool,

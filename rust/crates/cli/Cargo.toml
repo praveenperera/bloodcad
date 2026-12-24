@@ -11,6 +11,7 @@ publish.workspace = true
 bloodcad = { workspace = true }
 bloodcad-kernel = { workspace = true }
 bloodcad-lang = { workspace = true }
+bloodcad-trig = { workspace = true }
 clap = { workspace = true }
 mimalloc = { workspace = true }
 serde = { version = "1", features = ["derive"] }
@@ -21,7 +22,6 @@ sha2 = { workspace = true }
 bloodcad-check = { workspace = true }
 bloodcad-compare = { path = "../compare" }
 bloodcad-models = { path = "../models" }
-bloodcad-trig = { workspace = true }
 tempfile = "3"
 
 [lints]
