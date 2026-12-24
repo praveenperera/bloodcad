@@ -371,7 +371,7 @@ impl<'t, 's> Rims<'t, 's> {
     }
 
     /// How deep the facets of some cylinders lie under their surface, in mm
-    fn sag_of(&self, walls: &[FaceId]) -> f64 {
+    pub(super) fn sag_of(&self, walls: &[FaceId]) -> f64 {
         let mut most = 0.0_f64;
         for &f in walls {
             let surface = self.surface(f);
@@ -388,7 +388,7 @@ impl<'t, 's> Rims<'t, 's> {
     }
 
     /// Whether a face is narrower than `wide` mm, so that it only fills the gap between facets
-    fn is_ledge(&self, f: FaceId, wide: f64) -> bool {
+    pub(super) fn is_ledge(&self, f: FaceId, wide: f64) -> bool {
         let surface = self.surface(f);
         if !(matches!(surface, Surface::Flat { .. }) || surface.is_free()) {
             return false;
