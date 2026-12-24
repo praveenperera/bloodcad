@@ -72,6 +72,21 @@ impl Bounds {
     }
 
     #[inline]
+    /// Its eight corners
+    pub(crate) fn corners(self) -> [V3; 8] {
+        let (l, h) = (self.low, self.high);
+        [
+            l,
+            v3(h.x, l.y, l.z),
+            v3(l.x, h.y, l.z),
+            v3(h.x, h.y, l.z),
+            v3(l.x, l.y, h.z),
+            v3(h.x, l.y, h.z),
+            v3(l.x, h.y, h.z),
+            h,
+        ]
+    }
+
     pub(crate) fn grown(self, by: f64) -> Self {
         let d = v3(by, by, by);
         Self {

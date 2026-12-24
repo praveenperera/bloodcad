@@ -161,11 +161,14 @@ pub use implicit::{Implicit, PathEnds};
 pub use in_file::point_in_file;
 pub use inspect_error::{InspectError, InspectErrorKind};
 pub use interference::{Clash, Interference};
-pub use joint::JointError;
+pub use joint::{JointError, JointFault};
 pub use mass::{Inertia, LinearProps, MainBox, MaterialDensity, SurfaceProps, VolumeProps};
 pub use mates::{MateError, MateFailure, MateGeometry, MatePair, MateRule, MateSolution, Mates};
 pub use mesh::Mesh;
-pub use motion::{PartMove, placement_at};
+pub use motion::{
+    Approach, Motion, MotionError, MotionReport, PartMove, PartPath, PartRest, Play, PlayStop,
+    placement_at, play_of, screw_moves,
+};
 pub use nearest::Nearby;
 pub use nearest::closest_on_triangle;
 pub use offset::{GridWall, NoExactWall, OffsetError, WallTrouble};

@@ -13,6 +13,7 @@ mod gears {
     mod drives;
     mod pairs;
     mod planets;
+    mod running;
     mod shapes;
 }
 
