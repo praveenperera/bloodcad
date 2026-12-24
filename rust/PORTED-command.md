@@ -20,3 +20,4 @@ does the work of both, since a model needs no compiler and no project around it.
 | no limit of its own | `--seconds N` of `check` and `export`, `cli/src/args.rs` | new: from 1 to 3600, for a build and again for its checks, and the hint about time names it |
 | a trace of the program | exit code 3, `cli/src/crash.rs` | new: told as a mistake of bloodcad, with its place and the files that were written |
 | `guide WORDS` | the same, `cli/src/guide.rs` | same rules for topics, lengths and near names. Changed: the pages are in the program, words that nothing has are named, and an answer with something left out fails |
+| which changed size broke the model | the same, `cli/src/blame.rs` | same. Changed: the words of an `ensure` are reason enough, and it gives up after a minute |

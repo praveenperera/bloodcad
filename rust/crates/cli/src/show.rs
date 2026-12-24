@@ -14,6 +14,7 @@ use bloodcad_lang::{
     InputInfo, Limits as RunLimits, hint_of, place_text, said_here, without_noise,
 };
 
+use crate::blame::Blame;
 use crate::model::{
     Build, Compared, Done, EndsTried, Files, FilesThere, Judged, Misnamed, Results, StepWritten,
     Written,
@@ -271,6 +272,9 @@ impl Shown<'_> {
         for problem in &build.outcome.checked.problems {
             let _ = writeln!(out, "{}", problem.render(self.source));
         }
+        if let Some(blame) = &build.blame {
+            let _ = writeln!(out, "  {}", blame.text());
+        }
         match &build.judged {
             Judged::NoDesign | Judged::ModelRefuses(_) => {}
             Judged::Stopped(fault) => fault_text(out, fault),
@@ -318,6 +322,8 @@ impl Shown<'_> {
             ),
         ];
         fields.extend(build_json(self.source, &done.build));
+        let blame = done.build.blame.as_ref();
+        fields.push(("blame", blame.map_or(Json::Null, Blame::json)));
         let ends = match &done.ends {
             EndsTried::NotAsked | EndsTried::Skipped => Json::Null,
             EndsTried::Tried(ends) => ends.json(),

@@ -16,6 +16,7 @@ use bloodcad_lang::source::Source;
 use bloodcad_lang::{Checked, FileName, Job, Limits, Outcome, check_sizes, hint_of, run};
 
 use crate::args::{CheckArgs, ExportArgs, ModelArgs};
+use crate::blame::{AtDefault, Blame, Tried, blame, is_blamable, is_of_a_limit};
 use crate::crash::will_write;
 use crate::ends::{self, EndBuild, Ends, MOST_BUILDS, Moved, try_ends};
 use crate::file::{put, read};
@@ -77,6 +78,8 @@ pub struct Build {
     pub judged: Judged,
     /// How long the checks took
     pub verify_time: Duration,
+    /// Which of the changed sizes keeps it from being built, if somebody looked for it
+    pub blame: Option<Blame>,
 }
 
 impl Build {
@@ -507,7 +510,52 @@ impl Session {
             outcome,
             judged,
             verify_time: start.elapsed(),
+            blame: None,
         }
+    }
+
+    /// Whether sizes give a design in this time, whatever its checks say
+    fn try_sizes(&self, sizes: &Sizes, time: Duration) -> Tried {
+        let read = |name: FileName<'_>| self.read(name);
+        let outcome = run(&Job {
+            source: &self.source,
+            sizes,
+            printer: self.printer.printer.clone(),
+            limits: Limits {
+                time: time.min(self.limits.time),
+                ..self.limits
+            },
+            read: &read,
+        });
+        match outcome.design {
+            Some(_) => Tried::Built,
+            None if outcome.checked.problems.iter().any(is_of_a_limit) => Tried::Unknown,
+            None => Tried::Refused,
+        }
+    }
+
+    /// Looks for the size that keeps a model from being built
+    fn blame(&self, run: &Run, build: &Build) -> Option<Blame> {
+        let Judged::NoDesign = build.judged else {
+            return None;
+        };
+        let checked = &build.outcome.checked;
+        if !is_blamable(&checked.problems) {
+            return None;
+        }
+        let changed = checked.inputs.iter().filter(|input| {
+            let mut own = run.sizes.iter().filter(|(name, _)| *name == input.name);
+            own.any(|(_, value)| *value != input.default)
+        });
+        let changed: Vec<AtDefault> = changed
+            .map(|input| AtDefault {
+                name: input.name.clone(),
+                default: input.default.clone(),
+            })
+            .collect();
+        blame(&run.sizes, &changed, &mut |sizes, time| {
+            self.try_sizes(sizes, time)
+        })
     }
 
     /// The build that the caller asked for. Its exceptions have to be about something
@@ -515,13 +563,18 @@ impl Session {
     /// At the edges of a size a part or a fit may be gone, so they count only here
     pub fn main_build(&self, run: &Run) -> Build {
         let build = self.build(&run.sizes, &Exceptions::named(&self.exceptions));
+        let blame = self.blame(run, &build);
         let judged = match build.judged {
             Judged::Refused(refused) if !refused.unknown.is_empty() => {
                 Judged::Misnamed(Box::new(Misnamed::of(*refused)))
             }
             other => other,
         };
-        Build { judged, ..build }
+        Build {
+            judged,
+            blame,
+            ..build
+        }
     }
 
     /// Builds with the sizes at the ends of their ranges, if the sizes as given hold
@@ -620,6 +673,7 @@ impl Session {
                     },
                     judged: Judged::NoDesign,
                     verify_time: Duration::ZERO,
+                    blame: None,
                 };
                 Results::One(Box::new(Done {
                     run,
