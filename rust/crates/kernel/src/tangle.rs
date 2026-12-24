@@ -15,10 +15,10 @@ use crate::winding::Surrounding;
 use line::{CROSSING_LENGTH, CROSSING_TILT};
 
 /// Two faces count as folded onto each other when they are this close at an edge, in mm
-const CREASE: f64 = 0.5 * FINEST;
+pub(crate) const CREASE: f64 = 0.5 * FINEST;
 
 /// Triangles lower than this say nothing about folds, in mm
-const NEEDLE: f64 = 1.5 * SPECK;
+pub(crate) const NEEDLE: f64 = 1.5 * SPECK;
 
 /// What counts as a flaw
 #[derive(Clone, Copy, Debug)]
