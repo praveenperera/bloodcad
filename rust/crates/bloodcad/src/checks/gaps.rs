@@ -6,16 +6,13 @@ use bloodcad_kernel::{
 
 use super::file::Filed;
 use super::{Outcome, box_gap, mm, unclear};
-use crate::printer::{Fit, LEAST_GAP, Printer};
+use crate::printer::{Gap, LEAST_GAP, Printer};
 use crate::report::{Answer, Limits, Subject};
 use crate::text::{place_text, plain, settled, tidy};
 
 /// How much smaller than asked for a gap between bodies may be, in mm. Facets of curves take that
 /// much
 const BODY_GAP_ERROR: f64 = 0.02;
-
-/// The room that bodies of one part need to come apart
-const BODY_FIT: Fit = Fit::Sliding;
 
 /// So many pairs of bodies that are too close get an answer of their own
 const PAIRS_SHOWN: usize = 8;
@@ -124,7 +121,12 @@ impl Filed<'_> {
         labels: &[String],
         printer: &Printer,
     ) -> Result<Vec<Answer>, Limit> {
-        let wanted = printer.gap(BODY_FIT).in_mm();
+        let asked = self.piece.options.body_gap;
+        let wanted = printer.gap(asked).in_mm();
+        let class = match asked {
+            Gap::Fit(fit) => format!(" for a {fit} fit"),
+            Gap::Exact(_) => String::new(),
+        };
         let least = tidy((wanted - BODY_GAP_ERROR).max(0.0));
         let pairs = close_pairs(bodies, least)?;
         let answer = |(k, c): (usize, &BodyPair)| {
@@ -132,7 +134,7 @@ impl Filed<'_> {
                 (Outcome::Passed, String::new())
             } else {
                 let help = format!(
-                    ". Wanted {} mm for a {BODY_FIT} fit, or they may print as one. Move them apart{}",
+                    ". Wanted {} mm{class}, or they may print as one. Move them apart, or set `body_gap` of the part{}",
                     plain(wanted),
                     more(k, &pairs, "are too close")
                 );
@@ -185,20 +187,28 @@ impl Filed<'_> {
         let met = close_pairs(&low, lost + LEAST_GAP)?;
         for (k, c) in met.iter().enumerate().take(PAIRS_SHOWN) {
             let left = settled((c.gap - lost).max(0.0));
-            let outcome = if left >= LEAST_GAP {
-                Outcome::Passed
-            } else {
-                Outcome::Warned
-            };
             let at = self.piece.assemble.point(c.at);
+            let (outcome, advice) = if left >= LEAST_GAP {
+                (Outcome::Passed, String::new())
+            } else {
+                let help = if self.piece.before.is_some() {
+                    "Bevel the edges on the bed"
+                } else {
+                    "Give the part a `relief`, bevel the edges on the bed"
+                };
+                let advice = format!(
+                    ", so they may stick together. {help}, or let the slicer narrow the first layer{}",
+                    more(k, &met, "come that close")
+                );
+                (Outcome::Warned, advice)
+            };
             let text = format!(
-                "left between {} and {} in the first layer at {}. They are {} mm apart there, and each side spreads by {} mm, so they may stick together. Bevel the edges on the bed, or let the slicer narrow the first layer{}",
+                "left between {} and {} in the first layer at {}. They are {} mm apart there, and each side spreads by {} mm{advice}",
                 labels[owner[c.first]],
                 labels[owner[c.second]],
                 place_text(at),
                 plain(settled(c.gap)),
                 plain(spread),
-                more(k, &met, "come that close")
             );
             answers.push(Answer {
                 measured: Some(mm(left)),

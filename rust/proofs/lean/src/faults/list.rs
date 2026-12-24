@@ -88,6 +88,92 @@ pub(super) const GROUPS: &[Group] = &[
         ],
     },
     Group {
+        file: "crates/kernel/src/exact.rs",
+        finder: Finder::Kernel("quick_and_exact_answers_are_for_the_same_settled_corners"),
+        faults: &[
+            Fault {
+                name: "half of the least number counts in an answer",
+                right: "from_bits((1023 - 305) << 52)",
+                wrong: "from_bits((1023 - 306) << 52)",
+                says: "left: Plus\n right: Minus",
+            },
+            Fault {
+                name: "a corner that moves keeps a push that is too small to count",
+                right: "push: settled(push),",
+                wrong: "push,",
+                says: "left: Minus\n right: Zero",
+            },
+            Fault {
+                name: "a corner keeps a place that is too small to count",
+                right: "at: settled(at),",
+                wrong: "at,",
+                says: "left: Minus\n right: Zero",
+            },
+        ],
+    },
+    Group {
+        file: "crates/kernel/src/exact.rs",
+        finder: Finder::Kani("only_what_is_too_small_to_count_turns_into_zero"),
+        faults: &[
+            Fault {
+                name: "all floats: twice the least number counts as zero",
+                right: "from_bits((1023 - 305) << 52)",
+                wrong: "from_bits((1023 - 304) << 52)",
+                says: "Failed Checks: assertion failed: is_settled(given, settled(given))",
+            },
+            Fault {
+                name: "all floats: a number that counts as zero loses its sign",
+                right: "{ 0.0 * x } else",
+                wrong: "{ 0.0 } else",
+                says: "Failed Checks: assertion failed: is_settled(given, settled(given))",
+            },
+            Fault {
+                name: "all floats: the least number that counts turns into zero",
+                right: "if x.abs() < LEAST",
+                wrong: "if x.abs() <= LEAST",
+                says: "Failed Checks: assertion failed: is_settled(given, settled(given))",
+            },
+        ],
+    },
+    Group {
+        file: "crates/kernel/src/exact.rs",
+        finder: Finder::Kani("a_corner_has_only_numbers_that_the_proofs_allow"),
+        faults: &[
+            Fault {
+                name: "all floats: a push stays as it is given",
+                right: "push: settled(push),",
+                wrong: "push,",
+                says: "Failed Checks: assertion failed: is_settled(at, made.at) && is_settled(push, made.push)",
+            },
+            Fault {
+                name: "all floats: a corner at the end of its reach is refused",
+                right: "all(|x| x.abs() <= most)",
+                wrong: "all(|x| x.abs() < most)",
+                says: "is out of reach",
+            },
+        ],
+    },
+    Group {
+        file: "crates/kernel/src/boolean/cross.rs",
+        finder: Finder::Kernel("a_clear_side_is_that_of_the_proofs"),
+        faults: &[Fault {
+            name: "a clear side of an edge has no margin",
+            right: "1e-14 * (one.abs() + two.abs())",
+            wrong: "0.0 * (one.abs() + two.abs())",
+            says: "failed: [Nudged {",
+        }],
+    },
+    Group {
+        file: "crates/kernel/src/exact.rs",
+        finder: Finder::Kernel("corners_that_settle_onto_each_other_contradict_nothing"),
+        faults: &[Fault {
+            name: "corners of two solids can be level along x",
+            right: "a.aside().x < b.aside().x",
+            wrong: "false",
+            says: "left: 4\n right: 0",
+        }],
+    },
+    Group {
         file: "crates/kernel/src/boolean/cross.rs",
         finder: Finder::Kernel("an_edge_crosses_a_triangle_just_where_five_volumes_say_so"),
         faults: &[
@@ -429,17 +515,73 @@ pub(super) const GROUPS: &[Group] = &[
                 wrong: "(big (1 + 1 + 1) - 1) ≤ 33 / 10 ^ 17",
                 says: "breaks near_line",
             },
+            Fault {
+                name: "proof: numbers of 1e-85 count as zero too",
+                right: "if x.abs < two (-305) then 0 else x",
+                wrong: "if x.abs < two (-280) then 0 else x",
+                says: "breaks settle_near",
+            },
+            Fault {
+                name: "proof: corners of two solids can be level along x",
+                right: "else a.aside.x < b.aside.x",
+                wrong: "else false",
+                says: "breaks is_before",
+            },
+            Fault {
+                name: "proof: a clear side of an edge has a margin of 3.3e-16",
+                right: "theorem clear_side {c : Rat} (fc : Fl c) (c0 : 34",
+                wrong: "theorem clear_side {c : Rat} (fc : Fl c) (c0 : 33",
+                says: "breaks clear_side",
+            },
         ],
     },
     Group {
         file: "proofs/lean/Proofs/Program.lean",
         finder: Finder::Lean("Proofs.Program"),
-        faults: &[Fault {
-            name: "proof: every corner has a tinier step of its own",
-            right: "if p.moves then ASIDE else",
-            wrong: "if p.moves then p.push else",
-            says: "breaks Corner.along",
-        }],
+        faults: &[
+            Fault {
+                name: "proof: every corner has a tinier step of its own",
+                right: "if p.moves then ASIDE else",
+                wrong: "if p.moves then p.push else",
+                says: "breaks Corner.along",
+            },
+            Fault {
+                name: "proof: a push stays as it is given",
+                right: "⟨settled p.at_, settled p.push,",
+                wrong: "⟨settled p.at_, p.push,",
+                says: "breaks Corner.Given.sharp",
+            },
+            Fault {
+                name: "proof: the tinier step has no part along x",
+                right: "⟨2421545887960395 / 2 ^ 52,",
+                wrong: "⟨0,",
+                says: "breaks never_level",
+            },
+            Fault {
+                name: "proof: corners in one place answer alike whatever their pushes are",
+                right: "(same : a.nudged = b.nudged)",
+                wrong: "(same : a.nudged.at_ = b.nudged.at_)",
+                says: "breaks one_corner",
+            },
+        ],
+    },
+    Group {
+        file: "proofs/lean/Proofs/Start.lean",
+        finder: Finder::Lean("Proofs.Start"),
+        faults: &[
+            Fault {
+                name: "proof: lines that meet may run side by side",
+                right: "(lo = 0 ∨ ∃ b ∈ bs, val b lo = val a lo ∧ b.2 < a.2)",
+                wrong: "(lo = 0 ∨ ∃ b ∈ bs, val b lo = val a lo ∧ b.2 ≤ a.2)",
+                says: "breaks first_time",
+            },
+            Fault {
+                name: "proof: the shared place may lie on both surfaces",
+                right: "theorem always_a_start {as bs : List (V3 Rat × Rat)} {z : V3 Rat} (za : ∀ s ∈ as, s.1.dot z < s.2)",
+                wrong: "theorem always_a_start {as bs : List (V3 Rat × Rat)} {z : V3 Rat} (za : ∀ s ∈ as, s.1.dot z ≤ s.2)",
+                says: "breaks always_a_start",
+            },
+        ],
     },
     Group {
         file: "proofs/lean/Proofs/Nudge.lean",

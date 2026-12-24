@@ -495,3 +495,6 @@ impl<'a> SupportGrid<'a> {
         self.next_above(at, z) < down.next_above(at, z)
     }
 }
+
+#[cfg(test)]
+mod tests;

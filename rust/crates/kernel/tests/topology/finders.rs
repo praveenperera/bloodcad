@@ -447,6 +447,10 @@ fn faces_edges_and_corners_say_what_they_are() {
     );
     let corner = t.nearest_vertex(&corners(), v3(9.0, 9.0, 9.0)).unwrap();
     assert_eq!(corner.to_string(), "corner at (1, 2, 4)");
+    let words = t.loops().into_iter().map(|l| l.to_string());
+    let around = words.filter(|w| w == "walk of 10 mm over 4 points");
+    // around both sides of 2 by 3 mm
+    assert_eq!(around.count(), 2);
     let hole = rod(0.25, 9.0, v3(0.5, 0.5, 1.0), UP);
     let drilled = s.cut(&hole).unwrap();
     let u = drilled.topology().unwrap();

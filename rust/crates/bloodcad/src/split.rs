@@ -489,6 +489,6 @@ impl Whole<'_> {
             .iter()
             .map(|p| matching(p, &cells).ok_or_else(cut_apart))
             .collect::<Result<_>>()?;
-        self.finish(&cutters, &joints, &plain, &pieces, set)
+        self.finish(&cutters, &joints, &plain, &pieces, printer, set)
     }
 }

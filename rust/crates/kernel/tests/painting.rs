@@ -56,6 +56,7 @@ fn bore() -> FaceFinder {
 
 /// The area that shows a color
 fn area_in(p: &Painted, color: Option<Color>) -> f64 {
+    assert!(p.solid().to_mesh().to_solid().is_ok(), "not closed");
     let shown = p.triangle_colors();
     let own = shown.numbered().filter(|&(_, &c)| c == color);
     own.map(|(t, _)| p.solid().normal(t).len() / 2.0).sum()

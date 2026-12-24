@@ -40,6 +40,10 @@ impl Bed {
     }
 }
 
+/// The narrowest zoom in mm. Places up to a kilometer away still have exact numbers in it, and those
+/// fit beside the narrowest view
+const NARROWEST_ZOOM: f64 = 1e-6;
+
 /// A part of the scene to look at closely
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Zoom {
@@ -101,7 +105,9 @@ impl<'a> Scene<'a> {
         let on_bed = bed.map(|b| bounds_of(b.corners()));
         let mut bounds = part_bounds.join(on_bed.unwrap_or(Bounds::NONE));
         if let Some(z) = zoom {
-            let least = bounds.size().len() / 1000.0;
+            // a place far from the parts counts too, as samples have numbers only so large
+            let far = bounds.join(bounds_of([z.place])).size().len();
+            let least = (far / 1000.0).max(NARROWEST_ZOOM);
             if !z.place.is_in_reach() || !(least..=FAR).contains(&z.size) {
                 return Err(SheetError::BadZoom { least });
             }
