@@ -1,5 +1,7 @@
 //! How close the corners of a wall lie to the true surfaces of its round faces
 
+pub(super) mod handles;
+
 use crate::ORIGIN;
 use crate::path::Path;
 use crate::pick::FaceReach;

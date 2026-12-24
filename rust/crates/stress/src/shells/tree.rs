@@ -2,7 +2,7 @@
 
 use bloodcad_kernel::{V3, v3};
 
-pub(super) type Triangle = [V3; 3];
+pub(crate) type Triangle = [V3; 3];
 
 /// A cell with so many triangles stays whole
 const FEW: usize = 6;
@@ -12,8 +12,8 @@ const TOUCHES: f64 = 1e-6;
 
 /// Triangles in nested boxes
 #[derive(Clone, Debug)]
-pub(super) struct TriangleTree {
-    pub(super) triangles: Vec<Triangle>,
+pub(crate) struct TriangleTree {
+    pub(crate) triangles: Vec<Triangle>,
     order: Vec<usize>,
     cells: Vec<Cell>,
 }
@@ -31,9 +31,9 @@ struct Cell {
 
 /// The triangle that is closest to a place
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Closest {
-    pub(super) gap: f64,
-    pub(super) on: usize,
+pub(crate) struct Closest {
+    pub(crate) gap: f64,
+    pub(crate) on: usize,
 }
 
 fn by_axis(p: V3, axis: usize) -> f64 {
@@ -45,22 +45,22 @@ fn across([a, b, c]: Triangle) -> V3 {
 }
 
 /// The direction that a triangle faces
-pub(super) fn normal(t: Triangle) -> V3 {
+pub(crate) fn normal(t: Triangle) -> V3 {
     across(t).unit()
 }
 
 /// Twice the area of a triangle
-pub(super) fn double_area(t: Triangle) -> f64 {
+pub(crate) fn double_area(t: Triangle) -> f64 {
     across(t).len()
 }
 
 /// Whether two triangles face the same half of space
-pub(super) fn faces_alike(a: Triangle, b: Triangle) -> f64 {
+pub(crate) fn faces_alike(a: Triangle, b: Triangle) -> f64 {
     across(a).dot(across(b))
 }
 
 /// The place in a triangle that is closest to a point, over the inside or over one of the sides
-pub(super) fn foot_on(p: V3, t: Triangle) -> V3 {
+pub(crate) fn foot_on(p: V3, t: Triangle) -> V3 {
     let n = across(t);
     let mut is_inside = n.dot(n) > 0.0;
     let (mut best, mut gap) = (t[0], f64::INFINITY);
@@ -128,7 +128,7 @@ fn turn_at(from: V3, way: V3, [a, b, c]: Triangle) -> i64 {
 }
 
 impl TriangleTree {
-    pub(super) fn new(triangles: Vec<Triangle>) -> Self {
+    pub(crate) fn new(triangles: Vec<Triangle>) -> Self {
         let count = triangles.len();
         let mut tree = Self {
             triangles,
@@ -180,7 +180,7 @@ impl TriangleTree {
     }
 
     /// The closest triangle, or none for a tree without any
-    pub(super) fn nearest(&self, p: V3) -> Option<Closest> {
+    pub(crate) fn nearest(&self, p: V3) -> Option<Closest> {
         let mut best: Option<Closest> = None;
         let limit = |best: &Option<Closest>| best.map_or(f64::INFINITY, |b| b.gap);
         let mut stack = Vec::new();
@@ -216,7 +216,7 @@ impl TriangleTree {
     }
 
     /// All triangles that come within a hair of a place
-    pub(super) fn touching(&self, p: V3) -> impl Iterator<Item = Triangle> {
+    pub(crate) fn touching(&self, p: V3) -> impl Iterator<Item = Triangle> {
         let mut found = Vec::new();
         let mut stack = Vec::new();
         if !self.cells.is_empty() {
@@ -267,7 +267,7 @@ impl TriangleTree {
 
     /// Whether a place is in the material. Rays that meet an edge can miscount, so three of them
     /// vote
-    pub(super) fn holds(&self, p: V3) -> bool {
+    pub(crate) fn holds(&self, p: V3) -> bool {
         let ways = [
             v3(0.5377, 0.3217, 0.7793),
             v3(-0.2191, 0.8127, -0.5399),

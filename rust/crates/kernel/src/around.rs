@@ -1,10 +1,16 @@
 //! How one closed outline goes with another: which corner or place of the second belongs to the
 //! start of the first
 
+mod matched;
+mod paired;
+
 use std::cmp::Ordering;
 
 use crate::trig::atan2;
 use crate::vector::{ORIGIN, V3};
+
+pub(crate) use matched::{edges_match, shares_match};
+pub(crate) use paired::pair_turned;
 
 /// How many starts are tried around an outline before the best ones are refined
 const START_TRIES: usize = 360;
