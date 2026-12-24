@@ -589,3 +589,6 @@ impl Facet {
 fn is_level(a: &Facet, b: &Facet) -> bool {
     a.normal.dot(b.normal) > 0.9998
 }
+
+#[cfg(test)]
+mod tests;

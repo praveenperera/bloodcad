@@ -283,3 +283,6 @@ pub(crate) fn rank_of(x: f64) -> u64 {
         bits | 1 << 63
     }
 }
+
+#[cfg(test)]
+mod tests;
