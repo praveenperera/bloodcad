@@ -65,3 +65,33 @@ fn heights_that_are_no_grid_are_refused() {
     assert_eq!(why(&[vec![0.0, 2e6], vec![0.0; 2]], plain), out);
     assert_eq!(why(&[vec![0.0, f64::NAN], vec![0.0; 2]], plain), out);
 }
+
+#[test]
+fn a_relief_without_a_usable_size_is_refused_before_it_is_built() {
+    let rows = [vec![0.0, 1.0], vec![0.0, 1.0]];
+    let plain = ReliefOptions::default();
+    let why = |options| relief(&rows, options).unwrap_err().kind;
+    for bad in [f64::NAN, f64::INFINITY, 2e6, 0.0, -1.0] {
+        let width = Some(bad);
+        assert_eq!(
+            why(ReliefOptions { width, ..plain }),
+            FeatureErrorKind::BadSize
+        );
+        let depth = Some(bad);
+        assert_eq!(
+            why(ReliefOptions { depth, ..plain }),
+            FeatureErrorKind::BadSize
+        );
+        let base = bad;
+        assert_eq!(
+            why(ReliefOptions { base, ..plain }),
+            FeatureErrorKind::BadSize
+        );
+    }
+    for scale_z in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.0] {
+        assert_eq!(
+            why(ReliefOptions { scale_z, ..plain }),
+            FeatureErrorKind::BadSize
+        );
+    }
+}

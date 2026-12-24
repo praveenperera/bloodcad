@@ -52,8 +52,9 @@ pub fn relief(heights: &[Vec<f64>], options: ReliefOptions) -> Result<Solid, Fea
     let count = |n: usize| f64::from(u32::try_from(n).expect("fewer than the triangles"));
     let width = options.width.unwrap_or_else(|| count(columns - 1));
     let depth = options.depth.unwrap_or_else(|| count(rows - 1));
-    let has_size = [width, depth, options.base].iter().all(|&x| x > SPECK);
-    if !has_size || options.scale_z == 0.0 {
+    let is_size = |x: f64| x > SPECK && x <= REACH;
+    let has_size = [width, depth, options.base].into_iter().all(is_size);
+    if !has_size || options.scale_z == 0.0 || !options.scale_z.is_finite() {
         return Err(BadSize.into());
     }
     let high = |z: f64| z * options.scale_z;

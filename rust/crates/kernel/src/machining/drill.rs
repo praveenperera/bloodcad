@@ -21,6 +21,9 @@ use crate::tolerance::{LEVEL, REACH, SPECK, Tolerance};
 use crate::trig::tan;
 use crate::vector::{V2, V3, v2, v3};
 
+/// How far a head reaches in front of a mouth that lies in the open, in mm
+const IN_FRONT: f64 = 0.5;
+
 /// The widening where a drill enters
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum DrillHead {
@@ -84,6 +87,17 @@ impl DrillOptions {
         }
     }
 
+    /// How far down the head reaches, 0 without one
+    fn foot(&self) -> f64 {
+        match self.head {
+            DrillHead::Plain => 0.0,
+            DrillHead::Counterbore { depth, .. } => depth,
+            DrillHead::Countersink { radius, degrees } => {
+                (radius - self.radius) / tan(degrees * PI / 360.0)
+            }
+        }
+    }
+
     fn check(&self) -> Result<(), FeatureError> {
         let is_size = |x: f64| x > SPECK && x <= REACH;
         if !is_size(self.radius) {
@@ -99,14 +113,21 @@ impl DrillOptions {
         let is_head = |x: f64| x > self.radius + self.tolerance.chord && x <= REACH;
         match self.head {
             DrillHead::Counterbore { radius, depth } if !(is_head(radius) && is_size(depth)) => {
-                Err(BadSize.into())
+                return Err(BadSize.into());
             }
-            DrillHead::Countersink { radius, .. } if !is_head(radius) => Err(BadSize.into()),
+            DrillHead::Countersink { radius, .. } if !is_head(radius) => {
+                return Err(BadSize.into());
+            }
             DrillHead::Countersink { degrees, .. } if !(10.0..=170.0).contains(&degrees) => {
-                Err(BadAngle.into())
+                return Err(BadAngle.into());
             }
-            _ => Ok(()),
+            _ => {}
         }
+        // a head below the floor would make the hole deeper than it is asked to be
+        if self.depth.is_some_and(|depth| self.foot() > depth + SPECK) {
+            return Err(BadSize.into());
+        }
+        Ok(())
     }
 
     /// The outline of the tool, from its axis around it and back, by the way from the mouth
@@ -122,21 +143,19 @@ impl DrillOptions {
         if self.head != DrillHead::Plain && has_shaft {
             side.push(v2(r, above));
         }
-        let foot = match self.head {
-            DrillHead::Plain => start,
+        match self.head {
+            DrillHead::Plain => {}
             DrillHead::Counterbore { radius, depth } => {
                 side.extend([v2(radius, above), v2(radius, depth)]);
                 if end - depth > SPECK {
                     side.push(v2(r, depth));
                 }
-                depth
             }
-            DrillHead::Countersink { radius, degrees } => {
-                let foot = (radius - r) / tan(degrees * PI / 360.0);
-                side.extend([v2(radius, above), v2(radius, 0.0), v2(r, foot)]);
-                foot
+            DrillHead::Countersink { radius, .. } => {
+                side.extend([v2(radius, above), v2(radius, 0.0), v2(r, self.foot())]);
             }
-        };
+        }
+        let foot = self.foot();
         // a hole that ends in its head has no part below it
         if self.head == DrillHead::Plain || end - foot > SPECK {
             side.extend([v2(r, end), v2(0.0, end)]);
@@ -162,8 +181,8 @@ impl Solid {
     /// depth or a head, the axis has to enter the solid at the mouth. One that leaves it there
     /// fails with `Backwards`, and a mouth inside the solid, or an axis along its surface, with
     /// `Buried`. A hole that misses the solid fails with `Missed`, also when it does so only by its
-    /// direction. A head that is wider than the hole by less than the tolerance fails with
-    /// `BadSize`
+    /// direction. A head that is wider than the hole by less than the tolerance, or that goes deeper
+    /// than a hole with a depth, fails with `BadSize`
     pub fn drill(&self, options: &DrillOptions) -> Result<Self, FeatureError> {
         let o = options;
         o.check()?;
@@ -193,7 +212,12 @@ impl Solid {
             None => low - 1.0,
             Some(_) => -self.standing_over(place, o.widest(), low, o.tolerance)?,
         };
-        let start = if o.depth.is_none() { low - 1.0 } else { above };
+        // a part that begins below the mouth is no reason to begin the shaft below the head
+        let start = if o.depth.is_none() {
+            above.min(low - 1.0)
+        } else {
+            above
+        };
         let tool = stepped_rod(&o.outline(start, above, end), o.tolerance)?;
         self.machined_by(&tool.moved(place)?)
     }
@@ -244,7 +268,7 @@ impl Solid {
     /// On a slope or beside a wall, material stands over the mouth and would close it. What hangs
     /// above without touching the mouth, such as the other arm of a bracket, is not in the way.
     /// `place` takes the z axis to the axis of the hole, and `low` is the start of the solid along
-    /// it
+    /// it, which lies after a mouth in the open
     fn standing_over(
         &self,
         place: Affine,
@@ -252,7 +276,7 @@ impl Solid {
         low: f64,
         tolerance: Tolerance,
     ) -> Result<f64, FeatureError> {
-        let air = 1.0 - low;
+        let air = (1.0 - low).max(IN_FRONT);
         if low > -2.0 * LEVEL {
             return Ok(air);
         }

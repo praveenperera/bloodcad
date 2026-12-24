@@ -336,3 +336,63 @@ fn a_hole_that_is_there_already_is_not_drilled_again() {
         assert!(made.triangle_count() < plate.triangle_count() + 700);
     }
 }
+
+#[test]
+fn a_head_that_starts_in_the_open_before_the_part_goes_on_into_it() {
+    let plate = stood(20.0, 20.0, 5.0);
+    let through = |z: f64, head| DrillOptions {
+        head,
+        ..DrillOptions::through(v3(10.0, 10.0, z), down(), 1.5)
+    };
+    let gone = |options: DrillOptions| {
+        let made = plate.drill(&options).unwrap();
+        assert_eq!(made.euler(), 0);
+        plate.volume() - made.volume()
+    };
+    let shaft = PI * 2.25;
+    for above in [0.2, 0.9, 1.0, 1.5, 2.0, 2.4] {
+        // the cone has the radius 4 at the mouth and gets narrower by as much as it goes down
+        let wide = 4.0 - above;
+        let deep = wide - 1.5;
+        let cone = PI * deep / 3.0 * (wide * wide + 2.25 + 1.5 * wide);
+        let sunk = gone(through(5.0 + above, sink(4.0, 90.0)));
+        assert_near(sunk, cone + shaft * (5.0 - deep), 0.3);
+    }
+    for (above, deep) in [(0.5, 0.5), (1.0, 0.0), (2.0, 0.0), (3.0, 0.0)] {
+        let head = 16.0 * PI * deep;
+        let options = through(5.0 + above, bore(4.0, 1.0));
+        assert_near(gone(options), head + shaft * (5.0 - deep), 0.3);
+        let blind = DrillOptions {
+            depth: Some(above + 2.0),
+            ..options
+        };
+        let made = plate.drill(&blind).unwrap();
+        assert_near(
+            plate.volume() - made.volume(),
+            head + shaft * (2.0 - deep),
+            0.3,
+        );
+    }
+}
+
+#[test]
+fn a_head_that_is_deeper_than_its_blind_hole_is_refused() {
+    let plate = stood(20.0, 20.0, 5.0);
+    let blind = |depth, head| {
+        plate.drill(&DrillOptions {
+            depth: Some(depth),
+            head,
+            ..DrillOptions::through(v3(10.0, 10.0, 5.0), down(), 1.5)
+        })
+    };
+    assert_eq!(why(blind(2.0, bore(4.0, 4.0))), FeatureErrorKind::BadSize);
+    assert_eq!(why(blind(1.0, sink(5.0, 90.0))), FeatureErrorKind::BadSize);
+    // one that ends in its head is only the head
+    let flat = blind(2.0, bore(4.0, 2.0)).unwrap();
+    assert_near(plate.volume() - flat.volume(), 32.0 * PI, 0.3);
+    assert_near(
+        plate.volume() - blind(3.5, sink(5.0, 90.0)).unwrap().volume(),
+        PI * 3.5 / 3.0 * (25.0 + 2.25 + 7.5),
+        0.3,
+    );
+}

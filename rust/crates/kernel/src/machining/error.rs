@@ -17,7 +17,7 @@ pub struct FeatureError {
 /// What is wrong with a change of a finished solid
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FeatureErrorKind {
-    /// A size that is not a usable number, or a head that is no wider than its hole
+    /// A size that is not a usable number, or a head that is no wider than its hole or goes deeper
     BadSize,
     /// The angle of a countersink outside 10 to 170 degrees
     BadAngle,
@@ -70,7 +70,9 @@ impl From<ShapeError> for FeatureError {
 impl fmt::Display for FeatureErrorKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::BadSize => "a size is not a usable number, or a head is no wider than its hole",
+            Self::BadSize => {
+                "a size is not a usable number, or a head is no wider than its hole or goes deeper"
+            },
             Self::BadAngle => "the angle of a countersink is not from 10 to 170 degrees",
             Self::Missed => "the tool does not reach the solid",
             Self::Backwards => "the axis of the hole leaves the solid at its mouth",
