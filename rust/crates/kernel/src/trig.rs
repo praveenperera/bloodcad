@@ -64,6 +64,16 @@ pub fn exp(x: f64) -> f64 {
     libm::exp(x)
 }
 
+/// The hyperbolic sine
+pub fn sinh(x: f64) -> f64 {
+    libm::sinh(x)
+}
+
+/// The hyperbolic cosine
+pub fn cosh(x: f64) -> f64 {
+    libm::cosh(x)
+}
+
 /// The power of ten that gives `x`
 pub fn log10(x: f64) -> f64 {
     libm::log10(x)
