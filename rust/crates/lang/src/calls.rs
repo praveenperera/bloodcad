@@ -104,13 +104,22 @@ pub fn calls(search: Option<&str>) -> Vec<CallInfo> {
     if !told.is_empty() {
         return told;
     }
-    // as a model writes it, such as `printer.hole` or `part.cut(..)`
-    let name = word.split('(').next().unwrap_or_default();
-    let name = name.rsplit_once('.').map_or(name, |(_, name)| name);
+    let name = bare(&word);
     all.into_iter()
         .filter(|(own, _)| own.to_lowercase() == name)
         .map(|(_, call)| call)
         .collect()
+}
+
+/// What to write for a call that has another name in other languages and CAD programs, such as `fillet`
+pub fn known_elsewhere(name: &str) -> Option<&'static str> {
+    crate::check::habit(&bare(name).to_lowercase())
+}
+
+/// The name in a call as a model writes it, such as `printer.hole` or `part.cut(..)`
+fn bare(word: &str) -> &str {
+    let name = word.split('(').next().unwrap_or_default();
+    name.rsplit_once('.').map_or(name, |(_, name)| name)
 }
 
 /// Every call with its name

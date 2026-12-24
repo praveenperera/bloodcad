@@ -19,7 +19,7 @@ pub mod source;
 mod syntax;
 mod types;
 
-pub use calls::{CallInfo, calls};
+pub use calls::{CallInfo, calls, known_elsewhere};
 pub use explain::{Explanation, codes, explain};
 pub use format::format;
 pub use machine::Limits;

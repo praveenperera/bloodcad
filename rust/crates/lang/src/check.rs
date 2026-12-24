@@ -18,6 +18,7 @@ use std::rc::Rc;
 use bloodcad::Design;
 use bloodcad_units::{Dimension, Unit};
 
+pub use self::call::habit;
 pub use self::core::CORE;
 pub use self::input::{InputKind, ProgramInput};
 
