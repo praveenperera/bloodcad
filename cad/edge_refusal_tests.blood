@@ -86,3 +86,39 @@ test "with a radius for each edge a refusal names the one to change" {
     std.test.assert_eq("refusal", refusal_said(made), "FeatureError.NoEdgeRoom { x: 10.0, y: 10.0, z: 6.0, why: a face beside the edge is only 6.0 mm wide there, largest: radius 6.0 in place of 7.0 }")
     let _ = fillet_each(block, [EdgeRound { edges: front, radius: 1.0 }, EdgeRound { edges: back, radius: 6.0 }])?
 }
+
+test "a named part of every radius leaves none that is too small to show" {
+    let block = box(20.0, 10.0, 6.0)?
+    let front = block.edges_at([v3(10.0, 0.0, 6.0)])?
+    // three quarters of 8 mm fit, and three quarters of the other end are no size
+    for least in [0.000021f64, 0.0001, 0.01] {
+        let stops = [FilletStop { share: 0.0, radius: least }, FilletStop { share: 1.0, radius: 8.0 }]
+        let .Err(.NoEdgeRoom { largest, .. }) = (try fillet_varying(block, front, stops)) else { fail FeatureError.Missed }
+        if largest is .Every(share) {
+            let less: Vec<FilletStop> = [FilletStop { share: x.share, radius: x.radius * share } for x in stops]
+            let _ = fillet_varying(block, front, less)?
+        }
+        assert largest is .Every(_) || least == 0.000021 && largest is .NotFound
+    }
+}
+
+test "a steep chamfer that runs over the next face names a flatter size" {
+    let block = box(20.0, 5.0, 6.0)?
+    let front = block.edges_at([v3(10.0, 0.0, 6.0)])?
+    let up = block.faces_at([v3(10.0, 2.5, 6.0)])?
+    // it goes down 114.6 mm for each mm along the top
+    let made = try chamfer(block, front, .Angled { on: 1.0, degrees: 89.5 }, .Some(up.clone()))
+    std.test.assert_eq("steep", refusal_said(made), "FeatureError.NoEdgeRoom { x: 10.0, y: 0.0, z: 6.0, why: a face beside the edge is only 6.0 mm wide there, largest: .Angled { on: 0.05, degrees: 89.5 }, which is far less than you asked for }")
+    let less = chamfer(block, front, .Angled { on: 0.05, degrees: 89.5 }, .Some(up))?
+    assert (block.volume() - less.volume() - 0.5 * 0.05 * 0.05 * std.f64.tan(89.5 * std.f64.PI / 180.0) * 20.0).abs() < 1e-6
+}
+
+test "a refusal on many rims says where at once, and tries no size" {
+    let plate = box(180.0, 200.0, 6.0)?
+    let holes = [cylinder(3.0, 8.0, .{ at: v3(20.0 + 25.0 * (i % 6).to_f64(), 20.0 + 30.0 * (i / 6).to_f64(), -1.0) })? for i in 0u64..36]
+    let part = cut_all(plate, holes)?
+    let places: Vec<V3> = [v3(23.0 + 25.0 * (i % 6).to_f64(), 20.0 + 30.0 * (i / 6).to_f64(), 6.0) for i in 0u64..36]
+    let rims = part.edges_at(places)?
+    let said = refusal_said(try fillet(part, rims, 9.0))
+    assert said.contains("z: 6.0, why: a face beside the edge is only 6.0 mm wide there, largest: not known, as looking for it would take long here }")
+}

@@ -82,11 +82,12 @@ FeatureError.NoEdgeRoom { x: -45.971, y: 1.348, z: 0.0,
 ```
 
 Here a chamfer of 0.8 mm went around an outline with a corner of 0.4 mm. `edges_at` with that
-point picks the edge. The size was built once, so it works, and one 1% larger may not. A face can
+point picks the edge. The size was built once, so it works. A face can
 also be too narrow, or two rounds can meet. When the edge seems to have room, the fillet cannot
 be built that way, and another tolerance or shape may help. `fillet_each` names the radius to
-change, and `fillet_varying` a part of every radius. On a large part only a few sizes are
-tried, so that the refusal stays quick, and the message says when none of them worked.
+change, and `fillet_varying` a part of every radius. Where a try takes long, as on many rims at once,
+the search stops early: a size a little larger may work too, or the message says that it knows none.
+`fillet_room` looks until the end.
 
 Refused: fillets of different sizes around the outer corner between a curved wall and a
 flat one that meet at another angle than 90 degrees (`BadEdge`); a fillet that does not

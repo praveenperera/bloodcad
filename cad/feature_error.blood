@@ -153,7 +153,7 @@ impl std.Show for EdgeTrouble {
 }
 
 /// The largest round or chamfer that works in place of the one `asked` for, which is too large. As a text it is what to
-/// write instead
+/// write instead. It was built once. Where a try takes long the search stops early, so a larger one may work too
 @derive(Copy, Eq) pub enum LargestEdge {
     /// This radius in mm for all edges
     Radius { radius: f64, asked: f64 }
@@ -164,7 +164,7 @@ impl std.Show for EdgeTrouble {
     Every(f64)
     /// Nothing works, not even 0.01 mm or a hundredth of every radius
     NotFound
-    /// A few quick tries found none, and more would have taken long
+    /// The few tries that a quick refusal has time for found none
     Unsure
 }
 
@@ -191,7 +191,7 @@ impl std.Show for LargestEdge {
             .InPlaceOf { asked, radius } => s.push("radius $radius in place of $asked")
             .Every(share) => s.push("every radius times $share")
             .NotFound => s.push("none that works was found")
-            .Unsure => s.push("none found in a few quick tries")
+            .Unsure => s.push("not known, as looking for it would take long here")
         }
         if l.share() < FAR_LESS { s.push(", which is far less than you asked for") }
     }

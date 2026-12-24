@@ -123,12 +123,14 @@ fn Solid.flat_form(s: Solid, sides: [u64], size: ChamferSize) -> EdgeForm fails 
             let wedge = std.f64.PI - std.f64.atan2(na.cross(nb).len(), na.dot(nb))
             let angle = degrees * std.f64.PI / 180.0
             let rest = std.f64.PI - wedge - angle
-            if rest <= 0.01 { fail .TooLarge }
+            let across = on * std.f64.sin(angle) / std.f64.sin(rest)
+            // the flat never meets the other face, or only far outside of any part
+            if rest <= 0.0 || across > REACH { fail .TooLarge }
             for h in sides {
                 let turn = s.normal(h / 3).unit().dot(s.normal(s.pair[h] / 3).unit())
                 if (turn - na.dot(nb)).abs() > 1e-3 { fail .BadEdge }
             }
-            .Flat { left: on, right: on * std.f64.sin(angle) / std.f64.sin(rest) }
+            .Flat { left: on, right: across }
         }
     }
 }

@@ -20,8 +20,8 @@ fails { FeatureError } {
     if sides.len() == 0 { return .Enough }
     let search = EdgeSearch.new(s, sides, .Round(most), tolerance)
     // whoever asks for the room waits for it
-    search.tries = 100
-    if search.works(s, sides, .Round(most)) { return .Enough }
+    search.left = std.u64.MAX
+    if search.works(s, sides, .Round(most)) == .Some(true) { return .Enough }
     let (spot, largest) = search.limit(s)
     if largest is .Radius { radius, .. } { return .Limited { radius, at: spot.at } }
     wished_edges(s, sides, .Round(LEAST_ROOM), tolerance)?
