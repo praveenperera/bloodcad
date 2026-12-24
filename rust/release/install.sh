@@ -1,6 +1,6 @@
 #!/bin/sh
-# install.sh [--version 0.1.0] [--to FOLDER]: puts the programs of BloodCAD into a folder of yours, on Linux and macOS. Without
-# --version it takes the newest release, and without --to the folder ~/.bloodcad
+# install.sh [--version 0.1.0] [--to FOLDER]: puts the programs of a release into a folder of yours, on Linux and macOS. Without
+# --version it takes the newest release, and without --to a hidden folder in your home with the name of the program
 # It downloads one archive from GitHub, compares its checksum, tries the program, and only then puts the files in place. Nothing
 # outside that folder changes, and nobody has to be an administrator. To remove it all, delete the folder
 set -eu

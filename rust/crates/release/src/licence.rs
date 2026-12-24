@@ -33,17 +33,18 @@ const ALLOWED: [Allowed; 5] = [
     },
 ];
 
-/// Words of licences that ask for more than their text, such as for the source code. A package can bring a file of others under one of them
-/// and still name only its own licence
-const DEMANDING: [&str; 8] = [
-    "mozilla public license",
-    "gnu general public license",
-    "gnu lesser general public license",
-    "gnu library general public license",
-    "gnu affero general public license",
-    "eclipse public license",
-    "common development and distribution license",
-    "european union public licence",
+/// Words of licences that ask for more than their text, such as for the source code, each with a part of their names in the list of SPDX. A
+/// package can bring a file of others under one of them and still name only its own licence
+const DEMANDING: [(&str, &str); 8] = [
+    ("mozilla public license", "MPL-"),
+    // the lesser ones speak of the general one too
+    ("gnu general public license", "GPL-"),
+    ("gnu lesser general public license", "GPL-"),
+    ("gnu library general public license", "GPL-"),
+    ("gnu affero general public license", "GPL-"),
+    ("eclipse public license", "EPL-"),
+    ("common development and distribution license", "CDDL-"),
+    ("european union public licence", "EUPL-"),
 ];
 
 /// Packages with such a text for which somebody has read what it asks for, and NOTICES.md does that
@@ -90,12 +91,10 @@ impl Licence {
         })
     }
 
-    /// A choice that this package leaves to us beside an allowed licence. The texts of the others are in its folder too, and ask nothing
-    fn leaves_a_choice(&self) -> bool {
+    fn names(&self, part: &str) -> bool {
         match self {
-            Self::One(_) => false,
-            Self::Any(some) => some.iter().any(|licence| !licence.is_allowed()),
-            Self::All(all) => all.iter().any(Self::leaves_a_choice),
+            Self::One(name) => name.contains(part),
+            Self::Any(all) | Self::All(all) => all.iter().any(|licence| licence.names(part)),
         }
     }
 
@@ -108,14 +107,17 @@ impl Licence {
     }
 }
 
-/// The demanding licence that the texts of a package have, and that it does not name itself
+/// The demanding licence that the texts of a package have, and that it does not name itself. One that an allowed licence names is a choice, and
+/// whoever takes the other one owes it nothing
 pub(crate) fn unnamed(package: &str, licence: &Licence, texts: &[String]) -> Option<&'static str> {
-    if licence.leaves_a_choice() || CLEARED.contains(&package) {
+    if CLEARED.contains(&package) {
         return None;
     }
     let texts: Vec<String> = texts.iter().map(|text| plain(text)).collect();
-    let held = |words: &&str| texts.iter().any(|text| text.contains(*words));
-    DEMANDING.into_iter().find(held)
+    let held = |(words, part): &(&'static str, &str)| {
+        texts.iter().any(|text| text.contains(words)) && !licence.names(part)
+    };
+    DEMANDING.into_iter().find(held).map(|(words, _)| words)
 }
 
 /// The names of the allowed licences, for a message
@@ -267,5 +269,13 @@ mod tests {
         );
         // whoever may take MIT need not follow the other one
         assert_eq!(found("MIT OR MPL-2.0", &[MIT, eigen]), None);
+        let lesser =
+            "GNU Lesser General Public License, a version of the GNU General Public License";
+        assert_eq!(found("MIT OR LGPL-2.1-or-later", &[MIT, lesser]), None);
+        // but a choice between two others says nothing about a third one
+        assert_eq!(
+            found("Unlicense OR MIT", &[MIT, eigen]),
+            Some("mozilla public license")
+        );
     }
 }

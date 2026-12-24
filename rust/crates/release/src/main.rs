@@ -1,4 +1,4 @@
-//! `bloodcad-release`, which `release/pack.sh` calls. No user needs it
+//! The program that `release/pack.sh` calls. No user needs it
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -10,7 +10,7 @@ use clap::{Parser, Subcommand};
 
 /// The papers of a release. Runs in the folder of the workspace
 #[derive(Parser)]
-#[command(name = "bloodcad-release", version)]
+#[command(name = env!("CARGO_PKG_NAME"), version)]
 struct Arguments {
     #[command(subcommand)]
     what: What,
@@ -56,7 +56,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(fault) => {
-            eprintln!("bloodcad-release: {fault}");
+            eprintln!("{}: {fault}", env!("CARGO_PKG_NAME"));
             ExitCode::FAILURE
         }
     }

@@ -8,13 +8,15 @@ use std::process::{Command, Output};
 
 use tempfile::TempDir;
 
+const PRODUCT: &str = "BloodCAD";
+const PROGRAM: &str = "bloodcad";
 const REPOSITORY: &str = "https://github.com/praveenperera/bloodcad";
 
 /// Takes files from the folder `server` instead of GitHub, and writes down what it was asked for
 const CURL: &str = r#"#!/bin/sh
 while [ $# -gt 1 ]; do case $1 in -o) shift; to=$1 ;; esac; shift; done
 echo "$1" >> "$SERVER/asked"
-exec cp "$SERVER/${1#https://github.com/praveenperera/bloodcad/releases/}" "$to" 2>/dev/null
+exec cp "$SERVER/${1#"$RELEASES"}" "$to" 2>/dev/null
 "#;
 
 /// A home, a server with a release, and the programs that the installer finds
@@ -56,11 +58,11 @@ impl World {
         let place = format!("server/download/v{version}");
         fs::create_dir_all(self.at(&place)).expect("a folder");
         for system in systems {
-            let name = format!("bloodcad-{version}-{system}");
+            let name = format!("{PROGRAM}-{version}-{system}");
             let inside = format!("{place}/{name}");
             fs::create_dir(self.at(&inside)).expect("a folder");
-            let says = format!("#!/bin/sh\necho bloodcad {version} for {system}\n");
-            for program in ["bloodcad", "bloodcad-check"] {
+            let says = format!("#!/bin/sh\necho {PROGRAM} {version} for {system}\n");
+            for program in [PROGRAM, &format!("{PROGRAM}-check")] {
                 self.program(&format!("{inside}/{program}"), &says);
             }
             for paper in ["LICENSE", "NOTICES.md"] {
@@ -98,6 +100,7 @@ impl World {
             .env("PATH", format!("{}:{path}", self.at("bin").display()))
             .env("HOME", self.at("home"))
             .env("SERVER", self.at("server"))
+            .env("RELEASES", format!("{REPOSITORY}/releases/"))
             .env_remove("SUDO_USER")
             .current_dir(self.at("home"));
         command
@@ -146,13 +149,18 @@ fn refused(output: &Output, words: &str) {
     assert!(said.contains(words), "no {words:?} in {said}");
 }
 
-const FILES: [&str; 5] = [
-    "./.bloodcad",
-    "./.bloodcad/LICENSE",
-    "./.bloodcad/NOTICES.md",
-    "./.bloodcad/bloodcad",
-    "./.bloodcad/bloodcad-check",
-];
+/// The home after an install, with nothing that was left behind
+fn files() -> Vec<String> {
+    let own = format!("./.{PROGRAM}");
+    let inside = [
+        "LICENSE",
+        "NOTICES.md",
+        PROGRAM,
+        &format!("{PROGRAM}-check"),
+    ];
+    let inside = inside.map(|name| format!("{own}/{name}"));
+    [vec![own], inside.into()].concat()
+}
 
 #[test]
 fn each_system_gets_its_own_archive() {
@@ -169,17 +177,17 @@ fn each_system_gets_its_own_archive() {
         );
         let said = world.installs(&[]);
         assert!(
-            said.contains(&format!("bloodcad 0.2.0 for {system}")),
+            said.contains(&format!("{PROGRAM} 0.2.0 for {system}")),
             "{said}"
         );
         assert!(said.contains("export PATH="), "{said}");
         // nothing else, also no archive that was left behind
-        assert_eq!(world.home(), FILES, "{system}");
+        assert_eq!(world.home(), files(), "{system}");
         let asked = fs::read_to_string(world.at("server/asked")).expect("what it asked for");
         let from = format!("{REPOSITORY}/releases/latest/download");
         assert_eq!(
             asked,
-            format!("{from}/SHA256SUMS\n{from}/bloodcad-0.2.0-{system}.tar.gz\n")
+            format!("{from}/SHA256SUMS\n{from}/{PROGRAM}-0.2.0-{system}.tar.gz\n")
         );
     }
     // a shell for Intel on a Mac with a chip of Apple
@@ -196,14 +204,14 @@ fn a_version_and_a_folder_can_be_named_and_a_newer_one_replaces_it() {
     world.release("0.2.0", &["linux-x64"]);
     world.installs(&["--version", "v0.1.0", "--to", "my tools"]);
     assert_eq!(
-        world.installed("my tools/bloodcad"),
-        "bloodcad 0.1.0 for linux-x64"
+        world.installed(&format!("my tools/{PROGRAM}")),
+        format!("{PROGRAM} 0.1.0 for linux-x64")
     );
     fs::write(world.at("home/my tools/mine.txt"), "mine").expect("a file");
     world.installs(&["--to", "my tools"]);
     assert_eq!(
-        world.installed("my tools/bloodcad-check"),
-        "bloodcad 0.2.0 for linux-x64"
+        world.installed(&format!("my tools/{PROGRAM}-check")),
+        format!("{PROGRAM} 0.2.0 for linux-x64")
     );
     assert_eq!(
         fs::read_to_string(world.at("home/my tools/mine.txt")).expect("mine"),
@@ -215,7 +223,11 @@ fn a_version_and_a_folder_can_be_named_and_a_newer_one_replaces_it() {
 #[test]
 fn a_system_without_a_release_is_refused() {
     for (kind, machine, words) in [
-        ("FreeBSD", "x86_64", "there is no BloodCAD for FreeBSD"),
+        (
+            "FreeBSD",
+            "x86_64",
+            format!("there is no {PRODUCT} for FreeBSD").as_str(),
+        ),
         ("Linux", "riscv64", "of the kind riscv64"),
         ("Linux", "i686", "of the kind i686"),
         (
@@ -250,18 +262,18 @@ fn a_download_that_is_not_what_it_should_be_leaves_nothing() {
         "/releases/download/v0.3.0/SHA256SUMS",
     );
 
-    let archive = "server/latest/download/bloodcad-0.2.0-linux-x64.tar.gz";
-    let whole = fs::read(world.at(archive)).expect("the archive");
-    fs::write(world.at(archive), &whole[..whole.len() - 1]).expect("a file");
+    let archive = format!("server/latest/download/{PROGRAM}-0.2.0-linux-x64.tar.gz");
+    let whole = fs::read(world.at(&archive)).expect("the archive");
+    fs::write(world.at(&archive), &whole[..whole.len() - 1]).expect("a file");
     world.refuses(&[], "Nothing is installed");
-    fs::remove_file(world.at(archive)).expect("the archive");
-    world.refuses(&[], "bloodcad-0.2.0-linux-x64.tar.gz");
+    fs::remove_file(world.at(&archive)).expect("the archive");
+    world.refuses(&[], &format!("{PROGRAM}-0.2.0-linux-x64.tar.gz"));
 
     // a list of sums that is a page of a web server, or has a name with a folder in it
     let sums = "server/latest/download/SHA256SUMS";
     fs::write(world.at(sums), "<html>not found</html>").expect("a file");
     world.refuses(&[], "has nothing for linux-x64");
-    let line = format!("{}  ../bloodcad-0.2.0-linux-x64.tar.gz\n", "0".repeat(64));
+    let line = format!("{}  ../{PROGRAM}-0.2.0-linux-x64.tar.gz\n", "0".repeat(64));
     fs::write(world.at(sums), line).expect("a file");
     world.refuses(&[], "has nothing for linux-x64");
     assert!(world.home().is_empty(), "{:?}", world.home());
@@ -274,22 +286,22 @@ fn a_program_that_does_not_run_is_not_installed() {
     world.installs(&[]);
     // the same version again, whose program is for something else
     let place = "server/latest/download";
-    let program = format!("{place}/bloodcad-0.1.0-linux-x64/bloodcad");
+    let program = format!("{place}/{PROGRAM}-0.1.0-linux-x64/{PROGRAM}");
     world.program(&program, "#!/bin/sh\nexit 126\n");
     world.shell(
         place,
-        "tar -czf bloodcad-0.1.0-linux-x64.tar.gz bloodcad-0.1.0-linux-x64",
+        &format!("tar -czf {PROGRAM}-0.1.0-linux-x64.tar.gz {PROGRAM}-0.1.0-linux-x64"),
     );
     world.shell(
         place,
         "(sha256sum *.tar.gz || shasum -a 256 *.tar.gz) > SHA256SUMS 2>/dev/null",
     );
-    world.refuses(&[], "bloodcad does not run on this system");
+    world.refuses(&[], &format!("{PROGRAM} does not run on this system"));
     assert_eq!(
-        world.installed(".bloodcad/bloodcad"),
-        "bloodcad 0.1.0 for linux-x64"
+        world.installed(&format!(".{PROGRAM}/{PROGRAM}")),
+        format!("{PROGRAM} 0.1.0 for linux-x64")
     );
-    assert_eq!(world.home(), FILES);
+    assert_eq!(world.home(), files());
 }
 
 #[test]
@@ -301,16 +313,16 @@ fn folders_of_somebody_else_stay_as_they_are() {
     world.refuses(&["--to", "photos"], "has other files in it");
     world.refuses(&["--to", "photos/cat.png"], "is no folder");
     // another install, or one that was killed
-    fs::create_dir_all(world.at("home/.bloodcad/.new")).expect("a folder");
+    fs::create_dir_all(world.at(&format!("home/.{PROGRAM}/.new"))).expect("a folder");
     world.refuses(&[], "another install is running");
     let left = [
-        "./.bloodcad",
-        "./.bloodcad/.new",
+        &format!("./.{PROGRAM}"),
+        &format!("./.{PROGRAM}/.new"),
         "./photos",
         "./photos/cat.png",
     ];
     assert_eq!(world.home(), left);
-    fs::remove_dir(world.at("home/.bloodcad/.new")).expect("a folder");
+    fs::remove_dir(world.at(&format!("home/.{PROGRAM}/.new"))).expect("a folder");
     world.installs(&[]);
 }
 
@@ -375,6 +387,7 @@ fn a_system_without_the_tools_is_told_which_ones() {
             .env("HOME", world.at("home"));
         command
             .env("SERVER", world.at("server"))
+            .env("RELEASES", format!("{REPOSITORY}/releases/"))
             .env_remove("SUDO_USER");
         command.output().expect("a shell")
     };

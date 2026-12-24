@@ -8,6 +8,7 @@ use std::process::Command;
 
 use tempfile::TempDir;
 
+const PROGRAM: &str = "bloodcad";
 const SYSTEMS: [&str; 5] = [
     "linux-x64",
     "linux-arm64",
@@ -52,7 +53,7 @@ fn archives() -> TempDir {
         };
         put(
             &folder,
-            &format!("pack/bloodcad-0.1.0-{system}.{ending}"),
+            &format!("pack/{PROGRAM}-0.1.0-{system}.{ending}"),
             system,
         );
     }
@@ -122,27 +123,40 @@ fn the_sums_are_of_one_archive_for_each_system() {
     let sums = fs::read_to_string(folder.path().join("pack/SHA256SUMS")).expect("the sums");
     assert_eq!(sums.lines().count(), 5);
     // what the installer looks for: 64 digits, two spaces and the name alone
-    let own = "  bloodcad-0.1.0-windows-x64.zip";
+    let own = format!("  {PROGRAM}-0.1.0-windows-x64.zip");
     let line = sums
         .lines()
-        .find(|line| line.ends_with(own))
+        .find(|line| line.ends_with(&own))
         .expect("the line of Windows");
     assert_eq!(line.len(), 64 + own.len());
 
     let folder = archives();
-    put(&folder, "pack/bloodcad-0.0.9-linux-x64.tar.gz", "older");
+    put(
+        &folder,
+        &format!("pack/{PROGRAM}-0.0.9-linux-x64.tar.gz"),
+        "older",
+    );
     assert!(
         !run("sums.sh", &["pack"], &folder).0,
         "two archives for one system"
     );
-    fs::remove_file(folder.path().join("pack/bloodcad-0.1.0-macos-x64.tar.gz")).expect("a file");
+    fs::remove_file(
+        folder
+            .path()
+            .join(format!("pack/{PROGRAM}-0.1.0-macos-x64.tar.gz")),
+    )
+    .expect("a file");
     let (passed, said) = run("sums.sh", &["pack"], &folder);
     assert!(
         !passed && said.contains("no single archive for linux-x64"),
         "{said}"
     );
     let folder = archives();
-    put(&folder, "pack/bloodcad-0.1.0-linux-x64.tar.gz", "");
+    put(
+        &folder,
+        &format!("pack/{PROGRAM}-0.1.0-linux-x64.tar.gz"),
+        "",
+    );
     assert!(!run("sums.sh", &["pack"], &folder).0, "an empty archive");
 }
 
@@ -187,7 +201,11 @@ fn a_release_is_only_ever_a_draft_and_made_once() {
         assert!(asked(&folder).is_err());
     }
     let folder = github("echo release not found; exit 1");
-    put(&folder, "pack/bloodcad-0.1.0-linux-x64.tar.gz", "changed");
+    put(
+        &folder,
+        &format!("pack/{PROGRAM}-0.1.0-linux-x64.tar.gz"),
+        "changed",
+    );
     assert!(!run("draft.sh", &["v0.1.0", "pack"], &folder).0);
     assert!(asked(&folder).is_err());
 }
