@@ -1,7 +1,7 @@
 //! The command as a caller meets it: exit codes, words and files
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 const BLOCK: &str = r#"//! A block
@@ -276,7 +276,12 @@ fn a_refused_export_says_that_the_files_there_are_old() {
     fs::write(folder.0.join("made/block.3mf"), "from before").expect("a file");
     let (exit, text) = folder.told(&arguments);
     assert_eq!(exit, 1);
-    assert_has(&text, &["nothing was written. The files in made are stale"]);
+    assert_has(
+        &text,
+        &["nothing was written. Nobody can tell whether the files in made are of this design"],
+    );
+    let (_, text) = folder.told(&[&arguments[..], &["--json"]].concat());
+    assert_eq!(field(&text, "state"), "\"unknown\"");
 
     // a design that is right, and a place that takes no files, is no refusal of the model
     let (exit, text) = folder.told(&["export", "block.bcad", "--out", "block.bcad/made"]);
@@ -308,13 +313,31 @@ fn a_check_says_when_exported_files_are_stale() {
     let (exit, text) = folder.told(&check);
     assert_eq!((exit, text.contains(stale)), (0, true), "{text}");
     let (_, text) = folder.told(&[&check[..], &["--json"]].concat());
-    assert_eq!(field(&text, "stale_files_in"), "\"made\"");
+    assert_eq!(field(&text, "state"), "\"stale\"");
+    assert_has(&text, &["\"made/my-block-2.3mf\""]);
     assert_eq!(folder.told(&export).0, 0);
     let (_, text) = folder.told(&[&check[..], &["--json"]].concat());
-    assert_eq!(field(&text, "stale_files_in"), "null");
+    assert_eq!(field(&text, "state"), "\"of_this_design\"");
 
-    // files that somebody changed are never replaced
+    // files that somebody changed are never replaced, and are not those of another design
     fs::write(folder.0.join("made/parts/block.stl"), "by hand").expect("a file");
+    let (exit, text) = folder.told(&check);
+    assert_eq!((exit, text.contains("stale")), (0, false), "{text}");
+    let changed = "changed made/parts/block.stl: somebody changed it since an export wrote it";
+    assert_has(&text, &[changed]);
+    let (_, text) = folder.told(&[&check[..], &["--json"]].concat());
+    assert_eq!(field(&text, "state"), "\"changed\"");
+    assert_has(&text, &["\"changed\":[\"made/parts/block.stl\"]"]);
+    // the same with another size, where all others are stale
+    let (_, text) = folder.told(&[&check[..], &["width=21mm"]].concat());
+    assert_has(&text, &[stale, changed, "stale made/my-block-2.3mf"]);
+    assert!(!text.contains("stale made/parts/block.stl"), "{text}");
+    // a model without a design has nothing to compare
+    let (_, text) = folder.told(&[&check[..], &["width=bad"]].concat());
+    assert_has(
+        &text,
+        &["Nobody can tell whether the files in made are of this design"],
+    );
     let (exit, text) = folder.told(&export);
     assert_eq!(exit, 2, "{text}");
     assert_has(
@@ -323,6 +346,130 @@ fn a_check_says_when_exported_files_are_stale() {
     );
     let kept = fs::read_to_string(folder.0.join("made/parts/block.stl"));
     assert_eq!(kept.expect("a file"), "by hand");
+}
+
+/// What a kill leaves after the first file of another design is in its place, while the report still is of this one
+#[test]
+fn a_check_tells_files_that_a_killed_export_of_another_design_left() {
+    let folder = Folder::new("killed", &[("block.bcad", BLOCK)]);
+    let export = ["export", "block.bcad", "--out"];
+    assert_eq!(folder.told(&[&export[..], &["made"]].concat()).0, 0);
+    let wider = [&export[..], &["wider", "width=30mm"]].concat();
+    assert_eq!(folder.told(&wider).0, 0);
+    let [from, to] = ["wider", "made"].map(|own| folder.0.join(own));
+    // an export writes the hashes of its files into the list before it moves the first one
+    let list = ".print-files.json";
+    let hash = |own: &Path| {
+        let all = fs::read(own.join(list)).expect("the list");
+        let all: serde_json::Value = serde_json::from_slice(&all).expect("JSON");
+        let files = all["files"].as_array().expect("files").iter();
+        let mut own = files.filter(|file| file["path"] == "block.3mf");
+        own.next().expect("the project")["sha256"][0]
+            .as_str()
+            .expect("a hash")
+            .to_string()
+    };
+    let [new, old] = [&from, &to].map(|own| hash(own));
+    let text = fs::read_to_string(to.join(list)).expect("the list");
+    let both = text.replace(&format!("\"{old}\""), &format!("\"{new}\",\"{old}\""));
+    assert_ne!(both, text);
+    fs::write(to.join(list), both).expect("the list");
+    fs::rename(from.join("block.3mf"), to.join("block.3mf")).expect("a file in its place");
+    let check = ["check", "block.bcad", "--out", "made"];
+    let (_, text) = folder.told(&check);
+    assert_has(
+        &text,
+        &[
+            "The files in made are stale: they are not of this design. Do not print them, and export again",
+            "stale made/block.3mf: it is of another design or of an earlier state of this one",
+        ],
+    );
+    let (_, text) = folder.told(&[&check[..], &["--json"]].concat());
+    assert_eq!(field(&text, "state"), "\"stale\"");
+    assert_has(&text, &["\"stale\":[\"made/block.3mf\"]", "\"missing\":[]"]);
+
+    // a file that is gone is nothing to print, and the others are right
+    fs::remove_file(to.join("block.3mf")).expect("a file");
+    let (_, text) = folder.told(&check);
+    let missing = "missing made/block.3mf: an export wrote it and it is gone";
+    assert_has(
+        &text,
+        &["The files in made are not complete. Export again", missing],
+    );
+    assert!(
+        !text.contains("Do not print") && !text.contains("stale"),
+        "{text}"
+    );
+    let (_, text) = folder.told(&[&check[..], &["--json"]].concat());
+    assert_eq!(field(&text, "state"), "\"incomplete\"");
+    assert_has(&text, &["\"stale\":[]", "\"missing\":[\"made/block.3mf\"]"]);
+}
+
+/// Without a design nobody can compare files, but a folder without any holds nothing to print
+#[cfg(unix)]
+#[test]
+fn a_folder_that_cannot_be_read_is_not_an_empty_one() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let folder = Folder::new("unread", &[("bad.bcad", "model { design(parts: [none]) }")]);
+    let made = folder.0.join("made");
+    let state = || {
+        let (exit, text) = folder.told(&["check", "bad.bcad", "--out", "made", "--json"]);
+        assert_eq!(exit, 1, "{text}");
+        let start = text.find("\"files_there\":").expect("the files there");
+        ["state", "reason"].map(|name| field(&text[start..], name).to_string())
+    };
+    let nothing = ["\"nothing\"", "null"];
+    assert_eq!(state(), nothing);
+    fs::create_dir(&made).expect("a folder");
+    assert_eq!(state(), nothing);
+
+    fs::write(made.join("block.3mf"), "from before").expect("a file");
+    let compared = "\"the model gives no design to compare them with\"";
+    assert_eq!(state(), ["\"unknown\"", compared]);
+
+    // the superuser can read any folder
+    let mode = |mode| fs::set_permissions(&made, fs::Permissions::from_mode(mode));
+    mode(0o000).expect("permissions");
+    let is_closed = fs::read_dir(&made).is_err();
+    let told = state();
+    mode(0o755).expect("permissions");
+    if is_closed {
+        assert_eq!(told[0], "\"unknown\"");
+        assert!(told[1].contains("the folder cannot be read"), "{told:?}");
+    }
+}
+
+/// What a kill leaves in the list while an export with `--anew` replaces the files
+#[test]
+fn a_folder_whose_export_anew_was_killed_takes_only_another_one() {
+    let folder = Folder::new("cut-off", &[("block.bcad", BLOCK)]);
+    let export = ["export", "block.bcad", "--out", "made"];
+    assert_eq!(folder.told(&export).0, 0);
+    let list = folder.0.join("made/.print-files.json");
+    let text = fs::read_to_string(&list).expect("the list");
+    let mixed = text.replacen('{', "{\"is_mixed\": true,", 1);
+    fs::write(&list, mixed).expect("the list");
+
+    let hint = "hint: export with `--anew` once more, which replaces them all";
+    let check = ["check", "block.bcad", "--out", "made"];
+    let (exit, text) = folder.told(&check);
+    assert_eq!(exit, 0, "{text}");
+    let unknown = "Nobody can tell whether the files in made are of this design";
+    assert_has(&text, &[unknown, hint]);
+    let (_, text) = folder.told(&[&check[..], &["--json"]].concat());
+    assert_eq!(field(&text, "state"), "\"unknown\"");
+
+    let (exit, text) = folder.told(&export);
+    assert_eq!(exit, 2, "{text}");
+    assert_has(&text, &["error[order_changed]", hint]);
+    assert_eq!(text.matches("was cut off").count(), 1, "{text}");
+
+    let (exit, text) = folder.told(&[&export[..], &["--anew"]].concat());
+    assert_eq!(exit, 0, "{text}");
+    assert_eq!(folder.told(&export).0, 0);
+    let (_, text) = folder.told(&[&check[..], &["--json"]].concat());
+    assert_eq!(field(&text, "state"), "\"of_this_design\"");
 }
 
 #[test]
@@ -342,9 +489,23 @@ fn a_part_that_is_gone_takes_its_files_along_only_when_asked() {
     fs::write(folder.0.join("block.bcad"), BLOCK).expect("a file");
     let (exit, text) = folder.told(&export);
     assert_eq!((exit, has_other()), (0, true), "{text}");
-    let (exit, text) = folder.told(&[&export[..], &["--anew"]].concat());
+    let left =
+        "left made/parts/other.stl: it is of an earlier export, and this design no longer has it";
+    assert_has(&text, &[left]);
+    // a file that somebody changed stays, and may not be mixed with the new ones
+    let assembled = folder.0.join("made/assembled/other.stl");
+    fs::write(&assembled, "by hand").expect("a file");
+    let anew = [&export[..], &["--anew"]].concat();
+    let (exit, text) = folder.told(&anew);
     assert_eq!((exit, has_other()), (0, false), "{text}");
     assert!(folder.0.join("made/parts/block.stl").exists());
+    assert_eq!(fs::read_to_string(&assembled).expect("a file"), "by hand");
+    assert!(!text.contains("left made/parts"), "{text}");
+    let left = "left made/assembled/other.stl: somebody changed it, so it stays. It belongs to the parts as they lay before";
+    assert_has(&text, &[left, "do not open it together with the new files"]);
+    let (_, text) = folder.told(&[&anew[..], &["--json"]].concat());
+    assert_eq!(field(&text, "file"), "\"block.bcad\"");
+    assert_has(&text, &["\"left\":[{\"file\":\"made/assembled/other.stl\""]);
 }
 
 /// Two blocks of 10 mm beside each other
@@ -559,20 +720,21 @@ fn codes_and_calls_can_be_looked_up() {
     assert_eq!(folder.told(&["calls", "zzz"]).0, 2);
 }
 
-/// What a kill leaves after the first file of another design is in its place. The model `folder` in
-/// `proofs/models` found it as `SameIsSame`. Once a check tells it, the test fails, and the line
-/// with the panic goes
 #[test]
-#[should_panic(expected = "the project file is of the wider block")]
-fn a_check_tells_files_that_a_killed_export_of_another_design_left() {
-    let folder = Folder::new("killed", &[("block.bcad", BLOCK)]);
-    let export = ["export", "block.bcad", "--out"];
-    assert_eq!(folder.told(&[&export[..], &["made"]].concat()).0, 0);
-    let wider = [&export[..], &["wider", "width=30mm"]].concat();
-    assert_eq!(folder.told(&wider).0, 0);
-    let [from, to] = ["wider", "made"].map(|own| folder.0.join(own).join("block.3mf"));
-    fs::rename(from, to).expect("a file in its place");
-    let (_, text) = folder.told(&["check", "block.bcad", "--out", "made", "--json"]);
-    let told = field(&text, "stale_files_in");
-    assert_eq!(told, "\"made\"", "the project file is of the wider block");
+fn a_split_part_says_what_it_prints_as() {
+    let folder = Folder::new("pieces", &[("block.bcad", RESTS)]);
+    let (_, text) = folder.told(&["check", "block.bcad"]);
+    assert_has(
+        &text,
+        &[
+            "part long: size (100mm, 20mm, 10mm)",
+            "piece long-1: prints on plate 1 with size (50mm, 20mm, 10mm), volume 9470.586mm3",
+            "piece long-pin-2: prints on plate 1 with size (5mm, 5mm, 24mm), volume 466.24mm3",
+        ],
+    );
+    // the other part prints as it is, so only the JSON lists it once more
+    assert!(!text.contains("piece block"), "{text}");
+    let (_, json) = folder.told(&["check", "block.bcad", "--json"]);
+    let block = r#"{"name":"block","plate":1,"size_mm":[20,5,5],"volume_mm3":500}"#;
+    assert_has(&json, &[block]);
 }

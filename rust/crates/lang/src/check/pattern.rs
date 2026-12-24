@@ -410,6 +410,9 @@ impl Checker<'_> {
                 let inside: Option<Code<RecordValue>> =
                     place.map(|place| place.map(|own| own.fields));
                 let parts = self.case_parts(case, fields, parts, *open)?;
+                let named = parts.iter().enumerate();
+                let named = named.filter_map(|(at, part)| part.map(|_| at));
+                self.looks_into(ty, tag, named);
                 let types: Vec<Type> = fields.iter().map(|(_, ty)| ty.clone()).collect();
                 let mut pats = Vec::new();
                 for (at, part) in parts.into_iter().enumerate() {
