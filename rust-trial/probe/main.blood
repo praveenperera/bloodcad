@@ -1,0 +1,272 @@
+namespace probe
+
+const USAGE: str = "usage: probe pairs FAMILY|all FIRST COUNT CASES RESULTS | probe judge FAMILY|all FIRST COUNT RESULTS | probe chains FAMILY|all FIRST COUNT CASES RESULTS | probe part ball|lattice THOUSANDS CUTS PART TOOLS | probe proofs RESULTS VERDICTS | probe cuts one|all|joined PART TOOLS COUNT [RESULT]"
+
+fn put_answer(mut b: std.bytes.Bytes, a: stress.Answer) fails { BadFile } {
+    match a {
+        .Solid(s) => { b.push_u64_le(0); put_solid(mut b, s)? }
+        .Nothing => { b.push_u64_le(1) }
+        .Refused => { b.push_u64_le(2) }
+    }
+}
+
+fn Reader.answer(mut r: Reader) -> stress.Answer fails { BadFile, cad.ShapeError } {
+    match r.whole()? {
+        0 => stress.Answer.Solid(r.solid()?)
+        1 => stress.Answer.Nothing
+        2 => stress.Answer.Refused
+        _ => fail .UnknownSurface
+    }
+}
+
+/// The three Booleans in the order that the files keep
+fn answers(c: stress.Case) -> [stress.Answer; 3] {
+    [stress.answer(try cad.union(c.p, c.q)), stress.answer(try cad.cut(c.p, c.q)), stress.answer(try cad.intersect(c.p, c.q))]
+}
+
+/// One seed as bytes: the case for the port, and what this kernel makes of it. Nothing for shapes that cannot be built
+struct Dumped { case: std.bytes.Bytes, result: std.bytes.Bytes }
+
+fn dump_pair(family: stress.Family, seed: u64) -> Dumped {
+    let (cases, results) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    let made = try stress.build(family, seed)
+    if made is .Ok(c) {
+        cases.push_u64_le(1)
+        results.push_u64_le(1)
+        let _ = try put_solid(mut cases, c.p)
+        let _ = try put_solid(mut cases, c.q)
+        for a in answers(c) { let _ = try put_answer(mut results, a) }
+    } else {
+        cases.push_u64_le(0)
+        results.push_u64_le(0)
+    }
+    Dumped { case: cases, result: results }
+}
+
+/// The steps of `stress chains`: the first solid of a hard case goes through eight Booleans with a few tools
+fn dump_chain(family: stress.Family, seed: u64) -> Dumped {
+    let (cases, results) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    let .Ok(first) = (try stress.build(family, seed)) else {
+        cases.push_u64_le(0)
+        results.push_u64_le(0)
+        return Dumped { case: cases, result: results }
+    }
+    cases.push_u64_le(1)
+    results.push_u64_le(1)
+    let tools: Vec<cad.Solid> = [first.q.clone()]
+    for i in 1u64..4 { if (try stress.build(family, seed + 7919 * i)).ok() is .Some(c) { tools.push(c.q.clone()) } }
+    let _ = try put_solid(mut cases, first.p)
+    cases.push_u64_le(tools.len())
+    for t in tools { let _ = try put_solid(mut cases, t) }
+    let d = stress.Dice.new(seed)
+    let part = first.p.clone()
+    cases.push_u64_le(8)
+    for _ in 0u64..8 {
+        let tool = d.pick(tools.len())
+        let way = d.pick(8)
+        let (number, op) = if way < 4 { (1u64, cad.Operation.Cut) } else if way < 7 { (0u64, cad.Operation.Union) } else { (2u64, cad.Operation.Intersect) }
+        cases.push_u64_le(tool)
+        cases.push_u64_le(number)
+        let a = stress.answer((try cad.combine_marked(part, tools[tool], op)).map({ move s => s.solid }))
+        let _ = try put_answer(mut results, a)
+        if a is .Solid(s) { part = s.clone() }
+    }
+    Dumped { case: cases, result: results }
+}
+
+fn dump_all(name: str, first: u64, count: u64, cases: str, results: str, chains: bool) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+    let (all, made) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    for f in stress.FAMILIES {
+        if name != "all" && name != f.0 { continue }
+        for d in std.tasks.par_map_dynamic(Vec.from_fn<u64>(count) { i => first + i }, 4, { s => if chains { dump_chain(f.1, s) } else { dump_pair(f.1, s) } }) {
+            all.push_bytes(d.case)
+            made.push_bytes(d.result)
+        }
+    }
+    std.sys.Fs.write(cases, std.bytes.Bytes.into_vec(move all))?
+    std.sys.Fs.write(results, std.bytes.Bytes.into_vec(move made))?
+}
+
+/// The judge of `stress`, for answers that somebody else gave
+fn judge_answers(c: stress.Case, seed: u64, both: stress.Answer, less: stress.Answer, common: stress.Answer) -> stress.Verdict {
+    let v = stress.Verdict { faults: [], refused: 0, samples: 0, touching: 0, too_thin: 0, named: 0, misnamed: 0, astray: 0.0 }
+    let slack = 3e-5 * (c.p.area() + c.q.area()) + 1e-9 * (c.p.volume() + c.q.volume())
+    let vp = c.p.volume()
+    let vq = c.q.volume()
+    if common.volume() is .Some(shared) {
+        if both.volume() is .Some(x) { if (x + shared - vp - vq).abs() > slack { v.faults.push(("union", stress.Fault.Volume)) } }
+        if less.volume() is .Some(x) { if (x + shared - vp).abs() > slack { v.faults.push(("cut", stress.Fault.Volume)) } }
+        if shared < 0.0 || shared > vp.min(vq) + slack { v.faults.push(("intersect", stress.Fault.Volume)) }
+    }
+    v.inspect("union", both, c)
+    v.inspect("cut", less, c)
+    v.inspect("intersect", common, c)
+    v.trace(both, c, false, seed)
+    v.trace(less, c, true, seed)
+    v.trace(common, c, false, seed)
+    let d = stress.Dice.new(seed ^ 0x5eed)
+    for i in 0u64..60 {
+        let host = if i % 2 == 0 { c.p } else { c.q }
+        let points = host.points()
+        let corners = host.corners()
+        let t = d.pick(host.triangle_count())
+        let a = points[corners[3 * t]]
+        let u = d.between(0.0, 1.0)
+        let w = d.between(0.0, 1.0 - u)
+        let on = a.plus(points[corners[3 * t + 1]].minus(a).times(u)).plus(points[corners[3 * t + 2]].minus(a).times(w))
+        let size = host.bounds().size().len()
+        let at = on.plus(d.shift(size * d.tiny(-3.5, -0.5)))
+        if c.p.distance_to(at) < stress.MARGIN || c.q.distance_to(at) < stress.MARGIN { continue }
+        let in_p = stress.surrounds(c.p, at) > 0.5
+        let in_q = stress.surrounds(c.q, at) > 0.5
+        v.samples += 1
+        v.expect("union", both, at, in_p || in_q)
+        v.expect("cut", less, at, in_p && !in_q)
+        v.expect("intersect", common, at, in_p && in_q)
+    }
+    v
+}
+
+/// Judges the results in a file against the cases that the seeds make. Returns how many are faulty
+fn judge_all(name: str, first: u64, count: u64, path: str) -> u64
+needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, BadFile, cad.ShapeError } {
+    let r = Reader { bytes: std.sys.Fs.read(path)?, at: 0 }
+    let bad: u64 = 0
+    for f in stress.FAMILIES {
+        if name != "all" && name != f.0 { continue }
+        let rows: Vec<(u64, Option<[stress.Answer; 3]>)> = []
+        for i in 0..count {
+            let made: Option<[stress.Answer; 3]> = if r.whole()? == 0 { .None } else {
+                let both = r.answer()?
+                let less = r.answer()?
+                let common = r.answer()?
+                .Some([both, less, common])
+            }
+            rows.push((first + i, made))
+        }
+        let verdicts: Vec<Option<stress.Verdict>> = std.tasks.par_map_dynamic(rows, 4, { row =>
+            let out: Option<stress.Verdict> = .None
+            if row.1 is .Some(a) { if (try stress.build(f.1, row.0)).ok() is .Some(c) { out = .Some(judge_answers(c, row.0, a[0], a[1], a[2])) } }
+            out
+        })
+        let (pairs, faulty, refused, thin, touching, misnamed, samples) = (0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64)
+        for i in 0..verdicts.len() {
+            let .Some(v) = verdicts[i] else { continue }
+            pairs += 1
+            refused += v.refused
+            thin += v.too_thin
+            touching += v.touching
+            misnamed += v.misnamed
+            samples += v.samples
+            if v.faults.len() > 0 {
+                faulty += 1
+                let list = std.text.join([" ${x.0}:${stress.label(x.1)}" for x in v.faults], "")
+                std.sys.Stdio.write_out("  ${f.0} ${first + i}$list\n")?
+            }
+        }
+        std.sys.Stdio.write_out("${f.0}: $pairs pairs, $faulty faulty, $refused refused, $thin too thin, $touching touching, $misnamed misnamed, $samples points\n")?
+        bad += faulty
+    }
+    bad
+}
+
+/// Writes the part and the tools of `stress cuts`
+fn dump_part(kind: str, thousands: f64, cuts: u64, part_path: str, tools_path: str) -> bool
+needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, BadFile, cad.ShapeError, cad.ImplicitError } {
+    let .Some(part) = stress.large_part(kind, 1000.0 * thousands)? else { return false }
+    let (bytes, tools) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    put_solid(mut bytes, part)?
+    let box = part.bounds()
+    let (x, y, z) = (box.center().x, box.center().y, box.high.z)
+    let d = stress.Dice.new(cuts)
+    for i in 0..cuts {
+        let turn = 2.399963 * i.to_f64()
+        let far = 1.5 * (i.to_f64() + 1.0).sqrt()
+        let at = cad.v3(x + far * std.f64.cos(turn), y + far * std.f64.sin(turn), z - 1.0)
+        put_solid(mut tools, cad.cylinder(d.between(0.6, 1.6), 3.0, .{ at })?)?
+    }
+    std.sys.Fs.write(part_path, std.bytes.Bytes.into_vec(move bytes))?
+    std.sys.Fs.write(tools_path, std.bytes.Bytes.into_vec(move tools))?
+    std.sys.Stdio.write_out("$kind: ${part.triangle_count()} triangles, at rest ${part.at_rest}\n")?
+    true
+}
+
+/// What the last proof of `cut_all` says to every solid in a file of results: 0 for a refusal, 1 for a pass, in the order
+/// of the file
+fn prove_all(path: str, out: str) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, BadFile, cad.ShapeError } {
+    let r = Reader { bytes: std.sys.Fs.read(path)?, at: 0 }
+    let solids: Vec<cad.Solid> = []
+    while r.at < r.bytes.len() {
+        if r.whole()? == 0 { continue }
+        for _ in 0u64..3 { if r.answer()? is .Solid(s) { solids.push(s) } }
+    }
+    let verdicts = std.bytes.Bytes.new()
+    for v in std.tasks.par_map_dynamic(solids, 4, { s => if (try s.clone().proven_made()) is .Ok(_) { 1u64 } else { 0u64 } }) { verdicts.push_u64_le(v) }
+    std.sys.Fs.write(out, std.bytes.Bytes.into_vec(move verdicts))?
+}
+
+/// Time on the processor so far, in ns, from the kernel
+fn cpu_ns() -> u64 needs { std.sys.Fs } {
+    let read: Option<str> = try std.sys.Fs.read_text("/proc/self/schedstat")
+    let .Some(text) = read else { return 0 }
+    (try std.num.parse_u64(text.split(" ")[0])).ok() ?? 0
+}
+
+@overflow(wrap) fn mark_of(s: cad.Solid) -> u64 {
+    let m: u64 = 14695981039346656037
+    for p in s.points { for x in [p.x, p.y, p.z] { m = (m ^ x.to_bits()) * 1099511628211 } }
+    for c in s.corners { m = (m ^ c) * 1099511628211 }
+    for c in s.pair { m = (m ^ c) * 1099511628211 }
+    for f in s.faces.of { m = (m ^ f.index) * 1099511628211 }
+    m
+}
+
+/// Cuts the tools out of the part, one after the other or all at once, and prints how long only the cuts took
+fn time_cuts(way: str, part_path: str, tools_path: str, count: u64, out: Option<str>)
+needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, BadFile, cad.ShapeError, cad.FeatureError } {
+    let part = {
+        let r = Reader { bytes: std.sys.Fs.read(part_path)?, at: 0 }
+        r.solid()?
+    }
+    let r = Reader { bytes: std.sys.Fs.read(tools_path)?, at: 0 }
+    let tools: Vec<cad.Solid> = []
+    for _ in 0..count { tools.push(r.solid()?) }
+    let (cpu, wall) = (cpu_ns(), std.perf.now_ns())
+    if way == "all" { part = cad.cut_all(part, tools)? }
+    else if way == "joined" { part = cad.cut(part, cad.join_checked(tools)?)? }
+    else { for t in tools { part = cad.cut(part, t)? } }
+    let (cpu_end, wall_end) = (cpu_ns(), std.perf.now_ns())
+    std.sys.Stdio.write_out("{\"cpu_ms\":${(cpu_end - cpu) / 1000000},\"wall_ms\":${(wall_end - wall) / 1000000},\"triangles\":${part.triangle_count()},\"mark\":\"${mark_of(part)}\"}\n")?
+    if out is .Some(path) {
+        let bytes = std.bytes.Bytes.new()
+        put_solid(mut bytes, part)?
+        std.sys.Fs.write(path, std.bytes.Bytes.into_vec(move bytes))?
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env }
+fails { std.sys.IoError, std.Malformed, std.Overflow, BadFile, cad.ShapeError, cad.ImplicitError, cad.FeatureError } {
+    let args = std.os.args()
+    provide { std.tasks.PoolTasks } {
+        if args.len() == 6 && (args[0] == "pairs" || args[0] == "chains") {
+            dump_all(args[1], std.num.parse_u64(args[2])?, std.num.parse_u64(args[3])?, args[4], args[5], args[0] == "chains")?
+            return 0
+        }
+        if args.len() == 5 && args[0] == "judge" {
+            return if judge_all(args[1], std.num.parse_u64(args[2])?, std.num.parse_u64(args[3])?, args[4])? == 0 { 0 } else { 1 }
+        }
+        if args.len() == 6 && args[0] == "part" {
+            return if dump_part(args[1], std.num.parse_f64(args[2])?, std.num.parse_u64(args[3])?, args[4], args[5])? { 0 } else { 2 }
+        }
+        if args.len() == 3 && args[0] == "proofs" {
+            prove_all(args[1], args[2])?
+            return 0
+        }
+        if args.len() >= 5 && args[0] == "cuts" {
+            time_cuts(args[1], args[2], args[3], std.num.parse_u64(args[4])?, if args.len() > 5 { .Some(args[5].clone()) } else { .None })?
+            return 0
+        }
+    }
+    std.sys.Stdio.eprintln(USAGE)
+    2
+}

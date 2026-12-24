@@ -1,0 +1,181 @@
+namespace probe
+
+// Solids as exact 64-bit numbers, for the Rust port to read and to write. Every number takes 8 bytes, little-endian.
+// A solid is: points, sides, surfaces, at rest (four counts), then the points, the corners, the pairs, the face number
+// of each triangle and the surfaces. Names are not written, and a solid with any is refused
+
+/// What a file holds that the format has no place for, or a file that does not follow the format
+@derive(Copy, Eq, std.Show) enum BadFile { HasNames, Short, UnknownSurface }
+
+fn put_f64(mut b: std.bytes.Bytes, x: f64) { b.push_u64_le(x.to_bits()) }
+fn put_v3(mut b: std.bytes.Bytes, p: cad.V3) { put_f64(mut b, p.x); put_f64(mut b, p.y); put_f64(mut b, p.z) }
+fn put_axis(mut b: std.bytes.Bytes, a: cad.Axis) { put_v3(mut b, a.through); put_v3(mut b, a.direction.vector()) }
+fn put_flag(mut b: std.bytes.Bytes, x: bool) { b.push_u64_le(if x { 1 } else { 0 }) }
+fn put_v2(mut b: std.bytes.Bytes, p: cad.V2) { put_f64(mut b, p.x); put_f64(mut b, p.y) }
+
+fn put_curve(mut b: std.bytes.Bytes, c: cad.Curve) {
+    match c {
+        .Line { from, to } => {
+            b.push_u64_le(0)
+            for p in [from, to] { put_v2(mut b, p) }
+        }
+        .Arc { from, to, center, u, v, start, sweep } => {
+            b.push_u64_le(1)
+            for p in [from, to, center, u, v] { put_v2(mut b, p) }
+            put_f64(mut b, start)
+            put_f64(mut b, sweep)
+        }
+        .Bezier { from, a, b: c2, to } => {
+            b.push_u64_le(2)
+            for p in [from, a, c2, to] { put_v2(mut b, p) }
+        }
+    }
+}
+
+fn put_surface(mut b: std.bytes.Bytes, s: cad.Surface) {
+    match s {
+        .Flat { through, outward } => { b.push_u64_le(0); put_v3(mut b, through); put_v3(mut b, outward.vector()) }
+        .Cylinder { axis, radius, hollow } => { b.push_u64_le(1); put_axis(mut b, axis); put_f64(mut b, radius); put_flag(mut b, hollow) }
+        .Cone { axis, degrees, hollow } => { b.push_u64_le(2); put_axis(mut b, axis); put_f64(mut b, degrees); put_flag(mut b, hollow) }
+        .Sphere { center, radius, hollow } => { b.push_u64_le(3); put_v3(mut b, center); put_f64(mut b, radius); put_flag(mut b, hollow) }
+        .Torus { axis, ring_radius, tube_radius, hollow } => {
+            b.push_u64_le(4)
+            put_axis(mut b, axis)
+            put_f64(mut b, ring_radius)
+            put_f64(mut b, tube_radius)
+            put_flag(mut b, hollow)
+        }
+        .Turned { axis, curve, off } => { b.push_u64_le(5); put_axis(mut b, axis); put_curve(mut b, curve); put_f64(mut b, off) }
+        .Free => { b.push_u64_le(6) }
+        .Unknown { degrees, within, flat } => { b.push_u64_le(7); put_f64(mut b, degrees); put_f64(mut b, within); put_flag(mut b, flat) }
+    }
+}
+
+fn put_solid(mut b: std.bytes.Bytes, s: cad.Solid) fails { BadFile } {
+    if s.faces.names.len() > 0 { fail .HasNames }
+    for n in [s.points.len(), s.corners.len(), s.faces.surfaces.len()] { b.push_u64_le(n) }
+    put_flag(mut b, s.at_rest)
+    for p in s.points { put_v3(mut b, p) }
+    for c in s.corners { b.push_u64_le(c) }
+    for h in s.pair { b.push_u64_le(h) }
+    for f in s.faces.of { b.push_u64_le(f.index) }
+    for f in s.faces.surfaces { put_surface(mut b, f) }
+}
+
+/// Reads one number after the other
+struct Reader { bytes: Vec<u8>, at: u64 }
+
+fn Reader.whole(mut r: Reader) -> u64 fails { BadFile } {
+    if r.at + 8 > r.bytes.len() { fail .Short }
+    let x = std.bytes.load_u64_le(r.bytes, r.at)
+    r.at += 8
+    x
+}
+fn Reader.number(mut r: Reader) -> f64 fails { BadFile } { std.f64.from_bits(r.whole()?) }
+fn Reader.v3(mut r: Reader) -> cad.V3 fails { BadFile } {
+    let x = r.number()?
+    let y = r.number()?
+    let z = r.number()?
+    cad.v3(x, y, z)
+}
+fn Reader.v2(mut r: Reader) -> cad.V2 fails { BadFile } {
+    let x = r.number()?
+    let y = r.number()?
+    cad.v2(x, y)
+}
+fn Reader.direction(mut r: Reader) -> cad.Direction fails { BadFile, cad.ShapeError } { cad.Direction.new(r.v3()?)? }
+fn Reader.axis(mut r: Reader) -> cad.Axis fails { BadFile, cad.ShapeError } {
+    let through = r.v3()?
+    let direction = r.direction()?
+    cad.Axis { through, direction }
+}
+
+fn Reader.curve(mut r: Reader) -> cad.Curve fails { BadFile } {
+    match r.whole()? {
+        0 => {
+            let from = r.v2()?
+            let to = r.v2()?
+            cad.Curve.Line { from, to }
+        }
+        1 => {
+            let from = r.v2()?
+            let to = r.v2()?
+            let center = r.v2()?
+            let u = r.v2()?
+            let v = r.v2()?
+            let start = r.number()?
+            let sweep = r.number()?
+            cad.Curve.Arc { from, to, center, u, v, start, sweep }
+        }
+        2 => {
+            let from = r.v2()?
+            let a = r.v2()?
+            let b = r.v2()?
+            let to = r.v2()?
+            cad.Curve.Bezier { from, a, b, to }
+        }
+        _ => fail .UnknownSurface
+    }
+}
+
+fn Reader.surface(mut r: Reader) -> cad.Surface fails { BadFile, cad.ShapeError } {
+    match r.whole()? {
+        0 => {
+            let through = r.v3()?
+            let outward = r.direction()?
+            cad.Surface.Flat { through, outward }
+        }
+        1 => {
+            let axis = r.axis()?
+            let radius = r.number()?
+            cad.Surface.Cylinder { axis, radius, hollow: r.whole()? == 1 }
+        }
+        2 => {
+            let axis = r.axis()?
+            let degrees = r.number()?
+            cad.Surface.Cone { axis, degrees, hollow: r.whole()? == 1 }
+        }
+        3 => {
+            let center = r.v3()?
+            let radius = r.number()?
+            cad.Surface.Sphere { center, radius, hollow: r.whole()? == 1 }
+        }
+        4 => {
+            let axis = r.axis()?
+            let ring_radius = r.number()?
+            let tube_radius = r.number()?
+            cad.Surface.Torus { axis, ring_radius, tube_radius, hollow: r.whole()? == 1 }
+        }
+        5 => {
+            let axis = r.axis()?
+            let curve = r.curve()?
+            cad.Surface.Turned { axis, curve, off: r.number()? }
+        }
+        6 => cad.Surface.Free
+        7 => {
+            let degrees = r.number()?
+            let within = r.number()?
+            cad.Surface.Unknown { degrees, within, flat: r.whole()? == 1 }
+        }
+        _ => fail .UnknownSurface
+    }
+}
+
+/// A solid from a file. It is never at rest, as only a Boolean may say that
+fn Reader.solid(mut r: Reader) -> cad.Solid fails { BadFile, cad.ShapeError } {
+    let points_count = r.whole()?
+    let sides = r.whole()?
+    let faces = r.whole()?
+    let _ = r.whole()?
+    let points: Vec<cad.V3> = Vec.with_capacity<cad.V3>(points_count)
+    for _ in 0..points_count { points.push(r.v3()?) }
+    let corners: Vec<u64> = Vec.with_capacity<u64>(sides)
+    for _ in 0..sides { corners.push(r.whole()?) }
+    let pair: Vec<u64> = Vec.with_capacity<u64>(sides)
+    for _ in 0..sides { pair.push(r.whole()?) }
+    let of: Vec<cad.FaceNumber> = Vec.with_capacity<cad.FaceNumber>(sides / 3)
+    for _ in 0..sides / 3 { of.push(cad.FaceNumber { index: r.whole()? }) }
+    let surfaces: Vec<cad.Surface> = []
+    for _ in 0..faces { surfaces.push(r.surface()?) }
+    cad.Solid.from_sides(points, corners, pair, .Some(cad.Faces { of, surfaces, names: [], sides: .None }))
+}

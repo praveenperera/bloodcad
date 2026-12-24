@@ -1,0 +1,11 @@
+/// `probe`: hands solids to the Rust port and judges what comes back
+Package {
+    name: "probe"
+    entry: "probe.main"
+    caps: [.Fs, .Stdio, .Env, .Scheduler, .Clock]
+    deps: [
+        Dep { name: "cad", source: .Path { path: "../../cad" } }
+        Dep { name: "check", source: .Path { path: "../../check" }, caps: [.Fs, .Stdio, .Env, .Scheduler] }
+        Dep { name: "stress", source: .Path { path: "../../stress" }, caps: [.Fs, .Stdio, .Env, .Scheduler] }
+    ]
+}
