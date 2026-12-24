@@ -12,6 +12,7 @@
 )]
 
 mod affine;
+mod ball;
 mod boolean;
 mod bounds;
 mod budget;
@@ -39,6 +40,7 @@ mod region;
 mod section;
 mod sheet;
 mod side;
+mod slide;
 mod solid;
 mod sound;
 mod surface;
@@ -54,6 +56,7 @@ mod vector;
 mod winding;
 
 pub use affine::{Affine, Affine2};
+pub use ball::InnerBall;
 pub use boolean::{Look, Operation};
 pub use bounds::{Bounds, Bounds2};
 pub use budget::{Budget, Limit, check_budget};
@@ -81,6 +84,7 @@ pub use printing::{
 pub use profile::Profile;
 pub use sheet::Sheet;
 pub use side::PointSide;
+pub use slide::{Slide, SlideError};
 pub use solid::Solid;
 pub use surface::Surface;
 pub use sweep::{Section, extrude, loft, revolve};

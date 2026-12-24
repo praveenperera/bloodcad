@@ -58,6 +58,7 @@ a function changes its row in the same commit.
 | `import` | `solid/bodies.rs`, `in_file.rs` | Only what sorts surfaces into bodies, and the steps of 32-bit numbers. `Mesh.to_solids` and all that reads files not yet |
 | `math` | `vector.rs`, `trig.rs` | Changed: functions of angles come from `libm`, see above |
 | `mesh` | `mesh.rs` | Ported |
+| `motion_play`, `motion_search` | `slide.rs`, `slide/{contact,touch}.rs` | Changed: only a straight slide against one other solid. Turns, several neighbors and drives of several parts not yet. A slide has no turn, so what the search adds for one is left out, which changes no number |
 | `path` | `path.rs`, `path/tidy.rs` | Ported |
 | `path_corner` | `path/corner.rs` | Ported |
 | `path_pen` | `path/pen.rs` | Ported. Left out: steps relative to the pen, such as `h_line`, `v_sagitta_arc`, `half_ellipse` and `tangent_arc`. They only add the place of the pen and call a form that is there |
@@ -85,7 +86,8 @@ a function changes its row in the same commit.
 | `tangle` | `tangle.rs`, `facet.rs` | Ported. `crossing_sides` not yet |
 | `tolerance` | `tolerance.rs` | Ported |
 | `tree` | `tree.rs` | Ported |
-| `voxel_distance`, `voxel_mesh` | `winding.rs` | Only how often a surface surrounds a place, for `nearest.rs` and Booleans. The rest not yet |
+| `voxel_distance`, `voxel_mesh` | `winding.rs`, `ball.rs` | Only how often a surface surrounds a place, for `nearest.rs` and Booleans, and how far a point is from a surface, for the widest ball. The rest not yet |
+| `widest_ball` | `ball.rs` | Ported |
 
 `budget.rs`, `ids.rs` and `side.rs` have no file of their own in Blood. `package.blood` only describes the package, which
 `Cargo.toml` does here.
@@ -102,7 +104,7 @@ None of these is started. They stand by what they are for.
 | Sweeps | `sweep_bends`, `sweep_extrude`, `sweep_frames`, `sweep_laws`, `sweep_match`, `sweep_path`, `sweep_pipe`, `sweep_spring`, `sweep_stations`, `sweep_until`, `sweep_wall` |
 | Text and fonts | `font`, `font_cff`, `font_kerning`, `font_outline`, `text`, `text_fill`, `text_heights` |
 | Rounded and beveled edges | `edge`, `edge_blend`, `edge_build`, `edge_corner`, `edge_miter`, `edge_refusal`, `edge_remake`, `edge_roll`, `edge_room`, `edge_tool`, `edge_walk`, `round_faces`, `unround` |
-| Shells, offsets and drafts | `any_shell`, `draft`, `offset`, `offset_even`, `offset_layer`, `offset_proof`, `offset_slab`, `offset_solve`, `offset_strip`, `offset_tip`, `shell`, `wall_error`, `wall_reach`, `widest_ball` |
+| Shells, offsets and drafts | `any_shell`, `draft`, `offset`, `offset_even`, `offset_layer`, `offset_proof`, `offset_slab`, `offset_solve`, `offset_strip`, `offset_tip`, `shell`, `wall_error`, `wall_reach` |
 | Features of a part | `drag`, `feature`, `feature_drill`, `feature_edges`, `feature_edit`, `feature_error`, `feature_find`, `feature_list`, `feature_pick`, `feature_pockets`, `feature_remove`, `feature_rims`, `feature_roof`, `frame`, `hull`, `lap`, `part_features`, `pattern`, `stretch`, `thread` |
 | Selections and names | `chosen`, `select`, `select_edges`, `select_error`, `select_faces`, `select_find`, `select_loops`, `select_names`, `select_names_error`, `select_sketch`, `select_topology` |
 | Surface detail | `detail`, `detail_ball`, `detail_free`, `detail_grip`, `detail_ground`, `detail_inlay`, `detail_net`, `detail_nozzle`, `detail_places`, `detail_project`, `detail_skin`, `detail_texture`, `detail_through`, `detail_turned` |
@@ -111,7 +113,7 @@ None of these is started. They stand by what they are for.
 | Shapes from fields and grids | `implicit`, `implicit_error`, `implicit_graded`, `implicit_sweep`, `lattice`, `voxel`, `voxel_blend`, `voxel_left`, `voxel_lost`, `voxel_seam`, `voxel_shapes`, `voxel_solid` |
 | Gears | `gear`, `gear_bevel`, `gear_drive`, `gear_in_place`, `gear_planetary`, `gear_profile`, `gear_rack`, `gear_ring`, `gear_root`, `gear_solid`, `gear_wall`, `gear_worm`, `geneva` |
 | Joints | `joint`, `joint_ball`, `joint_bayonet`, `joint_box_hinge`, `joint_hinge`, `joint_hinge_pin`, `joint_latch`, `joint_latch_change`, `joint_lid`, `joint_pocket`, `joint_slide`, `joint_snap`, `joint_tongue` |
-| Assemblies and motion | `assembly`, `assembly_check`, `mates`, `mates_geometry`, `mates_linear`, `mates_solve`, `mates_together`, `motion`, `motion_drop`, `motion_looks`, `motion_path`, `motion_play`, `motion_rest`, `motion_search`, `placement` |
+| Assemblies and motion | `assembly`, `assembly_check`, `mates`, `mates_geometry`, `mates_linear`, `mates_solve`, `mates_together`, `motion`, `motion_drop`, `motion_looks`, `motion_path`, `motion_rest`, `placement` |
 | Measuring and printing | `measure`, `measure_moments`, `printing_direction`, `printing_walls` |
 | Repair, and surfaces found in files | `heal`, `heal_edge`, `repair`, `repair_cut`, `repair_doubt`, `repair_flaps`, `repair_holes`, `shapes`, `shapes_faces`, `shapes_family`, `shapes_fit`, `shapes_grow`, `shapes_net`, `shapes_proof`, `shapes_rolled`, `shapes_scatter`, `shapes_snap`, `simplify`, `simplify_ground`, `simplify_proof`, `simplify_thin` |
 | Files, colors and messages | `color`, `dxf`, `glb`, `glb_scene`, `import_outline`, `obj`, `show` |
