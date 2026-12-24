@@ -20,7 +20,7 @@ use crate::solid::Solid;
 
 pub(crate) use bed::check_bed;
 
-/// A piece of a part in a filament of its own, such as the letters on a sign
+/// A piece of a part, such as the letters on a sign in a filament of their own
 #[derive(Clone, Debug)]
 pub struct Body {
     name: Name,
@@ -30,11 +30,18 @@ pub struct Body {
 
 impl Body {
     /// A body in one filament. It lies where it belongs in the part
-    pub fn new(name: &str, solid: &Solid, filament: &Filament) -> Result<Self> {
+    ///
+    /// With `None` it prints with the filament of its part, from
+    /// [`Part::with_filament`]. When the part has none either, the slicer takes its first slot
+    pub fn new<'a>(
+        name: &str,
+        solid: &Solid,
+        filament: impl Into<Option<&'a Filament>>,
+    ) -> Result<Self> {
         Ok(Self {
             name: Name::new(name)?,
             solid: solid.clone(),
-            filament: Some(filament.clone()),
+            filament: filament.into().cloned(),
         })
     }
 

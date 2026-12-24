@@ -1727,9 +1727,11 @@ fn printing(all: &mut Registry) {
 fn designs(all: &mut Registry) {
     all.function(
         "body",
-        "a piece of a part in a filament of its own",
+        "a piece of a part. Without a `filament` of its own it takes the one of its part",
         ["name", "solid", "filament"],
-        |name: String, solid: Solid, filament: Filament| Body::new(&name, &solid, &filament),
+        |name: String, solid: Solid, filament: Option<Filament>| {
+            Body::new(&name, &solid, &filament)
+        },
     );
     part_call!(
         all,
@@ -1741,7 +1743,7 @@ fn designs(all: &mut Registry) {
     part_call!(
         all,
         "part_of_bodies",
-        "a part whose bodies have filaments of their own. They may touch, and must not overlap",
+        "a part of several bodies, each in a filament of its own or in the `filament` of the part. They may touch, and must not overlap",
         ["name", "bodies"],
         |name: String, bodies: List<Body>| Part::of_bodies(&name, bodies.0)
     );

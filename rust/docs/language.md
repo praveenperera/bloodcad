@@ -418,6 +418,13 @@ Parts keep 5 mm between the boxes around them. Some can lie closer, such as fram
 the bed. Nothing moves or turns it there, and other parts go around the box of it. The report measures the real gap between the shapes, and tells
 when a part hangs over the bed. A spot needs a `plate`, and the pieces of a `split` part have none in common.
 
+## Filaments
+
+`filament(slot: 2, name: "blue", color: rgb(20, 40, 200))?` is what is loaded in a slot of the printer. A slot stands for one filament in all of a
+design. `part("lid", solid, filament: blue)?` prints in it, and one without a filament in slot 1.
+`part_of_bodies("sign", [body("plate", plate)?, body("letters", letters, blue)?], filament: white)?` prints several bodies as one object. A body
+without a filament takes the one of its part.
+
 ## Text and long parts
 
 - `font.draw(text, size, align: .Center)?` gives a `Drawing` from an `input font: Font = "file.ttf"`. Let raised letters begin a little inside of

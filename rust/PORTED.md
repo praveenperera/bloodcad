@@ -134,6 +134,7 @@ These files of the package `kit` say how a part prints and what it is made of. T
 | Blood file | Rust module | State |
 | --- | --- | --- |
 | `bed` | `part/bed.rs` | Changed: the bodies are looked through one by one and are not joined for it, so a name that is another face in another body is refused. The fault points at the lowest place. For a split part each piece is checked as in Blood, and the turn comes from the whole, so all pieces turn alike |
+| `filament` (a body without one) | `part.rs` (`Body::new`, `Part::with_filament`) | Changed: a filament for a part whose bodies all have their own is taken and does nothing. Blood refuses it |
 
 ## A fault of Blood that Rust does not have
 

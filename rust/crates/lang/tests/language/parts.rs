@@ -1,7 +1,7 @@
 //! What a part is told about how it prints, all the way into its files
 
 use bloodcad::{Exceptions, Export};
-use bloodcad_check::{Limits, read_file};
+use bloodcad_check::{Limits, read_file, read_project};
 use bloodcad_lang::source::Source;
 use tempfile::TempDir;
 
@@ -94,4 +94,24 @@ fn a_bed_that_cannot_be_is_refused_at_its_part() {
         assert_eq!((&*found, &*at), (code, call), "{text}");
         assert!(text.contains(told), "{text}");
     }
+}
+
+#[test]
+fn a_body_without_a_filament_prints_with_the_one_of_its_part() {
+    let lines = "let white = filament(slot: 1, name: \"white\", color: rgb(250, 250, 250))?
+let blue = filament(slot: 2, name: \"blue\", color: rgb(20, 40, 200))?
+let low = box(width: 20mm, depth: 20mm, height: high, center: (0mm, 0mm, 0mm))?
+let far = low.moved((20mm, 0mm, 0mm))?
+let bodies = [body(\"low\", low)?, body(\"far\", far, blue)?]";
+    let source = model(lines, "part_of_bodies(\"part\", bodies, filament: white)?");
+    let (_folder, made) = export(&source, &[]);
+    // the first file of an export is the project with all plates
+    let project = read_project(&made.files[0], &Limits::USUAL).unwrap();
+    let mut found: Vec<_> = project.items[0]
+        .bodies
+        .iter()
+        .map(|b| (&*b.name, &*b.material.as_ref().unwrap().name))
+        .collect();
+    found.sort_unstable();
+    assert_eq!(found, [("far", "blue"), ("low", "white")]);
 }
