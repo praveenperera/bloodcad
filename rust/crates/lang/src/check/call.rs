@@ -1298,10 +1298,7 @@ impl Checker<'_> {
             .zip(parameters)
             .map(|(code, parameter)| match code {
                 // a field or a parameter that begins with `_` takes a value that nobody has to use
-                Some(code) if parameter.name.starts_with('_') => {
-                    code.map(|code| given_up(&parameter.ty, code, span))
-                }
-                Some(code) => code,
+                Some(code) => code.map(|code| given_up(&parameter.name, &parameter.ty, code, span)),
                 // only an `Option` may still be open here
                 None => matches!(parameter.ty, Type::Option(_))
                     .then(|| Kind::any(Code::constant(Variant::none()))),

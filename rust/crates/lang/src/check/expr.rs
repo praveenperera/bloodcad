@@ -419,7 +419,8 @@ impl Checker<'_> {
                             if !name.is_nothing() {
                                 self.keep(name, Typed { ty, code }, steps);
                             } else if ty.must_use().is_some() {
-                                let code = code.map(|code| given_up(&ty, code, name.span));
+                                let code =
+                                    code.map(|code| given_up(&name.text, &ty, code, name.span));
                                 steps.drop_value(code);
                             }
                         }

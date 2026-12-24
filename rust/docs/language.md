@@ -148,7 +148,7 @@ begins with `_` says that a failure does not matter.
 To count is not to look. `len`, `is_empty`, `is_some` and `is_none` are refused for a list or an `Option` whose values can hold a failure, a fit
 or a requirement. Write `?` behind the steps first, as in `for one in all { one? }`, and count what that gives. In a `match`, a `_` that could take a failure is refused unless an arm before it names that
 failure: `Err(_) => ..` says that it is meant. What an arm leaves out, as in `Some => ..` or `.Slot(size, ..)`, counts as
-a `_` at the name of its case. A fit or a requirement cannot be left out either: `.Held(light: _light, ..)` gives it up.
+a `_` at the name of its case.
 
 The checker promises that every name, field and parameter that can hold a failure is read in some line, by more than a count. It does not see
 whether that line runs: the `?` may stand in a branch that is not taken or in a loop without rounds, and `all[1]?` says nothing of a failed
@@ -159,9 +159,10 @@ An answer is a `?` that ends the run or whose function has a caller that answers
 The same rules hold for a fit and a requirement, and for a list or a record with one in it: only a design that has it is checked for it. What the
 checker cannot see, such as one element of a list that is left out, ends the run with `lost_requirement`. So the design that `build` returns
 has every fit and requirement that the model made about its parts, each with all that it asks for: a loose limit does not stand for a strict one.
-A design that the model tried and replaced does not count, so what it asked for goes into the new one or is given up. A name with `_` in front
-gives up all fits and requirements in its value, however deep they lie, as a `let`, a parameter, a field or in a pattern. A `_` alone for all other
-cases of a `match` gives up nothing. A fit or a requirement about a part that is not in the design, as in a search over sizes, may stay behind.
+A design that the model tried and replaced does not count, so what it asked for goes into the new one or is given up. A name such as `_limit`
+gives up all fits and requirements in its value, however deep they lie, as a `let`, a parameter, a field or in a pattern. `_` alone gives up none
+of them, and neither does what a pattern leaves out: it says that this line does not need the value, and the design still has to get it from
+another one. A fit or a requirement about a part that is not in the design, as in a search over sizes, may stay behind.
 A part is known by its name and its solids there. So a requirement that was made before the solid changed is about another part, and the run does not
 tell that it stayed behind. Finish the part first, and ask for its limits then.
 
@@ -480,7 +481,7 @@ when a part hangs over the bed. A spot needs a `plate`, and the pieces of a `spl
 - `for i in 0..7 { hole(i)? }` gives the list of its values. `for x in xs if x > 0mm { x }` leaves some out
 - Nothing changes after it is made. A loop hands a value on with `with`: `for at in places with body = plate { body.cut(post(at)?)? }`
   gives the last `body`. A later `let` may use a name again
-- `_` alone throws a value away: it is no name, so nothing can read it. `_made` is a name like any other, which may be read or not, and
+- `_` alone leaves a value out where it stands: it is no name, so nothing can read it. `_made` is a name like any other, which may be read or not, and
   nobody is told if it is not
 - Two values go through a loop as one: `with both = start { let (count, at) = both .. }`. `(0, 0mm)` is a point, so a number beside a length
   needs its type: `let start: (Int, Length) = (0, 0mm)`

@@ -33,29 +33,21 @@ struct LeftOut {
     /// The name of the case
     span: Span,
     field: Rc<str>,
-    /// The same pattern with a name for the field, and with one that gives it up
-    named: String,
+    /// The same pattern with a name that gives the field up
     given_up: String,
 }
 
 impl LeftOut {
     fn new(ty: &Type, case: &Name, fields: &[(Rc<str>, Type)], field: &Rc<str>) -> Self {
         let case_text = written(ty, &case.text);
-        let (named, given_up) = if fields.len() == 1 {
-            (
-                format!("{case_text}({field})"),
-                format!("{case_text}(_{field})"),
-            )
+        let given_up = if fields.len() == 1 {
+            format!("{case_text}(_{field})")
         } else {
-            (
-                format!("{case_text}({field}, ..)"),
-                format!("{case_text}({field}: _{field}, ..)"),
-            )
+            format!("{case_text}({field}: _{field}, ..)")
         };
         Self {
             span: case.span,
             field: Rc::clone(field),
-            named,
             given_up,
         }
     }
@@ -498,7 +490,7 @@ impl Checker<'_> {
                                 && types[at].must_use().is_some()
                                 && let Some(place) = place.clone()
                             {
-                                let place = given_up(&types[at], place, part.span);
+                                let place = given_up("_", &types[at], place, part.span);
                                 look.steps.drop_value(Some(place));
                             }
                             self.pattern(part, &types[at], place, look, names)?
@@ -603,8 +595,8 @@ impl Checker<'_> {
         Some(taken)
     }
 
-    /// Refuses a `_` and a part that is left out where they take a failure which no arm before has named, and for a part that is left out
-    /// also a fit or a requirement. Fails if there is too much to look through
+    /// Refuses a `_` and a part that is left out where they take a failure which no arm before has named. A fit or a requirement there may
+    /// still reach the design by another line, so the end of the run tells of it. Fails if there is too much to look through
     fn hides_what_counts(
         &mut self,
         ty: &Type,
@@ -617,7 +609,7 @@ impl Checker<'_> {
         for own in all {
             let mut rows = above.to_vec();
             rows.extend(own.before.iter().map(|before| vec![before]));
-            for (what, held) in &own.held {
+            for held in &own.held {
                 match missing(slice::from_ref(ty), &rows, &[held], looks) {
                     Search::Nothing => continue,
                     Search::TooLong => return Err(TooLong),
@@ -625,7 +617,7 @@ impl Checker<'_> {
                 }
                 // the arm answers for what it takes, so the declaration of the field does not have to
                 self.reads_all(ty, held);
-                self.tell(own.problem(*what, held, ty));
+                self.tell(own.problem(held, ty));
                 break;
             }
         }
@@ -739,75 +731,43 @@ impl Checker<'_> {
 /// A search that would take too long
 struct TooLong;
 
-/// A part of a pattern without a name, over values that can hold something that has to be used
+/// A part of a pattern without a name, over values that can hold a failure
 struct Wildcard {
     unnamed: Unnamed,
     /// What the same pattern takes before it, as in `Err(_) | _`
     before: Vec<Pat>,
-    /// The whole pattern with each value that counts in the place of this part
-    held: Vec<(MustUse, Pat)>,
+    /// The whole pattern with each failure in the place of this part
+    held: Vec<Pat>,
 }
 
 impl Wildcard {
-    fn problem(&self, what: MustUse, held: &Pat, ty: &Type) -> Diagnostic {
-        let (span, message) = match (&self.unnamed, what) {
-            (Unnamed::Written(span), _) => (
+    fn problem(&self, held: &Pat, ty: &Type) -> Diagnostic {
+        let (span, message, found, way_out) = match &self.unnamed {
+            Unnamed::Written(span) => (
                 *span,
                 "a failure can end here, and nobody would hear of it".to_string(),
+                "_".to_string(),
+                "A name such as `_other` in its place".to_string(),
             ),
-            (Unnamed::LeftOut(own), MustUse::Failure) => (
+            Unnamed::LeftOut(own) => (
                 own.span,
                 format!(
                     "a failure can end in `{}`, which this leaves out, and nobody would hear of it",
                     own.field
                 ),
-            ),
-            (Unnamed::LeftOut(own), MustUse::Ask) => (
-                own.span,
-                format!(
-                    "`{}`, which this leaves out, asks something of a part, and no design is checked for it here",
-                    own.field
-                ),
+                format!("nothing of `{}`", own.field),
+                format!("`{}`", own.given_up),
             ),
         };
-        let found = match &self.unnamed {
-            Unnamed::Written(_) => "_".to_string(),
-            Unnamed::LeftOut(own) => format!("nothing of `{}`", own.field),
-        };
-        let (expected, cure) = match (what, spelled(held, ty)) {
-            (MustUse::Failure, (named, true)) => (
-                "a pattern that names the failure",
-                format!("name it before: `{named} => ..` says what to do then"),
-            ),
-            (MustUse::Failure, (_, false)) => (
-                "a pattern that names the failure",
-                "take the value with a name, and look at each step in it".to_string(),
-            ),
-            (MustUse::Ask, _) => (
-                "a name for what it asks",
-                match &self.unnamed {
-                    Unnamed::LeftOut(own) => {
-                        format!("write `{}` and hand it on to `design`", own.named)
-                    }
-                    Unnamed::Written(_) => "hand it on to `design`".to_string(),
-                },
-            ),
-        };
-        let way_out = match (&self.unnamed, what) {
-            (Unnamed::Written(_), _) => {
-                "A name such as `_other` in its place says that a failure does not matter"
-                    .to_string()
-            }
-            (Unnamed::LeftOut(own), MustUse::Failure) => {
-                format!("`{}` says that a failure does not matter", own.given_up)
-            }
-            (Unnamed::LeftOut(own), MustUse::Ask) => {
-                format!("`{}` says that it does not have to hold", own.given_up)
-            }
+        let cure = match spelled(held, ty) {
+            (named, true) => format!("name it before: `{named} => ..` says what to do then"),
+            (_, false) => "take the value with a name, and look at each step in it".to_string(),
         };
         Diagnostic::new(ErrorCode::MustBeUsed, span, message)
-            .mismatch(expected, found)
-            .hint(format!("{cure}. {way_out}"))
+            .mismatch("a pattern that names the failure", found)
+            .hint(format!(
+                "{cure}. {way_out} says that a failure does not matter"
+            ))
     }
 }
 
@@ -821,17 +781,7 @@ fn wildcards(
 ) {
     match pattern {
         Pat::Any(Some(unnamed)) => {
-            // whoever writes `_` gives up what a part is asked
-            let whats: &[MustUse] = match unnamed {
-                Unnamed::Written(_) => &[MustUse::Failure],
-                Unnamed::LeftOut(_) => &[MustUse::Failure, MustUse::Ask],
-            };
-            let held = whats.iter().flat_map(|&what| {
-                holding(ty, what)
-                    .into_iter()
-                    .map(move |own| (what, around(own)))
-            });
-            let held: Vec<(MustUse, Pat)> = held.collect();
+            let held: Vec<Pat> = holding(ty).into_iter().map(around).collect();
             if !held.is_empty() {
                 out.push(Wildcard {
                     unnamed: unnamed.clone(),
@@ -862,9 +812,9 @@ fn wildcards(
     }
 }
 
-/// One pattern for each place where a value of this type can hold something that has to be used
-fn holding(ty: &Type, what: MustUse) -> Vec<Pat> {
-    if !ty.holds(what) {
+/// One pattern for each place where a value of this type can hold a failure
+fn holding(ty: &Type) -> Vec<Pat> {
+    if !ty.holds(MustUse::Failure) {
         return Vec::new();
     }
     let Some(all) = cases(ty) else {
@@ -872,12 +822,12 @@ fn holding(ty: &Type, what: MustUse) -> Vec<Pat> {
         return vec![Pat::Any(None)];
     };
     let mut found = Vec::new();
-    if what == MustUse::Failure && matches!(ty, Type::Result(_)) {
+    if matches!(ty, Type::Result(_)) {
         found.push(Pat::Case(Variant::ERR, vec![Pat::Any(None)]));
     }
     for (tag, (_, fields)) in all.iter().enumerate() {
         for (at, (_, ty)) in fields.iter().enumerate() {
-            for own in holding(ty, what) {
+            for own in holding(ty) {
                 let mut parts = vec![Pat::Any(None); fields.len()];
                 parts[at] = own;
                 found.push(Pat::Case(tag, parts));
