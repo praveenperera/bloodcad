@@ -686,7 +686,10 @@ fn a_speck_that_faces_inward_is_dropped_with_the_volume_that_it_takes_away() {
 
 #[test]
 fn a_mesh_is_not_mended_again_with_another_weld_once_the_budget_is_used_up() {
-    let m = heap(&[&cube(4.0, 0.0, 0.0, 0.0)]);
+    // a small mesh is done before anybody looks at the budget
+    let ball = sphere(4.0, RingOptions::default()).unwrap();
+    let m = heap(&[&ball]);
+    assert!(m.triangles().len() > 1024);
     let stopped = Budget {
         stop: Some(Arc::new(AtomicBool::new(true))),
         ..Budget::default()

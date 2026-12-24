@@ -100,7 +100,7 @@ impl Solid {
         for round in 0..THINNING_ROUNDS {
             let mut t = Thinning::new(&ground, &caution);
             t.run()?;
-            let solid = t.solid();
+            let solid = t.solid()?;
             let found = ground.judge(&solid)?;
             fault = found.fault();
             if fault.is_none() {

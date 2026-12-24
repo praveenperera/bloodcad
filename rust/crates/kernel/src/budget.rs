@@ -168,9 +168,9 @@ pub fn check_budget() -> Result<(), ShapeError> {
 }
 
 /// Fails when a solid with so many triangles goes over the budget
-pub(crate) fn check_triangles(count: usize) -> Result<(), ShapeError> {
+pub(crate) fn check_triangles(count: usize) -> Result<(), Limit> {
     let limit = WATCH.with(|w| w.borrow().as_ref().and_then(|w| w.look_at(count)));
-    limit.map_or(Ok(()), |limit| Err(limit.into()))
+    limit.map_or(Ok(()), Err)
 }
 
 /// The budget of one thread, for the threads that work for it. The limits of a budget hold for all
