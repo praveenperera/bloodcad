@@ -32,5 +32,6 @@ pub(crate) use pose::Pose;
 pub(crate) use project::{Bed, Body, MOST_PLATES, Part, PartId, Plate, is_free_name};
 pub(crate) use save::Lock;
 
-#[cfg(test)]
+// they make links and folders without rights the way that Linux and macOS do
+#[cfg(all(test, unix))]
 mod tests;

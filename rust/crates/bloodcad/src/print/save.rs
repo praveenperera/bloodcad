@@ -11,7 +11,7 @@ use super::disk::{
     AtPath, Disk, Host, Stopped, There, hash, no_file, read_limited, shown, there, why,
 };
 use super::file::{File, is_plain_path};
-use super::held::Held;
+use super::held::{self, Held};
 use crate::fault::{Fault, FaultCode, Result};
 use crate::json::pretty;
 use crate::text::cut;
@@ -117,7 +117,7 @@ struct Plan<'a> {
 /// a slicer. This is refused with [`FaultCode::NotOurs`] before anything is written, and so is a
 /// file that no export ever wrote. Only a [spare](File::spare) file stays out alone. While another
 /// export writes into the folder, it is refused with [`FaultCode::Busy`]. A disk that knows no locks,
-/// such as some network drives, cannot tell that
+/// such as some network drives, cannot tell that, and on Windows neither can another account
 ///
 /// A program that is killed at any moment leaves only complete files, and the next run goes on from
 /// there. That does not cover a loss of power or a crash of the system: nothing waits until the disk
@@ -155,7 +155,7 @@ impl<'a> Lock<'a> {
 impl<'a, D: Disk> Lock<'a, D> {
     /// The same on another disk
     pub(super) fn on(disk: &'a D, folder: &Path) -> Result<Self> {
-        let opened = disk.make_dirs(folder).and_then(|()| fs::File::open(folder));
+        let opened = disk.make_dirs(folder).and_then(|()| held::open(folder));
         let what = "could not write into it, so no file was changed";
         let file = opened.map_err(|e| no_file(folder, what, &e))?;
         let Some(held) = Held::alone(file) else {
