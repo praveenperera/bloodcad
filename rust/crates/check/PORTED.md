@@ -52,27 +52,41 @@ an end:
   second is refused
 - Coordinates that do not fit into 32 bits are refused, as no binary STL file can hold them
 - A mesh, a body or a plate whose file is outside of the folder is refused
-- `pid`, `p1` and `pindex` in a 3MF file have to be whole numbers, and name a material that is there
+- `pid`, `p1` and `pindex` in a 3MF file have to be whole numbers. Whether they name a base material that is there is asked
+  only where materials are read, for `crates/compare`, as other lists of colors carry no shape
 - A byte order mark before XML or JSON is skipped
 - A closed surface that faces inward with no material around it, such as a small body that is inside out beside a sound one, is
   a fault of a file and of a list of facts too, with status 1. The reference looks at the volume of the whole file, which
   stays above zero, and finds such a body only in `parts`, where the words are the same
-- An edge goes through a triangle only when rounding cannot have made it do so. A triangle 0.003 mm high tilts so much when a
-  corner is rounded to 32 bits that edges lying flat on it seem to go through, and the reference then says that two parts
-  overlap which only touch, as for `channel` with `radius=490 turn=90`. Here a crossing counts when the edge is farther from
-  the border of the triangle, and its ends are farther from the triangle, than rounding can have moved the corners. Other
-  crossings of two bodies count when a ball of 0.0004 mm fits into both beside them, so an overlap is still found
-  Eight kits of `rust/reference/kits.json` pass `parts` by this and fail there: `channel` with `floor=20`, `height=15`,
-  `height=80`, `radius=900`, `turn=90`, `wall=10`, `width=40` and `width=120`. A flat plane lies between all neighbors of
-  each, up to 0.00002 mm. In damaged files the count of crossings can be lower by those that rounding explains. One planted fold of
-  892 passes for that reason, a flap 0.007 mm wide. Both judges pass most flaps under 0.01 mm
+- An edge goes through a triangle only when rounding cannot have made it do so. A triangle 0.003 mm high tilts so much
+  when a corner is rounded to 32 bits that edges lying flat on it seem to go through, and the reference then says that two
+  parts overlap which only touch, as for `channel` with `radius=490 turn=90`. Here a crossing counts when the edge is
+  farther from the border of the triangle, and its ends are farther from the triangle, than rounding can have moved the
+  corners. Other crossings of two bodies count when a ball of 0.0004 mm fits into both beside them, so an overlap is still
+  found. Eight kits of `rust/reference/kits.json` pass `parts` by this and fail there: `channel` with `floor=20`,
+  `height=15`, `height=80`, `radius=900`, `turn=90`, `wall=10`, `width=40` and `width=120`. A flat plane lies between all
+  neighbors of each, up to 0.00002 mm. In damaged files the count of crossings can be lower by those that rounding
+  explains. One planted fold of 892 passes for that reason, a flap 0.007 mm wide. Both judges pass most flaps under 0.01
+  mm
+- Bodies of one mesh that share material are a fault, `overlapping: ...`, also where no triangles cross: when they overlap by
+  as little as 0.0005 mm with their sides in line, or when one lies within the other. The reference passes both in a file,
+  and finds a body within another one only in `parts`. The question is the one that is asked of two meshes, whether a ball of
+  0.0004 mm fits into both, or a larger one far from the origin, where rounding is coarser. Bodies that touch pass. A
+  hollow that comes out of its body by less than a crossing of triangles shows is not found
+- `free` and `stopped` find thin parts and fine meshes that the reference lets through each other. There a box of 0.5 mm that
+  slides 300 mm goes through a wall of 0.5 mm: `free` holds, and `stopped` says that nothing stops it. Between two looks the
+  reference lets two faces come 0.005 mm into each other along any direction, so a face that went through another one is
+  clear of it again on the far side, and triangles lower than that never meet. Here two triangles are clear only with room
+  between them, or while one lies on the outer side of the other. Where parts scrape along each other, the first contact can
+  be told at another place, by less than the 0.1 mm of movement that both judges leave between two looks. A slide along a
+  face in full contact can take twice as long
 - An open surface cannot say whether it crosses itself in a line along its edges. That is told in a line of its own, and the
   status is 1 as before
 - So many triangles on top of each other that they cannot all be compared are told as not checked, with status 1. The
   reference goes on for as long as it takes
-- Two lines that the reference does not have: `inside out: ...` for a fault that it shows only as a minus before the volume,
-  and `note: sealed hollows inside: N`, which is no fault and leaves the status
-- A wrong limit on the command line always ends with status 2
+- Two more lines that the reference does not have: `inside out: ...` for a fault that it shows only as a minus before the
+  volume, and `note: sealed hollows inside: N`, which is no fault and leaves the status
+- A wrong limit on the command line always ends with status 2, and `inf` is one
 - In `parts`, a folder with a file that cannot be read shows only that, and not the notes on the parts before it
 - `gap all ... when ...` refuses parts with open edges as every other movement does
 - Two outlines that leave less than 0.000001 mm of each other have nothing left

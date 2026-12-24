@@ -191,13 +191,15 @@ impl PartsReport {
             left.triangles -= corners.len();
             let mesh = Mesh::new(&corners).ok_or_else(|| ReadError::NoArea(b.mesh.clone()))?;
             let r = mesh.report();
-            // the pieces of such a body can be counted, and it is told below with those that lie inside another one
-            let is_upset = matches!(
-                r.faults().as_slice(),
-                [Fault::InsideOut(InsideOut::Pieces(_))]
-            );
+            // the pieces of such a body can be counted, and what is wrong with them is told below
+            let faults = r.faults();
+            let is_upset = |f: &Fault| matches!(f, Fault::InsideOut(InsideOut::Pieces(_)));
+            let shared = faults.iter().find(|f| matches!(f, Fault::Shared(_)));
+            let is_countable = faults
+                .iter()
+                .all(|f| is_upset(f) || matches!(f, Fault::Shared(_)));
             match r.verdict() {
-                Verdict::Faulty(all) if !is_upset => {
+                Verdict::Faulty(all) if !is_countable => {
                     let all: Vec<String> = all.iter().map(ToString::to_string).collect();
                     self.faults
                         .push(format!("{name} is not a clean solid: {}", all.join(", ")));
@@ -221,10 +223,13 @@ impl PartsReport {
                             "{name} has {pieces} separate {noun}, and parts.json lists {told}{why}"
                         ));
                     }
-                    if is_upset || !mesh.is_nested() {
+                    if faults.iter().any(is_upset) || !mesh.is_nested() {
                         self.faults.push(format!(
                             "{name} has a piece that is inside out or inside another one"
                         ));
+                    } else if let Some(shared) = shared {
+                        self.faults
+                            .push(format!("{name} is not a clean solid: {shared}"));
                     }
                 }
             }

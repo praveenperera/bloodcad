@@ -59,7 +59,7 @@ Six of them differ, all in the reason for a refusal, see "a face that bulges".
 | `measure` | `mass.rs` | same |
 | `measure_moments` | `moments.rs` | same |
 | `projection` | `skin/outline.rs` | same, but see "slices of a cone" |
-| `detail_skin` | `skin.rs` | only faces that unroll. Balls, turned faces and raised or engraved surfaces belong to surface detail |
+| `detail_skin` | `skin.rs` | same, see [PORTED-detail.md](PORTED-detail.md) |
 | `widest_ball`, `drawing_widths` | none here | written with the printing checks, `ball.rs` and `drawing/widths.rs` |
 | `region` | `region.rs` | written with the drawings |
 | `wall_reach`, `wall_error` | none yet | only shells use them, so they come with shells |
@@ -73,11 +73,6 @@ Models use these through `bloodcad`: `Solid::{balance, main_box, nearest_to, unr
   out a full turn beside the face. Its area is right, which hides it. A test here puts each point of an outline back onto the part
 - **A face that bulges says so.** With a direction that points straight out of a ball, Blood names the direction. Another
   direction would not help, so Rust names the bulge
-
-### Tests of Blood that wait
-
-`a frame that follows the edge of a round face goes back onto it` and the raised part of `the outline of a flat face lies on
-the face` need raised surfaces.
 
 ## Features
 

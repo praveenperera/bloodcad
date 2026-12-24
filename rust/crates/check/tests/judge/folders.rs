@@ -546,6 +546,15 @@ fn pieces_of_one_mesh_may_touch_whichever_triangle_comes_first() {
             assert_eq!(faults(&[all(&[top, base.clone()])]), NONE);
         }
     }
+    // sunk in by less than a crossing of triangles shows
+    let sunk = faults(&[all(&[
+        base.clone(),
+        block([10.0, 10.0, 40.0], [0.0, 0.0, 3.9995]),
+    ])]);
+    assert!(
+        matches!(&sunk[..], [one] if one.starts_with("sign.b0 is not a clean solid: two of its bodies share material, as at ")),
+        "{sunk:?}"
+    );
     // inside out on the block, and within it against its top
     let upset = faults(&[all(&[
         base.clone(),
@@ -624,4 +633,14 @@ fn the_bodies_of_one_part_have_names_but_are_no_pairs() {
     let said = ask(folder.path(), "gap all min 0");
     let why = "`all` compares parts, and there is only one. Its bodies need their names here";
     assert!(said.contains(why), "{said}");
+}
+
+#[test]
+fn a_list_may_begin_with_a_byte_order_mark() {
+    let list = two(8.0, 10.0);
+    let folder = folder_of(&list, &[("a.stl", file(&wedge(0.0, 6.0)))]);
+    let marked = format!("\u{feff}{list}");
+    write(folder.path().join("parts.json"), marked).expect("the folder can be written");
+    let report = check_parts(folder.path(), &Limits::USUAL).expect("the list can be read");
+    assert_eq!((report.faults.as_slice(), report.notes.len()), (&[][..], 2));
 }
