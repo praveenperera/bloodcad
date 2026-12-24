@@ -331,7 +331,11 @@ fn steps(
     }
     let made = program.build.run(machine).map_err(ended)?;
     if made.tag == Variant::OK {
-        return made.only().map_err(ended);
+        let design: Design = made.only().map_err(ended)?;
+        return match machine.asks.lost(&design) {
+            Some(problem) => Err(Box::new(problem)),
+            None => Ok(design),
+        };
     }
     // nobody in the file calls `build`
     let raised: Raised = made.only().map_err(ended)?;
