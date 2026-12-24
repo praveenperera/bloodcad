@@ -96,6 +96,9 @@ let made = box(width: whole.size().x, depth: whole.size().y, height: slant, cent
 fn a_texture_that_does_not_fit_is_a_fault() {
     let beyond = "sheet.skin_at(along: 1.5, up: 0.5, height: 0mm)";
     assert_caught(SHEET, beyond, "BadSize");
+    // a face so far in front of the surface is no face of a part
+    let far = "sheet.whole_skin(height: 1000000000mm)";
+    assert_caught(SHEET, far, "BadSize");
     let high = "wall.raised_free_texture(map, on, span: .Width(10mm), height: 21mm)";
     assert_caught(SHEET, high, "OffFace");
     let around = "wall.raised_free_texture(map, on, span: .Around(3), height: 5mm)";

@@ -56,6 +56,8 @@ fn a_line_keeps_off_the_tip_of_a_cone() {
     assert_caught(FACES, behind, "OverlapsItself");
     let into = "path((0mm, 0mm))?.line((0mm, 200.sqrt() * 1mm))?.on_skin(slope)";
     assert_caught(FACES, into, "DetailTooDeep");
+    let around = "rectangle(width: 10mm, height: 4mm, at: (0mm, 15mm))?.on_skin(slope)";
+    assert_caught(FACES, around, "OverlapsItself");
 }
 
 #[test]
