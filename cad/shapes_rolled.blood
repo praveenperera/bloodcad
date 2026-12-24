@@ -90,9 +90,10 @@ fn Topology.rolled_round(t: Topology, rims: Rims, f: u64) -> Option<RolledRound>
     let (found, balls) = best?
     // a round number, when it fits as many points well
     let (usual, exact) = (usual_gap(balls, few, found), 1e-4 * found + 2.0 * s.rounding())
-    // facets leave the radius open a little, and a round number farther away would be a guess
-    let (good, reach): (f64, f64) = if usual <= exact { (exact, 0.02) } else { (1.25 * usual, 0.005) }
     for step in [1.0f64, 0.5, 0.1, 0.05, 0.01, 0.001] {
+        // facets leave the radius open by a few percent. Then whole and half mm that fit as well are likely, and other numbers
+        // only when they are close
+        let (good, reach): (f64, f64) = if usual <= exact { (exact, 0.02) } else if step >= 0.5 { (usual, 0.025) } else { (1.25 * usual, 0.005) }
         let near = (found / step).round() * step
         if near <= 0.0 || (near - found).abs() > reach * found || usual_gap(balls, few, near) > good { continue }
         if all_rolled(balls, few, near, s.rounding()) { return t.described(f, balls, near) }
@@ -163,14 +164,17 @@ fn usual_gap(balls: [RollingBall], points: [V3], radius: f64) -> f64 {
 
 fn by_size(a: f64, b: f64) -> Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
 
+/// How far the middle of the round moves for each mm that its radius grows
+fn radius_effect(balls: [RollingBall], points: [V3], radius: f64) -> Option<f64> {
+    let (turn, count): (f64, u64) = (0.0, 0)
+    for p in points { if ball_near(balls, p, radius) is .Some((_, at)) { turn += angle_between(at.one, at.two); count += 1 } }
+    if count == 0 { .None } else { .Some(1.0 / std.f64.cos(0.5 * turn / count.to_f64()) - 1.0) }
+}
+
 /// Whether the ball touches the points of a face, but for one in fifty. A narrow slice of a round needs more exact points, since
 /// others fit there nearly as well
 fn all_rolled(balls: [RollingBall], points: [V3], radius: f64, noise: f64) -> bool {
-    let (turn, count): (f64, u64) = (0.0, 0)
-    for p in points { if ball_near(balls, p, radius) is .Some((_, at)) { turn += angle_between(at.one, at.two); count += 1 } }
-    if count == 0 { return false }
-    // how far the round moves when its radius changes
-    let sharp = 1.0 / std.f64.cos(0.5 * turn / count.to_f64()) - 1.0
+    let .Some(sharp) = radius_effect(balls, points, radius) else { return false }
     let off = (ROLL_OFF * radius.min(1.0)).min(ROLL_RADIUS * radius * sharp) + 3.0 * noise
     let missed: u64 = 0
     for p in points { if !balls.any({ b => b.gap(p, radius) is .Some(gap) && gap <= off }) { missed += 1 } }

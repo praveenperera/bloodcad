@@ -108,7 +108,7 @@ What is not found:
 - A hole with 3 to 14 sides is a pocket with so many sides. From 9 sides on, the line says `maybe a coarse circle`
 - A round or cone of one or two facets stays flat
 - A blend whose radius changes along it. A round of one radius is in the list also where no cylinder, ball or torus describes
-  it, as at the foot of a boss on a round wall. There coarse facets leave the radius open by up to 1 percent
+  it, as at the foot of a boss on a round wall. There coarse facets leave the radius open by up to 2 percent
 - A pocket whose walls lean, or whose mouth is no closed line in one plane
 - In a text file with two decimals, small holes, countersinks and rounds. Three decimals are enough for most parts. Where a part
   has slivers, such few decimals can fold them over each other, and then `to_solid` fails with `Tangled`
