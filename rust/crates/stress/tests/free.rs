@@ -93,3 +93,11 @@ fn a_sheet_that_folds_back_is_refused_with_the_place_of_the_fold() {
     assert_eq!(fine.kind, FreeformErrorKind::Pinched);
     assert!(is_at_the_fold(fine), "{fine}");
 }
+
+#[test]
+fn a_flat_patch_on_a_flat_loop_leaves_nothing_to_fill() {
+    // three straight sides
+    let v = free_judge(Free::Patch, 1185);
+    assert!(v.faults.is_empty(), "{:?}", v.faults);
+    assert_eq!((v.solids, v.refused), (2, 1));
+}

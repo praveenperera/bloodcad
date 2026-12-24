@@ -3,7 +3,8 @@
 
 use bloodcad_kernel::{
     END_FACE, FaceNumber, FreePatch, FreeSurface, FreeformError, FreeformErrorKind, LineEnds,
-    LoftEnd, START_FACE, Solid, SurfaceSpot, V3, WallSide, trig::sin_cos_degrees, v3,
+    LoftEnd, START_FACE, ShapeErrorKind, Solid, SurfaceSpot, V3, WallSide, trig::sin_cos_degrees,
+    v3,
 };
 
 use super::{FREE_CHORD, Free, GridPlan, LoftPlan, PatchPlan, Plan, Pull, Skin, Wall};
@@ -98,6 +99,34 @@ impl Form {
     }
 }
 
+/// What makes a refusal right
+#[derive(Clone, Copy)]
+struct Odds {
+    /// How thick the wall is
+    thickness: f64,
+    /// Whether an outline has sharp corners
+    has_corners: bool,
+    /// Whether the whole surface lies in one plane
+    is_flat: bool,
+}
+
+impl Odds {
+    fn none(wall: Wall) -> Self {
+        Self {
+            thickness: wall.thickness,
+            has_corners: false,
+            is_flat: false,
+        }
+    }
+}
+
+fn is_flat(spots: &[SurfaceSpot]) -> bool {
+    spots.iter().all(|s| {
+        let front = spots[0].front.vector();
+        front.dot(s.front.vector()) > 1.0 - 1e-12 && front.dot(s.at - spots[0].at).abs() < ROUNDING
+    })
+}
+
 fn is_tip(end: LoftEnd) -> bool {
     matches!(end, LoftEnd::Point(_) | LoftEnd::Round(_))
 }
@@ -114,7 +143,7 @@ pub fn free_judge(family: Free, seed: u64) -> FreeVerdict {
     let skin = match plan.skin() {
         Ok(skin) => skin,
         Err(e) => {
-            v.refuse("surface", e, wall, false);
+            v.refuse("surface", e, Odds::none(wall));
             return v;
         }
     };
@@ -124,6 +153,11 @@ pub fn free_judge(family: Free, seed: u64) -> FreeVerdict {
     let spots = v.spots(&plan, &skin, &mut d);
     let form = Form::of(&plan);
     let has_corners = matches!(&plan, Plan::Loft(p) if p.slices.iter().any(|s| s.has_corners));
+    let odds = Odds {
+        thickness: wall.thickness,
+        has_corners,
+        is_flat: is_flat(&spots),
+    };
     match skin.wall(wall) {
         Ok(s) => {
             v.take("wall", &s, Some(form.wall()));
@@ -143,7 +177,7 @@ pub fn free_judge(family: Free, seed: u64) -> FreeVerdict {
                 v.lies("middle of the wall", &s, (*back + *front) * 0.5, true);
             }
         }
-        Err(e) => v.refuse("wall", e, wall, has_corners),
+        Err(e) => v.refuse("wall", e, odds),
     }
     match skin.block() {
         Ok(s) => {
@@ -158,7 +192,7 @@ pub fn free_judge(family: Free, seed: u64) -> FreeVerdict {
                 v.lies("over the block's top", &s, spot.at + up, false);
             }
         }
-        Err(e) => v.refuse("block", e, wall, false),
+        Err(e) => v.refuse("block", e, odds),
     }
     match skin.filled() {
         Ok(s) => {
@@ -167,7 +201,7 @@ pub fn free_judge(family: Free, seed: u64) -> FreeVerdict {
             let places: Vec<V3> = spots.iter().map(|spot| spot.at).collect();
             v.holds("filled", &s, FaceNumber::wall(0), &places);
         }
-        Err(e) => v.refuse("filled", e, wall, false),
+        Err(e) => v.refuse("filled", e, odds),
     }
     v
 }
@@ -361,21 +395,23 @@ impl FreeVerdict {
     }
 
     /// Counts a refusal, and complains about one that explains nothing
-    fn refuse(&mut self, name: &str, e: FreeformError, wall: Wall, has_corners: bool) {
+    fn refuse(&mut self, name: &str, e: FreeformError, odds: Odds) {
         use FreeformErrorKind::{
-            Bulges, Creased, Crosses, NotClosed, Overhang, Overlaps, Pinched, TooThick,
+            Bulges, Creased, Crosses, NotClosed, Overhang, Overlaps, Pinched, Shape, TooThick,
         };
         self.refused += 1;
         let is_reason = match e.kind {
-            TooThick { radius } => radius < 1.01 * wall.thickness,
+            TooThick { radius } => radius < 1.01 * odds.thickness,
             Bulges { by } => by > 0.1,
             Pinched | Crosses | Overhang | Overlaps => true,
             // a box with sharp corners has no wall of one thickness
-            Creased => has_corners,
+            Creased => name == "wall" && odds.has_corners,
+            // there is nothing between a flat patch and its loop
+            Shape(ShapeErrorKind::Degenerate) => name == "filled" && odds.is_flat,
             NotClosed => name == "filled",
             _ => false,
         };
-        let needs_place = !matches!(e.kind, NotClosed);
+        let needs_place = !matches!(e.kind, NotClosed | Shape(_));
         if !is_reason || needs_place && e.place.is_none() {
             self.fault(format!("{name} refused: {e}"));
         }
