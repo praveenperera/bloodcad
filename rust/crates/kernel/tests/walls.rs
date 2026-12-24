@@ -20,11 +20,11 @@ fn prism(corners: &[(f64, f64)], height: f64) -> Solid {
 }
 
 fn wall(s: &Solid) -> Option<f64> {
-    s.thinnest_wall(Taper::STANDARD).map(|s| s.size)
+    s.thinnest_wall(Taper::STANDARD).unwrap().map(|s| s.size)
 }
 
 fn gap(s: &Solid) -> Option<f64> {
-    s.narrowest_gap(Taper::STANDARD).map(|s| s.size)
+    s.narrowest_gap(Taper::STANDARD).unwrap().map(|s| s.size)
 }
 
 #[track_caller]
@@ -52,12 +52,12 @@ fn open_boxes_have_the_walls_and_gaps_that_they_were_made_with() {
         }
     }
     let slab = cornered(v3(400.0, 300.0, 0.4), ORIGIN);
-    let Some(Span { size, from, to }) = slab.thinnest_wall(Taper::STANDARD) else {
+    let Some(Span { size, from, to }) = slab.thinnest_wall(Taper::STANDARD).unwrap() else {
         panic!("a slab has a thickness");
     };
     assert_near(Some(size), 0.4, 1e-12);
     assert_near(Some((from - to).len()), 0.4, 1e-12);
-    assert_eq!(slab.narrowest_gap(Taper::STANDARD), None);
+    assert_eq!(slab.narrowest_gap(Taper::STANDARD), Ok(None));
 }
 
 #[test]
@@ -79,7 +79,7 @@ fn pins_holes_and_tapers_have_a_thickness_too() {
     assert!(pin <= 2.0 && pin > 1.98, "{pin}");
     let hole = gap(&drilled).unwrap();
     assert!(hole <= 3.0 && hole > 2.98, "{hole}");
-    let plain = plate.thinnest(Taper::STANDARD);
+    let plain = plate.thinnest(Taper::STANDARD).unwrap();
     assert_eq!(plain.edge, None);
     assert_near(plain.wall.map(|s| s.size), pin, 1e-9);
 }
@@ -96,7 +96,7 @@ fn a_wedge_runs_out_to_nothing_until_it_counts_as_an_edge() {
     let blade = prism(&[(0.0, 0.0), (30.0, 0.0), (30.0, 4.0)], 12.0)
         .union(&cornered(v3(8.0, 4.0, 12.0), v3(30.0, 0.0, 0.0)))
         .unwrap();
-    let found = blade.thinnest(Taper::STANDARD);
+    let found = blade.thinnest(Taper::STANDARD).unwrap();
     let tip = found.edge.unwrap();
     assert_near(Some(tip.size), 0.0, 1e-6);
     assert_near(Some(tip.from.x), 0.0, 1e-3);
@@ -119,7 +119,11 @@ fn a_taper_is_from_0_to_80_degrees() {
     }
     let exact = Taper::new(0.0).unwrap();
     let slab = cornered(v3(5.0, 4.0, 3.0), ORIGIN);
-    assert_near(slab.thinnest_wall(exact).map(|s| s.size), 3.0, 1e-9);
+    assert_near(
+        slab.thinnest_wall(exact).unwrap().map(|s| s.size),
+        3.0,
+        1e-9,
+    );
 }
 
 #[test]
@@ -130,7 +134,7 @@ fn a_span_ends_where_the_material_or_the_air_does() {
     let corners = [(28.3, -7.8), (50.0, -7.8), (50.0, 2.2), (18.3, 2.2)];
     let second = prism(&corners, 12.0);
     let both = first.union(&second).unwrap();
-    assert_eq!(both.bodies().len(), 2);
+    assert_eq!(both.bodies().unwrap().len(), 2);
     for s in [&first, &second, &both] {
         assert_near(wall(s), 10.0, 1e-9);
     }

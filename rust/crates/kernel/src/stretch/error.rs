@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use crate::budget::Limit;
 use crate::error::{Place, ShapeError, ShapeErrorKind};
 use crate::inspect_error::{InspectError, InspectErrorKind};
 use crate::vector::V3;
@@ -50,6 +51,12 @@ impl StretchErrorKind {
 impl From<StretchErrorKind> for StretchError {
     fn from(kind: StretchErrorKind) -> Self {
         Self { kind, place: None }
+    }
+}
+
+impl From<Limit> for StretchError {
+    fn from(limit: Limit) -> Self {
+        ShapeError::from(limit).into()
     }
 }
 

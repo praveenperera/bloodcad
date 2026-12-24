@@ -157,7 +157,7 @@ impl Plan {
 
     /// Refuses a joined frame in several bodies
     pub(super) fn check_joined(&self, made: &Solid) -> Result<(), FrameError> {
-        let bodies = made.bodies();
+        let bodies = made.bodies()?;
         if bodies.len() == 1 {
             return Ok(());
         }

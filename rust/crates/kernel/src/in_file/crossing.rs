@@ -2,6 +2,7 @@
 
 use super::{least_depth, steps_at};
 use crate::bounds::Bounds;
+use crate::budget::Limit;
 use crate::fold::lost_wall;
 use crate::ids::{Id, Side, Triangle};
 use crate::solid::Solid;
@@ -18,14 +19,14 @@ impl Solid {
     /// coarser that way and do not count either. [`self_crossing`](Self::self_crossing) has one
     /// limit for all directions, so it cannot tell. Each triangle has the steps of its own corners,
     /// so a far end does not hide a fault near the origin
-    pub(crate) fn crossing_in_file(&self) -> Option<V3> {
+    pub(crate) fn crossing_in_file(&self) -> Result<Option<V3>, Limit> {
         let places: Vec<[V3; 3]> = self.places().collect();
-        if let Some(place) = lost_wall(&places, self.pair()) {
-            return Some(place);
+        if let Some(place) = lost_wall(&places, self.pair())? {
+            return Ok(Some(place));
         }
         let steps: Vec<V3> = places.iter().map(|&t| steps_at(t)).collect();
         if let Some(h) = self.fold_in_steps(&steps) {
-            return Some((self.corner(h) + self.corner(h.after())) * 0.5);
+            return Ok(Some((self.corner(h) + self.corner(h.after())) * 0.5));
         }
         // two boxes that grow by their own steps meet wherever the coarser one counts
         let boxes = places.iter().zip(&steps).map(|(t, by)| {
@@ -37,9 +38,9 @@ impl Solid {
             let blur = steps[t].high(steps[u]);
             found = runs_through(places[t], places[u], blur)
                 .or_else(|| runs_through(places[u], places[t], blur));
-            found.is_some()
-        });
-        found
+            Ok(found.is_some())
+        })?;
+        Ok(found)
     }
 
     /// The side of a triangle that its neighbor there lies folded onto

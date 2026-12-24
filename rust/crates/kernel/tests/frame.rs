@@ -15,7 +15,7 @@ fn assert_near(found: f64, wanted: f64, off: f64) {
 
 #[track_caller]
 fn assert_one_body(s: &Solid) {
-    assert_eq!(s.self_crossing(), None);
+    assert_eq!(s.self_crossing(), Ok(None));
     assert_eq!(s.shell_count(), 1);
 }
 

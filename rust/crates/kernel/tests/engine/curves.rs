@@ -1,7 +1,7 @@
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, LN_10, PI};
 
 use bloodcad_kernel::{
-    Affine2, Curve, CurveKind, Loop, ShapeErrorKind, Shared, V2,
+    Affine2, CornerJoin, Curve, CurveKind, Drawing, Loop, Path, ShapeErrorKind, Shared, V2,
     trig::{log10, pow},
     v2,
 };
@@ -328,4 +328,74 @@ fn parts_of_curves_have_distances_of_their_own() {
     assert_near(late.gap(far), 4.658910531638176, 1e-9);
     assert_near(c.gap(early), 5.000931000607402, 1e-9);
     assert_near(late.gap(early), 6.458117952763815, 1e-9);
+}
+
+/// The radius of the circle through the corners of a flat triangle: the ends of a chord, and a point
+/// `rise` above its middle
+fn radius_of(chord: f64, rise: f64) -> f64 {
+    chord * chord / (8.0 * rise)
+}
+
+#[test]
+fn every_curve_that_is_made_can_be_taken_again() {
+    for (chord, rise) in [
+        (100_000.0, 1e-4),
+        (100_000.0, 1e3),
+        (200.0, 0.01),
+        (200.0, 4e-3),
+        (1.0, 1.3e-7),
+        (0.01, 1e-10),
+    ] {
+        let is_far = radius_of(chord, rise) > 1e6;
+        let end = v2(chord, 0.0);
+        let mut bent = Path::start(v2(0.0, 0.0)).unwrap();
+        let through = bent.arc_through(v2(chord / 2.0, rise), end).map(drop);
+        // the arc along the x axis that ends above it has the same radius
+        let mut ahead = Path::start(v2(-chord, 0.0)).unwrap();
+        ahead.line_to(v2(0.0, 0.0)).unwrap();
+        let tangent = ahead.tangent_arc_to(v2(chord, 4.0 * rise)).map(drop);
+        for (made, p) in [(through, bent), (tangent, ahead)] {
+            if is_far {
+                assert_refused(made, ShapeErrorKind::StraightArc);
+            } else {
+                made.unwrap();
+                let mut p = p;
+                p.line_to(v2(chord, -chord)).unwrap();
+                let l = p.close().unwrap();
+                assert_eq!(Loop::from_curves(l.curves()).unwrap().curves(), l.curves());
+            }
+        }
+        if !is_far {
+            let arc = Curve::arc_through(v2(0.0, 0.0), v2(chord / 2.0, rise), end).unwrap();
+            assert_close(arc.at(0.5), chord / 2.0, rise, 1e-8);
+        }
+    }
+}
+
+#[test]
+fn no_way_to_a_curve_leaves_a_number_out_of_reach() {
+    let nearly = 9.99e5;
+    let ring = Loop::circle(nearly).unwrap();
+    // the center of a quarter goes out of reach before its ends do
+    let quarter = Loop::sector(10.0, 0.0, 90.0, 0.0).unwrap();
+    let aside = quarter.moved(Affine2::shift(-1_000_005.0, 0.0));
+    assert_refused(aside, ShapeErrorKind::OutOfReach);
+    assert_refused(ring.inset(-2e3), ShapeErrorKind::OutOfReach);
+    // a slice whose round side has almost the largest radius
+    let mut p = Path::start(v2(0.0, 0.0)).unwrap();
+    p.line_to(v2(1000.0, 0.0)).unwrap();
+    p.arc_through(v2(500.0, 1e6 / 8.0 / nearly), v2(0.0, 0.0))
+        .unwrap();
+    let slice = Drawing::filled(&[p.close().unwrap()]).unwrap();
+    let grown = |by| slice.offset(by, CornerJoin::Round);
+    assert!(grown(1.0).is_ok());
+    assert_refused(grown(2e3), ShapeErrorKind::OutOfReach);
+    // the ends of an ellipse lie farther away than its center
+    let beyond = Curve::circle(v2(nearly, 0.0), 2e3);
+    assert_refused(beyond, ShapeErrorKind::OutOfReach);
+    let mut p = Path::start(v2(0.0, nearly)).unwrap();
+    p.line_to(v2(nearly, 0.0)).unwrap();
+    p.line_to(v2(nearly, nearly)).unwrap();
+    p.line_to(v2(-nearly, nearly / 3.0)).unwrap();
+    assert_refused(p.close_mirrored(), ShapeErrorKind::OutOfReach);
 }

@@ -66,7 +66,7 @@ impl Model for Starter {
         // modeled where it goes, and printed upside down
         let lid = Part::new("lid", &lid)?.with_print(Move::turn(degrees(180.0), Direction::X))?;
         // the lid rests on the box, so the gap beside the lip shows after lifting it a little
-        let beside = PartFit::clearance(&base, &lid, fit)?.pulled((mm(0.0), mm(0.0), lip / 2.0))?;
+        let beside = PartFit::of_class(&base, &lid, fit, (mm(0.0), mm(0.0), lip / 2.0))?;
         Design::new(printer, vec![base, lid], vec![beside], vec![])
     }
 }

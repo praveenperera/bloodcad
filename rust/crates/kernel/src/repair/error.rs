@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use crate::budget::Limit;
 use crate::error::{ShapeError, ShapeErrorKind};
 use crate::vector::V3;
 use crate::works::AtLeast;
@@ -64,11 +65,8 @@ impl RepairErrorKind {
     /// the reason. The size of a hole or an open volume is none
     pub(super) fn may_come_from_welding(self) -> bool {
         match self {
-            Self::BranchingEdge
-            | Self::CrossesItself
-            | Self::OneSided
-            | Self::Misfacing
-            | Self::Shape(_) => true,
+            Self::Shape(_) => !self.is_over_budget(),
+            Self::BranchingEdge | Self::CrossesItself | Self::OneSided | Self::Misfacing => true,
             Self::BadNumber
             | Self::Empty
             | Self::Nothing
@@ -77,6 +75,11 @@ impl RepairErrorKind {
             | Self::HoleTooRagged { .. }
             | Self::UncertainVolume { .. } => false,
         }
+    }
+
+    /// Whether the run has to end, so that no other try may follow
+    pub(super) fn is_over_budget(self) -> bool {
+        matches!(self, Self::Shape(ShapeErrorKind::OverBudget(_)))
     }
 
     /// The error at a place
@@ -91,6 +94,12 @@ impl RepairErrorKind {
 impl From<RepairErrorKind> for RepairError {
     fn from(kind: RepairErrorKind) -> Self {
         Self { kind, place: None }
+    }
+}
+
+impl From<Limit> for RepairError {
+    fn from(limit: Limit) -> Self {
+        RepairErrorKind::Shape(ShapeErrorKind::OverBudget(limit)).into()
     }
 }
 

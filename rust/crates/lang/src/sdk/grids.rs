@@ -85,7 +85,7 @@ impl Opaque for Implicit {}
 impl Opaque for Graded {}
 
 /// Cells of a size, or as many as the SDK takes by itself
-fn cells(cell: Option<Length>) -> Result<Sampling> {
+pub(super) fn cells(cell: Option<Length>) -> Result<Sampling> {
     cell.map_or(Ok(Sampling::STANDARD), Sampling::cell)
 }
 

@@ -5,12 +5,15 @@ use std::collections::HashMap;
 
 use crate::clip::{Clipper, SCANNED, Seam, Weave};
 use crate::curve::by_place;
-use crate::error::{ShapeError, ShapeErrorKind::Open};
+use crate::error::ShapeError;
+use crate::error::ShapeErrorKind::{Open, TooFine};
 use crate::ids::{Id, PointId, Table};
 use crate::skin::Span;
+use crate::skin::turned::space_blend;
 use crate::solid::Solid;
 use crate::surface::Surface;
 use crate::sweep::Soup;
+use crate::tolerance::MOST_TRIANGLES;
 use crate::vector::{V2, V3};
 
 use super::error::DetailErrorKind;
@@ -130,7 +133,7 @@ impl CellCutter {
             clipper.close_loop(head);
         }
         clipper.next_edge = clipper.len();
-        clipper.clip(&mut self.weave, SCANNED);
+        clipper.clip(&mut self.weave, SCANNED)?;
         Ok(())
     }
 
@@ -147,20 +150,69 @@ pub(super) struct Sheet {
     pub(super) surface: Surface,
 }
 
+/// How many rows the sides of a solid between two heights need to stay within `chord`
+///
+/// A side that crosses a round wall at a slant is twisted like a propeller, and two triangles miss
+/// it by more the deeper it goes. All sides get the same rows, so the two sides of a narrow notch
+/// bend the same way and do not run into each other
+fn rows_for(low: &[V3], high: &[V3], walls: &[Vec<CellSide>], chord: f64) -> usize {
+    let most = walls.iter().flatten().fold(0.0_f64, |most, &[a, b]| {
+        let [a, b] = [a.row(), b.row()];
+        most.max(twist([low[a], low[b], high[b], high[a]]))
+    });
+    ((most / chord).ceil() as usize).max(1)
+}
+
+/// How far two triangles miss the twisted side between the corners `a b c d`, at its middle
+fn twist([a, b, c, d]: [V3; 4]) -> f64 {
+    let normal = (c - a).cross(d - b);
+    let bend = (c - d) - (b - a);
+    if normal.len() > 0.0 {
+        bend.dot(normal.unit()).abs() / 4.0
+    } else {
+        0.0
+    }
+}
+
 /// The solid between a drawing at two heights
 ///
 /// `walls` has the sides along each edge of the drawing, and `across` where each point lies around
-/// the part
+/// the part. The sides stay within `chord` of the surface that goes straight up from the drawing
 pub(super) fn stand_up(
     low: Sheet,
     high: Sheet,
     walls: &[Vec<CellSide>],
     across: impl Fn(PointId) -> f64,
+    chord: f64,
 ) -> Result<Solid, ShapeError> {
     let count = low.points.len();
+    let rows = rows_for(&low.points, &high.points, walls, chord);
+    // each point of an edge starts one side. Points inside of the drawing start none
+    let edge: Vec<PointId> = walls.iter().flatten().map(|side| side[0]).collect();
+    if 2 * rows * edge.len() > MOST_TRIANGLES {
+        return Err(TooFine.into());
+    }
+    let mut on_edge = vec![0; count];
+    for (i, p) in edge.iter().enumerate() {
+        on_edge[p.row()] = i;
+    }
+    // the points below and above come first, and then those of the rows between them. These lie on
+    // the straight way from the low point to the high one, so nothing else moves
+    let mut points = [low.points, high.points].concat();
+    for row in 1..rows {
+        let share = row as f64 / rows as f64;
+        for p in &edge {
+            points.push(space_blend(points[p.row()], points[count + p.row()], share));
+        }
+    }
     let above = |p: PointId| PointId::new(count + p.row());
+    let at = |p: PointId, row: usize| match row {
+        0 => p,
+        r if r == rows => above(p),
+        r => PointId::new(2 * count + (r - 1) * edge.len() + on_edge[p.row()]),
+    };
     let mut soup = Soup::default();
-    soup.points = Table::from([low.points, high.points].concat());
+    soup.points = Table::from(points);
     soup.begin(low.surface);
     for [a, b, c] in low.triangles {
         soup.triangle([c, b, a]);
@@ -174,12 +226,17 @@ pub(super) fn stand_up(
         for &[a, b] in wall {
             // walls that leave a sharp notch side by side bend the same way when their diagonals
             // agree
-            if across(a) < across(b) {
-                soup.triangle([a, b, above(b)]);
-                soup.triangle([a, above(b), above(a)]);
-            } else {
-                soup.triangle([a, b, above(a)]);
-                soup.triangle([b, above(b), above(a)]);
+            let is_forward = across(a) < across(b);
+            for row in 0..rows {
+                let [c, d] = [b, a].map(|p| at(p, row + 1));
+                let [a, b] = [a, b].map(|p| at(p, row));
+                if is_forward {
+                    soup.triangle([a, b, c]);
+                    soup.triangle([a, c, d]);
+                } else {
+                    soup.triangle([a, b, d]);
+                    soup.triangle([b, c, d]);
+                }
             }
         }
     }

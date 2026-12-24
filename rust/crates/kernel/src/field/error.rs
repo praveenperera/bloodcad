@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use crate::budget::Limit;
 use crate::error::{Place, ShapeError, ShapeErrorKind};
 use crate::vector::V3;
 use crate::works::AtLeast;
@@ -91,6 +92,12 @@ impl FieldErrorKind {
 impl From<FieldErrorKind> for FieldError {
     fn from(kind: FieldErrorKind) -> Self {
         Self { kind, place: None }
+    }
+}
+
+impl From<Limit> for FieldError {
+    fn from(limit: Limit) -> Self {
+        ShapeError::from(limit).into()
     }
 }
 

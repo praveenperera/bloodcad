@@ -12,6 +12,7 @@ use bloodcad_units::Length;
 use crate::fault::{FaultCode, Result};
 use crate::joint::Pins;
 use crate::printer::{Gap, Printer};
+use crate::require::{GAP_WITHIN, GapLimits};
 
 use super::touch::{Circle, Touch};
 use super::{Between, Cutter, Fence, LAP, ON_PLANE};
@@ -54,6 +55,9 @@ impl PinTool {
                 cutter.number
             );
             return Err(cutter.refused(FaultCode::BadOptions, reason));
+        }
+        if gap > 0.0 {
+            GapLimits::new(gap, allowance, GAP_WITHIN).map_err(|e| cutter.no_gap(&e))?;
         }
         Ok(Self {
             radius: diameter / 2.0,

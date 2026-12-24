@@ -57,7 +57,7 @@ codes! {
     Flattened = "flattened",
     /// Two directions run along each other where they have to differ
     ParallelDirections = "parallel_directions",
-    /// The three points of an arc lie on one line
+    /// The three points of an arc lie on one line, or almost
     StraightArc = "straight_arc",
     /// A path does not end where it starts, or a curve does not start where the last one ends
     OpenOutline = "open_outline",
@@ -99,7 +99,8 @@ codes! {
     NameTaken = "name_taken",
     /// A name stands for a part that the design or the assembly does not have
     UnknownPart = "unknown_part",
-    /// A fit asks for contact or an overlap where it needs a gap
+    /// A fit asks for contact or an overlap where it needs a gap, or for a gap so small that parts
+    /// that touch would pass
     NoGap = "no_gap",
     /// Two filaments claim one slot, or a slot does not exist
     BadSlot = "bad_slot",
@@ -273,6 +274,16 @@ codes! {
     TooMuchStrain = "too_much_strain",
     /// A latch opens at less or more force than allowed
     WrongForce = "wrong_force",
+    /// Two parts run into each other as they move
+    Collides = "collides",
+    /// A part that rests on others is lifted by more than allowed as they move
+    Climbs = "climbs",
+    /// Nothing holds a loose part up
+    Falls = "falls",
+    /// Parts are joined and move against each other
+    Torn = "torn",
+    /// A part cannot follow its drive by this ratio or along this path
+    BadMove = "bad_move",
     /// The budget of the run is used up
     OverBudget = "budget",
 }
@@ -524,5 +535,11 @@ pub(crate) trait InStep<T> {
 impl<T> InStep<T> for std::result::Result<T, ShapeError> {
     fn step(self, name: &str) -> Result<T> {
         self.map_err(|e| Fault::of_shape(name, e))
+    }
+}
+
+impl<T> InStep<T> for std::result::Result<T, Limit> {
+    fn step(self, name: &str) -> Result<T> {
+        self.map_err(|limit| Fault::of_shape(name, limit.into()))
     }
 }

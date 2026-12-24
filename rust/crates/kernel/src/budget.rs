@@ -1,6 +1,7 @@
 //! Limits on time and triangles for everything that runs inside of them
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::fmt;
 use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,6 +11,10 @@ use crate::error::ShapeError;
 
 /// What a run may use. Work that needs more fails with
 /// [`ShapeErrorKind::OverBudget`](crate::ShapeErrorKind::OverBudget)
+///
+/// The threads that this library works with share it. Work that the caller itself moves to other
+/// threads inside of [`run`](Self::run), as in `run(|| pool.install(..))`, has no budget there, so
+/// its limits do not hold for it. `pool.install(|| budget.run(..))` keeps them
 #[derive(Clone, Debug, Default)]
 pub struct Budget {
     /// How long everything together may take
@@ -19,6 +24,33 @@ pub struct Budget {
     /// Another thread sets it to stop the work
     pub stop: Option<Arc<AtomicBool>>,
 }
+
+/// After so many small steps, a long search asks whether it may go on. The question costs more than
+/// one of the steps
+pub(crate) const STEPS: u64 = 1024;
+
+thread_local! {
+    /// The small steps of this thread since it last asked
+    static STEPPED: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Counts small steps of a loop that can be long, and fails once the budget of this thread is used
+/// up. A step takes some billionths of a second, and work on two curves counts as [`CURVES`]
+///
+/// Every loop calls it whose length depends on the shape, unless it goes over the shape only once
+#[inline]
+pub(crate) fn step(count: usize) -> Result<(), Limit> {
+    let steps = STEPPED.get().saturating_add(count as u64);
+    if steps < STEPS {
+        STEPPED.set(steps);
+        return Ok(());
+    }
+    STEPPED.set(0);
+    limit_now().map_or(Ok(()), Err)
+}
+
+/// The steps of a question about two curves, such as where they meet
+pub(crate) const CURVES: usize = 32;
 
 /// The limit that a run has come to
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +62,18 @@ pub enum Limit {
     /// Another thread asked to stop
     Stopped,
 }
+
+impl fmt::Display for Limit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Time => "the time of the budget is over",
+            Self::Triangles => "a solid has more triangles than the budget allows",
+            Self::Stopped => "the run was asked to stop",
+        })
+    }
+}
+
+impl std::error::Error for Limit {}
 
 /// A budget in use
 #[derive(Debug)]
@@ -113,10 +157,14 @@ impl Budget {
     }
 }
 
+/// The limit that the budget of this thread has come to
+fn limit_now() -> Option<Limit> {
+    WATCH.with(|w| w.borrow().as_ref().and_then(|w| w.look()))
+}
+
 /// Fails once the budget that this thread works in is used up. Long loops ask this now and then
 pub fn check_budget() -> Result<(), ShapeError> {
-    let limit = WATCH.with(|w| w.borrow().as_ref().and_then(|w| w.look()));
-    limit.map_or(Ok(()), |limit| Err(limit.into()))
+    limit_now().map_or(Ok(()), |limit| Err(limit.into()))
 }
 
 /// Fails when a solid with so many triangles goes over the budget
@@ -127,19 +175,22 @@ pub(crate) fn check_triangles(count: usize) -> Result<(), ShapeError> {
 
 /// The budget of one thread, for the threads that work for it. The limits of a budget hold for all
 /// of them together
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub(crate) struct SharedBudget(Option<Arc<Watch>>);
 
 impl SharedBudget {
-    /// The budget that this thread works in
-    pub(crate) fn of_this_thread() -> Self {
-        Self(WATCH.with(|w| w.borrow().clone()))
+    /// Lets the work hand the budget of this thread to pieces, and wait for them. It is the only way
+    /// to share a budget
+    ///
+    /// The thread itself has none until then. While it waits it can take on a piece of some other
+    /// run, or a whole one, which would count as inside of this budget otherwise
+    pub(crate) fn hand_out<R>(work: impl FnOnce(&Self) -> R) -> R {
+        let budget = Self(WATCH.take());
+        let _restore = Restore(budget.0.clone());
+        work(&budget)
     }
 
     /// Does a part of the work in this budget, unless a limit is reached already
-    ///
-    /// A thread that waits for others can take on a piece of some other run meanwhile, so its own
-    /// budget comes back after each piece
     pub(crate) fn within<R>(&self, work: impl FnOnce() -> R) -> Result<R, ShapeError> {
         self.lent_to(|| {
             check_budget()?;
@@ -154,3 +205,6 @@ impl SharedBudget {
         work()
     }
 }
+
+#[cfg(test)]
+mod tests;

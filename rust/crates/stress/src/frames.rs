@@ -320,8 +320,8 @@ pub fn frame_judge(family: Framed, seed: u64) -> FrameVerdict {
         Filed::TouchesItself | Filed::TooThin => v.has_no_file = true,
         Filed::Wrong(faults) => v.faults.push(format!("{faults:?}")),
     }
-    if n.bodies == FrameBodies::One && s.bodies().len() != 1 {
-        v.faults.push("more than one body".into());
+    if n.bodies == FrameBodies::One && s.bodies().map(|all| all.len()) != Ok(1) {
+        v.faults.push("not one body".into());
     }
     for bar in 0..n.bars.len() {
         for _ in 0..LOOKS {

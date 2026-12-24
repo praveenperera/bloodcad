@@ -117,3 +117,74 @@ fn main() -> bloodcad::Result<()> {
 - `PlanetarySetOptions` makes a planetary gear that prints in one go, with a gap that all gears keep. `part` gives it as one part with
   the number of pieces that it falls into
 - `Torque` on a sun tells how much the teeth bend, to compare sizes. It is no promise that a printed tooth holds
+
+## Motion
+
+A `Motion` moves parts with one drive, such as the angle of a hinge, and proves that nothing is in the way. The proof covers the whole
+range and not some places of it, so a thin part never slips through a thin wall.
+
+```rust
+use bloodcad::{
+    Axis, Direction, FaultCode, Follow, Motion, Point3, Pushed, Solid, StepDriveOptions, degrees, mm,
+};
+
+fn main() -> bloodcad::Result<()> {
+    // a flap of 30 mm on an axis along y, and a shelf above it
+    let flap = Solid::block(mm(30.0), mm(20.0), mm(2.0), Point3::new(mm(15.0), mm(0.0), mm(0.0)))?;
+    let shelf = Solid::block(mm(10.0), mm(20.0), mm(2.0), Point3::new(mm(25.0), mm(0.0), mm(15.0)))?;
+    let hinge = Axis { through: Point3::ORIGIN, direction: -Direction::Y };
+    let open = |to: f64| {
+        Motion::new(degrees(0.0), degrees(to))?
+            .with_moving("flap", &flap, &[Follow::around(hinge)])?
+            .with_still("shelf", &shelf)
+    };
+    open(20.0)?.check(mm(0.5))?;
+    let fault = open(90.0)?.check(mm(0.5)).unwrap_err();
+    assert_eq!((fault.code, fault.subject.as_str()), (FaultCode::Collides, "flap, shelf"));
+
+    // how far it can go, without a guess
+    let way = flap.play_around(&[("shelf", &shelf)], hinge)?;
+    assert!(way.travel > degrees(24.0) && way.travel < degrees(35.0));
+    assert_eq!(way.stop.expect("the shelf is in the way").part, "shelf");
+
+    // a sled lies on its table, and may touch it all the way
+    let table = Solid::block(mm(100.0), mm(30.0), mm(4.0), Point3::new(mm(0.0), mm(0.0), mm(-2.0)))?;
+    let sled = Solid::block(mm(10.0), mm(10.0), mm(4.0), Point3::new(mm(-40.0), mm(0.0), mm(2.0)))?;
+    let slide = Motion::new(mm(0.0), mm(80.0))?
+        .with_moving("sled", &sled, &[Pushed::along(Direction::X)])?
+        .with_still("table", &table)?
+        .with_touching("sled", "table", mm(0.0))?;
+    slide.check(mm(0.2))?;
+    slide.check_rest(&["table"], Direction::Z, mm(0.05))?;
+
+    // drives know how they move, and take your own parts too
+    let steps = StepDriveOptions::new(6, mm(40.0), mm(5.0), mm(0.3)).make()?;
+    let housing = Solid::block(mm(80.0), mm(4.0), mm(20.0), Point3::new(mm(20.0), mm(50.0), mm(10.0)))?;
+    steps.motion()?.with_still("housing", &housing)?.check(mm(0.2))?;
+    Ok(())
+}
+```
+
+- The drive is an angle or a length. After an angle, a part follows by `Follow`: a turn by a ratio, or a slide by so much `per_turn`. After a
+  length it follows by `Pushed`. A screw needs both moves, and a planet turns around its own axis first
+- A positive turn goes counterclockwise when the axis points at you. Around z, x goes to y. Around y, z goes to x
+- `check` asks for a gap, `closest` gives the smallest one, and `collisions` the first contact of every pair. A fault names both parts,
+  the place, and where the drive is
+- `with_path` takes a function for a part that no even turn or slide moves, such as a connecting rod. It is followed to within 0.004 mm
+- `with_assembly` adds all parts of an `Assembly` under their names
+- Parts that slide on each other need `with_touching`, with how deep they may press into each other. That is proven for the whole way
+  as well. `with_joined` is for glue, screws and press fits
+- `play_along` and `play_around` tell how far a solid can go before another one stops it. It may slide along those that it touches
+- `check_rest` lets loose parts sink onto each other and proves that they do not climb on the way. Parts go straight down. They do not tilt
+  or roll, as the planets of a gearbox on its edge do
+- Parts are rigid. Nothing here tells about forces or wear
+- `GearDrive`, `StepDrive` and `PlanetaryGears` have a `motion`, and `PlanetarySet::check` also proves that its teeth hold it together
+
+What the proof counts as in the way:
+
+- Parts that may not touch: everything, down to a gap of 0.0001 mm
+- Parts that may touch, and a part on its way in `play_along` and `play_around`: what reaches 0.02 mm deep into both. Anything thinner than
+  that is contact, since facets of round parts reach into each other by about half as much. Something up to a tenth thinner can count
+  as well
+- When two parts stay closer than the proof can part them for too long, the fault is `undecided` and says from where on. That is no
+  proof that they are free. A little more room helps

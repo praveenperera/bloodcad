@@ -11,6 +11,7 @@ mod widths;
 
 use crate::affine::Affine2;
 use crate::bounds::{Bounds, Bounds2};
+use crate::budget::{CURVES, Limit, step};
 use crate::curve::{Curve, MEET};
 use crate::error::{
     ShapeError,
@@ -26,7 +27,7 @@ use crate::tree::BoxTree;
 use crate::vector::V2;
 
 use gather::gather_profiles;
-use mix::{Contact, Mix, Strand, Winding, mix_strands};
+use mix::{Contact, Mix, Strand, Winding, check_drawn, mix_strands};
 pub use offset::CornerJoin;
 pub use sort::FillRule;
 pub use widths::{DrawingWidths, WidthAt};
@@ -111,6 +112,8 @@ impl Drawing {
 
     /// Copies at several places, joined where they overlap
     pub fn copies(&self, places: &[Affine2]) -> Result<Self, ShapeError> {
+        let curves: usize = self.loops().map(|l| l.curves().len()).sum();
+        check_drawn(curves.saturating_mul(places.len()))?;
         let all: Vec<Self> = places
             .iter()
             .map(|&m| self.moved(m))
@@ -125,7 +128,7 @@ impl Drawing {
         }
         let d = Self { profiles };
         d.regions(Tolerance::STANDARD)?;
-        match d.film_at() {
+        match d.film_at()? {
             Some(p) => Err(Unclear.in_sketch(p)),
             None => Ok(d),
         }
@@ -136,7 +139,7 @@ impl Drawing {
     /// Joining points tilts edges a little, so a strip only just thicker than `MEET` can close
     /// along its length. A file refuses its walls as a surface that lies on itself. Both sides of a
     /// sharp tip come as close over a shorter way
-    fn film_at(&self) -> Option<V2> {
+    fn film_at(&self) -> Result<Option<V2>, ShapeError> {
         let mut curves: Vec<Homed> = Vec::new();
         for l in self.loops() {
             let (first, count) = (curves.len(), l.curves().len());
@@ -157,6 +160,7 @@ impl Drawing {
                     home.curve.to_point()
                 };
                 tree.around(corner, &mut stack, &mut near);
+                step(1 + CURVES * near.len())?;
                 // edges that begin or end in the corner are its own
                 let is_beside = near.iter().any(|&k| {
                     let c = curves[k as usize].curve;
@@ -169,8 +173,9 @@ impl Drawing {
                 }
                 let mut walked: Vec<usize> = Vec::new();
                 let mut place: Option<V2> = None;
-                for step in 0..home.count {
-                    let on = if is_ahead { step } else { home.count - step };
+                for row in 0..home.count {
+                    step(1)?;
+                    let on = if is_ahead { row } else { home.count - row };
                     let k = home.first + (i - home.first + on) % home.count;
                     let c = if is_ahead {
                         curves[k].curve
@@ -194,11 +199,11 @@ impl Drawing {
                         && curves[k as usize].curve.nearest(p).distance <= MEET
                 };
                 if near.iter().any(lies_on) {
-                    return Some(corner);
+                    return Ok(Some(corner));
                 }
             }
         }
-        None
+        Ok(None)
     }
 
     /// The outlines as they become faces of a solid. Fails where facets of different profiles meet
@@ -286,25 +291,28 @@ impl Drawing {
     /// The smallest distance between the outlines of two drawings
     ///
     /// Zero when they overlap or touch. Outlines within 0.00002 mm of each other touch, as
-    /// everywhere else
-    pub fn distance(&self, other: &Self) -> f64 {
+    /// everywhere else. Fails only when the budget is used up
+    pub fn distance(&self, other: &Self) -> Result<f64, Limit> {
         // outlines that do not meet lie inside or outside as a whole, but each of them for itself
         let is_covered = |d: &Self, by: &Self| {
             d.loops()
                 .any(|l| by.side_of(l.curves()[0].at(0.0)) != PointSide::Outside)
         };
         if is_covered(other, self) || is_covered(self, other) {
-            return 0.0;
+            return Ok(0.0);
         }
+        let others = other.loops().map(|l| l.curves().len()).sum();
         let mut best = f64::INFINITY;
         for a in self.loops().flat_map(Loop::curves) {
             for b in other.loops().flat_map(Loop::curves) {
                 if a.bounds().comes_within(b.bounds(), best) {
+                    step(CURVES)?;
                     best = best.min(a.gap(*b));
                 }
             }
+            step(others)?;
         }
-        if best <= MEET { 0.0 } else { best }
+        Ok(if best <= MEET { 0.0 } else { best })
     }
 
     /// Moves, turns, mirrors or stretches the drawing

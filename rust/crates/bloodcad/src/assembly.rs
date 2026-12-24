@@ -172,11 +172,24 @@ impl Assembly {
         }
     }
 
+    /// The shape of every part where it is in the finished object, with its name
+    pub(crate) fn placed(&self) -> Result<Vec<(String, Solid)>> {
+        let placed = self.tree.placed_parts();
+        let placed = placed.map_err(|e| Fault::of_shape("assembly", e))?;
+        Ok(placed
+            .into_iter()
+            .map(|p| (p.name, Solid::from_kernel(p.solid)))
+            .collect())
+    }
+
     /// Where two parts come closest, on the first one
     fn nearest(&self, first: &str, second: &str) -> Option<Point3> {
         let parts = self.tree.placed_parts().ok()?;
         let named = |name: &str| parts.iter().find(|p| p.name == name);
-        let closest = named(first)?.solid.closest_points(&named(second)?.solid);
+        let closest = named(first)?
+            .solid
+            .closest_points(&named(second)?.solid)
+            .ok()?;
         Some(closest.first.into())
     }
 

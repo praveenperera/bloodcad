@@ -44,6 +44,7 @@ fn digest_step(name: &str, children: Vec<StepChild>) -> String {
             h.place(at);
             h.done("TooThin", 0)
         }
+        Err(StepWriteError::OverBudget(limit)) => limit.to_string(),
     }
 }
 

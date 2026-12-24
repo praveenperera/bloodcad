@@ -43,7 +43,7 @@ every sample of ten views, and show that an overlap of 0.1 mm, a hole of 0.4 mm 
 | Channel, ten views, 2,400 pixels wide | 0.38 to 0.44 s | 0.34 s |
 | Calibration part | 0.19 s | 0.13 s |
 
-The pictures of an export take 0.3 s for the box with a lid and 1 s for a channel of eight parts, with 8 threads, and up to 410 MB until
+The pictures of an export take 0.3 s for the box with a lid and 1 s for a channel of seven parts, with 8 threads, and up to 410 MB until
 they are written. With 2 threads that is 0.8 s, 1.5 s and 130 MB.
 
 

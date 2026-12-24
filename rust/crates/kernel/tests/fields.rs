@@ -44,7 +44,7 @@ fn assert_sound(s: &Solid) {
             "an edge has more than two triangles"
         );
     }
-    assert_eq!(s.self_crossing(), None);
+    assert_eq!(s.self_crossing().unwrap(), None);
 }
 
 /// A box around the origin

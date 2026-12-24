@@ -18,7 +18,7 @@ fn assert_near(found: f64, wanted: f64, off: f64) {
 
 #[track_caller]
 fn assert_sound(s: &Solid) {
-    assert_eq!(s.self_crossing(), None);
+    assert_eq!(s.self_crossing(), Ok(None));
     assert!(s.volume() > 0.0);
 }
 

@@ -1,8 +1,8 @@
 //! What a model hears when it puts drawings on the faces of a part
 
 use bloodcad::{
-    Budget, Direction, Drawing, FaceName, Fault, FaultCode, FaultPlace, Length, Loop, Plane,
-    Point3, Projection, Quantity, Result, Skin, Solid, Surface, degrees, mm,
+    Budget, Direction, Drawing, FaceName, Fault, FaultCode, FaultPlace, Length, Loop, Path, Plane,
+    Point2, Point3, Projection, Quantity, Result, Skin, Solid, Surface, degrees, mm,
 };
 
 fn at(x: f64, y: f64, z: f64) -> Point3 {
@@ -226,4 +226,33 @@ fn a_budget_ends_the_search_for_a_size_that_fits() {
     assert_eq!(spent.unwrap_err().code, FaultCode::OverBudget);
     let turned = bar(4.0, 2.0).turned(degrees(45.0)).unwrap();
     assert!(part.engraved(&turned, &on, mm(1.0)).is_ok());
+}
+
+#[test]
+fn a_line_on_a_face_goes_around_the_part_and_keeps_off_the_tip_of_a_cone() {
+    let on = front(&tube());
+    // two turns that climb by 8 mm
+    let around = on.turn_length().unwrap();
+    let climb = Path::start(Point2::ORIGIN)
+        .unwrap()
+        .line((2.0 * around, mm(8.0)))
+        .unwrap();
+    let coil = climb.on_skin(&on).unwrap();
+    assert!(coil.end().distance_to(at(0.0, -10.0, 18.0)) < mm(1e-6));
+    assert!(coil.length() > 2.0 * around && coil.length() < 2.0 * around + mm(1.0));
+
+    let hat = Solid::cone(mm(20.0), mm(0.0), mm(20.0), Point3::ORIGIN).unwrap();
+    let side = hat.skin_at(at(0.0, -10.0, 10.0), Direction::Z).unwrap();
+    // the tip lies 14.1 mm up the side
+    let behind = Path::start((mm(-5.0), mm(17.0)))
+        .unwrap()
+        .line((mm(5.0), mm(17.0)))
+        .unwrap();
+    fault(behind.on_skin(&side), FaultCode::OverlapsItself);
+    let into = Path::start(Point2::ORIGIN)
+        .unwrap()
+        .line((mm(0.0), mm(200.0_f64.sqrt())))
+        .unwrap();
+    let tip = fault(into.on_skin(&side), FaultCode::DetailTooDeep);
+    assert!(matches!(tip.place, Some(FaultPlace::Space(p)) if (p.z - mm(20.0)).abs() < mm(0.01)));
 }

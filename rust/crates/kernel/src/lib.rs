@@ -72,10 +72,6 @@ mod shells;
 mod shown;
 mod side;
 mod simplify;
-#[expect(
-    dead_code,
-    reason = "the rest of surface detail needs it, which is not here yet"
-)]
 mod skin;
 mod slide;
 mod solid;
@@ -112,10 +108,10 @@ pub use bulge::LOFT_BULGE;
 pub use chosen::{ChosenEdges, ChosenFaces};
 pub use curve::{Curve, CurveKind, OnCurve, Shared};
 pub use detail::{
-    DetailError, DetailErrorKind, Grip, GripEnd, GripOptions, GripPattern, GripPrint, Groove,
-    HeightMap, HeightMapError, Inlay, InlayLip, Legibility, MOST_STRETCH, Nozzle, PrintedFace,
-    Projected, ReliefPrint, Room, Texture, TextureEnd, TextureOptions, TexturePrint, TextureScale,
-    TextureShape, TextureSpan, WholeSkin,
+    DetailError, DetailErrorKind, FreeSkin, Grip, GripEnd, GripOptions, GripPattern, GripPrint,
+    Groove, HeightMap, HeightMapError, Inlay, InlayLip, Legibility, MOST_STRETCH, Nozzle,
+    PrintedFace, Projected, ReliefPrint, Room, Texture, TextureEnd, TextureOptions, TexturePrint,
+    TextureScale, TextureShape, TextureSpan, WholeSkin,
 };
 pub use drawing::{CornerJoin, Drawing, DrawingWidths, FillRule, WidthAt};
 pub use edge::{
@@ -162,11 +158,14 @@ pub use implicit::{Implicit, PathEnds};
 pub use in_file::point_in_file;
 pub use inspect_error::{InspectError, InspectErrorKind};
 pub use interference::{Clash, Interference};
-pub use joint::JointError;
-pub use mass::{Inertia, LinearProps, MainBox, SurfaceProps, VolumeProps};
+pub use joint::{JointError, JointFault};
+pub use mass::{Inertia, LinearProps, MainBox, MaterialDensity, SurfaceProps, VolumeProps};
 pub use mates::{MateError, MateFailure, MateGeometry, MatePair, MateRule, MateSolution, Mates};
 pub use mesh::Mesh;
-pub use motion::{PartMove, placement_at};
+pub use motion::{
+    Approach, Motion, MotionError, MotionReport, PartMove, PartPath, PartRest, Play, PlayStop,
+    placement_at, play_of, screw_moves,
+};
 pub use nearest::Nearby;
 pub use nearest::closest_on_triangle;
 pub use offset::{GridWall, NoExactWall, OffsetError, WallTrouble};

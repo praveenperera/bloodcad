@@ -3,8 +3,8 @@
 use std::fmt;
 
 use bloodcad_kernel::{
-    self as kernel, FewerOptions, RepairError, RepairErrorKind, RepairOptions, SimplifyError,
-    SimplifyErrorKind,
+    self as kernel, FewerOptions, RepairError, RepairErrorKind, RepairOptions, ShapeErrorKind,
+    SimplifyError, SimplifyErrorKind,
 };
 use bloodcad_units::{Angle, Area, Length, Quantity, Volume};
 
@@ -399,6 +399,10 @@ fn of_simplify(within: Length, e: SimplifyError) -> Fault {
             plain(FaultCode::Tangled).hint("build it anew from cells with `voxel_offset` by 0 mm")
         }
         Kind::Unproven => plain(FaultCode::Undecided).hint("try another distance"),
+        Kind::OverBudget(limit) => {
+            let (code, hint) = coded(ShapeErrorKind::OverBudget(limit));
+            hint.into_iter().fold(plain(code), Fault::hint)
+        }
     };
     placed(fault, e.place)
 }

@@ -305,7 +305,7 @@ let _uneven = dbg(match height_map([[0, 1], [1]]) { Ok(_) => \"made\", Err(own) 
 }
 
 /// What `dbg` prints with a file in place of the one that an input names, or the first error
-fn told_with(file: &[u8], lines: &str) -> Result<Vec<String>, String> {
+pub fn told_with(file: &[u8], lines: &str) -> Result<Vec<String>, String> {
     let text = around(&format!(
         "/// Of another program\ninput file: File = \"any\"\nfn all() -> Result<()> {{\n{lines}\n}}\nfn build() -> Result<Design> {{\nall()?\ndesign(parts: [part(\"any\", box(width: 9mm, depth: 9mm, height: 9mm, center: (0mm, 0mm, 0mm))?)?])\n}}"
     ));

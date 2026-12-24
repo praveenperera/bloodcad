@@ -14,7 +14,7 @@ mod lying;
 mod relation;
 mod width;
 
-use bloodcad_kernel::{Bounds, OverhangAngle, V3, in_parallel};
+use bloodcad_kernel::{Bounds, Limit, OverhangAngle, V3, in_parallel};
 use bloodcad_units::{Length, Quantity};
 
 pub(crate) use file::Filed;
@@ -106,6 +106,9 @@ fn root(parent: &mut [usize], of: usize) -> usize {
     at
 }
 
+/// A check of one piece, which adds its answers. Fails only when the budget is used up
+type Check = fn(&Filed<'_>, &Printer, &mut Vec<Answer>) -> Result<(), Limit>;
+
 impl Assembly {
     /// Every check that does not depend on the place of the pieces on the plates. `fits` are those
     /// of the design, and the joints of split parts have more
@@ -115,7 +118,7 @@ impl Assembly {
         &self,
         fits: &[PartFit],
         printer: &Printer,
-    ) -> (Vec<Filed<'_>>, Vec<Answer>) {
+    ) -> Result<(Vec<Filed<'_>>, Vec<Answer>), Limit> {
         let (filed, found): (Vec<Filed<'_>>, Vec<Vec<Answer>>) = in_parallel(&self.pieces, |p| {
             let mut own = Vec::new();
             (Filed::checked(p, &mut own), own)
@@ -123,10 +126,13 @@ impl Assembly {
         .into_iter()
         .unzip();
         let mut answers = found.concat();
-        let checks: [fn(&Filed<'_>, &Printer, &mut Vec<Answer>); 3] = [
+        let checks: [Check; 3] = [
             |f, printer, answers| f.check_lying(printer, answers),
             |f, printer, answers| f.check_body_gaps(printer, answers),
-            |f, _, answers| f.check_widths(answers),
+            |f, _, answers| {
+                f.check_widths(answers);
+                Ok(())
+            },
         ];
         let todo: Vec<_> = filed
             .iter()
@@ -134,12 +140,13 @@ impl Assembly {
             .collect();
         let found = in_parallel(&todo, |(f, check)| {
             let mut own = Vec::new();
-            check(f, printer, &mut own);
-            own
+            check(f, printer, &mut own).map(|()| own)
         });
-        answers.extend(found.into_iter().flatten());
+        for own in found {
+            answers.extend(own?);
+        }
         fits::check(&filed, fits.iter().chain(&self.fits), printer, &mut answers);
-        (filed, answers)
+        Ok((filed, answers))
     }
 }
 

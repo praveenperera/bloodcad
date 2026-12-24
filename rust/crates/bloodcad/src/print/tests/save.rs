@@ -575,6 +575,15 @@ fn a_spare_file_that_the_disk_has_no_room_for_stays_out_alone() {
     let saved = save(out, &files("b", 6000), KEEP).unwrap();
     assert_eq!(saved.written, ["pictures/base.png"]);
 
+    // an export of everything takes the old picture away, and still comes to its end
+    let saved = save_on(&Small(5000), out, &files("d", 6000), Leftovers::Remove).unwrap();
+    assert_eq!(saved.written, ["base.stl"]);
+    assert_eq!(saved.removed, ["pictures/base.png"]);
+    assert_eq!(saved.skipped[0].path, "pictures/base.png");
+    assert!(!out.join("pictures/base.png").exists());
+    let saved = save(out, &files("b", 6000), KEEP).unwrap();
+    assert_eq!(saved.written, ["base.stl", "pictures/base.png"]);
+
     // a file that is needed stops everything, as before
     let large = [
         file("base.stl", &"c".repeat(6000)),

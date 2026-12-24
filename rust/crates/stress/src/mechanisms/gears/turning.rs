@@ -33,13 +33,13 @@ fn refused<E: std::fmt::Debug>(e: &E) -> MechanismVerdict {
 
 /// Solids by their names, where they are when a movement starts
 #[derive(Clone)]
-struct Placed(Vec<(String, Vec<[Point; 3]>)>);
+pub(in super::super) struct Placed(Vec<(String, Vec<[Point; 3]>)>);
 
 /// Into how many pieces a way is split that is too long to be proven at once
 const PIECES: u32 = 24;
 
 impl Placed {
-    fn of(parts: &[(&str, &Solid)]) -> Self {
+    pub(in super::super) fn of(parts: &[(&str, &Solid)]) -> Self {
         let corners = |s: &Solid| {
             s.places()
                 .map(|t| t.map(|p| Point::new(p.x, p.y, p.z)))
@@ -59,7 +59,7 @@ impl Placed {
         Self::take(v, told);
     }
 
-    fn measure(self, facts: &str) -> Result<Judged, String> {
+    pub(in super::super) fn measure(self, facts: &str) -> Result<Judged, String> {
         let model = Model::from_corners(self.0).map_err(|e| format!("{e:?}"))?;
         model.measure(facts).map_err(|e| format!("{e:?}"))
     }
@@ -103,7 +103,7 @@ impl Placed {
 }
 
 /// A straight way or a turn of one part, as the judge writes it
-struct Move {
+pub(in super::super) struct Move {
     part: String,
     how: How,
 }
@@ -123,7 +123,7 @@ impl Move {
     }
 
     /// The move of a drive, or none if its axis leans
-    fn of(part: &str, m: PartMove, value: f64) -> Option<Self> {
+    pub(in super::super) fn of(part: &str, m: PartMove, value: f64) -> Option<Self> {
         let far = m.ratio() * value;
         let how = match m {
             PartMove::Slide { along, .. } => How::Slide(along.vector() * far),
@@ -145,7 +145,7 @@ impl Move {
     }
 
     /// This share of it
-    fn written(&self, share: f64) -> String {
+    pub(in super::super) fn written(&self, share: f64) -> String {
         let part = &self.part;
         match self.how {
             How::Slide(by) => {

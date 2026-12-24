@@ -1,7 +1,7 @@
 //! The checks of one part the way it prints
 
 use bloodcad_kernel::{
-    AirStart, ClosedSurface, Growth, OverhangHold, OverhangPlace, SMALL_OVERHANG, Solid,
+    AirStart, ClosedSurface, Growth, Limit, OverhangHold, OverhangPlace, SMALL_OVERHANG, Solid,
 };
 use bloodcad_units::Area;
 
@@ -28,22 +28,27 @@ fn mm2(area: f64) -> bloodcad_units::Quantity {
 }
 
 impl Filed<'_> {
-    pub(super) fn check_lying(&self, printer: &Printer, answers: &mut Vec<Answer>) {
+    pub(super) fn check_lying(
+        &self,
+        printer: &Printer,
+        answers: &mut Vec<Answer>,
+    ) -> Result<(), Limit> {
         let all = self.lying.closed_surfaces();
         let (hollows, bodies): (Vec<_>, Vec<_>) = all.into_iter().partition(|s| s.volume < 0.0);
-        answers.push(self.check_bodies(&bodies));
+        answers.push(self.check_bodies(&bodies)?);
         answers.push(self.check_hollows(hollows));
         answers.push(self.check_contact());
         answers.extend(self.check_standing());
         self.check_overhang(printer, answers);
         answers.push(self.check_mid_air(printer));
+        Ok(())
     }
 
     fn answer(&self, outcome: Outcome, subject: Subject, text: String) -> Answer {
         outcome.answer(subject, &[&self.piece.name], text)
     }
 
-    fn check_bodies(&self, bodies: &[ClosedSurface]) -> Answer {
+    fn check_bodies(&self, bodies: &[ClosedSurface]) -> Result<Answer, Limit> {
         let wanted = self.piece.options.pieces;
         let smallest =
             bodies[1..].iter().fold(
@@ -55,7 +60,7 @@ impl Filed<'_> {
         // a mesh of its own cannot have pieces so close, but the bodies of a part are in files of
         // their own
         let close = if bodies.len() > 1 && self.piece.bodies.len() > 1 {
-            almost_joined(&self.lying)
+            almost_joined(&self.lying)?
         } else {
             0
         };
@@ -78,12 +83,12 @@ impl Filed<'_> {
             "separate bodies, which come apart. Let solids overlap a little before a union to join them. The smallest body lies {}{closing}",
             inside_lying(smallest.bounds)
         );
-        Answer {
+        Ok(Answer {
             measured: Some(count(found)),
             limits: Some(Limits::Between(count(wanted), count(wanted))),
             place: Some(smallest.bounds.center().into()),
             ..self.answer(outcome, Subject::Bodies, text)
-        }
+        })
     }
 
     fn check_hollows(&self, mut hollows: Vec<ClosedSurface>) -> Answer {
@@ -381,8 +386,8 @@ fn overhangs(s: &Solid) -> Vec<OverhangPlace> {
 
 /// How many separate bodies lie so close to others that a file, or a slicer, closes the gap between
 /// them
-fn almost_joined(s: &Solid) -> usize {
-    let bodies = s.bodies();
+fn almost_joined(s: &Solid) -> Result<usize, Limit> {
+    let bodies = s.bodies()?;
     let boxes: Vec<_> = bodies.iter().map(Solid::bounds).collect();
     let mut parent: Vec<usize> = (0..bodies.len()).collect();
     let mut joined = 0;
@@ -396,7 +401,7 @@ fn almost_joined(s: &Solid) -> usize {
                 || both.y > sizes.y + TOUCH
                 || both.z > sizes.z + TOUCH
                 || root(&mut parent, i) == root(&mut parent, j)
-                || bodies[i].closest_points(&bodies[j]).distance >= TOUCH
+                || bodies[i].closest_points(&bodies[j])?.distance >= TOUCH
             {
                 continue;
             }
@@ -405,5 +410,5 @@ fn almost_joined(s: &Solid) -> usize {
             joined += 1;
         }
     }
-    joined
+    Ok(joined)
 }

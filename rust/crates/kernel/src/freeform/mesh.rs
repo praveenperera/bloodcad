@@ -8,13 +8,14 @@ use super::error::{
 use super::net::{Bends, End, Lines, Look, Shares, Spot};
 use super::sheet::{Border, FreeSheet};
 use super::tight::Tight;
+use crate::budget::step;
 use crate::ids::{Id, PointId, Table};
 use crate::sweep::Soup;
 use crate::tolerance::{JOIN, MOST_POINTS, MOST_TRIANGLES, Tolerance, whole_steps};
 use crate::vector::{ORIGIN, V3};
 
 /// Neighboring pieces that turn by less than this go on smoothly. It is the cosine of 1 degree
-pub(super) const CREASE: f64 = 0.999_847_695_156_391_3;
+pub(crate) const CREASE: f64 = 0.999_847_695_156_391_3;
 /// A front that turns this fast, in radians by the way through a piece, does so in a fold
 const FOLD: f64 = 60.0;
 /// The share of the tolerance that the bends may use up. Of the rest, [`TWIST_SHARE`] goes to the
@@ -25,13 +26,13 @@ const TWIST_SHARE: f64 = 0.2;
 /// Whether the rows, and whether the columns, run back into themselves, by their ends or because
 /// the poles there lie on each other
 #[derive(Clone, Copy)]
-struct Seams {
-    rows: bool,
-    columns: bool,
+pub(crate) struct Seams {
+    pub(crate) rows: bool,
+    pub(crate) columns: bool,
 }
 
 impl Seams {
-    fn of(s: &FreeSurface) -> Self {
+    pub(crate) fn of(s: &FreeSurface) -> Self {
         Self {
             rows: s.ends.rows.is_ring() || s.net.is_welded(Lines::Rows),
             columns: s.ends.columns.is_ring() || s.net.is_welded(Lines::Columns),
@@ -52,6 +53,9 @@ struct Rows {
     seams: Seams,
 }
 
+/// The steps of a look at one place of a surface
+const LOOK: usize = 16;
+
 impl FreeSurface {
     /// The triangles of the surface, close enough to it at each distance in `layers` in front of it
     pub(super) fn sheet(
@@ -64,7 +68,7 @@ impl FreeSurface {
 
     fn rows(&self, layers: &[f64], tolerance: Tolerance) -> Result<Rows, FreeformError> {
         let n = &self.net;
-        if let Some(p) = n.turns_back() {
+        if let Some(p) = n.turns_back()? {
             return Err(Pinched.at(p));
         }
         let seams = Seams::of(self);
@@ -87,6 +91,7 @@ impl FreeSurface {
         // the last row joins the tips of both columns, which are one point from the first row on
         let is_joined = first_column && last_column && last_row;
         for (r, row) in up.iter().enumerate() {
+            step(LOOK * columns)?;
             let line = n.line(row);
             let is_end = last_row && r + 1 == rows;
             for (c, column) in along.iter().enumerate() {
@@ -345,6 +350,7 @@ impl Steps {
         let mut before: Vec<Option<V3>> = Vec::new();
         let mut first: Vec<Option<V3>> = Vec::new();
         for (r, j) in (0..rows).flat_map(|r| (0..looks_up).map(move |j| (r, j))) {
+            step(LOOK * across.len())?;
             let way = j as f64 / (looks_up - 1) as f64;
             let line = n.line(&Shares::new(n.degree_up, r, way));
             let is_first_or_last_row = r == 0 && j == 0 || r + 1 == rows && j + 1 == looks_up;
@@ -419,7 +425,7 @@ fn total(steps: &[usize]) -> usize {
 
 /// How many places tell the bends of a piece. Those of a cubic change evenly, so its ends say it
 /// all, but weights can crowd a bend anywhere
-fn looks(degree: usize, is_weighted: bool) -> usize {
+pub(crate) fn looks(degree: usize, is_weighted: bool) -> usize {
     if is_weighted {
         2 * degree + 3
     } else if degree <= 3 {

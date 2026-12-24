@@ -11,7 +11,7 @@ use bloodcad_units::{Angle, Area, Length, Quantity};
 use crate::bounds::Bounds3;
 use crate::drawing::Drawing;
 use crate::face::{Corner, Edge, Edges, Face, Faces, Surface};
-use crate::fault::{Fault, FaultCode, FaultPlace, Result};
+use crate::fault::{Fault, FaultCode, FaultPlace, InStep, Result};
 use crate::feature::{Feature, FeatureFinder, ShaftFlat};
 use crate::finder::{CornerFinder, EdgeFinder, FaceFinder, Order};
 use crate::place::{Direction, Plane};
@@ -375,13 +375,17 @@ impl Topology<'_> {
         }
     }
 
-    /// A flat face as a drawing on its plane, with its holes
+    /// A flat face as a drawing on its plane, with its holes. It lies there as [`Plane::facing`] turns it
     pub fn drawing_of(&self, f: &Face) -> Result<(Drawing, Plane)> {
         let (profile, plane) = self
             .0
             .profile_of(f.kernel())
             .map_err(|e| self.lost_face("drawing of a face", f, e))?;
-        Ok((Drawing(Arc::new(profile.into())), Plane(plane)))
+        let turned = Plane::facing(plane.origin(), Direction(plane.normal()))?;
+        let profile = profile
+            .moved(turned.seen_from(plane))
+            .step("drawing of a face")?;
+        Ok((Drawing(Arc::new(profile.into())), turned))
     }
 
     /// The place on a face that is nearest to a point

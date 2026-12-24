@@ -98,7 +98,7 @@ impl Solid {
             if normal.is_some_and(|normal| up.dot(normal) <= 0.0) {
                 return Err(no_edge);
             }
-            let filled = Region::new(vec![flat_loop(self.points(), &row, up)])?.triangles();
+            let filled = Region::new(vec![flat_loop(self.points(), &row, up)])?.triangles()?;
             out.extend(filled.into_iter().map(|t| t.map(|c| row[c.row()])));
         }
         Ok(out)

@@ -13,7 +13,18 @@ const LONGEST_PATH: usize = 200;
 pub struct File {
     path: String,
     bytes: Vec<u8>,
-    is_spare: bool,
+    role: Role,
+}
+
+/// What the other files of an export need from one
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Role {
+    /// All are written, or none
+    Needed,
+    /// It has to be new for as long as any other one is
+    Guard,
+    /// Nothing
+    Spare,
 }
 
 impl fmt::Debug for File {
@@ -36,22 +47,37 @@ impl File {
         Ok(Self {
             path,
             bytes,
-            is_spare: false,
+            role: Role::Needed,
         })
+    }
+
+    /// The same file, which has to be new for as long as any other one is
+    ///
+    /// An export puts it into place before all others, and puts it back after them if one fails
+    pub(crate) fn guarding(self) -> Self {
+        Self {
+            role: Role::Guard,
+            ..self
+        }
+    }
+
+    /// Whether it has to be new for as long as any other one is
+    pub(super) fn guards(&self) -> bool {
+        self.role == Role::Guard
     }
 
     /// The same file as one that nothing needs, such as a picture. Where it cannot be written, the
     /// others still are
     pub fn spare(self) -> Self {
         Self {
-            is_spare: true,
+            role: Role::Spare,
             ..self
         }
     }
 
     /// Whether the others are written without it
     pub fn is_spare(&self) -> bool {
-        self.is_spare
+        self.role == Role::Spare
     }
 
     /// The path inside the output folder
