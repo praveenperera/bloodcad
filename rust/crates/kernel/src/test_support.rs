@@ -1,5 +1,6 @@
 //! Shapes that the tests of several modules use
 
+use crate::affine::Affine;
 use crate::ids::{PointId, Table};
 use crate::primitive::{BoxPosition, block};
 use crate::solid::Solid;
@@ -44,4 +45,16 @@ pub(crate) fn flat_box(size: f64, height: f64) -> Solid {
     let s = stood(size, size, 1.0, ORIGIN);
     let points = s.points().map(|p| v3(p.x, p.y, p.z * height));
     Solid::from_sides(&points, s.weaving(), None)
+}
+
+/// Whether two points are as near as `slack` along every axis
+pub(crate) fn are_close(a: V3, b: V3, slack: f64) -> bool {
+    [a.x - b.x, a.y - b.y, a.z - b.z]
+        .iter()
+        .all(|d| d.abs() <= slack)
+}
+
+/// Compares maps by where they carry the origin and two unit points
+pub(crate) fn is_same_place(a: Affine, b: Affine, slack: f64) -> bool {
+    are_close(a.origin, b.origin, slack) && are_close(a.x, b.x, slack) && are_close(a.y, b.y, slack)
 }

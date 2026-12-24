@@ -20,6 +20,7 @@
 //! # }
 //! ```
 
+mod assembly;
 mod bounds;
 mod budget;
 mod checks;
@@ -63,6 +64,7 @@ mod topology;
 mod verify;
 mod wire;
 
+pub use assembly::{Assembly, Mate, Mated, Seat};
 pub use bloodcad_files::{DxfOptions, FilePlace, FileUnit, GlbList, PictureChannel, ScaleSource};
 pub use bloodcad_kernel::{ControlOptions, LineEnds, SurfaceOptions, WallSide};
 pub use bloodcad_kernel::{FaceName, FrameBodies, LatticeSurface, PathEnds, ThinParts};
@@ -134,6 +136,10 @@ struct FacesGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/features.md")]
 struct FeaturesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/mechanisms.md")]
+struct MechanismsGuide;
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/measuring.md")]

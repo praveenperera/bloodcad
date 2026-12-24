@@ -361,9 +361,10 @@ fn trouble_between(
     }
     match contact(a, b, deep) {
         Contact::Fold => Some("folded".to_owned()),
-        Contact::Turned(_) => Some("folded behind a needle".to_owned()),
-        Contact::Flat(_) => Some("lying on each other".to_owned()),
-        Contact::Apart | Contact::Close(_) => None,
+        // sides in one plane that share no place are nothing to look at
+        Contact::Turned(s) if s.size.area > 0.0 => Some("folded behind a needle".to_owned()),
+        Contact::Flat(s) if s.size.area > 0.0 => Some("lying on each other".to_owned()),
+        Contact::Apart | Contact::Turned(_) | Contact::Flat(_) | Contact::Close(_) => None,
     }
 }
 
@@ -436,7 +437,11 @@ fn summary(
         .filter(own)
         .filter(|&i| volumes[i] > 0.0)
         .count();
-    let hollows = (0..triangles.len()).filter(own).count() - pieces;
+    // what lies flat goes around nothing, so it is neither
+    let hollows = (0..triangles.len())
+        .filter(own)
+        .filter(|&i| volumes[i] < 0.0)
+        .count();
     let parts = joined
         .finish()
         .iter()
