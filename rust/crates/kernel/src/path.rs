@@ -3,7 +3,8 @@
 mod corner;
 mod pen;
 mod shapes;
-mod tidy;
+mod spline;
+pub(crate) mod tidy;
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
@@ -133,20 +134,8 @@ impl Path {
 
     /// Circular arc through `middle` to `to`
     pub fn arc_through(&mut self, middle: V2, to: V2) -> Result<&mut Self, ShapeError> {
-        let (middle, to) = (in_reach(middle)?, in_reach(to)?);
-        let a = middle - self.last;
-        let b = to - self.last;
-        if a.len() <= JOIN || b.len() <= JOIN || (to - middle).len() <= JOIN {
-            return Err(Degenerate.in_sketch(to));
-        }
-        let d = 2.0 * a.cross(b);
-        if d.abs() <= 1e-9 * a.len() * b.len() {
-            return Err(StraightArc.in_sketch(middle));
-        }
-        let aa = a.dot(a);
-        let bb = b.dot(b);
-        let center = self.last + v2((b.y * aa - a.y * bb) / d, (a.x * bb - b.x * aa) / d);
-        Ok(self.follow(circle_arc(self.last, to, center, d < 0.0)))
+        let c = Curve::arc_through(self.last, middle, to)?;
+        Ok(self.follow(c))
     }
 
     /// Circular arc to `to` that leaves in the direction of the previous curve

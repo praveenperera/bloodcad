@@ -7,7 +7,8 @@ use bloodcad_stress::arrays::{Array, array_judge};
 use bloodcad_stress::cases::{Case, Family};
 use bloodcad_stress::chains::{ChainVerdict, chain_judge, line_judge};
 use bloodcad_stress::cuts::{cut_judge, large_ball};
-use bloodcad_stress::digest::{digest_array, digest_chain, digest_pair};
+use bloodcad_stress::digest::{digest_array, digest_chain, digest_flat, digest_pair};
+use bloodcad_stress::drawings::{Flat, FlatVerdict, flat_judge};
 use bloodcad_stress::judge::{Verdict, judge};
 use eyre::{Result, bail};
 use mimalloc::MiMalloc;
@@ -19,8 +20,9 @@ static ALLOCATOR: MiMalloc = MiMalloc;
 const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           the three Booleans of pairs of solids
        stress chains FAMILY|all FIRST_SEED COUNT          runs of Booleans, each with and without what the kernel leaves out
        stress arrays FAMILY|all FIRST_SEED COUNT          parts of many steps with an exact volume, area and number of shells
+       stress drawings FAMILY|all FIRST_SEED COUNT        Booleans, offsets and cut corners of flat drawings
        stress cuts TRIANGLES COUNT                        pits in a large ball, each with and without what the kernel leaves out
-       stress digest pairs|chains|arrays FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
+       stress digest pairs|chains|arrays|drawings FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
 The exit status is 0 when nothing is wrong, 1 when something is and 2 for a wrong command line";
 
 /// How many faulty seeds of a family get a line of their own
@@ -73,25 +75,32 @@ enum Task {
     Pairs(Vec<Family>),
     Chains(Vec<Family>),
     Arrays(Vec<Array>),
+    Drawings(Vec<Flat>),
     DigestPairs(Vec<Family>),
     DigestChains(Vec<Family>),
     DigestArrays(Vec<Array>),
+    DigestDrawings(Vec<Flat>),
 }
 
 fn parse(args: &[String]) -> Option<Command> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let pairs = |name: &str| families(&Family::ALL, name, Family::name);
     let arrays = |name: &str| families(&Array::ALL, name, Array::name);
+    let flats = |name: &str| families(&Flat::ALL, name, Flat::name);
     let (task, first, count) = match *words.as_slice() {
         ["pairs", name, first, count] => (Task::Pairs(pairs(name)?), first, count),
         ["chains", name, first, count] => (Task::Chains(pairs(name)?), first, count),
         ["arrays", name, first, count] => (Task::Arrays(arrays(name)?), first, count),
+        ["drawings", name, first, count] => (Task::Drawings(flats(name)?), first, count),
         ["digest", "pairs", name, first, count] => (Task::DigestPairs(pairs(name)?), first, count),
         ["digest", "chains", name, first, count] => {
             (Task::DigestChains(pairs(name)?), first, count)
         }
         ["digest", "arrays", name, first, count] => {
             (Task::DigestArrays(arrays(name)?), first, count)
+        }
+        ["digest", "drawings", name, first, count] => {
+            (Task::DigestDrawings(flats(name)?), first, count)
         }
         ["cuts", triangles, count] => {
             return Some(Command::Cuts {
@@ -195,6 +204,29 @@ fn array_campaign(family: Array, seeds: Seeds) -> Result<usize> {
     Ok(bad)
 }
 
+fn drawing_campaign(family: Flat, seeds: Seeds) -> Result<usize> {
+    let name = family.name();
+    let mut out = stdout().lock();
+    let verdicts = seeds.each(|seed| flat_judge(family, seed));
+    let sum = |of: fn(&FlatVerdict) -> usize| verdicts.iter().map(|(_, v)| of(v)).sum::<usize>();
+    let lines = verdicts
+        .iter()
+        .flat_map(|(seed, v)| v.faults.iter().map(move |f| (seed, f)));
+    for (seed, fault) in lines.take(30) {
+        writeln!(out, "  {name} {seed}: {fault}")?;
+    }
+    let bad = sum(|v| v.faults.len());
+    writeln!(
+        out,
+        "{name}: {} cases, {bad} faults, {} results refused, {} points checked, {} solids",
+        seeds.count,
+        sum(|v| v.refused.len()),
+        sum(|v| v.samples),
+        sum(|v| v.solids),
+    )?;
+    Ok(bad)
+}
+
 fn digests<F: Copy + Sync>(
     families: &[F],
     name_of: impl Fn(F) -> &'static str,
@@ -263,8 +295,14 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
                 .map(|f| array_campaign(f, seeds))
                 .collect::<Result<_>>()?,
         ),
+        Task::Drawings(f) => total(
+            f.into_iter()
+                .map(|f| drawing_campaign(f, seeds))
+                .collect::<Result<_>>()?,
+        ),
         Task::DigestPairs(f) => digests(&f, Family::name, seeds, digest_pair)?,
         Task::DigestChains(f) => digests(&f, Family::name, seeds, digest_chain)?,
         Task::DigestArrays(f) => digests(&f, Array::name, seeds, digest_array)?,
+        Task::DigestDrawings(f) => digests(&f, Flat::name, seeds, digest_flat)?,
     })
 }
