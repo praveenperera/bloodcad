@@ -46,13 +46,15 @@ Models use these through `bloodcad`: `MeshFile`, `ScannedPart`, `DrawingFile`, `
 ### STEP files
 
 `stress digest steps all 1 700` writes 30,870 files with unions, cuts, hollows, painted parts and assemblies. Both engines give the
-same bytes for all of them, and refuse the same 292 solids at the same places. The short form for very large parts gives the same
+same bytes for all of them, and refuse the same 292 solids at the same places. Of 11,490 more, from seed 5000 on, one differs in the
+order of its faces: the body touches itself along an edge, and there Blood goes on over the wrong one of the two faces across The short form for very large parts gives the same
 bytes too, for 8,790 files.
 
 - **An assembly is a `StepGroup`**, a tree of parts and groups. `AssemblyNode` of Blood is not ported yet. Where it comes, a node
   with a shape and children becomes a group with both, as `an_assembly_keeps_its_groups_and_leaves_out_empty_ones` shows
 - **A group with nothing but one part that stays in its place is written as that part**, also at the top of an assembly. Blood does
   this for lists of parts only
+- **Where a body touches itself along an edge**, the face across is the one that the solid knows. Blood takes the last of the two
 
 ### Changed on purpose
 
