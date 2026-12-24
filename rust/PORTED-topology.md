@@ -132,7 +132,6 @@ Its family `bars` puts bars and keys at known depths into 45,000 holes, slots an
 | `part_features` | `Topology::features`, one finder for all | same |
 | the search in `feature_list` | `features/find.rs` | same, with near misses |
 | `feature`, `feature_drill`, `feature_edit`, `feature_remove`, `feature_join`, `feature_pick`, `feature_roof` | none yet | edits of a found feature, after rounds |
-| `repair*`, `simplify*` | none yet | next, they work on triangles of files |
 
 Models use these through `bloodcad`: `Solid::{features, find_feature, find_features}`, `Topology::{nearest_feature, flats_on}` and
 `features()` for descriptions. [docs/features.md](docs/features.md) shows them.
@@ -161,3 +160,30 @@ Models use these through `bloodcad`: `Solid::{features, find_feature, find_featu
 
 Those that start from rounds, chamfers, a hull that is not a slot or `drill`. The cases with `drill` are here with cylinders and
 cones in its place.
+
+## Repair of loose triangles
+
+Compared at the same seeds with Blood cb5aed60, whose sines and cosines were replaced by the ones of `trig`. A seed makes a part as a
+workshop does and damages its triangles: loose ones with turned and doubled ones among them, points on one side of an edge, holes,
+flaps, a wall inside, two parts in each other, or a torn foot that is cut off. The faults, the solid with its face numbers and every
+number of the report agree bit for bit.
+
+| Blood | Rust (`kernel/src`) | State |
+| --- | --- | --- |
+| `Mesh.faults`, `Mesh.repair`, its options and report in `repair` | `repair.rs`, `repair/report.rs` | same |
+| the bench in `repair`: weld, split, face alike | `repair/bench.rs`, `repair/edges.rs` | same |
+| specks, faces outward and joined bodies in `repair` | `repair/bodies.rs` | same |
+| `repair_holes` | `repair/holes.rs` | same |
+| `repair_doubt` | `repair/doubt.rs` | same |
+| `repair_flaps` | `repair/flaps.rs` | same |
+| `repair_cut` | `repair/cut.rs` | same |
+| `Solid.simplified` | `repair.rs` | same |
+| `simplify*` | none yet | next, it works on triangles of files too |
+
+### Changed on purpose
+
+- **Every refusal has a place** where one shows it, and `UncertainVolume` tells how much is open and how much may be. Blood gives only
+  the kind
+- `HoleTooLarge` is two kinds: `HoleTooWide`, which more leave can cure, and `HoleTooRagged`, which it cannot
+- A Boolean that fails while bodies are joined keeps its own reason. Blood calls all but `Nothing` a crossing
+- A side of a triangle, a point and a patch have types of their own, and a triangle knows whether it was given or covers a hole

@@ -46,6 +46,7 @@ mod profile;
 #[cfg(kani)]
 mod proofs;
 mod region;
+mod repair;
 mod section;
 mod sheet;
 mod shown;
@@ -124,6 +125,10 @@ pub use printing::{
     OverhangPlace, PrintRoom, SMALL_OVERHANG,
 };
 pub use profile::Profile;
+pub use repair::{
+    CutFace, DroppedPiece, FilledHole, MeshFaults, RepairError, RepairErrorKind, RepairOptions,
+    RepairReport, Repaired,
+};
 pub use sheet::Sheet;
 pub use shown::{FoundSurface, Sureness};
 pub use side::PointSide;
