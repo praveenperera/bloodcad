@@ -35,7 +35,7 @@ pub use step::{
     BodyNumber, MOST_EDGE_GAP, NoSuchBody, StepBody, StepChild, StepFault, StepFile, StepForm,
     StepGroup, StepMissing, StepModel, StepPart, StepShape, StepWriteError, read_step, write_step,
 };
-pub use stl::{read_stl, write_stl_text};
+pub use stl::{read_stl, read_stl_facets, write_stl_text};
 pub use svg::{Svg, SvgScale, SvgShape, read_svg, read_svg_path};
 pub use text::MOST_BYTES;
 pub use threemf::{ThreeMf, ThreeMfPart, read_threemf};

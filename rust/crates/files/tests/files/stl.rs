@@ -1,5 +1,6 @@
 use bloodcad_files::{
-    FilePlace, FileUnit, ImportError, ImportErrorKind, PartName, read_stl, write_stl_text,
+    FilePlace, FileUnit, ImportError, ImportErrorKind, PartName, read_stl, read_stl_facets,
+    write_stl_text,
 };
 use bloodcad_kernel::{FileMesh, Mesh, ORIGIN, ShapeErrorKind, Solid, v3};
 
@@ -48,6 +49,35 @@ fn a_cylinder_comes_back_from_both_forms_with_every_corner_in_place() {
     let s = only(binary);
     assert_near(s.volume(), rod.volume(), 1e-3);
     assert_near(s.bounds().low.z, 0.4, 1e-7);
+}
+
+#[test]
+fn all_triangles_of_a_file_come_in_its_order_with_those_that_have_no_area() {
+    let corners = [
+        [0.0, 0.0, 0.0],
+        [2.0, 0.0, 0.0],
+        [0.0, 3.0, 0.0],
+        [0.0, 0.0, 4.0],
+    ];
+    let listed = [[0, 2, 1], [1, 1, 2], [0, 1, 3], [0, 3, 2], [1, 2, 3]];
+    let mut data = vec![0; 80];
+    data.extend(5_u32.to_le_bytes());
+    for t in listed {
+        data.extend([0; 12]);
+        let numbers = t.iter().flat_map(|&c: &usize| corners[c]);
+        data.extend(numbers.flat_map(|x: f32| x.to_le_bytes()));
+        data.extend([0; 2]);
+    }
+    let point = |c: usize| {
+        v3(
+            corners[c][0].into(),
+            corners[c][1].into(),
+            corners[c][2].into(),
+        )
+    };
+    let found = read_stl_facets(&data, FileUnit::Centimeter).unwrap();
+    assert_eq!(found, listed.map(|t| t.map(|c| point(c) * 10.0)));
+    assert_eq!(read(&data).triangles().len(), 4);
 }
 
 #[test]
