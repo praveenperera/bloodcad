@@ -325,6 +325,7 @@ impl Solid {
         let faces = Faces {
             surfaces: self.faces.surfaces.map(|f| f.moved(m)),
             names: self.rows_now(),
+            blur: self.faces.blur.stretched(m.most_stretch()),
             ..self.faces.clone()
         };
         let weaving = if m.mirrors() {
