@@ -94,4 +94,3 @@ know without a word and give no lines. So these three readers are ours, as in Bl
 
 ### Tests of Blood that wait
 
-- `a color on half a face changes nothing but the color` compares a simplified solid too, which the kernel cannot make yet

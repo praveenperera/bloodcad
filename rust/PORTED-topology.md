@@ -44,8 +44,7 @@ answer. [docs/faces.md](docs/faces.md) shows them.
 Each needs an operation that this branch does not have: rounds and shells (`names stay through moves, rounds, cuts and shells`,
 `picked faces and edges reach the operations`), offsets, drafts and stretches (`names through offsets, drafts, stretches and bodies`,
 `faces that move onto one plane join their names there only`, `a part of a face that a moved wall may have taken is no
-answer`), removing faces (`a part of a face that went with a removed boss is no answer`), fewer triangles (`names stay when a
-solid gets fewer triangles`) and tags (`a tag on a part of a face does not hide the others`, `a tag that grows over a whole face selects it`).
+answer`) and removing faces (`a part of a face that went with a removed boss is no answer`).
 
 ## Surfaces of files
 
@@ -178,7 +177,6 @@ number of the report agree bit for bit.
 | `repair_flaps` | `repair/flaps.rs` | same |
 | `repair_cut` | `repair/cut.rs` | same |
 | `Solid.simplified` | `repair.rs` | same |
-| `simplify*` | none yet | next, it works on triangles of files too |
 
 ### Changed on purpose
 
@@ -214,9 +212,32 @@ Out of seeds 1 to 1,500 for each. All results that differ are right in Rust.
 
 ### Known limits
 
-- **The volume left open is an estimate**, the same as in Blood. Of 4,500 parts with holes it was too small in 7. In five the true volume
-  is 5 to 20 % farther off than reported. In two a hole took a whole wall of a bore or a step inside of the part, of which nothing that is
-  left tells. There 188 mm³ of 18,274 were off, and 30 reported
+- **The volume left open is an estimate**, the same as in Blood. Of 6,000 parts with holes and no limit on
+  their size or doubt it was too small in 15, mostly by a third or less. In some a hole took a whole wall of a bore, a step or a side of
+  the part, of which nothing that is left tells. In the worst one 13,800 of 16,560 mm³ were off, and 2,760 reported. With the standard
+  limits, 859 of 3,000 such parts were repaired, none of them more than 1 % off, and the others refused
 - Where a boss is gone as a whole, a flat hole is left, and nothing tells that something stood there
 - An inside-out body with another one wholly in it looks the same as a body with a cavity
 - Covers of large holes often pass through the rest of the part. That is found and refused, in about one of nine parts with holes
+
+## Fewer triangles
+
+Compared at the same seeds with the same Blood: the union and the cut of 2,700 random pairs, as they are, from a grid and with every point
+out of place, and 3,000 pairs of bodies a hair apart. The solids with their face numbers, the count and the distance agree bit for bit.
+Of the close pairs, 11 start from other solids already, as several points of the two bodies are equally near.
+
+| Blood | Rust (`kernel/src`) | State |
+| --- | --- | --- |
+| `Solid.with_fewer_triangles`, its options and result in `simplify` | `simplify.rs`, `simplify/error.rs` | same |
+| the ground in `simplify_ground`: room, creases, flat pieces | `simplify/ground.rs`, `simplify/pieces.rs` | same |
+| the other side of a wall or a gap in `simplify_ground` | `simplify/opposite.rs` | same |
+| `simplify_proof` | `simplify/proof.rs` | same |
+| `simplify_thin` | `simplify/thinning.rs`, `simplify/plane_sum.rs` | same |
+
+### Changed on purpose
+
+- **Every refusal has a place** where one shows it. Blood gives only the kind
+- **Of old triangles that are equally near, the first one counts.** In Blood the order in the search tree decides, and with it how far off the
+  surface is said to be. Both distances are proven, and they differ in a few solids of a hundred. The comparison uses a Blood with this rule
+- **The new solid knows how far its faces may be off**, as one from a grid does. A check that needs a round face closer than that answers
+  `NotClear`. Flat faces stay in their planes and stay exact
