@@ -160,5 +160,25 @@ test "a hook on the lid that the arm meets on its way is found" {
     let place = joint_shift(12.0, -69.0, 0.0).map()
     assert solid_gap(latch.arm.moved(place)?, hook) > 1.0 && solid_gap(latch.pulled.moved(place)?, hook) > 1.0
     let hooked = plain.join_second(hook.moved(t.at(t.to).inverse().map())?)?
-    assert joint_verdict(plain)? == "ok" && joint_verdict(hooked)?.starts_with("blocked at 0.0")
+    assert joint_verdict(plain)? == "ok"
+    let verdict = joint_verdict(hooked)?
+    std.test.assert_msg(verdict.starts_with("jams at 17"), verdict)
+}
+
+test "a hook on the lid that meets the arm while the lid pushes it is found" {
+    // the latch stands 3 mm above the bed, so that a hook gets below its nose
+    let latch = snap_latch(SnapLatchSpec { height: 9.4, tab: 30.0, least_force: 0.0, ..LATCH_TESTED })?
+    let plain = print_in_place_hinge(LATCH_HINGE)?.join_first(box(92.0, 61.0, 10.1, .Corner(v3(0.0, -69.0, 0.0)))?)?
+        .join_second(box(92.0, 61.0, 2.0, .Corner(v3(0.0, 8.0, 0.0)))?)?.with_latch(latch, joint_shift(12.0, -69.0, 3.0))?
+    let .Some(t) = plain.travel else { assert false; return }
+    // a bar in front of the arm, which hangs on the lid. At 178.5 degrees it is clear of an arm that a finger pulls at the tab, and not
+    // of one that the lid pushes at the nose
+    let front = union(box(16.0, 0.5, 1.0, .Corner(v3(70.0, -102.68, 1.0)))?, box(1.0, 33.18, 1.0, .Corner(v3(85.0, -102.68, 1.0)))?)?
+    let hook = union(front, union(box(1.0, 0.5, 10.5, .Corner(v3(85.0, -70.0, 1.0)))?, box(1.0, 1.5, 0.6, .Corner(v3(85.0, -70.0, 10.8)))?)?)?
+    let hooked = plain.join_second(hook.moved(t.at(t.to).inverse().map())?)?
+    let bent = latch.proof.shape.arm(1.1, 26.0)?.moved(joint_shift(12.0, -69.0, 3.0).map())?
+    assert solid_gap(bent, hooked.second().moved(t.at(178.5).map())?) == 0.0
+    assert joint_verdict(plain)? == "ok"
+    let verdict = joint_verdict(hooked)?
+    std.test.assert_msg(verdict.starts_with("jams at 17"), verdict)
 }
