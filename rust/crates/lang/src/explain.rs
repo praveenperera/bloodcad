@@ -254,8 +254,13 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "let half: Option<Length> = Some(width)\nlet size = match half { _ => 0mm, Some(x) => x }",
             "let half: Option<Length> = Some(width)\nlet size = match half { Some(x) => x, _ => 0mm }",
         ),
+        Code::LostChange => (
+            "A `let` in a loop makes a new value in each round, and the one outside with the same name stays as it is. So the files would lack what the loop does. `with` hands a value from round to round, and the loop gives the last one.",
+            "let plate = rectangle(width: 40mm, height: 10mm)?.drawing()\nfor at in [10mm, -10mm] {\n    let plate = plate.cut(circle(radius: 2mm, at: (at, 0mm))?)?\n}\ndbg(plate.area())",
+            "let plate = rectangle(width: 40mm, height: 10mm)?.drawing()\nlet plate = for at in [10mm, -10mm] with plate = plate {\n    plate.cut(circle(radius: 2mm, at: (at, 0mm))?)?\n}\ndbg(plate.area())",
+        ),
         Code::UnusedBinding => (
-            "Nothing reads this name. Often another one was meant, or a `let` in a loop was meant to change a value outside, which only `with` does. The model still runs.",
+            "Nothing reads this name. Often another one was meant. The model still runs.",
             "let half = width / 2",
             "let _half = width / 2",
         ),

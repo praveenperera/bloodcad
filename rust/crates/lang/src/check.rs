@@ -151,6 +151,8 @@ struct Local {
 enum IfUnread {
     /// Somebody meant to read it
     Tell,
+    /// A `let` gives it. In a loop it may have been meant for the value outside, which stays as it is
+    TellOfLet,
     /// It is part of the shape of a function, so it matters only if a call hands on what has to be used
     TellParameter,
     /// Nobody was to read it
@@ -168,11 +170,24 @@ enum Faults {
     EndTheRun,
 }
 
+/// A loop that is being checked
+#[derive(Clone, Copy)]
+struct Loop {
+    /// Where its own names begin in the locals
+    start: usize,
+    /// Its text up to its `with` or its body
+    head: Span,
+    /// Whether it hands a value on already
+    has_state: bool,
+}
+
 /// The function that is being checked
 struct Body {
     locals: Vec<Local>,
     // where each open block begins in `locals`
     blocks: Vec<usize>,
+    // the loops around, the innermost last
+    loops: Vec<Loop>,
     // each variable has a place that no other one gets, also after its block, so this is the frame of a call
     places: Places,
     faults: Faults,
@@ -187,6 +202,7 @@ impl Body {
         Self {
             locals: Vec::new(),
             blocks: vec![0],
+            loops: Vec::new(),
             places: Places::default(),
             faults,
             calls: 0,
@@ -314,7 +330,9 @@ pub fn check(source: &Source, registry: &Registry) -> Report {
         });
     }
     // a piece with a problem of its own may be the one that reads a name
-    let is_unread = |problem: &Diagnostic| problem.code == ErrorCode::MustBeUsed;
+    let is_unread = |problem: &Diagnostic| {
+        matches!(problem.code, ErrorCode::MustBeUsed | ErrorCode::LostChange)
+    };
     if problems.iter().any(|own| own.is_error() && !is_unread(own)) {
         problems.retain(|problem| !is_unread(problem));
     }
@@ -1225,7 +1243,7 @@ impl Checker<'_> {
 
     fn close_block_from(&mut self, start: usize) {
         let ended = self.body.locals.split_off(start);
-        for (at, local) in ended.iter().enumerate() {
+        for local in &ended {
             if local.used || local.if_unread == IfUnread::Nothing {
                 continue;
             }
@@ -1240,7 +1258,11 @@ impl Checker<'_> {
                 self.problems.push(problem);
                 continue;
             }
-            if local.if_unread != IfUnread::Tell {
+            if local.if_unread == IfUnread::TellParameter {
+                continue;
+            }
+            if let Some(problem) = self.lost_change(local) {
+                self.problems.push(problem);
                 continue;
             }
             let problem = Diagnostic::new(
@@ -1249,22 +1271,48 @@ impl Checker<'_> {
                 format!("nothing reads `{}`", local.name),
             )
             .warning();
-            let outside = self
-                .body
-                .locals
-                .iter()
-                .any(|other| other.name == local.name)
-                && !ended[..at].iter().any(|other| other.name == local.name);
-            let hint = if outside {
-                format!(
-                    "this is a new `{0}`, and the one outside stays as it is. A loop hands a value on: `for x in list with {0} = {0} {{ .. }}`",
-                    local.name
-                )
-            } else {
-                "use it, leave it out, or write `_`".to_string()
-            };
-            self.problems.push(problem.hint(hint));
+            self.problems
+                .push(problem.hint("use it, leave it out, or write `_`"));
         }
+    }
+
+    /// The problem of a `let` in a loop that has the name of a value outside, and that nothing reads. In other languages it would change
+    /// that value, and here the files would come out without the change
+    fn lost_change(&self, local: &Local) -> Option<Diagnostic> {
+        if local.if_unread != IfUnread::TellOfLet {
+            return None;
+        }
+        let around = self.body.loops.last()?;
+        let has_name = |all: &[Local]| all.iter().any(|own| own.name == local.name);
+        let (outside, inside) = self.body.locals.split_at(around.start);
+        let is_known = has_name(outside) || self.globals.contains(&local.name);
+        if !is_known || has_name(inside) {
+            return None;
+        }
+        let name = &local.name;
+        let head = self.slice(around.head);
+        let head = if head.len() > 60 || head.contains('\n') {
+            "for x in list"
+        } else {
+            head
+        };
+        let hint = if around.has_state {
+            format!(
+                "a loop hands one value on, so give it both as one: `with both = (.., {name})`, and take them apart in its body"
+            )
+        } else {
+            format!(
+                "hand it from round to round: `{head} with {name} = {name} {{ .. }}`, with the new one in the last line"
+            )
+        };
+        let problem = Diagnostic::new(
+            ErrorCode::LostChange,
+            local.span,
+            format!(
+                "this is a new `{name}` in each round that nothing reads, and the `{name}` outside of the loop stays as it is"
+            ),
+        );
+        Some(problem.hint(hint))
     }
 }
 

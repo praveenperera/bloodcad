@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use super::fit::listed_hint;
-use super::{Checked, Checker, Faults, Steps, Told, Typed, article};
+use super::{Checked, Checker, Faults, IfUnread, Loop, Steps, Told, Typed, article};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::caller_printer;
 use crate::kinds::{
@@ -383,7 +383,13 @@ impl Checker<'_> {
 
     fn let_step(&mut self, binding: &Binding, steps: &mut Steps) {
         let value = self.binding_value(binding);
+        let start = self.body.locals.len();
         self.bind(&binding.target, value, steps, binding.value.span);
+        for own in &mut self.body.locals[start..] {
+            if own.if_unread == IfUnread::Tell {
+                own.if_unread = IfUnread::TellOfLet;
+            }
+        }
     }
 
     /// Gives names to a value or to its parts
@@ -1062,6 +1068,23 @@ impl Checker<'_> {
     // loops
 
     fn for_each(&mut self, step: &For, want: Option<&Type>, span: Span) -> Checked {
+        let end = match (&step.guard, &step.source) {
+            (Some(guard), _) => guard.span,
+            (None, Series::Range { to, .. }) => to.span,
+            (None, Series::List(list)) => list.span,
+        };
+        let own = Loop {
+            start: self.body.locals.len(),
+            head: span.to(end),
+            has_state: step.state.is_some(),
+        };
+        self.body.loops.push(own);
+        let made = self.looped(step, want, span);
+        self.body.loops.pop();
+        made
+    }
+
+    fn looped(&mut self, step: &For, want: Option<&Type>, span: Span) -> Checked {
         self.in_block(|own| {
             let mut around = Steps::default();
             let (element, rounds) = match own.source(&step.source, &mut around) {

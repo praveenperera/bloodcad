@@ -104,6 +104,8 @@ codes! {
     MissingArm "missing_arm"
     /// An arm that is never reached
     UnreachableArm "unreachable_arm"
+    /// A `let` in a loop that was meant to change a value outside of it
+    LostChange "lost_change"
     // warnings
     /// A binding that nothing reads
     UnusedBinding "unused_binding"
