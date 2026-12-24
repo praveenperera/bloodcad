@@ -95,6 +95,9 @@ What it cannot see:
   `pipe-adapter-elbow`, have edges that do not join two triangles, and so no folder agrees with them
 - One line of the facts of `worm-box` does not hold for the reference: behind the closed bearing seat it leaves 0.5 mm of
   room where the request wants material. Such lines are kept as missed, and are not asked of others
+- `channel/turn=90` and `channel/radius=200` of `kits` have pins at places that a tie of rounding decides. An engine whose
+  sines differ in the last digit puts them 0.3 and 0.1 mm elsewhere, and that is as right. The two results stay as the
+  reference made them, and are no reason for a wider limit: such a difference has to be looked at and explained
 - STEP files of the kits, and the example that only prints numbers, are in no set
 
 ## Making them again

@@ -57,6 +57,15 @@ an end:
 - A closed surface that faces inward with no material around it, such as a small body that is inside out beside a sound one, is
   a fault of a file and of a list of facts too, with status 1. The reference looks at the volume of the whole file, which
   stays above zero, and finds such a body only in `parts`, where the words are the same
+- An edge goes through a triangle only when rounding cannot have made it do so. A triangle 0.003 mm high tilts so much when a
+  corner is rounded to 32 bits that edges lying flat on it seem to go through, and the reference then says that two parts
+  overlap which only touch, as for `channel` with `radius=490 turn=90`. Here a crossing counts when the edge is farther from
+  the border of the triangle, and its ends are farther from the triangle, than rounding can have moved the corners. Other
+  crossings of two bodies count when a ball of 0.0004 mm fits into both beside them, so an overlap is still found
+  Eight kits of `rust/reference/kits.json` pass `parts` by this and fail there: `channel` with `floor=20`, `height=15`,
+  `height=80`, `radius=900`, `turn=90`, `wall=10`, `width=40` and `width=120`. A flat plane lies between all neighbors of
+  each, up to 0.00002 mm. In damaged files the count of crossings can be lower by those that rounding explains. One planted fold of
+  892 passes for that reason, a flap 0.007 mm wide. Both judges pass most flaps under 0.01 mm
 - An open surface cannot say whether it crosses itself in a line along its edges. That is told in a line of its own, and the
   status is 1 as before
 - So many triangles on top of each other that they cannot all be compared are told as not checked, with status 1. The

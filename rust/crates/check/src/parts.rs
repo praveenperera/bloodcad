@@ -298,9 +298,11 @@ impl PartsReport {
             for (owner, id) in plate.parts.iter().enumerate() {
                 match parts.iter().find(|p| p.part.id == *id) {
                     Some(p) => {
-                        let here = p.bodies.iter().map(|m| m.moved(|q| p.on_plate.point(q)));
-                        let here: Vec<Solid> =
-                            here.map(|m| Solid::new(m, Owner::Part(owner))).collect();
+                        let place = |q| p.on_plate.point(q);
+                        let here = p.bodies.iter();
+                        let here: Vec<Solid> = here
+                            .map(|m| Solid::moved(m, place, Owner::Part(owner)))
+                            .collect();
                         let lowest = here
                             .iter()
                             .map(|s| s.bounds().low.z)
@@ -404,7 +406,7 @@ impl PartsReport {
             .flat_map(|(i, p)| {
                 p.bodies
                     .iter()
-                    .map(move |m| Solid::new(m.moved(|q| p.in_place.point(q)), Owner::Part(i)))
+                    .map(move |m| Solid::moved(m, |q| p.in_place.point(q), Owner::Part(i)))
             })
             .collect();
         let size = together

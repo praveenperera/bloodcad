@@ -232,7 +232,7 @@ impl Tree {
         self.search(
             |c| a.bounds.meets(*c),
             |_, b| {
-                if a.crossing_with(b, a.grain(b).max(least)).is_some() {
+                if a.crossing_with(b, a.grain(b).max(least), 0.0).is_some() {
                     out.push(*b);
                 }
             },

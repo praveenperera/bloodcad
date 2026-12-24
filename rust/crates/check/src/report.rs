@@ -326,7 +326,8 @@ fn trouble_between(
     budget: &Budget,
 ) -> Option<String> {
     let deep = a.grain(b);
-    if a.crossing_with(b, deep).is_some() {
+    let moved = 2.0 * a.bounds.join(b.bounds).rounding();
+    if a.crossing_with(b, deep, moved).is_some() {
         return Some("crossing".to_owned());
     }
     if crossing_in_line(tree, a, b, deep).is_some() {

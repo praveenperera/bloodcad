@@ -111,6 +111,8 @@ pub(crate) struct Leaning {
     normal: Point,
     size: f64,
     far: f64,
+    /// How far rounding can have moved its corners
+    rounding: f64,
 }
 
 impl Leaning {
@@ -120,6 +122,7 @@ impl Leaning {
             normal,
             size: normal.len(),
             far: t.bounds.low.reach().max(t.bounds.high.reach()),
+            rounding: t.bounds.rounding(),
         }
     }
 }
@@ -224,7 +227,8 @@ impl<'a> Search<'a> {
             let deep = DEEP.max(own.far.max(other.far) / STEPS);
             if shared >= 2 || a.is_beside(b, own.normal, deep * own.size) {
                 // no line of one goes through the other
-            } else if let Some(p) = a.crossing_with(b, deep) {
+            } else if let Some(p) = a.crossing_with(b, deep, 2.0 * own.rounding.max(other.rounding))
+            {
                 out.crossing += 1;
                 out.crossing_at.get_or_insert(p);
             } else if let Some(p) = crossing_in_line(self.tree, a, b, deep) {
