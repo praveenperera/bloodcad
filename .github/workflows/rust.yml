@@ -2,7 +2,7 @@ name: Rust
 
 on:
   push:
-    branches: [master, rust-next]
+    branches: [master]
   pull_request:
 
 permissions:
