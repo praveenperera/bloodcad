@@ -10,7 +10,7 @@ use bloodcad_kernel::{Affine, Color, ShapeErrorKind::Singular, V3, v3};
 use crate::error::{ImportError, ImportErrorKind};
 use crate::mesh::MOST_TRIANGLES;
 use crate::text::number;
-use crate::unit::FileUnit;
+use crate::unit::{FileUnit, check_scale};
 use crate::xml::{Element, Step, Walk};
 
 use super::{LONGEST_NAME, name_in, path_in_archive};
@@ -423,6 +423,7 @@ fn transform(text: &str) -> Result<Affine, ImportErrorKind> {
         z: v3(n[6], n[7], n[8]),
         origin: v3(n[9], n[10], n[11]),
     };
+    check_scale(&[m.x, m.y, m.z].map(V3::len))?;
     let is_solid = m.x.cross(m.y).dot(m.z).abs() > 1e-9 * m.x.len() * m.y.len() * m.z.len();
     if is_solid {
         Ok(m)

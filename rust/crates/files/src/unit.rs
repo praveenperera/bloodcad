@@ -1,5 +1,7 @@
 //! What the numbers of a file mean
 
+use crate::error::ImportErrorKind;
+
 /// The unit of the numbers in a file
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[expect(missing_docs, reason = "the names say it")]
@@ -35,6 +37,15 @@ pub enum ScaleSource {
     Caller,
     /// Nobody. The file leaves it out, so its numbers were taken as millimeters
     Assumed,
+}
+
+/// The largest scale. A thousandth of its unit is 1 km long, so no shape fits
+const MOST_SCALE: f64 = 1e9;
+
+/// Refuses a scale that nothing fits. Numbers that large also hide whether a transform is flat
+pub(crate) fn check_scale(ways: &[f64]) -> Result<(), ImportErrorKind> {
+    let is_fine = ways.iter().all(|&long| long <= MOST_SCALE);
+    is_fine.then_some(()).ok_or(ImportErrorKind::ScaleTooLarge)
 }
 
 /// How long one unit of a drawing is

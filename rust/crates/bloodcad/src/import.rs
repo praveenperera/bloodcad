@@ -40,6 +40,10 @@ fn refused(format: &str, e: ImportError) -> Fault {
             FaultCode::BadFile,
             "check that this is a file of the named format, and export it again",
         ),
+        Kind::ScaleTooLarge => (
+            FaultCode::OutOfReach,
+            "check the scale, the size of the page and the transforms in the file",
+        ),
         Kind::Empty => (
             FaultCode::EmptyFile,
             "export the shapes themselves, not only references, texts or hidden layers",

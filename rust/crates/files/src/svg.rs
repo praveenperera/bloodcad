@@ -198,7 +198,10 @@ impl Reader {
         }
         let place = match self.scale {
             SvgScale::Millimeters(mm) => {
-                if !(mm > 0.0 && mm <= 1e6) {
+                if mm > 1e6 {
+                    return Err(ImportErrorKind::ScaleTooLarge.into());
+                }
+                if mm.is_nan() || mm <= 0.0 {
                     return Err(ImportErrorKind::Shape(OutOfReach.into()).into());
                 }
                 self.source = ScaleSource::Caller;

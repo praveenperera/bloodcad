@@ -10,14 +10,14 @@ use std::collections::HashMap;
 use bloodcad_kernel::{
     Affine, Color, ORIGIN,
     ShapeErrorKind::{OutOfReach, Singular},
-    v3,
+    V3, v3,
 };
 
 use crate::colored::{ColoredMesh, ColoredTriangles};
 use crate::error::{FilePlace, GlbList, ImportError, ImportErrorKind};
 use crate::mesh::MOST_TRIANGLES;
 use crate::text::check_length;
-use crate::unit::FileUnit;
+use crate::unit::{FileUnit, check_scale};
 
 use scene::{Form, Group, Mesh, Scene, Way};
 
@@ -186,6 +186,7 @@ fn place_mesh(
     if sides.iter().all(|s| s.len() == 0.0) {
         return Ok(None);
     }
+    check_scale(&sides.map(V3::len))?;
     let size = at.x.len() * at.y.len() * at.z.len();
     let is_solid = at.x.cross(at.y).dot(at.z).abs() > 1e-9 * size;
     if !is_solid {

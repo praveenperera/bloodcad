@@ -487,6 +487,11 @@ fn files_whose_shape_would_be_lost_are_refused_with_the_reason() {
         ),
         (
             node,
+            r#""mesh":0,"scale":[1e200,1e200,1e200]"#,
+            Kind::ScaleTooLarge.at(Node, 0),
+        ),
+        (
+            node,
             r#""mesh":0,"translation":[1e300,0,0]"#,
             Kind::Shape(OutOfReach.into()).at(Node, 0),
         ),

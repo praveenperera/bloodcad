@@ -301,6 +301,11 @@ fn damaged_and_hostile_files_are_refused() {
         ),
         (&placed("1 0 0 0 1 0 0 0 0 0 0 0"), singular, Some(3)),
         (
+            &placed("1e200 0 0 0 1e200 0 0 0 1e200 0 0 0"),
+            Kind::ScaleTooLarge,
+            Some(3),
+        ),
+        (
             &changed(r#"x="0""#, r#"x="zero""#),
             Kind::BadNumber,
             Some(3),

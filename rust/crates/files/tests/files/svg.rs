@@ -260,9 +260,17 @@ fn the_size_of_the_page_sets_the_scale() {
     assert_near(found, 5.0, 1e-12);
     assert_eq!(who, ScaleSource::Caller);
     let out_of_reach = ImportErrorKind::Shape(ShapeErrorKind::OutOfReach.into());
-    for bad in [0.0, -1.0, 2e6, f64::NAN] {
+    for bad in [0.0, -1.0, f64::NAN] {
         assert_eq!(fixed(bad).unwrap_err(), out_of_reach.into());
     }
+    let too_large = ImportErrorKind::ScaleTooLarge;
+    for bad in [2e6, 1e200, f64::INFINITY] {
+        assert_eq!(fixed(bad).unwrap_err(), too_large.into());
+    }
+    let path = read_svg_path("M0 0H1V1Z", 1e200);
+    assert_eq!(path.unwrap_err().kind, too_large);
+    let speck = page(square, "width=\"1mm\" viewBox=\"0 0 1e-200 1e-200\"");
+    assert_eq!(speck.unwrap_err(), on_line(too_large, 3));
 }
 
 #[test]
@@ -279,7 +287,8 @@ fn hidden_content_is_left_out_and_what_the_reader_does_not_know_is_counted() {
 #[test]
 fn damaged_files_are_refused_with_the_line() {
     use ImportErrorKind::{
-        BadNumber, BadSyntax, BadUnit, Empty, Shape, TooDeep, TooMany, Truncated, Unsupported,
+        BadNumber, BadSyntax, BadUnit, Empty, ScaleTooLarge, Shape, TooDeep, TooMany, Truncated,
+        Unsupported,
     };
     let singular = Shape(ShapeErrorKind::Singular.into());
     for (body, kind) in [
@@ -289,6 +298,15 @@ fn damaged_files_are_refused_with_the_line() {
         ("<polygon points=\"0 0 3\"/>", BadNumber),
         ("<polygon points=\"0 0 3 0 x\"/>", BadNumber),
         ("<circle r=\"3\" transform=\"scale(0)\"/>", singular),
+        (
+            "<circle r=\"3\" transform=\"scale(1e200)\"/>",
+            ScaleTooLarge,
+        ),
+        // two that are fine alone go beyond any number together
+        (
+            "<g transform=\"scale(1e200)\"><circle r=\"3\" transform=\"scale(1e200, 0)\"/></g>",
+            ScaleTooLarge,
+        ),
         ("<svg x=\"5\"><circle r=\"3\"/></svg>", Unsupported),
         ("<rect width=\"50%\" height=\"3\"/>", Unsupported),
         ("<rect width=\"2em\" height=\"3\"/>", Unsupported),
