@@ -5,7 +5,11 @@ use std::io::{Cursor, Write};
 use bloodcad_files::{
     FilePlace::Line, ImportError, ImportErrorKind as Kind, ThreeMf, ThreeMfPart, read_threemf,
 };
-use bloodcad_kernel::{Color, Id, ShapeErrorKind::Singular, Solid};
+use bloodcad_kernel::{
+    Color, Id,
+    ShapeErrorKind::{OutOfReach, Singular},
+    Solid,
+};
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
@@ -692,4 +696,32 @@ fn what_says_nothing_has_a_limit_too() {
     assert_eq!(error.kind, too_many);
     let labels = with_config(&model(&good, ONE), &each(most + 2, 1, empty)).unwrap_err();
     assert_eq!(labels.kind, too_many);
+}
+
+#[test]
+fn a_corner_out_of_reach_is_refused_also_where_the_triangle_covers_nothing() {
+    let good = brick(1.0, 1.0, 1.0);
+    let with = |corners: [&str; 3]| {
+        let vertices = corners.map(|p| format!(r#"<vertex x="{p}" y="{p}" z="{p}"/>"#));
+        let mesh = good
+            .replace("</vertices>", &format!("{}</vertices>", vertices.concat()))
+            .replace(
+                "</triangles>",
+                r#"<triangle v1="8" v2="9" v3="10"/></triangles>"#,
+            );
+        // no zero in the transform, as that would make no number of the corners
+        model(
+            &format!(r#"<object id="1">{mesh}</object>"#),
+            r#"<item objectid="1" transform="1 .1 .1 .1 1 .1 .1 .1 1 0 0 0"/>"#,
+        )
+    };
+    for corners in [["1.6e308", "1.65e308", "1.7e308"], ["1e7", "1e7", "1"]] {
+        let (kind, line) = refused(&with(corners));
+        let Kind::Shape(e) = kind else {
+            panic!("{kind:?}")
+        };
+        assert_eq!((e.kind, line), (OutOfReach, Some(3)), "{corners:?}");
+    }
+    // within reach such a triangle is left out, and its neighbors meet without it
+    assert_eq!(read(&with(["5", "5", "1"])).unwrap().parts.len(), 1);
 }

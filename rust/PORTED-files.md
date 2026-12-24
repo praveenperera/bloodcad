@@ -164,6 +164,8 @@ The listing of the same random files is the same text in both engines, but for t
 - **Heights of 16 bits count in full**, in 65,536 steps. Blood takes the upper 8
 - **Transforms of a 3MF file are checked as one** with those around them. Blood checks each by itself, so many small steps can flatten a part
   or make it larger than anything
+- **A corner of a 3MF file that is out of reach is refused** also where its triangle covers nothing. Blood leaves the triangle out first and
+  does not look at its corners
 - **A color in a 3MF file that is in no list among the resources gives no color.** Blood adds it to the list before
 - **The unit of an SVG path is larger than zero.** Blood turns the drawing around when it is not
 - **More limits**: 4,000,000 entities in a DXF file, and 100,000 objects, color lists and names in a 3MF file, also when they say nothing.
