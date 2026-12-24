@@ -14,6 +14,9 @@ use crate::words::place;
 /// How far a corner may be off the lowest point of a part and still count as lying on the bed
 const ON_BED: f64 = 1e-3;
 
+/// A face is level when its normal points down by more than this, as a cosine
+const LEVEL: f64 = 1.0 - 1e-9;
+
 /// What a triangle is marked as
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Paint {
@@ -179,27 +182,45 @@ impl Part {
     ///
     /// `limit` is an angle in degrees: 0 marks every face that looks down, 45 those that lean out
     /// more than a corner of 45 degrees, and 90 none. Faces on the lowest level lie on the bed.
-    /// Fails for any other angle
-    pub fn with_overhangs(mut self, limit: f64) -> Result<Self, SheetError> {
-        if !(0.0..=90.0).contains(&limit) {
-            return Err(SheetError::BadAngle);
+    /// Fails for any other angle. The marks of an earlier limit go away
+    pub fn with_overhangs(self, limit: f64) -> Result<Self, SheetError> {
+        let hanging = hanging(&self.mesh, limit)?;
+        let area = hanging.iter().map(|&t| self.mesh.area(t)).sum();
+        Ok(self.marked(limit, area, &hanging))
+    }
+
+    /// The same for a part whose first layer became narrower after it was made as `whole`. The step
+    /// around that layer needs no support, so only what hangs in `whole` counts
+    pub fn with_overhangs_of(self, limit: f64, whole: &Mesh) -> Result<Self, SheetError> {
+        let known = hanging(whole, limit)?;
+        let area = known.iter().map(|&t| whole.area(t)).sum();
+        // the step is level, and everything else hangs in both
+        let is_level = |mesh: &Mesh, t: usize| mesh.normals[t].z <= -LEVEL;
+        let level: Vec<[V3; 3]> = known
+            .into_iter()
+            .filter(|&t| is_level(whole, t))
+            .map(|t| whole.triangle(t))
+            .collect();
+        let mut own = hanging(&self.mesh, limit)?;
+        own.retain(|&t| {
+            let [a, b, c] = self.mesh.triangle(t);
+            let middle = (a + b + c) * (1.0 / 3.0);
+            !is_level(&self.mesh, t) || level.iter().any(|&face| lies_on(middle, face))
+        });
+        Ok(self.marked(limit, area, &own))
+    }
+
+    fn marked(mut self, limit: f64, area: f64, hanging: &[usize]) -> Self {
+        for paint in self.paint.iter_mut().filter(|p| **p == Paint::Overhang) {
+            *paint = Paint::Plain;
         }
-        // a slope of exactly the limit is allowed, whatever rounding did to it
-        let least = sin(radians(limit)) + 1e-4;
-        let bed = self.bounds.low.z + ON_BED;
-        let mut area = 0.0;
-        for (t, places) in self.mesh.triangles().enumerate() {
-            let rests = places.iter().all(|p| p.z <= bed);
-            if rests || -self.mesh.normals[t].z <= least {
-                continue;
-            }
-            area += self.mesh.area(t);
+        for &t in hanging {
             if self.paint[t] == Paint::Plain {
                 self.paint[t] = Paint::Overhang;
             }
         }
         self.overhang = Some(Overhang { limit, area });
-        Ok(self)
+        self
     }
 
     /// How far a place is from the surface, in mm
@@ -329,4 +350,33 @@ pub fn usual_cut(parts: &[Part]) -> Option<Cut> {
     let deep = bodies.filter(|s: &&Shell| s.bounds.size().y > 4.0 * slack);
     let body = deep.reduce(|a, b| if b.volume > a.volume { b } else { a })?;
     Some(Cut::y(body.bounds.center().y))
+}
+
+/// The triangles that look down more than a limit in degrees allows, without those on the lowest
+/// level
+fn hanging(mesh: &Mesh, limit: f64) -> Result<Vec<usize>, SheetError> {
+    if !(0.0..=90.0).contains(&limit) {
+        return Err(SheetError::BadAngle);
+    }
+    // a slope of exactly the limit is allowed, whatever rounding did to it
+    let least = sin(radians(limit)) + 1e-4;
+    let bed = mesh.bounds().low.z + ON_BED;
+    let hangs = |&(t, places): &(usize, [V3; 3])| {
+        let rests = places.iter().all(|p| p.z <= bed);
+        !rests && -mesh.normals[t].z > least
+    };
+    Ok(mesh
+        .triangles()
+        .enumerate()
+        .filter(hangs)
+        .map(|(t, _)| t)
+        .collect())
+}
+
+/// Whether a place lies on a level triangle or on its edge
+fn lies_on(p: V3, [a, b, c]: [V3; 3]) -> bool {
+    let side = |a: V3, b: V3| (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+    let sides = [side(a, b), side(b, c), side(c, a)];
+    let is_inside = sides.iter().all(|&s| s >= -1e-9) || sides.iter().all(|&s| s <= 1e-9);
+    is_inside && (p.z - a.z).abs() <= ON_BED
 }

@@ -351,6 +351,7 @@ kinds! { $
         Seam Seams seam all_seam: copied bloodcad::Seam,
         Supports AllSupports supports all_supports: copied bloodcad::Supports,
         Brim Brims brim all_brim: copied bloodcad::Brim,
+        Relief Reliefs relief all_relief: copied bloodcad::Relief,
         Color Colors color all_color: copied crate::sdk::Color,
         Filament Filaments filament all_filament: shared bloodcad::Filament,
         Body Bodies body all_body: shared bloodcad::Body,

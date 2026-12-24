@@ -1,12 +1,15 @@
 # Proofs in Lean
 
-**No proof here runs on the Rust code itself.** Lean proves things about formulas that were written down from the code. Most of them use exact
+**No proof in Lean runs on the Rust code itself.** Lean proves things about formulas that were written down from the code. Most of them use exact
 numbers, and that says nothing about `f64` until something connects the two. Two things do so here:
 
 - For the signs that decide where solids cross, a **rounding model**: each step of the calculation is rounded as a processor does it, and the
   proof is about the rounded steps
 - For everything else, a **tie**: a test of the Rust code on examples that Lean worked out, and on random numbers. A tie is evidence that the
   formulas are those of the code. It is no proof
+
+Two small proofs run on the Rust code itself, with [Kani](https://github.com/model-checking/kani) 0.68.0. They say that every corner has the
+numbers that the rounding model starts from.
 
 All of this is optional. No build and no test of BloodCAD needs Lean. The ties are ordinary tests of the crates.
 
@@ -18,11 +21,15 @@ It needs [elan](https://github.com/leanprover/elan), which gets Lean 4.37.1. Mat
 cargo run -- lean           # checks all proofs, what they rest on, and the examples
 cargo run -- changed        # tells which functions are no longer those that were compared with their proofs
 cargo run -- ties           # runs the tests that compare the code with the proofs
-cargo run -- faults [WORD]  # puts mistakes into a copy, one after the other. A proof or a tie has to find each
+cargo run -- faults [WORD]  # puts mistakes into a copy, one after the other. A proof or a tie has to find each. Five need Kani
 ```
 
 `lean` takes a minute or two the first time, with two threads and less than 4 GB. `faults` builds a crate for each mistake in the code and takes
-much longer, so `WORD` picks those with it in their name or file.
+much longer, so `WORD` picks those with it in their name or file. The two proofs of Kani run with
+`cargo kani -p bloodcad-kernel -Z stubbing --harness exact::proofs::settled` in `rust/`, and with all others of [their tool](../code/README.md).
+
+There are 375 written theorems. Lean makes more of its own for each formula, such as one for every case of it. With those it counts 2,617.
+`lean` tells both numbers and looks at all of them.
 
 The proofs contain no `sorry` and no `native_decide`. They rest on `propext`, `Classical.choice` and `Quot.sound`, which belong to Lean, and
 `lean` fails when any theorem rests on something else.
@@ -45,21 +52,31 @@ NaN are not in it. It takes for granted that the compiler and the processor foll
 | --- | --- | --- |
 | The rounded sum and its rest are together just the sum | `two_sum` | Numbers up to 2¹⁰⁰⁰ |
 | The rounded product and its rest are together just the product | `two_product` | Numbers up to 2³⁰⁰ whose last bits do not multiply to less than 2⁻¹⁰⁷⁴ |
-| Sums, differences and products of `Expansion` lose nothing, and the last part has the sign of the whole | `Expansion` | Numbers and pushes that are zero or at least 2⁻³⁰⁵, and at most 2²⁰ |
-| A quick answer is never wrong. `9e-16` and `4e-16` are enough, and `8.9e-16` and `3.4e-16` would be | `side_of_plane`, `side_of_line`, `volume_near` | The same numbers. Far smaller ones, such as 10⁻¹⁶⁰, can give a wrong sign |
+| A corner is settled once, when it is made: what is below 2⁻³⁰⁵ turns into zero, and the rest stays as it is. To settle it again changes nothing | `Nudged::new`, `settled` | Every `f64` up to 2²⁰. `Nudged::new` lets no other in |
+| Sums, differences and products of `Expansion` lose nothing, and the last part has the sign of the whole | `Expansion` | Settled corners |
+| A quick answer is never wrong. `9e-16` and `4e-16` are enough, and `8.9e-16` and `3.4e-16` would be | `side_of_plane`, `side_of_line`, `volume_near` | Settled corners |
+| When `clear_side` names a side, the exact answer is the same side | `clear_side` | Settled corners |
+| Corners have one strict order along x. A corner of the solid that moves is never level with one of the other | `is_before` | Settled corners |
+| Two corners that settle onto each other, with the same push, are one corner in every answer. No answer tells them apart | All of the above | Settled corners |
 | `volume_term` has all terms of the volume of the moved corners, none is missing, and they come in the right order | `volume_term`, `exact_side_of_line`, `is_before` | Exact |
-| **All answers fit one and the same moved solid.** For any list of questions there are two steps, the second far tinier, so that every answer is the plain truth about the corners after them | All of the above | The same numbers: `Program.lean`, `all_answers_fit` and `Corner.within` |
+| **All answers fit one and the same moved solid.** For any list of questions there are two steps, the second far tinier, so that every answer is the plain truth about the settled corners after them | All of the above | Corners with any `f64` up to 2²⁰, however small: `Program.lean`, `all_answers_fit` |
 
 So ties cannot contradict each other. An answer of zero means that the corners lie in one plane after both steps too.
 
 What stands on what:
 
 - **Proven** over the rounding model: all lines of this table
-- **Tested**: 200 examples each of sums, products, sides and lines, where every rounded number and every term agrees **bit for bit** with Lean,
-  also near the smallest numbers. 60,000 random questions with many ties, against whole numbers. 40,000 at the lower limit, against the same
-  corners enlarged
-- **Assumed**: that `f64` rounds as the model says, that nothing fuses or reorders the steps, and that the corners are within the limits.
-  `REACH`, 1,000,000 mm, keeps coordinates well below the upper one, also after a Boolean has moved them by 4 hairs of 0.00002 mm. **Nothing in the code keeps the lower one yet**, see [below](#mistakes-in-the-code)
+- **Proven** on the real functions, by Kani for every `f64`: `settled` gives zero below 2⁻³⁰⁵, with the sign that the number had, and else the
+  number itself. `Nudged::moving` and `still` take every corner that a solid can have, and settle all of its numbers
+- **Tested**: at least 200 examples each of sums, products, sides and lines, where every rounded number and every term agrees **bit for bit** with Lean,
+  also with the least and the largest numbers that a corner can have, and with corners that settle onto each other. 60,000 random questions
+  with many ties, against whole numbers. 40,000 at 2⁻³⁰⁵, against the same corners enlarged. 200,000 with numbers of all sizes, where the quick and
+  the exact answers have to be for the same corners. 20,000 points a few roundings away from a line, where `clear_side` may name no other side than
+  the exact answer. 100 pairs of boxes with many corners that settle onto each other, where no two answers
+  contradict each other, and the results have the right volumes
+- **Assumed**: that `f64` rounds as the model says, that nothing fuses or reorders the steps, so that the program runs
+  the steps that are written down. No corner is above 2²⁰, as the program ends otherwise. `REACH`, 1,000,000 mm, keeps coordinates below that, also
+  after a Boolean has moved them by 4 hairs of 0.00002 mm
 
 This does not cover `meet_plane` and `rounded`, which make places and no signs.
 
@@ -99,6 +116,7 @@ five stops along each line in which two faces cross, and at seven spots below fa
 | Below a face that both parts have, one of the spots has room for 0.35 of the ball. So one of more than 0.0286 mm is found | `SPOTS` | All places of a grid on the face |
 | **No size of a ball is enough when a third face comes in.** One right beside the line hides every stop, however deep the parts are in each other | `corner_spots` | See [below](#mistakes-in-the-code) |
 | A search that puts planes of faces around the shared body may give up when no ball fits behind those | Not in the code yet | None |
+| Such a search always has a place to start. When two parts share a place well inside both, one lies in the other, or at some place that both have a face of one meets a face of the other that is not parallel to it (`Start.lean`) | Not in the code yet | None |
 
 ### The least distance
 
@@ -144,16 +162,19 @@ That a whole grid gives a closed surface follows from the last line, but Lean do
 
 ## Mistakes in the code
 
-All were found here and have a test that is ignored until they are repaired.
+These were found here. Each has a test that is ignored until it is repaired, the last one only in a debug build.
 
 - **Parts deep in each other can count as touching.** A gem with a sharp edge lies 2 mm deep in a plate, whose top is 0.0001 mm above that edge.
   `free` and `gap` then say that the two only touch. It happens when the top is up to about 0.005 mm above an edge, also for a finished ball that
   is half sunk in a block. Test: `a_gem_that_is_deep_in_a_plate_is_no_touch`
-- **Tiny coordinates.** `side_of_plane` can give the wrong side, and `Solid::hull_of_points` can fail, when a coordinate is not zero and below
-  about 10⁻¹⁰⁸ mm. Nobody writes such a number, but a calculation could leave one. Tests: `a_quick_side_is_right_for_the_smallest_coordinates` and
-  `a_hull_goes_around_points_with_tiny_coordinates`
 - **A look can miss a ball of 0.01 mm**, which `STRIDE` says it does not. The widest one that was missed had 0.0128 mm. So `free` can promise
   0.0234 mm at most and not 0.02 mm, even where no third face comes in. Test: `a_look_finds_every_ball_that_it_asks_for`
+- **A debug build can stop at a hull of very many points far out.** With 91,110 points, nearly all in one spot 1,000,000 mm from the origin and one
+  0.02 mm away, the middle of all points is off by its rounding. A push is then 1.00014 long, and `MOST_PUSH` allows 1.000000002. A release build
+  does not look at that, and its answers are proven for such a push too. Test: `a_hull_takes_many_points_at_the_end_of_the_reach`
+
+**Repaired**: `side_of_plane` could give the wrong side, and `Solid::hull_of_points` could fail, when a coordinate was not zero and below about
+10⁻¹⁰⁸ mm. Such numbers count as zero now. Test: `a_hull_goes_around_points_with_tiny_coordinates`
 
 ## What is not proven
 

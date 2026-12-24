@@ -19,6 +19,49 @@ struct Field {
     bottom: f64,
 }
 
+/// The names of marked places that a view has already, so that no other one covers them
+struct Names {
+    /// Left, right and upper border of each in pixels
+    taken: Vec<[f64; 3]>,
+    /// The highest and the lowest place for the top of a name
+    range: [f64; 2],
+    /// Pixels between the tops of two names above each other
+    line: f64,
+    /// Pixels between two names side by side, so that two numbers do not read as one
+    gap: f64,
+}
+
+/// Coordinates up to a kilometer have no exact numbers closer together than this, in mm
+const LEAST_STEP: f64 = 1e-9;
+
+/// So many lines may a name stand above or below its best place. Farther off it would seem to belong
+/// to another mark
+const MOST_LINES: u32 = 2;
+
+impl Names {
+    /// Finds the place of a name next to where it would be best: first above it, then below. With
+    /// no room near its mark it covers others
+    fn place(&mut self, left: f64, right: f64, best: f64) -> f64 {
+        let [highest, lowest] = self.range;
+        let step = |i: u32| f64::from(i) * self.line;
+        let above = (0..=MOST_LINES)
+            .map(|i| best - step(i))
+            .take_while(|&y| y >= highest);
+        let below = (1..=MOST_LINES)
+            .map(|i| best + step(i))
+            .take_while(|&y| y <= lowest);
+        let is_free = |top: f64| {
+            let beside = |&[from, to, at]: &[f64; 3]| {
+                right + self.gap <= from || left >= to + self.gap || (top - at).abs() >= self.line
+            };
+            self.taken.iter().all(beside)
+        };
+        let top = above.chain(below).find(|&y| is_free(y)).unwrap_or(best);
+        self.taken.push([left, right, top]);
+        top
+    }
+}
+
 /// A number on a ruler
 pub(crate) struct Mark {
     /// Where it is along the ruler, in pixels
@@ -75,6 +118,9 @@ impl Frame {
     /// The round numbers of a ruler from one pixel to another: where each shows, and its coordinate
     fn ticks(&self, ruler: Ruler, from: f64, to: f64) -> Vec<(f64, f64)> {
         let step = self.step(ruler);
+        if step < LEAST_STEP {
+            return Vec::new();
+        }
         let unit = ruler.axis.unit();
         // coordinate of the middle on this axis, and which way it grows on the picture
         let (right, up) = (self.camera.right, self.camera.up);
@@ -110,7 +156,7 @@ impl Frame {
             (end.0 - spot).abs() >= k * ruler.apart(text, &end.1)
         };
         // a part that is too thin for two numbers has only the round ones
-        let fits = is_apart(ends[0].0, &ends[0].1, &ends[1]);
+        let fits = ends[0].1 != ends[1].1 && is_apart(ends[0].0, &ends[0].1, &ends[1]);
         let mut list = Vec::new();
         let decimals = decimals_of(self.step(ruler));
         for (spot, at) in self.ticks(ruler, from, to) {
@@ -180,15 +226,18 @@ impl Frame {
             p.frame(0, 0, width, height, BORDER);
         }
 
-        let (name, mut from) = self.view.title();
-        if self.enlarged {
-            from.push_str(", larger scale");
-        }
+        let (name, _) = self.view.title();
         p.text(5 * k, 5 * k, size, INK, name);
         // a second print one pixel to the right makes the name bold
         p.text(5 * k + 1, 5 * k, size, INK, name);
         let after = 11 * k + text_width(name, size) as i64;
-        p.text(after, 5 * k, size, QUIET, &from);
+        p.text(
+            after,
+            5 * k,
+            size,
+            QUIET,
+            &self.caption(width - after - 2 * k),
+        );
 
         if let Some(numbers) = numbers {
             self.draw_rulers(p, numbers);
@@ -198,6 +247,14 @@ impl Frame {
         }
         self.draw_scale(p, width - 8 * k, height - 5 * k);
 
+        let f = self.field();
+        let line = 10.0 * size as f64;
+        let mut names = Names {
+            taken: Vec::new(),
+            range: [f.top, f.bottom - line],
+            line,
+            gap: 4.0 * size as f64,
+        };
         if self.view.cut().is_none() {
             for (i, o) in s.overlaps.iter().enumerate() {
                 // the ring goes around the place, so that it does not hide it
@@ -209,12 +266,34 @@ impl Frame {
                     radius,
                     &format!("collision {}", i + 1),
                     PROBLEM,
+                    &mut names,
                 );
             }
         }
         for spot in s.spots {
-            self.draw_spot(p, spot.at, &spot.name);
+            self.draw_spot(p, spot.at, &spot.name, &mut names);
         }
+    }
+
+    /// What stands beside the name of the view, or less of it where a narrow view has only so many
+    /// pixels. It is never cut off, as half a number would be a wrong one
+    fn caption(&self, room: i64) -> String {
+        let (_, from) = self.view.title();
+        let brief = if self.enlarged {
+            Some("larger scale")
+        } else if self.view.cut().is_some() {
+            from.split_once(" through ").map(|(slant, _)| slant)
+        } else {
+            from.split_once(", ").map(|(height, _)| height)
+        };
+        let brief = brief.unwrap_or_default().to_owned();
+        let whole = if self.enlarged {
+            format!("{from}, larger scale")
+        } else {
+            from
+        };
+        let fits = |text: &String| text_width(text, self.size) as i64 <= room;
+        [whole, brief].into_iter().find(fits).unwrap_or_default()
     }
 
     /// The marks of both rulers, for parts in this box
@@ -222,7 +301,7 @@ impl Frame {
         let [level, upright] = self.rulers()?;
         let (f, k) = (self.field(), self.size as f64);
         // the numbers of the upright ruler stay clear of the title and of the other ruler
-        let (top, bottom) = (f.top + 6.0 * k, f.bottom - 1.5 * k);
+        let (top, bottom) = (f.top + 3.0 * k, f.bottom - 1.5 * k);
         Some([
             self.numbers(b, level, f.left, f.right),
             self.numbers(b, upright, top, bottom),
@@ -268,12 +347,27 @@ impl Frame {
         p.text(left, top, self.size, color, text);
     }
 
+    /// Whether the view shows its parts at this pixel, and not a title, a ruler or the scale
+    fn is_in_field(&self, [x, y]: [f64; 2]) -> bool {
+        let f = self.field();
+        let left = if self.rulers().is_some() { f.left } else { 0.0 };
+        (left..self.width as f64).contains(&x) && (f.top..f.bottom).contains(&y)
+    }
+
     /// A ring around a place with its name, or nothing if the place is outside
-    fn call_out(&self, p: &mut Picture, place: V3, radius: f64, name: &str, color: Color) {
+    fn call_out(
+        &self,
+        p: &mut Picture,
+        place: V3,
+        radius: f64,
+        name: &str,
+        color: Color,
+        names: &mut Names,
+    ) {
         let [x, y] = self.inside(place);
         let k = self.size as f64;
-        let (right, bottom) = (self.width as f64, self.height as f64);
-        if !(0.0..right).contains(&x) || !(0.0..bottom).contains(&y) {
+        let right = self.width as f64;
+        if !self.is_in_field([x, y]) {
             return;
         }
         p.ring([x, y], radius, 2.5 * k, PAPER);
@@ -285,19 +379,23 @@ impl Frame {
         } else {
             (x - reach - wide).max(2.0 * k)
         };
-        let height = (y - 0.8 * radius - 7.0 * k).max(18.0 * k);
+        let best = (y - 0.8 * radius - 7.0 * k).max(18.0 * k);
+        let height = names.place(from, from + wide, best);
         self.clear_text(p, from as i64, height as i64, color, name);
     }
 
-    /// A ring with a cross at a place
-    fn draw_spot(&self, p: &mut Picture, place: V3, name: &str) {
+    /// A ring with a cross at a place, or nothing if the place is outside
+    fn draw_spot(&self, p: &mut Picture, place: V3, name: &str, names: &mut Names) {
         let [x, y] = self.inside(place);
+        if !self.is_in_field([x, y]) {
+            return;
+        }
         let k = self.size as f64;
         for (thick, color) in [(1.7 * k, PAPER), (0.7 * k, SPOT)] {
             p.line([x - 10.0 * k, y], [x + 10.0 * k, y], thick, color);
             p.line([x, y - 10.0 * k], [x, y + 10.0 * k], thick, color);
         }
-        self.call_out(p, place, 7.0 * k, name, SPOT);
+        self.call_out(p, place, 7.0 * k, name, SPOT, names);
     }
 
     /// The three axes as they point in this view, `long` dots each. One that points at the viewer
@@ -319,27 +417,104 @@ impl Frame {
         }
     }
 
-    fn draw_scale(&self, p: &mut Picture, right: i64, bottom: i64) {
-        let k = self.size as i64;
+    /// The width of the scale bar in pixels, and the length that it stands for
+    fn scale_bar(&self) -> (i64, String) {
         // at most a third of the view, with a round length
         let most = self.width as f64 / 3.0 / self.scale;
         let long = round_length(most / 2.5);
-        let wide = (long * self.scale).round() as i64;
-        let text = format!("{} mm", short(long));
+        let text = format!("{} mm", trimmed(long, decimals_of(long)));
+        ((long * self.scale).round() as i64, text)
+    }
+
+    fn draw_scale(&self, p: &mut Picture, right: i64, bottom: i64) {
+        let k = self.size as i64;
+        let (wide, text) = self.scale_bar();
         p.fill(right - wide, bottom - k, wide, k, INK);
         p.fill(right - wide, bottom - 4 * k, k, 4 * k, INK);
         p.fill(right - k, bottom - 4 * k, k, 4 * k, INK);
-        let left = right - wide / 2 - (text_width(&text, self.size) / 2) as i64;
-        p.text(left, bottom - 10 * k, self.size, INK, &text);
+        let long = text_width(&text, self.size) as i64;
+        let left = (right - wide / 2 - long / 2).min(self.width as i64 - long - 2 * k);
+        // a number wider than its bar stays above the ends of the bar
+        let is_inside = long <= wide - 4 * k;
+        let above = if is_inside { 10 } else { 12 };
+        p.text(left, bottom - above * k, self.size, INK, &text);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::View;
+    use crate::scene::Zoom;
     use crate::sheet::layout::Table;
     use crate::test_support::{at, block, is_near};
+    use crate::{Cut, View};
+
+    #[test]
+    fn a_caption_is_whole_or_shorter_but_never_cut_off() {
+        let parts = [block(at(0.0, 0.0, 0.0), at(20.0, 5.0, 10.0)).part("part")];
+        let scene = Scene::new(&parts, None, &[], None).unwrap();
+        let table = Table {
+            columns: 1,
+            gap: 0,
+            wide: 900,
+            high: 700,
+            size: 2,
+        };
+        let slant = Cut::plane(at(10.0, 2.0, 5.0), at(1.0, 1.0, 1.0)).unwrap();
+        let views = [View::Corner, View::Cut(Cut::y(2.5)), View::Cut(slant)];
+        let mut frames = table.lay_out(&views, &scene);
+        // a letter takes 12 pixels, and the last one 10
+        let captions = |f: &Frame| [900, 274, 273, 118, 117].map(|room| f.caption(room));
+        let (long, short) = ("from above, front right", "from above");
+        assert_eq!(captions(&frames[0]), [long, long, short, short, ""]);
+        assert_eq!(frames[2].caption(900), "at a slant through 10, 2, 5");
+        assert_eq!(frames[2].caption(200), "at a slant");
+        assert_eq!(frames[1].caption(118), "at y = 2.5");
+        assert_eq!(frames[1].caption(117), "");
+        frames[1].enlarged = true;
+        assert_eq!(frames[1].caption(286), "at y = 2.5, larger scale");
+        assert_eq!(frames[1].caption(285), "larger scale");
+    }
+
+    #[test]
+    fn the_scale_names_its_length_however_small_it_is() {
+        let parts = [block(at(0.0, 0.0, 0.0), at(0.05, 0.05, 0.05)).part("part")];
+        let place = at(0.025, 0.025, 0.025);
+        for (size, text) in [(0.04, "0.01 mm"), (0.00009, "0.00005 mm")] {
+            let scene = Scene::new(&parts, None, &[], Some(Zoom { place, size })).unwrap();
+            let table = Table {
+                columns: 1,
+                gap: 0,
+                wide: 286,
+                high: 400,
+                size: 2,
+            };
+            let frame = &table.lay_out(&[View::Front], &scene)[0];
+            let (wide, name) = frame.scale_bar();
+            assert_eq!(name, text);
+            let long: f64 = text.trim_end_matches(" mm").parse().unwrap();
+            assert!(is_near(wide as f64, long * frame.scale, 0.5));
+        }
+    }
+
+    #[test]
+    fn names_at_the_same_place_do_not_cover_each_other() {
+        let mut names = Names {
+            taken: Vec::new(),
+            range: [36.0, 200.0],
+            line: 20.0,
+            gap: 8.0,
+        };
+        // up while there is room, then two lines down, and else in the best place
+        let tops = [0; 5].map(|_| names.place(10.0, 40.0, 60.0));
+        assert_eq!(tops, [60.0, 40.0, 80.0, 100.0, 60.0]);
+        // two numbers side by side have a gap between them
+        assert_eq!(names.place(48.0, 70.0, 60.0), 60.0);
+        assert_eq!(names.place(77.0, 90.0, 60.0), 40.0);
+        // no more than two lines up
+        let tops = [0; 4].map(|_| names.place(210.0, 240.0, 190.0));
+        assert_eq!(tops, [190.0, 170.0, 150.0, 190.0]);
+    }
 
     #[test]
     fn rulers_name_the_ends_of_the_part() {
