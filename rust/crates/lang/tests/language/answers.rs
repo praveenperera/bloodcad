@@ -100,7 +100,7 @@ fn a_failure_that_no_line_answers_is_told_after_the_run() {
         ),
         (
             "",
-            "let r = bad()\ndbg(r)",
+            "let r = dbg(bad())\nif 1 > 2 { dbg(r?.volume()) }",
             "it was printed, but never answered",
         ),
     ] {

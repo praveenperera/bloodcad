@@ -884,8 +884,8 @@ fn a_failure_with_a_name_that_nothing_reads_is_refused() {
             format!(
                 "enum E {{ Plain, Held(made: Result<Solid>) }}\nlet e: E = .Held(made: {hollow})\nlet _w = match e {{ .Plain => 1, .Held => 2 }}"
             ),
-            "made",
-            "`_made`",
+            "Held",
+            "`.Held(_made)` says that a failure does not matter",
         ),
     ] {
         let found = told_by(&lines);
@@ -1226,4 +1226,68 @@ fn a_name_that_begins_with_a_line_may_be_read_or_not() {
             "match Some(5) { Some(_n) => _n, None => 0 } = 5",
         ]
     );
+}
+
+/// What an arm leaves out is no less gone than what it takes with `_`
+#[test]
+fn a_failure_that_an_arm_leaves_out_is_refused() {
+    const STEP: &str = "fn step(i: Int) -> Result<Int> { ensure(i > 0, \"no\")?\ni }\nenum One { A(v: Result<Int>), B }\nenum Two { A(n: Int, v: Result<Int>), B }\nenum Many { A(all: List<Result<Int>>), B }\nfn one(own: One) -> Result<Int> { match own { .A(v) => v?, .B => 0 } }\nfn two(own: Two) -> Result<Int> { match own { .A(n, v) => v? + n, .B => 0 } }\n";
+    for (lines, at, hint) in [
+        (
+            "let _a = match Some(step(0)) { Some => 2, None => 1 }",
+            "Some",
+            "name it before: `Some(Err(_)) => ..` says what to do then. `Some(_value)` says that a failure does not matter",
+        ),
+        (
+            "let _a = match Some(step(0)) { None | Some => 1 }",
+            "Some",
+            "`Some(Err(_)) => ..`",
+        ),
+        (
+            "fn w(own: One) -> Int { match own { .A => 1, .B => 2 } }",
+            "A",
+            "`.A(Err(_)) => ..` says what to do then. `.A(_v)`",
+        ),
+        (
+            "fn w(own: One) -> Int { match own { .A(..) => 1, .B => 2 } }",
+            "A",
+            "`.A(_v)`",
+        ),
+        (
+            "fn w(own: Two) -> Int { match own { .A(n, ..) => n, .B => 2 } }",
+            "A",
+            "`.A(v: Err(_), ..) => ..` says what to do then. `.A(v: _v, ..)`",
+        ),
+        (
+            "fn w(own: Option<One>) -> Int { match own { Some(.A) => 1, _other => 2 } }",
+            "A",
+            "`Some(.A(Err(_))) => ..`",
+        ),
+        (
+            "fn w(own: Many) -> Int { match own { .A => 1, .B => 2 } }",
+            "A",
+            "look at each step in it. `.A(_all)`",
+        ),
+    ] {
+        let found = told_by(&format!("{STEP}{lines}"));
+        assert_eq!(found.len(), 1, "{lines}: {found:?}");
+        let (code, place, help) = &found[0];
+        assert_eq!(
+            (code.as_str(), place.as_str()),
+            ("must_be_used", at),
+            "{lines}"
+        );
+        assert!(help.contains(hint), "{lines}: {help}");
+    }
+    for meant in [
+        "let _a = match Some(step(0)) { Some(Err(_)) => 0, Some => 2, None => 1 }",
+        "let _a = match Some(step(0)) { Some(_value) => 2, None => 1 }",
+        "let _a = match step(0) { Err(_) => 1, Ok => 2 }",
+        "let _a = match step(0) { Err => 1, Ok => 2 }",
+        "let _a = match Some(2) { Some => 1, None => 0 }",
+        "fn w(own: Two) -> Int { match own { .A(n, v: _v, ..) => n, .B => 2 } }",
+        "enum Meant { A(n: Int, _v: Result<Int>), B }\nfn w(own: Meant) -> Int { match own { .A(n, ..) => n, .B => 2 } }",
+    ] {
+        assert_eq!(told_by(&format!("{STEP}{meant}")), [], "{meant}");
+    }
 }
