@@ -7,8 +7,9 @@ use rayon::prelude::*;
 
 use super::*;
 use crate::overlap::{Owner, Solid};
+use crate::pocket::{Side, largest_ball};
 use crate::test_support::dents::{Deep, wrong};
-use crate::test_support::{Dice, mesh};
+use crate::test_support::{Dice, globe, mesh};
 
 type Face = [Point; 3];
 
@@ -55,35 +56,6 @@ fn drum(
 
 fn tetrahedron([a, b, c, d]: [Point; 4]) -> Vec<Face> {
     vec![[a, c, b], [a, b, d], [b, c, d], [c, a, d]]
-}
-
-/// A body of rings of flat faces, as a finished ball is
-fn globe(rings: usize, around: usize, size: Point) -> Vec<Face> {
-    let at = |i: usize, k: usize| {
-        let (up, turn) = (
-            PI * i as f64 / rings as f64,
-            2.0 * PI * (k % around) as f64 / around as f64,
-        );
-        let wide = if i == 0 || i == rings { 0.0 } else { up.sin() };
-        Point::new(
-            size.x * wide * turn.cos(),
-            size.y * wide * turn.sin(),
-            -size.z * up.cos(),
-        )
-    };
-    let mut out = Vec::new();
-    for i in 0..rings {
-        for k in 0..around {
-            let [a, b, c, d] = [at(i, k), at(i, k + 1), at(i + 1, k + 1), at(i + 1, k)];
-            if i > 0 {
-                out.push([a, b, c]);
-            }
-            if i + 1 < rings {
-                out.push([a, c, d]);
-            }
-        }
-    }
-    out
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -279,7 +251,8 @@ fn a_look_sees_every_ball_that_a_movement_takes_as_seen() {
         |name, usual| std::env::var(name).map_or(usual, |x| x.parse().expect("this is a number"));
     let (pairs, seed): (u64, u64) = (asked("PAIRS", 250), asked("SEED", 0));
     for kind in [Kind::Wedges, Kind::Drums, Kind::Globes, Kind::Flush] {
-        for wide in [UNSEEN + 1e-6, 0.0115, 0.02, 0.05] {
+        // without dents nothing is missed, down to the smallest ball that counts
+        for wide in [BITE + 1e-6, 0.0115, 0.02, 0.05] {
             let first = seed * 1_000_000;
             let (missed, count) = unseen(kind, wide, first..first + pairs);
             assert!(count as u64 > pairs / 3, "{kind:?}: {count}");
@@ -328,12 +301,16 @@ fn a_look_sees_balls_beside_dents_too() {
         Deep::Ball(0.02),
         Deep::Ball(0.05),
         Deep::Far,
+        Deep::Nearly(UNSEEN + 1e-6),
+        Deep::Beside(UNSEEN + 1e-6),
     ];
-    let wrong = wrong(&asked, |pair, far| {
-        let [a, b] = pair.faces(0.0).map(|f| Solid::new(mesh(&f), Owner::Nobody));
+    let wrong = wrong(&asked, |pair, by| {
+        let [a, b] = pair
+            .faces(Point::ORIGIN)
+            .map(|f| Solid::new(mesh(&f), Owner::Nobody));
         let mut moved = Moved::new(&b.tree);
         moved.move_to(Place {
-            at: pair.step(far),
+            at: by,
             ..Place::AS_IT_IS
         });
         let (ours, theirs) = (&b.mesh.triangles()[..1], &a.mesh.triangles()[..1]);

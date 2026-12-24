@@ -7,7 +7,7 @@ use std::f64::consts::PI;
 
 use rayon::prelude::*;
 
-use super::Dice;
+use super::{Dice, globe};
 use crate::place::Place;
 use crate::pocket::{Side, largest_ball};
 use crate::point::{Bounds, Point};
@@ -29,10 +29,12 @@ pub(crate) enum Shape {
     Random,
     /// A ring with flat sides
     Ring,
+    /// A gem or a finished ball in a block
+    Sunk,
 }
 
 impl Shape {
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 10] = [
         Self::Bar,
         Self::Ell,
         Self::You,
@@ -42,6 +44,7 @@ impl Shape {
         Self::Posts,
         Self::Random,
         Self::Ring,
+        Self::Sunk,
     ];
 }
 
@@ -266,7 +269,7 @@ fn lines(r: &mut Dice, n: usize, size: f64) -> Vec<f64> {
 /// Which cells the lower body has. The upper one has the same, upside down
 fn cells(r: &mut Dice, shape: Shape) -> Cells {
     match shape {
-        Shape::Bar => Cells::of([1, 1, 1], |_| true),
+        Shape::Bar | Shape::Sunk => Cells::of([1, 1, 1], |_| true),
         Shape::Ell => Cells::of([2, 2, 1], |[i, j, _]| i == 0 || j == 0),
         Shape::You => Cells::of([3, 2, 1], |[i, j, _]| i != 1 || j == 0),
         Shape::Comb => Cells::of([2 * roll(r, 2, 4) + 1, 2, 1], |[i, j, _]| {
@@ -334,7 +337,9 @@ impl Pair {
                 (xs[i], ys[j])
             }
         };
+        let is_flat = shape == Shape::Sunk && r.between(0.0, 1.0) < 0.6;
         let (mine, yours) = (level(r, 0.0, wide), level(r, -2.0, wide));
+        let mine = |x, y| if is_flat { 0.0 } else { mine(x, y) };
         let deep = r.between(3.0, 8.0);
         let lower = Block::new(cells.clone(), is_round, |[i, j, k]| {
             let (x, y) = on(i, j);
@@ -358,7 +363,29 @@ impl Pair {
         let is_mixed = r.between(0.0, 1.0) < 0.5;
         let mut other = Dice(r.between(0.0, 1e15) as u64);
         let first = lower.faces(|| is_mixed && other.between(0.0, 1.0) < 0.5);
-        let (mut second, mut rooms) = if lie == Lie::Twins {
+        let (mut second, mut rooms) = if shape == Shape::Sunk {
+            let mut size = || wide * r.between(0.05, 0.3);
+            let size = Point::new(size(), size(), size());
+            // some are as flat as a knife
+            let flat = 10.0_f64.powf(r.between(-1.5, 0.5).min(0.0));
+            let size = Point::new(size.x, size.y, size.z * flat);
+            // a gem of two pyramids has no face near its sharp edge that could be found instead
+            let rings = if r.between(0.0, 1.0) < 0.5 {
+                2
+            } else {
+                roll(r, 3, 8)
+            };
+            // and beside the middle of the block, where the judge looks anyway
+            let to = Point::new(
+                xs[0] * r.between(-0.7, 0.7),
+                ys[0] * r.between(-0.7, 0.7),
+                0.0,
+            );
+            let faces = globe(rings, roll(r, 3, 16), size);
+            let faces: Vec<Face> = faces.iter().map(|f| f.map(|p| p + to)).collect();
+            let room = faces.iter().map(|&[a, b, c]| [a, b, c, c]).collect();
+            (faces, vec![room])
+        } else if lie == Lie::Twins {
             (lower.faces(|| false), lower.rooms())
         } else {
             let faces = upper.faces(|| is_mixed && other.between(0.0, 1.0) < 0.5);
@@ -401,6 +428,11 @@ impl Pair {
                 .map(|s| s.iter().map(|f| turned(f, around, degrees)).collect());
             way = Place::turn(Point::ORIGIN, around, degrees, Point::ORIGIN).point(way);
         }
+        // the judge may look at the first face of a body, which can be any in a file
+        for faces in &mut both.0 {
+            let first = roll(r, 0, faces.len()) % faces.len();
+            faces.rotate_left(first);
+        }
         Self {
             faces: both.0,
             rooms: both.1.map(|all| all.iter().map(|f| Room::new(f)).collect()),
@@ -408,9 +440,8 @@ impl Pair {
         }
     }
 
-    /// The radius of a ball that is in both when the second one has moved so far. A larger one may fit beside a dent
-    pub(crate) fn ball(&self, far: f64) -> f64 {
-        let by = self.way * far;
+    /// The radius of a ball that is in both when the second one has moved so. A larger one may fit beside a dent
+    pub(crate) fn ball(&self, by: Point) -> f64 {
         let [a, b] = &self.rooms;
         let balls = a.iter().flat_map(|p| {
             let near = b.iter().filter(move |q| {
@@ -420,39 +451,93 @@ impl Pair {
             near.map(move |q| {
                 let moved = q.sides.iter().map(|&(n, level)| (n, level + n.dot(by)));
                 let sides: Vec<Side> = p.sides.iter().copied().chain(moved).collect();
-                largest_ball(&sides, 1e3)
-                    .expect("closed rooms have a ball")
+                let ball = largest_ball(&sides, 1e3);
+                ball.unwrap_or_else(|| panic!("closed rooms have a ball: {sides:?}"))
                     .1
             })
         });
         balls.fold(f64::NEG_INFINITY, f64::max)
     }
 
-    /// How far the second one has to move until just a ball of this radius fits
-    pub(crate) fn far_for(&self, radius: f64) -> Option<f64> {
+    /// The second one's way to where just a ball of this radius fits, and a little further
+    fn step_for(&self, radius: f64, more: f64) -> Option<Point> {
         let (mut low, mut high) = (0.0, 400.0);
-        if self.ball(low) < radius {
+        if self.ball(self.way * low) < radius {
             return None;
         }
         for _ in 0..45 {
             let middle = (low + high) / 2.0;
-            if self.ball(middle) >= radius {
+            if self.ball(self.way * middle) >= radius {
                 low = middle;
             } else {
                 high = middle;
             }
         }
-        Some(low)
+        Some(self.way * (low + more))
     }
 
-    /// The second one's way to there
-    pub(crate) fn step(&self, far: f64) -> Point {
-        self.way * far
+    /// The second one's way to where a corner of one body lies in the plane of a face of the other one, but for up to 0.01 mm
+    /// and most often much less, while a ball of this radius still fits
+    fn nearly(&self, r: &mut Dice, radius: f64) -> Option<Point> {
+        (0..12).find_map(|_| {
+            let [a, b] = self.some_faces(r);
+            let off = 10.0_f64.powf(r.between(-7.0, -2.0)) * r.between(-1.0, 1.0).signum();
+            let is_first = r.between(0.0, 1.0) < 0.5;
+            let ([p, q, s], corner, side) = if is_first {
+                (a, b[0], 1.0)
+            } else {
+                (b, a[0], -1.0)
+            };
+            let n = (q - p).cross(s - p).unit();
+            let far = side * (n.dot(p - corner) + off) / n.dot(self.way);
+            let by = self.way * far;
+            (far.abs() < 100.0 && self.ball(by) >= radius).then_some(by)
+        })
+    }
+
+    /// The second one's way to where a corner of one body is 0.000001 to 0.02 mm beside a corner, an edge or a face of the
+    /// other one, and whether a ball of this radius fits then. If not, they share nothing
+    fn beside(&self, r: &mut Dice, radius: f64) -> Option<(Point, bool)> {
+        (0..12).find_map(|_| {
+            let [a, b] = self.some_faces(r);
+            let is_first = r.between(0.0, 1.0) < 0.5;
+            let (face, corner, side) = if is_first {
+                (a, b[0], 1.0)
+            } else {
+                (b, a[0], -1.0)
+            };
+            // on its corner, on an edge or anywhere on it
+            let mut part = |is_asked: bool| if is_asked { r.between(0.0, 1.0) } else { 0.0 };
+            let kind = part(true);
+            let along = part(kind > 0.3);
+            let across = part(kind > 0.6) * (1.0 - along);
+            let on = face[0] + (face[1] - face[0]) * along + (face[2] - face[0]) * across;
+            let n = (face[1] - face[0]).cross(face[2] - face[0]).unit();
+            let off = 10.0_f64.powf(r.between(-6.0, 0.02_f64.log10()));
+            let off = match roll(r, 0, 3) {
+                0 => n * off,
+                1 => n * -off,
+                2 => (face[1] - face[0]).unit() * off,
+                _ => any_way(r) * off,
+            };
+            let by = (on + off - corner) * side;
+            let ball = self.ball(by);
+            let is_told = ball >= radius || ball <= 0.0;
+            is_told.then_some((by, ball > 0.0))
+        })
+    }
+
+    /// Any face of each body, which begins with any of its corners
+    fn some_faces(&self, r: &mut Dice) -> [Face; 2] {
+        self.faces.each_ref().map(|f| {
+            let mut face = f[roll(r, 0, f.len() - 1)];
+            face.rotate_left(roll(r, 0, 2));
+            face
+        })
     }
 
     /// The faces of both after a move
-    pub(crate) fn faces(&self, far: f64) -> [Vec<Face>; 2] {
-        let by = self.step(far);
+    pub(crate) fn faces(&self, by: Point) -> [Vec<Face>; 2] {
         let [a, b] = &self.faces;
         let moved = b.iter().map(|f| f.map(|p| p + by)).collect();
         [a.clone(), moved]
@@ -468,6 +553,30 @@ pub(crate) enum Deep {
     Ball(f64),
     /// By several mm, or all the way
     Far,
+    /// With a corner of one body right beside a face of the other one, and a ball so many mm wide or a larger one in both
+    Nearly(f64),
+    /// With a corner of one body right beside a corner, an edge or a face of the other one, either with a ball so many mm wide
+    /// or a larger one in both, or with nothing in both
+    Beside(f64),
+}
+
+impl Deep {
+    /// The second one's way to such places, and whether both share something there
+    pub(crate) fn places(self, pair: &Pair, r: &mut Dice) -> Vec<(Point, bool)> {
+        let shared = |by: Point| (by, true);
+        match self {
+            Self::Touch => Vec::from_iter(pair.step_for(0.0, 1e-9).map(|by| (by, false))),
+            Self::Ball(wide) => Vec::from_iter(pair.step_for(wide / 2.0, 0.0).map(shared)),
+            Self::Far => {
+                Vec::from_iter((pair.ball(Point::ORIGIN) > 0.05).then_some((Point::ORIGIN, true)))
+            }
+            // few corners lie so that no other face near them helps
+            Self::Nearly(wide) => (0..10)
+                .filter_map(|_| pair.nearly(r, wide / 2.0).map(shared))
+                .collect(),
+            Self::Beside(wide) => (0..10).filter_map(|_| pair.beside(r, wide / 2.0)).collect(),
+        }
+    }
 }
 
 /// The kinds of pairs and their numbers for which something shared is found where nothing is, or not found where it is
@@ -475,7 +584,7 @@ pub(crate) enum Deep {
 /// `PAIRS` and `SEED` ask for more pairs of each kind or other ones
 pub(crate) fn wrong(
     asked: &[Deep],
-    is_seen: impl Fn(&Pair, f64) -> bool + Sync,
+    is_seen: impl Fn(&Pair, Point) -> bool + Sync,
 ) -> Vec<(Shape, Lie, Deep, u64)> {
     let number =
         |name, usual| std::env::var(name).map_or(usual, |x| x.parse().expect("this is a number"));
@@ -484,32 +593,35 @@ pub(crate) fn wrong(
     let mut all = Vec::new();
     for shape in Shape::ALL {
         for lie in Lie::ALL {
-            all.extend((first..first + pairs).map(|n| (shape, lie, n)));
+            // these take little time, and few of them have an edge in the plane of a face
+            let count = if shape == Shape::Sunk {
+                10 * pairs
+            } else {
+                pairs
+            };
+            all.extend((first..first + count).map(|n| (shape, lie, n)));
         }
     }
+    let count = all.len();
     let looks: Vec<_> = all
         .into_par_iter()
         .flat_map_iter(|(shape, lie, n)| {
             let mut r = Dice(n.wrapping_mul(0x9e37_79b9_1234_5677));
             let pair = Pair::new(&mut r, shape, lie);
-            let look = |&deep: &Deep| {
-                let far = match deep {
-                    Deep::Touch => pair.far_for(0.0).map(|far| far + 1e-9),
-                    Deep::Ball(wide) => pair.far_for(wide / 2.0),
-                    Deep::Far => (pair.ball(0.0) > 0.05).then_some(0.0),
-                }?;
-                let is_right = is_seen(&pair, far) == (deep != Deep::Touch);
-                Some(((shape, lie, deep, n), is_right))
-            };
-            asked.iter().filter_map(look).collect::<Vec<_>>()
+            let mut looks = Vec::new();
+            for &deep in asked {
+                let places = deep.places(&pair, &mut r);
+                if !places.is_empty() {
+                    let is_right =
+                        |&(by, is_shared): &(Point, bool)| is_seen(&pair, by) == is_shared;
+                    looks.push(((shape, lie, deep, n), places.iter().all(is_right)));
+                }
+            }
+            looks
         })
         .collect();
-    // a few posts that are turned meet nothing
-    let most = asked.len() as u64 * pairs * (Shape::ALL.len() * Lie::ALL.len()) as u64;
-    assert!(
-        looks.len() as u64 * 10 > most * 9,
-        "{} of {most}",
-        looks.len()
-    );
+    // some bodies that are turned meet nothing
+    let most = asked.len() * count;
+    assert!(looks.len() * 10 > most * 8, "{} of {most}", looks.len());
     looks.into_iter().filter(|x| !x.1).map(|x| x.0).collect()
 }

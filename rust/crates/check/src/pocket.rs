@@ -1,81 +1,197 @@
 //! The largest ball behind a few planes
 
+use crate::double::{Double, Number};
 use crate::point::Point;
 
 /// A plane: its normal, which points away from the material, and how far along that it lies
 pub(crate) type Side = (Point, f64);
 
+/// How far a ball may reach beyond a plane by rounding, in mm
+const BEYOND: f64 = 1e-9;
+
+/// How much larger another ball may be, as far as the planes tell, in mm. Nobody asks for one so closely: the smallest balls
+/// that are looked for may be 0.000002 mm smaller
+const LARGER: f64 = 1e-7;
+
 /// The middle and the radius of the largest ball behind all planes around the origin, or nothing when that cannot be told
 ///
 /// A radius below zero says that no place is behind all of them. A ball that has room for more than `far` is cut there, so
-/// it always has an end. It begins with four planes at `far`. Then the plane that the ball is most beyond takes the place
-/// of one of the four that hold it, and the ball gets smaller, until it is behind all of them
+/// it always has an end
+///
+/// Where planes hardly differ, the place at which they hold the ball is lost in rounding. So an answer counts only when it
+/// is behind all planes and its four show that no other ball is larger, and otherwise the same is done with twice the digits
 pub(crate) fn largest_ball(sides: &[Side], far: f64) -> Option<(Point, f64)> {
     let all: Vec<Side> = sides.iter().copied().chain(ends(far)).collect();
-    let beyond = |(p, radius): (Point, f64), k: usize| {
-        let (n, level) = all[k];
-        n.dot(p) + radius - level
-    };
-    let mut held = [0, 1, 2, 3].map(|k| sides.len() + k);
-    let mut ball = touching(held.map(|k| all[k]))?;
-    let mut rounds_alike = 0;
+    let sure = |ball: &Ball| ball.is_sure(&all);
+    held::<f64>(&all, far)
+        .filter(sure)
+        .or_else(|| held::<Double>(&all, far).filter(sure))
+        .map(|ball| (ball.middle, ball.radius))
+}
+
+/// A ball that four planes hold
+struct Ball {
+    middle: Point,
+    radius: f64,
+    /// No ball behind the four has a larger radius
+    most: f64,
+}
+
+impl Ball {
+    fn is_sure(&self, all: &[Side]) -> bool {
+        self.most - self.radius <= LARGER
+            && all
+                .iter()
+                .all(|(n, level)| n.dot(self.middle) + self.radius <= level + BEYOND)
+    }
+}
+
+/// The same with numbers of one kind. The last four planes close around the origin
+///
+/// It begins with these. Then the plane that the ball is most beyond takes the place of one of the four that hold it, and the
+/// ball gets smaller, until it is behind all of them
+fn held<N: Number>(all: &[Side], far: f64) -> Option<Ball> {
+    let planes: Vec<Plane<N>> = all.iter().map(|&side| Plane::of(side)).collect();
+    // more digits help the place and not this, or planes that hardly differ would take turns over what rounding leaves
+    let little = N::from(BEYOND / 10.0);
+    let mut held = [4, 3, 2, 1].map(|k| all.len() - k);
+    let mut ball = touching(held.map(|k| planes[k]))?;
+    // between two planes that face each other the ball can lie in many places and gets no smaller for a while. Should the
+    // same planes ever take turns, nobody can tell
     for _ in 0..200 + 10 * all.len() {
-        let cut = |&k: &usize| beyond(ball, k) > 1e-13 * far;
-        // between two planes that face each other the ball can lie in many places, and the same planes could take turns for
-        // ever while it gets no smaller. That cannot happen when the first ones go first
-        let is_stuck = rounds_alike > 5;
-        let next = if is_stuck {
-            (0..all.len()).find(cut)
-        } else {
-            (0..all.len())
-                .max_by(|&i, &j| beyond(ball, i).total_cmp(&beyond(ball, j)))
-                .filter(cut)
-        };
+        let mut next = None;
+        let mut most = little;
+        for (k, plane) in planes.iter().enumerate() {
+            let by = dot(plane.way, ball.0) + ball.1 - plane.level;
+            if by > most {
+                next = Some(k);
+                most = by;
+            }
+        }
         // the ball is only as exact as four planes that hardly differ let it be, and then one of them is the worst
         let Some(next) = next.filter(|k| !held.contains(k)) else {
-            return Some(ball);
+            let [x, y, z] = ball.0.map(N::near);
+            return Some(Ball {
+                middle: Point::new(x, y, z),
+                radius: ball.1.near(),
+                most: most_behind(held.map(|k| planes[k]), far),
+            });
         };
-        let ties = leaving(held.map(|k| all[k]), all[next].0);
-        let goes = if is_stuck {
-            ties.min_by_key(|x| held[x.0])
-        } else {
-            // the one that is replaced the most leaves the others farthest from lying in each other
-            ties.max_by(|a, b| a.1.total_cmp(&b.1))
-        };
-        held[goes?.0] = next;
-        let smaller = touching(held.map(|k| all[k]))?;
-        rounds_alike = if ball.1 - smaller.1 > 1e-12 * far {
-            0
-        } else {
-            rounds_alike + 1
-        };
-        ball = smaller;
+        let goes = leaving(held.map(|k| planes[k].way), planes[next].way)?;
+        held[goes] = next;
+        ball = touching(held.map(|k| planes[k]))?;
     }
     None
 }
 
-/// Which of four planes that hold a ball can make way for one that cuts it, so that the others hold it with the new one, and
-/// how much of each is replaced
+/// The radius that no ball behind four planes exceeds which has its middle no further out than the ends
+///
+/// Each plane says that the way of the middle along its normal and the radius together are at most its level. With weights
+/// that are not below zero and make one together, the sum says the same of the radius alone, but for what the weighted
+/// normals do not cancel
+fn most_behind<N: Number>(sides: [Plane<N>; 4], far: f64) -> f64 {
+    let zero = N::from(0.0);
+    let ways = sides.map(|side| side.way);
+    let weights = Shares::of(ways)
+        .taken([zero; 3])
+        .map(|w| if w > zero { w } else { zero });
+    let all = weights.into_iter().fold(zero, |a, b| a + b);
+    let mut level = zero;
+    let mut rest = [zero; 3];
+    for (side, w) in sides.iter().zip(weights) {
+        level = level + w * side.level;
+        rest = [0, 1, 2].map(|x| rest[x] + w * side.way[x]);
+    }
+    // the corners between the ends lie three times as far out as the ends do
+    let rest = (dot(rest, rest).near().sqrt() / all.near()) * 3.0 * far;
+    (level / all).near() + rest
+}
+
+/// A way in space
+type Way<N> = [N; 3];
+
+#[derive(Clone, Copy)]
+struct Plane<N> {
+    way: Way<N>,
+    level: N,
+}
+
+impl<N: Number> Plane<N> {
+    fn of((n, level): Side) -> Self {
+        Self {
+            way: [n.x, n.y, n.z].map(N::from),
+            level: level.into(),
+        }
+    }
+}
+
+fn dot<N: Number>(a: Way<N>, b: Way<N>) -> N {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross<N: Number>(a: Way<N>, b: Way<N>) -> Way<N> {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn less<N: Number>(a: Way<N>, b: Way<N>) -> Way<N> {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+/// Tells how four normals share in a sum of all
+struct Shares<N> {
+    last: Way<N>,
+    turns: [Way<N>; 3],
+    /// How far the four are from lying in one plane, as six times the volume between their ends
+    size: N,
+}
+
+impl<N: Number> Shares<N> {
+    fn of([a, b, c, last]: [Way<N>; 4]) -> Self {
+        let (u, v, w) = (less(a, last), less(b, last), less(c, last));
+        let turns = [cross(v, w), cross(w, u), cross(u, v)];
+        Self {
+            last,
+            turns,
+            size: dot(u, turns[0]),
+        }
+    }
+
+    /// The parts of the four, one in all, that make a way together
+    fn taken(&self, way: Way<N>) -> [N; 4] {
+        let way = less(way, self.last);
+        let [i, j, k] = self.turns.map(|x| dot(way, x) / self.size);
+        [i, j, k, N::from(1.0) - i - j - k]
+    }
+
+    /// What rounding can do to a part
+    fn little(&self) -> N {
+        N::from(1e2 * N::ROUNDING / self.size.near().abs())
+    }
+}
+
+/// Which of four planes that hold a ball makes way for one that cuts it, so that the others hold it with the new one
 ///
 /// The pushes of the four on the ball add up to nothing. The new plane takes over a part of each, and one whose push is used
 /// up first goes
-fn leaving(held: [Side; 4], next: Point) -> impl Iterator<Item = (usize, f64)> {
-    let [(a, _), (b, _), (c, _), (last, _)] = held;
-    let (u, v, w) = (a - last, b - last, c - last);
-    let (vw, wu, uv) = (v.cross(w), w.cross(u), u.cross(v));
-    let size = u.dot(vw);
-    let shares = |sum: Point| {
-        let sum = sum - last;
-        let [i, j, k] = [vw, wu, uv].map(|x| sum.dot(x) / size);
-        [i, j, k, 1.0 - i - j - k]
-    };
-    let (push, taken) = (shares(Point::ORIGIN), shares(next));
-    let used = move |k: usize| push[k].max(0.0) / taken[k];
-    let can_go = move || (0..4).filter(move |&k| taken[k] > 1e-9);
-    let first = can_go().map(used).fold(f64::INFINITY, f64::min);
-    can_go()
-        .filter(move |&k| used(k) <= first + 1e-9)
-        .map(move |k| (k, taken[k]))
+fn leaving<N: Number>(ways: [Way<N>; 4], next: Way<N>) -> Option<usize> {
+    let zero = N::from(0.0);
+    let shares = Shares::of(ways);
+    let (push, taken) = (shares.taken([zero; 3]), shares.taken(next));
+    let little = shares.little();
+    let push = push.map(|p| if p > zero { p } else { zero });
+    let can_go = || (0..4).filter(|&k| taken[k] > little);
+    let first = can_go()
+        .map(|k| push[k] / taken[k])
+        .reduce(|a, b| if b < a { b } else { a })?;
+    // told by what is left of a push. Between normals that nearly lie in one plane all parts get so large that the ratios of
+    // different pushes hardly differ
+    let ties = can_go().filter(|&k| push[k] - first * taken[k] <= little);
+    // the one that is replaced the most leaves the others farthest from lying in each other
+    ties.max_by(|&i, &j| taken[i].near().total_cmp(&taken[j].near()))
 }
 
 /// Four planes that close around the origin at a distance
@@ -91,21 +207,22 @@ fn ends(far: f64) -> [Side; 4] {
 }
 
 /// The middle and the radius of the ball that touches four planes
-fn touching(sides: [Side; 4]) -> Option<(Point, f64)> {
+fn touching<N: Number>(sides: [Plane<N>; 4]) -> Option<(Way<N>, N)> {
     // without the radius, by taking the last plane from the others
-    let [rest @ .., (last, base)] = sides;
-    let [(a, i), (b, j), (c, k)] = rest.map(|(n, level)| (n - last, level - base));
-    let (bc, ca, ab) = (b.cross(c), c.cross(a), a.cross(b));
-    let size = a.dot(bc);
+    let [rest @ .., last] = sides;
+    let [(a, i), (b, j), (c, k)] = rest.map(|s| (less(s.way, last.way), s.level - last.level));
+    let (bc, ca, ab) = (cross(b, c), cross(c, a), cross(a, b));
+    let size = dot(a, bc);
     // planes that hardly differ hold no ball in a place that numbers can tell
-    if size.abs() < 1e-14 {
+    if size.near().abs() < 1e2 * N::ROUNDING {
         return None;
     }
-    let p = (bc * i + ca * j + ab * k) * (1.0 / size);
-    Some((p, base - last.dot(p)))
+    let p = [0, 1, 2].map(|x| (bc[x] * i + ca[x] * j + ab[x] * k) / size);
+    Some((p, last.level - dot(last.way, p)))
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "a test needs no last bit")]
 mod tests {
     use super::*;
     use crate::test_support::Dice;
@@ -119,11 +236,11 @@ mod tests {
             if !four.is_sorted_by(|a, b| a < b) {
                 continue;
             }
-            if let Some((p, radius)) = touching(four.map(|k| sides[k]))
+            if let Some(([x, y, z], radius)) = touching(four.map(|k| Plane::<f64>::of(sides[k])))
                 && radius > best
                 && sides
                     .iter()
-                    .all(|(n, level)| n.dot(p) + radius <= level + 1e-9)
+                    .all(|(n, level)| n.dot(Point::new(x, y, z)) + radius <= level + 1e-9)
             {
                 best = radius;
             }
@@ -174,5 +291,88 @@ mod tests {
                     .all(|(n, level)| n.dot(p) + radius <= level + 1e-8)
             );
         }
+    }
+
+    /// Two boxes that hardly differ, so that each plane lies nearly in another one, and faces another one
+    fn hardly_two(r: &mut Dice) -> Vec<Side> {
+        let mut way = |size: f64| {
+            let mut part = || size * r.between(-1.0, 1.0);
+            Point::new(part(), part(), part())
+        };
+        let (x, y) = (way(1.0).unit(), way(1.0));
+        let y = x.cross(y).unit();
+        let axes = [x, y, x.cross(y)];
+        let size = 10.0_f64.powf(r.between(-0.5, 1.5));
+        let at = r.between(-1.0, 1.0) * 30.0;
+        let half: Vec<f64> = (0..3).map(|_| size * r.between(0.2, 2.0)).collect();
+        let little = 10.0_f64.powf(r.between(-9.0, -1.0));
+        let around = Point::new(
+            r.between(-1.0, 1.0),
+            r.between(-1.0, 1.0),
+            r.between(-1.0, 1.0),
+        );
+        let up = [0.0, 1e-7, 1e-3, half[2]][r.between(0.0, 4.0) as usize % 4];
+        let box_of = |turn: f64, up: f64| {
+            let axes = axes.map(|n| (n + around.cross(n) * turn).unit());
+            let half = &half;
+            (0..3)
+                .flat_map(move |k| {
+                    let to = at + if k == 2 { up } else { 0.0 };
+                    [(axes[k], to + half[k]), (axes[k] * -1.0, half[k] - to)]
+                })
+                .collect::<Vec<_>>()
+        };
+        [box_of(0.0, 0.0), box_of(little, up)].concat()
+    }
+
+    /// The sides of two drums on one axis, each as its triangles have it, so that most come a few times and differ by rounding
+    /// only. All around the drums lie in one plane but for that
+    fn drums(r: &mut Dice) -> Vec<Side> {
+        let mut way = |size: f64| {
+            let mut part = || size * r.between(-1.0, 1.0);
+            Point::new(part(), part(), part())
+        };
+        let up = way(1.0).unit();
+        let x = up.cross(way(1.0)).unit();
+        let y = up.cross(x);
+        let around = r.between(3.0, 50.0) as usize;
+        let wide = r.between(0.3, 10.0);
+        let round = (0..around).map(|k| {
+            let (sin, cos) = (k as f64 / around as f64 * std::f64::consts::TAU).sin_cos();
+            ((x * cos + y * sin).unit(), wide * (1.0 + 0.3 * sin))
+        });
+        let ends = [(up, r.between(0.1, 9.0)), (up * -1.0, r.between(0.1, 9.0))];
+        let all: Vec<Side> = round.chain(ends).collect();
+        let noise = 10.0_f64.powf(r.between(-16.0, -13.0));
+        let mut out = Vec::new();
+        for _ in 0..r.between(2.0, 5.0) as usize {
+            for &(n, level) in &all {
+                let mut part = || noise * r.between(-1.0, 1.0);
+                let off = Point::new(part(), part(), part());
+                out.push(((n + off).unit(), level * (1.0 + part())));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn planes_that_hardly_differ_hold_a_ball_too() {
+        let mut r = Dice(5);
+        let mut unsure = 0;
+        for k in 0..30_000 {
+            let sides = if k % 3 == 0 {
+                drums(&mut r)
+            } else {
+                hardly_two(&mut r)
+            };
+            let all: Vec<Side> = sides.iter().copied().chain(ends(1e3)).collect();
+            let exact = held::<Double>(&all, 1e3).filter(|ball| ball.is_sure(&all));
+            let exact = exact.unwrap_or_else(|| panic!("{k}: {sides:?}"));
+            let (_, radius) = largest_ball(&sides, 1e3).unwrap();
+            assert!((radius - exact.radius).abs() < LARGER, "{k}: {sides:?}");
+            unsure += u32::from(held::<f64>(&all, 1e3).is_none_or(|ball| !ball.is_sure(&all)));
+        }
+        // without the second try these would have no answer, and with ties told by ratios alone there are 1,800 of them
+        assert!((1000..1300).contains(&unsure), "{unsure}");
     }
 }

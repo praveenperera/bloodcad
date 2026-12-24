@@ -312,6 +312,32 @@ impl Tree {
         is_unclear.is_none().then_some(count)
     }
 
+    /// The first face through which the straight way between two places goes out of the solid, by more than `on`. The first
+    /// place may be in front of the face's plane by that much
+    pub(crate) fn leaving(&self, p: Point, to: Point, on: f64) -> Option<&Triangle> {
+        let way = to - p;
+        let along = Bounds::around(&[p, to]).grown(on);
+        let mut first: Option<(f64, usize)> = None;
+        self.search(
+            |b| b.meets(along) && line_meets(p, way, b.grown(on)),
+            |i, t| {
+                let Some(n) = t.unit_normal() else { return };
+                let (level, steep) = (n.dot(t.at[0] - p), n.dot(way));
+                let is_through = level >= -on && steep > level + on;
+                if !is_through {
+                    return;
+                }
+                let part = (level / steep).max(0.0);
+                if first.is_none_or(|(sooner, _)| part < sooner)
+                    && t.distance2(p.along(way, part)) <= on * on
+                {
+                    first = Some((part, i));
+                }
+            },
+        );
+        first.map(|(_, i)| &self.triangles[i])
+    }
+
     pub(crate) fn has_inside(&self, p: Point) -> bool {
         let around = self.bounds();
         if !around.holds(p) {

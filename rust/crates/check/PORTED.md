@@ -79,7 +79,7 @@ an end:
   holds, and `stopped` says that nothing stops it. Between two looks it lets two faces come 0.005 mm into each other along any
   direction, so a face that went through another one is clear of it again on the far side, and triangles lower than that never
   meet. Here two triangles stay clear only with room between them, while one lies on the outer side of the other, or while the
-  plane of a face beside them keeps them apart. Where none of that proves a stretch, the judge looks again after 0.018 mm of
+  plane of a face beside them keeps them apart. Where none of that proves a stretch, the judge looks again after 0.0177 mm of
   movement. An overlap is still a ball of 0.01 mm in both parts at a place that is looked at. What is promised for the way
   between two looks is that no ball of 0.02 mm fits anywhere, and that a smallest gap is kept up to 0.01 mm
 - Whether a ball fits into two solids is tried beside each line in which two of their faces meet, at eleven places of it and
@@ -88,8 +88,16 @@ an end:
   `parts` there with 0.04 mm of one in the other, and `free` holds for posts of 0.4 mm with a ball of 0.026 mm in both. What
   passes grows with the parts, up to nearly 1 % of their width: 1.9 mm of one in the other for posts of 200 mm. Only thin
   wedges between ends that lean are missed so, and never bodies that share a layer, lie half in each other or are the same.
-  Movements also go on from a place that both parts share to the largest ball behind the faces around it, which finds it
-  where neither part has a dent
+  Where no ball fits beside a line, the search goes on from the line itself, which both parts share, to the largest ball
+  behind the faces around it. That finds it wherever neither part has a dent. The reference also lets a gem with eight faces
+  slide along in a plate that it is 2 mm deep in, when its sharp edge is at the plate's top or less than 0.005 mm below it
+- That search is `src/shared.rs`, and `src/pocket.rs` has the largest ball behind a few planes. The four planes that hold a
+  ball show that no other one is larger, and where rounding leaves that open, `src/double.rs` repeats it with twice the
+  digits. Movements, parts at rest and the bodies of one mesh all ask there. A search ends with a ball, with nothing or with
+  places left over, and the last one is never told as clear: `????` for a line, and "not all was checked" for a mesh. The
+  reference has a fixed list of places and says nothing about what lies between them
+- `gap`, `free` and `stopped` also ask whether the parts share material where they begin, as `parts` does. When that says so
+  and the movement does not, the answer is `????`. The reference says `ok`
 - Sines, tangents and the like come from the crate libm by `src/trig.rs`, so that a verdict is the same on every system. The
   last bit of those in the standard library depends on the system, and `clippy.toml` keeps them out. The reference takes
   them from its own library

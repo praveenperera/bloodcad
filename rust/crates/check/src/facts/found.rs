@@ -15,16 +15,6 @@ pub(super) enum Finding {
     Untold(String),
 }
 
-impl Finding {
-    pub(super) fn of(is_right: bool, said: String) -> Self {
-        if is_right {
-            Self::Right(said)
-        } else {
-            Self::Wrong(said)
-        }
-    }
-}
-
 /// The answer to a fact
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Verdict {

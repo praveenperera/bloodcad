@@ -1,5 +1,6 @@
 //! Whether solids share material
 
+use std::cell::Cell;
 use std::sync::Arc;
 
 use rayon::prelude::*;
@@ -7,8 +8,10 @@ use rustc_hash::FxHashMap;
 
 use crate::contact::{Budget, Groups, Spent};
 use crate::mesh::{Mesh, Triangle};
+use crate::place::Place;
 use crate::point::{Bounds, Point};
 use crate::read::NamedMesh;
+use crate::shared::{Both, IN, ON, Placed, SPOTS, Search, Shared, is_clear, near};
 use crate::tree::Tree;
 
 /// How far rounding to 32 bits may move a finished measure
@@ -22,30 +25,8 @@ const BELOW: f64 = 2.0 * ROUNDING;
 /// it
 pub(crate) const SHARED: f64 = 0.001;
 
-/// Where on a triangle the overlap test looks: the middle, near each corner and near each edge
-pub(crate) const SPOTS: [[f64; 3]; 7] = [
-    [0.34, 0.33, 0.33],
-    [0.98, 0.01, 0.01],
-    [0.01, 0.98, 0.01],
-    [0.01, 0.01, 0.98],
-    [0.495, 0.495, 0.01],
-    [0.01, 0.495, 0.495],
-    [0.495, 0.01, 0.495],
-];
-
-/// How much smaller than asked for a ball may be that still counts as fitting, for rounding
-pub(crate) const SNUG: f64 = 0.99;
-
-/// The most of the line between two of [`STOPS`]
-pub(crate) const APART: f64 = 0.1;
-
-/// Where on the line in which two triangles cross the overlap test looks
-///
-/// The largest ball that touches both triangles gets no smaller, on the way to an end of the line, than in proportion to
-/// what is left of it. So at one of the two stops beside the largest one there is still 1 - [`APART`] of it
-const STOPS: [f64; 11] = [
-    0.5, 0.212, 0.788, 0.02, 0.98, 0.404, 0.596, 0.308, 0.692, 0.116, 0.884,
-];
+/// How many places beside one triangle of a mesh are followed to the largest ball near them
+const MOST_TRIES: usize = 64;
 
 /// Whom a solid belongs to, which decides whether it may touch another one
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,53 +71,45 @@ impl Solid {
         self.tree.bounds()
     }
 
-    /// Whether a triangle goes through one of `other`, next to a place where both are `least` mm thick
+    /// Whether it shares material that is `least` mm thick with another one when it lies at `place`
     ///
     /// How far an edge runs beyond a face tells nothing about that. The edges of a slightly tilted peg run far through the
     /// sides of its hole, in a gap much thinner than their length
-    fn cuts(&self, other: &Self, least: f64) -> bool {
+    pub(crate) fn clashes(&self, place: Place, other: &Self, least: f64) -> bool {
         // long parts that lie turned on the bed are rounded there, so back in place their flush faces cross a little
-        let shallow = if least == 0.0 { 2.0 * BELOW } else { 0.0 };
-        let near = |t: &&Triangle| t.bounds.meets(other.bounds());
+        let shallow = 2.0 * BELOW;
         let moved = self.rounding + other.rounding;
-        let radius = radius_of(least);
-        self.mesh.triangles().iter().filter(near).any(|t| {
-            other.tree.meeting(t.bounds).into_iter().any(|j| {
+        let both = Placed::new(&self.tree, place, &other.tree);
+        let around = both.around().grown(IN);
+        let own = self.mesh.triangles().iter();
+        let own: Vec<Triangle> = own
+            .map(|t| Triangle::new(t.at.map(|p| place.point(p)), t.ids))
+            .filter(|t| t.bounds.meets(around))
+            .collect();
+        let others = other.mesh.triangles().iter();
+        let others = others.filter(|t| t.bounds.meets(around));
+        let mut search = Search::new(both, radius_of(least), usize::MAX);
+        for t in &own {
+            for j in other.tree.meeting(t.bounds) {
                 let u = &other.tree.triangles[j as usize];
                 // where rounding may have made the crossing, material that both have next to it still tells
                 let is_deep =
                     least == 0.0 && t.crossing_with(u, t.grain(u).max(shallow), moved).is_some();
-                // edges that run exactly through each other are no crossing, so each line that both share is looked at
-                is_deep
-                    || corner_spots(t, u, radius)
-                        .into_iter()
-                        .any(|p| self.holds_ball(other, p, radius))
-            })
-        })
-    }
-
-    /// Whether a ball fits into both solids, but for a hundredth of its radius
-    fn holds_ball(&self, other: &Self, p: Point, radius: f64) -> bool {
-        let clear = SNUG * SNUG * radius * radius;
-        other.tree.has_inside(p)
-            && self.tree.has_inside(p)
-            && self.tree.distance2(p, clear) >= clear
-            && other.tree.distance2(p, clear) >= clear
-    }
-
-    /// Whether a ball just below a face fits into both
-    ///
-    /// Crossing triangles miss overlaps along shared planes. This does not. A spot alone could lie in a much thinner
-    /// overlap, right below a face that runs across it
-    fn digs_into(&self, other: &Self, radius: f64) -> bool {
-        let near = |t: &&Triangle| t.bounds.meets(other.bounds());
-        self.mesh.triangles().iter().filter(near).any(|t| {
-            let n = t.normal();
-            SPOTS.iter().any(|w| {
-                let on = (0..3).fold(Point::ORIGIN, |on, k| on.along(t.at[k], w[k]));
-                self.holds_ball(other, on.along(n, -radius), radius)
-            })
-        })
+                if is_deep || search.beside(t, u) {
+                    return true;
+                }
+            }
+        }
+        let firsts = own.first().into_iter().chain(others.clone().next());
+        let _ = own.iter().chain(others).any(|t| search.below(t))
+            || search.along_lines()
+            || firsts.into_iter().any(|t| search.within(t));
+        match search.end() {
+            Shared::Ball(_) => true,
+            Shared::Nothing => false,
+            // it may try as often as it likes here, and else nobody could say that they are clear of each other
+            Shared::Untold => true,
+        }
     }
 }
 
@@ -157,12 +130,8 @@ pub(crate) fn clashes(all: &[Solid], least: f64) -> Vec<(usize, usize)> {
             }
         }
     }
-    let radius = radius_of(least);
     near.into_par_iter()
-        .filter(|&(i, j)| {
-            let (a, b) = (&all[i], &all[j]);
-            a.cuts(b, least) || a.digs_into(b, radius) || b.digs_into(a, radius)
-        })
+        .filter(|&(i, j)| all[i].clashes(Place::AS_IT_IS, &all[j], least))
         .collect()
 }
 
@@ -216,7 +185,7 @@ pub(crate) fn shared_place(
         .values()
         .map(|b| Triangle::new([b.low, b.high, b.high], [0; 3]))
         .collect();
-    let both = Both {
+    let both = Bodies {
         tree,
         surface,
         bodies: Tree::of(Arc::from(boxes)),
@@ -232,7 +201,7 @@ pub(crate) fn shared_place(
 }
 
 /// Looks for a ball that fits into two bodies of one mesh
-struct Both<'a> {
+struct Bodies<'a> {
     tree: &'a Tree,
     surface: &'a [u32],
     /// The box of each body
@@ -241,7 +210,7 @@ struct Both<'a> {
     budget: &'a Budget,
 }
 
-impl Both<'_> {
+impl Bodies<'_> {
     /// The middle of such a ball right below a triangle, or beside a line in which it crosses another one
     fn beside(&self, i: usize) -> Result<Option<Point>, Spent> {
         let t = &self.tree.triangles[i];
@@ -254,7 +223,8 @@ impl Both<'_> {
             return Ok(None);
         };
         let near = t.bounds.grown(2.0 * self.radius);
-        let (mut is_alone, mut beside_lines) = (true, Vec::new());
+        let mut others = Vec::new();
+        let mut is_alone = true;
         let mut looks = 1;
         self.tree.search(
             |b| b.meets(near),
@@ -266,103 +236,81 @@ impl Both<'_> {
                 is_alone = false;
                 // with one of the pair both are looked at
                 if i < j {
-                    beside_lines.append(&mut corner_spots(t, u, self.radius));
+                    others.push(*u);
                 }
             },
         );
         self.budget.take(looks)?;
-        for p in beside_lines {
-            if self.is_free(p) && self.is_in_both(p)? {
-                return Ok(Some(p));
+        let twice = Twice {
+            tree: self.tree,
+            looks: Cell::new(0),
+        };
+        let mut search = Search::new(twice, self.radius, MOST_TRIES);
+        let _ = others.iter().any(|u| search.beside(t, u)) || search.along_lines();
+        self.budget.take(search.both.looks.take())?;
+        for (k, w) in SPOTS.iter().enumerate() {
+            if matches!(search.end(), Shared::Ball(_)) {
+                break;
             }
-        }
-        for w in SPOTS {
             let on = (0..3).fold(Point::ORIGIN, |on, k| on.along(t.at[k], w[k]));
             let p = on.along(n, -self.radius);
-            if !self.is_free(p) {
+            // most spots are too close to a surface, which is told sooner than whether both have them
+            if search.both.is_clear(p, self.radius) {
+                search.fits(p);
+            } else if k == 0 {
+                // a sharp body within another one may have no room right below any of its faces
+                search.below_spot(t, w);
+            } else {
                 continue;
             }
-            if self.is_in_both(p)? {
-                return Ok(Some(p));
-            }
+            self.budget.take(search.both.looks.take())?;
             if is_alone {
                 // no other surface comes between the spots, so what holds for one holds for all
                 break;
             }
         }
-        Ok(None)
+        match search.end() {
+            Shared::Ball(p) => Ok(Some(p)),
+            Shared::Nothing => Ok(None),
+            Shared::Untold => Err(Spent),
+        }
+    }
+}
+
+/// What at least two bodies of one mesh have
+struct Twice<'a> {
+    tree: &'a Tree,
+    /// How many triangles and boxes were looked at
+    looks: Cell<u64>,
+}
+
+impl Both for Twice<'_> {
+    fn around(&self) -> Bounds {
+        self.tree.bounds()
     }
 
-    /// Whether no surface comes into the ball, but for a hundredth of its radius
-    fn is_free(&self, p: Point) -> bool {
-        let clear = SNUG * SNUG * self.radius * self.radius;
-        self.tree.distance2(p, clear) >= clear
-    }
-
-    fn is_in_both(&self, p: Point) -> Result<bool, Spent> {
+    fn has(&self, p: Point) -> bool {
         let mut looks = 0;
         let turns = self.tree.turns_counted(p, &mut looks).unwrap_or_else(|| {
             looks += self.tree.triangles.len() as u64;
             self.tree.turns(p)
         });
-        self.budget.take(looks)?;
-        Ok(turns > 1)
+        self.looks.update(|all| all + looks);
+        turns > 1
     }
-}
 
-/// The middles of balls that touch two crossing triangles from inside, along the line that both share
-pub(crate) fn corner_spots(t: &Triangle, u: &Triangle, radius: f64) -> Vec<Point> {
-    let (m, n) = (t.normal(), u.normal());
-    let line = m.cross(n);
-    // back from both planes. Between faces that nearly oppose each other no ball is near the line
-    let open = 1.0 + m.dot(n);
-    if line.len() < 1e-9 || open < 1e-9 {
-        return Vec::new();
+    fn is_clear(&self, p: Point, radius: f64) -> bool {
+        is_clear(self.tree, p, radius)
     }
-    let way = line * (1.0 / line.len());
-    let (p, q) = (Slice::of(t, u.at[0], n, way), Slice::of(u, t.at[0], m, way));
-    let (from, to) = (p.low.max(q.low), p.high.min(q.high));
-    if from >= to || (to - from).is_nan() {
-        return Vec::new();
+
+    fn near(&self, p: Point, reach: f64, mut tell: impl FnMut(Triangle)) {
+        near(self.tree, p, reach, |t| tell(*t));
     }
-    let back =
-        p.on.along(way, -p.on.dot(way))
-            .along(m, -radius / open)
-            .along(n, -radius / open);
-    STOPS
-        .iter()
-        .map(|s| back.along(way, from + (to - from) * s))
-        .collect()
-}
 
-/// Where a plane cuts a triangle: a point on the line, and the ends along it
-struct Slice {
-    on: Point,
-    low: f64,
-    high: f64,
-}
-
-impl Slice {
-    fn of(t: &Triangle, base: Point, normal: Point, way: Point) -> Self {
-        let mut cut = Self {
-            on: base,
-            low: f64::INFINITY,
-            high: f64::NEG_INFINITY,
-        };
-        for k in 0..3 {
-            let (p, q) = (t.at[k], t.at[(k + 1) % 3]);
-            let (dp, dq) = ((p - base).dot(normal), (q - base).dot(normal));
-            if (dp > 0.0) == (dq > 0.0) {
-                continue;
-            }
-            let x = p.along(q - p, dp / (dp - dq));
-            cut = Self {
-                on: x,
-                low: cut.low.min(x.dot(way)),
-                high: cut.high.max(x.dot(way)),
-            };
+    fn leaving(&self, p: Point, to: Point, mut tell: impl FnMut(Triangle)) {
+        if let Some(t) = self.tree.leaving(p, to, ON) {
+            tell(*t);
         }
-        cut
     }
 }
 
@@ -753,9 +701,11 @@ mod tests {
             Deep::Ball(0.01),
             Deep::Ball(0.1),
             Deep::Far,
+            Deep::Nearly(least * SURE),
+            Deep::Beside(least * SURE),
         ];
-        let wrong = wrong(&asked, |pair, far| {
-            let [a, b] = pair.faces(far);
+        let wrong = wrong(&asked, |pair, by| {
+            let [a, b] = pair.faces(by);
             share(&a, &b)
         });
         assert!(wrong.is_empty(), "{}: {wrong:?}", wrong.len());
@@ -769,15 +719,17 @@ mod tests {
             Deep::Ball(0.01),
             Deep::Ball(0.1),
             Deep::Far,
+            Deep::Nearly(SHARED * SURE),
+            Deep::Beside(SHARED * SURE),
         ];
         // in a folder of parts, and in one file as a slicer reads it
-        let apart = wrong(&asked, |pair, far| {
-            let own = pair.faces(far).map(|s| Solid::new(mesh(&s), Owner::Nobody));
+        let apart = wrong(&asked, |pair, by| {
+            let own = pair.faces(by).map(|s| Solid::new(mesh(&s), Owner::Nobody));
             !clashes(&own, SHARED).is_empty()
         });
         assert!(apart.is_empty(), "{}: {apart:?}", apart.len());
-        let together = wrong(&asked, |pair, far| {
-            let report = mesh(&pair.faces(far).concat()).report();
+        let together = wrong(&asked, |pair, by| {
+            let report = mesh(&pair.faces(by).concat()).report();
             // two that are the same have each edge twice, which is told first
             let has_twins = report.edges.found().is_some();
             has_twins || report.shared.found().is_some() || report.crossing.found().is_some()

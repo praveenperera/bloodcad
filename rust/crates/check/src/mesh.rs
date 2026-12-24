@@ -142,49 +142,56 @@ impl Triangle {
     }
 
     /// The squared distance of a place
+    #[inline]
+    pub(crate) fn distance2(&self, p: Point) -> f64 {
+        let e = self.way_to(p);
+        e.dot(e)
+    }
+
+    /// The way to a place from the closest one of the triangle
     ///
     /// The steps are those of `nearest`, but every difference is taken from the place, which keeps a small distance far
     /// from the origin accurate
-    pub(crate) fn distance2(&self, p: Point) -> f64 {
+    pub(crate) fn way_to(&self, p: Point) -> Point {
         let (ab, ac) = self.sides();
         let ap = p - self.at[0];
         let (d1, d2) = (ab.dot(ap), ac.dot(ap));
         if d1 <= 0.0 && d2 <= 0.0 {
-            return ap.dot(ap);
+            return ap;
         }
         let bp = p - self.at[1];
         let (d3, d4) = (ab.dot(bp), ac.dot(bp));
         if d3 >= 0.0 && d4 <= d3 {
-            return bp.dot(bp);
+            return bp;
         }
         let vc = d1 * d4 - d3 * d2;
         if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 && d1 > d3 {
             let e = ap.along(ab, -d1 / (d1 - d3));
-            return e.dot(e);
+            return e;
         }
         let cp = p - self.at[2];
         let (d5, d6) = (ab.dot(cp), ac.dot(cp));
         if d6 >= 0.0 && d5 <= d6 {
-            return cp.dot(cp);
+            return cp;
         }
         let vb = d5 * d2 - d1 * d6;
         if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 && d2 > d6 {
             let e = ap.along(ac, -d2 / (d2 - d6));
-            return e.dot(e);
+            return e;
         }
         let va = d3 * d6 - d5 * d4;
         if va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0 {
             let e = bp.along(ac - ab, -(d4 - d3) / (d4 - d3 + d5 - d6));
-            return e.dot(e);
+            return e;
         }
         if !is_inside(va, vb, vc) {
             let (from, side, share) = self.nearest_side(p);
             let e = (p - from).along(side, -share);
-            return e.dot(e);
+            return e;
         }
         let s = 1.0 / (va + vb + vc);
         let e = ap.along(ab, -vb * s).along(ac, -vc * s);
-        e.dot(e)
+        e
     }
 
     /// Where an edge of one triangle goes through the inside of the other, by more than `deep`

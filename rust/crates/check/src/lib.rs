@@ -6,6 +6,7 @@
 
 mod contact;
 mod deviation;
+mod double;
 mod facts;
 mod farthest;
 mod mesh;
@@ -18,6 +19,7 @@ mod pocket;
 mod point;
 mod read;
 mod report;
+mod shared;
 mod text;
 mod tree;
 mod trig;
