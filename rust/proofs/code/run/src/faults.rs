@@ -74,7 +74,7 @@ fn missed(root: &Path, by: By, says: &str) -> Result<Option<String>> {
     };
     Ok(match by {
         By::Kani(package, proof) => {
-            let Said { text, .. } = kani(root, package, Some(proof), "faults")?;
+            let Said { text, .. } = kani(root, package, &[proof.into()], "faults")?;
             match &answers(&text)[..] {
                 [one] if one.holds => Some("the proof still holds".into()),
                 [one] => {
