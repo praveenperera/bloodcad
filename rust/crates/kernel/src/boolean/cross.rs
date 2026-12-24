@@ -21,7 +21,7 @@ use crate::ids::{Id, Table};
 use crate::solid::Solid;
 use crate::tolerance::{HAIR, SPECK, WIDE_HAIR};
 use crate::tree::BoxTree;
-use crate::vector::{ORIGIN, V3, v3};
+use crate::vector::{V3, v3};
 
 /// The steps of a question about an edge or a point and a triangle
 const PIERCE: usize = 16;
@@ -178,17 +178,9 @@ impl Pairing {
     #[inline]
     fn nudged(&self, which: Which, v: NearPoint) -> Nudged {
         if which == self.nudge.mover {
-            Nudged {
-                at: self.moved[v],
-                push: self.normals[v] * self.grow,
-                moves: true,
-            }
+            Nudged::moving(self.moved[v], self.normals[v] * self.grow)
         } else {
-            Nudged {
-                at: self.near[which].at[v],
-                push: ORIGIN,
-                moves: false,
-            }
+            Nudged::still(self.near[which].at[v])
         }
     }
 

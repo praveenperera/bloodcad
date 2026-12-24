@@ -111,20 +111,12 @@ fn crossings_agree_with_each_other_for_blocks_that_share_corners_edges_and_faces
 }
 
 fn fixed(x: f64, y: f64, z: f64) -> Nudged {
-    Nudged {
-        at: v3(x, y, z),
-        push: ORIGIN,
-        moves: false,
-    }
+    Nudged::still(v3(x, y, z))
 }
 
 /// A point of the first solid on the plane z = 1 that moves up or down
 fn raised(up: f64) -> Nudged {
-    Nudged {
-        at: v3(0.25, 0.25, 1.0),
-        push: v3(0.0, 0.0, up),
-        moves: true,
-    }
+    Nudged::moving(v3(0.25, 0.25, 1.0), v3(0.0, 0.0, up))
 }
 
 #[test]

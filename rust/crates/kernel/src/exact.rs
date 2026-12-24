@@ -1,20 +1,22 @@
 //! Answers about points that rounding cannot change
 
+use crate::tolerance::{REACH, WIDE_HAIR};
 use crate::vector::{ORIGIN, V3, v3};
 
 /// A number kept without rounding, as a sum of floats that do not overlap, smallest first
 ///
 /// Sums and products of these are exact (Shewchuk, "Adaptive precision floating-point arithmetic",
-/// 1997), as long as nothing overflows or gets smaller than a float can hold. `REACH` rules out the
-/// first, and the second is far below anything that matters here
+/// 1997), as long as nothing overflows or gets smaller than a float can hold. [`Nudged::new`] rules
+/// out the first, and [`Arm::between`] the second, which all numbers here come from: each is a
+/// difference of two that are zero or have a size between `LEAST` and 2^20
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Expansion {
+struct Expansion {
     parts: Vec<f64>,
 }
 
 /// The sum rounded, and what rounding left over
 #[inline]
-pub(crate) fn two_sum(a: f64, b: f64) -> (f64, f64) {
+fn two_sum(a: f64, b: f64) -> (f64, f64) {
     let x = a + b;
     let v = x - a;
     (x, (a - (x - v)) + (b - v))
@@ -22,7 +24,7 @@ pub(crate) fn two_sum(a: f64, b: f64) -> (f64, f64) {
 
 /// The product rounded, and what rounding left over
 #[inline]
-pub(crate) fn two_product(a: f64, b: f64) -> (f64, f64) {
+fn two_product(a: f64, b: f64) -> (f64, f64) {
     // splits a float in two halves of its bits
     const SPLIT: f64 = 134_217_729.0;
     let x = a * b;
@@ -91,7 +93,7 @@ impl Expansion {
     }
 
     /// The largest part comes last and outweighs all others
-    pub(crate) fn sign(&self) -> Sign {
+    fn sign(&self) -> Sign {
         self.parts.last().map_or(Sign::Zero, |&x| Sign::of(x))
     }
 }
@@ -165,15 +167,69 @@ impl Expansion3 {
 /// at in order of size until one is not zero, so all answers fit one and the same moved solid
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Nudged {
-    pub(crate) at: V3,
-    pub(crate) push: V3,
-    pub(crate) moves: bool,
+    at: V3,
+    push: V3,
+    moves: bool,
+}
+
+/// The size below which a number counts as zero in every answer, 2^-305 or about 1.5e-92
+///
+/// The last bit of a larger one stands for 2^-357 or more. So products of three differences are whole
+/// multiples of 2^-1071, which floats hold down to the last bit. Smaller numbers could lose bits
+/// there, and with them the sign of an answer
+const LEAST: f64 = f64::from_bits((1023 - 305) << 52);
+
+/// A quick answer in floats counts only if it is farther than this from zero
+///
+/// To take what is below `LEAST` as zero changes an answer by 1e-77 at most, as differences are
+/// below 2^21 and a volume sums six products of three. So the quick answers are also those for the
+/// settled points, without a look at each number. This is far more too than what is lost where a
+/// product is smaller than any float
+const UNSURE: f64 = 1e-70;
+
+/// The farthest a point can be from zero along an axis: the reach of a solid and four of the widest
+/// hairs
+const MOST_AT: f64 = REACH + 4.0 * WIDE_HAIR;
+
+/// The most that a push has along an axis. It is a normal of length 1, or in a hull a way of no more
+/// than that and a billionth
+const MOST_PUSH: f64 = 1.0 + 2e-9;
+
+/// The number that all answers take for this one
+fn settle(x: f64) -> f64 {
+    // the sign of a zero stays
+    if x.abs() < LEAST { 0.0 * x } else { x }
+}
+
+/// The place that all answers take for a point. What is smaller than `LEAST` is zero there
+pub(crate) fn settled(p: V3) -> V3 {
+    v3(settle(p.x), settle(p.y), settle(p.z))
 }
 
 /// A direction that no edge of a model has by intent
 const ASIDE: V3 = v3(0.537_691_2, 0.261_847_3, 0.801_463_9);
 
 impl Nudged {
+    /// A corner that moves, for a push in millimeters per tiny step
+    #[inline]
+    pub(crate) fn moving(at: V3, push: V3) -> Self {
+        Self::new(at, push, true)
+    }
+
+    /// A corner of the solid that stays
+    #[inline]
+    pub(crate) fn still(at: V3) -> Self {
+        Self::new(at, ORIGIN, false)
+    }
+
+    #[inline]
+    fn new(at: V3, push: V3, moves: bool) -> Self {
+        let is_within = |p: V3, most: f64| [p.x, p.y, p.z].iter().all(|x| x.abs() <= most);
+        debug_assert!(is_within(at, MOST_AT), "{at:?} is out of reach");
+        debug_assert!(is_within(push, MOST_PUSH), "{push:?} is no push");
+        Self { at, push, moves }
+    }
+
     fn aside(self) -> V3 {
         if self.moves { ASIDE } else { ORIGIN }
     }
@@ -191,8 +247,8 @@ impl Arm {
     /// The way from `b` to `a`
     fn between(a: Nudged, b: Nudged) -> Self {
         Self {
-            at: Expansion3::between(a.at, b.at),
-            push: Expansion3::between(a.push, b.push),
+            at: Expansion3::between(settled(a.at), settled(b.at)),
+            push: Expansion3::between(settled(a.push), settled(b.push)),
             aside: Expansion3::between(a.aside(), b.aside()),
         }
     }
@@ -211,13 +267,11 @@ impl Arm {
 /// Whether `a` comes before `b` along x
 #[inline]
 pub(crate) fn is_before(a: Nudged, b: Nudged) -> bool {
-    if a.at.x != b.at.x {
-        a.at.x < b.at.x
-    } else if a.push.x != b.push.x {
-        a.push.x < b.push.x
-    } else {
-        a.aside().x < b.aside().x
+    if (a.at.x - b.at.x).abs() > UNSURE {
+        return a.at.x < b.at.x;
     }
+    let along = |p: Nudged| [settle(p.at.x), settle(p.push.x), p.aside().x];
+    along(a) < along(b)
 }
 
 /// The sign of `(b - a) x (p - a)` in the x-y plane: plus if `p` lies left of the line from `a` to
@@ -226,7 +280,7 @@ pub(crate) fn is_before(a: Nudged, b: Nudged) -> bool {
 pub(crate) fn side_of_line(a: Nudged, b: Nudged, p: Nudged) -> Sign {
     let l = (b.at.x - a.at.x) * (p.at.y - a.at.y);
     let r = (b.at.y - a.at.y) * (p.at.x - a.at.x);
-    if (l - r).abs() > 4e-16 * (l.abs() + r.abs()) {
+    if (l - r).abs() > 4e-16 * (l.abs() + r.abs()) + UNSURE {
         Sign::of(l - r)
     } else {
         exact_side_of_line(a, b, p)
@@ -248,7 +302,7 @@ fn exact_side_of_line(a: Nudged, b: Nudged, p: Nudged) -> Sign {
 }
 
 /// Six times the volume of the tetrahedron: `(a - d) . ((b - d) x (c - d))` in floats, and a bound
-/// on its error
+/// on its error, also for the settled points
 #[inline]
 fn volume_near(a: V3, b: V3, c: V3, d: V3) -> (f64, f64) {
     let u = a - d;
@@ -260,7 +314,7 @@ fn volume_near(a: V3, b: V3, c: V3, d: V3) -> (f64, f64) {
     let size = u.x.abs() * ((v.y * w.z).abs() + (v.z * w.y).abs())
         + u.y.abs() * ((v.z * w.x).abs() + (v.x * w.z).abs())
         + u.z.abs() * ((v.x * w.y).abs() + (v.y * w.x).abs());
-    (det, 9e-16 * size)
+    (det, 9e-16 * size + UNSURE)
 }
 
 /// Terms of the polynomial in `volume_term`

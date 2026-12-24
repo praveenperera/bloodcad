@@ -59,7 +59,7 @@ surfaces](PORTED-fields.md), [files of other programs](PORTED-files.md), [surfac
 | `drawing_thin` | `drawing/thin.rs` | Ported |
 | `drawing_widths` | `drawing/widths.rs` | Ported |
 | `error` | `error.rs` | Changed, see above. `EdgeTooLarge` not yet, it comes with bevels |
-| `exact` | `exact.rs` | Ported. A sign is an enum instead of a number |
+| `exact` | `exact.rs` | Ported. A sign is an enum instead of a number. What is smaller than 2^-305 counts as zero there, where Blood loses the last bits of a product and can get the sign wrong |
 | `faces` | `faces.rs` | Ported. `without_seams` not yet |
 | `feature_join` | `boolean/many.rs`, `section.rs` | `join_all`, `cut_all` and `Solid.section`, which gives nothing in place of `Missed`. `boolean_steps`, `check_boolean`, `halved` and `split_by` not yet |
 | `fit` | `nearest.rs`, `gap.rs` | Ported. `interference` is in `interference.rs`, see [PORTED-mechanisms.md](PORTED-mechanisms.md). Changed on purpose: the least distance goes down the search trees of both solids at once, and `gap_to` answers without an intersection where only the gap is wanted. The numbers are the same |
