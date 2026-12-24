@@ -435,6 +435,13 @@ Parts keep 5 mm between the boxes around them. Some can lie closer, such as fram
 the bed. Nothing moves or turns it there, and other parts go around the box of it. The report measures the real gap between the shapes, and tells
 when a part hangs over the bed. A spot needs a `plate`, and the pieces of a `split` part have none in common.
 
+When a part would print clearly better another way up, a note in the report names the `print:` for it. The model can ask too:
+
+- `solid.print_directions(printer)?` compares ways to lay a part down. `.best` won, `.present` is how it lies now, `.all` has every way and `.why`
+  says what decided. `.clearly_better` is `None` unless a turn is worth it
+- Each way has its `support`, `contact`, `height`, `lean` and more, and `lay` is the move for `print:`
+- `loads: [Z]` names where the part is pulled, and `goals: [.AlongLayers, .LeastSupport]` what counts first
+
 ## Text and long parts
 
 - `font.draw(text, size, align: .Center)?` gives a `Drawing` from an `input font: Font = "file.ttf"`. Let raised letters begin a little inside of

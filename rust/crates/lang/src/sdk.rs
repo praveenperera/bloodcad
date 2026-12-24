@@ -5,6 +5,7 @@
 
 mod assemblies;
 mod details;
+mod directions;
 mod edges;
 mod editing;
 mod features;
@@ -511,6 +512,7 @@ pub fn registry() -> Registry {
     repairs::register(&mut all);
     walls::register(&mut all);
     imports::register(&mut all);
+    directions::register(&mut all);
     printing(&mut all);
     designs(&mut all);
     all
