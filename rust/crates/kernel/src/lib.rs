@@ -32,6 +32,7 @@ mod nearest;
 mod path;
 mod plane;
 mod primitive;
+mod printing;
 mod profile;
 mod region;
 mod sheet;
@@ -67,6 +68,10 @@ pub use path::{
 pub use plane::{Axis, Direction, Plane, PlaneName};
 pub use primitive::{
     BoxPosition, RingOptions, RoundOptions, block, cone, cylinder, ellipsoid, sphere, torus,
+};
+pub use printing::{
+    AirStart, BedFit, Growth, HeldPoint, LayerHeight, ON_BED, OverhangAngle, OverhangHold,
+    OverhangPlace, PrintRoom, SMALL_OVERHANG,
 };
 pub use profile::Profile;
 pub use sheet::Sheet;

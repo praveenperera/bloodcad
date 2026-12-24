@@ -1,6 +1,8 @@
 //! Whether a surface passes through itself or lies on itself
 
 mod line;
+#[cfg(test)]
+mod tests;
 
 use std::collections::HashSet;
 
