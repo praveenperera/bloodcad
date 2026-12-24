@@ -11,7 +11,7 @@ use crate::mesh::{Mesh, Triangle};
 use crate::place::Place;
 use crate::point::{Bounds, Point};
 use crate::read::NamedMesh;
-use crate::shared::{Both, IN, ON, Placed, SPOTS, Search, Shared, is_clear, near};
+use crate::shared::{Both, Contact, IN, ON, Placed, SPOTS, Search, Shared, is_clear, near};
 use crate::tree::Tree;
 
 /// How far rounding to 32 bits may move a finished measure
@@ -95,7 +95,7 @@ impl Solid {
                 // where rounding may have made the crossing, material that both have next to it still tells
                 let is_deep =
                     least == 0.0 && t.crossing_with(u, t.grain(u).max(shallow), moved).is_some();
-                if is_deep || search.beside(t, u) {
+                if is_deep || search.beside(t, u) == Contact::Ball {
                     return true;
                 }
             }
@@ -246,7 +246,7 @@ impl Bodies<'_> {
             looks: Cell::new(0),
         };
         let mut search = Search::new(twice, self.radius, MOST_TRIES);
-        let _ = others.iter().any(|u| search.beside(t, u)) || search.along_lines();
+        let _ = others.iter().any(|u| search.beside(t, u) == Contact::Ball) || search.along_lines();
         self.budget.take(search.both.looks.take())?;
         for (k, w) in SPOTS.iter().enumerate() {
             if matches!(search.end(), Shared::Ball(_)) {

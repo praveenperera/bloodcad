@@ -8,7 +8,7 @@ use super::asked::Travel;
 use crate::mesh::{Triangle, edges_apart};
 use crate::place::Place;
 use crate::point::{Bounds, Point};
-use crate::shared::{APART, IN, Placed, Search, Shared};
+use crate::shared::{APART, Contact, IN, Placed, Search, Shared};
 use crate::tree::{Inside, Tree};
 
 /// Two parts overlap when a ball with this diameter fits into both, in mm. Less is a touch
@@ -322,15 +322,17 @@ impl<'a> Moved<'a> {
                     if !s.bounds.grown(IN).meets(t.bounds) {
                         continue;
                     }
+                    self.work += 1;
+                    match search.beside(&s, &t) {
+                        Contact::Ball => return search.end(),
+                        Contact::Nothing => continue,
+                        Contact::Touch => {}
+                    }
                     if seen.insert(k) {
                         ours.push(s);
                     }
                     if others.insert(l) {
                         theirs.push(t);
-                    }
-                    self.work += 1;
-                    if search.beside(&s, &t) {
-                        return search.end();
                     }
                 }
             }

@@ -16,6 +16,8 @@
 //! Beside a dent a face can take away material on its other side, and some of the room is lost. Then only the many places to
 //! begin from help
 
+use std::cell::Cell;
+
 use crate::mesh::Triangle;
 use crate::place::Place;
 use crate::pocket::{Side, largest_ball};
@@ -36,7 +38,7 @@ const STOPS: [f64; 11] = [
     0.5, 0.212, 0.788, 0.02, 0.98, 0.404, 0.596, 0.308, 0.692, 0.116, 0.884,
 ];
 
-/// Where on a triangle a ball right below it is tried: the middle, near each corner and near each edge
+/// Where on a triangle a place right below it is tried: the middle, near each corner and near each edge
 pub(crate) const SPOTS: [[f64; 3]; 7] = [
     [0.34, 0.33, 0.33],
     [0.98, 0.01, 0.01],
@@ -57,6 +59,9 @@ const SHALLOW: f64 = 0.1;
 
 /// How far from a plane a corner may be that counts as lying in it, in mm, for the rounding of a place that was turned
 pub(crate) const IN: f64 = 1e-9;
+
+/// The least sine of the angle between two planes that have a line in common
+const SLANT: f64 = 1e-9;
 
 /// How far a place that was reckoned on a face may be on its other side, in mm
 pub(crate) const ON: f64 = 1e-6;
@@ -86,6 +91,8 @@ pub(crate) struct Placed<'a> {
     place: Place,
     back: Place,
     around: Bounds,
+    /// Whether the second solid did not have the last place
+    is_out_of_second: Cell<bool>,
 }
 
 impl<'a> Placed<'a> {
@@ -100,6 +107,7 @@ impl<'a> Placed<'a> {
                 low: one.low.highest(two.low),
                 high: one.high.lowest(two.high),
             },
+            is_out_of_second: Cell::new(true),
         }
     }
 }
@@ -116,8 +124,22 @@ impl Both for Placed<'_> {
     }
 
     fn has(&self, p: Point) -> bool {
-        // moving the place back to the tree is the same as moving the tree
-        self.second.has_inside(p) && self.first.has_inside(self.back.point(p))
+        // the one that did not have the last place most often does not have the next one either, and then the other one need
+        // not be asked. Moving the place back to the tree is the same as moving the tree
+        let is_in_first = || self.first.has_inside(self.back.point(p));
+        if self.is_out_of_second.get() {
+            self.second.has_inside(p) && {
+                let is_in = is_in_first();
+                self.is_out_of_second.set(is_in);
+                is_in
+            }
+        } else {
+            is_in_first() && {
+                let is_in = self.second.has_inside(p);
+                self.is_out_of_second.set(!is_in);
+                is_in
+            }
+        }
     }
 
     fn is_clear(&self, p: Point, radius: f64) -> bool {
@@ -142,6 +164,16 @@ impl Both for Placed<'_> {
             tell(*t);
         }
     }
+}
+
+/// What two faces have in common, of solids that are looked at
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Contact {
+    /// There is a ball that touches both from inside
+    Ball,
+    /// They share a place
+    Touch,
+    Nothing,
 }
 
 /// How a search ended
@@ -214,19 +246,25 @@ impl<B: Both> Search<B> {
 
     /// Looks for a ball that touches two faces from inside, one of each solid. When there is none, a place that both faces
     /// share is kept for [`Self::along_lines`]
-    pub(crate) fn beside(&mut self, s: &Triangle, t: &Triangle) -> bool {
+    pub(crate) fn beside(&mut self, s: &Triangle, t: &Triangle) -> Contact {
         let Some(line) = Line::of(s, t) else {
-            return false;
+            let is_flush = (t.at[0] - s.at[0]).dot(s.normal()).abs() <= IN
+                && s.normal().cross(t.normal()).len() < SLANT;
+            return if is_flush {
+                Contact::Touch
+            } else {
+                Contact::Nothing
+            };
         };
         if line.stops(self.radius).any(|p| self.fits(p)) {
-            return true;
+            return Contact::Ball;
         }
         if line.is_crossing {
             self.begins.push(line.at(0.5));
         } else {
             self.touch.get_or_insert(line.at(0.5));
         }
-        false
+        Contact::Touch
     }
 
     /// Looks for a ball next to the places that two faces share, of those that were looked at so far
@@ -260,7 +298,7 @@ impl<B: Both> Search<B> {
         let on = (t.at[0] * w[0]).along(t.at[1], w[1]).along(t.at[2], w[2]);
         let p = on.along(n, -SHALLOW * self.radius);
         self.tried += 1;
-        self.both.has(p) && (self.fits(on.along(n, -self.radius)) || self.follow(p))
+        self.both.has(p) && self.follow(p)
     }
 
     /// Whether the ball around a place is in both
@@ -333,7 +371,9 @@ impl<B: Both> Search<B> {
             let level = n.dot(t.at[0]);
             (n.dot(p) < level + ON).then_some((n, level))
         };
-        self.both.near(p, self.radius, |t| sides.extend(side(t)));
+        // a ball around the place reaches no farther, so most often this shows already that there is none
+        self.both
+            .near(p, 2.0 * self.radius, |t| sides.extend(side(t)));
         for step in 0.. {
             let here: Vec<Side> = sides
                 .iter()
@@ -398,7 +438,7 @@ impl Line {
     pub(crate) fn of(t: &Triangle, u: &Triangle) -> Option<Self> {
         let (m, n) = (t.normal(), u.normal());
         let line = m.cross(n);
-        if line.len() < 1e-9 {
+        if line.len() < SLANT {
             return None;
         }
         let way = line * (1.0 / line.len());
