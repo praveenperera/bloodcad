@@ -552,20 +552,20 @@ impl Profile {
                 unfit,
             });
         };
-        // so does a way that is only known from pulls, and that is none of those which held so long
+        // so does any other way that a source of the product names, whatever else keeps that source from
+        // carrying an answer, unless it may be one of those which held so long
         for m in self.measurements() {
             let mut w = Weighed::new(m);
             self.compare_product(&mut w);
-            let is_pull = !matches!(m.property, Property::Endured(..));
-            let is_own = is_found(m) && w.worth.is_floor && is_state_open(m, service);
             let settings = w.settings();
+            let is_open = w.worth.is_against && !settings.is_other_way(&service.way);
             let is_tested = |(_, held): &(Endured, &Measurement)| {
                 !Weighed::new(held).settings().is_other_way(settings)
             };
-            if is_pull && is_own && settings.is_way(&service.way) && !held.iter().any(is_tested) {
+            if is_open && !held.iter().any(is_tested) {
                 unfit.push(UnfitData {
                     source: m.source.clone(),
-                    reasons: vec![Unfit::OnlyPulled(settings.clone())],
+                    reasons: vec![Unfit::NeverHeldSoLong(settings.clone())],
                 });
                 return Err(Gap::Evidence {
                     need: wanted.need(service.lasts),
