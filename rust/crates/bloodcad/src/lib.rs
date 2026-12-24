@@ -44,6 +44,7 @@ mod implicit;
 mod import;
 mod inexact;
 mod joint;
+mod joints;
 mod json;
 mod measure;
 mod motion;
@@ -114,6 +115,15 @@ pub use import::{
     StepFile, WrittenStep, write_obj, write_step, write_stl_text,
 };
 pub use joint::{Dovetails, Joint, Pins, Seam};
+pub use joints::{
+    BallJointOptions, BallJointSizes, BayonetOptions, BayonetSizes, BearingOptions,
+    BoltLatchOptions, BoltLatchSizes, BoxHingeOptions, BoxHingeSizes, DovetailOptions,
+    DovetailSizes, FlatHingeOptions, FlatHingeRange, FlatHingeSizes, HingeOptions, HingePin,
+    HingeSizes, InsertOptions, InsertSizes, JointBend, JointExtra, JointHold, JointPair,
+    JointTravel, JointWay, NutOptions, NutShape, NutSizes, NutWay, Pocket, SnapFitOptions,
+    SnapFitSizes, SnapLatch, SnapLatchOptions, SnapLatchSizes, SnapRingOptions, SnapRingSizes,
+    SnapTongue, SnapTongueOptions, SnapTongueSizes, SpringMaterial,
+};
 pub use measure::{Balance, MainBox, Unrolled};
 pub use motion::{Approach, Drive, Motion, Play, Pushed, Rest, Stop};
 pub use name::Name;
@@ -155,6 +165,10 @@ struct FeaturesGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/mechanisms.md")]
 struct MechanismsGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/joints.md")]
+struct JointsGuide;
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/measuring.md")]

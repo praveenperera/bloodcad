@@ -273,6 +273,10 @@ codes! {
     TooMuchStrain = "too_much_strain",
     /// A latch opens at less or more force than allowed
     WrongForce = "wrong_force",
+    /// The parts of a joint meet or come too close on their way in
+    CannotAssemble = "cannot_assemble",
+    /// Something is in the way of a hook, a rim or an arm that has to spring aside
+    SpringBlocked = "spring_blocked",
     /// Two parts run into each other as they move
     Collides = "collides",
     /// A part that rests on others is lifted by more than allowed as they move

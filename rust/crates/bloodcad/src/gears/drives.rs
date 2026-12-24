@@ -111,7 +111,7 @@ impl GearDrive {
 }
 
 /// Parts in their places, with names that start with that of the group
-pub(super) fn in_place(name: &str, parts: &[(&str, &Solid, Move)]) -> Result<Assembly> {
+pub(crate) fn in_place(name: &str, parts: &[(&str, &Solid, Move)]) -> Result<Assembly> {
     parts
         .iter()
         .try_fold(Assembly::group(name)?, |all, (own, solid, place)| {

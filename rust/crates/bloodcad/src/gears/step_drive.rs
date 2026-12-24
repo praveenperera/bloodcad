@@ -3,7 +3,7 @@
 use bloodcad_kernel::{self as kernel, GenevaSpec};
 use bloodcad_units::{Angle, Length};
 
-use super::drives::in_place;
+use super::in_place;
 use crate::assembly::Assembly;
 use crate::fault::{Fault, Result};
 use crate::motion::Motion;

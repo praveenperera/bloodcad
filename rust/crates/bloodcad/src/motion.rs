@@ -18,6 +18,7 @@ mod sealed {
 
     /// What the kernel counts for a drive
     pub trait Counted: Copy {
+        /// In degrees or mm
         fn count(self) -> f64;
         fn of_count(count: f64) -> Self;
     }
@@ -330,7 +331,9 @@ impl<D: Drive> Motion<D> {
                 format!("{}, {}", r.part, r.over),
                 format!(
                     "{} lies on {} and climbs over it when the drive is at {}",
-                    r.part, r.over, r.at
+                    r.part,
+                    r.over,
+                    D::of_count(rough(r.at.count()))
                 ),
             )
             .at(FaultPlace::Space(r.place))
@@ -410,11 +413,16 @@ impl Solid {
     }
 }
 
+/// A number of degrees or mm for a person to read, to a thousandth
+pub(crate) fn rough(count: f64) -> f64 {
+    (count * 1000.0).round() / 1000.0
+}
+
 impl Fault {
     /// `gap` is what the parts had to keep
     pub(crate) fn of_motion<D: Drive>(e: MotionError, gap: Length) -> Self {
         let pair = |a: &kernel::Approach| format!("{}, {}", a.first, a.second);
-        let at = D::of_count;
+        let at = |count| D::of_count(rough(count));
         let motion = |code, reason: &str| Self::new(code, "motion", reason);
         match e {
             MotionError::Collision(a) => Self::new(
