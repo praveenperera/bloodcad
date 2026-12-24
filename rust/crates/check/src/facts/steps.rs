@@ -4,7 +4,7 @@ use std::f64::consts::PI;
 
 use super::asked::Travel;
 use super::meet::Moved;
-use crate::mesh::Triangle;
+use crate::mesh::{DEEP, Triangle};
 use crate::place::Place;
 use crate::point::{Bounds, Point};
 use crate::text::brief;
@@ -56,16 +56,38 @@ impl Pace {
     }
 }
 
-/// How far into each other, or how much closer than they may, two faces can come between two looks without a new look, in
-/// mm. It is half of what counts as an overlap, since the faces of parts that touch lie some tiny way in each other
+/// How far the faces of two parts that touch can sink into each other between two looks, in mm. It is half of what counts as
+/// an overlap
 const GRAZE: f64 = 0.005;
 
 /// How much less than the smallest gap of a line two parts may keep, in mm. It is only for rounding
 pub(super) const SHORT: f64 = 1e-6;
 
-/// The gap to prove for a smallest gap. Parts that may touch lie some tiny way in each other, and others keep all of it
-pub(super) fn proven_gap(least: f64) -> f64 {
-    if least > 0.0 { least - SHORT } else { -GRAZE }
+/// What has to be proven about two parts for a smallest gap
+#[derive(Clone, Copy)]
+pub(super) struct Room {
+    /// How far apart two triangles have to be, however they lie
+    ///
+    /// It is always more than 0. Two boxes of one height that go through each other have only triangles that touch along
+    /// their borders
+    pub gap: f64,
+    /// Parts without a smallest gap may touch, but only where the outer sides of their faces meet
+    may_touch: bool,
+}
+
+impl Room {
+    pub(super) fn of(least: f64) -> Self {
+        Self {
+            gap: if least > SHORT { least - SHORT } else { SHORT },
+            may_touch: least <= 0.0,
+        }
+    }
+}
+
+/// How far two triangles that touch may sink into each other before somebody has to look. Smaller ones show earlier that one
+/// goes through the other, but no earlier than rounding would
+fn sinks(a: &Triangle, b: &Triangle) -> f64 {
+    GRAZE.min(a.height().min(b.height()) / 4.0).max(DEEP)
 }
 
 /// The largest turn between two looks, in radians, which keeps the bound on a curved way simple
@@ -269,10 +291,23 @@ impl Drift {
         }
     }
 
-    /// How long a triangle stays `gap` away from `b`. Looks no further than `until`, and for the speed no further than
+    /// How long two triangles of parts that touch lie at most a tiny way in each other
+    ///
+    /// One of them has to stay on the outer side of the other, as both have their material behind them. The side on which it
+    /// lies now would not do: a face that has gone through another one lies clear of it on the inner side
+    fn touches(r: &Runner, b: &Triangle) -> f64 {
+        let deep = sinks(&r.face, b);
+        [b.unit_normal(), r.normal.map(|n| -n)]
+            .into_iter()
+            .flatten()
+            .map(|out| r.beyond(out, b.top(out) - deep))
+            .fold(0.0, f64::max)
+    }
+
+    /// How long a triangle keeps the room to `b`. Looks no further than `until`, and for the speed no further than
     /// `stride` around the place where both can meet
-    fn keeps(&self, r: &Runner, b: &Triangle, gap: f64, stride: f64, until: f64) -> Kept {
-        let a = &r.face;
+    fn keeps(&self, r: &Runner, b: &Triangle, room: Room, stride: f64, until: f64) -> Kept {
+        let (a, gap) = (&r.face, room.gap);
         let enough = |sure: f64| Kept {
             sure,
             speed: 0.0,
@@ -298,12 +333,15 @@ impl Drift {
             let m = (c.own - c.other) * (1.0 / c.far);
             best = best.max(r.beyond(m, b.top(m) + gap));
         }
+        if room.may_touch && best < until {
+            best = best.max(Self::touches(r, b));
+        }
         if best >= until {
             return enough(best);
         }
         // the speed where both can meet, which for a large face may be far less than at its ends. That is on the one that
         // stands still
-        let wide = a.bounds.grown(stride + gap.max(0.0));
+        let wide = a.bounds.grown(stride + gap);
         let both = Bounds {
             low: wide.low.highest(b.bounds.low),
             high: wide.high.lowest(b.bounds.high),
@@ -370,7 +408,8 @@ impl Moved<'_> {
             stride,
             until,
         } = reach;
-        let gap = proven_gap(least);
+        let room = Room::of(least);
+        let gap = room.gap;
         // what is sure for all faces, and the most that any of those that are close moves
         let (mut best, mut sure, mut fast, mut bend) = (until, until, 0.0_f64, 0.0_f64);
         let mut stack = vec![(d.clear_of(&d.sweep(self.bounds(0)), b.bounds(), gap), 0, 0)];
@@ -394,7 +433,7 @@ impl Moved<'_> {
                                 continue;
                             }
                             self.work += 1;
-                            let next = d.keeps(&s, &b.triangles[l as usize], gap, stride, best);
+                            let next = d.keeps(&s, &b.triangles[l as usize], room, stride, best);
                             if next.sure >= best {
                                 continue;
                             }

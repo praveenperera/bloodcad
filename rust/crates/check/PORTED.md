@@ -72,6 +72,13 @@ an end:
   and finds a body within another one only in `parts`. The question is the one that is asked of two meshes, whether a ball of
   0.0004 mm fits into both, or a larger one far from the origin, where rounding is coarser. Bodies that touch pass. A
   hollow that comes out of its body by less than a crossing of triangles shows is not found
+- `free` and `stopped` find thin parts and fine meshes that the reference lets through each other. There a box of 0.5 mm that
+  slides 300 mm goes through a wall of 0.5 mm: `free` holds, and `stopped` says that nothing stops it. Between two looks the
+  reference lets two faces come 0.005 mm into each other along any direction, so a face that went through another one is
+  clear of it again on the far side, and triangles lower than that never meet. Here two triangles are clear only with room
+  between them, or while one lies on the outer side of the other. Where parts scrape along each other, the first contact can
+  be told at another place, by less than the 0.1 mm of movement that both judges leave between two looks. A slide along a
+  face in full contact can take twice as long
 - An open surface cannot say whether it crosses itself in a line along its edges. That is told in a line of its own, and the
   status is 1 as before
 - So many triangles on top of each other that they cannot all be compared are told as not checked, with status 1. The
