@@ -128,7 +128,7 @@ fn a_count_of_failures_or_requirements_is_refused_by_its_type() {
             "one",
         ),
         (
-            "struct Kept { part: Part, light: Requirement }\nfn count(all: List<Kept>) -> Int { all.len() }",
+            "struct Judged { part: Part, light: Requirement }\nfn count(all: List<Judged>) -> Int { all.len() }",
             "",
             "all",
         ),
