@@ -87,6 +87,12 @@ fn different() -> Vec<Design> {
         let bodies = bodies.map(|(solid, name)| Body::new(name, &solid, &ink).unwrap());
         with_base(Part::of_bodies("base", bodies.collect()).unwrap())
     };
+    let prints = |turns: Vec<Move>| {
+        let cut = Plane::facing(Point3::new(mm(15.0), mm(0.0), mm(0.0)), Direction::X).unwrap();
+        let seams = vec![Seam::new(cut, Joint::Flat).unwrap()];
+        let part = Part::split("base", &block(30.0), seams).unwrap();
+        with_base(part.with_prints(turns).unwrap())
+    };
     let (top, bottom) = (&face.end(), &face.start());
     let ink = |slot: u32| Filament::new(slot, "PETG", Color::rgb(1, 2, slot as u8)).unwrap();
     let painted = |faces: &[&FaceName], inks: &[Filament]| {
@@ -146,6 +152,10 @@ fn different() -> Vec<Design> {
         with_ink(2, "Red", 3),
         with_ink(1, "Rust", 3),
         with_ink(1, "Red", 4),
+        // turns of single pieces
+        prints(vec![Move::NONE]),
+        prints(vec![turn(90.0)]),
+        prints(vec![Move::NONE, turn(90.0)]),
         // seams
         with_joint(Joint::Flat, 15.0),
         with_joint(Joint::Flat, 14.0),

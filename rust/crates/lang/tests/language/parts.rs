@@ -179,7 +179,42 @@ fn colors_without_a_filament_are_refused_at_their_body() {
 
 const BAR: &str = "let bar = box(width: 100mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 0mm))?.named(\"bar\")?
 let middle = seam(plane(at: (0mm, 0mm, 0mm), facing: X)?, .Flat)?
-let turned = turn(90deg, around: X)";
+let turned = turn(90deg, around: X)
+let as_modeled = turn(0deg, around: X)";
+
+#[test]
+fn a_piece_of_a_split_part_prints_with_a_turn_of_its_own() {
+    let part = "split(\"bar\", bar, seams: [middle], bed: \"bar\".side(0, of: 4), prints: PRINTS)?";
+    for (prints, wanted) in [
+        ("[turned, as_modeled]", [20.0, 10.0]),
+        ("[as_modeled]", [10.0, 20.0]),
+    ] {
+        let source = model(BAR, &part.replace("PRINTS", prints));
+        let (folder, _) = export(&source, &[]);
+        for (number, height) in [1, 2].into_iter().zip(wanted) {
+            let file = folder.path().join(format!("parts/bar-{number}.stl"));
+            let bounds = read_file(&file, &Limits::USUAL).unwrap()[0].mesh.bounds();
+            let found = bounds.high.z - bounds.low.z;
+            assert!((found - height).abs() < 1e-4, "{prints} {number}: {found}");
+        }
+    }
+}
+
+#[test]
+fn turns_for_pieces_that_there_are_not_are_refused() {
+    let call = "split(\"bar\", bar, seams: [], prints: [turned])";
+    let (found, at, text) = error(&model(BAR, &format!("{call}?")));
+    assert_eq!((&*found, &*at), ("bad_options", call), "{text}");
+    let told = "only the pieces of a split part have turns of their own";
+    assert!(text.contains(told), "{text}");
+
+    // only the design knows how many pieces there are
+    let call = "split(\"bar\", bar, seams: [middle], prints: [turned, turned, turned])?";
+    let design = run_with(&model(BAR, call), &[]).design.unwrap();
+    let refused = design.verify(&Exceptions::none()).unwrap_err().to_string();
+    let told = "it has turns for 3 pieces, and its seams give 2";
+    assert!(refused.contains(told), "{refused}");
+}
 
 #[test]
 fn values_without_a_name_go_where_they_went_before_there_was_a_bed() {

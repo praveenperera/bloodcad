@@ -18,6 +18,7 @@ use crate::place::Move;
 use crate::point::Point2;
 use crate::print::{MOST_PLATES, check_brim};
 use crate::solid::Solid;
+use crate::split::Whole;
 
 pub(crate) use bed::check_bed;
 
@@ -144,7 +145,12 @@ pub(crate) enum Make {
     /// Bodies that print as one object
     Bodies(Vec<Body>),
     /// Pieces that go together again, with at least one seam
-    Split { whole: Solid, seams: Vec<Seam> },
+    Split {
+        whole: Solid,
+        seams: Vec<Seam>,
+        /// The turns of the first pieces, in place of the common one
+        prints: Vec<Move>,
+    },
 }
 
 /// Where a part goes on the plates
@@ -339,6 +345,7 @@ impl Part {
             Make::Split {
                 whole: whole.clone(),
                 seams,
+                prints: Vec::new(),
             },
         )
     }
@@ -391,6 +398,27 @@ impl Part {
             };
         }
         Ok(self.with(|o| o.print = turn))
+    }
+
+    /// Turns for the pieces of a split part, in the order of their numbers. Each counts in place of the
+    /// common turn or face for the bed, and pieces without one keep that. The last call counts
+    ///
+    /// Loose pins always print upright. Only the design knows how many pieces there are, so its report
+    /// says when there are more turns than that
+    pub fn with_prints(&self, turns: Vec<Move>) -> Result<Self> {
+        let turns = turns.into_iter().map(|turn| self.rigid(turn));
+        let turns: Vec<Move> = turns.collect::<Result<_>>()?;
+        let mut data = (*self.0).clone();
+        match &mut data.make {
+            Make::Split { prints, .. } => *prints = turns,
+            Make::Bodies(_) if turns.is_empty() => {}
+            Make::Bodies(_) => {
+                let reason = "only the pieces of a split part have turns of their own";
+                let fault = self.refused(FaultCode::BadOptions, reason);
+                return Err(fault.hint("turn the whole part with `print`"));
+            }
+        }
+        Ok(Self(Arc::new(data)))
     }
 
     /// Moves it from where it was modeled to its place in the finished object
@@ -528,12 +556,22 @@ impl Part {
         }
     }
 
-    /// The cut solid with its seams and the filament of its pieces, or None for a part that stays
-    /// whole
-    pub(crate) fn cut(&self) -> Option<(&Solid, &[Seam], Option<&Filament>)> {
+    /// What there is to cut, or None for a part that stays whole
+    pub(crate) fn cut(&self) -> Option<Whole<'_>> {
         match &self.0.make {
             Make::Bodies(_) => None,
-            Make::Split { whole, seams } => Some((whole, seams, self.0.filament.as_ref())),
+            Make::Split {
+                whole,
+                seams,
+                prints,
+            } => Some(Whole {
+                name: self.name(),
+                solid: &whole.0,
+                filament: self.0.filament.as_ref(),
+                seams,
+                options: self.options(),
+                prints,
+            }),
         }
     }
 
@@ -557,9 +595,18 @@ impl Digested for Part {
                 d.text("bodies");
                 self.bodies().digest_into(d);
             }
-            Make::Split { whole, seams } => {
+            Make::Split {
+                whole,
+                seams,
+                prints,
+            } => {
                 d.text("split");
                 d.all(&[whole, seams, filament]);
+                // a part without them is written as it always was
+                if !prints.is_empty() {
+                    d.text("prints");
+                    prints.digest_into(d);
+                }
             }
         }
         options.digest_into(d);

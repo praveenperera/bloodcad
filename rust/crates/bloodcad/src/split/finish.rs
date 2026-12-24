@@ -62,6 +62,7 @@ impl Whole<'_> {
         pieces: &Pieces,
         set: &mut PieceSet,
     ) -> Result<()> {
+        self.check_prints(pieces.len())?;
         let mut out = Finish {
             whole: self,
             cells,
@@ -76,7 +77,7 @@ impl Whole<'_> {
         for id in pieces.ids() {
             let name = out.names[id].clone();
             let body = Body::plain(name.clone(), pieces[id].clone(), self.filament.cloned());
-            let piece = Piece::new(name.clone(), &[body], self.options)
+            let piece = Piece::new(name.clone(), &[body], &self.options_of(id))
                 .map_err(|e| e.about(format!("part {name}")))?;
             set.pieces.push(piece);
             out.left -= pieces[id].volume();

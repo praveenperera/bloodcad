@@ -949,3 +949,29 @@ fn a_part_lies_on_its_named_face_in_the_file() {
         assert!((sound(&bodies[0]).volume() - 6000.0).abs() < 0.01);
     }
 }
+
+#[test]
+fn a_piece_of_a_split_part_has_its_own_turn_in_the_file() {
+    let folder = TempDir::new().unwrap();
+    let solid = block([100.0, 20.0, 10.0], [0.0, 0.0, 0.0]);
+    let middle = Plane::facing((mm(50.0), mm(0.0), mm(0.0)), Direction::X).unwrap();
+    let seams = vec![Seam::new(middle, Joint::Flat).unwrap()];
+    let bar = Part::split("bar", &solid, seams).unwrap();
+    let turn = Move::turn(degrees(90.0), Direction::X);
+    let bar = bar.with_print(turn).unwrap();
+    let bar = bar.with_prints(vec![Move::NONE]).unwrap();
+    export(vec![bar], folder.path()).unwrap();
+    for (file, size) in [
+        ("parts/bar-1.stl", [50.0, 20.0, 10.0]),
+        ("parts/bar-2.stl", [50.0, 10.0, 20.0]),
+        ("assembled/bar-1.stl", [50.0, 20.0, 10.0]),
+        ("assembled/bar-2.stl", [50.0, 20.0, 10.0]),
+    ] {
+        let body = &read(&folder.path().join(file))[0];
+        let Bounds { low, high } = body.mesh.bounds();
+        let found = Point::new(high.x - low.x, high.y - low.y, high.z - low.z);
+        assert!(near(found, point(size)), "{file}: {found:?}");
+        assert!(low.z.abs() < 1e-4, "{file}: {low:?}");
+        assert!((sound(body).volume() - 10_000.0).abs() < 0.01);
+    }
+}

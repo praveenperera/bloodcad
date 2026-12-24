@@ -42,7 +42,7 @@ pub use editing::DrillHead;
 pub use features::FeatureFinder;
 pub use grids::{Graded, Implicit};
 pub use imports::File;
-pub use lying::BedFace;
+pub use lying::{BedFace, PieceTurns};
 pub use textures::{CutGrip, LaidTexture, Reach};
 
 /// The room between two walls: a class of the printer, or a length that a step still has to check
@@ -1755,9 +1755,15 @@ fn designs(all: &mut Registry) {
     part_call!(
         all,
         "split",
-        "a part that seams cut into pieces, for one that is larger than the bed",
-        ["name", "whole", "seams"],
-        |name: String, whole: Solid, seams: List<Seam>| Part::split(&name, &whole, seams.0)
+        "a part that seams cut into pieces, for one that is larger than the bed. `prints` gives the first pieces turns of their own, in place of `print` or `bed`",
+        ["name", "whole", "seams", "prints"],
+        |name: String, whole: Solid, seams: List<Seam>, prints: Option<PieceTurns>| {
+            let part = Part::split(&name, &whole, seams.0);
+            match prints {
+                Some(turns) => part.and_then(|part| part.with_prints(turns.0)),
+                None => part,
+            }
+        }
     );
 
     all.function("clearance", "a gap between two parts: a class, or a length above 0.02mm, as parts that touch would pass below. `pulled` moves the second part before the gap is measured", ["first", "second", "gap", "!pulled", "!within", "round_hole"], |first: Part, second: Part, gap: Gap, pulled: Option<Point3>, within: Option<Length>, round_hole: Option<bool>| {

@@ -16,7 +16,6 @@ use crate::point::Point3;
 use crate::printer::Printer;
 use crate::report::{Answer, Subject, Verdict};
 use crate::require::PartFit;
-use crate::split::Whole;
 
 /// Bodies look like this when nobody said which color their filament has
 pub(crate) const PLAIN_COLOR: Color = Color::rgb(154, 154, 154);
@@ -219,14 +218,7 @@ impl Part {
     /// The pieces of the part, for the printer of the design
     fn pieces(&self, printer: &Printer) -> Result<PieceSet> {
         let mut out = PieceSet::default();
-        if let Some((whole, seams, filament)) = self.cut() {
-            let whole = Whole {
-                name: self.name(),
-                solid: &whole.0,
-                filament,
-                seams,
-                options: self.options(),
-            };
+        if let Some(whole) = self.cut() {
             whole.split_into(printer, &mut out)?;
         } else {
             let piece = Piece::new(self.name().clone(), &self.bodies(), self.options())?;

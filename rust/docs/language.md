@@ -435,6 +435,8 @@ whole shape is that of the inside. The slicer decides how deep the color of a fa
   the part, and engraved ones end a little outside of its face
 - `split("rail", solid, seams: solid.seams(along: X, pieces: 3, joint)?)?` cuts a part that is longer than the bed. A `joint` is `.Pins()`,
   `.Dovetails(slide: Z)` or `.Flat`, and `printer.pieces_for(length, joint)` counts the pieces
+- `split("rail", solid, seams, prints: [turn(90deg, around: X)])?` gives the first piece a turn of its own. `prints` goes by the numbers of the
+  pieces, each turn counts in place of `print` or `bed`, and the pieces after the last one keep those. More turns than pieces are refused
 - `solid.cut_all(tools)?` and `join_all(solids)?` take a list in one step, which is faster for many small ones
 
 ## Control
