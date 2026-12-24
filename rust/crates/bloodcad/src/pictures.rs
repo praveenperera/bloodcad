@@ -8,7 +8,7 @@ use bloodcad_view::{
 use crate::checks::OVERHANG_DEGREES;
 use crate::fault::{Fault, FaultCode, FaultPlace, Result};
 use crate::filament::Color;
-use crate::piece::{Assembly, Colors, PLAIN_COLOR, Piece};
+use crate::piece::{Colors, PLAIN_COLOR, Piece, PieceSet};
 use crate::plates::{Laid, Plates};
 use crate::print::File;
 use crate::verify::Verified;
@@ -63,11 +63,11 @@ impl Verified {
         let bed = Bed::new(bed.width.in_mm(), bed.depth.in_mm()).map_err(refused("the bed"));
         let album = Album {
             title: self.design().name().as_str(),
-            assembly: &self.assembly,
-            first: self.assembly.first_color(),
+            set: &self.set,
+            first: self.set.first_color(),
         };
         let assembled = album.assembled();
-        let single = in_parallel(&self.assembly.pieces, |p| album.single(p));
+        let single = in_parallel(&self.set.pieces, |p| album.single(p));
 
         let mut all = vec![("assembled".to_owned(), assembled.clone())];
         for (i, laid) in plates.iter().enumerate() {
@@ -75,7 +75,7 @@ impl Verified {
             let sheet = sheet.and_then(|bed| album.plate(i + 1, plates.iter().len(), laid, bed));
             all.push((format!("plate-{}", i + 1), sheet));
         }
-        let parts = self.assembly.pieces.iter().zip(&single);
+        let parts = self.set.pieces.iter().zip(&single);
         all.extend(parts.map(|(p, sheet)| (format!("parts/{}", p.name), sheet.clone())));
 
         let mut out = Pictures {
@@ -172,14 +172,14 @@ fn drawn<'a, T: Sync, R: Send>(
 /// What every picture of a design needs
 struct Album<'a> {
     title: &'a str,
-    assembly: &'a Assembly,
+    set: &'a PieceSet,
     /// The color of the filament in slot 1, which OrcaSlicer takes where nobody chose one
     first: Option<Color>,
 }
 
 impl Album<'_> {
     fn assembled(&self) -> Result<Sheet> {
-        let parts = in_parallel(&self.assembly.pieces, |p| {
+        let parts = in_parallel(&self.set.pieces, |p| {
             self.part(p, &p.placed, Affine::IDENTITY)
         });
         let parts = parts.into_iter().collect::<Result<_>>()?;
@@ -192,7 +192,7 @@ impl Album<'_> {
     }
 
     fn plate(&self, number: usize, count: usize, laid: &[Laid], bed: Bed) -> Result<Sheet> {
-        let part = |l: &Laid| self.on_bed(&self.assembly.pieces[l.piece], l.spot.map());
+        let part = |l: &Laid| self.on_bed(&self.set.pieces[l.piece], l.spot.map());
         let parts = laid.iter().map(part).collect::<Result<_>>()?;
         let title = format!("{}, plate {number} of {count}", self.title);
         Ok(Sheet::new(&title, parts)
