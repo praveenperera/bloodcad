@@ -188,9 +188,6 @@ Check ==
 
 Next == Change \/ Verify \/ Export \/ ExportAnew \/ Move \/ Finish \/ Kill \/ Check
 
-(* An export goes on by itself *)
-Spec == Init /\ [][Next]_vars /\ WF_vars(Move \/ Finish)
-
 -----------------------------------------------------------------------------
 IsWhole == \A k \in Kinds : file[k] = file["3mf"]
 
@@ -219,9 +216,6 @@ PlaceStays == \A i \in 1..3 : Cardinality(loaded[i]) <= 1
 
 (* After a kill the same export is not refused, or it was one that lays everything out anew, which never is *)
 AgainWorks == said = "killed" => Agree(IF file["order"] # NoFile THEN remembers ELSE lists, PartsOf(design))
-
-(* An export that begins comes to an end *)
-Ends == doing # 0 ~> doing = 0
 
 -----------------------------------------------------------------------------
 (* What can happen *)

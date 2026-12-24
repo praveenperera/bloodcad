@@ -10,7 +10,11 @@ use crate::warpspec::{Found, check as run};
 use crate::{Only, pool};
 
 /// The folders of the models, each with the module that is checked
-const MODELS: [(&str, &str); 2] = [("save", "Save.tla"), ("folder", "Folder.tla")];
+const MODELS: [(&str, &str); 3] = [
+    ("budget", "Budget.tla"),
+    ("save", "Save.tla"),
+    ("folder", "Folder.tla"),
+];
 
 /// What has to come out of a configuration
 enum Expected {

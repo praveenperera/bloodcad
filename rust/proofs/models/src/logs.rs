@@ -20,7 +20,7 @@ pub(crate) struct Recorder {
     hidden: usize,
 }
 
-pub(crate) const RECORDERS: [Recorder; 2] = [
+pub(crate) const RECORDERS: [Recorder; 3] = [
     Recorder {
         model: "save",
         module: "SaveLog.tla",
@@ -35,6 +35,13 @@ pub(crate) const RECORDERS: [Recorder; 2] = [
         tests: "print::tests::designs",
         hidden: 5,
     },
+    Recorder {
+        model: "budget",
+        module: "BudgetLog.tla",
+        package: "bloodcad-kernel",
+        tests: "threads::steps",
+        hidden: 15,
+    },
 ];
 
 /// One list of steps, with the model and the configuration that it goes with
@@ -46,14 +53,23 @@ struct Log<'a> {
 
 impl Recorder {
     /// Runs the tests of a workspace. They write their lists into the folder, also when one fails
-    pub(crate) fn record(&self, workspace: &Path, target: &Path, folder: &Path) -> Result<bool> {
-        let ran = Command::new("cargo")
+    pub(crate) fn record(
+        &self,
+        workspace: &Path,
+        target: Option<&Path>,
+        folder: &Path,
+    ) -> Result<bool> {
+        let mut command = Command::new("cargo");
+        command
             .args(["test", "--quiet", "--lib", "-p", self.package, self.tests])
             .current_dir(workspace)
-            .env("CARGO_TARGET_DIR", target)
-            .env("BLOODCAD_STEP_LOGS", folder)
-            .output()
-            .wrap_err("cargo does not run")?;
+            // the models have two threads that take pieces
+            .env("RAYON_NUM_THREADS", "2")
+            .env("BLOODCAD_STEP_LOGS", folder);
+        if let Some(target) = target {
+            command.env("CARGO_TARGET_DIR", target);
+        }
+        let ran = command.output().wrap_err("cargo does not run")?;
         let said = String::from_utf8_lossy(&ran.stdout);
         if !said.contains("test result") {
             let why = String::from_utf8_lossy(&ran.stderr);
@@ -84,13 +100,21 @@ pub(crate) fn lists_in(folder: &Path) -> Result<Vec<PathBuf>> {
 /// Records the steps of the real code as it is, and compares all of them
 pub(crate) fn compare_all(here: &Path, only: &Only, jobs: usize) -> Result<bool> {
     let workspace = here.join("../..");
-    let target = workspace.join("target");
     let base = made(here, "logs")?;
     let mut all = Vec::new();
     for recorder in &RECORDERS {
+        // a word that is the name of another model leaves this one out
+        let is_other = |word: &String| {
+            RECORDERS
+                .iter()
+                .any(|r| r.model == word && r.model != recorder.model)
+        };
+        if only.0.iter().any(is_other) {
+            continue;
+        }
         let folder = base.join(recorder.model);
         fs::create_dir(&folder)?;
-        if !recorder.record(&workspace, &target, &folder)? {
+        if !recorder.record(&workspace, None, &folder)? {
             bail!("the tests {} fail", recorder.tests);
         }
         for path in lists_in(&folder)? {

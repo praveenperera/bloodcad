@@ -172,7 +172,7 @@ End(r, step, word) ==
     /\ pc' = [pc EXCEPT ![r] = step]
     /\ told' = [told EXCEPT ![r] = word]
     /\ mind' = [mind EXCEPT ![r] = ""]
-    /\ held' = [held EXCEPT ![r] = {}]
+    /\ held' = [held EXCEPT ![r] = IF Fault = "keeps lock" THEN @ ELSE {}]
     /\ seen' = [seen EXCEPT ![r] = [f \in Folders |-> NoRecord]]
     /\ saw' = [saw EXCEPT ![r] = [f \in Folders |-> NoFiles]]
     /\ at' = [at EXCEPT ![r] = 1]
