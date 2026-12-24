@@ -177,6 +177,7 @@ fn place_of(j: &Joint) -> V3 {
     match j.check().unwrap_err() {
         JointFault::Blocked { place, .. }
         | JointFault::Jams { place, .. }
+        | JointFault::SwingJams { place, .. }
         | JointFault::Tight { place, .. }
         | JointFault::Unlatched { place, .. }
         | JointFault::SpringBlocked { place, .. } => place,

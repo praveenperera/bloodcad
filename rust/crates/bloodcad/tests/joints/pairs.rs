@@ -361,3 +361,37 @@ fn a_latch_that_no_finger_opens_is_refused() {
     assert!(less.unwrap().is_gt() && more.unwrap().is_lt(), "{found}");
     assert_eq!(fault.required, Some(Quantity::from(Force::newtons(10.0))));
 }
+
+#[test]
+fn a_lamp_on_a_ball_keeps_clear_of_everything_around_it_or_is_refused() {
+    let sizes = BallJointSizes {
+        ball: mm(14.0),
+        stem: mm(6.0),
+        grip: mm(0.4),
+        reach: mm(16.0),
+        allowed_strain: 0.04,
+    };
+    let j = BallJointOptions::new(sizes).make().unwrap();
+    // no single way tells all that it does
+    assert!(j.travel().is_none());
+    let swing = j.swing().unwrap();
+    assert!(swing.most() > degrees(35.0));
+    // a post of 4 x 4 x 34 mm on a bar under the socket
+    let with_post = |x: f64| {
+        let bar = boxed([x + 2.0, 4.0, 1.0], [0.0, -2.0, 0.0]);
+        let post = boxed([4.0, 4.0, 34.0], [x - 2.0, -2.0, 0.0]);
+        j.join_first(&bar.join(&post).unwrap()).unwrap()
+    };
+    let fault = with_post(14.0).check().unwrap_err();
+    assert_eq!(fault.code, FaultCode::Collides);
+    assert!(fault.reason.contains("the stem leans by"), "{fault}");
+    let far = with_post(17.0);
+    far.check().unwrap();
+    // a lamp that is long to one side comes there once somebody turns it
+    let top = far.second().bounds().high.z.in_mm();
+    let lamp = boxed([2.0, 28.0, 2.0], [-1.0, -14.0, top - 0.5]);
+    let fault = far.join_second(&lamp).unwrap().check().unwrap_err();
+    assert_eq!(fault.code, FaultCode::Collides);
+    let short = boxed([2.0, 6.0, 2.0], [-1.0, -3.0, top - 0.5]);
+    far.join_second(&short).unwrap().check().unwrap();
+}

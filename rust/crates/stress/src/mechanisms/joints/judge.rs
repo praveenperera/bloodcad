@@ -192,6 +192,10 @@ fn judge_verdict(v: &mut MechanismVerdict, j: &Joint) {
             };
             way.is_closed(v, j.clearance(), from, (value + AROUND).min(high));
         }
+        // another family judges where these stand
+        Err(e @ (JointFault::SwingJams { .. } | JointFault::SwingUnclear { .. })) => {
+            v.refused = Some(e.to_string());
+        }
         Err(JointFault::InPieces { half }) => {
             let count = j.half(half).bodies().expect("nobody stops it").len();
             let name = if half == JointHalf::First {
@@ -257,7 +261,9 @@ fn judge_promise(v: &mut MechanismVerdict, j: &Joint, extra: Option<&Solid>) {
         };
         way.is_free(v, gap);
     }
-    if let Some(t) = j.travel() {
+    // two of all swings, as a file tells about one way at a time
+    let swings = j.swing().map(|s| [-90.0, 0.0].map(|side| s.toward(side)));
+    for t in j.travel().into_iter().chain(swings.iter().flatten()) {
         let way = Way {
             going: j.second(),
             t,

@@ -215,7 +215,7 @@ New for models in `bloodcad`: `Motion` (`with_part`, `with_moving`, `with_still`
 | `joint_snap` | `joint/snap.rs`, `joint/bend.rs`, `joint/spring.rs` | same, and `Joint::bend` tells how far it bends in mm |
 | `joint_tongue` | `joint/tongue.rs` | same |
 | `joint_slide` | `joint/slide.rs` | same |
-| `joint_ball` | `joint/ball.rs` | same |
+| `joint_ball` | `joint/ball.rs`, `joint/swing.rs` | same shapes, and every lean and every turn is proven, see below |
 | `joint_bayonet` | `joint/bayonet.rs` | same |
 | `joint_latch` | `joint/latch.rs`, `joint/latch/arm.rs`, `joint/latch/seat.rs` | same, with a finer sweep of the arm, see below |
 | `joint_latch_change` | `joint/latch/change.rs` | same |
@@ -232,6 +232,11 @@ said the same about seeds 1 to 40 of each kind, 360 of 360, before the changes b
   looked at, and not in the joint of the latch alone. `joint/spring.rs` now moves each spring from rest to its bend and proves that your
   own parts on both halves stay clear, by 0.2 mm at rest on its own half, where a printer would join them, and by 0.02 mm on the way.
   `ArmBlocked` is now `SpringBlocked`
+- **A ball joint goes to every side.** Blood swings the stem around x and calls that the whole way. So a post beside x passed, where the
+  stem runs into it, and so did a head that only touches after a turn of the stem. `joint/swing.rs` proves every lean to every side with
+  every turn around the stem at once: how near two places get depends only on how far they are from the middle of the ball and on their
+  angles to the stem, so no lean is left out and none is only looked at. `travel` is none for this joint, and `swing` tells how far it
+  leans
 - **The sweep of a latch.** The lid has to pass the arm at every place between rest and pulled. The steps between these places left out some
   of the arc of the tab, up to 0.02 mm for a short arm of 1.6 mm, and now 0.005 mm. No verdict in seeds 1 to 300 changed
 - **Faults say where.** Those that come from two parts near each other carry the gap and the place
@@ -262,6 +267,6 @@ whole ways and shares no code with the engine: ways in, travel, holds and refusa
 - `check` says nothing about parts that tilt
 
 New for models in `bloodcad`: `JointPair` (`join_first`, `join_second`, `cut_first`, `cut_second`, `with_latch`, `check`, `motion`, `assembly`, `place`,
-`way_in`, `travel`, `holds`, `bend`, `forced`, `extra`), made by `HingeOptions`, `BoxHingeOptions`, `FlatHingeOptions`, `SnapFitOptions`, `SnapRingOptions`,
+`way_in`, `travel`, `swing`, `holds`, `bend`, `forced`, `extra`), made by `HingeOptions`, `BoxHingeOptions`, `FlatHingeOptions`, `SnapFitOptions`, `SnapRingOptions`,
 `SnapTongueOptions`, `SnapLatchOptions`, `DovetailOptions`, `BoltLatchOptions`, `BallJointOptions` and `BayonetOptions`, and `Pocket` by `InsertOptions`,
 `NutOptions` and `BearingOptions`. New faults: `CannotAssemble` and `SpringBlocked`. [docs/joints.md](docs/joints.md) shows them.

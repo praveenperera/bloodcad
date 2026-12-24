@@ -64,7 +64,7 @@ impl Joint {
     /// that is smaller. The joint needs a [`travel`](Self::travel)
     pub fn with_latch(&self, latch: &SnapLatch, place: Placement) -> Result<Self, JointError> {
         let (travel, rest, mut latches) = match &self.moves {
-            Moves::No => {
+            Moves::No | Moves::Swings(_) => {
                 return Err(JointError::BadSize {
                     name: "travel of the joint",
                 });

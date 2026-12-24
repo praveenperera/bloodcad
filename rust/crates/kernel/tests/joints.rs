@@ -15,6 +15,7 @@ mod joints {
     mod refusals;
     mod seats;
     mod shapes;
+    mod swings;
 }
 
 /// The tangent of 22.5 degrees and the square root of 2, for level roofs and slopes of 45 degrees
@@ -112,6 +113,8 @@ fn verdict(j: &Joint) -> String {
     match e {
         JointFault::Blocked { step, .. } => format!("blocked {step}"),
         JointFault::Jams { value, .. } => format!("jams at {value:.2}"),
+        JointFault::SwingJams { .. } => "swing jams".into(),
+        JointFault::SwingUnclear { .. } => "swing unclear".into(),
         JointFault::Tight { .. } => "tight".into(),
         JointFault::Slips { hold } => format!("slips {hold}"),
         JointFault::Unlatched { value, .. } => format!("open at {value:.0}"),

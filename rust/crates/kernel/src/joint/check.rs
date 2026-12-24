@@ -6,6 +6,7 @@ use super::latch::Latched;
 use super::shape::slide;
 use super::size::JOINT_BITTEN;
 use super::spring::{PASSING, RESTING};
+use super::swing::{JointSwing, SwingGap, SwingNear};
 use super::{
     Gives, HeldBy, Joint, JointExtra, JointFault, JointHalf, JointTravel, Kept, Moves, motion_of,
     some_of,
@@ -87,6 +88,7 @@ impl Joint {
                 let to = repeats.map_or(travel.to, |r| travel.from + r);
                 jam(&self.first, &travel.clone().with_range(travel.from, to))
             }
+            (Moves::Swings(swing), _) => self.check_swing(swing),
             // nobody knows how far out an arm is while the lid moves: the lid pushes it, and a
             // finger may let go
             (Moves::Latched { travel, latched }, _) => jam(&Arc::new(latched.swept()?), travel),
@@ -95,6 +97,20 @@ impl Joint {
             (Moves::No, Gives::Nothing | Gives::Springs { .. }) => {
                 self.check_gap(&self.second.moved(self.place.map())?)
             }
+        }
+    }
+
+    /// Proves that every lean to every side with every turn keeps the clearance
+    fn check_swing(&self, swing: &JointSwing) -> Result<(), JointFault> {
+        // what is inside of the other half there has no surface near it, and stays inside
+        self.check_gap(&self.second.moved(swing.place.map())?)?;
+        let least = self.clearance - ROUNDING;
+        match swing.nearest_below(&self.first, &self.second, least)? {
+            SwingGap::Clear => Ok(()),
+            SwingGap::Below(SwingNear { gap, place, at }) => {
+                Err(JointFault::SwingJams { at, gap, place })
+            }
+            SwingGap::Unknown(at) => Err(JointFault::SwingUnclear { at }),
         }
     }
 
@@ -231,7 +247,7 @@ impl Joint {
                 latched: Latched { pulled, .. },
                 ..
             } => pulled,
-            Moves::No | Moves::Free { .. } => &self.first,
+            Moves::No | Moves::Free { .. } | Moves::Swings(_) => &self.first,
         }
     }
 }

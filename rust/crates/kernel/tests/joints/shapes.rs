@@ -159,7 +159,9 @@ pub(super) fn ball() -> BallJointSpec {
 #[test]
 fn a_ball_joint_snaps_in_swings_and_holds() {
     let j = ball_joint(ball()).unwrap();
-    let travel = j.travel().unwrap().clone();
+    // no single way is all that it does
+    assert_eq!(j.travel(), None);
+    let travel = j.swing().unwrap().toward(-90.0);
     assert!(travel.from == -travel.to && travel.to > 35.0);
     assert_sound(&j, 0.0);
     // a bit farther, the stem meets the rim

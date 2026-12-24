@@ -61,6 +61,46 @@ pub enum JointTravel {
     Slides(JointWay<Length>),
 }
 
+/// A second half on a ball, which leans to every side and turns around its own stem at the same time
+///
+/// [`JointPair::check`] proves all of that at once, also for your own parts
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct JointSwing(kernel::JointSwing);
+
+/// How a second half on a ball stands
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct JointLean {
+    /// How far the stem leans
+    pub lean: Angle,
+    /// To which side it leans, from x over y
+    pub toward: Angle,
+    /// How far the half has turned around its own stem, from x over y
+    pub turned: Angle,
+}
+
+impl JointSwing {
+    /// How far the stem leans to each side
+    pub fn most(&self) -> Angle {
+        Angle::degrees(self.0.most)
+    }
+
+    /// Where the second half is in the first
+    pub fn at(&self, at: JointLean) -> Move {
+        let at = kernel::JointLean {
+            lean: at.lean.in_degrees(),
+            toward: at.toward.in_degrees(),
+            turned: at.turned.in_degrees(),
+        };
+        Move(self.0.at(at).map())
+    }
+
+    /// One of the swings, for a picture: from one side over the middle to the other side. It is not
+    /// all that the joint does
+    pub fn toward(&self, side: Angle) -> JointWay<Angle> {
+        JointWay::of(&self.0.toward(side.in_degrees()))
+    }
+}
+
 /// A third part that stays with the first half, such as the pin of a hinge
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -204,9 +244,15 @@ impl JointPair {
         self.made.way_in().iter().map(JointTravel::of).collect()
     }
 
-    /// How the second half moves once it is in place
+    /// How the second half moves once it is in place, if it goes along one way. That is all that the
+    /// joint does. A ball joint has a [`swing`](Self::swing) instead
     pub fn travel(&self) -> Option<JointTravel> {
         self.made.travel().map(JointTravel::of)
+    }
+
+    /// How the second half moves if it leans to every side and turns around itself, as on a ball
+    pub fn swing(&self) -> Option<JointSwing> {
+        self.made.swing().copied().map(JointSwing)
     }
 
     /// The directions in which the second half cannot leave the first
@@ -285,7 +331,8 @@ impl JointPair {
     /// Proves that the halves go together, move through their range with their clearance, and hold
     /// each other, with your own parts on them
     ///
-    /// It covers every place on the way and not some of them. A hook, a rim or the arm of a latch
+    /// It covers every place on the way and not some of them, and for a ball joint every lean to every
+    /// side with every turn of the stem. A hook, a rim or the arm of a latch
     /// has to find the room to spring aside. This takes about a second, and up to half a minute for
     /// a large round joint with parts of your own
     pub fn check(&self) -> Result<()> {
@@ -296,8 +343,9 @@ impl JointPair {
 
     /// The joint in motion, with the parts `first`, `second` and `extra`
     ///
-    /// Add what is beside it to see whether it stays clear too. A latch is at rest here, and in the
-    /// way of its lid
+    /// Add what is beside it to see whether it stays clear too. It covers `way` and nothing else that
+    /// the joint may do, so for a ball joint join your parts to its halves and use
+    /// [`check`](Self::check). A latch is at rest here, and in the way of its lid
     pub fn motion<D: Drive>(&self, way: &JointWay<D>) -> Result<Motion<D>> {
         self.made
             .motion(&way.made)

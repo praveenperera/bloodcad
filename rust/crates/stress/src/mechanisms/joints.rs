@@ -2,10 +2,12 @@
 
 mod digest;
 mod judge;
+mod leans;
 mod make;
 
 pub(super) use digest::{digest_checked, digest_joint};
 pub(super) use judge::{judge_checked, judge_joint};
+pub(super) use leans::LeanCase;
 
 use bloodcad_kernel::{HingePin, Joint, Solid};
 

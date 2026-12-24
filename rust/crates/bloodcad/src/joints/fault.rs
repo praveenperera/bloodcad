@@ -130,6 +130,34 @@ impl Fault {
                     "cut your own parts back at this place, or keep them farther from the joint",
                 )
             }
+            JointFault::SwingJams { at, gap, place } => {
+                let [lean, toward, turned] = [
+                    at.lean,
+                    at.toward.rem_euclid(360.0),
+                    at.turned.rem_euclid(360.0),
+                ]
+                .map(|x| Angle::degrees(rough(x)));
+                let reason = format!(
+                    "the parts {} when the stem leans by {lean} to the side at {toward} from x, and has turned by {turned}",
+                    how_near(gap)
+                );
+                let code = if gap > 0.0 {
+                    FaultCode::TooClose
+                } else {
+                    FaultCode::Collides
+                };
+                near(plain(code, reason), gap, place).hint(
+                    "cut your own parts back, or keep them out of all that the stem sweeps. It leans to every side and turns around itself",
+                )
+            }
+            JointFault::SwingUnclear { at } => {
+                let lean = Angle::degrees(rough(at.lean));
+                let reason = format!(
+                    "it is not known whether the parts keep their clearance when the stem leans by {lean}, as they stay so close to it"
+                );
+                plain(FaultCode::Undecided, reason)
+                    .hint("give your own parts a little more room, or cut them back")
+            }
             JointFault::Tight { gap, place } => {
                 let reason = format!("the halves {} once they are together", how_near(gap));
                 let code = if gap > 0.0 {

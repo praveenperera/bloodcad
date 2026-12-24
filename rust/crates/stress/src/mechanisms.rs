@@ -8,6 +8,7 @@ mod motions;
 mod trees;
 
 pub use joints::JointKind;
+use joints::LeanCase;
 
 use mated::MateRun;
 use motions::{
@@ -68,6 +69,8 @@ pub enum Mechanism {
     Dents,
     /// Joined parts that move alike, or not quite
     Joins,
+    /// Ball joints with parts of their own on both halves
+    Leans,
     /// Joints of random sizes
     Joints(JointKind),
     /// The proofs of such joints, as they are and with a bar or a cut of their own
@@ -97,7 +100,7 @@ impl MechanismVerdict {
 
 impl Mechanism {
     /// Every family
-    pub const ALL: [Self; 43] = [
+    pub const ALL: [Self; 44] = [
         Self::Chains,
         Self::Loops,
         Self::Linkages,
@@ -123,6 +126,7 @@ impl Mechanism {
         Self::Hubs,
         Self::Dents,
         Self::Joins,
+        Self::Leans,
         Self::Joints(JointKind::Hinges),
         Self::Joints(JointKind::Flaps),
         Self::Joints(JointKind::Lids),
@@ -171,6 +175,7 @@ impl Mechanism {
             Self::Hubs => "hubs",
             Self::Dents => "dents",
             Self::Joins => "joins",
+            Self::Leans => "leans",
             Self::Joints(kind) => kind.name(),
             Self::Checked(kind) => kind.checked_name(),
         }
@@ -204,6 +209,13 @@ impl Mechanism {
             Self::Hubs => HubCase::new(seed).judge(),
             Self::Dents => DentCase::new(seed).judge(),
             Self::Joins => JoinCase::new(seed).judge(),
+            Self::Leans => match LeanCase::new(seed) {
+                Ok(c) => c.judge(),
+                Err(e) => MechanismVerdict {
+                    faults: vec![e],
+                    ..MechanismVerdict::default()
+                },
+            },
             Self::Joints(kind) => joints::judge_joint(kind, seed),
             Self::Checked(kind) => joints::judge_checked(kind, seed),
         }
@@ -237,6 +249,7 @@ impl Mechanism {
             Self::Hubs => HubCase::new(seed).digest(),
             Self::Dents => DentCase::new(seed).digest(),
             Self::Joins => JoinCase::new(seed).digest(),
+            Self::Leans => LeanCase::new(seed).map_or_else(|e| e, |c| c.digest()),
             Self::Joints(kind) => joints::digest_joint(kind, seed),
             Self::Checked(kind) => joints::digest_checked(kind, seed),
         }

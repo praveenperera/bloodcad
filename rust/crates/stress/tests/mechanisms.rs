@@ -162,6 +162,12 @@ fn joints_of_random_sizes_print_without_support_and_keep_their_clearance() {
 }
 
 #[test]
+fn a_ball_joint_swings_clear_of_its_posts_or_says_where_it_does_not() {
+    let (refused, compared) = judged(Mechanism::Leans, 0..12);
+    assert!(refused <= 4 && compared > 12, "{refused} {compared}");
+}
+
+#[test]
 fn proofs_of_joints_agree_with_the_judge_of_files() {
     for (kind, _) in JOINTS {
         // round parts in round sockets take the judge long

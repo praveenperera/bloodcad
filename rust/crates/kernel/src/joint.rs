@@ -16,6 +16,7 @@ mod size;
 mod slide;
 mod snap;
 mod spring;
+mod swing;
 mod tongue;
 
 use std::sync::Arc;
@@ -52,6 +53,7 @@ pub(crate) use size::{
 pub use slide::{BoltLatchSizes, BoltLatchSpec, DovetailSizes, DovetailSpec, bolt_latch, dovetail};
 pub use snap::{SnapFitSizes, SnapFitSpec, SnapRingSizes, SnapRingSpec, snap_fit, snap_ring};
 pub use spring::JointBend;
+pub use swing::{JointLean, JointSwing};
 pub use tongue::{SnapTongue, SnapTongueSizes, SnapTongueSpec, snap_tongue};
 
 /// One half of a joint
@@ -143,6 +145,8 @@ enum Moves {
         travel: JointTravel,
         repeats: Option<f64>,
     },
+    /// To every side, and around itself
+    Swings(JointSwing),
     /// Along a way, at whose end latches hold it
     Latched {
         travel: JointTravel,
@@ -392,11 +396,20 @@ impl Joint {
         self.bend
     }
 
-    /// How the second half moves once it is in place
+    /// How the second half moves once it is in place, if it goes along one way. That way is all that
+    /// the joint does. One that leans to every side has a [`swing`](Self::swing) instead
     pub fn travel(&self) -> Option<&JointTravel> {
         match &self.moves {
-            Moves::No => None,
+            Moves::No | Moves::Swings(_) => None,
             Moves::Free { travel, .. } | Moves::Latched { travel, .. } => Some(travel),
+        }
+    }
+
+    /// How the second half moves if it leans to every side and turns around itself, as on a ball
+    pub fn swing(&self) -> Option<&JointSwing> {
+        match &self.moves {
+            Moves::Swings(swing) => Some(swing),
+            Moves::No | Moves::Free { .. } | Moves::Latched { .. } => None,
         }
     }
 
@@ -437,6 +450,7 @@ impl Joint {
         })?;
         let moves = match &self.moves {
             Moves::No => Moves::No,
+            Moves::Swings(swing) => Moves::Swings(*swing),
             // a half with something on one side no longer looks the same after a part of a turn
             Moves::Free { travel, .. } => Moves::Free {
                 travel: travel.clone(),
@@ -469,8 +483,9 @@ impl Joint {
 
     /// The joint in motion, with the parts `first`, `second` and `extra`
     ///
-    /// Add your own parts to see whether they stay clear too. A latch is at rest here, and in the
-    /// way of its lid
+    /// Add your own parts to see whether they stay clear too. It covers this one movement and no
+    /// other, so for a joint that swings to every side only [`check`](Self::check) tells about all of
+    /// it. A latch is at rest here, and in the way of its lid
     pub fn motion(&self, travel: &JointTravel) -> Result<Motion, MotionError> {
         motion_of(&self.first, &self.second, self.extra.as_ref(), travel)
     }

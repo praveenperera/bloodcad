@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use super::{JointError, JointHalf, LatchChange};
+use super::{JointError, JointHalf, JointLean, LatchChange};
 use crate::budget::Limit;
 use crate::error::ShapeError;
 use crate::motion::MotionError;
@@ -31,6 +31,20 @@ pub enum JointFault {
         gap: f64,
         /// The middle between them, in the first half
         place: V3,
+    },
+    /// The second half does not swing and turn freely, as on a ball
+    SwingJams {
+        /// How the second half stands then
+        at: JointLean,
+        /// The gap there in mm, and 0 if parts meet
+        gap: f64,
+        /// The middle between them, in the first half
+        place: V3,
+    },
+    /// The swing of a half is too close to its clearance to tell whether it keeps that
+    SwingUnclear {
+        /// How the second half stands there
+        at: JointLean,
     },
     /// The halves are too close or share space once they are together
     Tight {
@@ -102,6 +116,16 @@ impl fmt::Display for JointFault {
                 write!(f, "a part is blocked on the way in, in movement {step}")
             }
             Self::Jams { value, .. } => write!(f, "the joint jams when the drive is at {value}"),
+            Self::SwingJams { at, gap, .. } => write!(
+                f,
+                "the halves are {gap} mm apart when the second one leans by {} degrees towards {} and has turned by {}",
+                at.lean, at.toward, at.turned
+            ),
+            Self::SwingUnclear { at } => write!(
+                f,
+                "the halves may or may not keep their clearance when the second one leans by {} degrees towards {}",
+                at.lean, at.toward
+            ),
             Self::Tight { gap, .. } => {
                 write!(f, "the halves are {gap} mm apart once they are in place")
             }

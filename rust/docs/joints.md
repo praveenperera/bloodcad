@@ -94,15 +94,28 @@ fn main() -> bloodcad::Result<()> {
 - `first` stays and `second` moves. Both lie on z = 0 and need no supports. `place` puts the second one where it belongs in the first
 - `extra` is a third part, such as a pin or a keeper. For a split bearing seat it is the other half of the housing
 - `join_first`, `join_second`, `cut_first` and `cut_second` change a half the way it prints. Do not turn a half over
-- `way_in` tells how the halves go together, `travel` how they move then, and `holds` where they cannot leave each other
-- `motion` gives the joint as a `Motion`, for what else is beside it. `assembly` gives all parts in place
+- `way_in` tells how the halves go together, `travel` how they move then, and `holds` where they cannot leave each other. A ball joint
+  has a `swing` instead of a `travel`, as it goes many ways
+- `motion` gives one movement of the joint as a `Motion`, for what else is beside it. `assembly` gives all parts in place
 
 ## What the check proves
 
 `check` covers the whole way and not some places of it. Call it again once all of your own parts are on.
 
 - The halves go together, bent if they have to bend. A pin goes in last, and stays in unless it needs glue
-- All parts keep `clearance` over the whole travel, and no hold gives way
+- All parts keep `clearance` over the whole travel, and no hold gives way. That is all that these joints do:
+
+| Joint | What is proven |
+| --- | --- |
+| Hinges | From flat open to folded, 180 degrees. Nothing of the joint stops the halves there, only your own parts do |
+| Box hinge | From open by 180 degrees to shut. The joint lets the lid fall back by up to 50 degrees more, so stop it before if that matters |
+| Flat hinge | From `from` to `to`, where the joint stops |
+| Snap ring | A whole turn |
+| Dovetail | The whole rail, and on until the slider is off |
+| Bolt | From in to out, where the joint stops |
+| Ball joint | Every lean of the stem to every side up to `swing().most()`, with every turn around itself. A head that is not round counts too |
+| Snap fit, tongue, bayonet | They stay where they are after the way in |
+
 - What springs aside finds the room for it. No part of yours is in its way out, or within 0.2 mm of it on the same half, where a printer would
   join them
 - With a latch, the lid passes the arm wherever a finger or the lid pushes that. At rest the arm keeps the lid shut, even when the lid
@@ -123,7 +136,8 @@ nearest one that does:
 - `allowed_strain` is a share, so 0.02 is 2 percent. The library knows no materials and does not guess
 - The parts are rigid in between: the way in is proven with a spring at its most bent, and the room of the spring apart from that
 - The prongs of a pin are proven to pass their hole, but not along the way that each one bends
-- Parts go straight. A lid that jams because somebody tilts it is not found
+- Parts go straight. A lid that jams because somebody tilts it is not found, nor what a loose joint does within its play
+- `motion` covers the one movement that you give it. For a ball joint, join your parts to its halves and use `check`
 - Nothing keeps a `SnapFitOptions` from sliding along its width. Use two, or a guide
 - Only friction keeps a bolt or a bayonet shut, and only screws keep a split bearing seat together
 - First layers often spread. Turn on their compensation in the slicer, or a joint that prints in place may fuse at the bed

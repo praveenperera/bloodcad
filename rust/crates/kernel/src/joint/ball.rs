@@ -3,17 +3,17 @@
 use std::f64::consts::{FRAC_PI_2, PI};
 use std::sync::Arc;
 
-use super::shape::{boxed, every_way, held, shifted, slide_in, turn};
+use super::shape::{boxed, every_way, held, shifted, slide_in};
 use super::size::{
     JOINT_EIGHTH, JOINT_FACET, JOINT_GAP, JOINT_SLANT, JOINT_WALL, joined, lathe, size_between,
     size_from,
 };
 use super::spring::{Drawn, Made, Spring, SpringShape, bent};
-use super::{Gives, Joint, JointError, JointForced, JointHalf, Moves};
+use super::{Gives, Joint, JointError, JointForced, JointHalf, JointSwing, Moves};
 use crate::affine::Affine;
 use crate::gear::polar;
 use crate::path::Path;
-use crate::plane::{Axis, Direction};
+use crate::plane::Direction;
 use crate::profile::Profile;
 use crate::sweep::revolve;
 use crate::tolerance::Tolerance;
@@ -84,8 +84,9 @@ const LEAST_SWING: f64 = 5.0;
 /// A ball joint
 ///
 /// The socket prints with its opening up and the ball on its flat end, with the stem up. The stem
-/// swings in every direction, and [`Joint::travel`] swings it around x. Join your part to the end of
-/// the stem and to the foot of the socket
+/// swings to every side as far as [`Joint::swing`] tells, and turns around itself meanwhile.
+/// [`Joint::check`] proves all of that, also for the parts that you join to the end of the stem and
+/// to the foot of the socket, whatever their shape
 ///
 /// [`Joint::bend`] takes each finger as a beam as thick as the wall and its curve together. That
 /// is more than a real finger stretches
@@ -184,10 +185,6 @@ pub fn ball_joint(spec: BallJointSpec) -> Result<Joint, JointError> {
     let second = revolve(&ball, 360.0, Tolerance::STANDARD)?;
 
     let place = shifted(0.0, 0.0, outer - flat);
-    let around = Axis {
-        through: v3(0.0, 0.0, outer),
-        direction: Direction::X,
-    };
     // up, the ball moves until it comes to the rim
     let play = (up - (r * r - mouth * mouth).sqrt()).max(2.0 * c) + 0.05;
     let still = Joint::of(first, second, place, c);
@@ -209,10 +206,11 @@ pub fn ball_joint(spec: BallJointSpec) -> Result<Joint, JointError> {
             },
         },
         bend: Some(bend),
-        moves: Moves::Free {
-            travel: turn(place, around, -swing, swing),
-            repeats: None,
-        },
+        moves: Moves::Swings(JointSwing {
+            place,
+            middle: v3(0.0, 0.0, outer),
+            most: swing,
+        }),
         holds: held(every_way(), play),
         ..still
     })

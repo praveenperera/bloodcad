@@ -78,7 +78,9 @@ fn joint_text(j: &Joint) -> String {
         let [first, second] = [&f.first, &f.second].map(|s| digest_of(s));
         add(format!(" forced {first} {second}"));
     }
-    if let Some(t) = j.travel() {
+    // the reference only knows one swing around x
+    let swing = j.swing().map(|s| s.toward(-90.0));
+    if let Some(t) = j.travel().or(swing.as_ref()) {
         add(format!(" moves {}", travel_text(t)));
     }
     let holds = j.holds().iter().flat_map(|h| {
@@ -103,12 +105,14 @@ pub(in super::super) fn digest_joint(kind: JointKind, seed: u64) -> String {
 }
 
 /// What the check says about a joint
-fn verdict(j: &Joint) -> String {
+pub(super) fn verdict(j: &Joint) -> String {
     match j.check() {
         Ok(()) => "ok".into(),
         Err(e) => match e {
             JointFault::Blocked { step, .. } => format!("blocked {step}"),
             JointFault::Jams { value, .. } => format!("jams {value:.1}"),
+            JointFault::SwingJams { gap, .. } => format!("jams near {gap:.2}"),
+            JointFault::SwingUnclear { .. } => "swing unclear".into(),
             JointFault::Slips { hold } => format!("slips {hold}"),
             JointFault::Tight { gap, .. } => format!("tight {gap:.3}"),
             JointFault::ArmLoose => "loose".into(),
