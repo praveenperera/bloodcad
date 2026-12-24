@@ -15,6 +15,18 @@ bloodcad explain open_path                                          # what a cod
 The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bcad), [channel](../models/channel.bcad) and
 [bassinet](../models/bassinet.bcad) show most of it. The last one has curved skins and parts with a spot.
 
+| Model | It shows |
+| --- | --- |
+| [bracket](../models/bracket.bcad) | an outline with an arc, holes with a countersink, and a bevel along one edge |
+| [crank](../models/crank.bcad) | parts that turn and slide on each other, and the gaps between them |
+| [duct](../models/duct.bcad) | a sweep from a round outline to a flat one, and a fault in words of its own |
+| [handle](../models/handle.bcad) | a grip through ovals with a round end |
+| [knob](../models/knob.bcad) | a grip and letters around a round part, and a check that a nozzle can draw them |
+| [label](../models/label.bcad) | a sign that grows with its text, raised and engraved |
+| [measure](../models/measure.bcad) | an STL file as an input, and what its faces are |
+| [sensorbox](../models/sensorbox.bcad) | a tray with posts, vents and raised letters on its floor |
+| [vase](../models/vase.bcad) | a turned part with a hollow, and a picture from a formula all the way around |
+
 An export draws the design too. Look at `pictures/overview.png` in its folder first, and at `pictures/assembled.png`, which has the finished object from
 six sides and cut open: a wall that is missing shows there and in no number. `note:` in the answer says what a picture found, or why there is none.
 None of it stops an export, see [pictures.md](pictures.md).
