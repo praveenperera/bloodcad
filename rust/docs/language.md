@@ -250,7 +250,7 @@ fn build() -> Result<Design> {
     // the uprights of the plate, the foot of the post, and its rim
     let part = part.fillet(edges().straight().along(Z), radius: 5mm)?
     let part = part.fillet(edges().round().concave().with_radius(6mm), radius: 3mm)?
-    let part = part.chamfer(edges().beside(faces().named("post")).beside(faces().facing(Z)).convex(), size: 1mm)?
+    let part = part.chamfer(edges().beside(faces().named("post")).beside(faces().flat().facing(Z)).convex(), size: 1mm)?
     design(parts: [part("post", part)?])
 }
 ```
@@ -268,10 +268,10 @@ fn build() -> Result<Design> {
 
 ## Walls, plates and offsets
 
-- `solid.shell(open: faces().facing(Z), wall: 2mm)?` hollows a part out. The outside keeps its size, and the faces that you name stay open.
+- `solid.shell(open: faces().flat().facing(Z), wall: 2mm)?` hollows a part out. The outside keeps its size, and the faces that you name stay open.
   `solid.hollow(wall: 2mm)?` leaves the space closed. `solid.shell_around(open: .., wall: 2mm)?` puts the wall outside and takes the part away
 - `solid.offset(0.2mm)?` grows the whole part, as for the room around it, and shrinks it for a distance below zero.
-  `solid.move_faces(faces().facing(Z), distance: 5mm)?` moves some faces and keeps edges sharp, and `solid.thicken(face, thickness: 3mm)?` is
+  `solid.move_faces(faces().flat().facing(Z), distance: 5mm)?` moves some faces and keeps edges sharp, and `solid.thicken(face, thickness: 3mm)?` is
   a plate over them
 - A wall that would be uneven is refused with its place. `any_shell`, `any_hollow`, `any_shell_around` and `any_offset` try the exact way and
   then a grid: `.solid` is the part, and `.way` says how far off it is
@@ -306,7 +306,7 @@ fn build() -> Result<Design> {
 - `part.drill(at: (0mm, 0mm, 5mm), way: -Z, radius: 2.1mm, head: .Countersink(4.2mm, 90deg))?` drills all the way through from where the drill
   enters, or as deep as `depth: 6mm`. `.Counterbore(radius: 4mm, depth: 3mm)` is the step for a cap screw
 - `part.pocket(face, drawing, depth: 3mm)?` and `part.boss(face, drawing, height: 6mm)?` put the origin of the drawing into the middle of the face
-- `part.push_faces(faces().facing(-Z), distance: 2mm)?` moves faces, and rounds, chamfers and countersinks beside them follow.
+- `part.push_faces(faces().flat().facing(-Z), distance: 2mm)?` moves faces, and rounds, chamfers and countersinks beside them follow.
   `part.move_feature(hole, by: (5mm, 0mm, 0mm))?`, `part.resize_feature(hole, radius: 2.5mm)?` and
   `part.change_edge(round, finish: .Chamfer(2mm))?` change what `find_feature` has found, also in a part from a file
 - A feature belongs to the solid that it was found on, so find it again after each step
@@ -543,8 +543,9 @@ Ends and patterns
 ## Limits
 
 A run has a budget of steps, list elements, text length, triangles, memory and time. A model that needs more stops with the code of the limit, such as
-`too_many_steps`, `list_too_long` or `text_too_long`. A second name for a large value, or a list that holds it 300 times, takes no more memory than the
-value itself. A type holds at most 100 values, counted all the way down, at most 32 levels deep. A tuple, a record
+`too_many_steps`, `list_too_long` or `text_too_long`. There are 2,000,000 steps. Each round of a loop and each call takes one, also a call of
+a function of the model. So a value that is the same in every round is worked out once, in a `let` above the loop. A second name for a large value,
+or a list that holds it 300 times, takes no more memory than the value itself. A type holds at most 100 values, counted all the way down, at most 32 levels deep. A tuple, a record
 and a list count as one more than what they hold, an enum as one more than
 its largest case holds. Functions call each other at most 50 deep, and brackets, blocks and calls lie in each other about 80 deep,
 where a block counts twice. A `match` is refused when its cases are too many to look through. The clock, the network
