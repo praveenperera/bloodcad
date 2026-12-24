@@ -94,6 +94,9 @@ fn stops(long: f64, step: f64, close: f64) -> Vec<f64> {
     out
 }
 
+/// Where to look how wide a wall is, as shares of its height
+const LEAN_LOOKS: [f64; 5] = [0.1, 0.3, 0.5, 0.7, 0.9]
+
 /// The wall of a hole or a post that is looked for on one line
 struct Bore { hole: bool, outline: Outline, end: Option<f64>, flat: bool, through: bool, ring: bool, arc: f64, within: f64, rim: Vec<Rim> }
 
@@ -167,6 +170,53 @@ fn Bore.enough(b: Bore, seen: Seen) -> bool {
     let most: f64 = 0.0
     for r in b.rim { most = most.max(r.degrees) }
     seen.count > 0 && seen.degrees >= (b.arc - 2.0 * most).max(b.arc / 2.0)
+}
+
+/// The wall between two heights. When it is not there, but one that leans is, the answer tells how to ask for that
+fn Bore.in_range(b: Bore, s: Shape, f: Frame, range: Range) -> One {
+    match b.at_place(s, f, .Some(range), false) {
+        .Right(said) => .Right(said.clone())
+        .Wrong(said) => .Wrong(if b.leans(s, f, range) is .Some(why) { "$said. $why" } else { said.clone() })
+    }
+}
+
+/// How wide a round wall is at both ends of a range, if it gets evenly wider or narrower, and which words check that
+fn Bore.leans(b: Bore, s: Shape, f: Frame, range: Range) -> Option<str> {
+    let .Circle { across } = b.outline else { return .None }
+    if b.end.is_some() || !std.f64.is_finite(range.from) || !std.f64.is_finite(range.to) { return .None }
+    let wide: Vec<f64> = []
+    for share in LEAN_LOOKS {
+        let best: Option<f64> = .None
+        for l in s.loops(f, range.from + (range.to - range.from) * share) {
+            if l.area < 0.0 != b.hole || l.points.len() < 8 { continue }
+            let .Some(r) = ring_of(l.points) else { continue }
+            if r.off > 0.03 * r.radius + 0.02 || (r.x * r.x + r.y * r.y).sqrt() > b.within + SPECK { continue }
+            // the corners lie on the circle, and the flat pieces between them do not
+            let d: f64 = 0.0
+            for p in l.points { d = d.max(2.0 * (p.0 * p.0 + p.1 * p.1).sqrt()) }
+            // of rings around each other, the one that is most like it
+            let closer = if best is .Some(x) { (d - across).abs() < (x - across).abs() } else { true }
+            if closer { best = .Some(d) }
+        }
+        let .Some(x) = best else { return .None }
+        wide.push(x)
+    }
+    let n = wide.len()
+    // a wall that goes straight up in some place is none that leans
+    for k in 1..n { if ((wide[k] - wide[k - 1]) * (wide[n - 1] - wide[0]).signum()) < 1e-3 { return .None } }
+    let slope = (wide[n - 1] - wide[0]) / (LEAN_LOOKS[n - 1] - LEAN_LOOKS[0])
+    let start = wide[0] - slope * LEAN_LOOKS[0]
+    let (first, last) = ((start * 1e3).round() / 1e3, ((start + slope) * 1e3).round() / 1e3)
+    let nearest = if b.hole { "`nearest` instead of `hole` checks how narrow it gets" } else { "`farthest` instead of `post` checks how wide it gets" }
+    if first > 0.0 && last > 0.0 {
+        let outline: Outline = .Circle { across: first }
+        let cone = Bore { hole: b.hole, outline, end: .Some(last), flat: b.flat, through: b.through, ring: b.ring, arc: b.arc, within: b.within, rim: outline.rim(b.within, b.arc) }
+        // it is only told when it holds
+        if cone.at_place(s, f, .Some(range), false) is .Right(_) {
+            return .Some("The wall is a cone there, from d ${brief(first)} at ${brief(range.from)} to d ${brief(last)} at ${brief(range.to)}. `${b.name()} d ${brief(first)} to ${brief(last)}` checks that, and $nearest")
+        }
+    }
+    .Some("The wall leans there, with d ${brief(wide[0])} near ${brief(range.from)} and d ${brief(wide[n - 1])} near ${brief(range.to)}. $nearest")
 }
 
 fn Bore.at_place(b: Bore, s: Shape, f: Frame, range: Option<Range>, pinned: bool) -> One {

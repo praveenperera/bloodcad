@@ -209,6 +209,8 @@ A fact that cannot hold says what the file has instead. So to measure something,
   only, and for its shape with `post`, `hole` or `farthest`.
 - An `edge` is a place where two faces would meet without the rounding, not a place on the rounding.
 - A hole that goes on into a bend or into another hole has no clear end there. Write `out` for this end.
+- A socket or a bore that widens to its mouth is no `hole d 50`, since that has one width all the way. `hole d 50 to 52 at 0 0 from 0 to 40` asks for
+  the cone, and `nearest d 50` with the same place asks only how narrow it gets. The answer to a failed `hole` or `post` names both widths.
 - For a hole that a slot or another hole cuts, ask with `arc` for the part of the edge that is there, or for heights beside the cut. With `arc`
   only the wall counts, and not what is in the middle of the hole.
 - The answer to a hole or a post says where its wall ends. `from 0 to 6..10` means at 6 in some places and at 10 in others, as on a slanted face.
