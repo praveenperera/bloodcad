@@ -101,10 +101,11 @@ an 18 mm arm leaning 45 degrees, 5 mm fits and 7 mm does not. In a still narrowe
 a large fillet can fail with `NoEdgeRoom` although the ball fits, and a smaller one works. So can
 the foot of a post that leans: 9 of 240 random ones did.
 On a rounded rim under a dome, the radius has to be smaller than that of the corners of the walls.
+An arc that ends at the sides of a part can be refused at any size. Work the full circle, then
+cut it to width.
 
 The foot of a screw post may stand on the round between a floor and a wall. The ball has to fit
-between the post and the wall: 3 mm of air above a round of 6 mm take a foot of 1.2 mm, and
-`fillet_room` tells how much there is elsewhere.
+between the post and the wall: 3 mm of air above a round of 6 mm take a foot of 1.2 mm.
 Two feet are refused with `BadEdge`: that of a post which only just touches a wall or leans into
 it, because the edge fades out there, and that around the blunt ends of a thread ridge. Round the
 flanks of the ridge alone, or `blend` the ridge or the post with the wall.
