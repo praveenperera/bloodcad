@@ -4,9 +4,9 @@ This table is for people who port the rest of the kernel, and for people who com
 for each file of the Blood package `cad` which module of `crates/kernel/src` holds it, and in what it differs. Whoever ports
 a function changes its row in the same commit.
 
-Five areas have tables of their own: [choosing, measuring and features](PORTED-topology.md), [fields, lattices and free-form
-surfaces](PORTED-fields.md), [files of other programs](PORTED-files.md), [surface detail](PORTED-detail.md), and
-[assemblies, gears, joints and motion](PORTED-mechanisms.md).
+Six areas have tables of their own: [choosing, measuring and features](PORTED-topology.md), [fields, lattices and free-form
+surfaces](PORTED-fields.md), [files of other programs](PORTED-files.md), [surface detail](PORTED-detail.md),
+[assemblies, gears, joints and motion](PORTED-mechanisms.md), and [pictures](PORTED-pictures.md).
 
 - **Ported**: every function that something ported needs is there, with the same method, constants and order of steps.
   What is missing of such a file stands in its row
@@ -61,7 +61,7 @@ surfaces](PORTED-fields.md), [files of other programs](PORTED-files.md), [surfac
 | `error` | `error.rs` | Changed, see above. `EdgeTooLarge` not yet, it comes with bevels |
 | `exact` | `exact.rs` | Ported. A sign is an enum instead of a number |
 | `faces` | `faces.rs` | Ported. `without_seams` not yet |
-| `feature_join` | `boolean/many.rs`, `section.rs` | `join_all`, `cut_all` and `Solid.section`, which gives nothing in place of `Missed`. `boolean_steps`, `check_boolean`, `halved` and `split_by` not yet |
+| `feature_join` | `boolean/many.rs`, `section.rs` | `join_all`, `cut_all` and `Solid.section`, which gives nothing in place of `Missed`. The rest is in [PORTED-topology.md](PORTED-topology.md) |
 | `fit` | `nearest.rs`, `gap.rs` | Ported. `interference` is in `interference.rs`, see [PORTED-mechanisms.md](PORTED-mechanisms.md). Changed on purpose: the least distance goes down the search trees of both solids at once, and `gap_to` answers without an intersection where only the gap is wanted. The numbers are the same |
 | `fold` | `fold.rs`, `fold/{place,sides,spot,wall}.rs`, `facet.rs` | Ported |
 | `fold_near` | `boolean/thin.rs`, `in_file.rs` | Ported |

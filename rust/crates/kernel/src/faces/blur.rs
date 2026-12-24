@@ -75,6 +75,14 @@ impl Blur {
         Self::of_faces(self.rows.iter().filter_map(|&(f, e)| Some((now(f)?, e))))
     }
 
+    /// Gives a new face with a number behind all others the error of another one
+    pub(crate) fn copy(&mut self, from: FaceNumber, to: FaceNumber) {
+        let error = self.of(from);
+        if error > 0.0 {
+            self.rows.push((to, error));
+        }
+    }
+
     /// The errors of new faces that take over the triangles of old ones
     pub(crate) fn taken_over(
         &self,
@@ -104,6 +112,14 @@ mod tests {
         (0..s.face_count())
             .map(|f| s.grid_error(FaceNumber::new(f)))
             .collect()
+    }
+
+    #[test]
+    fn a_part_of_a_face_with_a_name_keeps_the_error() {
+        let grid = blurred(10.0, 0.25);
+        let first = grid.triangles().next().unwrap();
+        let named = grid.tagged(&[first], &"spot".into());
+        assert_eq!(errors(&named), [0.25; 7]);
     }
 
     #[test]

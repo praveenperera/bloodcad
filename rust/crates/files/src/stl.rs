@@ -25,6 +25,14 @@ const FACET: usize = 50;
 /// the number of triangles is refused. The result may hold several bodies, see
 /// [`Mesh::to_solids`]
 pub fn read_stl(data: &[u8], unit: FileUnit) -> Result<Mesh, ImportError> {
+    mesh_of(read_stl_facets(data, unit)?)
+}
+
+/// The corners of each triangle that an STL file lists, in mm and in the order of the file
+///
+/// For numbers of triangles that another file gives. [`read_stl`] leaves some triangles out, and here
+/// all of them are in
+pub fn read_stl_facets(data: &[u8], unit: FileUnit) -> Result<Vec<[V3; 3]>, ImportError> {
     check_length(data)?;
     let scale = unit.millimeters();
     let wrong = |wanted: u64| ImportErrorKind::WrongLength {
@@ -39,11 +47,11 @@ pub fn read_stl(data: &[u8], unit: FileUnit) -> Result<Mesh, ImportError> {
     if let Some((wanted, facets)) = binary
         && facets.len() as u64 == wanted
     {
-        return mesh_of(read_binary(facets, scale)?);
+        return read_binary(facets, scale);
     }
     let text = without_mark(data);
     if is_text(text) {
-        return mesh_of(read_text(text, scale)?);
+        return read_text(text, scale);
     }
     let wanted = binary.map_or(0, |(facets, _)| facets);
     Err(wrong(HEAD as u64 + wanted).into())
@@ -177,3 +185,6 @@ pub(crate) fn push_numbers(out: &mut String, numbers: [f32; 3]) {
         write!(out, " {x:?}").expect("a string takes everything");
     }
 }
+
+#[cfg(kani)]
+mod proofs;

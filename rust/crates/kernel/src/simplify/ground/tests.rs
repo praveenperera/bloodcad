@@ -60,7 +60,7 @@ fn a_regular_grid_goes_away_and_leaves_no_pile_of_pieces() {
     });
     // one new triangle needs one piece at most of each old one
     assert_eq!(most.max(), Some(1));
-    assert_eq!(t.solid().triangle_count(), 12);
+    assert_eq!(t.solid().unwrap().triangle_count(), 12);
 }
 
 #[test]

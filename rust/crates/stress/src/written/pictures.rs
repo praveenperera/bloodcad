@@ -6,6 +6,15 @@ use super::Contents;
 use super::damage::Damage;
 use crate::dice::Dice;
 
+/// The lower half of 16 bits, apart from the upper one but for a solid pixel
+fn lower(upper: u8) -> u8 {
+    if upper == u8::MAX {
+        upper
+    } else {
+        upper / 2 + 100
+    }
+}
+
 pub(super) fn png(d: &mut Dice, damage: &mut Damage) -> (Vec<u8>, Contents) {
     let (columns, rows) = (2 + d.row(20), 2 + d.row(20));
     let grays: Vec<u8> = (0..columns * rows).map(|_| d.roll() as u8).collect();
@@ -28,8 +37,7 @@ pub(super) fn png(d: &mut Dice, damage: &mut Damage) -> (Vec<u8>, Contents) {
         };
         for &s in samples {
             data.push(s);
-            // the lower half of 16 bits, which does not count
-            data.extend(is_wide.then(|| s / 2 + 100));
+            data.extend(is_wide.then(|| lower(s)));
         }
     }
     let mut out = Vec::new();
@@ -41,9 +49,13 @@ pub(super) fn png(d: &mut Dice, damage: &mut Damage) -> (Vec<u8>, Contents) {
         .write_image_data(&data)
         .expect("all pixels are there");
     writer.finish().expect("memory takes everything");
+    let height = |&g: &u8| {
+        let low = if is_wide { lower(g) } else { g };
+        f64::from(u16::from_be_bytes([g, low])) / 65535.0
+    };
     let contents = Contents::Heights {
         columns,
-        sum: grays.iter().map(|&g| f64::from(g) / 255.0).sum(),
+        sum: grays.iter().map(height).sum(),
     };
     (damage.bytes(out), contents)
 }

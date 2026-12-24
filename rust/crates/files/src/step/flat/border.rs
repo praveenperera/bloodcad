@@ -22,13 +22,26 @@ struct Corners {
     off: f64,
 }
 
+/// The points of a row of borders that stay corners
+pub(in crate::step) struct Row {
+    /// Their numbers in the row, the first and the last among them
+    pub(in crate::step) kept: Vec<usize>,
+    /// How far the others are off
+    pub(in crate::step) off: f64,
+}
+
+impl Corners {
+    fn take(&mut self, chain: &[PointId], row: &Row) {
+        for &i in &row.kept {
+            self.keep[chain[i]] = true;
+        }
+        self.off = self.off.max(row.off);
+    }
+}
+
 impl FlatMesh {
     pub(super) fn borders(&self, groups: &Groups) -> Borders {
-        let on: Table<Side, bool> = self
-            .pair
-            .numbered()
-            .map(|(h, other)| groups.of[h.triangle()] != groups.of[other.triangle()])
-            .collect();
+        let on = self.border_sides(groups);
         let Corners { keep, off } = self.corners_kept(&on);
         Borders {
             walks: self.walks(groups, &on, &keep),
@@ -36,8 +49,16 @@ impl FlatMesh {
         }
     }
 
+    /// Which sides have another face on their other side
+    pub(in crate::step) fn border_sides(&self, groups: &Groups) -> Table<Side, bool> {
+        let sides = self.pair.numbered();
+        sides
+            .map(|(h, other)| groups.of[h.triangle()] != groups.of[other.triangle()])
+            .collect()
+    }
+
     /// The next side along the border of the face on the left of `h`
-    fn next_border(&self, on: &Table<Side, bool>, h: Side) -> Side {
+    pub(in crate::step) fn next_border(&self, on: &Table<Side, bool>, h: Side) -> Side {
         let mut k = h.after();
         while !on[k] {
             k = self.pair[k].after();
@@ -86,11 +107,35 @@ impl FlatMesh {
         corners
     }
 
-    /// Keeps the points of a chain that it needs to stay within [`FLAT`] of where it was, between
-    /// the two ends
+    /// Keeps the points of a chain that it needs to stay straight between them
     fn straighten(&self, chain: &[PointId], corners: &mut Corners) {
-        let place = |i: usize| self.points[chain[i]];
-        let mut open = vec![(0, chain.len() - 1)];
+        let row = self.row_corners(chain);
+        corners.take(chain, &row);
+    }
+
+    /// The same for a chain that comes back to its first point, which is not in it twice
+    ///
+    /// Such a ring turns at the point farthest from any other, so it can start there when it `is_free`
+    /// of the borders of other faces
+    fn straighten_ring(&self, mut ring: Vec<PointId>, is_free: bool, corners: &mut Corners) {
+        if is_free {
+            let start = self.farthest(&ring, self.points[ring[0]]);
+            ring.rotate_left(start);
+        }
+        ring.push(ring[0]);
+        let row = self.ring_corners(&ring);
+        corners.take(&ring, &row);
+    }
+
+    /// The points of a row that it needs to stay within [`FLAT`] of where it was
+    pub(in crate::step) fn row_corners(&self, row: &[PointId]) -> Row {
+        let place = |i: usize| self.points[row[i]];
+        let end = row.len() - 1;
+        let mut out = Row {
+            kept: vec![0, end],
+            off: 0.0,
+        };
+        let mut open = vec![(0, end)];
         while let Some((from, to)) = open.pop() {
             let (mut far, mut at) = (0.0, from);
             for i in from + 1..to {
@@ -100,33 +145,32 @@ impl FlatMesh {
                 }
             }
             if far <= FLAT {
-                corners.off = corners.off.max(far);
+                out.off = out.off.max(far);
                 continue;
             }
-            corners.keep[chain[at]] = true;
+            out.kept.push(at);
             open.extend([(from, at), (at, to)]);
         }
+        out.kept.sort_unstable();
+        out
     }
 
-    /// The same for a chain that comes back to its first point, which is not in it twice
-    ///
-    /// Such a ring turns at the point farthest from any other, so it can start there when it `is_free`
-    /// of the borders of other faces
-    fn straighten_ring(&self, mut ring: Vec<PointId>, is_free: bool, corners: &mut Corners) {
-        if is_free {
-            let a = self.farthest(&ring, self.points[ring[0]]);
-            ring.rotate_left(a);
+    /// The same for a ring that has its first point at the end again
+    pub(in crate::step) fn ring_corners(&self, ring: &[PointId]) -> Row {
+        let far = self.farthest(ring, self.points[ring[0]]);
+        let (one, other) = (
+            self.row_corners(&ring[..=far]),
+            self.row_corners(&ring[far..]),
+        );
+        let more = other.kept.iter().skip(1).map(|i| i + far);
+        Row {
+            kept: one.kept.iter().copied().chain(more).collect(),
+            off: one.off.max(other.off),
         }
-        let b = self.farthest(&ring, self.points[ring[0]]);
-        corners.keep[ring[0]] = true;
-        corners.keep[ring[b]] = true;
-        ring.push(ring[0]);
-        self.straighten(&ring[..=b], corners);
-        self.straighten(&ring[b..], corners);
     }
 
     /// The place in a chain of the point farthest from another
-    fn farthest(&self, of: &[PointId], from: V3) -> usize {
+    pub(in crate::step) fn farthest(&self, of: &[PointId], from: V3) -> usize {
         let (mut far, mut at) = (-1.0, 0);
         for (i, &p) in of.iter().enumerate() {
             let d = self.points[p].distance_to(from);
@@ -162,26 +206,32 @@ impl FlatMesh {
                     break;
                 }
             }
-            split_at_crossings(&walk, &mut out[groups.of[h.triangle()]]);
+            split_where_met(&walk, |&p| p, &mut out[groups.of[h.triangle()]]);
         }
         out
     }
 }
 
-/// Cuts a walk that comes through a point twice into walks that do not
-fn split_at_crossings(walk: &[PointId], out: &mut Vec<Walk>) {
+/// Cuts a walk that comes through a point twice into walks that do not. `at` tells the point of each
+/// step
+pub(in crate::step) fn split_where_met<T: Clone>(
+    walk: &[T],
+    at: impl Fn(&T) -> PointId,
+    out: &mut Vec<Vec<T>>,
+) {
     let mut place: HashMap<PointId, usize> = HashMap::with_capacity(walk.len());
-    let mut open: Walk = Vec::with_capacity(walk.len());
-    for &p in walk {
+    let mut open: Vec<T> = Vec::with_capacity(walk.len());
+    for step in walk {
+        let p = at(step);
         if let Some(&i) = place.get(&p) {
             let part = open.split_off(i);
             for q in &part {
-                place.remove(q);
+                place.remove(&at(q));
             }
             out.push(part);
         }
         place.insert(p, open.len());
-        open.push(p);
+        open.push(step.clone());
     }
     out.push(open);
 }

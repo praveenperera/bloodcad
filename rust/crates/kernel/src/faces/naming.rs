@@ -215,7 +215,7 @@ pub(crate) struct SplitFace {
 
 impl Faces {
     /// Gives the chosen triangles face numbers of their own wherever only a part of a face is
-    /// chosen, behind all others and with the same surface and names
+    /// chosen, behind all others and with the same surface, names and error
     pub(crate) fn split(&mut self, chosen: &[Triangle]) -> Vec<SplitFace> {
         let count = self.surfaces.len();
         let mut left = Table::filled(count, 0usize);
@@ -232,6 +232,7 @@ impl Faces {
         for was in now.ids().filter(|&f| is_chosen[f]) {
             if left[was] > 0 {
                 now[was] = self.surfaces.push(self.surfaces[was]);
+                self.blur.copy(was, now[was]);
                 // the walls are no longer those that a sweep counted
                 self.sides = None;
             }

@@ -5,24 +5,51 @@ use std::collections::hash_map::Entry;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
-use bloodcad_kernel::{Affine, Color, ShapeErrorKind::Singular, V3, v3};
+use bloodcad_kernel::{Affine, Color, V3, v3};
 
 use crate::error::{ImportError, ImportErrorKind};
 use crate::mesh::MOST_TRIANGLES;
 use crate::text::number;
-use crate::unit::FileUnit;
+use crate::unit::{FileUnit, check_place};
 use crate::xml::{Element, Step, Walk};
 
 use super::{LONGEST_NAME, name_in, path_in_archive};
 
 /// Most placed objects and components
 pub(super) const MOST_PLACED: usize = 100_000;
+/// Most colors in all lists, as each triangle can name one of its own
+const MOST_PAINTS: usize = MOST_TRIANGLES;
 /// The namespaces whose content the reader knows, or that carry no shape
 const KNOWN: [&str; 3] = [
     "http://schemas.microsoft.com/3dmanufacturing/core/2015/02",
     "http://schemas.microsoft.com/3dmanufacturing/material/2015/02",
     "http://schemas.microsoft.com/3dmanufacturing/production/2015/06",
 ];
+
+/// What all model files together may still say. An object or a list without content takes a few letters
+/// in the file and much more in memory
+pub(super) struct Room {
+    objects: usize,
+    lists: usize,
+    paints: usize,
+}
+
+impl Default for Room {
+    fn default() -> Self {
+        Self {
+            objects: MOST_PLACED,
+            lists: MOST_PLACED,
+            paints: MOST_PAINTS,
+        }
+    }
+}
+
+/// Takes one of what is left of `most`
+fn take_one(left: &mut usize, most: usize) -> Result<(), ImportErrorKind> {
+    let rest = left.checked_sub(1);
+    *left = rest.ok_or(ImportErrorKind::TooMany { most })?;
+    Ok(())
+}
 
 /// One model file, in millimeters. Another file may have another unit, so nothing leaves here
 /// without it
@@ -123,10 +150,11 @@ impl Model {
         groups.flatten().chain(&self.items)
     }
 
-    pub(super) fn read(text: &str, path: &Arc<str>) -> Result<Self, ImportError> {
+    pub(super) fn read(text: &str, path: &Arc<str>, room: &mut Room) -> Result<Self, ImportError> {
         let mut walk = Walk::new(text);
         let mut reader = Reader {
             path,
+            room,
             scale: 1.0,
             model: Self::default(),
             open: None,
@@ -163,6 +191,7 @@ struct OpenObject {
 
 struct Reader<'a> {
     path: &'a Arc<str>,
+    room: &'a mut Room,
     /// Millimeters in the unit of the file
     scale: f64,
     model: Model,
@@ -196,6 +225,7 @@ impl Reader<'_> {
                 if self.open.is_some() {
                     return Err(syntax());
                 }
+                take_one(&mut self.room.objects, MOST_PLACED).map_err(|kind| e.fault(kind))?;
                 self.open = Some(OpenObject::new(e, walk.depth() - 1)?);
                 Ok(())
             }
@@ -214,6 +244,7 @@ impl Reader<'_> {
                 if walk.is_inside(&["resources", "colorgroup"])
                     || walk.is_inside(&["resources", "basematerials"]) =>
             {
+                take_one(&mut self.room.lists, MOST_PLACED).map_err(|kind| e.fault(kind))?;
                 let number = e.index("id")?;
                 match self.model.palettes.entry(number) {
                     Entry::Occupied(_) => return Err(syntax()),
@@ -222,8 +253,12 @@ impl Reader<'_> {
                 self.palette = Some(number);
                 Ok(())
             }
-            "color" if walk.is_inside(&["colorgroup", "color"]) => self.add_paint(e, "color"),
-            "base" if walk.is_inside(&["basematerials", "base"]) => {
+            // only a list among the resources is one, so an entry anywhere else does not belong to the
+            // last of them
+            "color" if walk.is_inside(&["resources", "colorgroup", "color"]) => {
+                self.add_paint(e, "color")
+            }
+            "base" if walk.is_inside(&["resources", "basematerials", "base"]) => {
                 self.add_paint(e, "displaycolor")
             }
             _ => Ok(()),
@@ -274,6 +309,7 @@ impl Reader<'_> {
     fn add_paint(&mut self, e: &Element<'_>, key: &str) -> Result<(), ImportError> {
         let syntax = || e.fault(ImportErrorKind::BadSyntax);
         let list = self.palette.ok_or_else(syntax)?;
+        take_one(&mut self.room.paints, MOST_PAINTS).map_err(|kind| e.fault(kind))?;
         let color = e.text(key)?.and_then(|text| color(text.trim()));
         let paint = Paint {
             name: name_in(e, "name")?,
@@ -423,12 +459,8 @@ fn transform(text: &str) -> Result<Affine, ImportErrorKind> {
         z: v3(n[6], n[7], n[8]),
         origin: v3(n[9], n[10], n[11]),
     };
-    let is_solid = m.x.cross(m.y).dot(m.z).abs() > 1e-9 * m.x.len() * m.y.len() * m.z.len();
-    if is_solid {
-        Ok(m)
-    } else {
-        Err(ImportErrorKind::Shape(Singular.into()))
-    }
+    check_place(m)?;
+    Ok(m)
 }
 
 /// A color such as `#1E90FF` or `#1E90FF80`, where the last two digits say how solid it looks

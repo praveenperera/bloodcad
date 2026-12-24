@@ -1,0 +1,17 @@
+//! Proofs that Kani checks about numbers with 32 bits
+
+use super::round32;
+
+/// A number is rounded once: the second time changes nothing, and equal numbers have equal bits
+#[kani::proof]
+fn a_rounded_number_stays_as_it_is() {
+    let (x, y): (f64, f64) = (kani::any(), kani::any());
+    kani::assume(!x.is_nan() && !y.is_nan());
+    let (a, b) = (round32(x), round32(y));
+    assert_eq!(round32(f64::from(a)).to_bits(), a.to_bits());
+    assert_eq!(a.to_bits() == b.to_bits(), a == b);
+    // and rounding never turns two numbers around
+    assert!(!(x <= y) || a <= b);
+    kani::cover!(f64::from(a) != x && a == b && x != y);
+    kani::cover!(x == 0.0 && x.is_sign_negative());
+}
