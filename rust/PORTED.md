@@ -107,25 +107,25 @@ describes the package, which `Cargo.toml` does here.
 
 ## Files without Rust code
 
+Other files that are ported stand in the tables of [curves](PORTED-curves.md), [surface detail](PORTED-detail.md),
+[fields and free surfaces](PORTED-fields.md), [files](PORTED-files.md), [mechanisms](PORTED-mechanisms.md) and
+[measuring and features](PORTED-topology.md). `offset*`, `shell`, `any_shell`, `wall_error` and `wall_reach` are in
+`offset.rs`, `shells.rs` and the folders beside them, `hull` is in `hull.rs`, and `feature_pockets` in `features/pockets.rs`.
+
 None of these is started. They stand by what they are for.
 
 | For | Blood files |
 | --- | --- |
 | Curves and paths | `curve_function`, `curve_space`, `path_noisy`, `path_text` |
-| Sketches with rules, lofts and leaning walls | `loft_bulge`, `sketch`, `sketch_draft`, `sketch_loft`, `sketch_nest`, `sketch_round`, `sketch_shadow`, `sketch_walls`, `sketch_wire` |
+| Sketches with rules, lofts and leaning walls | `sketch`, `sketch_draft`, `sketch_loft`, `sketch_nest`, `sketch_round`, `sketch_shadow`, `sketch_walls`, `sketch_wire` |
 | Sweeps | `sweep_bends`, `sweep_extrude`, `sweep_frames`, `sweep_laws`, `sweep_match`, `sweep_path`, `sweep_pipe`, `sweep_spring`, `sweep_stations`, `sweep_until`, `sweep_wall` |
-| Rounded and beveled edges | `edge`, `edge_blend`, `edge_build`, `edge_corner`, `edge_miter`, `edge_refusal`, `edge_remake`, `edge_roll`, `edge_room`, `edge_tool`, `edge_walk`, `round_faces`, `unround` |
-| Shells, offsets and drafts | `any_shell`, `draft`, `offset`, `offset_even`, `offset_layer`, `offset_proof`, `offset_slab`, `offset_solve`, `offset_strip`, `offset_tip`, `shell`, `wall_error`, `wall_reach` |
-| Features of a part | `drag`, `feature`, `feature_drill`, `feature_edges`, `feature_edit`, `feature_error`, `feature_find`, `feature_pick`, `feature_pockets`, `feature_remove`, `feature_roof`, `frame`, `hull`, `lap`, `pattern`, `stretch`, `thread` |
-| Surface detail | `detail_free`, `detail_places`. The rest is in [PORTED-detail.md](PORTED-detail.md) |
-| Free surfaces | `freeform`, `freeform_controls`, `freeform_error`, `freeform_fold`, `freeform_loft`, `freeform_loft_guide`, `freeform_loft_ring`, `freeform_near`, `freeform_patch`, `freeform_plate`, `freeform_sheet`, `freeform_solid`, `freeform_sweep`, `freeform_web` |
-| Exact bodies of CAD programs | `trimmed`, `trimmed_curve`, `trimmed_roll`, `trimmed_sew`, `trimmed_sheet`, `trimmed_spline`, `trimmed_swept` |
+| Features of a part | `drag`, `draft`, `lap`, `pattern`, `round_faces`, `thread` |
 | Gears | `gear`, `gear_bevel`, `gear_drive`, `gear_in_place`, `gear_planetary`, `gear_profile`, `gear_rack`, `gear_ring`, `gear_root`, `gear_solid`, `gear_wall`, `gear_worm`, `geneva` |
 | Joints | `joint`, `joint_ball`, `joint_bayonet`, `joint_box_hinge`, `joint_hinge`, `joint_hinge_pin`, `joint_latch`, `joint_latch_change`, `joint_lid`, `joint_pocket`, `joint_slide`, `joint_snap`, `joint_tongue` |
 | Motion | `motion`, `motion_drop`, `motion_looks`, `motion_path`, `motion_rest` |
 | Measuring and printing | `printing_direction` |
-| Repair, and surfaces found in files | `heal`, `heal_edge`, `repair`, `repair_cut`, `repair_doubt`, `repair_flaps`, `repair_holes`, `shapes`, `shapes_faces`, `shapes_family`, `shapes_fit`, `shapes_grow`, `shapes_net`, `shapes_proof`, `shapes_rolled`, `shapes_scatter`, `shapes_snap`, `simplify`, `simplify_ground`, `simplify_proof`, `simplify_thin` |
-| Files, colors and messages | `color`, `dxf`, `glb`, `glb_scene`, `import_outline`, `obj`, `show` |
+| Repair | `repair`, `repair_cut`, `repair_doubt`, `repair_flaps`, `repair_holes`, `simplify`, `simplify_ground`, `simplify_proof`, `simplify_thin` |
+| Messages | `show`, which is `Display` here |
 
 ## A fault of Blood that Rust does not have
 
