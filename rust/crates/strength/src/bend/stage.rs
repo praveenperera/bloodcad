@@ -26,6 +26,8 @@ pub(crate) struct Mistakes {
     pub(crate) is_glued: bool,
     /// Holds a place only on average over each cell, and not at every spot
     pub(crate) holds_on_average: bool,
+    /// Takes the stress beside the end of a slit for right that a cell cannot open
+    pub(crate) trusts_glued_walls: bool,
 }
 
 /// What touches a part, in the frame of the lattice

@@ -94,6 +94,11 @@ impl Patch {
         (Self { is_in, ball }, off)
     }
 
+    /// Whether it takes in the whole triangle, which one in a ball may not
+    pub(crate) fn has_all_of(&self, t: u32) -> bool {
+        self.has(t) && self.ball.is_none()
+    }
+
     pub(crate) fn has(&self, t: u32) -> bool {
         self.is_in[t as usize]
     }
