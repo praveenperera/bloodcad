@@ -51,11 +51,23 @@ impl EdgeSpline {
         &self.knots
     }
 
-    pub(super) fn controls(&self) -> &[V3] {
+    /// The highest power of its pieces
+    pub fn degree(&self) -> usize {
+        self.knots.degree()
+    }
+
+    /// Every knot as often as it counts, from 0 to 1 between the first and the last place
+    pub fn knot_row(&self) -> &[f64] {
+        self.knots.row()
+    }
+
+    /// The points that pull the curve
+    pub fn controls(&self) -> &[V3] {
         &self.controls
     }
 
-    pub(super) fn weights(&self) -> &[f64] {
+    /// How much each of them pulls
+    pub fn weights(&self) -> &[f64] {
         &self.weights
     }
 
