@@ -5,6 +5,7 @@ use std::fmt;
 use bloodcad_units::Pressure;
 
 use crate::evidence::{Known, Measurement, Property, Values, Water};
+use crate::warning::Warning;
 
 /// A filament that somebody sells
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -69,6 +70,7 @@ pub struct Profile {
     kind: ProfileKind,
     measurements: Vec<Measurement>,
     takes_water: Option<String>,
+    warnings: Vec<Warning>,
 }
 
 /// Why something is no profile
@@ -156,6 +158,7 @@ impl Profile {
             kind,
             measurements,
             takes_water,
+            warnings: Vec::new(),
         })
     }
 
@@ -167,6 +170,17 @@ impl Profile {
             takes_water: Some(why.into()),
             ..self
         }
+    }
+
+    /// The same with what somebody has to know about it, which every answer about it shows
+    #[must_use]
+    pub fn with_warnings(self, warnings: Vec<Warning>) -> Self {
+        Self { warnings, ..self }
+    }
+
+    /// What somebody has to know about it before printing with it. No verdict follows from it
+    pub fn warnings(&self) -> &[Warning] {
+        &self.warnings
     }
 
     /// Why a part of it counts as damp unless somebody says that it stays dry. Nothing means that nobody
