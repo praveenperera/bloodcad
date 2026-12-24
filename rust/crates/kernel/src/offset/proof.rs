@@ -17,7 +17,7 @@ use crate::vector::V3;
 const ON_FACE: f64 = 1e-5;
 
 /// Smooth faces meet in a corner point that is a little farther away than their planes
-const FARTHEST: f64 = 1.04;
+pub(super) const FARTHEST: f64 = 1.04;
 
 id! {
     /// A side where a layer ends

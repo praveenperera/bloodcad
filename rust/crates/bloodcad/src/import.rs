@@ -68,7 +68,7 @@ fn refused(format: &str, e: ImportError) -> Fault {
         Kind::Shape(shape) => {
             let mut fault = Fault::of_shape(format, shape);
             if fault.code == FaultCode::OpenSurface || fault.code == FaultCode::Tangled {
-                fault = fault.hint("repair the mesh in the program that made it");
+                fault = fault.hint("take `repaired` of the part, which says what it changed");
             }
             return fault.in_file(e.place);
         }

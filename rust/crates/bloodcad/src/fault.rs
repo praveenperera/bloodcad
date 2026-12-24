@@ -113,6 +113,10 @@ codes! {
     NoEdgeRoom = "no_edge_room",
     /// No round or chamfer can follow an edge, or outward and inward edges meet badly
     BadEdge = "bad_edge",
+    /// A wall, plate or move is too large for the faces around it, or leaves nothing of the part
+    NoWallRoom = "no_wall_room",
+    /// The faces of the part do not give a wall of this thickness, though a grid may
+    NoExactWall = "no_exact_wall",
     /// The bytes are no font that this program reads
     BadFont = "bad_font",
     /// The font has no letter for a character
