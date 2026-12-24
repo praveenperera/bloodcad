@@ -79,7 +79,7 @@ Kill ==
 Start ==
     /\ look = 0
     /\ IF Locks /\ at > 0
-       THEN look' = 9 /\ said' = "busy" /\ UNCHANGED <<was, wasNot>>
+       THEN look' = 9 /\ said' = (IF Fault = "busy is stale" THEN "stale" ELSE "busy") /\ UNCHANGED <<was, wasNot>>
        ELSE look' = 1 /\ was' = IsOwn /\ wasNot' = ~IsOwn /\ UNCHANGED said
     /\ UNCHANGED <<file, turn, at, seen>>
 (* The report comes first, since it says which files there are and what is in them *)

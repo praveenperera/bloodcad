@@ -213,11 +213,11 @@ IsFresh(own) == \A f \in FilesOf(own) : file[f] = Of(own, f) \/ (lost /\ f = "re
 FreshIsFresh == IsLook => \A own \in Designs : Says(own) = "of this" => IsFresh(own)
 (* and when they are, no other answer comes but that nobody can tell *)
 FreshIsTold == IsLook => \A own \in Designs :
-    (\A f \in FilesOf(own) : file[f] = Of(own, f)) => Says(own) \in {"of this", "mixed"} \/ lost
+    (\A f \in FilesOf(own) : file[f] = Of(own, f)) => Says(own) \in {"of this", "mixed"}
 (* While the list is there, exactly the files that a person changed are called changed, and never one of an export or a missing one *)
 ChangedIsByHand == IsLook /\ ~lost => \A own \in Designs : Says(own) \in {"stale", "changed"} =>
     Changed(own) = {f \in FilesOf(Named) : file[f] >= 4}
-(* An old or missing file is called stale, and one that a person changed never is. Also without the list *)
+(* An old or missing file is called stale, and one that a person changed never is *)
 StaleIsNotByHand == IsLook /\ ~lost => \A own \in Designs : Says(own) \in {"stale", "changed"} =>
     /\ \A f \in Stale(own) : file[f] < 4
     /\ \A f \in FilesOf(Named) : file[f] < 4 /\ file[f] # Of(own, f) => f \in Stale(own)

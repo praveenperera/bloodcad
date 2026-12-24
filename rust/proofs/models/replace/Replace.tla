@@ -33,7 +33,7 @@ TypeOK ==
     /\ beside \in [Names -> Text]
     /\ isThere \in [Names -> BOOLEAN]
     /\ has \in [Runs -> Text]
-    /\ pc \in [Runs -> {"read", "make", "fill", "end", "move", "done", "killed"}]
+    /\ pc \in [Runs -> {"read", "make", "fill", "end", "move", "done", "failed", "killed"}]
     /\ count \in 0..Saves
     /\ isLost \in BOOLEAN
 Init ==
@@ -75,8 +75,15 @@ Move(r) ==
     /\ isThere' = [isThere EXCEPT ![NameOf(r)] = FALSE]
     /\ Go(r, "done")
     /\ UNCHANGED <<beside, has, count>>
+(* The disk refuses a step. The file beside goes away with `Beside`, and the model file stays as it was *)
+Fail(r) ==
+    /\ pc[r] \in {"make", "fill", "end", "move"}
+    /\ Fault # "in place"
+    /\ isThere' = [isThere EXCEPT ![NameOf(r)] = Fault = "leaves it" /\ @]
+    /\ Go(r, "failed")
+    /\ UNCHANGED <<file, beside, has, count, isLost>>
 Kill(r) ==
-    /\ pc[r] \notin {"done", "killed"}
+    /\ pc[r] \notin {"done", "failed", "killed"}
     /\ Go(r, "killed")
     /\ UNCHANGED <<file, beside, isThere, has, count, isLost>>
 Save ==
@@ -84,12 +91,12 @@ Save ==
     /\ count' = count + 1
     /\ file' = [version |-> count + 1, isTidy |-> FALSE, isWhole |-> TRUE]
     /\ UNCHANGED <<beside, isThere, has, pc, isLost>>
-Next == Save \/ \E r \in Runs : Read(r) \/ Make(r) \/ Fill(r) \/ Move(r) \/ Kill(r)
+Next == Save \/ \E r \in Runs : Read(r) \/ Make(r) \/ Fill(r) \/ Move(r) \/ Fail(r) \/ Kill(r)
 
 (* Whoever reads the file finds a whole text, also after a kill *)
 Whole == file.isWhole
 (* A program that was not killed takes its other file away *)
-Clean == \A r \in Runs : pc[r] = "done" => ~isThere[r]
+Clean == \A r \in Runs : pc[r] \in {"done", "failed"} => ~isThere[r]
 (* What a person saved is there until they save again. This is not so while a program formats *)
 KeepsWork == ~isLost
 
