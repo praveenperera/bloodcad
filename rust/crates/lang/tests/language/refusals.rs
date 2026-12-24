@@ -266,7 +266,7 @@ fn a_clearance_of_zero_is_refused_also_when_it_is_computed() {
         assert_eq!(source.slice(problems[0].span), call, "{text}");
         assert_eq!(told(&problems[0].found), found, "{text}");
         assert!(
-            told(&problems[0].hint).contains("write a gap above zero"),
+            told(&problems[0].hint).contains("write a gap above 0.02mm"),
             "{text}"
         );
     }

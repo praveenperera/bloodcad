@@ -613,10 +613,13 @@ fn the_ladder_agrees_with_the_reference() {
     let mut models = Vec::new();
     for entry in fs::read_dir(rust.join("models/ladder")).expect("the models") {
         let path = entry.expect("a model").path();
+        if path.extension().is_none_or(|end| end != "bcad") {
+            continue;
+        }
         let name = path.file_stem().expect("a name").to_string_lossy();
         models.push((name.into_owned(), path.clone()));
     }
-    assert!(models.len() >= 38, "{models:?}");
+    assert!(models.len() >= 39, "{models:?}");
 
     let out = TempDir::new().expect("a folder");
     thread::scope(|scope| {

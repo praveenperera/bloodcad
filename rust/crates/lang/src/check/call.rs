@@ -658,23 +658,21 @@ impl Checker<'_> {
         })
     }
 
-    pub(super) fn call_host_unary(&mut self, name: &str, value: Typed, span: Span) -> Checked {
+    /// Calls the function of the SDK that takes values of just these types, for a sign that means it
+    pub(super) fn call_for_sign(&mut self, name: &str, values: Vec<Typed>, span: Span) -> Checked {
         let function = self
             .registry
             .named(name)
             .find(|function| {
-                function
-                    .parameters
-                    .first()
-                    .is_some_and(|first| first.ty == value.ty)
+                let takes = function.parameters.iter().map(|own| &own.ty);
+                takes.eq(values.iter().map(|own| &own.ty))
             })
             .cloned();
         let Some(function) = function else {
             return Err(Told);
         };
-        let code = value
-            .code
-            .and_then(|code| (function.make)(vec![code], span));
+        let codes: Option<Vec<AnyCode>> = values.into_iter().map(|own| own.code).collect();
+        let code = codes.and_then(|codes| (function.make)(codes, span));
         Ok(Typed {
             ty: function.result,
             code,
@@ -1693,14 +1691,14 @@ fn unit_habit(name: &str, ty: Option<&Type>) -> Option<String> {
 /// The teeth of a gear that do not stand straight
 const LEAN: &str = "write `lean: .Helical(20deg, .Right)` or `lean: .Herringbone(20deg, .Right)`";
 
-/// An outline with equal sides, from the distance between its middle and its corners
-const REGULAR: &str = "write `polygon(for i in 0..6 { (4mm * cos(60deg * i), 4mm * sin(60deg * i)) })?`, with the distance from the middle to a corner. Between two flat sides it is that times `2 * cos(30deg)`";
+/// An outline with equal sides
+const REGULAR: &str = "write `regular(sides: 6, across: 7mm)?`, with the size from flat to flat. It stands on a side, and `drawing.turned(30deg)?` puts it on a corner";
 
 /// What to write for an argument that a call has elsewhere, and here has another name or form
 fn argument_habit(function: &str, name: &str) -> Option<&'static str> {
     Some(match (function, name) {
         ("cylinder", "axis" | "along" | "direction" | "facing" | "on" | "to" | "around") => {
-            "it stands upright. For another way write `bar(from: (0mm, 0mm, 0mm), to: (9mm, 0mm, 0mm), radius: 1mm).solid()?`"
+            "it stands upright. For another way write `cylinder_along(from: (0mm, 0mm, 0mm), to: (9mm, 0mm, 0mm), radius: 1mm)?`"
         }
         ("cone", "axis" | "along" | "direction" | "facing" | "on" | "around") => {
             "it stands upright. Turn it behind the call, with `.moved(turn(90deg, around: Y))?`"
@@ -1711,9 +1709,10 @@ fn argument_habit(function: &str, name: &str) -> Option<&'static str> {
         ("slot", "length" | "width" | "height" | "depth" | "size") => {
             "for a hole that is longer than wide, extrude `rounded_rectangle(width: 10mm, height: 3mm, radius: 1.5mm)?`, with half of its width as the radius"
         }
-        ("cylinder" | "sphere" | "circle" | "bar", "diameter" | "d" | "width") => {
-            "write `radius:`, with half of the diameter"
-        }
+        (
+            "cylinder" | "cylinder_along" | "sphere" | "circle" | "bar",
+            "diameter" | "d" | "width",
+        ) => "write `radius:`, with half of the diameter",
         ("ellipse", "width" | "height" | "diameter" | "radius" | "a" | "b") => {
             "write `radius_x:` and `radius_y:`, with half of the width and half of the height"
         }

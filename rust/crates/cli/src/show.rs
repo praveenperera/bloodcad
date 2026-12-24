@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::time::Duration;
 
-use bloodcad::{Answer as Found, Fault, Limits, Report, Solid, Verdict};
+use bloodcad::{Answer as Found, Fault, Limits, PrintedPiece, Report, Solid, Verdict};
 use bloodcad_lang::diagnostic::Code;
 use bloodcad_lang::json::Json;
 use bloodcad_lang::source::Source;
@@ -171,10 +171,12 @@ impl Shown<'_> {
             }
             Judged::Verified(verified) => {
                 parts_text(out, verified.design());
+                pieces_text(out, verified.design(), &verified.pieces());
                 let _ = writeln!(out, "{}", verified.report());
             }
             Judged::Refused(refused) => {
                 parts_text(out, &refused.design);
+                pieces_text(out, &refused.design, &refused.pieces());
                 let _ = writeln!(out, "{}", refused.report);
                 open_text(out, &refused.report);
             }
@@ -239,11 +241,12 @@ impl Shown<'_> {
                 ("text", text.as_str().into()),
             ])
         });
-        let (parts, report) = match &build.judged {
-            Judged::NoDesign => (Json::List(Vec::new()), Json::Null),
+        let none = || Json::List(Vec::new());
+        let (parts, pieces, report) = match &build.judged {
+            Judged::NoDesign => (none(), none(), Json::Null),
             Judged::Stopped(fault) => {
                 problems.push(fault_json(fault));
-                (Json::List(Vec::new()), Json::Null)
+                (none(), none(), Json::Null)
             }
             Judged::Misnamed(own) => {
                 problems.extend(misnamed(own).map(|(message, hint)| {
@@ -254,11 +257,16 @@ impl Shown<'_> {
                         ("hint", hint.into()),
                     ])
                 }));
-                (parts_json(&own.design), report_json(&own.report))
+                (parts_json(&own.design), none(), report_json(&own.report))
             }
-            Judged::Refused(refused) => (parts_json(&refused.design), report_json(&refused.report)),
+            Judged::Refused(refused) => (
+                parts_json(&refused.design),
+                pieces_json(&refused.pieces()),
+                report_json(&refused.report),
+            ),
             Judged::Verified(verified) => (
                 parts_json(verified.design()),
+                pieces_json(&verified.pieces()),
                 report_json(verified.report()),
             ),
         };
@@ -266,6 +274,7 @@ impl Shown<'_> {
             ("problems", Json::List(problems)),
             ("log", Json::List(log.collect())),
             ("parts", parts),
+            ("pieces", pieces),
             ("report", report),
             ("check_ms", in_ms(outcome.check_time)),
             ("build_ms", in_ms(outcome.run_time)),
@@ -362,19 +371,50 @@ fn parts_text(out: &mut String, design: &bloodcad::Design) {
     }
 }
 
+/// What a split part prints as. Any other part prints as one piece with its own name
+fn pieces_text(out: &mut String, design: &bloodcad::Design, pieces: &[PrintedPiece]) {
+    for piece in pieces {
+        if design.parts().iter().any(|part| *part.name() == piece.name) {
+            continue;
+        }
+        let plate = piece.plate.map(|own| format!(" on plate {own}"));
+        let _ = writeln!(
+            out,
+            "piece {}: prints{} with size {}, volume {:.3}",
+            piece.name,
+            plate.unwrap_or_default(),
+            corner(piece.size),
+            piece.volume
+        );
+    }
+}
+
 /// A place with as many digits as a reader needs. The JSON has all of them
 fn corner(at: bloodcad::Point3) -> String {
     format!("({:.3}, {:.3}, {:.3})", at.x, at.y, at.z)
 }
 
+fn point(at: bloodcad::Point3) -> Json {
+    Json::List(
+        [at.x, at.y, at.z]
+            .map(|own| Json::Number(own.in_mm()))
+            .into(),
+    )
+}
+
+fn pieces_json(pieces: &[PrintedPiece]) -> Json {
+    let pieces = pieces.iter().map(|piece| {
+        Json::Object(vec![
+            ("name", piece.name.as_str().into()),
+            ("plate", piece.plate.map_or(Json::Null, Json::from)),
+            ("size_mm", point(piece.size)),
+            ("volume_mm3", Json::Number(piece.volume.in_mm3())),
+        ])
+    });
+    Json::List(pieces.collect())
+}
+
 fn parts_json(design: &bloodcad::Design) -> Json {
-    let point = |at: bloodcad::Point3| {
-        Json::List(
-            [at.x, at.y, at.z]
-                .map(|own| Json::Number(own.in_mm()))
-                .into(),
-        )
-    };
     let parts = design.parts().iter().map(|part| {
         let bodies = part.bodies();
         let bodies = bodies.iter().map(|body| {

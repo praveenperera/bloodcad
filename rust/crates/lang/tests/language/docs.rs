@@ -52,9 +52,12 @@ fn the_models_are_right() {
     let mut parts = 0;
     for entry in std::fs::read_dir(ladder).expect("the parts of the ladder") {
         let path = entry.expect("a part").path();
+        if path.extension().is_none_or(|end| end != "bcad") {
+            continue;
+        }
         let text = std::fs::read_to_string(&path).expect("a text");
         assert_right(&path.display().to_string(), &text);
         parts += 1;
     }
-    assert!(parts >= 38, "{parts} parts");
+    assert!(parts >= 39, "{parts} parts");
 }

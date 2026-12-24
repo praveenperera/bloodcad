@@ -558,3 +558,22 @@ fn codes_and_calls_can_be_looked_up() {
     assert_eq!(folder.told(&["calls", "body.zzz(..)"]).0, 2);
     assert_eq!(folder.told(&["calls", "zzz"]).0, 2);
 }
+
+#[test]
+fn a_split_part_says_what_it_prints_as() {
+    let folder = Folder::new("pieces", &[("block.bcad", RESTS)]);
+    let (_, text) = folder.told(&["check", "block.bcad"]);
+    assert_has(
+        &text,
+        &[
+            "part long: size (100mm, 20mm, 10mm)",
+            "piece long-1: prints on plate 1 with size (50mm, 20mm, 10mm), volume 9470.586mm3",
+            "piece long-pin-2: prints on plate 1 with size (5mm, 5mm, 24mm), volume 466.24mm3",
+        ],
+    );
+    // the other part prints as it is, so only the JSON lists it once more
+    assert!(!text.contains("piece block"), "{text}");
+    let (_, json) = folder.told(&["check", "block.bcad", "--json"]);
+    let block = r#"{"name":"block","plate":1,"size_mm":[20,5,5],"volume_mm3":500}"#;
+    assert_has(&json, &[block]);
+}
