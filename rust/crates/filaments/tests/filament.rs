@@ -765,13 +765,23 @@ fn the_guide_counts_what_the_data_hold() {
         };
         let is_treated = |f: &&Fact| matches!(f.treated, Known::Is(Treated::Was(_)));
         let enough: Vec<&&Fact> = own.iter().filter(is_enough).collect();
-        let name = match (enough.is_empty(), enough.iter().all(|f| is_treated(f))) {
-            (true, _) => "too little",
-            (false, true) => "for treated parts",
-            (false, false) => "enough",
+        let is_untreated = |f: &&Fact| f.treated == Known::Is(Treated::No);
+        let name = if enough.is_empty() {
+            "too little"
+        } else if enough.iter().any(|f| is_untreated(f)) {
+            "enough"
+        } else if enough.iter().all(|f| is_treated(f)) {
+            "for treated parts"
+        } else {
+            "treatment not said"
         };
         *counts.entry(name).or_insert(0) += 1;
     }
-    let expected = [("enough", 21), ("for treated parts", 12), ("too little", 8)];
+    let expected = [
+        ("enough", 12),
+        ("treatment not said", 9),
+        ("for treated parts", 12),
+        ("too little", 8),
+    ];
     assert_eq!(counts, BTreeMap::from(expected));
 }

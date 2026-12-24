@@ -216,9 +216,12 @@ The strength solver of this version takes no value of a line for one of its colo
 so it has an answer for none of them yet. For a load of a moment on a part that was not treated, this is what the data
 hold for it:
 
-- **21 products** have what it takes in both directions: printed bars, an average with its `±`, a standard that sets the
-  heat of the test, and no treatment. They are the ones of Overture but for the nylon and the TPU (11), of Polymaker but
-  for the nylon and the TPU (9), and PPS-CF of Bambu Lab. Their filling was 100 %. No sheet says how the lines ran
+- **12 products** have what it takes in both directions: printed bars, an average with its `±`, a standard that sets the
+  heat of the test, and a word on what was done to the bars, which was no treatment. They are the ones of Overture but
+  for the nylon and the TPU (11), and PPS-CF of Bambu Lab
+- **9 products** of Polymaker, all but the nylon and the TPU, have the same, but their sheets do not say whether the
+  bars were annealed. For PolyLite PC the sheet recommends it for parts
+- The filling of all these bars was 100 %. No sheet says how the lines ran
 - **12 more** have it for a part that is annealed as their bars were: ten of Bambu Lab, and the two nylons whose damp
   bars were tested, Overture Easy Nylon and PolyMide CoPA
 - **8 fall short.** Four nylons of Bambu Lab have no test of damp bars. 3D-Fuel, American Filament and Voxel give one
