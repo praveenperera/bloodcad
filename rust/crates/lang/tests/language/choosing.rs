@@ -1,0 +1,386 @@
+//! How a model points at faces, edges and corners, and what it hears when they are not there
+
+use bloodcad_lang::source::Source;
+use bloodcad_lang::{calls, check_only};
+
+use crate::model::{around, errors, printed, run_with};
+
+/// A plate from the origin with a hole at a quarter of its width, both with a name
+const PLATE: &str = "fn plate(long: Length, radius: Length) -> Result<Solid> {
+    let plate = box(width: long, depth: 40mm, height: 5mm, center: (long / 2, 20mm, 2.5mm))?.named(\"plate\")?
+    let bore = cylinder(radius, height: 9mm, at: (long / 4, 20mm, -1mm))?.named(\"bore\")?
+    plate.cut(bore)
+}
+";
+
+fn with_plate(lines: &str) -> String {
+    let lines: Vec<String> = lines.lines().map(|line| format!("    {line}")).collect();
+    format!(
+        "{PLATE}
+fn build() -> Result<Design> {{
+    let part = plate(long: 80mm, radius: 3mm)?
+{}
+    design(parts: [part(\"plate\", part)?])
+}}",
+        lines.join("\n")
+    )
+}
+
+/// The code of the fault that ends the model, and the whole message
+fn fault_of(lines: &str) -> (String, String) {
+    let source = Source::new("example.bcad", around(&with_plate(lines)));
+    let outcome = run_with(&source, &[]);
+    let [problem] = errors(&outcome)[..] else {
+        panic!("one error for `{lines}`: {:#?}", outcome.checked.problems);
+    };
+    (problem.code_text().to_string(), problem.render(&source))
+}
+
+#[test]
+fn a_name_leads_to_its_face_at_every_size() {
+    let lines = "
+for long in [50mm, 80mm, 200mm] {
+    let part = plate(long, radius: 3mm)?
+    dbg(part.face_names())
+    match part.named_surface(\"bore\".side(0, of: 1))? {
+        .Cylinder(axis: _, radius, hollow) => dbg((radius, hollow))
+        _ => return Err(fault(\"the hole is not round\"))
+    }
+    let top = match part.named_surface(feature(\"plate\").end())? {
+        .Flat(plane) => plane
+        _ => return Err(fault(\"the top is not flat\"))
+    }
+    dbg(top.origin().z)
+}
+Ok(())";
+    let once = [
+        "part.face_names() = [bore, plate]",
+        "(radius, hollow) = (3mm, true)",
+        "top.origin().z = 5mm",
+    ];
+    let lines = with_plate(lines).replace("\nOk(())", "");
+    let lines = lines.replace("    Ok(())\n", "");
+    assert_eq!(printed(&lines), once.repeat(3));
+}
+
+#[test]
+fn a_model_finds_faces_and_edges_by_what_they_are() {
+    let lines = "let wall = part.find_face(faces().cylinder().with_radius(3mm))?
+dbg(wall.outward().is_none())
+dbg(wall.is_same(part.named_face(\"bore\".side(0, 1))?))
+let rims = part.edges_of(wall)?
+dbg(rims.len())
+let kinds = for rim in rims {
+    match rim.shape() {
+        .Round(center: _, axis: _, radius, whole) => (rim.is_closed(), whole, radius, rim.angle())
+        _ => (false, false, 0mm, 0deg)
+    }
+}
+dbg(kinds)
+dbg(part.first_edge(edges().closed(), .Farthest(Z))?.center().z)
+let level = plane(at: (0mm, 0mm, 5mm), facing: Z)?
+let rim = part.find_edge(edges().round().on_plane(level))?
+let (one, other) = part.faces_of(rim)?
+dbg(one.is_same(wall) || other.is_same(wall))
+let top = part.find_face(faces().facing(Z))?
+let (drawing, plane) = part.drawing_of(top)?
+dbg((drawing.area() - top.area()).abs() < 0.2mm2)
+dbg(plane.origin().z)
+dbg(part.names_of(top)?)
+dbg(part.find_corner(corners().at((80mm, 40mm, 5mm)))?.at())
+let all = part.summary()?
+dbg((all.bodies, all.faces, all.edges, all.corners))
+dbg(all.bounds.high())
+dbg(part.faces(faces().facing(Z).or(faces().facing(-Z)))?.len())
+dbg(part.edges(edges().with_length(1mm))?.len())
+dbg(part.corners()?.len())
+dbg(part.nearest_on(top, (10mm, 10mm, 9mm))?)
+dbg(part.neighbors_of(top)?.len())
+let again = part.with_faces_named(\"wall\", wall)?
+dbg(again.face_names())";
+    assert_eq!(
+        printed(&with_plate(lines)),
+        [
+            "wall.outward().is_none() = true",
+            "wall.is_same(part.named_face(\"bore\".side(0, 1))?) = true",
+            "rims.len() = 2",
+            "kinds = [(true, true, 3mm, 90deg), (true, true, 3mm, 90deg)]",
+            "part.first_edge(edges().closed(), .Farthest(Z))?.center().z = 5mm",
+            "one.is_same(wall) || other.is_same(wall) = true",
+            "(drawing.area() - top.area()).abs() < 0.2mm2 = true",
+            "plane.origin().z = 5mm",
+            "part.names_of(top)? = [plate end]",
+            "part.find_corner(corners().at((80mm, 40mm, 5mm)))?.at() = (80mm, 40mm, 5mm)",
+            "(all.bodies, all.faces, all.edges, all.corners) = (1, 7, 14, 8)",
+            "all.bounds.high() = (80mm, 40mm, 5mm)",
+            "part.faces(faces().facing(Z).or(faces().facing(-Z)))?.len() = 2",
+            "part.edges(edges().with_length(1mm))?.len() = 0",
+            "part.corners()?.len() = 8",
+            "part.nearest_on(top, (10mm, 10mm, 9mm))? = (10mm, 10mm, 5mm)",
+            "part.neighbors_of(top)?.len() = 5",
+            "again.face_names() = [bore, plate, wall]",
+        ]
+    );
+}
+
+#[test]
+fn every_condition_picks_what_it_says() {
+    // how many of 7 faces, 14 edges and 8 corners fit
+    let faces = [
+        ("faces().flat()", 6),
+        ("faces().round()", 1),
+        ("faces().cone()", 0),
+        ("faces().sphere()", 0),
+        ("faces().torus()", 0),
+        ("faces().along(X)", 2),
+        ("faces().at_angle(Z, 90deg)", 4),
+        ("faces().facing(Z, up_to: 90deg)", 5),
+        ("faces().with_area(400mm2)", 2),
+        ("faces().on_plane(GROUND)", 1),
+        ("faces().named(\"plate\")", 6),
+        ("faces().named(\"plate\").not(faces().along(Z))", 4),
+        (
+            "faces().along(Y).any_of([faces().facing(Y), faces().facing(X)])",
+            1,
+        ),
+        ("faces().flat().and(faces().facing(X))", 1),
+        ("faces().beside(faces().cylinder())", 2),
+        ("faces().within((0mm, 0mm, 0mm), (80mm, 40mm, 0mm))", 1),
+        ("faces().at_distance(0, from: (0mm, 0mm, 0mm))", 3),
+        ("faces().among(part.faces(faces().along(X))?)", 2),
+    ];
+    let edges = [
+        ("edges().straight()", 12),
+        ("edges().curved()", 0),
+        ("edges().convex()", 14),
+        ("edges().concave()", 0),
+        ("edges().along(Z)", 4),
+        ("edges().at_angle(Z, 0deg)", 4),
+        ("edges().straight().with_radius(3mm)", 0),
+        ("edges().with_angle(from: 80deg, to: 100deg)", 14),
+        ("edges().beside(faces().facing(Z))", 5),
+        ("edges().between(faces().facing(Z), faces().cylinder())", 1),
+    ];
+    let corners = [("corners()", 8), ("corners().beside(faces().facing(X))", 4)];
+    let ask = |kind: &str, asked: &[(&str, usize)]| -> (Vec<String>, Vec<String>) {
+        asked
+            .iter()
+            .map(|(finder, count)| {
+                let call = format!("part.{kind}({finder})?.len()");
+                (format!("dbg({call})"), format!("{call} = {count}"))
+            })
+            .unzip()
+    };
+    let asked = [
+        ask("faces", &faces),
+        ask("edges", &edges),
+        ask("corners", &corners),
+    ];
+    let (lines, answers): (Vec<_>, Vec<_>) = asked.into_iter().unzip();
+    assert_eq!(
+        printed(&with_plate(&lines.concat().join("\n"))),
+        answers.concat()
+    );
+}
+
+#[test]
+fn what_a_model_finds_prints_in_words() {
+    let lines = "dbg(part.named_surface(\"bore\".side(0, of: 1))?)
+dbg(part.named_surface(\"plate\".end())?)
+dbg(part.first_edge(edges().along(Y), .Nearest((0mm, 0mm, 0mm)))?.shape())
+dbg(faces().round().with_radius(3mm).not(faces().facing(-Z)))
+dbg(part.find_corner(corners().at((0mm, 0mm, 5mm)))?)
+let order: Order = .Farthest(-X)
+dbg((order, \"plate\".side(3, of: 4)))
+dbg(direction(toward: (3mm, 0mm, 4mm))?)";
+    let values: Vec<String> = printed(&with_plate(lines))
+        .into_iter()
+        .filter_map(|line| line.split_once(" = ").map(|(_, value)| value.to_string()))
+        .collect();
+    assert_eq!(
+        values,
+        [
+            "Cylinder(axis: Axis(through: (20mm, 20mm, -1mm), along: Z), radius: 3mm, hollow: true)",
+            "Flat(plane: Plane(at: (0mm, 0mm, 5mm), facing: Z))",
+            "Straight(along: Y)",
+            "round, round with a radius of 3 mm, other than (facing (0, 0, -1))",
+            "Corner(0mm, 0mm, 5mm)",
+            "(Farthest(-X), plate side 3 of 4)",
+            "(0.6, 0, 0.8)",
+        ]
+    );
+}
+
+#[test]
+fn a_shape_and_a_condition_have_the_same_name_without_mixing() {
+    let source = |line: &str| Source::new("example.bcad", around(line));
+    // without a dot it is the shape, which wants its sizes by name
+    let told = check_only(&source("dbg(cylinder(4mm, 5mm, (0mm, 0mm, 0mm))?)"));
+    assert_eq!(told.problems[0].code_text(), "unnamed_argument");
+    let told = check_only(&source("dbg(cylinder(height: 5mm, at: (0mm, 0mm, 0mm))?)"));
+    assert_eq!(told.problems[0].message, "`cylinder` needs `radius`");
+    assert_eq!(
+        printed(
+            "dbg(cylinder(radius: 4mm, height: 5mm, at: (0mm, 0mm, 0mm))?.bounds().size().z)\ndbg(faces().cylinder())"
+        ),
+        [
+            "cylinder(radius: 4mm, height: 5mm, at: (0mm, 0mm, 0mm))?.bounds().size().z = 5mm",
+            "faces().cylinder() = part of a cylinder",
+        ]
+    );
+    // a surface is only an answer, so a case alone still means the joint
+    assert_eq!(printed("let joint = .Flat\ndbg(joint)"), ["joint = Flat"]);
+}
+
+#[test]
+fn a_search_without_a_result_says_what_is_near() {
+    for (line, code, says) in [
+        (
+            "dbg(part.find_face(faces().cylinder().with_radius(3.2mm))?)",
+            "not_found",
+            "the nearest is the hollow cylinder face",
+        ),
+        (
+            "dbg(part.find_edges(edges().closed().with_length(1mm))?)",
+            "not_found",
+            "round edge with a radius of 3 mm",
+        ),
+        (
+            "dbg(part.find_edge(edges().closed())?)",
+            "several",
+            "2 edges are without ends",
+        ),
+        (
+            "dbg(part.faces(faces().with_radius(-1mm))?)",
+            "out_of_range",
+            "radius",
+        ),
+        ("dbg(part.faces(faces().any_of([]))?)", "empty_list", ""),
+        (
+            "dbg(part.named_faces(\"boar\")?)",
+            "unknown_name",
+            "bore, plate",
+        ),
+        (
+            "dbg(part.named_edges(\"plate\".start(), \"plate\".end())?)",
+            "not_beside",
+            "edge nearest to the other face",
+        ),
+        (
+            "dbg(part.named_surface(\"bore\".side(0, of: 4))?)",
+            "other_sides",
+            "",
+        ),
+        (
+            "dbg(\"bore\".side(-1, of: 1))",
+            "bad_index",
+            "has no side -1",
+        ),
+        ("dbg(part.named(\"plate\")?)", "name_taken", ""),
+        ("dbg(part.named(\" \")?)", "bad_name", ""),
+        ("dbg(part.named_surface(\"plate\")?)", "several", ""),
+        (
+            "dbg(plate(long: 80mm, radius: 4mm)?.edges_of(part.find_face(faces().cylinder())?)?)",
+            "wrong_solid",
+            "cylinder face with a radius of 4 mm",
+        ),
+        (
+            "dbg(part.drawing_of(part.find_face(faces().cylinder())?)?)",
+            "not_flat",
+            "",
+        ),
+    ] {
+        let (own, message) = fault_of(line);
+        assert_eq!(own, code, "{line}\n{message}");
+        assert!(message.contains(says), "`{says}` in\n{message}");
+    }
+}
+
+#[test]
+fn a_description_cannot_grow_without_an_end() {
+    for (line, step) in [
+        (
+            "for i in 0..60 with all = faces() { all.flat().or(all) }",
+            "all.flat().or(all)",
+        ),
+        (
+            "for i in 0..60 with all = edges() { all.round().any_of([all, all]) }",
+            "all.round().any_of([all, all])",
+        ),
+        // one inside of the other, which would use the stack up
+        (
+            "for i in 0..90000 with all = faces().flat() { faces().beside(all) }",
+            "faces().beside(all)",
+        ),
+        (
+            "for i in 0..60 with all = edges().round() { all.between(faces().flat(), faces().flat()) .and(all) }",
+            "all.between(faces().flat(), faces().flat()) .and(all)",
+        ),
+    ] {
+        let source = Source::new("example.bcad", around(&format!("dbg({line})")));
+        let outcome = run_with(&source, &[]);
+        let [problem] = errors(&outcome)[..] else {
+            panic!("one error for `{line}`");
+        };
+        assert_eq!(problem.code_text(), "list_too_long");
+        assert_eq!(source.slice(problem.span), step);
+        assert_eq!(
+            problem.message,
+            "this description has more than 1000 conditions"
+        );
+    }
+}
+
+#[test]
+fn the_longest_description_still_finds_its_faces() {
+    let lines = "let ring = for i in 0..998 with all = faces().facing(Z) { faces().beside(all) }
+dbg(part.faces(ring)?.len())
+let same = for i in 0..998 with all = faces().facing(Z) { faces().and(all) }
+dbg(part.faces(same)?.len())";
+    assert_eq!(
+        printed(&with_plate(lines)),
+        ["part.faces(ring)?.len() = 7", "part.faces(same)?.len() = 1"]
+    );
+}
+
+#[test]
+fn a_type_of_the_language_is_taken() {
+    let lines = "enum Edge { Sharp, Round }\nfn size(edge: Edge) -> Length { match edge { .Sharp => 0mm, .Round => 1mm } }";
+    let source = Source::new("example.bcad", around(lines));
+    let told: Vec<_> = check_only(&source)
+        .problems
+        .into_iter()
+        .map(|problem| (problem.code_text().to_string(), problem.message))
+        .collect();
+    assert_eq!(
+        told,
+        [(
+            "duplicate_name".to_string(),
+            "`Edge` is a type of the language".to_string()
+        )]
+    );
+}
+
+#[test]
+fn the_list_of_calls_shows_what_an_answer_holds() {
+    let of = |search: &str| -> Vec<String> {
+        let all = calls(Some(search));
+        all.into_iter().map(|call| call.signature).collect()
+    };
+    let surface = of("Surface");
+    for line in [
+        "surface(face: Face) -> Surface",
+        "named_surface(solid: Solid, name: FaceName) -> Result<Surface>",
+        "Surface.Flat(plane: Plane)",
+        "Surface.Cylinder(axis: Axis, radius: Length, hollow: Bool)",
+        "Surface.Free",
+    ] {
+        assert!(
+            surface.iter().any(|own| own == line),
+            "{line}: {surface:#?}"
+        );
+    }
+    let summary = of("Summary");
+    assert!(summary.contains(&"summary(solid: Solid) -> Result<Summary>".to_string()));
+    assert!(summary.contains(&"Summary.bounds: Bounds3".to_string()));
+}

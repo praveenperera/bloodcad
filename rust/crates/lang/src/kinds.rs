@@ -321,6 +321,16 @@ kinds! { $
         Design Designs design all_design: bloodcad::Design,
         Verified AllVerified verified all_verified: bloodcad::Verified,
         Font Fonts font all_font: bloodcad::Font,
+        FaceFinder FaceFinders face_finder all_face_finder: crate::sdk::FaceFinder,
+        EdgeFinder EdgeFinders edge_finder all_edge_finder: crate::sdk::EdgeFinder,
+        CornerFinder CornerFinders corner_finder all_corner_finder: crate::sdk::CornerFinder,
+        Order Orders order all_order: bloodcad::Order,
+        FaceName FaceNames face_name all_face_name: bloodcad::FaceName,
+        Face AllFace face all_face: bloodcad::Face,
+        Edge AllEdge edge all_edge: bloodcad::Edge,
+        Corner AllCorner corner all_corner: bloodcad::Corner,
+        Faces AllFaces faces all_faces: bloodcad::Faces,
+        Edges AllEdges edges all_edges: bloodcad::Edges,
     }
 }
 

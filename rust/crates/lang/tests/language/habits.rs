@@ -7,6 +7,7 @@ use bloodcad_lang::source::Source;
 /// What the examples of the answers use, under the names that they use
 const KNOWN: &str = "    let a = box(width: 1mm, depth: 1mm, height: 1mm, center: (0mm, 0mm, 0mm))?
     let b = sphere(radius: 1mm, center: (0mm, 0mm, 0mm))?
+    let face = a.find_face(faces().facing(Z))?
     let c = font.draw(\"c\", size: 5mm)?
     let drawing = c
     let path = path(from: (0mm, 0mm))?
@@ -63,6 +64,9 @@ fn a_known_name_from_elsewhere_gets_code_that_works_here() {
         ("path.line_to(1mm)", "path.line((1mm, 2mm))?"),
         ("path.bezier(1mm)", "path.curve("),
         ("a.fillet(1mm)", "drawing.rounded(1mm)?"),
+        ("a.select(1)", "a.find_face(faces().facing(Z))?"),
+        ("a.select_edges()", "a.find_edges(edges().convex())?"),
+        ("a.topology()", "a.edges_of(face)?"),
         ("text(\"a\")", "font.draw(\"text\", size: 5mm)?"),
         ("a.bbox()", "a.bounds()"),
         ("println(x)", "dbg(value)"),
@@ -120,6 +124,17 @@ fn a_call_on_the_wrong_kind_of_shape_says_what_works_on_it() {
         ("a.mirrored()", "a.moved(mirror(through: plane))?"),
         ("a.rounded(1mm)", "drawing.rounded(1mm)?"),
         ("a.offset(1mm)", "bloodcad calls Solid"),
+        ("face.normal()", "face.outward()"),
+        ("a.cylinder()", "write `solid.faces(faces().cylinder(..))?`"),
+        ("a.convex()", "write `solid.edges(edges().convex(..))?`"),
+        (
+            "a.edges()?.round()",
+            "write `solid.edges(edges().round(..))?`",
+        ),
+        (
+            "a.faces().facing(Z)",
+            "write `solid.faces(faces().facing(..))?`",
+        ),
     ];
     for (call, right) in calls {
         let told = errors(&format!("dbg({call})"));

@@ -63,15 +63,15 @@ const REFUSALS: &[Refusal] = &[
         hint: "multiply it by a unit, as in `half * 1mm`",
     },
     Refusal {
-        lines: "enum Edge { Sharp, Round(radius: Length) }\nfn size(edge: Edge) -> Length { match edge { .Sharp => 0mm } }",
+        lines: "enum Rim { Sharp, Round(radius: Length) }\nfn size(rim: Rim) -> Length { match rim { .Sharp => 0mm } }",
         code: "missing_arm",
-        at: "edge",
+        at: "rim",
         found: "none for .Round(radius)",
         expected: "an arm for every case",
         hint: "add `.Round(radius) => ..`",
     },
     Refusal {
-        lines: "enum Edge { Sharp, Round(radius: Length) }\nfn size(edge: Edge) -> Length { match edge { .Sharp => 0mm, _ => 1mm, .Round(radius) => radius } }",
+        lines: "enum Rim { Sharp, Round(radius: Length) }\nfn size(rim: Rim) -> Length { match rim { .Sharp => 0mm, _ => 1mm, .Round(radius) => radius } }",
         code: "unreachable_arm",
         at: ".Round(radius)",
         found: "",
@@ -104,7 +104,7 @@ const REFUSALS: &[Refusal] = &[
     },
     Refusal {
         lines: "let _half = widht / 2",
-        code: "unknown_name",
+        code: "unknown_variable",
         at: "widht",
         found: "",
         expected: "",
@@ -448,7 +448,7 @@ let f = circle(radius: 3)?";
         found,
         [
             ("unit_mismatch", 9),
-            ("unknown_name", 11),
+            ("unknown_variable", 11),
             ("foreign_syntax", 12),
             ("foreign_syntax", 13),
             ("missing_unit", 15)

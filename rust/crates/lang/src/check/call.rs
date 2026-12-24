@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use super::core::Rest;
 use super::expr::{field_code, record_code, store_in};
-use super::{Checked, Checker, Signature, Store, Told, Typed, core};
+use super::{Checked, Checker, Signature, Store, Told, Typed, article, core};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::{Function, Parameter};
 use crate::kinds::{
@@ -84,6 +84,14 @@ impl Checker<'_> {
                 Some(value) => value,
                 None => Err(self.wrong_receiver(&receiver, name, &candidates)),
             };
+        }
+        // some names make a shape and narrow a description too, such as `cylinder`. Without a dot they make the shape
+        let makes = |function: &&Function| match function.parameters.first() {
+            Some(first) => first.name_needed,
+            None => arguments.is_empty(),
+        };
+        if let Some(own) = candidates.iter().find(makes) {
+            return self.call_host(own, None, arguments, span);
         }
         // more than one, or a function for any type: the value of the first parameter decides, as the one before a dot does. It is
         // the one with that name, or else the first one without a name
@@ -317,6 +325,8 @@ impl Checker<'_> {
         let takes: Vec<Type> = candidates
             .iter()
             .filter_map(|function| function.parameters.first())
+            // a call that makes a shape works on nothing
+            .filter(|first| !first.name_needed)
             .map(|first| first.ty.clone())
             .collect();
         let open_path = receiver.value.ty == Type::Geometry(KindId::Path);
@@ -338,7 +348,10 @@ impl Checker<'_> {
                 &format!("the value that `{}` works on", name.text),
             );
         }
-        if !takes.is_empty() && !verified {
+        // a list has its own calls for what lists have elsewhere, such as a length
+        let of_list =
+            matches!(receiver.value.ty, Type::List(_)) && list_habit(&name.text).is_some();
+        if !takes.is_empty() && !verified && !of_list {
             let known = takes
                 .iter()
                 .map(Type::to_string)
@@ -347,13 +360,16 @@ impl Checker<'_> {
             let problem = Diagnostic::new(
                 ErrorCode::TypeMismatch,
                 receiver.expr.span,
-                format!("`{}` does not work on a {}", name.text, receiver.value.ty),
+                format!(
+                    "`{}` does not work on {}",
+                    name.text,
+                    article(&receiver.value.ty)
+                ),
             );
             let found = receiver.value.ty.to_string();
-            let hint = habit(&name.text, false).map_or_else(
-                || format!("`bloodcad calls {found}` lists what works on it"),
-                String::from,
-            );
+            let hint = described(&receiver.value.ty, &takes, &name.text)
+                .or_else(|| habit(&name.text).map(String::from))
+                .unwrap_or_else(|| format!("`bloodcad calls {found}` lists what works on it"));
             return self.tell(
                 problem
                     .mismatch(format!("one of {known}"), found)
@@ -452,7 +468,7 @@ impl Checker<'_> {
             Diagnostic::new(
                 ErrorCode::UnknownField,
                 name.span,
-                format!("a {} has no `{}`", value.ty, name.text),
+                format!("{} has no `{}`", article(&value.ty), name.text),
             )
             .hint(hint),
         ))
@@ -488,7 +504,8 @@ impl Checker<'_> {
     fn unknown_call(&mut self, name: &Name, ty: Option<&Type>) -> Told {
         let own: &str = &name.text;
         let is_field = matches!(ty, Some(Type::Struct(record)) if record.fields.iter().any(|(field, _)| **field == *own));
-        let hint = match habit(own, matches!(ty, Some(Type::List(_)))) {
+        let of_list = matches!(ty, Some(Type::List(_))).then(|| list_habit(own));
+        let hint = match of_list.flatten().or_else(|| habit(own)) {
             Some(known) => known.to_string(),
             None if is_field => format!("`{own}` is a field: leave out the brackets"),
             None => match self.nearest_call(own, ty) {
@@ -502,7 +519,7 @@ impl Checker<'_> {
             },
         };
         let message = match ty {
-            Some(ty) => format!("nothing named `{own}` works on a {ty}"),
+            Some(ty) => format!("nothing named `{own}` works on {}", article(ty)),
             None => format!("there is no function `{own}`"),
         };
         self.tell(Diagnostic::new(ErrorCode::UnknownCall, name.span, message).hint(hint))
@@ -801,7 +818,8 @@ impl Checker<'_> {
             .collect();
         let mut all: Vec<Type> = own
             .into_iter()
-            .chain(self.registry.types())
+            // what the SDK only answers is not what a model makes
+            .chain(self.registry.types().filter(|ty| self.registry.takes(ty)))
             .filter(|ty| self.has_case(ty, &case.text))
             .collect();
         all.dedup();
@@ -837,7 +855,7 @@ impl Checker<'_> {
         let names = self.case_names(ty);
         let hint = match nearest(&case.text, names.iter().map(String::as_str)) {
             Some(near) => format!("write `.{near}`"),
-            None if names.is_empty() => format!("a {ty} has no cases"),
+            None if names.is_empty() => format!("{} has no cases", article(ty)),
             None => format!("the cases are {}", names.join(", ")),
         };
         self.tell(
@@ -1230,7 +1248,9 @@ impl Checker<'_> {
                 ExprKind::List(_) => Some(matches!(ty, Type::List(_))),
                 // with a state it gives that, and not a list
                 ExprKind::For(step) if step.state.is_none() => Some(matches!(ty, Type::List(_))),
-                ExprKind::Text(_) => Some(*ty == Type::Text),
+                ExprKind::Text(_) => {
+                    Some(*ty == Type::Text || self.registry.widen(&Type::Text, ty).is_some())
+                }
                 ExprKind::Bool(_) => Some(*ty == Type::Truth),
                 ExprKind::Tuple(parts) => Some(match ty {
                     Type::Tuple(types) => types.len() == parts.len(),
@@ -1450,9 +1470,30 @@ enum ByType {
     Told,
 }
 
-/// What to write for a call that other languages and CAD programs have under another name
-fn habit(name: &str, on_list: bool) -> Option<&'static str> {
-    let of_list = match name {
+/// What to write for a condition on faces, edges or corners that stands behind a solid or a list, and not in a description
+fn described(found: &Type, takes: &[Type], name: &str) -> Option<String> {
+    let found = match found {
+        Type::Result(inner) => inner,
+        other => other,
+    };
+    let kinds = [
+        (KindId::Face, KindId::FaceFinder, "faces"),
+        (KindId::Edge, KindId::EdgeFinder, "edges"),
+        (KindId::Corner, KindId::CornerFinder, "corners"),
+    ];
+    let (.., all) = kinds.into_iter().find(|(part, finder, _)| {
+        let is_solid = *found == Type::Geometry(KindId::Solid);
+        (is_solid || *found == Type::Geometry(*part).list())
+            && takes.contains(&Type::Geometry(*finder))
+    })?;
+    Some(format!(
+        "a description says which {all}: write `solid.{all}({all}().{name}(..))?`"
+    ))
+}
+
+/// What to write for a call that lists have elsewhere
+fn list_habit(name: &str) -> Option<&'static str> {
+    match name {
         "map" | "filter" | "for_each" | "forEach" | "iter" | "flat_map" => {
             Some("write a loop, which gives a list: `for x in list if x > 0mm { x * 2 }`")
         }
@@ -1468,10 +1509,11 @@ fn habit(name: &str, on_list: bool) -> Option<&'static str> {
             Some("write `for x in list with most = 0mm { max(most, x) }`, or the same with `min`")
         }
         _ => None,
-    };
-    if let Some(hint) = of_list.filter(|_| on_list) {
-        return Some(hint);
     }
+}
+
+/// What to write for a call that other languages and CAD programs have under another name
+fn habit(name: &str) -> Option<&'static str> {
     Some(match name {
         "unwrap" | "expect" => {
             "write `?` for a step that can fail, and `value.or(other)` for a value that may be missing"
@@ -1509,6 +1551,14 @@ fn habit(name: &str, on_list: bool) -> Option<&'static str> {
         }
         "fillet" | "chamfer" | "bevel" | "rounded" | "beveled" => {
             "round the drawing before it becomes a solid: `drawing.rounded(1mm)?`, or `drawing.beveled(1mm)?` for straight corners"
+        }
+        "select" | "select_faces" | "filter_by" | "get_face" | "top" | "top_face" => {
+            "write `a.find_face(faces().facing(Z))?`, or `a.first_face(faces().flat(), .Farthest(Z))?` for the highest one"
+        }
+        "select_edges" | "get_edge" => "write `a.find_edges(edges().convex())?`",
+        "normal" => "write `face.outward()`",
+        "topology" => {
+            "ask the solid itself, as in `a.faces()?`, `a.edges(edges().convex())?` or `a.edges_of(face)?`"
         }
         "text" => "write `font.draw(\"text\", size: 5mm)?`",
         "bounding_box" | "bbox" | "extent" => "write `a.bounds()`",

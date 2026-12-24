@@ -2,33 +2,44 @@
 //!
 //! The types of a call are read off the Rust function, so the two cannot disagree
 
-use std::any::Any;
 use std::rc::Rc;
 
-use bloodcad::{Fault, FaultCode, FaultPlace, Fit, Point2, Point3, Printer};
+use bloodcad::{
+    Axis, Bounds3, Direction, EdgeShape, Fault, FaultCode, FaultPlace, Fit, Plane, Point2, Point3,
+    Printer, Summary, Surface,
+};
 use bloodcad_units::{
     Angle, Area, Density, Force, Length, Mass, Pressure, Time, Torque, Typed, Volume,
 };
 
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
-use crate::kinds::{AnyCode, Code, Element, Kind, KindId, Text, Variant};
-use crate::machine::{Cause, Flow, Raised, halt};
+use crate::kinds::{AnyCode, Banks, Code, Element, Kind, KindId, Text, Variant};
+use crate::lexer::MOST_INT;
+use crate::machine::{Cause, Flow, Machine, Raised, halt};
 use crate::source::Span;
 use crate::types::{Choice, Record, Type};
 
-/// A Rust type that calls take or give
-pub trait Value: Sized + 'static {
+/// A Rust type that calls give
+pub trait Given: Sized + 'static {
     /// What holds it while a model runs
     type Held: Kind;
 
     /// Its type in the language
     fn ty() -> Type;
 
-    /// From what a model holds
-    fn from_held(held: Self::Held) -> Self;
-
     /// To what a model holds
     fn to_held(self) -> Self::Held;
+
+    /// Takes what it is worth from the budget of the run, if it can grow without an end
+    fn pay(&self, _: &mut Machine, _: Span) -> Flow<()> {
+        Ok(())
+    }
+}
+
+/// A Rust type that calls also take
+pub trait Value: Given {
+    /// From what a model holds
+    fn from_held(held: Self::Held) -> Self;
 }
 
 /// What a function gives back: a value, or a `Result` of one
@@ -39,32 +50,33 @@ pub trait Outcome: 'static {
     /// Its type in the language
     fn ty() -> Type;
 
-    /// To what a model holds
-    fn held(self, span: Span) -> Flow<Self::Held>;
+    /// To what a model holds, once it is paid for
+    fn held(self, machine: &mut Machine, span: Span) -> Flow<Self::Held>;
 }
 
-impl<T: Value> Outcome for T {
+impl<T: Given> Outcome for T {
     type Held = T::Held;
 
     fn ty() -> Type {
         T::ty()
     }
 
-    fn held(self, _: Span) -> Flow<T::Held> {
+    fn held(self, machine: &mut Machine, span: Span) -> Flow<T::Held> {
+        self.pay(machine, span)?;
         Ok(self.to_held())
     }
 }
 
-impl<T: Value> Outcome for Result<T, Fault> {
+impl<T: Given> Outcome for Result<T, Fault> {
     type Held = Variant;
 
     fn ty() -> Type {
         T::ty().result()
     }
 
-    fn held(self, span: Span) -> Flow<Variant> {
+    fn held(self, machine: &mut Machine, span: Span) -> Flow<Variant> {
         match self {
-            Ok(value) => Ok(Variant::of(Variant::OK, value.to_held())),
+            Ok(value) => Ok(Variant::of(Variant::OK, value.held(machine, span)?)),
             // a model cannot catch that its budget is used up
             Err(fault) if fault.code == FaultCode::OverBudget => {
                 halt(raised_problem(&Raised::new(Cause::Step(fault), span)))
@@ -73,6 +85,24 @@ impl<T: Value> Outcome for Result<T, Fault> {
                 Variant::ERR,
                 Raised::new(Cause::Step(fault), span),
             )),
+        }
+    }
+}
+
+/// A value, or a problem that ends the run at the call, as a place outside of a list does
+pub struct OrEnd<T>(pub Result<T, Diagnostic>);
+
+impl<T: Given> Outcome for OrEnd<T> {
+    type Held = T::Held;
+
+    fn ty() -> Type {
+        T::ty()
+    }
+
+    fn held(self, machine: &mut Machine, span: Span) -> Flow<T::Held> {
+        match self.0 {
+            Ok(value) => value.held(machine, span),
+            Err(problem) => halt(Diagnostic { span, ..problem }),
         }
     }
 }
@@ -104,11 +134,14 @@ pub fn raised_problem(raised: &Raised) -> Diagnostic {
 
 macro_rules! typed {
     ($($ty:ident)*) => {$(
-        impl Value for $ty {
+        impl Given for $ty {
             type Held = f64;
             fn ty() -> Type { Type::Quantity(<$ty as Typed>::DIMENSION) }
-            fn from_held(held: f64) -> Self { Self::from_stored(held) }
             fn to_held(self) -> f64 { self.stored() }
+        }
+
+        impl Value for $ty {
+            fn from_held(held: f64) -> Self { Self::from_stored(held) }
         }
     )*};
 }
@@ -117,11 +150,14 @@ typed! { Length Area Volume Angle Mass Time Force Pressure Density Torque }
 
 macro_rules! as_it_is {
     ($($held:ty => $ty:expr;)*) => {$(
-        impl Value for $held {
+        impl Given for $held {
             type Held = $held;
             fn ty() -> Type { $ty }
-            fn from_held(held: $held) -> Self { held }
             fn to_held(self) -> $held { self }
+        }
+
+        impl Value for $held {
+            fn from_held(held: $held) -> Self { held }
         }
     )*};
 }
@@ -130,17 +166,41 @@ as_it_is! {
     f64 => Type::NUMBER;
     i64 => Type::Whole;
     bool => Type::Truth;
-    Text => Type::Text;
     () => Type::Nothing;
+}
+
+impl Given for Text {
+    type Held = Self;
+
+    fn ty() -> Type {
+        Type::Text
+    }
+
+    fn to_held(self) -> Self {
+        self
+    }
+
+    fn pay(&self, machine: &mut Machine, span: Span) -> Flow<()> {
+        machine.letters(self.len(), span)
+    }
+}
+
+impl Value for Text {
+    fn from_held(held: Self) -> Self {
+        held
+    }
 }
 
 macro_rules! points {
     ($($ty:ident [$($axis:ident)*] $count:literal;)*) => {$(
-        impl Value for $ty {
+        impl Given for $ty {
             type Held = [f64; $count];
             fn ty() -> Type { Type::$ty }
-            fn from_held([$($axis),*]: [f64; $count]) -> Self { Self::new($(Length::from_stored($axis)),*) }
             fn to_held(self) -> [f64; $count] { [$(self.$axis.stored()),*] }
+        }
+
+        impl Value for $ty {
+            fn from_held([$($axis),*]: [f64; $count]) -> Self { Self::new($(Length::from_stored($axis)),*) }
         }
     )*};
 }
@@ -170,7 +230,7 @@ impl WhichFault {
 // a plain enum of Rust is an enum of the language with the same cases, so a model can match on it
 macro_rules! closed {
     ($($ty:ty, $name:literal, $all:expr;)*) => {$(
-        impl Value for $ty {
+        impl Given for $ty {
             type Held = Variant;
 
             fn ty() -> Type {
@@ -184,13 +244,15 @@ macro_rules! closed {
                 Type::Enum(CHOICE.with(Rc::clone))
             }
 
-            fn from_held(held: Variant) -> Self {
-                $all[held.tag].0
-            }
-
             fn to_held(self) -> Variant {
                 let tag = $all.iter().position(|(own, _)| *own == self);
                 Variant { tag: tag.expect("the list has all cases"), fields: Default::default() }
+            }
+        }
+
+        impl Value for $ty {
+            fn from_held(held: Variant) -> Self {
+                $all[held.tag].0
             }
         }
     )*};
@@ -201,36 +263,175 @@ closed! {
     Fit, "Fit", Fit::ALL.map(|fit| (fit, format!("{fit:?}")));
 }
 
-/// An opaque value of the SDK
-pub trait Opaque: Kind {}
+/// An answer of the SDK that a model can look into, with a text for each of its parts
+pub trait Open: Given {
+    /// The name and the text of each case or field, in the order of its type
+    const PARTS: &'static [(&'static str, &'static str)];
+}
 
-impl<T: Opaque> Value for T {
+/// What stands in the banks of a record, from values in the order of its fields
+macro_rules! banked {
+    ($($value:expr),*) => {{
+        #[allow(unused_mut, reason = "a case can be without fields")]
+        let mut banks = Banks::default();
+        $(Kind::bank_mut(&mut banks).push($value.to_held());)*
+        Rc::new(banks)
+    }};
+}
+
+// the shape of a case in Rust serves to take it apart, so a field that the SDK adds does not compile until it is here
+macro_rules! open_enums {
+    ($($ty:ident { $($doc:literal $case:ident($($field:ident: $held:ty),*) [$($shape:tt)*];)* })*) => {$(
+        impl Given for $ty {
+            type Held = Variant;
+
+            fn ty() -> Type {
+                thread_local! {
+                    static CHOICE: Rc<Choice> = Rc::new(Choice {
+                        name: stringify!($ty).into(),
+                        cases: vec![$(Rc::new(Record {
+                            name: stringify!($case).into(),
+                            fields: vec![$((stringify!($field).into(), <$held as Given>::ty())),*],
+                        })),*],
+                    });
+                }
+                Type::Enum(CHOICE.with(Rc::clone))
+            }
+
+            fn to_held(self) -> Variant {
+                let (case, fields) = match self {
+                    $($($shape)* => (stringify!($case), banked!($($field),*)),)*
+                };
+                let tag = Self::PARTS.iter().position(|(own, _)| *own == case);
+                Variant { tag: tag.expect("the list has all cases"), fields }
+            }
+        }
+
+        impl Open for $ty {
+            const PARTS: &'static [(&'static str, &'static str)] = &[$((stringify!($case), $doc)),*];
+        }
+    )*};
+}
+
+open_enums! {
+    Surface {
+        "a plane that faces away from the material" Flat(plane: Plane) [Surface::Flat(plane)];
+        "a round wall. `hollow` means that the material lies around it, as in a hole"
+            Cylinder(axis: Axis, radius: Length, hollow: bool) [Surface::Cylinder { axis, radius, hollow }];
+        "the axis starts at the tip and runs into the cone. The angle is between the axis and the side"
+            Cone(axis: Axis, half_angle: Angle, hollow: bool) [Surface::Cone { axis, half_angle, hollow }];
+        "all points at one distance from the center"
+            Sphere(center: Point3, radius: Length, hollow: bool) [Surface::Sphere { center, radius, hollow }];
+        "a tube around a circle, with the radius of its middle line and that of the tube"
+            Torus(axis: Axis, ring: Length, tube: Length, hollow: bool) [Surface::Torus { axis, ring, tube, hollow }];
+        "a curve that is turned around an axis, such as the side of a vase" Turned(axis: Axis) [Surface::Turned { axis }];
+        "any other shape" Free() [Surface::Free];
+    }
+    EdgeShape {
+        "on one line" Straight(along: Direction) [EdgeShape::Straight { along }];
+        "part of a circle, or a whole one"
+            Round(center: Point3, axis: Direction, radius: Length, whole: bool) [EdgeShape::Round { center, axis, radius, whole }];
+        "any other curve" Curved() [EdgeShape::Curved];
+    }
+}
+
+macro_rules! open_structs {
+    ($($ty:ident { $($doc:literal $field:ident: $held:ty = $value:expr;)* })*) => {$(
+        impl Given for $ty {
+            type Held = crate::kinds::Record;
+
+            fn ty() -> Type {
+                thread_local! {
+                    static RECORD: Rc<Record> = Rc::new(Record {
+                        name: stringify!($ty).into(),
+                        fields: vec![$((stringify!($field).into(), <$held as Given>::ty())),*],
+                    });
+                }
+                Type::Struct(RECORD.with(Rc::clone))
+            }
+
+            fn to_held(self) -> crate::kinds::Record {
+                $(let $field: $held = ($value)(&self);)*
+                banked!($($field),*)
+            }
+        }
+
+        impl Open for $ty {
+            const PARTS: &'static [(&'static str, &'static str)] = &[$((stringify!($field), $doc)),*];
+        }
+    )*};
+}
+
+open_structs! {
+    Summary {
+        "separate bodies" bodies: i64 = |own: &Self| whole(own.bodies);
+        "separate surfaces, with those around cavities" surfaces: i64 = |own: &Self| whole(own.surfaces);
+        "faces" faces: i64 = |own: &Self| whole(own.faces);
+        "edges between faces" edges: i64 = |own: &Self| whole(own.edges);
+        "corners where edges end" corners: i64 = |own: &Self| whole(own.corners);
+        "triangles" triangles: i64 = |own: &Self| whole(own.triangles);
+        "the smallest box around it" bounds: Bounds3 = |own: &Self| own.bounds;
+    }
+}
+
+/// A count of the SDK
+pub fn whole(count: usize) -> i64 {
+    // the SDK gives its largest number for a count without an end, and a model can still add to the largest one here
+    i64::try_from(count).unwrap_or(MOST_INT).min(MOST_INT)
+}
+
+/// Two answers of one call
+impl<A: Given, B: Given> Given for (A, B) {
+    type Held = crate::kinds::Record;
+
+    fn ty() -> Type {
+        Type::Tuple([A::ty(), B::ty()].into())
+    }
+
+    fn to_held(self) -> Self::Held {
+        banked!(self.0, self.1)
+    }
+
+    fn pay(&self, machine: &mut Machine, span: Span) -> Flow<()> {
+        self.0.pay(machine, span)?;
+        self.1.pay(machine, span)
+    }
+}
+
+/// An opaque value of the SDK
+pub trait Opaque: Kind {
+    /// Takes what it is worth from the budget of the run, if it can grow without an end
+    fn worth(&self, _: &mut Machine, _: Span) -> Flow<()> {
+        Ok(())
+    }
+}
+
+impl<T: Opaque> Given for T {
     type Held = T;
 
     fn ty() -> Type {
         Type::Geometry(T::ID)
     }
 
-    fn from_held(held: T) -> Self {
-        held
-    }
-
     fn to_held(self) -> T {
         self
     }
-}
 
-/// A list as the model holds it
-pub struct List<T: Value>(Rc<[T::Held]>);
-
-impl<T: Value> List<T> {
-    /// Its values as the SDK takes them
-    pub fn values(&self) -> Vec<T> {
-        self.0.iter().cloned().map(T::from_held).collect()
+    fn pay(&self, machine: &mut Machine, span: Span) -> Flow<()> {
+        self.worth(machine, span)
     }
 }
 
-impl<T: Value> Value for List<T>
+impl<T: Opaque> Value for T {
+    fn from_held(held: T) -> Self {
+        held
+    }
+}
+
+/// Any number of values
+pub struct List<T>(pub Vec<T>);
+
+impl<T: Given> Given for List<T>
 where
     T::Held: Element,
     Rc<[T::Held]>: Kind,
@@ -241,29 +442,47 @@ where
         T::ty().list()
     }
 
-    fn from_held(held: Self::Held) -> Self {
-        Self(held)
+    fn to_held(self) -> Self::Held {
+        self.0.into_iter().map(T::to_held).collect()
     }
 
-    fn to_held(self) -> Self::Held {
-        self.0
+    fn pay(&self, machine: &mut Machine, span: Span) -> Flow<()> {
+        machine.elements(self.0.len(), span)?;
+        self.0.iter().try_for_each(|value| value.pay(machine, span))
     }
 }
 
-/// A parameter that may be left out
-impl<T: Value> Value for Option<T> {
+impl<T: Value> Value for List<T>
+where
+    T::Held: Element,
+    Rc<[T::Held]>: Kind,
+{
+    fn from_held(held: Self::Held) -> Self {
+        Self(held.iter().cloned().map(T::from_held).collect())
+    }
+}
+
+/// A value that may be missing. A parameter of this type may be left out
+impl<T: Given> Given for Option<T> {
     type Held = Variant;
 
     fn ty() -> Type {
         T::ty().option()
     }
 
-    fn from_held(held: Variant) -> Self {
-        (held.tag == Variant::SOME).then(|| T::from_held(held.only()))
-    }
-
     fn to_held(self) -> Variant {
         self.map_or_else(Variant::none, |value| Variant::some(value.to_held()))
+    }
+
+    fn pay(&self, machine: &mut Machine, span: Span) -> Flow<()> {
+        self.as_ref()
+            .map_or(Ok(()), |value| value.pay(machine, span))
+    }
+}
+
+impl<T: Value> Value for Option<T> {
+    fn from_held(held: Variant) -> Self {
+        (held.tag == Variant::SOME).then(|| T::from_held(held.only()))
     }
 }
 
@@ -364,11 +583,7 @@ macro_rules! callable {
                     Some(Kind::any(Code::new(move |machine| {
                         machine.step(span)?;
                         $(let $code = $value::from_held($code.run(machine)?);)*
-                        let value = call($($code),*).held(span)?;
-                        if let Some(text) = (&value as &dyn Any).downcast_ref::<Text>() {
-                            machine.letters(text.len(), span)?;
-                        }
-                        Ok(value)
+                        call($($code),*).held(machine, span)
                     })))
                 })
             }
@@ -396,6 +611,7 @@ pub struct Registry {
     functions: Vec<Function>,
     constants: Vec<(&'static str, &'static str, Type, AnyCode)>,
     cases: Vec<(Type, Function)>,
+    open: Vec<(Type, &'static [(&'static str, &'static str)])>,
     widenings: Vec<(Type, Type, Make)>,
     files: Vec<(Type, ReadFile)>,
 }
@@ -455,6 +671,47 @@ impl Registry {
         let case = entry(name, doc, names, call);
         self.cases.push((T::ty(), case));
         self
+    }
+
+    /// Adds the texts of a type that a model can look into
+    pub fn open<T: Open>(&mut self) -> &mut Self {
+        self.open.push((T::ty(), T::PARTS));
+        self
+    }
+
+    /// The parts of all types that a model can look into, as it would read them, and their texts
+    pub fn open_parts(&self) -> impl Iterator<Item = (&Type, &'static str, String, &'static str)> {
+        self.open.iter().flat_map(|(ty, parts)| {
+            parts.iter().enumerate().map(move |(at, (name, doc))| {
+                let text = match ty {
+                    Type::Enum(choice) => {
+                        let fields = &choice.cases[at].fields;
+                        let fields: Vec<String> = fields
+                            .iter()
+                            .map(|(name, ty)| format!("{name}: {ty}"))
+                            .collect();
+                        match fields.as_slice() {
+                            [] => format!("{ty}.{name}"),
+                            fields => format!("{ty}.{name}({})", fields.join(", ")),
+                        }
+                    }
+                    Type::Struct(record) => format!("{ty}.{name}: {}", record.fields[at].1),
+                    _ => format!("{ty}.{name}"),
+                };
+                (ty, *name, text, *doc)
+            })
+        })
+    }
+
+    /// Whether some call takes a type
+    pub fn takes(&self, ty: &Type) -> bool {
+        let of_cases = self.cases.iter().map(|(_, case)| case);
+        self.functions.iter().chain(of_cases).any(|function| {
+            function
+                .parameters
+                .iter()
+                .any(|own| own.ty == *ty || own.ty == ty.clone().option())
+        })
     }
 
     /// Adds a value with a name, and one sentence for a reader
@@ -578,7 +835,7 @@ impl Registry {
         of_functions
             .chain(others)
             .map(inner)
-            .filter(|ty| matches!(ty, Type::Geometry(_) | Type::Enum(_)))
+            .filter(|ty| matches!(ty, Type::Geometry(_) | Type::Enum(_) | Type::Struct(_)))
     }
 }
 

@@ -35,7 +35,7 @@ impl Random {
     }
 }
 
-/// Models to break: the three of the repository, and both sides of every explanation
+/// Models to break: those of the repository and of the page about the language, and both sides of every explanation
 fn seeds() -> Vec<String> {
     let models = concat!(env!("CARGO_MANIFEST_DIR"), "/../../models");
     let mut seeds: Vec<String> = std::fs::read_dir(models)
@@ -45,6 +45,10 @@ fn seeds() -> Vec<String> {
         .map(|path| std::fs::read_to_string(path).expect("a model is text"))
         .collect();
     assert!(seeds.len() >= 3, "the models moved");
+    // those of the page about the language, which has one for faces and edges
+    let page = include_str!("../../../../docs/language.md");
+    let shown = page.split("```bcad\n").skip(1);
+    seeds.extend(shown.filter_map(|rest| rest.split_once("```").map(|(text, _)| text.into())));
     seeds.sort();
     for code in codes() {
         let explanation = explain(code).expect("every code has an explanation");

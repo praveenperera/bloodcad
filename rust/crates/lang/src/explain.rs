@@ -139,7 +139,7 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "",
             "",
         ),
-        Code::UnknownName => (
+        Code::UnknownVariable => (
             "No input, value or variable in reach has this name. A variable ends with its block.",
             "let half = widht / 2",
             "let half = width / 2",
@@ -285,7 +285,7 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "let many = 9007199254740992.0\nlet more = many + many",
         ),
         Code::BadIndex => (
-            "The list has no element at this place. Places count from 0.",
+            "The list has no element at this place, or the shape no side with this number. Both count from 0.",
             "let sizes = [1mm, 2mm]\nlet last = sizes[2]",
             "let sizes = [1mm, 2mm]\nlet last = sizes.last().or(0mm)",
         ),
@@ -300,7 +300,7 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "for i in 0..9 { let _x = i }",
         ),
         Code::ListTooLong => (
-            "All lists of a run together may have 1 million elements.",
+            "All lists of a run together may have 1 million elements, and one description of faces or edges 1000 conditions.",
             "let many = for i in 0..1500000 { i }",
             "let many = for i in 0..15 { i }",
         ),

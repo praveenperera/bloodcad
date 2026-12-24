@@ -6,7 +6,7 @@ use bloodcad_units::{Angle, Dimension};
 
 use super::call::Receiver;
 use super::expr::{element_kind, same_kind};
-use super::{Checked, Checker, Told, Typed};
+use super::{Checked, Checker, Told, Typed, article};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::kinds::{
     AnyCode, Banks, Code, Kind, KindId, Record as RecordValue, Text, Variant, each, of_element,
@@ -342,7 +342,7 @@ impl Checker<'_> {
                     let problem = Diagnostic::new(
                         ErrorCode::UnitMismatch,
                         receiver.expr.span,
-                        format!("a {} has no square root", own.ty),
+                        format!("{} has no square root", article(&own.ty)),
                     )
                     .mismatch("a Number, an Area, or another square", own.ty.to_string());
                     return Err(self

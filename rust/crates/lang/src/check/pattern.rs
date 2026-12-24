@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::slice;
 
 use super::expr::{Branch, Want, field_code, same_kind};
-use super::{Checked, Checker, Steps, Told, Typed, local};
+use super::{Checked, Checker, Steps, Told, Typed, article, local};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::kinds::{AnyCode, Code, Kind, KindId, Record as RecordValue, Text, Variant, each};
 use crate::nearest::nearest;
@@ -240,13 +240,16 @@ impl Checker<'_> {
                 None if ty.dimension().is_some() && *ty != Type::Whole => {
                     "compare sizes with `if`".to_string()
                 }
-                None => format!("write a pattern for a {ty}, or `_`"),
+                None => format!("write a pattern for {}, or `_`", article(ty)),
             };
             own.tell(
                 Diagnostic::new(
                     ErrorCode::TypeMismatch,
                     pattern.span,
-                    format!("the value is a {ty}, and this pattern takes {found}"),
+                    format!(
+                        "the value is {}, and this pattern takes {found}",
+                        article(ty)
+                    ),
                 )
                 .mismatch(ty.to_string(), found)
                 .hint(hint),
@@ -349,7 +352,10 @@ impl Checker<'_> {
                         let problem = Diagnostic::new(
                             ErrorCode::TypeMismatch,
                             pattern.span,
-                            format!("the cases of a {ty} can be made, but not looked at"),
+                            format!(
+                                "the cases of {} can be made, but not looked at",
+                                article(ty)
+                            ),
                         );
                         self.tell(problem.hint(
                             "take an `enum` of the model, and make the value from its cases",
@@ -366,7 +372,7 @@ impl Checker<'_> {
                         Diagnostic::new(
                             ErrorCode::TypeMismatch,
                             named.span,
-                            format!("the value is a {ty}"),
+                            format!("the value is {}", article(ty)),
                         )
                         .mismatch(ty.to_string(), &*named.text)
                         .hint(format!("write `{}`", written(ty, &case.text))),

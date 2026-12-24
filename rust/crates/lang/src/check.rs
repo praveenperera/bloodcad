@@ -313,7 +313,7 @@ pub fn check(source: &Source, registry: &Registry) -> Report {
             !is_lost
                 || !matches!(
                     problem.code,
-                    ErrorCode::UnknownName | ErrorCode::UnknownCall | ErrorCode::UnknownType
+                    ErrorCode::UnknownVariable | ErrorCode::UnknownCall | ErrorCode::UnknownType
                 )
         });
     }
@@ -540,7 +540,7 @@ impl Checker<'_> {
                 )
                 .hint("choose another name"),
             );
-            return;
+            // where the model writes the name it means its own type, so nothing else is wrong
         }
         let own = TypeItem {
             span: name.span,
@@ -552,7 +552,7 @@ impl Checker<'_> {
 
     /// `build` as code that gives a `Result<Design>`
     fn build(&mut self, broken: bool) -> Option<Code<Variant>> {
-        let design = <Design as crate::host::Value>::ty();
+        let design = <Design as crate::host::Given>::ty();
         let Some(item) = self.functions.get("build") else {
             if !broken {
                 let end = Span::new(self.source.text().len(), self.source.text().len());

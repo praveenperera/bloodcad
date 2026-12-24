@@ -652,10 +652,10 @@ impl Checker<'_> {
             }
             _ => {}
         }
-        Err(self.unknown_name(name))
+        Err(self.unknown_variable(name))
     }
 
-    fn unknown_name(&mut self, name: &Name) -> Told {
+    fn unknown_variable(&mut self, name: &Name) -> Told {
         let own: &str = &name.text;
         let known: Vec<Rc<str>> = self
             .body
@@ -695,7 +695,7 @@ impl Checker<'_> {
         };
         self.tell(
             Diagnostic::new(
-                ErrorCode::UnknownName,
+                ErrorCode::UnknownVariable,
                 name.span,
                 format!("there is no `{own}`"),
             )

@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use bloodcad_units::Quantity;
 
-use super::{Checker, Typed};
+use super::{Checker, Typed, article};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::kinds::{Banks, Code, Kind, Text, Variant, of_element, of_kind};
 use crate::machine::Machine;
@@ -181,7 +181,7 @@ impl Checker<'_> {
                         let problem = Diagnostic::new(
                             ErrorCode::TypeMismatch,
                             expr.span,
-                            format!("a {} has no letters", value.ty),
+                            format!("{} has no letters", article(&value.ty)),
                         )
                         .mismatch(
                             "a number, a quantity, a text or a case",

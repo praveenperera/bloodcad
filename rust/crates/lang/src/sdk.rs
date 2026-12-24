@@ -3,17 +3,20 @@
 //! Nothing here computes a shape or judges one. Where the language is wider than the SDK, such as a gap that can be a class or a
 //! length, a small type here holds what the model wrote until a step that can fail takes it
 
+use std::rc::Rc;
+
 use bloodcad::{
-    Angle, Area, Axis, Body, Bounds2, Bounds3, Brim, Clearance, Density, Design, Direction,
-    Dovetails, Drawing, Fault, FaultCode, Filament, Fit, Font, Length, Loop, Mass, Move, Part,
-    PartFit, Path, Pins, Plane, Point2, Point3, Printer, Requirement, Result, Seam, Solid,
-    Supports, Verified, Volume,
+    Angle, Area, Axis, Body, Bounds2, Bounds3, Brim, Clearance, Corner, Density, Design, Direction,
+    Dovetails, Drawing, Edge, EdgeShape, Edges, Face, FaceName, Faces, Fault, FaultCode, Filament,
+    Fit, Font, Length, Loop, Mass, Move, Order, Part, PartFit, Path, Pins, Plane, Point2, Point3,
+    Printer, Requirement, Result, Seam, Solid, Summary, Supports, Surface, Verified, Volume,
 };
 
-use crate::host::{List, Opaque, Registry, WhichFault};
+use crate::diagnostic::{Code as ErrorCode, Diagnostic};
+use crate::host::{List, Opaque, OrEnd, Registry, WhichFault, whole};
 use crate::kinds::Text;
-use crate::lexer::MOST_INT;
-use crate::machine::{Cause, Raised};
+use crate::machine::{Cause, Flow, Machine, Raised, halt};
+use crate::source::Span;
 
 /// The room between two walls: a class of the printer, or a length that a step still has to check
 #[derive(Clone, Copy, Debug)]
@@ -92,6 +95,107 @@ impl Color {
     }
 }
 
+/// The most conditions of one description, those of the descriptions in it included
+const MOST_CONDITIONS: usize = 1000;
+
+/// A description of faces, edges or corners. It knows how much it holds, as a loop could double it in every round
+#[derive(Clone)]
+pub struct Description<F> {
+    finder: Rc<F>,
+    conditions: usize,
+    // faces, edges and corners in its lists
+    listed: usize,
+}
+
+/// A description of faces
+pub type FaceFinder = Description<bloodcad::FaceFinder>;
+/// A description of edges
+pub type EdgeFinder = Description<bloodcad::EdgeFinder>;
+/// A description of corners
+pub type CornerFinder = Description<bloodcad::CornerFinder>;
+
+impl<F: Clone> Description<F> {
+    fn all(finder: F) -> Self {
+        Self {
+            finder: Rc::new(finder),
+            conditions: 0,
+            listed: 0,
+        }
+    }
+
+    /// With one more condition
+    fn with(self, change: impl FnOnce(F) -> F) -> Self {
+        Self {
+            finder: Rc::new(change(Rc::unwrap_or_clone(self.finder))),
+            conditions: self.conditions + 1,
+            ..self
+        }
+    }
+
+    /// With one more condition that another description is a part of
+    fn with_other<G: Clone>(self, other: Description<G>, change: impl FnOnce(F, G) -> F) -> Self {
+        let inner = Rc::unwrap_or_clone(other.finder);
+        let made = self.with(|own| change(own, inner));
+        Self {
+            conditions: made.conditions + other.conditions,
+            listed: made.listed + other.listed,
+            ..made
+        }
+    }
+
+    fn with_others(self, others: Vec<Self>, change: impl FnOnce(F, Vec<F>) -> F) -> Self {
+        let sum = |of: fn(&Self) -> usize| others.iter().map(of).sum::<usize>();
+        let (conditions, listed) = (sum(|own| own.conditions), sum(|own| own.listed));
+        let inner = others
+            .into_iter()
+            .map(|own| Rc::unwrap_or_clone(own.finder));
+        let made = self.with(|own| change(own, inner.collect()));
+        Self {
+            conditions: made.conditions + conditions,
+            listed: made.listed + listed,
+            ..made
+        }
+    }
+
+    fn with_list<T>(self, list: Vec<T>, change: impl FnOnce(F, &[T]) -> F) -> Self {
+        let made = self.with(|own| change(own, &list));
+        Self {
+            listed: made.listed + list.len(),
+            ..made
+        }
+    }
+
+    fn worth_of(&self, machine: &mut Machine, span: Span) -> Flow<()> {
+        if self.conditions > MOST_CONDITIONS {
+            let message = format!("this description has more than {MOST_CONDITIONS} conditions");
+            return halt(
+                Diagnostic::new(ErrorCode::ListTooLong, span, message).hint(
+                    "a loop makes its description longer in each round. Give it fewer rounds, or search in each round",
+                ),
+            );
+        }
+        machine.elements(self.conditions + self.listed, span)
+    }
+}
+
+macro_rules! described {
+    ($($name:ident)*) => {$(
+        impl Opaque for $name {
+            fn worth(&self, machine: &mut Machine, span: Span) -> Flow<()> {
+                self.worth_of(machine, span)
+            }
+        }
+
+        impl Describe for $name {
+            fn describe(&self) -> String {
+                self.finder.to_string()
+            }
+        }
+    )*};
+}
+
+described! { FaceFinder EdgeFinder CornerFinder }
+
 fn counted(what: &str, count: i64) -> Result<usize> {
     usize::try_from(count).map_err(|_| {
         Fault::new(
@@ -100,11 +204,6 @@ fn counted(what: &str, count: i64) -> Result<usize> {
             format!("there cannot be {count} of them"),
         )
     })
-}
-
-fn whole(count: usize) -> i64 {
-    // the SDK gives its largest number for a count without an end, and a model can still add to the largest one here
-    i64::try_from(count).unwrap_or(MOST_INT).min(MOST_INT)
 }
 
 /// How a value of the SDK looks in `dbg`
@@ -132,15 +231,33 @@ fn flat_corner(at: Point2) -> String {
     format!("({:.3}, {:.3})", at.x, at.y)
 }
 
+fn way(own: Direction) -> String {
+    for (name, axis) in [
+        ("X", Direction::X),
+        ("Y", Direction::Y),
+        ("Z", Direction::Z),
+    ] {
+        if own == axis {
+            return name.into();
+        }
+        if own == -axis {
+            return format!("-{name}");
+        }
+    }
+    // the SDK gives the numbers of a direction only in the words of a description
+    let words = bloodcad::faces().facing(own).to_string();
+    words.trim_start_matches("facing ").into()
+}
+
 describe! {
     Raised: own => own.cause.to_string();
     Path: own => format!("Path(end: {}, heading: {:.3})", flat_corner(own.end()), own.heading());
     Loop: own => format!("Loop({}, area: {:.3})", own.bounds().describe(), own.area());
     Drawing: own => format!("Drawing({}, area: {:.3}, areas: {})", own.bounds().describe(), own.area(), own.area_count());
     Solid: own => format!("Solid({}, volume: {:.3})", own.bounds().describe(), own.volume());
-    Direction: own => format!("{own:?}");
-    Axis: own => format!("{own:?}");
-    Plane: own => format!("Plane(at: {}, facing: {:?})", corner(own.origin()), own.normal());
+    Direction: own => way(*own);
+    Axis: own => format!("Axis(through: {}, along: {})", corner(own.through), way(own.direction));
+    Plane: own => format!("Plane(at: {}, facing: {})", corner(own.origin()), way(own.normal()));
     Move: own => format!("{own:?}");
     Bounds2: own => format!("low: {}, high: {}", flat_corner(own.low()), flat_corner(own.high()));
     Bounds3: own => format!("low: {}, high: {}", corner(own.low()), corner(own.high()));
@@ -159,6 +276,13 @@ describe! {
     Design: own => format!("Design({} parts, {} fits, {} requirements)", own.parts().len(), own.fits().len(), own.requirements().len());
     Verified: own => format!("Verified({} answers)", own.report().answers.len());
     Font: own => format!("Font({} bytes)", own.bytes().len());
+    Order: own => match own { Order::Farthest(to) => format!("Farthest({})", way(*to)), Order::Nearest(to) => format!("Nearest({})", corner(*to)), other => format!("{other:?}") };
+    FaceName: own => own.to_string();
+    Face: own => own.to_string();
+    Edge: own => own.to_string();
+    Corner: own => format!("Corner{}", corner(own.at()));
+    Faces: _own => "Faces".into();
+    Edges: _own => "Edges".into();
 }
 
 macro_rules! opaque {
@@ -167,7 +291,7 @@ macro_rules! opaque {
 
 opaque! {
     Raised Path Loop Drawing Solid Direction Axis Plane Move Bounds2 Bounds3 Gap Joint Seam Supports Brim Color Filament Body Part PartFit
-    Requirement Printer Design Verified Font
+    Requirement Printer Design Verified Font Order FaceName Face Edge Corner Faces Edges
 }
 
 /// How a part prints and what its checks allow, as the last arguments of a call that makes one
@@ -242,6 +366,9 @@ pub fn registry() -> Registry {
     drawings(&mut all);
     solids(&mut all);
     places(&mut all);
+    names(&mut all);
+    descriptions(&mut all);
+    parts_of_solids(&mut all);
     printing(&mut all);
     designs(&mut all);
     all
@@ -325,7 +452,7 @@ fn drawings(all: &mut Registry) {
         "polygon",
         "straight lines from corner to corner",
         ["corners"],
-        |corners: List<Point2>| Loop::polygon(&corners.values()),
+        |corners: List<Point2>| Loop::polygon(&corners.0),
     );
     all.function(
         "rectangle",
@@ -355,7 +482,7 @@ fn drawings(all: &mut Registry) {
         "with_holes",
         "the area inside without some holes",
         ["outline", "holes"],
-        |outline: Loop, holes: List<Loop>| outline.with_holes(&holes.values()),
+        |outline: Loop, holes: List<Loop>| outline.with_holes(&holes.0),
     );
     all.function(
         "moved",
@@ -680,6 +807,478 @@ fn places(all: &mut Registry) {
     all.widening(|by: Point3| Move::shift(by));
 }
 
+fn side(name: FaceName, number: i64, of: i64) -> OrEnd<FaceName> {
+    let place = usize::try_from(number).ok().zip(usize::try_from(of).ok());
+    OrEnd(match place.filter(|(number, of)| number < of) {
+        Some((number, of)) => Ok(name.side(number, of)),
+        None => {
+            let message = format!("a shape with {of} sides has no side {number}");
+            let problem = Diagnostic::new(ErrorCode::BadIndex, Span::default(), message);
+            let problem = if of > 0 {
+                problem.mismatch(format!("a side from 0 to {}", of - 1), number.to_string())
+            } else {
+                problem.mismatch("at least one side", of.to_string())
+            };
+            Err(problem
+                .hint("sides count from 0. A box has 4, so its last one is `.side(3, of: 4)`"))
+        }
+    })
+}
+
+fn names(all: &mut Registry) {
+    all.function("named", "names every face of it. Do this right after the shape is made: moves, joins and cuts keep the name on the faces", ["solid", "name"], |solid: Solid, name: Text| solid.named(&name));
+    all.function(
+        "with_new_faces_named",
+        "names the faces that it has more than the solid before, such as the walls of a pocket",
+        ["solid", "name", "before"],
+        |solid: Solid, name: Text, before: Solid| solid.with_new_faces_named(&name, &before),
+    );
+    all.function(
+        "with_faces_named",
+        "names faces that were found on it",
+        ["solid", "name", "faces"],
+        |solid: Solid, name: Text, faces: Faces| solid.with_faces_named(&name, &faces),
+    );
+    all.function(
+        "face_names",
+        "every name that it knows, in alphabetical order. The faces of some can be gone",
+        ["solid"],
+        |solid: Solid| List(solid.face_names().into_iter().map(Text::from).collect()),
+    );
+    all.function(
+        "feature",
+        "all faces with a name. A `Text` alone means the same where a FaceName is expected",
+        ["name"],
+        |name: Text| FaceName::feature(&name),
+    );
+    all.widening(|name: Text| FaceName::feature(&name));
+    all.function(
+        "start",
+        "the face where the shape with this name begins, such as the bottom of a box",
+        ["name"],
+        |name: FaceName| name.start(),
+    );
+    all.function(
+        "end",
+        "the face where the shape with this name ends, such as the top of a box, or the floor of a hole",
+        ["name"],
+        |name: FaceName| name.end(),
+    );
+    all.function("side", "one wall of the shape with this name, counted from 0, and how many there are. A box has 4: front, right, back and left. A cylinder has 1", ["name", "number", "of"], side)
+    .in_order();
+}
+
+/// The conditions that faces, edges and corners share
+macro_rules! shared_conditions {
+    ($all:ident $finder:ident $part:ident $word:literal) => {
+        $all.function(
+            "any_of",
+            concat!($word, " that fit at least one of the descriptions too"),
+            ["finder", "others"],
+            |own: $finder, others: List<$finder>| {
+                own.with_others(others.0, |own, others| own.any_of(others))
+            },
+        );
+        $all.function(
+            "not",
+            concat!($word, " that do not fit the other description"),
+            ["finder", "other"],
+            |own: $finder, other: $finder| own.with_other(other, |own, other| own.not(other)),
+        );
+        $all.function(
+            "and",
+            concat!($word, " that fit both descriptions"),
+            ["finder", "other"],
+            |own: $finder, other: $finder| own.with_other(other, |own, other| own.and(other)),
+        );
+        $all.function(
+            "or",
+            concat!($word, " that fit this description or the other one"),
+            ["finder", "other"],
+            |own: $finder, other: $finder| own.with_other(other, |own, other| own.or(other)),
+        );
+        $all.function(
+            "within",
+            concat!(
+                $word,
+                " that lie wholly in a box between two opposite corners"
+            ),
+            ["finder", "a", "b"],
+            |own: $finder, a: Point3, b: Point3| own.with(|own| own.within(a, b)),
+        )
+        .in_order();
+        $all.function(
+            "at_distance",
+            concat!(
+                $word,
+                " whose nearest place is this far from a point. Zero finds those that go through it"
+            ),
+            ["finder", "distance", "from"],
+            |own: $finder, distance: Length, from: Point3| {
+                own.with(|own| own.at_distance(distance, from))
+            },
+        );
+        $all.function(
+            "among",
+            concat!($word, " of a list"),
+            ["finder", "list"],
+            |own: $finder, list: List<$part>| own.with_list(list.0, |own, list| own.among(list)),
+        );
+    };
+}
+
+/// Conditions of one kind of description, which take nothing or plain values
+macro_rules! conditions {
+    ($all:ident $finder:ident: $($doc:literal $name:ident($($value:ident: $ty:ty),*);)*) => {$(
+        $all.function(
+            stringify!($name),
+            $doc,
+            ["finder" $(, stringify!($value))*],
+            |own: $finder $(, $value: $ty)*| own.with(|own| own.$name($($value),*)),
+        );
+    )*};
+}
+
+fn descriptions(all: &mut Registry) {
+    all.function("faces", "a description of all faces, to narrow down as in `faces().flat().facing(Z)`. All conditions have to hold", [], || FaceFinder::all(bloodcad::faces()));
+    all.function("edges", "a description of all edges, to narrow down as in `edges().round().with_radius(3mm)`. All conditions have to hold", [], || EdgeFinder::all(bloodcad::edges()));
+    all.function(
+        "corners",
+        "a description of all corners, to narrow down as in `corners().at((0mm, 0mm, 5mm))`",
+        [],
+        || CornerFinder::all(bloodcad::corners()),
+    );
+    conditions! { all FaceFinder:
+        "faces in one plane" flat();
+        "faces that are not flat" round();
+        "parts of a cylinder, such as the wall of a hole" cylinder();
+        "parts of a cone" cone();
+        "parts of a ball" sphere();
+        "parts of a ring with a round tube, such as a rounded rim" torus();
+        "faces that look along a direction or against it" along(way: Direction);
+        "flat faces whose direction is exactly this far from another one or its opposite" at_angle(way: Direction, angle: Angle);
+        "faces of this area, up to 0.001 mm2 off" with_area(area: Area);
+        "parts of a cylinder or ball of this radius, up to 0.001 mm off" with_radius(radius: Length);
+        "faces that lie in a plane, whichever way they look" on_plane(plane: Plane);
+    }
+    all.function("facing", "faces that look along a direction, exactly or up to an angle off. A face that closes around itself, such as the wall of a hole, looks nowhere", ["finder", "way", "up_to"], |own: FaceFinder, way: Direction, up_to: Option<Angle>| {
+        own.with(|own| own.facing_up_to(way, up_to.unwrap_or(Angle::ZERO)))
+    });
+    all.function(
+        "named",
+        "pieces of the faces with this name. Several names find the faces that have all of them",
+        ["finder", "name"],
+        |own: FaceFinder, name: FaceName| own.with(|own| own.named(&name)),
+    );
+    all.function(
+        "beside",
+        "faces that share an edge with a face that fits the other description",
+        ["finder", "face"],
+        |own: FaceFinder, face: FaceFinder| own.with_other(face, |own, face| own.beside(face)),
+    );
+    shared_conditions! { all FaceFinder Face "faces" }
+
+    conditions! { all EdgeFinder:
+        "straight edges" straight();
+        "circles and parts of circles" round();
+        "edges that are neither straight nor part of a circle" curved();
+        "edges without ends, such as the rim of a cylinder" closed();
+        "edges that stick out, as on a box" convex();
+        "inner edges, as between a wall and a floor" concave();
+        "edges that run along a direction or against it, measured at half their length" along(way: Direction);
+        "edges at exactly this angle to a direction or its opposite, measured at half their length" at_angle(way: Direction, angle: Angle);
+        "edges of this length, up to 0.001 mm off" with_length(length: Length);
+        "parts of a circle with this radius, up to 0.001 mm off" with_radius(radius: Length);
+        "edges where the angle through the material lies between two angles, both included" with_angle(from: Angle, to: Angle);
+        "edges that lie in a plane" on_plane(plane: Plane);
+    }
+    all.function(
+        "beside",
+        "edges of a face that fits",
+        ["finder", "face"],
+        |own: EdgeFinder, face: FaceFinder| own.with_other(face, |own, face| own.beside(face)),
+    );
+    all.function(
+        "between",
+        "edges with a face that fits the first description on one side, and one that fits the second on the other side",
+        ["finder", "one", "other"],
+        |own: EdgeFinder, one: FaceFinder, other: FaceFinder| {
+            let other_face = (*other.finder).clone();
+            // the second one counts too
+            let own = own.with_other(one, |own, one| own.between(one, other_face));
+            EdgeFinder {
+                conditions: own.conditions + other.conditions,
+                listed: own.listed + other.listed,
+                ..own
+            }
+        },
+    )
+    .in_order();
+    shared_conditions! { all EdgeFinder Edge "edges" }
+
+    conditions! { all CornerFinder:
+        "the corner at a place, up to 0.0001 mm off" at(place: Point3);
+    }
+    all.function(
+        "beside",
+        "corners of a face that fits",
+        ["finder", "face"],
+        |own: CornerFinder, face: FaceFinder| own.with_other(face, |own, face| own.beside(face)),
+    );
+    shared_conditions! { all CornerFinder Corner "corners" }
+
+    all.case::<Order, _, _>("Largest", "the largest area or length", [], || {
+        Order::Largest
+    });
+    all.case::<Order, _, _>("Smallest", "the smallest area or length", [], || {
+        Order::Smallest
+    });
+    all.case::<Order, _, _>(
+        "Farthest",
+        "the center farthest along a direction. `.Farthest(Z)` is the highest",
+        ["way"],
+        Order::Farthest,
+    );
+    all.case::<Order, _, _>("Nearest", "the nearest to a point", ["to"], Order::Nearest);
+}
+
+fn parts_of_solids(all: &mut Registry) {
+    all.function(
+        "find_face",
+        "the only face that fits a description. The fault names the nearest one if none fits",
+        ["solid", "finder"],
+        |solid: Solid, finder: FaceFinder| solid.find_face(&finder.finder),
+    );
+    all.function(
+        "find_edge",
+        "the only edge that fits a description",
+        ["solid", "finder"],
+        |solid: Solid, finder: EdgeFinder| solid.find_edge(&finder.finder),
+    );
+    all.function(
+        "find_corner",
+        "the only corner that fits a description",
+        ["solid", "finder"],
+        |solid: Solid, finder: CornerFinder| solid.topology()?.find_corner(&finder.finder),
+    );
+    all.function(
+        "find_faces",
+        "all faces that fit a description, at least one, for a step that works on them together",
+        ["solid", "finder"],
+        |solid: Solid, finder: FaceFinder| solid.find_faces(&finder.finder),
+    );
+    all.function(
+        "find_edges",
+        "all edges that fit a description, at least one, for a step that works on them together",
+        ["solid", "finder"],
+        |solid: Solid, finder: EdgeFinder| solid.find_edges(&finder.finder),
+    );
+    all.function(
+        "first_face",
+        "of the faces that fit a description the first one in an order, such as `.Largest`",
+        ["solid", "finder", "order"],
+        |solid: Solid, finder: FaceFinder, order: Order| {
+            solid.topology()?.first_face(&finder.finder, order)
+        },
+    );
+    all.function(
+        "first_edge",
+        "of the edges that fit a description the first one in an order, such as `.Farthest(Z)`",
+        ["solid", "finder", "order"],
+        |solid: Solid, finder: EdgeFinder, order: Order| {
+            solid.topology()?.first_edge(&finder.finder, order)
+        },
+    );
+    all.function(
+        "faces",
+        "a list of its faces, or of those that fit a description, for a loop. It can be empty",
+        ["solid", "finder"],
+        |solid: Solid, finder: Option<FaceFinder>| {
+            let all = solid.topology()?;
+            Ok(List(match finder {
+                Some(finder) => all.find_faces(&finder.finder)?,
+                None => all.faces(),
+            }))
+        },
+    );
+    all.function(
+        "edges",
+        "a list of its edges, or of those that fit a description, for a loop. It can be empty",
+        ["solid", "finder"],
+        |solid: Solid, finder: Option<EdgeFinder>| {
+            let all = solid.topology()?;
+            Ok(List(match finder {
+                Some(finder) => all.find_edges(&finder.finder)?,
+                None => all.edges(),
+            }))
+        },
+    );
+    all.function(
+        "corners",
+        "a list of its corners, or of those that fit a description, for a loop. It can be empty",
+        ["solid", "finder"],
+        |solid: Solid, finder: Option<CornerFinder>| {
+            let all = solid.topology()?;
+            Ok(List(match finder {
+                Some(finder) => all.find_corners(&finder.finder)?,
+                None => all.corners(),
+            }))
+        },
+    );
+    all.function(
+        "edges_of",
+        "the edges around one of its faces",
+        ["solid", "face"],
+        |solid: Solid, face: Face| solid.topology()?.edges_of(&face).map(List),
+    );
+    all.function(
+        "neighbors_of",
+        "the faces that share an edge with one of its faces",
+        ["solid", "face"],
+        |solid: Solid, face: Face| solid.topology()?.neighbors_of(&face).map(List),
+    );
+    all.function(
+        "faces_of",
+        "the two faces that meet at one of its edges",
+        ["solid", "edge"],
+        |solid: Solid, edge: Edge| solid.topology()?.faces_of(&edge).map(<(Face, Face)>::from),
+    );
+    all.function(
+        "drawing_of",
+        "one of its flat faces as a drawing, and the plane that it lies on",
+        ["solid", "face"],
+        |solid: Solid, face: Face| solid.topology()?.drawing_of(&face),
+    );
+    all.function(
+        "nearest_on",
+        "the place on one of its faces that is nearest to a point",
+        ["solid", "face", "to"],
+        |solid: Solid, face: Face, to: Point3| solid.topology()?.nearest_on(&face, to),
+    );
+    all.function(
+        "outward_at",
+        "the direction away from the material on one of its faces, at the place nearest to a point",
+        ["solid", "face", "to"],
+        |solid: Solid, face: Face, to: Point3| solid.topology()?.outward_at(&face, to),
+    );
+    all.function(
+        "named_face",
+        "the one face behind a name",
+        ["solid", "name"],
+        |solid: Solid, name: FaceName| solid.topology()?.named_face(&name),
+    );
+    all.function(
+        "names_of",
+        "every name that leads to one of its faces",
+        ["solid", "face"],
+        |solid: Solid, face: Face| solid.topology()?.names_of(&face).map(List),
+    );
+    all.function("named_surface", "the exact surface behind a name, such as the plane of a top or the radius of a hole. It does not matter in how many pieces the face is", ["solid", "name"], |solid: Solid, name: FaceName| {
+        solid.named_surface(&name)
+    });
+    all.function(
+        "named_faces",
+        "the faces behind a name, for a step that works on them together",
+        ["solid", "name"],
+        |solid: Solid, name: FaceName| solid.named_faces(&name),
+    );
+    all.function(
+        "named_edges",
+        "the edges where the faces behind two names meet",
+        ["solid", "one", "other"],
+        |solid: Solid, one: FaceName, other: FaceName| solid.named_edges(&one, &other),
+    )
+    .in_order();
+    all.function(
+        "summary",
+        "how many bodies, faces, edges and corners it has",
+        ["solid"],
+        |solid: Solid| solid.summary(),
+    );
+    all.widening(|face: Face| Faces::from(&face));
+    all.widening(|edge: Edge| Edges::from(&edge));
+    all.open::<Summary>();
+    all.open::<Surface>();
+    all.open::<EdgeShape>();
+
+    all.function(
+        "surface",
+        "the surface that it follows, for a `match` with cases such as `.Flat(plane)`",
+        ["face"],
+        |face: Face| face.surface(),
+    );
+    all.function("area", "its area", ["face"], |face: Face| face.area());
+    all.function(
+        "center",
+        "where it balances as a thin sheet. On a round face that is off the surface",
+        ["face"],
+        |face: Face| face.center(),
+    );
+    all.function(
+        "bounds",
+        "the smallest box around it",
+        ["face"],
+        |face: Face| face.bounds(),
+    );
+    all.function(
+        "outward",
+        "the mean direction away from the material. A face that closes around itself, such as the wall of a hole, has none",
+        ["face"],
+        |face: Face| face.outward(),
+    );
+    all.function(
+        "is_same",
+        "whether both are the same face of equal solids",
+        ["face", "other"],
+        |face: Face, other: Face| face.is_same(&other),
+    );
+    all.function(
+        "shape",
+        "the curve that it follows, for a `match` with cases such as `.Straight(along)`",
+        ["edge"],
+        |edge: Edge| edge.shape(),
+    );
+    all.function("length", "its length", ["edge"], |edge: Edge| edge.length());
+    all.function(
+        "angle",
+        "the angle through the material: 90deg on a box, and 270deg between a wall and a floor",
+        ["edge"],
+        |edge: Edge| edge.angle(),
+    );
+    all.function(
+        "center",
+        "where it balances as a thin wire",
+        ["edge"],
+        |edge: Edge| edge.center(),
+    );
+    all.function(
+        "start",
+        "where it starts. One without ends starts anywhere",
+        ["edge"],
+        |edge: Edge| edge.start(),
+    );
+    all.function("end", "where it ends", ["edge"], |edge: Edge| edge.end());
+    all.function(
+        "is_closed",
+        "whether it has no ends, such as the rim of a cylinder",
+        ["edge"],
+        |edge: Edge| edge.is_closed(),
+    );
+    all.function(
+        "is_same",
+        "whether both are the same edge of equal solids",
+        ["edge", "other"],
+        |edge: Edge, other: Edge| edge.is_same(&other),
+    );
+    all.function("at", "its place", ["corner"], |corner: Corner| corner.at());
+    all.function(
+        "is_same",
+        "whether both are the same corner of equal solids",
+        ["corner", "other"],
+        |corner: Corner, other: Corner| corner.is_same(&other),
+    );
+}
+
 fn printing(all: &mut Registry) {
     all.case::<Fit, _, _>("Press", "goes together with force and stays", [], || {
         Fit::Press
@@ -836,14 +1435,14 @@ fn designs(all: &mut Registry) {
         "part_of_bodies",
         "a part whose bodies have filaments of their own. They may touch, and must not overlap",
         ["name", "bodies"],
-        |name: Text, bodies: List<Body>| Part::of_bodies(&name, bodies.values())
+        |name: Text, bodies: List<Body>| Part::of_bodies(&name, bodies.0)
     );
     part_call!(
         all,
         "split",
         "a part that seams cut into pieces, for one that is larger than the bed",
         ["name", "whole", "seams"],
-        |name: Text, whole: Solid, seams: List<Seam>| Part::split(&name, &whole, seams.values())
+        |name: Text, whole: Solid, seams: List<Seam>| Part::split(&name, &whole, seams.0)
     );
 
     all.function("clearance", "a gap between two parts: a class, or a length above zero. `pull` moves the second part before the gap is measured", ["first", "second", "gap", "!pull", "!within", "round_hole"], |first: Part, second: Part, gap: Gap, pull: Option<Point3>, within: Option<Length>, round_hole: Option<bool>| {
@@ -903,9 +1502,9 @@ fn designs(all: &mut Registry) {
          requirements: Option<List<Requirement>>| {
             Design::new(
                 &printer,
-                parts.values(),
-                fits.map(|own| own.values()).unwrap_or_default(),
-                requirements.map(|own| own.values()).unwrap_or_default(),
+                parts.0,
+                fits.map(|own| own.0).unwrap_or_default(),
+                requirements.map(|own| own.0).unwrap_or_default(),
             )
         },
     )
