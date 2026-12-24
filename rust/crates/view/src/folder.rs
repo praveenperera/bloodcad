@@ -170,6 +170,7 @@ impl PartSet {
             return Err(FolderError::NotParts.into());
         }
         let bed = Bed::new(list.bed_mm.width, list.bed_mm.depth);
+        let bed = bed.map_err(|_| FolderError::NotParts)?;
         let mut items = Vec::with_capacity(list.parts.len());
         for part in list.parts {
             let place = |numbers: &[f64]| {
@@ -186,7 +187,7 @@ impl PartSet {
         }
         Ok(Self {
             model: list.model.unwrap_or_else(|| "project".to_owned()),
-            bed: bed.map_err(|_| FolderError::NotParts)?,
+            bed,
             items,
             plates: list.plates,
         })
@@ -261,7 +262,8 @@ fn read_body(
 ) -> Result<Loaded, ProgramError> {
     let path = Path::new(&body.mesh);
     // a list has no business to name files elsewhere
-    let is_inside = path.components().all(|c| matches!(c, Component::Normal(_)));
+    let is_inside =
+        !body.mesh.is_empty() && path.components().all(|c| matches!(c, Component::Normal(_)));
     if !is_inside {
         return Err(FolderError::Outside(body.mesh).into());
     }
@@ -458,12 +460,17 @@ mod tests {
                 FolderError::BadPlace(two())
             );
         }
+        // the bed comes before any mesh is read
+        let mut both = pair();
+        both.list["bed_mm"]["width"] = json!(0);
+        both.list["parts"][0]["mesh"] = json!("missing.stl");
+        assert_eq!(both.reason(), FolderError::NotParts);
         let few = pair().refused("/parts/1/assembly_transform", json!(STILL[..11]));
         assert_eq!(few, FolderError::BadPlace(two()));
         let more = STILL.iter().chain(&[0.0]).copied().collect::<Vec<f64>>();
         let many = pair().refused("/parts/1/assembly_transform", json!(more));
         assert_eq!(many, FolderError::BadPlace(two()));
-        for path in ["../two.stl", "/two.stl"] {
+        for path in ["../two.stl", "/two.stl", "", "."] {
             let elsewhere = pair().refused("/parts/1/mesh", json!(path));
             assert_eq!(elsewhere, FolderError::Outside(path.to_owned()));
         }

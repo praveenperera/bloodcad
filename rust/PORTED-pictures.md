@@ -36,7 +36,8 @@ pixels differ, in those places.
 
 The channel differs since its solid does, in the last digits of its points. The same STL files give the same pictures in both.
 
-The files of the calibration part agree with those of Blood for rods of 3, 5 and 8 mm: 380 bodies, sizes, places, volumes and areas each.
+The files of the calibration part agree with those of Blood for rods of 3, 5 and 8 mm. For each rod
+380 things were judged, such as the size, place, volume and area of each body.
 Blood takes the step around the first layer of each foot as an option of the part (`relief`), and leaves it out of the pictures. The Rust SDK
 has no such option, so the model builds the step itself and the pictures show it, with up to 9 mm² of overhang below it.
 
@@ -77,7 +78,12 @@ they are written. With 2 threads that is 0.8 s, 1.5 s and 130 MB.
 - **Names of marks at the same place stand above each other**, as far as five of them have room near their mark. In Blood the last one covers
   the others
 - **A caption is whole or shorter.** A narrow view cut it off within a word or a number. The number of the scale no longer runs into the
-  ends of its bar
+  ends of its bar, and stays inside of the view
+- **The number of the scale is as long as its bar.** Blood stops at six decimals, so a very close zoom has a bar of `0 mm`
+- **A mark outside of what a zoom shows is not drawn.** In Blood it can cover the ruler, the caption or the scale
+- **Overhangs are named for each limit.** Blood adds the areas of parts with different limits, and names the last limit
+- **Points that no triangle needs do not count for the size.** In Blood the corners of a triangle without area still make its part larger
+- **An old picture that cannot be taken away stops no export.** It is named with those that could not be written
 - The program is `bloodcad-view` and not `view`. `clap` reads its options, so its help and its errors look as in the other programs
 
 ## Left out

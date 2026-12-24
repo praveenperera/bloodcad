@@ -78,12 +78,15 @@ fn entries(s: &Scene, views: &[View]) -> Vec<Entry> {
         list.extend(cavities(p));
     }
 
-    let hanging = s.parts.iter().filter_map(|p| p.overhang);
-    let hanging = hanging.reduce(|a, b| Overhang {
-        limit: b.limit,
-        area: a.area + b.area,
-    });
-    if let Some(Overhang { limit, area }) = hanging {
+    // parts with the same limit share an entry
+    let mut hanging: Vec<Overhang> = Vec::new();
+    for own in s.parts.iter().filter_map(|p| p.overhang) {
+        match hanging.iter_mut().find(|h| h.limit == own.limit) {
+            Some(same) => same.area += own.area,
+            None => hanging.push(own),
+        }
+    }
+    for Overhang { limit, area } in hanging {
         let text = format!(
             "overhang past {} degrees: {} mm2",
             short(limit),

@@ -31,6 +31,9 @@ struct Names {
     gap: f64,
 }
 
+/// Coordinates up to a kilometer have no exact numbers closer together than this, in mm
+const LEAST_STEP: f64 = 1e-9;
+
 /// So many lines may a name stand above or below its best place. Farther off it would seem to belong
 /// to another mark
 const MOST_LINES: u32 = 2;
@@ -115,6 +118,9 @@ impl Frame {
     /// The round numbers of a ruler from one pixel to another: where each shows, and its coordinate
     fn ticks(&self, ruler: Ruler, from: f64, to: f64) -> Vec<(f64, f64)> {
         let step = self.step(ruler);
+        if step < LEAST_STEP {
+            return Vec::new();
+        }
         let unit = ruler.axis.unit();
         // coordinate of the middle on this axis, and which way it grows on the picture
         let (right, up) = (self.camera.right, self.camera.up);
@@ -150,7 +156,7 @@ impl Frame {
             (end.0 - spot).abs() >= k * ruler.apart(text, &end.1)
         };
         // a part that is too thin for two numbers has only the round ones
-        let fits = is_apart(ends[0].0, &ends[0].1, &ends[1]);
+        let fits = ends[0].1 != ends[1].1 && is_apart(ends[0].0, &ends[0].1, &ends[1]);
         let mut list = Vec::new();
         let decimals = decimals_of(self.step(ruler));
         for (spot, at) in self.ticks(ruler, from, to) {
@@ -341,6 +347,13 @@ impl Frame {
         p.text(left, top, self.size, color, text);
     }
 
+    /// Whether the view shows its parts at this pixel, and not a title, a ruler or the scale
+    fn is_in_field(&self, [x, y]: [f64; 2]) -> bool {
+        let f = self.field();
+        let left = if self.rulers().is_some() { f.left } else { 0.0 };
+        (left..self.width as f64).contains(&x) && (f.top..f.bottom).contains(&y)
+    }
+
     /// A ring around a place with its name, or nothing if the place is outside
     fn call_out(
         &self,
@@ -353,8 +366,8 @@ impl Frame {
     ) {
         let [x, y] = self.inside(place);
         let k = self.size as f64;
-        let (right, bottom) = (self.width as f64, self.height as f64);
-        if !(0.0..right).contains(&x) || !(0.0..bottom).contains(&y) {
+        let right = self.width as f64;
+        if !self.is_in_field([x, y]) {
             return;
         }
         p.ring([x, y], radius, 2.5 * k, PAPER);
@@ -371,9 +384,12 @@ impl Frame {
         self.clear_text(p, from as i64, height as i64, color, name);
     }
 
-    /// A ring with a cross at a place
+    /// A ring with a cross at a place, or nothing if the place is outside
     fn draw_spot(&self, p: &mut Picture, place: V3, name: &str, names: &mut Names) {
         let [x, y] = self.inside(place);
+        if !self.is_in_field([x, y]) {
+            return;
+        }
         let k = self.size as f64;
         for (thick, color) in [(1.7 * k, PAPER), (0.7 * k, SPOT)] {
             p.line([x - 10.0 * k, y], [x + 10.0 * k, y], thick, color);
@@ -401,19 +417,25 @@ impl Frame {
         }
     }
 
-    fn draw_scale(&self, p: &mut Picture, right: i64, bottom: i64) {
-        let k = self.size as i64;
+    /// The width of the scale bar in pixels, and the length that it stands for
+    fn scale_bar(&self) -> (i64, String) {
         // at most a third of the view, with a round length
         let most = self.width as f64 / 3.0 / self.scale;
         let long = round_length(most / 2.5);
-        let wide = (long * self.scale).round() as i64;
-        let text = format!("{} mm", short(long));
+        let text = format!("{} mm", trimmed(long, decimals_of(long)));
+        ((long * self.scale).round() as i64, text)
+    }
+
+    fn draw_scale(&self, p: &mut Picture, right: i64, bottom: i64) {
+        let k = self.size as i64;
+        let (wide, text) = self.scale_bar();
         p.fill(right - wide, bottom - k, wide, k, INK);
         p.fill(right - wide, bottom - 4 * k, k, 4 * k, INK);
         p.fill(right - k, bottom - 4 * k, k, 4 * k, INK);
-        let left = right - wide / 2 - (text_width(&text, self.size) / 2) as i64;
+        let long = text_width(&text, self.size) as i64;
+        let left = (right - wide / 2 - long / 2).min(self.width as i64 - long - 2 * k);
         // a number wider than its bar stays above the ends of the bar
-        let is_inside = text_width(&text, self.size) as i64 <= wide - 4 * k;
+        let is_inside = long <= wide - 4 * k;
         let above = if is_inside { 10 } else { 12 };
         p.text(left, bottom - above * k, self.size, INK, &text);
     }
@@ -422,6 +444,7 @@ impl Frame {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scene::Zoom;
     use crate::sheet::layout::Table;
     use crate::test_support::{at, block, is_near};
     use crate::{Cut, View};
@@ -451,6 +474,27 @@ mod tests {
         frames[1].enlarged = true;
         assert_eq!(frames[1].caption(286), "at y = 2.5, larger scale");
         assert_eq!(frames[1].caption(285), "larger scale");
+    }
+
+    #[test]
+    fn the_scale_names_its_length_however_small_it_is() {
+        let parts = [block(at(0.0, 0.0, 0.0), at(0.05, 0.05, 0.05)).part("part")];
+        let place = at(0.025, 0.025, 0.025);
+        for (size, text) in [(0.04, "0.01 mm"), (0.00009, "0.00005 mm")] {
+            let scene = Scene::new(&parts, None, &[], Some(Zoom { place, size })).unwrap();
+            let table = Table {
+                columns: 1,
+                gap: 0,
+                wide: 286,
+                high: 400,
+                size: 2,
+            };
+            let frame = &table.lay_out(&[View::Front], &scene)[0];
+            let (wide, name) = frame.scale_bar();
+            assert_eq!(name, text);
+            let long: f64 = text.trim_end_matches(" mm").parse().unwrap();
+            assert!(is_near(wide as f64, long * frame.scale, 0.5));
+        }
     }
 
     #[test]

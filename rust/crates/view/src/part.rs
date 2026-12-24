@@ -179,7 +179,7 @@ impl Part {
     ///
     /// `limit` is an angle in degrees: 0 marks every face that looks down, 45 those that lean out
     /// more than a corner of 45 degrees, and 90 none. Faces on the lowest level lie on the bed.
-    /// Fails for any other angle
+    /// Fails for any other angle. The marks of an earlier limit go away
     pub fn with_overhangs(mut self, limit: f64) -> Result<Self, SheetError> {
         if !(0.0..=90.0).contains(&limit) {
             return Err(SheetError::BadAngle);
@@ -188,6 +188,9 @@ impl Part {
         let least = sin(radians(limit)) + 1e-4;
         let bed = self.bounds.low.z + ON_BED;
         let mut area = 0.0;
+        for paint in self.paint.iter_mut().filter(|p| **p == Paint::Overhang) {
+            *paint = Paint::Plain;
+        }
         for (t, places) in self.mesh.triangles().enumerate() {
             let rests = places.iter().all(|p| p.z <= bed);
             if rests || -self.mesh.normals[t].z <= least {
