@@ -7,11 +7,11 @@ use bloodcad_kernel::{
     DetailErrorKind::{
         self, BadDepth, CannotClose, Creased, OffFace, OverlapsItself, Skin as OnSkin, TooDeep,
     },
-    FreeSkin, FreeSurface, FreeformErrorKind, GuidedLoftOptions, LineEnds, Loop, ORIGIN,
-    OverhangAngle, Plane, PlaneName, RectanglePosition, SkinErrorKind, Solid, SurfaceOptions,
-    Texture, TextureEnd, TextureOptions, TextureScale,
+    FreeSkin, FreeSurface, FreeformErrorKind, GuidedLoftOptions, LineEnds, LoftCourse, LoftOptions,
+    Loop, ORIGIN, OverhangAngle, Plane, PlaneName, Profile, RectanglePosition, Section,
+    SkinErrorKind, Solid, SurfaceOptions, Texture, TextureEnd, TextureOptions, TextureScale,
     TextureSpan::{Around, Width},
-    Tolerance, V3, WallSide, block,
+    Tolerance, V3, WallSide, block, loft_shaped,
     trig::{atan2, sin_cos_degrees},
     v2, v3,
 };
@@ -320,6 +320,38 @@ fn large_triangles_of_a_flat_map_keep_to_a_curved_edge() {
         1600.0 * (0.3 + 0.5 * t.margin),
         1.5,
     );
+}
+
+#[test]
+fn a_texture_goes_on_a_shaped_loft_whose_outlines_match_its_surface() {
+    let rings = [
+        (Loop::circle(12.0).unwrap(), 0.0),
+        (Loop::ellipse(16.0, 11.0).unwrap(), 12.0),
+        (Loop::circle(9.0).unwrap(), 26.0),
+    ];
+    let sections = rings
+        .clone()
+        .map(|(l, z)| Section::at_height(Profile::new(l).unwrap(), z));
+    let smooth = LoftOptions {
+        course: LoftCourse::Smooth { bulge: 2.0 },
+        ..LoftOptions::default()
+    };
+    let part = loft_shaped(&sections, &smooth).unwrap();
+    let wires = rings.map(|(l, z)| l.on(level(z)));
+    let surface = FreeSurface::loft(
+        &wires,
+        &GuidedLoftOptions {
+            bulge: 2.0,
+            ..GuidedLoftOptions::default()
+        },
+    )
+    .unwrap();
+    let on = surface.whole_skin(0.0).unwrap();
+    let o = sized(TextureOptions::new(Around(5), 18.0), 0.6, 0.7);
+    let t = part.raised_free_texture(&bumps(1), &on, o, PLAIN).unwrap();
+    assert_one_body(&t.solid, &part);
+    assert!(t.margin < 0.1, "{}", t.margin);
+    assert!(t.solid.volume() > part.volume());
 }
 
 #[test]
