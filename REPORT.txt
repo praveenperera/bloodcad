@@ -1,0 +1,249 @@
+PARITY OF TESTS FOR DESIGNS, CHECKS BEFORE PRINTING, AND EXPORTS
+
+SHA to merge: ea92feb3d9872987391e6aeab92460833fa660b4 (branch cloud/tests-printing, the commit below this one)
+It has only tests: nothing in the SDK, the kernel or the language changed, no digest either
+
+
+1. WRONG RESULTS FOUND
+
+1.1 A press fit takes no allowance for a round hole
+    Test    crates/bloodcad/src/checks/tests/fits.rs
+            a_pin_presses_into_a_round_hole_that_prints_too_small (ignored)
+    Input   a printer with press -0.05 mm and a hole allowance of 0.3 mm. A plate of 20 x 30 x 10 mm
+            with a round hole of printer.hole(8 + 2 * (-0.05)) = 8.2 mm, and a pin of radius 4 mm
+    Wanted  the fit holds: the gap is -0.05 + 0.3 / 2 = 0.1 mm, within 0.02 mm. In Blood that is
+            kit/printer_tests "a class of fit takes its gap from the printer", with
+            clearance(plate, pin, .Press, .{ hole: true })
+    Found   PartFit::press(..).in_round_hole() is refused with "`in_round_hole` is only for a
+            clearance". A plain press says "clearance:plate+pin: 0.099786mm (should be from -0.07mm to
+            -0.03mm) wanted an overlap of 0.05 mm for a press fit" and fails
+    Cause   crates/bloodcad/src/require.rs, `in_round_hole` and FitRule::Press, which has no such field,
+            and crates/bloodcad/src/checks/fits.rs, `Wanted::of`, which gives a press the allowance 0
+    Beside  the pins of split parts do this right. A caller can ask for a clearance with the exact gap.
+            cloud/fits adds `press_by` with an overlap of its own, which takes `in_round_hole`. The plain
+            press, the only one with the number of the printer, still refuses it there
+
+1.2 The refusal of a slot that is taken does not say by what
+    Test    crates/bloodcad/tests/models.rs
+            a_slot_that_is_taken_is_refused_with_both_parts_and_their_filaments (ignored)
+    Input   a sign with "PLA white" in slot 1 and "PLA red" #C81414 in slot 2, and a stand with
+            "PETG blue" #0000FF in slot 2
+    Wanted  both parts and both filaments in the message, as in kit/filament_tests "one slot cannot
+            stand for two filaments, and the refusal names both parts"
+    Found   "part stand: slot 2 has another name or color in an earlier body [bad_slot]"
+    Cause   crates/bloodcad/src/design.rs, line 53 to 67. It keeps the filament and forgets its part
+    Beside  the refusal itself is right, and a_slot_stands_for_one_filament_in_all_of_a_design holds it
+
+1.3 Small, without a test: `turns=` or `ratio=half` for an input of type Number gives the hint "expected a
+    number with a unit, as in 2.5mm. Write turns=2.5". The last part is right. The first one is wrong for
+    a Number, and who follows it gets unit_mismatch. The text comes from
+    crates/units/src/text.rs, line 42
+
+In Blood no wrong result was found, so there is no new line in the PORTED tables
+
+
+2. WHAT WAS PORTED, FILE BY FILE
+
+crates/bloodcad/src/checks/tests/fits.rs   from kit/printer_tests
+  a_peg_presses_into_its_hole_as_far_as_the_printer_says
+  a_round_pin_presses_into_its_hole_with_all_of_its_facets
+  pressed_parts_in_one_place_are_deep_everywhere_and_two_corners_only_there
+  the_smallest_gap_of_a_profile_can_be_checked
+  a_round_hole_takes_its_gap_and_its_allowance_from_the_printer
+  a_pin_presses_into_a_round_hole_that_prints_too_small (ignored, 1.1)
+crates/bloodcad/src/split/tests/whole.rs   from kit/split_tests: the pieces pass every check of a design
+  the_pieces_of_a_beam_pass_every_check, every_kind_of_pin_passes_every_check
+  quarters_of_a_slab_lie_on_a_plate_each_with_their_pins_beside
+  pieces_with_corners_and_windows_pass_every_check
+  the_pieces_of_tubes_pass_every_check_however_the_cut_leans
+crates/bloodcad/src/checks/tests/bodies.rs from kit/filament_tests
+  bodies_of_a_part_that_share_material_are_told_with_both_names_and_may_touch
+  bodies_that_a_file_would_join_do_not_count_as_separate
+  a_gap_between_parts_of_several_bodies_is_measured_as_the_files_round_it
+crates/bloodcad/src/checks/tests/part.rs   from cad/printing_tests "print problems"
+  two_pieces_are_a_fault_until_they_are_wanted (more counts), everything_that_is_wrong_with_a_part_is_told_at_once
+crates/bloodcad/src/checks/tests/layout.rs from kit/plates_tests
+  the_layout_that_the_design_gets_leaves_room (also brims of 5, 20 and 2 mm and an automatic one)
+crates/bloodcad/src/print/tests/folder.rs  from print/print_tests
+  a_list_refuses_faces_that_do_not_go_with_their_mesh
+crates/bloodcad/tests/export.rs            from kit/foot_tests
+  the_files_carry_the_supports_and_the_brim_that_the_parts_ask_for
+crates/bloodcad/tests/models.rs            from kit/filament_tests
+  a_part_has_bodies_with_names_of_their_own, a_slot_stands_for_one_filament_in_all_of_a_design
+  a_slot_that_is_taken_is_refused_with_both_parts_and_their_filaments (ignored, 1.2)
+crates/cli/tests/command.rs                from kit/kit_tests, dimension_tests, run_tests, file_tests
+  sizes_of_every_kind_change_the_parts, each_wrong_size_is_told_by_itself_and_all_of_them_in_one_run
+  a_command_line_that_says_nothing_clear_ends_with_the_usage
+  parts_that_overlap_are_told_with_the_place_and_get_no_files
+  files_that_are_missing_or_no_files_are_told (also: an export without a needed file writes nothing)
+crates/cli/tests/reference.rs              from scripts/test-bassinet.sh, scripts/test.sh and verify/bassinet.ts
+  the_files_of_the_bassinet_agree_with_what_another_cad_program_measured
+  the_parts_of_a_bassinet_with_another_rim_keep_their_places
+crates/models/tests/models.rs              from scripts/test-kit.sh
+  boxes_of_other_sizes_have_exact_volumes_on_a_measured_printer
+
+
+3. THE TABLE
+
+"new" is in section 2. A branch in brackets has the test already, unfinished, so it was not written again.
+Files without a path are in crates/bloodcad/src/checks/tests
+
+print/print_tests.blood -> crates/bloodcad/src/print/tests
+  a closed mesh; not a solid; a blade   mesh.rs a_closed_mesh_is_accepted_and_measured,
+                                        a_mesh_that_is_not_a_solid_is_refused, a_blade_that_rounding_could_fold_is_refused
+  needles, wedges, a turned needle      mesh.rs a_wedge_that_closes_behind_needles_is_refused_and_a_thicker_one_is_not,
+                                        a_needle_that_rounding_turned_over_is_no_fold
+  thin plate, sharp edge, broken STL    mesh.rs a_plate_too_thin_for_a_file_is_refused_also_when_no_neighbors_fold,
+                                        a_sharp_edge_in_many_pieces_is_as_wide_as_one_in_a_single_piece,
+                                        a_broken_stl_file_is_refused
+  parts, plates, projects, bodies       parts.rs parts_and_plates_that_cannot_print_are_refused,
+                                        projects_that_cannot_print_are_refused, an_inlay_fits_the_hole_that_was_cut_for_it_at_any_angle,
+                                        bodies_of_one_part_may_touch_and_are_refused_when_they_share_material,
+                                        slots_names_and_colors_of_filaments_are_checked
+  the same files; filaments; supports   model.rs the_same_project_gives_the_same_files, supports_and_a_brim_go_into_the_files_and_what_is_not_said_does_not,
+  and brim; faces with colors           filaments_go_into_the_files_for_orcaslicer_and_for_other_programs, a_brim_that_no_slicer_prints_is_refused,
+                                        the_colors_of_faces_go_into_the_files_as_filaments
+  broken lists of faces in parts.json   new
+  other reading of parts.json           folder.rs parts_json_reads_back_as_the_same_project, a_broken_list_is_refused_with_the_place_of_the_problem,
+                                        a_list_keeps_bodies_and_filaments_and_refuses_broken_ones, the_triangles_of_a_mesh_are_counted_before_it_is_read
+  replacing a folder, failed saves      save.rs a_folder_is_replaced_whole_and_only_when_an_export_wrote_it, a_failed_or_interrupted_save_loses_nothing,
+                                        a_fresh_start_takes_away_what_nobody_changed_and_only_inside_the_folder,
+                                        a_second_export_is_told_to_wait_and_the_lock_goes_away_with_the_first
+  overlap                               overlap.rs
+  a look before a save writes nothing   [try/command] an_export_that_is_ready_has_written_nothing
+  painted body: a filament each color   [cloud/parts] colors_and_filaments_that_do_not_go_together_are_refused
+  4 hashes of whole files               not wanted: Rust packs ZIP files in another way. crates/cli/tests/reference.rs compares entry by entry
+
+cad/
+  printing        kernel/tests/printing/contact.rs. "print problems": part.rs and new. Limits of -1 and angles of
+                  100 degrees are impossible by type
+  printing_air    kernel/tests/printing/air.rs, edges.rs, contact.rs angles_and_layers_without_sense_are_refused
+  printing_held   contact.rs supports_from_the_bed_hold_an_overhang_only_where_the_part_is_not_below_it
+  printing_reach  kernel/tests/printing/reach.rs, 5 tests
+  printing_walls  kernel/tests/walls.rs, kernel/src/tangle/tests.rs
+  printing_crossing  kernel/src/tangle/tests.rs, two tests with the same inputs
+
+kit/
+  balance, reach  balance.rs and reach.rs, claim by claim
+  foot            foot.rs, part.rs an_edge_that_starts_in_the_air_between_steep_sides_is_named, crates/bloodcad/tests/export.rs
+                  a_design_has_a_free_name_and_brims_that_print. What the files carry: new
+  plates          crates/bloodcad/src/plates/tests.rs, layout.rs, new. A part that has no room on its chosen plate is refused
+                  in Rust, where Blood only warned later
+  split           crates/bloodcad/src/split/tests.rs for the shapes, new for all checks of the pieces
+                  pieces on a named face: [cloud/parts] every_piece_of_a_split_part_lies_on_its_own_piece_of_the_face
+                  a turn of its own for each piece: missing, as Rust has one turn for all pieces. No function to test
+  printer         crates/bloodcad/tests/printers.rs for profiles, new for fits, 1.1. Relief: [try/options]
+  sides           [cloud/fits] a_clearance_tells_the_gap_on_each_side,
+                  a_clearance_along_a_direction_has_both_ways_and_one_without_an_end_fails,
+                  sides_ask_for_a_gap_and_for_no_more_than_can_be_measured. Not on master
+  pictures        crates/bloodcad/tests/pictures.rs parts_in_the_same_place_are_named_and_still_drawn
+  show            not wanted: Rust derives Debug, and Display has tests of its own
+  hint            other form in Rust: each open answer has a hint, and `bloodcad explain CODE` the rest (command.rs
+                  codes_and_calls_can_be_looked_up). The guide: [try/command] crates/cli/tests/guide.rs
+  file            lang runs.rs a_file_with_other_bytes_makes_another_design, command.rs
+                  files_that_are_missing_or_no_files_are_told
+                  a list of the files with SHA-256 and size in the report: missing, as Rust has none. The digest of
+                  the design changes with their bytes, which is what the list was for
+  run             export.rs a_new_size_keeps_names_and_places_and_a_file_that_somebody_changed_stays,
+                  a_part_that_prints_linked_passes_the_check_and_one_that_fell_apart_does_not,
+                  the_same_input_gives_the_same_bytes_here_and_in_another_folder, parts_come_and_go_only_at_the_end,
+                  a_fresh_export_forgets_the_parts_from_before_and_keeps_what_somebody_changed,
+                  the_folder_has_each_part_the_way_it_prints_and_where_it_goes; pictures.rs
+                  the_overview_of_many_parts_is_smaller_and_names_what_it_leaves_out; command.rs
+                  a_step_file_holds_the_finished_object_for_a_cad_program; new
+                  variants and files with values: [try/command] crates/cli/tests/sizes.rs
+                  STEP names over 60 letters: not wanted, Rust never joins the name of a part and a body into one
+  ends            command.rs both_ends_of_every_range_are_built. Ends together, refused ends, warnings that come again:
+                  [try/command] crates/cli/src/ends/tests.rs and crates/cli/tests/sizes.rs
+  kit             new, and lang refusals.rs sizes_are_read_by_their_type_and_range,
+                  a_default_is_computed_and_a_range_is_one_that_a_caller_can_use. A model that names no parts:
+                  models.rs a_design_refuses_what_does_not_go_together
+                  a list of sizes that moves with their values: impossible, inputs are constants
+  dimension       new for plain numbers. Text, hidden characters, the list: [try/command] crates/cli/tests/sizes.rs
+                  a unit of its own such as "turns", a rule for its name, at most six decimals: not wanted, Rust has no such units
+                  and shows every number whole (1e-7 as 1e-7)
+                  quoting for a shell: only [try/command], with its `list`
+  attempt         each kind of error as a type of its own: impossible, there is one Fault
+                  which size breaks the model: [try/command] the_size_that_breaks_a_model_is_named
+  filament        crates/bloodcad/tests/filaments.rs, new, 1.2. A filament for the whole part, painted faces: [cloud/parts]
+                  the first layer with relief: [try/options]. A refused part leaves nothing: impossible, parts are values
+
+Differences that are meant, with a test of what Rust does
+  "width=60" needs a unit, "width=6in" is taken as 152.4 mm, on and off are true and false
+
+
+4. SCRIPTS AND verify/
+
+These work on folders of the Rust engine as they are. All of them were run here, not only read
+  verify/print.ts    needs Node only. 8 folders passed whole: a sign of two filaments beside a table with supports
+                     and a brim (84 checks), a plate on a leg (60, and 66 with volumes given), two blocks (60), the
+                     starter (60), the channel with pins (170) and with tails (86), the inlaid nameplate (52), the bassinet (86). It still
+                     finds supports that are changed in parts.json by hand
+  verify/step.ts     needs `npm ci` in verify/. Two files of `--step` passed: 2 bodies with 20 faces, 3 bodies with 23
+  verify/filaments.ts  its folder of a foreign program is read by Project::read, and the files packed from it pass
+                     print.ts with 182 checks. Bodies that sink 0.01 mm are refused with "it shares 1 mm3 with body
+                     \"plate\"", as test-print.sh wants. `bloodcad-check parts` tells the same fault
+  build/check parts  is `bloodcad-check parts FOLDER` in Rust. No faults in 4 folders of the engine and the foreign one
+  verify/bassinet.ts needs Node only, and `--printer verify/bassinet-printer.json`. 13 of its 15 checks pass on
+                     models/bassinet.bcad. The two others are no fault of the files: they want the frame at the origin of the
+                     Blood model, and the Rust model draws it 66.567 mm beside that. The transforms in parts.json make
+                     up for it, so plate 2 and the finished object are within 0.003 mm. To pass, the model has to draw the frame around
+                     its middle, or the script has to compare sizes. The new Rust test compares sizes for single parts
+                     and places for the plate and the finished object
+By reading only
+  verify/orca/check.sh  takes any 3MF file, needs Docker and an image of about 500 MB. [try/command] calls it from a test
+  verify/ladder         score and slice work on files. crates/cli/tests/ladder.rs has the comparison already
+
+The scripts
+  test-print.sh      calls build/print-example, build/pack and build/check. The last two would be a small program around
+                     Project::read and bloodcad-check. Its claims have tests: folder.rs, save.rs, parts.rs, export.rs
+  test-kit.sh        builds Blood models. Volumes of three boxes: new. Same bytes twice and elsewhere: export.rs. Refused size
+                     leaves no folder: command.rs. Channel and nameplate: crates/models/tests/models.rs. Crank:
+                     [cloud/models]. The calibration plate is not in Rust on any branch
+  test-models.sh     needs build/ladder. Its limits of 48 MB for a STEP file and of memory are not tested in Rust
+  test-bassinet.sh, the bassinet in test.sh   new in crates/cli/tests/reference.rs. Two exports are the same bytes: export.rs.
+                     The comparison with examples/bassinet/*.json byte by byte is not wanted, as the origin of the frame differs
+  test-view.sh       crates/view/tests/program.rs the_command_writes_a_picture_and_none_for_a_broken_part
+  test-guide.sh, test-quick.sh, test-project.sh   are about the pages and the projects of Blood: not wanted. Pages of the Rust
+                     language have lang docs.rs
+  test-names, -rest, -show, -units, -errors, -outside   are about the language Blood: not wanted
+  verify/faults.test.ts   crates/check/tests/judge has the faults of meshes and folders. The rest tests the TypeScript itself
+
+
+5. DECISIONS
+
+- Where an unfinished branch has the test, nothing was written again, so the brackets above are only true once it is merged
+- Negative inputs that a type refuses were left out and are named in the table
+- One new file for each theme without a place (bodies.rs, split/tests/whole.rs), all others went to their neighbors
+- Merging was tried against cloud/fits, cloud/parts, cloud/models, cloud/release, cloud/bind-rest, cloud/tests-features,
+  cloud/tests-solids, try/command, try/options, try/mechanisms and try/strength. Only try/command has a conflict, in
+  crates/bloodcad/src/export.rs, and it has the same one with master alone
+- The newest master looks for shared material with a second proof, so the new test of two bodies wants both answers
+
+
+6. WHAT WAS RUN
+
+  cargo fmt --check                                                         clean
+  cargo clippy --locked --workspace --all-targets -- -D warnings            clean
+  cargo test -p bloodcad           465 passed, 0 failed, 4 ignored (2 new, 2 from before)
+  cargo test -p bloodcad-models     10 passed, 0 failed, 0 ignored
+  cargo test -p bloodcad-cli        38 passed, 0 failed, 0 ignored
+  Both new ignored tests were run with --include-ignored and fail as section 1 says
+
+As root, save.rs a_failed_or_interrupted_save_loses_nothing and command.rs
+the_formatter_replaces_a_file_whole_or_not_at_all fail, since root may write everywhere. They were there before and pass
+for an ordinary user, which is how the numbers above came about
+
+The numbers are from the newest master, merged in. After the full run came only the two tests of the bassinet, and with them
+reference.rs was run whole again: 9 passed
+
+Not run: the tests of trig, units, kernel, files, check, view, compare, lang and stress, since nothing in them changed.
+OrcaSlicer. The checks of GitHub start with the push of this commit, so their result is not in here
+
+
+7. STILL OPEN
+
+- 1.1 and 1.2 need a change in the SDK
+- A turn of its own for each piece of a split part, and a list of input files in the report, if they are wanted at all
+- The calibration plate as a Rust model, and a limit for the size of STEP files
+- kit/ advice, bed, body_gap, body_width, judge, movement, play, rests_on and cad/printing_direction were left out as asked
