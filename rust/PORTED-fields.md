@@ -61,8 +61,8 @@ of each family, no point of 518,640 lies farther off than the part itself says, 
 | `freeform_sweep` | none yet | needs the frames and laws of sweeps along a path |
 
 Of 7,136 solids and refusals of free surfaces 7,098 are the same. The others are refusals of surfaces that run into themselves in
-several places. Since the core searches faster, it can come upon another one of these first. Of 6,000 stretches and refusals 5,999 are
-the same, and one refusal differs on purpose (below).
+several places. Since the core searches faster, it can come upon another one of these first. Of 6,000 stretches and refusals 5,981 are
+the same. One refusal differs on purpose, and so do the corners of 18 parts, which stay in place (both below).
 
 Models use these through `bloodcad`: `Wire`, `FreeSurface`, `FreePatch`, `GuidedLoft`, `Solid::stretched` and
 `Solid::stretched_at`. [docs/surfaces.md](docs/surfaces.md) and [docs/stretch.md](docs/stretch.md) show them.

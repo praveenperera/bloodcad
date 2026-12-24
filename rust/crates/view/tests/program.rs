@@ -1,0 +1,151 @@
+//! The program as somebody runs it
+
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+
+use bloodcad_kernel::{BoxPosition, FileMesh, RoundOptions, Solid, block, cylinder, v3};
+
+fn cube(size: f64) -> Solid {
+    let corner = BoxPosition::Corner(v3(0.0, 0.0, 0.0));
+    block(v3(size, size, size), corner).unwrap()
+}
+
+fn stl(solid: Solid) -> Vec<u8> {
+    FileMesh::new(&[solid]).unwrap().to_stl()
+}
+
+/// The same file without its last triangles
+fn without_last(mut file: Vec<u8>, triangles: usize) -> Vec<u8> {
+    file.truncate(file.len() - 50 * triangles);
+    let count = (file.len() - 84) / 50;
+    file[80..84].copy_from_slice(&(count as u32).to_le_bytes());
+    file
+}
+
+fn run(folder: &Path, line: &str) -> Output {
+    let mut program = Command::new(env!("CARGO_BIN_EXE_bloodcad-view"));
+    program.current_dir(folder).args(line.split(' '));
+    program.output().unwrap()
+}
+
+/// What the program says when it draws a picture
+fn drawn(folder: &Path, line: &str) -> String {
+    let out = run(folder, line);
+    let said = String::from_utf8(out.stderr).unwrap();
+    assert!(out.status.success() && said.is_empty(), "{line}: {said}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+/// What it says when it draws none, after its name
+fn refused(folder: &Path, line: &str, code: i32) -> String {
+    let out = run(folder, line);
+    assert_eq!(out.status.code(), Some(code), "{line}");
+    assert!(out.stdout.is_empty());
+    let said = String::from_utf8(out.stderr).unwrap();
+    said.trim_end()
+        .trim_start_matches("bloodcad-view: ")
+        .to_owned()
+}
+
+fn size_of(picture: &Path) -> [u32; 2] {
+    let file = std::io::BufReader::new(fs::File::open(picture).unwrap());
+    let reader = png::Decoder::new(file).read_info().unwrap();
+    [reader.info().width, reader.info().height]
+}
+
+#[test]
+fn the_command_writes_a_picture_and_none_for_a_broken_part() {
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path();
+    let has = |name: &str| folder.join(name).exists();
+    fs::write(folder.join("good.stl"), stl(cube(10.0))).unwrap();
+    let line = "good.stl -o good.png --sides front,cut --zoom 5,5,5,30 --point 5,0,5 --face 5,5,10";
+    let said = drawn(folder, line);
+    let [width, height] = size_of(&folder.join("good.png"));
+    assert_eq!(width, 1500);
+    assert_eq!(said, format!("good.png: 1500 x {height} pixels, 2 views\n"));
+    // the folder of the picture may be missing
+    drawn(folder, "good.stl -o new/deep/good.png --sides front");
+    assert!(has("new/deep/good.png"));
+
+    fs::write(folder.join("torn.stl"), without_last(stl(cube(10.0)), 1)).unwrap();
+    let said = refused(folder, "torn.stl -o torn.png", 1);
+    assert_eq!(
+        said,
+        "torn: it is not closed: 3 open edges. Use --flawed to see it"
+    );
+    assert!(!has("torn.png"));
+    let said = drawn(folder, "torn.stl -o torn.png --flawed");
+    assert!(said.ends_with("\nproblem: torn is not closed: 3 open edges\n"));
+    // a flat piece leaves nothing to cut, which only matters if a cut is asked for
+    let flat = without_last(stl(cube(10.0)), 11);
+    let corners: Vec<f32> = flat[96..132]
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| f32::from_le_bytes(*b))
+        .collect();
+    let is_level = corners.chunks(3).all(|p| p[1] == corners[1]);
+    fs::write(folder.join("flat.stl"), flat).unwrap();
+    drawn(folder, "flat.stl -o flat.png --flawed");
+    let missed = "the cut does not go through the parts";
+    if is_level {
+        let line = "flat.stl -o cut.png --flawed --sides cut";
+        assert_eq!(refused(folder, line, 1), missed);
+    }
+    assert_eq!(refused(folder, "good.stl -o cut.png --cut x=11", 1), missed);
+    assert!(!has("cut.png"));
+
+    let said = refused(folder, "good.stl -o x.png --see-through lid", 2);
+    assert_eq!(said, "no part is named lid");
+    let said = refused(folder, "good.stl good.stl -o x.png", 2);
+    assert_eq!(said, "two files are named good");
+    let said = refused(folder, "good.stl torn.stl -o x.png --features", 2);
+    assert_eq!(said, "--features needs one STL file");
+    assert_eq!(refused(folder, "new -o x.png --features", 2), said);
+    let said = refused(folder, "good.stl -o x.png --plate 1", 2);
+    assert_eq!(said, "--plate needs one folder with a parts.json");
+    let sides = ["top"; 13].join(",");
+    let said = refused(folder, &format!("good.stl -o x.png --sides {sides}"), 2);
+    assert_eq!(said, "a picture has at most 12 views");
+    fs::write(folder.join("empty.stl"), []).unwrap();
+    for (file, name) in [
+        ("empty.stl", "empty: "),
+        ("lost.stl", "lost.stl: "),
+        ("new", "new/"),
+    ] {
+        let said = refused(folder, &format!("{file} -o x.png"), 1);
+        assert!(said.starts_with(name), "{said}");
+    }
+    assert!(!has("x.png"));
+    // nothing half written is left behind
+    let mut names = fs::read_dir(folder)
+        .unwrap()
+        .map(|e| e.unwrap().file_name());
+    assert!(names.all(|n| !n.to_string_lossy().ends_with(".new")));
+}
+
+#[test]
+fn features_get_numbers_in_the_picture_and_a_line_each() {
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path();
+    let corner = BoxPosition::Corner(v3(0.0, 0.0, 0.0));
+    let plate = block(v3(20.0, 10.0, 4.0), corner).unwrap();
+    let options = RoundOptions {
+        at: v3(5.0, 5.0, -1.0),
+        ..RoundOptions::default()
+    };
+    let plate = plate.cut(&cylinder(1.5, 6.0, options).unwrap()).unwrap();
+    fs::write(folder.join("plate.stl"), stl(plate)).unwrap();
+    fs::write(folder.join("cube.stl"), stl(cube(10.0))).unwrap();
+    let plain = drawn(folder, "plate.stl -o plain.png --sides top");
+    assert_eq!(plain.lines().count(), 1);
+    let marked = drawn(folder, "plate.stl -o marked.png --sides top --features");
+    let hole = "1: hole, 3 mm, through, 4 mm long, at (5, 5, 4) along -z";
+    assert_eq!(marked.lines().nth(1), Some(hole));
+    let bytes = |name: &str| fs::read(folder.join(name)).unwrap();
+    assert!(bytes("plain.png") != bytes("marked.png"));
+    let none = drawn(folder, "cube.stl -o cube.png --sides top --features");
+    assert_eq!(none.lines().nth(1), Some("no features"));
+}

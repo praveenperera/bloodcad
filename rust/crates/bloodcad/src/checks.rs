@@ -29,7 +29,7 @@ use crate::text::{point_text, size_text};
 
 /// Faces that lean less than this from level count as hanging over, in degrees. Slopes of 45
 /// degrees do not
-const OVERHANG_DEGREES: f64 = 40.0;
+pub(crate) const OVERHANG_DEGREES: f64 = 40.0;
 
 /// Overlaps less deep than this count as contact, in mm
 const TOUCH: f64 = 0.001;
@@ -152,3 +152,6 @@ impl PieceSet {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(kani)]
+mod proofs;

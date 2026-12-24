@@ -62,6 +62,19 @@ pub struct Saved {
     /// Files of an earlier run that this one no longer has and took away, with
     /// [`Leftovers::Remove`]
     pub removed: Vec<String>,
+    /// Files that nothing needs and that could not be written, as [`File::spare`] allows
+    pub skipped: Vec<Skipped>,
+}
+
+/// A file that nothing needs, and why it was not written
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Skipped {
+    /// Its path inside of the folder. What was there before still is, unless [`Saved::removed`]
+    /// names it
+    pub path: String,
+    /// What was in the way
+    pub reason: String,
 }
 
 /// What happens to files of an earlier run that the new one no longer has
@@ -74,6 +87,10 @@ pub enum Leftovers {
     /// somebody's work, and [`Saved::leftover`] names it
     Remove,
 }
+
+/// Why a file that nothing needs is not replaced
+const STAYS: &str =
+    "the one that is there is not as an export left it, so it stays and may show something else";
 
 /// A file that gets new contents
 struct Change<'a> {
@@ -98,8 +115,9 @@ struct Plan<'a> {
 ///
 /// A file that changed since an export wrote it may be somebody's work, such as a project saved by
 /// a slicer. This is refused with [`FaultCode::NotOurs`] before anything is written, and so is a
-/// file that no export ever wrote. While another export writes into the folder, it is refused with
-/// [`FaultCode::Busy`]. A disk that knows no locks, such as some network drives, cannot tell that
+/// file that no export ever wrote. Only a [spare](File::spare) file stays out alone. While another
+/// export writes into the folder, it is refused with [`FaultCode::Busy`]. A disk that knows no locks,
+/// such as some network drives, cannot tell that
 ///
 /// A program that is killed at any moment leaves only complete files, and the next run goes on from
 /// there. That does not cover a loss of power or a crash of the system: nothing waits until the disk
@@ -152,7 +170,29 @@ impl<'a, D: Disk> Lock<'a, D> {
     }
 
     /// Writes the files into the folder, or none of them when one is refused
+    ///
+    /// Where the disk fails, the files that nothing needs may be what it has no room for, so the
+    /// others get a second try without them
     pub(crate) fn save(self, files: &[File], leftovers: Leftovers) -> Result<Saved> {
+        let first = match self.save_all(files, leftovers) {
+            Err(e) if e.code == FaultCode::File && files.iter().any(File::is_spare) => e,
+            made => return made,
+        };
+        let (spare, needed): (Vec<File>, Vec<File>) =
+            files.iter().cloned().partition(File::is_spare);
+        let mut saved = self.save_all(&needed, leftovers)?;
+        // an old one may still be there, and it is no leftover of a part that is gone
+        saved
+            .leftover
+            .retain(|path| !spare.iter().any(|f| f.path() == path));
+        saved.skipped.extend(spare.iter().map(|f| Skipped {
+            path: f.path().into(),
+            reason: first.to_string(),
+        }));
+        Ok(saved)
+    }
+
+    fn save_all(&self, files: &[File], leftovers: Leftovers) -> Result<Saved> {
         let plan = Plan::new(&self.folder, files, leftovers)?;
         plan.write(self.disk, &self.folder)?;
         Ok(plan.saved)
@@ -180,16 +220,35 @@ impl<'a> Plan<'a> {
                 return Err(Fault::new(FaultCode::BadName, path, "it is there twice"));
             }
             let new = hash(file.bytes());
-            let old = current(folder, path)?;
+            let entry = known.get(path).copied();
+            let old = current(folder, path).and_then(|old| {
+                if let Some(now) = old.as_ref().filter(|now| **now != new) {
+                    check_ours(&folder.join(path), now, entry)?;
+                }
+                Ok(old)
+            });
+            let old = match old {
+                Err(e) if file.is_spare() => {
+                    saved.skipped.push(Skipped {
+                        path: path.into(),
+                        reason: match e.code {
+                            FaultCode::NotOurs => STAYS.into(),
+                            _ => e.reason.clone(),
+                        },
+                    });
+                    for list in [&mut during, &mut after] {
+                        list.files.extend(entry.cloned());
+                    }
+                    continue;
+                }
+                old => old?,
+            };
             let mut hashes = vec![new.clone()];
             if old.as_ref() == Some(&new) {
                 saved.unchanged.push(path.into());
             } else {
                 let is_there = old.is_some();
-                if let Some(now) = old {
-                    check_ours(&folder.join(path), &now, known.get(path).copied())?;
-                    hashes.push(now);
-                }
+                hashes.extend(old);
                 saved.written.push(path.into());
                 changes.push(Change {
                     file,

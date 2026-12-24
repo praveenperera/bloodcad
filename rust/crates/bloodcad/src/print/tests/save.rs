@@ -451,3 +451,98 @@ fn a_failed_or_interrupted_save_loses_nothing() {
     fs::remove_file(staging.join("notes.txt")).unwrap();
     assert_eq!(save(out, &fourth, KEEP).unwrap().written, ["a.3mf"]);
 }
+
+/// A disk without room for a file of more than so many bytes
+struct Small(usize);
+
+impl Disk for Small {
+    fn make_dirs(&self, path: &Path) -> io::Result<()> {
+        Host.make_dirs(path)
+    }
+
+    fn write(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        if bytes.len() > self.0 {
+            return Err(ErrorKind::StorageFull.into());
+        }
+        Host.write(path, bytes)
+    }
+
+    fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
+        Host.copy(from, to)
+    }
+
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        Host.rename(from, to)
+    }
+
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        Host.remove(path)
+    }
+
+    fn remove_all(&self, path: &Path) -> io::Result<()> {
+        Host.remove_all(path)
+    }
+}
+
+#[test]
+fn a_spare_file_that_the_disk_has_no_room_for_stays_out_alone() {
+    let base = TempDir::new().unwrap();
+    let out = base.path();
+    let files = |text: &str, long: usize| {
+        let picture = file("pictures/base.png", &text.repeat(long)).spare();
+        [file("base.stl", text), picture]
+    };
+    save(out, &files("a", 1), KEEP).unwrap();
+    let saved = save_on(&Small(5000), out, &files("b", 6000), KEEP).unwrap();
+    assert_eq!(saved.written, ["base.stl"]);
+    assert_eq!(saved.leftover, [""; 0]);
+    let [skipped] = &saved.skipped[..] else {
+        panic!("{saved:?}");
+    };
+    assert_eq!(skipped.path, "pictures/base.png");
+    assert!(skipped.reason.contains("no file was changed"));
+    let texts = [text(out, "base.stl"), text(out, "pictures/base.png")];
+    assert_eq!(texts, ["b", "a"]);
+    // with room again it is still one that an export wrote
+    let saved = save(out, &files("b", 6000), KEEP).unwrap();
+    assert_eq!(saved.written, ["pictures/base.png"]);
+
+    // an export of everything takes the old picture away, and still comes to its end
+    let saved = save_on(&Small(5000), out, &files("d", 6000), Leftovers::Remove).unwrap();
+    assert_eq!(saved.written, ["base.stl"]);
+    assert_eq!(saved.removed, ["pictures/base.png"]);
+    assert_eq!(saved.skipped[0].path, "pictures/base.png");
+    assert!(!out.join("pictures/base.png").exists());
+    let saved = save(out, &files("b", 6000), KEEP).unwrap();
+    assert_eq!(saved.written, ["base.stl", "pictures/base.png"]);
+
+    // a file that is needed stops everything, as before
+    let large = [
+        file("base.stl", &"c".repeat(6000)),
+        files("c", 1)[1].clone(),
+    ];
+    let refused = save_on(&Small(5000), out, &large, KEEP).unwrap_err();
+    assert_eq!(refused.code, FaultCode::File);
+    assert_eq!(text(out, "base.stl"), "b");
+}
+
+#[test]
+fn a_spare_file_that_somebody_changed_stays_and_the_others_are_replaced() {
+    let base = TempDir::new().unwrap();
+    let out = base.path();
+    let files = |text: &str| [file("base.stl", text), file("base.png", text).spare()];
+    save(out, &files("a"), KEEP).unwrap();
+    fs::write(out.join("base.png"), "mine").unwrap();
+    for _ in 0..2 {
+        let saved = save(out, &files("b"), KEEP).unwrap();
+        assert_eq!(saved.skipped[0].path, "base.png");
+        assert_eq!(
+            [text(out, "base.stl"), text(out, "base.png")],
+            ["b", "mine"]
+        );
+    }
+    // it is replaced again when the one of the export is back
+    fs::write(out.join("base.png"), "a").unwrap();
+    assert_eq!(save(out, &files("b"), KEEP).unwrap().skipped, []);
+    assert_eq!(text(out, "base.png"), "b");
+}

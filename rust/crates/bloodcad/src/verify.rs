@@ -232,21 +232,6 @@ fn meets(part: &Part, r: &Requirement) -> Answer {
     // facets can hold less than a round shape or, around a hole, more, so the answer is about what
     // prints and not about the shape behind it
     let facets = "it is about the facets that print, and round shapes have a little more or less";
-    let judge = |found: f64, error: f64, limit: f64, is_most: bool| {
-        let (low, high) = (found - error, found + error);
-        let (is_sure, is_out) = if is_most {
-            (high <= limit, low > limit)
-        } else {
-            (low >= limit, high < limit)
-        };
-        if is_sure {
-            Verdict::Holds
-        } else if is_out {
-            Verdict::Fails
-        } else {
-            Verdict::NotClear
-        }
-    };
     let (subject, verdict, measured, limits, mut assumptions) = match r.rule {
         Rule::VolumeAtMost(limit) => {
             let limit = limit.get();
@@ -313,6 +298,24 @@ fn meets(part: &Part, r: &Requirement) -> Answer {
     }
 }
 
+/// Whether a value that may be off by an `error` is within its limit. That is the most that it may be,
+/// or else the least
+fn judge(found: f64, error: f64, limit: f64, is_most: bool) -> Verdict {
+    let (low, high) = (found - error, found + error);
+    let (is_sure, is_out) = if is_most {
+        (high <= limit, low > limit)
+    } else {
+        (low >= limit, high < limit)
+    };
+    if is_sure {
+        Verdict::Holds
+    } else if is_out {
+        Verdict::Fails
+    } else {
+        Verdict::NotClear
+    }
+}
+
 /// Compares the axis that is the farthest over its limit, or the closest to it
 fn fits_in(part: &Part, size: Point3, range: SizeRange, room: [Length; 3]) -> Answer {
     let axes = ["x", "y", "z"];
@@ -323,21 +326,7 @@ fn fits_in(part: &Part, size: Point3, range: SizeRange, room: [Length; 3]) -> An
         let of = sides(of);
         [0, 1, 2].map(|axis| (of[axis] - room[axis]).in_mm())
     };
-    let worst = |over: [f64; 3]| {
-        let axis = (0..3).max_by(|&a, &b| over[a].total_cmp(&over[b]));
-        axis.expect("there are three axes")
-    };
-    let (sure, possible) = (over(range.least), over(range.most));
-    let (is_out, may_be_out) = (worst(sure), worst(possible));
-    // a size from a sum of others is off by its rounding
-    let slack = 1e-9;
-    let (verdict, axis) = if sure[is_out] > slack {
-        (Verdict::Fails, is_out)
-    } else if possible[may_be_out] > slack {
-        (Verdict::NotClear, may_be_out)
-    } else {
-        (Verdict::Holds, may_be_out)
-    };
+    let (verdict, axis) = judge_sides(over(range.least), over(range.most));
     let mut assumptions = Vec::new();
     let error = sides(range.most)[axis] - size[axis];
     if error > Length::ZERO {
@@ -354,3 +343,33 @@ fn fits_in(part: &Part, size: Point3, range: SizeRange, room: [Length; 3]) -> An
         ..Answer::new(Subject::Size, verdict, text)
     }
 }
+
+/// The verdict on three axes, and the one that it is about. Takes how far each is surely over its
+/// limit and how far it may be, in mm. Nothing is clear when one of these is not a number
+fn judge_sides(sure: [f64; 3], possible: [f64; 3]) -> (Verdict, usize) {
+    // one kind of it sorts above all numbers and the other below, and neither is above the slack
+    let is_unknown = |&axis: &usize| sure[axis].is_nan() || possible[axis].is_nan();
+    if let Some(axis) = (0..3).find(is_unknown) {
+        return (Verdict::NotClear, axis);
+    }
+    let worst = |over: [f64; 3]| {
+        let axis = (0..3).max_by(|&a, &b| over[a].total_cmp(&over[b]));
+        axis.expect("there are three axes")
+    };
+    let (is_out, may_be_out) = (worst(sure), worst(possible));
+    // a size from a sum of others is off by its rounding
+    let slack = 1e-9;
+    if sure[is_out] > slack {
+        (Verdict::Fails, is_out)
+    } else if possible[may_be_out] > slack {
+        (Verdict::NotClear, may_be_out)
+    } else {
+        (Verdict::Holds, may_be_out)
+    }
+}
+
+#[cfg(kani)]
+mod proofs;
+
+#[cfg(test)]
+mod tests;

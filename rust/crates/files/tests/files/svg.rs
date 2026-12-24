@@ -260,9 +260,21 @@ fn the_size_of_the_page_sets_the_scale() {
     assert_near(found, 5.0, 1e-12);
     assert_eq!(who, ScaleSource::Caller);
     let out_of_reach = ImportErrorKind::Shape(ShapeErrorKind::OutOfReach.into());
-    for bad in [0.0, -1.0, 2e6, f64::NAN] {
+    for bad in [0.0, -1.0, f64::NAN] {
         assert_eq!(fixed(bad).unwrap_err(), out_of_reach.into());
     }
+    let too_large = ImportErrorKind::ScaleTooLarge;
+    for bad in [2e6, 1e200, f64::INFINITY] {
+        assert_eq!(fixed(bad).unwrap_err(), too_large.into());
+    }
+    let path = |mm| read_svg_path("M0 0H1V1Z", mm).unwrap_err().kind;
+    assert_eq!(path(1e200), too_large);
+    // a size below zero would turn the drawing around
+    for bad in [0.0, -1.0, f64::NAN] {
+        assert_eq!(path(bad), out_of_reach);
+    }
+    let speck = page(square, "width=\"1mm\" viewBox=\"0 0 1e-200 1e-200\"");
+    assert_eq!(speck.unwrap_err(), on_line(too_large, 3));
 }
 
 #[test]
@@ -273,13 +285,33 @@ fn hidden_content_is_left_out_and_what_the_reader_does_not_know_is_counted() {
          <clipPath><rect width=\"1\" height=\"1\"/></clipPath>",
     );
     assert_near(s.drawing().unwrap().area(), 9.0 * PI, 1e-9);
-    assert_eq!(s.skipped, [("text".into(), 2), ("use".into(), 1)]);
+    // a definition is no hidden shape, and one group hides a circle
+    let counts = |s: Svg| -> Vec<String> {
+        let all = s.skipped.iter();
+        all.map(|(kind, n)| format!("{n} {kind}")).collect()
+    };
+    assert_eq!(counts(s), ["1 hidden shape", "2 text", "1 use"]);
+    let s = svg(
+        "<g visibility=\"hidden\"><path d=\"M0 0H1V1Z\"/><text>a</text>\
+         <rect width=\"2\" height=\"2\" visibility=\"visible\"/></g>\
+         <g style=\"display:none\"><g><line x2=\"1\"/><defs><circle r=\"1\"/></defs></g></g>",
+    );
+    assert_near(s.drawing().unwrap().area(), 4.0, 1e-9);
+    assert_eq!(counts(s), ["2 hidden shape"]);
+    // what a clip or a mask cuts off is still there
+    let s = svg(
+        "<g clip-path=\"url(#a)\"><rect width=\"2\" height=\"2\" style=\"mask: url(#b)\"/></g>\
+         <g clip-path=\"none\" mask=\"none\"/>",
+    );
+    assert_near(s.drawing().unwrap().area(), 4.0, 1e-9);
+    assert_eq!(counts(s), ["1 clip-path", "1 mask"]);
 }
 
 #[test]
 fn damaged_files_are_refused_with_the_line() {
     use ImportErrorKind::{
-        BadNumber, BadSyntax, BadUnit, Empty, Shape, TooDeep, TooMany, Truncated, Unsupported,
+        BadNumber, BadSyntax, BadUnit, Empty, ScaleTooLarge, Shape, TooDeep, TooMany, Truncated,
+        Unsupported,
     };
     let singular = Shape(ShapeErrorKind::Singular.into());
     for (body, kind) in [
@@ -289,6 +321,15 @@ fn damaged_files_are_refused_with_the_line() {
         ("<polygon points=\"0 0 3\"/>", BadNumber),
         ("<polygon points=\"0 0 3 0 x\"/>", BadNumber),
         ("<circle r=\"3\" transform=\"scale(0)\"/>", singular),
+        (
+            "<circle r=\"3\" transform=\"scale(1e200)\"/>",
+            ScaleTooLarge,
+        ),
+        // two that are fine alone go beyond any number together
+        (
+            "<g transform=\"scale(1e200)\"><circle r=\"3\" transform=\"scale(1e200, 0)\"/></g>",
+            ScaleTooLarge,
+        ),
         ("<svg x=\"5\"><circle r=\"3\"/></svg>", Unsupported),
         ("<rect width=\"50%\" height=\"3\"/>", Unsupported),
         ("<rect width=\"2em\" height=\"3\"/>", Unsupported),
@@ -395,7 +436,8 @@ fn invisible_shapes_and_the_frames_of_flowing_text_are_not_outlines() {
          <flowRoot><flowRegion><rect width=\"50\" height=\"50\"/></flowRegion></flowRoot>");
     assert_eq!(s.shapes.len(), 1);
     assert_near(s.drawing().unwrap().area(), 4.0 * PI, 1e-9);
-    assert_eq!(s.skipped, [("flowRoot".into(), 1)]);
+    let hidden = ("hidden shape".into(), 1);
+    assert_eq!(s.skipped, [hidden, ("flowRoot".into(), 1)]);
     let moved = refused("<g style=\"transform:translate(100px,0)\"><circle r=\"3\"/></g>");
     assert_eq!(moved, on_line(ImportErrorKind::Unsupported, 3));
     let still = svg("<g style=\"transform:none\"><circle r=\"3\"/></g>");

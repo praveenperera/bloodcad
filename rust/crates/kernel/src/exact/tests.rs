@@ -1,3 +1,5 @@
+mod proven;
+
 use std::panic::catch_unwind;
 
 use super::{

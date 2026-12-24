@@ -64,6 +64,8 @@ mod printing;
 mod profile;
 #[cfg(kani)]
 mod proofs;
+#[cfg(test)]
+mod proven;
 mod region;
 mod repair;
 mod section;
@@ -199,6 +201,7 @@ pub use slide::{Slide, SlideError};
 pub use solid::{ClosedSurface, Solid};
 pub use stretch::{StretchError, StretchErrorKind};
 pub use surface::Surface;
+pub use surface::beside::RoundGap;
 pub use sweep::{Section, extrude, loft, revolve};
 pub use text::{
     FontMetrics, RoundLetters, TextAlign, TextError, TextMetrics, TextOptions, TextSpacing,
