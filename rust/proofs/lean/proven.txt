@@ -1,0 +1,88 @@
+# What the proofs are about: file, function or constant, its digest when somebody last compared it with the proof, and the
+# theorems. `name#2` is the second one of that name in the file. `cargo run -- changed` finds what is no longer the same
+
+crates/kernel/src/exact.rs two_sum e1536899fadf9433 Float.Steps:two_sum
+crates/kernel/src/exact.rs two_product 0366fce6603d5de2 Float.Times:two_product
+crates/kernel/src/exact.rs SPLIT 626a3e141f84374a Float.Halves:Near.halves
+crates/kernel/src/exact.rs between#1 6ac54e2609af5587 Float.Exact:between_ok
+crates/kernel/src/exact.rs add 57b26dc0b93e6752 Float.Exact:Ok.add_ok
+crates/kernel/src/exact.rs plus 3ad2da6f42bad0dd Float.Exact:Ok.plus_ok
+crates/kernel/src/exact.rs minus 3ec4dc8d3d14ab74 Float.Exact:Ok.minus_ok
+crates/kernel/src/exact.rs times b2871b2f869a34b3 Float.Exact:Ok.times_ok
+crates/kernel/src/exact.rs sign 8dddf31b4818367e Float.Exact:Ok.sign_ok
+crates/kernel/src/exact.rs of ccca0fd60f3fd6f5 Float.Exact:Ok.sign_ok
+crates/kernel/src/exact.rs count 2bd19dd556500c82 Pieces:sign_one
+crates/kernel/src/exact.rs or 020ce64ba1cb3326 Ties:first_append
+crates/kernel/src/exact.rs between#2 36d7befc5158fe2a Sides:between3_holds
+crates/kernel/src/exact.rs triple adfed1b781ca4f87 Sides:tripled_holds
+crates/kernel/src/exact.rs ASIDE f41b860e5c860a06 Program:all_answers_fit
+crates/kernel/src/exact.rs aside 74ece22cea778640 Program:Corner.along
+crates/kernel/src/exact.rs between#3 8d829f4cf622aa95 Sides:arms_for
+crates/kernel/src/exact.rs part 845e2f45a4b7b281 Sides:Arms.For.part
+crates/kernel/src/exact.rs is_before ac7bcad7efabe662 Quick:is_before
+crates/kernel/src/exact.rs side_of_line 53603c6bb922dfb1 Quick:side_of_line
+crates/kernel/src/exact.rs exact_side_of_line 231a6ee43765fc5d Sides:exact_line
+crates/kernel/src/exact.rs volume_near 4d08be999e8bce3b Quick:volume_near Quick:enough
+crates/kernel/src/exact.rs TERMS 226314be6463ee58 Ties:plane_is
+crates/kernel/src/exact.rs volume_term ffdfcfe86b839dda Sides:termed_holds Ties:plane_is
+crates/kernel/src/exact.rs side_of_plane 85a05141284f3045 Quick:side_of_plane Program:all_answers_fit
+crates/kernel/src/exact.rs exact_side_of_plane 2cc4d6dbfc614b54 Sides:exact_plane
+crates/kernel/src/vector.rs sub#2 01a52cd94401867a Quick:way_holds
+crates/kernel/src/vector.rs dot#2 4bee0f3598e47923 Mesh:volume_anywhere
+crates/kernel/src/vector.rs cross#2 359a9fb6e42e3325 Mesh:volume_anywhere
+crates/kernel/src/boolean/cross.rs ends 04c943d69bcad61b Pieces:sign_back
+crates/kernel/src/boolean/cross.rs over 3961d39235942bd8 Pieces:over_back
+crates/kernel/src/boolean/cross.rs crossed 374e65357fb718ec Pieces:changes_are
+crates/kernel/src/boolean/cross.rs pierce 1d4ad1c88bafae3f Pieces:changes_are
+crates/kernel/src/boolean/cross.rs above f69eb77179cf677a Pieces:above_is
+crates/kernel/src/boolean.rs of 9169d8503916d669 Pieces:kept_pieces Pieces:wanted_is
+crates/kernel/src/boolean.rs combine_moved 4bae8f68c8897d14 Pieces:kept_pieces
+crates/kernel/src/affine.rs turn_x 2b6093c5a1972438 Space:turn_rigid Space:turn_det
+crates/kernel/src/affine.rs turn_y a07d056cd4458d77 Space:turn_rigid Space:turn_det
+crates/kernel/src/affine.rs turn_z df93da0e3abe6886 Space:turn_rigid Space:turn_det
+crates/kernel/src/affine.rs turn#1 b93c9346b0a6c94c Space:turn_rigid Space:turn_det
+crates/kernel/src/affine.rs mirror#1 0f1986792f920a13 Space:mirror_rigid Space:mirror_det
+crates/kernel/src/affine.rs about#1 373be238a94668e3 Space:point_next
+crates/kernel/src/affine.rs vector#1 615946d5d384454d Mesh:volume_moved
+crates/kernel/src/affine.rs point#1 eb16fd78ce1aeb1f Mesh:volume_moved
+crates/kernel/src/affine.rs then#1 44b0e56112b89a05 Space:point_next Space:det_next
+crates/kernel/src/affine.rs mirrors 5cbb3edbc5d2811a Mesh:volume_mirrored
+crates/kernel/src/mesh.rs volume_inside 5941c623f74223f1 Mesh:volume_anywhere Mesh:stays_outside_out
+crates/kernel/src/mesh.rs six_volumes 45f6e2537315bf1b Mesh:volume_anywhere
+crates/kernel/src/solid.rs moved e403b6caad52049d Mesh:stays_outside_out
+crates/kernel/src/solid.rs mirrored b1bdc23becd29eed Mesh:swapped_closed
+crates/kernel/src/field/pattern.rs CELL_EDGES 83fc142d44d47021 Cells.Ways:ways_close
+crates/kernel/src/field/pattern.rs edge_between ca73bedfc5d9cb74 Cells.Faces:cells_meet
+crates/kernel/src/field/pattern.rs edge_faces aa9d72b8a411de3f Cells.Ways:ways_close
+crates/kernel/src/field/pattern.rs new 870a92a4da183303 Cells.Ways:ways_close
+crates/kernel/src/field/pattern.rs cell_loops 7215815b3db02937 Cells.Loops:loops_whole Cells.Faces:cells_meet
+crates/kernel/src/field/pattern.rs loop_ways eb309bc60dbae6c5 Cells.Ways:ways_close
+crates/kernel/src/gap.rs triangle_gap2 b750f532c36eff16 Triangles:triangle_gap_least Triangles:triangle_gap_is_there
+crates/kernel/src/gap.rs pierce_point 109bc965678546d7 Triangles:pierce_is_there Triangles:pierced_is_found
+crates/kernel/src/gap.rs point_triangle_gap2 6ddc0f72cc7240cd Triangles:point_gap_least Triangles:point_gap_is_there
+crates/kernel/src/gap.rs point_segment_gap2 4b93928535b3eded Edges:segment_gap_least
+crates/kernel/src/gap.rs segment_gap2 aeaf3aef1fbadd19 Edges:segment_gap_least Edges:segment_gap_is_there
+crates/kernel/src/nearest.rs is_above 8f51b2f5ba687c30 Triangles:in_if_above
+crates/kernel/src/tolerance.rs facets 9d5a76f24982f925 Facets:turned_facet Facets:step_is_close Facets:round_twice
+crates/kernel/src/in_file.rs STEPS f782bed49e9dfd96 Facets:in_file_close Facets:corner_in_file
+crates/kernel/src/in_file.rs round32 2a3ccad24b0d1666 Facets:in_file_close
+crates/kernel/src/in_file.rs point_in_file 3319185df5ccb41d Facets:corner_in_file
+crates/check/src/facts/steps.rs STRIDE 8c0ef64f60437a5f Movement:free_as_measured
+crates/check/src/facts/steps.rs new#1 16f78d5301731432 Movement:drift_is
+crates/check/src/facts/steps.rs at d8844e2e60b08789 Movement:drift_is
+crates/check/src/facts/steps.rs used_up d7df6c554fbfa6c5 Movement:used_up Movement:used_up_straight
+crates/check/src/facts/steps.rs time_of 4fa36acaa0ab73d8 Movement:time_of
+crates/check/src/facts/steps.rs beyond 1ee74605b29da167 Movement:plane_keeps
+crates/check/src/facts/steps.rs clear_of f61ceb0187350069 Movement:spin_in_box
+crates/check/src/facts/meet.rs BITE dc4d6b6cc459751d Movement:free_as_measured
+crates/check/src/facts/meet.rs is_beyond b9710d9d1b0d7d3e Movement:plane_keeps
+crates/check/src/facts/meet.rs closest 440bfd04694086ce Judge:closest_least
+crates/check/src/mesh.rs nearest 2412f4f2817027d0 Spot:nearest_is_nearest
+crates/check/src/mesh.rs distance2 50f847ef40c4aba1 Spot:nearest_is_nearest
+crates/check/src/mesh.rs edges_apart 666e3aad379222f1 Edges:edges_apart_least
+crates/check/src/farthest.rs triangle 515afd0958e18361 Judge:farthest_at_corners Judge:farthest_from_middle
+crates/check/src/farthest.rs cut 365367ddff9e37ec Judge:halves_cover
+crates/check/src/overlap.rs STOPS 9b2d03075dc7045a Look:beside_a_stop
+crates/check/src/overlap.rs SPOTS d0df462155b96d59 Look:below_a_face
+crates/check/src/overlap.rs of 53bb87b9e8cde923 Look:beside_a_stop
+crates/check/src/overlap.rs corner_spots 6e07e7d971f26866 Look:back_from_planes Look:beside_a_stop Look:third_face_hides

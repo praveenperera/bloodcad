@@ -66,6 +66,8 @@ mod printing;
 mod profile;
 #[cfg(kani)]
 mod proofs;
+#[cfg(test)]
+mod proven;
 mod region;
 mod repair;
 mod section;

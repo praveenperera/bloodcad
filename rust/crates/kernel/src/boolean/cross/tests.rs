@@ -182,3 +182,41 @@ fn a_line_that_runs_past_a_box_at_an_angle_misses_it_and_one_through_a_corner_do
         assert_eq!(clear_side(p, q, at), side, "{at:?}");
     }
 }
+
+/// What `pierce` puts together from questions about points and sides seen from above, against five
+/// volumes in space: the ends lie on both sides of the plane, and the line turns the same way
+/// around every side of the triangle. `Proofs/Pieces.lean` proves the parts and not this whole
+#[test]
+fn an_edge_crosses_a_triangle_just_where_five_volumes_say_so() {
+    let base = cube(2.0, 0.0, 0.0, 0.0);
+    let (mut crossed, mut beside) = (0, 0);
+    for turn in [0.0, 33.0] {
+        let place = Affine::turn_x(turn).then(Affine::turn_z(2.0 * turn));
+        let p = base.moved(place).unwrap();
+        for n in 0..4 * 4 * 3 * 3 {
+            let [x, y, z, size] = [n % 4, n / 4 % 4, n / 16 % 3, 1 + n / 48].map(f64::from);
+            let q = cube(size, x - 1.0, y - 1.0, z).moved(place).unwrap();
+            let k = whole_pairing(&p, &q, Operation::Cut, Which::First);
+            for own in Which::BOTH {
+                let near = &k.near[own];
+                let edges = near.corners.ids().filter(|&h| near.leads(h));
+                let faces = || k.near[own.other()].triangles.ids();
+                for (h, t) in edges.flat_map(|h| faces().map(move |t| (h, t))) {
+                    let ends = [near.corners[h], near.corners[h.after()]];
+                    let [from, to] = ends.map(|v| k.nudged(own, v));
+                    let [a, b, c] = k.face_corners(own.other(), t);
+                    let behind = side_of_plane(a, b, c, from).count();
+                    let turns = [(a, b), (b, c), (c, a)]
+                        .map(|(a, b)| side_of_plane(from, to, a, b).count());
+                    let passes =
+                        turns == [turns[0]; 3] && behind == -side_of_plane(a, b, c, to).count();
+                    let change = k.pierce(own, h, t).map_or(0, |hit| hit.change);
+                    assert_eq!(change, if passes { behind } else { 0 }, "{n} {own:?}");
+                    crossed += usize::from(passes);
+                    beside += usize::from(k.passes_beside(own, ends, t));
+                }
+            }
+        }
+    }
+    assert!(crossed > 1_500 && beside > 40_000, "{crossed} {beside}");
+}

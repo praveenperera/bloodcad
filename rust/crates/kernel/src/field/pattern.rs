@@ -248,7 +248,8 @@ fn edges_cross(edges: EdgeTriangle, through: EdgeTriangle, at: &[V3; 12]) -> boo
 
 #[cfg(test)]
 mod tests {
-    use super::{CELL_EDGES, PATTERNS, cell_loops, edge_between};
+    use super::{CELL_EDGES, PATTERNS, cell_loops, edge_between, edge_faces};
+    use crate::proven::{examples, whole};
     use crate::vector::{V3, v3};
 
     #[test]
@@ -268,6 +269,35 @@ mod tests {
             assert_eq!(loops.iter().map(Vec::len).sum::<usize>(), cut);
             let best = PATTERNS[full].best(&middle).unwrap();
             assert_eq!(best.len(), cut - 2 * loops.len());
+        }
+    }
+
+    #[test]
+    fn edges_loops_and_ways_of_every_cell_are_those_of_the_proofs() {
+        const CELLS: &str = include_str!("../../../../proofs/lean/examples/cells.txt");
+        for (given, found) in examples(CELLS, "edge", 12) {
+            let e = whole::<u8>(&given)[0];
+            let (from, to) = CELL_EDGES[usize::from(e)];
+            assert_eq!([from, to, edge_faces(e).into()], whole(&found)[..]);
+        }
+        // the numbers of each list, with a bar between two of them
+        let lists = |found: &[&str]| -> Vec<Vec<u8>> {
+            let filled = found.split(|&w| w == "|").filter(|l| !l.is_empty());
+            filled.map(whole).collect()
+        };
+        for (given, found) in examples(CELLS, "loops", 256) {
+            let full = whole(&given)[0];
+            assert_eq!(cell_loops(full), lists(&found), "{full}");
+        }
+        for (given, found) in examples(CELLS, "ways", 256) {
+            let full: usize = whole(&given)[0];
+            let ways = PATTERNS[full].ways.iter().map(|w| w.concat());
+            let some = |w: &Vec<u8>| !w.is_empty();
+            assert_eq!(
+                ways.filter(some).collect::<Vec<_>>(),
+                lists(&found),
+                "{full}"
+            );
         }
     }
 }
