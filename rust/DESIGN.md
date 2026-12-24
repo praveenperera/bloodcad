@@ -60,6 +60,7 @@ Rust models and the language call the same functions. The language takes its typ
 - A clearance of a number and one of a `Fit` class are both above zero, and the printer turns a class into a gap
 - A gap is larger than what its measure may be off, so parts that touch never pass as a clearance. A length is refused
   where the fit is made, and a class by `Design::new`, which knows the printer
+- A volume or a mass is that of the facets that print. The answer says so, as a round shape has a little more or less
 - Files such as fonts come in as bytes that the caller has read. Their content is part of the digest
 
 ## Faults

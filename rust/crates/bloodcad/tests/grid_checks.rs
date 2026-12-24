@@ -75,6 +75,49 @@ fn a_limit_within_the_error_of_a_grid_is_not_clear() {
 }
 
 #[test]
+fn a_volume_is_that_of_the_facets_and_not_of_the_round_shape() {
+    let height = mm(10.0);
+    let block = Solid::block(mm(30.0), mm(30.0), height, Point3::ORIGIN).unwrap();
+    let hole = Solid::cylinder(mm(10.0), mm(12.0), Point3::new(mm(0.0), mm(0.0), mm(-6.0)));
+    let ring = Part::new("ring", &block.cut(&hole.unwrap()).unwrap()).unwrap();
+    let rod = Solid::cylinder(mm(10.0), height, Point3::ORIGIN).unwrap();
+    let rod = Part::new("rod", &rod).unwrap();
+    // the facets of a hole leave more material than its circle, and those of a rod less
+    let circle = 1000.0 * std::f64::consts::PI;
+    for (part, formula, side) in [(&ring, 9000.0 - circle, 1.0), (&rod, circle, -1.0)] {
+        let volume = part.bodies()[0].solid().volume();
+        let off = (volume.in_mm3() - formula) * side;
+        assert!((3.0..10.0).contains(&off), "{off}");
+        let speck = Volume::mm3(0.001);
+        for (what, expected) in [
+            (
+                Requirement::volume_at_least(part, volume - speck),
+                Verdict::Holds,
+            ),
+            (
+                Requirement::volume_at_least(part, volume + speck),
+                Verdict::Fails,
+            ),
+            (
+                Requirement::volume_at_most(part, volume - speck),
+                Verdict::Fails,
+            ),
+            (
+                Requirement::volume_at_most(part, volume + speck),
+                Verdict::Holds,
+            ),
+        ] {
+            let found = answer(&Printer::unmeasured(), part, vec![what], Subject::Volume);
+            assert_eq!(found.verdict, expected);
+            assert_eq!(
+                found.assumptions,
+                ["it is about the facets that print, and round shapes have a little more or less"]
+            );
+        }
+    }
+}
+
+#[test]
 fn only_the_faces_of_a_grid_blur_a_size() {
     let plate = Solid::block(mm(40.0), mm(10.0), mm(4.0), Point3::ORIGIN).unwrap();
     let part = Part::new("both", &plate.join(&rough()).unwrap()).unwrap();

@@ -161,19 +161,15 @@ impl Design {
     }
 }
 
-/// How far facets may leave the size of a round shape, as a share of a volume
-const FACET_SHARE: f64 = 0.005;
-
 fn meets(part: &Part, r: &Requirement) -> Answer {
     let bodies = part.bodies();
     let volume = bodies.iter().map(|b| b.solid().volume()).sum::<Volume>();
     let error = volume_error(&bodies);
-    let facets = "facets make a round shape up to 0.5 % smaller than its formula";
-    // the measure of the facets is exact, but that of the round shape behind them may lie a little
-    // above
+    // facets can hold less than a round shape or, around a hole, more, so the answer is about what
+    // prints and not about the shape behind it
+    let facets = "it is about the facets that print, and round shapes have a little more or less";
     let judge = |found: f64, error: f64, limit: f64, is_most: bool| {
-        let low = found - error;
-        let high = found * (1.0 + FACET_SHARE) + error;
+        let (low, high) = (found - error, found + error);
         let (is_sure, is_out) = if is_most {
             (high <= limit, low > limit)
         } else {
