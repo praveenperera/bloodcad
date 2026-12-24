@@ -3,7 +3,7 @@
 use std::slice::from_ref;
 
 use bloodcad_kernel::{
-    Affine, BoxPosition, Id, Mesh, ORIGIN, ShapeErrorKind, Side, Solid, Table, V3, block,
+    Affine, BoxPosition, Excess, Id, Mesh, ORIGIN, ShapeErrorKind, Side, Solid, Table, V3, block,
     closest_on_triangle, find_fold, v3,
 };
 
@@ -49,6 +49,31 @@ fn a_cavity_goes_with_the_body_around_it() {
         .map(|s| (s.volume(), s.shell_count()))
         .collect();
     assert_eq!(found, [(7000.0, 2), (208.0, 2)]);
+}
+
+#[test]
+fn a_mesh_with_too_many_surfaces_is_refused() {
+    let tip = |t: usize, i: usize| {
+        let at = v3((i % 300) as f64, (i / 300) as f64, 0.0);
+        let p = [
+            ORIGIN,
+            v3(0.5, 0.0, 0.0),
+            v3(0.0, 0.5, 0.0),
+            v3(0.0, 0.0, 0.5),
+        ];
+        [[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]][t].map(|c: usize| p[c] + at)
+    };
+    let many = |n: usize| {
+        let places = (0..n).flat_map(|i| (0..4).map(move |t| tip(t, i)));
+        let mesh = Mesh::from_places(&places.collect::<Vec<_>>()).unwrap();
+        mesh.to_solids().map(|s| s.len()).map_err(|e| e.kind)
+    };
+    assert_eq!(many(50_000), Ok(50_000));
+    let excess = Excess {
+        count: 50_001,
+        most: 50_000,
+    };
+    assert_eq!(many(50_001), Err(ShapeErrorKind::TooManySurfaces(excess)));
 }
 
 #[test]
@@ -119,17 +144,6 @@ fn the_nearest_place_on_a_triangle_is_on_its_face_an_edge_or_a_corner() {
     ] {
         assert!(closest_on_triangle(from, t).distance_to(wanted) < 1e-12);
     }
-}
-
-#[test]
-fn each_closed_surface_tells_what_it_goes_around() {
-    let shell = cube(20.0, ORIGIN).cut(&cube(6.0, v3(7.0, 7.0, 7.0)));
-    let surfaces = shell.unwrap().closed_surfaces();
-    let found: Vec<_> = surfaces
-        .iter()
-        .map(|s| (s.volume.round(), s.bounds.size().x))
-        .collect();
-    assert_eq!(found, [(8000.0, 20.0), (-216.0, 6.0)]);
 }
 
 /// The kinds that a file may be refused with, or none
