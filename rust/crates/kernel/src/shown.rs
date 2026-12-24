@@ -28,7 +28,7 @@ use crate::trig::hypot;
 use grow::Growth;
 use net::{Net, PatchId};
 use proof::Claim;
-use round::Round;
+pub(crate) use round::{FIT_POINTS, Round, ball_through, circle_around};
 use snap::SnapProof;
 
 /// How sure it is that the triangles of a file follow a surface

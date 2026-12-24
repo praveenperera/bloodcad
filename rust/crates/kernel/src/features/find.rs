@@ -16,7 +16,7 @@ use crate::topology::{
 };
 use crate::vector::V3;
 
-use super::{Feature, FeatureKind};
+use super::{Feature, FeatureKind, RoundRow};
 
 /// How far a size may be off when nothing else is asked for, in mm. A coarse file moves a radius by
 /// a few thousandths
@@ -29,6 +29,7 @@ const SLACK: f64 = 0.01;
 pub struct Features<'t, 's> {
     pub(super) t: &'t Topology<'s>,
     pub(super) all: Vec<Feature>,
+    pub(super) rows: Vec<RoundRow>,
 }
 
 impl Deref for Features<'_, '_> {
@@ -55,6 +56,13 @@ impl<'f> IntoIterator for &'f Features<'_, '_> {
 }
 
 impl Features<'_, '_> {
+    /// All holes and shafts with all their widths, each once
+    ///
+    /// [`Feature::row`] has them by feature, and none for a chamfer, also where that is a cone
+    pub fn rows(&self) -> &[RoundRow] {
+        &self.rows
+    }
+
     /// The features that fit, in their order
     pub fn find(&self, finder: &FeatureFinder) -> Result<Found<&Feature>, InspectError> {
         let test = finder.test(self.t)?;

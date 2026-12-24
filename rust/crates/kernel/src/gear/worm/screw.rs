@@ -1,0 +1,176 @@
+//! The threads of a worm
+
+use std::f64::consts::PI;
+
+use super::WormSpec;
+use crate::error::{
+    ShapeError,
+    ShapeErrorKind::{Tangled, TooFine},
+};
+use crate::gear::{GearError, GearHand, ToothPlane, involute, radians};
+use crate::ids::{Id, PointId, Table};
+use crate::solid::Solid;
+use crate::sweep::Soup;
+use crate::tolerance::{MOST_POINTS, MOST_TRIANGLES, SPECK};
+use crate::trig::{acos, atan, cos, sin, sin_cos, tan};
+use crate::vector::{V2, v2, v3};
+
+/// The flank of a thread, an involute in a cut across the worm
+#[derive(Clone, Copy)]
+struct Flank {
+    half: f64,
+    along: f64,
+    angle: f64,
+    base: f64,
+}
+
+impl Flank {
+    /// Half the thickness of the thread along the worm at this radius
+    fn at(&self, r: f64) -> f64 {
+        self.half + self.along * (involute(self.angle) - involute(acos(self.base / r)))
+    }
+}
+
+/// `count / by`, rounded up
+fn shares(count: usize, by: usize) -> usize {
+    count.div_ceil(by)
+}
+
+impl WormSpec {
+    /// Half a thread from its flank at the root to its tip, as the distance from the middle along
+    /// the worm and the radius
+    pub(super) fn thread(
+        &self,
+        lead_angle: f64,
+        radius: f64,
+        pitch: f64,
+    ) -> Result<Vec<V2>, GearError> {
+        let m = self.module;
+        let (inner, outer) = (radius - m * (1.0 + self.clearance), radius + m);
+        // in a cut across its axis, a worm is a gear with very few and very slanted teeth
+        let across = match self.plane {
+            ToothPlane::Normal => sin(lead_angle),
+            ToothPlane::Transverse => tan(lead_angle),
+        };
+        let angle = atan(tan(radians(self.pressure_angle)) / across);
+        let base = radius * cos(angle);
+        let has_flank = inner > base;
+        if !has_flank {
+            return Err(GearError::BadWorm);
+        }
+        let flank = Flank {
+            // facets of a hollow flank stand out from it by up to the tolerance
+            half: pitch / 4.0 - self.flank_thinning - self.tolerance.chord,
+            along: radius * tan(lead_angle),
+            angle,
+            base,
+        };
+        let has_tip = flank.at(outer) > SPECK;
+        if !has_tip {
+            return Err(GearError::PointedTooth);
+        }
+        let has_space = flank.at(inner) < pitch / 2.0 - SPECK;
+        if !has_space {
+            return Err(GearError::ClosedRoot);
+        }
+        let mut steps = 1;
+        while steps < 64 {
+            let step = (outer - inner) / f64::from(steps);
+            let off = (0..steps).fold(0.0_f64, |off, i| {
+                let r = inner + step * f64::from(i);
+                let straight = (flank.at(r) + flank.at(r + step)) / 2.0;
+                off.max((flank.at(r + step / 2.0) - straight).abs())
+            });
+            if off <= self.tolerance.chord / 2.0 {
+                break;
+            }
+            steps *= 2;
+        }
+        Ok((0..=steps)
+            .map(|i| {
+                let r = inner + (outer - inner) * f64::from(i) / f64::from(steps);
+                v2(flank.at(r), r)
+            })
+            .collect())
+    }
+
+    /// A worm that is longer than `length` on both ends, with the middle of a thread on the x axis
+    /// at z = 0
+    ///
+    /// The points of its columns, one above the other, follow the thread upwards from one column to
+    /// the next. After each start, they jump back by one thread
+    pub(super) fn screw(&self, half: &[V2], pitch: f64, length: f64) -> Result<Solid, ShapeError> {
+        let starts = self.starts;
+        let around = self.tolerance.facets(half[half.len() - 1].y, 2.0 * PI);
+        if around > MOST_POINTS || starts > MOST_POINTS {
+            return Err(TooFine.into());
+        }
+        let steps = shares(around, starts).max(shares(4, starts));
+        let columns = steps * starts;
+        // one thread from the middle of the space below it
+        let mut thread = vec![v2(-pitch / 2.0, half[0].y)];
+        thread.extend(half.iter().map(|p| v2(-p.x, p.y)));
+        thread.extend(half.iter().rev());
+        let rows = thread.len();
+        let threads = (length / pitch).ceil() + 4.0;
+        let is_small = threads * rows as f64 * columns as f64 * 2.0 <= MOST_TRIANGLES as f64;
+        if !is_small {
+            return Err(TooFine.into());
+        }
+        let count = threads as usize;
+
+        let hand = match self.hand {
+            GearHand::Right => 1.0,
+            GearHand::Left => -1.0,
+        };
+        let mut points: Table<PointId, _> = Table::new();
+        // the first point of every column
+        let mut foot = Vec::with_capacity(columns);
+        for k in 0..columns {
+            foot.push(points.len());
+            let (s, c) = sin_cos(hand * 2.0 * PI * k as f64 / columns as f64);
+            let rise = pitch * (k % steps) as f64 / steps as f64;
+            // the column where a start ends and the next begins has the thread of both
+            let last = rows * if k % steps == 0 { count + 1 } else { count };
+            for i in 0..=last {
+                let p = thread[i % rows];
+                points.push(v3(
+                    p.y * c,
+                    p.y * s,
+                    p.x + rise + pitch * ((i / rows) as f64 - 2.0),
+                ));
+            }
+        }
+        // seen from the middle of a thread, no part of its outline hides another
+        let low = points.push(v3(0.0, 0.0, -2.0 * pitch)).row();
+        let high = points.push(v3(0.0, 0.0, (threads - 2.0) * pitch)).row();
+        let mut soup = Soup::of(points);
+        for k in 0..columns {
+            let next = (k + 1) % columns;
+            let jump = if next.is_multiple_of(steps) { rows } else { 0 };
+            let (a, b) = (foot[k], foot[next] + jump);
+            let top = rows * count;
+            for i in 0..top {
+                soup.quad([a + i, b + i, b + i + 1, a + i + 1].map(PointId::new));
+            }
+            soup.triangle([low, b, a].map(PointId::new));
+            soup.triangle([high, a + top, b + top].map(PointId::new));
+            if jump > 0 {
+                for i in 0..rows {
+                    soup.triangle([low, foot[next] + i, foot[next] + i + 1].map(PointId::new));
+                    soup.triangle(
+                        [high, foot[next] + top + i + 1, foot[next] + top + i].map(PointId::new),
+                    );
+                }
+            }
+        }
+        if hand < 0.0 {
+            soup.flip();
+        }
+        let s = soup.into_unnamed_solid()?;
+        match s.self_crossing() {
+            Some(place) => Err(Tangled.at(place)),
+            None => Ok(s),
+        }
+    }
+}

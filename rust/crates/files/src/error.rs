@@ -154,6 +154,9 @@ pub enum ImportErrorKind {
     /// An outline whose ends are apart, where a closed one is needed
     #[error("the ends of an outline are apart")]
     OpenOutline,
+    /// Records that name each other so often that reading them would take very long
+    #[error("the file names the same records too often to read them all")]
+    Repeated,
     /// Triangles or curves that the engine refuses
     #[error("{0}")]
     Shape(ShapeError),
