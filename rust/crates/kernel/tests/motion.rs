@@ -11,6 +11,7 @@ mod motion {
     mod errors;
     mod paths;
     mod plays;
+    mod promises;
     mod rests;
     mod ways;
 }

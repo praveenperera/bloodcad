@@ -95,13 +95,12 @@ pub(super) struct Stretch {
 pub(super) enum Goal {
     /// The first moment before `until` at which they are as close as `meet`, which is more than
     /// `clear`. The rest of the way is proven to be farther apart than that
-    FirstContact {
-        until: f64,
-        clear: f64,
-        meet: f64,
-    },
+    FirstContact { until: f64, clear: f64, meet: f64 },
+    /// The smallest gap below `below`, to within `accuracy`. The accuracy does not count for that
+    /// limit: when nothing is found, no gap is below it
     SmallestGap {
         best: f64,
+        below: f64,
         accuracy: f64,
     },
 }
@@ -152,6 +151,26 @@ impl Work {
 }
 
 impl Goal {
+    /// Parts farther apart than this need no closer look
+    fn enough(self) -> f64 {
+        match self {
+            Self::FirstContact { clear, .. } => clear,
+            Self::SmallestGap {
+                best,
+                below,
+                accuracy,
+            } => (best - accuracy).min(below).max(0.0),
+        }
+    }
+
+    /// Nothing changes for a pair that never gets closer than this
+    fn of_use(self) -> f64 {
+        match self {
+            Self::FirstContact { meet, .. } => meet,
+            Self::SmallestGap { best, below, .. } => best.min(below),
+        }
+    }
+
     /// The first moment before `until` at which two parts touch
     pub(super) fn touch(until: f64) -> Self {
         Self::FirstContact {
@@ -168,6 +187,14 @@ impl Stretch {
         Self {
             middle: (from + 1.0) / 2.0,
             half: (1.0 - from) / 2.0,
+            pairs,
+        }
+    }
+
+    fn moment(at: f64, pairs: Vec<Pair>) -> Self {
+        Self {
+            middle: at,
+            half: 0.0,
             pairs,
         }
     }
@@ -202,22 +229,33 @@ impl Stretch {
 impl Search<'_> {
     /// Looks at stretches of the range from the share `from` on, and cuts them in half until all
     /// pairs are decided
-    pub(super) fn hunt(&self, from: f64, first: Goal) -> Result<Option<Near>, Stop> {
-        let mut goal = first;
-        let mut found = None;
-        let mut work = Work::new(self.effort);
+    pub(super) fn hunt(&self, from: f64, goal: Goal) -> Result<Option<Near>, Stop> {
         let all = vec![Pair::Nodes { a: 0, b: 0 }];
         let mut open = vec![Stretch::after(from, all.clone())];
         // without a gap to beat, a few single moments find one, which spares most of the work
-        if let Goal::SmallestGap { best, .. } = goal
-            && best == f64::INFINITY
-        {
-            open.extend((0..=FIRST_LOOKS).map(|k| Stretch {
-                middle: f64::from(k) / f64::from(FIRST_LOOKS),
-                half: 0.0,
-                pairs: all.clone(),
-            }));
+        if goal.of_use() == f64::INFINITY {
+            let moment = |k| Stretch::moment(f64::from(k) / f64::from(FIRST_LOOKS), all.clone());
+            open.extend((0..=FIRST_LOOKS).map(moment));
         }
+        self.decide(open, goal)
+    }
+
+    /// Two facets that are closer than `near` at one moment
+    pub(super) fn meets_at(&self, share: f64, near: f64) -> Result<Option<Near>, Stop> {
+        let goal = Goal::FirstContact {
+            until: f64::INFINITY,
+            clear: near,
+            meet: near,
+        };
+        let all = vec![Pair::Nodes { a: 0, b: 0 }];
+        self.decide(vec![Stretch::moment(share, all)], goal)
+    }
+
+    /// Works off the last stretch first
+    fn decide(&self, mut open: Vec<Stretch>, first: Goal) -> Result<Option<Near>, Stop> {
+        let mut goal = first;
+        let mut found = None;
+        let mut work = Work::new(self.effort);
         let turning = self.leg.axle().map(|axle| {
             Turning::new(
                 [self.first, self.second],
@@ -239,16 +277,8 @@ impl Search<'_> {
             let mut last: Option<MovingFacet> = None;
             while let Some(pair) = now.pairs.pop() {
                 work.step(now.low())?;
-                // parts farther apart than this need no closer look
-                let mut enough = match goal {
-                    Goal::FirstContact { clear, .. } => clear,
-                    Goal::SmallestGap { best, accuracy } => (best - accuracy).max(0.0),
-                };
-                // nothing changes for a pair that never gets closer than this
-                let of_use = match goal {
-                    Goal::FirstContact { meet, .. } => meet,
-                    Goal::SmallestGap { best, .. } => best,
-                };
+                let mut enough = goal.enough();
+                let of_use = goal.of_use();
                 let keeps_off = turning.as_ref().is_some_and(|t| match pair {
                     Pair::Nodes { a, b } => t.nodes_keep(a, b, of_use),
                     Pair::Facets { a, b } => t.facets_keep(a, b, of_use),
@@ -292,10 +322,13 @@ impl Search<'_> {
                                 is_open = false;
                             }
                         }
-                        Goal::SmallestGap { best, accuracy } => {
-                            if t.gap < best {
+                        Goal::SmallestGap {
+                            below, accuracy, ..
+                        } => {
+                            if t.gap < of_use {
                                 goal = Goal::SmallestGap {
                                     best: t.gap,
+                                    below,
                                     accuracy,
                                 };
                                 found = Some(near(t.gap));
@@ -303,7 +336,7 @@ impl Search<'_> {
                                 if t.gap <= TOUCH {
                                     return Ok(found);
                                 }
-                                enough = (t.gap - accuracy).max(0.0);
+                                enough = goal.enough();
                             }
                         }
                     }

@@ -14,6 +14,7 @@ mod rest;
 mod ring;
 mod search;
 mod skin;
+mod support;
 
 use std::sync::Arc;
 
@@ -39,6 +40,10 @@ const MOST_ACCURACY: f64 = 10.0;
 /// Parts are never proven to be in each other by less than this, in mm. The facets of round parts
 /// that touch reach into each other by about half as much
 const LEAST_DEEP: f64 = 0.02;
+
+/// Gaps are compared with what was asked for to within this, in mm, so that a gap that is modeled as
+/// large as the one asked for is enough
+const ROUNDING: f64 = 1e-6;
 
 /// How far joined parts may move against each other, in mm. A path is only right to within 0.004 mm
 const JOIN_SLIP: f64 = 0.02;
@@ -265,8 +270,8 @@ impl Motion {
             })
     }
 
-    /// The gap between two parts where the drive starts, or `None` when they do not move against
-    /// each other
+    /// The gap between two parts where the drive starts, 0 if they meet or one is inside of the
+    /// other, or `None` when they do not move against each other
     ///
     /// It takes far less than [`Motion::check`], whose smallest gap is never larger by more than
     /// the accuracy
@@ -277,8 +282,7 @@ impl Motion {
         }
         let one = self.part(i).solid.moved(self.pose(i, 0.0))?;
         let two = self.part(j).solid.moved(self.pose(j, 0.0))?;
-        let closest = one.closest_points(&two)?;
-        Ok(Some(closest.distance))
+        Ok(Some(one.gap_to(&two)?.unwrap_or(0.0)))
     }
 
     /// Finds the first collision, or else the smallest gap, over the whole range
@@ -289,36 +293,40 @@ impl Motion {
     /// within `accuracy` mm, which has to be 0.0001 to 10
     ///
     /// Two parts that do not move against each other may touch, as they may be joined. They only
-    /// meet if they share a volume. An overlap too thin for the kernel to measure counts as contact
+    /// meet if they share a volume. An overlap in which no ball of 0.02 mm fits may count as contact
     ///
     /// Two parts that may touch meet where they go deeper into each other than they may. That is
-    /// proven for the whole range too, and no gap is told for them
+    /// proven for the whole range too, also when they stand still or move alike, and no gap is told
+    /// for them
     pub fn check(&self, accuracy: f64) -> Result<MotionReport, MotionError> {
         self.closest(accuracy, f64::INFINITY)
     }
 
     /// Proves that all parts that move against each other keep `clearance` mm apart over the whole
-    /// range, to within `accuracy` mm, and that no others share a volume
+    /// range, and that no others share a volume
+    ///
+    /// Only 0.000001 mm for rounding are left out of the clearance. The facets of round parts lie up
+    /// to 0.01 mm inside of them, so gaps around those are that much off. A gap that is too small
+    /// is told to within `accuracy` mm
     pub fn check_clearance(&self, clearance: f64, accuracy: f64) -> Result<(), MotionError> {
         let is_size = (0.0..=REACH).contains(&clearance);
         if !is_size {
             return Err(MotionError::BadSize);
         }
-        match self.closest(accuracy, clearance)? {
+        match self.closest(accuracy, (clearance - ROUNDING).max(0.0))? {
             MotionReport::Collides(a) => Err(MotionError::Collision(a)),
             MotionReport::Clear { closest: Some(a) } => Err(MotionError::TooClose(a)),
             MotionReport::Clear { closest: None } => Ok(()),
         }
     }
 
-    /// Proves that all parts that move against each other keep `gap` mm apart over the whole range
-    ///
-    /// A finer look than a tenth of the gap finds nothing that matters
+    /// Proves that all parts that move against each other keep `gap` mm apart over the whole range,
+    /// and tells one that is too small to within a tenth of it
     pub(crate) fn check_gap(&self, gap: f64) -> Result<(), MotionError> {
         self.check_clearance(gap, (gap / 10.0).clamp(0.001, 1.0))
     }
 
-    /// The first collision, or else the smallest gap if it is below `limit`
+    /// The first collision, or else the smallest gap if one is below `limit`. That limit is exact
     pub(crate) fn closest(&self, accuracy: f64, limit: f64) -> Result<MotionReport, MotionError> {
         let is_size = (TOUCH..=MOST_ACCURACY).contains(&accuracy);
         if !is_size {
@@ -344,10 +352,11 @@ impl Motion {
             }
             let mut near = None;
             if collision.is_none() {
-                let least = closest.as_ref().map_or(limit, |c| c.gap);
+                let known = closest.as_ref().map_or(f64::INFINITY, |c| c.gap);
+                let least = known.min(limit);
                 near = match pair.overlap()? {
                     Some(meets) => Some(meets),
-                    None => pair.nearest(accuracy, least.max(2.0 * TOUCH))?,
+                    None => pair.nearest(accuracy, known, limit.max(2.0 * TOUCH))?,
                 };
                 let Some(n) = near else { continue };
                 if n.gap > TOUCH {
@@ -382,9 +391,6 @@ impl Motion {
         deep: f64,
         until: f64,
     ) -> Result<Option<Near>, MotionError> {
-        if !pair.moves() {
-            return Ok(None);
-        }
         let [mut one, mut two] = parts.map(|i| Skin::of(&self.part(i).solid, skin_depth(deep)));
         pair.first_sink([&mut one, &mut two], [0.0, until])
     }

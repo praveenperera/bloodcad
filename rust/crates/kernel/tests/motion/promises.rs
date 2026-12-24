@@ -1,0 +1,243 @@
+//! What an answer promises, where single looks or corners would not tell
+
+use bloodcad_kernel::{Motion, MotionError};
+
+use super::super::*;
+
+/// Parts that do not move, or that all slide along x
+fn all(parts: &[(&str, &Solid)], moves: &[PartMove], to: f64) -> Motion {
+    let start = Motion::new(0.0, to).unwrap();
+    parts.iter().fold(start, |m, (name, solid)| {
+        let moves = if *name == "floor" { &[] } else { moves };
+        m.with_part(name, (*solid).clone(), moves).unwrap()
+    })
+}
+
+fn joined(parts: &[Solid]) -> Solid {
+    let (first, more) = parts.split_first().unwrap();
+    let one = |s: Solid, p: &Solid| s.union(p).unwrap();
+    more.iter().fold(first.clone(), one)
+}
+
+#[test]
+fn parts_that_may_touch_are_compared_when_they_stand_still_or_move_alike() {
+    let cube = span((0.0, 10.0), (0.0, 10.0), (0.0, 10.0));
+    let inside = centered(2.0, 2.0, 2.0);
+    let crossed = [centered(100.0, 4.0, 4.0), centered(4.0, 100.0, 4.0)];
+    // half in it, the same one, one all inside of the other, and bars whose corners are all outside
+    let pairs = [
+        (cube.clone(), shifted(&cube, v3(5.0, 0.0, 0.0))),
+        (cube.clone(), cube.clone()),
+        (shifted(&cube, v3(-5.0, -5.0, -5.0)), inside),
+        (crossed[0].clone(), crossed[1].clone()),
+    ];
+    for (one, two) in &pairs {
+        for moves in [&[][..], &[ALONG_X], &[SPIN]] {
+            let m = all(&[("one", one), ("two", two)], moves, 10.0);
+            let m = m.with_touching("one", "two", 0.05).unwrap();
+            assert_eq!(hit(&m).value, 0.0);
+            assert_eq!(m.collisions().unwrap().len(), 1);
+            assert!(m.sinks("one", "two", 0.05).unwrap().is_some());
+        }
+    }
+    // 0.04 mm are less than what is allowed, and 0.06 mm are more
+    for (deep, meets) in [(0.0, false), (0.04, false), (0.06, true)] {
+        let near = shifted(&cube, v3(10.0 - deep, 0.0, 0.0));
+        let m = all(&[("one", &cube), ("two", &near)], &[], 1.0);
+        let m = m.with_touching("one", "two", 0.05).unwrap();
+        assert_eq!(!m.collisions().unwrap().is_empty(), meets, "{deep}");
+    }
+}
+
+#[test]
+fn a_gap_that_is_a_little_too_small_is_never_enough() {
+    let post = span((10.0, 11.0), (0.0, 10.0), (0.0, 10.0));
+    for asked in [0.5, 10.0] {
+        for share in [0.905, 0.95, 0.99, 0.999_9, 1.0, 1.001, 1.05] {
+            let gap = asked * share;
+            let sled = span((0.0, 1.0), (10.0 + gap, 11.0 + gap), (0.0, 1.0));
+            let m = against(0.0, 100.0, ("sled", &sled, &[ALONG_X]), ("post", &post));
+            for accuracy in [asked / 10.0, 0.001] {
+                match m.check_clearance(asked, accuracy) {
+                    Ok(()) => assert!(share >= 1.0, "{gap} for {asked}"),
+                    Err(MotionError::TooClose(a)) => {
+                        assert!(share < 1.0, "{gap} for {asked}");
+                        assert!(a.gap >= gap - 1e-9 && a.gap <= gap + accuracy, "{a:?}");
+                    }
+                    Err(e) => panic!("{e}"),
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_first_gap_of_a_part_inside_another_one_is_none() {
+    let outer = centered(20.0, 20.0, 20.0);
+    let inner = centered(4.0, 4.0, 4.0);
+    let m = against(0.0, 5.0, ("inner", &inner, &[ALONG_X]), ("outer", &outer));
+    assert_eq!(m.first_gap("inner", "outer"), Ok(Some(0.0)));
+    assert_eq!(m.first_gap("outer", "inner"), Ok(Some(0.0)));
+}
+
+/// A floor of 120 mm with a gap across the way from `hole.0` to `hole.1`, and a rib
+fn floor_with(hole: Option<(f64, f64)>, rib: Option<(f64, f64, f64)>) -> Solid {
+    let floor = |x| span(x, (-20.0, 40.0), (-2.0, 0.0));
+    let mut parts = match hole {
+        Some((from, to)) => vec![
+            floor((-10.0, from)),
+            floor((to, 120.0)),
+            // a strip beside the way holds both ends together
+            span((-10.0, 120.0), (-20.0, -10.0), (-2.0, 0.0)),
+        ],
+        None => vec![floor((-10.0, 120.0))],
+    };
+    if let Some((from, to, high)) = rib {
+        parts.push(span((from, to), (-4.0, 4.0), (-1.0, high)));
+    }
+    joined(&parts)
+}
+
+#[test]
+fn a_part_falls_into_a_hole_that_no_look_has_under_it() {
+    let pin = span((-0.4, 0.0), (-1.0, 1.0), (0.5, 2.5));
+    let slide = |hole| {
+        let floor = floor_with(Some(hole), None);
+        let parts = [("pin", &pin), ("floor", &floor)];
+        let m = all(&parts, &[ALONG_X], 100.0);
+        m.at_rest(&["floor"], Direction::Z, 0.1)
+    };
+    // the hole is as wide as 0.7 mm, and the looks are 1.39 mm apart
+    for from in [0.3, 40.123, 99.0] {
+        match slide((from, from + 0.7)) {
+            Err(MotionError::Falls { name, value }) => {
+                assert_eq!(name, "pin");
+                assert!(value > from + 0.4 - 1e-3 && value < from + 0.7, "{value}");
+            }
+            other => panic!("{other:?}"),
+        }
+        // one side always holds the pin over a hole that is thinner than it
+        let rests = slide((from, from + 0.3)).unwrap();
+        assert_near(rests[0].sinks, 0.5, 1e-9);
+        assert_near(rests[0].climbs, 0.0, 1e-9);
+    }
+}
+
+#[test]
+fn a_deeper_floor_between_two_looks_counts_as_a_climb() {
+    // the pin goes 0.3 mm deeper there, so it climbs by that much on the way out
+    let pin = span((-0.4, 0.0), (-1.0, 1.0), (0.5, 2.5));
+    let floor = joined(&[
+        floor_with(Some((50.2, 50.9)), None),
+        span((50.0, 51.0), (-20.0, 40.0), (-2.0, -0.3)),
+    ]);
+    let m = all(&[("pin", &pin), ("floor", &floor)], &[ALONG_X], 100.0);
+    let rests = m.at_rest(&["floor"], Direction::Z, 0.1).unwrap();
+    assert_near(rests[0].sinks, 0.8, 1e-9);
+    assert_near(rests[0].climbs, 0.3, 1e-9);
+    // that is fine for somebody who says so
+    let fine = m.at_rest(&["floor"], Direction::Z, 0.35).unwrap();
+    assert!(fine[0].climbs <= 0.3 + 1e-9, "{fine:?}");
+}
+
+#[test]
+fn a_climb_is_proven_to_what_was_asked_for_and_not_to_twice_that() {
+    let sled = span((-0.3, 0.0), (-1.0, 1.0), (1.0, 3.0));
+    for high in [0.05, 0.095, 0.105, 0.15, 0.19, 0.3] {
+        let floor = floor_with(None, Some((0.3, 0.8, high)));
+        let m = all(&[("sled", &sled), ("floor", &floor)], &[ALONG_X], 100.0);
+        match m.at_rest(&["floor"], Direction::Z, 0.1) {
+            Ok(rests) if high > 0.1 => assert_near(rests[0].climbs, high, 1e-9),
+            Ok(rests) => assert!(rests[0].climbs <= high + 1e-9, "{rests:?}"),
+            Err(e) => panic!("{high}: {e}"),
+        }
+    }
+}
+
+#[test]
+fn loose_parts_in_a_chain_do_not_climb_together_unseen() {
+    // each part of the chain lies on the one before it a little closer than on the floor, and the
+    // last one goes over the rib
+    let c = span((-1.0, 1.0), (10.0, 20.0), (0.34, 1.0));
+    let b = joined(&[
+        span((-1.0, 1.0), (22.0, 26.0), (0.68, 2.0)),
+        span((-1.0, 1.0), (10.0, 26.0), (1.35, 2.0)),
+    ]);
+    let a = joined(&[
+        span((-0.3, 0.0), (-2.0, 2.0), (1.0, 3.0)),
+        span((-0.3, 0.0), (-2.0, 26.0), (2.33, 3.0)),
+    ]);
+    for high in [0.0, 0.05, 0.15, 0.45] {
+        let floor = floor_with(None, (high > 0.0).then_some((0.3, 0.8, high)));
+        let parts = [("floor", &floor), ("c", &c), ("b", &b), ("a", &a)];
+        let m = all(&parts, &[ALONG_X], 100.0);
+        let rests = m.at_rest(&["floor"], Direction::Z, 0.1).unwrap();
+        let a = rests.iter().find(|r| r.name == "a").unwrap();
+        assert_near(a.sinks, 1.0, 1e-9);
+        if high > 0.1 {
+            assert_near(a.climbs, high, 1e-9);
+        } else {
+            assert!(a.climbs <= high + 1e-9, "{a:?}");
+        }
+    }
+}
+
+#[test]
+fn parts_that_hook_into_each_other_do_not_lift_each_other() {
+    // the tongue of q is in a slot of p with 0.25 mm above and below, and both stand on the floor
+    let beam = |y, z| span((-0.3, 0.0), y, z);
+    let p = joined(&[
+        beam((-2.0, 2.0), (1.0, 2.0)),
+        beam((-2.0, 14.0), (1.0, 1.5)),
+        beam((10.0, 14.0), (2.5, 3.0)),
+        beam((8.0, 10.0), (1.0, 3.0)),
+    ]);
+    let q = joined(&[
+        beam((16.0, 20.0), (1.0, 2.25)),
+        beam((10.0, 20.0), (1.75, 2.25)),
+    ]);
+    for (high, most) in [(0.3, 0.1), (0.55, 0.2), (0.6, 0.1), (0.0, 0.2), (0.0, 1.0)] {
+        let floor = floor_with(None, (high > 0.0).then_some((0.3, 0.8, high)));
+        let parts = [("floor", &floor), ("p", &p), ("q", &q)];
+        let m = all(&parts, &[ALONG_X], 100.0);
+        let rests = m.at_rest(&["floor"], Direction::Z, most).unwrap();
+        let p = rests.iter().find(|r| r.name == "p").unwrap();
+        assert_near(p.sinks, 1.0, 1e-9);
+        assert_near(p.climbs, high, 1e-9);
+    }
+}
+
+#[test]
+fn a_press_fit_is_allowed_at_rest_too() {
+    let floor = floor_with(None, None);
+    let wall = span((-10.0, 120.0), (2.0, 5.0), (-1.0, 8.0));
+    let floor = floor.union(&wall).unwrap();
+    for (deep, is_fine) in [(0.04, true), (0.3, false)] {
+        let sled = span((-3.0, 0.0), (-2.0, 2.0 + deep), (0.5, 3.0));
+        let m = all(&[("sled", &sled), ("floor", &floor)], &[ALONG_X], 100.0);
+        let m = m.with_touching("sled", "floor", 0.05).unwrap();
+        match m.at_rest(&["floor"], Direction::Z, 0.1) {
+            Ok(rests) => assert!(is_fine && rests[0].climbs < 1e-9, "{rests:?}"),
+            Err(MotionError::Collision(_)) => assert!(!is_fine),
+            Err(e) => panic!("{deep}: {e}"),
+        }
+    }
+}
+
+#[test]
+fn bars_that_cross_run_into_each_other_at_rest() {
+    let floor = span((-60.0, 60.0), (-60.0, 60.0), (-2.0, 0.0));
+    let held = span((-50.0, 50.0), (-2.0, 2.0), (0.0, 4.0));
+    let loose = span((-2.0, 2.0), (-50.0, 50.0), (0.0, 4.0));
+    let parts = [("floor", &floor), ("held", &held), ("loose", &loose)];
+    let m = all(&parts, &[], 1.0)
+        .with_touching("loose", "floor", 0.0)
+        .and_then(|m| m.with_touching("loose", "held", 0.0))
+        .unwrap();
+    match m.at_rest(&["floor", "held"], Direction::Z, 0.1) {
+        Err(MotionError::Collision(a)) => {
+            assert_eq!((&*a.first, &*a.second), ("held", "loose"));
+        }
+        other => panic!("{other:?}"),
+    }
+}
