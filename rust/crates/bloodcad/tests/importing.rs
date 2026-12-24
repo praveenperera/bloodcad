@@ -309,6 +309,9 @@ fn a_step_file_refuses_a_place_that_changes_the_part_and_a_wall_without_thicknes
     let foil = Move::stretch(1.0, 1e-8, 1.0, Point3::ORIGIN);
     let foil = cube.moved(foil).unwrap();
     let thin = fault(write_step("foil", &foil), FaultCode::BadMesh);
+    let words = thin.to_string();
+    assert_eq!(words.matches("near").count(), 1, "{words}");
+    assert!(!words.contains("V3"), "{words}");
     let Some(FaultPlace::Space(at)) = thin.place else {
         panic!("{thin}")
     };

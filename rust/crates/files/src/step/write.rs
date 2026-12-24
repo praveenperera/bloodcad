@@ -25,7 +25,10 @@ pub enum StepWriteError {
     Empty,
     /// An edge, a wall or a slit at this place is thinner than about 0.0000003 mm. Programs that
     /// read STEP files take places so close to each other for one
-    #[error("a wall, a slit or an edge is too thin for a STEP file, near {0:?}")]
+    #[error(
+        "a wall, a slit or an edge is too thin for a STEP file, near ({}, {}, {})",
+        .0.x, .0.y, .0.z
+    )]
     TooThin(V3),
     /// The faces of a part cannot be told, which happens when the budget of the run is used up
     #[error(transparent)]

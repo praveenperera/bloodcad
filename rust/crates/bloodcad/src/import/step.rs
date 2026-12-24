@@ -103,12 +103,18 @@ fn place_of(name: &PartName, by: Move) -> Result<Placement> {
 }
 
 fn refused(name: &PartName, e: StepWriteError) -> Fault {
-    let fault = |code| Fault::new(code, format!("STEP file {name}"), e.to_string());
+    let fault = |code, reason: &str| Fault::new(code, format!("STEP file {name}"), reason);
     match e {
-        StepWriteError::Empty => fault(FaultCode::File).hint("add at least one part"),
-        StepWriteError::TooThin(place) => fault(FaultCode::BadMesh)
-            .at(FaultPlace::Space(place.into()))
-            .hint("make the wall or the slit there thicker, or close it"),
+        StepWriteError::Empty => {
+            fault(FaultCode::File, &e.to_string()).hint("add at least one part")
+        }
+        // the fault says the place itself
+        StepWriteError::TooThin(place) => fault(
+            FaultCode::BadMesh,
+            "a wall, a slit or an edge is too thin for a STEP file",
+        )
+        .at(FaultPlace::Space(place.into()))
+        .hint("make the wall or the slit there thicker, or close it"),
         StepWriteError::Faces(e) => Fault::of_inspect(&format!("STEP file {name}"), e),
     }
 }

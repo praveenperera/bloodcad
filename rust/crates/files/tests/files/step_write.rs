@@ -433,6 +433,8 @@ fn a_face_that_meets_itself_at_a_corner_comes_in_pieces_with_plain_outlines() {
 
 #[test]
 fn nothing_to_write_and_shapes_that_are_too_thin_are_refused() {
+    let words = StepWriteError::TooThin(v3(-2.5, 3.0, 8.0)).to_string();
+    assert!(words.ends_with("near (-2.5, 3, 8)"), "{words}");
     let shape = plate(1.0, 1.0, 1.0).painted();
     for children in [vec![], vec![part("nowhere", &shape, &[])]] {
         let refused = write_step(&group("nothing", children), RoundFaces::Facets).err();
