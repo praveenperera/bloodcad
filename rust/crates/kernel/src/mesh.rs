@@ -144,7 +144,8 @@ impl Mesh {
     /// Splits the mesh into its separate bodies, each a solid with its cavities
     ///
     /// A surface that faces inward is a cavity of the innermost body around it. Every body must be
-    /// closed, face outward and not pass through itself. Bodies may still overlap each other
+    /// closed, face outward and not pass through itself, as far as the 32-bit numbers of a file can
+    /// tell. Bodies may still overlap each other
     ///
     /// Points at one place are one point, so nothing says which sides of an edge belong together
     /// when two bodies share only that edge. Such a mesh fails with `Open`

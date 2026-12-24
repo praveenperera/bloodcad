@@ -3,7 +3,7 @@
 use std::slice::from_ref;
 
 use bloodcad_kernel::{
-    BoxPosition, Id, Mesh, ORIGIN, ShapeErrorKind, Side, Solid, Table, V3, block,
+    Affine, BoxPosition, Id, Mesh, ORIGIN, ShapeErrorKind, Side, Solid, Table, V3, block,
     closest_on_triangle, find_fold, v3,
 };
 
@@ -130,4 +130,178 @@ fn each_closed_surface_tells_what_it_goes_around() {
         .map(|s| (s.volume.round(), s.bounds.size().x))
         .collect();
     assert_eq!(found, [(8000.0, 20.0), (-216.0, 6.0)]);
+}
+
+/// The kinds that a file may be refused with, or none
+fn refusal(places: &[[V3; 3]]) -> Option<ShapeErrorKind> {
+    let solids = Mesh::from_places(places).and_then(Mesh::to_solids);
+    solids.err().map(|e| e.kind)
+}
+
+fn middle_cube(size: f64, x: f64, z: f64) -> Solid {
+    let half = size / 2.0;
+    cube(size, v3(x - half, -half, z - half))
+}
+
+fn moved(places: &[[V3; 3]], by: V3) -> Vec<[V3; 3]> {
+    places.iter().map(|t| t.map(|p| p + by)).collect()
+}
+
+/// A cube of 4 mm whose upper edge along x has one more point, with a triangle that fills the rest
+fn with_point_at_edge(m: V3) -> Vec<[V3; 3]> {
+    let (a, b) = (v3(-2.0, -2.0, 2.0), v3(2.0, -2.0, 2.0));
+    let mut out = vec![[a, m, b]];
+    for t in middle_cube(4.0, 0.0, 0.0).places() {
+        let others: Vec<V3> = t.iter().copied().filter(|&p| p != a && p != b).collect();
+        match others[..] {
+            [c] if c.z < 0.0 => out.extend([[a, c, m], [c, b, m]]),
+            _ => out.push(t),
+        }
+    }
+    out
+}
+
+#[test]
+fn a_flat_needle_that_rounding_folded_over_is_no_fault_and_a_wider_fold_is() {
+    for (deep, wanted) in [
+        (1.5e-5, None),
+        (0.0, None),
+        (-1.5e-5, None),
+        (0.01, Some(ShapeErrorKind::Tangled)),
+    ] {
+        let places = with_point_at_edge(v3(0.1, -2.0 + deep, 2.0));
+        assert_eq!(refusal(&places), wanted, "{deep}");
+    }
+}
+
+#[test]
+fn rounding_along_a_fold_does_not_hide_it() {
+    let folded = with_point_at_edge(v3(0.125, -1.984375, 2.0));
+    // far along x, 32-bit numbers have steps of 0.03 to 0.06 mm there, which is more than the fold
+    // is deep along y
+    for (by, wanted) in [
+        (ORIGIN, Some(ShapeErrorKind::Tangled)),
+        (v3(524_288.0, 0.0, 0.0), Some(ShapeErrorKind::Tangled)),
+        (v3(0.0, 524_288.0, 0.0), None),
+    ] {
+        assert_eq!(refusal(&moved(&folded, by)), wanted, "{by:?}");
+    }
+}
+
+#[test]
+fn a_wall_without_thickness_is_refused_and_a_thin_one_is_not() {
+    let hollow = |z: f64| {
+        let mesh = all(&[middle_cube(10.0, 0.0, 0.0)], &[middle_cube(6.0, 0.0, z)]);
+        mesh.places().collect::<Vec<_>>()
+    };
+    // a cavity that reaches the top of its cube leaves a lid that is not there
+    assert_eq!(refusal(&hollow(2.0)), Some(ShapeErrorKind::Tangled));
+    let thin = hollow(1.99);
+    // 524 m out along x the steps there are 0.06 mm, which says nothing about the lid
+    for (by, limit) in [(ORIGIN, 1e-9), (v3(524_288.0, 0.0, 0.0), 1e-3)] {
+        let mesh = Mesh::from_places(&moved(&thin, by)).unwrap();
+        let volume = mesh.to_solids().unwrap()[0].volume();
+        assert!((volume - 784.0).abs() < limit, "{volume}");
+    }
+}
+
+#[test]
+fn a_far_end_or_a_far_body_does_not_change_the_verdict_near_the_origin() {
+    // the steps at 524 m are 0.06 mm
+    let far = v3(524_288.0, 0.0, 0.0);
+    let stranger = middle_cube(1.0, far.x, 0.0);
+    // two cavities that go 0.03 mm into each other, and a wall of 0.03 mm at x = -5
+    let crossed = [middle_cube(4.0, -2.0, 0.0), middle_cube(2.0, 0.97, 0.0)];
+    let thin = [middle_cube(4.0, -2.97, 0.0)];
+    let block = |cavities: &[Solid], end: f64| -> Vec<[V3; 3]> {
+        let outer = middle_cube(10.0, 0.0, 0.0);
+        let stretched = outer
+            .places()
+            .map(|t| t.map(|p| if p.x > 0.0 { v3(end, p.y, p.z) } else { p }));
+        stretched.chain(all(&[], cavities).places()).collect()
+    };
+    for end in [5.0, far.x] {
+        let (mut bad, mut good) = (block(&crossed, end), block(&thin, end));
+        for count in [1, 2] {
+            assert_eq!(refusal(&bad), Some(ShapeErrorKind::Tangled));
+            let bodies = Mesh::from_places(&good).unwrap().to_solids().unwrap();
+            assert_eq!(bodies.len(), count);
+            bad.extend(stranger.places());
+            good.extend(stranger.places());
+        }
+    }
+    // out there a wall of 0.03 mm is thinner than one step, so it may be gone
+    let there = moved(&block(&thin, 5.0), far);
+    assert_eq!(refusal(&there), Some(ShapeErrorKind::Tangled));
+}
+
+#[test]
+fn coarse_steps_along_one_axis_do_not_hide_a_crossing_across_another() {
+    let between = |size: V3, corner: V3| block(size, BoxPosition::Corner(corner)).unwrap();
+    let outer = between(v3(40.0, 40.0, 30.0), v3(-20.0, -20.0, -10.0));
+    let low = between(v3(10.0, 10.0, 5.0), v3(-5.0, -5.0, 0.0));
+    // where a file puts a point that is 524 m out along x, with steps of 0.06 mm
+    let in_file = |p: V3| {
+        let [x, y, z] = [p.x + 524_288.0, p.y, p.z].map(|x| f64::from(x as f32));
+        v3(x, y, z)
+    };
+    // the cavities go 0.03 mm into each other along z, one turned against the other
+    for (depth, wanted) in [(4.97, Some(ShapeErrorKind::Tangled)), (5.03, None)] {
+        let high = between(v3(4.0, 4.0, 8.0 - depth), v3(-2.0, -2.0, depth));
+        let high = high.moved(Affine::turn_z(45.0)).unwrap();
+        let mesh = all(from_ref(&outer), &[low.clone(), high]);
+        let there: Vec<[V3; 3]> = mesh.places().map(|t| t.map(in_file)).collect();
+        assert_eq!(refusal(&there), wanted, "{depth}");
+    }
+}
+
+#[test]
+fn a_cavity_may_touch_the_outside_of_its_body_at_a_point() {
+    // the six tips of an octahedron lie on the middles of the sides of its cube
+    let tips = [
+        v3(5.0, 0.0, 0.0),
+        v3(-5.0, 0.0, 0.0),
+        v3(0.0, 5.0, 0.0),
+        v3(0.0, -5.0, 0.0),
+        v3(0.0, 0.0, 5.0),
+        v3(0.0, 0.0, -5.0),
+    ];
+    let hole: Vec<[V3; 3]> = (0..8)
+        .map(|n| {
+            let (i, j, k) = (n / 4, 2 + n / 2 % 2, 4 + n % 2);
+            // an even number of steps to the far tips keeps the way around
+            let is_even = (i + j + k) % 2 == 0;
+            let (j, k) = if is_even { (j, k) } else { (k, j) };
+            [tips[i], tips[j], tips[k]]
+        })
+        .collect();
+    let wanted = 1000.0 - 500.0 / 3.0;
+    let outer = middle_cube(10.0, 0.0, 0.0);
+    // rounding puts a tip on either side of the face, so each of them comes first once, at two
+    // angles
+    for angle in [0.0, 17.0] {
+        let turn = Affine::turn_x(angle).then(Affine::turn_z(2.0 * angle));
+        for start in 0..8 {
+            let inward = (0..8)
+                .map(|i| hole[(start + i) % 8])
+                .map(|[a, b, c]| [a, c, b]);
+            let places: Vec<[V3; 3]> = outer
+                .places()
+                .chain(inward)
+                .map(|t| t.map(|p| turn.point(p)))
+                .collect();
+            let bodies = Mesh::from_places(&places).unwrap().to_solids().unwrap();
+            let [body] = &bodies[..] else {
+                panic!("{} bodies", bodies.len());
+            };
+            assert_eq!(body.shell_count(), 2);
+            assert!((body.volume() - wanted).abs() < 1e-9);
+        }
+    }
+    // the same shape from a Boolean, which puts points of the cube on the tips
+    let hole = Mesh::from_places(&hole).unwrap().to_solids().unwrap();
+    let part = outer.cut(&hole[0]).unwrap();
+    let back = part.to_mesh().to_solids().unwrap();
+    assert_eq!(back.len(), 1);
+    assert!((back[0].volume() - wanted).abs() < 1e-9);
 }

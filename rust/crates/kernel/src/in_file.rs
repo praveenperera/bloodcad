@@ -1,5 +1,7 @@
 //! What is left of a place in a file, where a number has 32 bits
 
+mod crossing;
+
 use crate::tolerance::SPECK;
 use crate::vector::{ORIGIN, V3, v3};
 
