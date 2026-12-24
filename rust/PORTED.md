@@ -4,8 +4,9 @@ This table is for people who port the rest of the kernel, and for people who com
 for each file of the Blood package `cad` which module of `crates/kernel/src` holds it, and in what it differs. Whoever ports
 a function changes its row in the same commit.
 
-Four areas have tables of their own: [choosing, measuring and features](PORTED-topology.md), [fields, lattices and free-form
-surfaces](PORTED-fields.md), [files of other programs](PORTED-files.md), and [surface detail](PORTED-detail.md).
+Five areas have tables of their own: [choosing, measuring and features](PORTED-topology.md), [fields, lattices and free-form
+surfaces](PORTED-fields.md), [files of other programs](PORTED-files.md), [surface detail](PORTED-detail.md), and
+[assemblies, gears, joints and motion](PORTED-mechanisms.md).
 
 - **Ported**: every function that something ported needs is there, with the same method, constants and order of steps.
   What is missing of such a file stands in its row
@@ -61,7 +62,7 @@ surfaces](PORTED-fields.md), [files of other programs](PORTED-files.md), and [su
 | `exact` | `exact.rs` | Ported. A sign is an enum instead of a number |
 | `faces` | `faces.rs` | Ported. `without_seams` not yet |
 | `feature_join` | `boolean/many.rs`, `section.rs` | `join_all`, `cut_all` and `Solid.section`, which gives nothing in place of `Missed`. `boolean_steps`, `check_boolean`, `halved` and `split_by` not yet |
-| `fit` | `nearest.rs`, `gap.rs` | Ported, but for `fit` itself and `interference`. Changed on purpose: the least distance goes down the search trees of both solids at once, and `gap_to` answers without an intersection where only the gap is wanted. The numbers are the same |
+| `fit` | `nearest.rs`, `gap.rs` | Ported. `interference` is in `interference.rs`, see [PORTED-mechanisms.md](PORTED-mechanisms.md). Changed on purpose: the least distance goes down the search trees of both solids at once, and `gap_to` answers without an intersection where only the gap is wanted. The numbers are the same |
 | `fold` | `fold.rs`, `fold/{place,sides,spot,wall}.rs`, `facet.rs` | Ported |
 | `fold_near` | `boolean/thin.rs`, `in_file.rs` | Ported |
 | `font`, `font_cff`, `font_kerning`, `font_outline` | `font.rs`, `font/*` | Ported |
@@ -121,7 +122,7 @@ None of these is started. They stand by what they are for.
 | Exact bodies of CAD programs | `trimmed`, `trimmed_curve`, `trimmed_roll`, `trimmed_sew`, `trimmed_sheet`, `trimmed_spline`, `trimmed_swept` |
 | Gears | `gear`, `gear_bevel`, `gear_drive`, `gear_in_place`, `gear_planetary`, `gear_profile`, `gear_rack`, `gear_ring`, `gear_root`, `gear_solid`, `gear_wall`, `gear_worm`, `geneva` |
 | Joints | `joint`, `joint_ball`, `joint_bayonet`, `joint_box_hinge`, `joint_hinge`, `joint_hinge_pin`, `joint_latch`, `joint_latch_change`, `joint_lid`, `joint_pocket`, `joint_slide`, `joint_snap`, `joint_tongue` |
-| Assemblies and motion | `assembly`, `assembly_check`, `mates`, `mates_geometry`, `mates_linear`, `mates_solve`, `mates_together`, `motion`, `motion_drop`, `motion_looks`, `motion_path`, `motion_rest` |
+| Motion | `motion`, `motion_drop`, `motion_looks`, `motion_path`, `motion_rest` |
 | Measuring and printing | `printing_direction` |
 | Repair, and surfaces found in files | `heal`, `heal_edge`, `repair`, `repair_cut`, `repair_doubt`, `repair_flaps`, `repair_holes`, `shapes`, `shapes_faces`, `shapes_family`, `shapes_fit`, `shapes_grow`, `shapes_net`, `shapes_proof`, `shapes_rolled`, `shapes_scatter`, `shapes_snap`, `simplify`, `simplify_ground`, `simplify_proof`, `simplify_thin` |
 | Files, colors and messages | `color`, `dxf`, `glb`, `glb_scene`, `import_outline`, `obj`, `show` |

@@ -238,6 +238,17 @@ fn material_on_the_wrong_side_and_sealed_hollows_are_told() {
 }
 
 #[test]
+fn a_triangle_with_two_corners_at_one_place_is_flat_and_no_hollow() {
+    let folder = tempfile::tempdir().expect("there is room for a folder");
+    let needle = vec![[[20.0; 3], [20.0; 3], [20.0, 20.0, 30.0]]];
+    let shape = all(&[block([10.0; 3], [0.0; 3]), needle]);
+    write(folder.path().join("part.stl"), file(&shape)).expect("the folder can be written");
+    let (ended, out, _) = run(folder.path(), &["part.stl"], b"");
+    assert_eq!(ended, 1, "{out}");
+    assert!(out.contains(" 1 flat") && !out.contains("hollows"), "{out}");
+}
+
+#[test]
 fn bodies_of_one_file_that_share_material_without_a_crossing_are_told() {
     let folder = tempfile::tempdir().expect("there is room for a folder");
     let base = || block([10.0; 3], [0.0; 3]);

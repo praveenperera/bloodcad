@@ -31,6 +31,8 @@ pub(super) struct Pace {
     pub most: u64,
     /// The longest movement between two looks near a place where parts were close
     pub passed: f64,
+    /// The share of the way at which the first movement began that was too long for a proof
+    pub since: f64,
 }
 
 impl Pace {
@@ -39,15 +41,8 @@ impl Pace {
         work: 0,
         most: MOST_WORK,
         passed: 0.0,
+        since: f64::INFINITY,
     };
-
-    #[cfg(test)]
-    pub(super) const fn with_most(most: u64) -> Self {
-        Self {
-            most,
-            ..Self::START
-        }
-    }
 
     /// Counts how many pairs of faces were compared
     pub(super) fn add(&mut self, work: u64) {
@@ -59,9 +54,17 @@ impl Pace {
         }
     }
 
-    /// What stays unknown when parts moved too far between two looks for a proof
-    pub(super) fn doubt(&self) -> Option<String> {
-        (self.passed > STRIDE * 1.001).then(|| {
+    /// Notes that parts moved so far from a share of the way on without a look
+    pub(super) fn pass(&mut self, share: f64, moved: f64) {
+        self.passed = self.passed.max(moved);
+        if moved > STRIDE * 1.001 {
+            self.since = self.since.min(share);
+        }
+    }
+
+    /// What stays unknown about the way up to a share of it when parts moved too far between two looks for a proof
+    pub(super) fn doubt(&self, until: f64) -> Option<String> {
+        (self.since < until).then(|| {
             format!(
                 "To look at all of it closely takes too long, so a contact that is shorter than {} mm of movement can be \
                  there unseen. A shorter way, or `against` with the part that matters, is looked at more closely",
@@ -739,13 +742,15 @@ mod tests {
     #[test]
     fn a_line_that_takes_too_long_looks_at_fewer_places_and_says_so() {
         let mut pace = Pace::START;
-        pace.passed = STRIDE;
+        pace.pass(0.1, STRIDE);
         pace.add(MOST_WORK);
-        assert_eq!((pace.stride, pace.doubt()), (STRIDE, None));
+        assert_eq!((pace.stride, pace.doubt(1.0)), (STRIDE, None));
         pace.add(1);
-        pace.passed = 0.17;
+        pace.pass(0.4, 0.17);
         assert_eq!(pace.stride, 2.0 * STRIDE);
-        let doubt = pace.doubt().expect("0.17 mm is too far");
+        // what comes before it was looked at closely
+        assert_eq!(pace.doubt(0.3), None);
+        let doubt = pace.doubt(1.0).expect("0.17 mm is too far");
         assert!(
             doubt
                 .contains("a contact that is shorter than 0.17 mm of movement can be there unseen")

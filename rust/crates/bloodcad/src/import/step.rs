@@ -1,0 +1,171 @@
+//! Parts for CAD programs, as STEP files
+
+use bloodcad_files::{
+    self as files, PartName, StepChild, StepForm, StepGroup, StepPart, StepWriteError,
+};
+use bloodcad_kernel::{Placement, PlacementError};
+use bloodcad_units::Length;
+
+use super::mesh::name_of;
+use crate::fault::{Fault, FaultCode, FaultPlace, Result};
+use crate::painted::Painted;
+use crate::place::Move;
+
+/// Parts and groups of parts for a CAD program, with their names, colors and places
+///
+/// [`write`](Self::write) makes the file. For a slicer, export the design instead
+#[derive(Clone, Debug)]
+pub struct StepAssembly {
+    name: PartName,
+    children: Vec<Child>,
+}
+
+#[derive(Clone, Debug)]
+enum Child {
+    Part {
+        name: PartName,
+        shape: Painted,
+        places: Vec<Placement>,
+    },
+    Group(StepAssembly, Placement),
+}
+
+/// A finished STEP file and what is in it
+///
+/// All faces are flat. A round hole is a ring of narrow flat faces in the file, just as in the
+/// solid, so tell the diameters to whoever works on
+#[derive(Clone, Debug)]
+pub struct WrittenStep(files::StepFile);
+
+impl WrittenStep {
+    /// The contents, for a file that ends in `.step`
+    pub fn text(&self) -> &str {
+        self.0.text()
+    }
+
+    /// The same as [`text`](Self::text), without a copy
+    pub fn into_text(self) -> String {
+        self.0.into_text()
+    }
+
+    /// How many bodies there are. A part with several places counts once
+    pub fn body_count(&self) -> usize {
+        self.0.bodies
+    }
+
+    /// How many faces all bodies have. Triangles in one plane and one color are one face
+    pub fn face_count(&self) -> usize {
+        self.0.faces
+    }
+
+    /// How far a corner of a solid is from the faces and edges in the file at most
+    pub fn off(&self) -> Length {
+        Length::mm(self.0.off)
+    }
+
+    /// Whether the file lists only the corners of each face, which files above 45 MB do. Not every
+    /// CAD program reads that
+    pub fn is_short(&self) -> bool {
+        self.0.form == StepForm::Corners
+    }
+}
+
+/// The place that a move leads to, or a fault for one that changes the part
+fn place_of(name: &PartName, by: Move) -> Result<Placement> {
+    Placement::new(by.0).map_err(|e| {
+        let (code, hint) = match e {
+            PlacementError::OutOfReach => (FaultCode::OutOfReach, "move it by less than 1 km"),
+            PlacementError::NotRigid => (
+                FaultCode::BadPlace,
+                "stretch or mirror the solid itself, and then place it",
+            ),
+        };
+        Fault::new(code, format!("place of {name}"), e.to_string()).hint(hint)
+    })
+}
+
+fn refused(name: &PartName, e: StepWriteError) -> Fault {
+    let fault = |code| Fault::new(code, format!("STEP file {name}"), e.to_string());
+    match e {
+        StepWriteError::Empty => fault(FaultCode::File).hint("add at least one part"),
+        StepWriteError::TooThin(place) => fault(FaultCode::BadMesh)
+            .at(FaultPlace::Space(place.into()))
+            .hint("make the wall or the slit there thicker, or close it"),
+        StepWriteError::OverBudget(limit) => {
+            Fault::of_shape(&format!("STEP file {name}"), limit.into())
+        }
+    }
+}
+
+impl StepAssembly {
+    /// An assembly without any parts yet. CAD programs show its name
+    pub fn new(name: &str) -> Result<Self> {
+        Ok(Self {
+            name: name_of(name)?,
+            children: Vec::new(),
+        })
+    }
+
+    /// Adds a part that stays where it is
+    pub fn with(self, name: &str, part: impl Into<Painted>) -> Result<Self> {
+        self.with_copies(name, part, [Move::NONE])
+    }
+
+    /// Adds copies of a part, one at each place. The file has the part once
+    pub fn with_copies<M: Into<Move>>(
+        mut self,
+        name: &str,
+        part: impl Into<Painted>,
+        places: impl IntoIterator<Item = M>,
+    ) -> Result<Self> {
+        let name = name_of(name)?;
+        let places = places.into_iter().map(|by| place_of(&name, by.into()));
+        self.children.push(Child::Part {
+            shape: part.into(),
+            places: places.collect::<Result<_>>()?,
+            name,
+        });
+        Ok(self)
+    }
+
+    /// Adds another assembly as a group at a place
+    pub fn with_group(mut self, group: Self, at: impl Into<Move>) -> Result<Self> {
+        let place = place_of(&group.name, at.into())?;
+        self.children.push(Child::Group(group, place));
+        Ok(self)
+    }
+
+    /// The file in millimeters
+    ///
+    /// Every separate body is a solid of its own in it, and hollows stay hollow. Fails without any
+    /// part, and with the place where a wall, a slit or an edge is thinner than 0.0000003 mm, as
+    /// CAD programs take its two sides for one
+    pub fn write(&self) -> Result<WrittenStep> {
+        let written = files::write_step(&self.group());
+        written.map(WrittenStep).map_err(|e| refused(&self.name, e))
+    }
+
+    fn group(&self) -> StepGroup<'_> {
+        let children = self.children.iter().map(|child| match child {
+            Child::Part {
+                name,
+                shape,
+                places,
+            } => StepChild::Part(StepPart {
+                name: name.clone(),
+                shape: shape.kernel(),
+                places: places.clone(),
+            }),
+            Child::Group(group, place) => StepChild::Group(group.group(), *place),
+        });
+        StepGroup {
+            name: self.name.clone(),
+            children: children.collect(),
+        }
+    }
+}
+
+/// One solid as a STEP file in millimeters. [`StepAssembly`] takes several, or copies
+pub fn write_step(name: &str, part: impl Into<Painted>) -> Result<WrittenStep> {
+    StepAssembly::new(name)?.with(name, part)?.write()
+}
