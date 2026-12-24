@@ -227,7 +227,7 @@ impl Finish<'_> {
                 )),
                 place: Some(place),
                 ..Answer::new(
-                    Subject::Fit,
+                    Subject::Clearance,
                     holds(is_open),
                     "gap around the tail in its slot".into(),
                 )

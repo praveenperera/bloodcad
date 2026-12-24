@@ -2,16 +2,19 @@
 
 mod report;
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use bloodcad_kernel::Affine;
 
+use crate::checks::{Filed, check_layout};
 use crate::fault::{Fault, FaultCode, Result};
+use crate::part::Body;
 use crate::piece::{Assembly, Piece};
 use crate::plates::{Laid, Order, Plates, Spot};
 use crate::print::{self, Extras, File, Leftovers, Lock, Mesh, PartId, Pose, Project, Saved};
 use crate::printer::Bed;
-use crate::report::{Subject, Verdict};
+use crate::report::{Report, Subject, Verdict};
 use crate::verify::Verified;
 
 /// What an export did with the files of a folder
@@ -77,14 +80,16 @@ impl Verified {
             Leftovers::Keep => Order::read(folder)?,
             Leftovers::Remove => Order::default(),
         };
-        let plates = if before.is_empty() {
-            self.plates.clone()?
+        let (plates, report) = if before.is_empty() {
+            (self.plates.clone()?, Cow::Borrowed(self.report()))
         } else {
-            self.assembly
-                .plates(self.design().printer().bed(), &before)?
+            let bed = self.design().printer().bed();
+            let plates = self.assembly.plates(bed, &before)?;
+            let report = self.report_on(plates.iter())?;
+            (plates, Cow::Owned(report))
         };
         let order = before.followed_by(Order::of(&plates, &self.assembly.pieces), folder)?;
-        let files = self.files_on(&plates, &order)?;
+        let files = self.files_on(&plates, &order, &report)?;
         let paths = files.iter().map(|f| folder.join(f.path())).collect();
         let saved = lock.save(&[files], leftovers)?.remove(0);
         Ok(Export {
@@ -98,14 +103,32 @@ impl Verified {
     pub fn files(&self) -> Result<Vec<File>> {
         let plates = self.plates.clone()?;
         let order = Order::of(&plates, &self.assembly.pieces);
-        self.files_on(&plates, &order)
+        self.files_on(&plates, &order, self.report())
     }
 
-    fn files_on(&self, plates: &Plates, order: &Order) -> Result<Vec<File>> {
+    /// The report about another layout than the one that `verify` looked at. Refused when something
+    /// is wrong with it
+    fn report_on<'l>(&self, plates: impl ExactSizeIterator<Item = &'l [Laid]>) -> Result<Report> {
+        let filed: Vec<Filed<'_>> = self.assembly.pieces.iter().map(Filed::of).collect();
+        let found = check_layout(&filed, plates, self.design().printer().bed());
+        let report = self.report().with_layout(found);
+        let open: Vec<String> = report.open().map(ToString::to_string).collect();
+        if open.is_empty() {
+            return Ok(report);
+        }
+        let reason = format!(
+            "the parts lie in the order of the files in the folder, and that layout is not good: {}",
+            open.join("; ")
+        );
+        let fault = Fault::new(FaultCode::NotVerified, "design", reason);
+        Err(fault.hint("`export_anew` lays them out as for the first export"))
+    }
+
+    fn files_on(&self, plates: &Plates, order: &Order, report: &Report) -> Result<Vec<File>> {
         let project = self.project(plates)?;
         let mut files = project.threemf_files()?;
         files.extend(project.parts_files()?);
-        files.push(report::file(self, &project)?);
+        files.push(report::file(self.design(), report, &project)?);
         files.push(order.file()?);
         Ok(files)
     }
@@ -126,30 +149,45 @@ impl Verified {
 impl Piece {
     /// The piece for files, at its place on a plate
     fn part(&self, spot: Spot) -> Result<print::Part> {
+        let bodies = self.bodies.iter().map(|b| self.body_for_file(b));
+        self.part_for_file(bodies.collect::<Result<_>>()?, spot)
+    }
+
+    /// One of its bodies as triangles in single precision
+    pub(crate) fn body_for_file(&self, b: &Body) -> Result<print::Body> {
         // how many pieces each of several bodies has is not known, so the file of one leaves it out
         let pieces = match &self.bodies[..] {
             [_] => self.options.pieces.try_into().ok(),
             _ => None,
         };
-        let bodies = self.bodies.iter().map(|b| {
-            let mesh = Mesh::of(b.solid().kernel()).map_err(|e| {
-                let reason = format!(
-                    "in a file, {}. A wall or gap may be too thin, or two surfaces touch along an edge",
-                    e.reason
-                );
-                let subject = format!("part {}, body {}", self.name, b.name());
-                Fault::new(e.code, subject, reason)
-            })?;
-            let material = b.filament().map(Into::into);
-            Ok(print::Body::new(b.name().into(), mesh, material, pieces))
-        });
+        let mesh = Mesh::of(b.solid().kernel()).map_err(|e| {
+            let reason = format!(
+                "in a file, {}. A wall or gap may be too thin, or two surfaces touch along an edge",
+                e.reason
+            );
+            let subject = format!("part {}, body {}", self.name, b.name());
+            Fault::new(e.code, subject, reason)
+        })?;
+        let material = b.filament().map(Into::into);
+        Ok(print::Body::new(b.name().into(), mesh, material, pieces))
+    }
+
+    /// Its bodies as one part of a project
+    pub(crate) fn part_for_file(
+        &self,
+        bodies: Vec<print::Body>,
+        spot: Spot,
+    ) -> Result<print::Part> {
         let pose = |m: Affine| Pose::of(m).map_err(|e| e.about(format!("part {}", self.name)));
         print::Part::new(
             PartId::from(&self.name),
-            bodies.collect::<Result<_>>()?,
+            bodies,
             pose(spot.map())?,
             pose(self.assemble)?,
             Extras::new(self.options.supports, self.options.brim)?,
         )
     }
 }
+
+#[cfg(test)]
+mod tests;

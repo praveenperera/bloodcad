@@ -10,7 +10,7 @@ repository stay as the reference that results are compared with.
 | --- | --- | --- |
 | `units` | quantities, dimensions, the table of units | nothing here |
 | `kernel` | solids, drawings, Booleans, rounds, text outlines, measuring. Plain `f64` in mm and degrees | nothing here |
-| `bloodcad` (SDK) | typed geometry, sizes, printers and fits, designs, requirements, verification, files | `units`, `kernel` |
+| `bloodcad` (SDK) | typed geometry, sizes, printers and fits, designs, requirements, verification, files | `units`, `kernel`, `check` |
 | `check` | reads finished files and judges them against facts | nothing here, on purpose |
 | `lang` | syntax, types, evaluator, diagnostics | `units`, `bloodcad` |
 | `cli` | the `bloodcad` command | all |
@@ -92,6 +92,12 @@ Inputs (declared sizes with ranges) + Printer
 - A requirement has four answers: `Holds`, `Fails`, `NotClear` (the range of the measurement crosses the limit) and
   `NotSupported` (the model of the world does not cover it). Export needs `Holds` for all, unless the caller names an exception,
   which the report then shows
+- An answer that holds can be a warning: it keeps nothing from being printed, and a person should look at it, as at a thin wall or
+  a tall part on a small foot. It keeps its number, limit and place, which a note has no room for
+- `verify` looks at every part the way the files hold it, with points in single precision, and at the triangles themselves with
+  `check`. Only thin walls are looked for in the solid as it was made, since rounding tilts its flat faces
+- The checks are those of the Blood packages with the same limits, in `checks`. They judge the whole design in one go, so one
+  run shows all faults. A plate layout that only an export makes is checked before the first file is written
 - Every answer gives its assumptions. No years of service from a static strength
 
 ## The language

@@ -108,7 +108,7 @@ fn a_model_goes_all_the_way_to_a_report() {
         refused.report.answers.iter().find(is_it).unwrap().verdict
     };
     assert_eq!(
-        (found(Subject::Sound, "lid"), found(Subject::Bed, "base")),
+        (found(Subject::Closed, "lid"), found(Subject::Bed, "base")),
         (Verdict::Holds, Verdict::Holds)
     );
     // 8064 mm³ at 1.24 g/cm³ are 9.999 g
@@ -116,9 +116,16 @@ fn a_model_goes_all_the_way_to_a_report() {
         (found(Subject::Mass, "lid"), found(Subject::Size, "base")),
         (Verdict::Holds, Verdict::Fails)
     );
-    assert_eq!(found(Subject::Fit, "base"), Verdict::NotSupported);
+    // the lid is in the middle of the base
+    assert_eq!(
+        (
+            found(Subject::Overlap, "base"),
+            found(Subject::Clearance, "base")
+        ),
+        (Verdict::Fails, Verdict::Fails)
+    );
 
-    let open = ["printing:base", "printing:lid", "fit:base+lid", "size:base"];
+    let open = ["overlap:base+lid", "clearance:base+lid", "size:base"];
     let verified = design.clone().verify(&Exceptions::named(open)).unwrap();
     assert_eq!(verified.report().exceptions, open);
     assert_eq!(verified.report().digest, design.digest());

@@ -1,0 +1,135 @@
+//! What a design is judged by before it prints
+//!
+//! Every check runs, also after one has failed, so that one run shows all faults. All but the one
+//! for thin walls look at the parts as files hold them, with rounded points
+
+mod balance;
+mod file;
+mod fits;
+mod foot;
+mod gaps;
+mod layout;
+mod lying;
+mod relation;
+mod width;
+
+use bloodcad_kernel::{Bounds, OverhangAngle, V3};
+use bloodcad_units::{Length, Quantity};
+
+pub(crate) use file::Filed;
+pub(crate) use layout::{check_layout, check_without_layout};
+
+use crate::name::Name;
+use crate::piece::Assembly;
+use crate::printer::Printer;
+use crate::report::{Answer, Subject, Verdict};
+use crate::require::PartFit;
+use crate::text::{point_text, size_text};
+
+/// Faces that lean less than this from level count as hanging over, in degrees. Slopes of 45
+/// degrees do not
+const OVERHANG_DEGREES: f64 = 40.0;
+
+/// Overlaps less deep than this count as contact, in mm
+const TOUCH: f64 = 0.001;
+
+/// What a check found
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Outcome {
+    Passed,
+    /// It keeps nothing from being printed, and somebody should look at it
+    Warned,
+    Failed,
+}
+
+impl Outcome {
+    fn answer(self, subject: Subject, parts: &[&Name], text: String) -> Answer {
+        let answer = match self {
+            Self::Passed => Answer::new(subject, Verdict::Holds, text),
+            Self::Warned => Answer::warning(subject, text),
+            Self::Failed => Answer::new(subject, Verdict::Fails, text),
+        };
+        about(answer, parts)
+    }
+}
+
+/// An answer for what nobody can tell
+fn unclear(subject: Subject, parts: &[&Name], text: String) -> Answer {
+    about(Answer::new(subject, Verdict::NotClear, text), parts)
+}
+
+fn about(answer: Answer, parts: &[&Name]) -> Answer {
+    Answer {
+        parts: parts.iter().map(|&n| n.clone()).collect(),
+        ..answer
+    }
+}
+
+fn mm(count: f64) -> Quantity {
+    Length::mm(count).into()
+}
+
+fn count(n: usize) -> Quantity {
+    Quantity::number(n as f64)
+}
+
+fn overhang_angle() -> OverhangAngle {
+    OverhangAngle::new(OVERHANG_DEGREES).expect("the angle is in range")
+}
+
+/// Says where something is
+fn inside(b: Bounds) -> String {
+    let (size, at) = (size_text(b.size()), point_text(b.center()));
+    format!("inside {size} around {at}")
+}
+
+/// Says where something is on a part that lies the way it prints, before it moves to its place on a
+/// plate
+fn inside_lying(b: Bounds) -> String {
+    format!("{}, with the part turned the way it prints", inside(b))
+}
+
+/// The distance between two boxes along the axis where it is largest, below zero when they meet
+fn box_gap(a: Bounds, b: Bounds) -> f64 {
+    let gap = |axis: fn(V3) -> f64| (axis(a.low) - axis(b.high)).max(axis(b.low) - axis(a.high));
+    gap(|p| p.x).max(gap(|p| p.y)).max(gap(|p| p.z))
+}
+
+/// Follows the parents of a node to the first one. Shortens the way for the next time
+fn root(parent: &mut [usize], of: usize) -> usize {
+    let mut at = of;
+    while parent[at] != at {
+        parent[at] = parent[parent[at]];
+        at = parent[at];
+    }
+    at
+}
+
+impl Assembly {
+    /// Every check that does not depend on the place of the pieces on the plates. `fits` are those
+    /// of the design, and the joints of split parts have more
+    ///
+    /// Gives the pieces as files hold them too, for the check of the plates
+    pub(crate) fn judge(
+        &self,
+        fits: &[PartFit],
+        printer: &Printer,
+    ) -> (Vec<Filed<'_>>, Vec<Answer>) {
+        let mut answers = Vec::new();
+        let filed: Vec<Filed<'_>> = self
+            .pieces
+            .iter()
+            .map(|p| Filed::checked(p, &mut answers))
+            .collect();
+        for f in &filed {
+            f.check_lying(printer, &mut answers);
+            f.check_body_gaps(printer, &mut answers);
+            f.check_widths(&mut answers);
+        }
+        fits::check(&filed, fits.iter().chain(&self.fits), printer, &mut answers);
+        (filed, answers)
+    }
+}
+
+#[cfg(test)]
+mod tests;
