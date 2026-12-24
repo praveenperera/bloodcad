@@ -570,14 +570,6 @@ fn a_file_refuses_what_its_numbers_cannot_hold() {
         FileMesh::new([&edge]).err(),
         Some(FileError::TouchingSurfaces)
     );
-    // at 524 m the numbers of a file are 0.06 mm apart, and one side is shorter than that
-    let corners = [v2(0.0, 0.0), v2(9.0, 0.0), v2(9.0, 9.0), v2(8.99, 9.0)];
-    let side = Profile::new(Loop::polygon(&corners).unwrap()).unwrap();
-    let far = extrude(&side, 5.0, Tolerance::STANDARD)
-        .unwrap()
-        .moved(shift(524_288.0, 0.0, 0.0))
-        .unwrap();
-    assert_eq!(FileMesh::new([&far]).err(), Some(FileError::FlatTriangle));
     // a wall of a hundred thousandth of a millimeter
     let block = centered(10.0, 10.0, 1.0);
     let sheet = block

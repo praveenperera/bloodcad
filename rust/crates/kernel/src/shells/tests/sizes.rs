@@ -103,7 +103,7 @@ fn an_exact_result_that_no_file_can_hold_gives_way_to_the_grid() {
     // two blocks that touch along an edge
     let b = stood(2.0, 3.0, 4.0, ORIGIN);
     let pair = b.union(&stood(2.0, 3.0, 4.0, v3(2.0, 3.0, 0.0))).unwrap();
-    assert!(b.fits_file() && !pair.fits_file());
+    assert!(b.keeps_every_triangle_in_file() && !pair.keeps_every_triangle_in_file());
     assert!(b.if_built(Ok(pair.clone())).unwrap().is_none());
     // the grid has the same trouble with such a part
     assert!(pair.if_built(Ok(pair.clone())).unwrap().is_some());
