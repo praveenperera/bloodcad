@@ -10,10 +10,12 @@ struct LayerEnd {
     reach: f64
     /// How far a place may be off the end, as its corners can move in different directions
     play: f64
+    /// The part of `play` that a hollow may have too. It is 0 where a plane says where the layer ends
+    loose: f64
 }
 
-/// Measures how far places are from the faces that a layer covers
-struct LayerRuler { solid: Solid, kept: Vec<bool>, tree: BoxTree, ends: Vec<LayerEnd>, end_tree: BoxTree }
+/// Measures how far places are from the faces that a layer covers. `reach` is the farthest of all `ends`
+struct LayerRuler { solid: Solid, kept: Vec<bool>, tree: BoxTree, ends: Vec<LayerEnd>, end_tree: BoxTree, reach: f64 }
 
 /// The distances of a place to the covered faces and to the other ones
 @derive(Copy) struct LayerGap { covered: f64, bare: f64 }
@@ -42,10 +44,12 @@ fn Layer.ruler(l: Layer) -> LayerRuler {
             if l.is_arc(k) && lean > LEAST_LEAN { reach = reach.max(l.depth / lean) }
         } }
         let play = moves[0].dot(across).abs().max(moves[1].dot(across).abs())
-        ends.push(LayerEnd { from, to, across, reach, play: if even { play.max(0.25 * l.depth) } else { play } })
+        ends.push(LayerEnd { from, to, across, reach, play: if even { play.max(0.25 * l.depth) } else { play }, loose: if even { play.max(0.25 * l.depth) } else { 0.0 } })
         boxes.push(Bounds.of([from, to]))
     }
-    LayerRuler { solid: s.clone(), kept: l.kept.clone(), tree: s.tree(0.0), ends, end_tree: BoxTree.new(move boxes) }
+    let farthest = l.depth
+    for e in ends { farthest = farthest.max(e.reach) }
+    LayerRuler { solid: s.clone(), kept: l.kept.clone(), tree: s.tree(0.0), ends, end_tree: BoxTree.new(move boxes), reach: farthest }
 }
 
 /// Looks no farther than `most`
@@ -59,6 +63,18 @@ fn LayerRuler.gap(r: LayerRuler, p: V3, most: f64, mut stack: Vec<u64>, mut foun
         if r.kept[t] { out.covered = out.covered.min(d) } else { out.bare = out.bare.min(d) }
     }
     out
+}
+
+/// The distance to the covered faces, also where `gap` looked no farther than `most`
+fn LayerRuler.gap_to_covered(r: LayerRuler, p: V3, gap: LayerGap, most: f64, mut stack: Vec<u64>, mut found: Vec<u64>) -> f64 {
+    let covered = gap.covered
+    let reach = most
+    // a face in a corner of the box that was searched can be farther away than one beside the box
+    while covered > reach {
+        reach = if covered == std.f64.INFINITY { 2.0 * reach } else { covered }
+        covered = r.gap(p, reach, mut stack, mut found).covered
+    }
+    covered
 }
 
 /// Whether a place is at the full height straight over one of the covered triangles in `found`
@@ -79,7 +95,21 @@ fn Solid.spots(s: Solid) -> Vec<V3> {
     out
 }
 
-/// Proves that every corner of a result that is not on the old surface lies at the right distance from it
+/// The refusal of a layer that is wrong at a place, or `TooLarge` where no grid helps
+fn Layer.refusal_at(l: Layer, why: WallTrouble) -> FeatureError {
+    if l.instead is .Some(instead) { .NoExactWall { why, instead } } else { .TooLarge }
+}
+
+fn Layer.uneven(l: Layer, p: V3, by: f64) -> FeatureError { l.refusal_at(.Uneven { x: p.x, y: p.y, z: p.z, by }) }
+
+/// The corners of a solid, the middles of its triangles and those of its sides
+fn Solid.many_spots(s: Solid) -> Vec<V3> {
+    let out = s.spots()
+    for h in 0..s.corners.len() { if h < s.pair[h] { out.push(middle_of(s.corner(h), s.corner(after(h)))) } }
+    out
+}
+
+/// Proves that the faces of a result that are not on the old surface lie at the right distance from it
 fn Layer.holds(l: Layer, made: Solid) fails { FeatureError } {
     let slack = l.slack()
     // smooth faces meet in a corner point that is a little farther away than their planes
@@ -87,17 +117,36 @@ fn Layer.holds(l: Layer, made: Solid) fails { FeatureError } {
     let ruler = l.ruler()
     let stack: Vec<u64> = []
     let found: Vec<u64> = []
-    for p in made.points {
+    let row: Vec<u64> = []
+    let worst: Option<(V3, f64)> = .None
+    let spots = made.many_spots()
+    for i in 0..spots.len() {
+        let p = spots[i]
         let gap = ruler.gap(p, most, mut stack, mut found)
         // the hollow may end anywhere on an open face
         if gap.bare < 1e-5 { continue }
-        if gap.covered < l.depth - slack || gap.covered > most {
-            let edge = false
-            // facets beside the end lean a little, so they can be somewhat closer than the end itself
-            for e in ruler.ends { if edge_gap2(p, p, e.from, e.to).sqrt() <= 1.05 * gap.covered + slack { edge = true } }
-            if !edge { fail .TooLarge }
+        // on a ball the middle of a facet lies lower than its corners, in both directions
+        let least = l.depth - if i < made.points.len() { slack } else { 2.0 * slack }
+        if gap.covered >= least && gap.covered <= most { continue }
+        let covered = ruler.gap_to_covered(p, gap, most, mut stack, mut found)
+        // a place on the end of the layer can be closer, and so can one beyond it whose nearest face is the one that ends
+        let near = 1.05 * covered + slack
+        row.clear()
+        ruler.end_tree.collect(Bounds { low: p, high: p }.grown(near.max(ruler.reach + slack)), mut stack, mut row)
+        let is_end = false
+        for k in row {
+            let e = ruler.ends[k]
+            let away = edge_gap2(p, p, e.from, e.to).sqrt()
+            let over = p.minus(e.from).dot(e.across)
+            let play = slack + e.loose
+            if over.abs() <= play && away <= e.reach + slack || over >= -play && away <= near { is_end = true; break }
         }
+        if is_end { continue }
+        let by = covered - l.depth
+        if worst is .Some((_, other)) && other.abs() >= by.abs() { continue }
+        worst = .Some((p, by))
     }
+    if worst is .Some((p, by)) { fail l.uneven(p, by) }
 }
 
 /// Proves that a layer without its solid lies where it should
@@ -108,15 +157,16 @@ fn Layer.stays(l: Layer, made: Solid) fails { FeatureError } {
     let slack = l.slack()
     let most = l.depth * 1.04 + slack
     let ruler = l.ruler()
-    let reach = most
-    for e in ruler.ends { reach = reach.max(e.reach + slack) }
+    let reach = most.max(ruler.reach + slack)
     let stack: Vec<u64> = []
     let found: Vec<u64> = []
     let row: Vec<u64> = []
     let spots = made.spots()
     for i in 0..spots.len() {
         let p = spots[i]
-        let gap = ruler.gap(p, reach, mut stack, mut found)
+        // almost all places are near the covered faces, and ends at a slant can reach ten times as far
+        let gap = ruler.gap(p, most, mut stack, mut found)
+        if gap.covered == std.f64.INFINITY { gap = ruler.gap(p, reach, mut stack, mut found) }
         // on the near side, where a Boolean can cut facets anew
         if gap.bare < 1e-5 || gap.covered <= l.lap + slack { continue }
         // on a ball the middle of a facet lies lower than its corners, in both directions
@@ -136,7 +186,10 @@ fn Layer.stays(l: Layer, made: Solid) fails { FeatureError } {
             if over.abs() <= play || full && first && over <= play { beside = true }
             else if first { past = true }
         }
-        if !beside && (past || !right) && !(past && ruler.stands(p, l.depth - slack, most, found)) { fail .TooLarge }
+        if !beside && (past || !right) && !(past && ruler.stands(p, l.depth - slack, most, found)) {
+            if right { fail l.refusal_at(.Beyond { x: p.x, y: p.y, z: p.z }) }
+            fail l.uneven(p, ruler.gap_to_covered(p, gap, reach, mut stack, mut found) - l.depth)
+        }
     }
     if l.side > 0.0 { return }
     // also a hollow inside of the layer is no material. On its near side a film can stay, as facets are cut anew

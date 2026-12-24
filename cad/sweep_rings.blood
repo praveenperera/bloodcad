@@ -32,8 +32,34 @@ fn ring_twist(outline: [u64], low: [V3], high: [V3]) -> f64 {
     most
 }
 
-/// The number of steps from ring to ring that leaves about as much twist to the sides as to the steps
-fn twist_steps(twist: f64, tolerance: Tolerance) -> f64 { std.f64.ceil((twist / tolerance.chord).sqrt() - 1e-9).max(1.0) }
+/// The largest turn of a side from one ring to the next, in radians, as seen along the wall
+///
+/// A long narrow side hardly strays from a turned wall, but its two triangles meet at this angle
+fn ring_turn(outline: [u64], low: [V3], high: [V3]) -> f64 {
+    let most: f64 = 0.0
+    let start: u64 = 0
+    for n in outline {
+        for i in 0..n {
+            let (a, b) = (start + i, start + (i + 1) % n)
+            let (from, to) = (low[b].minus(low[a]), high[b].minus(high[a]))
+            // a side that shrinks to a point has no direction there
+            if from.len() < SPECK || to.len() < SPECK { continue }
+            let up = high[a].plus(high[b]).minus(low[a]).minus(low[b])
+            let (one, other) = (from.cross(up), to.cross(up))
+            if one.len() < 1e-9 * from.len() * up.len() || other.len() < 1e-9 * to.len() * up.len() { continue }
+            most = most.max(angle_between(one, other))
+        }
+        start += n
+    }
+    most
+}
+
+/// The number of steps from ring to ring that leaves about as much twist to the sides as to the steps, and turns no side by
+/// more than a facet may. `speed` is how much faster than on average the outline changes at the worst place
+fn twist_steps(outline: [u64], low: [V3], high: [V3], tolerance: Tolerance, speed: f64 = 1.0) -> f64 {
+    let far = std.f64.ceil(speed * (ring_twist(outline, low, high) / tolerance.chord).sqrt() - 1e-9)
+    far.max(std.f64.ceil(speed * ring_turn(outline, low, high) / tolerance.step - 1e-9)).max(1.0)
+}
 
 /// Cuts every side of the rings into even pieces, short enough that turning against the next ring
 /// keeps the walls within the tolerance. Returns the number of pieces of each side

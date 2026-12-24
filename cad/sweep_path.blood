@@ -75,11 +75,11 @@ fails { FeatureError } {
     if !(options.bulge >= 0.0) { fail .BadSize }
     let flat: Vec<Section> = [Section.at_height(s.profile.clone(), 0.0) for s in stops]
     let laws = options.size.laws()?
-    let outline = matched_outline(flat, way, change, options.tolerance.shrunk(laws.most()))?
+    let outline = matched_outline(flat, way, path.length(), change, options.tolerance.shrunk(laws.most()))?
     if laws is .Guided { guides, both } { laws = outline.guided(path, options, guides, both)? }
     // the largest size decides how many facets a curve needs, and a wall around the outside makes it larger
     let size = laws.most() + (if options.wall is .Outside(w) && w > 0.0 && w <= REACH { w / outline.reach } else { 0.0 })
-    if size > 1.0 { outline = matched_outline(flat, way, change, options.tolerance.shrunk(size))? }
+    if size > 1.0 { outline = matched_outline(flat, way, path.length(), change, options.tolerance.shrunk(size))? }
     if outline.bulge(options.bulge) is .Some((share, by)) {
         let at = core(try path.at(share))?
         fail .Bulges { x: at.x, y: at.y, z: at.z, by }
@@ -87,10 +87,10 @@ fails { FeatureError } {
     outline.swept(path, options)?
 }
 
-fn matched_outline(flat: [Section], way: [f64], change: SweepChange, tolerance: Tolerance) -> SweepOutline fails { FeatureError } {
+fn matched_outline(flat: [Section], way: [f64], length: f64, change: SweepChange, tolerance: Tolerance) -> SweepOutline fails { FeatureError } {
     let (turned, walls) = turned_sections(flat)?
     let (outline, rows, flats) = matched_rings(turned, walls, tolerance)?
-    SweepOutline.between(outline, flats, rows, way, change, tolerance)?
+    SweepOutline.between(outline, flats, rows, way, length, change, tolerance)?
 }
 
 /// The outline of a sweep at every share of the way, flat and before its size and twist
@@ -120,8 +120,9 @@ fn SweepOutline.still(flat: Region) -> SweepOutline {
     }
 }
 
-fn SweepOutline.between(outline: [u64], flats: [Region], rows: [Vec<V3>], way: [f64], change: SweepChange, tolerance: Tolerance) -> SweepOutline
-fails { FeatureError } {
+/// `length` is that of the whole path
+fn SweepOutline.between(outline: [u64], flats: [Region], rows: [Vec<V3>], way: [f64], length: f64, change: SweepChange, tolerance: Tolerance)
+-> SweepOutline fails { FeatureError } {
     let reach: f64 = 0.0
     for r in rows { for p in r { reach = reach.max(p.len()) } }
     let bends: Vec<Vec<V3>> = []
@@ -146,7 +147,10 @@ fails { FeatureError } {
             .Smooth => (far / h + most * h / 3.0, most)
         })
         // where outlines turn against each other from stop to stop, only the way between those two needs more rings
-        let steps = twist_steps(ring_twist(outline, rows[k - 1], rows[k]), tolerance)
+        let high = [v3(p.x, p.y, length * h) for p in rows[k]]
+        // the change is faster at some place than on average
+        let speed = if far > 0.0 { motion[k - 1].0 * h / far } else { 1.0 }
+        let steps = twist_steps(outline, rows[k - 1], high, tolerance, speed)
         if !(steps <= MOST_POINTS.to_f64()) { fail .Shape(.TooFine) }
         for j in 1..steps.to_u64() { extra.push(way[k - 1] + h * j.to_f64() / steps) }
     }

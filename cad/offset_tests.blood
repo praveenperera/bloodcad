@@ -46,11 +46,16 @@ test "a plate or wall that leaves its place is refused" {
     let ring = intersect(cut(sphere(12.0)?, sphere(9.8)?)?, box(40.0, 40.0, 14.4, .Center(ORIGIN))?)?
     let inside: Vec<u64> = [t for t in 0..ring.triangle_count() if ring.surface_at(3 * t) is .Sphere { hollow: true, .. }]
     assert declined(try thicken(ring, ring.choose_faces(inside)?, -1.0)) == .Some(.TooLarge)
-    // coarse facets from a circle to an ellipse twist so much that pieces of the wall come loose
+}
+
+test "a pipe of coarse facets from round to oval gets an even wall" {
     let coarse = Tolerance.new(0.1, 15.0)?
     let stops = [SweepStop { profile: Profile.new(Loop.circle(12.0)?)?, at: 0.0 }, SweepStop { profile: Profile.new(Loop.ellipse(7.0, 22.0)?)?, at: 1.0 }]
     let pipe = sweep_between(stops, Wire.line(ORIGIN, v3(0.0, 0.0, 40.0))?, .{ up: Y_AXIS, tolerance: coarse }, .Straight)?
-    assert declined(try shell_around(pipe, pipe.faces_at([ORIGIN, v3(0.0, 0.0, 40.0)])?, 2.4, coarse)) == .Some(.TooLarge)
+    let made = shell_around(pipe, pipe.faces_at([ORIGIN, v3(0.0, 0.0, 40.0)])?, 2.4, coarse)?
+    // as counted in places 1 mm apart that are nearer than 2.4 to the pipe, between its ends
+    assert sound(made) && made.euler() == 0 && near(made.volume(), 9021.0, 200.0)
+    assert near(made.bounds().low.z, 0.0, 1e-9) && near(made.bounds().high.z, 40.0, 1e-9) && near(made.bounds().high.y, 24.4, 0.15)
 }
 
 test "plates end in line with the faces beside them" {
@@ -79,4 +84,77 @@ test "a plate goes past the end of another one beside it" {
     // both faces at half a millimeter, less the strip that they share
     let bottom = 224.0 - (4.0 - std.f64.PI)
     assert near(thicken(soft, faces, -0.5)?.volume(), 0.5 * (bottom + 140.0) - 14.0 * 0.25, 0.02)
+}
+
+test "a corner between facets that turn along one line moves straight up" {
+    let ways = [v3(0.3, 0.0, 1.0).unit(), v3(-0.3, 0.0, 1.0).unit(), v3(0.0, 0.02, 1.0).unit()]
+    let far = PlaneFit.new()
+    for w in ways { far.add(w, 1.0) }
+    // the place on all three planes is far off to the side
+    assert far.solve().y < -2.0
+    assert middle_way(ways) is .Some(way) && near(way.y, 0.0, 1e-9) && near(way.x, 0.0, 1e-9) && near(way.z, std.f64.sqrt(1.09), 1e-9)
+    // three that are not in a line, and one alone
+    assert middle_way([v3(0.3, 0.0, 1.0).unit(), v3(-0.15, 0.2, 1.0).unit(), v3(-0.15, -0.2, 1.0).unit()]) is .Some(way) && way.dot(v3(0.3, 0.0, 1.0).unit()) >= 1.0 - 1e-9 && way.len() < 1.05
+    let (up, down) = (v3(0.0, 0.0, 1.0), v3(0.0, 0.0, -1.0))
+    assert middle_way([up]) is .Some(way) && near(way.minus(up).len(), 0.0, 1e-12)
+    assert middle_way([up, down]) is .None
+}
+
+test "a hollow far from every covered face is no proof of an even wall" {
+    let b = box(20.0, 20.0, 20.0, .Center(ORIGIN))?
+    let kept = every_face(b)
+    for t in sides_facing(b, UP)?.triangles_on(b)? { kept[t] = false }
+    let l = Layer { instead: .Some(.Shell(1.0)), ..Layer.checked(b, kept, -1.0, 1.0, Tolerance.standard())? }
+    // the middle of its top is 10 mm from the sides
+    assert (try l.holds(box(2.0, 2.0, 2.0, .Center(ORIGIN))?)) is .Err(.NoExactWall { why: .Uneven { by, .. }, .. }) && near(by, 9.0, 1e-9)
+}
+
+test "a refusal measures to the nearest covered face" {
+    // the corner of a block lies in the box that is searched first, and a smaller block just beside that box
+    let s = union(box(1.0, 1.0, 1.0, .Corner(v3(1.0, 1.0, 1.0)))?, box(0.2, 0.2, 0.2, .Corner(v3(1.2, -0.1, -0.1)))?)?
+    let ruler = Layer.checked(s, every_face(s), 1.0, 1.0, Tolerance.standard())?.ruler()
+    let (stack, found): (Vec<u64>, Vec<u64>) = ([], [])
+    let gap = ruler.gap(ORIGIN, 1.1, mut stack, mut found)
+    assert near(gap.covered, std.f64.sqrt(3.0), 1e-9)
+    assert near(ruler.gap_to_covered(ORIGIN, gap, 1.1, mut stack, mut found), 1.2, 1e-9)
+}
+
+test "the wall of a free vase stays even at a rim that leans in" {
+    let radii: [f64; 5] = [38.0, 34.4, 38.1, 45.4, 43.7]
+    let vase = FreeSurface.along(5, 48, .{ closed_rows: true }) { u, w =>
+        let a = std.f64.TAU * u
+        let far = radii[(4.0 * w).round().to_u64()] * (1.0 + 0.0407 * std.f64.cos(6.0 * (a + 0.753 * w)))
+        v3(far * std.f64.cos(a), far * std.f64.sin(a), 119.7 * w)
+    }?.filled()?
+    let kept = every_face(vase)
+    for t in sides_facing(vase, UP)?.triangles_on(vase)? { kept[t] = false }
+    let l = Layer { ends: .Past, ..Layer.checked(vase, kept, -1.0, 2.78, Tolerance.standard())? }
+    // many corners in a row at the rim would go far to the side, and fold the facets between them
+    let p = l.plan()
+    assert !l.tight(p).contains(true)
+    for h in 0..3 * l.kept.len() { if l.kept[h / 3] { assert p.far[p.place[h]].len() < 3.05 } }
+}
+
+test "a wall that is cut off square to a face over an open step is refused" {
+    let part = extrude(Profile.new(Loop.polygon([v2(0.0, 0.0), v2(40.0, 0.0), v2(40.0, 15.0), v2(20.0, 15.0), v2(30.0, 35.0), v2(0.0, 35.0)])?)?, 30.0)?
+    let kept = every_face(part)
+    for t in part.faces_at([v3(30.0, 15.0, 15.0)])?.triangles_on(part)? { kept[t] = false }
+    let l = Layer { instead: .Some(.Shell(3.0)), ..Layer.checked(part, kept, -1.0, 3.0, Tolerance.standard())? }
+    // 3 mm behind the foot of the leaning face, square to it and level with the step
+    let (square, level) = (v2(20.0 - 6.0 / std.f64.sqrt(5.0), 15.0 + 3.0 / std.f64.sqrt(5.0)), v2(20.0 - 1.5 * std.f64.sqrt(5.0), 15.0))
+    let high = v2(level.x + 8.5, 32.0)
+    let right = extrude(Profile.new(Loop.polygon([v2(3.0, 3.0), v2(37.0, 3.0), v2(37.0, 15.0), level, high, v2(3.0, 32.0)])?)?, 24.0)?.moved(Affine.shift(v3(0.0, 0.0, 3.0)))?
+    l.holds(right)?
+    let wrong = extrude(Profile.new(Loop.polygon([v2(3.0, 3.0), v2(37.0, 3.0), v2(37.0, 15.0), v2(20.0, 15.0), square, high, v2(3.0, 32.0)])?)?, 24.0)?.moved(Affine.shift(v3(0.0, 0.0, 3.0)))?
+    assert (try l.holds(wrong)) is .Err(.NoExactWall { why: .Uneven { by, .. }, .. }) && by < -1.0
+}
+
+test "a refusal names no grid where none is fine enough" {
+    let large = box(250.0, 250.0, 250.0)?
+    assert Layer.checked(large, every_face(large), -1.0, 0.4, Tolerance.standard())?.on_grid(.Wall) == .Some(.Thicker)
+    assert Layer.checked(large, every_face(large), -1.0, 2.0, Tolerance.standard())?.on_grid(.Wall) == .Some(.Hollow(2.0))
+    // two of the smallest cells are 0.02 mm
+    let small = box(2.0, 2.0, 2.0)?
+    assert Layer.checked(small, every_face(small), 1.0, 0.019, Tolerance.standard())?.on_grid(.Around) == .Some(.Thicker)
+    assert Layer.checked(small, every_face(small), 1.0, 0.021, Tolerance.standard())?.on_grid(.Around) == .Some(.ShellAround(0.021))
 }

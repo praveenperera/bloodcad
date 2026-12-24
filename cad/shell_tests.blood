@@ -159,3 +159,83 @@ test "a wall around a pipe from round to oval has no bubbles at its rim" {
     let made = shell_around(s, s.faces_at([ORIGIN, v3(0.0, 0.0, 40.0)])?, 2.4)?
     assert sound(made) && made.shell_count() == 1
 }
+
+/// Points along an arc from one height to another, on the side of `way`
+fn arc_between(center: V2, radius: f64, way: f64, low: f64, high: f64) -> Vec<V2> {
+    let n: u64 = 60
+    let (from, to) = (((low - center.y) / radius).asin(), ((high - center.y) / radius).asin())
+    [{
+        let (s, c) = std.f64.sin_cos(from + (to - from) * i.to_f64() / n.to_f64())
+        v2(center.x + way * radius * c, center.y + radius * s)
+    } for i in 0..=n]
+}
+
+test "a vase keeps its wall up to a rim that leans out" {
+    // a belly around one center and a neck around another, which leans out by 30 degrees at the top
+    let (belly, neck) = (v2(-50.0, 35.0), v2(48.0, 84.96))
+    let joint = belly.y + 80.0 / 110.0 * (neck.y - belly.y)
+    let side = Path.start(v2(0.0, 0.0))?
+    for p in arc_between(belly, 80.0, 1.0, 0.0, joint) { side.line_to(p)? }
+    for p in arc_between(neck, 30.0, -1.0, joint, 100.0) { if p.y > joint + 1e-6 { side.line_to(p)? } }
+    side.line_to(v2(0.0, 100.0))?
+    let vase = revolve(Profile.new((move side).close()?)?)?
+    let made = shell(vase, sides_facing(vase, UP)?, 3.0)?
+    assert sound(made) && made.shell_count() == 1 && made.euler() == 2
+    let (beside, high): (u64, u64) = (0, 0)
+    for p in made.points {
+        let at = v2(std.f64.hypot(p.x, p.y), p.z)
+        let (to_belly, to_neck) = (at.minus(belly).len(), at.minus(neck).len())
+        let outside = (to_belly - 80.0).abs() < 0.02 || (to_neck - 30.0).abs() < 0.02
+        if outside || p.z < 1e-6 || (p.z - 3.0).abs() < 1e-6 { continue }
+        assert (to_belly - 77.0).abs() < 0.02 || (to_neck - 33.0).abs() < 0.02
+        beside += 1
+        if p.z > 97.0 { high += 1 }
+    }
+    assert beside > 1000 && high > 100
+}
+
+test "a pipe that ends in an oval sharper than its wall gets that wall" {
+    // the tip of the oval turns around a radius of 2 mm
+    let stops = [SweepStop { profile: Profile.new(Loop.circle(13.0)?)?, at: 0.0 }, SweepStop { profile: Profile.new(Loop.ellipse(6.2, 19.0)?)?, at: 1.0 }]
+    let pipe = sweep_between(stops, Wire.line(ORIGIN, v3(0.0, 0.0, 28.0))?, .{ up: Y_AXIS }, .Straight)?
+    let open = pipe.faces_at([ORIGIN, v3(0.0, 0.0, 28.0)])?
+    let kept: Vec<bool> = Vec.filled(pipe.triangle_count(), true)
+    for t in open.triangles_on(pipe)? { kept[t] = false }
+    // the two sides beside the tip cross behind it, and part there. Halves by place would come to over a thousand pieces
+    assert Layer.checked(pipe, kept, -1.0, 2.4, Tolerance.standard())?.pieces()?.len() < 250
+    let made = shell(pipe, open, 2.4)?
+    assert sound(made) && made.euler() == 0
+    let tree = pipe.tree(0.0)
+    let inner: u64 = 0
+    for p in made.points {
+        // the open ends are closer there
+        if p.z < 2.5 || p.z > 25.5 { continue }
+        let gap = pipe.nearest_point(tree, p).minus(p).len()
+        if gap < 1e-3 { continue }
+        // never too thin, and a little thicker where the two sides meet behind the tip
+        assert gap > 2.38 && gap < 2.44
+        inner += 1
+    }
+    assert inner > 200
+}
+
+/// A block whose upper part leans out over a step by `lean` over a height of 20
+fn stepped(lean: f64) -> Solid fails { ShapeError, DrawingError } {
+    extrude(Profile.new(Loop.polygon([v2(0.0, 0.0), v2(40.0, 0.0), v2(40.0, 15.0), v2(20.0, 15.0), v2(20.0 + lean, 35.0), v2(0.0, 35.0)])?)?, 30.0)?
+}
+
+test "a wall over an open step keeps its foot where it leans out" {
+    for lean in [-10.0f64, 0.0, 5.0, 10.0, 19.0] {
+        let part = stepped(lean)?
+        let made = shell(part, part.faces_at([v3(30.0, 15.0, 15.0)])?, 3.0)?
+        // the wall is 3 mm thick square to the leaning face, right down to the step
+        let wide = 3.0 * std.f64.hypot(lean, 20.0) / 20.0
+        for i in 0u64..10 {
+            let behind = 0.3 + 0.24 * i.to_f64()
+            assert made.contains(v3(20.0 - behind * wide / 3.0, 15.1, 15.0))
+        }
+        assert sound(made) && !made.contains(v3(19.0 - wide, 15.1, 15.0))
+        // the hollow under the open step starts 3 mm from the end and the sides
+        assert !made.contains(v3(30.0, 14.0, 15.0)) && made.contains(v3(38.0, 14.0, 15.0))
+    }
+}

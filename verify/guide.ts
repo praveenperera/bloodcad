@@ -220,14 +220,15 @@ if (import.meta.main) {
     ["expected 3 arguments, got 4: match the signature — every parameter with no default is required", "one is too many"], ["expected 1 argument, got 3: match the signature", "one is too many"],
     ["rejected unbound_name: w is not bound; did you mean cad.W?", "no such name"], ["rejected unbound_name: println (lid/main.blood)", "eprintln"],
     ["`cad.InspectError` is not handled here — add `cad.InspectError` to this function's `fails { ... }` clause", "after `fails`"], ["`try` wraps exactly one failure into a `Result<T, E>` and this call names 2", "by name"],
-    ["trailing brace closure cannot be written unparenthesized in a condition", "parentheses"], ["the operand of `?` is a call that can fail", "leave out the `?`"], ["pin and arm are one because of a press fit or `joins`, and yet they move against each other", "Give both parts the same moves"]] as const) {
+    ["trailing brace closure cannot be written unparenthesized in a condition", "parentheses"], ["the operand of `?` is a call that can fail", "leave out the `?`"], ["a step gave no shape: cad.FeatureError.NoExactWall { why: WallTrouble.Uneven { x: 31.7, y: 28.2, z: 118.9, by: -0.3 }, instead: cad.any_shell(part, open, 2.78) }", "Use that one"],
+    ["pin and arm are one because of a press fit or `joins`, and yet they move against each other", "Give both parts the same moves"]] as const) {
     const { text } = await run([message]);
     if (!text.includes(advice)) problems.push(`the advice for ${message} is not found: ${text.slice(0, 200)}`);
   }
   // an error that holds its cause, in both ways to write it. Advice for another cause would be wrong
   for (const [message, advice, wrong] of [
     ["a step gave no shape: cad.FeatureError.Shape { 0: ShapeError.Folded }", "out of order", "any_shell"], ["FeatureError.Shape(.Folded)", "out of order", "any_shell"],
-    ["cad.FeatureError.Shape { 0: ShapeError.InsideOut }", "any_shell", "out of order"], ["FeatureError.Shape(InsideOut)", "any_shell", "out of order"], ["FeatureError.Shape", "refused", "any_shell"],
+    ["cad.FeatureError.Shape { 0: ShapeError.InsideOut }", "thicken", "out of order"], ["FeatureError.Shape(InsideOut)", "thicken", "out of order"], ["FeatureError.Shape", "refused", "any_shell"],
   ] as const) {
     const { text } = await run([message]);
     if (!text.includes(advice) || text.includes(wrong)) problems.push(`the answer for ${message} is about another cause: ${text.slice(0, 300)}`);

@@ -70,7 +70,7 @@ fn FreeSurface.swept(stops: [SweepStop], path: Wire, o: FreeSweepOptions) -> Fre
         flat.push(s.profile.loops[0].on(Plane { origin: v3(0.0, 0.0, s.at * length), x: X_AXIS, normal: Z_AXIS }))
         sections.push(Section.at_height(core(try Profile.new(s.profile.loops[0].clone()))?, 0.0))
     }
-    let outline = matched_outline(sections, shares, .Smooth, o.tolerance)?
+    let outline = matched_outline(sections, shares, path.length(), .Smooth, o.tolerance)?
     let (laws, guided) = (o.size.laws()?, o.size is .WidthTo(_) | .ReachTo(_) | .Guides(_))
     if laws is .Guided { guides, both } { laws = outline.guided(path, o.solid(), guides, both)? }
     let .Known(sizes) = move laws else { fail FeatureError.Mismatch }

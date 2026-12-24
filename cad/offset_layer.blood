@@ -34,6 +34,38 @@ struct Tidied { solid: Solid, for_file: bool }
 /// How far the pieces of a layer reach into each other does not show in the result, but it decides
 /// which nearly equal places the Booleans have to tell apart
 fn Layer.made_into(l: Layer, what: LayerUse) -> Solid fails { FeatureError } {
+    let l = Layer { instead: l.on_grid(what), ..l.clone() }
+    // what comes out of the solid goes away with the hollow
+    if what == .Wall || what == .Shrunk { l.ends = .Past }
+    match (try l.made_from_even(what)) {
+        .Ok(made) => made
+        // which step found it says nothing to the caller, and could be taken for a fault of the part
+        .Err(e) => fail if e == .Tangled || e == .Shape(.Tangled) || e == .Shape(.InsideOut) || e == .Shape(.Nothing) { l.refusal_or(e) } else { e }
+    }
+}
+
+/// The call that does the same on a grid. There is none for a plate
+fn Layer.on_grid(l: Layer, what: LayerUse) -> Option<GridWall> {
+    if what != .Plate && what != .Tool && (try wall_grid(l.solid.bounds().grown(l.depth * l.side.max(0.0)), l.depth, .None)) is .Err(_) { return .Some(.Thicker) }
+    match what {
+        .Wall => .Some(if l.kept.all({ k => k }) { .Hollow(l.depth) } else { .Shell(l.depth) })
+        .Around => .Some(.ShellAround(l.depth))
+        .Grown => .Some(.Offset(l.depth))
+        .Shrunk => .Some(.Offset(-l.depth))
+        .Plate => .None
+        .Tool => .None
+    }
+}
+
+/// The refusal of a layer whose pieces do not join, or `e` where no grid helps
+fn Layer.refusal_or(l: Layer, e: FeatureError) -> FeatureError {
+    if l.instead is .Some(instead) { .NoExactWall { why: .Apart, instead } } else { e }
+}
+
+fn Layer.refusal(l: Layer) -> FeatureError { l.refusal_or(.TooLarge) }
+
+/// Starts from the surface without tiny steps, and then from the true one
+fn Layer.made_from_even(l: Layer, what: LayerUse) -> Solid fails { FeatureError } {
     // without tiny steps there is much less to join. The proof looks at the true surface, so where it fails, the
     // layer starts there as well
     let pace = LayerPace.Quick
@@ -53,7 +85,7 @@ fn Layer.made_over(l: Layer, base: Layer, what: LayerUse, mut pace: LayerPace) -
     let whole: Option<Tidied> = .None
     for lap in [1.0f64, 0.6, 1.4, 0.8] {
         let attempt = try l.with_lap(lap).made_once(base.with_lap(lap), what, mut pace)
-        if attempt is .Err(e) { if e == .Tangled { if pace != .Quick { fail .TooLarge }; continue } }
+        if attempt is .Err(e) { if e == .Tangled { if pace != .Quick { fail l.refusal() }; continue } }
         let made = attempt?
         if made.for_file || pace != .Quick { return made }
         if whole is .None { whole = .Some(made) }
@@ -62,7 +94,7 @@ fn Layer.made_over(l: Layer, base: Layer, what: LayerUse, mut pace: LayerPace) -
 }
 
 fn Layer.with_lap(l: Layer, lap: f64) -> Layer {
-    Layer { solid: l.solid.clone(), kept: l.kept.clone(), side: l.side, depth: l.depth, skin: l.skin * lap, sunk: l.sunk, lap: l.lap * lap, tolerance: l.tolerance, effort: l.effort, ends: l.ends }
+    Layer { solid: l.solid.clone(), kept: l.kept.clone(), side: l.side, depth: l.depth, skin: l.skin * lap, sunk: l.sunk, lap: l.lap * lap, tolerance: l.tolerance, effort: l.effort, ends: l.ends, instead: l.instead }
 }
 
 /// Pieces with more triangles than this can take a minute or more to join, and those with fewer took 15 s at most
@@ -75,7 +107,7 @@ const FEW_IN_PIECES: u64 = 20_000
 /// and take minutes
 fn Layer.most_joined(l: Layer, sum: u64) -> u64 fails { FeatureError } {
     if l.effort == .Any { return std.u64.MAX }
-    if sum > MOST_IN_PIECES { fail .TooLarge }
+    if sum > MOST_IN_PIECES { fail l.refusal() }
     2 * (if sum < FEW_IN_PIECES { FEW_IN_PIECES } else { sum })
 }
 
@@ -92,7 +124,7 @@ fn Layer.made_once(l: Layer, base: Layer, what: LayerUse, mut pace: LayerPace) -
     let sum = count_triangles(pieces)
     let is_slow = l.effort == .Limited && sum > FEW_IN_PIECES
     pace = if is_slow { .GivenUp } else { .Quick }
-    let layer = joined_parts(pieces, l.most_joined(sum)?)?
+    let layer = joined_parts(pieces, l.most_joined(sum)?)? ?? fail l.refusal()
     if is_slow { pace = .Slow }
     let s = l.solid
     match what {
@@ -131,15 +163,15 @@ fn Layer.made_once(l: Layer, base: Layer, what: LayerUse, mut pace: LayerPace) -
 /// A plate inside a part, with what is missing between its straight ends and a face that bends away there
 fn Layer.full_to_faces(l: Layer, made: Solid) -> Solid fails { FeatureError } {
     if l.side > 0.0 || !l.plan().is_bent { return made.clone() }
-    let wide = joined_parts(Layer { ends: .InLine, ..l.clone() }.pieces()?, MOST_IN_PIECES)?
+    let wide = joined_parts(Layer { ends: .InLine, ..l.clone() }.pieces()?, MOST_IN_PIECES)? ?? fail .TooLarge
     core(try union(made, core(try intersect(added_up(wide)?, l.solid))?))?
 }
 
 /// Joins the pieces of a layer into as few parts as possible, most often one
 ///
-/// Where two of them touch at a hair's breadth, a Boolean may refuse to join them. They stay apart then. Fails with
-/// `TooLarge` as soon as a round of joins leaves more than `most` triangles
-fn joined_parts(move row: Vec<Solid>, most: u64) -> Vec<Solid> fails { FeatureError } {
+/// Where two of them touch at a hair's breadth, a Boolean may refuse to join them. They stay apart then. Gives
+/// none as soon as a round of joins leaves more than `most` triangles
+fn joined_parts(move row: Vec<Solid>, most: u64) -> Option<Vec<Solid>> fails { FeatureError } {
     // a second try starts at the second one, so that each meets its other neighbor
     let start: u64 = 0
     while row.len() > 1 {
@@ -157,7 +189,7 @@ fn joined_parts(move row: Vec<Solid>, most: u64) -> Vec<Solid> fails { FeatureEr
                 } else { next.push(core(move made)?) }
             }
             for k in before..next.len() { sum += next[k].triangle_count() }
-            if sum > most { fail .TooLarge }
+            if sum > most { return .None }
             i += 2
         }
         let joined = next.len() < row.len()
@@ -167,7 +199,7 @@ fn joined_parts(move row: Vec<Solid>, most: u64) -> Vec<Solid> fails { FeatureEr
         start = 1
     }
     // the pieces of one wall are one face
-    [part.with_flush_faces_joined() for part in row]
+    .Some([part.with_flush_faces_joined() for part in row])
 }
 
 /// The parts as one solid
@@ -209,7 +241,7 @@ fn Layer.checked(s: Solid, move kept: Vec<bool>, side: f64, depth: f64, toleranc
     let any = false
     for k in kept { if k { any = true } }
     if !any { fail .Mismatch }
-    Layer { solid: s.clone(), kept, side, depth, skin: SLAB_SKIN.min(0.01 * depth), sunk: 0.0, lap: SLAB_LAP.min(0.05 * depth), tolerance, effort: .Any, ends: .OnFaces }
+    Layer { solid: s.clone(), kept, side, depth, skin: SLAB_SKIN.min(0.01 * depth), sunk: 0.0, lap: SLAB_LAP.min(0.05 * depth), tolerance, effort: .Any, ends: .OnFaces, instead: .None }
 }
 
 /// How far a corner of the result may be off, measured from the facets of the solid
