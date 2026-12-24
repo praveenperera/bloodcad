@@ -4,3 +4,4 @@ import Proofs.Float.Round
 import Proofs.Float.Steps
 import Proofs.Float.Times
 import Proofs.Float.Expand
+import Proofs.Float.Exact
