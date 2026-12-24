@@ -16,6 +16,7 @@ pub mod plain;
 pub mod posts;
 pub mod refusals;
 pub mod slabs;
+pub mod verdict;
 
 /// What the edges of a case get
 #[derive(Clone, Debug)]

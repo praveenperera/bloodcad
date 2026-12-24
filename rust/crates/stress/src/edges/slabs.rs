@@ -3,7 +3,7 @@
 use std::f64::consts::PI;
 
 use bloodcad_kernel::trig::{atan2, cos, sin};
-use bloodcad_kernel::{Affine, EdgeError, ShapeError, Solid, V3, v3};
+use bloodcad_kernel::{Affine, ShapeError, Solid, V3, v3};
 
 use super::{CaseError, EdgeCase, EdgeWork, block_at};
 use crate::dice::Dice;
@@ -182,12 +182,7 @@ impl SlabFoot {
     /// What is wrong with the result
     ///
     /// The right shape has each wall alone on a wide floor, and is then cut to the size of the slab
-    pub fn faults(&self, made: &Result<Solid, CaseError>) -> Result<Vec<String>, CaseError> {
-        let m = match made {
-            Ok(m) => m,
-            Err(CaseError::Edge(EdgeError::NoRoom(_))) if !self.has_room() => return Ok(Vec::new()),
-            Err(e) => return Ok(vec![e.to_string()]),
-        };
+    pub fn faults(&self, m: &Solid) -> Result<Vec<String>, CaseError> {
         let mut right = block_at(v3(80.0, 80.0, 19.0), v3(0.0, 0.0, 4.5))?;
         for case in &self.alone {
             right = right.intersect(&case.made()?)?;

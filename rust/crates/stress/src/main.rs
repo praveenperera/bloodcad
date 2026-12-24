@@ -12,6 +12,7 @@ use bloodcad_stress::digest::{
 };
 use bloodcad_stress::drawings::{Flat, FlatVerdict, flat_judge};
 use bloodcad_stress::edges::family::Edges;
+use bloodcad_stress::edges::verdict::EdgeVerdict;
 use bloodcad_stress::judge::{Verdict, judge};
 use eyre::{Result, bail};
 use mimalloc::MiMalloc;
@@ -24,6 +25,7 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress chains FAMILY|all FIRST_SEED COUNT          runs of Booleans, each with and without what the kernel leaves out
        stress arrays FAMILY|all FIRST_SEED COUNT          parts of many steps with an exact volume, area and number of shells
        stress drawings FAMILY|all FIRST_SEED COUNT        Booleans, offsets and cut corners of flat drawings
+       stress edges FAMILY|all FIRST_SEED COUNT           rounds and flats against their exact surfaces
        stress cuts TRIANGLES COUNT                        pits in a large ball, each with and without what the kernel leaves out
        stress digest pairs|chains|parts|arrays|drawings|edges FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
 The exit status is 0 when nothing is wrong, 1 when something is and 2 for a wrong command line";
@@ -79,6 +81,7 @@ enum Task {
     Chains(Vec<Family>),
     Arrays(Vec<Array>),
     Drawings(Vec<Flat>),
+    Edges(Vec<Edges>),
     DigestPairs(Vec<Family>),
     DigestChains(Vec<Family>),
     DigestParts(Vec<Family>),
@@ -98,6 +101,7 @@ fn parse(args: &[String]) -> Option<Command> {
         ["chains", name, first, count] => (Task::Chains(pairs(name)?), first, count),
         ["arrays", name, first, count] => (Task::Arrays(arrays(name)?), first, count),
         ["drawings", name, first, count] => (Task::Drawings(flats(name)?), first, count),
+        ["edges", name, first, count] => (Task::Edges(edges(name)?), first, count),
         ["digest", "pairs", name, first, count] => (Task::DigestPairs(pairs(name)?), first, count),
         ["digest", "chains", name, first, count] => {
             (Task::DigestChains(pairs(name)?), first, count)
@@ -235,6 +239,34 @@ fn drawing_campaign(family: Flat, seeds: Seeds) -> Result<usize> {
     Ok(bad)
 }
 
+fn edge_campaign(family: Edges, seeds: Seeds) -> Result<usize> {
+    let name = family.name();
+    let mut out = stdout().lock();
+    let verdicts = seeds
+        .each(|seed| family.judge(seed))
+        .into_iter()
+        .map(|(seed, v)| Ok((seed, v?)))
+        .collect::<Result<Vec<(u64, EdgeVerdict)>>>()?;
+    let lines = verdicts
+        .iter()
+        .flat_map(|(seed, v)| v.wrong.iter().map(move |fault| (seed, fault)));
+    for (seed, fault) in lines.take(SHOWN) {
+        writeln!(out, "  {name} {seed}: {fault}")?;
+    }
+    let sum = |of: fn(&EdgeVerdict) -> usize| verdicts.iter().map(|(_, v)| of(v)).sum::<usize>();
+    let bad = sum(|v| v.wrong.len());
+    writeln!(
+        out,
+        "{name}: {} right, {bad} wrong, {} refused, of which {} name a size that was tried, {} places looked for, {:.6} mm off at most",
+        sum(|v| v.right),
+        sum(|v| v.refused),
+        sum(|v| v.named),
+        sum(|v| v.places),
+        verdicts.iter().fold(0f64, |far, (_, v)| far.max(v.off)),
+    )?;
+    Ok(bad)
+}
+
 fn digests<F: Copy + Sync>(
     families: &[F],
     name_of: impl Fn(F) -> &'static str,
@@ -306,6 +338,11 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
         Task::Drawings(f) => total(
             f.into_iter()
                 .map(|f| drawing_campaign(f, seeds))
+                .collect::<Result<_>>()?,
+        ),
+        Task::Edges(f) => total(
+            f.into_iter()
+                .map(|f| edge_campaign(f, seeds))
                 .collect::<Result<_>>()?,
         ),
         Task::DigestPairs(f) => digests(&f, Family::name, seeds, digest_pair)?,

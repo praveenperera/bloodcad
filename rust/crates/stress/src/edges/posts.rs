@@ -153,20 +153,19 @@ impl PostPlan {
 }
 
 impl SoftPost {
-    /// What is wrong with the two results
-    pub fn faults(&self) -> Vec<String> {
+    /// The two results, and how each was made
+    pub fn results(&self) -> [(&'static str, &Result<Solid, EdgeError>); 2] {
         [("at once", &self.at_once), ("after", &self.after)]
-            .into_iter()
-            .filter_map(|(how, made)| {
-                let off = match made {
-                    Ok(m) => m.volume() - self.bare.volume() - self.gain,
-                    Err(e) => return Some(format!("{} {how}: {e}", self.name)),
-                };
-                let is_right =
-                    off.abs() <= self.slack && made.as_ref().is_ok_and(|m| m.euler() == 2);
-                (!is_right).then(|| format!("{} {how}: off by {off} of {}", self.name, self.gain))
-            })
-            .collect()
+    }
+
+    /// What is wrong with one of the results
+    pub fn faults(&self, made: &Solid) -> Vec<String> {
+        let off = made.volume() - self.bare.volume() - self.gain;
+        if off.abs() <= self.slack {
+            Vec::new()
+        } else {
+            vec![format!("off by {off} of {}", self.gain)]
+        }
     }
 }
 

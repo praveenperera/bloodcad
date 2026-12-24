@@ -52,9 +52,9 @@ const fn corners(shape: CornerShape, low: f64, high: f64, is_even: bool, skew: f
 }
 
 /// How many cases a seed of `Refusals` has
-const ASKS: usize = 12;
+pub(super) const ASKS: usize = 12;
 /// How many posts a seed of `Leaning` has
-const LEANING: usize = 40;
+pub(super) const LEANING: usize = 40;
 
 impl Edges {
     /// All of them

@@ -77,8 +77,8 @@ impl Plain {
         })
     }
 
-    /// How far the points of the round are off the exact torus and cylinder
-    pub fn off(&self, made: &Solid) -> f64 {
+    /// How far the points of the round are off the exact torus and cylinder, and how many there are
+    pub fn off(&self, made: &Solid) -> (f64, usize) {
         let (r, soft) = (self.radius, self.soft);
         // the height of the edge, and that of the center of the ball
         let (edge, middle) = match self.edge {
@@ -101,6 +101,6 @@ impl Plain {
                 let far = if is_outside { out - r } else { out + r };
                 (out <= r + 1.0).then(|| (v3(far, p.z - middle, 0.0).len() - r).abs())
             })
-            .fold(0.0, f64::max)
+            .fold((0.0, 0), |(most, count), off| (off.max(most), count + 1))
     }
 }

@@ -2,7 +2,7 @@
 
 use bloodcad_kernel::{ChamferSize, FilletStop, LargestEdge, ShapeError};
 
-use super::corners::{CornerShape, flat_edges};
+use super::corners::{CornerShape, flat_edges, middles};
 use super::{EdgeCase, EdgeWork};
 use crate::dice::Dice;
 
@@ -25,7 +25,7 @@ impl Asks {
     fn ask(&mut self) -> Result<EdgeCase, ShapeError> {
         let d = &mut self.dice;
         let solid = self.shape.build(d, 30.0)?.moved(d.turn())?;
-        let all = flat_edges(&solid);
+        let all = middles(&flat_edges(&solid));
         // one edge, a few, or now and then all of them
         let first = d.row(all.len());
         let mut places = vec![all[first]];

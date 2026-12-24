@@ -2,7 +2,9 @@
 
 use std::collections::HashMap;
 
-use bloodcad_kernel::{Affine, BoxPosition, ORIGIN, PointId, ShapeError, Solid, V3, block, v3};
+use bloodcad_kernel::{
+    Affine, BoxPosition, ORIGIN, PointId, ShapeError, Solid, Triangle, V3, block, v3,
+};
 
 use super::{EdgeCase, EdgeWork, block_at};
 use crate::dice::Dice;
@@ -39,28 +41,64 @@ impl CornerShape {
     }
 }
 
-/// The middle of every edge between two flat faces
-pub fn flat_edges(s: &Solid) -> Vec<V3> {
+/// An edge between two flat faces
+#[derive(Clone, Copy, Debug)]
+pub struct FlatEdge {
+    /// Where it ends
+    pub ends: [V3; 2],
+    /// The way out of the faces on its left and right
+    pub sides: [V3; 2],
+    /// Whether the solid is less than half of what is around the edge
+    pub is_outward: bool,
+}
+
+impl FlatEdge {
+    /// The place that picks it
+    pub fn middle(&self) -> V3 {
+        (self.ends[0] + self.ends[1]) * 0.5
+    }
+
+    /// How far a place is from the edge
+    pub fn distance_to(&self, p: V3) -> f64 {
+        let [a, b] = self.ends;
+        let along = b - a;
+        let share = ((p - a).dot(along) / along.dot(along)).clamp(0.0, 1.0);
+        (a + along * share).distance_to(p)
+    }
+}
+
+/// Every edge between two flat faces
+pub fn flat_edges(s: &Solid) -> Vec<FlatEdge> {
     let points = s.points();
-    let mut by_ends: HashMap<[PointId; 2], V3> = HashMap::new();
     let sides = |t| -> [[PointId; 2]; 3] {
-        let [a, b, c] = bloodcad_kernel::Triangle::sides(t).map(|h| s.corners()[h]);
+        let [a, b, c] = Triangle::sides(t).map(|h| s.corners()[h]);
         [[a, b], [b, c], [c, a]]
     };
+    let mut by_ends: HashMap<[PointId; 2], Triangle> = HashMap::new();
     for t in s.triangles() {
-        for ends in sides(t) {
-            by_ends.insert(ends, s.normal(t).unit());
-        }
+        by_ends.extend(sides(t).map(|ends| (ends, t)));
     }
     let mut out = Vec::new();
     for t in s.triangles() {
         for [a, b] in sides(t) {
-            if a < b && s.normal(t).unit().dot(by_ends[&[b, a]]) < 0.999 {
-                out.push((points[a] + points[b]) * 0.5);
+            let other = by_ends[&[b, a]];
+            let [one, two] = [t, other].map(|t| s.normal(t).unit());
+            if a < b && one.dot(two) < 0.999 {
+                let far = s.triangle(other).map(|p| one.dot(p - points[a]));
+                out.push(FlatEdge {
+                    ends: [points[a], points[b]],
+                    sides: [one, two],
+                    is_outward: far.into_iter().sum::<f64>() < 0.0,
+                });
             }
         }
     }
     out
+}
+
+/// The place that picks each of these edges
+pub fn middles(edges: &[FlatEdge]) -> Vec<V3> {
+    edges.iter().map(FlatEdge::middle).collect()
 }
 
 /// Ten shapes with all edges rounded, by radii that a family allows
@@ -88,7 +126,7 @@ impl Corners {
                     solid = solid.moved(d.turn())?;
                 }
                 let r = d.between(low, high);
-                let places = flat_edges(&solid);
+                let places = middles(&flat_edges(&solid));
                 let radii = places
                     .iter()
                     .map(|_| {
