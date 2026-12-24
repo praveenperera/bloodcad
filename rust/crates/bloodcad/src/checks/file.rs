@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use bloodcad_check::{self as check, InsideOut, Limits, Pairs, Point, read_bytes};
+use bloodcad_check::{
+    self as check, InsideOut, Limits, NamedMesh, Pairs, Point, overlapping, read_bytes,
+};
 use bloodcad_kernel::{Limit, Mesh as Triangles, ShapeError, Solid, V3, outside_budget, v3};
 use bloodcad_units::Volume;
 
@@ -64,7 +66,7 @@ impl<'a> Filed<'a> {
 
     /// The same, with the answers about its file. Fails only when the budget is used up
     pub(super) fn checked(piece: &'a Piece, answers: &mut Vec<Answer>) -> Result<Self, Limit> {
-        let mut bodies = Vec::new();
+        let (mut bodies, mut meshes) = (Vec::new(), Vec::new());
         for b in &piece.bodies {
             // a part of one body needs no name for it
             let of = if piece.bodies.len() == 1 {
@@ -72,11 +74,12 @@ impl<'a> Filed<'a> {
             } else {
                 format!("body \"{}\": ", b.name())
             };
-            let Some(printed) = check_body(piece, b, &of, answers)? else {
+            let Some((printed, mesh)) = check_body(piece, b, &of, answers)? else {
                 // no file can hold the part, so there is nothing rounded to look at
                 return Ok(Self::unrounded(piece));
             };
             bodies.push(printed);
+            meshes.push(mesh);
         }
         let filed = Self::rounded(piece).unwrap_or_else(|e| {
             // each body has a file of its own, so bodies of one part may meet there where all of
@@ -90,19 +93,19 @@ impl<'a> Filed<'a> {
             }
             Self::unrounded(piece)
         });
-        check_overlap(piece, bodies, answers);
+        check_overlap(piece, bodies, &sharing_bodies(&meshes)?, answers);
         Ok(filed)
     }
 }
 
 /// Whether the triangles of a body are a sound surface in its file, which two proofs have to say that
-/// share no code. None when no file can hold them
+/// share no code. None when no file can hold them, or nobody can read it back
 fn check_body(
     piece: &Piece,
     b: &Body,
     of: &str,
     answers: &mut Vec<Answer>,
-) -> Result<Option<print::Body>, Limit> {
+) -> Result<Option<(print::Body, NamedMesh)>, Limit> {
     let parts = [&piece.name];
     let mut fail = |text| answers.push(Outcome::Failed.answer(Subject::Closed, &parts, text));
     let printed = match piece.body_for_file(b) {
@@ -112,35 +115,35 @@ fn check_body(
             return Ok(None);
         }
     };
-    let is_read = judged(&printed.mesh().to_stl(), piece, of, answers)?;
-    Ok(is_read.then_some(printed))
+    let read = judged(&printed.mesh().to_stl(), piece, of, answers)?;
+    Ok(read.map(|mesh| (printed, mesh)))
 }
 
 /// What code that shares nothing with the kernel says about the triangles of a body in its STL file.
-/// False when they cannot be read back
+/// Returns them as it reads them, or none when it cannot
 ///
-/// It is the only place that calls `bloodcad-check`. That has parallel steps of its own and knows
-/// nothing of budgets, so all of its work goes outside of the one of this thread
+/// `bloodcad-check` has parallel steps of its own and knows nothing of budgets, so all of its work
+/// goes outside of the one of this thread
 pub(super) fn judged(
     file: &[u8],
     piece: &Piece,
     of: &str,
     answers: &mut Vec<Answer>,
-) -> Result<bool, Limit> {
+) -> Result<Option<NamedMesh>, Limit> {
     let found = outside_budget(|| {
-        let read = read_bytes(file, "body.stl", &Limits::USUAL);
-        match read.as_deref() {
-            Ok([only]) => Ok(only.mesh.report()),
-            Ok(more) => Err(format!("its file reads back as {} bodies", more.len())),
-            Err(e) => Err(format!("its triangles cannot be read back: {e}")),
+        let mut read = read_bytes(file, "body.stl", &Limits::USUAL)
+            .map_err(|e| format!("its triangles cannot be read back: {e}"))?;
+        match (read.pop(), read.len()) {
+            (Some(only), 0) => Ok((only.mesh.report(), only)),
+            (_, more) => Err(format!("its file reads back as {} bodies", more + 1)),
         }
     })?;
-    let found = match found {
+    let (found, mesh) = match found {
         Ok(found) => found,
         Err(why) => {
             let text = format!("{of}{why}");
             answers.push(Outcome::Failed.answer(Subject::Closed, &[&piece.name], text));
-            return Ok(false);
+            return Ok(None);
         }
     };
     // taken apart without `..`, so that nothing new that the report tells can be forgotten here
@@ -163,7 +166,16 @@ pub(super) fn judged(
     answers.push(closed([edges, flat], inside_out, piece, of));
     answers.push(crossed([crossing, skins], folded, piece, of));
     answers.extend(sharing(shared, *pieces, piece, of));
-    Ok(true)
+    Ok(Some(mesh))
+}
+
+/// The numbers of two bodies of one part that share material in their files, for each such pair. This
+/// too has nothing from the kernel
+pub(super) fn sharing_bodies(meshes: &[NamedMesh]) -> Result<Vec<(usize, usize)>, Limit> {
+    if meshes.len() < 2 {
+        return Ok(Vec::new());
+    }
+    outside_budget(|| overlapping(meshes))
 }
 
 fn closed(
@@ -303,12 +315,25 @@ fn place(p: Point) -> V3 {
     v3(p.x, p.y, p.z)
 }
 
-/// Whether the bodies go together into one part, which is where a slicer sees them all
-fn check_overlap(piece: &Piece, bodies: Vec<print::Body>, answers: &mut Vec<Answer>) {
+/// Whether the bodies go together into one part, which is where a slicer sees them all. `sharing` has
+/// the pairs that share material, by the other proof
+fn check_overlap(
+    piece: &Piece,
+    bodies: Vec<print::Body>,
+    sharing: &[(usize, usize)],
+    answers: &mut Vec<Answer>,
+) {
     let parts = [&piece.name];
     let several = bodies.len() > 1;
+    for &(i, j) in sharing {
+        let [one, other] = [i, j].map(|k| piece.bodies[k].name());
+        let text = format!(
+            "bodies \"{one}\" and \"{other}\" share material in the files. Cut one out of the other"
+        );
+        answers.push(Outcome::Failed.answer(Subject::Overlap, &parts, text));
+    }
     match piece.part_for_file(bodies, Spot::MIDDLE) {
-        Ok(_) if several => answers.push(Answer {
+        Ok(_) if several && sharing.is_empty() => answers.push(Answer {
             measured: Some(Volume::ZERO.into()),
             limits: Some(Allowed::AtMost(Volume::ZERO.into())),
             ..Outcome::Passed.answer(
