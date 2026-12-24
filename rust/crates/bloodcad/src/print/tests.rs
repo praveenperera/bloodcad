@@ -8,6 +8,7 @@ mod parts;
 mod reference;
 mod room;
 mod save;
+mod steps;
 
 use std::fmt::Debug;
 use std::io::{Cursor, Read};
