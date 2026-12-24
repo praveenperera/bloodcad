@@ -51,7 +51,7 @@ pub fn snap_fit(spec: SnapFitSpec) -> Joint fails { ShapeError, JointError } {
     // the hook ends in half the thickness, so that it finds its way in
     let (land, ramp) = (JOINT_WALL / 2.0, (hook + t / 2.0) / std.f64.tan(spec.lead * std.f64.PI / 180.0))
     let end = long + land + ramp
-    let bend = SnapBend { long, down: hook, middle: t / 2.0 }
+    let bend = SnapBend { long, to: long, down: hook, middle: t / 2.0 }
     // the tip swings farther than the hook, and the back wall is just behind it
     let room = c - bend.at(v2(end, 0.0)).y
 
@@ -86,15 +86,16 @@ pub fn snap_fit(spec: SnapFitSpec) -> Joint fails { ShapeError, JointError } {
     }
 }
 
-/// A beam along x that is held at x = 0 and pushed down at `long`
-@derive(Copy) struct SnapBend { long: f64, down: f64, middle: f64 }
+/// A beam along x that is held at x = 0 and pushed at `to`, until it is `down` mm lower at `long`. `to` is `long` or farther out
+@derive(Copy) struct SnapBend { long: f64, to: f64, down: f64, middle: f64 }
 /// Where a point of the straight beam goes
 fn SnapBend.at(b: SnapBend, p: V2) -> V2 {
     if p.x <= 0.0 { return p }
-    let x = p.x.min(b.long) / b.long
-    let slope = -1.5 * b.down / b.long * (2.0 * x - x * x)
+    let x = p.x.min(b.to)
+    let share = b.down / (b.long * b.long * (3.0 * b.to - b.long))
+    let slope = -3.0 * share * x * (2.0 * b.to - x)
     // past the push, the beam goes on straight
-    let sinks = -b.down * (3.0 * x * x - x * x * x) / 2.0 + slope * (p.x - b.long).max(0.0)
+    let sinks = -share * x * x * (3.0 * b.to - x) + slope * (p.x - b.to).max(0.0)
     // cuts across the beam stay square to it
     let long = std.f64.hypot(1.0, slope)
     let up = p.y - b.middle
