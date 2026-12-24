@@ -577,10 +577,20 @@ mod tests {
         let crotch = |radius| Crotch::of(radius, Tolerance::STANDARD);
         let made = crotch(5.0).rolled(&main, &square).unwrap();
         assert!(made.volume() > main.union(&square).unwrap().volume());
+        assert!(made.to_mesh().to_solid().is_ok());
         // in the sharp side of an arm that leans by 45 degrees a large ball comes back to where it
         // was
         let slanted = rod(9.0, 50.0, V3::default(), v3(1.0, 0.0, 1.0));
-        assert!(crotch(5.0).rolled(&main, &slanted).is_some());
+        let made = crotch(5.0).rolled(&main, &slanted).unwrap();
+        assert!(made.to_mesh().to_solid().is_ok() && made.shell_count() == 1);
+        // the same round as along the edge picked by hand, on both sides of the arm in the plane of
+        // both axes
+        let whole = main.union(&slanted).unwrap();
+        let beside = 9.0 * 2.0_f64.sqrt();
+        let places = [12.0 + beside, 12.0 - beside].map(|x| v3(x, 0.0, 12.0));
+        let edges = whole.edges_at(&places).unwrap();
+        let by_hand = whole.fillet(&edges, 5.0, Tolerance::STANDARD).unwrap();
+        assert!((made.volume() - by_hand.volume()).abs() < 1e-3);
         assert!(crotch(7.0).rolled(&main, &slanted).is_none());
     }
 
