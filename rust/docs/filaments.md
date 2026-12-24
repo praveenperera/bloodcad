@@ -188,8 +188,8 @@ together, and what keeps the rest from being evidence. These rules hold:
 - A polyamide (nylon, also with fibers) counts as damp unless its user says that it stays dry, and so does any filament
   whose damp bars were weaker. `Filament::takes_water` gives the reason
 - The report says what each `±` is, or that its source does not say it. A standard deviation and half of the range count
-  as the spread of the bars, and so does one that the source says nothing about. A standard error and a confidence are
-  of the average and less than the bars differ, so they count as no word on the spread
+  as the spread of the bars, and so does one that the source says nothing about. A standard error and a confidence tell
+  how well the average is known and not how far single bars lie apart, so they count as no word on the spread
 - Two values that lie further apart than their `±` are both kept and shown, with what the tests differ in. For bars that
   are wet or printed fast, the report shows them next to the ones of the catalog
 - An answer has to hold the `selection`. When a dataset changes, its digest changes, and so an old answer is stale
@@ -266,6 +266,32 @@ For a load along the layers these are flat bars with crossed lines, and for a lo
 standing up. The 9 of Polymaker need the word on treatment as well, and all others a pull test. If bars were tested
 under a load in several ways of printing, each way has to hold it for so long, and bars that broke within the time lower
 what is left. The answer names the ways that were tested.
+
+### How many bars, and what a `±` is
+
+No document of a maker that was opened says it for the 12 products. Read on 2026-12-24 were their data sheets with the
+drawings of the bars, the copies in the wiki of Overture, its page on how to read a data sheet, and the pages of Bambu
+Lab on PPS-CF. The download page of Overture did not open. So both stay assumptions, and every answer shows them.
+
+The sheets name ISO 527 for their pulls. It asks for at least five bars in each direction (ISO 527-1:1993, 7.1), which
+is more than the three that the solver assumes. A sheet that names it does not say that all of it was followed. It
+leaves open what a `±` is: a report gives the "standard deviation, and/or coefficient of variation, and/or confidence
+limits of the mean, if required" (12 o). That was read in the
+[public preview](https://cdn.standards.iteh.ai/samples/4592/dc3c1553f7fc4d02b9613fd5d41e223e/ISO-527-1-1993.pdf) of
+the edition of 1993. The one of 2019 has a clause of the same name at the same place, which its preview leaves out.
+
+If the `±` were the standard error of five bars, the bars would differ 2.2 times as much. For 7 of the 12 products
+nothing would change, as the average divided by 1.5 is lower still. For these 5 less would be left, in MPa and before
+the safety factor:
+
+| Product | Pull | Counts now | With a standard error of five bars |
+| --- | --- | --- | --- |
+| Bambu Lab PPS-CF | across the layers | 15.0 | 3.9 |
+| Overture Matte PLA | across the layers | 7.3 | 2.9 |
+| Overture Silk PLA | across the layers | 8.7 | nothing |
+| Overture PETG and its refill | along the layers | 30.5 | 15.7 |
+
+As no sheet says how the lines ran, the value across the layers counts for a pull along them too where it is lower.
 
 ### Where the catalog says less than its sources
 
