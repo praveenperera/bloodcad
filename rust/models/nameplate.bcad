@@ -34,8 +34,8 @@ fn build() -> Result<Design> {
         .Engraved => part("plate", engraved(plate, words)?)?,
         // flush with the face, in a filament of their own
         .Inlaid => part_of_bodies("plate", [
-            body("base", engraved(plate, words)?, filament(slot: 1, name: "white", color: rgb(240, 240, 240))?),
-            body("letters", standing(words, from: thick - relief, to: thick)?, filament(slot: 2, name: "blue", color: rgb(30, 80, 180))?),
+            body("base", engraved(plate, words)?, filament(slot: 1, name: "white", color: rgb(240, 240, 240))?)?,
+            body("letters", standing(words, from: thick - relief, to: thick)?, filament(slot: 2, name: "blue", color: rgb(30, 80, 180))?)?,
         ])?,
     }
     design(parts: [plate])

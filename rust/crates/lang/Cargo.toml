@@ -11,5 +11,9 @@ publish.workspace = true
 bloodcad = { workspace = true }
 bloodcad-units = { workspace = true }
 
+[[test]]
+name = "language"
+path = "tests/language/main.rs"
+
 [lints]
 workspace = true

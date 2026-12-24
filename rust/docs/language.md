@@ -4,9 +4,17 @@ A part is one text file that ends in `.bcad`. It declares its sizes, builds soli
 Everything is checked before anything runs, and nothing is compiled.
 
 ```sh
-bloodcad check models/starter.bcad width=80mm
-bloodcad export models/starter.bcad width=80mm --out out/starter
+bloodcad check models/starter.bcad width=80mm                       # check, build, and look at what it has to hold
+bloodcad check models/starter.bcad --ends                           # also with each size at both ends of its range
+bloodcad export models/starter.bcad width=80mm --out out/starter    # the same, then write the files
+bloodcad calls Solid                                                # what makes a Solid and what works on one
+bloodcad explain open_path                                          # what a code in an error means, with an example
+bloodcad fmt models/starter.bcad                                    # format in place
 ```
+
+`check` and `export` take `--printer FILE` for the profile of a measured printer. A requirement that does not hold keeps files from being
+written, unless `--except ID` names it, as in `--except bed:lid`. All commands take `--json`. The exit code is 0 if all is well, 1 if the model is
+refused, and 2 if a file or an argument is wrong.
 
 The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bcad) and [channel](../models/channel.bcad) show most of it.
 
@@ -23,7 +31,7 @@ The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bc
 
 The order of the items does not matter. `fn build() -> Result<Design>` is where a run starts. Inputs and `printer` can be read
 everywhere. Every input has a text, a default and, where its type has an order, a range that holds both ends. For a `Text` the range counts
-characters. A `Font` names a file, relative to the model.
+characters. A `Font` names a file, seen from the folder of the model. A path that the caller gives goes from where the command runs.
 
 ## Values and types
 
@@ -42,20 +50,21 @@ Types are written at the borders of functions and on inputs. Inside, they follow
 
 ## Calls
 
-`f(x, more)` and `x.f(more)` are the same call. Arguments have names, as in `box(width: 20mm, depth: 10mm, height: 5mm)`. A name can be left out for
+`f(x, more)` and `x.f(more)` are the same call. Arguments have names, as in `box(width: 20mm, depth: 10mm, height: 5mm, center: (0mm, 0mm, 0mm))`. A name can be left out for
 
 - the value before the dot, or the first argument in its place
-- a variable that is named like the parameter: `box(width, depth, height: 5mm)`
+- a variable that is named like the parameter: `circle(radius)`
 - a parameter whose type no other parameter of the call has: `drawing.extrude(5mm)`
 
-So two lengths cannot be swapped without a word. Arguments of type `Option<T>` may be left out, and take a plain `T`. Records and cases are made the same way:
+So two lengths cannot be swapped without a word. The three parts of `rgb(255, 80, 0)` go in order. Arguments of type `Option<T>` may be left out, and take a plain `T`. Records and cases are made the same way:
 `Hole(at: (0mm, 0mm), radius: 2mm)`, `.Countersink(radius: 3mm, angle: 90deg)`.
 
 ## Steps that can fail
 
 A call that can fail gives a `Result`. `?` takes the value out, or ends the function with the `Fault`. Leaving a `Result` unused is an error.
 A function that returns `Result<T>` may end in a `T` or in a `Result<T>`. `ensure(wall < width / 4, "the walls leave no room")?` refuses sizes
-that do not go together. To go on after a fault, `match` it with `Ok(x)` and `Err(fault)`.
+that do not go together, and `return Err(fault("why"))` ends a function anywhere. To go on after a fault, `match` it with `Ok(x)` and
+`Err(fault)`, where `fault.code()` is a text such as `"nothing_left"` and `fault.reason()` says more.
 
 ## Control
 
@@ -64,6 +73,7 @@ that do not go together. To go on after a fault, `match` it with `Ok(x)` and `Er
 - Nothing changes after it is made. A loop hands a value on with `with`: `for at in places with body = plate { body.cut(post(at)?)? }`
   gives the last `body`. A later `let` may use a name again
 - A function cannot call itself, also not through another one
+- `dbg(x)` prints a value with its line, and gives it back
 
 ## Limits
 
@@ -72,8 +82,8 @@ and chance cannot be reached.
 
 ## Errors
 
-Every error has a code, a place in the source, what was found, what was expected and a hint. `bloodcad explain CODE` tells more, and `--json`
-prints the same as data. A check reports all errors of a file at once.
+Every error has a code, a place in the source, what was found, what was expected and a hint. Codes are words such as `unit_mismatch`, and those
+of the geometry such as `crosses_itself` look the same. A check reports all errors of a file at once.
 
 ## How it is made
 

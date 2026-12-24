@@ -1,0 +1,332 @@
+//! How values are held while a model runs
+//!
+//! Each [`Kind`] is one Rust type. A checked expression is a [`Code`] of the type that it gives, and variables lie in banks of
+//! one type each. So a value of the wrong kind cannot be written down once a program is checked, and nothing here has a case for one
+
+use std::rc::Rc;
+
+use crate::machine::{Flow, Machine};
+
+/// A step of a checked program that gives a `T`
+pub struct Code<T>(Rc<Run<T>>);
+
+/// What a step does
+type Run<T> = dyn Fn(&mut Machine) -> Flow<T>;
+
+impl<T> Clone for Code<T> {
+    fn clone(&self) -> Self {
+        Self(Rc::clone(&self.0))
+    }
+}
+
+impl<T: 'static> Code<T> {
+    /// From what it does
+    pub fn new(run: impl Fn(&mut Machine) -> Flow<T> + 'static) -> Self {
+        Self(Rc::new(run))
+    }
+
+    /// Runs it
+    pub fn run(&self, machine: &mut Machine) -> Flow<T> {
+        (self.0)(machine)
+    }
+
+    /// With a change that cannot fail
+    pub fn map<U: 'static>(self, change: impl Fn(T) -> U + 'static) -> Code<U> {
+        Code::new(move |m| self.run(m).map(&change))
+    }
+}
+
+impl<T: Clone + 'static> Code<T> {
+    /// The same value each time
+    pub fn constant(value: T) -> Self {
+        Self::new(move |_| Ok(value.clone()))
+    }
+}
+
+/// Letters
+pub type Text = Rc<str>;
+
+/// The fields of a record or a tuple, in the bank of their kind
+pub type Record = Rc<Banks>;
+
+/// A case with what it holds
+#[derive(Clone)]
+pub struct Variant {
+    /// The number of the case in its enum
+    pub tag: usize,
+    /// What it holds
+    pub fields: Record,
+}
+
+impl Variant {
+    /// The number of `None`
+    pub const NONE: usize = 0;
+    /// The number of `Some`
+    pub const SOME: usize = 1;
+    /// The number of `Ok`
+    pub const OK: usize = 0;
+    /// The number of `Err`
+    pub const ERR: usize = 1;
+
+    /// A case that holds one value
+    pub fn of<K: Kind>(tag: usize, value: K) -> Self {
+        let mut fields = Banks::default();
+        K::bank_mut(&mut fields).push(value);
+        Self {
+            tag,
+            fields: Rc::new(fields),
+        }
+    }
+
+    /// `None`
+    pub fn none() -> Self {
+        Self {
+            tag: Self::NONE,
+            fields: Record::default(),
+        }
+    }
+
+    /// `Some`
+    pub fn some<K: Kind>(value: K) -> Self {
+        Self::of(Self::SOME, value)
+    }
+
+    /// The one value that it holds
+    pub fn only<K: Kind>(&self) -> K {
+        K::bank(&self.fields)[0].clone()
+    }
+}
+
+/// A type of Rust that values of the language have
+pub trait Kind: Clone + 'static {
+    /// Its number
+    const ID: KindId;
+
+    /// Values of this kind, in the order in which they came
+    fn bank(banks: &Banks) -> &[Self];
+
+    /// The same to add to or take from
+    fn bank_mut(banks: &mut Banks) -> &mut Vec<Self>;
+
+    /// Forgets the type for the checker, which keeps it beside the code
+    fn any(code: Code<Self>) -> AnyCode;
+
+    /// Takes the type back, if it is this one. It runs while checking, never while the model runs
+    fn known(any: AnyCode) -> Option<Code<Self>>;
+
+    /// How a value of the SDK looks in `dbg`
+    fn describe(&self) -> String {
+        String::new()
+    }
+}
+
+/// A kind that lists can hold. A list of lists holds each of them in a record
+pub trait Element: Kind {}
+
+macro_rules! kinds {
+    ($d:tt
+     core { $($name:ident $names:ident $field:ident $fields:ident: $ty:ty,)* }
+     geometry { $($geo:ident $geos:ident $geo_field:ident $geo_fields:ident: $geo_ty:ty,)* }) => {
+        /// The number of a kind
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum KindId { $($name, $names,)* $($geo, $geos,)* }
+
+        /// Values sorted by their kind
+        #[derive(Clone, Default)]
+        pub struct Banks {
+            $($field: Vec<$ty>,)*
+            rest: Option<Box<Rest>>,
+        }
+
+        /// The banks that few records use, so that most of them stay small
+        #[derive(Clone, Default)]
+        struct Rest {
+            $($fields: Vec<Rc<[$ty]>>,)*
+            $($geo_field: Vec<$geo_ty>, $geo_fields: Vec<Rc<[$geo_ty]>>,)*
+        }
+
+        /// Code of any kind, as the checker hands it around beside its type
+        #[derive(Clone)]
+        pub enum AnyCode {
+            $($name(Code<$ty>), $names(Code<Rc<[$ty]>>),)*
+            $($geo(Code<$geo_ty>), $geos(Code<Rc<[$geo_ty]>>),)*
+        }
+
+        impl KindId {
+            /// Whether values of this kind are lists
+            pub fn is_list(self) -> bool {
+                match self {
+                    $(Self::$name => false, Self::$names => true,)*
+                    $(Self::$geo => false, Self::$geos => true,)*
+                }
+            }
+
+            /// The kind of what a list holds. A value that is no list has none, and stands for itself
+            pub fn element(self) -> Self {
+                match self {
+                    $(Self::$names => Self::$name,)*
+                    $(Self::$geos => Self::$geo,)*
+                    other => other,
+                }
+            }
+
+            /// The kind of a list of these. A list of lists is one of records
+            pub fn list(self) -> Self {
+                match self {
+                    $(Self::$name => Self::$names,)*
+                    $(Self::$geo => Self::$geos,)*
+                    _ => Self::Records,
+                }
+            }
+        }
+
+        $(kinds!(@core $name $field $ty); kinds!(@rest $names $fields Rc<[$ty]>);
+          impl Element for $ty {})*
+        $(kinds!(@sdk $geo $geo_field $geo_ty); kinds!(@rest $geos $geo_fields Rc<[$geo_ty]>);
+          impl Element for $geo_ty {})*
+
+        /// Runs an expression for the kind of a code, with the code as it is typed
+        macro_rules! each {
+            ($d any:expr, $d code:ident => $d body:expr) => {
+                match $d any {
+                    $(#[allow(clippy::clone_on_copy, clippy::let_unit_value, clippy::unit_arg, reason = "the body is the same for every kind")]
+                      $crate::kinds::AnyCode::$name($d code) => $d body, #[allow(clippy::clone_on_copy, clippy::let_unit_value, clippy::unit_arg, reason = "the body is the same for every kind")]
+                      $crate::kinds::AnyCode::$names($d code) => $d body,)*
+                    $(#[allow(clippy::clone_on_copy, clippy::let_unit_value, clippy::unit_arg, reason = "the body is the same for every kind")]
+                      $crate::kinds::AnyCode::$geo($d code) => $d body, #[allow(clippy::clone_on_copy, clippy::let_unit_value, clippy::unit_arg, reason = "the body is the same for every kind")]
+                      $crate::kinds::AnyCode::$geos($d code) => $d body,)*
+                }
+            };
+        }
+
+        /// Runs an expression with a type parameter for the kind with a number
+        macro_rules! of_kind {
+            ($d id:expr, $d kind:ident => $d body:expr) => {
+                match $d id {
+                    $(#[allow(clippy::clone_on_copy, clippy::let_unit_value, clippy::unit_arg, reason = "the body is the same for every kind")]
+                      $crate::kinds::KindId::$name => { type $d kind = $ty; $d body }
+                      #[allow(clippy::clone_on_copy, clippy::let_unit_value, clippy::unit_arg, reason = "the body is the same for every kind")]
+                      $crate::kinds::KindId::$names => { type $d kind = std::rc::Rc<[$ty]>; $d body })*
+                    $(#[allow(clippy::clone_on_copy, clippy::let_unit_value, clippy::unit_arg, reason = "the body is the same for every kind")]
+                      $crate::kinds::KindId::$geo => { type $d kind = $geo_ty; $d body }
+                      #[allow(clippy::clone_on_copy, clippy::let_unit_value, clippy::unit_arg, reason = "the body is the same for every kind")]
+                      $crate::kinds::KindId::$geos => { type $d kind = std::rc::Rc<[$geo_ty]>; $d body })*
+                }
+            };
+        }
+
+        /// The same for what a list can hold
+        macro_rules! of_element {
+            ($d id:expr, $d kind:ident => $d body:expr) => {
+                match $d id {
+                    $(#[allow(clippy::clone_on_copy, clippy::let_unit_value, clippy::unit_arg, reason = "the body is the same for every kind")]
+                      $crate::kinds::KindId::$name => { type $d kind = $ty; $d body })*
+                    $(#[allow(clippy::clone_on_copy, clippy::let_unit_value, clippy::unit_arg, reason = "the body is the same for every kind")]
+                      $crate::kinds::KindId::$geo => { type $d kind = $geo_ty; $d body })*
+                    // the element of a list of lists is a record around the inner one
+                    _ => { type $d kind = $crate::kinds::Record; $d body }
+                }
+            };
+        }
+    };
+    (@core $name:ident $field:ident $ty:ty) => {
+        impl Kind for $ty {
+            const ID: KindId = KindId::$name;
+            fn bank(banks: &Banks) -> &[Self] {
+                &banks.$field
+            }
+            fn bank_mut(banks: &mut Banks) -> &mut Vec<Self> {
+                &mut banks.$field
+            }
+            kinds!(@code $name);
+        }
+    };
+    (@rest $name:ident $field:ident $ty:ty) => {
+        impl Kind for $ty {
+            const ID: KindId = KindId::$name;
+            fn bank(banks: &Banks) -> &[Self] {
+                banks.rest.as_ref().map_or(&[], |rest| &rest.$field)
+            }
+            fn bank_mut(banks: &mut Banks) -> &mut Vec<Self> {
+                &mut banks.rest.get_or_insert_default().$field
+            }
+            kinds!(@code $name);
+        }
+    };
+    (@sdk $name:ident $field:ident $ty:ty) => {
+        impl Kind for $ty {
+            const ID: KindId = KindId::$name;
+            fn bank(banks: &Banks) -> &[Self] {
+                banks.rest.as_ref().map_or(&[], |rest| &rest.$field)
+            }
+            fn bank_mut(banks: &mut Banks) -> &mut Vec<Self> {
+                &mut banks.rest.get_or_insert_default().$field
+            }
+            fn describe(&self) -> String {
+                crate::sdk::Describe::describe(self)
+            }
+            kinds!(@code $name);
+        }
+    };
+    (@code $name:ident) => {
+        fn any(code: Code<Self>) -> AnyCode {
+            AnyCode::$name(code)
+        }
+        fn known(any: AnyCode) -> Option<Code<Self>> {
+            match any {
+                AnyCode::$name(code) => Some(code),
+                _ => None,
+            }
+        }
+    };
+}
+
+kinds! { $
+    core {
+        // every quantity and every number with a fraction. It is always finite
+        Real Reals real reals: f64,
+        Whole Wholes whole wholes: i64,
+        Truth Truths truth truths: bool,
+        Text Texts text texts: crate::kinds::Text,
+        Nothing Nothings nothing nothings: (),
+        Point2 Points2 point2 points2: [f64; 2],
+        Point3 Points3 point3 points3: [f64; 3],
+        Record Records record records: crate::kinds::Record,
+        Variant Variants variant variants: crate::kinds::Variant,
+    }
+    geometry {
+        Fault Faults fault faults: crate::machine::Raised,
+        Path Paths path all_path: bloodcad::Path,
+        Loop Loops outline all_outline: bloodcad::Loop,
+        Drawing Drawings drawing all_drawing: bloodcad::Drawing,
+        Solid Solids solid all_solid: bloodcad::Solid,
+        Direction Directions direction all_direction: bloodcad::Direction,
+        Axis Axes axis all_axis: bloodcad::Axis,
+        Plane Planes plane all_plane: bloodcad::Plane,
+        Move Moves movement all_movement: bloodcad::Move,
+        Bounds2 AllBounds2 bounds2 all_bounds2: bloodcad::Bounds2,
+        Bounds3 AllBounds3 bounds3 all_bounds3: bloodcad::Bounds3,
+        Fit Fits fit all_fit: bloodcad::Fit,
+        Gap Gaps gap all_gap: crate::sdk::Gap,
+        Joint Joints joint all_joint: crate::sdk::Joint,
+        Seam Seams seam all_seam: bloodcad::Seam,
+        Supports AllSupports supports all_supports: bloodcad::Supports,
+        Brim Brims brim all_brim: bloodcad::Brim,
+        Color Colors color all_color: crate::sdk::Color,
+        Filament Filaments filament all_filament: bloodcad::Filament,
+        Body Bodies body all_body: bloodcad::Body,
+        Part Parts part all_part: bloodcad::Part,
+        PartFit PartFits part_fit all_part_fit: bloodcad::PartFit,
+        Requirement Requirements requirement all_requirement: bloodcad::Requirement,
+        Printer Printers printer all_printer: bloodcad::Printer,
+        Design Designs design all_design: bloodcad::Design,
+        Verified AllVerified verified all_verified: bloodcad::Verified,
+        Font Fonts font all_font: bloodcad::Font,
+    }
+}
+
+#[allow(
+    clippy::single_component_path_imports,
+    reason = "this is how other modules find the macros"
+)]
+pub(crate) use {each, of_element, of_kind};
