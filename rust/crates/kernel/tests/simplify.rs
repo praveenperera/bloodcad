@@ -5,9 +5,11 @@
 mod support;
 
 use std::f64::consts::{PI, TAU};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use bloodcad_kernel::{
-    Affine, Affine2, FewerOptions, FewerTriangles, Id, Loop, Mesh, ORIGIN, Profile,
+    Affine, Affine2, Budget, FewerOptions, FewerTriangles, Id, Limit, Loop, Mesh, ORIGIN, Profile,
     RectanglePosition, RingOptions, RoundOptions, SimplifyErrorKind, Solid, Surface, Taper,
     Tolerance, V2, V3, cylinder, extrude, sphere, torus,
     trig::{acos, cos, sin},
@@ -359,5 +361,29 @@ fn a_distance_or_an_angle_out_of_range_is_refused() {
     for sharp in [0.0, 91.0, f64::NAN] {
         let e = refused(&cube_of_one, 0.1, sharp);
         assert_eq!((e.kind, e.place), (SimplifyErrorKind::BadAngle, None));
+    }
+}
+
+#[test]
+fn the_search_ends_with_the_budget() {
+    let ball = sphere(5.0, RingOptions::default()).unwrap();
+    let stop = Arc::new(AtomicBool::new(true));
+    let tight = |stop, triangles| Budget {
+        stop,
+        triangles,
+        ..Budget::default()
+    };
+    let nearly_as_many = ball.triangle_count() / 100;
+    for (budget, limit) in [
+        (tight(Some(stop), None), Limit::Stopped),
+        (tight(None, Some(nearly_as_many)), Limit::Triangles),
+    ] {
+        let mut seen = None;
+        let ran = budget.run(|| {
+            let made = ball.with_fewer_triangles(0.01, &FewerOptions::default());
+            seen = made.err().map(|e| e.kind);
+        });
+        assert_eq!(ran, Err(limit));
+        assert_eq!(seen, Some(SimplifyErrorKind::OverBudget(limit)));
     }
 }

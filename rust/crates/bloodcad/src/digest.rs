@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use bloodcad_kernel::{Affine, V3};
+use bloodcad_units::{Area, Density, Length, Mass, Positive, Typed, Volume};
 use sha2::{Digest as _, Sha256};
 
 /// The SHA-256 digest of everything that decides what files hold
@@ -43,7 +45,126 @@ impl Digester {
         self.0.update(x.to_bits().to_le_bytes());
     }
 
+    /// Takes in one value after the other. Their order is part of the digest
+    pub(crate) fn all(&mut self, values: &[&dyn Digested]) {
+        values.iter().for_each(|value| value.digest_into(self));
+    }
+
     pub(crate) fn end(self) -> Digest {
         Digest(self.0.finalize().into())
+    }
+}
+
+/// A value that is part of what a design is
+///
+/// Files keep the digest, so it has to stay the same when only the code changes. An implementation
+/// writes out each field, takes the value apart without `..`, and gives each case a name of its own.
+/// So a new field does not compile until it is part of the digest, and a new name of a field or a
+/// case changes none. Whatever changes the digest of a design that is there already needs another
+/// [`MARK`]
+pub(crate) trait Digested {
+    fn digest_into(&self, d: &mut Digester);
+}
+
+/// Comes first in every digest, with the number of the way that values are written into it
+pub(crate) const MARK: &str = "bloodcad design 2";
+
+impl Digested for usize {
+    fn digest_into(&self, d: &mut Digester) {
+        d.count(*self);
+    }
+}
+
+impl Digested for bool {
+    fn digest_into(&self, d: &mut Digester) {
+        d.count(usize::from(*self));
+    }
+}
+
+impl Digested for String {
+    fn digest_into(&self, d: &mut Digester) {
+        d.text(self);
+    }
+}
+
+impl<T: Digested> Digested for Option<T> {
+    fn digest_into(&self, d: &mut Digester) {
+        self.as_slice().digest_into(d);
+    }
+}
+
+impl<T: Digested> Digested for Vec<T> {
+    fn digest_into(&self, d: &mut Digester) {
+        self.as_slice().digest_into(d);
+    }
+}
+
+impl<T: Digested, const N: usize> Digested for [T; N] {
+    fn digest_into(&self, d: &mut Digester) {
+        self.as_slice().digest_into(d);
+    }
+}
+
+impl<T: Digested> Digested for [T] {
+    fn digest_into(&self, d: &mut Digester) {
+        d.count(self.len());
+        self.iter().for_each(|value| value.digest_into(d));
+    }
+}
+
+impl<A: Digested, B: Digested> Digested for (A, B) {
+    fn digest_into(&self, d: &mut Digester) {
+        let (a, b) = self;
+        d.all(&[a, b]);
+    }
+}
+
+impl Digested for Length {
+    fn digest_into(&self, d: &mut Digester) {
+        d.number(self.in_mm());
+    }
+}
+
+impl Digested for Area {
+    fn digest_into(&self, d: &mut Digester) {
+        d.number(self.in_mm2());
+    }
+}
+
+impl Digested for Volume {
+    fn digest_into(&self, d: &mut Digester) {
+        d.number(self.in_mm3());
+    }
+}
+
+impl Digested for Mass {
+    fn digest_into(&self, d: &mut Digester) {
+        d.number(self.in_grams());
+    }
+}
+
+impl Digested for Density {
+    fn digest_into(&self, d: &mut Digester) {
+        d.number(self.in_grams_per_cm3());
+    }
+}
+
+impl<Q: Typed + Digested> Digested for Positive<Q> {
+    fn digest_into(&self, d: &mut Digester) {
+        self.get().digest_into(d);
+    }
+}
+
+impl Digested for V3 {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self { x, y, z } = self;
+        [x, y, z].into_iter().for_each(|&x| d.number(x));
+    }
+}
+
+impl Digested for Affine {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self { x, y, z, origin } = self;
+        d.all(&[x, y, z, origin]);
     }
 }

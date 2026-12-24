@@ -51,7 +51,8 @@ fn bracket() -> Solid {
 
 /// Every way to put a drawing on a part from a plane, 1 mm high or deep
 fn all_ways(s: &Solid, areas: &[Profile], from: Plane) -> [Result<Solid, DetailError>; 3] {
-    let drawing = Drawing::join_all(&areas.iter().cloned().map(Drawing::from).collect::<Vec<_>>());
+    let one_by_one: Vec<_> = areas.iter().cloned().map(Drawing::from).collect();
+    let drawing = Drawing::join_all(&one_by_one.iter().collect::<Vec<_>>());
     [
         s.raised_along(areas, from, 1.0, MOST_STRETCH, PLAIN)
             .map(|p| p.solid),
@@ -112,7 +113,7 @@ fn a_lip_keeps_an_inlay_on_a_shelf_and_one_on_the_floor_apart() {
     let part = shelf();
     // two bars on the shelf whose lips join, and one on the floor
     let areas = [(-7.0, 2.0), (-4.0, 2.0), (6.0, 4.0)].map(|(x, w)| bar_at(w, 4.0, (x, 0.0)));
-    let drawing = Drawing::join_all(&areas.map(Drawing::from)).unwrap();
+    let drawing = Drawing::join_all(&areas.map(Drawing::from).each_ref()).unwrap();
     let lip = InlayLip {
         width: 0.8,
         below: 1.0,

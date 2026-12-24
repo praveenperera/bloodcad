@@ -8,6 +8,7 @@ use std::ops::RangeInclusive;
 use bloodcad_kernel::LayerHeight;
 use bloodcad_units::{Clearance, Length, Positive};
 
+use crate::digest::{Digested, Digester};
 use crate::fault::{Fault, FaultCode, Result};
 use crate::joint::Joint;
 
@@ -45,6 +46,12 @@ impl fmt::Display for Fit {
     }
 }
 
+impl Digested for Fit {
+    fn digest_into(&self, d: &mut Digester) {
+        d.text(self.as_str());
+    }
+}
+
 /// The room between two walls: as the printer needs it for a class, or a number that no printer
 /// changes
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,6 +74,21 @@ impl From<Clearance> for Gap {
     }
 }
 
+impl Digested for Gap {
+    fn digest_into(&self, d: &mut Digester) {
+        match self {
+            Self::Fit(fit) => {
+                d.text("fit");
+                fit.digest_into(d);
+            }
+            Self::Exact(gap) => {
+                d.text("exact");
+                gap.gap().digest_into(d);
+            }
+        }
+    }
+}
+
 /// The space that a printer can print in
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bed {
@@ -83,6 +105,14 @@ pub struct Bed {
 struct Setting {
     mm: f64,
     is_given: bool,
+}
+
+impl Digested for Setting {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self { mm, is_given } = self;
+        d.number(*mm);
+        is_given.digest_into(d);
+    }
 }
 
 const fn assumed(mm: f64) -> Setting {
@@ -104,6 +134,20 @@ pub struct Printer {
     hole: Setting,
     relief: Setting,
     layer: Setting,
+}
+
+impl Digested for Printer {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self {
+            name,
+            bed,
+            gaps,
+            hole,
+            relief,
+            layer,
+        } = self;
+        d.all(&[name, bed, gaps, hole, relief, layer]);
+    }
 }
 
 /// The least gap for a part that goes in by hand, in mm. A check of a clearance allows 0.02 mm of

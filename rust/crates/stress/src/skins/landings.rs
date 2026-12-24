@@ -530,7 +530,7 @@ impl Landing {
             }
             Work::Inlay => {
                 let one_by_one: Vec<Drawing> = areas.into_iter().map(Drawing::from).collect();
-                let drawing = Drawing::join_all(&one_by_one)?;
+                let drawing = Drawing::join_all(&one_by_one.iter().collect::<Vec<_>>())?;
                 let made = part.inlaid_along(&drawing, plane, height, None, MOST_STRETCH, usual)?;
                 (made.body, Some(made.inlay))
             }

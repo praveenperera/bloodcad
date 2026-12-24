@@ -24,13 +24,13 @@ fn part(name: &str, x: f64, y: f64) -> Part {
 
 fn pieces(parts: Vec<Part>) -> Vec<Piece> {
     let design = Design::new(&Printer::unmeasured(), parts, vec![], vec![]);
-    let assembly = design.unwrap().assembly();
-    assert!(assembly.answers.is_empty());
-    assembly.pieces
+    let set = design.unwrap().piece_set();
+    assert!(set.answers.is_empty());
+    set.pieces
 }
 
 /// Flat blocks named `p0`, `p1` and so on, away from the origin
-fn blocks(sizes: &[(f64, f64)]) -> Vec<Piece> {
+pub(super) fn blocks(sizes: &[(f64, f64)]) -> Vec<Piece> {
     let parts = sizes.iter().enumerate().map(|(i, &(x, y))| {
         let aside = Move::from((mm(7.0), mm(-9.0), mm(1.0)));
         Part::new(&format!("p{i}"), &block(x, y).moved(aside).unwrap()).unwrap()
@@ -43,7 +43,7 @@ fn plates(pieces: &[Piece], before: &Order) -> Result<Plates> {
     Plates::of(pieces, Printer::unmeasured().bed(), before)
 }
 
-fn fresh(pieces: &[Piece]) -> Plates {
+pub(super) fn fresh(pieces: &[Piece]) -> Plates {
     plates(pieces, &Order::default()).unwrap()
 }
 

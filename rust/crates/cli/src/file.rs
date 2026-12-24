@@ -33,6 +33,16 @@ pub fn replace(path: &Path, text: &str) -> io::Result<()> {
     beside.take_place_of(&target)
 }
 
+/// Writes a file, in the place of one that is there or as a new one
+pub fn put(path: &Path, text: &str) -> io::Result<()> {
+    if path.try_exists()? {
+        return replace(path, text);
+    }
+    let beside = Beside::new(path)?;
+    beside.write(text)?;
+    beside.take_place_of(path)
+}
+
 /// A file beside the one it is going to replace. It goes away unless it takes that place
 struct Beside {
     path: PathBuf,
@@ -49,9 +59,13 @@ impl Beside {
     }
 
     fn fill(&self, text: &str, target: &Path) -> io::Result<()> {
-        (&self.file).write_all(text.as_bytes())?;
         self.file
             .set_permissions(fs::metadata(target)?.permissions())?;
+        self.write(text)
+    }
+
+    fn write(&self, text: &str) -> io::Result<()> {
+        (&self.file).write_all(text.as_bytes())?;
         self.file.sync_all()
     }
 

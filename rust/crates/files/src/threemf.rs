@@ -19,7 +19,7 @@ use crate::xml::{Element, Step, Walk};
 
 use archive::Archive;
 use build::Build;
-use model::{Model, Reference};
+use model::{Model, Reference, Room};
 use names::Names;
 
 /// Most bytes in a name or path. Every placed mesh has its name, so a long one would fill the
@@ -80,6 +80,7 @@ fn models(
     start: &Arc<str>,
 ) -> Result<HashMap<Arc<str>, Model>, ImportError> {
     let mut models = HashMap::new();
+    let mut room = Room::default();
     let missing = ImportErrorKind::Missing;
     let mut waiting = vec![(start.clone(), ImportError::from(missing))];
     while let Some((path, not_there)) = waiting.pop() {
@@ -88,7 +89,7 @@ fn models(
         }
         let data = archive.read(&path)?.ok_or(not_there)?;
         let model = text_of(&data)
-            .and_then(|text| Model::read(text, &path))
+            .and_then(|text| Model::read(text, &path, &mut room))
             .map_err(|e| e.in_file(&path))?;
         let fault = |r: &Reference| missing.on_line(r.line).in_file(&path);
         let others = model.references().filter(|r| !models.contains_key(&r.file));

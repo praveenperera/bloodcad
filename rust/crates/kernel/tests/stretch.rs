@@ -614,6 +614,29 @@ fn a_part_from_a_grid_keeps_the_error_of_its_faces() {
 }
 
 #[test]
+fn a_slab_comes_out_of_parts_at_any_angle_in_one_piece() {
+    let plate = box_at(v3(30.0, 20.0, 5.0), ORIGIN);
+    let hole = rod(3.0, 9.0, v3(15.0, 10.0, -2.0), Direction::Z);
+    let holed = plate.cut(&hole).unwrap();
+    let mut ways: Vec<Affine> = (1..30)
+        .map(|i| Affine::turn_z(3.0 * f64::from(i)))
+        .collect();
+    ways.push(Affine::turn_x(33.0).then(Affine::turn_z(17.0)));
+    let leaning = Affine::turn_y(71.0).then(Affine::turn_x(-12.0));
+    ways.push(leaning.then(Affine::shift(v3(40.0, -7.0, 3.0))));
+    for way in ways {
+        let along = Direction::new(way.x).unwrap();
+        let at = Plane::facing(way.point(v3(9.0, 4.0, 1.0)), along).unwrap();
+        let shorter = plate.moved(way).unwrap().stretched(at, -4.0).unwrap();
+        assert_eq!((shorter.shell_count(), shorter.euler()), (1, 2));
+        assert_near(shorter.volume(), 26.0 * 100.0, 1e-4);
+        let open = holed.moved(way).unwrap().stretched(at, -4.0).unwrap();
+        assert_eq!((open.shell_count(), open.euler()), (1, 0));
+        assert_near(open.volume(), holed.volume() - 400.0, 1e-4);
+    }
+}
+
+#[test]
 fn a_thin_wall_that_is_left_behind_the_slab_moves_no_corner() {
     // a bar as wide as given around y = 0, with a slot from x to x, down to a height
     let slotted = |[l, w, h]: [f64; 3], slots: &[[f64; 3]]| {

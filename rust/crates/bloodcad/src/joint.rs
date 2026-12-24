@@ -2,6 +2,7 @@
 
 use bloodcad_units::Length;
 
+use crate::digest::{Digested, Digester};
 use crate::fault::{Fault, FaultCode, Result};
 use crate::place::{Direction, Plane};
 use crate::printer::{Fit, Gap};
@@ -42,6 +43,21 @@ impl Default for Pins {
     }
 }
 
+impl Digested for Pins {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self {
+            diameter,
+            depth,
+            count,
+            wall,
+            gap,
+            upright_holes,
+            fixed,
+        } = self;
+        d.all(&[diameter, depth, count, wall, gap, upright_holes, fixed]);
+    }
+}
+
 /// Tails that slide into slots along the cut and hold the pieces together, `count` of them wherever
 /// the cut goes through material
 ///
@@ -74,6 +90,20 @@ impl Dovetails {
             wall: Length::mm(2.0),
             gap: Fit::Snug.into(),
         }
+    }
+}
+
+impl Digested for Dovetails {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self {
+            slide,
+            width,
+            depth,
+            count,
+            wall,
+            gap,
+        } = self;
+        d.all(&[slide, width, depth, count, wall, gap]);
     }
 }
 
@@ -127,6 +157,22 @@ impl Joint {
             return Err(Fault::new(FaultCode::BadCount, name, reason));
         }
         Ok(())
+    }
+}
+
+impl Digested for Joint {
+    fn digest_into(&self, d: &mut Digester) {
+        match self {
+            Self::Flat => d.text("flat"),
+            Self::Pins(pins) => {
+                d.text("pins");
+                pins.digest_into(d);
+            }
+            Self::Dovetails(tails) => {
+                d.text("dovetails");
+                tails.digest_into(d);
+            }
+        }
     }
 }
 
@@ -186,5 +232,12 @@ impl Seam {
     /// What lines both sides up
     pub fn joint(&self) -> &Joint {
         &self.joint
+    }
+}
+
+impl Digested for Seam {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self { at, joint } = self;
+        d.all(&[at, joint]);
     }
 }
