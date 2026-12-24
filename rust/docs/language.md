@@ -475,6 +475,9 @@ Numbers
 - A bare `0` also fits every quantity as the value of a bracket, a block, an `if` or an element of a list. After any step it is a plain number: `-0`,
   `0 + 0` and `max(0, 0)`
 - A `List<Int>` fits a `List<Number>`. A named `Option`, tuple or `Result` of `Int` does not fit one of `Number`, so write its type where it is made
+- The first element of a list, and the first branch of an `if` or `match`, says what the others are taken for. An `Int` that is all of it becomes a
+  `Number` beside one, and a bare `None`, `[]` or `Err(..)` waits for the others. So `[1, 1.5]` and `[(1.5, 2), (1, 2)]` are right,
+  `[(1, 2), (1.5, 2)]` is refused at `1.5`, and `[(1, None), (1, Some(2))]` at `None`
 - `==` compares numbers, quantities, `Bool`, `Text`, and enums whose cases hold no values
 - Numbers are printed with the fewest digits that give the same one back
 
@@ -495,6 +498,8 @@ Ends and patterns
 - A place outside of a list, `sizes[9]`, is no fault: it ends the run with `bad_index`. `first()` and `last()` give an `Option`
 - A line ends a statement, unless the next one begins with `.` or a sign that needs a left side. `(` and `[` at the start of a line begin a new
   statement
+- Lines and arms of a `match` may also end in `;`
+- A case that holds one value can leave out its name: `enum Way { By(Length) }`. The value is called `value` then, as in `.By(value: a)`
 - A pattern holds whole numbers, texts, `true`, `false`, cases and names, and no quantity, tuple, range or condition
 - What nothing reads is an error in the case of an enum as in the field of a record, where it can hold a failure, a fit or a requirement
 

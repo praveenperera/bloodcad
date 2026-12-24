@@ -149,3 +149,42 @@ fn types_and_calls_have_the_depth_of_the_page() {
     assert!(brackets(70).is_empty());
     assert_eq!(brackets(90), ["too_deep"]);
 }
+
+#[test]
+fn the_first_of_several_says_what_they_are() {
+    for lines in [
+        "let _a = [1, 1.5]",
+        "let _a = [(1.5, 2), (1, 2)]",
+        "let _a = [None, Some(2)]",
+        "let _a = [[], [2]]",
+        "let _a = if 1 == 1 { 1 } else { 1.5 }",
+        "let _a = match 1 { 1 => None, _ => Some(2) }",
+    ] {
+        assert!(codes(lines).is_empty(), "{lines}: {:?}", codes(lines));
+    }
+    for (lines, code) in [
+        ("let _a = [(1, 2), (1.5, 2)]", "type_mismatch"),
+        (
+            "let _a = if 1 == 1 { (1, 2) } else { (1.5, 2) }",
+            "type_mismatch",
+        ),
+        ("let _a = [(1, None), (1, Some(2))]", "cannot_infer"),
+    ] {
+        assert_eq!(codes(lines), [code], "{lines}");
+    }
+}
+
+#[test]
+fn a_semicolon_ends_a_line_and_a_lone_value_needs_no_name() {
+    for lines in [
+        "let n = 1; let m = 2;\nlet _a = match n { 1 => 0; _ => m }",
+        "enum Way { By(Length) }\nfn one(own: Way) -> Length { match own { .By(value: a) => a } }\nlet _a = one(.By(2mm)) + one(.By(value: 1mm))",
+    ] {
+        assert!(codes(lines).is_empty(), "{lines}: {:?}", codes(lines));
+    }
+    assert_eq!(
+        codes("enum Way { By(Length, Int) }"),
+        ["unexpected_token"],
+        "two values need names"
+    );
+}

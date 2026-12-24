@@ -1214,7 +1214,13 @@ impl<'a> Parser<'a> {
                         ));
                     }
                     let span = value.span.to(token.span);
-                    value = self.node(ExprKind::Try(Box::new(value)), span)?;
+                    value = self.node(
+                        ExprKind::Try {
+                            value: Box::new(value),
+                            sign: token.span,
+                        },
+                        span,
+                    )?;
                 }
                 Sign::OpenSquare if !token.starts_line => {
                     self.bump();

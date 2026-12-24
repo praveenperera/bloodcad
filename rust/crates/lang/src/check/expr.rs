@@ -518,7 +518,7 @@ impl Checker<'_> {
                 left,
                 right,
             } => return self.binary(*operator, *sign, left, right, span),
-            ExprKind::Try(value) => return self.question_mark(value, want, span),
+            ExprKind::Try { value, sign } => return self.question_mark(value, want, *sign),
             ExprKind::If {
                 condition,
                 then,
@@ -722,13 +722,9 @@ impl Checker<'_> {
         )
     }
 
-    fn question_mark(&mut self, value: &Expr, want: Option<&Type>, span: Span) -> Checked {
+    fn question_mark(&mut self, value: &Expr, want: Option<&Type>, sign: Span) -> Checked {
         let hint = want.map(|want| want.clone().result());
         let result = self.expr(value, hint.as_ref())?;
-        let sign = Span {
-            start: span.end.saturating_sub(1),
-            end: span.end,
-        };
         let Type::Result(inner) = &result.ty else {
             if let Type::Option(_) = result.ty {
                 let problem = Diagnostic::new(

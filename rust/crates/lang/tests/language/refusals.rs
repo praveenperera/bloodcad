@@ -929,6 +929,39 @@ fn a_failure_with_a_name_that_nothing_reads_is_refused() {
 }
 
 #[test]
+fn a_question_mark_that_does_not_belong_is_marked_itself() {
+    for (own, message) in [
+        ("1?", "this cannot fail"),
+        (
+            "[1mm].first()?",
+            "`?` hands on a fault, and a missing value is none",
+        ),
+    ] {
+        for around in ["dbg({})", "dbg(({}))", "dbg((({})))", "dbg([({})])"] {
+            let lines = around.replace("{}", own);
+            is_marked(&lines, message);
+        }
+    }
+    for own in ["whole()?", "(whole()?)", "((whole()? ))"] {
+        let lines = format!(
+            "fn whole() -> Result<Int> {{ Ok(1) }}\nfn one() -> Int {{ {own} }}\nlet _a = one()"
+        );
+        is_marked(&lines, "`one` cannot hand on a fault");
+    }
+}
+
+/// Looks for one error, on the only `?` of these lines
+fn is_marked(lines: &str, message: &str) {
+    let source = Source::new("example.bcad", around(lines));
+    let outcome = run_with(&source, &[]);
+    let found = errors(&outcome);
+    assert_eq!(found.len(), 1, "{lines}: {found:?}");
+    assert_eq!(found[0].code_text(), "bad_question_mark", "{lines}");
+    assert_eq!(source.slice(found[0].span), "?", "{lines}");
+    assert_eq!(found[0].message, message, "{lines}");
+}
+
+#[test]
 fn two_values_without_names_never_change_places() {
     for (items, call, at, names) in [
         (
