@@ -26,6 +26,8 @@ use crate::shells::{Opening, WallCase, WallWork};
 use crate::stored::Digits;
 use crate::trimmed::Trimmed;
 
+mod curves;
+
 type Work = Box<dyn Fn() -> Result<()> + Sync>;
 
 /// Work that takes long
@@ -129,7 +131,11 @@ fn post() -> Result<(Solid, Skin)> {
 }
 
 /// All tasks
-pub const TASKS: &[Task] = &[
+pub fn tasks() -> impl Iterator<Item = &'static Task> {
+    TASKS.iter().chain(curves::TASKS)
+}
+
+const TASKS: &[Task] = &[
     Task {
         name: "sort loops into a drawing",
         start: || {

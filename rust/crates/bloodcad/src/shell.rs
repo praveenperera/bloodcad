@@ -3,11 +3,12 @@
 use bloodcad_kernel::{
     self as kernel, GridWall, NoExactWall, OffsetError, Tolerance, WallError, WallTrouble,
 };
-use bloodcad_units::Length;
+use bloodcad_units::{Angle, Length};
 
 use crate::face::Faces;
 use crate::fault::{Fault, FaultCode, FaultPlace, Result};
 use crate::field::InGridStep;
+use crate::place::Plane;
 use crate::solid::Solid;
 
 /// How the new faces of a wall or an offset were made
@@ -109,6 +110,16 @@ impl Solid {
             .0
             .move_faces(&faces.into().0, distance.in_mm(), others.in_mm());
         made.on_faces("move faces")
+    }
+
+    /// Tilts faces for a mold, around the line where each of them meets the neutral plane
+    ///
+    /// The neutral plane faces the way in which the mold opens. A positive angle makes the part
+    /// narrower in that direction. Round faces turn into cones, and the faces keep their names.
+    /// Faces square to the direction cannot tilt and are refused
+    pub fn draft(&self, faces: impl Into<Faces>, neutral: Plane, angle: Angle) -> Result<Self> {
+        let made = self.0.draft(&faces.into().0, neutral.0, angle.in_degrees());
+        made.on_faces("draft")
     }
 
     /// Hollows any part out, also where [`shell`](Self::shell) refuses
