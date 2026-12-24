@@ -446,3 +446,6 @@ impl<'a> Rings<'a> {
         clipper.clip(weave, SCANNED)
     }
 }
+
+#[cfg(test)]
+mod balance;
