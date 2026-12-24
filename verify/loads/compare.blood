@@ -28,15 +28,22 @@ fn at_distance(rings: [Ring], away: f64) -> Ring {
     for one in rings { if one.away <= away + 1e-9 { best = one } }
     best
 }
-pub fn Expected.rings(e: Expected, m: Measure) -> [Ring] { match m { .Strain => e.strain, .Stress => e.stress, .Mean => e.means } }
-pub fn Expected.along(e: Expected, m: Measure) -> Band { let (near, far) = e.near_and_far(m); band(near.along, far.along) }
-pub fn Expected.across(e: Expected, m: Measure) -> Band { let (near, far) = e.near_and_far(m); band(near.across, far.across) }
-/// The two that a band goes between. For a mean these are the smallest and the largest distance over which it is taken
-fn Expected.near_and_far(e: Expected, m: Measure) -> (Ring, Ring) {
-    let rings = e.rings(m)
-    if m is .Mean { return (rings[0].clone(), rings[rings.len() - 1].clone()) }
-    (at_distance(rings, NEAR), at_distance(rings, FAR))
+/// The largest pull along the layers and across them, 1 mm away from sharp lines and 0.25 mm away
+pub fn Expected.apart_from_edges(e: Expected, is_stress: bool) -> (Band, Band) {
+    let rings = if is_stress { e.stress.clone() } else { e.strain.clone() }
+    let (near, far) = (at_distance(rings, NEAR), at_distance(rings, FAR))
+    (band(near.along, far.along), band(near.across, far.across))
 }
+pub fn Expected.along(e: Expected, m: Measure) -> Option<Band> {
+    if m is .Mean { return e.evened_band({ one => one.whole }) }
+    .Some(e.apart_from_edges(m is .Stress).0)
+}
+pub fn Expected.across(e: Expected, m: Measure) -> Option<Band> {
+    if m is .Mean { return e.evened_band({ one => one.between }) }
+    .Some(e.apart_from_edges(m is .Stress).1)
+}
+/// Between a mean over the smallest distance and one over the largest
+fn Expected.evened_band(e: Expected, pick: (Evened) -> Sure) -> Option<Band> { if e.evened.is_empty() { .None } else { .Some(band(pick(e.evened[0]), pick(e.evened[e.evened.len() - 1]))) } }
 
 /// The verdict that follows. Only what strain and stress both say, at both distances, is a must
 pub fn Expected.truth(e: Expected, c: Case) -> Truth {
@@ -94,6 +101,8 @@ fn fit(range: Option<Range>, b: Band, least: f64) -> Fit {
     if r.to < b.low { .Unsafe { by: r.to / b.low - 1.0, off } } else if r.from > b.high { .TooCareful { by: r.from / b.high - 1.0, off } } else { .Inside { off } }
 }
 
+fn fit_of(range: Option<Range>, b: Option<Band>, least: f64) -> Fit { if b is .Some(own) { fit(range, own, least) } else if range.is_some() { .Unknown } else { .Missing } }
+
 /// One case beside the answer of a solver
 pub struct Judged { name: str, truth: Truth, answer: Answer, way: Fit, along: Fit, across: Fit, range: f64 }
 
@@ -102,13 +111,8 @@ pub fn judge(name: str, c: Case, e: Expected, move answer: Answer) -> Judged {
     let .Some(n) = out.answer.numbers() else { return out }
     // when the way is given, both only repeat it
     if c.question is .Carries { out.way = fit(n.way, Band { low: e.way.low(), high: e.way.high() }, 0.0) }
-    if e.rings(n.measure).is_empty() {
-        if n.along.is_some() { out.along = .Unknown }
-        if n.across.is_some() { out.across = .Unknown }
-    } else {
-        out.along = fit(n.along, e.along(n.measure), c.limits.along / 10.0)
-        out.across = fit(n.across, e.across(n.measure), c.limits.across / 10.0)
-    }
+    out.along = fit_of(n.along, e.along(n.measure), c.limits.along / 10.0)
+    out.across = fit_of(n.across, e.across(n.measure), c.limits.across / 10.0)
     for one in [n.way, n.along, n.across] { if one is .Some(r) && r.value > 0.0 { out.range = std.f64.max(out.range, (r.to - r.from) / 2.0 / r.value) } }
     out
 }

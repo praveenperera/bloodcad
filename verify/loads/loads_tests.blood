@@ -95,7 +95,7 @@ const SURE: Sure = Sure { value: 0.0, off: 0.0 }
 fn wanted(near_edge: f64, away: f64) -> Expected {
     let rings: Vec<Ring> = []
     for (at, x) in [(0.0f64, 9.0f64), (0.25, near_edge), (0.5, near_edge), (1.0, away)] { rings.push(Ring { away: at, along: Sure { value: x, off: 0.0 }, along_push: SURE, across: SURE, across_push: SURE, slide: SURE }) }
-    Expected { digest: "x", points: [1, 2], times: 1.0, way: Sure { value: 2.0, off: 0.02 }, farthest: Sure { value: 2.5, off: 0.0 }, strain: rings.clone(), stress: rings.clone(), core_strain: [], core_stress: [], means: [Ring { away: 1.5, ..rings[0] }] }
+    Expected { digest: "x", points: [1, 2], times: 1.0, way: Sure { value: 2.0, off: 0.02 }, farthest: Sure { value: 2.5, off: 0.0 }, strain: rings.clone(), stress: rings.clone(), core_strain: [], core_stress: [], means: [Ring { away: 1.5, ..rings[0] }], evened: [Evened { away: 1.5, whole: Sure { value: 0.02, off: 0.001 }, between: Sure { value: 0.004, off: 0.0 } }] }
 }
 fn said(verdict: str, way: f64, along: f64) -> Answer fails { Trouble } {
     Answer.parse("$verdict\nmeasure strain\nway $way from ${0.9 * way} to ${1.1 * way}\nalong $along from ${0.9 * along} to ${1.1 * along}\nacross 0 from 0 to 0.0001\n")?
@@ -247,6 +247,8 @@ test "the mean stress around a place at a bent side is the one a formula gives" 
     // the middle of a half ball lies 3/8 of its radius deep, so of 0.005 there stay 0.925 and 0.85
     let means = field.means(m, c, 10.0)
     assert means.len() == 2 && near(means[0].felt.along, 0.005 * 0.925, 0.01) && near(means[1].felt.along, 0.005 * 0.85, 0.01) && means[1].felt.across < 1e-9
+    // the lower side is pushed as hard as the upper one is pulled
+    assert near(means[0].whole, 0.005 * 0.925, 0.01) && means[0].between < 1e-9
     // a wall of 3 mm takes 1.5 mm at most, and one of 1 mm the same half a mm for both
     let (thin, thinner) = (field.means(m, c, 3.0), field.means(m, c, 1.0))
     assert thin.len() == 2 && thin[1].reach == 1.5 && near(thin[1].felt.along, 0.005 * 0.8875, 0.01) && thinner.len() == 1 && near(thinner[0].felt.along, 0.005 * 0.9625, 0.01)
@@ -285,4 +287,16 @@ test "the answer to a fact reads as shares of the limit in its direction" {
     assert answer_of_facts("Killed", limits)? is .Broken { .. }
     // without a number, "ok" is no answer
     assert (try { let _ = answer_of_facts("ok", limits)?; false } catch { trouble => trouble is .Unreadable { .. } })
+}
+
+test "push along the layers counts as pull does, and slide adds to a pull across them" {
+    let (push, slide) = (Tensor { xx: -8.0 }, Tensor { xy: 4.0 })
+    let mains = slide.mains()
+    assert near(mains[0], 4.0, 1e-9) && mains[1].abs() < 1e-9 && near(mains[2], -4.0, 1e-9)
+    assert near(push.whole(), 8.0, 1e-9) && near(slide.whole(), 4.0 * 3.0f64.sqrt(), 1e-9)
+    // equal from all sides, von Mises sees nothing
+    assert near(Tensor { xx: -5.0, yy: -5.0, zz: -5.0 }.whole(), 5.0, 1e-9)
+    // 3 MPa apart and 2 MPa sideways make 4, and the same pushed together 1
+    assert near(Felt { across: 3.0, slide: 2.0 }.between(), 4.0, 1e-9) && near(Felt { across_push: 3.0, slide: 2.0 }.between(), 1.0, 1e-9)
+    assert Felt { across_push: 3.0 }.between() == 0.0
 }

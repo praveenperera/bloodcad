@@ -127,7 +127,8 @@ fn Words.maybe(mut w: Words) -> Option<f64> fails { Trouble } {
 /// The largest pull in MPa that the reference finds for each N, along the layers and across them, 1 mm away from sharp lines and 0.25 mm away
 pub fn Broke.for_each_newton(b: Broke, c: Case, e: Expected) -> (Band, Band) {
     let k = b.size_of_one(c)
-    (e.along(.Stress).times(k), e.across(.Stress).times(k))
+    let (along, across) = e.apart_from_edges(true)
+    (along.times(k), across.times(k))
 }
 /// The same by the largest mean stress around a place, along the layers, for each of `AROUND`
 ///

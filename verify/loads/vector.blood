@@ -48,6 +48,26 @@ pub fn Tensor.trace(t: Tensor) -> f64 { t.xx + t.yy + t.zz }
 /// The sum of all products of two tensors, as in stress times strain
 pub fn Tensor.with(a: Tensor, b: Tensor) -> f64 { a.xx * b.xx + a.yy * b.yy + a.zz * b.zz + 2.0 * (a.xy * b.xy + a.yz * b.yz + a.zx * b.zx) }
 
+/// The three main values, the largest first
+pub fn Tensor.mains(t: Tensor) -> [f64; 3] {
+    let middle = t.trace() / 3.0
+    let rest = Tensor {}.plus(t, 1.0).plus(Tensor { xx: 1.0, yy: 1.0, zz: 1.0 }, -middle)
+    let size = (rest.with(rest) / 6.0).sqrt()
+    if !(size > 0.0) { return [middle, middle, middle] }
+    let turned = rest.xx * (rest.yy * rest.zz - rest.yz * rest.yz) - rest.xy * (rest.xy * rest.zz - rest.yz * rest.zx) + rest.zx * (rest.xy * rest.yz - rest.yy * rest.zx)
+    let angle = std.f64.clamp(turned / (2.0 * size * size * size), -1.0, 1.0).acos() / 3.0
+    let third = 2.0 * std.f64.PI / 3.0
+    [middle + 2.0 * size * angle.cos(), middle + 2.0 * size * (angle - third).cos(), middle + 2.0 * size * (angle + third).cos()]
+}
+/// The largest of von Mises and of the main values, by size, so that a push counts as much as a pull
+pub fn Tensor.whole(t: Tensor) -> f64 {
+    let m = t.mains()
+    let mises = (((m[0] - m[1]) * (m[0] - m[1]) + (m[1] - m[2]) * (m[1] - m[2]) + (m[2] - m[0]) * (m[2] - m[0])) / 2.0).sqrt()
+    std.f64.max(mises, std.f64.max(m[0].abs(), m[2].abs()))
+}
+/// The largest main value that a pull across the layers and the slide between them make together. A push alone makes none
+pub fn Felt.between(a: Felt) -> f64 { let p = (a.across - a.across_push) / 2.0; p + std.f64.hypot(p, a.slide) }
+
 /// A plastic in layers, in MPa. Along them it is equally stiff in all directions. `across` is its stiffness from one layer to the next, and
 /// the slide between layers is softer by the same share
 @derive(Copy, Eq, std.Show) pub struct Stuff { stiffness: f64, ratio: f64, across: f64 }

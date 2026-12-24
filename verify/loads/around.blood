@@ -6,7 +6,11 @@ pub const AROUND: [f64; 2] = [1.0, 2.0]
 const MOST_CUBES: f64 = 3_000_000.0
 
 /// The largest mean stress over the stiffness around any place, within some distance of it
-@derive(Copy, Eq, std.Show) pub struct Mean { reach: f64, felt: Felt }
+@derive(Copy, Eq, std.Show) pub struct Mean {
+    reach: f64, felt: Felt
+    /// The largest `Tensor.whole` and `Felt.between` of a mean, over the stiffness
+    whole: f64, between: f64
+}
 
 /// The stress in small cubes, for a mean around many places
 struct Cubes {
@@ -27,7 +31,7 @@ pub fn Field.means(s: Field, m: Mesh, c: Case, thinnest: f64) -> Vec<Mean> {
         let reach = std.f64.min(far, thinnest / 2.0)
         // a ball of fewer cubes would be too rough
         if reach < 2.9 * cubes.size || out.any({ one => one.reach == reach }) { continue }
-        let most = Felt {}
+        let (most, whole, between) = (Felt {}, 0.0f64, 0.0f64)
         // points of the mesh are far apart inside of the part, so places in between count too
         let places = [m.points[a] for a in 0..m.points.len() if s.is_corner[a]]
         let step = std.f64.max((reach / 4.0 / cubes.size).floor(), 1.0).to_u64()
@@ -35,8 +39,13 @@ pub fn Field.means(s: Field, m: Mesh, c: Case, thinnest: f64) -> Vec<Mean> {
         for k in 0..few[2] { for j in 0..few[1] { for i in 0..few[0] {
             if cubes.is_in[(k * step * cubes.wide[1] + j * step) * cubes.wide[0] + i * step] { places.push(cubes.middle(i * step, j * step, k * step)) }
         } } }
-        for at in places { if cubes.around(at, reach) is .Some(stress) { most = most.most(stress.felt(c.up, side).over(c.stuff)) } }
-        out.push(Mean { reach, felt: most })
+        for at in places { if cubes.around(at, reach) is .Some(stress) {
+            let felt = stress.felt(c.up, side)
+            most = most.most(felt.over(c.stuff))
+            whole = std.f64.max(whole, stress.whole() / c.stuff.stiffness)
+            between = std.f64.max(between, felt.between() / c.stuff.stiffness)
+        } }
+        out.push(Mean { reach, felt: most, whole, between })
     }
     out
 }
