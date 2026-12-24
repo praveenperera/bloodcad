@@ -1,0 +1,240 @@
+namespace cad
+
+// Ties the statements in proofs/lean/ to this package. `proofs.main` puts this file into a copy of it, where it can call what is private.
+// Each example comes from Lean, which worked it out with fractions. The numbers here round, so each comparison has a limit, in steps of
+// `EPS` times the size of the numbers that go into it
+
+/// The gap between 1 and the next number
+const EPS: f64 = 2.220_446_049_250_313e-16
+fn tie_near(a: f64, b: f64, slack: f64) -> bool { (a - b).abs() <= slack }
+
+/// One line of a file from Lean: what goes in, and what has to come out
+struct TieExample { name: str, given: Vec<f64>, found: Vec<f64> }
+
+/// A fraction, rounded once for each of its two numbers and once for the division
+fn tie_number(word: str) -> f64 fails { std.Malformed } {
+    let parts = word.split("/")
+    if parts.len() == 1 { std.num.parse_f64(parts[0])? } else { std.num.parse_f64(parts[0])? / std.num.parse_f64(parts[1])? }
+}
+fn tie_numbers(text: str) -> Vec<f64> fails { std.Malformed } { [tie_number(word)? for word in text.split(" ") if !word.is_empty()] }
+
+/// The lines of a file whose name comes first, and at least `least` of them, so that an empty file is no proof
+fn tie_lines(file: str, name: str, least: u64) -> Vec<str> needs { std.sys.Fs, std.test.Asserts } fails { std.sys.IoError, std.Malformed } {
+    let out = [line.clone() for line in std.sys.Fs.read_text("examples/$file.txt")?.lines() if line.starts_with("$name ")]
+    assert out.len() >= least
+    out
+}
+fn tie_examples(file: str, name: str, least: u64) -> Vec<TieExample> needs { std.sys.Fs, std.test.Asserts } fails { std.sys.IoError, std.Malformed } {
+    let out: Vec<TieExample> = []
+    for line in tie_lines(file, name, least)? {
+        let numbers = line[name.len()..line.len()].clone()
+        let halves = numbers.split("=")
+        out.push(TieExample { name: name.clone(), given: tie_numbers(halves[0])?, found: tie_numbers(halves[1])? })
+    }
+    out
+}
+fn tie_whole(text: str) -> Vec<u64> fails { std.Malformed } { [tie_number(word)?.to_u64() for word in text.split(" ") if !word.is_empty()] }
+
+fn tie_place(n: [f64], at: u64) -> V3 { v3(n[at], n[at + 1], n[at + 2]) }
+fn tie_map(n: [f64], at: u64) -> Affine { Affine { x: tie_place(n, at), y: tie_place(n, at + 3), z: tie_place(n, at + 6), origin: tie_place(n, at + 9) } }
+
+/// Whether a map is the one from Lean, within `64 EPS` for each unit of its size. An angle takes most of that, as degrees and back
+fn tie_same_map(m: Affine, found: [f64], reach: f64) -> bool {
+    let slack = 64.0 * EPS * (1.0 + reach)
+    let there = Placement { map: m }.numbers()
+    for k in 0..12u64 { if !tie_near(there[k], found[k], slack) { return false } }
+    tie_near(m.x.cross(m.y).dot(m.z), found[12], slack) && m.mirrors() == (found[12] < 0.0)
+}
+
+test "maps are those of the proofs" {
+    provide { std.sys.Host } {
+        for e in tie_examples("maps", "turn", 200)? {
+            let g = e.given
+            let through = tie_place(g, 5)
+            let map = Affine.turn(std.f64.atan2(g[0], g[1]) * 180.0 / std.f64.PI, Axis { through, direction: Direction.new(tie_place(g, 2))? })
+            assert tie_same_map(map, e.found, through.len())
+        }
+        for e in tie_examples("maps", "mirror", 20)? {
+            let through = tie_place(e.given, 3)
+            let map = Affine.mirror(Plane.facing(through, Direction.new(tie_place(e.given, 0))?)?)
+            assert tie_same_map(map, e.found, through.len())
+        }
+        for e in tie_examples("maps", "then", 20)? {
+            // the second map stretches by up to 3 and moves by less than 20
+            assert tie_same_map(tie_map(e.given, 0).then(tie_map(e.given, 12)), e.found, 4.0 * tie_map(e.given, 0).origin.len() + 20.0)
+        }
+    }
+}
+
+/// Random numbers that are the same every time
+struct TieDice { state: u64 }
+fn TieDice.between(mut d: TieDice, low: f64, high: f64) -> f64 {
+    d.state = (d.state * 1_103_515_245 + 12_345) % 2_147_483_648
+    low + (high - low) * (d.state / 64 % 1_048_576).to_f64() / 1_048_576.0
+}
+fn TieDice.place(mut d: TieDice, reach: f64) -> V3 {
+    let (x, y, z) = (d.between(-reach, reach), d.between(-reach, reach), d.between(-reach, reach))
+    v3(x, y, z)
+}
+fn TieDice.way(mut d: TieDice) -> Direction fails { ShapeError } {
+    let v = d.place(1.0)
+    Direction.new(if v.len() < 0.01 { v3(0.0, 0.0, 1.0) } else { v })?
+}
+
+test "turns and mirrors keep lengths and go back, for random ones" {
+    let d = TieDice { state: 7 }
+    for _ in 0..2000 {
+        let (degrees, through, way) = (d.between(-720.0, 720.0), d.place(100.0), d.way()?)
+        let axis = Axis { through, direction: way }
+        let (turn, mirror) = (Affine.turn(degrees, axis), Affine.mirror(Plane.facing(through, way)?))
+        let (p, q) = (d.place(100.0), d.place(100.0))
+        // every number is below 1000 mm
+        let slack = 64.0 * EPS * 1000.0
+        assert turn.then(Affine.turn(-degrees, axis)).point(p).distance_to(p) <= slack
+        assert mirror.then(mirror).point(p).distance_to(p) <= slack
+        for m in [turn, mirror] { assert tie_near(m.point(p).distance_to(m.point(q)), p.distance_to(q), slack) }
+        assert tie_near(turn.x.cross(turn.y).dot(turn.z), 1.0, 64.0 * EPS) && !turn.mirrors()
+        assert tie_near(mirror.x.cross(mirror.y).dot(mirror.z), -1.0, 64.0 * EPS) && mirror.mirrors()
+        // `Placement.inverse` goes back too
+        let place = Placement.new(turn)?
+        assert place.then(place.inverse()).point(p).distance_to(p) <= slack
+    }
+}
+
+fn tie_pyramid(corners: [u64]) -> Solid fails { ShapeError } {
+    let points: Vec<V3> = [ORIGIN, v3(4.0, 3.0, 0.0), v3(4.0, 0.0, 0.0), v3(0.0, 3.0, 0.0), v3(1.0, 1.0, 5.0)]
+    Solid.from_triangles(points, corners.to_vec())?
+}
+
+test "sides, mirrored sides and volumes are those of the proofs" {
+    provide { std.sys.Host } {
+        let line = tie_lines("solids", "pairs", 1)?[0].split("=")
+        let corners = tie_whole(line[0][6..line[0].len()])?
+        let s = tie_pyramid(corners)?
+        // the points keep their numbers, as they come in the order of the first corner that has them
+        assert s.corners == corners && s.pair == tie_whole(line[1])?
+        let line = tie_lines("solids", "mirrored", 1)?[0].split("=")
+        let turned = s.mirrored_onto(s.points.clone(), s.faces.clone())
+        let both = turned.corners.clone()
+        for h in turned.pair { both.push(h) }
+        assert both == tie_whole(line[1])?
+        for e in tie_examples("solids", "volume", 60)? {
+            let moved = s.moved(tie_map(e.given, 0))?
+            // six products of three lengths below 200 mm
+            assert tie_near(volume_inside(moved.points, moved.corners, tie_place(e.given, 12)), e.found[0], 64.0 * EPS * 200.0 * 200.0 * 200.0)
+            assert tie_near(moved.volume(), e.found[0], 1e-11 * e.found[0])
+            assert tie_near(moved.volume_props().volume, e.found[0], 1e-11 * e.found[0])
+        }
+    }
+}
+
+/// Solids with flat, round and inner surfaces
+fn tie_solids() -> Vec<Solid> fails { ShapeError } {
+    let block = box(30.0, 20.0, 10.0, .Center(ORIGIN))?
+    let hollow = cut(block, box(20.0, 10.0, 5.0, .Center(ORIGIN))?)?
+    let ball = sphere(8.0)?
+    [cut(hollow, box(5.0, 5.0, 40.0, .Center(ORIGIN))?)?, hollow, union(block, ball.moved(Affine.shift(v3(12.0, 8.0, 3.0)))?)?, block]
+}
+
+test "random moves keep a solid closed and scale its volume, from wherever it is measured" {
+    let d = TieDice { state: 11 }
+    for s in tie_solids()? { for _ in 0..50 {
+        let m = Affine { x: d.place(2.0), y: d.place(2.0), z: d.place(2.0), origin: d.place(50.0) }
+        let det = m.x.cross(m.y).dot(m.z)
+        if det.abs() < 0.1 { continue }
+        let t = s.moved(m)?
+        // what `Closed` in proofs/lean/Proofs/Mesh.lean says about corners and pairs
+        for h in 0..t.corners.len() {
+            let g = t.pair[h]
+            assert g < t.corners.len() && t.pair[g] == h && t.corners[g] == t.corners[after(h)] && t.corners[after(g)] == t.corners[h]
+        }
+        // each triangle adds a rounded product of three lengths below 300 mm
+        let slack = 16.0 * EPS * t.triangle_count().to_f64() * 300.0 * 300.0 * 300.0
+        assert tie_near(t.volume(), det.abs() * s.volume(), slack)
+        assert tie_near(volume_inside(t.points, t.corners, d.place(100.0)), t.volume(), slack)
+    } }
+}
+
+/// The height at which `snap_latch` makes an arm this wide, with its usual slope of 45 degrees
+fn tie_latch(thickness: f64, wide: f64, modulus: f64, out: f64, length: f64, nose: f64, tab: f64) -> SnapLatchSpec {
+    let grip = out - 0.2
+    SnapLatchSpec {
+        length, thickness, height: wide - 0.2 - JOINT_WALL / 2.0 - (grip + 0.4), lid: 1.0, grip, allowed_strain: 0.5, modulus, nose, tab,
+        least_force: 0.0, most_force: 1e5
+    }
+}
+/// Whether two numbers agree in all but the last few digits
+fn tie_close(a: f64, b: f64) -> bool { tie_near(a, b, 64.0 * EPS * b.abs()) }
+
+test "arms bend as in the proofs" {
+    provide { std.sys.Host } {
+        for e in tie_examples("arms", "arm", 4)? {
+            let g = e.given
+            let l = snap_latch(tie_latch(g[0], g[1], g[2], g[3], g[4], g[5], g[6]))?
+            assert tie_close(l.joint.strain ?? 0.0, e.found[0]) && tie_close(l.force, e.found[1])
+            assert tie_close(l.tab_force, e.found[2]) && tie_close(l.swing, e.found[3])
+            let clip = snap_fit(SnapFitSpec { length: g[4], thickness: g[0], width: 6.0, grip: g[3] - 0.2, allowed_strain: 0.5 })?
+            assert tie_close(clip.strain ?? 0.0, e.found[0])
+        }
+        for e in tie_examples("arms", "bend", 36)? {
+            let g = e.given
+            let at = SnapBend { long: g[2], down: g[1], middle: g[0] / 2.0 }.at(v2(g[3], g[0] / 2.0))
+            // the middle of the beam only sinks, by up to a few mm
+            assert at.x == g[3] && tie_near(g[0] / 2.0 - at.y, e.found[0], 64.0 * EPS * 4.0)
+        }
+    }
+}
+
+/// The strain at the held end of an arm and how far it goes out at its nose and at `to`, added up in small steps from the moment of a push
+/// there with this force. Nothing here comes from the formulas of the program
+fn tie_bent(spec: SnapLatchSpec, wide: f64, force: f64, to: f64) -> (f64, f64, f64) {
+    let stiff = spec.modulus * wide * spec.thickness.pow(3.0) / 12.0
+    let steps: u64 = 20_000
+    let step = to / steps.to_f64()
+    let (slope, out, nose): (f64, f64, f64) = (0.0, 0.0, 0.0)
+    for i in 0..steps {
+        let x = (i.to_f64() + 0.5) * step
+        let bend = force * (to - x) / stiff
+        // the nose lies between two steps, where the way is nearly straight
+        let left = (spec.length - i.to_f64() * step).min(step)
+        if left > 0.0 { nose = out + slope * left + bend * left * left / 2.0 }
+        out += slope * step + bend * step * step / 2.0
+        slope += bend * step
+    }
+    (force * to * spec.thickness / 2.0 / stiff, nose, out)
+}
+
+test "random arms bend as a beam does, and a finger never strains them more" {
+    let d = TieDice { state: 23 }
+    for _ in 0..60 {
+        let (thickness, wide, long) = (d.between(1.0, 2.0), d.between(8.0, 16.0), d.between(15.0, 40.0))
+        let spec = tie_latch(thickness, wide, d.between(1000.0, 4000.0), d.between(0.5, 1.1), long, d.between(3.0, 8.0), d.between(3.0, 10.0))
+        let l = snap_latch(spec)?
+        let (strain, out, end) = (l.joint.strain ?? 0.0, spec.grip + spec.clearance, long + spec.nose + spec.tab)
+        // the steps miss by less than a millionth
+        let (own, nose, _) = tie_bent(spec, wide, l.force, long)
+        assert tie_near(own, strain, 1e-9 * strain) && tie_near(nose, out, 1e-6 * out)
+        let (pulled, nose, far) = tie_bent(spec, wide, l.tab_force, end)
+        assert tie_near(nose, out, 1e-6 * out) && tie_near(far, l.swing, 1e-6 * far)
+        assert pulled <= strain && l.tab_force <= l.force
+    }
+}
+
+test "every cell has the loops and triangles of the proofs" {
+    provide { std.sys.Host } {
+        for e in tie_examples("cells", "edge", 12)? {
+            let edge = e.given[0].to_u64()
+            let (low, high) = cell_edge(edge)
+            assert [low, high, edge_faces(edge)] == [e.found[0].to_u64(), e.found[1].to_u64(), e.found[2].to_u64()] && edge_between(low, high) == edge
+        }
+        let (loops, ways) = (tie_lines("cells", "loops", 256)?, tie_lines("cells", "ways", 256)?)
+        let patterns = cell_patterns()
+        assert loops.len() == 256 && ways.len() == 256 && patterns.len() == 256
+        for full in 0..256u64 {
+            let mine = [std.text.join(["$e" for e in ring], " ") for ring in cell_loops(full)]
+            assert loops[full].trim() == "loops $full = ${std.text.join(mine, " | ")}".trim()
+            let mine = [std.text.join(["${t[0]} ${t[1]} ${t[2]}" for t in way], " ") for way in patterns[full].ways]
+            assert ways[full].trim() == "ways $full = ${std.text.join(mine, " | ")}".trim()
+        }
+    }
+}

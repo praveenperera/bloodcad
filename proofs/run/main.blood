@@ -1,0 +1,239 @@
+namespace proofs
+
+/// What the command can do. Each part needs none of the others
+@derive(Copy, Eq, std.Show) enum Part { Lean, Ties, Faults, Tla, Open }
+
+fn Part.parse(word: str) -> Option<Part> {
+    match word { "lean" => .Some(.Lean), "ties" => .Some(.Ties), "faults" => .Some(.Faults), "tla" => .Some(.Tla), "open" => .Some(.Open), _ => .None }
+}
+
+/// Why something does not hold
+@derive(Eq, std.Show) struct Wrong { why: str }
+
+const USAGE: str = "blood run proofs.main -- [PART]    in the folder proofs/run/, all parts without one
+  lean             checks the proofs, prints the axioms that they use, and compares the examples
+  ties             runs the real code on the examples and on random numbers
+  faults [WORD]    puts faults into a copy of the code, and shows that the ties find each one
+  tla              checks the orders of steps in which exports write files, with WarpSpec
+  open             tests of faults that a proof found and that are still there"
+
+pub fn main() -> u8 needs { Machine, std.sys.Env } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if !std.sys.Fs.exists("../lean/lakefile.toml")? || args.len() > 2 { say(USAGE); return 2 }
+    let parts: Vec<Part> = [.Lean, .Ties, .Faults, .Tla, .Open]
+    if args.len() > 0 {
+        let .Some(part) = Part.parse(args[0]) else { say(USAGE); return 2 }
+        parts = [part]
+    }
+    let only = if args.len() == 2 { args[1].clone() } else { "" }
+    for part in parts {
+        try {
+            match part { .Lean => lean()?, .Ties => ties()?, .Faults => faults(only)?, .Tla => tla()?, .Open => open()? }
+        } catch {
+            Wrong { why } => { tell("FAIL ${why.trim()}")?; return 1 }
+            _ => ?
+        }
+    }
+    0
+}
+
+/// Everything of the machine that a part uses
+bundle Machine = { std.sys.Fs, std.sys.Process, std.sys.Stdio }
+
+fn tell(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out("$line\n")? }
+fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(line) }
+fn read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.read_text(path) catch { std.Malformed { .. } => fail std.sys.IoError { kind: .Invalid, path: path.clone() }, _ => ? }
+}
+fn save(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write(path, std.bytes.of_str(text))? }
+
+/// Runs a program in a folder to its end, and gives whether it was well and all that it said
+fn ran(program: str, args: [str], folder: str) -> (bool, str) needs { Machine } {
+    let command = std.sys.command(program)
+    for arg in args { command.args.push(arg.clone()) }
+    command.stderr = .MergeStdout
+    command.cwd = folder.clone()
+    try {
+        let output = std.sys.Process.run_status(command)?
+        (output.status is .Code(0), output.stdout.clone())
+    } catch { std.sys.IoError { .. } => (false, "$program could not be started") }
+}
+/// Goes on only when the program was well
+fn must(program: str, args: [str], folder: str) -> str needs { Machine } fails { Wrong } {
+    let (good, said) = ran(program, args, folder)
+    if !good { fail Wrong { why: "$program ${std.text.join(args.to_vec(), " ")}\n$said" } }
+    said
+}
+
+/// The names of the files in a folder with this ending, in order
+fn files(folder: str, ending: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out = [entry.name.clone() for entry in std.sys.Fs.list(folder)? if entry.name.ends_with(ending)]
+    out.sort()
+    out
+}
+
+const EXAMPLES: str = "../../build/proofs/examples"
+/// What Lean itself stands on
+const AXIOMS: [str; 3] = ["propext", "Classical.choice", "Quot.sound"]
+
+fn lean() needs { Machine } fails { Wrong, std.sys.IoError } {
+    let _ = must("lake", ["build"], "../lean")?
+    let said = must("lake", ["env", "lean", "Axioms.lean"], "../lean")?
+    let count: u64 = 0
+    for line in said.replace("\n ", " ").lines() {
+        let halves = line.split(" depends on axioms: ")
+        if halves.len() != 2 {
+            if !line.ends_with("does not depend on any axioms") { fail Wrong { why: "cannot read this about axioms: $line" } }
+            count += 1
+            continue
+        }
+        for name in halves[1].replace("[", "").replace("]", "").split(",") {
+            if !AXIOMS.to_vec().contains(name.trim()) { fail Wrong { why: "${halves[0]} stands on ${name.trim()}, which is not proven" } }
+        }
+        count += 1
+    }
+    let asked = [line.clone() for line in read("../lean/Axioms.lean")?.lines() if line.starts_with("#print axioms ")]
+    if count == 0 || count != asked.len() { fail Wrong { why: "Lean told the axioms of $count statements, not of ${asked.len()}" } }
+    tell("ok   $count statements, all proven. They stand on no more than ${std.text.join(AXIOMS.to_vec(), ", ")}, which belong to Lean")?
+
+    std.sys.Fs.make_dir_all(EXAMPLES)?
+    let _ = must("../lean/.lake/build/bin/examples", [EXAMPLES.clone()], ".")?
+    for name in files(EXAMPLES, ".txt")? {
+        if !std.sys.Fs.exists("../examples/$name")? || std.sys.Fs.read("$EXAMPLES/$name")? != std.sys.Fs.read("../examples/$name")? {
+            fail Wrong { why: "Lean writes another examples/$name now. If the change is meant, copy the file from build/proofs/examples" }
+        }
+    }
+    tell("ok   the examples are those that Lean writes")?
+}
+
+/// A copy of the packages that the ties look into, without their own tests
+const ROOM: str = "../../build/proofs/room"
+const PACKAGES: [str; 3] = ["cad", "check", "print"]
+
+/// Brings the copy up to the code of now. Files that are right already stay, which keeps the cache of the compiler
+fn furnish() needs { Machine } fails { Wrong, std.sys.IoError } {
+    let put: Vec<(str, str)> = [("../../package.lock", "package.lock")]
+    for name in files("../examples", ".txt")? { put.push(("../examples/$name", "examples/$name")) }
+    for package in PACKAGES {
+        for name in files("../../$package", ".blood")? { if !name.ends_with("_tests.blood") { put.push(("../../$package/$name", "$package/$name")) } }
+        put.push(("../tie/${package}_ties_tests.blood", "$package/${package}_ties_tests.blood"))
+        std.sys.Fs.make_dir_all("$ROOM/$package")?
+        // a file that is gone from the code, or that a run that was stopped left here
+        for name in files("$ROOM/$package", ".blood")? { if !put.any({ one => one.1 == "$package/$name" }) { std.sys.Fs.remove("$ROOM/$package/$name")? } }
+    }
+    std.sys.Fs.make_dir_all("$ROOM/examples")?
+    for (from, to) in put { write_new("$ROOM/$to", std.sys.Fs.read(from)?)? }
+    write_new("$ROOM/workspace.blood", std.bytes.of_str("Workspace { members: [\"cad\", \"check\", \"print\"] }\n"))?
+    let _ = must("blood", ["pkg", "fetch"], ROOM)?
+}
+fn write_new(path: str, bytes: Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(path)? || std.sys.Fs.read(path)? != bytes { std.sys.Fs.write(path, bytes)? }
+}
+
+/// How a run of tests ended
+struct Tally { passed: u64, failed: u64, refused: u64, said: str }
+
+/// Runs the tests of one package whose names contain `word`
+fn tested(package: str, word: str, mode: str) -> Tally needs { Machine } fails { Wrong } {
+    let args: Vec<str> = ["test", "./$package", mode.clone(), "--timeout", "120", "--db", "db"]
+    if !word.is_empty() { args.push("-k"); args.push(word.clone()) }
+    let (_, said) = ran("blood", args, ROOM)
+    for line in said.lines() {
+        if !line.contains("listed=") { continue }
+        return Tally { passed: number(line, "passed=")?, failed: number(line, "failed=")?, refused: number(line, "refused=")?, said }
+    }
+    fail Wrong { why: "blood test ./$package said no result:\n$said" }
+}
+fn number(line: str, mark: str) -> u64 fails { Wrong } {
+    for word in line.split(" ") { if word.starts_with(mark) { return std.text.parse_u64(word[mark.len()..word.len()]) catch { std.Malformed { .. } | std.Overflow { .. } => fail Wrong { why: line.clone() } } } }
+    fail Wrong { why: "no $mark in: $line" }
+}
+
+/// The names of the tests in a file
+fn titles(text: str) -> Vec<str> { [line.split("\"")[1].clone() for line in text.lines() if line.starts_with("test \"")] }
+
+fn ties() needs { Machine } fails { Wrong, std.sys.IoError } {
+    furnish()?
+    for package in PACKAGES {
+        let due = titles(read("../tie/${package}_ties_tests.blood")?).len()
+        let tally = tested(package, "", "--dev")?
+        if tally.passed != due || tally.failed + tally.refused > 0 { fail Wrong { why: "${tally.passed} of $due ties of $package hold\n${tally.said}" } }
+        tell("ok   $due ties of $package hold")?
+    }
+}
+
+fn faults(only: str) needs { Machine } fails { Wrong, std.sys.IoError } {
+    furnish()?
+    let done: u64 = 0
+    for fault in seeded() {
+        if !fault.name.contains(only) { continue }
+        let path = "$ROOM/${fault.file}"
+        let right = read(path)?
+        if right.split(fault.right).len() != 2 { fail Wrong { why: "${fault.name}: ${fault.file} does not have this just once: ${fault.right}" } }
+        save(path, right.replace(fault.right, fault.wrong))?
+        let tally = tested(fault.file.split("/")[0], fault.found_by, "--dev") catch { e => { save(path, right)?; fail e } }
+        save(path, right)?
+        // code that does not compile proves nothing about the tie
+        if tally.refused > 0 { fail Wrong { why: "${fault.name}: does not compile\n${tally.said}" } }
+        if tally.failed != 1 { fail Wrong { why: "${fault.name}: no tie found it\n${tally.said}" } }
+        tell("ok   ${fault.name}: found by \"${fault.found_by}\"")?
+        done += 1
+    }
+    if done == 0 { fail Wrong { why: "there is no fault with \"$only\" in its name" } }
+    tell("ok   $done faults were put into the code, and each was found")?
+}
+
+fn open() needs { Machine } fails { Wrong, std.sys.IoError } {
+    furnish()?
+    for package in PACKAGES {
+        if !std.sys.Fs.exists("../open/$package")? { continue }
+        for name in files("../open/$package", ".blood")? {
+            let path = "$ROOM/$package/$name"
+            let text = read("../open/$package/$name")?
+            save(path, text)?
+            for title in titles(text) {
+                let tally = tested(package, title, "--release") catch { e => { std.sys.Fs.remove(path)?; fail e } }
+                if tally.refused > 0 || tally.passed + tally.failed != 1 { std.sys.Fs.remove(path)?; fail Wrong { why: "open/$package/$name: \"$title\" could not run\n${tally.said}" } }
+                tell(if tally.failed == 0 { "GONE \"$title\" holds now. Move the test to those of $package/" } else { "OPEN \"$title\" still fails" })?
+            }
+            std.sys.Fs.remove(path)?
+        }
+    }
+}
+
+/// What is expected of a model, by the beginning of the name of its settings
+@derive(Copy, Eq, std.Show) enum Expected {
+    /// Each statement holds in every order
+    Holds
+    /// The code as it is now breaks the last statement
+    Open
+    /// A fault that was put into the model breaks the last statement
+    Fault
+    /// Nothing that the code could do in full keeps the last statement
+    Limit
+}
+fn Expected.of(name: str) -> Expected fails { Wrong } {
+    match name.split("_")[0] { "holds" => .Holds, "open" => .Open, "fault" => .Fault, "limit" => .Limit, _ => fail Wrong { why: "tla/$name does not begin with holds_, open_, fault_ or limit_" } }
+}
+
+// what WarpSpec says, without the parts that nothing here needs
+@derive(std.Json) struct Verdict { result: str, violation: Option<Broken>, stats: Option<Stats> }
+@derive(std.Json) struct Broken { property: str }
+@derive(Copy, std.Json) struct Stats { distinct: u64 }
+
+fn tla() needs { Machine } fails { Wrong, std.sys.IoError } {
+    for name in files("../tla", ".cfg")? {
+        let expected = Expected.of(name)?
+        let (_, said) = ran("warpspec", ["check", "Save.tla", name.clone(), "--cpu", "--threads", "2", "--json"], "../tla")
+        let verdict = std.json.decode<Verdict>(said) catch { std.json.Bad { .. } => fail Wrong { why: "tla/$name: $said" } }
+        let settings = read("../tla/$name")?.trim().split(" ")
+        let last = settings[settings.len() - 1].clone()
+        if expected == .Holds {
+            if verdict.result != "ok" { fail Wrong { why: "tla/$name does not hold: $said" } }
+            tell("ok   $name: holds in all ${if verdict.stats is .Some(s) { s.distinct } else { 0 }} states")?
+            continue
+        }
+        if !(verdict.violation is .Some(broken) && broken.property == last) { fail Wrong { why: "tla/$name should break $last: $said" } }
+        tell(match expected { .Open => "OPEN $name: the code of now can break $last", .Limit => "note $name: nothing keeps $last here", _ => "ok   $name: the fault breaks $last" })?
+    }
+}

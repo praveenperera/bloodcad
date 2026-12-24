@@ -1,0 +1,8 @@
+/// `proofs`: checks the proofs of BloodCAD and what ties them to its code. proofs/README.md tells more. It is no part of the workspace, so
+/// that no other build waits for it
+Package {
+    name: "proofs"
+    version: "0.1.0"
+    entry: "proofs.main"
+    caps: [.Fs, .Stdio, .Env, .Process]
+}

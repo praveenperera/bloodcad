@@ -1,0 +1,30 @@
+namespace check
+
+test "the checker measures the volume of the proofs" {
+    provide { std.sys.Host } {
+        let count: u64 = 0
+        let corners: Vec<u64> = []
+        let points = [Point { x: 0.0, y: 0.0, z: 0.0 }, Point { x: 4.0, y: 3.0, z: 0.0 }, Point { x: 4.0, y: 0.0, z: 0.0 }, Point { x: 0.0, y: 3.0, z: 0.0 }, Point { x: 1.0, y: 1.0, z: 5.0 }]
+        for line in std.sys.Fs.read_text("examples/solids.txt")?.lines() {
+            let halves = line.split(" = ")
+            let words = halves[0].split(" ")
+            if words[0] == "pairs" { for word in words[1..words.len()] { corners.push(std.text.parse_u64(word)?) } }
+            if words[0] != "volume" { continue }
+            let map: Vec<f64> = []
+            for word in words[1..13] { map.push(tie_number(word)?) }
+            let want = tie_number(halves[1])?
+            let own: Vec<Point> = [points[c] for c in corners]
+            let placed: Vec<Point> = Mesh.from_corners(own).placed(map)
+            let found = Mesh.from_corners(placed).report_here()
+            // `placed` leaves the corners as they are, so a mirror turns the solid inside out
+            assert (found.volume.abs() - want).abs() <= 1e-11 * want && found.bad_edges == 0
+            count += 1
+        }
+        assert count >= 60
+    }
+}
+
+fn tie_number(word: str) -> f64 fails { std.Malformed } {
+    let parts = word.split("/")
+    if parts.len() == 1 { std.num.parse_f64(parts[0])? } else { std.num.parse_f64(parts[0])? / std.num.parse_f64(parts[1])? }
+}

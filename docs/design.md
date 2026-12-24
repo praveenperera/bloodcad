@@ -260,6 +260,11 @@ the results differ. Run it after a change to `cad/boolean*.blood`: [kernel.md](k
   `blood test PACKAGE -k 'TEXT'` to see them. `Tasks.Deterministic` only works without `--release`, so a test that needs
   it goes into `check`.
 
+## Proofs
+
+`proofs/` proves a few statements about the geometry in Lean and tries the steps of `print.save` in TLA+. Tests tie both to the code.
+It is optional and has a command and a [page](../proofs/README.md) of its own. Nothing else needs it.
+
 ## Names that survive an edit
 
 Every triangle of a `Solid` knows the number of the model face it came from, and

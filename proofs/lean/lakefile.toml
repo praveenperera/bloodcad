@@ -1,0 +1,9 @@
+name = "proofs"
+defaultTargets = ["Proofs", "examples"]
+
+[[lean_lib]]
+name = "Proofs"
+
+[[lean_exe]]
+name = "examples"
+root = "Main"

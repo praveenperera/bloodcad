@@ -1,0 +1,25 @@
+namespace proofs
+
+/// A fault that somebody could make in the code, and the tie that has to find it
+struct Fault { name: str, file: str, right: str, wrong: str, found_by: str }
+
+fn seeded() -> Vec<Fault> {
+    [
+        Fault { name: "turn the wrong way", file: "cad/affine.blood", right: "v.times(c).plus(d.cross(v).times(s))", wrong: "v.times(c).plus(v.cross(d).times(s))", found_by: "maps are those" }
+        Fault { name: "turn that shrinks", file: "cad/affine.blood", right: "d.dot(v) * (1.0 - c)", wrong: "d.dot(v) * (1.0 + c)", found_by: "turns and mirrors" }
+        Fault { name: "mirror that flattens", file: "cad/affine.blood", right: "minus(n.times(2.0 * n.y))", wrong: "minus(n.times(1.0 * n.y))", found_by: "maps are those" }
+        Fault { name: "maps in the other order", file: "cad/affine.blood", right: "origin: next.point(first.origin),\n    }\n}\n\n/// Whether", wrong: "origin: next.vector(first.origin),\n    }\n}\n\n/// Whether", found_by: "maps are those" }
+        Fault { name: "mirrored corners not swapped", file: "cad/solid.blood", right: "corners.push(s.corners[3 * t + 2])\n        corners.push(s.corners[3 * t + 1])", wrong: "corners.push(s.corners[3 * t + 1])\n        corners.push(s.corners[3 * t + 2])", found_by: "sides, mirrored" }
+        Fault { name: "mirrored pairs mixed up", file: "cad/solid.blood", right: "other / 3 * 3 + 2 - other % 3", wrong: "other / 3 * 3 + (4 - other % 3) % 3", found_by: "random moves keep" }
+        Fault { name: "volume with one corner from the origin", file: "cad/solid.blood", right: "let c = points[corners[3 * t + 2]].minus(o)", wrong: "let c = points[corners[3 * t + 2]]", found_by: "random moves keep" }
+        Fault { name: "volume of the checker with a side turned around", file: "check/mesh.blood", right: "six += t.at[0].minus(first.low).dot(u.cross(v))", wrong: "six += t.at[0].minus(first.low).dot(v.cross(u)).abs()", found_by: "the checker measures" }
+        Fault { name: "force of an arm that pushes against both ends", file: "cad/joint_latch.blood", right: "top * t * t * t * out / (4.0 * long", wrong: "top * t * t * t * out / (3.0 * long", found_by: "arms bend as in" }
+        Fault { name: "force at the tab from the wrong length", file: "cad/joint_latch.blood", right: "(3.0 * (long + spec.nose + spec.tab) - long)", wrong: "(3.0 * (long + spec.tab) - long)", found_by: "random arms bend" }
+        Fault { name: "strain of a beam held at both ends", file: "cad/joint_snap.blood", right: "let strain = 1.5 * t * hook", wrong: "let strain = 3.0 * t * hook", found_by: "arms bend as in" }
+        Fault { name: "curve of the bent arm", file: "cad/joint_snap.blood", right: "(3.0 * x * x - x * x * x) / 2.0", wrong: "(2.0 * x * x - x * x * x) / 1.0", found_by: "arms bend as in" }
+        Fault { name: "loop of a cell that ends one corner early", file: "cad/voxel_solid.blood", right: "while full >> ring[(k + 3) % 4] & 1 == 1 { k = (k + 3) % 4 }", wrong: "if full >> ring[(k + 3) % 4] & 1 == 1 { k = (k + 3) % 4 }", found_by: "every cell has" }
+        Fault { name: "side of a triangle in a face of the cell", file: "cad/voxel_solid.blood", right: "k + 2 == n || edge_faces(ring[k]) & edge_faces(ring[n - 1]) == 0", wrong: "k + 2 == n || edge_faces(ring[k]) & edge_faces(ring[0]) == 0 || true", found_by: "every cell has" }
+        Fault { name: "export that lists its files too late", file: "print/save.blood", right: "        write_record(folder, during)?\n", wrong: "", found_by: "wherever an export stops" }
+        Fault { name: "export that does not ask whose a file is", file: "print/save.blood", right: "            if old is .Some(now) { check_ours(folder, path, now, record)? }\n", wrong: "", found_by: "wherever an export stops" }
+    ]
+}
