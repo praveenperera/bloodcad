@@ -1,0 +1,8 @@
+namespace box_trial
+
+test "a plate with a hole has the volume of both" {
+    let plate = cad.Loop.rounded_rectangle(20.0, 10.0, 2.0)?.drawing()?.extrude(3.0)?
+    let hole = cad.Loop.circle(2.0)?.drawing()?.extrude(3.0)?
+    let left = cad.cut(plate, hole)?.volume()
+    assert (left - 3.0 * (200.0 - 4.0 * (4.0 - std.f64.PI) - 4.0 * std.f64.PI)).abs() < 0.5
+}
