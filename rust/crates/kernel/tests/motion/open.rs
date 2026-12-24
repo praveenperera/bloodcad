@@ -80,3 +80,32 @@ fn parts_that_spin_against_each_other_are_never_joined() {
     let joined = m.with_joined("bar", "across");
     assert!(matches!(joined, Err(MotionError::Torn { .. })));
 }
+
+#[test]
+#[ignore = "parts less than 0.0001 mm apart are dropped before their gap is compared with that"]
+fn a_block_meets_the_floor_that_it_slides_on_however_its_height_was_added_up() {
+    let floor = block(
+        v3(40.0, 40.0, 0.3),
+        BoxPosition::Corner(v3(-20.0, -20.0, 0.0)),
+    )
+    .unwrap();
+    let back = PartMove::Slide {
+        along: Direction::X,
+        ratio: -1.0,
+    };
+    for height in [0.3, 0.1 + 0.2, 0.3 + 1e-9, 0.300_05] {
+        let corner = BoxPosition::Corner(v3(25.0, -5.0, height));
+        let top = block(v3(10.0, 10.0, 5.0), corner).unwrap();
+        let m = Motion::new(0.0, 60.0)
+            .and_then(|m| m.with_part("top", top, &[back]))
+            .and_then(|m| m.with_part("floor", floor.clone(), &[]))
+            .unwrap();
+        let all = m.collisions().unwrap();
+        // the edge of the block comes over the edge of the floor there
+        assert!(
+            all.len() == 1 && (all[0].value - 5.0).abs() < 0.001,
+            "{height}: {all:?}"
+        );
+        assert!(m.check_clearance(0.0, 0.001).is_err(), "{height}");
+    }
+}
