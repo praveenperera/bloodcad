@@ -42,8 +42,8 @@ answer. [docs/faces.md](docs/faces.md) shows them.
   without a second language of conditions
 - Reading a solid "as stored", without its recorded surfaces. A solid built from its bare mesh is the same
 
-Names through rounds, shells, offsets, stretches, moved walls and removed bosses are tested in `kernel/tests/topology/names_kept.rs`.
-Names through drafts wait, since Rust has no drafts yet.
+Names through rounds, shells, offsets, drafts, stretches, moved walls and removed bosses are tested in
+`kernel/tests/topology/names_kept.rs`.
 
 ## Surfaces of files
 
