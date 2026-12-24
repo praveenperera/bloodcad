@@ -27,6 +27,7 @@ mod checks;
 mod design;
 mod detail;
 mod digest;
+mod directions;
 mod drawing;
 mod edge;
 mod export;
@@ -75,6 +76,7 @@ mod stretch;
 mod sweep;
 mod text;
 mod thread;
+mod tips;
 mod topology;
 mod verify;
 mod wire;
@@ -99,6 +101,7 @@ pub use detail::{
     ReliefPrint, Skin, Texture, TexturePrint, TextureSpan, Textured, WholeSkin,
 };
 pub use digest::Digest;
+pub use directions::{DirectionGain, DirectionOptions, PrintDirection, PrintDirections, PrintGoal};
 pub use drawing::{Drawing, Loop};
 pub use edge::{Across, RadiusAt, RoundRoom};
 pub use export::{Export, FilesIn};

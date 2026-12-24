@@ -132,6 +132,9 @@ pub(crate) enum Make {
     Split { whole: Solid, seams: Vec<Seam> },
 }
 
+/// The area on the bed that a part needs unless the design names another one, in mm²
+pub(crate) const LEAST_CONTACT: f64 = 10.0;
+
 /// Where a part goes on the plates
 ///
 /// A spot is always on a plate, so one without the other cannot be asked for
@@ -185,7 +188,7 @@ impl Default for PartOptions {
             place: Move::NONE,
             berth: Berth::Anywhere,
             pieces: 1,
-            least_contact: Area::mm2(10.0),
+            least_contact: Area::mm2(LEAST_CONTACT),
             most_overhang: None,
             most_reach: None,
             most_mid_air: None,

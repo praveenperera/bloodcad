@@ -180,15 +180,17 @@ impl Design {
 
     fn report(&self, set: &PieceSet, plates: &Result<Plates>, exceptions: &Exceptions) -> Report {
         let mut answers: Vec<Answer> = set.answers.clone();
-        let (filed, found) = set
-            .judge(&self.fits, &self.printer)
-            .unwrap_or_else(|limit| (Vec::new(), vec![not_judged(set, limit)]));
-        answers.extend(found);
-        let bed = self.printer.bed();
-        answers.extend(match plates {
-            Ok(plates) => check_layout(&filed, plates.iter(), bed),
-            Err(fault) => check_without_layout(&filed, fault, bed),
-        });
+        match set.judge(&self.fits, &self.printer) {
+            Ok((filed, found)) => {
+                answers.extend(found);
+                let bed = self.printer.bed();
+                answers.extend(match plates {
+                    Ok(plates) => check_layout(&filed, plates.iter(), bed),
+                    Err(fault) => check_without_layout(&filed, fault, bed),
+                });
+            }
+            Err(limit) => answers.push(not_judged(set, limit)),
+        }
         for r in &self.requirements {
             answers.extend(
                 self.parts
@@ -206,6 +208,7 @@ impl Design {
             );
             notes.push(Note { part: None, text });
         }
+        notes.extend(self.tips(set, &answers));
         Report {
             answers: in_order(answers),
             exceptions: exceptions.ids().to_vec(),
