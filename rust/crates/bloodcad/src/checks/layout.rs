@@ -252,6 +252,13 @@ struct Neighbors<'a> {
 }
 
 impl Neighbors<'_> {
+    /// Whether this pair is the one to tell about. Two parts that touch print as one, which is worse
+    /// than any lack of room between two that do not
+    fn is_worse_than(&self, other: &Self) -> bool {
+        let rank = |n: &Self| (n.gap > TOUCH, n.spare());
+        rank(self) < rank(other)
+    }
+
     /// How much wider the gap is than it has to be, in mm
     fn spare(&self) -> f64 {
         self.gap - self.need.gap()
@@ -267,7 +274,13 @@ fn check_plate(plate: usize, all: &[OnPlate<'_>], answers: &mut Vec<Answer>) {
         for b in &all[i + 1..] {
             let need = PlateNeed::of(a.options, b.options);
             let near = box_gap(a.bounds, b.bounds);
-            let is_far = closest.is_some_and(|c| near - need.gap() >= c.spare());
+            // boxes that are in each other say nothing about a gap, so such parts are always compared.
+            // Parts whose boxes only touch may touch as well, which is told before any lack of room,
+            // unless others do already
+            let is_far = near > -TOUCH
+                && closest.is_some_and(|c| {
+                    (near > TOUCH || c.gap <= TOUCH) && near.max(0.0) - need.gap() >= c.spare()
+                });
             if is_touching && near >= 0.0 || is_far {
                 continue;
             }
@@ -276,7 +289,7 @@ fn check_plate(plate: usize, all: &[OnPlate<'_>], answers: &mut Vec<Answer>) {
             match found {
                 Ok(Relation::Apart { gap }) => {
                     let next = Neighbors { gap, need, parts };
-                    if !is_touching && closest.is_none_or(|c| next.spare() < c.spare()) {
+                    if !is_touching && closest.is_none_or(|c| next.is_worse_than(&c)) {
                         closest = Some(next);
                     }
                 }

@@ -6,7 +6,7 @@ use bloodcad_kernel::{
 use bloodcad_units::Volume;
 
 use super::file::Filed;
-use super::relation::Relation;
+use super::relation::{Depth, Relation};
 use super::{Outcome, box_gap, inside, mm, unclear};
 use crate::fault::Result;
 use crate::name::Name;
@@ -22,7 +22,7 @@ const REST_WITHIN: f64 = 0.05;
 const SLIDE_ERROR: f64 = 0.001;
 
 /// A gap that the design asked for, for a printer
-struct Wanted {
+pub(super) struct Wanted {
     /// In mm. Below zero, the parts overlap by that much
     gap: f64,
     /// What of it is for a round hole that prints too small
@@ -40,7 +40,7 @@ struct Wanted {
 
 impl Wanted {
     /// None for parts that rest on each other
-    fn of(fit: &PartFit, printer: &Printer) -> Result<Option<Self>> {
+    pub(super) fn of(fit: &PartFit, printer: &Printer) -> Result<Option<Self>> {
         let limits = fit.limits(printer)?;
         Ok(match (fit.rule, limits) {
             (FitRule::Clearance { gap, pull, .. }, Some(limits)) => Some(Self {
@@ -104,6 +104,19 @@ impl Wanted {
         }
     }
 
+    /// The answer for parts whose gap or overlap nobody knows
+    fn unknown(&self, parts: [&Name; 2], why: &str, place: Option<V3>) -> Answer {
+        Answer {
+            place: place.map(Into::into),
+            limits: Some(Limits::Between(mm(self.least), mm(self.most))),
+            ..unclear(
+                Subject::Clearance,
+                &parts,
+                format!("{}. Nothing is measured, as {why}", self.told()),
+            )
+        }
+    }
+
     /// Measures the gap between two parts of the finished object
     fn measure(
         &self,
@@ -112,26 +125,87 @@ impl Wanted {
         b: &Solid,
     ) -> std::result::Result<Answer, ShapeError> {
         let other = b.moved(Affine::shift(self.pull))?;
-        let relation = Relation::of(a, &other)?;
-        let gap = match &relation {
-            Relation::Apart { gap } => tidy(*gap),
-            Relation::Share(_) if self.is_pressed => tidy(-relation.depth()),
+        self.judge(parts, a, &other, &Relation::of(a, &other)?)
+    }
+
+    /// The answer for two parts, of which the second one is where the gap is measured
+    pub(super) fn judge(
+        &self,
+        parts: [&Name; 2],
+        a: &Solid,
+        other: &Solid,
+        relation: &Relation,
+    ) -> std::result::Result<Answer, ShapeError> {
+        if self.is_pressed {
+            let sunk = self.sunk(relation)?;
+            return self.judge_pressed(parts, a, other, &sunk);
+        }
+        match relation {
+            Relation::Apart { gap } => self.judge_gap(parts, a, other, tidy(*gap)),
+            Relation::Touch => self.judge_gap(parts, a, other, 0.0),
             Relation::Share(s) => {
                 // shared material is no gap at all, wherever its surfaces are
                 let text = format!(". They overlap there, {}", inside(s.bounds()));
-                return Ok(Answer {
+                Ok(Answer {
                     place: Some(s.bounds().center().into()),
                     ..self.answer(Outcome::Failed, parts, 0.0, &text)
-                });
+                })
             }
-            Relation::Stuck => 0.0,
-        };
+            Relation::Unknown(e) => Ok(self.unknown(parts, &no_overlap(e), None)),
+        }
+    }
+
+    /// How deep pressed parts are in each other
+    fn sunk(&self, relation: &Relation) -> std::result::Result<Sunk, ShapeError> {
+        Ok(match relation {
+            Relation::Apart { gap } => Sunk::Not { gap: *gap },
+            Relation::Touch => Sunk::Not { gap: 0.0 },
+            Relation::Share(shared) => Sunk::In(shared.depth(tidy(-self.least))?),
+            Relation::Unknown(e) => Sunk::Unknown(no_overlap(e)),
+        })
+    }
+
+    fn judge_pressed(
+        &self,
+        parts: [&Name; 2],
+        a: &Solid,
+        b: &Solid,
+        sunk: &Sunk,
+    ) -> std::result::Result<Answer, ShapeError> {
+        match sunk {
+            Sunk::Not { gap } => self.judge_gap(parts, a, b, tidy(*gap)),
+            Sunk::In(Depth::Over { found }) => self.judge_gap(parts, a, b, tidy(-found)),
+            Sunk::In(Depth::Within { found, corner }) => {
+                let answer = self.judge_gap(parts, a, b, tidy(-found))?;
+                Ok(match corner {
+                    None => answer,
+                    Some(corner) => Answer {
+                        text: format!("{}{}", answer.text, corner.told()),
+                        ..answer
+                    },
+                })
+            }
+            Sunk::In(Depth::Unclear { place }) => {
+                Ok(self.unknown(parts, &no_depth(*place), Some(*place)))
+            }
+            Sunk::Unknown(why) => Ok(self.unknown(parts, why, None)),
+        }
+    }
+
+    /// The answer for a gap that is known
+    fn judge_gap(
+        &self,
+        parts: [&Name; 2],
+        a: &Solid,
+        other: &Solid,
+        gap: f64,
+    ) -> std::result::Result<Answer, ShapeError> {
         if (self.least..=self.most).contains(&gap) {
             return Ok(self.answer(Outcome::Passed, parts, gap, ""));
         }
         if gap > 0.0 {
             // two parts can be closer in another place than the one that was meant
-            let at = a.closest_points(&other)?.first;
+            let at = a.closest_points(other)?.first;
             let text = format!(". The parts are closest at {}", point_text(at));
             return Ok(Answer {
                 place: Some(at.into()),
@@ -147,6 +221,17 @@ impl Wanted {
     }
 }
 
+/// How deep two pressed parts are in each other
+pub(super) enum Sunk {
+    /// Not at all, with this gap between them
+    Not {
+        gap: f64,
+    },
+    In(Depth),
+    /// Nobody knows, and this is why
+    Unknown(String),
+}
+
 /// Checks that no two parts share material, and then each fit
 pub(super) fn check<'a>(
     filed: &[Filed<'_>],
@@ -154,12 +239,15 @@ pub(super) fn check<'a>(
     printer: &Printer,
     answers: &mut Vec<Answer>,
 ) {
-    let pressed: Vec<(&PartFit, Wanted)> = fits
+    let pressed: Vec<Press<'_>> = fits
         .clone()
         .filter(|f| f.rule == FitRule::Press)
-        .filter_map(|f| Some((f, Wanted::of(f, printer).ok()??)))
+        .filter_map(|fit| {
+            let wanted = Wanted::of(fit, printer).ok()??;
+            Some(Press { fit, wanted })
+        })
         .collect();
-    check_overlaps(filed, &pressed, answers);
+    let sunk = check_overlaps(filed, &pressed, answers);
     let named = |name: &Name| filed.iter().find(|f| f.piece.name == *name);
     let fits: Vec<&PartFit> = fits.collect();
     answers.extend(in_parallel(&fits, |fit| {
@@ -179,7 +267,10 @@ pub(super) fn check<'a>(
         };
         let (a, b) = (&first.placed, &second.placed);
         let found = match Wanted::of(fit, printer) {
-            Ok(Some(wanted)) => wanted.measure(parts, a, b),
+            Ok(Some(wanted)) => match sunk.iter().find(|(f, _)| std::ptr::eq(*f, *fit)) {
+                Some((_, sunk)) => wanted.judge_pressed(parts, a, b, sunk),
+                None => wanted.measure(parts, a, b),
+            },
             Ok(None) => check_rest(parts, a, b),
             Err(fault) => {
                 return super::about(
@@ -197,27 +288,42 @@ fn cannot_compare(subject: Subject, parts: [&Name; 2], e: ShapeError) -> Answer 
     unclear(subject, &parts, text)
 }
 
-/// Requires that no two parts of the finished object share material
-fn check_overlaps(filed: &[Filed<'_>], pressed: &[(&PartFit, Wanted)], answers: &mut Vec<Answer>) {
+/// A press fit of a design
+struct Press<'f> {
+    fit: &'f PartFit,
+    wanted: Wanted,
+}
+
+/// Requires that no two parts of the finished object share material. Gives how deep pressed ones are
+/// in each other, as their fits ask for the same and it takes the most time
+fn check_overlaps<'f>(
+    filed: &[Filed<'_>],
+    pressed: &[Press<'f>],
+    answers: &mut Vec<Answer>,
+) -> Vec<(&'f PartFit, Sunk)> {
     let boxes: Vec<_> = filed.iter().map(|f| f.placed.bounds()).collect();
     let pairs = (0..filed.len()).flat_map(|i| (i + 1..filed.len()).map(move |j| (i, j)));
     let close: Vec<(usize, usize)> = pairs
         .filter(|&(i, j)| box_gap(boxes[i], boxes[j]) <= 0.0)
         .collect();
-    let faults: Vec<Answer> = in_parallel(&close, |&(i, j)| {
-        let (a, b) = (&filed[i], &filed[j]);
+    let found = in_parallel(&close, |&(i, j)| {
+        let (mut a, mut b) = (&filed[i], &filed[j]);
         let parts = [&a.piece.name, &b.piece.name];
-        let is_between = |f: &PartFit| f.parts() == parts || f.parts() == [parts[1], parts[0]];
-        let found = Relation::of(&a.placed, &b.placed);
-        match (found, pressed.iter().find(|(f, _)| is_between(f))) {
-            (Err(e), _) => Some(cannot_compare(Subject::Overlap, parts, e)),
-            (Ok(found), Some((_, wanted))) => too_deep(&found, wanted, parts),
-            (Ok(found), None) => found.fault(Subject::Overlap, parts, "in the finished object"),
+        let turned = [parts[1], parts[0]];
+        let press = pressed
+            .iter()
+            .find(|p| p.fit.parts() == parts || p.fit.parts() == turned);
+        // in the order of the fit, so that both measure the same
+        if press.is_some_and(|p| p.fit.parts() != parts) {
+            (a, b) = (b, a);
         }
-    })
-    .into_iter()
-    .flatten()
-    .collect();
+        Relation::of(&a.placed, &b.placed)
+            .and_then(|r| judge_overlap(&r, press.map(|p| &p.wanted), parts))
+            .map(|(fault, sunk)| (fault, press.map(|p| p.fit).zip(sunk)))
+            .unwrap_or_else(|e| (Some(cannot_compare(Subject::Overlap, parts, e)), None))
+    });
+    let (faults, sunk): (Vec<_>, Vec<_>) = found.into_iter().unzip();
+    let faults: Vec<Answer> = faults.into_iter().flatten().collect();
     let is_good = faults.is_empty();
     answers.extend(faults);
     if is_good && filed.len() > 1 {
@@ -230,16 +336,59 @@ fn check_overlaps(filed: &[Filed<'_>], pressed: &[(&PartFit, Wanted)], answers: 
             ..Outcome::Passed.answer(Subject::Overlap, &parts, text)
         });
     }
+    sunk.into_iter().flatten().collect()
+}
+
+/// The answer for two parts that share more material than they may, and how deep pressed ones are in
+/// each other. Only pressed parts may share any
+pub(super) fn judge_overlap(
+    found: &Relation,
+    press: Option<&Wanted>,
+    parts: [&Name; 2],
+) -> std::result::Result<(Option<Answer>, Option<Sunk>), ShapeError> {
+    let Some(wanted) = press else {
+        let fault = found.fault(Subject::Overlap, parts, "in the finished object");
+        return Ok((fault, None));
+    };
+    let sunk = wanted.sunk(found)?;
+    Ok((too_deep(&sunk, wanted, parts), Some(sunk)))
+}
+
+/// Why nobody can tell how deep two parts are in each other, when the kernel refuses what they share
+fn no_overlap(e: &ShapeError) -> String {
+    format!("what the two share cannot be computed, so they may overlap by any depth: {e}")
+}
+
+/// The same when what they share is known, but not how deep it is
+fn no_depth(place: V3) -> String {
+    format!(
+        "nobody can tell how deep the two are in each other near {}",
+        point_text(place)
+    )
 }
 
 /// The answer for pressed parts that overlap by more than they may
-fn too_deep(found: &Relation, wanted: &Wanted, parts: [&Name; 2]) -> Option<Answer> {
-    let deep = tidy(found.depth());
+fn too_deep(sunk: &Sunk, wanted: &Wanted, parts: [&Name; 2]) -> Option<Answer> {
     let most = tidy(-wanted.least);
+    let limits = Some(Limits::AtMost(mm(most)));
+    let unknown = |why: &str, place: Option<V3>| {
+        let text = format!("in the finished object, {why}. Pressed parts may overlap by so much");
+        Some(Answer {
+            limits,
+            place: place.map(Into::into),
+            ..unclear(Subject::Overlap, &parts, text)
+        })
+    };
+    let deep = match sunk {
+        Sunk::Not { .. } => 0.0,
+        Sunk::In(Depth::Within { found, .. } | Depth::Over { found }) => tidy(*found),
+        Sunk::In(Depth::Unclear { place }) => return unknown(&no_depth(*place), Some(*place)),
+        Sunk::Unknown(why) => return unknown(why, None),
+    };
     let text = "deep in the finished object, more than these pressed parts may overlap";
     (deep > most).then(|| Answer {
         measured: Some(mm(deep)),
-        limits: Some(Limits::AtMost(mm(most))),
+        limits,
         ..Outcome::Failed.answer(Subject::Overlap, &parts, text.into())
     })
 }

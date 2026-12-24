@@ -36,6 +36,9 @@ requirement and no verdict: if a model needs one, it goes into the SDK, where Ru
 - One table of units serves literals, parsing and printing in both
 - `Positive<Q>` and `Clearance` can only be made from a finite value above zero. Contact, clearance and press fit are
   separate calls, so a gap of zero is an error and never a kind of clearance
+- What two parts have in common is a type with a state for "could not be computed", which is `not_clear` in every check
+  and never contact. Only shared material can be asked for its depth, and that is told together with a proof that no
+  place is deeper than the limit. A search that ends early gives no depth
 
 ## Geometry
 

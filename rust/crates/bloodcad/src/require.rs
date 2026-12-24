@@ -224,6 +224,22 @@ impl PartFit {
 
     /// Parts that go together with force. They may overlap by what the printer needs, but nowhere
     /// deeper
+    ///
+    /// Depth is the width of the widest ball that fits into what the two share. The answer gives the
+    /// deepest place that was found, and it is proven that no other one is deeper than the limit. A
+    /// deeper place is never passed over in silence. Three things follow from this:
+    ///
+    /// - A rib or tooth no wider than the allowed overlap passes, whatever its height. One of 0.3 mm
+    ///   that is only 0.05 mm wide counts as 0.05 mm deep. At its foot on a pressed wall it is a
+    ///   little deeper, so there it has to be narrower: with 0.12 mm allowed, on a wall that is 0.1 mm
+    ///   deep, up to 0.09 mm wide
+    /// - Pressed walls leave room for a wider ball in the corner where they meet. When both are as
+    ///   deep as the limit and meet at a right angle, that is up to 18 percent more, and up to 28
+    ///   percent more for three walls, or 34 percent for two walls at 60 degrees. Sharper corners count in
+    ///   full. A corner that is left out passes while each wall on its own is within the limit, and the
+    ///   answer names it and how deep it is at most
+    /// - The proof has a budget of steps. When it runs out, the answer is not clear and names the place
+    ///   that is left
     pub fn press(first: &Part, second: &Part) -> Result<Self> {
         Self::between(first, second, FitRule::Press)
     }

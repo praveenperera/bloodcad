@@ -2,10 +2,13 @@
 
 use std::time::Duration;
 
-use bloodcad_kernel::{self as kernel, Affine, Limit, ORIGIN, RoundOptions, V3, cylinder, v3};
+use bloodcad_kernel::{
+    self as kernel, Affine, Limit, ORIGIN, RoundOptions, ShapeErrorKind, V3, cylinder, v3,
+};
 use bloodcad_units::Clearance;
 
 use super::super::Outcome::{Failed, Passed};
+use super::super::fits::{Wanted, judge_overlap};
 use super::super::relation::Relation;
 use super::*;
 use crate::Fit;
@@ -334,7 +337,6 @@ fn a_pin_presses_into_a_round_hole_that_prints_too_small() {
 }
 
 #[test]
-#[ignore = "the depth is told where the places on the faces are, and the corner goes deeper"]
 fn a_pressed_part_that_leans_is_not_deeper_than_it_may_be() {
     let tight = Printer::unmeasured()
         .with_gap(Fit::Press, mm(-0.1))
@@ -509,4 +511,163 @@ fn a_comparison_ends_with_the_budget() {
     assert_eq!(ended, Err(Limit::Time));
     assert!(seen.unwrap().is_over_budget());
     assert!(matches!(Relation::of(&a, &b), Ok(Relation::Share(_))));
+}
+
+fn solid(p: &Part) -> kernel::Solid {
+    p.bodies()[0].solid().kernel().clone()
+}
+
+/// A plug and its hole, which it fills when `more` is 0
+fn plugged(more: f64) -> [Part; 2] {
+    let ring = without(
+        &cube(20.0, 20.0, 10.0, ORIGIN),
+        &cube(8.0, 8.0, 12.0, ORIGIN),
+    );
+    let plug = cube(8.0 + more, 8.0 + more, 10.0, ORIGIN);
+    [part("ring", &ring), part("plug", &plug)]
+}
+
+/// The answers about the overlap and the gap of two parts, when the kernel says this about what
+/// they share
+fn told_of(
+    [a, b]: &[Part; 2],
+    shared: Result<kernel::Solid, kernel::ShapeError>,
+    fit: &PartFit,
+) -> (Option<Answer>, Answer) {
+    let printer = Printer::unmeasured();
+    let (first, second) = (solid(a), solid(b));
+    let wanted = Wanted::of(fit, &printer).unwrap().unwrap();
+    let names = [a.name(), b.name()];
+    let relation = || Relation::of_shared(&first, &second, shared.clone()).unwrap();
+    let press = (fit.rule == FitRule::Press).then_some(&wanted);
+    (
+        judge_overlap(&relation(), press, names).unwrap().0,
+        wanted.judge(names, &first, &second, &relation()).unwrap(),
+    )
+}
+
+#[test]
+fn a_plug_of_the_size_of_its_hole_is_a_press_fit_of_nothing() {
+    let [ring, plug] = plugged(0.0);
+    assert_eq!(
+        solid(&ring).intersect(&solid(&plug)).unwrap_err().kind,
+        ShapeErrorKind::Nothing
+    );
+    let fit = PartFit::press(&ring, &plug).unwrap();
+    let all = answers_with(&Printer::unmeasured(), vec![ring, plug], vec![fit]);
+    let gap = of(Subject::Clearance, all.clone()).remove(0);
+    assert_is(&gap, Subject::Clearance, Passed, 0.0);
+    assert_eq!(of(Subject::Overlap, all).len(), 1);
+}
+
+#[test]
+fn parts_whose_common_part_nobody_can_compute_are_not_clear() {
+    // the plug is 1 mm too wide on each side, and no fit may take that
+    let parts = plugged(2.0);
+    let [ring, plug] = &parts;
+    let press = PartFit::press(ring, plug).unwrap();
+    let gap = PartFit::clearance(ring, plug, exact(0.2)).unwrap();
+    for kind in [ShapeErrorKind::Tangled, ShapeErrorKind::Open] {
+        for fit in [&press, &gap] {
+            let (overlap, gap) = told_of(&parts, Err(kind.into()), fit);
+            let overlap = overlap.unwrap();
+            for told in [&overlap, &gap] {
+                assert_eq!(told.verdict, Verdict::NotClear, "{told}");
+                assert_eq!(number(told), None, "{told}");
+                assert_says(told, "cannot be computed");
+            }
+        }
+    }
+    // what the kernel does know is told as before
+    let shared = solid(ring).intersect(&solid(plug));
+    let (overlap, gap) = told_of(&parts, shared, &press);
+    assert_eq!(outcome(&overlap.unwrap()), Some(Failed));
+    assert_eq!(outcome(&gap), Some(Failed));
+}
+
+/// The answers about a press fit of `gap` between a part and what it is pressed into
+fn depths_of(gap: f64, first: &kernel::Solid, second: &kernel::Solid) -> [Vec<Answer>; 2] {
+    let printer = Printer::unmeasured().with_gap(Fit::Press, mm(gap)).unwrap();
+    let (a, b) = (part("first", first), part("second", second));
+    let fit = PartFit::press(&a, &b).unwrap();
+    let all = answers_with(&printer, vec![a, b], vec![fit]);
+    [Subject::Overlap, Subject::Clearance].map(|s| of(s, all.clone()))
+}
+
+#[test]
+fn a_press_fit_is_no_deeper_than_its_answer_tells() {
+    // a block that is set down askew. Its lowest corner is 0.05 mm deep, and the places that the
+    // first search looks at are at most 0.025 mm deep
+    let lean = Affine::turn_x(0.77).then(Affine::turn_y(0.34));
+    let top = cube(10.0, 10.0, 5.0, ORIGIN).moved(lean).unwrap();
+    let low = top.bounds().low.z;
+    let top = shifted(&top, 0.0, 0.0, 19.95 - low);
+    let under = cube(20.0, 20.0, 20.0, v3(0.0, 0.0, 10.0));
+    let [overlap, gap] = depths_of(-0.02, &under, &top);
+    for told in [&overlap[0], &gap[0]] {
+        assert_eq!(outcome(told), Some(Failed), "{told}");
+        let deep = number(told).unwrap().abs();
+        assert!(deep > 0.04 && deep < 0.0501, "{told}");
+    }
+    let [overlap, gap] = depths_of(-0.031, &under, &top);
+    assert_eq!(outcome(&overlap[0]), Some(Passed), "{}", overlap[0]);
+    assert!(gap[0].text.len() > 10);
+}
+
+#[test]
+fn a_square_peg_may_be_deeper_in_its_corners_which_is_told() {
+    let hole = without(
+        &cube(20.0, 20.0, 10.0, ORIGIN),
+        &cube(8.0, 8.0, 12.0, ORIGIN),
+    );
+    let peg = |deep: f64| cube(8.0 + 2.0 * deep, 8.0 + 2.0 * deep, 10.0, ORIGIN);
+    // the balls in its corners are 17 percent wider than its skins, and the limit is 0.12 mm
+    for (deep, is_told) in [(0.1, false), (0.115, true)] {
+        let [overlap, gap] = depths_of(-0.1, &hole, &peg(deep));
+        assert_eq!(outcome(&overlap[0]), Some(Passed), "{}", overlap[0]);
+        assert_is(&gap[0], Subject::Clearance, Passed, -deep);
+        assert_eq!(
+            gap[0].text.contains("In a corner where pressed walls meet"),
+            is_told,
+            "{}",
+            gap[0]
+        );
+    }
+    // a tooth of 0.3 mm in such a corner and one that stands 0.05 mm beside it
+    for x in [(3.9, 4.3), (3.55, 4.05)] {
+        let peg = joined(&peg(0.1), &span(x, (3.9, 4.3), (-1.0, 1.0)));
+        let [overlap, gap] = depths_of(-0.1, &hole, &peg);
+        assert_eq!(outcome(&overlap[0]), Some(Failed), "{}", overlap[0]);
+        assert_eq!(outcome(&gap[0]), Some(Failed), "{}", gap[0]);
+    }
+}
+
+/// A round plug that is 0.1 mm too large for its hole all around, on facets of this chord error
+fn round_press(chord: f64) -> [kernel::Solid; 2] {
+    let options = |z: f64| kernel::RoundOptions {
+        at: v3(0.0, 0.0, z),
+        tolerance: kernel::Tolerance::new(chord, 30.0).unwrap(),
+        ..Default::default()
+    };
+    let hole = kernel::cylinder(10.0, 14.0, options(-2.0)).unwrap();
+    let ring = without(&span((-20.0, 20.0), (-20.0, 20.0), (0.0, 10.0)), &hole);
+    [ring, kernel::cylinder(10.1, 8.0, options(1.0)).unwrap()]
+}
+
+#[test]
+fn a_tooth_in_a_wide_pressed_skin_is_told_on_facets_of_any_size() {
+    for chord in [0.05, 0.002] {
+        let [ring, plug] = round_press(chord);
+        let [overlap, _] = depths_of(-0.1, &ring, &plug);
+        assert_eq!(outcome(&overlap[0]), Some(Passed), "{}", overlap[0]);
+        // it goes 0.3 mm deep. A rib that is narrower than the limit counts as deep as it is wide
+        for (wide, wanted) in [(0.05, Passed), (0.3, Failed), (1.0, Failed)] {
+            let tooth = span((9.0, 10.3), (-wide / 2.0, wide / 2.0), (4.0, 4.0 + wide));
+            let plug = joined(&plug, &tooth.moved(Affine::turn_z(13.3)).unwrap());
+            let [overlap, gap] = depths_of(-0.1, &ring, &plug);
+            for told in [&overlap[0], &gap[0]] {
+                assert_eq!(outcome(told), Some(wanted), "chord {chord}, {wide}: {told}");
+            }
+        }
+    }
 }
