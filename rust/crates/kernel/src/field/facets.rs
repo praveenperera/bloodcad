@@ -110,32 +110,6 @@ impl Surrounding {
         best
     }
 
-    /// Whether one of the triangles is close to all three points, with no squared distance over
-    /// `limit`
-    pub(crate) fn has_one_near(&self, at: [V3; 3], limit: f64, stack: &mut Vec<u32>) -> bool {
-        stack.clear();
-        stack.push(0);
-        while let Some(i) = stack.pop() {
-            let node = self.nodes[i as usize];
-            if at.iter().any(|&p| box_gap2(node.bounds, p) > limit) {
-                continue;
-            }
-            match node.kind {
-                TreeKind::Leaf { first, count } => {
-                    let is_near = |&t: &[V3; 3]| at.iter().all(|&p| facet_gap2(p, t) <= limit);
-                    if self.triangles[TreeKind::leaf(first, count)]
-                        .iter()
-                        .any(is_near)
-                    {
-                        return true;
-                    }
-                }
-                TreeKind::Branch { right } => stack.extend([right, i + 1]),
-            }
-        }
-        false
-    }
-
     /// Finds all triangles up to a squared distance of `limit`. Stops with `false` once there are
     /// more than `most`
     pub(crate) fn collect_near(

@@ -1,6 +1,7 @@
 //! A 3MF file as a slicer opens it: parts with their settings, filaments and plates
 
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use super::{Limits, Loaded, MaterialNumber, Placed, Result, ThreeMfError, Which};
 use crate::mesh::Mesh;
@@ -118,7 +119,7 @@ impl Loaded {
     /// The name of an item of the build
     fn name_of(&self, item: usize) -> &str {
         let r = &self.items[item];
-        let object = self.objects.get(&(std::rc::Rc::clone(&r.file), r.id));
+        let object = self.objects.get(&(Rc::clone(&r.file), r.id));
         match self.settings.name(r.id) {
             "" => object.map_or("", |o| &o.name),
             name => name,
@@ -135,10 +136,11 @@ impl Loaded {
         own.map(|(at, _)| at).nth(place as usize)
     }
 
-    fn material(&self, [list, place]: MaterialNumber) -> Result<Material> {
+    /// The material that something in a file of the archive names
+    fn material(&self, file: &Rc<str>, [list, place]: MaterialNumber) -> Result<Material> {
         let found = self
             .materials
-            .get(&list)
+            .get(&(Rc::clone(file), list))
             .and_then(|l| l.get(place as usize));
         found
             .cloned()
@@ -159,7 +161,9 @@ impl Loaded {
             }
         }
         for (m, area) in by_number {
-            *colored.entry(self.material(m)?).or_default() += area;
+            *colored
+                .entry(self.material(&p.object.file, m)?)
+                .or_default() += area;
         }
         let said = settings.map_or("", |s| s.kind.as_str());
         Ok(Body {
@@ -170,7 +174,11 @@ impl Loaded {
                 said.to_owned()
             },
             settings: settings.map(|s| s.own.clone()).unwrap_or_default(),
-            material: p.object.material.map(|m| self.material(m)).transpose()?,
+            material: p
+                .object
+                .material
+                .map(|m| self.material(&p.object.file, m))
+                .transpose()?,
             mesh: Mesh::new(&p.corners).ok_or_else(|| ReadError::NoArea(p.name.clone()))?,
             name: p.name,
             painted,

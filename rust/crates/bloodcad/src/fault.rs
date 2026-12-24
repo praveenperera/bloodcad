@@ -106,14 +106,12 @@ codes! {
     BadCount = "bad_count",
     /// The options of a part or a seam do not go together
     BadOptions = "bad_options",
-    /// A joint finds no room in the cut
+    /// A joint finds no room in its cut, or a part on the plate that the design puts it on
     NoRoom = "no_room",
     /// A round or a chamfer does not fit on the edges
     NoEdgeRoom = "no_edge_room",
     /// No round or chamfer can follow an edge, or outward and inward edges meet badly
     BadEdge = "bad_edge",
-    /// The faces around an opening do not meet, so nothing closes it
-    CannotClose = "cannot_close",
     /// The bytes are no font that this program reads
     BadFont = "bad_font",
     /// The font has no letter for a character
@@ -122,8 +120,24 @@ codes! {
     BadText = "bad_text",
     /// A requirement does not hold, or nothing can tell
     NotVerified = "not_verified",
+    /// The triangles of a body bound nothing that a file can hold, such as a wall that is too thin
+    BadMesh = "bad_mesh",
+    /// Two bodies of one part share material
+    Overlap = "overlap",
+    /// A part does not lie flat on its bed, or its place does more than turn and move it
+    BadPlace = "bad_place",
+    /// There is more of something than a file may have
+    TooLarge = "too_large",
     /// A file cannot be read or written
     File = "file",
+    /// A file holds something else than what this program reads
+    BadFile = "bad_file",
+    /// Somebody else made or changed a file that an export would replace
+    NotOurs = "not_ours",
+    /// The files of an earlier export list the parts in another order
+    OrderChanged = "order_changed",
+    /// Another export is writing into the same folder
+    Busy = "busy",
     /// A face or an edge was picked on another solid
     WrongSolid = "wrong_solid",
     /// No face, edge or corner fits the description
@@ -146,6 +160,22 @@ codes! {
     NotExact = "not_exact",
     /// A face bulges, so no flat drawing lies on it without a stretch
     CannotUnroll = "cannot_unroll",
+    /// A drawing goes all the way around a part and meets itself, or lies around the tip of a cone
+    OverlapsItself = "overlaps_itself",
+    /// A detail reaches the axis or the center of a part, or folds into itself over a sharp bend
+    DetailTooDeep = "detail_too_deep",
+    /// A cut that needs a floor comes out on another side of the part
+    ThroughWall = "through_wall",
+    /// Part of a drawing has no surface below it, as beyond an edge or over a hole
+    OffFace = "off_face",
+    /// The part has more material in the way of a detail, or no free space where a cut has to end
+    Blocked = "blocked",
+    /// The surface leans so much that a drawing would stretch more than allowed
+    TooSteep = "too_steep",
+    /// Two areas of one drawing meet on the surface
+    AreasMeet = "areas_meet",
+    /// Nothing can go around the face as a closed band, or the faces around an opening do not meet
+    CannotClose = "cannot_close",
     /// Nothing can tell the answer to this question
     Undecided = "undecided",
     /// A wall, bar or gap is too thin for the cells of a grid
@@ -164,8 +194,6 @@ codes! {
     Stretched = "stretched",
     /// The budget of the run is used up
     OverBudget = "budget",
-    /// This step does not exist in the Rust engine yet
-    NotPorted = "not_ported",
 }
 
 impl fmt::Display for FaultCode {
@@ -181,6 +209,15 @@ pub enum FaultPlace {
     Drawing(Point2),
     /// In the space of the solid
     Space(Point3),
+}
+
+impl From<Place> for FaultPlace {
+    fn from(place: Place) -> Self {
+        match place {
+            Place::Sketch(p) => Self::Drawing(p.into()),
+            Place::Space(p) => Self::Space(p.into()),
+        }
+    }
 }
 
 /// Everything that is known about a fault
@@ -230,15 +267,6 @@ impl Fault {
         }))
     }
 
-    /// The fault of a step that the engine does not have yet
-    pub(crate) fn not_ported(step: &str) -> Self {
-        Self::new(
-            FaultCode::NotPorted,
-            step,
-            "this step does not exist in the Rust engine yet",
-        )
-    }
-
     /// The same with a place
     #[must_use]
     pub fn at(mut self, place: FaultPlace) -> Self {
@@ -272,10 +300,7 @@ impl Fault {
     pub(crate) fn of_shape(step: &str, e: ShapeError) -> Self {
         let (code, hint) = coded(e.kind);
         let mut fault = Self::new(code, step, e.kind.to_string());
-        fault.0.place = e.place.map(|place| match place {
-            Place::Sketch(p) => FaultPlace::Drawing(p.into()),
-            Place::Space(p) => FaultPlace::Space(p.into()),
-        });
+        fault.0.place = e.place.map(FaultPlace::from);
         fault.0.hints.extend(hint.map(String::from));
         fault
     }

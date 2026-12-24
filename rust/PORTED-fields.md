@@ -8,7 +8,8 @@ families, refusals among them.
 
 | Blood | Rust (`kernel/src`) | State |
 | --- | --- | --- |
-| `voxel` | `field.rs`, `field/grid.rs`, `field/error.rs` | same |
+| `voxel` | `field.rs`, `field/grid.rs` | same |
+| `implicit_error` | `field/error.rs` | same kinds, some with a place or a limit |
 | `voxel_distance` | `field/facets.rs`, `field/hits.rs`, `threads.rs` | same |
 | `voxel_solid` | `field/contour.rs`, `field/pattern.rs` | same |
 | `voxel_lost`, `voxel_left` | `field/lost.rs`, `field/left.rs` | same |

@@ -526,6 +526,119 @@ fn a_step_before_a_zero_still_fails() {
 }
 
 #[test]
+fn a_zero_takes_its_unit_through_all_that_holds_it() {
+    assert_values(
+        "let wide = width > 1mm
+let corner = if wide { (0, 0) } else { (1mm, 2mm) }
+let steps = if wide { [0, 0] } else { [1mm] }
+let rows = if wide { [[0], []] } else { [[1mm]] }
+let named = if wide { [(0, \"a\")] } else { [(5mm, \"b\")] }
+let found = if wide { Some(0) } else { Some(5mm) }
+let missing = if wide { None } else { Some(0) }
+let every: List<Length> = for _i in 0..2 { 0 }
+let turned: List<(Text, Angle)> = [(\"a\", 0)]",
+        &[
+            ("5mm + if wide { 0 } else { 0 }", "5mm"),
+            ("max(if wide { 0 } else { 0 }, 5mm)", "5mm"),
+            (
+                "(if wide { 0 } else { 0 }).clamp(low: 1mm, high: 2mm)",
+                "1mm",
+            ),
+            ("5mm - match wide { true => 0, false => { 0 } }", "5mm"),
+            ("cos(if wide { 0 } else { 0 })", "1"),
+            ("width > if wide { 0 } else { 0 }", "true"),
+            ("corner.x + 1mm", "1mm"),
+            ("steps", "[0mm, 0mm]"),
+            ("steps.sum() + 1mm", "1mm"),
+            ("rows", "[[0mm], []]"),
+            ("named", "[(0mm, a)]"),
+            ("found.or(1mm) + 1mm", "1mm"),
+            ("missing", "None"),
+            ("every", "[0mm, 0mm]"),
+            ("turned", "[(a, 0deg)]"),
+        ],
+    );
+}
+
+#[test]
+fn a_zero_that_nothing_asks_for_is_a_whole_number() {
+    assert_values(
+        "let none = 0
+let zeros = [0, 0]
+let pair = (0, \"a\")
+let held = Some(0)
+let sum = for i in 0..3 with sum = 0 { sum + i }",
+        &[
+            ("none + 1", "1"),
+            ("zeros[1] + 1", "1"),
+            ("[0, 0].len()", "2"),
+            ("[0, 0].sum()", "0"),
+            ("0.max(0)", "0"),
+            ("0 + 0", "0"),
+            ("held.or(3)", "0"),
+            ("pair", "(0, a)"),
+            ("sum", "3"),
+            ("\"{0}\"", "0"),
+            ("0", "0"),
+        ],
+    );
+    for line in [
+        "let none = 0\nlet _size = 5mm + none",
+        "let zeros = [0, 0]\nlet _size = 5mm + zeros[0]",
+        "let _size = 5mm + 0 * 2",
+    ] {
+        let source = Source::new("example.bcad", around(line));
+        let outcome = run_with(&source, &[]);
+        let codes: Vec<&str> = errors(&outcome)
+            .iter()
+            .map(|problem| problem.code_text())
+            .collect();
+        assert_eq!(codes, ["missing_unit"], "{line}");
+    }
+}
+
+#[test]
+fn the_steps_before_a_zero_run_once() {
+    let lines = "let wide = width > 1mm
+let _size = 5mm + if wide { dbg(1)
+0 } else { 0 }
+let _list = if wide { dbg(2)
+[0, 0] } else { [1mm] }
+let _corner = if wide { dbg(3)
+(0, 0) } else { (1mm, 1mm) }";
+    assert_eq!(printed(lines), ["1 = 1", "2 = 2", "3 = 3"]);
+}
+
+#[test]
+fn a_variable_keeps_its_value_beside_others_of_its_kind() {
+    // blocks, rounds and arms with variables of one kind, which would lie on each other if one place served two of them
+    assert_values(
+        "let a = 1mm
+let b = { let c = 2mm
+let d = { let e = 3mm
+e + c }
+d + a }
+let kept = for i in 0..3 with sum = 10mm { let x = i * 1mm
+let y = if i == 1 { let z = x + 100mm
+z } else { x }
+sum + y + x }
+let f = match Some(4mm) { Some(g) => { let h = g + a
+h }, None => a }
+let ends = for i in { let n = 2
+n }..{ let m = 5
+m } { i }",
+        &[
+            ("a", "1mm"),
+            ("b", "6mm"),
+            ("kept", "116mm"),
+            ("f", "5mm"),
+            ("(a, b, f)", "(1mm, 6mm, 5mm)"),
+            ("ends", "[2, 3, 4]"),
+        ],
+    );
+}
+
+#[test]
 fn a_factor_of_zero_has_no_unit() {
     assert_values(
         "",
@@ -589,6 +702,9 @@ fn a_file_with_other_bytes_makes_another_design() {
         });
         outcome.design.expect("the model is right").digest()
     };
-    assert_eq!(digest(b"one"), digest(b"one"));
-    assert_ne!(digest(b"one"), digest(b"two"));
+    // the same letters in two kinds of font file
+    let truetype = include_bytes!("../../../../../fonts/inter/Inter-Bold-subset.ttf");
+    let opentype = include_bytes!("../../../../../fonts/inter/Inter-Bold-subset.otf");
+    assert_eq!(digest(truetype), digest(truetype));
+    assert_ne!(digest(truetype), digest(opentype));
 }

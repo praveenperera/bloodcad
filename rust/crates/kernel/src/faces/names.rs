@@ -379,6 +379,7 @@ impl Solid {
 
     /// Which faces lose something when every point goes to its place in `points`, as their rim
     /// moves inward somewhere
+    #[expect(dead_code, reason = "shells need it, which are not here yet")]
     pub(crate) fn faces_cut_back(
         &self,
         points: &Table<crate::PointId, V3>,

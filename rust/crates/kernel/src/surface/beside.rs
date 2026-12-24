@@ -291,7 +291,9 @@ mod tests {
             hollow: false,
         };
         assert_eq!(gap(ball, v3(0.0, 0.5, 0.0)), (-0.5, v3(0.0, 1.0, 0.0)));
-        assert!(ball.passes(v3(0.0, 1.0, 0.0), 1e-9) && !ball.passes(p, 1e-9));
+        let off = |p| ball.round_gap(p).unwrap().off;
+        assert!(off(v3(0.0, 1.0, 0.0)).abs() <= 1e-9);
+        assert!(off(p).abs() > 1e-9);
     }
 
     #[test]

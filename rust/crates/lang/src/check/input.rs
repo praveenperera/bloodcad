@@ -6,12 +6,13 @@ use std::time::Duration;
 use bloodcad::Budget;
 use bloodcad_units::{Dimension, ParseError, Quantity};
 
-use super::{Checker, Told, usual_unit};
+use super::{Checker, Faults, Told, usual_unit};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::ReadFile;
 use crate::kinds::{AnyCode, Code, Kind, Text, Variant};
-use crate::machine::{Limits, Machine, Stop};
+use crate::machine::{Limits, Machine, Real, Stop};
 use crate::nearest::nearest;
+use crate::place::{Places, Variable, framed};
 use crate::source::Span;
 use crate::syntax::{Expr, ExprKind, Input};
 use crate::types::Type;
@@ -32,7 +33,7 @@ const DECLARATION: Limits = Limits {
 #[derive(Clone)]
 pub enum InputKind {
     /// A quantity, or a number with a fraction, between two values
-    Real(Dimension, f64, f64),
+    Real(Dimension, Real, Real),
     /// A whole number between two values
     Whole(i64, i64),
     /// `true` or `false`
@@ -59,12 +60,14 @@ pub struct ProgramInput {
     /// Where it is declared
     pub span: Span,
     pub(crate) kind: InputKind,
+    pub(crate) variable: Variable,
 }
 
 impl ProgramInput {
     /// Both ends of its range, as a caller would write them
     pub fn range(&self) -> Option<(String, String)> {
-        let real = |value: f64, dimension: Dimension| Quantity::new(value, dimension).to_string();
+        let real =
+            |value: Real, dimension: Dimension| Quantity::new(value.get(), dimension).to_string();
         match &self.kind {
             InputKind::Real(dimension, low, high) => {
                 Some((real(*low, *dimension), real(*high, *dimension)))
@@ -141,6 +144,9 @@ impl ProgramInput {
                     };
                     bad(expected.clone(), hint)
                 })?;
+                let Some(value) = Real::finite(quantity.value) else {
+                    return Err(bad(expected, format!("write {name}={}", self.default)));
+                };
                 let zero = quantity.value == 0.0 && quantity.dimension.is_none();
                 if quantity.dimension != *dimension && !zero {
                     let code = if quantity.dimension.is_none() {
@@ -158,13 +164,13 @@ impl ProgramInput {
                     problem.code = code;
                     return Err(problem);
                 }
-                if !(*low..=*high).contains(&quantity.value) {
+                if !(*low..=*high).contains(&value) {
                     let (low, high) = ends();
                     return Err(outside(low, high));
                 }
                 // a bare zero has the dimension of the input
                 let same = Quantity::new(quantity.value, *dimension).to_string();
-                Ok((Kind::any(Code::constant(quantity.value)), same))
+                Ok((Kind::any(Code::constant(value)), same))
             }
             InputKind::Whole(low, high) => {
                 let value: i64 = text.trim().parse().map_err(|_| {
@@ -193,7 +199,9 @@ impl ProgramInput {
                     problem.found = Some(format!("{count} characters"));
                     return Err(problem);
                 }
-                Ok((Kind::any(Code::constant(Text::from(text))), text.into()))
+                let (letters, span) = (text.to_string(), self.span);
+                let code = Code::new(move |machine| Text::new(machine, &letters, span));
+                Ok((Kind::any(code), text.into()))
             }
             InputKind::Choice(names) => {
                 let text = text.trim().trim_start_matches('.');
@@ -222,7 +230,37 @@ impl ProgramInput {
 
 impl Checker<'_> {
     /// Reads the declaration of an input. Its default and its range are values that need nothing else, so they are known now
-    pub(super) fn input(&mut self, syntax: &Input, ty: &Type) -> Result<ProgramInput, Told> {
+    pub(super) fn input(
+        &mut self,
+        syntax: &Input,
+        ty: &Type,
+        variable: Variable,
+    ) -> Result<ProgramInput, Told> {
+        let (default, kind) = self.default_and_kind(syntax, ty)?;
+        let input = ProgramInput {
+            name: Rc::clone(&syntax.name.text),
+            doc: syntax.doc.clone(),
+            ty: ty.to_string(),
+            default,
+            span: syntax.name.span,
+            kind,
+            variable,
+        };
+        // a choice has its default from its cases, and a file is read when the model runs
+        if matches!(input.kind, InputKind::Choice(_) | InputKind::File(_)) {
+            return Ok(input);
+        }
+        if let Err(mut problem) = input.parse(&input.default) {
+            problem.span = syntax.default.span;
+            problem.code = ErrorCode::BadInput;
+            problem.message = format!("the default of `{}` is outside of its range", input.name);
+            problem.hint = Some("move the default into the range, or widen the range".into());
+            return Err(self.tell(*problem));
+        }
+        Ok(input)
+    }
+
+    fn default_and_kind(&mut self, syntax: &Input, ty: &Type) -> Result<(String, InputKind), Told> {
         if syntax.doc.is_empty() {
             let name = &syntax.name.text;
             let problem = Diagnostic::new(
@@ -275,13 +313,13 @@ impl Checker<'_> {
                 let first = &choices[0].0;
                 return Err(self.tell(problem.hint(format!("write a case, such as `.{first}`"))));
             };
-            return Ok(self.program_input(syntax, ty, default, InputKind::Choice(choices)));
+            return Ok((default, InputKind::Choice(choices)));
         }
         if let Some(read) = self.registry.file_reader(ty).cloned() {
             self.no_range(syntax)?;
             let path = self.constant_of(&syntax.default, &Type::Text)?;
             let path: Text = self.computed(path, syntax.default.span)?;
-            return Ok(self.program_input(syntax, ty, path.to_string(), InputKind::File(read)));
+            return Ok((path.letters().to_string(), InputKind::File(read)));
         }
         let kind = match ty {
             Type::Truth => {
@@ -337,41 +375,18 @@ impl Checker<'_> {
         let default = match ty {
             Type::Text => self
                 .computed::<Text>(code, syntax.default.span)?
+                .letters()
                 .to_string(),
             Type::Quantity(dimension) => {
-                Quantity::new(self.computed(code, syntax.default.span)?, *dimension).to_string()
+                let value: Real = self.computed(code, syntax.default.span)?;
+                Quantity::new(value.get(), *dimension).to_string()
             }
             Type::Whole => self.computed::<i64>(code, syntax.default.span)?.to_string(),
             _ => self
                 .computed::<bool>(code, syntax.default.span)?
                 .to_string(),
         };
-        let input = self.program_input(syntax, ty, default, kind);
-        if let Err(mut problem) = input.parse(&input.default) {
-            problem.span = syntax.default.span;
-            problem.code = ErrorCode::BadInput;
-            problem.message = format!("the default of `{}` is outside of its range", input.name);
-            problem.hint = Some("move the default into the range, or widen the range".into());
-            return Err(self.tell(*problem));
-        }
-        Ok(input)
-    }
-
-    fn program_input(
-        &self,
-        syntax: &Input,
-        ty: &Type,
-        default: String,
-        kind: InputKind,
-    ) -> ProgramInput {
-        ProgramInput {
-            name: Rc::clone(&syntax.name.text),
-            doc: syntax.doc.clone(),
-            ty: ty.to_string(),
-            default,
-            span: syntax.name.span,
-            kind,
-        }
+        Ok((default, kind))
     }
 
     fn no_range(&mut self, syntax: &Input) -> Result<(), Told> {
@@ -419,17 +434,20 @@ impl Checker<'_> {
 
     /// A value that needs neither inputs nor variables, as a caller could write it
     fn constant_of(&mut self, expr: &Expr, ty: &Type) -> Result<AnyCode, Told> {
-        let before = self.constant.replace("the declaration of an input");
-        let code = self.value_of(expr, ty, "the input");
-        self.constant = before;
-        let code = code.ok_or(Told)?;
-        Ok(match (ty, f64::known(code.clone())) {
+        let (code, body) = self.in_body(Faults::EndTheRun, |own| {
+            own.constant = Some("the declaration of an input");
+            own.value_of(expr, ty, "the input")
+        });
+        let code = framed(code.ok_or(Told)?, body.places);
+        Ok(match (ty, Real::known(code.clone())) {
             (Type::Quantity(dimension), Some(real)) => {
                 let dimension = *dimension;
                 // the scale of a unit skips some values, and an end that no text says would refuse the text that stands for it
                 Kind::any(real.map(move |value| {
-                    let written = Quantity::new(value, dimension).to_string();
-                    Quantity::parse(&written).map_or(value, |same| same.value)
+                    let written = Quantity::new(value.get(), dimension).to_string();
+                    let same = Quantity::parse(&written).ok();
+                    same.and_then(|same| Real::finite(same.value))
+                        .unwrap_or(value)
                 }))
             }
             _ => code,
@@ -443,7 +461,7 @@ impl Checker<'_> {
             .time(DECLARATION.time)
             .triangles(DECLARATION.triangles)
             .run(|| {
-                value = Some(code.run(&mut Machine::new(DECLARATION, Vec::new())));
+                value = Some(code.run(&mut Machine::new(DECLARATION, &Places::default(), None)));
                 Ok(())
             });
         let refused = |reason: String| Diagnostic::new(ErrorCode::BadInput, span, reason);

@@ -1,0 +1,479 @@
+//! Writing files into a folder without losing anything in it
+
+use std::collections::{HashMap, HashSet};
+use std::fs::{self, TryLockError};
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use super::disk::{AtPath, Disk, Host, Stopped, hash, no_file, read_limited, shown, why};
+use super::file::{File, is_plain_path};
+use crate::fault::{Fault, FaultCode, Result};
+use crate::json::pretty;
+use crate::text::cut;
+
+/// Lists the files that an export wrote into a folder, with the SHA-256 hashes of their contents
+pub(super) const RECORD: &str = ".print-files.json";
+
+/// The most bytes in the list
+const MOST_RECORD: usize = 4_000_000;
+
+/// Holds new files until all of them are complete, and copies of the ones that they replace
+pub(super) const STAGING: &str = ".print-staging";
+
+/// A folder in the staging folder, which is there before all else and says that an export made it.
+/// Earlier versions made a file
+pub(super) const MARK: &str = "made-by-print";
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub(super) struct Record {
+    version: u64,
+    files: Vec<Entry>,
+}
+
+/// While a run replaces a file, both the old and the new hash count as written by an export
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Entry {
+    path: String,
+    sha256: Vec<String>,
+}
+
+/// What writing into a folder did, with paths inside of it
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Saved {
+    /// Files that are new or have new contents
+    pub written: Vec<String>,
+    /// Files that already had the right contents
+    pub unchanged: Vec<String>,
+    /// Files of an earlier run that this one no longer has. They stay in the folder
+    pub leftover: Vec<String>,
+    /// Files of an earlier run that this one no longer has and took away, with
+    /// [`Leftovers::Remove`]
+    pub removed: Vec<String>,
+}
+
+/// What happens to files of an earlier run that the new one no longer has
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Leftovers {
+    /// They stay
+    #[default]
+    Keep,
+    /// Those that nobody changed since are taken away. A changed one stays, since it may be
+    /// somebody's work
+    Remove,
+}
+
+/// A file that gets new contents
+struct Change<'a> {
+    file: &'a File,
+    /// Its place among the files, which names its copies in the staging folder
+    number: usize,
+    is_there: bool,
+}
+
+/// What one folder will get. Whoever has one knows that nothing in the folder forbids it
+struct Plan<'a> {
+    record: Record,
+    changes: Vec<Change<'a>>,
+    /// The list of files while they are replaced
+    during: Record,
+    /// The one after that
+    after: Record,
+    saved: Saved,
+}
+
+/// Writes all files into a folder, or none when one of them fails
+///
+/// A file that changed since an export wrote it may be somebody's work, such as a project saved by
+/// a slicer. This is refused with [`FaultCode::NotOurs`] before anything is written, and so is a
+/// file that no export ever wrote. While another export writes into the folder, it is refused with
+/// [`FaultCode::Busy`]. A disk that knows no locks, such as some network drives, cannot tell that
+pub fn save(folder: &Path, files: &[File], leftovers: Leftovers) -> Result<Saved> {
+    save_on(&Host, folder, files, leftovers)
+}
+
+pub(super) fn save_on(
+    disk: &impl Disk,
+    folder: &Path,
+    files: &[File],
+    leftovers: Leftovers,
+) -> Result<Saved> {
+    let lock = Lock::on(disk, &[folder])?;
+    Ok(lock.save(&[files.to_vec()], leftovers)?.remove(0))
+}
+
+/// Folders that no other export can write into, and that this one writes into as a whole
+///
+/// What an earlier export left there can be read while this is held, and still is there when the
+/// new files are written
+pub(crate) struct Lock<'a, D: Disk = Host> {
+    disk: &'a D,
+    folders: Vec<PathBuf>,
+    /// The locks are on the folders themselves and go away with this program, so none can stay
+    /// behind
+    _held: Vec<fs::File>,
+}
+
+impl<'a> Lock<'a> {
+    /// Locks a folder, and makes it if it is not there
+    pub(crate) fn of(folder: &Path) -> Result<Self> {
+        Lock::on(&Host, &[folder])
+    }
+}
+
+impl<'a, D: Disk> Lock<'a, D> {
+    /// Locks several folders, none of them inside another
+    pub(super) fn on(disk: &'a D, folders: &[&Path]) -> Result<Self> {
+        let mut held = Vec::with_capacity(folders.len());
+        for (i, &folder) in folders.iter().enumerate() {
+            for &other in &folders[..i] {
+                let reason = if other == folder {
+                    "it is there twice"
+                } else if other.starts_with(folder) || folder.starts_with(other) {
+                    "one of the folders is inside another, and both could have a file of the same name"
+                } else {
+                    continue;
+                };
+                return Err(Fault::new(FaultCode::BadName, shown(folder), reason));
+            }
+            let opened = disk.make_dirs(folder).and_then(|()| fs::File::open(folder));
+            let what = "could not write into it, so no file was changed";
+            let file = opened.map_err(|e| no_file(folder, what, &e))?;
+            // a disk without locks gives another error, and cannot tell
+            if let Err(TryLockError::WouldBlock) = file.try_lock() {
+                let reason = "another export is writing into this folder now, so nothing was replaced. Export again when it is done";
+                return Err(Fault::new(FaultCode::Busy, shown(folder), reason));
+            }
+            held.push(file);
+        }
+        Ok(Self {
+            disk,
+            folders: folders.iter().map(|&f| f.into()).collect(),
+            _held: held,
+        })
+    }
+
+    /// Writes the files of each folder. A refusal in one keeps all as they are
+    ///
+    /// A disk that fails later on can still leave the first folders with their new files, and the
+    /// error says which ones
+    pub(crate) fn save(self, files: &[Vec<File>], leftovers: Leftovers) -> Result<Vec<Saved>> {
+        let all = self.folders.iter().zip(files);
+        let plans = all
+            .map(|(folder, files)| Plan::new(folder, files, leftovers))
+            .collect::<Result<Vec<Plan<'_>>>>()?;
+        for (i, (folder, plan)) in self.folders.iter().zip(&plans).enumerate() {
+            plan.write(self.disk, folder).map_err(|e| {
+                if i == 0 {
+                    return e;
+                }
+                let done: Vec<String> = self.folders[..i].iter().map(|f| shown(f)).collect();
+                let reason = format!(
+                    "{}. That is about {} alone: {} already has the new files, so export again",
+                    e.reason,
+                    shown(folder),
+                    done.join(", ")
+                );
+                Fault::new(e.code, e.subject.clone(), reason)
+            })?;
+        }
+        Ok(plans.into_iter().map(|plan| plan.saved).collect())
+    }
+}
+
+impl<'a> Plan<'a> {
+    /// Finds every reason not to write into a folder, before anything in it changes
+    fn new(folder: &Path, files: &'a [File], leftovers: Leftovers) -> Result<Self> {
+        let record = Record::read(folder)?;
+        check_staging(&folder.join(STAGING), !record.files.is_empty())?;
+        let mut saved = Saved::default();
+        let mut changes = Vec::new();
+        let (mut during, mut after) = (Record::new(), Record::new());
+        let known: HashMap<&str, &Entry> =
+            record.files.iter().map(|e| (e.path.as_str(), e)).collect();
+        let mut paths = HashSet::new();
+        for (number, file) in files.iter().enumerate() {
+            let path = file.path();
+            if !paths.insert(path) {
+                return Err(Fault::new(FaultCode::BadName, path, "it is there twice"));
+            }
+            let new = hash(file.bytes());
+            let old = current(folder, path)?;
+            let mut hashes = vec![new.clone()];
+            if old.as_ref() == Some(&new) {
+                saved.unchanged.push(path.into());
+            } else {
+                let is_there = old.is_some();
+                if let Some(now) = old {
+                    check_ours(&folder.join(path), &now, known.get(path).copied())?;
+                    hashes.push(now);
+                }
+                saved.written.push(path.into());
+                changes.push(Change {
+                    file,
+                    number,
+                    is_there,
+                });
+            }
+            during.push(path, hashes);
+            after.push(path, vec![new]);
+        }
+        for e in record
+            .files
+            .iter()
+            .filter(|e| !paths.contains(e.path.as_str()))
+        {
+            during.files.push(e.clone());
+            if leftovers == Leftovers::Remove {
+                match current(folder, &e.path)? {
+                    None => continue,
+                    Some(now) if e.sha256.contains(&now) => {
+                        saved.removed.push(e.path.clone());
+                        continue;
+                    }
+                    Some(_) => {}
+                }
+            }
+            saved.leftover.push(e.path.clone());
+            after.files.push(e.clone());
+        }
+        Ok(Self {
+            changes,
+            during,
+            after,
+            saved,
+            record,
+        })
+    }
+
+    fn write(&self, disk: &impl Disk, folder: &Path) -> Result<()> {
+        let staging = folder.join(STAGING);
+        let what = "could not write it, so no file was changed";
+        let unchanged = |e: Stopped| no_file(&e.path, what, &e.error);
+        // what a run left that was cut off, when each file outside was already a complete old or
+        // new one
+        if staging.exists() {
+            remove_staging(disk, &staging).map_err(unchanged)?;
+        }
+        let outcome = self.staged(disk, folder).map_err(unchanged);
+        let outcome = outcome.and_then(|()| self.replace(disk, folder));
+        // a failure leaves copies behind, which the next run removes
+        let _ = remove_staging(disk, &staging);
+        outcome
+    }
+
+    /// Does everything that takes long or may run out of space, without touching a file of the user
+    fn staged(&self, disk: &impl Disk, folder: &Path) -> std::result::Result<(), Stopped> {
+        // a folder is there in one step, while a file is there before it is whole
+        let mark = folder.join(STAGING).join(MARK);
+        disk.make_dirs(&mark).at(&mark)?;
+        for c in &self.changes {
+            let path = folder.join(c.file.path());
+            if let Some(inner) = path.parent() {
+                disk.make_dirs(inner).at(inner)?;
+            }
+            let new = c.new_copy(folder);
+            disk.write(&new, c.file.bytes()).at(&new)?;
+            if c.is_there {
+                let old = c.old_copy(folder);
+                disk.copy(&path, &old).at(&old)?;
+            }
+        }
+        self.during.write(disk, folder)
+    }
+
+    fn replace(&self, disk: &impl Disk, folder: &Path) -> Result<()> {
+        self.move_all(disk, folder)?;
+        // the list still has them here, so a run that stops now leaves nothing that a later one
+        // takes for foreign
+        for gone in &self.saved.removed {
+            let path = folder.join(gone);
+            disk.remove(&path).map_err(|e| {
+                let reason = format!(
+                    "the new files are there, but this old one could not be removed: {}. Run again",
+                    why(&e)
+                );
+                Fault::new(FaultCode::File, shown(&path), reason)
+            })?;
+        }
+        self.after.write(disk, folder).map_err(|e| {
+            // the record from before the moves still counts the new files as written here
+            let reason = format!(
+                "every file was written, but not the list of them: {}. Run again",
+                why(&e.error)
+            );
+            Fault::new(FaultCode::File, shown(&e.path), reason)
+        })
+    }
+
+    /// Moves the new files into place, and the old ones back if a move fails
+    fn move_all(&self, disk: &impl Disk, folder: &Path) -> Result<()> {
+        for (i, c) in self.changes.iter().enumerate() {
+            let path = folder.join(c.file.path());
+            let Err(first) = disk.rename(&c.new_copy(folder), &path) else {
+                continue;
+            };
+            for done in &self.changes[..i] {
+                let path = folder.join(done.file.path());
+                let back = if done.is_there {
+                    disk.rename(&done.old_copy(folder), &path)
+                } else {
+                    disk.remove(&path)
+                };
+                back.map_err(|e| {
+                    let reason = format!(
+                        "a later file failed ({}), and this one could not be put back ({}). It holds the new version. Run again",
+                        why(&first),
+                        why(&e)
+                    );
+                    Fault::new(FaultCode::File, shown(&path), reason)
+                })?;
+            }
+            let what = "could not write it, so no file was changed";
+            let listed = self.record.write(disk, folder);
+            listed.map_err(|e| no_file(&e.path, what, &e.error))?;
+            return Err(no_file(&path, what, &first));
+        }
+        Ok(())
+    }
+}
+
+impl Change<'_> {
+    fn new_copy(&self, folder: &Path) -> PathBuf {
+        folder.join(STAGING).join(format!("new-{}", self.number))
+    }
+
+    fn old_copy(&self, folder: &Path) -> PathBuf {
+        folder.join(STAGING).join(format!("old-{}", self.number))
+    }
+}
+
+fn check_ours(path: &Path, now: &String, known: Option<&Entry>) -> Result<()> {
+    let reason = match known {
+        Some(e) if e.sha256.contains(now) => return Ok(()),
+        Some(_) => {
+            "it changed since it was written, and may be a project that you tuned. Nothing was replaced. Save yours under another name, or write to another folder"
+        }
+        None => {
+            "something else wrote it. Nothing was replaced. Move it away, or write to another folder"
+        }
+    };
+    Err(Fault::new(FaultCode::NotOurs, shown(path), reason))
+}
+
+/// The hash of the file that is there now
+fn current(folder: &Path, path: &str) -> Result<Option<String>> {
+    let path = folder.join(path);
+    let unread = |e| no_file(&path, "could not read it", &e);
+    match fs::symlink_metadata(&path) {
+        Ok(found) if found.is_file() => {}
+        Ok(_) => {
+            let reason = "it is a folder or a link, so it was not replaced";
+            return Err(Fault::new(FaultCode::NotOurs, shown(&path), reason));
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(unread(e)),
+    }
+    let bytes = fs::read(&path).map_err(unread)?;
+    Ok(Some(hash(&bytes)))
+}
+
+impl Record {
+    fn new() -> Self {
+        Self {
+            version: 1,
+            files: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, path: &str, sha256: Vec<String>) {
+        self.files.push(Entry {
+            path: path.into(),
+            sha256,
+        });
+    }
+
+    fn read(folder: &Path) -> Result<Self> {
+        let path = folder.join(RECORD);
+        let refused = |reason: String| Err(Fault::new(FaultCode::NotOurs, shown(&path), reason));
+        let there = path.try_exists();
+        if !there.map_err(|e| no_file(&path, "could not read it", &e))? {
+            return Ok(Self::new());
+        }
+        let bytes = read_limited(&path, MOST_RECORD)?;
+        let Ok(record) = serde_json::from_slice::<Self>(&bytes) else {
+            return refused("it is broken, so it cannot tell which files may be replaced. Write to another folder".into());
+        };
+        if record.version != 1 {
+            return refused("a newer version wrote it. Write to another folder".into());
+        }
+        // an export can remove what is in this list, so a path that leads out of the folder must
+        // not get into it
+        match record.files.iter().find(|e| !is_plain_path(&e.path)) {
+            Some(stray) => refused(format!(
+                "it names \"{}\", which this program never writes. Write to another folder",
+                cut(&stray.path)
+            )),
+            None => Ok(record),
+        }
+    }
+
+    /// Replaces the list in one step. The staging folder has to be there
+    fn write(&self, disk: &impl Disk, folder: &Path) -> std::result::Result<(), Stopped> {
+        let path = folder.join(RECORD);
+        let text = pretty(self).map_err(Into::into).at(&path)?;
+        let new = folder.join(STAGING).join(NEXT_RECORD);
+        disk.write(&new, text.as_bytes()).at(&new)?;
+        disk.rename(&new, &path).at(&path)
+    }
+}
+
+/// The next list while it is written, by a name that only the staging folder has
+const NEXT_RECORD: &str = "new-record";
+
+/// Refuses a staging folder that somebody else made
+///
+/// An earlier version could be cut off when its mark was gone already and only some copies were
+/// left. Beside a list of files that it wrote, those can only be its own
+fn check_staging(path: &Path, is_recorded: bool) -> Result<()> {
+    let is_ours = || -> std::io::Result<bool> {
+        match fs::symlink_metadata(path) {
+            Ok(found) if !found.is_dir() => return Ok(false),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(true),
+            found => found?,
+        };
+        let there = fs::read_dir(path)?.collect::<std::io::Result<Vec<_>>>()?;
+        let is_marked = there.iter().any(|e| e.file_name() == MARK);
+        Ok(there.is_empty() || is_marked || is_recorded && there.iter().all(is_copy))
+    };
+    if is_ours().map_err(|e| no_file(path, "could not read it", &e))? {
+        return Ok(());
+    }
+    let reason = "it has files that this program did not put there. Nothing was replaced. Look at them, move the folder away, or write to another one";
+    Err(Fault::new(FaultCode::NotOurs, shown(path), reason))
+}
+
+/// Whether it has the name of a copy that an export makes
+fn is_copy(e: &fs::DirEntry) -> bool {
+    let name = e.file_name();
+    let name = name.to_string_lossy();
+    let number = name.strip_prefix("new-").or(name.strip_prefix("old-"));
+    let is_number = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+    number.is_some_and(is_number) && e.file_type().is_ok_and(|kind| kind.is_file())
+}
+
+/// The mark goes last, so that a run which is cut off here still leaves a folder that the next one
+/// knows
+fn remove_staging(disk: &impl Disk, path: &Path) -> std::result::Result<(), Stopped> {
+    for e in fs::read_dir(path).at(path)? {
+        let inner = e.at(path)?;
+        if inner.file_name() != MARK {
+            disk.remove_all(&inner.path()).at(&inner.path())?;
+        }
+    }
+    let mark = path.join(MARK);
+    disk.remove_all(&mark).at(&mark)?;
+    disk.remove_all(path).at(path)
+}

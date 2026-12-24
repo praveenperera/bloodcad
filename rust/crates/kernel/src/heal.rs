@@ -10,7 +10,7 @@ use crate::ids::{Id, PointId, Side, Table, Triangle};
 use crate::level::Level;
 use crate::plane::Axis;
 use crate::region::{Region, encloses, polygon_area};
-use crate::solid::Solid;
+use crate::solid::{Draft, Solid};
 use crate::surface::Surface;
 use crate::tolerance::SPECK;
 use crate::topology::{FaceId, Topology};
@@ -82,11 +82,11 @@ impl<'s> Patchwork<'s> {
         let faces = named.with_triangles(self.of);
         // what does not close had other neighbors than it seemed
         let closed = Solid::from_triangles(tidy, triangles, Some(faces))
-            .map_err(|_| RemoveError::NoEdge(s.place_of(gone)))?
+            .map_err(|_| RemoveError::NoEdge(s.place_of_gone(gone)))?
             .with_names_measured();
         let all = Table::filled(closed.triangle_count(), true);
         // the old rims leave points inside the flat faces
-        let clean = closed.cleaned_near(&all, SPECK);
+        let clean = Draft::from(closed).cleaned(&all, SPECK);
         let clean = clean.ok_or(ShapeError::from(Nothing))?;
         Ok(clean.solid.proven()?)
     }
@@ -158,7 +158,7 @@ impl Solid {
     }
 
     /// A place on what goes away
-    fn place_of(&self, gone: &Table<Triangle, bool>) -> V3 {
+    fn place_of_gone(&self, gone: &Table<Triangle, bool>) -> V3 {
         let first = gone.numbered().find(|(_, is_gone)| **is_gone);
         first.map_or(ORIGIN, |(t, _)| self.corner(t.side(0)))
     }

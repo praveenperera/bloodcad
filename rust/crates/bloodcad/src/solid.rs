@@ -16,6 +16,18 @@ use crate::point::Point3;
 #[derive(Clone, Debug)]
 pub struct Solid(pub(crate) Arc<kernel::Solid>);
 
+impl From<kernel::Solid> for Solid {
+    /// Takes a solid that the kernel made, for steps that are not here. It is as sound as any other
+    fn from(solid: kernel::Solid) -> Self {
+        Self(Arc::new(solid))
+    }
+}
+
+/// The solids of the kernel behind some
+fn inner(solids: &[Solid]) -> Vec<&kernel::Solid> {
+    solids.iter().map(|s| &*s.0).collect()
+}
+
 impl Solid {
     pub(crate) fn made(
         made: std::result::Result<kernel::Solid, ShapeError>,
@@ -99,6 +111,18 @@ impl Solid {
     /// What is left of it without the other
     pub fn cut(&self, other: &Self) -> Result<Self> {
         Self::made(self.0.cut(&other.0), "cut")
+    }
+
+    /// Everything in any of the solids, in one step. At least one is needed
+    pub fn join_all(solids: &[Self]) -> Result<Self> {
+        Self::made(kernel::Solid::join_all(&inner(solids)), "join")
+    }
+
+    /// What is left of it without any of the tools, in one step
+    ///
+    /// For many small tools in a large part, this is much faster than one cut after the other
+    pub fn cut_all(&self, tools: &[Self]) -> Result<Self> {
+        Self::made(self.0.cut_all(&inner(tools)), "cut")
     }
 
     /// Everything that is in both
