@@ -4,6 +4,14 @@ use crate::ids::{Table, Triangle};
 use crate::solid::{Shell, Shells, Solid};
 use crate::tolerance::SPECK;
 
+/// How large a surface is, summed over its triangles
+#[derive(Clone, Copy, Default)]
+struct Size {
+    volume: f64,
+    area: f64,
+    triangles: f64,
+}
+
 impl Solid {
     /// Loose crumbs and needles inside of the material, and such hollows in the open
     ///
@@ -44,36 +52,42 @@ impl Solid {
         shells: &Shells,
         speck: f64,
     ) -> Table<Shell, bool> {
-        let blank = || Table::<Shell, f64>::filled(shells.count, 0.0);
-        let (mut volume, mut area, mut triangles) = (blank(), blank(), blank());
+        let mut sizes: Table<Shell, Size> = Table::filled(shells.count, Size::default());
         let o = self.near();
+        // neighbors in the list mostly belong to one surface, so its sums stay at hand
+        let mut last = shells.of.as_slice()[0];
+        let mut size = Size::default();
         for (t, &shell) in shells.of.numbered() {
-            let n = self.normal(t);
-            volume[shell] += (self.corner(t.side(0)) - o).dot(n) / 6.0;
-            area[shell] += n.len() / 2.0;
-            triangles[shell] += 1.0;
+            if shell != last {
+                sizes[last] = size;
+                size = sizes[shell];
+                last = shell;
+            }
+            let [a, b, c] = self.triangle(t);
+            let n = (b - a).cross(c - a);
+            size.volume += (a - o).dot(n) / 6.0;
+            size.area += n.len() / 2.0;
+            size.triangles += 1.0;
         }
+        sizes[last] = size;
         // a needle has next to no area, but is no thicker than a speck either. So the sides count
         // too, but few surfaces are so thin that their true length can matter
         let longest = self.bounds().size().len();
-        let thin: Table<Shell, bool> = volume
-            .ids()
-            .map(|i| {
-                volume[i].abs() <= 0.505 * speck * (area[i] + 3.0 * speck * longest * triangles[i])
-            })
-            .collect();
+        let thin: Table<Shell, bool> = sizes.map(|s| {
+            s.volume.abs() <= 0.505 * speck * (s.area + 3.0 * speck * longest * s.triangles)
+        });
         if !thin.iter().any(|&is| is) {
             return thin;
         }
         for (t, &shell) in shells.of.numbered() {
             if thin[shell] {
                 for h in t.sides() {
-                    area[shell] += speck * (self.corner(h.after()) - self.corner(h)).len();
+                    sizes[shell].area += speck * (self.corner(h.after()) - self.corner(h)).len();
                 }
             }
         }
         thin.numbered()
-            .map(|(i, &is)| is && volume[i].abs() <= 0.5 * speck * area[i])
+            .map(|(i, &is)| is && sizes[i].volume.abs() <= 0.5 * speck * sizes[i].area)
             .collect()
     }
 }

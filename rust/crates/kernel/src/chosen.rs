@@ -64,6 +64,10 @@ pub(crate) enum FacesFrom {
     /// that was cut away, or hold material
     Feature { hollow: bool },
     /// For each place the triangles right at it
+    #[expect(
+        dead_code,
+        reason = "rounds and shells need it, which are not here yet"
+    )]
     Places(Vec<Vec<Triangle>>),
 }
 
@@ -118,6 +122,10 @@ impl ChosenFaces {
         }
     }
 
+    #[expect(
+        dead_code,
+        reason = "rounds and shells need it, which are not here yet"
+    )]
     pub(crate) fn from(&self) -> &FacesFrom {
         &self.from
     }

@@ -39,16 +39,41 @@ fn widest(loops: &[Vec<V2>]) -> Result<f64, ShapeError> {
 /// The profile may touch the axis along edges, but not cross it or touch it at a lone corner.
 /// Angles above 0 and up to 360 degrees work. Less than a full turn starts at +x and goes toward +y
 pub fn revolve(profile: &Profile, degrees: f64, tolerance: Tolerance) -> Result<Solid, ShapeError> {
+    let faceted = profile.faceted(tolerance)?;
+    let steps = turn_steps(&[&faceted], degrees, tolerance)?;
+    revolve_with(profile, &faceted, degrees, steps)
+}
+
+/// How many steps a turn of several profiles together takes
+///
+/// Profiles that lie close beside each other only stay apart when all of them turn in the same steps
+pub(crate) fn turn_steps(
+    profiles: &[&Faceted],
+    degrees: f64,
+    tolerance: Tolerance,
+) -> Result<usize, ShapeError> {
     let is_a_turn = degrees > 0.0 && degrees <= 360.0;
     if !is_a_turn {
         return Err(BadAngle.into());
     }
-    let Faceted { shape, facets } = profile.faceted(tolerance)?;
-    let widest = widest(shape.loops())?;
+    let mut most = 0f64;
+    for p in profiles {
+        most = most.max(widest(p.shape.loops())?);
+    }
+    let least = if degrees == 360.0 { 3 } else { 1 };
+    Ok(tolerance
+        .facets(most, degrees * std::f64::consts::PI / 180.0)
+        .max(least))
+}
+
+/// Turns a profile in so many steps, with the facets that it already has
+pub(crate) fn revolve_with(
+    profile: &Profile,
+    Faceted { shape, facets }: &Faceted,
+    degrees: f64,
+    steps: usize,
+) -> Result<Solid, ShapeError> {
     let is_full = degrees == 360.0;
-    let steps = tolerance
-        .facets(widest, degrees * std::f64::consts::PI / 180.0)
-        .max(if is_full { 3 } else { 1 });
     let count = shape.point_count();
     if steps > MOST_POINTS || 2 * steps * count > MOST_TRIANGLES {
         return Err(TooFine.into());
@@ -96,7 +121,7 @@ pub fn revolve(profile: &Profile, degrees: f64, tolerance: Tolerance) -> Result<
         soup.triangle([c, b, a].map(|p| ids[steps * count + p.row()]));
     }
     let mut start = 0;
-    for ((l, points), counts) in profile.loops().iter().zip(shape.loops()).zip(&facets) {
+    for ((l, points), counts) in profile.loops().iter().zip(shape.loops()).zip(facets) {
         let n = points.len();
         let mut first = 0;
         for (e, (&c, &pieces)) in l.curves().iter().zip(counts).enumerate() {

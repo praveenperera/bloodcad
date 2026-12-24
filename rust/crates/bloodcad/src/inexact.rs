@@ -1,9 +1,8 @@
 //! What a part can measure at least and at most when a grid rounded some of its faces
 
-use bloodcad_kernel::V3;
+use bloodcad_kernel::{Affine, Bounds, Solid, V3, v3};
 use bloodcad_units::{Length, Volume};
 
-use crate::fault::{InStep, Result};
 use crate::part::Body;
 use crate::place::Move;
 use crate::point::Point3;
@@ -17,36 +16,69 @@ pub(crate) struct SizeRange {
     pub(crate) most: Point3,
 }
 
-impl SizeRange {
-    /// After a turn. Every corner may be off by the error of its own face, so an exact face at the
-    /// end counts as it is
-    pub(crate) fn of(bodies: &[Body], turn: Move) -> Result<Self> {
-        let all = f64::INFINITY;
-        // the lowest and the highest place that a surface reaches surely, and that it may reach
-        let (mut sure_low, mut sure_high) = ([all; 3], [-all; 3]);
-        let (mut low, mut high) = ([all; 3], [-all; 3]);
-        for body in bodies {
-            let turned = body.solid().kernel().moved(turn.0).step("move")?;
-            for (triangle, &face) in turned.places().zip(turned.face_numbers()) {
-                let error = turned.grid_error(face);
-                for V3 { x, y, z } in triangle {
-                    for (axis, at) in [x, y, z].into_iter().enumerate() {
-                        sure_low[axis] = sure_low[axis].min(at + error);
-                        sure_high[axis] = sure_high[axis].max(at - error);
-                        low[axis] = low[axis].min(at - error);
-                        high[axis] = high[axis].max(at + error);
-                    }
-                }
+/// Two boxes around a solid whose faces may be off by the error of a grid
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Reach {
+    /// The surface surely gets as far as this on every side. Without a size, low is above high
+    pub(crate) least: Bounds,
+    /// The surface gets no farther than this
+    pub(crate) most: Bounds,
+}
+
+impl Reach {
+    /// Of a solid after a move. Every corner may be off by the error of its own face, so an exact
+    /// face at the end counts as it is
+    pub(crate) fn of(solid: &Solid, map: Affine) -> Self {
+        let mut reach = Self::NONE;
+        for (triangle, &face) in solid.places().zip(solid.face_numbers()) {
+            let error = solid.grid_error(face);
+            let error = v3(error, error, error);
+            for p in triangle.map(|p| map.point(p)) {
+                reach = reach.join(Self {
+                    least: Bounds {
+                        low: p + error,
+                        high: p - error,
+                    },
+                    most: Bounds {
+                        low: p - error,
+                        high: p + error,
+                    },
+                });
             }
         }
-        let between = |low: [f64; 3], high: [f64; 3]| {
-            let [x, y, z] = [0, 1, 2].map(|axis| Length::mm((high[axis] - low[axis]).max(0.0)));
+        reach
+    }
+
+    /// Around nothing, to add others to
+    const NONE: Self = Self {
+        least: Bounds::NONE,
+        most: Bounds::NONE,
+    };
+
+    fn join(self, more: Self) -> Self {
+        Self {
+            least: self.least.join(more.least),
+            most: self.most.join(more.most),
+        }
+    }
+}
+
+impl SizeRange {
+    /// Of some bodies after a turn
+    pub(crate) fn of(bodies: &[Body], turn: Move) -> Self {
+        let mut reach = Reach::NONE;
+        for body in bodies {
+            reach = reach.join(Reach::of(body.solid().kernel(), turn.0));
+        }
+        let size = |b: Bounds| {
+            let V3 { x, y, z } = b.size();
+            let [x, y, z] = [x, y, z].map(|side| Length::mm(side.max(0.0)));
             Point3::new(x, y, z)
         };
-        Ok(Self {
-            least: between(sure_low, sure_high),
-            most: between(low, high),
-        })
+        Self {
+            least: size(reach.least),
+            most: size(reach.most),
+        }
     }
 }
 

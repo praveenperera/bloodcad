@@ -1,7 +1,6 @@
 //! Whether a surface passes through itself or lies on itself
 
 mod line;
-
 use std::collections::HashSet;
 
 use crate::bounds::Bounds;
@@ -91,11 +90,7 @@ impl Solid {
         if changed.iter().all(|&n| n) {
             return self.flaws(limits);
         }
-        let chosen: Vec<Triangle> = changed
-            .numbered()
-            .filter(|&(_, &is)| is)
-            .map(|(t, _)| t)
-            .collect();
+        let chosen: Vec<Triangle> = changed.marked().collect();
         let facet = |t: Triangle| Facet::new(self.triangle(t), limits.deep);
         let facets: Table<Chosen, Facet> = chosen.iter().map(|&t| facet(t)).collect();
         for (own, &t) in facets.iter().zip(&chosen) {
@@ -190,12 +185,12 @@ impl Solid {
     pub(crate) fn triangles_in(&self, room: Bounds) -> impl Iterator<Item = Triangle> {
         let beyond = self.points().map(|&p| room.beyond(p));
         // the box stays outside when all three corners lie beyond the same side
-        self.triangles().filter(move |t| {
-            t.sides()
-                .iter()
-                .fold(!0, |all, &h| all & beyond[self.corners()[h]])
-                == 0
-        })
+        let corners = self.corners().as_slice().as_chunks::<3>().0;
+        corners
+            .iter()
+            .enumerate()
+            .filter(move |&(_, &[a, b, c])| beyond[a] & beyond[b] & beyond[c] == 0)
+            .map(|(row, _)| Triangle::new(row))
     }
 }
 
@@ -589,3 +584,6 @@ impl Facet {
 fn is_level(a: &Facet, b: &Facet) -> bool {
     a.normal.dot(b.normal) > 0.9998
 }
+
+#[cfg(test)]
+mod tests;

@@ -22,6 +22,7 @@
 
 mod bounds;
 mod budget;
+mod checks;
 mod design;
 mod detail;
 mod digest;
@@ -37,20 +38,27 @@ mod font;
 mod implicit;
 mod inexact;
 mod joint;
+mod json;
 mod measure;
 mod name;
 mod part;
 mod path;
+mod piece;
 mod place;
+mod plates;
 mod point;
+mod print;
 mod printer;
 mod report;
 mod require;
 mod solid;
+mod split;
+mod text;
 mod topology;
 mod verify;
 
 pub use bloodcad_kernel::{FaceName, LatticeSurface, PathEnds, ThinParts};
+pub use bloodcad_kernel::{RoundLetters, TextAlign};
 pub use bloodcad_units::{
     Angle, Area, Clearance, Density, Dimension, Force, Length, Mass, Positive, Pressure, Quantity,
     Time, Torque, Typed, Volume,
@@ -71,7 +79,7 @@ pub use feature::{
 pub use field::{Blend, Sampling};
 pub use filament::{Color, Filament};
 pub use finder::{CornerFinder, EdgeFinder, FaceFinder, Order, corners, edges, faces};
-pub use font::Font;
+pub use font::{Font, TextOptions, TextRoom};
 pub use implicit::{Graded, Implicit, Ramp};
 pub use joint::{Dovetails, Joint, Pins, Seam};
 pub use measure::{Balance, MainBox, Unrolled};
@@ -80,6 +88,7 @@ pub use part::{Body, Brim, Part, Supports};
 pub use path::Path;
 pub use place::{Axis, Direction, Move, Plane};
 pub use point::{Point2, Point3, polar};
+pub use print::{File, Leftovers, Project, Saved, save};
 pub use printer::{Bed, Fit, Gap, Printer};
 pub use report::{Answer, Limits, Note, Report, Subject, Verdict};
 pub use require::{PartFit, Requirement};

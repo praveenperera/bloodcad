@@ -10,8 +10,9 @@ use crate::faces::Faces;
 use crate::faces::blur::Blur;
 use crate::ids::{Id, PointId, Side, Table};
 use crate::plane::{Axis, Plane};
+use crate::profile::Faceted;
 use crate::solid::{Solid, Weaving};
-use crate::sweep::{Section, loft, revolve};
+use crate::sweep::{Section, loft_with, revolve_with, turn_steps};
 use crate::tolerance::{JOIN, MOST_TRIANGLES, REACH, Tolerance};
 use crate::vector::{ORIGIN, V3, v2};
 
@@ -120,15 +121,15 @@ impl Sheet {
         if !leaves {
             return Err(Degenerate.into());
         }
-        // different profiles share no point at this tolerance, so their prisms do not either
-        self.drawing.regions(tolerance)?;
+        // different profiles share no point with these facets, so their prisms do not either
+        let faceted = self.drawing.faceted(tolerance)?;
         let place = Affine::onto(self.plane);
         let far = Affine {
             origin: place.origin + way,
             ..place
         };
-        let prism = |p: &crate::Profile| {
-            loft(
+        let prism = |(p, own): (&crate::Profile, &Faceted)| {
+            loft_with(
                 &[
                     Section {
                         profile: p.clone(),
@@ -139,6 +140,7 @@ impl Sheet {
                         place: far,
                     },
                 ],
+                &own.facets,
                 tolerance,
             )
         };
@@ -147,6 +149,7 @@ impl Sheet {
                 .drawing
                 .profiles()
                 .iter()
+                .zip(&faceted)
                 .map(prism)
                 .collect::<Result<Vec<_>, _>>()?,
         )
@@ -186,11 +189,15 @@ impl Sheet {
             origin: flat(self.plane.origin() - axis.through),
         };
         self.drawing.regions(tolerance)?;
-        let turned = self
-            .drawing
+        // a move may turn the outlines around, so their facets are counted again
+        let flat = self.drawing.moved(map)?;
+        let faceted = flat.faceted(tolerance)?;
+        let steps = turn_steps(&faceted.iter().collect::<Vec<_>>(), degrees, tolerance)?;
+        let turned = flat
             .profiles()
             .iter()
-            .map(|p| revolve(&p.moved(map)?, degrees, tolerance));
+            .zip(&faceted)
+            .map(|(p, own)| revolve_with(p, own, degrees, steps));
         Solid::side_by_side(&turned.collect::<Result<Vec<_>, _>>()?)?.moved(Affine {
             x: out,
             y: up.cross(out),
@@ -199,3 +206,6 @@ impl Sheet {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

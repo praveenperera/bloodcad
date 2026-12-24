@@ -466,6 +466,7 @@ impl Solid {
     }
 
     /// The names that all of some faces have as a whole, in alphabetical order
+    #[expect(dead_code, reason = "pictures need it, which are not here yet")]
     pub(crate) fn names_on(&self, faces: &[FaceNumber]) -> Vec<Arc<str>> {
         let mut wanted = Table::filled(self.face_count(), false);
         for &f in faces {
