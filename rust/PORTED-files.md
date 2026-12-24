@@ -49,16 +49,51 @@ Models use these through `bloodcad`: `MeshFile`, `ScannedPart`, `DrawingFile`, `
 
 ### Writing STEP files
 
-`stress digest steps all 1 700` writes 30,870 files with unions, cuts, hollows, painted parts and assemblies. Both engines give the
-same bytes for all of them, and refuse the same 292 solids at the same places. Of 11,490 more, from seed 5000 on, one differs in the
-order of its faces: the body touches itself along an edge, and there Blood goes on over the wrong one of the two faces across. The short form for very large parts gives the same
-bytes too, for 8,790 files.
+`stress digest steps all 1 1500` writes 66,261 files with unions, cuts, hollows, painted parts and assemblies. Both engines give the
+same bytes for all but one, and refuse the same 605 solids at the same places. Of 11,490 more, from seed 5000 on, one differs too. In
+both the order of the faces is another one: the body touches itself along an edge, and there Blood goes on over the wrong one of the
+two faces across. The short form for very large parts gives the same bytes too, for 8,790 files.
+
+That is `RoundFaces::Facets`, which writes every curved surface as flat facets, as Blood does.
 
 - **An assembly is a `StepGroup`**, a tree of parts and groups. `AssemblyNode` of Blood is not ported yet. Where it comes, a node
   with a shape and children becomes a group with both, as `an_assembly_keeps_its_groups_and_leaves_out_empty_ones` shows
+- **A verified design gives its parts as a `StepAssembly`**, with their places and colors. Blood has no such call. Copies of one shape are
+  found by their points and triangles, and each keeps its name in the file
 - **A group with nothing but one part that stays in its place is written as that part**, also at the top of an assembly. Blood does
   this for lists of parts only
 - **Where a body touches itself along an edge**, the face across is the one that the solid knows. Blood takes the last of the two
+
+### Exact round faces in a STEP file
+
+New here: `RoundFaces::Exact`, which `StepAssembly` and `write_step` use, writes cylinders, cones, balls and rings as one exact face
+each. Blood has only flat faces in its files, so a CAD program cannot read a diameter from them. `CurvedFaces` counts both kinds.
+
+- **From facets back to edges.** The solid keeps the surface of each facet. The writer joins facets to faces, finds the exact curve
+  between each two of them, and moves the corners onto it: a line, a circle, an ellipse or a hyperbola, or a cubic spline that is
+  within 0.00000005 mm of both surfaces where two round ones cross
+- **The kernel proves the result.** `TrimmedBody::to_solid` makes a solid of the exact body as a reader does, and it has to have the
+  volume, the shells and the tunnels of the part. Flat faces also pass the proof of the flat form
+- **A face that does not fit stays facets**, and the others stay exact: a wall along a drawn curve, a hole that touches another edge
+  or comes within 0.0002 mm of one, or an arc that goes past the edge beside it, which its facets did not. The last one was found by
+  reading random files with finer facets
+- **Refusals stay the same**, since the flat form is made first
+- A file above 45 MB gets the short form with facets
+
+Of the exact files of 160 random parts, both engines read all, and list the same sizes but for the better rows below. Open CASCADE
+finds all of them valid, with the same volumes to 0.0004 mm times the area.
+
+`stress exact all 2001 400` reads the files of 1,600 parts again and holds them against the part:
+
+| Parts | Exact round faces | As facets | Farthest from their surface | Wrong |
+| --- | --- | --- | --- | --- |
+| drilled | 3,142 | 474 in 45 parts | 0.000000000001 mm | 0 |
+| milled | 2,303 | 13 in 4 parts, and 728 along drawn curves | the same | 0 |
+| turned | 1,581 | 78 in 14 parts | the same | 0 |
+| mixed | 2,327 | 219 in 28 parts, and 262 along drawn curves | the same | 0 |
+
+One turned part is a film of slivers thinner than 0.00002 mm. Its file has only flat faces and Open CASCADE reads it with the right
+volume, and our own reader refuses it with the place, as it takes such slivers away.
 
 ### Reading STEP files
 
@@ -80,8 +115,17 @@ Changed on purpose:
 - **A unit is there or it is not.** `StepModel::unit` is `None` when no body has one, and a body without a unit is a fault, never taken
   as millimeters. A length has to be a length in SI, and a prefix on an angle is refused. These are most of the files that only Blood reads
 - **Every fault names the line** of the record, also the ones of a single body
-- **Limits come before memory**: bytes, values, depth, faces and places, words of up to 128 letters, and a budget for records that name
+- **Limits come before memory**: bytes, values, depth, faces and places, words of up to 128 letters, 100,000 different words, and a budget for records that name
   each other over and over (`Repeated`). Names are cut at 200 letters, and a list of unknown surfaces after 8 kinds
+- **Signs beyond ASCII that old programs write as `\S\` are read** as ISO 8859-1, where Blood leaves them out. One of another part of that
+  norm is shown as `�`. Where the letter or the digits behind `\S\` or `\X\` are missing, the name ends there, and Blood goes on into the next
+  field
+- **A cone with a radius of more than 1 km, and an angle whose unit is no number, are refused.** Blood takes the first for a body with a
+  broken outline
+- **A direction whose length is beyond all numbers is refused.** Blood divides by it and gets no direction, which it takes for one that the
+  file leaves out, so a part can stand turned the wrong way
+- **Bodies written as nothing but their surface have their color**, and so have faces and shells behind an `ORIENTED_CLOSED_SHELL`. Blood gives
+  them none. The color of a surface counts before that of the model it is in, and both before those of the faces
 - **Whether a body was read is a `Result`** with its shape, so `off` cannot be asked of a body that has none
 
 ### The listing
@@ -91,6 +135,7 @@ The listing of the same random files is the same text in both engines, but for t
 - **Holes, shafts and flats come from the engine's own finder**, which models use too, and not from a second one. Two flush faces count
   as one, a groove all around parts a shaft, a slot that is open at an edge is a slot and not half of a hole, and a hole with a chamfer
   says so
+- **How far around a hole goes is measured on its circle**, not counted in facets: 219 of 360 degrees where Blood says 225
 - A damaged record is told in words with its line, and not as the name of an error in the code
 - A body is asked for with `find_body`, which gives a number that is right, or says which bodies there are
 
@@ -114,6 +159,22 @@ The listing of the same random files is the same text in both engines, but for t
 - **More limits**: 100,000 files in an archive, 100,000 references to objects in a model file, and 512 MB unpacked over all
   files together instead of for each
 
+- **Hidden shapes of an SVG are counted**, and so are clips and masks, whose shapes stay whole. Blood says nothing about them
+- **A scale beyond any use says so.** Blood calls it a transform that flattens the shape
+- **Heights of 16 bits count in full**, in 65,536 steps. Blood takes the upper 8
+- **A picture of a single row or column is refused as too small** before anything is unpacked. A long one was called too large
+- **Transforms of a 3MF file are checked as one** with those around them. Blood checks each by itself, so many small steps can flatten a part
+  or make it larger than anything
+- **A corner of a 3MF file that is out of reach is refused** also where its triangle covers nothing. Blood leaves the triangle out first and
+  does not look at its corners
+- **A color in a 3MF file that is in no list among the resources gives no color.** Blood adds it to the list before
+- **The unit of an SVG path is larger than zero.** Blood turns the drawing around when it is not
+- **More limits**: 4,000,000 entities in a DXF file, and 100,000 objects, color lists and names in a 3MF file, also when they say nothing.
+  An ellipse in a DXF file whose ends are too far apart for a number is refused, and Blood makes it whole
+
+The table above was counted before these last ones. Since then, 5,000 SVG files differ in the same ways, and in 12 because of hidden
+shapes and large scales. `stress files png` holds the finer heights against the ones that were written
+
 ### Crates
 
 An own parser had to be as strict and would be code to look after. Each of these is kept up by many users, and the limits stand
@@ -132,6 +193,3 @@ know without a word and give no lines. So these three readers are ours, as in Bl
 So is the one for STEP. `step-io` 0.4 covers much of the format, but it calls itself experimental, brings 250,000 lines and repairs what
 it reads, where a part to measure needs a refusal. `ruststep` 0.4 has no limit on depth or size, and its last version is from 2024. Our
 reader of records has 320 lines and gives a line for every fault. A second look is worth it when `step-io` settles
-
-### Tests of Blood that wait
-

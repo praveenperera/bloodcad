@@ -76,11 +76,11 @@ pub(crate) fn squared(v: V3, along: V3) -> V3 {
 
 /// How far a place is from a round surface
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct RoundGap {
+pub struct RoundGap {
     /// The distance, below zero on the side that the surface curls around
-    pub(crate) off: f64,
+    pub off: f64,
     /// The direction in which it grows fastest
-    pub(crate) way: V3,
+    pub way: V3,
 }
 
 impl Surface {
@@ -88,7 +88,7 @@ impl Surface {
     ///
     /// The distance and its way point away from the side that the surface curls around, whichever
     /// side the material is on
-    pub(crate) fn round_gap(self, p: V3) -> Option<RoundGap> {
+    pub fn round_gap(self, p: V3) -> Option<RoundGap> {
         let (off, way) = match self {
             Self::Cylinder { axis, radius, .. } => {
                 let at = axis.view(p);

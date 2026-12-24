@@ -6,7 +6,7 @@ use crate::error::{ImportError, ImportErrorKind};
 use crate::text::{lines, number};
 use crate::unit::{Scale, ScaleSource};
 
-/// Most groups of all entities
+/// Most entities, and most groups of all of them
 const MOST_GROUPS: usize = 4_000_000;
 
 /// A code and its value
@@ -133,11 +133,16 @@ impl<'a> Entities<'a> {
                     b"EOF" => return Ok(out),
                     b"SECTION" => section = Section::Starting,
                     b"ENDSEC" if section != Section::Starting => section = Section::None,
-                    _ if section == Section::Entities => out.heads.push(Head {
-                        kind: value,
-                        line,
-                        groups: out.groups.len()..out.groups.len(),
-                    }),
+                    _ if section == Section::Entities => {
+                        if out.heads.len() == MOST_GROUPS {
+                            return Err(g.fault(ImportErrorKind::TooMany { most: MOST_GROUPS }));
+                        }
+                        out.heads.push(Head {
+                            kind: value,
+                            line,
+                            groups: out.groups.len()..out.groups.len(),
+                        });
+                    }
                     _ => {}
                 },
                 (2, Section::Starting) => {

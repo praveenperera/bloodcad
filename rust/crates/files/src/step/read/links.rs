@@ -38,6 +38,9 @@ impl<'b> Joined<'b> {
 /// The records that are solid bodies
 pub(super) const BODIES: [&str; 3] = ["MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS", "FACETED_BREP"];
 
+/// A model of nothing but surfaces, where each closed one stands for a body
+pub(super) const SURFACES: &str = "SHELL_BASED_SURFACE_MODEL";
+
 pub(super) fn is_body(word: &str) -> bool {
     BODIES.contains(&word)
 }
