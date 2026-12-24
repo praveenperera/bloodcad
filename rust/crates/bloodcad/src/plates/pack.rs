@@ -21,13 +21,17 @@ pub(super) enum Home {
     From(usize),
     /// Where it was, or else on that plate where there is room
     Stay(Spot),
+    /// There, also when it has no room
+    At(Spot),
 }
 
 impl Home {
     /// The only plate for the part, if it has one
     fn only(self) -> Option<usize> {
         match self {
-            Self::On(plate) | Self::Stay(Spot { plate, .. }) => Some(plate),
+            Self::On(plate) | Self::Stay(Spot { plate, .. }) | Self::At(Spot { plate, .. }) => {
+                Some(plate)
+            }
             Self::Anywhere | Self::From(_) => None,
         }
     }
@@ -171,7 +175,19 @@ impl Way {
         };
         // plates that have a part with a place already
         let mut settled: Vec<usize> = Vec::new();
-        // what stays goes first, so that the others find the room that is left
+        // what the design puts somewhere goes first, and then what stays, so that the others find the
+        // room that is left
+        for (i, parcel) in parcels.iter().enumerate() {
+            let Home::At(spot) = parcel.home else {
+                continue;
+            };
+            let there = parcel.shapes.iter().filter(|s| s.turn == spot.turn);
+            for shape in there {
+                stack.deck(spot.plate).fill(shape.patch.moved(spot.to));
+            }
+            stack.found[i] = Some(Found { spot, room: None });
+            settled.push(spot.plate);
+        }
         for (i, parcel) in parcels.iter().enumerate() {
             let Home::Stay(spot) = parcel.home else {
                 continue;

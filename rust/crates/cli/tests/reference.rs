@@ -144,19 +144,27 @@ fn compare_with_program<M: Model>(sizes: &[&str], folder: &Path) -> bool {
     true
 }
 
-/// `most` is how many mm a size may be off. The reference prints six places, and files hold points in single precision
+/// Holds a model that is a Rust program too against that program and the reference
 fn compare<M: Model>(most: f64) {
-    let cases = cases(include_str!("reference.tsv"), M::NAME);
-    assert!(cases.len() >= 5, "{} cases of {}", cases.len(), M::NAME);
+    compare_with_reference(M::NAME, most, |sizes, folder| {
+        // the program asks for a gap also where the parts are pressed together, so it has no such box
+        if sizes.contains(&"fit=press") {
+            exported(M::NAME, sizes, folder).is_ok()
+        } else {
+            compare_with_program::<M>(sizes, folder)
+        }
+    });
+}
+
+/// `most` is how many mm a size may be off. The reference prints six places, and files hold points in single precision.
+/// `export` writes the files into a folder and says whether the design holds
+fn compare_with_reference(model: &str, most: f64, export: impl Fn(&[&str], &Path) -> bool) {
+    let cases = cases(include_str!("reference.tsv"), model);
+    assert!(cases.len() >= 5, "{} cases of {model}", cases.len());
     for (sizes, case) in cases {
         let folder = TempDir::new().expect("a folder");
-        let name = format!("{} {}", M::NAME, sizes.join(" "));
-        // the program asks for a gap also where the parts are pressed together, so it has no such box
-        let holds = if sizes.contains(&"fit=press") {
-            exported(M::NAME, &sizes, folder.path()).is_ok()
-        } else {
-            compare_with_program::<M>(&sizes, folder.path())
-        };
+        let name = format!("{model} {}", sizes.join(" "));
+        let holds = export(&sizes, folder.path());
         assert_eq!(holds, case.holds, "{name}");
         if !case.holds {
             continue;
@@ -205,6 +213,14 @@ fn the_nameplate_is_the_one_of_the_reference() {
 fn the_channel_is_the_one_of_the_reference() {
     // one step of a number in single precision, for the points about 900 mm away from the origin
     compare::<Channel>(6.2e-5);
+}
+
+#[test]
+fn the_bassinet_is_the_one_of_the_reference() {
+    // one step of a number in single precision, for the points up to 128 mm away from the origin
+    compare_with_reference("bassinet", 7.7e-6, |sizes, folder| {
+        exported("bassinet", sizes, folder).is_ok()
+    });
 }
 
 /// Random numbers that are the same in every run
