@@ -285,7 +285,7 @@ impl EditionResult {
             direction: direction(&record.pulled)?,
             unit: Unit::Mpa,
             average: of.get().in_mpa(),
-            plus_minus: spread.said().map(|s| s.by.in_mpa()),
+            plus_minus: spread.said().map(|s| s.by().in_mpa()),
         })
     }
 }

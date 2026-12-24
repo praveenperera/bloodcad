@@ -1,7 +1,11 @@
 //! What a part prints with
 
 use std::fmt;
+use std::hash::{Hash, Hasher};
 use std::str::FromStr;
+use std::sync::Arc;
+
+use bloodcad_strength::Profile;
 
 use crate::fault::{Fault, FaultCode, Result};
 use crate::text::cut;
@@ -65,6 +69,26 @@ pub struct Filament {
     slot: u32,
     name: String,
     color: Color,
+    profile: Option<Known>,
+}
+
+/// A profile, which is the same as another one if it says the same
+#[derive(Clone, Debug)]
+struct Known(Arc<Profile>);
+
+impl PartialEq for Known {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || self.0 == other.0
+    }
+}
+
+// a profile takes no number that differs from itself
+impl Eq for Known {}
+
+impl Hash for Known {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.id().hash(state);
+    }
 }
 
 impl Filament {
@@ -90,7 +114,25 @@ impl Filament {
             slot,
             name: name.into(),
             color,
+            profile: None,
         })
+    }
+
+    /// The same with what is known about the product, which a requirement of strength needs
+    ///
+    /// Name and color stay what they are: they tell people what to load, and the profile tells what
+    /// its numbers were measured on
+    #[must_use]
+    pub fn with_profile(self, profile: &Arc<Profile>) -> Self {
+        Self {
+            profile: Some(Known(profile.clone())),
+            ..self
+        }
+    }
+
+    /// What is known about the product, if somebody chose it
+    pub fn profile(&self) -> Option<&Arc<Profile>> {
+        self.profile.as_ref().map(|known| &known.0)
     }
 
     /// The number of the slot, from 1

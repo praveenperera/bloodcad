@@ -147,7 +147,7 @@ fn add_cone(m: &mut Moments, corners: [&[f64; 4]; 3], sign: f64) {
 }
 
 /// The volume from its integrals, as all shares add up to 1
-fn volume_of(m: &Moments) -> f64 {
+pub(crate) fn volume_of(m: &Moments) -> f64 {
     let mut sum = 0.0;
     for row in PAIRS {
         for at in row {

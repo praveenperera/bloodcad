@@ -62,6 +62,8 @@ pub enum Subject {
     Mass,
     /// The size of a part
     Size,
+    /// What a part holds
+    Strength,
 }
 
 impl Subject {
@@ -92,6 +94,7 @@ impl Subject {
             Self::Volume => "volume",
             Self::Mass => "mass",
             Self::Size => "size",
+            Self::Strength => "strength",
         }
     }
 }
@@ -155,6 +158,12 @@ pub struct Answer {
     pub text: String,
     /// What it takes for granted
     pub assumptions: Vec<String>,
+    /// What nobody knows and would have to be measured, for an answer about strength
+    pub gaps: Vec<String>,
+    /// The measurements that an answer about strength rests on, each with its source
+    pub evidence: Vec<String>,
+    /// The filament that an answer about strength is about, as its profile names it
+    pub filament: Option<String>,
 }
 
 impl Answer {
@@ -170,6 +179,9 @@ impl Answer {
             place: None,
             text,
             assumptions: Vec::new(),
+            gaps: Vec::new(),
+            evidence: Vec::new(),
+            filament: None,
         }
     }
 

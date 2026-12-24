@@ -3,6 +3,7 @@
 use bloodcad_units::{Clearance, Density, Length, Mass, Positive, Typed, Volume};
 
 use crate::fault::{Fault, FaultCode, Result};
+use crate::holding::Holding;
 use crate::measure::MaterialDensity;
 use crate::name::Name;
 use crate::part::Part;
@@ -296,7 +297,7 @@ pub struct Requirement {
 }
 
 /// What a requirement asks for
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Rule {
     VolumeAtMost(Positive<Volume>),
     VolumeAtLeast(Positive<Volume>),
@@ -306,6 +307,7 @@ pub(crate) enum Rule {
     },
     /// Along x, y and z
     FitsIn([Positive<Length>; 3]),
+    Holds(Box<Holding>),
 }
 
 /// A limit of a requirement. Nothing can be told of a part from one that is no number, and none holds
@@ -358,6 +360,16 @@ impl Requirement {
             limit(part, "room along z", z)?,
         ];
         Ok(Self::of(part, Rule::FitsIn(room)))
+    }
+
+    /// The part holds a load, in the filament that it prints with. That needs a profile, which
+    /// [`Filament::with_profile`](crate::Filament::with_profile) gives it
+    ///
+    /// The answer comes from a model that nobody has compared with broken parts yet. It takes from
+    /// seconds to minutes
+    pub fn holds(part: &Part, what: Holding) -> Result<Self> {
+        what.check(part)?;
+        Ok(Self::of(part, Rule::Holds(Box::new(what))))
     }
 
     /// The name of the part

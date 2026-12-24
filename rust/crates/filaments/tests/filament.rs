@@ -12,7 +12,7 @@ use bloodcad_strength::{
     Pulled, Reading, Service, Specimen, Temperature, Treated, Unfit, Values, Warning, Water,
     WhoseData,
 };
-use bloodcad_units::{Positive, Time};
+use bloodcad_units::{Positive, Pressure, Time};
 
 fn catalog() -> &'static Catalog {
     Catalog::bundled().expect("the snapshot is whole")
@@ -634,12 +634,13 @@ fn the_totals_are_those_of_the_guide() {
             totals.in_layers.enough.len(),
             totals.across_layers.enough.len()
         ),
-        (20, 20)
+        (19, 19)
     );
-    // 42 have a value across the layers, and 30 others a strength without a direction
+    // 42 have a value across the layers, 30 others a strength without a direction, and 19 only bars pulled in the
+    // layers, which are no weaker and so lower what is left across them
     assert_eq!(
         totals.across_layers.short_of.values().sum::<usize>(),
-        42 - 20 + 30
+        42 - 19 + 30 + 19
     );
     assert_eq!(totals.conflicts.len(), 28);
     let yields = catalog().products().iter().flat_map(|p| &p.mechanical);
@@ -702,7 +703,7 @@ fn other_editions_of_a_sheet_tell_the_treatment() {
     else {
         panic!("{strength:?}")
     };
-    assert_eq!(spread.by.in_mpa(), 0.9);
+    assert_eq!(spread.by().in_mpa(), 0.9);
     let source = &b.profile().measurements()[0].source;
     assert_eq!(
         source.document,
@@ -1001,15 +1002,15 @@ fn the_guide_says_which_single_test_helps() {
         (one.lacking(Lacks::Nothing).len(), others)
     };
     let word = (Lacks::AWordOnTreatment, 2);
-    let treated = (Lacks::UntreatedBars, 12);
-    let along = vec![word, treated, (Lacks::PullAlong, 2290)];
-    assert_eq!(of(Question::Along), (20, along));
+    let treated = (Lacks::UntreatedBars, 11);
+    let along = vec![word, treated, (Lacks::PullAlong, 2292)];
+    assert_eq!(of(Question::Along), (19, along));
     // the sheets of Overture have no stiffness across the layers and do not say how the lines ran
-    let bends = vec![word, (Lacks::UntreatedBars, 11), (Lacks::PullAlong, 2302)];
+    let bends = vec![word, (Lacks::UntreatedBars, 10), (Lacks::PullAlong, 2303)];
     assert_eq!(of(Question::Bends), (9, bends));
-    let across = vec![word, treated, (Lacks::PullAcross, 2290)];
-    assert_eq!(of(Question::Across), (20, across));
-    let stays = |test| vec![(test, 20), (Lacks::TwoTests, 2304)];
+    let across = vec![word, treated, (Lacks::PullAcross, 2292)];
+    assert_eq!(of(Question::Across), (19, across));
+    let stays = |test| vec![(test, 19), (Lacks::TwoTests, 2305)];
     let along = (0, stays(Lacks::StayAlong));
     assert_eq!(of(Question::AlongForAnHour), along);
     let across = (0, stays(Lacks::StayAcross));
@@ -1051,14 +1052,14 @@ fn the_guide_counts_what_the_data_hold() {
             m.temperature != Known::NotSaid || m.method.said().is_some_and(sets_heat)
         };
         let is_enough = |f: &&&Fact| {
-            let spread = |v: &Values<_>| {
-                matches!(
-                    v,
-                    Values::Average {
-                        spread: Known::Is(_),
-                        ..
-                    }
-                )
+            // no source says what its ± is, and as the error of five bars it has to leave something too
+            let spread = |v: &Values<Pressure>| match v {
+                Values::Average {
+                    of,
+                    spread: Known::Is(spread),
+                    ..
+                } => of.get().in_mpa() > 3.0 * 5_f64.sqrt() * spread.by().in_mpa(),
+                _ => false,
             };
             f.of == Of::TheLine
                 && f.confirmed.is_found()
@@ -1088,10 +1089,10 @@ fn the_guide_counts_what_the_data_hold() {
         *counts.entry(name).or_insert(0) += 1;
     }
     let expected = [
-        ("enough", 20),
+        ("enough", 19),
         ("treatment not said", 2),
-        ("for treated parts", 12),
-        ("too little", 8),
+        ("for treated parts", 11),
+        ("too little", 10),
     ];
     assert_eq!(counts, BTreeMap::from(expected));
 }

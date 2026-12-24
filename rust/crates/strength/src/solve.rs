@@ -462,10 +462,9 @@ mod tests {
         let line = Said::Is(LineWay::Crossed);
         let of = |mpa: f64| Values::Average {
             of: Positive::new(Pressure::mpa(mpa)).unwrap(),
-            spread: Said::Is(Spread {
-                by: Pressure::mpa(0.0),
-                means: Said::Is(Meaning::StandardDeviation),
-            }),
+            spread: Said::Is(
+                Spread::new(Pressure::mpa(0.0), Said::Is(Meaning::StandardDeviation)).unwrap(),
+            ),
             weakest: Said::NotSaid,
         };
         let strong = of(1.5 * LIMIT + 1e-6);
@@ -550,11 +549,38 @@ mod tests {
         };
         let glued = Mistakes {
             is_glued: true,
+            trusts_glued_walls: true,
             ..Mistakes::default()
         };
         assert_eq!(of(1.1, glued).verdict(), Verdict::Holds);
         assert_ne!(of(1.1, Mistakes::default()).verdict(), Verdict::Holds);
-        assert_eq!(of(0.5, Mistakes::default()).verdict(), Verdict::Holds);
+        let half = of(0.4, Mistakes::default());
+        assert_eq!(half.verdict(), Verdict::Holds, "{:?}", half.weakest());
+    }
+
+    /// 0.02 mm wide with 0.9 mm left. No cell is so small that it does not glue the end of it
+    #[test]
+    fn the_end_of_a_hair_thin_slit_is_not_trusted() {
+        let (long, wide, left) = (12.0, 6.0, 0.9);
+        let part = boxed(v3(0.0, 0.0, 0.0), v3(18.0, wide, 2.3));
+        let slot = boxed(v3(6.0, -1.0, left), v3(6.02, wide + 1.0, 3.0));
+        let part = part.cut(&slot).unwrap();
+        let formula = LIMIT * wide * left * left / (6.0 * long);
+        let of = |share: f64, mistakes| {
+            let face = |x| Place::Face {
+                at: v3(x, wide / 2.0, left / 2.0),
+            };
+            let held = vec![face(0.0)];
+            asked(part.clone(), held, face(18.0), share * formula, mistakes)
+        };
+        let trusting = Mistakes {
+            trusts_glued_walls: true,
+            ..Mistakes::default()
+        };
+        assert_eq!(of(1.02, trusting).verdict(), Verdict::Holds);
+        assert_ne!(of(1.02, Mistakes::default()).verdict(), Verdict::Holds);
+        let less = of(0.3, Mistakes::default());
+        assert_eq!(less.verdict(), Verdict::Holds, "{:?}", less.weakest());
     }
 
     /// A strip between two held faces, with an even load on top, takes F l / (2 w t^2) at both of

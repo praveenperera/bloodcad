@@ -104,6 +104,15 @@ pub enum Unfit {
         /// How warm the bars were
         tested: Known<Temperature>,
     },
+    /// The bars were not as warm as the part gets, in either direction, or the source does not say it
+    OtherHeat {
+        /// How warm the part gets
+        asked: Temperature,
+        /// How warm the bars were
+        tested: Known<Temperature>,
+    },
+    /// So many percent of the inside of the bars were filled, and not all of it
+    NotSolid(u8),
     /// Something was done to the bars after the print that is not done to the part, or the other way
     /// around, or the source does not say it
     OtherTreatment {
@@ -122,8 +131,13 @@ pub enum Unfit {
     /// The bars were printed in another way than the one that was named for the part, or the source
     /// does not say it
     OtherWay(PrintSettings),
+    /// The bars were only pulled, and printed in this way, in which none held for so long. Nobody names the
+    /// way of the part, so it may be this one
+    OnlyPulled(PrintSettings),
     /// The source does not say which way the bars were pulled, seen from their layers
     NoDirection,
+    /// The bars were pulled in their layers. What holds layers together takes no more than that
+    InLayers,
     /// Nobody could find or read it in the document that is named for it
     NotFound,
     /// The source does not say whether the number is an average
@@ -154,7 +168,8 @@ impl fmt::Display for Unfit {
                 Known::Is(lines) => write!(f, "the bars had {}", way(*lines)),
                 Known::NotSaid => f.write_str("the source does not say how the lines ran"),
             },
-            Self::TooCold { asked, tested } => write!(
+            Self::NotSolid(filled) => write!(f, "the bars were filled to {filled}%"),
+            Self::TooCold { asked, tested } | Self::OtherHeat { asked, tested } => write!(
                 f,
                 "the part gets as warm as {asked}, and the bars were at {tested}"
             ),
@@ -173,8 +188,15 @@ impl fmt::Display for Unfit {
                     "the bars were not printed in the way that was named: {settings}"
                 )
             }
+            Self::OnlyPulled(settings) => write!(
+                f,
+                "the bars were only pulled, with {settings}, and nobody names how the part prints"
+            ),
             Self::NoDirection => f.write_str(
                 "the source does not say whether the bars were pulled along or across their layers",
+            ),
+            Self::InLayers => f.write_str(
+                "the bars were pulled in their layers, and between layers a part takes no more",
             ),
             Self::NotFound => f.write_str("nobody has found it in its source"),
             Self::NoSpread => f.write_str("nothing says how far the bars may lie apart"),
@@ -194,6 +216,14 @@ pub struct UnfitData {
     pub source: Source,
     /// Why it is not enough. Never empty
     pub reasons: Vec<Unfit>,
+}
+
+impl fmt::Display for UnfitData {
+    /// The source, and each reason
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.source)?;
+        self.reasons.iter().try_for_each(|r| write!(f, ", {r}"))
+    }
 }
 
 /// What the model does not cover

@@ -40,6 +40,7 @@ mod font;
 mod frame;
 mod free;
 mod gears;
+mod holding;
 mod implicit;
 mod import;
 mod inexact;
@@ -75,6 +76,8 @@ pub use bloodcad_kernel::{ControlOptions, LineEnds, SurfaceOptions, WallSide};
 pub use bloodcad_kernel::{FaceName, FrameBodies, LatticeSurface, MeshFaults, PathEnds, ThinParts};
 pub use bloodcad_kernel::{GearHand, GivesWay, ToothPlane};
 pub use bloodcad_kernel::{RoundLetters, TextAlign};
+/// What a printed part holds: how a load is described, and what is known about a filament
+pub use bloodcad_strength as strength;
 pub use bloodcad_units::{
     Angle, Area, Clearance, Density, Dimension, Force, Length, Mass, Positive, Pressure, Quantity,
     Time, Torque, Typed, Volume,
@@ -108,6 +111,7 @@ pub use gears::{
     PlanetaryOptions, PlanetarySet, PlanetarySetOptions, StepDrive, StepDriveOptions, ToothLean,
     ToothStress, TrainStress, Undercut, WormGears, WormOptions,
 };
+pub use holding::{Holding, Inside, Touch};
 pub use implicit::{Graded, Implicit, Ramp};
 pub use import::{
     DrawingFile, FileOutline, HeightPicture, MeshFile, ScannedPart, StepAssembly, StepBody,
@@ -208,3 +212,7 @@ struct StretchGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/frames.md")]
 struct FramesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/strength.md")]
+struct StrengthGuide;

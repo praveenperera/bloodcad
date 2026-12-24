@@ -129,6 +129,7 @@ dependencies = [
  "bloodcad-check",
  "bloodcad-files",
  "bloodcad-kernel",
+ "bloodcad-strength",
  "bloodcad-units",
  "png",
  "serde",

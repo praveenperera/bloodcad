@@ -708,13 +708,13 @@ fn with_larger(values: Values<Pressure>, larger: Option<&LargerSpread>) -> Value
         (
             Values::Average {
                 of,
-                spread: Known::Is(Spread { means, .. }),
+                spread: Known::Is(own),
                 weakest,
             },
             Some(by),
         ) => Values::Average {
             of,
-            spread: Known::Is(Spread { by, means }),
+            spread: known(Spread::new(by, own.means().clone())),
             weakest,
         },
         (values, _) => values,
@@ -765,10 +765,9 @@ fn values(value: &Published, larger: Option<&LargerSpread>) -> Option<Values<Pre
     let values = match value.plus_minus {
         Some(spread) => Values::Average {
             of,
-            spread: known(value.unit.stress(spread).map(|by| Spread {
-                by,
-                means: Known::NotSaid,
-            })),
+            spread: known(
+                (value.unit.stress(spread)).and_then(|by| Spread::new(by, Known::NotSaid)),
+            ),
             weakest: Known::NotSaid,
         },
         None => Values::Unnamed(of),

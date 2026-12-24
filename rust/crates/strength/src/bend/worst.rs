@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use bloodcad_kernel::{V3, in_parallel};
 
 use crate::answer::Weakness;
-use crate::bend::miss::{Miss, misses};
+use crate::bend::miss::{Glued, Miss, glued, misses};
 use crate::bend::stage::{Setup, Stage};
 use crate::bend::stiff::{Elastic, Stress};
 use crate::bend::stress::{Evened, Field, Near, Spot, between, between_any, mix, slope, together};
@@ -89,7 +89,8 @@ pub(crate) struct Judged {
 pub(crate) fn judge(stage: &Stage, near: &Near, setup: &Setup, measures: &[Asks]) -> Judged {
     let e = setup.elastic;
     let corners = stage.stress(&stage.moves, e);
-    let miss = misses(stage, e, &corners);
+    let glued = glued(stage, setup);
+    let miss = misses(stage, &glued, e, &corners, true);
     let field = Field {
         lattice: &stage.lattice,
         bits: &stage.bits,
@@ -105,6 +106,7 @@ pub(crate) fn judge(stage: &Stage, near: &Near, setup: &Setup, measures: &[Asks]
         let checks = Checks {
             stage,
             miss: &miss,
+            glued: &glued,
             e,
             asks,
         };
@@ -153,6 +155,7 @@ struct Checked {
 struct Checks<'a> {
     stage: &'a Stage,
     miss: &'a Miss,
+    glued: &'a [Glued],
     e: Elastic,
     asks: &'a Asks,
 }
@@ -170,7 +173,7 @@ impl Checks<'_> {
         // what one check says of the places close to it, by how far off each one is on its own
         let bound = |f: &Candidate, checked: &[Checked]| {
             let near = checked.iter().filter(|c| {
-                c.asked.at.distance_to(f.0.at) < 0.5 * c.long && c.long < 1.5 * f.2.long
+                c.asked.at.distance_to(f.2.at) < 0.5 * c.long && c.long < 1.5 * f.2.long
             });
             let share = near.map(|c| c.asked.off / c.local.max(f64::MIN_POSITIVE));
             much(f) + f.1 * share.reduce(f64::max).unwrap_or(1.0).min(1.0)
@@ -189,7 +192,7 @@ impl Checks<'_> {
             // of those that are above, some that lie apart
             let mut next: Vec<&Candidate> = Vec::new();
             for (much, f) in order {
-                let is_apart = |g: &&Candidate| g.0.at.distance_to(f.0.at) > 0.5 * f.2.long;
+                let is_apart = |g: &&Candidate| g.2.at.distance_to(f.2.at) > 0.5 * f.2.long;
                 if much > top && next.len() < AT_ONCE && next.iter().all(is_apart) {
                     next.push(f);
                 }
@@ -210,18 +213,18 @@ impl Checks<'_> {
         let moves: Vec<(&[f64], &&Candidate)> =
             duals.chunks(stage.load.len()).zip(places).collect();
         in_parallel(&moves, |(moves, (spot, local, evened))| {
-            let dual = misses(stage, e, &stage.stress(moves, e));
+            let dual = misses(stage, self.glued, e, &stage.stress(moves, e), false);
             let both = self.miss.sizes.iter().zip(&dual.sizes);
             let each: Vec<f64> = both.map(|(a, b)| a * b).collect();
             let sum: f64 = each.iter().sum();
             // what the misses of all cells share is a part of it that adds up. The rest goes up and
             // down from cell to cell, so it adds up by its squares
-            let shared = self.miss.with(&dual, stage, e).abs();
+            let shared = self.miss.with(&dual, stage, self.glued, e).abs();
             let rest = each.iter().map(|x| x * x).sum::<f64>().sqrt();
             let (much, what) = self.asks.of(evened.stress, spot.way);
             Checked {
                 asked: Asked {
-                    at: spot.at,
+                    at: evened.at,
                     what,
                     much,
                     off: (shared + RESTS * rest).min(sum),
@@ -248,11 +251,14 @@ fn candidates(
         let bit = s.bit as usize;
         let volume = field.bits.all[bit].volume.max(least);
         let off = miss[bit] * (pull / volume).sqrt();
-        asks.of(mix(&field.corners[bit], s.shares), s.way).0 + off
+        let own = mix(&field.corners[bit], s.shares);
+        // a bending is as large at the other end, and the other way around
+        let own = if s.is_far { own.map(|x| -x) } else { own };
+        asks.of(own, s.way).0 + off
     };
     // of places close to each other that face the same way, the one with the most stress stands
     // for all
-    let mut places: HashMap<[i32; 4], (f64, usize)> = HashMap::new();
+    let mut places: HashMap<[i32; 5], (f64, usize)> = HashMap::new();
     for (n, s) in spots.iter().enumerate() {
         let much = raw(s);
         let key = |x: f64| (x / 0.5).floor() as i32;
@@ -263,7 +269,13 @@ fn candidates(
             1 + 2 * long as i32 + i32::from(all[long] > 0.0)
         });
         let own = places
-            .entry([key(s.at.x), key(s.at.y), key(s.at.z), way])
+            .entry([
+                key(s.at.x),
+                key(s.at.y),
+                key(s.at.z),
+                way,
+                i32::from(s.is_far),
+            ])
             .or_insert((much, n));
         if much > own.0 {
             *own = (much, n);

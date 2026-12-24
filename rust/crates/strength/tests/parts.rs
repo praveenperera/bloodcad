@@ -243,3 +243,60 @@ fn what_the_model_does_not_cover_is_refused() {
     assert_eq!(loose.verdict(), Verdict::NotSupported);
     assert_eq!(beyond(&loose), [Beyond::Loose]);
 }
+
+/// Two bars that cross in their middles, one on the other, each held at both ends. A load on the
+/// crossing splits between them by their stiffness. As beams that bend and shear along all of their
+/// length they move the most, and with a crossing that stays flat the least
+#[test]
+fn two_crossed_bars_share_a_load() {
+    let (long, wide, t) = (40.0, 8.0, 2.0);
+    let low = boxed(
+        v3(-long / 2.0, -wide / 2.0, 0.0),
+        v3(long / 2.0, wide / 2.0, t),
+    );
+    let high = boxed(
+        v3(-wide / 2.0, -long / 2.0, t),
+        v3(wide / 2.0, long / 2.0, 2.0 * t),
+    );
+    let part = low.union(&high).unwrap();
+    let half = long / 2.0;
+    let held = vec![
+        face(-half, 0.0, t / 2.0),
+        face(half, 0.0, t / 2.0),
+        face(0.0, -half, 1.5 * t),
+        face(0.0, half, 1.5 * t),
+    ];
+    let on = around(0.0, 0.0, 2.0 * t, 5.0);
+    let newtons = 20.0;
+    let answer = loaded(
+        part,
+        held,
+        on,
+        UP.reversed(),
+        newtons,
+        &plastic(LIMIT, LIMIT),
+    )
+    .answer();
+    let of = |long: f64, shears: f64| {
+        let second = wide * t * t * t / 12.0;
+        let share = newtons / 2.0;
+        share * long.powi(3) / (192.0 * STIFF * second)
+            + shears * share * long / (4.0 * STIFF / 2.7 * wide * t / 1.2)
+    };
+    let (least, most) = (of(long - wide, 0.0), of(long, 1.0));
+    // the stiffness lies between the average divided by 1.5 and times 1.5
+    let [low, high] = answer.moves().unwrap().map(|m| m.in_mm());
+    let (low, high) = (1.5 * low, high / 1.5);
+    assert!(
+        low <= most && least <= high,
+        "{low} to {high}, {least} to {most}"
+    );
+    assert!(
+        high - low < 0.25 * low,
+        "{low} to {high}, {least} to {most}"
+    );
+    assert!(
+        least < low && high < 1.05 * most,
+        "{low} to {high}, {least} to {most}"
+    );
+}

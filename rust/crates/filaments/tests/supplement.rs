@@ -115,8 +115,8 @@ fn a_whole_record_is_read_as_it_stands() {
         panic!("{results:?}")
     };
     let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
-    assert!(near(of.get().in_mpa(), 40.5) && near(spread.by.in_mpa(), 1.5));
-    assert_eq!(spread.means, Known::Is(Meaning::StandardDeviation));
+    assert!(near(of.get().in_mpa(), 40.5) && near(spread.by().in_mpa(), 1.5));
+    assert_eq!(*spread.means(), Known::Is(Meaning::StandardDeviation));
     assert!(near(weakest.get().in_mpa(), 38.0));
     assert_eq!(one.pulled, Pulled::InLayers(Known::Is(LineWay::Crossed)));
     let Known::Is(Made::Printed(print)) = &one.made else {

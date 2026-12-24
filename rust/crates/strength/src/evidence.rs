@@ -4,7 +4,7 @@
 
 use std::fmt;
 
-use bloodcad_units::{Positive, Pressure, Time};
+use bloodcad_units::{Positive, Pressure, Time, Typed};
 
 /// Something that a source says, or that it does not say
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -143,11 +143,11 @@ impl fmt::Display for Source {
 pub enum Meaning {
     /// The standard deviation of the bars
     StandardDeviation,
-    /// The standard error of the average, which is less than the bars differ
+    /// The standard error of the average, which says nothing about single bars
     StandardError,
     /// Half of the way from the lowest to the highest bar
     HalfRange,
-    /// The range that holds the average with a confidence of 95 %, which is less than the bars differ
+    /// The range that holds the average with a confidence of 95 %, which says nothing about single bars
     Confidence95,
 }
 
@@ -162,25 +162,30 @@ impl fmt::Display for Meaning {
     }
 }
 
-/// The number behind `±`
+/// The number behind `±`, which is never below zero
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Spread<Q> {
+    by: Q,
+    means: Known<Meaning>,
+}
+
+impl<Q: Typed> Spread<Q> {
+    /// Nothing for what is below zero, without end or no number
+    pub fn new(by: Q, means: Known<Meaning>) -> Option<Self> {
+        let is_spread = (0.0..f64::INFINITY).contains(&by.stored());
+        is_spread.then_some(Self { by, means })
+    }
+
     /// As published
-    pub by: Q,
-    /// What the source says that it is
-    pub means: Known<Meaning>,
+    pub fn by(&self) -> Q {
+        self.by
+    }
 }
 
 impl<Q> Spread<Q> {
-    /// The number if it tells how far the bars lie apart, which it is taken to do if the source says
-    /// nothing about it. The error of an average is less than that
-    pub fn of_bars(&self) -> Option<&Q> {
-        match self.means {
-            Known::NotSaid | Known::Is(Meaning::StandardDeviation | Meaning::HalfRange) => {
-                Some(&self.by)
-            }
-            Known::Is(Meaning::StandardError | Meaning::Confidence95) => None,
-        }
+    /// What the source says that it is
+    pub fn means(&self) -> &Known<Meaning> {
+        &self.means
     }
 }
 
@@ -200,6 +205,32 @@ pub enum Values<Q> {
     Each(Vec<Positive<Q>>),
     /// One number, and the source does not say whether it is an average
     Unnamed(Positive<Q>),
+}
+
+impl fmt::Display for Values<Pressure> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Average {
+                of,
+                spread,
+                weakest,
+            } => {
+                write!(f, "average {}", of.get())?;
+                if let Known::Is(spread) = spread {
+                    write!(f, " ± {}", spread.by())?;
+                }
+                match weakest {
+                    Known::Is(weakest) => write!(f, ", weakest {}", weakest.get()),
+                    Known::NotSaid => Ok(()),
+                }
+            }
+            Self::Each(bars) => {
+                let bars: Vec<String> = bars.iter().map(|b| b.get().to_string()).collect();
+                f.write_str(&bars.join(", "))
+            }
+            Self::Unnamed(one) => write!(f, "{}, and nobody says of what", one.get()),
+        }
+    }
 }
 
 /// How the lines of a printed bar run, seen from the pull
@@ -223,6 +254,19 @@ pub enum Pulled {
     /// The source does not say which. Its values may lower what a part is known to take in every
     /// direction, and carry none
     NotSaid,
+}
+
+impl fmt::Display for Pulled {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::InLayers(Known::Is(LineWay::Along)) => "along its lines",
+            Self::InLayers(Known::Is(LineWay::Crossed)) => "in the layers, with crossed lines",
+            Self::InLayers(Known::Is(LineWay::Square)) => "in the layers, square to the lines",
+            Self::InLayers(Known::NotSaid) => "in the layers, with lines that nobody describes",
+            Self::AcrossLayers => "across the layers",
+            Self::NotSaid => "in a direction that nobody names",
+        })
+    }
 }
 
 /// How a bar was printed. Fields that no limit depends on are here for the reader
@@ -399,6 +443,17 @@ pub enum Property {
 }
 
 impl Property {
+    /// The values of all but a load that stayed
+    pub fn values(&self) -> Option<&Values<Pressure>> {
+        match self {
+            Self::Strength(_, values)
+            | Self::Stiffness(_, values)
+            | Self::BendingStrength(_, values)
+            | Self::BendingStiffness(_, values) => Some(values),
+            Self::Endured(..) => None,
+        }
+    }
+
     /// How the bars were pulled
     pub fn pulled(&self) -> &Pulled {
         match self {
@@ -457,4 +512,34 @@ pub struct Measurement {
     pub temperature: Known<Temperature>,
     /// How many bars. Fewer than three do not show how far bars lie apart
     pub bars: Known<u32>,
+}
+
+impl fmt::Display for Measurement {
+    /// What was measured, the values, and the source
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let what = match &self.property {
+            Property::Strength(..) => "strength",
+            Property::Stiffness(..) => "stiffness",
+            Property::BendingStrength(..) => "strength in a bend",
+            Property::BendingStiffness(..) => "stiffness in a bend",
+            Property::Endured(..) => "load that stayed",
+        };
+        write!(f, "{what} {}: ", self.property.pulled())?;
+        match &self.property {
+            Property::Endured(_, test) => {
+                let ended = match test.outcome {
+                    Outcome::Held => "held",
+                    Outcome::Broke => "broke after",
+                };
+                let hours = test.time.get().in_minutes() / 60.0;
+                write!(f, "{} {ended} {hours:.4} hours", test.stress.get())?;
+            }
+            other => {
+                if let Some(values) = other.values() {
+                    write!(f, "{values}")?;
+                }
+            }
+        }
+        write!(f, ". {}", self.source)
+    }
 }

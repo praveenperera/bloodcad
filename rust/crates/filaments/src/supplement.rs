@@ -305,7 +305,7 @@ impl Measured {
                 Values::Average {
                     spread: Known::Is(spread),
                     ..
-                } => Some(format!("meaning of the ±: {}", spread.means)),
+                } => Some(format!("meaning of the ±: {}", spread.means())),
                 _ => None,
             }
         }

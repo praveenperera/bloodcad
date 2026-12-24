@@ -142,13 +142,7 @@ impl Profile {
             }
             ProfileKind::Generic(_) => {}
         }
-        let is_empty = |m: &Measurement| match &m.property {
-            Property::Strength(_, v)
-            | Property::Stiffness(_, v)
-            | Property::BendingStrength(_, v)
-            | Property::BendingStiffness(_, v) => matches!(v, Values::Each(all) if all.is_empty()),
-            Property::Endured(..) => false,
-        };
+        let is_empty = |m: &Measurement| matches!(m.property.values(), Some(Values::Each(bars)) if bars.is_empty());
         if measurements.iter().any(is_empty) {
             return Err(ProfileError::NoBars);
         }

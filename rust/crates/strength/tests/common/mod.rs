@@ -68,10 +68,9 @@ pub fn stiff_plastic(lines: f64, layers: f64, stiff: f64) -> Arc<Profile> {
     });
     let stiff = Values::Average {
         of: Positive::new(Pressure::mpa(stiff)).unwrap(),
-        spread: Known::Is(Spread {
-            by: Pressure::mpa(0.0),
-            means: Known::Is(Meaning::StandardDeviation),
-        }),
+        spread: Known::Is(
+            Spread::new(Pressure::mpa(0.0), Known::Is(Meaning::StandardDeviation)).unwrap(),
+        ),
         weakest: Known::NotSaid,
     };
     let all = vec![

@@ -209,10 +209,15 @@ pub(crate) struct Spot {
     pub(crate) at: V3,
     /// Straight into the material, for a place on the surface
     pub(crate) way: Option<V3>,
+    /// The other end of the line counts, where it leaves the material. Across from the end of a slit no
+    /// place of the surface has a line through exactly what the slit leaves
+    pub(crate) is_far: bool,
 }
 
 /// The pull and the bending behind a place
 pub(crate) struct Evened {
+    /// Where that is
+    pub(crate) at: V3,
     pub(crate) stress: Stress,
     /// How long the line was
     pub(crate) long: f64,
@@ -252,6 +257,10 @@ impl Field<'_> {
             Some(shell) if !shell.is_full(self.near, spot.at) => return None,
             _ => long,
         };
+        // a line that ends within the material has no other end
+        if spot.is_far && (long >= LONGEST || self.near.depth(from, way, LONGEST) > long) {
+            return None;
+        }
         if long < SHORTEST {
             return None;
         }
@@ -311,9 +320,11 @@ impl Field<'_> {
         }
         // a line laid through the stress by least squares carries the same pull and bending
         // within the material, only the pull counts
+        let toward = |x: f64| if spot.is_far { 1.0 - x } else { x };
         let slant = if spot.way.is_some() { 1.0 } else { 0.0 };
         let [mut m0, mut m1, mut m2] = [0.0; 3];
         for &(x, _, _, share) in &found {
+            let x = toward(x);
             m0 += share;
             m1 += slant * share * x;
             m2 += share * x * x;
@@ -324,12 +335,17 @@ impl Field<'_> {
             return None;
         }
         let mut out = Evened {
+            at: match spot.way {
+                Some(way) if spot.is_far => spot.at + way * long,
+                _ => spot.at,
+            },
             stress: Stress::default(),
             long,
             squares: 0.0,
             weights: Vec::with_capacity(found.len()),
         };
         for (x, bit, shares, share) in found {
+            let x = toward(x);
             let much = share * (m2 - slant * m1 * x) / whole;
             let own = mix(&self.corners[bit as usize], shares);
             for (to, s) in out.stress.iter_mut().zip(own) {
@@ -361,25 +377,29 @@ impl Field<'_> {
             let cell = self.bits.all[piece.bit as usize].cell as usize;
             let corners = self.lattice.places(&self.lattice.cells[cell]);
             let normal = skin.normal(piece.triangle).unit();
-            let mut add = |shares: [f64; 4], way: V3| {
+            let mut add = |shares: [f64; 4], way: V3, is_far: bool| {
                 out.push(Spot {
                     bit: piece.bit,
                     shares,
                     at: place(&corners, shares),
                     way: Some(way),
+                    is_far,
                 });
             };
             for (n, (&shares, &side)) in piece.outline.iter().zip(&piece.sides).enumerate() {
-                add(shares, -normal);
+                add(shares, -normal, false);
                 if side == CUT {
                     continue;
                 }
                 if let Some(way) = into_corner(skin, piece.triangle, side) {
                     let next = piece.outline[(n + 1) % piece.outline.len()];
                     let middle = std::array::from_fn(|k| (shares[k] + next[k]) / 2.0);
-                    add(shares, way);
-                    add(middle, way);
-                    add(middle, -normal);
+                    add(shares, way, false);
+                    add(middle, way, false);
+                    for is_far in [false, true] {
+                        add(middle, -normal, is_far);
+                    }
+                    add(shares, -normal, true);
                 }
             }
         }
@@ -393,6 +413,7 @@ impl Field<'_> {
                         shares,
                         at: corners[k],
                         way: None,
+                        is_far: false,
                     });
                 }
             }
