@@ -15,7 +15,7 @@ use crate::place::Places;
 use crate::source::Span;
 
 pub use self::made::{Elements, GrowingList, GrowingText, Shared, Text};
-pub use self::raised::{Cause, Failures, Raised};
+pub use self::raised::{Cause, Failures, Raised, Ran, Wanted};
 pub use self::real::Real;
 
 /// The value of a step, or why there is none
@@ -78,6 +78,13 @@ pub struct Machine {
     left: Limits,
     end: Instant,
     memory: Memory,
+}
+
+/// How many fits, requirements and failures a run had at some step
+#[derive(Clone, Copy, Debug)]
+pub struct Marks {
+    asks: usize,
+    failures: u64,
 }
 
 /// What the process takes, looked at from time to time
@@ -144,9 +151,24 @@ impl Machine {
         Ok(())
     }
 
-    /// A warning for each place whose failures nobody answered
-    pub fn unanswered(&self) -> Vec<Diagnostic> {
-        self.failures.unanswered()
+    /// What the run has to come back to, up to here
+    pub fn marks(&self) -> Marks {
+        Marks {
+            asks: self.asks.count(),
+            failures: self.failures.count(),
+        }
+    }
+
+    /// Forgets the fits, requirements and failures since then, as the function that made them ended with this failure. Nothing else comes
+    /// out of it, so nobody has them any more, and the model goes on as if it had not tried
+    pub fn forget(&mut self, since: Marks, out: &Raised) {
+        self.asks.keep_first(since.asks);
+        self.failures.keep_first(since.failures, out);
+    }
+
+    /// A problem for each place whose failures nobody answered
+    pub fn unanswered(&self, ran: Ran) -> Vec<Diagnostic> {
+        self.failures.unanswered(ran)
     }
 
     /// What `dbg` printed
@@ -189,7 +211,7 @@ impl Machine {
     }
 
     /// Ends the run if its time or its memory is used up
-    fn look(&mut self, span: Span) -> Flow<()> {
+    pub fn look(&mut self, span: Span) -> Flow<()> {
         let now = Instant::now();
         if now > self.end {
             let message = format!("the model takes more than {} s", self.limits.time.as_secs());

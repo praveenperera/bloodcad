@@ -4,6 +4,7 @@
 //! so their order does not matter, and one that needs itself is found
 
 mod call;
+mod choose;
 mod core;
 mod expr;
 mod fit;
@@ -23,7 +24,7 @@ use bloodcad::Design;
 use bloodcad_units::{Dimension, Unit};
 
 pub use self::call::habit;
-pub use self::core::CORE;
+pub use self::core::{CORE, CoreFunction};
 pub use self::input::{InputKind, ProgramInput};
 use self::named::Declared;
 
@@ -801,10 +802,9 @@ impl Checker<'_> {
                 });
                 value.map(|value| {
                     let variable = self.outermost(&value.ty);
-                    let code = value.code.map(|code| match &**name {
-                        given if given.starts_with('_') => given_up(&value.ty, code, own_span),
-                        _ => code,
-                    });
+                    let code = value
+                        .code
+                        .map(|code| given_up(name, &value.ty, code, own_span));
                     let code = code.map(|code| framed(code, body.places));
                     // without a step there is a problem, and nothing runs
                     self.global_steps
@@ -1165,13 +1165,12 @@ impl Checker<'_> {
 
     // variables
 
-    /// Gives a value a name of the model. One that begins with `_` says that nobody has to use the value
+    /// Gives a value a name of the model, which may say that nobody has to use the value
     fn keep(&mut self, name: &Name, value: Typed, steps: &mut Steps) -> Variable {
         let variable = Variable::Local(self.declare(name, &value.ty, IfUnread::Tell));
-        let code = match value.code {
-            Some(code) if name.text.starts_with('_') => Some(given_up(&value.ty, code, name.span)),
-            code => code,
-        };
+        let code = value
+            .code
+            .map(|code| given_up(&name.text, &value.ty, code, name.span));
         steps.store(code, variable);
         variable
     }

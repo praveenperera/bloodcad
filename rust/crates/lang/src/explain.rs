@@ -195,7 +195,7 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "let ring: Loop = circle(radius: width)?",
         ),
         Code::MustBeUsed => (
-            "A name or a field has the Result of a step, a fit or a requirement, or a value with one in it, and nothing looks at it: no line reads it, or `list.len()` only counts it, or a `_` in a `match` takes it with all others. So nobody would hear of a fault, or of a part that does not hold what the model asks. Write `?` behind the step, and hand fits and requirements to `design`. A name that begins with `_` says that it does not matter, and in a `match` an arm `Err(_) => ..`.",
+            "A name or a field has the Result of a step, a fit or a requirement, or a value with one in it, and nothing looks at it: no line reads it, or `list.len()` only counts it, or a `_` in a `match` takes it with all others. So nobody would hear of a fault, or of a part that does not hold what the model asks. Write `?` behind the step, and hand fits and requirements to `design`. A name such as `_other` says that it does not matter, which `_` alone does not, and in a `match` an arm `Err(_) => ..`.",
             "let ring = circle(radius: width)",
             "let ring = circle(radius: width)?",
         ),
@@ -260,7 +260,7 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "let _half = width / 2",
         ),
         Code::UnansweredFailure => (
-            "A step failed while the model ran, and no line that ran answered it: the `?` behind it stands in a branch that was not taken, in a loop without rounds, or behind another element of its list. The files are written all the same. Write `?` where the step is, look at it with `match`, or give it a name that begins with `_` where a failure does not matter. `dbg` shows a failure, and answers nothing.",
+            "A step failed while the model ran, and no line that ran answered it: the `?` behind it stands in a branch that was not taken, in a loop without rounds, or behind another element of its list. The files are written all the same. Write `?` where the step is, look at it with `match`, or give it a name such as `_other` where a failure does not matter, which `_` alone does not say. `dbg` shows a failure, and answers nothing.",
             "let ring = circle(radius: 0mm)\nlet size = if width > 1m { ring?.area() } else { 1mm2 }\ndbg(size)",
             "let ring = circle(radius: 0mm)\nlet size = match ring { Ok(ring) => ring.area(), Err(_) => 1mm2 }\ndbg(size)",
         ),
@@ -304,8 +304,13 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "let low = 5mm\nlet high = 2mm\nlet size = clamp(3mm, low, high)",
             "let low = 2mm\nlet high = 5mm\nlet size = clamp(3mm, low, high)",
         ),
+        Code::UnansweredCheck => (
+            "`ensure`, or another step that gives no value, failed while the model ran, and no line that ran answered it, as with one element of a list that is left out. It has nothing else to tell than that something is wrong, so no design comes out. Write `?` behind it, look at it with `match`, or give it a name such as `_fits` where it does not matter. `_` alone only says that this line does not need it.",
+            "let checks = [ensure(width > 1m, \"it is too small\"), ensure(width > 0mm, \"it is nothing\")]\nchecks[1]?",
+            "let checks = [ensure(width < 1m, \"it is too large\"), ensure(width > 0mm, \"it is nothing\")]\nfor check in checks { check? }",
+        ),
         Code::LostRequirement => (
-            "The model made a fit or a requirement about parts of the design, and the design did not get it, as with one element of a list that is left out. So the files would look as if it held. Hand it to `design`, or give it a name that begins with `_` where it does not have to hold.",
+            "The model made a fit or a requirement about parts of the design, and the design did not get it, as with one element of a list that is left out. So the files would look as if it held. Hand it to `design`, or give it a name such as `_limit` where it does not have to hold. `_` alone in a `let`, a loop or a pattern, and what a pattern leaves out, only says that this line does not need it.",
             "struct Lid { part: Part, limits: List<Requirement> }\nfn lid() -> Result<Lid> {\n    let own = part(\"lid\", box(width, depth: 5mm, height: 5mm, center: (0mm, 0mm, 0mm))?)?\n    Lid(part: own, limits: [volume_at_most(own, 9cm3)?, volume_at_least(own, 0.1cm3)?])\n}\nfn build() -> Result<Design> {\n    let lid = lid()?\n    design(parts: [lid.part], requirements: [lid.limits[0]])\n}",
             "struct Lid { part: Part, limits: List<Requirement> }\nfn lid() -> Result<Lid> {\n    let own = part(\"lid\", box(width, depth: 5mm, height: 5mm, center: (0mm, 0mm, 0mm))?)?\n    Lid(part: own, limits: [volume_at_most(own, 9cm3)?, volume_at_least(own, 0.1cm3)?])\n}\nfn build() -> Result<Design> {\n    let lid = lid()?\n    design(parts: [lid.part], requirements: lid.limits)\n}",
         ),
@@ -315,7 +320,7 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "ensure(width > 0mm, \"the width is not above zero\")?",
         ),
         Code::TooManySteps => (
-            "A run may take 2 million calls and rounds, and 120 s. The model asks for more, which is most often a range with a wrong end.",
+            "A run may take 2 million calls and rounds, and 120 s. The model asks for more, which is most often a range with a wrong end, or a function of the model that every round calls again for the same value. Work that one out once, above the loop.",
             "for i in 0..9000000 { let _x = i }",
             "for i in 0..9 { let _x = i }",
         ),

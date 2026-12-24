@@ -304,7 +304,7 @@ fn refused_size(size: &str) -> (String, String, String, String) {
     let source = Source::new(
         "example.bcad",
         around(
-            "/// How many\ninput count: Int = 3 in 1..=9\n/// On it\ninput label: Text = \"a\" in 1..=5\n/// How tight\ninput fit: Fit = .Sliding\n/// Or not\ninput lid: Bool = false\nfn all() -> Text { dbg(\"{count} {label} {lid} {printer.gap(fit)}\") }\nlet _all = all()",
+            "/// How many\ninput count: Int = 3 in 1..=9\n/// On it\ninput label: Text = \"a\" in 1..=5\n/// How tight\ninput fit: Fit = .Sliding\n/// Around\ninput turns: Number = 2.5 in 1..=9\n/// Or not\ninput lid: Bool = false\nfn all() -> Text { dbg(\"{count} {label} {lid} {turns} {printer.gap(fit)}\") }\nlet _all = all()",
         ),
     );
     let outcome = run_with(&source, &[size]);
@@ -360,6 +360,20 @@ fn sizes_are_read_by_their_type_and_range() {
             "Angle",
             "Length",
             "write width=20mm",
+        ),
+        (
+            "turns=",
+            "unreadable_size",
+            "",
+            "Number, as in 2.5",
+            "expected a number. Write turns=2.5",
+        ),
+        (
+            "width=wide",
+            "unreadable_size",
+            "wide",
+            "Length, as in 20mm",
+            "expected a number. Write width=20mm",
         ),
         ("widht=30mm", "unknown_size", "", "", "write width=30mm"),
         (
@@ -1117,6 +1131,25 @@ fn inner(one: Length) -> Text {
             "row(\"a\", 0)",
             "0",
             "write `gap: 0`",
+        ),
+        // other calls have these names too, for values of other types
+        (
+            "fn row(one: Seat, two: Seat) -> Result<Mate> { distance(one, two, gap: 1mm) }",
+            "1mm",
+            "one, two",
+            "write `stays: one, moves: two`",
+        ),
+        (
+            "fn row(one: Seat, two: Seat) -> Result<Mate> { angle(one, two, angle: 9deg) }",
+            "1mm",
+            "one, two",
+            "write `stays: one, moves: two`",
+        ),
+        (
+            "fn row(one: FaceFinder, two: FaceFinder) -> FaceFinder { beside(one, two) }",
+            "1mm",
+            "one, two",
+            "write `finder: one, face: two`",
         ),
         (
             "struct Tube { at: Point2, inner: Option<Length>, outer: Length }",
