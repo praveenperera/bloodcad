@@ -58,7 +58,8 @@ of BloodCAD for the same reason.
 
 `tests/` runs the checks. `tests/checks.blood` lists each one with its part, those that have to pass before it, and the cache of the
 compiler that it keeps to itself, so a new check needs its line there and a function. `tests/plan.blood` runs up to four at a time.
-`steps/` is what `tests/` and `project/` share: running programs and locks. Shell remains only where Blood may not be there yet.
+`steps/` is what `tests/` and `project/` share: running programs and locks. Shell remains only for what runs before Blood or the program
+is there. The check `starters` refuses any other script, so write a new tool or check in Blood.
 
 Printer-dependent numbers have one owner, `kit/printer.blood`: the bed size, fit gaps, and allowances.
 `Builder.build` receives it, and it tracks which values came from a profile so a report cannot present a default as

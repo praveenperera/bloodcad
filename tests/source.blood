@@ -212,6 +212,41 @@ fn markers(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
     ""
 }
 
+/// All programs of the repository that are written in shell. Each starts something that may not be built or installed yet, and
+/// everything else is written in Blood
+const STARTERS: [str; 6] = [
+    // a folder of someone's own designs has only this file at first
+    "scripts/bloodcad.sh"
+    "scripts/env.sh"
+    // builds the lookup, which has to answer while a design does not compile
+    "scripts/guide.sh"
+    // a project from before December 24, 2026 hands over to it when it takes a newer commit
+    "scripts/project.sh"
+    "scripts/setup-blood.sh"
+    "scripts/setup-ubuntu.sh"
+]
+
+/// Refuses a program in shell or another script language that is not a starter, by its ending or a first line such as `#!/bin/sh`
+fn starters(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
+    let found: Vec<str> = []
+    for file in room.files([])? {
+        if is_script(file, std.sys.Fs.read("${room.repo}/$file")?) { found.push(file.clone()) }
+    }
+    let allowed = STARTERS.to_vec()
+    let more = [file.clone() for file in found if !allowed.contains(file)]
+    need(more.is_empty(), "FAIL write these in Blood, as a check in tests/ or a program of its own. Only what runs before Blood is there may be shell:\n${std.text.join(more, "\n")}")?
+    let gone = [file.clone() for file in allowed if !found.contains(file)]
+    need(gone.is_empty(), "FAIL take these out of STARTERS in tests/source.blood, since they are gone:\n${std.text.join(gone, "\n")}")?
+    "ok: only what runs before Blood is there is written in shell"
+}
+
+/// The endings of programs in a shell, or in a language that takes the place of one
+const SCRIPTS: [str; 14] = [".sh", ".bash", ".zsh", ".ksh", ".dash", ".fish", ".csh", ".awk", ".sed", ".bat", ".ps1", ".py", ".pl", ".rb"]
+
+fn is_script(name: str, bytes: [u8]) -> bool {
+    (bytes.len() > 2 && bytes[0] == '#' && bytes[1] == '!') || SCRIPTS.to_vec().any({ end => name.ends_with(end) })
+}
+
 /// The examples in the guide are the ones that a test builds
 fn joint_examples(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
     let shown = [line.clone() for line in blocks(room.read("docs/joints.md")?, "blood") if !line.is_empty()]

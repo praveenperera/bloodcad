@@ -1,0 +1,6 @@
+namespace tests
+
+test "a script is known by its name or its first line" {
+    let files = [("scripts/new.sh", "echo"), ("scripts/words.awk", "{ print }"), ("scripts/report.ksh", "echo"), ("tools/new", "#!/usr/bin/env python3\n"), ("docs/start.md", "Run this:\n#!/bin/sh\n"), ("cad/mesh.blood", "namespace cad\n")]
+    assert [one.0.clone() for one in files if is_script(one.0, std.bytes.of_str(one.1))] == ["scripts/new.sh", "scripts/words.awk", "scripts/report.ksh", "tools/new"]
+}

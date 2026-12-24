@@ -9,7 +9,7 @@ fn all_parts() -> Vec<Part> { [Part.Kernel, .Stress, .Library, .Programs, .Ladde
 /// Everything that this program can look at
 @derive(Copy, Eq, std.Show) enum Check {
     KernelTests, StressTests, OtherTests, TestsComplete
-    Compiler, TraitNames, QuickPage, GuideCommand, ShownTypes, PassedErrors, CleanMarks, Markers, JointExamples
+    Compiler, TraitNames, QuickPage, GuideCommand, ShownTypes, PassedErrors, CleanMarks, Markers, Starters, JointExamples
     CheckProgram, BuildCases, BassinetProgram, PrintPrograms, ViewPrograms, StepProgram, LadderProgram, ReadBackProgram
     CasesMechanisms, CasesOthers, Ledger, Faults, Types, GuideExamples, StepFiles
     Bassinet160, Bassinet170, BassinetBrepjs, BassinetRevisions
@@ -47,7 +47,7 @@ fn every_check() -> Vec<Facts> {
         .BuildCases, .CheckProgram, .BassinetProgram, .ViewPrograms, .PrintPrograms, .StepProgram, .LadderProgram, .ReadBackProgram, .Compiler, .TraitNames, .QuickPage
         .CasesMechanisms, .Bassinet170, .Bassinet160, .OwnProject, .AgentsGuide, .QuickGuide, .KitStarter, .PackageOutside, .BassinetBrepjs
         .StepFiles, .CasesOthers, .Faults, .Types, .GuideExamples, .PrintFiles, .Pictures, .Ledger
-        .GuideCommand, .ShownTypes, .PassedErrors, .CleanMarks, .Markers, .JointExamples
+        .GuideCommand, .ShownTypes, .PassedErrors, .CleanMarks, .Markers, .Starters, .JointExamples
         .BassinetRevisions, .LadderTypes, .LadderFacts, .LadderLines, .LadderModels, .ReadBack, .EverydayTypes, .EverydayPage, .Everyday
     ]
     [one.facts() for one in all]
@@ -67,6 +67,7 @@ fn Check.facts(check: Check) -> Facts {
         .PassedErrors => check.of("passed_errors", .Library, .Free, [])
         .CleanMarks => check.of("clean_marks", .Library, .Free, [])
         .Markers => check.of("markers", .Library, .Free, [])
+        .Starters => check.of("starters", .Library, .Free, [])
         .JointExamples => check.of("joint_examples", .Library, .Free, [])
         .CheckProgram => Facts { check, name: "check_program", parts: [.Programs, .Ladder], lane: .Compiler, needs: [] }
         .BuildCases => check.of("build_cases", .Programs, .Compiler, [])
@@ -121,6 +122,7 @@ fn Check.look(check: Check, room: Room) -> str needs { Shop } fails { Fault, std
         .PassedErrors => passed_errors(room)?
         .CleanMarks => clean_marks(room)?
         .Markers => markers(room)?
+        .Starters => starters(room)?
         .JointExamples => joint_examples(room)?
         .CheckProgram => room.build("check", "check", "--release")?
         .BuildCases => build_cases(room)?
