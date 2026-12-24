@@ -16,13 +16,15 @@ fn main() -> bloodcad::Result<()> {
     assert!(best.up.z() < -0.999 && best.places.is_empty());
     let _part = Part::new("table", &table)?.with_print(best.lay)?;
 
-    // a part that is pulled along z holds better with layers along it
+    // a bar that is pulled along z holds better with layers along it. That counts only among ways
+    // that fit, stand and hold on
+    let bar = Solid::block(mm(60.0), mm(12.0), mm(10.0), Point3::new(mm(0.0), mm(0.0), mm(5.0)))?;
     let pulled = DirectionOptions {
         loads: vec![Direction::Z],
         goals: vec![PrintGoal::AlongLayers],
         ..DirectionOptions::default()
     };
-    let ways = table.print_directions(&printer, &pulled)?;
+    let ways = bar.print_directions(&printer, &pulled)?;
     assert!(ways.best().up.z().abs() < 0.001, "{}", ways.why());
     Ok(())
 }
