@@ -7,7 +7,7 @@ from the link for other letters.
 
 | File | Outlines | Letters |
 | --- | --- | --- |
-| `Inter-Bold-subset.ttf` | TrueType | ASCII and `°±Å×Øé` |
+| `Inter-Bold-subset.ttf` | TrueType | ASCII, Latin-1 without the soft hyphen, Latin Extended-A without `ŉ`, `€` and the arrows `←` to `↙` |
 | `Inter-Bold-subset.otf` | CFF | `ABPTVaioré58%.-` and space |
 
 Both keep their kerning. To make them again from `Inter-4.1.zip`
@@ -15,7 +15,7 @@ Both keep their kerning. To make them again from `Inter-4.1.zip`
 and cffsubr 0.4.0:
 
 ```sh
-pyftsubset extras/ttf/Inter-Bold.ttf --unicodes=U+0020-007E,U+00B0,U+00B1,U+00C5,U+00D7,U+00D8,U+00E9 \
+pyftsubset extras/ttf/Inter-Bold.ttf --unicodes=U+0020-007E,U+00A0-017F,U+20AC,U+2190-2199 \
   --layout-features=kern --no-hinting --name-IDs='*' --output-file=Inter-Bold-subset.ttf
 pyftsubset extras/otf/Inter-Bold.otf --text='ABPTVaioré58%.- ' \
   --layout-features=kern --no-hinting --name-IDs='*' --output-file=plain.otf

@@ -101,6 +101,13 @@ Measure `bold` again afterward, including its counters, which shrink.
 
 ## Fonts
 
+`fonts/inter/Inter-Bold-subset.ttf` comes with BloodCAD. It has the letters, digits and signs of ASCII, the accented letters of Latin-1 and Latin Extended-A
+(`é ß ø ł š ő ž`, which covers most languages of Europe, without the old `ŉ`), signs such as `€ £ § ° ± × ÷ ½ ² µ ©`, and the arrows `← ↑ → ↓ ↔ ↕ ↖ ↗ ↘ ↙`.
+It has no Greek, no Cyrillic, no `™ Ω ✓ …` and no curly quotes. For those, put another font next to your model.
+
+A letter that the font lacks is never left out. `check` stops with `cad.TextError.Missing, as the font has no "Ω" (U+03A9)`, and in a program
+`font.has(character)` tells beforehand.
+
 TTF and OTF files work, with TrueType or CFF outlines. Kerning comes from the
 GPOS table (using its Latin rules) or falls back to the older `kern` table.
 Other scripts use the same rules. Variable fonts render at their

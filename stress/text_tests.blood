@@ -60,6 +60,66 @@ test "the letters n to z of the TrueType font give clean meshes" {
     provide { std.sys.Host } { assert are_letters_printable("nopqrstuvwxyz")? }
 }
 
+test "the signs of Latin-1, first half, give clean meshes" {
+    provide { std.sys.Host } { assert are_letters_printable("¡¢£¤¥¦§¨©ª«¬®¯°")? }
+}
+
+test "the signs of Latin-1, second half, give clean meshes" {
+    provide { std.sys.Host } { assert are_letters_printable("±²³´µ¶·¸¹º»¼½¾¿")? }
+}
+
+test "the accented capitals of Latin-1, first half, give clean meshes" {
+    provide { std.sys.Host } { assert are_letters_printable("ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏ")? }
+}
+
+test "the accented capitals of Latin-1, second half, give clean meshes" {
+    provide { std.sys.Host } { assert are_letters_printable("ÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞß")? }
+}
+
+test "the accented small letters of Latin-1, first half, give clean meshes" {
+    provide { std.sys.Host } { assert are_letters_printable("àáâãäåæçèéêëìíîï")? }
+}
+
+test "the accented small letters of Latin-1, second half, give clean meshes" {
+    provide { std.sys.Host } { assert are_letters_printable("ðñòóôõö÷øùúûüýþÿ")? }
+}
+
+test "the letters from Ā on, first half, give clean meshes" {
+    provide { std.sys.Host } { assert are_letters_printable("ĀāĂăĄąĆćĈĉĊċČčĎď")? }
+}
+
+test "the letters from Ā on, second half, give clean meshes" {
+    provide { std.sys.Host } { assert are_letters_printable("ĐđĒēĔĕĖėĘęĚěĜĝĞğ")? }
+}
+
+test "the letters from Ġ on, first half, give clean meshes" {
+    provide { std.sys.Host } { assert are_letters_printable("ĠġĢģĤĥĦħĨĩĪīĬĭĮį")? }
+}
+
+test "the letters from Ġ on, second half, give clean meshes" {
+    provide { std.sys.Host } { assert are_letters_printable("İıĲĳĴĵĶķĸĹĺĻļĽľĿ")? }
+}
+
+test "the letters from ŀ on, first half, give clean meshes" {
+    provide { std.sys.Host } { assert are_letters_printable("ŀŁłŃńŅņŇňŊŋŌōŎŏ")? }
+}
+
+test "the letters from ŀ on, second half, give clean meshes" {
+    provide { std.sys.Host } { assert are_letters_printable("ŐőŒœŔŕŖŗŘřŚśŜŝŞş")? }
+}
+
+test "the letters from Š on, first half, give clean meshes" {
+    provide { std.sys.Host } { assert are_letters_printable("ŠšŢţŤťŦŧŨũŪūŬŭŮů")? }
+}
+
+test "the letters from Š on, second half, give clean meshes" {
+    provide { std.sys.Host } { assert are_letters_printable("ŰűŲųŴŵŶŷŸŹźŻżŽžſ")? }
+}
+
+test "the euro sign and the arrows give clean meshes" {
+    provide { std.sys.Host } { assert are_letters_printable("€←↑→↓↔↕↖↗↘↙")? }
+}
+
 test "every letter of the CFF font gives clean meshes" {
     provide { std.sys.Host } { assert all_text_printable(read_font("Inter-Bold-subset.otf")?, "ABPTVaioré58%.-")? == 4 }
 }

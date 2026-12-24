@@ -500,6 +500,23 @@ test "fonts are found by name" {
     assert font_area_of_a(fonts.font("label")?)? == 40000.0
 }
 
+test "the TrueType font of BloodCAD has the letters that its page promises" {
+    provide { std.sys.Host } {
+        let f = inter_font()?
+        let missing: Vec<u32> = []
+        for (first, end) in [(0x20u32, 0x7fu32), (0xa0, 0x180), (0x20ac, 0x20ad), (0x2190, 0x219a)] {
+            for c in first..end { if !f.has(c)? { missing.push(c) } }
+        }
+        // Inter itself lacks the soft hyphen and the old letter for 'n
+        assert missing == [0xad, 0x149]
+        assert !f.has(0x3a9)? && !f.has(0x2122)?
+        // an accent adds to its letter, and an arrow points where it should
+        assert text_ink(f, "é")?.2 > 1.05 * text_ink(f, "e")?.2
+        let (left, right) = (text_ink(f, "←")?, text_ink(f, "→")?)
+        assert near(left.2, right.2, 1e-6 * left.2)
+    }
+}
+
 @overflow(wrap) fn next_dice(x: u64) -> u64 { x * 6364136223846793005 + 1442695040888963407 }
 
 /// Reads a damaged font and draws with it, and tells how far that came
