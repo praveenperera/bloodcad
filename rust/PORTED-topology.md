@@ -214,9 +214,9 @@ Out of seeds 1 to 1,500 for each. All results that differ are right in Rust.
 
 ### Known limits
 
-- **The volume left open is an estimate**, the same as in Blood. Of 4,500 parts with holes it was too small in 7. Three have a hole
-  over 40 mm wide, which the standard limit refuses. In others the whole wall of a bore was gone that was wider inside than at its ends, and
-  nothing that is left tells so. Then 188 mm³ of 18,274 are off, and 30 are reported
+- **The volume left open is an estimate**, the same as in Blood. Of 4,500 parts with holes it was too small in 7. In five the true volume
+  is 5 to 20 % farther off than reported. In two a hole took a whole wall of a bore or a step inside of the part, of which nothing that is
+  left tells. There 188 mm³ of 18,274 were off, and 30 reported
 - Where a boss is gone as a whole, a flat hole is left, and nothing tells that something stood there
 - An inside-out body with another one wholly in it looks the same as a body with a cavity
 - Covers of large holes often pass through the rest of the part. That is found and refused, in about one of nine parts with holes
