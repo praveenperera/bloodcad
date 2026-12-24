@@ -37,10 +37,24 @@ purpose".
 | `files/xml_walk` | `files/src/xml.rs` | changed, see below |
 | `files/threemf` | `files/src/threemf.rs`, `files/src/threemf/*` | changed, see below |
 | `files/height_map` | `files/src/picture.rs` | same. It gives rows of numbers, and the type `HeightMap` comes with textures |
-| `files/step*` | none yet | next |
+| `files/step`, `files/step_text`, `files/step_faces` | `files/src/step/write.rs`, `files/src/step/lines.rs`, `files/src/step/flat.rs`, `files/src/step/flat/*` | same bytes, see "STEP files" |
+| `files/step_read`, `step_book`, `step_draw`, `step_spline`, `step_tree` | none yet | next |
 
 Models use these through `bloodcad`: `MeshFile`, `ScannedPart`, `DrawingFile`, `FileOutline`, `HeightPicture`, `Painted`,
 `write_obj` and `write_stl_text`. [docs/files.md](docs/files.md) shows them.
+
+### STEP files
+
+`stress digest steps all 1 700` writes 30,870 files with unions, cuts, hollows, painted parts and assemblies. Both engines give the
+same bytes for all of them, and refuse the same 292 solids at the same places. Of 11,490 more, from seed 5000 on, one differs in the
+order of its faces: the body touches itself along an edge, and there Blood goes on over the wrong one of the two faces across The short form for very large parts gives the same
+bytes too, for 8,790 files.
+
+- **An assembly is a `StepGroup`**, a tree of parts and groups. `AssemblyNode` of Blood is not ported yet. Where it comes, a node
+  with a shape and children becomes a group with both, as `an_assembly_keeps_its_groups_and_leaves_out_empty_ones` shows
+- **A group with nothing but one part that stays in its place is written as that part**, also at the top of an assembly. Blood does
+  this for lists of parts only
+- **Where a body touches itself along an edge**, the face across is the one that the solid knows. Blood takes the last of the two
 
 ### Changed on purpose
 

@@ -136,6 +136,8 @@ pub(super) struct Moved<'a> {
     by: u32,
     cells: Vec<(u32, Bounds)>,
     triangles: Vec<(u32, Triangle)>,
+    /// The ways across planes in which the two touch, out of the one that stands still. The last one found is the last
+    pub contacts: Vec<Point>,
     /// How many pairs of faces were compared
     pub work: u64,
 }
@@ -150,6 +152,7 @@ impl<'a> Moved<'a> {
             by: 1,
             cells: Vec::new(),
             triangles: Vec::new(),
+            contacts: Vec::new(),
             work: 0,
         }
     }
