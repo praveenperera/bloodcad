@@ -22,9 +22,11 @@ mod error;
 mod exact;
 mod faces;
 mod facet;
+mod field;
 mod file_mesh;
 mod fold;
 mod ids;
+mod implicit;
 mod in_file;
 mod mesh;
 mod nearest;
@@ -56,8 +58,14 @@ pub use curve::{Curve, CurveKind, OnCurve};
 pub use drawing::{CornerJoin, Drawing, FillRule};
 pub use error::{Excess, Place, ShapeError, ShapeErrorKind};
 pub use faces::{END_FACE, FaceNumber, START_FACE};
+pub use field::error::{CellLimit, FieldError, FieldErrorKind, ThinSpot};
+pub use field::grid::{Grid, MOST_SAMPLES, Sampling};
+pub use field::{Field, ThinParts, voxel_cut, voxel_intersect, voxel_union};
 pub use file_mesh::{FileError, FileMesh};
 pub use ids::{Id, PointId, Side, Table, Triangle};
+pub use implicit::graded::{Graded, Ramp};
+pub use implicit::lattice::{LatticeSurface, LatticeWall};
+pub use implicit::{Implicit, PathEnds};
 pub use mesh::Mesh;
 pub use path::{
     Arrival, Corner, CornerCut, EllipseOptions, Loop, Path, RectanglePosition, SmoothOptions,
