@@ -117,7 +117,7 @@ impl Net<'_> {
                 }
                 for (one, two) in [(a, b), (b, a)] {
                     let through = |c| round_through([one, two, c], p.normal, p.middle, self.noise);
-                    out.extend(self.ridge_behind(i, one).and_then(through));
+                    out.extend(self.ridges_behind(i, one).filter_map(through));
                 }
             }
         }
@@ -125,8 +125,12 @@ impl Net<'_> {
     }
 
     /// The longest ridge behind the neighbor of a patch across a ridge, that bends the same way
-    fn ridge_behind(&self, i: PatchId, ridge: &Bend) -> Option<&Bend> {
+    ///
+    /// Where a short wall runs smoothly into a cone, that can be the rim between the two. So the
+    /// longest one that does not touch the first ridge comes too, if it is another one
+    fn ridges_behind(&self, i: PatchId, ridge: &Bend) -> impl Iterator<Item = &Bend> {
         let mut best: Option<&Bend> = None;
+        let mut apart: Option<&Bend> = None;
         for (_, c, beyond) in self.beyond(ridge.other(i)) {
             let is_like = beyond != i && c.turn <= self.turn && c.convex == ridge.convex;
             if !is_like || c.len() < 0.2 * ridge.len() {
@@ -135,8 +139,12 @@ impl Net<'_> {
             if best.is_none_or(|old| old.len() < c.len()) {
                 best = Some(c);
             }
+            if apart.is_none_or(|old| old.len() < c.len()) && !c.touches(ridge) {
+                apart = Some(c);
+            }
         }
-        best
+        let is_new = |c: &&Bend| best.is_some_and(|b| b.touches(ridge) && !std::ptr::eq(b, *c));
+        best.into_iter().chain(apart.filter(is_new))
     }
 
     /// The cylinder or the cone that a patch and those around it lie on, however their triangles

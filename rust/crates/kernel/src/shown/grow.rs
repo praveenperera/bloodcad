@@ -1,13 +1,13 @@
 //! Round surfaces that grow from facet to facet
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::SLACK;
 use super::net::{Net, PatchId};
 use super::round::{FIT_POINTS, Round};
 use crate::ids::{PointId, Table};
 use crate::surface::Surface;
-use crate::vector::V3;
+use crate::vector::{ORIGIN, V3};
 
 /// A round surface and the patches of a net that follow it
 #[derive(Clone)]
@@ -38,6 +38,9 @@ pub(super) struct Fit {
     off: f64,
     /// The largest distance of any corner
     pub(super) worst: f64,
+    /// How many corners lie outside of it. On the inner side of a ring that is no sign of anything, so
+    /// for a ring this stays 0
+    outside: usize,
     /// How deep the middle lies under it
     pub(super) sag: f64,
     /// Whether it looks the same way
@@ -51,6 +54,14 @@ impl Fit {
     pub(super) fn touches(self) -> bool {
         self.on > 0
     }
+
+    /// Whether it runs out of the surface, over a whole edge
+    ///
+    /// A facet of a surface that bulges is a chord, so a cut leaves corners under the surface and never
+    /// outside. A sliver of something else that rounding has made one with it can put a single one there
+    pub(super) fn leaves(self) -> bool {
+        self.outside >= 2 && self.outside >= self.on
+    }
 }
 
 /// How deep the facets of one surface lie under it
@@ -61,9 +72,25 @@ struct Depths {
     /// Near the pole of a ball the facets are smaller than at its equator, so the deepest one counts
     /// too
     doubly: bool,
+    /// How much deeper a corner that a cut left can lie than the middle of its facet
+    corner: f64,
 }
 
+/// A facet that ends in the tip of a cone is deepest at its rim, and its middle lies at two thirds of
+/// the way there
+const RIM_DEPTH: f64 = 1.5;
+
 impl Depths {
+    /// Of a surface with one facet so far, or with others that lie no deeper
+    fn new(s: Round, sag: f64) -> Self {
+        Self {
+            first: sag,
+            deepest: sag,
+            doubly: s.curves_doubly(),
+            corner: if s.is_cone() { RIM_DEPTH } else { 1.0 },
+        }
+    }
+
     fn typical(self) -> f64 {
         if self.doubly {
             self.first.max(self.deepest / SPREAD)
@@ -81,6 +108,7 @@ impl Net<'_> {
             on: 0,
             off: 0.0,
             worst: 0.0,
+            outside: 0,
             sag: gap.off.abs(),
             level: s.turned_out(gap.way).dot(p.normal) > 0.8,
             lean: 0.0,
@@ -88,9 +116,14 @@ impl Net<'_> {
         if !fit.level {
             return fit;
         }
+        let bulges = !matches!(s.surface(), Surface::Torus { .. });
         for corner in self.corners(i) {
-            let off = s.off(corner);
+            let gap = s.gap(corner).off;
+            let off = gap.abs();
             fit.worst = fit.worst.max(off);
+            if bulges && gap > 2.0 * within {
+                fit.outside += 1;
+            }
             if off <= within {
                 fit.on += 1;
                 fit.off = fit.off.max(off);
@@ -126,8 +159,8 @@ impl Net<'_> {
         if self.is_whole(fit, i) {
             return fit.sag <= SPREAD * SPREAD * depths.typical() + within;
         }
-        let most = 1.3 * depths.deepest + within;
-        fit.worst <= most && fit.sag <= most
+        let most = 1.3 * depths.deepest;
+        fit.worst <= depths.corner * most + within && fit.sag <= most + within
     }
 
     /// Follows a surface from facet to facet, and fits it again each time that the number of facets
@@ -167,11 +200,7 @@ impl Net<'_> {
         if sag.is_nan() || sag <= 0.0 {
             return None;
         }
-        let mut depths = Depths {
-            first: sag,
-            deepest: sag,
-            doubly: surface.curves_doubly(),
-        };
+        let mut depths = Depths::new(surface, sag);
         let mut still = 0;
         for _ in 0..60 {
             // three facets tell the size of a wide circle only roughly
@@ -203,7 +232,8 @@ impl Net<'_> {
             still = if members.len() == was { still + 1 } else { 0 };
             let points = self.points_on(surface, members, within);
             let most = if members.len() < 400 { 150 } else { FIT_POINTS };
-            surface = surface.fitted_to(&points, most, None)?;
+            let tip = self.tip_of(surface, members);
+            surface = surface.fitted_with_tip(&points, most, tip)?;
             if still == 2 {
                 break;
             }
@@ -213,12 +243,7 @@ impl Net<'_> {
 
     /// The same as [`Net::kept_with`] for a surface that already holds other patches up to `sag` deep
     pub(super) fn kept_with(&self, s: Round, members: &[PatchId], sag: f64) -> Option<Growth> {
-        let depths = Depths {
-            first: sag,
-            deepest: sag,
-            doubly: s.curves_doubly(),
-        };
-        self.kept_on(s, members, depths)
+        self.kept_on(s, members, Depths::new(s, sag))
     }
 
     /// The patches that lie on a surface. `None` when they scatter around it more than rounding does
@@ -237,7 +262,9 @@ impl Net<'_> {
         let mut kept = Vec::new();
         let (mut off, mut sag) = (0f64, 0f64);
         for (i, fit) in fits {
-            if !self.takes(fit, i, depths, within) || fit.lean > lean {
+            // a surface on its way through the facets is not exact yet, so only here a facet may not leave
+            // it
+            if !self.takes(fit, i, depths, within) || fit.leaves() || fit.lean > lean {
                 continue;
             }
             kept.push(i);
@@ -300,5 +327,33 @@ impl Net<'_> {
             .map(|&v| self.point(v))
             .filter(|&p| s.off(p) <= within)
             .collect()
+    }
+
+    /// The corner at the tip of a cone, where its facets meet from all around
+    ///
+    /// The fit has to hold this one at the tip itself. A cone that leans by a thousandth still runs past
+    /// all corners closer than rounding tells, and a rim alone lies on cones of every angle
+    pub(super) fn tip_of(&self, s: Round, members: &[PatchId]) -> Option<V3> {
+        let Surface::Cone { axis, .. } = s.surface() else {
+            return None;
+        };
+        let way = axis.direction.vector();
+        // the facets that meet at each corner, and the sum of the ways that they look
+        let mut here: HashMap<PointId, (usize, V3)> = HashMap::new();
+        for &i in members {
+            let p = &self.patches[i];
+            let toward = (p.normal - way * p.normal.dot(way)).unit();
+            for &v in &p.points {
+                let (count, sum) = here.entry(v).or_insert((0, ORIGIN));
+                *count += 1;
+                *sum = *sum + toward;
+            }
+        }
+        let is_tip = |&(&v, &(count, sum)): &(&PointId, &(usize, V3))| {
+            count >= 3 && count == self.meeting[v] && sum.len() < 0.5 * count as f64
+        };
+        let mut tips = here.iter().filter(is_tip).map(|(&v, _)| v);
+        let tip = tips.next()?;
+        tips.next().is_none().then(|| self.point(tip))
     }
 }

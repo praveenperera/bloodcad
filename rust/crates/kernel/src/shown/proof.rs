@@ -142,6 +142,11 @@ impl Net<'_> {
         let mut angles = Vec::new();
         for p in self.points_on(g.surface, &g.members, SLACK * self.noise) {
             let at = axis.view(p);
+            // no direction leads from the axis to the tip of a cone
+            if lean.is_some() && at.out <= SLACK * self.noise {
+                least = 0.0;
+                continue;
+            }
             out = out.max(at.out);
             least = least.min(at.out);
             angles.push(atan2(at.way.dot(y), at.way.dot(x)));
@@ -150,7 +155,11 @@ impl Net<'_> {
         if lean.is_some() && out - least <= 8.0 * self.noise {
             return None;
         }
-        let seen = Stations::new(angles, facet_angle(g.sag, out));
+        let width = lean.map_or_else(
+            || facet_angle(g.sag, out),
+            |degrees| self.cone_facet_angle(g, axis, degrees),
+        );
+        let seen = Stations::new(angles, width);
         let ends = self.smooth_ends(g);
         let is_fine = seen.step <= self.fine;
         let is_sure = if seen.closed {
@@ -178,6 +187,20 @@ impl Net<'_> {
             across: 0.0,
             solid: false,
         })
+    }
+
+    /// The angle around the axis that the deepest facet of a cone spans
+    ///
+    /// Its middle lies under the slanted side, so it is deeper across the axis, and the circle there is
+    /// narrower than the rim, for a facet that ends in the tip by a third
+    fn cone_facet_angle(&self, g: &Growth, axis: Axis, degrees: f64) -> f64 {
+        let cos = sin_cos_degrees(degrees).1;
+        let angles = g.members.iter().map(|&i| {
+            let middle = self.patches[i].middle;
+            let deep = g.surface.off(middle) / cos;
+            facet_angle(deep, axis.view(middle).out + deep)
+        });
+        angles.fold(0.0, f64::max)
     }
 
     fn proof_of_ring(&self, g: &Growth, axis: Axis, ring_radius: f64) -> Option<Proof> {

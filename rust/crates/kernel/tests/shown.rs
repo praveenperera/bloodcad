@@ -5,6 +5,7 @@
 mod support;
 
 mod shown {
+    mod exact;
     mod files;
     mod kinds;
     mod searching;

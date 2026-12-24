@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::f64::consts::PI;
 
 use super::grow::Growth;
-use super::net::{BAND_SPREAD, Bend, Net, PatchId};
+use super::net::{BAND_SPREAD, Bend, FACET_CORNERS, Net, PatchId};
 use super::proof::Claim;
 use crate::faces::root_of;
 use crate::ids::{Id, Table, id};
@@ -230,8 +230,12 @@ impl Net<'_> {
                 borders[y].is_step = true;
             }
             let is_even = b.turn < EVEN_TURN && wide <= EVEN_SPREAD * narrow;
-            for (patch, own, _, theirs) in sides {
+            for (patch, own, across, theirs) in sides {
                 let Some(c) = own else { continue };
+                // the flat end of a turned part can be as broad as a facet of its last cone
+                if theirs.is_none() && self.patches[across].points.len() > FACET_CORNERS {
+                    continue;
+                }
                 let border = &mut borders[c];
                 if is_even {
                     border.even.add(self, &claims[c].growth, b, patch, theirs);

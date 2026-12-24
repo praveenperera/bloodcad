@@ -83,7 +83,7 @@ impl Net<'_> {
         let mut worst = 0f64;
         for &i in &piece.patches {
             let fit = self.fit_of(s, i, within);
-            if !fit.level {
+            if !fit.level || fit.leaves() {
                 return false;
             }
             worst = worst.max(fit.worst);
@@ -233,7 +233,8 @@ impl Net<'_> {
         let mut surface = a.surface;
         for within in [near, 3.0 * self.noise] {
             let points = self.points_on(surface, &members, within);
-            surface = surface.fitted_to(&points, FIT_POINTS, None)?;
+            let tip = self.tip_of(surface, &members);
+            surface = surface.fitted_with_tip(&points, FIT_POINTS, tip)?;
         }
         let growth = self.kept_with(surface, &members, a.sag.max(b.sag))?;
         // a small one must not get lost beside a large one
@@ -254,7 +255,8 @@ impl Net<'_> {
                 }
             }
         }
-        let surface = idea.fitted_to(&ends, FIT_POINTS, None)?;
+        let tip = self.tip_of(idea, &members);
+        let surface = idea.fitted_with_tip(&ends, FIT_POINTS, tip)?;
         let within = SLACK * self.noise;
         let off = ends.iter().map(|&p| surface.off(p)).fold(0.0, f64::max);
         if off > within || surface.scatter(&ends) > 0.6 * self.noise {

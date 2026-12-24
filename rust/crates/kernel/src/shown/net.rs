@@ -67,6 +67,12 @@ impl Bend {
         }
     }
 
+    /// Whether they have an end in common
+    pub(super) fn touches(&self, other: &Self) -> bool {
+        let ends = [other.from, other.to];
+        ends.contains(&self.from) || ends.contains(&self.to)
+    }
+
     pub(super) fn len(&self) -> f64 {
         (self.to - self.from).len()
     }
@@ -111,6 +117,8 @@ pub(super) struct Net<'s> {
     pub(super) around: Table<PatchId, Vec<BendId>>,
     /// The patch of each triangle
     pub(super) owner: Table<Triangle, PatchId>,
+    /// How many patches have each point as a corner
+    pub(super) meeting: Table<PointId, usize>,
     /// How far rounding may have moved a point, in mm
     pub(super) noise: f64,
     /// Patches that turn by more than this meet at an edge, in radians
@@ -139,6 +147,7 @@ impl<'s> Net<'s> {
         let (pieces, owner) = solid.flat_patches(flat);
         let mut patches: Table<PatchId, Patch> = Table::with_capacity(pieces.len());
         let mut seen: Table<PointId, Option<PatchId>> = Table::filled(solid.points().len(), None);
+        let mut meeting: Table<PointId, usize> = Table::filled(solid.points().len(), 0);
         for (i, piece) in pieces.into_vec().into_iter().enumerate() {
             let i = PatchId::new(i);
             let mut points = Vec::new();
@@ -150,6 +159,7 @@ impl<'s> Net<'s> {
                 }
                 seen[v] = Some(i);
                 points.push(v);
+                meeting[v] += 1;
                 middle = middle + solid.points()[v];
             }
             let middle = middle * (1.0 / points.len() as f64);
@@ -173,6 +183,7 @@ impl<'s> Net<'s> {
             patches,
             bends: Table::new(),
             owner,
+            meeting,
             noise,
             turn: LEAST_EDGE.max(wide),
             fine: FINE.max(wide),

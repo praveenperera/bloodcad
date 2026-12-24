@@ -207,6 +207,16 @@ impl Round {
     /// Marquardt. With `within` it gives up after a few steps that end far from it, which saves most
     /// of the time on a scan
     pub(super) fn fitted_to(self, all: &[V3], most: usize, within: Option<f64>) -> Option<Self> {
+        self.fitted(all, most, within, None)
+    }
+
+    /// The same for a cone whose tip is known. It counts like another point, by its distance from the
+    /// tip of the fit
+    pub(super) fn fitted_with_tip(self, all: &[V3], most: usize, tip: Option<V3>) -> Option<Self> {
+        self.fitted(all, most, None, tip)
+    }
+
+    fn fitted(self, all: &[V3], most: usize, within: Option<f64>, tip: Option<V3>) -> Option<Self> {
         let sampled: Vec<V3>;
         let points = if all.len() <= most {
             all
@@ -224,7 +234,7 @@ impl Round {
         if points.len() < n {
             return None;
         }
-        let mut cost = model.cost(points);
+        let mut cost = model.cost(points, tip);
         let mut damp = 1e-4;
         for round in 0..FIT_STEPS {
             // a start close to the right shape doubles its digits with each step
@@ -235,8 +245,9 @@ impl Round {
             let (x, y) = model.at.direction.sides();
             let mut square = [[0.0; MOST_SIZES]; MOST_SIZES];
             let mut right = [0.0; MOST_SIZES];
-            for &p in points {
-                let (off, row) = model.row(x, y, p);
+            let rows = points.iter().map(|&p| model.row(x, y, p));
+            let of_tip = tip.and_then(|p| model.tip_rows(x, y, p));
+            for (off, row) in rows.chain(of_tip.into_iter().flatten()) {
                 for i in 0..n {
                     right[i] -= row[i] * off;
                     for k in 0..=i {
@@ -248,7 +259,7 @@ impl Round {
             for _ in 0..12 {
                 if let Some(by) = solve_damped(&square, right, n, damp) {
                     let next = model.stepped(x, y, by);
-                    let worth = next.cost(points);
+                    let worth = next.cost(points, tip);
                     if worth < cost {
                         gain = Some(cost - worth);
                         model = next;
@@ -460,12 +471,33 @@ impl Model {
         Self { at, sizes }
     }
 
-    fn cost(self, points: &[V3]) -> f64 {
+    /// How far the tip of a cone is from a point along each direction, and what each number changes
+    /// about it
+    fn tip_rows(self, x: V3, y: V3, p: V3) -> Option<[(f64, Row); 3]> {
+        let Sizes::Cone { off, angle } = self.sizes else {
+            return None;
+        };
+        let (sin, cos) = (sin(angle), cos(angle));
+        let (way, back) = (self.at.direction.vector(), off / sin);
+        let gap = self.at.through - way * back - p;
+        let mut rows = [x, y, way].map(|d| (gap.dot(d), [0.0; MOST_SIZES]));
+        for (i, (_, row)) in rows.iter_mut().take(2).enumerate() {
+            row[i] = 1.0;
+            row[i + 2] = -back;
+        }
+        rows[2].1[4] = -1.0 / sin;
+        rows[2].1[5] = back * cos / sin;
+        Some(rows)
+    }
+
+    fn cost(self, points: &[V3], tip: Option<V3>) -> f64 {
         let (x, y) = self.at.direction.sides();
-        points.iter().fold(0.0, |sum, &p| {
-            let off = self.row(x, y, p).0;
-            sum + off * off
-        })
+        let square = |(off, _): (f64, Row)| off * off;
+        let of_tip = tip.and_then(|p| self.tip_rows(x, y, p));
+        let first = of_tip.into_iter().flatten().map(square).sum();
+        points
+            .iter()
+            .fold(first, |sum, &p| sum + square(self.row(x, y, p)))
     }
 }
 
