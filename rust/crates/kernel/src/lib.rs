@@ -29,6 +29,7 @@ mod gap;
 mod ids;
 mod in_file;
 mod inspect_error;
+mod mass;
 mod mesh;
 mod moments;
 mod nearest;
@@ -39,6 +40,7 @@ mod profile;
 mod region;
 mod sheet;
 mod side;
+mod skin;
 mod solid;
 mod surface;
 mod sweep;
@@ -64,8 +66,8 @@ pub use faces::{END_FACE, FaceName, FaceNameError, FaceNameErrorKind, FaceNumber
 pub use file_mesh::{FileError, FileMesh};
 pub use ids::{Id, PointId, Side, Table, Triangle};
 pub use inspect_error::{InspectError, InspectErrorKind};
+pub use mass::{Inertia, LinearProps, MainBox, SurfaceProps, VolumeProps};
 pub use mesh::Mesh;
-pub use nearest::Nearby;
 pub use path::{
     Arrival, Corner, CornerCut, EllipseOptions, Loop, Path, RectanglePosition, SmoothOptions,
     polyside_inner_radius, toward,
@@ -77,6 +79,7 @@ pub use primitive::{
 pub use profile::Profile;
 pub use sheet::Sheet;
 pub use side::PointSide;
+pub use skin::{FaceOutline, Skin, SkinError, SkinErrorKind};
 pub use solid::Solid;
 pub use surface::Surface;
 pub use sweep::{Section, extrude, loft, revolve};
