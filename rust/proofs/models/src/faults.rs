@@ -208,7 +208,8 @@ const FAULTS: [Fault; 20] = [
         model: "budget",
         file: BUDGET,
         edits: &[("*self.reached.get_or_init(|| limit)", "limit")],
-        by: By::Step("Heard"),
+        // the threads decide whether a piece or the run itself is the first to hear it
+        by: By::Step(""),
         list: "",
     },
     Fault {
@@ -254,7 +255,7 @@ const FAULTS: [Fault; 20] = [
     },
 ];
 
-/// Copies the code that Cargo needs, without what it made and without the models
+/// Copies the code that Cargo needs, without what it made and without the proofs
 fn copy_all(from: &Path, to: &Path) -> Result<()> {
     fs::create_dir_all(to)?;
     for file in fs::read_dir(from)? {
@@ -337,6 +338,8 @@ impl Fault {
 pub(crate) fn find_all(here: &Path, only: &Only, jobs: usize) -> Result<bool> {
     let code = made(here, "code")?;
     copy_all(&here.join("../.."), &code)?;
+    // some tests read the lists of steps beside the models
+    copy_all(here, &code.join("proofs/models"))?;
     let all = FAULTS
         .iter()
         .filter(|f| only.has(&format!("{}/{}", f.model, f.name)));

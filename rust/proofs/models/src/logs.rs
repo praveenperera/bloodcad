@@ -18,6 +18,9 @@ pub(crate) struct Recorder {
     tests: &'static str,
     /// How many steps of the model can lie between two lines
     hidden: usize,
+    /// How many it can be in an order that hardly ever happens. The search for so many takes five times
+    /// as long, so only a list that needs it gets it
+    rare: Option<usize>,
 }
 
 pub(crate) const RECORDERS: [Recorder; 3] = [
@@ -27,6 +30,7 @@ pub(crate) const RECORDERS: [Recorder; 3] = [
         package: "bloodcad",
         tests: "print::tests::steps",
         hidden: 4,
+        rare: None,
     },
     Recorder {
         model: "folder",
@@ -34,6 +38,7 @@ pub(crate) const RECORDERS: [Recorder; 3] = [
         package: "bloodcad",
         tests: "print::tests::designs",
         hidden: 5,
+        rare: None,
     },
     Recorder {
         model: "budget",
@@ -41,6 +46,8 @@ pub(crate) const RECORDERS: [Recorder; 3] = [
         package: "bloodcad-kernel",
         tests: "threads::steps",
         hidden: 15,
+        // a run whose pieces never begin, since the one around it was stopped, has 16 steps and a rest of 5
+        rare: Some(24),
     },
 ];
 
@@ -77,7 +84,11 @@ impl Recorder {
         let kind = name.and_then(|n| n.split('-').next());
         let kind = kind.ok_or_else(|| eyre!("{} has no name", log.display()))?;
         let cfg = folder.join(format!("conform_{kind}.cfg"));
-        conform(&folder.join(self.module), &cfg, log, self.hidden)
+        let compare = |hidden| conform(&folder.join(self.module), &cfg, log, hidden);
+        match (compare(self.hidden)?, self.rare) {
+            (Compared::Other(_), Some(rare)) => compare(rare),
+            (found, _) => Ok(found),
+        }
     }
 }
 

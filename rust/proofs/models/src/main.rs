@@ -2,11 +2,12 @@
 //!
 //! See the README beside it. It needs `warpspec` 0.4.0 in the path, and no part of BloodCAD needs it
 
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use color_eyre::eyre::Result;
+use color_eyre::eyre::{Result, eyre};
 
 mod faults;
 mod logs;
@@ -45,6 +46,11 @@ fn main() -> Result<ExitCode> {
     let args = Args::parse();
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
     let only = Only(args.only);
+    // another run would clear the lists that this one reads
+    fs::create_dir_all(here.join("target"))?;
+    let lock = fs::File::create(here.join("target/in-use"))?;
+    lock.try_lock()
+        .map_err(|e| eyre!("another run works in this folder: {e}"))?;
     let is_good = match args.work {
         Work::Check => models::check(here, &only, args.jobs)?,
         Work::Logs => logs::compare_all(here, &only, args.jobs)?,
@@ -70,8 +76,8 @@ impl Only {
 fn made(here: &Path, name: &str) -> Result<PathBuf> {
     let folder = here.join("target").join(name);
     if folder.exists() {
-        std::fs::remove_dir_all(&folder)?;
+        fs::remove_dir_all(&folder)?;
     }
-    std::fs::create_dir_all(&folder)?;
+    fs::create_dir_all(&folder)?;
     Ok(folder)
 }
