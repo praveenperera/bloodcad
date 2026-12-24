@@ -274,13 +274,13 @@ impl Frame {
     fn caption(&self, room: i64) -> String {
         let (_, from) = self.view.title();
         let brief = if self.enlarged {
-            "larger scale"
+            Some("larger scale")
         } else if self.view.cut().is_some() {
-            ""
+            from.split_once(" through ").map(|(slant, _)| slant)
         } else {
-            from.split(", ").next().unwrap_or_default()
+            from.split_once(", ").map(|(height, _)| height)
         };
-        let brief = brief.to_owned();
+        let brief = brief.unwrap_or_default().to_owned();
         let whole = if self.enlarged {
             format!("{from}, larger scale")
         } else {
@@ -437,12 +437,15 @@ mod tests {
             high: 700,
             size: 2,
         };
-        let views = [View::Corner, View::Cut(Cut::y(2.5))];
+        let slant = Cut::plane(at(10.0, 2.0, 5.0), at(1.0, 1.0, 1.0)).unwrap();
+        let views = [View::Corner, View::Cut(Cut::y(2.5)), View::Cut(slant)];
         let mut frames = table.lay_out(&views, &scene);
         // a letter takes 12 pixels, and the last one 10
         let captions = |f: &Frame| [900, 274, 273, 118, 117].map(|room| f.caption(room));
         let (long, short) = ("from above, front right", "from above");
         assert_eq!(captions(&frames[0]), [long, long, short, short, ""]);
+        assert_eq!(frames[2].caption(900), "at a slant through 10, 2, 5");
+        assert_eq!(frames[2].caption(200), "at a slant");
         assert_eq!(frames[1].caption(118), "at y = 2.5");
         assert_eq!(frames[1].caption(117), "");
         frames[1].enlarged = true;
