@@ -7,8 +7,8 @@ use std::process::ExitCode;
 use std::{fs::File, io};
 
 use bloodcad_check::{
-    Answer, BadFacts, Deviation, InsideOut, Limits, Mesh, Model, NamedMesh, Point, ReadError,
-    Report, SAME, TooFine, Unchecked, check_parts, fixed, kinds, overlapping, read_file,
+    Answer, BadFacts, Deviation, Fault, InsideOut, Limits, Mesh, Model, NamedMesh, Point,
+    ReadError, Report, SAME, TooFine, Unchecked, check_parts, fixed, kinds, overlapping, read_file,
 };
 use mimalloc::MiMalloc;
 
@@ -61,8 +61,10 @@ struct Agreement {
 
 impl Agreement {
     fn parse(limit: Option<&str>, spacing: Option<&str>, usual: f64) -> Option<Self> {
-        let limit = limit.map_or(Some(f64::INFINITY), |t| t.parse().ok())?;
-        let spacing = spacing.map_or(Some(usual), |t| t.parse().ok())?;
+        // words such as `inf` are numbers for Rust. Places without end between them would measure the corners only
+        let number = |t: &str| t.parse().ok().filter(|x: &f64| x.is_finite());
+        let limit = limit.map_or(Some(f64::INFINITY), number)?;
+        let spacing = spacing.map_or(Some(usual), number)?;
         (limit >= 0.0 && spacing >= 0.05).then_some(Self { limit, spacing })
     }
 
@@ -381,6 +383,9 @@ fn describe(mesh: &Mesh, r: &Report) {
         ),
         Answer::Passed if r.hollows > 0 => println!("note: sealed hollows inside: {}", r.hollows),
         Answer::Passed | Answer::NotChecked(_) => {}
+    }
+    if let Some(shared) = r.faults().iter().find(|f| matches!(f, Fault::Shared(_))) {
+        println!("overlapping: {shared}");
     }
     match r.unchecked() {
         Some(why @ Unchecked::Open) => println!(
