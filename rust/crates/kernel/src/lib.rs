@@ -61,10 +61,12 @@ pub use drawing::{CornerJoin, Drawing, FillRule};
 pub use error::{Excess, Place, ShapeError, ShapeErrorKind};
 pub use faces::{END_FACE, FaceNumber, START_FACE};
 pub use file_mesh::{FileError, FileMesh};
+pub use fold::find_fold;
 pub use font::{Font, FontError};
 pub use gap::{Closest, Meeting, triangle_gap2};
 pub use ids::{Id, PointId, Side, Table, Triangle};
 pub use mesh::Mesh;
+pub use nearest::closest_on_triangle;
 pub use path::{
     Arrival, Corner, CornerCut, EllipseOptions, Loop, Path, RectanglePosition, SmoothOptions,
     polyside_inner_radius, toward,

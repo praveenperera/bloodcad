@@ -140,4 +140,15 @@ impl Mesh {
             None => Ok(s),
         }
     }
+
+    /// Splits the mesh into its separate bodies, each a solid with its cavities
+    ///
+    /// A surface that faces inward is a cavity of the innermost body around it. Every body must be
+    /// closed, face outward and not pass through itself. Bodies may still overlap each other
+    ///
+    /// Points at one place are one point, so nothing says which sides of an edge belong together
+    /// when two bodies share only that edge. Such a mesh fails with `Open`
+    pub fn to_solids(self) -> Result<Vec<Solid>, ShapeError> {
+        Solid::bodies_of(&self.points, self.triangles)
+    }
 }

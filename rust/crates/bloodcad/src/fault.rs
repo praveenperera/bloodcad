@@ -106,7 +106,7 @@ codes! {
     BadCount = "bad_count",
     /// The options of a part or a seam do not go together
     BadOptions = "bad_options",
-    /// A joint finds no room in the cut
+    /// A joint finds no room in its cut, or a part on the plate that the design puts it on
     NoRoom = "no_room",
     /// The bytes are no font that this program reads
     BadFont = "bad_font",
@@ -116,8 +116,24 @@ codes! {
     BadText = "bad_text",
     /// A requirement does not hold, or nothing can tell
     NotVerified = "not_verified",
+    /// The triangles of a body bound nothing that a file can hold, such as a wall that is too thin
+    BadMesh = "bad_mesh",
+    /// Two bodies of one part share material
+    Overlap = "overlap",
+    /// A part does not lie flat on its bed, or its place does more than turn and move it
+    BadPlace = "bad_place",
+    /// There is more of something than a file may have
+    TooLarge = "too_large",
     /// A file cannot be read or written
     File = "file",
+    /// A file holds something else than what this program reads
+    BadFile = "bad_file",
+    /// Somebody else made or changed a file that an export would replace
+    NotOurs = "not_ours",
+    /// The files of an earlier export list the parts in another order
+    OrderChanged = "order_changed",
+    /// Another export is writing into the same folder
+    Busy = "busy",
     /// The budget of the run is used up
     OverBudget = "budget",
     /// This step does not exist in the Rust engine yet
@@ -184,15 +200,6 @@ impl Fault {
             required: None,
             hints: Vec::new(),
         }))
-    }
-
-    /// The fault of a step that the engine does not have yet
-    pub(crate) fn not_ported(step: &str) -> Self {
-        Self::new(
-            FaultCode::NotPorted,
-            step,
-            "this step does not exist in the Rust engine yet",
-        )
     }
 
     /// The same with a place

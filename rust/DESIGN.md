@@ -74,14 +74,20 @@ Inputs (declared sizes with ranges) + Printer
       Design (named parts, fits, movements, requirements)
         │ verify, consumes the design
         ▼
-   Verified (the design, its report, a digest of inputs + printer + geometry + requirements)
+   Verified (the design, its report, a digest of name + inputs + printer + geometry + requirements)
         │ export
         ▼
-   3MF, STL, report.json with the digest
+   3MF, STL, parts.json, report.json with the digest
 ```
 
 - Only `Verified` can be exported, and it cannot be changed. Changing a part starts from a new `Design`. So a report about
   an older shape cannot travel with a newer one
+- `Verified` also holds which piece lies on which plate. A folder that has files already keeps its plates, since OrcaSlicer
+  knows a part by its place in the list: `part-order.json` remembers every part it ever had, and another order is refused
+- All files are made before the first one is written. Files that somebody changed are never replaced, two exports never mix,
+  and one that is stopped leaves each file whole, old or new. The same design gives the same bytes
+- 3MF files, STL files and `parts.json` are those of the Blood packages, entry by entry. Only the compressed bytes of an
+  archive differ, as another library packs them
 - A folder of files holds the digest. A command that reads it later compares, and calls a stale report stale
 - A requirement has four answers: `Holds`, `Fails`, `NotClear` (the range of the measurement crosses the limit) and
   `NotSupported` (the model of the world does not cover it). Export needs `Holds` for all, unless the caller names an exception,
