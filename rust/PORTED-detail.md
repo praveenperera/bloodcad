@@ -71,6 +71,8 @@ bends more tightly than the relief is deep. `stress skins inlay 1 3000` judges 3
 - **A wrong option of a texture is `BadTexture` and names the option**. Too many triangles are refused with the count and the limit
 - **The stretch of a projection is part of its direction**, `Projection`, and is refused below 1
 
+- **A line follows an arc whose end was moved.** A Boolean of drawings moves the end of an arc onto its neighbor by up to 0.00006 mm. Blood
+  finds no curve over that step and calls the outline too fine. The way is now spread over the arc
 - **An engraved texture never shortens the part at an open end.** Where the wall is thinner than the relief, the cut could come out over the
   rim into the hollow. That leaves no hole, so Blood takes it, and the funnel of seed 81070 lost 0.19 mm of its height. It is now
   refused with the place

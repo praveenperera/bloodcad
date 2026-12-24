@@ -5,7 +5,7 @@ use crate::curve::Curve;
 use crate::error::ShapeErrorKind;
 use crate::path::{Loop, Path};
 use crate::skin::{Base, LEAST_RADIUS, Skin, Unrolled};
-use crate::tolerance::MOST_POINTS;
+use crate::tolerance::{JOIN, MOST_POINTS};
 use crate::trig::{atan2, hypot, sin_cos, tan};
 use crate::vector::{ORIGIN, V2, V3, v2};
 use crate::wire::{SpaceCurve, Wire};
@@ -168,17 +168,58 @@ impl Base {
     }
 }
 
+/// A curve of a drawing without the step at an end that was moved onto its neighbor
+///
+/// An arc keeps its circle when that happens, for example where a Boolean cut it, and then its end
+/// lies a little beside it: by up to 0.00006 mm in 62,000 arcs. No smooth piece follows such a
+/// step, so the way is spread over the whole curve
+#[derive(Clone, Copy)]
+struct Followed {
+    curve: Curve,
+    /// How far the start and the end were moved
+    moved: [V2; 2],
+}
+
+impl Followed {
+    fn new(curve: Curve) -> Self {
+        let way = |end: V2, t: f64| {
+            let way = end - curve.raw(t);
+            // rounding is no step
+            if way.len() > JOIN { way } else { v2(0.0, 0.0) }
+        };
+        Self {
+            curve,
+            moved: [way(curve.from_point(), 0.0), way(curve.to_point(), 1.0)],
+        }
+    }
+
+    fn at(self, t: f64) -> V2 {
+        let p = self.curve.at(t);
+        let [start, end] = self.moved;
+        if t > 0.0 && t < 1.0 {
+            p + start * (1.0 - t) + end * t
+        } else {
+            p
+        }
+    }
+
+    fn velocity(self, t: f64) -> V2 {
+        let [start, end] = self.moved;
+        self.curve.velocity(t) + (end - start)
+    }
+}
+
 /// A piece of a curve between two shares of it
 #[derive(Clone, Copy)]
 struct Piece {
-    curve: Curve,
+    curve: Followed,
     from: f64,
     to: f64,
 }
 
 impl Skin {
     /// How fast the place on the surface moves along a curve of the drawing
-    fn velocity(&self, c: Curve, t: f64) -> V3 {
+    fn velocity(&self, c: Followed, t: f64) -> V3 {
         let v = c.velocity(t);
         let speed = v.len();
         let moves = speed > 1e-12;
@@ -197,7 +238,7 @@ impl Skin {
         let mut out = Vec::new();
         for &curve in curves {
             let whole = Piece {
-                curve,
+                curve: Followed::new(curve),
                 from: 0.0,
                 to: 1.0,
             };
@@ -212,9 +253,9 @@ impl Skin {
         let (p, q) = (curve.at(from), curve.at(to));
         // a longer piece could go around the surface and still meet it at every place that is looked
         // at
-        let is_short = self.base.most_turn(curve.piece(from, to)) <= MOST_TURN;
+        let is_short = self.base.most_turn(curve.curve.piece(from, to)) <= MOST_TURN;
         // only a line, or a short curve, stays close to the line between its ends
-        if is_short || curve.is_line() || self.base.radius_near(p) <= LEAST_RADIUS {
+        if is_short || curve.curve.is_line() || self.base.radius_near(p) <= LEAST_RADIUS {
             self.base.check_side(p, q)?;
         }
         let (start, end) = (self.place(p, 0.0), self.place(q, 0.0));

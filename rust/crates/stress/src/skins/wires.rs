@@ -10,6 +10,9 @@ use crate::dice::Dice;
 /// How far a wire may lie from the surface and from its drawing, in mm
 const WIRE_SLACK: f64 = 3e-5;
 
+/// The longest curve, in radii of the wall, that surely fits in 10,000 pieces
+const LONG: f64 = 1000.0;
+
 /// Steps along each curve of a drawing, for a start of the search for its nearest place
 const STEPS: u32 = 400;
 
@@ -66,6 +69,16 @@ impl WireCase {
     }
 }
 
+/// How far a Boolean moved an end of a curve off its own line, which leaves the drawing that vague
+fn vague_by(curve: Curve) -> f64 {
+    // an end is a stored point, and the formula holds right beside it
+    let beside = [(0.0, f64::EPSILON), (1.0, 1.0 - f64::EPSILON)];
+    beside
+        .map(|(end, near)| (curve.at(end) - curve.at(near)).len())
+        .into_iter()
+        .fold(0.0, f64::max)
+}
+
 /// A curve of a drawing where it lies on the surface, also beyond the end of the face
 struct LaidCurve<'a> {
     on: &'a Skin,
@@ -74,6 +87,8 @@ struct LaidCurve<'a> {
     net: Vec<V3>,
     /// The longest way between two of them
     step: f64,
+    /// How vague it is
+    vague: f64,
 }
 
 impl<'a> LaidCurve<'a> {
@@ -90,21 +105,23 @@ impl<'a> LaidCurve<'a> {
             curve,
             net,
             step,
+            vague: vague_by(curve),
         }
     }
 
-    /// The distance to a place, or endless if it is more than a step
+    /// The distance to a place past what is vague, or endless if it is clearly more than a step
     fn gap(&self, p: V3) -> f64 {
         let far: Vec<f64> = self.net.iter().map(|q| q.distance_to(p)).collect();
         let last = far.len() - 1;
         let is_low = |i: usize| {
             let around = [i.saturating_sub(1), (i + 1).min(last)];
-            far[i] <= self.step && around.iter().all(|&k| far[i] <= far[k])
+            far[i] <= self.step + self.vague + WIRE_SLACK
+                && around.iter().all(|&k| far[i] <= far[k])
         };
         // a curve that crosses itself comes close more than once
         (0..=STEPS)
             .filter(|&i| is_low(i as usize))
-            .map(|i| self.gap_near(p, i))
+            .map(|i| self.gap_near(p, i) - self.vague)
             .fold(f64::INFINITY, f64::min)
     }
 
@@ -156,11 +173,13 @@ fn outline_fault(on: &Skin, l: &Loop, w: &Wire) -> Option<String> {
     if !w.is_closed() {
         return Some("is open".into());
     }
+    let vague = l.curves().iter().copied().map(vague_by).fold(0.0, f64::max);
     w.curves().iter().find_map(|c| {
         let p = c.at(0.35);
         // on a ball or a barrel the drawing can be 1.25 times as large as the surface
         let off = l.nearest(on.point(p)).distance;
-        (off > 1.25 * WIRE_SLACK).then(|| format!("misses its drawing by {off} mm at {p:?}"))
+        (off > 1.25 * WIRE_SLACK + vague)
+            .then(|| format!("misses its drawing by {off} mm at {p:?}"))
     })
 }
 
@@ -201,6 +220,11 @@ pub(super) fn wire_judge(seed: u64) -> SkinVerdict {
             v.is_built = v.faults.is_empty();
         }
         Err(e) => {
+            let is_long = case
+                .path
+                .curves()
+                .iter()
+                .any(|c| c.length() > LONG * case.wall.radius);
             // a long path can leave a ball, or meet the tip of a cone. A tube takes any
             let may_fail = match host {
                 Host::Tube => false,
@@ -210,7 +234,8 @@ pub(super) fn wire_judge(seed: u64) -> SkinVerdict {
                 ),
                 Host::Shell | Host::Bulge => e.kind == DetailErrorKind::TooSteep,
             };
-            if !may_fail {
+            let is_too_long = is_long && e.kind == DetailErrorKind::TooFine;
+            if !may_fail && !is_too_long {
                 v.faults.push(format!("a path fails: {e}"));
             }
             v.refused = Some(e);
