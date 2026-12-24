@@ -143,7 +143,7 @@ A call that can fail gives a `Result`. `?` takes the value out, or ends the func
 also when it has a name that nothing reads or lies in a list or record. The same holds for a parameter
 that takes a `Result` and never looks at it, and for a field that no place of the model reads while it reads others beside it. That goes by
 the type: where the field is read from one value, nothing is said about another value of the same type whose field nobody reads. A name such
-as `_other` says that a failure does not matter, and `_` alone does not.
+as `_other` says that a failure does not matter. `_` alone means "not here", and a name with `_` in front means "I know, and I do not want it".
 
 To count is not to look. `len`, `is_empty`, `is_some` and `is_none` are refused for a list or an `Option` whose values can hold a failure, a fit
 or a requirement. Write `?` behind the steps first, as in `for one in all { one? }`, and count what that gives. In a `match`, a `_` that could take a failure is refused unless an arm before it names that

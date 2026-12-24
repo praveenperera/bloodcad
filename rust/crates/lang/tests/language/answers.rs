@@ -257,6 +257,15 @@ for i in 0..2 { checks[i]? }",
             "let (size, _) = (1mm, ensure(1mm > 2mm, \"the wall is too thin\"))\ndbg(size)",
             "nothing answered it",
         ),
+        // beside the values that a loop takes, while another line looks at one of them
+        (
+            "",
+            "let all = [(1mm, ensure(1mm > 2mm, \"the wall is too thin\")), (2mm, ensure(3mm > 2mm, \"the lid is too thin\"))]
+let checks = for (_, check) in all { check }
+checks[1]?
+dbg(for (own, _) in all { own })",
+            "nothing answered it: the wall is too thin",
+        ),
         (
             "fn size(_: Result<()>) -> Length { 1mm }",
             "dbg(size(ensure(1mm > 2mm, \"the wall is too thin\")))",
