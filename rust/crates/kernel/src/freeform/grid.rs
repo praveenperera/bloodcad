@@ -126,7 +126,7 @@ impl Grid {
 /// The mean of some distances, unless it is too small to tell two lines apart
 fn mean_step(gaps: impl Iterator<Item = f64>, count: usize) -> Option<f64> {
     let sum = gaps.fold(0.0, |sum, gap| sum + gap);
-    (sum > SPECK * count as f64).then(|| sum / count as f64)
+    (sum > SPECK * count as f64).then_some(sum / count as f64)
 }
 
 /// The poles of the cubics between the points of a smooth curve
