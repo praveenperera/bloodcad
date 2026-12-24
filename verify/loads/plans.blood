@@ -14,6 +14,11 @@ pub fn foreign_parts() -> Vec<(str, str)> {
         ("angle", "Box(1) = {0, 0, 0, 5, 24, 50};\nBox(2) = {0, 0, 45, 45, 24, 5};\n$plus")
         // two walls, 0.3 mm apart, which hang together at one end
         ("hairpin", "Box(1) = {0, 0, 0, 50, 10, 4.3};\nBox(2) = {4, -1, 2, 50, 12, 0.3};\n$minus")
+        // an arm of 3 mm, 0.5 mm above the foot that it grows out of
+        ("clip", "Box(1) = {0, 0, 0, 60, 8, 8.5};\nBox(2) = {6, -1, 5, 60, 10, 0.5};\n$minus")
+        // two leaves with 0.2 mm between them, joined at both ends
+        ("slit-beam", "Box(1) = {0, 0, 0, 70, 10, 6};\nBox(2) = {10, -1, 2.9, 50, 12, 0.2};\n$minus")
+        ("cut-plate", "Box(1) = {0, 0, 0, 60, 24, 3};\nBox(2) = {29.8, -1, -1, 0.4, 9, 5};\n$minus")
         ("split-ring", "Cylinder(1) = {0, 0, 0, 0, 0, 8, 15};\nCylinder(2) = {0, 0, -1, 0, 0, 10, 12.5};\nBox(3) = {0, -1.5, -1, 20, 3, 10};\n$minus")
         ("stair", "Box(1) = {0, 0, 0, 40, 20, 4};\nBox(2) = {30, 5, 0, 50, 10, 4};\n$plus")
         ("cross-plate", "Box(1) = {0, 0, 6, 50, 50, 2};\nBox(2) = {0, 24, 0, 50, 2, 7};\nBox(3) = {24, 0, 0, 2, 50, 7};\n$plus")
@@ -41,6 +46,7 @@ const HOLE_ENDS: str = "hold face 0 15 1.5 facing -1 0 0 size 30 3 along 0 1 0\n
 const SCREWS: str = "hold round d 4.4 at 6 6 2 along 0 0 1 long 6\nhold round d 4.4 at 64 6 2 along 0 0 1 long 6\nhold round d 4.4 at 6 34 2 along 0 0 1 long 6\nhold round d 4.4 at 64 34 2 along 0 0 1 long 6\nload face 35 20 4 facing 0 0 1 size 12 12 along 1 0 0 force"
 const ANGLE_ENDS: str = "hold face 0 12 25 facing -1 0 0 size 24 50 along 0 1 0\nload face 38 12 50 facing 0 0 1 size 10 24 along 1 0 0 force"
 const HAIRPIN_ENDS: str = "hold face 25 5 0 facing 0 0 -1 size 50 10 along 1 0 0\nload face 45 5 4.3 facing 0 0 1 size 10 10 along 1 0 0 force"
+const SLIT_END: str = "hold face 0 5 3 facing -1 0 0 size 10 6 along 0 1 0\nload face 65 5 6 facing 0 0 1 size 10 10 along 1 0 0 force"
 const GAP: str = "hold face 13.67 -1.5 4 facing 0 1 0 size 8 8 along 1 0 0\nload face 13.67 1.5 4 facing 0 -1 0 size 8 8 along 1 0 0 force 0 1 0\n"
 const NOSE: str = "hold face 0 4 7 facing -1 0 0 size 8 14 along 0 1 0\nload face 35.25 4 3.3 facing 0 0 1 size 1.5 8 along 1 0 0 force 0 0 -1\n"
 const BRACKET_ENDS: str = "hold round d 4.4 at 2.5 12 10 along 1 0 0 long 10\nhold round d 4.4 at 2.5 12 28 along 1 0 0 long 10\nload face 39 12 50 facing 0 0 1 size 12 24 along 1 0 0 force"
@@ -100,6 +106,9 @@ pub fn plans() -> Vec<Plan> {
         hairpin.at_an_angle(45.0, 1.0, 1.0, 0.0), hairpin, plan("hairpin-closed", "hairpin", [PETG, ALONG_Y, HAIRPIN_ENDS, " 0 0 -0.12\n"])
         split.at_an_angle(33.0, 1.0, 0.0, 1.0), split, plan("split-ring-standing", "split-ring", [PETG, ALONG_X, GAP, "opens 10\n"])
         snap.at_an_angle(57.0, -1.0, 2.0, 1.0), snap, plan("snap-arm-standing", "snap-arm", [PETG, ALONG_X, NOSE, "opens 1.2\n"])
+        plan("clip", "clip", [PLA, ALONG_Y, "hold face 30 4 0 facing 0 0 -1 size 60 8 along 1 0 0\nload face 55 4 8.5 facing 0 0 1 size 8 8 along 1 0 0 force 0 0 10\n"])
+        plan("slit-beam", "slit-beam", [PLA, ALONG_Y, SLIT_END, " 0 0 -22\n"]), plan("slit-beam", "slit-beam", [PLA, ALONG_Y, SLIT_END, " 0 0 -36\n"]).at_an_angle(37.0, 1.0, 0.0, 2.0)
+        plan("cut-plate", "cut-plate", [PLA, LYING, "hold face 0 12 1.5 facing -1 0 0 size 24 3 along 0 1 0\nload face 60 12 1.5 facing 1 0 0 size 24 3 along 0 1 0 force 300 0 0\n"])
         plan("stair", "stair", [PLA, LYING, "hold face 0 10 2 facing -1 0 0 size 20 4 along 0 1 0\nload face 80 10 2 facing 1 0 0 size 10 4 along 0 1 0 force 500 0 0\n"])
         plan("cross-plate", "cross-plate", [ABS, LYING, "hold face 0 25 4 facing -1 0 0 size 50 8 along 0 1 0\nhold face 50 25 4 facing 1 0 0 size 50 8 along 0 1 0\nload face 25 25 8 facing 0 0 1 size 10 10 along 1 0 0 force 0 0 -220\n"])
         plan("bearing-arm", "bearing-arm", [PLA, LYING, BEARING, " 0 0 -48\n"]), plan("bearing-arm-sideways", "bearing-arm", [PLA, LYING, BEARING, " 0 255 0\n"])

@@ -1,0 +1,7 @@
+part clip.stl
+stiffness 2800 ratio 0.35
+allowed along 0.012 across 0.006
+solid
+up 0 1 0
+hold face 30 4 0 facing 0 0 -1 size 60 8 along 1 0 0
+load face 55 4 8.5 facing 0 0 1 size 8 8 along 1 0 0 force 0 0 10
