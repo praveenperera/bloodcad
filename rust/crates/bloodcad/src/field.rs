@@ -157,8 +157,8 @@ impl Solid {
         made.on_grid("voxel repair").map(Self::from_kernel)
     }
 
-    /// How far a grid may have put a point of the surface off, which is zero if none had a part in
-    /// it. This leaves out how facets follow a curve
+    /// How far a grid or [`Solid::with_fewer_triangles`] may have put a point of the surface off, which
+    /// is zero if none had a part in it. This leaves out how facets follow a curve
     pub fn grid_error(&self) -> Length {
         Length::mm(self.0.most_grid_error())
     }
