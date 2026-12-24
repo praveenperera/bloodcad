@@ -1,0 +1,156 @@
+namespace loads
+
+/// The words by which a solver of facts finds a hold or a load, and how many places they name
+struct Places { words: str, count: u64 }
+
+/// Sets a case to a program that takes an STL file and lines such as `carries 20 on 5 5 30 held on 0 0 0 for moment`
+///
+/// What such a line cannot say comes back as not supported, so that nobody is judged by another question than the one that was asked
+pub fn by_facts(program: str, name: str, s: Surface, c: Case, work: str) -> Answer needs { Machine } fails { Trouble, std.sys.IoError } {
+    let line = c.fact(s) catch { Trouble.Unreadable { why } | Trouble.Shape { why } | Trouble.Tool { why } | Trouble.Contradiction { why } => return .Unsupported { why } }
+    std.sys.Fs.make_dir_all(work)?
+    let (stl, facts) = ("$work/$name.stl", "$work/$name.txt")
+    std.sys.Fs.write(stl, s.to_stl())?
+    std.sys.write_text(facts, line)?
+    let (_, said) = run_to_end(program, ["facts", stl, facts])?
+    std.sys.write_text("$work/$name.said", said)?
+    answer_of_facts(said, c.limits)?
+}
+
+/// The two lines for a case
+pub fn Case.fact(c: Case, s: Surface) -> str fails { Trouble } {
+    if c.inside is .Core { .. } { fail .Contradiction("a fact tells of walls and a filling, and not of a skin with a given core") }
+    if !c.stuff.is_even() { fail .Contradiction("a fact takes no softer layers") }
+    let fixed: Vec<Patch> = [patch for (patch, grip) in c.holds if grip is .Fixed]
+    let holds = c.places(s, fixed)?
+    let against: Vec<Patch> = [patch for (patch, grip) in c.holds if grip is .Leans]
+    if c.holds.any({ hold => hold.1 is .Slides | .Pinned }) { fail .Contradiction("a fact takes no hold that slides") }
+    let leaning = if against.is_empty() { "" } else { " against ${c.places(s, against)?.words}" }
+    let whole = p(0.0, 0.0, 0.0)
+    let each: Vec<P> = []
+    for (_, push) in c.loads {
+        let .Force { way } = push else { fail .Contradiction("a fact takes only forces") }
+        each.push(way)
+        whole = whole.plus(way)
+    }
+    for way in each { if way.minus(each[0]).len() > 1e-9 * way.len() { fail .Contradiction("the loads of a fact are all equal") } }
+    let loads: Vec<Places> = [c.places(s, [patch])? for (patch, _) in c.loads]
+    if loads.any({ one => one.count != loads[0].count }) { fail .Contradiction("the places of a fact share the load evenly") }
+    let to = whole.unit()
+    let begin = match c.question { .Carries => "carries ${short(whole.len())}", .Opens { by } => "opens ${short(by)}" }
+    let where = std.text.join([one.words.clone() for one in loads], ", ")
+    // a list of places goes on after a comma, but its first word belongs to all of it
+    let kinds: Vec<str> = [one.words.split(" ")[0].clone() for one in loads]
+    if kinds.any({ kind => kind != kinds[0] }) { fail .Contradiction("the places of a fact are all named in one way") }
+    let where = "${kinds[0]} ${where.replace("${kinds[0]} ", "")}"
+    "material own stiffness ${short(c.stuff.stiffness)} strain ${short(c.limits.along)} across ${short(c.limits.across / c.limits.along)}\n$begin $where toward ${to.words()} held ${holds.words}$leaning for moment filled 100% up ${c.up.words()} safety 1\n"
+}
+
+/// All places of some patches, named in one way
+fn Case.places(c: Case, s: Surface, patches: [Patch]) -> Places fails { Trouble } {
+    if patches.is_empty() { fail .Contradiction("a fact needs a place that is held") }
+    let (words, count): (Vec<str>, u64) = ([], 0)
+    let kind = ""
+    for patch in patches {
+        let (own, places) = patch.named(s)?
+        if !kind.is_empty() && kind != own { fail .Contradiction("the places of a fact are all named in one way") }
+        kind = own
+        for place in places { words.push(place.clone()); count += 1 }
+    }
+    Places { words: "$kind ${std.text.join(words, ", ")}", count }
+}
+
+/// How a fact names a patch: `on` with a place on a whole face, or `at` with the middles and widths of circles that cover a part of a face
+fn Patch.named(patch: Patch, s: Surface) -> (str, Vec<str>) fails { Trouble } {
+    let own: Vec<u64> = [t for t in 0..s.corners.len() if patch.has(s, t)]
+    if !own.is_empty() {
+        let best = own[0]
+        for t in own { if s.around(t).len() > s.around(best).len() { best = t } }
+        let face = s.face_around(best)
+        if face.all({ t => patch.has(s, t) }) && face.len() == own.len() { return ("on", [s.middle(best).words()]) }
+    }
+    let .Flat { at, facing, first, .. } = patch else { fail .Contradiction("a fact takes only whole round faces") }
+    // the part of the rectangle that lies on the face
+    let cut = s.scored([patch])
+    let second = facing.cross(first)
+    let (low, high) = ((std.f64.INFINITY, std.f64.INFINITY), (-std.f64.INFINITY, -std.f64.INFINITY))
+    let area = 0.0f64
+    for t in 0..cut.corners.len() { if patch.has(cut, t) {
+        area += cut.around(t).len() / 2.0
+        for a in cut.corners[t] {
+            let off = cut.points[a].minus(at)
+            let (u, v) = (off.dot(first), off.dot(second))
+            low = (std.f64.min(low.0, u), std.f64.min(low.1, v))
+            high = (std.f64.max(high.0, u), std.f64.max(high.1, v))
+        }
+    } }
+    let (wide, deep) = (high.0 - low.0, high.1 - low.1)
+    if !(area > 0.98 * wide * deep) { fail .Contradiction("a fact cannot name this part of a face") }
+    // circles side by side, as large as the shorter side lets them be
+    let d = std.f64.min(wide, deep)
+    let (rows, columns) = (std.f64.max((wide / d).round(), 1.0), std.f64.max((deep / d).round(), 1.0))
+    let d = std.f64.min(wide / rows, deep / columns)
+    let places: Vec<str> = []
+    for i in 0..rows.to_u64() { for j in 0..columns.to_u64() {
+        let (u, v) = (low.0 + (i.to_f64() + 0.5) * wide / rows, low.1 + (j.to_f64() + 0.5) * deep / columns)
+        places.push("${at.plus(first.times(u)).plus(second.times(v)).words()} d ${short(d)}")
+    } }
+    ("at", places)
+}
+
+/// All triangles of the flat or round face around one of them: from neighbor to neighbor, as long as the surface turns by less than 30 degrees
+fn Surface.face_around(s: Surface, start: u64) -> Vec<u64> {
+    let sides: Map<(u64, u64), Vec<u64>> = Map.new()
+    for t in 0..s.corners.len() { for k in 0..3u64 {
+        let side = edge_of(s.corners[t][k], s.corners[t][(k + 1) % 3])
+        let both = sides.lookup(side) ?? []
+        both.push(t)
+        sides.insert(side, both)
+    } }
+    let (seen, out, next): (Set<u64>, Vec<u64>, u64) = (Set.new(), [start], 0)
+    let _ = seen.insert(start)
+    while next < out.len() {
+        let t = out[next]
+        next += 1
+        for k in 0..3u64 { for other in sides.lookup(edge_of(s.corners[t][k], s.corners[t][(k + 1) % 3])) ?? [] {
+            if s.normal(t).dot(s.normal(other)) > 0.866 && seen.insert(other) { out.push(other) }
+        } }
+    }
+    out
+}
+
+/// Reads what such a program prints: a mark, then `uses A to B% of what ... takes, most along|between the layers at X, Y, Z. The load moves
+/// it C to D mm`. The shares become strains again, by the limit in their direction
+pub fn answer_of_facts(said: str, limits: Limits) -> Answer fails { Trouble } {
+    let words = words_of(said.replace("\n", " ").replace("%", " % "))
+    let numbers = Numbers { measure: .Mean }
+    for i in 0..words.len() {
+        if words[i] == "uses" {
+            let (from, to) = span(words, i + 1)?
+            let is_between = said.contains("most between the layers")
+            if !is_between && !said.contains("most along the layers") { fail .Unreadable("the answer does not say where the largest strain runs: $said") }
+            let limit = if is_between { limits.across } else { limits.along }
+            let range = Range { value: (from + to) / 200.0 * limit, from: from / 100.0 * limit, to: to / 100.0 * limit }
+            if is_between { numbers.across = .Some(range) } else { numbers.along = .Some(range) }
+        }
+        if words[i] == "moves" && i + 1 < words.len() && words[i + 1] == "it" { let (from, to) = span(words, i + 2)?; numbers.way = .Some(Range { value: (from + to) / 2.0, from, to }) }
+    }
+    let has_strain = numbers.along.is_some() || numbers.across.is_some()
+    // the first mark counts, since the words behind it may name others
+    for i in 0..words.len() {
+        match words[i] {
+            "ok" => { if !has_strain { fail .Unreadable("an answer without a number: $said") }; return .Holds { numbers } }
+            "FAIL" => { if !has_strain { fail .Unreadable("an answer without a number: $said") }; return .Fails { numbers } }
+            "NOT" => { if i + 1 < words.len() { if words[i + 1] == "CLEAR" { return .Unclear { numbers } }; if words[i + 1] == "SUPPORTED" { return .Unsupported { why: said.trim() } } } }
+            _ => {}
+        }
+    }
+    .Broken { why: said.trim() }
+}
+/// `A to B`, or `A` alone
+fn span(words: [str], at: u64) -> (f64, f64) fails { Trouble } {
+    if at >= words.len() { fail .Unreadable("a number is missing in the answer") }
+    let from = real_of(words[at])?
+    if at + 2 < words.len() && words[at + 1] == "to" { let to = real_of(words[at + 2])?; return (std.f64.min(from, to), std.f64.max(from, to)) }
+    (from, from)
+}

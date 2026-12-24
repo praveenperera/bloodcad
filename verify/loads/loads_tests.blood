@@ -250,3 +250,38 @@ test "the mean stress around a place at a bent side is the one a formula gives" 
     let (thin, thinner) = (field.means(m, c, 3.0), field.means(m, c, 1.0))
     assert thin.len() == 2 && thin[1].reach == 1.5 && near(thin[1].felt.along, 0.005 * 0.8875, 0.01) && thinner.len() == 1 && near(thinner[0].felt.along, 0.005 * 0.9625, 0.01)
 }
+
+/// The fact of a stored case
+fn fact_of(name: str) -> str needs { std.sys.Fs } fails { Trouble, std.sys.IoError } {
+    let c = Case.parse(text_of("cases/$name.txt")?)?
+    c.fact(Surface.read(std.sys.Fs.read("cases/${c.part}")?)?)?
+}
+
+test "a case becomes a fact about the same places, or none" {
+    provide { std.sys.Host } {
+        let beam = fact_of("beam")?
+        assert beam == "material own stiffness 2800 strain 0.012 across 0.5\ncarries 7 at 75 5 4 d 10 toward 0 0 -1 held on 0 2.5 3.33333333 for moment filled 100% up 0 0 1 safety 1\n"
+        // two loads become one, and a strip of 2 x 10 mm five circles
+        let lying = fact_of("loadtest-lying")?
+        assert lying.contains("carries 45 at 10 0 1 d 2, 10 0 3 d 2") && lying.contains("110 0 9 d 2 toward 0 1 0 held at 60 4 9 d 2")
+        // the whole wall of each screw hole
+        assert fact_of("screw-plate")?.split(" held on ")[1].split(", ").len() == 4
+        for (name, why) in [("tube-twisted", "only forces"), ("beam-filled", "a given core"), ("beam-layered", "softer layers")] {
+            assert (try { let _ = fact_of(name)?; false } catch { Trouble.Contradiction { why: said } => said.contains(why), _ => false })
+        }
+    }
+}
+
+test "the answer to a fact reads as shares of the limit in its direction" {
+    let limits = Limits { along: 0.012, across: 0.006 }
+    let held = answer_of_facts("FAIL    carries 7\n   uses 133 to 159% of what own takes, most between the layers at 6.1, 2.9, 17.5. The load moves it 0.44 to 1.2 mm over the years.", limits)?
+    assert held is .Fails { .. }
+    let numbers = held.numbers() ?? Numbers { measure: .Strain }
+    let (across, way) = (numbers.across ?? Range { value: 0.0, from: 0.0, to: 0.0 }, numbers.way ?? Range { value: 0.0, from: 0.0, to: 0.0 })
+    assert numbers.measure is .Mean && numbers.along == .None && near(across.from, 0.00798, 1e-9) && near(across.to, 0.00954, 1e-9) && way.from == 0.44 && way.to == 1.2
+    assert answer_of_facts("ok uses 33% of what own takes, most along the layers at 1, 2, 3", limits)? is .Holds { .. }
+    assert answer_of_facts("NOT SUPPORTED too thin", limits)? is .Unsupported { .. } && answer_of_facts("NOT CLEAR no number", limits)? is .Unclear { .. }
+    assert answer_of_facts("Killed", limits)? is .Broken { .. }
+    // without a number, "ok" is no answer
+    assert (try { let _ = answer_of_facts("ok", limits)?; false } catch { trouble => trouble is .Unreadable { .. } })
+}

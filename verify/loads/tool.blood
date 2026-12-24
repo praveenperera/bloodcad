@@ -6,14 +6,20 @@ pub bundle Machine = { std.sys.Fs, std.sys.Process, std.sys.Stdio }
 pub fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
 pub fn tell(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out("$text\n")? }
 
-/// Runs a program to its end, and gives what it said
-pub fn launch(program: str, args: [str]) -> str needs { Machine } fails { Trouble, std.sys.IoError } {
+/// Runs a program to its end, and gives its code and what it said. A program that a signal ended has none
+pub fn run_to_end(program: str, args: [str]) -> (Option<u8>, str) needs { Machine } fails { std.sys.IoError } {
     let command = std.sys.command(program)
     for arg in args { command.args.push(arg.clone()) }
     command.stderr = .MergeStdout
     let output = std.sys.Process.run_status(command)?
-    if output.status is .Code(0) { return output.stdout.clone() }
-    let said = output.stdout.trim()
+    (match output.status { .Code(n) => .Some(n), _ => .None }, output.stdout.clone())
+}
+
+/// The same for a program that has to succeed
+pub fn launch(program: str, args: [str]) -> str needs { Machine } fails { Trouble, std.sys.IoError } {
+    let (code, all) = run_to_end(program, args)?
+    if code == .Some(0) { return all }
+    let said = all.trim()
     let from = said.floor_char_boundary(if said.len() > 1500 { said.len() - 1500 } else { 0 })
     fail .Tool("$program ${std.text.join(args.to_vec(), " ")}\n${said[from..said.len()]}")
 }

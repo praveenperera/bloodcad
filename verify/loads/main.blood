@@ -5,8 +5,10 @@ const USAGE: str = "usage, in verify/loads: blood run loads.main -- formulas [NU
        ... list                                                        shows them, without a container
        ... reference [CASE ...]                                        finds the expected answers
        ... published                                                  sets the reference beside bars that others broke
-       ... compare files FOLDER | compare rough [CASE ...]             sets answers beside the expected ones
-       ... faults rough [CASE ...]                                     shows whether seeded mistakes are noticed"
+       ... compare files FOLDER | compare facts PROGRAM [CASE ...] | compare rough [CASE ...]
+                                                                       sets answers beside the expected ones
+       ... faults facts PROGRAM [CASE ...] | faults rough [CASE ...]        shows whether seeded mistakes are noticed
+       ... facts FOLDER                                                writes what a program of facts gets for each case"
 
 pub fn main() -> u8 {
     provide { std.sys.Host } {
@@ -15,6 +17,9 @@ pub fn main() -> u8 {
             if args.len() >= 1 && args[0] == "formulas" { return formulas(args)? }
             if args.len() >= 1 && args[0] == "cases" { tell("${write_cases(".", "../../out/loads/parts", args[1..args.len()])?} cases")?; return 0 }
             if args.len() == 3 && args[0] == "compare" && args[1] == "files" { return compare(.Files { folder: args[2].clone() }, [])? }
+            if args.len() == 2 && args[0] == "facts" { return write_facts(args[1])? }
+            if args.len() >= 3 && args[0] == "compare" && args[1] == "facts" { return compare(.Facts { program: args[2].clone() }, args[3..args.len()])? }
+            if args.len() >= 3 && args[0] == "faults" && args[1] == "facts" { return faults(.Facts { program: args[2].clone() }, args[3..args.len()])? }
             if args.len() >= 2 && args[0] == "compare" && args[1] == "rough" { return compare(.Rough { image: image(".")? }, args[2..args.len()])? }
             if args.len() >= 2 && args[0] == "faults" && args[1] == "rough" { return faults(.Rough { image: image(".")? }, args[2..args.len()])? }
             if args.len() == 1 && args[0] == "published" { return published()? }
@@ -103,6 +108,21 @@ fn on_walls() -> Vec<Plan> { let all = wall_plans(); all.push(piece_on_a_wall().
 /// The same, and the bars of others
 fn everything() -> Vec<Plan> { let all = judges(); for (one, _) in bars() { all.push(one.clone()) }; all.append_move(on_walls()); all }
 fn chosen(names: [str]) -> Vec<Plan> { [one.clone() for one in judges() if names.is_empty() || names.to_vec().contains(one.name)] }
+
+/// Writes the part and the line for each case, and says which cases a fact cannot ask
+fn write_facts(folder: str) -> u8 needs { Machine } fails { Trouble, std.sys.IoError } {
+    std.sys.Fs.make_dir_all(folder)?
+    for one in judges() {
+        let c = Case.parse(text_of("${one.folder}/${one.name}.txt")?)?
+        let s = Surface.read(std.sys.Fs.read("${one.folder}/${c.part}")?)?
+        let said = try { let line = c.fact(s)?; std.sys.write_text("$folder/${one.name}.txt", line)?; std.sys.Fs.write("$folder/${one.name}.stl", s.to_stl())?; line.split("\n")[1].clone() } catch {
+            Trouble.Unreadable { why } | Trouble.Shape { why } | Trouble.Tool { why } | Trouble.Contradiction { why } => "NOT ASKED: $why"
+            std.sys.IoError { kind, path } => fail std.sys.IoError { kind, path }
+        }
+        tell("${one.name}: $said")?
+    }
+    0
+}
 
 /// An answer, also when the solver breaks off
 fn answer(subject: Subject, name: str, s: Surface, c: Case) -> Answer needs { Machine } fails { std.sys.IoError } {

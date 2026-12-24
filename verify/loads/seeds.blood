@@ -72,11 +72,14 @@ pub enum Subject {
     Rough { image: str }
     /// Files with the answers of any solver, one for each case, named as the case with `.answer` behind
     Files { folder: str }
+    /// A program that reads an STL file and a text of facts, see `Case.fact`
+    Facts { program: str }
 }
 
 pub fn Subject.answer(subject: Subject, name: str, s: Surface, c: Case, work: str) -> Answer needs { Machine } fails { Trouble, std.sys.IoError } {
     match subject {
         .Files { folder } => Answer.parse(text_of("$folder/$name.answer")?)?
+        .Facts { program } => by_facts(program, name, s, c, work)?
         .Rough { image } => {
             let patches = c.patches()
             let size = std.f64.max(s.thinnest(), std.f64.cbrt(s.volume() / 700.0))
