@@ -78,26 +78,41 @@ fn Resist.full(mut r: Resist) -> Vec<f64> {
     r.total()
 }
 
-/// A place in the material of a cube, from 0 to 1 along each axis, with its share of the cube
-@derive(Copy) struct Grain { at: [f64; 3], share: f64 }
+/// The stiffness of each of the 27 grains of a full cube on its own, so that a cube of which only some is solid costs no more than adding
+/// them up
+fn Resist.grains(mut r: Resist) -> Vec<Vec<f64>> {
+    let out: Vec<Vec<f64>> = []
+    for i in 0..3u64 { for j in 0..3u64 { for k in 0..3u64 {
+        r.add([SHORT_AT[i], SHORT_AT[j], SHORT_AT[k]], SHORT_WEIGHT[i] * SHORT_WEIGHT[j] * SHORT_WEIGHT[k])
+        out.push(r.total())
+    } } }
+    out
+}
+
+/// A place in the material of a cube, from 0 to 1 along each axis, with its share of the cube and the box that it stands for
+@derive(Copy) struct Grain { at: [f64; 3], share: f64, wide: [f64; 3] }
 
 /// Places all over the material of a bit
 fn Cubes.grains(c: Cubes, b: Bit) -> Vec<Grain> {
     let out: Vec<Grain> = []
     if b.full {
-        for i in 0..3u64 { for j in 0..3u64 { for k in 0..3u64 { out.push(Grain { at: [SHORT_AT[i], SHORT_AT[j], SHORT_AT[k]], share: SHORT_WEIGHT[i] * SHORT_WEIGHT[j] * SHORT_WEIGHT[k] }) } } }
+        for i in 0..3u64 { for j in 0..3u64 { for k in 0..3u64 { out.push(Grain { at: [SHORT_AT[i], SHORT_AT[j], SHORT_AT[k]], share: SHORT_WEIGHT[i] * SHORT_WEIGHT[j] * SHORT_WEIGHT[k], wide: [SHORT_WEIGHT[i], SHORT_WEIGHT[j], SHORT_WEIGHT[k]] }) } } }
         return out
     }
     let (u, v) = beside(b.axis)
     for i in b.first..b.last {
         let p = c.pieces[i]
         let long = p.to - p.from
+        let wide: [f64; 3] = [0.0; 3]
+        wide[u] = c.grid.combs[u][b.cell[u]].share[p.line % FINE]
+        wide[v] = c.grid.combs[v][b.cell[v]].share[p.line / FINE]
         for k in 0..3u64 {
             let at: [f64; 3] = [0.0; 3]
             at[u] = c.lies(b, p, u)
             at[v] = c.lies(b, p, v)
             at[b.axis] = p.from + long * SHORT_AT[k]
-            out.push(Grain { at, share: long * SHORT_WEIGHT[k] * c.stands_for(b.cell, b.axis, p) })
+            wide[b.axis] = long * SHORT_WEIGHT[k]
+            out.push(Grain { at, share: wide[0] * wide[1] * wide[2], wide })
         }
     }
     out

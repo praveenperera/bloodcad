@@ -5,7 +5,7 @@ fn arm(print: cad.Affine, newtons: f64, most_sag: Option<f64>) -> Vec<str> needs
     let solid = cad.union(walls((0.0, 5.0), (0.0, 8.0), (0.0, 30.0))?, walls((4.0, 45.0), (0.0, 8.0), (25.0, 30.0))?)?
     let d = Design.new(Printer.unmeasured())
     let part = d.part("arm", solid, .{ print, brim: .Some(.Width(5.0)) })?
-    d.carries(part, .{ newtons, on: [.Around { at: cad.v3(43.0, 4.0, 30.0), wide: 4.0 }], held: [.Face(cad.v3(0.0, 4.0, 15.0))], plastic: .Petg, most_sag })?
+    d.carries(part, .{ newtons, on: [.Around { at: cad.v3(43.0, 4.0, 30.0), wide: 4.0 }], held: [.Face(cad.v3(0.0, 4.0, 15.0))], plastic: .Petg, filled: .Some(1.0), most_sag })?
     lines_of(checks_of(d)?, .Carries)
 }
 
@@ -14,12 +14,12 @@ test "a load that a part carries passes, and one that is too much fails with wha
         let side = cad.Affine.turn_x(90.0)
         // 5 N pull 5.7 N/mm2 along the root of the arm, a strain of 0.3%, and PETG takes 0.8% for years
         let lying = arm(side, 5.0, .None)?
-        assert lying.len() == 1 && lying[0].starts_with("  ok   carries arm: ") && lying[0].contains("(must be at most 100) 5 N: uses ") && lying[0].contains(" of what petg takes for years, most along the layers at ")
+        assert lying.len() == 1 && lying[0].starts_with("  ok   carries arm: ") && lying[0].contains("(must be at most 100) 5 N: uses ") && lying[0].contains(" of what petg takes for years, most along the layers at ") && lying[0].contains("The layers are stacked along y")
         // the same load pulls the layers apart when the plate lies on the bed, and 0.4 of the strain is all that they take
         let standing = arm(cad.Affine.turn_y(-90.0), 5.0, .None)?
-        assert standing[0].contains("most between the layers at ") && !standing[0].contains("along the layers")
+        assert standing[0].contains("most between the layers at ") && standing[0].contains("The layers are stacked along x")
         let heavy = arm(side, 100.0, .None)?
-        assert heavy[0].starts_with("  FAIL carries arm: ") && heavy[0].contains("N; it is too weak; a sharp inner corner is there. Rounding it helps")
+        assert heavy[0].starts_with("  FAIL carries arm: ") && heavy[0].contains("along y; it is too weak; a sharp inner corner is there. Rounding it helps")
         let soft = arm(side, 5.0, .Some(0.1))?
         assert soft[0].starts_with("  FAIL carries arm: ") && soft[0].contains("the load may move it more than 0.1 mm")
     }
@@ -31,6 +31,6 @@ test "a load that says nothing is refused" {
     let (tip, wall): (Touched, Touched) = (.Face(cad.v3(40.0, 4.0, 2.0)), .Face(cad.v3(0.0, 4.0, 2.0)))
     std.test.assert_eq("no load", told_refusal(try d.carries(part, .{ newtons: 0.0, on: [tip], held: [wall], plastic: .Pla })), "a load is more than 0 N, and at most a million")
     std.test.assert_eq("no hold", told_refusal(try d.carries(part, .{ newtons: 5.0, on: [tip], held: [], plastic: .Pla })), "a load needs places in `on`, and `held` needs places that do not move")
-    std.test.assert_eq("a percentage", told_refusal(try d.carries(part, .{ newtons: 5.0, on: [tip], held: [wall], plastic: .Pla, filled: 40.0 })), "`filled` is a share: 0.4 for an infill of 40%")
+    std.test.assert_eq("a percentage", told_refusal(try d.carries(part, .{ newtons: 5.0, on: [tip], held: [wall], plastic: .Pla, filled: .Some(40.0) })), "`filled` is a share from 0.05 to 1: 0.2 for an infill of 20%")
     std.test.assert_eq("a strain in percent", told_refusal(try d.carries(part, .{ newtons: 5.0, on: [tip], held: [wall], plastic: .Own { stiffness: 2000.0, strain: 0.8, across: 0.5 } })), "a plastic has a stiffness in N/mm2, a strain as a share, 0.008 for 0.8%, and `across` as a share of that")
 }

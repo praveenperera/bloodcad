@@ -1,0 +1,148 @@
+namespace strength
+
+/// How wide a printed line is, and how thick the solid layers at the top and the bottom are together, in mm. Slicers come with
+/// lines of 0.42 to 0.45 mm and four or five layers of 0.2 mm
+const LINE: f64 = 0.42
+const LID: f64 = 0.8
+/// What slicers print when nobody says anything else, and so what counts here
+pub const USUAL_WALLS: u64 = 3
+pub const USUAL_FILLED: f64 = 0.15
+/// With less inside than this, layers above it have nothing to lie on
+pub const LEAST_FILLED: f64 = 0.05
+
+/// How much more strain a filling takes than solid plastic before it breaks, as its lines bend as well as stretch. Printed gyroid of PLA
+/// takes 1.3 times as much at 15% (Polymers 18, 3004) and at least as much more at 21 to 54% (Biomimetics 11, 774)
+const YIELDS: f64 = 1.25
+
+/// The way in which the layers of a part are stacked
+@derive(Copy, std.Show) pub enum Up {
+    Along([f64; 3])
+    /// Nothing says it, so the worst of x, y and z counts
+    Unknown
+}
+
+/// How a part is printed, as far as that changes what it carries
+@derive(Copy, std.Show) pub struct Print {
+    pub up: Up
+    /// Lines around the outline of each layer. `.None` for `USUAL_WALLS`
+    pub walls: Option<u64>
+    /// The share of the inside that is plastic, from `LEAST_FILLED` to 1. `.None` for `USUAL_FILLED`
+    pub filled: Option<f64>
+}
+
+fn Up.ways(u: Up) -> Vec<[f64; 3]> { match u { .Along(up) => [unit(up)], .Unknown => [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] } }
+
+/// How thick the walls are together
+fn Print.skin(p: Print) -> f64 { LINE * (p.walls ?? USUAL_WALLS).to_f64() }
+fn Print.share(p: Print) -> f64 { p.filled ?? USUAL_FILLED }
+
+/// How deep the solid skin reaches behind a surface with this way out. Lines follow the outline of each layer, so they are as thick
+/// as they are wide only in an upright wall
+fn Print.depth(p: Print, out: [f64; 3]) -> f64 {
+    let wall = p.skin()
+    let least = std.f64.INFINITY
+    for up in p.up.ways() {
+        let flat = dot(out, up).abs().min(1.0)
+        least = least.min((LID * flat).max(wall * (1.0 - flat * flat).sqrt()))
+    }
+    least
+}
+
+/// Tells how much of each place in the material is solid: everything near the surface, and only `soft` behind it. That is how stiff the
+/// inside is as a share of solid plastic
+fn Cubes.lay_walls(mut c: Cubes, s: Skin, p: Print, soft: f64) {
+    if soft >= 1.0 { return }
+    let size = c.grid.size
+    // half of the way through a cube from corner to corner
+    let half = 0.8661 * size
+    let hides: Vec<(f64, [f64; 3], [f64; 3], f64)> = []
+    let near: Vec<(u64, u64)> = []
+    for t in 0..(s.corners.len() / 3) {
+        let (p0, p1, p2) = (s.corner(t, 0), s.corner(t, 1), s.corner(t, 2))
+        let out = unit(s.out(t))
+        let deep = p.depth(out)
+        let mid = plus(plus([p0[0] / 3.0, p0[1] / 3.0, p0[2] / 3.0], p1, 1.0 / 3.0), p2, 1.0 / 3.0)
+        hides.push((deep, out, mid, length(minus(p0, mid)).max(length(minus(p1, mid))).max(length(minus(p2, mid)))))
+        let reach = deep + half
+        let (from, to): ([u64; 3], [u64; 3]) = ([0; 3], [0; 3])
+        for k in 0..3u64 {
+            from[k] = c.grid.index(k, p0[k].min(p1[k]).min(p2[k]) - deep)
+            to[k] = c.grid.index(k, p0[k].max(p1[k]).max(p2[k]) + deep)
+        }
+        for k in from[2]..=to[2] { for j in from[1]..=to[1] { for i in from[0]..=to[0] {
+            let cell = c.grid.cell([i, j, k])
+            if c.of_cell[cell] == c.of_cell[cell + 1] { continue }
+            let at = plus(c.grid.low, [i.to_f64() + 0.5, j.to_f64() + 0.5, k.to_f64() + 0.5], size)
+            if dot(minus(at, p0), out).abs() > reach || length(minus(at, nearest_on(at, p0, p1, p2))) > reach { continue }
+            near.push((cell, t))
+        } } }
+    }
+    let start: Vec<u64> = Vec.filled(c.grid.cells() + 1, 0)
+    for (cell, _) in near { start[cell + 1] += 1 }
+    for i in 0..c.grid.cells() { start[i + 1] += start[i] }
+    let next = start.clone()
+    let of: Vec<u64> = Vec.filled(near.len(), 0)
+    for (cell, t) in near { of[next[cell]] = t; next[cell] += 1 }
+
+    c.solid_from = [0]
+    for b in 0..c.bits.len() {
+        let bit = c.bits[b]
+        let cell = c.grid.cell(bit.cell)
+        let all = of.view_of()[start[cell]..start[cell + 1]]
+        let first = c.solid.len()
+        if !c.behind_one(s, bit, all, hides) {
+            for g in c.grains(bit) {
+                let at = c.place(b, g.at)
+                let most: f64 = 0.0
+                for t in all {
+                    let (deep, out, mid, wide) = hides[t]
+                    // the share of this grain that lies in the skin, as if it were a small box
+                    let box = size * (out[0].abs() * g.wide[0] + out[1].abs() * g.wide[1] + out[2].abs() * g.wide[2])
+                    let reach = deep + box / 2.0
+                    if dot(minus(at, mid), out).abs() > reach || length(minus(at, mid)) > reach + wide { continue }
+                    let far = length(minus(at, nearest_on(at, s.corner(t, 0), s.corner(t, 1), s.corner(t, 2))))
+                    most = most.max(0.5 + (deep - far) / box)
+                    if most >= 1.0 { break }
+                }
+                c.solid.push(soft + (1.0 - soft) * most.min(1.0))
+            }
+            // a cube that is all skin needs no list
+            if !c.solid.view_of()[first..c.solid.len()].any({ x => x < 1.0 - 1e-9 }) { c.solid.truncate(first) }
+        }
+        c.solid_from.push(c.solid.len())
+    }
+}
+
+/// How hard a strain is on a grain of a bit, as a share of what it would be in solid plastic
+fn Cubes.feels(c: Cubes, b: u64, grain: u64) -> f64 {
+    if c.solid_from.is_empty() || c.solid_from[b] == c.solid_from[b + 1] { return 1.0 }
+    // a grain that is half skin counts as skin, as the most strained place in it is the surface
+    1.0 / (1.0 + (YIELDS - 1.0) * (1.0 - 2.0 * c.solid[c.solid_from[b] + grain]).max(0.0))
+}
+
+/// Whether a whole cube lies in the skin behind a single triangle, as most cubes of a thin wall do
+fn Cubes.behind_one(c: Cubes, s: Skin, b: Bit, all: [u64], hides: [(f64, [f64; 3], [f64; 3], f64)]) -> bool {
+    let size = c.grid.size
+    let low = plus(c.grid.low, [b.cell[0].to_f64(), b.cell[1].to_f64(), b.cell[2].to_f64()], size)
+    for t in all {
+        if hides[t].0 < 0.9 * size { continue }
+        let inside = for q in 0..8u64 {
+            let p = plus(low, [(q % 2).to_f64(), (q / 2 % 2).to_f64(), (q / 4).to_f64()], size)
+            if length(minus(p, nearest_on(p, s.corner(t, 0), s.corner(t, 1), s.corner(t, 2)))) > hides[t].0 { break false }
+        } else { true }
+        if inside { return true }
+    }
+    false
+}
+
+/// How much of the part lies behind its skin, as a share of all of it
+fn Cubes.inside(c: Cubes) -> f64 {
+    let (all, behind): (f64, f64) = (0.0, 0.0)
+    for b in 0..c.bits.len() {
+        all += c.bits[b].share
+        if c.solid_from.len() == 0 || c.solid_from[b] == c.solid_from[b + 1] { continue }
+        let i = c.solid_from[b]
+        for g in c.grains(c.bits[b]) { if c.solid[i] < 0.5 { behind += g.share }; i += 1 }
+    }
+    if all > 0.0 { behind / all } else { 0.0 }
+}

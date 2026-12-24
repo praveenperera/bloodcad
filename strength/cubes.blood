@@ -31,6 +31,10 @@ struct Cubes {
     points: Vec<u64>
     /// Where each point lies in the lattice of points
     places: Vec<[u64; 3]>
+    /// How stiff each grain of a bit is as a share of solid plastic, from `solid_from[b]` up to `solid_from[b + 1]`. A bit without any
+    /// is solid, and so are all of them before `lay_walls`
+    solid: Vec<f64>
+    solid_from: Vec<u64>
 }
 
 fn root(mut parent: [u64], i: u64) -> u64 {
@@ -100,7 +104,7 @@ fn Cubes.new(s: Skin, size: f64) -> Cubes {
             }
         }
     }
-    let c = Cubes { grid: g.clone(), slot: g.slot(along), bits: [], pieces: [], of_cell: [0], link_from: [0], links: [], points: [], places: [] }
+    let c = Cubes { grid: g.clone(), slot: g.slot(along), bits: [], pieces: [], of_cell: [0], link_from: [0], links: [], points: [], places: [], solid: [], solid_from: [] }
     for k in 0..g.count[2] { for j in 0..g.count[1] { for i in 0..g.count[0] {
         let own = g.cell([i, j, k])
         if axes[own] == 3 {

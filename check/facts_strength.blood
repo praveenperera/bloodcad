@@ -3,18 +3,8 @@ namespace check
 /// How far around a place something touches when the line has no width, in mm
 const TOUCH_WIDE: f64 = 5.0
 
-/// What a part of some plastic carries. The pushes are 1 N together
-struct Burden {
-    material: strength.Material
-    span: strength.Span
-    /// The share of the inside that is printed
-    filled: f64
-    pushes: Vec<strength.Push>
-    holds: Vec<strength.Spot>
-    ask: strength.Ask
-    /// How far the load may move the part, in mm
-    sag: f64
-}
+/// What a part of some plastic carries, and how far the load may move it, in mm
+struct Burden { case: strength.Case, sag: f64 }
 
 fn three(p: Point) -> [f64; 3] { [p.x, p.y, p.z] }
 fn point_of(p: [f64; 3]) -> Point { Point { x: p[0], y: p[1], z: p[2] } }
@@ -60,7 +50,9 @@ fn Words.spot(mut w: Words) -> strength.Spot fails { BadFact } {
 
 /// `toward -z` or `toward 1 0 1`. Without it, loads pull down
 fn Words.toward(mut w: Words) -> Point fails { BadFact } {
-    if !w.skip("toward") { return Point { x: 0.0, y: 0.0, z: -1.0 } }
+    if w.skip("toward") { w.direction()? } else { Point { x: 0.0, y: 0.0, z: -1.0 } }
+}
+fn Words.direction(mut w: Words) -> Point fails { BadFact } {
     let name = w.peek()
     for (word, x, y, z) in [("x", 1.0f64, 0.0f64, 0.0f64), ("y", 0.0, 1.0, 0.0), ("z", 0.0, 0.0, 1.0), ("-x", -1.0, 0.0, 0.0), ("-y", 0.0, -1.0, 0.0), ("-z", 0.0, 0.0, -1.0)] {
         if name == word { w.next += 1; return Point { x, y, z } }
@@ -91,23 +83,43 @@ fn Words.burden(mut w: Words, opens: bool, material: Option<strength.Material>) 
         for s in spots { pushes.push(strength.Push { spot: s, way: three(way) }) }
     }
     let holds: Vec<strength.Spot> = if apart && w.peek() != "held" { [] } else { w.need("held")?; w.touched()? }
-    let out = Burden { material: m.clone(), span: .Years, filled: 1.0, pushes, holds, ask: if opens { .Move(much) } else { .Force(much) }, sag: std.f64.INFINITY }
+    let print = strength.Print { up: .Unknown, walls: .None, filled: .None }
+    let case = strength.Case { holds, against: [], pushes, print, material: m.clone(), span: .Years, ask: if opens { .Move(much) } else { .Force(much) } }
+    let out = Burden { case, sag: std.f64.INFINITY }
     let seen: Set<str> = Set.new()
     while !w.at_end() {
         let word = w.peek()
         if !seen.insert(word.clone()) { fail w.bad("`$word` stands here twice") }
         if w.skip("for") {
-            if w.skip("years") { out.span = .Years } else if w.skip("moment") { out.span = .Moment } else { fail w.bad("here comes `years` or `moment`, but ${w.here()}") }
-        } else if w.skip("filled") {
+            if w.skip("years") { out.case.span = .Years } else if w.skip("moment") { out.case.span = .Moment } else { fail w.bad("here comes `years` or `moment`, but ${w.here()}") }
+        } else if w.skip("against") {
+            if out.case.holds.is_empty() { fail w.bad("a part that is not `held` anywhere slides off what it lies against") }
+            out.case.against = w.touched()?
+        } else if w.skip("walls") {
             let at = w.place()
-            let .Share(x) = w.margin()? else { fail w.bad_at(at, "how much is filled is a share, as 40%") }
-            out.filled = x
+            let n = w.count("how many walls it prints with")?
+            if n < 1 || n > 50 { fail w.bad_at(at, "a print has from 1 to 50 walls") }
+            out.case.print.walls = .Some(n)
+        } else if w.skip("filled") {
+            out.case.print.filled = .Some(w.filling()?)
+        } else if w.skip("up") {
+            let way = w.direction()?
+            out.case.print.up = .Along(three(way))
         } else if !opens && w.skip("sag") {
             w.need("max")?
             out.sag = w.above_zero("how far the load may move it in mm")?
-        } else { fail w.bad("after the places may come: `for years`, `for moment`, `filled` with a share${if opens { "" } else { ", `sag max` with mm" }}, but ${w.here()}") }
+        } else { fail w.bad("after the places may come: `against` with places, `walls` with a number, `filled` with a share, `up` with a direction, `for years`, `for moment`${if opens { "" } else { ", `sag max` with mm" }}, but ${w.here()}") }
     }
     .Carries(out)
+}
+/// `filled 20%`, up to 100% for a solid part
+fn Words.filling(mut w: Words) -> f64 fails { BadFact } {
+    let (at, word) = (w.place(), w.peek())
+    let share: Option<f64> = if word.ends_with("%") { try { .Some(std.num.parse_f64(word[0..(word.len() - 1)])? / 100.0) } catch { std.Malformed { .. } => .None } } else { .None }
+    let .Some(x) = share else { fail w.bad_at(at, "how much of the inside is filled is a share, as 20%, but ${w.here()}") }
+    if !(x >= strength.LEAST_FILLED && x <= 1.0) { fail w.bad_at(at, "a print is filled from 5% to 100%, which is solid") }
+    w.next += 1
+    x
 }
 fn Words.end_of_gap(mut w: Words) -> (Point, u64, strength.Spot) fails { BadFact } {
     let place = w.place()
@@ -121,10 +133,12 @@ fn Model.carries(m: Model, about: Subject, b: Burden) -> Found {
     let own = m.solids_of(about)
     for i in own { for t in m.solids[i].mesh.triangles { for p in t.at { corners.push(three(p)) } } }
     let .Some(skin) = strength.Skin.new(corners) else { return wrong("this has no volume") }
-    let answer: strength.Answer = try { skin.bends(b.holds, b.pushes, three(m.ups[own[0]]))? } catch { t =>
+    let case = b.case.clone()
+    // what the line says about the print counts, and otherwise what the file knows
+    if case.print.up is .Unknown { if m.ups[own[0]] is .Some(up) { case.print.up = .Along(three(up)) } }
+    let t: strength.Told = try { skin.under(case)? } catch { t =>
         return wrong("${t.why()}${if t is .Both(_) { ". `at X Y Z d W` takes a part of it" } else { "" }}")
     }
-    let t = answer.told(b.material, b.span, b.filled, b.ask)
     let notes = t.faults(b.sag)
-    Found { ok: notes.is_empty(), said: t.says(b.material.name, b.span, b.ask), notes }
+    Found { ok: notes.is_empty(), said: t.says(case), notes }
 }

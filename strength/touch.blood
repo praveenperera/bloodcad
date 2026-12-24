@@ -85,6 +85,9 @@ fn Skin.patches(s: Skin, spot: Spot, fine: f64) -> Vec<Patch> {
     out
 }
 
+/// Whether a place lies where something touches the part, or right beside it
+fn Skin.touches(s: Skin, spot: Spot, at: [f64; 3]) -> bool { s.patches(spot, 1.0).any({ p => length(minus(p.at, at)) < 1.0 }) }
+
 /// Whether what touches a spot, in these pieces, also touches some of another surface
 fn Spot.shares(s: Spot, own: [Patch], others: [Patch]) -> bool {
     let of: Set<u64> = Set.new()

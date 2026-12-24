@@ -17,15 +17,34 @@ fn place_of(p: [f64; 3]) -> str {
     s
 }
 
-/// Says what a load does, for a person to read
-pub fn Told.says(t: Told, material: str, span: Span, ask: Ask) -> str {
+/// The way in which layers are stacked: `y`, or three numbers. Up or down makes no difference to them
+fn way_of(v: [f64; 3]) -> str {
+    for k in 0..3u64 { if v[k].abs() > 0.9999 { return ["x", "y", "z"][k].clone() } }
+    let s = ""
+    for k in 0..3u64 { if k > 0 { s.push(" ") }; std.text.push_f64_trimmed(mut s, (v[k] * 100.0).round() / 100.0 + 0.0, 2) }
+    s
+}
+
+/// What the answer takes for granted about the print, and whether anybody said it
+fn Told.taken(t: Told, p: Print) -> str {
+    let out = "The layers are stacked along ${way_of(t.up)}${if p.up is .Unknown { ", the worst way, as nothing says how it prints" } else { "" }}"
+    // walls and filling change nothing in a part that is all skin
+    if t.inside < HOLLOW || p.share() >= 1.0 { return out }
+    let (walls, filled) = (p.walls ?? USUAL_WALLS, percent(p.share()))
+    let own = match (p.walls, p.filled) { (.None, .None) => ", as nothing says otherwise", (.None, _) => ", with the walls as usual", (_, .None) => ", with the inside as usual", _ => "" }
+    "$out, with $walls wall${if walls == 1 { "" } else { "s" }} and $filled% inside$own"
+}
+
+/// Says what a load does, for a person to read. The case is the one that this is the answer to
+pub fn Told.says(t: Told, k: Case) -> str {
+    let (material, span, ask) = (k.material.name.clone(), k.span, k.ask)
     let long = match span { .Years => "for years", .Moment => "for a moment" }
     let out = "uses ${percent(t.uses.low)} to ${percent(t.uses.high)}% of what $material takes $long, most ${if t.layers { "between the layers" } else { "along the layers" }} at ${place_of(t.at)}. "
     match ask {
         .Force(n) => { out.push("The load moves it ${t.moves.told("mm")}${if span == .Years { " over the years" } else { "" }}. It carries up to ${coarse(n * t.times)} N") }
         .Move(x) => { out.push("It takes ${t.force.told("N")}. It can open up to ${coarse(x * t.times)} mm") }
     }
-    out
+    "$out. ${t.taken(k.print)}"
 }
 
 /// What is wrong with a part that may not take its load, or that moves more than `sag` mm, and what helps. Empty when all is right
@@ -33,7 +52,13 @@ pub fn Told.faults(t: Told, sag: f64) -> Vec<str> {
     let out: Vec<str> = []
     if t.uses.high > 1.0 {
         out.push(if t.uses.low <= 1.0 { "it may hold, but this is not sure" } else { "it is too weak" })
-        if t.sharp { out.push("a sharp inner corner is there. Rounding it helps") }
+        match t.near {
+            .Inside => out.push("that is behind the walls, where only some of the part is filled. More walls or a denser filling help")
+            .SharpCorner => out.push("a sharp inner corner is there. Rounding it helps")
+            .Load => out.push("that is where the load pushes. Spreading it over more of the part helps")
+            .Hold => out.push("that is where the part is held. Holding more of it helps, as a wider washer does")
+            .Nothing => {}
+        }
         if t.layers { out.push("layers are pulled apart there. Printing the part on another side may help more than a thicker wall") }
     }
     if t.moves.high > sag { out.push("the load may move it more than ${coarse(sag)} mm") }
@@ -46,8 +71,9 @@ pub fn Trouble.why(t: Trouble) -> str {
         .NothingThere(p) => "no surface is at ${place_of(p)}, so nothing can push or hold there"
         .Both(p) => "the load at ${place_of(p)} lies on a place that is held, so it does nothing there. A whole face also goes on around a round part"
         .Loose => "what is loaded does not hang together with what is held"
-        .TooThin { wall, size } => "the wall that matters is about ${coarse(wall)} mm thick. A part this large can only be looked at in cubes of about ${coarse(size)} mm, which is too coarse for it, so nothing is known"
-        .Slot { wide, size } => "it has a slot about ${coarse(wide)} mm wide. A part this large can only be looked at in cubes of about ${coarse(size)} mm, which may close the slot, and then the part would seem stronger than it is"
+        .TooThin { wall, size } => "the wall that matters is about ${coarse(wall)} mm thick. A part this large can only be looked at in cubes of about ${coarse(size)} mm, which is too coarse for it, so nothing is known. A wall of ${coarse(1.1 * FEWEST * size)} mm would do, or a file with only the piece around the load"
+        .Slot { wide, size } => "it has a slot about ${coarse(wide)} mm wide. A part this large can only be looked at in cubes of about ${coarse(size)} mm, which may close the slot, and then the part would seem stronger than it is. A file with only the piece around the load may do"
+        .Restless => "what presses on what could not be found out. Take `held` for the places that it leans on"
         .Open => "its surface crosses itself or does not close, so its inside is not clear"
     }
 }

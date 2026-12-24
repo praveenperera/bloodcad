@@ -25,6 +25,8 @@ const EVEN: f64 = 2.0
     Slot { wide: f64, size: f64 }
     /// The surface does not close, so what is inside is not clear
     Open
+    /// What the part leans on never came to rest
+    Restless
 }
 
 /// How stressed a place is, for a push of 1 N and plastic of stiffness 1
@@ -39,8 +41,9 @@ const EVEN: f64 = 2.0
 struct Bent {
     /// All stress at a place together (von Mises)
     along: Peak
-    /// What pulls layers apart or shears them
+    /// What pulls layers apart or shears them, for the way of stacking them that is worst
     across: Peak
+    up: [f64; 3]
     /// The same without evening out
     raw: f64
     /// How far each push moves its place along its own way, all together
@@ -48,6 +51,8 @@ struct Bent {
     /// The farthest that any place moves
     far: f64
     size: f64
+    /// How much of the part lies behind its solid skin, as a share
+    inside: f64
     /// The narrowest slot, if it is narrower than a cube, counted in cubes
     slot: Option<f64>
     bits: u64
@@ -61,6 +66,7 @@ fn stress_of(e: [f64; 6]) -> [f64; 6] {
     let swell = SWELL * (e[0] + e[1] + e[2])
     [swell + 2.0 * SHEAR * e[0], swell + 2.0 * SHEAR * e[1], swell + 2.0 * SHEAR * e[2], SHEAR * e[3], SHEAR * e[4], SHEAR * e[5]]
 }
+fn times(s: [f64; 6], x: f64) -> [f64; 6] { [s[0] * x, s[1] * x, s[2] * x, s[3] * x, s[4] * x, s[5] * x] }
 /// How much a stress asks of the material in any direction: the plain pull that is as hard on it
 ///
 /// That is the one of von Mises, or the largest pull or push if that is more, as beside a place that is held
@@ -130,6 +136,29 @@ fn Cubes.bodies(c: Cubes) -> Vec<u64> {
     of
 }
 
+/// What is asked about a part
+pub struct Case {
+    /// Places that stay where they are. Without any, the pushes have to be in balance, as for the two arms of a clip
+    pub holds: Vec<Spot>
+    /// Surfaces that lie against something: it stops them, and does not pull them back
+    pub against: Vec<Spot>
+    /// Their ways have to add up to 1 N each
+    pub pushes: Vec<Push>
+    pub print: Print
+    pub material: Material
+    pub span: Span
+    pub ask: Ask
+}
+impl std.Show for Case { fn show(c: Case, mut out: str) { out.push("${std.text.show(c.ask)} on ${c.pushes.len()} places") } }
+
+/// What is asked: a force in N, or places that are moved by some mm
+@derive(Copy, std.Show) pub enum Ask { Force(f64), Move(f64) }
+
+/// How stiff the inside is, as a share of solid plastic, at the careful end. Printed fillings have between their share to the second
+/// power and their share itself: gyroid of PLA had 0.055 at 15% (Polymers 18, 3004) and 0.046 at 21% (Biomimetics 11, 774). Under a force, a
+/// soft inside leaves more to the skin. In a part that is moved by some mm, a stiff one strains it more
+fn Case.soft(c: Case) -> f64 { let x = c.print.share(); match c.ask { .Force(_) => x * x, .Move(_) => x } }
+
 /// Small pieces of a touched surface with their bits and places in them, and all of their area together
 struct Contact { parts: Vec<(u64, [f64; 3], Patch)>, area: f64 }
 
@@ -162,12 +191,14 @@ fn Cubes.as_whole(c: Cubes, t: Contact) -> Vec<Vec<f64>> {
     rows
 }
 
-/// Bends a part whose places in `holds` stay where they are. Without any, the pushes have to be in balance
+/// Bends a part under all pushes of a case, 1 N each
 ///
 /// A held place does not move in or out anywhere, and does not move sideways or turn as a whole. It may still get a
 /// little thinner where the part is pulled, as under a screw or in a clamp
-fn bend(s: Skin, move c: Cubes, move plan: Plan, holds: [Spot], pushes: [Push], up: [f64; 3]) -> Bent fails { Trouble } {
+fn bend(s: Skin, move c: Cubes, move plan: Plan, asked: Case) -> Bent fails { Trouble } {
     let size = c.grid.size
+    let (holds, pushes) = (asked.holds.view_of(), asked.pushes.view_of())
+    c.lay_walls(s, asked.print, asked.soft())
     let body = c.bodies()
     let grips: Vec<Grip> = []
     let held: Set<u64> = Set.new()
@@ -196,7 +227,8 @@ fn bend(s: Skin, move c: Cubes, move plan: Plan, holds: [Spot], pushes: [Push], 
         touched.push(t)
     }
     if holds.is_empty() {
-        if pushed.len() > 1 { fail Trouble.Loose }
+        // a part that only leans on something slides off it
+        if pushed.len() > 1 || asked.against.len() > 0 { fail Trouble.Loose }
     } else { for b in pushed.items_view() { if !held.contains(b) { fail Trouble.Loose } } }
     let seen: Set<u64> = Set.new()
     for b in 0..c.bits.len() { if !held.contains(body[b]) && seen.insert(body[b]) { c.steady(mut grips, body, body[b]) } }
@@ -205,26 +237,48 @@ fn bend(s: Skin, move c: Cubes, move plan: Plan, holds: [Spot], pushes: [Push], 
     let .Some(f) = move ready else { fail Trouble.Loose }
     let loads: Vec<Vec<f64>> = [load]
     for (row, _) in firm { loads.push(row.clone()) }
-    let answers = f.solve(loads)
-    let moves = answers[0].clone()
-    if !firm.is_empty() {
-        // springs that hold a whole place at once would tie all of its points together, so they are added to the answer
-        let (n, many) = (firm.len(), moves.len())
-        let a: Vec<Vec<f64>> = []
-        for i in 0..n {
-            let line: Vec<f64> = [product(firm[i].0, answers[j + 1], 0, 0, moves.len()) + if i == j { 1.0 / firm[i].1 } else { 0.0 } for j in 0..n]
-            line.push(product(firm[i].0, moves, 0, 0, moves.len()))
-            a.push(line)
+    let leans: Vec<Lean> = []
+    for a in asked.against {
+        for l in move c.leans(c.contact(s, a)?, std.num.max(LEANS / asked.against.len(), LEAST_LEANS)) {
+            let load: Vec<f64> = Vec.filled(3 * c.places.len(), 0.0)
+            for (i, x) in l.row { load[i] += x }
+            loads.push(load)
+            leans.push(l)
         }
-        let .Some(x) = solved(a) else { fail Trouble.Loose }
-        for i in 0..n { less(mut moves, answers[i + 1], 0, 0, many, x[i]) }
+    }
+    let answers = f.solve(loads)
+    if !firm.is_empty() {
+        // springs that hold a whole place at once would tie all of its points together, so they are added to the answers
+        let (n, many) = (firm.len(), answers[0].len())
+        let table: Vec<Vec<f64>> = [[product(firm[i].0, answers[j + 1], 0, 0, many) + if i == j { 1.0 / firm[i].1 } else { 0.0 } for j in 0..n] for i in 0..n]
+        for q in 0..answers.len() {
+            if q > 0 && q <= n { continue }
+            let own = answers[q].clone()
+            let a: Vec<Vec<f64>> = []
+            for i in 0..n {
+                let line = table[i].clone()
+                line.push(product(firm[i].0, own, 0, 0, many))
+                a.push(line)
+            }
+            let .Some(x) = solved(a) else { fail Trouble.Loose }
+            for i in 0..n { less(mut own, answers[i + 1], 0, 0, many, x[i]) }
+            answers[q] = own
+        }
+    }
+    let moves = answers[0].clone()
+    if !leans.is_empty() {
+        let (n, first) = (leans.len(), 1 + firm.len())
+        let table: Vec<Vec<f64>> = [[leans[i].outward(answers[first + j]) + if i == j { size / (HOLD * leans[i].area) } else { 0.0 } for j in 0..n] for i in 0..n]
+        let far: Vec<f64> = [l.outward(moves) for l in leans]
+        let .Some(hard) = pressing(table, far) else { fail Trouble.Restless }
+        for i in 0..n { if hard[i] > 0.0 { let many = moves.len(); less(mut moves, answers[first + i], 0, 0, many, hard[i]) } }
     }
     let gives: f64 = 0.0
     for i in 0..pushes.len() { for (bit, at, p) in touched[i].parts { gives += p.area / touched[i].area * dot(c.move_at(moves, bit, at), pushes[i].way) } }
     let far: f64 = 0.0
     for b in 0..c.bits.len() { far = far.max(length(c.move_at(moves, b, [0.5, 0.5, 0.5]))) }
-    let (along, across, raw) = c.peaks(moves, up)
-    Bent { along, across, raw, gives, far, size, slot: c.slot, bits: c.bits.len(), work }
+    let (along, across, up, raw) = c.peaks(moves, asked.print.up.ways())
+    Bent { along, across, up, raw, gives, far, size, inside: c.inside(), slot: c.slot, bits: c.bits.len(), work }
 }
 
 /// A few equations at once, each with its right side at the end
@@ -271,51 +325,56 @@ fn Cubes.steady(c: Cubes, mut grips: Vec<Grip>, body: [u64], own: u64) {
     grips.push(Grip { bit: third, at: mid, way: normal, stiff, side: 0.0 })
 }
 
-/// The places with the most stress along the layers and between them
-fn Cubes.peaks(c: Cubes, moves: [f64], up: [f64; 3]) -> (Peak, Peak, f64) {
+/// The places with the most stress along the layers and between them, for the worst of some ways of stacking them
+fn Cubes.peaks(c: Cubes, moves: [f64], ups: [[f64; 3]]) -> (Peak, Peak, [f64; 3], f64) {
     let samples: Vec<Sample> = []
     let from: Vec<u64> = [0]
     // where to look: each end of each line, and the corners of full cubes
-    let look: Vec<(u64, [f64; 3], f64, f64)> = []
+    let look: Vec<Look> = []
     let raw: f64 = 0.0
     for b in 0..c.bits.len() {
         let bit = c.bits[b]
-        let ends: Vec<[f64; 3]> = []
+        // each with the grain that it belongs to
+        let ends: Vec<([f64; 3], u64)> = []
+        let grain: u64 = 0
+        for g in c.grains(bit) { samples.push(Sample { at: c.place(b, g.at), share: g.share, stress: times(c.stress_at(moves, b, g.at), c.feels(b, grain)) }); grain += 1 }
         if bit.full {
-            // enough of them that a part of a large cube has some of its own
-            for g in c.grains(bit) { samples.push(Sample { at: c.place(b, g.at), share: g.share, stress: c.stress_at(moves, b, g.at) }) }
-            for q in 0..8u64 {
-                ends.push([(q % 2).to_f64(), (q / 2 % 2).to_f64(), (q / 4).to_f64()])
-            }
+            for q in 0..8u64 { ends.push(([(q % 2).to_f64(), (q / 2 % 2).to_f64(), (q / 4).to_f64()], 18 * (q % 2) + 6 * (q / 2 % 2) + 2 * (q / 4))) }
         } else {
-            for g in c.grains(bit) { samples.push(Sample { at: c.place(b, g.at), share: g.share, stress: c.stress_at(moves, b, g.at) }) }
             let (u, v) = beside(bit.axis)
             for i in bit.first..bit.last {
                 let p = c.pieces[i]
-                for x in [p.from, p.to] {
+                for (x, k) in [(p.from, 0u64), (p.to, 2)] {
                     let t: [f64; 3] = [0.0; 3]
                     t[u] = c.lies(bit, p, u)
                     t[v] = c.lies(bit, p, v)
                     t[bit.axis] = x
-                    ends.push(t)
+                    ends.push((t, 3 * (i - bit.first) + k))
                 }
             }
         }
         from.push(samples.len())
-        for t in ends {
-            let s = c.stress_at(moves, b, t)
-            look.push((b, c.place(b, t), together(s), between(s, up)))
+        for (t, grain) in ends {
+            let s = times(c.stress_at(moves, b, t), c.feels(b, grain))
+            look.push(Look { bit: b, at: c.place(b, t), stress: s })
             raw = raw.max(together(s))
         }
     }
-    let one = c.highest(samples, from, look, up, false)
-    let two = c.highest(samples, from, look, up, true)
-    (one, two, raw)
+    let along = c.highest(samples, from, look, .None)
+    let (across, worst) = (c.highest(samples, from, look, .Some(ups[0])), ups[0])
+    for i in 1..ups.len() { let p = c.highest(samples, from, look, .Some(ups[i])); if p.much > across.much { across = p; worst = ups[i] } }
+    (along, across, worst, raw)
 }
 
+/// A place in the material where stress may be highest
+@derive(Copy) struct Look { bit: u64, at: [f64; 3], stress: [f64; 6] }
+
+/// All stress together, or what pulls at layers that are stacked this way
+fn asks(s: [f64; 6], up: Option<[f64; 3]>) -> f64 { if up is .Some(u) { between(s, u) } else { together(s) } }
+
 /// Looks at the most stressed places first, evens them out, and stops when the others cannot be higher any more
-fn Cubes.highest(c: Cubes, samples: [Sample], from: [u64], look: [(u64, [f64; 3], f64, f64)], up: [f64; 3], layers: bool) -> Peak {
-    let order: Vec<(f64, u64)> = Vec.from_fn<(f64, u64)>(look.len()) { i => (if layers { look[i].3 } else { look[i].2 }, i) }
+fn Cubes.highest(c: Cubes, samples: [Sample], from: [u64], look: [Look], up: Option<[f64; 3]>) -> Peak {
+    let order: Vec<(f64, u64)> = Vec.from_fn<(f64, u64)>(look.len()) { i => (asks(look[i].stress, up), i) }
     order.sort_by({ a, b => b.0.cmp(a.0) })
     let best = Peak { much: 0.0, at: c.place(0, [0.5, 0.5, 0.5]), wall: std.f64.INFINITY }
     let seen: Vec<u64> = Vec.filled(c.bits.len(), std.u64.MAX)
@@ -324,9 +383,9 @@ fn Cubes.highest(c: Cubes, samples: [Sample], from: [u64], look: [(u64, [f64; 3]
         // evening out can only add a little where the stress is even already
         if much < best.much * 0.97 || tries > 4000 { break }
         tries += 1
-        let (b, at, _, _) = look[i]
-        let (s, wall) = c.evened(samples, from, b, at, mut seen, i)
-        let own = if layers { between(s, up) } else { together(s) }
+        let at = look[i].at
+        let (s, wall) = c.evened(samples, from, look[i].bit, at, mut seen, i)
+        let own = asks(s, up)
         if own > best.much { best = Peak { much: own, at, wall } }
     }
     best

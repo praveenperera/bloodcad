@@ -13,18 +13,32 @@ fn off(cubes: f64) -> (f64, f64) { if cubes >= 1.5 { (1.15, 1.1) } else if cubes
 const FEWEST: f64 = 0.45
 /// A slot narrower than this share of a cube may be closed. Seen at a slant it looks up to 1.7 times as wide
 const SHUT: f64 = 0.2
+/// Below this share, what lies behind the skin does not matter
+const HOLLOW: f64 = 0.02
 /// The arms beside a slot narrower than a cube hang together for up to a cube more than they do, so they move too little.
 /// Hairpins with such slots move up to this much farther than the other margins allow for
-const PINCHED: f64 = 1.5
+const PINCHED: f64 = 1.25
 
 /// How a part bends under its load at two sizes of cubes, for 1 N and plastic of stiffness 1
 pub struct Answer {
     fine: Bent
     rough: Bent
-    /// Whether a sharp inner corner is at the worst place along the layers, and at that between them
-    sharp: (bool, bool)
+    /// What is at the worst place along the layers, and at that between them
+    near: (Near, Near)
 }
 impl std.Show for Answer { fn show(a: Answer, mut out: str) { out.push("an answer in cubes of ${short(a.fine.size)} mm") } }
+
+/// What is at the place that is used the most, if that has a remedy of its own
+///
+/// On paper, the stress there has no end, so what counts is that of the neighborhood, as everywhere
+@derive(Copy, Eq, std.Show) pub enum Near {
+    Nothing
+    /// Behind the skin, in what is only partly filled
+    Inside
+    SharpCorner
+    Load
+    Hold
+}
 
 /// A number that lies somewhere between two others
 @derive(Copy, Eq, std.Show) pub struct Between { pub low: f64, pub high: f64 }
@@ -37,8 +51,11 @@ impl std.Show for Answer { fn show(a: Answer, mut out: str) { out.push("an answe
     pub layers: bool
     /// The place that is used the most
     pub at: [f64; 3]
-    /// Whether a sharp inner corner is there, whose own stress has no end. Counted is that of its neighborhood
-    pub sharp: bool
+    pub near: Near
+    /// The way of stacking the layers that this is for
+    pub up: [f64; 3]
+    /// The share of the part that lies behind its skin of walls, bottom and top
+    pub inside: f64
     /// The force in N
     pub force: Between
     /// How far the loaded places move, in mm
@@ -47,19 +64,17 @@ impl std.Show for Answer { fn show(a: Answer, mut out: str) { out.push("an answe
     pub times: f64
 }
 
-/// What is asked: a force in N, or places that are moved by some mm
-@derive(Copy, std.Show) pub enum Ask { Force(f64), Move(f64) }
+/// What the load of a case does to a part with this surface
+pub fn Skin.under(s: Skin, k: Case) -> Told fails { Trouble } { s.bends(k, MOST_WORK)?.told(k) }
 
-/// How a part bends. The ways of the pushes have to add up to 1 N each, and `up` is the way out of the layers
-///
-/// Without `holds`, the pushes have to be in balance, as for the two arms of a clip
-pub fn Skin.bends(s: Skin, holds: [Spot], pushes: [Push], up: [f64; 3]) -> Answer fails { Trouble } { s.bends_within(holds, pushes, unit(up), MOST_WORK)? }
-
-/// The same with another limit for the work, for the proof
-fn Skin.bends_within(s: Skin, holds: [Spot], pushes: [Push], up: [f64; 3], most: f64) -> Answer fails { Trouble } {
-    let start = (2.0 * s.volume / s.area / ACROSS).max(LEAST)
+/// How a part bends, with no more than so much work
+fn Skin.bends(s: Skin, k: Case, most: f64) -> Answer fails { Trouble } {
+    let start = 2.0 * s.volume / s.area / ACROSS
+    // behind the skin, strain changes over a much shorter way than the part is thick
+    if k.print.share() < 1.0 { start = start.min(k.print.skin()) }
+    start = start.max(LEAST)
     let (size, c, p) = s.laid_open(start, most)?
-    let fine = bend(s, move c, move p, holds, pushes, up)?
+    let fine = bend(s, move c, move p, k)?
     // the place that matters may lie in a thinner wall than most of the part
     let need = (fine.wall() / 2.0).max(LEAST)
     let rough: Option<Bent> = .None
@@ -67,7 +82,7 @@ fn Skin.bends_within(s: Skin, holds: [Spot], pushes: [Push], up: [f64; 3], most:
         let (closer, c, p) = s.laid_open(need, most)?
         if closer < 0.8 * size {
             rough = .Some(fine)
-            fine = bend(s, move c, move p, holds, pushes, up)?
+            fine = bend(s, move c, move p, k)?
         }
     }
     let cubes = fine.wall() / fine.size
@@ -76,12 +91,23 @@ fn Skin.bends_within(s: Skin, holds: [Spot], pushes: [Push], up: [f64; 3], most:
         .Some(b) => b
         .None => {
             let (_, c, p) = s.laid(fine.size * (if cubes > 1.5 { 1.4 } else { 1.2 }), most)?
-            bend(s, move c, move p, holds, pushes, up)?
+            bend(s, move c, move p, k)?
         }
     }
     if other.slot is .Some(slot) { if slot < SHUT { fail .Slot { wide: slot * other.size, size: other.size } } }
-    let sharp = (s.is_sharp_at(fine.along.at), s.is_sharp_at(fine.across.at))
-    Answer { fine, rough: other, sharp }
+    let near = (s.near(fine.along.at, k), s.near(fine.across.at, k))
+    Answer { fine, rough: other, near }
+}
+
+fn Skin.near(s: Skin, at: [f64; 3], k: Case) -> Near {
+    if k.print.share() < 1.0 {
+        let (t, far) = s.nearest(at)
+        if far > k.print.depth(unit(s.out(t))) { return .Inside }
+    }
+    if s.is_sharp_at(at) { return .SharpCorner }
+    for p in k.pushes { if s.touches(p.spot, at) { return .Load } }
+    for h in k.holds { if s.touches(h, at) { return .Hold } }
+    .Nothing
 }
 
 /// The same with cubes small enough to see every slot
@@ -142,33 +168,36 @@ fn Skin.laid(s: Skin, size: f64, most: f64) -> (f64, Cubes, Plan) fails { Troubl
 /// The thinnest wall that one of the two worst places lies in
 fn Bent.wall(b: Bent) -> f64 { b.along.wall.min(b.across.wall) }
 
-/// What a load does to the part when it is of this material. `filled` is the share of its inside that is printed: such a part
-/// counts as weaker and softer by that share all over, although its skin is full
-pub fn Answer.told(a: Answer, m: Material, span: Span, filled: f64, ask: Ask) -> Told {
+/// What the load of the case does to the part. The answer has to be the one to the same case
+fn Answer.told(a: Answer, k: Case) -> Told {
+    let (m, span, ask) = (k.material.clone(), k.span, k.ask)
     let takes = m.takes(span)
-    let (one, two) = (a.fine.used(m, takes, filled, ask), a.rough.used(m, takes, filled, ask))
-    let (off, loose) = off(a.fine.wall() / a.fine.size)
+    let (one, two) = (a.fine.used(m, takes, ask), a.rough.used(m, takes, ask))
+    // a skin around a softer inside is a thin wall too, but the cubes hold its two sides apart whatever their size
+    let cubes = a.fine.wall() / a.fine.size
+    if a.fine.inside >= HOLLOW { cubes = cubes.min(3.0 * k.print.skin() / a.fine.size) }
+    let (off, loose) = off(cubes)
     // the way that the finer cubes find worse
     let layers = one.1 > one.0
     let peak = if layers { a.fine.across } else { a.fine.along }
     let (low, high): (f64, f64) = (one.0.max(one.1).min(two.0.max(two.1)) / off, one.0.max(one.1).max(two.0.max(two.1)) * off)
     // a load that stays bends the part further and further, and a part that is kept bent pushes less and less
     let slow = if span == .Years { CREEP } else { 1.0 }
-    let pinched = if a.fine.slot.is_some() { PINCHED } else { 1.0 }
+    let pinched = match a.fine.slot { .None => 1.0, .Some(wide) => if wide < 0.5 { 2.0 * PINCHED } else { PINCHED } }
     let (soft, hard) = (a.fine.gives.max(a.rough.gives) * loose * pinched, a.fine.gives.min(a.rough.gives) / loose)
-    let stiff = m.stiff * filled
+    let stiff = m.stiff
     let (force, moves): (Between, Between) = match ask {
         .Force(n) => (Between { low: n, high: n }, Between { low: hard * n / stiff, high: soft * n * slow / stiff })
         .Move(x) => (Between { low: x * stiff / soft / slow, high: x * stiff / hard }, Between { low: x, high: x })
     }
     // the strain of a place that is moved goes down as the part gives more
     if ask is .Move(_) { low /= pinched }
-    Told { uses: Between { low, high }, layers, at: peak.at, sharp: if layers { a.sharp.1 } else { a.sharp.0 }, force, moves, times: 1.0 / high }
+    Told { uses: Between { low, high }, layers, at: peak.at, near: if layers { a.near.1 } else { a.near.0 }, up: a.fine.up, inside: a.fine.inside, force, moves, times: 1.0 / high }
 }
 
 /// The share of the material that is used, by all stress together and by the pull between layers
-fn Bent.used(b: Bent, m: Material, takes: f64, filled: f64, ask: Ask) -> (f64, f64) {
+fn Bent.used(b: Bent, m: Material, takes: f64, ask: Ask) -> (f64, f64) {
     // strain for each stress of the unit answer. A place that is moved gets the strain that belongs to it, however stiff
-    let strain = match ask { .Force(n) => n / (m.stiff * filled), .Move(x) => x / b.gives }
+    let strain = match ask { .Force(n) => n / m.stiff, .Move(x) => x / b.gives }
     (b.along.much * strain / takes, b.across.much * strain / (takes * m.across))
 }

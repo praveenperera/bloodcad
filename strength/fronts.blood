@@ -115,6 +115,7 @@ fn Factor.new(c: Cubes, move plan: Plan, grips: [Grip]) -> Option<Factor> {
     let size = c.grid.size
     let r = Resist.new()
     let full = r.full()
+    let grains = if c.solid.is_empty() { [] } else { r.grains() }
     let held: Vec<Vec<Grip>> = Vec.from_fn<Vec<Grip>>(c.bits.len()) { _ => [] }
     for g in grips { held[g.bit].push(g) }
     let left: Vec<Vec<f64>> = Vec.from_fn<Vec<f64>>(plan.fronts.len()) { _ => [] }
@@ -130,8 +131,15 @@ fn Factor.new(c: Cubes, move plan: Plan, grips: [Grip]) -> Option<Factor> {
         for i in 0..front.points.len() { place[front.points[i]] = i }
         for b in plan.bits[f] {
             let bit = c.bits[b]
-            let own: Vec<f64> = if bit.full { full.clone() } else {
-                for g in c.grains(bit) { r.add(g.at, g.share) }
+            // how solid each grain of it is, if not all of them are
+            let solid = if c.solid_from.is_empty() { c.solid.view_of()[0..0] } else { c.solid.view_of()[c.solid_from[b]..c.solid_from[b + 1]] }
+            let own: Vec<f64> = if bit.full && solid.is_empty() { full.clone() } else if bit.full {
+                let k: Vec<f64> = Vec.filled(full.len(), 0.0)
+                for q in 0..27u64 { let x = solid[q]; for i in 0..k.len() { k[i] = k[i] + x * grains[q][i] } }
+                k
+            } else {
+                let q: u64 = 0
+                for g in c.grains(bit) { r.add(g.at, if solid.is_empty() { g.share } else { g.share * solid[q] }); q += 1 }
                 let k = r.total()
                 for i in 0..k.len() { k[i] = k[i] + AIR * full[i] }
                 k

@@ -190,12 +190,12 @@ fn Model.measure(m: Model, a: Asked) -> Found {
         }
         .Teeth { count, radius, wide, lines, lean, within } => { for l in lines { all.push(s.teeth(count, radius, wide, lean, l, within)) }; together(all) }
         .Overhang { most, degrees, up } => {
-            let ups = [up ?? m.ups[i] for i in m.solids_of(a.about)]
+            let ups = [up ?? m.up_of(i) for i in m.solids_of(a.about)]
             let (hangs, _, at) = s.hanging(ups, degrees)
             verdict(hangs <= most, "${brief(hangs)} mm2${if at is .Some(p) { ", the largest piece at ${p.show_brief()}" } else { "" }}")
         }
         .Bed { least, up } => {
-            let ups = [up ?? m.ups[i] for i in m.solids_of(a.about)]
+            let ups = [up ?? m.up_of(i) for i in m.solids_of(a.about)]
             let (_, lies, _) = s.hanging(ups, 50.0)
             verdict(lies >= least, "${brief(lies)} mm2")
         }

@@ -1,0 +1,89 @@
+namespace strength
+
+/// So many places in all are asked whether the part leans on something there, and at least so many for each surface
+const LEANS: u64 = 36
+const LEAST_LEANS: u64 = 4
+
+/// A piece of a surface that may lean on something: how far it moves outward on average, as shares of some numbers of `moves`
+struct Lean { row: Vec<(u64, f64)>, area: f64 }
+
+/// Divides a surface into pieces of about one size. Their middles lie as far apart as they can, so the first ones are in the corners,
+/// where a plate on a wall leans the most
+fn Cubes.leans(c: Cubes, t: Contact, count: u64) -> Vec<Lean> {
+    let n = t.parts.len()
+    let owner: Vec<u64> = Vec.filled(n, 0)
+    let far: Vec<f64> = Vec.filled(n, std.f64.INFINITY)
+    let mid: [f64; 3] = [0.0; 3]
+    for (_, _, p) in t.parts { mid = plus(mid, p.at, p.area / t.area) }
+    let next: u64 = 0
+    for i in 0..n { if length(minus(t.parts[i].2.at, mid)) > length(minus(t.parts[next].2.at, mid)) + 1e-9 { next = i } }
+    let many = std.num.min(count, n)
+    for k in 0..many {
+        let own = t.parts[next].2.at
+        for i in 0..n { let d = length(minus(t.parts[i].2.at, own)); if d < far[i] { far[i] = d; owner[i] = k } }
+        next = 0
+        for i in 0..n { if far[i] > far[next] + 1e-9 { next = i } }
+    }
+    let out: Vec<Lean> = []
+    for k in 0..many {
+        let area: f64 = 0.0
+        for i in 0..n { if owner[i] == k { area += t.parts[i].2.area } }
+        if !(area > 0.0) { continue }
+        let row: Vec<(u64, f64)> = []
+        for i in 0..n {
+            if owner[i] != k { continue }
+            let (bit, at, p) = t.parts[i]
+            let w = counts(at)
+            for q in 0..27u64 { for a in 0..3u64 { if p.out[a] != 0.0 { row.push((3 * c.points[27 * bit + q] + a, w[q] * p.out[a] * p.area / area)) } } }
+        }
+        out.push(Lean { row, area })
+    }
+    out
+}
+
+fn Lean.outward(l: Lean, moves: [f64]) -> f64 { let sum: f64 = 0.0; for (i, x) in l.row { sum += x * moves[i] }; sum }
+
+/// How hard each piece presses, when `far[i]` is how far it would go into the wall if nothing stopped it, and `table[i][j]` how far
+/// 1 N on piece j pushes piece i back. A piece presses, or it lifts off, but it never pulls
+///
+/// This takes in the piece that is deepest in the wall, one after the other, and lets those go that would pull (Lawson and Hanson 1974)
+fn pressing(table: [Vec<f64>], far: [f64]) -> Option<Vec<f64>> {
+    let n = far.len()
+    let now: Vec<f64> = Vec.filled(n, 0.0)
+    let most: f64 = 0.0
+    for x in far { most = most.max(x.abs()) }
+    let on: Vec<bool> = Vec.filled(n, false)
+    for _ in 0..(10 * n + 10) {
+        let deepest: Option<u64> = .None
+        let deep = 1e-7 * most
+        for i in 0..n {
+            if on[i] { continue }
+            let left = far[i]
+            for j in 0..n { left -= table[i][j] * now[j] }
+            if left > deep { deep = left; deepest = .Some(i) }
+        }
+        let .Some(new) = deepest else { return .Some(now) }
+        on[new] = true
+        loop {
+            let who: Vec<u64> = [i for i in 0..n if on[i]]
+            if who.is_empty() { break }
+            let lines: Vec<Vec<f64>> = []
+            for i in who {
+                let line: Vec<f64> = [table[i][j] for j in who]
+                line.push(far[i])
+                lines.push(line)
+            }
+            let .Some(wish) = solved(lines) else { return .None }
+            // as far toward these forces as none of them turns into a pull
+            let step: f64 = 1.0
+            for k in 0..who.len() { if wish[k] <= 0.0 { step = step.min(now[who[k]] / (now[who[k]] - wish[k]).max(1e-300)) } }
+            for k in 0..who.len() {
+                let i = who[k]
+                now[i] += step * (wish[k] - now[i])
+                if wish[k] <= 0.0 && now[i] <= 1e-12 * wish[k].abs() { now[i] = 0.0; on[i] = false }
+            }
+            if step >= 1.0 { break }
+        }
+    }
+    .None
+}

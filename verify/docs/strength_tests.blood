@@ -1,31 +1,35 @@
 namespace doc_examples.strength
 
-test "a hook carries the load that its model asks for" {
-    provide { std.tasks.PoolTasks, BuildHook } {
-        let made = kit.make<Hook>([])?
+test "a bracket carries the load that its model asks for" {
+    provide { std.tasks.PoolTasks, BuildBracket } {
+        let made = kit.make<Bracket>([])?
         let lines = [c.clone() for c in made.checks() if c.kind == .Carries]
         assert made.passed() && lines.len() == 1 && lines[0].at_most == .Some(100.0)
-        // 20 N at 31 mm from the plate of 5 x 30 mm, over 1900 N/mm2 and 0.8%: 5 N/mm2, a third of what it takes
+        // 20 N at 31 mm from the plate of 5 x 30 mm, over 1900 N/mm2 and 0.8%: 5 N/mm2, a third of what it takes when solid.
+        // Its corner is sharp and it is filled to 20%, so it may be up to twice that
         let .Some(used) = lines[0].measured else { assert false; return }
-        assert used > 33.0 && used < 55.0
+        assert used > 33.0 && used < 75.0
     }
 }
-struct Hook {}
-impl kit.Model for Hook {
-    fn id() -> str { "hook" }
+struct Bracket {}
+impl kit.Model for Bracket {
+    fn id() -> str { "bracket" }
     fn about() -> str { "the example of a part with a load" }
-    fn sizes(mut d: kit.Dimensions) -> Hook { Hook {} }
+    fn sizes(mut d: kit.Dimensions) -> Bracket { Bracket {} }
 }
-layer BuildHook: kit.Builder {
+layer BuildBracket: kit.Builder {
     fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design fails { kit.Error, cad.ShapeError } {
         let design = kit.Design.new(printer)
-        let hook = cad.union(cad.box(5.0, 30.0, 60.0)?, cad.box(40.0, 30.0, 5.0)?)?
-        let hook = design.part("hook", hook, .{ print: cad.Affine.turn_x(90.0) })?
-        design.carries(hook, .{
+        let bracket = cad.union(cad.box(5.0, 30.0, 60.0)?, cad.box(40.0, 30.0, 5.0)?)?
+        let bracket = design.part("bracket", bracket, .{ print: cad.Affine.turn_x(90.0) })?
+        design.carries(bracket, .{
             newtons: 20.0,
             on: [.Around { at: cad.v3(36.0, 15.0, 5.0), wide: 5.0 }],
-            held: [.Face(cad.v3(0.0, 15.0, 30.0))],
+            held: [.Around { at: cad.v3(0.0, 15.0, 22.0), wide: 9.0 }, .Around { at: cad.v3(0.0, 15.0, 40.0), wide: 9.0 }],
+            against: [.Face(cad.v3(0.0, 5.0, 30.0))],
             plastic: .Petg,
+            walls: .Some(4),
+            filled: .Some(0.2),
         })?
         design
     }

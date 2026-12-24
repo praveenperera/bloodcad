@@ -151,6 +151,7 @@ To read 3MF, SVG, PNG or STEP files or write STEP files, add `bloodcad/files` th
 | `cad/` | The library |
 | `files/` | Reads 3MF, SVG, and PNG files, and reads and writes STEP files. Needs three extra Blood packages: `xml`, `zip`, and `image` |
 | `check/` | Checks and compares STL files, and measures parts against the lines of a request, with its own code |
+| `strength/` | Works out how a part bends under a load, and how much it carries |
 | `step/` | Lists the sizes, holes and shafts in a STEP file |
 | `print/` | Writes named parts as 3MF files, including multi-filament parts |
 | `kit/` | Wraps a model's dimensions, parts, and checks behind one command |
