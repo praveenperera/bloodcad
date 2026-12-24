@@ -4,11 +4,11 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::time::Duration;
 
-use bloodcad::{Answer as Found, Fault, FaultPlace, Limits, Report, Solid, Verdict};
+use bloodcad::{Answer as Found, Fault, Limits, Report, Solid, Verdict};
 use bloodcad_lang::diagnostic::Code;
 use bloodcad_lang::json::Json;
 use bloodcad_lang::source::Source;
-use bloodcad_lang::{InputInfo, hint_of};
+use bloodcad_lang::{InputInfo, hint_of, place_text, without_noise};
 
 use crate::model::{Build, EdgeBuild, Judged, Misnamed, Written};
 use crate::{Answer, End};
@@ -323,10 +323,13 @@ fn open_text(out: &mut String, report: &Report) {
             ),
             Verdict::NotClear => format!(
                 "change the model so that {id} has more room to its limit: {}",
-                answer.text
+                without_noise(&answer.text)
             ),
             Verdict::Holds | Verdict::Fails => {
-                format!("change the model so that {id} holds: {}", answer.text)
+                format!(
+                    "change the model so that {id} holds: {}",
+                    without_noise(&answer.text)
+                )
             }
         };
         if !told.contains(&hint) {
@@ -461,11 +464,16 @@ fn fault_text(out: &mut String, fault: &Fault) {
     let _ = writeln!(
         out,
         "error[{}]: {}: {}",
-        fault.code, fault.subject, fault.reason
+        fault.code,
+        fault.subject,
+        without_noise(&fault.reason)
     );
+    if let Some(place) = fault.place {
+        let _ = writeln!(out, "  near: {}", place_text(place));
+    }
     for (name, value) in [("found", fault.measured), ("expected", fault.required)] {
         if let Some(value) = value {
-            let _ = writeln!(out, "  {name}: {value}");
+            let _ = writeln!(out, "  {name}: {}", without_noise(&value.to_string()));
         }
     }
     if let Some(hint) = hint_of(fault) {
@@ -474,16 +482,12 @@ fn fault_text(out: &mut String, fault: &Fault) {
 }
 
 fn fault_json(fault: &Fault) -> Json {
-    let place = fault.place.map(|place| match place {
-        FaultPlace::Drawing(at) => at.to_string(),
-        FaultPlace::Space(at) => at.to_string(),
-    });
     Json::Object(vec![
         ("code", fault.code.as_str().into()),
         ("severity", "error".into()),
         (
             "message",
-            format!("{}: {}", fault.subject, fault.reason).into(),
+            format!("{}: {}", fault.subject, without_noise(&fault.reason)).into(),
         ),
         (
             "found",
@@ -493,7 +497,7 @@ fn fault_json(fault: &Fault) -> Json {
             "expected",
             Json::text_or_null(fault.required.map(|own| own.to_string())),
         ),
-        ("place", Json::text_or_null(place)),
+        ("place", Json::text_or_null(fault.place.map(place_text))),
         ("hint", Json::text_or_null(hint_of(fault))),
     ])
 }

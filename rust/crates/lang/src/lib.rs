@@ -23,6 +23,6 @@ mod types;
 pub use calls::{CallInfo, calls, known_elsewhere};
 pub use explain::{Explanation, codes, explain};
 pub use format::format;
-pub use hint::{hint_of, said_here};
+pub use hint::{hint_of, place_text, said_here, without_noise};
 pub use machine::Limits;
 pub use run::{Checked, FileName, InputInfo, Job, Outcome, ReadFile, check_only, run};

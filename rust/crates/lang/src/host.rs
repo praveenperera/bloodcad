@@ -6,20 +6,20 @@ use std::rc::Rc;
 
 use bloodcad::{
     Axis, BoreEnd, BoreStep, Bounds3, Direction, DrawnWidth, DroppedPiece, EdgeShape, Fault,
-    FaultCode, FaultPlace, FeatureKind, FewerTriangles, FileUnit, FilledHole, Fit, Follow,
-    FrameBodies, GearHand, GearMesh, GivesWay, GripPrint, Gripped, HoleEnd, Inlaid, LatticeSurface,
-    Legibility, LineEnds, MainBox, MeshFaults, Move, OpenEnds, OutlineShape, PictureChannel, Plane,
-    Point2, Point3, PrintedFace, Printer, Projected, ReliefPrint, RepairReport, Repaired,
-    RoundLetters, RoundRoom, ScaleSource, ShaftFlat, Skin, Solid, Summary, Surface, SurfaceSpot,
-    TextAlign, TextRoom, TexturePrint, Textured, ThinParts, ToothPlane, ToothStress, TrainStress,
-    Undercut, WallSide, WallWay, Walled, WholeSkin,
+    FaultCode, FeatureKind, FewerTriangles, FileUnit, FilledHole, Fit, Follow, FrameBodies,
+    GearHand, GearMesh, GivesWay, GripPrint, Gripped, HoleEnd, Inlaid, LatticeSurface, Legibility,
+    LineEnds, MainBox, MeshFaults, Move, OpenEnds, OutlineShape, PictureChannel, Plane, Point2,
+    Point3, PrintedFace, Printer, Projected, ReliefPrint, RepairReport, Repaired, RoundLetters,
+    RoundRoom, ScaleSource, ShaftFlat, Skin, Solid, Summary, Surface, SurfaceSpot, TextAlign,
+    TextRoom, TexturePrint, Textured, ThinParts, ToothPlane, ToothStress, TrainStress, Undercut,
+    WallSide, WallWay, Walled, WholeSkin,
 };
 use bloodcad_units::{
     Angle, Area, Density, Force, Length, Mass, Pressure, Time, Torque, Typed, Volume,
 };
 
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
-use crate::hint::{hint_of, without_noise};
+use crate::hint::{hint_of, place_text, without_noise};
 use crate::kinds::{AnyCode, Code, Element, Elements, Kind, KindId, Text, Variant};
 use crate::lexer::MOST_INT;
 use crate::machine::{Cause, Flow, GrowingList, Machine, Raised, Real, halt};
@@ -131,10 +131,7 @@ pub fn raised_problem(raised: &Raised) -> Diagnostic {
             } else {
                 [short(&found), short(&expected)]
             };
-            let place = fault.place.map(|place| match place {
-                FaultPlace::Drawing(at) => without_noise(&at.to_string()),
-                FaultPlace::Space(at) => without_noise(&at.to_string()),
-            });
+            let place = fault.place.map(place_text);
             problem.details.extend(place.map(|place| ("near", place)));
             problem.hint = hint_of(fault);
             problem
