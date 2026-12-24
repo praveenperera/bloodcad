@@ -5,6 +5,7 @@ mod fields;
 mod free;
 mod parts;
 mod sizes;
+mod trimmed;
 
 use std::fmt::Write as _;
 
@@ -21,6 +22,7 @@ pub use fields::digest_grown;
 pub use free::digest_free;
 pub use parts::digest_parts;
 pub use sizes::digest_sizes;
+pub use trimmed::digest_trimmed;
 
 /// A number that changes with any bit of what is added to it
 struct Hash(u64);

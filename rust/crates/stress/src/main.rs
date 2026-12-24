@@ -9,7 +9,7 @@ use bloodcad_stress::chains::{ChainVerdict, chain_judge, line_judge};
 use bloodcad_stress::cuts::{cut_judge, large_ball, large_lattice};
 use bloodcad_stress::digest::{
     digest_array, digest_chain, digest_features, digest_flat, digest_free, digest_grown,
-    digest_machined, digest_pair, digest_parts, digest_sizes,
+    digest_machined, digest_pair, digest_parts, digest_sizes, digest_trimmed,
 };
 use bloodcad_stress::drawings::{Flat, FlatVerdict, flat_judge};
 use bloodcad_stress::free::{Free, FreeVerdict, free_judge};
@@ -17,6 +17,7 @@ use bloodcad_stress::grown::{Grown, GrownVerdict, grown_judge};
 use bloodcad_stress::judge::{Verdict, judge};
 use bloodcad_stress::known::{Known, KnownVerdict, known_judge};
 use bloodcad_stress::machined::Machined;
+use bloodcad_stress::trimmed::{Trimmed, TrimmedVerdict, trimmed_judge};
 use eyre::{Result, bail};
 use mimalloc::MiMalloc;
 use rayon::prelude::*;
@@ -30,9 +31,10 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress drawings FAMILY|all FIRST_SEED COUNT        Booleans, offsets and cut corners of flat drawings
        stress fields FAMILY|all FIRST_SEED COUNT          offsets, lattices, sweeps, repairs and blends from a grid
        stress free FAMILY|all FIRST_SEED COUNT            walls, blocks and filled solids from free surfaces, patches and lofts
+       stress trimmed FAMILY|all FIRST_SEED COUNT         bodies of exact surfaces that are cut out along edges
        stress features FAMILY|all FIRST_SEED COUNT        what the finder says about parts with known holes, slots and steps
        stress cuts ball|lattice TRIANGLES COUNT           pits in a large part, each with and without what the kernel leaves out
-       stress digest pairs|chains|parts|sizes|features|machined|arrays|drawings|fields|free FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
+       stress digest pairs|chains|parts|sizes|features|machined|arrays|drawings|fields|free|trimmed FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
 The exit status is 0 when nothing is wrong, 1 when something is and 2 for a wrong command line";
 
 /// How many faulty seeds of a family get a line of their own
@@ -99,6 +101,7 @@ enum Task {
     Drawings(Vec<Flat>),
     Fields(Vec<Grown>),
     Free(Vec<Free>),
+    Trimmed(Vec<Trimmed>),
     Features(Vec<Known>),
     DigestPairs(Vec<Family>),
     DigestChains(Vec<Family>),
@@ -110,6 +113,7 @@ enum Task {
     DigestDrawings(Vec<Flat>),
     DigestFields(Vec<Grown>),
     DigestFree(Vec<Free>),
+    DigestTrimmed(Vec<Trimmed>),
 }
 
 fn parse(args: &[String]) -> Option<Command> {
@@ -120,6 +124,7 @@ fn parse(args: &[String]) -> Option<Command> {
     let flats = |name: &str| families(&Flat::ALL, name, Flat::name);
     let grown = |name: &str| families(&Grown::ALL, name, Grown::name);
     let free = |name: &str| families(&Free::ALL, name, Free::name);
+    let trimmed = |name: &str| families(&Trimmed::ALL, name, Trimmed::name);
     let known = |name: &str| families(&Known::ALL, name, Known::name);
     let (task, first, count) = match *words.as_slice() {
         ["pairs", name, first, count] => (Task::Pairs(pairs(name)?), first, count),
@@ -128,6 +133,7 @@ fn parse(args: &[String]) -> Option<Command> {
         ["drawings", name, first, count] => (Task::Drawings(flats(name)?), first, count),
         ["fields", name, first, count] => (Task::Fields(grown(name)?), first, count),
         ["free", name, first, count] => (Task::Free(free(name)?), first, count),
+        ["trimmed", name, first, count] => (Task::Trimmed(trimmed(name)?), first, count),
         ["features", name, first, count] => (Task::Features(known(name)?), first, count),
         ["digest", "pairs", name, first, count] => (Task::DigestPairs(pairs(name)?), first, count),
         ["digest", "chains", name, first, count] => {
@@ -151,6 +157,9 @@ fn parse(args: &[String]) -> Option<Command> {
             (Task::DigestFields(grown(name)?), first, count)
         }
         ["digest", "free", name, first, count] => (Task::DigestFree(free(name)?), first, count),
+        ["digest", "trimmed", name, first, count] => {
+            (Task::DigestTrimmed(trimmed(name)?), first, count)
+        }
         ["cuts", part, triangles, count] => {
             return Some(Command::Cuts {
                 part: match part {
@@ -334,6 +343,28 @@ fn free_campaign(family: Free, seeds: Seeds) -> Result<usize> {
     Ok(bad)
 }
 
+fn trimmed_campaign(family: Trimmed, seeds: Seeds) -> Result<usize> {
+    let name = family.name();
+    let verdicts = seeds.each(|seed| trimmed_judge(family, seed));
+    let mut out = stdout().lock();
+    let sum = |of: fn(&TrimmedVerdict) -> usize| verdicts.iter().map(|(_, v)| of(v)).sum::<usize>();
+    let faulty = || verdicts.iter().filter(|(_, v)| !v.faults.is_empty());
+    for (seed, v) in faulty().take(SHOWN) {
+        writeln!(out, "  {name} {seed}: {}", v.faults.join(", "))?;
+    }
+    let bad = faulty().count();
+    writeln!(
+        out,
+        "{name}: {} bodies, {} not built, {bad} wrong, {} solids, {} refused, {} places compared",
+        seeds.count,
+        sum(|v| usize::from(v.is_unbuilt)),
+        sum(|v| usize::from(v.is_solid)),
+        sum(|v| usize::from(v.is_refused)),
+        sum(|v| v.samples),
+    )?;
+    Ok(bad)
+}
+
 fn feature_campaign(family: Known, seeds: Seeds) -> Result<usize> {
     let name = family.name();
     let verdicts: Vec<(u64, KnownVerdict)> = seeds
@@ -452,6 +483,11 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
                 .map(|f| free_campaign(f, seeds))
                 .collect::<Result<_>>()?,
         ),
+        Task::Trimmed(f) => total(
+            f.into_iter()
+                .map(|f| trimmed_campaign(f, seeds))
+                .collect::<Result<_>>()?,
+        ),
         Task::Features(f) => total(
             f.into_iter()
                 .map(|f| feature_campaign(f, seeds))
@@ -467,5 +503,6 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
         Task::DigestDrawings(f) => digests(&f, Flat::name, seeds, digest_flat)?,
         Task::DigestFields(f) => digests(&f, Grown::name, seeds, digest_grown)?,
         Task::DigestFree(f) => digests(&f, Free::name, seeds, digest_free)?,
+        Task::DigestTrimmed(f) => digests(&f, Trimmed::name, seeds, digest_trimmed)?,
     })
 }
