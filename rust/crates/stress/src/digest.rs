@@ -46,16 +46,20 @@ pub use trimmed::digest_trimmed;
 pub use walls::digest_walls;
 
 /// A number that changes with any bit of what is added to it
-struct Hash(u64);
+pub(crate) struct Hash(u64);
 
 impl Hash {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self(0xcbf2_9ce4_8422_2325)
     }
 
-    fn add(&mut self, word: u64) {
+    pub(crate) fn add(&mut self, word: u64) {
         self.0 = (self.0 ^ word).wrapping_mul(0x100_0000_01b3);
         self.0 ^= self.0 >> 29;
+    }
+
+    pub(crate) fn value(&self) -> u64 {
+        self.0
     }
 }
 

@@ -18,11 +18,12 @@ const KNOWN: &str = "    let a = box(width: 1mm, depth: 1mm, height: 1mm, center
     let list = xs
     let value = xs.first()
     let other = 3mm
+    let place = (0mm, 0mm, 0.5mm)
 ";
 
 fn model(line: &str) -> String {
     format!(
-        "//! An example\n\n/// The font\ninput font: Font = \"some.ttf\"\n\nfn f(x: Length) -> Length {{ x }}\n\nfn build() -> Result<Design> {{\n{KNOWN}    {line}\n    Err(fault(\"no design\"))\n}}\n"
+        "//! An example\n\n/// The font\ninput font: Font = \"some.ttf\"\n/// Of another program\ninput file: File = \"some.svg\"\n/// The same\ninput scan: File = \"scan.stl\"\n\nfn f(x: Length) -> Length {{ x }}\n\nfn build() -> Result<Design> {{\n{KNOWN}    {line}\n    Err(fault(\"no design\"))\n}}\n"
     )
 }
 
@@ -64,6 +65,16 @@ fn a_known_name_from_elsewhere_gets_code_that_works_here() {
         ("path.line_to(1mm)", "path.line((1mm, 2mm))?"),
         ("path.bezier(1mm)", "path.curve("),
         ("a.fillet(1mm)", "drawing.rounded(1mm)?"),
+        (
+            "a.emboss(1mm)",
+            "a.raised(drawing, on: a.skin_at(at: place, up: Z)?, height: 1mm)?",
+        ),
+        (
+            "a.knurl()",
+            "a.gripped(on: a.skin_at(at: place, up: Z)?, length: 10mm)?",
+        ),
+        ("a.hollow(1mm)", "a.voxel_shell(wall: 2mm, cell: 0.5mm)?"),
+        ("load_stl(1)", "scan.read_stl(unit: .Millimeter)?.solid()?"),
         ("a.select(1)", "a.find_face(faces().facing(Z))?"),
         ("a.select_edges()", "a.find_edges(edges().convex())?"),
         ("a.topology()", "a.edges_of(face)?"),

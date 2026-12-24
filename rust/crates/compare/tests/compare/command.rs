@@ -56,6 +56,19 @@ fn a_reader_that_leaves_early_gets_the_status_of_the_answer() {
 }
 
 #[test]
+fn a_file_has_its_name_without_the_ending_in_capitals_or_not() {
+    let data = stl(&plate([5.0, 5.0], 8.0, 3.0));
+    let files = folder(&[("Plate.STL", data.clone()), ("other.stl", data)]);
+    let [one, two] = ["Plate.STL", "other.stl"].map(|name| files.path().join(name));
+    for (a, b, name) in [(&one, &two, "Plate"), (&two, &one, "other")] {
+        let out = run(a, b, ALL);
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(out.status.code(), Some(0), "{said}");
+        assert!(said.lines().any(|l| l.trim_end() == name), "{said}");
+    }
+}
+
+#[test]
 fn the_status_tells_the_outcome() {
     let one = folder(&[("a.stl", stl(&plate([5.0, 5.0], 8.0, 3.0)))]);
     let two = folder(&[("a.stl", stl(&plate([5.05, 5.0], 8.0, 3.0)))]);

@@ -20,6 +20,7 @@
 //! # }
 //! ```
 
+mod assembly;
 mod bounds;
 mod budget;
 mod checks;
@@ -65,6 +66,7 @@ mod topology;
 mod verify;
 mod wire;
 
+pub use assembly::{Assembly, Mate, Mated, Seat};
 pub use bloodcad_files::{DxfOptions, FilePlace, FileUnit, GlbList, PictureChannel, ScaleSource};
 pub use bloodcad_kernel::{ControlOptions, LineEnds, SurfaceOptions, WallSide};
 pub use bloodcad_kernel::{FaceName, FrameBodies, LatticeSurface, PathEnds, ThinParts};
@@ -99,7 +101,8 @@ pub use frame::{Bar, FrameOptions};
 pub use free::{FreePatch, FreeSurface, GuidedLoft, LoftEnd, PatchOptions, SurfaceSpot};
 pub use implicit::{Graded, Implicit, Ramp};
 pub use import::{
-    DrawingFile, FileOutline, HeightPicture, MeshFile, ScannedPart, write_obj, write_stl_text,
+    DrawingFile, FileOutline, HeightPicture, MeshFile, ScannedPart, StepAssembly, WrittenStep,
+    write_obj, write_step, write_stl_text,
 };
 pub use joint::{Dovetails, Joint, Pins, Seam};
 pub use measure::{Balance, MainBox, Unrolled};
@@ -139,6 +142,10 @@ struct FacesGuide;
 struct FeaturesGuide;
 
 #[cfg(doctest)]
+#[doc = include_str!("../../../docs/mechanisms.md")]
+struct MechanismsGuide;
+
+#[cfg(doctest)]
 #[doc = include_str!("../../../docs/measuring.md")]
 struct MeasuringGuide;
 
@@ -169,6 +176,10 @@ struct ShellsGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/files.md")]
 struct FilesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/step.md")]
+struct StepGuide;
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/surfaces.md")]
