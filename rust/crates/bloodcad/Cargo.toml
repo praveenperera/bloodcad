@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 bloodcad-check = { workspace = true }
+bloodcad-files = { workspace = true }
 bloodcad-kernel = { workspace = true }
 bloodcad-units = { workspace = true }
 serde = { version = "1", features = ["derive"] }
@@ -17,6 +18,7 @@ sha2 = { workspace = true }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
+png = "0.18"
 tempfile = "3"
 
 [lints]

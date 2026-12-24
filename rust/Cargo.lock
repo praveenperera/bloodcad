@@ -108,8 +108,10 @@ name = "bloodcad"
 version = "0.1.0"
 dependencies = [
  "bloodcad-check",
+ "bloodcad-files",
  "bloodcad-kernel",
  "bloodcad-units",
+ "png",
  "serde",
  "serde_json",
  "sha2",
