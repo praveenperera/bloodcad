@@ -17,6 +17,7 @@ CONSTANTS
     Last,        \* the one of them that starts when all others have ended, and that nothing disturbs
     Folders,     \* the folders that every export writes into
     Many,        \* whether the first design has three files, or two
+    Pictures,    \* whether the third of them is a picture, which nothing needs: it stays out where it cannot be written
     DiskLocks,   \* whether the disk knows locks. `Lock::on` goes on without
     MayKill,     \* whether exports are killed
     MostFails,   \* how often the disk refuses a step
@@ -27,7 +28,6 @@ CONSTANTS
    writes the same files as the first, so it can find some that are already right. The first file of each list guards the others: it
    goes in first and back last, and stays new when another one does *)
 DesignOf(r) == IF r = "r2" THEN "second" ELSE "first"
-FilesOf(r) == IF r = "r2" THEN <<"b", "a">> ELSE IF Many THEN <<"a", "b", "c">> ELSE <<"a", "c">>
 (* `Leftovers::Remove`, as `export_anew` asks for *)
 Removes(r) == r \in {"r2", "fresh"}
 (* The folders of each export in the order it names them *)
@@ -46,7 +46,7 @@ Records == [Paths -> SUBSET Contents]
 NoRecord == [p \in Paths |-> {}]
 NoFiles == [p \in Paths |-> None]
 NoCopies == [i \in Places |-> None]
-OldPaths == {"a", "b"}
+OldPaths == IF Pictures THEN Paths ELSE {"a", "b"}
 
 VARIABLES
     disk,     \* the file at each path of each folder
@@ -66,6 +66,8 @@ VARIABLES
     seen,     \* the list that each export read
     sawFlag,  \* whether that said that an export is not through
     saw,      \* the files that each export found when it looked whose they are
+    tries,    \* 2 while it writes everything once more without the picture, after the disk refused something
+    left,     \* the paths where the first try left another file than it had found
     mind,     \* what each export is going to say
     told,     \* what it said at its end
     named,    \* the paths that it says still have their new version, after a failure
@@ -75,9 +77,13 @@ VARIABLES
 
 outside == <<disk, list, flag, cut>>
 staging == <<dir, mark, new, old, next, text, textFlag>>
-plans == <<seen, sawFlag, saw>>
+plans == <<seen, sawFlag, saw, tries, left>>
 ends == <<told, mind, named>>
 vars == <<outside, staging, held, pc, at, turn, plans, ends, changed, lost, fails>>
+
+FilesOf(r) == IF r = "r2" THEN <<"b", "a">> ELSE IF tries[r] = 2 THEN <<"a", "b">> ELSE IF Many THEN <<"a", "b", "c">> ELSE <<"a", "c">>
+IsPicture(p) == Pictures /\ p = "c"
+HasPicture(r) == Pictures /\ DesignOf(r) = "first"
 
 Steps == {"start", "lock", "read", "look", "clear", "make", "mark", "new-half", "new", "old-half", "old", "during-half", "during",
     "during-move", "move", "remove", "after-half", "after", "after-move", "back", "undo-half", "undo", "undo-move", "wipe", "killed", "ended"}
@@ -102,6 +108,8 @@ TypeOK ==
     /\ sawFlag \in [Runs -> [Folders -> BOOLEAN]]
     /\ seen \in [Runs -> [Folders -> Records]]
     /\ saw \in [Runs -> [Folders -> [Paths -> Files]]]
+    /\ tries \in [Runs -> 1..2]
+    /\ left \in [Runs -> SUBSET Paths]
     /\ told \in [Runs -> Words]
     /\ mind \in [Runs -> Words]
     /\ named \in [Runs -> SUBSET Paths]
@@ -130,6 +138,8 @@ Init ==
     /\ turn = [r \in Runs |-> 1]
     /\ seen = [r \in Runs |-> [f \in Folders |-> NoRecord]]
     /\ saw = [r \in Runs |-> [f \in Folders |-> NoFiles]]
+    /\ tries = [r \in Runs |-> 1]
+    /\ left = [r \in Runs |-> {}]
     /\ told = [r \in Runs |-> ""]
     /\ mind = [r \in Runs |-> ""]
     /\ named = [r \in Runs |-> {}]
@@ -147,7 +157,9 @@ Idle == \A r \in Runs : pc[r] \in Over \cup {"start"}
 
 Count(r) == Len(FilesOf(r))
 HasFile(r, p) == \E i \in 1..Count(r) : FilesOf(r)[i] = p
-IsNew(r, p) == saw[r][Here(r)][p] # <<DesignOf(r), p>>
+(* A picture that a person changed stays out alone *)
+Skips(r, f, p) == Fault # "takes picture" /\ IsPicture(p) /\ saw[r][f][p] \notin {None, <<DesignOf(r), p>>} \cup seen[r][f][p]
+IsNew(r, p) == saw[r][Here(r)][p] # <<DesignOf(r), p>> /\ ~Skips(r, Here(r), p)
 (* The first file from a place on that gets new contents, or 4 *)
 IsChange(r, i) == i <= Count(r) /\ IsNew(r, FilesOf(r)[i])
 NextChange(r, from) ==
@@ -157,13 +169,14 @@ GoesAway(r, f, p) == /\ ~HasFile(r, p)
                      /\ Removes(r)
                      /\ saw[r][f][p] \in seen[r][f][p]
 During(r, f) == [p \in Paths |->
-    IF HasFile(r, p) THEN {<<DesignOf(r), p>>} \cup (IF saw[r][f][p] = None THEN {} ELSE {saw[r][f][p]}) ELSE seen[r][f][p]]
+    IF HasFile(r, p) /\ ~Skips(r, f, p) THEN {<<DesignOf(r), p>>} \cup (IF saw[r][f][p] = None THEN {} ELSE {saw[r][f][p]}) ELSE seen[r][f][p]]
 After(r, f) == [p \in Paths |->
-    IF HasFile(r, p) THEN {<<DesignOf(r), p>>}
+    IF HasFile(r, p) /\ ~Skips(r, f, p) THEN {<<DesignOf(r), p>>}
     ELSE IF GoesAway(r, f, p) \/ (Removes(r) /\ saw[r][f][p] = None) THEN {} ELSE seen[r][f][p]]
 (* An export that lays out anew what others left marks the list until it is through *)
 Marks(r) == Removes(r) /\ seen[r][Here(r)] # NoRecord
 IsForeign(r, f, p) == /\ HasFile(r, p)
+                      /\ ~IsPicture(p)
                       /\ disk[f][p] # None
                       /\ disk[f][p] # <<DesignOf(r), p>>
                       /\ disk[f][p] \notin seen[r][f][p]
@@ -190,6 +203,24 @@ End(r, step, word) ==
     /\ at' = [at EXCEPT ![r] = 1]
     /\ turn' = [turn EXCEPT ![r] = 1]
     /\ sawFlag' = [sawFlag EXCEPT ![r] = [f \in Folders |-> FALSE]]
+    /\ tries' = [tries EXCEPT ![r] = 1]
+    /\ left' = [left EXCEPT ![r] = {}]
+(* `Lock::save`: what the disk refused may be the picture, so all others get a second try from the first look on. Nobody hears of
+   the first one then *)
+Closes(r, word) ==
+    IF word # "done" /\ HasPicture(r) /\ tries[r] = 1
+    THEN /\ Go(r, "read")
+         /\ mind' = [mind EXCEPT ![r] = ""]
+         /\ named' = [named EXCEPT ![r] = {}]
+         /\ seen' = [seen EXCEPT ![r] = [f \in Folders |-> NoRecord]]
+         /\ saw' = [saw EXCEPT ![r] = [f \in Folders |-> NoFiles]]
+         /\ sawFlag' = [sawFlag EXCEPT ![r] = [f \in Folders |-> FALSE]]
+         /\ at' = [at EXCEPT ![r] = 1]
+         /\ turn' = [turn EXCEPT ![r] = 1]
+         /\ tries' = [tries EXCEPT ![r] = 2]
+         /\ left' = [left EXCEPT ![r] = {p \in Paths : disk[Here(r)][p] \notin {saw[r][Here(r)][p], Mine}}]
+         /\ UNCHANGED <<told, held>>
+    ELSE End(r, "ended", word) /\ UNCHANGED named
 Say(r, word) == mind' = [mind EXCEPT ![r] = word] /\ UNCHANGED told
 
 IsLastFolder(r) == at[r] = Len(FoldersOf(r))
@@ -222,7 +253,7 @@ Read(r) ==
        ELSE /\ sawFlag' = [sawFlag EXCEPT ![r][Here(r)] = flag[Here(r)]]
             /\ seen' = [seen EXCEPT ![r][Here(r)] = list[Here(r)]]
             /\ Go(r, "look")
-            /\ UNCHANGED <<held, at, turn, saw, told, mind>>
+            /\ UNCHANGED <<held, at, turn, saw, tries, left, told, mind>>
     /\ UNCHANGED <<outside, staging, named, changed, lost, fails>>
 Look(r) ==
     /\ pc[r] = "look"
@@ -233,7 +264,7 @@ Look(r) ==
                /\ IF Fault = "plan late" THEN Go(r, "clear") /\ UNCHANGED at
                   ELSE /\ at' = [at EXCEPT ![r] = IF IsLastFolder(r) THEN 1 ELSE @ + 1]
                        /\ Go(r, IF ~IsLastFolder(r) THEN "read" ELSE IF Fault = "lock late" THEN "lock" ELSE "clear")
-               /\ UNCHANGED <<held, turn, seen, sawFlag, told, mind>>
+               /\ UNCHANGED <<held, turn, seen, sawFlag, tries, left, told, mind>>
     /\ UNCHANGED <<outside, staging, named, changed, lost, fails>>
 
 -----------------------------------------------------------------------------
@@ -284,9 +315,9 @@ Wiped(r) ==
             /\ turn' = [turn EXCEPT ![r] = 1]
             /\ Go(r, IF Fault = "plan late" THEN "read" ELSE "clear")
             /\ Say(r, "")
-            /\ UNCHANGED <<held, plans>>
-       ELSE End(r, "ended", mind[r])
-    /\ UNCHANGED <<outside, staging, named, changed, lost, fails>>
+            /\ UNCHANGED <<held, plans, named>>
+       ELSE Closes(r, mind[r])
+    /\ UNCHANGED <<outside, staging, changed, lost, fails>>
 
 (* `Plan::staged` *)
 Make(r) ==
@@ -409,8 +440,8 @@ Refuses(r) == \/ ~Needs(r) /\ fails' = fails
 ClearFails(r) ==
     /\ pc[r] = "clear"
     /\ Refuses(r)
-    /\ End(r, "ended", "unchanged")
-    /\ UNCHANGED <<outside, staging, named, changed, lost>>
+    /\ Closes(r, "unchanged")
+    /\ UNCHANGED <<outside, staging, changed, lost>>
 StageFails(r) ==
     /\ pc[r] \in {"mark", "new-half", "new", "old-half", "old", "during-half", "during", "during-move"}
     /\ Refuses(r)
@@ -493,9 +524,9 @@ WipeFails(r) ==
             /\ turn' = [turn EXCEPT ![r] = 1]
             /\ Go(r, "clear")
             /\ Say(r, "")
-            /\ UNCHANGED <<held, plans>>
-       ELSE End(r, "ended", mind[r])
-    /\ UNCHANGED <<outside, staging, named, changed, lost>>
+            /\ UNCHANGED <<held, plans, named>>
+       ELSE Closes(r, mind[r])
+    /\ UNCHANGED <<outside, staging, changed, lost>>
 Fails(r) == \/ ClearFails(r) \/ StageFails(r) \/ MoveFails(r) \/ BackFails(r) \/ UndoFails(r)
             \/ RemoveFails(r) \/ AfterFails(r) \/ WipeFails(r)
 
@@ -535,20 +566,25 @@ Spec == Init /\ [][Next]_vars /\ \A r \in Runs : WF_vars(Step(r) \/ Fails(r))
 (* Under the name of the base is never the lid *)
 RightFile == \A f \in Folders, p \in Paths : disk[f][p] \in {None, Mine} \/ disk[f][p][2] = p
 
-(* An export that says that it is done has written all of its files, and still holds the folders *)
+(* An export that says that it is done has written all of its files, and still holds the folders. Pictures that it left out are
+   named *)
 SaysDone == \A r \in Runs : pc[r] = "wipe" /\ mind[r] = "done" /\ IsLastFolder(r) =>
-    \A f \in Folders, p \in Paths : HasFile(r, p) => disk[f][p] \in {<<DesignOf(r), p>>, Mine}
+    \A f \in Folders, p \in Paths : HasFile(r, p) /\ ~Skips(r, f, p) => disk[f][p] \in {<<DesignOf(r), p>>, Mine}
 
 (* An export that is refused has changed no file in any folder *)
 SaysRefused == \A r \in Runs : told[r] \in {"busy", "refused"} => ~changed[r]
 
-(* One that says that it changed no file has left every file of this folder as it found it *)
+(* One that says that it changed no file has left every file of this folder as it found it, or as its last try did *)
 SaysUnchanged == \A r \in Runs : pc[r] = "wipe" /\ mind[r] = "unchanged" =>
     \A p \in Paths : disk[Here(r)][p] \in {saw[r][Here(r)][p], Mine}
 
 (* One that could not put a file back names every file that is still new *)
 SaysMixed == \A r \in Runs : pc[r] = "wipe" /\ mind[r] = "mixed" =>
     \A p \in Paths \ named[r] : disk[Here(r)][p] \in {saw[r][Here(r)][p], Mine}
+
+(* What the first try left behind is named by an error of the second one, too *)
+SaysFirstTry == \A r \in Runs : pc[r] = "wipe" /\ mind[r] \notin {"", "done"} =>
+    \A p \in left[r] : p \in named[r] \/ disk[Here(r)][p] = Mine
 
 (* and the file that guards the others is new then too, if this export replaced it *)
 GuardStays == \A r \in Runs : pc[r] = "wipe" /\ mind[r] = "mixed" /\ IsChange(r, 1) =>
@@ -581,6 +617,8 @@ LastEndsWell == <>[](told[Last] = "done" \/ (told[Last] = "cut off" /\ ~Removes(
 (* What can happen. WarpSpec has to find each of these, or the claims above would say little *)
 NeverMixedByKill == ~(\E f \in Folders : disk[f]["a"][1] = "first" /\ disk[f]["b"][1] = "old" /\ Idle)
 NeverRepaired == ~(told[Last] = "done" /\ \E r \in Runs \ {Last} : pc[r] = "killed" /\ changed[r])
+NeverLeftOut == ~(\E r \in Runs : tries[r] = 2 /\ pc[r] = "wipe" /\ mind[r] = "done")
+NeverStays == ~(\E r \in Runs : pc[r] = "wipe" /\ mind[r] = "done" /\ Skips(r, Here(r), "c"))
 NeverBusy == \A r \in Runs : told[r] # "busy"
 NeverRefused == \A r \in Runs : told[r] # "refused"
 NeverMixed == \A r \in Runs : told[r] # "mixed"

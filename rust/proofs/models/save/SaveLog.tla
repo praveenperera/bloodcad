@@ -5,9 +5,9 @@
 (***************************************************************************)
 EXTENDS Naturals
 
-CONSTANTS Runs, Last, Folders, Many, DiskLocks, MayKill, MostFails, Edits, Fault
+CONSTANTS Runs, Last, Folders, Many, Pictures, DiskLocks, MayKill, MostFails, Edits, Fault
 
-VARIABLES disk, list, flag, cut, dir, mark, new, old, next, text, textFlag, held, pc, at, turn, seen, sawFlag, saw, mind, told, named, changed, lost, fails,
+VARIABLES disk, list, flag, cut, dir, mark, new, old, next, text, textFlag, held, pc, at, turn, seen, sawFlag, saw, tries, left, mind, told, named, changed, lost, fails,
     begun, \* how many exports have started in this folder
     kills, \* how many of them were killed
     round  \* counts the folders. It goes around after more of them than steps can be hidden
@@ -73,6 +73,8 @@ Again ==
     /\ sawFlag' = [r \in Runs |-> [f \in Folders |-> FALSE]]
     /\ seen' = [r \in Runs |-> [f \in Folders |-> S!NoRecord]]
     /\ saw' = [r \in Runs |-> [f \in Folders |-> S!NoFiles]]
+    /\ tries' = [r \in Runs |-> 1]
+    /\ left' = [r \in Runs |-> {}]
     /\ mind' = [r \in Runs |-> ""]
     /\ told' = [r \in Runs |-> ""]
     /\ named' = [r \in Runs |-> {}]
