@@ -286,10 +286,6 @@ impl Solid {
         self.triangles().map(direction).collect()
     }
 
-    fn side_length(&self, h: Side) -> f64 {
-        (self.corner(h.after()) - self.corner(h)).len()
-    }
-
     /// About how wide the flat face of each triangle is: its area over the longest side of its box
     fn face_widths(&self, facing: &Table<Triangle, V3>) -> Table<Triangle, f64> {
         let (_, least) = sin_cos_degrees(FLAT_TURN);

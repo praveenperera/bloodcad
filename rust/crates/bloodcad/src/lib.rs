@@ -28,6 +28,7 @@ mod design;
 mod detail;
 mod digest;
 mod drawing;
+mod edge;
 mod export;
 mod face;
 mod fault;
@@ -84,6 +85,7 @@ pub use detail::{
 };
 pub use digest::Digest;
 pub use drawing::{Drawing, Loop};
+pub use edge::{Across, RadiusAt, RoundRoom};
 pub use export::Export;
 pub use face::{Corner, Edge, EdgeShape, Edges, Face, Faces, Surface};
 pub use fault::{Fault, FaultCode, FaultDetails, FaultPlace, Result};
@@ -99,8 +101,8 @@ pub use frame::{Bar, FrameOptions};
 pub use free::{FreePatch, FreeSurface, GuidedLoft, LoftEnd, PatchOptions, SurfaceSpot};
 pub use implicit::{Graded, Implicit, Ramp};
 pub use import::{
-    DrawingFile, FileOutline, HeightPicture, MeshFile, ScannedPart, StepAssembly, WrittenStep,
-    write_obj, write_step, write_stl_text,
+    DrawingFile, FileOutline, HeightPicture, MeshFile, ScannedPart, StepAssembly, StepBody,
+    StepFile, WrittenStep, write_obj, write_step, write_stl_text,
 };
 pub use joint::{Dovetails, Joint, Pins, Seam};
 pub use measure::{Balance, MainBox, Unrolled};
@@ -162,6 +164,10 @@ struct InlaysGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/fields.md")]
 struct FieldsGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/edges.md")]
+struct EdgesGuide;
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/files.md")]

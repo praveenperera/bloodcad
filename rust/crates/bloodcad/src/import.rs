@@ -3,6 +3,7 @@
 //! Nobody trusts what comes in here. A file that breaks the rules of its format is a fault with the
 //! line or the entry, and what a reader leaves out is counted
 
+mod bought;
 mod mesh;
 mod outline;
 mod picture;
@@ -12,6 +13,7 @@ use bloodcad_files::{ImportError, ImportErrorKind};
 
 use crate::fault::{Fault, FaultCode};
 
+pub use bought::{StepBody, StepFile};
 pub use mesh::{MeshFile, ScannedPart, write_obj, write_stl_text};
 pub use outline::{DrawingFile, FileOutline};
 pub use picture::HeightPicture;
@@ -21,7 +23,7 @@ pub use step::{StepAssembly, WrittenStep, write_step};
 fn refused(format: &str, e: ImportError) -> Fault {
     use ImportErrorKind as Kind;
     let (code, hint) = match e.kind {
-        Kind::TooLong { .. } | Kind::TooMany { .. } | Kind::TooDeep { .. } => (
+        Kind::TooLong { .. } | Kind::TooMany { .. } | Kind::TooDeep { .. } | Kind::Repeated => (
             FaultCode::FileTooLarge,
             "export fewer objects or a coarser mesh",
         ),

@@ -4,12 +4,14 @@ use std::fmt::Write as _;
 
 use bloodcad_files::{
     ColoredMesh, DxfOptions, FilePlace, FileUnit, ImportError, ImportErrorKind, PictureChannel,
-    PictureError, SvgScale, read_dxf, read_glb, read_height_picture, read_obj, read_stl, read_svg,
-    read_threemf,
+    PictureError, StepFault, StepModel, SvgScale, read_dxf, read_glb, read_height_picture,
+    read_obj, read_step, read_stl, read_svg, read_threemf,
 };
-use bloodcad_kernel::{Chain, Color, Drawing, FillRule, Id, Mesh};
+use bloodcad_kernel::{
+    Chain, Color, Drawing, FillRule, Id, Mesh, Tolerance, TrimmedError, TrimmedErrorKind,
+};
 
-use super::{Hash, curve_numbers, digest_drawing};
+use super::{Hash, curve_numbers, digest_drawing, digest_of};
 use crate::written::Written;
 
 impl Hash {
@@ -167,6 +169,7 @@ pub fn digest_file(format: Written, seed: u64) -> String {
             })
         }),
         Written::Picture => return picture(&data),
+        Written::Step => read_step(&data, Tolerance::STANDARD).map(|m| bodies(&m)),
     };
     read.unwrap_or_else(|e| {
         reason(
@@ -194,4 +197,60 @@ fn picture(data: &[u8]) -> String {
     }
     .expect("a text takes everything");
     out
+}
+
+/// Every body of a STEP file on its own, so that a difference shows where it is
+fn bodies(m: &StepModel) -> String {
+    let mut out = vec![stated(m.bodies.len(), |h| {
+        h.add_number(m.unit.unwrap_or(0.0))
+    })];
+    for b in &m.bodies {
+        let about = stated(b.places.len(), |h| {
+            h.add_text(&b.name);
+            for x in b.places.iter().flat_map(|p| p.numbers()) {
+                h.add_number(x);
+            }
+        });
+        let span = stated(b.span.iter().count(), |h| {
+            for p in b.span.iter().flat_map(|s| [s.low, s.high]) {
+                for x in [p.x, p.y, p.z] {
+                    h.add_number(x);
+                }
+            }
+        });
+        let shape = match &b.shape {
+            Ok(shape) => {
+                let more = stated(1, |h| {
+                    h.add_color(shape.painted.color());
+                    // the two engines measure from a ring in two ways, which differ in the last bit
+                    h.add_number((shape.off * 1e9).round());
+                });
+                format!("{} {more}", digest_of(shape.painted.solid()))
+            }
+            Err(fault) => step_fault(fault),
+        };
+        out.push(format!("{about} {span} {shape}"));
+    }
+    out.join(" | ")
+}
+
+fn step_fault(fault: &StepFault) -> String {
+    match fault {
+        StepFault::Surface { kind, faces } => format!("Surface:{kind}:{faces}"),
+        StepFault::Curve { kind } => format!("Curve:{kind}"),
+        StepFault::Loose { kind } => format!("Loose:{kind}"),
+        StepFault::Apart { .. } => "Apart".into(),
+        StepFault::BadPlace => "BadPlace".into(),
+        StepFault::Nested => "Nested".into(),
+        StepFault::Broken(TrimmedError {
+            kind: TrimmedErrorKind::Shape(kind),
+            ..
+        }) => format!("Broken.Shape.{kind:?}"),
+        StepFault::Broken(e) => {
+            let text = format!("{:?}", e.kind);
+            let end = text.find([' ', '(', '{']).unwrap_or(text.len());
+            format!("Broken.{}", &text[..end])
+        }
+        StepFault::Damaged(e) => format!("Damaged.{}", reason(e, true)),
+    }
 }

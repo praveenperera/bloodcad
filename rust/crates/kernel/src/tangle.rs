@@ -97,6 +97,30 @@ impl Solid {
         places
     }
 
+    /// Two triangles where the surface passes through itself or folds back onto itself
+    pub(crate) fn crossing_triangles(&self) -> Option<[Triangle; 2]> {
+        let facets = self.all_facets(MILD.deep);
+        if let Some(h) = self.fold(&facets, MILD) {
+            return Some([h, self.pair()[h]].map(Side::triangle));
+        }
+        let tree = tree_over(&facets, 0.0);
+        let mut long = LongWalk::default();
+        let mut search = CrossingSearch::new(self, &facets, &tree);
+        let mut two = None;
+        tree.any_meeting_unless(
+            |i, j| long.skips(&facets, &tree, i, j),
+            |i, j| {
+                let pair = [i, j].map(Triangle::new);
+                let meets = search.meets(pair[0], pair[1]);
+                if meets {
+                    two = Some(pair);
+                }
+                meets
+            },
+        );
+        two
+    }
+
     /// Whether anything is wrong with a closed surface
     pub(crate) fn flaws(&self, limits: FlawLimits) -> Flaws {
         let facets = self.all_facets(limits.deep);

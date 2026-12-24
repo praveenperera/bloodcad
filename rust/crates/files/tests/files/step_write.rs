@@ -132,7 +132,7 @@ fn mesh(points: Vec<V3>, corners: Vec<[u32; 3]>) -> Solid {
 }
 
 /// A solid with the other one as a hollow, also where a Boolean would refuse the wall between them
-fn hollowed(outer: &Solid, inner: &Solid) -> Solid {
+pub fn hollowed(outer: &Solid, inner: &Solid) -> Solid {
     let (outer, inner) = (outer.to_mesh(), inner.to_mesh());
     let first = outer.points().len() as u32;
     let row = |m: &Mesh| -> Vec<[u32; 3]> {
