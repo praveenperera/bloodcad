@@ -27,7 +27,10 @@ pub struct Answer {
 
 /// Runs steps behind items of a model, with sizes from a caller
 pub fn answer(items: &str, steps: &str, sizes: &[(&str, &str)]) -> Answer {
-    let source = Source::new("example.bcad", around(items, &format!("{steps}\n    Ok(())")));
+    let source = Source::new(
+        "example.bcad",
+        around(items, &format!("{steps}\n    Ok(())")),
+    );
     let sizes: Vec<(String, String)> = sizes
         .iter()
         .map(|(name, value)| (name.to_string(), value.to_string()))
