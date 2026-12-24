@@ -2,7 +2,7 @@
 
 use bloodcad_kernel::{Affine, Direction, Solid, Tolerance, V3, v3};
 
-use super::{CaseError, EdgeCase, EdgeWork, block_at, edge_at};
+use super::{CaseError, EdgeCase, EdgeWork, block_at};
 use crate::dice::Dice;
 use crate::edges::lids::{OutlinePlace, add_ball, quarter_turn};
 
@@ -59,7 +59,7 @@ impl LeaningPost {
     fn on_slab(&self) -> Result<Solid, CaseError> {
         let mut post = block_at(v3(2.0 * self.x, 2.0 * self.y, 50.0), v3(0.0, 0.0, 10.0))?;
         for (at, r) in self.corners().into_iter().zip(self.soft) {
-            post = post.fillet(&[edge_at(&post, at)], r, Tolerance::STANDARD)?;
+            post = post.fillet(&post.edges_at(&[at])?, r, Tolerance::STANDARD)?;
         }
         let slab = block_at(v3(200.0, 200.0, 40.0), v3(0.0, 0.0, -20.0))?;
         Ok(slab.union(&post.moved(self.stands)?)?)
@@ -119,5 +119,7 @@ impl LeaningPost {
 
 /// How far the farthest of these points lies off a surface
 pub fn farthest_off(s: &Solid, points: &[V3]) -> f64 {
-    points.iter().map(|&p| s.distance_to(p)).fold(0.0, f64::max)
+    let near = s.nearby();
+    let off = points.iter().map(|&p| (near.nearest(p) - p).len());
+    off.fold(0.0, f64::max)
 }

@@ -182,10 +182,10 @@ impl SlabFoot {
     /// What is wrong with the result
     ///
     /// The right shape has each wall alone on a wide floor, and is then cut to the size of the slab
-    pub fn faults(&self, made: &Result<Solid, EdgeError>) -> Result<Vec<String>, CaseError> {
+    pub fn faults(&self, made: &Result<Solid, CaseError>) -> Result<Vec<String>, CaseError> {
         let m = match made {
             Ok(m) => m,
-            Err(EdgeError::NoRoom(_)) if !self.has_room() => return Ok(Vec::new()),
+            Err(CaseError::Edge(EdgeError::NoRoom(_))) if !self.has_room() => return Ok(Vec::new()),
             Err(e) => return Ok(vec![e.to_string()]),
         };
         let mut right = block_at(v3(80.0, 80.0, 19.0), v3(0.0, 0.0, 4.5))?;

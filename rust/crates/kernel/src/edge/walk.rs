@@ -3,6 +3,7 @@
 
 use crate::ids::{Side, Table};
 use crate::mesh::height_and_normal;
+use crate::plane::Direction;
 use crate::solid::Solid;
 use crate::surface::Surface;
 use crate::tolerance::SPECK;
@@ -90,7 +91,7 @@ impl Solid {
     pub(crate) fn outward_at(&self, h: Side, p: V3) -> Option<V3> {
         let surface = self.surface_at(h);
         if !matches!(surface, Surface::Unknown { flat: true, .. }) {
-            return surface.outward_beside(p);
+            return surface.outward_beside(p).map(Direction::vector);
         }
         let [a, b, c] = self.triangle(h.triangle());
         let (height, normal) = height_and_normal(a, b, c);

@@ -1,5 +1,7 @@
 //! One short text for each result, to compare two engines bit for bit
 
+mod parts;
+
 use std::fmt::Write as _;
 
 use bloodcad_kernel::{
@@ -11,7 +13,10 @@ use crate::arrays::{Array, Plan};
 use crate::cases::{Case, Family};
 use crate::chains::{CHAIN, Chain, Lined};
 use crate::drawings::{Flat, Sizes, Work};
+use crate::edges::CaseError;
 use crate::edges::family::{Edges, Worked};
+
+pub use parts::digest_parts;
 
 /// A number that changes with any bit of what is added to it
 struct Hash(u64);
@@ -159,15 +164,18 @@ fn bits(x: f64) -> u64 {
     (x + 0.0).to_bits()
 }
 
-fn digest_edge_error(e: &EdgeError) -> String {
+fn digest_edge_error(e: &CaseError) -> String {
     let NoEdgeRoom {
         place: p,
         why,
         largest,
     } = match e {
-        EdgeError::NoRoom(room) => room,
-        EdgeError::Shape(e) => return format!("ShapeError.{:?}", e.kind),
-        other => return format!("{other:?}"),
+        CaseError::Edge(EdgeError::NoRoom(room)) => room,
+        CaseError::Edge(EdgeError::Shape(e)) | CaseError::Shape(e) => {
+            return format!("ShapeError.{:?}", e.kind);
+        }
+        CaseError::Edge(e) => return format!("{e:?}"),
+        CaseError::Pick(e) => return format!("{:?}", e.kind),
     };
     let why = match *why {
         EdgeTrouble::Bend(r) => format!("Bend,{}", bits(r)),
@@ -177,11 +185,15 @@ fn digest_edge_error(e: &EdgeError) -> String {
     };
     let largest = match *largest {
         LargestEdge::Radius { radius, .. } => format!("Radius,{}", bits(radius)),
-        LargestEdge::Chamfer {
-            size: ChamferSize::Even(on),
-            ..
-        } => format!("Even,{}", bits(on)),
-        LargestEdge::Chamfer { size, .. } => format!("{size}"),
+        LargestEdge::Chamfer { size, .. } => match size {
+            ChamferSize::Even(on) => format!("Even,{}", bits(on)),
+            ChamferSize::Uneven { on, across } => {
+                format!("Uneven,{},{}", bits(on), bits(across))
+            }
+            ChamferSize::Angled { on, degrees } => {
+                format!("Angled,{},{}", bits(on), bits(degrees))
+            }
+        },
         LargestEdge::InPlaceOf { asked, radius } => {
             format!("InPlaceOf,{},{}", bits(asked), bits(radius))
         }

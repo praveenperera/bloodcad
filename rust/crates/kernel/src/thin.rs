@@ -1,7 +1,7 @@
 //! Shells that are thin all over
 
 use crate::bounds::Bounds;
-use crate::gap2::point_gap2;
+use crate::gap::point_triangle_gap2;
 use crate::ids::{Id, Table, Triangle};
 use crate::solid::{Shell, Shells, Solid};
 use crate::vector::V3;
@@ -30,7 +30,7 @@ impl Solid {
         // whether a triangle leaves too little room for the ball
         let is_in_the_way = |k: Triangle, center: V3| {
             let [a, b, c] = self.triangle(k);
-            let gap = point_gap2(center, [a, b, c]).sqrt();
+            let gap = point_triangle_gap2(center, [a, b, c]).sqrt();
             // through a film the center comes out on the other side
             let is_outside = (center - a).dot(self.normal(k)) * inward <= 0.0;
             gap < 0.999 * radius || is_outside && gap < 1.001 * radius

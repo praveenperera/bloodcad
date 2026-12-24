@@ -8,7 +8,7 @@ use crate::edge::tool::{EdgeTool, TubeEnd};
 use crate::edge::walk::midway;
 use crate::edge::ways::{Line, STEADY, StepEnd};
 use crate::edge::work::{ChainWork, EdgeChain, EdgeShape, OnSide, Passing};
-use crate::gap2::edge_gap2;
+use crate::gap::segment_gap2;
 use crate::tolerance::{SPECK, Tolerance};
 use crate::vector::V3;
 
@@ -207,7 +207,7 @@ impl<'a> EdgeRow<'a> {
     fn off(&self, a: usize, b: usize) -> f64 {
         let line = [self.at(a), self.at(b)];
         self.points_between(a, b)
-            .map(|p| edge_gap2([p, p], line))
+            .map(|p| segment_gap2([p, p], line))
             .fold(0.0, f64::max)
             .sqrt()
     }
@@ -254,7 +254,7 @@ impl<'a> EdgeRow<'a> {
                 let need = if self.cuts[i].is_err() {
                     -1.0
                 } else {
-                    edge_gap2([self.at(i), self.at(i)], line)
+                    segment_gap2([self.at(i), self.at(i)], line)
                 };
                 if best.is_none_or(|(_, other)| other > need) {
                     best = Some((i, need));

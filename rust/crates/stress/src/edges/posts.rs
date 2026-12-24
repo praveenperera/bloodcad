@@ -4,11 +4,11 @@ use std::f64::consts::PI;
 
 use bloodcad_kernel::trig::{cos, sin, tan};
 use bloodcad_kernel::{
-    Affine, EdgeError, EdgeRound, FilletRoom, RoundOptions, ShapeError, Side, Solid, Tolerance, V3,
-    cylinder, v3,
+    Affine, EdgeError, EdgeRound, FilletRoom, InspectError, RoundOptions, ShapeError, Solid,
+    Tolerance, V3, cylinder, v3,
 };
 
-use super::{CaseError, block_at, edge_at};
+use super::{CaseError, block_at};
 use crate::dice::Dice;
 
 /// What a round adds on each mm of a wall for a radius of 1
@@ -93,13 +93,11 @@ impl PostPlan {
         let slab = block_at(v3(60.0, 60.0, 8.0), v3(0.0, 0.0, -4.0))?;
         let s = slab.union(&self.body)?;
         let tolerance = Tolerance::STANDARD;
-        let edges = |s: &Solid, places: &[V3], z: f64| -> Vec<Side> {
-            places
-                .iter()
-                .map(|&p| edge_at(s, p + v3(0.0, 0.0, z)))
-                .collect()
+        let edges = |s: &Solid, places: &[V3], z: f64| {
+            let lifted: Vec<V3> = places.iter().map(|&p| p + v3(0.0, 0.0, z)).collect();
+            s.edges_at(&lifted)
         };
-        let up = edges(&s, &self.corners, 6.0);
+        let up = edges(&s, &self.corners, 6.0)?;
         // between two flats there may be less room
         let upright = match s.fillet_room(&up, wanted.upright, tolerance)? {
             FilletRoom::Enough => wanted.upright,
@@ -115,27 +113,29 @@ impl PostPlan {
             BESIDE_WALL * foot * foot * around + 2.0 * PI * AROUND_CORNER * foot * foot * foot;
         let later = |s: &Solid| {
             let mut rounds = vec![EdgeRound {
-                edges: edges(s, &self.walls, 0.0),
+                edges: edges(s, &self.walls, 0.0)?,
                 radius: foot,
             }];
-            rounds.extend(top.map(|radius| EdgeRound {
-                edges: edges(s, &self.walls, 12.0),
-                radius,
-            }));
-            rounds
+            if let Some(radius) = top {
+                rounds.push(EdgeRound {
+                    edges: edges(s, &self.walls, 12.0)?,
+                    radius,
+                });
+            }
+            Ok::<_, InspectError>(rounds)
         };
         let mut all = vec![EdgeRound {
             edges: up,
             radius: upright,
         }];
-        all.extend(later(&s));
+        all.extend(later(&s)?);
         if let Some(t) = top {
             gain -= BESIDE_WALL * t * t * around - 2.0 * PI * AROUND_CORNER * t * t * t;
         }
         let after = if top.is_some() {
-            bare.fillet_each(&later(&bare), tolerance)
+            bare.fillet_each(&later(&bare)?, tolerance)
         } else {
-            bare.fillet(&edges(&bare, &self.walls, 0.0), foot, tolerance)
+            bare.fillet(&edges(&bare, &self.walls, 0.0)?, foot, tolerance)
         };
         // the facets of the grooves lie up to 0.01 mm above the exact round, which is 1.6 times as
         // wide as its radius

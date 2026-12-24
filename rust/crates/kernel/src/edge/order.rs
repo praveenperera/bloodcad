@@ -6,7 +6,7 @@ use crate::edge::corner::MixedId;
 use crate::edge::error::Flaw;
 use crate::edge::walk::{FLAT_EDGE, SAME_FACE};
 use crate::edge::work::{EdgeForm, EdgeWork, Turn};
-use crate::gap2::edge_gap2;
+use crate::gap::segment_gap2;
 use crate::ids::{PointId, Side, Table};
 use crate::solid::Solid;
 use crate::tolerance::{SPECK, Tolerance};
@@ -37,7 +37,7 @@ impl EdgeMark {
     }
 
     fn holds(&self, p: V3) -> bool {
-        edge_gap2([p, p], self.line) <= ON_MARK
+        segment_gap2([p, p], self.line) <= ON_MARK
     }
 
     /// Whether a side of a changed solid lies on it

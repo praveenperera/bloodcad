@@ -7,8 +7,9 @@ use crate::edge::cut::{EdgeCut, Lean, angle_between, ridge_over, tool_margin};
 use crate::edge::error::Flaw;
 use crate::edge::walk::SAME_FACE;
 use crate::edge::work::{EdgeForm, EdgeShape, EdgeWork, OnSide, Turn};
-use crate::gap2::{nearest_on, point_gap2};
+use crate::gap::point_triangle_gap2;
 use crate::ids::{Side, Triangle, id};
+use crate::nearest::closest_on_segment;
 use crate::plane::Direction;
 use crate::solid::Solid;
 use crate::tolerance::SPECK;
@@ -220,7 +221,7 @@ impl EdgeWork<'_> {
                 let beside = s.pair()[k].triangle();
                 if self.chosen[k]
                     || !s.is_smooth(k)
-                    || point_gap2(at, s.triangle(beside)) > reach * reach
+                    || point_triangle_gap2(at, s.triangle(beside)) > reach * reach
                 {
                     continue;
                 }
@@ -633,7 +634,7 @@ impl Solid {
         let mut least = f64::INFINITY;
         for &t in triangles {
             let corners = self.triangle(t);
-            let gap = point_gap2(p, corners);
+            let gap = point_triangle_gap2(p, corners);
             if gap >= least {
                 continue;
             }
@@ -642,9 +643,9 @@ impl Solid {
             let n = self.normal(t).unit();
             let mut foot = p - n * (p - a).dot(n);
             for q in [
-                nearest_on(p, a, b),
-                nearest_on(p, b, c),
-                nearest_on(p, c, a),
+                closest_on_segment(p, a, b),
+                closest_on_segment(p, b, c),
+                closest_on_segment(p, c, a),
             ] {
                 if (p - q).dot(p - q) <= gap * (1.0 + 1e-12) {
                     foot = q;
@@ -669,7 +670,7 @@ fn beside_edge(edge: &[V3], p: V3) -> V3 {
     let first = (edge[1] - edge[0]).unit();
     let ahead = edge[0] + first * (p - edge[0]).dot(first).min(0.0);
     edge.windows(2)
-        .map(|w| nearest_on(p, w[0], w[1]))
+        .map(|w| closest_on_segment(p, w[0], w[1]))
         .fold(ahead, |best, q| {
             if (p - q).len() < (p - best).len() {
                 q

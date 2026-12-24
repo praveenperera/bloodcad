@@ -9,6 +9,7 @@ mod crossing;
 mod cut;
 mod error;
 mod fit;
+mod ground;
 mod miter;
 mod narrow;
 mod order;
@@ -28,10 +29,13 @@ use error::Flaw;
 use search::{EdgeSearch, Found};
 use wish::EdgeWish;
 
-use crate::ids::{Side, Table, Triangle};
+use crate::chosen::{ChosenEdges, ChosenFaces};
+use crate::ids::{Side, Table};
 use crate::solid::Solid;
 use crate::tolerance::{REACH, SPECK, Tolerance, is_off};
 use crate::vector::V3;
+
+pub(crate) use walk::{FLAT_EDGE, SAME_FACE, midway};
 
 pub use error::{EdgeError, EdgeTrouble, LargestEdge, NoEdgeRoom};
 pub use wish::ChamferSize;
@@ -40,8 +44,8 @@ pub use work::FilletStop;
 /// Some edges and the radius of the round that they get
 #[derive(Clone, Debug)]
 pub struct EdgeRound {
-    /// One side of each piece of the edges
-    pub edges: Vec<Side>,
+    /// The edges, on the solid that gets the rounds
+    pub edges: ChosenEdges,
     /// The radius in mm
     pub radius: f64,
 }
@@ -79,17 +83,18 @@ impl Solid {
     /// A radius of 0 changes nothing
     pub fn fillet(
         &self,
-        edges: &[Side],
+        edges: &ChosenEdges,
         radius: f64,
         tolerance: Tolerance,
     ) -> Result<Self, EdgeError> {
+        let sides = edges.sides_on(self)?;
         if is_off(radius) {
             return Ok(self.clone());
         }
         if !is_radius(radius) {
             return Err(EdgeError::BadSize);
         }
-        self.wished(edges, &EdgeWish::Round(radius), tolerance)
+        self.wished(sides, &EdgeWish::Round(radius), tolerance)
     }
 
     /// Rounds edges with a radius that changes evenly from stop to stop along each of them
@@ -99,10 +104,11 @@ impl Solid {
     /// chosen ones, so the rim of a hole is refused. Nothing changes when every radius is 0
     pub fn fillet_varying(
         &self,
-        edges: &[Side],
+        edges: &ChosenEdges,
         stops: &[FilletStop],
         tolerance: Tolerance,
     ) -> Result<Self, EdgeError> {
+        let sides = edges.sides_on(self)?;
         let [first, .., last] = stops else {
             return Err(EdgeError::Mismatch);
         };
@@ -121,7 +127,7 @@ impl Solid {
         if is_none {
             return Ok(self.clone());
         }
-        self.wished(edges, &EdgeWish::Stops(stops.to_vec()), tolerance)
+        self.wished(sides, &EdgeWish::Stops(stops.to_vec()), tolerance)
     }
 
     /// Rounds edges with radii of their own, all at once
@@ -139,8 +145,9 @@ impl Solid {
         let mut is_sharp = Table::filled(self.corners().len(), false);
         let mut sides = Vec::new();
         for round in rounds {
+            let own = round.edges.sides_on(self)?;
             if is_off(round.radius) {
-                for &h in &round.edges {
+                for &h in own {
                     is_sharp[h] = true;
                 }
                 continue;
@@ -148,7 +155,7 @@ impl Solid {
             if !is_radius(round.radius) {
                 return Err(EdgeError::BadSize);
             }
-            for &h in &round.edges {
+            for &h in own {
                 match radii[h] {
                     None => sides.push(h),
                     Some(r) if r != round.radius => return Err(EdgeError::BadEdge),
@@ -157,6 +164,9 @@ impl Solid {
                 radii[h] = Some(round.radius);
                 radii[self.pair()[h]] = Some(round.radius);
             }
+        }
+        if sides.is_empty() {
+            return Ok(self.clone());
         }
         let is_kept = |&h: &Side| is_sharp[h] || is_sharp[self.pair()[h]];
         if self.whole_edges(&sides).iter().any(is_kept) {
@@ -171,10 +181,11 @@ impl Solid {
     /// edge, and are refused at corners where three chosen edges meet. Sizes of 0 change nothing
     pub fn chamfer(
         &self,
-        edges: &[Side],
+        edges: &ChosenEdges,
         size: ChamferSize,
-        reference: Option<&[Triangle]>,
+        reference: Option<&ChosenFaces>,
     ) -> Result<Self, EdgeError> {
+        let edges = edges.sides_on(self)?;
         let is_none = match size {
             ChamferSize::Even(d) => is_off(d),
             ChamferSize::Uneven { on, across } => is_off(on) && is_off(across),
@@ -199,27 +210,25 @@ impl Solid {
     /// 0.01 mm does not work
     pub fn fillet_room(
         &self,
-        edges: &[Side],
+        edges: &ChosenEdges,
         most: f64,
         tolerance: Tolerance,
     ) -> Result<FilletRoom, EdgeError> {
         if !(most > LEAST_ROOM && most <= REACH) {
             return Err(EdgeError::BadSize);
         }
-        if edges.is_empty() {
-            return Ok(FilletRoom::Enough);
-        }
+        let sides = edges.sides_on(self)?;
         let wish = EdgeWish::Round(most);
         // whoever asks for the room waits for it
-        let mut search = EdgeSearch::new(self, edges, &wish, tolerance).patient();
-        if search.works(edges, &wish) == Some(true) {
+        let mut search = EdgeSearch::new(self, sides, &wish, tolerance).patient();
+        if search.works(sides, &wish) == Some(true) {
             return Ok(FilletRoom::Enough);
         }
         let Found { spot, largest } = search.limit();
         let radius = if let LargestEdge::Radius { radius, .. } = largest {
             radius
         } else {
-            self.wished(edges, &EdgeWish::Round(LEAST_ROOM), tolerance)?;
+            self.wished(sides, &EdgeWish::Round(LEAST_ROOM), tolerance)?;
             LEAST_ROOM
         };
         Ok(FilletRoom::Limited {
@@ -229,9 +238,9 @@ impl Solid {
     }
 
     /// The side of each edge that has one of the faces on its left
-    fn sides_with_left(&self, edges: &[Side], faces: &[Triangle]) -> Result<Vec<Side>, EdgeError> {
+    fn sides_with_left(&self, edges: &[Side], faces: &ChosenFaces) -> Result<Vec<Side>, EdgeError> {
         let mut is_face = Table::filled(self.triangle_count(), false);
-        for &t in faces {
+        for &t in faces.triangles_on(self)? {
             is_face[t] = true;
         }
         edges
@@ -247,7 +256,7 @@ impl Solid {
             .collect()
     }
 
-    /// Works on some edges. A refusal for their size says where, what is in the way and which size
+    /// Works on some edges, at least one. A refusal for their size says where, what is in the way and which size
     /// works
     fn wished(
         &self,
@@ -255,9 +264,6 @@ impl Solid {
         wish: &EdgeWish,
         tolerance: Tolerance,
     ) -> Result<Self, EdgeError> {
-        if sides.is_empty() {
-            return Ok(self.clone());
-        }
         let form = wish.form(self, sides)?;
         let flaw = match form.built(self, sides, tolerance) {
             Ok(made) => return Ok(made),

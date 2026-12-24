@@ -103,7 +103,7 @@ impl Onward {
         let Some(Circling { axis, .. }) = self.around else {
             return f64::INFINITY;
         };
-        let from = axis.way_to(p);
+        let from = axis.away(p);
         let inward = -from.unit().dot(way);
         if inward <= 0.0 {
             f64::INFINITY
@@ -122,7 +122,7 @@ impl Onward {
         let n = self.around.map_or(1, |Circling { axis, rate }| {
             let far = points
                 .iter()
-                .map(|&p| axis.way_to(p).len())
+                .map(|&p| axis.away(p).len())
                 .fold(0.0, f64::max);
             let sweep = (to - from) * rate.abs() * std::f64::consts::PI / 180.0;
             tolerance.facets(far.max(SPECK), sweep)
@@ -183,7 +183,7 @@ impl Solid {
         let along = self.along(h);
         let (one, other) = (self.surface_at(h), self.surface_at(self.pair()[h]));
         if let Some(axis) = one.common_axis(other) {
-            let out = axis.way_to(at);
+            let out = axis.away(at);
             let way = axis.direction.vector().cross(out);
             if out.len() > 1e-6 && way.unit().dot(along).abs() > SAME_FACE {
                 let turns = if way.dot(along) > 0.0 { 1.0 } else { -1.0 };
@@ -434,7 +434,7 @@ fn pieces_between(c: &EdgeChain, starts: &[(usize, MiterId)]) -> Vec<Piece> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::beside::squared;
+    use crate::surface::beside::squared;
     use crate::vector::v3;
 
     #[test]

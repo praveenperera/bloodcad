@@ -5,7 +5,7 @@ use crate::edge::cut::{BallSection, EdgeCut, with_ridges_in_order};
 use crate::edge::pieces::{EdgePiece, pieces};
 use crate::edge::walk::midway;
 use crate::edge::work::{EdgeChain, weld};
-use crate::gap2::nearest_on;
+use crate::nearest::closest_on_segment;
 use crate::solid::Solid;
 use crate::vector::V3;
 
@@ -225,7 +225,7 @@ impl Solid {
     fn nearest_on_chain(&self, c: &EdgeChain, p: V3) -> V3 {
         c.sides
             .iter()
-            .map(|&h| nearest_on(p, self.corner(h), self.corner(h.after())))
+            .map(|&h| closest_on_segment(p, self.corner(h), self.corner(h.after())))
             .fold(self.corner(c.first()), |best, own| {
                 if (own - p).len() < (best - p).len() {
                     own

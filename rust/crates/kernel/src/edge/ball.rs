@@ -1,15 +1,16 @@
 //! A ball that touches both faces beside an edge
 
-use crate::beside::squared;
 use crate::bounds::Bounds;
 use crate::edge::cut::{BallSection, EdgeCut, ridge_over, tool_margin};
 use crate::edge::pieces::EdgePiece;
 use crate::edge::work::EdgeChain;
 use crate::faces::FaceNumber;
-use crate::gap2::{nearest_on, point_gap2};
+use crate::gap::point_triangle_gap2;
 use crate::ids::{Id, Side, Table, Triangle};
+use crate::nearest::closest_on_segment;
 use crate::solid::Solid;
 use crate::surface::Surface;
+use crate::surface::beside::squared;
 use crate::tolerance::{SPECK, Tolerance};
 use crate::tree::BoxTree;
 use crate::vector::V3;
@@ -215,7 +216,7 @@ impl Ground<'_> {
             let f = s.faces().of[t];
             if self.is_wall(t)
                 && !faces.contains(&f)
-                && point_gap2(p, s.triangle(t)) <= reach * reach
+                && point_triangle_gap2(p, s.triangle(t)) <= reach * reach
             {
                 faces.push(f);
             }
@@ -227,9 +228,9 @@ impl Ground<'_> {
     pub(super) fn reaches_beyond(&self, center: V3, r: f64) -> bool {
         let least = (r - SPECK) * (r - SPECK);
         !self.beyond.is_empty()
-            && self
-                .near(center, r)
-                .any(|t| self.is_beyond(t) && point_gap2(center, self.solid().triangle(t)) < least)
+            && self.near(center, r).any(|t| {
+                self.is_beyond(t) && point_triangle_gap2(center, self.solid().triangle(t)) < least
+            })
     }
 
     /// The ball beside a section, moved until it touches both faces, up to `slack`. A flat has none
@@ -293,7 +294,7 @@ impl Ground<'_> {
         let (mut own, mut other) = (Vec::new(), Vec::new());
         let most = (r + reach) * (r + reach);
         for t in self.near(start, r + reach) {
-            if !self.is_wall(t) || point_gap2(start, s.triangle(t)) > most {
+            if !self.is_wall(t) || point_triangle_gap2(start, s.triangle(t)) > most {
                 continue;
             }
             // the next wall past a corner faces neither of them
@@ -397,7 +398,7 @@ impl Solid {
     fn touch_of(&self, triangles: &[Triangle], center: V3, like: V3) -> V3 {
         let gaps: Vec<f64> = triangles
             .iter()
-            .map(|&t| point_gap2(center, self.triangle(t)))
+            .map(|&t| point_triangle_gap2(center, self.triangle(t)))
             .collect();
         let least = gaps.iter().copied().fold(f64::INFINITY, f64::min);
         let reach = least.sqrt() + 2.0 * SPECK;
@@ -411,7 +412,8 @@ impl Solid {
             let foot = center - n * (center - self.corner(t.side(0))).dot(n);
             let is_at_edge = |h: Side| {
                 !self.is_smooth(h)
-                    && (nearest_on(p, self.corner(h), self.corner(h.after())) - p).len() < SPECK
+                    && (closest_on_segment(p, self.corner(h), self.corner(h.after())) - p).len()
+                        < SPECK
             };
             if (foot - p).len() > SPECK && t.sides().into_iter().any(is_at_edge) {
                 p = foot;

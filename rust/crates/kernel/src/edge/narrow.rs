@@ -6,7 +6,7 @@ use crate::edge::order::both_sides;
 use crate::edge::walk::{CutPlane, SAME_FACE};
 use crate::edge::wish::{EdgeWish, thousandths};
 use crate::edge::work::{EdgeForm, EdgeShape, EdgeWork, FilletStop, radius_at};
-use crate::gap2::edge_gap2;
+use crate::gap::segment_gap2;
 use crate::ids::{Side, Table, id};
 use crate::solid::Solid;
 use crate::tolerance::{SPECK, Tolerance};
@@ -253,7 +253,7 @@ impl Solid {
     }
 
     fn is_on_side(&self, p: V3, h: Side) -> bool {
-        edge_gap2([p, p], self.ends_of(h)) < SPECK * SPECK
+        segment_gap2([p, p], self.ends_of(h)) < SPECK * SPECK
     }
 
     /// The shares of each edge at the start and the end of its sides, the way that stops count them

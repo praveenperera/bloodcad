@@ -1,6 +1,5 @@
 //! What takes the place of each edge, and the chains and sections that follow from it
 
-use crate::beside::squared;
 use crate::edge::corner::{EdgeCorner, MixedId, PatchPlace};
 use crate::edge::cut::{EdgeCut, Lean, angle_between, ridge_over, tool_margin};
 use crate::edge::error::Flaw;
@@ -9,6 +8,7 @@ use crate::edge::miter::MiterEnd;
 use crate::edge::walk::{Crossing, CutPlane, FLAT_EDGE, TrailSpot};
 use crate::ids::{Side, Table};
 use crate::solid::Solid;
+use crate::surface::beside::squared;
 use crate::tolerance::{SPECK, Tolerance};
 use crate::trig::tan;
 use crate::vector::{ORIGIN, V2, V3, v2};

@@ -9,7 +9,7 @@ use crate::edge::error::Flaw;
 use crate::edge::roll::Sags;
 use crate::edge::work::{EdgeChain, EdgeForm, EdgeWork, Turn};
 use crate::error::ShapeErrorKind;
-use crate::gap2::{edge_gap2, point_gap2};
+use crate::gap::{point_triangle_gap2, segment_gap2};
 use crate::ids::{Id, PointId, Table, Triangle};
 use crate::solid::{Shell, Shells, Solid};
 use crate::tolerance::{LEVEL, SPECK};
@@ -42,7 +42,7 @@ impl<'a> Skin<'a> {
         found
             .into_iter()
             .map(|t| Triangle::new(t as usize))
-            .filter(move |&t| point_gap2(p, self.solid.triangle(t)) <= slack * slack)
+            .filter(move |&t| point_triangle_gap2(p, self.solid.triangle(t)) <= slack * slack)
     }
 
     fn touches(&self, p: V3, slack: f64) -> bool {
@@ -140,7 +140,7 @@ impl Step<'_> {
         self.chains
             .iter()
             .flat_map(|c| &c.sides)
-            .any(|&h| edge_gap2([p, p], [s.corner(h), s.corner(h.after())]) <= slack * slack)
+            .any(|&h| segment_gap2([p, p], [s.corner(h), s.corner(h.after())]) <= slack * slack)
     }
 
     /// Whether a point lies at any mixed corner
@@ -167,7 +167,7 @@ impl Step<'_> {
                     && piece
                         .points()
                         .iter()
-                        .any(|&p| edge_gap2([p, p], line) < SPECK * SPECK)
+                        .any(|&p| segment_gap2([p, p], line) < SPECK * SPECK)
             })
             .copied();
         at_edge
@@ -204,7 +204,9 @@ impl Step<'_> {
         let room = Bounds::of(lids.iter().flatten());
         let is_out: Table<PointId, bool> = result.points().map(|&p| {
             room.gap2(Bounds::point(p)) <= 0.0
-                && lids.iter().any(|&l| point_gap2(p, l) < SPECK * SPECK)
+                && lids
+                    .iter()
+                    .any(|&l| point_triangle_gap2(p, l) < SPECK * SPECK)
         });
         if !is_out.iter().any(|&x| x) {
             return Ok(result);
@@ -296,7 +298,7 @@ impl Step<'_> {
             around.collect(Bounds::point(p).grown(SPECK), &mut stack, &mut found);
             found
                 .iter()
-                .any(|&k| point_gap2(p, backs[k as usize]) < SPECK * SPECK)
+                .any(|&k| point_triangle_gap2(p, backs[k as usize]) < SPECK * SPECK)
                 && !self.old.touches(p, slack)
         })
     }

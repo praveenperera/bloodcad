@@ -7,7 +7,9 @@ use bloodcad_stress::arrays::{Array, array_judge};
 use bloodcad_stress::cases::{Case, Family};
 use bloodcad_stress::chains::{ChainVerdict, chain_judge, line_judge};
 use bloodcad_stress::cuts::{cut_judge, large_ball};
-use bloodcad_stress::digest::{digest_array, digest_chain, digest_edges, digest_flat, digest_pair};
+use bloodcad_stress::digest::{
+    digest_array, digest_chain, digest_edges, digest_flat, digest_pair, digest_parts,
+};
 use bloodcad_stress::drawings::{Flat, FlatVerdict, flat_judge};
 use bloodcad_stress::edges::family::Edges;
 use bloodcad_stress::judge::{Verdict, judge};
@@ -23,7 +25,7 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress arrays FAMILY|all FIRST_SEED COUNT          parts of many steps with an exact volume, area and number of shells
        stress drawings FAMILY|all FIRST_SEED COUNT        Booleans, offsets and cut corners of flat drawings
        stress cuts TRIANGLES COUNT                        pits in a large ball, each with and without what the kernel leaves out
-       stress digest pairs|chains|arrays|drawings|edges FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
+       stress digest pairs|chains|parts|arrays|drawings|edges FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
 The exit status is 0 when nothing is wrong, 1 when something is and 2 for a wrong command line";
 
 /// How many faulty seeds of a family get a line of their own
@@ -79,6 +81,7 @@ enum Task {
     Drawings(Vec<Flat>),
     DigestPairs(Vec<Family>),
     DigestChains(Vec<Family>),
+    DigestParts(Vec<Family>),
     DigestArrays(Vec<Array>),
     DigestDrawings(Vec<Flat>),
     DigestEdges(Vec<Edges>),
@@ -99,6 +102,7 @@ fn parse(args: &[String]) -> Option<Command> {
         ["digest", "chains", name, first, count] => {
             (Task::DigestChains(pairs(name)?), first, count)
         }
+        ["digest", "parts", name, first, count] => (Task::DigestParts(pairs(name)?), first, count),
         ["digest", "arrays", name, first, count] => {
             (Task::DigestArrays(arrays(name)?), first, count)
         }
@@ -306,6 +310,7 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
         ),
         Task::DigestPairs(f) => digests(&f, Family::name, seeds, digest_pair)?,
         Task::DigestChains(f) => digests(&f, Family::name, seeds, digest_chain)?,
+        Task::DigestParts(f) => digests(&f, Family::name, seeds, digest_parts)?,
         Task::DigestArrays(f) => digests(&f, Array::name, seeds, digest_array)?,
         Task::DigestDrawings(f) => digests(&f, Flat::name, seeds, digest_flat)?,
         Task::DigestEdges(f) => digests(&f, Edges::name, seeds, digest_edges)?,

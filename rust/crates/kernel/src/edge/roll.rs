@@ -1,6 +1,5 @@
 //! Whether a round is what a ball leaves that rolls along its edge
 
-use crate::beside::squared;
 use crate::bounds::Bounds;
 pub(super) use crate::edge::ball::BallRoom;
 use crate::edge::ball::{BallWalk, RolledBall};
@@ -11,6 +10,7 @@ use crate::edge::work::{EdgeChain, Turn};
 use crate::ids::Triangle;
 use crate::solid::Solid;
 use crate::surface::Surface;
+use crate::surface::beside::squared;
 use crate::tolerance::{SPECK, Tolerance};
 use crate::tree::BoxTree;
 use crate::trig::tan;
@@ -341,8 +341,8 @@ impl RollingBall {
         let mut walk = BallWalk::default();
         for _ in 0..60 {
             let (high, far) = (self.one.height_over(c)?, self.two.height_over(c)?);
-            let up = self.one.outward_beside(c)?.unit();
-            let out = self.two.outward_beside(c)?.unit();
+            let up = self.one.outward_beside(c)?.vector().unit();
+            let out = self.two.outward_beside(c)?.vector().unit();
             let along = up.cross(out);
             let square = along.dot(along);
             if square < 1e-6 {

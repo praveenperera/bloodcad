@@ -1,6 +1,6 @@
 //! The families of work on edges, by name
 
-use bloodcad_kernel::{EdgeError, Solid};
+use bloodcad_kernel::Solid;
 
 use super::corners::{CornerShape, Corners};
 use super::feet::{FootWork, feet};
@@ -18,7 +18,7 @@ pub struct Worked {
     /// Before
     pub solid: Solid,
     /// After
-    pub made: Result<Solid, EdgeError>,
+    pub made: Result<Solid, CaseError>,
 }
 
 /// One family of edges
@@ -135,7 +135,10 @@ impl Edges {
                 return Ok(mixed_posts(seed)?
                     .into_iter()
                     .flat_map(|p| [(p.bare.clone(), p.at_once), (p.bare, p.after)])
-                    .map(|(solid, made)| Worked { solid, made })
+                    .map(|(solid, made)| Worked {
+                        solid,
+                        made: made.map_err(CaseError::Edge),
+                    })
                     .collect());
             }
             Self::Refusals(_, shape) => Asks::new(shape, seed)
