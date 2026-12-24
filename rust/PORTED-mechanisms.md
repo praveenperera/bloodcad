@@ -196,6 +196,17 @@ of 0.02 to 1 mm on ways of up to 1,000 mm. Knobs are round parts in snug holes b
 | sleds | 16000 | 5701, a rib in the way or, about once in 1,000, not proven | 0 | 209 |
 | knobs | 553 | 101 that the judge itself gave up | 0 | |
 
+The next ones were each made for a fault that this engine had carried over, so the first column of numbers is the engine before its cure:
+
+| Family | What it moves | Wrong before | Wrong of 300 now |
+|---|---|---|---|
+| stills | two boxes that stand still or move alike, in every way in which boxes can be in each other | 103 of 300 | 0 |
+| gaps | a box that passes others with about the gap that is asked for | 6 of 300 | 0 |
+| stacks | loose parts on each other, over ribs and holes | 19 of 300 | 0 |
+| hubs | a loose wheel on a turning pin with a flat | 3 of 1,000 | 0 |
+| dents | a pin that goes down into the tip of a dent | 122 of 1,000 | 0 |
+| joins | two joined parts that move alike, or only at round places | 50 of 1,000 | 0 |
+
 ### Limits
 
 - Something thinner than 0.02 mm counts as contact for parts that may touch and for parts on their way in `play_of`. Something up to a
