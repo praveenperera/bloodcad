@@ -12,6 +12,7 @@ mod inlay;
 mod lean;
 mod net;
 mod nozzle;
+mod places;
 mod project;
 mod stretch;
 mod strips;

@@ -12,12 +12,14 @@ use std::sync::Arc;
 use bloodcad_kernel::{self as kernel, DetailErrorKind, MOST_STRETCH, Tolerance};
 use bloodcad_units::{Length, Quantity};
 
-use crate::drawing::Drawing;
+use crate::drawing::{Drawing, Loop};
 use crate::fault::{Fault, FaultCode, Result};
+use crate::path::Path;
 use crate::place::{Direction, Plane};
 use crate::point::{Point2, Point3};
 use crate::solid::Solid;
-use fault::Step;
+use crate::wire::Wire;
+use fault::{Made, Step};
 
 pub use free::FreeSkin;
 pub use grip::{Grip, GripEnd, GripPattern, Gripped};
@@ -67,6 +69,27 @@ impl Skin {
     pub fn turn_length(&self) -> Option<Length> {
         self.0.turn_length().map(Length::mm)
     }
+}
+
+/// Lines on faces
+impl Path {
+    /// Lays it on a face, where it bends as a drawing does. A slanted line on a cylinder becomes a
+    /// screw line, and may go around several times
+    pub fn on_skin(&self, on: &Skin) -> Result<Wire> {
+        line(self.0.on_skin(&on.0))
+    }
+}
+
+/// Outlines on faces
+impl Loop {
+    /// Lays it on a face as a closed wire, where it bends as a drawing does
+    pub fn on_skin(&self, on: &Skin) -> Result<Wire> {
+        line(self.0.loops()[0].on_skin(&on.0))
+    }
+}
+
+fn line(made: Made<kernel::Wire>) -> Result<Wire> {
+    made.map(Wire).map_err(|e| Step::Line.fault(e))
 }
 
 /// How a drawing falls onto a part: straight along the normal of a plane, against its direction

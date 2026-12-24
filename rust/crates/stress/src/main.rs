@@ -17,7 +17,7 @@ use bloodcad_stress::digest::{
     digest_frame, digest_free, digest_grip, digest_grown, digest_inlay, digest_machined,
     digest_nozzle, digest_of, digest_pair, digest_parts, digest_printing, digest_sizes,
     digest_skin, digest_steps, digest_stored, digest_stretched, digest_texture, digest_trimmed,
-    digest_walls,
+    digest_walls, digest_wire,
 };
 use bloodcad_stress::drawings::{Flat, FlatVerdict, flat_judge};
 use bloodcad_stress::frames::{FrameVerdict, Framed, frame_judge};
@@ -44,7 +44,7 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress chains FAMILY|all FIRST_SEED COUNT          runs of Booleans, each with and without what the kernel leaves out
        stress arrays FAMILY|all FIRST_SEED COUNT          parts of many steps with an exact volume, area and number of shells
        stress drawings FAMILY|all FIRST_SEED COUNT        Booleans, offsets and cut corners of flat drawings
-       stress skins FAMILY|all FIRST_SEED COUNT           details on random round walls, and drawings that fall onto balls
+       stress skins FAMILY|all FIRST_SEED COUNT           details on random round walls, drawings that fall onto balls, and lines on faces
        stress textures FAMILY|all FIRST_SEED COUNT        textures on random round walls, whole turned faces and free surfaces
        stress fields FAMILY|all FIRST_SEED COUNT          offsets, lattices, sweeps, repairs and blends from a grid
        stress free FAMILY|all FIRST_SEED COUNT            walls, blocks and filled solids from free surfaces, patches and lofts
@@ -58,7 +58,7 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress save FORMAT|all FIRST_SEED COUNT FOLDER     the files of these seeds, for another program to read
        stress cuts PART COUNT                             pits in a large part, each with and without what the kernel leaves out
        stress time cuts PART COUNT RUNS                   how long the same pits take one after the other and at once
-       stress digest pairs|chains|parts|sizes|features|machined|stored|found|arrays|drawings|skins|grips|inlays|textures|nozzles|fields|free|trimmed|stretched|frames|printing|walls|steps|files|mechanisms FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
+       stress digest pairs|chains|parts|sizes|features|machined|stored|found|arrays|drawings|skins|wires|grips|inlays|textures|nozzles|fields|free|trimmed|stretched|frames|printing|walls|steps|files|mechanisms FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
 A PART is `ball TRIANGLES`, `lattice TRIANGLES` or `file FILE.off`
 The exit status is 0 when nothing is wrong, 1 when something is and 2 for a wrong command line";
 
@@ -191,6 +191,7 @@ enum Task {
     DigestSteps(Vec<Family>),
     DigestSkins(Vec<Host>),
     DigestGrips(Vec<Host>),
+    DigestWires(Vec<Host>),
     DigestTextures(Vec<TextureRun>),
     DigestInlays,
     DigestNozzles(Vec<Flat>),
@@ -283,6 +284,7 @@ fn parse(args: &[String]) -> Option<Command> {
         }
         ["digest", "skins", name, first, count] => (Task::DigestSkins(hosts(name)?), first, count),
         ["digest", "grips", name, first, count] => (Task::DigestGrips(hosts(name)?), first, count),
+        ["digest", "wires", name, first, count] => (Task::DigestWires(hosts(name)?), first, count),
         ["digest", "textures", name, first, count] => {
             (Task::DigestTextures(textures(name)?), first, count)
         }
@@ -871,6 +873,7 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
         Task::DigestSteps(f) => digests(&f, Family::name, seeds, digest_steps)?,
         Task::DigestSkins(f) => digests(&f, Host::name, seeds, digest_skin)?,
         Task::DigestGrips(f) => digests(&f, Host::name, seeds, digest_grip)?,
+        Task::DigestWires(f) => digests(&f, Host::name, seeds, digest_wire)?,
         Task::DigestTextures(f) => digests(&f, TextureRun::name, seeds, digest_texture)?,
         Task::DigestInlays => digests(&[()], |()| "inlay", seeds, |(), seed| digest_inlay(seed))?,
         Task::DigestNozzles(f) => digests(&f, Flat::name, seeds, digest_nozzle)?,

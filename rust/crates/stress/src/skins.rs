@@ -4,6 +4,7 @@ mod falls;
 mod grips;
 mod inlays;
 mod textures;
+mod wires;
 
 use std::f64::consts::PI;
 
@@ -21,6 +22,7 @@ use crate::drawings::{Flat, gap};
 pub use grips::GripCase;
 pub use inlays::InlayCase;
 pub use textures::{FreeWall, LaidTexture, Relief, TextureRun, Turning};
+pub use wires::WireCase;
 
 /// The round faces that a drawing goes on
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,11 +63,13 @@ pub enum SkinRun {
     Inlay,
     /// A drawing that falls onto a ball
     Fall,
+    /// Lines of a drawing on a wall
+    Wire,
 }
 
 impl SkinRun {
     /// All of them
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Wall(Host::Tube),
         Self::Wall(Host::Funnel),
         Self::Wall(Host::Shell),
@@ -73,6 +77,7 @@ impl SkinRun {
         Self::Grip,
         Self::Inlay,
         Self::Fall,
+        Self::Wire,
     ];
 
     /// The word for it on the command line
@@ -82,6 +87,7 @@ impl SkinRun {
             Self::Grip => "grip",
             Self::Inlay => "inlay",
             Self::Fall => "fall",
+            Self::Wire => "wire",
         }
     }
 
@@ -92,6 +98,7 @@ impl SkinRun {
             Self::Grip => grips::grip_judge(seed),
             Self::Inlay => inlays::inlay_judge(seed),
             Self::Fall => falls::fall_judge(seed),
+            Self::Wire => wires::wire_judge(seed),
         }
     }
 }

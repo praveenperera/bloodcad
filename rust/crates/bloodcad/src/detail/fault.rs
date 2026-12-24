@@ -26,6 +26,7 @@ pub(super) enum Step {
     Pierce,
     RaiseAlong,
     EngraveAlong,
+    Line,
     Grip,
     RaiseTexture,
     EngraveTexture,
@@ -54,6 +55,7 @@ impl Step {
             Self::Pierce => "cut through a wall",
             Self::RaiseAlong => "raise along",
             Self::EngraveAlong => "engrave along",
+            Self::Line => "lay a line on a face",
             Self::Grip => "grip",
             Self::RaiseTexture | Self::RaiseFreeTexture => "raise a texture",
             Self::EngraveTexture | Self::EngraveFreeTexture => "engrave a texture",
@@ -70,6 +72,7 @@ impl Step {
             Self::Engrave
             | Self::Pierce
             | Self::EngraveAlong
+            | Self::Line
             | Self::Grip
             | Self::EngraveTexture
             | Self::EngraveFreeTexture
@@ -80,9 +83,12 @@ impl Step {
 
     fn kind(self) -> Kind {
         match self {
-            Self::Raise | Self::Engrave | Self::Pierce | Self::RaiseAlong | Self::EngraveAlong => {
-                Kind::Drawing
-            }
+            Self::Raise
+            | Self::Engrave
+            | Self::Pierce
+            | Self::RaiseAlong
+            | Self::EngraveAlong
+            | Self::Line => Kind::Drawing,
             Self::Grip => Kind::Grip,
             Self::RaiseTexture | Self::EngraveTexture => Kind::Texture,
             Self::RaiseFreeTexture | Self::EngraveFreeTexture => Kind::FreeTexture,
@@ -207,7 +213,10 @@ impl Step {
                     }
                 }),
             ),
-            Error::TooDeep => (FaultCode::DetailTooDeep, None),
+            Error::TooDeep => (
+                FaultCode::DetailTooDeep,
+                (self == Self::Line).then_some("keep the line away from the tip of the cone"),
+            ),
             Error::OffFace => (
                 FaultCode::OffFace,
                 Some(match self.kind() {

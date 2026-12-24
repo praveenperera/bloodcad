@@ -21,4 +21,5 @@ mod detail {
     mod through;
     mod turned;
     mod unrolled;
+    mod wires;
 }

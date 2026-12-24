@@ -56,7 +56,14 @@ fn drawings_that_fall_onto_balls_far_from_the_origin() {
     // the shapes of two drawings only touch, so there are none
     assert_eq!(solids(SkinRun::Fall, 1..41), 38);
 }
+
 #[test]
 fn inlays_with_and_without_a_lip() {
     assert_eq!(solids(SkinRun::Inlay, 1..41), 40);
+}
+
+#[test]
+fn lines_that_follow_a_face() {
+    // four kinds of wall in turn. The paths that leave a ball or a barrel are refused
+    assert_eq!(solids(SkinRun::Wire, 1..19), 11);
 }

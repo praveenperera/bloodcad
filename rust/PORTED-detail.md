@@ -6,7 +6,8 @@ raised, engraved, cut through and projected both ways, and every corner, triangl
 compared. `stress digest grips` did it with 2,000 grips, `stress digest textures all 1 320` with 4,480 textures and
 `stress digest inlays all 1 3200` with 3,200 inlays. `stress digest nozzles all 1 660` compared what a line leaves of 3,960 drawings
 of six kinds. `stress digest textures`
-also did it with 1,600 textures on free surfaces of four kinds. The numbers of a nozzle for grips and textures are the same for 1,840 grips and 1,232 textures.
+also did it with 1,600 textures on free surfaces of four kinds. `stress digest wires all
+1 1000` compared the lines of 4,000 drawings and paths on walls. The numbers of a nozzle for grips and textures are the same for 1,840 grips and 1,232 textures.
 
 ## Drawings on faces
 
@@ -20,7 +21,7 @@ also did it with 1,600 textures on free surfaces of four kinds. The numbers of a
 | `detail_through` | `detail/through.rs` | same |
 | `detail_project` | `detail/project.rs` | same |
 | `detail_ground` | `detail/{stretch,whole}.rs`, `detail/texture/ground.rs` | same |
-| `detail_places` | none yet | wires on a skin need wires in space |
+| `detail_places` | `detail/places.rs`, `Skin::place` in `skin.rs` | same |
 | `detail_grip` | `detail/grip.rs` | same |
 | `detail_texture` | `detail/{heights,texture}.rs`, `detail/texture/{net,sheet,ground,ends,build}.rs` | same |
 | `detail_inlay` | `detail/inlay.rs`, `detail/inlay/{column,floor}.rs`, `plane_fit.rs` | same |
@@ -28,7 +29,7 @@ also did it with 1,600 textures on free surfaces of four kinds. The numbers of a
 | `detail_free` | `detail/texture/free.rs`, `detail/texture/free/{way,bent,net}.rs`, `detail/texture/ground.rs` | same |
 
 Models use these through `bloodcad`: `Solid::{skin_at, raised, engraved, pierced, raised_along, engraved_along}`, `Skin`,
-`Projection`, `Projected` and `Unrolled::skin`, as [docs/detail.md](docs/detail.md) shows, and
+`Projection`, `Projected`, `Unrolled::skin`, `Path::on_skin` and `Loop::on_skin`, as [docs/detail.md](docs/detail.md) shows, and
 `Solid::{gripped, whole_skin_at, raised_texture, engraved_texture}` with `Grip`, `HeightMap` and `Texture`, as
 [docs/textures.md](docs/textures.md) shows. On free surfaces it is `FreeSurface::{skin_at,
 whole_skin}`, `FreeSkin` and `Solid::{raised_free_texture, engraved_free_texture}`. `Solid::{inlaid, inlaid_along}` with `Inlay` and `InlayLip`, and `Nozzle` with its checks, are in
@@ -92,7 +93,7 @@ bends more tightly than the relief is deep. `stress skins inlay 1 3000` judges 3
 ### Tests of Blood that wait
 
 - A texture on a loft with shaped ends, which waits for `loft_shaped`
-- Wires on a skin, which are most of `detail_places_tests` and parts of the tests for balls and turned faces
+- A rod that follows a wire on a face, which waits for `sweep`
 
 The pipes of `stress textures free-pipe` are a tube around a bend by a formula, as sweeps of free surfaces are not here yet. Both engines get the
 same ones for the comparison.

@@ -34,7 +34,9 @@ pub use frames::digest_frame;
 pub use free::digest_free;
 pub use parts::digest_parts;
 pub use sizes::digest_sizes;
-pub use skins::{digest_grip, digest_inlay, digest_nozzle, digest_skin, digest_texture};
+pub use skins::{
+    digest_grip, digest_inlay, digest_nozzle, digest_skin, digest_texture, digest_wire,
+};
 pub use steps::digest_steps;
 pub use stored::{digest_found, digest_stored};
 pub use stretched::digest_stretched;
