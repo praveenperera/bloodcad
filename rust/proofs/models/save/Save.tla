@@ -193,7 +193,7 @@ End(r, step, word) ==
     /\ pc' = [pc EXCEPT ![r] = step]
     /\ told' = [told EXCEPT ![r] = word]
     /\ mind' = [mind EXCEPT ![r] = ""]
-    /\ held' = [held EXCEPT ![r] = IF Fault = "keeps lock" THEN @ ELSE {}]
+    /\ held' = [held EXCEPT ![r] = IF Fault \in {"keeps lock", "waits"} THEN @ ELSE {}]
     /\ seen' = [seen EXCEPT ![r] = [f \in Folders |-> NoRecord]]
     /\ saw' = [saw EXCEPT ![r] = [f \in Folders |-> NoFiles]]
     /\ turn' = [turn EXCEPT ![r] = 1]
@@ -226,6 +226,7 @@ Start(r) ==
 (* `Lock::on` gives up when another export has the folder *)
 Lock(r) ==
     /\ pc[r] = "lock"
+    /\ Fault = "waits" => \A s \in Runs \ {r} : Here(r) \notin held[s]
     /\ IF DiskLocks /\ \E s \in Runs \ {r} : Here(r) \in held[s]
        THEN End(r, "ended", "busy")
        ELSE /\ held' = [held EXCEPT ![r] = @ \cup {Here(r)}]
@@ -365,7 +366,7 @@ DuringHalf(r) == Writes(r, "during-half", FALSE, NoRecord, FALSE) /\ Go(r, "duri
 DuringWhole(r) == Writes(r, "during", TRUE, During(r, Here(r)), Marks(r) /\ Fault # "no mark") /\ Go(r, "during-move")
 ToMove(r, from) ==
     /\ turn' = [turn EXCEPT ![r] = IF NextChange(r, from) = 4 THEN 1 ELSE NextChange(r, from)]
-    /\ Go(r, IF NextChange(r, from) # 4 THEN "move" ELSE "remove")
+    /\ Go(r, IF NextChange(r, from) # 4 /\ (Fault = "stops early" => from = 1) THEN "move" ELSE "remove")
 DuringMove(r) == Lists(r, "during-move") /\ ToMove(r, 1) /\ UNCHANGED <<told, mind, cut>>
 
 (* `Plan::move_all` and the rest of `Plan::replace` *)
@@ -374,7 +375,7 @@ Move(r) ==
     /\ Fault = "asks late" => ~IsForeign(r, Here(r), PathOf(r))
     /\ LET f == Here(r) IN
        /\ new[f][turn[r]] # None
-       /\ disk' = [disk EXCEPT ![f][PathOf(r)] = new[f][turn[r]]]
+       /\ disk' = [disk EXCEPT ![f][PathOf(r)] = IF Fault = "wrong copy" /\ turn[r] < 3 /\ new[f][turn[r] + 1] # None THEN new[f][turn[r] + 1] ELSE new[f][turn[r]]]
        /\ new' = [new EXCEPT ![f][turn[r]] = None]
        /\ lost' = (lost \/ disk[f][PathOf(r)] = Mine)
        /\ changed' = [changed EXCEPT ![r] = TRUE]
@@ -587,7 +588,7 @@ Clears == Idle => \A f \in Folders : IsOurs(f)
 LastWorks == Last \in Runs =>
     \/ told[Last] \in {"", "done"}
     \/ told[Last] = "cut off" /\ ~Removes(Last) /\ \E f \in Folders : flag[f]
-    \/ told[Last] = "refused" /\ \E f \in Folders, p \in Paths : HasFile(Last, p) /\ disk[f][p] = Mine
+    \/ told[Last] = "refused" /\ \E f \in Folders, p \in Paths : HasFile(Last, p) /\ ~IsPicture(p) /\ disk[f][p] = Mine
 
 (* No export writes over the work of a person *)
 KeepsWork == ~lost
