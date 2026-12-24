@@ -110,6 +110,8 @@ ball in halves whose rim does not say which half is meant.
 - **A corner that is off the tip of a cone by the digits of a file is the tip.** Blood gives the face a sliver
 - **The search for a place on a surface goes on where its steps ran out**, and does not take the last one for an answer. In Blood an edge
   can lie 0.00006 mm beside its surface
+- **A turned surface that starts beside a knot by a rounding starts at the knot.** Its pole was there twice otherwise, and a search beside
+  the pole could stop at it. Blood has this fault too
 - More refusals carry a place
 
 ## Frames and trusses

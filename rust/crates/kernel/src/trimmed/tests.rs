@@ -6,6 +6,7 @@ use super::{
 };
 use crate::plane::{Axis, Direction};
 use crate::tolerance::Tolerance;
+use crate::trig::{cos, sin};
 use crate::vector::{ORIGIN, V3, v2, v3};
 
 const EVEN: [f64; 4] = [0.0, 0.0, 1.0, 1.0];
@@ -72,6 +73,47 @@ fn a_search_from_the_far_side_does_not_stop_on_its_way() {
             assert!(off < 1e-9, "{i} {j} {off}");
         }
     }
+}
+
+#[test]
+fn places_beside_the_poles_of_a_turned_egg_are_found() {
+    let center = v3(7.1, -3.3, 1.7);
+    let mut missed = Vec::new();
+    for lean in 0..12 {
+        let lean = 0.3 + f64::from(lean) / 12.0 * 2.0 * PI;
+        // two directions square to each other
+        let y = v3(cos(lean) * 0.8, sin(lean) * 0.8, 0.6);
+        let x = v3(sin(lean), -cos(lean), 0.0);
+        let z = x.cross(y);
+        let egg = EdgeCurve::Ellipse {
+            center,
+            x: x * 3.0,
+            y: y * 7.0,
+        };
+        let axis = Axis {
+            through: center,
+            direction: Direction::new(y).unwrap(),
+        };
+        // the second half starts at a knot, which rounding can miss by the last digits
+        let whole = SurfaceSpline::turned(&egg, axis, &[center + x * 3.0], None).unwrap();
+        for low in [0.5, 0.5f64.next_down().next_down()] {
+            let half = whole.spline.clone().with_v_ends((low, 1.0));
+            let s = SplineSheet::new(&half, true, Tolerance::STANDARD);
+            // so close to a pole that every row of places beside it is farther away
+            for (angle, end) in [(0.05, 1.0), (0.05, -1.0), (0.2, 1.0), (0.2, -1.0)] {
+                for i in 0..12 {
+                    let around = f64::from(i) / 12.0 * 2.0 * PI;
+                    let out = x * cos(around) + z * sin(around);
+                    let p = center + out * (3.0 * sin(angle)) + y * (7.0 * end * cos(angle));
+                    let off = s.at(s.nearest(p, None)).at.distance_to(p);
+                    if off > 1e-9 {
+                        missed.push((lean, low, angle * end, i, off));
+                    }
+                }
+            }
+        }
+    }
+    assert!(missed.is_empty(), "{} {missed:?}", missed.len());
 }
 
 #[test]

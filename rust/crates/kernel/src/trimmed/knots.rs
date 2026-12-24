@@ -95,7 +95,14 @@ impl Knots {
     }
 
     /// The same row, of which only the part from `low` to `high` is there
+    ///
+    /// An end that rounding put beside a knot is that knot, as no piece may be so short
     pub(super) fn with_ends(self, (low, high): (f64, f64)) -> Self {
+        let on_knot = |t: f64| {
+            let is_same = |k: &f64| (k - t).abs() < 1.0 / MOST_KNOT_PARTS;
+            self.row.iter().copied().find(is_same).unwrap_or(t)
+        };
+        let (low, high) = (on_knot(low), on_knot(high));
         Self { low, high, ..self }
     }
 
