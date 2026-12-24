@@ -24,7 +24,9 @@ pub struct ControlOptions {
     /// Where the pieces within a row begin and end. An open row of `n` points needs `n + degree + 1`
     /// numbers that never fall, with repeated ones written out. A ring needs `n + 1`, for one round.
     /// A number may stand there as often as the degree says, and at the ends of an open row once
-    /// more. The first and the last of a ring are the same place and count as one.
+    /// more. The first and the last of a ring are the same place and count as one. In an open row
+    /// the surface runs from number `degree` to number `n`, counted from 0, and each has to differ
+    /// from its neighbor in there, or the first or last point would not pull at all.
     /// Left out, all pieces are equally long, and open rows begin and end at their first and last
     /// point
     pub knots_along: Option<Vec<f64>>,

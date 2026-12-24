@@ -133,5 +133,6 @@ Models use these through `bloodcad`: `Bar`, `Solid::frame` and `FrameOptions`. [
 ### Changed on purpose
 
 - Every refusal has a place where one shows it
+- A radius of the balls that is not above zero is no size (`BadBall`). Blood says that such balls are too small
 - Whether a frame may fall apart is `FrameBodies::One` or `Several`, and not `true`
 - In `bloodcad` a bar goes from place to place. Nobody numbers points, so no number can be wrong and no point can be left over
