@@ -23,7 +23,7 @@ pub(super) fn register(all: &mut Registry) {
 fn shapes(all: &mut Registry) {
     all.function(
         "painted",
-        "the solid with a color for the whole and for some faces, for a `body` with several `filaments`. It has none yet",
+        "the solid with a color for the whole and for some faces, for a `painted_body`. It has none yet",
         ["solid"],
         |solid: Solid| solid.painted(),
     );
