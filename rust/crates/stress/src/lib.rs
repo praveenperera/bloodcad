@@ -5,6 +5,7 @@
 
 pub mod answer;
 pub mod arrays;
+pub mod broken;
 pub mod cases;
 pub mod chains;
 pub mod cuts;
@@ -25,6 +26,7 @@ pub mod skins;
 mod steps;
 pub mod stored;
 pub mod stretched;
+pub mod thinned;
 pub mod trimmed;
 pub mod truth;
 pub mod written;

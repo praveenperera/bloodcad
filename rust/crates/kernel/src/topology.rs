@@ -26,11 +26,11 @@ use crate::tolerance::REACH;
 use crate::trig::atan2;
 use crate::vector::V3;
 
+pub(crate) use faces::FACE_FLAT;
 use faces::FaceGroups;
 
 pub use curvature::Curvature;
 pub use edges::{Edge, EdgeKind, Vertex};
-pub(crate) use faces::FACE_FLAT;
 pub use faces::Face;
 pub use finder::{
     EdgeFinder, EdgeRule, EdgeShape, FaceFinder, FaceRule, FaceShape, Finder, FinderOrder,

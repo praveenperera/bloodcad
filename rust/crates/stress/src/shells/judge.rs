@@ -19,6 +19,13 @@ const ON_PLANE: f64 = 1e-6;
 /// facets of a round old face stand back
 const SLACK: f64 = 0.05;
 
+/// The walls of two faces that bend by up to 30 degrees end in a corner that stands out by as much
+/// as this, in thicknesses. With more than two faces there it is a little more than for two
+const CORNER: f64 = 1.04;
+
+/// The cosine of the largest bend that ends in such a corner
+const SAME_CORNER: f64 = 0.866;
+
 /// How far a wall is off where it is the farthest off
 #[derive(Clone, Copy, Debug, Default)]
 pub struct WallMiss {
@@ -209,14 +216,18 @@ impl Judge<'_> {
             case, faces, slack, ..
         } = self;
         let wall = case.wall;
-        // on the plane of an open face the wall ends, and beyond it there is none
-        if case.is_near_open(p, 2.0 * slack) {
-            return;
-        }
         let Some(near) = faces.nearest(p) else {
             return;
         };
         let face = faces.triangles[near.on];
+        // on the plane of an open face the wall ends, and beyond it there is none
+        if case.is_near_open(p, 2.0 * slack) {
+            if case.work == WallWork::Around {
+                look.spots += 1;
+                look.thick.add(self.height_at_end(p, near) - wall, p);
+            }
+            return;
+        }
         if case.is_beyond_end(p, face) || near.gap < 1e-4 {
             return;
         }
@@ -235,12 +246,52 @@ impl Judge<'_> {
         // the end of a wall around a part, beyond a rim that leans out. The nearest place is on the
         // rim then, or as close to it as the end may be off
         if case.work == WallWork::Around && case.is_near_open(foot_on(p, face), *slack) {
+            look.spots += 1;
+            look.thick.add(self.height_at_end(p, near) - wall, p);
             return;
         }
         look.spots += 1;
         look.thin.add(wall - near.gap, p);
         if near.gap > wall {
-            look.thick.add(case.height_over(faces, p, near) - wall, p);
+            let over = case.height_over(faces, p, near);
+            look.thick
+                .add(over - wall.max(self.corner_over(p, near)), p);
+        }
+    }
+
+    /// How far a place at the end of a wall stands over the planes of the old faces that end there
+    ///
+    /// The end lies in line with the open face. Around a rim that leans out it reaches farther to
+    /// the side than the wall is thick, but no farther from these planes
+    fn height_at_end(&self, p: V3, near: Closest) -> f64 {
+        let foot = foot_on(p, self.faces.triangles[near.on]);
+        self.faces
+            .touching(foot)
+            .filter(|t| !self.case.open.iter().any(|o| t.iter().all(|&q| o.holds(q))))
+            .map(|t| (p - foot).dot(normal(t)))
+            .fold(0.0, f64::max)
+    }
+
+    /// How far a wall may reach from a place where the old faces bend a little
+    ///
+    /// Their walls meet in one corner there without a round, as over the facets of a rod. It lies
+    /// at the thickness from the planes of all these faces, and so a little farther from the place
+    /// Beside a sharp edge there is nothing to spare, as the wall goes around that in a round
+    fn corner_over(&self, p: V3, near: Closest) -> f64 {
+        let wall = self.case.wall;
+        let foot = foot_on(p, self.faces.triangles[near.on]);
+        let ways: Vec<V3> = self.faces.touching(foot).map(normal).collect();
+        let bends_little = ways
+            .iter()
+            .all(|a| ways.iter().all(|b| a.dot(*b) >= SAME_CORNER));
+        let highest = ways
+            .iter()
+            .map(|n| (p - foot).dot(*n).abs())
+            .fold(0.0, f64::max);
+        if bends_little && highest <= wall + self.slack {
+            near.gap.min(CORNER * wall)
+        } else {
+            wall
         }
     }
 
@@ -448,15 +499,18 @@ impl WallCase {
         let mut faults = Vec::new();
         let by = match self.work {
             WallWork::Inside => 0.0,
-            WallWork::Around | WallWork::Grown => self.wall,
+            // the widest place can be one where the faces bend a little
+            WallWork::Around | WallWork::Grown => CORNER * self.wall,
             WallWork::Shrunk => -self.wall,
         };
         // the exact way measures from true rounds, which stand out over their facets by up to the
         // tolerance
         let most = grown(self.part.bounds(), by + 0.01 + 1e-6);
-        let is = made.bounds();
-        if !(most.holds(is)) {
-            faults.push(format!("{is:?} is out of {most:?}"));
+        // the end around a rim that leans out reaches farther, and is looked at on its own
+        let is_end = |p: V3| self.work == WallWork::Around && self.is_near_open(p, ON_PLANE);
+        let is_out = |&p: &V3| !(is_end(p) || most.holds(Bounds { low: p, high: p }));
+        if let Some(p) = made.points().iter().copied().find(is_out) {
+            faults.push(format!("{p:?} is out of {most:?}"));
         }
         let more = made.volume() - self.part.volume();
         if self.work != WallWork::Around && (more > 0.0) != (self.work == WallWork::Grown) {

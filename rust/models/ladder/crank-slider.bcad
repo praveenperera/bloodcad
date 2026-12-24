@@ -1,0 +1,40 @@
+//! A small model that turns a crank into a movement back and forth
+
+/// From the axis of the crank to its pin
+input throw: Length = 15mm in 8mm..=16mm
+
+let rod_length = 50mm
+
+fn build() -> Result<Design> {
+    let reach = throw + rod_length
+    let post = cylinder(radius: 4mm, height: 6.6mm, at: (0mm, 0mm, 4mm))?
+    let plate = box(width: 140mm, depth: 50mm, height: 5mm, center: (40mm, 0mm, 2.5mm))?
+    let rail = polygon([(14.3mm, 4mm), (14.3mm, 10.6mm), (8.3mm, 10.6mm), (8.3mm, 10mm), (10.3mm, 8mm), (10.3mm, 4mm)])?
+        .extrude(66mm, on: SIDE.moved((24mm, 0mm, 0mm))?)?
+    let base = join_all([plate, post, rail, rail.moved(mirror(through: FRONT))?])?
+    let wheel = cylinder(radius: 20mm, height: 6mm, at: (0mm, 0mm, 5.4mm))?
+        .cut(cylinder(radius: 4.2mm, height: 8mm, at: (0mm, 0mm, 4.4mm))?)?
+        .join(pin(throw)?)?
+    let ends = circle(radius: 6mm)?.join(circle(radius: 6mm, at: (rod_length, 0mm))?)?
+    let arm = ends.join(rectangle(width: rod_length, height: 12mm, at: (rod_length / 2, 0mm))?)?
+    let rod = arm.cut(circle(radius: 3.2mm)?)?.cut(circle(radius: 3.2mm, at: (rod_length, 0mm))?)?
+        .extrude(5mm, on: GROUND.moved((throw, 0mm, 11.8mm))?)?
+    let section = [(-10mm, 5.4mm), (10mm, 5.4mm), (10mm, 7.7mm), (8mm, 9.7mm), (8mm, 11.4mm), (-8mm, 11.4mm), (-8mm, 9.7mm), (-10mm, 7.7mm)]
+    let slider = polygon(section)?.extrude(24mm, on: SIDE.moved((reach - 12mm, 0mm, 0mm))?)?.join(pin(reach)?)?
+    let base = part("base", base)?
+    let crank = part("crank", wheel)?
+    let rod = part("rod", rod)?
+    let slider = part("slider", slider)?
+    design(
+        parts: [base, crank, rod, slider],
+        fits: [
+            clearance(base, crank, gap: 0.2mm)?,
+            clearance(crank, rod, gap: 0.2mm)?,
+            clearance(rod, slider, gap: 0.2mm)?,
+            clearance(base, slider, gap: 0.3mm)?,
+        ],
+    )
+}
+
+/// A pin that begins inside of the part that carries it
+fn pin(x: Length) -> Result<Solid> { cylinder(radius: 3mm, height: 7.2mm, at: (x, 0mm, 10mm)) }

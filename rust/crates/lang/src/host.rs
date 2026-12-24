@@ -5,21 +5,24 @@
 use std::rc::Rc;
 
 use bloodcad::{
-    Axis, BoreEnd, BoreStep, Bounds3, Direction, EdgeShape, Fault, FaultCode, FaultPlace,
-    FeatureKind, FileUnit, Fit, Gripped, HoleEnd, LatticeSurface, MainBox, OpenEnds, OutlineShape,
-    PictureChannel, Plane, Point2, Point3, Printer, Projected, RoundLetters, ScaleSource,
-    ShaftFlat, Skin, Solid, Summary, Surface, TextAlign, TextRoom, Textured, WholeSkin,
+    Axis, BoreEnd, BoreStep, Bounds3, Direction, DrawnWidth, EdgeShape, Fault, FaultCode,
+    FaultPlace, FeatureKind, FileUnit, Fit, FrameBodies, GripPrint, Gripped, HoleEnd, Inlaid,
+    LatticeSurface, Legibility, LineEnds, MainBox, OpenEnds, OutlineShape, PictureChannel, Plane,
+    Point2, Point3, PrintedFace, Printer, Projected, ReliefPrint, RoundLetters, RoundRoom,
+    ScaleSource, ShaftFlat, Skin, Solid, Summary, Surface, SurfaceSpot, TextAlign, TextRoom,
+    TexturePrint, Textured, WallSide, WholeSkin,
 };
 use bloodcad_units::{
     Angle, Area, Density, Force, Length, Mass, Pressure, Time, Torque, Typed, Volume,
 };
 
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
-use crate::hint::hint_of;
+use crate::hint::{hint_of, without_noise};
 use crate::kinds::{AnyCode, Code, Element, Elements, Kind, KindId, Text, Variant};
 use crate::lexer::MOST_INT;
 use crate::machine::{Cause, Flow, GrowingList, Machine, Raised, Real, halt};
 use crate::place::{Place, alone, record};
+use crate::sdk::{CutGrip, LaidTexture};
 use crate::source::Span;
 use crate::types::{Choice, Record, Type};
 
@@ -110,14 +113,25 @@ pub fn raised_problem(raised: &Raised) -> Diagnostic {
     let mut problem = match &*raised.cause {
         Cause::Own(reason) => Diagnostic::new(ErrorCode::Refused, raised.span, reason.letters()),
         Cause::Step(fault) => {
-            let mut problem =
-                Diagnostic::new(ErrorCode::Geometry, raised.span, raised.cause.to_string());
+            let mut problem = Diagnostic::new(
+                ErrorCode::Geometry,
+                raised.span,
+                without_noise(&raised.cause.to_string()),
+            );
             problem.details.push(("code", fault.code.as_str().into()));
-            problem.found = fault.measured.map(|found| found.to_string());
-            problem.expected = fault.required.map(|required| required.to_string());
+            let found = fault.measured.map(|found| found.to_string());
+            let expected = fault.required.map(|required| required.to_string());
+            let short = |text: &Option<String>| text.as_deref().map(without_noise);
+            // two values that differ by noise alone have to look different
+            let is_close = short(&found) == short(&expected);
+            [problem.found, problem.expected] = if is_close {
+                [found, expected]
+            } else {
+                [short(&found), short(&expected)]
+            };
             let place = fault.place.map(|place| match place {
-                FaultPlace::Drawing(at) => at.to_string(),
-                FaultPlace::Space(at) => at.to_string(),
+                FaultPlace::Drawing(at) => without_noise(&at.to_string()),
+                FaultPlace::Space(at) => without_noise(&at.to_string()),
             });
             problem.details.extend(place.map(|place| ("near", place)));
             problem.hint = hint_of(fault);
@@ -278,6 +292,10 @@ closed! {
     OpenEnds, "OpenEnds", [OpenEnds::None, OpenEnds::Low, OpenEnds::High, OpenEnds::Both].map(|own| (own, format!("{own:?}")));
     BoreEnd, "BoreEnd", [BoreEnd::Level, BoreEnd::Sloped, BoreEnd::Uneven].map(|own| (own, format!("{own:?}")));
     LatticeSurface, "LatticeSurface", [LatticeSurface::Gyroid, LatticeSurface::SchwarzP, LatticeSurface::Diamond].map(|own| (own, format!("{own:?}")));
+    LineEnds, "LineEnds", [LineEnds::Open, LineEnds::Ring].map(|own| (own, format!("{own:?}")));
+    WallSide, "WallSide", [WallSide::Front, WallSide::Back, WallSide::Middle].map(|own| (own, format!("{own:?}")));
+    FrameBodies, "FrameBodies", [FrameBodies::One, FrameBodies::Several].map(|own| (own, format!("{own:?}")));
+    PrintedFace, "PrintedFace", [PrintedFace::Up, PrintedFace::Upright].map(|own| (own, format!("{own:?}")));
     WhichFault, "FaultCode", WhichFault::all();
     Fit, "Fit", Fit::ALL.map(|fit| (fit, format!("{fit:?}")));
     TextAlign, "TextAlign", [TextAlign::Left, TextAlign::Center, TextAlign::Right].map(|own| (own, format!("{own:?}")));
@@ -348,6 +366,10 @@ open_enums! {
             Torus(axis: Axis, ring: Length, tube: Length, hollow: bool) [Surface::Torus { axis, ring, tube, hollow }];
         "a curve that is turned around an axis, such as the side of a vase" Turned(axis: Axis) [Surface::Turned { axis }];
         "any other shape" Free() [Surface::Free];
+    }
+    RoundRoom {
+        "all of what was asked for" Enough() [RoundRoom::Enough];
+        "only up to this radius, and a place on the edge that stops it" Limited(radius: Length, at: Point3) [RoundRoom::Limited { radius, at }];
     }
     EdgeShape {
         "on one line" Straight(along: Direction) [EdgeShape::Straight { along }];
@@ -420,6 +442,41 @@ macro_rules! open_structs {
 }
 
 open_structs! {
+    SurfaceSpot {
+        "the place" at: Point3 = |own: &Self| own.at;
+        "the direction away from the front" front: Direction = |own: &Self| own.front;
+    }
+    Inlaid {
+        "the part without the room for the inlay" body: Solid = |own: &Self| own.body.clone();
+        "what fills the room, or all of it but the gap" inlay: Solid = |own: &Self| own.inlay.clone();
+    }
+    ReliefPrint {
+        "at least two layers on a face that looks up, or half a line on an upright one" depth_shows: bool = |own: &Self| own.depth_shows;
+        "what hangs in the air on an upright face sticks out by at most two lines" ledges_hold: bool = |own: &Self| own.ledges_hold;
+    }
+    GripPrint {
+        "from the crests to the bottoms of the grooves, after a round line has rounded both" depth_left: Length = |own: &Self| own.depth_left;
+        "how far the steepest flank leans out over the layers below it, from upright" overhang: Angle = |own: &Self| own.overhang;
+        "at least half of the depth and 0.2 mm are left, and `overhang` is at most 45 degrees" holds: bool = |own: &Self| own.holds;
+    }
+    TexturePrint {
+        "from the lowest to the highest point, after a round line has rounded them" depth_left: Length = |own: &Self| own.depth_left;
+        "how much of the ups and downs is left, from 0 to 1" detail_left: f64 = |own: &Self| own.detail_left;
+        "`depth_left` has at least two layers on a face that looks up, or half a line on an upright one" depth_shows: bool = |own: &Self| own.depth_shows;
+        "how far the steepest flank leans out, from upright. Zero on a face that looks up" overhang: Angle = |own: &Self| own.overhang;
+        "the depth shows, at least half of the detail is left, and `overhang` is at most 45 degrees" holds: bool = |own: &Self| own.holds;
+    }
+    DrawnWidth {
+        "the diameter of the circle that fits between the edges" width: Length = |own: &Self| own.width;
+        "its center" at: Point2 = |own: &Self| own.at;
+    }
+    Legibility {
+        "every stroke is wide enough, and letters and parts of letters stay whole" strokes_hold: bool = |own: &Self| own.strokes_hold;
+        "holes and gaps stay open" gaps_hold: bool = |own: &Self| own.gaps_hold;
+        "the narrowest place of a stroke, as the drawing has it" thinnest_stroke: DrawnWidth = |own: &Self| own.thinnest_stroke;
+        "the narrowest gap between areas, between parts of one area or in a hole" narrowest_gap: Option<DrawnWidth> = |own: &Self| own.narrowest_gap;
+        "the hole that fills up first" smallest_opening: Option<DrawnWidth> = |own: &Self| own.smallest_opening;
+    }
     Summary {
         "separate bodies" bodies: usize = |own: &Self| own.bodies;
         "separate surfaces, with those around cavities" surfaces: usize = |own: &Self| own.surfaces;
@@ -471,6 +528,7 @@ open_structs! {
         "how far the crests lie below the old surface" crest: Length = |own: &Self| own.crest;
         "how far the grooves lean" lean: Angle = |own: &Self| own.lean;
         "how far the steepest flank leans out when the part stands upright" overhang: Angle = |own: &Self| own.overhang;
+        "what a `nozzle` reads when it judges the grip" cut: CutGrip = |own: &Self| CutGrip(own.clone());
     }
     WholeSkin {
         "a skin with its place in the middle between both ends" skin: Skin = |own: &Self| own.skin.clone();
@@ -484,7 +542,24 @@ open_structs! {
         "how many triangles the textured face has" triangles: usize = |own: &Self| own.triangles;
         "how far the map stays off the surface where it comes closest" margin: Length = |own: &Self| own.margin;
         "how far the steepest cell leans out when the part stands upright" overhang: Angle = |own: &Self| own.overhang;
+        "what a `nozzle` reads when it judges the texture" laid: LaidTexture = |own: &Self| LaidTexture(own.clone());
     }
+}
+
+// a step that takes such an answer back reads the whole of it from one field, which no model can make
+macro_rules! read_back {
+    ($($ty:ident from $whole:ident;)*) => {$(
+        impl Value for $ty {
+            fn from_held(held: crate::kinds::Record, _: &mut Machine, _: Span) -> Flow<Self> {
+                Place::only(<$whole as Kind>::ID).read(&held).map(|own: $whole| own.0)
+            }
+        }
+    )*};
+}
+
+read_back! {
+    Gripped from CutGrip;
+    Textured from LaidTexture;
 }
 
 /// A count of the SDK
@@ -775,6 +850,7 @@ pub struct Registry {
     open: Vec<(Type, &'static [(&'static str, &'static str)])>,
     widenings: Vec<(Type, Type, Make)>,
     files: Vec<(Type, ReadFile)>,
+    types: Vec<Type>,
 }
 
 impl Registry {
@@ -786,7 +862,9 @@ impl Registry {
         names: [&'static str; COUNT],
         call: impl Callable<Taken, COUNT>,
     ) -> &mut Self {
-        self.functions.push(entry(name, doc, names, call));
+        let function = entry(name, doc, names, call);
+        self.know_all_of(&function);
+        self.functions.push(function);
         self
     }
 
@@ -830,14 +908,46 @@ impl Registry {
         call: impl Callable<Taken, COUNT>,
     ) -> &mut Self {
         let case = entry(name, doc, names, call);
+        self.know_all_of(&case);
+        self.know(&T::ty());
         self.cases.push((T::ty(), case));
         self
     }
 
     /// Adds the texts of a type that a model can look into
     pub fn open<T: Open>(&mut self) -> &mut Self {
+        self.know(&T::ty());
         self.open.push((T::ty(), T::PARTS));
         self
+    }
+
+    fn know_all_of(&mut self, function: &Function) {
+        for parameter in &function.parameters {
+            self.know(&parameter.ty);
+        }
+        self.know(&function.result);
+    }
+
+    /// Lets a model write the name of a type, and the names of all that it holds
+    fn know(&mut self, ty: &Type) {
+        match ty {
+            Type::List(part) | Type::Option(part) | Type::Result(part) => return self.know(part),
+            Type::Tuple(parts) => return parts.iter().for_each(|part| self.know(part)),
+            Type::Geometry(_) | Type::Enum(_) | Type::Struct(_) => {}
+            _ => return,
+        }
+        if self.types.contains(ty) {
+            return;
+        }
+        self.types.push(ty.clone());
+        let records = match ty {
+            Type::Enum(choice) => choice.cases.as_slice(),
+            Type::Struct(record) => std::slice::from_ref(record),
+            _ => &[],
+        };
+        for (_, held) in records.iter().flat_map(|record| &record.fields) {
+            self.know(held);
+        }
     }
 
     /// The parts of all types that a model can look into, as it would read them, and their texts
@@ -882,6 +992,7 @@ impl Registry {
         doc: &'static str,
         value: T,
     ) -> &mut Self {
+        self.know(&<T as Given>::ty());
         self.constants.push((
             name,
             doc,
@@ -903,6 +1014,7 @@ impl Registry {
         read: impl Fn(&[u8]) -> Result<T, Fault> + 'static,
     ) -> &mut Self {
         let read = move |bytes: &[u8]| read(bytes).map(|value| Kind::any(Code::constant(value)));
+        self.know(&<T as Given>::ty());
         self.files.push((<T as Given>::ty(), Rc::new(read)));
         self
     }
@@ -968,34 +1080,9 @@ impl Registry {
         self.types().find(|ty| ty.to_string() == name)
     }
 
-    /// The types of the SDK that some call takes or gives
+    /// The types of the SDK that some call takes or gives, and those that they hold, each of them once
     pub fn types(&self) -> impl Iterator<Item = Type> {
-        fn inner(ty: &Type) -> Type {
-            match ty {
-                Type::List(part) | Type::Option(part) | Type::Result(part) => inner(part),
-                other => other.clone(),
-            }
-        }
-        let of_functions = self
-            .functions
-            .iter()
-            .chain(self.cases.iter().map(|(_, case)| case));
-        let of_functions = of_functions.flat_map(|function| {
-            function
-                .parameters
-                .iter()
-                .map(|own| &own.ty)
-                .chain([&function.result])
-        });
-        let others = self
-            .constants
-            .iter()
-            .map(|(_, _, ty, _)| ty)
-            .chain(self.files.iter().map(|(ty, _)| ty));
-        of_functions
-            .chain(others)
-            .map(inner)
-            .filter(|ty| matches!(ty, Type::Geometry(_) | Type::Enum(_) | Type::Struct(_)))
+        self.types.iter().cloned()
     }
 }
 

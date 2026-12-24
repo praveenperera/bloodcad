@@ -1,0 +1,38 @@
+//! A long wrist rest in two halves that hold like a puzzle
+
+/// Both halves together
+input long: Length = 440mm in 200mm..=480mm
+
+let deep = 70mm
+let high = 18mm
+let gap = 0.15mm
+
+fn build() -> Result<Design> {
+    let left = bar_from(-long / 2, to: 0mm)?
+    let right = bar_from(gap, to: long / 2)?
+    let keys = for y in [-18mm, 18mm] { key(room: 0mm)?.moved((0mm, y))?.extrude(high)? }
+    let pockets = for y in [-18mm, 18mm] {
+        key(room: gap)?.moved((0mm, y))?.extrude(high + 2mm, on: GROUND.moved((0mm, 0mm, -1mm))?)?
+    }
+    let left = part("left", left.join(join_all(keys)?)?)?
+    let right = part("right", right.cut_all(pockets)?)?
+    design(parts: [left, right], fits: [clearance(left, right, gap: gap)?])
+}
+
+/// The whole section from one x to another, with its upper edges rounded
+fn bar_from(from: Length, to: Length) -> Result<Solid> {
+    let section = path((0mm, 0mm))?
+        .line((deep / 2, 0mm))?
+        .line((deep / 2, high))?
+        .line((-deep / 2, high))?
+        .round(3mm)?
+        .line((-deep / 2, 0mm))?
+        .round(8mm)?
+        .close()?
+    section.extrude(to - from, on: SIDE.moved((from, 0mm, 0mm))?)
+}
+
+/// A key that widens away from the face at x = 0, or its pocket
+fn key(room: Length) -> Result<Drawing> {
+    polygon([(-1mm, -6mm + 3mm / 14), (14mm, -9mm), (14mm, 9mm), (-1mm, 6mm - 3mm / 14)])?.offset(room)
+}

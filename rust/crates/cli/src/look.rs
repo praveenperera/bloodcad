@@ -1,15 +1,18 @@
-//! Commands that build nothing: the formatter, the explanations and the list of calls
+//! Commands that build nothing: the formatter, the explanations, the list of calls and what is in a file
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use bloodcad::{Budget, Fault, StepFile};
 use bloodcad_lang::diagnostic::Code;
 use bloodcad_lang::json::Json;
 use bloodcad_lang::source::Source;
-use bloodcad_lang::{calls as calls_of, codes, explain as explanation_of, format, known_elsewhere};
+use bloodcad_lang::{
+    Limits, calls as calls_of, codes, explain as explanation_of, format, known_elsewhere, said_here,
+};
 
 use crate::file::{read, replace};
-use crate::show::{failure, line};
+use crate::show::{failure, failure_of, line};
 use crate::{Answer, End};
 
 /// What came of one file
@@ -159,6 +162,50 @@ pub fn explain(code: Option<&str>, json: bool) -> Answer {
         text,
         end: End::Done,
     }
+}
+
+pub fn listing(path: &Path, body: Option<&str>, json: bool) -> Answer {
+    let name = path.display().to_string();
+    let bytes = match read(path) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            let message = format!("{name}: {error}");
+            let hint = "name a STEP file, such as motor.step";
+            return failure(Code::MissingFile, &message, hint, json);
+        }
+    };
+    // a file comes from elsewhere, so it gets no more than a model does
+    let limits = Limits::default();
+    let budget = Budget::new().time(limits.time).triangles(limits.triangles);
+    let told = budget.run(|| {
+        let file = StepFile::read(&bytes)?;
+        match body {
+            Some(body) => file.listing_of(&name, body),
+            None => Ok(file.listing(&name)),
+        }
+    });
+    match told {
+        Ok(text) if json => Answer {
+            text: line(vec![("ok", Json::Bool(true)), ("listing", text.into())]),
+            end: End::Done,
+        },
+        Ok(text) => Answer {
+            text,
+            end: End::Done,
+        },
+        Err(fault) => unread(&fault, &name, json),
+    }
+}
+
+fn unread(fault: &Fault, name: &str, json: bool) -> Answer {
+    let hints: Vec<String> = fault.hints.iter().map(|own| said_here(own)).collect();
+    let hint = if hints.is_empty() {
+        "a STEP file is a text that starts with ISO-10303-21".into()
+    } else {
+        hints.join(". ")
+    };
+    let message = format!("{name}: {fault}");
+    failure_of(fault.code.as_str(), &message, &hint, json)
 }
 
 pub fn calls(word: Option<&str>, json: bool) -> Answer {

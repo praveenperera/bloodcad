@@ -1,0 +1,21 @@
+//! An air duct from a wide rectangular outlet to a round hose, which also shifts to the side
+
+/// How far the round end is to the side
+input shift: Length = 20mm in 0mm..=30mm
+
+let wall = 2mm
+
+fn build() -> Result<Design> {
+    let duct = way(less: 0mm, more: 0mm)?.cut(way(less: wall, more: 1mm)?)?
+    design(parts: [part("part", duct)?])
+}
+
+/// The outside, or the room for the air, which is smaller by the wall and reaches out at both ends
+fn way(less: Length, more: Length) -> Result<Solid> {
+    let outlet = rounded_rectangle(width: 80mm - 2 * less, height: 40mm - 2 * less, radius: 4mm - less)?
+    let hose = circle(radius: 25mm - less, at: (shift, 0mm))?
+    let low = outlet.extrude(10mm + more)?.moved((0mm, 0mm, -more))?
+    let high = hose.extrude(20mm + more)?.moved((0mm, 0mm, 80mm))?
+    let between = loft([outlet.on(plane(at: (0mm, 0mm, 10mm), facing: Z)?), hose.on(plane(at: (0mm, 0mm, 80mm), facing: Z)?)])?
+    low.join_all([between.filled()?, high])
+}

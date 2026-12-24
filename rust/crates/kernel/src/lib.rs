@@ -65,11 +65,13 @@ mod profile;
 #[cfg(kani)]
 mod proofs;
 mod region;
+mod repair;
 mod section;
 mod sheet;
 mod shells;
 mod shown;
 mod side;
+mod simplify;
 mod skin;
 mod slide;
 mod solid;
@@ -179,10 +181,15 @@ pub use printing::{
     OverhangPlace, PrintRoom, SMALL_OVERHANG,
 };
 pub use profile::Profile;
+pub use repair::{
+    CutFace, DroppedPiece, FilledHole, MeshFaults, RepairError, RepairErrorKind, RepairOptions,
+    RepairReport, Repaired,
+};
 pub use sheet::Sheet;
 pub use shells::{GridMade, WallError, WallWay, Walled};
 pub use shown::{FoundSurface, Sureness};
 pub use side::PointSide;
+pub use simplify::{FewerOptions, FewerTriangles, SimplifyError, SimplifyErrorKind};
 pub use skin::{FaceOutline, Skin, SkinError, SkinErrorKind};
 pub use slide::{Slide, SlideError};
 pub use solid::{ClosedSurface, Solid};

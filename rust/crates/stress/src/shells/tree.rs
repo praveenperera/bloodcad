@@ -7,6 +7,9 @@ pub(super) type Triangle = [V3; 3];
 /// A cell with so many triangles stays whole
 const FEW: usize = 6;
 
+/// A triangle that comes this close to a place touches it
+const TOUCHES: f64 = 1e-6;
+
 /// Triangles in nested boxes
 #[derive(Clone, Debug)]
 pub(super) struct TriangleTree {
@@ -210,6 +213,31 @@ impl TriangleTree {
             }
         }
         best
+    }
+
+    /// All triangles that come within a hair of a place
+    pub(super) fn touching(&self, p: V3) -> impl Iterator<Item = Triangle> {
+        let mut found = Vec::new();
+        let mut stack = Vec::new();
+        if !self.cells.is_empty() {
+            stack.push(0);
+        }
+        while let Some(i) = stack.pop() {
+            let cell = self.cells[i];
+            if cell.gap2(p) > TOUCHES * TOUCHES {
+                continue;
+            }
+            match cell.right {
+                Some(right) => stack.extend([i + 1, right]),
+                None => {
+                    let own = self.order[cell.first..cell.end].iter();
+                    found.extend(own.map(|&t| self.triangles[t]));
+                }
+            }
+        }
+        found
+            .into_iter()
+            .filter(move |&t| (foot_on(p, t) - p).len() <= TOUCHES)
     }
 
     /// How often the surface goes around a place, counted along a ray that starts there

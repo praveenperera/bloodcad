@@ -45,8 +45,7 @@ there. That needs drilling, as `change_edge` does
 
 ### Tests of Blood that wait
 
-- Those with shells, hollow parts, sweeps and thread ridges, until these are here: `edge_crumb_tests`, a part of `edge_corner_tests` and
-  `edge_feet_tests`
+- Those with sweeps and thread ridges, until these are here: parts of `edge_corner_tests` and `edge_feet_tests`
 - Those that go through a file and back, until the surfaces of files are here
 
 ### Checks
@@ -84,3 +83,64 @@ Both engines side by side, seeds 201 to 224:
 
 The other points come from the faces that are known now, and from curved corners. The other refusals are three rounds that Blood does not
 build, and sizes that differ in the last places looked at
+
+## Walls, plates and offsets
+
+| Blood | Rust (`kernel/src`) | State |
+| --- | --- | --- |
+| `offset`, `offset_layer` | `offset.rs`, `offset/{build,layer,plan,wedge,error}.rs` | same, see "corners in a valley" |
+| `offset_slab`, `offset_strip`, `offset_tip` | `offset/{slab,strip,tip}.rs` | same, see "slabs that run through themselves" |
+| `offset_solve` | `offset/{fit,levels}.rs`, `level.rs` | same |
+| `offset_even`, `offset_proof` | `offset/{even,proof,convex}.rs` | same |
+| `shell`, `any_shell`, `wall_*` | `shells.rs`, `shells/{grid,left,level,miss,reach,room}.rs` | same |
+
+Models use these through `bloodcad`: `shell`, `hollow`, `shell_around`, `offset`, `thicken`, `move_faces`, `move_all_faces`, and `any_shell`,
+`any_hollow`, `any_shell_around` and `any_offset`, which go over a grid where no exact wall exists. [docs/shells.md](docs/shells.md) shows
+them.
+
+### Changed on purpose
+
+- **Corners in a valley.** Where facets of round faces turn a little along one line, as between two balls that overlap, the place at the full
+  depth over all of them can lie far to the side. Blood takes it, so the wall is up to 6 percent too thick beside it, or refused. Here such a
+  corner goes through the middle of its facets. Corners between flat faces stay as they are
+- **Slabs that run through themselves.** A slab that goes twice along one side makes Blood refuse the whole wall. It is parted into halves
+  here, like slabs with other folds. 24 of 1,500 random walls are built for that reason
+- **Walls know about a grid.** A wall or a round over faces from a grid is no more exact than they are, and one from a grid also counts what
+  that had to leave out, so a check that needs it more exact answers `not_clear`
+- **Large trees are split another way**, as in the rest of the kernel, so some hulls of many facets come in another order. With the split of
+  Blood, 300 of 300 random walls from a grid have the same triangles
+- Walls from a grid use the cube root of the kernel. One of 48 steps differs by one unit in the last place for that reason
+
+### Known limits
+
+- The walls of faces that bend by less than 30 degrees meet in a corner without a round, which stands out by up to 4 percent of the thickness.
+  Blood does the same
+- Rounds at the edges of a layer are free faces. `topology` finds their cylinders, balls and rings from the triangles, and calls them not
+  exact
+
+### Tests of Blood that wait
+
+Those with a handle or a pipe from round to oval, which need sweeps and lofts: a part of `offset_even_tests`, `shell_tests`, `any_shell_tests`
+and `any_shell_parts_tests`. `faces tilt` waits for drafts
+
+### Checks
+
+`stress shells` builds walls inside, around and on both sides, and looks at places of both surfaces against the distance to the old one. "Any"
+may go over a grid, "exact" may not. The last column is the farthest miss as a share of the error that a wall says it can have
+
+| Shapes | Kind | Right | Refused | Wrong | From a grid | Share of the error |
+| --- | --- | --- | --- | --- | --- | --- |
+| Boxes, balls and cones at random, 500 | any | 1,500 | 0 | 0 | 3 | 0.65 |
+| Parts with steps, 300 | any | 300 | 0 | 0 | 0 | 0.02 |
+| Parts with steps, 300 | exact | 300 | 0 | 0 | 0 | 0.02 |
+| Domes, 300 | any | 300 | 0 | 0 | 0 | 0.37 |
+| Domes, 300 | exact | 300 | 0 | 0 | 0 | 0.37 |
+| Vases that are turned, 130 | any | 130 | 0 | 0 | 2 | 0.18 |
+
+Vases with smooth sides wait for lofts. Both engines side by side, with the same seeds:
+
+| Shapes | Cases | Same triangles | Other corners in a valley |
+| --- | --- | --- | --- |
+| Boxes, balls and cones at random | 1,500 | 1,400 | 100 |
+| Parts with steps | 400 | 400 | 0 |
+| Vases that are turned | 58 | 58 | 0 |

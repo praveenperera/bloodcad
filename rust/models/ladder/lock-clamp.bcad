@@ -1,0 +1,80 @@
+//! A flat clamp of four parts that comes off the printer joined. Its lever goes a little past the line of the link, so it stays shut
+
+/// From the joint of the lever to the end of its handle
+input handle: Length = 60mm in 40mm..=120mm
+
+let thick = 8mm
+
+// the four joints, where the open clamp prints
+let arm_on_base = (0mm, 0mm)
+let link_on_arm = (0mm, 30mm)
+let link_on_lever = (48mm, 30mm)
+let lever_on_base = (66mm, 0mm)
+
+fn build() -> Result<Design> {
+    let base_flat = block(from: (-50mm, -30mm), to: (80mm, -18mm))?
+        .join(block(from: (-50mm, -30mm), to: (-30mm, -8mm))?)?
+        .join(block(from: (28mm, -30mm), to: (36mm, -4.2mm))?)?
+        .join(strip(from: arm_on_base, to: (0mm, -20mm), width: 6mm)?)?
+        .join(strip(from: lever_on_base, to: (66mm, -20mm), width: 6mm)?)?
+    let base = base_flat.extrude(thick)?.join_all([pin(arm_on_base)?, pin(lever_on_base)?])?
+    let link = strip(from: link_on_arm, to: link_on_lever, width: 6mm)?.extrude(thick)?.join_all([pin(link_on_arm)?, pin(link_on_lever)?])?
+
+    let jaw = strip(from: arm_on_base, to: polar(50mm, 156deg), width: 10mm)?
+    let arm = socketed(jaw.join(strip(from: arm_on_base, to: link_on_arm, width: 8mm)?)?, [
+        Socket(at: arm_on_base, from: 220deg, to: 295deg),
+        Socket(at: link_on_arm, from: 288deg, to: 385deg),
+    ])?
+    let grip = strip(from: lever_on_base, to: (lever_on_base.x + handle, 0mm), width: 10mm)?
+    let lever = socketed(grip.join(strip(from: link_on_lever, to: lever_on_base, width: 8mm)?)?, [
+        Socket(at: link_on_lever, from: 87deg, to: 205deg),
+        Socket(at: lever_on_base, from: 200deg, to: 295deg),
+    ])?
+    design(parts: [part("part", join_all([base, link, arm, lever])?, pieces: 4)?])
+}
+
+/// A round socket around a pin. It is open between two directions, counted counterclockwise from +x
+struct Socket { at: Point2, from: Angle, to: Angle }
+
+/// Bars with sockets at their ends
+fn socketed(bars: Drawing, sockets: List<Socket>) -> Result<Solid> {
+    let around = for socket in sockets with all = bars {
+        all.join(circle(radius: 13mm, at: socket.at)?)?
+    }
+    let open = for socket in sockets with all = around {
+        all.cut(mouth(socket)?)?
+    }
+    let holes = for socket in sockets { waist(socket.at, more: 0.4mm)? }
+    open.extrude(thick)?.cut_all(holes)
+}
+
+/// The piece of a cake that a socket leaves free for the neck
+fn mouth(socket: Socket) -> Result<Loop> {
+    let middle = (socket.from + socket.to) / 2
+    path(from: socket.at)?
+        .line(socket.at + polar(13mm, socket.from))?
+        .arc(through: socket.at + polar(13mm, middle), to: socket.at + polar(13mm, socket.to))?
+        .close()
+}
+
+fn pin(at: Point2) -> Result<Solid> { waist(at, more: 0mm) }
+
+/// A round body that is widest halfway up, so that it cannot fall out of its socket
+fn waist(at: Point2, more: Length) -> Result<Solid> {
+    let half = thick / 2
+    let foot = cone(bottom: 8mm + more, top: 9.5mm + more, height: half, at: (at.x, at.y, 0mm))?
+    let head = cone(bottom: 9.5mm + more, top: 8mm + more, height: half, at: (at.x, at.y, half))?
+    foot.join(head)
+}
+
+fn block(from: Point2, to: Point2) -> Result<Drawing> {
+    polygon([from, (to.x, from.y), to, (from.x, to.y)])
+}
+
+/// A bar between two points, cut off square at both
+fn strip(from: Point2, to: Point2, width: Length) -> Result<Drawing> {
+    let along = to - from
+    let long = from.distance_to(to)
+    let aside = (-along.y * (width / 2 / long), along.x * (width / 2 / long))
+    polygon([from - aside, to - aside, to + aside, from + aside])
+}
