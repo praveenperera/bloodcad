@@ -9,7 +9,7 @@ use bloodcad_units::Volume;
 use crate::design::Design;
 use crate::fault::{Fault, FaultCode, InStep, Result};
 use crate::name::Name;
-use crate::part::{Body, Make, Part, PartOptions};
+use crate::part::{Body, Part, PartOptions};
 use crate::plates::Plates;
 use crate::point::Point3;
 use crate::printer::Printer;
@@ -159,25 +159,18 @@ impl Part {
     /// The pieces of the part, for the printer of the design
     fn pieces(&self, printer: &Printer) -> Result<PieceSet> {
         let mut out = PieceSet::default();
-        match self.make() {
-            Make::Bodies(bodies) => {
-                let piece = Piece::new(self.name().clone(), bodies, self.options())?;
-                out.pieces.push(piece);
-            }
-            Make::Split {
-                whole,
-                seams,
+        if let Some((whole, seams, filament)) = self.cut() {
+            let whole = Whole {
+                name: self.name(),
+                solid: &whole.0,
                 filament,
-            } => {
-                let whole = Whole {
-                    name: self.name(),
-                    solid: &whole.0,
-                    filament: filament.as_ref(),
-                    seams,
-                    options: self.options(),
-                };
-                whole.split_into(printer, &mut out)?;
-            }
+                seams,
+                options: self.options(),
+            };
+            whole.split_into(printer, &mut out)?;
+        } else {
+            let piece = Piece::new(self.name().clone(), &self.bodies(), self.options())?;
+            out.pieces.push(piece);
         }
         Ok(out)
     }

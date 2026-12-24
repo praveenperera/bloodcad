@@ -128,30 +128,7 @@ pub(crate) enum Make {
     /// Bodies that print as one object
     Bodies(Vec<Body>),
     /// Pieces that go together again, with at least one seam
-    Split {
-        whole: Solid,
-        seams: Vec<Seam>,
-        filament: Option<Filament>,
-    },
-}
-
-impl Digested for Make {
-    fn digest_into(&self, d: &mut Digester) {
-        match self {
-            Self::Bodies(bodies) => {
-                d.text("bodies");
-                bodies.digest_into(d);
-            }
-            Self::Split {
-                whole,
-                seams,
-                filament,
-            } => {
-                d.text("split");
-                d.all(&[whole, seams, filament]);
-            }
-        }
-    }
+    Split { whole: Solid, seams: Vec<Seam> },
 }
 
 /// How a part prints and what its checks allow
@@ -223,6 +200,8 @@ impl Digested for PartOptions {
 struct PartData {
     name: Name,
     make: Make,
+    /// What the bodies without a filament of their own print with
+    filament: Option<Filament>,
     options: PartOptions,
 }
 
@@ -241,6 +220,7 @@ impl Part {
         Ok(Self(Arc::new(PartData {
             name: Name::new(name)?,
             make,
+            filament: None,
             options: PartOptions::default(),
         })))
     }
@@ -302,7 +282,6 @@ impl Part {
             Make::Split {
                 whole: whole.clone(),
                 seams,
-                filament: None,
             },
         )
     }
@@ -419,20 +398,11 @@ impl Part {
         Ok(self.with(|o| o.brim = Some(brim)))
     }
 
-    /// The filament of the bodies that have none of their own
+    /// The filament of the bodies that have none of their own. The last call counts
     #[must_use]
     pub fn with_filament(&self, filament: &Filament) -> Self {
         let mut data = (*self.0).clone();
-        match &mut data.make {
-            Make::Bodies(bodies) => {
-                for b in bodies.iter_mut().filter(|b| b.filament.is_none()) {
-                    b.filament = Some(filament.clone());
-                }
-            }
-            Make::Split { filament: own, .. } => {
-                own.get_or_insert_with(|| filament.clone());
-            }
-        }
+        data.filament = Some(filament.clone());
         Self(Arc::new(data))
     }
 
@@ -441,13 +411,19 @@ impl Part {
         &self.0.name
     }
 
-    /// Its bodies as modeled. A part with seams is one body here
+    /// Its bodies as modeled, with the filaments that they print with. A part with seams is one body
+    /// here
     pub fn bodies(&self) -> Vec<Body> {
+        let filament = &self.0.filament;
         match &self.0.make {
-            Make::Bodies(bodies) => bodies.clone(),
-            Make::Split {
-                whole, filament, ..
-            } => vec![Body::plain(
+            Make::Bodies(bodies) => {
+                let chosen = |b: &Body| Body {
+                    filament: b.filament.as_ref().or(filament.as_ref()).cloned(),
+                    ..b.clone()
+                };
+                bodies.iter().map(chosen).collect()
+            }
+            Make::Split { whole, .. } => vec![Body::plain(
                 self.name().clone(),
                 whole.0.clone(),
                 filament.clone(),
@@ -463,8 +439,13 @@ impl Part {
         }
     }
 
-    pub(crate) fn make(&self) -> &Make {
-        &self.0.make
+    /// The cut solid with its seams and the filament of its pieces, or None for a part that stays
+    /// whole
+    pub(crate) fn cut(&self) -> Option<(&Solid, &[Seam], Option<&Filament>)> {
+        match &self.0.make {
+            Make::Bodies(_) => None,
+            Make::Split { whole, seams } => Some((whole, seams, self.0.filament.as_ref())),
+        }
     }
 
     pub(crate) fn options(&self) -> &PartOptions {
@@ -477,9 +458,22 @@ impl Digested for Part {
         let PartData {
             name,
             make,
+            filament,
             options,
         } = &*self.0;
-        d.all(&[name, make, options]);
+        name.digest_into(d);
+        match make {
+            // with the filaments that they print with, as it says nothing more who chose them
+            Make::Bodies(_) => {
+                d.text("bodies");
+                self.bodies().digest_into(d);
+            }
+            Make::Split { whole, seams } => {
+                d.text("split");
+                d.all(&[whole, seams, filament]);
+            }
+        }
+        options.digest_into(d);
     }
 }
 
