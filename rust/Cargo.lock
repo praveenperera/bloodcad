@@ -114,6 +114,7 @@ dependencies = [
  "bloodcad-units",
  "bloodcad-view",
  "png",
+ "rayon",
  "serde",
  "serde_json",
  "sha2",

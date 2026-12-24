@@ -24,7 +24,7 @@ fn two_pieces_are_a_fault_until_they_are_wanted() {
         "The smallest body lies inside 10 x 10 x 8 mm around (30, 0, 4)",
     );
     let all = answers(vec![thing(&two).with_pieces(2).unwrap()]);
-    assert_eq!(all.len(), 13);
+    assert_eq!(all.len(), 14);
     assert_eq!(found(all), []);
 }
 
