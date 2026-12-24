@@ -31,6 +31,9 @@ print the calibration plate.
 | Pictures of a design: the box with a lid, and the nameplate raised, engraved and in two colors | every pixel | 0 |
 | Pictures of a curved channel in pieces | all but 26,000 to 73,000 pixels in each | those, most of them by 1 of 255 |
 
+These counts are from before the changes of rulers, captions, names of marks and the scale (below). With them 110,380 of the 81,662,618
+pixels differ, in those places.
+
 The channel differs since its solid does, in the last digits of its points. The same STL files give the same pictures in both.
 
 The files of the calibration part agree with those of Blood for rods of 3, 5 and 8 mm: 380 bodies, sizes, places, volumes and areas each.
