@@ -146,7 +146,7 @@ pub(super) fn raise_fault(s: &Solid, area: Profile, on: &Skin, height: f64) -> R
 #[track_caller]
 pub(super) fn engrave_fault(s: &Solid, area: Profile, on: &Skin, depth: f64) -> Refusal {
     let e = s
-        .engraved(&[area], on, depth, None, Tolerance::STANDARD)
+        .engraved(&[area], on, depth, Tolerance::STANDARD)
         .unwrap_err();
     (e.kind, e.spot())
 }

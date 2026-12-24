@@ -17,7 +17,7 @@ pub(super) fn reason(e: &DetailError) -> String {
             "DetailError.NoFace".into()
         }
         Kind::Skin(kind) => format!("DetailError.{kind:?}"),
-        Kind::BadDepth | Kind::ThroughWall | Kind::CannotClose | Kind::TooFine => {
+        Kind::BadDepth | Kind::CannotClose | Kind::TooFine => {
             format!("DetailError.{:?}", e.kind)
         }
         kind => {
@@ -62,7 +62,7 @@ impl Halves<'_> {
         let part = &self.wall.part;
         let fine = Tolerance::STANDARD;
         Ok(part
-            .engraved_along(areas, plane, self.depth, None, MOST_STRETCH, fine)?
+            .engraved_along(areas, plane, self.depth, MOST_STRETCH, fine)?
             .solid)
     }
 

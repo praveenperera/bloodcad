@@ -1,6 +1,6 @@
 use bloodcad_kernel::{
     BoxPosition,
-    DetailErrorKind::{self, BadDepth, OffFace, ThroughWall, TooSteep},
+    DetailErrorKind::{self, BadDepth, OffFace, TooSteep},
     END_FACE, Loop, MOST_STRETCH, Plane, PlaneName, Profile, Solid, Surface, Tolerance, V3, block,
     v3,
 };
@@ -30,7 +30,7 @@ fn a_drawing_on_a_ball_moves_the_surface_along_one_direction_by_an_exact_volume(
         .raised_along(&ring, above(20.0), 0.8, MOST_STRETCH, PLAIN)
         .unwrap();
     let down = part
-        .engraved_along(&ring, above(20.0), 0.8, None, MOST_STRETCH, PLAIN)
+        .engraved_along(&ring, above(20.0), 0.8, MOST_STRETCH, PLAIN)
         .unwrap();
     // the facets of a circle of 4 mm cut off up to 0.01 mm of it, and the floor is the surface
     // itself
@@ -58,14 +58,12 @@ fn a_drawing_on_a_ball_moves_the_surface_along_one_direction_by_an_exact_volume(
 struct Fall {
     depth: f64,
     raises: bool,
-    wall: Option<f64>,
     most: f64,
 }
 
 const RAISED: Fall = Fall {
     depth: 0.5,
     raises: true,
-    wall: None,
     most: MOST_STRETCH,
 };
 
@@ -79,14 +77,13 @@ fn fault(s: &Solid, area: Profile, fall: Fall) -> Option<DetailErrorKind> {
     let Fall {
         depth,
         raises,
-        wall,
         most,
     } = fall;
     let plane = above(30.0);
     let made = if raises {
         s.raised_along(&[area], plane, depth, most, PLAIN)
     } else {
-        s.engraved_along(&[area], plane, depth, wall, most, PLAIN)
+        s.engraved_along(&[area], plane, depth, most, PLAIN)
     };
     match made {
         Ok(p) => {
@@ -126,16 +123,8 @@ fn a_projection_that_stretches_too_much_or_misses_the_part_is_refused() {
     let area = || bar_at(4.0, 4.0, (10.0, 10.0));
     assert_eq!(fault(&step, area(), RAISED), Some(OffFace));
     let plate = stood(20.0, 20.0, 2.0);
-    for (depth, wall, wanted) in [
-        (2.0, Some(2.0), Some(ThroughWall)),
-        (2.5, None, Some(OffFace)),
-        (1.5, Some(2.0), None),
-    ] {
-        let fall = Fall {
-            depth,
-            wall,
-            ..ENGRAVED
-        };
+    for (depth, wanted) in [(2.0, Some(OffFace)), (2.5, Some(OffFace)), (1.5, None)] {
+        let fall = Fall { depth, ..ENGRAVED };
         assert_eq!(fault(&plate, area(), fall), wanted);
     }
 }
@@ -155,9 +144,8 @@ fn a_projected_cut_does_not_go_through_a_cavity() {
     let size = 10_000.0;
     let large = stood(size, size, size).cut(&small).unwrap();
     let there = [bar_at(2.0, 2.0, (5000.0, 5000.0))];
-    let cut = |depth: f64| {
-        large.engraved_along(&there, above(10_001.0), depth, None, MOST_STRETCH, PLAIN)
-    };
+    let cut =
+        |depth: f64| large.engraved_along(&there, above(10_001.0), depth, MOST_STRETCH, PLAIN);
     assert_eq!(cut(5.0).unwrap_err().kind, OffFace);
     assert_sound(&cut(1.5).unwrap().solid);
 }
@@ -172,7 +160,7 @@ fn a_projection_onto_a_thin_shell_leaves_the_inside_alone() {
         .unwrap()
         .solid;
     let down = shell
-        .engraved_along(&area, plane, 0.6, Some(1.0), MOST_STRETCH, PLAIN)
+        .engraved_along(&area, plane, 0.6, MOST_STRETCH, PLAIN)
         .unwrap()
         .solid;
     assert_near(up.volume() - shell.volume(), 48.0, 1e-4);
@@ -202,14 +190,7 @@ fn a_projection_onto_a_cone_and_a_flat_face_works_as_well() {
     assert_near(s.solid.volume() - part.volume(), 9.0, 1e-5);
     assert_near(s.longest_stretch, (1.0_f64 + 4.0 / 9.0).sqrt(), 0.01);
     let flat = part
-        .engraved_along(
-            &[bar(3.0, 3.0)],
-            above(30.0),
-            1.0,
-            None,
-            MOST_STRETCH,
-            PLAIN,
-        )
+        .engraved_along(&[bar(3.0, 3.0)], above(30.0), 1.0, MOST_STRETCH, PLAIN)
         .unwrap();
     assert_near(part.volume() - flat.solid.volume(), 9.0, 1e-9);
     assert_near(flat.longest_stretch, 1.0, 1e-12);

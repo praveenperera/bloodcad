@@ -31,8 +31,8 @@ refused, and 2 of these should not be, see "areas that nearly touch". No part is
 - **A refusal says what fits**: the length around a part, the reach on a ball or the stretch where the surface leans. For a height or a
   depth `bloodcad` looks for the largest that works, in steps of 0.01 mm, and has made the detail with it before it says so
 - **A cut that breaks through is called that.** Blood says that part of the drawing has no surface, as over an edge. When a smaller
-  depth works, `bloodcad` says `through_wall`, or `blocked` when a raised drawing runs into an overhang. So models do not have to
-  name the thickness of a wall, which the kernel can still take
+  depth works, `bloodcad` says `through_wall`, or `blocked` when a raised drawing runs into an overhang. Nobody has to name
+  the thickness of a wall, as Blood asks for
 - **The stretch of a projection is part of its direction**, `Projection`, and is refused below 1
 
 ### Known limits, the same in Blood

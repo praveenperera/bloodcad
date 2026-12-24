@@ -1,7 +1,6 @@
 use bloodcad_kernel::{
     DetailErrorKind::{
-        self, AreasMeet, BadDepth, Blocked, OffFace, OverlapsItself, Skin as OnSkin, ThroughWall,
-        TooDeep,
+        self, AreasMeet, BadDepth, Blocked, OffFace, OverlapsItself, Skin as OnSkin, TooDeep,
     },
     Direction, Loop, Profile, RingOptions, Section, SkinErrorKind, Solid, Tolerance, V3, loft,
     torus, v3,
@@ -22,7 +21,7 @@ fn assert_raises(s: &Solid, area: Profile, on: &bloodcad_kernel::Skin, height: f
 
 #[track_caller]
 fn assert_engraves(s: &Solid, area: Profile, on: &bloodcad_kernel::Skin, depth: f64) {
-    let made = s.engraved(&[area], on, depth, None, PLAIN).unwrap();
+    let made = s.engraved(&[area], on, depth, PLAIN).unwrap();
     assert!(made.volume() < s.volume());
 }
 
@@ -51,11 +50,9 @@ fn drawings_that_do_not_fit_the_surface_are_refused_with_the_reason() {
         let area = bar_at(12.0, 8.0, (0.0, 200.0_f64.sqrt() - gap - 4.0));
         assert_eq!(engrave_fault(&tip, area, &slope, 0.6).0, TooDeep);
     }
-    // a wall of 2 mm, named and not
+    // a wall of 2 mm
     let tube = part.cut(&post(8.0, 30.0, -5.0, PLAIN)).unwrap();
-    let named = |depth: f64| tube.engraved(&[bar(4.0, 2.0)], &on, depth, Some(2.0), PLAIN);
-    assert!(named(1.9).unwrap().volume() < tube.volume());
-    assert_eq!(named(2.0).unwrap_err().kind, ThroughWall);
+    assert_engraves(&tube, bar(4.0, 2.0), &on, 1.9);
     assert_eq!(engrave_fault(&tube, bar(4.0, 2.0), &on, 2.1).0, OffFace);
     // a hole under the drawing
     let bore = drill(0.5, v3(0.0, 0.0, 10.0), Direction::X);

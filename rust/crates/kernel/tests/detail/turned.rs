@@ -2,7 +2,7 @@ use std::f64::consts::{PI, TAU};
 
 use bloodcad_kernel::{
     Affine2, BoxPosition, DetailErrorKind,
-    DetailErrorKind::{OffFace, OverlapsItself, ThroughWall, TooDeep, TooSteep},
+    DetailErrorKind::{OffFace, OverlapsItself, TooDeep, TooSteep},
     Direction, END_FACE, FaceNumber, Loop, ORIGIN, Path, Profile, RingOptions, START_FACE, Solid,
     Surface, Tolerance, V2, V3, block, revolve, torus,
     trig::{asin, hypot, sin, sin_cos, sin_cos_degrees},
@@ -177,7 +177,7 @@ fn a_block_on_a_barrel_a_waist_and_a_ring_has_its_exact_volume_and_an_even_depth
         let area = [bar(wide, tall)];
         for (height, made) in [
             (0.8, part.raised(&area, &on, 0.8, ball_fine())),
-            (-0.8, part.engraved(&area, &on, 0.8, None, ball_fine())),
+            (-0.8, part.engraved(&area, &on, 0.8, ball_fine())),
         ] {
             let solid = made.unwrap();
             let far = b.radius + b.side * height;
@@ -247,26 +247,20 @@ fn a_drawing_goes_on_over_all_smooth_faces_of_a_vase() {
     let on = standing(&vase, v3(0.0, -24.0, 21.0));
     let stripe = [bar(3.0, 20.0)];
     let up = vase.raised(&stripe, &on, 0.7, PLAIN).unwrap();
-    let down = vase.engraved(&stripe, &on, 0.7, None, PLAIN).unwrap();
+    let down = vase.engraved(&stripe, &on, 0.7, PLAIN).unwrap();
     assert_one_body(&up, &vase);
     assert_one_body(&down, &vase);
     assert_eq!(down.surface(floor), Some(Surface::Free));
-    let short = vase
-        .engraved(&[bar(4.0, 4.0)], &on, 0.5, None, PLAIN)
-        .unwrap();
+    let short = vase.engraved(&[bar(4.0, 4.0)], &on, 0.5, PLAIN).unwrap();
     assert_eq!(short.surface(floor), Some(Surface::Free));
     // on the lower curve alone, the floor knows its curve
     let belly = standing(&vase, on.place(v2(0.0, -8.0), 0.0));
-    let made = vase
-        .engraved(&[bar(4.0, 4.0)], &belly, 0.5, None, PLAIN)
-        .unwrap();
+    let made = vase.engraved(&[bar(4.0, 4.0)], &belly, 0.5, PLAIN).unwrap();
     assert_near(off_of(&made, floor), -0.5, 1e-9);
     assert!(worst_miss(&made, floor) < 0.011);
     // a second drawing goes into the floor of the first
     let below = standing(&made, belly.place(v2(0.0, 0.0), -0.5));
-    let deeper = made
-        .engraved(&[bar(2.0, 2.0)], &below, 0.5, None, PLAIN)
-        .unwrap();
+    let deeper = made.engraved(&[bar(2.0, 2.0)], &below, 0.5, PLAIN).unwrap();
     assert_near(off_of(&deeper, START_FACE.behind(&made)), -1.0, 1e-9);
     assert_sound(&deeper);
 }
@@ -306,10 +300,6 @@ fn drawings_that_do_not_fit_a_turned_face_are_refused() {
     assert_near(radius_of(steep.unwrap()), 14.0 / 1.25, 0.2);
     assert_eq!(raise(90.0, 2.0).0, OverlapsItself);
     assert_eq!(engrave_fault(&part, bar(2.0, 2.0), &on, 10.0).0, TooDeep);
-    let e = part
-        .engraved(&[bar(2.0, 2.0)], &on, 2.0, Some(1.5), PLAIN)
-        .unwrap_err();
-    assert_eq!(e.kind, ThroughWall);
     let short = barrel(4.0, 10.0, [-20.0, 20.0]);
     let on = standing(&short, place);
     assert_eq!(engrave_fault(&short, bar(2.0, 8.0), &on, 0.5).0, OffFace);

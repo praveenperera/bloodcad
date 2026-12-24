@@ -59,8 +59,6 @@ pub enum DetailErrorKind {
     /// The detail reaches the axis or the center of the part, where all lines meet, or folds into
     /// itself over a sharp bend. Or a free face ends too early for a floor of even depth
     TooDeep,
-    /// A cut as deep as the wall that the caller named, or deeper
-    ThroughWall,
     /// Part of the drawing lies beyond the edge of the part, over a hole or under a step, or the cut
     /// comes out on the other side. In a coarse hole, also a height that stays below the facets
     OffFace,
@@ -139,7 +137,6 @@ impl fmt::Display for DetailErrorKind {
             Self::BadDepth => "the height or depth is too small to make, or not a number",
             Self::OverlapsItself => "the drawing goes all the way around and meets itself",
             Self::TooDeep => "the detail meets itself, as the surface bends too tightly for it",
-            Self::ThroughWall => "the cut is as deep as the wall",
             Self::OffFace => "part of the drawing has no surface, or nothing behind it",
             Self::Blocked => "the part has more material over the drawing",
             Self::TooSteep => "the surface leans too much for the drawing",

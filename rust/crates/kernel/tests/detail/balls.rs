@@ -40,7 +40,7 @@ fn a_block_on_a_ball_has_its_exact_volume_and_an_even_depth() {
     let angle = solid_angle(10.0, 6.0, 12.0);
     let area = [bar(10.0, 6.0)];
     let up = part.raised(&area, &on, 0.8, ball_fine()).unwrap();
-    let down = part.engraved(&area, &on, 0.8, None, ball_fine()).unwrap();
+    let down = part.engraved(&area, &on, 0.8, ball_fine()).unwrap();
     // facets of both surfaces may be off by 0.004 mm
     let slack = 60.0 * 0.0088;
     assert_near(up.volume() - part.volume(), shell(angle, 12.0, 12.8), slack);
@@ -84,9 +84,7 @@ fn a_drawing_in_a_hollow_ball_stands_out_towards_its_center() {
     let angle = solid_angle(8.0, 8.0, 12.0);
     let area = [bar(8.0, 8.0)];
     let up = hollow.raised(&area, &on, 1.0, ball_fine()).unwrap();
-    let down = hollow
-        .engraved(&area, &on, 1.0, Some(4.0), ball_fine())
-        .unwrap();
+    let down = hollow.engraved(&area, &on, 1.0, ball_fine()).unwrap();
     let slack = 64.0 * 0.0088;
     let (added, taken) = (
         up.volume() - hollow.volume(),

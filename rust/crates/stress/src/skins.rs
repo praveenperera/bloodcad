@@ -312,7 +312,7 @@ impl Wall {
         let fine = Tolerance::STANDARD;
         match work {
             SkinWork::Raise(h) => self.part.raised(areas, &on, h, fine),
-            SkinWork::Engrave(h) => self.part.engraved(areas, &on, h, None, fine),
+            SkinWork::Engrave(h) => self.part.engraved(areas, &on, h, fine),
             SkinWork::Pierce => self.part.pierced(areas, &on, fine),
         }
     }

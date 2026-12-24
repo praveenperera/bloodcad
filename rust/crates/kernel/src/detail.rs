@@ -40,15 +40,11 @@ fn most_turn(thinnest: f64) -> f64 {
     TAU - LEAST_TURN.max(LEAST_GAP / thinnest)
 }
 
-/// Refuses a depth that is no depth, or as deep as the wall
-fn check_depth(depth: f64, wall: Option<f64>) -> Result<(), DetailError> {
+/// Refuses a depth that is no depth
+fn check_depth(depth: f64) -> Result<(), DetailError> {
     let is_depth = depth > SPECK && depth <= REACH;
     if !is_depth {
         return Err(DetailErrorKind::BadDepth.into());
-    }
-    let leaves_some = wall.is_none_or(|w| depth < w - SPECK);
-    if !leaves_some {
-        return Err(DetailErrorKind::ThroughWall.into());
     }
     Ok(())
 }
@@ -164,7 +160,7 @@ impl Solid {
         height: f64,
         tolerance: Tolerance,
     ) -> Result<Self, DetailError> {
-        check_depth(height, None)?;
+        check_depth(height)?;
         let on = on.fitting(drawing, tolerance)?;
         // the foot has to lie in the material, and facets of the part and of the foot sag
         let heights = Span {
@@ -179,18 +175,16 @@ impl Solid {
 
     /// Engraves a drawing into a surface to `depth`, measured square to the surface
     ///
-    /// Name the thickness of the `wall` to be told when the cut is as deep. The floor of each area
-    /// gets [`START_FACE`](crate::START_FACE) and its walls
+    /// The floor has to stay whole. Each one gets [`START_FACE`](crate::START_FACE) and its walls
     /// [`FaceNumber::wall`](crate::FaceNumber::wall), counted as in [`raised`](Self::raised)
     pub fn engraved(
         &self,
         drawing: &[Profile],
         on: &Skin,
         depth: f64,
-        wall: Option<f64>,
         tolerance: Tolerance,
     ) -> Result<Self, DetailError> {
-        check_depth(depth, wall)?;
+        check_depth(depth)?;
         let on = on.fitting(drawing, tolerance)?;
         // the facets of a hole stand out from its surface, and those of the tool sag towards the
         // part

@@ -22,7 +22,7 @@ fn a_block_on_a_cylinder_has_its_exact_volume_depth_and_length() {
     assert_near(on.turn_length().unwrap(), TAU * 15.0, 1e-9);
     let blocks = [bar(20.0, 6.0)];
     let up = part.raised(&blocks, &on, 0.8, fine()).unwrap();
-    let down = part.engraved(&blocks, &on, 0.8, None, fine()).unwrap();
+    let down = part.engraved(&blocks, &on, 0.8, fine()).unwrap();
     // a shell of 0.8 mm over an area of 120 mm², wider on the outside and narrower on the inside.
     // facets of both surfaces may be off by 0.001 mm
     let shell = |bend: f64| 120.0 * 0.8 * (1.0 + bend * 0.4 / 15.0);
@@ -62,7 +62,7 @@ fn drawings_in_a_hole_stand_out_towards_its_axis() {
     let on = standing(&tube, v3(15.0, 0.0, 10.0));
     let blocks = [bar(12.0, 5.0)];
     let up = tube.raised(&blocks, &on, 1.0, fine()).unwrap();
-    let down = tube.engraved(&blocks, &on, 1.0, Some(5.0), fine()).unwrap();
+    let down = tube.engraved(&blocks, &on, 1.0, fine()).unwrap();
     let slack = 60.0 * 0.0022;
     let added = up.volume() - tube.volume();
     assert_near(added, 60.0 * (1.0 - 0.5 / 15.0), slack);
@@ -110,7 +110,7 @@ fn a_drawing_on_a_cone_keeps_its_lengths_and_its_depth() {
             let s = if raised {
                 part.raised(&blocks, &on, 0.6, fine())
             } else {
-                part.engraved(&blocks, &on, 0.6, None, fine())
+                part.engraved(&blocks, &on, 0.6, fine())
             }
             .unwrap();
             let out = if raised == hollow { -0.6 } else { 0.6 };
@@ -163,7 +163,7 @@ fn a_narrow_round_end_takes_a_drawing_wherever_its_facets_lie() {
             let area = [bar(0.6 * width, 4.0)];
             let size = 2.4 * width;
             let up = part.raised(&area, &on, 0.5, PLAIN).unwrap();
-            let down = part.engraved(&area, &on, 0.5, None, PLAIN).unwrap();
+            let down = part.engraved(&area, &on, 0.5, PLAIN).unwrap();
             assert_near(up.volume() - part.volume(), 0.5 * size, 0.012 * size);
             assert_near(part.volume() - down.volume(), 0.5 * size, 0.012 * size);
         }
@@ -176,7 +176,7 @@ fn a_drawing_may_end_exactly_at_the_edge_of_its_face() {
     let top = flat.skin_at(v3(10.0, 10.0, 6.0), Direction::Y).unwrap();
     let across = [bar(20.0, 4.0)];
     let up = flat.raised(&across, &top, 0.5, PLAIN).unwrap();
-    let down = flat.engraved(&across, &top, 0.5, None, PLAIN).unwrap();
+    let down = flat.engraved(&across, &top, 0.5, PLAIN).unwrap();
     assert_near(up.volume() - flat.volume(), 40.0, 1e-9);
     assert_near(flat.volume() - down.volume(), 40.0, 1e-9);
     let part = upright(10.0, 20.0);
@@ -184,7 +184,7 @@ fn a_drawing_may_end_exactly_at_the_edge_of_its_face() {
     let along = [bar(4.0, 20.0)];
     for s in [
         part.raised(&along, &side, 0.5, PLAIN).unwrap(),
-        part.engraved(&along, &side, 0.5, None, PLAIN).unwrap(),
+        part.engraved(&along, &side, 0.5, PLAIN).unwrap(),
     ] {
         assert_one_body(&s, &part);
     }
@@ -205,7 +205,7 @@ fn a_coarse_part_takes_a_fine_drawing() {
         assert!(sag > 0.1, "{sag}");
         let on = standing(&part, v3(15.0, 0.0, 10.0));
         let area = [bar(4.0, 4.0)];
-        let down = part.engraved(&area, &on, 0.5, None, PLAIN).unwrap();
+        let down = part.engraved(&area, &on, 0.5, PLAIN).unwrap();
         assert_one_body(&down, &part);
         // the depth counts from the true surface
         let taken = part.volume() - down.volume();
@@ -233,7 +233,7 @@ fn a_drawing_turns_with_its_upright_direction_and_works_on_flat_faces() {
     let up = part.raised(&area, &top, 0.5, PLAIN).unwrap();
     assert_near(up.volume() - part.volume(), 4.0, 1e-9);
     assert_near(up.bounds().high.z, 40.5, 1e-12);
-    let down = part.engraved(&area, &top, 0.5, None, PLAIN).unwrap();
+    let down = part.engraved(&area, &top, 0.5, PLAIN).unwrap();
     assert_near(part.volume() - down.volume(), 4.0, 1e-9);
 }
 

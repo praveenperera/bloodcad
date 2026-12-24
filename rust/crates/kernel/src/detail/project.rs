@@ -311,7 +311,7 @@ impl Solid {
         most_stretch: f64,
         tolerance: Tolerance,
     ) -> Result<Projected, DetailError> {
-        check_depth(height, None)?;
+        check_depth(height)?;
         let below = self.patches_below(drawing, plane, most_stretch, tolerance)?;
         let heights = Span {
             low: -REACH_OUT,
@@ -325,18 +325,15 @@ impl Solid {
 
     /// Engraves a drawing into any surface, such as a ball or a free shape. See
     /// [`raised_along`](Self::raised_along)
-    ///
-    /// `wall` is the thickness of the part along the normal of the plane
     pub fn engraved_along(
         &self,
         drawing: &[Profile],
         plane: Plane,
         depth: f64,
-        wall: Option<f64>,
         most_stretch: f64,
         tolerance: Tolerance,
     ) -> Result<Projected, DetailError> {
-        check_depth(depth, wall)?;
+        check_depth(depth)?;
         let below = self.patches_below(drawing, plane, most_stretch, tolerance)?;
         let heights = Span {
             low: -depth,
