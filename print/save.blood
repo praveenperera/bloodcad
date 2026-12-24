@@ -4,7 +4,7 @@ namespace print
 const RECORD: str = ".print-files.json"
 /// Holds new files until all of them are complete, and copies of the ones that they replace
 const STAGING: str = ".print-staging"
-/// The first file in the staging folder, which says that `save` made the folder
+/// A folder in the staging folder, which is there before all else and says that `save` made it. Earlier versions made a file
 const MARK: str = "made-by-print"
 
 @derive(std.Json) struct Record { version: u64, files: Vec<Entry> }
@@ -229,8 +229,8 @@ priv fn remove_staging(path: str) needs { std.sys.Fs } fails { std.sys.IoError }
 
 /// Does everything that takes long or may run out of space, without touching a file of the user
 priv fn stage(folder: str, files: [File], changes: [Change]) needs { std.sys.Fs } fails { std.sys.IoError } {
-    std.sys.Fs.make_dir_all("$folder/$STAGING")?
-    std.sys.Fs.write("$folder/$STAGING/$MARK", [])?
+    // a folder is there in one step, while a file has another name until it is whole
+    std.sys.Fs.make_dir_all("$folder/$STAGING/$MARK")?
     for c in changes {
         if std.path.parent_view(c.path) is .Some(inner) { std.sys.Fs.make_dir_all("$folder/$inner")? }
         std.sys.Fs.write_atomic("$folder/$STAGING/new-${c.place}", files[c.place].bytes)?
