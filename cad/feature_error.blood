@@ -152,13 +152,14 @@ impl std.Show for EdgeTrouble {
     }
 }
 
-/// The largest round or chamfer that works in place of one that is too large. As a text it is what to write instead
+/// The largest round or chamfer that works in place of the one `asked` for, which is too large. As a text it is what to
+/// write instead
 @derive(Copy, Eq) pub enum LargestEdge {
     /// This radius in mm for all edges
-    Radius(f64)
-    Chamfer(ChamferSize)
-    /// This radius for the edges that had the `old` one, while the others keep theirs
-    InPlaceOf { old: f64, radius: f64 }
+    Radius { radius: f64, asked: f64 }
+    Chamfer { size: ChamferSize, asked: ChamferSize }
+    /// This radius for the edges that had the `asked` one, while the others keep theirs
+    InPlaceOf { asked: f64, radius: f64 }
     /// This part of every radius
     Every(f64)
     /// Nothing works, not even 0.01 mm or a hundredth of every radius
@@ -167,17 +168,31 @@ impl std.Show for EdgeTrouble {
     Unsure
 }
 
+/// A size below this part of the one that was asked for is hardly what somebody wants
+const FAR_LESS: f64 = 0.2
+
+/// The part of the size asked for that this is
+fn LargestEdge.share(l: LargestEdge) -> f64 {
+    match l {
+        .Radius { radius, asked } | .InPlaceOf { asked, radius } => radius / asked
+        .Chamfer { size, asked } => size.on() / asked.on()
+        .Every(share) => share
+        .NotFound | .Unsure => 1.0
+    }
+}
+
 impl std.Show for LargestEdge {
     fn show(l: LargestEdge, mut s: str) {
         match l {
-            .Radius(radius) => s.push("radius $radius")
-            .Chamfer(.Even(on)) => s.push(".Even($on)")
-            .Chamfer(.Uneven { on, across }) => s.push(".Uneven { on: $on, across: $across }")
-            .Chamfer(.Angled { on, degrees }) => s.push(".Angled { on: $on, degrees: $degrees }")
-            .InPlaceOf { old, radius } => s.push("radius $radius in place of $old")
+            .Radius { radius, .. } => s.push("radius $radius")
+            .Chamfer { size: .Even(on), .. } => s.push(".Even($on)")
+            .Chamfer { size: .Uneven { on, across }, .. } => s.push(".Uneven { on: $on, across: $across }")
+            .Chamfer { size: .Angled { on, degrees }, .. } => s.push(".Angled { on: $on, degrees: $degrees }")
+            .InPlaceOf { asked, radius } => s.push("radius $radius in place of $asked")
             .Every(share) => s.push("every radius times $share")
             .NotFound => s.push("none that works was found")
             .Unsure => s.push("none found in a few quick tries")
         }
+        if l.share() < FAR_LESS { s.push(", which is far less than you asked for") }
     }
 }

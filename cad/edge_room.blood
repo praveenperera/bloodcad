@@ -23,7 +23,7 @@ fails { FeatureError } {
     search.tries = 100
     if search.works(s, sides, .Round(most)) { return .Enough }
     let (spot, largest) = search.limit(s)
-    if largest is .Radius(radius) { return .Limited { radius, at: spot.at } }
+    if largest is .Radius { radius, .. } { return .Limited { radius, at: spot.at } }
     wished_edges(s, sides, .Round(LEAST_ROOM), tolerance)?
     .Limited { radius: LEAST_ROOM, at: spot.at }
 }

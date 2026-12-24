@@ -103,14 +103,14 @@ fn EdgeSearch.limit(mut f: EdgeSearch, s: Solid) -> (TightSpot, LargestEdge) {
     let first = f.narrowest(s, f.wish)
     let share = if first is .Some(spot) { spot.share } else { 1.0 }
     let (largest, failed) = match f.wish.clone() {
-        .Round(size) => f.most_that_works(s, size, share, .Radius(size))
-        .Flat(size) => f.most_that_works(s, size.on(), share, .Chamfer(size))
+        .Round(size) => f.most_that_works(s, size, share, .Radius { radius: size, asked: size })
+        .Flat(size) => f.most_that_works(s, size.on(), share, .Chamfer { size, asked: size })
         .Stops(_) => f.most_that_works(s, 1.0, share, .Every(1.0))
         .Each(radii) => {
             // only the radius at the spot gets smaller, if that is enough
             let old: f64 = 0.0
             if first is .Some(spot) { for h in spot.chain { old = old.max(radii[h]) } }
-            let one = if old > 0.0 { f.most_that_works(s, old, share, .InPlaceOf { old, radius: old }) } else { (LargestEdge.NotFound, f.wish.clone()) }
+            let one = if old > 0.0 { f.most_that_works(s, old, share, .InPlaceOf { asked: old, radius: old }) } else { (LargestEdge.NotFound, f.wish.clone()) }
             if one.0 is .NotFound { f.most_that_works(s, 1.0, share, .Every(1.0)) } else { one }
         }
     }
@@ -149,9 +149,9 @@ fn EdgeSearch.most_that_works(mut f: EdgeSearch, s: Solid, size: f64, share: f64
 /// The same words with another size
 fn LargestEdge.sized(l: LargestEdge, size: f64) -> LargestEdge {
     match l {
-        .Radius(_) => .Radius(size)
-        .Chamfer(old) => .Chamfer(old.with(size))
-        .InPlaceOf { old, .. } => .InPlaceOf { old, radius: size }
+        .Radius { asked, .. } => .Radius { radius: size, asked }
+        .Chamfer { asked, .. } => .Chamfer { size: asked.with(size), asked }
+        .InPlaceOf { asked, .. } => .InPlaceOf { asked, radius: size }
         .Every(_) => .Every(size)
         .NotFound | .Unsure => l
     }
@@ -160,11 +160,11 @@ fn LargestEdge.sized(l: LargestEdge, size: f64) -> LargestEdge {
 /// The wish with another size
 fn EdgeWish.with(w: EdgeWish, size: LargestEdge) -> EdgeWish {
     match (w, size) {
-        (_, .Radius(radius)) => .Round(radius)
-        (_, .Chamfer(flat)) => .Flat(flat)
+        (_, .Radius { radius, .. }) => .Round(radius)
+        (_, .Chamfer { size: flat, .. }) => .Flat(flat)
         (.Stops(stops), .Every(share)) => .Stops([(x.0, x.1 * share) for x in stops])
         (.Each(radii), .Every(share)) => .Each([r * share for r in radii])
-        (.Each(radii), .InPlaceOf { old, radius }) => .Each([if r == old { radius } else { r } for r in radii])
+        (.Each(radii), .InPlaceOf { asked, radius }) => .Each([if r == asked { radius } else { r } for r in radii])
         _ => w.clone()
     }
 }

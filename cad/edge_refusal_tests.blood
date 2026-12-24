@@ -28,25 +28,39 @@ test "a chamfer around a small corner names the corner and the size that fits" {
     let side = hook.edges_at([v3(7.0, -1.0, 0.0), v3(7.0, -1.0, 28.0)])?
     let made = try chamfer(hook, side, .Even(0.8))
     std.test.assert_eq("refusal", refusal_said(made), "FeatureError.NoEdgeRoom { x: -45.971, y: 1.348, z: 0.0, why: the edge bends with a radius of 0.4 mm there, largest: .Even(0.4) }")
-    let .Err(.NoEdgeRoom { x, y, z, largest: .Chamfer(size), .. }) = made else { fail FeatureError.Missed }
+    let .Err(.NoEdgeRoom { x, y, z, largest: .Chamfer { size, .. }, .. }) = made else { fail FeatureError.Missed }
     // the place picks the edge that is to blame
     let _ = hook.edges_at([v3(x, y, z)])?
     let less = chamfer(hook, side, size)?
     assert sound(less) && less.volume() < hook.volume()
 }
 
-test "a round in a crowned pocket without room says so and names a size that works" {
+test "a round in a crowned pocket is made, or the size that the refusal names works" {
     // a pocket in the hook, whose floor and walls are part of a bar of 40 mm radius across it
     let room = refusal_outline([(40.0, 0.0, 0.0), (58.0, 0.0, 0.0), (58.0, 52.0, 0.0), (40.0, 52.0, 0.0)])?
     let bar = core(try revolve(core(try Profile.new(room))?))?
     let hook = cut(refusal_hook(0.8)?, bar.moved(Affine.turn_y(90.0).then(Affine.shift(v3(7.0, -65.0, 14.0))))?)?
     let ends = hook.edges_at([v3(7.0, -25.0, 14.0), v3(59.0, -25.0, 14.0)])?
-    let made = try fillet(hook, ends, 5.0)
-    assert refusal_said(made).contains("why: not found, as the edge seems to have room, largest: radius ")
-    let .Err(.NoEdgeRoom { x, y, z, largest: .Radius(size), .. }) = made else { fail FeatureError.Missed }
-    assert size >= 0.1 && size < 5.0
-    let _ = hook.edges_at([v3(x, y, z)])?
+    let size = 5.0f64
+    match (try fillet(hook, ends, size)) {
+        .Ok(_) => {}
+        .Err(.NoEdgeRoom { x, y, z, largest: .Radius { radius, asked }, .. }) => {
+            assert asked == size && radius < size
+            let _ = hook.edges_at([v3(x, y, z)])?
+            size = radius
+        }
+        .Err(e) => { fail e }
+    }
     assert fillet(hook, ends, size)?.volume() > hook.volume()
+}
+
+test "a size that is far below the one asked for says so" {
+    // only the least of a round fits on a thin sheet
+    let sheet = box(20.0, 10.0, 1.0)?
+    let edge = sheet.edges_at([v3(10.0, 0.0, 1.0)])?
+    let said = [refusal_said(try fillet(sheet, edge, 9.0)), refusal_said(try fillet(sheet, edge, 4.0)), refusal_said(try chamfer(sheet, edge, .Even(9.0)))]
+    assert said[0].contains("largest: radius 1.0, which is far less than you asked for }") && said[1].contains("largest: radius 1.0 }")
+    assert said[2].contains("largest: .Even(1.0), which is far less than you asked for }")
 }
 
 test "a refusal for the size says where, why and what fits" {

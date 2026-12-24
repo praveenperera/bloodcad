@@ -26,15 +26,15 @@ fn sizes_named(shape: CornerShape, seed: u64, count: u64) -> str fails { cad.Sha
         let .Err(.NoEdgeRoom { x, y, z, largest, .. }) = made else { continue }
         let label = "${some.len()} edges with $r or ${std.text.show(radii)} take $largest"
         let again = match largest {
-            .Radius(size) => {
-                if size >= r { wrong.push("$label, which is not less") }
+            .Radius { radius: size, asked } => {
+                if size >= r || asked != r { wrong.push("$label, which is not less") }
                 try cad.fillet(part, edges, size)
             }
-            .Chamfer(size) => {
+            .Chamfer { size, .. } => {
                 if !(size is .Even(on) && on < r) { wrong.push("$label, which is not less") }
                 try cad.chamfer(part, edges, size)
             }
-            .InPlaceOf { old, radius } => {
+            .InPlaceOf { asked: old, radius } => {
                 if radius >= old || !radii.contains(old) { wrong.push("$label, which is not less") }
                 let less: Vec<f64> = [if x == old { radius } else { x } for x in radii]
                 try cad.fillet_each(part, each_round(part, some, less)?)
