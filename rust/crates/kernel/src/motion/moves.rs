@@ -69,7 +69,7 @@ pub fn screw_moves(around: Axis, lead: f64) -> [PartMove; 2] {
 }
 
 /// Where the moves take a part, one after the other
-pub(super) fn map_of(moves: &[PartMove], value: f64) -> Affine {
+pub(crate) fn map_of(moves: &[PartMove], value: f64) -> Affine {
     moves
         .iter()
         .fold(Affine::IDENTITY, |map, m| map.then(m.at(value)))

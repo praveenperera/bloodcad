@@ -34,6 +34,7 @@ pub use rack::{Rack, RackSpec, gear_rack, mesh_rack};
 pub use solid::{ExternalGearOptions, Gear, InternalGearOptions, external_gear, internal_gear};
 pub use worm::{WormDrive, WormSizes, WormSpec, worm_drive};
 
+pub(crate) use foot::polar;
 use foot::{Cutter, Foot};
 
 /// Which way the teeth lean. Gears side by side need opposite hands, and a gear in a ring the same

@@ -22,12 +22,12 @@ use crate::placement::Placement;
 use crate::solid::Solid;
 use crate::tolerance::REACH;
 use crate::vector::{ORIGIN, V3};
-use moves::map_of;
 use pair::{PartNumber, Together};
 use search::{EFFORT, Facets, Near, TOUCH};
 use skin::Skin;
 
 pub use error::MotionError;
+pub(crate) use moves::map_of;
 pub use moves::{PartMove, placement_at, screw_moves};
 pub use path::PartPath;
 pub use play::{Play, PlayStop, play_of};
@@ -317,7 +317,7 @@ impl Motion {
     }
 
     /// The first collision, or else the smallest gap if it is below `limit`
-    fn closest(&self, accuracy: f64, limit: f64) -> Result<MotionReport, MotionError> {
+    pub(crate) fn closest(&self, accuracy: f64, limit: f64) -> Result<MotionReport, MotionError> {
         let is_size = (TOUCH..=MOST_ACCURACY).contains(&accuracy);
         if !is_size {
             return Err(MotionError::BadSize);
