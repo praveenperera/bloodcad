@@ -6,6 +6,7 @@ use super::grid::{Facing, SupportGrid};
 use super::sets::{Sets, by_key};
 use super::{ON_BED, OverhangAngle};
 use crate::bounds::Bounds;
+use crate::budget::ToTheEnd;
 use crate::ids::{PointId, Table, Triangle};
 use crate::solid::Solid;
 use crate::vector::V3;
@@ -74,11 +75,15 @@ impl Solid {
     /// The places whose faces [`overhang`](Self::overhang) counts, the largest first. Empty when
     /// nothing hangs
     pub fn overhang_places(&self, angle: OverhangAngle) -> Vec<OverhangPlace> {
-        let hanging = self.hanging(angle);
-        let mut sets = self.joined_corners(&hanging);
+        self.places_of(&self.hanging(angle))
+    }
+
+    /// The places where these faces hang together, the largest first
+    pub(super) fn places_of(&self, hanging: &[Triangle]) -> Vec<OverhangPlace> {
+        let mut sets = self.joined_corners(hanging);
         let mut number: HashMap<PointId, usize> = HashMap::new();
         let mut out: Vec<OverhangPlace> = Vec::new();
-        for &t in &hanging {
+        for &t in hanging {
             let area = self.normal(t).len() / 2.0;
             let bounds = Bounds::of(&self.triangle(t));
             let i = *number
@@ -108,6 +113,18 @@ impl Solid {
     /// The name of the place that a hanging face belongs to
     pub(super) fn place_of(&self, t: Triangle, sets: &mut Sets<PointId>) -> PointId {
         sets.root(self.corners()[t.side(0)])
+    }
+
+    /// Volume of the room straight below the faces that [`overhang`](Self::overhang) counts, down to
+    /// the bed or to the part itself, in mm³
+    ///
+    /// A slicer fills this room with a sparse pattern, or goes around it with a tree, so it uses
+    /// less material. The room is exact below a flat face with one level below all of it, and
+    /// otherwise an estimate from pieces of the face, about 160 along the part
+    pub fn support_volume(&self, angle: OverhangAngle) -> f64 {
+        let grid = SupportGrid::new(self, Facing::Up);
+        let Ok(volume) = grid.room_below::<ToTheEnd>(&self.hanging(angle));
+        volume
     }
 
     /// Area that hangs with the part itself straight below in place of the bed, in mm²

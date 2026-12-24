@@ -2,6 +2,7 @@
 
 use super::{ON_BED, flat_length};
 use crate::bounds::{Bounds, Bounds2};
+use crate::budget::{Pace, ToTheEnd};
 use crate::ids::{Id, PointId, Table, Triangle, id};
 use crate::solid::Solid;
 use crate::tree::rank_of;
@@ -13,6 +14,9 @@ const SUPPORT_CELLS: f64 = 160.0;
 /// A place this close to the border of a face lies on it, in mm, so that none falls between two
 /// faces
 pub(super) const ON_BORDER: f64 = 1e-7;
+
+/// The steps of a look at what is below or above a place, for the budget
+pub(super) const LOOK: usize = 32;
 
 /// A face that looks up by less than this, as a sine, is a wall that rounding has tilted, and
 /// nothing stands on it
@@ -118,6 +122,11 @@ pub(super) struct SupportGrid<'a> {
 
 impl<'a> SupportGrid<'a> {
     pub(super) fn new(s: &'a Solid, facing: Facing) -> Self {
+        let Ok(grid) = Self::at_pace::<ToTheEnd>(s, facing);
+        grid
+    }
+
+    pub(super) fn at_pace<P: Pace>(s: &'a Solid, facing: Facing) -> Result<Self, P::End> {
         let around = s.bounds();
         let size = around.size();
         let step = size.x.max(size.y) / SUPPORT_CELLS;
@@ -162,7 +171,7 @@ impl<'a> SupportGrid<'a> {
                 high,
                 around: covered_box(around, s.normal(triangle).z),
             });
-            for c in g.cells_under(face, around) {
+            for c in g.cells_under::<P>(face, around)? {
                 found.push((c, i));
                 g.first[c.row() + 1] += 1;
                 g.tallest[c] = g.tallest[c].max(high - low);
@@ -174,7 +183,7 @@ impl<'a> SupportGrid<'a> {
         // stable, so each cell keeps the order from the highest top down
         found.sort_by_key(|&(c, _)| c);
         g.landings = found.iter().map(|&(_, i)| tops[i as usize]).collect();
-        g
+        Ok(g)
     }
 
     /// The faces in the list of a cell, from the highest top to the lowest one
@@ -191,21 +200,24 @@ impl<'a> SupportGrid<'a> {
     }
 
     /// The cells that a face with this box reaches into
-    fn cells_under(&self, p: [V3; 3], around: Bounds) -> Vec<Cell> {
+    fn cells_under<P: Pace>(&self, p: [V3; 3], around: Bounds) -> Result<Vec<Cell>, P::End> {
         // a little more than half a cell, as rounding must not lose a cell at the border
         let reach = 0.5001 * self.step;
         let first = self.cell_at(super::from_above(around.low));
         let last = self.cell_at(super::from_above(around.high));
         if first == last {
-            return vec![first];
+            P::step(1)?;
+            return Ok(vec![first]);
         }
-        self.block(first, last)
-            .filter(|&c| {
-                covers(p, self.middle_of(c), |along| {
-                    (along.x.abs() + along.y.abs()) * reach
-                })
-            })
-            .collect()
+        let mut out = Vec::new();
+        for c in self.block(first, last) {
+            P::step(1)?;
+            let slack = |along: V2| (along.x.abs() + along.y.abs()) * reach;
+            if covers(p, self.middle_of(c), slack) {
+                out.push(c);
+            }
+        }
+        Ok(out)
     }
 
     /// The cells that the way between two places runs through
@@ -283,6 +295,22 @@ impl<'a> SupportGrid<'a> {
                 middle.z - self.room_at(middle) > ON_BED
             })
             .fold(0.0, |sum, piece| sum + piece.share)
+    }
+
+    /// Volume of the room straight below some faces, down to the part or to the bed, in mm³
+    pub(super) fn room_below<P: Pace>(&self, faces: &[Triangle]) -> Result<f64, P::End> {
+        let mut sum = 0.0;
+        for &t in faces {
+            // the middle of a piece has the mean height of the piece, so a slope over level ground
+            // is exact too
+            let mut gap = 0.0;
+            for piece in self.pieces(self.s.triangle(t)) {
+                P::step(LOOK)?;
+                gap += piece.share * self.room_at(piece.middle());
+            }
+            sum += gap * self.s.normal(t).z.abs() / 2.0;
+        }
+        Ok(sum)
     }
 
     /// The height of the next face above a place at height `z`, and infinity without one

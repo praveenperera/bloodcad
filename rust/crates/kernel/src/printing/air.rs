@@ -4,11 +4,12 @@ use std::collections::{HashMap, HashSet};
 
 use super::bed::reach_of;
 use super::bridges::{Bridge, LowEdge, SHORT_EDGE, Surroundings};
-use super::grid::{Facing, SupportGrid};
+use super::grid::{Facing, LOOK, SupportGrid};
 use super::places::{Overhangs, SMALL_OVERHANG};
 use super::sets::{Lists, Sets, by_key};
 use super::{LayerHeight, OverhangAngle, from_above};
 use crate::bounds::Bounds;
+use crate::budget::{Pace, ToTheEnd};
 use crate::ids::{Id, PointId, Table, Triangle, id};
 use crate::solid::Solid;
 use crate::vector::V3;
@@ -100,21 +101,32 @@ impl Solid {
     /// [`overhang`](Self::overhang)
     pub fn air_starts(&self, angle: OverhangAngle, layer: LayerHeight) -> Vec<AirStart> {
         let up = SupportGrid::new(self, Facing::Up);
-        let hanging = self.hanging(angle);
-        let mut overhangs = Overhangs::new(self, &hanging);
+        let Ok(starts) = self.starts_over::<ToTheEnd>(&up, &self.hanging(angle), layer);
+        starts
+    }
+
+    /// The same from the grid of the faces that look up and the faces that hang
+    pub(super) fn starts_over<P: Pace>(
+        &self,
+        up: &SupportGrid,
+        hanging: &[Triangle],
+        layer: LayerHeight,
+    ) -> Result<Vec<AirStart>, P::End> {
+        let mut overhangs = Overhangs::new(self, hanging);
         let mut hangs: Table<Triangle, f64> = Table::filled(self.triangle_count(), 0.0);
-        for &t in &hanging {
+        for &t in hanging {
             hangs[t] = overhangs.area_around(self.corners()[t.side(0)]);
         }
         // only the stretches of an edge that have air below them count
         let mut bridges: Vec<Bridge> = Vec::new();
         let edges: Table<EdgeId, LowEdge> = self.low_edges(&hangs, layer.mm() / SHORT_EDGE).into();
-        let rests = if edges.is_empty() {
-            Table::new()
-        } else {
-            let around = Surroundings::new(self, &up, layer);
-            edges.map(|&e| around.bridges_along(e, &mut bridges))
-        };
+        let mut rests = Table::with_capacity(edges.len());
+        if !edges.is_empty() {
+            let around = Surroundings::new::<P>(self, up, layer)?;
+            for &e in edges.iter() {
+                rests.push(around.bridges_along::<P>(e, &mut bridges)?);
+            }
+        }
         let ends: Vec<(PointId, EdgeId)> = [0, 1]
             .into_iter()
             .flat_map(|k| edges.numbered().map(move |(i, e)| (e.ends[k], i)))
@@ -124,8 +136,8 @@ impl Solid {
             edges,
             rests,
         };
-        let mut starts = self.pieces_in_air(&up, &hangs, &lines, layer);
-        starts.add_bridges(&bridges.into(), &mut overhangs);
+        let mut starts = self.pieces_in_air::<P>(up, &hangs, &lines, layer)?;
+        starts.add_bridges::<P>(&bridges.into(), &mut overhangs)?;
         let mut order: Vec<(f64, usize)> = starts
             .all
             .iter()
@@ -133,21 +145,21 @@ impl Solid {
             .map(|(i, a)| (-a.length, i))
             .collect();
         order.sort_by(by_key);
-        order.into_iter().map(|(_, i)| starts.all[i]).collect()
+        Ok(order.into_iter().map(|(_, i)| starts.all[i]).collect())
     }
 
     /// The pieces that begin with nothing beside them
-    fn pieces_in_air(
+    fn pieces_in_air<P: Pace>(
         &self,
         up: &SupportGrid,
         hangs: &Table<Triangle, f64>,
         lines: &LowLines,
         layer: LayerHeight,
-    ) -> Starts {
+    ) -> Result<Starts, P::End> {
         let mut out = Starts::default();
         let births = self.lonely_starts(layer);
         if births.is_empty() {
-            return out;
+            return Ok(out);
         }
         let uses: Vec<(PointId, Triangle)> = self
             .corners()
@@ -156,7 +168,7 @@ impl Solid {
             .collect();
         let around = Lists::new(self.points().len(), &uses);
         for birth in births {
-            let Some((start, corners)) = self.start_at(birth, &around, up, hangs) else {
+            let Some((start, corners)) = self.start_at::<P>(birth, &around, up, hangs)? else {
                 continue;
             };
             if start.gap < layer.mm() {
@@ -166,7 +178,7 @@ impl Solid {
                 // a piece that meets the ground along its lowest edge within a layer is no piece
                 // of its own. The stretches of that edge which have air below them tell the rest
                 let top = self.points()[birth].z + layer.mm();
-                if self.comes_to_rest(&corners, lines, top) {
+                if self.comes_to_rest::<P>(&corners, lines, top)? {
                     continue;
                 }
                 let own = out.all.len();
@@ -174,19 +186,25 @@ impl Solid {
             }
             out.all.push(start);
         }
-        out
+        Ok(out)
     }
 
     /// Whether a way along the lowest edges, from any of the corners, meets something below before
     /// it climbs to `top`
-    fn comes_to_rest(&self, corners: &[PointId], lines: &LowLines, top: f64) -> bool {
+    fn comes_to_rest<P: Pace>(
+        &self,
+        corners: &[PointId],
+        lines: &LowLines,
+        top: f64,
+    ) -> Result<bool, P::End> {
         let mut seen: HashSet<PointId> = corners.iter().copied().collect();
         let mut open = corners.to_vec();
         while let Some(c) = open.pop() {
             for &i in lines.at.of(c) {
+                P::step(1)?;
                 // an edge climbs evenly, so all of it that lies below the top is on the way
                 if lines.rests[i].is_some_and(|z| z < top) {
-                    return true;
+                    return Ok(true);
                 }
                 let [a, b] = lines.edges[i].ends;
                 let far = if a == c { b } else { a };
@@ -195,7 +213,7 @@ impl Solid {
                 }
             }
         }
-        false
+        Ok(false)
     }
 
     /// The corners from which a part grows by at least `layer` before it joins what started lower,
@@ -255,13 +273,13 @@ impl Solid {
 
     /// Measures the place around the lowest corner of a piece, and lists its corners. `None` at the
     /// bottom of a pit
-    fn start_at(
+    fn start_at<P: Pace>(
         &self,
         birth: PointId,
         around: &Lists<PointId, Triangle>,
         up: &SupportGrid,
         hangs: &Table<Triangle, f64>,
-    ) -> Option<(AirStart, Vec<PointId>)> {
+    ) -> Result<Option<(AirStart, Vec<PointId>)>, P::End> {
         let lowest = self.points()[birth];
         let top = lowest.z + START_HEIGHT;
         let mut seen = HashSet::from([birth]);
@@ -272,6 +290,7 @@ impl Solid {
         while let Some(&c) = corners.get(next) {
             next += 1;
             for &t in around.of(c) {
+                P::step(1)?;
                 if !faces.insert(t) {
                     continue;
                 }
@@ -294,32 +313,33 @@ impl Solid {
         }
         // the outline a little higher runs around material, and not around the hole of a pit
         if twice <= 0.0 {
-            return None;
+            return Ok(None);
         }
         let places: Vec<V3> = corners.iter().map(|&c| self.points()[c]).collect();
         // where its corners rest on another body, that body holds it
-        let gap = corners
-            .iter()
-            .zip(&places)
-            .fold(0.0, |gap: f64, (&c, &p)| gap.max(up.room_beside(p, &[c])));
+        let mut gap = 0.0_f64;
+        for (&c, &p) in corners.iter().zip(&places) {
+            P::step(LOOK)?;
+            gap = gap.max(up.room_beside(p, &[c]));
+        }
         let start = AirStart {
             bounds: Bounds::of(&places),
-            length: reach_of(places.iter().map(|&p| from_above(p))),
+            length: reach_of::<P>(places.iter().map(|&p| from_above(p)))?,
             area,
             gap,
             growth: Growth::Free,
             overhang,
         };
-        Some((start, corners))
+        Ok(Some((start, corners)))
     }
 }
 
 /// Joins the stretches that belong together, as they share a corner or are both borders of a
 /// narrow flat
-fn joined_bridges(
+fn joined_bridges<P: Pace>(
     bridges: &Table<BridgeId, Bridge>,
     overhangs: &mut Overhangs,
-) -> Lists<BridgeId, Bridge> {
+) -> Result<Lists<BridgeId, Bridge>, P::End> {
     let mut sets: Sets<BridgeId> = Sets::new(bridges.len());
     let mut at_corner: HashMap<PointId, BridgeId> = HashMap::new();
     for (i, b) in bridges.numbered() {
@@ -337,6 +357,7 @@ fn joined_bridges(
             }
             let others = beside.entry(overhangs.place(c)).or_default();
             for &k in others.iter() {
+                P::step(1)?;
                 if b.runs_beside(&bridges[k]) {
                     sets.join(i, k);
                 }
@@ -348,14 +369,18 @@ fn joined_bridges(
         .numbered()
         .map(|(i, &b)| (sets.root(i), b))
         .collect();
-    Lists::new(bridges.len(), &named)
+    Ok(Lists::new(bridges.len(), &named))
 }
 
 impl Starts {
     /// Adds each group of stretches to the piece in the air that it belongs to, or as a place of
     /// its own
-    fn add_bridges(&mut self, bridges: &Table<BridgeId, Bridge>, overhangs: &mut Overhangs) {
-        let chains = joined_bridges(bridges, overhangs);
+    fn add_bridges<P: Pace>(
+        &mut self,
+        bridges: &Table<BridgeId, Bridge>,
+        overhangs: &mut Overhangs,
+    ) -> Result<(), P::End> {
+        let chains = joined_bridges::<P>(bridges, overhangs)?;
         for name in bridges.ids() {
             let chain = chains.of(name);
             if chain.is_empty() {
@@ -364,7 +389,7 @@ impl Starts {
             let gap = chain.iter().fold(0.0, |gap: f64, b| gap.max(b.gap));
             let ends: Vec<V3> = chain.iter().flat_map(|b| b.ends).collect();
             let bounds = Bounds::of(&ends);
-            let length = reach_of(ends.iter().map(|&p| from_above(p)));
+            let length = reach_of::<P>(ends.iter().map(|&p| from_above(p)))?;
             // from the lowest corner of a piece of its own, the edge belongs to that piece
             let whose = chain
                 .iter()
@@ -391,5 +416,6 @@ impl Starts {
                 });
             }
         }
+        Ok(())
     }
 }

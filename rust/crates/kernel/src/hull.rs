@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use crate::bounds::Bounds;
-use crate::budget::Limit;
+use crate::budget::{Limit, step};
 use crate::error::{ShapeError, ShapeErrorKind::OutOfReach};
 use crate::exact::{Nudged, Sign, settled, side_of_plane};
 use crate::ids::{Id, PointId, Table, id};
@@ -61,17 +61,7 @@ impl Solid {
         if let Some(&p) = points.iter().find(|p| !p.is_in_reach()) {
             return Err(OutOfReach.at(p).into());
         }
-        // points at one place span no face, also when only the exact answers see it as one
-        let mut known = HashSet::new();
-        let own: Table<PointId, V3> = points
-            .iter()
-            .copied()
-            .filter(|&p| {
-                let p = settled(p);
-                // zero with either sign is one place
-                known.insert([p.x, p.y, p.z].map(|x| (x + 0.0).to_bits()))
-            })
-            .collect();
+        let own = without_twins(points);
         // number only the points that ended up on the hull
         let mut fresh: Table<PointId, Option<PointId>> = Table::filled(own.len(), None);
         let mut kept = Table::new();
@@ -96,6 +86,30 @@ impl Solid {
             .collect();
         Self::hull_of_points(&all)
     }
+}
+
+/// Each place once
+///
+/// Points at one place span no face, also when only the exact answers see it as one
+fn without_twins(points: &[V3]) -> Table<PointId, V3> {
+    let mut known = HashSet::new();
+    let is_new = |p: &V3| {
+        let p = settled(*p);
+        // zero with either sign is one place
+        known.insert([p.x, p.y, p.z].map(|x| (x + 0.0).to_bits()))
+    };
+    points.iter().copied().filter(is_new).collect()
+}
+
+/// The faces of the smallest convex solid around points in reach, as twice their area along their
+/// outward normals. A flat side can be several of them
+pub(crate) fn hull_turns(points: &[V3]) -> Result<Vec<V3>, HullError> {
+    let own = without_twins(points);
+    let turn = |at: [PointId; 3]| {
+        let [a, b, c] = at.map(|i| own[i]);
+        (b - a).cross(c - a)
+    };
+    Ok(hull_triangles(&own)?.into_iter().map(turn).collect())
 }
 
 id! {
@@ -203,6 +217,7 @@ fn hull_triangles(points: &Table<PointId, V3>) -> Result<Vec<[PointId; 3]>, Hull
         hull.add(at, next.map(HullFace::new));
     }
     for i in points.ids() {
+        step(1)?;
         let first = hull.faces.ids().find(|&f| hull.sees(i, f));
         if let Some(f) = first {
             hull.outside[f].push(i);
@@ -267,6 +282,7 @@ impl Hull<'_> {
         let mut at = 0;
         while let Some(&k) = seen.get(at) {
             at += 1;
+            step(1)?;
             for o in self.faces[k].next {
                 if !self.faces[o].is_gone && self.sees(tip, o) {
                     self.faces[o].is_gone = true;
@@ -304,6 +320,7 @@ impl Hull<'_> {
         }
         for k in seen {
             for i in std::mem::take(&mut self.outside[k]) {
+                step(fan.len())?;
                 let first = fan.iter().find(|&&id| i != tip && self.sees(i, id));
                 if let Some(&id) = first {
                     self.outside[id].push(i);
