@@ -70,8 +70,8 @@ fn build() -> Result<Design> {
         .Limited(part, ..) => design(parts: [part])
     }
 }",
-            "light",
-            "a `Limited` asks something of its parts here",
+            "Limited",
+            "`light`, which this leaves out, asks something of a part",
         ),
         // a parameter
         (
@@ -486,4 +486,64 @@ fn build() -> Result<Design> {
     );
     let design = outcome.design.expect("nothing is wrong with it");
     assert_eq!(design.requirements().len(), 1);
+}
+
+#[test]
+fn a_requirement_that_an_arm_leaves_out_is_refused_before_anything_runs() {
+    for (lines, at, words) in [
+        (
+            "fn build() -> Result<Design> {
+    let own = lid()?
+    let some = Some(volume_at_most(own, 1cm3)?)
+    match some { Some => design(parts: [own]), None => design(parts: [own]) }
+}",
+            "Some",
+            "write `Some(value)` and hand it on to `design`. `Some(_value)` says that it does not have to hold",
+        ),
+        (
+            "fn build() -> Result<Design> {
+    let own = lid()?
+    match volume_at_most(own, 1cm3) { Ok => design(parts: [own]), Err(fault) => Err(fault) }
+}",
+            "Ok",
+            "write `Ok(value)`",
+        ),
+        (
+            "enum Lid { Loose, Held(part: Part, light: Requirement) }
+fn all(own: Lid) -> List<Requirement> { match own { .Held(light, ..) => [light], .Loose => [] } }
+fn build() -> Result<Design> {
+    let own = lid()?
+    match Lid.Held(part: own, light: volume_at_most(own, 1cm3)?) {
+        .Held(part, ..) => design(parts: [part])
+        .Loose => design(parts: [own])
+    }
+}",
+            "Held",
+            "write `.Held(light, ..)` and hand it on to `design`. `.Held(light: _light, ..)`",
+        ),
+    ] {
+        let (code, place, text) = refusal(lines);
+        assert_eq!(
+            (code.as_str(), place.as_str()),
+            ("must_be_used", at),
+            "{text}"
+        );
+        assert!(text.contains(words), "{text}");
+    }
+    // the arm before has taken every one, so nothing is left out
+    let (source, outcome) = made(
+        "fn build() -> Result<Design> {
+    let own = lid()?
+    match Some(Some(volume_at_most(own, 100cm3)?)) {
+        Some(Some(light)) => design(parts: [own], requirements: [light])
+        Some => design(parts: [own])
+        None => design(parts: [own])
+    }
+}",
+    );
+    let told: Vec<String> = errors(&outcome)
+        .iter()
+        .map(|own| own.render(&source))
+        .collect();
+    assert!(outcome.design.is_some(), "{}", told.join("\n"));
 }

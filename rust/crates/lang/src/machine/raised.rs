@@ -4,7 +4,7 @@
 //! without rounds, or `all[1]?` beside a failed `all[0]`. So the machine knows who has each failure, and a run ends with a warning for
 //! each one that nobody answered
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::rc::Rc;
@@ -42,6 +42,9 @@ impl fmt::Display for Cause {
     }
 }
 
+/// The functions around a step with the places of their calls, the innermost first
+type Calls = Rc<[(Rc<str>, Span)]>;
+
 /// Who has a failure, and so who has to answer for it
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Holder {
@@ -59,6 +62,8 @@ struct Failure {
     holder: Cell<Holder>,
     is_printed: Cell<bool>,
     is_listed: Cell<bool>,
+    // the way to the place where it became a value last, which is where an answer is missing
+    way: RefCell<Calls>,
 }
 
 /// A fault with the places in the source that led to it
@@ -67,22 +72,24 @@ pub struct Raised {
     failure: Rc<Failure>,
     /// The call that failed
     pub span: Span,
-    /// The functions around it with the places of their calls, the innermost first
-    pub calls: Rc<[(Rc<str>, Span)]>,
+    /// The way that it took
+    pub calls: Calls,
 }
 
 impl Raised {
     /// A fault of the call at a place
     pub fn new(cause: Cause, span: Span) -> Self {
+        let calls: Calls = [].into();
         Self {
             failure: Rc::new(Failure {
                 cause,
                 holder: Cell::new(Holder::Model),
                 is_printed: Cell::new(false),
                 is_listed: Cell::new(false),
+                way: RefCell::new(Rc::clone(&calls)),
             }),
             span,
-            calls: [].into(),
+            calls,
         }
     }
 
@@ -105,6 +112,7 @@ impl Raised {
     /// The `Err` of a `Result`. Whoever gets it has to answer for it, also where a line before had looked at the fault
     pub fn into_value(self, machine: &mut Machine, span: Span) -> Flow<Variant> {
         self.failure.holder.set(Holder::Value);
+        self.failure.way.replace(Rc::clone(&self.calls));
         if !self.failure.is_listed.replace(true) {
             // the list of them grows like one of the model
             machine.elements(1, span)?;
@@ -198,7 +206,7 @@ impl Place<'_> {
         let mut problem = Diagnostic::new(ErrorCode::UnansweredFailure, self.first.span, message)
             .hint("write `?` behind it on every way, `match` it, or give it a name with `_` in front if a failure does not matter")
             .warning();
-        for (function, call) in self.first.calls.iter() {
+        for (function, call) in self.first.failure.way.borrow().iter() {
             problem = problem.note(*call, format!("in `{function}`, called here"));
         }
         problem

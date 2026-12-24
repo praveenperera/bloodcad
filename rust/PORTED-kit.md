@@ -1,0 +1,24 @@
+# What of the kit is ported
+
+This table is for people who port the Blood package `kit`, which holds designs, their checks and their files. It lists the
+options of a part and what a report says of them. "Same" means the same meaning, limits and refusals.
+
+| Blood file | Rust | State |
+| --- | --- | --- |
+| `design` (`body_gap`), `body_gap` | `part.rs` (`Part::with_body_gap`), `checks/gaps.rs` | same. A length that bodies which touch would pass is refused when it is asked for, and not only when the design is judged |
+| `design` (`relief`), `relief` | `relief.rs`, `piece.rs` (`Piece::new`) | changed, see below |
+| `printer` (`first_layer_relief`) | `printer.rs` (`Printer::first_layer_spread`) | same |
+
+## The relief of a first layer
+
+- **It takes the outline through the middle of the first layer**, where a slicer cuts it. Blood takes only the faces that lie
+  flat on the bed. On a part with upright walls both are the same. Around a bevel, on a ball, or where one corner is a hair lower
+  than the rest, Blood cuts away everything that is above the bed but in the first layer: a ball loses all of that layer
+- **Holes get wider and the outside gets narrower**, both by the same width, as in Blood
+- **A place without room for it is refused** with its width and where it is, and so is a relief that would lose a whole area or
+  hole. A part never loses a foot without a word. Nothing is left out when the search for narrow places ends early: that is a
+  fault too
+- **Thin walls are measured after it**, since the narrower layer is what a slicer gets. Blood measures them before. A limit from
+  `least_width` is about the wall, so the first layer may be narrower by twice the relief
+- **Overhangs are those before it.** The first layer spreads over the step again, so nothing hangs there. This is as in Blood
+- **A relief of zero is none**, and gives the same digest and the same files as a part without one

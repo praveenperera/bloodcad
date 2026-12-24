@@ -27,8 +27,8 @@ use bloodcad::{
     Angle, Area, Axis, Body, Bounds2, Bounds3, Brim, Clearance, Corner, Density, Design, Direction,
     Dovetails, Drawing, Edge, EdgeShape, Edges, Face, FaceName, Faces, Fault, FaultCode, Filament,
     Fit, Font, Length, Loop, Mass, Move, Order, Part, PartFit, Path, Pins, Plane, Point2, Point3,
-    Printer, Requirement, Result, RoundLetters, Seam, Solid, Summary, Supports, Surface, TextAlign,
-    TextOptions, TextRoom, Verified, Volume,
+    Printer, Relief, Requirement, Result, RoundLetters, Seam, Solid, Summary, Supports, Surface,
+    TextAlign, TextOptions, TextRoom, Verified, Volume,
 };
 
 use crate::asks::{About, Asked};
@@ -382,6 +382,7 @@ describe! {
     Seam: own => format!("Seam({}, {:?})", own.plane().describe(), own.joint());
     Supports: own => format!("{own:?}");
     Brim: own => format!("{own:?}");
+    Relief: own => match own { Relief::ByPrinter => "ByPrinter".into(), Relief::By(width) => format!("By({width})") };
     Color: own => format!("rgb({}, {}, {})", own.0[0], own.0[1], own.0[2]);
     Filament: own => format!("Filament(slot: {}, name: {:?}, color: {})", own.slot(), own.name(), own.color());
     Body: own => format!("Body({}, {})", own.name(), own.solid().describe());
@@ -421,6 +422,8 @@ struct Wishes {
     least_width: Option<Length>,
     supports: Option<Supports>,
     brim: Option<Brim>,
+    body_gap: Option<Gap>,
+    relief: Option<Relief>,
     filament: Option<Filament>,
 }
 
@@ -465,6 +468,10 @@ impl Wishes {
             Ok(part.with_supports(supports))
         })?;
         let part = also(part, self.brim, |part, brim| part.with_brim(brim))?;
+        let part = also(part, self.body_gap, |part, gap| {
+            part.with_body_gap(gap.parse()?)
+        })?;
+        let part = also(part, self.relief, Part::with_relief)?;
         also(part, self.filament, |part, filament| {
             Ok(part.with_filament(&filament))
         })
@@ -477,10 +484,11 @@ macro_rules! part_call {
         $registry.function(
             $name,
             $doc,
-            [$($first,)* "print", "place", "plate", "spot", "pieces", "least_contact", "most_overhang", "most_reach", "most_mid_air", "least_width", "supports", "brim", "filament"],
+            [$($first,)* "print", "place", "plate", "spot", "pieces", "least_contact", "most_overhang", "most_reach", "most_mid_air", "least_width", "supports", "brim", "body_gap", "relief", "filament"],
             |$($own: $ty,)* print: Option<Move>, place: Option<Move>, plate: Option<i64>, spot: Option<Point2>, pieces: Option<i64>, least_contact: Option<Area>, most_overhang: Option<Area>,
-             most_reach: Option<Length>, most_mid_air: Option<i64>, least_width: Option<Length>, supports: Option<Supports>, brim: Option<Brim>, filament: Option<Filament>| {
-                let wishes = Wishes { print, place, plate, spot, pieces, least_contact, most_overhang, most_reach, most_mid_air, least_width, supports, brim, filament };
+             most_reach: Option<Length>, most_mid_air: Option<i64>, least_width: Option<Length>, supports: Option<Supports>, brim: Option<Brim>,
+             body_gap: Option<Gap>, relief: Option<Relief>, filament: Option<Filament>| {
+                let wishes = Wishes { print, place, plate, spot, pieces, least_contact, most_overhang, most_reach, most_mid_air, least_width, supports, brim, body_gap, relief, filament };
                 wishes.apply($make?)
             },
         )
@@ -1664,6 +1672,12 @@ fn printing(all: &mut Registry) {
         |printer: Printer| printer.first_layer(),
     );
     all.function(
+        "first_layer_spread",
+        "how much wider the first layer comes out on each side",
+        ["printer"],
+        |printer: Printer| printer.first_layer_spread(),
+    );
+    all.function(
         "pieces_for",
         "how many pieces a length needs, so that each one fits on the bed with room for the joint",
         ["printer", "length", "joint"],
@@ -1726,6 +1740,13 @@ fn printing(all: &mut Registry) {
     all.case::<Brim, _, _>("Auto", "as the slicer sees fit", [], || Brim::Auto);
     all.case::<Brim, _, _>("Width", "so wide", ["width"], Brim::Width);
     all.case::<Brim, _, _>("Off", "none", [], || Brim::Off);
+    all.case::<Relief, _, _>(
+        "ByPrinter",
+        "as much as the first layer of the printer spreads",
+        [],
+        || Relief::ByPrinter,
+    );
+    all.case::<Relief, _, _>("By", "so much on each side", ["width"], Relief::By);
 
     all.function(
         "rgb",

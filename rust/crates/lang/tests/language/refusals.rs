@@ -884,8 +884,8 @@ fn a_failure_with_a_name_that_nothing_reads_is_refused() {
             format!(
                 "enum E {{ Plain, Held(made: Result<Solid>) }}\nlet e: E = .Held(made: {hollow})\nlet _w = match e {{ .Plain => 1, .Held => 2 }}"
             ),
-            "made",
-            "`_made`",
+            "Held",
+            "`.Held(_made)` says that a failure does not matter",
         ),
     ] {
         let found = told_by(&lines);
@@ -1144,5 +1144,150 @@ let _drilled = plate.drill(at: (10mm, 0mm, 8mm), way: -Z, radius: 2mm, head: .Co
         let (code, place, help) = &found[0];
         assert_eq!((code.as_str(), place.as_str()), ("unnamed_argument", head));
         assert!(help.contains(names), "{head}: {help}");
+    }
+}
+
+/// `_` names nothing, neither a value that the model threw away nor one that the checker keeps for its own steps
+#[test]
+fn a_value_that_is_thrown_away_cannot_be_read() {
+    for lines in [
+        "dbg(match Some(3) { Some(_) => _, None => 0 })",
+        "dbg(match Some(Some(3)) { Some(Some(_)) => _, _ => 0 })",
+        "dbg(match Some(Some(3)) { Some(Some(1)) => 1, _ => _ })",
+        "dbg(match Some(3) { Some(n) => n + _, None => 0 })",
+        "dbg(for v in [7] { dbg(v)\n_ })",
+        "dbg(for _i in 0..3 { _ })",
+        "dbg(for _i in 0..3 with _ = 7 { _ })",
+        "let (_, b) = (1, 2)\ndbg(b)\ndbg(_)",
+        "let _ = 3\ndbg(_)",
+        "dbg(\"{_}\")",
+        "dbg(_)\nlet _ = 3",
+        "dbg(Some(_))",
+        "dbg([1, _])",
+        "fn size(_: Length) -> Length { _ }\nlet _a = size(2mm)",
+        "enum Rim { Round(radius: Length) }\nfn size(rim: Rim) -> Length { match rim { .Round(_) => _ } }\nlet _a = size(.Round(2mm))",
+    ] {
+        let source = Source::new("example.bcad", around(lines));
+        let outcome = run_with(&source, &[]);
+        let found = errors(&outcome);
+        assert_eq!(found.len(), 1, "{lines}: {found:?}");
+        assert_eq!(found[0].code_text(), "unknown_name", "{lines}");
+        assert_eq!(source.slice(found[0].span), "_", "{lines}");
+        assert_eq!(found[0].message, "`_` has no value", "{lines}");
+        assert_eq!(
+            found[0].hint.as_deref(),
+            Some("`_` throws a value away, give it a name to use it"),
+            "{lines}"
+        );
+    }
+    // also at the outermost level, and beside a mistake that breaks a piece of the text
+    let broken = "//! Example\n\nlet _ = 3\nlet twice = _ * 2\nlet wide = = 2\n";
+    let source = Source::new("example.bcad", broken);
+    let found = run_with(&source, &[]);
+    assert!(
+        errors(&found)
+            .iter()
+            .any(|own| own.message == "`_` has no value"),
+        "{:?}",
+        errors(&found)
+    );
+}
+
+#[test]
+fn what_other_lines_read_needs_a_name() {
+    for lines in [
+        "fn _(a: Int) -> Int { a }",
+        "/// Outside\ninput _: Length = 5mm in 1mm..=10mm",
+        "struct Rim { _: Length }",
+        "enum Rim { Round(_: Length) }",
+    ] {
+        let source = Source::new("example.bcad", around(lines));
+        let outcome = run_with(&source, &[]);
+        let found = errors(&outcome);
+        assert_eq!(found.len(), 1, "{lines}: {found:?}");
+        assert_eq!(found[0].code_text(), "unexpected_token", "{lines}");
+        assert_eq!(source.slice(found[0].span), "_", "{lines}");
+        assert_eq!(found[0].message, "`_` is no name", "{lines}");
+    }
+}
+
+#[test]
+fn a_name_that_begins_with_a_line_may_be_read_or_not() {
+    let lines = "let _made = 3\nlet _left = 4\nlet (_, _b) = (1, 2)\ndbg(_made)\ndbg(for _n in 0..2 { _n + _b })\ndbg(match Some(5) { Some(_n) => _n, None => 0 })";
+    let source = Source::new("example.bcad", around(lines));
+    let outcome = run_with(&source, &[]);
+    assert_eq!(outcome.checked.problems, [], "{lines}");
+    let printed: Vec<&str> = outcome.log.iter().map(|(_, text)| &**text).collect();
+    assert_eq!(
+        printed,
+        [
+            "_made = 3",
+            "for _n in 0..2 { _n + _b } = [2, 3]",
+            "match Some(5) { Some(_n) => _n, None => 0 } = 5",
+        ]
+    );
+}
+
+/// What an arm leaves out is no less gone than what it takes with `_`
+#[test]
+fn a_failure_that_an_arm_leaves_out_is_refused() {
+    const STEP: &str = "fn step(i: Int) -> Result<Int> { ensure(i > 0, \"no\")?\ni }\nenum One { A(v: Result<Int>), B }\nenum Two { A(n: Int, v: Result<Int>), B }\nenum Many { A(all: List<Result<Int>>), B }\nfn one(own: One) -> Result<Int> { match own { .A(v) => v?, .B => 0 } }\nfn two(own: Two) -> Result<Int> { match own { .A(n, v) => v? + n, .B => 0 } }\n";
+    for (lines, at, hint) in [
+        (
+            "let _a = match Some(step(0)) { Some => 2, None => 1 }",
+            "Some",
+            "name it before: `Some(Err(_)) => ..` says what to do then. `Some(_value)` says that a failure does not matter",
+        ),
+        (
+            "let _a = match Some(step(0)) { None | Some => 1 }",
+            "Some",
+            "`Some(Err(_)) => ..`",
+        ),
+        (
+            "fn w(own: One) -> Int { match own { .A => 1, .B => 2 } }",
+            "A",
+            "`.A(Err(_)) => ..` says what to do then. `.A(_v)`",
+        ),
+        (
+            "fn w(own: One) -> Int { match own { .A(..) => 1, .B => 2 } }",
+            "A",
+            "`.A(_v)`",
+        ),
+        (
+            "fn w(own: Two) -> Int { match own { .A(n, ..) => n, .B => 2 } }",
+            "A",
+            "`.A(v: Err(_), ..) => ..` says what to do then. `.A(v: _v, ..)`",
+        ),
+        (
+            "fn w(own: Option<One>) -> Int { match own { Some(.A) => 1, _other => 2 } }",
+            "A",
+            "`Some(.A(Err(_))) => ..`",
+        ),
+        (
+            "fn w(own: Many) -> Int { match own { .A => 1, .B => 2 } }",
+            "A",
+            "look at each step in it. `.A(_all)`",
+        ),
+    ] {
+        let found = told_by(&format!("{STEP}{lines}"));
+        assert_eq!(found.len(), 1, "{lines}: {found:?}");
+        let (code, place, help) = &found[0];
+        assert_eq!(
+            (code.as_str(), place.as_str()),
+            ("must_be_used", at),
+            "{lines}"
+        );
+        assert!(help.contains(hint), "{lines}: {help}");
+    }
+    for meant in [
+        "let _a = match Some(step(0)) { Some(Err(_)) => 0, Some => 2, None => 1 }",
+        "let _a = match Some(step(0)) { Some(_value) => 2, None => 1 }",
+        "let _a = match step(0) { Err(_) => 1, Ok => 2 }",
+        "let _a = match step(0) { Err => 1, Ok => 2 }",
+        "let _a = match Some(2) { Some => 1, None => 0 }",
+        "fn w(own: Two) -> Int { match own { .A(n, v: _v, ..) => n, .B => 2 } }",
+        "enum Meant { A(n: Int, _v: Result<Int>), B }\nfn w(own: Meant) -> Int { match own { .A(n, ..) => n, .B => 2 } }",
+    ] {
+        assert_eq!(told_by(&format!("{STEP}{meant}")), [], "{meant}");
     }
 }
