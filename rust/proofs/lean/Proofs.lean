@@ -13,3 +13,6 @@ import Proofs.Float.Close
 import Proofs.Quick
 import Proofs.Float.Even
 import Proofs.Program
+import Proofs.Cells.Loops
+import Proofs.Cells.Ways
+import Proofs.Cells.Faces

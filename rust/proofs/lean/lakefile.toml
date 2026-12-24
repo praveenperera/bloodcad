@@ -1,5 +1,5 @@
 name = "proofs"
-defaultTargets = ["Proofs"]
+defaultTargets = ["Proofs", "Audit"]
 weakLeanArgs = ["-M4096"]
 
 [[lean_lib]]
@@ -8,3 +8,6 @@ name = "Proofs"
 [[lean_exe]]
 name = "examples"
 root = "Main"
+
+[[lean_lib]]
+name = "Audit"

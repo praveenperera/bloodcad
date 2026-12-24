@@ -1,0 +1,23 @@
+import Proofs
+
+/-!
+Looks at every statement of this folder and fails when one rests on anything but the three axioms that belong to Lean itself. A proof
+with a gap would show `sorryAx`, and one that trusts the compiler `Lean.ofReduceBool` or an axiom of its own
+-/
+
+open Lean Elab Command
+
+run_cmd do
+  let env ← getEnv
+  let known := [``propext, ``Classical.choice, ``Quot.sound]
+  let mut count := 0
+  for (name, info) in env.constants.map₁.toList do
+    let some at_ := env.getModuleIdxFor? name | continue
+    if !(`Proofs).isPrefixOf env.header.moduleNames[at_.toNat]! then continue
+    if let .axiomInfo _ := info then throwError "{name} is an axiom"
+    let .thmInfo _ := info | continue
+    let more := (← collectAxioms name).filter (!known.contains ·)
+    if !more.isEmpty then throwError "{name} rests on {more.toList}"
+    count := count + 1
+  if count < 200 then throwError "only {count} theorems were looked at"
+  logInfo m!"{count} theorems rest on nothing but {known}"
