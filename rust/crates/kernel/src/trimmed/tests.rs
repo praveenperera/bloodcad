@@ -54,6 +54,27 @@ fn places_near_a_pole_are_found_from_any_start() {
 }
 
 #[test]
+fn a_search_from_the_far_side_does_not_stop_on_its_way() {
+    let side = [(4.9, 3.4), (4.5, 5.0), (4.9, 7.0), (5.2, 8.6)].map(|(x, z)| v3(x, 0.0, z));
+    let knots = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+    let bulge = EdgeSpline::weighted(3, side.to_vec(), &knots, &[1.0, 0.96, 0.87, 1.0]).unwrap();
+    let z = Axis {
+        through: ORIGIN,
+        direction: Direction::Z,
+    };
+    let wall = SurfaceSpline::turned(&EdgeCurve::Spline(bulge), z, &[], None).unwrap();
+    let s = SplineSheet::new(&wall.spline, true, Tolerance::STANDARD);
+    for i in 0..=40 {
+        let p = s.at(v2(0.5, f64::from(i) / 40.0)).at;
+        for j in 0..=40 {
+            let start = v2(0.0, f64::from(j) / 40.0);
+            let off = s.at(s.nearest(p, Some(start))).at.distance_to(p);
+            assert!(off < 1e-9, "{i} {j} {off}");
+        }
+    }
+}
+
+#[test]
 fn a_ball_may_have_its_poles_at_the_ends_of_u() {
     let ball = EdgeCurve::Ellipse {
         center: ORIGIN,

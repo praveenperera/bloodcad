@@ -47,6 +47,15 @@ impl Poles {
     }
 }
 
+/// Where small steps towards a point led
+struct Settled {
+    at: V2,
+    /// How far the place is from the point, in mm
+    far: f64,
+    /// Whether no step leads nearer. Not so when they ran out on the way
+    has_ended: bool,
+}
+
 /// Sides of a surface that are this close, in mm, are one line or one point
 pub(super) const SHEET_SAME: f64 = 1e-5;
 
@@ -291,9 +300,11 @@ impl SplineSheet {
     pub(super) fn nearest(&self, p: V3, near: Option<V2>) -> V2 {
         let mut best = (self.low, f64::INFINITY);
         if let Some(uv) = near {
-            best = self.settled(p, uv);
-            if best.1 <= SHEET_MISS {
-                return best.0;
+            let found = self.settled(p, uv);
+            best = (found.at, found.far);
+            // steps that ran out can end near the point too, but short of the nearest place
+            if found.has_ended && found.far <= SHEET_MISS {
+                return found.at;
             }
         }
         let (n, m) = (self.us.len(), self.vs.len());
@@ -320,19 +331,23 @@ impl SplineSheet {
         starts.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         for &(_, k) in starts.iter().take(6) {
             let found = self.settled(p, v2(self.us[k / m], self.vs[k % m]));
-            if found.1 < best.1 {
-                best = found;
+            if found.far < best.1 {
+                best = (found.at, found.far);
             }
         }
         best.0
     }
 
-    /// The nearest place that small steps from `from` lead to, and how far it is from the point
+    /// The nearest place that small steps from `from` lead to
     ///
     /// One that lies on a side as far as anybody can tell is put there exactly, so a straight side
     /// stays straight
-    fn settled(&self, p: V3, from: V2) -> (V2, f64) {
-        let (uv, far) = self.stepped(p, from);
+    fn settled(&self, p: V3, from: V2) -> Settled {
+        let Settled {
+            at: uv,
+            far,
+            has_ended,
+        } = self.stepped(p, from);
         let spot = self.at(uv);
         let onto = |x: f64, low: f64, high: f64, by: V3| {
             let room = LEVEL / by.len().max(1e-9);
@@ -348,14 +363,19 @@ impl SplineSheet {
             onto(uv.x, self.low.x, self.high.x, spot.by_u),
             onto(uv.y, self.low.y, self.high.y, spot.by_v),
         );
-        (at, far)
+        Settled { at, far, has_ended }
     }
 
-    fn stepped(&self, p: V3, from: V2) -> (V2, f64) {
+    fn stepped(&self, p: V3, from: V2) -> Settled {
         let mut uv = self.kept(from);
         let mut spot = self.at(uv);
         let mut far = spot.at.distance_to(p);
         let mut damp = 0.0;
+        let ended = |at, far| Settled {
+            at,
+            far,
+            has_ended: true,
+        };
         for _ in 0..60 {
             let away = p - spot.at;
             let (a, b, c) = (
@@ -375,7 +395,7 @@ impl SplineSheet {
             let (a1, c1) = (a * (1.0 + damp) + 1e-300, c * (1.0 + damp) + 1e-300);
             let size = a1 * c1 - b * b;
             let by = match (holds_u, holds_v) {
-                (true, true) => return (uv, far),
+                (true, true) => return ended(uv, far),
                 (true, false) => v2(0.0, h / c1),
                 (false, true) => v2(g / a1, 0.0),
                 (false, false) if size > 1e-14 * a1 * c1 => {
@@ -391,16 +411,20 @@ impl SplineSheet {
                 (uv, spot, far) = (next, there, left);
                 damp = if damp < 1e-6 { 0.0 } else { damp * 0.1 };
                 if step <= 1e-11 {
-                    break;
+                    return ended(uv, far);
                 }
             } else {
                 damp = (damp * 10.0).max(1e-3);
                 if damp > 1e12 {
-                    break;
+                    return ended(uv, far);
                 }
             }
         }
-        (uv, far)
+        Settled {
+            at: uv,
+            far,
+            has_ended: false,
+        }
     }
 
     /// New points on a cut along the surface between two places of the flat one, where it bends. At
