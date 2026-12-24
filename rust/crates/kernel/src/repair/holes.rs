@@ -11,9 +11,9 @@ use crate::vector::{ORIGIN, V2, V3};
 
 use super::bench::Bench;
 use super::doubt::HoleShape;
-use super::edges::{EdgeKey, edge_key};
 use super::error::{RepairError, RepairErrorKind};
 use super::report::FilledHole;
+use crate::mesh::edges::{EdgeKey, edge_key};
 
 /// Most corners of a hole that does not lie in one plane. The search for its cover looks at every
 /// three of them

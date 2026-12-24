@@ -13,9 +13,10 @@ use crate::tree::BoxTree;
 use crate::trig::atan2;
 use crate::vector::V3;
 
-use super::edges::{EdgeKey, Edges, edge_key};
 use super::error::{RepairError, RepairErrorKind};
 use super::report::RepairReport;
+use crate::mesh::alike::turns_to_alike;
+use crate::mesh::edges::{EdgeKey, Edges, edge_key};
 
 /// Where a triangle comes from
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,7 +72,7 @@ impl Border {
 
 impl Bench {
     pub(super) fn of(m: &Mesh) -> Self {
-        let triangles: Table<Triangle, [PointId; 3]> = m.triangles().iter().copied().collect();
+        let triangles = m.rows();
         let given = Origin::Given { turned: false };
         let mut b = Self {
             points: m.points().clone(),
@@ -350,43 +351,9 @@ impl Bench {
     ///
     /// Each connected surface keeps the direction that the larger part of its area has
     pub(super) fn face_alike(&mut self) -> Result<(), RepairError> {
-        let edges = Edges::of(&self.triangles);
-        let mut turned: Table<Triangle, Option<bool>> = Table::filled(self.triangles.len(), None);
-        for seed in self.triangles.ids() {
-            if turned[seed].is_some() {
-                continue;
-            }
-            turned[seed] = Some(false);
-            let mut surface = vec![(seed, false)];
-            let (mut next, mut kept, mut changed) = (0, 0.0, 0.0);
-            while let Some(&(t, mine)) = surface.get(next) {
-                next += 1;
-                let area = self.turn_of(t).len();
-                *(if mine { &mut changed } else { &mut kept }) += area;
-                for h in t.sides() {
-                    let &[one, two] = edges.around(h) else {
-                        continue;
-                    };
-                    let g = if one == h { two } else { one };
-                    let wanted = mine != (self.id(g) == self.id(h));
-                    match turned[g.triangle()] {
-                        Some(is) if is != wanted => {
-                            return Err(RepairErrorKind::OneSided.at(self.at(h)));
-                        }
-                        Some(_) => {}
-                        None => {
-                            turned[g.triangle()] = Some(wanted);
-                            surface.push((g.triangle(), wanted));
-                        }
-                    }
-                }
-            }
-            for (t, mine) in surface {
-                turned[t] = Some(mine == (changed <= kept));
-            }
-        }
-        for (t, over) in turned.numbered() {
-            let over = *over == Some(true);
+        let turned = turns_to_alike(&self.points, &self.triangles)
+            .map_err(|e| RepairErrorKind::OneSided.at(self.at(e.at)))?;
+        for (t, &over) in turned.numbered() {
             if over {
                 self.triangles[t].swap(1, 2);
             }

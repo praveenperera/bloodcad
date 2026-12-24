@@ -10,9 +10,9 @@ use crate::solid::Solid;
 use crate::vector::{ORIGIN, V3};
 
 use super::bench::{Bench, Origin};
-use super::edges::{EdgeKey, Edges};
 use super::error::{RepairError, RepairErrorKind};
-use super::flaps::Patch;
+use crate::mesh::alike::{Patch, Patches};
+use crate::mesh::edges::{EdgeKey, Edges};
 
 /// Points closer to the cut than this move onto it, in mm. Slivers thinner than that do not survive a
 /// file
@@ -57,7 +57,7 @@ impl Bench {
             return Err(RepairErrorKind::Nothing.at(at.origin()));
         }
         let edges = Edges::of(&self.triangles);
-        let patches = self.patches(&edges);
+        let patches = Patches::of(&self.triangles, &edges);
         let piece = patches.pieces(&edges);
         let mut reaches: Table<Patch, bool> = Table::filled(piece.len(), false);
         for (t, ids) in self.triangles.numbered() {

@@ -4,15 +4,15 @@ mod bench;
 mod bodies;
 mod cut;
 mod doubt;
-mod edges;
 mod error;
 mod flaps;
 mod holes;
 mod report;
 
 use crate::error::ShapeError;
-use crate::ids::Table;
+use crate::ids::Side;
 use crate::mesh::Mesh;
+use crate::mesh::edges::Edges;
 use crate::solid::Solid;
 
 pub use error::{RepairError, RepairErrorKind};
@@ -20,7 +20,6 @@ pub use report::{CutFace, DroppedPiece, FilledHole, RepairOptions, RepairReport,
 
 use bench::{Bench, Origin, is_collapsed};
 use bodies::Closed;
-use edges::Edges;
 
 /// The farthest that points on open borders may be apart to become one, in mm
 const MOST_WELD: f64 = 1.0;
@@ -55,11 +54,8 @@ impl MeshFaults {
 impl Mesh {
     /// Counts the faults that keep a mesh from being a solid, without changing it
     pub fn faults(&self) -> MeshFaults {
-        let triangles = self.triangles().iter().copied().collect();
-        let start = |h: crate::ids::Side| -> crate::ids::PointId {
-            let t: &Table<_, [_; 3]> = &triangles;
-            t[h.triangle()][h.place()]
-        };
+        let triangles = self.rows();
+        let start = |h: Side| triangles[h.triangle()][h.place()];
         let mut faults = MeshFaults {
             collapsed: triangles.iter().filter(|c| is_collapsed(c)).count(),
             ..MeshFaults::default()

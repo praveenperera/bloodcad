@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::bounds::Bounds;
 use crate::faces::root_of;
-use crate::ids::{Id, PointId, Side, Table, Triangle, id};
+use crate::ids::{PointId, Side, Table, Triangle};
 use crate::order::by_key;
 use crate::plane::Plane;
 use crate::topology::FACE_FLAT;
@@ -13,23 +13,13 @@ use crate::vector::{ORIGIN, V3};
 
 use super::bench::Bench;
 use super::doubt::wedge;
-use super::edges::{Edges, SideCounts};
 use super::error::RepairError;
 use super::report::DroppedPiece;
+use crate::mesh::alike::{Patch, Patches};
+use crate::mesh::edges::{Edges, SideCounts};
 
 /// How many patches may turn out to be a part of the outside before the search for walls ends
 const WALL_TRIES: usize = 32;
-
-id! {
-    /// Triangles that hang together over edges with two of them. Named by its first triangle
-    Patch
-}
-
-/// The patches of a mesh. A patch ends where more than two triangles meet
-pub(super) struct Patches {
-    pub(super) of: Table<Triangle, Patch>,
-    pub(super) triangles: Table<Patch, Vec<Triangle>>,
-}
 
 impl Patches {
     /// The first patch of the piece that each patch is joined to over edges
@@ -75,7 +65,7 @@ impl Bench {
         if !edges.has_odd() {
             return Ok(());
         }
-        let patches = self.patches(&edges);
+        let patches = Patches::of(&self.triangles, &edges);
         let mut count = edges.counts();
         let matters = |h: Side| {
             let is_ahead = |p: V3| cut.is_none_or(|plane| plane.height_of(p) > 0.0);
@@ -138,7 +128,7 @@ impl Bench {
         if !edges.has_odd() {
             return Ok(());
         }
-        let patches = self.patches(&edges);
+        let patches = Patches::of(&self.triangles, &edges);
         let piece = patches.pieces(&edges);
         let mut count = edges.counts();
         let mut bodies: BTreeMap<Patch, Vec<Triangle>> = BTreeMap::new();
@@ -371,39 +361,6 @@ impl Bench {
             }
         }
         if all > 0.0 { held / all } else { 1.0 }
-    }
-
-    pub(super) fn patches(&self, edges: &Edges) -> Patches {
-        let mut of: Table<Triangle, Option<Patch>> = Table::filled(self.triangles.len(), None);
-        let mut count = 0;
-        for seed in self.triangles.ids() {
-            if of[seed].is_some() {
-                continue;
-            }
-            let mine = Patch::new(count);
-            count += 1;
-            of[seed] = Some(mine);
-            let mut open = vec![seed];
-            while let Some(t) = open.pop() {
-                for h in t.sides() {
-                    let &[one, two] = edges.around(h) else {
-                        continue;
-                    };
-                    for g in [one, two].map(Side::triangle) {
-                        if of[g].is_none() {
-                            of[g] = Some(mine);
-                            open.push(g);
-                        }
-                    }
-                }
-            }
-        }
-        let of = of.map(|p| p.expect("every triangle was a seed or is joined to one"));
-        let mut triangles: Table<Patch, Vec<Triangle>> = Table::filled(count, Vec::new());
-        for (t, &p) in of.numbered() {
-            triangles[p].push(t);
-        }
-        Patches { of, triangles }
     }
 }
 
