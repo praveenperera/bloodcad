@@ -116,7 +116,7 @@ fn listed() -> [Listed; 5] {
         // below that the wall follows the spiral
         Listed {
             case: "blower",
-            reason: "the wall of the reference is 0.0054 mm too thick on average, as the facets of its room lie inside of the spiral. It starts the way out 1 mm too early, so its wall has a round corner around (45, -1) where none belongs, from y = -1.67 to -1, and two places are on that",
+            reason: "the wall of the reference is 0.0054 mm too thick on average, as the facets of its room lie inside of the spiral. It starts the way out 1 mm too early, so its wall has a round corner around (45, -1) where none belongs, from y = -1.67 to -1, and two places are on that. The test holds the whole outside of this one to the spiral",
             facts: (65, "Dec 24, 2026"),
             values: vec![
                 Exact {
@@ -411,6 +411,87 @@ fn off_the_skin(file: &Path) -> (f64, usize) {
     (most, facets)
 }
 
+/// The outside of the wall of the blower, seen from above
+struct Wall {
+    /// How far it is from its 2.4 mm at most
+    off: f64,
+    /// How far the corner where the way out starts is from it
+    corner: f64,
+    facets: usize,
+}
+
+/// Measures the wall against the outline of the room that the request gives: a spiral, and a straight way out from y = 0 on
+///
+/// Looks at the corners of each facet and at the middles of its sides, away from the posts of the screws and before the pipe
+fn wall_of_the_blower(file: &Path) -> Wall {
+    let far = |turn: f64| 33.0 + turn / 30.0;
+    let on = |far: f64, turn: f64| {
+        let (sin, cos) = turn.to_radians().sin_cos();
+        [far * cos, far * sin]
+    };
+    let apart = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+    // nothing for a place in the room
+    let from_room = |at: [f64; 2]| {
+        let turn = at[1].atan2(at[0]).to_degrees().rem_euclid(360.0);
+        let way_out = (at[0] - at[0].clamp(23.0, 45.0)).hypot(at[1].min(0.0));
+        if at[0].hypot(at[1]) < far(turn) {
+            return 0.0;
+        }
+        let from = |turn: f64| apart(at, on(far(turn), turn));
+        let nearer = |best: f64, turn: f64| if from(turn) < from(best) { turn } else { best };
+        let mut best = [0.0, 360.0].into_iter().fold(turn, nearer);
+        let mut step = 8.0;
+        while step > 1e-7 {
+            step /= 2.0;
+            // a step may have to be taken more than once
+            for _ in 0..4 {
+                let beside = [best - step, best + step].map(|turn| turn.clamp(0.0, 360.0));
+                best = beside.into_iter().fold(best, nearer);
+            }
+        }
+        way_out.min(from(best))
+    };
+    let round = [110.0, 200.0, 290.0].map(|turn| on(far(turn) + 5.0, turn));
+    let posts = [&round[..], &[[50.0, 40.0], [18.0, 44.0]]].concat();
+    let corner = [47.4, 0.0];
+
+    let meshes = read_file(file, &Limits::USUAL).expect("the housing");
+    let mut wall = Wall {
+        off: 0.0,
+        corner: f64::INFINITY,
+        facets: 0,
+    };
+    for corners in meshes[0].mesh.faces() {
+        let is_there = |at: &Point| {
+            let is_free = posts.iter().all(|post| apart(*post, [at.x, at.y]) > 4.01);
+            is_free && at.y < 49.99 && at.z > -0.001 && at.z < 24.401
+        };
+        let [a, b, c] = corners.map(|at| [at.x, at.y]);
+        let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        let middle = [0, 1].map(|i| (a[i] + b[i] + c[i]) / 3.0);
+        // the wall stands upright, and its inner side is the room
+        if area.abs() > 1e-4 || !corners.iter().all(is_there) || from_room(middle) < 1.2 {
+            continue;
+        }
+        wall.facets += 1;
+        for (from, to) in [(a, b), (b, c), (c, a)] {
+            let half = [0, 1].map(|i| f64::midpoint(from[i], to[i]));
+            for at in [from, half] {
+                wall.off = wall.off.max((from_room(at) - 2.4).abs());
+            }
+            let along = [to[0] - from[0], to[1] - from[1]];
+            let square = along[0].powi(2) + along[1].powi(2);
+            if square > 0.0 {
+                let share = (corner[0] - from[0]) * along[0] + (corner[1] - from[1]) * along[1];
+                let share = (share / square).clamp(0.0, 1.0);
+                let nearest = [0, 1].map(|i| from[i] + share * along[i]);
+                wall.corner = wall.corner.min(apart(corner, nearest));
+            }
+        }
+    }
+    wall
+}
+
 #[test]
 fn the_ladder_agrees_with_the_reference() {
     let rust = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -433,6 +514,18 @@ fn the_ladder_agrees_with_the_reference() {
     let frozen = Frozen::read(&rust.join("reference/ladder.json")).expect("the frozen results");
     let is_here = |id: &str| models.iter().any(|(name, _)| name == id);
     let placed = out.path().join("placed");
+    let wall = wall_of_the_blower(&placed.join("blower/housing.stl"));
+    assert!(
+        wall.off < EXACT,
+        "the wall of the blower is {} mm off",
+        wall.off
+    );
+    assert!(
+        wall.corner < EXACT,
+        "the wall is {} mm from its corner",
+        wall.corner
+    );
+    assert!(wall.facets > 400, "{} facets of the wall", wall.facets);
     let (most, facets) = off_the_skin(&placed.join("scraper-handle/skin.stl"));
     assert!(
         most < 0.01 && facets > 50_000,
