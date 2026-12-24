@@ -74,8 +74,9 @@ pub use bounds::{Bounds2, Bounds3};
 pub use budget::Budget;
 pub use design::Design;
 pub use detail::{
-    Grip, GripEnd, GripPattern, Gripped, HeightMap, OpenEnds, Projected, Projection, Skin, Texture,
-    TextureSpan, Textured, WholeSkin,
+    DrawnWidth, Grip, GripEnd, GripPattern, GripPrint, Gripped, HeightMap, Inlaid, Inlay, InlayFit,
+    InlayLip, Legibility, Nozzle, OpenEnds, PrintedFace, Projected, Projection, ReliefPrint, Skin,
+    Texture, TexturePrint, TextureSpan, Textured, WholeSkin,
 };
 pub use digest::Digest;
 pub use drawing::{Drawing, Loop};
@@ -142,6 +143,10 @@ struct DetailGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/textures.md")]
 struct TexturesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/inlays.md")]
+struct InlaysGuide;
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/fields.md")]

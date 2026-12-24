@@ -38,3 +38,8 @@ fn drawings_whose_walls_once_crossed_because_neighbors_bent_to_different_sides()
     let thin = [1025, 1031, 1041, 1153, 1650, 1658];
     assert_eq!(solids(SkinRun::Wall(Host::Tube), thin), thin.len());
 }
+
+#[test]
+fn inlays_with_and_without_a_lip() {
+    assert_eq!(solids(SkinRun::Inlay, 1..41), 40);
+}
