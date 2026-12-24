@@ -12,8 +12,8 @@ fn refusal_outline(corners: [(f64, f64, f64)]) -> Loop fails { ShapeError, Drawi
     path.close_cut(.Round(corners[0].2))?
 }
 
-/// A hook for a desk of 25 mm, 28 mm wide. The two corners at the tip of its grip have a round of `small`
-fn refusal_hook(small: f64) -> Solid fails { ShapeError, DrawingError, FeatureError } {
+/// A plate of 28 mm with a slot from the side and many round corners. The two at the end of one arm have a round of `small`
+fn refusal_plate(small: f64) -> Solid fails { ShapeError, DrawingError, FeatureError } {
     refusal_outline([
         (-56.0, -30.2, 1.0), (-4.0, -32.0, 30.0), (10.0, -34.0, 30.0), (65.0, -34.0, 6.0), (65.0, -10.0, 2.8), (7.0, -10.0, 0.0), (7.0, 5.0, 5.0)
         (-46.0, 3.5, 1.0), (-46.0, 1.2, small), (-42.0, 0.0, 4.0), (0.0, 0.0, 0.0), (0.0, -25.2, 0.0), (-36.0, -25.2, 10.0), (-48.0, -24.065, 5.0), (-56.0, -28.0, 1.0)
@@ -24,34 +24,34 @@ fn refusal_hook(small: f64) -> Solid fails { ShapeError, DrawingError, FeatureEr
 fn refusal_said(made: Result<Solid, FeatureError>) -> str { match made { .Ok(_) => "it worked", .Err(e) => std.text.show(e) } }
 
 test "a chamfer around a small corner names the corner and the size that fits" {
-    let hook = refusal_hook(0.4)?
-    let side = hook.edges_at([v3(7.0, -1.0, 0.0), v3(7.0, -1.0, 28.0)])?
-    let made = try chamfer(hook, side, .Even(0.8))
+    let plate = refusal_plate(0.4)?
+    let side = plate.edges_at([v3(7.0, -1.0, 0.0), v3(7.0, -1.0, 28.0)])?
+    let made = try chamfer(plate, side, .Even(0.8))
     std.test.assert_eq("refusal", refusal_said(made), "FeatureError.NoEdgeRoom { x: -45.971, y: 1.348, z: 0.0, why: the edge bends with a radius of 0.4 mm there, largest: .Even(0.4) }")
     let .Err(.NoEdgeRoom { x, y, z, largest: .Chamfer { size, .. }, .. }) = made else { fail FeatureError.Missed }
     // the place picks the edge that is to blame
-    let _ = hook.edges_at([v3(x, y, z)])?
-    let less = chamfer(hook, side, size)?
-    assert sound(less) && less.volume() < hook.volume()
+    let _ = plate.edges_at([v3(x, y, z)])?
+    let less = chamfer(plate, side, size)?
+    assert sound(less) && less.volume() < plate.volume()
 }
 
 test "a round in a crowned pocket is made, or the size that the refusal names works" {
-    // a pocket in the hook, whose floor and walls are part of a bar of 40 mm radius across it
+    // a pocket in the plate, whose floor and walls are part of a bar of 40 mm radius across it
     let room = refusal_outline([(40.0, 0.0, 0.0), (58.0, 0.0, 0.0), (58.0, 52.0, 0.0), (40.0, 52.0, 0.0)])?
     let bar = core(try revolve(core(try Profile.new(room))?))?
-    let hook = cut(refusal_hook(0.8)?, bar.moved(Affine.turn_y(90.0).then(Affine.shift(v3(7.0, -65.0, 14.0))))?)?
-    let ends = hook.edges_at([v3(7.0, -25.0, 14.0), v3(59.0, -25.0, 14.0)])?
+    let plate = cut(refusal_plate(0.8)?, bar.moved(Affine.turn_y(90.0).then(Affine.shift(v3(7.0, -65.0, 14.0))))?)?
+    let ends = plate.edges_at([v3(7.0, -25.0, 14.0), v3(59.0, -25.0, 14.0)])?
     let size = 5.0f64
-    match (try fillet(hook, ends, size)) {
+    match (try fillet(plate, ends, size)) {
         .Ok(_) => {}
         .Err(.NoEdgeRoom { x, y, z, largest: .Radius { radius, asked }, .. }) => {
             assert asked == size && radius < size
-            let _ = hook.edges_at([v3(x, y, z)])?
+            let _ = plate.edges_at([v3(x, y, z)])?
             size = radius
         }
         .Err(e) => { fail e }
     }
-    assert fillet(hook, ends, size)?.volume() > hook.volume()
+    assert fillet(plate, ends, size)?.volume() > plate.volume()
 }
 
 test "a size that is far below the one asked for says so" {
