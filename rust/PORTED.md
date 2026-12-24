@@ -4,9 +4,10 @@ This table is for people who port the rest of the kernel, and for people who com
 for each file of the Blood package `cad` which module of `crates/kernel/src` holds it, and in what it differs. Whoever ports
 a function changes its row in the same commit.
 
-Five areas have tables of their own: [choosing, measuring and features](PORTED-topology.md), [fields, lattices and free-form
-surfaces](PORTED-fields.md), [files of other programs](PORTED-files.md), [surface detail](PORTED-detail.md), and
-[assemblies, gears, joints and motion](PORTED-mechanisms.md).
+Six areas have tables of their own: [choosing, measuring and features](PORTED-topology.md), [rounds, shells, sweeps, springs and
+threads](PORTED-curves.md), [fields, lattices and free-form surfaces](PORTED-fields.md), [files of other
+programs](PORTED-files.md), [surface detail](PORTED-detail.md), and [assemblies, gears, joints and
+motion](PORTED-mechanisms.md).
 
 - **Ported**: every function that something ported needs is there, with the same method, constants and order of steps.
   What is missing of such a file stands in its row
@@ -55,10 +56,10 @@ surfaces](PORTED-fields.md), [files of other programs](PORTED-files.md), [surfac
 | `drawing_sort` | `drawing/sort.rs` | Ported |
 | `drawing_thin` | `drawing/thin.rs` | Ported |
 | `drawing_widths` | `drawing/widths.rs` | Ported |
-| `error` | `error.rs` | Changed, see above. `EdgeTooLarge` not yet, it comes with bevels |
+| `error` | `error.rs` | Changed, see above. `EdgeTooLarge` is `TooLarge` of `SweepError` |
 | `exact` | `exact.rs` | Ported. A sign is an enum instead of a number |
 | `faces` | `faces.rs` | Ported. `without_seams` not yet |
-| `feature_join` | `boolean/many.rs`, `section.rs` | `join_all`, `cut_all` and `Solid.section`, which gives nothing in place of `Missed`. `boolean_steps`, `check_boolean`, `halved` and `split_by` not yet |
+| `feature_join` | `boolean/many.rs`, `section.rs` | `join_all`, `cut_all` and `Solid.section`, which gives nothing in place of `Missed`. `halved` is in `boolean/halves.rs`. `boolean_steps`, `check_boolean` and `split_by` not yet |
 | `fit` | `nearest.rs`, `gap.rs` | Ported. `interference` is in `interference.rs`, see [PORTED-mechanisms.md](PORTED-mechanisms.md). Changed on purpose: the least distance goes down the search trees of both solids at once, and `gap_to` answers without an intersection where only the gap is wanted. The numbers are the same |
 | `fold` | `fold.rs`, `fold/{place,sides,spot,wall}.rs`, `facet.rs` | Ported |
 | `fold_near` | `boolean/thin.rs`, `in_file.rs` | Ported |
@@ -84,15 +85,15 @@ surfaces](PORTED-fields.md), [files of other programs](PORTED-files.md), [surfac
 | `placement` | `placement.rs` | Ported |
 | `profile` | `profile.rs` | Ported |
 | `region` | `region.rs` | Ported |
-| `sketch_sheet` | `sheet.rs` | Ported. `Sheet.wires`, `Solid.punch` and `Solid.sheet` not yet |
+| `sketch_sheet` | `sheet.rs`, `sheet/{punch,drafted}.rs` | Ported. `Sheet.wires` and `Solid.sheet` not yet |
 | `solid` | `solid.rs`, `solid/shells.rs` | Ported |
 | `solid_seal` | `solid.rs` (`Rest`) | Changed: a plain mark instead of a digest. In Blood anyone can write into a solid, so it has to notice that. In Rust nobody can |
 | `stl` | `file_mesh.rs`, `in_file.rs` | Binary STL with all its checks ported. Text STL, reading, part names and units not yet |
 | `surface` | `surface.rs` | Ported. `is_unchanged` not yet |
-| `sweep` | `sweep.rs`, `sweep/{revolve,walls}.rs` | Ported. `extrude_beveled` not yet. A folded sweep now says where |
-| `sweep_loft` | `sweep/rings.rs` | Only the steps of a straight wall that `loft` uses. `loft_shaped` and smooth walls not yet |
-| `sweep_proof` | `sound.rs` | Only what proves the result of a Boolean once more. What asks about any solid, or a part of one, not yet |
-| `sweep_rings` | `sweep/rings.rs` | What `loft` needs is ported. `split_joined_sides`, `ring_cut`, `even_at_seam`, `shift_of_cut` and `facets_split` not yet, they come with `loft_shaped` |
+| `sweep` | `sweep.rs`, `sweep/{revolve,prism,walls}.rs` | Ported. A folded sweep now says where |
+| `sweep_loft` | `sweep/{shaped,smooth}.rs` | Ported, see [PORTED-curves.md](PORTED-curves.md) |
+| `sweep_proof` | `sound.rs` | Ported. `Solid.is_sound` left out: whoever makes a solid proves it, and the proof says where it fails |
+| `sweep_rings` | `sweep/rings.rs`, `sweep/rings/meeting.rs` | Ported |
 | `tangle` | `tangle.rs`, `facet.rs` | Ported. `crossing_sides` not yet |
 | `text`, `text_fill`, `text_heights` | `text.rs`, `text/*` | Ported. Text around a cone or along a path not yet |
 | `tolerance` | `tolerance.rs` | Ported |
@@ -104,24 +105,19 @@ describes the package, which `Cargo.toml` does here.
 
 ## Files without Rust code
 
-None of these is started. They stand by what they are for.
+They stand by what they are for.
 
 | For | Blood files |
 | --- | --- |
-| Curves and paths | `curve_function`, `curve_space`, `path_noisy`, `path_text` |
-| Sketches with rules, lofts and leaning walls | `loft_bulge`, `sketch`, `sketch_draft`, `sketch_loft`, `sketch_nest`, `sketch_round`, `sketch_shadow`, `sketch_walls`, `sketch_wire` |
-| Sweeps | `sweep_bends`, `sweep_extrude`, `sweep_frames`, `sweep_laws`, `sweep_match`, `sweep_path`, `sweep_pipe`, `sweep_spring`, `sweep_stations`, `sweep_until`, `sweep_wall` |
-| Rounded and beveled edges | `edge`, `edge_blend`, `edge_build`, `edge_corner`, `edge_miter`, `edge_refusal`, `edge_remake`, `edge_roll`, `edge_room`, `edge_tool`, `edge_walk`, `round_faces`, `unround` |
-| Shells, offsets and drafts | `any_shell`, `draft`, `offset`, `offset_even`, `offset_layer`, `offset_proof`, `offset_slab`, `offset_solve`, `offset_strip`, `offset_tip`, `shell`, `wall_error`, `wall_reach` |
-| Features of a part | `drag`, `feature`, `feature_drill`, `feature_edges`, `feature_edit`, `feature_error`, `feature_find`, `feature_pick`, `feature_pockets`, `feature_remove`, `feature_roof`, `frame`, `hull`, `lap`, `pattern`, `stretch`, `thread` |
+| Curves and paths | `path_noisy`, `path_text` |
+| Sketches with rules, shadows and drawings from wires | `sketch`, `sketch_shadow`, `sketch_wire` |
+| Features of a part | `drag`, `feature`, `feature_drill`, `feature_edit`, `feature_pick`, `feature_remove`, `feature_roof`, `pattern` |
 | Surface detail | `detail_free`, `detail_places`. The rest is in [PORTED-detail.md](PORTED-detail.md) |
-| Free surfaces | `freeform`, `freeform_controls`, `freeform_error`, `freeform_fold`, `freeform_loft`, `freeform_loft_guide`, `freeform_loft_ring`, `freeform_near`, `freeform_patch`, `freeform_plate`, `freeform_sheet`, `freeform_solid`, `freeform_sweep`, `freeform_web` |
-| Exact bodies of CAD programs | `trimmed`, `trimmed_curve`, `trimmed_roll`, `trimmed_sew`, `trimmed_sheet`, `trimmed_spline`, `trimmed_swept` |
+| Free surfaces | `freeform_sweep`. The rest is in [PORTED-fields.md](PORTED-fields.md) |
 | Joints | `joint`, `joint_ball`, `joint_bayonet`, `joint_box_hinge`, `joint_hinge`, `joint_hinge_pin`, `joint_latch`, `joint_latch_change`, `joint_lid`, `joint_pocket`, `joint_slide`, `joint_snap`, `joint_tongue` |
 | Motion | `motion`, `motion_drop`, `motion_looks`, `motion_path`, `motion_rest` |
 | Measuring and printing | `printing_direction` |
-| Surfaces that grow over a removed face | `heal`, `heal_edge` |
-| Files, colors and messages | `color`, `dxf`, `glb`, `glb_scene`, `import_outline`, `obj`, `show` |
+| Messages | `show` |
 
 ## A fault of Blood that Rust does not have
 

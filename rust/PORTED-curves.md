@@ -35,6 +35,8 @@ Models use these through `bloodcad`: `fillet`, `fillet_each`, `fillet_varying`, 
 - **A sharp crotch around a tight bend is one curve.** Where an arm leaves a pipe at a flat angle, the ball turns fast at the tip. Blood
   takes that for a corner and builds rounds that are up to 0.8 mm off. Here the ball rolls through, and facets that are coarser than the
   tolerance count with what they do to the place of the ball, so some of these rounds are refused
+- **A round goes on around the blunt end of a thread ridge.** Blood refuses it. The corner is one of the curved corners above, and at 110
+  places in it the round is less than 0.015 mm off the lower of both balls
 - **A search ends.** `RollingBall::at` in Blood can run forever where the ball finds no way, and stops here after 30 steps
 - The back of a tool is judged by whole patches of the result and not by single triangles, so a step as thin as a facet is no fault
 
@@ -42,11 +44,6 @@ Models use these through `bloodcad`: `fillet`, `fillet_each`, `fillet_varying`, 
 
 `Solid::without_faces` is `remove_faces` of Blood without its last way out: a hole that a groove crosses is closed and drilled again
 there. That needs drilling, as `change_edge` does
-
-### Tests of Blood that wait
-
-- Those with sweeps and thread ridges, until these are here: parts of `edge_corner_tests` and `edge_feet_tests`
-- Those that go through a file and back, until the surfaces of files are here
 
 ### Checks
 
@@ -118,11 +115,6 @@ them.
 - Rounds at the edges of a layer are free faces. `topology` finds their cylinders, balls and rings from the triangles, and calls them not
   exact
 
-### Tests of Blood that wait
-
-Those with a handle or a pipe from round to oval, which need sweeps and lofts: a part of `offset_even_tests`, `shell_tests`, `any_shell_tests`
-and `any_shell_parts_tests`. `faces tilt` waits for drafts
-
 ### Checks
 
 `stress shells` builds walls inside, around and on both sides, and looks at places of both surfaces against the distance to the old one. "Any"
@@ -135,12 +127,106 @@ may go over a grid, "exact" may not. The last column is the farthest miss as a s
 | Parts with steps, 300 | exact | 300 | 0 | 0 | 0 | 0.02 |
 | Domes, 300 | any | 300 | 0 | 0 | 0 | 0.37 |
 | Domes, 300 | exact | 300 | 0 | 0 | 0 | 0.37 |
-| Vases that are turned, 130 | any | 130 | 0 | 0 | 2 | 0.18 |
+| Vases, 295 | any | 295 | 0 | 0 | 6 | 0.79 |
+| Vases, 98 | exact | 98 | 0 | 0 | 0 | 0.18 |
+| Pipes from round to oval, 300 | any | 300 | 0 | 0 | 2 | 0.54 |
+| Pipes from round to oval, 100 | exact | 100 | 0 | 0 | 0 | 0.41 |
+| Handles, 300 | any | 300 | 0 | 0 | 7 | 0.26 |
+| Handles, 100 | exact | 98 | 2 | 0 | 0 | 0.26 |
 
-Vases with smooth sides wait for lofts. Both engines side by side, with the same seeds:
+Blood refuses the same two handles. Both engines side
+by side, with the same seeds:
 
 | Shapes | Cases | Same triangles | Other corners in a valley |
 | --- | --- | --- | --- |
 | Boxes, balls and cones at random | 1,500 | 1,400 | 100 |
 | Parts with steps | 400 | 400 | 0 |
-| Vases that are turned | 58 | 58 | 0 |
+| Vases | 295 | 295 | 0 |
+| Pipes from round to oval | 300 | 300 | 0 |
+| Handles | 300 | 193 | 0 |
+
+The other 107 handles have a round at each flat end, which is a face with a name here. Their points are at most 1e-8 mm apart, and one of the
+walls has three points more.
+
+## Sweeps, lofts, springs and threads
+
+| Blood | Rust (`kernel/src`) | State |
+| --- | --- | --- |
+| `curve_space`, `curve_function` | `wire.rs`, `wire/{curve,function}.rs` | same |
+| `sweep_path`, `sweep_stations` | `sweep/{along,stations,outline}.rs` | same |
+| `sweep_frames`, `sweep_laws` | `sweep/{frames,laws,guides}.rs` | same |
+| `sweep_bends` | `sweep/bent.rs` | same |
+| `sweep_wall` | `sweep/wall.rs`, `sweep/wall/*.rs` | same |
+| `sweep_extrude` | `sweep/prism.rs` | same |
+| `sweep_loft`, `sweep_match`, `sweep_rings` | `sweep/{shaped,smooth,shares,rings}.rs`, `sweep/rings/meeting.rs` | same |
+| `sketch_loft`, `sketch_nest`, `sketch_walls`, `sketch_round` | `sheet/{lofts,nest}.rs`, `sweep/{joined,round}.rs`, `around.rs` | same |
+| `loft_bulge` | `bulge.rs`, `flat_hull.rs` | same |
+| `sketch_draft` | `sheet/{punch,drafted}.rs` | same |
+| `sweep_until` | `sheet/until.rs` | same |
+| `sweep_pipe` | `pipe.rs` | same, see "rounded pipes" |
+| `sweep_spring` | `spring.rs`, `spring/{coil,compression,hook}.rs` | same |
+| `thread` | `sweep/screw.rs` | same |
+| `draft` | `offset/draft.rs` | same |
+| `hull` | `hull.rs`, `hull/sums.rs`, `flat_face.rs`, `boolean/halves.rs` | same |
+| `lap` | `lap.rs`, `lap/{cover,layer}.rs` | same |
+
+Models use these through `bloodcad`: `Drawing::{sweep, extrude_shaped, extrude_beveled, extrude_to}`, `Solid::{sweep_between, loft, punch,
+draft, pipe, rounded_pipe, threaded_rod, thread_cutter, thread_ridge, hull, hull_of_points, grown_by, polyhedron, halved, split_lap}`,
+`Wire::{bent, helix, along, tangent_arc}`, `CompressionSpring`, `ExtensionSpring` and `TorsionSpring`. [docs/sweeps.md](docs/sweeps.md) and
+[docs/springs.md](docs/springs.md) show them.
+
+### Changed on purpose
+
+- **Rounded pipes.** The rounds in the crotches have a face each, so a flat end is one face and has fewer triangles. Points differ by at most
+  8e-12 mm, 12 of 29,435 in two pipes
+- **A thread ridge with too many steps is refused** with `TooFine`. The check of Blood for that comes after the work and never answers
+- **Refusals say what was missed.** `FacesMissed` of a lap, `Degenerate` for a polyhedron with too few points or faces, `TooLarge` for a
+  bevel. A lap that runs out of its budget says so and does not claim that the tongue cannot follow the wall
+- A hand is `Hand` and not a flag, a lap has its three gaps in `LapGaps`, and options are structs with the values of Blood as defaults
+
+### Known limits
+
+- **A sharp corner of the path under an outline that twists or changes its size.** The rings that the miter reaches past are left out, so the
+  walls run straight over that stretch, whatever tolerance is asked for. Of 150 random bars 139 are within 0.03 mm of a build that is ten
+  times finer, and 11 are 0.07 to 0.54 mm off. Blood builds the same solids. A path with an arc at the corner has no such stretch
+- Sweeps, lofts and punches record flat ends but not the surfaces of their walls. `topology` finds them from the triangles, which takes 6 to
+  18 s for a helix of 20,000 triangles
+
+### Checks
+
+`stress sweeps` compares volume, sections, walls and openings with what the options say. A refusal has to name a place, and the size that it
+names has to work. Rust and Blood give the same three numbers for the first seven rows. The others are judged in Rust only
+
+| Shapes | Seeds | Right | Refused | Wrong |
+| --- | --- | --- | --- | --- |
+| Sweeps | 1,500 | 1,196 | 304 | 0 |
+| Ducts | 300 | 281 | 19 | 0 |
+| Necks | 2,000 | 1,423 | 577 | 0 |
+| Bends that are too tight | 1,000 | 1,000 | 0 | 0 |
+| Springs | 600 | 593 | 7 | 0 |
+| Pipes with branches | 400 | 400 | 0 | 0 |
+| Pipes with round crotches | 100 | 97 | 3 | 0 |
+| Outlines that follow guides | 1,500 | 1,157 | 343 | 0 |
+| Lofts | 1,500 | 1,322 | 178 | 0 |
+| Outlines that change | 1,500 | 966 | 531 | 3 |
+
+The three wrong ones, seeds 380, 1002 and 1235, are the known limit at sharp corners. Blood gives the same triangles for them.
+
+Both engines side by side, by `stress digest sweeps` and `stress digest made`. Lofts, guides, changing outlines, sweeps, ducts, necks and
+bends give 4,577 results, solids and refusals among them, and all are the same. And
+
+| Shapes | Seeds | Results | Different |
+| --- | --- | --- | --- |
+| Prisms that twist, scale and lean | 600 | 1,200 | 0 |
+| Holes from drawings | 600 | 600 | 0 |
+| Prisms up to a surface | 600 | 600 | 0 |
+| Threads, cutters and ridges | 600 | 1,800 | 0 |
+| Drafts | 600 | 600 | 0 |
+| Laps | 400 | 774 | 0 |
+| Hulls and sums | 200 | 1,199 | 0 |
+| Paths | 400 | 1,200 | 0 |
+| Springs | 300 | 300 | 0 |
+| Pipes with branches | 100 | 100 | 0 |
+| Pipes with round crotches | 4 | 4 | 2, see "rounded pipes" |
+
+Trees are split another way here, see above. These runs used the split of Blood, which changes the order of facets and nothing else

@@ -101,7 +101,7 @@ Six of them differ, all in the reason for a refusal, see "a face that bulges".
 | `detail_skin` | `skin.rs` | same, see [PORTED-detail.md](PORTED-detail.md) |
 | `widest_ball`, `drawing_widths` | none here | written with the printing checks, `ball.rs` and `drawing/widths.rs` |
 | `region` | `region.rs` | written with the drawings |
-| `wall_reach`, `wall_error` | none yet | only shells use them, so they come with shells |
+| `wall_reach`, `wall_error` | `shells/{reach,miss}.rs` | same, see [PORTED-curves.md](PORTED-curves.md) |
 
 Models use these through `bloodcad`: `Solid::{balance, main_box, nearest_to, unrolled_at}` and `Balance::together`.
 [docs/measuring.md](docs/measuring.md) shows them.
