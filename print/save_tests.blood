@@ -125,6 +125,15 @@ test "an export that ended well never left a mix with the files of another" {
     assert harm_of_two(false, { harm => harm is .Mixed { .. } })? == .None
 }
 
+test "an export that ended well has its own files, also beside one of another design" {
+    for at in 0..30 { for stop in 0..30 {
+        provide { std.sys.MemFs } {
+            let good = stopped(OUT, files_of("first", ["handle.3mf"])?, at, .Export { files: files_of("second", ["vase.3mf"])?, stop })
+            if good { assert whose("handle.3mf")? == ("first", "handle.3mf") }
+        }
+    } }
+}
+
 test "after two exports into one folder the next one is not refused" {
     assert harm_of_two(false, { harm => harm is .NextRefused { .. } })? == .None
 }
