@@ -10,8 +10,8 @@ picture has the sizes and names what is wrong, and red marks show where.
 | `pictures/plate-1.png` | a plate on the bed of the printer, one picture for each |
 | `pictures/parts/NAME.png` | a part the way it prints, with its overhangs in orange |
 
-Parts have the colors of their filaments. What a picture says is wrong does not stop an export, as the checks decide that. `Export::notes`
-has it in words. `pictures` draws the same without a folder:
+Parts have the colors of their filaments. What a picture says is wrong does not stop an export, as the checks decide that, and
+neither does a picture that cannot be written. `Export::notes` has both in words, and a picture that somebody changed stays. `pictures` draws the same without a folder:
 
 ```rust
 use bloodcad::{Design, Exceptions, Part, Point3, Printer, Solid, mm};

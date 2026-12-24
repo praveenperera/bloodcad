@@ -97,7 +97,8 @@ Inputs (declared sizes with ranges) + Printer
 - 3MF files, STL files and `parts.json` are those of the Blood packages, entry by entry. Only the compressed bytes of an
   archive differ, as another library packs them
 - An export draws the design too. The pictures come from the same solids as the files, and what they show as wrong is a note and
-  no answer: the checks decide
+  no answer: the checks decide. No picture stands in the way of the other files: they are `File::spare`, so one that cannot be
+  drawn, has no room on the disk or was changed by somebody stays out alone
 - A folder of files holds the digest. A command that reads it later compares, and calls a stale report stale
 - A requirement has four answers: `Holds`, `Fails`, `NotClear` (the range of the measurement crosses the limit) and
   `NotSupported` (the model of the world does not cover it). Export needs `Holds` for all, unless the caller names an exception,

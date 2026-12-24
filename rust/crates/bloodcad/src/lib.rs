@@ -122,7 +122,7 @@ pub use path::Path;
 pub use pictures::Pictures;
 pub use place::{Axis, Direction, Move, Plane};
 pub use point::{Point2, Point3, polar};
-pub use print::{File, Leftovers, Project, Saved, save};
+pub use print::{File, Leftovers, Project, Saved, Skipped, save};
 pub use printer::{Bed, Fit, Gap, Printer};
 pub use repair::{DroppedPiece, Fewer, FewerTriangles, FilledHole, Repair, RepairReport, Repaired};
 pub use report::{Answer, Limits, Note, Report, Subject, Verdict};

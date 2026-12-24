@@ -26,7 +26,8 @@ pub struct Export {
     pub files: Vec<PathBuf>,
     /// Which of them are new, and what else is in the folder, with paths inside of it
     pub saved: Saved,
-    /// What the pictures show that somebody should look at, as in [`Pictures::notes`]
+    /// What the pictures show that somebody should look at, as in [`Pictures::notes`], and which of
+    /// them were not written
     pub notes: Vec<String>,
 }
 
@@ -58,6 +59,9 @@ impl Verified {
     /// - `parts.json` says which file is which part and where it goes, `report.json` what the
     ///   checks found, and `part-order.json` which parts the folder ever had
     /// - `pictures/` has what [`pictures`](Self::pictures) draws
+    ///
+    /// No picture stands in the way of the other files. One that cannot be drawn or written is in
+    /// [`Export::notes`], and one that somebody changed stays.
     ///
     /// All files are made before the first one is written, so a refusal changes none. The parts
     /// stay on the plates of the files that this replaces, and new ones follow at the end, since
@@ -93,16 +97,19 @@ impl Verified {
             (plates, Cow::Owned(report))
         };
         let order = before.followed_by(Order::of(&plates, &self.assembly.pieces), folder)?;
+        let mut files = self.files_on(&plates, &order, &report)?;
         let Pictures {
             files: pictures,
-            notes,
+            mut notes,
         } = self.pictures_on(&plates)?;
-        let mut files = self.files_on(&plates, &order, &report)?;
         files.extend(pictures);
-        let paths = files.iter().map(|f| folder.join(f.path())).collect();
+        let mut paths: Vec<String> = files.iter().map(|f| f.path().into()).collect();
         let saved = lock.save(&[files], leftovers)?.remove(0);
+        paths.retain(|path| !saved.skipped.iter().any(|s| s.path == *path));
+        let skipped = saved.skipped.iter();
+        notes.extend(skipped.map(|s| format!("{}: it was not written, as {}", s.path, s.reason)));
         Ok(Export {
-            files: paths,
+            files: paths.iter().map(|path| folder.join(path)).collect(),
             saved,
             notes,
         })

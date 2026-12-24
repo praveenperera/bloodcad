@@ -15,6 +15,8 @@ use crate::verify::Verified;
 
 /// The one picture that shows everything, for a first look
 const OVERVIEW: &str = "pictures/overview.png";
+/// The folder with a picture of each part
+const PARTS: &str = "pictures/parts/";
 /// Width of pictures that have a whole row of the overview
 const FULL_ROW: usize = 1500;
 /// Up to so many parts have a whole row of it
@@ -48,7 +50,9 @@ impl Verified {
     /// - `pictures/plate-1.png` and so on have each plate on its bed
     /// - `pictures/parts/` has each part the way it prints, with its overhangs marked
     ///
-    /// Parts have the colors of their filaments. The same design gives the same bytes
+    /// Parts have the colors of their filaments. The same design gives the same bytes. A picture
+    /// that cannot be drawn is left out, with a note that says why. Only a spent
+    /// [`Budget`](crate::Budget) stops them all
     pub fn pictures(&self) -> Result<Pictures> {
         self.pictures_on(&self.plates.clone()?)
     }
@@ -56,20 +60,19 @@ impl Verified {
     /// The same for another layout than the one that `verify` looked at
     pub(crate) fn pictures_on(&self, plates: &Plates) -> Result<Pictures> {
         let bed = self.design().printer().bed();
-        let bed = Bed::new(bed.width.in_mm(), bed.depth.in_mm());
-        let bed = bed.map_err(refused("the bed"))?;
+        let bed = Bed::new(bed.width.in_mm(), bed.depth.in_mm()).map_err(refused("the bed"));
         let album = Album {
             title: self.design().name().as_str(),
             assembly: &self.assembly,
             first: self.assembly.first_color(),
         };
-        let assembled = album.assembled()?;
+        let assembled = album.assembled();
         let single = in_parallel(&self.assembly.pieces, |p| album.single(p));
-        let single = single.into_iter().collect::<Result<Vec<_>>>()?;
 
         let mut all = vec![("assembled".to_owned(), assembled.clone())];
         for (i, laid) in plates.iter().enumerate() {
-            let sheet = album.plate(i + 1, plates.iter().len(), laid, bed)?;
+            let sheet = bed.clone();
+            let sheet = sheet.and_then(|bed| album.plate(i + 1, plates.iter().len(), laid, bed));
             all.push((format!("plate-{}", i + 1), sheet));
         }
         let parts = self.assembly.pieces.iter().zip(&single);
@@ -82,40 +85,61 @@ impl Verified {
         let drawn = drawn(&all, |(name, sheet)| {
             let Drawing {
                 picture, problems, ..
-            } = sheet.draw().map_err(refused(name.as_str()))?;
+            } = sheet.clone()?.draw().map_err(refused(name.as_str()))?;
             Ok((picture.to_png(), problems))
-        })?;
-        for ((name, _), (bytes, problems)) in all.iter().zip(drawn) {
+        });
+        for ((name, _), drawn) in all.iter().zip(drawn) {
             let path = format!("pictures/{name}.png");
-            out.notes
-                .extend(problems.iter().map(|p| format!("{path}: {p}")));
-            out.files.push(File::new(path, bytes)?);
+            let drawn = drawn.map(|(bytes, problems)| {
+                let said = problems.iter().map(|p| format!("{path}: {p}"));
+                out.notes.extend(said);
+                bytes
+            });
+            out.add(path, drawn)?;
         }
-        out.add_overview(assembled, single)?;
+        let overview = out.overview(assembled, single);
+        out.add(OVERVIEW.into(), overview)?;
         Ok(out)
     }
 }
 
 impl Pictures {
-    fn add_overview(&mut self, assembled: Sheet, single: Vec<Sheet>) -> Result<()> {
+    /// Adds a picture, or a note about why there is none. A run that was told to stop ends here
+    fn add(&mut self, path: String, drawn: Result<Vec<u8>>) -> Result<()> {
+        match drawn {
+            Ok(bytes) => self.files.push(File::new(path, bytes)?.spare()),
+            Err(e) if e.code == FaultCode::OverBudget => return Err(e),
+            Err(e) => self.notes.push(format!("{path}: there is no picture. {e}")),
+        }
+        Ok(())
+    }
+
+    /// The bytes of the picture that shows everything
+    fn overview(
+        &mut self,
+        assembled: Result<Sheet>,
+        single: Vec<Result<Sheet>>,
+    ) -> Result<Vec<u8>> {
         let count = single.len();
-        if let ([_], Some(only)) = (&single[..], self.files.last()) {
+        let last = self.files.last().filter(|f| f.path().starts_with(PARTS));
+        if let ([_], Some(only)) = (&single[..], last) {
             // the picture of the only part has everything
-            let file = File::new(OVERVIEW, only.bytes().to_vec())?;
-            self.files.push(file);
-            return Ok(());
+            return Ok(only.bytes().to_vec());
         }
         let is_full = count <= FULL_ROWS;
         let width = if is_full { FULL_ROW } else { 2 * NARROWEST };
-        let mut sheets = vec![assembled.with_width(width)];
+        let mut sheets = vec![assembled?.with_width(width)];
         let width = if is_full { FULL_ROW } else { NARROWEST };
         let parts = single.into_iter().take(MOST_IN_ROWS);
-        sheets.extend(parts.map(|s| s.with_width(width)));
-        let mut pictures = drawn(&sheets, |sheet| {
+        for sheet in parts {
+            sheets.push(sheet?.with_width(width));
+        }
+        let pictures = drawn(&sheets, |sheet| {
             let brief = sheet.clone().brief().draw();
             Ok(brief.map_err(refused(OVERVIEW))?.picture)
-        })?
-        .into_iter();
+        });
+        let pictures: Vec<Picture> = pictures.into_iter().collect::<Result<_>>()?;
+        let mut pictures = pictures.into_iter();
         // one below the other, or two parts beside each other when they are half as wide
         let mut rows: Vec<Vec<Picture>> = vec![pictures.by_ref().take(1).collect()];
         let in_row = if is_full { 1 } else { 2 };
@@ -123,29 +147,26 @@ impl Pictures {
             rows.push(pictures.by_ref().take(in_row).collect());
         }
         let whole = stacked(&rows).ok_or_else(|| refused(OVERVIEW)(SheetError::TooLarge))?;
-        self.files.push(File::new(OVERVIEW, whole.to_png())?);
         if count > MOST_IN_ROWS {
             self.notes.push(format!(
                 "{OVERVIEW}: it has only the first {MOST_IN_ROWS} of {count} parts. The others are \
                  in pictures/parts"
             ));
         }
-        Ok(())
+        Ok(whole.to_png())
     }
 }
 
-/// Does the work for each item, a few at a time
+/// Does the work for each item, a few at a time. Each answer is in the place of its item
 fn drawn<'a, T: Sync, R: Send>(
     items: &'a [T],
     work: impl Fn(&'a T) -> Result<R> + Sync,
-) -> Result<Vec<R>> {
+) -> Vec<Result<R>> {
     let mut out = Vec::with_capacity(items.len());
     for some in items.chunks(AT_ONCE) {
-        for one in in_parallel(some, &work) {
-            out.push(one?);
-        }
+        out.extend(in_parallel(some, &work));
     }
-    Ok(out)
+    out
 }
 
 /// What every picture of a design needs
@@ -250,5 +271,46 @@ fn undrawn(p: &Piece) -> impl FnOnce(MeshError) -> Fault {
             Some(place) => fault.at(FaultPlace::Space(place.into())),
             None => fault,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn none() -> Pictures {
+        Pictures {
+            files: Vec::new(),
+            notes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_picture_that_cannot_be_drawn_is_a_note_and_a_spent_budget_ends_the_run() {
+        let mut all = none();
+        let fault = |code| Err(Fault::new(code, "part lid", "too much"));
+        let path = || "pictures/parts/lid.png".to_owned();
+        all.add(path(), fault(FaultCode::TooLarge)).unwrap();
+        assert_eq!(all.files, []);
+        let said = "pictures/parts/lid.png: there is no picture. part lid: too much [too_large]";
+        assert_eq!(all.notes, [said]);
+        let spent = all.add(path(), fault(FaultCode::OverBudget)).unwrap_err();
+        assert_eq!(spent.code, FaultCode::OverBudget);
+    }
+
+    #[test]
+    fn the_overview_of_one_part_is_never_the_picture_of_something_else() {
+        let mut all = none();
+        let plate = File::new("pictures/plate-1.png", vec![1]).unwrap();
+        all.files.push(plate);
+        let fault = Fault::new(FaultCode::TooLarge, "part lid", "too much");
+        let made = all.overview(Err(fault.clone()), vec![Err(fault.clone())]);
+        assert_eq!(made.unwrap_err(), fault);
+        all.files
+            .push(File::new("pictures/parts/lid.png", vec![2]).unwrap());
+        assert_eq!(
+            all.overview(Err(fault.clone()), vec![Err(fault)]).unwrap(),
+            [2]
+        );
     }
 }

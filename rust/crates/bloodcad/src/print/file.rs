@@ -13,6 +13,7 @@ const LONGEST_PATH: usize = 200;
 pub struct File {
     path: String,
     bytes: Vec<u8>,
+    is_spare: bool,
 }
 
 impl fmt::Debug for File {
@@ -32,7 +33,25 @@ impl File {
             let reason = "it is not a plain path inside the output folder";
             return Err(Fault::new(FaultCode::BadName, subject, reason));
         }
-        Ok(Self { path, bytes })
+        Ok(Self {
+            path,
+            bytes,
+            is_spare: false,
+        })
+    }
+
+    /// The same file as one that nothing needs, such as a picture. Where it cannot be written, the
+    /// others still are
+    pub fn spare(self) -> Self {
+        Self {
+            is_spare: true,
+            ..self
+        }
+    }
+
+    /// Whether the others are written without it
+    pub fn is_spare(&self) -> bool {
+        self.is_spare
     }
 
     /// The path inside the output folder

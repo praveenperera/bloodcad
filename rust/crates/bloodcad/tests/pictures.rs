@@ -1,5 +1,6 @@
 //! Pictures of a design: which there are, what they show, and what they say is wrong
 
+use std::fs;
 use std::time::Duration;
 
 use bloodcad::{
@@ -230,4 +231,46 @@ fn a_spent_budget_stops_the_drawing() {
     let spent = Budget::new().time(Duration::ZERO).run(|| made.pictures());
     assert_eq!(spent.unwrap_err().code, FaultCode::OverBudget);
     assert_eq!(made.pictures().unwrap().files.len(), 5);
+}
+
+#[test]
+fn no_picture_stands_in_the_way_of_the_files_for_the_printer() {
+    let base = TempDir::new().unwrap();
+    let out = base.path();
+    let sized = |size| verified(vec![cube("one", size, 0.0), cube("two", 10.0, 40.0)]);
+    let read = |path: &str| fs::read(out.join(path)).unwrap();
+    sized(10.0).export(out).unwrap();
+    let before = read("design.3mf");
+
+    // somebody drew an arrow into one of them
+    let mine = "pictures/overview.png";
+    fs::write(out.join(mine), "mine").unwrap();
+    let made = sized(20.0).export(out).unwrap();
+    assert_eq!(read(mine), b"mine");
+    assert!(read("design.3mf") != before);
+    assert!(made.saved.written.contains(&"pictures/plate-1.png".into()));
+    assert_eq!(made.saved.leftover, [""; 0]);
+    assert_eq!(made.saved.skipped[0].path, mine);
+    assert!(!made.files.contains(&out.join(mine)));
+    let said = "pictures/overview.png: it was not written, as the one that is there is not as an \
+                export left it, so it stays and may show something else";
+    assert_eq!(made.notes, [said]);
+
+    // something else has the name of their folder
+    let other = TempDir::new().unwrap();
+    let out = other.path();
+    fs::write(out.join("pictures"), "a list").unwrap();
+    let made = sized(20.0).export(out).unwrap();
+    assert_eq!(made.notes.len(), 5);
+    assert_eq!(fs::read(out.join("pictures")).unwrap(), b"a list");
+    let files = sized(20.0).files().unwrap();
+    let needed: Vec<_> = files.iter().filter(|f| !f.is_spare()).collect();
+    assert_eq!(made.files.len(), needed.len());
+    for f in needed {
+        assert!(
+            fs::read(out.join(f.path())).unwrap() == f.bytes(),
+            "{}",
+            f.path()
+        );
+    }
 }

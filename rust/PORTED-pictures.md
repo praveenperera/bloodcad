@@ -34,6 +34,8 @@ COUNTS
   that a part does not have stop a Blood program. Here they are errors, or change nothing
 - **`parts.json` is read into types.** Its files must lie inside of the folder, a file with another check sum is refused, and an error
   names the part. Colors may be short, as in `#0a0`
+- **No picture stops an export.** One that cannot be drawn or written is a note, and one that somebody changed stays. Blood refuses the
+  whole export for either
 - Names in the heading are broken between letters and not between bytes
 - The program is `bloodcad-view` and not `view`. `clap` reads its options, so its help and its errors look as in the other programs
 
