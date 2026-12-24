@@ -274,7 +274,7 @@ fn placed(fault: Fault, place: Option<kernel::V3>) -> Fault {
 }
 
 /// What helps with a surface that no repair can save
-const ON_CELLS: &str = "build it anew from cells with `Solid::voxel_repair`";
+const ON_CELLS: &str = "build it anew from cells with `voxel_repaired`";
 
 fn of_repair(step: &str, e: RepairError) -> Fault {
     use RepairErrorKind as Kind;
@@ -395,7 +395,9 @@ fn of_simplify(within: Length, e: SimplifyError) -> Fault {
                 .hint("use `simplified` to move nothing at all")
         }
         Kind::BadAngle => plain(FaultCode::BadAngle),
-        Kind::Tangled => plain(FaultCode::Tangled).hint(ON_CELLS),
+        Kind::Tangled => {
+            plain(FaultCode::Tangled).hint("build it anew from cells with `voxel_offset` by 0 mm")
+        }
         Kind::Unproven => plain(FaultCode::Undecided).hint("try another distance"),
     };
     placed(fault, e.place)

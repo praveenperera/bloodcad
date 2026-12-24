@@ -4,11 +4,12 @@ use std::num::NonZeroU8;
 use std::sync::Arc;
 
 use bloodcad_files::{self as files, ColoredMesh, FileUnit, PartName};
-use bloodcad_kernel::{self as kernel, FileError, MeshFaults, ShapeError};
+use bloodcad_kernel::{self as kernel, FileError, MeshFaults, ShapeError, ThinParts};
 
 use super::refused;
 use crate::bounds::Bounds3;
 use crate::fault::{Fault, FaultCode, InStep, Result};
+use crate::field::{InGridStep, Sampling};
 use crate::filament::Color;
 use crate::painted::Painted;
 use crate::repair::{Repair, Repaired};
@@ -210,6 +211,15 @@ impl ScannedPart {
     /// cannot be saved, or where the repair would have to guess more than allowed
     pub fn repaired(&self, how: Repair) -> Result<Repaired> {
         how.of(self.mesh.mesh(), &self.subject())
+    }
+
+    /// A solid built anew from cells around the triangles, for what [`ScannedPart::repaired`] refuses
+    ///
+    /// Edges get as round as the cells are large, and [`Solid::grid_error`] says how far a face may be
+    /// off. It closes a hole of any width without a word, so look at [`ScannedPart::faults`] first
+    pub fn voxel_repaired(&self, sampling: Sampling, thin: ThinParts) -> Result<Solid> {
+        let made = self.mesh.mesh().voxel_repair(sampling.0, thin);
+        made.on_grid(&self.subject()).map(Solid::from)
     }
 
     /// The same bodies with the colors of their faces

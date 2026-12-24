@@ -2,8 +2,8 @@
 
 use bloodcad::{
     Answer, Area, Design, Direction, Exceptions, Fault, FaultCode, FaultPlace, Fewer, FileUnit,
-    Length, MeshFile, Part, Plane, Point3, Printer, Repair, Requirement, Result, Solid, Subject,
-    Verdict, Volume, degrees, mm, write_stl_text,
+    Length, MeshFile, Part, Plane, Point3, Printer, Repair, Requirement, Result, Sampling, Solid,
+    Subject, ThinParts, Verdict, Volume, degrees, mm, write_stl_text,
 };
 
 type Places = Vec<[[f64; 3]; 3]>;
@@ -160,11 +160,22 @@ fn a_surface_that_no_repair_can_save_is_a_fault_with_its_place() {
     all.extend(cap.iter().map(|&[a, b, c]| [a, c, b]));
     let made = file(&all).parts()[0].repaired(Repair::standard());
     let fault_there = fault(made, FaultCode::OpenSurface);
-    assert!(fault_there.hints[0].contains("voxel_repair"));
+    assert!(fault_there.hints[0].contains("voxel_repaired"));
     let Some(FaultPlace::Space(at)) = fault_there.place else {
         panic!("{fault_there}")
     };
     assert_eq!((at.x.abs(), at.y.abs(), at.z), (mm(2.0), mm(2.0), mm(0.0)));
+    // cells do not ask which surface belongs to which
+    let cells = Sampling::cell(mm(0.25)).unwrap();
+    let anew = file(&all).parts()[0].voxel_repaired(cells, ThinParts::Refuse);
+    let anew = anew.unwrap();
+    assert!(anew.volume() > Volume::mm3(400.0) && anew.grid_error() > mm(0.0));
+    let coarse = Sampling::cell(mm(3.0)).unwrap();
+    // a fin between two layers of samples
+    let mut finned = places(&cube());
+    finned.extend(places(&block([0.6, 20.0, 10.0], [4.5, 0.0, 24.0])));
+    let thin = file(&finned).parts()[0].voxel_repaired(coarse, ThinParts::Refuse);
+    assert_eq!(fault(thin, FaultCode::TooThin).subject, "STL file");
 
     // nothing but a sheet
     let sheet = file(&places(&cube())[..1]);
