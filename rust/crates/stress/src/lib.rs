@@ -13,6 +13,7 @@ pub mod dice;
 pub mod digest;
 pub mod drawings;
 pub mod edges;
+pub mod edited;
 pub mod frames;
 pub mod free;
 pub mod grown;

@@ -1,6 +1,7 @@
 //! One short text for each result, to compare two engines bit for bit
 
 mod broken;
+mod edited;
 mod features;
 mod fields;
 mod files;
@@ -33,6 +34,7 @@ use crate::edges::CaseError;
 use crate::edges::family::{Edges, Worked};
 
 pub use broken::digest_broken;
+pub use edited::digest_edited;
 pub use features::{digest_features, digest_machined};
 pub use fields::digest_grown;
 pub use files::digest_file;
