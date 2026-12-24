@@ -268,7 +268,8 @@ fn ring_gap(
     }
     Err(if collides(around.play(), planet) {
         GearError::RingTooTight {
-            shift: even_ring_shift(layout.spec()),
+            // a sum of shifts is off in its last digit, and the flanks have far more room than that
+            shift: (even_ring_shift(layout.spec()) * 1e9).round() / 1e9,
         }
     } else {
         GearError::RingTooTall

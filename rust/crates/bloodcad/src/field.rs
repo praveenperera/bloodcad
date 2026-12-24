@@ -202,7 +202,7 @@ fn of_field(step: &str, kind: FieldErrorKind) -> Fault {
         Kind::BadSampling | Kind::LeavesGrid | Kind::DifferentGrids => plain(FaultCode::BadCells),
         Kind::TooManySamples(CellLimit { cell, fits }) => match fits {
             Some(fits) => plain(FaultCode::TooManyCells)
-                .measured(Length::mm(cell), Length::mm(fits))
+                .at_least(Length::mm(cell), Length::mm(fits))
                 .hint("use larger cells, or work on a smaller part"),
             None => plain(FaultCode::TooManyCells).hint("work on a smaller part"),
         },
@@ -211,7 +211,7 @@ fn of_field(step: &str, kind: FieldErrorKind) -> Fault {
             let fault = plain(FaultCode::TooThin);
             let hint = "use smaller cells, or make the wall, bar or gap at least two cells thick";
             match thickness {
-                Some(found) => fault.measured(Length::mm(found), Length::mm(2.0 * cell)),
+                Some(found) => fault.at_least(Length::mm(found), Length::mm(2.0 * cell)),
                 None => fault,
             }
             .hint(hint)

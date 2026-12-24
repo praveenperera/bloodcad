@@ -4,8 +4,8 @@ use std::fmt;
 
 use crate::error::{Place, ShapeError, ShapeErrorKind};
 use crate::inspect_error::{InspectError, InspectErrorKind};
-use crate::topology::short::Short;
 use crate::vector::V3;
+use crate::works::AtMost;
 
 /// Why a part cannot be stretched, and where, if that is known
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -91,7 +91,7 @@ impl fmt::Display for StretchErrorKind {
                 return write!(
                     f,
                     "only {} mm can go away where the part runs straight",
-                    Short(*most)
+                    AtMost(*most)
                 );
             }
             Self::Faces(kind) => return kind.fmt(f),

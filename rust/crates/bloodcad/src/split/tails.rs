@@ -1,6 +1,6 @@
 //! Finds places for tails that slide in along the cut
 
-use bloodcad_kernel::{self as kernel, ShapeError, V3, v3};
+use bloodcad_kernel::{self as kernel, AtLeast, AtMost, ShapeError, V3, v3};
 use bloodcad_units::Length;
 
 use crate::fault::{Fault, FaultCode, InStep, Result};
@@ -10,7 +10,7 @@ use crate::printer::Printer;
 use super::pins::near_plane;
 use super::shaft::Shaft;
 use super::touch::Touch;
-use super::{Between, Cells, Cutter, Fence, Half, LAP, bodies_of, by_size, told};
+use super::{Between, Cells, Cutter, Fence, Half, LAP, bodies_of, by_size};
 
 /// Tails in numbers, for the gaps of a printer
 pub(super) struct TailTool {
@@ -162,13 +162,14 @@ impl TailTool {
             let stop = end - wall;
             let least = slot.deep + 2.0 * wall;
             if end - last < least {
-                let found = told((end - last).max(0.0));
+                // rounded apart, so that they never look the same
+                let found = Length::mm(AtMost((end - last).max(0.0)).number());
+                let least = Length::mm(AtLeast(least).number());
                 let what = format!(
-                    "the material is {found} long there, and the slot with its closed end needs {}",
-                    told(least)
+                    "the material is {found} long there, and the slot with its closed end needs {least}"
                 );
                 let fault = no_tail(cutter, v3(x, last, 0.0), &what);
-                return Err(fault.measured(found, told(least)));
+                return Err(fault.measured(found, least));
             }
             let open = slot
                 .bar(x, stop, 2.0 * cutter.reach, LAP)

@@ -96,6 +96,7 @@ mod vector;
 mod walls;
 mod winding;
 mod wire;
+mod works;
 
 pub use affine::{Affine, Affine2};
 pub use assembly::{
@@ -134,7 +135,7 @@ pub use font::{Font, FontError};
 pub use frame::{
     BarRadius, FrameBodies, FrameError, FrameErrorKind, FrameOptions, frame, rod, rod_lean,
 };
-pub use freeform::error::{FreeformError, FreeformErrorKind};
+pub use freeform::error::{FreeformError, FreeformErrorKind, MOST_OF_BEND};
 pub use freeform::{
     ControlOptions, FreePatch, FreeSurface, GuidedLoftOptions, LineEnds, LoftEnd, PatchOptions,
     SurfaceOptions, SurfaceSpot, WallSide,
@@ -212,3 +213,4 @@ pub use trimmed::{
 pub use vector::{ORIGIN, V2, V3, v2, v3};
 pub use walls::{Span, Taper, Thinnest};
 pub use wire::{Hand, SpaceCurve, TurnOptions, Wire};
+pub use works::{AtLeast, AtMost};

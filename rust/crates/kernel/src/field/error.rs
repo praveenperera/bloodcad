@@ -4,6 +4,7 @@ use std::fmt;
 
 use crate::error::{Place, ShapeError, ShapeErrorKind};
 use crate::vector::V3;
+use crate::works::AtLeast;
 
 /// Why the engine refuses a shape on a grid, and where, if that is known
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -137,7 +138,7 @@ impl fmt::Display for FieldErrorKind {
                     "cells of {cell} mm need more samples than a grid may have"
                 )?;
                 return match fits {
-                    Some(fits) => write!(f, ", and cells of {fits} mm fit"),
+                    Some(fits) => write!(f, ", and cells of {} mm fit", AtLeast(*fits)),
                     None => f.write_str(", and no larger size that is allowed here fits either"),
                 };
             }
