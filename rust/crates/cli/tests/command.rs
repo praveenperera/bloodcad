@@ -1094,3 +1094,51 @@ fn a_picture_that_stays_is_a_note_and_no_failure() {
     let kept = fs::read_to_string(&picture).expect("the picture");
     assert_eq!(kept, "drawn over by hand");
 }
+
+#[test]
+fn one_text_gives_the_same_errors_in_every_process() {
+    // each of them could be told in more than one way: which type holds itself, the order of the enums that have a case, and which
+    // of two names that are as near is meant
+    let build = "fn build() -> Result<Design> {
+    let own = VALUE
+    design(parts: [part(\"block\", box(width: 9mm, depth: 5mm, height: 5mm, center: (0mm, 0mm, 0mm))?)?])
+}
+";
+    let types = "struct Alpha { b: Option<Beta> }\nstruct Beta { a: Option<Alpha> }\n";
+    let cases = "enum One { Same }\nenum Two { Same }\nenum Three { Same }\n";
+    let names = "let sizeb = 1mm\nlet sizec = 2mm\nlet sized = 3mm\n";
+    let calls = "fn quuxb() -> Int { 1 }\nfn quuxc() -> Int { 2 }\nfn quuxd() -> Int { 3 }\n";
+    let near_types = "struct Lidb { x: Int }\nstruct Lidc { x: Int }\nstruct Lidd { x: Int }\nfn w(_own: Lida) -> Int { 1 }\n";
+    let files = [
+        ("types.bcad", types, "1", "`Alpha` holds itself"),
+        (
+            "cases.bcad",
+            cases,
+            ".Same",
+            "write `One.Same` or `Two.Same` or `Three.Same`",
+        ),
+        ("names.bcad", names, "sizea", "`sizeb`"),
+        ("calls.bcad", calls, "quuxa()", "`quuxb`"),
+        ("near.bcad", near_types, "1", "`Lidb`"),
+    ]
+    .map(|(file, items, value, first)| {
+        let text = format!("//! Two ways\n\n{items}{}", build.replace("VALUE", value));
+        (file, text, first)
+    });
+    let written: Vec<(&str, &str)> = files.iter().map(|own| (own.0, own.1.as_str())).collect();
+    let folder = Folder::new("same-errors", &written);
+    // without the time at the end
+    let errors = |file: &str| {
+        let (exit, text) = folder.told(&["check", file]);
+        assert_eq!(exit, 1, "{text}");
+        let (errors, _) = text.rsplit_once(", checked in").expect("it says its time");
+        errors.to_string()
+    };
+    for (file, _, first) in &files {
+        let first_time = errors(file);
+        assert_has(&first_time, &[first]);
+        for _ in 0..15 {
+            assert_eq!(errors(file), first_time);
+        }
+    }
+}

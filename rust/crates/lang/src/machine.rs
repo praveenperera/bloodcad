@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use bloodcad::{Fault, Printer};
 
+use crate::asks::Asks;
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::kinds::Banks;
 use crate::place::Places;
@@ -120,6 +121,8 @@ pub struct Machine {
     pub globals: Banks,
     /// The printer of the caller. What is known while a file is checked has none
     pub printer: Option<Printer>,
+    /// The fits and requirements that it made
+    pub asks: Asks,
     log: Vec<(Span, String)>,
     limits: Limits,
     left: Limits,
@@ -166,6 +169,7 @@ impl Machine {
             frame: Banks::default(),
             globals: globals.empty(),
             printer,
+            asks: Asks::default(),
             log: Vec::new(),
             limits,
             left: limits,

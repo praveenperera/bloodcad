@@ -98,6 +98,16 @@ impl Verified {
     }
 
     fn export_as(&self, folder: &Path, leftovers: Leftovers) -> Result<Export> {
+        self.export_drawn(folder, leftovers, Self::pictures_on)
+    }
+
+    /// An export with the pictures that `draw` gives for its layout
+    pub(crate) fn export_drawn(
+        &self,
+        folder: &Path,
+        leftovers: Leftovers,
+        draw: impl FnOnce(&Self, &Plates) -> Result<Pictures>,
+    ) -> Result<Export> {
         // the order of the parts is read while nobody else can write there, so it is still true for
         // the last file
         let lock = Lock::of(folder)?;
@@ -118,7 +128,7 @@ impl Verified {
         let Pictures {
             files: pictures,
             mut notes,
-        } = self.pictures_on(&plates)?;
+        } = draw(self, &plates)?;
         files.extend(pictures);
         let mut paths: Vec<String> = files.iter().map(|f| f.path().into()).collect();
         let saved = lock.save(&files, leftovers)?;
