@@ -13,6 +13,7 @@ mod habits;
 mod hints;
 mod large;
 mod model;
+mod parts;
 mod places;
 mod plates;
 mod refusals;

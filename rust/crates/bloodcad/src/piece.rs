@@ -10,7 +10,7 @@ use crate::design::Design;
 use crate::fault::{Fault, FaultCode, InStep, Result};
 use crate::filament::{Color, Filament};
 use crate::name::Name;
-use crate::part::{Body, Part, PartOptions};
+use crate::part::{Body, Part, PartOptions, check_bed};
 use crate::plates::Plates;
 use crate::point::Point3;
 use crate::printer::Printer;
@@ -105,6 +105,7 @@ impl PieceSet {
 impl Piece {
     /// Lays a part on the bed and puts it in its place in the finished object
     pub(crate) fn new(name: Name, bodies: &[Body], options: &PartOptions) -> Result<Self> {
+        check_bed(&name, bodies, options)?;
         // joined before any turn, after which faces in one plane would only nearly be so
         let (model, colors) = joined(&name, bodies)?;
         let step = "print";

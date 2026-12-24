@@ -1,8 +1,10 @@
 //! Parts of a design, and the bodies in them
 
+mod bed;
+
 use std::sync::Arc;
 
-use bloodcad_kernel::{self as kernel, V2};
+use bloodcad_kernel::{self as kernel, FaceName, V2};
 use bloodcad_units::{Area, Length, Typed};
 
 use crate::bounds::Bounds3;
@@ -15,6 +17,8 @@ use crate::place::Move;
 use crate::point::Point2;
 use crate::print::{MOST_PLATES, check_brim};
 use crate::solid::Solid;
+
+pub(crate) use bed::check_bed;
 
 /// A piece of a part in a filament of its own, such as the letters on a sign
 #[derive(Clone, Debug)]
@@ -166,6 +170,8 @@ impl Digested for Berth {
 #[derive(Clone, Debug)]
 pub(crate) struct PartOptions {
     pub(crate) print: Move,
+    /// The face that `print` lays on the bed, if the part was turned that way
+    pub(crate) bed: Option<FaceName>,
     pub(crate) place: Move,
     pub(crate) berth: Berth,
     pub(crate) pieces: usize,
@@ -182,6 +188,7 @@ impl Default for PartOptions {
     fn default() -> Self {
         Self {
             print: Move::NONE,
+            bed: None,
             place: Move::NONE,
             berth: Berth::Anywhere,
             pieces: 1,
@@ -200,6 +207,7 @@ impl Digested for PartOptions {
     fn digest_into(&self, d: &mut Digester) {
         let Self {
             print,
+            bed,
             place,
             berth,
             pieces,
@@ -211,6 +219,12 @@ impl Digested for PartOptions {
             supports,
             brim,
         } = self;
+        // a part without one is written as it always was
+        if let Some(face) = bed {
+            d.text("bed");
+            d.text(face.feature_name());
+            d.text(&face.to_string());
+        }
         d.all(&[
             print,
             place,
@@ -352,9 +366,18 @@ impl Part {
     }
 
     /// Turns it from the way it was modeled to the way it prints. Its height does not matter, since
-    /// the lowest point always goes to the bed
+    /// the lowest point always goes to the bed. [`with_bed`](Self::with_bed) names the face that lies
+    /// there instead
     pub fn with_print(&self, turn: impl Into<Move>) -> Result<Self> {
         let turn = self.rigid(turn.into())?;
+        if self.0.options.bed.is_some() {
+            // one that leaves the part as it was modeled asks for nothing
+            return if turn == Move::NONE {
+                Ok(self.clone())
+            } else {
+                Err(self.two_ways())
+            };
+        }
         Ok(self.with(|o| o.print = turn))
     }
 

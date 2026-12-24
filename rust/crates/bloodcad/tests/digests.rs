@@ -1,9 +1,9 @@
 //! What the digest of a design covers, and that it stays the same while the design does
 
 use bloodcad::{
-    Area, Body, Brim, Clearance, Color, Density, Design, Direction, Dovetails, Filament, Fit,
-    Joint, Length, Mass, Move, Part, PartFit, Pins, Plane, Point2, Point3, Printer, Requirement,
-    Seam, Solid, Supports, Volume, degrees, mm,
+    Area, Body, Brim, Clearance, Color, Density, Design, Direction, Dovetails, FaceName, Filament,
+    Fit, Joint, Length, Mass, Move, Part, PartFit, Pins, Plane, Point2, Point3, Printer,
+    Requirement, Seam, Solid, Supports, Volume, degrees, mm,
 };
 
 fn block(x: f64) -> Solid {
@@ -60,6 +60,8 @@ fn with_ink(slot: u32, name: &str, blue: u8) -> Design {
 fn different() -> Vec<Design> {
     let plain = || with_base(base());
     let turn = |angle| Move::turn(degrees(angle), Direction::X);
+    let face = FaceName::feature("block");
+    let named = || Part::new("base", &block(30.0).named("block").unwrap()).unwrap();
     let clearance = |gap| PartFit::clearance(&base(), &lid(), gap).unwrap();
     let exact = |gap| PartFit::clearance(&base(), &lid(), Clearance::new(mm(gap)).unwrap());
     let within = |most| Clearance::new(mm(most)).unwrap();
@@ -98,6 +100,9 @@ fn different() -> Vec<Design> {
         // each option of a part
         with_base(base().with_print(turn(90.0)).unwrap()),
         with_base(base().with_print(turn(180.0)).unwrap()),
+        with_base(named().with_bed(&face.side(0, 4)).unwrap()),
+        // this is the turn from above, and it follows the shape
+        with_base(named().with_bed(&face.end()).unwrap()),
         with_base(base().with_place(turn(90.0)).unwrap()),
         with_base(base().with_plate(1).unwrap()),
         with_base(base().with_plate(2).unwrap()),

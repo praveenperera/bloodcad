@@ -402,6 +402,7 @@ opaque! {
 /// How a part prints and what its checks allow, as the last arguments of a call that makes one
 struct Wishes {
     print: Option<Move>,
+    bed: Option<FaceName>,
     place: Option<Move>,
     plate: Option<i64>,
     spot: Option<Point2>,
@@ -429,6 +430,7 @@ impl Wishes {
             }
         }
         let part = also(part, self.print, |part, turn| part.with_print(turn))?;
+        let part = also(part, self.bed, |part, face| part.with_bed(&face))?;
         let part = also(part, self.place, |part, by| part.with_place(by))?;
         let plate = self.plate.map(|number| counted("plate", number));
         let part = match (plate.transpose()?, self.spot) {
@@ -467,10 +469,10 @@ macro_rules! part_call {
         $registry.function(
             $name,
             $doc,
-            [$($first,)* "print", "place", "plate", "spot", "pieces", "least_contact", "most_overhang", "most_reach", "most_mid_air", "least_width", "supports", "brim", "filament"],
-            |$($own: $ty,)* print: Option<Move>, place: Option<Move>, plate: Option<i64>, spot: Option<Point2>, pieces: Option<i64>, least_contact: Option<Area>, most_overhang: Option<Area>,
+            [$($first,)* "print", "bed", "place", "plate", "spot", "pieces", "least_contact", "most_overhang", "most_reach", "most_mid_air", "least_width", "supports", "brim", "filament"],
+            |$($own: $ty,)* print: Option<Move>, bed: Option<FaceName>, place: Option<Move>, plate: Option<i64>, spot: Option<Point2>, pieces: Option<i64>, least_contact: Option<Area>, most_overhang: Option<Area>,
              most_reach: Option<Length>, most_mid_air: Option<i64>, least_width: Option<Length>, supports: Option<Supports>, brim: Option<Brim>, filament: Option<Filament>| {
-                let wishes = Wishes { print, place, plate, spot, pieces, least_contact, most_overhang, most_reach, most_mid_air, least_width, supports, brim, filament };
+                let wishes = Wishes { print, bed, place, plate, spot, pieces, least_contact, most_overhang, most_reach, most_mid_air, least_width, supports, brim, filament };
                 wishes.apply($make?)
             },
         )
@@ -1732,7 +1734,7 @@ fn designs(all: &mut Registry) {
     part_call!(
         all,
         "part",
-        "a part of one body, modeled where it goes. `print` turns it to the way it prints",
+        "a part of one body, modeled where it goes. `print` turns it to the way it prints, or `bed` names the flat face that it stands on",
         ["name", "solid"],
         |name: String, solid: Solid| Part::new(&name, &solid)
     );

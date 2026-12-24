@@ -5,9 +5,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use bloodcad::{
-    Body, Bounds3, Brim, Color, Density, Design, Direction, Dovetails, Exceptions, Export, Fault,
-    FaultCode, Filament, FilesIn, Fit, Joint, Length, Mass, Move, Part, Plane, Point3, Printer,
-    Project, Requirement, Seam, Solid, StepFile, Supports, Verified, degrees, mm,
+    Body, Bounds3, Brim, Color, Density, Design, Direction, Dovetails, Exceptions, Export,
+    FaceName, Fault, FaultCode, Filament, FilesIn, Fit, Joint, Length, Mass, Move, Part, Plane,
+    Point3, Printer, Project, Requirement, Seam, Solid, StepFile, Supports, Verified, degrees, mm,
 };
 use bloodcad_check::{
     Bounds, Limits, NamedMesh, Point, Sound, Verdict, check_parts, overlapping, read_file,
@@ -920,4 +920,32 @@ fn a_folder_that_nobody_can_judge_is_refused_with_a_hint() {
     assert!(!none.exists());
     fs::write(&none, "a file").unwrap();
     assert_eq!(ten.files_in(&none).unwrap_err().code, FaultCode::File);
+}
+
+#[test]
+fn a_part_lies_on_its_named_face_in_the_file() {
+    let folder = TempDir::new().unwrap();
+    let block = block([10.0, 20.0, 30.0], [5.0, 6.0, 7.0]);
+    let block = block.named("block").unwrap();
+    let part = Part::new("part", &block).unwrap();
+    let part = part.with_bed(&FaceName::feature("block").side(1, 4));
+    let made = export(vec![part.unwrap()], folder.path()).unwrap();
+    assert!(made.files.iter().any(|f| f.ends_with("parts/part.stl")));
+    // the wall towards +x is down, and the finished object stands as it was modeled
+    for (file, size, low) in [
+        ("parts/part.stl", [30.0, 20.0, 10.0], 0.0),
+        ("assembled/part.stl", [10.0, 20.0, 30.0], 7.0),
+    ] {
+        let bodies = read(&folder.path().join(file));
+        let bounds = bodies[0].mesh.bounds();
+        let far = point(size);
+        let high = Point::new(
+            bounds.low.x + far.x,
+            bounds.low.y + far.y,
+            bounds.low.z + far.z,
+        );
+        assert!((bounds.low.z - low).abs() < 1e-4, "{file}: {bounds:?}");
+        assert!(near(high, bounds.high), "{file}: {bounds:?}");
+        assert!((sound(&bodies[0]).volume() - 6000.0).abs() < 0.01);
+    }
 }
