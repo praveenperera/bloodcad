@@ -6,8 +6,9 @@ use std::rc::Rc;
 
 use bloodcad::{
     Axis, BoreEnd, BoreStep, Bounds3, Direction, EdgeShape, Fault, FaultCode, FaultPlace,
-    FeatureKind, Fit, HoleEnd, LatticeSurface, MainBox, OutlineShape, Plane, Point2, Point3,
-    Printer, Projected, RoundLetters, ShaftFlat, Solid, Summary, Surface, TextAlign, TextRoom,
+    FeatureKind, FileUnit, Fit, Gripped, HoleEnd, LatticeSurface, MainBox, OpenEnds, OutlineShape,
+    PictureChannel, Plane, Point2, Point3, Printer, Projected, RoundLetters, ScaleSource,
+    ShaftFlat, Skin, Solid, Summary, Surface, TextAlign, TextRoom, Textured, WholeSkin,
 };
 use bloodcad_units::{
     Angle, Area, Density, Force, Length, Mass, Pressure, Time, Torque, Typed, Volume,
@@ -17,7 +18,7 @@ use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::kinds::{AnyCode, Code, Element, Elements, Kind, KindId, Text, Variant};
 use crate::lexer::MOST_INT;
 use crate::machine::{Cause, Flow, GrowingList, Machine, Raised, Real, halt};
-use crate::place::record;
+use crate::place::{Place, alone, record};
 use crate::source::Span;
 use crate::types::{Choice, Record, Type};
 
@@ -270,6 +271,10 @@ macro_rules! closed {
 }
 
 closed! {
+    FileUnit, "FileUnit", [FileUnit::Micron, FileUnit::Millimeter, FileUnit::Centimeter, FileUnit::Inch, FileUnit::Foot, FileUnit::Meter].map(|own| (own, format!("{own:?}")));
+    ScaleSource, "ScaleSource", [ScaleSource::File, ScaleSource::Caller, ScaleSource::Assumed].map(|own| (own, format!("{own:?}")));
+    PictureChannel, "PictureChannel", [PictureChannel::Gray, PictureChannel::Brightness, PictureChannel::Red, PictureChannel::Green, PictureChannel::Blue].map(|own| (own, format!("{own:?}")));
+    OpenEnds, "OpenEnds", [OpenEnds::None, OpenEnds::Low, OpenEnds::High, OpenEnds::Both].map(|own| (own, format!("{own:?}")));
     BoreEnd, "BoreEnd", [BoreEnd::Level, BoreEnd::Sloped, BoreEnd::Uneven].map(|own| (own, format!("{own:?}")));
     LatticeSurface, "LatticeSurface", [LatticeSurface::Gyroid, LatticeSurface::SchwarzP, LatticeSurface::Diamond].map(|own| (own, format!("{own:?}")));
     WhichFault, "FaultCode", WhichFault::all();
@@ -456,6 +461,29 @@ open_structs! {
         "its middle side" width: Length = |own: &Self| own.size[1];
         "its shortest side" height: Length = |own: &Self| own.size[2];
     }
+    Gripped {
+        "the part with the grooves" solid: Solid = |own: &Self| own.solid.clone();
+        "how many grooves go around, in each direction" grooves: usize = |own: &Self| own.grooves;
+        "from one groove to the next at the place, so that whole ones fit" pitch: Length = |own: &Self| own.pitch;
+        "the same where the band is narrowest" narrowest_pitch: Length = |own: &Self| own.narrowest_pitch;
+        "the same where it is widest" widest_pitch: Length = |own: &Self| own.widest_pitch;
+        "how far the crests lie below the old surface" crest: Length = |own: &Self| own.crest;
+        "how far the grooves lean" lean: Angle = |own: &Self| own.lean;
+        "how far the steepest flank leans out when the part stands upright" overhang: Angle = |own: &Self| own.overhang;
+    }
+    WholeSkin {
+        "a skin with its place in the middle between both ends" skin: Skin = |own: &Self| own.skin.clone();
+        "from end to end along the surface, or once around where the face closes" length: Length = |own: &Self| own.length;
+    }
+    Textured {
+        "the part with the texture" solid: Solid = |own: &Self| own.solid.clone();
+        "width and height of the cells at the place" cell: Point2 = |own: &Self| own.cell;
+        "the same of the smallest cells" least_cell: Point2 = |own: &Self| own.least_cell;
+        "the same of the largest cells" largest_cell: Point2 = |own: &Self| own.largest_cell;
+        "how many triangles the textured face has" triangles: usize = |own: &Self| own.triangles;
+        "how far the map stays off the surface where it comes closest" margin: Length = |own: &Self| own.margin;
+        "how far the steepest cell leans out when the part stands upright" overhang: Angle = |own: &Self| own.overhang;
+    }
 }
 
 /// A count of the SDK
@@ -539,6 +567,46 @@ where
         let all = held.read(machine, span)?.iter().cloned();
         let all: Flow<Vec<T>> = all.map(|one| T::from_held(one, machine, span)).collect();
         all.map(Self)
+    }
+}
+
+/// Lists in a list. The language holds each of them in a record of its own
+pub struct Lists<T>(pub Vec<List<T>>);
+
+impl<T: Given> Given for Lists<T>
+where
+    T::Held: Element,
+    Elements<T::Held>: Kind,
+{
+    type Held = Elements<crate::kinds::Record>;
+
+    fn ty() -> Type {
+        <List<T> as Given>::ty().list()
+    }
+
+    fn to_held(self, machine: &mut Machine, span: Span) -> Flow<Self::Held> {
+        let mut all = GrowingList::default();
+        for list in self.0 {
+            let list = alone(list.to_held(machine, span)?);
+            all.push(machine, list, span)?;
+        }
+        Ok(all.done())
+    }
+}
+
+impl<T: Value> Value for Lists<T>
+where
+    T::Held: Element,
+    Elements<T::Held>: Kind,
+{
+    fn from_held(held: Self::Held, machine: &mut Machine, span: Span) -> Flow<Self> {
+        let place = Place::only(<Elements<T::Held>>::ID);
+        let all = held.read(machine, span)?.iter();
+        let all: Vec<Elements<T::Held>> = all.map(|list| place.read(list)).collect::<Flow<_>>()?;
+        let all = all
+            .into_iter()
+            .map(|list| <List<T>>::from_held(list, machine, span));
+        all.collect::<Flow<_>>().map(Self)
     }
 }
 
@@ -689,6 +757,8 @@ callable! { 5 A a B b C c D d E e }
 callable! { 6 A a B b C c D d E e G g }
 callable! { 7 A a B b C c D d E e G g H h }
 callable! { 8 A a B b C c D d E e G g H h I i }
+callable! { 9 A a B b C c D d E e G g H h I i J j }
+callable! { 10 A a B b C c D d E e G g H h I i J j K k }
 callable! { 14 A a B b C c D d E e G g H h I i J j K k L l M m N n O o }
 callable! { 15 A a B b C c D d E e G g H h I i J j K k L l M m N n O o P p }
 

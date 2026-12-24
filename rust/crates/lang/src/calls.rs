@@ -19,7 +19,7 @@ pub struct CallInfo {
 /// Everything that a model can use, or what fits a search
 ///
 /// The name of a type finds the calls that work on it and those that make it. Any other word is searched in names, and in the
-/// texts if no name has it
+/// texts if no name has it. A call can also stand as a model writes it, such as `printer.hole`
 pub fn calls(search: Option<&str>) -> Vec<CallInfo> {
     let registry = sdk::registry();
     let of = |function: &Function, signature: String| CallInfo {
@@ -93,11 +93,23 @@ pub fn calls(search: Option<&str>) -> Vec<CallInfo> {
     if !named.is_empty() {
         return named;
     }
-    all.into_iter()
+    let told: Vec<CallInfo> = all
+        .iter()
         .map(|(_, call)| call)
         .filter(|call| {
             call.doc.to_lowercase().contains(&word) || call.signature.to_lowercase().contains(&word)
         })
+        .cloned()
+        .collect();
+    if !told.is_empty() {
+        return told;
+    }
+    // as a model writes it, such as `printer.hole` or `part.cut(..)`
+    let name = word.split('(').next().unwrap_or_default();
+    let name = name.rsplit_once('.').map_or(name, |(_, name)| name);
+    all.into_iter()
+        .filter(|(own, _)| own.to_lowercase() == name)
+        .map(|(_, call)| call)
         .collect()
 }
 

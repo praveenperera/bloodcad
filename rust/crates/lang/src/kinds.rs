@@ -336,6 +336,15 @@ kinds! { $
         Skin Skins skin all_skin: bloodcad::Skin,
         Unrolled AllUnrolled unrolled all_unrolled: bloodcad::Unrolled,
         Balance Balances balance all_balance: bloodcad::Balance,
+        GripPattern GripPatterns grip_pattern all_grip_pattern: bloodcad::GripPattern,
+        GripEnd GripEnds grip_end all_grip_end: bloodcad::GripEnd,
+        HeightMap HeightMaps height_map all_height_map: bloodcad::HeightMap,
+        TextureSpan TextureSpans texture_span all_texture_span: crate::sdk::Reach,
+        File Files file all_file: crate::sdk::File,
+        MeshFile MeshFiles mesh_file all_mesh_file: bloodcad::MeshFile,
+        ScannedPart ScannedParts scanned_part all_scanned_part: bloodcad::ScannedPart,
+        DrawingFile DrawingFiles drawing_file all_drawing_file: bloodcad::DrawingFile,
+        FileOutline FileOutlines file_outline all_file_outline: bloodcad::FileOutline,
     }
 }
 

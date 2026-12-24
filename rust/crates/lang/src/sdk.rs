@@ -6,6 +6,8 @@
 mod details;
 mod features;
 mod grids;
+mod imports;
+mod textures;
 
 use std::rc::Rc;
 
@@ -25,6 +27,8 @@ use crate::types::Type;
 
 pub use features::FeatureFinder;
 pub use grids::{Graded, Implicit};
+pub use imports::File;
+pub use textures::Reach;
 
 /// The room between two walls: a class of the printer, or a length that a step still has to check
 #[derive(Clone, Copy, Debug)]
@@ -468,6 +472,8 @@ pub fn registry() -> Registry {
     features::register(&mut all);
     details::register(&mut all);
     grids::register(&mut all);
+    textures::register(&mut all);
+    imports::register(&mut all);
     printing(&mut all);
     designs(&mut all);
     all

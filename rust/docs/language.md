@@ -212,8 +212,25 @@ fn build() -> Result<Design> {
   `solid.raised(drawing, on: skin, height: 0.6mm)?`, `engraved(.., depth: 0.6mm)` and `pierced(drawing, on: skin)` follow the face from there
 - `solid.raised_along(drawing, from: plane, height)?` and `engraved_along` let a drawing fall onto a part of any shape. The part is the `solid` of
   what they give, beside `longest_stretch` and `least_depth`
+- `solid.gripped(on: skin, length: 16mm)?` cuts grooves for a hand around a knob, `.Diamond(30deg)`, `.Straight` or `.Diagonal(angle)`.
+  `raised_texture(map, on: skin, span: .Around(12), height)?` and `engraved_texture` lay a picture of heights on a face. The map is a
+  `height_map(rows)` of numbers from 0 to 1, or a picture. The part is the `solid` of what they give
 - `solid.unrolled_at(at, up)?` gives the edge of a face as a flat `outline()`, and its `skin()` lays a changed one back
 - `solid.balance(1.24g/cm3)?` has the `mass()` and the `center()`, and `balance_of([a, b])?` takes two materials as one
+
+## Files of other programs
+
+`input logo: File = "logo.svg"` names a file, which lies beside the model. A call says which format it has:
+
+| File | Call | Then |
+| --- | --- | --- |
+| SVG, DXF | `file.read_svg()?`, `file.read_dxf(layer: "cut")?` | `.drawing()?`, or `.outlines()` one by one |
+| STL, OBJ | `file.read_stl(unit: .Millimeter)?`, `file.read_obj(unit)?` | `.solid()?`, or `.parts()` one by one |
+| 3MF, GLB | `file.read_3mf()?`, `file.read_glb()?` | the same |
+| PNG as heights | `file.read_heights()?` | a map for a texture |
+
+STL and OBJ have no unit, so the model names it. A drawing says in `scale_source()` whether it has one, and in `skipped()` what was left
+out, such as texts. A mesh that is open or passes through itself is refused, and nothing is repaired in silence.
 
 ## Blends and lattices
 
@@ -253,8 +270,8 @@ Some shapes have no exact step. These work on a grid of cells:
 
 A run has a budget of steps, list elements, text length, triangles and time. A model that needs more stops with the code of the limit. A number
 that grows past what a computer can hold stops it too. A type holds at most 100 parts, counted all the way down, and a `match` is refused
-when its cases are too many to look through. Files, the clock, the network
-and chance cannot be reached.
+when its cases are too many to look through. The clock, the network
+and chance cannot be reached. A model reads only the files that its inputs name.
 
 ## Errors
 

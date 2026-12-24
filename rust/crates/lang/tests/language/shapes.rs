@@ -2,8 +2,8 @@
 
 use std::time::{Duration, Instant};
 
-use crate::model::{errors, printed, run_with};
-use bloodcad::Printer;
+use crate::model::{around, errors, printed, run_with};
+use bloodcad::{Point3, Printer, Solid, mm, write_stl_text};
 use bloodcad_lang::source::Source;
 use bloodcad_lang::{Job, Limits, run};
 
@@ -215,4 +215,131 @@ design(parts: [part(\"ball\", all.to_solid(cell: 0.35mm)?)?])
     let told = format!("{:?}", outcome.checked.problems);
     assert!(told.contains("the time of the budget is over"), "{told}");
     assert!(began.elapsed() < Duration::from_secs(3));
+}
+
+#[test]
+fn grips_and_textures_close_around_a_part() {
+    let lines = "let knob = cylinder(radius: 15mm, height: 20mm, at: (0mm, 0mm, 0mm))?
+let side = knob.skin_at(at: (0mm, -15mm, 10mm), up: Z)?
+let grip = knob.gripped(on: side, length: 16mm, pattern: .Diamond(30deg), pitch: 2.5mm)?
+let _grooves = dbg(grip.grooves)
+let _less = dbg(grip.solid.volume() < knob.volume() && grip.overhang < 45deg)
+let coin = knob.gripped(on: side, length: 22mm, pattern: .Straight, low: .Open, high: .Open)?
+let _coin = dbg(coin.solid.volume() < knob.volume())
+let _short = dbg(match knob.gripped(on: side, length: 1mm) { Ok(_) => \"made\", Err(own) => if own.code == .BadBand { \"bad band\" } else { \"other\" } })
+let waves = height_map(for y in 0..12 { for x in 0..12 { 0.5 + 0.5 * cos(30deg * x) * cos(30deg * y) } })?
+let _map = dbg((waves.columns(), waves.rows()))
+let whole = knob.whole_skin_at(at: (0mm, -15mm, 10mm), up: Z)?
+let _length = dbg(whole.length)
+let rough = knob.engraved_texture(waves, on: whole.skin, span: .Around(12), height: whole.length, relief: 0.8mm, open: .Both)?
+let _rough = dbg(rough.solid.volume() < knob.volume() && rough.triangles < 200000)
+let patch = knob.raised_texture(waves, on: side, span: .Width(12mm), height: 12mm, fade: 2mm)?
+let _patch = dbg(patch.solid.volume() > knob.volume())
+let _uneven = dbg(match height_map([[0, 1], [1]]) { Ok(_) => \"made\", Err(own) => if own.code == .BadCount { \"bad count\" } else { \"other\" } })";
+    assert_eq!(
+        values_of(lines),
+        [
+            "38",
+            "true",
+            "true",
+            "bad band",
+            "(12, 12)",
+            "20mm",
+            "true",
+            "true",
+            "bad count"
+        ]
+    );
+}
+
+/// What `dbg` prints with a file in place of the one that an input names, or the first error
+fn told_with(file: &[u8], lines: &str) -> Result<Vec<String>, String> {
+    let text = around(&format!(
+        "/// Of another program\ninput file: File = \"any\"\nfn all() -> Result<()> {{\n{lines}\n}}\nfn build() -> Result<Design> {{\nall()?\ndesign(parts: [part(\"any\", box(width: 9mm, depth: 9mm, height: 9mm, center: (0mm, 0mm, 0mm))?)?])\n}}"
+    ));
+    let source = Source::new("example.bcad", text.as_str());
+    let outcome = run(&Job {
+        source: &source,
+        sizes: &[],
+        printer: Printer::unmeasured(),
+        limits: Limits::default(),
+        read: &|_| Ok(file.to_vec()),
+    });
+    if let Some(error) = errors(&outcome).first() {
+        return Err(error.render(&source));
+    }
+    let value = |(_, text): &(_, String)| text.split_once(" = ").map(|(_, value)| value.into());
+    Ok(outcome.log.iter().filter_map(value).collect())
+}
+
+#[test]
+fn a_drawing_comes_from_a_file() {
+    let svg = br#"<svg width="60mm" height="40mm" viewBox="0 0 60 40"><rect id="edge" width="60" height="40"/>
+        <circle id="hole" cx="30" cy="20" r="8"/><text x="4" y="8">front</text></svg>"#;
+    let lines = "let panel = file.read_svg()?
+let _scale = dbg(panel.scale_source())
+let _skipped = dbg(panel.skipped())
+let _size = dbg(panel.drawing()?.extrude(3mm)?.bounds().size())
+let _names = dbg(for own in panel.outlines() { own.name() })
+let _large = dbg(file.read_svg(unit: 2mm)?.drawing()?.bounds().width())
+let _path = dbg(svg_path(\"M0 0 H10 V5 H0 Z\", unit: 1mm)?.drawing()?.area())";
+    assert_eq!(
+        told_with(svg, lines).expect("the file is right"),
+        [
+            "File",
+            "[(text, 1)]",
+            "(60mm, 40mm, 3mm)",
+            "[edge, hole]",
+            "120mm",
+            "50mm2"
+        ]
+    );
+    let broken = told_with(
+        b"<svg>\n<circle r='much'/></svg>",
+        "let _own = file.read_svg()?",
+    )
+    .unwrap_err();
+    assert!(
+        broken.contains("error[bad_file]") && broken.contains("line 2"),
+        "{broken}"
+    );
+}
+
+#[test]
+fn a_mesh_comes_from_a_file() {
+    let block = Solid::block(mm(10.0), mm(20.0), mm(30.0), Point3::ORIGIN).expect("a block");
+    let stl = write_stl_text(&[block], "block").expect("a file");
+    let lines = "let scan = file.read_stl(unit: .Millimeter)?
+let _size = dbg(scan.solid()?.bounds().size())
+let _parts = dbg(for own in scan.parts() { own.solids()?.len() })
+let _inch = dbg(file.read_stl(unit: .Inch)?.solid()?.bounds().size().x)
+let _other = dbg(match file.read_3mf() { Ok(_) => \"read\", Err(own) => if own.code == .BadFile { \"bad file\" } else { \"other\" } })";
+    assert_eq!(
+        told_with(stl.as_bytes(), lines).expect("the file is right"),
+        ["(10mm, 20mm, 30mm)", "[1]", "254mm", "bad file"]
+    );
+    // the format has no unit, and nothing guesses one
+    let without = told_with(stl.as_bytes(), "file.read_stl()?").unwrap_err();
+    assert!(
+        without.contains("unit") && without.contains("FileUnit"),
+        "{without}"
+    );
+}
+
+#[test]
+fn heights_come_from_a_picture() {
+    // a checkerboard of 4 x 4 pixels
+    let png = [
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00, 0x8c,
+        0x9a, 0xc1, 0xa2, 0x00, 0x00, 0x00, 0x0f, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x60,
+        0xf8, 0x0f, 0x85, 0x0c, 0x70, 0x16, 0x00, 0x4f, 0xc4, 0x07, 0xf9, 0xfd, 0x14, 0xad, 0x76,
+        0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ];
+    let lines = "let _size = dbg(file.read_heights()?.columns())
+let _rows = dbg(file.read_heights(.Brightness)?.rows())";
+    assert_eq!(
+        told_with(&png, lines).expect("the file is right"),
+        ["4", "4"]
+    );
 }
