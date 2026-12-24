@@ -226,7 +226,7 @@ New for models in `bloodcad`: `Motion` (`with_part`, `with_moving`, `with_still`
 | `joint_latch` | `joint/latch.rs`, `joint/latch/arm.rs`, `joint/latch/seat.rs` | same, with a finer sweep of the arm, see below |
 | `joint_latch_change` | `joint/latch/change.rs` | same |
 | `joint_pocket` | `joint/pocket.rs`, `joint/pocket/insert.rs`, `joint/pocket/nut.rs`, `joint/pocket/bearing.rs` | same |
-| `joint_lid` (`screw_lid`) | none yet | waits for the threads of the branch with sweeps |
+| `joint_lid` (`screw_lid`) | `joint/lid.rs` | same |
 
 Seeds 1 to 200 of nine kinds of joints gave the same bits in both engines, 1,800 of 1,800: every solid, place, way, hold, number and refusal. `check`
 said the same about seeds 1 to 40 of each kind, 360 of 360, before the changes below.
@@ -277,5 +277,5 @@ whole ways and shares no code with the engine: ways in, travel, holds and refusa
 
 New for models in `bloodcad`: `JointPair` (`join_first`, `join_second`, `cut_first`, `cut_second`, `with_latch`, `check`, `motion`, `assembly`, `place`,
 `way_in`, `travel`, `swing`, `holds`, `bend`, `forced`, `extra`), made by `HingeOptions`, `BoxHingeOptions`, `FlatHingeOptions`, `SnapFitOptions`, `SnapRingOptions`,
-`SnapTongueOptions`, `SnapLatchOptions`, `DovetailOptions`, `BoltLatchOptions`, `BallJointOptions` and `BayonetOptions`, and `Pocket` by `InsertOptions`,
+`SnapTongueOptions`, `SnapLatchOptions`, `DovetailOptions`, `BoltLatchOptions`, `BallJointOptions`, `BayonetOptions` and `ScrewLidOptions`, and `Pocket` by `InsertOptions`,
 `NutOptions` and `BearingOptions`. New faults: `CannotAssemble` and `SpringBlocked`. [docs/joints.md](docs/joints.md) shows them.

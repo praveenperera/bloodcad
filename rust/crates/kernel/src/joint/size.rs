@@ -6,7 +6,7 @@ use crate::error::{ShapeError, ShapeErrorKind};
 use crate::path::Loop;
 use crate::profile::Profile;
 use crate::solid::Solid;
-use crate::sweep::revolve;
+use crate::sweep::{SweepError, revolve};
 use crate::tolerance::Tolerance;
 use crate::vector::V2;
 use crate::works::{AtLeast, AtMost};
@@ -87,11 +87,22 @@ pub enum JointError {
     },
     /// A solid of the joint cannot be made
     Shape(ShapeError),
+    /// A thread of the joint cannot be made
+    Thread(SweepError),
 }
 
 impl From<ShapeError> for JointError {
     fn from(e: ShapeError) -> Self {
         Self::Shape(e)
+    }
+}
+
+impl From<SweepError> for JointError {
+    fn from(e: SweepError) -> Self {
+        match e {
+            SweepError::Shape(e) => Self::Shape(e),
+            _ => Self::Thread(e),
+        }
     }
 }
 
@@ -155,6 +166,7 @@ impl fmt::Display for JointError {
                 "the latch opens at {force} N, which has to be from {least} to {most} N"
             ),
             Self::Shape(e) => e.fmt(f),
+            Self::Thread(e) => e.fmt(f),
         }
     }
 }

@@ -133,8 +133,9 @@ pub use joints::{
     DovetailSizes, FlatHingeOptions, FlatHingeRange, FlatHingeSizes, HingeOptions, HingePin,
     HingeSizes, InsertOptions, InsertSizes, JointBend, JointExtra, JointHold, JointLean, JointPair,
     JointSwing, JointTravel, JointWay, NutOptions, NutShape, NutSizes, NutWay, Pocket,
-    SnapFitOptions, SnapFitSizes, SnapLatch, SnapLatchOptions, SnapLatchSizes, SnapRingOptions,
-    SnapRingSizes, SnapTongue, SnapTongueOptions, SnapTongueSizes, SpringMaterial,
+    ScrewLidOptions, ScrewLidSizes, SnapFitOptions, SnapFitSizes, SnapLatch, SnapLatchOptions,
+    SnapLatchSizes, SnapRingOptions, SnapRingSizes, SnapTongue, SnapTongueOptions, SnapTongueSizes,
+    SpringMaterial,
 };
 pub use lap::{Lap, LapGaps, Lapped};
 pub use machining::{Drill, EdgeFinish};

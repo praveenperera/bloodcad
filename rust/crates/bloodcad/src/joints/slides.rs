@@ -1,6 +1,7 @@
-//! Joints that slide or turn into each other and do not bend: rails, bolts and bayonets
+//! Joints that slide or turn into each other and do not bend: rails, bolts, bayonets and
+//! lids with a thread
 
-use bloodcad_kernel as kernel;
+use bloodcad_kernel::{self as kernel, Hand};
 use bloodcad_units::{Angle, Length};
 
 use super::JointPair;
@@ -158,5 +159,59 @@ impl BayonetOptions {
             clearance: self.clearance.in_mm(),
         });
         JointPair::of("bayonet", made)
+    }
+}
+
+/// The sizes that a lid with a thread has to be given
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScrewLidSizes {
+    /// Diameter of the neck across the crests of its thread
+    pub diameter: Length,
+    /// How long the neck is above its flange, all of it with a thread
+    pub height: Length,
+}
+
+/// The neck of a jar, and a lid that screws onto it
+///
+/// The neck is an open tube on a flange, to join to your own box. Both print upright, the lid with
+/// its opening up. The lid stops above the flange by the clearance, and nothing but friction keeps
+/// it from turning back
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScrewLidOptions {
+    /// Those that you have to give
+    pub sizes: ScrewLidSizes,
+    /// How far the thread goes up in one turn, up to half the diameter
+    pub pitch: Length,
+    /// The walls of the neck behind the thread and of the lid, the flange and the floor of the lid
+    pub wall: Length,
+    /// The gap between the flanks of both threads
+    pub clearance: Length,
+    /// Which way the lid turns to close. A left one closes counterclockwise seen from above
+    pub hand: Hand,
+}
+
+impl ScrewLidOptions {
+    /// A right thread with a pitch of 3 mm, walls of 1.6 mm and a gap of 0.25 mm
+    pub fn new(sizes: ScrewLidSizes) -> Self {
+        Self {
+            sizes,
+            pitch: Length::mm(3.0),
+            wall: Length::mm(1.6),
+            clearance: Length::mm(0.25),
+            hand: Hand::Right,
+        }
+    }
+
+    /// Makes the neck and the lid
+    pub fn make(&self) -> Result<JointPair> {
+        let made = kernel::screw_lid(kernel::ScrewLidSpec {
+            diameter: self.sizes.diameter.in_mm(),
+            height: self.sizes.height.in_mm(),
+            pitch: self.pitch.in_mm(),
+            wall: self.wall.in_mm(),
+            clearance: self.clearance.in_mm(),
+            hand: self.hand,
+        });
+        JointPair::of("screw lid", made)
     }
 }

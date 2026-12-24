@@ -70,7 +70,11 @@ impl Fault {
             }
             JointError::TooSmall { name, size, least } => plain(FaultCode::OutOfRange)
                 .at_least(Length::mm(size), Length::mm(least))
-                .hint(format!("make the {name} larger")),
+                .hint(match name {
+                    // no size of its own
+                    "opening of the neck" => "make the diameter larger, or the wall thinner".into(),
+                    _ => format!("make the {name} larger"),
+                }),
             JointError::TooLarge { name, size, most } => plain(FaultCode::OutOfRange)
                 .at_most(Length::mm(size), Length::mm(most))
                 .hint(format!("make the {name} smaller")),
@@ -85,6 +89,7 @@ impl Fault {
                     .measured(Force::newtons(force), Force::newtons(nearest))
             }
             JointError::Shape(e) => Self::of_shape(step, e),
+            JointError::Thread(e) => Self::of_sweep(step, e, None),
         }
     }
 

@@ -4,9 +4,9 @@ use bloodcad::{
     BallJointOptions, BallJointSizes, BayonetOptions, BayonetSizes, BoltLatchOptions,
     BoltLatchSizes, BoxHingeOptions, BoxHingeSizes, Direction, DovetailOptions, DovetailSizes,
     FaultCode, FlatHingeOptions, FlatHingeRange, FlatHingeSizes, Force, HingeOptions, HingePin,
-    HingeSizes, Length, Motion, Move, Pressure, Pushed, Quantity, SnapFitOptions, SnapFitSizes,
-    SnapLatchOptions, SnapLatchSizes, SnapRingOptions, SnapRingSizes, SnapTongueOptions,
-    SnapTongueSizes, SpringMaterial, degrees, mm,
+    HingeSizes, Length, Motion, Move, Pressure, Pushed, Quantity, ScrewLidOptions, ScrewLidSizes,
+    SnapFitOptions, SnapFitSizes, SnapLatchOptions, SnapLatchSizes, SnapRingOptions, SnapRingSizes,
+    SnapTongueOptions, SnapTongueSizes, SpringMaterial, degrees, mm,
 };
 
 use super::super::*;
@@ -394,4 +394,30 @@ fn a_lamp_on_a_ball_keeps_clear_of_everything_around_it_or_is_refused() {
     assert_eq!(fault.code, FaultCode::Collides);
     let short = boxed([2.0, 6.0, 2.0], [-1.0, -3.0, top - 0.5]);
     far.join_second(&short).unwrap().check().unwrap();
+}
+
+#[test]
+fn a_jar_shuts_with_a_lid_that_screws_on() {
+    let sizes = ScrewLidSizes {
+        diameter: mm(24.0),
+        height: mm(7.5),
+    };
+    let j = ScrewLidOptions::new(sizes).make().unwrap();
+    // a jar around the neck, which begins above its bottom
+    let jar = boxed([40.0, 40.0, 1.6], [-20.0, -20.0, 0.0]);
+    let hole = boxed([12.0, 12.0, 4.0], [-6.0, -6.0, -1.0]);
+    let whole = j.join_first(&jar.cut(&hole).unwrap()).unwrap();
+    whole.check().unwrap();
+    // two and a half turns and the gap above the flange
+    let ways = whole.way_in();
+    let [from, to] = ways[0].clone().turn().unwrap().range();
+    assert_eq!(ways.len(), 1);
+    assert!((from - degrees(360.0 * 8.0 / 3.0)).abs() <= degrees(1e-9) && to == degrees(0.0));
+
+    let thin = ScrewLidSizes {
+        diameter: mm(6.0),
+        ..sizes
+    };
+    let fault = ScrewLidOptions::new(thin).make().unwrap_err();
+    assert_eq!(fault.code, FaultCode::OutOfRange);
 }

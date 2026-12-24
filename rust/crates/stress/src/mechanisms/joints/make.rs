@@ -3,12 +3,12 @@
 use bloodcad_kernel::{
     BallJointSizes, BallJointSpec, BayonetSizes, BayonetSpec, BearingSpec, BoltLatchSizes,
     BoltLatchSpec, BoxHingeSizes, BoxHingeSpec, DovetailSizes, DovetailSpec, FlatHingeRange,
-    FlatHingeSizes, FlatHingeSpec, HingePin, HingeSizes, HingeSpec, InsertSizes, InsertSpec,
-    JointError, NutShape, NutSizes, NutSpec, NutWay, Pocket, SnapFitSizes, SnapFitSpec,
-    SnapLatchSizes, SnapLatchSpec, SnapRingSizes, SnapRingSpec, SnapTongueSizes, SnapTongueSpec,
-    SpringMaterial, ball_joint, bayonet, bearing_seat, bolt_latch, box_hinge, dovetail, flat_hinge,
-    insert_pocket, nut_pocket, pin_hinge, print_in_place_hinge, snap_fit, snap_latch, snap_ring,
-    snap_tongue, split_bearing_seat,
+    FlatHingeSizes, FlatHingeSpec, Hand, HingePin, HingeSizes, HingeSpec, InsertSizes, InsertSpec,
+    JointError, NutShape, NutSizes, NutSpec, NutWay, Pocket, ScrewLidSizes, ScrewLidSpec,
+    SnapFitSizes, SnapFitSpec, SnapLatchSizes, SnapLatchSpec, SnapRingSizes, SnapRingSpec,
+    SnapTongueSizes, SnapTongueSpec, SpringMaterial, ball_joint, bayonet, bearing_seat, bolt_latch,
+    box_hinge, dovetail, flat_hinge, insert_pocket, nut_pocket, pin_hinge, print_in_place_hinge,
+    screw_lid, snap_fit, snap_latch, snap_ring, snap_tongue, split_bearing_seat,
 };
 
 use super::{JointKind, Made};
@@ -34,6 +34,7 @@ impl JointKind {
             Self::Slides => slides(d),
             Self::Balls => ball(d),
             Self::Lugs => lugs(d),
+            Self::Jars => jar(d),
             Self::Pockets => pocket(d),
             Self::Latches => latch(d),
         }
@@ -300,6 +301,24 @@ fn lugs(d: &mut Dice) -> Result<Made, JointError> {
         ..BayonetSpec::new(sizes)
     };
     Ok(bayonet(spec)?.into())
+}
+
+fn jar(d: &mut Dice) -> Result<Made, JointError> {
+    let diameter = d.between(6.0, 80.0);
+    let pitch = d.between(1.4, 6.0);
+    let height = pitch * d.between(1.4, 4.0);
+    let wall = d.between(0.75, 4.0);
+    let clearance = d.between(0.04, 0.5);
+    let hand = if d.one_in(2) { Hand::Left } else { Hand::Right };
+    let sizes = ScrewLidSizes { diameter, height };
+    let spec = ScrewLidSpec {
+        pitch,
+        wall,
+        clearance,
+        hand,
+        ..ScrewLidSpec::new(sizes)
+    };
+    Ok(screw_lid(spec)?.into())
 }
 
 fn pocket(d: &mut Dice) -> Result<Made, JointError> {

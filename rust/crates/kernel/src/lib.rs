@@ -173,11 +173,11 @@ pub use joint::{
     FlatHingeSizes, FlatHingeSpec, HingePin, HingeSizes, HingeSpec, InsertSizes, InsertSpec, Joint,
     JointBend, JointError, JointExtra, JointFault, JointForced, JointHalf, JointHold, JointLean,
     JointSwing, JointTravel, LatchChange, NutShape, NutSizes, NutSpec, NutWay, Pocket,
-    SnapFitSizes, SnapFitSpec, SnapLatch, SnapLatchSizes, SnapLatchSpec, SnapRingSizes,
-    SnapRingSpec, SnapTongue, SnapTongueSizes, SnapTongueSpec, SpringMaterial, ball_joint, bayonet,
-    bearing_seat, bolt_latch, box_hinge, dovetail, flat_hinge, insert_pocket, nut_pocket,
-    pin_hinge, print_in_place_hinge, snap_fit, snap_latch, snap_ring, snap_tongue,
-    split_bearing_seat,
+    ScrewLidSizes, ScrewLidSpec, SnapFitSizes, SnapFitSpec, SnapLatch, SnapLatchSizes,
+    SnapLatchSpec, SnapRingSizes, SnapRingSpec, SnapTongue, SnapTongueSizes, SnapTongueSpec,
+    SpringMaterial, ball_joint, bayonet, bearing_seat, bolt_latch, box_hinge, dovetail, flat_hinge,
+    insert_pocket, nut_pocket, pin_hinge, print_in_place_hinge, screw_lid, snap_fit, snap_latch,
+    snap_ring, snap_tongue, split_bearing_seat,
 };
 pub use lap::{LapError, LapGaps, LapPieces, LapSpec};
 pub use machining::{

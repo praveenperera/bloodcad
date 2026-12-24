@@ -134,6 +134,7 @@ impl Mechanism {
         Self::Joints(JointKind::Slides),
         Self::Joints(JointKind::Balls),
         Self::Joints(JointKind::Lugs),
+        Self::Joints(JointKind::Jars),
         Self::Joints(JointKind::Pockets),
         Self::Joints(JointKind::Latches),
         Self::Checked(JointKind::Hinges),
@@ -143,6 +144,7 @@ impl Mechanism {
         Self::Checked(JointKind::Slides),
         Self::Checked(JointKind::Balls),
         Self::Checked(JointKind::Lugs),
+        Self::Checked(JointKind::Jars),
         Self::Checked(JointKind::Pockets),
         Self::Checked(JointKind::Latches),
     ];

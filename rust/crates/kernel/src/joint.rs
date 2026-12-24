@@ -9,6 +9,7 @@ mod fault;
 mod flat_hinge;
 mod hinge;
 mod latch;
+mod lid;
 mod outside;
 mod pin;
 mod pocket;
@@ -41,6 +42,7 @@ pub use hinge::{HingeSizes, HingeSpec, pin_hinge, print_in_place_hinge};
 pub use latch::{
     LatchChange, SnapLatch, SnapLatchSizes, SnapLatchSpec, SpringMaterial, snap_latch,
 };
+pub use lid::{ScrewLidSizes, ScrewLidSpec, screw_lid};
 pub use pin::HingePin;
 pub use pocket::{
     BearingSpec, InsertSizes, InsertSpec, NutShape, NutSizes, NutSpec, NutWay, Pocket,

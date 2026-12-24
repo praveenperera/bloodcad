@@ -27,6 +27,7 @@ pub use pockets::{
 };
 pub use slides::{
     BayonetOptions, BayonetSizes, BoltLatchOptions, BoltLatchSizes, DovetailOptions, DovetailSizes,
+    ScrewLidOptions, ScrewLidSizes,
 };
 pub use snaps::{
     BallJointOptions, BallJointSizes, SnapFitOptions, SnapFitSizes, SnapRingOptions, SnapRingSizes,

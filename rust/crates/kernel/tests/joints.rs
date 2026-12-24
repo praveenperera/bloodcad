@@ -11,6 +11,7 @@ use bloodcad_kernel::{
 mod joints {
     mod box_hinges;
     mod latches;
+    mod lids;
     mod own_parts;
     mod refusals;
     mod seats;

@@ -29,6 +29,7 @@ pub(super) fn said<T>(made: Result<T, JointError>) -> String {
         Err(JointError::TooMuchStrain { .. }) => "strain".into(),
         Err(JointError::WrongForce { force, .. }) => format!("force {force:.2}"),
         Err(JointError::Shape(e)) => panic!("{e}"),
+        Err(JointError::Thread(e)) => panic!("{e}"),
     }
 }
 

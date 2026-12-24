@@ -40,7 +40,7 @@ fn refused(e: JointError) -> String {
         JointError::WrongForce { force, least, most } => {
             format!("force {}", hash_of([force, least, most]))
         }
-        JointError::Shape(_) => "shape refused".into(),
+        JointError::Shape(_) | JointError::Thread(_) => "shape refused".into(),
     }
 }
 

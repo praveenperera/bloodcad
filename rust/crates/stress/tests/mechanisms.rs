@@ -138,7 +138,7 @@ fn a_round_knob_goes_as_far_in_its_hole_as_the_judge_of_files_says() {
 }
 
 /// Every kind of joint, and how many of 60 seeds have sizes that cannot be
-const JOINTS: [(JointKind, usize); 9] = [
+const JOINTS: [(JointKind, usize); 10] = [
     (JointKind::Hinges, 28),
     (JointKind::Flaps, 39),
     (JointKind::Lids, 20),
@@ -146,6 +146,7 @@ const JOINTS: [(JointKind, usize); 9] = [
     (JointKind::Slides, 13),
     (JointKind::Balls, 19),
     (JointKind::Lugs, 22),
+    (JointKind::Jars, 0),
     (JointKind::Pockets, 12),
     (JointKind::Latches, 22),
 ];
@@ -171,7 +172,7 @@ fn a_ball_joint_swings_clear_of_its_posts_or_says_where_it_does_not() {
 fn proofs_of_joints_agree_with_the_judge_of_files() {
     for (kind, _) in JOINTS {
         // round parts in round sockets take the judge long
-        let is_round = matches!(kind, JointKind::Balls | JointKind::Lugs);
+        let is_round = matches!(kind, JointKind::Balls | JointKind::Lugs | JointKind::Jars);
         let seeds = if is_round { 1..3 } else { 1..6 };
         let (_, compared) = judged(Mechanism::Checked(kind), seeds);
         assert!(compared > 10, "{kind:?}: {compared}");

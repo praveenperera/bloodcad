@@ -4,12 +4,12 @@ use bloodcad_check::{Limits, read_bytes};
 use bloodcad_kernel::{
     BallJointSizes, BallJointSpec, BayonetSizes, BayonetSpec, BearingSpec, BoltLatchSizes,
     BoltLatchSpec, BoxHingeSizes, BoxHingeSpec, DovetailSizes, DovetailSpec, FileMesh,
-    FlatHingeRange, FlatHingeSizes, FlatHingeSpec, HingePin, HingeSizes, HingeSpec, InsertSizes,
-    InsertSpec, Joint, NutSpec, NutWay, SnapFitSizes, SnapFitSpec, SnapLatchSizes, SnapLatchSpec,
-    SnapRingSizes, SnapRingSpec, SnapTongueSizes, SnapTongueSpec, Solid, SpringMaterial,
-    ball_joint, bayonet, bearing_seat, bolt_latch, box_hinge, dovetail, flat_hinge, insert_pocket,
-    nut_pocket, pin_hinge, print_in_place_hinge, snap_fit, snap_latch, snap_ring, snap_tongue,
-    split_bearing_seat,
+    FlatHingeRange, FlatHingeSizes, FlatHingeSpec, Hand, HingePin, HingeSizes, HingeSpec,
+    InsertSizes, InsertSpec, Joint, NutSpec, NutWay, ScrewLidSizes, ScrewLidSpec, SnapFitSizes,
+    SnapFitSpec, SnapLatchSizes, SnapLatchSpec, SnapRingSizes, SnapRingSpec, SnapTongueSizes,
+    SnapTongueSpec, Solid, SpringMaterial, ball_joint, bayonet, bearing_seat, bolt_latch,
+    box_hinge, dovetail, flat_hinge, insert_pocket, nut_pocket, pin_hinge, print_in_place_hinge,
+    screw_lid, snap_fit, snap_latch, snap_ring, snap_tongue, split_bearing_seat,
 };
 
 /// The file of every part is one closed body on the bed, without crossings
@@ -288,6 +288,30 @@ fn bayonets_from_8_to_200_mm_make_clean_files() {
             ..BayonetSpec::new(sizes)
         };
         assert_clean(&bayonet(spec).unwrap());
+    }
+}
+
+#[test]
+fn lids_from_8_to_200_mm_make_clean_files() {
+    let sizes = [
+        (8.0, 1.5, 3.0, 0.8, 0.1),
+        (40.0, 3.0, 12.0, 1.6, 0.25),
+        (200.0, 6.0, 20.0, 0.8, 0.4),
+    ];
+    for (diameter, pitch, height, wall, clearance) in sizes {
+        let hand = if pitch == 3.0 {
+            Hand::Left
+        } else {
+            Hand::Right
+        };
+        let spec = ScrewLidSpec {
+            pitch,
+            wall,
+            clearance,
+            hand,
+            ..ScrewLidSpec::new(ScrewLidSizes { diameter, height })
+        };
+        assert_clean(&screw_lid(spec).unwrap());
     }
 }
 

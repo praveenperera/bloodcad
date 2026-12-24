@@ -87,6 +87,7 @@ fn main() -> bloodcad::Result<()> {
 | `BoltLatchOptions` | A bolt in its housing, and a keeper | Flat, the bolt in place |
 | `BallJointOptions` | A socket with fingers, and a ball on a stem | The socket with its opening up, the stem up |
 | `BayonetOptions` | A plug with lugs, and a cap that turns to lock | Upright, the cap with its opening up |
+| `ScrewLidOptions` | The neck of a jar with a thread, and a lid that screws on | Upright, the lid with its opening up |
 | `InsertOptions`, `NutOptions`, `BearingOptions` | A `Pocket` with a `cutter` for your own part | The pocket opens upward |
 
 ## The two halves
@@ -115,7 +116,7 @@ fn main() -> bloodcad::Result<()> {
 | Dovetail | The whole rail, and on until the slider is off |
 | Bolt | From in to out, where the joint stops |
 | Ball joint | Every lean of the stem to every side up to `swing().most()`, with every turn around itself. A head that is not round counts too |
-| Snap fit, tongue, bayonet | They stay where they are after the way in |
+| Snap fit, tongue, bayonet, screw lid | They stay where they are after the way in |
 
 - What springs aside finds the room for it. No part of yours is in its way out, or within 0.2 mm of it on the same half, where a printer would
   join them
@@ -140,5 +141,5 @@ nearest one that does:
 - Parts go straight. A lid that jams because somebody tilts it is not found, nor what a loose joint does within its play
 - `motion` covers the one movement that you give it. For a ball joint, join your parts to its halves and use `check`
 - Nothing keeps a `SnapFitOptions` from sliding along its width. Use two, or a guide
-- Only friction keeps a bolt or a bayonet shut, and only screws keep a split bearing seat together
+- Only friction keeps a bolt, a bayonet or a screw lid shut, and only screws keep a split bearing seat together
 - First layers often spread. Turn on their compensation in the slicer, or a joint that prints in place may fuse at the bed

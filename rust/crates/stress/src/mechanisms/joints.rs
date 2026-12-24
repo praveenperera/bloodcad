@@ -28,6 +28,8 @@ pub enum JointKind {
     Balls,
     /// Plugs with lugs
     Lugs,
+    /// Lids that screw onto a neck
+    Jars,
     /// Seats of inserts, nuts and bearings
     Pockets,
     /// Spring arms that keep a lid shut
@@ -45,6 +47,7 @@ impl JointKind {
             Self::Slides => "slides",
             Self::Balls => "balls",
             Self::Lugs => "lugs",
+            Self::Jars => "jars",
             Self::Pockets => "pockets",
             Self::Latches => "latches",
         }
@@ -60,6 +63,7 @@ impl JointKind {
             Self::Slides => "checked-slides",
             Self::Balls => "checked-balls",
             Self::Lugs => "checked-lugs",
+            Self::Jars => "checked-jars",
             Self::Pockets => "checked-pockets",
             Self::Latches => "checked-latches",
         }
