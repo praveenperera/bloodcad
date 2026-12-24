@@ -67,7 +67,7 @@ test "the way a part prints decides what it carries, and a file that does not kn
     assert unknown[0].ends_with("layers stacked along x, the worst way, as nothing says how it prints")
     assert unknown[0].split(" Taken for")[0] == standing[0].split(" Taken for")[0]
     // the last note says how to print it instead
-    assert unknown.any({ n => n.starts_with("layers are pulled apart there. Printed with ") })
+    assert unknown.any({ n => n.starts_with("it is pulled apart there. Printed with ") })
 }
 
 test "a wall stops what leans on it and lets go of what is pulled off it" {

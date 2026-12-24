@@ -25,7 +25,7 @@ const SHARED: f64 = 1.05
 pub struct Answer {
     fine: Bent
     rough: Bent
-    /// The worst place along the layers, and that between them
+    /// The worst place along the layers, and that between what is only stuck together
     sites: (Site, Site)
     /// The longest side of the part
     long: f64
@@ -48,7 +48,7 @@ fn Answer.verdict(a: Answer, k: Case) -> Verdict {
     if k.span == .Moment { return a.told(k, k.material.at_once(lines)).judged(k.sag, a.long) }
     if k.material.limit(k.span) is .Some(limit) {
         let t = a.told(k, limit)
-        if !t.layers && lines == .Crossed { return t.judged(k.sag, a.long) }
+        if t.weak == .Plastic && lines == .Crossed { return t.judged(k.sag, a.long) }
     } else { why = k.untested() }
     // nobody knows what comes later, but a part that is too weak at first stays that
     let now = k.clone()
@@ -92,7 +92,7 @@ fn Skin.bends(s: Skin, k: Case, most: f64) -> Answer fails { Trouble } {
         }
     }
     if other.slot is .Some(slot) { if slot < SHUT { fail .Unknown(.Slot { wide: slot * other.size, size: other.size }) } }
-    let sites = (s.site(fine.along, k), s.site(fine.across, k))
+    let sites = (s.site(fine.along, k), s.site(fine.across.peak, k))
     Answer { fine, rough: other, sites, long: s.long() }
 }
 
@@ -194,7 +194,7 @@ fn Skin.laid(s: Skin, size: f64, most: f64) -> (f64, Cubes, Plan) fails { Troubl
 }
 
 /// The thinnest wall that one of the two worst places lies in
-fn Bent.wall(b: Bent) -> f64 { b.along.wall.min(b.across.wall) }
+fn Bent.wall(b: Bent) -> f64 { b.along.wall.min(b.across.peak.wall) }
 
 /// What the load of the case does to the part. The answer has to be the one to the same case, and the limit that of its plastic
 fn Answer.told(a: Answer, k: Case, limit: Limit) -> Told {
@@ -207,8 +207,8 @@ fn Answer.told(a: Answer, k: Case, limit: Limit) -> Told {
     let (off, loose) = off(cubes)
     if a.fine.slot.is_some() || a.rough.slot.is_some() { off *= SHARED }
     // the way that the finer cubes find worse
-    let layers = one.1 / limit.across.low > one.0 / limit.along.low
-    let (peak, site) = if layers { (a.fine.across, a.sites.1) } else { (a.fine.along, a.sites.0) }
+    let apart = one.1 / limit.across.low > one.0 / limit.along.low
+    let (peak, site) = if apart { (a.fine.across.peak, a.sites.1) } else { (a.fine.along, a.sites.0) }
     let low = (one.0 / limit.along.high).max(one.1 / limit.across.high).min((two.0 / limit.along.high).max(two.1 / limit.across.high)) / off * safety
     let high = limit.asked(one).max(limit.asked(two)) * off * safety
     let pinched = match a.fine.slot { .None => 1.0, .Some(wide) => if wide < 0.5 { 2.0 * PINCHED } else { PINCHED } }
@@ -231,22 +231,23 @@ fn Answer.told(a: Answer, k: Case, limit: Limit) -> Told {
     let at_once = once.asked(one).max(once.asked(two)) * off * safety
     let doubt: Doubt = if limit.tested.is_some() && at_once <= 1.0 { .Test } else if at_once <= SCATTER { .Bars } else { .Model }
     let much = match ask { .Force(n) => n, .Move(x) => x }
+    let walls = apart && a.fine.across.bond == .Walls
     let taken = Taken {
         plastic: m.name.clone(), span: k.span, tested: limit.tested, safety: said(k.safety, USUAL_SAFETY),
-        lines: k.print.lines ?? .Crossed, lines_known: k.print.lines.is_some(), up: a.fine.up, up_known: k.print.up is .Along(_),
-        inside: if a.fine.inside < HOLLOW || k.print.share() >= 1.0 { .None } else { .Some((said(k.print.walls.map({ move n => n.to_f64() }), USUAL_WALLS.to_f64()), said(k.print.filled, USUAL_FILLED))) },
+        lines: k.print.lines ?? .Crossed, lines_known: k.print.lines.is_some(), up: a.fine.across.up, up_known: k.print.up is .Along(_),
+        inside: if !walls && (a.fine.inside < HOLLOW || k.print.share() >= 1.0) { .None } else { .Some((said(k.print.walls.map({ move n => n.to_f64() }), USUAL_WALLS.to_f64()), said(k.print.filled, USUAL_FILLED))) },
     }
-    let t = Told { asked: ask, uses, doubt, layers, at: peak.at, near: site.near, first, later, most: much / uses.high, taken, helps: [] }
+    let t = Told { asked: ask, uses, doubt, weak: if apart { .Apart(a.fine.across.bond) } else { .Plastic }, at: peak.at, near: site.near, first, later, most: much / uses.high, taken, helps: [] }
     t.helps = a.helps(t, k, peak, site)
     t
 }
 fn said(x: Option<f64>, usual: f64) -> Said { if x is .Some(x) { .Given(x) } else { .Usual(usual) } }
 
-/// The strain at the worst place by all stress together, and by the pull between layers
+/// The strain at the worst place by all stress together, and by what pulls layers or walls apart
 fn Bent.strains(b: Bent, m: Material, ask: Ask) -> (f64, f64) {
     // strain for each stress of the unit answer. A place that is moved gets the strain that belongs to it, however stiff
     let strain = match ask { .Force(n) => n / m.stiff, .Move(x) => x / b.gives }
-    (b.along.much * strain, b.across.much * strain)
+    (b.along.much * strain, b.across.peak.much * strain)
 }
 /// The share of the careful end of a limit that two such strains use
 fn Limit.asked(l: Limit, s: (f64, f64)) -> f64 { (s.0 / l.along.low).max(s.1 / l.across.low) }
@@ -256,10 +257,10 @@ fn Answer.helps(a: Answer, t: Told, k: Case, peak: Peak, site: Site) -> Vec<Help
     let out: Vec<Help> = []
     let weak = t.uses.high > 1.0
     if weak {
-        if t.layers {
-            let (along, across) = (a.fine.along.much, a.fine.across.much / k.material.across.low)
+        if t.weak is .Apart(_) {
+            let (along, across) = (a.fine.along.much, a.fine.across.peak.much / k.material.across.low)
             let best: Option<([f64; 3], f64)> = .None
-            for (up, p) in a.fine.turned { let much = along.max(p.much / k.material.across.low); if much < 0.8 * across && !(best is .Some((_, least)) && least <= much) { best = .Some((up, much)) } }
+            for p in a.fine.turned { let much = along.max(p.peak.much / k.material.across.low); if much < 0.8 * across && !(best is .Some((_, least)) && least <= much) { best = .Some((p.up, much)) } }
             if best is .Some((up, much)) { out.push(.Sideways { up, uses: t.uses.high * much / across }) }
         }
         match site.near {

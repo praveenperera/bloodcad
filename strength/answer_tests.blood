@@ -9,6 +9,8 @@ fn shape(name: str, z: f64, x: f64) -> Option<(Skin, Case, Known)> {
 fn numbers(s: Skin, k: Case) -> Told fails { Mistake, Unknown } {
     match s.under(k)? { .Holds(t) | .Fails(t) | .NotClear(t) | .NotSupported { now: .Some(t), .. } => t, .NotSupported { why, now: .None } => { fail why } }
 }
+/// The same with less work, for tests that look at many cases
+fn quick(s: Skin, k: Case, limit: Limit) -> Told fails { Trouble } { s.bends(k, 2.5e8)?.told(k, limit) }
 fn at_size(s: Skin, k: Case, size: f64) -> Bent fails { Trouble } {
     let c = Cubes.new(s, size)
     let p = Plan.new(c)
@@ -137,22 +139,44 @@ test "layers that are pulled apart take less, and an unknown way of printing cou
     // the arm sticks out along x. Printed standing on its end, the layers lie across it
     let .Some((s, asked, known)) = shape("arm 40 x 8 x 2", 0.0, 0.0) else { assert false; return }
     let .Some(petg) = material_named("PETG") else { assert false; return }
+    let limit = petg.at_once(.Crossed)
     asked.material = petg
-    let lying = numbers(s, asked)?
+    let lying = quick(s, asked, limit)?
     asked.print.up = .Along([1.0, 0.0, 0.0])
-    let standing = numbers(s, asked)?
+    let standing = quick(s, asked, limit)?
     asked.print.up = .Unknown
-    let unknown = numbers(s, asked)?
-    assert !lying.layers && standing.layers && unknown.layers
+    let unknown = quick(s, asked, limit)?
+    // at the held end the outer lines turn around, so lying it can only come apart between those
+    assert lying.weak == .Apart(.Walls) && standing.weak == .Apart(.Layers) && unknown.weak is .Apart(_)
     let .Some(strain) = known.strain else { assert false; return }
     let used = strain / asked.material.stiff / asked.material.breaks
-    assert lying.uses.low < used && used < lying.uses.high
+    assert lying.uses.low < used / asked.material.across.high && used < lying.uses.high
     assert standing.uses.low < used / asked.material.across.high && used / asked.material.across.low < standing.uses.high
-    assert unknown.uses == standing.uses && unknown.taken.up == [1.0, 0.0, 0.0] && !unknown.taken.up_known && standing.taken.up_known
+    assert unknown.uses.high >= standing.uses.high && unknown.uses.high < 1.1 * standing.uses.high && !unknown.taken.up_known && standing.taken.up_known
     // a place that is moved takes the force that the formula says
     asked.ask = .Move(2.0)
-    let moved = numbers(s, asked)?
+    let moved = quick(s, asked, limit)?
     assert moved.first.low < 2.0 * asked.material.stiff / known.gives && 2.0 * asked.material.stiff / known.gives < moved.first.high
+}
+
+test "what is pulled square to its outline comes apart between the lines of the walls" {
+    // an arm of 8 x 3 mm that is pulled at its end, where the lines turn around and so lie across the pull
+    let .Some(s) = Skin.new(thick_arm(3.0)) else { assert false; return }
+    let case = Case { holds: [.Face([0.0, 0.0, 0.0])], against: [], pushes: [Push { spot: .Face([40.0, 0.0, 0.0]), way: [1.0, 0.0, 0.0] }], print: solid(), material: Plastic.Pla.material(), span: .Moment, ask: .Force(100.0), safety: .None, sag: .None }
+    let b = at_size(s, case, 1.0)?
+    assert b.across.bond == .Walls && (b.across.peak.much * 24.0 - 1.0).abs() < 0.1
+    // between the ends the pull runs along the lines, so the walls count for nothing there
+    let x = b.across.peak.at[0]
+    assert x < 1.3 || x > 38.7
+    let t = quick(s, case, case.material.at_once(.Crossed))?
+    assert t.weak == .Apart(.Walls) && t.taken.inside is .Some((.Usual(_), .Given(_)))
+    // pushed instead, nothing comes apart
+    case.pushes[0].way = [-1.0, 0.0, 0.0]
+    assert at_size(s, case, 1.0)?.across.peak.much * 24.0 < 0.5 && quick(s, case, case.material.at_once(.Crossed))?.weak == .Plastic
+    // and a printed arm that stands on its end is pulled apart between its layers
+    case.pushes[0].way = [1.0, 0.0, 0.0]
+    case.print.up = .Along([1.0, 0.0, 0.0])
+    assert at_size(s, case, 1.0)?.across.bond == .Layers
 }
 
 test "a thick part carries less with little inside, and a thin one does not" {
@@ -217,7 +241,7 @@ test "a load gets one of four answers, and one that stays only as long as somebo
     let .Ok(b) = try s.bends(standing, MOST_WORK) else { assert false; return }
     standing.ask = .Force(0.05 * all)
     let .NotSupported { why: .LayersStay, now: .Some(now) } = b.verdict(standing) else { assert false; return }
-    assert now.layers && now.strong() == .Within
+    assert now.weak is .Apart(_) && now.strong() == .Within
     // how long others were tested is said as well
     asked.ask = .Force(0.09 * all)
     asked.material = Plastic.Abs.material()
@@ -280,24 +304,24 @@ test "what is said to help does help" {
     for (n, sag) in [(8.0f64, Option<f64>.None), (2.0, .Some(1.0))] {
         case.ask = .Force(n)
         case.sag = sag
-        let v = s.under(case)?
+        let v = s.bends(case, 2e9)?.verdict(case)
         assert !(v is .Holds(_))
         let .Some(t) = v.told() else { assert false; return }
         let more = for h in t.helps { if h is .Thicker(x) { break x } } else { 0.0 }
-        assert more > 0.1 && more < 3.0
+        assert more > 0.1 && more < 5.0
         // with so much more it holds, and with half of that it does not
         for (part, holds) in [(1.1f64, true), (0.5, false)] {
             let .Some(s) = Skin.new(thick_arm(3.0 + part * more)) else { assert false; return }
-            assert s.under(case)? is .Holds(_) == holds
+            assert s.bends(case, 2e9)?.verdict(case) is .Holds(_) == holds
         }
     }
     // standing on its end it is weak between the layers, and lying it uses about what it is said to
-    case.ask = .Force(3.0)
+    case.ask = .Force(2.4)
     case.sag = .None
     case.print.up = .Along([1.0, 0.0, 0.0])
-    let .Some(t) = s.under(case)?.told() else { assert false; return }
+    let .Some(t) = s.bends(case, 2e9)?.verdict(case).told() else { assert false; return }
     let .Sideways { up, uses } = t.helps[0] else { assert false; return }
     case.print.up = .Along(up)
-    let turned = numbers(s, case)?
+    let .Some(turned) = s.bends(case, 2e9)?.verdict(case).told() else { assert false; return }
     assert t.uses.high > 1.0 && turned.uses.high < 1.0 && (uses / turned.uses.high - 1.0).abs() < 0.02
 }

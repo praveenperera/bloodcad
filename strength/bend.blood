@@ -22,15 +22,17 @@ const EVEN: f64 = 2.0
     fades: [f64; 3]
 }
 
+/// Where the most pulls at what is only stuck together, in a part whose layers are stacked along `up`
+@derive(Copy) struct Apart { up: [f64; 3], peak: Peak, bond: Bond }
+
 /// One answer at one size of cubes, for 1 N and plastic of stiffness 1
 struct Bent {
     /// All stress at a place together (von Mises)
     along: Peak
-    /// What pulls layers apart or shears them, for the way of stacking them that is worst
-    across: Peak
-    up: [f64; 3]
-    /// The same for each of x, y and z, if what pulls at the layers is what matters
-    turned: Vec<([f64; 3], Peak)>
+    /// What pulls layers apart or shears them, or the lines of the walls, for the way of stacking them that is worst
+    across: Apart
+    /// The same for layers along each of x, y and z, if that is what matters
+    turned: Vec<Apart>
     /// The same without evening out
     raw: f64
     /// How far each push moves its place along its own way, all together
@@ -281,8 +283,8 @@ fn bend(s: Skin, move c: Cubes, move plan: Plan, asked: Case) -> Bent fails { Tr
     if holds.is_empty() { goes = gives }
     let far: f64 = 0.0
     for b in 0..c.bits.len() { far = far.max(length(c.move_at(moves, b, [0.5, 0.5, 0.5]))) }
-    let (along, across, up, turned, raw) = c.peaks(moves, asked.print.up.ways(), asked.material.across.low)
-    Bent { along, across, up, turned, raw, gives, goes, far, size, inside: c.inside(), slot: c.slot, bits: c.bits.len(), work }
+    let (along, across, turned, raw) = c.peaks(s, moves, asked.print, asked.material.across.low)
+    Bent { along, across, turned, raw, gives, goes, far, size, inside: c.inside(), slot: c.slot, bits: c.bits.len(), work }
 }
 
 /// A few equations at once, each with its right side at the end
@@ -329,10 +331,10 @@ fn Cubes.steady(c: Cubes, mut grips: Vec<Grip>, body: [u64], own: u64) {
     grips.push(Grip { bit: third, at: mid, way: normal, stiff, side: 0.0 })
 }
 
-/// The places with the most stress along the layers and between them, for the worst of some ways of stacking them
+/// The places with the most stress along the layers and between what is only stuck together, for the worst way of stacking the layers
 ///
-/// Where the pull between layers matters more, as they only take a share of it, also those for layers along x, y and z
-fn Cubes.peaks(c: Cubes, moves: [f64], ups: [[f64; 3]], share: f64) -> (Peak, Peak, [f64; 3], Vec<([f64; 3], Peak)>, f64) {
+/// Where the second matters more, as that only takes a share of it, also those for layers along x, y and z
+fn Cubes.peaks(c: Cubes, s: Skin, moves: [f64], print: Print, share: f64) -> (Peak, Apart, Vec<Apart>, f64) {
     let samples: Vec<Sample> = []
     let from: Vec<u64> = [0]
     // where to look: each end of each line, and the corners of full cubes
@@ -366,23 +368,92 @@ fn Cubes.peaks(c: Cubes, moves: [f64], ups: [[f64; 3]], share: f64) -> (Peak, Pe
             raw = raw.max(together(s))
         }
     }
-    let along = c.highest(samples, from, look, .None)
-    let (across, worst) = (c.highest(samples, from, look, .Some(ups[0])), ups[0])
-    for i in 1..ups.len() { let p = c.highest(samples, from, look, .Some(ups[i])); if p.much > across.much { across = p; worst = ups[i] } }
-    let turned: Vec<([f64; 3], Peak)> = []
-    if across.much > share * along.much { for up in Up.Unknown.ways() { turned.push((up, c.highest(samples, from, look, .Some(up)))) } }
-    (along, across, worst, turned, raw)
+    let along = c.highest(samples, from, look, .All)
+    let across = c.apart(s, samples, from, look, print.up.ways()[0], print.skin())
+    let turned: Vec<Apart> = []
+    if print.up is .Unknown || across.peak.much > share * along.much {
+        for up in Up.Unknown.ways() {
+            let a = c.apart(s, samples, from, look, up, print.skin())
+            if print.up is .Unknown && a.peak.much > across.peak.much { across = a }
+            turned.push(a)
+        }
+    }
+    (along, across, turned, raw)
+}
+
+/// Where the most pulls layers apart that are stacked along `up`, or the lines of the walls around them
+fn Cubes.apart(c: Cubes, s: Skin, samples: [Sample], from: [u64], look: [Look], up: [f64; 3], walls: f64) -> Apart {
+    let layers = c.highest(samples, from, look, .Layers(up))
+    let lines = c.highest(samples, from, look, .Walls(c.outlines(s, look, up, walls)))
+    if lines.much > layers.much { Apart { up, peak: lines, bond: .Walls } } else { Apart { up, peak: layers, bond: .Layers } }
+}
+
+/// For each place in the walls, the way from the outline of its layer to it. The lines there run along the outline, so this is the way in
+/// which they lie side by side. Zeros for a place that no wall reaches
+fn Cubes.outlines(c: Cubes, s: Skin, look: [Look], up: [f64; 3], walls: f64) -> Vec<[f64; 3]> {
+    // the places of each bit follow each other
+    let start: Vec<u64> = Vec.filled(c.bits.len() + 1, 0)
+    for i in 0..look.len() { start[look[i].bit + 1] = i + 1 }
+    for b in 0..c.bits.len() { if start[b + 1] == 0 { start[b + 1] = start[b] } }
+    let ways: Vec<[f64; 3]> = Vec.filled(look.len(), [0.0; 3])
+    let far: Vec<f64> = Vec.filled(look.len(), walls)
+    for t in 0..(s.corners.len() / 3) {
+        let out = unit(s.out(t))
+        // below a surface flatter than this lie the full layers of a top or a bottom, and no walls
+        if dot(out, up).abs() > 0.7 { continue }
+        let (p0, p1, p2) = (s.corner(t, 0), s.corner(t, 1), s.corner(t, 2))
+        for b in c.bits_near(p0, p1, p2, out, walls) { for i in start[b]..start[b + 1] {
+            let d = minus(look[i].at, nearest_on(look[i].at, p0, p1, p2))
+            let l = length(d)
+            if l >= far[i] { continue }
+            far[i] = l
+            // on the surface itself, only the surface knows the way
+            let way = if l < 0.01 { out } else { d }
+            ways[i] = unit(plus(way, up, -dot(way, up)))
+        } }
+    }
+    ways
+}
+
+/// The bits whose cubes come this close to a triangle
+fn Cubes.bits_near(c: Cubes, p0: [f64; 3], p1: [f64; 3], p2: [f64; 3], out: [f64; 3], reach: f64) -> Vec<u64> {
+    let found: Vec<u64> = []
+    // half of the way through a cube from corner to corner
+    let most = reach + 0.8661 * c.grid.size
+    let (from, to): ([u64; 3], [u64; 3]) = ([0; 3], [0; 3])
+    for k in 0..3u64 {
+        from[k] = c.grid.index(k, p0[k].min(p1[k]).min(p2[k]) - reach)
+        to[k] = c.grid.index(k, p0[k].max(p1[k]).max(p2[k]) + reach)
+    }
+    for k in from[2]..=to[2] { for j in from[1]..=to[1] { for i in from[0]..=to[0] {
+        let cell = c.grid.cell([i, j, k])
+        if c.of_cell[cell] == c.of_cell[cell + 1] { continue }
+        let at = plus(c.grid.low, [i.to_f64() + 0.5, j.to_f64() + 0.5, k.to_f64() + 0.5], c.grid.size)
+        if dot(minus(at, p0), out).abs() > most || length(minus(at, nearest_on(at, p0, p1, p2))) > most { continue }
+        for b in c.of_cell[cell]..c.of_cell[cell + 1] { found.push(b) }
+    } } }
+    found
 }
 
 /// A place in the material where stress may be highest
 @derive(Copy) struct Look { bit: u64, at: [f64; 3], stress: [f64; 6] }
 
-/// All stress together, or what pulls at layers that are stacked this way
-fn asks(s: [f64; 6], up: Option<[f64; 3]>) -> f64 { if up is .Some(u) { between(s, u) } else { together(s) } }
+/// Which stress counts
+enum Pull {
+    /// All of it together
+    All
+    /// What pulls layers apart that are stacked this way
+    Layers([f64; 3])
+    /// What pulls the lines of the walls apart, with the way in which they lie side by side at each place
+    Walls(Vec<[f64; 3]>)
+}
+/// The way across what is only stuck together at a place
+fn Pull.way(p: Pull, look: u64) -> Option<[f64; 3]> { match p { .All => .None, .Layers(up) => .Some(up), .Walls(ways) => .Some(ways[look]) } }
+fn asks(s: [f64; 6], way: Option<[f64; 3]>) -> f64 { if way is .Some(u) { between(s, u) } else { together(s) } }
 
 /// Looks at the most stressed places first, evens them out, and stops when the others cannot be higher any more
-fn Cubes.highest(c: Cubes, samples: [Sample], from: [u64], look: [Look], up: Option<[f64; 3]>) -> Peak {
-    let order: Vec<(f64, u64)> = Vec.from_fn<(f64, u64)>(look.len()) { i => (asks(look[i].stress, up), i) }
+fn Cubes.highest(c: Cubes, samples: [Sample], from: [u64], look: [Look], pull: Pull) -> Peak {
+    let order: Vec<(f64, u64)> = Vec.from_fn<(f64, u64)>(look.len()) { i => (asks(look[i].stress, pull.way(i)), i) }
     order.sort_by({ a, b => b.0.cmp(a.0) })
     let best = Peak { much: 0.0, at: c.place(0, [0.5, 0.5, 0.5]), wall: std.f64.INFINITY, fades: [0.0; 3] }
     let seen: Vec<u64> = Vec.filled(c.bits.len(), std.u64.MAX)
@@ -393,6 +464,7 @@ fn Cubes.highest(c: Cubes, samples: [Sample], from: [u64], look: [Look], up: Opt
         tries += 1
         let at = look[i].at
         let (s, slopes, wall) = c.evened(samples, from, look[i].bit, at, mut seen, i)
+        let up = pull.way(i)
         let own = asks(s, up)
         if own <= best.much { continue }
         let fades: [f64; 3] = [0.0; 3]

@@ -17,7 +17,7 @@ ok      2 carries 10 at 36 5 15 toward -y held at 0 22 15 d 9, 0 40 15 d 9 again
 ```
 
 Below it stands `uses 11 to 78% of what petg takes for 120 hours, most along the layers at 6.1, 2.9, 17.5. The load moves it 0.22 to 0.3 mm at first, and up to 0.69 mm in
-the end. It is known to take 13 N. Taken for this: safety 2 as usual, crossed lines as usual, layers stacked along z, layers that lose no more of their hold than lines do, which nobody has
+the end. It is known to take 13 N. Taken for this: safety 2 as usual, crossed lines as usual, layers stacked along z, layers and walls that lose no more of their hold than lines do, which nobody has
 tested, 4 walls, 20% inside`.
 
 ## Four answers
@@ -27,7 +27,7 @@ tested, 4 walls, 20% inside`.
 | `ok` | It holds as far as the model goes: the higher end is at most 100% | Read what was `taken for this`, and [what it cannot know](#what-it-cannot-know) |
 | `FAIL` | It is too weak, as the lower end is above 100% too, or it moves too far | The lines below say what helps, with numbers |
 | `NOT CLEAR` | 100% lies within the range | The same. Or the load is more than any test had for so long, and the answer says so |
-| `NOT SUPPORTED` | The model does not know this: the load stays longer than any test, a wall is too thin for the cubes, the pull between layers decides under a load that stays, or the part bends so far that it gets another shape | The answer says what is missing, and how it is at first when the load comes |
+| `NOT SUPPORTED` | The model does not know this: the load stays longer than any test, a wall is too thin for the cubes, what pulls layers or walls apart decides under a load that stays, or the part bends so far that it gets another shape | The answer says what is missing, and how it is at first when the load comes |
 
 `ok` means that the part holds within the model, for a load of a moment or for the time in the line, and no longer. Only `ok` counts as a fact that holds. With 20 N for 5 days the bracket is `NOT CLEAR`: 22 to 156%, `it may hold, but bars of petg were only tested for so long with less than that`.
 
@@ -55,7 +55,7 @@ which side up. An arm 5 mm thick that uses 137% needs about 0.86 mm more. These 
 
 - **Which side is up.** Layers come apart more easily than they tear. The same bracket carries more than twice as much on its side as standing up. A folder that a model
   exported and a 3MF file know how the part prints. An STL file does not, so say it with `up z`, in the directions of the file. Without it, the worst of x, y and z counts, and the answer says so.
-- **`lines one way`** is for a part in which no layer has its lines across the one below: one of nothing but walls that is pulled sideways, or a filling turned by 0 degrees. Lines hold together sideways no better than
+- **`lines one way`** is for a part in which no layer has its lines across the one below: as with a filling that is turned by 0 degrees. For one of nothing but walls, say how many it has instead, as `walls 12`: they [hold together side by side](#what-it-cannot-know) like layers. Lines hold together sideways no better than
   layers do, so the limit of layers then counts in every direction. Without it, crossed lines count, as slicers make them, and the answer says so. How good this rule is has not been tested yet.
 - **`walls 4 filled 20%`** are the numbers of your slicer. The walls count as solid, 0.42 mm for each, and so do 0.8 mm at the top and the bottom. The rest is much softer than its
   share: a fifth of the plastic has about a 25th of the stiffness. Without these words, 3 walls and 15% count, and the answer says so. `filled 100%` is a solid part.
@@ -126,7 +126,7 @@ breaking, and says nothing about longer times. These are the longest ones that w
   the bars carried. A load between the two is `NOT CLEAR`.
 - **For more than a week nothing is `ok`,** as we found no longer test of printed bars. Molded ABS and ASA carry a strain of 0.5% for 1000 hours by their datasheets, and keep about 68% of their stiffness.
   `material own stiffness 2300 strain 0.018 across 0.5 stays 0.005 for 1000 h` counts with that. Whether it is true of a print is your guess then, and not ours.
-- Between layers, and at corners, we found no long test either. Where the pull between layers decides, a load that stays is `NOT SUPPORTED`. Where the lines decide, layers count as if they lost no more of their hold than lines do, and the answer says so.
+- Between layers, between the lines of walls and at corners, we found no long test either. Where what pulls layers or walls apart decides, a load that stays is `NOT SUPPORTED`. Where the lines themselves decide, layers and walls count as if they lost no more of their hold than lines do, and the answer says so.
 - All of this is at room temperature. At 60°C bars of PLA and ABS broke under 20 N/mm2 within three hours, the one of ABS after three minutes. So for a load that never goes away, stay well below 100%, keep it cool, and look at the
   part now and then.
 
@@ -150,27 +150,41 @@ tubes, disks, hairpins, arms on a stop and arms with little inside, from formula
 | 3 | 112 | 0.88 to 1.18 | 0.90 to 1.11 |
 
 The low movements are of hairpins, whose slot is narrower than a cube, and at 1 cube also of arms with little inside, where one cube is ten times as wide as a wall. Without
-hairpins the lowest at 2 cubes is 0.87. Parts like these two get a wider range. Of 690 ranges, all with less work than usual, two did not contain the known answer. Both were
-of one hairpin, and by at most 2.2%. For 46 more cases there was no answer.
+hairpins the lowest at 2 cubes is 0.87. Parts like these two get a wider range. Of 690 ranges, all with less work than usual, every one had the known answer in it. For 46 more cases there was no answer.
 
 - **Too thin or too narrow.** With less than half a cube across the wall that matters, or a slot that the cubes may close, there is no answer. A box as large
   as the bed needs walls of about 3.5 mm, one of 100 mm of 1.5 mm. A box full of battery slots can be too much work as well. To look at such a part, export only the piece around the load.
 - **Sharp inner corners, and the edges of loads and holds.** The stress there has no end on paper, and finer cubes would only show more. So the largest stress is not what counts, but an average: a plane is laid through
-  the stress at all places within 2 mm, in a wall thinner than 1.7 mm within 1.15 times its thickness, and never within less than half a cube. Near places count more. What bends or pulls evenly stays as it is, and only the tip of a corner is evened out. So the answer cannot tell a corner that is rounded by
+  the stress at all places near by, and its height at the corner counts. What bends or pulls evenly stays as it is, and only the tip of a corner is evened out: [this is how](#the-average-at-corners). So the answer cannot tell a corner that is rounded by
   half a mm from a sharp one, and is not made for blows or for cracks that are there already. Tests of [notched PLA](https://eprints.whiterose.ac.uk/id/eprint/123322/1/3D%20Printed%20PLA_TCD.pdf) and
   [ABS](https://eprints.whiterose.ac.uk/id/eprint/194145/1/FFW%202022_Susmel.pdf) found that such a length decides when they break. A part that fails at such a place says which it is.
 - **Against parts that broke.** Nine solid bars from those two papers, with and without notches, and with the strength that the papers measured, broke
-  at 3.0 to 5.8 times the force that they are said to hold with `safety 1`, of which 1.5 is for the weakest bar. So with the usual safety, expect a bent part that is `ok` to break at six times its load or more. Bars bent at a notch also bear more than their strength in a plain pull says, and no limit here was raised for that. None of our own parts has been printed and
+  at 3.2 to 5.8 times the force that they are said to hold with `safety 1`, of which 1.5 is for the weakest bar. So with the usual safety, expect a bent part that is `ok` to break at six times its load or more. Bars bent at a notch also bear more than their strength in a plain pull says, and no limit here was raised for that. None of our own parts has been printed and
   broken yet.
 
 A normal part takes 1 to 5 seconds and up to 400 MB.
+
+### The average at corners
+
+This is all of it, so that another program can count the same way. The places that count are the corners of all full cubes and the places where the surface cuts a cube. For each place:
+
+1. Take the stress at samples of the material around it, each with the volume that it stands for (27 in a full cube, at 0.11, 0.5 and 0.89 of each side). Only
+   samples within 2 mm count, or within two cubes if that is more, and only those that hang together with the place through cubes no farther away than that. The other side of a slot does not.
+2. The thickness `t` of the material is the square root of 12 times the smallest main value of the spread (the covariance, weighted by volume) of these samples. In a flat wall that is its thickness.
+3. The reach `R` is 2 mm or 1.15 `t`, whichever is less, but at least half a cube.
+4. Lay a plane through each of the six numbers of the stress: `a + b (x - place) / R`, by least squares over the samples within `R`. Each has the weight `volume x (1 - distance^2 / R^2)`. A thousandth of the
+   sum of the weights is added to the three squares of the slopes, so that samples in a flat layer give an answer too.
+5. The six numbers `a` are the stress of the place. Their von Mises stress counts against the plastic, and `p / 2 + sqrt(p^2 / 4 + s^2)` against layers and walls, with the pull `p` square to them and the shear `s` along them.
+
+The largest of all places decides. The length of 2 mm comes from the notched bars of the two papers above, in PLA and ABS. In walls thinner than 1.7 mm it is our guess that a shorter one
+is right, and nobody has tested it. How sharp the tip of a corner is hardly changes the answer, so it says nothing about a crack that is there already or about a blow.
 
 ## What it cannot know
 
 - **How well it is printed.** Wet filament, a cold nozzle or a strong fan can halve the strength between layers. Print so that the load does not pull layers apart, and
   look at the answer: `most between the layers` means that another side on the bed helps.
-- **Walls that peel.** The lines of the walls follow the outline. A part that is pulled square to its outline at a place of nothing but walls, as at the inside of a tight bend, holds together there no better than layers do. The answer does not see that by
-  itself, so say `lines one way` for such a part.
+- **How well walls hold together.** The lines of the walls follow the outline, and hold together side by side no better than layers do. Where a part is pulled square to its outline, as at
+  the end of an arm or where a rib leaves a plate, the answer counts with the limit of layers, as deep as the walls go, and says `most between the lines of the walls`. No test of ours says how good that is. The lines of tops, bottoms and fillings count as crossed. Of a part that you cut off and hold at the cut, the answer takes the cut for such an end too, which is on the careful side.
 - **Loads that repeat.** A thousand bends break plastic at much less than one. For a hinge or a clip that is used every day, take `safety 4` or more.
 - **Heat and sun.** PLA goes soft at 55°C, as in a car. PETG lasts to about 70, ABS and ASA to 90.
 - **Dents, buckling and large bends.** The load is a soft pad. A screw head can sink in, and a thin rod pushed along its length can jump aside.

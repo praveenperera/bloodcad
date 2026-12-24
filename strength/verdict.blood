@@ -41,7 +41,7 @@ const FAR: f64 = 0.3
     /// The load stays longer than anybody has tested the plastic. `longest` is the longest test in hours, and `others` are the plastics
     /// that were tested for long enough
     Untested { plastic: str, hours: f64, longest: Option<f64>, others: Vec<str> }
-    /// How long the layers hold together under a load that stays, which matters more here than what the lines take
+    /// How long layers and the lines of walls hold together under a load that stays, which matters more here than what the lines take
     LayersStay
     /// How much further it goes while the load stays, which nobody has measured
     Creep { plastic: str }
@@ -108,7 +108,8 @@ const FAR: f64 = 0.3
     /// The way in which the layers are stacked, and whether anybody said it
     pub up: [f64; 3]
     pub up_known: bool
-    /// Walls and the share of the inside that is filled. Absent for a part that is all skin, in which they change nothing
+    /// Walls and the share of the inside that is filled. Absent for a part that is all skin or solid, unless its walls come apart, as they
+    /// change nothing in it
     pub inside: Option<(Said, Said)>
 }
 /// A number that somebody said, or the usual one
@@ -125,6 +126,21 @@ pub fn Said.value(s: Said) -> f64 { match s { .Given(x) => x, .Usual(x) => x } }
     Model
 }
 
+/// What a print is only stuck together at
+@derive(Copy, Eq, std.Show) pub enum Bond {
+    /// One layer on the next
+    Layers
+    /// The lines of the walls, which all run along the outline of their layer, side by side
+    Walls
+}
+/// What gives first
+@derive(Copy, Eq, std.Show) pub enum Weak {
+    /// The plastic itself, by all stress together
+    Plastic
+    /// What is only stuck together, by what pulls it apart
+    Apart(Bond)
+}
+
 /// What a load does to a part, in numbers
 @derive(std.Show) pub struct Told {
     pub asked: Ask
@@ -132,8 +148,7 @@ pub fn Said.value(s: Said) -> f64 { match s { .Given(x) => x, .Usual(x) => x } }
     pub uses: Between
     /// Where most of the range comes from, for a part that may hold or not
     pub doubt: Doubt
-    /// Whether the pull between layers decides, and not all stress together
-    pub layers: bool
+    pub weak: Weak
     /// The place that is used the most
     pub at: [f64; 3]
     pub near: Near

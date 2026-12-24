@@ -25,7 +25,7 @@ const YIELDS: f64 = 1.25
 @derive(Copy, Eq, std.Show) pub enum Lines {
     /// Each layer across the one below, as slicers do unless told otherwise
     Crossed
-    /// All of them the same way, as in a part of nothing but walls, or with a filling that is turned by 0 degrees
+    /// All of them the same way, as with a filling that is turned by 0 degrees
     OneWay
 }
 

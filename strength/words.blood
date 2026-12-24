@@ -41,7 +41,7 @@ fn Taken.says(t: Taken) -> str {
     let out = "Taken for this: ${t.safety.beside("safety ${coarse(t.safety.value())}")}"
     if t.safety.value() < SCATTER { out.push(", with little to spare, as single printed bars broke a third below the average") }
     out.push(", ${match t.lines { .Crossed => "crossed lines", .OneWay => "all lines one way" }}${if t.lines_known { "" } else { " as usual" }}, layers stacked along ${way_of(t.up)}${if t.up_known { "" } else { ", the worst way, as nothing says how it prints" }}")
-    if t.tested.is_some() { out.push(", layers that lose no more of their hold than lines do, which nobody has tested") }
+    if t.tested.is_some() { out.push(", layers and walls that lose no more of their hold than lines do, which nobody has tested") }
     if t.inside is .Some((walls, filled)) { out.push(", ${walls.beside("${coarse(walls.value())} wall${if walls.value() == 1.0 { "" } else { "s" }}")}, ${filled.beside("${percent(filled.value())}% inside")}") }
     out
 }
@@ -49,7 +49,7 @@ fn Taken.says(t: Taken) -> str {
 /// What the load does, in one line
 fn Told.says(t: Told) -> str {
     let long = match t.taken.span { .Moment => "for a moment", .Stays { hours } => "for ${hours_told(hours)}" }
-    let out = "uses ${percent(t.uses.low)} to ${percent(t.uses.high)}% of what ${t.taken.plastic} takes $long, most ${if t.layers { "between the layers" } else { "along the layers" }} at ${place_of(t.at)}. "
+    let out = "uses ${percent(t.uses.low)} to ${percent(t.uses.high)}% of what ${t.taken.plastic} takes $long, most ${match t.weak { .Plastic => "along the layers", .Apart(.Layers) => "between the layers", .Apart(.Walls) => "between the lines of the walls" }} at ${place_of(t.at)}. "
     let (unit, limit) = match t.asked { .Force(_) => ("mm", "N"), .Move(_) => ("N", "mm") }
     out.push(match t.asked { .Force(_) => "The load moves it ${t.first.told("mm")}", .Move(_) => "It takes ${t.first.told("N")}" })
     match t.later {
@@ -65,7 +65,7 @@ fn Help.says(h: Help) -> str {
         .Thicker(x) => "about ${coarse(x)} mm more material there helps"
         .Thinner(x) => "about ${coarse(x)} mm less material there helps, or a longer arm"
         .Rounding(r) => "a sharp inner corner is there. A rounding of ${coarse(r)} mm takes about a tenth off"
-        .Sideways { up, uses } => "layers are pulled apart there. Printed with ${way_of(up)} up, it would use about ${percent(uses)}%"
+        .Sideways { up, uses } => "it is pulled apart there. Printed with ${way_of(up)} up, it would use about ${percent(uses)}%"
         .Walls(n) => "that is behind the walls, where only some of the part is filled. $n walls reach it, or take a denser filling"
         .Filling => "that is behind the walls, where only some of the part is filled. A denser filling helps"
         .WiderLoad => "that is where the load pushes. Spreading it over more of the part helps"
@@ -127,7 +127,7 @@ fn Unknown.says(u: Unknown) -> str {
             let out = if longest is .Some(x) { "no test is known in which $plastic carried a load for ${hours_told(hours)}, only for ${hours_told(x)}" } else { "no test is known in which $plastic carried a load that stays" }
             if others.is_empty() { out } else { "$out. There are such tests of ${std.text.join(others, " and ")}" }
         }
-        .LayersStay => "no test is known of how long layers hold together under a load that stays, and here that matters most"
+        .LayersStay => "no test is known of how long layers or the lines of walls hold together under a load that stays, and here that matters most"
         .Creep { plastic } => "how much further $plastic bends while a load stays is not known, and so the movement in the end"
         .BendsFar { moves, long } => "it moves up to ${coarse(moves)} mm, which is a lot for a part ${coarse(long)} mm long. Its shape is then another one than what was looked at"
     }
