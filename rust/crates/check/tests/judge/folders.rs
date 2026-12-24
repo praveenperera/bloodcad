@@ -546,6 +546,15 @@ fn pieces_of_one_mesh_may_touch_whichever_triangle_comes_first() {
             assert_eq!(faults(&[all(&[top, base.clone()])]), NONE);
         }
     }
+    // sunk in by less than a crossing of triangles shows
+    let sunk = faults(&[all(&[
+        base.clone(),
+        block([10.0, 10.0, 40.0], [0.0, 0.0, 3.9995]),
+    ])]);
+    assert!(
+        matches!(&sunk[..], [one] if one.starts_with("sign.b0 is not a clean solid: two of its bodies share material, as at ")),
+        "{sunk:?}"
+    );
     // inside out on the block, and within it against its top
     let upset = faults(&[all(&[
         base.clone(),

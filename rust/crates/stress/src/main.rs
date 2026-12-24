@@ -8,13 +8,15 @@ use bloodcad_stress::cases::{Case, Family};
 use bloodcad_stress::chains::{ChainVerdict, chain_judge, line_judge};
 use bloodcad_stress::cuts::{cut_judge, large_ball, large_lattice};
 use bloodcad_stress::digest::{
-    digest_array, digest_chain, digest_flat, digest_free, digest_grown, digest_pair, digest_parts,
-    digest_sizes,
+    digest_array, digest_chain, digest_features, digest_flat, digest_free, digest_grown,
+    digest_machined, digest_pair, digest_parts, digest_sizes,
 };
 use bloodcad_stress::drawings::{Flat, FlatVerdict, flat_judge};
 use bloodcad_stress::free::{Free, FreeVerdict, free_judge};
 use bloodcad_stress::grown::{Grown, GrownVerdict, grown_judge};
 use bloodcad_stress::judge::{Verdict, judge};
+use bloodcad_stress::known::{Known, KnownVerdict, known_judge};
+use bloodcad_stress::machined::Machined;
 use eyre::{Result, bail};
 use mimalloc::MiMalloc;
 use rayon::prelude::*;
@@ -28,8 +30,9 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress drawings FAMILY|all FIRST_SEED COUNT        Booleans, offsets and cut corners of flat drawings
        stress fields FAMILY|all FIRST_SEED COUNT          offsets, lattices, sweeps, repairs and blends from a grid
        stress free FAMILY|all FIRST_SEED COUNT            walls, blocks and filled solids from free surfaces, patches and lofts
+       stress features FAMILY|all FIRST_SEED COUNT        what the finder says about parts with known holes, slots and steps
        stress cuts ball|lattice TRIANGLES COUNT           pits in a large part, each with and without what the kernel leaves out
-       stress digest pairs|chains|parts|sizes|arrays|drawings|fields|free FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
+       stress digest pairs|chains|parts|sizes|features|machined|arrays|drawings|fields|free FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
 The exit status is 0 when nothing is wrong, 1 when something is and 2 for a wrong command line";
 
 /// How many faulty seeds of a family get a line of their own
@@ -96,10 +99,13 @@ enum Task {
     Drawings(Vec<Flat>),
     Fields(Vec<Grown>),
     Free(Vec<Free>),
+    Features(Vec<Known>),
     DigestPairs(Vec<Family>),
     DigestChains(Vec<Family>),
     DigestParts(Vec<Family>),
     DigestSizes(Vec<Family>),
+    DigestFeatures(Vec<Family>),
+    DigestMachined(Vec<Machined>),
     DigestArrays(Vec<Array>),
     DigestDrawings(Vec<Flat>),
     DigestFields(Vec<Grown>),
@@ -110,9 +116,11 @@ fn parse(args: &[String]) -> Option<Command> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let pairs = |name: &str| families(&Family::ALL, name, Family::name);
     let arrays = |name: &str| families(&Array::ALL, name, Array::name);
+    let machined = |name: &str| families(&Machined::ALL, name, Machined::name);
     let flats = |name: &str| families(&Flat::ALL, name, Flat::name);
     let grown = |name: &str| families(&Grown::ALL, name, Grown::name);
     let free = |name: &str| families(&Free::ALL, name, Free::name);
+    let known = |name: &str| families(&Known::ALL, name, Known::name);
     let (task, first, count) = match *words.as_slice() {
         ["pairs", name, first, count] => (Task::Pairs(pairs(name)?), first, count),
         ["chains", name, first, count] => (Task::Chains(pairs(name)?), first, count),
@@ -120,12 +128,19 @@ fn parse(args: &[String]) -> Option<Command> {
         ["drawings", name, first, count] => (Task::Drawings(flats(name)?), first, count),
         ["fields", name, first, count] => (Task::Fields(grown(name)?), first, count),
         ["free", name, first, count] => (Task::Free(free(name)?), first, count),
+        ["features", name, first, count] => (Task::Features(known(name)?), first, count),
         ["digest", "pairs", name, first, count] => (Task::DigestPairs(pairs(name)?), first, count),
         ["digest", "chains", name, first, count] => {
             (Task::DigestChains(pairs(name)?), first, count)
         }
         ["digest", "parts", name, first, count] => (Task::DigestParts(pairs(name)?), first, count),
         ["digest", "sizes", name, first, count] => (Task::DigestSizes(pairs(name)?), first, count),
+        ["digest", "features", name, first, count] => {
+            (Task::DigestFeatures(pairs(name)?), first, count)
+        }
+        ["digest", "machined", name, first, count] => {
+            (Task::DigestMachined(machined(name)?), first, count)
+        }
         ["digest", "arrays", name, first, count] => {
             (Task::DigestArrays(arrays(name)?), first, count)
         }
@@ -319,6 +334,33 @@ fn free_campaign(family: Free, seeds: Seeds) -> Result<usize> {
     Ok(bad)
 }
 
+fn feature_campaign(family: Known, seeds: Seeds) -> Result<usize> {
+    let name = family.name();
+    let verdicts: Vec<(u64, KnownVerdict)> = seeds
+        .each(|seed| {
+            known_judge(family, seed)
+                .inspect_err(|e| eprintln!("{seed} {e}"))
+                .ok()
+        })
+        .into_iter()
+        .filter_map(|(seed, v)| Some((seed, v?)))
+        .collect();
+    let mut out = stdout().lock();
+    let faulty = || verdicts.iter().filter(|(_, v)| !v.faults.is_empty());
+    for (seed, v) in faulty().take(SHOWN) {
+        writeln!(out, "  {name} {seed} {}", v.faults.join(", "))?;
+    }
+    let bad = faulty().count();
+    writeln!(
+        out,
+        "{name}: {} parts, {} not built, {} features, {bad} parts wrong",
+        seeds.count,
+        seeds.count - verdicts.len() as u64,
+        verdicts.iter().map(|(_, v)| v.features).sum::<usize>(),
+    )?;
+    Ok(bad)
+}
+
 fn digests<F: Copy + Sync>(
     families: &[F],
     name_of: impl Fn(F) -> &'static str,
@@ -410,10 +452,17 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
                 .map(|f| free_campaign(f, seeds))
                 .collect::<Result<_>>()?,
         ),
+        Task::Features(f) => total(
+            f.into_iter()
+                .map(|f| feature_campaign(f, seeds))
+                .collect::<Result<_>>()?,
+        ),
         Task::DigestPairs(f) => digests(&f, Family::name, seeds, digest_pair)?,
         Task::DigestChains(f) => digests(&f, Family::name, seeds, digest_chain)?,
         Task::DigestParts(f) => digests(&f, Family::name, seeds, digest_parts)?,
         Task::DigestSizes(f) => digests(&f, Family::name, seeds, digest_sizes)?,
+        Task::DigestFeatures(f) => digests(&f, Family::name, seeds, digest_features)?,
+        Task::DigestMachined(f) => digests(&f, Machined::name, seeds, digest_machined)?,
         Task::DigestArrays(f) => digests(&f, Array::name, seeds, digest_array)?,
         Task::DigestDrawings(f) => digests(&f, Flat::name, seeds, digest_flat)?,
         Task::DigestFields(f) => digests(&f, Grown::name, seeds, digest_grown)?,

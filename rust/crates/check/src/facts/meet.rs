@@ -5,7 +5,7 @@ use std::f64::consts::PI;
 use rustc_hash::FxHashSet;
 
 use super::asked::Travel;
-use crate::mesh::Triangle;
+use crate::mesh::{Triangle, edges_apart};
 use crate::overlap::{SPOTS, corner_spots};
 use crate::place::Place;
 use crate::point::{Bounds, Point};
@@ -48,27 +48,6 @@ impl Travel {
     }
 }
 
-/// The closest places of two edges
-fn edges_apart([a, b]: [Point; 2], [c, d]: [Point; 2]) -> (Point, Point) {
-    let (u, v, r) = (b - a, d - c, a - c);
-    let (uu, vv, uv, ur, vr) = (u.dot(u), v.dot(v), u.dot(v), u.dot(r), v.dot(r));
-    let spread = uu * vv - uv * uv;
-    let p = if spread > 1e-12 * uu * vv {
-        ((uv * vr - ur * vv) / spread).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    let q = (uv * p + vr) / vv;
-    let (p, q) = if q < 0.0 {
-        ((-ur / uu).clamp(0.0, 1.0), 0.0)
-    } else if q > 1.0 {
-        (((uv - ur) / uu).clamp(0.0, 1.0), 1.0)
-    } else {
-        (p, q)
-    };
-    (a.along(u, p), c.along(v, q))
-}
-
 impl Triangle {
     /// Whether it lies at least `far` beyond the plane of another one, on either side
     fn is_beyond(&self, b: &Self, far: f64) -> bool {
@@ -95,7 +74,7 @@ impl Triangle {
         if self.is_beyond(b, best) || b.is_beyond(self, best) {
             return None;
         }
-        if let Some(at) = self.crossing_with(b, 0.0) {
+        if let Some(at) = self.crossing_with(b, 0.0, 0.0) {
             return Some(Apart { far: 0.0, at });
         }
         let c = self.closest(b, best)?;
@@ -340,7 +319,8 @@ impl<'a> Moved<'a> {
                         theirs.push(t);
                     }
                     self.work += 1;
-                    if s.crossing_with(&t, s.grain(&t)).is_none() {
+                    // only a place to look, as a ball has to fit there
+                    if s.crossing_with(&t, s.grain(&t), 0.0).is_none() {
                         continue;
                     }
                     let spots = corner_spots(&s, &t, radius);

@@ -14,4 +14,6 @@ pub mod drawings;
 pub mod free;
 pub mod grown;
 pub mod judge;
+pub mod known;
+pub mod machined;
 pub mod truth;
