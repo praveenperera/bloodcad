@@ -388,11 +388,7 @@ impl Together<'_> {
         }
         let mut best: Option<Near> = None;
         for (ends @ [low, high], search) in self.legs_until(f64::INFINITY) {
-            let goal = Goal::SmallestGap {
-                best: best.map_or(known, |b| b.gap),
-                below: limit,
-                accuracy,
-            };
+            let goal = Goal::smallest_gap(best.map_or(known, |b| b.gap), limit, accuracy);
             let found = search
                 .hunt(0.0, goal)
                 .map_err(|stop| self.told(ends, stop))?;

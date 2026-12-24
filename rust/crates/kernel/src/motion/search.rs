@@ -22,6 +22,10 @@ pub(super) const TOUCH: f64 = 1e-4;
 /// that the search ends for parts that stay just as far apart as that
 pub(super) const NO_TOUCH: f64 = 0.9 * TOUCH;
 
+/// How much room a search leaves below the least gap that it is asked for, in mm. Without that, it
+/// would not end for parts that stay just as far apart as that, as rounding tells either
+const ROOM: f64 = 1e-9;
+
 /// The first contact is found to within this share of the range
 const INSTANT: f64 = 1e-7;
 
@@ -103,11 +107,13 @@ pub(super) enum Goal {
     /// `clear`. The rest of the way is proven to be farther apart than that
     FirstContact { until: f64, clear: f64, meet: f64 },
     /// The smallest gap below `below`, to within `accuracy`. The accuracy does not count for that
-    /// limit: when nothing is found, no gap is below it. Neither it nor `best` may be less than
-    /// [`TOUCH`], as contacts alone are for the other goal
+    /// limit: when nothing is found, all gaps are proven to be more than `kept`, which is a little
+    /// less. Neither the limit nor `best` may be less than [`TOUCH`], as contacts alone are for the
+    /// other goal
     SmallestGap {
         best: f64,
         below: f64,
+        kept: f64,
         accuracy: f64,
     },
 }
@@ -171,9 +177,10 @@ impl Goal {
             Self::FirstContact { clear, .. } => clear,
             Self::SmallestGap {
                 best,
-                below,
+                kept,
                 accuracy,
-            } => (best - accuracy).min(below).max(NO_TOUCH),
+                ..
+            } => (best - accuracy).min(kept).max(NO_TOUCH),
         }
     }
 
@@ -191,6 +198,16 @@ impl Goal {
             until,
             clear: NO_TOUCH,
             meet: TOUCH,
+        }
+    }
+
+    /// The smallest gap below a limit and below the best one so far
+    pub(super) fn smallest_gap(best: f64, below: f64, accuracy: f64) -> Self {
+        Self::SmallestGap {
+            best,
+            below,
+            kept: below - ROOM,
+            accuracy,
         }
     }
 }
@@ -337,12 +354,16 @@ impl Search<'_> {
                             }
                         }
                         Goal::SmallestGap {
-                            below, accuracy, ..
+                            below,
+                            kept,
+                            accuracy,
+                            ..
                         } => {
                             if t.gap < of_use {
                                 goal = Goal::SmallestGap {
                                     best: t.gap,
                                     below,
+                                    kept,
                                     accuracy,
                                 };
                                 found = Some(near(t.gap));

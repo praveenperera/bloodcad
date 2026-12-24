@@ -194,11 +194,11 @@ impl nearest::Parts for Asked<'_> {
     fn enough(
         &self,
         best: nearest::Num,
-        below: nearest::Num,
+        kept: nearest::Num,
         accuracy: nearest::Num,
         clear: nearest::Num,
     ) -> nearest::Num {
-        let v = (best.v - accuracy.v).min(below.v).max(clear.v);
+        let v = (best.v - accuracy.v).min(kept.v).max(clear.v);
         nearest::Num { v }
     }
 
@@ -241,6 +241,7 @@ fn by_model(asked: &Asked<'_>, from: f64, goal: Goal, most: u64) -> Result<Optio
         Goal::SmallestGap {
             best,
             below,
+            kept,
             accuracy,
         } => {
             let num = |v| nearest::Num { v };
@@ -253,10 +254,11 @@ fn by_model(asked: &Asked<'_>, from: f64, goal: Goal, most: u64) -> Result<Optio
             if best.min(below) == f64::INFINITY {
                 first.extend((0..=8).map(|k| stretch([f64::from(k) / 8.0, 0.0])));
             }
-            let [from, best, below, accuracy] = [from, best, below, accuracy].map(num);
+            let [from, best, accuracy] = [from, best, accuracy].map(num);
+            let [below, kept] = [below, kept].map(num);
             let [clear, touch, zero] = [NO_TOUCH, TOUCH, 0.0].map(num);
             nearest::nearest(
-                asked, first, from, best, below, accuracy, clear, touch, zero, most,
+                asked, first, from, best, below, kept, accuracy, clear, touch, zero, most,
             )
             .map(|gap| gap.map(|n| n.v))
             .map_err(|nearest::Stop::TooMuch| ())
@@ -339,22 +341,10 @@ fn the_search_and_its_proven_copies_give_the_same_answers_after_the_same_looks()
                 clear,
                 meet: clear * 1.5,
             },
-            Goal::SmallestGap {
-                best: f64::INFINITY,
-                below: f64::INFINITY,
-                accuracy: 0.01,
-            },
-            Goal::SmallestGap {
-                best: clear * 2.0,
-                below: f64::INFINITY,
-                accuracy: 0.05,
-            },
+            Goal::smallest_gap(f64::INFINITY, f64::INFINITY, 0.01),
+            Goal::smallest_gap(clear * 2.0, f64::INFINITY, 0.05),
             // the accuracy does not count for this limit
-            Goal::SmallestGap {
-                best: f64::INFINITY,
-                below: clear,
-                accuracy: 1.0,
-            },
+            Goal::smallest_gap(f64::INFINITY, clear, 1.0),
         ] {
             let search = |effort| Search {
                 first: &first,

@@ -407,7 +407,7 @@ impl Motion {
         self.check_clearance(gap, (gap / 10.0).clamp(0.001, 1.0))
     }
 
-    /// The first collision, or else the smallest gap if one is below `limit`. That limit is exact
+    /// The first collision, or else the smallest gap if one is below `limit`. That limit is right to 1e-9 mm
     pub(crate) fn closest(&self, accuracy: f64, limit: f64) -> Result<MotionReport, MotionError> {
         let is_size = (TOUCH..=MOST_ACCURACY).contains(&accuracy);
         if !is_size {

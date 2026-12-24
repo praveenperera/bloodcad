@@ -167,3 +167,41 @@ fn parts_that_slide_along_very_close_to_each_other_are_clear_without_a_search_fo
         assert!(matches!(told, Err(MotionError::TooClose(_))), "{told:?}");
     }
 }
+
+#[test]
+fn a_gap_that_is_just_the_least_one_asked_for_is_told_at_once() {
+    let turns = [
+        Affine::turn_x(1.8),
+        Affine::turn_x(183.6).then(Affine::turn_y(15.0)),
+    ];
+    for (turn, gap, asked) in [
+        (turns[0], 0.2, 0.2 + 1e-6),
+        (turns[1], 0.2, 0.2 + 1e-6),
+        (turns[0], 2e-4, 0.0),
+        (turns[1], 2e-4, 2e-4 + 1e-6),
+    ] {
+        let part = |size, middle| {
+            let part = block(size, BoxPosition::Center(middle)).unwrap();
+            part.moved(turn).unwrap()
+        };
+        let along = PartMove::Slide {
+            along: Direction::new(turn.vector(v3(1.0, 0.0, 0.0))).unwrap(),
+            ratio: 1.0,
+        };
+        let top = part(v3(5.0, 5.0, 5.0), v3(-25.0, 0.0, 2.5 + gap));
+        let m = Motion::new(0.0, 50.0)
+            .and_then(|m| m.with_part("top", top, &[along]))
+            .and_then(|m| m.with_part("floor", part(v3(40.0, 40.0, 1.0), v3(0.0, 0.0, -0.5)), &[]))
+            .unwrap();
+        // rounding decides on which side of the limit it is, so both are right but no search for ever
+        let told = m.check_clearance(asked, 0.001);
+        let is_right = match &told {
+            Ok(()) => true,
+            Err(MotionError::TooClose(near)) => asked > 0.0 && (near.gap - gap).abs() < 1e-9,
+            Err(_) => false,
+        };
+        assert!(is_right, "{asked}: {told:?}");
+        assert!(m.check_clearance(asked + 1e-5, 0.001).is_err() || asked == 0.0);
+        assert_eq!(m.check_clearance(gap, 0.001), Ok(()));
+    }
+}

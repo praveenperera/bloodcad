@@ -123,7 +123,7 @@ const FAULTS: &[Fault] = &[
         "nearest",
         "the limit is forgotten once a gap below it is found",
         (
-            "                                enough = parts.enough(best, below, accuracy, clear);",
+            "                                enough = parts.enough(best, kept, accuracy, clear);",
             "                                enough = parts.enough(best, zero, accuracy, clear);",
         ),
     ),
