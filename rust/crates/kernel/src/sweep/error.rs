@@ -7,10 +7,12 @@ use crate::error::{Place, ShapeError, ShapeErrorKind};
 use crate::field::error::{FieldError, FieldErrorKind};
 use crate::topology::short::Short;
 use crate::vector::V3;
+use crate::works::AtLeast;
 
 /// Why the engine refuses a sweep, loft, thread, spring or pipe
 ///
-/// Every `along` is the way from the start of the path in mm
+/// Every `along` is the way from the start of the path in mm. A `least` is exact, and
+/// [`AtLeast`] gives the shortest number that still works
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SweepError {
     /// The core refused an outline, a size, a transform or a Boolean. `Tangled` means that the
@@ -146,13 +148,8 @@ impl From<FieldError> for SweepError {
 }
 
 /// A length for a message, to a hundredth of a mm
-pub(crate) fn in_hundredths(x: f64) -> f64 {
+pub(super) fn in_hundredths(x: f64) -> f64 {
     (x * 100.0).round() / 100.0
-}
-
-/// The least length that works, to a hundredth of a mm and never below it
-pub(super) fn up_to_hundredths(x: f64) -> f64 {
-    (x * 100.0).ceil() / 100.0
 }
 
 impl fmt::Display for SweepError {
@@ -180,7 +177,7 @@ impl fmt::Display for SweepError {
                  needs {} mm",
                 Short(*radius),
                 Short(*along),
-                Short(*least)
+                AtLeast(*least)
             ),
             Self::TurnsBack { along } => {
                 write!(
@@ -198,7 +195,7 @@ impl fmt::Display for SweepError {
                 "the piece of the path at {} mm from its start is {} mm long and needs {} mm",
                 Short(*along),
                 Short(*length),
-                Short(*least)
+                AtLeast(*least)
             ),
             Self::MeetsItself { along, other } => write!(
                 f,
@@ -222,7 +219,7 @@ impl fmt::Display for SweepError {
                 f,
                 "the coils are {} mm apart from middle to middle and need {} mm",
                 Short(*pitch),
-                Short(*least)
+                AtLeast(*least)
             ),
             Self::TooLarge => f.write_str("the size leaves no room for what is around it"),
             Self::Missed => f.write_str("the shape does not reach what it has to meet"),
@@ -231,10 +228,10 @@ impl fmt::Display for SweepError {
             Self::Bulges { at, by } => write!(
                 f,
                 "the loft goes {} mm past its sections, near ({}, {}, {})",
-                Short(*by),
-                at.x,
-                at.y,
-                at.z
+                AtLeast(*by),
+                Short(at.x),
+                Short(at.y),
+                Short(at.z)
             ),
         }
     }

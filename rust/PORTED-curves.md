@@ -202,6 +202,8 @@ draft, pipe, rounded_pipe, threaded_rod, thread_cutter, thread_ridge, hull, hull
 - **A thread cutter is in step with its rod.** The cutter of Blood reaches past its hole by 1% of the pitch and takes its groove along, so one
   flank loses that much of the gap, and more goes to the facets. A fine thread touched its rod. Here the groove stays where the rod has it,
   and the facets of the cutter lie around the true thread, so half of the clearance is left between all flanks
+- **Refusals name limits that work.** The length of a piece between two sharp corners was 0.1% too short to be taken. Where several bends or
+  pieces are refused, the radius or length is enough for all of them
 
 ### Known limits
 
