@@ -40,7 +40,7 @@ get the archive first. In the folder `rust`:
 
 ```sh
 commit=c2834d9bba51533b8867ad4dbd04632bae28161c
-curl -fLo ofd.tgz https://codeload.github.com/OpenFilamentCollective/open-filament-database/tar.gz/$commit
+curl -fLo ofd.tgz https://codeload.github.com/SimplyPrint/open-filament-database/tar.gz/$commit
 
 # makes the snapshot again and fails if one byte differs from the one in the repository
 cargo run -p bloodcad-filaments-update -- check ofd.tgz

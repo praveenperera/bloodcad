@@ -16,9 +16,7 @@ pub use source::Source;
 
 /// Where the host gives out the archive of a commit
 pub fn address(commit: &str) -> String {
-    format!(
-        "https://codeload.github.com/OpenFilamentCollective/open-filament-database/tar.gz/{commit}"
-    )
+    format!("https://codeload.github.com/SimplyPrint/open-filament-database/tar.gz/{commit}")
 }
 
 /// A snapshot with its pin and the licence that goes along with it
