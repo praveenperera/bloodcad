@@ -41,7 +41,9 @@ codegen-units = 1
 [profile.dev]
 opt-level = 1
 
-# its bindings make many small functions for the compiler, and full debug information for them takes the most memory of
-# all crates
+# its bindings make many small functions for the compiler, and several people compile them at once. Without optimization
+# and with line tables only that takes a quarter of the time and 2.1 GB instead of 3.7. Its own tests take three times as
+# long then, but a whole round of compiling and testing is still shorter. The kernel stays optimized
 [profile.dev.package.bloodcad-lang]
+opt-level = 0
 debug = "line-tables-only"

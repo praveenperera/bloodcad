@@ -736,6 +736,9 @@ impl Rings {
 }
 
 #[cfg(test)]
+mod proven;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
