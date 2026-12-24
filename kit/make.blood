@@ -162,7 +162,7 @@ fn shaped<M: Model>(declared: Declared, values: Map<str, Value>, printer: Printe
         .Refused(e) => e
         .Stopped(name) => {
             let cause = if blames { "${declared.blame<M>(values, printer, files)}. " } else { "" }
-            fail problem(.NoShape, M.id(), "a step gave no shape: $name. $cause`kit.step` around a call names the step")
+            fail problem(.NoShape, M.id(), "a step gave no shape: $name. $cause`kit.step(\"NAME\", try CALL)?` names the step")
         }
     }
     if failed.kind != .NoShape || !blames { fail failed }

@@ -230,7 +230,7 @@ The user sees the error name. `kit` also resets each changed dimension to its de
 breaks the shape, and reports it:
 
 ```
-error: mybox: a step gave no shape: cad.FeatureError.TooLarge. It works with radius at its default, 3 mm. The cause may still be another number of that step, such as its tolerance. `kit.step` around a call names the step
+error: mybox: a step gave no shape: cad.FeatureError.TooLarge. It works with radius at its default, 3 mm. The cause may still be another number of that step, such as its tolerance. `kit.step("NAME", try CALL)?` names the step
 ```
 
 Which dimension helps is only a hint. An error of `cad` does not know which call it came from, so name the steps that may fail. Write
