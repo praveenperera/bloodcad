@@ -259,10 +259,14 @@ number of the report agree bit for bit.
 | flapped | 1 | 1 | 0 |
 | walled | 30 | 67 | 8, with a larger volume left open |
 | sawn | 22 | 7 | 1 |
+| heaped | 30, and it stops with an overflow at one | 14 | 25, 8 of them with the same corners |
 
 Out of seeds 1 to 1,500 for each. All results that differ are right in Rust, or within the
 volume they leave open. The 37 walled parts that only Rust refuses are right in Blood within what it leaves open: where a wall may be half of a
 cavity, nothing tells the two apart, and other parts of the kind came out wrong in silence
+
+The judge found none of the heaped parts wrong in Rust. In 10 of them nothing in the triangles tells the damage from another part, and that
+part came out. Two that Rust refuses because a surface passes through itself are built by Blood
 
 ### Known limits
 
