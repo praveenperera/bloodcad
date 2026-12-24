@@ -169,9 +169,21 @@ fn a_drawing_file_gives_drawings_open_paths_and_what_it_left_out() {
     let icon = DrawingFile::svg_path("M0 0h24v24h-24zM8 8v8h8v-8z", mm(0.5)).unwrap();
     assert!((area(icon.outlines()[0].drawing().unwrap()) - 128.0).abs() < 1e-9);
     // a unit below zero would turn it around
+    let square = "M0 0h24v24h-24z";
     fault(
-        DrawingFile::svg_path("M0 0h24v24h-24z", mm(-0.5)),
+        DrawingFile::svg_path(square, mm(-0.5)),
         FaultCode::OutOfReach,
+    );
+    fault(DrawingFile::svg_in(svg, mm(-0.5)), FaultCode::OutOfReach);
+    // what the numbers of a file do wrong has something that helps too
+    fault(
+        DrawingFile::svg_path("M0 0h9e9v24z", mm(1.0)),
+        FaultCode::OutOfReach,
+    );
+    let flat = format!(r#"<svg><path transform="scale(0)" d="{square}"/></svg>"#);
+    fault(
+        DrawingFile::svg_in(flat.as_bytes(), mm(1.0)),
+        FaultCode::Flattened,
     );
     let bad = fault(
         DrawingFile::svg(b"<svg>\n<rect\n</svg>"),

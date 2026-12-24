@@ -73,6 +73,13 @@ fn refused(format: &str, e: ImportError) -> Fault {
             let mut fault = Fault::of_shape(format, shape);
             if fault.code == FaultCode::OpenSurface || fault.code == FaultCode::Tangled {
                 fault = fault.hint("take `repaired` of the part, which says what it changed");
+            } else if fault.code == FaultCode::OutOfReach {
+                fault = fault.hint(
+                    "check the unit, which has to be above zero, and the numbers in the file",
+                );
+            } else if fault.hints.is_empty() {
+                fault = fault
+                    .hint("correct the shape in the program that drew it, and export it again");
             }
             return fault.in_file(e.place);
         }
