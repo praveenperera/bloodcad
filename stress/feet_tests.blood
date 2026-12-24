@@ -23,11 +23,17 @@ fn round_feet(seed: u64, k: FootWork, lean: f64, spare: u64) -> str fails { cad.
         let one = d.between(0.5, 3.0)
         let sizes = [if k is .Rounds { d.between(0.5, 3.0) } else { one } for _ in 0..n]
         let walls: Vec<cad.Solid> = []
+        // each wall alone on a slab of its own, which ends square to it far away from the post
+        let alone: Vec<cad.Solid> = []
         for j in 0..n {
             let block = cad.box(200.0, 200.0, 200.0, .Center(cad.v3(-100.0, 0.0, 0.0)))?
             let tilt = cad.Affine.turn(d.between(-lean, lean), cad.Axis { through: cad.v3(0.0, 0.0, 0.0), direction: cad.Y_AXIS })
             let there = block.moved(tilt)?.moved(cad.Affine.shift(cad.v3(far[j], 0.0, 0.0)))?.moved(cad.Affine.turn_z(ways[j] * 180.0 / std.f64.PI))?
             walls.push(cad.intersect(above, there)?)
+            let turn_too = cad.Affine.turn_z(ways[j] * 180.0 / std.f64.PI)
+            let floor = cad.box(300.0, 200.0, 5.0, .Center(cad.v3(0.0, 0.0, -2.5)))?.moved(turn_too)?
+            let room = cad.box(300.0, 200.0, 14.0, .Center(cad.v3(0.0, 0.0, 7.0)))?.moved(turn_too)?
+            alone.push(cad.union(floor, cad.intersect(room, there)?)?)
         }
         let post = walls[0].clone()
         for j in 1..n { post = cad.intersect(post, walls[j])? }
@@ -43,9 +49,9 @@ fn round_feet(seed: u64, k: FootWork, lean: f64, spare: u64) -> str fails { cad.
         let edges = [feet[j].plus(feet[(j + 1) % n]).times(0.5) for j in 0..n]
         // places on the slab in front of each wall
         let slab_at = [edges[j].plus(cad.v3(5.0 * std.f64.cos(ways[j]), 5.0 * std.f64.sin(ways[j]), 0.0)) for j in 0..n]
-        let right: Option<cad.Solid> = .None
+        let right: Option<cad.Solid> = .Some(cad.box(80.0, 80.0, 19.0, .Center(cad.v3(0.0, 0.0, 4.5)))?)
         for j in 0..n {
-            let wide = cad.union(slab, walls[j])?
+            let wide = alone[j].clone()
             let edge = wide.edges_at([edges[j]])?
             let made = match k {
                 .Flat => cad.chamfer(wide, edge, .Even(one))?

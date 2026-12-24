@@ -1,12 +1,48 @@
 namespace cad
 
+/// What a ball may touch while it rolls along an edge
+///
+/// `walls` marks the triangles of the faces that go on smoothly from the edge. A round goes on past a sharp corner of its
+/// edge until it crosses the next one. So the faces that are only `beyond` such a corner are none of its walls there
+struct BallRoom { tree: BoxTree, walls: Vec<bool>, beyond: Vec<FaceNumber> = [] }
+
+/// Marks all triangles that are reached from the sides of a chain without crossing it or another sharp edge
+fn EdgeWork.walls_of(w: EdgeWork, c: EdgeChain) -> Vec<bool> {
+    let s = w.solid
+    let walls: Vec<bool> = Vec.filled(s.triangle_count(), false)
+    let own: Vec<bool> = Vec.filled(s.corners.len(), false)
+    let next: Vec<u64> = []
+    for h in c.sides { for k in [h, s.pair[h]] {
+        own[k] = true
+        next.push(k / 3)
+    } }
+    while next.try_pop() is .Some(t) {
+        if walls[t] { continue }
+        walls[t] = true
+        for h in (3 * t)..(3 * t + 3) { if s.is_smooth(h) && !own[h] { next.push(s.pair[h] / 3) } }
+    }
+    walls
+}
+
 /// Whether the rounds along all chains are what a ball leaves that rolls along them
 fn EdgeWork.is_rolled(w: EdgeWork, chains: [EdgeChain], rows: [Vec<EdgeCut>]) -> bool {
     // straight edges between flat faces have two sections, and their ball never turns
     if !(w.form is .Round(_) || w.form is .Rounds(_)) || !rows.any({ row => row.len() > 2 }) { return true }
-    let tree = w.solid.tree(0.0)
-    for i in 0..chains.len() { if rows[i].len() > 2 && !w.rolls_along(tree, chains[i], rows[i], 0.003) { return false } }
+    let room = BallRoom { tree: w.solid.tree(0.0), walls: [] }
+    for i in 0..chains.len() {
+        if rows[i].len() <= 2 { continue }
+        room.walls = w.walls_of(chains[i])
+        if !w.rolls_along(mut room, chains[i], rows[i], .Facets(0.003)) { return false }
+    }
     true
+}
+
+/// How far a round may be off the balls that leave it
+enum BallSlack {
+    /// Half of the tolerance, and as much again between two sections
+    Tight
+    /// As far as facets move a ball, and by this share of its radius
+    Facets(f64)
 }
 
 /// Whether the round along one chain is what a ball leaves that rolls along it
@@ -14,34 +50,86 @@ fn EdgeWork.is_rolled(w: EdgeWork, chains: [EdgeChain], rows: [Vec<EdgeCut>]) ->
 /// In a sharp crotch the way of the ball turns tighter than the ball itself. It then comes back into the round
 /// that it left before, while sections one after the other show nothing wrong. A corner without a patch divides the
 /// edge, as the rounds on both sides of it go on until they cross. The ball may reach into the round by `share` of its
-/// radius, and as far as facets move it
-fn EdgeWork.rolls_along(w: EdgeWork, tree: BoxTree, c: EdgeChain, row: [EdgeCut], share: f64) -> bool {
-    let corners: Vec<V3> = []
-    for i in (if c.closed { 0u64 } else { 1 })..c.sides.len() {
-        let (into, out) = c.beside(i)
-        if w.solid.turns_sharply(into, out) { corners.push(w.solid.corner(out)) }
-    }
-    // the pieces between corners. A ring with one corner or more begins somewhere between two, and to look at its
-    // first and last piece apart misses only what comes back over its start
-    let first: u64 = 0
-    let sag = w.sag_beside(c)
-    for k in 0..row.len() {
-        let is_corner = corners.any({ p => p.minus(row[k].at).len() < SPECK })
-        if !is_corner && k + 1 < row.len() { continue }
-        if !w.rolls_past(tree, row[first..(if is_corner { k } else { k + 1 })], sag, share) { return false }
-        first = k + 1
-    }
+/// radius, and as far as facets move it, or by half of the tolerance only
+fn EdgeWork.rolls_along(w: EdgeWork, mut room: BallRoom, c: EdgeChain, row: [EdgeCut], within: BallSlack) -> bool {
+    let sags = w.sags_beside(c)
+    // a ring with one corner or more begins somewhere between two, and to look at its first and last piece apart misses
+    // only what comes back over its start
+    for piece in w.pieces(c, row) { if !w.rolls_past(mut room, piece, row, sags, within) { return false } }
     true
 }
 
-/// How deep a ball that touches both faces reaches into the round that these sections make
-fn EdgeWork.rolled_depth(w: EdgeWork, tree: BoxTree, row: [EdgeCut]) -> f64 {
+/// The sections `first..end` between two sharp corners or ends of an edge
+///
+/// The faces that are only `before` the piece count for the sections up to `half`, and those `past` it for the others.
+/// In a drop with a single corner each side of the tip is past the other one, and both belong to the same piece
+struct EdgePiece { first: u64, half: u64, end: u64, before: Vec<FaceNumber>, past: Vec<FaceNumber> }
+
+/// Bars the faces that a ball does not touch at section `k`
+fn BallRoom.look_at(mut room: BallRoom, piece: EdgePiece, k: u64) { room.beyond = if k < piece.half { piece.before.clone() } else { piece.past.clone() } }
+
+/// The pieces of a row between its sharp corners. The sections at the corners belong to none
+fn EdgeWork.pieces(w: EdgeWork, c: EdgeChain, row: [EdgeCut]) -> Vec<EdgePiece> {
+    let s = w.solid
+    let n = c.sides.len()
+    let corners: Vec<u64> = []
+    for i in (if c.closed { 0u64 } else { 1 })..n {
+        let (into, out) = c.beside(i)
+        if s.turns_sharply(into, out) { corners.push(i) }
+    }
+    if c.closed && corners.len() == 0 { return [EdgePiece { first: 0, half: 0, end: row.len(), before: [], past: [] }] }
+    let out: Vec<EdgePiece> = []
+    let first: u64 = 0
+    // the side where the piece begins
+    let from = if c.closed { corners[corners.len() - 1] } else { 0 }
+    for k in 0..=row.len() {
+        let at: Option<u64> = if k < row.len() { corners.find({ i => s.corner(c.sides[i]).minus(row[k].at).len() < SPECK }) } else { .None }
+        if at is .None && k < row.len() { continue }
+        let to = at ?? if c.closed { corners[0] } else { n }
+        if k > first {
+            // the first and the last piece of a ring are two parts of one, and have a corner at one end only
+            let half = if c.closed && first == 0 { 0 } else if c.closed && k == row.len() { k } else { middle_section(row, first, k) }
+            out.push(EdgePiece { first, half, end: k, before: s.faces_beyond(c.sides[from], c.sides[from]), past: s.faces_beyond(s.pair[c.sides[(to + n - 1) % n]], c.sides[(to + n - 1) % n]) })
+        }
+        first = k + 1
+        from = to
+    }
+    out
+}
+
+/// The section of `first..end` where half of the way along the edge is behind
+fn middle_section(row: [EdgeCut], first: u64, end: u64) -> u64 {
+    let way: Vec<f64> = [0.0]
+    for k in first + 1..end { way.push(way[way.len() - 1] + row[k].at.minus(row[k - 1].at).len()) }
+    let k: u64 = 0
+    while 2.0 * way[k] < way[way.len() - 1] { k += 1 }
+    first + k
+}
+
+/// The faces around the start of `corner` that go off at an angle from the two faces beside an edge
+fn Solid.faces_beyond(s: Solid, corner: u64, edge: u64) -> Vec<FaceNumber> {
+    let own = [edge / 3, s.pair[edge] / 3]
+    let out: Vec<FaceNumber> = []
+    for h in s.fan(corner) {
+        let f = s.faces.of[h / 3]
+        if own.any({ t => s.faces.of[t] == f || s.normal(t).unit().dot(s.normal(h / 3).unit()) >= SAME_FACE }) || out.contains(f) { continue }
+        out.push(f)
+    }
+    out
+}
+
+/// Whether a ball that touches both faces reaches deeper than `slack` into the round that these sections make
+fn EdgeWork.is_cut_into(w: EdgeWork, mut room: BallRoom, piece: EdgePiece, row: [EdgeCut], slack: f64) -> bool {
     let balls: Vec<(V3, f64)> = []
-    for cut in row { if w.solid.ball_beside(tree, cut) is .Some(c) { balls.push((c, cut.radius)) } }
+    for k in piece.first..piece.end {
+        room.look_at(piece, k)
+        let c = w.solid.ball_beside(room, row[k]) ?? continue
+        // a ball that reaches through the wall past a corner belongs to the part of the round that is cut off there
+        if !w.solid.reaches_beyond(room, c, row[k].radius) { balls.push((c, row[k].radius)) }
+    }
     let around = BoxTree.new([Bounds { low: c, high: c }.grown(r) for (c, r) in balls])
     let stack: Vec<u64> = []
     let found: Vec<u64> = []
-    let most: f64 = 0.0
     for cut in row {
         let facets = w.tolerance.facets(cut.radius, cut.angle())
         let ring = cut.ring(facets)
@@ -53,17 +141,27 @@ fn EdgeWork.rolled_depth(w: EdgeWork, tree: BoxTree, row: [EdgeCut]) -> f64 {
             for k in found {
                 // where the radius changes, a smaller ball closer to the edge belongs in front of a wider round
                 let nearer = (cut.radius - balls[k].1).max(0.0) * (steep - 1.0)
-                most = most.max(balls[k].1 - balls[k].0.minus(p).len() - nearer)
+                if balls[k].1 - balls[k].0.minus(p).len() - nearer > slack { return true }
             }
         }
     }
-    most
+    false
 }
 
-/// Whether no ball reaches into the round that these sections make. `sag` is how far the facets of the faces stand
+/// Whether no ball reaches into the round that these sections make. `sags` are how far the facets on both sides stand
 /// off the curves that they are made of
-fn EdgeWork.rolls_past(w: EdgeWork, tree: BoxTree, row: [EdgeCut], sag: f64, share: f64) -> bool {
-    w.rolled_depth(tree, row) <= w.facet_slack(row, sag) + share * widest_of(row)
+fn EdgeWork.rolls_past(w: EdgeWork, mut room: BallRoom, piece: EdgePiece, row: [EdgeCut], sags: (f64, f64), within: BallSlack) -> bool {
+    let part = row[piece.first..piece.end]
+    let sag = sags.0.max(sags.1)
+    let (slack, more) = match within {
+        // where the facets of both sides together stand off their curves by more than the tolerance, a ball on them tells
+        // no more about the round
+        .Tight => (if sags.0 + sags.1 > w.tolerance.chord { w.facet_slack(part, sag) } else { 0.5 * w.tolerance.chord }, 0.5 * w.tolerance.chord)
+        .Facets(share) => (w.facet_slack(part, sag) + share * widest_of(part), w.tolerance.chord)
+    }
+    if w.is_cut_into(mut room, piece, row, slack) { return false }
+    // a ball that grows on its way leaves another shape, for which only the first of the two is known
+    part.any({ c => c.radius != part[0].radius }) || w.stays_on_balls(mut room, piece, row, slack, more)
 }
 
 /// How far facets move a ball that rolls over them
@@ -71,7 +169,7 @@ fn EdgeWork.rolls_past(w: EdgeWork, tree: BoxTree, row: [EdgeCut], sag: f64, sha
 /// That is as much as they sag, but a shallow crease between wide faces is not a facet. Finer facets on the round itself
 /// change nothing
 fn EdgeWork.facet_slack(w: EdgeWork, row: [EdgeCut], sag: f64) -> f64 {
-    w.tolerance.chord.max(Tolerance.standard().chord).max(sag.min(0.05 * widest_of(row)))
+    w.tolerance.chord.max(sag.min(0.05 * widest_of(row)))
 }
 
 fn widest_of(row: [EdgeCut]) -> f64 {
@@ -80,65 +178,133 @@ fn widest_of(row: [EdgeCut]) -> f64 {
     widest
 }
 
-/// The most that a facet beside a chain stands off its curve, taken from its width and the turn to the next facet
+/// The most that a facet beside a chain stands off its curve
 fn EdgeWork.sag_beside(w: EdgeWork, c: EdgeChain) -> f64 {
+    let (left, right) = w.sags_beside(c)
+    left.max(right)
+}
+
+/// The most that a facet on each side of a chain stands off its curve, taken from its width and the turn to the next facet
+fn EdgeWork.sags_beside(w: EdgeWork, c: EdgeChain) -> (f64, f64) {
     let s = w.solid
+    let (left, right): (f64, f64) = (0.0, 0.0)
+    for side in c.sides {
+        left = left.max(s.facet_sag(side / 3))
+        right = right.max(s.facet_sag(s.pair[side] / 3))
+    }
+    (left, right)
+}
+
+/// How far a triangle and those next to it on the same face stand off their curve
+fn Solid.facet_sag(s: Solid, t: u64) -> f64 {
     let most: f64 = 0.0
-    for side in c.sides { for t in [side / 3, s.pair[side] / 3] { for h in (3 * t)..(3 * t + 3) {
+    for h in (3 * t)..(3 * t + 3) {
         // the edge itself may be almost flat in places, and is no side of a facet there
         if !s.is_smooth(h) || s.faces.of[h / 3] != s.faces.of[s.pair[h] / 3] { continue }
         let (n, m) = (s.normal(t).unit(), s.normal(s.pair[h] / 3).unit())
         let along = s.corner(after(h)).minus(s.corner(h)).unit()
         let width = squared(s.corner(after(after(h))).minus(s.corner(h)), along).len()
         most = most.max(width / 2.0 * std.f64.tan(std.f64.atan2(n.cross(m).len(), n.dot(m)) / 4.0))
-    } } }
+    }
     most
 }
 
 /// The center of the ball beside a section, moved until it touches both faces
 ///
 /// A section shows the ball in one plane only, so its center is a little off where the faces bend
-fn Solid.ball_beside(s: Solid, tree: BoxTree, cut: EdgeCut) -> Option<V3> {
-    let .Some(ball) = s.ball_near(tree, cut.place(cut.center), cut.place(cut.left), cut.place(cut.right), cut.radius) else { return .None }
+fn Solid.ball_beside(s: Solid, room: BallRoom, cut: EdgeCut) -> Option<V3> {
+    let .Some(ball) = s.ball_near(room, cut.place(cut.center), cut.place(cut.left), cut.place(cut.right), cut.radius) else { return .None }
     .Some(ball.center)
+}
+
+/// Whether a ball reaches into a face that lies past the corner
+fn Solid.reaches_beyond(s: Solid, room: BallRoom, center: V3, r: f64) -> bool {
+    if room.beyond.len() == 0 { return false }
+    let stack: Vec<u64> = []
+    let found: Vec<u64> = []
+    room.tree.collect(Bounds { low: center, high: center }.grown(r), mut stack, mut found)
+    let least = (r - SPECK) * (r - SPECK)
+    found.any({ t => room.beyond.contains(s.faces.of[t]) && point_gap2(center, s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)) < least })
 }
 
 /// A ball that touches both faces beside an edge
 @derive(Copy) struct RolledBall { center: V3, left: V3, right: V3 }
 
 /// The ball of radius `r` that touches both faces close to `start`, given about where it touches them
-fn Solid.ball_near(s: Solid, tree: BoxTree, start: V3, left: V3, right: V3, r: f64) -> Option<RolledBall> {
+///
+/// Where the ball is as round as a face made of facets, none touches it everywhere. One that touches up to `slack` will do
+fn Solid.ball_near(s: Solid, room: BallRoom, start: V3, left: V3, right: V3, r: f64, slack: f64 = 0.0) -> Option<RolledBall> {
+    // most searches begin close to the ball, and then few facets are near enough to matter
+    for reach in [0.02 * r, 0.5 * r] { if s.ball_within(room, start, left, right, r, slack, reach) is .Some(ball) { return .Some(ball) } }
+    .None
+}
+
+/// The ball that `ball_near` looks for, if its center is no farther than `reach` from the start
+fn Solid.ball_within(s: Solid, room: BallRoom, start: V3, left: V3, right: V3, r: f64, slack: f64, reach: f64) -> Option<RolledBall> {
     let stack: Vec<u64> = []
     let found: Vec<u64> = []
-    tree.collect(Bounds { low: start, high: start }.grown(1.5 * r), mut stack, mut found)
+    room.tree.collect(Bounds { low: start, high: start }.grown(r + reach), mut stack, mut found)
     // each face with the contact that it lies closer to, as seen from the ball
     let (own, other): (Vec<u64>, Vec<u64>) = ([], [])
     let (to_left, to_right) = (left.minus(start).unit(), right.minus(start).unit())
+    let most = (r + reach) * (r + reach)
     for t in found {
+        if !room.walls[t] || room.beyond.contains(s.faces.of[t]) || point_gap2(start, s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)) > most { continue }
+        // the next wall past a corner faces neither of them
+        let n = s.normal(t).unit()
+        if n.dot(to_left).abs().max(n.dot(to_right).abs()) < 0.3 { continue }
         let way = s.nearest_of([t], start).0.minus(start).unit()
         if way.dot(to_left) > way.dot(to_right) { own.push(t) } else { other.push(t) }
     }
     if own.len() == 0 || other.len() == 0 { return .None }
     let c = start
+    let best = c
+    let least = std.f64.INFINITY
     for _ in 0u64..8 {
-        let (p, q) = (s.nearest_of(own, c).0, s.nearest_of(other, c).0)
+        let (p, q) = (s.touch_of(own, c, to_left), s.touch_of(other, c, to_right))
         let (a, b) = (c.minus(p), c.minus(q))
         let (short, far) = (r - a.len(), r - b.len())
-        if short.abs().max(far.abs()) < SPECK { return .Some(RolledBall { center: c, left: p, right: q }) }
+        let gap = short.abs().max(far.abs())
+        if gap < least { least = gap; best = c }
+        if gap < SPECK { break }
         // the least step that brings both distances to the radius
         let (x, y) = (a.unit(), b.unit())
         let along = x.dot(y)
         let square = 1.0 - along * along
-        if square < 1e-6 { return .None }
+        if square < 1e-6 { break }
         c = c.plus(x.times((short - along * far) / square)).plus(y.times((far - along * short) / square))
-        if c.minus(start).len() > 0.5 * r { return .None }
+        if c.minus(start).len() > reach { break }
     }
-    .None
+    if least > slack.max(SPECK) { return .None }
+    .Some(RolledBall { center: best, left: s.touch_of(own, best, to_left), right: s.touch_of(other, best, to_right) })
+}
+
+/// Where a ball around `center` touches some triangles, or would touch them if it were as large as that
+///
+/// In a corner it touches a third face as well, and the contact is the one that lies farthest in the direction `like`.
+/// A face counts as going on past a sharp edge, as the ball of the last section may stand half beside the end of it
+fn Solid.touch_of(s: Solid, triangles: [u64], center: V3, like: V3) -> V3 {
+    let gaps = [point_gap2(center, s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)) for t in triangles]
+    let least = std.f64.INFINITY
+    for gap in gaps { least = least.min(gap) }
+    let reach = std.f64.sqrt(least) + 2.0 * SPECK
+    let best: Option<V3> = .None
+    for i in 0..gaps.len() {
+        if gaps[i] > reach * reach { continue }
+        let t = triangles[i]
+        let p = s.nearest_of([t], center).0
+        let n = s.normal(t).unit()
+        let foot = center.minus(n.times(center.minus(s.corner(3 * t)).dot(n)))
+        if foot.minus(p).len() > SPECK && [3 * t, 3 * t + 1, 3 * t + 2].any({ h => !s.is_smooth(h) && nearest_on(p, s.corner(h), s.corner(after(h))).0.minus(p).len() < SPECK }) { p = foot }
+        if best is .Some(q) { if p.minus(q).dot(like) <= SPECK { continue } }
+        best = .Some(p)
+    }
+    best ?? center
 }
 
 /// The center of the ball that touches both faces beside a section, or else the one of the section
-fn Solid.center_beside(s: Solid, tree: BoxTree, cut: EdgeCut) -> V3 {
-    if cut.radius > 0.0 && s.ball_beside(tree, cut) is .Some(c) { c } else { cut.place(cut.center) }
+fn Solid.center_beside(s: Solid, room: BallRoom, cut: EdgeCut) -> V3 {
+    if cut.radius > 0.0 && s.ball_beside(room, cut) is .Some(c) { c } else { cut.place(cut.center) }
 }
 
 /// The section of a ball that touches both faces, square to `way`. Its outer corner hangs on the edge at `foot`
@@ -152,4 +318,76 @@ fn EdgeWork.cut_of_ball(w: EdgeWork, ball: RolledBall, way: V3, foot: V3, r: f64
         left_out: left.plus(na.times(margin)), right_out: right.plus(nb.times(margin)),
         ridge: na.plus(nb).times(margin / (1.0 + na.dot(nb)).max(0.05)),
     }
+}
+
+/// The ball that touches both faces beside a section, close to the ball that the section has
+fn Solid.ball_of(s: Solid, room: BallRoom, cut: EdgeCut, slack: f64) -> Option<RolledBall> {
+    if cut.radius > 0.0 { s.ball_near(room, cut.place(cut.center), cut.place(cut.left), cut.place(cut.right), cut.radius, slack) } else { .None }
+}
+
+/// The way that a ball rolls, which is square to both of its contacts. 0 where these lie opposite to each other
+fn RolledBall.way(b: RolledBall) -> V3 { b.left.minus(b.center).cross(b.right.minus(b.center)).unit() }
+
+/// The ball after a small step, once it touches both faces again
+fn Solid.ball_after(s: Solid, room: BallRoom, b: RolledBall, step: V3, r: f64, slack: f64) -> Option<RolledBall> {
+    s.ball_near(room, b.center.plus(step), b.left.plus(step), b.right.plus(step), r, slack)
+}
+
+/// Whether some ball comes as close to a point as `slack`. The search begins at the ball `from`
+///
+/// The ball that comes closest has the point beside it, square to its way
+fn Solid.has_ball_at(s: Solid, room: BallRoom, from: RolledBall, r: f64, p: V3, slack: f64) -> bool {
+    let ball = from
+    // where the way bends a lot, only a short step leads to the next ball
+    let longest = std.f64.INFINITY
+    for _ in 0u64..24 {
+        if p.minus(ball.center).len() <= r + slack { return true }
+        let way = ball.way()
+        let far = p.minus(ball.center).dot(way)
+        if far.abs() < SPECK { return false }
+        let step = std.f64.clamp(far, -longest, longest)
+        match s.ball_after(room, ball, way.times(step), r, slack) { .Some(next) => { ball = next }, .None => { longest = 0.5 * step.abs() } }
+        // so near to a place without a ball no other one is found
+        if longest < SPECK { return false }
+    }
+    false
+}
+
+/// Whether every place of the round that these sections make has a ball that leaves it, up to `slack`
+///
+/// `is_cut_into` finds what lies inside of a ball. This finds what no ball comes to, at the sections and halfway
+/// between two of them, where facets may lie off by `more`
+fn EdgeWork.stays_on_balls(w: EdgeWork, mut room: BallRoom, piece: EdgePiece, row: [EdgeCut], slack: f64, more: f64) -> bool {
+    let s = w.solid
+    let balls: Vec<Option<RolledBall>> = Vec.filled(row.len(), .None)
+    let facets: u64 = 4
+    for k in piece.first..piece.end {
+        room.look_at(piece, k)
+        balls[k] = s.ball_of(room, row[k], slack)
+        let own = w.tolerance.facets(row[k].radius, row[k].angle())
+        if own > facets { facets = own }
+    }
+    let last: Option<(Vec<V3>, RolledBall)> = .None
+    for k in piece.first..piece.end {
+        let r = row[k].radius
+        // a section without a ball of its own is measured from the one before it, or behind it
+        let beside = [j for j in [k, if k > 0 { k - 1 } else { k }, k + 1] if j < balls.len() && balls[j] is .Some(_)]
+        if beside.len() == 0 { return false }
+        let ball = balls[beside[0]] ?? return false
+        room.look_at(piece, k)
+        let ring = row[k].ring(facets)
+        for p in ring[0..=facets] { if !s.has_ball_at(room, ball, r, p, slack) { return false } }
+        if last is .Some((points, before)) {
+            // on a long straight way a walk from one end would miss a small ball
+            let from = s.ball_near(room, midway(before.center, ball.center), midway(before.left, ball.left), midway(before.right, ball.right), r, slack) ?? before
+            for i in 0..=facets {
+                let p = midway(points[i], ring[i])
+                // a wide step leaves a flat that cuts into the balls on both sides of it
+                let near = p.minus(before.center).len().min(p.minus(ball.center).len())
+                if near < r - slack - more || !s.has_ball_at(room, from, r, p, slack + more) { return false }
+            }
+        }
+        last = .Some((ring, ball))
+    }
+    true
 }

@@ -1,0 +1,95 @@
+namespace cad
+
+/// A slab and a post of 2x by 2y mm that leans in it, with uprights of the radii `soft`
+fn slab_and_post(x: f64, y: f64, soft: [f64; 4], turn: f64, tilt: f64, t: Tolerance = Tolerance.standard()) -> (Solid, Solid) fails { ShapeError, FeatureError } {
+    let post = box(2.0 * x, 2.0 * y, 50.0, .Center(v3(0.0, 0.0, 10.0)))?
+    let at = [v3(x, y, 10.0), v3(-x, y, 10.0), v3(-x, -y, 10.0), v3(x, -y, 10.0)]
+    for k in 0u64..4 { post = fillet(post, post.edges_at([at[k]])?, soft[k], t)? }
+    (box(200.0, 200.0, 40.0, .Center(v3(0.0, 0.0, -20.0)))?, post.moved(Affine.turn_z(turn).then(Affine.turn_x(tilt)))?)
+}
+
+test "the foot of a post that leans any way is on its ball" {
+    let (slab, post) = slab_and_post(6.0, 6.0, [1.0, 1.0, 1.0, 1.0], 30.0, 20.0)?
+    for r in [0.5f64, 1.0, 2.5, 4.0] {
+        let made = rounded_crotch(slab, post, r)?
+        assert sound(made) && made.euler() == 2 && off_the_ball(made, slab, post, r) < 0.02
+    }
+    // four different uprights
+    let (floor, wide) = slab_and_post(4.76, 25.38, [0.58, 1.79, 2.41, 2.65], 159.0, 18.6)?
+    let made = rounded_crotch(floor, wide, 5.12)?
+    assert sound(made) && made.euler() == 2 && off_the_ball(made, floor, wide, 5.12) < 0.02
+}
+
+test "a wide foot around very sharp uprights keeps to the tolerance" {
+    for (t, most) in [(Tolerance.standard(), 0.015f64), (Tolerance.new(0.001, 5.0)?, 0.0015)] {
+        let (slab, post) = slab_and_post(6.0, 6.0, [0.3, 0.3, 0.3, 0.3], 0.0, 0.0, t)?
+        let s = union(slab, post)?
+        let made = fillet(s, s.edges_at([v3(6.0, 0.0, 0.0), v3(0.0, 6.0, 0.0), v3(-6.0, 0.0, 0.0), v3(0.0, -6.0, 0.0)])?, 8.0, t)?
+        let seen: u64 = 0
+        let worst: f64 = 0.0
+        for h in 0..made.corners.len() {
+            // the places in the middle of an edge lie deepest. Both ways that the round bends add to it
+            let p = midway(made.corner(h), made.corner(after(h)))
+            let (x, y) = ((p.x.abs() - 5.7).max(0.0), (p.y.abs() - 5.7).max(0.0))
+            let away = (x * x + y * y).sqrt() - 0.3
+            if p.z < 0.05 || p.z > 7.95 || away < 0.05 || away > 7.95 { continue }
+            let deep = 8.0 - ((8.0 - away) * (8.0 - away) + (8.0 - p.z) * (8.0 - p.z)).sqrt()
+            worst = worst.max(deep.abs())
+            seen += 1
+        }
+        assert worst < most
+        assert seen > 1000 && sound(made) && made.euler() == 2
+    }
+}
+
+test "a foot that a leaning post has no room for is refused with the largest that works" {
+    let (slab, post) = slab_and_post(8.1626, 14.7582, [0.3297, 0.4651, 2.3162, 1.1858], 13.1025, 21.615)?
+    let s = union(slab, post)?
+    let turned = Affine.turn_z(13.1025).then(Affine.turn_x(21.615))
+    let up = turned.vector(v3(0.0, 0.0, 1.0))
+    let feet: Vec<V3> = [turned.point(p).minus(up.times(turned.point(p).z / up.z)) for p in [v3(8.1626, 0.0, 0.0), v3(0.0, 14.7582, 0.0), v3(-8.1626, 0.0, 0.0), v3(0.0, -14.7582, 0.0)]]
+    let ring = s.edges_at(feet)?
+    let (radius, at) = match fillet_room(s, ring, 5.5547)? { .Enough => (0.0f64, ORIGIN), .Limited { radius, at } => (radius, at) }
+    assert radius > 4.0 && radius < 5.5547 && at.z == 0.0
+    let made = fillet(s, ring, radius)?
+    assert sound(made) && made.euler() == 2 && off_the_ball(made, slab, post, radius) < 0.03
+}
+
+test "a round between two walls of a thin tube is on its ball" {
+    // the ball is as wide as half of the wall, and touches the far side of it as well
+    let tube = cut(cylinder(3.0, 10.0)?, cylinder(2.6, 10.0)?)?
+    let made = fillet(tube, tube.edges_at([v3(3.0, 0.0, 10.0)])?, 0.2)?
+    // Pappus: a square of 0.2 mm less a quarter of a circle, whose centroid is 0.2 (1 - 2/3 / (4 - pi)) off its corner
+    let area = 0.04 * (1.0 - std.f64.PI / 4.0)
+    let away = 3.0 - 0.2 * (10.0 - 3.0 * std.f64.PI) / (12.0 - 3.0 * std.f64.PI)
+    assert sound(made) && near(tube.volume() - made.volume(), 2.0 * std.f64.PI * away * area, 0.02 * area * 19.0)
+}
+
+test "a filling that would stand out past the side of a slab is refused" {
+    // the edge of the wall ends on one side of the slab, `off` before its corner, and leans by 30 degrees from the other
+    let (sin, cos) = (0.5f64, 0.75f64.sqrt())
+    for (off, size, fits) in [(1.0f64, 2.0f64, false), (1.0, 0.8, true), (5.0, 2.0, true)] {
+        let slab = box(80.0, 80.0, 5.0, .Center(v3(0.0, 0.0, -2.5)))?
+        let block = box(200.0, 200.0, 200.0, .Center(v3(100.0, 0.0, 0.0)))?.moved(Affine.turn_z(30.0).then(Affine.shift(v3(off - 40.0, 40.0, 0.0))))?
+        let s = union(slab, intersect(box(80.0, 80.0, 14.0, .Center(v3(0.0, 0.0, 7.0)))?, block)?)?
+        let edge = s.edges_at([v3(off - 40.0 + 30.0 * sin, 40.0 - 30.0 * cos, 0.0)])?
+        for made in [try fillet(s, edge, size), try chamfer(s, edge, .Even(size))] {
+            assert made is .Ok(_) == fits
+            if made is .Ok(m) { assert sound(m) && near(m.bounds().low.x, -40.0, 1e-9) && near(m.bounds().high.y, 40.0, 1e-9) }
+        }
+        if fits { continue }
+        // the corner of the slab is so far away from the edge. Up to 0.02 mm count as facets
+        assert fillet_room(s, edge, size)? is .Limited { radius, at: _ } && near(radius, off * cos, 0.03)
+    }
+}
+
+test "a round may be wider than half of a plate" {
+    // the ball reaches through the plate, but rolls on its top and its side only
+    let plate = Loop.rounded_rectangle(80.0, 140.0, 14.0)?.drawing()?.on(Plane.named(.Xy, 0.0)?).extrude(3.0)?
+    let made = fillet(plate, plate.edges_at([v3(40.0, 0.0, 3.0)])?, 2.0)?
+    // Pappus around the corners, and four straight sides
+    let area = 4.0 - std.f64.PI
+    let inward = 2.0 * (10.0 - 3.0 * std.f64.PI) / (12.0 - 3.0 * std.f64.PI)
+    let around = 2.0 * (52.0 + 112.0) + 2.0 * std.f64.PI * (14.0 - inward)
+    assert sound(made) && near(plate.volume() - made.volume(), area * around, 0.01 * 3.2 * around)
+}

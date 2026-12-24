@@ -4,8 +4,8 @@ namespace cad
 ///
 /// `of` says for each triangle which of the known surfaces in `rounds` it stands for, counted from 1, or 0
 ///
-/// `lids` has the triangles that close it far off the surface at mixed corners
-struct EdgeTool { soup: Soup, rounds: Vec<Surface> = [], of: Vec<u64> = [], lids: Vec<[V3; 3]> = [] }
+/// `lids` has the triangles that close it far off the surface at mixed corners, and `backs` those behind its rounds
+struct EdgeTool { soup: Soup, rounds: Vec<Surface> = [], of: Vec<u64> = [], lids: Vec<[V3; 3]> = [], backs: Vec<[V3; 3]> = [] }
 
 /// Gives all triangles since the last call to a round
 fn EdgeTool.mark(mut t: EdgeTool, round: u64) { while t.of.len() < t.soup.corners.len() / 3 { t.of.push(round) } }
@@ -32,9 +32,12 @@ fn EdgeTool.ring(mut t: EdgeTool, points: [V3]) -> Vec<u64> {
 ///
 /// Around a rim as wide as the ball, all contacts on one face are a single point
 fn EdgeTool.ring_after(mut t: EdgeTool, points: [V3], last: [u64], weld: f64) -> Vec<u64> {
+    let n = points.len()
+    // the last three points go around the edge, and the first and last of them lie outside of the solid
+    let wide = out_weld(weld, points[n - 3].minus(points[n - 4]).len())
     let out: Vec<u64> = []
     for i in 0..points.len() {
-        if last.len() > 0 && t.soup.points[last[i]].minus(points[i]).len() < weld { out.push(last[i]); continue }
+        if last.len() > 0 && t.soup.points[last[i]].minus(points[i]).len() < (if i + 3 == n || i + 1 == n { wide } else { weld }) { out.push(last[i]); continue }
         out.push(t.soup.points.len())
         t.soup.points.push(points[i])
     }
@@ -49,9 +52,16 @@ fn EdgeTool.tube(mut t: EdgeTool, a: [u64], b: [u64], round: u64 = 0) {
         t.mark(if i > 0 && i + 3 < a.len() { round } else { 0 })
         let j = (i + 1) % a.len()
         if a[i] == b[i] && a[j] == b[j] { continue }
+        let old = t.soup.corners.len()
         if a[i] == b[i] { t.soup.triangle(a[i], a[j], b[j]) }
         else if a[j] == b[j] { t.soup.triangle(a[i], a[j], b[i]) }
         else { t.soup.quad(a[i], a[j], b[j], b[i]) }
+        // the last three strips go around the edge, from one face to the other
+        if i + 4 < a.len() { continue }
+        for c in 0..(t.soup.corners.len() - old) / 3 {
+            let first = old + 3 * c
+            t.backs.push([t.soup.points[t.soup.corners[first]], t.soup.points[t.soup.corners[first + 1]], t.soup.points[t.soup.corners[first + 2]]])
+        }
     }
     t.mark(0)
 }
@@ -115,7 +125,7 @@ fn EdgeTool.ball_patch(mut t: EdgeTool, left: [u64], right: [u64], base: [u64], 
 /// The tool for all chosen edges, and the places that must stay on the finished surface
 ///
 /// `contacts` has the lines where the rounds touch the faces beside miters. The rounds there may take a part of each other
-struct EdgeMade { tool: Solid, touches: Vec<V3>, contacts: Vec<ContactLine> = [], lids: Vec<[V3; 3]> }
+struct EdgeMade { tool: Solid, touches: Vec<V3>, contacts: Vec<ContactLine> = [], lids: Vec<[V3; 3]>, backs: Vec<[V3; 3]> = [] }
 
 /// Points of the line where a round touches a face. On a flat face they are exact
 struct ContactLine { points: Vec<V3>, is_flat: bool }
@@ -219,8 +229,8 @@ fn EdgeWork.single_tool(w: EdgeWork, chains: [EdgeChain], plan: EdgePlan) -> Edg
         }
     }
     t.mark(0)
-    let lids = t.lids.clone()
-    EdgeMade { tool: t.solid()?, touches, lids }
+    let (lids, backs) = (t.lids.clone(), t.backs.clone())
+    EdgeMade { tool: t.solid()?, touches, lids, backs }
 }
 
 fn moved_by(points: [V3], by: V3) -> Vec<V3> { [p.plus(by) for p in points] }
@@ -577,11 +587,54 @@ fn EdgeRow.widened(r: EdgeRow, w: EdgeWork) -> Vec<EdgeCut> fails { FeatureError
         rises.push(rise)
     }
     let out = r.in_order(w, cuts, between, extra, rises)
-    if w.form is .Round(stops) { if stops.all({ s => s.1 == stops[0].1 }) && out.len() > 2 && !w.rolls_along(w.solid.tree(0.0), r.chain, out, 0.0) {
-        r.follow_the_ball(w, mut cuts, mut between)
-        return r.in_order(w, cuts, between, extra, rises)
-    } }
-    out
+    if !(w.form is .Round(stops) && stops.all({ s => s.1 == stops[0].1 })) || out.len() <= 2 { return out }
+    let room = BallRoom { tree: w.solid.tree(0.0), walls: w.walls_of(r.chain) }
+    if r.is_good(w, mut room, out, .Tight) { return out }
+    if r.on_balls(w, mut room, out) is .Some(better) { return better }
+    if r.is_good(w, mut room, out, .Facets(0.0)) { return out }
+    // where the first sections lie in no order, too few of them are left. Those on the path of the ball are in order
+    r.follow_the_ball(w, mut cuts, mut between)
+    let followed = r.in_order(w, cuts, between, extra, rises)
+    r.on_balls(w, mut room, followed) ?? followed
+}
+
+/// The sections remade from true balls, if a tool goes with them
+fn EdgeRow.on_balls(r: EdgeRow, w: EdgeWork, mut room: BallRoom, row: [EdgeCut]) -> Option<Vec<EdgeCut>> {
+    let close: Option<Vec<EdgeCut>> = .None
+    for swings in [false, true] { for keeps in [false, true] { for hung in [ToolCorner.Square, .Kept] {
+        let made = w.on_true_balls(mut room, r.chain, row, Remake { hung, keeps, swings })
+        // the tool can only be better with another outer corner, and not the round
+        if !w.rolls_along(mut room, r.chain, made, .Facets(0.0)) { break }
+        if !w.makes_a_tool(made, r.chain.closed) { continue }
+        // one that is only as close as facets allow has to wait for a better one
+        if w.rolls_along(mut room, r.chain, made, .Tight) { return .Some(made) }
+        if close is .None { close = .Some(made) }
+    } } }
+    close
+}
+
+/// Whether these sections make the round of a ball, with a tool that does not pass through itself
+fn EdgeRow.is_good(r: EdgeRow, w: EdgeWork, mut room: BallRoom, row: [EdgeCut], within: BallSlack) -> bool {
+    w.rolls_along(mut room, r.chain, row, within) && w.makes_a_tool(row, r.chain.closed)
+}
+
+/// Whether the sections make a tool that does not pass through itself
+fn EdgeWork.makes_a_tool(w: EdgeWork, row: [EdgeCut], closed: bool) -> bool {
+    let facets = w.least
+    for cut in row { let own = w.tolerance.facets(cut.radius, cut.angle()); if own > facets { facets = own } }
+    let t = EdgeTool { soup: Soup { points: [], corners: [] } }
+    let first: Vec<u64> = []
+    let last: Vec<u64> = []
+    for cut in row {
+        let ring = t.ring_after(cut.ring(facets), last, w.weld())
+        if last.len() > 0 { t.tube(last, ring) } else { first = ring.clone() }
+        last = ring
+    }
+    if closed { t.tube(last, first) } else {
+        t.cap(first, false)
+        t.cap(last, true)
+    }
+    (try t.solid()) is .Ok(_)
 }
 
 /// All sections in a row, without those that would run into others, and with the outside of the tool raised by `extra`
@@ -610,9 +663,10 @@ fn EdgeRow.in_order(r: EdgeRow, w: EdgeWork, cuts: [EdgeCut], between: [Vec<Edge
 /// there are show it, and better ones show it better
 fn EdgeRow.follow_the_ball(r: EdgeRow, w: EdgeWork, mut cuts: Vec<EdgeCut>, mut between: Vec<Vec<EdgeCut>>) {
     let many = cuts.len()
-    let tree = w.solid.tree(0.0)
+    let room = BallRoom { tree: w.solid.tree(0.0), walls: w.walls_of(r.chain) }
     let reach = STEADY * w.tolerance.chord
     let sharp: Vec<bool> = [r.is_sharp(w, k) for k in 0..many]
+    let last_off = std.f64.INFINITY
     for _ in 0u64..12 {
         let row: Vec<EdgeCut> = []
         let start: Vec<u64> = []
@@ -627,31 +681,35 @@ fn EdgeRow.follow_the_ball(r: EdgeRow, w: EdgeWork, mut cuts: Vec<EdgeCut>, mut 
             }
         }
         let n = row.len()
-        let path: Vec<V3> = [w.solid.center_beside(tree, cut) for cut in row]
+        let path: Vec<V3> = [w.solid.center_beside(room, cut) for cut in row]
         let off: f64 = 0.0
         for i in 0..n { off = off.max(path[i].minus(row[i].place(row[i].center)).len()) }
         let points: Vec<Option<V3>> = [.Some(p) for p in path]
         let planes: Vec<V3> = [cut.plane for cut in row]
+        // with steps of an even length instead, more posts that lean have a foot that fails
         let ways: Vec<V3> = [circle_way(steps_beside(points, corners, r.chain.closed, planes, reach, i, .AtPoint)) ?? planes[i] for i in 0..n]
         for k in 0..many {
             let i = start[k]
             let is_end = !r.chain.closed && (k == 0 || k + 1 == many)
             let turns = !is_end && !sharp[k] && cuts[k].is_square()
-            if turns && r.cut_on_path(w, tree, path[i], ways[i], r.at(k), cuts[k]) is .Some(cut) { cuts[k] = cut }
+            if turns && r.cut_on_path(w, room, path[i], ways[i], r.at(k), cuts[k]) is .Some(cut) { cuts[k] = cut }
             if between[k].len() == 0 || !row[i].is_square() || !row[(i + 1) % n].is_square() { continue }
             let end = i + between[k].len() + 1
             let part: Vec<EdgeCut> = [row[j % n] for j in i..=end]
             let part_path: Vec<V3> = [path[j % n] for j in i..=end]
             let part_ways: Vec<V3> = [ways[j % n] for j in i..=end]
-            between[k] = r.spread_on_path(w, tree, k, part, part_path, part_ways)
+            between[k] = r.spread_on_path(w, room, k, part, part_path, part_ways)
         }
         // the sections of this turn are better than the ones that were measured
         if off < 0.5 * w.tolerance.chord { break }
+        // where no ball fits, no turn gets any closer
+        if off > 0.8 * last_off { break }
+        last_off = off
     }
 }
 
 /// The sections between a place and the next one, at even steps of a path that sections there have shown
-fn EdgeRow.spread_on_path(r: EdgeRow, w: EdgeWork, tree: BoxTree, k: u64, cuts: [EdgeCut], path: [V3], ways: [V3]) -> Vec<EdgeCut> {
+fn EdgeRow.spread_on_path(r: EdgeRow, w: EdgeWork, room: BallRoom, k: u64, cuts: [EdgeCut], path: [V3], ways: [V3]) -> Vec<EdgeCut> {
     let last = path.len() - 1
     // how far the ball has come, and how far the contacts swing and turn on the whole way
     let far: Vec<f64> = [0.0]
@@ -674,7 +732,7 @@ fn EdgeRow.spread_on_path(r: EdgeRow, w: EdgeWork, tree: BoxTree, k: u64, cuts: 
         let t = if far[i] - far[i - 1] < 1e-9 { 0.5 } else { (goal - far[i - 1]) / (far[i] - far[i - 1]) }
         let way = ways[i - 1].times(1.0 - t).plus(ways[i].times(t)).unit()
         let center = path[i - 1].times(1.0 - t).plus(path[i].times(t))
-        if r.cut_on_path(w, tree, center, way, r.along_edge(k, share), cuts[if t < 0.5 { i - 1 } else { i }]) is .Some(cut) { out.push(cut) }
+        if r.cut_on_path(w, room, center, way, r.along_edge(k, share), cuts[if t < 0.5 { i - 1 } else { i }]) is .Some(cut) { out.push(cut) }
     }
     out
 }
@@ -683,7 +741,7 @@ fn EdgeRow.spread_on_path(r: EdgeRow, w: EdgeWork, tree: BoxTree, k: u64, cuts: 
 ///
 /// Its plane may cross a bent edge at several places, and only one of them has this ball beside it
 /// Beside a very narrow crotch it may miss the edge that belongs to the ball, so there the ball alone gives the section
-fn EdgeRow.cut_on_path(r: EdgeRow, w: EdgeWork, tree: BoxTree, center: V3, way: V3, foot: V3, like: EdgeCut) -> Option<EdgeCut> {
+fn EdgeRow.cut_on_path(r: EdgeRow, w: EdgeWork, room: BallRoom, center: V3, way: V3, foot: V3, like: EdgeCut) -> Option<EdgeCut> {
     let n = r.points.len()
     let best: Option<EdgeCut> = .None
     let nearest: f64 = std.f64.INFINITY
@@ -702,7 +760,7 @@ fn EdgeRow.cut_on_path(r: EdgeRow, w: EdgeWork, tree: BoxTree, center: V3, way: 
     if best is .Some(cut) { return .Some(cut) }
     let from = like.place(like.center)
     let (left, right) = (center.plus(like.place(like.left).minus(from)), center.plus(like.place(like.right).minus(from)))
-    let .Some(ball) = w.solid.ball_near(tree, center, left, right, like.radius) else { return .None }
+    let .Some(ball) = w.solid.ball_near(room, center, left, right, like.radius) else { return .None }
     .Some(w.cut_of_ball(ball, way, foot, like.radius))
 }
 
@@ -988,7 +1046,7 @@ fn EdgeWork.apply(w: EdgeWork) -> Solid fails { FeatureError } {
     if whole.any({ c => c.closed }) && w.form is .Round(stops) { for stop in stops { if stop.1 != stops[0].1 { fail .BadEdge } } }
     let miters: Vec<EdgeMiter> = []
     let chains = w.mitered(whole, mut miters)?
-    let EdgeMade { tool: made, touches, contacts, lids } = w.tool(chains, miters, turns)?
+    let EdgeMade { tool: made, touches, contacts, lids, backs } = w.tool(chains, miters, turns)?
     // the tool reaches a little past the faces, where there may be a second wall or another part
     let solid_tree = w.solid.tree(0.0)
     let change = if turns > 0.0 { try intersect(w.solid, made) } else { try cut(made, w.solid) }
@@ -1002,6 +1060,7 @@ fn EdgeWork.apply(w: EdgeWork) -> Solid fails { FeatureError } {
     }
     let result = if turns > 0.0 { core(try cut(w.solid, made))? } else { core(try union(w.solid, made))? }
     let result = w.without_slivers(w.without_chips(result, lids, chains)?, chains)?
+    if w.shows_back(result, made.bounds(), backs, solid_tree, chains) { fail .TooLarge }
     // a contact that is gone was taken away by the round of another edge
     let tree = result.tree(0.0)
     let slack = 2.0 * w.tolerance.chord + 1e-3
@@ -1016,6 +1075,29 @@ fn EdgeWork.apply(w: EdgeWork) -> Solid fails { FeatureError } {
         if old.len() > 0 && !old.any({ p => tree.touches(result, p, off) }) { fail .TooLarge }
     }
     result.proven_near(w.solid, made.bounds())?
+}
+
+/// Whether the back of a tool shows on the result
+///
+/// It belongs into the solid or in front of it. Where it swings out, the round itself may still be right, and nothing
+/// else tells that something is left beside it or stands out
+fn EdgeWork.shows_back(w: EdgeWork, result: Solid, room: Bounds, backs: [[V3; 3]], old: BoxTree, chains: [EdgeChain]) -> bool {
+    let around = BoxTree.new([Bounds.none().with(b[0]).with(b[1]).with(b[2]) for b in backs])
+    // between coarse facets a tool cannot follow the face any closer than they do
+    let slack = 2.0 * w.tolerance.chord + 1e-3
+    let sag: f64 = 0.0
+    for c in chains { sag = sag.max(w.sag_beside(c)) }
+    slack += sag
+    let stack: Vec<u64> = []
+    let found: Vec<u64> = []
+    for t in 0..result.triangle_count() {
+        let p = result.corner(3 * t).plus(result.corner(3 * t + 1)).plus(result.corner(3 * t + 2)).times(1.0 / 3.0)
+        if room.gap2(Bounds { low: p, high: p }) > 0.0 { continue }
+        found.clear()
+        around.collect(Bounds { low: p, high: p }.grown(SPECK), mut stack, mut found)
+        if found.any({ k => point_gap2(p, backs[k][0], backs[k][1], backs[k][2]) < SPECK * SPECK }) && !old.touches(w.solid, p, slack) { return true }
+    }
+    false
 }
 
 /// Whether a point lies within `slack` of the surface that the tree is made of

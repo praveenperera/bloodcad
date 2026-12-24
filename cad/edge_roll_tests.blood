@@ -1,5 +1,23 @@
 namespace cad
 
+/// The ball that touches both solids and comes closest to `v`, looked for from the center `start`
+fn ball_closest_to(p: Solid, tree_p: BoxTree, q: Solid, tree_q: BoxTree, radius: f64, v: V3, start: V3) -> V3 {
+    let c = start
+    for _ in 0u64..16 {
+        let (a, b) = (c.minus(p.nearest_point(tree_p, c)), c.minus(q.nearest_point(tree_q, c)))
+        let (x, y) = (a.unit(), b.unit())
+        let along = x.dot(y)
+        let (short, other) = (radius - a.len(), radius - b.len())
+        // the least step that brings both distances to the radius
+        let square = (1.0 - along * along).max(1e-6)
+        c = c.plus(x.times((short - along * other) / square)).plus(y.times((other - along * short) / square))
+        // of all balls the one that is closest, which left this point
+        let way = x.cross(y).unit()
+        c = c.plus(way.times(v.minus(c).dot(way)))
+    }
+    c
+}
+
 /// How far a round between two solids is from what a ball leaves that rolls along both of them, in mm
 ///
 /// Finds the ball that touches both solids at each point of the round. The point has to lie on that ball, and in none
@@ -10,27 +28,24 @@ fn off_the_ball(made: Solid, p: Solid, q: Solid, radius: f64) -> f64 {
     for h in 0..made.corners.len() { normals[made.corners[h]] = normals[made.corners[h]].plus(made.normal(h / 3).unit()) }
     let round: Vec<V3> = []
     let centers: Vec<V3> = []
-    let worst: f64 = 0.0
     for i in 0..made.points.len() {
         let v = made.points[i]
         // points at the rim of the round lie on one of the solids and tell nothing
         if p.nearest_point(tree_p, v).minus(v).len().min(q.nearest_point(tree_q, v).minus(v).len()) < 0.02 + 0.002 * radius { continue }
-        let c = v.plus(normals[i].unit().times(radius))
-        for _ in 0u64..16 {
-            let (a, b) = (c.minus(p.nearest_point(tree_p, c)), c.minus(q.nearest_point(tree_q, c)))
-            let (x, y) = (a.unit(), b.unit())
-            let along = x.dot(y)
-            let (short, other) = (radius - a.len(), radius - b.len())
-            // the least step that brings both distances to the radius
-            let square = (1.0 - along * along).max(1e-6)
-            c = c.plus(x.times((short - along * other) / square)).plus(y.times((other - along * short) / square))
-            // of all balls the one that is closest, which left this point
-            let way = x.cross(y).unit()
-            c = c.plus(way.times(v.minus(c).dot(way)))
-        }
-        worst = worst.max((c.minus(v).len() - radius).abs())
         round.push(v)
-        centers.push(c)
+        centers.push(ball_closest_to(p, tree_p, q, tree_q, radius, v, v.plus(normals[i].unit().times(radius))))
+    }
+    // the normal beside narrow triangles leads some searches astray, and the ball of the closest good point does not
+    let is_good = [(centers[i].minus(round[i]).len() - radius).abs() < 0.01 for i in 0..round.len()]
+    let worst: f64 = 0.0
+    for i in 0..round.len() {
+        if !is_good[i] {
+            let start = centers[i]
+            let least = std.f64.INFINITY
+            for k in 0..round.len() { if is_good[k] && round[k].minus(round[i]).len() < least { least = round[k].minus(round[i]).len(); start = centers[k] } }
+            centers[i] = ball_closest_to(p, tree_p, q, tree_q, radius, round[i], start)
+        }
+        worst = worst.max((centers[i].minus(round[i]).len() - radius).abs())
     }
     let balls = BoxTree.new([Bounds { low: c, high: c }.grown(radius) for c in centers])
     let stack: Vec<u64> = []
