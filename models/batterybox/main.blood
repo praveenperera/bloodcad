@@ -55,6 +55,7 @@ layer Build: kit.Builder {
         let design = kit.Design.new(printer)
         let box = design.part("box", whole.first(), .{ most_reach: .Some(1.5) })?
         let lid = design.part("lid", whole.second(), .{ place: whole.place.map(), most_reach: .Some(1.5) })?
+        design.latch(box, latch)?
         if whole.extra is .Some(pin) { design.part("pin", pin.solid, .{ place: pin.place.map() })? }
 
         // a finger holds the arm while the lid goes over to the back

@@ -52,6 +52,7 @@ layer Build: kit.Builder {
 
         let design = kit.Design.new(printer)
         let box = design.part("cardbox", cad.union(whole.first(), whole.second())?, .{ bodies: 2, body_gap: .Gap(GAP), most_reach: .Some(1.0) })?
+        design.latch(box, latch)?
         let (tray, lid) = (box.body_at(cad.v3(long / 2.0, front + s.wall + 5.0, 1.0)), box.body_at(cad.v3(long / 2.0, -front - 5.0, 1.0)))
         // a finger holds the arm while the lid goes over the box and back
         // its hinge gives way downward by more than the lid is above the rim, so the rim lifts it a little

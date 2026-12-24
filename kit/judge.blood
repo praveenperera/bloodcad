@@ -48,6 +48,8 @@ namespace kit
     Rest
     /// How far a part can go one way before another one stops it
     Play
+    /// What it takes to open a latch
+    Latch
 }
 
 fn CheckKind.name(k: CheckKind) -> str {
@@ -75,6 +77,7 @@ fn CheckKind.name(k: CheckKind) -> str {
         .Movement => "movement"
         .Rest => "rest"
         .Play => "play"
+        .Latch => "latch"
     }
 }
 

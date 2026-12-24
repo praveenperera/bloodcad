@@ -1,0 +1,17 @@
+namespace kit
+
+const ARM: cad.SnapLatchSpec = cad.SnapLatchSpec { length: 26.0, thickness: 1.6, height: 12.4, lid: 2.0, grip: 0.9, allowed_strain: 0.02, modulus: 2400.0 }
+
+test "a design tells what it takes to open its latch" {
+    provide { std.tasks.PoolTasks } {
+        let latch = cad.snap_latch(ARM)?
+        let design = Design.new(Printer.unmeasured())
+        let front = design.part("front", cad.union(latch.arm, cad.box(60.0, 10.0, 10.0, .Corner(cad.v3(-10.0, 0.0, 0.0)))?)?)?
+        design.latch(front, latch)?
+        let lines = lines_of(checks_of(design)?, .Latch)
+        // the beam of cad/joint_latch_tests.blood takes 1.21674 N at the end of its tab, 2.19949 N at its nose, and 25.4615 N from below
+        std.test.assert_eq("the line of the latch", lines, ["  ok   latch front: 1.2167 N (must be 1 to 10) at the end of its tab opens it, and 2.2 N at its nose. The lid may push up with 25.5 N\n"])
+        let other = Design.new(Printer.unmeasured())
+        assert (try other.latch(front, latch)) is .Err(e) && e.reason.contains("has no part")
+    }
+}

@@ -780,6 +780,7 @@ are checked before that rounding.
 | `movement` | The smallest gap between parts of a [movement](#parts-that-move), in mm, to within 0.05. For parts that meet, how deep they go into each other | `gap`, or no contact | fails |
 | `rest` | How far a part has to climb in a movement after all have sunk onto each other, in mm | `climb`, 0.05 | fails |
 | `play` | How far a part [can go](#how-far-a-part-can-go) one way before another one stops it, in mm or degrees | the reach that you ask for | fails |
+| `latch` | What a finger needs to open a [latch](joints.md#snap_latch) that `design.latch(part, latch)?` names, in N at the end of its tab. The text gives the force at the nose, and how hard the lid may push up | `least_force` to `most_force` of the latch | cannot fail, as `snap_latch` refuses others |
 | `plate-gap` | Gap between the closest parts on a plate, in mm | at least 1, 6 between two parts that ask for supports, or the width of the brims that the two ask for | **only warns**, but fails if they touch |
 | `hollows` | Sealed hollows in a part. The text gives the volume, size and place of the largest ones | 0 | **only warns** |
 | `overhang` | Area above the bed that faces down within 40 degrees of level, in mm². The text counts the places and describes the largest | 1. None with `supports` | **only warns**, but fails above `most_overhang`. Without a limit with `most_reach` |
@@ -799,7 +800,7 @@ are relative to the part's origin as it lies on the bed, before it moves to its 
   FAIL overlap base, lid: 19.2 mm3 (must be at most 0) of shared material in the finished object, inside 60 x 40 x 0.05 mm around (0, 0, 24.975)
 ```
 
-Text output shows only clearances, parts that rest on each other, body gaps, movements, plays, and checks that did not pass. `--json` shows all checks.
+Text output shows only clearances, parts that rest on each other, body gaps, movements, plays, latches, and checks that did not pass. `--json` shows all checks.
 
 ### A better way to print
 
