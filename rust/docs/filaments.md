@@ -79,7 +79,7 @@ confirmed stays in the report with that word. No part holds by it, and a low one
 
 The catalog has no creep, no fatigue and no walls, and it leaves out how the bars of a sheet were made. That is in a
 second dataset, `crates/filaments/data/supplement`, with a version of its own and a list of changes. It has one file per
-document that somebody opened and read: 12 papers and 39 of the data sheets that the catalog cites, with 341 records.
+document that somebody opened and read: 12 papers and 39 of the data sheets that the catalog cites, with 349 records.
 Numbers and references are copied from them, and no text, figure or file.
 
 A file of a source looks like this, and everything in it has to be there:
@@ -148,7 +148,7 @@ Open the document itself and read all of it. A number from a search result, a sh
 Write the file into `sources`, tell the change in `CHANGES.md` under the new version, and seal it:
 
 ```sh
-cargo run -p bloodcad-filaments-update -- seal 1.8.0
+cargo run -p bloodcad-filaments-update -- seal 1.9.0
 ```
 
 This reads every file, looks for its products in the catalog, prints which records are new, changed or gone, and writes
@@ -181,6 +181,8 @@ together, and what keeps the rest from being evidence. These rules hold:
 - No part holds by a value without a direction, from molded bars, or that nobody found in its document. Such a strength
   may still be right and of the weakest direction, so it lowers what a part is known to take, along the layers and
   across them, and never raises it
+- Layers hold together no better than bars that were pulled in them. So a low value of such bars lowers what is left
+  across the layers too
 - Bars that were annealed or treated in another way, bars without a word on it, dry ones of a plastic that takes water,
   fewer than three bars in whatever form, and an average without its `±` or its weakest bar carry no answer for a part
   that was not treated. If they took less than the good ones, they count against it
@@ -190,8 +192,10 @@ together, and what keeps the rest from being evidence. These rules hold:
 - A polyamide (nylon, also with fibers) counts as damp unless its user says that it stays dry, and so does any filament
   whose damp bars were weaker. `Filament::takes_water` gives the reason
 - The report says what each `±` is, or that its source does not say it. A standard deviation and half of the range count
-  as the spread of the bars, and so does one that the source says nothing about. A standard error and a confidence tell
-  how well the average is known and not how far single bars lie apart, so they count as no word on the spread
+  as the spread of the bars. A standard error and a confidence tell how well the average is known and not how far
+  single bars lie apart, so they count as no word on the spread. A `±` that its source does not explain may be either.
+  So it counts as the worse of the two, the standard error times the root of the number of bars, or of five where nobody
+  says how many. The answer says so
 - Two values that lie further apart than their `±` are both kept and shown, with what the tests differ in. For bars that
   are wet or printed fast, the report shows them next to the ones of the catalog
 - An answer has to hold the `selection`. When a dataset changes, its digest changes, and so an old answer is stale
@@ -212,7 +216,19 @@ line and the color that your file gives it.
 
 ## What the data can answer today
 
-Counted on 2026-12-24 with `coverage`, for the catalog of commit `c2834d9b` and the supplement 1.7.0:
+Counted on 2026-12-24 with `coverage`, for the catalog of commit `c2834d9b` and the supplement 1.8.0. Of its 2,324
+products,
+
+- **19 have strengths in both directions** for a load of a moment, on a part that was not treated and stays at 23 °C.
+  They are PPS-CF of Bambu Lab, 10 of Overture (Easy PLA, Matte PLA, PLA and its refill, Rock PLA, PLA Professional,
+  Super PLA+, ASA, PETG and its refill), and 8 of Polymaker (PolyLite PLA, PLA Pro, PLA-CF, PETG and both versions of
+  CosPLA, and PolySonic PLA and PLA Pro)
+- **11 answer a question today.** The solver needs to know how far a part bends before it says that a part holds, and
+  these have a stiffness too: PPS-CF of Bambu Lab, Overture PETG and its refill, and the 8 of Polymaker
+
+The other 8 are all of Overture: Easy PLA, Matte PLA, PLA and its refill, Rock PLA, PLA Professional, Super PLA+ and
+ASA. For these a part gets the answer "not supported", and one stiffness is what they lack. See
+[below](#the-stiffness-that-overture-does-not-give).
 
 | Of 2,324 products | Products |
 | --- | --- |
@@ -223,25 +239,24 @@ Counted on 2026-12-24 with `coverage`, for the catalog of commit `c2834d9b` and 
 | the same, way of the lines not said | 45 |
 | strength across the layers, printed bars | 42 |
 | strength without a direction, 1 of them on a page that did not open | 30 |
-| stiffness across the layers, printed bars | 28 |
+| stiffness across the layers, printed bars | 31 |
 | a load that stayed on printed bars, along the layers | 3 |
 | a load that stayed on printed bars, across the layers | 0 |
 
-For a load of a moment on a part that was not treated and stays at 23 °C, this is what the data hold for the solver:
+What the products have that somebody pulled across the layers, for a load of a moment:
 
-- **20 products** have what it takes in both directions: printed bars, an average with its `±`, a standard that sets the
-  heat of the test, and a word on what was done to the bars, which was no treatment. They are the ones of Overture but
-  for the nylon and the TPU (11), PPS-CF of Bambu Lab, and 8 of Polymaker: PolyLite PLA, PLA Pro, PLA-CF, PETG and both
-  versions of CosPLA, and PolySonic PLA and PLA Pro
+- **19 products** have what it takes: printed bars, an average with its `±`, a standard that sets the heat of the test,
+  and a word on what was done to the bars, which was no treatment
 - **2 more products** of Polymaker have the same, but nothing says whether the bars were annealed: PolyLite PC, whose
   sheets advise it for parts, and the new Polymaker PLA Pro. One question to the maker would settle each, and `coverage`
   names them in a row of their own
 - The filling of all these bars was 100 %. No sheet says how the lines ran, how many bars were pulled or what its `±`
-  is. The solver takes the bars for three or more and the `±` for how far they lie apart, and every answer says so
-- **12 more** have it for a part that is annealed as their bars were: ten of Bambu Lab, and the two nylons whose damp
+  is. The solver takes the bars for three or more and the `±` in its worse reading, and every answer says so
+- **11 more** have it for a part that is annealed as their bars were: nine of Bambu Lab, and the two nylons whose damp
   bars were tested, Overture Easy Nylon and PolyMide CoPA
-- **8 fall short.** Four nylons of Bambu Lab have no test of damp bars. 3D-Fuel, American Filament and Voxel give one
-  number without a spread. The test on PETG PrimaSelect was on a color that the paper does not name clearly
+- **10 fall short.** Four nylons of Bambu Lab have no test of damp bars. 3D-Fuel, American Filament and Voxel give one
+  number without a spread. The test on PETG PrimaSelect was on a color that the paper does not name clearly. For
+  Overture Silk PLA and ASA Aero of Bambu Lab the `±` is so large that in its worse reading nothing is left
 - The other products have no printed bars that were pulled across the layers, or their sheets do not say the direction
 
 `coverage` also counts for how many products the solver has a limit that a part may hold by, and which single test the
@@ -250,25 +265,38 @@ and stays at 23 °C:
 
 | Question | Products | What the others lack |
 | --- | --- | --- |
-| a load of a moment along the layers | 20 | 2 a word on treatment, 12 bars that were not treated, 2,290 a pull with crossed lines |
-| a load of a moment across the layers | 20 | 2 a word on treatment, 12 bars that were not treated, 2,290 a pull of bars printed standing up |
-| how far a part bends | 9 | 2 a word on treatment, 11 bars that were not treated, 2,302 a pull with crossed lines |
-| a load that stays for an hour, along | 0 | 20 one load that stays, 2,304 a pull and a load that stays |
-| the same across | 0 | 20 one load that stays, 2,304 a pull and a load that stays |
+| a load of a moment along the layers | 19 | 2 a word on treatment, 11 bars that were not treated, 2,292 a pull with crossed lines |
+| a load of a moment across the layers | 19 | 2 a word on treatment, 11 bars that were not treated, 2,292 a pull of bars printed standing up |
+| how far a part bends | 11 | 2 a word on treatment, 10 bars that were not treated, 2,301 a pull with crossed lines |
+| a load that stays for an hour, along | 0 | 19 one load that stays, 2,305 a pull and a load that stays |
+| the same across | 0 | 19 one load that stays, 2,305 a pull and a load that stays |
 
 No sheet says how the lines of its bars ran. Then only the lower one of the values along and across the layers counts,
-and the sheets of Overture have no stiffness across them. So how far a part bends is known for PPS-CF of Bambu Lab and
-the 8 of Polymaker alone. One pull of bars with crossed lines settles it for each of the others.
+for a stiffness as for a strength.
 
-The 12 without untreated bars are the ones from above whose values hold for a part that is treated as their bars were.
-They are never in the same number as the first 20.
+The 11 without untreated bars are the ones from above whose values hold for a part that is treated as their bars were.
+They are never in the same number as the first 19.
 
-**No product has enough for a load that stays**, not even for an hour. For the first 20 products one test would change
+**No product has enough for a load that stays**, not even for an hour. For the first 19 products one test would change
 that: at least three printed bars of the product, not treated, that hold a load at 23 °C for as long as somebody asks.
 For a load along the layers these are flat bars with crossed lines, and for a load across the layers bars printed
 standing up. The other 2 of Polymaker need the word on treatment as well, and all others a pull test. If bars were
 tested under a load in several ways of printing, each way has to hold it for so long, and bars that broke within the
 time lower what is left. The answer names the ways that were tested.
+
+### The stiffness that Overture does not give
+
+Without a stiffness across the layers nobody can tell how far a part bends, and for 8 of the 19 products there is none.
+The sheets of Overture for PETG and its refill (V5.2) give it, 2,200 ± 52 MPa. Those for Easy PLA, Matte PLA, PLA and
+its refill, Rock PLA, PLA Professional, Super PLA+ and ASA (V5.1) give one for flat bars only, and do not say how their
+lines ran. The same is missing for Silk PLA.
+
+This is where we looked on 2026-12-24: the sheets that the catalog cites, the ones in the wiki of the maker, and older
+ones of January 2024 (V1.1 and V2.1) at its shop, for PLA, PLA Professional, Matte PLA and Super PLA+. None has it. We
+found no older ones for the others. The pages of the shop did not open. No value of another product stands in for it.
+
+One pull of bars with crossed lines, with its stiffness, settles it for each of the 8. So does the stiffness of bars
+that printed standing up, which the maker has published for its PETG.
 
 ### Several editions of one sheet
 
@@ -317,10 +345,10 @@ strength changed. So it is not sure that the strengths were measured again.
 
 ### How many bars, and what a `±` is
 
-No document of a maker that was opened says it for the 20 products. Read on 2026-12-24 were their data sheets with the
-drawings of the bars, the other editions of those of Polymaker, the copies in the wikis of Overture and Polymaker, the
-page of Overture on how to read a data sheet, and the pages of Bambu Lab on PPS-CF. The download page of Overture did
-not open. So both stay assumptions, and every answer shows them.
+No document of a maker that was opened says it for the 19 products, nor for Overture Silk PLA. Read on 2026-12-24 were
+their data sheets with the drawings of the bars, the other editions of those of Polymaker, the copies in the wikis of
+Overture and Polymaker, the page of Overture on how to read a data sheet, and the pages of Bambu Lab on PPS-CF. The
+download page of Overture did not open. So both stay assumptions, and every answer shows them.
 
 The sheets name ISO 527 for their pulls. It asks for at least five bars in each direction (ISO 527-1:1993, 7.1), which
 is more than the three that the solver assumes. A sheet that names it does not say that all of it was followed. It
@@ -329,11 +357,11 @@ limits of the mean, if required" (12 o). That was read in the
 [public preview](https://cdn.standards.iteh.ai/samples/4592/dc3c1553f7fc4d02b9613fd5d41e223e/ISO-527-1-1993.pdf) of
 the edition of 1993. The one of 2019 has a clause of the same name at the same place, which its preview leaves out.
 
-If the `±` were the standard error of five bars, the bars would differ 2.2 times as much. For 14 of the 20 products
-nothing would change, as the average divided by 1.5 is lower still. For these 6 less would be left, in MPa and before
-the safety factor:
+If the `±` is the standard error of five bars, single bars differ 2.2 times as much. Nobody can rule that out, so the
+solver counts the worse of both readings. For 14 of these 20 products it changes nothing, as the average divided by 1.5
+is lower still. For the other 6 less is left, in MPa and before the safety factor:
 
-| Product | Pull | Counts now | With a standard error of five bars |
+| Product | Pull | If it were the spread of the bars | What counts |
 | --- | --- | --- | --- |
 | Bambu Lab PPS-CF | across the layers | 15.0 | 3.9 |
 | Overture Matte PLA | across the layers | 7.3 | 2.9 |
@@ -341,7 +369,9 @@ the safety factor:
 | Overture PETG and its refill | along the layers | 30.5 | 15.7 |
 | Polymaker PolyLite PETG | across the layers | 28.5 | 24.0 |
 
-As no sheet says how the lines ran, the value across the layers counts for a pull along them too where it is lower.
+As no sheet says how the lines ran, the value across the layers counts for a pull along them too where it is lower. For
+Overture PETG it is the other way round: 15.7 MPa counts across the layers too. A maker who says what its `±` is, or how
+many bars it pulled, can give these products more.
 
 ### Where the catalog says less than its sources
 
@@ -363,8 +393,8 @@ confirmed. No value had its directions mixed up. What the sheets say and the cat
 
 ### Are prints always the weakest across their layers?
 
-Weaker in all 74 pairs, but only 3 name crossed lines and none lines square to the pull. `layers` lists all 74 pairs of
-tests along and across the layers on the same plastic in the same state, 54 of pulls and 20 of bends. Across them the
+Weaker in all 76 pairs, but only 3 name crossed lines and none lines square to the pull. `layers` lists all 76 pairs of
+tests along and across the layers on the same plastic in the same state, 54 of pulls and 22 of bends. Across them the
 bars took 5 % to 88 % less, and never more:
 
 ```sh

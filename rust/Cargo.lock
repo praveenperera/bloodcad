@@ -191,6 +191,7 @@ dependencies = [
 name = "bloodcad-filaments"
 version = "0.1.0"
 dependencies = [
+ "bloodcad-kernel",
  "bloodcad-strength",
  "bloodcad-units",
  "serde",

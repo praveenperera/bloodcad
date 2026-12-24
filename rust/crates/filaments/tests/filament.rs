@@ -1,18 +1,22 @@
 //! One chosen filament on its way to the strength solver: what it takes along, and what it never may
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use std::thread;
 
 use bloodcad_filaments::{
     Bars, Catalog, Confirmed, Conflict, Contents, Direction, Fact, Filament, FilamentError, Kind,
     Lacks, Of, Process, Question, Supplement, Tested, Totals, UsersFile, Way, What, layers,
-    outlook,
+    outlook, today,
 };
+use bloodcad_kernel::{BoxPosition, Direction as Up, block, v3};
 use bloodcad_strength::{
-    Assumption, Gap, Known, Lasts, LineWay, Lines, Measurement, Need, ProfileKind, Property,
-    Pulled, Reading, Service, Specimen, Temperature, Treated, Unfit, Values, Warning, Water,
-    WhoseData,
+    Ask, Assumption, Endured, Gap, Known, Lasts, LineWay, Lines, Load, Measurement, Need, Outcome,
+    Place, Print, PrintSettings, Profile, ProfileKind, Property, Pulled, Question as Asked,
+    Reading, Service, Specimen, Stacked, Supports, Temperature, Treated, Unfit, Values, Verdict,
+    Warning, Water, WhoseData,
 };
-use bloodcad_units::{Positive, Pressure, Time};
+use bloodcad_units::{Force, Length, Positive, Pressure, Time};
 
 fn catalog() -> &'static Catalog {
     Catalog::bundled().expect("the snapshot is whole")
@@ -778,6 +782,62 @@ fn what_editions_contradict_is_shown_with_every_answer() {
     assert_eq!(with_one.count(), 9);
 }
 
+/// Whoever names the heat of the nozzle gets no answer from bars whose editions contradict each other on it, whichever
+/// of the two it is. What all editions say still fits
+#[test]
+fn a_setting_that_editions_contradict_fits_no_named_one() {
+    let own = filament("polylite/PLA/pla_pro", None);
+    let own = own.profile();
+    let mut all = own.measurements().to_vec();
+    let of_series = all
+        .iter()
+        .find(|m| matches!(m.property, Property::Strength(Pulled::AcrossLayers, _)));
+    let of_series = of_series.unwrap().clone();
+    // nobody made this test, and only one of a load that stays asks for the way of printing
+    let test = Endured {
+        stress: Positive::new(Pressure::mpa(10.0)).unwrap(),
+        time: Positive::new(Time::minutes(120.0)).unwrap(),
+        outcome: Outcome::Held,
+    };
+    all.push(Measurement {
+        property: Property::Endured(Pulled::AcrossLayers, test),
+        bars: Known::Is(3),
+        temperature: Known::Is(Temperature::ROOM),
+        ..of_series
+    });
+    let profile = Profile::new(own.id(), own.kind().clone(), all).unwrap();
+    let carries = |way: PrintSettings| {
+        let service = Service { way, ..stays(1.0) };
+        let limit = profile.strength_across_layers(&service);
+        limit.is_ok_and(|limit| limit.carries())
+    };
+    let named = |what: &str| Known::Is(what.to_string());
+    let none = PrintSettings::NOT_SAID;
+    assert!(carries(none.clone()));
+    assert!(carries(PrintSettings {
+        walls: named("2"),
+        ..none.clone()
+    }));
+    for heat in ["230 °C", "210 °C"] {
+        assert!(
+            !carries(PrintSettings {
+                nozzle: named(heat),
+                ..none.clone()
+            }),
+            "{heat}"
+        );
+    }
+    for heat in ["50 °C", "25 °C"] {
+        assert!(
+            !carries(PrintSettings {
+                bed: named(heat),
+                ..none.clone()
+            }),
+            "{heat}"
+        );
+    }
+}
+
 /// Two products whose maker sells a weaker recipe under nearly the same name. Whoever chooses them has to see it, and it
 /// is no reason against an answer
 #[test]
@@ -1025,6 +1085,97 @@ fn the_guide_says_which_single_test_helps() {
         shown.contains("one question to the maker would settle\n    polylite/"),
         "{shown}"
     );
+}
+
+/// The products of the guide that somebody can use today, asked with a peg that is pulled up by its end. The solver
+/// needs a stiffness for every part, so strengths in both directions are not enough
+#[test]
+fn a_question_is_answered_for_the_products_of_the_guide_and_no_others() {
+    let today = today().unwrap();
+    assert_eq!(
+        today.answered,
+        [
+            "bambu_lab/PPS/pps_cf",
+            "overture/PETG/petg",
+            "overture/PETG/petg_refill",
+            "polylite/PETG/petg",
+            "polylite/PLA/cospla_version_a",
+            "polylite/PLA/cospla_version_b",
+            "polylite/PLA/pla",
+            "polylite/PLA/pla_cf",
+            "polylite/PLA/pla_pro",
+            "polysonic/PLA/pla",
+            "polysonic/PLA/pla_pro",
+        ]
+    );
+    let is_answered = |path: &String| today.answered.contains(path);
+    let only_strong: Vec<_> = (today.strong_both_ways.iter())
+        .filter(|path| !is_answered(path))
+        .collect();
+    assert_eq!(
+        only_strong,
+        [
+            "overture/ASA/asa",
+            "overture/PLA/easy",
+            "overture/PLA/matte_pla",
+            "overture/PLA/pla",
+            "overture/PLA/pla_refill",
+            "overture/PLA/pla_rock",
+            "overture/PLA/professional",
+            "overture/PLA/super",
+        ]
+    );
+
+    let peg = block(v3(10.0, 10.0, 10.0), BoxPosition::Center(v3(0.0, 0.0, 5.0))).unwrap();
+    let peg = Arc::new(peg);
+    let size = |mm: f64| Positive::new(Length::mm(mm)).unwrap();
+    let verdict = |path: &str| {
+        let load = Load {
+            force: Positive::new(Force::newtons(1.0)).unwrap(),
+            toward: Up::Z,
+            on: vec![Place::Face {
+                at: v3(0.0, 0.0, 10.0),
+            }],
+        };
+        let supports = Supports {
+            held: vec![Place::Face {
+                at: v3(0.0, 0.0, 0.0),
+            }],
+            against: Vec::new(),
+        };
+        let print = Print {
+            stacked: Stacked::Along(Up::Z),
+            lines: Lines::Crossed,
+            walls: 3,
+            line_width: size(0.4),
+            lids: size(0.8),
+            filled: 1.0,
+        };
+        let profile = Arc::new(filament(path, None).profile().clone());
+        let asked = Asked::new(
+            &peg,
+            Ask::Carries(vec![load]),
+            supports,
+            MOMENT,
+            print,
+            &profile,
+        );
+        asked.unwrap().answer().verdict()
+    };
+    // the solver works for seconds on what it cannot support, so some are asked side by side
+    let check = |path: &String| {
+        let expected = match is_answered(path) {
+            true => Verdict::Holds,
+            false => Verdict::NotSupported,
+        };
+        assert_eq!(verdict(path), expected, "{path}");
+    };
+    let paths = &today.strong_both_ways;
+    thread::scope(|scope| {
+        for first in 0..4 {
+            scope.spawn(move || paths.iter().skip(first).step_by(4).for_each(check));
+        }
+    });
 }
 
 /// What the data hold for a load of a moment across the layers, judged here by hand after the rules in the guide. The

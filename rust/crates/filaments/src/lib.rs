@@ -48,7 +48,7 @@ pub use contents::Contents;
 pub use digest::sha256;
 pub use filament::{Bars, Fact, Filament, FilamentError, Of, Selection, UsersFile, What};
 pub use layers::{Layers, layers};
-pub use outlook::{Lacks, Outlook, Question, outlook};
+pub use outlook::{Lacks, Outlook, Question, Today, outlook, today};
 pub use published::{Condition, Direction, Kind, Process, Published, SourceType, Specimen, Unit};
 pub use report::{Conflict, Enough, Missing, Report, Standing, Totals, Way};
 pub use supplement::{

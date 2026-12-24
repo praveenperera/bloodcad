@@ -15,5 +15,8 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2.workspace = true
 thiserror = "2"
 
+[dev-dependencies]
+bloodcad-kernel.workspace = true
+
 [lints]
 workspace = true
