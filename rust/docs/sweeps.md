@@ -74,8 +74,8 @@ fn main() -> bloodcad::Result<()> {
   `Steady` for pipes and handles, `Upright` for ramps and rails that must not tip
 - `SweepTwist` turns it on top of that, and `SweepSize` lets it grow, by factors or until it touches other paths
 - A sharp corner of the path gets a miter. A closed path gives a ring without ends
-- Beside a sharp corner the walls run straight over the stretch that the miter reaches. An outline that twists or changes its size there is
-  off by as much as it bends on that stretch, up to 0.5 mm in 150 random bars. `bent` puts an arc there and avoids it
+- Beside a sharp corner an outline that twists or changes its size needs some room to turn into the miter, about as much as the miter
+  reaches. It is refused where a corner has less. `bent` puts an arc there, which needs none
 - A drawing with several areas is refused. Sweep each area on its own and join the solids
 
 ## Tubes and pipes
