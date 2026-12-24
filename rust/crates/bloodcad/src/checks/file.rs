@@ -128,18 +128,41 @@ pub(super) fn judged(file: &[u8], piece: &Piece, of: &str, answers: &mut Vec<Ans
         }
     };
     let found = mesh.report();
-    answers.push(closed(&found, piece, of));
-    answers.push(crossing(&found, piece, of));
+    // taken apart without `..`, so that nothing new that the report tells can be forgotten here
+    let check::Report {
+        edges,
+        flat,
+        crossing,
+        folded,
+        skins,
+        inside_out,
+        shared,
+        pieces,
+        triangles: _,
+        bounds: _,
+        parts: _,
+        hollows: _,
+        euler: _,
+        sum: _,
+    } = &found;
+    answers.push(closed([edges, flat], inside_out, piece, of));
+    answers.push(crossed([crossing, skins], folded, piece, of));
+    answers.extend(sharing(shared, *pieces, piece, of));
     true
 }
 
-fn closed(found: &check::Report, piece: &Piece, of: &str) -> Answer {
+fn closed(
+    [edges, flat]: [&check::Answer<u64>; 2],
+    inside_out: &check::Answer<InsideOut>,
+    piece: &Piece,
+    of: &str,
+) -> Answer {
     let parts = [&piece.name];
-    let (open, flat) = (known(&found.edges, |&n| n), known(&found.flat, |&n| n));
+    let (open, flat) = (known(edges, |&n| n), known(flat, |&n| n));
     // what was found is wrong, also when nobody looked at the rest. Which side is out cannot be told
     // of an open surface
     let sum = open.unwrap_or(0) + flat.unwrap_or(0);
-    let inside_out = known(&found.inside_out, |&what| Some(what));
+    let inside_out = known(inside_out, |&what| Some(what));
     if sum == 0 && (open.is_err() || flat.is_err() || inside_out.is_err()) {
         let text = format!("{of}not all of its edges could be checked");
         return unclear(Subject::Closed, &parts, text);
@@ -164,13 +187,18 @@ fn closed(found: &check::Report, piece: &Piece, of: &str) -> Answer {
     }
 }
 
-fn crossing(found: &check::Report, piece: &Piece, of: &str) -> Answer {
+fn crossed(
+    [crossing, skins]: [&check::Answer<Pairs>; 2],
+    folded: &check::Answer<u64>,
+    piece: &Piece,
+    of: &str,
+) -> Answer {
     let parts = [&piece.name];
     let pairs = |p: &Pairs| p.count;
     let numbers = (
-        known(&found.crossing, pairs),
-        known(&found.folded, |&n| n),
-        known(&found.skins, pairs),
+        known(crossing, pairs),
+        known(folded, |&n| n),
+        known(skins, pairs),
     );
     // what was found is wrong, also when nobody looked at the rest
     let sum = match numbers {
@@ -191,10 +219,10 @@ fn crossing(found: &check::Report, piece: &Piece, of: &str) -> Answer {
     let at = |a: &check::Answer<Pairs>| a.found().map(|p| place(p.at));
     let mut text =
         format!("{of}pairs of triangles that pass through each other or lie folded together");
-    if let Some(at) = at(&found.crossing) {
+    if let Some(at) = at(crossing) {
         text += &format!(", as at {} as it prints", point_text(at));
     }
-    if let Some(at) = at(&found.skins) {
+    if let Some(at) = at(skins) {
         text += &format!(
             ". A wall has no thickness at {} as it prints",
             point_text(at)
@@ -208,8 +236,39 @@ fn crossing(found: &check::Report, piece: &Piece, of: &str) -> Answer {
     Answer {
         measured: Some(count(sum as usize)),
         limits: Some(Allowed::AtMost(count(0))),
-        place: at(&found.crossing).or(at(&found.skins)).map(Into::into),
+        place: at(crossing).or(at(skins)).map(Into::into),
         ..outcome.answer(Subject::Crossing, &parts, text)
+    }
+}
+
+/// Whether two bodies in the file of one share material, which triangles that only touch or lie apart
+/// do not show. None for a single piece, which has nothing to share with
+fn sharing(
+    shared: &check::Answer<Point>,
+    pieces: usize,
+    piece: &Piece,
+    of: &str,
+) -> Option<Answer> {
+    let parts = [&piece.name];
+    match known(shared, |&at| Some(place(at))) {
+        Ok(None) => (pieces > 1).then(|| {
+            let text = format!("{of}no two pieces share material in the file");
+            Outcome::Passed.answer(Subject::Overlap, &parts, text)
+        }),
+        Ok(Some(at)) => {
+            let text = format!(
+                "{of}two pieces share material in the file, as at {} as it prints",
+                point_text(at)
+            );
+            Some(Answer {
+                place: Some(at.into()),
+                ..Outcome::Failed.answer(Subject::Overlap, &parts, text)
+            })
+        }
+        Err(why) => {
+            let text = format!("{of}nobody knows whether two pieces share material, as {why}");
+            Some(unclear(Subject::Overlap, &parts, text))
+        }
     }
 }
 

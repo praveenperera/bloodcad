@@ -117,9 +117,10 @@ Inputs (declared sizes with ranges) + Printer
   a tall part on a small foot. It keeps its number, limit and place, which a note has no room for
 - `verify` looks at every part the way the files hold it, with points in single precision. Only thin walls and overhangs are
   looked for in the solid as it was made, since rounding tilts flat faces
-- Two proofs that share no code tell whether the triangles of a part are closed and free of crossings: that of the kernel and
-  that of `check`. Both have to pass, and neither excuses the other. Gaps, fits, slides, sizes, volume and mass are the
-  engine's own answers, and `check` stays a second opinion on them
+- Two proofs that share no code tell whether the triangles of a part are closed and free of crossings, and whether bodies in one
+  file share material: that of the kernel and that of `check`. Both have to pass, and neither excuses the other. The report of
+  `check` is taken apart field by field, so a new field does not compile until `verify` uses it or leaves it out by name. Gaps,
+  fits, slides, sizes, volume and mass are the engine's own answers, and `check` stays a second opinion on them
 - This has a cost. For closed triangles, crossings and bodies that overlap in one part, a later run of `bloodcad-check` over the
   files repeats code that `verify` has run already. It finds faults of writing and of the files, but not a fault of `check`
   itself. The independent views there are the proof of the kernel and the comparison with the kept results of Blood
