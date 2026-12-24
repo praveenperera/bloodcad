@@ -37,6 +37,14 @@ fn strokes_that_are_too_thin_are_found_and_corners_are_not() {
 }
 
 #[test]
+fn of_two_wedges_only_the_one_sharper_than_30_degrees_has_a_thin_tip() {
+    for (half, count) in [(1.0, 1), (4.0, 0)] {
+        let wedge = polygon(&[(0.0, 0.0), (10.0, -half), (10.0, half)]);
+        assert_eq!(wedge.thin_parts(0.5).unwrap().len(), count, "{half}");
+    }
+}
+
+#[test]
 fn whiskers_walls_and_dots_are_thin() {
     let whisker = plate(10.0, 10.0)
         .join(&plate_at(6.0, 0.0, 4.0, 0.5))
