@@ -1,0 +1,244 @@
+namespace cad
+
+/// The surface that a curve leaves behind when it moves along `way`, with u along the curve and v along the way
+///
+/// `reach` are places that it has to get to, such as points on the edges of a face. The curve is an ellipse, which counts as a
+/// whole one, or a spline. Any other has no ends, so it fails with `Mismatch`, and so does a surface without places to reach.
+/// It fails with `Degenerate` when no two of those are apart along the way
+pub fn SurfaceSpline.pulled(profile: EdgeCurve, way: Direction, reach: [V3]) -> SurfaceSpline fails { ShapeError } {
+    let p = profile.whole(0.0)?
+    if reach.is_empty() { fail .Mismatch }
+    let (low, high) = ends_along(way.v, reach)
+    let (first, last) = ends_along(way.v, p.controls)
+    if !(high - low > LEVEL) { fail .Degenerate }
+    let rows: Vec<Vec<V3>> = [[c.plus(way.v.times(low - last)), c.plus(way.v.times(high - first))] for c in p.controls]
+    let weights: Vec<f64> = []
+    for w in p.weights { for _ in 0u64..2 { weights.push(w) } }
+    SurfaceSpline.new((p.degree, 1), rows, p.knots, [0.0, 0.0, 1.0, 1.0], weights)?
+}
+
+fn ends_along(way: V3, points: [V3]) -> (f64, f64) {
+    let (low, high) = (std.f64.INFINITY, -std.f64.INFINITY)
+    for p in points {
+        low = low.min(p.dot(way))
+        high = high.max(p.dot(way))
+    }
+    (low, high)
+}
+
+/// The surface that a curve leaves behind on a turn, with u around the axis and v along the curve
+pub struct TurnedSpline {
+    pub spline: SurfaceSpline
+    /// The other half of the curve leaves the same places behind with u cross v turned around, as for an oval around its own
+    /// middle, and nothing tells which half is meant. So a face on it has an open side
+    pub is_open_side: bool
+}
+
+impl std.Show for TurnedSpline {
+    fn show(t: TurnedSpline, mut s: str) { s.push("TurnedSpline(${t.spline}${if t.is_open_side { ", open side" } else { "" }})") }
+}
+
+/// The surface that a curve leaves behind on one whole turn around `axis`
+///
+/// The curve is an ellipse, which counts as a whole one, or a spline. Any other has no ends, so it fails with `Mismatch`. A curve
+/// that crosses the axis would go over some places twice, so only one part of it between two crossings counts. That is the one
+/// from the first place of `ends` along the curve to the second, or else the one that comes closest to `reach`, such as points
+/// on the edges of a face. It fails with `Mismatch` when none does or several do, and with `TooFine` when there are more than 16 crossings
+pub fn SurfaceSpline.turned(profile: EdgeCurve, axis: Axis, reach: [V3], ends: Option<(V3, V3)> = .None) -> TurnedSpline fails { ShapeError } {
+    let p = profile.whole(0.0)?
+    let crossed = p.crossings(axis)
+    // a closed curve that starts on the axis has no part that goes on over its start
+    if !crossed.is_empty() && profile is .Ellipse { center, x, y } {
+        let q = p.at(crossed[0]).minus(center)
+        p = profile.whole(std.f64.atan2(q.dot(y) / y.dot(y), q.dot(x) / x.dot(x)))?
+        crossed = p.crossings(axis)
+    }
+    if crossed.len() > MOST_CROSSINGS { fail .TooFine }
+    let stops: Vec<f64> = [p.knots[p.degree]]
+    stops.append_move(crossed)
+    stops.push(p.knots[p.controls.len()])
+    let parts: Vec<CurvePart> = [CurvePart { pieces: [(stops[i - 1], stops[i])] } for i in 1..stops.len()]
+    let (first, last) = (p.at(stops[0]), p.at(stops[stops.len() - 1]))
+    // both ends of a closed curve belong to one part
+    if parts.len() > 1 && first.distance_to(last) <= ON_AXIS && axis.way_out(first).len() > ON_AXIS {
+        if parts.try_pop() is .Some(end) { parts[0].pieces.append_move(end.pieces) }
+    }
+    let (part, is_open_side) = if stops.len() == 2 { ((stops[0], stops[1]), false) }
+        else if ends is .Some(e) && p.part_between(parts, e.0, e.1) is .Some(told) { (told, false) }
+        else { p.part_near(parts, axis, reach)? }
+    let (around, knots) = whole_turn()
+    let rows: Vec<Vec<V3>> = []
+    let weights: Vec<f64> = []
+    for (x, y, w) in around {
+        rows.push([axis.turned_controls(c, x, y) for c in p.controls])
+        for i in 0..p.controls.len() { weights.push(if p.weights.is_empty() { w } else { w * p.weights[i] }) }
+    }
+    let spline = SurfaceSpline.new((2, p.degree), rows, knots, p.knots, weights)?
+    spline.v.low = part.0
+    spline.v.high = part.1
+    TurnedSpline { spline, is_open_side }
+}
+
+/// A part of a curve between two crossings. One that goes on over the start of a closed curve has two pieces
+struct CurvePart { pieces: Vec<(f64, f64)> }
+
+/// The part that the curve goes through from one of its places to another, if it is one piece
+fn EdgeSpline.part_between(p: EdgeSpline, parts: [CurvePart], from: V3, to: V3) -> Option<(f64, f64)> {
+    let stops = p.stops()
+    let (a, b) = (p.nearest(stops, from).0, p.nearest(stops, to).0)
+    let (low, high) = (stops[0], stops[stops.len() - 1])
+    let long = high - low
+    // the whole of a closed curve tells nothing
+    if (b - a).abs() <= 1e-9 * long || (b - a).abs() >= (1.0 - 1e-9) * long { return .None }
+    let middle = if b > a { (a + b) / 2.0 } else { (a + b + long) / 2.0 }
+    if middle > high { middle -= long }
+    for part in parts {
+        let (first, last) = part.pieces[0]
+        if part.pieces.len() > 1 || middle <= first || middle >= last { continue }
+        let own = p.stops_between(first, last)
+        return if [from, to].all({ q => p.nearest(own, q).1 <= ONE_PART }) { .Some((first, last)) } else { .None }
+    }
+    .None
+}
+
+/// The part that the places are on, and whether another one leaves the same places behind
+fn EdgeSpline.part_near(p: EdgeSpline, parts: [CurvePart], axis: Axis, reach: [V3]) -> ((f64, f64), bool) fails { ShapeError } {
+    let far = [p.off_part(axis, part, reach) for part in parts]
+    let best: (f64, u64) = (std.f64.INFINITY, 0)
+    for i in 0..parts.len() { if far[i] < best.0 { best = (far[i], i) } }
+    // a face that goes on through the axis is on none of them
+    if !(best.0 <= ONE_PART) { fail .Mismatch }
+    let twin: Option<u64> = .None
+    for i in 0..parts.len() {
+        if i == best.1 { continue }
+        if p.off_part(axis, parts[i], p.places_on(parts[best.1])) <= SAME_PART && p.off_part(axis, parts[best.1], p.places_on(parts[i])) <= SAME_PART { twin = .Some(i) }
+            // one of another shape that has the same edges would make another body
+            else if far[i] <= (RIVAL_PART * best.0).max(RIVAL_GAP) { fail .Mismatch }
+    }
+    // the one with two pieces only has a surface here if its twin does
+    let own = if parts[best.1].pieces.len() == 1 { best.1 } else { twin ?? fail .Mismatch }
+    if parts[own].pieces.len() > 1 { fail .Mismatch }
+    (parts[own].pieces[0], twin is .Some(_))
+}
+
+fn EdgeSpline.places_on(p: EdgeSpline, part: CurvePart) -> Vec<V3> {
+    let out: Vec<V3> = []
+    for (a, b) in part.pieces { for t in p.stops_between(a, b) { out.push(p.at(t)) } }
+    out
+}
+
+/// The controls of a circle, as shares of its two directions with a weight, and their knots
+fn whole_turn() -> (Vec<(f64, f64, f64)>, Vec<f64>) {
+    let w = std.f64.sqrt(0.5)
+    ([(1.0, 0.0, 1.0), (1.0, 1.0, w), (0.0, 1.0, 1.0), (-1.0, 1.0, w), (-1.0, 0.0, 1.0), (-1.0, -1.0, w), (0.0, -1.0, 1.0), (1.0, -1.0, w), (1.0, 0.0, 1.0)],
+        [0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 3.0, 3.0, 4.0, 4.0, 4.0])
+}
+
+/// A place moved around the axis, `x` times its own way out and `y` times the one a quarter turn on
+fn Axis.turned_controls(a: Axis, p: V3, x: f64, y: f64) -> V3 {
+    let out = a.way_out(p)
+    p.minus(out).plus(out.times(x)).plus(a.direction.v.cross(out).times(y))
+}
+
+/// The way from the axis to a place, at a right angle to it
+fn Axis.way_out(a: Axis, p: V3) -> V3 {
+    let d = p.minus(a.through)
+    d.minus(a.direction.v.times(d.dot(a.direction.v)))
+}
+
+/// The curve as a spline from end to end. An ellipse starts at `angle`
+fn EdgeCurve.whole(c: EdgeCurve, angle: f64) -> EdgeSpline fails { ShapeError } {
+    match c {
+        .Ellipse { center, x, y } => {
+            let (sin, cos) = (std.f64.sin(angle), std.f64.cos(angle))
+            let (a, b) = (x.times(cos).plus(y.times(sin)), y.times(cos).minus(x.times(sin)))
+            let (around, knots) = whole_turn()
+            let controls: Vec<V3> = [center.plus(a.times(s.0)).plus(b.times(s.1)) for s in around]
+            let weights: Vec<f64> = [s.2 for s in around]
+            EdgeSpline.new(2, controls, knots, weights)?
+        }
+        .Spline(p) => p.clone()
+        _ => fail .Mismatch
+    }
+}
+
+/// Each crossing makes one more part to compare, and a real curve has two at most
+const MOST_CROSSINGS: u64 = 16
+
+/// This many of the places to reach are enough to tell which part of a curve they belong to
+const MOST_ASKED: u64 = 64
+
+/// Places farther than this from every part of a curve, in mm, belong to more than one of them
+const ONE_PART: f64 = 0.05
+
+/// A part that is not this many times farther from all places than the nearest one, or not this far in mm, may be meant as well
+const RIVAL_PART: f64 = 10.0
+const RIVAL_GAP: f64 = 1e-3
+
+/// Two parts of a curve that are this close all along, in mm, once they are turned onto each other, leave one surface behind
+const SAME_PART: f64 = 1e-4
+
+/// A curve this close to an axis goes through it, in mm
+const ON_AXIS: f64 = 1e-6
+
+/// The direction in which the curve is farthest from the axis
+fn EdgeSpline.side_of(p: EdgeSpline, axis: Axis) -> V3 {
+    let best = ORIGIN
+    for t in p.stops() {
+        let out = axis.way_out(p.at(t))
+        if out.len() > best.len() { best = out }
+    }
+    best.unit()
+}
+
+/// Where the curve goes through the axis to its other side, in order
+fn EdgeSpline.crossings(p: EdgeSpline, axis: Axis) -> Vec<f64> {
+    let side = p.side_of(axis)
+    let out: Vec<f64> = []
+    let last: Option<(f64, f64)> = .None
+    for t in p.stops() {
+        let s = axis.way_out(p.at(t)).dot(side)
+        if s.abs() <= ON_AXIS { continue }
+        if last is .Some((from, was)) {
+            if (was < 0.0) != (s < 0.0) {
+                let (a, b) = (from, t)
+                for _ in 0..80 {
+                    let m = (a + b) / 2.0
+                    if (axis.way_out(p.at(m)).dot(side) < 0.0) == (was < 0.0) { a = m } else { b = m }
+                }
+                // one that passes beside the axis has no place twice
+                if axis.way_out(p.at((a + b) / 2.0)).len() <= ON_AXIS { out.push((a + b) / 2.0) }
+            }
+        }
+        last = .Some((t, s))
+    }
+    out
+}
+
+/// The stops of the part of the curve from `a` to `b`, with its ends
+fn EdgeSpline.stops_between(p: EdgeSpline, a: f64, b: f64) -> Vec<f64> {
+    let out: Vec<f64> = [a]
+    for t in p.stops() { if t > a && t < b { out.push(t) } }
+    out.push(b)
+    out
+}
+
+/// How far a part of the curve is from these places at most, once each is turned next to it
+///
+/// Of many places it takes some, evenly spread
+fn EdgeSpline.off_part(p: EdgeSpline, axis: Axis, part: CurvePart, reach: [V3]) -> f64 {
+    let side = p.side_of(axis)
+    let (first, last) = part.pieces[0]
+    if axis.way_out(p.at((first + last) / 2.0)).dot(side) < 0.0 { side = side.times(-1.0) }
+    let rows: Vec<Vec<f64>> = [p.stops_between(piece.0, piece.1) for piece in part.pieces]
+    let count = std.num.min(reach.len(), MOST_ASKED)
+    let most: f64 = 0.0
+    for i in 0..count {
+        let q = reach[i * reach.len() / count]
+        let out = axis.way_out(q)
+        let near: f64 = std.f64.INFINITY
+        for row in rows { near = near.min(p.nearest(row, q.minus(out).plus(side.times(out.len()))).1) }
+        most = most.max(near)
+    }
+    most
+}

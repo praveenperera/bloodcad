@@ -176,8 +176,12 @@ fn Region.turn_needles(r: Region, mut corners: Vec<u64>) {
     if low.is_empty() { return }
     let sides: Map<(u64, u64), u64> = Map.new()
     for h in 0..corners.len() { sides.insert((corners[h], corners[after(h)]), h) }
-    // every swap leaves the lowest of both triangles higher, so this ends
+    // every swap leaves the lowest of both triangles higher, so this ends soon. Outlines that cross give one side to several
+    // triangles, though, and then two swaps can undo each other
+    let most = 4 * corners.len()
     while low.try_pop() is .Some(t) {
+        if most == 0 { return }
+        most -= 1
         let long = 3 * t
         for h in (3 * t)..(3 * t + 3) {
             if points[corners[after(h)]].minus(points[corners[h]]).len() > points[corners[after(long)]].minus(points[corners[long]]).len() { long = h }

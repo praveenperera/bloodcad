@@ -1,0 +1,199 @@
+namespace cad
+
+fn ellipse_at(center: V3, x: V3, y: V3) -> EdgeCurve { .Ellipse { center, x, y } }
+
+const Z_LINE: Axis = Axis { through: ORIGIN, direction: Z_AXIS }
+
+test "a curve that is pulled makes a wall as long as it has to be" {
+    let up: Vec<V3> = [v3(0.0, 0.0, 1.0), v3(9.0, 0.0, 6.0)]
+    let .Plain(.Cylinder { axis, radius, .. }) = SurfaceSpline.pulled(ellipse_at(v3(2.0, 1.0, 0.0), v3(3.0, 0.0, 0.0), v3(0.0, 3.0, 0.0)), Z_AXIS, up)?.simplest(true) else { assert false; return }
+    assert near(radius, 3.0, 1e-9) && axis.through.minus(v3(2.0, 1.0, axis.through.z)).len() < 1e-9 && axis.direction.v.cross(Z_AXIS.v).len() < 1e-9
+    // an oval that lies slanted across the way still reaches both ends
+    let slanted = SurfaceSpline.pulled(ellipse_at(v3(0.0, 0.0, 20.0), v3(3.0, 0.0, 2.0), v3(0.0, 4.0, 0.0)), Z_AXIS, up)?
+    let side = TrimmedSheet.of(slanted, true, Tolerance.standard())
+    for z in [1.0f64, 6.0] {
+        let p = v3(0.0, 4.0, z)
+        assert side.at(side.nearest(p, .None)).at.distance_to(p) < 1e-9
+    }
+    // a wave as a wall
+    let wave = EdgeSpline.new(3, [v3(0.0, 0.0, 0.0), v3(1.0, 2.0, 0.0), v3(2.0, -2.0, 0.0), v3(3.0, 0.0, 0.0)], [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0])?
+    let wall = SurfaceSpline.pulled(.Spline(wave.clone()), Z_AXIS.reversed(), up)?
+    assert wall.at(0.3, 0.5).at.minus(wave.at(0.3)).cross(Z_AXIS.v).len() < 1e-9 && wall.simplest(true) is .Spline { .. }
+    assert (try SurfaceSpline.pulled(.Line, Z_AXIS, up)).err() == .Some(ShapeError.Mismatch)
+    assert (try SurfaceSpline.pulled(.Spline(wave.clone()), Z_AXIS, [])).err() == .Some(ShapeError.Mismatch)
+    assert (try SurfaceSpline.pulled(.Spline(wave), Z_AXIS, [up[0]])).err() == .Some(ShapeError.Degenerate)
+}
+
+test "a curve that is turned makes a plain surface if it can" {
+    let far: Vec<V3> = [v3(7.0, 0.0, 0.0)]
+    let .Plain(.Torus { ring_radius, tube_radius, axis, .. }) = SurfaceSpline.turned(ellipse_at(v3(6.0, 0.0, 2.0), v3(1.0, 0.0, 0.0), v3(0.0, 0.0, 1.0)), Z_LINE, far)?.spline.simplest(true) else { assert false; return }
+    assert near(ring_radius, 6.0, 1e-7) && near(tube_radius, 1.0, 1e-7) && near(axis.through.z, 2.0, 1e-7)
+    // a circle around the axis itself, which is a ball
+    let .Plain(.Sphere { center, radius, .. }) = SurfaceSpline.turned(ellipse_at(v3(0.0, 0.0, 2.0), v3(3.0, 0.0, 0.0), v3(0.0, 0.0, 3.0)), Z_LINE, [v3(3.0, 0.0, 2.0)])?.spline.simplest(true) else { assert false; return }
+    assert near(radius, 3.0, 1e-9) && center.distance_to(v3(0.0, 0.0, 2.0)) < 1e-9
+    let leg = EdgeSpline.new(1, [v3(1.0, 0.0, 0.0), v3(3.0, 0.0, 2.0)], [0.0, 0.0, 1.0, 1.0])?
+    let .Plain(.Cone { degrees, axis, .. }) = SurfaceSpline.turned(.Spline(leg), Z_LINE, far)?.spline.simplest(true) else { assert false; return }
+    assert near(degrees, 45.0, 1e-7) && near(axis.through.z, -1.0, 1e-7)
+    assert (try SurfaceSpline.turned(.Line, Z_LINE, far)).err() == .Some(ShapeError.Mismatch)
+}
+
+test "an oval that is turned is an egg or a ring, and across the axis the part that the edges are on" {
+    let pi = std.f64.PI
+    // the oval goes down from its top at first, so here u cross v points inward
+    let egg = alone(SurfaceSpline.turned(ellipse_at(ORIGIN, v3(3.0, 0.0, 0.0), v3(0.0, 0.0, 5.0)), Z_LINE, [])?.spline.simplest(false)).to_solid(ROUGH_TRIM)?
+    assert near(egg.volume(), 60.0 * pi, 1.0) && egg.euler() == 2
+    let ring = alone(SurfaceSpline.turned(ellipse_at(v3(0.0, 6.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, 0.0, 2.0)), Z_LINE, [])?.spline.simplest(true)).to_solid(ROUGH_TRIM)?
+    assert near(ring.volume(), 24.0 * pi * pi, 2.0) && ring.euler() == 0
+    // a circle of radius 5 whose middle is 3 beside the axis: 8 wide on one side and 2 on the other, and both go through z = 4 and -4
+    let across = ellipse_at(v3(3.0, 0.0, 0.0), v3(5.0, 0.0, 0.0), v3(0.0, 0.0, 5.0))
+    for (edge, wide) in [(v3(0.0, 8.0, 0.0), 8.0f64), (v3(0.0, -2.0, 0.0), 2.0)] {
+        let s = alone(SurfaceSpline.turned(across, Z_LINE, [edge])?.spline.simplest(wide == 8.0)).to_solid(ROUGH_TRIM)?
+        // rings of the width 3 + w or 3 - w at each height, where w is the half width of the circle there
+        let half = 2.0 * std.f64.asin(0.8) * 12.5 + 12.0
+        let straight = 2.0 * (25.0 * 4.0 - 64.0 / 3.0) + 72.0
+        let volume = if wide == 8.0 {
+            // the part above and below z = 4 is a ring around the axis
+            let cap = 2.0 * pi * 3.0 * 2.0 * (12.5 * (pi / 2.0 - std.f64.asin(0.8)) - 6.0)
+            pi * (straight + 6.0 * half) + 2.0 * cap
+        } else { pi * (straight - 6.0 * half) }
+        assert near(s.volume(), volume, 0.01 * volume + 0.2) && near(s.bounds().high.x, wide, 0.02) && s.euler() == 2
+    }
+}
+
+test "a body that touches itself along a line inside" {
+    // two rooms in a block that have one upright edge in common
+    let corners: Vec<V3> = []
+    for z in [0.0f64, 3.0] { for (x, y) in [(0.0f64, 0.0f64), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)] { corners.push(v3(x, y, z)) } }
+    for z in [1.0f64, 2.0] { for (x, y) in [(1.0f64, 1.0f64), (2.0, 1.0), (2.0, 2.0), (1.0, 2.0), (3.0, 2.0), (3.0, 3.0), (2.0, 3.0)] { corners.push(v3(x, y, z)) } }
+    let sides: Vec<Vec<u64>> = [[3, 2, 1, 0], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]
+    let (down, up, front, right, back, left) = (v3(0.0, 0.0, -1.0), v3(0.0, 0.0, 1.0), v3(0.0, -1.0, 0.0), v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(-1.0, 0.0, 0.0))
+    let surfaces: Vec<Surface> = [flat(0.0, 0.0, 0.0, down), flat(0.0, 0.0, 3.0, up), flat(0.0, 0.0, 0.0, front), flat(4.0, 0.0, 0.0, right), flat(0.0, 4.0, 0.0, back), flat(0.0, 0.0, 0.0, left)]
+    for (a, b, c, d) in [(8u64, 9u64, 10u64, 11u64), (10, 12, 13, 14)] {
+        // seen from inside of the room
+        for s in [[a, b, c, d], [d + 7, c + 7, b + 7, a + 7], [a + 7, b + 7, b, a], [b + 7, c + 7, c, b], [c + 7, d + 7, d, c], [d + 7, a + 7, a, d]] { sides.push(s.to_vec()) }
+        let (p, q) = (corners[a], corners[c + 7])
+        for own in [flat(p.x, p.y, p.z, up), flat(q.x, q.y, q.z, down), flat(p.x, p.y, p.z, back), flat(q.x, q.y, q.z, left), flat(q.x, q.y, q.z, front), flat(p.x, p.y, p.z, right)] { surfaces.push(own) }
+    }
+    let s = boxed(corners, sides, surfaces).to_solid()?
+    assert near(s.volume(), 46.0, 1e-9) && s.face_count() == 18 && near(s.area(), 80.0 + 12.0, 1e-9)
+}
+
+test "a bent sheet with an end as thin as a hair gets finer edges there only" {
+    // two quarter circles, one 0.0005 beside the other, which nearly touch where the second one starts
+    let shift = 0.0005
+    let side = [v3(0.0, 0.0, 0.0), v3(shift, 0.0, 0.0), v3(0.2 + shift, 0.0, 0.2), v3(0.2, 0.0, 0.2)]
+    let corners = side.to_vec()
+    for p in side { corners.push(p.plus(v3(0.0, 4.0, 0.0))) }
+    let around = Direction.new(v3(0.0, 1.0, 0.0))?
+    let sheet = boxed(corners, [[0, 1, 2, 3], [7, 6, 5, 4], [0, 4, 5, 1], [1, 5, 6, 2], [2, 6, 7, 3], [3, 7, 4, 0]],
+        [flat(0.0, 0.0, 0.0, v3(0.0, -1.0, 0.0)), flat(0.0, 4.0, 0.0, v3(0.0, 1.0, 0.0)), flat(0.0, 0.0, 0.0, v3(0.0, 0.0, -1.0)),
+            .Cylinder { axis: Axis { through: v3(shift, 0.0, 0.2), direction: around }, radius: 0.2, hollow: false }, flat(0.0, 0.0, 0.2, v3(0.0, 0.0, 1.0)),
+            .Cylinder { axis: Axis { through: v3(0.0, 0.0, 0.2), direction: around }, radius: 0.2, hollow: true }])
+    for e in 0..sheet.edges.len() {
+        let (from, to) = (sheet.edges[e].from % 4, sheet.edges[e].to % 4)
+        if from + 1 != to && from + 3 != to || from == 2 || (from == 0 && to == 1) { continue }
+        let (y, half) = (corners[sheet.edges[e].from].y, std.f64.sqrt(0.5))
+        // the points along a spline lie elsewhere than those along a circle, so the lines between them can cross
+        sheet.edges[e].curve = if from == 1 { .Ellipse { center: v3(shift, y, 0.2), x: v3(0.0, 0.0, -0.2), y: v3(0.2, 0.0, 0.0) } } else {
+            .Spline(EdgeSpline.new(2, [v3(0.0, y, 0.0), v3(0.2, y, 0.0), v3(0.2, y, 0.2)], [0.0, 0.0, 0.0, 1.0, 1.0, 1.0], [1.0, half, 1.0])?)
+        }
+    }
+    let s = sheet.to_solid()?
+    assert near(s.volume(), 0.0004, 1e-6) && s.face_count() == 6 && s.triangle_count() < 3_000
+}
+
+test "a curve that crosses the axis very often is refused, and an edge without its corners too" {
+    let controls: Vec<V3> = [v3(if i % 2 == 0 { 1.0 } else { -1.0 }, 0.0, i.to_f64()) for i in 0u64..19]
+    let knots: Vec<f64> = [0.0]
+    for i in 0u64..19 { knots.push(i.to_f64()) }
+    knots.push(18.0)
+    let axis = Axis { through: ORIGIN, direction: Z_AXIS }
+    for (count, wanted) in [(17u64, Option<ShapeError>.None), (19, .Some(.TooFine))] {
+        let own = knots[0..count + 1].to_vec()
+        own.push(knots[count])
+        let zigzag = EdgeCurve.Spline(EdgeSpline.new(1, controls[0..count].to_vec(), own)?)
+        assert (try SurfaceSpline.turned(zigzag, axis, [v3(1.0, 0.0, 0.0), v3(0.5, 0.0, 0.25)])).err() == wanted
+    }
+    let edge = TrimmedEdge { from: 0, to: 1, curve: .Line }
+    assert (try edge.places([ORIGIN])).err() == .Some(.Shape(.Mismatch)) && edge.places([ORIGIN, v3(1.0, 0.0, 0.0)])?.len() == 2
+}
+
+/// A round plate with its top at z = 0 and half an egg on it, 3 wide and up to `z`, or cut out of it down there
+fn egg_plate(cap: TrimmedSurface, is_open_side: bool, z: f64, has_seam: bool) -> TrimmedBody {
+    let seam: Vec<EdgeUse> = if has_seam { [use_of(4, true), use_of(4, false)] } else { [] }
+    let around: Vec<EdgeUse> = [use_of(3, true)]
+    around.append_move(seam)
+    TrimmedBody {
+        corners: [v3(10.0, 0.0, -10.0), v3(10.0, 0.0, 0.0), v3(3.0, 0.0, 0.0), v3(0.0, 0.0, z)],
+        edges: [TrimmedEdge { from: 0, to: 0, curve: circle_at(-10.0, 10.0) }, TrimmedEdge { from: 1, to: 1, curve: circle_at(0.0, 10.0) }, TrimmedEdge { from: 0, to: 1, curve: .Line },
+            TrimmedEdge { from: 2, to: 2, curve: circle_at(0.0, 3.0) }, TrimmedEdge { from: 2, to: 3, curve: ellipse_at(ORIGIN, v3(3.0, 0.0, 0.0), v3(0.0, 0.0, z)) }],
+        faces: [
+            TrimmedFace { surface: .Plain(flat(0.0, 0.0, -10.0, v3(0.0, 0.0, -1.0))), outlines: [[use_of(0, false)]] },
+            TrimmedFace { surface: .Plain(flat(0.0, 0.0, 0.0, v3(0.0, 0.0, 1.0))), outlines: [[use_of(1, true)], [use_of(3, false)]] },
+            TrimmedFace { surface: .Plain(.Cylinder { axis: Z_LINE, radius: 10.0, hollow: false }), outlines: [[use_of(0, true), use_of(2, true), use_of(1, false), use_of(2, false)]] },
+            TrimmedFace { surface: cap.clone(), outlines: [around], is_open_side },
+        ],
+    }
+}
+
+test "half an egg on a plate is a dome or a hollow as its seam says, whichever half of the oval was meant" {
+    let pi = std.f64.PI
+    let up = ellipse_at(ORIGIN, v3(3.0, 0.0, 0.0), v3(0.0, 0.0, 5.0))
+    let rim: Vec<V3> = [v3(3.0, 0.0, 0.0), v3(0.0, 3.0, 0.0)]
+    let (turns, w, knots) = round_controls(false)
+    let closed = EdgeCurve.Spline(EdgeSpline.new(2, [v3(3.0 * p.x, 0.0, 5.0 * p.y) for p in turns], knots, w)?)
+    for profile in [up.clone(), ellipse_at(ORIGIN, v3(-3.0, 0.0, 0.0), v3(0.0, 0.0, 5.0)), closed] {
+        let made = SurfaceSpline.turned(profile, Z_LINE, rim)?
+        assert made.is_open_side
+        for guess in [true, false] {
+            let cap = made.spline.clone().simplest(guess)
+            for z in [5.0f64, -5.0] { assert near(egg_plate(cap, true, z, true).to_solid()?.volume(), 1000.0 * pi + (if z > 0.0 { 30.0 } else { -30.0 }) * pi, 6.0) }
+            // without the seam it can be both, and nobody else notices when it is said wrong
+            assert (try egg_plate(cap, true, 5.0, false).to_solid()).err() == .Some(TrimmedError.EitherSide { face: 3 })
+        }
+    }
+    // the ends of the half tell it at once
+    let told = SurfaceSpline.turned(up, Z_LINE, rim, .Some((v3(0.0, 0.0, -5.0), v3(0.0, 0.0, 5.0))))?
+    assert !told.is_open_side && near(egg_plate(told.spline.clone().simplest(true), false, 5.0, false).to_solid()?.volume(), 1030.0 * pi, 6.0)
+    assert (try egg_plate(told.spline.clone().simplest(false), false, 5.0, true).to_solid()).err() == .Some(TrimmedError.BadSeam { face: 3 })
+    // a pointed cap up to 5 and a hollow down to -5 or -7 that begin at the same rim, one behind the other on one line
+    for (last, is_told) in [(-7.0f64, false), (-5.0, true)] {
+        let line = EdgeCurve.Spline(EdgeSpline.new(1, [v3(0.0, 0.0, 5.0), v3(3.0, 0.0, 0.0), v3(0.0, 0.0, -5.0), v3(-3.0, 0.0, 0.0), v3(0.0, 0.0, -last)], [0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 4.0])?)
+        let made = try SurfaceSpline.turned(line.clone(), Z_LINE, rim)
+        // only two halves that are alike leave one surface behind
+        if is_told { assert made?.is_open_side } else { assert made.err() == .Some(ShapeError.Mismatch) }
+        let half = SurfaceSpline.turned(line, Z_LINE, rim, .Some((v3(0.0, 0.0, 5.0), v3(0.0, 0.0, -5.0))))?
+        assert !half.is_open_side && near(egg_plate(half.spline.simplest(false), false, 5.0, false).to_solid()?.volume(), 1015.0 * pi, 6.0)
+    }
+    // a whole egg can only have its material inside
+    for guess in [true, false] {
+        let body = alone(SurfaceSpline.turned(up, Z_LINE, [])?.spline.simplest(guess))
+        body.faces[0].is_open_side = true
+        assert near(body.to_solid()?.volume(), 60.0 * pi, 1.0)
+    }
+    assert (try SurfaceSpline.turned(up, Z_LINE, [v3(9.0, 0.0, 0.0)])).err() == .Some(ShapeError.Mismatch)
+}
+
+test "holes that cross each other are told as such, however large they are" {
+    for radius in [5.0f64, 700.0] {
+        let b = egg_plate(.Plain(.Cylinder { axis: Z_LINE, radius: 1.0, hollow: true }), false, -10.0, false)
+        let (corners, edges): (Vec<V3>, Vec<TrimmedEdge>) = ([], [])
+        let walls: Vec<TrimmedFace> = []
+        let (under, over): (Vec<Vec<EdgeUse>>, Vec<Vec<EdgeUse>>) = ([], [])
+        for (x, r) in [(0.0f64, 4.0 * radius), (-0.5 * radius, radius), (0.5 * radius, radius)] {
+            let (k, is_hole) = (edges.len(), r == radius)
+            for z in [-10.0f64, 0.0] {
+                let c = corners.len()
+                corners.push(v3(x + r, 0.0, z))
+                edges.push(TrimmedEdge { from: c, to: c, curve: .Ellipse { center: v3(x, 0.0, z), x: v3(r, 0.0, 0.0), y: v3(0.0, r, 0.0) } })
+            }
+            under.push([use_of(k, is_hole)])
+            over.push([use_of(k + 1, !is_hole)])
+            walls.push(TrimmedFace { surface: .Plain(.Cylinder { axis: Axis { through: v3(x, 0.0, 0.0), direction: Z_AXIS }, radius: r, hollow: is_hole }), outlines: [[use_of(k, !is_hole)], [use_of(k + 1, is_hole)]] })
+        }
+        b.faces = [TrimmedFace { surface: b.faces[0].surface.clone(), outlines: under }, TrimmedFace { surface: b.faces[1].surface.clone(), outlines: over }]
+        b.faces.append_move(walls)
+        let crossed = TrimmedBody { corners, edges, faces: b.faces.clone() }
+        assert (try crossed.to_solid()).err() == .Some(TrimmedError.BadOutlines { face: 0 })
+    }
+}

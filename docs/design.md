@@ -86,7 +86,10 @@ Reading goes from text to records (`files/step_book.blood`), from records to an 
 `cad/trimmed*.blood` makes a solid of those. Each edge becomes points once, and the faces on both sides use the same points, so
 the solid closes whatever the shapes of the faces are. A round face is rolled out flat, cut open where it closes on itself, and
 filled with triangles, which are split until none is farther from the surface than the tolerance. The exact surface goes into the solid
-beside them, so a finder still sees a cylinder with its radius. A spline surface is first compared with the plain ones, and becomes the one that it
+beside them, so a finder still sees a cylinder with its radius. A face that a turned or pulled curve leaves behind becomes a
+spline surface without any loss (`cad/trimmed_swept.blood`). Both halves of an oval that is turned around its own middle leave the same
+places behind with opposite sides, and few files say which is meant. Such a face has an open side: its seam decides, or else
+the one choice that makes a solid, and with two the body is refused. A spline surface is first compared with the plain ones, and becomes the one that it
 follows within 0.0002 mm. Any other is rolled out by its own two numbers, scaled so that a facet is about as wide as tall
 (`cad/trimmed_sheet.blood`). An edge belongs to two faces, so a face that twists along a straight edge puts more points on it
 before any face is filled. A body that cannot be made so is an entry with the reason, and never left out.

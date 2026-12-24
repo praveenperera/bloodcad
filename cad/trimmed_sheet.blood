@@ -44,7 +44,7 @@ fn TrimmedSheet.seen(move spline: SurfaceSpline, turn: f64, t: Tolerance) -> Tri
     let spots = spline.spots(us, vs)
     let grid: Vec<V3> = [s.at for s in spots]
     let (n, m) = (us.len(), vs.len())
-    let (low, high) = (v2(spline.u.low(), spline.v.low()), v2(spline.u.high(), spline.v.high()))
+    let (low, high) = (v2(spline.u.low, spline.v.low), v2(spline.u.high, spline.v.high))
     let every = (spline.u.parted(spline.u.degree + 1), spline.v.parted(spline.v.degree + 1))
     let closed: [bool; 2] = [true, true]
     let poles: [Option<V3>; 2] = [.Some(grid[0]), .Some(grid[m - 1])]

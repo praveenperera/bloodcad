@@ -60,7 +60,7 @@ fn StepBook.spline_curve(b: StepBook, words: [StepEntity], mut d: StepDrawing) -
     .Known(.Spline(cad.EdgeSpline.new(degree, controls, knots, weights) catch { e => fail .Shape(e) }))
 }
 
-fn StepBook.spline_surface(b: StepBook, words: [StepEntity], outward: bool, mut d: StepDrawing) -> StepKnown<cad.TrimmedSurface> fails { cad.ImportError } {
+fn StepBook.spline_surface(b: StepBook, words: [StepEntity], outward: bool, mut d: StepDrawing) -> StepKnown<cad.TrimmedFace> fails { cad.ImportError } {
     let .Some(r) = step_spline_record(words, "SURFACE") else { return .Strange(step_strange_name(words, "unknown surface")) }
     let e = words[r.body]
     let first: u64 = if r.is_plain { 1 } else { 0 }
@@ -83,7 +83,7 @@ fn StepBook.spline_surface(b: StepBook, words: [StepEntity], outward: bool, mut 
         }
     }
     let spline = cad.SurfaceSpline.new(degrees, rows, u, v, weights) catch { e => fail .Shape(e) }
-    .Known(spline.simplest(outward))
+    .Known(step_told_face(spline.simplest(outward)))
 }
 
 /// The lists in a list, each as the only value of a record

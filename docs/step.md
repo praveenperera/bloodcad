@@ -68,14 +68,14 @@ the box around its edges. Ask for its drawing, or leave room for that box. Edges
 
 - AP203, AP214 and AP242 in any unit. All answers are in millimeters
 - Assemblies, with every copy at its place. A name that is there twice gets a number
-- Flat, cylindrical, conical, spherical, ring-shaped and spline faces, between any curves. That is enough for most parts, also
-  for molded housings and circuit boards
-- Many programs write plain faces as splines. Such a face is told as the plane, cylinder, cone, ball or ring that it is
+- Flat, cylindrical, conical, spherical, ring-shaped and spline faces, and those that a circle, an ellipse or a spline leaves behind when it is
+  turned or pulled, between almost any curves. That is enough for most parts, also for molded housings and circuit boards
+- Many programs write plain faces as splines, or as turned circles. Such a face is told as the plane, cylinder, cone, ball or ring that it is
   if it follows it within 0.0002 mm, so four decimals in the file are enough
-- `free-form faces without a radius to name` are the other splines, such as the soft shell of a housing. The line has their area and the box around them.
+- `free-form faces without a radius to name` are all others, such as the soft shell of a housing. The line has their area and the box around them.
   Leave room for that box, or `measure` your part against the STL file
-- Not yet: faces that are turned or pulled from a curve, faces at a distance from another one, and rare kinds. A body with one of these is
-  `NOT READ`, and the others still come out
+- Not yet: faces at a distance from another one, turned or pulled lines, hyperbolas and parabolas, curves that are cut off and run
+  backward, and rare kinds. A body with one of these is `NOT READ`, and the others still come out
 - Sizes, axes and radii are exact, since each plain face keeps its surface. The solid itself has flat facets within 0.01 mm of it, or
   0.014 mm in the middle of a facet on a ball and right beside an edge. Volumes and areas are of these facets, so they are given to three digits
 - A hole that is split into two halves is one hole. A rounded corner is no hole, and a slot has its full length
@@ -85,12 +85,15 @@ the box around its edges. Ask for its drawing, or leave room for that box. Edges
   shaft, and that this is the longest way
 - A `flat` on a shaft reaches from one round side to the other. A `groove or step` is narrower, such as the groove for a key
 - Copies that lie another way round have a line that starts with `turned`, with their own box. The holes and faces are told for the first copy only
+- A turned oval around its own middle can mean a dome or a hollow. Its seam tells which, or the rest of the body. When both would close, the
+  body is `NOT READ`, so a dome never comes out as a hollow
 - A corner that lies more than 0.05 mm beside its face is an error of the file, and the body is `NOT READ`
 - So are splines whose weights differ more than a million times, and bodies with more than a million controls
   in cubic splines, or fewer of a higher degree. Real parts are far from both
 
-Of 124 files from makers and libraries of parts, 108 are read whole, 10 in part and 6 not at all. The 1,183 bodies that were read agree with Open CASCADE in
+Of 124 files from makers and libraries of parts, 115 are read whole, 7 in part and 2 not at all. The 1,211 bodies that were read agree with Open CASCADE in
 volume, area and size. One of them lies on itself in the file, and there BloodCAD leaves out what is there twice.
+Most of the 44 bodies that are missing do not close or have only surfaces in the file.
 Edges miss their faces by up to 0.04 mm in one file, 0.008 mm in another, and 0.00007 mm in the rest. `verify/step-read.ts` checks the same with files that brepjs writes.
 
 ## Reading in a program
