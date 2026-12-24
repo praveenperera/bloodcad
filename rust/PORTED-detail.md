@@ -9,6 +9,10 @@ of six kinds. `stress digest textures`
 also did it with 1,600 textures on free surfaces of four kinds. `stress digest wires all
 1 1000` compared the lines of 4,000 drawings and paths on walls. The numbers of a nozzle for grips and textures are the same for 1,840 grips and 1,232 textures.
 
+Two of the changes below came later and move bits. Rows in deep sides change 38 of the first 300 inlays, and arcs whose ends were moved
+change 16 of the 4,000 lines, four drawings on four faces each. With both switched off, the 4,000 lines and 1,300 inlays are the
+same as in Blood again.
+
 ## Drawings on faces
 
 | Blood | Rust (`kernel/src`) | State |
@@ -55,8 +59,8 @@ bends more tightly than the relief is deep. `stress skins inlay 1 3000` judges 3
   drawings on a ball that were right. What rounding moves is now allowed, less than a cube of 0.1 mm
 - **Deep sides in round walls follow the drawing all the way down.** A side that crosses the wall at a slant is twisted, and Blood lays two
   triangles over it, which are up to 0.14 mm off between its edges at 4 mm deep. Such sides now have as many rows as they need to stay
-  within the chord, all of one area the same number. So `stress digest skins` differs from Blood here. It was the same in every case at
-  the merge of inlays, before this change
+  within the chord, all of one area the same number. So `stress digest skins` and `inlays` differ from Blood here. They were the
+  same in every case at the merge of inlays, before this change
 - **A refusal says what fits**: the length around a part, the reach on a ball or the stretch where the surface leans. For a height or a
   depth `bloodcad` looks for the largest that works, in steps of 0.01 mm, and has made the detail with it before it says so
 - **A cut that breaks through is called that.** Blood says that part of the drawing has no surface, as over an edge. When a smaller
