@@ -574,3 +574,22 @@ fn a_summary_counts_bodies_surfaces_faces_edges_and_corners() {
     assert_near(volumes[1], 2.0 * PI, 0.03);
     assert_near(volumes[2], 216.0, 1e-9);
 }
+
+#[test]
+fn an_edge_where_the_faces_go_on_level_is_neither_convex_nor_concave() {
+    let mut p = Path::start(v2(0.0, 0.0)).unwrap();
+    p.line_to(v2(10.0, 0.0)).unwrap();
+    p.cubic_to(v2(13.0, 0.0), v2(17.0, 0.0), v2(20.0, 0.0))
+        .unwrap();
+    p.line_to(v2(20.0, 5.0)).unwrap();
+    p.line_to(v2(0.0, 5.0)).unwrap();
+    let s = raised(p.close().unwrap(), 4.0, Tolerance::STANDARD);
+    let t = s.topology().unwrap();
+    let count = |f: EdgeFinder| t.find_edges(&f).unwrap().count();
+    assert_eq!(count(edges()), 15);
+    assert_eq!(count(edges().with_angle(180.0, 180.0)), 1);
+    assert_eq!(count(edges().convex()), 14);
+    assert_eq!(count(edges().concave()), 0);
+    assert_eq!(edges().convex().to_string(), "convex");
+    assert_eq!(edges().concave().to_string(), "concave");
+}
