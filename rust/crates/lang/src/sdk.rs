@@ -13,6 +13,7 @@ mod gears;
 mod grids;
 mod imports;
 mod inlays;
+mod lying;
 mod paint;
 mod repairs;
 mod surfaces;
@@ -41,6 +42,7 @@ pub use editing::DrillHead;
 pub use features::FeatureFinder;
 pub use grids::{Graded, Implicit};
 pub use imports::File;
+pub use lying::BedFace;
 pub use textures::{CutGrip, LaidTexture, Reach};
 
 /// The room between two walls: a class of the printer, or a length that a step still has to check
@@ -403,7 +405,7 @@ opaque! {
 /// How a part prints and what its checks allow, as the last arguments of a call that makes one
 struct Wishes {
     print: Option<Move>,
-    bed: Option<FaceName>,
+    bed: Option<BedFace>,
     place: Option<Move>,
     plate: Option<i64>,
     spot: Option<Point2>,
@@ -431,7 +433,7 @@ impl Wishes {
             }
         }
         let part = also(part, self.print, |part, turn| part.with_print(turn))?;
-        let part = also(part, self.bed, |part, face| part.with_bed(&face))?;
+        let part = also(part, self.bed, |part, face| part.with_bed(&face.0))?;
         let part = also(part, self.place, |part, by| part.with_place(by))?;
         let plate = self.plate.map(|number| counted("plate", number));
         let part = match (plate.transpose()?, self.spot) {
@@ -471,7 +473,7 @@ macro_rules! part_call {
             $name,
             $doc,
             [$($first,)* "print", "bed", "place", "plate", "spot", "pieces", "least_contact", "most_overhang", "most_reach", "most_mid_air", "least_width", "supports", "brim", "filament"],
-            |$($own: $ty,)* print: Option<Move>, bed: Option<FaceName>, place: Option<Move>, plate: Option<i64>, spot: Option<Point2>, pieces: Option<i64>, least_contact: Option<Area>, most_overhang: Option<Area>,
+            |$($own: $ty,)* print: Option<Move>, bed: Option<BedFace>, place: Option<Move>, plate: Option<i64>, spot: Option<Point2>, pieces: Option<i64>, least_contact: Option<Area>, most_overhang: Option<Area>,
              most_reach: Option<Length>, most_mid_air: Option<i64>, least_width: Option<Length>, supports: Option<Supports>, brim: Option<Brim>, filament: Option<Filament>| {
                 let wishes = Wishes { print, bed, place, plate, spot, pieces, least_contact, most_overhang, most_reach, most_mid_air, least_width, supports, brim, filament };
                 wishes.apply($make?)
@@ -507,6 +509,7 @@ pub fn registry() -> Registry {
     imports::register(&mut all);
     printing(&mut all);
     designs(&mut all);
+    lying::register(&mut all);
     paint::register(&mut all);
     all
 }

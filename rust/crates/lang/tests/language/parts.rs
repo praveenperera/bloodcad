@@ -77,6 +77,17 @@ fn a_part_stands_on_the_face_that_it_names() {
 }
 
 #[test]
+fn a_face_with_a_name_of_its_own_goes_to_the_bed() {
+    let lines =
+        format!("{BLOCK}\nlet solid = solid.with_faces_named(\"rest\", faces().facing(X))?");
+    let source = model(&lines, "part(\"part\", solid, bed: feature(\"rest\"))?");
+    let (folder, _) = export(&source, &[]);
+    let file = folder.path().join("parts/part.stl");
+    let bounds = read_file(&file, &Limits::USUAL).unwrap()[0].mesh.bounds();
+    assert!((bounds.high.z - 10.0).abs() < 1e-4, "{bounds:?}");
+}
+
+#[test]
 fn a_bed_that_cannot_be_is_refused_at_its_part() {
     for (call, code, told) in [
         (
@@ -163,5 +174,25 @@ fn colors_without_a_filament_are_refused_at_their_body() {
         let (found, at, text) = error(&model(&lines, "part(\"part\", plate)?"));
         assert_eq!((&*found, &*at), (code, call), "{text}");
         assert!(text.contains(told), "{text}");
+    }
+}
+
+const BAR: &str = "let bar = box(width: 100mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 0mm))?.named(\"bar\")?
+let middle = seam(plane(at: (0mm, 0mm, 0mm), facing: X)?, .Flat)?
+let turned = turn(90deg, around: X)";
+
+#[test]
+fn values_without_a_name_go_where_they_went_before_there_was_a_bed() {
+    for call in [
+        "split(\"bar\", bar, [middle])?",
+        "split(\"bar\", bar, [])?",
+        "split(print: turned, \"bar\", bar, [middle])?",
+        "part(print: turned, \"bar\", bar)?",
+    ] {
+        let source = model(BAR, call);
+        let outcome = run_with(&source, &[]);
+        let told = errors(&outcome).into_iter().map(|p| p.render(&source));
+        let told: Vec<String> = told.collect();
+        assert!(told.is_empty(), "{}", told.join("\n"));
     }
 }
