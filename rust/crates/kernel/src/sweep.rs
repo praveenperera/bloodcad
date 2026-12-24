@@ -88,6 +88,11 @@ impl Soup {
         }
     }
 
+    /// How many triangles there are so far
+    pub(crate) fn triangle_count(&self) -> usize {
+        self.triangles.len()
+    }
+
     /// Fills the quad `a b c d` along its shorter diagonal
     pub(crate) fn quad(&mut self, [a, b, c, d]: [PointId; 4]) {
         let ac = (self.points[a] - self.points[c]).len();
