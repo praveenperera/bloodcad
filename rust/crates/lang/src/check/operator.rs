@@ -374,7 +374,7 @@ impl Checker<'_> {
                 let call = match operator {
                     Binary::Add => "join",
                     Binary::Subtract => "cut",
-                    _ => "intersect",
+                    _ => "common",
                 };
                 format!("write `{one}.{call}({other})?`")
             }

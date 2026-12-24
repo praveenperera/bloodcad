@@ -12,6 +12,7 @@ use bloodcad::{
 
 use crate::host::{List, Opaque, Registry, WhichFault};
 use crate::kinds::Text;
+use crate::lexer::MOST_INT;
 use crate::machine::{Cause, Raised};
 
 /// The room between two walls: a class of the printer, or a length that a step still has to check
@@ -102,8 +103,8 @@ fn counted(what: &str, count: i64) -> Result<usize> {
 }
 
 fn whole(count: usize) -> i64 {
-    // no count of the SDK comes near the end of the range
-    i64::try_from(count).unwrap_or(i64::MAX)
+    // the SDK gives its largest number for a count without an end, and a model can still add to the largest one here
+    i64::try_from(count).unwrap_or(MOST_INT).min(MOST_INT)
 }
 
 /// How a value of the SDK looks in `dbg`

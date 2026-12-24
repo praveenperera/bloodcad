@@ -22,6 +22,12 @@ fn assert_values(lines: &str, values: &[(&str, &str)]) {
     assert_eq!(printed, expected);
 }
 
+/// What stands behind the equals signs
+fn values_of(lines: &str) -> Vec<String> {
+    let value = |text: String| text.rsplit_once(" = ").map(|(_, value)| value.to_string());
+    printed(lines).into_iter().filter_map(value).collect()
+}
+
 #[test]
 fn quantities_keep_track_of_their_units() {
     assert_values(
@@ -366,4 +372,92 @@ let _far = rest(2000000mm, spare: 3mm)?";
         "{}",
         outcome.log[0].1
     );
+}
+
+#[test]
+fn every_function_of_the_language_takes_its_values_by_name() {
+    // written names win over the order, and a variable goes where its name says
+    assert_values(
+        "let (x, y) = (3mm, 0mm)\nlet (low, high) = (1mm, 5mm)\nlet by = 2",
+        &[
+            ("clamp(9mm, high: 5mm, low: 1mm)", "5mm"),
+            ("clamp(9mm, high, low)", "5mm"),
+            ("9mm.clamp(high: 5mm, low: 1mm)", "5mm"),
+            ("clamp(high: 5mm, low: 1mm, x: 0.5mm)", "1mm"),
+            ("atan2(x, y)", "0deg"),
+            ("atan2(x: 0mm, y: 1mm)", "90deg"),
+            ("div(by, 7)", "3"),
+            ("round(x: 2.6)", "3"),
+            ("round(2.6)", "3"),
+            ("pow(exponent: 3, x: 2)", "8"),
+            ("[1].concat(more: [2])", "[1, 2]"),
+            ("or(value: [5].first(), other: 4)", "5"),
+            ("fault(reason: \"no\").reason()", "no"),
+        ],
+    );
+}
+
+#[test]
+fn a_bare_zero_fits_every_quantity_on_either_side() {
+    assert_values(
+        "",
+        &[
+            ("max(0, 5mm)", "5mm"),
+            ("min(0, -1mm)", "-1mm"),
+            ("clamp(0, 1mm, 5mm)", "1mm"),
+            ("max(0, 0)", "0"),
+            ("max(1, 2.5)", "2.5"),
+            ("hypot(0, 4mm)", "4mm"),
+            ("atan2(0, 4mm)", "0deg"),
+        ],
+    );
+    let lines = "let cube = box(width: 2mm, depth: 2mm, height: 2mm, center: (0, 0, 0))?
+dbg(cube.moved((0, 0, 0))?.volume())
+let one = part(\"one\", cube)?
+let _gap = clearance(one, one, gap: 0.2mm, pull: (0, 0, 0))";
+    assert_eq!(printed(lines), ["cube.moved((0, 0, 0))?.volume() = 8mm3"]);
+}
+
+#[test]
+fn each_branch_at_the_end_of_a_function_is_its_end() {
+    let lines = "enum Size { Small, Wide, Odd }
+fn wrapped(good: Bool) -> Result<Length> { if good { Ok(5mm) } else { Err(fault(\"no\")) } }
+fn plain(good: Bool) -> Result<Length> { if good { 5mm } else if width > 1m { 6mm } else { Err(fault(\"no\")) } }
+fn of(size: Size) -> Result<Length> {
+    match size {
+        .Small => 1mm
+        .Wide => Ok(2mm)
+        .Odd => { Err(fault(\"odd\")) }
+    }
+}
+fn early(size: Size) -> Length { if size == .Odd { return 3mm } else { return 4mm } }
+let _all = dbg([wrapped(true)?, plain(true)?, of(.Small)?, of(.Wide)?, early(.Odd), early(.Small)])
+let _bad = dbg([wrapped(false), plain(false), of(.Odd)])";
+    assert_eq!(
+        values_of(lines),
+        [
+            "[5mm, 5mm, 1mm, 2mm, 3mm, 4mm]",
+            "[Err(no), Err(no), Err(odd)]"
+        ]
+    );
+}
+
+#[test]
+fn a_count_without_an_end_still_ends_the_loop() {
+    let lines = "let many = printer.pieces_for(100000000000000000m, .Flat)
+let _all = for i in -1..=many with sum = 0 { sum + i }";
+    let source = Source::new("example.bcad", around(lines));
+    let outcome = run_with(&source, &[]);
+    let told: Vec<&str> = errors(&outcome).iter().map(|own| own.code_text()).collect();
+    assert_eq!(told, ["too_many_steps"]);
+}
+
+#[test]
+fn a_value_without_a_name_goes_where_its_form_fits() {
+    let lines =
+        "fn long(name: Text, list: List<Length>, more: Length) -> Length { list.sum() + more }
+fn placed(name: Text, by: Move, of: (Int, Int, Int, Int)) -> (Int, Int, Int, Int) { of }
+let _long = dbg(long(\"a\", for i in 0..3 with sum = 1mm { sum + i * 1mm }, [1mm, 2mm]))
+let _placed = dbg(placed(\"a\", (1, 2, 3, 4), (1mm, 2mm, 3mm)))";
+    assert_eq!(values_of(lines), ["7mm", "(1, 2, 3, 4)"]);
 }

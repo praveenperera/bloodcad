@@ -11,8 +11,11 @@ use crate::kinds::{AnyCode, Code, Kind, Text, Variant};
 use crate::machine::{Limits, Machine, Stop};
 use crate::nearest::nearest;
 use crate::source::Span;
-use crate::syntax::{Expr, Input};
+use crate::syntax::{Expr, ExprKind, Input};
 use crate::types::Type;
+
+/// More characters than any text on a part has
+const MOST_LETTERS: usize = 10_000;
 
 /// What an input takes from its caller. Its values have passed the range
 #[derive(Clone)]
@@ -24,7 +27,7 @@ pub enum InputKind {
     /// `true` or `false`
     Truth,
     /// A text with so many characters
-    Text(i64, i64),
+    Text(usize, usize),
     /// One of these names
     Choice(Vec<(Rc<str>, AnyCode)>),
     /// The path of a file that this reads
@@ -78,7 +81,7 @@ impl ProgramInput {
                     &self.default
                 };
                 [low, high]
-                    .map(|count| own.chars().cycle().take(*count as usize).collect())
+                    .map(|count| own.chars().cycle().take(*count).collect())
                     .into()
             }
             InputKind::Choice(names) => names.iter().map(|(name, _)| name.to_string()).collect(),
@@ -173,7 +176,7 @@ impl ProgramInput {
                 )),
             },
             InputKind::Text(low, high) => {
-                let count = text.chars().count() as i64;
+                let count = text.chars().count();
                 if !(*low..=*high).contains(&count) {
                     let mut problem = outside(format!("{low}"), format!("{high} characters"));
                     problem.found = Some(format!("{count} characters"));
@@ -233,21 +236,34 @@ impl Checker<'_> {
             }));
         }
         // an enum of the SDK without values inside came with its cases above
-        let made = self
-            .registry
-            .cases_of(ty)
-            .filter(|case| case.parameters.is_empty() && !matches!(ty, Type::Enum(_)));
-        for case in made {
+        let made: Vec<_> = self.registry.cases_of(ty).collect();
+        let is_plain = made.iter().all(|case| case.parameters.is_empty());
+        for case in made
+            .into_iter()
+            .filter(|_| is_plain && !matches!(ty, Type::Enum(_)))
+        {
             choices.extend(
                 (case.make)(Vec::new(), syntax.name.span).map(|code| (case.name.into(), code)),
             );
         }
-        let default = |own: &Self| own.slice(syntax.default.span).to_string();
         if !choices.is_empty() {
             self.no_range(syntax)?;
             self.constant_of(&syntax.default, ty)?;
-            let written = default(self);
-            let default = written.rsplit('.').next().unwrap_or("").to_string();
+            let written = match &syntax.default.kind {
+                ExprKind::Case { case, .. } => Some(case),
+                ExprKind::Field { name, .. } => Some(name),
+                _ => None,
+            };
+            let named = written.filter(|own| choices.iter().any(|(name, _)| *name == own.text));
+            let Some(default) = named.map(|own| own.text.to_string()) else {
+                let problem = Diagnostic::new(
+                    ErrorCode::BadInput,
+                    syntax.default.span,
+                    "the default of a choice is the name of one case",
+                );
+                let first = &choices[0].0;
+                return Err(self.tell(problem.hint(format!("write a case, such as `.{first}`"))));
+            };
             return Ok(self.program_input(syntax, ty, default, InputKind::Choice(choices)));
         }
         if let Some(read) = self.registry.file_reader(ty).cloned() {
@@ -259,19 +275,37 @@ impl Checker<'_> {
         let kind = match ty {
             Type::Truth => {
                 self.no_range(syntax)?;
-                self.constant_of(&syntax.default, ty)?;
                 InputKind::Truth
             }
             Type::Whole => {
                 let (low, high) = self.ends(syntax, ty)?;
                 InputKind::Whole(low, high)
             }
-            Type::Quantity(dimension) => {
+            // a speed has no unit that a caller could write
+            Type::Quantity(dimension)
+                if dimension.is_none() || usual_unit(*dimension).is_some() =>
+            {
                 let (low, high) = self.ends(syntax, ty)?;
                 InputKind::Real(*dimension, low, high)
             }
             Type::Text => {
-                let (low, high) = self.ends(syntax, &Type::Whole)?;
+                let (low, high): (i64, i64) = self.ends(syntax, &Type::Whole)?;
+                let count = |end: i64| usize::try_from(end).ok().filter(|end| *end <= MOST_LETTERS);
+                let (Some(low), Some(high)) = (count(low), count(high)) else {
+                    let place = syntax
+                        .range
+                        .as_ref()
+                        .map_or(syntax.default.span, |(low, high)| low.span.to(high.span));
+                    let problem = Diagnostic::new(
+                        ErrorCode::BadInput,
+                        place,
+                        "the range of a Text counts its characters",
+                    )
+                    .mismatch(format!("0 to {MOST_LETTERS}"), format!("{low} to {high}"));
+                    return Err(self.tell(problem.hint(
+                        "write the fewest and the most characters that work, such as `in 1..=20`",
+                    )));
+                };
                 InputKind::Text(low, high)
             }
             _ => {
@@ -297,7 +331,10 @@ impl Checker<'_> {
                 Quantity::new(self.computed::<f64>(code, syntax.default.span)?, *dimension)
                     .to_string()
             }
-            _ => default(self),
+            Type::Whole => self.computed::<i64>(code, syntax.default.span)?.to_string(),
+            _ => self
+                .computed::<bool>(code, syntax.default.span)?
+                .to_string(),
         };
         let input = self.program_input(syntax, ty, default, kind);
         if let Err(mut problem) = input.parse(&input.default) {

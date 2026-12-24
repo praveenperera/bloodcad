@@ -483,3 +483,142 @@ let _made = design(parts: [a, b], fits: [{fit}?])?"
     assert!(told("press(a, b)").is_empty());
     assert!(told("clearance(a, b, .Sliding)").is_empty());
 }
+
+/// The code, the marked text and the hint of each error
+fn told_by(lines: &str) -> Vec<(String, String, String)> {
+    let source = Source::new("example.bcad", around(lines));
+    errors(&run_with(&source, &[]))
+        .iter()
+        .map(|own| {
+            (
+                own.code_text().to_string(),
+                source.slice(own.span).to_string(),
+                told(&own.hint).to_string(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_name_that_no_parameter_has_is_refused_in_every_call() {
+    let cases = [
+        (
+            "let _a = atan2(1mm, whatever: 1mm)",
+            "unknown_argument",
+            "whatever",
+            "the names that are left are y, x",
+        ),
+        (
+            "let _a = clamp(1mm, lo: 1mm, high: 2mm)",
+            "unknown_argument",
+            "lo",
+            "write `low:`",
+        ),
+        (
+            "ensure(true, totally_bogus: \"ok\")?",
+            "unknown_argument",
+            "totally_bogus",
+            "the names that are left are condition, reason",
+        ),
+        (
+            "let _a = max(a: 1mm, a: 2mm)",
+            "duplicate_argument",
+            "a",
+            "leave one of them out",
+        ),
+        (
+            "let _a = min(1mm)",
+            "missing_argument",
+            "min(1mm)",
+            "the call is `min(a: Q, b: Q) -> Q`",
+        ),
+        (
+            "fn five() -> Length { 5mm }\nfn w() -> Length { ensure(false, \"boom\").five() }",
+            "unknown_argument",
+            "ensure(false, \"boom\")",
+            "write `five()` alone",
+        ),
+        (
+            "fn add(a: Length, b: Length) -> Length { a + b }\nfn w() -> Length { add(a: { let unused = 1mm; 5mm }) }",
+            "missing_argument",
+            "add(a: { let unused = 1mm; 5mm })",
+            "",
+        ),
+    ];
+    for (lines, code, at, hint) in cases {
+        let found = told_by(lines);
+        assert_eq!(found.len(), 1, "{lines}: {found:?}");
+        let (own, place, help) = &found[0];
+        assert_eq!((own.as_str(), place.as_str()), (code, at), "{lines}");
+        assert!(help.contains(hint), "{lines}: {help}");
+    }
+}
+
+#[test]
+fn a_default_is_computed_and_a_range_is_one_that_a_caller_can_use() {
+    let input = |rest: &str| format!("/// It\ninput it: {rest}\nfn show() -> Bool {{ true }}");
+    for (rest, default) in [
+        ("Int = 2 + 2 in 1..=10", "4"),
+        ("Bool = !false", "true"),
+        ("Fit = Fit.Snug", "Snug"),
+        ("Length = 2 * 3mm in 1mm..=1cm", "6mm"),
+    ] {
+        let source = Source::new("example.bcad", around(&input(rest)));
+        let outcome = run_with(&source, &[]);
+        assert_eq!(errors(&outcome).len(), 0, "{rest}");
+        let own = &outcome.checked.inputs[1];
+        assert_eq!((own.name.as_str(), own.default.as_str()), ("it", default));
+    }
+    for (rest, at, hint) in [
+        (
+            "Fit = if true { .Sliding } else { .Snug }",
+            "if true { .Sliding } else { .Snug }",
+            "write a case, such as `.Press`",
+        ),
+        ("Brim = .Width(5mm)", "Brim", "take its parts as inputs"),
+        (
+            "Length / Time = 10mm / 1s in 1mm / 1s..=50mm / 1s",
+            "Length / Time",
+            "take its parts as inputs",
+        ),
+        ("Text = \"hi\" in -1..=5", "-1..=5", "such as `in 1..=20`"),
+        (
+            "Text = \"hi\" in 1..=9007199254740992",
+            "1..=9007199254740992",
+            "such as `in 1..=20`",
+        ),
+        (
+            "Int = 11 in 1..=10",
+            "11",
+            "move the default into the range",
+        ),
+    ] {
+        let found = told_by(&input(rest));
+        assert_eq!(found.len(), 1, "{rest}: {found:?}");
+        assert_eq!(
+            (found[0].0.as_str(), found[0].1.as_str()),
+            ("bad_input", at)
+        );
+        assert!(found[0].2.contains(hint), "{rest}: {}", found[0].2);
+    }
+}
+
+#[test]
+fn what_dbg_prints_counts_as_text() {
+    let limits = Limits {
+        letters: 1000,
+        ..Limits::default()
+    };
+    let lines = "let long = \"0123456789012345678901234567890123456789\"
+for _ in 0..100 { dbg(long) }";
+    let (_, problems) = limited(lines, limits);
+    let codes: Vec<&str> = problems.iter().map(|own| own.code_text()).collect();
+    assert_eq!(codes, ["text_too_long"]);
+}
+
+#[test]
+fn solids_have_calls_and_no_signs() {
+    let lines =
+        "let one = box(width, depth: 1mm, height: 1mm, center: (0, 0, 0))?\nlet _both = one * one";
+    assert_eq!(told_by(lines)[0].2, "write `one.common(one)?`");
+}

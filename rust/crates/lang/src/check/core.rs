@@ -6,14 +6,14 @@ use bloodcad_units::{Angle, Dimension};
 
 use super::call::Receiver;
 use super::expr::{element_kind, same_kind};
-use super::{Checked, Checker, Typed};
+use super::{Checked, Checker, Told, Typed};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::kinds::{
     AnyCode, Banks, Code, Kind, KindId, Record as RecordValue, Text, Variant, each, of_element,
 };
 use crate::machine::{Cause, Machine, Raised, finite, whole};
 use crate::source::Span;
-use crate::syntax::Argument;
+use crate::syntax::{Argument, Expr, ExprKind};
 use crate::types::Type;
 
 /// A function of the language itself
@@ -63,7 +63,7 @@ core! {
     Number "pow" "pow(x: Number, exponent: Number) -> Number" "a power";
     Number "exp" "exp(x: Number) -> Number" "a power of e";
     Number "ln" "ln(x: Number) -> Number" "the natural logarithm";
-    Number "div" "div(a: Int, b: Int) -> Int" "how often b fits into a. `a % b` is the rest";
+    Number "div" "div(count: Int, by: Int) -> Int" "how often `by` fits into it. `count % by` is the rest";
     Number "asin" "asin(x: Number) -> Angle" "the angle with this sine";
     Number "acos" "acos(x: Number) -> Angle" "the angle with this cosine";
     Number "atan" "atan(x: Number) -> Angle" "the angle with this tangent";
@@ -113,18 +113,130 @@ impl CoreFunction {
         }
     }
 
-    fn count(&self) -> usize {
-        self.signature.matches(": ").count()
+    /// The names of its parameters
+    pub(super) fn names(&self) -> impl Iterator<Item = &'static str> {
+        let inside = self
+            .signature
+            .split_once('(')
+            .and_then(|(_, rest)| rest.split_once(')'))
+            .map_or("", |(inside, _)| inside);
+        inside
+            .split(", ")
+            .filter_map(|one| one.split_once(':'))
+            .map(|(name, _)| name)
     }
 }
 
+/// The values of a call behind the first one
+pub(super) enum Rest<'a> {
+    /// As the call has them
+    Written(&'a [Argument]),
+    /// One for each parameter, in the order of the signature
+    Ordered(&'a [&'a Expr]),
+}
+
 impl Checker<'_> {
+    /// The values of a call for the parameters from `first` on, in the order of the signature
+    ///
+    /// They go where any other call would put them: by a written name, by the name of a variable, and then from left to right
+    pub(super) fn in_order<'a>(
+        &mut self,
+        function: &CoreFunction,
+        first: usize,
+        arguments: &'a [Argument],
+        span: Span,
+    ) -> Result<Vec<&'a Expr>, Told> {
+        let names: Vec<&str> = function.names().collect();
+        let mut values: Vec<Option<&Expr>> = vec![None; names.len()];
+        let mut open: Vec<bool> = (0..names.len()).map(|at| at >= first).collect();
+        let before = self.problems.len();
+        let places = self.named_places(
+            function.name,
+            &names,
+            function.signature,
+            arguments,
+            &mut open,
+        );
+        let mut left: Vec<&Expr> = Vec::new();
+        for (argument, place) in arguments.iter().zip(places) {
+            let of_variable = match &argument.value.kind {
+                ExprKind::Name(name) if argument.name.is_none() => {
+                    names.iter().position(|own| *own == &*name.text)
+                }
+                _ => None,
+            };
+            match place.or(of_variable.filter(|at| open[*at])) {
+                Some(at) => {
+                    open[at] = false;
+                    values[at] = Some(&argument.value);
+                }
+                None => left.push(&argument.value),
+            }
+        }
+        let mut left = left.into_iter();
+        for (value, _) in values.iter_mut().zip(&open).filter(|(_, open)| **open) {
+            *value = left.next();
+        }
+        let values: Vec<&Expr> = values.into_iter().flatten().collect();
+        let wrong_name = self.has_error_since(before);
+        if values.len() + first == names.len() && left.next().is_none() && !wrong_name {
+            return Ok(values);
+        }
+        self.check_loose(arguments);
+        if wrong_name {
+            return Err(Told);
+        }
+        let count = names.len();
+        let problem = Diagnostic::new(
+            ErrorCode::MissingArgument,
+            span,
+            format!(
+                "`{}` takes {count} value{}",
+                function.name,
+                if count == 1 { "" } else { "s" }
+            ),
+        );
+        Err(self.tell(
+            problem
+                .mismatch(count.to_string(), (arguments.len() + first).to_string())
+                .hint(format!("the call is `{}`", function.signature)),
+        ))
+    }
+
+    /// Values that have to be of one type, which the first one with more than a bare zero says. Whole numbers stay whole among each
+    /// other
+    fn alike(
+        &mut self,
+        receiver: &Receiver<'_>,
+        rest: &[&Expr],
+        place: &str,
+    ) -> Result<(Type, Vec<Option<AnyCode>>), Told> {
+        let mut values = vec![(receiver.value.clone(), receiver.expr)];
+        let mut ty = is_more_than_zero(receiver.expr).then(|| receiver.value.ty.clone());
+        for &expr in rest {
+            let value = self.expr(expr, ty.as_ref())?;
+            if ty.is_none() && is_more_than_zero(expr) && value.ty.dimension().is_some() {
+                ty = Some(value.ty.clone());
+            }
+            values.push((value, expr));
+        }
+        let mut ty = ty.unwrap_or(Type::Whole);
+        if ty == Type::Whole && values.iter().any(|(value, _)| value.ty == Type::NUMBER) {
+            ty = Type::NUMBER;
+        }
+        let codes = values
+            .iter()
+            .map(|(value, expr)| self.fitted(value, expr, &ty, place))
+            .collect();
+        Ok((ty, codes))
+    }
+
     /// A call of a function of the language itself, if it works on the first value
     pub(super) fn call_core(
         &mut self,
         function: &'static CoreFunction,
         receiver: &Receiver<'_>,
-        arguments: &[Argument],
+        rest: Rest<'_>,
         span: Span,
     ) -> Option<Checked> {
         let name = function.name;
@@ -141,10 +253,10 @@ impl Checker<'_> {
             if function.on != On::Condition && function.on != On::Text && ty.dimension().is_none() {
                 return None;
             }
-            let _: Vec<Checked> = arguments
-                .iter()
-                .map(|argument| self.value(&argument.value))
-                .collect();
+            match rest {
+                Rest::Written(arguments) => self.check_loose(arguments),
+                Rest::Ordered(values) => values.iter().for_each(|value| _ = self.value(value)),
+            }
             return Some(Err(self.mismatch(
                 receiver.expr,
                 &ty,
@@ -152,33 +264,30 @@ impl Checker<'_> {
                 &format!("the value that `{name}` works on"),
             )));
         }
-        if arguments.len() + 1 != function.count() {
-            let _: Vec<Checked> = arguments
-                .iter()
-                .map(|argument| self.value(&argument.value))
-                .collect();
-            let problem = Diagnostic::new(
-                ErrorCode::MissingArgument,
-                span,
-                format!("`{name}` takes {} values", function.count()),
-            );
-            return Some(Err(self.tell(
-                problem
-                    .mismatch(
-                        function.count().to_string(),
-                        (arguments.len() + 1).to_string(),
-                    )
-                    .hint(format!("the call is `{}`", function.signature)),
-            )));
+        if let Some(name) = receiver.name {
+            // a value that is named goes where its name says
+            let names: Vec<&str> = function.names().collect();
+            if names.first() != Some(&&*name.text) {
+                let open = vec![true; names.len()];
+                self.unknown_argument(function.name, &names, function.signature, name, &open);
+                return Some(Err(Told));
+            }
         }
-        Some(self.core_value(function, receiver, arguments, span))
+        let values = match rest {
+            Rest::Written(arguments) => match self.in_order(function, 1, arguments, span) {
+                Ok(values) => values,
+                Err(told) => return Some(Err(told)),
+            },
+            Rest::Ordered(values) => values.to_vec(),
+        };
+        Some(self.core_value(function, receiver, &values, span))
     }
 
     fn core_value(
         &mut self,
         function: &'static CoreFunction,
         receiver: &Receiver<'_>,
-        arguments: &[Argument],
+        rest: &[&Expr],
         span: Span,
     ) -> Checked {
         let own = &receiver.value;
@@ -203,60 +312,17 @@ impl Checker<'_> {
                     .map(|code| Kind::any(code.map(|value: f64| value.abs()))),
             },
             "min" | "max" | "clamp" => {
-                let mut values = vec![own.clone()];
-                for argument in arguments {
-                    let value = self.expr(&argument.value, Some(&own.ty))?;
-                    // whole numbers stay whole among each other
-                    let whole = value.ty == Type::Whole && own.ty == Type::Whole;
-                    let number = own.ty == Type::Whole && value.ty == Type::NUMBER;
-                    if whole || number {
-                        values.push(value);
-                    } else {
-                        let code = self.fitted(&value, &argument.value, &own.ty, &place);
-                        values.push(Typed {
-                            ty: own.ty.clone(),
-                            code,
-                        });
-                    }
-                }
-                // `min(0, x)` has its unit on the other side
                 let name = function.name;
-                if values.iter().all(|value| value.ty == Type::Whole) {
-                    let codes: Option<Vec<Code<i64>>> =
-                        values.iter().map(|value| value.code::<i64>()).collect();
-                    let code = codes.map(|codes| {
-                        Code::new(move |machine: &mut Machine| {
-                            let values = codes
-                                .iter()
-                                .map(|code| code.run(machine))
-                                .collect::<Result<Vec<_>, _>>()?;
-                            Ok(limited(name, &values))
-                        })
-                    });
-                    return Ok(Typed {
-                        ty: Type::Whole,
-                        code: code.map(Kind::any),
-                    });
-                }
-                let ty = if own.ty == Type::Whole {
-                    Type::NUMBER
-                } else {
-                    own.ty.clone()
-                };
-                let codes: Option<Vec<Code<f64>>> = values.iter().map(real).collect();
-                let code = codes.map(|codes| {
-                    Code::new(move |machine: &mut Machine| {
-                        let values = codes
-                            .iter()
-                            .map(|code| code.run(machine))
-                            .collect::<Result<Vec<_>, _>>()?;
-                        Ok(limited(name, &values))
-                    })
+                let (ty, codes) = self.alike(receiver, rest, &place)?;
+                let codes: Option<Vec<AnyCode>> = codes.into_iter().collect();
+                let code = codes.and_then(|codes| {
+                    if ty == Type::Whole {
+                        limit::<i64>(name, codes)
+                    } else {
+                        limit::<f64>(name, codes)
+                    }
                 });
-                Typed {
-                    ty,
-                    code: code.map(Kind::any),
-                }
+                Typed { ty, code }
             }
             "sqrt" => {
                 let dimension = own.ty.dimension().unwrap_or(Dimension::NONE);
@@ -281,15 +347,17 @@ impl Checker<'_> {
                 })
             }
             "hypot" | "atan2" => {
-                let own = Typed {
-                    ty: Type::Quantity(own.ty.dimension().unwrap_or(Dimension::NONE)),
-                    code: real(own).map(Kind::any),
-                };
-                let other = self
-                    .value_of(&arguments[0].value, &own.ty, &place)
-                    .and_then(f64::known);
+                let (ty, codes) = self.alike(receiver, rest, &place)?;
+                let mut reals = codes.into_iter().map(|code| {
+                    real(&Typed {
+                        ty: ty.clone(),
+                        code,
+                    })
+                });
+                let (one, other) = (reals.next().flatten(), reals.next().flatten());
+                let ty = if ty == Type::Whole { Type::NUMBER } else { ty };
                 let angle = function.name == "atan2";
-                let code = own.code::<f64>().zip(other).map(|(a, b)| {
+                let code = one.zip(other).map(|(a, b)| {
                     Code::new(move |machine: &mut Machine| {
                         let (a, b) = (a.run(machine)?, b.run(machine)?);
                         finite(
@@ -306,7 +374,7 @@ impl Checker<'_> {
                     ty: if angle {
                         Type::Quantity(Dimension::ANGLE)
                     } else {
-                        own.ty
+                        ty
                     },
                     code: code.map(Kind::any),
                 }
@@ -354,7 +422,7 @@ impl Checker<'_> {
                     ));
                 }
                 let other = self
-                    .value_of(&arguments[0].value, &Type::Whole, &place)
+                    .value_of(rest[0], &Type::Whole, &place)
                     .and_then(i64::known);
                 let code = own.code::<i64>().zip(other).map(|(a, b)| {
                     Code::new(move |machine: &mut Machine| {
@@ -372,7 +440,7 @@ impl Checker<'_> {
             }
             "pow" => {
                 let exponent = self
-                    .value_of(&arguments[0].value, &Type::NUMBER, &place)
+                    .value_of(rest[0], &Type::NUMBER, &place)
                     .and_then(f64::known);
                 let code = real(own).zip(exponent).map(|(a, b)| {
                     Code::new(move |machine: &mut Machine| {
@@ -415,10 +483,10 @@ impl Checker<'_> {
             }),
             "or" => {
                 let Type::Option(inner) = &own.ty else {
-                    return Err(super::Told);
+                    return Err(Told);
                 };
                 let inner = (**inner).clone();
-                let other = self.value_of(&arguments[0].value, &inner, &place);
+                let other = self.value_of(rest[0], &inner, &place);
                 let code = own.code::<Variant>().zip(other).map(|(own, other)| {
                     each!(other, other => Kind::any(Code::new(move |machine| {
                         let own = own.run(machine)?;
@@ -469,7 +537,7 @@ impl Checker<'_> {
             },
             "ensure" => {
                 let reason = self
-                    .value_of(&arguments[0].value, &Type::Text, "the reason of `ensure`")
+                    .value_of(rest[0], &Type::Text, "the reason of `ensure`")
                     .and_then(Text::known);
                 let code = own
                     .code::<bool>()
@@ -480,7 +548,7 @@ impl Checker<'_> {
                     code,
                 }
             }
-            _ => self.list_value(function.name, receiver, arguments, span)?,
+            _ => self.list_value(function.name, receiver, rest, span)?,
         })
     }
 
@@ -518,12 +586,12 @@ impl Checker<'_> {
         &mut self,
         name: &str,
         receiver: &Receiver<'_>,
-        arguments: &[Argument],
+        rest: &[&Expr],
         span: Span,
     ) -> Checked {
         let own = &receiver.value;
         let Type::List(element) = &own.ty else {
-            return Err(super::Told);
+            return Err(Told);
         };
         let element = (**element).clone();
         let ty = match name {
@@ -556,9 +624,9 @@ impl Checker<'_> {
                 element.clone()
             }
         };
-        let more = match (name, arguments) {
+        let more = match (name, rest) {
             ("concat", [more]) => {
-                match self.value_of(&more.value, &own.ty, "the other value of `concat`") {
+                match self.value_of(more, &own.ty, "the other value of `concat`") {
                     Some(more) => Some(more),
                     None => return Ok(Typed::told(ty)),
                 }
@@ -656,6 +724,23 @@ fn flat(inner: KindId, code: Code<Rc<[RecordValue]>>, span: Span) -> AnyCode {
         let lists: Vec<Rc<[K]>> = code.run(machine)?.iter().map(|record| <Rc<[K]>>::bank(record)[0].clone()).collect();
         machine.elements(lists.iter().map(Joined::count).sum(), span)?;
         Ok(Joined::joined(lists))
+    })))
+}
+
+/// Whether an expression says of which type it is. A bare zero stands for a zero of any quantity
+fn is_more_than_zero(expr: &Expr) -> bool {
+    !matches!(expr.kind, ExprKind::Whole(0))
+}
+
+/// The code of `min`, `max` and `clamp`
+fn limit<K: Kind + PartialOrd + Copy>(name: &'static str, codes: Vec<AnyCode>) -> Option<AnyCode> {
+    let codes: Vec<Code<K>> = codes.into_iter().map(K::known).collect::<Option<_>>()?;
+    Some(Kind::any(Code::<K>::new(move |machine| {
+        let values = codes
+            .iter()
+            .map(|code| code.run(machine))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(limited(name, &values))
     })))
 }
 

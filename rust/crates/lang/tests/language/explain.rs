@@ -98,3 +98,20 @@ fn every_code_has_one_meaning() {
         "codes of the language and of the SDK: {twice:?}"
     );
 }
+
+#[test]
+fn the_units_of_the_explanation_are_the_ones_there_are() {
+    let text = explain("unknown_unit").expect("it is a code").text;
+    let mut named: Vec<&str> = text
+        .split(". ")
+        .filter_map(|part| part.split_once(": "))
+        .flat_map(|(_, units)| units.trim_end_matches('.').split(", "))
+        .collect();
+    let mut all: Vec<&str> = bloodcad_units::UNITS
+        .iter()
+        .map(|unit| unit.symbol)
+        .collect();
+    named.sort_unstable();
+    all.sort_unstable();
+    assert_eq!(named, all);
+}
