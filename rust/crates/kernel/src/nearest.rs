@@ -32,7 +32,7 @@ pub(crate) fn closest_on_triangle(p: V3, [a, b, c]: [V3; 3]) -> V3 {
         })
 }
 
-fn closest_on_segment(p: V3, a: V3, b: V3) -> V3 {
+pub(crate) fn closest_on_segment(p: V3, a: V3, b: V3) -> V3 {
     let d = b - a;
     let dd = d.dot(d);
     if dd > 0.0 {

@@ -24,6 +24,7 @@ mod faces;
 mod facet;
 mod file_mesh;
 mod fold;
+mod gap;
 mod ids;
 mod in_file;
 mod mesh;
@@ -56,6 +57,7 @@ pub use drawing::{CornerJoin, Drawing, FillRule};
 pub use error::{Excess, Place, ShapeError, ShapeErrorKind};
 pub use faces::{END_FACE, FaceNumber, START_FACE};
 pub use file_mesh::{FileError, FileMesh};
+pub use gap::{Closest, Meeting, triangle_gap2};
 pub use ids::{Id, PointId, Side, Table, Triangle};
 pub use mesh::Mesh;
 pub use path::{
