@@ -443,23 +443,29 @@ impl<'a> Parser<'a> {
             about,
             items: Vec::new(),
         };
-        while self.token().kind != Kind::End && self.problems.len() < MOST_PROBLEMS {
+        loop {
+            while self.eat(Sign::Semicolon) {}
+            if self.token().kind == Kind::End || self.problems.len() >= MOST_PROBLEMS {
+                break;
+            }
             let first = self.at;
             match self.item() {
                 Ok(item) => file.items.push(item),
                 Err(Told) => self.skip_item(first),
             }
-            self.eat(Sign::Semicolon);
         }
         file
     }
 
-    /// The `///` lines right before a token
+    /// The `///` lines before a token. A stray `;` between them is nothing, as `fmt` drops it
     fn doc(&self, token: Token) -> String {
         let before = self
             .comments
             .partition_point(|comment| comment.span.start < token.span.start);
-        let previous = self.previous().end;
+        let item_before = self.tokens[..self.at]
+            .iter()
+            .rfind(|token| token.kind != Kind::Sign(Sign::Semicolon));
+        let previous = item_before.map_or(0, |token| token.span.end);
         let lines = self.comments[..before]
             .iter()
             .rev()

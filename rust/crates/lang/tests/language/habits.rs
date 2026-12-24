@@ -405,3 +405,12 @@ fn a_name_twice_points_at_the_first_one() {
         );
     }
 }
+
+#[test]
+fn a_stray_semicolon_does_not_part_a_size_from_its_text() {
+    let item = "/// Along the plate\n;input width: Length = 20mm in 10mm..=30mm";
+    let source = Source::new("example.bcad", format!("{item}\n\n{}", model("")));
+    let checked = check_only(&source);
+    assert!(!checked.is_refused(), "{:?}", checked.problems);
+    assert_eq!(checked.inputs[0].doc, "Along the plate");
+}
