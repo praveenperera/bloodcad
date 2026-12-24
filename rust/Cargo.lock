@@ -109,10 +109,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "bloodcad-compare"
+version = "0.1.0"
+dependencies = [
+ "bloodcad-check",
+ "clap",
+ "mimalloc",
+ "rayon",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "zip",
+]
+
+[[package]]
 name = "bloodcad-kernel"
 version = "0.1.0"
 dependencies = [
  "libm",
+ "rayon",
 ]
 
 [[package]]
@@ -121,6 +138,7 @@ version = "0.1.0"
 dependencies = [
  "bloodcad",
  "bloodcad-units",
+ "sha2",
 ]
 
 [[package]]

@@ -24,10 +24,12 @@ mod exact;
 mod faces;
 mod facet;
 mod features;
+mod field;
 mod file_mesh;
 mod fold;
 mod gap;
 mod ids;
+mod implicit;
 mod in_file;
 mod inspect_error;
 mod mass;
@@ -48,6 +50,7 @@ mod sweep;
 mod tangle;
 #[cfg(test)]
 mod test_support;
+mod threads;
 mod tolerance;
 mod topology;
 mod tree;
@@ -68,8 +71,14 @@ pub use features::{
     Feature, FeatureFinder, FeatureKind, FeatureRule, FeatureShape, Features, HoleEnd,
     OutlineShape, RoundRow, RoundStep, RowEnd, RowLong, ShaftFlat,
 };
+pub use field::error::{CellLimit, FieldError, FieldErrorKind, ThinSpot};
+pub use field::grid::{Grid, MOST_SAMPLES, Sampling};
+pub use field::{Blend, Field, ThinParts, voxel_cut, voxel_intersect, voxel_union};
 pub use file_mesh::{FileError, FileMesh};
 pub use ids::{Id, PointId, Side, Table, Triangle};
+pub use implicit::graded::{Graded, Ramp};
+pub use implicit::lattice::{LatticeSurface, LatticeWall};
+pub use implicit::{Implicit, PathEnds};
 pub use inspect_error::{InspectError, InspectErrorKind};
 pub use mass::{Inertia, LinearProps, MainBox, SurfaceProps, VolumeProps};
 pub use mesh::Mesh;

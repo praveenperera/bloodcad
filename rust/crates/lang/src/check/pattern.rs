@@ -3,7 +3,7 @@
 use std::rc::Rc;
 use std::slice;
 
-use super::expr::{Branch, field_code, same_kind};
+use super::expr::{Branch, Want, field_code, same_kind};
 use super::{Checked, Checker, Steps, Told, Typed, local};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::kinds::{AnyCode, Code, Kind, KindId, Record as RecordValue, Text, Variant, each};
@@ -54,10 +54,11 @@ impl Checker<'_> {
         &mut self,
         value: &Expr,
         arms: &[Arm],
-        want: Option<&Type>,
+        want: Want<'_>,
         span: Span,
     ) -> Checked {
         let value_span = value.span;
+        let whole = want.ty();
         let value = self.value(value);
         self.in_block(|own| {
             let mut around = Steps::default();
@@ -74,11 +75,11 @@ impl Checker<'_> {
             let mut patterns: Vec<Option<Pat>> = Vec::new();
             let mut taken: Vec<(Option<Code<bool>>, Steps, Checked)> = Vec::new();
             // the first arm with a type of its own tells the others what is wanted
-            let mut wanted = want.cloned();
+            let mut wanted = whole.clone();
             let mut vague = Vec::new();
             for arm in arms {
                 let (pattern, test, steps, checked) =
-                    own.arm(arm, &subject, wanted.as_ref(), false);
+                    own.arm(arm, &subject, wanted.as_ref(), want, false);
                 if let (Some(Ok(value)), None) = (&checked, &wanted) {
                     wanted = Some(value.ty.clone());
                 }
@@ -92,14 +93,15 @@ impl Checker<'_> {
                 }
             }
             for at in vague {
-                let (_, test, steps, checked) = own.arm(&arms[at], &subject, wanted.as_ref(), true);
+                let (_, test, steps, checked) =
+                    own.arm(&arms[at], &subject, wanted.as_ref(), want, true);
                 taken[at] = (test, steps, checked.unwrap_or(Err(Told)));
             }
             let subject = subject?.0;
             if let Some(patterns) = patterns.into_iter().collect::<Option<Vec<Pat>>>() {
                 own.complete(&subject, &patterns, arms, value_span, span);
             }
-            own.taken(arms, taken, want, around)
+            own.taken(arms, taken, whole.as_ref(), around)
         })
     }
 
@@ -152,6 +154,7 @@ impl Checker<'_> {
         arm: &Arm,
         subject: &Result<(Type, AnyCode), Told>,
         want: Option<&Type>,
+        end: Want<'_>,
         again: bool,
     ) -> (Option<Pat>, Option<Code<bool>>, Steps, Option<Checked>) {
         let waits = !again && want.is_none() && Branch::Value(&arm.value).is_vague();
@@ -178,11 +181,13 @@ impl Checker<'_> {
                 look.steps.broken = true;
             }
             if waits {
-                for local in own.body.locals.iter_mut() {
+                let start = own.body.blocks.last().copied().unwrap_or_default();
+                for local in &mut own.body.locals[start..] {
                     local.used = true;
                 }
             }
             let value = (!waits).then(|| match want {
+                _ if end.ends() => own.end(&arm.value, end),
                 Some(ty) => own.hinted(&arm.value, ty),
                 None => own.expr(&arm.value, None),
             });

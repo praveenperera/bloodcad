@@ -1,7 +1,9 @@
 //! Calls: which function is meant, and which value goes to which parameter
 
+use std::borrow::Cow;
 use std::rc::Rc;
 
+use super::core::Rest;
 use super::expr::{field_code, record_code, store_in};
 use super::{Checked, Checker, Signature, Store, Told, Typed, core};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
@@ -19,6 +21,8 @@ use crate::types::{Choice, Places, Record, Type};
 pub(super) struct Receiver<'s> {
     pub value: Typed,
     pub expr: &'s Expr,
+    /// Its name, if a call without a dot gives it one
+    pub name: Option<&'s Name>,
 }
 
 impl Checker<'_> {
@@ -55,51 +59,84 @@ impl Checker<'_> {
             };
         }
         let candidates: Vec<Function> = self.registry.named(&name.text).cloned().collect();
-        if let [only] = candidates.as_slice() {
+        let of_core = core::find(&name.text);
+        if let (None, [only]) = (of_core, candidates.as_slice()) {
             return self.call_host(only, None, arguments, span);
         }
-        // more than one, or a function for any type: the first argument decides, as the value before a dot does
-        let is_core = core::find(&name.text).is_some();
-        if let (true, Some((Argument { name: None, value }, rest))) =
-            (is_core || !candidates.is_empty(), arguments.split_first())
-        {
-            let first = match self.value(value) {
-                Ok(first) => first,
+        if let (Some(own), []) = (of_core, candidates.as_slice()) {
+            let values = self.in_order(own, 0, arguments, span)?;
+            let Some((first, rest)) = values.split_first() else {
+                return Err(self.unknown_call(name, None));
+            };
+            let value = match self.value(first) {
+                Ok(value) => value,
                 Err(told) => {
-                    self.check_loose(rest);
+                    rest.iter().for_each(|value| _ = self.value(value));
                     return Err(told);
                 }
             };
-            return self.call_on(
-                Receiver {
-                    value: first,
-                    expr: value,
-                },
-                name,
-                rest,
-                span,
-            );
+            let receiver = Receiver {
+                value,
+                expr: first,
+                name: None,
+            };
+            return match self.call_core(own, &receiver, Rest::Ordered(rest), span) {
+                Some(value) => value,
+                None => Err(self.wrong_receiver(&receiver, name, &candidates)),
+            };
+        }
+        // more than one, or a function for any type: the value of the first parameter decides, as the one before a dot does. It is
+        // the one with that name, or else the first one without a name
+        let is_first = |written: &Name| {
+            let of_sdk = candidates
+                .iter()
+                .filter_map(|function| function.parameters.first())
+                .any(|first| first.name == written.text);
+            of_sdk || of_core.and_then(|own| own.names().next()) == Some(&*written.text)
+        };
+        let first = arguments
+            .iter()
+            .position(|own| own.name.as_ref().is_some_and(is_first))
+            .or_else(|| arguments.iter().position(|own| own.name.is_none()));
+        if let (false, Some(first)) = (candidates.is_empty(), first) {
+            let argument = &arguments[first];
+            let rest = if first == 0 {
+                Cow::Borrowed(&arguments[1..])
+            } else {
+                Cow::Owned([&arguments[..first], &arguments[first + 1..]].concat())
+            };
+            let value = match self.value(&argument.value) {
+                Ok(value) => value,
+                Err(told) => {
+                    self.check_loose(&rest);
+                    return Err(told);
+                }
+            };
+            let receiver = Receiver {
+                value,
+                expr: &argument.value,
+                name: argument.name.as_ref(),
+            };
+            return self.call_on(receiver, name, &rest, span);
         }
         self.check_loose(arguments);
-        if is_core || !candidates.is_empty() {
-            let shown = core::find(&name.text)
-                .map(|own| own.signature.to_string())
-                .or(candidates.first().map(Function::signature))
+        if !candidates.is_empty() {
+            let shown = candidates
+                .first()
+                .map(Function::signature)
                 .unwrap_or_default();
             let problem = Diagnostic::new(
                 ErrorCode::MissingArgument,
                 span,
                 format!("`{}` needs a value that it works on", name.text),
             );
-            return Err(
-                self.tell(problem.hint(format!("write it first, without a name: `{shown}`")))
-            );
+            return Err(self.tell(problem.hint(format!("write it first: `{shown}`"))));
         }
         Err(self.unknown_call(name, None))
     }
 
     /// Checks values that no parameter takes, for problems of their own. A name alone may be one that only the wrong call knows
-    fn check_loose(&mut self, arguments: &[Argument]) {
+    pub(super) fn check_loose(&mut self, arguments: &[Argument]) {
         for argument in arguments {
             if !matches!(argument.value.kind, ExprKind::Name(_)) {
                 let _ = self.value(&argument.value);
@@ -189,6 +226,7 @@ impl Checker<'_> {
         let receiver = Receiver {
             value,
             expr: target,
+            name: None,
         };
         if &*name.text == "dbg" {
             return self.printed(Some(receiver), name, arguments, want, span);
@@ -232,11 +270,21 @@ impl Checker<'_> {
             return self.call_host(function, Some(receiver), arguments, span);
         }
         if let Some(own) = core::find(&name.text)
-            && let Some(result) = self.call_core(own, &receiver, arguments, span)
+            && let Some(result) = self.call_core(own, &receiver, Rest::Written(arguments), span)
         {
             return result;
         }
         self.check_loose(arguments);
+        Err(self.wrong_receiver(&receiver, name, &candidates))
+    }
+
+    /// Tells that a function of this name does not work on the value before the dot
+    fn wrong_receiver(
+        &mut self,
+        receiver: &Receiver<'_>,
+        name: &Name,
+        candidates: &[Function],
+    ) -> Told {
         if let Type::Result(inner) = &receiver.value.ty {
             let inside = Typed::told((**inner).clone());
             let known = candidates.iter().any(|function| {
@@ -262,7 +310,7 @@ impl Checker<'_> {
                     "this step can fail, so it has no value yet",
                 )
                 .mismatch(inner.to_string(), receiver.value.ty.to_string());
-                return Err(self.tell(problem.hint(hint)));
+                return self.tell(problem.hint(hint));
             }
         }
         // the name exists for another type, so the value before the dot is what is wrong
@@ -283,12 +331,12 @@ impl Checker<'_> {
         };
         if let Some(expected) = expected {
             let found = receiver.value.ty.clone();
-            return Err(self.mismatch(
+            return self.mismatch(
                 receiver.expr,
                 &found,
                 expected,
                 &format!("the value that `{}` works on", name.text),
-            ));
+            );
         }
         if !takes.is_empty() && !verified {
             let known = takes
@@ -306,11 +354,11 @@ impl Checker<'_> {
                 || format!("`bloodcad calls {found}` lists what works on it"),
                 String::from,
             );
-            return Err(self.tell(
+            return self.tell(
                 problem
                     .mismatch(format!("one of {known}"), found)
                     .hint(hint),
-            ));
+            );
         }
         if verified {
             let problem = Diagnostic::new(
@@ -318,13 +366,13 @@ impl Checker<'_> {
                 name.span,
                 "a verified design does not change, so that its report stays true",
             );
-            return Err(self.tell(
+            return self.tell(
                 problem
                     .mismatch("Design", "Verified")
                     .hint("change the parts, and make a new `design(..)` from them"),
-            ));
+            );
         }
-        Err(self.unknown_call(name, Some(&receiver.value.ty)))
+        self.unknown_call(name, Some(&receiver.value.ty))
     }
 
     pub(super) fn field(&mut self, target: &Expr, name: &Name, span: Span) -> Checked {
@@ -382,6 +430,7 @@ impl Checker<'_> {
                 Receiver {
                     value,
                     expr: target,
+                    name: None,
                 },
                 name,
                 &[],
@@ -517,6 +566,9 @@ impl Checker<'_> {
             return Ok(Typed::told(ty));
         };
         self.needs(ready.calls, function, place)?;
+        if let Some(what) = &ready.outside {
+            self.reads(what, place)?;
+        }
         let Some((body, codes)) = ready.code.zip(codes) else {
             return Ok(Typed::told(ty));
         };
@@ -613,6 +665,9 @@ impl Checker<'_> {
             span,
             Some(function),
         );
+        if function.takes_printer {
+            self.reads(&"printer".into(), span)?;
+        }
         let code = codes.and_then(|codes| (function.make)(codes, span));
         Ok(Typed {
             ty: function.result.clone(),
@@ -804,6 +859,7 @@ impl Checker<'_> {
         span: Span,
     ) -> Checked {
         let nothing = Expr::new(ExprKind::Tuple(Vec::new()), span);
+        self.only_value(name, arguments)?;
         let value = match arguments {
             [Argument { value, .. }] => value,
             [] if &*name.text == "Ok" => &nothing,
@@ -864,6 +920,18 @@ impl Checker<'_> {
         Ok(Typed { ty, code })
     }
 
+    /// Refuses a wrong name for the one value of `Some`, `Ok`, `Err` and `dbg`
+    fn only_value(&mut self, name: &Name, arguments: &[Argument]) -> Result<(), Told> {
+        let before = self.problems.len();
+        let signature = format!("{}(value)", name.text);
+        self.named_places(&name.text, &["value"], &signature, arguments, &mut [true]);
+        if self.has_error_since(before) {
+            self.check_loose(arguments);
+            return Err(Told);
+        }
+        Ok(())
+    }
+
     /// `dbg(value)` prints a value and gives it back
     fn printed(
         &mut self,
@@ -873,6 +941,7 @@ impl Checker<'_> {
         want: Option<&Type>,
         span: Span,
     ) -> Checked {
+        self.only_value(name, arguments)?;
         let (value, place) = match (receiver, arguments) {
             (Some(receiver), []) => (receiver.value, receiver.expr.span),
             (None, [Argument { value, .. }]) => (
@@ -901,7 +970,9 @@ impl Checker<'_> {
                     // the kind is the one of the type, so there is a code
                     let Some(code) = &code else { return crate::machine::halt(Diagnostic::new(ErrorCode::Geometry, span, "nothing to print")) };
                     let value = code.run(machine)?;
-                    machine.log.push((span, format!("{written} = {}", write(&value))));
+                    let line = format!("{written} = {}", write(&value));
+                    machine.letters(line.len(), span)?;
+                    machine.log.push((span, line));
                     Ok(value)
                 }))
             })
@@ -922,6 +993,18 @@ impl Checker<'_> {
         host: Option<&Function>,
     ) -> Option<Vec<AnyCode>> {
         let before = self.problems.len();
+        if let (Some(receiver), []) = (&receiver, parameters) {
+            let problem = Diagnostic::new(
+                ErrorCode::UnknownArgument,
+                receiver.expr.span,
+                format!("`{function}` takes no value, and this one stands before it"),
+            );
+            self.tell(
+                problem
+                    .mismatch("nothing", receiver.value.ty.to_string())
+                    .hint(format!("write `{function}()` alone")),
+            );
+        }
         let mut codes: Vec<Option<Option<AnyCode>>> = vec![None; parameters.len()];
         if let Some(receiver) = &receiver
             && let Some(first) = parameters.first()
@@ -934,26 +1017,19 @@ impl Checker<'_> {
             ));
         }
         // written names first, so that the rest knows what is still open
-        let mut places: Vec<Option<usize>> = vec![None; arguments.len()];
         let mut open: Vec<bool> = codes.iter().map(Option::is_none).collect();
-        for (place, argument) in places.iter_mut().zip(arguments) {
-            let Some(name) = &argument.name else { continue };
-            match parameters.iter().position(|own| own.name == name.text) {
-                Some(at) if open[at] => {
-                    open[at] = false;
-                    *place = Some(at);
-                }
-                Some(_) => {
-                    let problem = Diagnostic::new(
-                        ErrorCode::DuplicateArgument,
-                        name.span,
-                        format!("`{}` has a value already", name.text),
-                    );
-                    self.tell(problem.hint("leave one of them out"));
-                }
-                None => self.unknown_argument(function, parameters, name, &open),
-            }
+        let names: Vec<&str> = parameters.iter().map(|own| &*own.name).collect();
+        let signature = parameters
+            .iter()
+            .map(|own| format!("{}: {}", own.name, own.ty))
+            .collect::<Vec<_>>()
+            .join(", ");
+        if let Some(name) = receiver.as_ref().and_then(|receiver| receiver.name)
+            && names.first() != Some(&&*name.text)
+        {
+            self.unknown_argument(function, &names, &signature, name, &open);
         }
+        let mut places = self.named_places(function, &names, &signature, arguments, &mut open);
         // a variable that is named like a parameter
         for (place, argument) in places.iter_mut().zip(arguments) {
             if let (None, None, ExprKind::Name(name)) =
@@ -1057,14 +1133,10 @@ impl Checker<'_> {
         }
         if !unclear.is_empty() {
             self.unnamed(function, parameters, arguments, &unclear, &open);
-        } else if self.problems.len() == before && !told {
+        } else if !told && !self.has_error_since(before) {
             self.missing(function, parameters, &open, span, host);
         }
-        if told
-            || self.problems[before..]
-                .iter()
-                .any(|problem| problem.severity == crate::diagnostic::Severity::Error)
-        {
+        if told || self.has_error_since(before) {
             return None;
         }
         let filled = codes
@@ -1077,6 +1149,41 @@ impl Checker<'_> {
                     .then(|| Kind::any(Code::constant(Variant::none()))),
             });
         filled.collect()
+    }
+
+    /// The parameters that written names say. Tells about names that no parameter has, or that come twice
+    pub(super) fn named_places(
+        &mut self,
+        function: &str,
+        names: &[&str],
+        signature: &str,
+        arguments: &[Argument],
+        open: &mut [bool],
+    ) -> Vec<Option<usize>> {
+        let mut places = vec![None; arguments.len()];
+        for (place, argument) in places.iter_mut().zip(arguments) {
+            let Some(name) = &argument.name else { continue };
+            match names.iter().position(|own| *own == &*name.text) {
+                Some(at) if open[at] => {
+                    open[at] = false;
+                    *place = Some(at);
+                }
+                Some(_) => {
+                    let problem = Diagnostic::new(
+                        ErrorCode::DuplicateArgument,
+                        name.span,
+                        format!("`{}` has a value already", name.text),
+                    );
+                    self.tell(problem.hint("leave one of them out"));
+                }
+                None => self.unknown_argument(function, names, signature, name, open),
+            }
+        }
+        places
+    }
+
+    pub(super) fn has_error_since(&self, before: usize) -> bool {
+        self.problems[before..].iter().any(Diagnostic::is_error)
     }
 
     /// Whether a variable can go to a parameter that is named like it, without saying anything if not
@@ -1120,7 +1227,9 @@ impl Checker<'_> {
             };
             match &value.kind {
                 ExprKind::Case { ty: None, case, .. } => Some(self.has_case(ty, &case.text)),
-                ExprKind::List(_) | ExprKind::For(_) => Some(matches!(ty, Type::List(_))),
+                ExprKind::List(_) => Some(matches!(ty, Type::List(_))),
+                // with a state it gives that, and not a list
+                ExprKind::For(step) if step.state.is_none() => Some(matches!(ty, Type::List(_))),
                 ExprKind::Text(_) => Some(*ty == Type::Text),
                 ExprKind::Bool(_) => Some(*ty == Type::Truth),
                 ExprKind::Tuple(parts) => Some(match ty {
@@ -1128,17 +1237,11 @@ impl Checker<'_> {
                     Type::Point2 => parts.len() == 2,
                     Type::Point3 => parts.len() == 3,
                     // a point can stand for something wider, such as a move
-                    other => self
-                        .registry
-                        .widen(
-                            if parts.len() == 2 {
-                                &Type::Point2
-                            } else {
-                                &Type::Point3
-                            },
-                            other,
-                        )
-                        .is_some(),
+                    other => match parts.len() {
+                        2 => self.registry.widen(&Type::Point2, other).is_some(),
+                        3 => self.registry.widen(&Type::Point3, other).is_some(),
+                        _ => false,
+                    },
                 }),
                 _ => None,
             }
@@ -1187,46 +1290,38 @@ impl Checker<'_> {
         }
     }
 
-    fn unknown_argument(
+    pub(super) fn unknown_argument(
         &mut self,
         function: &str,
-        parameters: &[Parameter],
+        names: &[&str],
+        signature: &str,
         name: &Name,
         open: &[bool],
     ) {
-        let left: Vec<&str> = parameters
+        let left: Vec<&str> = names
             .iter()
             .zip(open)
             .filter(|(_, open)| **open)
-            .map(|(own, _)| &*own.name)
+            .map(|(own, _)| *own)
             .collect();
         let hint = match nearest(&name.text, left.iter().copied()) {
             Some(near) => format!("write `{near}:`"),
             None if left.is_empty() => format!(
                 "leave it out. `{function}` takes {}",
-                if parameters.is_empty() {
+                if names.is_empty() {
                     "nothing".to_string()
                 } else {
-                    parameters
-                        .iter()
-                        .map(|own| &*own.name)
-                        .collect::<Vec<_>>()
-                        .join(", ")
+                    names.join(", ")
                 }
             ),
             None => format!("the names that are left are {}", left.join(", ")),
         };
-        let expected = parameters
-            .iter()
-            .map(|own| format!("{}: {}", own.name, own.ty))
-            .collect::<Vec<_>>()
-            .join(", ");
         let problem = Diagnostic::new(
             ErrorCode::UnknownArgument,
             name.span,
             format!("`{function}` has no `{}`", name.text),
         )
-        .mismatch(expected, format!("`{}`", name.text));
+        .mismatch(signature, format!("`{}`", name.text));
         self.tell(problem.hint(hint));
     }
 
@@ -1272,7 +1367,7 @@ impl Checker<'_> {
                 format!("this could be {names} of `{function}`")
             } else {
                 format!(
-                    "this is {names} of `{function}`, and a reader could take it for something else"
+                    "`{function}` always takes {names} by name, so that a radius is never meant as a diameter, or a place as a size"
                 )
             },
         );

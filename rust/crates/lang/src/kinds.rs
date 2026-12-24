@@ -306,7 +306,6 @@ kinds! { $
         Move Moves movement all_movement: bloodcad::Move,
         Bounds2 AllBounds2 bounds2 all_bounds2: bloodcad::Bounds2,
         Bounds3 AllBounds3 bounds3 all_bounds3: bloodcad::Bounds3,
-        Fit Fits fit all_fit: bloodcad::Fit,
         Gap Gaps gap all_gap: crate::sdk::Gap,
         Joint Joints joint all_joint: crate::sdk::Joint,
         Seam Seams seam all_seam: bloodcad::Seam,

@@ -1,20 +1,18 @@
 //! From a model to a design that is checked, and to its files
 
-use std::fs::File;
-use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use bloodcad::{Budget, Exceptions, Export, Fault, Printer, Refused, Verified};
+use bloodcad::{Budget, Design, Exceptions, Export, Fault, Printer, Refused, Report, Verified};
+use bloodcad_lang::diagnostic::Code;
+use bloodcad_lang::nearest::nearest;
 use bloodcad_lang::source::Source;
 use bloodcad_lang::{FileName, InputInfo, Job, Limits, Outcome, run};
 
 use crate::args::{CheckArgs, ExportArgs, ModelArgs};
+use crate::file::read;
 use crate::show::{Shown, failure};
 use crate::{Answer, End};
-
-/// More than any model, font or profile has
-const MOST_BYTES: u64 = 64 << 20;
 
 /// What came of a design
 pub enum Judged {
@@ -22,10 +20,20 @@ pub enum Judged {
     NoDesign,
     /// Something in it does not hold, or nobody can tell
     Refused(Box<Refused>),
+    /// An exception names no answer, so the caller thinks of something that is not looked at
+    Misnamed(Box<Misnamed>),
     /// The checks used up their budget
     Stopped(Fault),
     /// All of it holds, except what the caller goes on without
     Verified(Box<Verified>),
+}
+
+/// A judged design with the exceptions that are about nothing
+pub struct Misnamed {
+    pub design: Design,
+    pub report: Report,
+    /// As the caller wrote them, with the names of answers that they may mean
+    pub exceptions: Vec<(String, Option<String>)>,
 }
 
 /// One build of a model
@@ -62,7 +70,7 @@ struct Session {
     source: Source,
     folder: PathBuf,
     printer: Printer,
-    exceptions: Exceptions,
+    exceptions: Vec<String>,
     sizes: Vec<(String, String)>,
 }
 
@@ -70,17 +78,17 @@ impl Session {
     fn open(args: &ModelArgs) -> Result<Self, Answer> {
         let name = args.file.display().to_string();
         let refuse =
-            |code: &str, message: String, hint: &str| failure(code, &message, hint, args.json);
+            |code: Code, message: String, hint: &str| failure(code, &message, hint, args.json);
         let bytes = read(&args.file).map_err(|error| {
             refuse(
-                "missing_file",
+                Code::MissingFile,
                 format!("{name} cannot be read: {error}"),
                 "name a model that ends in .bcad",
             )
         })?;
         let text = String::from_utf8(bytes).map_err(|_| {
             refuse(
-                "missing_file",
+                Code::MissingFile,
                 format!("{name} is no text in UTF-8"),
                 "name a model that ends in .bcad",
             )
@@ -89,7 +97,7 @@ impl Session {
             None => Printer::unmeasured(),
             Some(path) => profile(path).map_err(|message| {
                 refuse(
-                    "printer",
+                    Code::BadProfile,
                     message,
                     "name the JSON file of a printer, or leave out --printer",
                 )
@@ -99,7 +107,7 @@ impl Session {
             source: Source::new(name, text),
             folder: args.file.parent().unwrap_or(Path::new("")).to_path_buf(),
             printer,
-            exceptions: Exceptions::named(&args.except),
+            exceptions: args.except.clone(),
             sizes: args.sizes.clone(),
         })
     }
@@ -123,7 +131,7 @@ impl Session {
             None => Judged::NoDesign,
             Some(design) => {
                 let budget = Budget::new().time(limits.time).triangles(limits.triangles);
-                match budget.run(|| Ok(design.verify(&self.exceptions))) {
+                match budget.run(|| Ok(design.verify(&Exceptions::named(&self.exceptions)))) {
                     Err(fault) => Judged::Stopped(fault),
                     Ok(Err(refused)) => Judged::Refused(refused),
                     Ok(Ok(verified)) => Judged::Verified(Box::new(verified)),
@@ -135,6 +143,46 @@ impl Session {
             judged,
             verify_time: start.elapsed(),
         }
+    }
+
+    /// The build that the caller asked for. Its exceptions have to be about something
+    ///
+    /// At the edges of a size a part or a fit may be gone, so they count only here
+    fn main_build(&self) -> Build {
+        let build = self.build(&self.sizes);
+        let judged = match build.judged {
+            Judged::Refused(refused) => match self.misnamed(&refused.report) {
+                Some(exceptions) => Judged::Misnamed(Box::new(Misnamed {
+                    design: refused.design,
+                    report: refused.report,
+                    exceptions,
+                })),
+                None => Judged::Refused(refused),
+            },
+            Judged::Verified(verified) => match self.misnamed(verified.report()) {
+                Some(exceptions) => Judged::Misnamed(Box::new(Misnamed {
+                    design: verified.design().clone(),
+                    report: verified.report().clone(),
+                    exceptions,
+                })),
+                None => Judged::Verified(verified),
+            },
+            other => other,
+        };
+        Build { judged, ..build }
+    }
+
+    /// The exceptions that no answer has the name of
+    fn misnamed(&self, report: &Report) -> Option<Vec<(String, Option<String>)>> {
+        let ids: Vec<String> = report.answers.iter().map(bloodcad::Answer::id).collect();
+        let wrong = self.exceptions.iter().filter(|own| !ids.contains(own));
+        let wrong: Vec<_> = wrong
+            .map(|own| {
+                let near = nearest(own, ids.iter().map(String::as_str));
+                (own.clone(), near.map(String::from))
+            })
+            .collect();
+        (!wrong.is_empty()).then_some(wrong)
     }
 
     /// Builds with every size at the edges of its range, and the others as they are
@@ -155,20 +203,6 @@ impl Session {
     }
 }
 
-/// Reads a file whole, unless it is larger than anything that belongs here
-fn read(path: &Path) -> io::Result<Vec<u8>> {
-    let file = File::open(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(io::Error::other("it is no file"));
-    }
-    let mut bytes = Vec::new();
-    file.take(MOST_BYTES + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MOST_BYTES {
-        return Err(io::Error::other("it is larger than 64 MB"));
-    }
-    Ok(bytes)
-}
-
 fn profile(path: &Path) -> Result<Printer, String> {
     let name = path.display();
     let bytes = read(path).map_err(|error| format!("{name} cannot be read: {error}"))?;
@@ -181,7 +215,7 @@ pub fn check(args: &CheckArgs) -> Answer {
         Ok(session) => session,
         Err(answer) => return answer,
     };
-    let build = session.build(&session.sizes);
+    let build = session.main_build();
     let edges = if args.ends && build.is_good() {
         session.edges(&build.outcome.checked.inputs)
     } else {
@@ -211,7 +245,7 @@ pub fn export(args: &ExportArgs) -> Answer {
         .out
         .clone()
         .unwrap_or_else(|| Path::new("out").join(args.model.file.file_stem().unwrap_or_default()));
-    let build = session.build(&session.sizes);
+    let build = session.main_build();
     let start = Instant::now();
     let written = match &build.judged {
         Judged::Verified(verified) => Some(Written {
@@ -237,6 +271,11 @@ pub fn export(args: &ExportArgs) -> Answer {
     }
     .answer(
         args.model.json,
-        if is_good { End::Done } else { End::Refused },
+        match &written {
+            _ if is_good => End::Done,
+            // the design is right, and its files could not be written
+            Some(_) => End::Failed,
+            None => End::Refused,
+        },
     )
 }
