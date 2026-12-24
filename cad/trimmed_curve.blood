@@ -155,6 +155,17 @@ fn TrimmedEdge.is_short(e: TrimmedEdge, corners: [V3]) -> bool {
     between.all({ p => p.distance_to(corners[e.from]) <= 2.0 * LEVEL })
 }
 
+/// Places on an edge from its first corner to its second, as many as `tolerance` asks for
+///
+/// It fails with `Shape(Mismatch)` when `corners` does not have both
+pub fn TrimmedEdge.places(e: TrimmedEdge, corners: [V3], tolerance: Tolerance = Tolerance.standard()) -> Vec<V3> fails { TrimmedError } {
+    if std.num.max(e.from, e.to) >= corners.len() { fail .Shape(.Mismatch) }
+    let out: Vec<V3> = [corners[e.from]]
+    out.append_move(e.between(corners, tolerance)?)
+    out.push(corners[e.to])
+    out
+}
+
 /// Places along an edge between its two corners, as close as the tolerance asks for
 fn TrimmedEdge.between(e: TrimmedEdge, corners: [V3], t: Tolerance) -> Vec<V3> fails { TrimmedError } {
     let (from, to) = if e.reversed { (corners[e.to], corners[e.from]) } else { (corners[e.from], corners[e.to]) }

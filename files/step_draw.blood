@@ -79,7 +79,9 @@ fn StepBook.face(b: StepBook, id: u64, flip: bool, mut d: StepDrawing) fails { c
         return
     }
     let sense = b.truth(e, 3)?
-    let surface = match b.surface(b.ref(e, 2)?, sense != flip, mut d)? {
+    let own = b.ref(e, 2)?
+    let reach = if step_is_swept(b.word(own)) { b.reach(b.refs(e, 1)?, mut d)? } else { [] }
+    let made = match b.surface(own, sense != flip, reach, mut d)? {
         .Known(s) => s
         .Strange(kind) => {
             d.note(kind)
@@ -99,14 +101,19 @@ fn StepBook.face(b: StepBook, id: u64, flip: bool, mut d: StepDrawing) fails { c
         }
         if !row.is_empty() { outlines.push(row) }
     }
-    d.faces.push(cad.TrimmedFace { surface, outlines })
+    made.outlines = outlines
+    d.faces.push(made)
 }
 
 /// Counts so many controls of a spline of these degrees. Every look at it takes a step for each control that has a share there,
 /// and the number of looks grows with the degree as well
 fn StepDrawing.count(mut d: StepDrawing, controls: u64, degrees: (u64, u64)) fails { cad.ImportError } {
     let each = (std.num.min(degrees.0, 25) + 1) * (std.num.min(degrees.1, 25) + 1)
-    d.work += controls * each * each
+    d.count_work(controls * each * each)?
+}
+
+fn StepDrawing.count_work(mut d: StepDrawing, work: u64) fails { cad.ImportError } {
+    d.work += work
     if d.work > MOST_STEP_WORK { fail .Shape(.TooFine) }
 }
 
@@ -195,8 +202,7 @@ fn StepBook.curve(b: StepBook, id: u64, mut d: StepDrawing, depth: u64) -> StepK
         "LINE" => {
             // the corners tell where it runs, but a damaged record is a damaged body
             let (_, along) = (b.point(b.ref(e, 1)?, d.scale)?, b.only(b.ref(e, 2)?)?)
-            if along.word != "VECTOR" { fail .BadSyntax(b.line(along.at)) }
-            let _ = b.way(along, 1, cad.v3(0.0, 0.0, 1.0))?
+            let _ = b.vector(along)?
             .Known(.Line)
         }
         "CIRCLE" => {
@@ -216,7 +222,10 @@ fn StepBook.curve(b: StepBook, id: u64, mut d: StepDrawing, depth: u64) -> StepK
             .Known(.Parabola { tip: f.at, x: f.x.times(focus), y: f.y.times(2.0 * focus) })
         }
         "SURFACE_CURVE" | "SEAM_CURVE" | "INTERSECTION_CURVE" => b.curve(b.ref(e, 1)?, mut d, depth + 1)?
-        "TRIMMED_CURVE" => if b.truth(e, 4)? { b.curve(b.ref(e, 1)?, mut d, depth + 1)? } else { .Strange("trimmed curve that runs backward") }
+        "TRIMMED_CURVE" => {
+            let _ = (b.trim(e, 2)?, b.trim(e, 3)?)
+            if b.truth(e, 4)? { b.curve(b.ref(e, 1)?, mut d, depth + 1)? } else { .Strange("trimmed curve that runs backward") }
+        }
         "POLYLINE" => {
             let controls = b.points(b.refs(e, 1)?, (1, 1), mut d)?
             let knots = StepSpline.QuasiUniform.even_knots(1, controls.len())
@@ -226,23 +235,110 @@ fn StepBook.curve(b: StepBook, id: u64, mut d: StepDrawing, depth: u64) -> StepK
     }
 }
 
-/// A surface with the material behind it if `outward`, or in front of it
-fn StepBook.surface(b: StepBook, id: u64, outward: bool, mut d: StepDrawing) -> StepKnown<cad.TrimmedSurface> fails { cad.ImportError } {
+fn step_is_swept(word: str) -> bool { word == "SURFACE_OF_REVOLUTION" || word == "SURFACE_OF_LINEAR_EXTRUSION" }
+
+/// How much work a place on an edge is, next to that of a control
+const STEP_PLACE_WORK: u64 = 40
+
+/// Places on the edges of a face, which tell how much of a surface without ends it takes
+fn StepBook.reach(b: StepBook, bounds: [u64], mut d: StepDrawing) -> Vec<cad.V3> fails { cad.ImportError } {
+    let out: Vec<cad.V3> = []
+    // a seam is there twice, and a damaged outline can name an edge any number of times
+    let seen: Set<u64> = Set.new()
+    for bound in bounds {
+        for u in b.outline(b.ref(b.only(bound)?, 1)?, mut d)? {
+            if seen.contains(u.edge) { continue }
+            seen.insert(u.edge)
+            // an edge that has no places is told when the body closes
+            if (try d.edges[u.edge].places(d.corners)).ok() is .Some(row) {
+                d.count_work(STEP_PLACE_WORK * row.len())?
+                out.append_move(row)
+            }
+        }
+    }
+    out
+}
+
+/// One end of a curve that is cut off, as a number along it, a place, or both
+fn StepBook.trim(b: StepBook, e: StepEntity, i: u64) -> Vec<StepValue> fails { cad.ImportError } {
+    if i < e.values.len() && e.values[i] is .List(row) {
+        if !row.is_empty() && row.len() <= 2 && row.all({ v => v is .Ref(_) || v.real() is .Some(_) }) { return [v.clone() for v in row] }
+    }
+    fail .BadSyntax(b.line(e.at))
+}
+
+/// Where a curve that the file cuts off starts and ends, if it says so
+///
+/// Numbers along a spline count from where its knots start, so there only places tell
+fn StepBook.cut_ends(b: StepBook, id: u64, curve: cad.EdgeCurve, d: StepDrawing) -> Option<(cad.V3, cad.V3)> fails { cad.ImportError } {
+    if b.word(id) != "TRIMMED_CURVE" { return .None }
+    let e = b.only(id)?
+    let ends: Vec<cad.V3> = []
+    for i in 2u64..4 {
+        let found: Option<cad.V3> = .None
+        for v in b.trim(e, i)? {
+            if v is .Ref(p) { found = .Some(b.point(p, d.scale)?) }
+                else if v.real() is .Some(t) && curve is .Ellipse { center, x, y } && t.abs() * d.angle <= 1e6 {
+                    let (sin, cos) = cad.sin_cos_degrees(t * d.angle)
+                    found = .Some(center.plus(x.times(cos)).plus(y.times(sin)))
+                    // a number is more exact than a place that was rounded
+                    break
+                }
+        }
+        ends.push(found ?? return .None)
+    }
+    .Some((ends[0], ends[1]))
+}
+
+/// A surface that a curve leaves behind. `kind` says how it moves
+fn StepBook.swept(b: StepBook, e: StepEntity, outward: bool, reach: [cad.V3], mut d: StepDrawing) -> StepKnown<cad.TrimmedFace> fails { cad.ImportError } {
+    let is_turned = e.word == "SURFACE_OF_REVOLUTION"
+    let kind = if is_turned { "turned" } else { "extruded" }
+    let before = d.work
+    let profile = match b.curve(b.ref(e, 1)?, mut d, 0)? { .Known(c) => c, .Strange(name) => { return .Strange("$kind $name") } }
+    match profile {
+        .Line => { return .Strange("$kind line") }
+        .Hyperbola { .. } => { return .Strange("$kind hyperbola") }
+        .Parabola { .. } => { return .Strange("$kind parabola") }
+        _ => {}
+    }
+    // a whole turn has nine times the controls of its curve
+    d.count_work(5 * (d.work - before))?
+    let way = b.only(b.ref(e, 2)?)?
+    if is_turned && way.word != "AXIS1_PLACEMENT" { fail .BadSyntax(b.line(way.at)) }
+    let (along, length) = if is_turned { (b.way(way, 2, cad.v3(0.0, 0.0, 1.0))?, 1.0f64) } else { b.vector(way)? }
+    // the edges tell how far it goes, but nothing is pulled by zero
+    if length == 0.0 { fail .BadNumber(b.line(way.at)) }
+    let direction = cad.Direction.new(along) catch { e => fail .Shape(e) }
+    let through = if is_turned { b.point(b.ref(way, 1)?, d.scale)? } else { cad.v3(0.0, 0.0, 0.0) }
+    if !is_turned {
+        let spline = cad.SurfaceSpline.pulled(profile, direction, reach) catch { e => fail .Shape(e) }
+        return .Known(step_told_face(spline.simplest(outward)))
+    }
+    let ends = b.cut_ends(b.ref(e, 1)?, profile, d)?
+    let made = cad.SurfaceSpline.turned(profile, cad.Axis { through, direction }, reach, ends) catch {
+        // the curve is there twice around the axis, and the file does not say which part of it counts
+        e => { if e == .Mismatch { return .Strange("turned curve that crosses its axis") }; fail .Shape(e) }
+    }
+    .Known(cad.TrimmedFace { surface: made.spline.simplest(outward), outlines: [], is_open_side: made.is_open_side })
+}
+
+fn step_told_face(move surface: cad.TrimmedSurface) -> cad.TrimmedFace { cad.TrimmedFace { surface, outlines: [] } }
+
+/// A surface with the material behind it if `outward`, or in front of it, as a face that has no outlines yet. `reach` is only
+/// needed for a swept one
+fn StepBook.surface(b: StepBook, id: u64, outward: bool, reach: [cad.V3], mut d: StepDrawing) -> StepKnown<cad.TrimmedFace> fails { cad.ImportError } {
     let words = b.words_of(id)?
     if words.len() != 1 { return b.spline_surface(words, outward, mut d)? }
     let e = words[0]
     let word = e.word
     if !["PLANE", "CYLINDRICAL_SURFACE", "CONICAL_SURFACE", "SPHERICAL_SURFACE", "TOROIDAL_SURFACE"].any({ w => w == word }) {
-        return .Strange(match word {
-            "SURFACE_OF_REVOLUTION" => "turned curve"
-            "SURFACE_OF_LINEAR_EXTRUSION" => "extruded curve"
-            _ => { return b.spline_surface(words, outward, mut d)? }
-        })
+        return if step_is_swept(word) { b.swept(e, outward, reach, mut d)? } else { b.spline_surface(words, outward, mut d)? }
     }
     let f = b.frame(b.ref(e, 1)?, d.scale)?
     let z = cad.Direction.new(f.z) catch { e => fail .Shape(e) }
     let (axis, hollow) = (cad.Axis { through: f.at, direction: z }, !outward)
-    .Known(.Plain(match word {
+    .Known(step_told_face(.Plain(match word {
         "PLANE" => .Flat { through: f.at, outward: if outward { z } else { z.reversed() } }
         "CYLINDRICAL_SURFACE" => .Cylinder { axis, radius: b.size(e, 2, d)?, hollow }
         "SPHERICAL_SURFACE" => .Sphere { center: f.at, radius: b.size(e, 2, d)?, hollow }
@@ -255,7 +351,7 @@ fn StepBook.surface(b: StepBook, id: u64, outward: bool, mut d: StepDrawing) -> 
             let direction = if degrees > 0.0 { z } else { z.reversed() }
             .Cone { axis: cad.Axis { through: f.at.minus(f.z.times(radius * cos / sin)), direction }, degrees: degrees.abs(), hollow }
         }
-    }))
+    })))
 }
 
 /// A length above zero, in millimeters
@@ -275,6 +371,16 @@ fn StepBook.point(b: StepBook, id: u64, scale: f64) -> cad.V3 fails { cad.Import
     let p = b.triple(id, "CARTESIAN_POINT")?.times(scale)
     if !p.in_reach() { fail .Shape(.OutOfReach) }
     p
+}
+
+/// The direction and the length of a vector, which has to name both
+fn StepBook.vector(b: StepBook, e: StepEntity) -> (cad.V3, f64) fails { cad.ImportError } {
+    if e.word != "VECTOR" { fail .BadSyntax(b.line(e.at)) }
+    let length = b.real(e, 2)?
+    if !(length >= 0.0) { fail .BadNumber(b.line(e.at)) }
+    let v = b.triple(b.ref(e, 1)?, "DIRECTION")?
+    if !(v.len() > 1e-12) { fail .BadSyntax(b.line(e.at)) }
+    (v.unit(), length)
 }
 
 /// The three numbers of a point or a direction

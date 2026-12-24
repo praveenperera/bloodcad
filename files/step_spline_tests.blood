@@ -121,3 +121,78 @@ test "a small file that asks for very much work is refused, and so is a face wit
         std.test.assert_eq("tells $wanted", told.contains(wanted), true)
     }
 }
+
+test "a wall that a curve leaves behind is read, turned or pulled" {
+    // the profile of a barrel, 3 wide at its ends and 3.5 in the middle, and a circle
+    let barrel = "B_SPLINE_CURVE_WITH_KNOTS('',2,(#1,#2,#3),.UNSPECIFIED.,.F.,.F.,(3,3),(0.,1.),.UNSPECIFIED.)"
+    let turned = 4.0 * std.f64.PI * (9.0 + 2.0 + 4.0 / 30.0)
+    for (profile, side, volume, high, is_free) in [(barrel, "SURFACE_OF_REVOLUTION('',#6,#7)", turned, 3.5f64, true), ("CIRCLE('',#11,3.)", "SURFACE_OF_LINEAR_EXTRUSION('',#6,#9)", 36.0 * std.f64.PI, 3.0, false)] {
+        let s = StepSample.new()
+        let _ = (s.point(3.0, 0.0, 0.0), s.point(4.0, 0.0, 2.0), s.point(3.0, 0.0, 4.0), s.point(0.0, 0.0, 0.0))
+        assert s.add("DIRECTION('',(0.,0.,1.))") == 5 && s.add(profile) == 6 && s.add("AXIS1_PLACEMENT('',#4,#5)") == 7
+        assert s.add("DIRECTION('',(1.,0.,0.))") == 8 && s.add("VECTOR('',#5,2.)") == 9 && s.point(0.0, 0.0, -1.0) == 10 && s.add("AXIS2_PLACEMENT_3D('',#10,#5,#8)") == 11
+        let body = s.bar("wall", 3.0, 4.0, side)
+        let c = s.context()
+        let _ = s.part("Wall", "#$body", c)
+        let b = s.read()?.body("Wall")?.clone()
+        let own = b.solid()?
+        assert is_close(own.volume(), volume, 0.05) && own.face_count() == 3 && is_close(own.bounds().high.x, high, 0.002) && b.off < 1e-6
+        assert surfaces_of(own).any({ x => x is .Some(.Free) }) == is_free
+        assert surfaces_of(own).any({ x => match x { .Some(.Cylinder { radius, hollow, .. }) => is_close(radius, 3.0, 1e-9) && !hollow, _ => false } }) != is_free
+        // a line has no ends, and a damaged record is told as such
+        for (old, new, wanted) in [("#6=", "#6=LINE('',#4,#9);#999=", "line"), ("#6=", "#6=OFFSET_CURVE_3D('',#4,1.,.F.,#5);#999=", "offset curve 3d"), ("'',#6,#", "'',#6,#8,#", "BadSyntax")] {
+            let told = "${(try read_step(std.bytes.of_str(s.text().replace(old, new)))?.body("Wall")?.solid()).err()}"
+            std.test.assert_eq("tells $wanted", told.contains(wanted), true)
+        }
+        if is_free { continue }
+        for (new, wanted) in [("#5,0.)", "BadNumber"), ("#5,-2.)", "BadNumber"), ("#5,'2.')", "BadSyntax"), ("#5)", "BadSyntax"), ("$,2.)", "BadSyntax")] {
+            let told = "${(try read_step(std.bytes.of_str(s.text().replace("#9=VECTOR('',#5,2.)", "#9=VECTOR('',$new")))?.body("Wall")?.solid()).err()}"
+            std.test.assert_eq("$new tells $wanted", told.contains(wanted), true)
+        }
+    }
+}
+
+test "an outline that names its edges a hundred thousand times is refused, and the other body is read" {
+    let s = StepSample.new()
+    let _ = (s.point(3.0, 0.0, 0.0), s.point(4.0, 0.0, 2.0), s.point(3.0, 0.0, 4.0), s.point(0.0, 0.0, 0.0))
+    assert s.add("DIRECTION('',(0.,0.,1.))") == 5 && s.add("B_SPLINE_CURVE_WITH_KNOTS('',2,(#1,#2,#3),.UNSPECIFIED.,.F.,.F.,(3,3),(0.,1.),.UNSPECIFIED.)") == 6 && s.add("AXIS1_PLACEMENT('',#4,#5)") == 7
+    let c = s.context()
+    let wall = s.bar("wall", 3.0, 4.0, "SURFACE_OF_REVOLUTION('',#6,#7)")
+    let _ = s.part("Wall", "#$wall", c)
+    let other = s.bar("other", 3.0, 4.0, "")
+    let _ = s.part("Other", "#$other", c)
+    // the outline with the most edges is that of the wall
+    let at = s.lines.find_index({ l => l.contains("=EDGE_LOOP") && l.split(",").count({ _ => true }) > 3 }) ?? 0
+    let row = s.lines[at].replace("#${at + 1}=EDGE_LOOP('',(", "").replace("));", "")
+    s.lines[at] = "#${at + 1}=EDGE_LOOP('',(${std.text.join([row.clone() for _ in 0u64..25_000], ",")}));"
+    let m = s.read()?
+    let told = "${(try m.body("Wall")?.solid()).err()}"
+    std.test.assert_eq("tells the open edge", told.contains("OpenEdge"), true)
+    assert is_close(m.body("Other")?.solid()?.volume(), 36.0 * std.f64.PI, 0.05)
+}
+
+test "a turned oval counts as the half that the file cuts off, and otherwise as its outlines say" {
+    // 5 wide in the middle and 3 at both ends
+    let volume = 25.0 * std.f64.PI * (4.0 - 16.0 / 3.0 / 6.25)
+    for (axis, side) in [("0.,-1.,0.", "1.,0.,0."), ("0.,1.,0.", "-1.,0.,0.")] {
+        for (cut, is_good) in [("", true), ("(PARAMETER_VALUE(-1.5707963)),(PARAMETER_VALUE(1.5707963))", true), ("(#1),(#2)", true), ("(#1,PARAMETER_VALUE(-1.)),(PARAMETER_VALUE(1.),#2)", true),
+            // the other half has its outside on the inside
+            ("(PARAMETER_VALUE(1.5707963)),(PARAMETER_VALUE(4.712389))", false), ("(#2),(#1)", false)] {
+            let s = StepSample.new()
+            let _ = (s.point(0.0, 0.0, -0.5), s.point(0.0, 0.0, 4.5), s.point(0.0, 0.0, 0.0), s.add("DIRECTION('',(0.,0.,1.))"))
+            assert s.add("AXIS1_PLACEMENT('',#3,#4)") == 5
+            let oval = s.add("ELLIPSE('',#${s.frame((0.0, 0.0, 2.0), axis, side)},5.,2.5)")
+            let profile = if cut.is_empty() { oval } else { s.add("TRIMMED_CURVE('',#$oval,$cut,.T.,.PARAMETER.)") }
+            let body = s.bar("wall", 3.0, 4.0, "SURFACE_OF_REVOLUTION('',#$profile,#5)")
+            let c = s.context()
+            let _ = s.part("Wall", "#$body", c)
+            let got = try s.read()?.body("Wall")?.solid()
+            if is_good { assert is_close(got?.volume(), volume, 0.2) } else { assert got is .Err(_) }
+            if cut != "(#1),(#2)" { continue }
+            for bad in ["(),()", "(#1),()", "(#1),('2')", "(#1),(#2,#2,#2)", "$,$"] {
+                let told = "${(try read_step(std.bytes.of_str(s.text().replace(cut, bad)))?.body("Wall")?.solid()).err()}"
+                std.test.assert_eq("$bad is a damaged record", told.contains("BadSyntax"), true)
+            }
+        }
+    }
+}

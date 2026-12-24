@@ -33,7 +33,7 @@ pub enum StepShapeRead {
 
 /// Why a body cannot be read
 @derive(Eq, std.Show) pub enum StepFault {
-    /// Faces on a kind of surface that the reader does not know, such as `turned curve`, and how many there are
+    /// Faces on a kind of surface that the reader does not know, such as `offset surface`, and how many there are
     Surface { kind: str, faces: u64 }
     /// An edge along a kind of curve that the reader does not know
     Curve { kind: str }
@@ -92,8 +92,9 @@ const STEP_SEW: f64 = 1e-5
 
 /// Reads a STEP file: AP203, AP214 and AP242, in any unit
 ///
-/// Reads bodies with flat, cylindrical, conical, spherical and ring faces, the assembly around them, their names and one
-/// color for each. Every face keeps its exact surface, so a bore of 22 mm is 22 mm wide for the finders. Any other body is
+/// Reads bodies with flat, cylindrical, conical, spherical, ring and spline faces, and with those that a circle, an ellipse or a
+/// spline leaves behind when it is turned or pulled. With them come the assembly, the names and one color for each body. A
+/// plain face keeps its exact surface, so a bore of 22 mm is 22 mm wide for the finders. A body with any other face is
 /// listed as `StepShapeRead.Missing`. Fails when the file itself is damaged. brepjs calls this `importSTEP`
 pub fn read_step(data: [u8], tolerance: cad.Tolerance = cad.Tolerance.standard()) -> StepModel fails { cad.ImportError } {
     let book = StepBook.read(data)?

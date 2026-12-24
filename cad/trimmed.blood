@@ -27,7 +27,10 @@ pub struct TrimmedEdge {
 ///
 /// Seen from outside the material, the face lies to the left of its outlines. So the outer one runs counterclockwise
 /// and a hole clockwise. A whole ball or ring needs no outline. An outline may run along a seam and back
-pub struct TrimmedFace { pub surface: TrimmedSurface, pub outlines: Vec<Vec<EdgeUse>> }
+///
+/// With `is_open_side` nobody knows on which side of the surface the material is, and what `surface` says is a guess. Then
+/// the body has to tell, see `TurnedSpline`
+pub struct TrimmedFace { pub surface: TrimmedSurface, pub outlines: Vec<Vec<EdgeUse>>, pub is_open_side: bool = false }
 
 /// Why a `TrimmedBody` is not a solid. Faces count from 0
 @derive(Copy, Eq, std.Show) pub enum TrimmedError {
@@ -43,6 +46,10 @@ pub struct TrimmedFace { pub surface: TrimmedSurface, pub outlines: Vec<Vec<Edge
     NoPlainSurface { face: u64 }
     /// The outlines of the face cross each other, or do not go around a piece of its surface
     BadOutlines { face: u64 }
+    /// The face has an edge twice, as a seam, and yet does not cover it
+    BadSeam { face: u64 }
+    /// The body closes with the material on either side of this face
+    EitherSide { face: u64 }
     /// The body passes through itself near this place, which finer places along the edges may cure
     Tangled(V3)
     /// The triangles do not make a solid
@@ -62,29 +69,99 @@ impl std.Show for TrimmedFace {
 /// The solid with a facet for every piece of a round face that `tolerance` asks for
 ///
 /// Every plain face keeps its exact surface, and any other is `Free`. Pieces that touch and lie on one surface are one face, as the two halves of a hole.
-/// Where facets of a thin wall would cross each other, all of them get finer, up to 16 times or to 200,000 triangles
+/// Where facets of a thin wall would cross each other, all of them get finer, up to 16 times or to 200,000 triangles. Where the
+/// edges of a face would, as at the thin end of a bent sheet, only these edges get finer, up to 256 times
 pub fn TrimmedBody.to_solid(b: TrimmedBody, tolerance: Tolerance = Tolerance.standard()) -> Solid fails { TrimmedError } {
     b.check_edges()?
-    let count: u64 = 0
-    for finer in [1.0f64, 4.0] {
-        let done = try b.faceted(tolerance.finer(finer), mut count)
-        let may_help = match done { .Ok(_) => false, .Err(e) => e is .Tangled(_) || e is .BadOutlines { .. } }
-        // each time takes about four times as many triangles
-        if !may_help || count > MOST_RETRIED / 4 { return done? }
+    let open: Vec<u64> = [f for f in 0..b.faces.len() if b.faces[f].is_open_side]
+    let seams: Vec<Option<bool>> = []
+    if open.is_empty() { return b.refined(tolerance, mut seams)? }
+    // a seam lies on its face, which tells the side of most
+    let sides = TrimmedBody { corners: b.corners.clone(), edges: b.edges.clone(), faces: b.faces.clone() }
+    let first = try sides.refined(tolerance, mut seams)
+    let wrong: Vec<u64> = [f for f in open if seams[f] == .Some(false)]
+    if !wrong.is_empty() {
+        for f in wrong { sides.faces[f].surface = sides.faces[f].surface.other_side() }
+        first = try sides.refined(tolerance, mut seams)
     }
-    b.faceted(tolerance.finer(16.0), mut count)?
+    // and for the others only one way makes a solid. If both do, the file does not say what it means
+    let left: Vec<u64> = [f for f in open if seams[f] != .Some(true)]
+    if left.is_empty() { return first? }
+    if left.len() > MOST_OPEN_SIDES { fail .EitherSide { face: left[0] } }
+    let ways: u64 = 1
+    for _ in left { ways *= 2 }
+    for way in 1..ways {
+        let other = TrimmedBody { corners: sides.corners.clone(), edges: sides.edges.clone(), faces: sides.faces.clone() }
+        let bits = way
+        for f in left {
+            if bits % 2 == 1 { other.faces[f].surface = other.faces[f].surface.other_side() }
+            bits /= 2
+        }
+        let made = try other.refined(tolerance, mut seams)
+        if made is .Err(_) { continue }
+        if first is .Ok(_) { fail .EitherSide { face: left[0] } }
+        first = move made
+    }
+    first?
+}
+
+/// Each more doubles the number of bodies to try
+const MOST_OPEN_SIDES: u64 = 4
+
+/// The solid as the faces say, with finer facets where they help. `seams` tells for each face whether it covers its seams, if it has
+/// any and got that far
+fn TrimmedBody.refined(b: TrimmedBody, tolerance: Tolerance, mut seams: Vec<Option<bool>>) -> Solid fails { TrimmedError } {
+    let work = TrimmedDetail { body: 1.0, edges: Vec.filled(b.edges.len(), 1.0f64) }
+    let crossed: Option<TrimmedError> = .None
+    loop {
+        let tried = TrimmedTry { count: 0, points: 0, crossed: [], seams: Vec.filled(b.faces.len(), Option<bool>.None) }
+        let done = try b.faceted(tolerance, work, mut tried)
+        // each time takes about four times as many triangles, or twice as many points along the edges
+        let may_help = match done { .Ok(_) => false, .Err(e) => (e is .Tangled(_) && tried.count <= MOST_RETRIED / 4) || (e is .BadOutlines { .. } && tried.points <= MOST_RETRIED_POINTS) }
+        let is_last = !may_help || !work.refine(b, tried.crossed)
+        seams = move tried.seams
+        if is_last {
+            // that edges cannot get any finer is not what is wrong with the body
+            if crossed is .Some(e) && done is .Err(.Shape(.TooFine)) { fail e }
+            return done?
+        }
+        if done is .Err(e) && e is .BadOutlines { .. } { crossed = .Some(e) }
+    }
+}
+
+/// How many times finer than asked for the facets of a body and those of its edges are
+struct TrimmedDetail { body: f64, edges: Vec<f64> }
+
+/// What came out of making facets, also when they do not make a solid: the number of triangles, that of points along the edges, the
+/// faces whose edges cross, and whether each face covers its seams
+struct TrimmedTry { count: u64, points: u64, crossed: Vec<u64>, seams: Vec<Option<bool>> }
+
+/// Asks for more detail around the crossed faces, and for more everywhere when that is used up. Returns whether there is any left
+fn TrimmedDetail.refine(mut d: TrimmedDetail, b: TrimmedBody, crossed: [u64]) -> bool {
+    let own: Set<u64> = Set.new()
+    for f in crossed { for o in b.faces[f].outlines { for u in o { if d.edges[u.edge] < 256.0 { own.insert(u.edge) } } } }
+    if !own.is_empty() {
+        for e in 0..d.edges.len() { if own.contains(e) { d.edges[e] *= 4.0 } }
+        return true
+    }
+    if d.body >= 16.0 { return false }
+    d.body *= 4.0
+    true
 }
 
 /// A body of more triangles than this is not tried with finer ones. A thin wall of it would have come out well by then
 const MOST_RETRIED: u64 = 200_000
+
+/// Edges with more points than this do not get finer to come apart. Those that nearly touch in a real part belong to a few faces
+const MOST_RETRIED_POINTS: u64 = 20_000
 
 fn Tolerance.finer(t: Tolerance, times: f64) -> Tolerance { Tolerance { chord: (t.chord / times).max(SPECK), step: t.step / times.sqrt() } }
 
 /// Lines inside of a round face may miss it by this many times what its edges may, as they would all be split otherwise
 const INNER_SLACK: f64 = 1.3
 
-/// `count` becomes the number of triangles, also if they do not make a solid
-fn TrimmedBody.faceted(b: TrimmedBody, asked: Tolerance, mut count: u64) -> Solid fails { TrimmedError } {
+fn TrimmedBody.faceted(b: TrimmedBody, wanted: Tolerance, detail: TrimmedDetail, mut tried: TrimmedTry) -> Solid fails { TrimmedError } {
+    let asked = wanted.finer(detail.body)
     // so that nothing misses by more than somebody asked for
     let tolerance = Tolerance { chord: asked.chord / INNER_SLACK, step: asked.step }
     let work = TrimmedWork { points: b.corners.clone(), ways: [], tolerance }
@@ -94,20 +171,36 @@ fn TrimmedBody.faceted(b: TrimmedBody, asked: Tolerance, mut count: u64) -> Soli
         let (from, to) = (root_of(same, e.from), root_of(same, e.to))
         if from != to && b.corners[e.from].distance_to(b.corners[e.to]) <= LEVEL && e.is_short(b.corners) { same[std.num.max(from, to)] = std.num.min(from, to) }
     }
-    for e in b.edges {
+    for i in 0..b.edges.len() {
+        let e = b.edges[i]
         let way: Vec<u64> = [root_of(same, e.from)]
-        if e.from == e.to || way[0] != root_of(same, e.to) { for p in e.between(b.corners, tolerance)? { way.push(work.point(p)) } }
+        if e.from == e.to || way[0] != root_of(same, e.to) { for p in e.between(b.corners, tolerance.finer(detail.edges[i]))? { way.push(work.point(p)) } }
         way.push(root_of(same, e.to))
         work.ways.push(way)
     }
+    tried.points = work.points.len()
     // a face that needs one more point on an edge gets it before anybody uses that edge
     let rolls: Vec<Option<Roll>> = []
-    for f in 0..b.faces.len() { rolls.push(b.rolled(f, mut work)?) }
+    for f in 0..b.faces.len() {
+        let roll = try b.rolled(f, mut work)
+        if roll is .Err(e) && e is .BadOutlines { .. } {
+            tried.crossed.push(f)
+            continue
+        }
+        rolls.push(roll?)
+    }
+    if !tried.crossed.is_empty() { fail .BadOutlines { face: tried.crossed[0] } }
     let corners: Vec<u64> = []
     let of: Vec<FaceNumber> = []
     for f in 0..b.faces.len() {
         let rings = b.rings(f, work)
-        let some = if rolls[f] is .Some(r) { r.triangles(f, rings, mut work)? } else { b.faces[f].surface.flat_triangles(f, rings, work.points)? }
+        let made = try { if rolls[f] is .Some(r) { r.triangles(f, rings, mut work)? } else { b.faces[f].surface.flat_triangles(f, rings, work.points)? } }
+        if made is .Err(e) && e is .BadOutlines { .. } {
+            tried.crossed.push(f)
+            continue
+        }
+        let some = made?
+        if !rings.is_empty() { tried.seams[f] = b.covers_seams(f, some, work, SEAM_SLACK * wanted.chord) }
         for t in 0..(some.len() / 3) {
             let (x, y, z) = (some[3 * t], some[3 * t + 1], some[3 * t + 2])
             // the tip of a cone is one point for every angle, so a triangle between two of them is a line
@@ -116,9 +209,13 @@ fn TrimmedBody.faceted(b: TrimmedBody, asked: Tolerance, mut count: u64) -> Soli
             of.push(FaceNumber { index: f })
         }
     }
-    count = of.len()
+    if !tried.crossed.is_empty() { fail .BadOutlines { face: tried.crossed[0] } }
+    if tried.seams.find_index({ s => s == .Some(false) }) is .Some(face) { fail .BadSeam { face } }
+    tried.count = of.len()
     work.part_doubled(mut corners, mut of)
     work.part_sheets(mut corners)
+    // two sheets can still hang together at both ends of a line where the body touches itself
+    if work.split_touching(mut corners, mut of) { work.part_sheets(mut corners) }
     let surfaces = [f.surface.record() for f in b.faces]
     let (points, used) = used_points(work.points, corners)
     let s = Solid.from_triangles(move points, move used, .Some(Faces { of, surfaces, names: [], sides: .None })) catch { e => fail .Shape(e) }
@@ -130,6 +227,41 @@ fn TrimmedBody.faceted(b: TrimmedBody, asked: Tolerance, mut count: u64) -> Soli
         if s.self_crossing() is .Some(p) { fail .Tangled(p) }
     }
     s.with_flush_faces_joined()
+}
+
+/// A seam this many times the tolerance away from the triangles of its face lies on another part of the surface
+const SEAM_SLACK: f64 = 4.0
+
+/// Whether the edges that a face has twice lie on its triangles. `None` without any that lies on its surface
+///
+/// The outlines without them do not tell on which side of them a ball goes on, if the surface points the wrong way
+fn TrimmedBody.covers_seams(b: TrimmedBody, face: u64, corners: [u64], w: TrimmedWork, slack: f64) -> Option<bool> {
+    let seen: Set<u64> = Set.new()
+    let out: Option<bool> = .None
+    for o in b.faces[face].outlines {
+        for u in o {
+            if !seen.contains(u.edge) {
+                seen.insert(u.edge)
+                continue
+            }
+            let way = w.ways[u.edge]
+            // a place in the middle, as its ends touch the outlines
+            let middle = if way.len() > 2 { w.points[way[way.len() / 2]] } else { w.points[way[0]].plus(w.points[way[1]]).times(0.5) }
+            let near: f64 = std.f64.INFINITY
+            for t in 0..(corners.len() / 3) {
+                near = near.min(middle.distance_to(closest_on_triangle(middle, w.points[corners[3 * t]], w.points[corners[3 * t + 1]], w.points[corners[3 * t + 2]])))
+            }
+            if near > slack {
+                // some files have a straight line there on a bent surface, which tells nothing
+                let own = b.faces[face].surface
+                let miss = if own.sheet(w.tolerance) is .Some(sheet) { sheet.at(sheet.nearest(middle, .None)).at.distance_to(middle) } else { own.record().miss(middle) }
+                if miss > slack { continue }
+                return .Some(false)
+            }
+            out = .Some(true)
+        }
+    }
+    out
 }
 
 /// How far the places along the edges are from the surfaces beside them at most, in mm
@@ -394,6 +526,40 @@ fn TrimmedWork.part_sheets(mut w: TrimmedWork, mut corners: Vec<u64>) {
             corners[k] = id
             k = after(pair[k])
         }
+    }
+}
+
+/// Puts a point on every line that more than two triangles share, so each sheet can get its own copy of that point. Returns
+/// whether there was one
+fn TrimmedWork.split_touching(mut w: TrimmedWork, mut corners: Vec<u64>, mut of: Vec<FaceNumber>) -> bool {
+    let old = w.points.len()
+    loop {
+        let sides: Map<(u64, u64), Vec<u64>> = Map.new()
+        let shared: Vec<(u64, u64)> = []
+        for h in 0..corners.len() {
+            let (a, b) = (corners[h], corners[after(h)])
+            let way = (std.num.min(a, b), std.num.max(a, b))
+            let row = sides.lookup(way) ?? Vec.new<u64>()
+            row.push(h)
+            // the halves are still shared until the points get their copies
+            if row.len() == 3 && way.1 < old { shared.push(way) }
+            sides.insert(way, row)
+        }
+        let touched: Set<u64> = Set.new()
+        for way in shared {
+            let row = sides.lookup(way) ?? Vec.new<u64>()
+            // a triangle with two such lines waits for the next round
+            if row.any({ h => touched.contains(h / 3) }) { continue }
+            let middle = w.point(w.points[way.0].plus(w.points[way.1]).times(0.5))
+            for h in row {
+                touched.insert(h / 3)
+                let (to, far) = (corners[after(h)], corners[before(h)])
+                corners[after(h)] = middle
+                corners.append_move([middle, to, far])
+                of.push(of[h / 3])
+            }
+        }
+        if touched.is_empty() { return w.points.len() > old }
     }
 }
 

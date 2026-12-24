@@ -15,6 +15,11 @@ impl std.Show for TrimmedSurface {
 /// What a solid keeps on record about it
 fn TrimmedSurface.record(t: TrimmedSurface) -> Surface { match t { .Plain(p) => p, .Spline { .. } => .Free } }
 
+/// The same surface with the material on its other side
+fn TrimmedSurface.other_side(t: TrimmedSurface) -> TrimmedSurface {
+    match t { .Plain(p) => .Plain(p.flipped()), .Spline { spline, outward } => .Spline { spline: spline.clone(), outward: !outward } }
+}
+
 /// What it takes to find places on a free shape, and none for a plain one
 fn TrimmedSurface.sheet(t: TrimmedSurface, tolerance: Tolerance) -> Option<TrimmedSheet> {
     match t { .Plain(_) => .None, .Spline { spline, outward } => .Some(TrimmedSheet.of(spline, outward, tolerance)) }
@@ -25,8 +30,8 @@ fn TrimmedSurface.sheet(t: TrimmedSurface, tolerance: Tolerance) -> Option<Trimm
 /// It counts u over the rows of its controls, and v along each row
 pub struct SurfaceSpline { priv u: SplineRow, priv v: SplineRow, priv controls: Vec<V3>, priv weights: Vec<f64> }
 
-/// One of the two directions of a spline surface
-struct SplineRow { degree: u64, count: u64, knots: Vec<f64> }
+/// One of the two directions of a spline surface, which counts from `low` to `high`. The knots can go on beyond those
+struct SplineRow { degree: u64, count: u64, knots: Vec<f64>, low: f64, high: f64 }
 
 impl std.Show for SurfaceSpline {
     fn show(p: SurfaceSpline, mut s: str) { s.push("SurfaceSpline(degrees ${p.u.degree} and ${p.v.degree}, ${p.u.count} by ${p.v.count} controls)") }
@@ -58,11 +63,10 @@ pub fn SurfaceSpline.new(degrees: (u64, u64), rows: [Vec<V3>], move u_knots: Vec
 
 fn SplineRow.new(degree: u64, count: u64, move knots: Vec<f64>) -> SplineRow fails { ShapeError } {
     if degree < 1 || degree > MOST_EDGE_DEGREE || count <= degree || knots.len() != count + degree + 1 { fail .Mismatch }
-    SplineRow { degree, count, knots: even_knots(knots, degree, count)? }
+    let own = even_knots(knots, degree, count)?
+    let (low, high) = (own[degree], own[count])
+    SplineRow { degree, count, knots: own, low, high }
 }
-
-fn SplineRow.low(r: SplineRow) -> f64 { r.knots[r.degree] }
-fn SplineRow.high(r: SplineRow) -> f64 { r.knots[r.count] }
 
 /// How much each control from number `first` on counts at a place, and how fast that changes
 struct SplineShares { first: u64, share: [f64; 26], slope: [f64; 26] }
@@ -111,9 +115,9 @@ fn SplineRow.stops(r: SplineRow) -> Vec<f64> { r.parted(if r.count > 100 { 1 } e
 /// Numbers from end to end that cut every piece between two knots into so many parts. No piece can leave a line and come
 /// back at each of them if there are as many parts as its degree
 fn SplineRow.parted(r: SplineRow, parts: u64) -> Vec<f64> {
-    let out: Vec<f64> = [r.low()]
+    let out: Vec<f64> = [r.low]
     for i in r.degree..r.count {
-        let (a, b) = (r.knots[i], r.knots[i + 1])
+        let (a, b) = (r.knots[i].max(r.low), r.knots[i + 1].min(r.high))
         if !(b > a) { continue }
         for k in 1..=parts { out.push(if k == parts { b } else { a + (b - a) * k.to_f64() / parts.to_f64() }) }
     }
@@ -153,7 +157,7 @@ fn SurfaceSpline.mixed(p: SurfaceSpline, a: SplineShares, b: SplineShares) -> Sh
 /// The direction of u cross v, or `None` where u or v leads nowhere or both lead the same way
 fn SurfaceSpline.direction(p: SurfaceSpline, s: SheetSpot) -> Option<V3> {
     let n = s.by_u.cross(s.by_v)
-    let is_still = s.by_u.len() * (p.u.high() - p.u.low()) <= 1e-9 || s.by_v.len() * (p.v.high() - p.v.low()) <= 1e-9
+    let is_still = s.by_u.len() * (p.u.high - p.u.low) <= 1e-9 || s.by_v.len() * (p.v.high - p.v.low) <= 1e-9
     if is_still || n.len() <= 1e-9 * s.by_u.len() * s.by_v.len() { .None } else { .Some(n.unit()) }
 }
 
@@ -198,14 +202,17 @@ pub fn SurfaceSpline.simplest(move p: SurfaceSpline, outward: bool) -> TrimmedSu
         if !grid.points.all({ q => whole.miss(q) <= SPLINE_PLAIN }) { continue }
         let sum: f64 = 0.0
         let is_along = true
+        // one that goes over the same places again on its way back has no side
+        let (is_out, is_in) = (false, false)
         for i in 0..grid.points.len() {
             let .Some(n) = whole.outward_beside(grid.points[i]) else { continue }
             let same = n.dot(grid.ways[i])
             // a bent surface can go through a few places of another one, but not along it
             if grid.ways[i].len() > 0.5 && same.abs() < 1.0 - SPLINE_LEAN { is_along = false }
+            if same > 0.5 { is_out = true } else if same < -0.5 { is_in = true }
             sum += same
         }
-        if !is_along || !p.follows(whole) { continue }
+        if !is_along || (is_out && is_in) || !p.follows(whole) { continue }
         return .Plain(if (sum > 0.0) == outward { whole } else { whole.flipped() })
     }
     .Spline { spline: p, outward }
@@ -291,6 +298,7 @@ fn SplineGrid.ring(g: SplineGrid, along: bool) -> Option<Surface> {
     let Some((through, up)) = circle_around(middles[0], middles[1], middles[2]) else { return .None }
     let ring_radius = through.distance_to(middles[0])
     let Some(direction) = (try Direction.new(up)).ok() else { return .None }
-    if !(ring_radius < REACH && tube < REACH) { return .None }
+    // a tube that goes through its own axis is there only in part
+    if !(ring_radius < REACH && tube < ring_radius) { return .None }
     .Some(.Torus { axis: Axis { through, direction }, ring_radius, tube_radius: tube, hollow: false })
 }
