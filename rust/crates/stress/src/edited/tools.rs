@@ -6,7 +6,7 @@ use bloodcad_kernel::{
     Tolerance, V3, v2,
 };
 
-use super::{EditedVerdict, FACETS, Tried, Wanted};
+use super::{FACETS, Findings, Tried, Wanted};
 use crate::dice::Dice;
 use crate::machined::{Machined, MachinedPart};
 
@@ -107,19 +107,19 @@ impl Tooled {
         })
     }
 
-    pub(super) fn judged(&self, seed: u64) -> EditedVerdict {
+    pub(super) fn judged(&self, seed: u64) -> Result<Findings, String> {
         let what = &self.tried.what;
         let made = match &self.tried.after {
             Ok(made) => made,
-            Err(why) => return EditedVerdict::refused(&format!("{what}: {why}")),
+            Err(why) => return Err(format!("{what}: {why}")),
         };
-        let mut v = EditedVerdict::default();
+        let mut v = Findings::default();
         v.check_soundness(what, made);
         let (at, reach) = self.tool.room();
         let mut d = Dice::new(seed ^ 0x5eed);
         let close = |d: &mut Dice| at + d.shift(reach);
         v.check_points(&mut d, &self.tried, made, close, |p| self.tool.wanted(p));
-        v
+        Ok(v)
     }
 }
 

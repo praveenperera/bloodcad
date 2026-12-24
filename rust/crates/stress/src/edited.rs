@@ -33,14 +33,21 @@ pub enum Edited {
     Roofs,
 }
 
-/// What is wrong with one edit, or why there was none
+/// What came of the edit of one seed
+#[derive(Clone, Debug)]
+pub enum EditedVerdict {
+    /// The part to edit could not be made, or has nothing to edit
+    Unbuilt,
+    /// Why the engine refused the edit
+    Refused(String),
+    /// What the judge found in the result
+    Judged(Findings),
+}
+
+/// What the judge found in the result of an edit
 #[derive(Clone, Debug, Default)]
-pub struct EditedVerdict {
-    /// Why the engine refused it
-    pub refused: Option<String>,
-    /// Whether the part to edit could not be made, or has nothing to edit
-    pub is_unbuilt: bool,
-    /// What is wrong with the result
+pub struct Findings {
+    /// What is wrong with it
     pub faults: Vec<String>,
     /// Points where the result was held against what it should be
     pub samples: usize,
@@ -133,10 +140,11 @@ pub fn edited_judge(family: Edited, seed: u64) -> EditedVerdict {
         Edited::Tools => tools::Tooled::of(seed).map(|t| t.judged(seed)),
         Edited::Roofs => roofs::Roofed::of(seed).map(|r| r.judged()),
     };
-    done.unwrap_or(EditedVerdict {
-        is_unbuilt: true,
-        ..EditedVerdict::default()
-    })
+    match done {
+        None => EditedVerdict::Unbuilt,
+        Some(Err(why)) => EditedVerdict::Refused(why),
+        Some(Ok(findings)) => EditedVerdict::Judged(findings),
+    }
 }
 
 /// What a result should have at a point
@@ -156,14 +164,7 @@ const FACETS: f64 = 0.03;
 /// How many points of each result are held against what it should have
 const SAMPLES: usize = 120;
 
-impl EditedVerdict {
-    fn refused(why: &str) -> Self {
-        Self {
-            refused: Some(why.to_owned()),
-            ..Self::default()
-        }
-    }
-
+impl Findings {
     /// Whether a file can hold the result. The checks have nothing in common with the engine
     fn check_soundness(&mut self, what: &str, made: &Solid) {
         if made.self_crossing().is_some() {
@@ -283,5 +284,60 @@ impl Line {
             word => word.to_owned(),
         });
         words.collect::<Vec<_>>().join(" ")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bloodcad_kernel::Solid;
+
+    use super::{Findings, Source, Tried, dials, roofs, tools, workshop};
+
+    /// How many of the first edits the judge refuses when nothing was done, out of how many
+    fn noticed(judged: impl Fn(u64) -> Option<Result<Findings, String>>) -> [usize; 2] {
+        let mut counts = [0; 2];
+        for found in (1..=20).filter_map(judged).flatten() {
+            counts[0] += usize::from(!found.faults.is_empty());
+            counts[1] += 1;
+        }
+        counts
+    }
+
+    fn undone(tried: &mut Tried) -> Option<Solid> {
+        std::mem::replace(&mut tried.after, Ok(tried.before.clone())).ok()
+    }
+
+    #[test]
+    fn the_judge_notices_an_edit_that_did_nothing() {
+        let [bad, all] = noticed(|seed| {
+            let mut t = dials::Turned::plain(seed, Source::Built)?;
+            undone(&mut t.tried)?;
+            Some(t.judged())
+        });
+        assert_eq!((bad, all), (20, 20), "dials");
+        let [bad, all] = noticed(|seed| {
+            let mut t = tools::Tooled::of(seed)?;
+            undone(&mut t.tried)?;
+            Some(t.judged(seed))
+        });
+        assert!(bad * 10 >= all * 8, "{bad} of {all} tools");
+        let [bad, all] = noticed(|seed| {
+            let mut w = workshop::Work::of(seed, Source::Built)?;
+            undone(&mut w.tried)?;
+            Some(w.judged(seed))
+        });
+        assert!(bad * 2 >= all, "{bad} of {all} parts from a workshop");
+    }
+
+    #[test]
+    fn the_judge_notices_a_roof_with_another_slope() {
+        let [bad, all] = noticed(|seed| {
+            let mut r = roofs::Roofed::of(seed)?;
+            let raised = r.made.ok()?;
+            let flatter = bloodcad_kernel::Affine::scale(1.0, 1.0, 0.99, bloodcad_kernel::ORIGIN);
+            r.made = raised.moved(flatter).map_err(|e| e.to_string());
+            Some(r.judged())
+        });
+        assert!(all >= 15 && bad == all, "{bad} of {all}");
     }
 }

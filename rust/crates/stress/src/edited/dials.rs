@@ -5,7 +5,7 @@ use bloodcad_kernel::{
     RoundOptions, Solid, Tolerance, V3, block, cylinder, v3,
 };
 
-use super::{EditedVerdict, Source, Tried, other_features};
+use super::{Findings, Source, Tried, other_features};
 use crate::dice::Dice;
 
 /// A plate with holes, a pocket and a boss, at places and of sizes that change one at a time
@@ -204,13 +204,13 @@ impl Turned {
         })
     }
 
-    pub(super) fn judged(&self) -> EditedVerdict {
+    pub(super) fn judged(&self) -> Result<Findings, String> {
         let what = &self.tried.what;
         let made = match &self.tried.after {
             Ok(made) => made,
-            Err(why) => return EditedVerdict::refused(&format!("{what}: {why}")),
+            Err(why) => return Err(format!("{what}: {why}")),
         };
-        let mut v = EditedVerdict::default();
+        let mut v = Findings::default();
         v.check_soundness(what, made);
         let share = made.volume() / self.want.volume() - 1.0;
         // round walls can have fewer facets than those of a new part
@@ -228,6 +228,6 @@ impl Turned {
         {
             v.faults.push(format!("{what}: {difference}"));
         }
-        v
+        Ok(v)
     }
 }

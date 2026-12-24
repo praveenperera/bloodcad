@@ -9,7 +9,7 @@ use std::f64::consts::TAU;
 use bloodcad_kernel::trig::{cos, sin, tan};
 use bloodcad_kernel::{Drawing, Loop, Profile, Solid, Tolerance, V2, V3, extrude, v2};
 
-use super::EditedVerdict;
+use super::Findings;
 use crate::dice::Dice;
 
 /// A roof with the outline under it
@@ -59,12 +59,12 @@ impl Roofed {
         })
     }
 
-    pub(super) fn judged(&self) -> EditedVerdict {
+    pub(super) fn judged(&self) -> Result<Findings, String> {
         let made = match &self.made {
             Ok(made) => made,
-            Err(why) => return EditedVerdict::refused(why),
+            Err(why) => return Err(why.clone()),
         };
-        let mut v = EditedVerdict::default();
+        let mut v = Findings::default();
         v.check_soundness("roof", made);
         let slope = tan(self.degrees * TAU / 360.0);
         let sides: Vec<(V2, V2)> = self
@@ -106,6 +106,6 @@ impl Roofed {
                 .push(format!("the slopes cover {share} more than the outline"));
         }
         v.faults.truncate(3);
-        v
+        Ok(v)
     }
 }

@@ -693,34 +693,39 @@ fn edit_campaign(family: Edited, seeds: Seeds) -> Result<usize> {
     let name = family.name();
     let verdicts = seeds.each(|seed| edited_judge(family, seed));
     let mut out = stdout().lock();
-    let faulty = || verdicts.iter().filter(|(_, v)| !v.faults.is_empty());
-    for (seed, v) in faulty().take(SHOWN) {
-        writeln!(out, "  {name} {seed} wrong: {}", v.faults.join(", "))?;
-    }
+    let (mut unbuilt, mut samples, mut one_way, mut bad) = (0, 0, 0, 0);
     // the reasons without their numbers, the most frequent first
     let mut reasons: BTreeMap<String, (usize, u64)> = BTreeMap::new();
-    for (seed, v) in &verdicts {
-        if let Some(why) = &v.refused {
-            let said = why.rsplit(": ").next().unwrap_or(why);
-            let text = said.split(", near").next().unwrap_or(said).to_owned();
-            reasons.entry(text).or_insert((0, *seed)).0 += 1;
+    for (seed, verdict) in &verdicts {
+        match verdict {
+            EditedVerdict::Unbuilt => unbuilt += 1,
+            EditedVerdict::Refused(why) => {
+                let said = why.rsplit(": ").next().unwrap_or(why);
+                let text = said.split(", near").next().unwrap_or(said).to_owned();
+                reasons.entry(text).or_insert((0, *seed)).0 += 1;
+            }
+            EditedVerdict::Judged(found) => {
+                samples += found.samples;
+                one_way += usize::from(found.is_one_way);
+                if !found.faults.is_empty() {
+                    bad += 1;
+                    if bad <= SHOWN {
+                        writeln!(out, "  {name} {seed} wrong: {}", found.faults.join(", "))?;
+                    }
+                }
+            }
         }
     }
+    let refused: usize = reasons.values().map(|(count, _)| count).sum();
     let mut reasons: Vec<_> = reasons.into_iter().collect();
     reasons.sort_by_key(|(_, (count, _))| std::cmp::Reverse(*count));
     for (why, (count, seed)) in reasons.iter().take(SHOWN) {
         writeln!(out, "  {name} {seed} and {} more refused: {why}", count - 1)?;
     }
-    let sum = |of: fn(&EditedVerdict) -> usize| verdicts.iter().map(|(_, v)| of(v)).sum::<usize>();
-    let bad = faulty().count();
     writeln!(
         out,
-        "{name}: {} edits, {} not built, {} refused, {bad} wrong, {} points compared, {} with no way back",
+        "{name}: {} edits, {unbuilt} not built, {refused} refused, {bad} wrong, {samples} points compared, {one_way} with no way back",
         seeds.count,
-        sum(|v| usize::from(v.is_unbuilt)),
-        sum(|v| usize::from(v.refused.is_some())),
-        sum(|v| v.samples),
-        sum(|v| usize::from(v.is_one_way)),
     )?;
     Ok(bad)
 }

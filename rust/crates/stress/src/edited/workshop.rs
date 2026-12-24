@@ -8,7 +8,7 @@ use bloodcad_kernel::{
     closest_on_triangle, v3,
 };
 
-use super::{EditedVerdict, FACETS, Source, Tried, Wanted, other_features};
+use super::{FACETS, Findings, Source, Tried, Wanted, other_features};
 use crate::dice::Dice;
 use crate::machined::{Machined, MachinedPart};
 
@@ -156,13 +156,13 @@ impl Work {
         })
     }
 
-    pub(super) fn judged(&self, seed: u64) -> EditedVerdict {
+    pub(super) fn judged(&self, seed: u64) -> Result<Findings, String> {
         let what = &self.tried.what;
         let made = match &self.tried.after {
             Ok(made) => made,
-            Err(why) => return EditedVerdict::refused(&format!("{what}: {why}")),
+            Err(why) => return Err(format!("{what}: {why}")),
         };
-        let mut v = EditedVerdict::default();
+        let mut v = Findings::default();
         v.check_soundness(what, made);
         let room = self.room();
         let size = room.size();
@@ -180,8 +180,9 @@ impl Work {
         v.check_points(&mut d, &self.tried, made, close, |p| self.wanted(room, p));
         if v.faults.is_empty() {
             self.check_way_back(made, &mut v);
+            self.check_shape(made, &mut v);
         }
-        v
+        Ok(v)
     }
 
     fn box_of(&self, triangles: &[Triangle]) -> Bounds {
@@ -243,8 +244,42 @@ impl Work {
         }
     }
 
+    /// Whether an edge has the shape that it should have got
+    fn check_shape(&self, made: &Solid, v: &mut Findings) {
+        let Change::Finish { feature, finish } = &self.change else {
+            return;
+        };
+        let what = &self.tried.what;
+        let Ok(t) = made.topology() else {
+            v.faults.push(format!("{what}: no topology"));
+            return;
+        };
+        let all = t.features();
+        let is_there = |f: &&Feature| (f.at() - feature.at()).len() < 4.0;
+        let mut near = all.iter().filter(is_there);
+        let is_right = match *finish {
+            // another edge near it may be round
+            EdgeFinish::Sharp => !near.any(|f| f.to_string() == feature.to_string()),
+            EdgeFinish::Round(size) => near.any(|f| match f.kind() {
+                FeatureKind::Round { radius, .. } => (radius - size).abs() < 0.02,
+                _ => false,
+            }),
+            EdgeFinish::Bevel(_) => near.any(|f| {
+                matches!(
+                    f.kind(),
+                    FeatureKind::Chamfer { .. }
+                        | FeatureKind::Cone { .. }
+                        | FeatureKind::Hole { .. }
+                )
+            }),
+        };
+        if !is_right {
+            v.faults.push(format!("{what}: the edge has another shape"));
+        }
+    }
+
     /// Takes a resize or a move back, which should give the part from before
-    fn check_way_back(&self, made: &Solid, v: &mut EditedVerdict) {
+    fn check_way_back(&self, made: &Solid, v: &mut Findings) {
         let (feature, by) = match &self.change {
             Change::Resize { feature, .. } => (feature, V3::default()),
             Change::Move { feature, by } => (feature, *by),
