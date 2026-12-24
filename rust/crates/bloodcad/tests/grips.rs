@@ -1,10 +1,11 @@
 //! What a model hears when it puts grips and textures on a part
 
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 
 use bloodcad::{
-    Direction, Fault, FaultCode, Font, Grip, GripEnd, GripPattern, HeightMap, Length, OpenEnds,
-    Point3, Quantity, Result, Skin, Solid, TextOptions, Texture, TextureSpan, degrees, mm,
+    Direction, Fault, FaultCode, Font, FreeSurface, Grip, GripEnd, GripPattern, HeightMap, Length,
+    LineEnds, OpenEnds, Point3, Quantity, Result, Skin, Solid, SurfaceOptions, TextOptions,
+    Texture, TextureSpan, WallSide, degrees, mm,
 };
 
 fn at(x: f64, y: f64, z: f64) -> Point3 {
@@ -277,4 +278,117 @@ fn a_name_stays_level_around_a_cone() {
     }
     assert!(marked.volume() > cap.volume() && marked.surface_count() == 1);
     assert_eq!(front(&knob()).bend(), None);
+}
+
+/// A sheet of 30 by 20 mm that is raised in the middle like a roof with a round ridge
+fn ridge(high: f64) -> FreeSurface {
+    FreeSurface::along(3, 9, SurfaceOptions::default(), |along, up| {
+        let z = high * (PI * along).sin();
+        at(30.0 * along, 20.0 * up, z)
+    })
+    .unwrap()
+}
+
+#[test]
+fn a_shade_of_no_simple_shape_takes_a_texture_on_both_sides() {
+    let rings = SurfaceOptions {
+        rows: LineEnds::Ring,
+        columns: LineEnds::Open,
+    };
+    let shade = FreeSurface::along(5, 24, rings, |along, up| {
+        let turn = TAU * along;
+        let radius = 25.0 - 8.0 * up * up + 2.0 * (3.0 * turn).sin() * (1.0 - up);
+        at(radius * turn.cos(), radius * turn.sin(), 40.0 * up)
+    })
+    .unwrap();
+    let wall = shade.with_thickness(mm(2.0), WallSide::Back).unwrap();
+    let on = shade.whole_skin(Length::ZERO).unwrap();
+    let high = on.size().y;
+    assert!(high > mm(40.0) && high < mm(41.5), "{high}");
+    let round = on.size().x;
+    assert!(round > mm(TAU * 23.0) && round < mm(TAU * 26.0), "{round}");
+
+    let waves = HeightMap::from_formula(24, 2, |x, _| 0.5 - 0.5 * (TAU * x).cos()).unwrap();
+    let flutes = Texture::new(TextureSpan::Around(20), high - mm(0.1));
+    let outside = wall.raised_free_texture(&waves, &on, flutes).unwrap();
+    assert!(outside.least_cell.x < outside.cell.x && outside.largest_cell.x > outside.cell.x);
+    assert!(outside.skew > degrees(1.0) && outside.skew < degrees(45.0));
+    // the map is half full on average, and the outside has a little more area than the middle of the
+    // wall
+    let mean = (outside.margin.in_mm() + 0.6) / 2.0;
+    let area = (outside.solid.volume() - wall.volume()).in_mm3() / mean;
+    let middle = wall.volume().in_mm3() / 2.0;
+    assert!(area > middle && area < 1.08 * middle, "{area} for {middle}");
+
+    // the inside lies behind the surface by the wall
+    let within = shade.whole_skin(mm(-2.0)).unwrap();
+    assert!(within.size().x < on.size().x);
+    let small = Texture::new(TextureSpan::Width(mm(12.0)), mm(12.0));
+    let inside = wall
+        .engraved_free_texture(&level(0.0), &within, small, OpenEnds::None)
+        .unwrap();
+    let lost = (wall.volume() - inside.solid.volume()).in_mm3();
+    assert!((lost - 144.0 * 0.6).abs() < 5.0, "{lost}");
+}
+
+#[test]
+fn a_texture_that_does_not_fit_a_free_surface_hears_why() {
+    let sheet = ridge(4.0);
+    let part = sheet.with_thickness(mm(2.0), WallSide::Back).unwrap();
+    let on = sheet.skin_at(0.5, 0.5, Length::ZERO).unwrap();
+    assert!((on.spot().distance_to(at(15.0, 10.0, 4.0))) < mm(1e-6));
+    let raise = |texture: Texture| part.raised_free_texture(&level(1.0), &on, texture);
+    let patch = |width: f64, height: f64| Texture::new(TextureSpan::Width(mm(width)), mm(height));
+    fault(raise(patch(10.0, 21.0)), FaultCode::OffFace);
+    fault(raise(patch(40.0, 10.0)), FaultCode::OffFace);
+    let around = Texture::new(TextureSpan::Around(3), mm(5.0));
+    let open = fault(raise(around), FaultCode::CannotClose);
+    assert!(open.hints[0].contains("rows"), "{open}");
+
+    // the wall ends before the cut does, and the fault knows how deep it may go
+    let deep = Texture {
+        relief: mm(3.0),
+        ..patch(10.0, 10.0)
+    };
+    let cut = |t| part.engraved_free_texture(&level(0.0), &on, t, OpenEnds::None);
+    let most = what_works(&fault(cut(deep), FaultCode::ThroughWall), 3.0);
+    assert!(most > mm(1.9) && most < mm(2.0), "{most}");
+    let fits = Texture {
+        relief: most,
+        ..deep
+    };
+    assert!(cut(fits).is_ok());
+
+    // the face of the wall is not 1 mm in front of the surface
+    let above = sheet.skin_at(0.5, 0.5, mm(1.0)).unwrap();
+    let lost = part.raised_free_texture(&level(1.0), &above, patch(5.0, 5.0));
+    fault(lost, FaultCode::NotFound);
+    let beyond = sheet.skin_at(1.5, 0.5, Length::ZERO).unwrap_err();
+    assert_eq!(beyond.code, FaultCode::BadSize);
+}
+
+#[test]
+fn a_texture_deeper_than_the_rim_of_a_funnel_names_the_depth_that_keeps_it() {
+    // a hollow that opens towards the top leaves 0.6 mm there
+    let funnel =
+        |low: f64, high: f64| Solid::cone(mm(low), mm(high), mm(20.0), at(0.0, 0.0, 4.0)).unwrap();
+    let part = Solid::cylinder(mm(12.0), mm(24.0), Point3::ORIGIN)
+        .unwrap()
+        .cut(&funnel(3.0, 11.4))
+        .unwrap();
+    let whole = part
+        .whole_skin_at(at(0.0, -12.0, 12.0), Direction::Z)
+        .unwrap();
+    let cut = |relief: Length| {
+        let texture = Texture {
+            relief,
+            ..Texture::new(TextureSpan::Around(1), whole.length)
+        };
+        part.engraved_texture(&level(0.0), &whole.skin, texture, OpenEnds::Both)
+    };
+    let through = fault(cut(mm(0.8)), FaultCode::ThroughWall);
+    let most = what_works(&through, 0.8);
+    assert!(most > mm(0.5) && most < mm(0.6), "{most}");
+    let made = cut(most).unwrap();
+    assert_eq!(made.solid.bounds().high().z, mm(24.0));
 }

@@ -72,10 +72,6 @@ mod shells;
 mod shown;
 mod side;
 mod simplify;
-#[expect(
-    dead_code,
-    reason = "the rest of surface detail needs it, which is not here yet"
-)]
 mod skin;
 mod slide;
 mod solid;
@@ -98,6 +94,7 @@ mod vector;
 mod walls;
 mod winding;
 mod wire;
+mod works;
 
 pub use affine::{Affine, Affine2};
 pub use assembly::{
@@ -111,10 +108,10 @@ pub use bulge::LOFT_BULGE;
 pub use chosen::{ChosenEdges, ChosenFaces};
 pub use curve::{Curve, CurveKind, OnCurve, Shared};
 pub use detail::{
-    DetailError, DetailErrorKind, Grip, GripEnd, GripOptions, GripPattern, GripPrint, Groove,
-    HeightMap, HeightMapError, Inlay, InlayLip, Legibility, MOST_STRETCH, Nozzle, PrintedFace,
-    Projected, ReliefPrint, Room, Texture, TextureEnd, TextureOptions, TexturePrint, TextureScale,
-    TextureShape, TextureSpan, WholeSkin,
+    DetailError, DetailErrorKind, FreeSkin, Grip, GripEnd, GripOptions, GripPattern, GripPrint,
+    Groove, HeightMap, HeightMapError, Inlay, InlayLip, Legibility, MOST_STRETCH, Nozzle,
+    PrintedFace, Projected, ReliefPrint, Room, Texture, TextureEnd, TextureOptions, TexturePrint,
+    TextureScale, TextureShape, TextureSpan, WholeSkin,
 };
 pub use drawing::{CornerJoin, Drawing, DrawingWidths, FillRule, WidthAt};
 pub use edge::{
@@ -136,7 +133,7 @@ pub use font::{Font, FontError};
 pub use frame::{
     BarRadius, FrameBodies, FrameError, FrameErrorKind, FrameOptions, frame, rod, rod_lean,
 };
-pub use freeform::error::{FreeformError, FreeformErrorKind};
+pub use freeform::error::{FreeformError, FreeformErrorKind, MOST_OF_BEND};
 pub use freeform::{
     ControlOptions, FreePatch, FreeSurface, GuidedLoftOptions, LineEnds, LoftEnd, PatchOptions,
     SurfaceOptions, SurfaceSpot, WallSide,
@@ -222,3 +219,4 @@ pub use trimmed::{
 pub use vector::{ORIGIN, V2, V3, v2, v3};
 pub use walls::{Span, Taper, Thinnest};
 pub use wire::{Hand, SpaceCurve, TurnOptions, Wire};
+pub use works::{AtLeast, AtMost};

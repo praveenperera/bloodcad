@@ -17,7 +17,7 @@ use crate::wire::{Wire, in_mm, inner};
 /// The front is the side from which each row runs to the right and the rows follow upward. A loft
 /// has it outside
 #[derive(Clone, Debug)]
-pub struct FreeSurface(kernel::FreeSurface);
+pub struct FreeSurface(pub(crate) kernel::FreeSurface);
 
 /// A smooth surface across a closed loop of curves, like a skin on a wire
 ///
@@ -281,7 +281,7 @@ fn grid(rows: &[Vec<Point3>]) -> Vec<Vec<V3>> {
     rows.iter().map(|r| in_mm(r)).collect()
 }
 
-trait InFreeStep<T> {
+pub(crate) trait InFreeStep<T> {
     fn free(self, step: &str) -> Result<T>;
 }
 
@@ -290,9 +290,6 @@ impl<T> InFreeStep<T> for std::result::Result<T, FreeformError> {
         self.map_err(|e| of_free(step, e))
     }
 }
-
-/// The part of a bend that a wall can take up and still stay apart from itself
-const MOST_OF_BEND: f64 = 0.998;
 
 /// The fault for a wall, with the thickest one that the bend takes
 fn of_wall(e: FreeformError, wall: Length, side: WallSide) -> Fault {
@@ -304,7 +301,7 @@ fn of_wall(e: FreeformError, wall: Length, side: WallSide) -> Fault {
         WallSide::Front | WallSide::Back => 1.0,
         WallSide::Middle => 2.0,
     };
-    fault.measured(wall, Length::mm(MOST_OF_BEND * layers * radius))
+    fault.at_most(wall, Length::mm(kernel::MOST_OF_BEND * layers * radius))
 }
 
 fn of_free(step: &str, e: FreeformError) -> Fault {

@@ -4,8 +4,8 @@ use std::fmt;
 
 use crate::budget::Limit;
 use crate::error::{Place, ShapeError, ShapeErrorKind};
-use crate::topology::short::Short;
 use crate::vector::V3;
+use crate::works::AtLeast;
 
 /// Why a frame cannot be built, and where
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -164,7 +164,7 @@ impl fmt::Display for FrameErrorKind {
             Self::SmallBall { point, least } => write!(
                 f,
                 "the ball at point {point} does not cover the ends of its bars, which takes {} mm",
-                Short(*least)
+                AtLeast(*least)
             ),
             Self::BadBall => f.write_str("the radius of the balls is not a length"),
             Self::Apart { point } => {

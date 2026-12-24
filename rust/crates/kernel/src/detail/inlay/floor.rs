@@ -5,6 +5,7 @@ use super::super::project::Patch;
 use super::super::tool::{LEAST_AREA, Largest};
 use crate::bounds::Bounds;
 use crate::drawing::Drawing;
+use crate::edge::FLAT_EDGE;
 use crate::faces::FaceNumber;
 use crate::ids::{Id, PointId, Side, Table, Triangle};
 use crate::nearest::closest_on_triangle;
@@ -19,12 +20,6 @@ use crate::vector::{ORIGIN, V2, V3, v2};
 
 /// The least cosine of the angle between a triangle and the plane. Steeper ones cannot carry a floor
 const LEAST_FACING: f64 = 0.02;
-
-/// The cosine of 20 degrees. Neighbors that turn by less belong to one smooth face
-const SAME_FACE: f64 = 0.939_692_620_785_908_4;
-
-/// Faces that turn by less than this sine at an edge have nearly the same plane there
-const FLAT_EDGE: f64 = 0.017;
 
 /// How far a point of a cut piece may lie from the triangle that it came from, in mm
 const NEAR: f64 = 10.0 * SPECK;
@@ -102,16 +97,12 @@ impl<'a> Below<'a> {
         if own == Role::Gone || next == Role::Gone {
             return false;
         }
-        let is_smooth = || {
-            let [a, b] = sides.map(|t| self.part.normal(t).unit());
-            a.dot(b) >= SAME_FACE
-        };
         match by {
-            Hold::Smooth => is_smooth(),
+            Hold::Smooth => self.part.is_smooth(h),
             Hold::Kept => own == Role::Kept && next == Role::Kept,
             Hold::Passable => {
                 let facing = self.facing(sides[0]).min(self.facing(sides[1]));
-                facing > LEAST_FACING && (is_smooth() || facing >= self.least_cosine)
+                facing > LEAST_FACING && (self.part.is_smooth(h) || facing >= self.least_cosine)
             }
         }
     }

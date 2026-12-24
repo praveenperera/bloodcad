@@ -88,7 +88,7 @@ fn a_fall_ends_where_the_solids_start_to_share_a_volume() {
             .unwrap();
         let after = |fall: f64| {
             let there = above.moved(Affine::shift(v3(0.0, 0.0, -fall))).unwrap();
-            there.meeting(&below).unwrap()
+            there.meeting(&below)
         };
         let facets = [Facets::of(&above), Facets::of(&below)];
         let a = Hanging::new(&above, &facets[0].tree);
@@ -96,16 +96,16 @@ fn a_fall_ends_where_the_solids_start_to_share_a_volume() {
         let Some(l) = a.landing(&b, f64::INFINITY, SUNK) else {
             for k in 0..60 {
                 let met = after(0.5 * f64::from(k));
-                assert!(!matches!(met, Meeting::Overlaps { .. }), "{met:?}");
+                assert!(!matches!(met, Ok(Meeting::Overlaps { .. })), "{met:?}");
             }
             continue;
         };
         landed += 1;
         for part in [0.3, 0.7, 1.0] {
             let met = after(l.fall * part - 0.01);
-            assert!(matches!(met, Meeting::Apart { .. }), "{met:?}");
+            assert!(matches!(met, Ok(Meeting::Apart { .. })), "{met:?}");
         }
-        assert!(matches!(after(l.fall + 0.02), Meeting::Overlaps { .. }));
+        assert!(matches!(after(l.fall + 0.02), Ok(Meeting::Overlaps { .. })));
     }
     assert!(landed > 15, "{landed}");
 }

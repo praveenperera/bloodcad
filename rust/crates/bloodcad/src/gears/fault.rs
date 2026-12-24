@@ -1,6 +1,6 @@
 //! Why gears are refused, and what would work
 
-use bloodcad_kernel::{GearError, JointError};
+use bloodcad_kernel::{AtLeast, GearError, JointError};
 use bloodcad_units::{Force, Length, Quantity};
 
 use super::GearOptions;
@@ -40,8 +40,8 @@ impl Fault {
             Kind::BadWorm => plain(Code::BadSize).hint("use a thicker worm, or fewer starts"),
             Kind::BadFace => plain(Code::BadSize).hint("use shorter teeth"),
             Kind::BoreTooLarge { most } => plain(Code::ThinRim).hint(format!(
-                "the hole reaches the teeth at {:.3}",
-                Length::mm(most)
+                "the hole reaches the teeth at {}",
+                Length::mm(AtLeast(most).number())
             )),
             Kind::WallTooThin { .. } => plain(Code::ThinRim),
             Kind::ShiftOutOfRange => {
@@ -53,7 +53,9 @@ impl Fault {
             Kind::TeethTooTall { tip_cut } => {
                 let fault = plain(Code::TeethCollide);
                 match tip_cut {
-                    Some(cut) => fault.hint(format!("give both gears {cut} more `tip_cut`")),
+                    Some(cut) => {
+                        fault.hint(format!("give both gears {} more `tip_cut`", AtLeast(cut)))
+                    }
                     None => fault,
                 }
             }
@@ -64,12 +66,14 @@ impl Fault {
                     None => fault,
                 }
             }
-            Kind::RingTooTight { shift } => plain(Code::TeethCollide)
-                .hint(format!("give the ring a shift of {shift:.4} modules")),
+            Kind::RingTooTight { shift } => plain(Code::TeethCollide).hint(format!(
+                "give the ring a shift of {} modules",
+                AtLeast(shift)
+            )),
             Kind::RingTooTall => plain(Code::TeethCollide)
                 .hint("give all teeth a `tip_cut`, or let the tips of the ring give way"),
             Kind::ShallowRoot { clearance } => {
-                let needed = (clearance * 1000.0).ceil() / 1000.0;
+                let needed = AtLeast(clearance);
                 plain(Code::TeethCollide)
                     .hint(format!("give all gears a `root_clearance` of {needed}"))
             }
@@ -90,7 +94,7 @@ impl Fault {
         let fault = Self::of_gear(step, e);
         match e {
             GearError::TeethTooTall { tip_cut: Some(cut) } => {
-                fault.measured(number(second.tip_cut), number(second.tip_cut + cut))
+                fault.at_least(number(second.tip_cut), number(second.tip_cut + cut))
             }
             GearError::RingTooSmall { teeth: Some(least) } => {
                 fault.measured(number(second.teeth as f64), number(least as f64))
@@ -106,13 +110,13 @@ impl Fault {
         match e {
             JointError::BadSize { .. } => plain(FaultCode::BadSize),
             JointError::TooSmall { name, size, least } => plain(FaultCode::OutOfRange)
-                .measured(Length::mm(size), Length::mm(least))
+                .at_least(Length::mm(size), Length::mm(least))
                 .hint(format!("make the {name} larger")),
             JointError::TooLarge { name, size, most } => plain(FaultCode::OutOfRange)
-                .measured(Length::mm(size), Length::mm(most))
+                .at_most(Length::mm(size), Length::mm(most))
                 .hint(format!("make the {name} smaller")),
             JointError::NoHold { overlap, least } => {
-                plain(FaultCode::NoHold).measured(Length::mm(overlap), Length::mm(least))
+                plain(FaultCode::NoHold).at_least(Length::mm(overlap), Length::mm(least))
             }
             JointError::TooMuchStrain { strain, allowed } => plain(FaultCode::TooMuchStrain)
                 .measured(Quantity::number(strain), Quantity::number(allowed)),
