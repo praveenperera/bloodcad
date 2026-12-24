@@ -64,7 +64,6 @@ fn bad_profiles_are_refused() {
 }
 
 #[test]
-#[ignore = "the refusal names (0, 0), the far end of the side that touches, and not (10, 10)"]
 fn a_notch_that_touches_the_other_side_is_refused_at_its_tip() {
     // the tip ends 1e-10 mm below the upper side, which counts as touching, and the side that leads
     // to it begins 14 mm away
@@ -81,6 +80,31 @@ fn a_notch_that_touches_the_other_side_is_refused_at_its_tip() {
         panic!("{:?} is no place in the sketch", e.place);
     };
     assert!((at - v2(10.0, 10.0)).len() < 1e-5, "{at:?}");
+}
+
+#[test]
+fn sides_that_run_along_each_other_are_refused_where_both_are() {
+    // a tooth ends flat on a side that begins 30 mm before it and goes on for 50 mm after it
+    let toothed = polygon(&[
+        v2(0.0, 20.0),
+        v2(100.0, 20.0),
+        v2(100.0, 15.0),
+        v2(50.0, 15.0),
+        v2(50.0, 5.0),
+        v2(40.0, 5.0),
+        v2(40.0, 15.0),
+        v2(10.0, 15.0),
+        v2(10.0, 5.0),
+        v2(100.0, 5.0),
+        v2(100.0, 0.0),
+        v2(0.0, 0.0),
+    ]);
+    let e = Profile::new(toothed).unwrap_err();
+    assert_eq!(e.kind, ShapeErrorKind::SelfCrossing);
+    let Some(Place::Sketch(at)) = e.place else {
+        panic!("{:?} is no place in the sketch", e.place);
+    };
+    assert!((40.0..=50.0).contains(&at.x) && at.y == 5.0, "{at:?}");
 }
 
 #[test]
