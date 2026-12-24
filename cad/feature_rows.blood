@@ -1,0 +1,291 @@
+namespace cad
+
+/// A piece of a hole or a shaft that has one width, or a cone from one width to another
+@derive(Copy, std.Show) pub struct RoundStep {
+    /// The radius where it starts
+    pub from: f64
+    /// The radius where it ends, which is the same one except on a cone
+    pub to: f64
+    pub length: f64
+}
+
+/// How a row of steps ends
+@derive(Copy, Eq, std.Show) pub enum RowEnd {
+    /// At a right angle to the axis
+    Level
+    /// On a slope. The row counts up to where the axis meets it
+    Sloped
+    /// Somewhere else at each side, as where a hole runs into a round pin. The row counts as far as any side of it goes
+    Uneven
+}
+
+/// A hole or a shaft with all its widths, one behind the other on one axis
+///
+/// `features` has a feature for each width, since each can be moved and resized on its own. This is what they are together
+pub struct RoundRow {
+    /// Where the axis meets the first end, which is the mouth of a hole or the free end of a shaft
+    pub at: V3
+    /// The way from there to the other end
+    pub axis: Direction
+    pub hollow: bool
+    pub steps: Vec<RoundStep>
+    pub ends: (RowEnd, RowEnd)
+    /// How much of the circle is there in degrees, where the least of it is
+    pub around: f64
+    /// The way out of a hole that is open along its side, such as half of a screw hole at the edge of a plate
+    pub open: Option<Direction>
+    /// The radius of a round core that stands in a hole from one end to the other. The hole is a ring groove then
+    pub core: Option<f64>
+    /// The whole length of a slot, and the way along it
+    pub long: Option<(f64, Direction)>
+    /// The numbers of the features in it, in the order of the steps
+    pub features: Vec<u64>
+}
+
+/// The whole length of all steps
+pub fn RoundRow.length(r: RoundRow) -> f64 {
+    let sum: f64 = 0.0
+    for s in r.steps { sum += s.length }
+    sum
+}
+
+/// The hole or shaft that the feature is a step of. Chamfers and posts have none, and rounds and pockets only when half of a
+/// circle is in them
+pub fn Feature.row(f: Feature) -> Option<RoundRow> { f.row.clone() }
+
+/// One round wall on the way to a row. `from` and `to` are places along the axis, counted from the level of the origin
+struct RowPiece { axis: Axis, hollow: bool, from: f64, to: f64, start: f64, end: f64, around: f64, faces: Vec<u64> }
+
+/// Less of a circle than this is an arc in a wall, and not half of a hole that somebody cut through
+const ROW_HALF: f64 = 160.0
+/// Half of a pin is the round end of a plate. More of it is a shaft, also with a flat on either side
+const ROW_PIN: f64 = 185.0
+/// Two walls follow each other on one axis when they are this close, in mm
+const ROW_NEAR: f64 = 1e-3
+
+/// The point of the axis at the level of the origin, and a direction that is the same for both ways to say it
+fn Axis.from_origin(a: Axis) -> Axis {
+    let direction = a.direction.upward()
+    Axis { through: a.through.minus(direction.v.times(a.through.dot(direction.v))), direction }
+}
+
+/// All holes and shafts, with the row that each face is in
+fn FeatureSearch.rows(s: FeatureSearch, t: Topology, walls: [RoundWall]) -> (Vec<RoundRow>, Vec<Option<u64>>) {
+    let pieces: Vec<RowPiece> = []
+    let homes: Vec<Option<u64>> = Vec.filled(t.faces.len(), Option<u64>.None)
+    let out: Vec<RoundRow> = []
+    for w in walls {
+        // the round ends of a slot are no holes, and that of a plate is no shaft. Notches can take off half of one all around
+        if s.owner[w.faces[0]] is .Some(k) && s.finds[k].kind is .Slot { .. } { continue }
+        if w.covered < (if w.hollow { ROW_HALF } else { ROW_PIN }) && (w.hollow || w.covered < ROW_HALF || t.gap_around(w.faces, w.axis).0 > 120.0) { continue }
+        let axis = w.axis.from_origin()
+        let (from, to) = t.reach_along(w.faces, axis)
+        pieces.push(RowPiece { axis, hollow: w.hollow, from, to, start: w.radius, end: w.radius, around: w.covered, faces: w.faces.clone() })
+    }
+    let done: Set<u64> = Set.new()
+    for f in t.faces {
+        let .Cone { axis: line, degrees, hollow } = f.surface else { continue }
+        if done.contains(f.id) { continue }
+        // a cut can part it
+        let faces = [g.id for g in t.faces if g.surface is .Cone { axis: other, degrees: theirs, hollow: same } && same == hollow
+            && (theirs - degrees).abs() < 1e-3 && other.through.distance_to(line.through) < ROW_NEAR && other.direction.v.dot(line.direction.v) > 0.999]
+        for g in faces { done.insert(g) }
+        let around = t.covered_around(faces, line)
+        if around < (if hollow { ROW_HALF } else { ROW_PIN }) { continue }
+        let axis = line.from_origin()
+        let (from, to) = t.reach_along(faces, axis)
+        let (tip, slope) = (line.through.dot(axis.direction.v), std.f64.tan(degrees * std.f64.PI / 180.0))
+        pieces.push(RowPiece { axis, hollow, from, to, start: slope * (from - tip).abs(), end: slope * (to - tip).abs(), around, faces })
+    }
+    pieces.sort_by { a, b => if a.from < b.from { Ordering.Less } else if a.from > b.from { Ordering.Greater } else { Ordering.Equal } }
+    let groups: Vec<Vec<u64>> = []
+    for i in 0..pieces.len() {
+        let p = pieces[i]
+        // two of them can end at one height, one around the other. The next one goes on from the wall that is closer
+        let (home, least): (Option<u64>, f64) = (.None, std.f64.INFINITY)
+        for k in 0..groups.len() {
+            let last = pieces[groups[k][groups[k].len() - 1]]
+            if last.hollow != p.hollow || (last.to - p.from).abs() > ROW_NEAR || (last.end - p.start).abs() >= least || !last.axis.is_near(p.axis, ROW_NEAR) { continue }
+            // and two can start there
+            let is_closer = false
+            for q in pieces[i + 1..pieces.len()] {
+                if q.from - p.from > ROW_NEAR { break }
+                if q.hollow == p.hollow && (last.end - q.start).abs() < (last.end - p.start).abs() && q.axis.is_near(p.axis, ROW_NEAR) { is_closer = true }
+            }
+            if is_closer { continue }
+            home = .Some(k)
+            least = (last.end - p.start).abs()
+        }
+        if home is .Some(k) { groups[k].push(i) } else { groups.push([i]) }
+    }
+    for g in groups {
+        let own = [pieces[i].clone() for i in g]
+        for p in own { for f in p.faces { homes[f] = .Some(out.len()) } }
+        out.push(s.row_of(t, move own, walls))
+    }
+    for x in s.finds {
+        let (.Slot { width, length, depth, .. }, .Some(axis)) = (x.kind, x.axis) else { continue }
+        for f in x.faces { homes[f] = .Some(out.len()) }
+        let .Flat { outward, .. } = t.faces[x.faces[1]].surface else { continue }
+        let line = Axis { through: x.at, direction: axis }
+        let ends = (s.row_end(t, x.faces, line, false), s.row_end(t, x.faces, line, true))
+        let long = Direction { v: outward.v.cross(axis.v).unit() }.upward()
+        let steps: Vec<RoundStep> = [RoundStep { from: width / 2.0, to: width / 2.0, length: depth }]
+        out.push(RoundRow { at: x.at, axis, hollow: true, steps, ends: (ends.0.0, ends.1.0), around: 360.0, open: .None, core: .None, long: .Some((length, long)), features: [] })
+    }
+    (out, homes)
+}
+
+fn FeatureSearch.row_of(s: FeatureSearch, t: Topology, move pieces: Vec<RowPiece>, walls: [RoundWall]) -> RoundRow {
+    let (first, last) = (pieces[0].clone(), pieces[pieces.len() - 1].clone())
+    let (axis, hollow) = (first.axis, first.hollow)
+    let (low, high) = (s.row_end(t, first.faces, axis, false), s.row_end(t, last.faces, axis, true))
+    let n = pieces.len()
+    let narrowest = first.clone()
+    for p in pieces { if p.around < narrowest.around { narrowest = p.clone() } }
+    let steps: Vec<RoundStep> = []
+    let (around, least): (f64, f64) = (360.0, std.f64.INFINITY)
+    for i in 0..n {
+        let p = pieces[i]
+        // a cone gets wider on the way to a slope, so it has no place for one
+        let from = if i == 0 && p.start == p.end { low.1 } else { p.from }
+        let to = if i + 1 == n && p.start == p.end { high.1 } else { p.to }
+        steps.push(RoundStep { from: p.start, to: p.end, length: to - from })
+        around = around.min(p.around)
+        least = least.min(p.start.max(p.end))
+    }
+    let start = if first.start == first.end { low.1 } else { first.from }
+    let slack = 0.1 * (last.to - first.from)
+    let core: Option<f64> = .None
+    if hollow {
+        for w in walls {
+            if w.hollow || w.radius >= least || w.covered < FEATURE_WHOLE || !axis.is_same_line(w.axis, w.radius) { continue }
+            let (from, to) = t.reach_along(w.faces, axis)
+            if from < first.from + slack && to > last.to - slack { core = .Some(w.radius) }
+        }
+    }
+    let ends = (if first.start != first.end && low.0 == .Sloped { RowEnd.Uneven } else { low.0 }, if last.start != last.end && high.0 == .Sloped { RowEnd.Uneven } else { high.0 })
+    let gap = t.gap_around(narrowest.faces, axis)
+    let open: Option<Direction> = if hollow && gap.0 > 360.0 - FEATURE_WHOLE { .Some(gap.1) } else { .None }
+    let r = RoundRow { at: axis.through.plus(axis.direction.v.times(start)), axis: axis.direction, hollow, steps, ends, around, open, core, long: .None, features: [] }
+    // the narrowest hole knows where a drill comes from, and a pin where it stands
+    let way: Option<(f64, V3)> = .None
+    for p in pieces {
+        let .Some(k) = s.owner[p.faces[0]] else { continue }
+        let .Some(d) = s.finds[k].axis else { continue }
+        if way is .None || way is .Some((r, _)) && p.start < r { way = .Some((p.start, d.v)) }
+    }
+    if way is .Some((_, d)) && (d.dot(axis.direction.v) > 0.0) != hollow { r.turned() } else { r }
+}
+
+/// The same row told from its other end
+pub fn RoundRow.turned(move r: RoundRow) -> RoundRow {
+    let at = r.at.plus(r.axis.v.times(r.length()))
+    let steps = [RoundStep { from: s.to, to: s.from, length: s.length } for s in r.steps]
+    steps.reverse()
+    RoundRow { at, axis: r.axis.reversed(), hollow: r.hollow, steps, ends: (r.ends.1, r.ends.0), around: r.around, open: r.open, core: r.core, long: r.long, features: move r.features }
+}
+
+/// How round walls end on one side, and where along the axis
+fn FeatureSearch.row_end(s: FeatureSearch, t: Topology, walls: [u64], axis: Axis, upper: bool) -> (RowEnd, f64) {
+    let (low, high) = t.reach_along(walls, axis)
+    let most = if upper { high } else { low }
+    let ends = t.wall_ends(s.rims, walls, axis)
+    let end = if upper { ends.1 } else { ends.0 }
+    // an eighth of the circle at one height is an end, where flats or grooves may take off the rest
+    let (x, y) = axis.direction.sides()
+    let (level, least): (f64, f64) = (0.0, most)
+    let places: Vec<V3> = []
+    for r in end.touching {
+        let e = t.edges[r.edge]
+        let n = e.path.len()
+        for i in 0..n {
+            let one = axis.view(e.path[i])
+            places.push(e.path[i])
+            least = if upper { least.min(one.along) } else { least.max(one.along) }
+            if i + 1 == n && !e.is_closed() { continue }
+            let two = axis.view(e.path[(i + 1) % n])
+            if (one.along - most).abs() > 2.0 * ROW_NEAR || (two.along - most).abs() > 2.0 * ROW_NEAR { continue }
+            level += arc_over([std.f64.atan2(one.way.dot(y), one.way.dot(x)), std.f64.atan2(two.way.dot(y), two.way.dot(x))]).1
+        }
+    }
+    if (most - least).abs() < 2.0 * ROW_NEAR || level * 180.0 / std.f64.PI >= t.covered_around(walls, axis) / 8.0 { return (.Level, most) }
+    let .Some(r) = end.longest(t, s.rims, walls) else { return (.Uneven, most) }
+    // only the facets go up and down where the wall runs into a ball or a ring
+    let runs_on = match t.faces[r.other].surface {
+        .Sphere { center, radius, .. } => (axis.view(center).along - most).abs() < 0.05 * radius
+        .Torus { .. } => r.smooth
+        _ => false
+    }
+    if runs_on { return (.Level, most) }
+    if t.faces[r.other].surface is .Flat { through, outward } && outward.v.dot(axis.direction.v).abs() > 1e-3
+        && places.all({ p => p.minus(through).dot(outward.v).abs() < 2.0 * ROW_NEAR }) {
+        return (.Sloped, through.minus(axis.through).dot(outward.v) / outward.v.dot(axis.direction.v))
+    }
+    (.Uneven, most)
+}
+
+/// A flat face along a shaft, such as the one on the shaft of a motor, which a hub has to follow
+@derive(Copy, std.Show) pub struct ShaftFlat {
+    /// How far it is from the axis
+    pub off: f64
+    pub toward: Direction
+    /// Where it starts and ends, along the axis from the `at` of the row
+    pub from: f64
+    pub to: f64
+    pub width: f64
+    /// Whether it reaches from one round side to the other. Without that it is the bottom of a groove for a key, or a step
+    pub whole: bool
+}
+
+/// The flat faces along the shaft that a boss belongs to. Any other feature has none
+pub fn Topology.flats_on(t: Topology, f: Feature) -> Vec<ShaftFlat> fails { InspectError } {
+    if f.of != t.of { fail .Foreign }
+    let out: Vec<ShaftFlat> = []
+    let .Some(r) = f.row else { return out }
+    if r.hollow { return out }
+    let line = Axis { through: r.at, direction: r.axis }
+    let widest: f64 = 0.0
+    for s in r.steps { widest = widest.max(s.from).max(s.to) }
+    // each with its two sides, as seen along the axis
+    let all: Vec<(ShaftFlat, f64, f64)> = []
+    for face in t.faces {
+        let .Flat { through, outward } = face.surface else { continue }
+        let off = through.minus(r.at).dot(outward.v)
+        if outward.v.dot(r.axis.v).abs() > 1e-6 || off < ROW_NEAR { continue }
+        let (from, to) = t.reach_along([face.id], line)
+        let (left, right) = t.reach_along([face.id], Axis { through: r.at, direction: Direction { v: r.axis.v.cross(outward.v) } })
+        if std.f64.hypot(off, left.abs().max(right.abs())) > widest + ROW_NEAR || from < -ROW_NEAR || to > r.length() + ROW_NEAR { continue }
+        all.push((ShaftFlat { off, toward: outward, from, to, width: right - left, whole: false }, left, right))
+    }
+    for (flat, left, right) in all {
+        // it may come in pieces side by side, which only count as one when they reach across the shaft
+        let (low, high) = (left, right)
+        for (o, a, b) in all {
+            if !o.is_beside(flat) { continue }
+            low = low.min(a)
+            high = high.max(b)
+        }
+        let wide = r.radius_at((flat.from + flat.to) / 2.0)
+        let half = (wide * wide - flat.off * flat.off).max(0.0).sqrt()
+        let whole = (high - half).abs() < 0.1 && (low + half).abs() < 0.1
+        if whole && out.any({ o => o.whole && o.is_beside(flat) }) { continue }
+        out.push(ShaftFlat { off: flat.off, toward: flat.toward, from: flat.from, to: flat.to, width: if whole { high - low } else { flat.width }, whole })
+    }
+    out
+}
+
+/// Whether two flats look the same way, equally far from the axis and at the same place along it
+fn ShaftFlat.is_beside(a: ShaftFlat, b: ShaftFlat) -> bool { a.toward.v.minus(b.toward.v).len() < 1e-5 && a.is_like(b) }
+/// Whether two flats are equally far from the axis and at the same place along it, whichever way they look
+pub fn ShaftFlat.is_like(a: ShaftFlat, b: ShaftFlat) -> bool { (a.off - b.off).abs() < ROW_NEAR && (a.from - b.from).abs() < ROW_NEAR && (a.to - b.to).abs() < ROW_NEAR }
+
+/// The radius at a place along the axis, counted from `at`
+pub fn RoundRow.radius_at(r: RoundRow, along: f64) -> f64 {
+    let start: f64 = 0.0
+    for s in r.steps {
+        if along <= start + s.length { return s.from + (s.to - s.from) * std.f64.clamp((along - start) / s.length, 0.0, 1.0) }
+        start += s.length
+    }
+    r.steps[r.steps.len() - 1].to
+}

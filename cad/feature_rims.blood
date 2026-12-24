@@ -190,6 +190,25 @@ fn Topology.covered_around(t: Topology, faces: [u64], axis: Axis) -> f64 {
     covered_by(spans)
 }
 
+/// The largest angle around an axis without any of some faces, in degrees, and the way to its middle
+fn Topology.gap_around(t: Topology, faces: [u64], axis: Axis) -> (f64, Direction) {
+    let (x, y) = axis.direction.sides()
+    let angles: Vec<f64> = []
+    for f in faces { for k in t.faces[f].triangles { for h in (3 * k)..(3 * k + 3) {
+        let way = axis.view(t.solid.corner(h)).way
+        angles.push(std.f64.atan2(way.dot(y), way.dot(x)))
+    } } }
+    angles.sort_by { a, b => if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal } }
+    let (most, from) = (angles[0] + std.f64.TAU - angles[angles.len() - 1], angles[angles.len() - 1])
+    for i in 1..angles.len() {
+        if angles[i] - angles[i - 1] <= most { continue }
+        most = angles[i] - angles[i - 1]
+        from = angles[i - 1]
+    }
+    let middle = from + most / 2.0
+    (most * 180.0 / std.f64.PI, Direction { v: x.times(std.f64.cos(middle)).plus(y.times(std.f64.sin(middle))) })
+}
+
 /// The angle across the tube of a ring that a face covers, in degrees
 fn Topology.covered_across(t: Topology, f: u64, axis: Axis, ring_radius: f64) -> f64 {
     let spans: Vec<(f64, f64)> = []

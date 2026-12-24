@@ -198,7 +198,7 @@ fn beveled_plate() -> Solid fails { ShapeError, FeatureError } {
 test "slots, pockets, posts, chains of rounds and chamfers have their sizes" {
     let part = mixed_plate()?
     let expected = [
-        "open slot, 6 x 14 mm, through, 10 mm deep, at (20, 44.5, 10) along -z",
+        "open slot, 6 x 14 mm, through, 10 mm deep, at (20, 43, 10) along -z",
         "pocket, 10 x 16 mm, 4 mm deep, at (40, 25, 10) along -z",
         "post, 8 x 8 mm, 5 mm high, at (64, 24, 10) along z",
         "inner round, radius 1 mm, 34.9 mm long, at (64, 19.684, 10.27)",

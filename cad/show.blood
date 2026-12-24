@@ -18,6 +18,11 @@ impl std.Show for Loop {
 impl std.Show for Feature {
     fn show(f: Feature, mut s: str) { s.push("Feature(${f.number()}: ${f.in_words()})") }
 }
+impl std.Show for RoundRow {
+    fn show(r: RoundRow, mut s: str) {
+        s.push("RoundRow(${if r.hollow { "hole" } else { "shaft" }} from ${r.at} along ${r.axis}, ${r.steps.len()} steps: ${first_few(r.steps)}, ends ${r.ends}, ${r.around} degrees around, open ${r.open}, core ${r.core}, long ${r.long})")
+    }
+}
 impl std.Show for FoundSurface {
     fn show(f: FoundSurface, mut s: str) { s.push("FoundSurface(${f.sureness} ${f.surface}, ${f.facets} facets up to ${f.off} mm off)") }
 }

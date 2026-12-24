@@ -98,6 +98,18 @@ middle of its mouth, or of the foot of a boss, and the direction is the way that
 | `.Round`, `.Chamfer` | `radius` or `width`, the whole `length`, and `inner` in a corner |
 | `.Cone`, `.Ball`, `.Ring`, `.Arc` | What is left of round faces. `around` of a cone is 360 for a whole one, and less for a part of it, such as the corner between two leaning walls |
 
+Each width of a stepped hole or shaft is a feature of its own, so that it can be moved and resized alone. `feature.row()` is all of them together:
+the `steps` with their radius and length from the mouth of the hole or the free end of the shaft, the point `at` where they start, how
+both `ends` are cut, and the numbers of the `features`. In a ring groove `core` is the radius of what stands in the middle, and `open` is
+the side to which half of a hole is open. `t.flats_on(boss)` has the flats of a shaft and the grooves for a key in it:
+
+```blood
+let t = motor.topology()?
+let shaft = t.find_feature(cad.feature_finder().boss().with_radius(2.5))?
+let whole = if shaft.row() is .Some(r) { r.length() } else { 0.0 }
+let flats = t.flats_on(shaft)?
+```
+
 `feature.faces()` chooses its faces for other operations. `number()` is the place in the list. The same file always gives the
 same numbers, and `measure --features`, `view --features` and `numbered_feature` agree on them. After a change to the part
 they can move on, so a program that edits a part should pick by kind, size and place.

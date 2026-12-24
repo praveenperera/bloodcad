@@ -80,6 +80,7 @@ pub struct Feature {
     priv axis: Option<Direction>
     priv faces: Vec<u64>
     priv triangles: Vec<u64>
+    priv row: Option<RoundRow>
 }
 
 /// The place in the list, from 1. It is the number in the picture of `view --features` as well

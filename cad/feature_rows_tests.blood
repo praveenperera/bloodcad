@@ -1,0 +1,47 @@
+namespace cad
+
+/// The motor of the guide: a shaft of 5 mm with a flat, and a ring of 22 mm at its foot
+fn motor_front() -> Solid fails { ShapeError, FeatureError } {
+    let shaft = cut(cylinder(2.5, 20.0, .{ at: v3(0.0, 0.0, 22.0) })?, box(10.0, 10.0, 15.0, .Corner(v3(2.0, -5.0, 30.0)))?)?
+    join_all([box(42.0, 42.0, 20.0, .Corner(v3(-21.0, -21.0, 0.0)))?, cylinder(11.0, 2.0, .{ at: v3(0.0, 0.0, 20.0) })?, shaft])?
+}
+
+test "each width of a shaft is a boss that knows the whole shaft and its flat" {
+    let t = motor_front()?.topology()?
+    let pin = t.find_feature(feature_finder().boss().with_radius(2.5))?
+    let ring = t.find_feature(feature_finder().boss().with_radius(11.0))?
+    assert pin.kind() is .Boss { radius, height } && near(radius, 2.5, 1e-9) && near(height, 20.0, 1e-9)
+    for f in [pin.clone(), ring.clone()] {
+        let .Some(r) = f.row() else { assert false; return }
+        // from the free end down
+        assert r.at.distance_to(v3(0.0, 0.0, 42.0)) < 1e-9 && r.axis.v.distance_to(v3(0.0, 0.0, -1.0)) < 1e-9 && !r.hollow && r.features == [pin.number(), ring.number()]
+        assert r.steps.len() == 2 && near(r.steps[0].from, 2.5, 1e-9) && near(r.steps[0].length, 20.0, 1e-9) && near(r.steps[1].to, 11.0, 1e-9) && near(r.length(), 22.0, 1e-9)
+        assert near(r.radius_at(19.0), 2.5, 1e-9) && near(r.radius_at(21.0), 11.0, 1e-9) && r.turned().at.distance_to(v3(0.0, 0.0, 20.0)) < 1e-9
+        let flats = t.flats_on(f)?
+        assert flats.len() == 1 && flats[0].whole && near(flats[0].off, 2.0, 1e-9) && near(flats[0].from, 0.0, 1e-9) && near(flats[0].to, 12.0, 1e-9) && flats[0].toward.v.distance_to(v3(1.0, 0.0, 0.0)) < 1e-9
+    }
+    assert (try cube(1.0, 0.0, 0.0, 0.0)?.topology()?.flats_on(pin)).err() == .Some(InspectError.Foreign)
+}
+
+test "a hole knows how it ends, and a cone or a step in it" {
+    // out of the slanted roof of a wedge, and across a pin
+    let block = cut(box(30.0, 30.0, 30.0)?, box(60.0, 60.0, 30.0, .Center(v3(15.0, 15.0, 35.0)))?.moved(Affine.turn_y(20.0))?)?
+    let slanted = drill(block, .{ at: v3(15.0, 15.0, 0.0), axis: Z_AXIS, radius: 3.0 })?.topology()?.find_feature(feature_finder().hole())?.row()
+    assert slanted is .Some(r) && r.ends.0 != r.ends.1 && (r.ends.0 == .Sloped || r.ends.1 == .Sloped)
+    let across = drill(cylinder(10.0, 40.0)?, .{ at: v3(-20.0, 0.0, 20.0), axis: X_AXIS, radius: 3.0 })?.topology()?.find_feature(feature_finder().hole())?.row()
+    assert across is .Some(r) && r.ends == (RowEnd.Uneven, RowEnd.Uneven) && near(r.length(), 20.0, 0.02)
+    let plate = drill(box(20.0, 20.0, 8.0)?, .{ at: v3(10.0, 10.0, 8.0), axis: Z_AXIS.reversed(), radius: 1.6, mouth: .Countersink { radius: 3.2, degrees: 90.0 } })?
+    let .Some(r) = plate.topology()?.find_feature(feature_finder().hole())?.row() else { assert false; return }
+    assert r.hollow && r.open is .None && r.core is .None && near(r.around, 360.0, 1e-6) && r.ends == (RowEnd.Level, RowEnd.Level) && r.at.distance_to(v3(10.0, 10.0, 8.0)) < 1e-6
+    assert r.steps.len() == 2 && near(r.steps[0].from, 3.2, 1e-6) && near(r.steps[0].to, 1.6, 1e-6) && near(r.steps[0].length, 1.6, 1e-6) && near(r.steps[1].length, 6.4, 1e-6)
+}
+
+test "a slot around the corner of a box is no slot between its two ends" {
+    // one half circle ends in the wall toward x, and the other in the one toward y
+    let shell = cut(box(30.0, 30.0, 20.0)?, box(24.0, 24.0, 30.0, .Corner(v3(3.0, 3.0, -5.0)))?)?
+    let low = union(box(20.0, 9.0, 3.0, .Corner(v3(20.0, -1.0, 8.5)))?, cylinder(1.5, 9.0, .{ at: v3(20.0, -1.0, 10.0), axis: Y_AXIS })?)?
+    let side = union(box(9.0, 12.0, 3.0, .Corner(v3(22.0, -2.0, 8.5)))?, cylinder(1.5, 9.0, .{ at: v3(22.0, 10.0, 10.0), axis: X_AXIS })?)?
+    let slots = cut_all(shell, [low, side])?.topology()?.find_features(feature_finder().slot())?.all()?
+    assert slots.len() == 2
+    for f in slots { assert f.kind() is .Slot { width, depth, open: true, .. } && near(width, 3.0, 1e-6) && depth > 2.9 }
+}

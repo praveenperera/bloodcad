@@ -33,15 +33,24 @@ pub fn Topology.features(t: Topology) -> Vec<Feature> {
     s.add_arcs(t, walls)
     s.add_rest(t)
     s.add_floors(t)
+    let (rows, homes) = s.rows(t, walls)
     let FeatureSearch { finds, .. } = move s
     finds.sort_by { a, b => a.order(b) }
+    let row_of = [if x.kind is .Chamfer { .. } { Option<u64>.None } else { homes[x.faces.find({ f => homes[f] is .Some(_) }) ?? x.faces[0]] } for x in finds]
+    for i in 0..row_of.len() { if row_of[i] is .Some(k) { rows[k].features.push(i + 1) } }
+    for r in mut rows {
+        let along = [(finds[i - 1].at.minus(r.at).dot(r.axis.v), i) for i in r.features]
+        along.sort_by { a, b => by_key(a, b) }
+        r.features = [i for (_, i) in along]
+    }
     let out: Vec<Feature> = []
     for x in move finds {
         let FeatureFind { kind, at, axis, faces } = move x
         let triangles: Vec<u64> = []
         for f in faces { for k in t.faces[f].triangles { triangles.push(k) } }
         triangles.sort()
-        out.push(Feature { of: t.of, number: out.len() + 1, kind, at, axis, faces, triangles })
+        let row = if row_of[out.len()] is .Some(k) { Option<RoundRow>.Some(rows[k].clone()) } else { Option<RoundRow>.None }
+        out.push(Feature { of: t.of, number: out.len() + 1, kind, at, axis, faces, triangles, row })
     }
     out
 }
@@ -323,7 +332,8 @@ fn FeatureSearch.add_slots(mut s: FeatureSearch, t: Topology) {
         let partner: Option<u64> = .None
         for k in i + 1..half.len() {
             if done.contains(k) || half[k].1 != walls { continue }
-            if t.faces[half[k].0].surface is .Cylinder { radius: size, .. } && (size - radius).abs() < 1e-3 + 1e-3 * radius { partner = .Some(k) }
+            // a slot around the corner of a box has its ends in two sides of it
+            if t.faces[half[k].0].surface is .Cylinder { axis: other, radius: size, .. } && (size - radius).abs() < 1e-3 + 1e-3 * radius && other.direction.v.cross(axis.direction.v).len() < 0.01 { partner = .Some(k) }
         }
         let faces: Vec<u64> = [f, walls[0], walls[1]]
         let middle = axis.through
@@ -342,7 +352,8 @@ fn FeatureSearch.add_slots(mut s: FeatureSearch, t: Topology) {
             let line = Axis { through: axis.through, direction: Direction { v: way } }
             let (low, high) = t.reach_along([walls[0], walls[1]], line)
             let run = if high > -low { high } else { low }
-            middle = middle.plus(way.times(run / 2.0))
+            // the round end is a part of its length too
+            middle = middle.plus(way.times((run - (if run > 0.0 { radius } else { -radius })) / 2.0))
             (radius + run.abs(), true)
         }
         let line = Axis { through: middle, direction: axis.direction }
