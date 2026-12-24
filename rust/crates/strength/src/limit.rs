@@ -158,7 +158,7 @@ impl Wanted {
         };
         let worth = match lines {
             Known::Is(LineWay::Crossed) => Worth::SAME,
-            Known::Is(LineWay::Square) => Worth::WORSE,
+            Known::Is(LineWay::Square) => Worth::NOT_BETTER,
             Known::Is(LineWay::Along) => Worth::BETTER,
             Known::NotSaid => Worth::UNKNOWN,
         };
@@ -180,6 +180,10 @@ impl Wanted {
 struct Weighed<'a> {
     of: &'a Measurement,
     worth: Worth,
+    /// The same, but for the heat of the test
+    in_any_heat: Worth,
+    /// How warm the bars were, in degrees Celsius, if that was warmer than the part gets
+    warmer: Option<f64>,
     /// Why no part holds by it
     reasons: Vec<Unfit>,
     assumptions: Vec<Assumption>,
@@ -190,6 +194,8 @@ impl<'a> Weighed<'a> {
         Self {
             of,
             worth: Worth::SAME,
+            in_any_heat: Worth::SAME,
+            warmer: None,
             reasons: Vec::new(),
             assumptions: Vec::new(),
         }
@@ -197,7 +203,14 @@ impl<'a> Weighed<'a> {
 
     fn is(&mut self, worth: Worth, reason: impl Into<Option<Unfit>>) {
         self.worth = self.worth.and(worth);
+        self.in_any_heat = self.in_any_heat.and(worth);
         self.reasons.extend(reason.into());
+    }
+
+    /// The bars were warmer than the part gets, and still took what they took
+    fn was_warmer(&mut self, heat: Temperature) {
+        self.worth = self.worth.and(Worth::WORSE);
+        self.warmer = Some(heat.in_celsius());
     }
 
     /// The bars may have taken more only since their lines ran in a better or an unknown way
@@ -300,7 +313,12 @@ impl Profile {
     pub fn strength_in_layers(&self, lines: Lines, service: &Service) -> Result<Limit, Gap> {
         match lines {
             Lines::Crossed => self.strength(Wanted::Crossed, service),
-            Lines::OneWay => self.strength_across_layers(service),
+            Lines::OneWay => {
+                let Limit { range, known } = self.strength_across_layers(service)?;
+                // along its lines a part may take far more, so this does not tell when it breaks
+                let range = LimitRange::new(range.careful(), f64::MAX).unwrap_or(range);
+                Ok(Limit { range, known })
+            }
         }
     }
 
@@ -383,9 +401,10 @@ impl Profile {
 
     /// What bars take when they are pulled once
     fn pulls(&self, what: What, wanted: Wanted, service: &Service) -> Result<Pulls, Gap> {
-        let all: Vec<(Weighed, Option<Numbers>)> = (self.measurements().iter())
+        let mut all: Vec<(Weighed, Option<Numbers>)> = (self.measurements().iter())
             .filter_map(|m| self.weigh(what, wanted, m, service))
             .collect();
+        admit_heat(&mut all);
         let gap = || Gap::Evidence {
             need: wanted.need(Lasts::Moment),
             unfit: all
@@ -400,7 +419,7 @@ impl Profile {
         }
         // bars with their lines along the pull, or in an unknown way, may be stronger than the part. No
         // way of the lines is weaker than the layers are, so the lower of both counts
-        let any: Vec<(Weighed, Option<Numbers>)> = (self.measurements().iter())
+        let mut any: Vec<(Weighed, Option<Numbers>)> = (self.measurements().iter())
             .filter_map(|m| self.weigh(what, Wanted::AnyLines, m, service))
             .map(|(mut w, numbers)| {
                 if let Some(lines) = w.allow_lines() {
@@ -409,6 +428,7 @@ impl Profile {
                 (w, numbers)
             })
             .collect();
+        admit_heat(&mut any);
         let any = sum_up(&any, Wanted::AnyLines).filter(|f| f.known.gaps.is_empty());
         let across = self.pulls(what, Wanted::AcrossLayers, service);
         if let (Some(any), Ok(across)) = (any, across)
@@ -632,8 +652,7 @@ impl Profile {
             Known::Is(Specimen::Printed(settings)) => {
                 let worth = match settings.filled_percent {
                     Known::Is(100) => Worth::SAME,
-                    Known::Is(..100) => Worth::WORSE,
-                    Known::Is(_) | Known::NotSaid => Worth::NOT_BETTER,
+                    _ => Worth::NOT_BETTER,
                 };
                 w.is(worth, None);
                 if worth != Worth::SAME {
@@ -661,8 +680,7 @@ impl Profile {
                 (Water::Damp, Some(Water::Dry)) => Worth::BETTER,
                 (Water::Damp, None) => Worth::UNKNOWN,
                 // water only makes a print weaker and softer
-                (Water::Dry, Some(Water::Damp)) => Worth::WORSE,
-                (Water::Dry, None) => Worth::NOT_BETTER,
+                (Water::Dry, Some(Water::Damp) | None) => Worth::NOT_BETTER,
             };
             w.is(
                 worth,
@@ -695,7 +713,7 @@ impl Profile {
             Known::NotSaid => w.is(Worth::UNKNOWN, too_cold(tested)),
             Known::Is(heat) if heat < asked => w.is(Worth::BETTER, too_cold(tested)),
             Known::Is(heat) if heat.in_celsius() > asked.in_celsius() + HEAT_OFF => {
-                w.is(Worth::WORSE, None);
+                w.was_warmer(heat);
             }
             Known::Is(_) => {}
         }
@@ -820,6 +838,18 @@ fn numbers(w: &mut Weighed, values: &Values<Pressure>) -> Option<Numbers> {
                 careful: two_thirds(mpa(one)),
                 average: mpa(one),
             })
+        }
+    }
+}
+
+/// Bars that were warmer than the part gets are set aside where they do not carry. But as soon as some
+/// carry, all that were no warmer than those count against the part
+fn admit_heat(all: &mut [(Weighed, Option<Numbers>)]) {
+    let carry = all.iter().filter(|(w, n)| w.worth.is_floor && n.is_some());
+    let warmest = carry.filter_map(|(w, _)| w.warmer).reduce(f64::max);
+    for (w, _) in all {
+        if w.warmer.is_some_and(|heat| Some(heat) <= warmest) {
+            w.worth.is_against = w.in_any_heat.is_against;
         }
     }
 }

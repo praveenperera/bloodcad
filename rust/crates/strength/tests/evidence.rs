@@ -428,6 +428,23 @@ fn each_way_in_which_a_test_differs_from_the_part() {
         (|_| {}, damp, CountsAgainst),
         (|m| m.water = Known::Is(Water::Dry), damp, CountsAgainst),
         (|m| m.water = Known::Is(Water::Damp), damp, Carries),
+        // what may carry an answer may also count against it, whatever else is missing
+        (
+            |m| {
+                filled(m, Known::Is(50));
+                m.treated = Known::NotSaid;
+            },
+            same,
+            CountsAgainst,
+        ),
+        (
+            |m| {
+                m.water = Known::Is(Water::Damp);
+                in_layers(m);
+            },
+            dry,
+            CountsAgainst,
+        ),
         // nobody has shown that water makes this plastic any weaker
         (|m| m.water = Known::Is(Water::Damp), same, Carries),
     ];
@@ -576,6 +593,54 @@ fn a_standard_sets_the_heat_where_nobody_says_it() {
         let gap = of(other).unwrap_err();
         assert!(matches!(&reasons(gap)[..], [Unfit::TooCold { .. }]));
     }
+}
+
+/// How strong some bars were, how warm, and what else is to be said of them
+type Bars = (f64, f64, fn(&mut Measurement));
+
+/// Weak bars of the very heat in which others carry were once passed over if anything else was missing
+#[test]
+fn bars_as_warm_as_those_that_carry_count_against_a_part() {
+    let of = |all: &[Bars]| {
+        let all = all.iter().map(|&(stress, celsius, change)| {
+            let mut m = measured(Property::Strength(Pulled::AcrossLayers, average(stress)));
+            heat(&mut m, celsius);
+            change(&mut m);
+            m
+        });
+        let limit = profile(all.collect()).strength_across_layers(&room(Lasts::Moment));
+        rounded(limit.unwrap().range().careful())
+    };
+    let plain: fn(&mut Measurement) = |_| {};
+    let lacks: [fn(&mut Measurement); 4] = [
+        |m| m.bars = Known::Is(2),
+        |m| of_variant(m, Known::NotSaid),
+        |m| m.treated = Known::NotSaid,
+        |m| in_layers(m),
+    ];
+    for lack in lacks {
+        assert_eq!(of(&[(45.0, 40.0, plain), (9.0, 40.0, lack)]), 6.0);
+        // colder ones too, and warmer ones only as far as such bars carry
+        assert_eq!(of(&[(45.0, 40.0, plain), (9.0, 30.0, lack)]), 6.0);
+        assert_eq!(of(&[(45.0, 40.0, plain), (9.0, 50.0, lack)]), 30.0);
+        assert_eq!(of(&[(45.0, 23.0, plain), (9.0, 40.0, lack)]), 30.0);
+    }
+    assert_eq!(of(&[(45.0, 40.0, plain), (9.0, 40.0, plain)]), 6.0);
+}
+
+/// A part with all lines one way takes far more along them than its layers do
+#[test]
+fn layers_do_not_tell_when_a_part_breaks_along_its_lines() {
+    let across = measured(Property::Strength(Pulled::AcrossLayers, average(15.0)));
+    let p = profile(vec![across]);
+    let limit = p.strength_in_layers(Lines::OneWay, &room(Lasts::Moment));
+    let range = limit.unwrap().range();
+    assert_eq!(
+        (rounded(range.careful()), range.average()),
+        (10.0, f64::MAX)
+    );
+    let limit = p.strength_across_layers(&room(Lasts::Moment)).unwrap();
+    assert_eq!(limit.range().average(), 15.0);
 }
 
 /// The error or the confidence of an average is less than the bars differ, so it is no word on them
@@ -1045,4 +1110,105 @@ fn lasts(m: &mut Measurement, long: f64) {
         unreachable!()
     };
     m.property = Property::Endured(pulled.clone(), Endured { time, ..*test });
+}
+
+/// A condition of a test that is harsher than what the part gets, so a result from it may carry
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Harsher {
+    Warm,
+    Damp,
+    Hollow,
+    /// The lines ran straight across the pull
+    Square,
+}
+
+impl Harsher {
+    const ALL: [Self; 4] = [Self::Warm, Self::Damp, Self::Hollow, Self::Square];
+
+    fn pulled(self) -> Pulled {
+        match self {
+            Self::Square => Pulled::InLayers(Known::Is(LineWay::Square)),
+            _ => Pulled::AcrossLayers,
+        }
+    }
+
+    fn put_on(self, mut m: Measurement) -> Measurement {
+        match self {
+            Self::Warm => heat(&mut m, 60.0),
+            Self::Damp => m.water = Known::Is(Water::Damp),
+            Self::Hollow => half_full(&mut m),
+            Self::Square => {}
+        }
+        m
+    }
+
+    fn bars(self, stress: f64) -> Measurement {
+        self.put_on(measured(Property::Strength(self.pulled(), average(stress))))
+    }
+
+    fn endured(self, stress: f64, long: f64, outcome: Outcome) -> Measurement {
+        let Lasts::For(time) = hours(long) else {
+            unreachable!()
+        };
+        let stress = mpa(stress);
+        let test = Endured {
+            stress,
+            time,
+            outcome,
+        };
+        self.put_on(measured(Property::Endured(self.pulled(), test)))
+    }
+
+    /// The careful end of a limit by which a part may hold
+    fn careful(self, all: Vec<Measurement>, lasts: Lasts) -> Option<f64> {
+        let mut service = room(lasts);
+        if self == Self::Damp {
+            service.water = Known::Is(Water::Dry);
+        }
+        let limit = match self {
+            Self::Square => profile(all).strength_in_layers(Lines::Crossed, &service),
+            _ => profile(all).strength_across_layers(&service),
+        };
+        limit
+            .ok()
+            .filter(Limit::carries)
+            .map(|limit| rounded(limit.range().careful()))
+    }
+}
+
+/// Beside a result that carries, a worse one of the same condition lowers the limit or leaves none,
+/// whatever keeps it from carrying anything itself
+#[test]
+fn a_condition_that_may_carry_may_also_count_against() {
+    let doubts: [fn(&mut Measurement); 5] = [
+        |_| {},
+        |m| {
+            if let Property::Strength(_, Values::Average { spread, .. }) = &mut m.property {
+                *spread = Known::NotSaid;
+            }
+        },
+        |m| m.treated = Known::Is(Treated::Was("annealed".into())),
+        |m| of_variant(m, Known::NotSaid),
+        not_found,
+    ];
+    for harsher in Harsher::ALL {
+        for lasts in [Lasts::Moment, hours(100.0)] {
+            let mut known = vec![harsher.bars(45.0)];
+            let (worse, before) = if lasts == Lasts::Moment {
+                (harsher.bars(3.0), 30.0)
+            } else {
+                known.push(harsher.endured(9.0, 200.0, Outcome::Held));
+                (harsher.endured(3.0, 50.0, Outcome::Broke), 6.0)
+            };
+            assert_eq!(harsher.careful(known.clone(), lasts), Some(before));
+            for (n, doubt) in doubts.iter().enumerate() {
+                let mut worse = worse.clone();
+                doubt(&mut worse);
+                let mut all = known.clone();
+                all.push(worse);
+                let after = harsher.careful(all, lasts);
+                assert_eq!(after, Some(2.0), "{harsher:?} {lasts:?} {n}");
+            }
+        }
+    }
 }

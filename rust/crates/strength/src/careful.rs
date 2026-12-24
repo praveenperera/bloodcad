@@ -76,7 +76,7 @@ pub(crate) struct Worth {
 impl Worth {
     /// The bar had it like the part
     pub(crate) const SAME: Self = Self::new(true, true, true);
-    /// The bar had it worse
+    /// The bar was warmer than the part gets. Such bars are set aside where none of them carries
     pub(crate) const WORSE: Self = Self::new(true, false, false);
     /// The bar had it better
     pub(crate) const BETTER: Self = Self::new(false, true, true);
