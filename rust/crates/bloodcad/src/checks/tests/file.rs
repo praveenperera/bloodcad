@@ -33,7 +33,7 @@ fn of_file(file: &[u8]) -> Vec<Answer> {
     let design = Design::new(&Printer::unmeasured(), vec![block], vec![], vec![]).unwrap();
     let mut answers = Vec::new();
     let piece = &design.piece_set().pieces[0];
-    assert!(judged(file, piece, "", &mut answers));
+    assert_eq!(judged(file, piece, "", &mut answers), Ok(true));
     answers
 }
 

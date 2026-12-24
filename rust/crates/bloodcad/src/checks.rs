@@ -119,12 +119,12 @@ impl PieceSet {
         fits: &[PartFit],
         printer: &Printer,
     ) -> Result<(Vec<Filed<'_>>, Vec<Answer>), Limit> {
-        let (filed, found): (Vec<Filed<'_>>, Vec<Vec<Answer>>) = in_parallel(&self.pieces, |p| {
+        let made = in_parallel(&self.pieces, |p| {
             let mut own = Vec::new();
-            (Filed::checked(p, &mut own), own)
-        })
-        .into_iter()
-        .unzip();
+            Filed::checked(p, &mut own).map(|filed| (filed, own))
+        });
+        let made: Result<Vec<_>, Limit> = made.into_iter().collect();
+        let (filed, found): (Vec<Filed<'_>>, Vec<Vec<Answer>>) = made?.into_iter().unzip();
         let mut answers = found.concat();
         let checks: [Check; 3] = [
             |f, printer, answers| f.check_lying(printer, answers),

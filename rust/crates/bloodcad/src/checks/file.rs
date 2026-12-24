@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use bloodcad_check::{self as check, InsideOut, Limits, Pairs, Point, read_bytes};
-use bloodcad_kernel::{Mesh as Triangles, ShapeError, Solid, V3, v3};
+use bloodcad_kernel::{Limit, Mesh as Triangles, ShapeError, Solid, V3, outside_budget, v3};
 use bloodcad_units::Volume;
 
 use super::{Outcome, count, unclear};
@@ -62,8 +62,8 @@ impl<'a> Filed<'a> {
         Self::rounded(piece).unwrap_or_else(|_| Self::unrounded(piece))
     }
 
-    /// The same, with the answers about its file
-    pub(super) fn checked(piece: &'a Piece, answers: &mut Vec<Answer>) -> Self {
+    /// The same, with the answers about its file. Fails only when the budget is used up
+    pub(super) fn checked(piece: &'a Piece, answers: &mut Vec<Answer>) -> Result<Self, Limit> {
         let mut bodies = Vec::new();
         for b in &piece.bodies {
             // a part of one body needs no name for it
@@ -72,9 +72,9 @@ impl<'a> Filed<'a> {
             } else {
                 format!("body \"{}\": ", b.name())
             };
-            let Some(printed) = check_body(piece, b, &of, answers) else {
+            let Some(printed) = check_body(piece, b, &of, answers)? else {
                 // no file can hold the part, so there is nothing rounded to look at
-                return Self::unrounded(piece);
+                return Ok(Self::unrounded(piece));
             };
             bodies.push(printed);
         }
@@ -91,43 +91,58 @@ impl<'a> Filed<'a> {
             Self::unrounded(piece)
         });
         check_overlap(piece, bodies, answers);
-        filed
+        Ok(filed)
     }
 }
 
 /// Whether the triangles of a body are a sound surface in its file, which two proofs have to say that
 /// share no code. None when no file can hold them
-fn check_body(piece: &Piece, b: &Body, of: &str, answers: &mut Vec<Answer>) -> Option<print::Body> {
+fn check_body(
+    piece: &Piece,
+    b: &Body,
+    of: &str,
+    answers: &mut Vec<Answer>,
+) -> Result<Option<print::Body>, Limit> {
     let parts = [&piece.name];
     let mut fail = |text| answers.push(Outcome::Failed.answer(Subject::Closed, &parts, text));
     let printed = match piece.body_for_file(b) {
         Ok(printed) => printed,
         Err(e) => {
             fail(format!("{of}{}", e.reason));
-            return None;
+            return Ok(None);
         }
     };
-    judged(&printed.mesh().to_stl(), piece, of, answers).then_some(printed)
+    let is_read = judged(&printed.mesh().to_stl(), piece, of, answers)?;
+    Ok(is_read.then_some(printed))
 }
 
 /// What code that shares nothing with the kernel says about the triangles of a body in its STL file.
 /// False when they cannot be read back
-pub(super) fn judged(file: &[u8], piece: &Piece, of: &str, answers: &mut Vec<Answer>) -> bool {
-    let mut fail =
-        |text| answers.push(Outcome::Failed.answer(Subject::Closed, &[&piece.name], text));
-    let read = read_bytes(file, "body.stl", &Limits::USUAL);
-    let mesh = match read.as_deref() {
-        Ok([only]) => &only.mesh,
-        Ok(more) => {
-            fail(format!("{of}its file reads back as {} bodies", more.len()));
-            return false;
+///
+/// It is the only place that calls `bloodcad-check`. That has parallel steps of its own and knows
+/// nothing of budgets, so all of its work goes outside of the one of this thread
+pub(super) fn judged(
+    file: &[u8],
+    piece: &Piece,
+    of: &str,
+    answers: &mut Vec<Answer>,
+) -> Result<bool, Limit> {
+    let found = outside_budget(|| {
+        let read = read_bytes(file, "body.stl", &Limits::USUAL);
+        match read.as_deref() {
+            Ok([only]) => Ok(only.mesh.report()),
+            Ok(more) => Err(format!("its file reads back as {} bodies", more.len())),
+            Err(e) => Err(format!("its triangles cannot be read back: {e}")),
         }
-        Err(e) => {
-            fail(format!("{of}its triangles cannot be read back: {e}"));
-            return false;
+    })?;
+    let found = match found {
+        Ok(found) => found,
+        Err(why) => {
+            let text = format!("{of}{why}");
+            answers.push(Outcome::Failed.answer(Subject::Closed, &[&piece.name], text));
+            return Ok(false);
         }
     };
-    let found = mesh.report();
     // taken apart without `..`, so that nothing new that the report tells can be forgotten here
     let check::Report {
         edges,
@@ -148,7 +163,7 @@ pub(super) fn judged(file: &[u8], piece: &Piece, of: &str, answers: &mut Vec<Ans
     answers.push(closed([edges, flat], inside_out, piece, of));
     answers.push(crossed([crossing, skins], folded, piece, of));
     answers.extend(sharing(shared, *pieces, piece, of));
-    true
+    Ok(true)
 }
 
 fn closed(
