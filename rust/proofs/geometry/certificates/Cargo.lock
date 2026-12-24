@@ -125,6 +125,7 @@ dependencies = [
  "bloodcad",
  "bloodcad-check",
  "bloodcad-kernel",
+ "bloodcad-trig",
  "clap",
  "color-eyre",
  "mimalloc",
@@ -162,13 +163,23 @@ dependencies = [
 name = "bloodcad-kernel"
 version = "0.1.0"
 dependencies = [
- "libm",
+ "bloodcad-trig",
  "rayon",
+]
+
+[[package]]
+name = "bloodcad-trig"
+version = "0.1.0"
+dependencies = [
+ "libm",
 ]
 
 [[package]]
 name = "bloodcad-units"
 version = "0.1.0"
+dependencies = [
+ "bloodcad-trig",
+]
 
 [[package]]
 name = "bloodcad-view"
