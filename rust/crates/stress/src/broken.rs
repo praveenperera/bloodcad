@@ -1,8 +1,8 @@
 //! Parts whose triangles were damaged in a known way, and what a repair makes of them
 
 use bloodcad_kernel::{
-    Affine, BoxPosition, Mesh, Plane, PlaneName, RepairErrorKind, RepairOptions, ShapeError, Solid,
-    V3, block, v3,
+    Affine, BoxPosition, Limit, Mesh, Plane, PlaneName, RepairErrorKind, RepairOptions, ShapeError,
+    Solid, V3, block, v3,
 };
 
 use crate::dice::Dice;
@@ -90,12 +90,12 @@ fn level(s: &Solid, d: &mut Dice) -> Result<(f64, Solid), ShapeError> {
 }
 
 /// Whether a surface of one solid lies inside another solid as a whole
-fn holds_some(outer: &Solid, inner: &Solid) -> bool {
+fn holds_some(outer: &Solid, inner: &Solid) -> Result<bool, Limit> {
     let truth = Truth::solid(outer);
-    inner.surfaces().iter().any(|m| {
+    Ok(inner.surfaces()?.iter().any(|m| {
         let step = m.points().len().div_ceil(SPOTS);
         m.points().iter().step_by(step).all(|&p| truth.at(p) < 0.0)
-    })
+    }))
 }
 
 impl BrokenPart {
@@ -181,7 +181,7 @@ impl BrokenPart {
                 places = given;
                 let is_turned = d.one_in(2);
                 is_ambiguous =
-                    is_turned && (holds_some(&part, &other) || holds_some(&other, &part));
+                    is_turned && (holds_some(&part, &other)? || holds_some(&other, &part)?);
                 places.extend(
                     other
                         .places()
@@ -264,7 +264,7 @@ pub fn broken_judge(damage: Damage, seed: u64) -> Result<BrokenVerdict, ShapeErr
     let slack = moved * whole.area() + slivers + 1e-9 * whole.volume() + 1e-6;
     // where two faces lean by a few degrees, their common corner moves along them many times as far
     let reach = 10.0 * moved + 1e-4;
-    if let Some(place) = s.self_crossing() {
+    if let Some(place) = s.self_crossing()? {
         return Ok(BrokenVerdict::Wrong(format!("crosses itself at {place:?}")));
     }
     // covers use the corners of the rim, so none of them can lie elsewhere
@@ -282,7 +282,7 @@ pub fn broken_judge(damage: Damage, seed: u64) -> Result<BrokenVerdict, ShapeErr
             let size = b.bounds().size();
             size.x.min(size.y).min(size.z)
         };
-        let bodies = whole.bodies();
+        let bodies = whole.bodies()?;
         let real = bodies.iter().filter(|b| thinnest(b) > moved);
         let far = real.map(|b| farthest(b, &s)).fold(0.0, f64::max);
         // a hole at a corner takes the corner away, and the doubt has to say so

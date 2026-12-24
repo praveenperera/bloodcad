@@ -86,14 +86,14 @@ fn the_end_of_a_prism_takes_the_shape_of_the_surface() {
     assert!(!s.contains(v3(1.95, 0.0, 20.15)) && s.contains(v3(0.0, 0.0, 20.15)));
     // a gap follows the round as well: at the rim, the room is 19.9 mm high
     let loose = post(&room, 2.0, ORIGIN, -0.5).unwrap();
-    assert!(loose.closest_points(&room).distance > 0.48);
+    assert!(loose.closest_points(&room).unwrap().distance > 0.48);
     assert!(loose.contains(v3(0.0, 0.0, 19.45)) && !loose.contains(v3(1.95, 0.0, 19.45)));
     // the drawing may have holes, and several outlines
     let ring = disc(4.0).cut(&disc(2.0)).unwrap();
     let pair = together(&[shifted(&ring, -6.0, 0.0), shifted(&ring, 6.0, 0.0)]);
     let pair = upward(pair, ORIGIN).extrude_to(&room, INTO, STANDARD);
     let pair = pair.unwrap();
-    assert_eq!(pair.bodies().len(), 2);
+    assert_eq!(pair.bodies().unwrap().len(), 2);
     assert!(!pair.contains(v3(6.0, 0.0, 5.0)));
     assert!(pair.contains(v3(9.0, 0.0, 17.9)) && !pair.contains(v3(9.0, 0.0, 18.2)));
 }
@@ -156,7 +156,7 @@ fn a_gap_that_closes_beside_a_wall_is_refused() {
         .unwrap();
     // 3 x 4 mm that end at z = 14 and as much that ends at 9, 1 mm below the ledge
     assert_near(below.volume(), 276.0, 1e-3);
-    assert_near(below.closest_points(&high).distance, 1.0, 1e-6);
+    assert_near(below.closest_points(&high).unwrap().distance, 1.0, 1e-6);
     // standing on the floor of a room touches it only there
     let room = cornered(v3(20.0, 20.0, 12.0), v3(-10.0, -10.0, -1.0))
         .cut(&cornered(v3(18.0, 18.0, 10.0), v3(-9.0, -9.0, 0.0)))

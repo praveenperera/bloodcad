@@ -4,8 +4,8 @@ use std::cmp::Ordering;
 
 use bloodcad_units::{
     Angle, Area, Clearance, Density, Dimension, Force, Length, Mass, Mismatch, NumberError,
-    ParseError, Positive, Pressure, Quantity, QuantityError, Torque, Typed, UNITS, Unit, Volume,
-    scan_number,
+    ParseError, Positive, Pressure, Quantity, QuantityError, TooManyPowers, Torque, Typed, UNITS,
+    Unit, Volume, scan_number,
 };
 
 #[test]
@@ -121,6 +121,22 @@ fn quantities_check_their_dimension() {
         (too_many, power.dimension.to_string().as_str()),
         (Some(QuantityError::TooManyPowers), "Length^12")
     );
+}
+
+#[test]
+fn a_power_at_the_end_of_its_bits_is_refused() {
+    let powers = [
+        (Dimension::LENGTH, -128),
+        (Dimension::AREA, -64),
+        (Dimension::LENGTH, 13),
+    ];
+    for (dimension, exponent) in powers {
+        assert_eq!(dimension.power(exponent), Err(TooManyPowers), "{dimension}");
+    }
+    let most = Dimension::LENGTH
+        .power(-12)
+        .expect("it is within the limit");
+    assert_eq!(most.to_string(), "Number / Length^12");
 }
 
 #[test]

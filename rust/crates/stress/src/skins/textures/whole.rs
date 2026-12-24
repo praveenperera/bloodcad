@@ -5,12 +5,12 @@ use std::f64::consts::TAU;
 use bloodcad_kernel::trig::atan2;
 use bloodcad_kernel::{
     Affine, Curve, DetailError, DetailErrorKind, Direction, Loop, Path, Profile, RoundOptions,
-    ShapeError, Solid, Texture, TextureEnd, TextureOptions, TextureSpan, Tolerance, V2, V3,
+    ShapeError, Skin, Solid, Texture, TextureEnd, TextureOptions, TextureSpan, Tolerance, V2, V3,
     cylinder, revolve, v2, v3,
 };
 
 use super::super::{SkinVerdict, above, spot};
-use super::{LaidTexture, Probes, Relief, Turning, Unlaid, Waves, checked, refused};
+use super::{LaidTexture, Probes, Relief, Site, Turning, Unlaid, Waves, checked, refused};
 use crate::dice::Dice;
 
 /// How a curve around the axis ends, with the material on its left
@@ -217,6 +217,7 @@ pub(super) struct WholeTexture {
     turning: Turning,
     side: Side,
     laid: LaidTexture,
+    on: Skin,
     waves: Waves,
     copies: usize,
     /// The least wall behind the face
@@ -306,10 +307,11 @@ impl WholeTexture {
             ),
             turning,
             side,
+            on: on.skin.clone(),
             laid: LaidTexture {
                 part,
                 map,
-                on: on.skin,
+                on: Site::Face(Box::new(on.skin.clone())),
                 relief: way,
                 options,
                 tolerance,
@@ -422,14 +424,14 @@ impl WholeTexture {
         let reach = 0.08 * relief + 2.0 * chord;
         if self.turning != Turning::Pod && self.wall > relief + reach {
             let probes = Probes {
-                size: v2(self.laid.on.turn_length().unwrap_or(0.0), height),
+                size: v2(self.on.turn_length().unwrap_or(0.0), height),
                 reach,
                 // the end of a part can lean below the floor
                 edge: if leans { 3.0 * relief / height } else { 0.02 },
             };
             let copies = self.copies as f64;
             let over = |x: f64, y: f64| self.laid.height(&t, self.waves.at(copies * x, y));
-            let faults = probes.look(&t, &self.laid.on, &mut self.dice, what, over);
+            let faults = probes.look(&t, &self.on, &mut self.dice, what, over);
             v.faults.extend(faults);
         }
         v

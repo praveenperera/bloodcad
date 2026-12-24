@@ -6,6 +6,7 @@
 
 use std::f64::consts::TAU;
 
+use crate::budget::{Limit, check_triangles, step};
 use crate::curve::{Curve, MEET};
 use crate::drawing::offset::{CornerJoin, OFFSET_FIT, corner_turn, miter_tip};
 use crate::error::{
@@ -396,6 +397,7 @@ impl Track {
         let mut now = self.poses[0].clone();
         // every round either goes a step down or ends a wall
         for _ in 0..self.rails.len() + 64 {
+            step(self.rails.len())?;
             if now.w >= depth {
                 return Ok(());
             }
@@ -411,7 +413,7 @@ impl Track {
                     continue;
                 }
             } else {
-                now = self.end_of(now, to).pruned(&self.rails, join, fit)?;
+                now = self.end_of(now, to)?.pruned(&self.rails, join, fit)?;
             }
             self.step_to(now.clone(), fit)?;
         }
@@ -419,9 +421,10 @@ impl Track {
     }
 
     /// The walls where the first of them runs out, above the offset `high`
-    fn end_of(&self, from: Pose, mut high: f64) -> Pose {
+    fn end_of(&self, from: Pose, mut high: f64) -> Result<Pose, Limit> {
         let mut last = from;
         for _ in 0..100 {
+            step(self.rails.len())?;
             let w = 0.5 * (last.w + high);
             if w <= last.w || w >= high {
                 break;
@@ -431,7 +434,7 @@ impl Track {
                 None => high = w,
             }
         }
-        last
+        Ok(last)
     }
 
     /// Adds the walls at the offset of `to`, and as many between them and the last ones as the bent
@@ -439,6 +442,7 @@ impl Track {
     fn step_to(&mut self, to: Pose, fit: DraftFit) -> Result<(), ShapeError> {
         let mut stack = vec![to];
         while let Some(next) = stack.pop() {
+            step(self.rails.len())?;
             let a = &self.poses[self.poses.len() - 1];
             let middle = if next.w - a.w > 4.0 * fit.same {
                 a.at(&self.rails, 0.5 * (a.w + next.w))
@@ -504,12 +508,14 @@ impl Track {
     ) -> Result<(), ShapeError> {
         let DraftPlan { levels, lean, fit } = plan;
         let sum: usize = counts.iter().sum();
+        check_triangles(2 * sum * (levels.len() - 1))?;
         if sum > MOST_POINTS || 2 * sum * levels.len() > MOST_TRIANGLES {
             return Err(TooFine.into());
         }
         let mut above: Vec<PointId> = Vec::new();
         let mut at = 0;
         for (&level, floor) in levels.iter().zip(floors) {
+            step(sum)?;
             while self
                 .poses
                 .get(at + 1)
@@ -621,14 +627,14 @@ impl DraftPlan {
                 continue;
             }
             let ids: Vec<PointId> = floor.iter().flatten().copied().collect();
-            for t in area.triangles() {
+            for t in area.triangles()? {
                 let [a, b, c] = t.map(|p| ids[p.row()]);
                 soup.triangle(if is_top { [a, b, c] } else { [c, b, a] });
             }
         }
         let s = Solid::from_triangles(soup.points, soup.triangles, None)?;
         // walls that ran through each other on the way and apart again
-        match s.self_crossing() {
+        match s.self_crossing()? {
             Some(at) => Err(Touching.in_sketch(v2(at.x, at.y))),
             None => Ok(s),
         }

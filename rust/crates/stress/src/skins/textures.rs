@@ -1,5 +1,6 @@
-//! Random textures on walls and on whole turned faces, judged by integrals and by probes
+//! Random textures on walls, on whole turned faces and on free surfaces, judged by integrals and by probes
 
+mod free;
 mod wall;
 mod whole;
 
@@ -7,14 +8,17 @@ use std::f64::consts::TAU;
 
 use bloodcad_kernel::trig::{cos, sin};
 use bloodcad_kernel::{
-    DetailError, DetailErrorKind, HeightMap, HeightMapError, Skin, Solid, Texture, TextureOptions,
-    Tolerance, V2, v2,
+    DetailError, DetailErrorKind, FreeSkin, HeightMap, HeightMapError, Skin, Solid, Texture,
+    TextureOptions, Tolerance, V2, v2,
 };
 
 use super::{Host, SkinVerdict, check_file};
 use crate::dice::Dice;
+use free::FreeTexture;
 use wall::WallTexture;
 use whole::WholeTexture;
+
+pub use free::FreeWall;
 
 /// What gets a texture
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +29,8 @@ pub enum TextureRun {
     Band(Host),
     /// All of a turned face from end to end
     Whole(Turning),
+    /// A piece of the wall along a free surface, or a band around it
+    Free(FreeWall),
 }
 
 /// A turned part whose face is textured from end to end
@@ -46,7 +52,7 @@ pub enum Turning {
 
 impl TextureRun {
     /// All of them
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 18] = [
         Self::Patch(Host::Tube),
         Self::Patch(Host::Funnel),
         Self::Patch(Host::Shell),
@@ -61,6 +67,10 @@ impl TextureRun {
         Self::Whole(Turning::Funnel),
         Self::Whole(Turning::Pod),
         Self::Whole(Turning::Ring),
+        Self::Free(FreeWall::Shade),
+        Self::Free(FreeWall::Sheet),
+        Self::Free(FreeWall::Pipe),
+        Self::Free(FreeWall::Pulled),
     ];
 
     /// The word for it on the command line
@@ -80,6 +90,10 @@ impl TextureRun {
             Self::Whole(Turning::Funnel) => "funnel",
             Self::Whole(Turning::Pod) => "pod",
             Self::Whole(Turning::Ring) => "ring",
+            Self::Free(FreeWall::Shade) => "free-shade",
+            Self::Free(FreeWall::Sheet) => "free-sheet",
+            Self::Free(FreeWall::Pipe) => "free-pipe",
+            Self::Free(FreeWall::Pulled) => "free-pulled",
         }
     }
 
@@ -89,6 +103,7 @@ impl TextureRun {
             Self::Patch(host) => WallTexture::new(host, false, seed).map(WallTexture::judge),
             Self::Band(host) => WallTexture::new(host, true, seed).map(WallTexture::judge),
             Self::Whole(turning) => WholeTexture::new(turning, seed).map(WholeTexture::judge),
+            Self::Free(wall) => FreeTexture::new(wall, seed).map(FreeTexture::judge),
         };
         match judged {
             Ok(v) => v,
@@ -109,6 +124,7 @@ impl TextureRun {
             Self::Patch(host) => WallTexture::anywhere(host, false, seed),
             Self::Band(host) => WallTexture::anywhere(host, true, seed),
             Self::Whole(turning) => WholeTexture::new(turning, seed).map(WholeTexture::into_laid),
+            Self::Free(wall) => FreeTexture::anywhere(wall, seed),
         };
         match laid {
             Ok(laid) => Some(Ok(laid)),
@@ -142,13 +158,22 @@ pub enum Relief {
     Engraved,
 }
 
+/// Where a map lies on a part
+#[derive(Clone, Debug)]
+enum Site {
+    /// On a face that the part knows
+    Face(Box<Skin>),
+    /// On a free surface, which the part does not know
+    Free(Box<FreeSkin>),
+}
+
 /// A map on its way onto a part
 #[derive(Clone, Debug)]
 pub struct LaidTexture {
     /// The part
     pub part: Solid,
     map: HeightMap,
-    on: Skin,
+    on: Site,
     relief: Relief,
     options: TextureOptions,
     tolerance: Tolerance,
@@ -159,10 +184,13 @@ pub struct LaidTexture {
 impl LaidTexture {
     /// The part with the texture
     pub fn made(&self) -> Result<Texture, DetailError> {
-        let (map, on, o) = (&self.map, &self.on, self.options);
-        match self.relief {
-            Relief::Raised => self.part.raised_texture(map, on, o, self.tolerance),
-            Relief::Engraved => self.part.engraved_texture(map, on, o, self.tolerance),
+        let (map, o, tolerance) = (&self.map, self.options, self.tolerance);
+        let part = &self.part;
+        match (&self.on, self.relief) {
+            (Site::Face(on), Relief::Raised) => part.raised_texture(map, on, o, tolerance),
+            (Site::Face(on), Relief::Engraved) => part.engraved_texture(map, on, o, tolerance),
+            (Site::Free(on), Relief::Raised) => part.raised_free_texture(map, on, o, tolerance),
+            (Site::Free(on), Relief::Engraved) => part.engraved_free_texture(map, on, o, tolerance),
         }
     }
 
@@ -211,6 +239,22 @@ impl Waves {
                 .collect()
         };
         HeightMap::new(&(0..SIDE).map(row).collect::<Vec<_>>())
+    }
+}
+
+/// How much a texture that runs out moves towards the surface, and through it, close to its edge
+fn lift(laid: &LaidTexture, t: &Texture, near: f64) -> f64 {
+    let fade = laid.options.fade;
+    let runs_out = fade > 0.0;
+    if !runs_out {
+        return 0.0;
+    }
+    let run = fade.max(t.cell.x).max(t.cell.y);
+    // past the surface there is nothing left of it, which the slack of the integral allows for
+    let lift = 2.0 * t.margin * (1.0 - near / run).max(0.0);
+    match laid.relief {
+        Relief::Raised => -lift,
+        Relief::Engraved => lift,
     }
 }
 

@@ -8,11 +8,14 @@ mod details;
 mod edges;
 mod features;
 mod frames;
+mod gears;
 mod grids;
 mod imports;
 mod inlays;
+mod repairs;
 mod surfaces;
 mod textures;
+mod walls;
 
 use std::rc::Rc;
 
@@ -57,7 +60,7 @@ impl Gap {
 
 fn clearance(length: Length) -> Result<Clearance> {
     Clearance::new(length).map_err(|error| {
-        Fault::from(error).about("clearance").hint("write a gap above zero, or a class such as `.Sliding`. Use `rests_on` for parts that touch, and `press` for a tight fit")
+        Fault::from(error).about("clearance").hint("write a gap above 0.02mm, or a class such as `.Sliding`. Use `rests_on` for parts that touch, `press` for a tight fit, and `fit_of` where the class is an input")
     })
 }
 
@@ -346,9 +349,7 @@ fn way(own: Direction) -> String {
             return format!("-{name}");
         }
     }
-    // the SDK gives the numbers of a direction only in the words of a description
-    let words = bloodcad::faces().facing(own).to_string();
-    words.trim_start_matches("facing ").into()
+    own.to_string()
 }
 
 describe! {
@@ -442,7 +443,7 @@ impl Wishes {
         let part = also(part, self.supports, |part, supports| {
             Ok(part.with_supports(supports))
         })?;
-        let part = also(part, self.brim, |part, brim| Ok(part.with_brim(brim)))?;
+        let part = also(part, self.brim, |part, brim| part.with_brim(brim))?;
         also(part, self.filament, |part, filament| {
             Ok(part.with_filament(&filament))
         })
@@ -485,6 +486,9 @@ pub fn registry() -> Registry {
     inlays::register(&mut all);
     frames::register(&mut all);
     assemblies::register(&mut all);
+    gears::register(&mut all);
+    repairs::register(&mut all);
+    walls::register(&mut all);
     imports::register(&mut all);
     printing(&mut all);
     designs(&mut all);
@@ -570,6 +574,14 @@ fn drawings(all: &mut Registry) {
         "straight lines from corner to corner",
         ["corners"],
         |corners: List<Point2>| Loop::polygon(&corners.0),
+    );
+    all.function(
+        "regular",
+        "an outline with equal sides around the origin that stands on one of them, as in `regular(sides: 6, across: 7mm)?` for a nut. `across` goes from flat to flat. With an odd number of sides it is twice the way from the middle to a side",
+        ["!sides", "!across", "at"],
+        |sides: i64, across: Length, at: Option<Point2>| {
+            placed(Loop::regular(counted("sides", sides)?, across)?, at)
+        },
     );
     all.function(
         "rectangle",
@@ -827,9 +839,15 @@ fn solids(all: &mut Registry) {
     );
     all.function(
         "cylinder",
-        "an upright cylinder that stands on a point. `bar(from, to, radius).solid()?` is one that lies or leans",
+        "an upright cylinder that stands on a point. `cylinder_along(from, to, radius)` is one that lies or leans",
         ["!radius", "!height", "!at"],
         |radius: Length, height: Length, at: Point3| Solid::cylinder(radius, height, at),
+    );
+    all.function(
+        "cylinder_along",
+        "a cylinder from one point to another, such as a rod or a hole from the side",
+        ["!radius", "!from", "!to"],
+        |radius: Length, from: Point3, to: Point3| Solid::cylinder_along(radius, from, to),
     );
     all.function(
         "cone",
@@ -960,37 +978,13 @@ fn placed(outline: Loop, at: Option<Point2>) -> Result<Loop> {
     }
 }
 
-/// A plane where the y of a drawing goes upward, or its x to the right if the plane is level
-///
-/// The SDK alone would turn a drawing on a level plane by a quarter against the ground
-fn upright(at: Point3, facing: Direction) -> Result<Plane> {
-    let (x, y, z) = (Direction::X, Direction::Y, Direction::Z);
-    let plane = Plane::facing(at, facing)?;
-    // the main directions stay exact
-    let known = [(z, x), (-z, x), (-y, x), (y, -x), (x, y), (-x, -y)];
-    if let Some((_, right)) = known.iter().find(|(own, _)| *own == facing) {
-        return plane.with_x(*right);
-    }
-    match plane.with_x(z) {
-        // its x goes upward, and has to become its y
-        Ok(turned) => {
-            let around = Axis {
-                through: at,
-                direction: facing,
-            };
-            turned.moved(Move::turn(Angle::degrees(-90.0), around))
-        }
-        Err(_) => plane.with_x(x),
-    }
-}
-
 fn places(all: &mut Registry) {
     all.constant("X", "the direction to the right, along x", Direction::X);
     all.constant("Y", "the direction to the back, along y", Direction::Y);
     all.constant("Z", "the direction upward, along z", Direction::Z);
     all.constant("GROUND", "the plane at a height of zero that faces upward, where a drawing lies if nothing else is said", Plane::ground());
     let named = |facing: Direction| {
-        upright(Point3::ORIGIN, facing).expect("a plane through the origin along two axes")
+        Plane::facing(Point3::ORIGIN, facing).expect("a plane through the origin along two axes")
     };
     all.constant("FRONT", "the upright plane through the origin that faces -Y. The x of a drawing goes to the right, and its y upward", named(-Direction::Y));
     all.constant("SIDE", "the upright plane through the origin that faces X. The x of a drawing goes to the back, and its y upward", named(Direction::X));
@@ -999,6 +993,18 @@ fn places(all: &mut Registry) {
         "the other way",
         ["direction"],
         |direction: Direction| -direction,
+    );
+    all.function(
+        "step",
+        "the step so far along it, to add to a point. `at + way * 5mm` means the same",
+        ["direction", "length"],
+        |direction: Direction, length: Length| direction * length,
+    );
+    all.function(
+        "angle_to",
+        "the angle between two directions, from 0deg to 180deg",
+        ["direction", "other"],
+        |direction: Direction, other: Direction| direction.angle_to(other),
     );
     all.function(
         "direction",
@@ -1016,6 +1022,12 @@ fn places(all: &mut Registry) {
         axis.through
     });
     all.function(
+        "at",
+        "the point so far along it from where it starts, or before that for a length below zero",
+        ["axis", "length"],
+        |axis: Axis, length: Length| axis.at(length),
+    );
+    all.function(
         "direction",
         "the way that it runs",
         ["axis"],
@@ -1026,7 +1038,7 @@ fn places(all: &mut Registry) {
         "plane",
         "a plane through a point that faces a direction. The y of a drawing on it goes upward. On a level one its x goes to the right, as on `GROUND`. `with_x` says where the x of a drawing goes. `FRONT` and `SIDE` are the upright ones",
         ["!at", "!facing"],
-        upright,
+        |at: Point3, facing: Direction| Plane::facing(at, facing),
     );
     all.function(
         "with_x",
@@ -1727,7 +1739,7 @@ fn designs(all: &mut Registry) {
         |name: String, whole: Solid, seams: List<Seam>| Part::split(&name, &whole, seams.0)
     );
 
-    all.function("clearance", "a gap between two parts: a class, or a length above zero. `pulled` moves the second part before the gap is measured", ["first", "second", "gap", "!pulled", "!within", "round_hole"], |first: Part, second: Part, gap: Gap, pulled: Option<Point3>, within: Option<Length>, round_hole: Option<bool>| {
+    all.function("clearance", "a gap between two parts: a class, or a length above 0.02mm, as parts that touch would pass below. `pulled` moves the second part before the gap is measured", ["first", "second", "gap", "!pulled", "!within", "round_hole"], |first: Part, second: Part, gap: Gap, pulled: Option<Point3>, within: Option<Length>, round_hole: Option<bool>| {
         let fit = PartFit::clearance(&first, &second, gap.parse()?)?;
         let fit = pulled.map_or(Ok(fit.clone()), |by| fit.pulled(by))?;
         let fit = match within {
@@ -1736,6 +1748,14 @@ fn designs(all: &mut Registry) {
         };
         if round_hole == Some(true) { fit.in_round_hole() } else { Ok(fit) }
     });
+    all.function(
+        "fit_of",
+        "what a class of fit asks for, for a class that is an input: `press` for `.Press`, and a clearance with the second part `pulled` before the gap is measured for any other",
+        ["first", "second", "class", "!pulled"],
+        |first: Part, second: Part, class: Fit, pulled: Point3| {
+            PartFit::of_class(&first, &second, class, pulled)
+        },
+    );
     all.function(
         "press",
         "parts that go together with force",

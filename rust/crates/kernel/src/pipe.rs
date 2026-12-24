@@ -127,7 +127,7 @@ fn joined(solids: &[&Solid]) -> Result<Solid, SweepError> {
 /// Cuts the passage and fails with `TooLarge` if the wall is thinner than `least` somewhere
 fn walled(outside: &Solid, passage: &Solid, least: f64) -> Result<Solid, SweepError> {
     let made = opened(outside, passage, CRUMB)?;
-    match made.thinnest_wall(Taper::STANDARD) {
+    match made.thinnest_wall(Taper::STANDARD)? {
         Some(wall) if wall.size < least => Err(SweepError::TooLarge),
         Some(_) | None => Ok(made),
     }
@@ -147,7 +147,7 @@ fn opened(outside: &Solid, passage: &Solid, crumb: f64) -> Result<Solid, SweepEr
         return Ok(made);
     }
     let mut pieces = made
-        .bodies()
+        .bodies()?
         .into_iter()
         .filter(|piece| piece.volume() > crumb);
     match (pieces.next(), pieces.next()) {
@@ -553,7 +553,7 @@ impl<'a> Layout<'a> {
             let to = from + out(1.0)? * by;
             curves.push(SpaceCurve::Line { from, to });
         }
-        Ok(Wire::of_curves(curves))
+        Ok(Wire::chained(curves))
     }
 }
 

@@ -6,6 +6,7 @@ mod floor;
 use std::collections::HashSet;
 
 use crate::bounds::Bounds;
+use crate::budget::{Limit, step};
 use crate::error::{ShapeError, ShapeErrorKind::BadAngle};
 use crate::faces::FaceNumber;
 use crate::ids::{Id, Triangle};
@@ -27,6 +28,9 @@ const LEAST_AREA: f64 = 1e-8;
 /// So many triangles in a row look for the ones across from them together. They mostly lie next to
 /// each other
 const RUN: usize = 16;
+
+/// The steps of a look from one triangle to another one across from it
+const ACROSS: usize = 16;
 
 /// Faces that come this close meet, in mm. Rounding in a file can leave a little between them
 const MEETS: f64 = 1e-3;
@@ -137,8 +141,9 @@ impl Solid {
     /// other side, which has to be within `taper` of parallel. So a knife edge sharper than that
     /// has a thickness of 0, and the edges of a box do not count as thin. Where the way leads out
     /// through a steeper face, there is no thickness. The answer is exact for the triangles, not
-    /// sampled. `None` when no two faces are that close to parallel, as in a pyramid
-    pub fn thinnest_wall(&self, taper: Taper) -> Option<Span> {
+    /// sampled. `None` when no two faces are that close to parallel, as in a pyramid. Fails only when the
+    /// budget is used up
+    pub fn thinnest_wall(&self, taper: Taper) -> Result<Option<Span>, Limit> {
         self.widening_search(&Sides::of(self), &Search::new(taper, Through::Material))
     }
 
@@ -146,54 +151,60 @@ impl Solid {
     ///
     /// It measures like [`thinnest_wall`](Self::thinnest_wall), where any sharp edge hides all
     /// walls. Two faces that meet in one are no wall for each other, also where they are apart, but
-    /// each still counts against all other faces
-    pub fn thinnest(&self, taper: Taper) -> Thinnest {
+    /// each still counts against all other faces. Fails only when the budget is used up
+    pub fn thinnest(&self, taper: Taper) -> Result<Thinnest, Limit> {
         let mut search = Search::new(taper, Through::Material);
         let sides = Sides::of(self);
-        let first = self.widening_search(&sides, &search);
+        let first = self.widening_search(&sides, &search)?;
         if first.is_none_or(|span| span.size >= MEETS) {
-            return Thinnest {
+            return Ok(Thinnest {
                 wall: first,
                 edge: None,
-            };
+            });
         }
         // a flat side can come from two solids, and both halves of it belong to the same edge. The
         // triangles stay as they are, and so do the sides
         let joined = self.with_flush_faces_joined();
         let mut apart = HashSet::new();
-        joined.spans_within(&sides, MEETS, &search, &mut apart);
+        joined.spans_within(&sides, MEETS, &search, &mut apart)?;
         search.apart = apart;
-        Thinnest {
-            wall: joined.widening_search(&sides, &search),
+        Ok(Thinnest {
+            wall: joined.widening_search(&sides, &search)?,
             edge: first,
-        }
+        })
     }
 
     /// The narrowest gap: a slot, the diameter of a hole or the room between two bodies
     ///
     /// It measures like [`thinnest_wall`](Self::thinnest_wall), but away from the material. `None`
-    /// when no two faces look at each other
-    pub fn narrowest_gap(&self, taper: Taper) -> Option<Span> {
+    /// when no two faces look at each other. Fails only when the budget is used up
+    pub fn narrowest_gap(&self, taper: Taper) -> Result<Option<Span>, Limit> {
         self.widening_search(&Sides::of(self), &Search::new(taper, Through::Air))
     }
 
-    fn widening_search(&self, sides: &Sides, search: &Search) -> Option<Span> {
+    fn widening_search(&self, sides: &Sides, search: &Search) -> Result<Option<Span>, Limit> {
         let size = self.bounds().size().len();
         // a small reach keeps the search near each triangle, and most parts have a short span
         // somewhere
         let mut reach = size / 256.0;
         loop {
             let mut found = None;
-            self.spans_within(sides, reach, search, &mut found);
+            self.spans_within(sides, reach, search, &mut found)?;
             if found.is_some() || reach > size {
-                return found;
+                return Ok(found);
             }
             reach *= 4.0;
         }
     }
 
     /// Hands the spans up to `reach` long to `finds`, which says how short the next one has to be
-    fn spans_within(&self, sides: &Sides, reach: f64, search: &Search, finds: &mut impl Finds) {
+    fn spans_within(
+        &self,
+        sides: &Sides,
+        reach: f64,
+        search: &Search,
+        finds: &mut impl Finds,
+    ) -> Result<(), Limit> {
         let looks = Looks {
             solid: self,
             sides,
@@ -225,7 +236,9 @@ impl Solid {
             if !looks_together {
                 sides.collect_over(&floor, most, search.steep, &mut lists.stack, &mut near);
             }
-            for &u in if looks_together { &together } else { &near } {
+            let across = if looks_together { &together } else { &near };
+            step(ACROSS * (1 + across.len()))?;
+            for &u in across {
                 let (one, two) = (self.face_numbers()[t], self.face_numbers()[u]);
                 let faces = (one.min(two), one.max(two));
                 if u == t || search.apart.contains(&faces) {
@@ -243,6 +256,7 @@ impl Solid {
                 }
             }
         }
+        Ok(())
     }
 }
 

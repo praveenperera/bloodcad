@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use crate::budget::Limit;
 use crate::error::{Place, ShapeError, ShapeErrorKind};
 use crate::field::error::{FieldError, FieldErrorKind};
 use crate::topology::short::Short;
@@ -111,6 +112,12 @@ impl SweepError {
     /// Whether the surface would pass through itself, which finer or other facets may change
     pub(crate) fn is_tangled(self) -> bool {
         matches!(self, Self::Shape(e) if e.kind == ShapeErrorKind::Tangled)
+    }
+}
+
+impl From<Limit> for SweepError {
+    fn from(limit: Limit) -> Self {
+        ShapeError::from(limit).into()
     }
 }
 

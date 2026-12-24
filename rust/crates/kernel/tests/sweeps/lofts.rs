@@ -441,7 +441,7 @@ fn a_hose_joins_a_rounded_rectangle_with_the_hole_around_it_whichever_is_below()
     assert_near(down.volume(), up.volume(), 1e-6);
     assert_near(joined.volume(), up.volume(), 1.0);
     // the walls stay about 2 mm thick
-    let wall = up.thinnest(Taper::STANDARD).wall.unwrap().size;
+    let wall = up.thinnest(Taper::STANDARD).unwrap().wall.unwrap().size;
     assert!(wall > 1.5 && wall < 2.0);
 }
 

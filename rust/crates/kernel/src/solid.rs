@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use crate::affine::Affine;
 use crate::bounds::Bounds;
-use crate::budget::{check_budget, check_triangles};
+use crate::budget::{check_budget, check_triangles, step};
 use crate::error::{
     ShapeError,
     ShapeErrorKind::{Degenerate, InsideOut, Open, OutOfReach, Singular, StrayCorner},
@@ -24,6 +24,9 @@ use crate::vector::{ORIGIN, V3, v3};
 pub(crate) use bodies::Bodies;
 pub use shells::ClosedSurface;
 pub(crate) use shells::{Shell, Shells, shells_of, solid_angle};
+
+/// What the look for the other side of an edge counts for
+const EDGE: usize = 8;
 
 /// A closed surface of flat triangles that face outward
 ///
@@ -128,6 +131,8 @@ impl Weaving {
         }
         let mut open: HashMap<(PointId, PointId), Side> = HashMap::with_capacity(corners.len());
         for (h, &from) in corners.numbered() {
+            // neighbors lie anywhere in memory, so millions of them take a while
+            step(EDGE)?;
             let to = corners[h.after()];
             if from == to {
                 return Err(Degenerate.at(points[from]));
@@ -137,6 +142,7 @@ impl Weaving {
             }
         }
         let other = |(h, &from)| {
+            step(EDGE)?;
             open.get(&(corners[Side::after(h)], from))
                 .copied()
                 .ok_or_else(|| Open.at(points[from]))

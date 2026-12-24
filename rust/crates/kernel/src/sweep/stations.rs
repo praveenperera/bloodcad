@@ -5,6 +5,7 @@ use super::laws::{Motion, SweepLaw, SweepSizes};
 use super::outline::SweepOutline;
 use super::rings::{Way, ring_twist};
 use super::wall::WALL_SLACK;
+use crate::budget::step;
 use crate::error::ShapeErrorKind::TooFine;
 use crate::surface::span_circle;
 use crate::tolerance::{JOIN, MOST_POINTS, Tolerance, whole_steps};
@@ -529,8 +530,8 @@ fn ring_advance(low: &[V3], high: &[V3], way: V3) -> f64 {
 /// A twist or a change of size has put them there. Square to the path, those that the slope of the
 /// mitered ring reaches past would cut through it, and without them the walls would run straight on
 /// past the change. So the rings turn by and by from square to the miter, from `clear` times its
-/// reach on. Beside straight walls only the rings go that are in the way. `turns` says how far the frame turns from each stop
-/// to the next one. One that was asked for
+/// reach on. Beside straight walls only the rings go that are in the way.
+/// `turns` says how far the frame turns from each stop to the next one. A stop that was asked for
 /// stays, and `check_bends` refuses it if it is in the way
 pub(super) fn leaning_stations(
     stops: &[Station],
@@ -617,6 +618,7 @@ pub(super) fn check_bends(
     let mut worst = RING_ADVANCE;
     let mut at = None;
     for k in 1..rows.len() {
+        step(rows[k].len())?;
         let way = stops[k].at - stops[k - 1].at;
         let share = ring_advance(&rows[k - 1], &rows[k], way.unit()) / way.len();
         if share < worst {

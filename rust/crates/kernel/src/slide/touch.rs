@@ -4,21 +4,21 @@ use crate::vector::V3;
 
 /// The nearest points of two triangles
 #[derive(Clone, Copy)]
-pub(super) struct Touch {
-    pub(super) gap: f64,
-    pub(super) on_a: V3,
-    pub(super) on_b: V3,
+pub(crate) struct Touch {
+    pub(crate) gap: f64,
+    pub(crate) on_a: V3,
+    pub(crate) on_b: V3,
 }
 
 /// Square to a triangle, and as long as twice its area
 #[inline]
-pub(super) fn square_to(p: [V3; 3]) -> V3 {
+pub(crate) fn square_to(p: [V3; 3]) -> V3 {
     (p[1] - p[0]).cross(p[2] - p[0])
 }
 
 impl Touch {
     /// The nearest points, or a shared point with a gap of 0 if the triangles cross
-    pub(super) fn of(p: [V3; 3], q: [V3; 3]) -> Self {
+    pub(crate) fn of(p: [V3; 3], q: [V3; 3]) -> Self {
         let (across_p, across_q) = (square_to(p), square_to(q));
         if let Some(x) = crossing(p, q, across_q).or_else(|| crossing(q, p, across_p)) {
             return Self {

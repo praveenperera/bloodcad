@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use crate::bounds::Bounds;
+use crate::budget::{Limit, step};
 use crate::facet::{DEEP, Facet};
 use crate::fold::{FoldSpot, NEEDLE_IN_FILE, Origin, Sides, Spotted, Surfaces, WallSearch};
 use crate::ids::{Id, Table, Triangle};
@@ -28,12 +29,12 @@ impl Solid {
         room: f64,
         p: &Self,
         q: &Self,
-    ) -> bool {
+    ) -> Result<bool, Limit> {
         let place = changed
             .marked()
             .fold(Bounds::NONE, |b, t| b.join(Bounds::of(&self.triangle(t))));
         if place == Bounds::NONE {
-            return false;
+            return Ok(false);
         }
         // a file holds steps of up to `grain` at the farthest corner
         let deep = room * SPECK.max(grain(&[place.low, place.high, ORIGIN]));
@@ -53,22 +54,22 @@ impl Solid {
             is_low && spot.is_news(t, t)
         });
         if has_low {
-            return true;
+            return Ok(true);
         }
         let mut surfaces = Surfaces::unknown();
         let mut sides = Sides::of(&facets);
         let needle = NEEDLE_IN_FILE / room;
         if spot
-            .fold(&facets, self.pair(), needle, &mut surfaces, &mut sides)
+            .fold(&facets, self.pair(), needle, &mut surfaces, &mut sides)?
             .is_some()
         {
-            return true;
+            return Ok(true);
         }
         let Some(shells) = surfaces.met() else {
-            return false;
+            return Ok(false);
         };
         let search = WallSearch::new(shells, |t| self.triangle(t), room, || self.clone());
-        search.lost_wall(&spot, &facets, &mut sides).is_some()
+        Ok(search.lost_wall(&spot, &facets, &mut sides)?.is_some())
     }
 
     /// Whether a Boolean of `p` and `q` made surfaces that cross, also where they do so along
@@ -77,7 +78,12 @@ impl Solid {
     /// This is `self_crossing` around the triangles marked in `changed`. The search that every
     /// result goes through misses such places, and only a wide hair leaves them, so no other result
     /// pays for this
-    pub(super) fn crosses_near(&self, changed: &Table<Triangle, bool>, p: &Self, q: &Self) -> bool {
+    pub(super) fn crosses_near(
+        &self,
+        changed: &Table<Triangle, bool>,
+        p: &Self,
+        q: &Self,
+    ) -> Result<bool, Limit> {
         let facets: Table<Triangle, Facet> = self.places().map(|t| Facet::new(t, DEEP)).collect();
         let tree = tree_over(&facets, 0.0);
         let own: Table<Spotted, Triangle> = self.triangles().collect();
@@ -88,6 +94,7 @@ impl Solid {
         for t in self.triangles().filter(|&t| changed[t]) {
             near.clear();
             tree.collect(Bounds::of(&facets[t].at), &mut stack, &mut near);
+            step(1 + near.len())?;
             for u in near.iter().map(|&u| Triangle::new(u as usize)) {
                 // the tree gives them in an order of its own, and two marked ones meet once
                 if u == t || changed[u] && u < t {
@@ -97,12 +104,12 @@ impl Solid {
                     continue;
                 }
                 if spot.is_news(Spotted::new(t.row()), Spotted::new(u.row())) {
-                    return true;
+                    return Ok(true);
                 }
                 search.found = None;
             }
         }
-        false
+        Ok(false)
     }
 
     /// Which triangles of the result are those of `p` or `q` as they were, among those of number

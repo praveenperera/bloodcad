@@ -134,7 +134,7 @@ fn of_frame(e: FrameError, how: &FrameOptions) -> Fault {
                 "the balls do not cover the ends of the bars at this point".into(),
             );
             match how.ball {
-                Some(ball) => small.measured(ball, Length::mm(least)),
+                Some(ball) => small.at_least(ball, Length::mm(least)),
                 None => small,
             }
         }

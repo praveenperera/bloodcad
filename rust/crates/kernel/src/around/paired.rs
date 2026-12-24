@@ -1,6 +1,7 @@
 //! Which of several places goes with which of others
 
 use super::{AS_GOOD, around_middle};
+use crate::budget::{Limit, step};
 use crate::trig::{hypot, sin_cos};
 use crate::vector::V3;
 
@@ -16,10 +17,10 @@ pub(crate) fn pair_up(
     a: &[V3],
     b: &[V3],
     open: impl Fn(usize, usize) -> bool,
-) -> Option<Vec<usize>> {
+) -> Result<Option<Vec<usize>>, Limit> {
     let n = a.len();
     if b.len() != n {
-        return None;
+        return Ok(None);
     }
     // around their middles, as places far from the origin would leave no digits for the distances
     let (a, b) = (around_middle(a), around_middle(b));
@@ -29,21 +30,21 @@ pub(crate) fn pair_up(
     let cost = |i: usize, j: usize| {
         if open(i, j) { -a[i].dot(b[j]) } else { barred }
     };
-    let costs: Vec<Vec<f64>> = (0..n)
-        .map(|i| (0..n).map(|j| cost(i, j)).collect())
-        .collect();
-    let out = cheapest(&costs);
-    out.iter()
-        .enumerate()
-        .all(|(i, &j)| open(i, j))
-        .then_some(out)
+    let row = |i: usize| {
+        step(n)?;
+        Ok((0..n).map(|j| cost(i, j)).collect())
+    };
+    let costs: Vec<Vec<f64>> = (0..n).map(row).collect::<Result<_, Limit>>()?;
+    let out = cheapest(&costs)?;
+    let is_open = out.iter().enumerate().all(|(i, &j)| open(i, j));
+    Ok(is_open.then_some(out))
 }
 
 /// The column of each row, so that the sum of their costs is smallest
 ///
 /// The Hungarian method: rows join one by one along the cheapest chain of changes. Place 0 of the
 /// prices and columns stands for none
-fn cheapest(costs: &[Vec<f64>]) -> Vec<usize> {
+fn cheapest(costs: &[Vec<f64>]) -> Result<Vec<usize>, Limit> {
     let n = costs.len();
     let mut row_price = vec![0.0; n + 1];
     let mut column_price = vec![0.0; n + 1];
@@ -55,9 +56,10 @@ fn cheapest(costs: &[Vec<f64>]) -> Vec<usize> {
         let mut came_from = vec![0; n + 1];
         let mut done = vec![false; n + 1];
         while row_of[column] != 0 {
+            step(2 * n)?;
             done[column] = true;
             let row = row_of[column];
-            let mut step = f64::INFINITY;
+            let mut change = f64::INFINITY;
             let mut next = 0;
             for j in (1..=n).filter(|&j| !done[j]) {
                 let over = costs[row - 1][j - 1] - row_price[row] - column_price[j];
@@ -65,17 +67,17 @@ fn cheapest(costs: &[Vec<f64>]) -> Vec<usize> {
                     least[j] = over;
                     came_from[j] = column;
                 }
-                if least[j] < step {
-                    step = least[j];
+                if least[j] < change {
+                    change = least[j];
                     next = j;
                 }
             }
             for j in 0..=n {
                 if done[j] {
-                    row_price[row_of[j]] += step;
-                    column_price[j] -= step;
+                    row_price[row_of[j]] += change;
+                    column_price[j] -= change;
                 } else {
-                    least[j] -= step;
+                    least[j] -= change;
                 }
             }
             column = next;
@@ -90,7 +92,7 @@ fn cheapest(costs: &[Vec<f64>]) -> Vec<usize> {
     for (j, &row) in row_of.iter().enumerate().skip(1) {
         out[row - 1] = j - 1;
     }
-    out
+    Ok(out)
 }
 
 /// `pair_up` for places inside an outline whose walls turn by `turn` radians around `up`
@@ -103,19 +105,25 @@ pub(crate) fn pair_turned(
     up: V3,
     turn: f64,
     open: impl Fn(usize, usize) -> bool,
-) -> Option<Vec<usize>> {
+) -> Result<Option<Vec<usize>>, Limit> {
     let turned = |by: f64| -> Vec<V3> { b.iter().map(|&q| rotated(q, up, by)).collect() };
-    let straight = pair_up(a, &turned(-AS_GOOD), &open)?;
+    let Some(straight) = pair_up(a, &turned(-AS_GOOD), &open)? else {
+        return Ok(None);
+    };
     if turn.abs() < NO_TURN {
-        return Some(straight);
+        return Ok(Some(straight));
     }
-    let along = pair_up(a, &turned(-turn - AS_GOOD), &open)?;
+    let Some(along) = pair_up(a, &turned(-turn - AS_GOOD), &open)? else {
+        return Ok(None);
+    };
     let worth = |order: &[usize]| turned_worth(a, b, order, up);
-    Some(if worth(&along) >= worth(&straight) * (1.0 - AS_GOOD) {
-        along
-    } else {
-        straight
-    })
+    Ok(Some(
+        if worth(&along) >= worth(&straight) * (1.0 - AS_GOOD) {
+            along
+        } else {
+            straight
+        },
+    ))
 }
 
 /// How well the pairs fit when the second places turn around `up` as they like. Only pairs of the
@@ -152,14 +160,20 @@ mod tests {
             .map(|&p| p * 0.3 + v3(500.0, -80.0, 0.0))
             .collect();
         let backwards: Vec<usize> = (0..25).rev().collect();
-        assert_eq!(pair_up(&grid, &small, |_, _| true), Some(backwards));
+        assert_eq!(
+            pair_up(&grid, &small, |_, _| true).unwrap(),
+            Some(backwards)
+        );
         // 0.01 mm apart and 5 km away
         let close = [0.0, 1.0, 2.0, 3.0].map(|i| v3(0.01 * i, 0.0, 0.0));
         let away: Vec<V3> = close.iter().rev().map(|&p| p + v3(5e6, 5e6, 0.0)).collect();
-        assert_eq!(pair_up(&close, &away, |_, _| true), Some(vec![3, 2, 1, 0]));
+        assert_eq!(
+            pair_up(&close, &away, |_, _| true).unwrap(),
+            Some(vec![3, 2, 1, 0])
+        );
         let same: Vec<usize> = (0..25).collect();
-        assert_eq!(pair_up(&grid, &small, |i, j| i == j), Some(same));
-        assert_eq!(pair_up(&grid, &small, |i, _| i != 3), None);
-        assert_eq!(pair_up(&grid, &[ORIGIN], |_, _| true), None);
+        assert_eq!(pair_up(&grid, &small, |i, j| i == j).unwrap(), Some(same));
+        assert_eq!(pair_up(&grid, &small, |i, _| i != 3).unwrap(), None);
+        assert_eq!(pair_up(&grid, &[ORIGIN], |_, _| true).unwrap(), None);
     }
 }

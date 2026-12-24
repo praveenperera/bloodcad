@@ -47,7 +47,7 @@ fn contradictions(p: &Solid, q: &Solid, op: Operation, mover: Which) -> (usize, 
     for own in [Which::First, Which::Second] {
         let near = &k.near[own];
         let tree = k.near[own.other()].tree(1e-8);
-        let hits = k.hits(own, &tree);
+        let hits = k.hits(own, &tree).unwrap();
         if own == Which::First {
             met = hits.len();
         }
@@ -58,7 +58,7 @@ fn contradictions(p: &Solid, q: &Solid, op: Operation, mover: Which) -> (usize, 
             .ids()
             .map(|v| k.winding_at(own, v, &tree, &mut stack, &mut found))
             .collect();
-        count += usize::from(k.winding(own, &tree, &hits) != around);
+        count += usize::from(k.winding(own, &tree, &hits).unwrap() != around);
         for (h, &from) in near.corners.numbered() {
             if !near.leads(h) {
                 continue;

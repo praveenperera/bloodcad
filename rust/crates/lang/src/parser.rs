@@ -484,7 +484,8 @@ impl<'a> Parser<'a> {
         match token.kind {
             Kind::Word(Word::Input) => self.input(doc).map(|input| Item::Input(Rc::new(input))),
             Kind::Word(Word::Let) => {
-                let binding = self.binding()?;
+                let (binding, read) = self.binding()?;
+                read?;
                 self.line_ends()?;
                 Ok(Item::Let(Rc::new(binding)))
             }
@@ -937,8 +938,10 @@ impl<'a> Parser<'a> {
             }
             let first = self.at;
             let read = if self.is_word(Word::Let) {
-                self.binding()
-                    .map(|binding| statements.push(Statement::Let(binding)))
+                self.binding().and_then(|(binding, read)| {
+                    statements.push(Statement::Let(binding));
+                    read
+                })
             } else {
                 self.expr().map(|value| result = Some(value))
             };
@@ -996,7 +999,8 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn binding(&mut self) -> Read<Binding> {
+    /// A value that cannot be read still leaves its name, so that what uses the name has nothing to add
+    fn binding(&mut self) -> Read<(Binding, Read<()>)> {
         self.bump();
         let mutable = self.token();
         if mutable.kind == Kind::Name
@@ -1020,11 +1024,23 @@ impl<'a> Parser<'a> {
             None
         };
         self.need(Sign::Equals, "and a value")?;
-        Ok(Binding {
-            target,
-            ty,
-            value: self.expr()?,
-        })
+        let start = self.token().span;
+        let read = self.expr().and_then(|value| {
+            // `let double = x => x * 2`
+            if !self.is(Sign::FatArrow) {
+                return Ok(value);
+            }
+            let hint = match &target {
+                Target::Name(name) => outer_function(&name.text),
+                Target::Parts(..) => outer_function("double"),
+            };
+            Err(self.foreign(self.token().span, "there are no closures", hint))
+        });
+        let (value, read) = match read {
+            Ok(value) => (value, Ok(())),
+            Err(told) => (Expr::new(ExprKind::Broken, start), Err(told)),
+        };
+        Ok((Binding { target, ty, value }, read))
     }
 
     fn target(&mut self) -> Read<Target> {
@@ -1437,7 +1453,7 @@ impl<'a> Parser<'a> {
             }
             Kind::Sign(Sign::Bar | Sign::Or) => {
                 let hint = match self.name_before_value() {
-                    Some(name) => format!("write a function outside of this one: `fn {name}(x: Length) -> Length {{ x * 2 }}`"),
+                    Some(name) => outer_function(name),
                     None => "write a loop: `for x in list { x * 2 }` gives a list, and `for x in list with sum = 0mm { sum + x }` one value".into(),
                 };
                 return Err(self.foreign(token.span, "there are no closures", hint));
@@ -1517,6 +1533,14 @@ impl<'a> Parser<'a> {
     fn parts(&mut self, close: Sign, open: Span) -> Read<Vec<Expr>> {
         let mut parts = Vec::new();
         while !self.is(close) {
+            if close == Sign::CloseSquare && (self.is(Sign::DotDot) || self.is(Sign::ThreeDots)) {
+                let span = self.token().span;
+                return Err(self.foreign(
+                    span,
+                    "a list does not take in another one",
+                    "put two together with `concat`, as in `[a, b].concat(list)`",
+                ));
+            }
             parts.push(self.expr()?);
             if self.is_word(Word::For) {
                 let span = self.token().span;
@@ -1969,4 +1993,9 @@ impl<'a> Parser<'a> {
         self.problems.extend(problems);
         value
     }
+}
+
+/// What to write for a closure with a name
+fn outer_function(name: &str) -> String {
+    format!("write a function outside of this one: `fn {name}(x: Length) -> Length {{ x * 2 }}`")
 }

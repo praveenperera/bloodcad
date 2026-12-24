@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use crate::bounds::Bounds;
+use crate::budget::Limit;
 use crate::error::{ShapeError, ShapeErrorKind::OutOfReach};
 use crate::exact::{Nudged, Sign, side_of_plane};
 use crate::ids::{Id, PointId, Table, id};
@@ -39,6 +40,12 @@ impl fmt::Display for HullError {
 
 impl std::error::Error for HullError {}
 
+impl From<Limit> for HullError {
+    fn from(limit: Limit) -> Self {
+        ShapeError::from(limit).into()
+    }
+}
+
 impl From<ShapeError> for HullError {
     fn from(e: ShapeError) -> Self {
         Self::Shape(e)
@@ -71,7 +78,7 @@ impl Solid {
         let raw = Self::from_triangles(kept, triangles, None)?;
         // points on a flat face or a straight edge add nothing
         let all = Table::filled(raw.triangle_count(), true);
-        let clean = Draft::from(raw).cleaned(&all, SPECK);
+        let clean = Draft::from(raw).cleaned(&all, SPECK)?;
         clean.map(|c| c.solid).ok_or(HullError::Flat)
     }
 

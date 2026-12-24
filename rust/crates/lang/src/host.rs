@@ -5,19 +5,21 @@
 use std::rc::Rc;
 
 use bloodcad::{
-    Axis, BoreEnd, BoreStep, Bounds3, Direction, DrawnWidth, EdgeShape, Fault, FaultCode,
-    FaultPlace, FeatureKind, FileUnit, Fit, FrameBodies, GripPrint, Gripped, HoleEnd, Inlaid,
-    LatticeSurface, Legibility, LineEnds, MainBox, OpenEnds, OutlineShape, PictureChannel, Plane,
-    Point2, Point3, PrintedFace, Printer, Projected, ReliefPrint, RoundLetters, RoundRoom,
-    ScaleSource, ShaftFlat, Skin, Solid, Summary, Surface, SurfaceSpot, TextAlign, TextRoom,
-    TexturePrint, Textured, WallSide, WholeSkin,
+    Axis, BoreEnd, BoreStep, Bounds3, Direction, DrawnWidth, DroppedPiece, EdgeShape, Fault,
+    FaultCode, FeatureKind, FewerTriangles, FileUnit, FilledHole, Fit, Follow, FrameBodies,
+    GearHand, GearMesh, GivesWay, GripPrint, Gripped, HoleEnd, Inlaid, LatticeSurface, Legibility,
+    LineEnds, MainBox, MeshFaults, Move, OpenEnds, OutlineShape, PictureChannel, Plane, Point2,
+    Point3, PrintedFace, Printer, Projected, ReliefPrint, RepairReport, Repaired, RoundLetters,
+    RoundRoom, ScaleSource, ShaftFlat, Skin, Solid, Summary, Surface, SurfaceSpot, TextAlign,
+    TextRoom, TexturePrint, Textured, ThinParts, ToothPlane, ToothStress, TrainStress, Undercut,
+    WallSide, WallWay, Walled, WholeSkin,
 };
 use bloodcad_units::{
     Angle, Area, Density, Force, Length, Mass, Pressure, Time, Torque, Typed, Volume,
 };
 
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
-use crate::hint::{hint_of, without_noise};
+use crate::hint::{hint_of, place_text, without_noise};
 use crate::kinds::{AnyCode, Code, Element, Elements, Kind, KindId, Text, Variant};
 use crate::lexer::MOST_INT;
 use crate::machine::{Cause, Flow, GrowingList, Machine, Raised, Real, halt};
@@ -129,10 +131,7 @@ pub fn raised_problem(raised: &Raised) -> Diagnostic {
             } else {
                 [short(&found), short(&expected)]
             };
-            let place = fault.place.map(|place| match place {
-                FaultPlace::Drawing(at) => without_noise(&at.to_string()),
-                FaultPlace::Space(at) => without_noise(&at.to_string()),
-            });
+            let place = fault.place.map(place_text);
             problem.details.extend(place.map(|place| ("near", place)));
             problem.hint = hint_of(fault);
             problem
@@ -292,9 +291,14 @@ closed! {
     OpenEnds, "OpenEnds", [OpenEnds::None, OpenEnds::Low, OpenEnds::High, OpenEnds::Both].map(|own| (own, format!("{own:?}")));
     BoreEnd, "BoreEnd", [BoreEnd::Level, BoreEnd::Sloped, BoreEnd::Uneven].map(|own| (own, format!("{own:?}")));
     LatticeSurface, "LatticeSurface", [LatticeSurface::Gyroid, LatticeSurface::SchwarzP, LatticeSurface::Diamond].map(|own| (own, format!("{own:?}")));
+    ThinParts, "ThinParts", [ThinParts::Refuse, ThinParts::LeaveOut].map(|own| (own, format!("{own:?}")));
     LineEnds, "LineEnds", [LineEnds::Open, LineEnds::Ring].map(|own| (own, format!("{own:?}")));
     WallSide, "WallSide", [WallSide::Front, WallSide::Back, WallSide::Middle].map(|own| (own, format!("{own:?}")));
     FrameBodies, "FrameBodies", [FrameBodies::One, FrameBodies::Several].map(|own| (own, format!("{own:?}")));
+    GearHand, "GearHand", [GearHand::Right, GearHand::Left].map(|own| (own, format!("{own:?}")));
+    ToothPlane, "ToothPlane", [ToothPlane::Normal, ToothPlane::Transverse].map(|own| (own, format!("{own:?}")));
+    GivesWay, "GivesWay", [GivesWay::RingTips, GivesWay::InnerFeet].map(|own| (own, format!("{own:?}")));
+    Undercut, "Undercut", [Undercut::Refused, Undercut::Allowed].map(|own| (own, format!("{own:?}")));
     PrintedFace, "PrintedFace", [PrintedFace::Up, PrintedFace::Upright].map(|own| (own, format!("{own:?}")));
     WhichFault, "FaultCode", WhichFault::all();
     Fit, "Fit", Fit::ALL.map(|fit| (fit, format!("{fit:?}")));
@@ -354,6 +358,10 @@ macro_rules! open_enums {
 }
 
 open_enums! {
+    Follow {
+        "it turns, counterclockwise as seen from the tip of the axis. `ratio` counts its turns for each turn of the first part, and below zero it turns the other way" Turn(around: Axis, ratio: f64) [Follow::Turn { around, ratio }];
+        "it slides by so much for each whole turn of the first part" Slide(along: Direction, per_turn: Length) [Follow::Slide { along, per_turn }];
+    }
     Surface {
         "a plane that faces away from the material" Flat(plane: Plane) [Surface::Flat(plane)];
         "a round wall. `hollow` means that the material lies around it, as in a hole"
@@ -366,6 +374,11 @@ open_enums! {
             Torus(axis: Axis, ring: Length, tube: Length, hollow: bool) [Surface::Torus { axis, ring, tube, hollow }];
         "a curve that is turned around an axis, such as the side of a vase" Turned(axis: Axis) [Surface::Turned { axis }];
         "any other shape" Free() [Surface::Free];
+    }
+    WallWay {
+        "from the faces of the part, like all exact steps" Exact() [WallWay::Exact];
+        "on a grid of cells of this size. No place on a new face is farther off than `error`. `left_out` says how far narrow parts that are missing reach, or zero"
+            Grid(cell: Length, error: Length, left_out: Length) [WallWay::Grid { cell, error, left_out }];
     }
     RoundRoom {
         "all of what was asked for" Enough() [RoundRoom::Enough];
@@ -442,6 +455,67 @@ macro_rules! open_structs {
 }
 
 open_structs! {
+    GearMesh {
+        "where the second gear goes while the first stays, with a tooth in a space" place: Move = |own: &Self| own.place;
+        "between both axes" center_distance: Length = |own: &Self| own.center_distance;
+        "how many teeth touch on average. From 1.2 on the gears run evenly" contact: f64 = |own: &Self| own.contact;
+        "how close the gears come to each other over a whole turn. Facets take up to 0.02 mm of it" gap: Length = |own: &Self| own.gap;
+        "how far the second gear turns for one turn of the first. Below zero it turns the other way" ratio: f64 = |own: &Self| own.ratio;
+    }
+    ToothStress {
+        "the stress at the foot of a tooth, as if one straight tooth took the whole load" bending: Pressure = |own: &Self| own.bending;
+        "how much of it comes from the hollow at the foot, as a factor" concentration: f64 = |own: &Self| own.concentration;
+    }
+    TrainStress {
+        "the gear in the middle" sun: ToothStress = |own: &Self| own.sun;
+        "each planet" planet: ToothStress = |own: &Self| own.planet;
+        "the ring" ring: ToothStress = |own: &Self| own.ring;
+        "the gears have shifts, which the formula leaves out" ignores_shift: bool = |own: &Self| own.ignores_shift;
+    }
+    Walled {
+        "the part" solid: Solid = |own: &Self| own.solid.clone();
+        "how it was made, and how exact it is" way: WallWay = |own: &Self| own.way;
+    }
+    MeshFaults {
+        "edges with a triangle on one side only, as around a hole" open_edges: usize = |own: &Self| own.open_edges;
+        "edges with three or more triangles" crowded_edges: usize = |own: &Self| own.crowded_edges;
+        "edges whose two triangles face opposite ways" turned_edges: usize = |own: &Self| own.turned_edges;
+        "triangles that use a point twice" collapsed: usize = |own: &Self| own.collapsed;
+    }
+    Repaired {
+        "the part, as sound as any other solid" solid: Solid = |own: &Self| own.solid.clone();
+        "what was changed. Look at its `holes` and `dropped` before you go on" report: RepairReport = |own: &Self| own.report.clone();
+    }
+    RepairReport {
+        "all of it in words, a line for each change" told: String = |own: &Self| own.to_string();
+        "the mesh already was a sound solid" unchanged: bool = |own: &Self| own.is_unchanged();
+        "how many points moved onto another one" welded: usize = |own: &Self| own.welded;
+        "the farthest that one of them moved" farthest_move: Length = |own: &Self| own.farthest_move;
+        "how many triangles came twice or had no area" removed: usize = |own: &Self| own.removed;
+        "how many edges were cut in two at a point of the other side" split_edges: usize = |own: &Self| own.split_edges;
+        "how many triangles were turned over" flipped: usize = |own: &Self| own.flipped;
+        "the area of the face that `cut_at` left" cut: Option<Area> = |own: &Self| own.cut;
+        "the holes that were closed. What stood on a missing face leaves no trace" holes: List<FilledHole> = |own: &Self| List(own.holes.clone());
+        "the pieces that were left out" dropped: List<DroppedPiece> = |own: &Self| List(own.dropped.clone());
+        "how many bodies ran into others and became one with them" joined: usize = |own: &Self| own.joined;
+        "how much of the volume is a guess, for all holes together" volume_doubt: Volume = |own: &Self| own.volume_doubt;
+    }
+    FilledHole {
+        "its middle" center: Point3 = |own: &Self| own.center;
+        "the diagonal of the box around it" width: Length = |own: &Self| own.width;
+        "the area of the cover" area: Area = |own: &Self| own.area;
+        "how much the volume differs between the covers that fit, as an estimate" volume_doubt: Volume = |own: &Self| own.volume_doubt;
+    }
+    DroppedPiece {
+        "its middle" center: Point3 = |own: &Self| own.center;
+        "what it encloses, or could enclose if it is open" volume: Volume = |own: &Self| own.volume;
+        "how many triangles it had" triangles: usize = |own: &Self| own.triangles;
+    }
+    FewerTriangles {
+        "the new solid. Checks know how far its faces may be off" solid: Solid = |own: &Self| own.solid.clone();
+        "how many triangles are gone" removed: usize = |own: &Self| own.removed;
+        "no point of the new surface is farther than this from the old one, and the other way around" farthest: Length = |own: &Self| own.farthest;
+    }
     SurfaceSpot {
         "the place" at: Point3 = |own: &Self| own.at;
         "the direction away from the front" front: Direction = |own: &Self| own.front;
@@ -835,8 +909,11 @@ callable! { 7 A a B b C c D d E e G g H h }
 callable! { 8 A a B b C c D d E e G g H h I i }
 callable! { 9 A a B b C c D d E e G g H h I i J j }
 callable! { 10 A a B b C c D d E e G g H h I i J j K k }
+callable! { 11 A a B b C c D d E e G g H h I i J j K k L l }
+callable! { 12 A a B b C c D d E e G g H h I i J j K k L l M m }
 callable! { 14 A a B b C c D d E e G g H h I i J j K k L l M m N n O o }
 callable! { 15 A a B b C c D d E e G g H h I i J j K k L l M m N n O o P p }
+callable! { 18 A a B b C c D d E e G g H h I i J j K k L l M m N n O o P p Q q S s T t }
 
 /// Reads a file of an input
 pub type ReadFile = Rc<dyn Fn(&[u8]) -> Result<AnyCode, Fault>>;

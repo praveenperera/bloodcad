@@ -29,7 +29,10 @@ motion](PORTED-mechanisms.md).
 - `ShapeError` has a kind and, where there is one, a place. It also takes in the kinds of `DrawingError` that the kernel
   uses, so a function has one type of error for both
 - Fields are private. Nothing outside of the kernel can change a mesh or a solid after it was checked
-- Work asks a `Budget` whether it may go on (`budget.rs`). Blood has no such limit. Without a budget nothing changes
+- Work asks a `Budget` whether it may go on (`budget.rs`). Blood has no such limit. Without a budget nothing changes.
+  Every loop counts its steps whose length depends on the shape, unless it goes over the shape only once. What makes a solid
+  counts the triangles before it makes room for them. A function that can fail by the budget alone returns `Limit`, so
+  measurements such as `gap_to`, `self_crossing` and `bodies` can end too. `stress stops` says how soon long work ends
 - Long work goes on several threads (`threads.rs`), with the same results on any number of them. Blood uses one
 
 ## Files with Rust code
@@ -52,7 +55,7 @@ motion](PORTED-mechanisms.md).
 | `drawing` | `drawing.rs`, `drawing/gather.rs`, `path/corner.rs` | Ported. `fillet` and `chamfer` are one step, `cut_corners` |
 | `drawing_error` | `error.rs` | Changed: part of `ShapeError`, see above. |
 | `drawing_mix` | `drawing/mix.rs`, `drawing/mix/*`, `path/tidy.rs`, `side.rs` | Ported |
-| `drawing_offset` | `drawing/offset.rs` | Ported |
+| `drawing_offset` | `drawing/offset.rs` | Changed: a curve that is almost straight becomes lines in `as_arcs`, as short as the fit asks for. Blood takes arcs whose centers are out of reach, and refuses the drawing. So `offset` and `thin_parts` work there too |
 | `drawing_sort` | `drawing/sort.rs` | Ported |
 | `drawing_thin` | `drawing/thin.rs` | Ported |
 | `drawing_widths` | `drawing/widths.rs` | Ported |
@@ -64,17 +67,17 @@ motion](PORTED-mechanisms.md).
 | `fold` | `fold.rs`, `fold/{place,sides,spot,wall}.rs`, `facet.rs` | Ported |
 | `fold_near` | `boolean/thin.rs`, `in_file.rs` | Ported |
 | `font`, `font_cff`, `font_kerning`, `font_outline` | `font.rs`, `font/*` | Ported |
-| `import` | `solid/bodies.rs`, `mesh.rs`, `in_file.rs` | Ported, see [PORTED-files.md](PORTED-files.md) |
+| `import` | `solid/bodies.rs`, `mesh.rs`, `in_file.rs` | Ported, see [PORTED-files.md](PORTED-files.md). Changed: all bodies are taken apart in one pass, not one after the other |
 | `math` | `vector.rs`, `trig.rs` | Changed: functions of angles come from `libm`, see above |
 | `mesh` | `mesh.rs` | Ported |
-| `motion_play`, `motion_search` | `slide.rs`, `slide/{contact,touch}.rs` | Changed: only a straight slide against one other solid. Turns, several neighbors and drives of several parts not yet. A slide has no turn, so what the search adds for one is left out, which changes no number |
-| `path` | `path.rs`, `path/tidy.rs` | Ported |
+| `motion_play`, `motion_search` | `slide.rs`, `slide/{contact,thin,touch}.rs` | Changed: only a straight slide against one other solid. Blood compares the two every 0.2 mm once they touch, and says that a part slides through a wall that is thinner than that. Here each such wall gets a look of its own. Turns, several neighbors and drives of several parts not yet. A slide has no turn, so what the search adds for one is left out, which changes no number |
+| `path` | `path.rs`, `path/tidy.rs` | Changed: a curve gets into a path or loop only with all of its numbers within 1,000,000 mm, also the center of an arc. An arc through points that lie almost on one line is refused as straight. Blood makes such an arc, with its middle off by as much as its height, and then refuses it in `Loop.from_curves` |
 | `path_corner` | `path/corner.rs` | Ported |
 | `path_pen` | `path/pen.rs` | Ported. Left out: steps relative to the pen, such as `h_line`, `v_sagitta_arc`, `half_ellipse` and `tangent_arc`. They only add the place of the pen and call a form that is there |
-| `path_shapes` | `path/shapes.rs`, `affine.rs` (`Affine2`) | Ported. `Curve.line` and `Curve.bezier` left out: write the enum. `Curve.arc_through`, `tangent_arc`, `offset` and `placed` not yet |
+| `path_shapes` | `path/shapes.rs`, `affine.rs` (`Affine2`) | Ported. `Curve.line` and `Curve.bezier` left out: write the enum. `Curve.arc_through`, `tangent_arc`, `offset` and `placed` not yet. New: `Loop::regular`, which stands on a flat side and measures from flat to flat |
 | `path_spline` | `path/spline.rs` | Ported |
-| `plane` | `plane.rs` | Ported |
-| `primitive` | `primitive.rs` | Ported. `box` is called `block`, since `box` is a reserved word |
+| `plane` | `plane.rs` | Ported. `Plane::facing` of the SDK turns a drawing in another way: its y goes up, and its x to the right on a level plane. In Blood a drawing for a lid lies a quarter off the ground, and no check sees that |
+| `primitive` | `primitive.rs` | Ported. An ellipsoid without an end is out of reach, and not too fine as in Blood. `box` is called `block`, since `box` is a reserved word |
 | `printing` | `printing.rs`, `printing/{places,bed}.rs`, `solid/bodies.rs`, `nearest.rs` | Changed: angles and layers are types that only hold good values, so a search cannot refuse them. `print_problems`, `support_volume` and `overhanging_faces` not yet |
 | `printing_air` | `printing/air.rs` | Ported |
 | `printing_crossing` | `tangle/line.rs` | Ported |
@@ -105,19 +108,23 @@ describes the package, which `Cargo.toml` does here.
 
 ## Files without Rust code
 
-They stand by what they are for.
+Other files that are ported stand in the tables of [curves](PORTED-curves.md), [surface detail](PORTED-detail.md),
+[fields and free surfaces](PORTED-fields.md), [files](PORTED-files.md), [mechanisms](PORTED-mechanisms.md) and
+[measuring and features](PORTED-topology.md). `feature_find` and `feature_pockets` are in `features/find.rs` and
+`features/pockets.rs`, `feature_error` is an error of each area, `round_faces` is in `surface/beside.rs` and `edge.rs`, and
+`show` is `Display` here.
+
+These files have no Rust code yet. They stand by what they are for.
 
 | For | Blood files |
 | --- | --- |
 | Curves and paths | `path_noisy`, `path_text` |
 | Sketches with rules, shadows and drawings from wires | `sketch`, `sketch_shadow`, `sketch_wire` |
-| Features of a part | `drag`, `feature`, `feature_drill`, `feature_edit`, `feature_pick`, `feature_remove`, `feature_roof`, `pattern` |
-| Surface detail | `detail_free`, `detail_places`. The rest is in [PORTED-detail.md](PORTED-detail.md) |
-| Free surfaces | `freeform_sweep`. The rest is in [PORTED-fields.md](PORTED-fields.md) |
+| Edits of a feature | `drag`, `feature`, `feature_drill`, `feature_edit`, `feature_join`, `feature_pick`, `feature_remove`, `feature_roof` |
+| Rows and mirrors of a part | `pattern` |
+| Free surfaces | `freeform_sweep` |
 | Joints | `joint`, `joint_ball`, `joint_bayonet`, `joint_box_hinge`, `joint_hinge`, `joint_hinge_pin`, `joint_latch`, `joint_latch_change`, `joint_lid`, `joint_pocket`, `joint_slide`, `joint_snap`, `joint_tongue` |
-| Motion | `motion`, `motion_drop`, `motion_looks`, `motion_path`, `motion_rest` |
 | Measuring and printing | `printing_direction` |
-| Messages | `show` |
 
 ## A fault of Blood that Rust does not have
 

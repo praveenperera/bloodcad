@@ -2,6 +2,7 @@
 
 use super::{Rings, sides_of};
 use crate::bounds::Bounds;
+use crate::budget::{CURVES, Limit, step};
 use crate::facet::{DEEP, Facet, are_folded};
 use crate::tolerance::{JOIN, SPECK};
 use crate::tree::BoxTree;
@@ -46,7 +47,7 @@ impl Rings {
 
     /// Two shares of the path at which the walls pass through each other or fold back, if a search
     /// finds such a place. `shares` holds that of every ring
-    pub(in crate::sweep) fn meeting(&self, shares: &[f64]) -> Option<MeetingPlaces> {
+    pub(in crate::sweep) fn meeting(&self, shares: &[f64]) -> Result<Option<MeetingPlaces>, Limit> {
         let walls = self.wall_facets();
         let middle = |f: &WallFacet| (shares[f.gap] + shares[f.gap + 1]) / 2.0;
         let boxes = walls.iter().map(|w| Bounds::of(&w.facet.at)).collect();
@@ -56,16 +57,17 @@ impl Rings {
         for (own, &room) in walls.iter().zip(&tree.boxes) {
             found.clear();
             tree.collect(room, &mut stack, &mut found);
+            step(CURVES + found.len())?;
             let pierced = found
                 .iter()
                 .map(|&o| &walls[o as usize])
                 .find(|o| o.facet.is_pierced_by(&own.facet));
             if let Some(other) = pierced {
                 let (p, q) = (middle(own), middle(other));
-                return Some(MeetingPlaces {
+                return Ok(Some(MeetingPlaces {
                     near: p.min(q),
                     far: p.max(q),
-                });
+                }));
             }
         }
         let shared = |a: &[V3; 3], b: &[V3; 3]| {
@@ -75,6 +77,7 @@ impl Rings {
         for (t, own) in walls.iter().enumerate() {
             found.clear();
             tree.collect(tree.boxes[t], &mut stack, &mut found);
+            step(CURVES + found.len())?;
             let folds = found.iter().any(|&o| {
                 let other = &walls[o as usize].facet.at;
                 (o as usize) < t
@@ -82,12 +85,12 @@ impl Rings {
                     && are_folded(own.facet.at, *other, SPECK)
             });
             if folds {
-                return Some(MeetingPlaces {
+                return Ok(Some(MeetingPlaces {
                     near: middle(own),
                     far: middle(own),
-                });
+                }));
             }
         }
-        None
+        Ok(None)
     }
 }

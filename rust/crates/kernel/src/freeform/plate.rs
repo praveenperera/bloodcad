@@ -1,5 +1,6 @@
 //! The smoothest height over a plane through some points
 
+use crate::budget::{Limit, step};
 use crate::tolerance::SPECK;
 use crate::trig::ln;
 use crate::vector::{V2, V3, v2};
@@ -14,6 +15,9 @@ enum Spare {
     /// as it began. It needs slopes all around
     Change,
 }
+
+/// The steps of finding how one point pulls at a place
+const PULL: usize = 4;
 
 /// The smoothest height over a plane through points, with slopes at some places
 ///
@@ -103,8 +107,8 @@ impl Spare {
 impl Plate {
     /// The plate through `points`, which give the place by x and y and the height by z
     ///
-    /// `None` where they do not decide it
-    pub(super) fn new(points: &[V3], leans: &[Lean]) -> Option<Self> {
+    /// `None` where they do not decide it. Fails only when the budget is used up
+    pub(super) fn new(points: &[V3], leans: &[Lean]) -> Result<Option<Self>, Limit> {
         let (n, m) = (points.len(), leans.len());
         let spare = if m == 0 { Spare::Bend } else { Spare::Change };
         let share = 1.0 / n as f64;
@@ -115,7 +119,7 @@ impl Plate {
             .iter()
             .fold(0.0, |most: f64, p| most.max((v2(p.x, p.y) - middle).len()));
         if scale <= SPECK {
-            return None;
+            return Ok(None);
         }
         let places: Vec<V2> = points
             .iter()
@@ -133,6 +137,7 @@ impl Plate {
         let terms = spare.terms();
         let mut e = Equations::new(n + m + terms);
         for (i, &q) in places.iter().enumerate() {
+            step(PULL * (i + m))?;
             e.right[i] = points[i].z / scale;
             for (j, &other) in places[..i].iter().enumerate() {
                 e.set(i, j, spare.pull((q - other).len()).value);
@@ -155,6 +160,7 @@ impl Plate {
             },
         ) in bent.iter().enumerate()
         {
+            step(PULL * i)?;
             e.right[n + i] = slope;
             for (j, other) in bent[..i].iter().enumerate() {
                 let d = q - other.at;
@@ -174,10 +180,12 @@ impl Plate {
                 e.set(n + i, n + m + k, p);
             }
         }
-        let found = e.solve()?;
+        let Some(found) = e.solve()? else {
+            return Ok(None);
+        };
         let mut base = [0.0; 6];
         base[..terms].copy_from_slice(&found[n + m..]);
-        Some(Self {
+        Ok(Some(Self {
             spare,
             places,
             weights: found[..n].to_vec(),
@@ -186,7 +194,12 @@ impl Plate {
             base,
             middle,
             scale,
-        })
+        }))
+    }
+
+    /// The steps of finding a [`rise`](Self::rise)
+    pub(super) fn steps(&self) -> usize {
+        PULL * (self.places.len() + self.leans.len())
     }
 
     pub(super) fn rise(&self, at: V2) -> Rise {
@@ -252,16 +265,20 @@ impl Equations {
         self.left[j * self.size + i] = value;
     }
 
-    /// The numbers that fulfill all equations, if they decide them
-    fn solve(self) -> Option<Vec<f64>> {
+    /// The numbers that fulfill all equations, if they decide them. Fails only when the budget is
+    /// used up
+    fn solve(self) -> Result<Option<Vec<f64>>, Limit> {
         /// A smaller number to divide by comes from rounding
         const LEAST_PIVOT: f64 = 1e-13;
+        /// So many numbers of a row change in one step
+        const AT_ONCE: usize = 8;
         let Self {
             size: n,
             mut left,
             mut right,
         } = self;
         for k in 0..n {
+            step((n - k) * (n - k) / AT_ONCE)?;
             let mut best = k;
             for i in k + 1..n {
                 if left[i * n + k].abs() > left[best * n + k].abs() {
@@ -270,7 +287,7 @@ impl Equations {
             }
             let is_decided = left[best * n + k].abs() > LEAST_PIVOT;
             if !is_decided {
-                return None;
+                return Ok(None);
             }
             let (done, below) = left.split_at_mut((k + 1) * n);
             let own = &mut done[k * n..];
@@ -295,7 +312,7 @@ impl Equations {
             let sum = (i + 1..n).fold(right[i], |sum, j| sum - row[j] * right[j]);
             right[i] = sum / row[i];
         }
-        Some(right)
+        Ok(Some(right))
     }
 }
 
@@ -312,7 +329,7 @@ mod tests {
             v3(0.0, 10.0, -2.0),
             v3(10.0, 10.0, 5.0),
         ];
-        let plate = Plate::new(&points, &[]).unwrap();
+        let plate = Plate::new(&points, &[]).unwrap().unwrap();
         for p in points {
             assert!((plate.rise(v2(p.x, p.y)).height - p.z).abs() < 1e-12);
         }
@@ -330,7 +347,10 @@ mod tests {
                 slope: at.x / 10.0,
             })
             .collect();
-        let r = Plate::new(&bowl, &leans).unwrap().rise(v2(1.3, 2.2));
+        let r = Plate::new(&bowl, &leans)
+            .unwrap()
+            .unwrap()
+            .rise(v2(1.3, 2.2));
         assert!((r.height - 1.3 * 1.3 / 20.0).abs() < 1e-9);
         assert!((r.slope - v2(0.13, 0.0)).len() < 1e-9 && (r.xx - 0.1).abs() < 1e-8);
     }
@@ -338,8 +358,8 @@ mod tests {
     #[test]
     fn points_that_do_not_decide_a_plate_give_none() {
         let line = [ORIGIN_UP, v3(1.0, 1.0, 0.0), v3(2.0, 2.0, 5.0)];
-        assert!(Plate::new(&line, &[]).is_none());
-        assert!(Plate::new(&[ORIGIN_UP], &[]).is_none());
+        assert!(Plate::new(&line, &[]).unwrap().is_none());
+        assert!(Plate::new(&[ORIGIN_UP], &[]).unwrap().is_none());
     }
 
     const ORIGIN_UP: V3 = v3(0.0, 0.0, 1.0);

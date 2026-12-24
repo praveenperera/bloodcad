@@ -39,7 +39,7 @@ use crate::tolerance::Tolerance;
 use crate::vector::{V2, V3};
 use error::{
     TrimmedError,
-    TrimmedErrorKind::{BrokenOutline, NoCorner, OpenEdge},
+    TrimmedErrorKind::{BrokenOutline, NoCorner, NoPlainSurface, OpenEdge},
 };
 use rings::without_edge_seams;
 
@@ -146,12 +146,19 @@ impl TrimmedBody {
             })
             .collect::<Result<Table<EdgeNumber, Vec<V3>>, TrimmedError>>()?;
         let mut most = 0.0f64;
-        for f in self.faces.iter() {
+        for (face, f) in self.faces.numbered() {
             let sheet = f.surface.sheet(tolerance);
             let mut near: Option<V2> = None;
             for &p in f.outlines.iter().flatten().flat_map(|u| &places[u.edge]) {
                 let far = match &sheet {
-                    None => f.surface.record().distance(p),
+                    // 0 would say that the edges fit
+                    None => f
+                        .surface
+                        .record()
+                        .round_gap(p)
+                        .ok_or(NoPlainSurface { face }.at(p))?
+                        .off
+                        .abs(),
                     Some(s) => {
                         let uv = s.nearest(p, near);
                         near = Some(uv);

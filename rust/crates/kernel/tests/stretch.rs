@@ -18,7 +18,7 @@ fn assert_near(found: f64, wanted: f64, off: f64) {
 
 #[track_caller]
 fn assert_sound(s: &Solid) {
-    assert_eq!(s.self_crossing(), None);
+    assert_eq!(s.self_crossing(), Ok(None));
     assert!(s.volume() > 0.0);
 }
 
@@ -214,7 +214,11 @@ fn a_slab_between_two_thick_ends_lets_them_touch() {
         .union(&box_at(small, v3(10.0, 0.0, 0.0)))
         .unwrap();
     let missed = StretchErrorKind::Missed;
-    assert_eq!(kind_of(apart.stretched(side_at(7.0), 3.0)), missed);
+    for by in [3.0, -1.0, -2.0] {
+        assert_eq!(kind_of(apart.stretched(side_at(7.0), by)), missed);
+    }
+    // nor does one whose slab is all of the air between them
+    assert_eq!(kind_of(apart.stretched(side_at(10.0), -5.0)), missed);
     assert_eq!(kind_of(bone.stretched(side_at(31.0), 3.0)), missed);
     assert_eq!(kind_of(bone.stretched(side_at(5.0), -6.0)), missed);
     let long = bone.stretched(side_at(15.0), 5.0).unwrap();
@@ -497,6 +501,64 @@ fn holes_behind_a_moved_face_stay_however_close_they_are() {
 }
 
 #[test]
+fn a_face_with_a_pocket_right_behind_it_cannot_go_back() {
+    let bar = box_at(v3(10.0, 10.0, 10.0), ORIGIN);
+    for (skin, has_room) in [(5e-5, false), (7e-5, false), (1e-3, true)] {
+        let pocket = box_at(v3(2.0, 4.0, 4.0), v3(8.0 - skin, 3.0, 3.0));
+        let part = bar.cut(&pocket).unwrap();
+        let end = end_at(&part, 10.0);
+        let refused = part.stretched_at(&end, -1.0).unwrap_err();
+        assert!(refused.place.is_some());
+        let StretchErrorKind::TooLarge { most } = refused.kind else {
+            assert_eq!(refused.kind, StretchErrorKind::NotStraight);
+            assert!(!has_room);
+            continue;
+        };
+        assert!(has_room);
+        // what the refusal says is possible
+        let made = part.stretched_at(&end, -most).unwrap();
+        assert_near(made.bounds().high.x, 10.0 - most, 1e-9);
+    }
+}
+
+#[test]
+fn a_part_that_is_straight_to_its_back_keeps_material_there() {
+    let lip = |room: f64| {
+        let outline = [
+            v2(0.0, 0.0),
+            v2(room, 0.0),
+            v2(room + 2.0, 2.0),
+            v2(room + 2.0, 8.0),
+            v2(room, 10.0),
+            v2(0.0, 10.0),
+        ];
+        raised(Loop::polygon(&outline).unwrap(), 5.0, Tolerance::STANDARD)
+    };
+    let part = lip(8.0);
+    let end = end_at(&part, 10.0);
+    for by in [-9.0, -8.0] {
+        let refused = part.stretched_at(&end, by).unwrap_err();
+        assert!(refused.place.is_some());
+        let StretchErrorKind::TooLarge { most } = refused.kind else {
+            panic!("{refused}");
+        };
+        assert_near(most, 8.0, 1e-4);
+        let made = part.stretched_at(&end, -most).unwrap();
+        assert_near(made.bounds().size().x, 10.0 - most, 1e-9);
+    }
+    // the same with a bar behind the straight piece, which stays
+    let bar = box_at(v3(3.0, 20.0, 5.0), v3(-3.0, -5.0, 0.0));
+    let held = part.union(&bar).unwrap();
+    let made = held.stretched_at(&end_at(&held, 10.0), -8.0).unwrap();
+    assert_near(made.volume(), 300.0 + 80.0, 1e-3);
+    let thin = lip(5e-5);
+    let end = end_at(&thin, 2.0);
+    let refused = thin.stretched_at(&end, -1.0).unwrap_err();
+    assert_eq!(refused.kind, StretchErrorKind::NotStraight);
+    assert!(refused.place.is_some());
+}
+
+#[test]
 fn a_face_on_a_slanted_part_moves_along_its_normal() {
     let part = rounded_block();
     for way in [Affine::turn_z(33.0), slant()] {
@@ -548,5 +610,56 @@ fn a_part_from_a_grid_keeps_the_error_of_its_faces() {
             .into_iter()
             .filter(|&f| made.grid_error(f) == 0.0);
         assert_eq!(exact.count(), 5);
+    }
+}
+
+#[test]
+fn a_thin_wall_that_is_left_behind_the_slab_moves_no_corner() {
+    // a bar as wide as given around y = 0, with a slot from x to x, down to a height
+    let slotted = |[l, w, h]: [f64; 3], slots: &[[f64; 3]]| {
+        let bar = box_at(v3(l, w, h), v3(0.0, -w / 2.0, 0.0));
+        slots.iter().fold(bar, |bar, &[from, to, floor]| {
+            let slot = box_at(v3(to - from, 2.0 * w, 2.0 * h), v3(from, -w, floor));
+            bar.cut(&slot).unwrap()
+        })
+    };
+    let bars = [
+        slotted(
+            [110.49774328100919, 24.405803189997116, 2.1215682896619845],
+            &[
+                [91.02357598790387, 107.18281098257891, 1.5147388849770131],
+                [102.2611652738028, 102.58413569889711, 1.1772881729457856],
+            ],
+        ),
+        slotted(
+            [161.6801038519061, 29.47147855312633, 2.5471963377845546],
+            &[[142.32570032244428, 156.8297007363489, 1.2357966932492932]],
+        ),
+        // the round wall of a hole
+        slotted(
+            [18.80596497058778, 52.80141390948041, 3.871418755753155],
+            &[],
+        )
+        .cut(&rod(
+            2.2662837187907443,
+            12.0,
+            v3(5.941415748969634, 13.655466214494554, -4.0),
+            Direction::Z,
+        ))
+        .unwrap(),
+    ];
+    for bar in bars {
+        let long = bar.bounds().high.x;
+        let end = end_at(&bar, long);
+        let refused = bar.stretched_at(&end, -0.99 * long).unwrap_err();
+        let StretchErrorKind::TooLarge { most } = refused.kind else {
+            panic!("{refused}");
+        };
+        for less in [0.0, 5e-5, 1e-4, 1e-3] {
+            let by = most - less;
+            let made = bar.stretched_at(&end, -by).unwrap();
+            let size = bar.bounds().size();
+            assert_near(made.volume(), bar.volume() - by * size.y * size.z, 1e-8);
+        }
     }
 }

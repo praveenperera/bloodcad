@@ -5,6 +5,7 @@ use super::super::stations::Station;
 use super::WALL_SLACK;
 use super::corner::corner_ways;
 use super::ring::level_ring;
+use crate::budget::{Limit, step};
 use crate::tolerance::{JOIN, SPECK};
 use crate::vector::V3;
 
@@ -82,7 +83,7 @@ pub(super) fn wall_cuts(
     stops: &[Station],
     shift: Option<usize>,
     thickness: f64,
-) -> Vec<usize> {
+) -> Result<Vec<usize>, Limit> {
     let n = rows[0].len();
     let halves: Vec<Vec<V3>> = rows.iter().map(|r| ring_cut(r, &vec![2; n])).collect();
     let twice = shift.map(|by| 2 * by);
@@ -93,6 +94,7 @@ pub(super) fn wall_cuts(
         rows.len()
     };
     for k in 0..count {
+        step(4 * n)?;
         let least = wall_leans(&halves, stops, twice, k);
         for (own, both) in pieces.iter_mut().zip(least.as_chunks::<2>().0) {
             // a straight wall misses the true one by this much in the middle of the side
@@ -133,5 +135,5 @@ pub(super) fn wall_cuts(
     if let Some(by) = shift {
         even_at_seam(&mut out, by);
     }
-    out
+    Ok(out)
 }

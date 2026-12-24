@@ -1,6 +1,7 @@
 //! Everything that a convex tool covers while it moves through a solid
 
 use crate::affine::Affine;
+use crate::budget::{check_budget, step};
 use crate::error::ShapeErrorKind::TooFine;
 use crate::hull::HullError;
 use crate::ids::{Side, Table, Triangle};
@@ -52,6 +53,7 @@ impl Solid {
         // of it
         let mut parts = vec![self.moved(Affine::shift(tool.centroid()))?];
         for piece in self.flat_pieces()? {
+            check_budget()?;
             parts.push(swept(&piece)?);
         }
         let parts: Vec<&Self> = parts.iter().collect();
@@ -64,6 +66,7 @@ impl Solid {
         let mut marked = seen.clone();
         let mut out = Vec::new();
         for t in self.triangles() {
+            step(1)?;
             if seen[t] {
                 continue;
             }

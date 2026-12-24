@@ -73,7 +73,7 @@ fn wall_cap(ring: &[V3], outline: &[usize], normal: V3) -> Result<Vec<[PointId; 
         loops.push(points);
         start += n;
     }
-    let triangles = Region::new(loops)?.triangles();
+    let triangles = Region::new(loops)?.triangles()?;
     Ok(triangles.iter().map(|t| t.map(|p| ids[p.row()])).collect())
 }
 

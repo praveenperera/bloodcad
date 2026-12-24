@@ -73,6 +73,6 @@ impl Wire {
             )?;
             curves.extend_from_slice(arc.curves());
         }
-        Ok(Self::of_curves(curves))
+        Ok(Self::chained(curves))
     }
 }

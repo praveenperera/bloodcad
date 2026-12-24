@@ -20,7 +20,7 @@ fn centered(x: f64, y: f64, z: f64) -> Solid {
 
 fn whole(s: Result<Solid, ShapeError>) -> Solid {
     let s = s.unwrap();
-    assert_eq!(s.self_crossing(), None);
+    assert_eq!(s.self_crossing(), Ok(None));
     assert!(s.to_mesh().to_solid().is_ok(), "not closed");
     s
 }
@@ -374,7 +374,7 @@ fn a_slot_for_a_dovetail_gets_wider_down_to_the_far_side() {
     let wide = 6.0 + 20.0 * tan(FRAC_PI_6);
     let wanted = 4000.0 - 20.0 * 10.0 * (6.0 + wide) / 2.0;
     assert_near(made.volume(), wanted, 1e-6);
-    assert_eq!(made.bodies().len(), 2);
+    assert_eq!(made.bodies().unwrap().len(), 2);
 }
 
 #[test]

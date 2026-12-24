@@ -149,7 +149,7 @@ impl Layer<'_> {
             Err(_) => {}
         }
         let base: Vec<[V3; 3]> = edge.windows(2).map(|w| [w[0], w[1], w[1]]).collect();
-        if let Some(made) = self.spec.convex_piece(&rings.concat(), &base) {
+        if let Some(made) = self.spec.convex_piece(&rings.concat(), &base)? {
             out.push(made);
             return Ok(());
         }

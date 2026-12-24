@@ -295,6 +295,13 @@ fn a_part_gets_as_much_shorter_as_the_fault_says() {
     assert!(fault.place.is_some());
     let beside = Plane::facing(at(31.0, 0.0, 0.0), Direction::X).unwrap();
     assert_eq!(code(bracket.stretched(beside, mm(5.0))), FaultCode::Missed);
+    // a plane between two bodies has nothing to make longer or shorter
+    let block = |x| Solid::block(mm(5.0), mm(5.0), mm(5.0), at(x, 0.0, 0.0)).unwrap();
+    let apart = block(0.0).join(&block(20.0)).unwrap();
+    let between = Plane::facing(at(10.0, 0.0, 0.0), Direction::X).unwrap();
+    for by in [3.0, -3.0] {
+        assert_eq!(code(apart.stretched(between, mm(by))), FaultCode::Missed);
+    }
     let nothing = bracket.stretched(across, Length::ZERO);
     assert_eq!(code(nothing), FaultCode::BadSize);
     let other = bar.find_face(&faces().facing(Direction::X)).unwrap();

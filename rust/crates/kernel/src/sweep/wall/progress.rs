@@ -9,6 +9,7 @@ use super::moved::{Closed, Move, MovedRing, moved_ring, side_before};
 use super::ring::{is_convex, level_ring, ring_area, rings_gap, side_has_room};
 use super::skin::{Beside, WallSkin};
 use super::{WALL_SLACK, WallSide};
+use crate::budget::{CURVES, step};
 use crate::tolerance::{SPECK, Tolerance};
 use crate::vector::V3;
 
@@ -261,6 +262,7 @@ impl Walling<'_> {
         let turns = stop.is_corner();
         let (row, normal) = level_ring(&rows[k], &stop);
         let n = row.len();
+        step(CURVES * n)?;
         let level = Level {
             corners: (0..n)
                 .map(|i| WallCorner::new(&row, i, normal, side))
@@ -294,7 +296,7 @@ impl Walling<'_> {
             if turns {
                 slide(&mut level, stop.at, normal, normal);
             }
-            if rings_gap(&level, row) < wall - slack {
+            if rings_gap(&level, row)? < wall - slack {
                 return Err(self.no_room(k));
             }
             // where the wall parts the passage, one part of it vanishes
@@ -488,6 +490,7 @@ impl Walling<'_> {
     ) -> Result<WalledGap, SweepError> {
         let (wall, slack) = (self.side.wall(), self.slack);
         let n = r.points.len();
+        step(CURVES * n)?;
         // how far the wall is from being even, and whether that is too far
         let mut off = 0f64;
         let mut uneven = false;

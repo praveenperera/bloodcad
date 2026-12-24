@@ -72,7 +72,9 @@ impl Rim {
         }
         match self.rounded(&self.edges) {
             Ok(whole) => {
-                assert!(whole.to_mesh().to_solid().is_ok() && whole.self_crossing().is_none());
+                assert!(
+                    whole.to_mesh().to_solid().is_ok() && whole.self_crossing().unwrap().is_none()
+                );
                 let taken = self.block.volume() - right.volume();
                 Rounded::Off((whole.volume() - right.volume()).abs() / taken)
             }

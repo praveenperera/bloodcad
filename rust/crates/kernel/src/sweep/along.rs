@@ -9,13 +9,14 @@ use super::laws::{
     GuideGrowth, SizeLaws, SweepLaw, SweepSize, SweepSizes, SweepTwist, check_shares,
 };
 use super::outline::{SweepChange, SweepOutline};
-use super::rings::{RingEnds, Rings, shift_of_cut};
+use super::rings::{RingEnds, Rings, check_walls, shift_of_cut};
 use super::stations::{
     LEANING_WAYS, Station, SweepMotion, check_bends, crease_stations, leaning_stations,
     more_stations, pieces_between,
 };
 use super::wall::{SweepWall, WallSide, capped_ends, closing_ring, rough_wall, walled};
 use crate::affine::Affine;
+use crate::budget::{Limit, step};
 use crate::plane::Direction;
 use crate::profile::Profile;
 use crate::solid::Solid;
@@ -188,7 +189,9 @@ impl Followed<'_> {
     fn rows(&self, stops: &[Station]) -> Result<Vec<Vec<V3>>, SweepError> {
         let frames = self.frames(stops)?;
         let SweepSizes { x, y, right, up } = &self.motion.sizes;
+        let points = self.outline.point_count();
         let row = |(stop, frame): (&Station, &Affine)| {
+            step(points)?;
             let share = stop.share;
             let size = Affine {
                 x: v3(x.at(share), 0.0, 0.0),
@@ -208,9 +211,9 @@ impl Followed<'_> {
             if stop.is_corner() || stop.leans() {
                 slide(&mut ring, stop.at, frame.z, stop.normal());
             }
-            ring
+            Ok(ring)
         };
-        Ok(stops.iter().zip(&frames).map(row).collect())
+        stops.iter().zip(&frames).map(row).collect()
     }
 
     /// The rings of a path with sharp corners, which lean over beside them where the walls are bent
@@ -248,7 +251,7 @@ impl Followed<'_> {
             proof = made(clear, Leaning::Proof)?;
         }
         let straight = made(clear, Leaning::Never)?;
-        if most_apart(&proof, &straight) <= CORNER_CHORDS * chord {
+        if most_apart(&proof, &straight)? <= CORNER_CHORDS * chord {
             Ok(straight)
         } else {
             made(clear, Leaning::Enough)
@@ -272,10 +275,11 @@ enum Leaning {
 
 /// How far the points of an outline are on their way from where they are in other rings along the
 /// same path, at most
-fn most_apart((stops, rows): &RingsAlong, (others, places): &RingsAlong) -> f64 {
+fn most_apart((stops, rows): &RingsAlong, (others, places): &RingsAlong) -> Result<f64, Limit> {
     let last = others.len() - 1;
     let mut most = 0f64;
     for (stop, row) in stops.iter().zip(rows) {
+        step(4 * row.len())?;
         // a ring that leans has points beside the rings before and after its own piece
         let next = others.partition_point(|s| s.share < stop.share);
         let near = next.saturating_sub(2)..(next + 2).min(last);
@@ -288,7 +292,7 @@ fn most_apart((stops, rows): &RingsAlong, (others, places): &RingsAlong) -> f64 
             most = most.max(gap);
         }
     }
-    most
+    Ok(most)
 }
 
 /// Slides points along a direction into the plane through `at`
@@ -333,7 +337,7 @@ impl SweepOutline {
             even.extend((1..n).map(|j| a.toward(b, j as f64 / n as f64)));
             even.push(b);
         }
-        let marked = lines.stops(&even);
+        let marked = lines.stops(&even)?;
         let stops: Vec<Station> = marked.iter().map(|m| m.stop).collect();
         let closed = path.is_closed();
         let frames = sweep_frames(&stops, closed, &o.frame, o.up, o.tolerance)?;
@@ -412,9 +416,12 @@ impl SweepOutline {
             closed,
         };
         let mut stops = path.stations_with(self, &motion, length, o.tolerance)?;
+        let points = self.point_count();
+        check_walls(points, stops.len() - 1)?;
         let mut rows = followed.rows(&stops)?;
         let more = more_stations(&stops, &rows, &self.outline, o.tolerance);
         if more.len() > stops.len() {
+            check_walls(points, more.len() - 1)?;
             stops = more;
             rows = followed.rows(&stops)?;
         }
@@ -443,7 +450,7 @@ impl SweepOutline {
         };
         let proven = |stops: &[Station], rows: &[Vec<V3>]| {
             if around > 0.0 {
-                check_bends(&rough_wall(rows, stops, around), stops, length)?;
+                check_bends(&rough_wall(rows, stops, around)?, stops, length)?;
             }
             check_bends(rows, stops, length)
         };
@@ -530,8 +537,10 @@ fn refusal(
         };
     }
     let shares: Vec<f64> = stops.iter().map(|s| s.share).collect();
-    let Some(m) = rings.meeting(&shares) else {
-        return e;
+    let m = match rings.meeting(&shares) {
+        Ok(Some(places)) => places,
+        Ok(None) => return e,
+        Err(limit) => return limit.into(),
     };
     let along = in_hundredths(m.near * length);
     if let Some(side) = side {

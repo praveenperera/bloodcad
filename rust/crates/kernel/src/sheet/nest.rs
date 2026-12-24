@@ -2,6 +2,7 @@
 
 use crate::affine::Affine;
 use crate::around::pair_turned;
+use crate::budget::step;
 use crate::error::ShapeError;
 use crate::path::Loop;
 use crate::profile::Profile;
@@ -55,6 +56,7 @@ impl Nest {
         let mut least = vec![f64::INFINITY; n];
         for (j, holed) in profiles.iter().enumerate() {
             for (lap, hole) in holed.loops().iter().enumerate().skip(1) {
+                step(n)?;
                 let bounds = hole.bounds();
                 let size = hole.area().abs();
                 for (i, p) in profiles.iter().enumerate() {
@@ -163,7 +165,7 @@ impl Pairing<'_> {
                 up,
                 group.turn,
                 |x, y| a.held[here[x]].whole == b.held[there[y]].whole,
-            );
+            )?;
             let Some(order) = order else {
                 return Ok(None);
             };
@@ -190,7 +192,7 @@ impl Pairing<'_> {
                         up,
                         turn,
                         |k, l| a.held[i].holes[k] == b.held[j].holes[l],
-                    );
+                    )?;
                     let Some(within) = within else {
                         return Ok(None);
                     };

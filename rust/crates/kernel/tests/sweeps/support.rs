@@ -80,7 +80,7 @@ pub(crate) fn assert_near(is: f64, should: f64, slack: f64) {
 #[track_caller]
 pub(crate) fn sound(made: Result<Solid, SweepError>) -> Solid {
     let s = made.unwrap();
-    assert_eq!(s.self_crossing(), None);
+    assert_eq!(s.self_crossing(), Ok(None));
     assert!(s.to_mesh().to_solid().is_ok(), "not closed");
     s
 }

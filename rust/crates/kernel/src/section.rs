@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use crate::affine::Affine;
 use crate::boolean::left_over;
+use crate::budget::check_budget;
 use crate::curve::{Curve, MEET};
 use crate::drawing::{Drawing, FillRule};
 use crate::error::ShapeError;
@@ -31,6 +32,7 @@ impl Solid {
     /// Where the plane runs along a face, the section is the one just in front of it. Gives none
     /// when the plane passes beside the solid or only touches it
     pub fn section(&self, on: Plane) -> Result<Option<Sheet>, ShapeError> {
+        check_budget()?;
         let drawing = match self.plain_section(on) {
             Some(drawing) => Some(drawing),
             None => self.cut_section(on)?,

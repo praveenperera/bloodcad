@@ -8,6 +8,7 @@ mod tests;
 use std::fmt;
 
 use crate::boolean::Halves;
+use crate::budget::Limit;
 use crate::chosen::ChosenFaces;
 use crate::error::{ShapeError, ShapeErrorKind};
 use crate::gap::Meeting;
@@ -126,6 +127,12 @@ pub enum LapError {
         /// The middle of the smallest body
         at: V3,
     },
+}
+
+impl From<Limit> for LapError {
+    fn from(limit: Limit) -> Self {
+        ShapeError::from(limit).into()
+    }
 }
 
 impl From<ShapeError> for LapError {
@@ -309,7 +316,9 @@ impl<'a> Lap<'a> {
             .ok_or(LapError::EndMissed)?;
         size_from("end", short, JOINT_WALL + 2.0 * (cut + inset))?;
         if back.shell_count() > self.shells_behind {
-            return Err(LapError::Loose { at: smallest(back) });
+            return Err(LapError::Loose {
+                at: smallest(back)?,
+            });
         }
         let whole = self
             .wall
@@ -318,17 +327,17 @@ impl<'a> Lap<'a> {
             .ok_or(LapError::CutMissed)?;
         if front.shell_count() > whole.shell_count() {
             return Err(LapError::Loose {
-                at: smallest(front),
+                at: smallest(front)?,
             });
         }
         let least = spec.gaps.least();
-        let gap = match back.meeting(front) {
+        let gap = match back.meeting(front)? {
             Meeting::Apart { gap } => gap,
             Meeting::Overlaps { .. } | Meeting::Unclear => 0.0,
         };
         if gap < least - slack {
             return Err(LapError::Tight {
-                at: back.closest_points(front).first,
+                at: back.closest_points(front)?.first,
                 gap,
                 least,
             });
@@ -338,7 +347,7 @@ impl<'a> Lap<'a> {
             .ok_or(LapError::CannotFollow {
                 at: spec.at.origin(),
             })?
-            .closest_points(front);
+            .closest_points(front)?;
         if near.distance < clearance - slack {
             return Err(LapError::Tight {
                 at: near.first,
@@ -380,7 +389,7 @@ fn check_thickness(
         let Some(part) = between(piece, ahead(from, low)?, ahead(to, high)?)? else {
             continue;
         };
-        match part.thinnest(Taper::STANDARD).wall {
+        match part.thinnest(Taper::STANDARD)?.wall {
             Some(span) if span.size < JOINT_WALL - slack => thin = Some(span),
             _ => return Ok(()),
         }
@@ -419,10 +428,10 @@ fn between(s: &Solid, from: Plane, to: Plane) -> Result<Option<Solid>, ShapeErro
 }
 
 /// The middle of the smallest body
-fn smallest(s: &Solid) -> V3 {
-    let bodies = s.bodies();
+fn smallest(s: &Solid) -> Result<V3, Limit> {
+    let bodies = s.bodies()?;
     let least = bodies
         .iter()
         .min_by(|a, b| by_size(&a.volume(), &b.volume()));
-    least.unwrap_or(s).centroid()
+    Ok(least.unwrap_or(s).centroid())
 }

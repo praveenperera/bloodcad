@@ -201,7 +201,7 @@ fn a_drawing_turns_around_a_leaning_axis_as_around_an_upright_one() {
     let leaning = turned(&blade, plane).unwrap();
     assert_near(leaning.volume(), upright.volume(), 1e-9);
     assert_near(leaning.area(), upright.area(), 1e-9);
-    assert_eq!(leaning.self_crossing(), None);
+    assert_eq!(leaning.self_crossing(), Ok(None));
     // the same with the profile on the other side
     let left = blade.moved(Affine2::shift(-12.0, 0.0)).unwrap();
     assert_near(

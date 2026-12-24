@@ -11,6 +11,7 @@ use super::{
 };
 use crate::assembly::Assembly;
 use crate::fault::{Fault, Result};
+use crate::motion::Motion;
 use crate::part::Part;
 use crate::place::{Axis, Direction, Move};
 use crate::solid::Solid;
@@ -68,6 +69,7 @@ pub struct GearDrive {
     pub follow: Follow,
     /// How many teeth touch on average. From 1.2 on the drive runs evenly
     pub contact: f64,
+    made: kernel::GearDrive,
 }
 
 impl GearDrive {
@@ -77,9 +79,23 @@ impl GearDrive {
             place: Move(drive.place.map()),
             follow: drive.follow.into(),
             contact: drive.contact,
-            first: Solid::from_kernel(drive.first),
-            second: Solid::from_kernel(drive.second),
+            first: Solid::from_kernel(drive.first.clone()),
+            second: Solid::from_kernel(drive.second.clone()),
+            made: drive,
         })
+    }
+
+    /// The drive in motion while the first part turns by one tooth, with the parts `first` and
+    /// `second`
+    ///
+    /// Every tooth meets the other part in the same way, so this shows all that can happen. Add
+    /// your own parts to see whether they stay clear too
+    pub fn motion(&self) -> Result<Motion<Angle>> {
+        let range = [Angle::ZERO, Angle::degrees(self.made.tooth)];
+        self.made
+            .motion()
+            .map(|m| Motion::of_kernel(m, range))
+            .map_err(|e| Fault::of_motion::<Angle>(e, Length::ZERO))
     }
 
     /// Both parts in place, named after the drive, such as `lift-first` and `lift-second`

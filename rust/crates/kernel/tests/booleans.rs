@@ -50,7 +50,7 @@ fn assert_sound(s: &Solid) {
         assert_eq!((s.corners()[g], s.corners()[g.after()]), (to, from));
         assert!(seen.insert((from, to)), "an edge comes twice");
     }
-    assert_eq!(s.self_crossing(), None);
+    assert_eq!(s.self_crossing().unwrap(), None);
 }
 
 #[track_caller]
@@ -142,10 +142,13 @@ fn cutting_everything_away_fails_and_a_sealed_cavity_is_a_second_surface() {
     assert_refused(a.cut(&cube(3.0, 0.0, 0.0, 0.0)), ShapeErrorKind::Nothing);
     assert_refused(a.cut(&a), ShapeErrorKind::Nothing);
     let hollow = a.cut(&cube(1.0, 0.0, 0.0, 0.0)).unwrap();
-    assert_eq!((hollow.shell_count(), hollow.bodies().len()), (2, 1));
+    assert_eq!(
+        (hollow.shell_count(), hollow.bodies().unwrap().len()),
+        (2, 1)
+    );
     assert_near(hollow.volume(), 7.0, 1e-12);
     let apart = a.union(&cube(1.0, 5.0, 0.0, 0.0)).unwrap();
-    assert_eq!((apart.shell_count(), apart.bodies().len()), (2, 2));
+    assert_eq!((apart.shell_count(), apart.bodies().unwrap().len()), (2, 2));
     assert_near(apart.volume(), 9.0, 1e-12);
 }
 
@@ -446,7 +449,7 @@ fn a_boolean_keeps_a_wall_that_a_file_can_just_hold() {
         let s = stood(10.0, 10.0, 10.0, ORIGIN)
             .cut(&stood(4.0, 4.0, 4.0, v3(3.0, 3.0, 6.0 - thin)))
             .unwrap();
-        assert_eq!((s.shell_count(), s.bodies().len()), (2, 1));
+        assert_eq!((s.shell_count(), s.bodies().unwrap().len()), (2, 1));
         assert_near(s.volume(), 936.0, 1e-6);
         assert!(fits_a_file(&s));
     }
@@ -467,7 +470,7 @@ fn closing_a_wall_that_is_too_thin_leaves_another_one_that_a_file_can_hold() {
         let kept = stood(2.0, 2.0, 4.0, v3(9.0, 10.0, 6.0 - thin));
         let s = p.cut(&lost.union(&kept).unwrap()).unwrap();
         // the first pocket is open now, and the second one a cavity
-        assert_eq!((s.shell_count(), s.bodies().len()), (2, 1));
+        assert_eq!((s.shell_count(), s.bodies().unwrap().len()), (2, 1));
         assert_near(s.volume(), p.volume() - 32.0, 1e-3);
         assert!(fits_a_file(&s));
     }
@@ -517,7 +520,7 @@ fn three_points_on_a_line_leave_no_triangle_that_a_file_cannot_hold() {
     .unwrap();
     for s in [a.union(&b).unwrap(), b.union(&a).unwrap()] {
         assert_near(s.volume(), 5.000483, 2e-6);
-        assert_eq!(s.bodies().len(), 1);
+        assert_eq!(s.bodies().unwrap().len(), 1);
         assert!(fits_a_file(&s));
     }
 }

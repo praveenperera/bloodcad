@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use crate::budget::Limit;
 use crate::ids::{Side, Triangle};
 use crate::offset::error::OffsetError;
 use crate::offset::layer::Layer;
@@ -39,7 +40,7 @@ impl Layer<'_> {
         share: f64,
         out: &mut Vec<Solid>,
     ) -> Result<(), OffsetError> {
-        if let Some(made) = self.convex_over(p, patch, share) {
+        if let Some(made) = self.convex_over(p, patch, share)? {
             out.push(made);
             return Ok(());
         }
@@ -50,8 +51,8 @@ impl Layer<'_> {
                 continue;
             }
             let mut row = vec![first];
-            let Some(mut made) = self.convex_over(p, &row, share) else {
-                self.narrow_slab(p, first, out);
+            let Some(mut made) = self.convex_over(p, &row, share)? else {
+                self.narrow_slab(p, first, out)?;
                 continue;
             };
             let mut refused = HashSet::new();
@@ -80,7 +81,7 @@ impl Layer<'_> {
                 }
                 let had = row.len();
                 row.extend(&more);
-                if let Some(larger) = self.convex_over(p, &row, share) {
+                if let Some(larger) = self.convex_over(p, &row, share)? {
                     made = larger;
                     for t in &more {
                         left.remove(t);
@@ -162,7 +163,12 @@ impl Layer<'_> {
     }
 
     /// The layer over some triangles as one convex piece, if it is one
-    pub(super) fn convex_over(self, p: &LayerPlan, row: &[Triangle], share: f64) -> Option<Solid> {
+    pub(super) fn convex_over(
+        self,
+        p: &LayerPlan,
+        row: &[Triangle],
+        share: f64,
+    ) -> Result<Option<Solid>, Limit> {
         let s = self.solid;
         let mut ends = Vec::new();
         // triangles around a point share its corners

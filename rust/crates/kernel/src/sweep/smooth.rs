@@ -1,7 +1,8 @@
 //! Walls that curve smoothly through all outlines of a loft or a sweep
 
 use super::error::SweepError;
-use super::rings::twist_steps;
+use super::rings::{check_walls, twist_steps};
+use crate::budget::step;
 use crate::error::ShapeErrorKind::TooFine;
 use crate::tolerance::{MOST_POINTS, Tolerance, whole_steps};
 use crate::vector::{ORIGIN, V3};
@@ -117,7 +118,11 @@ impl SmoothWalls {
             if steps > MOST_POINTS {
                 return Err(TooFine.into());
             }
-            out.extend((1..steps).map(|j| self.ring(k, j as f64 / steps as f64)));
+            check_walls(self.rings[k].len(), out.len() - 1 + steps)?;
+            for j in 1..steps {
+                step(self.rings[k].len())?;
+                out.push(self.ring(k, j as f64 / steps as f64));
+            }
             out.push(self.rings[k + 1].clone());
         }
         Ok(out)

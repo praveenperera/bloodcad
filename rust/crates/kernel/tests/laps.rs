@@ -146,7 +146,11 @@ fn a_flat_plate_gets_a_tongue_and_the_room_for_it() {
     // from 0.3 mm on 1.4 mm over the room of 1.6 mm, and from 8.3 mm on the whole wall
     assert_near(made.front.volume(), 20.0 * (8.0 * 1.4 + 21.7 * 3.0), 0.01);
     assert_near(made.front.bounds().low.x, 0.3, 1e-6);
-    assert_near(made.back.closest_points(&made.front).distance, 0.2, 1e-6);
+    assert_near(
+        made.back.closest_points(&made.front).unwrap().distance,
+        0.2,
+        1e-6,
+    );
     for (x, z, wanted) in [
         (4.0, 1.3, (true, false)),
         (4.0, 1.5, (false, false)),
@@ -323,7 +327,11 @@ fn the_end_of_a_tongue_may_lean_against_its_cut() {
     let (s, c) = sin_cos_degrees(20.0);
     let tongue = 8.0 * 1.4 - 1.4 * 1.4 * s / c / 2.0;
     assert_near(made.back.volume(), 20.0 * (30.0 * 3.0 + tongue), 0.01);
-    assert_near(made.back.closest_points(&made.front).distance, 0.2, 1e-6);
+    assert_near(
+        made.back.closest_points(&made.front).unwrap().distance,
+        0.2,
+        1e-6,
+    );
     // turned in the plane of the plate, with 8 - 10 tan 25 = 3.3 mm at the shorter side
     let (s, c) = sin_cos_degrees(25.0);
     let aslant = |x| ending(facing(v3(x, 0.0, 0.0), v3(c, s, 0.0)));
@@ -491,7 +499,11 @@ fn a_tongue_has_the_whole_width_of_a_wall_that_gets_wider() {
         let on = v3(-25.0, 0.0, z);
         let made = Wish { on, ..Wish::new() }.split(&wall).unwrap();
         assert_near(made.back.volume(), 30.0 * 60.0 + 8.0 * 1.4 * width, 0.01);
-        assert_near(made.back.closest_points(&made.front).distance, 0.2, 1e-6);
+        assert_near(
+            made.back.closest_points(&made.front).unwrap().distance,
+            0.2,
+            1e-6,
+        );
     }
 }
 
@@ -534,10 +546,12 @@ fn walls_that_bend_both_ways_get_tongues_on_either_side() {
             };
             let made = wish.split(&shell).unwrap();
             for piece in [&made.back, &made.front] {
-                assert!(piece.to_mesh().to_solid().is_ok() && piece.self_crossing().is_none());
+                assert!(
+                    piece.to_mesh().to_solid().is_ok() && piece.self_crossing().unwrap().is_none()
+                );
                 assert_eq!(piece.shell_count(), 1);
             }
-            let gap = made.back.closest_points(&made.front).distance;
+            let gap = made.back.closest_points(&made.front).unwrap().distance;
             assert!(gap > 0.17 && gap < 0.202, "{gap} mm in a ball of {radius}");
             // the tongue at its middle, and what lies over it
             let held = [0.5, 1.1, 1.7].map(|depth| {

@@ -37,7 +37,7 @@ impl Lap<'_> {
         };
         let rims = self.rims()?;
         let mut worst: Option<(f64, V3)> = None;
-        for body in missing.bodies() {
+        for body in missing.bodies()? {
             let misses: Vec<Miss> = places_of(&body)
                 .into_iter()
                 .map(|p| self.miss_at(p, &rims))

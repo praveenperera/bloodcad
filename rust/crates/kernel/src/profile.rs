@@ -2,6 +2,7 @@
 
 use crate::affine::Affine2;
 use crate::bounds::{Bounds, Bounds2};
+use crate::budget::{CURVES, step};
 use crate::curve::{Curve, MEET};
 use crate::error::{
     Excess, ShapeError,
@@ -185,7 +186,7 @@ pub(crate) const FACET_TIMES: [usize; 6] = [1, 2, 4, 8, 16, 32];
 ///
 /// `meet` tells whether the curves themselves touch or cross. More facets could only hide that
 pub(crate) fn facets_apart<T>(
-    meet: impl Fn() -> bool,
+    meet: impl Fn() -> Result<bool, ShapeError>,
     build: impl Fn(usize) -> Result<T, ShapeError>,
 ) -> Result<T, ShapeError> {
     let mut first: Option<ShapeError> = None;
@@ -195,7 +196,7 @@ pub(crate) fn facets_apart<T>(
             Err(e) => first.unwrap_or(e),
         };
         let can_be_finer = matches!(e.kind, SelfCrossing | StrayHole);
-        if !can_be_finer || first.is_none() && meet() {
+        if !can_be_finer || first.is_none() && meet()? {
             return Err(e);
         }
         first = Some(e);
@@ -212,12 +213,12 @@ struct LoopCurve {
 }
 
 /// Whether two curves of the loops touch or cross anywhere but at the corner that joins them
-pub(crate) fn loops_meet(loops: &[Loop]) -> bool {
-    loops_meeting(loops, true).is_some()
+pub(crate) fn loops_meet(loops: &[Loop]) -> Result<bool, ShapeError> {
+    Ok(loops_meeting(loops, true)?.is_some())
 }
 
 /// A place where loops touch or cross. Without `own`, only curves of different loops count
-pub(crate) fn loops_meeting(loops: &[Loop], own: bool) -> Option<V2> {
+pub(crate) fn loops_meeting(loops: &[Loop], own: bool) -> Result<Option<V2>, ShapeError> {
     let mut all = Vec::new();
     // the box of a whole circle would hold everything inside it, so every curve has a box per piece
     let mut boxes: Vec<Bounds> = Vec::new();
@@ -260,6 +261,7 @@ pub(crate) fn loops_meeting(loops: &[Loop], own: bool) -> Option<V2> {
             tree.collect(tree.boxes[piece], &mut stack, &mut near);
             piece += 1;
         }
+        step(1 + near.len())?;
         for &found in &near {
             let y = of_piece[found as usize];
             let b = &all[y];
@@ -268,6 +270,7 @@ pub(crate) fn loops_meeting(loops: &[Loop], own: bool) -> Option<V2> {
                 continue;
             }
             seen[y] = x;
+            step(CURVES)?;
             for p in a.curve.meeting(b.curve).points {
                 let l = &loops[a.of];
                 let is_after = is_same
@@ -277,12 +280,12 @@ pub(crate) fn loops_meeting(loops: &[Loop], own: bool) -> Option<V2> {
                     && l.leads_to(b.index, a.index)
                     && a.curve.is_same_until(b.curve, p.s, 0.0);
                 if !is_after && !is_before {
-                    return Some(a.curve.at(p.s));
+                    return Ok(Some(a.curve.at(p.s)));
                 }
             }
         }
     }
-    None
+    Ok(None)
 }
 
 impl Loop {

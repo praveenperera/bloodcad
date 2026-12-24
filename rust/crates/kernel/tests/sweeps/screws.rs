@@ -82,12 +82,12 @@ fn a_printed_bolt_turns_in_its_nut_with_the_clearance_on_all_sides() {
     let loose = nut(0.4);
     assert_eq!((loose.shell_count(), loose.euler()), (1, 0));
     // the gap of 0.4 between crest and groove is half as wide between the flanks
-    match seated(0.4).meeting(&loose) {
+    match seated(0.4).meeting(&loose).unwrap() {
         Meeting::Apart { gap } => assert_near(gap, 0.2, 0.01),
         other => panic!("{other:?}"),
     }
     // without clearance both touch
-    let tight = seated(0.0).meeting(&nut(0.0));
+    let tight = seated(0.0).meeting(&nut(0.0)).unwrap();
     assert!(!matches!(tight, Meeting::Apart { .. }), "{tight:?}");
 }
 

@@ -37,7 +37,7 @@ pub fn assert_sound(s: &Solid) {
         assert_eq!((s.corners()[g], s.corners()[g.after()]), (to, from));
         assert!(seen.insert((from, to)), "an edge comes twice");
     }
-    assert_eq!(s.self_crossing(), None);
+    assert_eq!(s.self_crossing().unwrap(), None);
 }
 
 pub fn tolerance(chord: f64, degrees: f64) -> Tolerance {

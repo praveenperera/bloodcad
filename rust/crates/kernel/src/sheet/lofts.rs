@@ -98,7 +98,7 @@ impl Sheet {
         }
         let whole = Solid::side_by_side(&parts)?;
         // bodies that change places run through each other on the way
-        match whole.self_crossing() {
+        match whole.self_crossing()? {
             Some(at) => Err(Tangled.at(at).into()),
             None => Ok(whole),
         }

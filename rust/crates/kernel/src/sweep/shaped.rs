@@ -5,11 +5,11 @@ use super::joined::TurnedSections;
 use super::rings::{RingEnds, Rings, ruled_rows};
 use super::shares::matched_loops;
 use super::smooth::SmoothWalls;
-use super::{Section, loft};
+use super::{Section, any_meet, loft};
 use crate::affine::Affine;
 use crate::bulge::{Bulge, LOFT_BULGE, LoftReach, Ring};
 use crate::error::{ShapeError, ShapeErrorKind::OutOfReach};
-use crate::profile::{facets_apart, loops_meet};
+use crate::profile::facets_apart;
 use crate::region::Region;
 use crate::solid::Solid;
 use crate::tolerance::Tolerance;
@@ -144,7 +144,7 @@ impl TurnedSections {
                 walls.rows(&outline, options.tolerance)?
             }
             LoftCourse::Smooth { .. } | LoftCourse::Ruled => {
-                ruled_rows(&outline, &rows, options.tolerance)?
+                ruled_rows(&outline, &rows, options.tolerance)?.places
             }
         };
         let mut rings = Rings { outline, places };
@@ -193,7 +193,7 @@ impl TurnedSections {
 
     /// Samples every section with the same number of points per loop
     pub(super) fn matched(&self, tolerance: Tolerance) -> Result<MatchedRings, ShapeError> {
-        let meet = || self.sections.iter().any(|s| loops_meet(s.profile.loops()));
+        let meet = || any_meet(&self.sections);
         let flats = facets_apart(meet, |times| self.regions(tolerance, times))?;
         let rows = flats
             .iter()

@@ -5,9 +5,10 @@ use std::f64::consts::PI;
 use super::error::SweepError;
 use super::laws::Motion;
 use super::outline::SweepOutline;
-use super::rings::{RingEnds, Rings};
+use super::rings::{RingEnds, Rings, check_walls};
 use super::{Section, extrude, loft};
 use crate::affine::Affine;
+use crate::budget::step;
 use crate::error::{ShapeError, ShapeErrorKind::TooFine};
 use crate::ids::PointId;
 use crate::profile::{FacetCounts, Profile, facets_apart, loops_meet};
@@ -120,13 +121,15 @@ struct ShapedRings {
 impl ShapedRings {
     fn new(p: &Profile, facets: &FacetCounts, floors: &[Floor]) -> Result<Self, ShapeError> {
         let mut flat = p.region_with(facets)?;
-        let first = flat.triangles();
+        let first = flat.triangles()?;
         let mut rings = Rings {
             outline: flat.outline(),
             places: Vec::with_capacity(floors.len()),
         };
         let mut is_tapered = false;
+        check_walls(rings.outline.iter().sum(), floors.len() - 1)?;
         for f in floors {
+            step(flat.point_count())?;
             // only a leaning wall has an inset
             is_tapered = f.inset != 0.0;
             if is_tapered {
@@ -136,7 +139,7 @@ impl ShapedRings {
         }
         // without an inset both ends are the same, and large ones take a while to triangulate
         let last = if is_tapered {
-            flat.triangles()
+            flat.triangles()?
         } else {
             first.clone()
         };

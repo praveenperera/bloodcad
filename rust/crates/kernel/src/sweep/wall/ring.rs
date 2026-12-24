@@ -3,6 +3,7 @@
 use super::super::along::slide;
 use super::super::stations::Station;
 use super::{WALL_SLACK, WallSide};
+use crate::budget::{Limit, step};
 use crate::tolerance::JOIN;
 use crate::vector::{V2, V3, v2};
 
@@ -45,10 +46,11 @@ pub(super) fn is_convex(ring: &[V3], normal: V3) -> bool {
 }
 
 /// The least distance between two rings in one plane that do not cross
-pub(super) fn rings_gap(a: &[V3], b: &[V3]) -> f64 {
+pub(super) fn rings_gap(a: &[V3], b: &[V3]) -> Result<f64, Limit> {
     let mut least = f64::INFINITY;
     for (points, ring) in [(a, b), (b, a)] {
         for (from, to) in sides(ring) {
+            step(points.len())?;
             let way = to - from;
             let square = way.dot(way);
             for &p in points {
@@ -63,7 +65,7 @@ pub(super) fn rings_gap(a: &[V3], b: &[V3]) -> f64 {
             }
         }
     }
-    least.sqrt()
+    Ok(least.sqrt())
 }
 
 /// A stretch along a line

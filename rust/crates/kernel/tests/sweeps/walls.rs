@@ -373,7 +373,7 @@ fn a_duct_from_round_to_oval_gets_a_round_at_its_foot() {
     let sharp = duct.union(&plate).unwrap();
     // a round of 2 mm around 14.4 mm fills (1 - pi / 4) 4 mm2 along its way, if the wall stood upright
     let fill = made.volume() - sharp.volume();
-    assert_eq!((made.self_crossing(), made.euler()), (None, 0));
+    assert_eq!((made.self_crossing(), made.euler()), (Ok(None), 0));
     assert!(fill > 60.0 && fill < 100.0, "{fill}");
     // the wall leans outward there, so its foot is a little wider than 2.4 mm
     let foot = duct
@@ -384,7 +384,7 @@ fn a_duct_from_round_to_oval_gets_a_round_at_its_foot() {
     let edge = sharp.edges_at(&[v3(0.0, far, 0.0)]).unwrap();
     let rolled = sharp.fillet(&edge, 1.0, Tolerance::STANDARD).unwrap();
     // a quarter of the round of 2 mm
-    assert_eq!((rolled.self_crossing(), rolled.euler()), (None, 0));
+    assert_eq!((rolled.self_crossing(), rolled.euler()), (Ok(None), 0));
     assert_near(rolled.volume() - sharp.volume(), fill / 4.0, 0.15 * fill);
 }
 
@@ -470,7 +470,7 @@ fn a_straight_piece_beside_a_cone_keeps_its_wall_even() {
         let made = sweep_between(&cone(0.5, 0.75), &up(60.0), SweepChange::Straight, &options);
         let tube = sound(made);
         assert_eq!(tube.euler(), 0);
-        let thinnest = tube.thinnest_wall(Taper::STANDARD).unwrap();
+        let thinnest = tube.thinnest_wall(Taper::STANDARD).unwrap().unwrap();
         assert_near(thinnest.size, 3.0, 0.02);
         tube
     };

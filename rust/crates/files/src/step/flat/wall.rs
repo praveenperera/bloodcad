@@ -1,6 +1,8 @@
 //! Walls that programs would take for nothing
 
-use bloodcad_kernel::{Affine, ORIGIN, REACH, Solid, Taper, V3, v3};
+use bloodcad_kernel::{
+    Affine, Limit, ORIGIN, REACH, ShapeErrorKind::OverBudget, Solid, Taper, V3, v3,
+};
 
 use super::APART;
 
@@ -13,8 +15,8 @@ const TAPER: f64 = 0.001;
 /// Open CASCADE takes both sides of such a wall for one. Then a hollow beside it becomes a second
 /// body, and a plate can come out with its inside out. A hollow that touches the outside in a point
 /// or along an edge is read right. This does not see a wide hollow that narrows to a face of less
-/// than 0.000003 mm at the wall
-pub(super) fn lost_wall(s: &Solid) -> Option<V3> {
+/// than 0.000003 mm at the wall. Fails only when the budget is used up
+pub(super) fn lost_wall(s: &Solid) -> Result<Option<V3>, Limit> {
     let b = s.bounds();
     // measured around its own middle, as places far away leave no room to enlarge. Moving by whole
     // numbers and enlarging by a power of two change no digit
@@ -32,12 +34,20 @@ pub(super) fn lost_wall(s: &Solid) -> Option<V3> {
         times *= 2.0;
     }
     let enlarge = Affine::shift(c * -1.0).then(Affine::scale(times, times, times, ORIGIN));
-    let (Ok(taper), Ok(large)) = (Taper::new(TAPER), s.moved(enlarge)) else {
-        // what cannot be measured is not proven, so it counts as lost
-        return s.points().iter().next().copied();
+    // what cannot be measured is not proven, so it counts as lost
+    let unproven = || Ok(s.points().iter().next().copied());
+    let Ok(taper) = Taper::new(TAPER) else {
+        return unproven();
     };
-    large
-        .thinnest_wall(taper)
+    let large = match s.moved(enlarge) {
+        Ok(large) => large,
+        Err(e) => match e.kind {
+            OverBudget(limit) => return Err(limit),
+            _ => return unproven(),
+        },
+    };
+    Ok(large
+        .thinnest_wall(taper)?
         .filter(|found| found.size < APART * times)
-        .map(|found| found.from * (1.0 / times) + c)
+        .map(|found| found.from * (1.0 / times) + c))
 }

@@ -88,6 +88,11 @@ impl SweepOutline {
         }
     }
 
+    /// How many points a ring has
+    pub(super) fn point_count(&self) -> usize {
+        self.outline.iter().sum()
+    }
+
     /// Outlines that change into each other at the shares `way`. `length` is that of the whole path
     pub(super) fn between(
         rings: MatchedRings,

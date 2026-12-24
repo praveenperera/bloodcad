@@ -54,7 +54,7 @@ pub(in crate::offset) fn handle_fineness() -> Tolerance {
 #[track_caller]
 fn assert_sound(made: &Solid) {
     assert!(made.to_mesh().to_solid().is_ok());
-    assert_eq!(made.self_crossing(), None);
+    assert_eq!(made.self_crossing(), Ok(None));
     assert_eq!((made.shell_count(), made.euler()), (1, 2));
 }
 
@@ -75,12 +75,12 @@ fn tiny_steps_along_a_seam_get_no_rounds() {
     let kept = s.all_kept();
     let spec = LayerSpec::new(LayerSide::Inside, 3.0, t).unwrap();
     let l = Layer::new(&s, &kept, spec).unwrap();
-    let base = l.evened(Stay::Flat).unwrap();
+    let base = l.evened(Stay::Flat).unwrap().unwrap();
     let even = base.layer();
     // no farther off than the tolerance, both ways
-    assert!(even.solid.stays_near(&s.facets(), 0.03));
-    assert!(s.stays_near(&even.solid.facets(), 0.03));
-    assert!(even.evened(Stay::Flat).is_none());
+    assert!(even.solid.stays_near(&s.facets(), 0.03).unwrap());
+    assert!(s.stays_near(&even.solid.facets(), 0.03).unwrap());
+    assert!(even.evened(Stay::Flat).unwrap().is_none());
     let [less, all] = [even, l].map(|l| count_triangles(l) as f64);
     assert!(less < 0.8 * all, "{less} of {all}");
 }
@@ -119,7 +119,7 @@ fn steps_beside_an_open_face_stay() {
     let kept = s.all_but(&top(&s)).unwrap();
     let spec = LayerSpec::new(LayerSide::Inside, 3.0, t).unwrap();
     let l = Layer::new(&s, &kept, spec).unwrap();
-    let base = l.evened(Stay::Flat).unwrap();
+    let base = l.evened(Stay::Flat).unwrap().unwrap();
     // the open face is as large as before
     let (before, after) = (open_area(l), open_area(base.layer()));
     assert!(before > 100.0 && (before - after).abs() < 1e-6);
@@ -220,7 +220,7 @@ fn a_wall_without_tiny_steps_still_reaches_the_foot_of_an_open_riser() {
         .unwrap();
     let made = s.shell(&riser, 3.0, t).unwrap();
     assert!(made.to_mesh().to_solid().is_ok());
-    assert_eq!(made.self_crossing(), None);
+    assert_eq!(made.self_crossing(), Ok(None));
     // the wall under the tread at 80 mm starts in the plane of the riser at 0
     for y in [-10.0, 0.0, 10.0] {
         assert!(made.contains(v3(0.02, y, 78.5)));

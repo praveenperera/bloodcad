@@ -61,7 +61,7 @@ impl Sheet {
                 .fold(far, |low: f64, &p| low.min(height(p)));
             low <= LEVEL
         };
-        let open: Vec<Solid> = free.bodies().into_iter().filter(starts_here).collect();
+        let open: Vec<Solid> = free.bodies()?.into_iter().filter(starts_here).collect();
         if open.is_empty() {
             return Err(SweepError::Buried);
         }
@@ -101,7 +101,7 @@ impl Sheet {
             )?;
             let rest = left_over(out.intersect(&out.half_space(above)?))?;
             let rest = rest.ok_or(SweepError::TooLarge)?;
-            if rest.closest_points(solid).distance <= TOUCH {
+            if rest.closest_points(solid)?.distance <= TOUCH {
                 return Err(SweepError::TooLarge);
             }
         }

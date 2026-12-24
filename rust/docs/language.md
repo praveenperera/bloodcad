@@ -18,9 +18,17 @@ written: change the model. Where the report says `not_supported`, nothing can te
 `--except clearance:lid+box`. An ID that no requirement has is an error. All commands take `--json`. The exit code is 0 if all is well, 1 if the model is
 refused, and 2 if an argument is wrong or a file cannot be read or written.
 
-The files go to `out/` and the name of the model, or to `--out FOLDER`. `check` says when the files there are of another design, such as the
-model before its last change. A second export keeps each part at its place in the files, as projects of OrcaSlicer know them by it. `--anew`
-lays them out as for the first time and removes the files of parts that are gone. A file that somebody changed is never replaced.
+Both name every part with its size, place and volume, and for a split part each piece and pin with its size and plate, the way it prints. In the JSON
+`pieces` lists everything that prints.
+
+The files go to `out/` and the name of the model, or to `--out FOLDER`. `check` says when files there are stale, so of another design
+such as the model before its last change, and names those that somebody changed by hand. With `--json` it is `state` in `files_there`:
+`nothing`, `of_this_design`, `stale`, `incomplete` where files are gone, `changed`, or `unknown` where nobody can tell, with `reason`
+and `hint`. The lists `stale`, `missing` and `changed` name the files. A second export keeps each part at its place in the files, as
+projects of OrcaSlicer know them by it. `--anew` lays them out as for the first time and removes the files of parts that are gone.
+A file that somebody changed is never replaced: the export is refused then, also where `check` had only called the files stale, as
+it does not know of files that no export has named. Lines that begin with `left` name files of an earlier export that are still there.
+After `--anew` such a file no longer fits the new ones, so do not open it together with them.
 
 The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bcad) and [channel](../models/channel.bcad) show most of it.
 
@@ -50,7 +58,7 @@ fn build() -> Result<Design> {
     }
 
     let bracket = part("bracket", bracket)?
-    design(parts: [bracket], requirements: [mass_at_most(bracket, 30g, density: 1.24g/cm3)])
+    design(parts: [bracket], requirements: [mass_at_most(bracket, 30g, density: 1.24g/cm3)?])
 }
 
 fn screw_hole(screw: Screw, thick: Length) -> Result<Solid> {
@@ -108,21 +116,24 @@ meant as the diameter. `bloodcad calls circle` shows the names. The three parts 
 
 ## Drawings and solids
 
-- `rectangle`, `circle`, `rounded_rectangle`, `polygon(points)?` and `path(from)?.line(to)?..close()?` give a `Loop`. All but the last two lie around
+- `rectangle`, `circle`, `rounded_rectangle`, `regular(sides: 6, across: 7mm)?`, `polygon(points)?` and `path(from)?.line(to)?..close()?` give a `Loop`. All but the last two lie around
   the origin, or around a point as in `circle(radius: 2mm, at: (9mm, 0mm))?`. Loops and drawings join and cut each other,
   and `outline.with_holes(loops)?` takes many holes at once
 - `drawing.extrude(5mm)?` goes up from the ground. `on: plane` puts the drawing elsewhere: `GROUND` faces up, `FRONT` faces -Y with the y of the drawing
   upward, and `SIDE` faces X. `FRONT.moved((0mm, 10mm, 0mm))?` is farther back, and `plane(at, facing)?` is any other. The y of a
   drawing goes up on every plane that is not level, and `.with_x(X)?` turns it there
 - `half.revolve(around: Z, on: FRONT)?` makes a turned part from half of its section, with the distance from the axis as x and the height as y
-- `cylinder` and `cone` stand upright at a point. `bar(from: a, to: b, radius: 2mm).solid()?` lies or leans, as for a hole from the side
+- `cylinder` and `cone` stand upright at a point. `cylinder_along(from: a, to: b, radius: 2mm)?` lies or leans, as for a hole from the side
+- `at + Z * 5mm` is the point 5 mm above another, and `axis.at(5mm)` one along an axis. `way.angle_to(other)` is the angle between two directions
 - `solid.moved((0mm, 0mm, 5mm))?` shifts, `solid.moved(turn(30deg, around: Z))?` turns, and `mirror(through: plane)` mirrors
 
 ## Steps that can fail
 
 A call that can fail gives a `Result`. `?` takes the value out, or ends the function with the `Fault`. Leaving a `Result` unused is an error,
 also when it has a name that nothing reads or lies in a list or record. The same holds for a parameter
-that takes a `Result` and never looks at it. A name that begins with `_` says that a failure does not matter.
+that takes a `Result` and never looks at it, and for a field that no place of the model reads while it reads others beside it. That goes by
+the type: where the field is read from one value, nothing is said about another value of the same type whose field nobody reads. A name that
+begins with `_` says that a failure does not matter.
 A function that returns `Result<T>` may end in a `T` or in a `Result<T>`. `ensure(wall < width / 4, "the walls leave no room")?` refuses sizes
 that do not go together, and `return Err(fault("why"))` ends a function anywhere. A value that may be missing, an
 `Option`, becomes one that can fail with `value.ok_or("why it has to be there")?`, or another value with `value.or(other)`. To go on after a
@@ -218,6 +229,17 @@ fn build() -> Result<Design> {
   radius_at(1, 3mm)])` changes the radius along an edge, and `chamfer_from(edges, faces: top, on: 1mm, across: .Angle(60deg))` cuts unevenly
 - `part.without_faces(faces().cylinder().with_radius(5mm))?` takes rounds, holes, pockets and bosses away again, when all of their faces are chosen
 - Round late, and drill after that where a rim has to stay sharp. The steps after a round have more faces to choose from
+
+## Walls, plates and offsets
+
+- `solid.shell(open: faces().facing(Z), wall: 2mm)?` hollows a part out. The outside keeps its size, and the faces that you name stay open.
+  `solid.hollow(wall: 2mm)?` leaves the space closed. `solid.shell_around(open: .., wall: 2mm)?` puts the wall outside and takes the part away
+- `solid.offset(0.2mm)?` grows the whole part, as for the room around it, and shrinks it for a distance below zero.
+  `solid.move_faces(faces().facing(Z), distance: 5mm)?` moves some faces and keeps edges sharp, and `solid.thicken(face, thickness: 3mm)?` is
+  a plate over them
+- A wall that would be uneven is refused with its place. `any_shell`, `any_hollow`, `any_shell_around` and `any_offset` try the exact way and
+  then a grid: `.solid` is the part, and `.way` says how far off it is
+- Round edges behind the hollow, or take rounds larger than the wall. A smaller round leaves a sharp edge inside
 
 ## Holes, bosses and slots
 
@@ -320,6 +342,13 @@ room: a printed pocket needs about 0.3 mm on every side.
 
 STL and OBJ have no unit, so the model names it. A drawing says in `scale_source()` whether it has one, and in `skipped()` what was left
 out, such as texts. A mesh that is open or passes through itself is refused, and nothing is repaired in silence.
+
+- `file.parts()[0].repaired()?` makes a sound solid of a broken mesh. `.solid` is the part, and `.report` says what was changed: `.told` in words,
+  `.holes` and `.dropped` one by one. It closes holes up to 10 mm wide. `close_holes: 30mm` allows wider ones, and `cut_at: plane` cuts the
+  ragged bottom of a scan flat and keeps what lies in front of the plane
+- `part.voxel_repaired(cell: 0.5mm)?` builds what that refuses anew from cells. It closes every hole without a word, so ask `part.faults()` first
+- `solid.with_fewer_triangles(within: 0.05mm)?` makes a dense scan lighter. No point of its surface moves farther than that
+
 Holes, faces and edges of a solid from a file are found like those of a part that the model makes, and `stretched` works on it too.
 
 ## Blends and lattices
@@ -329,11 +358,25 @@ Some shapes have no exact step. These work on a grid of cells:
 - `solid.blend(other, radius: 2mm)?` joins two solids with a round seam. `beside: faces` keeps flat faces free
 - `solid.infilled(lattice(.Gyroid, period: 8mm, wall: 1mm)?, wall: 1.2mm, cell: 0.4mm)?` puts a lattice into a closed wall, `latticed` leaves the
   wall away, and `struts` makes bars. A `wall` can change with the place: `graded_along(axis, from: 0mm, to: 20mm, first: 2mm, last: 1mm)`
-- `voxel_shell` hollows, `voxel_offset` grows or shrinks, and `voxel_join`, `voxel_cut` and `voxel_common` are for solids that the exact steps refuse
+- `voxel_shell` and `voxel_offset` always work on a grid, and `voxel_join`, `voxel_cut` and `voxel_common` are for solids that the exact steps refuse
 - `implicit_sphere`, `implicit_box`, `capsule`, `sweep` and others are shapes given by distances. They join with `smooth_join(other, width: 2mm)?`
   and become a solid with `to_solid(cell: 0.4mm)?`. `bloodcad calls Implicit` lists them
 - A wall, bar or gap needs two cells, and a thinner one is refused. Half the cell takes 8 times the memory. The grid rounds sharp edges, so cut
   holes for screws afterwards. A check that is closer than the error of the grid gets no answer
+
+## Gears
+
+- `gear(teeth: 20, module: 2mm, backlash: 0.2mm, thickness: 6mm, bore: 5mm)?` stands on the ground around z. It is as many modules wide as it
+  has teeth, up to the middle of the teeth. `gear.mate(teeth: 40)?` is a second one with teeth of the same size, and
+  `gear.ring_around(teeth: 60, rim: 4mm)?` a ring around it. `.solid()` gives the solid
+- `gear.mesh(other)?` puts the other one in its place and proves that both turn freely: `other.solid().moved(gear.mesh(other)?.place)?`. Its
+  `center_distance` is that between the axes, and from a `contact` of 1.2 on the pair runs evenly
+- `lean: .Helical(20deg, .Right)` runs more quietly, and `.Herringbone(20deg, .Right)` also pushes nothing sideways. A gear with few teeth is
+  refused with the `shift` that saves its feet. `undercut: .Allowed` takes it as it is
+- `gear.rack(teeth: 10, rim: 4mm)?`, `bevel_gears(..)?.drive()` and `worm_gears(..)?.drive()` are drives: `.first()` stays around z,
+  `.second()` goes to `.place()`, `.follow()` tells how it moves, and `.assembly("lift")?` has both as parts
+- `planetary_gears(..)?` has a sun, planets and a ring that go together after printing, and `planetary_set(..)?.part("gear")?` prints them in
+  one piece. `step_drive(steps: 6, distance: 50mm, pin: 6mm, gap: 0.4mm)?` turns a wheel by one step at a time and holds it in between
 
 ## Parts that go together
 

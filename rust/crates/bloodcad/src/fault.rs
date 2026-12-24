@@ -4,7 +4,7 @@ use std::fmt;
 use std::ops::Deref;
 
 use bloodcad_files::FilePlace;
-use bloodcad_kernel::{Limit, Place, ShapeError, ShapeErrorKind};
+use bloodcad_kernel::{AtLeast, AtMost, Limit, Place, ShapeError, ShapeErrorKind};
 use bloodcad_units::{NotPositive, Quantity};
 
 use crate::point::{Point2, Point3};
@@ -57,7 +57,7 @@ codes! {
     Flattened = "flattened",
     /// Two directions run along each other where they have to differ
     ParallelDirections = "parallel_directions",
-    /// The three points of an arc lie on one line
+    /// The three points of an arc lie on one line, or almost
     StraightArc = "straight_arc",
     /// A path does not end where it starts, or a curve does not start where the last one ends
     OpenOutline = "open_outline",
@@ -99,7 +99,8 @@ codes! {
     NameTaken = "name_taken",
     /// A name stands for a part that the design or the assembly does not have
     UnknownPart = "unknown_part",
-    /// A fit asks for contact or an overlap where it needs a gap
+    /// A fit asks for contact or an overlap where it needs a gap, or for a gap so small that parts
+    /// that touch would pass
     NoGap = "no_gap",
     /// Two filaments claim one slot, or a slot does not exist
     BadSlot = "bad_slot",
@@ -281,6 +282,16 @@ codes! {
     TooMuchStrain = "too_much_strain",
     /// A latch opens at less or more force than allowed
     WrongForce = "wrong_force",
+    /// Two parts run into each other as they move
+    Collides = "collides",
+    /// A part that rests on others is lifted by more than allowed as they move
+    Climbs = "climbs",
+    /// Nothing holds a loose part up
+    Falls = "falls",
+    /// Parts are joined and move against each other
+    Torn = "torn",
+    /// A part cannot follow its drive by this ratio or along this path
+    BadMove = "bad_move",
     /// The budget of the run is used up
     OverBudget = "budget",
 }
@@ -325,7 +336,8 @@ pub struct FaultDetails {
     pub in_file: Option<FilePlace>,
     /// What was found
     pub measured: Option<Quantity>,
-    /// What would have been right, as the nearest value that works
+    /// What would have been right, as the nearest value that works. A limit that was computed is
+    /// rounded to the side that works, so that it still does when somebody types what is shown
     pub required: Option<Quantity>,
     /// What the reader can do about it
     pub hints: Vec<String>,
@@ -379,6 +391,31 @@ impl Fault {
         self.0.measured = Some(found.into());
         self.0.required = Some(required.into());
         self
+    }
+
+    /// The same with what was found and the most that works, rounded down to what a person types
+    ///
+    /// For a limit that was computed. One that somebody chose stays as it is with
+    /// [`measured`](Self::measured)
+    #[must_use]
+    pub fn at_most(self, found: impl Into<Quantity>, most: impl Into<Quantity>) -> Self {
+        let most = most.into();
+        self.measured(
+            found,
+            Quantity::new(AtMost(most.value).number(), most.dimension),
+        )
+    }
+
+    /// The same with what was found and the least that works, rounded up to what a person types
+    ///
+    /// For a limit that was computed, like [`at_most`](Self::at_most)
+    #[must_use]
+    pub fn at_least(self, found: impl Into<Quantity>, least: impl Into<Quantity>) -> Self {
+        let least = least.into();
+        self.measured(
+            found,
+            Quantity::new(AtLeast(least.value).number(), least.dimension),
+        )
     }
 
     /// The same with one more thing that the reader can do
@@ -506,5 +543,11 @@ pub(crate) trait InStep<T> {
 impl<T> InStep<T> for std::result::Result<T, ShapeError> {
     fn step(self, name: &str) -> Result<T> {
         self.map_err(|e| Fault::of_shape(name, e))
+    }
+}
+
+impl<T> InStep<T> for std::result::Result<T, Limit> {
+    fn step(self, name: &str) -> Result<T> {
+        self.map_err(|limit| Fault::of_shape(name, limit.into()))
     }
 }

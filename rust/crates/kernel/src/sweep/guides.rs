@@ -4,6 +4,7 @@ use super::error::SweepError;
 use super::laws::SweepLaw;
 use super::stations::Station;
 use crate::affine::Affine;
+use crate::budget::{Limit, step};
 use crate::error::{ShapeError, ShapeErrorKind::TooFine};
 use crate::tolerance::{MOST_POINTS, MOST_TRIANGLES, SPECK, Tolerance};
 use crate::trig::sin_cos_degrees;
@@ -122,6 +123,7 @@ impl<'a> GuideLine<'a> {
         tolerance: Tolerance,
     ) -> Result<Vec<f64>, SweepError> {
         let reach = |(&GuideStop { stop, .. }, frame): (&GuideStop, &Affine)| {
+            step(self.line.len())?;
             // a corner of the path has two directions, and the plane between them goes on to both
             // sides
             let normal = stop.before + stop.after;
@@ -247,13 +249,14 @@ impl<'a> GuideLines<'a> {
     }
 
     /// The stops of a path, and between them every place beside a point of a guide
-    pub(super) fn stops(&self, stops: &[Station]) -> Vec<GuideStop> {
+    pub(super) fn stops(&self, stops: &[Station]) -> Result<Vec<GuideStop>, Limit> {
         let points = self.points();
         let mut out = vec![GuideStop {
             stop: stops[0],
             corner: false,
         }];
         for w in stops.windows(2) {
+            step(points.len())?;
             let (a, b) = (w[0], w[1]);
             let mut found: Vec<(f64, bool)> = points
                 .iter()
@@ -283,7 +286,7 @@ impl<'a> GuideLines<'a> {
                 corner: b.is_corner() || ends_in_corner,
             });
         }
-        spread(&out)
+        Ok(spread(&out))
     }
 }
 
@@ -336,9 +339,9 @@ impl GuideFit {
         let grown = |factor: f64| Self { factor, shift: 0.0 };
         let fit = match (below, above) {
             (None, None) => Some(grown(1.0)),
-            (None, Some(b)) => (high > SPECK).then(|| grown(b / high)),
-            (Some(a), None) => (low < -SPECK).then(|| grown(a / -low)),
-            (Some(a), Some(b)) => (high - low > SPECK).then(|| Self {
+            (None, Some(b)) => (high > SPECK).then_some(grown(b / high)),
+            (Some(a), None) => (low < -SPECK).then_some(grown(a / -low)),
+            (Some(a), Some(b)) => (high - low > SPECK).then_some(Self {
                 factor: (a + b) / (high - low),
                 shift: (b * -low - a * high) / (high - low),
             }),

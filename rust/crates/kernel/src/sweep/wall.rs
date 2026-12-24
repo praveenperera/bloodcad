@@ -10,8 +10,9 @@ mod skin;
 
 use super::along::slide;
 use super::error::{SweepError, in_hundredths};
-use super::rings::{Rings, ring_cut, shift_of_cut};
+use super::rings::{Rings, check_walls, ring_cut, shift_of_cut};
 use super::stations::{Station, check_bends};
+use crate::budget::{CURVES, Limit, step};
 use crate::error::ShapeErrorKind::TooFine;
 use crate::tolerance::{MOST_TRIANGLES, REACH, SPECK, Tolerance};
 use crate::vector::V3;
@@ -127,7 +128,7 @@ pub(super) fn walled(
     tolerance: Tolerance,
     rows_at: impl Fn(&[Station]) -> Result<Vec<Vec<V3>>, SweepError>,
 ) -> Result<Tube, SweepError> {
-    let cuts = wall_cuts(&rows, &stops, seam, side.wall());
+    let cuts = wall_cuts(&rows, &stops, seam, side.wall())?;
     let seam = seam.map(|by| shift_of_cut(&cuts, by));
     let n: usize = cuts.iter().sum();
     let mut known = Progress::start(rows.len());
@@ -135,6 +136,7 @@ pub(super) fn walled(
     let most = WALL_RINGS * rows.len();
     let mut halved = 0;
     let made = loop {
+        check_walls(2 * n, rows.len() - 1)?;
         if 4 * n * rows.len() > MOST_TRIANGLES {
             return Err(TooFine.into());
         }
@@ -194,8 +196,13 @@ pub(super) fn walled(
 
 /// The rings of a wall around the outline, moved out flat, to see early where a bend is too tight
 /// for them
-pub(super) fn rough_wall(rows: &[Vec<V3>], stops: &[Station], wall: f64) -> Vec<Vec<V3>> {
+pub(super) fn rough_wall(
+    rows: &[Vec<V3>],
+    stops: &[Station],
+    wall: f64,
+) -> Result<Vec<Vec<V3>>, Limit> {
     let moved = |(row, stop): (&Vec<V3>, &Station)| {
+        step(CURVES * row.len())?;
         // a ring that leans moves square to the path, and then slides back into its plane
         let is_slanted = stop.is_corner() || stop.leans();
         let mut level = row.clone();
@@ -214,7 +221,7 @@ pub(super) fn rough_wall(rows: &[Vec<V3>], stops: &[Station], wall: f64) -> Vec<
             };
             row.len()
         ];
-        match moved_ring(&level, normal, &moves) {
+        Ok(match moved_ring(&level, normal, &moves) {
             Some(mut ring) => {
                 if is_slanted {
                     slide(&mut ring.points, stop.at, normal, stop.normal());
@@ -222,7 +229,7 @@ pub(super) fn rough_wall(rows: &[Vec<V3>], stops: &[Station], wall: f64) -> Vec<
                 ring.points
             }
             None => row.clone(),
-        }
+        })
     };
     rows.iter().zip(stops).map(moved).collect()
 }

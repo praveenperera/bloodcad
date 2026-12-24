@@ -2,6 +2,7 @@
 
 use super::Soup;
 use super::walls::turned_surface;
+use crate::budget::{check_triangles, step};
 use crate::curve::Curve;
 use crate::error::{
     ShapeError,
@@ -78,11 +79,14 @@ pub(crate) fn revolve_with(
     if steps > MOST_POINTS || 2 * steps * count > MOST_TRIANGLES {
         return Err(TooFine.into());
     }
+    // each point off the axis brings two triangles in every step, and the ends come on top
+    check_triangles(2 * steps * shape.point_count_off_axis())?;
     let rings = if is_full { steps } else { steps + 1 };
     let mut soup = Soup::default();
     // number of point i in ring k. Points on the axis exist once
     let mut ids: Vec<PointId> = Vec::with_capacity(rings * count);
     for k in 0..rings {
+        step(count)?;
         let (s, c) = sin_cos_degrees(degrees * k as f64 / steps as f64);
         for (i, p) in shape.loops().iter().flatten().enumerate() {
             let is_on_axis = p.x <= JOIN;
@@ -99,7 +103,7 @@ pub(crate) fn revolve_with(
     let cap = if is_full {
         Vec::new()
     } else {
-        shape.triangles()
+        shape.triangles()?
     };
     let (sin, cos) = sin_cos_degrees(degrees);
     let flat = |outward| {
@@ -135,6 +139,7 @@ pub(crate) fn revolve_with(
                 soup.begin(turned_surface(l.whole_curve(e)));
             }
             for k in 0..steps {
+                step(pieces)?;
                 let here = k * count;
                 let there = (k + 1) % rings * count;
                 for i in own.clone() {

@@ -174,7 +174,7 @@ fn the_crotch_of_a_tee_is_rounded_and_keeps_its_wall() {
         assert!(plain.distance_to(spot(12.0, 8.0, 5.0)) > 0.03);
     }
     assert_open(&pipe, &arms, 3);
-    let wall = pipe.thinnest_wall(Taper::STANDARD).unwrap().size;
+    let wall = pipe.thinnest_wall(Taper::STANDARD).unwrap().unwrap().size;
     assert!(wall > 1.95 && wall < 2.01, "{wall}");
 }
 
@@ -188,7 +188,7 @@ fn a_rounded_pipe_with_arms_that_end_together_is_open_and_even() {
     let arms = fork(30.0);
     let pipe = sound(rounded_branched_pipe(&arms, 4.0, WALL));
     assert_open(&pipe, &arms, 2);
-    let wall = pipe.thinnest_wall(Taper::STANDARD).unwrap().size;
+    let wall = pipe.thinnest_wall(Taper::STANDARD).unwrap().unwrap().size;
     assert!(wall > 1.9 && wall < 2.02, "{wall}");
     // the upright arm keeps its size at its end
     for x in [-7.0, -5.0] {

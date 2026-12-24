@@ -6,6 +6,7 @@ use super::error::SweepError;
 use super::rings::{RingEnds, Rings, Way};
 use super::{Soup, revolve};
 use crate::affine::Affine;
+use crate::budget::{check_triangles, step};
 use crate::error::ShapeErrorKind::TooFine;
 use crate::ids::{Id, PointId};
 use crate::path::Path;
@@ -198,9 +199,11 @@ impl Screw {
             Hand::Right => 1.0,
             Hand::Left => -1.0,
         };
+        check_triangles(2 * wide * steps)?;
         let mut soup = Soup::default();
         // column `s` of the winding strip. Its upper rim is the lower rim one turn later
         for s in 0..=steps + around {
+            step(wide)?;
             let (sin, cos) = sin_cos_degrees(side * 360.0 * (s % around) as f64 / around as f64);
             let low = (s as f64 / around as f64 - 1.5) * pitch;
             for p in tooth {
@@ -217,6 +220,7 @@ impl Screw {
             PointId::new(row)
         };
         for s in 0..steps {
+            step(wide)?;
             for k in 0..wide {
                 soup.quad([
                     point(s, k),

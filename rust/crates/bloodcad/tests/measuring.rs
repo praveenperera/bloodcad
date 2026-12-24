@@ -2,7 +2,8 @@
 
 use bloodcad::{
     Axis, Balance, Density, Dimension, Direction, Drawing, Fault, FaultCode, FaultPlace, Length,
-    Loop, Mass, Move, Point2, Point3, Quantity, Result, Solid, Surface, Typed, degrees, faces, mm,
+    Loop, Mass, Move, Part, Point2, Point3, Quantity, Requirement, Result, Solid, Surface, Typed,
+    degrees, faces, mm,
 };
 
 fn at(x: f64, y: f64, z: f64) -> Point3 {
@@ -57,9 +58,15 @@ fn a_part_of_two_materials_balances_as_one() {
 #[test]
 fn a_density_that_no_material_has_is_refused() {
     let part = block(10.0, 10.0, 10.0);
+    let foot = Part::new("foot", &part).unwrap();
     for bad in [0.0, -1.0, 100.1, f64::NAN, f64::INFINITY] {
-        let weighed = part.balance(Density::grams_per_cm3(bad));
-        fault(weighed, FaultCode::OutOfRange);
+        let density = Density::grams_per_cm3(bad);
+        fault(part.balance(density), FaultCode::OutOfRange);
+        fault(part.mass(density), FaultCode::OutOfRange);
+        let limit = Requirement::mass_at_most(&foot, Mass::grams(5.0), density);
+        let refused = limit.unwrap_err();
+        assert_eq!(refused.code, FaultCode::OutOfRange, "{bad}");
+        assert_eq!(refused.subject, "part foot, density");
     }
     let heaviest = part.balance(Density::grams_per_cm3(100.0)).unwrap();
     assert!((heaviest.mass() - Mass::grams(100.0)).abs() < Mass::grams(1e-9));

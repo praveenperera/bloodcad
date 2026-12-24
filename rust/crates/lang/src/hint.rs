@@ -1,15 +1,20 @@
 //! What the SDK advises, in the words of the language
 
-use bloodcad::{Fault, FaultCode};
+use bloodcad::{Fault, FaultCode, FaultPlace, Length, Point2, Point3};
 
 /// The usual reason why a drawing crosses its axis: it lies on the ground, and the axis is upright
 const HALF: &str = "a turned part takes half of its section, with the distance from the axis as x and the height as y: `half.revolve(around: Z, on: FRONT)?`";
 
 /// What the SDK says to those who write Rust, and what works in a model or on the command line
-const HERE: [(&str, &str); 7] = [
+const HERE: [(&str, &str); 11] = [
+    ("`Undercut::Allowed`", "`undercut: .Allowed`"),
+    (
+        "`ToothLean::Herringbone`",
+        "`lean: .Herringbone(20deg, .Right)`",
+    ),
     (
         "take `repaired` of the part, which says what it changed",
-        "repair the file in the program that made it, since a model cannot repair it yet",
+        "take `repaired()?` of one of its `parts()`, which says what it changed",
     ),
     (
         "take one of `solids`, or join them with `Solid::join_all`",
@@ -17,8 +22,10 @@ const HERE: [(&str, &str); 7] = [
     ),
     ("`Brightness`", "`channel: .Brightness`"),
     ("`FrameBodies::Several`", "`bodies: .Several`"),
+    ("`of_class`", "`fit_of`"),
     ("`Off`", "`.Off`"),
     ("`export_anew`", "`--anew`"),
+    ("export anew", "export with `--anew`"),
     (
         "such as with `Seat::axis`",
         "as in `axis(through: place, along: Z).seat(of: lid)`",
@@ -38,7 +45,17 @@ pub fn hint_of(fault: &Fault) -> Option<String> {
     if hints.is_empty() && fault.code == FaultCode::CrossesAxis {
         hints.push(HALF.into());
     }
-    (!hints.is_empty()).then(|| hints.join(". "))
+    let mut all = String::new();
+    for hint in hints {
+        // another way goes on with the sentence
+        all.push_str(match hint.starts_with("or ") {
+            _ if all.is_empty() => "",
+            true => ", ",
+            false => ". ",
+        });
+        all.push_str(&hint);
+    }
+    (!all.is_empty()).then_some(all)
 }
 
 /// A text whose fractions have at most 9 digits that count: `0.2999999999999998mm` is `0.3mm`
@@ -70,6 +87,18 @@ pub fn without_noise(text: &str) -> String {
     short
 }
 
+/// Where a fault shows, to 0.0001 mm
+///
+/// That is finer than anything a printer makes, and short enough to be read
+pub fn place_text(place: FaultPlace) -> String {
+    // the sum makes a zero of a -0
+    let short = |own: Length| Length::mm((own.in_mm() * 1e4).round() / 1e4 + 0.0);
+    match place {
+        FaultPlace::Drawing(at) => Point2::new(short(at.x), short(at.y)).to_string(),
+        FaultPlace::Space(at) => Point3::new(short(at.x), short(at.y), short(at.z)).to_string(),
+    }
+}
+
 /// A number with 9 digits that count and no zeros at its end
 fn rounded(value: f64) -> String {
     let before_point = value.abs().log10().floor() as i32 + 1;
@@ -84,7 +113,16 @@ fn rounded(value: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::without_noise;
+    use bloodcad::{FaultPlace, Length, Point3};
+
+    use super::{place_text, without_noise};
+
+    #[test]
+    fn a_place_has_as_many_digits_as_a_printer_needs() {
+        let at = [267.805_374_999_999_97, -0.000_01, -3.5].map(Length::mm);
+        let place = FaultPlace::Space(Point3::new(at[0], at[1], at[2]));
+        assert_eq!(place_text(place), "(267.8054mm, 0mm, -3.5mm)");
+    }
 
     #[test]
     fn only_noise_is_cut() {

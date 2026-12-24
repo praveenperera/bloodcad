@@ -110,9 +110,18 @@ impl Wire {
         }
     }
 
-    /// Curves that are known to follow each other, at least one
-    pub(crate) fn of_curves(curves: Vec<SpaceCurve>) -> Self {
-        Self { curves }
+    /// Curves in their order. The start of each one moves onto the end of the last, from which rounding may
+    /// keep it. The caller gives at least one
+    pub(crate) fn chained(curves: impl IntoIterator<Item = SpaceCurve>) -> Self {
+        let mut chain: Vec<SpaceCurve> = Vec::new();
+        for c in curves {
+            let next = match chain.last() {
+                Some(last) => c.started_at(last.to_point()),
+                None => c,
+            };
+            chain.push(next);
+        }
+        Self { curves: chain }
     }
 
     /// Straight line between two points
@@ -348,17 +357,8 @@ impl Wire {
                 return Err(Apart.at(end));
             }
         }
-        let mut curves: Vec<SpaceCurve> = Vec::new();
-        for w in before.iter().rev().chain(&after) {
-            for &c in &w.curves {
-                let next = match curves.last() {
-                    Some(last) => c.started_at(last.to_point()),
-                    None => c,
-                };
-                curves.push(next);
-            }
-        }
-        Ok(Self { curves })
+        let curves = before.iter().rev().chain(&after).flat_map(|w| &w.curves);
+        Ok(Self::chained(curves.copied()))
     }
 
     /// The curves in order
@@ -468,7 +468,7 @@ impl Wire {
     }
 
     /// The curves of a sketch on a plane. The sketch is not empty
-    fn on_plane(curves: &[Curve], plane: Plane) -> Self {
+    pub(crate) fn on_plane(curves: &[Curve], plane: Plane) -> Self {
         Self {
             curves: curves.iter().map(|c| c.on(plane)).collect(),
         }

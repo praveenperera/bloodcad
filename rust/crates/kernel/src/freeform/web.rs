@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use crate::budget::Limit;
 use crate::ids::{Id, PointId, Side, Table, Triangle};
 use crate::region::Region;
 use crate::tolerance::LEVEL;
@@ -31,10 +32,12 @@ pub(crate) enum Home {
 }
 
 impl Web {
-    /// The triangles of a simple outline that runs counterclockwise
-    pub(crate) fn new(outline: &Region) -> Self {
+    /// The triangles of a simple outline that runs counterclockwise. Fails only when the budget is
+    /// used up
+    pub(crate) fn new(outline: &Region) -> Result<Self, Limit> {
         let at = outline.loops().iter().flatten().copied().collect();
-        Self::over(at, outline.triangles().into_iter().flatten().collect())
+        let corners = outline.triangles()?.into_flattened();
+        Ok(Self::over(at, corners.into()))
     }
 
     /// Triangles that are there already, turned into well shaped ones
@@ -247,7 +250,7 @@ mod tests {
 
     fn square() -> Web {
         let corners = vec![v2(0.0, 0.0), v2(4.0, 0.0), v2(4.0, 4.0), v2(0.0, 4.0)];
-        Web::new(&Region::new(vec![corners]).unwrap())
+        Web::new(&Region::new(vec![corners]).unwrap()).unwrap()
     }
 
     fn area(w: &Web) -> f64 {
