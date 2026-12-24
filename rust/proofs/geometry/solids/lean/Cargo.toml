@@ -1,0 +1,22 @@
+# a workspace of its own, so that no other build of the project ever needs it
+[workspace]
+
+[package]
+name = "bloodcad-proofs-solids"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Checks what is proven about joining, cutting and intersecting solids, and that proofs and ties find mistakes"
+
+[dependencies]
+clap = { version = "4.6", features = ["derive"] }
+color-eyre = { version = "0.6", default-features = false }
+mimalloc = { version = "0.1", default-features = false }
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "deny"
+
+[profile.dev]
+debug = "line-tables-only"

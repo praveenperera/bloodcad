@@ -16,6 +16,17 @@ const FIRST_LOOK: f64 = 2.0;
 /// The farthest that a tool goes on behind the wall, in mm
 const BEHIND_WALL: f64 = 1.0;
 
+/// Whether a hole that goes less deep may come out where this one did not
+///
+/// Near the axis or the center the sides of a hole meet, and so do two areas. How near depends on the
+/// drawing, and the wall can end long before that
+fn is_from_depth(e: &DetailError) -> bool {
+    matches!(
+        e.kind,
+        DetailErrorKind::TooDeep | DetailErrorKind::TooFine | DetailErrorKind::AreasMeet
+    )
+}
+
 impl Solid {
     /// Cuts a drawing through the wall below a surface, such as a slot into a tube
     ///
@@ -50,14 +61,25 @@ impl Solid {
         let foot = on.tool(drawing, down_to(shallow), tolerance)?;
         foot.engrave(self, Floor::Whole)?;
         on.check_way(self, &foot)?;
-        let parts = drawing
+        let spaces = drawing
             .iter()
-            .map(|p| {
-                let depth = self.wall_below(p, &on, crest, tolerance)?;
-                on.wrap(p, down_to(depth), tolerance)
-            })
+            .map(|p| self.wall_below(p, &on, crest, tolerance))
             .collect::<Result<Vec<_>, _>>()?;
-        let tool = Tool::of(&parts)?;
+        let tool_past = |past: fn(Span, f64) -> f64| -> Result<Tool, DetailError> {
+            let depth = |space: Span| space.low + past(space, crest);
+            let parts = drawing
+                .iter()
+                .zip(&spaces)
+                .map(|(p, &space)| on.wrap(p, down_to(depth(space)), tolerance))
+                .collect::<Result<Vec<_>, _>>()?;
+            Tool::of(&parts)
+        };
+        let usual = tool_past(|space, _| (space.length() / 2.0).min(BEHIND_WALL));
+        let tool = match usual {
+            // barely behind the wall there is more room between the sides
+            Err(e) if is_from_depth(&e) => tool_past(|_, crest| crest).map_err(|_| e)?,
+            usual => usual?,
+        };
         let left = tool.engrave(self, Floor::Open)?;
         if Tool::shows(&tool.lows, &left, self) {
             return Err(DetailErrorKind::Blocked.at(tool.spot_inside(&tool.lows, self)));
@@ -65,23 +87,45 @@ impl Solid {
         Ok(left)
     }
 
-    /// The depth at which one area of a drawing has left the wall and met nothing else
+    /// The depths behind the wall below one area of a drawing where nothing else is. They are at least
+    /// twice the crest apart
     fn wall_below(
         &self,
         area: &Profile,
         on: &Skin,
         crest: f64,
         tolerance: Tolerance,
-    ) -> Result<f64, DetailError> {
+    ) -> Result<Span, DetailError> {
         let middle = on.place(area.loops()[0].bounds().center(), 0.0);
         let most = on.deepest(self, area, tolerance)?;
         let mut look = FIRST_LOOK.min(most);
+        // the deepest look so far, and the least depth at which no hole can be made
+        let (mut seen, mut folds) = (0.0, f64::INFINITY);
+        // points that are too close halfway to the axis already are so at the surface as well
+        let mut reason = DetailErrorKind::TooDeep;
         loop {
             let heights = Span {
                 low: -look,
                 high: crest,
             };
-            let shared = Tool::of(&[on.wrap(area, heights, tolerance)?])?.shared(self)?;
+            let hole = on.wrap(area, heights, tolerance);
+            let hole = match hole.and_then(|hole| Tool::of(&[hole])) {
+                Ok(hole) => hole,
+                Err(e) if is_from_depth(&e) => {
+                    if e.kind == DetailErrorKind::TooFine && look < most / 2.0 {
+                        reason = e.kind;
+                    }
+                    if look - seen <= crest {
+                        return Err(reason.at(middle));
+                    }
+                    folds = look;
+                    look = f64::midpoint(seen, look);
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
+            seen = look;
+            let shared = hole.shared(self)?;
             // the end of the wall, and the nearest material behind it
             let (mut end, mut next, mut place) = (0.0_f64, look, middle);
             for body in shared.bodies()? {
@@ -103,7 +147,10 @@ impl Solid {
                 }
             }
             if next - end >= 2.0 * crest && end < look - crest {
-                return Ok(end + ((next - end) / 2.0).min(BEHIND_WALL));
+                return Ok(Span {
+                    low: end,
+                    high: next,
+                });
             }
             if next < look {
                 return Err(DetailErrorKind::Blocked.at(place));
@@ -111,7 +158,13 @@ impl Solid {
             if look >= most {
                 return Err(DetailErrorKind::TooDeep.at(middle));
             }
-            look = (2.0 * look).min(most);
+            look = if 2.0 * look < folds {
+                (2.0 * look).min(most)
+            } else if folds - look > crest {
+                f64::midpoint(look, folds)
+            } else {
+                return Err(reason.at(middle));
+            };
         }
     }
 }

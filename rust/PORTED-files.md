@@ -29,8 +29,8 @@ purpose".
 | `cad/import` | `files/src/{error,text,mesh,unit}.rs`, `kernel/src/{solid/bodies,mesh,in_file}.rs` | same |
 | `cad/import_outline` | `kernel/src/path/chain.rs`, `files/src/outline.rs` | same |
 | `cad/dxf` | `files/src/dxf.rs`, `files/src/dxf/*` | same |
-| `cad/stl` | `files/src/stl.rs`, `files/src/part_name.rs`, `kernel/src/file_mesh.rs` | same. The binary writer is `FileMesh::to_stl` |
-| `cad/obj` | `files/src/obj.rs`, `kernel/src/flat_face.rs` | same |
+| `cad/stl` | `files/src/stl.rs`, `files/src/part_name.rs`, `kernel/src/file_mesh.rs`, `kernel/src/in_file/joined.rs` | changed, see below. The binary writer is `FileMesh::to_stl` |
+| `cad/obj` | `files/src/obj.rs`, `kernel/src/flat_face.rs` | changed as `cad/stl` |
 | `cad/color` | `kernel/src/paint.rs` | same |
 | `cad/glb`, `cad/glb_scene` | `files/src/glb.rs`, `files/src/glb/*`, `files/src/colored.rs` | changed, see below |
 | `files/svg`, `files/svg_path` | `files/src/svg.rs`, `files/src/svg/*` | same shapes, changed refusals |
@@ -161,6 +161,9 @@ The listing of the same random files is the same text in both engines, but for t
 
 - **Hidden shapes of an SVG are counted**, and so are clips and masks, whose shapes stay whole. Blood says nothing about them
 - **A scale beyond any use says so.** Blood calls it a transform that flattens the shape
+- **Text STL and OBJ leave out a triangle that rounding takes away**, as the printed files of a part always did. Its neighbors meet
+  where it was, so the surface stays closed. Blood refuses the solid. A solid that rounding takes away or presses flat, one that comes
+  to touch itself and one with a flat triangle are still refused. All files of a part are now rounded and joined at one place, `join_in_file`
 - **Heights of 16 bits count in full**, in 65,536 steps. Blood takes the upper 8
 - **A picture of a single row or column is refused as too small** before anything is unpacked. A long one was called too large
 - **Transforms of a 3MF file are checked as one** with those around them. Blood checks each by itself, so many small steps can flatten a part

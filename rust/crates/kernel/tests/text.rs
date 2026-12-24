@@ -528,3 +528,62 @@ fn the_widths_of_letters_tell_where_they_are_thin() {
     let grown = s.offset(0.1, CornerJoin::Round).unwrap();
     assert_near(widths(&grown).thinnest_stroke.width, 1.45, 0.01);
 }
+
+#[test]
+fn the_strokes_of_inter_bold_are_as_wide_as_the_guide_says() {
+    let f = inter();
+    let size = f.size_for_capitals(10.0).unwrap();
+    // the table in docs/text.md: capitals without B, digits and small letters
+    for (letters, thin, wide) in [
+        ("B", (1.12, 1.12), (2.28, 2.28)),
+        ("ACDEFGHIJKLMNOPQRSTUVWXYZ", (1.40, 2.05), (2.04, 2.68)),
+        ("0123456789", (0.90, 1.69), (2.04, 2.54)),
+        ("abcdefghijklmnopqrstuvwxyz", (0.64, 2.01), (1.98, 2.58)),
+    ] {
+        let mut spans = [(f64::INFINITY, 0.0_f64); 2];
+        for c in letters.chars() {
+            let one = drawn(&f, &c.to_string(), size);
+            let one = one.widths(Tolerance::STANDARD).unwrap();
+            for (span, at) in spans
+                .iter_mut()
+                .zip([one.thinnest_stroke, one.widest_stroke])
+            {
+                *span = (span.0.min(at.width), span.1.max(at.width));
+            }
+        }
+        for (found, wanted) in spans.into_iter().zip([thin, wide]) {
+            assert_near(found.0, wanted.0, 0.01);
+            assert_near(found.1, wanted.1, 0.01);
+        }
+    }
+}
+
+#[test]
+fn letters_get_bolder_to_reach_a_stroke_width() {
+    let f = inter();
+    let looped = |height, letters| {
+        let options = TextOptions {
+            round_letters: RoundLetters::Level,
+            spacing: spacing(1.0, letters),
+            ..sized(f.size_for_capitals(height).unwrap())
+        };
+        f.draw("LOOP", &options).unwrap()
+    };
+    let widths = |d: &Drawing| d.widths(Tolerance::STANDARD).unwrap();
+    // capitals 10 mm high with strokes of 2.4 mm
+    let (height, stroke) = (10.0, 2.4);
+    let plain = looped(height, 0.0);
+    // an offset adds the same to strokes and height, so the letters start smaller
+    let share = widths(&plain).thinnest_stroke.width / height;
+    let start = (height - stroke) / (1.0 - share);
+    let by = (stroke - share * start) / 2.0;
+    let bold = looped(start, 2.0 * by);
+    let bold = bold.offset(by, CornerJoin::Round).unwrap();
+    assert_eq!(bold.profiles().len(), 4);
+    let found = widths(&bold);
+    assert_near(found.thinnest_stroke.width, stroke, 0.01);
+    assert_near(bold.bounds().height(), height, 0.01);
+    // the gaps between the letters stay as wide as they were
+    let gap = widths(&looped(start, 0.0)).narrowest_gap.unwrap().width;
+    assert_near(found.narrowest_gap.unwrap().width, gap, 0.01);
+}

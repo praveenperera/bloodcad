@@ -1,6 +1,8 @@
 //! What becomes of a detail when a round line of plastic draws it
 
-use bloodcad_kernel::{self as kernel, PrintedFace, ReliefPrint, WidthAt};
+use bloodcad_kernel::{
+    self as kernel, DetailErrorKind, PrintedFace, ReliefPrint, ShapeError, WidthAt,
+};
 use bloodcad_units::{Angle, Length, Quantity};
 
 use super::{Gripped, Textured};
@@ -150,14 +152,24 @@ impl Nozzle {
     /// Every area, hole and gap has to stay whole and apart from the others. The line rounds
     /// corners, so a tip may lose two lines of its length, and a notch five
     pub fn legibility(self, drawing: &Drawing) -> Result<Legibility> {
-        let found = self.0.legibility(&drawing.0).map_err(|e| {
-            Fault::new(
-                FaultCode::TooFine,
-                "drawing for a nozzle",
-                e.kind.to_string(),
-            )
-            .hint("judge the drawing in smaller pieces")
-        })?;
+        let found = match self.0.legibility(&drawing.0) {
+            Ok(found) => found,
+            Err(e) => {
+                let subject = "drawing for a nozzle";
+                return Err(match e.kind {
+                    // such as a budget that is used up
+                    DetailErrorKind::Shape(kind) => Fault::of_shape(
+                        subject,
+                        ShapeError {
+                            kind,
+                            place: e.place,
+                        },
+                    ),
+                    _ => Fault::new(FaultCode::TooFine, subject, e.kind.to_string())
+                        .hint("judge the drawing in smaller pieces"),
+                });
+            }
+        };
         Ok(Legibility {
             strokes_hold: found.strokes_hold,
             gaps_hold: found.gaps_hold,

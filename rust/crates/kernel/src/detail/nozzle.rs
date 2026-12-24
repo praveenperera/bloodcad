@@ -229,8 +229,8 @@ impl Nozzle {
         // sizes such as 0.5 have no exact number, so a hair less also passes
         let is_wide = widths.thinnest_stroke.width >= self.least_stroke() - LEVEL;
         Ok(Legibility {
-            strokes_hold: is_wide && picture.survives(Color::Ink),
-            gaps_hold: picture.survives(Color::Paper),
+            strokes_hold: is_wide && picture.survives(Color::Ink)?,
+            gaps_hold: picture.survives(Color::Paper)?,
             widths,
         })
     }

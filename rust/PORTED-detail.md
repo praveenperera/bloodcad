@@ -9,9 +9,18 @@ of six kinds. `stress digest textures`
 also did it with 1,600 textures on free surfaces of four kinds. `stress digest wires all
 1 1000` compared the lines of 4,000 drawings and paths on walls. The numbers of a nozzle for grips and textures are the same for 1,840 grips and 1,232 textures.
 
-Two of the changes below came later and move bits. Rows in deep sides change 38 of the first 300 inlays, and arcs whose ends were moved
-change 16 of the 4,000 lines, four drawings on four faces each. With both switched off, the 4,000 lines and 1,300 inlays are the
-same as in Blood again.
+Changes on purpose came later and move bits, against Blood with the same seeds:
+
+| `stress digest` | Lines | Different | Why |
+| --- | --- | --- | --- |
+| `wires all 1 1000` | 4,000 | 16 | arcs whose ends were moved, four drawings on four faces each |
+| `textures all 1 20` | 360 | 20 | the depth that the line leaves, in no shape |
+| `grips all 1 200` | 800 | 95 | slanted grooves that keep their depth, and open ends that cut through a wall |
+| `inlays all 1 300` | 300 | 38 | rows in deep sides |
+| `nozzles all 1 40` | 240 | 0 | |
+| `skins all 1 40` | 160 | 147 | rows in deep sides, and the zigzag in the walls of projected drawings |
+
+With the old rule put back, the lines, the textures, the grips and 1,300 inlays are the same as in Blood again.
 
 ## Drawings on faces
 
@@ -22,14 +31,14 @@ same as in Blood again.
 | `detail_ball` | `skin/ball.rs`, `detail/cone.rs` | same |
 | `detail_turned` | `skin/turned.rs`, `skin/turned/{gather,line}.rs`, `detail/stretch.rs` | same |
 | `detail_net` | `detail/net.rs`, `detail/texture/net.rs` | same |
-| `detail_through` | `detail/through.rs` | same |
-| `detail_project` | `detail/project.rs` | same |
+| `detail_through` | `detail/through.rs` | same where Blood makes the hole |
+| `detail_project` | `detail/{project,landing}.rs` | where a drawing lands changed, the walls below |
 | `detail_ground` | `detail/{stretch,whole}.rs`, `detail/texture/ground.rs` | same |
 | `detail_places` | `detail/places.rs`, `Skin::place` in `skin.rs` | same |
-| `detail_grip` | `detail/grip.rs` | same |
+| `detail_grip` | `detail/grip.rs`, `detail/grip/exits.rs` | same, but for slanted grooves where rounding hid that nothing fades, and for what an open end may meet |
 | `detail_texture` | `detail/{heights,texture}.rs`, `detail/texture/{net,sheet,ground,ends,build}.rs` | same |
 | `detail_inlay` | `detail/inlay.rs`, `detail/inlay/{column,floor}.rs`, `plane_fit.rs` | same |
-| `detail_nozzle` | `detail/nozzle.rs`, `detail/nozzle/picture.rs`, `detail/texture/drawn.rs` | same |
+| `detail_nozzle` | `detail/nozzle.rs`, `detail/nozzle/picture.rs`, `detail/texture/drawn.rs` | same, but for the depth of a texture |
 | `detail_free` | `detail/texture/free.rs`, `detail/texture/free/{way,bent,net}.rs`, `detail/texture/ground.rs` | same |
 
 Models use these through `bloodcad`: `Solid::{skin_at, raised, engraved, pierced, raised_along, engraved_along}`, `Skin`,
@@ -49,6 +58,10 @@ engines. 77 of them are refused, all on bowls and funnels. On free surfaces
 `stress textures free-shade` judges the walls of shades, `free-sheet` sheets, `free-pipe` pipes that bend and `free-pulled` sheets from uneven control
 points, against a net of 40,000 places: seeds 1 to 2000 of the last and 1 to 200 of the others gave 0 faults and 18 refused, all where the surface
 bends more tightly than the relief is deep. `stress skins inlay 1 3000` judges 3,000 inlays, with 0 faults and 51 refused in both.
+Three families judge what drawings, grips and holes may not do, seeds 1 to 2000 of each with 0 faults. `skins landing` drops drawings past
+shelves, holes and stairs that wind over themselves, whose heights the judge knows by formula: 1,506 refused. `skins open-grip` cuts
+grips over the ends of rods, tubes and cups with bevels, shoulders, holes and seats, and of bent walls: 498 refused. `skins small`
+pierces the walls of `skins all` at 0.05 to 0.25 of their size: 9 refused, whose drawings have points too close to cut between them.
 
 ### Changed on purpose
 
@@ -76,7 +89,29 @@ bends more tightly than the relief is deep. `stress skins inlay 1 3000` judges 3
 - **Only a cut has open ends** in `bloodcad`. In Blood every texture takes them, and a raised one with them is refused
 - **A wrong option of a texture is `BadTexture` and names the option**. Too many triangles are refused with the count and the limit
 - **The stretch of a projection is part of its direction**, `Projection`, and is refused below 1
-
+- **A drawing lands on the first surface below its plane.** Blood looks up and down from the plane and takes the topmost surface, so a drawing
+  between a roof and a floor went onto the roof. It also took an area that lands twice, on a stair that winds over its own start, where
+  the second layer made up for a hole, and one that crosses the step where a stair ends beside its start, where a groove came out
+  through the riser. One place, `detail/landing.rs`, now says for raised, engraved and inlaid drawings where each area
+  lands. A plane inside of the material is `StartsInside`, and an area that lands on several pieces is `OffFace`. With the plane above
+  the part, and one surface below it, the bits are the same as in Blood
+- **An inlay is cut only where its area lands.** The floor under a shelf went on below other areas, and Blood cut a second inlay there: 48 mm³ for
+  two squares that take 32
+- **Slanted grooves keep their depth in the middle of a band.** Blood decides by comparing two shares of the depth whether the
+  grooves run out between two rows. Where these differ only in the last bit, as with runs of 0.7 mm in a band of 20 mm, it takes the
+  few rows of a run, and the long triangles between them cut in up to 0.14 mm deeper than the grooves. The ends now say it themselves
+- **An open end of a grip lets no groove out through a wall.** Blood does not look where grooves with an open end come out. Grooves of
+  0.8 mm in a wall of 0.5 mm cut a tube into 31 pieces. The grooves may now leave the part only where it ends, through a lid, a
+  bevel, a shoulder or a slanted end
+- **The depth of a texture counts after the line has rounded it.** Blood takes it from the map, so a ridge that no nozzle prints let a texture
+  pass that is too flat. Two tests of Blood ask for the old depth, and here for what the line leaves: waves of 0.54 mm that
+  are 1.5 mm long keep 0.27 mm, less than two layers
+- **A thin wall around a small radius can be pierced.** The first look for the end of a wall goes 2 mm deep, where the sides of a hole around
+  a radius below that meet. Blood refuses it as too deep, also with a wall of 0.1 mm. The search now stops short of that place.
+  Behind the wall the tool goes on for up to 1 mm, and where its sides or two areas meet on that way, it now ends right behind the wall
+- **A size that a fault recommends works.** For an inlay without a depth Blood has no advice, and `bloodcad` named depths below zero
+- **A wire lies within the reach all the way**, and not only at the points that make it, and is longer than 0.00002 mm. Only `Loop::on` can
+  still pass the reach, on a plane near its end, as it cannot fail. What is made from it is refused
 - **A line follows an arc whose end was moved.** A Boolean of drawings moves the end of an arc onto its neighbor by up to 0.00006 mm. Blood
   finds no curve over that step and calls the outline too fine. The way is now spread over the arc
 - **An engraved texture never shortens the part at an open end.** Where the wall is thinner than the relief, the cut could come out over the
