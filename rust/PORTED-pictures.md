@@ -17,7 +17,7 @@ means the same color in every pixel and the same words in the heading and on the
 | `sheet` | `sheet.rs`, `sheet/{layout,heading}.rs`, `error.rs` | same |
 | `main`, `folder` | the program `bloodcad-view`: `main.rs`, `args.rs`, `program.rs`, `folder.rs` | same pictures, own words for errors |
 | `kit/pictures.blood` | `crates/bloodcad/src/pictures.rs`: `Verified::pictures`. `export` writes them too | same names, sizes and views |
-| `models/calibration`, `docs/start.md`, `docs/printers.md` | `crates/models/src/calibration.rs`, `docs/printers.md` | same sizes |
+| `models/calibration`, `docs/start.md`, `docs/printers.md` | `models/calibration.bcad`, `bloodcad calibrate`, `docs/printers.md` | same sizes |
 
 `docs/pictures.md` shows the pictures of a design, the program and the library, and `docs/printers.md` how a part gets its fits and how to
 print the calibration plate.
@@ -36,10 +36,10 @@ pixels differ, in those places.
 
 The channel differs since its solid does, in the last digits of its points. The same STL files give the same pictures in both.
 
-The files of the calibration part agree with those of Blood for rods of 3, 5 and 8 mm. For each rod
-380 things were judged, such as the size, place, volume and area of each body.
-Blood takes the step around the first layer of each foot as an option of the part (`relief`), and leaves it out of the pictures. The Rust SDK
-has no such option, so the model builds the step itself and the pictures show it, with up to 9 mm² of overhang below it.
+The files of the calibration part agree with those of Blood for rods of 3, 5 and 8 mm in the size, place, volume and area of each body, and
+both refuse one of 9 mm. `cli/tests/kits.rs` compares them.
+Blood takes the step around the first layer of each foot as an option of the part (`relief`), and leaves it out of the pictures. The model in Rust
+builds the step itself, so the pictures show it, with up to 9 mm² of overhang below it.
 
 `bloodcad-compare pictures FIRST SECOND` counts the pixels of two files or folders. `stress digest pictures` gives a line for each random
 picture, and `stress pictures` holds them against rays through all triangles, away from edges: 0 wrong.

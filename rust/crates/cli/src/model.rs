@@ -19,10 +19,11 @@ use bloodcad_lang::{Checked, FileName, Job, Limits, Outcome, check_sizes, hint_o
 
 use crate::args::{CheckArgs, ExportArgs, ModelArgs};
 use crate::blame::{AtDefault, Blame, Tried, blame, is_blamable, is_of_a_limit};
+use crate::calibrate::PLATE;
 use crate::crash::will_write;
 use crate::ends::{self, EndBuild, Ends, MOST_BUILDS, Moved, try_ends};
 use crate::file::{put, read};
-use crate::printer::Chosen;
+use crate::printer::{Chosen, For};
 use crate::ready::{Checked as ReadyChecked, Pass};
 use crate::show::{Command, Shown, build_json, failure, trouble_text};
 use crate::values::{Sizes, Values};
@@ -373,8 +374,23 @@ pub struct Run {
 impl Session {
     pub fn open(args: &ModelArgs) -> Result<Self, Answer> {
         let source = read_model(&args.file, args.json)?;
-        let folder = args.file.parent().unwrap_or(Path::new("")).to_path_buf();
-        let printer = Chosen::new(args.printer.as_deref(), &folder, args.json)?;
+        let folder = args.file.parent().unwrap_or(Path::new(""));
+        Self::of(source, &For::Model(folder), args)
+    }
+
+    /// The plate that measures a printer. It is in the program, so `args` says only what it is called
+    pub fn of_plate(args: &ModelArgs) -> Result<Self, Answer> {
+        let source = Source::new(args.file.display().to_string(), PLATE);
+        Self::of(source, &For::Plate, args)
+    }
+
+    fn of(source: Source, wanted: &For<'_>, args: &ModelArgs) -> Result<Self, Answer> {
+        let printer = Chosen::new(args.printer.as_deref(), wanted, args.json)?;
+        let folder = match wanted {
+            For::Model(folder) => folder.to_path_buf(),
+            // it reads no file
+            For::Plate => PathBuf::new(),
+        };
         let values = match &args.values {
             Some(path) => Some(Values::read(path, args.json)?),
             None => None,
@@ -814,12 +830,14 @@ fn check_all(args: &CheckArgs) -> Result<Answer, Answer> {
 }
 
 pub fn export(args: &ExportArgs) -> Answer {
-    export_all(args).unwrap_or_else(|answer| answer)
+    let session = Session::open(&args.model);
+    let answer = session.and_then(|own| export_of(&own, args));
+    answer.unwrap_or_else(|answer| answer)
 }
 
-fn export_all(args: &ExportArgs) -> Result<Answer, Answer> {
+/// Builds and checks what a session has, and writes its files
+pub fn export_of(session: &Session, args: &ExportArgs) -> Result<Answer, Answer> {
     let json = args.model.json;
-    let session = Session::open(&args.model)?;
     if args.step.is_some() {
         session.only_one("--step", json)?;
     }

@@ -54,6 +54,8 @@ pub enum Command {
     Guide(GuideArgs),
     /// Start a model from a box with a lid
     New(NewArgs),
+    /// Write the files of a plate that measures a printer. What it shows goes into printer.json
+    Calibrate(CalibrateArgs),
     /// Print the notices of others whose work is in this program, as their licences want
     Notices {
         #[arg(long)]
@@ -79,6 +81,7 @@ impl Command {
             Self::Listing { file, .. } => vec![file.clone()],
             Self::Measure(own) => own.files.clone(),
             Self::New(_)
+            | Self::Calibrate(_)
             | Self::Guide(_)
             | Self::Notices { .. }
             | Self::Explain { .. }
@@ -95,6 +98,7 @@ impl Command {
             Self::Measure(own) => own.json,
             Self::Guide(own) => own.json,
             Self::New(own) => own.json,
+            Self::Calibrate(own) => own.json,
             Self::Fmt { json, .. }
             | Self::Explain { json, .. }
             | Self::Notices { json }
@@ -143,6 +147,28 @@ pub struct GuideArgs {
 pub struct NewArgs {
     /// The name of the part, such as cable-clip. It makes cable-clip.bcad
     pub name: PathBuf,
+    /// Print one JSON object
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(ClapArgs)]
+pub struct CalibrateArgs {
+    /// The diameter of a drill bit or a metal rod, as a caliper reads it, such as rod=4.98mm. Without it, 5 mm
+    #[arg(value_name = "NAME=VALUE", value_parser = size)]
+    pub sizes: Vec<(String, String)>,
+    /// A profile with the bed and the first layer of the printer. No other is used, as the plate is there to find one out
+    #[arg(long, value_name = "FILE")]
+    pub printer: Option<PathBuf>,
+    /// The folder of its files. Without it, out/calibration
+    #[arg(long, value_name = "FOLDER")]
+    pub out: Option<PathBuf>,
+    /// Lay the parts out as for the first export
+    #[arg(long)]
+    pub anew: bool,
+    /// The seconds that the build may take, and after it its checks, from 1 to 3600
+    #[arg(long, value_name = "N", default_value_t = usual_seconds(), value_parser = value_parser!(u64).range(1..=MOST_SECONDS))]
+    pub seconds: u64,
     /// Print one JSON object
     #[arg(long)]
     pub json: bool,

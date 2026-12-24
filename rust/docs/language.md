@@ -19,6 +19,7 @@ The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bc
 | Model | It shows |
 | --- | --- |
 | [bracket](../models/bracket.bcad) | an outline with an arc, holes with a countersink, and a bevel along one edge |
+| [calibration](../models/calibration.bcad) | a table of texts that says what to cut, and a size that comes from the printer |
 | [crank](../models/crank.bcad) | parts that turn and slide on each other, and the gaps between them |
 | [duct](../models/duct.bcad) | a sweep from a round outline to a flat one, and a fault in words of its own |
 | [handle](../models/handle.bcad) | a grip through ovals with a round end |

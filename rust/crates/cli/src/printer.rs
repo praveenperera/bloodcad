@@ -20,6 +20,14 @@ pub struct Chosen {
     from: Origin,
 }
 
+/// What a printer is wanted for
+pub enum For<'a> {
+    /// A model in this folder
+    Model(&'a Path),
+    /// The plate that measures it
+    Plate,
+}
+
 /// Who chose a printer
 enum Origin {
     /// The caller names its profile
@@ -28,16 +36,19 @@ enum Origin {
     Beside(PathBuf),
     /// There is no profile, so all values are defaults
     Defaults,
+    /// The part is there to find a profile out, so nobody looked for one and all values are defaults
+    ToMeasure,
 }
 
 impl Chosen {
     /// The printer that the caller names, or that of the folder of the model, or one that nobody has measured
     ///
     /// A profile that is there and cannot be used is an error. With the defaults in its place, parts would fit another printer
-    pub fn new(named: Option<&Path>, folder: &Path, json: bool) -> Result<Self, Answer> {
-        let from = match named {
-            Some(path) => Origin::Caller(path.into()),
-            None => {
+    pub fn new(named: Option<&Path>, wanted: &For<'_>, json: bool) -> Result<Self, Answer> {
+        let from = match (named, wanted) {
+            (Some(path), _) => Origin::Caller(path.into()),
+            (None, For::Plate) => Origin::ToMeasure,
+            (None, For::Model(folder)) => {
                 let path = folder.join(FILE);
                 // also a link that leads nowhere is meant to be a profile
                 match path.symlink_metadata() {
@@ -47,7 +58,7 @@ impl Chosen {
             }
         };
         let (path, hint) = match &from {
-            Origin::Defaults => {
+            Origin::Defaults | Origin::ToMeasure => {
                 return Ok(Self {
                     printer: Printer::unmeasured(),
                     from,
@@ -85,6 +96,9 @@ impl Chosen {
             Origin::Defaults => {
                 format!("printer with defaults, as no {FILE} lies beside the model")
             }
+            Origin::ToMeasure => {
+                "printer with defaults, as this plate is there to measure it".into()
+            }
         }
     }
 
@@ -92,7 +106,7 @@ impl Chosen {
         let (chosen, path) = match &self.from {
             Origin::Caller(path) => ("by_caller", Some(path)),
             Origin::Beside(path) => ("beside_model", Some(path)),
-            Origin::Defaults => ("defaults", None),
+            Origin::Defaults | Origin::ToMeasure => ("defaults", None),
         };
         Json::Object(vec![
             ("chosen", chosen.into()),

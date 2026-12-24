@@ -2,6 +2,7 @@
 
 mod args;
 mod blame;
+mod calibrate;
 mod crash;
 mod ends;
 mod file;
@@ -104,6 +105,7 @@ fn answer(command: Command) -> Answer {
         Command::Measure(job) => measure::measure(&job),
         Command::Guide(job) => guide::guide(&job),
         Command::New(job) => new::new(&job),
+        Command::Calibrate(job) => calibrate::calibrate(&job),
         Command::Notices { json } => notices::notices(json),
         Command::Fmt { files, check, json } => look::fmt(&files, check, json),
         Command::Explain { code, json } => look::explain(code.as_deref(), json),

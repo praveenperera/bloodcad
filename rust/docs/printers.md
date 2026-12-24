@@ -28,7 +28,7 @@ fn main() -> bloodcad::Result<()> {
 ```
 
 `bloodcad export part.bcad --printer myprinter.json` takes the same file. **Without one, all values are defaults that nobody has measured on
-your printer.** Print the calibration plate first whenever a fit matters.
+your printer.** Print the [calibration plate](#print-the-calibration-plate) first whenever a fit matters.
 
 | Fit | What it is for | Default gap |
 | --- | --- | --- |
@@ -52,8 +52,12 @@ It is a plate of 88 x 66 mm, a key and seven small feet. Every number on it is i
 metal rod of 3 to 8 mm with a caliper, and give its diameter:
 
 ```sh
-cargo run --release -p bloodcad-models --bin calibration -- out/calibration rod=4.98
+bloodcad calibrate rod=4.98mm
 ```
+
+It has all checks of an export, and reads no `printer.json`, as it is there to find one out. If your bed is smaller than 256 mm or your first
+layer is not 0.2 mm high, write those two into a profile and name it with `--printer`. The plate is a model like any other,
+[calibration.bcad](../models/calibration.bcad).
 
 Open `out/calibration/calibration.3mf`, and slice it with the printer, nozzle, material and settings that you want to measure:
 

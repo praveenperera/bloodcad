@@ -884,3 +884,58 @@ fn faces_are_listed_with_what_a_finder_would_ask_for() {
         assert!(told.text.contains(words), "{words}: {}", told.text);
     }
 }
+
+#[test]
+fn the_calibration_plate_agrees_with_the_reference() {
+    agrees("kits", "calibration", None, usual());
+    assert!(refused_ends("calibration").is_empty());
+}
+
+#[test]
+fn every_slot_hole_and_foot_has_the_size_that_its_number_says() {
+    // a bed that the gauge nearly fills, and a first layer that is higher than usual
+    let folder = TempDir::new().expect("a folder");
+    let printer = folder.path().join("small.json");
+    let profile = r#"{
+        "format": "kit-printer", "version": 1,
+        "bed_mm": { "width": 120, "depth": 120, "height": 100 },
+        "first_layer": { "height_mm": 0.3 }
+    }"#;
+    fs::write(&printer, profile).expect("a file");
+    let printer = printer.display().to_string();
+
+    // a hole through 5 mm that opens by 0.6 mm on each side below, for the area of a wide one
+    let opened = |area: &dyn Fn(f64) -> f64, wide: f64| {
+        area(wide) * 4.4 + 0.2 * (area(wide) + 4.0 * area(wide + 0.6) + area(wide + 1.2)) / 2.0
+    };
+    let round = |x: f64| PI / 4.0 * x * x;
+    for rod in [3.0, 5.0, 8.0] {
+        let made = Made::with(
+            "calibration",
+            &["--printer", &printer],
+            &[&format!("rod={rod}mm")],
+        );
+        let volume = |part: &str| made.solid(part).volume().in_mm3();
+        let slots = (0..14).map(|i| opened(&squared, 7.8 + 0.1 * f64::from(i)));
+        let holes = (0..14).map(|i| opened(&round, rod + 0.05 * f64::from(i)));
+        // -10 -5 0 5 ... 55 and 0 5 ... 65 have 123 and 131 strokes of 1.2 x 0.6 x 0.6 mm
+        let strokes = 254.0 * 0.432;
+        let gauge = 88.0 * 66.0 * 5.0 - slots.sum::<f64>() - holes.sum::<f64>() - strokes;
+        // facets leave a little more material around the round holes
+        let more = volume("gauge") - gauge;
+        assert!(more > 0.0 && more < 16.0, "{rod}: {more}");
+        let key = 14.0 * 14.0 * 5.0 + 8.0 * 8.0 * 13.0;
+        assert!((volume("key") - key).abs() < 0.01);
+        // a step as high as the first layer, and the strokes of 0 5 10 15 20 25 30
+        for (i, strokes) in [6.0, 5.0, 8.0, 7.0, 11.0, 10.0, 11.0]
+            .into_iter()
+            .enumerate()
+        {
+            let side = 8.0 - 0.1 * i as f64;
+            let foot = 640.0 - 0.3 * (64.0 - side * side) - strokes * 0.432;
+            let name = format!("foot-{}", 5 * i);
+            let off = volume(&name) - foot;
+            assert!(off.abs() < 0.01, "{rod} {name}: {off}");
+        }
+    }
+}

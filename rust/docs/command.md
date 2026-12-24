@@ -15,6 +15,7 @@ bloodcad explain open_path                                          # what a cod
 bloodcad listing motor.step                                         # what is in a STEP file: bodies, sizes, holes, shafts
 bloodcad measure out/starter/parts/lid.stl                           # size, volume, thinnest wall and narrowest gap of a file
 bloodcad new cable-clip                                             # cable-clip.bcad, a box with a lid to start from
+bloodcad calibrate rod=4.98mm                                       # the plate that measures your printer, for a printer.json
 bloodcad guide round edges                                          # the section of these pages about a task, a call or an error
 bloodcad fmt models/starter.bcad                                    # format in place
 bloodcad notices                                                    # whose work is in the program, with its licences
@@ -25,6 +26,10 @@ bloodcad notices                                                    # whose work
 `printer.json` beside the model is the profile of a measured printer and is used by itself. `--printer FILE` names another one, which wins.
 The first line of the answer names the printer in use, as does `printer` in the JSON: `chosen` is `by_caller`, `beside_model` or `defaults`,
 beside `file` and `name`. A profile that is there and cannot be read is an error, so a part never comes out for the defaults in silence.
+
+`calibrate` writes the [plate that measures a printer](printers.md#print-the-calibration-plate) into `out/calibration`, with the checks,
+the JSON and the exit codes of `export`. It takes `rod`, `--out`, `--anew`, `--seconds` and `--printer`. It looks for no `printer.json`, as it is
+there to find one out.
 
 ## Sizes and variants
 

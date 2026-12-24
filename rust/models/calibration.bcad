@@ -1,0 +1,129 @@
+//! A plate that shows the gaps and allowances of a printer: a gauge with slots and holes in steps, a key, and feet to try in them
+
+// every number on it counts hundredths of a millimeter, and docs/printers.md says how to read it
+
+/// Diameter of a drill bit or a metal rod, as a caliper reads it
+input rod: Length = 5mm in 3mm..=8mm
+
+/// The side of the square key and of the feet
+let key = 8mm
+/// From one slot to the next
+let pitch = 12mm
+/// Slots in a row
+let columns = 7
+/// From one row to the next, with room for the numbers
+let row = 16mm
+/// How thick the gauge is
+let thick = 5mm
+/// The first layers spread and would narrow every slot, so each one is this much wider at the bed
+let mouth = 0.6mm
+/// How deep the numbers are
+let engraved = 0.6mm
+/// How far behind the gauge the key and the feet lie
+let behind = 48mm
+/// From one digit to the next
+let digit = 3.4mm
+
+/// The middle and the size of one stroke of a digit
+struct Stroke { at: Point2, width: Length, height: Length }
+
+fn build() -> Result<Design> {
+    // between the strokes of a digit is 0.1 mm of material, and it does not matter whether that prints
+    let gauge = part("gauge", gauge()?, least_width: 0mm)?
+    let handle = post(side: 14mm, x: -43mm, from: 0mm, to: 5mm)?
+    // the grip lies on the bed, so that the key itself has no first layer
+    let grip = part("key", handle.join(post(side: key, x: -43mm, from: 4mm, to: 18mm)?)?)?
+    let feet = for i in 0..columns { part("foot-{5 * i}", foot(i)?, least_width: 0mm)? }
+    design(parts: [[gauge, grip], feet].flat())
+}
+
+/// Square slots in the two rows at the back, for the key, and round holes in front for the rod
+fn gauge() -> Result<Solid> {
+    let slots = for i in 0..2 * columns {
+        let side = key + 2 * hundredths(5 * i - 10)
+        rectangle(width: side, height: side, at: slot_at(i))?
+    }
+    let holes = for i in 0..2 * columns {
+        circle(radius: (rod + hundredths(5 * i)) / 2, at: hole_at(i))?
+    }
+    let gaps = for i in 0..2 * columns { engraving(5 * i - 10, at: slot_at(i) - (0mm, key / 2 + 3.5mm), face: thick)? }
+    let more = for i in 0..2 * columns { engraving(5 * i, at: hole_at(i) - (0mm, key / 2 + 3.5mm), face: thick)? }
+    let width = columns * pitch + 4mm
+    let depth = 4 * row + 2mm
+    let plate = rectangle(width, height: depth, at: (0mm, -2mm))?.with_holes([slots, holes].flat())?.extrude(thick)?
+
+    // the rims of all holes at the bed, and not the outline
+    let reach = (width / 2 - 0.5mm, depth / 2 - 0.5mm, 0.1mm)
+    let middle = (0mm, -2mm, 0mm)
+    let rims = edges().within(middle - reach, middle + reach)
+    plate.chamfer(rims, size: mouth)?.cut_all([gaps, more].flat().flat())
+}
+
+/// The middle of a slot for the key
+fn slot_at(i: Int) -> Point2 {
+    ((i % columns - (columns - 1) / 2) * pitch, (1.5 - i.div(columns)) * row)
+}
+
+/// The middle of a hole for the rod
+fn hole_at(i: Int) -> Point2 { slot_at(i) - (0mm, 2 * row) }
+
+/// A block whose first layer is narrower by so many steps on each side
+fn foot(i: Int) -> Result<Solid> {
+    let x = i * 11mm - 26mm
+    let whole = post(side: key, x, from: 0mm, to: 10mm)?
+    let foot = if i == 0 { whole } else {
+        let narrow = post(side: key - 2 * hundredths(5 * i), x, from: 0mm, to: 1mm)?
+        post(side: key, x, from: printer.first_layer(), to: 10mm)?.join(narrow)?
+    }
+    foot.cut_all(engraving(5 * i, at: (x, behind), face: 10mm)?)
+}
+
+/// A square block around an upright line, between two heights
+fn post(side: Length, x: Length, from: Length, to: Length) -> Result<Solid> {
+    box(width: side, depth: side, height: to - from, center: (x, behind, (from + to) / 2))
+}
+
+fn hundredths(count: Int) -> Length { count * 0.01mm }
+
+/// The tools that engrave a number around a point of a level face
+fn engraving(number: Int, at: Point2, face: Length) -> Result<List<Solid>> {
+    let letters = "{number}".chars()
+    let tools = for i in 0..letters.len() {
+        let middle = at + ((i - (letters.len() - 1) / 2) * digit, 0mm)
+        for stroke in strokes_of(letters[i]) {
+            let on = middle + stroke.at
+            box(width: stroke.width, depth: stroke.height, height: 2 * engraved, center: (on.x, on.y, face))?
+        }
+    }
+    tools.flat()
+}
+
+/// The strokes of a letter of a number. They do not touch
+fn strokes_of(letter: Text) -> List<Stroke> {
+    let all = [
+        Stroke(at: (0mm, 2mm), width: 1.2mm, height: 0.6mm),
+        Stroke(at: (-0.9mm, 1mm), width: 0.6mm, height: 1.2mm),
+        Stroke(at: (0.9mm, 1mm), width: 0.6mm, height: 1.2mm),
+        Stroke(at: (0mm, 0mm), width: 1.2mm, height: 0.6mm),
+        Stroke(at: (-0.9mm, -1mm), width: 0.6mm, height: 1.2mm),
+        Stroke(at: (0.9mm, -1mm), width: 0.6mm, height: 1.2mm),
+        Stroke(at: (0mm, -2mm), width: 1.2mm, height: 0.6mm),
+    ]
+    // from the top: middle, left, right, middle, left, right, middle
+    let there = match letter {
+        "0" => "1110111"
+        "1" => "0010010"
+        "2" => "1011101"
+        "3" => "1011011"
+        "4" => "0111010"
+        "5" => "1101011"
+        "6" => "1101111"
+        "7" => "1010010"
+        "8" => "1111111"
+        "9" => "1111011"
+        // the sign of a number below zero
+        _ => "0001000"
+    }
+    let marks = there.chars()
+    for i in 0..all.len() if marks[i] == "1" { all[i] }
+}

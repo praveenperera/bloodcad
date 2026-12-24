@@ -77,4 +77,4 @@ when all holds, 1 when the model is refused, 2 for a wrong command or a file tha
 - You looked at `pictures/overview.png` in `out/ledge`. Each feature of the request is there, on the right side, and open where it should be
 - Tell the person which sizes you chose yourself, which side lies on the bed, and which file to open. Say what
   [no check can know](limits.md#what-no-check-tells-you), and that fits are guesses until
-  [their printer is measured](start.md#measure-your-printer)
+  [their printer is measured](start.md#measure-your-printer). `bloodcad calibrate` writes the plate for that

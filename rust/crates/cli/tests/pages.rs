@@ -383,8 +383,8 @@ fn recipes_make_their_parts() {
 }
 
 #[test]
-fn start_makes_a_part_and_a_gauge() {
-    assert_programs(START, 2);
+fn start_makes_a_part_and_measures_a_printer() {
+    assert_programs(START, 1);
     assert_commands(START);
     assert_links(START);
 }
@@ -455,28 +455,6 @@ fn start_knows_the_values_of_a_printer() {
         let (exit, text) = folder.run(["check", "bitstand.bcad", "--printer", "own.json"]);
         assert_eq!(exit, if is_right { 0 } else { 2 }, "{fits}: {text}");
     }
-}
-
-/// The number of a slot or hole times 0.05 mm is its gap
-#[test]
-fn the_gauge_of_start_has_the_steps_that_it_says() {
-    let blocks = START.blocks();
-    let gauge = blocks.iter().find(|block| block.file == Some("gauge.bcad"));
-    let gauge = gauge.expect("the gauge").text;
-    let measure = "
-    for i in 0..9 {
-        let gap = (slots[i].bounds().width - 10mm) / 2
-        ensure(abs(gap - i * 0.05mm) < 0.000001mm, \"another gap\")?
-        let hole = plate.find_feature(features().holes().through().with_radius((rod + i * 0.05mm) / 2))?
-        ensure(abs(hole.at().x - (7.5mm + i * 15mm)) < 0.000001mm, \"another place\")?
-    }
-";
-    let (start, end) = gauge.split_once("    let key = box(").expect("the key");
-    let folder = Folder::new();
-    let text = format!("{start}{measure}    let key = box({end}");
-    folder.write("measured.bcad", text.as_bytes());
-    let (exit, text) = folder.run(["check", "measured.bcad", "rod=5.98mm"]);
-    assert_eq!(exit, 0, "{text}");
 }
 
 #[test]
