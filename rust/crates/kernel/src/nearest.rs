@@ -4,6 +4,7 @@ use std::f64::consts::PI;
 
 use crate::bounds::Bounds;
 use crate::ids::{Id, Triangle};
+use crate::inspect_error::{InspectError, InspectErrorKind};
 use crate::solid::{Solid, solid_angle};
 use crate::tree::{BoxTree, TreeKind};
 use crate::vector::V3;
@@ -96,6 +97,15 @@ impl Solid {
         self.winding_at(p) > 0.5
     }
 
+    /// The place of the surface that is nearest to a point. Fails with `BadNumber` for a point that is
+    /// out of reach
+    pub fn nearest(&self, p: V3) -> Result<V3, InspectError> {
+        if !p.is_in_reach() {
+            return Err(InspectErrorKind::BadNumber.into());
+        }
+        Ok(self.nearby().nearest(p))
+    }
+
     /// Shortest distance from a point to the surface, whether the point is inside or outside
     pub fn distance_to(&self, p: V3) -> f64 {
         self.places()
@@ -134,14 +144,14 @@ impl Solid {
 
 /// A solid that is ready to tell the nearest places of its surface for many points
 #[derive(Clone, Debug)]
-pub struct Nearby<'s> {
+pub(crate) struct Nearby<'s> {
     solid: &'s Solid,
     tree: BoxTree,
 }
 
 impl Solid {
     /// Prepares for the nearest places to many points
-    pub fn nearby(&self) -> Nearby<'_> {
+    pub(crate) fn nearby(&self) -> Nearby<'_> {
         Nearby {
             solid: self,
             tree: self.tree(0.0),
@@ -151,7 +161,7 @@ impl Solid {
 
 impl Nearby<'_> {
     /// The place of the surface that is nearest to a point
-    pub fn nearest(&self, p: V3) -> V3 {
+    pub(crate) fn nearest(&self, p: V3) -> V3 {
         self.solid.nearest_point(&self.tree, p)
     }
 }

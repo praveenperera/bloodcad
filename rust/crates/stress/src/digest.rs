@@ -1,6 +1,7 @@
 //! One short text for each result, to compare two engines bit for bit
 
 mod parts;
+mod sizes;
 
 use std::fmt::Write as _;
 
@@ -13,6 +14,7 @@ use crate::chains::{CHAIN, Chain, Lined};
 use crate::drawings::{Flat, Sizes, Work};
 
 pub use parts::digest_parts;
+pub use sizes::digest_sizes;
 
 /// A number that changes with any bit of what is added to it
 struct Hash(u64);
