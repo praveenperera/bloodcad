@@ -41,13 +41,14 @@ purpose".
 | `files/step_read`, `step_book`, `step_draw`, `step_spline`, `step_tree` | none yet | next |
 
 Models use these through `bloodcad`: `MeshFile`, `ScannedPart`, `DrawingFile`, `FileOutline`, `HeightPicture`, `Painted`,
-`write_obj` and `write_stl_text`. [docs/files.md](docs/files.md) shows them.
+`write_obj`, `write_stl_text`, `write_step`, `StepAssembly` and `WrittenStep`. [docs/files.md](docs/files.md) and
+[docs/step.md](docs/step.md) show them.
 
 ### STEP files
 
 `stress digest steps all 1 700` writes 30,870 files with unions, cuts, hollows, painted parts and assemblies. Both engines give the
 same bytes for all of them, and refuse the same 292 solids at the same places. Of 11,490 more, from seed 5000 on, one differs in the
-order of its faces: the body touches itself along an edge, and there Blood goes on over the wrong one of the two faces across The short form for very large parts gives the same
+order of its faces: the body touches itself along an edge, and there Blood goes on over the wrong one of the two faces across. The short form for very large parts gives the same
 bytes too, for 8,790 files.
 
 - **An assembly is a `StepGroup`**, a tree of parts and groups. `AssemblyNode` of Blood is not ported yet. Where it comes, a node

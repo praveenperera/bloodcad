@@ -24,6 +24,19 @@ impl From<kernel::Painted> for Painted {
     }
 }
 
+impl From<&Solid> for Painted {
+    /// The solid without any color
+    fn from(solid: &Solid) -> Self {
+        solid.painted()
+    }
+}
+
+impl From<&Painted> for Painted {
+    fn from(painted: &Painted) -> Self {
+        painted.clone()
+    }
+}
+
 impl From<Color> for kernel::Color {
     fn from(c: Color) -> Self {
         let Color { red, green, blue } = c;
@@ -45,6 +58,10 @@ impl Solid {
 }
 
 impl Painted {
+    pub(crate) fn kernel(&self) -> &kernel::Painted {
+        &self.0
+    }
+
     /// The solid without its colors
     pub fn solid(&self) -> Solid {
         self.0.solid().clone().into()
