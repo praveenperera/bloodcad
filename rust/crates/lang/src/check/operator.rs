@@ -5,7 +5,7 @@ use bloodcad_units::Dimension;
 use super::expr::same_kind;
 use super::{Checked, Checker, Told, Typed, article, usual_unit};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
-use crate::kinds::{Code, Kind, Text, Variant};
+use crate::kinds::{Code, Kind, KindId, Text, Variant};
 use crate::machine::{Machine, Real, whole};
 use crate::source::Span;
 use crate::syntax::{Binary, Expr, ExprKind, Unary};
@@ -48,7 +48,7 @@ impl Checker<'_> {
                         .is_some_and(|first| first.ty == own.ty)
                 }) =>
             {
-                return self.call_host_unary("reversed", own, span);
+                return self.call_for_sign("reversed", vec![own], span);
             }
             _ => {
                 let problem = Diagnostic::new(
@@ -317,6 +317,16 @@ impl Checker<'_> {
                 code: code.map(Kind::any),
             });
         }
+        let is_way = |own: &Typed| own.ty == Type::Geometry(KindId::Direction);
+        let is_length = |own: &Typed| own.ty == Type::Quantity(Dimension::LENGTH);
+        if operator == Binary::Multiply {
+            if is_way(a) && is_length(b) {
+                return self.call_for_sign("step", vec![a.clone(), b.clone()], span);
+            }
+            if is_length(a) && is_way(b) {
+                return self.call_for_sign("step", vec![b.clone(), a.clone()], span);
+            }
+        }
         let code = match (operator, &a.ty, &b.ty) {
             (Binary::Add, Type::Point2, Type::Point2) => points::<2>(a, b, span, |a, b| a + b),
             (Binary::Subtract, Type::Point2, Type::Point2) => points::<2>(a, b, span, |a, b| a - b),
@@ -392,7 +402,11 @@ impl Checker<'_> {
             .trim()
             .to_string(),
         );
+        let has_way = [a, b]
+            .iter()
+            .any(|own| own.ty == Type::Geometry(KindId::Direction));
         let hint = match operator {
+            _ if has_way => "a direction times a length is a step to add to a point: `at + Z * 5mm`".to_string(),
             _ if is("Solid") || is("Drawing") => {
                 let call = match operator {
                     Binary::Add => "join",

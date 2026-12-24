@@ -41,3 +41,8 @@ codegen-units = 1
 # assertions and overflow checks stay on
 [profile.dev]
 opt-level = 1
+
+# its bindings make many small functions for the compiler, and full debug information for them takes the most memory of
+# all crates
+[profile.dev.package.bloodcad-lang]
+debug = "line-tables-only"

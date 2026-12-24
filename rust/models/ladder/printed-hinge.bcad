@@ -22,7 +22,7 @@ fn side(sections: List<Int>, to: Length) -> Result<Solid> {
     let way = if to > 0mm { 1 } else { -1 }
     let plate = box(width: reach - 5.5mm, depth: 40mm, height: 4mm, center: (way * (reach + 5.5mm) / 2, 0mm, 2mm))?
     let knuckles = for i in sections {
-        let barrel = bar(from: (0mm, start(i), 5mm), to: (0mm, start(i) + section, 5mm), radius: 5mm).solid()?
+        let barrel = cylinder_along(from: (0mm, start(i), 5mm), to: (0mm, start(i) + section, 5mm), radius: 5mm)?
         // from the axis into the plate
         let block = box(width: 6mm, depth: section, height: 4mm, center: (way * 3mm, start(i) + section / 2, 2mm))?
         barrel.join(block)?
