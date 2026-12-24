@@ -1,13 +1,13 @@
 //! Whether a surface passes through itself or lies on itself
 
 mod line;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::bounds::Bounds;
 use crate::facet::{DEEP, Facet, are_folded};
 use crate::fold::{PLACE, Patch};
 use crate::ids::{Id, Side, Table, Triangle};
-use crate::solid::Solid;
+use crate::solid::{Shell, Shells, Solid};
 use crate::tolerance::{FINEST, HAIR, JOIN, SPECK};
 use crate::tree::{BoxTree, TreeKind};
 use crate::vector::V3;
@@ -73,6 +73,28 @@ impl Solid {
             |i, j| search.meets(Triangle::new(i), Triangle::new(j)),
         );
         search.found
+    }
+
+    /// The surfaces that pass through each other, the lower number first, with a place for each two
+    pub(crate) fn crossing_shells(&self, shells: &Shells) -> HashMap<[Shell; 2], V3> {
+        let facets = self.all_facets(MILD.deep);
+        let tree = tree_over(&facets, 0.0);
+        let mut long = LongWalk::default();
+        let mut search = CrossingSearch::new(self, &facets, &tree);
+        let mut places = HashMap::new();
+        tree.any_meeting_unless(
+            |i, j| long.skips(&facets, &tree, i, j),
+            |i, j| {
+                let [t, u] = [i, j].map(Triangle::new);
+                let mut key = [shells.of[t], shells.of[u]];
+                key.sort_unstable();
+                if key[0] != key[1] && !places.contains_key(&key) && search.meets(t, u) {
+                    places.extend(search.found.take().map(|at| (key, at)));
+                }
+                false
+            },
+        );
+        places
     }
 
     /// Whether anything is wrong with a closed surface
