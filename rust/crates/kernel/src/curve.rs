@@ -1,6 +1,7 @@
 //! The edges of a sketch: lines, arcs of circles and ellipses, and cubic Beziers, kept exact until
 //! a solid is made
 
+mod arcs;
 mod meet;
 mod nearest;
 

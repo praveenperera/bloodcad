@@ -6,7 +6,7 @@ use bloodcad_kernel::{self as kernel, BoxPosition, RingOptions, RoundOptions, Sh
 use bloodcad_units::{Area, Density, Length, Mass, Volume};
 
 use crate::bounds::Bounds3;
-use crate::fault::{Fault, InStep, Result};
+use crate::fault::{InStep, Result};
 use crate::place::Move;
 use crate::point::Point3;
 
@@ -92,18 +92,18 @@ impl Solid {
     }
 
     /// Everything in either solid
-    pub fn join(&self, _other: &Self) -> Result<Self> {
-        Err(Fault::not_ported("join"))
+    pub fn join(&self, other: &Self) -> Result<Self> {
+        Self::made(self.0.union(&other.0), "join")
     }
 
     /// What is left of it without the other
-    pub fn cut(&self, _other: &Self) -> Result<Self> {
-        Err(Fault::not_ported("cut"))
+    pub fn cut(&self, other: &Self) -> Result<Self> {
+        Self::made(self.0.cut(&other.0), "cut")
     }
 
     /// Everything that is in both
-    pub fn common(&self, _other: &Self) -> Result<Self> {
-        Err(Fault::not_ported("common part"))
+    pub fn common(&self, other: &Self) -> Result<Self> {
+        Self::made(self.0.intersect(&other.0), "common part")
     }
 
     /// Moves, turns, mirrors or stretches it. Three lengths move it without a turn
