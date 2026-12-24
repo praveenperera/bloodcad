@@ -1,14 +1,15 @@
 //! Drawings cut into faces and raised from them
 
 use bloodcad_kernel::{
-    Affine, ChosenFaces, FeatureErrorKind, Loop, Profile, RectanglePosition, ShapeErrorKind, Solid,
-    Tolerance, Triangle, V3, v2, v3,
+    Affine, ChosenFaces, Drawing, FeatureErrorKind, Loop, Profile, RectanglePosition,
+    ShapeErrorKind, Solid, Tolerance, Triangle, V3, v2, v3,
 };
 
 use crate::support::{assert_at, assert_near, stood};
 
-fn plate(x: f64, y: f64) -> Profile {
-    Profile::new(Loop::rectangle(x, y, RectanglePosition::Center(v2(0.0, 0.0))).unwrap()).unwrap()
+fn plate(x: f64, y: f64) -> Drawing {
+    let outline = Loop::rectangle(x, y, RectanglePosition::Center(v2(0.0, 0.0))).unwrap();
+    Profile::new(outline).unwrap().into()
 }
 
 fn facing(s: &Solid, ways: &[V3]) -> ChosenFaces {
@@ -72,4 +73,19 @@ fn faces_and_sizes_that_do_not_work_are_refused() {
     let raised = block.boss(&square, 3.0, None, STANDARD).unwrap();
     let foreign = FeatureErrorKind::Shape(ShapeErrorKind::WrongSolid);
     assert_eq!(why(&raised, 2.0, Some(&walls)), foreign);
+}
+
+#[test]
+fn every_part_of_a_drawing_goes_into_the_face_at_its_place() {
+    let block = stood(20.0, 10.0, 5.0);
+    let square = |x: f64| {
+        let at = RectanglePosition::Center(v2(x, 0.0));
+        Loop::rectangle(4.0, 2.0, at).unwrap()
+    };
+    let two = Drawing::filled(&[square(-5.0), square(5.0)]).unwrap();
+    let sunk = block.pocket(&two, 2.0, None, STANDARD).unwrap();
+    assert_near(sunk.volume(), 1000.0 - 2.0 * 16.0, 1e-5);
+    let raised = block.boss(&two, 3.0, None, STANDARD).unwrap();
+    assert_near(raised.volume(), 1000.0 + 2.0 * 24.0, 1e-9);
+    assert_eq!(raised.shell_count(), 1);
 }

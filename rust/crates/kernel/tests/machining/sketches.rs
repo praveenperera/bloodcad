@@ -1,16 +1,16 @@
 //! Which face a sketch lies on when nobody chose one
 
 use bloodcad_kernel::{
-    Affine, Direction, DrillOptions, FeatureErrorKind, Loop, Path, Profile, RectanglePosition,
-    RingOptions, Solid, Tolerance, V3, revolve, sphere, v2, v3,
+    Affine, Direction, Drawing, DrillOptions, FeatureErrorKind, Loop, Path, Profile,
+    RectanglePosition, RingOptions, Solid, Tolerance, V3, revolve, sphere, v2, v3,
 };
 
 use crate::files::stored;
 use crate::support::{around, assert_at, assert_near, raised, rod, shifted, stood};
 
-fn square() -> Profile {
-    Profile::new(Loop::rectangle(4.0, 2.0, RectanglePosition::Center(v2(0.0, 0.0))).unwrap())
-        .unwrap()
+fn square() -> Drawing {
+    let outline = Loop::rectangle(4.0, 2.0, RectanglePosition::Center(v2(0.0, 0.0))).unwrap();
+    Profile::new(outline).unwrap().into()
 }
 
 /// The part as made, and as a file holds it
@@ -99,7 +99,7 @@ fn faces_that_are_equally_high_are_refused_and_so_is_a_part_without_a_flat_one()
 
 #[test]
 fn a_turned_curve_counts_only_when_it_is_flat_all_the_way() {
-    let peg = Profile::new(Loop::circle(2.0).unwrap()).unwrap();
+    let peg = Profile::new(Loop::circle(2.0).unwrap()).unwrap().into();
     let raised = dome(0.0).boss(&peg, 1.0, None, Tolerance::STANDARD);
     assert_eq!(raised.unwrap().bounds().high.z, 11.0);
     // all corners of the net of this one lie in one plane, and it is still round, so its underside
