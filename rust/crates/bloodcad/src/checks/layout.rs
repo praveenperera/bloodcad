@@ -317,3 +317,6 @@ fn check_plate(plate: usize, all: &[OnPlate<'_>], answers: &mut Vec<Answer>) {
         ..outcome.answer(Subject::PlateGap, &parts, text)
     });
 }
+
+#[cfg(kani)]
+mod proofs;
