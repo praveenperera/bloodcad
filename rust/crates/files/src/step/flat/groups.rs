@@ -10,27 +10,44 @@ const PIECE: usize = 250;
 
 /// How far a triangle may join its neighbors. A face that cannot be written as it is goes one down
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Join {
+pub(in crate::step) enum Join {
     /// Into one face with all that lie in its plane
     Face,
     /// Into a piece of that face with a plain outline and no holes
     Piece,
     /// Not at all
     Alone,
+    /// Into one face with the others of a round surface, whose number this is
+    Round(Patch),
 }
 
 impl Join {
-    pub(super) fn weaker(self) -> Self {
+    pub(in crate::step) fn weaker(self) -> Self {
         match self {
             Self::Face => Self::Piece,
+            Self::Round(_) => Self::Face,
             Self::Piece | Self::Alone => Self::Alone,
         }
     }
 }
 
+/// The number of a connected piece of a round surface with one color
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(in crate::step) struct Patch(u32);
+
+impl Id for Patch {
+    fn new(row: usize) -> Self {
+        Self(u32::try_from(row).expect("a body has no more pieces than triangles"))
+    }
+
+    fn row(self) -> usize {
+        self.0 as usize
+    }
+}
+
 /// The number of a face made of triangles
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Group(u32);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(in crate::step) struct Group(u32);
 
 impl Id for Group {
     fn new(row: usize) -> Self {
@@ -43,8 +60,8 @@ impl Id for Group {
 }
 
 /// Which face each triangle is part of
-pub(super) struct Groups {
-    pub(super) of: Table<Triangle, Group>,
+pub(in crate::step) struct Groups {
+    pub(in crate::step) of: Table<Triangle, Group>,
     /// The plane and the color of each face
     planes: Table<Group, (Flat, Option<Color>)>,
     /// The triangles face by face. Those of a face end where the next one starts
@@ -53,30 +70,30 @@ pub(super) struct Groups {
 }
 
 impl Groups {
-    pub(super) fn len(&self) -> usize {
+    pub(in crate::step) fn len(&self) -> usize {
         self.planes.len()
     }
 
-    pub(super) fn all(&self) -> impl Iterator<Item = Group> + use<> {
+    pub(in crate::step) fn all(&self) -> impl Iterator<Item = Group> + use<> {
         self.planes.ids()
     }
 
-    pub(super) fn plane(&self, group: Group) -> Flat {
+    pub(in crate::step) fn plane(&self, group: Group) -> Flat {
         self.planes[group].0
     }
 
-    pub(super) fn color(&self, group: Group) -> Option<Color> {
+    pub(in crate::step) fn color(&self, group: Group) -> Option<Color> {
         self.planes[group].1
     }
 
     /// The triangles of a face
-    pub(super) fn members(&self, group: Group) -> &[Triangle] {
+    pub(in crate::step) fn members(&self, group: Group) -> &[Triangle] {
         let next = self.starts.as_slice().get(group.row() + 1);
         &self.order[self.starts[group]..next.copied().unwrap_or(self.order.len())]
     }
 
     /// The area of each face, as seen along its plane
-    pub(super) fn areas(&self, mesh: &FlatMesh) -> Table<Group, f64> {
+    pub(in crate::step) fn areas(&self, mesh: &FlatMesh) -> Table<Group, f64> {
         let mut areas = Table::filled(self.len(), 0.0);
         for (t, &group) in self.of.numbered() {
             areas[group] += mesh.normal(t).dot(self.plane(group).outward) / 2.0;
@@ -118,10 +135,11 @@ impl FlatMesh {
     ///
     /// A triangle too thin to be a face goes to a neighbor all the same, as its corners lie along
     /// the side of that one
-    pub(super) fn grouped(&self, join: &Table<Triangle, Join>) -> Groups {
+    pub(in crate::step) fn grouped(&self, join: &Table<Triangle, Join>) -> Groups {
         let thin: Table<Triangle, bool> =
             self.triangles().map(|t| self.height(t) < APART).collect();
         let size = |t: Triangle| if thin[t] { 0.0 } else { self.normal(t).len() };
+        let is_round = |t: Triangle| matches!(join[t], Join::Round(_));
         // the largest triangle knows its plane best, and the thin ones find a face before their own
         // turn comes
         let mut seeds: Vec<(f64, Triangle)> = self.triangles().map(|t| (size(t), t)).collect();
@@ -148,6 +166,13 @@ impl FlatMesh {
                 at += 1;
                 for h in t.sides() {
                     let other = self.across(h);
+                    if is_round(first) || is_round(other) {
+                        if grown.of[other].is_none() && join[other] == join[first] {
+                            order.push(other);
+                            grown.take(self, other, group);
+                        }
+                        continue;
+                    }
                     let is_free = grown.of[other].is_none()
                         && self.colors[other] == self.colors[first]
                         && self.leaves(other, plane) <= FLAT;

@@ -393,3 +393,6 @@ fn root(parent: &mut [usize], of: usize) -> usize {
     }
     at
 }
+
+#[cfg(kani)]
+mod proofs;

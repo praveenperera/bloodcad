@@ -1,5 +1,7 @@
 //! Splines, which a file writes as one word or as one word for each thing that they are
 
+use std::iter::repeat_n;
+
 use bloodcad_kernel::ShapeErrorKind::Mismatch;
 use bloodcad_kernel::{EdgeCurve, EdgeSpline, SurfaceSpline, V3};
 
@@ -131,21 +133,35 @@ fn degree(r: &Record<'_>, i: usize) -> Result<usize, ImportError> {
     }
 }
 
+/// How many knots go with so many controls
+fn most_knots(degree: usize, controls: usize) -> usize {
+    controls + degree + 1
+}
+
 /// Every knot as often as the record says. The numbers of times are its value `times`, and the
 /// knots its value `knots`
-fn knots(r: &Record<'_>, times: usize, knots: usize) -> Result<Vec<f64>, ImportError> {
+fn knots(r: &Record<'_>, times: usize, knots: usize, most: usize) -> Result<Vec<f64>, ImportError> {
     let (often, each) = (r.reals(times)?, r.reals(knots)?);
     if often.len() != each.len() {
         return Err(r.fault(BadSyntax));
     }
+    repeated(&often, &each, most).ok_or(r.fault(BadNumber))
+}
+
+/// Each knot as often as it counts, or nothing when that is no number of times
+///
+/// A spline has room for `most`. The list stops one behind it, so that the spline refuses it, as a few
+/// bytes can ask for a hundred knots each
+fn repeated(often: &[f64], each: &[f64], most: usize) -> Option<Vec<f64>> {
     let mut out = Vec::new();
-    for (n, knot) in often.into_iter().zip(each) {
+    for (&n, &knot) in often.iter().zip(each) {
         if !(1.0..=MOST_TIMES).contains(&n) || n.fract() != 0.0 {
-            return Err(r.fault(BadNumber));
+            return None;
         }
-        out.extend(std::iter::repeat_n(knot, n as usize));
+        let room = most + 1 - out.len();
+        out.extend(repeat_n(knot, room.min(n as usize)));
     }
-    Ok(out)
+    Some(out)
 }
 
 impl Drawing<'_> {
@@ -173,7 +189,7 @@ impl Drawing<'_> {
         // crosses itself
         let at = if parts.is_plain { 6 } else { 0 };
         let knots = match parts.rule {
-            KnotRule::Listed => knots(parts.knots, at, at + 1)?,
+            KnotRule::Listed => knots(parts.knots, at, at + 1, most_knots(degree, controls.len()))?,
             rule => rule.knots(degree, controls.len()),
         };
         let spline = match parts.weights {
@@ -207,8 +223,8 @@ impl Drawing<'_> {
         let at = if parts.is_plain { 8 } else { 0 };
         let [u, v] = match parts.rule {
             KnotRule::Listed => [
-                knots(parts.knots, at, at + 2)?,
-                knots(parts.knots, at + 1, at + 3)?,
+                knots(parts.knots, at, at + 2, most_knots(degrees[0], rows.len()))?,
+                knots(parts.knots, at + 1, at + 3, most_knots(degrees[1], wide))?,
             ],
             rule => [
                 rule.knots(degrees[0], rows.len()),
@@ -247,6 +263,18 @@ fn weights(r: &Record<'_>, rows: &[Vec<V3>]) -> Result<Vec<f64>, ImportError> {
 #[cfg(test)]
 mod tests {
     use super::KnotRule::{Bezier, QuasiUniform, Uniform};
+    use super::repeated;
+
+    #[test]
+    fn knots_that_a_spline_has_no_room_for_are_not_kept() {
+        let own = repeated(&[2.0, 1.0, 2.0], &[0.0, 1.0, 2.0], 5);
+        assert_eq!(own, Some(vec![0.0, 0.0, 1.0, 2.0, 2.0]));
+        // a hundred thousand times a hundred
+        let many = vec![100.0; 100_000];
+        assert_eq!(repeated(&many, &many, 4), Some(vec![100.0; 5]));
+        assert_eq!(repeated(&[1.0, 101.0], &[0.0, 1.0], 4), None);
+        assert_eq!(repeated(&[100.0, 0.5], &[0.0, 1.0], 4), None);
+    }
 
     #[test]
     fn a_spline_without_a_list_of_knots_has_those_of_its_kind() {

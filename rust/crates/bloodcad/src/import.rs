@@ -40,6 +40,10 @@ fn refused(format: &str, e: ImportError) -> Fault {
             FaultCode::BadFile,
             "check that this is a file of the named format, and export it again",
         ),
+        Kind::ScaleTooLarge => (
+            FaultCode::OutOfReach,
+            "check the scale, the size of the page and the transforms in the file",
+        ),
         Kind::Empty => (
             FaultCode::EmptyFile,
             "export the shapes themselves, not only references, texts or hidden layers",
@@ -69,6 +73,13 @@ fn refused(format: &str, e: ImportError) -> Fault {
             let mut fault = Fault::of_shape(format, shape);
             if fault.code == FaultCode::OpenSurface || fault.code == FaultCode::Tangled {
                 fault = fault.hint("take `repaired` of the part, which says what it changed");
+            } else if fault.code == FaultCode::OutOfReach {
+                fault = fault.hint(
+                    "check the unit, which has to be above zero, and the numbers in the file",
+                );
+            } else if fault.hints.is_empty() {
+                fault = fault
+                    .hint("correct the shape in the program that drew it, and export it again");
             }
             return fault.in_file(e.place);
         }

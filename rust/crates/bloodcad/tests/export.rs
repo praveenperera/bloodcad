@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use bloodcad::{
     Body, Bounds3, Brim, Color, Density, Design, Direction, Dovetails, Exceptions, Export, Fault,
     FaultCode, Filament, FilesIn, Fit, Joint, Length, Mass, Move, Part, Plane, Point3, Printer,
-    Project, Requirement, Seam, Solid, Supports, Verified, degrees, mm,
+    Project, Requirement, Seam, Solid, StepFile, Supports, Verified, degrees, mm,
 };
 use bloodcad_check::{
     Bounds, Limits, NamedMesh, Point, Sound, Verdict, check_parts, overlapping, read_file,
@@ -556,14 +556,132 @@ fn a_design_without_one_of_its_parts_gives_no_files() {
     });
     let bar = block([80.0, 10.0, 10.0], [-40.0, 0.0, 0.0]);
     let split = Part::split("bar", &bar, vec![Seam::new(cut, tails).unwrap()]).unwrap();
-    let refused = export(vec![split, cube("one", 10.0)], base.path()).unwrap_err();
-    assert_eq!(refused.code, FaultCode::NotVerified);
-    assert!(
-        refused
-            .reason
-            .starts_with("a part is missing, and files without it")
-    );
+    let made = verified(design(vec![split, cube("one", 10.0)]));
+    let refusals = [
+        made.export(base.path()).unwrap_err(),
+        made.step_assembly().unwrap_err(),
+    ];
+    for refused in refusals {
+        assert_eq!(refused.code, FaultCode::NotVerified);
+        assert!(
+            refused
+                .reason
+                .starts_with("a part is missing, and files without it")
+        );
+    }
     assert_eq!(all_files(base.path()), []);
+}
+
+/// Each body of a file by its name, with its color and the solids at its places
+fn cad_bodies(file: &StepFile) -> Vec<(String, Option<Color>, Vec<Solid>)> {
+    let all = file.bodies().map(|b| {
+        let color = b.painted().unwrap().color();
+        (b.name().to_owned(), color, b.placed().unwrap())
+    });
+    all.collect()
+}
+
+#[test]
+fn a_cad_program_gets_every_part_in_its_place_and_copies_once() {
+    let ink = |slot, name, color| Filament::new(slot, name, color).unwrap();
+    let (white, red) = (Color::rgb(255, 255, 255), Color::rgb(200, 0, 0));
+    let (paper, paint) = (ink(1, "white", white), ink(3, "red", red));
+    let hole = Solid::cylinder(mm(4.0), mm(60.0), Point3::ORIGIN).unwrap();
+    let base = block([60.0, 40.0, 20.0], [-30.0, -20.0, 0.0])
+        .cut(&hole)
+        .unwrap();
+    // each leg is made anew, lies down to print and stands turned in the finished object
+    let leg = || {
+        let post = Solid::cylinder(mm(5.0), mm(30.0), (mm(0.0), mm(0.0), mm(15.0))).unwrap();
+        post.cut(&block([4.0, 10.0, 6.0], [2.0, -5.0, 24.0]))
+            .unwrap()
+    };
+    let turned = Move::turn(degrees(30.0), Direction::Z);
+    let shift = |x: f64, y: f64, z: f64| Move::shift((mm(x), mm(y), mm(z)));
+    let to = [
+        shift(-20.0, 0.0, -30.0),
+        turned.then(shift(20.0, 0.0, -30.0)),
+    ];
+    let legs = ["left-leg", "right-leg"].iter().zip(to).map(|(name, to)| {
+        let part = Part::new(name, &leg()).unwrap().with_filament(&paint);
+        let part = part.with_print(Move::turn(degrees(90.0), Direction::Y));
+        part.unwrap().with_place(to).unwrap()
+    });
+    // two signs of two bodies, in the same colors
+    let bar = block([30.0, 4.0, 1.0], [-15.0, 8.0, 3.0]);
+    let plate = block([50.0, 20.0, 4.0], [-25.0, 0.0, 0.0])
+        .cut(&bar)
+        .unwrap();
+    let away = [shift(0.0, 100.0, 0.0), turned.then(shift(0.0, 200.0, 7.0))];
+    let signs = ["front", "back"].iter().zip(away).map(|(name, to)| {
+        let bodies = vec![
+            Body::new("plate", &plate, &paper).unwrap(),
+            Body::new("bar", &bar, &paint).unwrap(),
+        ];
+        let sign = Part::of_bodies(name, bodies).unwrap();
+        sign.with_place(to).unwrap()
+    });
+    let long = block([80.0, 20.0, 20.0], [-40.0, -10.0, 0.0]);
+    let cut = Plane::facing(Point3::ORIGIN, Direction::X).unwrap();
+    let tails = Joint::Dovetails(Dovetails::along(-Direction::Z));
+    let rail = Part::split("rail", &long, vec![Seam::new(cut, tails).unwrap()]).unwrap();
+    let rail = rail.with_place(shift(0.0, -80.0, 0.0)).unwrap();
+
+    let mut parts = vec![Part::new("base", &base).unwrap()];
+    parts.extend(legs.chain(signs).chain([rail]));
+    let made = verified(design(parts).with_name("stand").unwrap());
+    let written = made.step_assembly().unwrap().write().unwrap();
+    // the base, one leg, both bodies of one sign and the halves of the rail
+    assert_eq!(written.body_count(), 6);
+    assert!(written.exact_curve_count() >= 2);
+    for name in ["stand", "left-leg", "right-leg", "front", "back"] {
+        assert!(written.text().contains(&format!("'{name}'")), "{name}");
+    }
+
+    let file = StepFile::read(written.text().as_bytes()).unwrap();
+    let bodies = cad_bodies(&file);
+    let names: Vec<&str> = bodies.iter().map(|(name, ..)| name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["base", "left-leg", "plate", "bar", "rail-1", "rail-2"]
+    );
+    let at = |s: &Solid, places: &[Move]| -> Vec<Solid> {
+        places.iter().map(|&to| s.moved(to).unwrap()).collect()
+    };
+    let wanted = [
+        (None, at(&base, &[Move::NONE])),
+        (Some(red), at(&leg(), &to)),
+        (Some(white), at(&plate, &away)),
+        (Some(red), at(&bar, &away)),
+    ];
+    for ((name, color, found), (own, solids)) in bodies.iter().zip(wanted) {
+        assert_eq!(*color, own, "{name}");
+        assert_eq!(found.len(), solids.len(), "{name}");
+        for (s, w) in found.iter().zip(&solids) {
+            let share = s.volume().in_mm3() / w.volume().in_mm3();
+            assert!((share - 1.0).abs() < 2e-3, "{name}: {share}");
+            // facets of a round wall may lie elsewhere, 0.01 mm deep at most
+            for (p, q) in [
+                (s.bounds().low(), w.bounds().low()),
+                (s.bounds().high(), w.bounds().high()),
+            ] {
+                let off = p - q;
+                let most = [off.x, off.y, off.z].map(|x| x.in_mm().abs());
+                assert!(most.iter().all(|&x| x < 0.03), "{name}: {most:?}");
+            }
+        }
+    }
+    let halves: f64 = bodies[4..]
+        .iter()
+        .flat_map(|(_, _, s)| s)
+        .map(|s| {
+            let (low, high) = (s.bounds().low(), s.bounds().high());
+            assert!((low.y.in_mm() + 90.0).abs() < 0.01 && (high.y.in_mm() + 70.0).abs() < 0.01);
+            s.volume().in_mm3()
+        })
+        .sum();
+    // the joint has a gap
+    assert!(halves < 32_000.0 && halves > 31_000.0, "{halves}");
 }
 
 #[test]

@@ -227,3 +227,6 @@ impl Order {
         File::new(ORDER, text.into_bytes()).map(File::guarding)
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,5 +1,8 @@
 //! Puts new triangles and copies of old ones together
 
+#[cfg(kani)]
+mod proofs;
+
 use super::cutout::{Cutout, NearTriangle};
 use super::seams::{Rim, Source, Sources};
 use super::which::{Both, Which};

@@ -229,6 +229,12 @@ fn damaged_files_are_refused_with_the_line() {
         ("0 LINE 10 0 20 0 30 0 11 5 21 0 31 1", Unsupported, 12),
         ("0 CIRCLE 10 0 20 0 40 5 210 1 220 0 230 0", Unsupported, 12),
         ("0 ELLIPSE 10 0 20 0 11 1 21 0 40 1.5", BadNumber, 12),
+        // the angle between ends this far apart is no number, and not a whole turn
+        (
+            "0 ELLIPSE 10 0 20 0 11 1 21 0 40 1 41 -1e308 42 1e308",
+            BadNumber,
+            12,
+        ),
         ("0 LWPOLYLINE 70 1", BadSyntax, 12),
         ("0 LWPOLYLINE 20 1 10 1", BadSyntax, 14),
         ("0 SPLINE 71 3 40 0 40 1 10 0 20 0 10 1 20 1", BadSyntax, 12),
@@ -365,4 +371,14 @@ fn rounding_dots_and_invisible_entities_do_not_spoil_the_others() {
     let marked = format!("\u{feff}{}", text("0 CIRCLE 10 0 20 0 40 5", ""));
     let marked = read_dxf(marked.as_bytes(), &DxfOptions::default()).unwrap();
     assert_area(&marked, 25.0 * PI, 1e-9);
+}
+
+#[test]
+fn entities_have_a_limit_also_when_they_say_nothing() {
+    let most = 4_000_000;
+    let found = refused(&"0 A ".repeat(most + 1));
+    assert_eq!(
+        found,
+        on_line(ImportErrorKind::TooMany { most }, 10 + 2 * (most + 1))
+    );
 }
