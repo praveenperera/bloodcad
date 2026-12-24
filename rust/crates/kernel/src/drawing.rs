@@ -2,7 +2,7 @@
 
 mod gather;
 mod mix;
-mod offset;
+pub(crate) mod offset;
 mod sort;
 #[cfg(test)]
 mod tests;

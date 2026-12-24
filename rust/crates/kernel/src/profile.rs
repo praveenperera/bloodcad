@@ -178,7 +178,7 @@ pub(crate) fn count_points(facets: impl Iterator<Item = usize>) -> Result<(), Sh
 }
 
 /// How many times the usual facets a strip thinner than the chord may get
-const FACET_TIMES: [usize; 6] = [1, 2, 4, 8, 16, 32];
+pub(crate) const FACET_TIMES: [usize; 6] = [1, 2, 4, 8, 16, 32];
 
 /// Builds with more and more facets until they stay apart, as those of a strip thinner than the
 /// chord cross
