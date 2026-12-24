@@ -677,3 +677,6 @@ impl Clipper {
         self.nodes[n.next].prev = n.prev;
     }
 }
+
+#[cfg(test)]
+mod tests;
