@@ -104,14 +104,25 @@ All from rust/ on the commit to merge, with rustc 1.101.0
     files: 18 unit tests, 186 in tests/files
     kernel: 322 unit tests, 1379 in tests/, of these drawings 45, engine 94, sweeps 143, shells 52, gears 58, freeform 46, text 16, bodies 15
     Ignored: the two of 1, and eight that were ignored on master already (exact 2, motion 4, slides 2)
-Not run on this machine: the tests of the other crates (bloodcad, check, cli, compare, lang, models, stress, trig, units, view), which this
-work does not touch. The workflow Rust runs them on the push of this file, after this text was written, so its result is not in here
+The other parts of the workflow Rust, with its commands
+  The rest of the workspace (bloodcad, check, compare, models, trig, units, view): 691 passed, 1 failed, 5 ignored
+  bloodcad-stress: 180 passed, 0 failed, 0 ignored
+  bloodcad-lang and bloodcad-cli: 205 passed, 1 failed, 0 ignored
+  bloodcad-trig and bloodcad-units for x86_64-unknown-linux-musl: 16 passed, 0 failed, 0 ignored
+  Both failures come from the machine and not from the code. These tests make a folder read-only and want a save to be refused, and they ran
+  as root, whom the system lets write there. Each was run again alone as an ordinary user, from the same build, and passed:
+    print::tests::save::a_failed_or_interrupted_save_loses_nothing (crates/bloodcad/src/print/tests/save.rs)
+    the_formatter_replaces_a_file_whole_or_not_at_all (crates/cli/tests/command.rs)
+NOT RUN ON GITHUB: run 51678889002 of the workflow Rust was cancelled from the account praveenperera after less than a minute, before any part
+had a result. It was not started again, since that looked like a decision. The commit with this text says to skip the workflow for the
+same reason
 The Blood tests were read and not run, since there was no Blood compiler here
 Merging into try/curves, fields, root-next, topology, files, mechanisms, engine-core, options, check, base/lang and cloud/printing-direction
 was tried with git merge-tree and has no conflicts. Nothing was built or tested on those merges
 
 
 7. STILL OPEN
+  A run of the workflow Rust on GitHub, see 6
   The fault in 1, with its two tests. The 8 tests of cad/freeform_sweep_tests.blood wait for FreeSurface.sweep
 
 
