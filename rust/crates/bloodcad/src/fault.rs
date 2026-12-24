@@ -140,6 +140,22 @@ codes! {
     NotExact = "not_exact",
     /// A face bulges, so no flat drawing lies on it without a stretch
     CannotUnroll = "cannot_unroll",
+    /// A drawing goes all the way around a part and meets itself, or lies around the tip of a cone
+    OverlapsItself = "overlaps_itself",
+    /// A detail reaches the axis or the center of a part, or folds into itself over a sharp bend
+    TooDeep = "too_deep",
+    /// A cut that needs a floor comes out on another side of the part
+    ThroughWall = "through_wall",
+    /// Part of a drawing has no surface below it, as beyond an edge or over a hole
+    OffFace = "off_face",
+    /// The part has more material in the way of a detail, or no free space where a cut has to end
+    Blocked = "blocked",
+    /// The surface leans so much that a drawing would stretch more than allowed
+    TooSteep = "too_steep",
+    /// Two areas of one drawing meet on the surface
+    AreasMeet = "areas_meet",
+    /// Nothing can go around the face as a closed band
+    CannotClose = "cannot_close",
     /// Nothing can tell the answer to this question
     Undecided = "undecided",
     /// A wall, bar or gap is too thin for the cells of a grid
@@ -175,6 +191,15 @@ pub enum FaultPlace {
     Drawing(Point2),
     /// In the space of the solid
     Space(Point3),
+}
+
+impl From<Place> for FaultPlace {
+    fn from(place: Place) -> Self {
+        match place {
+            Place::Sketch(p) => Self::Drawing(p.into()),
+            Place::Space(p) => Self::Space(p.into()),
+        }
+    }
 }
 
 /// Everything that is known about a fault
@@ -266,10 +291,7 @@ impl Fault {
     pub(crate) fn of_shape(step: &str, e: ShapeError) -> Self {
         let (code, hint) = coded(e.kind);
         let mut fault = Self::new(code, step, e.kind.to_string());
-        fault.0.place = e.place.map(|place| match place {
-            Place::Sketch(p) => FaultPlace::Drawing(p.into()),
-            Place::Space(p) => FaultPlace::Space(p.into()),
-        });
+        fault.0.place = e.place.map(FaultPlace::from);
         fault.0.hints.extend(hint.map(String::from));
         fault
     }
