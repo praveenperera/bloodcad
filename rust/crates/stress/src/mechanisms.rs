@@ -3,9 +3,11 @@
 mod boxes;
 mod gears;
 mod mated;
+mod motions;
 mod trees;
 
 use mated::MateRun;
+use motions::{ArmCase, RailCase, SledCase, SwingCase};
 
 /// A family of mechanisms
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +40,14 @@ pub enum Mechanism {
     Sets,
     /// A crank that moves a wheel by steps
     Steps,
+    /// A block with thin fins on a long floor with thin walls
+    Rails,
+    /// An arm that turns over a floor with thin posts
+    Arms,
+    /// Two boxes that turn and slide in any way
+    Swings,
+    /// A sled on thin feet that goes over thin ribs
+    Sleds,
 }
 
 /// What came out of one case
@@ -63,7 +73,7 @@ impl MechanismVerdict {
 
 impl Mechanism {
     /// Every family
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 18] = [
         Self::Chains,
         Self::Loops,
         Self::Linkages,
@@ -78,6 +88,10 @@ impl Mechanism {
         Self::Trains,
         Self::Sets,
         Self::Steps,
+        Self::Rails,
+        Self::Arms,
+        Self::Swings,
+        Self::Sleds,
     ];
 
     /// The name on the command line
@@ -97,6 +111,10 @@ impl Mechanism {
             Self::Trains => "trains",
             Self::Sets => "sets",
             Self::Steps => "steps",
+            Self::Rails => "rails",
+            Self::Arms => "arms",
+            Self::Swings => "swings",
+            Self::Sleds => "sleds",
         }
     }
 
@@ -117,6 +135,10 @@ impl Mechanism {
             Self::Trains => gears::judge_train(seed),
             Self::Sets => gears::judge_set(seed),
             Self::Steps => gears::judge_steps(seed),
+            Self::Rails => RailCase::new(seed).judge(),
+            Self::Arms => ArmCase::new(seed).judge(),
+            Self::Swings => SwingCase::new(seed).judge(),
+            Self::Sleds => SledCase::new(seed).judge(),
         }
     }
 
@@ -137,6 +159,10 @@ impl Mechanism {
             Self::Trains => gears::digest_train(seed),
             Self::Sets => gears::digest_set(seed),
             Self::Steps => gears::digest_steps(seed),
+            Self::Rails => RailCase::new(seed).digest(),
+            Self::Arms => ArmCase::new(seed).digest(),
+            Self::Swings => SwingCase::new(seed).digest(),
+            Self::Sleds => SledCase::new(seed).digest(),
         }
     }
 }

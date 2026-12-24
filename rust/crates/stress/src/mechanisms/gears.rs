@@ -16,7 +16,7 @@ use crate::dice::Dice;
 
 pub(super) use digest::{
     digest_bevel, digest_gear, digest_mesh, digest_rack, digest_set, digest_steps, digest_train,
-    digest_worm,
+    digest_worm, hash_of,
 };
 pub(super) use judge::{judge_gear, judge_mesh};
 pub(super) use turning::{
