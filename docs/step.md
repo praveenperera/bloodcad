@@ -126,7 +126,7 @@ let flat = t.flats_on(shaft)?[0].off
 | `hole`, `round groove` | `.hole()`, with the radius of its narrowest width that is no cone | `row()` has all widths, both ends, and the radius of the `core` in a groove |
 | `slot`, `open slot`, `pocket` | `.slot()`, `.pocket()` | `kind()` |
 | `shaft`, `disc` | `.boss()` | `row()`, and `Topology.flats_on` for its flats |
-| `round notch`, or a `hole` that is `round for` less than 200 `of 360 degrees` | none, only `.with_radius(r)` | `row()`, where `open` is the way out of a notch |
+| `round notch`, or a `hole` or `shaft` that is `round for` less than 200 `of 360 degrees` | none, only `.with_radius(r)` | `row()`, where `open` is the way out of a notch |
 | `round side of a pocket` | `.pocket()`, or `.with_radius(r)` for a side that runs smoothly into flat ones | `row()`, for a pocket that of its first round side |
 | A `hole`, `shaft` or `disc` that is one cone | none, only `.at(place, slack)` with the place of its wide end | `kind()` is a `Cone`, and `row()` |
 

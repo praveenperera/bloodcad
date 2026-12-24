@@ -372,7 +372,7 @@ fn FeatureSearch.add_open_slot(mut s: FeatureSearch, t: Topology, f: u64, walls:
     let along = way.plus(axis.direction.v.times(rise))
     let (one, two) = (t.reach_beside(walls[0], start, along, axis.direction, inside), t.reach_beside(walls[1], start, along, axis.direction, inside))
     let (ahead, behind) = (one.1.min(two.1), -one.0.max(two.0))
-    if s.is_closed_off(t, walls, axis, way, if ahead > behind { ahead } else { -behind }) { return }
+    if s.is_closed_off(t, walls, axis, way, if ahead > behind { (one.1, two.1) } else { (one.0, two.0) }) { return }
     // the round end is a part of its length too
     let middle = if ahead > behind { (ahead - radius) / 2.0 } else { (radius - behind) / 2.0 }
     let line = Axis { through: axis.through.plus(way.times(middle)), direction: axis.direction }
@@ -417,9 +417,9 @@ fn Topology.reach_beside(t: Topology, face: u64, from: V3, way: V3, up: Directio
     (least, most)
 }
 
-/// Whether something stands across the end of both walls, `run` away from the axis along `way`. A pocket with one round side has that
-fn FeatureSearch.is_closed_off(s: FeatureSearch, t: Topology, walls: [u64], axis: Axis, way: V3, run: f64) -> bool {
-    for w in walls {
+/// Whether something stands at the end of both walls, each with its own way from the axis along `way`. A pocket with one round side has that
+fn FeatureSearch.is_closed_off(s: FeatureSearch, t: Topology, walls: [u64], axis: Axis, way: V3, runs: (f64, f64)) -> bool {
+    for (w, run) in [(walls[0], runs.0), (walls[1], runs.1)] {
         let is_shut = false
         for r in s.rims.of[w] { if !r.convex && t.edges[r.edge].path.all({ p => (p.minus(axis.through).dot(way) - run).abs() < ROW_NEAR }) { is_shut = true } }
         if !is_shut { return false }

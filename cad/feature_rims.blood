@@ -125,6 +125,11 @@ fn Topology.wall_ends(t: Topology, rims: Rims, walls: [u64], axis: Axis) -> (Bor
             to = to.max(x)
         }
         let (down, up) = (from - low < near, high - to < near)
+        // across a thin plate that leans, the rims of both ends go over nearly the whole height
+        if down && up && e.is_closed() {
+            down = from - low < high - to
+            up = high - to < from - low
+        }
         if down == up {
             between.push((r, from, to))
             continue

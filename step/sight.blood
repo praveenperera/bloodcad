@@ -98,10 +98,10 @@ fn Sight.count_at(s: Sight, angles: [f64], wide: f64, z: f64) -> u64 {
     n
 }
 
-/// How many of three heights have something that stands in the hole and does not touch its wall
-fn Round.standing(r: Round, s: Sight) -> u64 {
+/// At how many heights something stands in the hole and does not touch its wall. They are shares of the whole depth
+fn Round.standing(r: Round, s: Sight, shares: [f64]) -> u64 {
     let n: u64 = 0
-    for share in [0.1f64, 0.5, 0.9] {
+    for share in shares {
         let z = share * r.high()
         let reach = r.row.radius_at(z)
         reach -= (0.02 * reach).max(0.03)
@@ -140,8 +140,10 @@ fn Round.look(mut r: Round, s: cad.Solid) {
         return
     }
     let is_slot = r.row.long is .Some(_)
-    let standing = if is_slot { 0 } else if r.row.core is .Some(_) { 3 } else { r.standing(sight) }
-    r.inside = if standing == 0 { .Empty } else if standing == 3 { .Core } else { .Post }
+    let standing = if is_slot || r.row.core is .Some(_) { 0 } else { r.standing(sight, [0.1, 0.5, 0.9]) }
+    // a post that ends just below the mouth is no core
+    let is_core = r.row.core is .Some(_) || standing == 3 && r.standing(sight, [beyond / high, 1.0 - beyond / high]) == 2
+    r.inside = if is_core { .Core } else if standing == 0 { .Empty } else { .Post }
     let start = ASIDE
     if r.inside == .Core {
         // right beside the wall, as something is in the middle

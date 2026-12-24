@@ -206,6 +206,16 @@ test "two halves of holes with a wall between them are no slot" {
         && has(lines, "  2 pockets, each with 1 flat side, 5 x 10 and 20 deep, through, along z, 25 apart, at (17.5, 20, 20) and (42.5, 20, 20)") && !lines.any({ l => l.contains("slot") })
 }
 
+test "a post that ends just below the mouth makes no groove, and half a shaft is found by its radius" {
+    let cup = cad.cut(cad.cylinder(15.0, 12.0)?, cad.cylinder(10.0, 10.0, .{ at: cad.v3(0.0, 0.0, 2.0) })?)?
+    let low = listed([body("a", cad.union(cup, cad.cylinder(4.0, 9.9, .{ at: cad.v3(0.0, 0.0, 2.0) })?)?)])
+    assert !low.any({ l => l.contains("round groove") }) && low.any({ l => l.starts_with("  hole 20 wide and 10 deep, open toward +z") && l.contains("with something standing in it") })
+    assert listed([body("a", cad.union(cup, cad.cylinder(4.0, 10.0, .{ at: cad.v3(0.0, 0.0, 2.0) })?)?)]).any({ l => l.starts_with("  round groove 20 wide and 10 deep") })
+    let half = cad.cut(cad.cylinder(5.0, 20.0)?, cad.box(10.0, 20.0, 40.0, .Corner(cad.v3(0.5, -10.0, -5.0)))?)?
+    assert listed([body("a", half)]).any({ l => l.starts_with("  shaft 10 wide and 20 long") && l.contains("round for 190 of 360 degrees") })
+    assert half.topology()?.find_feature(cad.feature_finder().with_radius(5.0))?.row() is .Some(r) && is_near(r.length(), 20.0)
+}
+
 /// The lines of a plate with these notches in its sides
 fn notched(places: [(f64, f64)]) -> Vec<str> fails { cad.ShapeError, cad.InspectError } {
     let s = cad.box(60.0, 40.0, 6.0)?

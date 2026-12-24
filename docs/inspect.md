@@ -115,7 +115,7 @@ let flats = t.flats_on(shaft)?
 same numbers, and `measure --features`, `view --features` and `numbered_feature` agree on them. After a change to the part
 they can move on, so a program that edits a part should pick by kind, size and place.
 
-Slots and cones changed, so an older program can get other answers:
+Slots, cones and some holes changed, so an older program can get other answers:
 
 - **Open slots**: `at` is their middle now. It was off by half of the radius, so a `nearest_feature` that is given the old place still finds it
 - **Around the corner of a box**: two open slots, one in each side, each as deep as its own wall. It was one slot with a negative depth, or two
@@ -123,6 +123,7 @@ Slots and cones changed, so an older program can get other answers:
 - **Slots that get wider, and those with a wall across their open end**: pockets now, since they have no one width or no way out. Search their
   round ends with `with_radius`
 - **Cones with a groove all around**: two cones, one on each side of it. It was one over the whole height
+- **Holes through a thin plate that leans**: as deep as the plate is along their axis. It was the height of their whole rim
 - The numbers of all features after one of these move on
 
 What is not found:

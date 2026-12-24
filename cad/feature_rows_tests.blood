@@ -192,3 +192,29 @@ test "the row of a slot ends where its axis meets a slope, and as far as a round
     // from the round wall at y = 0 to the inner one at y = 2
     assert near(r.length(), 10.0 - (64.0f64 - 4.0).sqrt(), 0.02) && r.ends.0 == .Uneven
 }
+
+test "a hole through a thin plate that leans is as deep as the plate there, and not as its rim is high" {
+    let lean = std.f64.sqrt(2.0)
+    let plate = box(30.0, 30.0, 0.1, .Center(ORIGIN))?.moved(Affine.turn_y(45.0))?
+    let f = cut(plate, cylinder(2.0, 40.0, .{ at: v3(0.0, 0.0, -20.0) })?)?.topology()?.find_feature(feature_finder().hole())?
+    assert f.kind() is .Hole { depth, .. } && near(depth, 0.1 * lean, 1e-6)
+    assert f.row() is .Some(r) && near(r.length(), 0.1 * lean, 1e-6) && r.ends == (RowEnd.Sloped, RowEnd.Sloped) && near(r.at.z.abs(), 0.05 * lean, 1e-6)
+}
+
+test "a pocket that a slanted wall closes is no open slot" {
+    let path = Path.start(v2(10.0, 8.0))?
+    path.line_to(v2(20.0, 8.0))?
+    path.line_to(v2(22.0, 12.0))?
+    path.line_to(v2(10.0, 12.0))?
+    path.arc_through(v2(8.0, 10.0), v2(10.0, 8.0))?
+    let t = cut(box(40.0, 20.0, 10.0)?, extrude(Profile.new(Path.close(move path)?)?, 5.0)?)?.topology()?
+    assert (try t.find_feature(feature_finder().slot())).is_err() && t.find_feature(feature_finder().pocket())?.kind() is .Pocket { depth, .. } && near(depth, 5.0, 1e-6)
+}
+
+test "a slot over the step of a plate has an uneven end" {
+    let plate = union(box(20.0, 30.0, 10.0)?, box(50.0, 30.0, 4.0)?)?
+    let (_, long, _, _, ends) = only_slot(cut(plate, hull([cylinder(3.0, 40.0, .{ at: v3(10.0, 15.0, -10.0) })?, cylinder(3.0, 40.0, .{ at: v3(35.0, 15.0, -10.0) })?])?)?)?
+    // one with a floor has two level ends
+    assert only_slot(cut(box(50.0, 30.0, 4.0)?, hull([cylinder(3.0, 40.0, .{ at: v3(10.0, 15.0, 2.0) })?, cylinder(3.0, 40.0, .{ at: v3(35.0, 15.0, 2.0) })?])?)?)?.4 == (RowEnd.Level, RowEnd.Level)
+    assert near(long, 31.0, 1e-6) && (ends == (RowEnd.Uneven, RowEnd.Level) || ends == (RowEnd.Level, RowEnd.Uneven))
+}
