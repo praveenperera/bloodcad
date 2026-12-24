@@ -36,6 +36,7 @@ use bloodcad_stress::skins::{Host, SkinRun, SkinVerdict, TextureRun};
 use bloodcad_stress::stored::Digits;
 use bloodcad_stress::stretched::{StretchVerdict, Stretched, stretch_judge};
 use bloodcad_stress::swept::Swept;
+use bloodcad_stress::swept::judge::{SweptVerdict, swept_judge};
 use bloodcad_stress::trimmed::{Trimmed, TrimmedVerdict, trimmed_judge};
 use bloodcad_stress::written::{FileVerdict, Written, file_judge};
 use eyre::{Result, bail};
@@ -59,6 +60,7 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress frames FAMILY|all FIRST_SEED COUNT          round bars between random points, some of them trimmed
        stress features FAMILY|all FIRST_SEED COUNT        what the finder says about parts with known holes, slots and steps
        stress shells any|exact FAMILY|all FIRST_SEED COUNT walls and offsets, measured from the faces of the part
+       stress sweeps FAMILY|all FIRST_SEED COUNT          sweeps, tubes, lofts, springs and pipes with a known shape and wall
        stress shown FAMILY|all FIRST_SEED COUNT           surfaces found in files against those the part was made with
        stress files FORMAT|all FIRST_SEED COUNT           files of other programs, one in four whole and the others damaged
        stress mechanisms FAMILY|all FIRST_SEED COUNT      assemblies, mates, gears and movements against known places and shapes
@@ -182,6 +184,7 @@ enum Task {
     Frames(Vec<Framed>),
     Features(Vec<Known>),
     Shells(Vec<Shells>, WallCalls),
+    Swept(Vec<Swept>),
     Shown(Vec<Machined>),
     Files(Vec<Written>),
     Mechanisms(Vec<Mechanism>),
@@ -254,6 +257,7 @@ fn parse(args: &[String]) -> Option<Command> {
             (Task::DigestFrames(framed(name)?), first, count)
         }
         ["features", name, first, count] => (Task::Features(known(name)?), first, count),
+        ["sweeps", name, first, count] => (Task::Swept(swept(name)?), first, count),
         ["shells", calls, name, first, count] => (
             Task::Shells(shells(name)?, WallCalls::named(calls)?),
             first,
@@ -692,6 +696,29 @@ fn shell_campaign(family: Shells, calls: WallCalls, seeds: Seeds) -> Result<usiz
     Ok(bad)
 }
 
+fn swept_campaign(family: Swept, seeds: Seeds) -> Result<usize> {
+    let name = family.name();
+    let verdicts = seeds.each(|seed| swept_judge(family, seed));
+    let mut out = stdout().lock();
+    let (mut right, mut refused, mut bad) = (0, 0, 0);
+    for (seed, verdict) in &verdicts {
+        let (count, how, why) = match verdict {
+            SweptVerdict::Right => {
+                right += 1;
+                continue;
+            }
+            SweptVerdict::Refused(why) => (&mut refused, "refused", why),
+            SweptVerdict::Wrong(why) => (&mut bad, "wrong", why),
+        };
+        *count += 1;
+        if *count <= SHOWN {
+            writeln!(out, "  {name} {seed} {how}: {why}")?;
+        }
+    }
+    writeln!(out, "{name}: {right} right, {bad} wrong, {refused} refused")?;
+    Ok(bad)
+}
+
 fn shown_campaign(family: Machined, seeds: Seeds) -> Result<usize> {
     let name = family.name();
     let mut out = stdout().lock();
@@ -908,6 +935,11 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
         Task::Fields(f) => total(
             f.into_iter()
                 .map(|f| field_campaign(f, seeds))
+                .collect::<Result<_>>()?,
+        ),
+        Task::Swept(f) => total(
+            f.into_iter()
+                .map(|f| swept_campaign(f, seeds))
                 .collect::<Result<_>>()?,
         ),
         Task::Free(f) => total(

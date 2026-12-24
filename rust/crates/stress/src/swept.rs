@@ -1,7 +1,10 @@
 //! Sweeps, tubes and lofts of random outlines along random paths
 
 pub mod cases;
-pub mod necks;
+pub mod coils;
+pub mod judge;
+mod necks;
+pub mod spread;
 
 use bloodcad_kernel::{Profile, ShapeError, Solid, SweepError, SweepOptions, V3, Wire, sweep};
 
@@ -25,11 +28,17 @@ pub enum Swept {
     Guided,
     /// Lofts between random outlines, some with tips
     Lofts,
+    /// Springs that are pushed, pulled or turned
+    Springs,
+    /// Pipes with branches
+    Pipes,
+    /// Pipes with branches and round crotches
+    RoundedPipes,
 }
 
 impl Swept {
     /// All families
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 10] = [
         Self::Sweeps,
         Self::Ducts,
         Self::Necks,
@@ -37,6 +46,9 @@ impl Swept {
         Self::Changing,
         Self::Guided,
         Self::Lofts,
+        Self::Springs,
+        Self::Pipes,
+        Self::RoundedPipes,
     ];
 
     /// What the command line calls it
@@ -49,6 +61,9 @@ impl Swept {
             Self::Changing => "changing",
             Self::Guided => "guided",
             Self::Lofts => "lofts",
+            Self::Springs => "springs",
+            Self::Pipes => "pipes",
+            Self::RoundedPipes => "rounded-pipes",
         }
     }
 }

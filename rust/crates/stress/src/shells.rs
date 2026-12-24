@@ -3,7 +3,7 @@
 pub mod family;
 pub mod judge;
 pub mod mixed;
-mod tree;
+pub(crate) mod tree;
 
 use std::fmt;
 

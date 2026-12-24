@@ -6,6 +6,7 @@ use super::digest_shape;
 use crate::swept::cases::{
     Duct, LoftCase, Neck, TightBend, changing_case, guided_case, sweep_case,
 };
+use crate::swept::coils::{PipeCase, SpringCase};
 use crate::swept::{Drawn, Swept};
 
 fn bits(x: f64) -> u64 {
@@ -59,6 +60,9 @@ fn swept(family: Swept, seed: u64) -> Drawn<String> {
         Swept::Changing => digest_made(changing_case(seed)?.solid()),
         Swept::Guided => digest_made(guided_case(seed)?.solid()),
         Swept::Lofts => digest_made(LoftCase::new(seed)?.solid()),
+        Swept::Springs => digest_made(SpringCase::new(seed)?.wound().and_then(|s| s.solid())),
+        Swept::Pipes => digest_made(PipeCase::new(seed, false)?.solid()),
+        Swept::RoundedPipes => digest_made(PipeCase::new(seed, true)?.solid()),
     })
 }
 
