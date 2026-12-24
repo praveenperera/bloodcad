@@ -43,7 +43,7 @@ pub use skins::{digest_grip, digest_inlay, digest_nozzle, digest_skin, digest_te
 pub use steps::digest_steps;
 pub use stored::{digest_found, digest_stored};
 pub use stretched::digest_stretched;
-pub use swept::digest_swept;
+pub use swept::{digest_made, digest_swept};
 pub use trimmed::digest_trimmed;
 pub use walls::digest_walls;
 

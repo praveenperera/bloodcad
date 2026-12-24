@@ -3,6 +3,7 @@
 pub mod cases;
 pub mod coils;
 pub mod judge;
+pub mod made;
 mod necks;
 pub mod spread;
 

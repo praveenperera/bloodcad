@@ -2,6 +2,7 @@
 
 use bloodcad_kernel::{Loop, ORIGIN, Profile, Solid, Tolerance, V2, revolve, v2, v3};
 use bloodcad_stress::swept::judge::{SweptVerdict, swept_judge};
+use bloodcad_stress::swept::made::Made;
 use bloodcad_stress::swept::spread::{TubeSide, TubeWall};
 use bloodcad_stress::swept::{End, Swept};
 
@@ -134,4 +135,33 @@ fn the_judge_finds_a_wall_that_bulges_and_one_that_is_too_thin() {
     assert_eq!(judge.fault(&sleeve(2.0), 0.05), None);
     // a solid rod in place of the sleeve has no wall
     assert!(judge.fault(&rod, 0.05).is_some());
+}
+
+/// Counts what comes out of the first seeds. The rest is refused in the reference for the same reasons
+fn expect_built(all: &[(Made, usize)]) {
+    for &(family, wanted) in all {
+        let shapes = (1..=12).flat_map(|seed| family.shapes(seed).unwrap());
+        let built = shapes.flatten().filter(|s| s.volume() > 0.0).count();
+        assert_eq!(built, wanted, "{}", family.name());
+    }
+}
+
+#[test]
+fn as_many_threads_come_out_as_in_the_reference() {
+    expect_built(&[(Made::Threads, 34)]);
+}
+
+#[test]
+fn as_many_bars_come_out_as_in_the_reference() {
+    expect_built(&[(Made::Paths, 30), (Made::Prisms, 19), (Made::Posts, 10)]);
+}
+
+#[test]
+fn as_many_holes_sums_and_laps_come_out_as_in_the_reference() {
+    expect_built(&[
+        (Made::Punches, 12),
+        (Made::Drafts, 12),
+        (Made::Sums, 72),
+        (Made::Laps, 24),
+    ]);
 }

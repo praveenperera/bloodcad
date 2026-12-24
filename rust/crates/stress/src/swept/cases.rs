@@ -469,7 +469,7 @@ impl TightBend {
 }
 
 /// An outline of any kind, some with a hole
-fn mixed_outline(dice: &mut Dice, size: f64, holed: bool) -> Drawn<Profile> {
+pub(super) fn mixed_outline(dice: &mut Dice, size: f64, holed: bool) -> Drawn<Profile> {
     let (a, b) = (size * dice.between(0.6, 1.4), size * dice.between(0.6, 1.4));
     let turn = Affine2::turn(dice.between(-20.0, 20.0));
     let shape = Shape::ALL[dice.row(Shape::ALL.len())];
