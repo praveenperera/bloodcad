@@ -327,7 +327,8 @@ fn a_solid_measures_itself() {
         (s.volume(), s.area()),
         (Volume::mm3(1000.0), Area::mm2(700.0))
     );
-    assert!((s.mass(Density::grams_per_cm3(1.24)).in_grams() - 1.24).abs() < 1e-12);
+    let mass = s.mass(Density::grams_per_cm3(1.24)).unwrap();
+    assert!((mass.in_grams() - 1.24).abs() < 1e-12);
     let turned = s
         .moved(Move::turn(degrees(90.0), Direction::Z).then((mm(1.0), mm(0.0), mm(0.0))))
         .unwrap();
@@ -506,7 +507,6 @@ fn limits_that_are_no_numbers_above_zero_are_refused_where_they_come_in() {
             Requirement::volume_at_most(&part, Volume::mm3(x)),
             Requirement::volume_at_least(&part, Volume::mm3(x)),
             Requirement::mass_at_most(&part, Mass::grams(x), plastic),
-            Requirement::mass_at_most(&part, Mass::grams(5.0), Density::grams_per_cm3(x)),
             Requirement::fits_in(&part, sides(x)),
             Requirement::fits_in(&part, (mm(20.0), mm(20.0), mm(x))),
         ];
@@ -514,7 +514,6 @@ fn limits_that_are_no_numbers_above_zero_are_refused_where_they_come_in() {
             "most volume",
             "least volume",
             "most mass",
-            "density",
             "room along x",
             "room along z",
         ];

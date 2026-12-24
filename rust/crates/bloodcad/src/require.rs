@@ -3,6 +3,7 @@
 use bloodcad_units::{Clearance, Density, Length, Mass, Positive, Typed, Volume};
 
 use crate::fault::{Fault, FaultCode, Result};
+use crate::measure::MaterialDensity;
 use crate::name::Name;
 use crate::part::Part;
 use crate::point::Point3;
@@ -282,7 +283,7 @@ pub(crate) enum Rule {
     VolumeAtLeast(Positive<Volume>),
     MassAtMost {
         limit: Positive<Mass>,
-        density: Positive<Density>,
+        density: MaterialDensity,
     },
     /// Along x, y and z
     FitsIn([Positive<Length>; 3]),
@@ -319,10 +320,12 @@ impl Requirement {
     }
 
     /// The part weighs at most this much, printed without hollows
+    ///
+    /// The density is above 0 and at most 100 g/cm³
     pub fn mass_at_most(part: &Part, most: Mass, density: Density) -> Result<Self> {
         let rule = Rule::MassAtMost {
             limit: limit(part, "most mass", most)?,
-            density: limit(part, "density", density)?,
+            density: MaterialDensity::new(format!("part {}, density", part.name()), density)?,
         };
         Ok(Self::of(part, rule))
     }

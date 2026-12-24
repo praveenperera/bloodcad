@@ -111,7 +111,6 @@ fn a_step_of_the_sdk_gives_no_infinite_number() {
     for lines in [
         format!("{far}dbg(a.distance_to(b))"),
         "dbg((1e308mm, 0mm).distance_to((-1e308mm, 0mm)))".to_string(),
-        format!("{solid}dbg(s.mass(1e306t / 1mm3))"),
     ] {
         let (values, codes) = values_and_codes(&lines);
         assert_eq!(
@@ -120,6 +119,9 @@ fn a_step_of_the_sdk_gives_no_infinite_number() {
             "{lines}"
         );
     }
+    // no material is as dense as this, so the refusal comes before the mass is worked out
+    let (values, codes) = values_and_codes(&format!("{solid}dbg(s.mass(1e306t / 1mm3)?)"));
+    assert_eq!((values, codes), (vec![], vec!["out_of_range".to_string()]));
     // the largest mass still prints as something that reads back
     let (values, codes) = values_and_codes("dbg(1e306t)");
     assert_eq!((values, codes), (vec!["1e306 t".to_string()], vec![]));

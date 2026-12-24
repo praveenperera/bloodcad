@@ -7,6 +7,7 @@ use bloodcad_units::{Area, Density, Length, Mass, Volume};
 
 use crate::bounds::Bounds3;
 use crate::fault::{InStep, Result};
+use crate::measure::MaterialDensity;
 use crate::place::Move;
 use crate::point::Point3;
 
@@ -166,8 +167,10 @@ impl Solid {
     }
 
     /// What it weighs without hollows in the print
-    pub fn mass(&self, density: Density) -> Mass {
-        self.volume() * density
+    ///
+    /// The density is above 0 and at most 100 g/cm³
+    pub fn mass(&self, density: Density) -> Result<Mass> {
+        Ok(self.volume() * MaterialDensity::new("mass", density)?.get())
     }
 
     /// The smallest box around it
