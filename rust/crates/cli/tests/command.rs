@@ -823,3 +823,35 @@ fn a_picture_that_stays_is_a_note_and_no_failure() {
     let kept = fs::read_to_string(&picture).expect("the picture");
     assert_eq!(kept, "drawn over by hand");
 }
+
+/// A plate with a red top, which is `BODY`
+const TILE: &str = r#"//! A tile
+
+fn build() -> Result<Design> {
+    let white = filament(slot: 1, name: "white", color: rgb(255, 255, 255))?
+    let red = filament(slot: 2, name: "red", color: rgb(200, 20, 20))?
+    let plate = box(width: 40mm, depth: 20mm, height: 3mm, center: (0mm, 0mm, 0mm))?
+    let shape = plate.painted().with_color(rgb(255, 255, 255))?
+    let shape = shape.with_face_color(faces().facing(Z), rgb(200, 20, 20))?
+    design(parts: [part_of_bodies("tile", [BODY])?])
+}
+"#;
+
+#[test]
+fn the_filaments_of_painted_faces_are_told_beside_the_one_of_the_body() {
+    let painted = TILE.replace("BODY", r#"painted_body("tile", shape, [red, white])?"#);
+    let plain = TILE.replace("BODY", r#"body("tile", shape.solid(), red)?"#);
+    let folder = Folder::new(
+        "tile",
+        &[("painted.bcad", &painted), ("plain.bcad", &plain)],
+    );
+    let (exit, text) = folder.told(&["check", "painted.bcad", "--json"]);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(
+        &text,
+        &[r#""filament":"white","filaments":["red","white"]"#],
+    );
+    let (exit, text) = folder.told(&["check", "plain.bcad", "--json"]);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(&text, &[r#""filament":"red","low_mm""#]);
+}
