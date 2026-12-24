@@ -1,7 +1,8 @@
 //! What a design is judged by before it prints
 //!
-//! Every check runs, also after one has failed, so that one run shows all faults. All but the one
-//! for thin walls look at the parts as files hold them, with rounded points
+//! Every check runs, also after one has failed, so that one run shows all faults. They look at the
+//! parts as files hold them, with rounded points. Only those for thin walls and overhangs look at
+//! them as they were made, since rounding tilts flat faces a little
 
 mod balance;
 mod file;

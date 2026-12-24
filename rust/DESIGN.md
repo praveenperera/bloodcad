@@ -95,7 +95,8 @@ Inputs (declared sizes with ranges) + Printer
 - An answer that holds can be a warning: it keeps nothing from being printed, and a person should look at it, as at a thin wall or
   a tall part on a small foot. It keeps its number, limit and place, which a note has no room for
 - `verify` looks at every part the way the files hold it, with points in single precision, and at the triangles themselves with
-  `check`. Only thin walls are looked for in the solid as it was made, since rounding tilts its flat faces
+  `check`. Only thin walls and overhangs are looked for in the solid as it was made, since
+  rounding tilts flat faces
 - The checks are those of the Blood packages with the same limits, in `checks`. They judge the whole design in one go, so one
   run shows all faults. A plate layout that only an export makes is checked before the first file is written
 - Every answer gives its assumptions. No years of service from a static strength
