@@ -3,10 +3,10 @@
 use std::f64::consts::{PI, TAU};
 
 use bloodcad::{
-    Angle, Body, Color, Design, Direction, Drawing, Exceptions, Fault, FaultCode, FaultPlace,
-    Filament, Font, Grip, HeightMap, Inlay, InlayLip, Length, Loop, Nozzle, Part, Plane, Point3,
-    PrintedFace, Printer, Quantity, Result, Skin, Solid, Texture, TextureSpan, Textured, degrees,
-    mm,
+    Angle, Body, Budget, Color, Design, Direction, Drawing, Exceptions, Fault, FaultCode,
+    FaultPlace, Filament, Font, Grip, HeightMap, Inlay, InlayLip, Length, Loop, Nozzle, Part,
+    Plane, Point3, PrintedFace, Printer, Quantity, Result, Skin, Solid, Texture, TextureSpan,
+    Textured, degrees, mm,
 };
 
 fn at(x: f64, y: f64, z: f64) -> Point3 {
@@ -332,4 +332,50 @@ fn a_gap_that_swallows_a_stroke_or_the_inlay_is_refused() {
     let deep = fault(made(&bar(8.0, 8.0), 1.0), FaultCode::OutOfRange);
     assert_eq!(what_works(&deep, 1.0), mm(0.99));
     fault(made(&bar(8.0, 8.0), 0.0), FaultCode::NotPositive);
+}
+
+#[test]
+fn a_size_that_does_not_fit_names_one_that_does() {
+    let part = plate();
+    let on = top(&part);
+    let made = |depth: f64, gap: f64| {
+        let inlay = Inlay::new(mm(depth)).with_gap(mm(gap));
+        part.inlaid(&bar(8.0, 8.0), &on, inlay)
+    };
+    // no depth at all, whatever the gap
+    for depth in [0.0, -1.0, f64::NAN, f64::NEG_INFINITY] {
+        for gap in [0.2, 2.0] {
+            let bad = fault(made(depth, gap), FaultCode::BadSize);
+            assert!(bad.subject.contains("depth"), "{bad}");
+        }
+        let kept = Inlay::new(mm(depth)).with_lip(lip(0.5, 0.3));
+        fault(part.inlaid(&bar(8.0, 8.0), &on, kept), FaultCode::BadSize);
+    }
+    // the gap can shrink
+    let deep = fault(made(1.0, 1.0), FaultCode::OutOfRange);
+    assert_eq!(what_works(&deep, 1.0), mm(0.99));
+    assert!(made(1.0, 0.99).is_ok());
+    // nothing is left of a depth of one step, so the inlay has to be deeper
+    let thin = fault(made(0.01, 0.2), FaultCode::OutOfRange);
+    assert!(thin.subject.contains("depth"), "{thin}");
+    assert_eq!(what_works(&thin, 0.01), mm(0.21));
+    assert!(!thin.to_string().contains("0000"), "{thin}");
+    assert!(made(0.21, 0.2).is_ok());
+    let low = Inlay::new(mm(0.01)).with_lip(lip(0.5, 0.3));
+    let low = fault(part.inlaid(&bar(8.0, 8.0), &on, low), FaultCode::OutOfRange);
+    assert_eq!(what_works(&low, 0.01), mm(0.31));
+    // a stroke that no gap leaves anything of names no gap
+    let hair = part.inlaid(&bar(8.0, 0.015), &on, Inlay::new(mm(1.0)).with_gap(mm(0.2)));
+    let hair = fault(hair, FaultCode::InsetTooLarge);
+    assert!(hair.required.is_none(), "{hair}");
+}
+
+#[test]
+fn a_used_up_budget_says_so_wherever_it_ends() {
+    let spent = Budget::new().time(std::time::Duration::ZERO).run(|| {
+        let inner = Nozzle::STANDARD.legibility(&bar(100.0, 80.0));
+        assert_eq!(inner.unwrap_err().code, FaultCode::OverBudget);
+        Ok(())
+    });
+    assert_eq!(spent.unwrap_err().code, FaultCode::OverBudget);
 }

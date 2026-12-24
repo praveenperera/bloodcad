@@ -25,7 +25,9 @@ pub use curve::SpaceCurve;
 
 /// A chain of curves in space, open or closed, such as the way along which a profile is swept
 ///
-/// Every curve starts exactly where the last one ends. A wire is never empty
+/// Every curve starts exactly where the last one ends. A wire is never empty and never shorter than
+/// 0.00002 mm, and all of it lies within [`REACH`], also between the points that make it. Only a
+/// [`Loop`] near the end of the reach can leave it, on a plane that lies there too
 #[derive(Clone, Debug, PartialEq)]
 pub struct Wire {
     curves: Vec<SpaceCurve>,
@@ -104,15 +106,33 @@ fn in_space(e: ShapeError, plane: Plane) -> ShapeError {
 }
 
 impl Wire {
-    fn of(curve: SpaceCurve) -> Self {
-        Self {
-            curves: vec![curve],
+    /// Refuses curves that leave the reach anywhere on their way, or are shorter than a speck
+    /// together. There is at least one
+    fn checked(curves: Vec<SpaceCurve>) -> Result<Self, ShapeError> {
+        let is_within = |b: Bounds| b.low.is_in_reach() && b.high.is_in_reach();
+        if !curves.iter().all(|c| is_within(c.bounds())) {
+            return Err(OutOfReach.into());
         }
+        let mut length = 0.0;
+        let is_long = curves.iter().any(|c| {
+            length += c.length();
+            length > SPECK
+        });
+        if !is_long {
+            return Err(Degenerate.at(curves[0].from_point()));
+        }
+        Ok(Self { curves })
+    }
+
+    fn of(curve: SpaceCurve) -> Result<Self, ShapeError> {
+        Self::checked(vec![curve])
     }
 
     /// Curves in their order. The start of each one moves onto the end of the last, from which rounding may
     /// keep it. The caller gives at least one
-    pub(crate) fn chained(curves: impl IntoIterator<Item = SpaceCurve>) -> Self {
+    pub(crate) fn chained(
+        curves: impl IntoIterator<Item = SpaceCurve>,
+    ) -> Result<Self, ShapeError> {
         let mut chain: Vec<SpaceCurve> = Vec::new();
         for c in curves {
             let next = match chain.last() {
@@ -121,7 +141,7 @@ impl Wire {
             };
             chain.push(next);
         }
-        Self { curves: chain }
+        Self::checked(chain)
     }
 
     /// Straight line between two points
@@ -144,7 +164,7 @@ impl Wire {
             }
         };
         let curves = points.windows(2).map(line).collect::<Result<_, _>>()?;
-        Ok(Self { curves })
+        Self::checked(curves)
     }
 
     /// Circular arc through three points
@@ -162,7 +182,7 @@ impl Wire {
         let plane = Plane::new(from, Direction::new(a)?, Direction::new(up)?)?;
         let flat = Curve::arc_through(v2(0.0, 0.0), plane.to_local(middle), plane.to_local(to))
             .map_err(|e| in_space(e, plane))?;
-        Ok(Self::of(flat.in_plane(plane, from, to)))
+        Self::of(flat.in_plane(plane, from, to))
     }
 
     /// Circular arc that leaves a point in a direction
@@ -182,7 +202,7 @@ impl Wire {
         let side = 2.0 * v2(1.0, 0.0).left().dot(chord);
         let center = v2(1.0, 0.0).left() * (chord.dot(chord) / side);
         let flat = circle_arc(v2(0.0, 0.0), chord, center, side < 0.0);
-        Ok(Self::of(flat.in_plane(plane, from, to)))
+        Self::of(flat.in_plane(plane, from, to))
     }
 
     /// Full circle around an axis
@@ -207,7 +227,7 @@ impl Wire {
         let plane = options.plane()?;
         let flat = Curve::ellipse_arc(v2(0.0, 0.0), rx, ry, from, to, 0.0)
             .map_err(|e| in_space(e, plane))?;
-        Ok(Self::of(flat.on(plane)))
+        Self::of(flat.on(plane))
     }
 
     /// Screw line that climbs by `pitch` per turn along its axis
@@ -263,7 +283,7 @@ impl Wire {
             });
             from = to;
         }
-        Ok(Self { curves })
+        Self::checked(curves)
     }
 
     /// Bezier curve with its control points, the first and last of which it reaches
@@ -282,19 +302,19 @@ impl Wire {
         }
         match *points {
             [from, to] => Self::line(from, to),
-            [from, middle, to] => Ok(Self::of(SpaceCurve::Bezier {
+            [from, middle, to] => Self::of(SpaceCurve::Bezier {
                 from,
                 a: from + (middle - from) * (2.0 / 3.0),
                 b: to + (middle - to) * (2.0 / 3.0),
                 to,
-            })),
-            [from, a, b, to] => Ok(Self::of(SpaceCurve::Bezier { from, a, b, to })),
+            }),
+            [from, a, b, to] => Self::of(SpaceCurve::Bezier { from, a, b, to }),
             _ => {
                 let mut count = 2;
                 while count <= 1024 {
                     let (curves, worst) = cubics_along(points, count);
                     if worst <= 1e-5 {
-                        return Ok(Self { curves });
+                        return Self::checked(curves);
                     }
                     count *= 2;
                 }
@@ -330,7 +350,7 @@ impl Wire {
                 }
             })
             .collect();
-        Ok(Self { curves })
+        Self::checked(curves)
     }
 
     /// Joins wires end to end, in any order
@@ -358,7 +378,7 @@ impl Wire {
             }
         }
         let curves = before.iter().rev().chain(&after).flat_map(|w| &w.curves);
-        Ok(Self::chained(curves.copied()))
+        Self::chained(curves.copied())
     }
 
     /// The curves in order
@@ -453,25 +473,31 @@ impl Wire {
     /// Moves, turns, mirrors or stretches the wire
     pub fn moved(&self, m: Affine) -> Result<Self, ShapeError> {
         let curves: Vec<SpaceCurve> = self.curves.iter().map(|c| c.moved(m)).collect();
-        for c in &curves {
-            all_in_reach(&[c.from_point(), c.at(0.5), c.to_point()])?;
-        }
-        if m.flattens() {
+        let is_in_reach = curves.iter().all(|c| {
+            let places = [c.from_point(), c.at(0.5), c.to_point()];
+            places.iter().all(|p| p.is_in_reach())
+        });
+        if is_in_reach && m.flattens() {
             return Err(Singular.into());
         }
-        Ok(Self { curves })
+        // a shrunk wire keeps every curve that it had
+        let is_lost =
+            |(old, new): &(&SpaceCurve, &SpaceCurve)| old.length() > SPECK && new.length() <= SPECK;
+        let lost = self.curves.iter().zip(&curves).find(is_lost);
+        match lost {
+            Some((_, new)) if is_in_reach => Err(Degenerate.at(new.from_point())),
+            _ => Self::checked(curves),
+        }
+    }
+
+    /// The curves of a sketch on a plane. The sketch is not empty
+    pub(crate) fn on_plane(curves: &[Curve], plane: Plane) -> Result<Self, ShapeError> {
+        Self::checked(curves.iter().map(|c| c.on(plane)).collect())
     }
 
     /// The box along the axes around the wire, found from its points within the tolerance
     pub fn bounds(&self, tolerance: Tolerance) -> Result<Bounds, ShapeError> {
         Ok(Bounds::of(&self.points(tolerance)?))
-    }
-
-    /// The curves of a sketch on a plane. The sketch is not empty
-    pub(crate) fn on_plane(curves: &[Curve], plane: Plane) -> Self {
-        Self {
-            curves: curves.iter().map(|c| c.on(plane)).collect(),
-        }
     }
 }
 
@@ -575,13 +601,15 @@ impl Path {
         if self.curves().is_empty() {
             return Err(ShapeErrorKind::Degenerate.at(plane.to_world(self.place())));
         }
-        Ok(Wire::on_plane(self.curves(), plane))
+        Wire::on_plane(self.curves(), plane)
     }
 }
 
 impl Loop {
     /// The loop as a closed wire on a plane
     pub fn on(&self, plane: Plane) -> Wire {
-        Wire::on_plane(self.curves(), plane)
+        Wire {
+            curves: self.curves().iter().map(|c| c.on(plane)).collect(),
+        }
     }
 }

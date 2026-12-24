@@ -2,7 +2,7 @@ use std::f64::consts::{PI, TAU};
 
 use bloodcad_kernel::{
     DetailErrorKind::{self, Blocked, OffFace, OverlapsItself, TooDeep},
-    Direction, Profile, Skin, Solid, Tolerance, V3,
+    Direction, Profile, RingOptions, Skin, Solid, Tolerance, V3, torus,
     trig::cos,
     v3,
 };
@@ -134,4 +134,70 @@ fn a_square_hole_inside_of_a_tube_does_not_hide_how_thick_the_wall_is() {
     let s = part.pierced(&[bar(16.0, 4.0)], &on, PLAIN).unwrap();
     assert_eq!((s.shell_count(), s.euler()), (1, -2));
     assert_sound(&s);
+}
+
+/// A part of 0.4 or 0.5 mm radius with a hollow of 0.1 mm less
+fn hollow(outer: &Solid, inner: &Solid) -> Solid {
+    outer.cut(inner).unwrap()
+}
+
+#[test]
+fn a_thin_wall_around_a_small_axis_is_pierced_as_far_as_it_goes() {
+    // half of the radius is less than the first look for the end of the wall
+    let slot = bar(0.2, 0.2);
+    for r in [0.5, 0.4] {
+        let part = hollow(&upright(r, 10.0), &post(r - 0.1, 14.0, -2.0, PLAIN));
+        let on = standing(&part, v3(r, 0.0, 5.0));
+        let s = part
+            .pierced(std::slice::from_ref(&slot), &on, fine())
+            .unwrap();
+        assert_eq!((s.shell_count(), s.euler()), (1, -2), "{r}");
+        assert_sound(&s);
+        // the part has flat sides, which take up to 4 percent of its wall
+        let wanted = 0.2 * 0.2 / r * (r * r - (r - 0.1) * (r - 0.1)) / 2.0;
+        assert_near(part.volume() - s.volume(), wanted, 0.05 * wanted);
+    }
+    let shell = hollow(&ball(0.4, fine()), &ball(0.3, fine()));
+    let on = standing(&shell, v3(0.4, 0.0, 0.0));
+    let s = shell.pierced(&[disk(0.1)], &on, fine()).unwrap();
+    let wanted = TAU * (1.0 - cos(0.25)) * (cube(0.4) - cube(0.3)) / 3.0;
+    assert_near(shell.volume() - s.volume(), wanted, 0.05 * wanted);
+    assert_eq!(s.euler(), 2);
+    let hat = hollow(
+        &pointed(1.0, 0.0, 10.0, PLAIN),
+        &pointed(0.8, 0.0, 8.0, PLAIN),
+    );
+    let on = standing(&hat, v3(0.425, 0.0, 5.75));
+    let s = hat
+        .pierced(std::slice::from_ref(&slot), &on, PLAIN)
+        .unwrap();
+    // a hat without a hole is a ball, and with one it is a ring
+    assert_eq!((hat.euler(), s.euler()), (2, 0));
+    assert_sound(&s);
+    for r in [1.0, 1.2, 1.5, 1.7, 1.9, 2.0] {
+        let tube = |r: f64| torus(10.0, r, RingOptions::default()).unwrap();
+        let part = hollow(&tube(r), &tube(r - 0.2));
+        let on = standing(&part, v3(10.0 + r, 0.0, 0.0));
+        let s = part.pierced(&[bar(0.4, 0.4)], &on, PLAIN).unwrap();
+        // the shell within goes over into the one around it
+        assert_eq!((part.shell_count(), s.shell_count()), (2, 1), "{r}");
+        assert_eq!(s.euler(), -2, "{r}");
+        let taken = part.volume() - s.volume();
+        assert!((0.2..1.1).contains(&(taken / 0.032)), "{r}: {taken}");
+        assert_sound(&s);
+    }
+}
+
+#[test]
+fn a_small_rod_without_an_inside_has_no_wall_to_pierce() {
+    for r in [0.5, 0.4] {
+        let rod = upright(r, 10.0);
+        let on = standing(&rod, v3(r, 0.0, 5.0));
+        let (kind, place) = fault(&rod, &on, bar(0.2, 0.2));
+        assert_eq!(kind, TooDeep);
+        assert_near(place.x, r, 1e-9);
+        // a hollow so thin that the sides of the hole meet before they reach it
+        let vein = hollow(&rod, &post(0.001, 14.0, -2.0, PLAIN));
+        assert_eq!(fault(&vein, &on, bar(0.2, 0.2)).0, TooDeep);
+    }
 }

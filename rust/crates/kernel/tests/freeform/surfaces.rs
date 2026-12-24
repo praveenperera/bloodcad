@@ -53,7 +53,7 @@ fn assert_looks_down(s: &Solid) {
     let Some(Surface::Flat { outward, .. }) = s.surface(START_FACE) else {
         panic!("the start is not flat");
     };
-    assert_near(outward.vector().z, -1.0, 1e-9);
+    assert_near(outward.vector().z, -1.0, 1e-12);
 }
 
 #[test]
