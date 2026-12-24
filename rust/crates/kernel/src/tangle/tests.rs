@@ -5,6 +5,7 @@ use std::f64::consts::TAU;
 use super::{FacetGroup, LongWalk, SKIN, facet_groups, tree_over};
 use crate::affine::Affine;
 use crate::bounds::Bounds;
+use crate::error::ShapeErrorKind;
 use crate::facet::{DEEP, Facet, are_folded};
 use crate::ids::{Id, PointId, Table, Triangle};
 use crate::path::Loop;
@@ -196,4 +197,20 @@ fn a_cavity_may_touch_the_outside_from_within_and_not_pass_through_it() {
         let s = both_of(&block, &cube(2.0, x, 0.0, 0.0), Beside::InsideOut);
         assert_eq!(s.self_crossing().is_some(), crosses, "{x}");
     }
+}
+
+#[test]
+fn a_join_refuses_a_solid_that_crosses_only_at_a_corner() {
+    // the crossing lies between the places from which the other proofs look
+    let crossed = beside(&cube(2.0, 0.0, 0.0, 0.0), &cube(2.0, 1.9, 1.9, 1.9));
+    assert!(crossed.self_crossing().is_some());
+    assert!(crossed.clone().proven_made().is_ok());
+    let far = cube(2.0, 9.0, 0.0, 0.0);
+    for solids in [&[&crossed][..], &[&crossed, &far]] {
+        let kind = Solid::join_all(solids).unwrap_err().kind;
+        assert_eq!(kind, ShapeErrorKind::Tangled);
+    }
+    let apart = beside(&cube(2.0, 0.0, 0.0, 0.0), &cube(2.0, 2.1, 1.9, 1.9));
+    let volume = Solid::join_all(&[&apart]).unwrap().volume();
+    assert!((volume - 16.0).abs() < 1e-9);
 }

@@ -12,9 +12,10 @@ const LONG: usize = 1000;
 impl Solid {
     /// Material in any of the solids. brepjs calls this `fuseAll`
     ///
-    /// One solid comes back unchanged, and none at all fails with `Nothing`
+    /// One solid comes back unchanged, and none at all fails with `Nothing`. No surface of the
+    /// result passes through itself, not even one that came in like that
     pub fn join_all(solids: &[&Self]) -> Result<Self, ShapeError> {
-        joined(solids)?.into_owned().proven_made()
+        joined(solids)?.into_owned().proven()
     }
 
     /// Material in this solid and in none of the tools. No tools leave it unchanged

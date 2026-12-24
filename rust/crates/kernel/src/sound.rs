@@ -84,6 +84,14 @@ struct Layers<'a> {
 const LONG: usize = 2000;
 
 impl Solid {
+    /// Passes on a solid whose surface neither crosses nor folds onto itself
+    pub(crate) fn proven(self) -> Result<Self, ShapeError> {
+        match self.self_crossing() {
+            Some(place) => Err(Tangled.at(place)),
+            None => self.proven_made(),
+        }
+    }
+
     /// Passes on the result of a Boolean, which has already passed a stricter search for crossings
     ///
     /// It must also stay free of folds in a file, and there must be no material in front of any
