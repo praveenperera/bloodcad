@@ -1564,6 +1564,21 @@ fn other_shape(found: &Type, takes: &[Type], name: &str) -> Option<&'static str>
             "write `outline.with_holes(loops)?` for a loop, or `for hole in holes with rest = drawing { rest.cut(hole)? }`",
         );
     }
+    match (found, name) {
+        (Type::Geometry(KindId::Solid), "mirror") => {
+            return Some("write `a.moved(mirror(through: plane))?`");
+        }
+        (Type::Geometry(KindId::Solid), "split") => {
+            return Some(
+                "write `split(\"long\", a, seams: [seam(plane, .Flat)?])?` for a part in pieces, and `a.cut(b)?` to keep one side",
+            );
+        }
+        (Type::Geometry(KindId::EdgeFinder), "on")
+        | (Type::Geometry(KindId::FaceFinder), "edges") => {
+            return Some("write `edges().beside(faces().flat())` for the edges around faces");
+        }
+        _ => {}
+    }
     if is_flat && name == "join_all" {
         return Some("write `for other in others with all = drawing { all.join(other)? }`");
     }
@@ -1660,6 +1675,9 @@ fn argument_habit(function: &str, name: &str) -> Option<&'static str> {
         ("cylinder" | "sphere" | "circle" | "bar", "diameter" | "d" | "width") => {
             "write `radius:`, with half of the diameter"
         }
+        ("ellipse", "width" | "height" | "diameter" | "radius" | "a" | "b") => {
+            "write `radius_x:` and `radius_y:`, with half of the width and half of the height"
+        }
         ("box" | "sphere", "at" | "origin" | "position") => {
             "write `center:`, with the point in its middle"
         }
@@ -1713,6 +1731,12 @@ pub fn habit(name: &str) -> Option<&'static str> {
         }
         "round_edges" | "fillet_edges" | "rounded" => {
             "write `a.fillet(edges().along(Z), radius: 1mm)?` for a solid, and `drawing.rounded(1mm)?` for a drawing"
+        }
+        "thicken" | "thickened" | "offset_surface" => {
+            "write `side.with_thickness(2mm, .Back)?` for a surface, and `drawing.extrude(2mm)?` for a drawing"
+        }
+        "of" | "of_face" | "of_faces" | "on_face" | "on_faces" => {
+            "write `edges().beside(faces().flat())` for the edges around faces"
         }
         "bevel" | "chamfer_edges" | "beveled" => {
             "write `a.chamfer(edges().along(Z), size: 1mm)?` for a solid, and `drawing.beveled(1mm)?` for a drawing"

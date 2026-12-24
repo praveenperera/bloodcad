@@ -73,6 +73,11 @@ fn a_known_name_from_elsewhere_gets_code_that_works_here() {
         ("path.line_to(1mm)", "path.line((1mm, 2mm))?"),
         ("path.bezier(1mm)", "path.curve("),
         ("a.bevel(1mm)", "drawing.beveled(1mm)?"),
+        ("side.thicken(1mm)", "side.with_thickness(2mm, .Back)?"),
+        (
+            "edges().of(faces().flat())",
+            "edges().beside(faces().flat())",
+        ),
         ("a.fillet_edges(1mm)", "drawing.rounded(1mm)?"),
         ("a.delete_face(1mm)", "a.without_faces("),
         (
@@ -143,6 +148,13 @@ fn a_call_on_the_wrong_kind_of_shape_says_what_works_on_it() {
         ("a.turned(30deg)", "a.moved(turn(30deg, around: Z))?"),
         ("a.scaled(2)", "a.moved(stretch("),
         ("a.mirrored()", "a.moved(mirror(through: plane))?"),
+        ("a.mirror(X)", "`a.moved(mirror(through: plane))?`"),
+        ("a.split(plane)", "seams: [seam(plane, .Flat)?])?`"),
+        (
+            "edges().on(faces().flat())",
+            "`edges().beside(faces().flat())`",
+        ),
+        ("faces().flat().edges()", "`edges().beside(faces().flat())`"),
         ("a.rounded(1mm)", "drawing.rounded(1mm)?"),
         ("a.offset(1mm)", "bloodcad calls Solid"),
         ("face.normal()", "face.outward()"),
@@ -192,6 +204,10 @@ fn an_argument_of_another_program_says_what_it_is_here() {
         ),
         ("plane(at: place, facing: -Y, right: X)", "?.with_x(X)?`"),
         ("circle(diameter: 2mm)", "`radius:`"),
+        (
+            "ellipse(width: 4mm, radius_y: 2mm)",
+            "with half of the width",
+        ),
         ("slot(length: 9mm, width: 2mm)", "radius: 1.5mm)?`"),
         (
             "box(width: 1mm, depth: 1mm, height: 1mm, at: place)",
@@ -607,4 +623,21 @@ fn a_name_whose_value_cannot_be_read_says_nothing_more() {
         assert_eq!(told.len(), 1, "{lines}: {told:?}");
         assert_eq!(told[0].0, Code::ForeignSyntax, "{lines}: {told:?}");
     }
+}
+
+#[test]
+fn a_short_name_is_not_taken_for_another_word() {
+    // each is two letters away from a call, and none of them was meant
+    for call in ["hull(1mm)", "gear(1mm)", "a.hull()"] {
+        let told = errors(&format!("dbg({call})"));
+        let [(Code::UnknownCall, hint)] = &told[..] else {
+            panic!("`{call}` gives one unknown call: {told:?}");
+        };
+        assert!(hint.contains("bloodcad calls"), "`{call}`: {hint}");
+    }
+    // a slip of the pen still is
+    let told = errors("dbg(shpere(radius: 1mm, center: place))");
+    assert_eq!(told[0].1, "write `sphere`");
+    let told = errors("dbg(a.jion(b))");
+    assert_eq!(told[0].1, "write `join`");
 }
