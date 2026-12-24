@@ -1,4 +1,4 @@
-use bloodcad_kernel::CurveKind;
+use bloodcad_kernel::{CurveKind, FileMesh};
 
 use crate::*;
 
@@ -224,7 +224,10 @@ fn a_strip_that_closes_when_its_corners_are_joined_is_refused_with_its_place() {
         plate.line_to(v2(0.0, top)).unwrap();
         match drawn(plate.close().unwrap()).cut(&other) {
             Ok(left) => {
-                assert_near(raised(&left, 5.0).volume(), 5.0 * left.area(), 0.01);
+                let part = raised(&left, 5.0);
+                assert_near(part.volume(), 5.0 * left.area(), 0.01);
+                // also with points in single precision
+                assert_eq!(FileMesh::new([&part]).err(), None);
             }
             made => {
                 refused += 1;
@@ -235,6 +238,23 @@ fn a_strip_that_closes_when_its_corners_are_joined_is_refused_with_its_place() {
         }
     }
     assert!(refused > 0 && refused < 12, "{refused} of 24 were refused");
+}
+
+#[test]
+fn a_crescent_thinner_than_the_chord_is_cut_off_and_raised() {
+    // what a circle leaves above a line at 0.004 mm below its top has 2/3 of width times height
+    let cap = disc(2.0, 0.0, 0.0)
+        .cut(&plate_at(0.0, -3.004, 10.0, 10.0))
+        .unwrap();
+    let half = (4.0_f64 - 1.996 * 1.996).sqrt();
+    let area = 4.0 * trig::asin(half / 2.0) - 1.996 * half;
+    assert_near(cap.area(), area, 1e-9);
+    assert_near(area, 0.004 * half * 4.0 / 3.0, 1e-5);
+    // the facets only have to stay within 0.01 mm
+    let part = raised(&cap, 1.0);
+    assert_sound(&part);
+    let volume = part.volume();
+    assert!(volume > 0.7 * area && volume < area, "{volume} of {area}");
 }
 
 /// A small generator, so that every seed gives its own shapes

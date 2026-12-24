@@ -52,6 +52,28 @@ fn a_cavity_goes_with_the_body_around_it() {
 }
 
 #[test]
+fn a_cavity_stays_in_the_innermost_body_whatever_comes_between_them() {
+    let outward = |solids: &[Solid]| all(solids, &[]).places().collect::<Vec<_>>();
+    let inward = |size: f64| {
+        all(&[], &[middle_cube(size, 0.0, 0.0)])
+            .places()
+            .collect::<Vec<_>>()
+    };
+    // a hollow cube, a loose one in its hollow and one far away, and last the hollow of the loose one
+    let loose = [middle_cube(4.0, 0.0, 0.0), middle_cube(3.0, 20.0, 0.0)];
+    let outer = outward(&[middle_cube(10.0, 0.0, 0.0)]);
+    let places = [outer, inward(6.0), outward(&loose), inward(2.0)].concat();
+    let bodies = Mesh::from_places(&places).unwrap().to_solids().unwrap();
+    let wanted = [(1000.0 - 216.0, 2, 4), (64.0 - 8.0, 2, 4), (27.0, 1, 2)];
+    assert_eq!(bodies.len(), wanted.len());
+    for (s, (volume, shells, euler)) in bodies.iter().zip(wanted) {
+        assert!((s.volume() - volume).abs() < 1e-9, "{}", s.volume());
+        assert_eq!((s.shell_count(), s.euler()), (shells, euler));
+        assert_eq!(s.self_crossing().unwrap(), None);
+    }
+}
+
+#[test]
 fn a_mesh_with_too_many_surfaces_is_refused() {
     let tip = |t: usize, i: usize| {
         let at = v3((i % 300) as f64, (i / 300) as f64, 0.0);
@@ -92,6 +114,11 @@ fn what_bounds_no_body_is_refused() {
         kind(all(from_ref(&one), &[aside])),
         ShapeErrorKind::InsideOut
     );
+    // also when the inward one comes first and the other is larger
+    let large = cube(8.0, v3(20.0, 0.0, 0.0));
+    let small = all(&[], &[cube(4.0, ORIGIN)]);
+    let mixed: Vec<[V3; 3]> = small.places().chain(large.places()).collect();
+    assert_eq!(refusal(&mixed), Some(ShapeErrorKind::InsideOut));
     // one corner pulled through the opposite side
     let pulled = one.places().map(|t| {
         t.map(|p| {

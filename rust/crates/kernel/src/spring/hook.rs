@@ -94,7 +94,7 @@ pub fn extension_spring(spec: &ExtensionSpec) -> Result<Spring, SweepError> {
             z: v3(0.0, 0.0, -1.0),
             origin: ORIGIN,
         };
-        let placed = Wire::chained(own).reversed().moved(flip)?;
+        let placed = Wire::chained(own)?.reversed().moved(flip)?;
         curves.extend_from_slice(placed.curves());
         low = reach + height / 2.0;
         inner_low = reach - height / 2.0;
@@ -103,10 +103,10 @@ pub fn extension_spring(spec: &ExtensionSpec) -> Result<Spring, SweepError> {
     if let Some(h) = upper {
         let HookWay { curves: own, reach } = h.way(radius, size, pitch)?;
         let on = Affine::turn_z(turns * 360.0).then(Affine::shift(v3(0.0, 0.0, top)));
-        curves.extend_from_slice(Wire::chained(own).moved(on)?.curves());
+        curves.extend_from_slice(Wire::chained(own)?.moved(on)?.curves());
         inner_high = reach - height / 2.0;
     }
-    let path = Wire::chained(curves).moved(Affine::shift(v3(0.0, 0.0, low)))?;
+    let path = Wire::chained(curves)?.moved(Affine::shift(v3(0.0, 0.0, low)))?;
     let free = top + inner_low + inner_high;
     Ok(Spring {
         wire,

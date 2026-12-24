@@ -72,7 +72,7 @@ fn lines_and_an_arc_in_any_order_and_direction_make_one_profile() {
     let drawing = d.drawing().unwrap();
     let s = extrude(&drawing.profiles()[0], 3.0, Tolerance::STANDARD).unwrap();
     assert_near(s.volume(), 3.0 * area, 0.6);
-    assert_eq!(s.euler(), 0);
+    assert_eq!((s.euler(), s.self_crossing().unwrap()), (0, None));
 }
 
 fn arched(bulge: &str, extra: &str) -> Dxf {
