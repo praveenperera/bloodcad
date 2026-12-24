@@ -31,7 +31,7 @@ use tree::Leaf;
 ///
 /// In the bodies of makers that were looked at, edges miss by less than 0.00001 mm, or by far more
 /// when a corner is wrong. The corners of the solid lie on the edges, so more would bend its faces
-const MOST_GAP: f64 = 0.05;
+pub const MOST_EDGE_GAP: f64 = 0.05;
 
 /// Corners of a file that are this close are one, in mm, when its faces do not hang together
 /// otherwise
@@ -132,7 +132,7 @@ fn solid_of(mut body: TrimmedBody, tolerance: Tolerance) -> Result<StepShape, St
         off = body.off(tolerance);
     }
     let off = off.map_err(StepFault::Broken)?;
-    if off > MOST_GAP {
+    if off > MOST_EDGE_GAP {
         return Err(StepFault::Apart { gap: off });
     }
     let solid = body.to_solid(tolerance).map_err(StepFault::Broken)?;
