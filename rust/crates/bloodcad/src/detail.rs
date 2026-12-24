@@ -1,6 +1,7 @@
 //! Drawings, grips and textures on the faces of a solid
 
 mod fault;
+mod free;
 mod grip;
 mod inlay;
 mod nozzle;
@@ -18,6 +19,7 @@ use crate::point::{Point2, Point3};
 use crate::solid::Solid;
 use fault::Step;
 
+pub use free::FreeSkin;
 pub use grip::{Grip, GripEnd, GripPattern, Gripped};
 pub use inlay::{Inlaid, Inlay, InlayFit, InlayLip};
 pub use kernel::{PrintedFace, ReliefPrint};

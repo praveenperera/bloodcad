@@ -5,7 +5,8 @@ same shapes: `stress digest skins all 1000 3000` puts random drawings on 12,000 
 raised, engraved, cut through and projected both ways, and every corner, triangle, face number and refusal with its place is
 compared. `stress digest grips` did it with 2,000 grips, `stress digest textures all 1 320` with 4,480 textures and
 `stress digest inlays all 1 3200` with 3,200 inlays. `stress digest nozzles all 1 660` compared what a line leaves of 3,960 drawings
-of six kinds. The numbers of a nozzle for grips and textures are the same for 1,840 grips and 1,232 textures.
+of six kinds. `stress digest textures`
+also did it with 1,600 textures on free surfaces of four kinds. The numbers of a nozzle for grips and textures are the same for 1,840 grips and 1,232 textures.
 
 ## Drawings on faces
 
@@ -24,12 +25,13 @@ of six kinds. The numbers of a nozzle for grips and textures are the same for 1,
 | `detail_texture` | `detail/{heights,texture}.rs`, `detail/texture/{net,sheet,ground,ends,build}.rs` | same |
 | `detail_inlay` | `detail/inlay.rs`, `detail/inlay/{column,floor}.rs`, `plane_fit.rs` | same |
 | `detail_nozzle` | `detail/nozzle.rs`, `detail/nozzle/picture.rs`, `detail/texture/drawn.rs` | same |
-| `detail_free` | none yet | waits for free surfaces |
+| `detail_free` | `detail/texture/free.rs`, `detail/texture/free/{way,bent,net}.rs`, `detail/texture/ground.rs` | same |
 
 Models use these through `bloodcad`: `Solid::{skin_at, raised, engraved, pierced, raised_along, engraved_along}`, `Skin`,
 `Projection`, `Projected` and `Unrolled::skin`, as [docs/detail.md](docs/detail.md) shows, and
 `Solid::{gripped, whole_skin_at, raised_texture, engraved_texture}` with `Grip`, `HeightMap` and `Texture`, as
-[docs/textures.md](docs/textures.md) shows. `Solid::{inlaid, inlaid_along}` with `Inlay` and `InlayLip`, and `Nozzle` with its checks, are in
+[docs/textures.md](docs/textures.md) shows. On free surfaces it is `FreeSurface::{skin_at,
+whole_skin}`, `FreeSkin` and `Solid::{raised_free_texture, engraved_free_texture}`. `Solid::{inlaid, inlaid_along}` with `Inlay` and `InlayLip`, and `Nozzle` with its checks, are in
 [docs/inlays.md](docs/inlays.md).
 
 `stress skins` judges the parts by their files and by the exact surface of the host. It also looks at places on the sides of each detail, which
@@ -38,7 +40,10 @@ areas that nearly touch and would meet on the way in, and one is refused without
 `stress skins fall 1 12000` lets 12,000 drawings fall onto balls up to 80 mm from the origin: 1 refused, 0 wrong. Before the changes below
 it found 14 faults in the first 6,000.
 `stress textures all 31 200` judges 2,800 textures on walls, vases, bowls, pods and rings, with 0 faults and the same counts in both
-engines. 77 of them are refused, all on bowls and funnels. `stress skins inlay 1 3000` judges 3,000 inlays, with 0 faults and 51 refused in both.
+engines. 77 of them are refused, all on bowls and funnels. On free surfaces
+`stress textures free-shade` judges the walls of shades, `free-sheet` sheets, `free-pipe` pipes that bend and `free-pulled` sheets from uneven control
+points, against a net of 40,000 places: seeds 1 to 2000 of the last and 1 to 200 of the others gave 0 faults and 18 refused, all where the surface
+bends more tightly than the relief is deep. `stress skins inlay 1 3000` judges 3,000 inlays, with 0 faults and 51 refused in both.
 
 ### Changed on purpose
 
@@ -65,6 +70,11 @@ engines. 77 of them are refused, all on bowls and funnels. `stress skins inlay 1
 - **A wrong option of a texture is `BadTexture` and names the option**. Too many triangles are refused with the count and the limit
 - **The stretch of a projection is part of its direction**, `Projection`, and is refused below 1
 
+- **A refusal on a free surface has a place** where Blood has none: a height at which no face lies, a map that cannot close and cells that would be
+  too fine
+- **The judge looks closer where a texture is refused.** A bend can be narrower than the net of places, and Blood's judge then calls a right
+  refusal a fault, as at seeds 982 and 1359 of `free-pulled`
+
 ### Known limits, the same in Blood
 
 - **A projected drawing may miss a speck of its area**: 1 of 12,000 random drawings on balls is refused with `off_face`, as 0.000006 mm² of it
@@ -81,7 +91,11 @@ engines. 77 of them are refused, all on bowls and funnels. `stress skins inlay 1
 
 ### Tests of Blood that wait
 
+- A texture on a loft with shaped ends, which waits for `loft_shaped`
 - Wires on a skin, which are most of `detail_places_tests` and parts of the tests for balls and turned faces
+
+The pipes of `stress textures free-pipe` are a tube around a bend by a formula, as sweeps of free surfaces are not here yet. Both engines get the
+same ones for the comparison.
 
 Two tests of inlays use other shapes than in Blood, as rounded edges and smooth lofts are not here yet: the rounded hole is a turned one,
 and the free handle has 40 flat bands instead of 8 smooth ones.

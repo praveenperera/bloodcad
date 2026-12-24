@@ -20,7 +20,7 @@ use crate::drawings::{Flat, gap};
 
 pub use grips::GripCase;
 pub use inlays::InlayCase;
-pub use textures::{LaidTexture, Relief, TextureRun, Turning};
+pub use textures::{FreeWall, LaidTexture, Relief, TextureRun, Turning};
 
 /// The round faces that a drawing goes on
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

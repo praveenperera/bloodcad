@@ -1,8 +1,8 @@
-//! Textures on round walls and on whole turned faces take up what integrals over the exact surface
-//! say
+//! Textures on round walls, on whole turned faces and on free surfaces take up what integrals over the
+//! exact surface say
 
 use bloodcad_kernel::DetailErrorKind;
-use bloodcad_stress::skins::{Host, TextureRun, Turning};
+use bloodcad_stress::skins::{FreeWall, Host, TextureRun, Turning};
 
 /// Judges textures that all have to come out
 #[track_caller]
@@ -16,8 +16,8 @@ fn assert_right(run: TextureRun, seeds: impl IntoIterator<Item = u64>) {
 
 /// Judges a texture that is refused for a good reason
 #[track_caller]
-fn assert_refused(turning: Turning, seed: u64, why: DetailErrorKind) {
-    let v = TextureRun::Whole(turning).judge(seed);
+fn assert_refused(run: TextureRun, seed: u64, why: DetailErrorKind) {
+    let v = run.judge(seed);
     assert_eq!(v.faults, [""; 0]);
     assert_eq!(v.refused.map(|e| e.kind), Some(why));
 }
@@ -54,7 +54,38 @@ fn bowls_and_funnels_keep_their_height_under_a_texture() {
 
 #[test]
 fn a_texture_deeper_than_its_wall_or_the_round_of_its_part_is_refused() {
-    assert_refused(Turning::Bowl, 208, DetailErrorKind::OffFace);
-    assert_refused(Turning::Funnel, 6, DetailErrorKind::OffFace);
-    assert_refused(Turning::Pod, 14, DetailErrorKind::TooDeep);
+    assert_refused(
+        TextureRun::Whole(Turning::Bowl),
+        208,
+        DetailErrorKind::OffFace,
+    );
+    assert_refused(
+        TextureRun::Whole(Turning::Funnel),
+        6,
+        DetailErrorKind::OffFace,
+    );
+    assert_refused(
+        TextureRun::Whole(Turning::Pod),
+        14,
+        DetailErrorKind::TooDeep,
+    );
+}
+
+#[test]
+fn textures_on_free_walls_and_pipes() {
+    assert_right(TextureRun::Free(FreeWall::Shade), 1..3);
+    // the last one runs out on facets as coarse as its own cells
+    assert_right(TextureRun::Free(FreeWall::Sheet), [1, 2, 31009]);
+    assert_right(TextureRun::Free(FreeWall::Pipe), 1..3);
+}
+
+#[test]
+fn a_texture_with_coarse_cells_follows_a_surface_pulled_by_uneven_points() {
+    // in the first one the two sides of the tool lie close at the edge, and the second had a single
+    // cell
+    assert_right(TextureRun::Free(FreeWall::Pulled), [7184, 172]);
+    let pulled = TextureRun::Free(FreeWall::Pulled);
+    assert_refused(pulled, 33, DetailErrorKind::TooDeep);
+    // this one folds in a bend that is narrower than the net of the judge
+    assert_refused(pulled, 982, DetailErrorKind::TooDeep);
 }

@@ -29,6 +29,8 @@ pub(super) enum Step {
     Grip,
     RaiseTexture,
     EngraveTexture,
+    RaiseFreeTexture,
+    EngraveFreeTexture,
     Inlay,
     InlayAlong,
 }
@@ -40,6 +42,8 @@ enum Kind {
     Inlay,
     Grip,
     Texture,
+    /// On a free surface, which has no axis
+    FreeTexture,
 }
 
 impl Step {
@@ -51,8 +55,8 @@ impl Step {
             Self::RaiseAlong => "raise along",
             Self::EngraveAlong => "engrave along",
             Self::Grip => "grip",
-            Self::RaiseTexture => "raise a texture",
-            Self::EngraveTexture => "engrave a texture",
+            Self::RaiseTexture | Self::RaiseFreeTexture => "raise a texture",
+            Self::EngraveTexture | Self::EngraveFreeTexture => "engrave a texture",
             Self::Inlay => "inlay",
             Self::InlayAlong => "inlay along",
         }
@@ -60,12 +64,15 @@ impl Step {
 
     fn way(self) -> Way {
         match self {
-            Self::Raise | Self::RaiseAlong | Self::RaiseTexture => Way::Out,
+            Self::Raise | Self::RaiseAlong | Self::RaiseTexture | Self::RaiseFreeTexture => {
+                Way::Out
+            }
             Self::Engrave
             | Self::Pierce
             | Self::EngraveAlong
             | Self::Grip
             | Self::EngraveTexture
+            | Self::EngraveFreeTexture
             | Self::Inlay
             | Self::InlayAlong => Way::In,
         }
@@ -78,6 +85,7 @@ impl Step {
             }
             Self::Grip => Kind::Grip,
             Self::RaiseTexture | Self::EngraveTexture => Kind::Texture,
+            Self::RaiseFreeTexture | Self::EngraveFreeTexture => Kind::FreeTexture,
             Self::Inlay | Self::InlayAlong => Kind::Inlay,
         }
     }
@@ -171,7 +179,16 @@ impl Step {
             Error::Shape(kind) => coded(kind),
             Error::Skin(SkinErrorKind::NoDirection) => (
                 FaultCode::ParallelDirections,
-                Some("let the up direction of the skin run along the axis of the part"),
+                Some(match self.kind() {
+                    Kind::FreeTexture => {
+                        "let the texture go around the surface where that ends in a point, or keep it away from there"
+                    }
+                    _ => "let the up direction of the skin run along the axis of the part",
+                }),
+            ),
+            Error::Skin(_) if self.kind() == Kind::FreeTexture => (
+                FaultCode::NotFound,
+                Some("give the height at which the face of the part lies in front of the surface"),
             ),
             // a model has its skin before it draws on it
             Error::Skin(_) => (FaultCode::NotFound, None),
@@ -185,7 +202,7 @@ impl Step {
                     Kind::Drawing | Kind::Inlay | Kind::Grip => {
                         "make the drawing shorter, or keep it away from the tip of a cone"
                     }
-                    Kind::Texture => {
+                    Kind::Texture | Kind::FreeTexture => {
                         "make the texture smaller, or let it go all the way around the part"
                     }
                 }),
@@ -203,7 +220,7 @@ impl Step {
                     Kind::Grip => {
                         "make the band shorter, or leave its end open where it passes the end of the part"
                     }
-                    Kind::Texture => {
+                    Kind::Texture | Kind::FreeTexture => {
                         "make the texture smaller, so that all of it lies on the face. An engraved one with an open end has to pass the end of the part"
                     }
                 }),
@@ -214,7 +231,7 @@ impl Step {
                     Kind::Drawing | Kind::Inlay => {
                         "move the drawing away from the step or the narrow space there"
                     }
-                    Kind::Grip | Kind::Texture => {
+                    Kind::Grip | Kind::Texture | Kind::FreeTexture => {
                         "end it before the step or the narrow space there"
                     }
                 }),
@@ -225,7 +242,9 @@ impl Step {
                     Kind::Drawing | Kind::Inlay | Kind::Grip => {
                         "make the drawing smaller, or place it where the surface faces it"
                     }
-                    Kind::Texture => "make the texture smaller, or let it go all the way around",
+                    Kind::Texture | Kind::FreeTexture => {
+                        "make the texture smaller, or let it go all the way around"
+                    }
                 }),
             ),
             Error::AreasMeet => (
@@ -241,7 +260,14 @@ impl Step {
             Error::BadNozzle => (FaultCode::OutOfRange, None),
             Error::CannotClose => (
                 FaultCode::CannotClose,
-                Some("choose a face that turns around an axis, such as a cylinder"),
+                Some(match self.kind() {
+                    Kind::FreeTexture => "make the rows of the surface rings, or give a width",
+                    _ => "choose a face that turns around an axis, such as a cylinder",
+                }),
+            ),
+            Error::Creased => (
+                FaultCode::Creased,
+                Some("end the texture before the edge, or give each smooth piece its own"),
             ),
             Error::BadPitch => (
                 FaultCode::BadPitch,
@@ -268,7 +294,7 @@ impl Step {
                 Some(match self.kind() {
                     Kind::Drawing | Kind::Inlay => "use a simpler or a smaller drawing",
                     Kind::Grip => "use a larger pitch",
-                    Kind::Texture => {
+                    Kind::Texture | Kind::FreeTexture => {
                         "use larger cells or a smaller texture, or allow more triangles"
                     }
                 }),
