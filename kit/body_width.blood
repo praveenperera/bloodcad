@@ -66,7 +66,7 @@ fn Body.check_width(lying: Body, part: str, only: bool, asked: Option<f64> = .No
     Check {
         kind: .BodyWidth, outcome: if asked.is_some() { .Failed } else { .Warned }, parts: [part.clone()], measured: .Some(settled(stroke.size)),
         at_least: .Some(limit), at_most: .None, unit: "mm",
-        text: "wide at the narrowest place$of, around ${place_text(stroke.at)} with the part turned the way it prints. The slicer may leave it out there and print nothing in its place$hint",
+        text: "wide at the narrowest place$of, around ${place_text(stroke.at)} with the part turned the way it prints. The slicer may leave it out there and print nothing in its place${beside_text(lying.shape.solid(), stroke, limit)}$hint",
     }
 }
 
@@ -108,8 +108,9 @@ fn narrower_in(solid: cad.Solid, cut: Cut, mut best: Option<(Stroke, f64)>) -> b
 
 /// Whether a stroke in a cut is a wall, and not the tip of a ridge
 fn Cut.shows(cut: Cut, solid: cad.Solid, stroke: cad.WidthAt) -> bool {
-    let .Some(ends) = cut.ends else { return true }
-    goes_on(solid, cut.plane, stroke, ends.below) && goes_on(solid, cut.plane, stroke, ends.above) && !runs_out(solid, cut.plane, stroke, cut.least)
+    if cut.ends is .Some(ends) && !(goes_on(solid, cut.plane, stroke, ends.below) && goes_on(solid, cut.plane, stroke, ends.above)) { return false }
+    // levels can be so close that no wall leans between two of them, as beside the round strokes of a letter in a wall
+    !runs_out(solid, cut.plane, stroke, cut.least)
 }
 
 /// Whether there is material a step away from a stroke, or beside that, as a wall can lean by up to 45 degrees. Steeper
