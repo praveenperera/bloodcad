@@ -223,3 +223,18 @@ fn a_strip_with_short_edges_that_lies_on_itself_is_refused() {
     // edges as short along a strip that is wide enough are fine
     assert_near(strip(0.001).moved(right).unwrap().area(), 0.00004, 1e-9);
 }
+
+#[test]
+fn points_along_a_loop_keep_to_its_curves() {
+    let l = Loop::rounded_rectangle(10.0, 6.0, 1.0, RectanglePosition::default()).unwrap();
+    let points = l.points(Tolerance::new(0.001, 5.0).unwrap()).unwrap();
+    // eighteen steps of 5 degrees for each corner and one for each side
+    assert_eq!(points.len(), 4 * 19);
+    for &p in &points {
+        assert!(l.nearest(p).distance < 1e-12);
+    }
+    assert_near(Loop::polygon(&points).unwrap().area(), l.area(), 0.01);
+    let large = Loop::circle(1e5).unwrap();
+    let refused = large.points(Tolerance::new(0.0001, 1.0).unwrap());
+    assert_eq!(refused.unwrap_err().kind, ShapeErrorKind::TooFine);
+}
