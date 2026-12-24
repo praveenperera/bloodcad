@@ -25,9 +25,9 @@ impl AtLeast {
     /// The smallest short number that is not below the limit
     pub fn number(self) -> f64 {
         let limit = self.0;
-        (LEAST_PLACES..=MOST_PLACES)
-            .map(|places| {
-                let steps = 10f64.powi(places);
+        STEPS
+            .into_iter()
+            .map(|steps| {
                 let near = (limit * steps).round();
                 // the quotient of two whole numbers is what the digits are read as
                 let short = near / steps;
@@ -43,11 +43,11 @@ impl AtLeast {
     }
 }
 
-/// Places after the point, more only where these would change a small number a lot
-const LEAST_PLACES: i32 = 4;
-
-/// Powers of ten are exact up to 22, and nothing here is that small
-const MOST_PLACES: i32 = 15;
+/// Steps per mm: four places after the point, and more only where these would change a small number a
+/// lot
+const STEPS: [f64; 12] = [
+    1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
+];
 
 /// How far a short number is from its limit at most, as a part of it
 const MOST_OFF: f64 = 1e-3;
@@ -96,9 +96,10 @@ mod tests {
 
     #[test]
     fn what_the_text_says_is_never_beyond_the_limit() {
+        let sizes = [1e-5, 1e-4, 1e-3, 1e-2, 0.1, 1.0, 10.0, 100.0, 1e3];
         // fractions of the golden ratio are spread evenly
         for i in 1..20_000 {
-            let limit = (f64::from(i) * 0.618_033_988_749_895).fract() * 10f64.powi(i % 9 - 5);
+            let limit = (f64::from(i) * 0.618_033_988_749_895).fract() * sizes[i as usize % 9];
             for limit in [limit, -limit, limit.next_up(), limit.next_down()] {
                 let read = |text: String| text.parse::<f64>().unwrap();
                 let (most, least) = (AtMost(limit), AtLeast(limit));
