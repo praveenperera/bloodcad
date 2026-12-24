@@ -3,7 +3,9 @@
 //! This is the one finder of them, for parts that were built and for parts from a file. It goes by
 //! the surfaces of the faces and by how these meet, never by how the part was made
 
+mod again;
 mod cones;
+mod edit;
 mod find;
 mod holes;
 mod kinds;
@@ -33,6 +35,7 @@ use passage::Inside;
 use rims::Rims;
 use rows::Rows;
 
+pub use edit::{EdgeFinish, EditError};
 pub use find::{FeatureFinder, FeatureRule, FeatureShape, Features};
 pub use kinds::{FeatureKind, HoleEnd, OutlineShape};
 pub use rows::{RoundRow, RoundStep, RowEnd, RowLong, ShaftFlat};

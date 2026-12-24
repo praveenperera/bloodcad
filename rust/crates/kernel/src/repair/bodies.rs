@@ -4,12 +4,16 @@ use crate::bounds::Bounds;
 use crate::budget::step;
 use crate::gap::Meeting;
 use crate::ids::{Side, Table, Triangle};
-use crate::solid::{Shell, Solid, Weaving};
+use crate::solid::{Shell, Shells, Solid, Weaving};
 use crate::tolerance::SPECK;
 
 use super::bench::Origin;
 use super::error::{RepairError, RepairErrorKind};
-use super::report::{DroppedPiece, RepairReport};
+use super::report::{DroppedPiece, InnerFacing, InnerSurface, RepairReport};
+
+/// A surface whose triangles agree less than this, as a share of its area, does not tell which way it
+/// faces. Files with a few triangles turned over are common, and they agree far more
+const AGREED: f64 = 0.75;
 
 /// The solid that comes out of a repair, with where its triangles come from
 pub(super) struct Closed {
@@ -24,6 +28,13 @@ struct ShellSize {
     area: f64,
     triangles: usize,
     bounds: Bounds,
+}
+
+/// A solid whose surfaces all face outward, or into a hollow
+pub(super) struct Faced {
+    pub(super) closed: Closed,
+    /// How many bodies lie whole inside of another one
+    pub(super) filled: usize,
 }
 
 impl Closed {
@@ -61,7 +72,8 @@ impl Closed {
         for i in gone.marked() {
             report.dropped.push(DroppedPiece {
                 center: size[i].bounds.center(),
-                volume: size[i].volume,
+                // one that faces inward takes as much away
+                volume: size[i].volume.abs(),
                 triangles: size[i].triangles,
             });
         }
@@ -84,24 +96,35 @@ impl Closed {
     /// that holds a cavity as a whole says which way that faces. An inward one that is held by none and
     /// lies mostly in what it passes through is the cavity of a broken body, or a body that is inside
     /// out: nothing tells, so it is refused
-    pub(super) fn faced_outward(self) -> Result<Self, RepairError> {
+    ///
+    /// Whether a surface inside of the material is a hollow or a second body, only its triangles tell.
+    /// A hollow that a program wrote inside out looks like a body, and one whose triangles do not agree
+    /// can be both. So the volume of all but a clear hollow stays open, and the report lists them
+    pub(super) fn faced_outward(self, report: &mut RepairReport) -> Result<Faced, RepairError> {
         let Self { solid: s, origin } = self;
         let shells = s.shells();
         let mut volume: Table<Shell, f64> = Table::filled(shells.count, 0.0);
+        let mut boxes: Table<Shell, Bounds> = Table::filled(shells.count, Bounds::NONE);
         let o = s.near();
         for (t, &i) in shells.of.numbered() {
-            volume[i] += (s.triangle(t)[0] - o).dot(s.normal(t));
+            let corners = s.triangle(t);
+            volume[i] += (corners[0] - o).dot(s.normal(t));
+            boxes[i] = boxes[i].join(Bounds::of(&corners));
         }
-        if volume.iter().all(|&v| v >= 0.0) {
-            return Ok(Self { solid: s, origin });
+        let agreed = agreement(&s, &shells, &origin);
+        let is_unclear = |i: Shell| agreed[i] < AGREED;
+        let ids = || volume.ids();
+        let is_apart = || ids().all(|i| ids().all(|k| i <= k || !boxes[i].touches(boxes[k])));
+        if volume.iter().all(|&v| v >= 0.0) && is_apart() {
+            return Ok(Self { solid: s, origin }.with_filled(0));
         }
         let parts = s.split_shells(&shells)?;
-        let sizes = parts.map(|p| (p.bounds(), p.tree(0.0)));
+        let trees = parts.map(|p| p.tree(0.0));
         let crossings = s.crossing_shells(&shells)?;
         let crossing = |k: Shell, i: Shell| crossings.get(&[k.min(i), k.max(i)]).copied();
-        let goes_around = |k: Shell, i: Shell| parts[k].turns_around(&sizes[k].1, &parts[i]) != 0;
+        let goes_around = |k: Shell, i: Shell| parts[k].turns_around(&trees[k], &parts[i]) != 0;
         let is_around = |k: Shell, i: Shell| {
-            k != i && sizes[k].0.holds(sizes[i].0) && crossing(k, i).is_none() && goes_around(k, i)
+            k != i && boxes[k].holds(boxes[i]) && crossing(k, i).is_none() && goes_around(k, i)
         };
         let around: Table<Shell, Vec<Shell>> = parts
             .ids()
@@ -111,21 +134,39 @@ impl Closed {
         let mut order: Vec<(usize, Shell)> = around.numbered().map(|(i, a)| (a.len(), i)).collect();
         order.sort_unstable();
         let mut flip: Table<Shell, bool> = Table::filled(shells.count, false);
+        let mut filled = 0;
         for (_, i) in order {
             let is_outward = |k: Shell, flip: &Table<Shell, bool>| (volume[k] > 0.0) != flip[k];
-            if is_outward(i, &flip) {
-                continue;
-            }
             // each surface that faces outward leads into material, and each other one out of it
             let (into, out): (Vec<Shell>, Vec<Shell>) =
                 around[i].iter().partition(|&&k| is_outward(k, &flip));
-            if into.len() > out.len() {
+            let is_inside = into.len() > out.len();
+            let sticks_out = || {
+                parts
+                    .ids()
+                    .find_map(|k| crossing(k, i).filter(|_| goes_around(k, i)))
+            };
+            let facing = if is_unclear(i) {
+                Some(InnerFacing::Unclear)
+            } else {
+                is_outward(i, &flip).then_some(InnerFacing::Outward)
+            };
+            if let Some(facing) = facing
+                && (is_inside || facing == InnerFacing::Unclear && sticks_out().is_some())
+            {
+                let inner = InnerSurface {
+                    center: boxes[i].center(),
+                    volume: volume[i].abs() / 6.0,
+                    facing,
+                };
+                report.volume_doubt += inner.volume;
+                report.inner.push(inner);
+                filled += usize::from(is_inside && is_outward(i, &flip));
+            }
+            if is_outward(i, &flip) || is_inside {
                 continue;
             }
-            let sticks_out = parts
-                .ids()
-                .find_map(|k| crossing(k, i).filter(|_| goes_around(k, i)));
-            if let Some(place) = sticks_out {
+            if let Some(place) = sticks_out() {
                 return Err(RepairErrorKind::CrossesItself.at(place));
             }
             for k in parts.ids() {
@@ -135,15 +176,40 @@ impl Closed {
             }
         }
         if !flip.iter().any(|&f| f) {
-            return Ok(Self { solid: s, origin });
+            return Ok(Self { solid: s, origin }.with_filled(filled));
         }
         let is_over = shells.of.map(|&i| flip[i]);
         let turned = origin.numbered().map(|(t, o)| o.turned_by(is_over[t]));
-        Ok(Self {
+        let turned = Self {
             origin: turned.collect(),
             solid: s.turned_over(&is_over),
-        })
+        };
+        Ok(turned.with_filled(filled))
     }
+
+    fn with_filled(self, filled: usize) -> Faced {
+        Faced {
+            closed: self,
+            filled,
+        }
+    }
+}
+
+/// The share of the area of each surface that faced the same way in the file, from a half to 1
+fn agreement(s: &Solid, shells: &Shells, origin: &Table<Triangle, Origin>) -> Table<Shell, f64> {
+    let mut area: Table<Shell, [f64; 2]> = Table::filled(shells.count, [0.0; 2]);
+    for (t, &i) in shells.of.numbered() {
+        if let Origin::Given { turned } = origin[t] {
+            area[i][usize::from(turned)] += s.normal(t).len();
+        }
+    }
+    area.map(|[a, b]| {
+        if a + b > 0.0 {
+            a.max(*b) / (a + b)
+        } else {
+            1.0
+        }
+    })
 }
 
 impl Solid {
@@ -180,7 +246,14 @@ impl Solid {
 
     /// Joins bodies that share volume. Bodies that are clear of each other or only touch stay as they
     /// are
-    pub(super) fn with_bodies_joined(self, report: &mut RepairReport) -> Result<Self, RepairError> {
+    ///
+    /// Of these, `filled` lie whole inside of another one. They ran into nothing, and the report lists
+    /// them as inner surfaces already
+    pub(super) fn with_bodies_joined(
+        self,
+        filled: usize,
+        report: &mut RepairReport,
+    ) -> Result<Self, RepairError> {
         let bodies = self.bodies()?;
         if bodies.len() == 1 {
             return Ok(self);
@@ -231,6 +304,7 @@ impl Solid {
             // the groups are clear of each other or only touch, so their surfaces stand side by side
             parts.push(one);
         }
+        report.joined = report.joined.saturating_sub(filled);
         Ok(Self::gathered(&parts))
     }
 }
