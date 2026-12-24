@@ -1,0 +1,16 @@
+namespace tests
+
+test "a command line names the code that runs both ways" {
+    assert Wish.parse(["both-ways"])? == .BothWays([.Cad, .Kit, .Stress, .Features, .Simplify])
+    assert Wish.parse(["both-ways", "features", "cad"])? == .BothWays([.Cad, .Features])
+    let refused = try { let _ = Wish.parse(["both-ways", "cad", "kits"])?; "" } catch { Misuse { why } => why }
+    assert refused.starts_with("usage: ")
+}
+
+test "both ways turns on exactly one line" {
+    assert turned_on("a\nconst BOTH_WAYS: bool = false\nb\n")? == "a\nconst BOTH_WAYS: bool = true\nb\n"
+    for (code, count) in [("a\nconst BOTH_WAYS: bool = true\n", 0u64), ("\nconst BOTH_WAYS: bool = false\nb\nconst BOTH_WAYS: bool = false\n", 2)] {
+        let refused = try { turned_on(code)? } catch { Fault { why } => why }
+        assert refused.ends_with("in exactly one line, and has $count")
+    }
+}

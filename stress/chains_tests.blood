@@ -17,8 +17,8 @@ test "a Boolean gives the same result when nothing is left out" {
     for f in [(Family.Scale, 1559u64), (.Curved, 2217), (.NearlyFlush, 1435), (.Echo, 1952)] { assert chain_judge(f.0, f.1).faults.len() == 0 }
     // two faces 0.000001 mm apart were a film or not, by which one the search came to first
     assert chain_judge(.Corner, 500427).faults.len() == 0
-    let c = build(.Corner, 380)?
-    assert cad.cut(c.p, c.q)?.triangle_count() == 52
+    // a place too thin for a file that came with one of the solids made the Boolean try other nudges or not
+    for f in [(Family.Curved, 500270u64), (.Curved, 2000870), (.Echo, 500490), (.Echo, 2000597), (.Scale, 501259)] { assert chain_judge(f.0, f.1).faults.len() == 0 }
 }
 
 test "pits one after the other in a round part come out the same when nothing is left out" {

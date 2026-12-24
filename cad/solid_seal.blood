@@ -1,0 +1,40 @@
+namespace cad
+
+/// A digest of all that a Boolean cleans: points, triangles and face numbers
+@derive(Copy, Eq) struct Seal { digest: u64 }
+
+/// Whether a Boolean cleaned this very surface, found nothing more to do anywhere and no flaw. The next Boolean then
+/// looks only at what it changes
+///
+/// Whoever changes the surface breaks the seal, so nobody has to remember to take the mark back
+fn Solid.at_rest(s: Solid) -> bool { if s.clean is .Some(seal) { seal == s.seal() } else { false } }
+
+/// The seal of the surface as it is now
+///
+/// Four digests run side by side, as every Boolean on a large part reads all of it
+@overflow(wrap) fn Solid.seal(s: Solid) -> Seal {
+    let (a, b, c, d) = (DIGEST, DIGEST + 1, DIGEST + 2, DIGEST + 3)
+    for p in s.points {
+        a = sealed(a, p.x.to_bits())
+        b = sealed(b, p.y.to_bits())
+        c = sealed(c, p.z.to_bits())
+    }
+    for t in 0..(s.corners.len() / 3) {
+        a = sealed(a, s.corners[3 * t])
+        b = sealed(b, s.corners[3 * t + 1])
+        c = sealed(c, s.corners[3 * t + 2])
+        d = sealed(d, s.faces.of[t].index)
+    }
+    for t in 0..(s.pair.len() / 3) {
+        a = sealed(a, s.pair[3 * t])
+        b = sealed(b, s.pair[3 * t + 1])
+        c = sealed(c, s.pair[3 * t + 2])
+    }
+    Seal { digest: sealed(sealed(sealed(a, b), c), d) }
+}
+
+/// One step of a digest. Without the shift, two changed signs in a row would cancel out
+@inline @overflow(wrap) fn sealed(d: u64, word: u64) -> u64 {
+    let x = (d ^ word) * 0x9e37_79b9_7f4a_7c15
+    x ^ x >> 32
+}

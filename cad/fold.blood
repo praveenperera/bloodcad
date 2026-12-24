@@ -26,9 +26,6 @@ fn file_facet(at: [V3; 3]) -> Facet { facet_of(at, SPECK.max(grain(at))) }
 /// How far rounding can move the triangle across its plane, which is little for a flat wall at z = 10 even when x is large
 fn Facet.across(f: Facet) -> f64 { least_depth(steps_at(f.at), f.normal) }
 
-/// Whether rounding can turn the triangle over, so that its direction says nothing
-fn Facet.is_needle(f: Facet) -> bool { f.height <= 1.5 * f.deep }
-
 /// The search of `fold_in_file`
 ///
 /// Two neighbors that lie on each other are a fold when both are higher than `PLACE`. A lower one only tells where to
@@ -42,42 +39,120 @@ fn folded_at(facets: [Facet], pair: [u64]) -> Option<V3> {
 
 /// The same for triangles whose surfaces are known, by the number of the surface of each and how many there are
 fn folded_among(facets: [Facet], pair: [u64], shell: [u64], count: u64) -> Option<V3> {
-    let is_needle = [f.is_needle() for f in facets]
-    let has_turned: Vec<bool> = Vec.filled(count, false)
-    for h in 0..pair.len() {
-        let (t, u) = (h / 3, pair[h] / 3)
-        let (a, b) = (facets[t], facets[u])
-        if h > pair[h] || !are_folded(a.at, b.at, a.deep.max(b.deep)) { continue }
-        let far = a.at[(h + 2) % 3]
-        // the same three corners twice cover nothing, needle or not
-        let is_double = b.at[(pair[h] + 2) % 3].minus(far).len() == 0.0
-        if is_double || a.height > PLACE && b.height > PLACE { return .Some(a.at[h % 3].plus(a.at[(h + 1) % 3]).times(0.5)) }
-        has_turned[shell[t]] = true
-    }
+    let all = FoldSpot.whole(facets.len())
+    let surfaces = Surfaces { known: .Some((shell.to_vec(), count)), has_met: false }
     let sides = Sides.of(facets)
+    if all.fold(facets, pair, NEEDLE_IN_FILE, { own => all_new(own.len()) }, mut surfaces, mut sides) is .Some(p) { return .Some(p) }
+    lost_wall_between(facets, pair, shell, count, mut sides)
+}
+
+/// Rounding can turn a triangle any way that is lower than this many times what a file cannot tell apart
+const NEEDLE_IN_FILE: f64 = 1.5
+
+/// Two faces count as back to back when the product of their directions is not above this, at 8 degrees
+const OPPOSITE: f64 = -0.99
+
+/// The triangles of a solid that a search looks at
+///
+/// `own` has their numbers in the solid, in order, and everything else goes by the place in `own`. Of two triangles that
+/// are compared at least one has a mark in `fresh`
+struct FoldSpot { own: Vec<u64>, fresh: Vec<bool>, origins: Option<Vec<Origin>> }
+
+/// Where a triangle comes from. A flaw between two old ones of the same solid was there before
+@derive(Copy, Eq) enum Origin { New, First, Second }
+
+/// Whether two triangles are not both old ones of the same solid. `learn` tells the origins, and waits until something is
+/// close enough to ask
+fn FoldSpot.is_news(mut k: FoldSpot, t: u64, u: u64, learn: ([u64]) -> Vec<Origin>) -> bool {
+    if !k.fresh[t] && !k.fresh[u] { return false }
+    let known = match k.origins.take() { .Some(o) => o, .None => learn(k.own) }
+    let answer = known[t] == .New || known[t] != known[u]
+    k.origins = .Some(known)
+    answer
+}
+
+fn FoldSpot.whole(count: u64) -> FoldSpot {
+    FoldSpot { own: Vec.from_fn<u64>(count) { t => t }, fresh: Vec.filled(count, true), origins: .Some(all_new(count)) }
+}
+
+fn all_new(count: u64) -> Vec<Origin> { Vec.filled(count, .New) }
+
+/// Which surface each triangle of a solid belongs to, found out when first asked
+///
+/// `has_met` tells whether a search saw triangles of two surfaces that may lie on each other
+struct Surfaces { known: Option<(Vec<u64>, u64)>, has_met: bool }
+
+fn Surfaces.learn(mut s: Surfaces, pair: [u64]) { if s.known is .None { s.known = .Some(shells_of(pair)) } }
+
+/// The number of the surface of a triangle, once it is known
+fn Surfaces.number(s: Surfaces, t: u64) -> Option<u64> { if s.known is .Some((shell, _)) { .Some(shell[t]) } else { .None } }
+fn Surfaces.count(s: Surfaces) -> u64 { if s.known is .Some((_, count)) { count } else { 0 } }
+
+/// A place where a surface lies on itself. `facets` has the triangles of the spot, and those lower than `needle` times
+/// their `deep` say nothing about a fold on their own
+fn FoldSpot.fold(mut k: FoldSpot, facets: [Facet], pair: [u64], needle: f64, learn: ([u64]) -> Vec<Origin>, mut surfaces: Surfaces, mut sides: Sides) -> Option<V3> {
+    let is_needle = [f.height <= needle * f.deep for f in facets]
+    let turned: Vec<u64> = []
+    for t in 0..k.own.len() {
+        for h in (3 * k.own[t])..(3 * k.own[t] + 3) {
+            if h > pair[h] { continue }
+            let .Some(u) = place_among(k.own, pair[h] / 3) else { continue }
+            if !k.fresh[t] && !k.fresh[u] { continue }
+            let (a, b) = (facets[t], facets[u])
+            if !are_folded(a.at, b.at, a.deep.max(b.deep)) || !k.is_news(t, u, learn) { continue }
+            let far = a.at[(h + 2) % 3]
+            // the same three corners twice cover nothing, needle or not
+            let is_double = b.at[(pair[h] + 2) % 3].minus(far).len() == 0.0
+            if is_double || a.height > PLACE && b.height > PLACE { return .Some(a.at[h % 3].plus(a.at[(h + 1) % 3]).times(0.5)) }
+            turned.push(k.own[t])
+        }
+    }
     let found: Vec<(u64, u64)> = []
-    let (flat, close): (Vec<Places>, Vec<Places>) = ([Places.none() for _ in 0..count], [Places.none() for _ in 0..count])
+    // most surfaces come close to themselves nowhere, and then nobody has to know which triangles hang together
+    let (has_turned, flat, close): (Vec<bool>, Vec<Places>, Vec<Places>) = ([], [], [])
     let next: u64 = 0
     while next < facets.len() {
         let first = next
         next = std.num.min(first + OPPOSITE_RUN, facets.len())
         sides.collect_across(facets, first, next, mut found)
         for (t, u) in found {
-            let own = shell[t]
-            if u <= t || shell[u] != own || facets[t].normal.dot(facets[u].normal) > OPPOSITE { continue }
+            if u <= t || !k.fresh[t] && !k.fresh[u] || facets[t].normal.dot(facets[u].normal) > OPPOSITE { continue }
             let (a, b) = (facets[t], facets[u])
             let limit = a.deep.max(b.deep)
+            if surfaces.known is .None {
+                if a.piece_on(b, limit.max(a.across()).max(b.across())) is .None { continue }
+                surfaces.learn(pair)
+            }
+            let (.Some(own), .Some(other)) = (surfaces.number(k.own[t]), surfaces.number(k.own[u])) else { continue }
+            if own != other { surfaces.has_met = true; continue }
             let .Some(piece) = a.piece_on(b, limit) else { continue }
+            if !k.is_news(t, u, learn) { continue }
+            if flat.is_empty() {
+                let count = surfaces.count()
+                has_turned = Vec.filled(count, false)
+                for x in turned { if surfaces.number(x) is .Some(i) { has_turned[i] = true } }
+                flat = [Places.none() for _ in 0..count]
+                close = [Places.none() for _ in 0..count]
+            }
             let middle = piece.box.center()
             if !is_needle[t] && !is_needle[u] && are_folded(a.at, b.at, limit) && flat[own].add(piece.clone(), limit) > PLACE { return .Some(middle) }
             if has_turned[own] && close[own].add(move piece, limit) > PLACE { return .Some(middle) }
         }
     }
-    lost_wall_between(facets, pair, shell, count, mut sides)
+    .None
 }
 
-/// Two faces count as back to back when the product of their directions is not above this, at 8 degrees
-const OPPOSITE: f64 = -0.99
+/// Where a number stands in a row that goes up
+fn place_among(row: [u64], number: u64) -> Option<u64> {
+    if number < row.len() && row[number] == number { return .Some(number) }
+    let (low, high) = (0u64, row.len())
+    while low < high {
+        let middle = (low + high) / 2
+        if row[middle] < number { low = middle + 1 } else { high = middle }
+    }
+    if low < row.len() && row[low] == number { .Some(low) } else { .None }
+}
+
 /// So many triangles in a row look for the ones that face them together. They mostly lie next to each other
 const OPPOSITE_RUN: u64 = 16
 /// A row with more triangles around it than this is too long or too bent to look together
@@ -95,30 +170,47 @@ fn lost_wall(facets: [Facet], pair: [u64]) -> Option<V3> {
 
 fn lost_wall_between(facets: [Facet], pair: [u64], shell: [u64], count: u64, mut sides: Sides) -> Option<V3> {
     if count == 1 { return .None }
+    let volumes = shell_volumes(shell, count, { t => facets[t].at })
+    let all = FoldSpot.whole(facets.len())
+    all.lost_wall(facets, shell, volumes, 1.0, { own => all_new(own.len()) }, { all => solid_of(all, pair) }, mut sides)
+}
+
+/// Six times the volume in each surface, below zero for a cavity
+fn shell_volumes(shell: [u64], count: u64, at: (u64) -> [V3; 3]) -> Vec<f64> {
     let volumes: Vec<f64> = Vec.filled(count, 0.0)
     let from: Vec<Option<V3>> = Vec.filled(count, .None)
-    for t in 0..facets.len() {
-        let (a, b, c) = (facets[t].at[0], facets[t].at[1], facets[t].at[2])
+    for t in 0..shell.len() {
+        let place = at(t)
+        let (a, b, c) = (place[0], place[1], place[2])
         let o = from[shell[t]] ?? a
         from[shell[t]] = .Some(o)
         volumes[shell[t]] += a.minus(o).dot(b.minus(o).cross(c.minus(o)))
     }
+    volumes
+}
+
+/// The search of `lost_wall` in a spot of the solid that `whole` gives. `shell` goes by the numbers in that solid. Faces
+/// have to be `room` times farther apart than a file asks for
+fn FoldSpot.lost_wall(mut k: FoldSpot, facets: [Facet], shell: [u64], volumes: [f64], room: f64, learn: ([u64]) -> Vec<Origin>, whole: ([Facet]) -> Solid, mut sides: Sides) -> Option<V3> {
+    let count = volumes.len()
     let thin: Vec<Places> = [Places.none() for _ in 0..count]
     let found: Vec<u64> = []
     // hardly any part has such a place, so finding out what belongs together waits for the first one
     let pieces: Option<Pieces> = .None
     for t in 0..facets.len() {
         // one side of such a wall is always a cavity
-        let own = shell[t]
+        let own = shell[k.own[t]]
         if volumes[own] >= 0.0 { continue }
         sides.collect_opposite(facets[t], mut found)
         for u in found {
-            let other = shell[u]
-            if other == own || u < t && volumes[other] < 0.0 || facets[t].normal.dot(facets[u].normal) > OPPOSITE { continue }
+            let other = shell[k.own[u]]
+            if other == own || !k.fresh[t] && !k.fresh[u] || u < t && volumes[other] < 0.0 { continue }
+            if facets[t].normal.dot(facets[u].normal) > OPPOSITE { continue }
             // coarse steps along the wall say nothing about how thick it is
-            let limit = facets[t].across().max(facets[u].across())
+            let limit = room * facets[t].across().max(facets[u].across())
             let .Some(piece) = facets[t].piece_on(facets[u], limit) else { continue }
-            let known = match pieces.take() { .Some(p) => p, .None => Pieces.new(solid_of(facets, pair), shell, count) }
+            if !k.is_news(t, u, learn) { continue }
+            let known = match pieces.take() { .Some(p) => p, .None => Pieces.new(whole(facets), shell, count) }
             let (home, beside) = (known.home(own), known.home(other))
             pieces = .Some(known)
             let .Some(body) = home else { continue }

@@ -239,7 +239,7 @@ test "a face on a slanted part moves along its normal" {
 
 test "a cut after a stretch gives the same part as if nobody had cleaned it before" {
     let part = cut(box(40.0, 20.0, 10.0)?, cylinder(3.0, 20.0, .{ at: v3(30.0, 10.0, -5.0) })?)?
-    assert part.at_rest
+    assert part.at_rest()
     for by in [7.0f64, -7.0] {
         let made = stretch(part, Plane.named(.Yz, 20.0)?, by)?
         // the tool ends on the walls that moved

@@ -71,12 +71,6 @@ test "the blocks of a guide become a script and the lines that it prints" {
     assert refused == "FAIL a guide has a block of an unknown kind: python"
 }
 
-test "a copy or a change of a solid that keeps its mark is found" {
-    assert unmarked_copies("Solid { faces, ..made }\nSolid { at_rest: false, ..s }\nMySolid { ..a }\nSolid { points: 1 }")
-        == [(1, "Solid { faces, ..made }")]
-    assert unmarked_writes("fn a() {\n    s.points[i] = p\n}\nfn b() {\n    out.corners = c\n    out.at_rest = false\n}\n") == [(2, "    s.points[i] = p")]
-}
-
 test "trait methods are found with their lines" { assert trait_methods("pub trait Model {\n    fn sizes() -> u8\n}\nfn read() {}\n") == [("sizes", 2)] }
 
 test "a line of read features says whether they are the same" {

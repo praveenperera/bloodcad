@@ -8,13 +8,11 @@ namespace cad
 /// A solid may have several separate surfaces, but no operation joins solids without checking them.
 /// `faces` remembers for every triangle which face of the model it came from
 ///
-/// `at_rest` says that a Boolean cleaned this very surface, found nothing more to do anywhere and no flaw. The next
-/// Boolean then looks only at what it changes. Only `proven_clean` may say so, and any other change of a solid takes
-/// it back
-pub struct Solid { priv points: Vec<V3>, priv corners: Vec<u64>, priv pair: Vec<u64>, priv faces: Faces, priv at_rest: bool }
+/// `clean` is the seal of the surface that a Boolean cleaned, see `Solid.at_rest`
+pub struct Solid { priv points: Vec<V3>, priv corners: Vec<u64>, priv pair: Vec<u64>, priv faces: Faces, priv clean: Option<Seal> }
 
-/// The same triangles with other face numbers. Without a border between them, faces may have points to clean away
-fn Solid.with_faces(move s: Solid, move faces: Faces) -> Solid { Solid { faces, at_rest: false, ..s } }
+/// The same triangles with other face numbers
+fn Solid.with_faces(move s: Solid, move faces: Faces) -> Solid { Solid { faces, ..s } }
 
 /// The next side of the same triangle
 fn after(h: u64) -> u64 { if h % 3 == 2 { h - 2 } else { h + 1 } }
@@ -55,6 +53,16 @@ fails { ShapeError } {
 fn Solid.has_outside_out(s: Solid) -> bool {
     let (shell, count) = s.shells()
     if count == 1 { return s.volume() > 0.0 }
+    let all = s.shell_boxes(shell, count)
+    for i in 0..count { if !s.is_right_way(all, i) { return false } }
+    true
+}
+
+/// The triangles of each surface of a solid, and the box around them
+struct ShellBoxes { members: Vec<Vec<u64>>, boxes: Vec<Bounds> }
+
+/// `shell` has the number of the surface of each triangle, as from `shells`
+fn Solid.shell_boxes(s: Solid, shell: [u64], count: u64) -> ShellBoxes {
     let members: Vec<Vec<u64>> = Vec.from_fn<Vec<u64>>(count) { _ => [] }
     for t in 0..shell.len() { members[shell[t]].push(t) }
     let boxes: Vec<Bounds> = []
@@ -63,41 +71,41 @@ fn Solid.has_outside_out(s: Solid) -> bool {
         for t in m { b = b.join(Bounds.of(s.triangle(t))) }
         boxes.push(b)
     }
-    for i in 0..count {
-        let own = members[i]
-        let o = s.corner(3 * own[0])
-        let six = 0.0
-        for t in own {
-            let p = s.triangle(t)
-            six += p[0].minus(o).dot(p[1].minus(o).cross(p[2].minus(o)))
-        }
-        if six == 0.0 { return false }
-        let wanted: i64 = if six > 0.0 { 0 } else { 1 }
-        // where surfaces touch, a spot can land on the wrong side. A surface that faces the wrong way
-        // is wrong everywhere, so one spot that agrees is enough
-        let tries = std.num.min(own.len(), 64)
-        let agrees = false
-        for k in 0..tries {
-            let t = own[k * own.len() / tries]
-            let p = s.triangle(t)
-            // just below the surface, as nothing can be said about a spot that lies on another one. A
-            // very thin wall has room only for the smaller step
-            for depth in [LEVEL, JOIN] {
-                let spot = p[0].plus(p[1]).plus(p[2]).times(1.0 / 3.0).minus(s.normal(t).unit().times(depth))
-                let around: i64 = 0
-                for j in 0..count {
-                    if j == i || !boxes[j].touches(Bounds.of([spot])) { continue }
-                    let sum: f64 = 0.0
-                    for f in members[j] { sum += solid_angle(s.triangle(f), spot) }
-                    around += (sum / (4.0 * std.f64.PI)).round().to_i64()
-                }
-                if around == wanted { agrees = true }
-            }
-            if agrees { break }
-        }
-        if !agrees { return false }
+    ShellBoxes { members, boxes }
+}
+
+/// Whether surface `i` lies in the open and faces outward, or lies in material and faces inward
+fn Solid.is_right_way(s: Solid, all: ShellBoxes, i: u64) -> bool {
+    let own = all.members[i]
+    let o = s.corner(3 * own[0])
+    let six = 0.0
+    for t in own {
+        let p = s.triangle(t)
+        six += p[0].minus(o).dot(p[1].minus(o).cross(p[2].minus(o)))
     }
-    true
+    if six == 0.0 { return false }
+    let wanted: i64 = if six > 0.0 { 0 } else { 1 }
+    // where surfaces touch, a spot can land on the wrong side. A surface that faces the wrong way
+    // is wrong everywhere, so one spot that agrees is enough
+    let tries = std.num.min(own.len(), 64)
+    for k in 0..tries {
+        let t = own[k * own.len() / tries]
+        let p = s.triangle(t)
+        // just below the surface, as nothing can be said about a spot that lies on another one. A
+        // very thin wall has room only for the smaller step
+        for depth in [LEVEL, JOIN] {
+            let spot = p[0].plus(p[1]).plus(p[2]).times(1.0 / 3.0).minus(s.normal(t).unit().times(depth))
+            let around: i64 = 0
+            for j in 0..all.boxes.len() {
+                if j == i || !all.boxes[j].touches(Bounds.of([spot])) { continue }
+                let sum: f64 = 0.0
+                for f in all.members[j] { sum += solid_angle(s.triangle(f), spot) }
+                around += (sum / (4.0 * std.f64.PI)).round().to_i64()
+            }
+            if around == wanted { return true }
+        }
+    }
+    false
 }
 
 /// How much of the view from `p` a triangle fills, of 4 pi in all. Negative from behind
@@ -130,7 +138,7 @@ fn Solid.from_sides(points: [V3], corners: [u64], move pair: Vec<u64>, move face
     }
     let known = match move faces { .Some(f) => f, .None => Faces.by_angle(kept, fresh, pair, SMOOTH, rounding_of(kept)) }
     assert known.of.len() * 3 == fresh.len()
-    Solid { points: kept, corners: fresh, pair, faces: known, at_rest: false }
+    Solid { points: kept, corners: fresh, pair, faces: known, clean: .None }
 }
 
 /// The corner points of the triangles
@@ -247,7 +255,7 @@ pub fn Solid.moved(s: Solid, m: Affine) -> Solid fails { ShapeError } {
     }
     let faces = Faces { surfaces: [f.moved(m) for f in s.faces.surfaces], names: s.rows_now(), ..s.faces.clone() }
     let result = if m.mirrors() { s.mirrored_onto(move points, move faces) } else {
-        Solid { points, corners: s.corners.clone(), pair: s.pair.clone(), faces, at_rest: false }
+        Solid { points, corners: s.corners.clone(), pair: s.pair.clone(), faces, clean: .None }
     }
     if result.volume() <= 0.0 { fail .Singular }
     result.with_names_measured()
@@ -267,5 +275,5 @@ fn Solid.mirrored_onto(s: Solid, move points: Vec<V3>, move faces: Faces) -> Sol
             pair.push(other / 3 * 3 + 2 - other % 3)
         }
     }
-    Solid { points, corners, pair, faces, at_rest: false }
+    Solid { points, corners, pair, faces, clean: .None }
 }

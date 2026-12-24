@@ -135,16 +135,73 @@ fn Seams.borrow(mut seams: Seams, s: Cutout, edge: (u64, u64), kept: Kept, numbe
     seams.all.push(Seam { from: kept.first[from], to: kept.first[to], left: number.outside, right: h / 3 + number.faces })
 }
 
-/// How far a corner without a way outward moves along its normal, in hairs, one try after the other
+/// The nudges that a Boolean tries, until one gives a result without a blemish. Nearly always the first one does
 ///
-/// Forward some of its flats move the wrong way, back the others do, and if it stays they all tilt. Each can
-/// leave a film beside a face that nearly lies on them, but hardly all three do
-const STUCK_REACHES: [f64; 3] = [4.0, 0.0, -4.0]
+/// A corner without a way outward can leave a film beside a face that nearly lies on its flats, but hardly each way that it can go
+/// does. A solid that touches itself along an edge passes through itself there when it grows, and then the other one can
+/// move. But where faces are flush, the solid that moves owns them, and that should be the first one
+const NUDGES: [Nudge; 9] = [
+    Nudge { mover: .First, hair: HAIR, stuck: 4.0 }, Nudge { mover: .First, hair: HAIR, stuck: 0.0 },
+    Nudge { mover: .First, hair: HAIR, stuck: -4.0 }, Nudge { mover: .First, hair: WIDE_HAIR, stuck: 4.0 },
+    Nudge { mover: .First, hair: WIDE_HAIR, stuck: 0.0 }, Nudge { mover: .Second, hair: HAIR, stuck: 4.0 },
+    Nudge { mover: .Second, hair: HAIR, stuck: -4.0 }, Nudge { mover: .Second, hair: WIDE_HAIR, stuck: 4.0 },
+    Nudge { mover: .Second, hair: WIDE_HAIR, stuck: 0.0 },
+]
+
+/// What is wrong with a sound result, the mildest first
+@derive(Copy, Eq) enum Blemish {
+    None
+    /// Triangles pass through each other, but by so little that every file takes them
+    Crossed
+    /// Some triangle covers places of two faces and names only one
+    Smudged
+    /// A file holds it where it is, but maybe not once it has moved, because rounding then goes another way
+    Tight
+    /// A file cannot hold it. A wall, gap or edge is too thin, or triangles pass through each other too far
+    Unfit
+}
+
+fn Blemish.weight(b: Blemish) -> u64 { match b { .None => 0, .Crossed => 1, .Smudged => 2, .Tight => 3, .Unfit => 4 } }
+
+/// Whether a result with this blemish is worth another try with the nudge. Each one takes as long as the whole Boolean
+fn Blemish.is_worth(b: Blemish, n: Nudge) -> bool {
+    match b {
+        .None => false
+        // a file holds these as they are. A wide hair could take away a wall that it holds too, and when the other solid
+        // moves, it gets all flush faces. Both are worse
+        .Crossed | .Smudged | .Tight => n.mover == .First && n.hair == HAIR
+        .Unfit => true
+    }
+}
+
+/// The worst that is wrong with a result of `p` and `q` that this nudge gave
+fn Settled.flaw(s: Settled, p: Solid, q: Solid, by: Nudge) -> Blemish {
+    let thin: Blemish = if !s.solid.is_thin_near(s.changed, ROOM_TO_MOVE, p, q) { .None }
+        else if s.solid.is_thin_near(s.changed, 1.0, p, q) { .Unfit } else { .Tight }
+    let worst = if thin.weight() > s.blemish.weight() { thin } else { s.blemish }
+    // the search behind `blemish` misses surfaces that cross along their edges, and only a wide hair leaves such
+    if by.hair == WIDE_HAIR && worst != .Unfit && s.solid.crosses_near(s.changed, p, q) { .Unfit } else { worst }
+}
+
+/// Whether every Boolean runs a second time with `Look.All`, and the program stops where the two results differ. Only
+/// `blood run tests.main -- both-ways` sets this, in a copy of the code, so other builds pay nothing for it
+const BOTH_WAYS: bool = false
 
 /// Joins, cuts or intersects two solids
-///
-/// Only a corner that has no way outward gives a reason to try again, as every other flat clears its neighbor
-fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } { combine_marked(p, q, op)?.solid }
+fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } {
+    let quick = (try combine_marked(p, q, op)).map({ move s => s.solid })
+    if BOTH_WAYS {
+        let slow = (try combine_marked(p, q, op, .All)).map({ move s => s.solid })
+        let alike = match (quick, slow) { (.Ok(a), .Ok(b)) => a.is_same_as(b), (.Err(a), .Err(b)) => a == b, _ => false }
+        assert alike
+    }
+    quick?
+}
+
+/// Whether two solids have the same points, triangles and face numbers in the same order
+fn Solid.is_same_as(a: Solid, b: Solid) -> bool {
+    a.points == b.points && a.corners == b.corners && a.pair == b.pair && a.faces.of == b.faces.of
+}
 
 /// How much of two solids a Boolean looks at. `Changed` leaves out what cannot meet the other solid and what is known to
 /// be clean. `All` leaves out nothing, takes much longer on a large part, and has to give the same result
@@ -155,30 +212,51 @@ fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } { co
 /// A triangle without a mark is one of `p` or `q` as it was, with the same corners. When a solid is not `at_rest`, all of
 /// its triangles have a mark
 fn combine_marked(p: Solid, q: Solid, op: Operation, look: Look = .Changed) -> Settled fails { ShapeError } {
-    let made = try combine_moved(p, q, op, STUCK_REACHES[0], look)
-    if made is .Err(.Tangled) && p.has_stuck_corner() {
-        for k in 1..STUCK_REACHES.len() {
-            made = try combine_moved(p, q, op, STUCK_REACHES[k], look)
-            if made is .Err(.Tangled) { continue }
-            break
+    // the first sound result with the mildest blemish so far, for when no nudge gives one without
+    let best: Option<(Settled, Blemish)> = .None
+    let has_stuck: Option<bool> = .None
+    let rest = (p.at_rest(), q.at_rest())
+    for n in NUDGES {
+        if best is .Some((_, b)) && !b.is_worth(n) { continue }
+        if n.stuck != 4.0 {
+            // a corner that has a way outward goes the same way each time
+            let known = has_stuck ?? (p.has_stuck_corner() || q.has_stuck_corner())
+            has_stuck = .Some(known)
+            if !known { continue }
         }
+        let s = match (try combine_moved(p, q, rest, op, n, look)) {
+            .Ok(done) => done
+            .Err(e) => {
+                // a wide hair takes away a film that is all there is, but only a thin result is a film
+                let goes_on = e == .Tangled || e == .Nothing && best is .Some((_, .Smudged | .Crossed))
+                if goes_on { continue }
+                fail e
+            }
+        }
+        let blemish = s.flaw(p, q, n)
+        if blemish == .None { return s }
+        let is_better = match best { .None => true, .Some((_, b)) => blemish.weight() < b.weight() }
+        if is_better { best = .Some((s, blemish)) }
     }
-    made?
+    let .Some((s, _)) = best else { fail .Tangled }
+    s
 }
 
-fn combine_moved(p: Solid, q: Solid, op: Operation, stuck_reach: f64, look: Look) -> Settled fails { ShapeError } {
+fn combine_moved(p: Solid, q: Solid, rest: (bool, bool), op: Operation, nudge: Nudge, look: Look) -> Settled fails { ShapeError } {
     let (a, b) = (p.bounds(), q.bounds())
     let whole = a.join(b)
     let slack = 1e-9 * (whole.size().len() + whole.low.len() + whole.high.len())
     // points of the first solid look for the second one above them, and those of the second for the first one below.
     // The hair takes a point no farther than 4 of its lengths
     let far = std.f64.INFINITY
-    let (room_p, room_q) = (b.grown(slack + 16.0 * HAIR), a.grown(slack + 16.0 * HAIR))
+    // Faces that a file cannot tell apart also have to be near, as the search for them compares only what is
+    let around = slack + (16.0 * nudge.hair).max(2.0 * ROOM_TO_MOVE * SPECK.max(grain([whole.low, whole.high, ORIGIN])))
+    let (room_p, room_q) = (b.grown(around), a.grown(around))
     let near_p = if look == .All { p.cutout_whole(a) } else { p.cutout(a, Bounds { low: v3(room_p.low.x, room_p.low.y, -far), high: room_p.high }) }
     let near_q = if look == .All { q.cutout_whole(b) } else { q.cutout(b, Bounds { low: room_q.low, high: v3(room_q.high.x, room_q.high.y, far) }) }
-    let k = Pairing.new(p, near_p, near_q, if op == .Union { 1.0 } else { -1.0 }, stuck_reach)
-    let tree_p = k.p.tree(slack + 4.0 * HAIR)
-    let tree_q = k.q.tree(slack + 4.0 * HAIR)
+    let k = Pairing.new(p, q, near_p, near_q, op, nudge)
+    let tree_p = k.p.tree(slack + 4.0 * nudge.hair)
+    let tree_q = k.q.tree(slack + 4.0 * nudge.hair)
     let hits_p = k.hits(tree_q, .FirstCuts)
     let hits_q = k.hits(tree_p, .SecondCuts)
     // how often a point counts, from how often the other solid surrounds it
@@ -190,8 +268,8 @@ fn combine_moved(p: Solid, q: Solid, op: Operation, stuck_reach: f64, look: Look
     let kept_q = keep_points(k.q.at, [base_q + sign * w for w in k.winding(tree_p, .SecondCuts, hits_q)], mut points)
     // the same points with the hair, where the outlines of all faces are free of crossings and contacts
     let nudged: Vec<V3> = []
-    keep_points(k.moved, kept_p.times.clone(), mut nudged)
-    keep_points(k.q.at, kept_q.times.clone(), mut nudged)
+    keep_points(k.places(true), kept_p.times.clone(), mut nudged)
+    keep_points(k.places(false), kept_q.times.clone(), mut nudged)
     let new_p: Vec<u64> = []
     for h in hits_p {
         new_p.push(points.len())
@@ -205,8 +283,8 @@ fn combine_moved(p: Solid, q: Solid, op: Operation, stuck_reach: f64, look: Look
     let faces_p = k.p.triangles.len()
     let faces = faces_p + k.q.triangles.len()
     let seams = Seams { all: [], traces: [], rims: [] }
-    cut_edges(k.p, p, k.moved, kept_p, hits_p, new_p, sign, .FirstCuts, Numbering { faces: 0, sides: 0, outside: faces }, nudged, mut seams)
-    cut_edges(k.q, q, k.q.at, kept_q, hits_q, new_q, sign, .SecondCuts, Numbering { faces: faces_p, sides: p.corners.len(), outside: faces }, nudged, mut seams)
+    cut_edges(k.p, p, k.places(true), kept_p, hits_p, new_p, sign, .FirstCuts, Numbering { faces: 0, sides: 0, outside: faces }, nudged, mut seams)
+    cut_edges(k.q, q, k.places(false), kept_q, hits_q, new_q, sign, .SecondCuts, Numbering { faces: faces_p, sides: p.corners.len(), outside: faces }, nudged, mut seams)
     let Seams { all: seams, traces, rims } = move seams
     trace_seams(mut traces, faces_p, nudged, mut seams)
 
@@ -216,8 +294,8 @@ fn combine_moved(p: Solid, q: Solid, op: Operation, stuck_reach: f64, look: Look
     let sides = FaceSides.new(seams, faces + 1)
     let from: Vec<u64> = []
     for f in 0..faces {
-        let normal = if f < faces_p { k.p.normal(f, k.moved) } else {
-            let n = k.q.normal(f - faces_p, k.q.at)
+        let normal = if f < faces_p { k.p.normal(f, k.places(true)) } else {
+            let n = k.q.normal(f - faces_p, k.places(false))
             if op == .Cut { n.times(-1.0) } else { n }
         }
         sides.fill(f, seams, nudged, normal, mut clipper, mut weave)
@@ -229,8 +307,8 @@ fn combine_moved(p: Solid, q: Solid, op: Operation, stuck_reach: f64, look: Look
     let few_p = k.p.triangles.len() < k.q.triangles.len()
     let old_p = if few_p { Vec.filled(faces_p, false) } else { k.p.untouched(kept_p, hits_p, hits_q) }
     let old_q = if few_p { k.q.untouched(kept_q, hits_q, hits_p) } else { Vec.filled(faces - faces_p, false) }
-    together.add(p, k.p, base_p == 1, weave.corners, from, old_p, 0, 0)
-    together.add(q, k.q, base_q == 1, weave.corners, from, old_q, faces_p, p.face_count())
+    together.add(p, rest.0, k.p, base_p == 1, weave.corners, from, old_p, 0, 0)
+    together.add(q, rest.1, k.q, base_q == 1, weave.corners, from, old_q, faces_p, p.face_count())
     let .Some(raw) = together.finish(p, q, weave, rims, op == .Cut) else { fail .Nothing }
     let done = proven_clean(raw.solid, if look == .All { Vec.filled(raw.fresh.len(), true) } else { move raw.fresh })?
     // a skin that came with one of the solids is not for the Boolean to judge
@@ -245,7 +323,7 @@ fn combine_moved(p: Solid, q: Solid, op: Operation, stuck_reach: f64, look: Look
 fn Solid.settled(raw: Solid) -> Solid fails { ShapeError } { proven_clean(raw, Vec.filled(raw.triangle_count(), true))?.solid }
 
 /// A solid free of tangles, and whether it has a skin. `changed` marks the triangles that may be new
-struct Settled { solid: Solid, skin: bool, changed: Vec<bool> }
+struct Settled { solid: Solid, skin: bool, changed: Vec<bool>, blemish: Blemish }
 
 /// `fresh` marks the triangles that need a look. All others come from a solid at rest
 fn proven_clean(raw: Solid, fresh: [bool]) -> Settled fails { ShapeError } {
@@ -261,12 +339,16 @@ fn proven_clean(raw: Solid, fresh: [bool]) -> Settled fails { ShapeError } {
         let strict = clean.solid.flaws_near(clean.changed, LEVEL / 10.0, crease, needle)
         if !strict.tangled {
             let solid = clean.solid
-            solid.at_rest = speck == SPECK && clean.at_rest && !strict.doubtful
-            return Settled { solid, skin: strict.skin, changed: clean.changed }
+            solid.clean = if speck == SPECK && clean.at_rest && !strict.doubtful { .Some(solid.seal()) } else { .None }
+            return Settled { solid, skin: strict.skin, changed: clean.changed, blemish: if clean.smudged { .Smudged } else { .None } }
         }
         if fair is .Some(_) { continue }
         let mild = clean.solid.flaws_near(clean.changed, DEEP, crease, needle)
-        if !mild.tangled { fair = .Some(Settled { solid: clean.solid, skin: mild.skin, changed: clean.changed }) }
+        if !mild.tangled {
+            let far = clean.solid.flaws_near(clean.changed, SPECK / ROOM_TO_MOVE, crease, needle).tangled
+            let blemish: Blemish = if far { .Unfit } else if clean.smudged { .Smudged } else { .Crossed }
+            fair = .Some(Settled { solid: clean.solid, skin: mild.skin, changed: clean.changed, blemish })
+        }
     }
     // a flaw too small to see is better than no result
     let .Some(s) = fair else { fail .Tangled }

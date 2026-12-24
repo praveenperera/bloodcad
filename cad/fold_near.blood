@@ -1,0 +1,83 @@
+namespace cad
+
+// Whether a file can hold what a Boolean has just changed. The rule is the one of `fold_in_file`
+
+/// How much farther apart than a file asks for two faces should be after a Boolean, so that they still are after a move
+const ROOM_TO_MOVE: f64 = 1.25
+
+/// Whether a Boolean of `p` and `q` made something in this solid that a file cannot hold
+///
+/// Only triangles marked in `changed` can be new. A flaw that came with one of the two solids does not count, because no
+/// way to join them takes it away. With `room` above 1, faces have to be that many times farther apart than a file asks for
+fn Solid.is_thin_near(s: Solid, changed: [bool], room: f64, p: Solid, q: Solid) -> bool {
+    let place = Bounds.none()
+    for t in 0..changed.len() { if changed[t] { for c in s.triangle(t) { place = place.with(c) } } }
+    if !(place.low.x <= place.high.x) { return false }
+    // a file holds steps of up to `grain` at the farthest corner
+    let deep = room * SPECK.max(grain([place.low, place.high, ORIGIN]))
+    let around = place.grown(2.0 * deep)
+    let own = s.triangles_in(around)
+    // rounding alone can fold a sliver that stands up in the solid, or leave no area of it
+    let facets = [facet_of(at, room * SPECK.max(grain(at))) for at in [as_in_file(s.triangle(t)) for t in own]]
+    let spot = FoldSpot { fresh: [changed[t] for t in own], own, origins: .None }
+    // a triangle lower than the step of the file's numbers has an area or not by where it stands
+    for t in 0..facets.len() {
+        let is_low = facets[t].normal.len() == 0.0 || room > 1.0 && facets[t].height < grain(facets[t].at)
+        if is_low && spot.is_news(t, t, { numbers => origins_of(s, numbers, p, q, around) }) { return true }
+    }
+    let surfaces = Surfaces { known: .None, has_met: false }
+    let sides = Sides.of(facets)
+    if spot.fold(facets, s.pair, NEEDLE_IN_FILE / room, { numbers => origins_of(s, numbers, p, q, around) }, mut surfaces, mut sides) is .Some(_) { return true }
+    if !surfaces.has_met { return false }
+    let .Some((shell, count)) = surfaces.known else { return false }
+    let volumes = shell_volumes(shell, count, { t => s.triangle(t) })
+    if volumes.all({ v => v >= 0.0 }) { return false }
+    spot.lost_wall(facets, shell, volumes, room, { numbers => origins_of(s, numbers, p, q, around) }, { _ => s.clone() }, mut sides) is .Some(_)
+}
+
+/// Whether a Boolean of `p` and `q` made surfaces that cross, also where they do so along nothing but edges
+///
+/// This is `Solid.self_crossing` around the triangles marked in `changed`. The search that every result goes through
+/// misses such places, and only a wide hair leaves them, so no other result pays for this
+fn Solid.crosses_near(s: Solid, changed: [bool], p: Solid, q: Solid) -> bool {
+    let facets = [facet_of(s.triangle(t)) for t in 0..s.triangle_count()]
+    let tree = BoxTree.new([Bounds.of(f.at) for f in facets])
+    let spot = FoldSpot { own: Vec.from_fn<u64>(facets.len()) { t => t }, fresh: changed.to_vec(), origins: .None }
+    let search = CrossingSearch { whole: .None, stack: [], found: .None }
+    let (stack, near): (Vec<u64>, Vec<u64>) = ([], [])
+    for t in 0..facets.len() {
+        if !changed[t] { continue }
+        near.clear()
+        tree.collect(Bounds.of(facets[t].at), mut stack, mut near)
+        // the tree gives them in an order of its own, and two marked ones meet once
+        for u in near {
+            if u == t || changed[u] && u < t { continue }
+            let (low, high) = if t < u { (t, u) } else { (u, t) }
+            if !search.meets(s, facets, tree, low, high) { continue }
+            if spot.is_news(t, u, { numbers => origins_of(s, numbers, p, q, s.bounds()) }) { return true }
+            search.found = .None
+        }
+    }
+    false
+}
+
+/// Which triangles of the result are those of `p` or `q` as they were, among those of number `own` in the room `around`
+fn origins_of(s: Solid, own: [u64], p: Solid, q: Solid, around: Bounds) -> Vec<Origin> {
+    let known: Map<((u64, u64, u64), (u64, u64, u64), (u64, u64, u64)), Origin> = Map.new()
+    for t in q.triangles_in(around) { known.insert(corners_key(q.triangle(t)), .Second) }
+    for t in p.triangles_in(around) { known.insert(corners_key(p.triangle(t)), .First) }
+    [known.lookup(corners_key(s.triangle(t))) ?? .New for t in own]
+}
+
+/// The same for each order of the corners
+fn corners_key(at: [V3; 3]) -> ((u64, u64, u64), (u64, u64, u64), (u64, u64, u64)) {
+    let (a, b, c) = (place_key(at[0]), place_key(at[1]), place_key(at[2]))
+    if a > b { let x = a; a = b; b = x }
+    if b > c { let x = b; b = c; c = x }
+    if a > b { let x = a; a = b; b = x }
+    (a, b, c)
+}
+
+/// A triangle as a file holds it
+fn as_in_file(at: [V3; 3]) -> [V3; 3] { [point_in_file(at[0]), point_in_file(at[1]), point_in_file(at[2])] }
+fn point_in_file(p: V3) -> V3 { wide([round32(p.x), round32(p.y), round32(p.z)]) }

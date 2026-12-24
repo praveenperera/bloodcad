@@ -16,19 +16,85 @@ const OFFSET_FIT: f64 = 1e-4
 /// Moves all edges outward by `distance`, or inward when negative. Holes shrink when outlines grow
 ///
 /// Parts may join, split or vanish on the way. Lines give lines and circles give arcs. Other curves
-/// become smooth chains of arcs that stay within 0.0001 mm. A distance of 0 returns the drawing unchanged
+/// become smooth chains of arcs that stay within 0.0001 mm. Where steps shorter than that would make the
+/// offset fail, it leaves them out. A distance of 0 returns the drawing unchanged
 pub fn Drawing.offset(d: Drawing, distance: f64, join: CornerJoin = .Round) -> Drawing fails { DrawingError } {
     if !(distance.abs() <= REACH) { fail .Shape(.OutOfReach) }
     if size_is_zero(distance) { return d.clone() }
     if distance.abs() <= MEET { fail .BadSize }
-    let strands: Vec<Strand> = []
+    let loops: Vec<Vec<Curve>> = []
     for l in d.loops() {
         let edges: Vec<Curve> = []
         for c in l.curves { for a in drawing_shaped(try c.as_arcs(OFFSET_FIT))? { edges.push(a) } }
-        // material is on the left, so growth goes to the right
-        band_strands(edges, distance.abs(), if distance > 0.0 { -1.0 } else { 1.0 }, join, mut strands)
+        loops.push(edges)
     }
+    match (try offset_loops(loops, distance, join)) {
+        .Ok(o) => o
+        .Err(e) => {
+            // the ends around a step not much longer than `MEET` can form a row where each is close to the next one, but
+            // the first is not close to the last. The offset cannot show such a step anyway
+            if !(e is .Unclear(_)) { fail e }
+            let plain = [without_steps(l) for l in loops]
+            let count = 0
+            for i in 0..loops.len() { count += loops[i].len() - plain[i].len() }
+            if count == 0 { fail e }
+            offset_loops(plain, distance, join)?
+        }
+    }
+}
+
+fn offset_loops(loops: [Vec<Curve>], distance: f64, join: CornerJoin) -> Drawing fails { DrawingError } {
+    let strands: Vec<Strand> = []
+    // material is on the left, so growth goes to the right
+    for edges in loops { band_strands(edges, distance.abs(), if distance > 0.0 { -1.0 } else { 1.0 }, join, mut strands) }
     Drawing.from_mix(strands, if distance > 0.0 { .Join } else { .Cut })?
+}
+
+/// Rows of edges that lead no farther than this are left out where an offset fails with them, in mm
+const SHORT_STEP: f64 = 4.0 * MEET
+
+/// A loop of lines and round arcs without its short steps. The edge before a step goes on to the end of it
+///
+/// Every edge goes on once at most, and no farther than `SHORT_STEP`. So a curve of nothing but short edges keeps its
+/// shape
+fn without_steps(edges: [Curve]) -> Vec<Curve> {
+    let n = edges.len()
+    let first = 0
+    while first < n && edges[first].length() <= SHORT_STEP { first += 1 }
+    if first == n { return edges.to_vec() }
+    let kept: Vec<Curve> = []
+    let k = 0
+    while k < n {
+        let edge = edges[(first + k) % n]
+        let from = edge.to_point()
+        k += 1
+        // the longest row of short edges from here
+        let count = 0
+        while k + count < n {
+            let c = edges[(first + k + count) % n]
+            if c.length() > SHORT_STEP || c.to_point().minus(from).len() > SHORT_STEP { break }
+            count += 1
+        }
+        if count > 0 {
+            if edge.ending_at(edges[(first + k + count - 1) % n].to_point()) is .Some(c) {
+                if c.length() > MEET {
+                    edge = c
+                    k += count
+                }
+            }
+        }
+        kept.push(edge)
+    }
+    kept
+}
+
+/// The line or round arc from the same start to another end close by
+fn Curve.ending_at(c: Curve, to: V2) -> Option<Curve> {
+    match c {
+        .Line { from, .. } => .Some(Curve.Line { from, to })
+        .Arc { from, .. } => (try Curve.arc_through(from, c.at(0.5), to)).ok()
+        .Bezier { .. } => .None
+    }
 }
 
 /// One edge with the shifted end points of its band

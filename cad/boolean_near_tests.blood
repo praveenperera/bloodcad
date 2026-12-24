@@ -1,21 +1,33 @@
 namespace cad
 
 /// The same solid as if nobody had cleaned it before
-fn forgotten(s: Solid) -> Solid { Solid { at_rest: false, ..s.clone() } }
+fn forgotten(s: Solid) -> Solid { Solid { clean: .None, ..s.clone() } }
 
-fn are_same(a: Solid, b: Solid) -> bool {
-    a.points == b.points && a.corners == b.corners && a.pair == b.pair && a.faces.of == b.faces.of
-}
+fn are_same(a: Solid, b: Solid) -> bool { a.is_same_as(b) }
 
 test "a Boolean knows that its result is clean, and any change of it takes that back" {
     let ball = sphere(10.0)?
-    assert !ball.at_rest
+    assert !ball.at_rest()
     let cut_ball = cut(ball, cube(4.0, 0.0, 0.0, 8.0)?)?
-    assert cut_ball.at_rest && !cut_ball.moved(Affine.identity())?.at_rest
-    assert !cut_ball.with_flush_faces_joined().at_rest && !cut_ball.with_faces_by_angle()?.at_rest
-    assert !cut_ball.to_mesh().to_solid()?.at_rest
+    assert cut_ball.at_rest() && !cut_ball.moved(Affine.identity())?.at_rest()
+    // no two of its faces are flush, so this changes nothing
+    assert cut_ball.with_flush_faces_joined().at_rest() && !cut_ball.with_faces_by_angle()?.at_rest()
+    assert !cut_ball.to_mesh().to_solid()?.at_rest()
     let painted = cut_ball.painted().with_face_color(cut_ball.choose_faces([0, 1, 2])?, Color { red: 1, green: 2, blue: 3 })?
-    assert painted.solid.face_count() == cut_ball.face_count() + 1 && !painted.solid.at_rest
+    assert painted.solid.face_count() == cut_ball.face_count() + 1 && !painted.solid.at_rest()
+}
+
+test "whoever writes into a clean solid breaks its seal" {
+    let clean = cut(cube(4.0, 0.0, 0.0, 0.0)?, cube(1.0, 2.0, 2.0, 2.0)?)?
+    assert clean.at_rest() && clean.clone().at_rest()
+    let (moved, longer, shorter, turned, renamed, mirrored) = (clean.clone(), clean.clone(), clean.clone(), clean.clone(), clean.clone(), clean.clone())
+    moved.points[0] = moved.points[0].plus(v3(0.0, 0.0, 1e-9))
+    longer.points.push(ORIGIN)
+    shorter.corners.truncate(shorter.corners.len() - 3)
+    turned.pair[0] = turned.pair[1]
+    renamed.faces.of[0] = FaceNumber { index: renamed.faces.of[0].index + 1 }
+    for i in 0..mirrored.points.len() { mirrored.points[i] = v3(-mirrored.points[i].x, mirrored.points[i].y, mirrored.points[i].z) }
+    for s in [moved, longer, shorter, turned, renamed, mirrored] { assert !s.at_rest() }
 }
 
 test "cuts one after the other give the same part whether the kernel remembers the last one or not" {
@@ -27,7 +39,7 @@ test "cuts one after the other give the same part whether the kernel remembers t
         let quick = if i % 3 == 2 { union(part, tool)? } else { cut(part, tool)? }
         let slow = if i % 3 == 2 { union(forgotten(part), tool)? } else { cut(forgotten(part), tool)? }
         assert are_same(quick, slow)
-        if part.at_rest { known += 1 }
+        if part.at_rest() { known += 1 }
         part = quick
     }
     assert known == 11
@@ -69,7 +81,7 @@ test "a cut far from most of a part copies the rest of it corner for corner" {
         let q = done.corner(3 * t + 1)
         if places.contains((std.f64.to_bits(p.x), std.f64.to_bits(q.y), std.f64.to_bits(p.z + q.z))) { copied += 1 }
     }
-    assert 10 * copied > 9 * ball.triangle_count() && copied < ball.triangle_count() && done.at_rest
+    assert 10 * copied > 9 * ball.triangle_count() && copied < ball.triangle_count() && done.at_rest()
 }
 
 test "solids whose boxes do not meet stay as they are" {
@@ -80,7 +92,7 @@ test "solids whose boxes do not meet stay as they are" {
     assert (try intersect(a, b)).err() == .Some(ShapeError.Nothing)
     // one of them can be done with while the other one is not
     let more = union(both, cube(1.0, 20.0, 0.0, 0.0)?)?
-    assert more.shell_count() == 3 && more.at_rest && are_same(more, union(forgotten(both), cube(1.0, 20.0, 0.0, 0.0)?)?)
+    assert more.shell_count() == 3 && more.at_rest() && are_same(more, union(forgotten(both), cube(1.0, 20.0, 0.0, 0.0)?)?)
 }
 
 test "flat faces of thousands of triangles are never searched for crossings" {
@@ -116,10 +128,36 @@ test "surfaces get their numbers in the order of their first triangles" {
     assert sheet.thin_shells(shell, count, SPECK) == [false, false, true]
 }
 
+test "a crumb inside of the material goes away, and one in the open or a large one stays" {
+    let block = cube(10.0, 0.0, 0.0, 0.0)?
+    let speck = v3(0.0002, 0.0002, 0.0002)
+    let needle = v3(0.0002, 0.0002, 0.5)
+    let large = v3(0.1, 0.1, 0.1)
+    let inside = v3(1.0, 2.0, 3.0)
+    let above = v3(1.0, 2.0, 5.5)
+    for (size, place, shells) in [(speck, inside, 1u64), (speck, above, 2), (needle, inside, 1), (needle, above, 2), (large, inside, 2)] {
+        let crumb = box(size.x, size.y, size.z, .Center(place))?
+        let n = block.points.len()
+        let points = block.points.clone()
+        let corners = block.corners.clone()
+        let pair = block.pair.clone()
+        for p in crumb.points { points.push(p) }
+        for c in crumb.corners { corners.push(c + n) }
+        for h in crumb.pair { pair.push(h + block.pair.len()) }
+        let s = Solid.from_sides(points, corners, pair, .None)
+        assert s.shell_count() == 2 && s.has_outside_out() == (place == above)
+        let .Some(clean) = s.cleaned(SPECK) else { assert false; return }
+        assert clean.shell_count() == shells && (clean.volume() - s.volume()).abs() < 1e-7
+        // a surface that a Boolean did not touch is not looked at
+        let .Some(old) = s.cleaned_near(Vec.filled(s.triangle_count(), false), SPECK) else { assert false; return }
+        assert old.solid.shell_count() == 2
+    }
+}
+
 test "a mark tells which triangles of a part are new after a cut" {
     let plate = box(40.0, 30.0, 5.0)?
     for i in 0u64..6 { plate = cut(plate, cylinder(1.5, 30.0, .{ at: v3(4.0 + 6.0 * i.to_f64(), 5.0, -10.0) })?)? }
-    assert plate.at_rest
+    assert plate.at_rest()
     let done = combine_marked(plate, cylinder(1.5, 30.0, .{ at: v3(20.0, 20.0, -10.0) })?, .Cut)?
     let old: Set<str> = Set.new()
     for t in 0..plate.triangle_count() { for k in 0..3 { old.insert("${plate.corner(3 * t + k)} ${plate.corner(3 * t + (k + 1) % 3)} ${plate.corner(3 * t + (k + 2) % 3)}") } }

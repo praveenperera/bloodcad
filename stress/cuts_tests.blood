@@ -1,0 +1,16 @@
+namespace stress
+
+test "a part stays clean while pits are cut into it" {
+    // two slivers side by side took their edge back and forth, and then every later cut went over the whole part
+    let made = provide { std.tasks.PoolTasks } { large_part("ball", 20000.0)? }
+    assert made is .Some(_)
+    let .Some(whole) = made else { return }
+    let (box, dice) = (whole.bounds(), Dice.new(202))
+    let part = whole
+    for i in 0u64..40 {
+        let (turn, far) = (2.399963 * i.to_f64(), 1.5 * (i.to_f64() + 1.0).sqrt())
+        let at = cad.v3(box.center().x + far * std.f64.cos(turn), box.center().y + far * std.f64.sin(turn), box.high.z - 1.0)
+        part = cad.cut(part, cad.cylinder(dice.between(0.6, 1.6), 3.0, .{ at })?)?
+    }
+    assert part.at_rest() && part.triangle_count() > 15_000 && (try part.to_stl()).is_ok()
+}

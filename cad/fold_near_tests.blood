@@ -1,0 +1,118 @@
+namespace cad
+
+/// Both solids as one, just as they are, with the second one turned inside out or not
+fn both_of(a: Solid, b: Solid, is_cavity: bool) -> Solid fails { ShapeError } {
+    let points = a.points.clone()
+    for p in b.points { points.push(p) }
+    let corners = a.corners.clone()
+    let order: [u64; 3] = if is_cavity { [0, 2, 1] } else { [0, 1, 2] }
+    for t in 0..b.triangle_count() { for k in order { corners.push(b.corners[3 * t + k] + a.points.len()) } }
+    // `Mesh.to_solid` would refuse what these tests are about
+    Solid.from_triangles(points, corners)?
+}
+
+test "only what a Boolean did counts as too thin after it" {
+    // two faces 0.000015 mm apart, which a file cannot tell apart
+    let thin = plate(0.000015, 0.0)?
+    let far = box(1.0, 1.0, 1.0, .Corner(v3(20.0, 0.0, 0.0)))?
+    let both = both_of(thin, far, false)?
+    let all: Vec<bool> = Vec.filled(both.triangle_count(), true)
+    assert !both.is_thin_near(all, 1.0, thin, far)
+    // the same triangles count when neither solid had them
+    assert both.is_thin_near(all, 1.0, far, far)
+    // a mark on none of them leaves nothing to look at
+    assert !both.is_thin_near(Vec.filled(both.triangle_count(), false), 1.0, far, far)
+}
+
+test "a wall without thickness beside a cavity counts as too thin after a Boolean" {
+    let block = box(10.0, 10.0, 10.0)?
+    for (wall, thin) in [(0.00001f64, true), (0.001, false)] {
+        let inside = box(4.0, 4.0, 4.0, .Corner(v3(3.0, 3.0, 6.0 - wall)))?
+        let hollow = both_of(block, inside, true)?
+        assert near(hollow.volume(), 936.0, 1e-9)
+        assert hollow.is_thin_near(Vec.filled(hollow.triangle_count(), true), 1.0, block, inside) == thin
+        assert (try hollow.to_stl()).is_ok() == !thin
+    }
+    // so the Boolean opens such a cavity rather than leave a film over it
+    let open = cut(block, box(4.0, 4.0, 4.0, .Corner(v3(3.0, 3.0, 5.99999)))?)?
+    assert open.shell_count() == 1 && near(open.volume(), 936.0, 0.001) && (try open.to_stl()).is_ok()
+}
+
+test "surfaces that cross along nothing but edges count only where the Boolean made them" {
+    // two bars in line, one of which starts before the other ends, so no edge goes through the inside of a triangle
+    let bar = box(10.0, 4.0, 4.0)?
+    let next = box(10.0, 4.0, 4.0, .Corner(v3(7.0, 0.0, 0.0)))?
+    let both = both_of(bar, next, false)?
+    let all: Vec<bool> = Vec.filled(both.triangle_count(), true)
+    assert !both.flaws_near(all, DEEP, CREASE, NEEDLE).tangled
+    assert both.crosses_near(all, bar, next)
+    // the same without a mark, and in a part that came like this
+    assert !both.crosses_near(Vec.filled(both.triangle_count(), false), bar, next)
+    assert !both.crosses_near(all, both, next)
+    let sound = union(bar, next)?
+    assert !sound.crosses_near(Vec.filled(sound.triangle_count(), true), bar, next)
+}
+
+test "a Boolean keeps a wall that a file can just hold" {
+    for thin in [0.000021f64, 0.000024, 0.00003] {
+        let s = cut(box(10.0, 10.0, 10.0)?, box(4.0, 4.0, 4.0, .Corner(v3(3.0, 3.0, 6.0 - thin)))?)?
+        assert s.shell_count() == 2 && near(s.volume(), 936.0, 1e-6)
+        assert read_stl(s.to_stl()?)?.to_solids()?.len() == 1
+    }
+}
+
+test "closing a wall that is too thin leaves another one that a file can hold" {
+    // on corners of 60 degrees a move along the normal takes some flats farther than others
+    let p = extrude(Profile.new(Loop.polygon([v2(0.0, 0.0), v2(20.0, 0.0), v2(10.0, 10.0 * 3.0f64.sqrt())])?)?, 10.0)?
+    let lost = box(2.0, 2.0, 4.0, .Corner(v3(7.0, 4.0, 6.0 - 0.00001)))?
+    for thin in [0.000021f64, 0.000025, 0.00003] {
+        let kept = box(2.0, 2.0, 4.0, .Corner(v3(9.0, 10.0, 6.0 - thin)))?
+        let s = cut(p, union(lost, kept)?)?
+        // the first pocket is open now, and the second one a cavity
+        assert s.shell_count() == 2 && near(s.volume(), p.volume() - 32.0, 1e-3)
+        assert read_stl(s.to_stl()?)?.to_solids()?.len() == 1
+    }
+}
+
+/// The solid between two corners
+fn between(low: V3, high: V3) -> Solid fails { ShapeError } {
+    let size = high.minus(low)
+    box(size.x, size.y, size.z, .Corner(low))?
+}
+
+test "a face just outside the box of the other solid is compared too" {
+    // the head of a post ends 0.000019 mm before a wall. Both faces come as they were, so only the search compares them
+    let base = union(between(v3(-10.0, 0.0, 0.0), v3(10.0, 10.0, 2.0))?, between(v3(-5.0, 0.0, 1.0), v3(0.0, 10.0, 12.0))?)?
+    for gap in [1.5e-5f64, 1.7e-5, 1.9e-5, 2.2e-5] {
+        let post = union(between(v3(2.0, 3.0, 1.0), v3(5.0, 7.0, 10.0))?, between(v3(gap, 2.0, 6.0), v3(4.0, 8.0, 11.0))?)?
+        for i in 0u64..6 { post = cut(post, between(v3(3.0 + 0.2 * i.to_f64(), 0.0, 7.0), v3(3.1 + 0.2 * i.to_f64(), 10.0, 8.0))?)? }
+        let quick = combine_marked(base, post, .Union)?.solid
+        assert quick.is_same_as(combine_marked(base, post, .Union, .All)?.solid)
+        assert (try quick.to_stl()).is_ok() && near(quick.volume(), 1080.6, 0.001)
+    }
+}
+
+test "three points on a line leave no triangle that a file cannot hold" {
+    // the point across from the long side is 0.00005 mm off the line, so a turn makes a sliver of 0.000000007 mm
+    let a = between(v3(3.0, 3.0, 0.9999182370829773), v3(4.000000732654611, 4.000047240858671, 4.0))?
+    let b = union(between(v3(0.999699546540503, 3.0, 2.999987054784779), v3(4.0, 4.0, 3.9998931431663647))?,
+        between(v3(2.9999273544285754, 3.0, 1.0), v3(4.0, 4.0, 3.0))?)?
+    for s in [union(a, b)?, union(b, a)?] {
+        assert near(s.volume(), 5.000483, 2e-6)
+        assert read_stl(s.to_stl()?)?.to_solids()?.len() == 1
+    }
+}
+
+test "cleaning leaves a gap and a sheet that a file can hold" {
+    // a bar across the top crosses the slit, which makes new edges as short as it is wide. Cleaning can move their ends
+    for wide in [0.000025f64, 0.00003, 0.000035] {
+        let block = cut(box(10.0, 10.0, 10.0)?, box(wide, 4.0, 10.0, .Corner(v3(5.0, 3.0, 5.0)))?)?
+        let s = union(block, box(14.0, 2.0, 1.0, .Corner(v3(1.0, 4.0, 9.5)))?)?
+        let open = 1019.0 - s.volume()
+        assert open > 9.0 * wide && open < 20.0 * wide && (try s.to_stl()).is_ok()
+    }
+    for wide in [0.000021f64, 0.000025, 0.00003] {
+        let sheets = union(box(10.0, 10.0, wide)?, box(1.0, 1.0, 1.0, .Corner(v3(20.0, 0.0, 0.0)))?)?
+        assert sheets.shell_count() == 2 && near(sheets.volume(), 100.0 * wide + 1.0, 1e-7)
+    }
+}

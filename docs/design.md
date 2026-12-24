@@ -158,7 +158,8 @@ Lengths are in millimeters and angles in degrees. The constants are in
 | `FINEST` | 2e-7 | The finest speck a Boolean falls back to when cleaning damages a thin wall |
 | `LEVEL` | 1e-6 | How far a point may leave a flat face when it is merged away |
 | `JOIN` | 1e-9 | Points of a sketch closer than this are one point |
-| `HAIR` | 1e-6 | How far a Boolean moves the first solid while it asks what lies where. Faces closer than this meet. Faces are also filled at the moved places, where no outline touches another |
+| `HAIR` | 1e-6 | How far a Boolean moves one of the solids while it asks what lies where. Faces closer than this meet. Faces are also filled at the moved places, where no outline touches another |
+| `WIDE_HAIR` | 2e-5 | How far it moves one at most when `HAIR` leaves something too thin for a file |
 | `MOST_POINTS` | 10,000 | Points along one curve or path |
 | `MOST_DRAWN` | 500,000 | Points of all outlines and holes of a drawing together |
 | `MOST_TRIANGLES` | 4,000,000 | Triangles of one sweep |
@@ -216,9 +217,12 @@ and `kit/attempt.blood`, so that a model may pass it on. The check `passed_error
 
 ## Solids that are clean
 
-A Boolean marks its result as `at_rest`, and the next one looks only at what it changes. So every function that
-changes the triangles or face numbers of a solid has to take the mark back, with `Solid.with_faces` or `at_rest: false`.
-The check `clean_marks` refuses one that does not.
+A Boolean seals its result, and the next one looks only at what it changes. The seal is a digest of the points,
+triangles and face numbers in `cad/solid_seal.blood`. So a function that changes any of them breaks it, and need not
+remember to. A new part of `Solid` that a Boolean cleans also has to go into `Solid.seal`.
+
+`blood run tests.main -- both-ways` runs every Boolean of the feature code a second time with nothing left out, and stops where
+the results differ. Run it after a change to `cad/boolean*.blood`: [kernel.md](kernel.md#booleans).
 
 ## Adding an operation
 

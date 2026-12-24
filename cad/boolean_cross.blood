@@ -8,26 +8,56 @@ namespace cad
 // belong to one and the same pair of solids, and the result is closed and free of crossings
 //
 // Faces that lie on each other, exactly or up to rounding, have no line where they cross. So the
-// questions are asked about a first solid whose points moved by a hair along their normals: outward for
-// a union, inward for the others. The places in the result come from the solid as it was
+// questions are asked about one solid whose points moved by a hair along their normals, so that faces that meet
+// overlap in a union and come apart in the others. The places in the result come from the solid as it was
 
 /// Two solids, ready for questions about them
 ///
-/// `moved` holds the points of the first solid after they moved by a hair along `normals`. `grow` is 1 if they
-/// moved outward and -1 if inward, and also settles exact ties
-struct Pairing { p: Cutout, q: Cutout, moved: Vec<V3>, normals: Vec<V3>, grow: f64 }
+/// `moved` holds the points of the solid that `nudge` names after they moved by its hair along `normals`. `grow` is 1
+/// if they moved outward and -1 if inward, and also settles exact ties
+struct Pairing { p: Cutout, q: Cutout, moved: Vec<V3>, normals: Vec<V3>, grow: f64, nudge: Nudge }
+
+@derive(Copy, Eq) enum Mover { First, Second }
+
+/// Which solid moves, and how far
+///
+/// `stuck` is how far a corner without a way outward goes along its normal, in hairs. Forward some of its flats move the
+/// wrong way, back the others do, and if it stays they all tilt
+@derive(Copy) struct Nudge { mover: Mover, hair: f64, stuck: f64 }
+
+/// Whether the solid that moves gets larger. Two solids that both keep what they share have to overlap, and a tool has to
+/// reach through the face that it ends on
+fn Nudge.grows(n: Nudge, op: Operation) -> bool {
+    match op { .Union => true, .Cut => n.mover == .Second, .Intersect => false }
+}
 
 /// Which solid owns the edge in an edge-triangle question
 @derive(Copy, Eq) enum Role { FirstCuts, SecondCuts }
 
 /// `near_p` and `near_q` are the parts of `p` and of the other solid that can meet each other
 ///
-/// At a needle a point would have to move far for every flat around it to move by a hair, so 4 hairs are the most
-fn Pairing.new(p: Solid, move near_p: Cutout, move near_q: Cutout, grow: f64, stuck_reach: f64) -> Pairing {
-    let (normals, leanings) = p.outward(near_p)
-    let reach = [if is_stuck(x) { stuck_reach } else { 1.0 / x.max(0.25) } for x in leanings]
-    let moved = [near_p.at[i].plus(normals[i].times(grow * HAIR * reach[i])) for i in 0..near_p.at.len()]
-    Pairing { p: near_p, q: near_q, moved, normals, grow }
+/// Every flat has to move by a hair or more, but at a needle a point would have to move far for that, so 4 hairs are the
+/// most. With a wide hair no flat may move by more than that, as it would close walls that a file can hold
+fn Pairing.new(p: Solid, q: Solid, move near_p: Cutout, move near_q: Cutout, op: Operation, nudge: Nudge) -> Pairing {
+    let (normals, leanings) = if nudge.mover == .First { p.outward(near_p) } else { q.outward(near_q) }
+    let still = if nudge.mover == .First { near_p.at.clone() } else { near_q.at.clone() }
+    let grow = if nudge.grows(op) { 1.0 } else { -1.0 }
+    let reach = [if is_stuck(x) { nudge.stuck } else { 1.0 / x.max(0.25) } for x in leanings]
+    let pushes = [normals[i].times(reach[i]) for i in 0..still.len()]
+    if nudge.hair == WIDE_HAIR {
+        let stuck = [is_stuck(x) for x in leanings]
+        pushes = if nudge.mover == .First { p.even_pushes(near_p, move pushes, stuck) } else { q.even_pushes(near_q, move pushes, stuck) }
+    }
+    let moved = [still[i].plus(pushes[i].times(grow * nudge.hair)) for i in 0..still.len()]
+    Pairing { p: near_p, q: near_q, moved, normals, grow, nudge }
+}
+
+/// Whether the points of the first solid moved, or those of the second
+@inline fn Pairing.moves(k: Pairing, first: bool) -> bool { first == (k.nudge.mover == .First) }
+
+/// The points of the first solid or the second with the hair
+fn Pairing.places(k: Pairing, first: bool) -> [V3] {
+    if k.moves(first) { k.moved } else if first { k.p.at } else { k.q.at }
 }
 
 @inline fn one_if(b: bool) -> i64 { if b { 1 } else { 0 } }
@@ -36,8 +66,8 @@ fn Pairing.new(p: Solid, move near_p: Cutout, move near_q: Cutout, grow: f64, st
 @inline fn Solid.leads(s: Solid, h: u64) -> bool { s.corners[h] < s.corners[s.pair[h]] }
 
 fn Pairing.nudged(k: Pairing, v: u64, first: bool) -> Nudged {
-    if first { Nudged { at: k.moved[v], push: k.normals[v].times(k.grow), first } }
-    else { Nudged { at: k.q.at[v], push: ORIGIN, first } }
+    if k.moves(first) { Nudged { at: k.moved[v], push: k.normals[v].times(k.grow), moves: true } }
+    else { Nudged { at: if first { k.p.at[v] } else { k.q.at[v] }, push: ORIGIN, moves: false } }
 }
 
 /// The point at the start of side `h` of the first solid or the second
@@ -149,6 +179,7 @@ fn clear_side(p: V3, q: V3, at: V3) -> i64 {
 /// along the edge, but on the edge as it was. One that nearly lies in the face crosses it somewhere else,
 /// and other edges around it do too. There the place with the hair fits them better
 fn Pairing.settled(k: Pairing, edge: u64, face: u64, first: bool, at: V3) -> V3 {
+    let hair = k.nudge.hair
     let g = [k.still_at(3 * face, !first), k.still_at(3 * face + 1, !first), k.still_at(3 * face + 2, !first)]
     let from = k.still_at(edge, first)
     let to = k.still_at(after(edge), first)
@@ -160,12 +191,12 @@ fn Pairing.settled(k: Pairing, edge: u64, face: u64, first: bool, at: V3) -> V3 
     let there = if t < 0.5 { from.plus(d.times(t)) } else { to.plus(d.times(high / (low - high))) }
     // the hair moves the crossing farther along an edge that meets the face at a small angle. That edge still
     // crosses there when both of its ends are well off the face
-    let clear = low * high < 0.0 && low.abs().min(high.abs()) > 1000.0 * HAIR
-    if there.minus(at).len() <= (if clear { 10000.0 } else { 100.0 }) * HAIR { return there }
-    let (starts, ends) = (low.abs() <= 0.01 * HAIR, high.abs() <= 0.01 * HAIR)
+    let clear = low * high < 0.0 && low.abs().min(high.abs()) > 1000.0 * hair
+    if there.minus(at).len() <= (if clear { 10000.0 } else { 100.0 }) * hair { return there }
+    let (starts, ends) = (low.abs() <= 0.01 * hair, high.abs() <= 0.01 * hair)
     // an edge that starts on the face and leaves it crosses there, however flat it leaves
-    if starts && high.abs() > 100.0 * HAIR { return from }
-    if ends && low.abs() > 100.0 * HAIR { return to }
+    if starts && high.abs() > 100.0 * hair { return from }
+    if ends && low.abs() > 100.0 * hair { return to }
     if !starts || !ends { return at }
     // cleaning joins points closer than a speck, whichever is right. So next to an end of the edge or the
     // border of the face the crossing takes that place
@@ -177,7 +208,7 @@ fn Pairing.settled(k: Pairing, edge: u64, face: u64, first: bool, at: V3) -> V3 
         if at.minus(g[i]).dot(inward).abs() > SPECK { continue }
         let start = from.minus(g[i]).dot(inward)
         let spot = from.plus(d.times(start / (start - to.minus(g[i]).dot(inward))))
-        if spot.minus(at).len() <= 1000.0 * HAIR { return spot }
+        if spot.minus(at).len() <= 1000.0 * hair { return spot }
     }
     from.plus(d.unit().times(along))
 }
@@ -221,8 +252,8 @@ fn Pairing.hits(k: Pairing, tree: BoxTree, role: Role) -> Vec<Hit> {
 /// connected piece is enough, and the rest follows from point to point. Points outside of the box around the
 /// other solid need no search
 fn Pairing.winding(k: Pairing, tree: BoxTree, role: Role, hits: [Hit]) -> Vec<i64> {
-    if role == .FirstCuts { k.winding_along(k.p, k.moved, k.q.bounds, tree, role, hits) }
-    else { k.winding_along(k.q, k.q.at, k.p.bounds, tree, role, hits) }
+    if role == .FirstCuts { k.winding_along(k.p, k.places(true), k.q.bounds, tree, role, hits) }
+    else { k.winding_along(k.q, k.places(false), k.p.bounds, tree, role, hits) }
 }
 
 /// Whether side `h` is the one that stands for its edge among those here
@@ -255,7 +286,7 @@ fn Pairing.winding_along(k: Pairing, own: Cutout, at: [V3], other: Bounds, tree:
     let near: Vec<u64> = []
     let work: Vec<u64> = []
     // the hair moves a point by 4 of its lengths at most
-    let around = other.grown(8.0 * HAIR)
+    let around = other.grown(8.0 * k.nudge.hair)
     for searches in [false, true] {
         for start in 0..n {
             if known[start] { continue }
@@ -281,7 +312,7 @@ fn Pairing.winding_along(k: Pairing, own: Cutout, at: [V3], other: Bounds, tree:
 
 fn Pairing.winding_at(k: Pairing, v: u64, tree: BoxTree, role: Role, mut stack: Vec<u64>, mut near: Vec<u64>) -> i64 {
     let first = role == .FirstCuts
-    let at = if first { k.moved[v] } else { k.q.at[v] }
+    let at = k.places(first)[v]
     // the first solid looks up and the second looks down, as in the crossing test
     let probe = if first { Bounds { low: at, high: v3(at.x, at.y, std.f64.INFINITY) } }
         else { Bounds { low: v3(at.x, at.y, std.f64.NEG_INFINITY), high: at } }

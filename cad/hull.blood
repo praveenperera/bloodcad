@@ -61,7 +61,7 @@ fn hull_ends(points: [V3]) -> Vec<Nudged> {
         let way = points[i].minus(middle).times(1.0 / size)
         let x = i.to_f64()
         let own = v3((x * 0.754_877_666).fract() - 0.5, (x * 0.569_840_291).fract() - 0.5, (x * 0.362_917_53).fract() - 0.5)
-        Nudged { at: points[i], push: way.times(way.dot(way)).plus(own.times(1e-9)), first: true }
+        Nudged { at: points[i], push: way.times(way.dot(way)).plus(own.times(1e-9)), moves: true }
     } for i in 0..points.len()]
 }
 

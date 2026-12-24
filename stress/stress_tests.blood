@@ -42,14 +42,79 @@ test "seeds that went wrong before stay right" {
     }
 }
 
-test "a film that no try can avoid is refused and not returned" {
-    // two faces 0.000003 radians apart, whose cut leaves a piece of 0.0000002 mm
-    let c = build(.NearlyFlush, 3045861)?
-    assert (try cad.cut(c.p, c.q)) is .Err(.Tangled)
-    assert cad.union(c.p, c.q)?.shell_count() == 1
-    // a corner in which blocks meet from all sides, where each way to move it leaves a film
-    let d = build(.Corner, 7000439)?
-    assert [(try cad.union(d.p, d.q)) is .Err(.Tangled), (try cad.cut(d.p, d.q)) is .Err(.Tangled), (try cad.intersect(d.p, d.q)) is .Err(.Tangled)] == [false, true, false]
+test "a wide move leaves no surfaces that cross along their edges" {
+    // the first result that a file held had such a crossing, which only the full search for them sees
+    for seed in [40009295u64, 40047524, 40091731] {
+        let c = build(.Echo, seed)?
+        let s = cad.cut(c.p, c.q)?
+        assert s.self_crossing() is .None && (try s.to_mesh().to_solid()).is_ok() && s.volume() > 0.01
+        let v = judge(c, seed)
+        assert v.faults.len() == 0 && v.refused == 0 && v.too_thin == 0
+    }
+}
+
+test "a wedge that runs out to nothing is too thin for a file, but never wrong" {
+    // the two sides stand at 0.0015 degrees to each other, so no move can close it without taking away what a file holds
+    let c = build(.Echo, 40028640)?
+    let s = cad.cut(c.p, c.q)?
+    assert s.self_crossing() is .None && (s.volume() - 0.02076).abs() < 0.0001
+    assert (try s.to_stl()).err() == .Some(.FoldedTriangles)
+    let v = judge(c, 40028640)
+    assert v.faults.len() == 0 && v.refused == 0 && v.too_thin == 1
+    // another one whose sides only touch in the end
+    let other = judge(build(.Echo, 40036956)?, 40036956)
+    assert other.faults.len() == 0 && other.refused == 0 && other.samples >= 40
+}
+
+/// Seeds that need another nudge than the first one, and then fit a file
+const NUDGED: [(Family, u64); 14] = [
+    // a border between two flush faces got lost when the plane that they share was filled again
+    (.Corner, 8002190),
+    // each way to move the first solid by a narrow hair left a film
+    (.NearlyFlush, 3045861), (.Corner, 7000439), (.Corner, 9003124),
+    // a wall and a gap of about 0.00001 mm that no file could hold
+    (.NearlyFlush, 8014651), (.NearlyFlush, 8012733),
+    // these folded only once their points were rounded for the file, or once the part had moved
+    (.NearlyFlush, 8011373), (.Curved, 8001563), (.Curved, 8001922),
+    // three points on one line, which no file holds as a triangle, and which every nudge left in the second one
+    (.NearlyFlush, 20003943), (.NearlyFlush, 30084661), (.Corner, 30095031),
+    // each nudge either lost a border or left faces that pass through each other by 0.000001 mm, which harms nothing
+    (.Corner, 30077189),
+    // faces that passed through each other by less than the kernel minds, but more than a file does
+    (.Curved, 20001543),
+]
+
+test "another nudge gives a result where the first leaves a film or loses a border" {
+    for f in NUDGED {
+        let v = judge(build(f.0, f.1)?, f.1)
+        assert v.faults.len() == 0 && v.refused == 0 && v.too_thin == 0 && v.misnamed == 0 && v.samples >= 40
+    }
+}
+
+test "a flaw that a file holds does not make a Boolean close walls and gaps" {
+    // only a wide hair would give one spot of the first its right face number, and keep the second whole after a move
+    for (seed, too_thin, misnamed) in [(1036551u64, 0u64, 1u64), (20009018, 1, 0)] {
+        let v = judge(build(.NearlyFlush, seed)?, seed)
+        assert v.faults.len() == 0 && v.refused == 0 && v.too_thin <= too_thin && v.misnamed <= misnamed && v.samples >= 40
+    }
+}
+
+test "cleaning moves no surface over a crumb or needle beside it" {
+    // these left a crumb of 0.0002 mm and a needle of 0.55 mm inside of the material
+    let echo = build(.Echo, 12580)?
+    let corner = build(.Corner, 70030312)?
+    for (s, shells) in [(cad.cut(echo.p, echo.q)?, 32u64), (cad.union(corner.p, corner.q)?, 1)] {
+        assert s.shell_count() == shells && s.to_mesh().to_solid()?.triangle_count() == s.triangle_count()
+    }
+}
+
+test "flush faces stay with the first solid, even if only a move of the second one leaves no flaw" {
+    // two faces 0.000001 mm apart cross here, which a file takes
+    let c = build(.Corner, 380)?
+    let s = cad.cut(c.p, c.q)?
+    assert (s.volume() - 3.0).abs() < 1e-4
+    let v = judge(c, 380)
+    assert v.faults.len() == 0 && v.refused == 0 && v.too_thin == 0 && v.misnamed == 0 && v.samples >= 40
 }
 
 test "every family of hostile shapes gives sound results" {

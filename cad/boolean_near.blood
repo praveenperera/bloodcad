@@ -126,6 +126,30 @@ fn Solid.outward(s: Solid, c: Cutout) -> (Vec<V3>, Vec<f64>) {
     (normals, least)
 }
 
+/// How far each point of a cutout moves so that no flat around it goes farther than 1, and each as close to 1 as that lets it
+///
+/// `pushes` are the ways to start with. Those of points in `stuck` keep their direction. Up to three flats all go by 1,
+/// unless the point would have to go farther than 4
+fn Solid.even_pushes(s: Solid, c: Cutout, move pushes: Vec<V3>, stuck: [bool]) -> Vec<V3> {
+    let flats: Vec<(u64, V3)> = []
+    for t in 0..s.triangle_count() {
+        let around = [c.place[s.corners[3 * t]], c.place[s.corners[3 * t + 1]], c.place[s.corners[3 * t + 2]]]
+        let up = s.normal(t).unit()
+        for v in around { if v != c.points.len() { flats.push((v, up)) } }
+    }
+    // each step brings one flat to where it should be, and together they close in on the point that fits all
+    for _ in 0..EVEN_ROUNDS {
+        for (v, up) in flats { if !stuck[v] { pushes[v] = pushes[v].plus(up.times(up.dot(up) - pushes[v].dot(up))) } }
+    }
+    for d in mut pushes { d = d.times(1.0 / (d.len() / 4.0).max(1.0)) }
+    let most: Vec<f64> = Vec.filled(pushes.len(), 1.0)
+    for (v, up) in flats { most[v] = most[v].max(pushes[v].dot(up).abs()) }
+    [pushes[v].times(1.0 / most[v]) for v in 0..pushes.len()]
+}
+
+/// So many rounds bring the flats of a corner of 60 degrees to within a millionth
+const EVEN_ROUNDS: u64 = 24
+
 /// Whether a flat looks away from the normal by more than rounding
 @inline fn is_stuck(leaning: f64) -> bool { leaning < -1e-9 }
 
@@ -193,7 +217,7 @@ fn Assembly.new(points: [V3]) -> Assembly {
 /// `from` holds the triangle that each new one comes from, counted over both cutouts, and `first` the number of the
 /// first one of this solid. `old` marks the triangles of the cutout that come out as they went in. `keeps` tells whether
 /// triangles that the other solid does not surround stay, and `names` how many faces come before those of this solid
-fn Assembly.add(mut a: Assembly, whole: Solid, near: Cutout, keeps: bool, woven: [u64], from: [u64], old: [bool], first: u64, names: u64) {
+fn Assembly.add(mut a: Assembly, whole: Solid, at_rest: bool, near: Cutout, keeps: bool, woven: [u64], from: [u64], old: [bool], first: u64, names: u64) {
     let count = whole.triangle_count()
     let copies = keeps && near.triangles.len() < count
     let place = a.points.len()
@@ -208,7 +232,7 @@ fn Assembly.add(mut a: Assembly, whole: Solid, near: Cutout, keeps: bool, woven:
                 a.row.push(a.of.len())
                 for h in (3 * next)..(3 * next + 3) { a.corners.push(woven[h]) }
                 a.of.push(name)
-                a.fresh.push(!whole.at_rest || !old[at])
+                a.fresh.push(!at_rest || !old[at])
                 next += 1
             }
             at += 1
@@ -222,7 +246,7 @@ fn Assembly.add(mut a: Assembly, whole: Solid, near: Cutout, keeps: bool, woven:
         a.copy.push(3 * a.of.len() + turn)
         for k in 0..3 { a.corners.push(place + whole.corners[3 * t + (k + 3 - turn) % 3]) }
         a.of.push(name)
-        a.fresh.push(!whole.at_rest)
+        a.fresh.push(!at_rest)
     }
 }
 

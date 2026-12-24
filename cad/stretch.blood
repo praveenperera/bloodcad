@@ -208,7 +208,6 @@ fn Push.closed(b: Push, move s: Solid) -> Solid {
         let h = heights[v]
         if h > b.low { s.points[v] = s.points[v].plus(b.way.times(if h >= 0.0 { b.by } else { b.low - h })) }
     }
-    s.at_rest = false
     s
 }
 

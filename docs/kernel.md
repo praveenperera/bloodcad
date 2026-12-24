@@ -14,12 +14,27 @@ normals—outward for union, inward for cut and intersection. Faces that are flu
 rounding then lie cleanly on one side of each other, while output coordinates still come
 from the original solid.
 
-A vertex where blocks meet from all sides has no single direction that points outward
-for every incident face. If the result is damaged there, the kernel retries with that
-vertex held fixed, and then shifted the opposite way.
+A result can still have a flaw, so the kernel looks at every one. A flaw that one of the solids already had does
+not count, since no shift takes it away. If the kernel finds a new flaw, it tries again with
+another shift, and stops at the first result without one:
 
-A cleanup pass then removes specks and slivers below 0.00002 mm. Where pieces of
-a flat face overlap, it extracts their outline, splits self-intersections, and
+- **A vertex where blocks meet from all sides** has no single direction that points outward
+  for every incident face. It is held fixed, and then shifted the opposite way
+- **The shift is 0.00002 mm.** Two faces that nearly meet then count as one. No face moves farther than
+  that, so walls and gaps that a file can hold stay. This happens only when a file cannot hold any
+  result so far, and not when surfaces would then cross along their edges
+- **The second solid shifts instead of the first.** A solid that touches itself along an edge
+  passes through itself there when it grows. Flush faces then belong to the second solid, so
+  the kernel does this only when there is no other result that a file can hold
+
+The flaws are, from the mildest to the worst: surfaces that pass through each other by so little that every
+file takes them, triangles that lost the border between two faces, results that a file holds only where they
+are and maybe not after a move, and walls, gaps and edges too thin for a file. When every shift leaves one,
+you get the solid with the mildest flaw, or `Tangled` when no result was sound.
+
+A cleanup pass then removes specks and slivers below 0.00002 mm, and separate pieces that are thinner than that all
+over. It also removes loose crumbs and needles thinner than 0.0002 mm that ended up inside of the material, and
+hollows like that in the open. Where pieces of a flat face overlap, it extracts their outline, splits self-intersections, and
 retriangulates. Cleanup can damage a wall roughly as thin as a speck; when the
 kernel detects that, it retries with a speck threshold of 0.000002 mm and then 0.0000002
 mm.
@@ -33,7 +48,8 @@ same as when all of them take part, corner for corner. This is why a triangle ca
   a whole. A triangle whose corners all lie on one line is never left out, because rounding
   decides which way it faces.
 - **It is known to be clean and sound.** A solid that a Boolean returns remembers that all its
-  repairs came to an end and that the search for crossings, folds and films found nothing. A
+  repairs came to an end and that the search for crossings, folds and films found nothing. It does so
+  with a digest of its points, triangles and face numbers, so any change of them ends it. A
   repair looks only at the triangles around the corners of a triangle and of its neighbors. So
   every triangle that is new, or has a new one there, gets another look, and all others would
   get the same answer. The search for crossings, folds and films takes every new triangle
@@ -41,7 +57,7 @@ same as when all of them take part, corner for corner. This is why a triangle ca
 
 A solid does not count as clean while a place in it is so close to a limit that rounding could
 decide it another way. Moving a solid, giving its faces other numbers or reading it from a file
-takes the mark back too. The next Boolean then looks at all of it once more.
+has the same effect. The next Boolean then looks at all of it once more.
 
 ## Faces that should meet
 
@@ -50,8 +66,10 @@ it by 0.0000000000000002 mm. Because of the perturbation above, faces closer tha
 mm count as meeting in all three operations, rotated or not, regardless of how
 their coordinates were computed or which solid comes first.
 
-Any wider gap stays a gap. The result is then exact for the input numbers, though it may
-not match what you intended: a union of two separate bodies, or a hole with an invisible skin
+A gap or wall between 0.000001 and 0.00002 mm is thinner than a file can hold, so it usually goes away too.
+A wider one stays, but where new edges end less than 0.0001 mm apart, cleanup can take away a spot of it up to
+0.00006 mm thick. The result is then exact for the input numbers, though it may not match what you
+intended: a union of two separate bodies, or a hole with an invisible skin
 across its floor. Check when a part must come out as one body:
 
 - `union(base, post)?.shell_count()` counts separate shells
@@ -84,13 +102,13 @@ surface under the number of another face.
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | `mixed` | Random shapes at random angles | 6,000 | 0 | 0 | 0 | 0 |
 | `turned-grid` | Blocks on one grid, turned so nothing is exact | 6,000 | 0 | 0 | 0 | 0 |
-| `nearly-flush` | Faces 1e-3 to 1e-13 mm apart | 6,000 | 0 | 0 | 8 | 0 |
+| `nearly-flush` | Faces 1e-3 to 1e-13 mm apart | 6,000 | 0 | 0 | 0 | 0 |
 | `touching` | Contact at a corner, an edge, a face or a curve | 6,000 | 0 | 0 | 0 | 0 |
 | `thin` | Needles, sheets and wedges down to a micron | 6,000 | 0 | 0 | 0 | 0 |
 | `curved` | Round shapes that share an axis, a radius or a center | 6,000 | 0 | 0 | 0 | 0 |
-| `echo` | A shape and its own copy, moved or turned by almost nothing | 6,000 | 0 | 0 | 124 | 0 |
+| `echo` | A shape and its own copy, moved or turned by almost nothing | 6,000 | 0 | 0 | 76 | 0 |
 | `scale` | Tiny and huge shapes, and shapes far from the origin | 6,000 | 0 | 0 | 0 | 0 |
-| `corner` | Blocks that meet in one corner from all sides, against others that miss them by almost nothing | 6,000 | 0 | 3 | 20 | 0 |
+| `corner` | Blocks that meet in one corner from all sides, against others that miss them by almost nothing | 6,000 | 0 | 0 | 0 | 0 |
 
 ### Too thin for a file
 
@@ -106,8 +124,9 @@ gap, or wedge, causing a slicer to drop it or fill the wrong side. `to_stl` and
   direction, and a sliver along a sharp edge is close to its neighbor however far the edge is open. So these count only
   if the surface also comes that close to itself over more than 0.01 mm
 
-A wedge sharper than 0.1 degrees may pass or fail depending on its triangulation. Most
-refused results come from cutting a shape with an almost identical copy, which leaves a thin film. `check` detects folds by the same rule in its own code.
+A wedge sharper than 0.1 degrees may pass or fail depending on its triangulation. Nearly all
+refused results come from cutting a shape with a copy that is turned by less than 0.01 degrees. What is left really is a
+film of 0.00005 to 0.0005 mm, so the refusal is right. The others are crescents that end in a tip about as thin. `check` detects folds by the same rule in its own code.
 
 `check` also finds bodies in one file that overlap with their sides in the same planes, such as two boxes where one starts
 0.01 mm before the other ends. Their triangles meet only along edges, as they do when bodies touch. So `check` counts how
@@ -157,7 +176,7 @@ face that each one names. A spot counts as misnamed when it lies more than 0.000
 mm from that face, or looks another way and is wider than that. The surface itself
 is right in these cases. They come from flush faces, equal only up to rounding, that folded over
 each other. The kernel fills both as one patch, and the border between them can
-move.
+move. The kernel notices when a new triangle covers more than one face, and tries another shift.
 
 ### With nothing left out
 
@@ -169,6 +188,12 @@ out, and both have to give the same corners, triangles and face numbers. In
 `stress chains all 500000 1500` and `stress chains all 2000000 6000` they did in all 1,350,000
 steps. `stress cuts ball 998 200` does the same with 200 pits, one after the other, in a ball of
 997,002 triangles, and `stress cuts lattice 997 200` in a lattice of 999,312. No cut differed.
+
+`blood run tests.main -- both-ways` does this for the Booleans inside the other features. It copies the
+code, turns on `BOTH_WAYS` in `cad/boolean.blood`, and runs the tests of `cad`, `kit` and `stress` and
+some of the campaigns below: skins, sweeps, pipes, springs, pockets, grilles, shadows and fewer triangles.
+A normal build has no trace of it. Add `cad`, `kit`, `stress`, `features` or `simplify` to run only those parts. It takes a
+few times as long as the same work without it, so a whole run of the checks leaves it out.
 
 ### Fewer triangles
 
@@ -196,15 +221,14 @@ per pair by summing angles, and lets `check` read the file of every solid. This 
 | --- | --- | ---: | ---: |
 | `grid` | Blocks and round bars on a common grid | 3,000 | 0 |
 | `turned` | The same, turned so nothing is exact | 3,000 | 0 |
-| `flush` | Shared edges that miss by 1e-10 to 0.1 mm | 3,000 | 2 |
+| `flush` | Shared edges that miss by 1e-10 to 0.1 mm | 3,000 | 0 |
 | `walls` | Frames with walls from 0.4 to 0.6 mm | 3,000 | 0 |
 | `sizes` | Large and small shapes in one drawing | 3,000 | 1 |
 | `bent` | Ellipses, dented polygons and smooth curves | 3,000 | 0 |
 
-In all 3 a step failed with an error, though a result exists. They have strips of
-0.00002 mm, or arcs of 0.002 mm on a part of 400 mm. No area and no point was
-wrong, and no solid was damaged. Besides these, 744 results were refused because
-outlines met in a single corner.
+In the one, `to_stl` refused a solid that has arcs of 0.002 mm on a part of 400 mm. No area and no
+point was wrong, and no solid was damaged. Besides this, 745 results were refused, nearly all because
+outlines met in a single corner, and a few because a wall or neck was thinner than 0.0001 mm.
 
 `stress strokes` opens the capitals and digits of a bold font: it shrinks each
 letter by 20 distances up to 1.97 mm, grows it again and takes the result away
@@ -292,17 +316,18 @@ none was wrong. 3 shadows were refused with `Unclear`, all of two copies of one 
 - **`Sketch`** solves up to a few dozen points numerically, starting from a guess
 - **Booleans** do not see surfaces of one solid that cross at nothing but edges and corners. `Solid.self_crossing`
   does, and every other operation that can bend a surface through itself asks it
-- **Faces that miss each other by about 0.000001 mm** can be refused with `Tangled`,
-  most of all next to a corner in which blocks meet from all sides. That happens in
-  about 1 of 1,500 pairs of `corner`, and hardly ever in the other families
+- **A Boolean can return a solid that `to_stl` refuses**, when what is left really is too thin for a file.
+  It does not fail there, because the next Boolean may join the thin part to something thicker
+- **A Boolean can still refuse with `Tangled`** where faces miss each other by about 0.000001 mm. This happened in 4 of
+  140,000 steps with blocks made to miss like that
 - **`check parts`** can miss thin overlaps of two parts. Below seven spots of every triangle, and where
   triangles cross, it tries a ball that has to fit into both solids, 0.0004 mm across,
   or 0.001 mm for bodies of one part. A thinner overlap, or one that misses all spots,
   stays unseen. A body of 0.03 mm that is barely thick enough can miss them. `print`
   searches everywhere, and refuses such bodies before it writes the file
-- **Many cuts one after the other** still copy the part each time, 0.1 to 0.2 seconds for a
+- **Many cuts one after the other** still copy the part each time, 0.2 to 0.3 seconds for a
   million triangles. Use one `cut_all` with all tools when no cut depends on the one before. It
-  takes a fifth to two fifths of the time
+  takes a seventh to a third of the time
 - **A face at an angle with thousands of narrow strips around it is slow to cut.** A bore
   through an upright cylinder with 10,000 strips takes 0.2 seconds, and through one that is turned
   every way about 4 seconds. The normal tolerances give a few hundred strips
@@ -320,14 +345,14 @@ Large parts, as processor time on one core:
 
 | Step | Time | Memory |
 | --- | ---: | ---: |
-| Make a ball of 100,000 triangles and cut it by its copy | 0.3 s | 85 MB |
-| The same with 1,000,000 triangles | 3.3 s | 660 MB |
-| Make a ball of 1,000,000 triangles and cut 200 pits into it, one after the other | 25 s | 530 MB |
-| The same with a lattice of 1,000,000 triangles | 37 s | 570 MB |
-| Make the ball and cut the 200 pits with one `cut_all` | 5 s | 580 MB |
-| Make the lattice and cut the 200 pits with one `cut_all` | 15 s | 640 MB |
+| Make a ball of 100,000 triangles and cut it by its copy | 0.4 s | 85 MB |
+| The same with 1,000,000 triangles | 5.4 s | 630 MB |
+| Make a ball of 1,000,000 triangles and cut 200 pits into it, one after the other | 40 s | 570 MB |
+| The same with a lattice of 1,000,000 triangles | 53 s | 580 MB |
+| Make the ball and cut the 200 pits with one `cut_all` | 6 s | 560 MB |
+| Make the lattice and cut the 200 pits with one `cut_all` | 18 s | 620 MB |
 | Make the ball, write it as a 3MF and read that again | 5 s | 420 MB |
-| Join 1,000 separate balls of 2,000 triangles each with `join_all` | 27 s | 950 MB |
+| Join 1,000 separate balls of 2,000 triangles each with `join_all` | 30 s | 900 MB |
 | Join 1,000 balls that touch their neighbors | 19 s | 800 MB |
 | Bore through an upright cylinder with 10,000 strips | 0.2 s | 33 MB |
 | Cut 300 holes into a plate, one after the other | 3.4 s | 27 MB |

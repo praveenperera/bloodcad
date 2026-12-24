@@ -3,6 +3,8 @@ namespace tests
 const USAGE: str = "usage: blood run tests.main -- [kernel|stress|library|programs|ladder]   every check, or those of a part
        blood run tests.main -- only NAME ...                             some checks, and what they need
        blood run tests.main -- parity [--write]                          the cases against brepjs, and docs/parity.tsv
+       blood run tests.main -- both-ways [cad|kit|stress|features|simplify]
+                                                                         every Boolean also with nothing left out, not in a whole run
        blood run tests.main -- list                                      the names of the checks"
 
 /// What the command line asks for
@@ -11,6 +13,7 @@ const USAGE: str = "usage: blood run tests.main -- [kernel|stress|library|progra
     Of(Part)
     Only(Vec<Check>)
     Parity { write: bool }
+    BothWays(Vec<Both>)
     List
 }
 
@@ -28,6 +31,7 @@ fn Wish.parse(args: [str]) -> Wish fails { Misuse } {
         return .Only(wanted)
     }
     if args[0] == "parity" && (args.len() == 1 || (args.len() == 2 && args[1] == "--write")) { return .Parity { write: args.len() == 2 } }
+    if args[0] == "both-ways" && chosen_both(args[1..args.len()]) is .Some(parts) { return .BothWays(parts) }
     if args.len() == 1 {
         if args[0] == "list" { return .List }
         for part in all_parts() { if part.name() == args[0] { return .Of(part) } }
@@ -39,7 +43,11 @@ fn Wish.parse(args: [str]) -> Wish fails { Misuse } {
 fn Part.checks(part: Part) -> Vec<Check> { [one.check for one in every_check() if one.parts.contains(part)] }
 
 fn obey(wish: Wish) -> bool needs { Shop, std.sys.Clock, std.sys.Env } fails { Fault, std.sys.IoError } {
-    if wish is .List { for one in every_check() { steps.tell("${one.name}  (${std.text.join([part.name() for part in one.parts], ", ")})") }; return true }
+    if wish is .List {
+        for one in every_check() { steps.tell("${one.name}  (${std.text.join([part.name() for part in one.parts], ", ")})") }
+        steps.tell("both-ways  (a command of its own, not part of a whole run)")
+        return true
+    }
     if !std.sys.Fs.exists("cad/package.blood")? { fail Fault { why: "run this in the folder of BloodCAD" } }
     std.sys.Fs.make_dir_all("build/db")?
     steps.alone("build/db/tests.lock", "waiting for another run of the checks", { => in_order(wish)? })?
@@ -62,12 +70,13 @@ fn in_order(wish: Wish) -> bool needs { Shop, std.sys.Clock, std.sys.Env } fails
     let all: Vec<Check> = [one.check for one in every_check()]
     let good = match wish {
         .Parity { write } => parity(room, write)?
+        .BothWays(parts) => { both_ways(room, parts)?; true }
         .Only(checks) => Plan.of(checks).run(room)?
         .Of(part) => Plan.of(part.checks()).run(room)?
         .All | .List => Plan.of(all).run(room)?
     }
     if good { forget(work)? } else { steps.tell("== what they made is in $work, until the next run") }
-    if good && !(wish is .Parity { .. }) { steps.tell("== ${wish.name()} checks passed") }
+    if good && !(wish is .Parity { .. } | .BothWays(_)) { steps.tell("== ${wish.name()} checks passed") }
     good
 }
 
