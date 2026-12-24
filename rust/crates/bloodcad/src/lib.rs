@@ -69,7 +69,10 @@ pub use bloodcad_units::{
 pub use bounds::{Bounds2, Bounds3};
 pub use budget::Budget;
 pub use design::Design;
-pub use detail::{Projected, Projection, Skin};
+pub use detail::{
+    Grip, GripEnd, GripPattern, Gripped, HeightMap, OpenEnds, Projected, Projection, Skin, Texture,
+    TextureSpan, Textured, WholeSkin,
+};
 pub use digest::Digest;
 pub use drawing::{Drawing, Loop};
 pub use export::Export;
@@ -129,6 +132,10 @@ struct MeasuringGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/detail.md")]
 struct DetailGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/textures.md")]
+struct TexturesGuide;
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/fields.md")]

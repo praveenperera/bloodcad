@@ -53,5 +53,9 @@ fn main() -> bloodcad::Result<()> {
 - `raised_along` and `engraved_along` work on every shape. The surface may lean until a line of the drawing gets 1.25 times as long.
   `Projection::from(plane).with_stretch(1.6)?` allows more
 - `solid.unrolled_at` gives the edge of a face as a drawing. Change it, and lay it back with its `skin()`, as for a frame
+- Text is a drawing as well: `font.draw_with("MAX", mm(6.0), &options)?`. Around a cone a straight line of text climbs away from the edge.
+  Set `bend` of its options to `skin.bend()` and it stays level
 - `with_new_faces_named("label", &before)` names the faces of a detail for later steps, see [faces.md](faces.md)
 - Give all areas that belong together in one call. Areas that meet on the surface are refused
+
+Grooves for the hand and patterns all over a face are in [textures.md](textures.md).
