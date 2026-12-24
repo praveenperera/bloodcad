@@ -12,13 +12,8 @@ use crate::vector::V3;
 pub(crate) fn closest_on_triangle(p: V3, [a, b, c]: [V3; 3]) -> V3 {
     let n = (b - a).cross(c - a);
     let nn = n.dot(n);
-    if nn > 0.0 {
-        let is_inside = n.dot((b - a).cross(p - a)) >= 0.0
-            && n.dot((c - b).cross(p - b)) >= 0.0
-            && n.dot((a - c).cross(p - c)) >= 0.0;
-        if is_inside {
-            return p - n * ((p - a).dot(n) / nn);
-        }
+    if nn > 0.0 && is_above(p, [a, b, c], n) {
+        return p - n * ((p - a).dot(n) / nn);
     }
     let first = closest_on_segment(p, a, b);
     [closest_on_segment(p, b, c), closest_on_segment(p, c, a)]
@@ -32,7 +27,15 @@ pub(crate) fn closest_on_triangle(p: V3, [a, b, c]: [V3; 3]) -> V3 {
         })
 }
 
-fn closest_on_segment(p: V3, a: V3, b: V3) -> V3 {
+/// Whether a point lies straight above or below a triangle with the normal `n`, or on its rim
+pub(crate) fn is_above(p: V3, [a, b, c]: [V3; 3], n: V3) -> bool {
+    n.dot((b - a).cross(p - a)) >= 0.0
+        && n.dot((c - b).cross(p - b)) >= 0.0
+        && n.dot((a - c).cross(p - c)) >= 0.0
+}
+
+/// The point of a segment nearest to `p`
+pub(crate) fn closest_on_segment(p: V3, a: V3, b: V3) -> V3 {
     let d = b - a;
     let dd = d.dot(d);
     if dd > 0.0 {
@@ -126,5 +129,29 @@ impl Solid {
             }
         }
         self.winding_at(spot).round() as i64
+    }
+}
+
+/// A solid that is ready to tell the nearest places of its surface for many points
+#[derive(Clone, Debug)]
+pub struct Nearby<'s> {
+    solid: &'s Solid,
+    tree: BoxTree,
+}
+
+impl Solid {
+    /// Prepares for the nearest places to many points
+    pub fn nearby(&self) -> Nearby<'_> {
+        Nearby {
+            solid: self,
+            tree: self.tree(0.0),
+        }
+    }
+}
+
+impl Nearby<'_> {
+    /// The place of the surface that is nearest to a point
+    pub fn nearest(&self, p: V3) -> V3 {
+        self.solid.nearest_point(&self.tree, p)
     }
 }

@@ -95,6 +95,8 @@ pub enum ShapeErrorKind {
     CornerTooLarge,
     /// Faces that do not lie in one plane
     NotFlat,
+    /// A face or an edge that was picked on another solid
+    WrongSolid,
     /// The budget of the run is used up
     OverBudget(Limit),
 }
@@ -174,6 +176,7 @@ impl fmt::Display for ShapeErrorKind {
             Self::NoCorner => "there is no corner to cut",
             Self::CornerTooLarge => "a cut corner is larger than the edges beside it",
             Self::NotFlat => "the faces do not lie in one plane",
+            Self::WrongSolid => "a face or an edge was picked on another solid",
             Self::OverBudget(Limit::Time) => "the time of the budget is over",
             Self::OverBudget(Limit::Triangles) => {
                 "a solid has more triangles than the budget allows"

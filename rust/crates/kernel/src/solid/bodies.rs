@@ -6,6 +6,7 @@ use super::shells::{Shell, Shells};
 use super::{Rest, Solid};
 use crate::bounds::Bounds;
 use crate::ids::{Id, PointId, Side, Table, Triangle};
+use crate::mesh::Mesh;
 use crate::tree::BoxTree;
 
 /// The surfaces of a solid as solids of their own, to find the body that a cavity belongs to
@@ -86,6 +87,15 @@ impl Solid {
             .filter(|&(i, &body)| body == i)
             .map(|(i, _)| self.without(&shells.of.map(|&t| owner[t] != i)))
             .collect()
+    }
+
+    /// Every closed surface as a mesh, at least one
+    ///
+    /// Those around cavities come too. They face inward, so their volume is below zero.
+    /// [`Solid::bodies`] keeps cavities with their body
+    pub fn surfaces(&self) -> Vec<Mesh> {
+        let surfaces = self.split_shells(&self.shells());
+        surfaces.iter().map(Self::to_mesh).collect()
     }
 
     fn split_shells(&self, shells: &Shells) -> Table<Shell, Self> {

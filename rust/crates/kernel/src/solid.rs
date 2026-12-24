@@ -248,6 +248,12 @@ impl Solid {
         self.corners[h] < self.corners[self.pair[h]]
     }
 
+    /// The side that stands for the edge at side `h`
+    #[inline]
+    pub(crate) fn leader(&self, h: Side) -> Side {
+        if self.leads(h) { h } else { self.pair[h] }
+    }
+
     /// Twice the area as a vector along the outward normal of a triangle
     #[inline]
     pub fn normal(&self, t: Triangle) -> V3 {
