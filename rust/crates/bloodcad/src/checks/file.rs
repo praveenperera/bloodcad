@@ -178,7 +178,7 @@ pub(super) fn sharing_bodies(meshes: &[NamedMesh]) -> Result<Vec<(usize, usize)>
     outside_budget(|| overlapping(meshes))
 }
 
-fn closed(
+pub(super) fn closed(
     [edges, flat]: [&check::Answer<u64>; 2],
     inside_out: &check::Answer<InsideOut>,
     piece: &Piece,
@@ -214,7 +214,7 @@ fn closed(
     }
 }
 
-fn crossed(
+pub(super) fn crossed(
     [crossing, skins]: [&check::Answer<Pairs>; 2],
     folded: &check::Answer<u64>,
     piece: &Piece,
@@ -270,7 +270,7 @@ fn crossed(
 
 /// Whether two bodies in the file of one share material, which triangles that only touch or lie apart
 /// do not show. None for a single piece, which has nothing to share with
-fn sharing(
+pub(super) fn sharing(
     shared: &check::Answer<Point>,
     pieces: usize,
     piece: &Piece,
