@@ -10,7 +10,7 @@ use super::super::Outcome::{Failed, Passed};
 use super::super::relation::Relation;
 use super::*;
 use crate::require::FitRule;
-use crate::{Fit, Sides};
+use crate::{Fit, FitSide, Sides};
 
 /// A block and a second one beside it. Below zero, they overlap
 fn pair(gap: f64) -> [Part; 2] {
@@ -550,7 +550,155 @@ fn no_fit_passes_when_the_budget_ends_before_it_is_measured() {
     let answers = too_late(vec![cup, lid], fits);
     // the overlap, one for each fit, and one for each side
     assert_eq!(answers.len(), 1 + 3 + 4);
+    let (hinge, [left, right]) = hinge(0.3);
+    let fit = PartFit::clearance(left, right, exact(0.3)).unwrap();
+    let along = Sides::Along(crate::Direction::X);
+    let mut bodies = too_late(vec![hinge], vec![fit.on_sides(along).unwrap()]);
+    // there is nothing on the other side of the second body, which takes no time to tell
+    assert_eq!(outcome(&bodies.remove(1)), Some(Failed));
+    assert_eq!(bodies.len(), 2);
+    let answers = [answers, bodies].concat();
     for a in &answers {
         assert_eq!((a.verdict, number(a)), (Verdict::NotClear, None), "{a}");
+    }
+}
+
+fn spot(x: f64, y: f64, z: f64) -> crate::Point3 {
+    crate::Point3::new(mm(x), mm(y), mm(z))
+}
+
+/// Two plates that print side by side as one part, with a gap in the middle, and a point in each
+fn hinge(gap: f64) -> (Part, [FitSide; 2]) {
+    let right = span((gap / 2.0, 20.0), (0.0, 10.0), (0.0, 5.0));
+    let left = span((-20.0, -gap / 2.0), (0.0, 10.0), (0.0, 5.0));
+    let hinge = part("hinge", &joined(&left, &right));
+    let hinge = hinge.with_pieces(2).unwrap();
+    let bodies = [-10.0, 10.0].map(|x| hinge.body_at(spot(x, 5.0, 2.0)).unwrap());
+    (hinge, bodies)
+}
+
+#[test]
+fn the_gap_between_two_bodies_of_one_part_is_measured() {
+    let (hinge, [left, right]) = hinge(0.3);
+    let ask = |gap: f64| PartFit::clearance(&left, &right, exact(gap)).unwrap();
+    let judge = |fit| answers_with(&Printer::unmeasured(), vec![hinge.clone()], vec![fit]);
+    let names = "It is about hinge body 1 around (-10.075, 5, 2.5) and hinge body 2 around (10.075, 5, 2.5)";
+    for (wanted, came) in [(0.3, Passed), (0.4, Failed)] {
+        let told = of(Subject::Clearance, judge(ask(wanted))).remove(0);
+        assert_is(&told, Subject::Clearance, came, 0.3);
+        assert_eq!(told.id(), "clearance:hinge+hinge");
+        assert_says(&told, names);
+    }
+    // the bodies have sides like whole parts
+    let along = ask(0.3)
+        .on_sides(Sides::Along(crate::Direction::X))
+        .unwrap();
+    let sides = of(Subject::SideGap, judge(along));
+    assert_eq!(
+        (outcome(&sides[0]), number(&sides[0])),
+        (Some(Failed), None)
+    );
+    assert_is(&sides[1], Subject::SideGap, Passed, 0.3);
+    assert_says(
+        &sides[1],
+        "from hinge body 2 around (10.075, 5, 2.5) towards -x, where they would meet at (",
+    );
+}
+
+#[test]
+fn a_part_may_meet_one_body_of_another_one() {
+    let (hinge, [left, right]) = hinge(0.3);
+    let block = part("block", &span((2.0, 8.0), (2.0, 8.0), (5.0, 9.0)));
+    let told = |body: &FitSide| {
+        let fit = PartFit::rests_on(&block, body).unwrap();
+        let parts = vec![hinge.clone(), block.clone()];
+        let all = answers_with(&Printer::unmeasured(), parts, vec![fit]);
+        of(Subject::RestsOn, all).remove(0)
+    };
+    assert_is(&told(&right), Subject::RestsOn, Passed, 0.0);
+    // the other leaf does not hold it, though the hinge does
+    let other = told(&left);
+    assert_eq!((outcome(&other), number(&other)), (Some(Failed), None));
+    assert_says(&other, "It is about block and hinge body 1 around (");
+}
+
+#[test]
+fn a_fit_with_bodies_needs_two_of_them_and_a_point_well_inside_of_one() {
+    let (hinge, [left, right]) = hinge(0.3);
+    let fault = |made: crate::Result<PartFit>| made.unwrap_err();
+    let whole = fault(PartFit::clearance(&hinge, &right, exact(0.3)));
+    assert_eq!(whole.code, crate::FaultCode::BadOptions);
+    assert!(whole.reason.contains("two bodies of one part"), "{whole}");
+    let same = hinge.body_at(spot(15.0, 5.0, 2.0)).unwrap();
+    let same = fault(PartFit::clearance(&right, same, exact(0.3)));
+    assert_eq!(
+        same.to_string(),
+        "part hinge: both points are in the same body [bad_options]"
+    );
+    let nowhere = hinge.body_at(spot(0.0, 0.0, 100.0)).unwrap_err();
+    assert_eq!(nowhere.code, crate::FaultCode::NotFound);
+    assert_eq!(
+        nowhere.to_string(),
+        "part hinge: 0 of its 2 bodies have the point (0, 0, 100) in them [not_found]. Hint: give a point well inside of one body, where the part goes in the finished object"
+    );
+    for x in [f64::NAN, f64::INFINITY, 1e300] {
+        assert!(hinge.body_at(spot(x, 5.0, 2.0)).is_err(), "{x}");
+    }
+    assert!(cut_in_two().body_at(spot(0.0, 0.0, 5.0)).is_err());
+
+    // the design has another part of that name, whose bodies lie elsewhere
+    let fit = PartFit::clearance(&left, &right, exact(0.3)).unwrap();
+    let design = |hinge: Part| {
+        Design::new(
+            &Printer::unmeasured(),
+            vec![hinge],
+            vec![fit.clone()],
+            vec![],
+        )
+    };
+    assert!(design(hinge.clone()).is_ok());
+    let aside = hinge.with_place(Move(Affine::shift(v3(0.0, 50.0, 0.0))));
+    let refused = design(aside.unwrap()).unwrap_err();
+    assert_eq!(refused.code, crate::FaultCode::NotFound);
+    let one = part("hinge", &span((-20.0, 20.0), (0.0, 10.0), (0.0, 5.0)));
+    let refused = design(one).unwrap_err();
+    assert_eq!(refused.reason, "both points are in the same body");
+}
+
+#[test]
+fn a_point_names_a_body_only_where_the_numbers_of_a_file_cannot_move_it_out() {
+    let pair = joined(
+        &span((0.0, 10.123_455_5), (0.0, 10.0), (0.0, 5.0)),
+        &span((11.0, 20.0), (0.0, 10.0), (0.0, 5.0)),
+    );
+    let pair = part("pair", &pair).with_pieces(2).unwrap();
+    for x in [10.124_455_3, 10.123_455_5, 10.123] {
+        assert!(pair.body_at(spot(x, 5.0, 1.0)).is_err(), "{x}");
+    }
+    let left = pair.body_at(spot(10.122, 5.0, 1.0)).unwrap();
+    let right = pair.body_at(spot(15.0, 5.0, 1.0)).unwrap();
+    let fit = PartFit::clearance(&left, &right, exact(0.8765)).unwrap();
+    let all = answers_with(&Printer::unmeasured(), vec![pair], vec![fit]);
+    assert_eq!(outcome(&of(Subject::Clearance, all)[0]), Some(Passed));
+
+    // near 65536 a file only holds every 0.0078 mm, so the point is in no body there
+    let far = joined(
+        &span((65_526.0, 65_536.003), (0.0, 10.0), (0.0, 5.0)),
+        &span((65_537.0, 65_547.0), (0.0, 10.0), (0.0, 5.0)),
+    );
+    let far = part("far", &far).with_pieces(2).unwrap();
+    let left = far.body_at(spot(65_536.001_5, 5.0, 1.0)).unwrap();
+    let right = far.body_at(spot(65_540.0, 5.0, 1.0)).unwrap();
+    let fit = PartFit::clearance(&left, &right, exact(1.0)).unwrap();
+    let fit = fit.on_sides(Sides::Along(crate::Direction::X)).unwrap();
+    let all = answers_with(&Printer::unmeasured(), vec![far], vec![fit]);
+    for subject in [Subject::Clearance, Subject::SideGap] {
+        let told = of(subject, all.clone());
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0].verdict, Verdict::NotClear);
+        assert_says(
+            &told[0],
+            "0 bodies of far have the point (65536.0015, 5, 1) in them",
+        );
     }
 }

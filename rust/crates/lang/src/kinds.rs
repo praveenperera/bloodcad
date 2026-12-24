@@ -313,6 +313,7 @@ kinds! { $
         Body Bodies body all_body: bloodcad::Body,
         Part Parts part all_part: bloodcad::Part,
         PartFit PartFits part_fit all_part_fit: bloodcad::PartFit,
+        FitSide FitSides fit_side all_fit_side: bloodcad::FitSide,
         Requirement Requirements requirement all_requirement: bloodcad::Requirement,
         Printer Printers printer all_printer: bloodcad::Printer,
         Design Designs design all_design: bloodcad::Design,

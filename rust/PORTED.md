@@ -134,6 +134,7 @@ What a design asks about two of its parts is in the package `kit`, and here in `
 | Blood | Rust | State |
 | --- | --- | --- |
 | `kit/sides`, `Sides` of `kit/design` | `Sides`, `PartFit::on_sides`, `checks/fits/sides.rs` | Changed: a side that nothing is proven about is `not_clear` instead of failed. Both do not pass. A part that is cut into pieces has a `side-gap` that is `not_supported` |
+| `PartName.body_at`, `Design.misnamed` of `kit/movement` | `FitSide`, `Part::body_at` in `require/side.rs`, `checks/fits/bodies.rs` | Changed: the point is looked up where it is written, and again by the design. A press fit takes only parts, so one between bodies cannot be written down. When rounding in a file moves the point out of the body, the answer is `not_clear`. An answer has the names of the parts, and tells the bodies in its text |
 
 ## A fault of Blood that Rust does not have
 

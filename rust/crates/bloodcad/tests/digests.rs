@@ -63,6 +63,10 @@ fn different() -> Vec<Design> {
     let clearance = |gap| PartFit::clearance(&base(), &lid(), gap).unwrap();
     let exact = |gap| PartFit::clearance(&base(), &lid(), Clearance::new(mm(gap)).unwrap());
     let on_sides = |sides| clearance(Fit::Sliding).on_sides(sides).unwrap();
+    let on_body = |z| {
+        let body = base().body_at(up(z)).unwrap();
+        PartFit::clearance(body, &lid(), Fit::Sliding).unwrap()
+    };
     let within = |most| Clearance::new(mm(most)).unwrap();
     let density = Density::grams_per_cm3;
     let sizes = |x: f64, y: f64, z: f64| {
@@ -157,6 +161,8 @@ fn different() -> Vec<Design> {
         with_fit(on_sides(Sides::Along(Direction::X))),
         with_fit(on_sides(Sides::Along(Direction::Z))),
         with_fit(on_sides(Sides::Around(Direction::Z))),
+        with_fit(on_body(0.0)),
+        with_fit(on_body(1.0)),
         // requirements
         with_rule(Requirement::volume_at_most(&base(), Volume::mm3(7e3)).unwrap()),
         with_rule(Requirement::volume_at_most(&lid(), Volume::mm3(7e3)).unwrap()),

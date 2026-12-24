@@ -1,5 +1,7 @@
 //! What a design asks of its parts
 
+mod side;
+
 use bloodcad_units::{Clearance, Density, Length, Mass, Positive, Typed, Volume};
 
 use crate::digest::{Digested, Digester};
@@ -11,6 +13,8 @@ use crate::place::Direction;
 use crate::point::Point3;
 use crate::printer::{Fit, Gap, Printer};
 use crate::text::tidy;
+
+pub use side::FitSide;
 
 /// How far a measured gap may be off, in mm, which facets of curves take up
 pub(crate) const GAP_WITHIN: f64 = 0.02;
@@ -56,8 +60,8 @@ impl Digested for Sides {
 /// Contact, clearance and press fit are separate, so a gap of zero is never a kind of clearance
 #[derive(Clone, Debug, PartialEq)]
 pub struct PartFit {
-    pub(crate) first: Name,
-    pub(crate) second: Name,
+    pub(crate) first: FitSide,
+    pub(crate) second: FitSide,
     pub(crate) rule: FitRule,
 }
 
@@ -161,20 +165,26 @@ impl GapLimits {
 }
 
 impl PartFit {
-    fn between(first: &Part, second: &Part, rule: FitRule) -> Result<Self> {
-        if first.name() == second.name() {
-            let subject = format!("part {}", first.name());
-            return Err(Fault::new(
-                FaultCode::BadOptions,
-                subject,
-                "a fit is between two different parts",
-            ));
-        }
+    fn between(first: FitSide, second: FitSide, rule: FitRule) -> Result<Self> {
+        first.differs_from(&second)?;
         Ok(Self {
-            first: first.name().clone(),
-            second: second.name().clone(),
+            first,
+            second,
             rule,
         })
+    }
+
+    /// Fails unless both sides are something else in the parts of a design, which may not be those
+    /// that the fit was made with
+    pub(crate) fn is_about(&self, parts: &[Part]) -> Result<()> {
+        if self.first.inside().or(self.second.inside()).is_none() {
+            return Ok(());
+        }
+        let own = |side: &FitSide| {
+            let part = parts.iter().find(|p| p.name() == side.part());
+            part.map_or(Ok(side.clone()), |part| side.of(part))
+        };
+        own(&self.first)?.differs_from(&own(&self.second)?)
     }
 
     /// Asks for a gap between two parts, measured as the shortest distance: a class such as
@@ -182,11 +192,16 @@ impl PartFit {
     ///
     /// The measured gap may be off by 0.02 mm, which facets of curves take up. A length has to be
     /// larger than that, or parts that touch would pass. [`Design::new`](crate::Design::new) knows
-    /// the printer, and refuses a class whose gap is too small
-    pub fn clearance(first: &Part, second: &Part, gap: impl Into<Gap>) -> Result<Self> {
-        let gap = gap.into();
+    /// the printer, and refuses a class whose gap is too small. [`Part::body_at`] gives one body of
+    /// a part that prints in place
+    pub fn clearance(
+        first: impl Into<FitSide>,
+        second: impl Into<FitSide>,
+        gap: impl Into<Gap>,
+    ) -> Result<Self> {
+        let (first, second, gap) = (first.into(), second.into(), gap.into());
         if gap == Gap::Fit(Fit::Press) {
-            let subject = format!("{}, {}", first.name(), second.name());
+            let subject = format!("{}, {}", first.part(), second.part());
             let fault = Fault::new(
                 FaultCode::NoGap,
                 subject,
@@ -261,7 +276,8 @@ impl PartFit {
 
     /// The fault with both parts in it
     fn names(&self, fault: Fault) -> Fault {
-        fault.about(format!("{}, {}", self.first, self.second))
+        let [first, second] = self.parts();
+        fault.about(format!("{first}, {second}"))
     }
 
     /// What a class of fit asks for, such as one that is an input of a model
@@ -284,14 +300,14 @@ impl PartFit {
     }
 
     /// Parts that go together with force. They may overlap by what the printer needs, but nowhere
-    /// deeper
+    /// deeper. Only whole parts press, as nobody pushes the bodies of one together
     pub fn press(first: &Part, second: &Part) -> Result<Self> {
-        Self::between(first, second, FitRule::Press)
+        Self::between(first.into(), second.into(), FitRule::Press)
     }
 
-    /// The first part lies on the second one
-    pub fn rests_on(upper: &Part, lower: &Part) -> Result<Self> {
-        Self::between(upper, lower, FitRule::RestsOn)
+    /// The first part lies on the second one, or a body of a part that prints in place on another one
+    pub fn rests_on(upper: impl Into<FitSide>, lower: impl Into<FitSide>) -> Result<Self> {
+        Self::between(upper.into(), lower.into(), FitRule::RestsOn)
     }
 
     /// The same, with the second part moved before the gap is measured
@@ -357,16 +373,17 @@ impl PartFit {
     }
 
     fn only_for_clearance(&self, what: &str) -> Fault {
-        let subject = format!("{}, {}", self.first, self.second);
-        Fault::new(
-            FaultCode::BadOptions,
-            subject,
-            format!("`{what}` is only for a clearance"),
-        )
+        let reason = format!("`{what}` is only for a clearance");
+        self.names(Fault::new(FaultCode::BadOptions, "fit", reason))
     }
 
-    /// The names of both parts
+    /// The names of both parts, which are the same for two bodies of one part
     pub fn parts(&self) -> [&Name; 2] {
+        [self.first.part(), self.second.part()]
+    }
+
+    /// Both parts, or the bodies of them that it is about
+    pub fn sides(&self) -> [&FitSide; 2] {
         [&self.first, &self.second]
     }
 }

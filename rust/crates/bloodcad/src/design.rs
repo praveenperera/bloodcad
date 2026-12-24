@@ -82,6 +82,7 @@ impl Design {
             }
         }
         for fit in &fits {
+            fit.is_about(&parts)?;
             fit.limits(printer)?;
         }
         Ok(Self {

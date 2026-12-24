@@ -106,7 +106,7 @@ impl Filed<'_> {
     }
 
     /// What each body is called, by where it is in the finished object
-    fn body_labels(&self, bodies: &[Solid]) -> Vec<String> {
+    pub(super) fn body_labels(&self, bodies: &[Solid]) -> Vec<String> {
         let name = &self.piece.name;
         let label = |(i, b): (usize, &Solid)| match bodies {
             [_] => name.to_string(),

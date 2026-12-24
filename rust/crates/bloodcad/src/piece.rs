@@ -220,6 +220,18 @@ impl PieceSet {
 }
 
 impl Part {
+    /// Its bodies where they go in the finished object. Those that lie on each other are one
+    pub(crate) fn placed_bodies(&self) -> Result<Vec<kernel::Solid>> {
+        let subject = format!("part {}", self.name());
+        if self.cut().is_some() {
+            let reason = "it is cut into pieces, and no check looks at a fit with a body of it";
+            return Err(Fault::new(FaultCode::BadOptions, subject, reason));
+        }
+        let (whole, _) = joined(self.name(), &self.bodies())?;
+        let placed = whole.moved(self.options().place.0).step(&subject)?;
+        placed.bodies().step(&subject)
+    }
+
     /// The pieces of the part, for the printer of the design
     fn pieces(&self, printer: &Printer) -> Result<PieceSet> {
         let mut out = PieceSet::default();

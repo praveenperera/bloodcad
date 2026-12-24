@@ -18,10 +18,11 @@ fn build() -> Result<Design> {
     design(parts: [cup, lid], fits: [FIT])
 }";
 
-/// The answers about a fit in a model, and its size
+/// The answers about a fit in a model, with a size if it has one
 fn answers(model: &str, fit: &str, size: &str) -> Vec<Answer> {
     let source = Source::new("example.bcad", around(&model.replace("FIT", fit)));
-    let outcome = run_with(&source, &[size]);
+    let sizes: Vec<&str> = [size].into_iter().filter(|s| !s.is_empty()).collect();
+    let outcome = run_with(&source, &sizes);
     assert!(errors(&outcome).is_empty(), "{:?}", errors(&outcome));
     let design = outcome.design.expect("a design");
     match design.verify(&Exceptions::none()) {
@@ -84,4 +85,45 @@ fn sides_that_cannot_be_measured_are_refused() {
         "cup.clearance(lid, gap: 0.2mm, within: 0.0001mm, along: X)?",
     );
     assert!(fine.contains("measured to 0.001mm"), "{fine}");
+}
+
+/// Two leaves that print side by side, with 0.3 mm between them
+const HINGE: &str = "fn build() -> Result<Design> {
+    let leaf = box(width: 10mm, depth: 10mm, height: 4mm, center: (5.15mm, 0mm, 2mm))?
+    let both = leaf.join(leaf.moved((-10.3mm, 0mm, 0mm))?)?
+    let hinge = part(\"hinge\", both, pieces: 2)?
+    let left = hinge.body_at((-5mm, 0mm, 2mm))?
+    let right = hinge.body_at((5mm, 0mm, 2mm))?
+    design(parts: [hinge], fits: [FIT])
+}";
+
+#[test]
+fn a_fit_takes_a_body_in_the_place_of_a_part() {
+    for (gap, is_good) in [("0.3mm", true), ("0.4mm", false)] {
+        let found = answers(HINGE, &format!("left.clearance(right, gap: {gap})?"), "");
+        let id = "clearance:hinge+hinge".to_owned();
+        assert_eq!(told("clearance", &found), [(id, is_good, Some(0.3))]);
+    }
+    for (fit, reason) in [
+        (
+            "hinge.clearance(right, gap: 0.3mm)?",
+            "two bodies of one part",
+        ),
+        (
+            "left.clearance(left, gap: 0.3mm)?",
+            "both points are in the same body",
+        ),
+        (
+            "left.clearance(hinge.body_at((0mm, 0mm, 9mm))?, gap: 0.3mm)?",
+            "0 of its 2 bodies have the point (0, 0, 9) in them",
+        ),
+    ] {
+        let text = refusal(HINGE, fit);
+        assert!(text.contains(reason), "{text}");
+    }
+    // nobody presses the bodies of one part together, so that is an error before anything runs
+    let press = HINGE.replace("FIT", "press(left, right)?");
+    let outcome = run_with(&Source::new("example.bcad", around(&press)), &[]);
+    let codes: Vec<_> = errors(&outcome).iter().map(|e| e.code_text()).collect();
+    assert_eq!(codes, ["type_mismatch"; 2]);
 }

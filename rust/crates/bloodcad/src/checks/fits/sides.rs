@@ -6,9 +6,9 @@ use bloodcad_kernel::{
 };
 
 use super::super::{Outcome, about, mm, unclear};
-use super::{Wanted, cannot_compare, not_whole, slid};
+use super::bodies::Both;
+use super::{Wanted, cannot_compare, slid};
 use crate::checks::file::Filed;
-use crate::name::Name;
 use crate::printer::Printer;
 use crate::report::{Answer, Limits, Subject, Verdict};
 use crate::require::{FitRule, PartFit, Sides};
@@ -58,10 +58,9 @@ pub(super) fn check(
 
 /// A clearance that asks about sides
 struct Asked<'a> {
-    parts: [&'a Name; 2],
-    first: &'a Solid,
-    /// With the move that comes before the measure
-    second: Solid,
+    both: Both<'a>,
+    /// The second part, with the move that comes before the measure
+    pulled: Solid,
     ways: Vec<Direction>,
     wanted: Wanted,
 }
@@ -69,17 +68,13 @@ struct Asked<'a> {
 impl<'a> Asked<'a> {
     /// Fails with the answer for all of its sides
     fn of(
-        filed: &'a [Filed<'_>],
+        filed: &[Filed<'_>],
         fit: &'a PartFit,
         sides: Sides,
         printer: &Printer,
     ) -> Result<Self, Box<Answer>> {
-        let parts = fit.parts();
-        let named = parts.map(|name| filed.iter().find(|f| f.piece.name == *name));
-        let [Some(first), Some(second)] = named else {
-            let are_there = named.map(|f| f.is_some());
-            return Err(Box::new(not_whole(Subject::SideGap, parts, are_there)));
-        };
+        let both = Both::of(filed, fit, Subject::SideGap)?;
+        let parts = both.parts;
         let fails = |why| {
             let answer = Answer::new(Subject::SideGap, Verdict::Fails, why);
             Box::new(about(answer, &parts))
@@ -87,19 +82,18 @@ impl<'a> Asked<'a> {
         let wanted = Wanted::of(fit, printer).map_err(|fault| fails(fault.reason.clone()))?;
         let wanted = wanted.ok_or_else(|| fails("it asks for no gap".into()))?;
         let unlike = |e| Box::new(cannot_compare(Subject::SideGap, parts, e));
-        let second = second.placed.moved(Affine::shift(wanted.pull));
+        let [_, second] = both.solids();
         Ok(Self {
-            parts,
-            first: &first.placed,
-            second: second.map_err(unlike)?,
+            pulled: second.moved(Affine::shift(wanted.pull)).map_err(unlike)?,
             ways: sides.ways().map_err(unlike)?,
+            both,
             wanted,
         })
     }
 
     /// Moves the second part this way until it meets the first one
     fn check(&self, way: Direction) -> Answer {
-        let [first, second] = self.parts;
+        let (parts, [first, second]) = (self.both.parts, &self.both.labels);
         let pulled = if self.wanted.pull.len() > 0.0 {
             let by = point_text(self.wanted.pull);
             format!(", with the second part moved by {by}")
@@ -111,10 +105,11 @@ impl<'a> Asked<'a> {
             along: way,
             ratio: 1.0,
         };
+        let [stands, _] = self.both.solids();
         // the proof covers the whole way, as a contact that is missed would make the gap look wider
-        let play = match play_of(&self.second, &[(first.as_str(), self.first)], going) {
+        let play = match play_of(&self.pulled, &[(first.as_str(), stands)], going) {
             Ok(play) => play,
-            Err(MotionError::Shape(e)) => return cannot_compare(Subject::SideGap, self.parts, e),
+            Err(MotionError::Shape(e)) => return cannot_compare(Subject::SideGap, parts, e),
             Err(e) => {
                 let why = match e {
                     MotionError::Unproven { value, .. } => format!(
@@ -124,14 +119,14 @@ impl<'a> Asked<'a> {
                     _ => "it would leave the reach".into(),
                 };
                 let text = format!("{towards}{pulled}, {why}");
-                return self.within_limits(unclear(Subject::SideGap, &self.parts, text));
+                return self.within_limits(unclear(Subject::SideGap, &parts, text));
             }
         };
         let Some(stop) = play.stop else {
             let text = format!(
                 "{towards}, it meets no more than 0.02 mm of {first}, so there is no gap on that side{pulled}"
             );
-            return self.within_limits(Outcome::Failed.answer(Subject::SideGap, &self.parts, text));
+            return self.within_limits(Outcome::Failed.answer(Subject::SideGap, &parts, text));
         };
         let gap = slid(play.travel);
         let is_good = (self.wanted.least..=self.wanted.most).contains(&gap);
@@ -145,7 +140,7 @@ impl<'a> Asked<'a> {
         Answer {
             measured: Some(mm(gap)),
             place: Some(stop.place.into()),
-            ..self.within_limits(outcome.answer(Subject::SideGap, &self.parts, text))
+            ..self.within_limits(outcome.answer(Subject::SideGap, &parts, text))
         }
     }
 

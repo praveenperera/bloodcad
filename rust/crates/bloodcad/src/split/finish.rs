@@ -12,7 +12,7 @@ use crate::piece::{Piece, PieceSet};
 use crate::place::Move;
 use crate::point::Point3;
 use crate::report::{Answer, Limits, Subject, Verdict};
-use crate::require::{FitRule, GAP_WITHIN, GapLimits, PartFit, Sides};
+use crate::require::{FitRule, FitSide, GAP_WITHIN, GapLimits, PartFit, Sides};
 
 use super::pins::{Pin, PinTool};
 use super::tails::{Tail, TailTool};
@@ -131,8 +131,8 @@ impl Finish<'_> {
             FitRule::Press
         };
         Ok(PartFit {
-            first: first.clone(),
-            second: second.clone(),
+            first: FitSide::whole(first.clone()),
+            second: FitSide::whole(second.clone()),
             rule,
         })
     }

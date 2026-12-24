@@ -1,5 +1,6 @@
 //! How the parts of the finished object sit against each other
 
+mod bodies;
 mod sides;
 
 use bloodcad_kernel::{
@@ -7,6 +8,7 @@ use bloodcad_kernel::{
 };
 use bloodcad_units::Volume;
 
+use self::bodies::Both;
 use super::file::Filed;
 use super::relation::Relation;
 use super::{Outcome, box_gap, inside, mm, unclear};
@@ -159,7 +161,6 @@ pub(super) fn check<'a>(
         .filter_map(|f| Some((f, Wanted::of(f, printer).ok()??)))
         .collect();
     check_overlaps(filed, &pressed, answers);
-    let named = |name: &Name| filed.iter().find(|f| f.piece.name == *name);
     let fits: Vec<&PartFit> = fits.collect();
     answers.extend(in_parallel(&fits, |fit| {
         let parts = fit.parts();
@@ -167,10 +168,11 @@ pub(super) fn check<'a>(
             FitRule::RestsOn => Subject::RestsOn,
             FitRule::Clearance { .. } | FitRule::Press => Subject::Clearance,
         };
-        let [Some(first), Some(second)] = parts.map(named) else {
-            return not_whole(subject, parts, parts.map(|n| named(n).is_some()));
+        let both = match Both::of(filed, fit, subject) {
+            Ok(both) => both,
+            Err(answer) => return *answer,
         };
-        let (a, b) = (&first.placed, &second.placed);
+        let [a, b] = both.solids();
         let found = match Wanted::of(fit, printer) {
             Ok(Some(wanted)) => wanted.measure(parts, a, b),
             Ok(None) => check_rest(parts, a, b),
@@ -181,21 +183,9 @@ pub(super) fn check<'a>(
                 );
             }
         };
-        found.unwrap_or_else(|e: ShapeError| cannot_compare(subject, parts, e))
+        both.told(found.unwrap_or_else(|e: ShapeError| cannot_compare(subject, parts, e)))
     }));
     sides::check(filed, &fits, printer, answers);
-}
-
-/// The answer for a fit with a part that is cut into pieces. `are_there` tells which of the two are
-/// whole
-fn not_whole(subject: Subject, parts: [&Name; 2], are_there: [bool; 2]) -> Answer {
-    let missing = parts.into_iter().zip(are_there).find(|(_, there)| !there);
-    let text = format!(
-        "{} is no single part of the finished object. It is cut into pieces, or could not be made, and no check looks at a fit with all of its pieces",
-        missing.map_or("one of the two", |(name, _)| name.as_str())
-    );
-    let answer = Answer::new(subject, Verdict::NotSupported, text);
-    super::about(answer, &parts)
 }
 
 fn cannot_compare(subject: Subject, parts: [&Name; 2], e: ShapeError) -> Answer {

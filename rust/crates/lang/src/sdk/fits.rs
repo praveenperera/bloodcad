@@ -1,11 +1,31 @@
 //! How two parts of a design go together
 
-use bloodcad::{Direction, Fault, FaultCode, Fit, Length, Part, PartFit, Point3, Result, Sides};
+use bloodcad::{
+    Direction, Fault, FaultCode, Fit, FitSide, Length, Part, PartFit, Point3, Result, Sides,
+};
 
-use super::{Gap, clearance};
-use crate::host::Registry;
+use super::{Describe, Gap, clearance, corner};
+use crate::host::{Opaque, Registry};
+
+impl Describe for FitSide {
+    fn describe(&self) -> String {
+        match self.inside() {
+            Some(inside) => format!("FitSide({}, body at {})", self.part(), corner(inside)),
+            None => format!("FitSide({})", self.part()),
+        }
+    }
+}
+
+impl Opaque for FitSide {}
 
 pub(super) fn register(all: &mut Registry) {
+    all.widening(|part: Part| FitSide::from(&part));
+    all.function(
+        "body_at",
+        "one body of a part that prints in place, such as a leaf of a hinge, for a fit. The point is 0.001mm or deeper `inside` of it, where the part goes in the finished object",
+        ["part", "inside"],
+        |part: Part, inside: Point3| part.body_at(inside),
+    );
     all.function(
         "clearance",
         "a gap between two parts: a class, or a length above 0.02mm, as parts that touch would pass below. `pulled` moves the second part before the gap is measured. It is measured where the two are closest, and with `along: X` also on the way that the second part has to the left and right, or with `around: Z` on the four ways to the sides",
@@ -19,15 +39,15 @@ pub(super) fn register(all: &mut Registry) {
             "!along",
             "!around",
         ],
-        |first: Part,
-         second: Part,
+        |first: FitSide,
+         second: FitSide,
          gap: Gap,
          pulled: Option<Point3>,
          within: Option<Length>,
          round_hole: Option<bool>,
          along: Option<Direction>,
          around: Option<Direction>| {
-            let fit = PartFit::clearance(&first, &second, gap.parse()?)?;
+            let fit = PartFit::clearance(first, second, gap.parse()?)?;
             let fit = pulled.map_or(Ok(fit.clone()), |by| fit.pulled(by))?;
             let fit = match within {
                 Some(within) => fit.within(clearance(within)?)?,
@@ -59,7 +79,7 @@ pub(super) fn register(all: &mut Registry) {
         "rests_on",
         "the first part lies on the second one",
         ["upper", "lower"],
-        |upper: Part, lower: Part| PartFit::rests_on(&upper, &lower),
+        |upper: FitSide, lower: FitSide| PartFit::rests_on(upper, lower),
     );
 }
 
