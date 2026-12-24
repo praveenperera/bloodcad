@@ -1,0 +1,118 @@
+{
+  "source": {
+    "kind": "data sheet",
+    "title": "Overture Matte PLA Technical Data Sheet",
+    "by": "Overture 3D",
+    "address": "https://overture3d.com/cdn/shop/files/OVERTURE_MATTE_PLA_TDS_EN_V5.1_0ae7a33c-dd34-49b9-a202-c6ba0fddfdcb.pdf",
+    "published": "July 2024",
+    "revision": "Version 5.1",
+    "licence": "not said",
+    "read_on": "2026-12-24",
+    "note": "It has a second table for the version with carbon fibers. That table gives the strength across the layers as 14.0 ± 0.2 (%). The unit cannot be right, so the number is no record here"
+  },
+  "shared": {
+    "product": {
+      "catalog": "overture/PLA/matte_pla",
+      "variant": "carbon_fiber_black"
+    },
+    "made": "printed",
+    "print": {
+      "printer": "not said",
+      "nozzle_mm": "not said",
+      "layer_mm": "not said",
+      "walls": "not said",
+      "infill_percent": 100,
+      "pattern": "not said",
+      "raster": "not said",
+      "nozzle_celsius": 200,
+      "bed_celsius": 40,
+      "speed_mm_s": 45
+    },
+    "conditioning": "at room temperature for 24 h",
+    "bars": "not said",
+    "test_celsius": "not said",
+    "humidity_percent": "not said",
+    "reading": "printed",
+    "found": "Mechanical properties (carbon fiber)",
+    "note": "The sheet says \"carbon fiber\", and the line has one variant with fibers"
+  },
+  "records": [
+    {
+      "id": "fibers-flat-strength",
+      "direction": "in the layers",
+      "standard": "ISO 527, GB/T 1040",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 28.8,
+        "plus_minus": 0.7,
+        "means": "not said",
+        "weakest": "not said"
+      }
+    },
+    {
+      "id": "fibers-flat-stiffness",
+      "direction": "in the layers",
+      "standard": "ISO 527, GB/T 1040",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 2945,
+        "plus_minus": 100,
+        "means": "not said",
+        "weakest": "not said"
+      }
+    },
+    {
+      "id": "fibers-flat-bending-strength",
+      "direction": "in the layers",
+      "standard": "ISO 178, GB/T 9341",
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 54.2,
+        "plus_minus": 1.4,
+        "means": "not said",
+        "weakest": "not said"
+      }
+    },
+    {
+      "id": "fibers-flat-bending-stiffness",
+      "direction": "in the layers",
+      "standard": "ISO 178, GB/T 9341",
+      "measured": {
+        "kind": "bending stiffness",
+        "unit": "MPa",
+        "average": 3216,
+        "plus_minus": 183,
+        "means": "not said",
+        "weakest": "not said"
+      }
+    }
+  ],
+  "catalog_bars": [
+    {
+      "id": "bars",
+      "products": [
+        "overture/PLA/matte_pla"
+      ],
+      "print": {
+        "printer": "not said",
+        "nozzle_mm": "not said",
+        "layer_mm": "not said",
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "not said",
+        "nozzle_celsius": 220,
+        "bed_celsius": 40,
+        "speed_mm_s": 60
+      },
+      "lines": "not said",
+      "conditioning": "at room temperature for 24 h",
+      "test_celsius": "not said",
+      "found": "The lines below the mechanical properties",
+      "note": "not said"
+    }
+  ]
+}

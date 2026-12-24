@@ -1,0 +1,1456 @@
+{
+  "source": {
+    "kind": "paper",
+    "title": "Study of Material Color Influences on Mechanical Characteristics of Fused Deposition Modeling Parts",
+    "by": "G. Gao, F. Xu, J. Xu, Z. Liu",
+    "address": "https://doi.org/10.3390/ma15197039",
+    "published": "2022, Materials 15, 7039",
+    "revision": "not said",
+    "licence": "CC BY 4.0",
+    "read_on": "2026-12-24",
+    "note": "The product line is not told, and eSUN sells several of PLA and ABS. The averages stand without a deviation"
+  },
+  "shared": {
+    "made": "printed",
+    "conditioning": "kept sealed and dry until the print",
+    "test_celsius": "not said",
+    "humidity_percent": "not said",
+    "reading": "printed",
+    "note": "At room temperature"
+  },
+  "records": [
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-pla-red-pull",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "PLA, red"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "each": [
+          47.9,
+          47.3,
+          48.1
+        ]
+      },
+      "bars": 3,
+      "standard": "ASTM D638 type I, 5 mm/min",
+      "found": "Table 3"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-pla-red-bend",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "PLA, red"
+      },
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 63.3,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D790, 2 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 250,
+        "bed_celsius": 100,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-abs-red-pull",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "ABS, red"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 24.9,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D638 type I, 5 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 250,
+        "bed_celsius": 100,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-abs-red-bend",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "ABS, red"
+      },
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 34.9,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D790, 2 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-pla-yellow-pull",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "PLA, yellow"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 51.7,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D638 type I, 5 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-pla-yellow-bend",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "PLA, yellow"
+      },
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 65.6,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D790, 2 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 250,
+        "bed_celsius": 100,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-abs-yellow-pull",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "ABS, yellow"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 22.0,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D638 type I, 5 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 250,
+        "bed_celsius": 100,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-abs-yellow-bend",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "ABS, yellow"
+      },
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 34.2,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D790, 2 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-pla-blue-pull",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "PLA, blue"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "each": [
+          49.9,
+          50.6,
+          50.4
+        ]
+      },
+      "bars": 3,
+      "standard": "ASTM D638 type I, 5 mm/min",
+      "found": "Table 3"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-pla-blue-bend",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "PLA, blue"
+      },
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 60.9,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D790, 2 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 250,
+        "bed_celsius": 100,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-abs-blue-pull",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "ABS, blue"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 21.7,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D638 type I, 5 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 250,
+        "bed_celsius": 100,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-abs-blue-bend",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "ABS, blue"
+      },
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 34.0,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D790, 2 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-pla-green-pull",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "PLA, green"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 46.5,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D638 type I, 5 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-pla-green-bend",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "PLA, green"
+      },
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 60.4,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D790, 2 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 250,
+        "bed_celsius": 100,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-abs-green-pull",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "ABS, green"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 24.0,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D638 type I, 5 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 250,
+        "bed_celsius": 100,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-abs-green-bend",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "ABS, green"
+      },
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 35.9,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D790, 2 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-pla-orange-pull",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "PLA, orange"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 50.6,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D638 type I, 5 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-pla-orange-bend",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "PLA, orange"
+      },
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 63.0,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D790, 2 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 250,
+        "bed_celsius": 100,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-abs-orange-pull",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "ABS, orange"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 20.3,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D638 type I, 5 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 250,
+        "bed_celsius": 100,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-abs-orange-bend",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "ABS, orange"
+      },
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 32.6,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D790, 2 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-pla-purple-pull",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "PLA, purple"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "each": [
+          52.6,
+          52.9,
+          51.9
+        ]
+      },
+      "bars": 3,
+      "standard": "ASTM D638 type I, 5 mm/min",
+      "found": "Table 3"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-pla-purple-bend",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "PLA, purple"
+      },
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 65.9,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D790, 2 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 250,
+        "bed_celsius": 100,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-abs-purple-pull",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "ABS, purple"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 19.9,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D638 type I, 5 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 250,
+        "bed_celsius": 100,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-abs-purple-bend",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "ABS, purple"
+      },
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 35.1,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D790, 2 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-pla-black-pull",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "PLA, black"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 43.8,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D638 type I, 5 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-pla-black-bend",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "PLA, black"
+      },
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 58.7,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D790, 2 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 250,
+        "bed_celsius": 100,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-abs-black-pull",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "ABS, black"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 18.8,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D638 type I, 5 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 250,
+        "bed_celsius": 100,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-abs-black-bend",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "ABS, black"
+      },
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 32.5,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D790, 2 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-pla-natural-pull",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "PLA, natural"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 39.9,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D638 type I, 5 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-pla-natural-bend",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "PLA, natural"
+      },
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 52.5,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D790, 2 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 250,
+        "bed_celsius": 100,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-abs-natural-pull",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "ABS, natural"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 20.6,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D638 type I, 5 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 250,
+        "bed_celsius": 100,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "esun-abs-natural-bend",
+      "product": {
+        "maker": "eSUN",
+        "line": "not said",
+        "variant": "ABS, natural"
+      },
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 33.9,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": 3,
+      "standard": "ASTM D790, 2 mm/min",
+      "found": "Table 2"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "rambery-pla-red-pull",
+      "product": {
+        "maker": "Rambery",
+        "line": "not said",
+        "variant": "PLA, red"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 37.0,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": "not said",
+      "standard": "ASTM D638 type I, 5 mm/min",
+      "found": "Table 8"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "rambery-pla-red-bend",
+      "product": {
+        "maker": "Rambery",
+        "line": "not said",
+        "variant": "PLA, red"
+      },
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 44.1,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": "not said",
+      "standard": "ASTM D790, 2 mm/min",
+      "found": "Table 8"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "rambery-pla-yellow-pull",
+      "product": {
+        "maker": "Rambery",
+        "line": "not said",
+        "variant": "PLA, yellow"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 40.4,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": "not said",
+      "standard": "ASTM D638 type I, 5 mm/min",
+      "found": "Table 8"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "rambery-pla-yellow-bend",
+      "product": {
+        "maker": "Rambery",
+        "line": "not said",
+        "variant": "PLA, yellow"
+      },
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 47.5,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": "not said",
+      "standard": "ASTM D790, 2 mm/min",
+      "found": "Table 8"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "rambery-pla-blue-pull",
+      "product": {
+        "maker": "Rambery",
+        "line": "not said",
+        "variant": "PLA, blue"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 38.4,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": "not said",
+      "standard": "ASTM D638 type I, 5 mm/min",
+      "found": "Table 8"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "rambery-pla-blue-bend",
+      "product": {
+        "maker": "Rambery",
+        "line": "not said",
+        "variant": "PLA, blue"
+      },
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 45.3,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": "not said",
+      "standard": "ASTM D790, 2 mm/min",
+      "found": "Table 8"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "rambery-pla-green-pull",
+      "product": {
+        "maker": "Rambery",
+        "line": "not said",
+        "variant": "PLA, green"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 37.7,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": "not said",
+      "standard": "ASTM D638 type I, 5 mm/min",
+      "found": "Table 8"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "rambery-pla-green-bend",
+      "product": {
+        "maker": "Rambery",
+        "line": "not said",
+        "variant": "PLA, green"
+      },
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 45.2,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": "not said",
+      "standard": "ASTM D790, 2 mm/min",
+      "found": "Table 8"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "rambery-pla-orange-pull",
+      "product": {
+        "maker": "Rambery",
+        "line": "not said",
+        "variant": "PLA, orange"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 39.7,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": "not said",
+      "standard": "ASTM D638 type I, 5 mm/min",
+      "found": "Table 8"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "rambery-pla-orange-bend",
+      "product": {
+        "maker": "Rambery",
+        "line": "not said",
+        "variant": "PLA, orange"
+      },
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 51.4,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": "not said",
+      "standard": "ASTM D790, 2 mm/min",
+      "found": "Table 8"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "rambery-pla-purple-pull",
+      "product": {
+        "maker": "Rambery",
+        "line": "not said",
+        "variant": "PLA, purple"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 40.6,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": "not said",
+      "standard": "ASTM D638 type I, 5 mm/min",
+      "found": "Table 8"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "rambery-pla-purple-bend",
+      "product": {
+        "maker": "Rambery",
+        "line": "not said",
+        "variant": "PLA, purple"
+      },
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 49.1,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": "not said",
+      "standard": "ASTM D790, 2 mm/min",
+      "found": "Table 8"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "rambery-pla-black-pull",
+      "product": {
+        "maker": "Rambery",
+        "line": "not said",
+        "variant": "PLA, black"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 35.5,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": "not said",
+      "standard": "ASTM D638 type I, 5 mm/min",
+      "found": "Table 8"
+    },
+    {
+      "print": {
+        "printer": "FUNMAT HT",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "0°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "direction": "along the lines",
+      "id": "rambery-pla-black-bend",
+      "product": {
+        "maker": "Rambery",
+        "line": "not said",
+        "variant": "PLA, black"
+      },
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 45.2,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "bars": "not said",
+      "standard": "ASTM D790, 2 mm/min",
+      "found": "Table 8"
+    }
+  ],
+  "catalog_bars": []
+}

@@ -1,0 +1,144 @@
+{
+  "source": {
+    "kind": "data sheet",
+    "title": "PolyMide CoPA Technical Data Sheet",
+    "by": "Polymaker",
+    "address": "https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyMide_CoPA_TDS_V5.4.pdf?v=1731960892",
+    "published": "not said",
+    "revision": "V5.4",
+    "licence": "not said",
+    "read_on": "2026-12-24",
+    "note": "Of all of its values the sheet says that they are typical ones for comparison, and not for design. It has one table for dry bars and one for wet bars, and the catalog has only the dry ones, without a word on it"
+  },
+  "shared": {
+    "product": {
+      "catalog": "polymide/PA6/copa",
+      "variant": "not said"
+    },
+    "made": "printed",
+    "print": {
+      "printer": "not said",
+      "nozzle_mm": "not said",
+      "layer_mm": "not said",
+      "walls": 2,
+      "infill_percent": 100,
+      "pattern": "not said",
+      "raster": "not said",
+      "nozzle_celsius": 260,
+      "bed_celsius": 50,
+      "speed_mm_s": "not said"
+    },
+    "conditioning": "annealed at 80 °C for 6 h, then in water at 60 °C for 48 h. The bars held 6.16 % of water",
+    "bars": "not said",
+    "test_celsius": "not said",
+    "humidity_percent": "not said",
+    "reading": "printed",
+    "found": "Mechanical properties (wet status)",
+    "note": "not said"
+  },
+  "records": [
+    {
+      "id": "wet-flat-strength",
+      "direction": "in the layers",
+      "standard": "ISO 527, GB/T 1040",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 34.3,
+        "plus_minus": 2.5,
+        "means": "not said",
+        "weakest": "not said"
+      }
+    },
+    {
+      "id": "wet-upright-strength",
+      "direction": "across the layers",
+      "standard": "ISO 527, GB/T 1040",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 13.7,
+        "plus_minus": 1.2,
+        "means": "not said",
+        "weakest": "not said"
+      }
+    },
+    {
+      "id": "wet-flat-stiffness",
+      "direction": "in the layers",
+      "standard": "ISO 527, GB/T 1040",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 724,
+        "plus_minus": 61,
+        "means": "not said",
+        "weakest": "not said"
+      }
+    },
+    {
+      "id": "wet-upright-stiffness",
+      "direction": "across the layers",
+      "standard": "ISO 527, GB/T 1040",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 660,
+        "plus_minus": 29,
+        "means": "not said",
+        "weakest": "not said"
+      }
+    },
+    {
+      "id": "wet-flat-bending-strength",
+      "direction": "in the layers",
+      "standard": "ISO 178, GB/T 9341",
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 22.6,
+        "plus_minus": 0.5,
+        "means": "not said",
+        "weakest": "not said"
+      }
+    },
+    {
+      "id": "wet-flat-bending-stiffness",
+      "direction": "in the layers",
+      "standard": "ISO 178, GB/T 9341",
+      "measured": {
+        "kind": "bending stiffness",
+        "unit": "MPa",
+        "average": 636,
+        "plus_minus": 11,
+        "means": "not said",
+        "weakest": "not said"
+      }
+    }
+  ],
+  "catalog_bars": [
+    {
+      "id": "bars",
+      "products": [
+        "polymide/PA6/copa"
+      ],
+      "print": {
+        "printer": "not said",
+        "nozzle_mm": "not said",
+        "layer_mm": "not said",
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "not said",
+        "nozzle_celsius": 260,
+        "bed_celsius": 50,
+        "speed_mm_s": "not said"
+      },
+      "lines": "not said",
+      "conditioning": "annealed at 80 °C for 6 h and dried for 48 h",
+      "test_celsius": "not said",
+      "found": "Mechanical properties (dry status), and how to make specimens",
+      "note": "3 layers at the top and the bottom. The drawings show a flat and an upright bar, and no pattern of lines. The same plastic is far weaker when it is wet, see the records"
+    }
+  ]
+}

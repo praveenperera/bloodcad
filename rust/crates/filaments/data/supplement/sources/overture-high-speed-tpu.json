@@ -1,0 +1,40 @@
+{
+  "source": {
+    "kind": "data sheet",
+    "title": "Overture High Speed TPU Technical Data Sheet",
+    "by": "Overture 3D",
+    "address": "https://overture3d.com/cdn/shop/files/OVERTURE__HIGH_SPEED_TPU_TDS_EN_V5.1_112e83e3-da49-495b-bd52-96b491f2fc64.pdf",
+    "published": "not said",
+    "revision": "Version 5.1",
+    "licence": "not said",
+    "read_on": "2026-12-24",
+    "note": "not said"
+  },
+  "shared": {},
+  "records": [],
+  "catalog_bars": [
+    {
+      "id": "bars",
+      "products": [
+        "overture/TPU/high_speed_tpu"
+      ],
+      "print": {
+        "printer": "not said",
+        "nozzle_mm": "not said",
+        "layer_mm": "not said",
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "not said",
+        "nozzle_celsius": 225,
+        "bed_celsius": 30,
+        "speed_mm_s": 30
+      },
+      "lines": "not said",
+      "conditioning": "at room temperature for 24 h",
+      "test_celsius": "not said",
+      "found": "The lines below the mechanical properties",
+      "note": "not said"
+    }
+  ]
+}

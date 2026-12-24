@@ -1,0 +1,511 @@
+{
+  "source": {
+    "kind": "paper",
+    "title": "Accelerated Aging Effect on Mechanical Properties of Common 3D-Printing Polymers",
+    "by": "C. G. Amza, A. Zapciu, F. Baciu, M. I. Vasile, A. I. Nicoara",
+    "address": "https://doi.org/10.3390/polym13234132",
+    "published": "2021, Polymers 13, 4132",
+    "revision": "not said",
+    "licence": "CC BY 4.0",
+    "read_on": "2026-12-24",
+    "note": "The strength and the stiffness that it gives for PETG without aging are, to the last digit, those of petg-heat-treatment-2021 with other settings, so they are the same bars, and they are written down only there. The color of the PLA is \"Blue (opaque)\", and the catalog has three blues"
+  },
+  "shared": {
+    "made": "printed",
+    "bars": 5,
+    "direction": "crossed lines",
+    "humidity_percent": 50,
+    "test_celsius": 23
+  },
+  "records": [
+    {
+      "product": {
+        "catalog": "fillamentum/PLA/extrafill",
+        "variant": {
+          "unclear": "Blue (opaque)"
+        }
+      },
+      "print": {
+        "printer": "Creality Ender-3",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "Grid",
+        "raster": "45°/-45°",
+        "nozzle_celsius": 205,
+        "bed_celsius": 45,
+        "speed_mm_s": "not said"
+      },
+      "conditioning": "none",
+      "standard": "ASTM D638-14 type I, 1 mm/min",
+      "found": "Table 2",
+      "reading": "printed",
+      "note": "not said",
+      "id": "pla-strength",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 29.54,
+        "plus_minus": 0.35,
+        "means": "standard error",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "catalog": "fillamentum/PLA/extrafill",
+        "variant": {
+          "unclear": "Blue (opaque)"
+        }
+      },
+      "print": {
+        "printer": "Creality Ender-3",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "Grid",
+        "raster": "45°/-45°",
+        "nozzle_celsius": 205,
+        "bed_celsius": 45,
+        "speed_mm_s": "not said"
+      },
+      "conditioning": "none",
+      "standard": "ASTM D638-14 type I, 1 mm/min",
+      "found": "Table 2",
+      "reading": "printed",
+      "note": "not said",
+      "id": "pla-stiffness",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 2775,
+        "plus_minus": 26.3,
+        "means": "standard error",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "catalog": "fillamentum/PLA/extrafill",
+        "variant": {
+          "unclear": "Blue (opaque)"
+        }
+      },
+      "print": {
+        "printer": "Creality Ender-3",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "Grid",
+        "raster": "45°/-45°",
+        "nozzle_celsius": 205,
+        "bed_celsius": 45,
+        "speed_mm_s": "not said"
+      },
+      "conditioning": "24 h of UV-B light in three cycles, each with 8 h at 50 °C",
+      "standard": "ASTM D638-14 type I, 1 mm/min",
+      "found": "Table 2",
+      "reading": "printed",
+      "note": "not said",
+      "id": "pla-aged-strength",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 27.99,
+        "plus_minus": 0.36,
+        "means": "standard error",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "catalog": "fillamentum/PLA/extrafill",
+        "variant": {
+          "unclear": "Blue (opaque)"
+        }
+      },
+      "print": {
+        "printer": "Creality Ender-3",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "Grid",
+        "raster": "45°/-45°",
+        "nozzle_celsius": 205,
+        "bed_celsius": 45,
+        "speed_mm_s": "not said"
+      },
+      "conditioning": "24 h of UV-B light in three cycles, each with 8 h at 50 °C",
+      "standard": "ASTM D638-14 type I, 1 mm/min",
+      "found": "Table 2",
+      "reading": "printed",
+      "note": "not said",
+      "id": "pla-aged-stiffness",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 2760,
+        "plus_minus": 44,
+        "means": "standard error",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "catalog": "primacreator/PETG/primaselect_petg",
+        "variant": {
+          "unclear": "Natural color (transparent)"
+        }
+      },
+      "print": {
+        "printer": "Creality Ender-3",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "Grid",
+        "raster": "45°/-45°",
+        "nozzle_celsius": 235,
+        "bed_celsius": 65,
+        "speed_mm_s": "not said"
+      },
+      "conditioning": "24 h of UV-B light in three cycles, each with 8 h at 50 °C",
+      "standard": "ASTM D638-14 type I, 1 mm/min",
+      "found": "Table 2",
+      "reading": "printed",
+      "note": "not said",
+      "id": "petg-aged-strength",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 19.98,
+        "plus_minus": 0.63,
+        "means": "standard error",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "catalog": "primacreator/PETG/primaselect_petg",
+        "variant": {
+          "unclear": "Natural color (transparent)"
+        }
+      },
+      "print": {
+        "printer": "Creality Ender-3",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "Grid",
+        "raster": "45°/-45°",
+        "nozzle_celsius": 235,
+        "bed_celsius": 65,
+        "speed_mm_s": "not said"
+      },
+      "conditioning": "24 h of UV-B light in three cycles, each with 8 h at 50 °C",
+      "standard": "ASTM D638-14 type I, 1 mm/min",
+      "found": "Table 2",
+      "reading": "printed",
+      "note": "not said",
+      "id": "petg-aged-stiffness",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 1629,
+        "plus_minus": 14.6,
+        "means": "standard error",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "catalog": "fillamentum/PLA/extrafill",
+        "variant": {
+          "unclear": "Blue (opaque)"
+        }
+      },
+      "print": {
+        "printer": "Creality Ender-3",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "Grid",
+        "raster": "45°/-45°",
+        "nozzle_celsius": 205,
+        "bed_celsius": 45,
+        "speed_mm_s": "not said"
+      },
+      "conditioning": "none",
+      "standard": "ASTM D2990-17",
+      "found": "Table 4 and Figure 7",
+      "reading": "printed",
+      "note": "The graph runs over all 168 h, and the text tells of no bar that broke",
+      "id": "pla-168h",
+      "measured": {
+        "kind": "endured",
+        "stress": 7.5,
+        "unit": "MPa",
+        "time": 168,
+        "time_unit": "h",
+        "outcome": "held"
+      }
+    },
+    {
+      "product": {
+        "catalog": "fillamentum/PLA/extrafill",
+        "variant": {
+          "unclear": "Blue (opaque)"
+        }
+      },
+      "print": {
+        "printer": "Creality Ender-3",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "Grid",
+        "raster": "45°/-45°",
+        "nozzle_celsius": 205,
+        "bed_celsius": 45,
+        "speed_mm_s": "not said"
+      },
+      "conditioning": "24 h of UV-B light in three cycles, each with 8 h at 50 °C",
+      "standard": "ASTM D2990-17",
+      "found": "Table 4 and Figure 7",
+      "reading": "printed",
+      "note": "The graph runs over all 168 h, and the text tells of no bar that broke",
+      "id": "pla-aged-168h",
+      "measured": {
+        "kind": "endured",
+        "stress": 7.5,
+        "unit": "MPa",
+        "time": 168,
+        "time_unit": "h",
+        "outcome": "held"
+      }
+    },
+    {
+      "product": {
+        "catalog": "primacreator/PETG/primaselect_petg",
+        "variant": {
+          "unclear": "Natural color (transparent)"
+        }
+      },
+      "print": {
+        "printer": "Creality Ender-3",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "Grid",
+        "raster": "45°/-45°",
+        "nozzle_celsius": 235,
+        "bed_celsius": 65,
+        "speed_mm_s": "not said"
+      },
+      "conditioning": "none",
+      "standard": "ASTM D2990-17",
+      "found": "Table 4 and Figure 7",
+      "reading": "printed",
+      "note": "The graph runs over all 168 h, and the text tells of no bar that broke",
+      "id": "petg-168h",
+      "measured": {
+        "kind": "endured",
+        "stress": 8,
+        "unit": "MPa",
+        "time": 168,
+        "time_unit": "h",
+        "outcome": "held"
+      }
+    },
+    {
+      "product": {
+        "catalog": "primacreator/PETG/primaselect_petg",
+        "variant": {
+          "unclear": "Natural color (transparent)"
+        }
+      },
+      "print": {
+        "printer": "Creality Ender-3",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "Grid",
+        "raster": "45°/-45°",
+        "nozzle_celsius": 235,
+        "bed_celsius": 65,
+        "speed_mm_s": "not said"
+      },
+      "conditioning": "24 h of UV-B light in three cycles, each with 8 h at 50 °C",
+      "standard": "ASTM D2990-17",
+      "found": "Table 4 and Figure 7",
+      "reading": "printed",
+      "note": "The graph runs over all 168 h, and the text tells of no bar that broke",
+      "id": "petg-aged-168h",
+      "measured": {
+        "kind": "endured",
+        "stress": 8,
+        "unit": "MPa",
+        "time": 168,
+        "time_unit": "h",
+        "outcome": "held"
+      }
+    },
+    {
+      "product": {
+        "catalog": "fillamentum/PLA/extrafill",
+        "variant": {
+          "unclear": "Blue (opaque)"
+        }
+      },
+      "print": {
+        "printer": "Creality Ender-3",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "Grid",
+        "raster": "45°/-45°",
+        "nozzle_celsius": 205,
+        "bed_celsius": 45,
+        "speed_mm_s": "not said"
+      },
+      "conditioning": "none",
+      "standard": "ASTM D2990-17",
+      "found": "Figure 7",
+      "reading": {
+        "off_a_graph_within": 0.02
+      },
+      "note": "Measured between the ends of the bar, so it is less than the strain in its narrow part",
+      "id": "pla-24h-strain",
+      "measured": {
+        "kind": "creep strain",
+        "stress": 7.5,
+        "unit": "MPa",
+        "time": 24,
+        "time_unit": "h",
+        "strain_percent": 0.465,
+        "counts": "all strain"
+      }
+    },
+    {
+      "product": {
+        "catalog": "fillamentum/PLA/extrafill",
+        "variant": {
+          "unclear": "Blue (opaque)"
+        }
+      },
+      "print": {
+        "printer": "Creality Ender-3",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "Grid",
+        "raster": "45°/-45°",
+        "nozzle_celsius": 205,
+        "bed_celsius": 45,
+        "speed_mm_s": "not said"
+      },
+      "conditioning": "none",
+      "standard": "ASTM D2990-17",
+      "found": "Figure 7",
+      "reading": {
+        "off_a_graph_within": 0.02
+      },
+      "note": "Measured between the ends of the bar, so it is less than the strain in its narrow part",
+      "id": "pla-168h-strain",
+      "measured": {
+        "kind": "creep strain",
+        "stress": 7.5,
+        "unit": "MPa",
+        "time": 168,
+        "time_unit": "h",
+        "strain_percent": 0.675,
+        "counts": "all strain"
+      }
+    },
+    {
+      "product": {
+        "catalog": "primacreator/PETG/primaselect_petg",
+        "variant": {
+          "unclear": "Natural color (transparent)"
+        }
+      },
+      "print": {
+        "printer": "Creality Ender-3",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "Grid",
+        "raster": "45°/-45°",
+        "nozzle_celsius": 235,
+        "bed_celsius": 65,
+        "speed_mm_s": "not said"
+      },
+      "conditioning": "none",
+      "standard": "ASTM D2990-17",
+      "found": "Figure 7",
+      "reading": {
+        "off_a_graph_within": 0.02
+      },
+      "note": "Measured between the ends of the bar, so it is less than the strain in its narrow part",
+      "id": "petg-24h-strain",
+      "measured": {
+        "kind": "creep strain",
+        "stress": 8,
+        "unit": "MPa",
+        "time": 24,
+        "time_unit": "h",
+        "strain_percent": 0.61,
+        "counts": "all strain"
+      }
+    },
+    {
+      "product": {
+        "catalog": "primacreator/PETG/primaselect_petg",
+        "variant": {
+          "unclear": "Natural color (transparent)"
+        }
+      },
+      "print": {
+        "printer": "Creality Ender-3",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "Grid",
+        "raster": "45°/-45°",
+        "nozzle_celsius": 235,
+        "bed_celsius": 65,
+        "speed_mm_s": "not said"
+      },
+      "conditioning": "none",
+      "standard": "ASTM D2990-17",
+      "found": "Figure 7",
+      "reading": {
+        "off_a_graph_within": 0.02
+      },
+      "note": "Measured between the ends of the bar, so it is less than the strain in its narrow part",
+      "id": "petg-168h-strain",
+      "measured": {
+        "kind": "creep strain",
+        "stress": 8,
+        "unit": "MPa",
+        "time": 168,
+        "time_unit": "h",
+        "strain_percent": 0.88,
+        "counts": "all strain"
+      }
+    }
+  ],
+  "catalog_bars": []
+}

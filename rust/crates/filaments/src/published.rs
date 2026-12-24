@@ -292,6 +292,17 @@ pub struct Specimen {
     pub conditioning: Option<String>,
 }
 
+impl Specimen {
+    /// Whether it says more than that the bars were printed or molded
+    pub(crate) fn has_settings(&self) -> bool {
+        let silent = Self {
+            process: self.process,
+            ..Self::default()
+        };
+        *self != silent
+    }
+}
+
 /// One value of a data sheet, as published
 ///
 /// It is of the product line. No value of the database is a test of one color

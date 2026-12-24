@@ -1,0 +1,297 @@
+{
+  "source": {
+    "kind": "paper",
+    "title": "Effects of Infill Density, Wall Perimeter and Layer Height in Fabricating 3D Printing Products",
+    "by": "M. A. Mazlan, M. A. Anas, N. A. Nor Izmin, A. H. Abdullah",
+    "address": "https://doi.org/10.3390/ma16020695",
+    "published": "2023, Materials 16, 695",
+    "revision": "not said",
+    "licence": "CC BY 4.0",
+    "read_on": "2026-12-24",
+    "note": "Three of its groups have the same settings and gave 876.75, 719.99 and 566.78 MPa, so the spread of the method is as large as the effects that it shows. The stiffness is taken over the whole section and is far below that of PLA, which fits a strain that was taken from the way of the machine"
+  },
+  "shared": {
+    "product": {
+      "maker": "Lanbo",
+      "line": "PLA",
+      "variant": "not said"
+    },
+    "made": "printed",
+    "bars": 5,
+    "standard": "ASTM D638 type I, 5 mm/min",
+    "direction": "in the layers",
+    "conditioning": "not said",
+    "test_celsius": "not said",
+    "humidity_percent": "not said",
+    "found": "Table 4",
+    "reading": "printed",
+    "note": "not said"
+  },
+  "records": [
+    {
+      "id": "specimen-1",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 703.22,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "print": {
+        "printer": "Creality Ender 3 V2",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 0,
+        "pattern": "grid",
+        "raster": "not said",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      }
+    },
+    {
+      "id": "specimen-2",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 876.75,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "print": {
+        "printer": "Creality Ender 3 V2",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "grid",
+        "raster": "not said",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      }
+    },
+    {
+      "id": "specimen-3",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 870.69,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "print": {
+        "printer": "Creality Ender 3 V2",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 40,
+        "pattern": "grid",
+        "raster": "not said",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      }
+    },
+    {
+      "id": "specimen-4",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 994.73,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "print": {
+        "printer": "Creality Ender 3 V2",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 60,
+        "pattern": "grid",
+        "raster": "not said",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      }
+    },
+    {
+      "id": "specimen-5",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 847.18,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "print": {
+        "printer": "Creality Ender 3 V2",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 80,
+        "pattern": "grid",
+        "raster": "not said",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      }
+    },
+    {
+      "id": "specimen-6",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 1352.03,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "print": {
+        "printer": "Creality Ender 3 V2",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "grid",
+        "raster": "not said",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      }
+    },
+    {
+      "id": "specimen-7",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 626.14,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "print": {
+        "printer": "Creality Ender 3 V2",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.2,
+        "walls": 1,
+        "infill_percent": 20,
+        "pattern": "grid",
+        "raster": "not said",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      }
+    },
+    {
+      "id": "specimen-8",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 719.99,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "print": {
+        "printer": "Creality Ender 3 V2",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "grid",
+        "raster": "not said",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      }
+    },
+    {
+      "id": "specimen-9",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 804.29,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "print": {
+        "printer": "Creality Ender 3 V2",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.2,
+        "walls": 3,
+        "infill_percent": 20,
+        "pattern": "grid",
+        "raster": "not said",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      }
+    },
+    {
+      "id": "specimen-10",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 474.061,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "print": {
+        "printer": "Creality Ender 3 V2",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.12,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "grid",
+        "raster": "not said",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      }
+    },
+    {
+      "id": "specimen-11",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 566.78,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "print": {
+        "printer": "Creality Ender 3 V2",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "grid",
+        "raster": "not said",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      }
+    },
+    {
+      "id": "specimen-12",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 739.36,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "print": {
+        "printer": "Creality Ender 3 V2",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.28,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "grid",
+        "raster": "not said",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      }
+    }
+  ],
+  "catalog_bars": []
+}

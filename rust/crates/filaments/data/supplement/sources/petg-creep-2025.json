@@ -1,0 +1,691 @@
+{
+  "source": {
+    "kind": "paper",
+    "title": "Viscoelastic Creep of 3D-Printed Polyethylene Terephthalate Glycol Samples",
+    "by": "L. Stankevics, O. Bulderberga, J. Sevcenko, R. Joffe, A. Aniskevich",
+    "address": "https://doi.org/10.3390/polym17152075",
+    "published": "2025, Polymers 17, 2075",
+    "revision": "not said",
+    "licence": "CC BY 4.0",
+    "read_on": "2026-12-24",
+    "note": "The bars have no walls, and every line of a bar runs the same way. The color of the filament is not told, so none of this is a test of a color"
+  },
+  "shared": {
+    "product": {
+      "catalog": "devil_design/PETG/petg",
+      "variant": "not said"
+    },
+    "made": "printed",
+    "print": {
+      "printer": "Ultimaker S5",
+      "nozzle_mm": 0.4,
+      "layer_mm": 0.1,
+      "walls": 0,
+      "infill_percent": 100,
+      "pattern": "Lines",
+      "raster": "every line the same way",
+      "nozzle_celsius": 235,
+      "bed_celsius": 85,
+      "speed_mm_s": 20
+    },
+    "conditioning": "kept dry with silica gel"
+  },
+  "records": [
+    {
+      "id": "x-strength",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 50.44,
+        "plus_minus": 0.09,
+        "means": "not said",
+        "weakest": "not said"
+      },
+      "bars": "not said",
+      "standard": "not said",
+      "direction": "along the lines",
+      "test_celsius": "not said",
+      "humidity_percent": "not said",
+      "found": "section 3.1",
+      "reading": "printed",
+      "note": "Quoted by the paper from earlier work of its authors, which was not read for this record. What the ± means is not told"
+    },
+    {
+      "id": "x-stiffness",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "GPa",
+        "average": 2.33,
+        "plus_minus": 0.02,
+        "means": "not said",
+        "weakest": "not said"
+      },
+      "bars": "not said",
+      "standard": "not said",
+      "direction": "along the lines",
+      "test_celsius": "not said",
+      "humidity_percent": "not said",
+      "found": "section 3.1",
+      "reading": "printed",
+      "note": "Quoted by the paper from earlier work of its authors, which was not read for this record. What the ± means is not told"
+    },
+    {
+      "id": "y-strength",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 22.48,
+        "plus_minus": 4.61,
+        "means": "not said",
+        "weakest": "not said"
+      },
+      "bars": "not said",
+      "standard": "not said",
+      "direction": "square to the lines",
+      "test_celsius": "not said",
+      "humidity_percent": "not said",
+      "found": "section 3.1",
+      "reading": "printed",
+      "note": "Quoted by the paper from earlier work of its authors, which was not read for this record. What the ± means is not told"
+    },
+    {
+      "id": "y-stiffness",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "GPa",
+        "average": 2.19,
+        "plus_minus": 0.08,
+        "means": "not said",
+        "weakest": "not said"
+      },
+      "bars": "not said",
+      "standard": "not said",
+      "direction": "square to the lines",
+      "test_celsius": "not said",
+      "humidity_percent": "not said",
+      "found": "section 3.1",
+      "reading": "printed",
+      "note": "Quoted by the paper from earlier work of its authors, which was not read for this record. What the ± means is not told"
+    },
+    {
+      "id": "x-5-5h",
+      "measured": {
+        "kind": "endured",
+        "stress": 5,
+        "unit": "MPa",
+        "time": 5,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "along the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "Held, since the way back after the load was measured for 15 h more",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "x-10-5h",
+      "measured": {
+        "kind": "endured",
+        "stress": 10,
+        "unit": "MPa",
+        "time": 5,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "along the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "Held, since the way back after the load was measured for 15 h more",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "x-15-5h",
+      "measured": {
+        "kind": "endured",
+        "stress": 15,
+        "unit": "MPa",
+        "time": 5,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "along the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "Held, since the way back after the load was measured for 15 h more",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "x-20-5h",
+      "measured": {
+        "kind": "endured",
+        "stress": 20,
+        "unit": "MPa",
+        "time": 5,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "along the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "Held, since the way back after the load was measured for 15 h more",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "x-25-5h",
+      "measured": {
+        "kind": "endured",
+        "stress": 25,
+        "unit": "MPa",
+        "time": 5,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "along the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "Held, since the way back after the load was measured for 15 h more",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "x-30-5h",
+      "measured": {
+        "kind": "endured",
+        "stress": 30,
+        "unit": "MPa",
+        "time": 5,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "along the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "Held, since the way back after the load was measured for 15 h more",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "x-35-5h",
+      "measured": {
+        "kind": "endured",
+        "stress": 35,
+        "unit": "MPa",
+        "time": 5,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "along the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "Held, since the way back after the load was measured for 15 h more",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "x-37-5h",
+      "measured": {
+        "kind": "endured",
+        "stress": 37,
+        "unit": "MPa",
+        "time": 5,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "along the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "Held, since the way back after the load was measured for 15 h more",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "x-39-5h",
+      "measured": {
+        "kind": "endured",
+        "stress": 39,
+        "unit": "MPa",
+        "time": 5,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "along the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "Held, since the way back after the load was measured for 15 h more",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "y-5-5h",
+      "measured": {
+        "kind": "endured",
+        "stress": 5,
+        "unit": "MPa",
+        "time": 5,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "square to the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "Held, since the way back after the load was measured for 15 h more",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "y-6-5h",
+      "measured": {
+        "kind": "endured",
+        "stress": 6,
+        "unit": "MPa",
+        "time": 5,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "square to the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "Held, since the way back after the load was measured for 15 h more",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "y-10-5h",
+      "measured": {
+        "kind": "endured",
+        "stress": 10,
+        "unit": "MPa",
+        "time": 5,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "square to the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "Held, since the way back after the load was measured for 15 h more",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "y-12-5h",
+      "measured": {
+        "kind": "endured",
+        "stress": 12,
+        "unit": "MPa",
+        "time": 5,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "square to the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "Held, since the way back after the load was measured for 15 h more",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "y-15-5h",
+      "measured": {
+        "kind": "endured",
+        "stress": 15,
+        "unit": "MPa",
+        "time": 5,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "square to the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "Held, since the way back after the load was measured for 15 h more",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "y-17-5h",
+      "measured": {
+        "kind": "endured",
+        "stress": 17,
+        "unit": "MPa",
+        "time": 5,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "square to the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "Held, since the way back after the load was measured for 15 h more",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "y-19-5h",
+      "measured": {
+        "kind": "endured",
+        "stress": 19,
+        "unit": "MPa",
+        "time": 5,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "square to the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "Held, since the way back after the load was measured for 15 h more",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "y-20-5h",
+      "measured": {
+        "kind": "endured",
+        "stress": 20,
+        "unit": "MPa",
+        "time": 5,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "square to the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "Held, since the way back after the load was measured for 15 h more",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "y-21-5h",
+      "measured": {
+        "kind": "endured",
+        "stress": 21,
+        "unit": "MPa",
+        "time": 5,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "square to the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "Held, since the way back after the load was measured for 15 h more",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "x-27-20h",
+      "measured": {
+        "kind": "endured",
+        "stress": 27,
+        "unit": "MPa",
+        "time": 20,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "along the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "The paper says that these bars were loaded for 20 h, and tells of none that broke",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "x-30-20h",
+      "measured": {
+        "kind": "endured",
+        "stress": 30,
+        "unit": "MPa",
+        "time": 20,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "along the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "The paper says that these bars were loaded for 20 h, and tells of none that broke",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "x-33-20h",
+      "measured": {
+        "kind": "endured",
+        "stress": 33,
+        "unit": "MPa",
+        "time": 20,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "along the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "The paper says that these bars were loaded for 20 h, and tells of none that broke",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "x-35-20h",
+      "measured": {
+        "kind": "endured",
+        "stress": 35,
+        "unit": "MPa",
+        "time": 20,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "along the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "The paper says that these bars were loaded for 20 h, and tells of none that broke",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "x-37-20h",
+      "measured": {
+        "kind": "endured",
+        "stress": 37,
+        "unit": "MPa",
+        "time": 20,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "along the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "The paper says that these bars were loaded for 20 h, and tells of none that broke",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "x-40-20h",
+      "measured": {
+        "kind": "endured",
+        "stress": 40,
+        "unit": "MPa",
+        "time": 20,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "along the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "The paper says that these bars were loaded for 20 h, and tells of none that broke",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "y-15-20h",
+      "measured": {
+        "kind": "endured",
+        "stress": 15,
+        "unit": "MPa",
+        "time": 20,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "square to the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "The paper says that these bars were loaded for 20 h, and tells of none that broke",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "y-17-20h",
+      "measured": {
+        "kind": "endured",
+        "stress": 17,
+        "unit": "MPa",
+        "time": 20,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "square to the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "The paper says that these bars were loaded for 20 h, and tells of none that broke",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "y-19-20h",
+      "measured": {
+        "kind": "endured",
+        "stress": 19,
+        "unit": "MPa",
+        "time": 20,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "direction": "square to the lines",
+      "found": "Table 4 and section 3.2",
+      "reading": "printed",
+      "note": "The paper says that these bars were loaded for 20 h, and tells of none that broke",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "x-25-strain",
+      "measured": {
+        "kind": "creep strain",
+        "stress": 25,
+        "unit": "MPa",
+        "time": 5,
+        "time_unit": "h",
+        "strain_percent": 1.11,
+        "counts": "all strain"
+      },
+      "direction": "along the lines",
+      "found": "Figure 24",
+      "reading": {
+        "off_a_graph_within": 0.02
+      },
+      "note": "not said",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "y-17-strain",
+      "measured": {
+        "kind": "creep strain",
+        "stress": 17,
+        "unit": "MPa",
+        "time": 20,
+        "time_unit": "h",
+        "strain_percent": 0.87,
+        "counts": "all strain"
+      },
+      "direction": "square to the lines",
+      "found": "Figure 24",
+      "reading": {
+        "off_a_graph_within": 0.02
+      },
+      "note": "not said",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    },
+    {
+      "id": "x-39-strain",
+      "measured": {
+        "kind": "creep strain",
+        "stress": 39,
+        "unit": "MPa",
+        "time": 5,
+        "time_unit": "h",
+        "strain_percent": 2.25,
+        "counts": "all strain"
+      },
+      "direction": "along the lines",
+      "found": "Figure 25a",
+      "reading": {
+        "off_a_graph_within": 0.05
+      },
+      "note": "The strain grows faster than the stress from about half of the strength on",
+      "bars": "not said",
+      "standard": "ASTM D2990-01, ASTM D6992-16",
+      "test_celsius": 21.3,
+      "humidity_percent": 39
+    }
+  ],
+  "catalog_bars": []
+}

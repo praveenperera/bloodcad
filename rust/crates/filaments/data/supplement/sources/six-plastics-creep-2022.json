@@ -1,0 +1,1086 @@
+{
+  "source": {
+    "kind": "paper",
+    "title": "Short-term Creep Behaviour of Different Polymers Used in Additive Manufacturing under Different Thermal and Loading Conditions",
+    "by": "O. Dogan",
+    "address": "https://doi.org/10.5545/sv-jme.2022.191",
+    "published": "2022, Strojniški vestnik - Journal of Mechanical Engineering 68, 451-460",
+    "revision": "not said",
+    "licence": "CC BY 4.0",
+    "read_on": "2026-12-24",
+    "note": "The catalog has no filament of Ultimaker. The filling was set to 200 %, so the bars got twice the plastic, and their edges were milled off. The text says that everything but PC broke at 60 °C, and the graphs show CPE and ABS at 10 MPa and nylon unbroken, so only what a graph shows is taken for 60 °C"
+  },
+  "shared": {
+    "made": "printed",
+    "direction": "in the layers",
+    "bars": 3,
+    "standard": "ASTM D2990-17",
+    "conditioning": "not said",
+    "humidity_percent": "not said"
+  },
+  "records": [
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "PLA",
+        "variant": "Pearl-White"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "id": "pla-10-25c",
+      "measured": {
+        "kind": "endured",
+        "stress": 10,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 25,
+      "found": "section 2, \"No rupture was observed\" at 25 °C and 40 °C",
+      "reading": "printed",
+      "note": "not said"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "PLA",
+        "variant": "Pearl-White"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "id": "pla-20-25c",
+      "measured": {
+        "kind": "endured",
+        "stress": 20,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 25,
+      "found": "section 2, \"No rupture was observed\" at 25 °C and 40 °C",
+      "reading": "printed",
+      "note": "not said"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "PLA",
+        "variant": "Pearl-White"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "id": "pla-10-40c",
+      "measured": {
+        "kind": "endured",
+        "stress": 10,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 40,
+      "found": "section 2, \"No rupture was observed\" at 25 °C and 40 °C",
+      "reading": "printed",
+      "note": "not said"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "PLA",
+        "variant": "Pearl-White"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "id": "pla-20-40c",
+      "measured": {
+        "kind": "endured",
+        "stress": 20,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 40,
+      "found": "section 2, \"No rupture was observed\" at 25 °C and 40 °C",
+      "reading": "printed",
+      "note": "not said"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "ABS",
+        "variant": "Yellow"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 230,
+        "bed_celsius": 80,
+        "speed_mm_s": 55
+      },
+      "id": "abs-10-25c",
+      "measured": {
+        "kind": "endured",
+        "stress": 10,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 25,
+      "found": "section 2, \"No rupture was observed\" at 25 °C and 40 °C",
+      "reading": "printed",
+      "note": "not said"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "ABS",
+        "variant": "Yellow"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 230,
+        "bed_celsius": 80,
+        "speed_mm_s": 55
+      },
+      "id": "abs-20-25c",
+      "measured": {
+        "kind": "endured",
+        "stress": 20,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 25,
+      "found": "section 2, \"No rupture was observed\" at 25 °C and 40 °C",
+      "reading": "printed",
+      "note": "not said"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "ABS",
+        "variant": "Yellow"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 230,
+        "bed_celsius": 80,
+        "speed_mm_s": 55
+      },
+      "id": "abs-10-40c",
+      "measured": {
+        "kind": "endured",
+        "stress": 10,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 40,
+      "found": "section 2, \"No rupture was observed\" at 25 °C and 40 °C",
+      "reading": "printed",
+      "note": "not said"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "ABS",
+        "variant": "Yellow"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 230,
+        "bed_celsius": 80,
+        "speed_mm_s": 55
+      },
+      "id": "abs-20-40c",
+      "measured": {
+        "kind": "endured",
+        "stress": 20,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 40,
+      "found": "section 2, \"No rupture was observed\" at 25 °C and 40 °C",
+      "reading": "printed",
+      "note": "not said"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "Nylon",
+        "variant": "Black"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 245,
+        "bed_celsius": 60,
+        "speed_mm_s": 45
+      },
+      "id": "nylon-10-25c",
+      "measured": {
+        "kind": "endured",
+        "stress": 10,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 25,
+      "found": "section 2, \"No rupture was observed\" at 25 °C and 40 °C",
+      "reading": "printed",
+      "note": "not said"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "Nylon",
+        "variant": "Black"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 245,
+        "bed_celsius": 60,
+        "speed_mm_s": 45
+      },
+      "id": "nylon-20-25c",
+      "measured": {
+        "kind": "endured",
+        "stress": 20,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 25,
+      "found": "section 2, \"No rupture was observed\" at 25 °C and 40 °C",
+      "reading": "printed",
+      "note": "not said"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "Nylon",
+        "variant": "Black"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 245,
+        "bed_celsius": 60,
+        "speed_mm_s": 45
+      },
+      "id": "nylon-10-40c",
+      "measured": {
+        "kind": "endured",
+        "stress": 10,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 40,
+      "found": "section 2, \"No rupture was observed\" at 25 °C and 40 °C",
+      "reading": "printed",
+      "note": "not said"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "Nylon",
+        "variant": "Black"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 245,
+        "bed_celsius": 60,
+        "speed_mm_s": 45
+      },
+      "id": "nylon-20-40c",
+      "measured": {
+        "kind": "endured",
+        "stress": 20,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 40,
+      "found": "section 2, \"No rupture was observed\" at 25 °C and 40 °C",
+      "reading": "printed",
+      "note": "not said"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "PC",
+        "variant": "Transparent"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 270,
+        "bed_celsius": 110,
+        "speed_mm_s": 45
+      },
+      "id": "pc-10-25c",
+      "measured": {
+        "kind": "endured",
+        "stress": 10,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 25,
+      "found": "section 2, \"No rupture was observed\" at 25 °C and 40 °C",
+      "reading": "printed",
+      "note": "not said"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "PC",
+        "variant": "Transparent"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 270,
+        "bed_celsius": 110,
+        "speed_mm_s": 45
+      },
+      "id": "pc-20-25c",
+      "measured": {
+        "kind": "endured",
+        "stress": 20,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 25,
+      "found": "section 2, \"No rupture was observed\" at 25 °C and 40 °C",
+      "reading": "printed",
+      "note": "not said"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "PC",
+        "variant": "Transparent"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 270,
+        "bed_celsius": 110,
+        "speed_mm_s": 45
+      },
+      "id": "pc-10-40c",
+      "measured": {
+        "kind": "endured",
+        "stress": 10,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 40,
+      "found": "section 2, \"No rupture was observed\" at 25 °C and 40 °C",
+      "reading": "printed",
+      "note": "not said"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "PC",
+        "variant": "Transparent"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 270,
+        "bed_celsius": 110,
+        "speed_mm_s": 45
+      },
+      "id": "pc-20-40c",
+      "measured": {
+        "kind": "endured",
+        "stress": 20,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 40,
+      "found": "section 2, \"No rupture was observed\" at 25 °C and 40 °C",
+      "reading": "printed",
+      "note": "not said"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "CPE",
+        "variant": "Yellow"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 240,
+        "bed_celsius": 85,
+        "speed_mm_s": 45
+      },
+      "id": "cpe-10-25c",
+      "measured": {
+        "kind": "endured",
+        "stress": 10,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 25,
+      "found": "section 2, \"No rupture was observed\" at 25 °C and 40 °C",
+      "reading": "printed",
+      "note": "not said"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "CPE",
+        "variant": "Yellow"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 240,
+        "bed_celsius": 85,
+        "speed_mm_s": 45
+      },
+      "id": "cpe-20-25c",
+      "measured": {
+        "kind": "endured",
+        "stress": 20,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 25,
+      "found": "section 2, \"No rupture was observed\" at 25 °C and 40 °C",
+      "reading": "printed",
+      "note": "not said"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "CPE",
+        "variant": "Yellow"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 240,
+        "bed_celsius": 85,
+        "speed_mm_s": 45
+      },
+      "id": "cpe-10-40c",
+      "measured": {
+        "kind": "endured",
+        "stress": 10,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 40,
+      "found": "section 2, \"No rupture was observed\" at 25 °C and 40 °C",
+      "reading": "printed",
+      "note": "not said"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "CPE",
+        "variant": "Yellow"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 240,
+        "bed_celsius": 85,
+        "speed_mm_s": 45
+      },
+      "id": "cpe-20-40c",
+      "measured": {
+        "kind": "endured",
+        "stress": 20,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 40,
+      "found": "section 2, \"No rupture was observed\" at 25 °C and 40 °C",
+      "reading": "printed",
+      "note": "not said"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "TPLA",
+        "variant": "Black"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 205,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "id": "tpla-10-25c",
+      "measured": {
+        "kind": "endured",
+        "stress": 10,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 25,
+      "found": "section 2, \"No rupture was observed\" at 25 °C and 40 °C",
+      "reading": "printed",
+      "note": "not said"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "TPLA",
+        "variant": "Black"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 205,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "id": "tpla-20-25c",
+      "measured": {
+        "kind": "endured",
+        "stress": 20,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 25,
+      "found": "section 2, \"No rupture was observed\" at 25 °C and 40 °C",
+      "reading": "printed",
+      "note": "not said"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "TPLA",
+        "variant": "Black"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 205,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "id": "tpla-10-40c",
+      "measured": {
+        "kind": "endured",
+        "stress": 10,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 40,
+      "found": "section 2, \"No rupture was observed\" at 25 °C and 40 °C",
+      "reading": "printed",
+      "note": "not said"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "TPLA",
+        "variant": "Black"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 205,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "id": "tpla-20-40c",
+      "measured": {
+        "kind": "endured",
+        "stress": 20,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 40,
+      "found": "section 2, \"No rupture was observed\" at 25 °C and 40 °C",
+      "reading": "printed",
+      "note": "not said"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "PC",
+        "variant": "Transparent"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 270,
+        "bed_celsius": 110,
+        "speed_mm_s": 45
+      },
+      "id": "pc-10-60c",
+      "measured": {
+        "kind": "endured",
+        "stress": 10,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 60,
+      "found": "Figure 6a",
+      "reading": "printed",
+      "note": "The graph runs to the end of the test"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "PC",
+        "variant": "Transparent"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 270,
+        "bed_celsius": 110,
+        "speed_mm_s": 45
+      },
+      "id": "pc-20-60c",
+      "measured": {
+        "kind": "endured",
+        "stress": 20,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 60,
+      "found": "Figure 6b",
+      "reading": "printed",
+      "note": "The graph runs to the end of the test"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "CPE",
+        "variant": "Yellow"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 240,
+        "bed_celsius": 85,
+        "speed_mm_s": 45
+      },
+      "id": "cpe-10-60c",
+      "measured": {
+        "kind": "endured",
+        "stress": 10,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 60,
+      "found": "Figure 5a",
+      "reading": "printed",
+      "note": "The graph runs to the end of the test"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "ABS",
+        "variant": "Yellow"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 230,
+        "bed_celsius": 80,
+        "speed_mm_s": 55
+      },
+      "id": "abs-10-60c",
+      "measured": {
+        "kind": "endured",
+        "stress": 10,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 60,
+      "found": "Figure 3a",
+      "reading": "printed",
+      "note": "The graph runs to the end of the test"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "Nylon",
+        "variant": "Black"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 245,
+        "bed_celsius": 60,
+        "speed_mm_s": 45
+      },
+      "id": "nylon-10-60c",
+      "measured": {
+        "kind": "endured",
+        "stress": 10,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "h",
+        "outcome": "held"
+      },
+      "test_celsius": 60,
+      "found": "Figure 7a",
+      "reading": "printed",
+      "note": "The graph runs to the end of the test"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "ABS",
+        "variant": "Yellow"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 230,
+        "bed_celsius": 80,
+        "speed_mm_s": 55
+      },
+      "id": "abs-20-60c",
+      "measured": {
+        "kind": "endured",
+        "stress": 20,
+        "unit": "MPa",
+        "time": 3,
+        "time_unit": "min",
+        "outcome": "broke"
+      },
+      "test_celsius": 60,
+      "found": "section 2",
+      "reading": "printed",
+      "note": "About 3 min, as the text says"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "PLA",
+        "variant": "Pearl-White"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "id": "pla-10-60c",
+      "measured": {
+        "kind": "endured",
+        "stress": 10,
+        "unit": "MPa",
+        "time": 1560,
+        "time_unit": "s",
+        "outcome": "broke"
+      },
+      "test_celsius": 60,
+      "found": "Figure 4a",
+      "reading": {
+        "off_a_graph_within": 100
+      },
+      "note": "The last mark of the graph. It shows the test closest to the average of three. The reading is of the time, in s"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "TPLA",
+        "variant": "Black"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 205,
+        "bed_celsius": 60,
+        "speed_mm_s": 60
+      },
+      "id": "tpla-10-60c",
+      "measured": {
+        "kind": "endured",
+        "stress": 10,
+        "unit": "MPa",
+        "time": 400,
+        "time_unit": "s",
+        "outcome": "broke"
+      },
+      "test_celsius": 60,
+      "found": "Figure 4c",
+      "reading": {
+        "off_a_graph_within": 50
+      },
+      "note": "The last mark of the graph. It shows the test closest to the average of three. The reading is of the time, in s"
+    },
+    {
+      "product": {
+        "maker": "Ultimaker",
+        "line": "CPE",
+        "variant": "Yellow"
+      },
+      "print": {
+        "printer": "Ultimaker 2+ Extended",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "Lines, set to 200 %",
+        "raster": "not said",
+        "nozzle_celsius": 240,
+        "bed_celsius": 85,
+        "speed_mm_s": 45
+      },
+      "id": "cpe-20-60c",
+      "measured": {
+        "kind": "endured",
+        "stress": 20,
+        "unit": "MPa",
+        "time": 2150,
+        "time_unit": "s",
+        "outcome": "broke"
+      },
+      "test_celsius": 60,
+      "found": "Figure 5b",
+      "reading": {
+        "off_a_graph_within": 100
+      },
+      "note": "The last mark of the graph. It shows the test closest to the average of three. The reading is of the time, in s"
+    }
+  ],
+  "catalog_bars": []
+}

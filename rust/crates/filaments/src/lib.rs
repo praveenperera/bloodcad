@@ -23,7 +23,9 @@
 mod catalog;
 mod contents;
 mod digest;
+mod fields;
 mod published;
+mod supplement;
 
 pub use catalog::{
     ATTRIBUTION, Catalog, Choice, DataError, DatasetVersion, FORMAT, Header, LICENCE, Maker,
@@ -32,3 +34,7 @@ pub use catalog::{
 pub use contents::Contents;
 pub use digest::sha256;
 pub use published::{Condition, Direction, Kind, Process, Published, SourceType, Specimen, Unit};
+pub use supplement::{
+    CatalogBars, Color, Counted, Document, Index, Loading, Made, Meaning, Measured, Reading,
+    Record, Results, Settings, Size, SourceFile, SourceKind, Supplement, Tested, Whose,
+};

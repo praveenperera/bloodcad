@@ -1,0 +1,727 @@
+{
+  "source": {
+    "kind": "paper",
+    "title": "Effect of Additive Manufacturing Parameters on PLA, ABS, and PETG Strength",
+    "by": "S. Menargues, J. Navas, I. Espinosa, M. T. Baile, R. F. Vaz, J. A. Picas",
+    "address": "https://doi.org/10.3390/pr13092733",
+    "published": "2025, Processes 13, 2733",
+    "revision": "not said",
+    "licence": "CC BY 4.0",
+    "read_on": "2026-12-24",
+    "note": "It gives the largest force on a bar of ISO 527-2 type 1A, not a stress. Bars with the same settings differ much between its groups: PLA with two walls, 20 % and 210 °C took 1159 and 1169 N here, and 1594 N at 200 °C in the group on heat, which is not taken for that reason. The deviations are only in graphs"
+  },
+  "shared": {
+    "made": "printed",
+    "bars": 5,
+    "standard": "ISO 527-2:2012 type 1A, 50 mm/min",
+    "direction": "in the layers",
+    "conditioning": "16 h at 23 °C and 50 % humidity",
+    "test_celsius": 23,
+    "humidity_percent": 50,
+    "reading": "printed",
+    "note": "not said"
+  },
+  "records": [
+    {
+      "product": {
+        "maker": "NatureWorks",
+        "line": "not said",
+        "variant": "PLA"
+      },
+      "print": {
+        "printer": "BCN3D Epsilon W50",
+        "nozzle_mm": 0.4,
+        "layer_mm": "not said",
+        "walls": 1,
+        "infill_percent": 20,
+        "pattern": "Grid",
+        "raster": "not said",
+        "nozzle_celsius": 210,
+        "bed_celsius": "not said",
+        "speed_mm_s": 45
+      },
+      "id": "pla-walls-1",
+      "measured": {
+        "kind": "load",
+        "unit": "N",
+        "average": 1030,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "found": "section 3.6, text"
+    },
+    {
+      "product": {
+        "maker": "NatureWorks",
+        "line": "not said",
+        "variant": "PLA"
+      },
+      "print": {
+        "printer": "BCN3D Epsilon W50",
+        "nozzle_mm": 0.4,
+        "layer_mm": "not said",
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Grid",
+        "raster": "not said",
+        "nozzle_celsius": 210,
+        "bed_celsius": "not said",
+        "speed_mm_s": 45
+      },
+      "id": "pla-walls-2",
+      "measured": {
+        "kind": "load",
+        "unit": "N",
+        "average": 1169,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "found": "section 3.6, text"
+    },
+    {
+      "product": {
+        "maker": "NatureWorks",
+        "line": "not said",
+        "variant": "PLA"
+      },
+      "print": {
+        "printer": "BCN3D Epsilon W50",
+        "nozzle_mm": 0.4,
+        "layer_mm": "not said",
+        "walls": 3,
+        "infill_percent": 20,
+        "pattern": "Grid",
+        "raster": "not said",
+        "nozzle_celsius": 210,
+        "bed_celsius": "not said",
+        "speed_mm_s": 45
+      },
+      "id": "pla-walls-3",
+      "measured": {
+        "kind": "load",
+        "unit": "N",
+        "average": 1186,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "found": "section 3.6, text"
+    },
+    {
+      "product": {
+        "maker": "NatureWorks",
+        "line": "not said",
+        "variant": "PLA"
+      },
+      "print": {
+        "printer": "BCN3D Epsilon W50",
+        "nozzle_mm": 0.4,
+        "layer_mm": "not said",
+        "walls": 4,
+        "infill_percent": 20,
+        "pattern": "Grid",
+        "raster": "not said",
+        "nozzle_celsius": 210,
+        "bed_celsius": "not said",
+        "speed_mm_s": 45
+      },
+      "id": "pla-walls-4",
+      "measured": {
+        "kind": "load",
+        "unit": "N",
+        "average": 1201,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "found": "section 3.6, text"
+    },
+    {
+      "product": {
+        "maker": "NatureWorks",
+        "line": "not said",
+        "variant": "PLA"
+      },
+      "print": {
+        "printer": "BCN3D Epsilon W50",
+        "nozzle_mm": 0.4,
+        "layer_mm": "not said",
+        "walls": 5,
+        "infill_percent": 20,
+        "pattern": "Grid",
+        "raster": "not said",
+        "nozzle_celsius": 210,
+        "bed_celsius": "not said",
+        "speed_mm_s": 45
+      },
+      "id": "pla-walls-5",
+      "measured": {
+        "kind": "load",
+        "unit": "N",
+        "average": 1401,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "found": "section 3.6, text"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "not said",
+        "variant": "ABS"
+      },
+      "print": {
+        "printer": "BCN3D Epsilon W50",
+        "nozzle_mm": 0.4,
+        "layer_mm": "not said",
+        "walls": 1,
+        "infill_percent": 20,
+        "pattern": "Grid",
+        "raster": "not said",
+        "nozzle_celsius": 210,
+        "bed_celsius": "not said",
+        "speed_mm_s": 45
+      },
+      "id": "abs-walls-1",
+      "measured": {
+        "kind": "load",
+        "unit": "N",
+        "average": 416,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "found": "section 3.6, text"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "not said",
+        "variant": "ABS"
+      },
+      "print": {
+        "printer": "BCN3D Epsilon W50",
+        "nozzle_mm": 0.4,
+        "layer_mm": "not said",
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Grid",
+        "raster": "not said",
+        "nozzle_celsius": 210,
+        "bed_celsius": "not said",
+        "speed_mm_s": 45
+      },
+      "id": "abs-walls-2",
+      "measured": {
+        "kind": "load",
+        "unit": "N",
+        "average": 422,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "found": "section 3.6, text"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "not said",
+        "variant": "ABS"
+      },
+      "print": {
+        "printer": "BCN3D Epsilon W50",
+        "nozzle_mm": 0.4,
+        "layer_mm": "not said",
+        "walls": 3,
+        "infill_percent": 20,
+        "pattern": "Grid",
+        "raster": "not said",
+        "nozzle_celsius": 210,
+        "bed_celsius": "not said",
+        "speed_mm_s": 45
+      },
+      "id": "abs-walls-3",
+      "measured": {
+        "kind": "load",
+        "unit": "N",
+        "average": 451,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "found": "section 3.6, text"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "not said",
+        "variant": "ABS"
+      },
+      "print": {
+        "printer": "BCN3D Epsilon W50",
+        "nozzle_mm": 0.4,
+        "layer_mm": "not said",
+        "walls": 4,
+        "infill_percent": 20,
+        "pattern": "Grid",
+        "raster": "not said",
+        "nozzle_celsius": 210,
+        "bed_celsius": "not said",
+        "speed_mm_s": 45
+      },
+      "id": "abs-walls-4",
+      "measured": {
+        "kind": "load",
+        "unit": "N",
+        "average": 534,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "found": "section 3.6, text"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "not said",
+        "variant": "ABS"
+      },
+      "print": {
+        "printer": "BCN3D Epsilon W50",
+        "nozzle_mm": 0.4,
+        "layer_mm": "not said",
+        "walls": 5,
+        "infill_percent": 20,
+        "pattern": "Grid",
+        "raster": "not said",
+        "nozzle_celsius": 210,
+        "bed_celsius": "not said",
+        "speed_mm_s": 45
+      },
+      "id": "abs-walls-5",
+      "measured": {
+        "kind": "load",
+        "unit": "N",
+        "average": 627,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "found": "section 3.6, text"
+    },
+    {
+      "product": {
+        "maker": "Prusa Research",
+        "line": "not said",
+        "variant": "PETG"
+      },
+      "print": {
+        "printer": "BCN3D Epsilon W50",
+        "nozzle_mm": 0.4,
+        "layer_mm": "not said",
+        "walls": 1,
+        "infill_percent": 20,
+        "pattern": "Grid",
+        "raster": "not said",
+        "nozzle_celsius": 210,
+        "bed_celsius": "not said",
+        "speed_mm_s": 45
+      },
+      "id": "petg-walls-1",
+      "measured": {
+        "kind": "load",
+        "unit": "N",
+        "average": 559,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "found": "section 3.6, text"
+    },
+    {
+      "product": {
+        "maker": "Prusa Research",
+        "line": "not said",
+        "variant": "PETG"
+      },
+      "print": {
+        "printer": "BCN3D Epsilon W50",
+        "nozzle_mm": 0.4,
+        "layer_mm": "not said",
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Grid",
+        "raster": "not said",
+        "nozzle_celsius": 210,
+        "bed_celsius": "not said",
+        "speed_mm_s": 45
+      },
+      "id": "petg-walls-2",
+      "measured": {
+        "kind": "load",
+        "unit": "N",
+        "average": 739,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "found": "section 3.6, text"
+    },
+    {
+      "product": {
+        "maker": "Prusa Research",
+        "line": "not said",
+        "variant": "PETG"
+      },
+      "print": {
+        "printer": "BCN3D Epsilon W50",
+        "nozzle_mm": 0.4,
+        "layer_mm": "not said",
+        "walls": 3,
+        "infill_percent": 20,
+        "pattern": "Grid",
+        "raster": "not said",
+        "nozzle_celsius": 210,
+        "bed_celsius": "not said",
+        "speed_mm_s": 45
+      },
+      "id": "petg-walls-3",
+      "measured": {
+        "kind": "load",
+        "unit": "N",
+        "average": 913,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "found": "section 3.6, text"
+    },
+    {
+      "product": {
+        "maker": "Prusa Research",
+        "line": "not said",
+        "variant": "PETG"
+      },
+      "print": {
+        "printer": "BCN3D Epsilon W50",
+        "nozzle_mm": 0.4,
+        "layer_mm": "not said",
+        "walls": 4,
+        "infill_percent": 20,
+        "pattern": "Grid",
+        "raster": "not said",
+        "nozzle_celsius": 210,
+        "bed_celsius": "not said",
+        "speed_mm_s": 45
+      },
+      "id": "petg-walls-4",
+      "measured": {
+        "kind": "load",
+        "unit": "N",
+        "average": 1071,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "found": "section 3.6, text"
+    },
+    {
+      "product": {
+        "maker": "Prusa Research",
+        "line": "not said",
+        "variant": "PETG"
+      },
+      "print": {
+        "printer": "BCN3D Epsilon W50",
+        "nozzle_mm": 0.4,
+        "layer_mm": "not said",
+        "walls": 5,
+        "infill_percent": 20,
+        "pattern": "Grid",
+        "raster": "not said",
+        "nozzle_celsius": 210,
+        "bed_celsius": "not said",
+        "speed_mm_s": 45
+      },
+      "id": "petg-walls-5",
+      "measured": {
+        "kind": "load",
+        "unit": "N",
+        "average": 1207,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "found": "section 3.6, text"
+    },
+    {
+      "product": {
+        "maker": "NatureWorks",
+        "line": "not said",
+        "variant": "PLA"
+      },
+      "print": {
+        "printer": "BCN3D Epsilon W50",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.1,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Grid",
+        "raster": "not said",
+        "nozzle_celsius": 210,
+        "bed_celsius": "not said",
+        "speed_mm_s": 45
+      },
+      "id": "pla-layer-0.1",
+      "measured": {
+        "kind": "load",
+        "unit": "N",
+        "average": 995,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "found": "section 3.3, text"
+    },
+    {
+      "product": {
+        "maker": "NatureWorks",
+        "line": "not said",
+        "variant": "PLA"
+      },
+      "print": {
+        "printer": "BCN3D Epsilon W50",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Grid",
+        "raster": "not said",
+        "nozzle_celsius": 210,
+        "bed_celsius": "not said",
+        "speed_mm_s": 45
+      },
+      "id": "pla-layer-0.15",
+      "measured": {
+        "kind": "load",
+        "unit": "N",
+        "average": 1046,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "found": "section 3.3, text"
+    },
+    {
+      "product": {
+        "maker": "NatureWorks",
+        "line": "not said",
+        "variant": "PLA"
+      },
+      "print": {
+        "printer": "BCN3D Epsilon W50",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Grid",
+        "raster": "not said",
+        "nozzle_celsius": 210,
+        "bed_celsius": "not said",
+        "speed_mm_s": 45
+      },
+      "id": "pla-layer-0.2",
+      "measured": {
+        "kind": "load",
+        "unit": "N",
+        "average": 1159,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "found": "section 3.3, text"
+    },
+    {
+      "product": {
+        "maker": "NatureWorks",
+        "line": "not said",
+        "variant": "PLA"
+      },
+      "print": {
+        "printer": "BCN3D Epsilon W50",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Grid",
+        "raster": "not said",
+        "nozzle_celsius": 210,
+        "bed_celsius": "not said",
+        "speed_mm_s": 45
+      },
+      "id": "pla-layer-0.25",
+      "measured": {
+        "kind": "load",
+        "unit": "N",
+        "average": 1344,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "found": "section 3.3, text"
+    },
+    {
+      "product": {
+        "maker": "NatureWorks",
+        "line": "not said",
+        "variant": "PLA"
+      },
+      "print": {
+        "printer": "BCN3D Epsilon W50",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.3,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Grid",
+        "raster": "not said",
+        "nozzle_celsius": 210,
+        "bed_celsius": "not said",
+        "speed_mm_s": 45
+      },
+      "id": "pla-layer-0.3",
+      "measured": {
+        "kind": "load",
+        "unit": "N",
+        "average": 1355,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "found": "section 3.3, text"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "not said",
+        "variant": "ABS"
+      },
+      "print": {
+        "printer": "BCN3D Epsilon W50",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.1,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Grid",
+        "raster": "not said",
+        "nozzle_celsius": 210,
+        "bed_celsius": "not said",
+        "speed_mm_s": 45
+      },
+      "id": "abs-layer-0.1",
+      "measured": {
+        "kind": "load",
+        "unit": "N",
+        "average": 468,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "found": "section 3.3, text"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "not said",
+        "variant": "ABS"
+      },
+      "print": {
+        "printer": "BCN3D Epsilon W50",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Grid",
+        "raster": "not said",
+        "nozzle_celsius": 210,
+        "bed_celsius": "not said",
+        "speed_mm_s": 45
+      },
+      "id": "abs-layer-0.15",
+      "measured": {
+        "kind": "load",
+        "unit": "N",
+        "average": 563,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "found": "section 3.3, text"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "not said",
+        "variant": "ABS"
+      },
+      "print": {
+        "printer": "BCN3D Epsilon W50",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Grid",
+        "raster": "not said",
+        "nozzle_celsius": 210,
+        "bed_celsius": "not said",
+        "speed_mm_s": 45
+      },
+      "id": "abs-layer-0.2",
+      "measured": {
+        "kind": "load",
+        "unit": "N",
+        "average": 619,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "found": "section 3.3, text"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "not said",
+        "variant": "ABS"
+      },
+      "print": {
+        "printer": "BCN3D Epsilon W50",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Grid",
+        "raster": "not said",
+        "nozzle_celsius": 210,
+        "bed_celsius": "not said",
+        "speed_mm_s": 45
+      },
+      "id": "abs-layer-0.25",
+      "measured": {
+        "kind": "load",
+        "unit": "N",
+        "average": 578,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "found": "section 3.3, text"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "not said",
+        "variant": "ABS"
+      },
+      "print": {
+        "printer": "BCN3D Epsilon W50",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.3,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Grid",
+        "raster": "not said",
+        "nozzle_celsius": 210,
+        "bed_celsius": "not said",
+        "speed_mm_s": 45
+      },
+      "id": "abs-layer-0.3",
+      "measured": {
+        "kind": "load",
+        "unit": "N",
+        "average": 638,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "found": "section 3.3, text"
+    }
+  ],
+  "catalog_bars": []
+}

@@ -1,0 +1,596 @@
+{
+  "source": {
+    "kind": "paper",
+    "title": "The Influence of Manufacturing Parameters on the Mechanical Behaviour of PLA and ABS Pieces Manufactured by FDM: A Comparative Analysis",
+    "by": "A. Rodríguez-Panes, J. Claver, A. M. Camacho",
+    "address": "https://doi.org/10.3390/ma11081333",
+    "published": "2018, Materials 11, 1333",
+    "revision": "not said",
+    "licence": "CC BY 4.0",
+    "read_on": "2026-12-24",
+    "note": "The bars have hollows, and the stress is taken over the whole section, so these are values of a way of printing and not of the plastic"
+  },
+  "shared": {
+    "made": "printed",
+    "bars": "not said",
+    "standard": "ASTM D638-14 type I, 5 mm/min",
+    "conditioning": "not said",
+    "test_celsius": "not said",
+    "humidity_percent": "not said",
+    "reading": "printed",
+    "note": "not said"
+  },
+  "records": [
+    {
+      "product": {
+        "maker": "BQ",
+        "line": "PLA",
+        "variant": "Yellow"
+      },
+      "found": "Table 6",
+      "direction": "in the layers",
+      "print": {
+        "printer": "Prusa i3 Aluminium",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.1,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Lines/grid",
+        "raster": "45°, 135°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 50,
+        "speed_mm_s": 60
+      },
+      "id": "pla-case-1-strength",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 38.47,
+        "plus_minus": 0.74,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "maker": "BQ",
+        "line": "PLA",
+        "variant": "Yellow"
+      },
+      "found": "Table 6",
+      "direction": "in the layers",
+      "print": {
+        "printer": "Prusa i3 Aluminium",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.1,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Lines/grid",
+        "raster": "45°, 135°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 50,
+        "speed_mm_s": 60
+      },
+      "id": "pla-case-1-stiffness",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "GPa",
+        "average": 1.000,
+        "plus_minus": 0.02,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "maker": "BQ",
+        "line": "PLA",
+        "variant": "Yellow"
+      },
+      "found": "Table 6",
+      "direction": "in the layers",
+      "print": {
+        "printer": "Prusa i3 Aluminium",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Lines/grid",
+        "raster": "45°, 135°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 50,
+        "speed_mm_s": 60
+      },
+      "id": "pla-case-2-strength",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 34.37,
+        "plus_minus": 2.08,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "maker": "BQ",
+        "line": "PLA",
+        "variant": "Yellow"
+      },
+      "found": "Table 6",
+      "direction": "in the layers",
+      "print": {
+        "printer": "Prusa i3 Aluminium",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Lines/grid",
+        "raster": "45°, 135°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 50,
+        "speed_mm_s": 60
+      },
+      "id": "pla-case-2-stiffness",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "GPa",
+        "average": 0.987,
+        "plus_minus": 0.03,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "maker": "BQ",
+        "line": "PLA",
+        "variant": "Yellow"
+      },
+      "found": "Table 6",
+      "direction": "in the layers",
+      "print": {
+        "printer": "Prusa i3 Aluminium",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.1,
+        "walls": 2,
+        "infill_percent": 50,
+        "pattern": "Lines/grid",
+        "raster": "45°, 135°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 50,
+        "speed_mm_s": 60
+      },
+      "id": "pla-case-3-strength",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 48.87,
+        "plus_minus": 0.64,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "maker": "BQ",
+        "line": "PLA",
+        "variant": "Yellow"
+      },
+      "found": "Table 6",
+      "direction": "in the layers",
+      "print": {
+        "printer": "Prusa i3 Aluminium",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.1,
+        "walls": 2,
+        "infill_percent": 50,
+        "pattern": "Lines/grid",
+        "raster": "45°, 135°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 50,
+        "speed_mm_s": 60
+      },
+      "id": "pla-case-3-stiffness",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "GPa",
+        "average": 1.343,
+        "plus_minus": 0.08,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "maker": "BQ",
+        "line": "PLA",
+        "variant": "Yellow"
+      },
+      "found": "Table 6",
+      "direction": "in the layers",
+      "print": {
+        "printer": "Prusa i3 Aluminium",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.1,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Lines/grid",
+        "raster": "45°, 135°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 50,
+        "speed_mm_s": 60
+      },
+      "id": "pla-case-4-strength",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 30.10,
+        "plus_minus": 0.56,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "maker": "BQ",
+        "line": "PLA",
+        "variant": "Yellow"
+      },
+      "found": "Table 6",
+      "direction": "in the layers",
+      "print": {
+        "printer": "Prusa i3 Aluminium",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.1,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Lines/grid",
+        "raster": "45°, 135°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 50,
+        "speed_mm_s": 60
+      },
+      "id": "pla-case-4-stiffness",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "GPa",
+        "average": 0.760,
+        "plus_minus": 0.11,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "maker": "BQ",
+        "line": "PLA",
+        "variant": "Yellow"
+      },
+      "found": "Table 6",
+      "direction": "across the layers",
+      "print": {
+        "printer": "Prusa i3 Aluminium",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.1,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Lines/grid",
+        "raster": "45°, 135°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 50,
+        "speed_mm_s": 60
+      },
+      "id": "pla-case-5-strength",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 27.63,
+        "plus_minus": 1.85,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "maker": "BQ",
+        "line": "PLA",
+        "variant": "Yellow"
+      },
+      "found": "Table 6",
+      "direction": "across the layers",
+      "print": {
+        "printer": "Prusa i3 Aluminium",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.1,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Lines/grid",
+        "raster": "45°, 135°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 50,
+        "speed_mm_s": 60
+      },
+      "id": "pla-case-5-stiffness",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "GPa",
+        "average": 0.735,
+        "plus_minus": 0.02,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "maker": "PrintedDreams",
+        "line": "ABS",
+        "variant": "Blue"
+      },
+      "found": "Table 8",
+      "direction": "in the layers",
+      "print": {
+        "printer": "Prusa i3 Aluminium",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.1,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Lines/grid",
+        "raster": "45°, 135°",
+        "nozzle_celsius": 235,
+        "bed_celsius": 80,
+        "speed_mm_s": 60
+      },
+      "id": "abs-case-1-strength",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 26.40,
+        "plus_minus": 0.28,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "maker": "PrintedDreams",
+        "line": "ABS",
+        "variant": "Blue"
+      },
+      "found": "Table 8",
+      "direction": "in the layers",
+      "print": {
+        "printer": "Prusa i3 Aluminium",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.1,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Lines/grid",
+        "raster": "45°, 135°",
+        "nozzle_celsius": 235,
+        "bed_celsius": 80,
+        "speed_mm_s": 60
+      },
+      "id": "abs-case-1-stiffness",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "GPa",
+        "average": 0.650,
+        "plus_minus": 0.01,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "maker": "PrintedDreams",
+        "line": "ABS",
+        "variant": "Blue"
+      },
+      "found": "Table 8",
+      "direction": "in the layers",
+      "print": {
+        "printer": "Prusa i3 Aluminium",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Lines/grid",
+        "raster": "45°, 135°",
+        "nozzle_celsius": 235,
+        "bed_celsius": 80,
+        "speed_mm_s": 60
+      },
+      "id": "abs-case-2-strength",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 24.40,
+        "plus_minus": 0.28,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "maker": "PrintedDreams",
+        "line": "ABS",
+        "variant": "Blue"
+      },
+      "found": "Table 8",
+      "direction": "in the layers",
+      "print": {
+        "printer": "Prusa i3 Aluminium",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Lines/grid",
+        "raster": "45°, 135°",
+        "nozzle_celsius": 235,
+        "bed_celsius": 80,
+        "speed_mm_s": 60
+      },
+      "id": "abs-case-2-stiffness",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "GPa",
+        "average": 0.732,
+        "plus_minus": 0.02,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "maker": "PrintedDreams",
+        "line": "ABS",
+        "variant": "Blue"
+      },
+      "found": "Table 8",
+      "direction": "in the layers",
+      "print": {
+        "printer": "Prusa i3 Aluminium",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.1,
+        "walls": 2,
+        "infill_percent": 50,
+        "pattern": "Lines/grid",
+        "raster": "45°, 135°",
+        "nozzle_celsius": 235,
+        "bed_celsius": 80,
+        "speed_mm_s": 60
+      },
+      "id": "abs-case-3-strength",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 33.05,
+        "plus_minus": 0.21,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "maker": "PrintedDreams",
+        "line": "ABS",
+        "variant": "Blue"
+      },
+      "found": "Table 8",
+      "direction": "in the layers",
+      "print": {
+        "printer": "Prusa i3 Aluminium",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.1,
+        "walls": 2,
+        "infill_percent": 50,
+        "pattern": "Lines/grid",
+        "raster": "45°, 135°",
+        "nozzle_celsius": 235,
+        "bed_celsius": 80,
+        "speed_mm_s": 60
+      },
+      "id": "abs-case-3-stiffness",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "GPa",
+        "average": 0.943,
+        "plus_minus": 0.11,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "maker": "PrintedDreams",
+        "line": "ABS",
+        "variant": "Blue"
+      },
+      "found": "Table 8",
+      "direction": "in the layers",
+      "print": {
+        "printer": "Prusa i3 Aluminium",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.1,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Lines/grid",
+        "raster": "45°, 135°",
+        "nozzle_celsius": 235,
+        "bed_celsius": 80,
+        "speed_mm_s": 60
+      },
+      "id": "abs-case-4-strength",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 24.85,
+        "plus_minus": 0.64,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "maker": "PrintedDreams",
+        "line": "ABS",
+        "variant": "Blue"
+      },
+      "found": "Table 8",
+      "direction": "in the layers",
+      "print": {
+        "printer": "Prusa i3 Aluminium",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.1,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Lines/grid",
+        "raster": "45°, 135°",
+        "nozzle_celsius": 235,
+        "bed_celsius": 80,
+        "speed_mm_s": 60
+      },
+      "id": "abs-case-4-stiffness",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "GPa",
+        "average": 0.600,
+        "plus_minus": 0.03,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "maker": "PrintedDreams",
+        "line": "ABS",
+        "variant": "Blue"
+      },
+      "found": "Table 8",
+      "direction": "across the layers",
+      "print": {
+        "printer": "Prusa i3 Aluminium",
+        "nozzle_mm": "not said",
+        "layer_mm": 0.1,
+        "walls": 2,
+        "infill_percent": 20,
+        "pattern": "Lines/grid",
+        "raster": "45°, 135°",
+        "nozzle_celsius": 235,
+        "bed_celsius": 80,
+        "speed_mm_s": 60
+      },
+      "id": "abs-case-5-strength",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 3.15,
+        "plus_minus": 1.77,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    }
+  ],
+  "catalog_bars": []
+}

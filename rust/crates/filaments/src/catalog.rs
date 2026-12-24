@@ -493,7 +493,7 @@ fn to_line(value: &impl Serialize) -> String {
     serde_json::to_string(value).expect("it is plain data") + "\n"
 }
 
-/// A product that somebody named by its exact id, and the variant if he named one
+/// A product that somebody named by its exact id, and the variant if one was named
 #[derive(Clone, Copy, Debug)]
 pub struct Choice<'a> {
     product: &'a Product,

@@ -1,0 +1,132 @@
+{
+  "source": {
+    "kind": "paper",
+    "title": "The Influence of the Printing Temperature and the Filament Color on the Dimensional Accuracy, Tensile Strength, and Friction Performance of FFF-Printed PLA Specimens",
+    "by": "D. Frunzaverde, V. Cojocaru, C.-R. Ciubotariu, C.-O. Miclosina, D. D. Ardeljan, E. F. Ignat, G. Marginean",
+    "address": "https://doi.org/10.3390/polym14101978",
+    "published": "2022, Polymers 14, 1978",
+    "revision": "not said",
+    "licence": "CC BY 4.0",
+    "read_on": "2026-12-24",
+    "note": "Only the averages that the text names are taken. The others and every deviation are only in a graph. The paper gives a test speed of 10 mm/s, which may be a slip for 10 mm/min"
+  },
+  "shared": {
+    "made": "printed",
+    "bars": 5,
+    "standard": "ISO 527-1:2019, ISO 527-2:2012 type 1A",
+    "direction": "crossed lines",
+    "conditioning": "not said",
+    "test_celsius": "not said",
+    "humidity_percent": "not said",
+    "found": "section 3, text",
+    "reading": "printed",
+    "note": "not said"
+  },
+  "records": [
+    {
+      "id": "natural-220c",
+      "product": {
+        "catalog": "verbatim/PLA/pla",
+        "variant": "naturaltransparent"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 47.43,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "print": {
+        "printer": "Creality Ender",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": 220,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "natural-230c",
+      "product": {
+        "catalog": "verbatim/PLA/pla",
+        "variant": "naturaltransparent"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 50.41,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "print": {
+        "printer": "Creality Ender",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": 230,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "black-200c",
+      "product": {
+        "catalog": "verbatim/PLA/pla",
+        "variant": "black"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 52.41,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "print": {
+        "printer": "Creality Ender",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "black-240c",
+      "product": {
+        "catalog": "verbatim/PLA/pla",
+        "variant": "black"
+      },
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 43.23,
+        "plus_minus": "not said",
+        "weakest": "not said"
+      },
+      "print": {
+        "printer": "Creality Ender",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.2,
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": 240,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    }
+  ],
+  "catalog_bars": []
+}
