@@ -5,6 +5,7 @@ use bloodcad_kernel::{
     Solid, Tolerance, V2, block, cylinder, extrude, revolve, sphere, v2, v3,
 };
 
+use super::mixed::random_walls;
 use super::{Opening, WallCase, WallCaseError, WallWork};
 use crate::dice::Dice;
 
@@ -17,6 +18,8 @@ pub enum Walls {
     Domes,
     /// Blocks and turned goblets that are open on a step in an inner corner
     Steps,
+    /// Two shapes turned any way and joined, for three walls with coarse cells
+    Random,
 }
 
 /// One digit after the point is enough to tell cases apart
@@ -42,7 +45,7 @@ fn raised(outline: Loop, height: f64) -> Result<Solid, WallCaseError> {
 
 impl Walls {
     /// All of them
-    pub const ALL: [Self; 3] = [Self::Vases, Self::Domes, Self::Steps];
+    pub const ALL: [Self; 4] = [Self::Vases, Self::Domes, Self::Steps, Self::Random];
 
     /// The word for it on the command line
     pub fn name(self) -> &'static str {
@@ -50,17 +53,28 @@ impl Walls {
             Self::Vases => "vases",
             Self::Domes => "domes",
             Self::Steps => "steps",
+            Self::Random => "random",
         }
     }
 
-    /// The case of a seed. `None` for a shape that no operation here makes yet
-    pub fn case(self, seed: u64) -> Result<Option<WallCase>, WallCaseError> {
+    /// The cases of a seed. There are none for a shape that no operation here makes yet
+    pub fn cases(self, seed: u64) -> Result<Vec<WallCase>, WallCaseError> {
         let mut d = Dice::new(seed);
-        let wall = d.between(0.8, 3.0);
+        let size = |d: &mut Dice| d.between(0.8, 3.0);
         match self {
-            Self::Vases => vase(&mut d, wall),
-            Self::Domes => dome(&mut d, wall).map(Some),
-            Self::Steps => step(&mut d, wall).map(Some),
+            Self::Vases => {
+                let wall = size(&mut d);
+                Ok(vase(&mut d, wall)?.into_iter().collect())
+            }
+            Self::Domes => {
+                let wall = size(&mut d);
+                Ok(vec![dome(&mut d, wall)?])
+            }
+            Self::Steps => {
+                let wall = size(&mut d);
+                Ok(vec![step(&mut d, wall)?])
+            }
+            Self::Random => Ok(random_walls(&mut d)?),
         }
     }
 }

@@ -15,7 +15,7 @@ use bloodcad_stress::cuts::{
 use bloodcad_stress::digest::{
     digest_any_walls, digest_array, digest_chain, digest_edges, digest_features, digest_flat,
     digest_grown, digest_machined, digest_mixed, digest_of, digest_pair, digest_parts,
-    digest_printing, digest_random_walls, digest_sizes, digest_skin, digest_walls,
+    digest_printing, digest_sizes, digest_skin, digest_walls,
 };
 use bloodcad_stress::drawings::{Flat, FlatVerdict, flat_judge};
 use bloodcad_stress::edges::family::Edges;
@@ -26,6 +26,7 @@ use bloodcad_stress::known::{Known, KnownVerdict, known_judge};
 use bloodcad_stress::machined::Machined;
 use bloodcad_stress::skins::{Host, SkinVerdict, skin_judge};
 use bloodcad_stress::walls::family::Walls;
+use bloodcad_stress::walls::judge::{WallCalls, WallVerdict, wall_judge};
 use eyre::{Result, bail};
 use mimalloc::MiMalloc;
 use rayon::prelude::*;
@@ -41,6 +42,7 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress skins FAMILY|all FIRST_SEED COUNT           random drawings raised from round walls, engraved and cut through
        stress fields FAMILY|all FIRST_SEED COUNT          offsets, lattices, sweeps, repairs and blends from a grid
        stress features FAMILY|all FIRST_SEED COUNT        what the finder says about parts with known holes, slots and steps
+       stress walls any|exact FAMILY|all FIRST_SEED COUNT walls and offsets, measured from the faces of the part
        stress cuts PART COUNT                             pits in a large part, each with and without what the kernel leaves out
        stress time cuts PART COUNT RUNS                   how long the same pits take one after the other and at once
        stress digest pairs|chains|parts|sizes|features|machined|arrays|drawings|skins|fields|printing|edges|walls|any-walls FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
@@ -148,6 +150,7 @@ enum Task {
     Skins(Vec<Host>),
     Fields(Vec<Grown>),
     Features(Vec<Known>),
+    Walls(Vec<Walls>, WallCalls),
     DigestPairs(Vec<Family>),
     DigestChains(Vec<Family>),
     DigestParts(Vec<Family>),
@@ -162,7 +165,6 @@ enum Task {
     DigestFields(Vec<Grown>),
     DigestWalls(Vec<Walls>),
     DigestMixed,
-    DigestRandomWalls,
     DigestAnyWalls(Vec<Walls>),
 }
 
@@ -186,6 +188,11 @@ fn parse(args: &[String]) -> Option<Command> {
         ["skins", name, first, count] => (Task::Skins(hosts(name)?), first, count),
         ["fields", name, first, count] => (Task::Fields(grown(name)?), first, count),
         ["features", name, first, count] => (Task::Features(known(name)?), first, count),
+        ["walls", calls, name, first, count] => (
+            Task::Walls(walls(name)?, WallCalls::named(calls)?),
+            first,
+            count,
+        ),
         ["digest", "pairs", name, first, count] => (Task::DigestPairs(pairs(name)?), first, count),
         ["digest", "chains", name, first, count] => {
             (Task::DigestChains(pairs(name)?), first, count)
@@ -213,7 +220,6 @@ fn parse(args: &[String]) -> Option<Command> {
             (Task::DigestFields(grown(name)?), first, count)
         }
         ["digest", "walls", "mixed", first, count] => (Task::DigestMixed, first, count),
-        ["digest", "walls", "random", first, count] => (Task::DigestRandomWalls, first, count),
         ["digest", "any-walls", name, first, count] => {
             (Task::DigestAnyWalls(walls(name)?), first, count)
         }
@@ -455,6 +461,37 @@ fn feature_campaign(family: Known, seeds: Seeds) -> Result<usize> {
     Ok(bad)
 }
 
+fn wall_campaign(family: Walls, calls: WallCalls, seeds: Seeds) -> Result<usize> {
+    let name = family.name();
+    let verdicts = seeds.each(|seed| wall_judge(family, calls, seed));
+    let mut out = stdout().lock();
+    let lines = |of: fn(&WallVerdict) -> &[String]| {
+        verdicts
+            .iter()
+            .flat_map(move |(seed, v)| of(v).iter().map(move |line| (seed, line)))
+            .take(SHOWN)
+    };
+    for (seed, fault) in lines(|v| &v.wrong) {
+        writeln!(out, "  {name} {seed} wrong: {fault}")?;
+    }
+    for (seed, why) in lines(|v| &v.refused) {
+        writeln!(out, "  {name} {seed} refused: {why}")?;
+    }
+    let sum = |of: fn(&WallVerdict) -> usize| verdicts.iter().map(|(_, v)| of(v)).sum::<usize>();
+    let bad = sum(|v| v.wrong.len());
+    writeln!(
+        out,
+        "{name}: {} right, {bad} wrong, {} refused, {} from a grid, {} seeds without a shape, {} places looked at, {:.2} of the error used",
+        sum(|v| v.right),
+        sum(|v| v.refused.len()),
+        sum(|v| v.on_grid),
+        verdicts.iter().filter(|(_, v)| v.is_empty()).count(),
+        sum(|v| v.spots),
+        verdicts.iter().fold(0f64, |far, (_, v)| far.max(v.share)),
+    )?;
+    Ok(bad)
+}
+
 fn digests<F: Copy + Sync>(
     families: &[F],
     name_of: impl Fn(F) -> &'static str,
@@ -571,6 +608,11 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
                 .map(|f| feature_campaign(f, seeds))
                 .collect::<Result<_>>()?,
         ),
+        Task::Walls(f, calls) => total(
+            f.into_iter()
+                .map(|f| wall_campaign(f, calls, seeds))
+                .collect::<Result<_>>()?,
+        ),
         Task::DigestPairs(f) => digests(&f, Family::name, seeds, digest_pair)?,
         Task::DigestChains(f) => digests(&f, Family::name, seeds, digest_chain)?,
         Task::DigestParts(f) => digests(&f, Family::name, seeds, digest_parts)?,
@@ -585,12 +627,6 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
         Task::DigestFields(f) => digests(&f, Grown::name, seeds, digest_grown)?,
         Task::DigestWalls(f) => digests(&f, Walls::name, seeds, digest_walls)?,
         Task::DigestAnyWalls(f) => digests(&f, Walls::name, seeds, digest_any_walls)?,
-        Task::DigestRandomWalls => digests(
-            &[()],
-            |()| "random",
-            seeds,
-            |(), seed| digest_random_walls(seed),
-        )?,
         Task::DigestMixed => digests(&[()], |()| "mixed", seeds, |(), seed| digest_mixed(seed))?,
     })
 }

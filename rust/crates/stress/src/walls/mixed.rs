@@ -78,14 +78,13 @@ impl MixedPart {
 /// Two such shapes turned any way and joined, one part to hollow out, one to grow and one to shrink
 ///
 /// Coarse cells find more trouble, and take less time
-pub fn random_walls(seed: u64) -> Result<Vec<WallCase>, ShapeError> {
-    let mut d = Dice::new(seed);
+pub(super) fn random_walls(d: &mut Dice) -> Result<Vec<WallCase>, ShapeError> {
     [WallWork::Inside, WallWork::Grown, WallWork::Shrunk]
         .into_iter()
         .map(|work| {
             let turn = d.turn();
-            let p = round_or_square(&mut d, true)?.moved(turn)?;
-            let q = round_or_square(&mut d, true)?.moved(d.turn())?;
+            let p = round_or_square(d, true)?.moved(turn)?;
+            let q = round_or_square(d, true)?.moved(d.turn())?;
             let part = p.union(&q.moved(Affine::shift(d.shift(5.0)))?)?;
             let wall = d.between(0.8, 1.6);
             Ok(WallCase {
@@ -94,7 +93,7 @@ pub fn random_walls(seed: u64) -> Result<Vec<WallCase>, ShapeError> {
                 work,
                 wall,
                 cell: Some(wall / 2.5),
-                label: format!("random {seed} {work:?}"),
+                label: format!("{work:?}"),
             })
         })
         .collect()

@@ -6,9 +6,9 @@ use bloodcad_kernel::{
 };
 
 use super::digest_shape;
-use crate::walls::WallCaseError;
 use crate::walls::family::Walls;
-use crate::walls::mixed::{MixedPart, random_walls};
+use crate::walls::mixed::MixedPart;
+use crate::walls::{WallCase, WallCaseError};
 
 fn bits(x: f64) -> u64 {
     (x + 0.0).to_bits()
@@ -69,21 +69,9 @@ fn digest_any(made: Result<Walled, WallCaseError>) -> String {
     }
 }
 
-/// A shape that people print and its wall by either way
+/// The parts of a seed and their walls by either way
 pub fn digest_any_walls(family: Walls, seed: u64) -> String {
-    let Ok(Some(c)) = family.case(seed) else {
-        return "unbuilt".into();
-    };
-    format!("{} {}", digest_shape(&c.part), digest_any(c.any()))
-}
-
-/// The walls of random turned parts by either way
-pub fn digest_random_walls(seed: u64) -> String {
-    let Ok(cases) = random_walls(seed) else {
-        return "unbuilt".into();
-    };
-    let made: Vec<String> = cases.iter().map(|c| digest_any(c.any())).collect();
-    made.join(" ")
+    digest_cases(family, seed, |c| digest_any(c.any()))
 }
 
 /// Every operation on the random part of a seed
@@ -96,15 +84,24 @@ pub fn digest_mixed(seed: u64) -> String {
     out.join(" ")
 }
 
-/// A shape that people print and its exact wall
+/// The parts of a seed and their exact walls
 pub fn digest_walls(family: Walls, seed: u64) -> String {
-    let Ok(Some(c)) = family.case(seed) else {
-        return "unbuilt".into();
-    };
-    let made = match c.exact() {
+    digest_cases(family, seed, |c| match c.exact() {
         Ok(s) => digest_shape(&s),
         Err(WallCaseError::Wall(e)) => refusal(e),
         Err(e) => format!("{e:?}"),
-    };
-    format!("{} {made}", digest_shape(&c.part))
+    })
+}
+
+fn digest_cases(family: Walls, seed: u64, wall: impl Fn(&WallCase) -> String) -> String {
+    let made: Vec<String> = family
+        .cases(seed)
+        .unwrap_or_default()
+        .iter()
+        .flat_map(|c| [digest_shape(&c.part), wall(c)])
+        .collect();
+    if made.is_empty() {
+        return "unbuilt".into();
+    }
+    made.join(" ")
 }

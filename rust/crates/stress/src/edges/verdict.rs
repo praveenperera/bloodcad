@@ -227,7 +227,7 @@ fn torn(before: &Solid, s: &Solid) -> Vec<String> {
 }
 
 /// Whether a file of the solid is clean to a reader that shares nothing with the kernel
-fn files_well(s: &Solid) -> Result<(), String> {
+pub(crate) fn files_well(s: &Solid) -> Result<(), String> {
     // 32-bit numbers are finest near zero
     let near = s
         .moved(Affine::shift(-s.bounds().center()))

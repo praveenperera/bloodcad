@@ -1,7 +1,9 @@
 //! Walls, offsets and plates of shapes that people print, and of random ones
 
 pub mod family;
+pub mod judge;
 pub mod mixed;
+mod tree;
 
 use std::fmt;
 
