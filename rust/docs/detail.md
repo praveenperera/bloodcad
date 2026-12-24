@@ -55,6 +55,8 @@ fn main() -> bloodcad::Result<()> {
   part can be
 - `on_skin` of a `Loop` or a `Path` gives its line on the face as a `Wire`, for a [surface](surfaces.md) that starts there. A path may go around
   the part more than once
+- The sides of a cut or a raised drawing follow its lines at every depth, to within 0.03 mm at the standard fineness, also where a slanted
+  line crosses a round wall
 - `pierced` stops in the first space behind the wall. A solid part has none, so cut a long solid out of it instead
 - `raised_along` and `engraved_along` work on every shape. The surface may lean until a line of the drawing gets 1.25 times as long.
   `Projection::from(plane).with_stretch(1.6)?` allows more
