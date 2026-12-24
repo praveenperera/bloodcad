@@ -237,10 +237,10 @@ New for models in `bloodcad`: `Motion` (`with_part`, `with_moving`, `with_still`
 | `joint_latch` | `joint/latch.rs`, `joint/latch/arm.rs`, `joint/latch/seat.rs` | same, with a finer sweep of the arm, see below |
 | `joint_latch_change` | `joint/latch/change.rs` | same |
 | `joint_pocket` | `joint/pocket.rs`, `joint/pocket/insert.rs`, `joint/pocket/nut.rs`, `joint/pocket/bearing.rs` | same |
-| `joint_lid` (`screw_lid`) | `joint/lid.rs` | same |
+| `joint_lid` (`screw_lid`) | `joint/lid.rs` | same method, with two cures, see below |
 
 Seeds 1 to 200 of nine kinds of joints gave the same bits in both engines, 1,800 of 1,800: every solid, place, way, hold, number and refusal. `check`
-said the same about seeds 1 to 40 of each kind, 360 of 360, before the changes below.
+said the same about seeds 1 to 40 of each kind, 360 of 360, before the changes below. So did seeds 1 to 100 of lids that screw on.
 
 ### Changed on purpose
 
@@ -260,6 +260,10 @@ said the same about seeds 1 to 40 of each kind, 360 of 360, before the changes b
 - **A way in comes from outside.** Blood starts it just where the bare halves are apart. With your own parts on them that can be inside of a
   closed room, and the check passed. `joint/outside.rs` starts the way behind everything on the first half, and that of a pin behind both
   halves. The joints without your own parts start where they did
+- **A lid that screws on keeps all of its gap.** What the Booleans round off took up to 0.00001 mm of it, and the check of Blood then refuses the
+  lid that it has just made. That was so for 4 of 16 random sizes. The gap is made 0.00004 mm wider now
+- **No ledges in a lid.** The cones that open the thread ended flat on its core, with corners up to 0.01 mm out of it. In 24 of 300 random sizes that
+  left 0.006 to 0.124 mm² that nothing holds up. They end inside of the core now
 - **Angles and counts.** A slope or a turn outside its limits was reported in mm, and a wrong number of knuckles, fingers or lugs without the
   numbers that work
 

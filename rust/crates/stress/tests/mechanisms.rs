@@ -146,7 +146,7 @@ const JOINTS: [(JointKind, usize); 10] = [
     (JointKind::Slides, 13),
     (JointKind::Balls, 19),
     (JointKind::Lugs, 22),
-    (JointKind::Jars, 0),
+    (JointKind::Jars, 20),
     (JointKind::Pockets, 12),
     (JointKind::Latches, 22),
 ];

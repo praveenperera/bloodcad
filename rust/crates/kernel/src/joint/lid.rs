@@ -9,7 +9,7 @@ use crate::affine::Affine;
 use crate::motion::screw_moves;
 use crate::plane::Axis;
 use crate::sweep::{ThreadOptions, ThreadSize, thread_cutter, threaded_rod};
-use crate::tolerance::Tolerance;
+use crate::tolerance::{SPECK, Tolerance};
 use crate::vector::{v2, v3};
 use crate::wire::Hand;
 
@@ -66,9 +66,12 @@ impl ScrewLidSpec {
 /// flanks is also how far above the flange the lid stops, and friction alone keeps it from turning
 /// back
 pub fn screw_lid(spec: ScrewLidSpec) -> Result<Joint, JointError> {
-    let (c, wall, pitch) = (spec.clearance, spec.wall, spec.pitch);
+    let (wall, pitch) = (spec.wall, spec.pitch);
     let outside = spec.diameter / 2.0;
-    size_from("clearance", c, JOINT_GAP)?;
+    size_from("clearance", spec.clearance, JOINT_GAP)?;
+    // the Booleans may move a point of each half by a speck, and the gap that was asked for has to
+    // be there afterwards
+    let c = spec.clearance + 2.0 * SPECK;
     size_from("wall", wall, JOINT_WALL)?;
     // a finer thread is lost in the lines of the nozzle
     size_from("pitch", pitch, 1.5)?;
@@ -133,27 +136,53 @@ pub fn screw_lid(spec: ScrewLidSpec) -> Result<Joint, JointError> {
     // the thread of the lid starts higher, and has to go on where that of the neck is by then
     let past = 0.01 * pitch;
     let ahead = hand * 360.0 * (c - past) / pitch;
-    // past both ends of the thread the cutter gets wider and wider. That is fine in the air below
-    // the rim, but would cut into the floor and the wall at the other end
+    // both ends of the hole open by 45 degrees. The cones go on into the core of the thread by more
+    // than its facets are off a round one, as the flat end of a cone would otherwise leave thin
+    // ledges beside it that nothing holds up
+    let deep = depth + 2.0 * JOINT_FACET;
+    let mouth = lathe(&[
+        v2(0.0, -past),
+        v2(nut + past, -past),
+        v2(nut - deep, deep),
+        v2(0.0, deep),
+    ])?;
+    // stops at the floor of the lid
+    let far = lathe(&[
+        v2(0.0, spec.height - deep),
+        v2(nut - deep, spec.height - deep),
+        v2(nut, spec.height),
+        v2(0.0, spec.height),
+    ])?;
     let ends = lathe(&[
         v2(0.0, -2.0 * past),
         v2(edge + pitch, -2.0 * past),
         v2(edge + pitch, spec.height),
         v2(0.0, spec.height),
     ])?;
-    let tool = thread_cutter(size, &options)?
+    let straight = ThreadOptions {
+        lead_in: false,
+        ..options
+    };
+    let tool = thread_cutter(size, &straight)?
         .intersect(&ends)?
+        .union(&mouth)?
+        .union(&far)?
         .moved(Affine::turn_z(ahead).then(up(rim)))?;
     let second = lathe(&[v2(0.0, rim), v2(edge, rim), v2(edge, top), v2(0.0, top)])?.cut(&tool)?;
     let place = flipped(top);
     Ok(Joint {
         way_in: vec![JointTravel {
             place,
-            from: hand * 360.0 * (spec.height + 2.0 * c) / pitch,
+            from: hand * 360.0 * (spec.height + 2.0 * spec.clearance) / pitch,
             to: 0.0,
             moves: screw_moves(Axis::default(), hand * pitch).to_vec(),
         }],
-        holds: held(every_way(), 2.0 * c + 0.1),
-        ..Joint::of(first, second.moved(place.inverse().map())?, place, c)
+        holds: held(every_way(), 2.0 * spec.clearance + 0.1),
+        ..Joint::of(
+            first,
+            second.moved(place.inverse().map())?,
+            place,
+            spec.clearance,
+        )
     })
 }

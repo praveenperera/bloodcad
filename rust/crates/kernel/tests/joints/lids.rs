@@ -173,6 +173,76 @@ fn the_floor_and_the_wall_of_a_lid_stay_whole() {
     });
 }
 
+/// What the Booleans round off once took up to 0.00001 mm of the gap, and the check then refused the
+/// lid
+#[test]
+fn a_lid_of_any_size_keeps_all_of_the_gap_that_was_asked_for() {
+    for (diameter, pitch, height, wall, clearance, hand) in [
+        (61.443, 4.14, 14.03, 1.76, 0.1994, Hand::Left),
+        (61.671, 2.47, 4.1, 1.36, 0.2151, Hand::Right),
+        (61.552, 2.62, 9.02, 1.6, 0.0927, Hand::Left),
+        (57.82172, 4.219684, 6.706991, 1.453427, 0.332662, Hand::Left),
+        (
+            30.322904,
+            4.311122,
+            9.303951,
+            3.403874,
+            0.200735,
+            Hand::Right,
+        ),
+        (44.0, 3.0, 10.0, 1.6, 0.25, Hand::Right),
+    ] {
+        let j = screw_lid(ScrewLidSpec {
+            diameter,
+            pitch,
+            height,
+            wall,
+            clearance,
+            hand,
+        })
+        .unwrap();
+        let [way] = j.way_in() else {
+            panic!("a lid goes on in one movement");
+        };
+        // the facets of both threads meet in another way at every place of a turn
+        for part in 0..12 {
+            let back = f64::from(part) * 0.7 * way.from.signum();
+            let lid = j.second().moved(way.at(back).map()).unwrap();
+            let gap = gap(j.first(), &lid);
+            assert!(
+                gap >= clearance,
+                "{gap} instead of {clearance}, {back} back"
+            );
+        }
+    }
+}
+
+/// The flat ends of the cones that open the thread once left ledges of 0.01 mm there, which nothing
+/// held up
+#[test]
+fn nothing_hangs_over_beside_the_thread_of_a_lid() {
+    for (diameter, pitch, height, wall, clearance) in [
+        (57.82172, 4.219684, 6.706991, 1.453427, 0.332662),
+        (30.322904, 4.311122, 9.303951, 3.403874, 0.200735),
+        (39.559968, 2.702074, 6.071495, 3.85636, 0.103864),
+        (59.864672, 5.456002, 12.248086, 1.007997, 0.281767),
+        (29.270539, 4.806236, 14.967971, 2.462584, 0.45146),
+    ] {
+        for hand in [Hand::Left, Hand::Right] {
+            let j = screw_lid(ScrewLidSpec {
+                diameter,
+                pitch,
+                height,
+                wall,
+                clearance,
+                hand,
+            })
+            .unwrap();
+            assert_prints(&j, 0.0);
+        }
+    }
+}
+
 #[test]
 fn steep_threads_keep_their_gap_too() {
     for (diameter, pitch, clearance) in [
@@ -190,6 +260,8 @@ fn steep_threads_keep_their_gap_too() {
             ..jar()
         };
         let j = screw_lid(spec).unwrap();
-        assert_near(gap(j.first(), &placed(&j)), clearance, 1e-6);
+        // and no more than what the Booleans may round off
+        let gap = gap(j.first(), &placed(&j));
+        assert!(gap >= clearance && gap < clearance + 1e-4, "{gap}");
     }
 }
