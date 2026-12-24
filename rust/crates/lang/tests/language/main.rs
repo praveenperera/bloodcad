@@ -13,6 +13,7 @@ mod exact;
 mod explain;
 mod format;
 mod free;
+mod free_textures;
 mod gears;
 mod habits;
 mod hints;
