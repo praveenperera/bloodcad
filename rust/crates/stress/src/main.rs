@@ -1,5 +1,6 @@
 //! `stress`, which runs whole families of hard cases
 
+use std::collections::BTreeMap;
 use std::fs::{create_dir_all, read_to_string, write};
 use std::io::{Write as _, stdout};
 use std::path::{Path, PathBuf};
@@ -7,14 +8,15 @@ use std::process::ExitCode;
 
 use bloodcad_kernel::Solid;
 use bloodcad_stress::arrays::{Array, array_judge};
+use bloodcad_stress::broken::{BrokenVerdict, Damage, broken_judge};
 use bloodcad_stress::cases::{Case, Family};
 use bloodcad_stress::chains::{ChainVerdict, chain_judge, line_judge};
 use bloodcad_stress::cuts::{
     CutTimes, cut_judge, large_ball, large_lattice, part_of_off, time_cuts,
 };
 use bloodcad_stress::digest::{
-    digest_array, digest_chain, digest_features, digest_file, digest_flat, digest_found,
-    digest_grip, digest_grown, digest_machined, digest_of, digest_pair, digest_parts,
+    digest_array, digest_broken, digest_chain, digest_features, digest_file, digest_flat,
+    digest_found, digest_grip, digest_grown, digest_machined, digest_of, digest_pair, digest_parts,
     digest_printing, digest_sizes, digest_skin, digest_steps, digest_stored, digest_texture,
     digest_walls,
 };
@@ -43,11 +45,12 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress fields FAMILY|all FIRST_SEED COUNT          offsets, lattices, sweeps, repairs and blends from a grid
        stress features FAMILY|all FIRST_SEED COUNT        what the finder says about parts with known holes, slots and steps
        stress shown FAMILY|all FIRST_SEED COUNT           surfaces found in files against those the part was made with
+       stress broken DAMAGE|all FIRST_SEED COUNT          repairs of damaged parts against the sound ones
        stress files FORMAT|all FIRST_SEED COUNT           files of other programs, one in four whole and the others damaged
        stress save FORMAT|all FIRST_SEED COUNT FOLDER     the files of these seeds, for another program to read
        stress cuts PART COUNT                             pits in a large part, each with and without what the kernel leaves out
        stress time cuts PART COUNT RUNS                   how long the same pits take one after the other and at once
-       stress digest pairs|chains|parts|sizes|features|machined|stored|found|arrays|drawings|skins|grips|textures|fields|printing|walls|steps|files FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
+       stress digest pairs|chains|parts|sizes|features|machined|stored|found|broken|arrays|drawings|skins|grips|textures|fields|printing|walls|steps|files FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
 A PART is `ball TRIANGLES`, `lattice TRIANGLES` or `file FILE.off`
 The exit status is 0 when nothing is wrong, 1 when something is and 2 for a wrong command line";
 
@@ -159,6 +162,7 @@ enum Task {
     Fields(Vec<Grown>),
     Features(Vec<Known>),
     Shown(Vec<Machined>),
+    Broken(Vec<Damage>),
     Files(Vec<Written>),
     DigestPairs(Vec<Family>),
     DigestChains(Vec<Family>),
@@ -168,6 +172,7 @@ enum Task {
     DigestMachined(Vec<Machined>),
     DigestStored(Vec<Family>),
     DigestFound(Vec<Machined>),
+    DigestBroken(Vec<Damage>),
     DigestArrays(Vec<Array>),
     DigestDrawings(Vec<Flat>),
     DigestPrinting(Vec<Family>),
@@ -192,6 +197,7 @@ fn parse(args: &[String]) -> Option<Command> {
     let grown = |name: &str| families(&Grown::ALL, name, Grown::name);
     let formats = |name: &str| families(&Written::ALL, name, Written::name);
     let known = |name: &str| families(&Known::ALL, name, Known::name);
+    let damages = |name: &str| families(&Damage::ALL, name, Damage::name);
     let (task, first, count) = match *words.as_slice() {
         ["pairs", name, first, count] => (Task::Pairs(pairs(name)?), first, count),
         ["chains", name, first, count] => (Task::Chains(pairs(name)?), first, count),
@@ -202,6 +208,7 @@ fn parse(args: &[String]) -> Option<Command> {
         ["fields", name, first, count] => (Task::Fields(grown(name)?), first, count),
         ["features", name, first, count] => (Task::Features(known(name)?), first, count),
         ["shown", name, first, count] => (Task::Shown(machined(name)?), first, count),
+        ["broken", name, first, count] => (Task::Broken(damages(name)?), first, count),
         ["files", name, first, count] => (Task::Files(formats(name)?), first, count),
         ["digest", "files", name, first, count] => {
             (Task::DigestFiles(formats(name)?), first, count)
@@ -232,6 +239,9 @@ fn parse(args: &[String]) -> Option<Command> {
         }
         ["digest", "found", name, first, count] => {
             (Task::DigestFound(machined(name)?), first, count)
+        }
+        ["digest", "broken", name, first, count] => {
+            (Task::DigestBroken(damages(name)?), first, count)
         }
         ["digest", "arrays", name, first, count] => {
             (Task::DigestArrays(arrays(name)?), first, count)
@@ -505,6 +515,40 @@ fn shown_campaign(family: Machined, seeds: Seeds) -> Result<usize> {
     Ok(bad)
 }
 
+fn broken_campaign(damage: Damage, seeds: Seeds) -> Result<usize> {
+    let name = damage.name();
+    let mut out = stdout().lock();
+    let (mut right, mut doubted, mut bad, mut built) = (0, 0, 0, 0);
+    let mut refused: BTreeMap<String, usize> = BTreeMap::new();
+    for (seed, v) in seeds.each(|seed| broken_judge(damage, seed).ok()) {
+        built += usize::from(v.is_some());
+        match v {
+            None => {}
+            Some(BrokenVerdict::Right) => right += 1,
+            Some(BrokenVerdict::Doubted) => doubted += 1,
+            Some(BrokenVerdict::Refused(kind)) => {
+                let word = format!("{kind:?}");
+                let word = word.split([' ', '(']).next().unwrap_or_default();
+                *refused.entry(word.into()).or_default() += 1;
+            }
+            Some(BrokenVerdict::Wrong(fault)) => {
+                bad += 1;
+                if bad <= SHOWN {
+                    writeln!(out, "  {name} {seed} {fault}")?;
+                }
+            }
+        }
+    }
+    let reasons = refused.iter().map(|(word, n)| format!(" {word} {n}"));
+    writeln!(
+        out,
+        "{name}: {built} parts, {right} right, {doubted} within their doubt, {bad} wrong, {} refused{}",
+        refused.values().sum::<usize>(),
+        reasons.collect::<String>(),
+    )?;
+    Ok(bad)
+}
+
 fn file_campaign(format: Written, seeds: Seeds) -> Result<usize> {
     let name = format.name();
     let verdicts = seeds.each(|seed| file_judge(format, seed));
@@ -665,6 +709,11 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
                 .map(|f| shown_campaign(f, seeds))
                 .collect::<Result<_>>()?,
         ),
+        Task::Broken(f) => total(
+            f.into_iter()
+                .map(|f| broken_campaign(f, seeds))
+                .collect::<Result<_>>()?,
+        ),
         Task::Files(f) => total(
             f.into_iter()
                 .map(|f| file_campaign(f, seeds))
@@ -679,6 +728,7 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
         Task::DigestMachined(f) => digests(&f, Machined::name, seeds, digest_machined)?,
         Task::DigestStored(f) => digests(&f, Family::name, seeds, digest_stored)?,
         Task::DigestFound(f) => digests(&f, Machined::name, seeds, digest_found)?,
+        Task::DigestBroken(f) => digests(&f, Damage::name, seeds, digest_broken)?,
         Task::DigestArrays(f) => digests(&f, Array::name, seeds, digest_array)?,
         Task::DigestDrawings(f) => digests(&f, Flat::name, seeds, digest_flat)?,
         Task::DigestPrinting(f) => digests(&f, Family::name, seeds, digest_printing)?,

@@ -5,6 +5,7 @@
 
 pub mod answer;
 pub mod arrays;
+pub mod broken;
 pub mod cases;
 pub mod chains;
 pub mod cuts;

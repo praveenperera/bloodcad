@@ -1,5 +1,6 @@
 //! One short text for each result, to compare two engines bit for bit
 
+mod broken;
 mod features;
 mod fields;
 mod files;
@@ -23,6 +24,7 @@ use crate::cases::{Case, Family};
 use crate::chains::{CHAIN, Chain, Lined};
 use crate::drawings::{Flat, Sizes, Work};
 
+pub use broken::digest_broken;
 pub use features::{digest_features, digest_machined};
 pub use fields::digest_grown;
 pub use files::digest_file;
