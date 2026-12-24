@@ -435,6 +435,7 @@ mod tests {
 
     use super::*;
     use crate::report::Answer;
+    use crate::test_support::dents::{Deep, wrong};
     use crate::test_support::{Dice, brick, in_file, mesh};
 
     fn share(a: &[[Point; 3]], b: &[[Point; 3]]) -> bool {
@@ -736,5 +737,50 @@ mod tests {
         }
         // up to 0.001 mm deep, no triangle is sure to go through another one
         assert!(unsure > 500, "{unsure}");
+    }
+
+    /// How much wider than the least ball one has to be for no place to be missed. At 1.1 times, which the places along a line
+    /// alone would allow, 1 of 700 pairs was
+    const SURE: f64 = 1.2;
+
+    #[test]
+    fn overlaps_of_parts_with_dents_are_found_and_contact_is_not_one() {
+        let least = 2.0 * BELOW;
+        let asked = [
+            Deep::Touch,
+            Deep::Ball(least * SURE),
+            Deep::Ball(0.01),
+            Deep::Ball(0.1),
+            Deep::Far,
+        ];
+        let wrong = wrong(&asked, |pair, far| {
+            let [a, b] = pair.faces(far);
+            share(&a, &b)
+        });
+        assert!(wrong.is_empty(), "{}: {wrong:?}", wrong.len());
+    }
+
+    #[test]
+    fn overlaps_of_bodies_with_dents_are_found_and_contact_is_not_one() {
+        let asked = [
+            Deep::Touch,
+            Deep::Ball(SHARED * SURE),
+            Deep::Ball(0.01),
+            Deep::Ball(0.1),
+            Deep::Far,
+        ];
+        // in a folder of parts, and in one file as a slicer reads it
+        let apart = wrong(&asked, |pair, far| {
+            let own = pair.faces(far).map(|s| Solid::new(mesh(&s), Owner::Nobody));
+            !clashes(&own, SHARED).is_empty()
+        });
+        assert!(apart.is_empty(), "{}: {apart:?}", apart.len());
+        let together = wrong(&asked, |pair, far| {
+            let report = mesh(&pair.faces(far).concat()).report();
+            // two that are the same have each edge twice, which is told first
+            let has_twins = report.edges.found().is_some();
+            has_twins || report.shared.found().is_some() || report.crossing.found().is_some()
+        });
+        assert!(together.is_empty(), "{}: {together:?}", together.len());
     }
 }

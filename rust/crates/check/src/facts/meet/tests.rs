@@ -7,6 +7,7 @@ use rayon::prelude::*;
 
 use super::*;
 use crate::overlap::{Owner, Solid};
+use crate::test_support::dents::{Deep, wrong};
 use crate::test_support::{Dice, mesh};
 
 type Face = [Point; 3];
@@ -316,4 +317,27 @@ fn a_look_sees_a_ball_between_the_middle_and_the_end_of_a_line() {
     assert!((ball - 0.0055).abs() < 0.0001, "{ball}");
     assert!(pair.is_seen(42.6044));
     assert!(!pair.is_seen(42.7));
+}
+
+/// A movement promises this only for parts without dents. Here is what was tried with them
+#[test]
+fn a_look_sees_balls_beside_dents_too() {
+    let asked = [
+        Deep::Touch,
+        Deep::Ball(UNSEEN + 1e-6),
+        Deep::Ball(0.02),
+        Deep::Ball(0.05),
+        Deep::Far,
+    ];
+    let wrong = wrong(&asked, |pair, far| {
+        let [a, b] = pair.faces(0.0).map(|f| Solid::new(mesh(&f), Owner::Nobody));
+        let mut moved = Moved::new(&b.tree);
+        moved.move_to(Place {
+            at: pair.step(far),
+            ..Place::AS_IT_IS
+        });
+        let (ours, theirs) = (&b.mesh.triangles()[..1], &a.mesh.triangles()[..1]);
+        matches!(moved.meets(&a.tree, ours, theirs, 1.0), Meeting::Overlap(_))
+    });
+    assert!(wrong.is_empty(), "{}: {wrong:?}", wrong.len());
 }

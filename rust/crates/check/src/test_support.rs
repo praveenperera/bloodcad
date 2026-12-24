@@ -1,5 +1,7 @@
 //! Shapes for the tests
 
+pub(crate) mod dents;
+
 use crate::mesh::Mesh;
 use crate::point::Point;
 

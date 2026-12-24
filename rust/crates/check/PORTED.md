@@ -85,7 +85,9 @@ an end:
 - Whether a ball fits into two solids is tried beside each line in which two of their faces meet, at eleven places of it and
   not at five. The reference tries only faces whose edges go through each other. Those of two parts with one outline never
   do, as each edge lies in one of the other part. So two square posts of 10 mm, the upper one cut off at 45 degrees, pass
-  `parts` there with 0.04 mm of one in the other, and `free` holds for posts of 0.4 mm with a ball of 0.026 mm in both.
+  `parts` there with 0.04 mm of one in the other, and `free` holds for posts of 0.4 mm with a ball of 0.026 mm in both. What
+  passes grows with the parts, up to nearly 1 % of their width: 1.9 mm of one in the other for posts of 200 mm. Only thin
+  wedges between ends that lean are missed so, and never bodies that share a layer, lie half in each other or are the same.
   Movements also go on from a place that both parts share to the largest ball behind the faces around it, which finds it
   where neither part has a dent
 - A third answer to a line, `????`, for a movement that would take more than about 30,000,000 pairs of triangles to prove. The

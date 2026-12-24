@@ -29,9 +29,13 @@ contact can stay unseen, holds for the judge written in Blood only.
 - An overlap between these two sizes is found when the judge looks at that place, and can be missed between two looks
 
 The step from two looks to the time between them is proven. It takes for granted that one look finds every ball of 0.011 mm.
-For parts without dents that is tried out on random pairs, also where all walls of both lie in each other, and none was
-missed. Beside a dent, such as a groove or a hole, a look tries many places and proves nothing: a ball that fits into both
-only between those places can be missed.
+That is tried out and not proven. Random pairs with a ball of a known size in both were moved into each other: blocks, wedges
+and round bodies, and also combs, racks, frames, rings, posts on a plate and shapes like an L or a U, turned or with all
+walls of both in line. No ball was missed. For parts without dents there is a reason too, while beside a dent, such as a
+groove or a hole, the judge tries many places and a ball that fits only between them could be missed.
+
+`parts` asks the same about parts and bodies at rest, with much smaller balls: 0.0005 mm between parts, and 0.0012 mm between
+the bodies of one part, where a slicer decides about less.
 
 The size is that of a ball and not of the overlap between two planes. In a sharp corner a ball is smaller: a corner that cuts
 0.023 mm into an edge can hold no ball of 0.02 mm, and is then not promised to be found.

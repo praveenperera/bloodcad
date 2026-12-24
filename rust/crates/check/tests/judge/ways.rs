@@ -4,7 +4,7 @@ use std::f64::consts::PI;
 
 use crate::asking::{cup, expect_right, expect_told, expect_wrong, lathe, shifted, told, wrongs};
 use crate::dice::Dice;
-use crate::shapes::{P, Shape, all, block, moved};
+use crate::shapes::{P, Shape, all, block, moved, post};
 
 const CUBE: [f64; 3] = [10.0; 3];
 
@@ -488,15 +488,6 @@ fn a_blade_on_its_way_meets_what_it_meets_at_fixed_places() {
         }
     }
     assert!(hits > 20 && misses > 10, "{hits} and {misses}");
-}
-
-/// A square post, whose lower end leans by 45 degrees or lies flat
-fn post(wide: f64, low: f64, leans: bool, high: f64) -> Shape {
-    let post = block([wide, wide, high - low], [0.0, 0.0, low]);
-    moved(&post, |[x, y, z]| {
-        let up = if leans && z == low { x } else { 0.0 };
-        [x, y, z + up]
-    })
 }
 
 #[test]
