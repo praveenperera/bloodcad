@@ -4,6 +4,7 @@ mod assembly;
 mod clean;
 mod cross;
 mod cutout;
+mod halves;
 mod many;
 mod seams;
 mod thin;
@@ -23,6 +24,9 @@ use crate::solid::{Draft, Solid};
 use crate::tangle::FlawLimits;
 use crate::tolerance::{FINEST, LEVEL, SPECK};
 use crate::vector::ORIGIN;
+pub use halves::Halves;
+pub(crate) use halves::left_over;
+
 use assembly::{Assembly, Raw, Remains, Woven};
 use cross::{Hair, Nudge, Pairing, Stuck};
 use cutout::Cutout;

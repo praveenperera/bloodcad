@@ -104,7 +104,7 @@ pub use assembly::{
     Assembly, AssemblyError, ClearanceError, PartFit, PlacedPart, PrintPart, Visited,
 };
 pub use ball::InnerBall;
-pub use boolean::{Look, Operation};
+pub use boolean::{Halves, Look, Operation};
 pub use bounds::{Bounds, Bounds2};
 pub use budget::{Budget, Limit, check_budget};
 pub use bulge::LOFT_BULGE;

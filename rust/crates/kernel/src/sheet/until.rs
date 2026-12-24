@@ -2,7 +2,7 @@
 
 use super::Sheet;
 use crate::affine::Affine;
-use crate::error::{ShapeError, ShapeErrorKind::Nothing};
+use crate::boolean::left_over;
 use crate::faces::{FaceNumber, Faces};
 use crate::ids::Table;
 use crate::plane::Plane;
@@ -19,15 +19,6 @@ const TOUCH: f64 = 10.0 * SPECK;
 
 /// How high above the first place that it may touch a prism with a gap is looked at, in mm
 const LOOK_ABOVE: f64 = 0.02;
-
-/// Nothing left of a Boolean is an answer, and any other refusal is not
-fn left_over(made: Result<Solid, ShapeError>) -> Result<Option<Solid>, ShapeError> {
-    match made {
-        Ok(s) => Ok(Some(s.proven_made()?)),
-        Err(e) if e.kind == Nothing => Ok(None),
-        Err(e) => Err(e),
-    }
-}
 
 impl Sheet {
     /// Prism along the normal of the plane up to the next surface of a solid, whose shape its end

@@ -3,9 +3,10 @@
 use std::collections::HashSet;
 
 use crate::affine::Affine;
+use crate::boolean::left_over;
 use crate::curve::{Curve, MEET};
 use crate::drawing::{Drawing, FillRule};
-use crate::error::{ShapeError, ShapeErrorKind::Nothing};
+use crate::error::ShapeError;
 use crate::ids::{PointId, Side, Table, Triangle};
 use crate::path::Loop;
 use crate::path::tidy::tidy_curves;
@@ -44,9 +45,8 @@ impl Solid {
         if !self.points().iter().any(|&p| height(p) < -LEVEL) {
             return Ok(None);
         }
-        let half = match self.intersect(&self.half_space(on)?) {
-            Err(e) if e.kind == Nothing => return Ok(None),
-            half => half?.proven_made()?,
+        let Some(half) = left_over(self.intersect(&self.half_space(on)?))? else {
+            return Ok(None);
         };
         let down = on.normal().vector() * -1.0;
         let lies: Table<Triangle, bool> = half
