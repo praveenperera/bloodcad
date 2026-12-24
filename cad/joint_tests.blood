@@ -9,7 +9,7 @@ fn joint_flaws(j: Joint, bridges: f64 = 0.0) -> str fails { ShapeError, MotionEr
         JointFault.Jams { value } => "jams at $value. "
         JointFault.Slips { hold } => "slips along hold $hold. "
         JointFault.Tight { gap } => "a gap of $gap in place. "
-        JointFault.Unlatched { value } => "the latch lets go until $value. "
+        JointFault.Unlatched { value, change } => "the latch lets go until $value. Change $change. "
         JointFault.ArmLoose => "the arm is loose. "
         JointFault.ArmBlocked { gap } => "the arm has $gap. "
         JointFault.FallsOut => "the pin falls out. "
@@ -388,7 +388,7 @@ fn joint_verdict(j: Joint) -> str fails { ShapeError, MotionError } {
         JointFault.FallsOut => "falls out"
         JointFault.InPieces { half } => if half == .First { "first in pieces" } else { "second in pieces" }
         JointFault.ArmBlocked { gap } => "blocked at ${std.text.fmt_f64_fixed(gap, 2)}"
-        JointFault.Unlatched { value } => "open at ${std.text.fmt_f64_fixed(value, 0)}"
+        JointFault.Unlatched { value, .. } => "open at ${std.text.fmt_f64_fixed(value, 0)}"
         _ => ?
     }
 }

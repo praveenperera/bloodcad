@@ -32,14 +32,13 @@ const LATCH_HINGE: HingeSpec = HingeSpec { length: 92.0, pin: 8.0, wall: 2.2, le
 
 /// A flat box for ten bank cards with its lid, in one print. The latch is `lift` too high, and the lid ends at `lid_to`
 fn latch_card_box(lift: f64 = 0.0, lid_to: f64 = 69.0) -> Joint fails { ShapeError, JointError } {
-    latch_box_on(print_in_place_hinge(LATCH_HINGE)?, lift, lid_to)?
+    latch_box_on(print_in_place_hinge(LATCH_HINGE)?, SnapLatchSpec { height: 12.4 + lift, lid: 2.0 + lift, ..LATCH_TESTED }, lid_to)?
 }
-fn latch_box_on(j: Joint, lift: f64, lid_to: f64) -> Joint fails { ShapeError, JointError } {
+fn latch_box_on(j: Joint, spec: SnapLatchSpec, lid_to: f64) -> Joint fails { ShapeError, JointError } {
     // the shut lid is as far above the bed as the barrel is wide: 12.4 mm. The rim ends 0.3 mm below it
     let tray = cut(box(92.0, 61.0, 10.1, .Corner(v3(0.0, -69.0, 0.0)))?, box(88.0, 57.0, 10.0, .Corner(v3(2.0, -67.0, 2.0)))?)?
     let lid = box(92.0, lid_to - 8.0, 2.0, .Corner(v3(0.0, 8.0, 0.0)))?
-    let latch = snap_latch(SnapLatchSpec { height: 12.4 + lift, lid: 2.0 + lift, ..LATCH_TESTED })?
-    j.join_first(tray)?.join_second(lid)?.with_latch(latch, joint_shift(30.0, -69.0, 0.0))?
+    j.join_first(tray)?.join_second(lid)?.with_latch(snap_latch(spec)?, joint_shift(30.0, -69.0, 0.0))?
 }
 
 test "a box that prints with its lid stays shut and opens with a finger" {
@@ -58,7 +57,7 @@ test "a box that prints with its lid stays shut and opens with a finger" {
 
 test "a lid that prints beside its box snaps shut on a pin" {
     // the barrel stays 12.4 mm wide around a pin of 3 mm
-    let j = latch_box_on(pin_hinge(HingeSpec { pin: 3.0, wall: 4.39, ..LATCH_HINGE })?, 0.0, 69.0)?
+    let j = latch_box_on(pin_hinge(HingeSpec { pin: 3.0, wall: 4.39, ..LATCH_HINGE })?, LATCH_TESTED, 69.0)?
     assert !j.in_place && j.extra.is_some() && joint_verdict(j)? == "ok"
     let b = j.second().bounds()
     assert near(b.low.z, 0.0, 1e-9) && near(b.high.y, 69.0, 1e-9)
@@ -87,7 +86,7 @@ test "a latch holds with what is left once its lid has slid back" {
     assert joint_verdict(latch_card_box(0.0, 68.85)?)? == "ok"
     for lid_to in [68.79f64, 68.14] { assert joint_verdict(latch_card_box(0.0, lid_to)?)? == "open at 180" }
     // a hinge with a gap of 0.5 mm gives way by 0.7
-    let wide = latch_box_on(print_in_place_hinge(HingeSpec { clearance: 0.5, ..LATCH_HINGE })?, 0.0, 69.0)?
+    let wide = latch_box_on(print_in_place_hinge(HingeSpec { clearance: 0.5, ..LATCH_HINGE })?, LATCH_TESTED, 69.0)?
     assert joint_verdict(wide)? == "open at 180"
 }
 
@@ -181,4 +180,35 @@ test "a hook on the lid that meets the arm while the lid pushes it is found" {
     assert joint_verdict(plain)? == "ok"
     let verdict = joint_verdict(hooked)?
     std.test.assert_msg(verdict.starts_with("jams at 17"), verdict)
+}
+
+/// What the check says to change on a latch that lets go
+fn latch_change(j: Joint) -> LatchChange fails { ShapeError, MotionError, JointFault } {
+    try { j.check()?; .NotFound } catch {
+        JointFault.Unlatched { change, .. } => change
+        _ => ?
+    }
+}
+
+test "a latch that lets go names the size to change, and holds with it" {
+    // the lid is 12.4 mm above the bed, and slides back by 0.42 mm. 0.3 mm have to be left
+    let short = SnapLatchSpec { grip: 0.5, least_force: 0.5, ..LATCH_TESTED }
+    let high = SnapLatchSpec { height: 13.0, lid: 2.6, ..LATCH_TESTED }
+    for (spec, want) in [(high, LatchChange.Height(12.4)), (short, .Grip(0.76)), (SnapLatchSpec { height: 13.0, lid: 2.6, ..short }, .Both { height: 12.4, grip: 0.76 })] {
+        let got = latch_change(latch_box_on(print_in_place_hinge(LATCH_HINGE)?, spec, 69.0)?)?
+        std.test.assert_msg(got == want, "$got instead of $want")
+        let next = match got {
+            .Height(height) => SnapLatchSpec { height, ..spec }
+            .Grip(grip) => SnapLatchSpec { grip, ..spec }
+            .Both { height, grip } => SnapLatchSpec { height, grip, ..spec }
+            _ => spec
+        }
+        assert joint_verdict(latch_box_on(print_in_place_hinge(LATCH_HINGE)?, next, 69.0)?)? == "ok"
+    }
+    // no nose that prints reaches a lid that ends 1 mm behind the wall
+    let back = latch_change(latch_card_box(0.0, 68.0)?)?
+    std.test.assert_msg(back == .Lid { behind: 1.0, play: 0.43, most: 0.61 }, "$back")
+    assert "$back".contains("bring the edge of the lid forward, or make the clearance of the joint smaller")
+    let cropped = latch_card_box()?.cut_first(box(20.0, 4.0, 4.0, .Corner(v3(50.0, -69.2, 12.45)))?)?
+    assert latch_change(cropped)? == .OwnCut
 }
