@@ -1,12 +1,14 @@
-//! A flat face with many corners, as other programs write them
+//! Flat faces with many corners, as other programs write them, and solids of such faces
 
 use crate::error::{
     ShapeError,
-    ShapeErrorKind::{Degenerate, NotFlat},
+    ShapeErrorKind::{BadSize, Degenerate, InsideOut, NotFlat, OutOfReach, StrayCorner},
 };
-use crate::ids::Id;
+use crate::ids::{Id, PointId, Table};
 use crate::plane::{Direction, Plane};
 use crate::region::Region;
+use crate::solid::Solid;
+use crate::tolerance::{REACH, SPECK};
 use crate::vector::{ORIGIN, V3};
 
 /// How far a corner may lie off the plane of its face, as a share of the size of the face
@@ -46,6 +48,84 @@ pub fn triangles_of_face(corners: &[V3]) -> Result<Vec<[usize; 3]>, ShapeError> 
     Ok(triangles
         .into_iter()
         .map(|t| t.map(|corner| corner.row()))
+        .collect())
+}
+
+impl Solid {
+    /// A solid from points and flat faces with any number of corners each
+    ///
+    /// Every face lists its corners counterclockwise seen from outside, or all of them the other
+    /// way. Faces may have dents. Fails with `NotFlat` where a corner is more than `flatness` off
+    /// the plane of its face, with `StrayCorner` for a corner that `points` does not have, and like
+    /// any mesh where the faces do not close
+    pub fn polyhedron(
+        points: &Table<PointId, V3>,
+        faces: &[Vec<PointId>],
+        flatness: f64,
+    ) -> Result<Self, ShapeError> {
+        if !(0.0..=REACH).contains(&flatness) {
+            return Err(BadSize.into());
+        }
+        if points.len() < 4 || faces.len() < 4 {
+            return Err(Degenerate.into());
+        }
+        if let Some(&p) = points.iter().find(|p| !p.is_in_reach()) {
+            return Err(OutOfReach.at(p));
+        }
+        let mut triangles = Vec::new();
+        for f in faces {
+            triangles.extend(triangles_of_ring(points, f, flatness)?);
+        }
+        let made = match Self::from_triangles(points.clone(), triangles.clone(), None) {
+            Err(e) if e.kind == InsideOut => {
+                for t in &mut triangles {
+                    t.swap(1, 2);
+                }
+                Self::from_triangles(points.clone(), triangles, None)?
+            }
+            made => made?,
+        };
+        made.proven()
+    }
+}
+
+/// Cuts one face of a polyhedron into triangles
+fn triangles_of_ring(
+    points: &Table<PointId, V3>,
+    ring: &[PointId],
+    flatness: f64,
+) -> Result<Vec<[PointId; 3]>, ShapeError> {
+    if ring.iter().any(|&c| points.get(c).is_none()) {
+        return Err(StrayCorner.into());
+    }
+    let &[first, .., _, _] = ring else {
+        return Err(Degenerate.into());
+    };
+    let first = points[first];
+    // twice the area as a vector, which also holds for faces with dents
+    let twice = ring[1..].windows(2).fold(ORIGIN, |sum, pair| {
+        sum + (points[pair[0]] - first).cross(points[pair[1]] - first)
+    });
+    let has_area = twice.len() > SPECK * SPECK;
+    if !has_area {
+        return Err(Degenerate.at(first));
+    }
+    let up = twice.unit();
+    let is_off = |c: &&PointId| (points[**c] - first).dot(up).abs() > flatness;
+    if let Some(&c) = ring.iter().find(is_off) {
+        return Err(NotFlat.at(points[c]));
+    }
+    if let &[a, b, c] = ring {
+        return Ok(vec![[a, b, c]]);
+    }
+    let flat = ring
+        .iter()
+        .map(|&c| points[c].without_axis_of(up))
+        .collect();
+    let triangles = Region::new(vec![flat])?.triangles();
+    Ok(triangles
+        .into_iter()
+        .map(|t| t.map(|corner| ring[corner.row()]))
         .collect())
 }
 
