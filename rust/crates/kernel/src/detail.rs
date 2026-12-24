@@ -14,7 +14,7 @@ mod through;
 mod tool;
 mod whole;
 
-pub use error::{DetailError, DetailErrorKind};
+pub use error::{DetailError, DetailErrorKind, Room};
 pub use project::Projected;
 pub use stretch::MOST_STRETCH;
 pub use whole::WholeSkin;
@@ -23,7 +23,7 @@ use std::f64::consts::TAU;
 
 use crate::error::ShapeError;
 use crate::profile::Profile;
-use crate::skin::{Base, Skin, Span};
+use crate::skin::{Base, Skin, Span, Unrolled};
 use crate::solid::Solid;
 use crate::tolerance::{REACH, SPECK, Tolerance};
 use crate::vector::{V2, V3, v2};
@@ -34,6 +34,11 @@ const LEAST_GAP: f64 = 0.001;
 
 /// How much of a turn areas that go around a part together leave free, in radians
 const LEAST_TURN: f64 = 1e-4;
+
+/// How much of a turn a drawing can take at most, where the circle around the axis is the smallest
+fn most_turn(thinnest: f64) -> f64 {
+    TAU - LEAST_TURN.max(LEAST_GAP / thinnest)
+}
 
 /// Refuses a depth that is no depth, or as deep as the wall
 fn check_depth(depth: f64, wall: Option<f64>) -> Result<(), DetailError> {
@@ -130,7 +135,17 @@ impl Skin {
             turns = turns.with(sweep);
         }
         if turns.length() >= TAU - LEAST_TURN {
-            return Err(DetailErrorKind::OverlapsItself.at(self.place(end, 0.0)));
+            let e = DetailErrorKind::OverlapsItself.at(self.place(end, 0.0));
+            let radius = match &self.base {
+                Base::Unrolls(Unrolled::Cylinder { radius, .. }) => *radius,
+                Base::Turned(shape) => shape.radius,
+                // an angle on a cone is no length, as each height has its own
+                Base::Unrolls(_) | Base::Ball(_) => return Err(e),
+            };
+            return Err(e.with_room(Room::Length {
+                found: turns.length() * radius,
+                most: (TAU - LEAST_TURN) * radius,
+            }));
         }
         Ok(())
     }

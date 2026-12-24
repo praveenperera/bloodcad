@@ -13,6 +13,36 @@ pub struct DetailError {
     pub kind: DetailErrorKind,
     /// The place that shows it
     pub place: Option<Place>,
+    /// What would fit, where a size is what is wrong
+    pub room: Option<Room>,
+}
+
+/// The size of a drawing that does not fit, and the size where that begins
+///
+/// A drawing a little below `most` fits, as far as this size goes
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Room {
+    /// From end to end along the surface, around the part or along a curve that closes, in mm
+    Length {
+        /// What the drawing takes
+        found: f64,
+        /// Where it meets itself
+        most: f64,
+    },
+    /// From the place on a ball to the farthest point of the drawing, in mm
+    Reach {
+        /// What the drawing takes
+        found: f64,
+        /// Where it stretches too much
+        most: f64,
+    },
+    /// How many times as long a line gets, or as short
+    Stretch {
+        /// What the surface does to the drawing
+        found: f64,
+        /// What the caller allows
+        most: f64,
+    },
 }
 
 /// What is wrong with a detail
@@ -54,11 +84,18 @@ impl DetailErrorKind {
         DetailError {
             kind: self,
             place: Some(Place::Space(place)),
+            room: None,
         }
     }
 }
 
 impl DetailError {
+    /// The same with what would fit
+    pub(crate) fn with_room(mut self, room: Room) -> Self {
+        self.room = Some(room);
+        self
+    }
+
     /// The place on the part, where one is known
     pub fn spot(&self) -> Option<V3> {
         match self.place {
@@ -70,7 +107,11 @@ impl DetailError {
 
 impl From<DetailErrorKind> for DetailError {
     fn from(kind: DetailErrorKind) -> Self {
-        Self { kind, place: None }
+        Self {
+            kind,
+            place: None,
+            room: None,
+        }
     }
 }
 
@@ -79,6 +120,7 @@ impl From<ShapeError> for DetailError {
         Self {
             kind: DetailErrorKind::Shape(e.kind),
             place: e.place,
+            room: None,
         }
     }
 }

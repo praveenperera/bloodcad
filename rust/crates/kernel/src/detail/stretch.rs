@@ -1,12 +1,14 @@
 //! How much room a turned surface leaves for what stands on it or goes into it
 
-use super::LEAST_GAP;
-use super::error::{DetailError, DetailErrorKind};
+use std::f64::consts::TAU;
+
+use super::error::{DetailError, DetailErrorKind, Room};
+use super::{LEAST_GAP, most_turn};
 use crate::skin::turned::Turned;
 use crate::skin::{LEAST_RADIUS, Span};
 use crate::tolerance::{JOIN, Tolerance};
 use crate::trig::acos;
-use crate::vector::V2;
+use crate::vector::{V2, V3};
 
 /// The least share of a curve radius that has to be left at a height over the surface
 pub(super) const LEAST_BEND: f64 = 0.02;
@@ -120,17 +122,26 @@ impl Turned {
     /// through the place
     pub(crate) fn check_reach(&self, points: &[V2]) -> Result<(), DetailError> {
         let is_even = |r: f64| r <= MOST_STRETCH * self.radius && r * MOST_STRETCH >= self.radius;
+        let too_steep = |place: V3, r: f64| {
+            DetailErrorKind::TooSteep
+                .at(place)
+                .with_room(Room::Stretch {
+                    found: (r / self.radius).max(self.radius / r),
+                    most: MOST_STRETCH,
+                })
+        };
         for p in points {
-            if !is_even(self.radius_at(p.y, 0.0)) {
+            let r = self.radius_at(p.y, 0.0);
+            if !is_even(r) {
                 let place = self.place(p.x / self.radius, p.y, 0.0);
-                return Err(DetailErrorKind::TooSteep.at(place));
+                return Err(too_steep(place, r));
             }
         }
         let reach = Span::of(points.iter().map(|p| p.y));
         for p in self.between(reach.low, reach.high) {
             if !is_even(p.at.x) {
                 let place = self.place(points[0].x / self.radius, p.s, 0.0);
-                return Err(DetailErrorKind::TooSteep.at(place));
+                return Err(too_steep(place, p.at.x));
             }
         }
         Ok(())
@@ -145,15 +156,26 @@ impl Turned {
         thinnest: f64,
     ) -> Result<(), DetailError> {
         let turn = (right.x - left.x) / self.radius;
-        let leaves_gap = (std::f64::consts::TAU - turn) * thinnest > LEAST_GAP;
+        let leaves_gap = (TAU - turn) * thinnest > LEAST_GAP;
         if !leaves_gap {
             let end = if left.x + right.x > 0.0 { right } else { left };
             let place = self.place(end.x / self.radius, end.y, 0.0);
-            return Err(DetailErrorKind::OverlapsItself.at(place));
+            let room = Room::Length {
+                found: right.x - left.x,
+                most: most_turn(thinnest) * self.radius,
+            };
+            return Err(DetailErrorKind::OverlapsItself.at(place).with_room(room));
         }
-        let stays_open = self.lap.is_none_or(|lap| lap - along.length() > LEAST_GAP);
-        if !stays_open {
-            return Err(DetailErrorKind::OverlapsItself.at(self.place(0.0, along.high, 0.0)));
+        if let Some(lap) = self.lap {
+            let stays_open = lap - along.length() > LEAST_GAP;
+            if !stays_open {
+                let end = self.place(0.0, along.high, 0.0);
+                let room = Room::Length {
+                    found: along.length(),
+                    most: lap - LEAST_GAP,
+                };
+                return Err(DetailErrorKind::OverlapsItself.at(end).with_room(room));
+            }
         }
         Ok(())
     }

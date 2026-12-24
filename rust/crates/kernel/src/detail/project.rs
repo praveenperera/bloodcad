@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::check_depth;
-use super::error::{DetailError, DetailErrorKind};
+use super::error::{DetailError, DetailErrorKind, Room};
 use super::tool::{Floor, LEAST_AREA, REACH_OUT, Tool};
 use crate::affine::Affine;
 use crate::error::{ShapeError, ShapeErrorKind::Nothing};
@@ -278,9 +278,15 @@ impl Solid {
             let patch = self.patch_below(area, plane, column, tolerance)?;
             let (slope, place) = patch.steepest(n);
             cosine = cosine.min(slope);
-            let is_even = 1.0 / cosine <= most_stretch;
+            let stretch = 1.0 / cosine;
+            let is_even = stretch <= most_stretch;
             if !is_even {
-                return Err(DetailErrorKind::TooSteep.at(place));
+                return Err(DetailErrorKind::TooSteep
+                    .at(place)
+                    .with_room(Room::Stretch {
+                        found: stretch,
+                        most: most_stretch,
+                    }));
             }
             patches.push(patch);
         }

@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use super::error::{DetailError, DetailErrorKind};
+use super::error::{DetailError, DetailErrorKind, Room};
 use super::stretch::half_chord;
 use crate::affine::Affine;
 use crate::curve::blend;
@@ -41,7 +41,10 @@ impl Ball {
         for &p in points {
             let is_near = p.len() <= most;
             if !is_near {
-                return Err(DetailErrorKind::TooSteep.at(self.over(p * (most / p.len()), 0.0)));
+                let found = points.iter().fold(0.0_f64, |far, p| far.max(p.len()));
+                let edge = self.over(p * (most / p.len()), 0.0);
+                let room = Room::Reach { found, most };
+                return Err(DetailErrorKind::TooSteep.at(edge).with_room(room));
             }
         }
         Ok(())

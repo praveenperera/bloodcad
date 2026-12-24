@@ -2,11 +2,11 @@
 
 use std::f64::consts::TAU;
 
-use super::LEAST_GAP;
 use super::cells::{
     CLEARANCE, CellCutter, CellSide, Crossed, Sheet, cuts_between, stand_up, strip_at,
 };
-use super::error::{DetailError, DetailErrorKind};
+use super::error::{DetailError, DetailErrorKind, Room};
+use super::{LEAST_GAP, most_turn};
 use crate::affine::Affine;
 use crate::error::ShapeError;
 use crate::ids::{PointId, Table};
@@ -97,7 +97,15 @@ impl Around {
             } else {
                 first
             };
-            return Err(DetailErrorKind::OverlapsItself.at(shape.lifted(end)));
+            let e = DetailErrorKind::OverlapsItself.at(shape.lifted(end));
+            // an angle on a cone is no length, as each height has its own
+            return Err(match shape {
+                Unrolled::Cylinder { radius, .. } => e.with_room(Room::Length {
+                    found: turns.length() * radius,
+                    most: most_turn(thinnest) * radius,
+                }),
+                Unrolled::Flat(_) | Unrolled::Cone { .. } => e,
+            });
         }
         Ok(Self {
             turns,

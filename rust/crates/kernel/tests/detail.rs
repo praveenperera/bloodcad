@@ -9,6 +9,7 @@ mod detail {
     mod made;
     mod projected;
     mod refused;
+    mod room;
     mod through;
     mod turned;
     mod unrolled;
