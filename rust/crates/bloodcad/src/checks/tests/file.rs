@@ -24,6 +24,11 @@ fn triangles_of(blocks: &[Solid]) -> Vec<[V3; 3]> {
     blocks.iter().flat_map(Solid::places).collect()
 }
 
+fn rounded(p: V3) -> V3 {
+    let [x, y, z] = [p.x, p.y, p.z].map(|x| f64::from(x as f32));
+    v3(x, y, z)
+}
+
 /// What the judge reads in a file, and all that it says about it
 fn read(file: &[u8]) -> (Option<NamedMesh>, Vec<Answer>) {
     let block = thing(&cube(1.0, 1.0, 1.0, ORIGIN));
@@ -147,4 +152,50 @@ fn bodies_that_share_a_tooth_beside_a_wide_and_thin_overlap_are_refused_by_the_j
         let tooth = cube(2.0 * size, size, size, v3(40.0, 0.0, 50.0));
         assert_eq!(sharing(&plug.union(&tooth).unwrap()), [(0, 1)], "{size} mm");
     }
+}
+
+/// Bodies are asked one by one, as the whole has no surface where two of them meet
+#[test]
+fn each_body_that_rounding_spoils_is_refused_also_where_the_whole_is_sound() {
+    // a file has steps of this size here
+    let (far, step) = (3000.0, 1.0 / 4096.0);
+    // the walls of a slit. The corner in the middle of the right one goes to the left by rounding, and
+    // the left wall goes to the right there
+    let left = [(0.6, 2.0), (1.6, 10.0)];
+    let right = [(2.55, 10.0), (1.45, 6.0), (1.55, 2.0)];
+    let at = |(x, y): (f64, f64)| (far + 5.0 + x * step, y);
+    let slit: Vec<(f64, f64)> = right.into_iter().chain(left).map(at).collect();
+    let outline = |rest: [(f64, f64); 4], slit: &[(f64, f64)]| {
+        let rest = rest.map(|(x, y)| (far + x, y));
+        prism(&[&rest[..], slit].concat(), 5.0)
+    };
+    let slitted = outline([(0.0, 10.0), (0.0, 0.0), (10.0, 0.0), (10.0, 10.0)], &slit);
+    let filling: Vec<(f64, f64)> = slit.iter().rev().copied().collect();
+    let filling = outline(
+        [(10.0, 10.0), (10.0, 20.0), (0.0, 20.0), (0.0, 10.0)],
+        &filling,
+    );
+    let beside = span((far, far + 10.0), (-10.0, 0.0), (0.0, 5.0));
+
+    let refused = |other: &Solid| -> Vec<String> {
+        let bodies = vec![body("slitted", &slitted, None), body("other", other, None)];
+        let part = Part::of_bodies("pair", bodies).unwrap();
+        let closed = of(Subject::Closed, answers(vec![part]));
+        assert_eq!(closed.len(), 2, "{closed:#?}");
+        let failed = closed.into_iter().filter(|a| outcome(a) != Some(Passed));
+        failed.map(|a| a.text).collect()
+    };
+    let why = "in a file, its rounded points give no solid";
+    let is_told = |texts: &[String], names: &[&str]| {
+        assert_eq!(texts.len(), names.len(), "{texts:#?}");
+        for (text, name) in texts.iter().zip(names) {
+            assert!(text.contains(&format!("body \"{name}\"")), "{text}");
+            assert!(text.contains(why), "{text}");
+        }
+    };
+    is_told(&refused(&beside), &["slitted"]);
+    let whole = joined(&slitted, &filling);
+    let places: Vec<[V3; 3]> = whole.places().map(|t| t.map(rounded)).collect();
+    assert_eq!(of_kernel(&places), None);
+    is_told(&refused(&filling), &["slitted", "other"]);
 }

@@ -92,35 +92,24 @@ impl<'a> Filed<'a> {
             bodies.push(printed);
             meshes.push(mesh);
         }
-        let filed = unless_limited(Self::rounded(piece))?.unwrap_or_else(|e| {
-            let why = |e: ShapeError| {
-                format!(
-                    "in a file, its rounded points give no solid: {e}. A wall or gap may be too thin"
-                )
-            };
-            if let [only] = &piece.bodies[..] {
-                OfFile::new(piece, only).refute(why(e), answers);
-            } else {
-                // each body has a file of its own, so bodies of one part may meet there where all of
-                // them in one give no solid. Only one that gives none by itself is wrong. If all of
-                // them do, a gap to another part is off by the rounding of its points
-                for (b, printed) in piece.bodies.iter().zip(&bodies) {
-                    if let Err(e) = solids_of(printed) {
-                        OfFile::new(piece, b).refute(why(e), answers);
-                    }
-                }
+        let filed = match (unless_limited(Self::rounded(piece))?, &piece.bodies[..]) {
+            (Ok(filed), _) => filed,
+            (Err(e), [only]) => {
+                OfFile::new(piece, only).refute(no_solid(&e), answers);
+                Self::unrounded(piece)
             }
-            Self::unrounded(piece)
-        });
+            // each body has a file of its own and has answered for it above, so they may meet where all
+            // of them in one give no solid. A gap to another part is then off by the rounding of its
+            // points
+            (Err(_), _) => Self::unrounded(piece),
+        };
         check_overlap(piece, bodies, &sharing_bodies(&meshes)?, answers)?;
         Ok(filed)
     }
 }
 
-/// The solids that the triangles of a body in its file go around
-fn solids_of(printed: &print::Body) -> Result<Vec<Solid>, ShapeError> {
-    let places: Vec<[V3; 3]> = printed.mesh().places().collect();
-    Triangles::from_places(&places)?.to_solids()
+fn no_solid(e: &ShapeError) -> String {
+    format!("in a file, its rounded points give no solid: {e}. A wall or gap may be too thin")
 }
 
 /// What an answer about a file is about: a part, or one of its bodies
@@ -188,6 +177,15 @@ fn check_body(
             return Ok(None);
         }
     };
+    // the kernel proves a part of one body with all of its points. The whole of several says nothing
+    // about a place where two of them meet, as it has no surface there
+    if piece.bodies.len() > 1 {
+        let places: Vec<[V3; 3]> = printed.mesh().places().collect();
+        let made = Triangles::from_places(&places).and_then(Triangles::to_solid);
+        if let Err(e) = unless_limited(made)? {
+            of.refute(no_solid(&e), answers);
+        }
+    }
     let read = judged(&printed.mesh().to_stl(), of, answers)?;
     Ok(read.map(|mesh| (printed, mesh)))
 }
