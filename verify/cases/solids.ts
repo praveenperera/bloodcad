@@ -138,6 +138,28 @@ export default {
     const size = (e: Edge) => { const k = ways.findIndex((is) => is(e)); return k < 0 ? 0 : k % 2 ? 1 : 3; };
     return unwrap(fillet(s, getEdges(s).filter((e: Edge) => size(e) > 0), (e: Edge) => size(e)));
   }),
+  "fillet-a-post-on-a-round": single(() => {
+    const bare = unwrap(fuse(box(60, 60, 4, { at: [26, 0, -2], centered: true }), box(4, 60, 24, { at: [-2, 0, 8], centered: true })));
+    const tray = unwrap(fillet(bare, getEdges(bare).filter(middle([0, 0, 0])), 6));
+    const s = unwrap(fuse(tray, cylinder(4, 17, { at: [9, 0, -2] })));
+    // only the foot of the post lies this close around it, and its top is higher
+    const foot = getEdges(s).filter((e) => { const b = getBounds(e); return b.xMin > 4.9 && b.xMax < 13.1 && b.yMin > -4.1 && b.yMax < 4.1 && b.zMax < 10; });
+    // with 2 mm, which almost fills the gap to the wall, brepjs itself is 0.034 mm off the ball
+    return unwrap(fillet(s, foot, 1));
+  }),
+  "fillet-a-wide-foot-around-sharp-uprights": single(() => {
+    const s = unwrap(fuse(box(40, 40, 8, { at: [0, 0, -4], centered: true }), box(12, 12, 20, { at: [0, 0, 2], centered: true })));
+    const uprights = getEdges(s).filter((e) => { const b = getBounds(e); return Math.abs(b.zMax - 12) < 0.01 && b.zMin < 0.01; });
+    const soft = unwrap(fillet(s, uprights, 0.5));
+    const foot = getEdges(soft).filter((e) => { const b = getBounds(e); return b.zMax < 0.01 && b.zMin > -0.01 && b.xMin > -6.1 && b.xMax < 6.1 && b.yMin > -6.1 && b.yMax < 6.1; });
+    return unwrap(fillet(soft, foot, 6));
+  }),
+  "fillet-an-oval-foot": single(() => {
+    const pipe = unwrap(loft([sketch(drawEllipse(12, 8), "XY", 0).wire, sketch(drawEllipse(16.8, 11.2), "XY", 30).wire], { ruled: true }));
+    const s = unwrap(fuse(box(50, 50, 5, { at: [0, 0, -2.5], centered: true }), pipe));
+    const foot = getEdges(s).filter((e) => { const b = getBounds(e); return b.zMax < 0.01 && b.zMin > -0.01 && b.xMin > -20 && b.xMax < 20; });
+    return unwrap(fillet(s, foot, 2));
+  }),
   "fillet-under-a-dome": single(() => {
     const block = box(90, 60, 50);
     const upright = unwrap(fillet(block, getEdges(block).filter((e) => { const b = getBounds(e); return b.zMax - b.zMin > 40; }), 12));

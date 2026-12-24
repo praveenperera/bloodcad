@@ -102,6 +102,13 @@ a large fillet can fail with `NoEdgeRoom` although the ball fits, and a smaller 
 the foot of a post that leans: 9 of 240 random ones did.
 On a rounded rim under a dome, the radius has to be smaller than that of the corners of the walls.
 
+The foot of a screw post may stand on the round between a floor and a wall. The ball has to fit
+between the post and the wall: 3 mm of air above a round of 6 mm take a foot of 1.2 mm, and
+`fillet_room` tells how much there is elsewhere.
+Two feet are refused with `BadEdge`: that of a post which only just touches a wall or leans into
+it, because the edge fades out there, and that around the blunt ends of a thread ridge. Round the
+flanks of the ridge alone, or `blend` the ridge or the post with the wall.
+
 On an inner edge between two solids that you joined yourself, [blend](fields.md#smooth-joins)
 may still work where the fillet has `NoEdgeRoom`. Call it with the two solids instead of
 `union`. It does not help on outer edges, or on edges within a single solid.
@@ -337,7 +344,7 @@ fn bottle() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 ### What a sweep refuses, and the foot of a duct
 
 To round the foot of a duct on a plate, join both with the passage open and `fillet` the edge between them.
-Where a wide oval leaves no room for the ball, [`blend`](fields.md#smooth-joins) the duct and the plate instead.
+That works for a duct from round to oval too, straight or in a bend.
 
 Refused, each reporting the location in mm along the path: a path that turns straight back (`TurnsBack`); a bend tighter than the
 outline is wide, along with the minimum working radius (`TightBend`); two corners too
@@ -670,5 +677,5 @@ fn pipe_tee() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 }
 ```
 
-`verify/` compares 67 of these cases with brepjs. `stress/features_tests.blood` runs them
+`verify/` compares 70 of these cases with brepjs. `stress/features_tests.blood` runs them
 on parts from 1 to 400 mm with walls down to 0.4 mm and reads every result with `check`.
