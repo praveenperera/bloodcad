@@ -158,6 +158,7 @@ dependencies = [
  "bloodcad-check",
  "clap",
  "mimalloc",
+ "png",
  "rayon",
  "serde",
  "serde_json",
