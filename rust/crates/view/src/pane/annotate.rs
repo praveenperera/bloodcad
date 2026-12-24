@@ -19,6 +19,36 @@ struct Field {
     bottom: f64,
 }
 
+/// The names of marked places that a view has already, so that no other one covers them
+struct Names {
+    /// Left, right and upper border of each in pixels
+    taken: Vec<[f64; 3]>,
+    /// The highest and the lowest place for the top of a name
+    range: [f64; 2],
+    /// Pixels between the tops of two names above each other
+    line: f64,
+}
+
+impl Names {
+    /// Finds the place of a name next to where it would be best: first above it, then below. With
+    /// no room left it covers others
+    fn place(&mut self, left: f64, right: f64, best: f64) -> f64 {
+        let [highest, lowest] = self.range;
+        let step = |i: u32| f64::from(i) * self.line;
+        let above = (0..).map(|i| best - step(i)).take_while(|&y| y >= highest);
+        let below = (1..).map(|i| best + step(i)).take_while(|&y| y <= lowest);
+        let is_free = |top: f64| {
+            let beside = |&[from, to, at]: &[f64; 3]| {
+                right <= from || left >= to || (top - at).abs() >= self.line
+            };
+            self.taken.iter().all(beside)
+        };
+        let top = above.chain(below).find(|&y| is_free(y)).unwrap_or(best);
+        self.taken.push([left, right, top]);
+        top
+    }
+}
+
 /// A number on a ruler
 pub(crate) struct Mark {
     /// Where it is along the ruler, in pixels
@@ -198,6 +228,13 @@ impl Frame {
         }
         self.draw_scale(p, width - 8 * k, height - 5 * k);
 
+        let f = self.field();
+        let line = 10.0 * size as f64;
+        let mut names = Names {
+            taken: Vec::new(),
+            range: [f.top, f.bottom - line],
+            line,
+        };
         if self.view.cut().is_none() {
             for (i, o) in s.overlaps.iter().enumerate() {
                 // the ring goes around the place, so that it does not hide it
@@ -209,11 +246,12 @@ impl Frame {
                     radius,
                     &format!("collision {}", i + 1),
                     PROBLEM,
+                    &mut names,
                 );
             }
         }
         for spot in s.spots {
-            self.draw_spot(p, spot.at, &spot.name);
+            self.draw_spot(p, spot.at, &spot.name, &mut names);
         }
     }
 
@@ -269,7 +307,15 @@ impl Frame {
     }
 
     /// A ring around a place with its name, or nothing if the place is outside
-    fn call_out(&self, p: &mut Picture, place: V3, radius: f64, name: &str, color: Color) {
+    fn call_out(
+        &self,
+        p: &mut Picture,
+        place: V3,
+        radius: f64,
+        name: &str,
+        color: Color,
+        names: &mut Names,
+    ) {
         let [x, y] = self.inside(place);
         let k = self.size as f64;
         let (right, bottom) = (self.width as f64, self.height as f64);
@@ -285,19 +331,20 @@ impl Frame {
         } else {
             (x - reach - wide).max(2.0 * k)
         };
-        let height = (y - 0.8 * radius - 7.0 * k).max(18.0 * k);
+        let best = (y - 0.8 * radius - 7.0 * k).max(18.0 * k);
+        let height = names.place(from, from + wide, best);
         self.clear_text(p, from as i64, height as i64, color, name);
     }
 
     /// A ring with a cross at a place
-    fn draw_spot(&self, p: &mut Picture, place: V3, name: &str) {
+    fn draw_spot(&self, p: &mut Picture, place: V3, name: &str, names: &mut Names) {
         let [x, y] = self.inside(place);
         let k = self.size as f64;
         for (thick, color) in [(1.7 * k, PAPER), (0.7 * k, SPOT)] {
             p.line([x - 10.0 * k, y], [x + 10.0 * k, y], thick, color);
             p.line([x, y - 10.0 * k], [x, y + 10.0 * k], thick, color);
         }
-        self.call_out(p, place, 7.0 * k, name, SPOT);
+        self.call_out(p, place, 7.0 * k, name, SPOT, names);
     }
 
     /// The three axes as they point in this view, `long` dots each. One that points at the viewer
@@ -340,6 +387,21 @@ mod tests {
     use crate::View;
     use crate::sheet::layout::Table;
     use crate::test_support::{at, block, is_near};
+
+    #[test]
+    fn names_at_the_same_place_do_not_cover_each_other() {
+        let mut names = Names {
+            taken: Vec::new(),
+            range: [36.0, 100.0],
+            line: 20.0,
+        };
+        // up while there is room, then down, and without any room in the best place
+        let tops = [0; 5].map(|_| names.place(10.0, 40.0, 60.0));
+        assert_eq!(tops, [60.0, 40.0, 80.0, 100.0, 60.0]);
+        // one that begins where others end is free
+        assert_eq!(names.place(40.0, 70.0, 60.0), 60.0);
+        assert_eq!(names.place(65.0, 90.0, 60.0), 40.0);
+    }
 
     #[test]
     fn rulers_name_the_ends_of_the_part() {
