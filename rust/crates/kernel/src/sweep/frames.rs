@@ -90,9 +90,13 @@ pub(super) fn sweep_frames(
 ) -> Result<Vec<Affine>, SweepError> {
     let along = |own: &[Station]| frames_along(own, frame, up, tolerance);
     let mut out = match frame {
-        SweepFrame::Steady | SweepFrame::Upright(_) | SweepFrame::Toward(_) => along(stops)?,
+        SweepFrame::Steady => along(stops)?,
         // stops between those of the path say nothing about where it bends
         SweepFrame::Bending => turned_between(stops, Station::is_of_path, along)?,
+        // behind a sharp corner the frame starts out as the miter left it
+        SweepFrame::Upright(_) | SweepFrame::Toward(_) => {
+            turned_between(stops, |s| !s.leans(), along)?
+        }
     };
     if closed {
         close(&mut out, stops, frame);
@@ -143,6 +147,16 @@ fn carried_on(frame: Affine, stop: Station) -> V3 {
 /// The angle from one direction to another, both square to the axis
 fn angle_about(axis: V3, from: V3, to: V3) -> f64 {
     atan2(axis.dot(from.cross(to)), from.dot(to))
+}
+
+/// How far the outline turns by its frame alone from each stop to the next one, in radians
+pub(super) fn frame_turns(stops: &[Station], frames: &[Affine]) -> Vec<f64> {
+    let turn = |(s, f): (&[Station], &[Affine])| {
+        let z = s[1].before;
+        let from = carry(carried_on(f[0], s[0]), s[0].after, z);
+        angle_about(z, from, f[1].x).abs()
+    };
+    stops.windows(2).zip(frames.windows(2)).map(turn).collect()
 }
 
 /// The frame of each stop on its own, from the direction of the path there and what is beside it

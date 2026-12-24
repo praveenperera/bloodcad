@@ -2,7 +2,7 @@
 
 use super::Section;
 use super::error::{SweepError, in_hundredths};
-use super::frames::{SweepFrame, sweep_frames};
+use super::frames::{SweepFrame, frame_turns, sweep_frames};
 use super::guides::{GuideFit, GuideLines, GuideStop, SweepGuides};
 use super::joined::TurnedSections;
 use super::laws::{
@@ -11,8 +11,8 @@ use super::laws::{
 use super::outline::{SweepChange, SweepOutline};
 use super::rings::{RingEnds, Rings, shift_of_cut};
 use super::stations::{
-    Station, SweepMotion, check_bends, clear_corners, crease_stations, more_stations,
-    pieces_between,
+    LEANING_WAYS, Station, SweepMotion, check_bends, crease_stations, leaning_stations,
+    more_stations, pieces_between,
 };
 use super::wall::{SweepWall, WallSide, capped_ends, closing_ring, rough_wall, walled};
 use crate::affine::Affine;
@@ -25,6 +25,13 @@ use crate::wire::Wire;
 
 /// How many places of an even path a guide is measured at, at least
 const GUIDE_PLACES: usize = 64;
+
+/// How many rings show whether an outline runs back into itself while its rings lean
+const LEANING_PROOF: usize = 24;
+
+/// Straight walls beside a sharp corner stay where they are no further than this many chords from
+/// those of rings that lean
+const CORNER_CHORDS: f64 = 2.0;
 
 /// What `sweep` does along the path
 #[derive(Clone, Debug, PartialEq)]
@@ -153,8 +160,8 @@ struct Followed<'a> {
 }
 
 impl Followed<'_> {
-    /// The outline in space at every stop
-    fn rows(&self, stops: &[Station]) -> Result<Vec<Vec<V3>>, SweepError> {
+    /// How the outline stands at every stop
+    fn frames(&self, stops: &[Station]) -> Result<Vec<Affine>, SweepError> {
         let o = self.options;
         let mut frames = sweep_frames(stops, self.closed, &o.frame, o.up, o.tolerance)?;
         if self.closed {
@@ -174,6 +181,12 @@ impl Followed<'_> {
                 origin: stops[0].at,
             };
         }
+        Ok(frames)
+    }
+
+    /// The outline in space at every stop
+    fn rows(&self, stops: &[Station]) -> Result<Vec<Vec<V3>>, SweepError> {
+        let frames = self.frames(stops)?;
         let SweepSizes { x, y, right, up } = &self.motion.sizes;
         let row = |(stop, frame): (&Station, &Affine)| {
             let share = stop.share;
@@ -192,13 +205,90 @@ impl Followed<'_> {
                 .into_iter()
                 .map(|p| place.point(p))
                 .collect();
-            if stop.is_corner() {
-                slide(&mut ring, stop.at, frame.z, stop.before + stop.after);
+            if stop.is_corner() || stop.leans() {
+                slide(&mut ring, stop.at, frame.z, stop.normal());
             }
             ring
         };
         Ok(stops.iter().zip(&frames).map(row).collect())
     }
+
+    /// The rings of a path with sharp corners, which lean over beside them where the walls are bent
+    fn around_corners(&self, square: &RingsAlong, length: f64) -> Result<RingsAlong, SweepError> {
+        let chord = self.options.tolerance.chord;
+        let (stops, rows) = square;
+        let turns = frame_turns(stops, &self.frames(stops)?);
+        let made = |clear: f64, leaning: Leaning| {
+            let pieces = |a, b, turn| {
+                let own = self.motion.leaning_pieces(
+                    self.outline,
+                    [a, b],
+                    turn,
+                    self.options.tolerance,
+                )?;
+                Ok(match leaning {
+                    Leaning::Never => None,
+                    Leaning::Enough => own,
+                    Leaning::Proof => own.map(|n| n.max(LEANING_PROOF)),
+                })
+            };
+            let stops = leaning_stations(stops, rows, &turns, clear, pieces)?;
+            let rows = self.rows(&stops)?;
+            Ok::<_, SweepError>((stops, rows))
+        };
+        // neither the tolerance nor a wall may decide where the rings begin to lean, as that would
+        // change the outline
+        let mut clear = LEANING_WAYS[0];
+        let mut proof = made(clear, Leaning::Proof)?;
+        for &longer in &LEANING_WAYS[1..] {
+            if check_bends(&proof.1, &proof.0, length).is_ok() {
+                break;
+            }
+            clear = longer;
+            proof = made(clear, Leaning::Proof)?;
+        }
+        let straight = made(clear, Leaning::Never)?;
+        if most_apart(&proof, &straight) <= CORNER_CHORDS * chord {
+            Ok(straight)
+        } else {
+            made(clear, Leaning::Enough)
+        }
+    }
+}
+
+/// The stops of a path and the outline at each of them
+type RingsAlong = (Vec<Station>, Vec<Vec<V3>>);
+
+/// How the rings beside a sharp corner of a path stand
+#[derive(Clone, Copy)]
+enum Leaning {
+    /// Square to the path, with straight walls from the last one to the miter
+    Never,
+    /// As many lean over as the tolerance asks for
+    Enough,
+    /// So many that they show all that happens between them
+    Proof,
+}
+
+/// How far the points of an outline are on their way from where they are in other rings along the
+/// same path, at most
+fn most_apart((stops, rows): &RingsAlong, (others, places): &RingsAlong) -> f64 {
+    let last = others.len() - 1;
+    let mut most = 0f64;
+    for (stop, row) in stops.iter().zip(rows) {
+        // a ring that leans has points beside the rings before and after its own piece
+        let next = others.partition_point(|s| s.share < stop.share);
+        let near = next.saturating_sub(2)..(next + 2).min(last);
+        for (i, &p) in row.iter().enumerate() {
+            let gap = near.clone().fold(f64::INFINITY, |least, k| {
+                let (from, way) = (places[k][i], places[k + 1][i] - places[k][i]);
+                let t = ((p - from).dot(way) / way.dot(way)).clamp(0.0, 1.0);
+                least.min((p - from - way * t).len())
+            });
+            most = most.max(gap);
+        }
+    }
+    most
 }
 
 /// Slides points along a direction into the plane through `at`
@@ -346,12 +436,21 @@ impl SweepOutline {
                 rows = followed.rows(&stops)?;
             }
         }
-        clear_corners(&mut stops, &mut rows);
         // a wall around the outside needs a wider bend than its passage
-        if let Some(WallSide::Outside(w)) = side {
-            check_bends(&rough_wall(&rows, &stops, w), &stops, length)?;
+        let around = match side {
+            Some(WallSide::Outside(w)) => w,
+            Some(WallSide::Inside(_)) | None => 0.0,
+        };
+        let proven = |stops: &[Station], rows: &[Vec<V3>]| {
+            if around > 0.0 {
+                check_bends(&rough_wall(rows, stops, around), stops, length)?;
+            }
+            check_bends(rows, stops, length)
+        };
+        if stops.iter().any(|s| s.is_corner()) {
+            (stops, rows) = followed.around_corners(&(stops, rows), length)?;
         }
-        check_bends(&rows, &stops, length)?;
+        proven(&stops, &rows)?;
         let (rings, ends, stops) = match side {
             None => {
                 let mut rings = Rings {

@@ -18,7 +18,6 @@ use crate::vector::V3;
 use cuts::wall_cuts;
 use moved::{Move, moved_ring};
 use progress::Progress;
-use ring::level_ring;
 
 pub(super) use caps::{capped_ends, closing_ring};
 
@@ -197,7 +196,15 @@ pub(super) fn walled(
 /// for them
 pub(super) fn rough_wall(rows: &[Vec<V3>], stops: &[Station], wall: f64) -> Vec<Vec<V3>> {
     let moved = |(row, stop): (&Vec<V3>, &Station)| {
-        let (level, normal) = level_ring(row, stop);
+        // a ring that leans moves square to the path, and then slides back into its plane
+        let is_slanted = stop.is_corner() || stop.leans();
+        let mut level = row.clone();
+        let normal = if is_slanted {
+            slide(&mut level, stop.at, stop.before, stop.before);
+            stop.before
+        } else {
+            stop.normal()
+        };
         // the true wall can miss by the slack
         let far = -(wall + WALL_SLACK);
         let moves = vec![
@@ -209,8 +216,8 @@ pub(super) fn rough_wall(rows: &[Vec<V3>], stops: &[Station], wall: f64) -> Vec<
         ];
         match moved_ring(&level, normal, &moves) {
             Some(mut ring) => {
-                if stop.is_corner() {
-                    slide(&mut ring.points, stop.at, normal, normal + stop.after);
+                if is_slanted {
+                    slide(&mut ring.points, stop.at, normal, stop.normal());
                 }
                 ring.points
             }

@@ -7,13 +7,22 @@ use super::rings::{Way, ring_twist};
 use super::wall::WALL_SLACK;
 use crate::error::ShapeErrorKind::TooFine;
 use crate::surface::span_circle;
-use crate::tolerance::{MOST_POINTS, Tolerance, whole_steps};
-use crate::vector::V3;
+use crate::tolerance::{JOIN, MOST_POINTS, Tolerance, whole_steps};
+use crate::vector::{ORIGIN, V3};
 use crate::wire::{SpaceCurve, Wire};
 use std::f64::consts::PI;
 
 /// The least that a point has to move on from ring to ring, as a share of what the path does
 const RING_ADVANCE: f64 = 1e-3;
+
+/// How far from a miter a square ring stands at least, as a multiple of what the miter reaches. Each
+/// point then has a tenth of that way left
+const CLEAR_OF_MITER: f64 = 1.0 / 0.9;
+
+/// How far from a miter the rings begin to lean, as multiples of what the miter reaches. A short
+/// way keeps more of the outline square to the path. Points that move sideways fast need a longer
+/// one, or they would run back
+pub(super) const LEANING_WAYS: [f64; 3] = [1.5, 3.0, 6.0];
 
 /// How many rings one path may have at most
 const MOST_RINGS: usize = MOST_POINTS * 10;
@@ -38,6 +47,9 @@ pub(super) struct Station {
     /// The share of the way, from 0 to 1
     pub(super) share: f64,
     cause: Cause,
+    /// How the ring leans beside a sharp corner: how far it falls back along the path for each mm in
+    /// this direction, which is square to the path. Zero for a ring that stands square to it
+    slope: V3,
 }
 
 impl Station {
@@ -50,12 +62,51 @@ impl Station {
             after: heading,
             share: self.share + (b.share - self.share) * t,
             cause: Cause::Split,
+            slope: ORIGIN,
         }
     }
 
     /// Whether the path itself has a ring here
     pub(super) fn is_of_path(self) -> bool {
         self.cause == Cause::Path
+    }
+
+    /// The same on a straight piece, for a ring that leans over from the one here to the one there
+    pub(super) fn leaning_toward(self, b: Self, t: f64) -> Self {
+        let (from, to) = (self.slope_along(self.after), b.slope_along(b.before));
+        Self {
+            slope: from * (1.0 - t) + to * t,
+            ..self.toward(b, t)
+        }
+    }
+
+    /// The stop in the middle between two others
+    pub(super) fn halfway(self, b: Self) -> Self {
+        if self.leans() || b.leans() {
+            self.leaning_toward(b, 0.5)
+        } else {
+            self.toward(b, 0.5)
+        }
+    }
+
+    /// How the ring here leans on the piece that runs this way. A miter leans on both sides
+    fn slope_along(self, way: V3) -> V3 {
+        if self.is_corner() {
+            let normal = self.before + self.after;
+            normal * (1.0 / normal.dot(way)) - way
+        } else {
+            self.slope
+        }
+    }
+
+    /// Whether the ring here leans, without being a miter
+    pub(super) fn leans(self) -> bool {
+        self.slope != ORIGIN
+    }
+
+    /// The normal of the plane of the ring here
+    pub(super) fn normal(self) -> V3 {
+        (self.before + self.after + self.slope * 2.0).unit()
     }
 
     /// Whether the path has a sharp corner here
@@ -172,6 +223,35 @@ impl SweepMotion {
         (turn * radian, Motion { rate, bend })
     }
 
+    /// Even steps from a ring to the next on a straight piece that leans in another way, while the
+    /// frame turns as well. None if the walls are straight there
+    pub(super) fn leaning_pieces(
+        &self,
+        s: &SweepOutline,
+        [a, b]: [Station; 2],
+        frame_turn: f64,
+        tolerance: Tolerance,
+    ) -> Result<Option<usize>, SweepError> {
+        let reach = self.sizes.reach(s.reach);
+        let (turn, change) = self.between(s, a.share, b.share);
+        // a size that changes evenly bends a wall only while the frame turns as well. Rounding leaves
+        // a trace of a bend in such a law
+        let is_even = reach * turn <= JOIN && change.bend <= JOIN;
+        if is_even && (reach * frame_turn <= JOIN || change.rate <= JOIN) {
+            return Ok(None);
+        }
+        let turn = turn + frame_turn;
+        // a point that moves sideways while its ring leans over comes along the path as well
+        let lean = (b.slope_along(b.before) - a.slope_along(a.after)).len();
+        let bend = change.bend + 2.0 * lean * (change.rate + reach * turn);
+        let pieces = tolerance.wall_steps(reach, turn, Motion { bend, ..change });
+        if pieces > MOST_POINTS {
+            return Err(TooFine.into());
+        }
+        // a ring that leans says to those that go beside it that they have to lean as well
+        Ok(Some(pieces.max(2)))
+    }
+
     /// The shares at which the outline changes its direction at once. The seam of a closed path is
     /// at 0 and 1
     pub(super) fn creases(&self, closed: bool) -> Vec<f64> {
@@ -241,6 +321,7 @@ impl Wire {
                     after: heading,
                     share: way,
                     cause: Cause::Path,
+                    slope: ORIGIN,
                 });
             }
         }
@@ -443,45 +524,87 @@ fn ring_advance(low: &[V3], high: &[V3], way: V3) -> f64 {
         .fold(f64::INFINITY, |least, (&a, &b)| least.min((b - a).dot(way)))
 }
 
-/// Takes out the rings that the slope of a mitered one reaches beyond
+/// Leans the rings over that stand on a straight piece beside a sharp corner
 ///
-/// They stand on a straight piece beside a corner, where a twist or a change of size has put them. A
-/// ring that was asked for stays, and `check_bends` refuses it
-pub(super) fn clear_corners(stops: &mut Vec<Station>, rows: &mut Vec<Vec<V3>>) {
-    let n = stops.len();
-    let mut keep = vec![true; n];
-    let is_straight = |a: V3, b: V3| a.dot(b) > 1.0 - 1e-12;
-    // whether ring `j` stands clear of the miter `k`, or has to stay
-    let stays = |k: usize, j: usize, way: V3, heading: V3, advance: f64| {
-        // the path has to be straight from the corner to here
-        !is_straight(heading, way)
-            || j == 0
-            || j + 1 == n
-            || stops[j].cause != Cause::Split
-            || advance > 0.1 * (stops[j].at - stops[k].at).len()
-    };
-    for k in (0..n).filter(|&k| stops[k].is_corner()) {
-        for j in (0..k).rev() {
-            let way = stops[k].before;
-            let advance = ring_advance(&rows[j], &rows[k], way);
-            if stays(k, j, way, stops[j].after, advance) {
-                break;
-            }
-            keep[j] = false;
+/// A twist or a change of size has put them there. Square to the path, those that the slope of the
+/// mitered ring reaches past would cut through it, and without them the walls would run straight on
+/// past the change. So the rings turn by and by from square to the miter, from `clear` times its
+/// reach on. Beside straight walls only the rings go that are in the way. `turns` says how far the frame turns from each stop
+/// to the next one. One that was asked for
+/// stays, and `check_bends` refuses it if it is in the way
+pub(super) fn leaning_stations(
+    stops: &[Station],
+    rows: &[Vec<V3>],
+    turns: &[f64],
+    clear: f64,
+    pieces: impl Fn(Station, Station, f64) -> Result<Option<usize>, SweepError>,
+) -> Result<Vec<Station>, SweepError> {
+    let last = stops.len() - 1;
+    // how far the miter of each corner reaches before it and after it
+    let reaches: Vec<[f64; 2]> = stops
+        .iter()
+        .zip(rows)
+        .map(|(s, row)| [s.before * -1.0, s.after].map(|way| s.miter_reach(row, way, 0.0)))
+        .collect();
+    let mut out = Vec::with_capacity(stops.len());
+    out.push(stops[0]);
+    let mut from = 0;
+    while from < last {
+        // the straight piece from here to the next ring that has to stay
+        let a = stops[from];
+        let is_straight = |b: &Station| b.before.dot(a.after) > 1.0 - 1e-12;
+        let to = (from + 1..last)
+            .take_while(|&j| stops[j].cause == Cause::Split && is_straight(&stops[j]))
+            .last()
+            .map_or(from + 1, |j| j + 1);
+        let b = stops[to];
+        let long = (b.at - a.at).len();
+        let (low, high) = (reaches[from][1] / long, reaches[to][0] / long);
+        // nothing leans, or the piece bends in its last step
+        if low + high == 0.0 || !is_straight(&b) {
+            out.extend(&stops[from + 1..=to]);
+            from = to;
+            continue;
         }
-        for j in k + 1..n {
-            let way = stops[k].after;
-            let advance = ring_advance(&rows[k], &rows[j], way);
-            if stays(k, j, way, stops[j].before, advance) {
-                break;
-            }
-            keep[j] = false;
+        let own = stops[from + 1..to].iter();
+        if pieces(a, b, turns[from])?.is_none() {
+            let far = [low, high].map(|share| share * CLEAR_OF_MITER);
+            let is_clear = |s: &&Station| {
+                let t = (s.at - a.at).len() / long;
+                t > far[0] && 1.0 - t > far[1]
+            };
+            out.extend(own.filter(is_clear));
+            out.push(b);
+            from = to;
+            continue;
         }
+        let lean = |out: &mut Vec<Station>, a: Station, b: Station| {
+            let n = pieces(a, b, turns[from])?.unwrap_or(1);
+            out.extend((1..n).map(|j| a.leaning_toward(b, j as f64 / n as f64)));
+            Ok::<_, SweepError>(())
+        };
+        let (low, high) = (low * clear, high * clear);
+        if low + high >= 0.95 {
+            // with too little room for square rings all of them lean
+            lean(&mut out, a, b)?;
+        } else {
+            let (start, end) = (a.toward(b, low), a.toward(b, 1.0 - high));
+            if low > 0.0 {
+                lean(&mut out, a, start)?;
+                out.push(start);
+            }
+            let is_between =
+                |s: &&Station| s.share > start.share + 1e-9 && s.share < end.share - 1e-9;
+            out.extend(own.filter(is_between));
+            if high > 0.0 {
+                out.push(end);
+                lean(&mut out, end, b)?;
+            }
+        }
+        out.push(b);
+        from = to;
     }
-    let mut kept = keep.iter();
-    stops.retain(|_| kept.next().is_none_or(|&k| k));
-    let mut kept = keep.iter();
-    rows.retain(|_| kept.next().is_none_or(|&k| k));
+    Ok(out)
 }
 
 /// Refuses rings that run back into the ring before them on the inside of a bend, and names the
@@ -528,9 +651,21 @@ pub(super) fn check_bends(
             });
         }
     }
+    if !a.leans() && !b.leans() {
+        return Err(SweepError::ShortPiece {
+            along,
+            length: in_hundredths(gap),
+            least: up_to_hundredths(gap - worst * gap),
+        });
+    }
+    // leaning rings share one straight piece, and all of it is too short
+    let is_end = |s: &&Station| s.cause != Cause::Split;
+    let from = stops[..k].iter().rev().find(is_end).unwrap_or(&stops[0]);
+    let to = stops[k..].iter().find(is_end).unwrap_or(&stops[0]);
+    let whole = (to.at - from.at).len();
     Err(SweepError::ShortPiece {
-        along,
-        length: in_hundredths(gap),
-        least: up_to_hundredths(gap - worst * gap),
+        along: in_hundredths((from.share + to.share) / 2.0 * length),
+        length: in_hundredths(whole),
+        least: up_to_hundredths(whole * (1.0 - worst)),
     })
 }

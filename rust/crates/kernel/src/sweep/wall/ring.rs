@@ -12,15 +12,15 @@ pub(super) fn sides(ring: &[V3]) -> impl Iterator<Item = (V3, V3)> {
     ring.iter().copied().zip(next.copied())
 }
 
-/// A ring square to the path, and its normal. A mitered one slides back along the piece before the
-/// corner
+/// A ring and its normal. A mitered one slides back along the piece before the corner until it is
+/// square to that
 pub(super) fn level_ring(row: &[V3], stop: &Station) -> (Vec<V3>, V3) {
     let mut row = row.to_vec();
     if stop.is_corner() {
         slide(&mut row, stop.at, stop.before, stop.before);
         (row, stop.before)
     } else {
-        (row, (stop.before + stop.after).unit())
+        (row, stop.normal())
     }
 }
 

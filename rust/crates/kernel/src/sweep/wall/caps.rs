@@ -42,9 +42,11 @@ pub(in super::super) fn capped_ends(
 
 /// The first ring in which the wall has closed the passage
 pub(in super::super) fn closing_ring(rings: &Rings, stops: &[Station]) -> Option<usize> {
-    rings.places.iter().zip(stops).position(|(ring, stop)| {
-        wall_cap(ring, &rings.outline, (stop.before + stop.after).unit()).is_err()
-    })
+    rings
+        .places
+        .iter()
+        .zip(stops)
+        .position(|(ring, stop)| wall_cap(ring, &rings.outline, stop.normal()).is_err())
 }
 
 /// The triangles of the end of a wall, over the points of its outer and its inner loop

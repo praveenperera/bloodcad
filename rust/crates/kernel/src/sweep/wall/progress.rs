@@ -131,7 +131,7 @@ impl WalledSweep {
                 break;
             };
             if let Some(off) = gap.coarse {
-                out.push(stops[k].toward(stops[k + 1], 0.5));
+                out.push(stops[k].halfway(stops[k + 1]));
                 rings.push(None);
                 gaps.extend([WallGap::Halved(off); 2]);
             } else {

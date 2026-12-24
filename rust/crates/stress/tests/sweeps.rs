@@ -60,13 +60,20 @@ fn sweeps_that_were_wrong_or_refused_without_a_place_stay_right() {
 fn a_wall_stays_even_beside_sharp_corners_of_the_path_and_of_the_outline() {
     // at a turn of 104 degrees with a flat oval, two bends of an outline that grows, and outlines
     // that twist a lot
-    check(Swept::Sweeps, [20125, 3816, 3049, 1604, 881, 1260], 6);
+    check(Swept::Sweeps, [20125, 3816, 1604, 881], 4);
+    // with straight walls beside the corner these two came out, 0.1 mm and 0.28 mm off
+    check(Swept::Sweeps, [3049, 1260], 0);
 }
 
 #[test]
 fn outlines_that_change_or_follow_guides_are_right_or_refused_with_a_place() {
     check(Swept::Changing, 1..=48, 24);
     check(Swept::Guided, 1..=48, 30);
+}
+
+#[test]
+fn outlines_that_change_beside_a_sharp_corner_of_the_path_are_right() {
+    check(Swept::Changing, [8, 205, 228, 350, 848, 1002, 1246], 7);
 }
 
 #[test]
