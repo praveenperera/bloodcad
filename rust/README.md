@@ -1,0 +1,40 @@
+# BloodCAD in Rust
+
+A geometry engine for parts that a 3D printer makes, a typed SDK on top of it, and a language for models that needs no
+compiler. A part is only written to a file after it was checked: closed, free of crossings, and with every size and
+gap that its model asks for.
+
+## Build
+
+[rustup](https://rustup.rs) with the current stable Rust is all that you need.
+
+```sh
+cargo build --release -p bloodcad-cli
+target/release/bloodcad check models/starter.bcad width=80mm      # builds a box with a lid, and checks it
+target/release/bloodcad export models/starter.bcad --out out/box  # the same, then writes files for a slicer
+```
+
+The compiler takes up to 6 GB for the crate `lang`. With little memory, add `-j 2`.
+
+## Test
+
+```sh
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+The same three run on GitHub, see `.github/workflows/rust.yml`. Tests of one crate run with `-p`, such as
+`cargo test -p bloodcad-kernel`. The crate `stress` also judges random parts, as many as you like: `cargo run --release -p
+bloodcad-stress -- skins all 1 1000`.
+
+## Where to read on
+
+| To | Read |
+| --- | --- |
+| write a model in the language | [docs/language.md](docs/language.md), and the models in `models/` |
+| write a model in Rust | `cargo doc --open -p bloodcad`, the pages in `docs/`, and the models in `crates/models` |
+| judge a finished file | [crates/check/README.md](crates/check/README.md) |
+| compare the files of two engines | [crates/compare/README.md](crates/compare/README.md) |
+| change the engine | [DESIGN.md](DESIGN.md), which says what each crate holds |
+| know what came from the engine in Blood | [PORTED.md](PORTED.md) and the pages that it links to |

@@ -407,6 +407,9 @@ impl Solid {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::affine::Affine;
+    use crate::primitive::{RingOptions, sphere};
+    use crate::tolerance::Tolerance;
     use crate::vector::v3;
 
     const FLOOR: [V3; 3] = [v3(0.0, 0.0, 0.0), v3(4.0, 0.0, 0.0), v3(0.0, 4.0, 0.0)];
@@ -431,6 +434,38 @@ mod tests {
         // they share a line from (1, 1, 0) to the rim of the floor, and any place on it will do
         let [a, b] = closest_on_triangles(FLOOR, upright);
         assert_eq!((a, b), (v3(2.0, 2.0, 0.0), v3(2.0, 2.0, 0.0)));
+    }
+
+    /// `proofs/geometry/clearance/verus/pruned.rs` has a model of the search
+    #[test]
+    fn the_least_gap_of_two_bodies_is_that_of_all_pairs_of_triangles() {
+        let round = |radius: f64, z: f64| {
+            let options = RingOptions {
+                tolerance: Tolerance::new(0.1, 30.0).unwrap(),
+                ..RingOptions::default()
+            };
+            let ball = sphere(radius, options).unwrap();
+            let turned = Affine::turn_z(z * 40.0);
+            ball.moved(turned).unwrap()
+        };
+        let mut state = 11u64;
+        let mut next = || {
+            state = state * 48271 % 2_147_483_647;
+            (state % 2000) as f64 / 100.0 - 10.0
+        };
+        let a = round(3.0, 0.1);
+        for k in 0..30 {
+            let far = v3(next(), next(), next());
+            let b = round(0.5 + f64::from(k) / 20.0, 0.7)
+                .moved(Affine::shift(far))
+                .unwrap();
+            let all = a
+                .places()
+                .flat_map(|p| b.places().map(move |q| triangle_gap2(p, q)));
+            let want = all.fold(f64::INFINITY, f64::min);
+            let found = least_gap2((&a, &a.tree(0.0)), (&b, &b.tree(0.0)), 0.0);
+            assert_eq!(found.ok(), Some(want));
+        }
     }
 
     #[test]
