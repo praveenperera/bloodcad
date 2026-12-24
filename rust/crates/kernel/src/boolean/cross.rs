@@ -16,7 +16,7 @@ use super::cutout::{Cutout, NearPoint, NearSide, NearTriangle, Outward, is_stuck
 use super::which::{Both, Which};
 use crate::bounds::Bounds;
 use crate::budget::{Limit, step};
-use crate::exact::{Nudged, Sign, UNSURE, is_before, meet_plane, side_of_line, side_of_plane};
+use crate::exact::{Nudged, Sign, is_before, meet_plane, side_of_line, side_of_plane};
 use crate::ids::{Id, Table};
 use crate::solid::Solid;
 use crate::tolerance::{HAIR, SPECK, WIDE_HAIR};
@@ -88,11 +88,11 @@ impl Nudge {
 pub(super) struct Pairing {
     /// The parts of both that can meet each other
     pub(super) near: Both<Cutout>,
-    /// The points of the solid that `nudge` names after they moved by its hair along `normals`
+    /// The points of the solid that `nudge` names after they moved by its hair along their normals
     moved: Table<NearPoint, V3>,
-    normals: Table<NearPoint, V3>,
-    /// 1 if they moved outward and -1 if inward. Also settles exact ties
-    grow: f64,
+    /// The points of both as all answers take them. Those that moved go on the same way by a tiny
+    /// step, which settles exact ties
+    corners: Both<Table<NearPoint, Nudged>>,
     nudge: Nudge,
 }
 
@@ -112,13 +112,12 @@ pub(super) struct Hit {
 
 /// On which side of the line from `p` to `q` a point lies, seen from above, or `Zero` where
 /// rounding could tell it wrong
-///
-/// The exact answers take the tiniest numbers as zero. Where they see a tie, a side from here would
-/// contradict them and leave the surface open, so this has their margin too
-fn clear_side(p: V3, q: V3, at: V3) -> Sign {
+fn clear_side([p, q, at]: [Nudged; 3]) -> Sign {
+    // the numbers of the exact answers, as a side that contradicts them leaves the surface open
+    let [p, q, at] = [p, q, at].map(Nudged::at);
     let one = (q.x - p.x) * (at.y - p.y);
     let two = (q.y - p.y) * (at.x - p.x);
-    let doubt = 1e-14 * (one.abs() + two.abs()) + UNSURE;
+    let doubt = 1e-14 * (one.abs() + two.abs());
     if one - two > doubt {
         Sign::Plus
     } else if two - one > doubt {
@@ -156,15 +155,23 @@ impl Pairing {
         if nudge.hair == Hair::Wide {
             pushes = s.even_pushes(c, pushes, &stuck);
         }
-        let moved =
+        let moved: Table<NearPoint, V3> =
             c.at.numbered()
                 .map(|(v, &p)| p + pushes[v] * (grow * nudge.hair.length()))
                 .collect();
+        let corners = Both::from(|which| {
+            if which == nudge.mover {
+                let all = moved.numbered();
+                all.map(|(v, &p)| Nudged::moving(p, normals[v] * grow))
+                    .collect()
+            } else {
+                near[which].at.map(|&p| Nudged::still(p))
+            }
+        });
         Self {
             near,
             moved,
-            normals,
-            grow,
+            corners,
             nudge,
         }
     }
@@ -180,11 +187,7 @@ impl Pairing {
 
     #[inline]
     fn nudged(&self, which: Which, v: NearPoint) -> Nudged {
-        if which == self.nudge.mover {
-            Nudged::moving(self.moved[v], self.normals[v] * self.grow)
-        } else {
-            Nudged::still(self.near[which].at[v])
-        }
+        self.corners[which][v]
     }
 
     /// The two ends of the edge at side `h`, in the same order from both sides
@@ -309,19 +312,16 @@ impl Pairing {
     ///
     /// Then the exact questions would all cancel out. A no leaves it to them
     fn passes_beside(&self, own: Which, ends: [NearPoint; 2], face: NearTriangle) -> bool {
-        let [a, b] = ends.map(|v| self.places(own)[v]);
-        let other = own.other();
-        let at = face
-            .sides()
-            .map(|h| self.places(other)[self.near[other].corners[h]]);
+        let [a, b] = ends.map(|v| self.nudged(own, v));
+        let at = self.face_corners(own.other(), face);
         (0..3).any(|i| {
             let (p, q, tip) = (at[i], at[(i + 1) % 3], at[(i + 2) % 3]);
-            let outside = match clear_side(p, q, tip) {
+            let outside = match clear_side([p, q, tip]) {
                 Sign::Plus => Sign::Minus,
                 Sign::Minus => Sign::Plus,
                 Sign::Zero => return false,
             };
-            clear_side(p, q, a) == outside && clear_side(p, q, b) == outside
+            clear_side([p, q, a]) == outside && clear_side([p, q, b]) == outside
         })
     }
 

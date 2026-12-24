@@ -169,11 +169,11 @@ fn a_line_that_runs_past_a_box_at_an_angle_misses_it_and_one_through_a_corner_do
             v3(0.3, 0.300_000_000_000_000_04, 0.0),
             Sign::Zero,
         ),
-        // off it by less than the exact answers take for zero, and by more
+        // off it by less than what counts as zero, and by more
         (ORIGIN, v3(0.0, 3.0, 1.0), v3(1e-100, 1.0, 0.0), Sign::Zero),
         (ORIGIN, v3(0.0, 3.0, 1.0), v3(1e-60, 1.0, 0.0), Sign::Minus),
     ];
     for (p, q, at, side) in sides {
-        assert_eq!(clear_side(p, q, at), side, "{at:?}");
+        assert_eq!(clear_side([p, q, at].map(Nudged::still)), side, "{at:?}");
     }
 }

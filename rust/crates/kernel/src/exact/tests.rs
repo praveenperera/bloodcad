@@ -150,7 +150,7 @@ fn what_is_smaller_than_the_least_counts_as_zero() {
 }
 
 #[test]
-fn quick_answers_are_those_for_the_settled_points() {
+fn quick_answers_know_the_least_numbers_too() {
     let still = |x: f64, y: f64, z: f64| Nudged::still(v3(x, y, z));
     let below = f64::from_bits(LEAST.to_bits() - 1);
     // over a triangle this large even the least height makes a volume that floats can tell
@@ -186,27 +186,20 @@ fn quick_answers_are_those_for_the_settled_points() {
     }
 }
 
-/// No other way leads to an exact answer, so this holds for every corner that anybody makes
+/// No other way leads to an answer, so this holds for every corner that anybody makes
 #[test]
-fn an_exact_answer_takes_no_number_that_it_is_not_proven_for() {
-    let corner = |at: V3, push: V3| Nudged {
-        at,
-        push,
-        moves: true,
-    };
-    let [a, b, c] = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)].map(|(x, y)| Nudged::still(v3(x, y, 0.0)));
-    // level with the triangle and on one line with two of its corners, so nothing quick can tell
-    let asked = |p: Nudged| {
-        let plane = catch_unwind(|| side_of_plane(a, b, c, p));
-        let line = catch_unwind(|| side_of_line(a, b, p));
-        [plane.ok(), line.ok()]
-    };
+fn no_corner_has_a_number_that_the_answers_are_not_proven_for() {
+    // the debug checks are narrower, so the numbers here are those that a release refuses too
+    let made = |at: V3, push: V3| catch_unwind(|| Nudged::moving(at, push)).is_ok();
     let above = f64::from_bits(MOST.to_bits() + 1);
-    let along = |x: f64| corner(v3(x, 0.0, 0.0), v3(0.0, 1.0, 1.0));
-    assert_eq!(asked(along(MOST)), [Some(Sign::Minus), Some(Sign::Plus)]);
+    assert!(made(v3(1e6, -1e6, 0.0), v3(0.0, -1.0, 1.0)));
     for x in [above, -above, f64::INFINITY, f64::NAN] {
-        assert_eq!(asked(along(x)), [None, None], "{x}");
-        let pushed = corner(v3(2.0, 0.0, 0.0), v3(0.0, x, 1.0));
-        assert_eq!(asked(pushed), [None, None], "{x}");
+        assert!(!made(v3(0.0, x, 0.0), ORIGIN), "{x}");
+        assert!(!made(ORIGIN, v3(0.0, 0.0, x)), "{x}");
     }
+    let tiny = Nudged::moving(v3(1.0, 1e-100, 0.0), v3(0.0, 1.0, -1e-100));
+    assert_eq!(
+        (tiny.at(), tiny.push),
+        (v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0))
+    );
 }

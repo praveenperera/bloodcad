@@ -6,8 +6,8 @@ use crate::vector::{ORIGIN, V3, v3};
 /// A number kept without rounding, as a sum of floats that do not overlap, smallest first
 ///
 /// Sums and products of these are exact (Shewchuk, "Adaptive precision floating-point arithmetic",
-/// 1997), as long as nothing overflows or gets smaller than a float can hold. [`Settled`] rules out
-/// both, as all numbers here come from there: each is a difference of two that are zero or have a size
+/// 1997), as long as nothing overflows or gets smaller than a float can hold. [`Nudged`] rules out both,
+/// as all numbers here come from there: each is a difference of two that are zero or have a size
 /// between `LEAST` and `MOST`
 #[derive(Clone, Debug, Default)]
 struct Expansion {
@@ -165,6 +165,10 @@ impl Expansion3 {
 ///
 /// Every question about corners is the sign of a polynomial in the tiny step. Its terms are looked
 /// at in order of size until one is not zero, so all answers fit one and the same moved solid
+///
+/// No number in it is above `MOST`, and none is below `LEAST` but zero. Every answer is proven for
+/// such corners, the quick ones in floats too. A corner is made once and asked about many times, so
+/// the numbers are looked at when it is made, and never in a question
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Nudged {
     at: V3,
@@ -176,22 +180,12 @@ pub(crate) struct Nudged {
 ///
 /// The last bit of a larger one stands for 2^-357 or more. So products of three differences are whole
 /// multiples of 2^-1071, which floats hold down to the last bit. Smaller numbers could lose bits
-/// there, and with them the sign of an answer
+/// there, and with them the sign of an answer. A question with products of more than three would need
+/// a larger one
 const LEAST: f64 = f64::from_bits((1023 - 305) << 52);
 
 /// The largest size of a number in an exact answer, 2^20. A solid ends at `REACH`, well before it
 const MOST: f64 = 1_048_576.0;
-
-/// A quick answer in floats counts only if it is farther than this from zero
-///
-/// To take what is below `LEAST` as zero changes an answer by 1e-77 at most, as differences are
-/// below 2^21 and a volume sums six products of three. The 2^21 is twice `MOST`, which `MOST_AT` and
-/// `MOST_PUSH` stay below. So the quick answers are also those for the settled points, without a look
-/// at each number. This is far more too than what is lost where a product is smaller than any float
-///
-/// It holds for products of up to three differences. A question with more factors needs a margin of
-/// its own
-pub(crate) const UNSURE: f64 = 1e-70;
 
 /// The farthest a point can be from zero along an axis: the reach of a solid and four of the widest
 /// hairs
@@ -217,53 +211,41 @@ const ASIDE: V3 = v3(0.537_691_2, 0.261_847_3, 0.801_463_9);
 
 impl Nudged {
     /// A corner that moves, for a push in millimeters per tiny step
-    #[inline]
     pub(crate) fn moving(at: V3, push: V3) -> Self {
         Self::new(at, push, true)
     }
 
     /// A corner of the solid that stays
-    #[inline]
     pub(crate) fn still(at: V3) -> Self {
         Self::new(at, ORIGIN, false)
     }
 
-    #[inline]
     fn new(at: V3, push: V3, moves: bool) -> Self {
         let is_within = |p: V3, most: f64| [p.x, p.y, p.z].iter().all(|x| x.abs() <= most);
         debug_assert!(is_within(at, MOST_AT), "{at:?} is out of reach");
         debug_assert!(is_within(push, MOST_PUSH), "{push:?} is no push");
-        Self { at, push, moves }
+        // also in a release, as nothing is known about the answers beyond it
+        for p in [at, push] {
+            assert!(
+                is_within(p, MOST),
+                "{p:?} is out of reach of an exact answer"
+            );
+        }
+        Self {
+            at: settled(at),
+            push: settled(push),
+            moves,
+        }
+    }
+
+    /// Where it is, as every answer takes it
+    #[inline]
+    pub(crate) fn at(self) -> V3 {
+        self.at
     }
 
     fn aside(self) -> V3 {
         if self.moves { ASIDE } else { ORIGIN }
-    }
-}
-
-/// A corner as every exact answer takes it: no number is above `MOST`, and none is below `LEAST` but
-/// zero
-///
-/// Exact answers are proven for such corners, and an [`Arm`] can only be made between them. So this
-/// holds wherever a corner comes from, also in a release
-struct Settled {
-    at: V3,
-    push: V3,
-    aside: V3,
-}
-
-impl Settled {
-    fn of(p: Nudged) -> Self {
-        let own = |p: V3| {
-            let is_within = [p.x, p.y, p.z].iter().all(|x| x.abs() <= MOST);
-            assert!(is_within, "{p:?} is out of reach of an exact answer");
-            settled(p)
-        };
-        Self {
-            at: own(p.at),
-            push: own(p.push),
-            aside: p.aside(),
-        }
     }
 }
 
@@ -277,11 +259,11 @@ struct Arm {
 
 impl Arm {
     /// The way from `b` to `a`
-    fn between(a: &Settled, b: &Settled) -> Self {
+    fn between(a: Nudged, b: Nudged) -> Self {
         Self {
             at: Expansion3::between(a.at, b.at),
             push: Expansion3::between(a.push, b.push),
-            aside: Expansion3::between(a.aside, b.aside),
+            aside: Expansion3::between(a.aside(), b.aside()),
         }
     }
 
@@ -299,23 +281,13 @@ impl Arm {
 /// Whether `a` comes before `b` along x
 #[inline]
 pub(crate) fn is_before(a: Nudged, b: Nudged) -> bool {
-    let (at, push) = (b.at.x - a.at.x, b.push.x - a.push.x);
-    if at.abs() > UNSURE {
-        at > 0.0
-    } else if at == 0.0 && push.abs() > UNSURE {
-        push > 0.0
-    } else if at == 0.0 && push == 0.0 {
-        a.aside().x < b.aside().x
+    if a.at.x != b.at.x {
+        a.at.x < b.at.x
+    } else if a.push.x != b.push.x {
+        a.push.x < b.push.x
     } else {
-        settled_before(a, b)
+        a.aside().x < b.aside().x
     }
-}
-
-/// The same for points that are less than `UNSURE` apart, but not in one place
-#[cold]
-fn settled_before(a: Nudged, b: Nudged) -> bool {
-    let along = |p: Nudged| [settle(p.at.x), settle(p.push.x), p.aside().x];
-    along(a) < along(b)
 }
 
 /// The sign of `(b - a) x (p - a)` in the x-y plane: plus if `p` lies left of the line from `a` to
@@ -324,7 +296,7 @@ fn settled_before(a: Nudged, b: Nudged) -> bool {
 pub(crate) fn side_of_line(a: Nudged, b: Nudged, p: Nudged) -> Sign {
     let l = (b.at.x - a.at.x) * (p.at.y - a.at.y);
     let r = (b.at.y - a.at.y) * (p.at.x - a.at.x);
-    if (l - r).abs() > 4e-16 * (l.abs() + r.abs()) + UNSURE {
+    if (l - r).abs() > 4e-16 * (l.abs() + r.abs()) {
         Sign::of(l - r)
     } else {
         exact_side_of_line(a, b, p)
@@ -334,9 +306,8 @@ pub(crate) fn side_of_line(a: Nudged, b: Nudged, p: Nudged) -> Sign {
 #[cold]
 fn exact_side_of_line(a: Nudged, b: Nudged, p: Nudged) -> Sign {
     let cross = |a: &Expansion3, b: &Expansion3| a.x.times(&b.y).minus(&a.y.times(&b.x));
-    let [a, b, p] = [a, b, p].map(Settled::of);
-    let u = Arm::between(&b, &a);
-    let v = Arm::between(&p, &a);
+    let u = Arm::between(b, a);
+    let v = Arm::between(p, a);
     let both = |x: Expansion, y: Expansion| x.plus(&y).sign();
     cross(&u.at, &v.at)
         .sign()
@@ -347,7 +318,7 @@ fn exact_side_of_line(a: Nudged, b: Nudged, p: Nudged) -> Sign {
 }
 
 /// Six times the volume of the tetrahedron: `(a - d) . ((b - d) x (c - d))` in floats, and a bound
-/// on its error, also for the settled points
+/// on its error
 #[inline]
 fn volume_near(a: V3, b: V3, c: V3, d: V3) -> (f64, f64) {
     let u = a - d;
@@ -359,7 +330,7 @@ fn volume_near(a: V3, b: V3, c: V3, d: V3) -> (f64, f64) {
     let size = u.x.abs() * ((v.y * w.z).abs() + (v.z * w.y).abs())
         + u.y.abs() * ((v.z * w.x).abs() + (v.x * w.z).abs())
         + u.z.abs() * ((v.x * w.y).abs() + (v.y * w.x).abs());
-    (det, 9e-16 * size + UNSURE)
+    (det, 9e-16 * size)
 }
 
 /// Terms of the polynomial in `volume_term`
@@ -402,8 +373,7 @@ pub(crate) fn side_of_plane(a: Nudged, b: Nudged, c: Nudged, d: Nudged) -> Sign 
 
 #[cold]
 fn exact_side_of_plane(a: Nudged, b: Nudged, c: Nudged, d: Nudged) -> Sign {
-    let d = Settled::of(d);
-    let arms = [a, b, c].map(|p| Arm::between(&Settled::of(p), &d));
+    let arms = [a, b, c].map(|p| Arm::between(p, d));
     (0..TERMS)
         .map(|term| volume_term(&arms, term).sign())
         .find(|&s| s != Sign::Zero)
@@ -435,10 +405,8 @@ pub(crate) fn meet_plane(from: Nudged, to: Nudged, face: [Nudged; 3]) -> V3 {
 /// Which share of the way from `from` to `to` lies before the plane, and which behind it
 #[cold]
 fn exact_shares(from: Nudged, to: Nudged, face: [Nudged; 3]) -> (f64, f64) {
-    let (from, to) = (Settled::of(from), Settled::of(to));
-    let face = face.map(Settled::of);
-    let lows = face.each_ref().map(|p| Arm::between(p, &from));
-    let highs = face.each_ref().map(|p| Arm::between(p, &to));
+    let lows = face.map(|p| Arm::between(p, from));
+    let highs = face.map(|p| Arm::between(p, to));
     for term in 0..TERMS {
         let l = volume_term(&lows, term);
         let h = volume_term(&highs, term);
