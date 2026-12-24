@@ -525,6 +525,16 @@ impl GearGeometry {
     }
 }
 
+/// Refuses teeth that are thicker than their spaces, which run into each other in a pair. A single
+/// gear may have them, for another one that is thinner
+pub(crate) fn refuse_thicker(flank_thinning: f64) -> Result<(), GearError> {
+    if flank_thinning < 0.0 {
+        Err(GearError::BadBacklash)
+    } else {
+        Ok(())
+    }
+}
+
 /// Refuses numbers that no tooth of any kind can have. `shift` comes between the others, so that
 /// the first wrong number is always the one that is told
 pub(crate) fn check_teeth(

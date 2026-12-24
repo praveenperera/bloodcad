@@ -4,7 +4,7 @@ mod side;
 
 use std::f64::consts::PI;
 
-use super::{GearDrive, GearError, check_teeth, positive, radians};
+use super::{GearDrive, GearError, check_teeth, positive, radians, refuse_thicker};
 use crate::affine::Affine;
 use crate::joint::lathe;
 use crate::motion::PartMove;
@@ -39,7 +39,7 @@ pub struct BevelSpec {
     /// The extra depth of both roots in modules
     pub clearance: f64,
     /// The millimeters taken off each flank along the pitch circle at the wide end, and less
-    /// towards the tip of the cone. The gap on either side of a tooth is twice that
+    /// towards the tip of the cone. The gap on either side of a tooth is twice that. Not below 0
     pub flank_thinning: f64,
     /// The body below the teeth in mm, or two modules. A gear that is less than 45 degrees wide has
     /// none, as it stands on its teeth
@@ -113,6 +113,7 @@ pub fn bevel_gears(spec: BevelSpec) -> Result<BevelGears, GearError> {
             }
         },
     )?;
+    refuse_thicker(spec.flank_thinning)?;
     if !(10.0..=170.0).contains(&spec.shaft_angle) {
         return Err(GearError::BadShaftAngle);
     }

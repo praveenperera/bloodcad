@@ -4,6 +4,7 @@ use std::f64::consts::PI;
 
 use super::{
     Gear, GearDrive, GearError, GearKind, Teeth, ToothPlane, check_teeth, positive, radians,
+    refuse_thicker,
 };
 use crate::affine::Affine;
 use crate::error::ShapeErrorKind::{OutOfReach, TooFine};
@@ -37,7 +38,8 @@ pub struct RackSpec {
     pub lean: Teeth,
     /// The extra depth of the root in modules
     pub clearance: f64,
-    /// The millimeters taken off each flank along the rack
+    /// The millimeters taken off each flank along the rack. Below 0, only a gear that is
+    /// thinner by as much meshes with it
     pub flank_thinning: f64,
     /// The material behind the root in mm, or two modules
     pub body: Option<f64>,
@@ -212,6 +214,7 @@ pub fn mesh_rack(gear: &Gear, rack: &Rack) -> Result<GearDrive, GearError> {
     {
         return Err(GearError::Mismatch);
     }
+    refuse_thicker(a.flank_thinning + b.flank_thinning)?;
     let thickness = gear.solid.bounds().high.z;
     // the teeth of both turn back at half their height
     if turns_back && (thickness - rack.thickness).abs() > SPECK {
