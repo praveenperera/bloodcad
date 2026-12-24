@@ -2,8 +2,8 @@ name: Rust
 
 on:
   push:
-    # work that is not on master yet runs the same checks
-    branches: [master, "try/**", "cloud/*-ready"]
+    # work that is not on master yet is checked by hand before it is merged
+    branches: [master]
   pull_request:
 
 permissions:
