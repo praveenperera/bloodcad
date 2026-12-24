@@ -567,27 +567,31 @@ fn drawings(all: &mut Registry) {
     );
     all.function(
         "rectangle",
-        "a rectangle around the origin",
-        ["!width", "!height"],
-        Loop::rectangle,
+        "a rectangle around the origin, or around `at`",
+        ["!width", "!height", "at"],
+        |width: Length, height: Length, at: Option<Point2>| {
+            placed(Loop::rectangle(width, height)?, at)
+        },
     );
     all.function(
         "rounded_rectangle",
-        "a rectangle around the origin with round corners",
-        ["!width", "!height", "!radius"],
-        Loop::rounded_rectangle,
+        "a rectangle around the origin, or around `at`, with round corners",
+        ["!width", "!height", "!radius", "at"],
+        |width: Length, height: Length, radius: Length, at: Option<Point2>| {
+            placed(Loop::rounded_rectangle(width, height, radius)?, at)
+        },
     );
     all.function(
         "circle",
-        "a circle around the origin",
-        ["!radius"],
-        Loop::circle,
+        "a circle around the origin, or around `at`",
+        ["!radius", "at"],
+        |radius: Length, at: Option<Point2>| placed(Loop::circle(radius)?, at),
     );
     all.function(
         "ellipse",
-        "an ellipse around the origin with its radii along x and y",
-        ["!radius_x", "!radius_y"],
-        Loop::ellipse,
+        "an ellipse around the origin, or around `at`, with its radii along x and y",
+        ["!radius_x", "!radius_y", "at"],
+        |x: Length, y: Length, at: Option<Point2>| placed(Loop::ellipse(x, y)?, at),
     );
     all.function(
         "with_holes",
@@ -931,6 +935,14 @@ fn solids(all: &mut Registry) {
         ["bounds"],
         Bounds3::size,
     );
+}
+
+/// An outline around a point instead of the origin
+fn placed(outline: Loop, at: Option<Point2>) -> Result<Loop> {
+    match at {
+        Some(at) => outline.moved(at),
+        None => Ok(outline),
+    }
 }
 
 /// A plane where the y of a drawing goes upward, or its x to the right if the plane is level

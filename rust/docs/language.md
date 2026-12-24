@@ -107,7 +107,8 @@ meant as the diameter. `bloodcad calls circle` shows the names. The three parts 
 
 ## Drawings and solids
 
-- `rectangle`, `circle`, `rounded_rectangle`, `polygon(points)?` and `path(from)?.line(to)?..close()?` give a `Loop`. Loops and drawings join and cut each other,
+- `rectangle`, `circle`, `rounded_rectangle`, `polygon(points)?` and `path(from)?.line(to)?..close()?` give a `Loop`. All but the last two lie around
+  the origin, or around a point as in `circle(radius: 2mm, at: (9mm, 0mm))?`. Loops and drawings join and cut each other,
   and `outline.with_holes(loops)?` takes many holes at once
 - `drawing.extrude(5mm)?` goes up from the ground. `on: plane` puts the drawing elsewhere: `GROUND` faces up, `FRONT` faces -Y with the y of the drawing
   upward, and `SIDE` faces X. `FRONT.moved((0mm, 10mm, 0mm))?` is farther back, and `plane(at, facing)?` is any other. The y of a

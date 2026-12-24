@@ -506,7 +506,10 @@ fn codes_and_calls_can_be_looked_up() {
     assert_eq!(exit, 0);
     assert_has(
         &text,
-        &["circle(radius: Length) -> Result<Loop>", "extrude("],
+        &[
+            "circle(radius: Length, at: Option<Point2>) -> Result<Loop>",
+            "extrude(",
+        ],
     );
     // as a model writes it
     let (exit, text) = folder.told(&["calls", "printer.hole"]);

@@ -1,5 +1,6 @@
 //! Calls under the names of other languages and CAD programs. The answer shows what to write here, and it has to be right
 
+use crate::model::{around, printed};
 use bloodcad_lang::check_only;
 use bloodcad_lang::diagnostic::{Code, Severity};
 use bloodcad_lang::source::Source;
@@ -31,7 +32,11 @@ fn model(line: &str) -> String {
 }
 
 fn errors(line: &str) -> Vec<(Code, String)> {
-    let source = Source::new("example.bcad", model(line));
+    errors_of(model(line))
+}
+
+fn errors_of(text: String) -> Vec<(Code, String)> {
+    let source = Source::new("example.bcad", text);
     check_only(&source)
         .problems
         .into_iter()
@@ -141,6 +146,7 @@ fn a_call_on_the_wrong_kind_of_shape_says_what_works_on_it() {
         ("face.normal()", "face.outward()"),
         ("a.cylinder()", "write `solid.faces(faces().cylinder(..))?`"),
         ("drawing.cut_all([outline])", "`outline.with_holes(loops)?`"),
+        ("drawing.with_holes([outline])", "`drawing.cut(hole)?`"),
         ("side.join(a)", "`.filled()?`"),
         ("beam.moved((0mm, 0mm, 1mm))", "`frame(bars)?`"),
         ("part(\"side\", side)", "`.with_thickness(2mm, .Back)?`"),
@@ -183,6 +189,7 @@ fn an_argument_of_another_program_says_what_it_is_here() {
             "`center:`",
         ),
         ("cylinder(radius: 1mm, height: 1mm, center: place)", "`at:`"),
+        ("circle(radius: 1mm, center: (1mm, 2mm))", "`at:`"),
     ];
     for (call, right) in calls {
         let told = errors(&format!("dbg({call})"));
@@ -468,4 +475,78 @@ fn a_stray_semicolon_does_not_part_a_size_from_its_text() {
     let checked = check_only(&source);
     assert!(!checked.is_refused(), "{:?}", checked.problems);
     assert_eq!(checked.inputs[0].doc, "Along the plate");
+}
+
+#[test]
+fn a_flat_shape_lies_around_a_point() {
+    for (shape, low, high) in [
+        (
+            "circle(radius: 2mm, at: (10mm, 5mm))",
+            "(8mm, 3mm)",
+            "(12mm, 7mm)",
+        ),
+        (
+            "rectangle(width: 4mm, height: 2mm, at: (10mm, 5mm))",
+            "(8mm, 4mm)",
+            "(12mm, 6mm)",
+        ),
+        (
+            "rounded_rectangle(width: 4mm, height: 2mm, radius: 1mm, at: (10mm, 5mm))",
+            "(8mm, 4mm)",
+            "(12mm, 6mm)",
+        ),
+        (
+            "ellipse(radius_x: 2mm, radius_y: 1mm, at: (10mm, 5mm))",
+            "(8mm, 4mm)",
+            "(12mm, 6mm)",
+        ),
+        ("circle(radius: 2mm)", "(-2mm, -2mm)", "(2mm, 2mm)"),
+    ] {
+        let line = format!("let shape = {shape}?.bounds()\ndbg((shape.low(), shape.high()))");
+        let printed = printed(&line);
+        let [text] = &printed[..] else {
+            panic!("{printed:?}")
+        };
+        assert!(
+            text.ends_with(&format!(" = ({low}, {high})")),
+            "{shape}: {text}"
+        );
+    }
+}
+
+#[test]
+fn from_is_a_name_like_any_other() {
+    let own =
+        "fn way(from: Length, to: Length) -> Length {\n    let all = to - from\n    all * 2\n}\n";
+    assert_eq!(errors_of(around(own)), []);
+    // and still no word of this language
+    let told = errors_of(around("from bloodcad import *"));
+    assert!(
+        told[0].1.contains("All calls are there without it"),
+        "{told:?}"
+    );
+}
+
+#[test]
+fn a_closure_with_a_name_becomes_a_function() {
+    // its calls say nothing on top
+    let told = errors("let at = |x| x * 2\ndbg(at(2mm))\ndbg(at(3mm) + 1mm)");
+    let [(Code::ForeignSyntax, hint)] = &told[..] else {
+        panic!("{told:?}")
+    };
+    assert!(
+        hint.contains("`fn at(x: Length) -> Length { x * 2 }`"),
+        "{hint}"
+    );
+    let told = errors("dbg(lengths.sum(|x| x * 2))");
+    assert!(told[0].1.contains("write a loop"), "{told:?}");
+}
+
+#[test]
+fn a_power_behind_a_unit_names_the_unit() {
+    let told = errors("dbg(200mm^2)");
+    assert_eq!(told, [(Code::ForeignSyntax, "write `200mm2`".to_string())]);
+    assert_eq!(errors("dbg(200mm2)"), []);
+    let told = errors("dbg(width^2)");
+    assert!(told[0].1.contains("`x.squared()`"), "{told:?}");
 }

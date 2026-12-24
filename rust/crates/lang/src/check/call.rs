@@ -8,7 +8,7 @@ use bloodcad_units::UNITS;
 use super::core::Rest;
 use super::fit::solid_hint;
 use super::show::debugged;
-use super::{Checked, Checker, Signature, Told, Typed, article, core};
+use super::{Checked, Checker, Local, Signature, Told, Typed, article, core};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::{Function, Parameter};
 use crate::kinds::{
@@ -44,6 +44,13 @@ impl Checker<'_> {
         }
         if let Some(function) = self.model_function(&name.text) {
             return self.call_model(name, &function, None, arguments, span);
+        }
+        // a closure is refused where it is made, so its calls have nothing to add
+        let told = |own: &&mut Local| own.name == name.text && own.value.is_none();
+        if let Some(own) = self.body.locals.iter_mut().rev().find(told) {
+            own.used = true;
+            self.check_loose(arguments);
+            return Err(Told);
         }
         if self.types.contains_key(&name.text) {
             let ty = self.model_type(&name.text, name.span)?;
@@ -1533,6 +1540,11 @@ fn works_on(candidates: &[Function]) -> Vec<Type> {
 /// What to write for a call that works on another shape, which this one can become or has a call of its own for
 fn other_shape(found: &Type, takes: &[Type], name: &str) -> Option<&'static str> {
     let is_flat = matches!(found, Type::Geometry(KindId::Drawing | KindId::Loop));
+    if is_flat && name == "with_holes" {
+        return Some(
+            "it is no single loop any more. Write `drawing.cut(hole)?`, or for a list `for hole in holes with rest = drawing { rest.cut(hole)? }`",
+        );
+    }
     if is_flat && name == "cut_all" {
         return Some(
             "write `outline.with_holes(loops)?` for a loop, or `for hole in holes with rest = drawing { rest.cut(hole)? }`",
@@ -1628,6 +1640,10 @@ fn argument_habit(function: &str, name: &str) -> Option<&'static str> {
         ("box" | "sphere", "at" | "origin" | "position") => {
             "write `center:`, with the point in its middle"
         }
+        (
+            "circle" | "ellipse" | "rectangle" | "rounded_rectangle",
+            "center" | "middle" | "origin" | "position",
+        ) => "write `at:`, with the point in its middle",
         ("cylinder" | "cone", "center" | "origin" | "position" | "base") => {
             "write `at:`, with the middle of its foot"
         }
