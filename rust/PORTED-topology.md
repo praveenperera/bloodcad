@@ -176,6 +176,8 @@ Models use these through `bloodcad`: `Solid::{features, find_feature, find_featu
 ### Edits, changed on purpose
 
 - **A size that is too large and one that runs into something else are two faults.** Blood says `TooLarge` for both
+- **A blind hole that would come out at the far side says so**, as does all that would move into another face, with the place. Blood says
+  that the surface crosses itself
 - **An edit of a feature of another solid names the most similar feature of this one**
 - **Pockets, bosses and roofs take a whole drawing** with several areas. Blood takes one profile
 - **Sizes and angles are checked once**, before anything is searched
