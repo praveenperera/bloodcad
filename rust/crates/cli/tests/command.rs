@@ -799,3 +799,27 @@ fn a_step_file_tells_which_faces_nobody_can_measure() {
     let (_, json) = folder.told(&[&export[..], &["--json"]].concat());
     assert_has(&json, &[r#""exact_curves":0,"faceted_curves":1,"#]);
 }
+
+#[test]
+fn a_picture_that_stays_is_a_note_and_no_failure() {
+    let folder = Folder::new("pictures", &[("block.bcad", BLOCK)]);
+    let export = ["export", "block.bcad", "--out", "made"];
+    let (exit, text) = folder.told(&export);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(&text, &["pictures/overview.png\n"]);
+    assert!(!text.contains("note: "), "{text}");
+
+    let picture = folder.0.join("made/pictures/overview.png");
+    fs::write(&picture, "drawn over by hand").expect("a file");
+    let (exit, text) = folder.told(&export);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(&text, &["note: pictures/overview.png: it was not written"]);
+    assert!(!text.contains("wrote made/pictures/overview.png"), "{text}");
+    let (_, json) = folder.told(&[&export[..], &["--json"]].concat());
+    assert_has(
+        &json,
+        &[r#""notes":["pictures/overview.png: it was not written"#],
+    );
+    let kept = fs::read_to_string(&picture).expect("the picture");
+    assert_eq!(kept, "drawn over by hand");
+}

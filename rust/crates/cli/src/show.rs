@@ -92,6 +92,9 @@ impl Shown<'_> {
                     for (file, meaning) in written.left() {
                         let _ = writeln!(out, "left {}: {meaning}", file.display());
                     }
+                    for note in &files.export.notes {
+                        let _ = writeln!(out, "note: {note}");
+                    }
                     if let Some(step) = &files.step {
                         step_text(&mut out, step);
                     }
@@ -241,6 +244,10 @@ impl Shown<'_> {
                             })
                             .collect(),
                     ),
+                ),
+                (
+                    "notes",
+                    Json::List(export.notes.iter().map(|own| own.clone().into()).collect()),
                 ),
                 ("step", step.as_ref().map_or(Json::Null, step_json)),
                 ("write_ms", in_ms(written.time)),
