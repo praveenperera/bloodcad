@@ -109,8 +109,24 @@ pub struct EdgeBuild {
 /// The files of an export
 pub struct Written {
     pub folder: PathBuf,
+    /// Whether the caller gave up the places of the export before
+    pub is_anew: bool,
     pub result: Result<Export, Fault>,
     pub time: Duration,
+}
+
+impl Written {
+    /// Files of an earlier export that are still in the folder though the design no longer has them, and what that means
+    pub fn left(&self) -> impl Iterator<Item = (PathBuf, &'static str)> {
+        // without `--anew` nothing is taken away, and with it only what nobody touched
+        let meaning = if self.is_anew {
+            "somebody changed it, so it stays. It belongs to the parts as they lay before, and its part numbers no longer fit, so do not open it together with the new files"
+        } else {
+            "it is of an earlier export, and this design no longer has it"
+        };
+        let files = self.result.iter().flat_map(|own| &own.saved.leftover);
+        files.map(move |file| (self.folder.join(file), meaning))
+    }
 }
 
 /// A model with all that its builds need
@@ -339,6 +355,7 @@ pub fn export(args: &ExportArgs) -> Answer {
                 verified.export(&folder)
             },
             folder: folder.clone(),
+            is_anew: args.anew,
             time: start.elapsed(),
         }),
         _ => None,

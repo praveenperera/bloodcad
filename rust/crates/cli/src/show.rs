@@ -87,6 +87,9 @@ impl Shown<'_> {
                     for file in &export.files {
                         let _ = writeln!(out, "wrote {}", file.display());
                     }
+                    for (file, meaning) in written.left() {
+                        let _ = writeln!(out, "left {}: {meaning}", file.display());
+                    }
                 }
                 Err(fault) => fault_text(&mut out, fault),
             }
@@ -214,6 +217,20 @@ impl Shown<'_> {
                             .files
                             .iter()
                             .map(|file| file.display().to_string().into())
+                            .collect(),
+                    ),
+                ),
+                (
+                    "left",
+                    Json::List(
+                        written
+                            .left()
+                            .map(|(file, meaning)| {
+                                Json::Object(vec![
+                                    ("file", file.display().to_string().into()),
+                                    ("text", meaning.into()),
+                                ])
+                            })
                             .collect(),
                     ),
                 ),

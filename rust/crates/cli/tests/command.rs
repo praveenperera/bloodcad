@@ -342,9 +342,23 @@ fn a_part_that_is_gone_takes_its_files_along_only_when_asked() {
     fs::write(folder.0.join("block.bcad"), BLOCK).expect("a file");
     let (exit, text) = folder.told(&export);
     assert_eq!((exit, has_other()), (0, true), "{text}");
-    let (exit, text) = folder.told(&[&export[..], &["--anew"]].concat());
+    let left =
+        "left made/parts/other.stl: it is of an earlier export, and this design no longer has it";
+    assert_has(&text, &[left]);
+    // a file that somebody changed stays, and may not be mixed with the new ones
+    let assembled = folder.0.join("made/assembled/other.stl");
+    fs::write(&assembled, "by hand").expect("a file");
+    let anew = [&export[..], &["--anew"]].concat();
+    let (exit, text) = folder.told(&anew);
     assert_eq!((exit, has_other()), (0, false), "{text}");
     assert!(folder.0.join("made/parts/block.stl").exists());
+    assert_eq!(fs::read_to_string(&assembled).expect("a file"), "by hand");
+    assert!(!text.contains("left made/parts"), "{text}");
+    let left = "left made/assembled/other.stl: somebody changed it, so it stays. It belongs to the parts as they lay before";
+    assert_has(&text, &[left, "do not open it together with the new files"]);
+    let (_, text) = folder.told(&[&anew[..], &["--json"]].concat());
+    assert_eq!(field(&text, "file"), "\"block.bcad\"");
+    assert_has(&text, &["\"left\":[{\"file\":\"made/assembled/other.stl\""]);
 }
 
 /// Two blocks of 10 mm beside each other

@@ -23,7 +23,8 @@ Both name every part with its size, place and volume, and for a split part each 
 
 The files go to `out/` and the name of the model, or to `--out FOLDER`. `check` says when the files there are of another design, such as the
 model before its last change. A second export keeps each part at its place in the files, as projects of OrcaSlicer know them by it. `--anew`
-lays them out as for the first time and removes the files of parts that are gone. A file that somebody changed is never replaced.
+lays them out as for the first time and removes the files of parts that are gone. A file that somebody changed is never replaced. Lines that begin with `left` name files of an earlier
+export that are still there. After `--anew` such a file no longer fits the new ones, so do not open it together with them.
 
 The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bcad) and [channel](../models/channel.bcad) show most of it.
 
