@@ -1,0 +1,569 @@
+//! A verified design becomes a folder of files, which `bloodcad-check` reads as any other program
+//! would and judges without the code that wrote them
+
+use std::fs;
+use std::path::Path;
+
+use bloodcad::{
+    Body, Bounds3, Brim, Color, Density, Design, Direction, Dovetails, Exceptions, Export, Fault,
+    FaultCode, Filament, Fit, Joint, Length, Mass, Move, Part, Plane, Point3, Printer, Project,
+    Requirement, Seam, Solid, Supports, Verified, degrees, mm,
+};
+use bloodcad_check::{
+    Bounds, Limits, NamedMesh, Point, Sound, Verdict, check_parts, overlapping, read_file,
+};
+use serde_json::Value;
+use tempfile::TempDir;
+
+/// A block with the lowest corner of its box at a place
+fn block(size: [f64; 3], corner: [f64; 3]) -> Solid {
+    let [x, y, z] = [0, 1, 2].map(|i| mm(corner[i] + size[i] / 2.0));
+    Solid::block(mm(size[0]), mm(size[1]), mm(size[2]), (x, y, z)).unwrap()
+}
+
+fn design(parts: Vec<Part>) -> Design {
+    Design::new(&Printer::unmeasured(), parts, vec![], vec![]).unwrap()
+}
+
+/// Goes on without everything that does not hold, as these tests are about files
+fn verified(design: Design) -> Verified {
+    let open = match design.clone().verify(&Exceptions::none()) {
+        Ok(verified) => return verified,
+        Err(refused) => refused.report.open().map(|a| a.id()).collect::<Vec<_>>(),
+    };
+    design.verify(&Exceptions::named(open)).unwrap()
+}
+
+fn export(parts: Vec<Part>, folder: &Path) -> Result<Export, Fault> {
+    verified(design(parts)).export(folder)
+}
+
+/// A cube of a size, whose place in the finished object goes by its name
+fn cube(name: &str, size: f64) -> Part {
+    let names = ["one", "two", "spare", "other"];
+    let place = names.iter().position(|&n| n == name).unwrap();
+    let solid = block([size, 10.0, 10.0], [70.0 * place as f64, 0.0, 0.0]);
+    Part::new(name, &solid).unwrap()
+}
+
+fn on_second(name: &str) -> Part {
+    cube(name, 10.0).with_plate(2).unwrap()
+}
+
+/// The bodies of a file by name
+fn read(path: &Path) -> Vec<NamedMesh> {
+    let mut all = read_file(path, &Limits::USUAL).unwrap();
+    all.sort_by(|a, b| a.name.cmp(&b.name));
+    all
+}
+
+fn sound(m: &NamedMesh) -> Sound {
+    match m.mesh.report().verdict() {
+        Verdict::Clean(sound) => sound,
+        bad => panic!("{}: {bad:?}", m.name),
+    }
+}
+
+fn near(a: Point, b: Point) -> bool {
+    (a.x - b.x)
+        .abs()
+        .max((a.y - b.y).abs())
+        .max((a.z - b.z).abs())
+        < 1e-4
+}
+
+fn point(p: [f64; 3]) -> Point {
+    Point::new(p[0], p[1], p[2])
+}
+
+fn json(path: &Path) -> Value {
+    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+}
+
+/// Every file of a folder and of those inside of it, with its bytes
+fn all_files(folder: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut all = Vec::new();
+    let mut left = vec![folder.to_path_buf()];
+    while let Some(next) = left.pop() {
+        for entry in fs::read_dir(next).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                left.push(path);
+            } else {
+                let name = path.strip_prefix(folder).unwrap().display().to_string();
+                all.push((name, fs::read(path).unwrap()));
+            }
+        }
+    }
+    all.sort();
+    all
+}
+
+/// A box with a hole, a peg that prints upside down, and a sign in two filaments, on two plates
+fn mixed() -> Design {
+    let hole = Solid::cylinder(mm(8.0), mm(60.0), Point3::ORIGIN).unwrap();
+    let base = block([60.0, 40.0, 20.0], [-30.0, -20.0, 0.0]).cut(&hole);
+    let base = Part::new("base", &base.unwrap()).unwrap();
+    let peg = Solid::cylinder(mm(7.5), mm(30.0), (mm(0.0), mm(0.0), mm(20.0))).unwrap();
+    let peg = Part::new("peg", &peg).unwrap();
+    let peg = peg
+        .with_print(Move::turn(degrees(180.0), Direction::X))
+        .unwrap();
+    let ink = |slot, name, color| Filament::new(slot, name, color).unwrap();
+    let (white, red) = (
+        ink(1, "white", Color::rgb(255, 255, 255)),
+        ink(3, "red", Color::rgb(200, 0, 0)),
+    );
+    let bar = block([30.0, 4.0, 1.0], [-15.0, 58.0, 3.0]);
+    let plate = block([50.0, 20.0, 4.0], [-25.0, 50.0, 0.0])
+        .cut(&bar)
+        .unwrap();
+    let bodies = vec![
+        Body::new("plate", &plate, &white).unwrap(),
+        Body::new("bar", &bar, &red).unwrap(),
+    ];
+    let sign = Part::of_bodies("sign", bodies)
+        .unwrap()
+        .with_plate(2)
+        .unwrap();
+    let base = base
+        .with_brim(Brim::Width(mm(4.0)))
+        .with_supports(Supports::Off);
+    design(vec![base, peg, sign]).with_name("holder").unwrap()
+}
+
+#[test]
+fn every_file_reads_back_clean_and_with_its_parts_where_they_belong() {
+    let base = TempDir::new().unwrap();
+    let out = base.path().join("out");
+    let made = verified(mixed()).export(&out).unwrap();
+    let names: Vec<_> = made
+        .files
+        .iter()
+        .map(|f| f.strip_prefix(&out).unwrap())
+        .collect();
+    let wanted = [
+        "holder.3mf",
+        "plate-1.3mf",
+        "plate-2.3mf",
+        "assembly.3mf",
+        "parts/base.stl",
+        "parts/peg.stl",
+        "parts/sign.plate.stl",
+        "parts/sign.bar.stl",
+        "assembled/base.stl",
+        "assembled/peg.stl",
+        "assembled/sign.plate.stl",
+        "assembled/sign.bar.stl",
+        "parts.json",
+        "report.json",
+        "part-order.json",
+    ];
+    assert_eq!(names, wanted.map(Path::new));
+    assert_eq!(made.saved.written, wanted);
+
+    // the volumes of the model, whatever the file
+    let volume = |name: &str| {
+        let solid = |part: usize, body: usize| {
+            let parts = mixed().parts()[part].bodies();
+            parts[body].solid().volume().in_mm3()
+        };
+        match name.trim_start_matches("sign.").trim_end_matches(".stl") {
+            "base" => solid(0, 0),
+            "peg" => solid(1, 0),
+            "plate" => solid(2, 0),
+            "bar" => solid(2, 1),
+            other => panic!("{other}"),
+        }
+    };
+    let checked = |file: &str| {
+        let bodies = read(&out.join(file));
+        for b in &bodies {
+            assert!((sound(b).volume() - volume(&b.name)).abs() < 0.01, "{file}");
+        }
+        assert_eq!(overlapping(&bodies), [], "{file}");
+        bodies
+    };
+    for file in wanted.iter().filter(|f| f.ends_with(".stl")) {
+        assert_eq!(checked(file).len(), 1);
+    }
+    assert_eq!(
+        ["holder.3mf", "plate-1.3mf", "plate-2.3mf", "assembly.3mf"].map(|f| checked(f).len()),
+        [4, 2, 2, 4]
+    );
+
+    // all lie on the bed, which goes from 0 to 256 mm in a file with one plate, and there is 5 mm
+    // and the brim between them
+    let bounds =
+        |file: &str| -> Vec<Bounds> { checked(file).iter().map(|m| m.mesh.bounds()).collect() };
+    let first = bounds("plate-1.3mf");
+    for b in first.iter().chain(&bounds("plate-2.3mf")) {
+        assert!(b.low.x.min(b.low.y) >= 0.0 && b.high.x.max(b.high.y) <= 256.0);
+    }
+    assert!(first.iter().all(|b| b.low.z.abs() < 1e-6));
+    let gap = |a: &Bounds, b: &Bounds| (b.low.x - a.high.x).max(b.low.y - a.high.y);
+    let gap = gap(&first[0], &first[1]).max(gap(&first[1], &first[0]));
+    assert!((9.0 - 1e-4..9.1).contains(&gap), "{gap}");
+    // the bar is in the plate as in the model, on z = 3
+    let inlay = bounds("plate-2.3mf");
+    assert!((inlay[0].low.z - 3.0).abs() < 1e-6 && inlay[1].low.z.abs() < 1e-6);
+    assert!((inlay[0].low.x - inlay[1].low.x - 10.0).abs() < 1e-4);
+    // the second plate stands beside the first one, with a fifth of a bed between
+    let all = bounds("holder.3mf");
+    let bar = all
+        .iter()
+        .min_by(|a, b| a.size().z.total_cmp(&b.size().z))
+        .unwrap();
+    assert!(near(
+        bar.low,
+        inlay[0].low + Point::new(1.2 * 256.0, 0.0, 0.0)
+    ));
+
+    // the finished object is the model
+    for (part, body, file) in [
+        (0, 0, "base"),
+        (1, 0, "peg"),
+        (2, 0, "sign.plate"),
+        (2, 1, "sign.bar"),
+    ] {
+        let modeled: Bounds3 = mixed().parts()[part].bodies()[body].solid().bounds();
+        let found = read(&out.join(format!("assembled/{file}.stl")))[0]
+            .mesh
+            .bounds();
+        let point = |p: Point3| Point::new(p.x.in_mm(), p.y.in_mm(), p.z.in_mm());
+        assert!(near(found.low, point(modeled.low())) && near(found.high, point(modeled.high())));
+    }
+
+    let report = check_parts(&out, &Limits::USUAL).unwrap();
+    assert!(report.is_sound(), "{:?}", report.faults);
+    let project = Project::read(&out.join("parts.json")).unwrap();
+    assert_eq!(project.name(), "holder");
+}
+
+/// A board on legs that print lying down
+fn bench(legs: usize) -> Vec<Part> {
+    let board = Part::new("board", &block([60.0, 20.0, 3.0], [0.0, 0.0, 50.0]));
+    let leg = |i: usize| {
+        let leg = block([4.0, 20.0, 50.0], [0.0; 3]);
+        let leg = Part::new(&format!("leg-{}", i + 1), &leg)?;
+        let there = (mm(56.0 * i as f64), mm(0.0), mm(0.0));
+        leg.with_print(Move::turn(degrees(90.0), Direction::Y))?
+            .with_place(there)
+    };
+    let parts = std::iter::once(board).chain((0..legs).map(leg));
+    parts.collect::<Result<_, _>>().unwrap()
+}
+
+#[test]
+fn the_folder_has_each_part_the_way_it_prints_and_where_it_goes() {
+    let base = TempDir::new().unwrap();
+    let out = base.path();
+    export(bench(2), out).unwrap();
+    for (path, low, size) in [
+        // on the bed around its own origin, with 4 mm of the leg going up
+        ("parts/board", [0.0; 3], [60.0, 20.0, 3.0]),
+        ("parts/leg-1", [0.0; 3], [50.0, 20.0, 4.0]),
+        ("parts/leg-2", [0.0; 3], [50.0, 20.0, 4.0]),
+        ("assembled/board", [0.0, 0.0, 50.0], [60.0, 20.0, 3.0]),
+        ("assembled/leg-1", [0.0; 3], [4.0, 20.0, 50.0]),
+        ("assembled/leg-2", [56.0, 0.0, 0.0], [4.0, 20.0, 50.0]),
+    ] {
+        let part = sound(&read(&out.join(format!("{path}.stl")))[0]);
+        let bounds = part.bounds();
+        assert!(near(bounds.low, point(low)) && near(bounds.size(), point(size)));
+        assert!((part.volume() - size.iter().product::<f64>()).abs() < 1e-3);
+    }
+
+    // without the second leg, its files stay and are named, and the list has only the other parts
+    let fewer = export(bench(1), out).unwrap().saved;
+    assert_eq!(fewer.leftover, ["parts/leg-2.stl", "assembled/leg-2.stl"]);
+    assert!(fewer.unchanged.contains(&"assembled/leg-1.stl".into()));
+    let list = fs::read_to_string(out.join("parts.json")).unwrap();
+    assert!(list.contains("assembled/leg-1.stl") && !list.contains("leg-2"));
+
+    // somebody's own file in that folder stays too
+    fs::write(out.join("assembled/leg-1.stl"), [1, 2, 3]).unwrap();
+    let refused = export(bench(2), out).unwrap_err();
+    assert_eq!(refused.code, FaultCode::NotOurs);
+    assert_eq!(
+        fs::read(out.join("assembled/leg-1.stl")).unwrap(),
+        [1, 2, 3]
+    );
+    assert_eq!(fs::read_to_string(out.join("parts.json")).unwrap(), list);
+}
+
+#[test]
+fn a_part_that_prints_linked_passes_the_check_and_one_that_fell_apart_does_not() {
+    let base = TempDir::new().unwrap();
+    let out = base.path();
+    // a bar through a frame, 0.5 mm from it all around, and a hollow block
+    let frame = block([10.0, 20.0, 20.0], [0.0; 3]);
+    let frame = frame
+        .cut(&block([30.0, 11.0, 11.0], [-10.0, 4.5, -0.5]))
+        .unwrap();
+    let bar = block([40.0, 10.0, 10.0], [-15.0, 5.0, 0.0]);
+    let hinge = Part::new("hinge", &frame.join(&bar).unwrap()).unwrap();
+    let hollow = block([2.0; 3], [54.0, 4.0, 4.0]);
+    let hollow = block([10.0; 3], [50.0, 0.0, 0.0]).cut(&hollow).unwrap();
+    let parts = vec![
+        hinge.with_pieces(2).unwrap(),
+        Part::new("block", &hollow).unwrap(),
+    ];
+    export(parts, out).unwrap();
+    let good = check_parts(out, &Limits::USUAL).unwrap();
+    assert!(good.is_sound(), "{:?}", good.faults);
+    let block = sound(&read(&out.join("parts/block.stl"))[0]);
+    assert_eq!((block.pieces(), block.hollows()), (1, 1));
+
+    let list = fs::read_to_string(out.join("parts.json")).unwrap();
+    assert_eq!(list.matches("\"pieces\"").count(), 1);
+    let list = list.replace("\"pieces\": 2,", "");
+    fs::write(out.join("parts.json"), list).unwrap();
+    let bad = check_parts(out, &Limits::USUAL).unwrap();
+    assert!(
+        bad.faults
+            .iter()
+            .any(|f| f.contains("hinge has 2 separate pieces"))
+    );
+}
+
+#[test]
+fn the_same_input_gives_the_same_bytes_here_and_in_another_folder() {
+    let base = TempDir::new().unwrap();
+    let [here, there] = ["here", "there"].map(|name| base.path().join(name));
+    let first = verified(mixed()).export(&here).unwrap();
+    let files = all_files(&here);
+    // those of the export, and the record of what it wrote
+    assert_eq!(files.len(), first.files.len() + 1);
+    let again = verified(mixed()).export(&here).unwrap();
+    assert_eq!(again.saved.written, [""; 0]);
+    assert_eq!(again.saved.unchanged.len(), first.files.len());
+    verified(mixed()).export(&there).unwrap();
+    assert!(all_files(&here) == files && all_files(&there) == files);
+    // the files that a caller gets without a folder are the same ones
+    for file in verified(mixed()).files().unwrap() {
+        let bytes = fs::read(here.join(file.path())).unwrap();
+        assert!(bytes == file.bytes(), "{}", file.path());
+    }
+}
+
+#[test]
+fn a_new_size_keeps_names_and_places_and_a_file_that_somebody_changed_stays() {
+    let base = TempDir::new().unwrap();
+    let out = base.path();
+    let both = |size| vec![cube("one", size), cube("two", size)];
+    export(both(10.0), out).unwrap();
+    let first = all_files(out);
+    export(both(20.0), out).unwrap();
+    let second = all_files(out);
+    assert!(first.iter().map(|f| &f.0).eq(second.iter().map(|f| &f.0)));
+    let volume = |name| sound(&read(&out.join(name))[0]).volume();
+    assert!((volume("parts/one.stl") - 2000.0).abs() < 1e-3);
+    assert!((volume("design.3mf") - 2000.0).abs() < 1e-3);
+
+    fs::write(out.join("plate-1.3mf"), [1, 2, 3]).unwrap();
+    let before = all_files(out);
+    let refused = export(both(25.0), out).unwrap_err();
+    assert_eq!(refused.code, FaultCode::NotOurs);
+    assert!(
+        refused
+            .reason
+            .starts_with("it changed since it was written")
+    );
+    assert!(all_files(out) == before);
+}
+
+#[test]
+fn an_export_into_a_folder_that_another_one_writes_into_changes_nothing() {
+    let base = TempDir::new().unwrap();
+    let out = base.path();
+    export(vec![cube("one", 10.0)], out).unwrap();
+    let before = all_files(out);
+    // the lock of another export is on the folder itself
+    let other = fs::File::open(out).unwrap();
+    other.try_lock().unwrap();
+    let busy = export(vec![cube("one", 25.0)], out).unwrap_err();
+    assert_eq!(busy.code, FaultCode::Busy);
+    assert!(all_files(out) == before);
+    drop(other);
+    export(vec![cube("one", 25.0)], out).unwrap();
+}
+
+#[test]
+fn parts_come_and_go_only_at_the_end() {
+    let base = TempDir::new().unwrap();
+    let out = base.path();
+    let (one, two) = (cube("one", 10.0), cube("two", 10.0));
+    let with = |more: &[Part]| [&[one.clone(), two.clone()], more].concat();
+    let (spare, other) = (on_second("spare"), on_second("other"));
+    let told = |parts| {
+        let before = all_files(out);
+        let refused = export(parts, out).unwrap_err();
+        assert_eq!(refused.code, FaultCode::OrderChanged);
+        assert!(all_files(out) == before);
+        refused.reason.clone()
+    };
+    export(with(&[]), out).unwrap();
+    let swapped = vec![two.clone(), one.clone()];
+    assert!(told(swapped.clone()).starts_with(
+        "its files have or had one (plate 1), two (plate 1), and this version lists two (plate 1), one (plate 1). "
+    ));
+    export(with(std::slice::from_ref(&spare)), out).unwrap();
+    export(with(&[]), out).unwrap();
+    // a project from the time of the spare block still has its settings in that place
+    assert!(told(with(std::slice::from_ref(&other))).starts_with(
+        "its files have or had one (plate 1), two (plate 1), spare (plate 2), and this version lists one (plate 1), two (plate 1), other (plate 2). "
+    ));
+    export(with(&[spare, other]), out).unwrap();
+    // a folder from before that list was kept has only parts.json
+    fs::remove_file(out.join("part-order.json")).unwrap();
+    told(swapped);
+}
+
+#[test]
+fn a_fresh_export_forgets_the_parts_from_before_and_keeps_what_somebody_changed() {
+    let base = TempDir::new().unwrap();
+    let out = base.path();
+    let first = verified(design(vec![cube("one", 10.0), on_second("spare")]));
+    let second = verified(design(vec![cube("two", 10.0), on_second("other")]));
+    first.export(out).unwrap();
+    let refused = second.export(out).unwrap_err();
+    assert_eq!(refused.code, FaultCode::OrderChanged);
+    assert!(refused.hints[0].contains("export anew, which replaces them all"));
+    fs::write(out.join("parts/spare.stl"), [1, 2, 3]).unwrap();
+    let saved = second.export_anew(out).unwrap().saved;
+    assert_eq!(
+        saved.removed,
+        ["parts/one.stl", "assembled/one.stl", "assembled/spare.stl"]
+    );
+    assert_eq!(saved.leftover, ["parts/spare.stl"]);
+    assert_eq!(fs::read(out.join("parts/spare.stl")).unwrap(), [1, 2, 3]);
+    // the new order counts from now on
+    second.export(out).unwrap();
+    assert_eq!(first.export(out).unwrap_err().code, FaultCode::OrderChanged);
+    // a file of its own that somebody tuned still stops everything
+    fs::write(out.join("design.3mf"), [4]).unwrap();
+    let refused = first.export_anew(out).unwrap_err();
+    assert_eq!(refused.code, FaultCode::NotOurs);
+    assert_eq!(fs::read(out.join("design.3mf")).unwrap(), [4]);
+}
+
+#[test]
+fn the_report_goes_with_the_files_and_names_the_design_by_its_digest() {
+    let base = TempDir::new().unwrap();
+    let out = base.path();
+    let printer = Printer::unmeasured()
+        .with_gap(Fit::Loose, mm(0.35))
+        .unwrap();
+    let made = |sign: Part| {
+        let density = Density::grams_per_cm3(1.24);
+        let rules = vec![
+            Requirement::mass_at_most(&sign, Mass::grams(5.0), density),
+            Requirement::fits_in(&sign, (mm(50.0), mm(19.0), mm(4.0))),
+        ];
+        let made = Design::new(&printer, vec![sign], vec![], rules).unwrap();
+        let made = made.with_name("holder").unwrap();
+        made.with_inputs(vec![("width".into(), "50 mm".into())])
+    };
+    // it asks for the second plate, and the first one is empty
+    let sign = mixed().parts()[2].clone();
+    let refused = verified(made(sign.clone())).export(out).unwrap_err();
+    assert_eq!(refused.code, FaultCode::BadCount);
+    assert_eq!(all_files(out), []);
+
+    let made = made(Part::of_bodies("sign", sign.bodies()).unwrap());
+    let digest = made.digest().to_string();
+    let done = verified(made);
+    done.export(out).unwrap();
+    let report = json(&out.join("report.json"));
+    for (at, wanted) in [
+        ("/format", Value::from("bloodcad-report")),
+        ("/version", 1.into()),
+        ("/design", "holder".into()),
+        ("/digest", digest.into()),
+        ("/inputs/0/name", "width".into()),
+        ("/inputs/0/value", "50 mm".into()),
+        ("/printer/values/6/name", "fits_mm.loose".into()),
+        ("/printer/values/6/mm", 0.35.into()),
+        ("/printer/values/6/from", "profile".into()),
+        ("/printer/values/5/from", "default".into()),
+        ("/filaments/1/slot", 3.into()),
+        ("/filaments/1/color", "#C80000".into()),
+        ("/parts/0/id", "sign".into()),
+        ("/parts/0/plate", 1.into()),
+        ("/parts/0/size_mm", vec![50.0, 20.0, 4.0].into()),
+        ("/parts/0/volume_mm3", 4000.0.into()),
+        ("/parts/0/bodies/1/volume_mm3", 120.0.into()),
+        ("/parts/0/bodies/1/triangles", 12.into()),
+    ] {
+        assert_eq!(report.pointer(at), Some(&wanted), "{at}");
+    }
+    let answer = |id: &str| {
+        let all = report["answers"].as_array().unwrap();
+        all.iter().find(|a| a["id"] == id).unwrap().clone()
+    };
+    let mass = answer("mass:sign");
+    assert_eq!(
+        (
+            &mass["verdict"],
+            &mass["is_excepted"],
+            &mass["at_most"]["value"]
+        ),
+        (&"holds".into(), &false.into(), &5e-6.into())
+    );
+    let size = answer("size:sign");
+    assert_eq!(
+        (
+            &size["verdict"],
+            &size["is_excepted"],
+            &size["measured"]["value"]
+        ),
+        (&"fails".into(), &true.into(), &20.0.into())
+    );
+    let exceptions = report["exceptions"].as_array().unwrap();
+    assert!(exceptions.contains(&"size:sign".into()));
+}
+
+#[test]
+fn a_design_without_one_of_its_parts_gives_no_files() {
+    let base = TempDir::new().unwrap();
+    let cut = Plane::facing(Point3::ORIGIN, Direction::X).unwrap();
+    // tails that are far wider than the bar
+    let tails = Joint::Dovetails(Dovetails {
+        depth: mm(400.0),
+        ..Dovetails::along(-Direction::Z)
+    });
+    let bar = block([80.0, 10.0, 10.0], [-40.0, 0.0, 0.0]);
+    let split = Part::split("bar", &bar, vec![Seam::new(cut, tails).unwrap()]).unwrap();
+    let refused = export(vec![split, cube("one", 10.0)], base.path()).unwrap_err();
+    assert_eq!(refused.code, FaultCode::NotVerified);
+    assert!(
+        refused
+            .reason
+            .starts_with("a part is missing, and files without it")
+    );
+    assert_eq!(all_files(base.path()), []);
+}
+
+#[test]
+fn a_design_has_a_free_name_and_brims_that_print() {
+    let named = |name| design(vec![cube("one", 10.0)]).with_name(name);
+    let first = named("design").unwrap().digest();
+    assert_eq!(design(vec![cube("one", 10.0)]).digest(), first);
+    assert_ne!(named("shelf").unwrap().digest(), first);
+    for name in ["plate-1", "assembly", "Shelf", ""] {
+        assert_eq!(named(name).unwrap_err().code, FaultCode::BadName, "{name}");
+    }
+    let brim = |wide: Length| {
+        let part = cube("one", 10.0).with_brim(Brim::Width(wide));
+        Design::new(&Printer::unmeasured(), vec![part], vec![], vec![])
+    };
+    assert!(brim(mm(0.5)).is_ok() && brim(mm(100.0)).is_ok());
+    for wide in [mm(0.49), mm(100.1), Length::ZERO] {
+        let refused = brim(wide).unwrap_err();
+        assert_eq!(
+            (refused.code, refused.subject.as_str()),
+            (FaultCode::OutOfRange, "part one, brim")
+        );
+    }
+}

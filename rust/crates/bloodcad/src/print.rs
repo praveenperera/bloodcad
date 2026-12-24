@@ -1,0 +1,32 @@
+//! Named parts on plates, and the files that slicers open
+//!
+//! A [`Project`] has everything that the files need, and each kind of file is made of it in memory.
+//! Every step from a mesh to a project checks what a slicer or a printer would stumble over, so a
+//! project can be written without looking again
+
+mod disk;
+mod extras;
+mod file;
+mod manifest;
+mod material;
+mod mesh;
+mod overlap;
+mod pose;
+mod project;
+mod room;
+mod save;
+mod stl;
+mod threemf;
+
+pub use file::File;
+pub use project::Project;
+pub use save::{Leftovers, Saved, save};
+
+pub(crate) use extras::{Extras, check_brim};
+pub(crate) use mesh::Mesh;
+pub(crate) use pose::Pose;
+pub(crate) use project::{Bed, Body, MOST_PLATES, Part, PartId, Plate, is_free_name};
+pub(crate) use save::Lock;
+
+#[cfg(test)]
+mod tests;

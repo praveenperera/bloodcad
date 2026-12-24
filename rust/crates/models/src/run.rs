@@ -22,7 +22,10 @@ pub trait Model: Sized {
     fn design(mut inputs: Inputs, printer: &Printer) -> Result<Design> {
         let model = Self::read(&mut inputs)?;
         let sizes = inputs.finish()?;
-        Ok(model.build(printer)?.with_inputs(sizes))
+        Ok(model
+            .build(printer)?
+            .with_name(Self::NAME)?
+            .with_inputs(sizes))
     }
 }
 

@@ -24,6 +24,7 @@ pub(crate) struct Piece {
     pub(crate) bodies: Vec<Body>,
     /// All bodies as one solid that lies on z = 0. Bodies that lie on each other are joined in it
     pub(crate) lying: Arc<kernel::Solid>,
+    #[cfg_attr(not(test), expect(dead_code, reason = "the fits are not ported yet"))]
     /// The same solid where it goes in the finished object
     pub(crate) placed: Arc<kernel::Solid>,
     /// Takes `lying` to `placed`
