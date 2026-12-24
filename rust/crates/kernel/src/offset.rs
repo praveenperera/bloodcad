@@ -7,6 +7,7 @@
 
 mod build;
 mod convex;
+mod draft;
 mod error;
 mod even;
 mod fit;
