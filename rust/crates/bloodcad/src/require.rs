@@ -115,7 +115,7 @@ impl PartFit {
                 "a press fit has no gap that a clearance could measure",
             );
             return Err(fault.hint(
-                "use `press` for a tight fit, or `rests_on` for a part that lies on another one",
+                "use `press` for a tight fit, `of_class` where the class is an input, or `rests_on` for a part that lies on another one",
             ));
         }
         let within = Clearance::new(Length::mm(GAP_WITHIN))?;
@@ -171,6 +171,25 @@ impl PartFit {
     /// The fault with both parts in it
     fn names(&self, fault: Fault) -> Fault {
         fault.about(format!("{}, {}", self.first, self.second))
+    }
+
+    /// What a class of fit asks for, such as one that is an input of a model
+    ///
+    /// A press fit asks for [`PartFit::press`], and any other class for a clearance with the second
+    /// part `pulled` before the gap is measured. Parts that press sit tight in place, so it makes no
+    /// difference to them
+    pub fn of_class(
+        first: &Part,
+        second: &Part,
+        class: Fit,
+        pulled: impl Into<Point3>,
+    ) -> Result<Self> {
+        match class {
+            Fit::Press => Self::press(first, second),
+            Fit::Snug | Fit::Sliding | Fit::Loose => {
+                Self::clearance(first, second, class)?.pulled(pulled)
+            }
+        }
     }
 
     /// Parts that go together with force. They may overlap by what the printer needs, but nowhere

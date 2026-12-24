@@ -9,6 +9,7 @@ use super::super::Outcome::{Failed, Passed};
 use super::super::relation::Relation;
 use super::*;
 use crate::Fit;
+use crate::require::FitRule;
 
 /// A block and a second one beside it. Below zero, they overlap
 fn pair(gap: f64) -> [Part; 2] {
@@ -194,6 +195,22 @@ fn a_pressed_part_overlaps_as_much_as_the_printer_needs_and_no_more() {
     assert_says(&deep[0], "more than these pressed parts may overlap");
     assert_is(&deep[1], Subject::Clearance, Failed, -0.121);
     assert_says(&deep[1], "wanted an overlap of 0.1 mm for a press fit");
+}
+
+#[test]
+fn each_class_of_a_lid_asks_for_what_the_printer_leaves() {
+    let printer = Printer::unmeasured();
+    for class in Fit::ALL {
+        // it rests on the other one, and leaves the gap of the class once it is pulled off
+        let gap = printer.gap(class);
+        let [a, b] = pair(0.0);
+        let fit = PartFit::of_class(&a, &b, class, (gap, mm(0.0), mm(0.0))).unwrap();
+        assert_eq!(fit.rule == FitRule::Press, class == Fit::Press, "{class:?}");
+        let design = Design::new(&printer, vec![a, b], vec![fit], vec![]).unwrap();
+        let answers = of(Subject::Clearance, answers_of(design));
+        // that of a press fit is 0 on this printer
+        assert_is(&answers[0], Subject::Clearance, Passed, gap.in_mm());
+    }
 }
 
 #[test]
