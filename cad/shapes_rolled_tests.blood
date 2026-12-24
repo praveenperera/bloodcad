@@ -39,6 +39,10 @@ fn Solid.has_foot(s: Solid, size: f64, slack: f64 = 1e-3) -> bool fails { Inspec
     found.len() == 1 && (found[0] - size).abs() <= slack
 }
 
+fn Solid.rounds(s: Solid) -> u64 fails { InspectError } { [x.number for x in s.topology()?.features() if x.kind() is .Round { .. }].len() }
+
+fn Solid.inner_rounds(s: Solid) -> u64 fails { InspectError } { [x.number for x in s.topology()?.features() if x.kind() is .Round { inner: true, .. }].len() }
+
 /// The only inner round of a part
 fn Solid.foot(s: Solid) -> Feature fails { InspectError, FeatureError } {
     for x in s.topology()?.features() { if x.kind() is .Round { inner: true, .. } { return x.clone() } }
@@ -51,7 +55,8 @@ test "a round at a foot has its radius in the list" {
         assert part.has_foot(2.0)?
         assert read_back(part)?.has_foot(2.0)?
         assert text_file(part, 4)?.has_foot(2.0)?
-        assert text_file(part, 3)?.has_foot(2.0)?
+        // three decimals leave the radius open by a tenth of a percent
+        assert text_file(part, 3)?.has_foot(2.0, 0.003)?
     }
 }
 
@@ -67,7 +72,7 @@ test "a round at a foot on a rod has its radius in the list" {
 }
 
 test "a round at a foot has an odd radius too" {
-    for radius in [0.8f64, 1.37, 3.15] { for p in flat_feet()? {
+    for radius in [0.8f64, 1.37, 1.23457, 3.15] { for p in flat_feet()? {
         let part = p.rounded(radius)?
         assert part.has_foot(radius)?
         assert read_back(part)?.has_foot(radius)?
@@ -75,12 +80,28 @@ test "a round at a foot has an odd radius too" {
 }
 
 test "a foot that is flattened has no radius" {
-    // a ball that is flattened to three quarters leaves no round
     for p in flat_feet()? {
-        let part = p.rounded(p.radius)?.moved(Affine.scale(1.0, 1.0, 0.75))?
-        assert !part.topology()?.features().any({ x => x.kind() is .Round { inner: true, .. } })
-        assert !read_back(part)?.topology()?.features().any({ x => x.kind() is .Round { inner: true, .. } })
+        let round = p.rounded(p.radius)?
+        for share in [0.75f64, 0.93, 0.96] {
+            let part = round.moved(Affine.scale(1.0, 1.0, share))?
+            assert part.inner_rounds()? == 0
+            assert read_back(part)?.inner_rounds()? == 0
+        }
+        // arcs of a few facets each fit an ellipse too when a text file rounds them, as at the corners of the soft rib
+        if p.name != "soft rib" { assert text_file(round.moved(Affine.scale(1.0, 1.0, 0.93))?, 3)?.inner_rounds()? == 0 }
     }
+}
+
+test "a round whose radius changes along the edge has no radius" {
+    let b = box(60.0, 40.0, 20.0)?
+    let edge = b.edges_at([v3(30.0, 0.0, 20.0)])?
+    for to in [2.04f64, 2.1, 2.5] {
+        let part = fillet_varying(b, edge, [.{ share: 0.0, radius: 2.0 }, .{ share: 1.0, radius: to }])?
+        assert part.rounds()? == 0
+        assert read_back(part)?.rounds()? == 0
+    }
+    // the same radius at both ends makes a common round
+    assert fillet_varying(b, edge, [.{ share: 0.0, radius: 2.0 }, .{ share: 1.0, radius: 2.0 }])?.rounds()? == 1
 }
 
 test "the round at a foot goes away" {

@@ -51,9 +51,11 @@ fn FeatureSearch.edge_sides(s: FeatureSearch, t: Topology, f: u64) -> f64 {
     for r in s.rims.of[f] {
         if !r.smooth { continue }
         let path = t.edges[r.edge].path
-        // an end of a cylinder goes around it, and is no side
+        // an end of a cylinder goes around it, and is no side. In a file the side along a wall can turn a little at its ends, where
+        // a facet of the next piece counts as one of this. Beside a free face that can be any piece of a curve
         if surface is .Cylinder { axis, .. } {
-            if !(t.edges[r.edge].kind is .Straight(along)) || along.v.dot(axis.direction.v).abs() < 0.99 { continue }
+            if path[path.len() - 1].minus(path[0]).dot(axis.direction.v).abs() < 0.99 * t.edges[r.edge].length { continue }
+            if t.faces[r.other].surface is .Free | .Unknown { .. } && !(t.edges[r.edge].kind is .Straight(_)) { continue }
         }
         if surface.edge_way(path[path.len() / 2]) is .Some(w) { ways.push(w) }
         if !(t.faces[r.other].surface is .Free | .Unknown { .. }) { known = true }
