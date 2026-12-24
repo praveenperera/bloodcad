@@ -1,6 +1,7 @@
 //! The bloodcad command: from a model and its sizes to files for a slicer, or to what has to change
 
 mod args;
+mod crash;
 mod ends;
 mod file;
 mod list;
@@ -37,18 +38,14 @@ pub(crate) enum End {
     Refused = 1,
     /// A file cannot be read or written, or a name is unknown
     Failed = 2,
+    /// The program itself failed, which says nothing about the model
+    Crashed = 3,
 }
 
 fn main() -> ExitCode {
-    let answer = match Args::parse().command {
-        Command::Check(job) => model::check(&job),
-        Command::Export(job) => model::export(&job),
-        Command::List(job) => list::list(&job),
-        Command::Fmt { files, check, json } => look::fmt(&files, check, json),
-        Command::Explain { code, json } => look::explain(code.as_deref(), json),
-        Command::Listing { file, body, json } => look::listing(&file, body.as_deref(), json),
-        Command::Calls { word, json } => look::calls(word.as_deref(), json),
-    };
+    let command = Args::parse().command;
+    let (files, json) = (command.files(), command.is_json());
+    let answer = crash::guarded(&files, json, || answer(command));
     let mut out = io::stdout().lock();
     // a reader that closes early, such as `head`, has what it wants
     match out
@@ -59,5 +56,17 @@ fn main() -> ExitCode {
             ExitCode::from(End::Failed as u8)
         }
         _ => ExitCode::from(answer.end as u8),
+    }
+}
+
+fn answer(command: Command) -> Answer {
+    match command {
+        Command::Check(job) => model::check(&job),
+        Command::Export(job) => model::export(&job),
+        Command::List(job) => list::list(&job),
+        Command::Fmt { files, check, json } => look::fmt(&files, check, json),
+        Command::Explain { code, json } => look::explain(code.as_deref(), json),
+        Command::Listing { file, body, json } => look::listing(&file, body.as_deref(), json),
+        Command::Calls { word, json } => look::calls(word.as_deref(), json),
     }
 }

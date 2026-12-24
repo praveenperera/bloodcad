@@ -53,6 +53,32 @@ pub enum Command {
     },
 }
 
+impl Command {
+    /// The files that it works on, by the names of the caller
+    pub fn files(&self) -> Vec<PathBuf> {
+        match self {
+            Self::Check(own) => vec![own.model.file.clone()],
+            Self::Export(own) => vec![own.model.file.clone()],
+            Self::List(own) => vec![own.file.clone()],
+            Self::Fmt { files, .. } => files.clone(),
+            Self::Listing { file, .. } => vec![file.clone()],
+            Self::Explain { .. } | Self::Calls { .. } => Vec::new(),
+        }
+    }
+
+    pub fn is_json(&self) -> bool {
+        match self {
+            Self::Check(own) => own.model.json,
+            Self::Export(own) => own.model.json,
+            Self::List(own) => own.json,
+            Self::Fmt { json, .. }
+            | Self::Explain { json, .. }
+            | Self::Listing { json, .. }
+            | Self::Calls { json, .. } => *json,
+        }
+    }
+}
+
 #[derive(ClapArgs)]
 pub struct ListArgs {
     /// The model, a file that ends in .bcad

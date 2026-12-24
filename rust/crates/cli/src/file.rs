@@ -5,6 +5,8 @@ use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process;
 
+use crate::crash::will_write;
+
 /// The most that is read of one file, which is more than any model or font has
 const MOST_BYTES: u64 = 64 << 20;
 
@@ -30,6 +32,7 @@ pub fn replace(path: &Path, text: &str) -> io::Result<()> {
     OpenOptions::new().write(true).open(&target)?;
     let beside = Beside::new(&target)?;
     beside.fill(text, &target)?;
+    will_write(path, text.as_bytes());
     beside.take_place_of(&target)
 }
 
@@ -40,6 +43,7 @@ pub fn put(path: &Path, text: &str) -> io::Result<()> {
     }
     let beside = Beside::new(path)?;
     beside.write(text)?;
+    will_write(path, text.as_bytes());
     beside.take_place_of(path)
 }
 
