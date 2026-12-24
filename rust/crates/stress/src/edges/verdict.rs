@@ -3,14 +3,16 @@
 use bloodcad_check::{Limits, read_bytes};
 use bloodcad_kernel::{Affine, EdgeError, FileMesh, InspectErrorKind, Solid, V3};
 
+use super::ball::Crotch;
 use super::corners::{FlatEdge, flat_edges};
-use super::family::{ASKS, Edges, LEANING};
+use super::family::{ASKS, CUT_POSTS, Edges, LEANING};
 use super::feet::feet;
 use super::leaning::{LeaningPost, farthest_off};
 use super::lids::{DomedLid, add_ball};
 use super::plain::Plain;
 use super::posts::{SoftPost, mixed_posts};
 use super::refusals::Asks;
+use super::rolled::{CutPost, stands};
 use super::slabs::slab_feet;
 use super::{CaseError, EdgeCase, EdgeWork};
 
@@ -35,12 +37,20 @@ pub struct EdgeVerdict {
 /// what cleaning moves
 const CHORD: f64 = 0.0101;
 
+/// The same where two rounds meet that both have facets, as one adds to the other
+const CUT_OFF: f64 = 2.0 * CHORD;
+
 /// What one result looks like beside the exact shape
 #[derive(Clone, Debug, Default)]
 struct Look {
     faults: Vec<String>,
     places: usize,
     off: f64,
+}
+
+/// The larger of two numbers, or none if one is none
+fn nan_max(a: f64, b: f64) -> f64 {
+    if a > b || a.is_nan() { a } else { b }
 }
 
 impl Look {
@@ -119,6 +129,29 @@ impl EdgeVerdict {
             })?;
         }
         Ok(())
+    }
+
+    /// Judges a round between two solids by the balls that roll along both. Tells whether it was
+    /// made
+    ///
+    /// `slack` is how far it may be off
+    fn on_balls(&mut self, crotch: &Crotch, radius: f64, slack: f64) -> Result<bool, CaseError> {
+        let case = crotch.case(radius)?;
+        let made = case.made();
+        // a ball that comes back into its own round in a narrow crotch can also tangle the tool
+        if matches!(made, Err(CaseError::Edge(EdgeError::Tangled))) {
+            self.refused += 1;
+            return Ok(false);
+        }
+        self.count(&case.name, &case.solid, &made, |m| {
+            let (off, places) = crotch.off_the_ball(m, radius);
+            let mut look = Look::off(off, places, slack);
+            if places == 0 {
+                look.faults.push("has no round".into());
+            }
+            Ok(look)
+        })?;
+        Ok(made.is_ok())
     }
 
     /// Judges a refusal by what it names: a place on one of the edges, and a smaller size that works
@@ -312,6 +345,34 @@ impl Edges {
     pub fn judge(self, seed: u64) -> Result<EdgeVerdict, CaseError> {
         let mut v = EdgeVerdict::default();
         match self {
+            Self::Arms(_, arms) => {
+                for arm in arms.row(seed)? {
+                    for &r in &arm.radii {
+                        if !v.on_balls(&arm.crotch, r, 0.02 + 0.003 * r)? {
+                            break;
+                        }
+                    }
+                }
+            }
+            Self::CutPosts => {
+                for post in CutPost::row(seed, CUT_POSTS) {
+                    v.judge(&post.case()?, |m| {
+                        let off = post.places_off(m);
+                        let most = off.iter().map(|x| x.1).fold(0.0, nan_max);
+                        Ok(Look::off(most, off.len(), CUT_OFF))
+                    })?;
+                }
+            }
+            Self::Stands => {
+                for (foot, radius) in stands(seed)? {
+                    if !v.on_balls(&foot, radius, foot.slack(radius)?)? {
+                        for what in foot.room_faults(radius)? {
+                            v.wrong
+                                .push(format!("{} radius {radius}: {what}", foot.name));
+                        }
+                    }
+                }
+            }
             Self::Corners(_, c) => {
                 for case in c.cases(seed)? {
                     let exact = cross_sections(&case);

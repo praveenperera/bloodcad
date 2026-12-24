@@ -9,6 +9,7 @@ use super::lids::DomedLid;
 use super::plain::{Plain, PlainEdge};
 use super::posts::mixed_posts;
 use super::refusals::Asks;
+use super::rolled::{Arms, CutPost, stands};
 use super::slabs::{OtherCorner, slab_feet};
 use super::{CaseError, EdgeCase};
 
@@ -24,8 +25,12 @@ pub struct Worked {
 /// One family of edges
 #[derive(Clone, Copy, Debug)]
 pub enum Edges {
+    /// The crotch of an arm that leans on a pipe, with growing radii
+    Arms(&'static str, Arms),
     /// All edges of a shape with corners
     Corners(&'static str, Corners),
+    /// The foot of a round post that a flat wall cuts off, with a radius at each of both
+    CutPosts,
     /// The feet of posts with leaning walls
     Feet(&'static str, FootWork, f64),
     /// The feet of posts with round uprights that lean by up to so many degrees
@@ -40,6 +45,8 @@ pub enum Edges {
     Posts,
     /// Sizes that are mostly too large
     Refusals(&'static str, CornerShape),
+    /// The feet of posts on the round between a floor and a wall
+    Stands,
 }
 
 const fn corners(shape: CornerShape, low: f64, high: f64, is_even: bool, skew: f64) -> Corners {
@@ -51,6 +58,12 @@ const fn corners(shape: CornerShape, low: f64, high: f64, is_even: bool, skew: f
     }
 }
 
+const fn arms(count: usize, low: f64, high: f64) -> Arms {
+    Arms { count, low, high }
+}
+
+/// How many posts a seed of `CutPosts` has
+pub(super) const CUT_POSTS: usize = 20;
 /// How many cases a seed of `Refusals` has
 pub(super) const ASKS: usize = 12;
 /// How many posts a seed of `Leaning` has
@@ -58,7 +71,10 @@ pub(super) const LEANING: usize = 40;
 
 impl Edges {
     /// All of them
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 34] = [
+        Self::Arms("arms-steep", arms(4, 0.0, 20.0)),
+        Self::Arms("arms-leaning", arms(4, 20.0, 40.0)),
+        Self::Arms("arms-low", arms(6, 40.0, 60.0)),
         Self::Corners("block", corners(CornerShape::Block, 0.2, 5.0, false, 0.0)),
         Self::Corners("pocket", corners(CornerShape::Pocket, 0.5, 3.0, false, 0.0)),
         Self::Corners(
@@ -68,6 +84,7 @@ impl Edges {
         Self::Corners("bars", corners(CornerShape::Bars, 0.5, 2.0, false, 0.0)),
         Self::Corners("post-even", corners(CornerShape::Post, 0.5, 2.0, true, 0.0)),
         Self::Corners("post", corners(CornerShape::Post, 0.5, 2.0, false, 0.0)),
+        Self::CutPosts,
         Self::Feet("feet-round", FootWork::Round, 15.0),
         Self::Feet("feet-rounds", FootWork::Rounds, 0.0),
         Self::Feet("feet-rounds-lean", FootWork::Rounds, 15.0),
@@ -91,26 +108,39 @@ impl Edges {
         Self::Refusals("refuse-pocket", CornerShape::Pocket),
         Self::Refusals("refuse-bars", CornerShape::Bars),
         Self::Refusals("refuse-post", CornerShape::Post),
+        Self::Stands,
     ];
 
     /// Its name in commands and reports
     pub fn name(self) -> &'static str {
         match self {
-            Self::Corners(name, _)
+            Self::Arms(name, _)
+            | Self::Corners(name, _)
             | Self::Feet(name, ..)
             | Self::Leaning(name, _)
             | Self::Plain(name, _)
             | Self::Slab(name, ..)
             | Self::Refusals(name, _) => name,
+            Self::CutPosts => "cut-posts",
             Self::Lids => "lids",
             Self::Posts => "posts",
+            Self::Stands => "stands",
         }
     }
 
     /// Each solid of a seed, with the work done
     pub fn results(self, seed: u64) -> Result<Vec<Worked>, CaseError> {
         let cases: Vec<EdgeCase> = match self {
+            Self::Arms(_, arms) => arms
+                .row(seed)?
+                .iter()
+                .flat_map(|arm| arm.radii.iter().map(|&r| arm.crotch.case(r)))
+                .collect::<Result<_, _>>()?,
             Self::Corners(_, c) => c.cases(seed)?,
+            Self::CutPosts => CutPost::row(seed, CUT_POSTS)
+                .iter()
+                .map(CutPost::case)
+                .collect::<Result<_, _>>()?,
             Self::Feet(_, work, lean) => feet(seed, work, lean)?
                 .into_iter()
                 .map(|f| f.case)
@@ -143,6 +173,10 @@ impl Edges {
             }
             Self::Refusals(_, shape) => Asks::new(shape, seed)
                 .take(ASKS)
+                .collect::<Result<_, _>>()?,
+            Self::Stands => stands(seed)?
+                .iter()
+                .map(|(foot, radius)| foot.case(*radius))
                 .collect::<Result<_, _>>()?,
         };
         Ok(cases

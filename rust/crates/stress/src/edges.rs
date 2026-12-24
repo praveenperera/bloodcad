@@ -7,6 +7,7 @@ use bloodcad_kernel::{
     Tolerance, V3,
 };
 
+pub mod ball;
 pub mod corners;
 pub mod family;
 pub mod feet;
@@ -15,6 +16,7 @@ pub mod lids;
 pub mod plain;
 pub mod posts;
 pub mod refusals;
+pub mod rolled;
 pub mod slabs;
 pub mod verdict;
 
