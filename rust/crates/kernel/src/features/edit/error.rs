@@ -3,7 +3,7 @@
 use std::fmt;
 
 use crate::edge::EdgeError;
-use crate::error::{Place, ShapeError};
+use crate::error::{Place, ShapeError, ShapeErrorKind};
 use crate::heal::RemoveError;
 use crate::inspect_error::{InspectError, InspectErrorKind};
 use crate::offset::OffsetError;
@@ -30,6 +30,9 @@ pub enum EditError {
     Unchanged,
     /// A face near this place would vanish or run into another one
     TooLarge(V3),
+    /// What moves would run into another face at this place, or come out of the part there, as a
+    /// blind hole does that gets deeper than its plate
+    RunsInto(V3),
     /// The hole meets something else at this place than it did before: another face at one of its
     /// ends, another hole, or open air beside its wall
     MeetsOther(V3),
@@ -87,6 +90,14 @@ impl EditError {
     /// What stopped the new planes of the faces from meeting, near a place that moved
     pub(super) fn of_planes(e: OffsetError, near: V3) -> Self {
         match e {
+            // faces that did not cross before do so only where one of them went through another
+            OffsetError::Shape(ShapeError {
+                kind: ShapeErrorKind::Tangled,
+                place,
+            }) => Self::RunsInto(match place {
+                Some(Place::Space(p)) => p,
+                _ => near,
+            }),
             OffsetError::Shape(e) => Self::Shape(e),
             OffsetError::PartedCorner(p) => Self::Parted(p),
             OffsetError::BadSize
@@ -115,6 +126,10 @@ impl fmt::Display for EditError {
             Self::NotFlat(p) => ("the face is neither flat nor the wall of a cylinder", p),
             Self::Parted(p) => (
                 "the faces around a corner go different ways and do not meet anymore",
+                p,
+            ),
+            Self::RunsInto(p) => (
+                "what moves would run into another face or come out of the part",
                 p,
             ),
             Self::TooLarge(p) => ("a face would vanish or run into another one", p),
