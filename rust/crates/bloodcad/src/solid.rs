@@ -16,6 +16,13 @@ use crate::point::Point3;
 #[derive(Clone, Debug)]
 pub struct Solid(pub(crate) Arc<kernel::Solid>);
 
+impl From<kernel::Solid> for Solid {
+    /// Takes a solid that the kernel made, for steps that are not here. It is as sound as any other
+    fn from(solid: kernel::Solid) -> Self {
+        Self(Arc::new(solid))
+    }
+}
+
 impl Solid {
     pub(crate) fn made(
         made: std::result::Result<kernel::Solid, ShapeError>,

@@ -8,8 +8,10 @@ use crate::design::Design;
 use crate::fault::{Fault, FaultCode, InStep, Result};
 use crate::name::Name;
 use crate::part::{Body, Make, Part, PartOptions};
+use crate::printer::Printer;
 use crate::report::{Answer, Subject, Verdict};
 use crate::require::PartFit;
+use crate::split::Whole;
 
 /// One object on a plate, already turned the way it prints
 ///
@@ -114,14 +116,33 @@ fn joined(part: &Name, bodies: &[Body]) -> Result<Arc<kernel::Solid>> {
 
 impl Part {
     /// The pieces of the part, for the printer of the design
-    fn add_to(&self, assembly: &mut Assembly) -> Result<()> {
+    fn add_to(&self, printer: &Printer, assembly: &mut Assembly) -> Result<()> {
         match self.make() {
             Make::Bodies(bodies) => {
                 let piece = Piece::new(self.name().clone(), bodies, self.options())?;
                 assembly.pieces.push(piece);
                 Ok(())
             }
-            Make::Split { .. } => Err(Fault::not_ported("split")),
+            Make::Split {
+                whole,
+                seams,
+                filament,
+            } => {
+                let whole = Whole {
+                    name: self.name(),
+                    solid: &whole.0,
+                    filament: filament.as_ref(),
+                    seams,
+                    options: self.options(),
+                };
+                // nothing of a part that fails later may stay behind
+                let mut own = Assembly::default();
+                whole.split_into(printer, &mut own)?;
+                assembly.pieces.extend(own.pieces);
+                assembly.fits.extend(own.fits);
+                assembly.answers.extend(own.answers);
+                Ok(())
+            }
         }
     }
 }
@@ -133,7 +154,7 @@ impl Design {
     pub(crate) fn assembly(&self) -> Assembly {
         let mut out = Assembly::default();
         for part in &self.parts {
-            if let Err(fault) = part.add_to(&mut out) {
+            if let Err(fault) = part.add_to(&self.printer, &mut out) {
                 let verdict = match fault.code {
                     FaultCode::NotPorted => Verdict::NotSupported,
                     _ => Verdict::Fails,

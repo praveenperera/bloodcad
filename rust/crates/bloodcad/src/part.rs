@@ -31,6 +31,15 @@ impl Body {
         })
     }
 
+    /// The body of a part that has only this one
+    pub(crate) fn plain(name: Name, solid: Arc<kernel::Solid>, filament: Option<Filament>) -> Self {
+        Self {
+            name,
+            solid: Solid(solid),
+            filament,
+        }
+    }
+
     /// The same body in another shape, such as after a move
     pub(crate) fn with_solid(&self, solid: kernel::Solid) -> Self {
         Self {
@@ -83,7 +92,11 @@ pub(crate) enum Make {
     /// Bodies that print as one object
     Bodies(Vec<Body>),
     /// Pieces that go together again, with at least one seam
-    Split { whole: Solid, seams: Vec<Seam> },
+    Split {
+        whole: Solid,
+        seams: Vec<Seam>,
+        filament: Option<Filament>,
+    },
 }
 
 /// How a part prints and what its checks allow
@@ -206,6 +219,7 @@ impl Part {
             Make::Split {
                 whole: whole.clone(),
                 seams,
+                filament: None,
             },
         )
     }
@@ -324,9 +338,14 @@ impl Part {
     #[must_use]
     pub fn with_filament(&self, filament: &Filament) -> Self {
         let mut data = (*self.0).clone();
-        if let Make::Bodies(bodies) = &mut data.make {
-            for b in bodies.iter_mut().filter(|b| b.filament.is_none()) {
-                b.filament = Some(filament.clone());
+        match &mut data.make {
+            Make::Bodies(bodies) => {
+                for b in bodies.iter_mut().filter(|b| b.filament.is_none()) {
+                    b.filament = Some(filament.clone());
+                }
+            }
+            Make::Split { filament: own, .. } => {
+                own.get_or_insert_with(|| filament.clone());
             }
         }
         Self(Arc::new(data))
@@ -341,11 +360,13 @@ impl Part {
     pub fn bodies(&self) -> Vec<Body> {
         match &self.0.make {
             Make::Bodies(bodies) => bodies.clone(),
-            Make::Split { whole, .. } => vec![Body {
-                name: self.name().clone(),
-                solid: whole.clone(),
-                filament: None,
-            }],
+            Make::Split {
+                whole, filament, ..
+            } => vec![Body::plain(
+                self.name().clone(),
+                whole.0.clone(),
+                filament.clone(),
+            )],
         }
     }
 

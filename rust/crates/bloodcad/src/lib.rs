@@ -44,6 +44,7 @@ mod printer;
 mod report;
 mod require;
 mod solid;
+mod split;
 mod verify;
 
 pub use bloodcad_units::{
