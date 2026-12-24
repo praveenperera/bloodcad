@@ -8,12 +8,13 @@ repository stay as the reference that results are compared with.
 
 | Crate | Holds | May use |
 | --- | --- | --- |
-| `units` | quantities, dimensions, the table of units | nothing here |
-| `kernel` | solids, drawings, Booleans, rounds, text outlines, measuring. Plain `f64` in mm and degrees | nothing here |
+| `trig` | sines, roots and powers of plain numbers, with the same bits on every machine | nothing here |
+| `units` | quantities, dimensions, the table of units | `trig` |
+| `kernel` | solids, drawings, Booleans, rounds, text outlines, measuring. Plain `f64` in mm and degrees | `trig` |
 | `files` | readers and writers for the files of other programs. Plain `f64` in mm | `kernel` |
 | `bloodcad` (SDK) | typed geometry, sizes, printers and fits, designs, requirements, verification, files | `units`, `kernel`, `files`, `check` |
 | `check` | reads finished files and judges them against facts | nothing here, on purpose |
-| `compare` | compares the exports of two engines, and exports with frozen results of the reference | `check` |
+| `compare` | compares the exports of two engines, and exports with frozen results of the reference | `check`, `trig` |
 | `lang` | syntax, types, evaluator, diagnostics | `units`, `bloodcad` |
 | `cli` | the `bloodcad` command | all |
 

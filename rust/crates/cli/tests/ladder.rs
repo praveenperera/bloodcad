@@ -11,7 +11,12 @@ use bloodcad_compare::{
     Asked, AskedOfCases, CaseAnswer, Finding, Frozen, Held, Limit, Outcome, Sameness, Subject,
     Value, Verdict, What, against,
 };
+use bloodcad_trig::{atan2, cos, hypot, sin, sin_cos_degrees};
 use tempfile::TempDir;
+
+fn squared(x: f64) -> f64 {
+    x * x
+}
 
 /// The limits that the reference sets for its own ports, in crates/compare/README.md
 fn asked() -> AskedOfCases {
@@ -83,7 +88,7 @@ fn listed() -> [Listed; 5] {
     // grows from 26 mm at 42 degrees to 34 mm at 138 degrees, around a middle that is 330 mm from
     // the axle
     let outer = 26.0 + 8.0 * (76.0 - 42.0) / (138.0 - 42.0);
-    let tongue = (330.0 + outer - (2.4 - 1.1)) * 76.0_f64.to_radians().sin();
+    let tongue = (330.0 + outer - (2.4 - 1.1)) * sin_cos_degrees(76.0).0;
     let one = |body, value| vec![Exact { body, value }];
     [
         Listed {
@@ -243,7 +248,7 @@ impl ExactValue {
 }
 
 fn far(a: &[f64], b: &[f64]) -> f64 {
-    let squares = a.iter().zip(b).map(|(a, b)| (a - b).powi(2));
+    let squares = a.iter().zip(b).map(|(a, b)| (a - b) * (a - b));
     squares.sum::<f64>().sqrt()
 }
 
@@ -357,18 +362,18 @@ fn off_the_skin(file: &Path) -> (f64, usize) {
     let end = bend * FRAC_PI_4;
     // along the spine, to the side, and up from it
     let along = |at: Point| {
-        let up = at.x.hypot(at.z + bend) - bend;
-        [bend * at.x.atan2(at.z + bend), at.y, up]
+        let up = hypot(at.x, at.z + bend) - bend;
+        [bend * atan2(at.x, at.z + bend), at.y, up]
     };
     let off = |[s, side, up]: [f64; 3]| {
         let t = s / end;
-        let wide = 11.0 + 3.0 * (2.0 * t - 1.0).powi(2);
+        let wide = 11.0 + 3.0 * squared(2.0 * t - 1.0);
         let high = if up >= 0.0 {
             12.0
         } else {
-            14.0 - 1.5 * (4.0 * TAU * t).cos()
+            14.0 - 1.5 * cos(4.0 * TAU * t)
         };
-        let from = |way: f64| (wide * way.cos() - side.abs()).hypot(high * way.sin() - up.abs());
+        let from = |way: f64| hypot(wide * cos(way) - side.abs(), high * sin(way) - up.abs());
         let mut best = 0.0;
         let mut step = FRAC_PI_2 / 64.0;
         for at in 1..=64 {
@@ -387,7 +392,7 @@ fn off_the_skin(file: &Path) -> (f64, usize) {
     let on_pin = |at: &Point| {
         [8.0, 18.0]
             .iter()
-            .any(|x| ((at.x - x).hypot(at.z) - 1.6).abs() < 0.02)
+            .any(|x| (hypot(at.x - x, at.z) - 1.6).abs() < 0.02)
     };
 
     let meshes = read_file(file, &Limits::USUAL).expect("the skin");
@@ -401,7 +406,7 @@ fn off_the_skin(file: &Path) -> (f64, usize) {
             z: third(|at| at.z),
         };
         let places = [corners[0], corners[1], corners[2], middle].map(along);
-        let is_inside = places[3][1].hypot(places[3][2]) < 9.5;
+        let is_inside = hypot(places[3][1], places[3][2]) < 9.5;
         let is_between = places.iter().all(|at| at[0] >= 1.0 && at[0] <= end - 1.0);
         if is_inside || !is_between || corners.iter().all(on_pin) {
             continue;
@@ -427,15 +432,15 @@ struct Wall {
 fn wall_of_the_blower(file: &Path) -> Wall {
     let far = |turn: f64| 33.0 + turn / 30.0;
     let on = |far: f64, turn: f64| {
-        let (sin, cos) = turn.to_radians().sin_cos();
+        let (sin, cos) = sin_cos_degrees(turn);
         [far * cos, far * sin]
     };
-    let apart = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+    let apart = |a: [f64; 2], b: [f64; 2]| hypot(a[0] - b[0], a[1] - b[1]);
     // nothing for a place in the room
     let from_room = |at: [f64; 2]| {
-        let turn = at[1].atan2(at[0]).to_degrees().rem_euclid(360.0);
-        let way_out = (at[0] - at[0].clamp(23.0, 45.0)).hypot(at[1].min(0.0));
-        if at[0].hypot(at[1]) < far(turn) {
+        let turn = atan2(at[1], at[0]).to_degrees().rem_euclid(360.0);
+        let way_out = hypot(at[0] - at[0].clamp(23.0, 45.0), at[1].min(0.0));
+        if hypot(at[0], at[1]) < far(turn) {
             return 0.0;
         }
         let from = |turn: f64| apart(at, on(far(turn), turn));
@@ -481,7 +486,7 @@ fn wall_of_the_blower(file: &Path) -> Wall {
                 wall.off = wall.off.max((from_room(at) - 2.4).abs());
             }
             let along = [to[0] - from[0], to[1] - from[1]];
-            let square = along[0].powi(2) + along[1].powi(2);
+            let square = squared(along[0]) + squared(along[1]);
             if square > 0.0 {
                 let share = (corner[0] - from[0]) * along[0] + (corner[1] - from[1]) * along[1];
                 let share = (share / square).clamp(0.0, 1.0);
@@ -538,9 +543,9 @@ fn outside_of(least: f64, middle: [f64; 2], outline: &[[f64; 2]]) -> [f64; 2] {
         let from = outline[(i + outline.len() - 1) % outline.len()];
         let [p, q] = [from, *to].map(|at| [at[0] - middle[0], at[1] - middle[1]]);
         let d = [q[0] - p[0], q[1] - p[1]];
-        let a = d[0].powi(2) + d[1].powi(2);
+        let a = squared(d[0]) + squared(d[1]);
         let b = p[0] * d[0] + p[1] * d[1];
-        let c = p[0].powi(2) + p[1].powi(2) - least.powi(2);
+        let c = squared(p[0]) + squared(p[1]) - squared(least);
         // where the side crosses the circle
         let root = (b * b - a * c).max(0.0).sqrt();
         let crossings = [(-b - root) / a, (-b + root) / a].map(|t| t.clamp(0.0, 1.0));
@@ -551,10 +556,10 @@ fn outside_of(least: f64, middle: [f64; 2], outline: &[[f64; 2]]) -> [f64; 2] {
         ] {
             let on = |t: f64| [p[0] + t * d[0], p[1] + t * d[1]];
             let (u, v, half) = (on(start), on(end), on(f64::midpoint(start, end)));
-            if end > start && half[0].hypot(half[1]) > least {
+            if end > start && hypot(half[0], half[1]) > least {
                 let cross = u[0] * v[1] - u[1] * v[0];
-                let turn = cross.atan2(u[0] * v[0] + u[1] * v[1]);
-                sum[0] += (cross - least.powi(2) * turn) / 2.0;
+                let turn = atan2(cross, u[0] * v[0] + u[1] * v[1]);
+                sum[0] += (cross - squared(least) * turn) / 2.0;
                 sum[1] += (end - start) * a.sqrt();
             }
         }
@@ -578,11 +583,11 @@ fn check_teeth(file: &Path) {
             let sum = outline
                 .iter()
                 .fold([0.0; 2], |sum, at| [sum[0] + at[0], sum[1] + at[1]]);
-            let turn = (sum[1].atan2(sum[0]) / (TAU / 3.0)).round() * (TAU / 3.0);
-            let middle = [20.625 * turn.cos(), 20.625 * turn.sin()];
+            let turn = (atan2(sum[1], sum[0]) / (TAU / 3.0)).round() * (TAU / 3.0);
+            let middle = [20.625 * cos(turn), 20.625 * sin(turn)];
             let far = outline
                 .iter()
-                .map(|at| (at[0] - middle[0]).hypot(at[1] - middle[1]));
+                .map(|at| hypot(at[0] - middle[0], at[1] - middle[1]));
             let is_planet = far.fold(0.0, f64::max) < 11.0;
             let own = if is_planet {
                 outside_of(8.9, middle, &outline)
