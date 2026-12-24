@@ -204,6 +204,11 @@ fn a_check_of_the_clearance_tells_what_does_not_fit() {
     assert_eq!(verdict(&loose, 0.3 - 1e-6, &[]), "fits");
     assert_eq!(verdict(&loose, 0.4, &[]), "cup plug 0.3000 apart");
     assert_eq!(loose.part_fits(0.1).unwrap().len(), 1);
+    let gap = match loose.part_fits(1.0).unwrap()[0].meeting {
+        Meeting::Apart { gap } => gap,
+        other => panic!("{other:?}"),
+    };
+    assert!((gap - 0.3).abs() < 1e-9, "{gap}");
     // walls 0.1 mm into each other share a frame 0.1 wide, 16 to 16.2 mm around and 5 high
     let tight = pair(-0.1);
     let frame = 5.0 * (16.2 * 16.2 - 256.0);

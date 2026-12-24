@@ -1,11 +1,14 @@
-//! Texts and lists of a running model
+//! Texts, lists and large values of a running model
 //!
-//! They can grow without an end, so the only way to make one takes the machine and pays from its budget. A constant of the source is
+//! Values of the SDK are here too, as a [`Shared`] one of any size is the same for all who have it
+//!
+//! Texts and lists can grow without an end, so the only way to make one takes the machine and pays from its budget. A constant of the source is
 //! as long as the source, and is the one exception
 //!
 //! Going through all of one is work as well, however often a loop does it, so that takes the machine too. How long it is, one element
 //! and the start cost nothing
 
+use std::ops::Deref;
 use std::rc::Rc;
 
 use super::{Flow, Machine};
@@ -154,5 +157,45 @@ impl<K> GrowingList<K> {
     /// The whole list
     pub fn done(self) -> Elements<K> {
         Elements(self.0.into())
+    }
+}
+
+/// A value of the SDK of any size. All copies that a model holds are the same one
+pub struct Shared<T>(Rc<T>);
+
+impl<T> Clone for Shared<T> {
+    fn clone(&self) -> Self {
+        Self(Rc::clone(&self.0))
+    }
+}
+
+impl<T> Deref for Shared<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+impl<T: Clone> Shared<T> {
+    /// A value that nobody else has yet
+    pub fn new(value: T) -> Self {
+        Self(Rc::new(value))
+    }
+
+    /// The value for a call that wants one of its own
+    ///
+    /// Only here does a run copy as much as the value holds, and one call can do it for each element of a list. So each copy looks at
+    /// the memory of the run first
+    pub fn taken(self, machine: &mut Machine, span: Span) -> Flow<T> {
+        if Rc::strong_count(&self.0) > 1 {
+            machine.look(span)?;
+        }
+        Ok(self.into_inner())
+    }
+
+    /// The value itself, after the run
+    pub fn into_inner(self) -> T {
+        Rc::unwrap_or_clone(self.0)
     }
 }

@@ -199,6 +199,7 @@ name = "bloodcad-lang"
 version = "0.1.0"
 dependencies = [
  "bloodcad",
+ "bloodcad-trig",
  "bloodcad-units",
  "memory-stats",
  "sha2",

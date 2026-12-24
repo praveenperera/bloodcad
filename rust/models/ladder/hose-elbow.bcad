@@ -1,0 +1,31 @@
+//! A pipe elbow from a round thread to a flat nozzle with a flange
+
+/// How thick the pipe is around the bend
+input wall: Length = 2.4mm in 2mm..=2.4mm
+
+/// The middle line bends around x = 45, z = 0
+let bend = 45mm
+
+fn build() -> Result<Design> {
+    let side = bend * sin(45deg)
+    let way = wire_arc(from: (0mm, 0mm, 0mm), through: (bend - side, 0mm, side), to: (bend, 0mm, bend))?
+    let stops = [drawing_at(0, ellipse(radius_x: 12mm, radius_y: 12mm)?), drawing_at(1, ellipse(radius_x: 7mm, radius_y: 22mm)?)]
+    let channel = sweep_between(stops, way, change: .Straight, up: Y)?
+    let pipe = channel.shell_around(open: faces().flat(), wall: wall)?
+
+    let neck = cylinder(radius: 14.4mm, height: 22mm, at: (0mm, 0mm, -22mm))?
+    let collar = cylinder(radius: 18mm, height: 3mm, at: (0mm, 0mm, -3mm))?
+    let ridge = thread_ridge(radius: 14.4mm, pitch: 3mm, height: 12mm, depth: 1.2mm, half_width: 1mm, crest: 0.4mm)?
+    let bore = cylinder(radius: 12mm, height: 23mm, at: (0mm, 0mm, -23mm))?
+    let neck = neck.join(collar)?.join(ridge.moved((0mm, 0mm, -19mm))?)?.cut(bore)?
+
+    // seen along x, with y to the right and z up
+    let oval = ellipse(radius_x: 22mm, radius_y: 7mm)?
+    let holes = for at in [(31.6mm, 0mm), (-31.6mm, 0mm), (0mm, 16.6mm), (0mm, -16.6mm)] { circle(radius: 2.2mm, at: at)? }
+    let outline = for hole in holes with all = oval.offset(14mm)?.cut(oval)? { all.cut(hole)? }
+    let flange = outline.extrude(4mm, on: across(bend)?)?
+    let seal = oval.offset(5.4mm)?.cut(oval.offset(3mm)?)?.extrude(3mm, on: across(bend + 2.4mm)?)?
+    design(parts: [part("part", pipe.join(neck)?.join(flange.cut(seal)?)?, print: turn(90deg, around: Y), supports: .Everywhere)?])
+}
+
+fn across(x: Length) -> Result<Plane> { plane(at: (x, 0mm, bend), facing: X) }

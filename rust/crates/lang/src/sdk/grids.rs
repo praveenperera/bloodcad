@@ -8,7 +8,7 @@ use bloodcad::{
 };
 
 use super::Describe;
-use crate::host::{List, Opaque, Registry};
+use crate::host::{List, Registry};
 
 /// The most shapes that one may be put together from
 ///
@@ -80,9 +80,6 @@ impl Describe for Graded {
         "Graded".into()
     }
 }
-
-impl Opaque for Implicit {}
-impl Opaque for Graded {}
 
 /// Cells of a size, or as many as the SDK takes by itself
 pub(super) fn cells(cell: Option<Length>) -> Result<Sampling> {

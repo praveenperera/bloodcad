@@ -259,6 +259,11 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "let half = width / 2",
             "let _half = width / 2",
         ),
+        Code::UnansweredFailure => (
+            "A step failed while the model ran, and no line that ran answered it: the `?` behind it stands in a branch that was not taken, in a loop without rounds, or behind another element of its list. The files are written all the same. Write `?` where the step is, look at it with `match`, or give it a name that begins with `_` where a failure does not matter. `dbg` shows a failure, and answers nothing.",
+            "let ring = circle(radius: 0mm)\nlet size = if width > 1m { ring?.area() } else { 1mm2 }\ndbg(size)",
+            "let ring = circle(radius: 0mm)\nlet size = match ring { Ok(ring) => ring.area(), Err(_) => 1mm2 }\ndbg(size)",
+        ),
         Code::UnknownSize => (
             "The command gives a size that the model has no input for. The hint has the nearest one, or all of them.",
             "",
@@ -293,6 +298,11 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "The list has no element at this place, or the shape no side with this number. Both count from 0.",
             "let sizes = [1mm, 2mm]\nlet last = sizes[2]",
             "let sizes = [1mm, 2mm]\nlet last = sizes.last().or(0mm)",
+        ),
+        Code::NothingBetween => (
+            "`clamp` gives the value within two ends, and here the low end is above the high one. Either answer would break one of the two limits, so the run ends.",
+            "let low = 5mm\nlet high = 2mm\nlet size = clamp(3mm, low, high)",
+            "let low = 2mm\nlet high = 5mm\nlet size = clamp(3mm, low, high)",
         ),
         Code::LostRequirement => (
             "The model made a fit or a requirement about parts of the design, and the design did not get it, as with one element of a list that is left out. So the files would look as if it held. Hand it to `design`, or give it a name that begins with `_` where it does not have to hold.",

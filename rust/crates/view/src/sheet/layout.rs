@@ -123,15 +123,17 @@ fn ruler_room(s: &Scene, wide: f64) -> f64 {
     let high = s.part_bounds.high;
     let longest = |numbers: &[String]| numbers.iter().map(String::len).max().unwrap_or(0);
     let mut upright = longest(&[y, high.y, z, high.z].map(short));
+    // from the back and from the left the high end stands beside the axes
+    let mut level = longest(&[x, high.x, y, high.y].map(short));
     if let Some(zoom) = s.zoom {
         // round numbers in a small place have more digits than the ends of the parts
         let decimals = decimals_of(round_length(15.0 * zoom.size / wide));
-        for at in [zoom.place.y, zoom.place.z] {
-            let around = [at - zoom.size, at + zoom.size];
-            upright = upright.max(longest(&around.map(|x| fixed(x, decimals))));
-        }
+        let around =
+            |at: f64| longest(&[at - zoom.size, at + zoom.size].map(|x| fixed(x, decimals)));
+        let [x, y, z] = [zoom.place.x, zoom.place.y, zoom.place.z].map(around);
+        upright = upright.max(y).max(z);
+        level = level.max(x).max(y);
     }
-    let level = longest(&[x, y].map(short));
     (6.0 * upright as f64 + 5.0)
         .max(3.0 * level as f64 + 17.0)
         .max(30.0)

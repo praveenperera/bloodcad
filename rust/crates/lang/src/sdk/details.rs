@@ -6,7 +6,7 @@ use bloodcad::{
 };
 
 use super::Describe;
-use crate::host::{Given, List, Opaque, Registry};
+use crate::host::{Given, List, Registry};
 use crate::machine::{Flow, Machine, Real};
 use crate::source::Span;
 use crate::types::Type;
@@ -32,10 +32,6 @@ impl Describe for Balance {
         )
     }
 }
-
-impl Opaque for Skin {}
-impl Opaque for Unrolled {}
-impl Opaque for Balance {}
 
 /// A mass times an area, which has no type of its own in the SDK
 struct Inertia(Quantity);

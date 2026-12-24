@@ -1,0 +1,18 @@
+//! A fan wheel for a small blower, with blades that twist on their way up
+
+/// Around the hub
+input blades: Int = 7 in 3..=9
+
+/// From the plate to the top of a blade
+input twist: Angle = 35deg in 0deg..=35deg
+
+fn build() -> Result<Design> {
+    let plate = cylinder(radius: 35mm, height: 3mm, at: (0mm, 0mm, 0mm))?
+    let hub = cylinder(radius: 9mm, height: 23mm, at: (0mm, 0mm, 0mm))?
+    // it starts inside of the hub, 7 mm from the axis, and ends at 33 mm
+    let foot = rectangle(width: 26mm, height: 2mm, at: (20mm, 0mm))?
+    let blade = foot.extrude_shaped(18mm, on: plane(at: (0mm, 0mm, 3mm), facing: Z)?, twist: twist)?
+    let all = for i in 0..blades { blade.moved(turn(360deg / blades * i, around: Z))? }
+    let bore = cylinder(radius: 2.5mm, height: 25mm, at: (0mm, 0mm, -1mm))?
+    design(parts: [part("part", plate.join(hub)?.join_all(all)?.cut(bore)?)?])
+}
