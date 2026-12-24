@@ -435,7 +435,9 @@ impl Wishes {
             (None, None) => part,
             (Some(plate), None) => part.with_plate(plate)?,
             (Some(plate), Some(spot)) => part.with_spot(plate, spot)?,
-            (None, Some(_)) => {
+            (None, Some(spot)) => {
+                // a part that can have no spot at all says so first, before anybody adds a plate in vain
+                part.with_spot(1, spot)?;
                 let subject = format!("part {}", part.name());
                 let fault = Fault::new(FaultCode::BadOptions, subject, "its spot is on no plate");
                 return Err(fault.hint("name the plate too, as in `plate: 1`"));
