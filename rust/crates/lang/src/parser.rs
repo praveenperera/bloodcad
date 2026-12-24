@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use bloodcad_units::{Quantity, Unit};
+use bloodcad_units::Unit;
 
 use crate::diagnostic::{Code, Diagnostic};
 use crate::lexer::{Comment, CommentKind, Kind, Lexed, Sign, Token, Word, lex};
