@@ -15,6 +15,7 @@ mod shape;
 mod size;
 mod slide;
 mod snap;
+mod spring;
 mod tongue;
 
 use std::sync::Arc;
@@ -27,6 +28,7 @@ use crate::plane::Direction;
 use crate::solid::Solid;
 use latch::Latched;
 use pin::PinHold;
+use spring::Spring;
 
 pub use ball::{BallJointSizes, BallJointSpec, ball_joint};
 pub use bayonet::{BayonetSizes, BayonetSpec, bayonet};
@@ -49,6 +51,7 @@ pub(crate) use size::{
 };
 pub use slide::{BoltLatchSizes, BoltLatchSpec, DovetailSizes, DovetailSpec, bolt_latch, dovetail};
 pub use snap::{SnapFitSizes, SnapFitSpec, SnapRingSizes, SnapRingSpec, snap_fit, snap_ring};
+pub use spring::JointBend;
 pub use tongue::{SnapTongue, SnapTongueSizes, SnapTongueSpec, snap_tongue};
 
 /// One half of a joint
@@ -101,7 +104,7 @@ enum Gives {
     /// Both keep their shape
     Nothing,
     /// One of them gives way, and springs back in the end
-    Springs(JointForced),
+    Springs { forced: JointForced, spring: Spring },
     /// The first one melts, and the second one stays pressed into it
     Melts(JointForced),
 }
@@ -110,7 +113,7 @@ impl Gives {
     fn forced(&self) -> Option<&JointForced> {
         match self {
             Self::Nothing => None,
-            Self::Springs(f) | Self::Melts(f) => Some(f),
+            Self::Springs { forced, .. } | Self::Melts(forced) => Some(forced),
         }
     }
 
@@ -120,7 +123,10 @@ impl Gives {
     ) -> Result<Self, ShapeError> {
         Ok(match self {
             Self::Nothing => Self::Nothing,
-            Self::Springs(f) => Self::Springs(change(f)?),
+            Self::Springs { forced, spring } => Self::Springs {
+                forced: change(forced)?,
+                spring,
+            },
             Self::Melts(f) => Self::Melts(change(f)?),
         })
     }
@@ -230,10 +236,46 @@ pub struct Joint {
     extra: Option<JointExtra>,
     way_in: Vec<JointTravel>,
     gives: Gives,
-    strain: Option<f64>,
+    bend: Option<JointBend>,
     moves: Moves,
     holds: Vec<JointHold>,
     clearance: f64,
+    own: OwnParts,
+}
+
+/// Your own parts on both halves, the way these print
+#[derive(Clone, Debug, Default)]
+struct OwnParts {
+    first: Vec<Arc<Solid>>,
+    second: Vec<Arc<Solid>>,
+}
+
+impl OwnParts {
+    fn of(&self, half: JointHalf) -> &[Arc<Solid>] {
+        match half {
+            JointHalf::First => &self.first,
+            JointHalf::Second => &self.second,
+        }
+    }
+
+    fn changed(&self, half: JointHalf, with: &Solid, how: Change) -> Result<Self, ShapeError> {
+        let own = self.of(half).iter();
+        let own = match how {
+            Change::Join => own.cloned().chain([Arc::new(with.clone())]).collect(),
+            Change::Cut => own
+                .filter_map(|part| some_of(part.cut(with)).transpose())
+                .map(|part| part.map(Arc::new))
+                .collect::<Result<_, _>>()?,
+        };
+        let both = self.clone();
+        Ok(match half {
+            JointHalf::First => Self { first: own, ..both },
+            JointHalf::Second => Self {
+                second: own,
+                ..both
+            },
+        })
+    }
 }
 
 /// How your own part changes a half
@@ -292,7 +334,8 @@ impl Joint {
             extra: None,
             way_in: Vec::new(),
             gives: Gives::Nothing,
-            strain: None,
+            bend: None,
+            own: OwnParts::default(),
             moves: Moves::No,
             holds: Vec::new(),
             clearance,
@@ -343,9 +386,10 @@ impl Joint {
         self.gives.forced()
     }
 
-    /// The share by which the material stretches on the way in, for a part that bends
-    pub fn strain(&self) -> Option<f64> {
-        self.strain
+    /// How far something bends or widens on the way in, if it does: a hook, the rim of a socket or
+    /// the prongs of a pin. For a latch on a hinge, its own [`Joint`] tells
+    pub fn bend(&self) -> Option<JointBend> {
+        self.bend
     }
 
     /// How the second half moves once it is in place
@@ -413,6 +457,7 @@ impl Joint {
         let mut new = Self {
             gives,
             moves,
+            own: self.own.changed(half, with, how)?,
             ..self.clone()
         };
         match half {

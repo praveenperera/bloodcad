@@ -46,7 +46,11 @@ fn joint_text(j: &Joint) -> String {
         digest_of(j.first()),
         digest_of(j.second()),
         hash_of(j.place().numbers()),
-        hash_of([is_in_place, j.strain().unwrap_or(-1.0), j.clearance()]),
+        hash_of([
+            is_in_place,
+            j.bend().map_or(-1.0, |b| b.strain),
+            j.clearance()
+        ]),
     );
     let mut add = |text: String| out.push_str(&text);
     if let Some(e) = j.extra() {
@@ -102,7 +106,7 @@ fn verdict(j: &Joint) -> String {
                 JointHalf::First => "first in pieces".into(),
                 JointHalf::Second => "second in pieces".into(),
             },
-            JointFault::ArmBlocked { .. } => "arm blocked".into(),
+            JointFault::SpringBlocked { .. } => "arm blocked".into(),
             JointFault::Unlatched { value, .. } => format!("open at {value:.0}"),
             JointFault::Motion(MotionError::Unproven { value, .. }) => {
                 format!("unproven {value:.1}")

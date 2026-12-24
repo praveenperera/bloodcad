@@ -5,6 +5,7 @@ use std::sync::Arc;
 use super::latch::Latched;
 use super::shape::slide;
 use super::size::JOINT_BITTEN;
+use super::spring::{PASSING, RESTING};
 use super::{
     Gives, HeldBy, Joint, JointExtra, JointFault, JointHalf, JointTravel, Kept, Moves, motion_of,
     some_of,
@@ -66,6 +67,7 @@ impl Joint {
         {
             self.check_extra(e, t, self.way_in.len())?;
         }
+        self.check_spring()?;
         let jam = |first: &Arc<Solid>, travel: &JointTravel| {
             let m = motion_of(first, &self.second, self.extra.as_ref(), travel)?;
             match first_fault(&m, self.clearance)? {
@@ -83,10 +85,44 @@ impl Joint {
             (Moves::Latched { travel, latched }, _) => jam(&Arc::new(latched.swept()?), travel),
             (Moves::No, Gives::Melts(_)) => Ok(()),
             // the way in only shows forced halves in their bent shape
-            (Moves::No, Gives::Nothing | Gives::Springs(_)) => {
+            (Moves::No, Gives::Nothing | Gives::Springs { .. }) => {
                 self.check_gap(&self.second.moved(self.place.map())?)
             }
         }
+    }
+
+    /// Proves that what springs aside on the way in finds the room for that
+    ///
+    /// The way in is proven for the halves where they are most bent. So a spring has to get there
+    /// before the halves meet, and back once they are together, and your own parts may be between
+    fn check_spring(&self) -> Result<(), JointFault> {
+        let Gives::Springs { spring, .. } = &self.gives else {
+            return Ok(());
+        };
+        let (own, others) = match spring.half {
+            JointHalf::First => (&self.own.first, &self.own.second),
+            JointHalf::Second => (&self.own.second, &self.own.first),
+        };
+        if !own.is_empty() {
+            let own: Vec<&Solid> = own.iter().map(|s| &**s).collect();
+            spring.shape.check_room(&own, RESTING)?;
+        }
+        let start = self.way_in.first().map(|t| t.at(t.from));
+        for place in start.into_iter().chain([self.place]) {
+            let there = match spring.half {
+                JointHalf::First => place,
+                JointHalf::Second => place.inverse(),
+            };
+            let others: Vec<Solid> = others
+                .iter()
+                .map(|s| s.moved(there.map()))
+                .collect::<Result<_, _>>()?;
+            let others: Vec<&Solid> = others.iter().collect();
+            if !others.is_empty() {
+                spring.shape.check_room(&others, PASSING)?;
+            }
+        }
+        Ok(())
     }
 
     /// Fails if a part comes closer to the first half than the clearance

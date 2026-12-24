@@ -7,9 +7,9 @@ use super::bend::{Bend, in_pieces};
 use super::shape::{flipped, held, raised, slide_in, turn};
 use super::size::{
     JOINT_FACET, JOINT_GAP, JOINT_SLANT, JOINT_WALL, joined, lathe, size_between, size_from,
-    stretch,
 };
-use super::{Gives, Joint, JointError, JointForced, JointHold, Moves};
+use super::spring::{Drawn, Made, Spring, SpringShape, bent};
+use super::{Gives, Joint, JointError, JointForced, JointHalf, JointHold, Moves};
 use crate::path::{Loop, Path};
 use crate::placement::Placement;
 use crate::plane::{Axis, Direction};
@@ -78,7 +78,7 @@ impl SnapFitSpec {
 /// A cantilever snap fit
 ///
 /// The second half goes over the beam against x. The beam bends until its hook passes the ledge, and
-/// [`Joint::strain`] is how much its outer side stretches then. The back wall stops the beam soon
+/// [`Joint::bend`] is how much its outer side stretches then. The back wall stops the beam soon
 /// after that. Press the beam from the open side to take the halves apart. Nothing holds them along
 /// the width, so use two of them, or a guide
 ///
@@ -98,7 +98,7 @@ pub fn snap_fit(spec: SnapFitSpec) -> Result<Joint, JointError> {
     // the hook has to pass with the gap to spare
     let hook = spec.grip + c;
     let strain = 1.5 * t * hook / (long * long);
-    stretch(strain, spec.allowed_strain)?;
+    let give = bent(hook, strain, spec.allowed_strain)?;
 
     // the hook ends in half the thickness, so that it finds its way in
     let land = JOINT_WALL / 2.0;
@@ -134,8 +134,8 @@ pub fn snap_fit(spec: SnapFitSpec) -> Result<Joint, JointError> {
     let outline = p.close()?;
     // the beam in its most bent state, in pieces short enough to follow the curve
     let region = Profile::new(outline.clone())?.region(Tolerance::STANDARD)?;
-    let corners = in_pieces(&region.loops()[0], long / 40.0);
-    let bent: Vec<V2> = corners.into_iter().map(|q| bend.at(q)).collect();
+    let rest = in_pieces(&region.loops()[0], long / 40.0);
+    let aside: Vec<V2> = rest.iter().map(|&q| bend.at(q)).collect();
 
     let (mouth, back, far) = (long - c - wall, long - c, end + c);
     let ledge = Loop::polygon(&[
@@ -159,11 +159,22 @@ pub fn snap_fit(spec: SnapFitSpec) -> Result<Joint, JointError> {
     );
     Ok(Joint {
         way_in: vec![slide_in(place, Direction::X.reversed(), end - mouth + 1.0)],
-        gives: Gives::Springs(JointForced {
-            first: Arc::new(raised(Loop::polygon(&bent)?, spec.width)?),
-            second: Arc::clone(&still.second),
-        }),
-        strain: Some(strain),
+        gives: Gives::Springs {
+            forced: JointForced {
+                first: Arc::new(raised(Loop::polygon(&aside)?, spec.width)?),
+                second: Arc::clone(&still.second),
+            },
+            spring: Spring {
+                half: JointHalf::First,
+                shape: SpringShape::Drawn(Drawn {
+                    rest,
+                    bent: aside,
+                    made: Made::Raised(spec.width),
+                    root,
+                }),
+            },
+        },
+        bend: Some(give),
         holds: vec![
             JointHold {
                 along: Direction::X,
@@ -226,7 +237,7 @@ impl SnapRingSpec {
 
 /// An annular snap fit, such as a cap on a pen
 ///
-/// The bead stretches the rim of the socket as it goes in, and [`Joint::strain`] is by how much. The
+/// The bead stretches the rim of the socket as it goes in, and [`Joint::bend`] is by how much. The
 /// plug is taken as stiff. Then the socket turns freely. Plug and socket both print upright, the
 /// socket with its opening up
 pub fn snap_ring(spec: SnapRingSpec) -> Result<Joint, JointError> {
@@ -238,7 +249,7 @@ pub fn snap_ring(spec: SnapRingSpec) -> Result<Joint, JointError> {
     let bead = spec.grip + c;
     size_between("grip", spec.grip, 0.0, r / 2.0)?;
     let strain = bead / (r + c);
-    stretch(strain, spec.allowed_strain)?;
+    let give = bent(bead, strain, spec.allowed_strain)?;
     // the bead starts this far from the flange, which leaves a rim of the socket in front of the
     // groove
     let (lip, land) = (JOINT_WALL + c, JOINT_WALL / 2.0);
@@ -289,11 +300,22 @@ pub fn snap_ring(spec: SnapRingSpec) -> Result<Joint, JointError> {
     let z = Direction::Z;
     Ok(Joint {
         way_in: vec![slide_in(place, z.reversed(), wall + spec.height)],
-        gives: Gives::Springs(JointForced {
-            first: Arc::clone(&still.first),
-            second: Arc::new(lathe(&wide)?),
-        }),
-        strain: Some(strain),
+        gives: Gives::Springs {
+            forced: JointForced {
+                first: Arc::clone(&still.first),
+                second: Arc::new(lathe(&wide)?),
+            },
+            spring: Spring {
+                half: JointHalf::Second,
+                shape: SpringShape::Drawn(Drawn {
+                    rest: socket.to_vec(),
+                    bent: wide.to_vec(),
+                    made: Made::Turned,
+                    root: low,
+                }),
+            },
+        },
+        bend: Some(give),
         moves: Moves::Free {
             travel: turn(place, Axis::default(), 0.0, 360.0),
             repeats: Some(8.0),

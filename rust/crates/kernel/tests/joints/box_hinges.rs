@@ -112,7 +112,7 @@ fn both_halves_of_a_box_hinge_and_its_printed_pin_need_no_supports() {
     assert!(pin.overhang(steep()) < 1e-6);
     assert_eq!(pin.shell_count(), 1);
     assert!(pin.bed_contact() > 60.0);
-    let strain = j.strain().unwrap();
+    let strain = j.bend().unwrap().strain;
     assert!(0.019 < strain && strain <= 0.02, "{strain}");
 }
 

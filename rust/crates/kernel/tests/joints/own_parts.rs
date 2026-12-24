@@ -43,3 +43,131 @@ fn a_wall_that_is_added_to_a_snap_fit_is_in_the_way_of_the_bent_hook_too() {
         .unwrap();
     assert_verdict(&bared, "ok");
 }
+
+const FIRST: JointHalf = JointHalf::First;
+const SECOND: JointHalf = JointHalf::Second;
+
+/// The check says that something is so far from what has to spring aside
+#[track_caller]
+fn assert_no_room(j: &Joint, at: std::ops::Range<f64>) {
+    match j.check() {
+        Err(JointFault::SpringBlocked { gap }) => assert!(at.contains(&gap), "{gap}"),
+        _ => panic!("{}", verdict(j)),
+    }
+}
+
+#[test]
+fn a_hook_that_cannot_bend_is_found() {
+    // the hook goes down by 1 mm, 15 mm from its root, and the tip by 1.4 mm
+    let j = snap_fit(hook()).unwrap();
+    let with = |own: &Solid| j.join(FIRST, own).unwrap();
+    // a web along the side of the beam makes it stiff
+    let web = boxed(9.0, 1.6, 3.0, v3(-1.0, 0.0, 5.0));
+    assert_no_room(&with(&web), 0.0..1e-9);
+    // a stop below the beam, on a bridge that goes around the socket
+    let stop = |under: f64| {
+        boxed(1.0, 8.0 - under, 6.0, v3(9.0, -8.0, 0.0))
+            .union(&boxed(12.0, 1.0, 6.0, v3(-2.0, -8.0, 0.0)))
+            .and_then(|s| s.union(&boxed(1.0, 5.0, 6.0, v3(-2.0, -8.0, 0.0))))
+            .unwrap()
+    };
+    // at 10 mm the beam comes down by 0.52 mm
+    assert_no_room(&with(&stop(0.3)), 0.0..0.02);
+    assert_verdict(&with(&stop(0.6)), "ok");
+    // closer than this, a printer joins both
+    assert_no_room(&with(&stop(0.15)), 0.149..0.151);
+    // a part may go up to the round corner at the root
+    let root = boxed(2.8, 1.6, 3.0, v3(-2.0, 0.0, 5.0));
+    assert_verdict(&with(&root), "ok");
+}
+
+#[test]
+fn a_part_of_the_other_half_in_the_way_of_a_hook_is_found() {
+    let j = snap_fit(hook()).unwrap();
+    // a thin tab on the back wall of the socket. The bent tip passes below it, and the one at rest
+    // is above, so the hook cannot spring back
+    let back = j.second().bounds().high.x;
+    let tab = |from: f64| boxed(back - from, 0.1, 6.0, v3(from, -0.34, 0.0));
+    assert_no_room(&j.join(SECOND, &tab(18.4)).unwrap(), 0.0..0.02);
+    // this one ends behind the tip
+    assert_verdict(&j.join(SECOND, &tab(18.8)).unwrap(), "ok");
+}
+
+#[test]
+fn a_tongue_that_cannot_bend_is_found() {
+    use bloodcad_kernel::snap_tongue;
+    let j = snap_tongue(super::shapes::tongue()).unwrap().joint;
+    // the plate is 2 mm thick, and the tongue behind y = -0.3 swings away from the wall by 1.7 mm
+    // at its tip
+    let wall = |away: f64| boxed(8.0, 1.0, 14.0, v3(-4.0, -1.7 - away - 1.0, 1.0));
+    let with = |away| {
+        let base = boxed(8.0, away + 3.0, 2.0, v3(-4.0, -1.7 - away - 1.0, 0.0));
+        j.join(FIRST, &wall(away).union(&base).unwrap()).unwrap()
+    };
+    assert_no_room(&with(1.0), 0.0..0.02);
+    assert_verdict(&with(2.2), "ok");
+}
+
+#[test]
+fn a_rim_that_cannot_widen_is_found() {
+    use bloodcad_kernel::snap_ring;
+    let j = snap_ring(super::shapes::ring()).unwrap();
+    // knobs on the side of a cap, at its closed end and at its rim. The cap prints with its opening
+    // up
+    let b = j.second().bounds();
+    let knob = |from: f64, to: f64| {
+        let knob = boxed(4.0, 4.0, to - from, v3(b.high.x - 0.5, -2.0, from));
+        j.join(SECOND, &knob).unwrap()
+    };
+    assert_verdict(&knob(0.0, 6.0), "ok");
+    assert_no_room(&knob(0.0, b.high.z), 0.0..1e-9);
+}
+
+#[test]
+fn fingers_that_cannot_spread_are_found() {
+    use bloodcad_kernel::ball_joint;
+    let j = ball_joint(super::shapes::ball()).unwrap();
+    let b = j.first().bounds();
+    // a collar on the foot around all fingers, low enough for the stem to swing
+    let high = 0.65 * b.high.z;
+    let collar = |inner: f64| {
+        round(inner + 1.5, high, v3(0.0, 0.0, 0.0), Direction::Z)
+            .cut(&round(inner, b.high.z, v3(0.0, 0.0, 1.0), Direction::Z))
+            .unwrap()
+    };
+    // the fingers go out by a grip of 0.4 mm and the clearance
+    let give = j.bend().unwrap().by;
+    assert_near(give, 0.4 + j.clearance(), 1e-12);
+    let near = j.join(FIRST, &collar(b.high.x + 0.21)).unwrap();
+    assert_no_room(&near, 0.0..0.02);
+    let far = j.join(FIRST, &collar(b.high.x + give + 0.1)).unwrap();
+    assert_verdict(&far, "ok");
+}
+
+#[test]
+fn a_joint_that_gives_way_says_by_how_much() {
+    use bloodcad_kernel::{HingePin, snap_latch, snap_ring, snap_tongue};
+    let by = |j: &Joint| j.bend().map(|b| b.by);
+    // the grip and the gap that is left beside it: 0.8 + 0.2, 0.3 + 0.2 and 1.2 + 0.3
+    let mm = [
+        by(&snap_fit(hook()).unwrap()),
+        by(&snap_ring(super::shapes::ring()).unwrap()),
+        by(&snap_tongue(super::shapes::tongue()).unwrap().joint),
+        by(&snap_latch(super::latches::tested()).unwrap().joint),
+    ];
+    for (found, want) in mm.into_iter().zip([1.0, 0.5, 1.5, 1.1]) {
+        assert_near(found.unwrap(), want, 1e-12);
+    }
+    // each prong gives way by 0.3 mm and the clearance of 0.25 mm
+    let snaps = HingePin::Snaps {
+        allowed_strain: 0.05,
+    };
+    let sizes = HingeSpec {
+        pin: 4.0,
+        thickness: 2.0,
+        ..small_hinge()
+    };
+    let hinge = pin_hinge(sizes, Some(snaps)).unwrap();
+    assert_near(by(&hinge).unwrap(), 0.55, 1e-12);
+    assert_eq!(by(&pin_hinge(sizes, None).unwrap()), None);
+}

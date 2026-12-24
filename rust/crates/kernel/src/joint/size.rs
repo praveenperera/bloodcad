@@ -167,20 +167,6 @@ pub(super) fn joined(by: f64) -> Result<(), JointError> {
     overlap(by, JOINT_HOLD)
 }
 
-/// Refuses a part that stretches by more than `allowed`, both as shares
-pub(super) fn stretch(strain: f64, allowed: f64) -> Result<(), JointError> {
-    let is_share = allowed > 0.0 && allowed < 1.0;
-    if !is_share {
-        Err(JointError::BadSize {
-            name: "allowed strain",
-        })
-    } else if strain > allowed {
-        Err(JointError::TooMuchStrain { strain, allowed })
-    } else {
-        Ok(())
-    }
-}
-
 /// A solid of revolution around the z axis, from corners as radius and height
 pub(crate) fn lathe(section: &[V2]) -> Result<Solid, ShapeError> {
     let profile = Profile::new(Loop::polygon(section)?)?;

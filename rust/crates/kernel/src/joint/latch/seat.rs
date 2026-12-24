@@ -2,17 +2,17 @@
 
 use std::sync::Arc;
 
-use super::super::check::{gap_of, shared_volume, stop};
+use super::super::check::{shared_volume, stop};
 use super::super::shape::slide;
 use super::super::size::JOINT_HOLD;
+use super::super::spring::RESTING;
 use super::super::{
     HeldBy, Joint, JointError, JointFault, JointHalf, JointTravel, Moves, motion_of,
 };
 use super::arm::Arm;
-use super::{PASSES, ROOTED, SnapLatch};
+use super::{ROOTED, SnapLatch};
 use crate::affine::Affine;
 use crate::error::ShapeError;
-use crate::joint::JOINT_OPEN;
 use crate::motion::Motion;
 use crate::placement::Placement;
 use crate::plane::Direction;
@@ -115,11 +115,7 @@ impl Joint {
             let arms = l.latches.iter().enumerate();
             let arms = arms.filter(|&(m, _)| m != k).map(|(_, other)| &other.arm);
             let others: Vec<&Solid> = [&*l.rest].into_iter().chain(arms).collect();
-            // the lid pushes the nose aside as it comes down, and a finger pulls behind the nose, at
-            // the end of the tab or anywhere between
-            for to in latch.shape.pushes() {
-                latch.check_push(&others, to)?;
-            }
+            latch.shape.check_room(latch.place, &others, RESTING)?;
         }
         Ok(())
     }
@@ -227,31 +223,5 @@ impl SeatedLatch {
             tip: place.point(self.tip),
             out: place.direction(self.out),
         })
-    }
-
-    /// Proves that the arm is free at rest, and meets nothing on its way out when it is pushed at
-    /// `to` mm from the wall
-    fn check_push(&self, others: &[&Solid], to: f64) -> Result<(), JointFault> {
-        let out = self.shape.spec.out();
-        let way = self.shape.way(out, to);
-        let mut share = 0.0;
-        loop {
-            let free = self.shape.free(share * out, to)?.moved(self.place.map())?;
-            let gaps = others.iter().map(|o| gap_of(&free, o));
-            let gap = gaps.fold(f64::INFINITY, f64::min);
-            let least = if share == 0.0 {
-                JOINT_OPEN - 1e-6
-            } else {
-                PASSES
-            };
-            if gap < least {
-                return Err(JointFault::ArmBlocked { gap });
-            }
-            if share >= 1.0 {
-                return Ok(());
-            }
-            // no place of the arm can cross the gap before that
-            share = (share + gap / way).min(1.0);
-        }
     }
 }

@@ -198,15 +198,11 @@ pub fn pin_hinge(spec: HingeSpec, pin: Option<HingePin>) -> Result<Joint, JointE
     let c = spec.clearance;
     let h = HingeShape::new(spec, hole_radius(spec.pin, c), c, JOINT_GAP)?;
     let r = h.barrel;
-    let PinFit {
-        bore,
-        extra,
-        strain,
-    } = h.pinned(pin, PinAxis { y: 0.0, z: r })?;
+    let PinFit { bore, extra, bend } = h.pinned(pin, PinAxis { y: 0.0, z: r })?;
     let place = Placement::STILL;
     Ok(Joint {
         extra: Some(extra),
-        strain,
+        bend,
         // the knuckles go between each other from the side
         way_in: vec![slide_in(
             place,

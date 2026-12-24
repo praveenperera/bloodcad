@@ -9,17 +9,18 @@ use std::sync::Arc;
 
 use super::shape::{boxed, held, shifted, slide_in};
 use super::size::{
-    JOINT_GAP, JOINT_OPEN, JOINT_SLANT, JOINT_WALL, joined, size_between, size_from, stretch,
+    JOINT_GAP, JOINT_OPEN, JOINT_SLANT, JOINT_WALL, joined, size_between, size_from,
 };
-use super::{Gives, Joint, JointError, JointForced};
+use super::spring::{Spring, SpringShape, bent};
+use super::{Gives, Joint, JointError, JointForced, JointHalf};
 use crate::placement::Placement;
 use crate::plane::Direction;
 use crate::solid::Solid;
 use crate::trig::tan;
 use crate::vector::v3;
-use arm::Arm;
 use seat::SeatedLatch;
 
+pub(super) use arm::Arm;
 pub use change::LatchChange;
 pub(super) use seat::Latched;
 
@@ -127,7 +128,7 @@ pub struct SnapLatch {
     pub arm: Solid,
     /// The arm as far out as the lid needs it, pulled at the end of its tab
     pub pulled: Solid,
-    /// Arm and lid with a piece of wall, to check or to print as a trial. [`Joint::strain`] is how
+    /// Arm and lid with a piece of wall, to check or to print as a trial. [`Joint::bend`] is how
     /// much the arm stretches
     pub joint: Joint,
     /// What it takes at the nose to pull the arm out of the way of the lid, in N
@@ -160,9 +161,6 @@ const LEDGE: f64 = 1.0;
 const INTO: f64 = 0.4;
 /// How much of the foot has to be on the wall, as a share. An edge of the box may be beveled there
 const ROOTED: f64 = 0.8;
-/// The least gap in mm that an arm keeps on its way out. Closer than this, the proof would take too
-/// many steps
-const PASSES: f64 = 0.02;
 
 /// A latch that is opened often, for a box with a flat lid on any hinge
 ///
@@ -207,7 +205,7 @@ pub fn snap_latch(spec: SnapLatchSpec) -> Result<SnapLatch, JointError> {
     }
     let out = spec.out();
     let strain = 1.5 * t * out / (long * long);
-    stretch(strain, spec.allowed_strain)?;
+    let bend = bent(out, strain, spec.allowed_strain)?;
     let force = spec.modulus * top * t * t * t * out / (4.0 * long * long * long);
     // the same beam pushed farther out has to give way by the same at the nose
     let tab_force = force * 2.0 * long / (3.0 * (long + spec.nose + spec.tab) - long);
@@ -236,12 +234,18 @@ pub fn snap_latch(spec: SnapLatchSpec) -> Result<SnapLatch, JointError> {
     let still = Joint::of(wall.union(&arm)?, lid, place, c);
     let z = Direction::Z;
     let joint = Joint {
-        strain: Some(strain),
+        bend: Some(bend),
         way_in: vec![slide_in(place, z.reversed(), top - rim + 1.0)],
-        gives: Gives::Springs(JointForced {
-            first: Arc::new(wall.union(&pulled)?),
-            second: Arc::clone(&still.second),
-        }),
+        gives: Gives::Springs {
+            forced: JointForced {
+                first: Arc::new(wall.union(&pulled)?),
+                second: Arc::clone(&still.second),
+            },
+            spring: Spring {
+                half: JointHalf::First,
+                shape: SpringShape::Arm(Box::new(shape.clone())),
+            },
+        },
         holds: held([z, z.reversed()], c + 0.05),
         ..still
     };

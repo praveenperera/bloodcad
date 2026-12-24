@@ -89,14 +89,14 @@ fn a_cantilever_snap_fit_bends_within_its_strain_and_holds() {
     let j = snap_fit(hook()).unwrap();
     assert_sound(&j, 0.0);
     // a hook of 1 mm on a beam of 15 mm
-    assert_near(j.strain().unwrap(), 1.5 * 1.6 * 1.0 / 225.0, 1e-12);
+    assert_near(j.bend().unwrap().strain, 1.5 * 1.6 * 1.0 / 225.0, 1e-12);
 }
 
 #[test]
 fn an_annular_snap_fit_stretches_within_its_strain_turns_and_holds() {
     let j = snap_ring(ring()).unwrap();
     assert_sound(&j, 0.0);
-    assert_near(j.strain().unwrap(), 0.5 / 10.2, 1e-12);
+    assert_near(j.bend().unwrap().strain, 0.5 / 10.2, 1e-12);
 }
 
 pub(super) fn ring() -> SnapRingSpec {
@@ -216,7 +216,7 @@ fn a_tongue_snaps_into_a_window_of_its_wall_and_holds_it() {
     // the underside of the hook is 1.5 x 8 mm, and the roof of the window 2 x 8.6 mm
     assert_sound(&s.joint, 29.2);
     // 1.5 x 1.4 x 1.5 / (12.6 x 12.6)
-    assert_near(s.joint.strain().unwrap(), 0.019841, 1e-6);
+    assert_near(s.joint.bend().unwrap().strain, 0.019841, 1e-6);
     // the hook reaches 1.2 mm into the wall, 0.3 mm from a tongue that is 1.4 mm thick. 1.5 mm of
     // slope come after 1 mm
     let (b, w) = (s.tongue.bounds(), s.window.bounds());

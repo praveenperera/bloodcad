@@ -31,7 +31,7 @@ fn a_latch_bends_by_its_beam_and_holds_its_lid() {
     // the level part of the nose reaches 0.9 + 0.0828 mm over 6 mm
     assert_sound(&l.joint, 5.9);
     // 1.5 x 1.6 x 1.1 / 26^2
-    assert_near(l.joint.strain().unwrap(), 0.0039053, 1e-6);
+    assert_near(l.joint.bend().unwrap().strain, 0.0039053, 1e-6);
     // the arm is 12.4 + 0.2 + 0.4 + 1.3 mm high: 2400 x 14.3 x 1.6^3 x 1.1 / (4 x 26^3)
     assert_near(l.force, 2.19949, 1e-4);
     // the end of the tab is 40 mm from the wall: 2 x 26 / (3 x 40 - 26) of that

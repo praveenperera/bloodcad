@@ -5,8 +5,9 @@ use std::sync::Arc;
 
 use super::bend::{Bend, in_pieces};
 use super::shape::{bar, boxed, held, shifted, slide_in};
-use super::size::{JOINT_GAP, JOINT_WALL, joined, size_between, size_from, stretch};
-use super::{Gives, Joint, JointError, JointForced};
+use super::size::{JOINT_GAP, JOINT_WALL, joined, size_between, size_from};
+use super::spring::{Drawn, Made, Spring, SpringShape, bent};
+use super::{Gives, Joint, JointError, JointForced, JointHalf};
 use crate::affine::Affine;
 use crate::path::Loop;
 use crate::plane::Direction;
@@ -95,7 +96,7 @@ pub struct SnapTongue {
 /// A tongue that snaps into a window
 ///
 /// The wall comes down over the tongue, or the tongue goes up into the wall. It bends until its hook
-/// finds the window, and [`Joint::strain`] is how much its outer side stretches then, by the formula
+/// finds the window, and [`Joint::bend`] is how much its outer side stretches then, by the formula
 /// for a straight beam as in [`snap_fit`](super::snap_fit). Press the hook from outside to open it.
 /// The tongue prints upright, so its layers run across it, and it breaks more easily than a
 /// [`snap_fit`](super::snap_fit) that prints on its side. The flat underside of the hook hangs over
@@ -117,7 +118,7 @@ pub fn snap_tongue(spec: SnapTongueSpec) -> Result<SnapTongue, JointError> {
     size_from("length", long, (3.0 * t).max(JOINT_WALL + 2.0 * c))?;
     let hook = spec.grip + gap;
     let strain = 1.5 * t * hook / (long * long);
-    stretch(strain, spec.allowed_strain)?;
+    let give = bent(hook, strain, spec.allowed_strain)?;
 
     let end = long + spec.land + hook / tan(spec.lead * PI / 180.0);
     let bend = Bend {
@@ -138,13 +139,13 @@ pub fn snap_tongue(spec: SnapTongueSpec) -> Result<SnapTongue, JointError> {
         v2(-1.0, t),
     ];
     let half = spec.width / 2.0;
-    let stood = |corners: Vec<V2>| {
-        let up: Vec<V2> = corners.iter().map(|&p| upright(p, t + gap)).collect();
-        bar(Loop::polygon(&up)?, -half, half)
-    };
-    let tongue = stood(beam.to_vec())?;
-    let bent = in_pieces(&beam, long / 40.0);
-    let bent = stood(bent.into_iter().map(|p| bend.at(p)).collect())?;
+    let stood =
+        |corners: &[V2]| -> Vec<V2> { corners.iter().map(|&p| upright(p, t + gap)).collect() };
+    let solid = |corners: &[V2]| bar(Loop::polygon(corners)?, -half, half);
+    let tongue = solid(&stood(&beam))?;
+    let rest = in_pieces(&beam, long / 40.0);
+    let aside: Vec<V2> = rest.iter().map(|&p| bend.at(p)).collect();
+    let (rest, aside) = (stood(&rest), stood(&aside));
     // once the wall is lifted, the hook still has its gap above it
     let top = end + c + gap;
     let window = boxed(
@@ -170,12 +171,24 @@ pub fn snap_tongue(spec: SnapTongueSpec) -> Result<SnapTongue, JointError> {
     let mut holds = held([z, z.reversed()], c + 0.05);
     holds.extend(held([y.reversed(), x, x.reversed()], gap + 0.05));
     let joint = Joint {
-        strain: Some(strain),
+        bend: Some(give),
         way_in: vec![slide_in(place, z.reversed(), end + 1.0)],
-        gives: Gives::Springs(JointForced {
-            first: Arc::new(plate.union(&bent)?.moved(up)?),
-            second: Arc::clone(&still.second),
-        }),
+        gives: Gives::Springs {
+            forced: JointForced {
+                first: Arc::new(plate.union(&solid(&aside)?)?.moved(up)?),
+                second: Arc::clone(&still.second),
+            },
+            spring: Spring {
+                half: JointHalf::First,
+                // on the bed below its plate
+                shape: SpringShape::Drawn(Drawn {
+                    rest: rest.iter().map(|&p| p + v2(0.0, base)).collect(),
+                    bent: aside.iter().map(|&p| p + v2(0.0, base)).collect(),
+                    made: Made::Standing(half),
+                    root: base,
+                }),
+            },
+        },
         holds,
         ..still
     };

@@ -43,9 +43,10 @@ pub enum JointFault {
     /// The foot of a latch is beside the wall and not on it, or the arm is no longer one body with
     /// the half that stays
     ArmLoose,
-    /// The arm of a latch cannot bend, because your own part or another latch is too near
-    ArmBlocked {
-        /// How far that is from the arm at rest or on its way out, in mm. It is 0 if they are one
+    /// What has to spring aside cannot, because your own part or another latch is too near: the hook
+    /// of a beam, the rim of a socket or the arm of a latch
+    SpringBlocked {
+        /// How far that is from the spring at rest or on its way out, in mm. It is 0 if they are one
         gap: f64,
     },
     /// The third part, such as the pin of a hinge, slides out again. What holds it is gone, or
@@ -88,10 +89,10 @@ impl fmt::Display for JointFault {
                 "the latch lets go, and the joint opens up to {value}. Change {change}"
             ),
             Self::ArmLoose => write!(f, "the arm of the latch does not hang on the wall"),
-            Self::ArmBlocked { gap } => {
+            Self::SpringBlocked { gap } => {
                 write!(
                     f,
-                    "something is {gap} mm from the arm of the latch on its way"
+                    "something is {gap} mm from the part that has to spring aside"
                 )
             }
             Self::FallsOut => write!(f, "nothing holds the pin, so it falls out"),

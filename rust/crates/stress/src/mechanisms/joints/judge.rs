@@ -64,7 +64,7 @@ fn judge_parts(v: &mut MechanismVerdict, made: &Made) {
         bent.hold(v, "part first, second\nbodies 1\n");
     }
     // what melts or presses itself in is not apart
-    if j.forced().is_some() && j.strain().is_none() {
+    if j.forced().is_some() && j.bend().is_none() {
         return;
     }
     match j.second().moved(j.place().map()) {

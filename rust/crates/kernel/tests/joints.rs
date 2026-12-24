@@ -116,7 +116,7 @@ fn verdict(j: &Joint) -> String {
         JointFault::Slips { hold } => format!("slips {hold}"),
         JointFault::Unlatched { value, .. } => format!("open at {value:.0}"),
         JointFault::ArmLoose => "loose".into(),
-        JointFault::ArmBlocked { gap } => format!("blocked at {gap:.2}"),
+        JointFault::SpringBlocked { gap } => format!("blocked at {gap:.2}"),
         JointFault::FallsOut => "falls out".into(),
         JointFault::InPieces { half } => format!("{half:?} in pieces"),
         JointFault::Motion(e) => format!("not known: {e}"),

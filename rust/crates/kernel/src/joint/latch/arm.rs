@@ -2,22 +2,29 @@
 
 use std::f64::consts::PI;
 
+use super::super::JointFault;
 use super::super::bend::{Bend, in_pieces};
 use super::super::shape::{bar, boxed, raised};
 use super::super::size::{JOINT_EIGHTH, JOINT_FACET, JOINT_SLANT, JOINT_WALL};
+use super::super::spring::check_way;
 use super::{INTO, SnapLatchSpec};
 use crate::affine::Affine;
 use crate::error::ShapeError;
 use crate::path::{Loop, Path};
+use crate::placement::Placement;
 use crate::profile::Profile;
 use crate::solid::Solid;
 use crate::tolerance::Tolerance;
 use crate::trig::{acos, atan, cos, sin};
 use crate::vector::{ORIGIN, V2, v2, v3};
 
+/// How far the corners of an arm may reach out between two steps of its sweep in mm, which is a tenth
+/// of the least clearance
+const CORNER: f64 = 0.005;
+
 /// What the arm looks like, at rest and at any place on its way out
 #[derive(Clone, Debug)]
-pub(super) struct Arm {
+pub(in super::super) struct Arm {
     pub(super) spec: SnapLatchSpec,
     pub(super) top: f64,
     /// The top of the foot
@@ -163,12 +170,16 @@ impl Arm {
 
     /// Every place that the arm gets to, without its nose
     ///
-    /// The steps are shorter than the arm is thick, so nothing between two of them is left out
+    /// The steps are shorter than the arm is thick, so nothing between two of them is left out but
+    /// what the corners at its end reach past the straight line from one step to the next
     pub(super) fn swept(&self) -> Result<Solid, ShapeError> {
         let out = self.spec.out();
+        // a corner on an arc of this radius rises over a chord by its square / 8 radii
+        let step = (8.0 * self.spec.length * CORNER).sqrt();
+        let step = step.min(self.spec.thickness / 2.0);
         let mut all = self.bar(0.0, self.spec.length)?;
         for to in self.pushes() {
-            let steps = (self.way(out, to) / (self.spec.thickness / 2.0)).ceil();
+            let steps = (self.way(out, to) / step).ceil();
             for k in 1..=steps as usize {
                 all = all.union(&self.bar(out * k as f64 / steps, to)?)?;
             }
@@ -178,7 +189,7 @@ impl Arm {
 
     /// All of the arm that has to stay clear of the box, which is everything but its foot and the
     /// round corner beside that
-    pub(super) fn free(&self, out: f64, to: f64) -> Result<Solid, ShapeError> {
+    fn free(&self, out: f64, to: f64) -> Result<Solid, ShapeError> {
         let RootCorner { start, .. } = self.spec.corner();
         let end = self.spec.end();
         let beyond = boxed(
@@ -188,8 +199,25 @@ impl Arm {
         self.with_nose(out, to)?.intersect(&beyond)
     }
 
+    /// Proves that the arm at a place meets nothing on its way out: neither as the lid pushes the nose
+    /// aside, nor as a finger pulls behind the nose, at the end of the tab or anywhere between
+    pub(in super::super) fn check_room(
+        &self,
+        place: Placement,
+        others: &[&Solid],
+        resting: f64,
+    ) -> Result<(), JointFault> {
+        let out = self.spec.out();
+        for to in self.pushes() {
+            check_way(self.way(out, to), others, resting, |share| {
+                self.free(share * out, to)?.moved(place.map())
+            })?;
+        }
+        Ok(())
+    }
+
     /// The most mm that any place of the arm moves until its nose is `out` mm away, and a little more
-    pub(super) fn way(&self, out: f64, to: f64) -> f64 {
+    fn way(&self, out: f64, to: f64) -> f64 {
         let bend = self.bend(out, to);
         let ways = self.corners.iter().map(|&q| (bend.at(q) - q).len());
         1.1 * ways.fold(out, f64::max)

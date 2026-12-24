@@ -106,11 +106,7 @@ pub fn box_hinge(spec: BoxHingeSpec) -> Result<Joint, JointError> {
         y: edge,
         z: spec.height + c + spec.lid - r,
     };
-    let PinFit {
-        bore,
-        extra,
-        strain,
-    } = h.pinned(Some(spec.held), axis)?;
+    let PinFit { bore, extra, bend } = h.pinned(Some(spec.held), axis)?;
 
     let mut first = boxed(
         v3(spec.length, JOINT_WALL, spec.height),
@@ -138,7 +134,7 @@ pub fn box_hinge(spec: BoxHingeSpec) -> Result<Joint, JointError> {
     };
     Ok(Joint {
         extra: Some(extra),
-        strain,
+        bend,
         way_in: vec![slide_in(shut, Direction::Z.reversed(), 2.0 * r + 1.0)],
         moves: Moves::Free {
             travel: turn(shut, around, 180.0, 0.0),

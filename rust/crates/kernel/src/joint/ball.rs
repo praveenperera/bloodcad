@@ -6,9 +6,10 @@ use std::sync::Arc;
 use super::shape::{boxed, every_way, held, shifted, slide_in, turn};
 use super::size::{
     JOINT_EIGHTH, JOINT_FACET, JOINT_GAP, JOINT_SLANT, JOINT_WALL, joined, lathe, size_between,
-    size_from, stretch,
+    size_from,
 };
-use super::{Gives, Joint, JointError, JointForced, Moves};
+use super::spring::{Drawn, Made, Spring, SpringShape, bent};
+use super::{Gives, Joint, JointError, JointForced, JointHalf, Moves};
 use crate::affine::Affine;
 use crate::gear::polar;
 use crate::path::Path;
@@ -86,7 +87,7 @@ const LEAST_SWING: f64 = 5.0;
 /// swings in every direction, and [`Joint::travel`] swings it around x. Join your part to the end of
 /// the stem and to the foot of the socket
 ///
-/// [`Joint::strain`] takes each finger as a beam as thick as the wall and its curve together. That
+/// [`Joint::bend`] takes each finger as a beam as thick as the wall and its curve together. That
 /// is more than a real finger stretches
 pub fn ball_joint(spec: BallJointSpec) -> Result<Joint, JointError> {
     let (c, wall, r) = (spec.clearance, spec.wall, spec.ball / 2.0);
@@ -114,7 +115,7 @@ pub fn ball_joint(spec: BallJointSpec) -> Result<Joint, JointError> {
     let give = spec.grip + c;
     // a curved finger is as stiff as a thicker flat one
     let strain = 1.5 * (wall + outer * (1.0 - cos(share))) * give / (long * long);
-    stretch(strain, spec.allowed_strain)?;
+    let bend = bent(give, strain, spec.allowed_strain)?;
 
     // the stem leans until it comes to the rim
     let aside = (spec.stem / 2.0 + c + JOINT_FACET) / hole;
@@ -162,7 +163,8 @@ pub fn ball_joint(spec: BallJointSpec) -> Result<Joint, JointError> {
         v2(p.x + give * share.clamp(0.0, 1.0), p.y)
     };
     let region = profile.region(Tolerance::STANDARD)?;
-    let spread: Vec<V2> = region.loops()[0].iter().map(|&p| spread(p)).collect();
+    let rest = region.loops()[0].clone();
+    let spread: Vec<V2> = rest.iter().map(|&p| spread(p)).collect();
 
     let flat = r * sin(low);
     let end = acos(spec.stem / 2.0 / r);
@@ -185,11 +187,22 @@ pub fn ball_joint(spec: BallJointSpec) -> Result<Joint, JointError> {
     let still = Joint::of(first, second, place, c);
     Ok(Joint {
         way_in: vec![slide_in(place, Direction::Z.reversed(), 2.0 * r)],
-        gives: Gives::Springs(JointForced {
-            first: Arc::new(lathe(&spread)?),
-            second: Arc::clone(&still.second),
-        }),
-        strain: Some(strain),
+        gives: Gives::Springs {
+            forced: JointForced {
+                first: Arc::new(lathe(&spread)?),
+                second: Arc::clone(&still.second),
+            },
+            spring: Spring {
+                half: JointHalf::First,
+                shape: SpringShape::Drawn(Drawn {
+                    rest,
+                    bent: spread,
+                    made: Made::Turned,
+                    root: outer - hole * sin(low),
+                }),
+            },
+        },
+        bend: Some(bend),
         moves: Moves::Free {
             travel: turn(place, around, -swing, swing),
             repeats: None,

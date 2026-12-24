@@ -5,7 +5,7 @@ use std::sync::Arc;
 use super::hinge::{HingeShape, JOINT_ROUND};
 use super::shape::{bar, boxed, level_hole, raised, round, shifted, slide_in};
 use super::size::{JOINT_FACET, JOINT_HOLD, JOINT_SLANT, JOINT_WALL, size_between, size_from};
-use super::{Held, HeldBy, JointError, JointExtra, JointHalf, Kept};
+use super::{Held, HeldBy, JointBend, JointError, JointExtra, JointHalf, Kept};
 use crate::affine::Affine;
 use crate::error::ShapeError;
 use crate::path::{Loop, Path};
@@ -55,7 +55,8 @@ const START: f64 = 0.5;
 pub(super) struct PinFit {
     pub(super) bore: Solid,
     pub(super) extra: JointExtra,
-    pub(super) strain: Option<f64>,
+    /// How the prongs of a printed pin give way
+    pub(super) bend: Option<JointBend>,
 }
 
 /// Where the axis of a hinge is in the first half
@@ -274,7 +275,10 @@ impl HingeShape {
             },
         );
         Ok(PinFit {
-            strain: Some(1.5 * thick * out / (long * long)),
+            bend: Some(JointBend {
+                by: out,
+                strain: 1.5 * thick * out / (long * long),
+            }),
             ..fit(bore, flat, axis, low, end, kept)
         })
     }
@@ -367,6 +371,6 @@ fn fit(bore: Solid, pin: Solid, axis: PinAxis, low: f64, long: f64, kept: Kept) 
             way_in: Some(slide_in(place, Direction::X, long + 1.0)),
             kept,
         },
-        strain: None,
+        bend: None,
     }
 }

@@ -165,7 +165,7 @@ pub use joint::{
     BallJointSizes, BallJointSpec, BayonetSizes, BayonetSpec, BearingSpec, BoltLatchSizes,
     BoltLatchSpec, BoxHingeSizes, BoxHingeSpec, DovetailSizes, DovetailSpec, FlatHingeRange,
     FlatHingeSizes, FlatHingeSpec, HingePin, HingeSizes, HingeSpec, InsertSizes, InsertSpec, Joint,
-    JointError, JointExtra, JointFault, JointForced, JointHalf, JointHold, JointTravel,
+    JointBend, JointError, JointExtra, JointFault, JointForced, JointHalf, JointHold, JointTravel,
     LatchChange, NutShape, NutSizes, NutSpec, NutWay, Pocket, SnapFitSizes, SnapFitSpec, SnapLatch,
     SnapLatchSizes, SnapLatchSpec, SnapRingSizes, SnapRingSpec, SnapTongue, SnapTongueSizes,
     SnapTongueSpec, SpringMaterial, ball_joint, bayonet, bearing_seat, bolt_latch, box_hinge,
