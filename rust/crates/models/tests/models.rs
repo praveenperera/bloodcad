@@ -6,7 +6,7 @@ use std::path::Path;
 
 use bloodcad::{Bed, Exceptions, Font, Printer, Subject, Verified, mm};
 use bloodcad_check::{Limits, Verdict, check_parts, read_file};
-use bloodcad_models::{Calibration, Channel, Inputs, Model, Nameplate, Starter};
+use bloodcad_models::{Calibration, Channel, Funnel, Inputs, Model, Nameplate, Screw, Starter};
 use rayon::ThreadPoolBuilder;
 use serde_json::Value;
 use tempfile::TempDir;
@@ -274,4 +274,43 @@ fn every_slot_hole_and_foot_has_the_size_that_its_number_says() {
             assert!((volumes[i + 2] - foot).abs() < 1e-6, "{i}: {volumes:?}");
         }
     }
+}
+
+#[test]
+fn a_funnel_is_open_from_its_mouth_to_its_spout() {
+    let made = made::<Funnel>(&["width=80", "spout=14", "neck=25", "wall=1.6"]);
+    let funnel = made.design().parts()[0].bodies()[0].solid().clone();
+    let size = funnel.bounds().size();
+    assert_eq!([size.x, size.y], [mm(80.0); 2]);
+    assert!((size.z - mm(0.75 * 66.0 + 25.0)).abs() < mm(1e-9));
+    // the spout alone is a ring, whose facets take less than a hundredth of it
+    let ring = PI * (49.0 - 5.4 * 5.4) * 25.0;
+    let mouth = 80.0 * 80.0 - 76.8 * 76.8;
+    let volume = volumes(&made)[0];
+    assert!(
+        volume > ring * 0.99 && volume < ring + mouth * 49.5,
+        "{volume}"
+    );
+    // a rod goes all the way through, and touches nothing
+    let rod = bloodcad::Solid::cylinder(mm(5.0), mm(90.0), (mm(0.0), mm(0.0), mm(-5.0))).unwrap();
+    let fault = funnel.common(&rod).unwrap_err();
+    assert_eq!(fault.code, bloodcad::FaultCode::NothingLeft);
+    assert_eq!(exported(&made).len(), 1);
+}
+
+#[test]
+fn a_nut_turns_on_its_screw_at_every_end_of_the_range() {
+    let all = ["diameter=8", "diameter=20"].iter().flat_map(|diameter| {
+        ["pitch=1.5", "pitch=3"].iter().flat_map(move |pitch| {
+            ["clearance=0.3", "clearance=0.8"].map(|gap| [*diameter, *pitch, gap])
+        })
+    });
+    for sizes in all {
+        let [diameter, pitch, clearance] = sizes;
+        // the check of the gap is part of what holds
+        let made = made::<Screw>(&[diameter, pitch, clearance, "length=25"]);
+        assert_eq!(made.design().parts().len(), 2);
+        assert_eq!(made.design().fits().len(), 1);
+    }
+    assert_eq!(exported(&made::<Screw>(&[])).len(), 2);
 }

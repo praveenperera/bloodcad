@@ -6,7 +6,7 @@ use std::process::Command;
 use std::{env, fs};
 
 use bloodcad::{Exceptions, File, Printer};
-use bloodcad_models::{Channel, Inputs, Model, Nameplate, Starter};
+use bloodcad_models::{Channel, Funnel, Inputs, Model, Nameplate, Screw, Starter};
 use serde::Deserialize;
 use tempfile::TempDir;
 
@@ -318,6 +318,36 @@ fn a_channel_of_any_size_has_the_files_of_its_program() {
             format!("floor={}", chance.between(2, 20, "mm")),
             format!("wall={}", chance.between(2, 10, "mm")),
             format!("tails={}", chance.one_of(&["on", "off"])),
+        ]
+    });
+}
+
+#[test]
+fn a_funnel_of_any_size_has_the_files_of_its_program() {
+    compare_at_random::<Funnel>(|chance| {
+        vec![
+            format!("width={}", chance.between(40, 160, "mm")),
+            format!("spout={}", chance.between(10, 30, "mm")),
+            format!("neck={}", chance.between(5, 60, "mm")),
+            format!(
+                "wall={}",
+                chance.one_of(&["1.2mm", "1.6mm", "2.5mm", "3mm"])
+            ),
+        ]
+    });
+}
+
+#[test]
+fn a_screw_of_any_size_has_the_files_of_its_program() {
+    compare_at_random::<Screw>(|chance| {
+        vec![
+            format!("diameter={}", chance.between(8, 20, "mm")),
+            format!(
+                "pitch={}",
+                chance.one_of(&["1.5mm", "1.75mm", "2mm", "3mm"])
+            ),
+            format!("length={}", chance.between(25, 100, "mm")),
+            format!("clearance={}", chance.one_of(&["0.3mm", "0.4mm", "0.8mm"])),
         ]
     });
 }
