@@ -24,7 +24,8 @@ there is.
 | A box has room exactly when it reaches over no side of the bed and not above it | `over_the_edge` in `checks/layout.rs` | finite numbers, and a bed with sizes above zero. A box below the bed is not asked about |
 | Boxes with a gap between them share no point | `box_gap` in `checks.rs` | finite numbers |
 | The checker calls a surface clean only when every question passed, and faulty whenever something was found | `Report::verdict` in `check/src/report.rs` | all answers, with one fault of each kind |
-| A point is rounded to single precision once, or refused when it is too far away or not a number, and equal bits mean the same place | `single`, `bits` in `print/mesh.rs` | any numbers |
+| A point is rounded to single precision once, or refused when it is too far away or not a number | `is_in_reach` in `print/mesh.rs`, `point_in_file` in `kernel/src/in_file.rs` | any numbers |
+| Points become one in a file exactly when their rounded coordinates are equal | `bits` in `kernel/src/in_file/joined.rs` | any numbers but NaN |
 | Rounding for a file changes nothing the second time, turns no two numbers around, and knows one zero | `round32` in `kernel/src/in_file.rs` | any numbers but NaN |
 | The mirror image of a closed surface has its sides in pairs | `Solid::mirrored` in `kernel/src/solid.rs` | two triangles. The function looks at each side by itself, so by reading, more triangles add nothing new |
 | Copies of triangles that were neighbors stay neighbors | `Copied::side` in `boolean/assembly.rs` | any triangle |

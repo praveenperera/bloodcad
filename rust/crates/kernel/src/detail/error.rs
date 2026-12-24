@@ -80,6 +80,8 @@ pub enum DetailErrorKind {
     OffFace,
     /// The part has more material over the place, which the cut would hit
     Blocked,
+    /// The plane that a drawing falls from lies inside of the part, so it meets no surface on its way
+    StartsInside,
     /// A piece of the part would fall off, as the lip of an inlay closes a hole around it
     Loose,
     /// The surface leans so much that the drawing would stretch more than allowed
@@ -178,6 +180,7 @@ impl fmt::Display for DetailErrorKind {
             Self::TooDeep => "the detail meets itself, as the surface bends too tightly for it",
             Self::OffFace => "part of the drawing has no surface, or nothing behind it",
             Self::Blocked => "the part has more material over the drawing",
+            Self::StartsInside => "the plane that the drawing falls from lies inside of the part",
             Self::Loose => "the lip cuts a piece of the part loose",
             Self::TooSteep => "the surface leans too much for the drawing",
             Self::Creased => "the texture reaches over a sharp edge of the surface",
