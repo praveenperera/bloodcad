@@ -354,6 +354,12 @@ kinds! { $
         CutGrip CutGrips cut_grip all_cut_grip: crate::sdk::CutGrip,
         LaidTexture LaidTextures laid_texture all_laid_texture: crate::sdk::LaidTexture,
         Nozzle Nozzles nozzle all_nozzle: bloodcad::Nozzle,
+        Assembly Assemblies assembly all_assembly: bloodcad::Assembly,
+        Mated AllMated mated all_mated: bloodcad::Mated,
+        Seat Seats seat all_seat: bloodcad::Seat,
+        Mate Mates mate all_mate: bloodcad::Mate,
+        Member Members member all_member: crate::sdk::Member,
+        MemberPair MemberPairs member_pair all_member_pair: crate::sdk::MemberPair,
     }
 }
 

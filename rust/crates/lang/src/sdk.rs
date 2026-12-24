@@ -3,6 +3,7 @@
 //! Nothing here computes a shape or judges one. Where the language is wider than the SDK, such as a gap that can be a class or a
 //! length, a small type here holds what the model wrote until a step that can fail takes it
 
+mod assemblies;
 mod details;
 mod features;
 mod frames;
@@ -28,6 +29,7 @@ use crate::machine::{Cause, Flow, Machine, Raised, halt};
 use crate::source::Span;
 use crate::types::Type;
 
+pub use assemblies::{Member, MemberPair};
 pub use features::FeatureFinder;
 pub use grids::{Graded, Implicit};
 pub use imports::File;
@@ -479,6 +481,7 @@ pub fn registry() -> Registry {
     surfaces::register(&mut all);
     inlays::register(&mut all);
     frames::register(&mut all);
+    assemblies::register(&mut all);
     imports::register(&mut all);
     printing(&mut all);
     designs(&mut all);
@@ -1232,6 +1235,14 @@ fn descriptions(all: &mut Registry) {
         ["finder", "face"],
         |own: FaceFinder, face: FaceFinder| own.with(face, |own, face| own.beside(face)),
     );
+    all.function(
+        "at",
+        "faces that go through a point",
+        ["finder", "place"],
+        |own: FaceFinder, place: Point3| {
+            own.with((), move |own, ()| own.at_distance(Length::ZERO, place))
+        },
+    );
     shared_conditions! { all FaceFinder Face "faces" }
 
     conditions! { all EdgeFinder:
@@ -1263,6 +1274,14 @@ fn descriptions(all: &mut Registry) {
         },
     )
     .in_order();
+    all.function(
+        "at",
+        "edges that go through a point",
+        ["finder", "place"],
+        |own: EdgeFinder, place: Point3| {
+            own.with((), move |own, ()| own.at_distance(Length::ZERO, place))
+        },
+    );
     shared_conditions! { all EdgeFinder Edge "edges" }
 
     conditions! { all CornerFinder:

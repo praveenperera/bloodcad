@@ -293,6 +293,18 @@ Some shapes have no exact step. These work on a grid of cells:
 - A wall, bar or gap needs two cells, and a thinner one is refused. Half the cell takes 8 times the memory. The grid rounds sharp edges, so cut
   holes for screws afterwards. A check that is closer than the error of the grid gets no answer
 
+## Parts that go together
+
+- `assembly("toy", parts: [tray, wheel])?.mated(mates, held: [tray])?` puts parts in their places, so nobody works out where a lid goes. What is in
+  `held` stays. `.parts()?` gives the parts for a design, each in its new place
+- A seat is where a part meets another one: `face.seat(of: tray)?` is the plane of a flat face or the axis of a round one. The face is found on the
+  solid that the part is made of. Edges, planes, axes and points have seats too
+- The seat before the dot stays, and the part of the other one goes to it: `pin.concentric(bore)?`, `top.coincident(under)?`,
+  `top.distance(under, gap: 0.3mm)?`, `top.angle(side, angle: 90deg)?`
+- `mated.freedom_of(wheel)?` counts the ways that a part can still move, of six. A wheel on its pin has one
+- `mated.assembly().check_clearance(least: 0.15mm, touching: [pair(lid, box)])?` refuses parts that overlap or come too close
+- A part stands for its name in all of these. Give a rough `place:` where several places would be right
+
 ## Text and long parts
 
 - `font.draw(text, size, align: .Center)?` gives a `Drawing` from an `input font: Font = "file.ttf"`. Let raised letters begin a little inside of

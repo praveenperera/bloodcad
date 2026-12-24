@@ -6,7 +6,7 @@ use bloodcad::{Fault, FaultCode};
 const HALF: &str = "a turned part takes half of its section, with the distance from the axis as x and the height as y: `half.revolve(around: Z, on: FRONT)?`";
 
 /// What the SDK says to those who write Rust, and what works in a model or on the command line
-const HERE: [(&str, &str); 5] = [
+const HERE: [(&str, &str); 6] = [
     (
         "take one of `solids`, or join them with `Solid::join_all`",
         "`parts()` gives its parts, and `solids()?` the bodies of a part. Take one of them, or join them with `join_all(solids)?`",
@@ -15,6 +15,10 @@ const HERE: [(&str, &str); 5] = [
     ("`FrameBodies::Several`", "`bodies: .Several`"),
     ("`Off`", "`.Off`"),
     ("`export_anew`", "`--anew`"),
+    (
+        "such as with `Seat::axis`",
+        "as in `axis(through: place, along: Z).seat(of: lid)`",
+    ),
 ];
 
 /// A hint of the SDK as it holds in a model
