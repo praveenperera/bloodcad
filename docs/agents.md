@@ -3,7 +3,7 @@
 BloodCAD makes parts for a 3D printer. A part is a small program with named sizes. One command builds and checks it, and writes the
 files that OrcaSlicer opens.
 
-1. **Read [quick.md](quick.md) as a whole.** It has a complete model, the traps of the language and the calls, which is enough to write most
+1. **Read [quick.md](quick.md) as a whole.** It has a complete model, the traps of the language and the calls, enough to write most
    parts. Your first model can come right after it.
 2. **Look up the rest, instead of reading the other pages.** They hold more than 400 kB, and one can cost more than your whole part. This prints only the answer:
 
@@ -14,7 +14,7 @@ files that OrcaSlicer opens.
    scripts/guide.sh models.md#fits                   # a section that a page or an answer names
    ```
 
-   If your words find nothing, it lists [all tasks](topics.md) without any.
+   Without words it lists [all tasks](topics.md).
 3. **Look up only the two or three calls that the main body needs, then write it** and `check` it. Every answer stays in your context and
    costs again at each later step. For dimensions, tests, pictures, printing and measuring, quick.md is enough for most parts. Look
    those up when something about them fails.
@@ -23,7 +23,8 @@ files that OrcaSlicer opens.
 
 ## Where to work
 
-- **In a clone of this repository**, the commands of quick.md work as they stand. If `blood` is missing, [set it up](start.md#set-up) first.
+- **In a clone**, the commands of quick.md work as they stand. If `blood` is missing, [set it up](start.md#set-up) first.
+  A model has to be a real folder in `models/` there, no link
 - **For designs that you keep**, take a folder of your own. This also installs the compiler:
 
   ```sh
@@ -40,7 +41,7 @@ files that OrcaSlicer opens.
 
 - `check --ends` passes, or in your own folder `./bloodcad.sh check bitstand --ends`: every size works at both ends of its range
 - Each `WARN` has an answer: another way up, supports, a brim, or a reason why it prints
-- You looked at `pictures/overview.png`, and each feature of the request is there, on the right side and open where it should be
+- You looked at `pictures/overview.png`: each feature of the request is there, on the right side, open where it should be
 - OrcaSlicer sliced the 3MF file. `ready` does that. In a clone it is `blood run orca.main -- check FILE.3mf`, with Docker
 - The person knows which sizes you chose, which side lies on the bed, and that fits are guesses until
   [their printer is measured](printers.md)
