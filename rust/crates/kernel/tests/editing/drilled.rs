@@ -546,7 +546,7 @@ fn a_blind_hole_moves_down_as_far_as_there_is_material() {
     let FeatureKind::Hole { depth, .. } = only_holes(&deep)[0].kind() else {
         panic!("no hole");
     };
-    assert_near(depth, 19.5);
+    assert_near(depth, 19.5, 1e-9);
     // it would come out of the lower face, or end in a hollow on its way
     let hollow = cube([10.0, 10.0, 4.0], [25.0, 15.0, 3.0]);
     let hollowed = without(&part, &hollow);
