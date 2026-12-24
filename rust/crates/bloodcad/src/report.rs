@@ -211,6 +211,9 @@ pub struct Answer {
     pub evidence: Vec<String>,
     /// The filament that an answer about strength is about, as its profile names it
     pub filament: Option<String>,
+    /// What to know about that filament before it prints, such as another recipe that is sold in its place. It changes
+    /// no verdict, and the text has it too
+    pub filament_warnings: Vec<String>,
 }
 
 impl Answer {
@@ -229,6 +232,7 @@ impl Answer {
             gaps: Vec::new(),
             evidence: Vec::new(),
             filament: None,
+            filament_warnings: Vec::new(),
         }
     }
 

@@ -117,7 +117,7 @@ Only the safety has a default. It is 2, and every answer shows it.
 | `not_clear` | The range crosses a limit, or the evidence is too weak to decide |
 | `not_supported` | The model does not cover the part, or a measurement is missing. The text names it |
 
-`report.json` has the verdict, the range, the weakest place, the assumptions, the filament as its profile names it, each measurement with its source, and each gap. The digest covers the load and the profile.
+`report.json` has the verdict, the range, the weakest place, the assumptions, the filament as its profile names it, each measurement with its source, each gap, and what to know about the filament before it prints. Such a warning changes no verdict: the maker may sell another recipe in its place, or editions of its data sheet contradict each other. The text has it too. The digest covers the load and the profile.
 
 ## What counts as evidence
 

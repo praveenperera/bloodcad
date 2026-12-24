@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use bloodcad::strength::{
     Date, Known, Lasts, LineWay, Lines, Measurement, PrintSettings, Product, Profile, ProfileKind,
-    Property, Pulled, Reading, Service, Source, Specimen, Temperature, Treated, Values, WhoseData,
+    Property, Pulled, Reading, Service, Source, Specimen, Temperature, Treated, Values, Warning,
+    WhoseData,
 };
 use bloodcad::{
     Answer, Body, Color, Design, Direction, Exceptions, FaultCode, Filament, Force, Holding,
@@ -202,6 +203,61 @@ fn the_digest_covers_the_load_and_the_profile() {
     assert_eq!(of(24.0, 5.0), of(24.0, 5.0));
     assert_ne!(of(24.0, 5.0), of(24.0, 6.0));
     assert_ne!(of(24.0, 5.0), of(25.0, 5.0));
+
+    // each piece of what is asked, and of what is known about the filament
+    let plain = || holding(5.0, Lasts::Moment);
+    let known = || Profile::clone(&profile(Some(24.0)));
+    let digest = |asks: Holding, known: Profile| {
+        design(arm(&white().with_profile(&Arc::new(known))), asks).digest()
+    };
+    let replaced = Warning::Replaced {
+        name: "PLA Test".into(),
+        by: "PLA Test 2".into(),
+        place: "the page of the maker".into(),
+        strengths: Vec::new(),
+    };
+    let long = Lasts::For(Positive::new(Time::minutes(60.0)).unwrap());
+    let all = [
+        digest(plain(), known()),
+        digest(holding(5.0, long), known()),
+        digest(plain().with_safety(3.0).unwrap(), known()),
+        digest(plain(), known().with_warnings(vec![replaced])),
+        design(arm(&white()), plain()).digest(),
+    ];
+    for (n, a) in all.iter().enumerate() {
+        assert!(all[..n].iter().all(|b| a != b), "{n}");
+    }
+    assert_eq!(all[0], of(24.0, 5.0));
+}
+
+/// Another recipe may be on the spool, which no number shows. So the text says it, and the verdict stays
+#[test]
+fn a_warning_about_the_filament_comes_with_the_answer() {
+    let of = |warnings: Vec<Warning>| {
+        let known = Profile::clone(&profile(Some(24.0))).with_warnings(warnings);
+        asked(
+            arm(&white().with_profile(&Arc::new(known))),
+            holding(1.0, Lasts::Moment),
+        )
+    };
+    let plain = of(Vec::new());
+    assert_eq!(plain.verdict, Verdict::Holds, "{plain}");
+    assert!(plain.filament_warnings.is_empty());
+    let warned = of(vec![Warning::Replaced {
+        name: "PLA Test".into(),
+        by: "PLA Test 2".into(),
+        place: "the page of the maker".into(),
+        strengths: Vec::new(),
+    }]);
+    assert_eq!(warned.verdict, plain.verdict);
+    let says = "only for spools with the name PLA Test. Its maker replaces it by PLA Test 2, which is another recipe \
+                (the page of the maker)";
+    assert_eq!(warned.filament_warnings, [says]);
+    let shown = warned.to_string();
+    assert!(
+        shown.ends_with(&format!(". Warning about the filament: {says}")),
+        "{shown}"
+    );
 }
 
 #[test]

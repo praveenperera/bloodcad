@@ -313,6 +313,10 @@ fn told(found: &Found) -> Answer {
     for gap in &out.gaps {
         text += &format!(". {gap}");
     }
+    out.filament_warnings = found.warnings().iter().map(ToString::to_string).collect();
+    for warning in &out.filament_warnings {
+        text += &format!(". Warning about the filament: {warning}");
+    }
     let limits = found.limits().iter().flat_map(Limit::evidence);
     let stiffness = found.stiffness().into_iter().flat_map(Stiffness::evidence);
     for m in limits.chain(stiffness).map(ToString::to_string) {
