@@ -7,7 +7,7 @@ use crate::topology::short::{Short, ShortPlace};
 use crate::vector::V3;
 
 /// How far a direction may be off, and nothing for one that has to be exact
-pub(super) struct UpTo(pub(super) f64);
+pub(crate) struct UpTo(pub(crate) f64);
 
 impl fmt::Display for UpTo {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -20,7 +20,7 @@ impl fmt::Display for UpTo {
 }
 
 /// A distance from a place
-pub(super) struct Away(pub(super) f64, pub(super) V3);
+pub(crate) struct Away(pub(crate) f64, pub(crate) V3);
 
 impl fmt::Display for Away {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -29,7 +29,7 @@ impl fmt::Display for Away {
 }
 
 /// A box between two corners
-pub(super) struct Inside(pub(super) V3, pub(super) V3);
+pub(crate) struct Inside(pub(crate) V3, pub(crate) V3);
 
 impl fmt::Display for Inside {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -39,7 +39,7 @@ impl fmt::Display for Inside {
 }
 
 /// A plane by a place and its direction
-pub(super) struct InPlane(pub(super) Plane);
+pub(crate) struct InPlane(pub(crate) Plane);
 
 impl fmt::Display for InPlane {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

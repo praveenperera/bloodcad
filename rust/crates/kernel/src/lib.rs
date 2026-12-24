@@ -23,6 +23,7 @@ mod error;
 mod exact;
 mod faces;
 mod facet;
+mod features;
 mod field;
 mod file_mesh;
 mod fold;
@@ -66,6 +67,10 @@ pub use curve::{Curve, CurveKind, OnCurve};
 pub use drawing::{CornerJoin, Drawing, FillRule};
 pub use error::{Excess, Place, ShapeError, ShapeErrorKind};
 pub use faces::{END_FACE, FaceName, FaceNameError, FaceNameErrorKind, FaceNumber, START_FACE};
+pub use features::{
+    Feature, FeatureFinder, FeatureKind, FeatureRule, FeatureShape, Features, HoleEnd,
+    OutlineShape, RoundRow, RoundStep, RowEnd, RowLong, ShaftFlat,
+};
 pub use field::error::{CellLimit, FieldError, FieldErrorKind, ThinSpot};
 pub use field::grid::{Grid, MOST_SAMPLES, Sampling};
 pub use field::{Blend, Field, ThinParts, voxel_cut, voxel_intersect, voxel_union};

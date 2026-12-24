@@ -3,11 +3,11 @@
 mod curvature;
 mod edges;
 mod faces;
-mod finder;
+pub(crate) mod finder;
 mod found;
 mod loops;
 mod near;
-mod short;
+pub(crate) mod short;
 mod summary;
 
 use crate::budget::check_budget;
@@ -61,6 +61,13 @@ id! {
 pub(crate) struct Grouping {
     solid: Mark,
     groups: Mark,
+}
+
+impl Grouping {
+    /// The solid that it groups
+    pub(crate) fn solid(self) -> Mark {
+        self.solid
+    }
 }
 
 /// The faces, edges and corners of one solid
@@ -171,6 +178,10 @@ impl<'s> Topology<'s> {
     /// The solid that was grouped
     pub fn solid(&self) -> &'s Solid {
         self.solid
+    }
+
+    pub(crate) fn grouping(&self) -> Grouping {
+        self.of
     }
 
     /// The face that each triangle went to

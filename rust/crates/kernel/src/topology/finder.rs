@@ -4,7 +4,7 @@ mod corners;
 mod edges;
 mod faces;
 mod walks;
-mod words;
+pub(crate) mod words;
 
 use std::cmp::Ordering;
 use std::fmt;
@@ -167,13 +167,16 @@ impl<R: Rule> Finder<R> {
 impl<R: Rule + fmt::Display> Finder<R> {
     /// The part that lacks the least, or nothing when there are no parts or one fits. Of those
     /// that lack equally many things, the one whose sizes are the least off
-    pub(super) fn near_miss<'t, I: Id>(
+    pub(crate) fn near_miss<'p>(
         &self,
-        t: &'t Topology<'_>,
-        parts: &'t Table<I, R::Part>,
-    ) -> Result<Option<NearMiss<'t, R::Part>>, InspectError> {
+        t: &Topology<'_>,
+        parts: impl IntoIterator<Item = &'p R::Part>,
+    ) -> Result<Option<NearMiss<'p, R::Part>>, InspectError>
+    where
+        R::Part: 'p,
+    {
         let tests = self.tests(t)?;
-        let mut best: Option<(usize, f64, NearMiss<'t, R::Part>)> = None;
+        let mut best: Option<(usize, f64, NearMiss<'p, R::Part>)> = None;
         for part in parts {
             let missing: Vec<Miss> = tests
                 .iter()
@@ -303,19 +306,19 @@ impl<T> Ordered<T> {
 
 /// A size and how far it may be off, both checked
 #[derive(Clone, Copy)]
-struct NearSize {
-    size: f64,
+pub(crate) struct NearSize {
+    pub(crate) size: f64,
     slack: f64,
 }
 
 impl NearSize {
-    fn new(size: f64, slack: f64) -> Result<Self, InspectError> {
+    pub(crate) fn new(size: f64, slack: f64) -> Result<Self, InspectError> {
         check_size(size)?;
         check_size(slack)?;
         Ok(Self { size, slack })
     }
 
-    fn fits(self, found: f64) -> bool {
+    pub(crate) fn fits(self, found: f64) -> bool {
         (found - self.size).abs() <= self.slack
     }
 }
@@ -329,7 +332,7 @@ fn check_size(x: f64) -> Result<(), InspectError> {
 }
 
 /// An angle from 0 to 180 degrees, in radians
-fn checked_angle(degrees: f64) -> Result<f64, InspectError> {
+pub(crate) fn checked_angle(degrees: f64) -> Result<f64, InspectError> {
     if (0.0..=180.0).contains(&degrees) {
         Ok(degrees * std::f64::consts::PI / 180.0)
     } else {
@@ -337,7 +340,7 @@ fn checked_angle(degrees: f64) -> Result<f64, InspectError> {
     }
 }
 
-fn check_place(p: V3) -> Result<(), InspectError> {
+pub(crate) fn check_place(p: V3) -> Result<(), InspectError> {
     if p.is_in_reach() {
         Ok(())
     } else {
@@ -346,13 +349,13 @@ fn check_place(p: V3) -> Result<(), InspectError> {
 }
 
 /// The box with two opposite corners, a little larger
-fn checked_box(a: V3, b: V3) -> Result<Bounds, InspectError> {
+pub(crate) fn checked_box(a: V3, b: V3) -> Result<Bounds, InspectError> {
     check_place(a)?;
     check_place(b)?;
     Ok(Bounds::of(&[a, b]).grown(PLACE))
 }
 
-fn is_in(room: Bounds, p: V3) -> bool {
+pub(crate) fn is_in(room: Bounds, p: V3) -> bool {
     room.touches(Bounds::point(p))
 }
 

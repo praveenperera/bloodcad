@@ -5,7 +5,7 @@ use std::fmt;
 use crate::vector::V3;
 
 /// A number with up to four decimals
-pub(super) struct Short(pub(super) f64);
+pub(crate) struct Short(pub(crate) f64);
 
 impl fmt::Display for Short {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -16,7 +16,7 @@ impl fmt::Display for Short {
 }
 
 /// A place or a direction
-pub(super) struct ShortPlace(pub(super) V3);
+pub(crate) struct ShortPlace(pub(crate) V3);
 
 impl fmt::Display for ShortPlace {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
