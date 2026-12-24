@@ -158,6 +158,13 @@ fn every_file_reads_back_clean_and_with_its_parts_where_they_belong() {
         "parts.json",
         "report.json",
         "part-order.json",
+        "pictures/assembled.png",
+        "pictures/plate-1.png",
+        "pictures/plate-2.png",
+        "pictures/parts/base.png",
+        "pictures/parts/peg.png",
+        "pictures/parts/sign.png",
+        "pictures/overview.png",
     ];
     assert_eq!(names, wanted.map(Path::new));
     assert_eq!(made.saved.written, wanted);
@@ -276,7 +283,14 @@ fn the_folder_has_each_part_the_way_it_prints_and_where_it_goes() {
 
     // without the second leg, its files stay and are named, and the list has only the other parts
     let fewer = export(bench(1), out).unwrap().saved;
-    assert_eq!(fewer.leftover, ["parts/leg-2.stl", "assembled/leg-2.stl"]);
+    assert_eq!(
+        fewer.leftover,
+        [
+            "parts/leg-2.stl",
+            "assembled/leg-2.stl",
+            "pictures/parts/leg-2.png"
+        ]
+    );
     assert!(fewer.unchanged.contains(&"assembled/leg-1.stl".into()));
     let list = fs::read_to_string(out.join("parts.json")).unwrap();
     assert!(list.contains("assembled/leg-1.stl") && !list.contains("leg-2"));
@@ -434,7 +448,13 @@ fn a_fresh_export_forgets_the_parts_from_before_and_keeps_what_somebody_changed(
     let saved = second.export_anew(out).unwrap().saved;
     assert_eq!(
         saved.removed,
-        ["parts/one.stl", "assembled/one.stl", "assembled/spare.stl"]
+        [
+            "parts/one.stl",
+            "assembled/one.stl",
+            "assembled/spare.stl",
+            "pictures/parts/one.png",
+            "pictures/parts/spare.png"
+        ]
     );
     assert_eq!(saved.leftover, ["parts/spare.stl"]);
     assert_eq!(fs::read(out.join("parts/spare.stl")).unwrap(), [1, 2, 3]);

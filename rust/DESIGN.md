@@ -11,7 +11,7 @@ repository stay as the reference that results are compared with.
 | `units` | quantities, dimensions, the table of units | nothing here |
 | `kernel` | solids, drawings, Booleans, rounds, text outlines, measuring. Plain `f64` in mm and degrees | nothing here |
 | `files` | readers and writers for the files of other programs. Plain `f64` in mm | `kernel` |
-| `bloodcad` (SDK) | typed geometry, sizes, printers and fits, designs, requirements, verification, files | `units`, `kernel`, `files`, `check` |
+| `bloodcad` (SDK) | typed geometry, sizes, printers and fits, designs, requirements, verification, files, pictures of a design | `units`, `kernel`, `files`, `check`, `view` |
 | `check` | reads finished files and judges them against facts | nothing here, on purpose |
 | `view` | pictures of parts as PNG files, and the program that draws them | `kernel`, `files` |
 | `compare` | compares the exports of two engines, and exports with frozen results of the reference | `check` |
@@ -96,6 +96,8 @@ Inputs (declared sizes with ranges) + Printer
   and one that is stopped leaves each file whole, old or new. The same design gives the same bytes
 - 3MF files, STL files and `parts.json` are those of the Blood packages, entry by entry. Only the compressed bytes of an
   archive differ, as another library packs them
+- An export draws the design too. The pictures come from the same solids as the files, and what they show as wrong is a note and
+  no answer: the checks decide
 - A folder of files holds the digest. A command that reads it later compares, and calls a stale report stale
 - A requirement has four answers: `Holds`, `Fails`, `NotClear` (the range of the measurement crosses the limit) and
   `NotSupported` (the model of the world does not cover it). Export needs `Holds` for all, unless the caller names an exception,

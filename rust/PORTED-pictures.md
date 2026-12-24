@@ -1,9 +1,9 @@
 # Pictures in Rust
 
-What became of the Blood package `view/`, which draws parts as PNG files. "Same" means the same color in every pixel and the same words in
-the heading and on the command line.
+What became of the Blood package `view/`, which draws parts as PNG files, and of the pictures that `kit/` makes of a design. "Same"
+means the same color in every pixel and the same words in the heading and on the command line.
 
-| Blood (`view/`) | Rust (`crates/view/src`) | State |
+| Blood (`view/`, others named) | Rust (`crates/view/src`, others named) | State |
 | --- | --- | --- |
 | `space`, `text` | `camera.rs`, `words.rs`. Points and boxes are those of the kernel | same |
 | `mesh`, `stl`, `solid` | `mesh.rs`, `mesh/shells.rs`. `files` reads STL files | same |
@@ -16,8 +16,9 @@ the heading and on the command line.
 | `pane`, `annotate` | `camera.rs`, `pane.rs`, `pane/{outline,annotate,marks}.rs`, `scene.rs`, `paint.rs` | same |
 | `sheet` | `sheet.rs`, `sheet/{layout,heading}.rs`, `error.rs` | same |
 | `main`, `folder` | the program `bloodcad-view`: `main.rs`, `args.rs`, `program.rs`, `folder.rs` | same pictures, own words for errors |
+| `kit/pictures.blood` | `crates/bloodcad/src/pictures.rs`: `Verified::pictures`. `export` writes them too | same names, sizes and views |
 
-`docs/pictures.md` shows the program and the library.
+`docs/pictures.md` shows the pictures of a design, the program and the library.
 
 ## Compared
 
@@ -38,7 +39,8 @@ COUNTS
 
 ## Left out
 
-- Pictures of a design, which `kit/pictures.blood` makes, and those of a movement. Both build on this crate
+- Pictures of a movement. They need the parts of a design in more than one place, and a scene of their own beside
+  `assembled` and `plate`
 
 ## Not proven
 

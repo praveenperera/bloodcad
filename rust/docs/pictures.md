@@ -1,8 +1,40 @@
 # Pictures of parts
 
-A wall may be missing or a hole may end too early, and numbers do not show it. `bloodcad-view` draws the finished files as one PNG with
-several views, sizes, and a cut through the middle. It needs no graphics card, window or network.
+A wall may be missing or a hole may end too early, and numbers do not show it. So every export draws the design too. The heading of a
+picture has the sizes and names what is wrong, and red marks show where.
 
+| File | Shows |
+| --- | --- |
+| `pictures/overview.png` | all parts, for a first look. It has up to twelve |
+| `pictures/assembled.png` | the finished object from six sides, one of them cut open |
+| `pictures/plate-1.png` | a plate on the bed of the printer, one picture for each |
+| `pictures/parts/NAME.png` | a part the way it prints, with its overhangs in orange |
+
+Parts have the colors of their filaments. What a picture says is wrong does not stop an export, as the checks decide that. `Export::notes`
+has it in words. `pictures` draws the same without a folder:
+
+```rust
+use bloodcad::{Design, Exceptions, Part, Point3, Printer, Solid, mm};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let post = Solid::cylinder(mm(20.0), mm(12.0), Point3::ORIGIN)?;
+    let cap = Solid::cylinder(mm(24.0), mm(4.0), (mm(60.0), mm(0.0), mm(0.0)))?;
+    let parts = vec![Part::new("post", &post)?, Part::new("cap", &cap)?];
+    let design = Design::new(&Printer::unmeasured(), parts, vec![], vec![])?;
+
+    let pictures = design.verify(&Exceptions::none())?.pictures()?;
+    let names: Vec<&str> = pictures.files.iter().map(|f| f.path()).collect();
+    assert_eq!(names[0], "pictures/assembled.png");
+    assert_eq!(names[4], "pictures/overview.png");
+    assert!(pictures.notes.is_empty());
+    Ok(())
+}
+```
+
+## Pictures of files
+
+`bloodcad-view` draws finished files as one PNG with several views and a cut through the middle. It needs no graphics card, window or
+network.
 ```sh
 bloodcad-view base.stl lid.stl -o parts.png                    # six views of two files
 bloodcad-view out/box -o plate.png --plate 1                   # a folder with parts.json, as it lies on the plate
@@ -10,8 +42,8 @@ bloodcad-view base.stl -o cut.png --cut x=12 --sides cut,open  # where a wall is
 bloodcad-view base.stl -o hole.png --features --zoom 20,8,5,6  # 6 mm around a place, with the holes numbered
 ```
 
-The heading names what is wrong, and red marks show where: two parts in the same place, a surface that is not closed, or a part that
-floats over its plate. The command prints the same words. A broken file gives no picture but with `--flawed`, which shows its open edges.
+It finds two parts in the same place, a surface that is not closed, and a part that floats over its plate, and prints what the heading
+says. A broken file gives no picture but with `--flawed`, which shows its open edges.
 
 The library `bloodcad_view` gives the same sheets to a program:
 
