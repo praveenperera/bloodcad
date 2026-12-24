@@ -2,10 +2,9 @@
 
 use std::ops::ControlFlow;
 
-use bloodcad_kernel::{self as kernel, Bounds, Mesh as Triangles, ShapeErrorKind, Solid, V3};
+use bloodcad_kernel::{BallRoom, Bounds, Mesh as Triangles, ShapeError, ShapeErrorKind, Solid, V3};
 
 use super::project::Body;
-use super::room::has_room;
 use crate::fault::{Fault, FaultCode, Result};
 use crate::text::short;
 
@@ -201,24 +200,45 @@ fn solids_of(b: &Body) -> Result<Vec<Solid>> {
 
 /// The volume that two solids share, or zero when it is nowhere thicker than the rounding in files
 fn shared_volume(a: &Solid, b: &Solid, of_a: &Body, of_b: &Body) -> Result<f64> {
-    match a.intersect(b) {
-        Ok(s) if is_thick(&s) => Ok(s.volume()),
-        Ok(_) => Ok(0.0),
-        Err(e) if e.kind == ShapeErrorKind::Nothing => Ok(0.0),
-        Err(e) => {
-            let reason = format!(
-                "it is so close to body \"{}\" that an overlap cannot be ruled out. Move one of them slightly ({})",
-                of_b.id.as_str(),
-                e.kind
-            );
-            Err(Fault::new(FaultCode::Overlap, subject(of_a), reason))
-        }
+    let unclear = |why: String| {
+        let reason = format!(
+            "it is so close to body \"{}\" that an overlap cannot be ruled out. Move one of them slightly ({why})",
+            of_b.id.as_str(),
+        );
+        Err(Fault::new(FaultCode::Overlap, subject(of_a), reason))
+    };
+    let shared = match a.intersect(b) {
+        Ok(shared) => shared,
+        Err(e) if e.kind == ShapeErrorKind::Nothing => return Ok(0.0),
+        Err(e) => return unclear(e.kind.to_string()),
+    };
+    match thickness_of(&shared) {
+        Ok(Thickness::Overlap) => Ok(shared.volume()),
+        Ok(Thickness::Rounding) => Ok(0.0),
+        Ok(Thickness::Unknown) => unclear("what they share has too much detail".into()),
+        Err(e) => unclear(e.kind.to_string()),
     }
 }
 
-/// Whether a ball with the diameter `THIN` fits into a solid
-///
-/// An average would hide a deep spot next to a wide thin one
-fn is_thick(s: &kernel::Solid) -> bool {
-    2.0 * s.volume() > THIN * s.area() || has_room(s, THIN / 2.0)
+/// How thick the material is that two bodies share
+enum Thickness {
+    /// Somewhere more than `THIN`
+    Overlap,
+    /// Nowhere more than the rounding in files
+    Rounding,
+    /// The search gave up
+    Unknown,
+}
+
+/// Looks for a place where a ball with the diameter `THIN` fits. An average would hide a deep spot
+/// next to a wide thin one
+fn thickness_of(shared: &Solid) -> std::result::Result<Thickness, ShapeError> {
+    if 2.0 * shared.volume() > THIN * shared.area() {
+        return Ok(Thickness::Overlap);
+    }
+    Ok(match shared.room_for_ball(THIN / 2.0)? {
+        BallRoom::Found(_) => Thickness::Overlap,
+        BallRoom::Nowhere => Thickness::Rounding,
+        BallRoom::Unknown => Thickness::Unknown,
+    })
 }
