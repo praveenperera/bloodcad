@@ -219,6 +219,17 @@ fn build() -> Result<Design> {
 - `part.without_faces(faces().cylinder().with_radius(5mm))?` takes rounds, holes, pockets and bosses away again, when all of their faces are chosen
 - Round late, and drill after that where a rim has to stay sharp. The steps after a round have more faces to choose from
 
+## Walls, plates and offsets
+
+- `solid.shell(open: faces().facing(Z), wall: 2mm)?` hollows a part out. The outside keeps its size, and the faces that you name stay open.
+  `solid.hollow(wall: 2mm)?` leaves the space closed. `solid.shell_around(open: .., wall: 2mm)?` puts the wall outside and takes the part away
+- `solid.offset(0.2mm)?` grows the whole part, as for the room around it, and shrinks it for a distance below zero.
+  `solid.move_faces(faces().facing(Z), distance: 5mm)?` moves some faces and keeps edges sharp, and `solid.thicken(face, thickness: 3mm)?` is
+  a plate over them
+- A wall that would be uneven is refused with its place. `any_shell`, `any_hollow`, `any_shell_around` and `any_offset` try the exact way and
+  then a grid: `.solid` is the part, and `.way` says how far off it is
+- Round edges behind the hollow, or take rounds larger than the wall. A smaller round leaves a sharp edge inside
+
 ## Holes, bosses and slots
 
 `solid.features()` tells what a part has by its shape alone: holes, slots, pockets, bosses, posts, rounded edges and chamfers.
@@ -320,6 +331,13 @@ room: a printed pocket needs about 0.3 mm on every side.
 
 STL and OBJ have no unit, so the model names it. A drawing says in `scale_source()` whether it has one, and in `skipped()` what was left
 out, such as texts. A mesh that is open or passes through itself is refused, and nothing is repaired in silence.
+
+- `file.parts()[0].repaired()?` makes a sound solid of a broken mesh. `.solid` is the part, and `.report` says what was changed: `.told` in words,
+  `.holes` and `.dropped` one by one. It closes holes up to 10 mm wide. `close_holes: 30mm` allows wider ones, and `cut_at: plane` cuts the
+  ragged bottom of a scan flat and keeps what lies in front of the plane
+- `part.voxel_repaired(cell: 0.5mm)?` builds what that refuses anew from cells. It closes every hole without a word, so ask `part.faults()` first
+- `solid.with_fewer_triangles(within: 0.05mm)?` makes a dense scan lighter. No point of its surface moves farther than that
+
 Holes, faces and edges of a solid from a file are found like those of a part that the model makes, and `stretched` works on it too.
 
 ## Blends and lattices
@@ -329,11 +347,25 @@ Some shapes have no exact step. These work on a grid of cells:
 - `solid.blend(other, radius: 2mm)?` joins two solids with a round seam. `beside: faces` keeps flat faces free
 - `solid.infilled(lattice(.Gyroid, period: 8mm, wall: 1mm)?, wall: 1.2mm, cell: 0.4mm)?` puts a lattice into a closed wall, `latticed` leaves the
   wall away, and `struts` makes bars. A `wall` can change with the place: `graded_along(axis, from: 0mm, to: 20mm, first: 2mm, last: 1mm)`
-- `voxel_shell` hollows, `voxel_offset` grows or shrinks, and `voxel_join`, `voxel_cut` and `voxel_common` are for solids that the exact steps refuse
+- `voxel_shell` and `voxel_offset` always work on a grid, and `voxel_join`, `voxel_cut` and `voxel_common` are for solids that the exact steps refuse
 - `implicit_sphere`, `implicit_box`, `capsule`, `sweep` and others are shapes given by distances. They join with `smooth_join(other, width: 2mm)?`
   and become a solid with `to_solid(cell: 0.4mm)?`. `bloodcad calls Implicit` lists them
 - A wall, bar or gap needs two cells, and a thinner one is refused. Half the cell takes 8 times the memory. The grid rounds sharp edges, so cut
   holes for screws afterwards. A check that is closer than the error of the grid gets no answer
+
+## Gears
+
+- `gear(teeth: 20, module: 2mm, backlash: 0.2mm, thickness: 6mm, bore: 5mm)?` stands on the ground around z. It is as many modules wide as it
+  has teeth, up to the middle of the teeth. `gear.mate(teeth: 40)?` is a second one with teeth of the same size, and
+  `gear.ring_around(teeth: 60, rim: 4mm)?` a ring around it. `.solid()` gives the solid
+- `gear.mesh(other)?` puts the other one in its place and proves that both turn freely: `other.solid().moved(gear.mesh(other)?.place)?`. Its
+  `center_distance` is that between the axes, and from a `contact` of 1.2 on the pair runs evenly
+- `lean: .Helical(20deg, .Right)` runs more quietly, and `.Herringbone(20deg, .Right)` also pushes nothing sideways. A gear with few teeth is
+  refused with the `shift` that saves its feet. `undercut: .Allowed` takes it as it is
+- `gear.rack(teeth: 10, rim: 4mm)?`, `bevel_gears(..)?.drive()` and `worm_gears(..)?.drive()` are drives: `.first()` stays around z,
+  `.second()` goes to `.place()`, `.follow()` tells how it moves, and `.assembly("lift")?` has both as parts
+- `planetary_gears(..)?` has a sun, planets and a ring that go together after printing, and `planetary_set(..)?.part("gear")?` prints them in
+  one piece. `step_drive(steps: 6, distance: 50mm, pin: 6mm, gap: 0.4mm)?` turns a wheel by one step at a time and holds it in between
 
 ## Parts that go together
 

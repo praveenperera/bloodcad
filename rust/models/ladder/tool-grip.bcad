@@ -1,0 +1,46 @@
+//! A handle for a file that fills the hand, with a soft pad laid into its front
+
+/// From end to end
+input length: Length = 120mm in 116mm..=140mm
+
+let middle = length / 2
+let thick = 3mm
+/// The lower layer of the pad, which reaches further so that the handle holds it
+let hem = 1.2mm
+
+fn build() -> Result<Design> {
+    let side = surface()?
+    let handle = side.filled()?
+    let whole = handle.fillet(edges().beside(faces().flat()), radius: 3mm)?
+    let skin = side.with_thickness(thick, .Back)?
+    let cover = side.with_thickness(thick - hem, .Back)?
+    let pad = skin.common(window(more: 0mm)?)?.join(skin.cut(cover)?.common(window(more: 1mm)?)?)?
+    let hole = cylinder(radius: 4mm, height: 71mm, at: (0mm, 2mm, -1mm))?
+    let handle = body("body", whole.cut(pad)?.cut(hole)?, filament(slot: 1, name: "hard", color: rgb(60, 60, 60))?)?
+    let pad = body("pad", pad, filament(slot: 2, name: "soft", color: rgb(220, 90, 40))?)?
+    design(parts: [part_of_bodies("grip", [handle, pad])?])
+}
+
+/// The outside, through ellipses at every height
+fn surface() -> Result<FreeSurface> {
+    let cuts = for i in 0..=12 {
+        let z = length * (i / 12)
+        let shape = ellipse(radius_x: bow(ends: 12mm, halfway: 17mm, z)?, radius_y: bow(ends: 10mm, halfway: 13mm, z)?)?
+        shape.on(plane(at: (0mm, bow(ends: 0mm, halfway: 5mm, z)?, z), facing: Z)?)
+    }
+    loft(cuts)
+}
+
+/// A size that follows one arc, from its value at both ends to another halfway up
+fn bow(ends: Length, halfway: Length, z: Length) -> Result<Length> {
+    let rise = halfway - ends
+    let radius = (middle * middle + rise * rise) / (2 * rise)
+    let up = z - middle
+    Ok(halfway - radius + (radius * radius - up * up).sqrt())
+}
+
+/// All that lies behind the pad's outline, seen from the front
+fn window(more: Length) -> Result<Solid> {
+    let shape = rounded_rectangle(width: 20mm + 2 * more, height: 80mm + 2 * more, radius: 6mm + more)?
+    shape.extrude(30mm, on: plane(at: (0mm, 0mm, middle), facing: -Y)?)
+}
