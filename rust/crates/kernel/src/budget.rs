@@ -15,6 +15,9 @@ use crate::error::ShapeError;
 /// The threads that this library works with share it. Work that the caller itself moves to other
 /// threads inside of [`run`](Self::run), as in `run(|| pool.install(..))`, has no budget there, so
 /// its limits do not hold for it. `pool.install(|| budget.run(..))` keeps them
+///
+/// Work with parallel steps of its own, from `rayon` or a crate that uses it, belongs in
+/// [`outside_budget`] when it is done inside of a run
 #[derive(Clone, Debug, Default)]
 pub struct Budget {
     /// How long everything together may take
@@ -155,6 +158,19 @@ impl Budget {
             None => Ok(made),
         }
     }
+}
+
+/// Does work that waits for threads of its own, such as that of another crate with `rayon`, with the
+/// budget of this thread put aside. Fails when a limit is reached before or after it
+///
+/// A thread of a pool that waits for others takes on whatever comes, also a whole run of somebody
+/// else. That one would count for the budget of this thread otherwise, and be refused for its limits.
+/// So the limits do not hold for the work itself either, and a time that is over ends it only once
+/// it is done
+pub fn outside_budget<R>(work: impl FnOnce() -> R) -> Result<R, Limit> {
+    limit_now().map_or(Ok(()), Err)?;
+    let made = SharedBudget::hand_out(|_| work());
+    limit_now().map_or(Ok(made), Err)
 }
 
 /// The limit that the budget of this thread has come to

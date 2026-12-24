@@ -1,0 +1,225 @@
+//! What the digest of a design covers, and that it stays the same while the design does
+
+use bloodcad::{
+    Area, Body, Brim, Clearance, Color, Density, Design, Direction, Dovetails, Filament, Fit,
+    Joint, Length, Mass, Move, Part, PartFit, Pins, Plane, Point3, Printer, Requirement, Seam,
+    Solid, Supports, Volume, degrees, mm,
+};
+
+fn block(x: f64) -> Solid {
+    Solid::block(mm(x), mm(20.0), mm(10.0), Point3::ORIGIN).unwrap()
+}
+
+fn base() -> Part {
+    Part::new("base", &block(30.0)).unwrap()
+}
+
+fn lid() -> Part {
+    Part::new("lid", &block(25.0)).unwrap()
+}
+
+fn up(far: f64) -> Point3 {
+    Point3::new(mm(0.0), mm(0.0), mm(far))
+}
+
+/// A design of two parts, where the first one is given
+fn with_base(base: Part) -> Design {
+    Design::new(&Printer::unmeasured(), vec![base, lid()], vec![], vec![]).unwrap()
+}
+
+fn with_fit(fit: PartFit) -> Design {
+    let parts = vec![base(), lid()];
+    Design::new(&Printer::unmeasured(), parts, vec![fit], vec![]).unwrap()
+}
+
+fn with_rule(rule: Requirement) -> Design {
+    let parts = vec![base(), lid()];
+    Design::new(&Printer::unmeasured(), parts, vec![], vec![rule]).unwrap()
+}
+
+fn with_printer(printer: &Printer) -> Design {
+    Design::new(printer, vec![base(), lid()], vec![], vec![]).unwrap()
+}
+
+fn with_joint(joint: Joint, at: f64) -> Design {
+    let cut = Plane::facing(Point3::new(mm(at), mm(0.0), mm(0.0)), Direction::X).unwrap();
+    let seams = vec![Seam::new(cut, joint).unwrap()];
+    with_base(Part::split("base", &block(30.0), seams).unwrap())
+}
+
+fn with_ink(slot: u32, name: &str, blue: u8) -> Design {
+    let ink = Filament::new(slot, name, Color::rgb(1, 2, blue)).unwrap();
+    with_base(base().with_filament(&ink))
+}
+
+/// Designs that differ from each other in one thing each
+fn different() -> Vec<Design> {
+    let plain = || with_base(base());
+    let turn = |angle| Move::turn(degrees(angle), Direction::X);
+    let clearance = |gap| PartFit::clearance(&base(), &lid(), gap).unwrap();
+    let exact = |gap| PartFit::clearance(&base(), &lid(), Clearance::new(mm(gap)).unwrap());
+    let within = |most| Clearance::new(mm(most)).unwrap();
+    let density = Density::grams_per_cm3;
+    let sizes = |x: f64, y: f64, z: f64| {
+        with_rule(Requirement::fits_in(&base(), (mm(x), mm(y), mm(z))).unwrap())
+    };
+    let pins = |change: fn(&mut Pins)| {
+        let mut pins = Pins::default();
+        change(&mut pins);
+        with_joint(Joint::Pins(pins), 15.0)
+    };
+    let tails = |change: fn(&mut Dovetails)| {
+        let mut tails = Dovetails::along(Direction::Y);
+        change(&mut tails);
+        with_joint(Joint::Dovetails(tails), 15.0)
+    };
+    let printer = Printer::unmeasured();
+    let bodies = |names: [&str; 2]| {
+        let ink = Filament::new(1, "White PETG", Color::rgb(255, 255, 255)).unwrap();
+        let far = block(5.0).moved(Move::shift(up(10.0))).unwrap();
+        let bodies = [block(30.0), far].into_iter().zip(names);
+        let bodies = bodies.map(|(solid, name)| Body::new(name, &solid, &ink).unwrap());
+        with_base(Part::of_bodies("base", bodies.collect()).unwrap())
+    };
+    vec![
+        plain(),
+        plain().with_name("shelf").unwrap(),
+        plain().with_inputs(vec![("wide".into(), "30mm".into())]),
+        plain().with_inputs(vec![("wide".into(), "31mm".into())]),
+        plain().with_inputs(vec![("wide3".into(), "0mm".into())]),
+        with_base(Part::new("base", &block(30.000_001)).unwrap()),
+        with_base(Part::new("foot", &block(30.0)).unwrap()),
+        bodies(["one", "two"]),
+        bodies(["one", "too"]),
+        // each option of a part
+        with_base(base().with_print(turn(90.0)).unwrap()),
+        with_base(base().with_print(turn(180.0)).unwrap()),
+        with_base(base().with_place(turn(90.0)).unwrap()),
+        with_base(base().with_plate(1).unwrap()),
+        with_base(base().with_plate(2).unwrap()),
+        with_base(base().with_pieces(2).unwrap()),
+        with_base(base().with_least_contact(Area::mm2(2.0)).unwrap()),
+        with_base(base().with_most_overhang(Area::mm2(2.0)).unwrap()),
+        with_base(base().with_most_reach(mm(2.0)).unwrap()),
+        with_base(base().with_most_mid_air(2)),
+        with_base(base().with_least_width(mm(2.0)).unwrap()),
+        with_base(base().with_supports(Supports::Everywhere)),
+        with_base(base().with_supports(Supports::FromBed)),
+        with_base(base().with_supports(Supports::Off)),
+        with_base(base().with_brim(Brim::Auto).unwrap()),
+        with_base(base().with_brim(Brim::Width(mm(2.0))).unwrap()),
+        with_base(base().with_brim(Brim::Width(mm(3.0))).unwrap()),
+        with_base(base().with_brim(Brim::Off).unwrap()),
+        // filaments
+        with_ink(1, "Red", 3),
+        with_ink(2, "Red", 3),
+        with_ink(1, "Rust", 3),
+        with_ink(1, "Red", 4),
+        // seams
+        with_joint(Joint::Flat, 15.0),
+        with_joint(Joint::Flat, 14.0),
+        pins(|_| ()),
+        pins(|p| p.diameter = mm(5.0)),
+        pins(|p| p.depth = mm(5.0)),
+        pins(|p| p.count = 1),
+        pins(|p| p.wall = mm(2.0)),
+        pins(|p| p.gap = Fit::Loose.into()),
+        pins(|p| p.gap = Clearance::new(mm(0.2)).unwrap().into()),
+        pins(|p| p.upright_holes = true),
+        pins(|p| p.fixed = true),
+        tails(|_| ()),
+        tails(|t| t.slide = Direction::Z),
+        tails(|t| t.width = mm(5.0)),
+        tails(|t| t.depth = mm(5.0)),
+        tails(|t| t.count = 2),
+        tails(|t| t.wall = mm(3.0)),
+        tails(|t| t.gap = Fit::Loose.into()),
+        // fits
+        with_fit(PartFit::press(&base(), &lid()).unwrap()),
+        with_fit(PartFit::press(&lid(), &base()).unwrap()),
+        with_fit(PartFit::rests_on(&base(), &lid()).unwrap()),
+        with_fit(clearance(Fit::Sliding)),
+        with_fit(clearance(Fit::Loose)),
+        with_fit(exact(0.2).unwrap()),
+        with_fit(exact(0.3).unwrap()),
+        with_fit(clearance(Fit::Sliding).within(within(0.03)).unwrap()),
+        with_fit(clearance(Fit::Sliding).pulled(up(2.0)).unwrap()),
+        with_fit(clearance(Fit::Sliding).in_round_hole().unwrap()),
+        // requirements
+        with_rule(Requirement::volume_at_most(&base(), Volume::mm3(7e3)).unwrap()),
+        with_rule(Requirement::volume_at_most(&lid(), Volume::mm3(7e3)).unwrap()),
+        with_rule(Requirement::volume_at_most(&base(), Volume::mm3(8e3)).unwrap()),
+        with_rule(Requirement::volume_at_least(&base(), Volume::mm3(7e3)).unwrap()),
+        with_rule(Requirement::mass_at_most(&base(), Mass::grams(9.0), density(1.2)).unwrap()),
+        with_rule(Requirement::mass_at_most(&base(), Mass::grams(8.0), density(1.2)).unwrap()),
+        with_rule(Requirement::mass_at_most(&base(), Mass::grams(9.0), density(1.3)).unwrap()),
+        sizes(31.0, 32.0, 33.0),
+        sizes(32.0, 31.0, 33.0),
+        sizes(31.0, 33.0, 32.0),
+        // a value of the printer that somebody measured, also when it is the one that was assumed
+        with_printer(&printer.clone().with_gap(Fit::Loose, mm(0.35)).unwrap()),
+        with_printer(
+            &printer
+                .clone()
+                .with_gap(Fit::Loose, loose(&printer))
+                .unwrap(),
+        ),
+    ]
+}
+
+fn loose(printer: &Printer) -> Length {
+    printer.gap(Fit::Loose)
+}
+
+#[test]
+fn everything_that_makes_a_design_another_one_is_in_its_digest() {
+    let digests: Vec<String> = different().iter().map(|d| d.digest().to_string()).collect();
+    for (i, own) in digests.iter().enumerate() {
+        let same = digests[..i].iter().position(|other| other == own);
+        assert_eq!(same, None, "design {i} has the digest of that one");
+    }
+    let again: Vec<String> = different().iter().map(|d| d.digest().to_string()).collect();
+    assert_eq!(digests, again);
+}
+
+/// Exports are known by their digest, so it may not change with the code
+///
+/// Another value here makes every folder that is there already look out of date. If that has to be,
+/// change the mark in `digest.rs` too
+#[test]
+fn the_digest_of_a_design_stays_the_same_in_later_versions() {
+    let ink = Filament::new(3, "White PETG", Color::rgb(250, 240, 230)).unwrap();
+    let cut = |x: f64, joint| {
+        let at = Point3::new(mm(x), mm(0.0), mm(0.0));
+        Seam::new(Plane::facing(at, Direction::X).unwrap(), joint).unwrap()
+    };
+    let seams = vec![
+        cut(-40.0, Joint::Pins(Pins::default())),
+        cut(0.0, Joint::Flat),
+        cut(40.0, Joint::Dovetails(Dovetails::along(Direction::Y))),
+    ];
+    let bar = Part::split("bar", &block(160.0), seams).unwrap();
+    let bar = bar.with_filament(&ink).with_supports(Supports::FromBed);
+    let bar = bar.with_brim(Brim::Width(mm(4.0))).unwrap();
+    let foot = Part::of_bodies("foot", vec![Body::new("sole", &block(30.0), &ink).unwrap()]);
+    let foot = foot.unwrap().with_place(Move::shift(up(-10.2))).unwrap();
+    let foot = foot.with_plate(2).unwrap().with_most_mid_air(1);
+    let fits = vec![
+        PartFit::clearance(&bar, &foot, Fit::Sliding).unwrap(),
+        PartFit::rests_on(&bar, &foot).unwrap(),
+        PartFit::press(&foot, &bar).unwrap(),
+    ];
+    let rules = vec![
+        Requirement::volume_at_least(&bar, Volume::mm3(1000.0)).unwrap(),
+        Requirement::volume_at_most(&bar, Volume::mm3(40_000.0)).unwrap(),
+        Requirement::fits_in(&foot, (mm(31.0), mm(21.0), mm(11.0))).unwrap(),
+        Requirement::mass_at_most(&foot, Mass::grams(9.0), Density::grams_per_cm3(1.25)).unwrap(),
+    ];
+    let design = Design::new(&Printer::unmeasured(), vec![bar, foot], fits, rules).unwrap();
+    let design = design.with_name("shelf").unwrap();
+    let design = design.with_inputs(vec![("wide".into(), "160mm".into())]);
+    assert_eq!(
+        design.digest().to_string(),
+        "edee0368c04161ec3443b6941937f0dfb3fb4d74ef2eb822c47d656df13a9c70"
+    );
+}

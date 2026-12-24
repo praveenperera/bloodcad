@@ -2,11 +2,19 @@
 
 use std::fmt;
 
+use crate::digest::{Digested, Digester};
 use crate::fault::{Fault, FaultCode, Result};
 
 /// A name of a part or a body: lowercase letters, digits and single dashes, with a letter first
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Name(String);
+
+impl Digested for Name {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self(name) = self;
+        name.digest_into(d);
+    }
+}
 
 /// Whether a text has the form of a name, however long it is
 pub(crate) fn is_name(text: &str) -> bool {
