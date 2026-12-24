@@ -352,7 +352,7 @@ fn put_back(
 /// Why nothing but an export of everything may write into a folder
 pub(super) fn mixed(folder: &Path) -> Fault {
     let reason = "an export that replaces all files was cut off here, so files of two designs can be in it. OrcaSlicer could give a part the settings of another one after a reload";
-    let hint = "export anew once more, which replaces them all";
+    let hint = "export anew once more, which replaces all of them that nobody changed by hand";
     Fault::new(FaultCode::OrderChanged, shown(folder), reason).hint(hint)
 }
 

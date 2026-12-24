@@ -451,7 +451,7 @@ fn a_folder_whose_export_anew_was_killed_takes_only_another_one() {
     let mixed = text.replacen('{', "{\"is_mixed\": true,", 1);
     fs::write(&list, mixed).expect("the list");
 
-    let hint = "hint: export with `--anew` once more, which replaces them all";
+    let hint = "hint: export with `--anew` once more, which replaces all of them that nobody changed by hand";
     let check = ["check", "block.bcad", "--out", "made"];
     let (exit, text) = folder.told(&check);
     assert_eq!(exit, 0, "{text}");

@@ -450,7 +450,10 @@ fn a_fresh_export_forgets_the_parts_from_before_and_keeps_what_somebody_changed(
     first.export(out).unwrap();
     let refused = second.export(out).unwrap_err();
     assert_eq!(refused.code, FaultCode::OrderChanged);
-    assert!(refused.hints[0].contains("export anew, which replaces them all"));
+    assert!(
+        refused.hints[0]
+            .contains("export anew, which replaces all of them that nobody changed by hand")
+    );
     fs::write(out.join("parts/spare.stl"), [1, 2, 3]).unwrap();
     let saved = second.export_anew(out).unwrap().saved;
     assert_eq!(
