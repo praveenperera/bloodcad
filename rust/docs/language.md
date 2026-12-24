@@ -213,11 +213,45 @@ fn build() -> Result<Design> {
   `solid.raised(drawing, on: skin, height: 0.6mm)?`, `engraved(.., depth: 0.6mm)` and `pierced(drawing, on: skin)` follow the face from there
 - `solid.raised_along(drawing, from: plane, height)?` and `engraved_along` let a drawing fall onto a part of any shape. The part is the `solid` of
   what they give, beside `longest_stretch` and `least_depth`
+- `solid.inlaid(drawing, on: skin, depth: 2mm, fit: .Lip(width: 1mm, below: 0.8mm))?` lays a drawing into a face as a piece of a second material.
+  It gives the `body` and the `inlay`, which go into one part as two bodies. `.Gap(0.15mm)` leaves room for a piece that goes in later, and without
+  a `fit` only the bond of the materials holds it. `inlaid_along` lets the drawing fall
 - `solid.gripped(on: skin, length: 16mm)?` cuts grooves for a hand around a knob, `.Diamond(30deg)`, `.Straight` or `.Diagonal(angle)`.
   `raised_texture(map, on: skin, span: .Around(12), height)?` and `engraved_texture` lay a picture of heights on a face. The map is a
   `height_map(rows)` of numbers from 0 to 1, or a picture. The part is the `solid` of what they give
 - `solid.unrolled_at(at, up)?` gives the edge of a face as a flat `outline()`, and its `skin()` lays a changed one back
 - `solid.balance(1.24g/cm3)?` has the `mass()` and the `center()`, and `balance_of([a, b])?` takes two materials as one
+- `STANDARD_NOZZLE.check_drawing(drawing)?` refuses strokes and gaps that a printer leaves out. `check_relief(0.6mm, .Upright)?`, `check_grip(grip)?`
+  and `check_texture(texture, .Up)?` judge heights, grips and textures. `nozzle(line: 0.25mm, layer: 0.1mm)?` is another one
+
+## Free surfaces, frames and longer parts
+
+A bottle or a cover that bulges is a smooth surface first, and then a solid of it:
+
+```bcad
+//! A bottle that is round at the neck and a rounded rectangle at the foot
+
+/// From the foot to the neck
+input height: Length = 60mm in 40mm..=120mm
+
+fn build() -> Result<Design> {
+    let top = plane(at: (0mm, 0mm, height), facing: Z)?
+    let foot = rounded_rectangle(width: 44mm, height: 32mm, radius: 10mm)?.on(GROUND)
+    let neck = circle(radius: 9mm)?.on(top)
+    let side = loft([foot, neck], start: .Along(Z), end: .Along(Z))?
+    design(parts: [part("bottle", side.filled()?)?])
+}
+```
+
+- `loft(outlines)?` goes through a list of `Wire`, closed or open. `start` and `end` say how it begins and ends: `.Along(Z)`, `.Leaning(10deg)`, or a tip
+  as `.Point(tip)` or `.Round(tip)`. It is refused where it swells past its outlines by more than `bulge`, so a size in the model stays the size of the part
+- `surface_through(rows)?` goes through a grid of points, as in `for j in 0..4 { for i in 0..6 { (10mm * i, 10mm * j, height(i, j)) } }`.
+  `surface_near(rows, within: 0.2mm)?` is for measured points, and `patch(ring, points: [top])?` closes a loop like a skin
+- `side.filled()?` is the solid inside, `side.with_thickness(1.6mm, .Back)?` a wall and `side.down_to(GROUND)?` a block. A bend that is too tight for the wall is refused
+- A `Wire` comes from a drawing with `outline.on(plane)`, or from `wire(points)?`, `wire_arc(from, through, to)?`, `wire_circle(radius, around: Z)?` and `wire_through(points)?`
+- `frame(bars, trim: above)?` joins a list of `bar(from, to, radius: 2mm)` into one solid, with a ball at each point where they end. Bars have to end at
+  the very same point to meet
+- `solid.stretched(plane, by: 10mm)?` makes a part longer, and its holes and rounds keep their size. `solid.stretched_at(face, by: -4mm)?` moves one end
 
 ## Files of other programs
 

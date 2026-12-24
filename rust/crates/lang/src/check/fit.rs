@@ -315,8 +315,38 @@ impl Checker<'_> {
     }
 }
 
+/// What makes a solid of something that is none yet
+pub(super) fn solid_hint(found: &Type) -> Option<&'static str> {
+    match found {
+        Type::Geometry(KindId::FreeSurface | KindId::FreePatch) => Some(
+            "make a solid of it first, with `.filled()?`, `.with_thickness(2mm, .Back)?` or `.down_to(GROUND)?`",
+        ),
+        Type::Geometry(KindId::Bar) => {
+            Some("join all bars with `frame(bars)?`, or write `bar.solid()?` for one alone")
+        }
+        _ => None,
+    }
+}
+
+/// What makes the shape that a step takes of another one
+fn shape_hint(found: &Type, expected: &Type) -> Option<&'static str> {
+    match (found, expected) {
+        (_, Type::Geometry(KindId::Solid)) => solid_hint(found),
+        (Type::Geometry(KindId::Loop), Type::Geometry(KindId::Wire)) => {
+            Some("lay it on a plane in space first, as in `outline.on(GROUND)`")
+        }
+        (Type::Geometry(KindId::Path), Type::Geometry(KindId::Wire)) => {
+            Some("lay it on a plane in space first, as in `path.on(GROUND)?`")
+        }
+        _ => None,
+    }
+}
+
 /// What to write where a direction, or something that picks faces and edges, has the wrong form
 fn choice_hint(found: &Type, expected: &Type) -> Option<&'static str> {
+    if let (Type::List(found), Type::List(expected)) = (found, expected) {
+        return shape_hint(found, expected);
+    }
     if let Type::Option(inner) = expected {
         return choice_hint(found, inner);
     }
@@ -327,6 +357,7 @@ fn choice_hint(found: &Type, expected: &Type) -> Option<&'static str> {
     let of = |kind: KindId| *found == Type::Geometry(kind);
     let listed = |kind: KindId| *found == Type::Geometry(kind).list();
     Some(match *expected {
+        KindId::Solid | KindId::Wire => return shape_hint(found, &Type::Geometry(*expected)),
         KindId::Direction if matches!(found, Type::Tuple(_) | Type::Point3) => {
             "write `X`, `-Z`, or `direction(toward: (1mm, 0mm, 1mm))?`"
         }

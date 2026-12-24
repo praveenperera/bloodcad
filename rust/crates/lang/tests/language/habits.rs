@@ -19,6 +19,9 @@ const KNOWN: &str = "    let a = box(width: 1mm, depth: 1mm, height: 1mm, center
     let value = xs.first()
     let other = 3mm
     let place = (0mm, 0mm, 0.5mm)
+    let outline = circle(radius: 1mm)?
+    let side = loft([outline.on(GROUND), wire_circle(radius: 1mm, around: axis(through: place, along: Z))?])?
+    let beam = bar(from: (0mm, 0mm, 0mm), to: place, radius: 1mm)
 ";
 
 fn model(line: &str) -> String {
@@ -137,6 +140,11 @@ fn a_call_on_the_wrong_kind_of_shape_says_what_works_on_it() {
         ("a.offset(1mm)", "bloodcad calls Solid"),
         ("face.normal()", "face.outward()"),
         ("a.cylinder()", "write `solid.faces(faces().cylinder(..))?`"),
+        ("side.join(a)", "`.filled()?`"),
+        ("beam.moved((0mm, 0mm, 1mm))", "`frame(bars)?`"),
+        ("part(\"side\", side)", "`.with_thickness(2mm, .Back)?`"),
+        ("loft([outline, outline])", "`outline.on(GROUND)`"),
+        ("patch(path)", "`path.on(GROUND)?`"),
         ("a.convex()", "write `solid.edges(edges().convex(..))?`"),
         (
             "a.edges()?.round()",

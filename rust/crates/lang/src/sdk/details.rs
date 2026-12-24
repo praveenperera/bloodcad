@@ -35,7 +35,7 @@ impl Opaque for Unrolled {}
 impl Opaque for Balance {}
 
 /// A drawing falls along the normal of a plane, and may get so many times as long
-fn projection(from: Plane, stretch: Option<f64>) -> bloodcad::Result<Projection> {
+pub(super) fn projection(from: Plane, stretch: Option<f64>) -> bloodcad::Result<Projection> {
     let usual = Projection::from(from);
     stretch.map_or(Ok(usual), |most| usual.with_stretch(most))
 }

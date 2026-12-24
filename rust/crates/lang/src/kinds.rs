@@ -345,6 +345,15 @@ kinds! { $
         ScannedPart ScannedParts scanned_part all_scanned_part: bloodcad::ScannedPart,
         DrawingFile DrawingFiles drawing_file all_drawing_file: bloodcad::DrawingFile,
         FileOutline FileOutlines file_outline all_file_outline: bloodcad::FileOutline,
+        Wire Wires wire all_wire: bloodcad::Wire,
+        FreeSurface FreeSurfaces free_surface all_free_surface: bloodcad::FreeSurface,
+        FreePatch FreePatches free_patch all_free_patch: bloodcad::FreePatch,
+        LoftEnd LoftEnds loft_end all_loft_end: bloodcad::LoftEnd,
+        Bar Bars bar all_bar: bloodcad::Bar,
+        InlayFit InlayFits inlay_fit all_inlay_fit: bloodcad::InlayFit,
+        CutGrip CutGrips cut_grip all_cut_grip: crate::sdk::CutGrip,
+        LaidTexture LaidTextures laid_texture all_laid_texture: crate::sdk::LaidTexture,
+        Nozzle Nozzles nozzle all_nozzle: bloodcad::Nozzle,
     }
 }
 

@@ -15,6 +15,29 @@ pub enum Reach {
     Around(i64),
 }
 
+/// A grip with all that a nozzle has to know about it
+#[derive(Clone, Debug)]
+pub struct CutGrip(pub Gripped);
+
+/// A texture with all that a nozzle has to know about it
+#[derive(Clone, Debug)]
+pub struct LaidTexture(pub Textured);
+
+impl Describe for CutGrip {
+    fn describe(&self) -> String {
+        format!("CutGrip({} grooves)", self.0.grooves)
+    }
+}
+
+impl Describe for LaidTexture {
+    fn describe(&self) -> String {
+        format!("LaidTexture({} triangles)", self.0.triangles)
+    }
+}
+
+impl Opaque for CutGrip {}
+impl Opaque for LaidTexture {}
+
 impl Describe for GripPattern {
     fn describe(&self) -> String {
         match self {

@@ -6,6 +6,7 @@ use std::rc::Rc;
 use bloodcad_units::UNITS;
 
 use super::core::Rest;
+use super::fit::solid_hint;
 use super::show::debugged;
 use super::{Checked, Checker, Signature, Told, Typed, article, core};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
@@ -367,7 +368,13 @@ impl Checker<'_> {
                 ),
             );
             let found = receiver.value.ty.to_string();
-            let hint = described(&receiver.value.ty, &takes, &name.text)
+            let as_solid = takes
+                .contains(&Type::Geometry(KindId::Solid))
+                .then(|| solid_hint(&receiver.value.ty));
+            let hint = as_solid
+                .flatten()
+                .map(String::from)
+                .or_else(|| described(&receiver.value.ty, &takes, &name.text))
                 .or_else(|| habit(&name.text).map(String::from))
                 .unwrap_or_else(|| format!("`bloodcad calls {found}` lists what works on it"));
             return self.tell(
@@ -1345,7 +1352,10 @@ impl Checker<'_> {
                     names.join(", ")
                 }
             ),
-            None => format!("the names that are left are {}", left.join(", ")),
+            None => match left.as_slice() {
+                [one] => format!("the only name that is left is `{one}`"),
+                left => format!("the names that are left are {}", left.join(", ")),
+            },
         };
         let problem = Diagnostic::new(
             ErrorCode::UnknownArgument,
@@ -1637,6 +1647,12 @@ pub fn habit(name: &str) -> Option<&'static str> {
         }
         "knurl" | "knurled" | "grip" => {
             "write `a.gripped(on: a.skin_at(at: place, up: Z)?, length: 10mm)?.solid`"
+        }
+        "inlay" | "inset_text" => {
+            "write `a.inlaid(drawing, on: a.skin_at(at: place, up: Z)?, depth: 1mm)?`, which gives a `body` and an `inlay`"
+        }
+        "truss" | "space_frame" => {
+            "write `frame([bar(from: (0mm, 0mm, 0mm), to: (9mm, 0mm, 0mm), radius: 1mm)])?`"
         }
         "shell" | "hollow" | "hollowed" => {
             "cut the room out with `a.cut(b)?`, or write `a.voxel_shell(wall: 2mm, cell: 0.5mm)?` for a shape with many curves"

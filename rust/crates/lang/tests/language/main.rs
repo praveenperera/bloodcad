@@ -5,6 +5,7 @@ mod choosing;
 mod docs;
 mod explain;
 mod format;
+mod free;
 mod habits;
 mod hints;
 mod large;

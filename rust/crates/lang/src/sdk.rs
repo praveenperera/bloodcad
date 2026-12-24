@@ -5,8 +5,11 @@
 
 mod details;
 mod features;
+mod frames;
 mod grids;
 mod imports;
+mod inlays;
+mod surfaces;
 mod textures;
 
 use std::rc::Rc;
@@ -28,7 +31,7 @@ use crate::types::Type;
 pub use features::FeatureFinder;
 pub use grids::{Graded, Implicit};
 pub use imports::File;
-pub use textures::Reach;
+pub use textures::{CutGrip, LaidTexture, Reach};
 
 /// The room between two walls: a class of the printer, or a length that a step still has to check
 #[derive(Clone, Copy, Debug)]
@@ -473,6 +476,9 @@ pub fn registry() -> Registry {
     details::register(&mut all);
     grids::register(&mut all);
     textures::register(&mut all);
+    surfaces::register(&mut all);
+    inlays::register(&mut all);
+    frames::register(&mut all);
     imports::register(&mut all);
     printing(&mut all);
     designs(&mut all);
@@ -620,6 +626,12 @@ fn drawings(all: &mut Registry) {
         "the smallest box around it",
         ["drawing"],
         |drawing: Drawing| drawing.bounds(),
+    );
+    all.function(
+        "drawing",
+        "the area inside. A loop also works as it is wherever a drawing does",
+        ["outline"],
+        |outline: Loop| outline.drawing(),
     );
     all.function(
         "area_count",

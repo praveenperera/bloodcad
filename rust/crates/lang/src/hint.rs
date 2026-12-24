@@ -3,12 +3,13 @@
 use bloodcad::Fault;
 
 /// What the SDK says to those who write Rust, and what works in a model or on the command line
-const HERE: [(&str, &str); 4] = [
+const HERE: [(&str, &str); 5] = [
     (
         "take one of `solids`, or join them with `Solid::join_all`",
         "`parts()` gives its parts, and `solids()?` the bodies of a part. Take one of them, or join them with `join_all(solids)?`",
     ),
     ("`Brightness`", "`channel: .Brightness`"),
+    ("`FrameBodies::Several`", "`bodies: .Several`"),
     ("`Off`", "`.Off`"),
     ("`export_anew`", "`--anew`"),
 ];
