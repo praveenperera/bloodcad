@@ -11,6 +11,13 @@ use super::{Crossing, deepest_crossing, winding, winding_of};
 use crate::dice::Dice;
 use crate::judge::gap_to_triangle;
 
+/// How far from its place a surface may end up without counting as wrong, in mm. Walls and tips of a
+/// few specks can go
+pub const MOST_ASTRAY: f64 = 5e-5;
+
+/// The deepest crossing that the kernel does not look for, in mm
+pub const MOST_CROSSED: f64 = 2.2e-5;
+
 /// A place on the wrong side of a result
 #[derive(Clone, Copy, Debug)]
 pub struct Astray {
@@ -56,6 +63,8 @@ pub struct HostileVerdict {
     pub swapped_off: f64,
     /// Whether one of the two orders was refused and the other was not
     pub swapped_refused: bool,
+    /// Whether a join, a share or a cut that only the volumes needed was refused
+    pub books_refused: bool,
     /// Why no STL file can hold the result, though one can hold each solid that went in
     pub unfiled: Option<FileError>,
     /// Whether the kernel writes such a result as a STEP file all the same
@@ -84,6 +93,7 @@ impl HostileVerdict {
             volume(p, q, Intersect),
             volume(p, q, Cut),
         );
+        self.books_refused |= both.is_none() || shared.is_none() || left.is_none();
         let (first, second) = (p.volume(), q.volume());
         if let (Some(both), Some(shared)) = (both, shared) {
             self.books_off = self.books_off.max((both + shared - first - second).abs());
@@ -103,6 +113,26 @@ impl HostileVerdict {
                 _ => self.swapped_refused = true,
             }
         }
+    }
+
+    /// Whether the kernel handed back something else than what was asked for, without a word
+    ///
+    /// A result that is too thin for a file is none, as the writer tells
+    pub fn is_wrong(&self) -> bool {
+        self.open
+            || self.is_crossing_known
+            || self.crossed_by() > MOST_CROSSED
+            || self.astray_by() > MOST_ASTRAY
+            || self.volume_off.is_some_and(|off| off.abs() > 1e-9)
+            || self.misnamed.is_some_and(|(off, _)| off > MOST_ASTRAY)
+            || !self.faults.is_empty()
+            || self.unsolid.is_some()
+            || self.folded_in_file > MOST_ASTRAY
+    }
+
+    /// Whether some Boolean was refused though something should be left
+    pub fn is_unanswered(&self) -> bool {
+        self.refused.is_some() || self.swapped_refused || self.books_refused
     }
 
     /// Whether a wall, a gap or an edge is too thin for an STL file

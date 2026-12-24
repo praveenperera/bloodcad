@@ -5,7 +5,7 @@ use bloodcad_kernel::{
     BoxPosition, FileMesh, Look, Loop, Operation, Profile, ShapeErrorKind, Solid, Tolerance, V3,
     block, extrude, v2, v3,
 };
-use bloodcad_stress::hostile::judge::HostileVerdict;
+use bloodcad_stress::hostile::judge::{HostileVerdict, MOST_ASTRAY, MOST_CROSSED};
 use bloodcad_stress::hostile::recipes::{Hostile, Recipe};
 
 /// The verdicts of the first seeds of a family
@@ -22,8 +22,7 @@ fn assert_sound(family: Hostile, seeds: u64) -> Vec<HostileVerdict> {
     let all = verdicts(family, seeds);
     for v in &all {
         assert!(!v.open && !v.is_crossing_known, "{family:?}: {v:?}");
-        // crossings below 1.1 specks are not looked for
-        assert!(v.crossed_by() <= 2.2e-5, "{family:?}: {v:?}");
+        assert!(v.crossed_by() <= MOST_CROSSED, "{family:?}: {v:?}");
         assert_eq!(v.refused, None, "{family:?}: {v:?}");
     }
     all
@@ -69,7 +68,41 @@ fn hostile_solids_go_wrong_by_less_than_a_thin_wall() {
         (Hostile::Hollow, 150),
     ] {
         for v in assert_sound(family, seeds) {
-            assert!(v.astray_by() < 5e-5, "{family:?}: {v:?}");
+            assert!(v.astray_by() < MOST_ASTRAY, "{family:?}: {v:?}");
+        }
+    }
+}
+
+#[test]
+fn shapes_of_every_other_family_go_wrong_by_no_more_either() {
+    for (family, seeds) in [
+        (Hostile::Sizes, 40),
+        (Hostile::Holes, 6),
+        (Hostile::Far, 20),
+        (Hostile::Curves, 6),
+        (Hostile::Ramps, 200),
+        (Hostile::Shapes, 40),
+        (Hostile::Many, 40),
+        (Hostile::Same, 4),
+    ] {
+        for v in assert_sound(family, seeds) {
+            assert!(v.astray_by() < MOST_ASTRAY, "{family:?}: {v:?}");
+        }
+    }
+}
+
+#[test]
+fn steps_below_a_speck_add_up_to_a_few_thousandths_at_most() {
+    // short edges in a row let a corner walk on, and so do 100 steps that each reach a little
+    // farther. Seeds 11 and 13 are the worst of the first ones
+    for (family, seeds, most) in [
+        (Hostile::Fine, [11, 13], 3e-3),
+        (Hostile::Creep, [4, 11], 1e-3),
+    ] {
+        for seed in seeds {
+            let v = Recipe::build(family, seed).unwrap().judged(seed, 300);
+            assert!(!v.open && !v.is_crossing_known, "{family:?}: {v:?}");
+            assert!(v.is_wrong() && v.astray_by() < most, "{family:?}: {v:?}");
         }
     }
 }
