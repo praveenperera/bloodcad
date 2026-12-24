@@ -369,3 +369,20 @@ fn a_ceiling_without_thickness_is_refused_and_a_thin_one_is_not() {
         assert_says(failed[0], "A wall or gap may be too thin");
     }
 }
+
+#[test]
+fn a_part_that_touches_itself_along_an_edge_gets_no_file() {
+    let near = span((0.0, 10.0), (0.0, 10.0), (0.0, 10.0));
+    let beside = |x: f64| span((x, x + 10.0), (10.0, 20.0), (0.0, 10.0));
+    // two blocks that share one upright edge, and two that share a strip of a wall
+    let all = found(answers(vec![part("edge", &joined(&near, &beside(10.0)))]));
+    // they also come apart, as nothing holds them together
+    let subjects: Vec<Subject> = all.iter().map(|a| a.subject).collect();
+    assert_eq!(subjects, [Subject::Closed, Subject::Bodies]);
+    assert!(all.iter().all(|a| outcome(a) == Some(Failed)));
+    assert_says(&all[0], "or two surfaces touch along an edge");
+    assert_eq!(
+        found(answers(vec![part("wall", &joined(&near, &beside(5.0)))])),
+        []
+    );
+}
