@@ -69,6 +69,9 @@ fn a_texture_deeper_than_its_wall_or_the_round_of_its_part_is_refused() {
         14,
         DetailErrorKind::TooDeep,
     );
+    // this one came out over the rim without a hole, and the funnel lost 0.19 mm of its height
+    let thin = TextureRun::Whole(Turning::Funnel);
+    assert_refused(thin, 81070, DetailErrorKind::OffFace);
 }
 
 #[test]

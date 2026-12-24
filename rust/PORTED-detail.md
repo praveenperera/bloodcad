@@ -71,6 +71,12 @@ bends more tightly than the relief is deep. `stress skins inlay 1 3000` judges 3
 - **A wrong option of a texture is `BadTexture` and names the option**. Too many triangles are refused with the count and the limit
 - **The stretch of a projection is part of its direction**, `Projection`, and is refused below 1
 
+- **A line on a turned face stays on it past a step in its bend.** Blood compares a wire with the drawing at three places of each piece. A
+  path that dips past the end of a barrel, where the surface goes on straight, could do so between them and lie up to 0.008 mm off. Turned
+  faces are now looked at in 17 places
+- **An engraved texture never shortens the part at an open end.** Where the wall is thinner than the relief, the cut could come out over the
+  rim into the hollow. That leaves no hole, so Blood takes it, and the funnel of seed 81070 lost 0.19 mm of its height. It is now
+  refused with the place
 - **A refusal on a free surface has a place** where Blood has none: a height at which no face lies, a map that cannot close and cells that would be
   too fine
 - **The judge looks closer where a texture is refused.** A bend can be narrower than the net of places, and Blood's judge then calls a right
