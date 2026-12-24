@@ -75,7 +75,8 @@ that `part-order.json` goes in first:
 - What a failed export moved has to go back with the last file first (`fault_first_alone_…`)
 - When the way back goes on after a file that cannot be put back, the order has to stay new as well. Otherwise the next export
   can put another part in that place, without any kill (`fault_goes_on_swap`). A way back that stops there needs no such rule
-- An export anew needs the mark, since no order of the moves helps it (`limit_no_mark`)
+- An export anew needs the mark, since no order of the moves helps it. Without the mark a kill of one lets such a swap in too
+  (`limit_no_mark_swap`)
 
 After a kill the order can know a part that no file has yet, and a design with another part in its place is refused.
 
