@@ -190,7 +190,7 @@ impl Order {
                 now.listed()
             );
             let folder = folder.display().to_string();
-            let hint = "if no OrcaSlicer project uses these files, as with those of a starter that you turned into your own part, export anew, which replaces them all";
+            let hint = "if no OrcaSlicer project uses these files, as with those of a starter that you turned into your own part, export anew, which replaces all of them that nobody changed by hand";
             return Err(Fault::new(FaultCode::OrderChanged, folder, reason).hint(hint));
         }
         let mut all = now.0;
@@ -227,3 +227,6 @@ impl Order {
         File::new(ORDER, text.into_bytes()).map(File::guarding)
     }
 }
+
+#[cfg(test)]
+mod tests;

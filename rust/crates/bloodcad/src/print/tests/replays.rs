@@ -92,6 +92,18 @@ fn killed_at(at: usize) -> Moves<'static> {
     }
 }
 
+/// The files that an export cannot do without, so not the pictures
+fn needed(files: &[File]) -> Vec<File> {
+    files.iter().filter(|f| !f.is_spare()).cloned().collect()
+}
+
+/// A folder with these files from an export
+fn folder_with(files: &[File]) -> TempDir {
+    let out = TempDir::new().unwrap();
+    save(out.path(), files, Leftovers::Keep).unwrap();
+    out
+}
+
 /// Whether the project on disk is the one of these files
 fn has_project(folder: &Path, files: &[File]) -> bool {
     let own = files.iter().find(|f| f.path() == "design.3mf").unwrap();
@@ -100,13 +112,12 @@ fn has_project(folder: &Path, files: &[File]) -> bool {
 
 #[test]
 fn a_part_never_takes_the_place_of_one_that_a_killed_export_wrote_into_the_project() {
-    let first = blocks(&["one", "two"]);
+    let first = blocks(&["one", "two"]).files().unwrap();
     let files = blocks(&["one", "two", "spare"]).files().unwrap();
     let other = blocks(&["one", "two", "other"]);
     let mut listed = 0;
     let end = (0..60).find(|&at| {
-        let out = TempDir::new().unwrap();
-        first.export(out.path()).unwrap();
+        let out = folder_with(&first);
         let ended = save_on(&killed_at(at), out.path(), &files, Leftovers::Keep);
         // the project lists the spare part from here on
         let is_new = has_project(out.path(), &files);
@@ -127,15 +138,15 @@ fn a_part_never_takes_the_place_of_one_that_a_killed_export_wrote_into_the_proje
 
 #[test]
 fn a_part_never_takes_the_place_of_one_that_a_failed_way_back_left_in_the_project() {
-    let first = blocks(&["one", "two"]);
-    let files = blocks(&["one", "two", "spare"]).files().unwrap();
+    let first = blocks(&["one", "two"]).files().unwrap();
+    let all = blocks(&["one", "two", "spare"]).files().unwrap();
+    let files = needed(&all);
     let other = blocks(&["one", "two", "other"]);
     let mut left = 0;
     // one move fails, and then a way back fails or the program is killed there
     for fails in 3..7 {
         // all of it goes back, and the order file too
-        let out = TempDir::new().unwrap();
-        first.export(out.path()).unwrap();
+        let out = folder_with(&first);
         let disk = Moves {
             refuse: &[fails],
             kill: None,
@@ -146,14 +157,25 @@ fn a_part_never_takes_the_place_of_one_that_a_failed_way_back_left_in_the_projec
         other.export(out.path()).unwrap();
         for back in fails + 1..2 * fails {
             for is_killed in [true, false] {
-                let out = TempDir::new().unwrap();
-                first.export(out.path()).unwrap();
-                let disk = Moves {
-                    refuse: &[fails, back][..2 - usize::from(is_killed)],
+                let both = [fails, back];
+                let disk = || Moves {
+                    refuse: &both[..2 - usize::from(is_killed)],
                     kill: is_killed.then_some(back),
                     done: Cell::new(0),
                 };
-                let ended = save_on(&disk, out.path(), &files, Leftovers::Keep);
+                // with pictures there is a second try without them, on a disk that works again
+                let out = folder_with(&first);
+                let ended = save_on(&disk(), out.path(), &all, Leftovers::Keep);
+                assert_eq!(ended.is_err(), is_killed, "{fails} {back}");
+                if has_project(out.path(), &all) {
+                    let next = other.export(out.path()).unwrap_err();
+                    assert_eq!(next.code, FaultCode::OrderChanged, "{fails} {back}");
+                } else {
+                    assert!(is_killed);
+                }
+
+                let out = folder_with(&first);
+                let ended = save_on(&disk(), out.path(), &files, Leftovers::Keep);
                 assert_eq!(ended.unwrap_err().code, FaultCode::File);
                 if has_project(out.path(), &files) {
                     left += 1;
@@ -183,7 +205,7 @@ fn only_another_fresh_export_follows_one_that_was_cut_off() {
     let mut states = Vec::new();
     let end = (0..60).find(|&at| {
         let out = TempDir::new().unwrap();
-        first.export(out.path()).unwrap();
+        save(out.path(), &old, Leftovers::Keep).unwrap();
         let read = |path: &str| fs::read(out.path().join(path)).ok();
         let is_new = |f: &&File| read(f.path()).as_deref() == Some(f.bytes());
         let started = files.iter().filter(is_new).count();
@@ -212,7 +234,8 @@ fn only_another_fresh_export_follows_one_that_was_cut_off() {
             let next = next.export(out.path());
             assert_eq!(next.unwrap_err().code, FaultCode::OrderChanged, "{at}");
         }
-        second.export_anew(out.path()).unwrap();
+        // all that an export of everything does, without drawing the same pictures each time
+        save(out.path(), &files, Leftovers::Remove).unwrap();
         longer[1].export(out.path()).unwrap();
         false
     });
@@ -261,16 +284,17 @@ fn a_failed_way_back_names_every_file_that_is_still_new() {
 #[test]
 fn a_folder_where_an_export_was_cut_off_says_which_files_are_new() {
     let [first, second] = [&["one", "two"][..], &["one", "two", "spare"]].map(blocks);
-    let old = first.files().unwrap();
-    let files = second.files().unwrap();
+    // no report names a picture, so none counts here
+    let [all_old, all_new] = [&first, &second].map(|v| v.files().unwrap());
+    let [old, files] = [&all_old, &all_new].map(|all| needed(all));
     let mut seen = Vec::new();
     (0..60).any(|at| {
         let out = TempDir::new().unwrap();
         let of = |files: &[File]| -> Vec<PathBuf> {
             files.iter().map(|f| out.path().join(f.path())).collect()
         };
-        first.export(out.path()).unwrap();
-        let ended = save_on(&killed_at(at), out.path(), &files, Leftovers::Keep);
+        save(out.path(), &all_old, Leftovers::Keep).unwrap();
+        let ended = save_on(&killed_at(at), out.path(), &all_new, Leftovers::Keep);
         let asked = [&first, &second].map(|v| v.design().files_in(out.path()).unwrap());
         let stale = |files: Vec<PathBuf>| FilesIn::Stale {
             files,
@@ -284,7 +308,7 @@ fn a_folder_where_an_export_was_cut_off_says_which_files_are_new() {
             .map(|(_, path)| path)
             .collect();
         seen.push(replaced.len());
-        // the report moves last, and from then on the folder is one of the second design
+        // the report moves last of these, and from then on the folder is one of the second design
         let report = out.path().join("report.json");
         let is_done = fs::read(&report).unwrap() == files.last().unwrap().bytes();
         let wanted = match (replaced.is_empty(), is_done) {

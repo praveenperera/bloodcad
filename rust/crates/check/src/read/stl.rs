@@ -126,3 +126,6 @@ pub(super) fn shortened(word: &str) -> String {
         None => word.to_owned(),
     }
 }
+
+#[cfg(kani)]
+mod proofs;

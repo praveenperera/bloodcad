@@ -42,15 +42,19 @@ pub(super) fn chain_links(links: &[Link], contact: Contact) -> Result<Vec<Loop>,
         let mut curves = Vec::new();
         let mut stops = Vec::new();
         let mut k = i;
-        // what lies between an edge of one operand and an edge of the other can be left over from
-        // rounding. A shape that one operand has itself, or that both share, is meant
-        let (mut only_first, mut only_second) = (false, false);
+        // what lies between edges of different drawings can be left over from rounding. A shape that
+        // one drawing has itself, or that several share, is meant
+        let (mut is_in_first, mut is_in_member) = (true, true);
+        let mut member = None;
         loop {
             step(1)?;
             let l = &links[k];
             used[k] = true;
-            only_first |= l.step.second == 0;
-            only_second |= l.step.first == 0;
+            is_in_first &= l.step.first != 0;
+            is_in_member &= l.step.second != 0;
+            if let Some(own) = l.member.filter(|_| l.step.second != 0) {
+                is_in_member &= *member.get_or_insert(own) == own;
+            }
             curves.push(l.curve);
             stops.push(l.to);
             let lost = || Unclear.in_sketch(l.curve.to_point());
@@ -69,7 +73,7 @@ pub(super) fn chain_links(links: &[Link], contact: Contact) -> Result<Vec<Loop>,
             curves = parted_curves(curves, &stops)?;
         }
         let made = Loop::of_curves(curves);
-        if !(only_first && only_second && is_sliver(&made)?) {
+        if is_in_first || is_in_member || !is_sliver(&made)? {
             loops.push(Loop::of_curves(tidy_curves(made.curves().to_vec())));
         }
     }

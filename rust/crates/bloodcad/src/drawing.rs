@@ -153,6 +153,10 @@ impl From<kernel::Drawing> for Drawing {
     }
 }
 
+fn inner(drawings: &[Drawing]) -> Vec<&kernel::Drawing> {
+    drawings.iter().map(|d| &*d.0).collect()
+}
+
 impl Drawing {
     fn made(
         made: std::result::Result<kernel::Drawing, kernel::ShapeError>,
@@ -221,6 +225,24 @@ impl Drawing {
     /// What is left of it without the other
     pub fn cut(&self, other: &Self) -> Result<Self> {
         Self::made(self.0.cut(&other.0), "cut of drawings")
+    }
+
+    /// Everything in any of the drawings, in one step. At least one is needed
+    ///
+    /// The areas can come in another order than after one join after the other. Only the whole must
+    /// not touch itself in a point, so this also joins what would do so on the way
+    pub fn join_all(drawings: &[Self]) -> Result<Self> {
+        Self::made(
+            kernel::Drawing::join_all(&inner(drawings)),
+            "join of drawings",
+        )
+    }
+
+    /// What is left of it without any of the others, in one step. No others leave it unchanged
+    ///
+    /// It differs from one cut after the other as `join_all` does
+    pub fn cut_all(&self, others: &[Self]) -> Result<Self> {
+        Self::made(self.0.cut_all(&inner(others)), "cut of drawings")
     }
 
     /// Everything that is in both
