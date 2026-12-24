@@ -11,4 +11,5 @@ pub mod cuts;
 pub mod dice;
 pub mod digest;
 pub mod drawings;
+pub mod edges;
 pub mod judge;

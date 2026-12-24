@@ -2,13 +2,16 @@
 
 use std::fmt::Write as _;
 
-use bloodcad_kernel::{Curve, Drawing, Id, Solid};
+use bloodcad_kernel::{
+    ChamferSize, Curve, Drawing, EdgeError, EdgeTrouble, Id, LargestEdge, NoEdgeRoom, Solid,
+};
 
 use crate::answer::Answer;
 use crate::arrays::{Array, Plan};
 use crate::cases::{Case, Family};
 use crate::chains::{CHAIN, Chain, Lined};
 use crate::drawings::{Flat, Sizes, Work};
+use crate::edges::family::{Edges, Worked};
 
 /// A number that changes with any bit of what is added to it
 struct Hash(u64);
@@ -149,4 +152,56 @@ pub fn digest_flat(family: Flat, seed: u64) -> String {
     });
     let [a, b] = pair.map(|d| digest_drawing(&d));
     format!("{a} {b} {}", made.join(" "))
+}
+
+/// The bits of a number, with both zeros as the same
+fn bits(x: f64) -> u64 {
+    (x + 0.0).to_bits()
+}
+
+fn digest_edge_error(e: &EdgeError) -> String {
+    let NoEdgeRoom {
+        place: p,
+        why,
+        largest,
+    } = match e {
+        EdgeError::NoRoom(room) => room,
+        EdgeError::Shape(e) => return format!("ShapeError.{:?}", e.kind),
+        other => return format!("{other:?}"),
+    };
+    let why = match *why {
+        EdgeTrouble::Bend(r) => format!("Bend,{}", bits(r)),
+        EdgeTrouble::Narrow(w) => format!("Narrow,{}", bits(w)),
+        EdgeTrouble::Together => "Together".into(),
+        EdgeTrouble::NotSeen => "NotSeen".into(),
+    };
+    let largest = match *largest {
+        LargestEdge::Radius { radius, .. } => format!("Radius,{}", bits(radius)),
+        LargestEdge::Chamfer {
+            size: ChamferSize::Even(on),
+            ..
+        } => format!("Even,{}", bits(on)),
+        LargestEdge::Chamfer { size, .. } => format!("{size}"),
+        LargestEdge::InPlaceOf { asked, radius } => {
+            format!("InPlaceOf,{},{}", bits(asked), bits(radius))
+        }
+        LargestEdge::Every(share) => format!("Every,{}", bits(share)),
+        LargestEdge::NotFound => "NotFound".into(),
+        LargestEdge::Unsure => "Unsure".into(),
+    };
+    let [x, y, z] = [p.x, p.y, p.z].map(bits);
+    format!("NoEdgeRoom,{x},{y},{z},{why},{largest}")
+}
+
+/// The solids of a family of edges, each before and after the work
+pub fn digest_edges(family: Edges, seed: u64) -> String {
+    let made = match family.results(seed) {
+        Ok(made) => made,
+        Err(e) => return format!("unbuilt {e}"),
+    };
+    let one = |Worked { solid, made }: &Worked| {
+        let made = made.as_ref().map_or_else(digest_edge_error, digest_of);
+        format!("{}={made}", digest_of(solid))
+    };
+    made.iter().map(one).collect::<Vec<_>>().join(" ")
 }
