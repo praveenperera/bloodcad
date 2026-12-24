@@ -5,6 +5,7 @@ use bloodcad_kernel::{
     Solid, Tolerance, Triangle, block, cone, cylinder, sphere, v3,
 };
 
+use super::{WallCase, WallWork};
 use crate::dice::Dice;
 
 /// A box, rod, ball or cone around the origin. Whole sizes let some faces lie in one plane, and
@@ -72,4 +73,29 @@ impl MixedPart {
             solid.move_faces(top, 0.0, -0.5 * wall),
         ]
     }
+}
+
+/// Two such shapes turned any way and joined, one part to hollow out, one to grow and one to shrink
+///
+/// Coarse cells find more trouble, and take less time
+pub fn random_walls(seed: u64) -> Result<Vec<WallCase>, ShapeError> {
+    let mut d = Dice::new(seed);
+    [WallWork::Inside, WallWork::Grown, WallWork::Shrunk]
+        .into_iter()
+        .map(|work| {
+            let turn = d.turn();
+            let p = round_or_square(&mut d, true)?.moved(turn)?;
+            let q = round_or_square(&mut d, true)?.moved(d.turn())?;
+            let part = p.union(&q.moved(Affine::shift(d.shift(5.0)))?)?;
+            let wall = d.between(0.8, 1.6);
+            Ok(WallCase {
+                part,
+                open: Vec::new(),
+                work,
+                wall,
+                cell: Some(wall / 2.5),
+                label: format!("random {seed} {work:?}"),
+            })
+        })
+        .collect()
 }

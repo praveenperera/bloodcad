@@ -13,9 +13,9 @@ use bloodcad_stress::cuts::{
     CutTimes, cut_judge, large_ball, large_lattice, part_of_off, time_cuts,
 };
 use bloodcad_stress::digest::{
-    digest_array, digest_chain, digest_edges, digest_features, digest_flat, digest_grown,
-    digest_machined, digest_mixed, digest_of, digest_pair, digest_parts, digest_printing,
-    digest_sizes, digest_skin, digest_walls,
+    digest_any_walls, digest_array, digest_chain, digest_edges, digest_features, digest_flat,
+    digest_grown, digest_machined, digest_mixed, digest_of, digest_pair, digest_parts,
+    digest_printing, digest_random_walls, digest_sizes, digest_skin, digest_walls,
 };
 use bloodcad_stress::drawings::{Flat, FlatVerdict, flat_judge};
 use bloodcad_stress::edges::family::Edges;
@@ -43,7 +43,7 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress features FAMILY|all FIRST_SEED COUNT        what the finder says about parts with known holes, slots and steps
        stress cuts PART COUNT                             pits in a large part, each with and without what the kernel leaves out
        stress time cuts PART COUNT RUNS                   how long the same pits take one after the other and at once
-       stress digest pairs|chains|parts|sizes|features|machined|arrays|drawings|skins|fields|printing|edges|walls FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
+       stress digest pairs|chains|parts|sizes|features|machined|arrays|drawings|skins|fields|printing|edges|walls|any-walls FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
 A PART is `ball TRIANGLES`, `lattice TRIANGLES` or `file FILE.off`
 The exit status is 0 when nothing is wrong, 1 when something is and 2 for a wrong command line";
 
@@ -162,6 +162,8 @@ enum Task {
     DigestFields(Vec<Grown>),
     DigestWalls(Vec<Walls>),
     DigestMixed,
+    DigestRandomWalls,
+    DigestAnyWalls(Vec<Walls>),
 }
 
 fn parse(args: &[String]) -> Option<Command> {
@@ -211,6 +213,10 @@ fn parse(args: &[String]) -> Option<Command> {
             (Task::DigestFields(grown(name)?), first, count)
         }
         ["digest", "walls", "mixed", first, count] => (Task::DigestMixed, first, count),
+        ["digest", "walls", "random", first, count] => (Task::DigestRandomWalls, first, count),
+        ["digest", "any-walls", name, first, count] => {
+            (Task::DigestAnyWalls(walls(name)?), first, count)
+        }
         ["digest", "walls", name, first, count] => (Task::DigestWalls(walls(name)?), first, count),
         ["cuts", kind, part, count] => {
             return Some(Command::Cuts {
@@ -578,6 +584,13 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
         Task::DigestSkins(f) => digests(&f, Host::name, seeds, digest_skin)?,
         Task::DigestFields(f) => digests(&f, Grown::name, seeds, digest_grown)?,
         Task::DigestWalls(f) => digests(&f, Walls::name, seeds, digest_walls)?,
+        Task::DigestAnyWalls(f) => digests(&f, Walls::name, seeds, digest_any_walls)?,
+        Task::DigestRandomWalls => digests(
+            &[()],
+            |()| "random",
+            seeds,
+            |(), seed| digest_random_walls(seed),
+        )?,
         Task::DigestMixed => digests(&[()], |()| "mixed", seeds, |(), seed| digest_mixed(seed))?,
     })
 }

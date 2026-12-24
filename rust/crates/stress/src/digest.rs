@@ -27,7 +27,7 @@ pub use fields::digest_grown;
 pub use parts::digest_parts;
 pub use sizes::digest_sizes;
 pub use skins::digest_skin;
-pub use walls::{digest_mixed, digest_walls};
+pub use walls::{digest_any_walls, digest_mixed, digest_random_walls, digest_walls};
 
 /// A number that changes with any bit of what is added to it
 struct Hash(u64);

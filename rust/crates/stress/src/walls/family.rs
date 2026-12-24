@@ -116,6 +116,7 @@ fn vase(d: &mut Dice, wall: f64) -> Result<Option<WallCase>, WallCaseError> {
         }],
         work,
         wall,
+        cell: None,
         label: format!("{name} r={} h={}", short(r), short(height)),
     }))
 }
@@ -193,6 +194,7 @@ fn dome(d: &mut Dice, wall: f64) -> Result<WallCase, WallCaseError> {
         open,
         work,
         wall,
+        cell: None,
         label: format!(
             "{foot}{soft} {}x{} side={} ball={}",
             short(width),
@@ -244,6 +246,7 @@ fn step(d: &mut Dice, wall: f64) -> Result<WallCase, WallCaseError> {
         open,
         work: WallWork::Inside,
         wall,
+        cell: None,
         label: format!(
             "{} w={} step={} h={} foot={} lean={}",
             if is_turned { "goblet" } else { "block" },

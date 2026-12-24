@@ -6,7 +6,8 @@ pub mod mixed;
 use std::fmt;
 
 use bloodcad_kernel::{
-    EdgeError, FaceReach, InspectError, OffsetError, ShapeError, Solid, Tolerance, V3,
+    EdgeError, FaceReach, InspectError, OffsetError, ShapeError, Solid, Tolerance, V3, WallError,
+    Walled,
 };
 
 /// What to do with a shape
@@ -42,11 +43,30 @@ pub struct WallCase {
     pub work: WallWork,
     /// How thick the wall is, in mm
     pub wall: f64,
+    /// The cells of a grid, or none for the usual ones
+    pub cell: Option<f64>,
     /// What it is, for a report
     pub label: String,
 }
 
 impl WallCase {
+    /// The wall by the exact way, or else from a grid
+    pub fn any(&self) -> Result<Walled, WallCaseError> {
+        let fine = Tolerance::STANDARD;
+        let (s, wall, cell) = (&self.part, self.wall, self.cell);
+        let open = || {
+            let places: Vec<V3> = self.open.iter().map(|o| o.at).collect();
+            s.faces_at(&places, FaceReach::Flat)
+        };
+        Ok(match self.work {
+            WallWork::Inside if self.open.is_empty() => s.any_hollow(wall, fine, cell)?,
+            WallWork::Inside => s.any_shell(&open()?, wall, fine, cell)?,
+            WallWork::Around => s.any_shell_around(&open()?, wall, fine, cell)?,
+            WallWork::Grown => s.any_offset(wall, fine, cell)?,
+            WallWork::Shrunk => s.any_offset(-wall, fine, cell)?,
+        })
+    }
+
     /// The wall from the old faces
     pub fn exact(&self) -> Result<Solid, WallCaseError> {
         let fine = Tolerance::STANDARD;
@@ -75,6 +95,8 @@ pub enum WallCaseError {
     Edge(EdgeError),
     /// The wall
     Wall(OffsetError),
+    /// The wall by either way
+    AnyWall(WallError),
 }
 
 impl From<ShapeError> for WallCaseError {
@@ -95,6 +117,12 @@ impl From<EdgeError> for WallCaseError {
     }
 }
 
+impl From<WallError> for WallCaseError {
+    fn from(e: WallError) -> Self {
+        Self::AnyWall(e)
+    }
+}
+
 impl From<OffsetError> for WallCaseError {
     fn from(e: OffsetError) -> Self {
         Self::Wall(e)
@@ -108,6 +136,7 @@ impl fmt::Display for WallCaseError {
             Self::Pick(e) => e.fmt(f),
             Self::Edge(e) => e.fmt(f),
             Self::Wall(e) => e.fmt(f),
+            Self::AnyWall(e) => e.fmt(f),
         }
     }
 }
