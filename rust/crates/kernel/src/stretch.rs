@@ -8,7 +8,8 @@ mod tests;
 
 use crate::chosen::{ChosenFaces, FacesFrom};
 use crate::error::ShapeErrorKind::Tangled;
-use crate::faces::names::numbers_in_use;
+use crate::faces::FaceNumber;
+use crate::faces::names::{NamePlace, numbers_in_use};
 use crate::ids::{Id, Triangle};
 use crate::plane::{Direction, Plane};
 use crate::solid::Solid;
@@ -210,8 +211,19 @@ impl Solid {
         let count = self.face_count();
         let used = numbers_in_use(self.face_numbers(), count);
         let last = used.marked().last().map_or(0, |f| f.row() + 1);
+        let kept = last.max(own);
+        if kept == count {
+            return self;
+        }
         let mut faces = self.faces().clone();
-        faces.surfaces.truncate(last.max(own));
+        faces.surfaces.truncate(kept);
+        // a union gives these numbers to the faces of the other solid, so nothing may say anything
+        // about them any more. The name of such a face still has a row for the piece behind
+        let is_kept = |f: FaceNumber| f.row() < kept;
+        faces.blur = faces.blur.renamed(|f| is_kept(f).then_some(f));
+        faces
+            .names
+            .retain(|r| !matches!(r.place, NamePlace::Gone(Some(f)) if !is_kept(f)));
         self.with_faces(faces)
     }
 }
