@@ -209,7 +209,8 @@ by all points farther than 4 mm from it. Seeds 1 to 400 of each family:
 | tools | 27 | 25 | 0 |
 | roofs | 0 | 9 | 0 |
 
-A workshop part gets an edit that nobody planned, such as a wall pushed through a round corner, so half of them are refused.
+A workshop part gets an edit that nobody planned, such as a wall pushed through a round corner, so half of them are refused. Another 1,500
+seeds of each family from 10001 on give 0 wrong of 12,000 edits.
 
 Blood gives the same bits for 1,760 of 1,800 edits at seeds 1 to 300. Of the other 40:
 
