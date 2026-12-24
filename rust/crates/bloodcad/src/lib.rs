@@ -96,7 +96,8 @@ pub use frame::{Bar, FrameOptions};
 pub use free::{FreePatch, FreeSurface, GuidedLoft, LoftEnd, PatchOptions, SurfaceSpot};
 pub use implicit::{Graded, Implicit, Ramp};
 pub use import::{
-    DrawingFile, FileOutline, HeightPicture, MeshFile, ScannedPart, write_obj, write_stl_text,
+    DrawingFile, FileOutline, HeightPicture, MeshFile, ScannedPart, StepAssembly, WrittenStep,
+    write_obj, write_step, write_stl_text,
 };
 pub use joint::{Dovetails, Joint, Pins, Seam};
 pub use measure::{Balance, MainBox, Unrolled};
@@ -157,6 +158,10 @@ struct FieldsGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/files.md")]
 struct FilesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/step.md")]
+struct StepGuide;
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/surfaces.md")]
