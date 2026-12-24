@@ -141,6 +141,22 @@ impl Tool {
         Ok(Self { solid, lows, highs })
     }
 
+    /// Several tools that stay apart, as one
+    pub(super) fn side_by_side(tools: Vec<Self>) -> Result<Self, DetailError> {
+        let (mut lows, mut highs, mut first) = (Vec::new(), Vec::new(), 0);
+        for t in &tools {
+            lows.extend(t.lows.iter().map(|f| f.later(first)));
+            highs.extend(t.highs.iter().map(|f| f.later(first)));
+            first += t.solid.face_count();
+        }
+        let solids: Vec<Solid> = tools.into_iter().map(|t| t.solid).collect();
+        Ok(Self {
+            solid: Solid::side_by_side(&solids)?,
+            lows,
+            highs,
+        })
+    }
+
     /// Where some faces of the tool lie in what a Boolean with the part leaves of it. The middle of
     /// the faces if they are not there
     fn spot_in(&self, rest: Result<Solid, ShapeError>, faces: &[FaceNumber]) -> V3 {

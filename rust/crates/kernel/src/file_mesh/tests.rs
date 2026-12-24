@@ -2,11 +2,14 @@ use super::{FileError, FileMesh};
 use crate::facet::are_folded;
 use crate::ids::Side;
 use crate::mesh::Mesh;
+use crate::path::Loop;
+use crate::profile::Profile;
 use crate::solid::Solid;
+use crate::sweep::extrude;
 use crate::test_support::{Beside, both_of, cube, flat_box};
-use crate::tolerance::SPECK;
+use crate::tolerance::{SPECK, Tolerance};
 use crate::trig::sin_cos_degrees;
-use crate::vector::v3;
+use crate::vector::{V2, v2, v3};
 
 /// The sides of triangles that lie on their neighbor within what a file cannot tell apart
 fn folded_sides(s: &Solid) -> Vec<Side> {
@@ -71,4 +74,27 @@ fn a_file_holds_no_solid_that_crosses_itself() {
         FileMesh::new([&cube(1.0, 9.0, 0.0, 0.0), &crossed]).err(),
         Some(FileError::FoldedTriangles)
     );
+}
+
+#[test]
+fn a_step_with_a_choice_asks_for_every_triangle() {
+    // two corners of the outline are 0.00002 mm apart, around a number that a file has
+    let small = 7.2e-6;
+    let corners = [
+        (160.0, 160.0),
+        (200.0, 160.0),
+        (200.0 + small, 200.0 - small),
+    ];
+    let corners = corners
+        .into_iter()
+        .chain([(200.0 - small, 200.0 + small), (160.0, 200.0)]);
+    let outline: Vec<V2> = corners.map(|(x, y)| v2(x, y)).collect();
+    let outline = Profile::new(Loop::polygon(&outline).unwrap()).unwrap();
+    let part = extrude(&outline, 5.0, Tolerance::STANDARD).unwrap();
+    assert_eq!(part.triangle_count(), 16);
+    assert!(!part.keeps_every_triangle_in_file());
+    assert_eq!(FileMesh::new([&part]).unwrap().triangles().len(), 12);
+    // and without anything lost both say the same
+    assert!(cube(2.0, 200.0, 200.0, 0.0).keeps_every_triangle_in_file());
+    assert!(!flat_box(10.0, 0.000015).keeps_every_triangle_in_file());
 }

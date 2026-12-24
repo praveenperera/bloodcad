@@ -273,7 +273,7 @@ fn a_loft_that_would_leave_its_outlines_is_refused_with_the_place_and_the_size()
     let (at, by) = bulge(&cap, &tip(20.0));
     assert_near(by, 1.25, 0.001);
     assert_near(at.z, 6.875, 0.01);
-    assert_near(hypot(at.x, at.y), 11.25, 0.003);
+    assert_near(at.x * at.x + at.y * at.y, 11.25 * 11.25, 0.05);
     let allowed = GuidedLoftOptions {
         bulge: 1.26,
         ..tip(20.0)
