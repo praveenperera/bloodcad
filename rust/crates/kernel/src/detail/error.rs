@@ -1,0 +1,122 @@
+//! Why a detail cannot go on a surface
+
+use std::fmt;
+
+use crate::error::{Place, ShapeError, ShapeErrorKind};
+use crate::skin::{SkinError, SkinErrorKind};
+use crate::vector::V3;
+
+/// Why a detail cannot go on a surface, and where, if that is known
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DetailError {
+    /// What is wrong
+    pub kind: DetailErrorKind,
+    /// The place that shows it
+    pub place: Option<Place>,
+}
+
+/// What is wrong with a detail
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DetailErrorKind {
+    /// No drawing can be laid at the place
+    Skin(SkinErrorKind),
+    /// The drawing or a solid made of it is refused
+    Shape(ShapeErrorKind),
+    /// A height or depth of 0.00002 mm or less, or one that is not a number
+    BadDepth,
+    /// The drawing goes all the way around the part, or around the tip of a cone
+    OverlapsItself,
+    /// The detail reaches the axis or the center of the part, where all lines meet, or folds into
+    /// itself over a sharp bend. Or a free face ends too early for a floor of even depth
+    TooDeep,
+    /// A cut as deep as the wall that the caller named, or deeper
+    ThroughWall,
+    /// Part of the drawing lies beyond the edge of the part, over a hole or under a step, or the cut
+    /// comes out on the other side. In a coarse hole, also a height that stays below the facets
+    OffFace,
+    /// The part has more material over the place, which the cut would hit
+    Blocked,
+    /// The surface leans so much that the drawing would stretch more than allowed
+    TooSteep,
+    /// Two areas of the drawing that overlap, or come so close to each other that they meet when
+    /// they bend
+    AreasMeet,
+    /// A flat or a free face, which nothing can go around, or a free surface whose rows do not close
+    CannotClose,
+    /// More triangles than the caller allows, curves that need too many facets, or points too close
+    /// to each other to cut between them
+    TooFine,
+}
+
+impl DetailErrorKind {
+    /// The error at a point in space
+    pub(crate) fn at(self, place: V3) -> DetailError {
+        DetailError {
+            kind: self,
+            place: Some(Place::Space(place)),
+        }
+    }
+}
+
+impl DetailError {
+    /// The place on the part, where one is known
+    pub fn spot(&self) -> Option<V3> {
+        match self.place {
+            Some(Place::Space(p)) => Some(p),
+            Some(Place::Sketch(_)) | None => None,
+        }
+    }
+}
+
+impl From<DetailErrorKind> for DetailError {
+    fn from(kind: DetailErrorKind) -> Self {
+        Self { kind, place: None }
+    }
+}
+
+impl From<ShapeError> for DetailError {
+    fn from(e: ShapeError) -> Self {
+        Self {
+            kind: DetailErrorKind::Shape(e.kind),
+            place: e.place,
+        }
+    }
+}
+
+impl From<SkinError> for DetailError {
+    fn from(e: SkinError) -> Self {
+        DetailErrorKind::Skin(e.kind).at(e.place)
+    }
+}
+
+impl fmt::Display for DetailErrorKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Skin(kind) => return kind.fmt(f),
+            Self::Shape(kind) => return kind.fmt(f),
+            Self::BadDepth => "the height or depth is too small to make, or not a number",
+            Self::OverlapsItself => "the drawing goes all the way around and meets itself",
+            Self::TooDeep => "the detail meets itself, as the surface bends too tightly for it",
+            Self::ThroughWall => "the cut is as deep as the wall",
+            Self::OffFace => "part of the drawing has no surface, or nothing behind it",
+            Self::Blocked => "the part has more material over the drawing",
+            Self::TooSteep => "the surface leans too much for the drawing",
+            Self::AreasMeet => "two areas of the drawing meet on the surface",
+            Self::CannotClose => "nothing can go around the face",
+            Self::TooFine => "the detail needs too many facets",
+        })
+    }
+}
+
+impl fmt::Display for DetailError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.kind.fmt(f)?;
+        match self.place {
+            Some(Place::Space(p)) => write!(f, ", near ({}, {}, {})", p.x, p.y, p.z),
+            Some(Place::Sketch(p)) => write!(f, ", near ({}, {}) in the sketch", p.x, p.y),
+            None => Ok(()),
+        }
+    }
+}
+
+impl std::error::Error for DetailError {}

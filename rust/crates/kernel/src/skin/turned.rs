@@ -14,7 +14,7 @@ use crate::tolerance::LEVEL;
 use crate::trig::sin_cos;
 use crate::vector::{V2, V3};
 
-pub(crate) use gather::seen_from;
+pub(crate) use gather::{covered_around, seen_from};
 pub(crate) use line::{CurveSpot, on_right, turn_to, turned_line};
 
 /// The largest angle between two faces that a drawing may cross, in radians
