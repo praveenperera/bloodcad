@@ -166,6 +166,8 @@ fn published() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Trouble, std.sy
         let said = "  ${one.case ?? "plain bar"}, ${one.plastic}, ${one.place}$from: $count broke at ${short(load.round())} N on average. Pull along the layers ${each.times(load).words()} MPa, across them ${across.times(load).words()} MPa"
         if one.along is .Some(strength) { said.push(". Its own strength is ${strength.mean} MPa, so it bore ${digits(load * each.low / strength.mean, 3)} to ${digits(load * each.high / strength.mean, 3)} times what a check of the stress allows") }
         if one.real is .None { said.push(". The sizes of the single bars are not said") }
+        let own = rate([(one.clone(), each)])
+        if own.safe > 0 { said.push(". ${own.safe} of ${own.bars} BROKE AT A LOAD THAT THE RULE CALLS \"holds\"") }
         tell(said)?
         if even is .Some(own) { evenly.push((one.clone(), own)) }
         peaks.push((one.clone(), each))
