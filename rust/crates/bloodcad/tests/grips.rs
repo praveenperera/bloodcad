@@ -393,3 +393,19 @@ fn a_texture_deeper_than_the_rim_of_a_funnel_names_the_depth_that_keeps_it() {
     let made = cut(most).unwrap();
     assert_eq!(made.solid.bounds().high().z, mm(24.0));
 }
+
+#[test]
+fn an_open_grip_deeper_than_its_wall_hears_the_deepest_that_is_not() {
+    let hole = Solid::cylinder(mm(14.5), mm(30.0), at(0.0, 0.0, -5.0)).unwrap();
+    let sleeve = knob().cut(&hole).unwrap();
+    let on = front(&sleeve);
+    let grip = |depth: f64| Grip {
+        depth: mm(depth),
+        ..Grip::new(mm(22.0)).ending(GripEnd::Open, GripEnd::Open)
+    };
+    let through = fault(sleeve.gripped(&on, grip(0.8)), FaultCode::ThroughWall);
+    let most = what_works(&through, 0.8);
+    assert!(most > mm(0.4) && most < mm(0.5), "{through}");
+    let made = sleeve.gripped(&on, grip(most.in_mm())).unwrap();
+    assert_eq!(made.solid.surface_count(), sleeve.surface_count());
+}

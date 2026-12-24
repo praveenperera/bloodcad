@@ -6,7 +6,7 @@ use std::io::{Write as _, stdout};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use bloodcad_kernel::Solid;
+use bloodcad_kernel::{FileError, Solid};
 use bloodcad_stress::arrays::{Array, array_judge};
 use bloodcad_stress::broken::{BrokenVerdict, Damage, broken_judge};
 use bloodcad_stress::cases::{Case, Family};
@@ -31,6 +31,8 @@ use bloodcad_stress::exact::{ExactVerdict, exact_judge, save_exact};
 use bloodcad_stress::frames::{FrameVerdict, Framed, frame_judge};
 use bloodcad_stress::free::{Free, FreeVerdict, free_judge};
 use bloodcad_stress::grown::{Grown, GrownVerdict, grown_judge};
+use bloodcad_stress::hostile::judge::HostileVerdict;
+use bloodcad_stress::hostile::recipes::{Hostile, Recipe};
 use bloodcad_stress::judge::{Verdict, judge};
 use bloodcad_stress::known::{Known, KnownVerdict, known_judge};
 use bloodcad_stress::laid::{LaidPart, LaidVerdict, laid_judge};
@@ -59,6 +61,7 @@ static ALLOCATOR: MiMalloc = MiMalloc;
 
 const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           the three Booleans of pairs of solids
        stress chains FAMILY|all FIRST_SEED COUNT          runs of Booleans, each with and without what the kernel leaves out
+       stress hostile FAMILY|all FIRST_SEED COUNT         runs of Booleans on hostile shapes, judged with whole numbers of any length
        stress arrays FAMILY|all FIRST_SEED COUNT          parts of many steps with an exact volume, area and number of shells
        stress drawings FAMILY|all FIRST_SEED COUNT        Booleans, offsets and cut corners of flat drawings
        stress edges FAMILY|all FIRST_SEED COUNT           rounds and flats against their exact surfaces
@@ -92,6 +95,9 @@ The exit status is 0 when nothing is wrong, 1 when something is and 2 for a wron
 
 /// How many faulty seeds of a family get a line of their own
 const SHOWN: usize = 12;
+
+/// How many random places a result is compared at
+const HOSTILE_PLACES: usize = 400;
 
 /// Cells of a grid along the longest side of a solid that gets fewer triangles
 const THINNED_CELLS: u64 = 24;
@@ -203,6 +209,7 @@ impl LargePart {
 /// What to do with families of cases
 enum Task {
     Pairs(Vec<Family>),
+    Hostile(Vec<Hostile>),
     Chains(Vec<Family>),
     Arrays(Vec<Array>),
     Drawings(Vec<Flat>),
@@ -293,6 +300,11 @@ fn parse(args: &[String]) -> Option<Command> {
     let made = |name: &str| families(&Made::ALL, name, Made::name);
     let (task, first, count) = match *words.as_slice() {
         ["pairs", name, first, count] => (Task::Pairs(pairs(name)?), first, count),
+        ["hostile", name, first, count] => (
+            Task::Hostile(families(&Hostile::ALL, name, Hostile::name)?),
+            first,
+            count,
+        ),
         ["chains", name, first, count] => (Task::Chains(pairs(name)?), first, count),
         ["arrays", name, first, count] => (Task::Arrays(arrays(name)?), first, count),
         ["drawings", name, first, count] => (Task::Drawings(flats(name)?), first, count),
@@ -476,6 +488,74 @@ fn pair_campaign(family: Family, seeds: Seeds) -> Result<usize> {
         verdicts.iter().fold(0f64, |far, (_, v)| far.max(v.astray)),
     )?;
     Ok(bad)
+}
+
+fn hostile_campaign(family: Hostile, seeds: Seeds) -> Result<usize> {
+    let name = family.name();
+    let mut out = stdout().lock();
+    let verdicts: Vec<(u64, Option<HostileVerdict>)> = seeds.each(|seed| {
+        let recipe = Recipe::build(family, seed).ok()?;
+        Some(recipe.judged(seed, HOSTILE_PLACES))
+    });
+    let made = || {
+        verdicts
+            .iter()
+            .filter_map(|(seed, v)| Some((*seed, v.as_ref()?)))
+    };
+    let sum = |of: fn(&HostileVerdict) -> usize| made().map(|(_, v)| of(v)).sum::<usize>();
+    let mut show = |what: &str, of: &dyn Fn(&HostileVerdict) -> f64| -> Result<()> {
+        let mut rows: Vec<(f64, u64)> = made()
+            .map(|(seed, v)| (of(v), seed))
+            .filter(|r| r.0 > 0.0)
+            .collect();
+        rows.sort_by(|a, b| b.0.total_cmp(&a.0));
+        write!(out, "  {name} {what} in {}:", rows.len())?;
+        for (x, seed) in rows.iter().take(SHOWN) {
+            write!(out, " {x:.2e} ({seed})")?;
+        }
+        writeln!(out)?;
+        Ok(())
+    };
+    show("astray", &HostileVerdict::astray_by)?;
+    show("crossed", &HostileVerdict::crossed_by)?;
+    show("crossing known", &|v| {
+        f64::from(u8::from(v.is_crossing_known))
+    })?;
+    show("open", &|v| f64::from(u8::from(v.open)))?;
+    show("refused", &|v| {
+        v.refused.map_or(0.0, |(step, _)| 1.0 + step as f64)
+    })?;
+    show("volume", &|v| v.volume_off.map_or(0.0, f64::abs))?;
+    show("misnamed", &|v| v.misnamed.map_or(0.0, |(off, _)| off))?;
+    show("stray corner", &|v| v.stray_corner)?;
+    show("touches in file", &|v| {
+        f64::from(u8::from(v.unfiled == Some(FileError::TouchingSurfaces)))
+    })?;
+    show("too thin for a file", &|v| {
+        f64::from(u8::from(v.is_too_thin()))
+    })?;
+    show("a STEP file alone", &|v| {
+        f64::from(u8::from(v.is_step_alone))
+    })?;
+    show("faults in file", &|v| v.faults.len() as f64)?;
+    show("file without solid", &|v| {
+        f64::from(u8::from(v.unsolid.is_some()))
+    })?;
+    show("folded in file", &|v| v.folded_in_file)?;
+    show("books", &|v| v.books_off)?;
+    show("swapped", &|v| v.swapped_off)?;
+    writeln!(
+        out,
+        "{name}: {} recipes, {} not built, {} steps, {} places, {} triangles",
+        seeds.count,
+        verdicts.len() - made().count(),
+        sum(|v| v.steps),
+        sum(|v| v.places),
+        sum(|v| v.named),
+    )?;
+    Ok(made()
+        .filter(|(_, v)| v.open || v.is_crossing_known)
+        .count())
 }
 
 fn chain_campaign(family: Family, seeds: Seeds) -> Result<usize> {
@@ -1233,6 +1313,11 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
         Task::Pairs(f) => total(
             f.into_iter()
                 .map(|f| pair_campaign(f, seeds))
+                .collect::<Result<_>>()?,
+        ),
+        Task::Hostile(f) => total(
+            f.into_iter()
+                .map(|f| hostile_campaign(f, seeds))
                 .collect::<Result<_>>()?,
         ),
         Task::Chains(f) => total(

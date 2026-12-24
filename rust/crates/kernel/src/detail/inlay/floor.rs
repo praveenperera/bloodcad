@@ -1,12 +1,12 @@
 //! The faces around a projected drawing, and a floor of even depth below them
 
 use super::super::error::{DetailError, DetailErrorKind};
+use super::super::landing::Landing;
 use super::super::project::Patch;
 use super::super::tool::{LEAST_AREA, Largest};
 use crate::bounds::Bounds;
 use crate::drawing::Drawing;
 use crate::edge::FLAT_EDGE;
-use crate::faces::FaceNumber;
 use crate::ids::{Id, PointId, Side, Table, Triangle};
 use crate::nearest::closest_on_triangle;
 use crate::plane::Plane;
@@ -16,6 +16,7 @@ use crate::skin::turned::triangle_middle;
 use crate::solid::Solid;
 use crate::surface::Surface;
 use crate::tolerance::{SPECK, Tolerance};
+use crate::tree::BoxTree;
 use crate::vector::{ORIGIN, V2, V3, v2};
 
 /// The least cosine of the angle between a triangle and the plane. Steeper ones cannot carry a floor
@@ -31,7 +32,7 @@ enum Role {
     Open,
     /// It lies under the drawing or over its floor
     Kept,
-    /// It has no floor at the depth
+    /// It has no floor, as it has none at the depth or is hidden under the drawing
     Gone,
 }
 
@@ -49,6 +50,8 @@ enum Hold {
 /// The part below a projected drawing
 pub(super) struct Below<'a> {
     part: &'a Solid,
+    /// Over the triangles of the part
+    tree: BoxTree,
     plane: Plane,
     /// The outlines of the drawing on its plane, with straight sides
     drawn: Vec<Vec<V2>>,
@@ -75,6 +78,7 @@ impl<'a> Below<'a> {
         let sides = part.corners().len();
         Ok(Self {
             part,
+            tree: part.tree(SPECK),
             plane,
             drawn: regions.iter().flat_map(|r| r.loops()).cloned().collect(),
             depth,
@@ -107,13 +111,58 @@ impl<'a> Below<'a> {
         }
     }
 
-    /// Finds the triangles that the patches lie on, and those around them that the floor below the
-    /// drawing needs
-    pub(super) fn keep_around(&mut self, patches: &[Patch]) -> Result<(), DetailError> {
-        let tree = self.part.tree(SPECK);
-        let (mut stack, mut found) = (Vec::new(), Vec::new());
+    /// The triangle of the part that a piece of it comes from
+    fn source(&self, piece: [V3; 3]) -> Option<Triangle> {
+        self.source_at(triangle_middle(piece))
+    }
+
+    /// The triangle of the part at a place that faces the drawing
+    fn source_at(&self, p: V3) -> Option<Triangle> {
+        let mut found = Vec::new();
+        self.tree
+            .collect(Bounds::point(p).grown(NEAR), &mut Vec::new(), &mut found);
+        let mut nearest = (f64::INFINITY, None);
+        for t in found.iter().map(|&k| Triangle::new(k as usize)) {
+            let gap = self.gap_to(p, t);
+            if self.facing(t) > 0.0 && gap < nearest.0 {
+                nearest = (gap, Some(t));
+            }
+        }
+        nearest.1
+    }
+
+    /// Whether some of the part that is hidden under the drawing got into the floor
+    pub(super) fn keeps_hidden(&self, landed: &[Landing]) -> bool {
+        let hidden = landed.iter().flat_map(|l| &l.hidden);
+        hidden
+            .filter_map(|&piece| self.source(piece))
+            .any(|t| self.roles[t] == Role::Kept)
+    }
+
+    /// Keeps what is hidden under the drawing out of the floor, except for a triangle that also lies
+    /// at the surface
+    pub(super) fn bar_hidden(&mut self, landed: &[Landing]) {
+        for l in landed {
+            for &piece in &l.hidden {
+                if let Some(t) = self.source(piece) {
+                    self.roles[t] = Role::Gone;
+                }
+            }
+        }
+        for p in landed.iter().map(|l| &l.patch) {
+            for t in &p.triangles {
+                if let Some(t) = self.source(t.map(|q| p.points[q])) {
+                    self.roles[t] = Role::Open;
+                }
+            }
+        }
+    }
+
+    /// Finds the triangles that the drawing lands on, and those around them that the floor below it
+    /// needs
+    pub(super) fn keep_around(&mut self, landed: &[Landing]) -> Result<(), DetailError> {
         let mut open: Vec<Triangle> = Vec::new();
-        for p in patches {
+        for p in landed.iter().map(|l| &l.patch) {
             // the largest triangle has the clearest place, and one is enough, as each patch hangs
             // together
             let mut largest = Largest::default();
@@ -122,16 +171,9 @@ impl<'a> Below<'a> {
                 largest.look((b - a).cross(c - a).len(), [a, b, c]);
             }
             let middle = largest.middle.unwrap_or_else(|| p.points.as_slice()[0]);
-            found.clear();
-            tree.collect(Bounds::point(middle).grown(NEAR), &mut stack, &mut found);
-            let mut nearest = (f64::INFINITY, None);
-            for t in found.iter().map(|&k| Triangle::new(k as usize)) {
-                let gap = self.gap_to(middle, t);
-                if self.facing(t) > 0.0 && gap < nearest.0 {
-                    nearest = (gap, Some(t));
-                }
-            }
-            let first = nearest.1.ok_or(DetailErrorKind::OffFace.at(middle))?;
+            let first = self
+                .source_at(middle)
+                .ok_or(DetailErrorKind::OffFace.at(middle))?;
             if self.roles[first] != Role::Kept {
                 self.roles[first] = Role::Kept;
                 open.push(first);
@@ -340,37 +382,46 @@ impl<'a> Below<'a> {
         }
         around
     }
+}
 
-    /// Refuses an inlay with more of the part on its surface than what the drawing lies on, such as
-    /// a step or a cavity that is in the way
-    pub(super) fn check_inlay(&self, inlay: &Solid) -> Result<(), DetailError> {
-        let tree = self.part.tree(SPECK);
-        let (mut stack, mut found) = (Vec::new(), Vec::new());
-        let mut strange = 0.0;
-        let mut largest = Largest::default();
-        let is_of_part = |f: FaceNumber| f.index() < self.part.face_count();
-        for t in inlay.triangles() {
-            if !is_of_part(inlay.faces().of[t]) {
-                continue;
-            }
-            let corners = inlay.triangle(t);
-            let middle = triangle_middle(corners);
-            found.clear();
-            tree.collect(Bounds::point(middle).grown(NEAR), &mut stack, &mut found);
-            let is_wanted = found
-                .iter()
-                .map(|&k| Triangle::new(k as usize))
-                .any(|k| self.roles[k] == Role::Kept && self.gap_to(middle, k) < NEAR);
-            if is_wanted {
-                continue;
-            }
-            let size = inlay.normal(t).len() / 2.0;
-            strange += size;
-            largest.look(size, corners);
+/// Refuses an inlay with more of the part on its surface than what the drawing lands on, such as a
+/// step or a cavity that is in the way, or a second surface under the first one
+pub(super) fn check_inlay(
+    part: &Solid,
+    inlay: &Solid,
+    landed: &[Landing],
+) -> Result<(), DetailError> {
+    let surface: Vec<[V3; 3]> = landed
+        .iter()
+        .flat_map(|l| {
+            let corners = |t: &[PointId; 3]| t.map(|p| l.patch.points[p]);
+            l.patch.triangles.iter().map(corners)
+        })
+        .collect();
+    let tree = BoxTree::new(surface.iter().map(|t| Bounds::of(t).grown(SPECK)).collect());
+    let (mut stack, mut found) = (Vec::new(), Vec::new());
+    let mut strange = 0.0;
+    let mut largest = Largest::default();
+    for t in inlay.triangles() {
+        if inlay.faces().of[t].index() >= part.face_count() {
+            continue;
         }
-        match largest.middle {
-            Some(place) if strange > LEAST_AREA => Err(DetailErrorKind::OffFace.at(place)),
-            _ => Ok(()),
+        let corners = inlay.triangle(t);
+        let middle = triangle_middle(corners);
+        found.clear();
+        tree.collect(Bounds::point(middle).grown(NEAR), &mut stack, &mut found);
+        let is_wanted = found
+            .iter()
+            .any(|&k| closest_on_triangle(middle, surface[k as usize]).distance_to(middle) < NEAR);
+        if is_wanted {
+            continue;
         }
+        let size = inlay.normal(t).len() / 2.0;
+        strange += size;
+        largest.look(size, corners);
+    }
+    match largest.middle {
+        Some(place) if strange > LEAST_AREA => Err(DetailErrorKind::OffFace.at(place)),
+        _ => Ok(()),
     }
 }
