@@ -208,7 +208,13 @@ test "a latch that lets go names the size to change, and holds with it" {
     // no nose that prints reaches a lid that ends 1 mm behind the wall
     let back = latch_change(latch_card_box(0.0, 68.0)?)?
     std.test.assert_msg(back == .Lid { behind: 1.0, play: 0.43, most: 0.61 }, "$back")
-    assert "$back".contains("bring the edge of the lid forward, or make the clearance of the joint smaller")
+    // 1 mm alone is too much, and a hinge with less clearance leaves that as it is
+    assert "$back".ends_with("bring the edge of the lid forward. A smaller clearance of the joint is not enough")
+    let near_miss = latch_change(latch_card_box(0.0, 68.6)?)?
+    assert near_miss is .Lid { behind, .. } && near(behind, 0.4, 1e-6) && "$near_miss".ends_with("bring the edge of the lid forward, or make the clearance of the joint smaller")
     let cropped = latch_card_box()?.cut_first(box(20.0, 4.0, 4.0, .Corner(v3(50.0, -69.2, 12.45)))?)?
     assert latch_change(cropped)? == .OwnCut
+    // also when a size is wrong, as the size that is right would not hold with that cut either
+    let both = latch_box_on(print_in_place_hinge(LATCH_HINGE)?, high, 69.0)?.cut_first(box(20.0, 4.0, 4.0, .Corner(v3(50.0, -69.2, 12.45)))?)?
+    assert latch_change(both)? == .OwnCut
 }

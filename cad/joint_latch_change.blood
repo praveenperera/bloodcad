@@ -14,7 +14,7 @@ namespace cad
     /// No nose that prints is long enough. The edge of the lid ends `behind` mm behind the front wall, and the joint lets it slide
     /// away by `play` mm more. Both together may be `most` mm
     Lid { behind: f64, play: f64, most: f64 }
-    /// A cut of your own took the nose away. The latch holds with the sizes that it has
+    /// A cut of your own took away some of the nose. The right size can only be told once that cut is gone
     OwnCut
     /// No size that holds was found
     NotFound
@@ -28,9 +28,14 @@ impl std.Show for LatchChange {
             .Both { height, grip } => s.push("height to $height and grip to $grip")
             .Lid { behind, play, most } => {
                 s.push("no size of the latch. The edge of the lid is $behind mm behind the front wall, and the joint lets it slide away by $play mm more. ")
-                s.push("Both together may be $most mm, so ${if behind > 0.0 { "bring the edge of the lid forward, or " } else { "" }}make the clearance of the joint smaller")
+                s.push("Both together may be $most mm, so ")
+                s.push(match true {
+                    _ if behind > most => "bring the edge of the lid forward. A smaller clearance of the joint is not enough"
+                    _ if behind > 0.0 => "bring the edge of the lid forward, or make the clearance of the joint smaller"
+                    _ => "make the clearance of the joint smaller"
+                })
             }
-            .OwnCut => s.push("nothing on the latch, but your own cut that took its nose away")
+            .OwnCut => s.push("your own cut first, which takes away some of its nose. Then check again")
             .NotFound => s.push("not found")
         }
     }
@@ -44,7 +49,9 @@ fn latch_shown(x: f64) -> f64 { (x * 100.0).round() / 100.0 }
 /// What makes a latch hold that lets go
 fn Joint.latch_change(j: Joint, l: JointLatched, t: JointTravel, latch: JointLatch) -> LatchChange fails { ShapeError, MotionError } {
     let spec = latch.shape.spec
-    if j.holds_with(l, latch.place, spec)? { return .OwnCut }
+    // all sizes are tried on a whole arm, so with a cut in the nose they would say nothing
+    let nose = intersect(latch.arm, box(spec.nose, spec.gap + spec.grip + 1.0, latch.shape.top + 1.0, .Corner(v3(spec.length, -spec.gap, 0.0)))?.moved(latch.place.map())?)?
+    if shared_volume(nose, j.first)? < nose.volume() - 1e-3 { return .OwnCut }
     // what is below the nose, seen from the latch
     let lid = j.second.moved(t.at(t.to).map())?.moved(latch.place.inverse().map())?
     let below = box(spec.nose, 11.0, 2.0 * spec.height, .Corner(v3(spec.length, -1.0, 0.0)))?
