@@ -11,16 +11,17 @@ use std::time::{Duration, Instant};
 use bloodcad_kernel::trig::{sin, sin_cos};
 use bloodcad_kernel::{
     Affine, Affine2, BarRadius, Budget, CornerCut, CornerJoin, Direction, Drawing, FillRule, Font,
-    FrameOptions, FreePatch, FreeSurface, GripOptions, HeightMap, Loop, OverhangAngle,
+    FrameOptions, FreePatch, FreeSurface, GripOptions, HeightMap, Loop, ORIGIN, OverhangAngle,
     PatchOptions, Plane, PlaneName, Profile, RectanglePosition, RoundOptions, Section, ShapeError,
     Skin, Solid, SurfaceOptions, Taper, TextOptions, TextureOptions, TextureSpan, Tolerance, V2,
-    V3, WallSide, Wire, cylinder, extrude, frame, loft, revolve, v2, v3,
+    V3, WallSide, WallWay, Wire, cylinder, extrude, frame, loft, revolve, v2, v3,
 };
 use eyre::{Result, WrapErr, bail};
 
-use crate::cuts::{large_ball, large_lattice};
+use crate::cuts::{jagged_pipe, large_ball, large_lattice};
 use crate::dice::Dice;
 use crate::free::{Free, Plan};
+use crate::shells::{Opening, WallCase, WallWork};
 use crate::stored::Digits;
 use crate::trimmed::Trimmed;
 
@@ -108,6 +109,15 @@ fn plate() -> Result<(Loop, Vec<Loop>), ShapeError> {
 
 fn lattice() -> Result<Solid> {
     Ok(large_lattice(1_000_000.0)?)
+}
+
+/// A plate of 5 mm with round holes in rows
+fn drilled(count: usize) -> Result<Solid> {
+    let wide = (count as f64).sqrt().ceil() * 3.0 + 3.0;
+    let outline = Loop::rectangle(wide, wide, RectanglePosition::Corner(v2(-3.0, -3.0)))?;
+    let holes = rows(count, 3.0, &disc()?)?;
+    let profile = Profile::with_holes(outline, holes)?;
+    Ok(extrude(&profile, 5.0, Tolerance::STANDARD)?)
 }
 
 /// A post with its round side
@@ -628,13 +638,7 @@ pub const TASKS: &[Task] = &[
     Task {
         name: "find the surfaces of a file of holes",
         start: || {
-            let loops = rows(2500, 3.0, &disc()?)?;
-            let outline = Loop::rectangle(200.0, 200.0, RectanglePosition::Corner(v2(-3.0, -3.0)))?;
-            let plate = extrude(
-                &Profile::with_holes(outline, loops)?,
-                5.0,
-                Tolerance::STANDARD,
-            )?;
+            let plate = drilled(2500)?;
             let read = Digits::Binary.of(&plate)?;
             Ok(Box::new(move || {
                 read.find_surfaces(None)?;
@@ -648,6 +652,77 @@ pub const TASKS: &[Task] = &[
             let read = Digits::Binary.of(&large_ball(100_000.0)?)?;
             Ok(Box::new(move || {
                 read.topology()?;
+                Ok(())
+            }))
+        },
+    },
+    Task {
+        name: "round the rims of many holes",
+        start: || {
+            let s = drilled(49)?;
+            let is_rim = |p: &V3| p.z > 4.9 && p.x > -2.0 && p.x < 20.0;
+            let rims: Vec<V3> = s.points().iter().copied().filter(is_rim).collect();
+            let edges = s.edges_at(&rims)?;
+            Ok(Box::new(move || {
+                s.fillet(&edges, 0.2, Tolerance::STANDARD)?;
+                Ok(())
+            }))
+        },
+    },
+    Task {
+        name: "offset a plate with many holes",
+        start: || {
+            let s = drilled(25)?;
+            Ok(Box::new(move || {
+                s.offset(0.2, Tolerance::STANDARD)?;
+                Ok(())
+            }))
+        },
+    },
+    Task {
+        name: "hollow a plate with many holes",
+        start: || {
+            let s = drilled(25)?;
+            Ok(Box::new(move || {
+                s.any_hollow(0.4, Tolerance::STANDARD, None)?;
+                Ok(())
+            }))
+        },
+    },
+    Task {
+        name: "hollow a jagged pipe over a grid",
+        start: || {
+            let case = WallCase {
+                part: jagged_pipe()?,
+                open: vec![
+                    Opening {
+                        at: ORIGIN,
+                        out: v3(0.0, 0.0, -1.0),
+                    },
+                    Opening {
+                        at: v3(0.0, 0.0, 40.0),
+                        out: v3(0.0, 0.0, 1.0),
+                    },
+                ],
+                work: WallWork::Inside,
+                wall: 4.0,
+                cell: Some(0.25),
+                label: "pipe".into(),
+            };
+            Ok(Box::new(move || {
+                if case.any()?.way == WallWay::Exact {
+                    bail!("made without a grid");
+                }
+                Ok(())
+            }))
+        },
+    },
+    Task {
+        name: "put a hull around a ball",
+        start: || {
+            let ball = large_ball(300_000.0)?;
+            Ok(Box::new(move || {
+                Solid::hull_of([&ball])?;
                 Ok(())
             }))
         },

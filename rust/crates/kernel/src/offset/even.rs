@@ -115,7 +115,7 @@ impl Layer<'_> {
             return Ok(None);
         }
         // the far side of the layer is off by no more than the surface has moved
-        if !made.stays_near(&s.facets(), most) || !s.stays_near(&made.facets(), most) {
+        if !made.stays_near(&s.facets(), most)? || !s.stays_near(&made.facets(), most)? {
             return Ok(None);
         }
         let even = EvenBase {

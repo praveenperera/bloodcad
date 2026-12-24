@@ -161,7 +161,7 @@ impl Layer<'_> {
         }
         if triangles.len() == 1 || is_tight && triangles.len() <= FEW_NARROW {
             for &t in triangles {
-                self.narrow_slab(p, t, out);
+                self.narrow_slab(p, t, out)?;
             }
             return Ok(());
         }
@@ -175,7 +175,7 @@ impl Layer<'_> {
             let share = share + (1.0 - share) * 0.5 * self.spec.lap_share();
             return self.strips(p, triangles, share, out);
         }
-        if let Some(made) = self.convex_over(p, triangles, 1.0) {
+        if let Some(made) = self.convex_over(p, triangles, 1.0)? {
             out.push(made);
             return Ok(());
         }
@@ -326,7 +326,12 @@ impl Layer<'_> {
     ///
     /// It goes `straight_up`. The slabs beside it lean over or away from it, so a wedge at each
     /// side fills the space between
-    pub(super) fn narrow_slab(self, p: &LayerPlan, t: Triangle, out: &mut Vec<Solid>) {
+    pub(super) fn narrow_slab(
+        self,
+        p: &LayerPlan,
+        t: Triangle,
+        out: &mut Vec<Solid>,
+    ) -> Result<(), Limit> {
         let s = self.solid;
         let up = self.straight_up(p, t);
         let straight: Vec<V3> = t
@@ -335,7 +340,7 @@ impl Layer<'_> {
             .flat_map(|h| [s.corner(h) + p.near[p.place(h)], s.corner(h) + up])
             .collect();
         // a triangle without an area has nothing over it
-        out.extend(self.spec.convex_piece(&straight, &[s.triangle(t)]));
+        out.extend(self.spec.convex_piece(&straight, &[s.triangle(t)])?);
         for h in t.sides() {
             let mut ends = Vec::new();
             for (k, place) in [(h, p.at_start(h)), (h.after(), p.at_end(h))] {
@@ -349,6 +354,7 @@ impl Layer<'_> {
             // Without a turn it is flat
             out.extend(Solid::hull_of_points(&ends));
         }
+        Ok(())
     }
 
     fn plain_slab(self, p: &LayerPlan, patch: &[Triangle]) -> Result<Solid, OffsetError> {
