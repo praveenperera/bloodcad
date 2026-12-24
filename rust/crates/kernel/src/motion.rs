@@ -309,6 +309,13 @@ impl Motion {
         }
     }
 
+    /// Proves that all parts that move against each other keep `gap` mm apart over the whole range
+    ///
+    /// A finer look than a tenth of the gap finds nothing that matters
+    pub(crate) fn check_gap(&self, gap: f64) -> Result<(), MotionError> {
+        self.check_clearance(gap, (gap / 10.0).clamp(0.001, 1.0))
+    }
+
     /// The first collision, or else the smallest gap if it is below `limit`
     fn closest(&self, accuracy: f64, limit: f64) -> Result<MotionReport, MotionError> {
         let is_size = (TOUCH..=MOST_ACCURACY).contains(&accuracy);
