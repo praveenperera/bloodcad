@@ -61,7 +61,8 @@ Each has a test that expects the right answer and is ignored until the fault is 
 - **Pressed parts can be deeper in each other than told, up to about twice.** `widest_ball` looks at twelve places on each
   triangle, and at a sharp edge it finds no ball. When the depth falls evenly from the corner of a large face, only half of
   it is told. A block that leans by 3 and 2 degrees goes 0.19 mm deep at its corner, is told as 0.1 mm, and passes a check
-  that allows 0.12 mm. In 1143 random pairs the real depth was never more than twice the told one
+  that allows 0.12 mm. A search in 1143 random pairs found none that was more than twice
+  as deep as told, but such a search can miss the deepest place
   (`a_block_that_leans_is_told_as_deep_as_its_corner`, `a_tapered_peg_is_told_as_deep_as_its_wide_end`,
   `a_pressed_part_that_leans_is_not_deeper_than_it_may_be`)
 
