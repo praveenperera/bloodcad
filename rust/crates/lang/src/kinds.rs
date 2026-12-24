@@ -1,11 +1,13 @@
 //! How values are held while a model runs
 //!
 //! Each [`Kind`] is one Rust type. A checked expression is a [`Code`] of the type that it gives, and variables lie in banks of
-//! one type each. So a value of the wrong kind cannot be written down once a program is checked, and nothing here has a case for one
+//! one type each, at the [`Place`] that the checker gave them. So a value of the wrong kind cannot be written down once a program is checked, and nothing here has a case for one
 
 use std::rc::Rc;
 
+pub use crate::machine::{Elements, Real, Text};
 use crate::machine::{Flow, Machine};
+use crate::place::{Place, alone};
 
 /// A step of a checked program that gives a `T`
 pub struct Code<T>(Rc<Run<T>>);
@@ -43,9 +45,6 @@ impl<T: Clone + 'static> Code<T> {
     }
 }
 
-/// Letters
-pub type Text = Rc<str>;
-
 /// The fields of a record or a tuple, in the bank of their kind
 pub type Record = Rc<Banks>;
 
@@ -70,11 +69,9 @@ impl Variant {
 
     /// A case that holds one value
     pub fn of<K: Kind>(tag: usize, value: K) -> Self {
-        let mut fields = Banks::default();
-        K::bank_mut(&mut fields).push(value);
         Self {
             tag,
-            fields: Rc::new(fields),
+            fields: alone(value),
         }
     }
 
@@ -92,8 +89,8 @@ impl Variant {
     }
 
     /// The one value that it holds
-    pub fn only<K: Kind>(&self) -> K {
-        K::bank(&self.fields)[0].clone()
+    pub fn only<K: Kind>(&self) -> Flow<K> {
+        Place::only(K::ID).read(&self.fields)
     }
 }
 
@@ -102,11 +99,11 @@ pub trait Kind: Clone + 'static {
     /// Its number
     const ID: KindId;
 
-    /// Values of this kind, in the order in which they came
-    fn bank(banks: &Banks) -> &[Self];
+    /// The places for values of this kind. Only a [`Place`] looks into them
+    fn bank(banks: &Banks) -> &[Option<Self>];
 
-    /// The same to add to or take from
-    fn bank_mut(banks: &mut Banks) -> &mut Vec<Self>;
+    /// The same to write to
+    fn bank_mut(banks: &mut Banks) -> &mut Vec<Option<Self>>;
 
     /// Forgets the type for the checker, which keeps it beside the code
     fn any(code: Code<Self>) -> AnyCode;
@@ -134,22 +131,22 @@ macro_rules! kinds {
         /// Values sorted by their kind
         #[derive(Clone, Default)]
         pub struct Banks {
-            $($field: Vec<$ty>,)*
+            $($field: Vec<Option<$ty>>,)*
             rest: Option<Box<Rest>>,
         }
 
         /// The banks that few records use, so that most of them stay small
         #[derive(Clone, Default)]
         struct Rest {
-            $($fields: Vec<Rc<[$ty]>>,)*
-            $($geo_field: Vec<$geo_ty>, $geo_fields: Vec<Rc<[$geo_ty]>>,)*
+            $($fields: Vec<Option<crate::kinds::Elements<$ty>>>,)*
+            $($geo_field: Vec<Option<$geo_ty>>, $geo_fields: Vec<Option<crate::kinds::Elements<$geo_ty>>>,)*
         }
 
         /// Code of any kind, as the checker hands it around beside its type
         #[derive(Clone)]
         pub enum AnyCode {
-            $($name(Code<$ty>), $names(Code<Rc<[$ty]>>),)*
-            $($geo(Code<$geo_ty>), $geos(Code<Rc<[$geo_ty]>>),)*
+            $($name(Code<$ty>), $names(Code<crate::kinds::Elements<$ty>>),)*
+            $($geo(Code<$geo_ty>), $geos(Code<crate::kinds::Elements<$geo_ty>>),)*
         }
 
         impl KindId {
@@ -180,9 +177,9 @@ macro_rules! kinds {
             }
         }
 
-        $(kinds!(@core $name $field $ty); kinds!(@rest $names $fields Rc<[$ty]>);
+        $(kinds!(@core $name $field $ty); kinds!(@rest $names $fields crate::kinds::Elements<$ty>);
           impl Element for $ty {})*
-        $(kinds!(@sdk $geo $geo_field $geo_ty); kinds!(@rest $geos $geo_fields Rc<[$geo_ty]>);
+        $(kinds!(@sdk $geo $geo_field $geo_ty); kinds!(@rest $geos $geo_fields crate::kinds::Elements<$geo_ty>);
           impl Element for $geo_ty {})*
 
         /// Runs an expression for the kind of a code, with the code as it is typed
@@ -206,11 +203,11 @@ macro_rules! kinds {
                     $(#[allow(clippy::clone_on_copy, clippy::let_unit_value, clippy::unit_arg, reason = "the body is the same for every kind")]
                       $crate::kinds::KindId::$name => { type $d kind = $ty; $d body }
                       #[allow(clippy::clone_on_copy, clippy::let_unit_value, clippy::unit_arg, reason = "the body is the same for every kind")]
-                      $crate::kinds::KindId::$names => { type $d kind = std::rc::Rc<[$ty]>; $d body })*
+                      $crate::kinds::KindId::$names => { type $d kind = crate::kinds::Elements<$ty>; $d body })*
                     $(#[allow(clippy::clone_on_copy, clippy::let_unit_value, clippy::unit_arg, reason = "the body is the same for every kind")]
                       $crate::kinds::KindId::$geo => { type $d kind = $geo_ty; $d body }
                       #[allow(clippy::clone_on_copy, clippy::let_unit_value, clippy::unit_arg, reason = "the body is the same for every kind")]
-                      $crate::kinds::KindId::$geos => { type $d kind = std::rc::Rc<[$geo_ty]>; $d body })*
+                      $crate::kinds::KindId::$geos => { type $d kind = crate::kinds::Elements<$geo_ty>; $d body })*
                 }
             };
         }
@@ -232,10 +229,10 @@ macro_rules! kinds {
     (@core $name:ident $field:ident $ty:ty) => {
         impl Kind for $ty {
             const ID: KindId = KindId::$name;
-            fn bank(banks: &Banks) -> &[Self] {
+            fn bank(banks: &Banks) -> &[Option<Self>] {
                 &banks.$field
             }
-            fn bank_mut(banks: &mut Banks) -> &mut Vec<Self> {
+            fn bank_mut(banks: &mut Banks) -> &mut Vec<Option<Self>> {
                 &mut banks.$field
             }
             kinds!(@code $name);
@@ -244,10 +241,10 @@ macro_rules! kinds {
     (@rest $name:ident $field:ident $ty:ty) => {
         impl Kind for $ty {
             const ID: KindId = KindId::$name;
-            fn bank(banks: &Banks) -> &[Self] {
+            fn bank(banks: &Banks) -> &[Option<Self>] {
                 banks.rest.as_ref().map_or(&[], |rest| &rest.$field)
             }
-            fn bank_mut(banks: &mut Banks) -> &mut Vec<Self> {
+            fn bank_mut(banks: &mut Banks) -> &mut Vec<Option<Self>> {
                 &mut banks.rest.get_or_insert_default().$field
             }
             kinds!(@code $name);
@@ -256,10 +253,10 @@ macro_rules! kinds {
     (@sdk $name:ident $field:ident $ty:ty) => {
         impl Kind for $ty {
             const ID: KindId = KindId::$name;
-            fn bank(banks: &Banks) -> &[Self] {
+            fn bank(banks: &Banks) -> &[Option<Self>] {
                 banks.rest.as_ref().map_or(&[], |rest| &rest.$field)
             }
-            fn bank_mut(banks: &mut Banks) -> &mut Vec<Self> {
+            fn bank_mut(banks: &mut Banks) -> &mut Vec<Option<Self>> {
                 &mut banks.rest.get_or_insert_default().$field
             }
             fn describe(&self) -> String {
@@ -283,14 +280,14 @@ macro_rules! kinds {
 
 kinds! { $
     core {
-        // every quantity and every number with a fraction. It is always finite
-        Real Reals real reals: f64,
+        // every quantity and every number with a fraction
+        Real Reals real reals: crate::kinds::Real,
         Whole Wholes whole wholes: i64,
         Truth Truths truth truths: bool,
         Text Texts text texts: crate::kinds::Text,
         Nothing Nothings nothing nothings: (),
-        Point2 Points2 point2 points2: [f64; 2],
-        Point3 Points3 point3 points3: [f64; 3],
+        Point2 Points2 point2 points2: [crate::kinds::Real; 2],
+        Point3 Points3 point3 points3: [crate::kinds::Real; 3],
         Record Records record records: crate::kinds::Record,
         Variant Variants variant variants: crate::kinds::Variant,
     }
@@ -321,6 +318,16 @@ kinds! { $
         Design Designs design all_design: bloodcad::Design,
         Verified AllVerified verified all_verified: bloodcad::Verified,
         Font Fonts font all_font: bloodcad::Font,
+        FaceFinder FaceFinders face_finder all_face_finder: crate::sdk::FaceFinder,
+        EdgeFinder EdgeFinders edge_finder all_edge_finder: crate::sdk::EdgeFinder,
+        CornerFinder CornerFinders corner_finder all_corner_finder: crate::sdk::CornerFinder,
+        Order Orders order all_order: bloodcad::Order,
+        FaceName FaceNames face_name all_face_name: bloodcad::FaceName,
+        Face AllFace face all_face: bloodcad::Face,
+        Edge AllEdge edge all_edge: bloodcad::Edge,
+        Corner AllCorner corner all_corner: bloodcad::Corner,
+        Faces AllFaces faces all_faces: bloodcad::Faces,
+        Edges AllEdges edges all_edges: bloodcad::Edges,
     }
 }
 

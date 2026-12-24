@@ -1,8 +1,10 @@
 //! What a part prints with
 
 use std::fmt;
+use std::str::FromStr;
 
 use crate::fault::{Fault, FaultCode, Result};
+use crate::text::cut;
 
 /// A color with parts from 0 to 255
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -22,6 +24,26 @@ impl Color {
     }
 }
 
+impl FromStr for Color {
+    type Err = Fault;
+
+    /// Reads a color as in a web page, such as `#1E50B4`
+    fn from_str(text: &str) -> Result<Self> {
+        let digits = text
+            .strip_prefix('#')
+            .filter(|d| d.len() == 6 && d.bytes().all(|b| b.is_ascii_hexdigit()));
+        let number = digits.and_then(|d| u32::from_str_radix(d, 16).ok());
+        // the short form is for people, and readers of the files do not expect it
+        let Some(number) = number else {
+            let subject = format!("color \"{}\"", cut(text));
+            let reason = "a color looks like #1E90FF";
+            return Err(Fault::new(FaultCode::BadOptions, subject, reason));
+        };
+        let [_, red, green, blue] = number.to_be_bytes();
+        Ok(Self { red, green, blue })
+    }
+}
+
 impl fmt::Display for Color {
     /// As in a web page, such as `#1E50B4`
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -30,10 +52,10 @@ impl fmt::Display for Color {
 }
 
 /// The most filament slots that slicers tell apart
-const MOST_SLOTS: u32 = 32;
+pub(crate) const MOST_SLOTS: u32 = 32;
 
-/// The longest name of a filament
-const MOST_LETTERS: usize = 100;
+/// The longest name of a filament in bytes, which is what `parts.json` takes
+const MOST_LETTERS: usize = 64;
 
 /// A filament in a slot of the printer. Name and color tell people what to load there
 ///
@@ -57,7 +79,7 @@ impl Filament {
         }
         let name = name.trim();
         if name.is_empty() || name.len() > MOST_LETTERS || name.chars().any(char::is_control) {
-            let reason = "the name of a filament has 1 to 100 letters in one line";
+            let reason = "the name of a filament has 1 to 64 bytes in one line";
             return Err(Fault::new(
                 FaultCode::BadName,
                 format!("slot {slot}"),

@@ -364,6 +364,10 @@ impl<'a> Parser<'a> {
     /// Skips the rest of a statement that starts at `first`: to the next line that stands at most as far to the right and does not
     /// just close a bracket
     fn skip_statement(&mut self, first: usize) {
+        if let Some(end) = self.block_end_in_line(first) {
+            self.at = self.at.max(end);
+            return;
+        }
         // a statement in the middle of a line is as far to the right as its line
         let line = (0..=first)
             .rev()
@@ -388,6 +392,23 @@ impl<'a> Parser<'a> {
             }
             self.bump();
         }
+    }
+
+    /// The `}` in the line of a statement that ends the block around it
+    fn block_end_in_line(&self, first: usize) -> Option<usize> {
+        let mut open = 0_usize;
+        for (at, token) in self.tokens.iter().enumerate().skip(first) {
+            if at > first && token.starts_line {
+                return None;
+            }
+            match token.kind {
+                Kind::Sign(Sign::OpenCurly) => open += 1,
+                Kind::Sign(Sign::CloseCurly) if open == 0 => return Some(at),
+                Kind::Sign(Sign::CloseCurly) => open -= 1,
+                _ => {}
+            }
+        }
+        None
     }
 
     fn skip_item(&mut self, first: usize) {
@@ -422,23 +443,29 @@ impl<'a> Parser<'a> {
             about,
             items: Vec::new(),
         };
-        while self.token().kind != Kind::End && self.problems.len() < MOST_PROBLEMS {
+        loop {
+            while self.eat(Sign::Semicolon) {}
+            if self.token().kind == Kind::End || self.problems.len() >= MOST_PROBLEMS {
+                break;
+            }
             let first = self.at;
             match self.item() {
                 Ok(item) => file.items.push(item),
                 Err(Told) => self.skip_item(first),
             }
-            self.eat(Sign::Semicolon);
         }
         file
     }
 
-    /// The `///` lines right before a token
+    /// The `///` lines before a token. A stray `;` between them is nothing, as `fmt` drops it
     fn doc(&self, token: Token) -> String {
         let before = self
             .comments
             .partition_point(|comment| comment.span.start < token.span.start);
-        let previous = self.previous().end;
+        let item_before = self.tokens[..self.at]
+            .iter()
+            .rfind(|token| token.kind != Kind::Sign(Sign::Semicolon));
+        let previous = item_before.map_or(0, |token| token.span.end);
         let lines = self.comments[..before]
             .iter()
             .rev()
@@ -626,7 +653,11 @@ impl<'a> Parser<'a> {
         self.bump();
         let mut fields = Vec::new();
         while !self.is(close) {
-            if is_case && self.token().kind == Kind::BigName && fields.is_empty() {
+            if is_case
+                && self.token().kind == Kind::BigName
+                && self.peek(1).kind != Kind::Sign(Sign::Colon)
+                && fields.is_empty()
+            {
                 // `Bore(Length)` holds one value without a name
                 let span = self.token().span;
                 fields.push(Field {
@@ -641,7 +672,21 @@ impl<'a> Parser<'a> {
                 }
                 break;
             }
-            fields.push(self.field("field")?);
+            let token = self.token();
+            let field = self.field("field")?;
+            if token.kind == Kind::BigName {
+                let small = field.name.text.to_lowercase();
+                let problem = Diagnostic::new(
+                    Code::CapitalLetter,
+                    token.span,
+                    format!(
+                        "`{}` has to start with a small letter, as a capital behind a dot is a case",
+                        field.name.text
+                    ),
+                );
+                self.tell(problem.hint(format!("write `{small}`")));
+            }
+            fields.push(field);
             if !self.eat(Sign::Comma) && !self.eat(Sign::Semicolon) && !self.token().starts_line {
                 break;
             }
@@ -1106,8 +1151,10 @@ impl<'a> Parser<'a> {
             };
             match sign {
                 Sign::Dot | Sign::Colons => {
-                    // a case in the next line starts an arm of its own
-                    if token.starts_line && self.peek(1).kind == Kind::BigName {
+                    // a case in the next line starts an arm of its own, and one before `=>` was meant to
+                    if self.peek(1).kind == Kind::BigName
+                        && (token.starts_line || self.starts_arm())
+                    {
                         return Ok(value);
                     }
                     self.bump();
@@ -1156,6 +1203,26 @@ impl<'a> Parser<'a> {
                 _ => return Ok(value),
             }
         }
+    }
+
+    /// Whether the case behind this dot, with what it holds, is followed by `=>` or `|`
+    fn starts_arm(&self) -> bool {
+        let mut open = 0_usize;
+        for token in &self.tokens[(self.at + 2).min(self.tokens.len())..] {
+            match token.kind {
+                Kind::Sign(Sign::OpenRound | Sign::OpenCurly | Sign::OpenSquare) => open += 1,
+                Kind::Sign(Sign::CloseRound | Sign::CloseCurly | Sign::CloseSquare) => {
+                    if open == 0 {
+                        return false;
+                    }
+                    open -= 1;
+                }
+                Kind::Sign(Sign::FatArrow | Sign::Bar) if open == 0 => return true,
+                _ if open == 0 => return false,
+                _ => {}
+            }
+        }
+        false
     }
 
     /// What follows a dot
@@ -1511,9 +1578,25 @@ impl<'a> Parser<'a> {
                     pattern,
                     value: own.expr()?,
                 });
-                if !own.eat(Sign::Comma) && !own.eat(Sign::Semicolon) && !own.token().starts_line {
-                    break;
+                let next = own.token();
+                if own.eat(Sign::Comma) || own.eat(Sign::Semicolon) || next.starts_line {
+                    continue;
                 }
+                // whatever can begin a pattern was meant as the next arm
+                if matches!(
+                    next.kind,
+                    Kind::Sign(Sign::Dot | Sign::FatArrow | Sign::Minus)
+                        | Kind::Name
+                        | Kind::BigName
+                        | Kind::Whole(_)
+                        | Kind::Word(Word::True | Word::False | Word::Else)
+                ) {
+                    return Err(own.expected_hint(
+                        "a comma or a new line between two arms",
+                        Some("write `,` behind the value of each arm, as in `.Ok(x) => x, .Err(e) => 0mm`"),
+                    ));
+                }
+                break;
             }
             own.close(Sign::CloseCurly, open)
         })?;
@@ -1560,7 +1643,14 @@ impl<'a> Parser<'a> {
             if guard.is_none() && self.eat_word(Word::If) {
                 guard = Some(self.bracketed(false, Self::expr)?);
             } else if state.is_none() && self.eat_word(Word::With) {
-                let name = self.name("a name for the value that goes from round to round")?;
+                const STATE: &str = "a name for the value that goes from round to round";
+                if self.is(Sign::OpenRound) {
+                    return Err(self.expected_hint(
+                        STATE,
+                        Some("give all parts one name, and take them apart inside of the loop: `for i in 0..10 with both = start { let (a, b) = both .. }`"),
+                    ));
+                }
+                let name = self.name(STATE)?;
                 self.need(Sign::Equals, "and its start")?;
                 state = Some((name, self.bracketed(false, Self::expr)?));
             } else {

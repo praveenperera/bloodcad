@@ -1,7 +1,11 @@
 //! What a printer does to sizes
 
-use std::fmt;
+mod profile;
 
+use std::fmt;
+use std::ops::RangeInclusive;
+
+use bloodcad_kernel::LayerHeight;
 use bloodcad_units::{Clearance, Length};
 
 use crate::fault::{Fault, FaultCode, Result};
@@ -104,7 +108,26 @@ pub struct Printer {
 
 /// The least gap for a part that goes in by hand, in mm. A check of a clearance allows 0.02 mm of
 /// error, and has to tell the gap from none
-const LEAST_GAP: f64 = 0.03;
+pub(crate) const LEAST_GAP: f64 = 0.03;
+
+/// What each value may be, in mm
+const BED_RANGE: RangeInclusive<f64> = 20.0..=5000.0;
+const HOLE_RANGE: RangeInclusive<f64> = -1.0..=2.0;
+const RELIEF_RANGE: RangeInclusive<f64> = 0.0..=1.0;
+const LAYER_RANGE: RangeInclusive<f64> = 0.05..=1.0;
+
+/// Only parts that go together with force may overlap
+fn gap_range(fit: Fit) -> RangeInclusive<f64> {
+    let least = if fit == Fit::Press { -0.5 } else { LEAST_GAP };
+    least..=2.0
+}
+
+/// The first class whose gap is smaller than that of the tighter one before it, and that one
+fn out_of_order(gaps: &[Setting; 4]) -> Option<(usize, usize)> {
+    (1..4)
+        .find(|&i| gaps[i].mm < gaps[i - 1].mm)
+        .map(|i| (i, i - 1))
+}
 
 /// The room between parts on the bed and beside them, in mm
 pub(crate) const SPACING: f64 = 5.0;
@@ -123,13 +146,16 @@ impl Printer {
     }
 
     /// Reads a profile from JSON. What it leaves out stays a default
-    pub fn parse(_text: &str) -> Result<Self> {
-        Err(Fault::not_ported("printer profile"))
+    ///
+    /// `docs/printers.md` says what goes into one. A field that no profile has is refused, as a
+    /// slip in its name would leave a default in place of a measured value
+    pub fn parse(text: &str) -> Result<Self> {
+        profile::read(text)
     }
 
     /// The same with a bed of its own size
     pub fn with_bed(self, bed: Bed) -> Result<Self> {
-        let take = |name: &str, x: Length| given(&format!("bed {name}"), x, 20.0, 5000.0);
+        let take = |name: &str, x: Length| given(&format!("bed {name}"), x, BED_RANGE);
         Ok(Self {
             bed: [
                 take("width", bed.width)?,
@@ -147,18 +173,17 @@ impl Printer {
     /// before it
     pub fn with_gap(self, fit: Fit, gap: Length) -> Result<Self> {
         let place = fit as usize;
-        let least = if fit == Fit::Press { -0.5 } else { LEAST_GAP };
         let mut gaps = self.gaps;
-        gaps[place] = given(&format!("{fit} gap"), gap, least, 2.0)?;
-        if let Some(i) = (1..4).find(|&i| gaps[i].mm < gaps[i - 1].mm) {
+        gaps[place] = given(&format!("{fit} gap"), gap, gap_range(fit))?;
+        if let Some((i, before)) = out_of_order(&gaps) {
             let reason = format!(
                 "the gap for {} is smaller than the one for {}",
                 Fit::ALL[i],
-                Fit::ALL[i - 1]
+                Fit::ALL[before]
             );
             let found = Length::mm(gaps[i].mm);
             return Err(Fault::new(FaultCode::BadOptions, "printer", reason)
-                .measured(found, Length::mm(gaps[i - 1].mm)));
+                .measured(found, Length::mm(gaps[before].mm)));
         }
         Ok(Self { gaps, ..self })
     }
@@ -166,7 +191,7 @@ impl Printer {
     /// The same with a measured allowance for round holes, which come out smaller than modeled
     pub fn with_hole_allowance(self, by: Length) -> Result<Self> {
         Ok(Self {
-            hole: given("hole allowance", by, -1.0, 2.0)?,
+            hole: given("hole allowance", by, HOLE_RANGE)?,
             ..self
         })
     }
@@ -215,6 +240,11 @@ impl Printer {
     /// The height of the first layer
     pub fn first_layer(&self) -> Length {
         Length::mm(self.layer.mm)
+    }
+
+    /// The height of a layer for checks. A slicer takes thinner ones than the first where it wants
+    pub(crate) fn thin_layer(&self) -> LayerHeight {
+        LayerHeight::new(self.layer.mm.min(0.2)).expect("the profile keeps its layers in range")
     }
 
     /// How much wider than modeled the first layer comes out on each side
@@ -275,15 +305,16 @@ impl Printer {
 }
 
 /// Takes a number and remembers that it was given
-fn given(name: &str, value: Length, least: f64, most: f64) -> Result<Setting> {
+fn given(name: &str, value: Length, range: RangeInclusive<f64>) -> Result<Setting> {
     let mm = value.in_mm();
-    if (least..=most).contains(&mm) {
+    if range.contains(&mm) {
         // no value is a zero below zero
         return Ok(Setting {
             mm: mm + 0.0,
             is_given: true,
         });
     }
+    let (least, most) = range.into_inner();
     let near = Length::mm(if mm < least { least } else { most });
     let reason = format!("it lies outside of its range from {least} mm to {most} mm");
     Err(Fault::new(FaultCode::OutOfRange, name, reason).measured(value, near))

@@ -4,8 +4,9 @@ use bloodcad_units::Length;
 
 use crate::fault::{Fault, FaultCode, Result};
 use crate::place::{Direction, Plane};
-use crate::printer::Fit;
-use crate::printer::Gap;
+use crate::printer::{Fit, Gap};
+use crate::solid::Solid;
+use crate::split::span;
 
 /// Round pins at a right angle to the cut, `count` of them wherever the cut goes through material
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -104,26 +105,22 @@ impl Joint {
             Self::Pins(p) => ([p.diameter, p.depth], p.wall, p.count, "pins"),
             Self::Dovetails(d) => ([d.width, d.depth], d.wall, d.count, "dovetails"),
         };
-        if let Some(&size) = sizes
-            .iter()
-            .find(|s| !(s.is_finite() && **s > Length::ZERO))
-        {
-            let fault = Fault::new(
-                FaultCode::NotPositive,
-                name,
-                "the sizes of a joint are above zero",
-            );
-            return Err(fault.measured(size, Length::mm(1.0)));
-        }
-        let least = Length::mm(0.1);
-        let is_wall = wall.is_finite() && wall >= least;
-        if !is_wall {
-            let fault = Fault::new(
-                FaultCode::OutOfRange,
-                name,
-                "the wall around a joint is 0.1 mm or more",
-            );
-            return Err(fault.measured(wall, least));
+        let checks = sizes.map(|size| (size, Length::mm(1.0), "the sizes of a joint are"));
+        // the search for room looks at the material in steps of the wall, and less than this is no
+        // wall in any print
+        let most = Length::mm(MOST_SIZE);
+        let wall = (wall, Length::mm(0.1), "the wall around a joint is");
+        for (size, least, what) in checks.into_iter().chain([wall]) {
+            if !(least..=most).contains(&size) {
+                let code = if size > Length::ZERO {
+                    FaultCode::OutOfRange
+                } else {
+                    FaultCode::NotPositive
+                };
+                let near = if size > most { most } else { least };
+                let fault = Fault::new(code, name, format!("{what} {least} to {most}"));
+                return Err(fault.measured(size, near));
+            }
         }
         if !(1..=MOST_JOINTS).contains(&count) {
             let reason = format!("a joint has 1 to {MOST_JOINTS} at each place, and not {count}");
@@ -133,8 +130,14 @@ impl Joint {
     }
 }
 
+/// The largest size of a joint, in mm
+const MOST_SIZE: f64 = 1000.0;
+
 /// The most pins or tails at one place
 const MOST_JOINTS: usize = 100;
+
+/// The most pieces of the same length
+const MOST_PIECES: usize = 100;
 
 /// A plane that cuts a part in two, with the joint that lines both sides up
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -148,6 +151,31 @@ impl Seam {
     pub fn new(at: Plane, joint: Joint) -> Result<Self> {
         joint.check()?;
         Ok(Self { at, joint })
+    }
+
+    /// Seams that cut a solid into pieces of the same length along a direction, with the same joint
+    /// in each. One piece needs none
+    pub fn evenly(
+        solid: &Solid,
+        along: Direction,
+        pieces: usize,
+        joint: Joint,
+    ) -> Result<Vec<Self>> {
+        if !(1..=MOST_PIECES).contains(&pieces) {
+            let reason = format!("a part goes into 1 to {MOST_PIECES} pieces, and not {pieces}");
+            return Err(Fault::new(FaultCode::BadCount, "seams", reason));
+        }
+        let solid = solid.kernel();
+        let n = along.0.vector();
+        let (low, high) = span(solid.points(), n);
+        let middle = solid.bounds().center();
+        (1..pieces)
+            .map(|i| {
+                let level = low + (high - low) * i as f64 / pieces as f64;
+                let at = middle + n * (level - middle.dot(n));
+                Self::new(Plane::facing(at, along)?, joint)
+            })
+            .collect()
     }
 
     /// Where the cut is

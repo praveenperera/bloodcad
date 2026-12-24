@@ -21,7 +21,7 @@ not judged. `--json` prints every finding with both values, the difference, the 
 
 | Finding | Judged by |
 | --- | --- |
-| the same parts and bodies by name, every file can be read, both surfaces sound | always |
+| the same parts and bodies by name, also in a single 3MF file, every file can be read, both surfaces sound | always |
 | as many solids, hollows and tunnels | always |
 | largest distance between the surfaces, each way, with its place | `--surface`, found to `--precision` where it is above that |
 | box, middle of the volume, volume, area | `--bounds`, `--center`, `--volume`, `--area` |
@@ -38,6 +38,9 @@ A distance between surfaces is told as two numbers: a place was measured that is
 the second number. That one is proven for the whole surface and not only for samples, so a dent between the corners cannot
 hide. When the limit lies between the two, the finding is undecided until `--precision` is finer. Below the limit nobody
 looks closer, so the second number can then be as large as the limit.
+
+An area that the first file has none of cannot differ by a share of it. Then only the two areas are told, and the finding
+fails under any limit.
 
 What it cannot see:
 

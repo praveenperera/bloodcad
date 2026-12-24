@@ -107,7 +107,7 @@ impl Affine {
 
 impl Axis {
     /// Whether two axes lie on one line, to within `LEVEL` at both places
-    fn is_along(self, b: Self) -> bool {
+    pub(crate) fn is_along(self, b: Self) -> bool {
         let own = self.direction.vector();
         own.cross(b.direction.vector()).len() <= 1e-9
             && (b.through - self.through).cross(own).len() <= LEVEL

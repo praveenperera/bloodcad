@@ -7,6 +7,7 @@ use bloodcad_lang::source::Source;
 /// What the examples of the answers use, under the names that they use
 const KNOWN: &str = "    let a = box(width: 1mm, depth: 1mm, height: 1mm, center: (0mm, 0mm, 0mm))?
     let b = sphere(radius: 1mm, center: (0mm, 0mm, 0mm))?
+    let face = a.find_face(faces().facing(Z))?
     let c = font.draw(\"c\", size: 5mm)?
     let drawing = c
     let path = path(from: (0mm, 0mm))?
@@ -63,6 +64,9 @@ fn a_known_name_from_elsewhere_gets_code_that_works_here() {
         ("path.line_to(1mm)", "path.line((1mm, 2mm))?"),
         ("path.bezier(1mm)", "path.curve("),
         ("a.fillet(1mm)", "drawing.rounded(1mm)?"),
+        ("a.select(1)", "a.find_face(faces().facing(Z))?"),
+        ("a.select_edges()", "a.find_edges(edges().convex())?"),
+        ("a.topology()", "a.edges_of(face)?"),
         ("text(\"a\")", "font.draw(\"text\", size: 5mm)?"),
         ("a.bbox()", "a.bounds()"),
         ("println(x)", "dbg(value)"),
@@ -120,6 +124,17 @@ fn a_call_on_the_wrong_kind_of_shape_says_what_works_on_it() {
         ("a.mirrored()", "a.moved(mirror(through: plane))?"),
         ("a.rounded(1mm)", "drawing.rounded(1mm)?"),
         ("a.offset(1mm)", "bloodcad calls Solid"),
+        ("face.normal()", "face.outward()"),
+        ("a.cylinder()", "write `solid.faces(faces().cylinder(..))?`"),
+        ("a.convex()", "write `solid.edges(edges().convex(..))?`"),
+        (
+            "a.edges()?.round()",
+            "write `solid.edges(edges().round(..))?`",
+        ),
+        (
+            "a.faces().facing(Z)",
+            "write `solid.faces(faces().facing(..))?`",
+        ),
     ];
     for (call, right) in calls {
         let told = errors(&format!("dbg({call})"));
@@ -128,4 +143,274 @@ fn a_call_on_the_wrong_kind_of_shape_says_what_works_on_it() {
         };
         assert!(hint.contains(right), "`{call}` is told `{right}`: {hint}");
     }
+}
+
+#[test]
+fn arms_on_one_line_without_a_comma_are_told_to_take_one() {
+    let arms = [
+        (".Some(v) => v .None => 0mm", "."),
+        (".Some(v) => v.abs() .None => 0mm", "."),
+        (".Some(v) => 7mm .None | .None => 0mm", "."),
+        (".None => 0mm .Some(v) => v", "."),
+        (".None => (0mm) .Some(at: v) => v", "."),
+        (".None => 0mm Option.Some(v) => v", "Option"),
+        (".None => 0mm _ => 1mm", "_"),
+        (".None => 0mm other => 1mm", "other"),
+    ];
+    for (arms, found) in arms {
+        let source = Source::new(
+            "example.bcad",
+            model(&format!("dbg(match value {{ {arms} }})")),
+        );
+        let told = check_only(&source).problems;
+        let [problem] = &told[..] else {
+            panic!("`{arms}` gives one problem: {told:?}");
+        };
+        let text = problem.render(&source);
+        assert_eq!(problem.code, Code::UnexpectedToken, "{text}");
+        assert!(
+            text.contains("expected a comma or a new line between two arms")
+                && text.contains("write `,` behind the value of each arm"),
+            "{text}"
+        );
+        assert_eq!(&source.text()[problem.span.range()], found, "{text}");
+    }
+    // a line each, commas, and a case behind its type in the value are all fine
+    for arms in [
+        ".Some(v) => v, .None => 0mm",
+        ".Some(v) => v\n .None => 0mm",
+        ".Some(v) => v, .None => { dbg(FaultCode.NotFound)\n 0mm }",
+    ] {
+        assert_eq!(
+            errors(&format!("dbg(match value {{ {arms} }})")),
+            [],
+            "{arms}"
+        );
+    }
+}
+
+#[test]
+fn a_unit_as_a_call_says_which_way_it_goes() {
+    let calls = [
+        ("(30deg).degrees()", "`x / 1deg`"),
+        ("(30deg).to_radians()", "`x / 1rad`"),
+        ("(3mm).mm()", "`x / 1mm`"),
+        ("(3mm).in_inches()", "`x / 1in`"),
+        ("(3N).newtons()", "`x / 1N`"),
+        ("(2.5).deg()", "`x * 1deg`"),
+        ("millimeters(2)", "`x * 1mm`"),
+        // an angle has no length, whichever way
+        ("(30deg).mm()", "`bloodcad calls Angle`"),
+        ("a.mm()", "`bloodcad calls Solid`"),
+    ];
+    for (call, right) in calls {
+        let told = errors(&format!("dbg({call})"));
+        let [(Code::UnknownCall, hint)] = &told[..] else {
+            panic!("`{call}` gives one unknown call: {told:?}");
+        };
+        assert!(hint.contains(right), "`{call}` is told `{right}`: {hint}");
+    }
+}
+
+#[test]
+fn a_number_beside_a_length_is_told_once_and_both_ways() {
+    let cases = [
+        ("(1, 0mm)", "(Int, Length)"),
+        ("(0mm, 2.5)", "(Length, Number)"),
+        ("(1mm, 2mm, 3)", "(Length, Length, Int)"),
+    ];
+    for (value, ty) in cases {
+        let names = if ty.matches(',').count() == 1 {
+            "(p, q)"
+        } else {
+            "(p, q, r)"
+        };
+        let line = format!(
+            "dbg(for i in 0..4 with both = {value} {{ let {names} = both\n dbg(q + 1mm)\n both }})"
+        );
+        let told = errors(&line);
+        let [(Code::MissingUnit, hint)] = &told[..] else {
+            panic!("`{value}` gives one missing unit: {told:?}");
+        };
+        assert!(
+            hint.contains("write `1mm`") && hint.contains(&format!("`let both: {ty} = ..`")),
+            "{hint}"
+        );
+    }
+    let cure = "let start: (Int, Length) = (1, 0mm)
+    dbg(for i in 0..4 with both = start { let (p, q) = both\n (p + 1, q + 1mm) })";
+    assert_eq!(errors(cure), []);
+}
+
+#[test]
+fn a_mistake_in_a_block_on_one_line_is_told_alone() {
+    for line in [
+        "dbg(for i in 0..4 with s = (0mm, 1mm) { (s.0 + 1mm, s.1) })",
+        "let _v = for i in 0..4 with s = (0mm, 1mm) { (s.0 + 1mm, s.1) }",
+        "if condition { let a = xs.0 } else { let b = 1 }",
+        "let _v = if condition { xs.0 } else { 1mm }",
+        "let _v = for i in 0..4 {\n        if condition { xs.0 } else { 1mm } }",
+    ] {
+        let told = errors(line);
+        assert!(
+            matches!(&told[..], [(Code::ForeignSyntax, _)]),
+            "`{line}` gives one problem: {told:?}"
+        );
+    }
+}
+
+#[test]
+fn a_loop_with_two_values_says_to_take_them_apart_inside() {
+    let told = errors("dbg(for i in 0..4 with (s, k) = (0mm, 1mm) { (s, k) })");
+    let [(Code::UnexpectedToken, hint)] = &told[..] else {
+        panic!("one unexpected token: {told:?}");
+    };
+    assert!(
+        hint.contains("`for i in 0..10 with both = start { let (a, b) = both .. }`"),
+        "{hint}"
+    );
+}
+
+#[test]
+fn the_sign_for_micro_is_a_unit_behind_a_number_too() {
+    for unit in ["um", "µm", "μm"] {
+        assert_eq!(errors(&format!("let _size = 5{unit} + 1mm")), [], "{unit}");
+    }
+}
+
+#[test]
+fn the_start_of_a_comment_is_not_its_end() {
+    assert_eq!(errors("/*/ anything */ dbg(1)"), []);
+    let told = errors("/*/ dbg(1)");
+    assert!(
+        told.iter().any(|(code, _)| *code == Code::Unclosed),
+        "{told:?}"
+    );
+}
+
+#[test]
+fn a_name_that_could_never_be_used_is_refused_where_it_is_declared() {
+    let cases = [
+        (
+            "fn dbg(x: Length) -> Length { x }",
+            Code::DuplicateName,
+            "another name",
+        ),
+        (
+            "fn Some(x: Length) -> Length { x }",
+            Code::DuplicateName,
+            "another name",
+        ),
+        (
+            "struct Sides { Left: Length }",
+            Code::CapitalLetter,
+            "write `left`",
+        ),
+        (
+            "enum Side { Left(Depth: Length), Right }",
+            Code::CapitalLetter,
+            "write `depth`",
+        ),
+    ];
+    for (item, code, hint) in cases {
+        let source = Source::new("example.bcad", format!("{item}\n\n{}", model("")));
+        let problems = check_only(&source).problems;
+        let found: Vec<_> = problems
+            .iter()
+            .filter(|own| own.severity == Severity::Error)
+            .collect();
+        let [problem] = &found[..] else {
+            panic!("`{item}` gives one error: {found:?}");
+        };
+        assert_eq!(problem.code, code, "{item}");
+        assert!(
+            problem
+                .hint
+                .as_deref()
+                .is_some_and(|own| own.contains(hint)),
+            "{problem:?}"
+        );
+    }
+}
+
+#[test]
+fn two_values_of_one_type_need_their_names() {
+    let items = "fn area_of(w: Length, h: Length) -> Area { w * h }\n\nfn labelled(w: Length, h: Length, text: Text) -> Text { \"{w}{h}{text}\" }\n\n\
+        struct Pair { w: Length, h: Length }\n\nenum Shape { Rect(w: Length, h: Length), Dot }\n\nfn joined(base: Solid, tool: Solid, by: Length) -> Length { by }\n\n";
+    let told = |line: &str| {
+        let source = Source::new("example.bcad", format!("{items}{}", model(line)));
+        let problems = check_only(&source).problems;
+        let errors = problems
+            .into_iter()
+            .filter(|own| own.severity == Severity::Error);
+        errors
+            .map(|own| (own.code, own.hint.unwrap_or_default()))
+            .collect::<Vec<_>>()
+    };
+    for (line, hint) in [
+        ("dbg(area_of(3mm, 4mm))", "write `w: 3mm, h: 4mm`"),
+        ("dbg(labelled(3mm, 4mm, \"x\"))", "write `w: 3mm, h: 4mm`"),
+        ("dbg(Pair(3mm, 4mm))", "write `w: 3mm, h: 4mm`"),
+        ("let _s: Shape = .Rect(3mm, 4mm)", "write `w: 3mm, h: 4mm`"),
+        ("dbg(joined(a, b, 1mm))", "write `base: a, tool: b`"),
+    ] {
+        assert_eq!(
+            told(line),
+            [(Code::UnnamedArgument, hint.to_string())],
+            "{line}"
+        );
+    }
+    for line in [
+        "dbg(area_of(3mm, h: 4mm))",
+        "dbg((3mm).area_of(4mm))",
+        "let h = 4mm\n    dbg(area_of(3mm, h))",
+        "dbg(a.joined(b, 1mm))",
+    ] {
+        assert_eq!(told(line), [], "{line}");
+    }
+}
+
+#[test]
+fn a_printed_failure_is_still_one_that_nobody_looked_at() {
+    let [(Code::IgnoredFailure, hint)] = &errors("dbg(circle(radius: 1mm))")[..] else {
+        panic!("the result is ignored");
+    };
+    assert!(hint.contains("`dbg(step()?)`"), "{hint}");
+    for line in [
+        "dbg(circle(radius: 1mm)?)",
+        "match dbg(circle(radius: 1mm)) { .Ok(_) => dbg(1), .Err(_) => dbg(2) }",
+        "let _loop = dbg(circle(radius: 1mm))?",
+    ] {
+        assert_eq!(errors(line), [], "{line}");
+    }
+}
+
+#[test]
+fn a_name_twice_points_at_the_first_one() {
+    for (item, first, second) in [
+        ("fn f(x: Int, x: Int) -> Int { x }", 5, 13),
+        ("struct S { x: Int, x: Int }", 11, 19),
+        ("enum E { Big, Big }", 9, 14),
+    ] {
+        let source = Source::new("example.bcad", format!("{item}\n\n{}", model("")));
+        let problems = check_only(&source).problems;
+        let twice = problems
+            .iter()
+            .find(|own| own.code == Code::DuplicateName)
+            .expect("it is told");
+        assert_eq!(
+            (twice.span.start, twice.notes[0].span.start),
+            (second, first),
+            "{item}"
+        );
+    }
+}
+
+#[test]
+fn a_stray_semicolon_does_not_part_a_size_from_its_text() {
+    let item = "/// Along the plate\n;input width: Length = 20mm in 10mm..=30mm";
+    let source = Source::new("example.bcad", format!("{item}\n\n{}", model("")));
+    let checked = check_only(&source);
+    assert!(!checked.is_refused(), "{:?}", checked.problems);
+    assert_eq!(checked.inputs[0].doc, "Along the plate");
 }

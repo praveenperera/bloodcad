@@ -1,7 +1,7 @@
 //! Parts sheets that hang together where they should not
 
 use super::Workshop;
-use crate::ids::{PointId, Side, Table};
+use crate::ids::{PointId, Side, Table, Triangle};
 
 impl Workshop<'_> {
     /// Whether any two points have more than one edge between them, or two triangles lie back to
@@ -10,9 +10,9 @@ impl Workshop<'_> {
         let mut seen: Table<PointId, bool> = Table::filled(self.points.len(), false);
         // the last point that a side from each point led to, so that every point is looked at once
         let mut from: Table<PointId, Option<PointId>> = Table::filled(self.points.len(), None);
-        for (h, &start) in self.corners.numbered() {
-            let t = h.triangle();
-            if self.gone[t] || !self.changed[t] || seen[start] {
+        for h in self.changed.marked().flat_map(Triangle::sides) {
+            let start = self.corners[h];
+            if self.gone[h.triangle()] || seen[start] {
                 continue;
             }
             seen[start] = true;
@@ -101,7 +101,7 @@ impl Workshop<'_> {
         let id = self.points.push(self.at(h));
         let fan = self.fan(h);
         for &k in &fan {
-            self.corners[k] = id;
+            self.set_corner(k, id);
         }
         self.rouse_around(&fan);
     }

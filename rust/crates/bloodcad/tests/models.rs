@@ -2,9 +2,9 @@
 
 use bloodcad::{
     Area, Body, Clearance, Color, Density, Design, Direction, Dovetails, Drawing, Exceptions,
-    FaultCode, FaultPlace, Filament, Fit, Joint, Length, Loop, Mass, Move, Part, PartFit, Path,
-    Pins, Plane, Point2, Point3, Printer, Requirement, Result, Seam, Solid, Subject, Verdict,
-    Volume, degrees, mm, polar,
+    FaultCode, FaultPlace, Filament, Fit, Font, Joint, Length, Loop, Mass, Move, Part, PartFit,
+    Path, Pins, Plane, Point2, Point3, Printer, Requirement, Result, RoundLetters, Seam, Solid,
+    Subject, TextAlign, TextOptions, Verdict, Volume, degrees, mm, polar,
 };
 
 fn block(x: f64, y: f64, z: f64) -> Solid {
@@ -108,7 +108,7 @@ fn a_model_goes_all_the_way_to_a_report() {
         refused.report.answers.iter().find(is_it).unwrap().verdict
     };
     assert_eq!(
-        (found(Subject::Sound, "lid"), found(Subject::Bed, "base")),
+        (found(Subject::Closed, "lid"), found(Subject::Bed, "base")),
         (Verdict::Holds, Verdict::Holds)
     );
     // 8064 mm³ at 1.24 g/cm³ are 9.999 g
@@ -116,9 +116,16 @@ fn a_model_goes_all_the_way_to_a_report() {
         (found(Subject::Mass, "lid"), found(Subject::Size, "base")),
         (Verdict::Holds, Verdict::Fails)
     );
-    assert_eq!(found(Subject::Fit, "base"), Verdict::NotSupported);
+    // the lid is in the middle of the base
+    assert_eq!(
+        (
+            found(Subject::Overlap, "base"),
+            found(Subject::Clearance, "base")
+        ),
+        (Verdict::Fails, Verdict::Fails)
+    );
 
-    let open = ["printing:base", "printing:lid", "fit:base+lid", "size:base"];
+    let open = ["overlap:base+lid", "clearance:base+lid", "size:base"];
     let verified = design.clone().verify(&Exceptions::named(open)).unwrap();
     assert_eq!(verified.report().exceptions, open);
     assert_eq!(verified.report().digest, design.digest());
@@ -328,4 +335,154 @@ fn a_solid_measures_itself() {
         Point3::new(mm(10.0), mm(20.0), mm(5.0))
     );
     assert_eq!(turned.centroid(), Point3::new(mm(1.0), mm(0.0), mm(0.0)));
+}
+
+fn inter() -> Font {
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../fonts/inter");
+    let bytes = std::fs::read(format!("{folder}/Inter-Bold-subset.ttf")).unwrap();
+    Font::parse(&bytes).unwrap()
+}
+
+#[test]
+fn a_nameplate_gets_letters_of_an_exact_height() {
+    let font = inter();
+    let near = |a: Length, b: Length| assert!((a - b).abs() < mm(0.001), "{a} and not {b}");
+    let size = font.size_for_capitals(mm(7.0)).unwrap();
+    near(font.capital_height(size).unwrap(), mm(7.0));
+    let words = font.draw("Hi", size).unwrap();
+    near(words.bounds().low().y, mm(0.0));
+    near(font.draw("H", size).unwrap().bounds().high().y, mm(7.0));
+    // H, i and its dot
+    assert_eq!(words.area_count(), 3);
+
+    let room = font.measure("Hi", size, &TextOptions::default()).unwrap();
+    assert!(room.width > words.bounds().width() && room.above > mm(7.0) && room.below > mm(0.0));
+    near(room.height, room.above + room.below);
+
+    let plate = block(40.0, 12.0, 2.0);
+    let letters = words.centered().unwrap().extrude(mm(3.0)).unwrap();
+    let raised = plate.join(&letters).unwrap();
+    let above = raised.bounds().high().z - plate.bounds().high().z;
+    let added = (raised.volume() - plate.volume()).in_mm3();
+    assert!(above > mm(0.5));
+    assert!((added / (words.area() * above).in_mm3() - 1.0).abs() < 1e-4);
+}
+
+#[test]
+fn the_options_of_a_text_reach_its_letters() {
+    let font = inter();
+    let size = mm(10.0);
+    let plain = TextOptions::default();
+    let bounds = |text, options| font.draw_with(text, size, &options).unwrap().bounds();
+    let near = |a: Length, b: Length| assert!((a - b).abs() < mm(0.001), "{a} and not {b}");
+    let straight = bounds("HH\nH", plain);
+    assert_eq!(font.draw("HH\nH", size).unwrap().bounds(), straight);
+
+    let align = TextAlign::Center;
+    let middle = bounds("H", TextOptions { align, ..plain });
+    near(middle.low().x, -middle.high().x);
+    let line_spacing = 2.0;
+    let step = font.measure("H", size, &plain).unwrap().height;
+    let wide = bounds(
+        "HH\nH",
+        TextOptions {
+            line_spacing,
+            ..plain
+        },
+    );
+    near(straight.low().y - wide.low().y, step);
+    let letter_spacing = mm(1.5);
+    let loose = bounds(
+        "HH\nH",
+        TextOptions {
+            letter_spacing,
+            ..plain
+        },
+    );
+    near(loose.high().x - straight.high().x, mm(1.5));
+    let round_letters = RoundLetters::Level;
+    let level = bounds(
+        "O",
+        TextOptions {
+            round_letters,
+            ..plain
+        },
+    );
+    near(level.high().y, font.capital_height(size).unwrap());
+    // both ends of the line turn down, or up inside of the circle
+    let bent = |radius| {
+        bounds(
+            "HHHHH",
+            TextOptions {
+                align,
+                bend: Some(radius),
+                ..plain
+            },
+        )
+    };
+    assert!(bent(mm(30.0)).low().y < mm(-5.0) && bent(mm(-30.0)).high().y > mm(10.0));
+}
+
+#[test]
+fn a_text_that_cannot_be_drawn_says_what_helps() {
+    let font = inter();
+    assert_eq!(
+        (font.has('A').unwrap(), font.has('漢').unwrap()),
+        (true, false)
+    );
+    let refused = |text: &str, size: f64| font.draw(text, mm(size)).unwrap_err();
+    for (text, size, wanted) in [
+        ("A漢", 10.0, FaultCode::MissingGlyph),
+        ("A\tB", 10.0, FaultCode::BadText),
+        ("e\u{301}", 10.0, FaultCode::BadText),
+        (" ", 10.0, FaultCode::BadText),
+        ("A", 0.4, FaultCode::BadSize),
+        ("A", f64::NAN, FaultCode::BadSize),
+        ("WWWWWWWW", 2000.0, FaultCode::OutOfReach),
+        (&"A".repeat(10_001), 1.0, FaultCode::TooFine),
+    ] {
+        let fault = refused(text, size);
+        assert_eq!((fault.code, fault.subject.as_str()), (wanted, "text"));
+        assert_eq!(fault.hints.len(), 1);
+    }
+    assert!(refused("A漢", 10.0).reason.contains("U+6F22"));
+    let bend = Some(mm(3.0));
+    let bent = TextOptions {
+        bend,
+        ..TextOptions::default()
+    };
+    assert_eq!(
+        code(font.draw_with("AB", mm(10.0), &bent)),
+        FaultCode::BadSize
+    );
+
+    // a font that is none, a web font, and one that ends too early
+    let half = &font.bytes()[..font.bytes().len() / 2];
+    for bytes in [b"plain text".as_slice(), b"wOF2 and so on", half] {
+        assert_eq!(code(Font::parse(bytes)), FaultCode::BadFont);
+    }
+}
+
+#[test]
+fn many_tools_cut_in_one_step() {
+    let plate = block(40.0, 10.0, 2.0);
+    let holes: Vec<Solid> = (0..8)
+        .map(|i| {
+            let at = Point3::new(mm(4.5 * f64::from(i) - 15.75), mm(0.0), mm(-5.0));
+            Solid::cylinder(mm(1.0), mm(10.0), at).unwrap()
+        })
+        .collect();
+    let at_once = plate.cut_all(&holes).unwrap();
+    let mut one_by_one = plate;
+    for hole in &holes {
+        one_by_one = one_by_one.cut(hole).unwrap();
+    }
+    let (a, b) = (at_once.volume().in_mm3(), one_by_one.volume().in_mm3());
+    assert!((a - b).abs() < 1e-9, "{a} and {b}");
+    // 8 circles of 1 mm in 800 mm3, within what facets leave out
+    assert!(
+        (a - (800.0 - 16.0 * std::f64::consts::PI)).abs() < 0.2,
+        "{a}"
+    );
+    assert_eq!(code(Solid::join_all(&[])), FaultCode::NothingLeft);
 }

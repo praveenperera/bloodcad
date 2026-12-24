@@ -26,6 +26,16 @@ pub(crate) struct Meeting {
     pub(crate) shared: Vec<(Contact, Contact)>,
 }
 
+/// One place that two curves share, or a stretch where they coincide
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shared {
+    /// A crossing, or a place where they touch
+    Point(V2),
+    /// From one place to another, both on the first curve and from 0 to 1
+    #[expect(missing_docs, reason = "the variant explains them")]
+    Stretch { from: f64, to: f64 },
+}
+
 /// A piece of a curve that bends by less than about 30 degrees
 ///
 /// Its ends lie on the curve itself and not on the stored end points, which may be up to `MEET`
@@ -219,6 +229,20 @@ impl Curve {
             }
         }
         found
+    }
+
+    /// Where two curves cross, touch or coincide
+    pub fn meets(self, other: Self) -> Vec<Shared> {
+        let m = self.meeting(other);
+        let is_covered = |p: &Contact| m.shared.iter().any(|(a, b)| p.s >= a.s && p.s <= b.s);
+        let stretches = m
+            .shared
+            .iter()
+            .map(|(a, b)| Shared::Stretch { from: a.s, to: b.s });
+        let points = m.points.iter().filter(|p| !is_covered(p));
+        stretches
+            .chain(points.map(|p| Shared::Point(self.at(p.s))))
+            .collect()
     }
 
     /// How far the whole circles of two arcs stay apart at least, and 0 for other curves

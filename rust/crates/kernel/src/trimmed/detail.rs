@@ -15,7 +15,7 @@ use crate::faces::blur::Blur;
 use crate::faces::{FaceNumber, Faces, root_of};
 use crate::ids::{PointId, Table};
 use crate::nearest::closest_on_triangle;
-use crate::solid::Solid;
+use crate::solid::{Draft, Solid};
 use crate::tolerance::{LEVEL, SPECK, Tolerance};
 use crate::vector::V3;
 
@@ -348,12 +348,12 @@ impl TrimmedBody {
                 .any(|(p, q)| (*q - *p).len() <= SPECK)
         };
         if s.places().any(|t| is_short(&t)) {
-            s = cleaned(&s)?;
+            s = cleaned(s)?;
         }
         if s.self_crossing().is_some() {
             // two edges that nearly run along each other leave a sliver, which may cross its
             // neighbors
-            s = cleaned(&s)?;
+            s = cleaned(s)?;
             if let Some(p) = s.self_crossing() {
                 return Err(Tangled.at(p));
             }
@@ -409,10 +409,10 @@ impl TrimmedBody {
 }
 
 /// The solid without slivers and lines
-fn cleaned(s: &Solid) -> Result<Solid, TrimmedError> {
+fn cleaned(s: Solid) -> Result<Solid, TrimmedError> {
     let all = Table::filled(s.triangle_count(), true);
-    let out = s
-        .cleaned_near(&all, SPECK)
+    let out = Draft::from(s)
+        .cleaned(&all, SPECK)
         .ok_or(TrimmedError::from(Nothing))?;
     Ok(out.solid)
 }

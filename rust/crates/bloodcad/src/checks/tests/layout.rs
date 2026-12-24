@@ -1,0 +1,135 @@
+//! Parts on one plate
+
+use bloodcad_kernel::{Affine, ORIGIN, v2, v3};
+
+use super::super::Outcome::{Failed, Passed, Warned};
+use super::super::{Filed, check_layout};
+use super::*;
+use crate::part::{Brim, Supports};
+use crate::plates::{Laid, Spot, Turn};
+
+/// The answers about two parts whose origins are so far from each other
+fn beside(first: Part, second: Part, x: f64) -> Vec<Answer> {
+    let design = Design::new(&Printer::unmeasured(), vec![first, second], vec![], vec![]);
+    let design = design.unwrap();
+    let assembly = design.assembly();
+    let filed: Vec<Filed<'_>> = assembly.pieces.iter().map(Filed::of).collect();
+    let at = |piece: usize, x: f64| Laid {
+        piece,
+        spot: Spot {
+            plate: 1,
+            turn: Turn::None,
+            to: v2(x, 0.0),
+        },
+    };
+    let plate = [at(0, 0.0), at(1, x)];
+    let bed = Printer::unmeasured().bed();
+    check_layout(&filed, [plate.as_slice()].into_iter(), bed)
+}
+
+fn cube_named(name: &str) -> Part {
+    part(name, &cube(10.0, 10.0, 10.0, ORIGIN))
+}
+
+fn gap(first: Part, second: Part, x: f64) -> Answer {
+    let mut all = of(Subject::PlateGap, beside(first, second, x));
+    assert_eq!(all.len(), 1);
+    all.remove(0)
+}
+
+#[test]
+fn parts_on_one_plate_need_room_between_them() {
+    // 0.5 mm warns, contact and overlap fail
+    for (x, came, measured) in [
+        (10.5, Warned, 0.5),
+        (10.0, Failed, 0.0),
+        (9.0, Failed, 100.0),
+    ] {
+        let told = gap(cube_named("a"), cube_named("b"), x);
+        assert_is(&told, Subject::PlateGap, came, measured);
+        assert_eq!(told.id(), "plate-gap:a+b");
+    }
+    assert_says(
+        &gap(cube_named("a"), cube_named("b"), 9.0),
+        "of shared material on plate 1. Without `plate`, a part goes where there is room, inside 1 x 10 x 10 mm",
+    );
+    // files round 10.2 mm, which leaves a gap that nobody can print
+    let wide = |name| part(name, &cube(10.2, 10.0, 10.0, ORIGIN));
+    let told = gap(wide("a"), wide("b"), 10.2);
+    assert_is(&told, Subject::PlateGap, Failed, 0.0);
+}
+
+#[test]
+fn a_part_beside_the_bed_is_told_by_how_much() {
+    let all = beside(cube_named("a"), cube_named("b"), 125.0);
+    let bed = of(Subject::Bed, all);
+    assert_is(&bed[0], Subject::Bed, Passed, 0.0);
+    assert_is(&bed[1], Subject::Bed, Failed, 2.0);
+    // another place is enough, so there is no advice
+    assert!(bed[1].text.ends_with("256 mm high"));
+}
+
+#[test]
+fn supports_and_brims_need_more_room() {
+    let (a, b) = (cube_named("a"), cube_named("b"));
+    // supports of two parts need more, and those of one do not
+    for (second, came, wanted) in [
+        (Supports::FromBed, Warned, 6.0),
+        (Supports::Off, Passed, 1.0),
+    ] {
+        let first = a.with_supports(Supports::Everywhere);
+        let told = gap(first, b.with_supports(second), 15.0);
+        assert_is(&told, Subject::PlateGap, came, 5.0);
+        assert_eq!(least(&told), Some(wanted));
+    }
+    // two brims need room for both, and one next to a part without any needs its own
+    let wide = Brim::Width(mm(20.0));
+    for (second, x, came, wanted) in [
+        (b.with_brim(wide), 18.0, Warned, 25.0),
+        (b.with_brim(wide), 35.0, Passed, 25.0),
+        (b.clone(), 14.0, Warned, 5.0),
+        (b.with_brim(Brim::Auto), 15.0, Passed, 5.0),
+    ] {
+        let told = gap(a.with_brim(Brim::Width(mm(5.0))), second, x);
+        assert_is(&told, Subject::PlateGap, came, x - 10.0);
+        assert_eq!(least(&told), Some(wanted));
+        assert_says(&told, "The brims that they ask for need that much");
+    }
+}
+
+#[test]
+fn the_layout_that_the_design_gets_leaves_room() {
+    let row = |i: i32| {
+        let at = v3(50.0 * f64::from(i), 7.0, 3.0);
+        part(&format!("block-{i}"), &cube(40.0, 30.0, 5.0, at))
+    };
+    let all = answers((0..20).map(row).collect());
+    let gaps = of(Subject::PlateGap, all.clone());
+    assert_eq!(gaps.len(), 1);
+    assert_is(&gaps[0], Subject::PlateGap, Passed, 5.0);
+    assert_eq!(found(all), []);
+}
+
+#[test]
+fn a_design_without_a_layout_still_has_its_parts_looked_at() {
+    // it fits on the bed after a quarter turn
+    let bed = crate::Bed {
+        width: mm(100.0),
+        depth: mm(200.0),
+        height: mm(100.0),
+    };
+    let printer = Printer::unmeasured().with_bed(bed).unwrap();
+    let long = part("long", &cube(150.0, 10.0, 10.0, ORIGIN));
+    let far = cube_named("far").with_place(Move(Affine::shift(v3(0.0, 50.0, 0.0))));
+    // no part is on plate 2
+    let far = far.unwrap().with_plate(3).unwrap();
+    let all = answers_with(&printer, vec![long, far], vec![]);
+    let beds = of(Subject::Bed, all.clone());
+    assert_eq!(beds.len(), 2);
+    for told in &beds {
+        assert_is(told, Subject::Bed, Passed, 0.0);
+    }
+    assert_says(&beds[0], "The part is 10 x 150 x 10 mm, and the bed");
+    let plates = of(Subject::Plates, all);
+    assert_eq!(plates[0].verdict, Verdict::Fails);
+}

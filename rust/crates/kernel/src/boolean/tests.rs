@@ -6,7 +6,7 @@ use crate::bounds::Bounds;
 use crate::facet::DEEP;
 use crate::ids::{Id, Table, Triangle};
 use crate::primitive::{RingOptions, RoundOptions, cylinder, sphere};
-use crate::solid::Solid;
+use crate::solid::{Draft, Solid};
 use crate::tangle::MILD;
 use crate::test_support::{Beside, both_of, cube, flat_box, stood};
 use crate::tolerance::SPECK;
@@ -192,11 +192,17 @@ fn a_crumb_inside_of_the_material_goes_away_and_one_in_the_open_or_a_large_one_s
         let s = Solid::from_sides(&points, weaving, None);
         assert_eq!(s.shell_count(), 2);
         assert_eq!(s.has_outside_out(), place == above);
-        let clean = s.cleaned_near(&all_of(&s, true), SPECK).unwrap().solid;
+        let clean = Draft::from(s.clone())
+            .cleaned(&all_of(&s, true), SPECK)
+            .unwrap()
+            .solid;
         assert_eq!(clean.shell_count(), shells, "{size:?} at {place:?}");
         assert!((clean.volume() - s.volume()).abs() < 1e-7);
         // a surface that a Boolean did not touch is not looked at
-        let old = s.cleaned_near(&all_of(&s, false), SPECK).unwrap().solid;
+        let old = Draft::from(s.clone())
+            .cleaned(&all_of(&s, false), SPECK)
+            .unwrap()
+            .solid;
         assert_eq!(old.shell_count(), 2);
     }
 }

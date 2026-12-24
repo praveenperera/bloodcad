@@ -1,6 +1,7 @@
 //! Straight maps of space and of a sketch plane
 
 use crate::error::{ShapeError, ShapeErrorKind};
+use crate::path::{mirror_at, unit};
 use crate::plane::{Axis, Plane};
 use crate::trig::sin_cos_degrees;
 use crate::vector::{ORIGIN, V2, V3, v2, v3};
@@ -215,6 +216,45 @@ impl Affine2 {
             x: v2(x, 0.0),
             y: v2(0.0, y),
             origin: v2(0.0, 0.0),
+        }
+    }
+
+    /// Stretches along both axes and keeps `center` in place. Negative factors mirror
+    pub fn scale_about(x: f64, y: f64, center: V2) -> Self {
+        Self {
+            origin: v2(center.x * (1.0 - x), center.y * (1.0 - y)),
+            ..Self::scale(x, y)
+        }
+    }
+
+    /// Turns counterclockwise around any point
+    pub fn turn_about(degrees: f64, center: V2) -> Self {
+        Self::turn(degrees).about(center)
+    }
+
+    /// Mirrors at the line through a point along a direction. Fails for a direction without length
+    pub fn mirror(through: V2, along: V2) -> Result<Self, ShapeError> {
+        Ok(mirror_at(through, unit(along)?))
+    }
+
+    /// Stretches along a direction only, and keeps the line across it through `center` in place.
+    /// Fails for a direction without length
+    pub fn stretch(factor: f64, along: V2, center: V2) -> Result<Self, ShapeError> {
+        let d = unit(along)?;
+        let k = factor - 1.0;
+        let m = Self {
+            x: v2(1.0 + k * d.x * d.x, k * d.x * d.y),
+            y: v2(k * d.x * d.y, 1.0 + k * d.y * d.y),
+            origin: v2(0.0, 0.0),
+        };
+        Ok(m.about(center))
+    }
+
+    /// The same map with `center` in the role of the origin
+    fn about(self, center: V2) -> Self {
+        Self {
+            origin: center - self.vector(center),
+            ..self
         }
     }
 

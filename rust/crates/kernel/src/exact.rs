@@ -347,3 +347,6 @@ fn exact_shares(from: Nudged, to: Nudged, face: [Nudged; 3]) -> (f64, f64) {
     }
     (0.5, 0.5)
 }
+
+#[cfg(test)]
+mod tests;

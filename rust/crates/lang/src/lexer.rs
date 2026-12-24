@@ -237,8 +237,9 @@ impl Lexer<'_> {
     }
 
     fn block_comment(&mut self) {
-        let len = match self.rest().find("*/") {
-            Some(end) => end + 2,
+        // the star of the start is not the one of the end, as in `/*/`
+        let len = match self.rest()[2..].find("*/") {
+            Some(end) => end + 4,
             None => {
                 self.problem(
                     Code::Unclosed,
@@ -305,8 +306,8 @@ impl Lexer<'_> {
             }
         };
         let behind = &self.rest()[scanned.len..];
-        if let Some(unit) = Unit::at_start(behind) {
-            let len = scanned.len + unit.symbol.len();
+        if let Some((unit, len)) = Unit::at_start(behind) {
+            let len = scanned.len + len;
             if !unit.store(scanned.value).is_finite() {
                 self.problem(
                     Code::BadNumber,
