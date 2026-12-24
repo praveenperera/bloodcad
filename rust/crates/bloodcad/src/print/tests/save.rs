@@ -4,6 +4,7 @@
 //! it stops the export as a killed program would, or lets a second export into the same folder
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::{DirBuilderExt, symlink};
@@ -22,6 +23,8 @@ const KEEP: Leftovers = Leftovers::Keep;
 enum Meddle<'a> {
     /// Nothing more happens from here on
     Stop,
+    /// The disk refuses this step and the other one, and does all others
+    Refuse(usize),
     /// Another export comes in between, and stops at a step of its own
     Export { files: &'a [File], stop: usize },
 }
@@ -40,11 +43,14 @@ impl Meddled<'_> {
         let step = self.done.replace(self.done.get() + 1);
         match self.meddle {
             Meddle::Stop if step >= self.at => Err(ErrorKind::PermissionDenied.into()),
+            Meddle::Refuse(other) if step == self.at || step == other => {
+                Err(ErrorKind::PermissionDenied.into())
+            }
             Meddle::Export { files, stop } if step == self.at => {
                 stopped(self.folder, files, stop, Meddle::Stop);
                 Ok(())
             }
-            Meddle::Stop | Meddle::Export { .. } => Ok(()),
+            Meddle::Stop | Meddle::Refuse(_) | Meddle::Export { .. } => Ok(()),
         }
     }
 }
@@ -500,7 +506,7 @@ fn a_spare_file_that_the_disk_has_no_room_for_stays_out_alone() {
         panic!("{saved:?}");
     };
     assert_eq!(skipped.path, "pictures/base.png");
-    assert!(skipped.reason.contains("no file was changed"));
+    assert!(skipped.reason.contains("the disk failed at"));
     let texts = [text(out, "base.stl"), text(out, "pictures/base.png")];
     assert_eq!(texts, ["b", "a"]);
     // with room again it is still one that an export wrote
@@ -545,4 +551,85 @@ fn a_spare_file_that_somebody_changed_stays_and_the_others_are_replaced() {
     fs::write(out.join("base.png"), "a").unwrap();
     assert_eq!(save(out, &files("b"), KEEP).unwrap().skipped, []);
     assert_eq!(text(out, "base.png"), "b");
+}
+
+/// What is in the files of the export that `told_as_it_is` looks at
+fn contents(folder: &Path) -> BTreeMap<&'static str, Option<String>> {
+    let paths = [LISTED, "a.stl", "b.stl", "gone.stl", "pictures/a.png"];
+    let read = |path: &str| fs::read_to_string(folder.join(path)).ok();
+    paths.into_iter().map(|path| (path, read(path))).collect()
+}
+
+/// The file that goes first and stays when others do
+const LISTED: &str = "order.json";
+
+/// Exports three files with a picture over older ones, one of which is gone now, while the disk
+/// fails. Whatever comes of it, all files that are not as they were have to be named, and only
+/// those. Gives whether it came to its end
+fn told_as_it_is(at: usize, meddle: Meddle<'_>, leftovers: Leftovers) -> bool {
+    let base = TempDir::new().unwrap();
+    let out = base.path();
+    let files = |by: &str, paths: &[&str]| {
+        let mut files = files_of(by, paths);
+        files.push(file("pictures/a.png", by).spare());
+        files.push(file(LISTED, by).guarding());
+        files
+    };
+    save(out, &files("old", &["a.stl", "gone.stl"]), KEEP).unwrap();
+    let before = contents(out);
+    let done = Cell::new(0);
+    let disk = Meddled {
+        folder: out,
+        at,
+        meddle,
+        done,
+    };
+    let ended = save_on(&disk, out, &files("new", &["a.stl", "b.stl"]), leftovers);
+    let now = contents(out);
+    let changed: Vec<&str> = now
+        .keys()
+        .filter(|p| now[*p] != before[*p])
+        .copied()
+        .collect();
+    match &ended {
+        Ok(saved) => {
+            let mut named: Vec<&str> = [&saved.written, &saved.removed]
+                .into_iter()
+                .flatten()
+                .map(String::as_str)
+                .collect();
+            named.sort_unstable();
+            assert_eq!(named, changed, "{at} {saved:?}");
+            let is_skipped = saved.skipped.iter().any(|s| s.path == "pictures/a.png");
+            let is_new = saved.written.iter().any(|path| path == "pictures/a.png");
+            assert_ne!(is_skipped, is_new, "{at} {saved:?}");
+        }
+        Err(fault) => {
+            assert_eq!(fault.code, FaultCode::File);
+            let said = &fault.reason;
+            let is_quiet = said.contains("so no file was changed");
+            assert_eq!(is_quiet, changed.is_empty(), "{at} {changed:?}: {said}");
+            for path in now.keys() {
+                let is_named = said.contains(&out.join(path).display().to_string());
+                assert_eq!(is_named, changed.contains(path), "{at} {path}: {said}");
+            }
+        }
+    }
+    ended.is_ok()
+}
+
+#[test]
+fn a_disk_that_fails_at_any_step_leaves_no_change_that_nobody_tells() {
+    for leftovers in [KEEP, Leftovers::Remove] {
+        // the disk is gone from one step on, also for the second try without the picture
+        let end = (0..100).find(|&at| told_as_it_is(at, Meddle::Stop, leftovers));
+        assert!(end.is_some_and(|steps| steps > 25), "{end:?}");
+        // it refuses two steps, the later one often in the second try
+        let steps = 2 * end.unwrap();
+        for at in (0..steps).step_by(3) {
+            for other in at + 1..steps {
+                told_as_it_is(at, Meddle::Refuse(other), leftovers);
+            }
+        }
+    }
 }
