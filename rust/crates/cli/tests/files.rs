@@ -1,4 +1,4 @@
-//! The parts of an export, measured as any other file
+//! Commands about files that are no model yet, or no longer: a new model, and the parts of an export
 
 #[path = "shared/folder.rs"]
 mod folder;
@@ -23,6 +23,65 @@ fn stl(solid: &Solid) -> String {
     bloodcad::write_stl_text(std::slice::from_ref(solid), "part").expect("a file")
 }
 
+#[test]
+fn a_new_model_is_a_box_that_holds() {
+    let folder = Folder::new("new", &[]);
+    let (exit, text) = folder.told(&["new", "cable-clip"]);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(
+        &text,
+        &[
+            "wrote cable-clip.bcad, a box",
+            "bloodcad check cable-clip.bcad\n",
+        ],
+    );
+    let (exit, text) = folder.told(&["check", "cable-clip.bcad"]);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(&text, &["part base: ", "part lid: "]);
+
+    // with its ending it is the same one, and nothing that is there is replaced
+    fs::write(folder.0.join("cable-clip.bcad"), "mine").expect("a file");
+    for name in ["cable-clip", "cable-clip.bcad"] {
+        let (exit, text) = folder.told(&["new", name]);
+        assert_eq!(exit, 2);
+        assert_has(
+            &text,
+            &[
+                "error[unwritable_file]: cable-clip.bcad is there already",
+                "take another name",
+            ],
+        );
+    }
+    let kept = fs::read_to_string(folder.0.join("cable-clip.bcad")).expect("a file");
+    assert_eq!(kept, "mine");
+
+    for name in [
+        "Clip",
+        "3-clip",
+        "cable_clip",
+        "a--b",
+        "clip.stl",
+        "..",
+        "clip.old.bcad",
+    ] {
+        let (exit, text) = folder.told(&["new", name, "--json"]);
+        let told = parsed(&text);
+        assert_eq!((exit, &told["ok"]), (2, &json!(false)), "{name}: {text}");
+        assert_eq!(told["problems"][0]["code"], "bad_name", "{name}");
+    }
+    let (exit, text) = folder.told(&["new", "nowhere/clip"]);
+    assert_eq!(exit, 2);
+    assert_has(&text, &["nowhere/clip.bcad cannot be written"]);
+    let (exit, text) = folder.told(&["new", "other", "--json"]);
+    assert_eq!(
+        (exit, parsed(&text)),
+        (0, json!({"ok": true, "file": "other.bcad", "problems": []}))
+    );
+    let count = fs::read_dir(&folder.0).expect("a folder").count();
+    assert_eq!(count, 2);
+}
+
+/// Walls of 2 and 3 mm around a slot of 5 mm, over a floor of 3 mm
 fn slotted() -> Solid {
     let whole = block([10.0, 20.0, 8.0], [5.0, 10.0, 4.0]);
     let slot = block([5.0, 30.0, 8.0], [4.5, 10.0, 7.0]);
