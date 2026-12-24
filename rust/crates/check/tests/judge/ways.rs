@@ -3,6 +3,7 @@
 use std::f64::consts::PI;
 
 use crate::asking::{cup, expect_right, expect_told, expect_wrong, lathe, shifted, told, wrongs};
+use crate::dice::Dice;
 use crate::shapes::{P, Shape, all, block, moved};
 
 const CUBE: [f64; 3] = [10.0; 3];
@@ -411,4 +412,79 @@ fn how_fine_the_triangles_are_does_not_decide_what_stops_a_turn() {
             &["FAIL ", "arm runs into post"],
         );
     }
+}
+
+/// The same surface with each triangle in four
+fn finer(shape: &Shape) -> Shape {
+    let middle = |a: P, b: P| [0, 1, 2].map(|k| (a[k] + b[k]) / 2.0);
+    shape
+        .iter()
+        .flat_map(|&[a, b, c]| {
+            let (ab, bc, ca) = (middle(a, b), middle(b, c), middle(c, a));
+            [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]]
+        })
+        .collect()
+}
+
+#[test]
+fn a_blade_on_its_way_meets_what_it_meets_at_fixed_places() {
+    const LOOKS: usize = 300;
+    let mut dice = Dice(5);
+    let mut between = |low: f64, high: f64| low + (high - low) * dice.roll(10_001) as f64 / 1e4;
+    let (mut hits, mut misses) = (0, 0);
+    for round in 0..60 {
+        // two thin blades that lean, each somewhere between 15 and 30 mm from the axis
+        let mut blade = || {
+            let size = [between(4.0, 12.0), between(0.2, 0.8), between(2.0, 8.0)];
+            let (lean, turn) = (between(-60.0, 60.0), between(0.0, 180.0));
+            let at = [between(15.0, 30.0), between(-3.0, 3.0), between(-4.0, 4.0)];
+            let (s, c) = (lean * PI / 180.0).sin_cos();
+            let own = moved(&block(size, size.map(|x| -x / 2.0)), |[x, y, z]| {
+                [x, y * c - z * s, y * s + z * c]
+            });
+            shifted(&spun(&own, turn), at)
+        };
+        let (mut a, mut b) = (blade(), spun(&blade(), 100.0));
+        for _ in 0..round % 3 {
+            (a, b) = (finer(&a), finer(&b));
+        }
+        let parts = [("a", a), ("b", b)];
+        let rise = [0.0, 3.0][round % 2];
+        let way = |share: f64| {
+            let (turn, rise) = (180.0 * share, rise * share);
+            format!("a turn {turn} around z 0 0 slide 0 0 {rise}")
+        };
+        let mut poses = "gap a b min 0\n".to_owned();
+        for k in 1..=LOOKS {
+            poses += &format!("gap a b min 0 when {}\n", way(k as f64 / LOOKS as f64));
+        }
+        let meets: Vec<bool> = told(&parts, &poses)
+            .lines()
+            .filter(|l| l.contains(" gap a b min 0"))
+            .map(|l| l.starts_with("FAIL"))
+            .collect();
+        assert_eq!(meets.len(), LOOKS + 1);
+        if meets[0] {
+            continue;
+        }
+        let (free, stopped) = (
+            format!("free {}", way(1.0)),
+            format!("stopped {}", way(1.0)),
+        );
+        // what shares a place at two looks in a row does it for some tenths of a mm
+        if let Some(k) = meets.windows(2).position(|w| w[0] && w[1]) {
+            hits += 1;
+            let most = 180.0 * k as f64 / LOOKS as f64;
+            expect_right(&parts, &format!("{stopped} after 0 to {}", most + 0.01));
+            expect_told(&parts, &free, &["FAIL ", "a runs into b"]);
+        } else if !meets.contains(&true) {
+            // nothing, or a contact between two looks. There both have to say where, and be right
+            let said = told(&parts, &stopped);
+            if said.contains("nothing stops it") {
+                misses += 1;
+                expect_right(&parts, &free);
+            }
+        }
+    }
+    assert!(hits > 20 && misses > 10, "{hits} and {misses}");
 }
