@@ -24,6 +24,9 @@ cargo run -- faults [WORD]  # puts mistakes into a copy, one after the other. A 
 `lean` takes a minute or two the first time, with two threads and less than 4 GB. `faults` builds a crate for each mistake in the code and takes
 much longer, so `WORD` picks those with it in their name or file.
 
+There are 367 written theorems. Lean makes more of its own for each formula, such as one for every case of it. With those it counts 2,564.
+`lean` tells both numbers and looks at all of them.
+
 The proofs contain no `sorry` and no `native_decide`. They rest on `propext`, `Classical.choice` and `Quot.sound`, which belong to Lean, and
 `lean` fails when any theorem rests on something else.
 
@@ -99,6 +102,7 @@ five stops along each line in which two faces cross, and at seven spots below fa
 | Below a face that both parts have, one of the spots has room for 0.35 of the ball. So one of more than 0.0286 mm is found | `SPOTS` | All places of a grid on the face |
 | **No size of a ball is enough when a third face comes in.** One right beside the line hides every stop, however deep the parts are in each other | `corner_spots` | See [below](#mistakes-in-the-code) |
 | A search that puts planes of faces around the shared body may give up when no ball fits behind those | Not in the code yet | None |
+| Such a search always has a place to start. When two parts share a place well inside both, one lies in the other, or at some place that both have a face of one meets a face of the other that is not parallel to it (`Start.lean`) | Not in the code yet | None |
 
 ### The least distance
 
