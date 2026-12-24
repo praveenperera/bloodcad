@@ -4,10 +4,10 @@ This table is for people who port the rest of the kernel, and for people who com
 for each file of the Blood package `cad` which module of `crates/kernel/src` holds it, and in what it differs. Whoever ports
 a function changes its row in the same commit.
 
-Six areas have tables of their own: [choosing, measuring and features](PORTED-topology.md), [rounds, shells, sweeps, springs and
-threads](PORTED-curves.md), [fields, lattices and free-form surfaces](PORTED-fields.md), [files of other
-programs](PORTED-files.md), [surface detail](PORTED-detail.md), and [assemblies, gears, joints and
-motion](PORTED-mechanisms.md).
+Seven areas have tables of their own: [choosing, measuring and features](PORTED-topology.md), [rounds, shells, sweeps, springs
+and threads](PORTED-curves.md), [fields, lattices and free-form surfaces](PORTED-fields.md), [files of other
+programs](PORTED-files.md), [surface detail](PORTED-detail.md), [assemblies, gears, joints and
+motion](PORTED-mechanisms.md), and [pictures](PORTED-pictures.md).
 
 - **Ported**: every function that something ported needs is there, with the same method, constants and order of steps.
   What is missing of such a file stands in its row
@@ -54,15 +54,15 @@ motion](PORTED-mechanisms.md).
 | `curve_meet` | `curve/meet.rs` | Ported |
 | `drawing` | `drawing.rs`, `drawing/gather.rs`, `path/corner.rs` | Ported. `fillet` and `chamfer` are one step, `cut_corners` |
 | `drawing_error` | `error.rs` | Changed: part of `ShapeError`, see above. |
-| `drawing_mix` | `drawing/mix.rs`, `drawing/mix/*`, `path/tidy.rs`, `side.rs` | Ported |
+| `drawing_mix` | `drawing/mix.rs`, `drawing/mix/*`, `path/tidy.rs`, `side.rs` | Changed: what rounding leaves between any two drawings of a list is dropped, as after one step after the other. Blood keeps such a strip, up to 0.000035 mm wide, when neither is the first of the list. `join_all` of one and `cut_all` by none give the drawing back |
 | `drawing_offset` | `drawing/offset.rs` | Changed: a curve that is almost straight becomes lines in `as_arcs`, as short as the fit asks for. Blood takes arcs whose centers are out of reach, and refuses the drawing. So `offset` and `thin_parts` work there too |
 | `drawing_sort` | `drawing/sort.rs` | Ported |
 | `drawing_thin` | `drawing/thin.rs` | Ported |
 | `drawing_widths` | `drawing/widths.rs` | Ported |
 | `error` | `error.rs` | Changed, see above. `EdgeTooLarge` is `TooLarge` of `SweepError` |
-| `exact` | `exact.rs` | Ported. A sign is an enum instead of a number |
+| `exact` | `exact.rs` | Ported. A sign is an enum instead of a number. What is smaller than 2^-305 counts as zero there, where Blood loses the last bits of a product and can get the sign wrong |
 | `faces` | `faces.rs` | Ported. `without_seams` not yet |
-| `feature_join` | `boolean/many.rs`, `section.rs` | `join_all`, `cut_all` and `Solid.section`, which gives nothing in place of `Missed`. `halved` is in `boolean/halves.rs`. `boolean_steps`, `check_boolean` and `split_by` not yet |
+| `feature_join` | `boolean/many.rs`, `section.rs` | `join_all`, `cut_all` and `Solid.section`, which gives nothing in place of `Missed`. The rest is in [PORTED-topology.md](PORTED-topology.md) |
 | `fit` | `nearest.rs`, `gap.rs` | Ported. `interference` is in `interference.rs`, see [PORTED-mechanisms.md](PORTED-mechanisms.md). Changed on purpose: the least distance goes down the search trees of both solids at once, and `gap_to` answers without an intersection where only the gap is wanted. The numbers are the same |
 | `fold` | `fold.rs`, `fold/{place,sides,spot,wall}.rs`, `facet.rs` | Ported |
 | `fold_near` | `boolean/thin.rs`, `in_file.rs` | Ported |

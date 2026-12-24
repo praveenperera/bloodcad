@@ -32,6 +32,9 @@ answer. [docs/faces.md](docs/faces.md) shows them.
   fits nothing, and a face of another solid behind `beside` is refused there too
 - **An edge without length has a center.** Rounding in a file can put both of its ends into one place, and Blood divides by its
   length there
+- **An edge that goes on level is neither convex nor concave.** `convex` and `concave` of Blood both take an edge of 180 degrees, as its
+  range of angles has 0.0001 degrees of room at both ends
+- **An edge without a length has no direction.** It fails with `NoLength`, where Blood gives the direction (0, 0, 0)
 
 ### Left out
 
@@ -39,12 +42,8 @@ answer. [docs/faces.md](docs/faces.md) shows them.
   without a second language of conditions
 - Reading a solid "as stored", without its recorded surfaces. A solid built from its bare mesh is the same
 
-### Tests of Blood that wait
-
-Each needs an operation that this branch does not have: rounds and shells (`names stay through moves, rounds, cuts and shells`,
-`picked faces and edges reach the operations`), offsets, drafts and stretches (`names through offsets, drafts, stretches and bodies`,
-`faces that move onto one plane join their names there only`, `a part of a face that a moved wall may have taken is no
-answer`) and removing faces (`a part of a face that went with a removed boss is no answer`).
+Names through rounds, shells, offsets, stretches, moved walls and removed bosses are tested in `kernel/tests/topology/names_kept.rs`.
+Names through drafts wait, since Rust has no drafts yet.
 
 ## Surfaces of files
 
@@ -135,7 +134,14 @@ Its family `bars` puts bars and keys at known depths into 45,000 holes, slots an
 | the rolled surfaces in `feature_edges` | `features/rolled.rs` | same, but see "a turned neighbor" |
 | `part_features` | `Topology::features`, one finder for all | same |
 | the search in `feature_list` | `features/find.rs` | same, with near misses |
-| `feature`, `feature_drill`, `feature_edit`, `feature_remove`, `feature_join`, `feature_pick`, `feature_roof` | none yet | edits of a found feature, after rounds |
+| `feature` | `machining.rs`, `machining/{drill,ground,raised,relief}.rs`, `sweep/rod.rs` | same. Two faces that are equally high fail with `SeveralHighest`, where Blood says `NotFlat` |
+| `gap_to_round` in `feature_pick` | `machining/drill.rs` | same |
+| `feature_drill` | `features/again.rs` | same: a hole that a face cannot be moved for is closed and drilled again |
+| `feature_edit` | `features/edit.rs`, `features/edit/{drag,error,finish}.rs` | same, but see "edits" |
+| `feature_remove` | `features/remove.rs`, `features/remove/across.rs` | same |
+| `feature_roof` | `roof.rs`, `roof/shrink.rs` | same. `straight_skeleton` gives one list for each area of a drawing |
+| `halved`, `split_by`, `check_boolean` in `feature_join` | `section/halves.rs`, `boolean/doubt.rs` | same, see "pieces" |
+| the new size in `feature` | `resize.rs` | same, see "pieces" |
 
 Models use these through `bloodcad`: `Solid::{features, find_feature, find_features}`, `Topology::{nearest_feature, flats_on}` and
 `features()` for descriptions. [docs/features.md](docs/features.md) shows them.
@@ -159,11 +165,58 @@ Models use these through `bloodcad`: `Solid::{features, find_feature, find_featu
 - A countersink that was cut with a cone of other facets than its hole is in the kind of the hole, but its row begins below the cone
   and ends unevenly. Cut both with one tool to get both steps
 - The length of a rounded edge comes from the area of its facets and is up to 1 % short
+- The place of a rounded edge is the middle of one of its facets, so it lies anywhere along the edge
+- A chamfer around a boss that is wider than 0.35 of its radius is a cone. It stays where it is when the boss gets wider or shorter
+- A chamfer beside a wall shorter than 1.5 of its width is a side of its pocket, and has no name of its own
+- Holes in a boss that moves stay where they are
+- A pin in a hole, or the core of a ring groove, stays where it is when the hole moves
+- An open slot in a file that gets so short that its straight sides are narrower than a facet of its round end is no longer told as a slot
 
-### Tests of Blood that wait
+### Edits, changed on purpose
 
-Those that start from rounds, chamfers, a hull that is not a slot or `drill`. The cases with `drill` are here with cylinders and
-cones in its place.
+- **A size that is too large and one that runs into something else are two faults.** Blood says `TooLarge` for both
+- **An edit of a feature of another solid names the most similar feature of this one**
+- **Pockets, bosses and roofs take a whole drawing** with several areas. Blood takes one profile
+- **Sizes and angles are checked once**, before anything is searched
+- **A drill may start farther in front of the part than 1 mm, also with a head.** Blood folds its tool there and refuses, or cuts with it
+- **A head deeper than its blind hole is refused.** Blood drills to the end of the head, deeper than asked
+- **A hole does not get as wide as its head.** Blood drops the head there
+- **A head can move along a round wall to where the wall begins more than 1 mm below the mouth.** Blood refuses that
+- **A hole that runs past a pocket is not drilled again only as far as the pocket.** Half of such a hole can lie in the floor of the pocket.
+  Where all of it moves into the pocket, Blood cuts the near part, closes the far part, and says nothing. Here that is refused with
+  `MeetsOther`
+- **One of two holes from one drill changes without losing both.** A drill through two walls gives both holes one face number. Where one of
+  them changes, it gets a number of its own with the same names. In Blood the number then stands for no surface anymore, and both
+  holes are gone from the list of features
+
+### Pieces, changed on purpose
+
+- **`boolean_steps` is left out.** A row of calls with `?` does the same, and each step is proven
+- **`sections` is left out.** Map over the planes
+- **`check_boolean` cannot name a solid that crosses itself**, since no `Solid` does
+- **A new size needs at least one length.** `Resize` begins with one, so a size without any cannot be written. The first length
+  gives the scale of the rest in proportion
+
+`stress edits all` makes parts from known steps, edits one feature, and holds the result against the part made with the edit from the start,
+or against the exact room of the hole or boss at random points. An edge that got another shape is judged by the width of the new one, and
+by all points farther than 4 mm from it. Seeds 1 to 400 of each family:
+
+| Family | Refused | Not built | Wrong |
+| --- | --- | --- | --- |
+| dials, built and from a file | 0, 0 | 0, 0 | 0, 0 |
+| soft, built and from a file | 2, 2 | 0, 0 | 0, 0 |
+| workshop, built and from a file | 212, 210 | 1, 1 | 0, 0 |
+| tools | 27 | 25 | 0 |
+| roofs | 0 | 9 | 0 |
+
+A workshop part gets an edit that nobody planned, such as a wall pushed through a round corner, so half of them are refused.
+
+Blood gives the same bits for 1,760 of 1,800 edits at seeds 1 to 300. Of the other 40:
+
+- 28 have the same points and other triangles or face numbers, after a round became a chamfer
+- 8 are less than 1e-14 mm apart
+- 1 is refused only in Rust, as its head is deeper than its blind hole
+- 1 is refused only in Rust, and 2 differ, as the features of a file came in another order and the seed picked another one
 
 ## Repair of loose triangles
 
@@ -205,6 +258,11 @@ number of the report agree bit for bit.
   the wall, filled it, and turned the other one inside out in silence. Here what is left has to face alike without a bent wall
 - **An inner wall that hung on a dropped flap leaves its volume open too.** It can be the other half of a cavity
 - The volume that a dropped flap may have held counts no edge where the flap touches itself
+- **A surface inside the material is told unless it is a clear hollow.** Blood goes by the larger half of its triangles, and
+  fills one that faces outward with the words that a body ran into another one. That can be a hollow which a program wrote inside
+  out. Here such a surface, and one of which less than three quarters of the area agree, is listed with its place, and its volume
+  counts as doubt. It is no more a body that ran into another one
+- **A speck that faces inward is listed with the volume it took away**, not with one below zero
 
 | Damage | Blood refuses | Rust refuses | Results that differ |
 | --- | --- | --- | --- |
@@ -214,10 +272,14 @@ number of the report agree bit for bit.
 | flapped | 1 | 1 | 0 |
 | walled | 30 | 67 | 8, with a larger volume left open |
 | sawn | 22 | 7 | 1 |
+| heaped | 30, and it stops with an overflow at one | 14 | 25, 8 of them with the same corners |
 
 Out of seeds 1 to 1,500 for each. All results that differ are right in Rust, or within the
 volume they leave open. The 37 walled parts that only Rust refuses are right in Blood within what it leaves open: where a wall may be half of a
 cavity, nothing tells the two apart, and other parts of the kind came out wrong in silence
+
+The judge found none of the heaped parts wrong in Rust. In 10 of them nothing in the triangles tells the damage from another part, and that
+part came out. Two that Rust refuses because a surface passes through itself are built by Blood
 
 ### Known limits
 

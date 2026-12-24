@@ -7,7 +7,6 @@ mod tests;
 
 use std::fmt;
 
-use crate::boolean::Halves;
 use crate::budget::Limit;
 use crate::chosen::ChosenFaces;
 use crate::error::{ShapeError, ShapeErrorKind};
@@ -16,6 +15,7 @@ use crate::ids::Triangle;
 use crate::joint::{JOINT_GAP, JOINT_WALL, JointError, size_from};
 use crate::order::by_size;
 use crate::plane::Plane;
+use crate::section::Halves;
 use crate::solid::Solid;
 use crate::tolerance::{SPECK, Tolerance};
 use crate::vector::V3;

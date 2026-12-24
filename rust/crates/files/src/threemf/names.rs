@@ -6,6 +6,7 @@ use std::num::NonZeroU8;
 use crate::error::{ImportError, ImportErrorKind};
 use crate::xml::{Element, Step, Walk};
 
+use super::model::MOST_PLACED;
 use super::name_in;
 
 /// Most filaments that these slicers tell apart
@@ -45,6 +46,10 @@ impl Names {
                 Step::Close { .. } => continue,
                 Step::End => return Ok(names),
             };
+            // a build with more objects or meshes is refused, so nobody needs the names of more
+            if names.objects.len().max(names.parts.len()) > MOST_PLACED {
+                return Err(e.fault(ImportErrorKind::TooMany { most: MOST_PLACED }));
+            }
             if walk.is_inside(&["config", "object"]) {
                 object = e.count("id")?;
                 names.objects.extend(object.map(|o| (o, Label::default())));

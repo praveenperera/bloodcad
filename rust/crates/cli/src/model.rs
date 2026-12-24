@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use bloodcad::{
-    Budget, Design, Exceptions, Export, Fault, FilesIn, Printer, Refused, Report, Verified,
+    Budget, Design, Exceptions, Export, Fault, FaultCode, FilesIn, Printer, Refused, Report,
+    Verified, WrittenStep,
 };
 use bloodcad_lang::diagnostic::Code;
 use bloodcad_lang::nearest::nearest;
@@ -13,7 +14,7 @@ use bloodcad_lang::source::Source;
 use bloodcad_lang::{FileName, InputInfo, Job, Limits, Outcome, hint_of, run};
 
 use crate::args::{CheckArgs, ExportArgs, ModelArgs};
-use crate::file::read;
+use crate::file::{put, read};
 use crate::show::{Command, Shown, failure};
 use crate::{Answer, End};
 
@@ -37,6 +38,27 @@ pub struct Misnamed {
     pub report: Report,
     /// As the caller wrote them, with the names of answers that they may mean
     pub exceptions: Vec<(String, Option<String>)>,
+}
+
+impl Misnamed {
+    fn of(refused: Refused) -> Self {
+        let Refused {
+            design,
+            report,
+            unknown,
+            ..
+        } = refused;
+        let ids: Vec<String> = report.answers.iter().map(bloodcad::Answer::id).collect();
+        let with_nearest = |own: String| {
+            let near = nearest(&own, ids.iter().map(String::as_str)).map(String::from);
+            (own, near)
+        };
+        Self {
+            design,
+            exceptions: unknown.into_iter().map(with_nearest).collect(),
+            report,
+        }
+    }
 }
 
 /// One build of a model
@@ -140,7 +162,7 @@ pub struct Written {
     pub folder: PathBuf,
     /// Whether the caller gave up the places of the export before
     pub is_anew: bool,
-    pub result: Result<Export, Fault>,
+    pub result: Result<Files, Fault>,
     pub time: Duration,
 }
 
@@ -153,8 +175,52 @@ impl Written {
         } else {
             "it is of an earlier export, and this design no longer has it"
         };
-        let files = self.result.iter().flat_map(|own| &own.saved.leftover);
+        let files = self
+            .result
+            .iter()
+            .flat_map(|own| &own.export.saved.leftover);
         files.map(move |file| (self.folder.join(file), meaning))
+    }
+}
+
+/// All that an export has written
+pub struct Files {
+    /// For a slicer
+    pub export: Export,
+    /// For a CAD program, if the caller wants one
+    pub step: Option<StepWritten>,
+}
+
+/// A STEP file with what is in it
+pub struct StepWritten {
+    pub path: PathBuf,
+    pub contents: WrittenStep,
+}
+
+impl Files {
+    fn write(verified: &Verified, folder: &Path, args: &ExportArgs) -> Result<Self, Fault> {
+        // what cannot become a STEP file is refused before anything is written
+        let step = match &args.step {
+            Some(path) => Some(StepWritten {
+                path: path.clone(),
+                contents: verified.step_assembly()?.write()?,
+            }),
+            None => None,
+        };
+        let export = if args.anew {
+            verified.export_anew(folder)?
+        } else {
+            verified.export(folder)?
+        };
+        if let Some(step) = &step {
+            put(&step.path, step.contents.text()).map_err(|error| {
+                let what = format!("STEP file {}", step.path.display());
+                Fault::new(FaultCode::File, what, error.to_string()).hint(
+                    "the files for the slicer are written. Name a file in a folder that is there",
+                )
+            })?;
+        }
+        Ok(Self { export, step })
     }
 }
 
@@ -216,7 +282,7 @@ impl Session {
         })
     }
 
-    fn build(&self, sizes: &[(String, String)]) -> Build {
+    fn build(&self, sizes: &[(String, String)], exceptions: &Exceptions) -> Build {
         let limits = Limits::default();
         let read = |name: FileName<'_>| match name {
             FileName::OfModel(path) => read(&self.folder.join(path)),
@@ -235,8 +301,7 @@ impl Session {
             None => Judged::NoDesign,
             Some(design) => {
                 let budget = Budget::new().time(limits.time).triangles(limits.triangles);
-                let exceptions = Exceptions::named(&self.exceptions);
-                match budget.run(|| Ok(design.with_name(&self.name)?.verify(&exceptions))) {
+                match budget.run(|| Ok(design.with_name(&self.name)?.verify(exceptions))) {
                     Err(fault) => Judged::Stopped(fault),
                     Ok(Err(refused)) => Judged::Refused(refused),
                     Ok(Ok(verified)) => Judged::Verified(Box::new(verified)),
@@ -254,44 +319,19 @@ impl Session {
     ///
     /// At the edges of a size a part or a fit may be gone, so they count only here
     fn main_build(&self) -> Build {
-        let build = self.build(&self.sizes);
+        let build = self.build(&self.sizes, &Exceptions::named(&self.exceptions));
         let judged = match build.judged {
-            Judged::Refused(refused) => match self.misnamed(&refused.report) {
-                Some(exceptions) => Judged::Misnamed(Box::new(Misnamed {
-                    design: refused.design,
-                    report: refused.report,
-                    exceptions,
-                })),
-                None => Judged::Refused(refused),
-            },
-            Judged::Verified(verified) => match self.misnamed(verified.report()) {
-                Some(exceptions) => Judged::Misnamed(Box::new(Misnamed {
-                    design: verified.design().clone(),
-                    report: verified.report().clone(),
-                    exceptions,
-                })),
-                None => Judged::Verified(verified),
-            },
+            Judged::Refused(refused) if !refused.unknown.is_empty() => {
+                Judged::Misnamed(Box::new(Misnamed::of(*refused)))
+            }
             other => other,
         };
         Build { judged, ..build }
     }
 
-    /// The exceptions that no answer has the name of
-    fn misnamed(&self, report: &Report) -> Option<Vec<(String, Option<String>)>> {
-        let ids: Vec<String> = report.answers.iter().map(bloodcad::Answer::id).collect();
-        let wrong = self.exceptions.iter().filter(|own| !ids.contains(own));
-        let wrong: Vec<_> = wrong
-            .map(|own| {
-                let near = nearest(own, ids.iter().map(String::as_str));
-                (own.clone(), near.map(String::from))
-            })
-            .collect();
-        (!wrong.is_empty()).then_some(wrong)
-    }
-
     /// Builds with every size at the edges of its range, and the others as they are
     fn edges(&self, inputs: &[InputInfo]) -> Vec<EdgeBuild> {
+        let exceptions = Exceptions::if_there(&self.exceptions);
         let mut builds = Vec::new();
         for input in inputs {
             for edge in &input.edges {
@@ -300,7 +340,7 @@ impl Session {
                 sizes.push((input.name.clone(), edge.clone()));
                 builds.push(EdgeBuild {
                     size: format!("{}={edge}", input.name),
-                    build: self.build(&sizes),
+                    build: self.build(&sizes, &exceptions),
                 });
             }
         }
@@ -377,11 +417,7 @@ pub fn export(args: &ExportArgs) -> Answer {
     let start = Instant::now();
     let written = match &build.judged {
         Judged::Verified(verified) => Some(Written {
-            result: if args.anew {
-                verified.export_anew(&folder)
-            } else {
-                verified.export(&folder)
-            },
+            result: Files::write(verified, &folder, args),
             folder: folder.clone(),
             is_anew: args.anew,
             time: start.elapsed(),

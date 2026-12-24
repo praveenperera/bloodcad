@@ -4,23 +4,13 @@ use bloodcad_kernel::{self as kernel, HullError, Id, PointId, Table, V3};
 use bloodcad_units::Length;
 
 use crate::fault::{Fault, FaultCode, InStep, Result};
-use crate::place::Plane;
 use crate::point::Point3;
 use crate::solid::Solid;
 
 /// How far a corner may lie off the plane of its face
 const FLAT_ENOUGH_MM: f64 = 0.001;
 
-/// What lies on each side of a plane. None where nothing does
-#[derive(Clone, Debug)]
-pub struct Halves {
-    /// The side that the plane faces
-    pub front: Option<Solid>,
-    /// The side behind it
-    pub back: Option<Solid>,
-}
-
-/// Hulls, sums, halves and solids from faces
+/// Hulls, sums and solids from faces
 impl Solid {
     /// The smallest solid without dents around several solids
     ///
@@ -64,17 +54,6 @@ impl Solid {
         kernel::Solid::polyhedron(&points, &faces, FLAT_ENOUGH_MM)
             .step("polyhedron")
             .map(Self::from_kernel)
-    }
-
-    /// Cuts it along a plane and keeps both sides
-    ///
-    /// For pieces of a part that a printer makes, a [`Seam`](crate::Seam) also adds the joints
-    pub fn halved(&self, by: Plane) -> Result<Halves> {
-        let kernel::Halves { front, back } = self.0.halved(by.0).step("halves")?;
-        Ok(Halves {
-            front: front.map(Self::from_kernel),
-            back: back.map(Self::from_kernel),
-        })
     }
 }
 

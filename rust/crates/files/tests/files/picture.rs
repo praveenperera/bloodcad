@@ -48,10 +48,11 @@ fn a_gray_picture_gives_heights_from_its_upper_left_corner() {
     let plain = |depth, bytes: &[u8]| png_with((3, 2), ColorType::Grayscale, depth, bytes);
     let eight = plain(BitDepth::Eight, &[0, 51, 255, 102, 0, 0]);
     assert_eq!(heights(&eight, Gray).unwrap(), wanted);
-    // of 16 bits the upper 8 count
-    let bytes = [0, 255, 51, 7, 255, 0, 102, 200, 0, 0, 0, 1];
+    // all 16 bits count, from the upper to the lower ones
+    let bytes = [0, 0, 51, 51, 255, 255, 102, 102, 0, 1, 1, 0];
     let sixteen = plain(BitDepth::Sixteen, &bytes);
-    assert_eq!(heights(&sixteen, Gray).unwrap(), wanted);
+    let fine = [[0.0, 0.2, 1.0], [0.4, 1.0 / 65535.0, 256.0 / 65535.0]];
+    assert_eq!(heights(&sixteen, Gray).unwrap(), fine);
     let four = plain(BitDepth::Four, &[0x03, 0xF0, 0x60, 0x00]);
     assert_eq!(heights(&four, Gray).unwrap(), wanted);
 }
@@ -74,6 +75,10 @@ fn pictures_without_heights_are_refused() {
     );
     assert_eq!(error(&png((2, 1), &[nine; 2])), Some(TooSmall));
     assert_eq!(error(&png((1, 2), &[nine; 2])), Some(TooSmall));
+    // one long row, which would take more memory than the reader of rows has
+    let long = vec![0; 8 * 16_000_000];
+    let long = png_with((16_000_000, 1), ColorType::Rgba, BitDepth::Sixteen, &long);
+    assert_eq!(error(&long), Some(TooSmall));
     assert_eq!(error(b""), Some(Unreadable));
     assert_eq!(error(b"BM\x46\0\0\0"), Some(Unreadable));
     for n in 0..good.len() {
@@ -86,6 +91,28 @@ fn pictures_without_heights_are_refused() {
     };
     assert_eq!(error(&plain(4001)), Some(TooLarge));
     assert_eq!(error(&plain(4000)), None);
+}
+
+#[test]
+fn sixteen_bits_tell_colors_and_edges_apart_that_eight_do_not() {
+    let picture = |last: [u16; 4]| {
+        let mut pixels = [[0x1234; 4]; 4].map(|[x, ..]| [x, x, x, u16::MAX]);
+        pixels[3] = last;
+        let bytes: Vec<u8> = pixels
+            .iter()
+            .flatten()
+            .flat_map(|x| x.to_be_bytes())
+            .collect();
+        png_with((2, 2), ColorType::Rgba, BitDepth::Sixteen, &bytes)
+    };
+    let (column, row) = (1, 1);
+    let green = picture([0x1234, 0x1235, 0x1234, u16::MAX]);
+    assert_eq!(heights(&green, Gray).err(), Some(NotGray { column, row }));
+    let share = f64::from(0x1235) / 65535.0;
+    assert_eq!(heights(&green, Green).unwrap()[1][1], share);
+    let clear = picture([0x1234, 0x1234, 0x1234, 0xFF00]);
+    let error = heights(&clear, Gray).err();
+    assert_eq!(error, Some(Transparent { column, row }));
 }
 
 #[test]
@@ -109,4 +136,39 @@ fn a_picture_in_color_gives_heights_by_its_brightness_or_by_one_of_its_colors() 
     let cut_out = png((2, 2), &[[255, 0, 0, 255], [0; 4], gray(0), gray(0)]);
     let error = heights(&cut_out, Brightness).err();
     assert_eq!(error, Some(Transparent { column: 1, row: 0 }));
+}
+
+#[test]
+fn a_ramp_keeps_every_step_of_its_bits_in_every_kind_of_picture() {
+    // the first row of each has the ramp, and the second is black
+    let ramp = |depth, count: u16, sample: fn(u16) -> Vec<u8>| {
+        for (color, colors, alphas) in [
+            (ColorType::Grayscale, 1, 0),
+            (ColorType::GrayscaleAlpha, 1, 1),
+            (ColorType::Rgb, 3, 0),
+            (ColorType::Rgba, 3, 1),
+        ] {
+            let pixel = |x: u16| {
+                let mut out = sample(x).repeat(colors);
+                out.extend([255].repeat(sample(0).len() * alphas));
+                out
+            };
+            let grays = (0..count).chain((0..count).map(|_| 0));
+            let bytes: Vec<u8> = grays.flat_map(pixel).collect();
+            let picture = png_with((count.into(), 2), color, depth, &bytes);
+            // what 8 bits gave before 16 were read
+            let whole = if depth == BitDepth::Eight {
+                255.0
+            } else {
+                65535.0
+            };
+            let wanted: Vec<f64> = (0..count).map(|x| f64::from(x) / whole).collect();
+            for channel in [Gray, Brightness, Red, Green, Blue] {
+                let found = heights(&picture, channel).unwrap();
+                assert_eq!(found[0], wanted, "{color:?} {depth:?} {channel:?}");
+            }
+        }
+    };
+    ramp(BitDepth::Eight, 256, |x| vec![x as u8]);
+    ramp(BitDepth::Sixteen, 1000, |x| x.to_be_bytes().to_vec());
 }

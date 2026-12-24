@@ -48,6 +48,10 @@ pub enum EdgeRule {
     Radius { size: f64, slack: f64 },
     /// The angle through the material lies between two values in degrees
     Angle { from: f64, to: f64 },
+    /// It sticks out, as on a box
+    Convex,
+    /// It goes in, as between a wall and a floor
+    Concave,
     /// Its nearest place is this far from a point
     Distance { size: f64, from: V3 },
     /// It lies in a plane
@@ -123,16 +127,17 @@ impl EdgeFinder {
         self.with(EdgeRule::Angle { from, to })
     }
 
-    /// Edges that stick out, as on a box
+    /// Edges that stick out, as on a box. An edge where the faces go on level is neither convex nor
+    /// concave
     #[must_use]
     pub fn convex(self) -> Self {
-        self.with_angle(0.0, 180.0 - EDGE_LEVEL)
+        self.with(EdgeRule::Convex)
     }
 
     /// Inner edges, as between a wall and a floor
     #[must_use]
     pub fn concave(self) -> Self {
-        self.with_angle(180.0 + EDGE_LEVEL, 360.0)
+        self.with(EdgeRule::Concave)
     }
 
     /// Edges whose nearest place is this far from a point. A distance of 0 finds the edges through
@@ -200,6 +205,8 @@ impl Rule for EdgeRule {
                 let nearest = if e.angle() < from { from } else { to };
                 (Size::Angle(e.angle()), Size::Angle(nearest))
             }
+            Self::Convex => (Size::Angle(e.angle()), Size::Angle(180.0 - EDGE_LEVEL)),
+            Self::Concave => (Size::Angle(e.angle()), Size::Angle(180.0 + EDGE_LEVEL)),
             Self::Distance { size, from } => {
                 (Size::Length(e.distance_to(from)), Size::Length(size))
             }
@@ -250,6 +257,8 @@ impl Rule for EdgeRule {
                 let range = from - EDGE_LEVEL..=to + EDGE_LEVEL;
                 Box::new(move |e| range.contains(&e.angle()))
             }
+            Self::Convex => Box::new(|e| e.angle() < 180.0 - EDGE_LEVEL),
+            Self::Concave => Box::new(|e| e.angle() > 180.0 + EDGE_LEVEL),
             Self::Distance { size, from } => {
                 check_size(size)?;
                 check_place(from)?;
@@ -312,6 +321,8 @@ impl fmt::Display for EdgeRule {
                 let (from, to) = (Short(*from), Short(*to));
                 write!(f, "at {from} to {to} degrees through the material")
             }
+            Self::Convex => f.write_str("convex"),
+            Self::Concave => f.write_str("concave"),
             Self::Distance { size, from } => write!(f, "{}", Away(*size, *from)),
             Self::OnPlane(plane) => write!(f, "in {}", InPlane(*plane)),
             Self::Within(a, b) => write!(f, "{}", Inside(*a, *b)),

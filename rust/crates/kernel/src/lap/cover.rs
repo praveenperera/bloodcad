@@ -2,10 +2,10 @@
 
 use super::layer::{layer_below, middle};
 use super::{Lap, LapError, between};
-use crate::boolean::left_over;
 use crate::gap::{point_segment_gap2, point_triangle_gap2};
 use crate::ids::{Side, Table};
 use crate::joint::{JOINT_GAP, JOINT_WALL};
+use crate::section::unless_empty;
 use crate::solid::Solid;
 use crate::tolerance::REACH;
 use crate::vector::V3;
@@ -32,7 +32,7 @@ impl Lap<'_> {
         let Some(need) = between(&whole, self.start, self.stop)? else {
             return Ok(());
         };
-        let Some(missing) = left_over(need.cut(wall))? else {
+        let Some(missing) = unless_empty(need.cut(wall))? else {
             return Ok(());
         };
         let rims = self.rims()?;

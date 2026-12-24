@@ -54,7 +54,7 @@ pub(crate) fn turned(d: &Drawing, degrees: f64) -> Drawing {
 }
 
 pub(crate) fn together(all: &[Drawing]) -> Drawing {
-    Drawing::join_all(all).unwrap()
+    Drawing::join_all(&all.iter().collect::<Vec<_>>()).unwrap()
 }
 
 /// A drawing on a level plane

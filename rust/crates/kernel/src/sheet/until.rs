@@ -2,10 +2,10 @@
 
 use super::Sheet;
 use crate::affine::Affine;
-use crate::boolean::left_over;
 use crate::faces::{FaceNumber, Faces};
 use crate::ids::Table;
 use crate::plane::Plane;
+use crate::section::unless_empty;
 use crate::solid::Solid;
 use crate::sweep::SweepError;
 use crate::tolerance::{LEVEL, REACH, SPECK, Tolerance};
@@ -53,7 +53,7 @@ impl Sheet {
             return Err(SweepError::Missed);
         }
         let whole = self.extrude(far, tolerance)?;
-        let free = left_over(whole.cut(solid))?.ok_or(SweepError::Buried)?;
+        let free = unless_empty(whole.cut(solid))?.ok_or(SweepError::Buried)?;
         let starts_here = |b: &Solid| {
             let low = b
                 .points()
@@ -84,7 +84,7 @@ impl Sheet {
         let out = end.moved_on(&first, way * into, height);
         if into > 0.0 {
             // all that was added has to lie in the material
-            let left = left_over(out.cut(solid))?.ok_or(SweepError::TooLarge)?;
+            let left = unless_empty(out.cut(solid))?.ok_or(SweepError::TooLarge)?;
             // a volume would hide a thin end behind a long prism, so each corner of the rest has to
             // be one of the way up to there
             let way_up = first.nearby();
@@ -99,7 +99,7 @@ impl Sheet {
                 self.plane.x(),
                 self.plane.normal(),
             )?;
-            let rest = left_over(out.intersect(&out.half_space(above)?))?;
+            let rest = unless_empty(out.intersect(&out.half_space(above)?))?;
             let rest = rest.ok_or(SweepError::TooLarge)?;
             if rest.closest_points(solid)?.distance <= TOUCH {
                 return Err(SweepError::TooLarge);

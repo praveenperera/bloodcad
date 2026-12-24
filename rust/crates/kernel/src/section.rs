@@ -3,7 +3,6 @@
 use std::collections::HashSet;
 
 use crate::affine::Affine;
-use crate::boolean::left_over;
 use crate::budget::check_budget;
 use crate::curve::{Curve, MEET};
 use crate::drawing::{Drawing, FillRule};
@@ -19,6 +18,12 @@ use crate::solid::Solid;
 use crate::sweep::extrude;
 use crate::tolerance::{LEVEL, Tolerance};
 use crate::vector::{V2, V3, v2};
+
+mod halves;
+
+pub use halves::Halves;
+
+pub(crate) use halves::unless_empty;
 
 /// A corner closer to a plane than this counts as on it, in mm
 const CLEAR_OF_PLANE: f64 = 1e-4;
@@ -47,7 +52,7 @@ impl Solid {
         if !self.points().iter().any(|&p| height(p) < -LEVEL) {
             return Ok(None);
         }
-        let Some(half) = left_over(self.intersect(&self.half_space(on)?))? else {
+        let Some(half) = unless_empty(self.intersect(&self.half_space(on)?))? else {
             return Ok(None);
         };
         let down = on.normal().vector() * -1.0;

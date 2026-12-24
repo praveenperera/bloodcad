@@ -170,7 +170,8 @@ impl Solid {
     /// Choose all faces of what has to go. The faces around it grow until they meet
     pub fn without_faces(&self, faces: &Faces) -> Result<Self> {
         let made = self.0.without_faces(&faces.0);
-        made.map(Self::of).map_err(|e| Fault::of_removal(&e))
+        made.map(Self::of)
+            .map_err(|e| Fault::of_removal("remove faces", &e))
     }
 
     fn of(made: kernel::Solid) -> Self {
@@ -179,7 +180,7 @@ impl Solid {
 }
 
 impl Fault {
-    fn of_edge(step: &str, e: &EdgeError) -> Self {
+    pub(crate) fn of_edge(step: &str, e: &EdgeError) -> Self {
         let fault = |code| Self::new(code, step, e.to_string());
         match e {
             EdgeError::Shape(e) => Self::of_shape(step, *e),
@@ -222,8 +223,7 @@ impl Fault {
         }
     }
 
-    fn of_removal(e: &RemoveError) -> Self {
-        let step = "remove faces";
+    pub(crate) fn of_removal(step: &str, e: &RemoveError) -> Self {
         match e {
             RemoveError::Shape(e) => Self::of_shape(step, *e),
             RemoveError::Inspect(e) => Self::of_inspect(step, *e),

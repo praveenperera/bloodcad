@@ -42,8 +42,8 @@ Models use these through `bloodcad`: `fillet`, `fillet_each`, `fillet_varying`, 
 
 ### Faces that go away
 
-`Solid::without_faces` is `remove_faces` of Blood without its last way out: a hole that a groove crosses is closed and drilled again
-there. That needs drilling, as `change_edge` does
+`Solid::without_faces` is `remove_faces` of Blood. Its last way out, which closes a hole that a groove crosses and drills it again, is
+in [PORTED-topology.md](PORTED-topology.md), as `change_edge` is
 
 ### Checks
 
@@ -167,7 +167,7 @@ walls has three points more.
 | `sweep_spring` | `spring.rs`, `spring/{coil,compression,hook}.rs` | same |
 | `thread` | `sweep/screw.rs` | same |
 | `draft` | `offset/draft.rs` | same |
-| `hull` | `hull.rs`, `hull/sums.rs`, `flat_face.rs`, `boolean/halves.rs` | same |
+| `hull` | `hull.rs`, `hull/sums.rs`, `flat_face.rs` | same |
 | `lap` | `lap.rs`, `lap/{cover,layer}.rs` | same |
 
 Models use these through `bloodcad`: `Drawing::{sweep, extrude_shaped, extrude_beveled, extrude_to}`, `Solid::{sweep_between, loft, punch,

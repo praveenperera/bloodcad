@@ -11,6 +11,7 @@ mod outline;
 mod prism;
 mod revolve;
 mod rings;
+mod rod;
 mod round;
 mod screw;
 mod shaped;
@@ -51,6 +52,7 @@ pub use prism::{ExtrudeOptions, ScaleLaw, extrude_beveled, extrude_shaped};
 pub use revolve::revolve;
 pub(crate) use revolve::{revolve_with, turn_steps};
 pub(crate) use rings::quad_twist;
+pub(crate) use rod::stepped_rod;
 pub use screw::{
     RidgeOptions, ThreadOptions, ThreadSize, thread_cutter, thread_ridge, threaded_rod,
 };
