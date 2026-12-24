@@ -473,7 +473,11 @@ impl Layout {
         let of = &solid.faces().of;
         let triangles = of.iter().filter(|&&f| f == textured).count();
         if triangles > o.most_triangles {
-            return Err(DetailErrorKind::TooFine.into());
+            let room = Room::Triangles {
+                found: triangles,
+                most: o.most_triangles,
+            };
+            return Err(DetailError::from(DetailErrorKind::TooFine).with_room(room));
         }
         Ok(Texture {
             solid,

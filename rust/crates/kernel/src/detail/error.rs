@@ -22,11 +22,12 @@ pub struct DetailError {
 /// A little below `most` it fits, or a little above `least`
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Room {
-    /// From end to end along the surface, around the part or along a curve that closes, in mm
+    /// From end to end along the surface, around the part or along a curve that closes, or from one
+    /// groove to the next, in mm
     Length {
-        /// What the drawing takes
+        /// What the detail takes
         found: f64,
-        /// Where it meets itself
+        /// Where it meets itself, or leaves too few grooves
         most: f64,
     },
     /// From the place on a ball to the farthest point of the drawing, in mm
@@ -42,6 +43,13 @@ pub enum Room {
         found: f64,
         /// Where the detail begins to show
         least: f64,
+    },
+    /// Triangles of a texture
+    Triangles {
+        /// What it needs
+        found: usize,
+        /// What the caller allows
+        most: usize,
     },
     /// How many times as long a line gets, or as short
     Stretch {

@@ -249,8 +249,12 @@ impl Solid {
             high: o.high.run().map_or(0.0, |_| band.high),
         });
         let shape = on.turning()?;
-        if shape.lap.is_some_and(|lap| o.length >= lap) {
-            return Err(DetailErrorKind::BadBand.into());
+        if let Some(lap) = shape.lap.filter(|&lap| o.length >= lap) {
+            let room = Room::Length {
+                found: o.length,
+                most: lap,
+            };
+            return Err(DetailError::from(DetailErrorKind::BadBand).with_room(room));
         }
         let crest = on.clear(tolerance);
         let is_deep = o.depth > crest + SPECK;
@@ -264,7 +268,12 @@ impl Solid {
         }
         let count = (TAU * radius / o.pitch).round();
         if count < LEAST_GROOVES {
-            return Err(DetailErrorKind::BadPitch.into());
+            // half a groove less than the fewest still rounds up to them
+            let room = Room::Length {
+                found: o.pitch,
+                most: TAU * radius / (LEAST_GROOVES - 0.5),
+            };
+            return Err(DetailError::from(DetailErrorKind::BadPitch).with_room(room));
         }
         if count > MOST_POINTS as f64 {
             return Err(DetailErrorKind::TooFine.into());

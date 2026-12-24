@@ -7,6 +7,7 @@ mod support;
 mod detail {
     mod balls;
     mod grips;
+    mod letters;
     mod made;
     mod projected;
     mod refused;
