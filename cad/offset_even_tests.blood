@@ -98,7 +98,7 @@ test "a handle shrinks the same with its tiny steps and without them" {
     let s = waisted_handle(t)?
     let l = whole_layer(s, 3.0, t)?
     let pace = LayerPace.Quick
-    let (made, slow) = (offset(s, -3.0, t)?, l.made_over(l, .Shrunk, mut pace)?.solid)
+    let (made, slow) = (offset(s, -3.0, t)?, l.made_over(l, .Shrunk, .Best, mut pace)?.solid)
     assert sound(made) && made.fits_file() && made.shell_count() == 1
     assert near(made.volume(), slow.volume(), 1e-4 * slow.area()) && near(made.area(), slow.area(), 1e-4 * slow.area())
 }

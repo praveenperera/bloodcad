@@ -81,27 +81,31 @@ fn Layer.made_from_even(l: Layer, what: LayerUse) -> Solid fails { FeatureError 
     let pace = LayerPace.Quick
     let whole: Option<Solid> = .None
     let trouble: Option<FeatureError> = .None
-    for start in [LayerStart.Even, .True, .Loose] {
-        // the true surface has more to join than one without steps, and would take even longer
-        if start == .True && pace == .GivenUp || start != .True && (what == .Plate || what == .Tool) { continue }
-        let .Some(base) = (match start { .Even => l.evened(), .True => Option.Some(l.clone()), .Loose => l.evened(false) }) else { continue }
-        match (try l.made_over(base, what, mut pace)) {
-            .Ok(made) => {
-                if made.for_file { return made.solid }
-                if whole is .None || start == .True { whole = .Some(made.solid) }
+    // quick joins first. Those with full care find a wall now and then where the quick ones do not
+    for take in [Take.First, .Best] {
+        if take == .Best && pace == .GivenUp { break }
+        for start in [LayerStart.Even, .True, .Loose] {
+            // the true surface has more to join than one without steps, and would take even longer
+            if start == .True && pace == .GivenUp || start != .True && (what == .Plate || what == .Tool) { continue }
+            let .Some(base) = (match start { .Even => l.evened(), .True => Option.Some(l.clone()), .Loose => l.evened(false) }) else { continue }
+            match (try l.made_over(base, what, take, mut pace)) {
+                .Ok(made) => {
+                    if made.for_file { return made.solid }
+                    if whole is .None || start == .True { whole = .Some(made.solid) }
+                }
+                .Err(e) => if trouble is .None || start == .True { trouble = .Some(e) }
             }
-            .Err(e) => if trouble is .None || start == .True { trouble = .Some(e) }
         }
     }
     whole ?? fail trouble ?? l.refusal()
 }
 
 /// Tries one overlap after the other, with the pieces of the layer `base`
-fn Layer.made_over(l: Layer, base: Layer, what: LayerUse, mut pace: LayerPace) -> Tidied fails { FeatureError } {
+fn Layer.made_over(l: Layer, base: Layer, what: LayerUse, take: Take, mut pace: LayerPace) -> Tidied fails { FeatureError } {
     // whole, but no file can hold it. That is still right for one that touches itself along an edge
     let whole: Option<Tidied> = .None
     for lap in [1.0f64, 0.6, 1.4, 0.8] {
-        let attempt = try l.with_lap(lap).made_once(base.with_lap(lap), what, mut pace)
+        let attempt = try l.with_lap(lap).made_once(base.with_lap(lap), what, take, mut pace)
         if attempt is .Err(e) { if e == .Tangled { if pace != .Quick { fail l.refusal() }; continue } }
         let made = attempt?
         if made.for_file || pace != .Quick { return made }
@@ -135,13 +139,13 @@ fn count_triangles(solids: [Solid]) -> u64 {
 }
 
 /// One attempt
-fn Layer.made_once(l: Layer, base: Layer, what: LayerUse, mut pace: LayerPace) -> Tidied fails { FeatureError } {
+fn Layer.made_once(l: Layer, base: Layer, what: LayerUse, take: Take, mut pace: LayerPace) -> Tidied fails { FeatureError } {
     // only the result has to be free of folds, not the part of the layer that goes away
     let pieces = base.pieces()?
     let sum = count_triangles(pieces)
     let is_slow = l.effort == .Limited && sum > FEW_IN_PIECES
     pace = if is_slow { .GivenUp } else { .Quick }
-    let layer = joined_parts(pieces, l.most_joined(sum)?)? ?? fail l.refusal()
+    let layer = joined_parts(pieces, l.most_joined(sum)?, take)? ?? fail l.refusal()
     if is_slow { pace = .Slow }
     let s = l.solid
     match what {
@@ -188,7 +192,7 @@ fn Layer.full_to_faces(l: Layer, made: Solid) -> Solid fails { FeatureError } {
 ///
 /// Where two of them touch at a hair's breadth, a Boolean may refuse to join them. They stay apart then. Gives
 /// none as soon as a round of joins leaves more than `most` triangles
-fn joined_parts(move row: Vec<Solid>, most: u64) -> Option<Vec<Solid>> fails { FeatureError } {
+fn joined_parts(move row: Vec<Solid>, most: u64, take: Take = .Best) -> Option<Vec<Solid>> fails { FeatureError } {
     // a second try starts at the second one, so that each meets its other neighbor
     let start: u64 = 0
     while row.len() > 1 {
@@ -199,7 +203,7 @@ fn joined_parts(move row: Vec<Solid>, most: u64) -> Option<Vec<Solid>> fails { F
             let before = next.len()
             if i + 1 == row.len() { next.push(row[i].clone()) }
             else {
-                let made = try union(row[i], row[i + 1])
+                let made = try union_of_pieces(row[i], row[i + 1], take)
                 if made is .Err(.Tangled) {
                     next.push(row[i].clone())
                     next.push(row[i + 1].clone())

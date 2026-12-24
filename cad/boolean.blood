@@ -198,6 +198,18 @@ fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } {
     quick?
 }
 
+/// Which sound result a Boolean gives back
+@derive(Copy, Eq) enum Take {
+    /// One that a file holds, if any nudge gives it
+    Best
+    /// The one of the first nudge that gives any
+    First
+}
+
+/// The union of two pieces of something larger. It does not go into a file itself, and each nudge for the sake of a file
+/// takes as long as the whole Boolean, so `.First` is enough most of the time
+fn union_of_pieces(p: Solid, q: Solid, take: Take) -> Solid fails { ShapeError } { combine_marked(p, q, .Union, .Changed, take)?.solid }
+
 /// Whether two solids have the same points, triangles and face numbers in the same order
 fn Solid.is_same_as(a: Solid, b: Solid) -> bool {
     a.points == b.points && a.corners == b.corners && a.pair == b.pair && a.faces.of == b.faces.of
@@ -211,13 +223,13 @@ fn Solid.is_same_as(a: Solid, b: Solid) -> bool {
 ///
 /// A triangle without a mark is one of `p` or `q` as it was, with the same corners. When a solid is not `at_rest`, all of
 /// its triangles have a mark
-fn combine_marked(p: Solid, q: Solid, op: Operation, look: Look = .Changed) -> Settled fails { ShapeError } {
+fn combine_marked(p: Solid, q: Solid, op: Operation, look: Look = .Changed, take: Take = .Best) -> Settled fails { ShapeError } {
     // the first sound result with the mildest blemish so far, for when no nudge gives one without
     let best: Option<(Settled, Blemish)> = .None
     let has_stuck: Option<bool> = .None
     let rest = (p.at_rest(), q.at_rest())
     for n in NUDGES {
-        if best is .Some((_, b)) && !b.is_worth(n) { continue }
+        if best is .Some((_, b)) && (take == .First || !b.is_worth(n)) { continue }
         if n.stuck != 4.0 {
             // a corner that has a way outward goes the same way each time
             let known = has_stuck ?? (p.has_stuck_corner() || q.has_stuck_corner())
