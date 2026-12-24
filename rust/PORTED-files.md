@@ -49,10 +49,10 @@ Models use these through `bloodcad`: `MeshFile`, `ScannedPart`, `DrawingFile`, `
 
 ### Writing STEP files
 
-`stress digest steps all 1 700` writes 30,870 files with unions, cuts, hollows, painted parts and assemblies. Both engines give the
-same bytes for all of them, and refuse the same 292 solids at the same places. Of 11,490 more, from seed 5000 on, one differs in the
-order of its faces: the body touches itself along an edge, and there Blood goes on over the wrong one of the two faces across. The short form for very large parts gives the same
-bytes too, for 8,790 files.
+`stress digest steps all 1 1500` writes 66,261 files with unions, cuts, hollows, painted parts and assemblies. Both engines give the
+same bytes for all but one, and refuse the same 605 solids at the same places. Of 11,490 more, from seed 5000 on, one differs too. In
+both the order of the faces is another one: the body touches itself along an edge, and there Blood goes on over the wrong one of the
+two faces across. The short form for very large parts gives the same bytes too, for 8,790 files.
 
 That is `RoundFaces::Facets`, which writes every curved surface as flat facets, as Blood does.
 
@@ -80,6 +80,18 @@ each. Blood has only flat faces in its files, so a CAD program cannot read a dia
 
 Of the exact files of 160 random parts, both engines read all, and list the same sizes but for the better rows below. Open CASCADE
 finds all of them valid, with the same volumes to 0.0004 mm times the area.
+
+`stress exact all 2001 400` reads the files of 1,600 parts again and holds them against the part:
+
+| Parts | Exact round faces | As facets | Farthest from their surface | Wrong |
+| --- | --- | --- | --- | --- |
+| drilled | 3,142 | 474 in 45 parts | 0.000000000001 mm | 0 |
+| milled | 2,303 | 13 in 4 parts, and 728 along drawn curves | the same | 0 |
+| turned | 1,581 | 78 in 14 parts | the same | 0 |
+| mixed | 2,327 | 219 in 28 parts, and 262 along drawn curves | the same | 0 |
+
+One turned part is a film of slivers thinner than 0.00002 mm. Its file has only flat faces and Open CASCADE reads it with the right
+volume, and our own reader refuses it with the place, as it takes such slivers away.
 
 ### Reading STEP files
 
@@ -135,6 +147,13 @@ The listing of the same random files is the same text in both engines, but for t
   components outside of an object, and names in the archive that differ only in capitals
 - **More limits**: 100,000 files in an archive, 100,000 references to objects in a model file, and 512 MB unpacked over all
   files together instead of for each
+
+- **Hidden shapes of an SVG are counted**, and so are clips and masks, whose shapes stay whole. Blood says nothing about them
+- **A scale beyond any use says so.** Blood calls it a transform that flattens the shape
+- **Heights of 16 bits count in full**, in 65,536 steps. Blood takes the upper 8
+
+The table above was counted before these last three. Since then, 5,000 SVG files differ in the same ways, and in 12 because of the
+first two. `stress files png` holds the finer heights against the ones that were written
 
 ### Crates
 
