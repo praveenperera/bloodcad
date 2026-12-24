@@ -54,16 +54,16 @@ impl Section {
 }
 
 /// A face under construction: its surface and its first triangle
-struct Run {
+pub(crate) struct Run {
     surface: Surface,
     first: usize,
 }
 
 /// Points and triangles under construction
 #[derive(Default)]
-struct Soup {
-    points: Table<PointId, V3>,
-    triangles: Vec<[PointId; 3]>,
+pub(crate) struct Soup {
+    pub(crate) points: Table<PointId, V3>,
+    pub(crate) triangles: Vec<[PointId; 3]>,
     /// The faces in order
     runs: Vec<Run>,
 }
@@ -81,14 +81,14 @@ impl Soup {
     }
 
     /// Adds a triangle, unless two of its corners are one point
-    fn triangle(&mut self, [a, b, c]: [PointId; 3]) {
+    pub(crate) fn triangle(&mut self, [a, b, c]: [PointId; 3]) {
         if a != b && b != c && c != a {
             self.triangles.push([a, b, c]);
         }
     }
 
     /// Fills the quad `a b c d` along its shorter diagonal
-    fn quad(&mut self, [a, b, c, d]: [PointId; 4]) {
+    pub(crate) fn quad(&mut self, [a, b, c, d]: [PointId; 4]) {
         let ac = (self.points[a] - self.points[c]).len();
         let bd = (self.points[b] - self.points[d]).len();
         // the margin keeps the choice stable when both diagonals have the same length
@@ -102,7 +102,7 @@ impl Soup {
     }
 
     /// Turns every triangle over
-    fn flip(&mut self) {
+    pub(crate) fn flip(&mut self) {
         for t in &mut self.triangles {
             t.swap(1, 2);
         }
