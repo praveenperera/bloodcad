@@ -1,0 +1,133 @@
+namespace cad
+
+/// A ledge of any length prints if it reaches no farther than this from the wall below it, in mm. One line of a 0.4 mm nozzle
+/// sticks to the one beside it, and a wall may lean out by half a line more
+const LEDGE: f64 = 0.6
+/// A short ledge may reach this far, in mm, as its outer line is held where it turns back
+const SHORT_LEDGE: f64 = 1.0
+/// The longest of those, in mm
+const SHORT: f64 = 10.0
+/// The longest bridge between two walls of one height, in mm
+const LONGEST_BRIDGE: f64 = 20.0
+/// The widest hole that lies on its side and prints with a round top, in mm. It is one of 8 mm with room for a fit
+const ROUND_HOLE: f64 = 8.5
+/// The two ends of a bridge are level up to this, in mm, which is about one layer
+const LEVEL_ENDS: f64 = 0.2
+/// Pieces of a face are looked at down to this size, in mm
+const PIECE: f64 = 1.0
+/// Places are taken this share of the way from a corner of a piece to its middle, so that none lies on an edge
+const INWARD: f64 = 0.05
+/// Bridges are looked for in this many directions
+const BRIDGE_WAYS: u64 = 12
+
+/// The places that need help to print, such as a support, the largest first. Empty when all that `overhang` counts prints without
+///
+/// A nozzle of 0.4 mm prints these on its own: a ledge that reaches 0.6 mm out from the wall below it, or 1 mm where that is no longer
+/// than 10 mm, as in engraved letters; a level bridge of up to 20 mm that both ends hold; and the top of a round hole on its side up to
+/// 8 mm wide. Everything else counts, and so does each place that nothing holds, however small. `degrees` and `layer` are as for
+/// `overhang_reach`. Fails as that does
+pub fn Solid.overhang_in_need(s: Solid, degrees: f64, layer: f64 = 0.2) -> Vec<OverhangPlace> fails { ShapeError } {
+    let arch = ROUND_HOLE * sin_cos_degrees(degrees).0
+    let out: Vec<OverhangPlace> = []
+    for p in s.hanging_places(degrees, layer)? {
+        if p.prints_alone(arch) { continue }
+        let box = Bounds.of(p.faces[0])
+        for f in p.faces { box = box.join(Bounds.of(f)) }
+        out.push(OverhangPlace { area: p.area, box })
+    }
+    out.sort_by { a, b => by_key((-a.area, 0), (-b.area, 0)) }
+    out
+}
+
+/// Whether each spot is close to a wall or on a bridge. `arch` is the longest bridge whose ends are lower than the spot
+fn HangingPlace.prints_alone(h: HangingPlace, arch: f64) -> bool {
+    let rails = Rails.new(h.held)
+    let stack: Vec<u64> = []
+    let spans = Spans.new(h)
+    let far: Option<Bounds> = .None
+    for face in h.faces {
+        let open: Vec<[V3; 3]> = [face]
+        while open.try_pop() is .Some(q) {
+            let middle = q[0].plus(q[1]).plus(q[2]).times(1.0 / 3.0)
+            let size = flat_length(middle, q[0]).max(flat_length(middle, q[1])).max(flat_length(middle, q[2]))
+            let lowest = q[0].z.min(q[1].z).min(q[2].z)
+            if rails.nearest(middle.x, middle.y, lowest + HELD_BELOW, mut stack) is .Some(away) && away + size <= LEDGE { continue }
+            if size > PIECE {
+                let lengths = [flat_length(q[0], q[1]), flat_length(q[1], q[2]), flat_length(q[2], q[0])]
+                let k: u64 = if lengths[0] >= lengths[1] && lengths[0] >= lengths[2] { 0 } else if lengths[1] >= lengths[2] { 1 } else { 2 }
+                let (a, b, c) = (q[k], q[(k + 1) % 3], q[(k + 2) % 3])
+                let half = a.plus(b).times(0.5)
+                open.push([a, half, c])
+                open.push([half, b, c])
+                continue
+            }
+            for corner in [q[0], q[1], q[2], middle] {
+                let p = corner.plus(middle.minus(corner).times(INWARD))
+                let away = rails.nearest(p.x, p.y, p.z + HELD_BELOW, mut stack) ?? std.f64.INFINITY
+                if away <= LEDGE || spans.carry(p, arch) { continue }
+                if away > SHORT_LEDGE { return false }
+                let here = Bounds.of([p])
+                let all = if far is .Some(b) { b.join(here) } else { here }
+                if all.size().len() > SHORT { return false }
+                far = .Some(all)
+            }
+        }
+    }
+    true
+}
+
+/// The edges around a place, each with whether it holds, and for each way that a bridge may go in strips along that way
+struct Spans { edges: Vec<(V3, V3, bool)>, ways: Vec<Strips> }
+
+/// The edges that reach into each strip, which are `PIECE` wide from `low` on
+struct Strips { way: V2, low: f64, near: Vec<Vec<u64>> }
+
+fn Strips.number(s: Strips, across: f64) -> u64 { std.num.min(((across - s.low) / PIECE).max(0.0).to_u64(), s.near.len() - 1) }
+
+fn Spans.new(h: HangingPlace) -> Spans {
+    let edges: Vec<(V3, V3, bool)> = [(e.0, e.1, true) for e in h.held]
+    for e in h.free { edges.push((e.0, e.1, false)) }
+    let ways: Vec<Strips> = []
+    for k in 0..BRIDGE_WAYS {
+        let (sin, cos) = sin_cos_degrees(180.0 * k.to_f64() / BRIDGE_WAYS.to_f64())
+        let way = v2(cos, sin)
+        let (low, high) = (std.f64.INFINITY, std.f64.NEG_INFINITY)
+        for e in edges { for p in [e.0, e.1] {
+            low = low.min(way.cross(from_above(p)))
+            high = high.max(way.cross(from_above(p)))
+        } }
+        if !(low <= high) { continue }
+        let own = Strips { way, low, near: Vec.from_fn<Vec<u64>>(((high - low) / PIECE).to_u64() + 1) { _ => [] } }
+        for i in 0..edges.len() {
+            let (a, b) = (way.cross(from_above(edges[i].0)), way.cross(from_above(edges[i].1)))
+            for n in own.number(a.min(b))..(own.number(a.max(b)) + 1) { own.near[n].push(i) }
+        }
+        ways.push(own)
+    }
+    Spans { edges, ways }
+}
+
+fn from_above(p: V3) -> V2 { v2(p.x, p.y) }
+
+/// Whether a spot lies on a bridge, which goes from one wall to another without a gap
+fn Spans.carry(s: Spans, p: V3, arch: f64) -> bool {
+    for strips in s.ways {
+        let way = strips.way
+        let across = way.cross(from_above(p))
+        // the next edge on each side: how far it is, whether it holds, and its height
+        let (ahead, behind): ((f64, bool, f64), (f64, bool, f64)) = ((std.f64.INFINITY, false, 0.0), (std.f64.INFINITY, false, 0.0))
+        for i in strips.near[strips.number(across)] {
+            let (a, b, holds) = s.edges[i]
+            let (from, to) = (way.cross(from_above(a)), way.cross(from_above(b)))
+            if (from > across) == (to > across) { continue }
+            let at = a.plus(b.minus(a).times((across - from) / (to - from)))
+            let far = way.dot(from_above(at).minus(from_above(p)))
+            if far >= 0.0 && far < ahead.0 { ahead = (far, holds, at.z) }
+            if far < 0.0 && -far < behind.0 { behind = (-far, holds, at.z) }
+        }
+        if !ahead.1 || !behind.1 || ahead.2.max(behind.2) > p.z + HELD_BELOW { continue }
+        let longest = if p.z - ahead.2.min(behind.2) <= LEVEL_ENDS { LONGEST_BRIDGE } else { arch }
+        if ahead.0 + behind.0 <= longest { return true }
+    }
+    false
+}

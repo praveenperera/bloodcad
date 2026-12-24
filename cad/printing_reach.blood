@@ -26,6 +26,21 @@ const HELD_BELOW: f64 = 0.2
 /// What is less than `layer` above the bed lies on it, as in `air_starts`, and holds what grows out of it. Places up to `SMALL_OVERHANG` do not count. The distance is up to 0.5 % too small. It is measured straight, also over a gap
 /// between two arms. Fails unless the angle is from 0 to 90 degrees, and the layer from 0 to 10 mm
 pub fn Solid.overhang_reach(s: Solid, degrees: f64, layer: f64 = 0.2) -> Option<OverhangHold> fails { ShapeError } {
+    let places = s.hanging_places(degrees, layer)?
+    let worst: Option<OverhangHold> = .None
+    let far: f64 = -1.0
+    for p in places {
+        if p.area <= SMALL_OVERHANG { continue }
+        match p.farthest(far) {
+            .Loose { at } => return .Some(.Loose { at })
+            .Reaches { far: reach, at } => if reach > far { far = reach; worst = .Some(.Reaches { far, at }) }
+        }
+    }
+    worst
+}
+
+/// The faces that `overhang` counts, by the places where they hang together, with the edges around each place
+fn Solid.hanging_places(s: Solid, degrees: f64, layer: f64) -> Vec<HangingPlace> fails { ShapeError } {
     if !(layer >= 0.0 && layer <= 10.0) { fail .OutOfReach }
     let hanging = s.hanging(degrees)?
     let sets = s.joined_corners(hanging)
@@ -36,7 +51,7 @@ pub fn Solid.overhang_reach(s: Solid, degrees: f64, layer: f64 = 0.2) -> Option<
     for t in hanging {
         let set = sets.root(s.corners[3 * t])
         let i = number.lookup(set) ?? places.len()
-        if i == places.len() { number.insert(set, i); places.push(HangingPlace { area: 0.0, faces: [], held: [] }) }
+        if i == places.len() { number.insert(set, i); places.push(HangingPlace { area: 0.0, faces: [], held: [], free: [] }) }
         places[i].add(s.triangle(t), layer)
         for k in 0..3u64 { sides.insert((s.corners[3 * t + k], s.corners[3 * t + (k + 1) % 3]), i) }
     }
@@ -53,23 +68,17 @@ pub fn Solid.overhang_reach(s: Solid, degrees: f64, layer: f64 = 0.2) -> Option<
         let away = side.minus(along.times(side.dot(along)))
         if is_on_bed { places[i].held.push((p, q)) } else if away.z < -HOLDS * away.len() {
             walls.push(Wall { place: i, line: (p, q), top: p.z.max(q.z), foot: s.lowest_corner(t) })
-        }
+        } else { places[i].free.push((p, q)) }
     } }
-    for w in s.standing(walls, layer) { places[w.place].held.push(w.line) }
-    let worst: Option<OverhangHold> = .None
-    let far: f64 = -1.0
-    for i in 0..places.len() {
-        if places[i].area <= SMALL_OVERHANG { continue }
-        match places[i].farthest(far) {
-            .Loose { at } => return .Some(.Loose { at })
-            .Reaches { far: reach, at } => if reach > far { far = reach; worst = .Some(.Reaches { far, at }) }
-        }
-    }
-    worst
+    let (standing, others) = s.standing(walls, layer)
+    for w in standing { places[w.place].held.push(w.line) }
+    for w in others { places[w.place].free.push(w.line) }
+    places
 }
 
-/// Faces that hang and belong together, and the lines that hold them, which lie on the bed or on top of a wall
-struct HangingPlace { area: f64, faces: Vec<[V3; 3]>, held: Vec<(V3, V3)> }
+/// Faces that hang and belong together, the lines that hold them, which lie on the bed or on top of a wall, and the other edges around
+/// them, where nothing does
+struct HangingPlace { area: f64, faces: Vec<[V3; 3]>, held: Vec<(V3, V3)>, free: Vec<(V3, V3)> }
 
 /// Takes what is `layer` or more above the bed. The line where that starts holds it, since the first layer lies on the bed there
 fn HangingPlace.add(mut h: HangingPlace, face: [V3; 3], layer: f64) {
@@ -105,12 +114,12 @@ fn Solid.lowest_corner(s: Solid, t: u64) -> u64 {
     out
 }
 
-/// The walls that stand on something, and are no part of a piece that starts in the air and joins the rest higher up
+/// The walls that stand on something, and then those of a piece that starts in the air and joins the rest higher up
 ///
 /// The surface is swept from the bed up. A corner whose neighbors are all higher starts a new piece. It stands when it lies on the bed,
 /// less than a layer above it, or is the bottom of a pit, and so does what it joins
-fn Solid.standing(s: Solid, walls: [Wall], layer: f64) -> Vec<Wall> {
-    if walls.is_empty() { return [] }
+fn Solid.standing(s: Solid, walls: [Wall], layer: f64) -> (Vec<Wall>, Vec<Wall>) {
+    if walls.is_empty() { return ([], []) }
     let count = s.points.len()
     let order: Vec<(f64, u64)> = [(s.points[i].z, i) for i in 0..count]
     order.sort_by { a, b => by_key(a, b) }
@@ -128,7 +137,7 @@ fn Solid.standing(s: Solid, walls: [Wall], layer: f64) -> Vec<Wall> {
     let (seen, stands): (Vec<bool>, Vec<bool>) = (Vec.filled(count, false), Vec.filled(count, false))
     let tops: Vec<(f64, u64)> = [(walls[i].top, i) for i in 0..walls.len()]
     tops.sort_by { a, b => by_key(a, b) }
-    let out: Vec<Wall> = []
+    let (out, others): (Vec<Wall>, Vec<Wall>) = ([], [])
     let next: u64 = 0
     for (top, w) in tops {
         // the ceiling at the top of the wall joins pieces only from there on
@@ -150,9 +159,9 @@ fn Solid.standing(s: Solid, walls: [Wall], layer: f64) -> Vec<Wall> {
             if is_new { stands[c] = order[next - 1].0 <= ON_BED || order[next - 1].0 < layer || looks[c] > 0.0 }
         }
         // a wall lower than the slack of the sweep is only the side of the place itself
-        if seen[walls[w].foot] && stands[sets.root(walls[w].foot)] { out.push(walls[w]) }
+        if seen[walls[w].foot] && stands[sets.root(walls[w].foot)] { out.push(walls[w]) } else { others.push(walls[w]) }
     }
-    out
+    (out, others)
 }
 
 /// The upper edges of walls, in a tree

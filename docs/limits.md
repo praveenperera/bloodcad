@@ -9,7 +9,7 @@ with a star; the rest are up to you.
 | --- | --- |
 | Walls * | At least 0.8 mm, which is about two lines. 1.2 mm or more if they carry a load. Below 0.5 mm, OrcaSlicer may leave out a wall or rib, and `body-width` warns. If you want a wall of a single line, say so with `least_width`: [models.md](models.md#parts) |
 | Floors and lids | At least 0.8 mm |
-| Overhangs * | Angles up to 50° from vertical print without supports, as do ledges up to 1 mm wide, bridges up to 20 mm, horizontal round holes up to 8 mm, and rounded edges on the bed up to a 5 mm radius, although `check` warns about them. For all others: [recipes.md](recipes.md#is-this-overhang-fine) |
+| Overhangs * | Angles up to 50° from vertical print without supports, as do ledges up to 1 mm wide, bridges up to 20 mm, horizontal round holes up to 8 mm, and rounded edges on the bed up to a 5 mm radius. `check` says nothing about the plain cases: a ledge up to 0.6 mm, or 1 mm where it is no longer than 10 mm, a level bridge held at both ends, and such a hole. It warns about the rest: [recipes.md](recipes.md#is-this-overhang-fine) |
 | Edges in the air * | The lowest edge of a bar or link needs something below it, even when its sides are steep: [recipes.md](recipes.md#what-to-do-about-mid-air) |
 | Tall parts * | A part up to 25 mm high needs a foot about 5 mm wide, 10 mm up to 50 mm high, 15 mm up to 130. A thin rim counts for less than its size. Lay it down with `print`, or give it a `brim` |
 | Parts that reach out * | From 25 mm of height on, the weight has to be over the foot, or `foot` warns with the reason and what helps: turn the part with `print`, give it `supports` or the brim that the warning names, or a foot that reaches further on that side |

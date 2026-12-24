@@ -69,8 +69,8 @@
    Three or more sizes that matter together need a [file with variants](models.md#the-ends-of-the-ranges).
    The facts of a request belong to the sizes of the request, so `--ends` does not measure them:
    [facts.md](facts.md#facts-and-other-sizes).
-8. **Answer the warnings** that `ready` prints. An overhang warning is a question: does that place
-   print without supports, or can the part lie another way? See
+8. **Answer the warnings** that `ready` prints. An overhang warning names a place that may need supports.
+   Does it print without, or can the part lie another way? See
    [the usual cases](recipes.md#is-this-overhang-fine). If a part needs supports, give it
    `supports: .Some(.Everywhere)`, and if it is tall on a small foot, `brim: .Some(.Width(5.0))`. The 3MF file then turns
    them on for that part, so the person has nothing to set:

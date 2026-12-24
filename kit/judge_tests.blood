@@ -40,7 +40,6 @@ fn pair(gap: f64) -> (Design, PartName, PartName) fails { Error, cad.ShapeError 
 test "each fault of a single part is found with its measured value" {
     provide { std.tasks.PoolTasks } {
         let cube = block(10.0, 10.0, 10.0, cad.ORIGIN)?
-        let low = block(20.0, 20.0, 20.0, cad.ORIGIN)?
 
         // two bodies, once by mistake and once wanted
         let two = cad.union(cube, block(10.0, 10.0, 8.0, cad.v3(30.0, 0.0, -1.0))?)?
@@ -57,11 +56,11 @@ test "each fault of a single part is found with its measured value" {
         let _ = holed.part("holed", twice)?
         std.test.assert_eq("hollows", found(holed)?[0].text, "sealed, so nobody sees them and no support can leave. They have 1000 mm3 inside 10 x 10 x 10 mm around (10, 0, 10); 40 mm3 inside 2 x 4 x 5 mm around (-10, 0, 10), with the part turned the way it prints")
 
-        // a sealed hollow only warns, and its ceiling hangs over
+        // a sealed hollow only warns, and its ceiling is too wide for a bridge
         let hollow = Design.new(Printer.unmeasured())
-        let _ = hollow.part("shell", cad.cut(low, cube)?)?
+        let _ = hollow.part("shell", cad.cut(block(40.0, 40.0, 40.0, cad.ORIGIN)?, block(24.0, 24.0, 24.0, cad.ORIGIN)?)?)?
         let all = found(hollow)?
-        assert all.len() == 2 && is_fault(all[0], .Hollows, .Warned, 1.0) && is_fault(all[1], .Overhang, .Warned, 100.0)
+        assert all.len() == 2 && is_fault(all[0], .Hollows, .Warned, 1.0) && is_fault(all[1], .Overhang, .Warned, 576.0)
         std.test.assert_eq("warnings", tally(checks_of(hollow)?), "8 passed, 2 warnings")
         std.test.assert_eq("good", tally(checks_of(d)?), "12 checks passed")
 

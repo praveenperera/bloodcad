@@ -137,7 +137,11 @@ test "the picture of a part with relief marks what the check counts" {
     let recess = cad.box(20.0, 20.0, 1.0, .Center(cad.v3(0.0, 0.0, -0.3)))?
     let _ = d.part("a", cad.cut(cad.box(40.0, 40.0, 10.0, .Center(cad.v3(0.0, 0.0, 5.0)))?, recess)?, .{ relief: .By(0.15) })?
     assert (d.pieces[0].on_bed(cad.Affine.identity(), .None)?.painted(.Overhang) - 400.0).abs() < 1e-6
-    provide { std.tasks.PoolTasks } { assert is_fault(found(d)?[0], .Overhang, .Warned, 400.0) }
+    provide { std.tasks.PoolTasks } {
+        // it lies within the first layer, so it needs no help, and still counts
+        let hanging = [c.clone() for c in checks_of(d)? if c.kind == .Overhang]
+        assert is_fault(hanging[0], .Overhang, .Passed, 400.0)
+    }
 }
 
 test "relief narrows only the first layer, around holes and corners too" {
