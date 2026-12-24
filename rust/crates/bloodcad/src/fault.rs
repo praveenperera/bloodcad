@@ -118,6 +118,8 @@ codes! {
     NotVerified = "not_verified",
     /// A file cannot be read or written
     File = "file",
+    /// A face or an edge was picked on another solid
+    WrongSolid = "wrong_solid",
     /// The budget of the run is used up
     OverBudget = "budget",
     /// This step does not exist in the Rust engine yet
@@ -282,6 +284,10 @@ fn coded(kind: ShapeErrorKind) -> (FaultCode, Option<&'static str>) {
         ),
         Kind::NotFlat => (FaultCode::NotFlat, None),
         Kind::Nothing => (FaultCode::NothingLeft, None),
+        Kind::WrongSolid => (
+            FaultCode::WrongSolid,
+            Some("pick it on the solid that the step works on"),
+        ),
         Kind::OverBudget(limit) => (FaultCode::OverBudget, Some(more_of(limit))),
     }
 }
