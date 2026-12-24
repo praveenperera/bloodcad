@@ -60,7 +60,8 @@ fn Topology.sharpened(t: Topology, gone: [bool]) -> Sharpened fails { FeatureErr
         }
     }
     let joined = SharpEdges { number, places, ends, on }
-    joined.closed(t, gone, slack, far)?
+    // facets that stay as they are bring the wall back as it was. Where that leaves a fold, they bend around the new edge
+    match (try joined.closed(t, gone, slack, far, .Whole)) { .Ok(done) => done, .Err(_) => joined.closed(t, gone, slack, far, .Bent)? }
 }
 
 /// The faces beside one that goes away. `sure` when they are the two sides of a strip along one edge, and else some of them
@@ -305,7 +306,15 @@ fn SharpEdges.between(e: SharpEdges, a: u64, b: u64, slack: f64) -> Vec<u64> {
     [x.1 for x in found]
 }
 
-fn SharpEdges.closed(e: SharpEdges, t: Topology, gone: [bool], slack: f64, far: f64) -> Sharpened fails { FeatureError } {
+/// How a facet of a wall meets the new points along one of its sides, which lie beside its plane where the wall is round
+enum FacetFill {
+    /// It stays flat, and a sliver along the side fills the rest
+    Whole
+    /// It becomes a fan of narrower ones, of which each reaches the side
+    Bent
+}
+
+fn SharpEdges.closed(e: SharpEdges, t: Topology, gone: [bool], slack: f64, far: f64, fill: FacetFill) -> Sharpened fails { FeatureError } {
     let s = t.solid
     let corners: Vec<u64> = []
     let of: Vec<FaceNumber> = []
@@ -330,7 +339,7 @@ fn SharpEdges.closed(e: SharpEdges, t: Topology, gone: [bool], slack: f64, far: 
             }
             if row.len() < 3 { continue }
             let before = s.normal(k)
-            for (x, y, z) in e.cut_up(row, before) {
+            for (x, y, z) in match fill { .Whole => e.cut_flat(row, before), .Bent => e.cut_up(row, before) } {
                 let n = e.places[y].minus(e.places[x]).cross(e.places[z].minus(e.places[x]))
                 folds = folds || n.dot(before) < -slack * before.len().sqrt() * n.len().sqrt()
                 for v in [x, y, z] { own.push(v) }
@@ -392,6 +401,31 @@ fn SharpEdges.filled(e: SharpEdges, t: Topology, f: u64, gone: [bool], slack: f6
     [order[c] for c in core(try Region.new(loops))?.triangles()]
 }
 
+/// Triangles that fill a triangle whose sides have more points, the widest first
+fn SharpEdges.cut_flat(e: SharpEdges, row: [u64], normal: V3) -> Vec<(u64, u64, u64)> {
+    let left = row.to_vec()
+    let out: Vec<(u64, u64, u64)> = []
+    while left.len() > 3 {
+        let (best, most, n) = (0u64, -std.f64.INFINITY, left.len())
+        for i in 0..n {
+            let wide = e.breadth(left[i], left[(i + 1) % n], left[(i + 2) % n], normal)
+            if wide > most { best = i; most = wide }
+        }
+        let cut = (best + 1) % n
+        out.push((left[best], left[cut], left[(best + 2) % n]))
+        left = [left[i] for i in 0..n if i != cut]
+    }
+    out.push((left[0], left[1], left[2]))
+    out
+}
+
+/// How broad a triangle is for its longest side, as seen along a normal and scaled by its length
+fn SharpEdges.breadth(e: SharpEdges, x: u64, y: u64, z: u64, normal: V3) -> f64 {
+    let (a, b, c) = (e.places[x], e.places[y], e.places[z])
+    let long = c.minus(a).len().max(b.minus(a).len()).max(c.minus(b).len())
+    b.minus(a).cross(c.minus(a)).dot(normal) / (long * long)
+}
+
 /// Triangles that fill a triangle whose sides have more points, so that the narrowest is as wide as it can be
 ///
 /// Points on one side stay with that side: a triangle of three of them has no width, and on a curved wall it would lie across
@@ -405,9 +439,7 @@ fn SharpEdges.cut_up(e: SharpEdges, row: [u64], normal: V3) -> Vec<(u64, u64, u6
         let k = i + long
         least[i * n + k] = -std.f64.INFINITY
         for m in i + 1..k {
-            let (a, b, c) = (e.places[row[i]], e.places[row[m]], e.places[row[k]])
-            let side = c.minus(a).len().max(b.minus(a).len()).max(c.minus(b).len())
-            let wide = (b.minus(a).cross(c.minus(a)).dot(normal) / (side * side)).min(least[i * n + m]).min(least[m * n + k])
+            let wide = e.breadth(row[i], row[m], row[k], normal).min(least[i * n + m]).min(least[m * n + k])
             if wide > least[i * n + k] || m == i + 1 { least[i * n + k] = wide; tip[i * n + k] = m }
         }
     } }
