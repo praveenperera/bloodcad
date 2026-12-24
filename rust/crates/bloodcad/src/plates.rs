@@ -195,3 +195,5 @@ impl Parcel {
     }
 }
 
+#[cfg(test)]
+mod tests;
