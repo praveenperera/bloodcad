@@ -1,0 +1,17 @@
+name = "semantics"
+defaultTargets = ["Semantics", "Audit"]
+weakLeanArgs = ["-M4096"]
+
+# `sorry` is only a warning to Lean, also in an example, which has no name to look at later
+[leanOptions]
+warningAsError = true
+
+[[lean_lib]]
+name = "Semantics"
+
+[[lean_lib]]
+name = "Audit"
+
+[[lean_exe]]
+name = "programs"
+root = "Main"
