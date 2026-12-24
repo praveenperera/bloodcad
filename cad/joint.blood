@@ -244,9 +244,11 @@ fn Joint.check_extra(j: Joint, e: JointExtra, t: JointTravel, step: u64) fails {
     }
     let m = joint_motion(first, extra, .None, t)?.with_part("other", other, [])?
     if !m.stays_clear(j.clearance)? { fail JointFault.Blocked { step } }
+    // your own cut may have taken a knuckle off, and that goes along with the pin
+    let body = largest_body(j.first)
     match e.kept {
         .Unproven => {}
-        .Bites { grip, .. } => if shared_volume(j.first, grip)? < JOINT_BITTEN * grip.volume() { fail JointFault.FallsOut }
+        .Bites { grip, .. } => if shared_volume(body, grip)? < JOINT_BITTEN * grip.volume() { fail JointFault.FallsOut }
         .Caught { play, .. } => {
             let gap = solid_gap(j.first, e.solid.moved(e.place.map())?)
             if gap < j.clearance - 1e-6 { fail JointFault.Tight { gap } }
@@ -254,7 +256,7 @@ fn Joint.check_extra(j: Joint, e: JointExtra, t: JointTravel, step: u64) fails {
                 let .Slide { along, .. } = v else { continue }
                 for d in [along, along.reversed()] {
                     let pull = JointTravel { place: e.place, from: 0.0, to: play, moves: [.Slide { along: d, ratio: 1.0 }] }
-                    if !(joint_motion(j.first, e.solid, .None, pull)?.check()? is .Collides(_)) { fail JointFault.FallsOut }
+                    if !(joint_motion(body, e.solid, .None, pull)?.check()? is .Collides(_)) { fail JointFault.FallsOut }
                 }
             }
         }

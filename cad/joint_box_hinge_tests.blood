@@ -63,6 +63,9 @@ test "a pin that lost its hold falls out" {
         let .Some(e) = j.extra else { assert false; return }
         let axis = e.place.map().point(e.solid.bounds().center())
         let bored = j.cut_first(open.moved(Affine.shift(v3(0.0, axis.y, axis.z)))?)?
+        // a slot behind the last knuckle, which is loose after that
+        let off = j.cut_first(box(14.0, 0.5, 70.0, .Corner(v3(26.0, 0.1, 0.0)))?)?
+        assert off.first().bodies().len() == 2 && joint_verdict(off)? == "falls out"
         // melted filament has nothing to hold on to but the last knuckle
         assert joint_verdict(if spec.held is .Filament { j.cut_first(far)? } else { bored })? == "falls out"
     }

@@ -258,12 +258,17 @@ fn solid_gap(a: Solid, b: Solid) -> f64 {
     }
 }
 
+/// The body that the others may have come loose from. What is loose holds nothing
+fn largest_body(s: Solid) -> Solid {
+    let body = s.clone()
+    let most: f64 = 0.0
+    for b in s.bodies() { if b.volume() > most { most = b.volume(); body = b.clone() } }
+    body
+}
+
 /// Proves that each arm stands on the first half with its foot, and that nothing else of that half is in its way
 fn Joint.check_arms(j: Joint, l: JointLatched) fails { ShapeError, JointFault } {
-    // what is loose holds nothing, so only the largest body counts
-    let body = j.first.clone()
-    let most: f64 = 0.0
-    for b in j.first.bodies() { if b.volume() > most { most = b.volume(); body = b.clone() } }
+    let body = largest_body(j.first)
     for k in 0..l.latches.len() {
         let latch = l.latches[k].clone()
         if shared_volume(latch.root, l.rest)? < LATCH_ROOTED * latch.root.volume() { fail JointFault.ArmLoose }
