@@ -11,11 +11,11 @@ No part of BloodCAD needs this. It is a package of its own, and no result of the
 - **It works for solids at rest, and it is cheap.** Whether two finished parts are apart can be shown in a way that a proven checker of 550 lines
   verifies, faster than the engine finds the answer
 - **It found no mistake in the engine.** In 17,130 random pairs, every contact that the engine told was shown to be right, and every gap but for parts that
-  are closed in, where the claim is stricter on purpose. That is good news about the engine, and a reason not to put certificates into the product
+  are closed in, where the claim is stricter on purpose, and three cages whose openings are too narrow for a certificate. That is good news about the engine, and a reason not to put certificates into the product
 - **What it is good for is judging.** The checker shares no code with the engine and cannot be wrong about a yes, so tests of anything that
   makes gaps can use it
-- **Motion is the one place to go on with.** Wrong answers were really found there. For Booleans and walls it is too much work for what it
-  gives, see [below](#is-it-worth-it-elsewhere)
+- **Motion is the one place to go on with, later.** Wrong answers were really found there. For Booleans and walls it is too much work for what it gives, see
+  [below](#is-it-worth-it-elsewhere)
 
 ## The claim
 
@@ -28,7 +28,9 @@ Two parts are two lists of triangles. Their corners are `f64` in mm, and each st
 - **`Touch(width)`**: no ball that is `width` wide lies in both bodies. The certificate has a move that is no longer than `width` and that takes the
   bodies apart
 
-The words of the claim are the first 100 lines of `src/checker/meaning.rs`. Somebody who wants to trust a yes has to read these.
+Somebody who wants to trust a yes has to read its words, about 150 lines: `src/checker/meaning.rs` up to the first proof says what bodies, gaps and contact are,
+`src/checker/why.rs` up to `holds` which triangles a list of corners stands for, `is_number` and `value` in `src/checker/numbers.rs` which number the bits of an `f64`
+are, and the line above `check` in `src/checker.rs` that a yes means this.
 
 It does **not** say
 
@@ -60,14 +62,15 @@ promise, 75 lemmas, 1,700 lines of geometry and arithmetic for 550 lines of chec
 | --- | --- | --- |
 | **A yes is right**: the claim holds for the bodies, over the real numbers | `check` | None. Any bytes, any parts, any claim |
 | It never panics, reads beyond a list or runs over a number | `check` and all that it calls | The same |
-| It always ends, after 4096 looks at each triangle at most | `walk` | The same |
+| It always ends. The walk takes each step of the certificate once at most | `check` and all that it calls | The same |
+| The walk looks at triangles 4096 times as often at most as there are triangles, those of the ways out included. That is for all together: a single one can be looked at more often | `highest`, which counts each look, and `walk` | The same |
 | The bits of an `f64` are read as the number that they stand for, also the smallest ones, and infinity and NaN are refused | `steps_of` | All 2⁶⁴ |
 | Every solid with this skin lies in the body that the claim is about | About the words of the claim | Any solid that has no place above its skin |
 
 These are proofs about the code itself, not about a model of it. When the checker changes, `cargo run -- proofs` proves the new one or
 fails. Nothing is assumed inside: no `assume`, no `admit`, no function that is taken for granted. `proofs` looks for these words first.
 
-`mistakes` puts 30 mistakes into copies of the checker, one at a time: a triangle left out, a corner not looked at, a gap rounded the wrong way, a list
+`mistakes` puts 31 mistakes into copies of the checker, one at a time: a triangle left out, a corner not looked at, a gap rounded the wrong way, a list
 that is believed. The proof fails for each, and with the words that the list has for it. None of these was ever in the code
 
 ### What has to be trusted
@@ -93,7 +96,7 @@ The maker of certificates, 800 lines with trees, a search for ways and `f64`, do
 
 ## Attacks
 
-**No false claim got a yes, in 772,533 tries.** 186 claims about random pairs of parts were made false on purpose: a gap that is larger than the way between two
+**No false claim got a yes, in 775,012 tries.** 198 claims about random pairs of parts were made false on purpose: a gap that is larger than the way between two
 places of the parts, or no shared ball where there is one. For each of them the maker writes the best certificate it can. All in it is right but for the
 places where nothing right is to be had, and there it lies. That certificate is tried, and then with
 
@@ -105,7 +108,7 @@ places where nothing right is to be had, and there it lies. That certificate is 
 - the right certificate for nearly the same parts, for the parts swapped, and for a smaller gap
 - a part with NaN, infinity or 2²⁰ + 1 in one corner, with no triangles or no corners
 
-Every reason that the checker has for a no came up. The tests add claims that are wrong although the certificate is honest: gaps of three broken searches,
+Every reason that the checker has for a no came up but for a walk that looks too often, which takes thousands of triangles and has a test of its own. The tests add claims that are wrong although the certificate is honest: gaps of three broken searches,
 which leave out pairs, look at the corners of one part only, or forget edges that cross, and four that the engine or its judge really got wrong
 before. One of these stands today: `bloodcad-check` says that a gem 2 mm deep in a plate only touches it, when the plate ends just above the
 rim of the gem. No certificate shows that.
@@ -117,21 +120,21 @@ parts is judged, which is how `Relation::of` is reached. Seeds from 100,000 on:
 
 | Family | Pairs | Gap told, and shown | Told to touch only, and shown | Told to share material, nothing shown | Not shown |
 | --- | --- | --- | --- | --- | --- |
-| Two bodies side by side, turned | 3,000 | 2,126 | 0 | 874 | 0 |
-| Pin in a hole | 4,000 | 3,998 | 0 | 2 | 0 |
-| Ball in a cage | 400 | 397 | 0 | 1 | 2 with an opening too narrow for the gap |
+| Two bodies side by side, turned | 3,000 | 2,087 | 0 | 913 | 0 |
+| Pin in a hole | 4,000 | 4,000 | 0 | 0 | 0 |
+| Ball in a cage | 400 | 395 | 0 | 2 | 3 with an opening too narrow for the gap |
 | Links of a chain | 400 | 400 | 0 | 0 | 0 |
-| Flush blocks, up to 0.001 mm and down to 10⁻¹² mm off | 4,000 | 1,023 | 2,975 | 2 | 0 |
+| Flush blocks, up to 0.001 mm and down to 10⁻¹² mm off | 4,000 | 1,080 | 2,920 | 0 | 0 |
 | A gem deep in a plate | 2,000 | 0 | 0 | 2,000 | 0 |
-| Several bodies between each other | 400 | 214 | 0 | 186 | 0 |
-| Up to 900 m from the origin | 1,000 | 662 | 0 | 338 | 0 |
-| Bodies as flat as 0.01 mm, 0.000001 to 0.1 mm apart or in each other | 700 | 371 | 167 | 157 | 5, where the engine cannot tell either |
-| Ordinary bodies, 0.00001 to 0.005 mm apart or in each other | 700 | 357 | 271 | 72 | 0 |
-| Small bodies in the wall of a box and beside it | 100 | 36 | 0 | 59 | 5 in a closed hollow |
+| Several bodies between each other | 400 | 257 | 0 | 143 | 0 |
+| Up to 900 m from the origin | 1,000 | 667 | 0 | 333 | 0 |
+| Bodies as flat as 0.01 mm, 0.000001 to 0.1 mm apart or in each other | 700 | 398 | 197 | 101 | 4, where the engine [cannot tell either](#where-neither-can-tell) |
+| Ordinary bodies, 0.00001 to 0.005 mm apart or in each other | 700 | 369 | 256 | 75 | 0 |
+| Small bodies in the wall of a box and beside it | 100 | 23 | 0 | 71 | 6 in a closed hollow |
 | Swallowed | 30 | 0 | 0 | 30 | 0 |
 | Ball in a closed hollow | 400 | 0 | 0 | 0 | 400, as the claim says |
 
-So 9,584 gaps and 3,413 contacts that the engine told were shown to be right, 407 gaps of parts that are closed in were not shown, and **no answer of the engine was found
+So 9,676 gaps and 3,373 contacts that the engine told were shown to be right, 406 gaps of parts that are closed in and 3 in cages with narrow openings were not shown, and **no answer of the engine was found
 to be wrong**. A gap counts as shown when
 at least the millionth part and 10⁻⁸ mm less is. For no pair could a gap be shown that is larger than told by a ten-thousandth, or one where the engine tells none.
 
@@ -161,35 +164,39 @@ everywhere, up to twice that for small parts, and a sixth of it where they are n
 
 ## Is it worth it elsewhere?
 
-The first column is done, the others are estimates. Three things decide it. How often is the engine wrong there? Does a certificate have to show that something is **outside**, which one way out shows, or
-**inside**, which needs a theorem about closed surfaces that is not proven here? And does the claim survive the rounding of corners?
+**In the product, no.** The engine was right about every pair here, and a certificate would double the time of a comparison. The checker stays what it is good for: a judge
+for tests, whose yes nobody has to doubt.
 
-| | Clearance at rest | Motion | Booleans | Walls |
-| --- | --- | --- | --- | --- |
-| **Worth it** | **Done. As a judge for tests, not in the product** | **Yes, next** | **No, for now** | **No for "thick enough". Yes for "too thin", which needs hardly anything** |
-| Wrong answers known in the engine | None, here or in the hunt above | Nine in one review | A few, at the edge of rounding, in the [proofs in Lean](../../lean/README.md) | The definition is the problem, not the search |
-| What it would hold | What is described here | The range cut into spans. For each, a certificate at rest for one moment, with a gap larger than how far the parts get until the end of the span | For each triangle, from which one of which part it comes, a place behind it with why that is in or out, and how the edges close | Balls as wide as the wall, side by side below the whole skin |
-| How large | 8 to 95 bytes a triangle | That times the spans. A few MB for a hinge, a few dozen for gears, unless far spans use boxes only | 50 to 100 bytes a triangle | 40,000 balls for 100 cm² of skin seen every 0.5 mm, a few MB |
-| What could be proven | The whole claim | The whole claim for what is asked, once an arc is shown to be longer than its chord, and sine and cosine are enclosed by fractions | That the result is the union up to a thin layer around the skins, since corners are rounded. Never that it is the exact one | That a ball is in the body, after the theorem about closed surfaces |
-| What it needs first | Nothing | A checker of poses, the bound on how far a part gets, and joints between spans | The theorem that a line crosses a closed surface as often into it as out of it, for any mesh, and that patches cover a skin exactly | The same theorem, and a definition of a wall that survives sharp edges |
-| Work, compared with this trial | 1 | About 1 | 4 or more, with a good chance to get stuck | 2, and more for the definition |
-| It would **not** protect from | The wrong question, see below | A movement that is not the one of the mechanism, a tooth that nobody asked about, a joint tried in one plane only. A part that needs support or climbs asks for another claim | A model that is not what was meant. Slivers, too many triangles, and lost names of faces | Weak walls that are thick enough, and layers of a printer |
+### Motion: yes, later
 
-**Motion.** Of the nine wrong answers, a certificate would have refused those that never compared two parts, those that missed bars that
-cross, and gaps that were a tenth too small. It would not have refused those about parts that lie on something and fall or climb. Two
-mistakes that were found later, a gear with only one tooth looked at and a ball joint tried in one plane, are right answers to the wrong
-question, and no certificate helps with these. In order: first the pose, with turns given by fractions so that no sine is needed. Then the
-bound for one span. Then spans that follow each other, which is a list like the row of triangles here.
+This is a plan. Nothing of it is written, and sizes and work are estimates.
 
-**Booleans.** Three cheap tests give most of it without any proof, and the tests of the engine have them: the result is closed, its corners lie
-on the skins of the parts, and the volumes of union and overlap add up to those of the parts.
+- **The claim**: at every moment of a movement that is given by turns and shifts, the bodies of two parts are at least so far apart, or share no ball that is wider than
+  what they may touch by
+- **The certificate**: the movement cut into spans, and for one moment of each a certificate as described here, with a gap that is larger than how far any corner gets
+  until the end of the span. Far apart parts need few and coarse spans. A few MB for a hinge, and some ten times that for gears
+- **What has to be proven besides**: where a corner is after a turn, with turns given by fractions so that no sine is needed, that no corner gets farther than its
+  arc is long, and that the spans follow each other without a hole
+- **What it would have refused**: a review found nine kinds of movements that the engine wrongly called free. Going by the tests of their cure, a certificate refuses four: parts
+  that may touch and were never compared, a part all inside another one, bars that cross, and a gap that is up to a tenth too small. It does not refuse the five about loose parts: over a hole, over
+  a deeper floor, up a rib twice as high as allowed, in a chain, and hooked into each other. These ask for another claim, that something holds a part up
+- **What it would never refuse**: a right answer to the wrong question, such as a gear with one tooth looked at, or a ball joint tried in one plane only
+- **Work**: about as much as all of this folder, and first of all the two proofs about turns
 
-**Walls.** "This is thinner than 0.8 mm" is shown by two places on triangles that face away from each other, and the straight way between them that meets no
-other triangle. That is nearly a certificate already.
-"Nothing is thinner" is false for each part with a sharp edge, so whoever wants it has to say first what counts as a wall.
+### Booleans: no
 
-**The wrong question** is what no certificate finds: other units, a part in another place than in the finished object, the skins before the
-last edit, or a gap that is too small for the printer. The answer that a person reads is also not what was proven, only the claim is.
+A result has rounded corners, so the most that could be shown is that it is right but for a thin layer around the skins, and that takes a theorem which is not proven here: that every
+line crosses a closed surface as often into it as out of it. This is several times the work of this folder, while tests that a result is closed, lies on the skins of its parts and has the
+right volume find most mistakes for far less.
+
+### Walls: no
+
+"No wall is thinner than this" is false for every part with a sharp edge, so there is no claim to prove until somebody defines a wall in a way that survives edges. It would also
+need the same theorem about closed surfaces, to show that a ball lies inside.
+
+### What no certificate finds
+
+The wrong question: other units, a part in another place than in the finished object, skins from before the last edit, or a gap that is too small for the printer.
 
 ## The commands
 

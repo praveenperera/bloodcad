@@ -4,14 +4,14 @@ use bloodcad::{Design, Exceptions, Fault, Part, Printer, Subject, Verdict};
 use bloodcad_kernel::Solid;
 
 /// What a design with two parts hears about them
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Said {
     /// They share no material. They are apart, or only touch
     ShareNothing,
     /// They share some
     Share,
-    /// They touch, and a small move in no direction frees them
-    CannotTell,
+    /// No verdict, with the words that a user reads
+    NotClear(String),
 }
 
 /// Lets a design with both parts be judged, as another crate gets to `Relation::of` in no other way. The design rounds the
@@ -20,6 +20,10 @@ pub enum Said {
 /// # Errors
 ///
 /// When there can be no such design
+///
+/// # Panics
+///
+/// When the design does not say whether its parts share material
 pub fn relation(a: &Solid, b: &Solid) -> Result<Said, Fault> {
     let part = |name, solid: &Solid| Part::new(name, &solid.clone().into());
     let parts = vec![part("first", a)?, part("second", b)?];
@@ -28,14 +32,14 @@ pub fn relation(a: &Solid, b: &Solid) -> Result<Said, Fault> {
         Ok(verified) => verified.report().clone(),
         Err(refused) => refused.report,
     };
-    let verdict = report
+    let answer = report
         .answers
         .iter()
         .find(|a| a.subject == Subject::Overlap && a.parts.len() == 2)
-        .map(|a| a.verdict);
-    Ok(match verdict {
-        Some(Verdict::Holds) => Said::ShareNothing,
-        Some(Verdict::Fails) => Said::Share,
-        _ => Said::CannotTell,
+        .expect("a design compares its parts");
+    Ok(match answer.verdict {
+        Verdict::Holds => Said::ShareNothing,
+        Verdict::Fails => Said::Share,
+        Verdict::NotClear | Verdict::NotSupported => Said::NotClear(answer.text.clone()),
     })
 }

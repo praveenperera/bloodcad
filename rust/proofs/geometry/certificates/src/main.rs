@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use bloodcad_certificates::attack::{False, REASONS, Tally, attack, mesh};
-use bloodcad_certificates::checker::{Claim, check};
+use bloodcad_certificates::checker::{Claim, Mesh, check};
 use bloodcad_certificates::dice::Dice;
 use bloodcad_certificates::engine::{Said, relation};
 use bloodcad_certificates::maker::{NotMade, apart, touch};
@@ -111,9 +111,11 @@ fn hunt(family: Family, seeds: std::ops::Range<u64>) {
                 let least = gap * (1.0 - 1e-6) - 1e-8;
                 match shown(&a, &b, Wanted::Apart(least)) {
                     Ok(_) => shown_gaps += 1,
-                    // a hollow without an opening is a part of the body for a certificate, but not for the engine
+                    // a hollow without an opening is a part of the body for a certificate, but not for the engine. It is a
+                    // skin of its own, and has none in common with the outside
                     Err(NotMade::NoWayOut(_))
-                        if matches!(family, Family::Hollow | Family::Inlaid) =>
+                        if matches!(family, Family::Hollow | Family::Inlaid)
+                            && skins(&mesh(&a)) > 1 =>
                     {
                         closed_in += 1
                     }
@@ -137,7 +139,10 @@ fn hunt(family: Family, seeds: std::ops::Range<u64>) {
                         println!("{family:?} {seed}: contact is shown, the engine says {said:?}");
                     }
                     (Ok(Said::Share), Err(_)) => share += 1,
-                    (Ok(Said::CannotTell), Err(_)) => no_answer += 1,
+                    (Ok(Said::NotClear(words)), Err(_)) => {
+                        no_answer += 1;
+                        println!("{family:?} {seed}: not clear to either: {words}");
+                    }
                     (Err(fault), _) => println!("{family:?} {seed}: no design: {fault}"),
                 }
                 if shown(&a, &b, Wanted::Apart(1e-4)).is_ok() {
@@ -150,6 +155,28 @@ fn hunt(family: Family, seeds: std::ops::Range<u64>) {
         "{family:?}: {pairs} pairs, {shown_gaps} gaps shown, {touching} only touch, {closed_in} in a closed hollow, {share} share material, {no_answer} have no answer, {:.1} s",
         start.elapsed().as_secs_f64()
     );
+}
+
+/// How many lists of triangles that hang together a part has
+fn skins(part: &Mesh) -> usize {
+    let mut next: Vec<usize> = (0..part.corners.len()).collect();
+    let last = |next: &mut Vec<usize>, mut v: usize| {
+        while next[v] != v {
+            next[v] = next[next[v]];
+            v = next[v];
+        }
+        v
+    };
+    for f in &part.facets {
+        for k in [1, 2] {
+            let (v, w) = (
+                last(&mut next, f[0] as usize),
+                last(&mut next, f[k] as usize),
+            );
+            next[v] = w;
+        }
+    }
+    (0..next.len()).filter(|&v| next[v] == v).count()
 }
 
 /// What is false about a pair, by places of both that are too close or in each other

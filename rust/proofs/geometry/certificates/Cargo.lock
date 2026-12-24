@@ -111,6 +111,7 @@ dependencies = [
  "bloodcad-files",
  "bloodcad-kernel",
  "bloodcad-units",
+ "bloodcad-view",
  "serde",
  "serde_json",
  "sha2",
@@ -168,6 +169,22 @@ dependencies = [
 [[package]]
 name = "bloodcad-units"
 version = "0.1.0"
+
+[[package]]
+name = "bloodcad-view"
+version = "0.1.0"
+dependencies = [
+ "bloodcad-files",
+ "bloodcad-kernel",
+ "clap",
+ "mimalloc",
+ "png",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+]
 
 [[package]]
 name = "bumpalo"
