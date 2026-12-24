@@ -394,7 +394,8 @@ impl Skin {
 
     /// The point of the drawing for a place in space, straight under it on the surface
     ///
-    /// Around an axis it is less than half a turn from the origin of the drawing
+    /// Around an axis it is less than half a turn from the origin of the drawing. For a place past the
+    /// end of a turned face that is not a cylinder or a cone it is at that end
     pub fn point(&self, p: V3) -> V2 {
         match &self.base {
             Base::Unrolls(k) => k.drawn(k.spot_of(p)),

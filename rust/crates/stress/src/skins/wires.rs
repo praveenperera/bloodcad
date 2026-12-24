@@ -1,7 +1,7 @@
 //! Lines of drawings on round faces: outlines that fit, and paths that go around the part or off it
 
 use bloodcad_kernel::{
-    Curve, DetailError, DetailErrorKind, Loop, Path, ShapeError, Skin, V2, Wire, v2,
+    Curve, DetailError, DetailErrorKind, Loop, Path, ShapeError, Skin, V2, V3, Wire, v2,
 };
 
 use super::{Host, SkinCase, SkinVerdict, Unbuilt, Wall};
@@ -9,6 +9,9 @@ use crate::dice::Dice;
 
 /// How far a wire may lie from the surface and from its drawing, in mm
 const WIRE_SLACK: f64 = 3e-5;
+
+/// Steps along each curve of a drawing, for a start of the search for its nearest place
+const STEPS: u32 = 400;
 
 /// A wall, the outlines of a drawing that fits on it, and a path that may be much longer
 #[derive(Clone, Debug)]
@@ -63,14 +66,78 @@ impl WireCase {
     }
 }
 
+/// A curve of a drawing where it lies on the surface, also beyond the end of the face
+struct LaidCurve<'a> {
+    on: &'a Skin,
+    curve: Curve,
+    /// Places along it in even steps
+    net: Vec<V3>,
+    /// The longest way between two of them
+    step: f64,
+}
+
+impl<'a> LaidCurve<'a> {
+    fn new(on: &'a Skin, curve: Curve) -> Self {
+        let net: Vec<V3> = (0..=STEPS)
+            .map(|i| on.place(curve.at(f64::from(i) / f64::from(STEPS)), 0.0))
+            .collect();
+        let step = net
+            .windows(2)
+            .map(|w| w[0].distance_to(w[1]))
+            .fold(0.0, f64::max);
+        Self {
+            on,
+            curve,
+            net,
+            step,
+        }
+    }
+
+    /// The distance to a place, or endless if it is more than a step
+    fn gap(&self, p: V3) -> f64 {
+        let far: Vec<f64> = self.net.iter().map(|q| q.distance_to(p)).collect();
+        let last = far.len() - 1;
+        let is_low = |i: usize| {
+            let around = [i.saturating_sub(1), (i + 1).min(last)];
+            far[i] <= self.step && around.iter().all(|&k| far[i] <= far[k])
+        };
+        // a curve that crosses itself comes close more than once
+        (0..=STEPS)
+            .filter(|&i| is_low(i as usize))
+            .map(|i| self.gap_near(p, i))
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    /// The least distance within a step of a place of the net
+    fn gap_near(&self, p: V3, i: u32) -> f64 {
+        let share = |i: u32| f64::from(i.min(STEPS)) / f64::from(STEPS);
+        let gap = |t: f64| self.on.place(self.curve.at(t), 0.0).distance_to(p);
+        let (mut low, mut high) = (share(i.saturating_sub(1)), share(i + 1));
+        for _ in 0..50 {
+            let third = (high - low) / 3.0;
+            if gap(low + third) < gap(high - third) {
+                high -= third;
+            } else {
+                low += third;
+            }
+        }
+        gap(0.5 * (low + high))
+    }
+}
+
 /// What is wrong with a wire that follows some curves
 fn wire_fault(host: Host, on: &Skin, curves: &[Curve], w: &Wire) -> Option<String> {
+    // not by the point under a place: past the end of a barrel that is one at its end, while the
+    // surface goes on straight
+    let laid: Vec<LaidCurve> = curves.iter().map(|&c| LaidCurve::new(on, c)).collect();
     for c in w.curves() {
         for i in 0..20 {
             let p = c.at((f64::from(i) + 0.5) / 20.0);
-            let off = on.place(on.point(p), 0.0).distance_to(p);
-            if off > WIRE_SLACK {
-                return Some(format!("lies {off} mm off the surface at {p:?}"));
+            let off = laid.iter().map(|l| l.gap(p)).fold(f64::INFINITY, f64::min);
+            // a gap without a number is a fault as well
+            let is_on = off <= WIRE_SLACK;
+            if !is_on {
+                return Some(format!("lies {off} mm off its drawing at {p:?}"));
             }
         }
     }
