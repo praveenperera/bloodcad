@@ -103,10 +103,10 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: made-*
+          # each has the folder of its system in it
           path: rust/target/made
-      - run: |
-          for folder in target/made/made-*; do mv "$folder" "target/made/${folder##*/made-}"; done
-          release/same.sh target/made
+          merge-multiple: true
+      - run: release/same.sh target/made
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: archive-*
