@@ -1,0 +1,419 @@
+//! Checks a folder of named parts with nothing but its files, the way another program would read it
+
+use std::path::Path;
+
+use rustc_hash::FxHashSet;
+
+use crate::mesh::{Mesh, STEPS};
+use crate::overlap::{Owner, ROUNDING, SHARED, Solid, clashes, touching};
+use crate::place::Place;
+use crate::point::{Bounds, Point};
+use crate::read::{
+    Corner, Files, Limits, PartFile, PartList, ReadError, Told, corners_of, digest, listed_bytes,
+    rigid,
+};
+use crate::report::Verdict;
+use crate::text::{fixed, plain, spot_fixed};
+
+/// What was found out about a folder of parts
+#[derive(Clone, Debug)]
+pub struct PartsReport {
+    /// What there is, one line for each thing
+    pub notes: Vec<String>,
+    /// What is wrong, one line for each thing. Nothing is wrong when it is empty
+    pub faults: Vec<String>,
+}
+
+impl PartsReport {
+    /// Whether everything holds that the list says and that a slicer needs
+    pub fn is_sound(&self) -> bool {
+        self.faults.is_empty()
+    }
+}
+
+/// The size of one mesh, or of all bodies of a part
+#[derive(Clone, Copy)]
+struct Measures {
+    triangles: u64,
+    volume: f64,
+    area: f64,
+    bounds: Bounds,
+}
+
+impl Measures {
+    fn join(self, other: Self) -> Self {
+        Self {
+            triangles: self.triangles + other.triangles,
+            volume: self.volume + other.volume,
+            area: self.area + other.area,
+            bounds: self.bounds.join(other.bounds),
+        }
+    }
+
+    /// What the list says about a mesh or a whole part and does not hold
+    fn differences(&self, told: &Told) -> Vec<String> {
+        let mut out = Vec::new();
+        if let Some(n) = told.triangles.filter(|&n| n != self.triangles) {
+            out.push(format!("has {} triangles, not {n}", self.triangles));
+        }
+        // rounding moves each face a little, and the volume by that times the area
+        let slack =
+            ROUNDING + self.area * self.bounds.low.len().max(self.bounds.high.len()) / STEPS;
+        if let Some(v) = told
+            .volume_mm3
+            .filter(|v| !is_within(v - self.volume, slack))
+        {
+            out.push(format!(
+                "has {} mm3, not {}",
+                fixed(self.volume, 4),
+                plain(v)
+            ));
+        }
+        for (name, told, got) in [
+            ("lowest", told.low_mm, self.bounds.low),
+            ("highest", told.high_mm, self.bounds.high),
+        ] {
+            if let Some(Corner { x, y, z }) =
+                told.filter(|c| !is_within((c.point() - got).reach(), ROUNDING))
+            {
+                let told = [x, y, z].map(plain).join(", ");
+                out.push(format!(
+                    "has its {name} corner at {}, not {told}",
+                    spot_fixed(got, 4)
+                ));
+            }
+        }
+        out
+    }
+}
+
+/// Whether a difference is small. One that is not a number is not
+fn is_within(off: f64, slack: f64) -> bool {
+    off.abs() <= slack
+}
+
+/// A part whose files were read and whose places are plain
+struct Placed<'a> {
+    part: &'a PartFile,
+    bodies: Vec<Mesh>,
+    on_plate: Place,
+    in_place: Place,
+}
+
+/// Checks the meshes of a folder with a `parts.json`, what the list says about them, the plates and the assembly
+///
+/// An error means that a file cannot be read at all, and nothing is known then
+pub fn check_parts(folder: &Path, limits: &Limits) -> Result<PartsReport, ReadError> {
+    let list = PartList::read(folder, limits)?;
+    let mut out = PartsReport {
+        notes: Vec::new(),
+        faults: Vec::new(),
+    };
+    if !list.is_known() {
+        out.faults
+            .push("not a version 1 list of printable parts in mm".to_owned());
+        return Ok(out);
+    }
+    if list.parts.is_empty() {
+        out.faults.push("the list has no parts".to_owned());
+        return Ok(out);
+    }
+
+    let mut names: FxHashSet<&str> = FxHashSet::default();
+    let mut placed = Vec::new();
+    let mut left = *limits;
+    for part in &list.parts {
+        if !names.insert(&part.id) {
+            out.faults.push(format!("{} is listed twice", part.id));
+        }
+        placed.extend(out.part(folder, part, &mut left)?);
+    }
+    if !out.is_sound() {
+        return Ok(out);
+    }
+    out.plates(folder, &list, &placed, limits)?;
+    out.assembly(&placed);
+    Ok(out)
+}
+
+impl PartsReport {
+    /// Everything about one part by itself. Nothing comes back when it cannot be placed, which is a fault then
+    fn part<'a>(
+        &mut self,
+        folder: &Path,
+        part: &'a PartFile,
+        left: &mut Limits,
+    ) -> Result<Option<Placed<'a>>, ReadError> {
+        let id = &part.id;
+        let [on_plate, in_place] =
+            [&part.print_transform, &part.assembly_transform].map(|numbers| {
+                let place = rigid(numbers);
+                if place.is_none() {
+                    self.faults.push(format!(
+                        "{id} has a transform that is not a plain move and turn"
+                    ));
+                }
+                place
+            });
+        let Some(files) = part.files() else {
+            self.faults.push(format!(
+                "{id} has neither one mesh with its sha256 nor bodies"
+            ));
+            return Ok(None);
+        };
+        let is_several = matches!(files, Files::Several(_));
+        if is_several && part.pieces.is_some() {
+            self.faults.push(format!(
+                "{id} lists `pieces` beside its bodies, each of which has a number of its own"
+            ));
+        }
+
+        let mut whole: Option<Measures> = None;
+        let mut bodies = Vec::new();
+        let mut ids: FxHashSet<&str> = FxHashSet::default();
+        for b in files.all() {
+            let name = if is_several {
+                format!("{id}.{}", b.id)
+            } else {
+                id.clone()
+            };
+            if !ids.insert(&b.id) {
+                self.faults.push(format!("{name} is listed twice"));
+            }
+            let data = listed_bytes(folder, &b.mesh, left)?;
+            if digest(&data) != b.sha256 {
+                self.faults.push(format!(
+                    "{} is not the file that parts.json describes",
+                    b.mesh
+                ));
+            }
+            let corners = corners_of(&data, &b.mesh, left)?;
+            left.triangles -= corners.len();
+            let mesh = Mesh::new(&corners).ok_or_else(|| ReadError::NoArea(b.mesh.clone()))?;
+            let r = mesh.report();
+            match r.verdict() {
+                Verdict::Faulty(all) => {
+                    let all: Vec<String> = all.iter().map(ToString::to_string).collect();
+                    self.faults
+                        .push(format!("{name} is not a clean solid: {}", all.join(", ")));
+                }
+                Verdict::NotChecked(why) => self
+                    .faults
+                    .push(format!("{name} was not checked, as {why}")),
+                Verdict::Clean(sound) => {
+                    let pieces = sound.pieces() as u64;
+                    if !is_several && pieces > 1 {
+                        self.notes.push(format!("{name}: {pieces} separate pieces"));
+                    }
+                    if let Some(told) = b.pieces.filter(|&told| told != pieces) {
+                        let why = if is_several || part.pieces.is_some() {
+                            ""
+                        } else {
+                            ", which leaving out `pieces` means"
+                        };
+                        let noun = if pieces == 1 { "piece" } else { "pieces" };
+                        self.faults.push(format!(
+                            "{name} has {pieces} separate {noun}, and parts.json lists {told}{why}"
+                        ));
+                    }
+                    if !mesh.is_nested() {
+                        self.faults.push(format!(
+                            "{name} has a piece that is inside out or inside another one"
+                        ));
+                    }
+                }
+            }
+            let size = Measures {
+                triangles: r.triangles as u64,
+                volume: r.sum,
+                area: mesh.area(),
+                bounds: r.bounds,
+            };
+            self.faults.extend(
+                size.differences(&b.told)
+                    .into_iter()
+                    .map(|w| format!("{name} {w}")),
+            );
+            whole = Some(whole.map_or(size, |w| w.join(size)));
+            bodies.push(mesh);
+        }
+        if let Some(size) = whole {
+            if size.bounds.low.z.abs() > ROUNDING {
+                self.faults.push(format!("{id} does not lie at z = 0"));
+            }
+            if is_several {
+                self.faults.extend(
+                    size.differences(&part.told)
+                        .into_iter()
+                        .map(|w| format!("{id} {w}")),
+                );
+            }
+        }
+        let solids: Vec<Solid> = bodies
+            .iter()
+            .map(|m| Solid::new(m.clone(), Owner::Nobody))
+            .collect();
+        let files = files.all();
+        for (i, j) in clashes(&solids, SHARED) {
+            self.faults.push(format!(
+                "{id}.{} and {id}.{} share material",
+                files[i].id, files[j].id
+            ));
+        }
+        if is_several {
+            let names: Vec<&str> = files.iter().map(|b| b.id.as_str()).collect();
+            let names = if names.len() > 9 {
+                String::new()
+            } else {
+                format!(", {}", names.join(", "))
+            };
+            self.notes
+                .push(format!("{id}: {} bodies{names}", bodies.len()));
+        }
+        Ok(on_plate.zip(in_place).map(|(on_plate, in_place)| Placed {
+            part,
+            bodies,
+            on_plate,
+            in_place,
+        }))
+    }
+
+    /// Every part rests on one plate, which has room for it
+    fn plates(
+        &mut self,
+        folder: &Path,
+        list: &PartList,
+        parts: &[Placed],
+        limits: &Limits,
+    ) -> Result<(), ReadError> {
+        let mut seen: FxHashSet<&str> = FxHashSet::default();
+        for plate in &list.plates {
+            let number = plate.number;
+            let mut together: Vec<Solid> = Vec::new();
+            for (owner, id) in plate.parts.iter().enumerate() {
+                match parts.iter().find(|p| p.part.id == *id) {
+                    Some(p) => {
+                        let here = p.bodies.iter().map(|m| m.moved(|q| p.on_plate.point(q)));
+                        let here: Vec<Solid> =
+                            here.map(|m| Solid::new(m, Owner::Part(owner))).collect();
+                        let lowest = here
+                            .iter()
+                            .map(|s| s.bounds().low.z)
+                            .fold(f64::INFINITY, f64::min);
+                        // each part has to rest on the bed, as another one can hide it from the plate as a whole
+                        if lowest.abs() > ROUNDING {
+                            self.faults
+                                .push(format!("{id} does not lie on plate {number}"));
+                        }
+                        together.extend(here);
+                    }
+                    None => self
+                        .faults
+                        .push(format!("plate {number} names {id}, which is not a part")),
+                }
+                if !seen.insert(id) {
+                    self.faults.push(format!("{id} is placed twice"));
+                }
+            }
+            if together.is_empty() {
+                self.faults.push(format!("plate {number} is empty"));
+                continue;
+            }
+            if !clashes(&together, 0.0).is_empty() || touching(&together) {
+                self.faults
+                    .push(format!("parts on plate {number} touch or overlap"));
+            }
+            let b = together
+                .iter()
+                .fold(Bounds::NOTHING, |all, s| all.join(s.bounds()));
+            let (w, d) = (list.bed_mm.width / 2.0, list.bed_mm.depth / 2.0);
+            let margin = (w + b.low.x)
+                .min(w - b.high.x)
+                .min(d + b.low.y)
+                .min(d - b.high.y);
+            if margin <= 0.0 || margin.is_nan() {
+                self.faults.push(format!("plate {number} runs off the bed"));
+            }
+            if let Some(told) = plate
+                .smallest_margin_mm
+                .filter(|told| (margin - told).abs() > ROUNDING)
+            {
+                self.faults.push(format!(
+                    "plate {number} has a margin of {} mm, not {}",
+                    plain(margin),
+                    plain(told)
+                ));
+            }
+            self.printed_plate(folder, &plate.name, &together, limits)?;
+            self.notes.push(format!(
+                "plate {number}: {}, smallest margin {} mm",
+                plate.parts.join(", "),
+                fixed(margin, 4)
+            ));
+        }
+        for p in parts.iter().filter(|p| !seen.contains(p.part.id.as_str())) {
+            self.faults.push(format!("{} is on no plate", p.part.id));
+        }
+        Ok(())
+    }
+
+    /// Compares the file of a whole plate, if there is one, with its parts
+    fn printed_plate(
+        &mut self,
+        folder: &Path,
+        name: &str,
+        together: &[Solid],
+        limits: &Limits,
+    ) -> Result<(), ReadError> {
+        let file = format!("print/{name}.stl");
+        let data = match listed_bytes(folder, &file, limits) {
+            Err(ReadError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(());
+            }
+            data => data?,
+        };
+        let no_area = || ReadError::NoArea(file.clone());
+        let other = Mesh::new(&corners_of(&data, &file, limits)?).ok_or_else(no_area)?;
+        let bed: Vec<[Point; 3]> = together.iter().flat_map(|s| s.mesh.faces()).collect();
+        let bed = Mesh::new(&bed).ok_or_else(no_area)?;
+        match bed
+            .deviation(&other, 2.0)
+            .and_then(|there| Ok(there.largest.max(other.deviation(&bed, 2.0)?.largest)))
+        {
+            Ok(off) if off <= ROUNDING => {}
+            Ok(off) => self.faults.push(format!(
+                "{name}.stl differs from its named parts by {} mm",
+                plain(off)
+            )),
+            Err(why) => self.faults.push(format!(
+                "{name}.stl was not compared with its named parts, as {why}"
+            )),
+        }
+        Ok(())
+    }
+
+    fn assembly(&mut self, parts: &[Placed]) {
+        let together: Vec<Solid> = parts
+            .iter()
+            .enumerate()
+            .flat_map(|(i, p)| {
+                p.bodies
+                    .iter()
+                    .map(move |m| Solid::new(m.moved(|q| p.in_place.point(q)), Owner::Part(i)))
+            })
+            .collect();
+        let size = together
+            .iter()
+            .fold(Bounds::NOTHING, |all, s| all.join(s.bounds()))
+            .size();
+        if !clashes(&together, 0.0).is_empty() {
+            self.faults.push("parts overlap in the assembly".to_owned());
+        }
+        self.notes.push(format!(
+            "assembly: {} x {} x {} mm",
+            fixed(size.x, 2),
+            fixed(size.y, 2),
+            fixed(size.z, 2)
+        ));
+    }
+}

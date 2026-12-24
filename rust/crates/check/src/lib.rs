@@ -1,1 +1,34 @@
 //! Judges finished files without any code of the engine
+//!
+//! Everything here is written apart from the geometry engine, so that a mistake there cannot hide itself. It reads STL
+//! and 3MF files as another program would, and says whether a surface is closed and clean, whether bodies overlap, how
+//! far two surfaces are apart, and whether a part has what its request asks for
+
+mod contact;
+mod deviation;
+mod mesh;
+mod overlap;
+mod overlay;
+mod parts;
+mod patch;
+mod place;
+mod point;
+mod read;
+mod report;
+mod text;
+mod tree;
+
+#[cfg(test)]
+mod test_support;
+
+pub use deviation::{Deviation, MOST_PLACES, TooFine};
+pub use mesh::Mesh;
+pub use overlap::overlapping;
+pub use overlay::{Lay, Overlay, SAME};
+pub use parts::{PartsReport, check_parts};
+pub use point::{Bounds, Point};
+pub use read::{
+    Limits, NamedMesh, PartsError, ReadError, StlError, ThreeMfError, read_bytes, read_file,
+};
+pub use report::{Answer, Fault, Pairs, Report, Sound, USUAL_WORK, Unchecked, Verdict};
+pub use text::fixed;

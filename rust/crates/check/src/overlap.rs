@@ -1,0 +1,274 @@
+//! Whether solids share material
+
+use rayon::prelude::*;
+use rustc_hash::FxHashMap;
+
+use crate::contact::Groups;
+use crate::mesh::{Mesh, Triangle};
+use crate::point::{Bounds, Point};
+use crate::read::NamedMesh;
+use crate::tree::Tree;
+
+/// How far rounding to 32 bits may move a finished measure
+pub(crate) const ROUNDING: f64 = 1e-4;
+
+/// The least radius of the balls that the overlap test tries, in mm. None fits where parts only touch, also after rounding,
+/// and thinner overlaps stay unseen
+const BELOW: f64 = 2.0 * ROUNDING;
+
+/// How thick an overlap of two bodies in one part has to be, in mm. A slicer decides about less, and docs/printing.md allows
+/// it
+pub(crate) const SHARED: f64 = 0.001;
+
+/// Where on a triangle the overlap test looks: the middle, near each corner and near each edge
+pub(crate) const SPOTS: [[f64; 3]; 7] = [
+    [0.34, 0.33, 0.33],
+    [0.98, 0.01, 0.01],
+    [0.01, 0.98, 0.01],
+    [0.01, 0.01, 0.98],
+    [0.495, 0.495, 0.01],
+    [0.01, 0.495, 0.495],
+    [0.495, 0.01, 0.495],
+];
+
+/// Where on the line in which two triangles cross the overlap test looks
+const STOPS: [f64; 5] = [0.5, 0.25, 0.75, 0.02, 0.98];
+
+/// Whom a solid belongs to, which decides whether it may touch another one
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Owner {
+    /// It is looked at alone
+    Nobody,
+    /// One of several parts
+    Part(usize),
+}
+
+/// A mesh at its place, ready for many questions
+#[derive(Clone)]
+pub(crate) struct Solid {
+    pub mesh: Mesh,
+    pub tree: Tree,
+    pub owner: Owner,
+}
+
+impl Solid {
+    pub(crate) fn new(mesh: Mesh, owner: Owner) -> Self {
+        let tree = Tree::new(&mesh);
+        Self { mesh, tree, owner }
+    }
+
+    pub(crate) fn bounds(&self) -> Bounds {
+        self.tree.bounds()
+    }
+
+    /// Whether a triangle goes through one of `other`, next to a place where both are `least` mm thick
+    ///
+    /// How far an edge runs beyond a face tells nothing about that. The edges of a slightly tilted peg run far through the
+    /// sides of its hole, in a gap much thinner than their length
+    fn cuts(&self, other: &Self, least: f64) -> bool {
+        // long parts that lie turned on the bed are rounded there, so back in place their flush faces cross a little
+        let shallow = if least == 0.0 { 2.0 * BELOW } else { 0.0 };
+        let near = |t: &&Triangle| t.bounds.meets(other.bounds());
+        self.mesh.triangles().iter().filter(near).any(|t| {
+            let cut = other.tree.cut_by(t, shallow);
+            if least == 0.0 {
+                return !cut.is_empty();
+            }
+            cut.iter().any(|u| {
+                corner_spots(t, u, least / 2.0)
+                    .into_iter()
+                    .any(|p| self.holds_ball(other, p, least / 2.0))
+            })
+        })
+    }
+
+    /// Whether a ball fits into both solids, but for a hundredth of its radius
+    fn holds_ball(&self, other: &Self, p: Point, radius: f64) -> bool {
+        let clear = 0.99 * 0.99 * radius * radius;
+        other.bounds().holds(p)
+            && other.tree.turns(p) > 0
+            && self.tree.turns(p) > 0
+            && self.tree.distance2(p, clear) >= clear
+            && other.tree.distance2(p, clear) >= clear
+    }
+
+    /// Whether a ball just below a face fits into both
+    ///
+    /// Crossing triangles miss overlaps along shared planes. This does not. A spot alone could lie in a much thinner
+    /// overlap, right below a face that runs across it
+    fn digs_into(&self, other: &Self, radius: f64) -> bool {
+        let near = |t: &&Triangle| t.bounds.meets(other.bounds());
+        self.mesh.triangles().iter().filter(near).any(|t| {
+            let n = t.normal();
+            SPOTS.iter().any(|w| {
+                let on = (0..3).fold(Point::ORIGIN, |on, k| on.along(t.at[k], w[k]));
+                self.holds_ball(other, on.along(n, -radius), radius)
+            })
+        })
+    }
+}
+
+/// The pairs of solids that share material at least `least` mm thick, except two of one part. A `least` of zero stands for
+/// as little as can be told from rounding
+pub(crate) fn clashes(all: &[Solid], least: f64) -> Vec<(usize, usize)> {
+    let mut near = Vec::new();
+    for (i, a) in all.iter().enumerate() {
+        for (j, b) in all.iter().enumerate().skip(i + 1) {
+            let is_one = a.owner == b.owner && a.owner != Owner::Nobody;
+            if !is_one && a.bounds().meets(b.bounds()) {
+                near.push((i, j));
+            }
+        }
+    }
+    let radius = BELOW.max(least / 2.0);
+    near.into_par_iter()
+        .filter(|&(i, j)| {
+            let (a, b) = (&all[i], &all[j]);
+            a.cuts(b, least) || a.digs_into(b, radius) || b.digs_into(a, radius)
+        })
+        .collect()
+}
+
+/// The pairs of meshes of a file that share material
+///
+/// Bodies of one item may reach into each other by as little as a slicer decides about
+pub fn overlapping(all: &[NamedMesh]) -> Vec<(usize, usize)> {
+    let solids: Vec<Solid> = all
+        .iter()
+        .map(|m| Solid::new(m.mesh.clone(), Owner::Part(m.item)))
+        .collect();
+    let mut out = clashes(&solids, 0.0);
+    let alone: Vec<Solid> = solids
+        .into_iter()
+        .map(|s| Solid {
+            owner: Owner::Nobody,
+            ..s
+        })
+        .collect();
+    out.extend(
+        clashes(&alone, SHARED)
+            .into_iter()
+            .filter(|&(i, j)| all[i].item == all[j].item),
+    );
+    out.sort_unstable();
+    out
+}
+
+/// The middles of balls that touch two crossing triangles from inside, along the line that both share
+pub(crate) fn corner_spots(t: &Triangle, u: &Triangle, radius: f64) -> Vec<Point> {
+    let (m, n) = (t.normal(), u.normal());
+    let line = m.cross(n);
+    // back from both planes. Between faces that nearly oppose each other no ball is near the line
+    let open = 1.0 + m.dot(n);
+    if line.len() < 1e-9 || open < 1e-9 {
+        return Vec::new();
+    }
+    let way = line * (1.0 / line.len());
+    let (p, q) = (Slice::of(t, u.at[0], n, way), Slice::of(u, t.at[0], m, way));
+    let (from, to) = (p.low.max(q.low), p.high.min(q.high));
+    if from >= to || (to - from).is_nan() {
+        return Vec::new();
+    }
+    let back =
+        p.on.along(way, -p.on.dot(way))
+            .along(m, -radius / open)
+            .along(n, -radius / open);
+    STOPS
+        .iter()
+        .map(|s| back.along(way, from + (to - from) * s))
+        .collect()
+}
+
+/// Where a plane cuts a triangle: a point on the line, and the ends along it
+struct Slice {
+    on: Point,
+    low: f64,
+    high: f64,
+}
+
+impl Slice {
+    fn of(t: &Triangle, base: Point, normal: Point, way: Point) -> Self {
+        let mut cut = Self {
+            on: base,
+            low: f64::INFINITY,
+            high: f64::NEG_INFINITY,
+        };
+        for k in 0..3 {
+            let (p, q) = (t.at[k], t.at[(k + 1) % 3]);
+            let (dp, dq) = ((p - base).dot(normal), (q - base).dot(normal));
+            if (dp > 0.0) == (dq > 0.0) {
+                continue;
+            }
+            let x = p.along(q - p, dp / (dp - dq));
+            cut = Self {
+                on: x,
+                low: cut.low.min(x.dot(way)),
+                high: cut.high.max(x.dot(way)),
+            };
+        }
+        cut
+    }
+}
+
+/// Whether solids of two parts have a corner at one place
+pub(crate) fn touching(all: &[Solid]) -> bool {
+    let mut seen: FxHashMap<[u64; 3], Owner> = FxHashMap::default();
+    all.iter().any(|s| {
+        s.mesh
+            .triangles()
+            .iter()
+            .flat_map(|t| t.at)
+            .any(|p| *seen.entry(p.key()).or_insert(s.owner) != s.owner)
+    })
+}
+
+impl Mesh {
+    /// Whether every piece of a clean mesh has material on its inner side and none on its outer one
+    ///
+    /// Nothing crosses in a clean mesh, so one look at a piece tells it for all of it, at a place where no other piece
+    /// touches it. A piece without such a place fills a hollow, and counts as one inside another
+    pub(crate) fn is_nested(&self) -> bool {
+        let triangles = self.triangles();
+        let mut sides: FxHashMap<(u32, u32), u32> = FxHashMap::default();
+        let mut piece = Groups::new(triangles.len());
+        for (i, t) in triangles.iter().enumerate() {
+            for k in 0..3 {
+                let (a, b) = (t.ids[k], t.ids[(k + 1) % 3]);
+                if let Some(&j) = sides.get(&(b, a)) {
+                    piece.join(i as u32, j);
+                }
+                sides.insert((a, b), i as u32);
+            }
+        }
+        let pieces = piece.finish();
+        // the largest triangle has the least rounding, so a look very close to it is safe. A longer step could leave a
+        // thin body
+        let mut order: Vec<(f64, usize)> = triangles
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (t.cross().len(), i))
+            .collect();
+        order.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        let tree = Tree::new(self);
+        let mut seen = vec![false; triangles.len()];
+        for (size, i) in order {
+            let own = pieces[i];
+            if seen[own as usize] {
+                continue;
+            }
+            let t = &triangles[i];
+            let (u, v) = t.sides();
+            let n = t.cross();
+            let middle = t.at[0].along(u, 1.0 / 3.0).along(v, 1.0 / 3.0);
+            if tree.has_other_near(middle, ROUNDING, &pieces, own) {
+                continue;
+            }
+            let step = 1e-7 / size;
+            if tree.turns(middle.along(n, -step)) != 1 || tree.turns(middle.along(n, step)) != 0 {
+                return false;
+            }
+            seen[own as usize] = true;
+        }
+        pieces.iter().all(|&p| seen[p as usize])
+    }
+}
