@@ -8,6 +8,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 pub struct Port {
     pub engine: BooleanEngine,
+    /// How large a gap or a wall is that counts as nothing, in mm. With 0 the library takes 1e-12 of the size of the part
+    pub tolerance: f64,
 }
 
 fn sound(make: impl FnOnce() -> Manifold) -> Result<Manifold, Refusal> {
@@ -24,6 +26,7 @@ impl Library for Port {
             vert_properties: m.places.clone(),
             tri_verts: m.corners.clone(),
             face_id: m.faces.clone(),
+            tolerance: self.tolerance,
             ..MeshGL64::default()
         };
         sound(|| Manifold::from_mesh_gl64(&mesh))

@@ -1,0 +1,77 @@
+namespace from_blood
+
+const USAGE: str = "usage: from_blood PART TOOLS COUNT RESULT"
+
+/// What counts as nothing in mm, as in `cad`
+const SPECK: f64 = 2e-5
+
+extern service Shim {
+    fn body(places: [f64], corners: [u64], faces: [u64], speck: f64) -> u64 = "bm_body"
+    fn cut(bodies: [u64]) -> u64 = "bm_cut"
+    fn mesh(body: u64) -> u64 = "bm_mesh"
+    fn places(mesh: u64) -> u64 = "bm_places"
+    fn sides(mesh: u64) -> u64 = "bm_sides"
+    fn read(mesh: u64, mut places: [f64], mut corners: [u64], mut faces: [u64]) -> u64 = "bm_read"
+    fn drop_body(body: u64) = "bm_drop_body"
+    fn drop_mesh(mesh: u64) = "bm_drop_mesh"
+}
+
+/// The library gave no solid
+struct Refused {}
+
+/// The body in the library, with face numbers from `first`
+fn taken(s: cad.Solid, first: u64) -> u64 needs { Shim } fails { Refused } {
+    let places: Vec<f64> = Vec.with_capacity<f64>(3 * s.points().len())
+    for p in s.points() { for x in [p.x, p.y, p.z] { places.push(x) } }
+    let faces = [first + f.index for f in s.face_numbers()]
+    let body = Shim.body(places, s.corners(), faces, SPECK)
+    if body == 0 { fail Refused {} }
+    body
+}
+
+/// The part without the tools, with the faces of the part and then those of the tools
+fn cut_all(part: cad.Solid, tools: [cad.Solid]) -> cad.Solid needs { Shim } fails { Refused, cad.ShapeError } {
+    let bodies = [taken(part, 0)?].to_vec()
+    let surfaces = part.faces.surfaces.clone()
+    for t in tools {
+        bodies.push(taken(t, surfaces.len())?)
+        for f in t.faces.surfaces { surfaces.push(f.flipped()) }
+    }
+    let made = Shim.cut(bodies)
+    for b in bodies { Shim.drop_body(b) }
+    if made == 0 { fail Refused {} }
+    let mesh = Shim.mesh(made)
+    Shim.drop_body(made)
+    let places: Vec<f64> = Vec.filled(Shim.places(mesh), 0.0)
+    let corners: Vec<u64> = Vec.filled(Shim.sides(mesh), 0u64)
+    let faces: Vec<u64> = Vec.filled(corners.len() / 3, 0u64)
+    let is_read = Shim.read(mesh, mut places, mut corners, mut faces) == 1
+    Shim.drop_mesh(mesh)
+    if !is_read { fail Refused {} }
+    let points = Vec.from_fn<cad.V3>(places.len() / 3) { i => cad.v3(places[3 * i], places[3 * i + 1], places[3 * i + 2]) }
+    let of = [cad.FaceNumber { index: f } for f in faces]
+    cad.Solid.from_triangles(points, corners, .Some(cad.Faces { of, surfaces, names: [], sides: .None }))?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env }
+fails { std.sys.IoError, std.Malformed, std.Overflow, probe.BadFile, cad.ShapeError, Refused } {
+    let args = std.os.args()
+    if args.len() != 4 {
+        std.sys.Stdio.eprintln(USAGE)
+        return 2
+    }
+    let part = {
+        let r = probe.Reader { bytes: std.sys.Fs.read(args[0])?, at: 0 }
+        r.solid()?
+    }
+    let r = probe.Reader { bytes: std.sys.Fs.read(args[1])?, at: 0 }
+    let tools: Vec<cad.Solid> = []
+    for _ in 0..std.num.parse_u64(args[2])? { tools.push(r.solid()?) }
+    let start = std.perf.now_ns()
+    let made = provide { Shim } { cut_all(part, tools)? }
+    std.sys.Stdio.write_out("{\"wall_ms\":${(std.perf.now_ns() - start) / 1000000},\"triangles\":${made.triangle_count()},\"volume\":${made.volume()}}\n")?
+    let bytes = std.bytes.Bytes.new()
+    probe.put_solid(mut bytes, made)?
+    std.sys.Fs.write(args[3], std.bytes.Bytes.into_vec(move bytes))?
+    0
+}

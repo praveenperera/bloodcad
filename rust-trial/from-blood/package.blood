@@ -1,0 +1,21 @@
+/// `from_blood`: calls Manifold from Blood through its C interface, without any Rust
+///
+/// The headers and libraries are those that the crate `manifold3d-sys` builds, copied into `vendor`
+Package {
+    name: "from_blood"
+    entry: "from_blood.main"
+    caps: [.Fs, .Stdio, .Env, .Clock, .Scheduler]
+    deps: [
+        Dep { name: "cad", source: .Path { path: "../../cad" } }
+        Dep { name: "probe", source: .Path { path: "../probe" }, caps: [.Fs, .Stdio, .Env, .Scheduler, .Clock] }
+    ]
+    ffi: Ffi {
+        symbols: ["bm_*"]
+        linux: Link {
+            c_sources: ["shim.c"]
+            include_dirs: ["vendor/include"]
+            lib_dirs: ["vendor"]
+            libs: ["manifoldc", "manifold", "tbb", "stdc++", "m"]
+        }
+    }
+}

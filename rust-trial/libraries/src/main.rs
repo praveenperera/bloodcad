@@ -210,6 +210,19 @@ fn run<L: Library>(l: &L, args: &[String]) -> Result<(), Error> {
     Ok(())
 }
 
+/// Writes a solid as STL in 32-bit numbers with the writer of the kernel, which refuses what a file cannot hold
+fn write_stl(solid: &str, stl: &str) -> Result<(), Error> {
+    let s = Reader::new(&fs::read(solid)?).solid()?;
+    match s.to_stl() {
+        Ok(bytes) => {
+            fs::write(stl, bytes)?;
+            println!("written");
+        }
+        Err(e) => println!("refused: {e:?}"),
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), Error> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let rest = args.get(1..).unwrap_or_default();
@@ -226,9 +239,16 @@ fn main() -> Result<(), Error> {
         #[cfg(feature = "cpp")]
         Some("cpp-tidy") => run(&cpp::Cpp { precision: cpp::Precision::Finest, tidy: Some(2e-5) }, rest),
         #[cfg(feature = "port")]
-        Some("port") => run(&port::Port { engine: manifold_rust::types::BooleanEngine::Exact }, rest),
+        Some("port") => run(&port::Port { engine: manifold_rust::types::BooleanEngine::Exact, tolerance: 0.0 }, rest),
         #[cfg(feature = "port")]
-        Some("port-robust") => run(&port::Port { engine: manifold_rust::types::BooleanEngine::Robust }, rest),
+        Some("port-speck") => {
+            run(&port::Port { engine: manifold_rust::types::BooleanEngine::Exact, tolerance: 2e-5 }, rest)
+        }
+        #[cfg(feature = "port")]
+        Some("port-robust") => {
+            run(&port::Port { engine: manifold_rust::types::BooleanEngine::Robust, tolerance: 0.0 }, rest)
+        }
+        Some("stl") if rest.len() == 2 => write_stl(&rest[0], &rest[1]),
         _ => Err(Error::Usage),
     }
 }
