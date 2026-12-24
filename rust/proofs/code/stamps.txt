@@ -4,6 +4,7 @@ tree crates/kernel/src/tree.rs fn turn_of 16d3b46ed2c022ea
 tree crates/kernel/src/tree.rs fn collect 627a586d3148862c
 tree crates/kernel/src/tree.rs fn collect_unless 5d938479ae9337d2
 tree crates/kernel/src/bounds.rs fn touches be0166fd73b935e4
+tree crates/kernel/src/bounds.rs fn join 3551e1a80d5b18ed
 sides crates/kernel/src/solid.rs fn of d46426983fa96866
 sides crates/kernel/src/solid.rs fn part_fans 36bdd3615a4edbf3
 joins crates/kernel/src/clip.rs fn settle_joins e6e6f98296ad4837
