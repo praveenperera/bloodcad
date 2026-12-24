@@ -5,10 +5,10 @@ use std::path::Path;
 use std::time::Duration;
 
 use bloodcad::{Answer as Found, Fault, FaultPlace, Limits, Report, Solid, Verdict};
-use bloodcad_lang::InputInfo;
 use bloodcad_lang::diagnostic::Code;
 use bloodcad_lang::json::Json;
 use bloodcad_lang::source::Source;
+use bloodcad_lang::{InputInfo, hint_of};
 
 use crate::model::{Build, EdgeBuild, Judged, Misnamed, Written};
 use crate::{Answer, End};
@@ -463,7 +463,7 @@ fn fault_text(out: &mut String, fault: &Fault) {
             let _ = writeln!(out, "  {name}: {value}");
         }
     }
-    for hint in &fault.hints {
+    if let Some(hint) = hint_of(fault) {
         let _ = writeln!(out, "  hint: {hint}");
     }
 }
@@ -489,9 +489,6 @@ fn fault_json(fault: &Fault) -> Json {
             Json::text_or_null(fault.required.map(|own| own.to_string())),
         ),
         ("place", Json::text_or_null(place)),
-        (
-            "hint",
-            Json::text_or_null((!fault.hints.is_empty()).then(|| fault.hints.join(". "))),
-        ),
+        ("hint", Json::text_or_null(hint_of(fault))),
     ])
 }

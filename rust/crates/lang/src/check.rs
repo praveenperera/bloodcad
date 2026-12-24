@@ -828,7 +828,7 @@ impl Checker<'_> {
         );
         Err(self.tell(
             Diagnostic::new(ErrorCode::TooDeep, span, message)
-                .hint("put what belongs together into a `struct`, and many of a kind into a list"),
+                .hint("put many of a kind into a list, and hand what does not belong together on by itself"),
         ))
     }
 
@@ -1025,6 +1025,7 @@ impl Checker<'_> {
             }
             Progress::Waiting => item.syntax.take(),
         };
+        let declared = item.span;
         item.progress = Progress::Active;
         let ty = match syntax {
             Some(Item::Struct(own)) => self
@@ -1066,6 +1067,7 @@ impl Checker<'_> {
             }
             _ => Err(Told),
         };
+        let ty = ty.and_then(|ty| self.in_bounds(&ty, declared).map(|()| ty));
         if let Some(item) = self.types.get_mut(name) {
             item.progress = Progress::Done(ty.clone());
         }

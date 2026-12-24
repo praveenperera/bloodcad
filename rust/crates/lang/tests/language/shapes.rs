@@ -343,3 +343,27 @@ let _rows = dbg(file.read_heights(.Brightness)?.rows())";
         ["4", "4"]
     );
 }
+
+#[test]
+fn a_file_with_two_bodies_says_how_to_take_one() {
+    let block = |at: f64| {
+        let center = Point3::new(mm(at), mm(0.0), mm(0.0));
+        Solid::block(mm(10.0), mm(10.0), mm(10.0), center).expect("a block")
+    };
+    let stl = write_stl_text(&[block(0.0), block(30.0)], "two").expect("a file");
+    let refused = told_with(
+        stl.as_bytes(),
+        "let _one = file.read_stl(unit: .Millimeter)?.solid()?",
+    )
+    .unwrap_err();
+    assert!(
+        refused.contains("it has 2 bodies") && refused.contains("`solids()?` the bodies of a part"),
+        "{refused}"
+    );
+    let lines = "let bodies = for own in file.read_stl(unit: .Millimeter)?.parts() { join_all(own.solids()?)? }
+let _all = dbg(join_all(bodies)?.volume())";
+    assert_eq!(
+        told_with(stl.as_bytes(), lines).expect("the file is right"),
+        ["2000mm3"]
+    );
+}

@@ -95,7 +95,7 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "",
         ),
         Code::BadInput => (
-            "An input is a size that the caller may change. It has a text for the reader, a default, and a range with both ends that all work. For a Text the range counts characters. Bool, Font and enums have none.",
+            "An input is a size that the caller may change. It has a text for the reader, a default, and a range with both ends that all work. For a Text the range counts characters. Bool, Font, File and enums have none.",
             "input depth: Length = 5mm",
             "/// Outside, from front to back\ninput depth: Length = 5mm in 1mm..=9mm",
         ),
@@ -313,6 +313,11 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "All texts of a run together may have 10 million letters. A loop that puts a text into itself doubles it each time.",
             "let long = for i in 0..60 with long = \"ab\" { \"{long}{long}\" }",
             "let long = for i in 0..5 with long = \"ab\" { \"{long}{long}\" }",
+        ),
+        Code::TooMuchMemory => (
+            "A run may take 4 GB of memory. A loop that keeps many solids, height maps or files in a list needs that much. Read a file once and use its value again.",
+            "",
+            "",
         ),
         Code::Geometry => (
             "A step of the geometry gave a fault, whose own code says more.",

@@ -15,6 +15,7 @@ use bloodcad_units::{
 };
 
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
+use crate::hint::hint_of;
 use crate::kinds::{AnyCode, Code, Element, Elements, Kind, KindId, Text, Variant};
 use crate::lexer::MOST_INT;
 use crate::machine::{Cause, Flow, GrowingList, Machine, Raised, Real, halt};
@@ -119,7 +120,7 @@ pub fn raised_problem(raised: &Raised) -> Diagnostic {
                 FaultPlace::Space(at) => at.to_string(),
             });
             problem.details.extend(place.map(|place| ("near", place)));
-            problem.hint = (!fault.hints.is_empty()).then(|| fault.hints.join(". "));
+            problem.hint = hint_of(fault);
             problem
         }
     };
@@ -738,7 +739,7 @@ macro_rules! callable {
                     let _ = codes;
                     let call = Rc::clone(&call);
                     Some(Kind::any(Code::new(move |machine| {
-                        machine.step(span)?;
+                        machine.call(span)?;
                         $(let $code = $value::from_held($code.run(machine)?, machine, span)?;)*
                         call($($code),*).held(machine, span)
                     })))

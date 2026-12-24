@@ -111,7 +111,7 @@ fn meshes(all: &mut Registry) {
             None => MeshFile::glb(&file.0),
         },
     );
-    all.function("solid", "all parts of the file as one solid. A mesh that is open or passes through itself is refused", ["mesh"], |own: MeshFile| own.solid());
+    all.function("solid", "the only body of the file as a solid. A file with more has them in `parts`. A mesh that is open or passes through itself is refused", ["mesh"], |own: MeshFile| own.solid());
     all.function(
         "parts",
         "the parts of the file, one by one",
@@ -138,7 +138,7 @@ fn meshes(all: &mut Registry) {
     );
     all.function(
         "solid",
-        "the part as one solid",
+        "the only body of the part as a solid",
         ["part"],
         |own: ScannedPart| own.solid(),
     );

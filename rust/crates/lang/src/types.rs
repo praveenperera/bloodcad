@@ -51,6 +51,8 @@ pub struct Record {
     pub fields: Vec<(Rc<str>, Type)>,
     /// How many values lie inside of each other in it
     depth: u32,
+    /// How many values lie in it, counted all the way down
+    parts: usize,
     can_hold_failure: bool,
 }
 
@@ -59,11 +61,14 @@ impl Record {
     pub fn new(name: Rc<str>, fields: Vec<(Rc<str>, Type)>) -> Self {
         let depths = fields.iter().map(|(_, ty)| ty.depth());
         let depth = depths.max().unwrap_or(0).saturating_add(1);
+        let parts = fields.iter().map(|(_, ty)| ty.parts());
+        let parts = parts.fold(1, usize::saturating_add);
         let can_hold_failure = fields.iter().any(|(_, ty)| ty.can_hold_failure());
         Self {
             name,
             fields,
             depth,
+            parts,
             can_hold_failure,
         }
     }
@@ -172,13 +177,21 @@ impl Type {
         inside.saturating_add(1)
     }
 
-    /// How many types it takes to write it
+    /// How many values one of it has, counted all the way down
     fn parts(&self) -> usize {
         match self {
             Self::List(inner) | Self::Option(inner) | Self::Result(inner) => {
                 inner.parts().saturating_add(1)
             }
             Self::Tuple(parts) => parts.iter().map(Self::parts).fold(1, usize::saturating_add),
+            Self::Struct(record) => record.parts,
+            // a value has the fields of one case
+            Self::Enum(choice) => choice
+                .cases
+                .iter()
+                .map(|case| case.parts)
+                .max()
+                .unwrap_or(1),
             _ => 1,
         }
     }
@@ -191,7 +204,7 @@ impl Type {
         self.parts() > Self::MOST_PARTS || self.depth() > Self::MOST_DEPTH
     }
 
-    /// The most types that it takes to write one
+    /// The most values that one of it has, counted all the way down
     pub const MOST_PARTS: usize = 100;
     /// The most values that lie inside of each other
     pub const MOST_DEPTH: u32 = 32;

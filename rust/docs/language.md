@@ -74,7 +74,7 @@ fn screw_hole(screw: Screw, thick: Length) -> Result<Solid> {
 
 The order of the items does not matter. `fn build() -> Result<Design>` is where a run starts. Inputs and `printer` can be read
 everywhere. Every input has a text, a default and, where its type has an order, a range that holds both ends. They are plain values that
-read no other input and no `printer`, also not through a function. For a `Text` the range counts characters. A `Font` names a file, seen
+read no other input and no `printer`, also not through a function. For a `Text` the range counts characters. A `Font` or a `File` names a file, seen
 from the folder of the model. A path that the caller gives goes from where the command runs. The digest of a design covers what the file holds.
 
 ## Values and types
@@ -226,7 +226,7 @@ fn build() -> Result<Design> {
 | File | Call | Then |
 | --- | --- | --- |
 | SVG, DXF | `file.read_svg()?`, `file.read_dxf(layer: "cut")?` | `.drawing()?`, or `.outlines()` one by one |
-| STL, OBJ | `file.read_stl(unit: .Millimeter)?`, `file.read_obj(unit)?` | `.solid()?`, or `.parts()` one by one |
+| STL, OBJ | `file.read_stl(unit: .Millimeter)?`, `file.read_obj(unit)?` | `.solid()?` for a file with one body, or `.parts()` one by one |
 | 3MF, GLB | `file.read_3mf()?`, `file.read_glb()?` | the same |
 | PNG as heights | `file.read_heights()?` | a map for a texture |
 
@@ -269,8 +269,9 @@ Some shapes have no exact step. These work on a grid of cells:
 
 ## Limits
 
-A run has a budget of steps, list elements, text length, triangles and time. A model that needs more stops with the code of the limit. A number
-that grows past what a computer can hold stops it too. A type holds at most 100 parts, counted all the way down, and a `match` is refused
+A run has a budget of steps, list elements, text length, triangles, memory and time. A model that needs more stops with the code of the limit. A number
+that grows past what a computer can hold stops it too. A type holds at most 100 values, counted all the way down
+through tuples and records, with a list as one more than what one element has, and a `match` is refused
 when its cases are too many to look through. The clock, the network
 and chance cannot be reached. A model reads only the files that its inputs name.
 
