@@ -251,6 +251,11 @@ told. The part is not treated and stays at 23 °C:
 The 12 without untreated bars are the ones from above whose values hold for a part that is treated as their bars were.
 They are never in the same number as the first 12.
 
+**No product has enough for a load that stays**, not even for an hour. For the first 12 products one test would change
+that: at least three printed bars of the product, not treated, that hold a load at 23 °C for as long as somebody asks.
+For a load along the layers these are flat bars with crossed lines, and for a load across the layers bars printed
+standing up. All others need a pull test as well.
+
 ### Where the catalog says less than its sources
 
 122 documents are behind the 748 values. 121 could be opened, and 740 of the quotes stand in them word for word. Five
@@ -271,17 +276,17 @@ confirmed. No value had its directions mixed up. What the sheets say and the cat
 
 ### Are prints always the weakest across their layers?
 
-In every test that we have, yes. `layers` lists all 72 pairs of tests along and across the layers on the same plastic in
-the same state, 53 of pulls and 19 of bends. Across them the bars took 5 % to 88 % less, and never more:
+Weaker in all 72 pairs, but only 3 name crossed lines and none lines square to the pull. `layers` lists all 72 pairs of
+tests along and across the layers on the same plastic in the same state, 53 of pulls and 19 of bends. Across them the
+bars took 5 % to 88 % less, and never more:
 
 ```sh
 cargo run -p bloodcad-filaments-update -- layers
 ```
 
-That is no law. The closest are Overture PETG with 45.7 against 47.9 MPa, whose `±` overlap. Only one source, on PETG
-PrimaSelect, has crossed lines beside bars across the layers. The others do not say how the lines ran, and none has
-lines square to the pull. So for crossed and square lines it is an assumption that nothing here speaks against, and not
-proven.
+That is no law. The closest are Overture PETG with 45.7 against 47.9 MPa, whose `±` overlap. The 3 pairs with crossed
+lines are from one source, on PETG PrimaSelect. The other sources do not say how the lines ran. So for crossed and
+square lines it is an assumption that nothing here speaks against, and not proven.
 
 ### What nobody has measured, as far as we know
 
