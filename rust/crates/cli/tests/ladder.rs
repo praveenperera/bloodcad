@@ -83,7 +83,7 @@ const TOP: usize = 5;
 const BACK: usize = 4;
 
 /// None of the exact numbers comes from the engine
-fn listed() -> [Listed; 5] {
+fn listed() -> [Listed; 6] {
     // the tongue ends at 76 degrees. It is the inner 1.1 mm of a wall of 2.4 mm, whose outer radius
     // grows from 26 mm at 42 degrees to 34 mm at 138 degrees, around a middle that is 330 mm from
     // the axle
@@ -144,6 +144,14 @@ fn listed() -> [Listed; 5] {
                     },
                 },
             ],
+        },
+        // the flange is 4 mm thick, from x = 45 to 49. Without a disk of 0.01 mm and 1665 mm2 the
+        // middle lies here
+        Listed {
+            case: "hose-elbow",
+            reason: "the reference lets the flange start 0.01 mm earlier than the request says, so that it meets the pipe",
+            facts: (26, "Dec 24, 2026"),
+            values: one("part", ExactValue::Center([20.4609, 0.0, 25.6423])),
         },
         // the distance to the nearest point of the half ellipses that the request gives for each
         // place along the spine, found by a search on that formula alone
@@ -624,7 +632,7 @@ fn the_ladder_agrees_with_the_reference() {
         let name = path.file_stem().expect("a name").to_string_lossy();
         models.push((name.into_owned(), path.clone()));
     }
-    assert!(models.len() >= 39, "{models:?}");
+    assert!(models.len() >= 47, "{models:?}");
 
     let out = TempDir::new().expect("a folder");
     thread::scope(|scope| {
