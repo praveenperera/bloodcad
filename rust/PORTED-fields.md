@@ -80,6 +80,8 @@ before: 3,000 parts with 118,891 places, 0 wrong. It takes a refusal as right on
   run straight there
 - **A plane in the open air between two bodies is refused for both ways.** Blood refuses to make such a part longer, but moves its
   bodies closer for a distance below zero
+- **Knots that tear a ring open or leave a control point without any pull are refused.** Blood takes them at the ends, and fills a torn
+  ring as if it were whole
 - **A stretched part from a grid keeps the error of its faces**
 - More refusals carry a place, such as a guide that misses an outline
 

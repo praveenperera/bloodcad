@@ -175,6 +175,79 @@ fn control_points_that_make_no_surface_are_refused() {
 }
 
 #[test]
+fn knots_that_tear_a_surface_or_drop_a_control_point_are_refused() {
+    // a ring of four points in two rows. Its first and last knot are one place on the ring
+    let ring: Vec<Vec<V3>> = [0.0, 10.0]
+        .iter()
+        .map(|&z| {
+            let around = [(10.0, 0.0), (0.0, 10.0), (-10.0, 0.0), (0.0, -10.0)];
+            around.iter().map(|&(x, y)| v3(x, y, z)).collect()
+        })
+        .collect();
+    let around = |knots: &[f64]| {
+        let options = ControlOptions {
+            ends: RINGS,
+            knots_along: Some(knots.to_vec()),
+            ..degrees(2, 1)
+        };
+        FreeSurface::from_controls(&ring, &options)
+    };
+    for torn in [
+        [0.0, 0.0, 0.0, 0.5, 1.0],
+        [0.0, 0.0, 0.5, 1.0, 1.0],
+        [0.0, 0.5, 1.0, 1.0, 1.0],
+        [0.0, 0.5, 0.5, 0.5, 1.0],
+        // the length of this round is not a round number
+        [0.1, 0.1, 0.3, 0.9, 0.9],
+    ] {
+        assert_eq!(kind_of(around(&torn)), BadKnots, "{torn:?}");
+    }
+    // as often as the degree gives a corner, and the ring stays closed
+    for whole in [
+        [0.0, 0.0, 0.5, 0.75, 1.0],
+        [0.0, 0.25, 0.5, 1.0, 1.0],
+        [0.0, 0.5, 0.5, 0.75, 1.0],
+        [0.1, 0.3, 0.7, 0.9, 0.9],
+    ] {
+        let s = around(&whole).unwrap();
+        let ends = [0.0, 1.0].map(|u| s.spot(u, 0.5).unwrap().at);
+        assert_near(ends[0].distance_to(ends[1]), 0.0, 1e-9);
+        let filled = s.filled(coarse()).unwrap();
+        assert_sound(&filled);
+        assert!(filled.volume() > 1000.0 && filled.volume() < 2000.0);
+    }
+
+    // rows of five points at x = 0 to 20
+    let sheet: Vec<Vec<V3>> = [0.0, 10.0]
+        .iter()
+        .map(|&y| (0..5u8).map(|i| v3(5.0 * f64::from(i), y, 0.0)).collect())
+        .collect();
+    let open = |knots: [f64; 8]| {
+        let options = ControlOptions {
+            knots_along: Some(knots.to_vec()),
+            ..degrees(2, 1)
+        };
+        FreeSurface::from_controls(&sheet, &options)
+    };
+    for lost in [
+        [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+        [0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 2.0, 2.0],
+        [-1.0, 0.0, 0.0, 0.0, 1.0, 2.0, 2.0, 2.0],
+        [0.0, 0.0, 0.0, 1.0, 2.0, 2.0, 2.0, 2.0],
+        [0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 2.0, 2.0],
+    ] {
+        assert_eq!(kind_of(open(lost)), BadKnots, "{lost:?}");
+    }
+    let full = open([0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 2.0]).unwrap();
+    let ends = [0.0, 1.0].map(|u| full.spot(u, 0.5).unwrap().at.x);
+    assert_eq!(ends, [0.0, 20.0]);
+    // knots that go on beyond the ends make a surface that ends before its outer points
+    let short = open([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]).unwrap();
+    let ends = [0.0, 1.0].map(|u| short.spot(u, 0.5).unwrap().at.x);
+    assert_eq!(ends, [2.5, 17.5]);
+}
+
+#[test]
 fn a_flat_surface_keeps_the_curves_of_its_border() {
     // a quarter of a ring with radii of 10 and 20 mm
     let points: Vec<Vec<V3>> = [20.0, 10.0]
