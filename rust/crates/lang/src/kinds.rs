@@ -328,6 +328,14 @@ kinds! { $
         Corner AllCorner corner all_corner: bloodcad::Corner,
         Faces AllFaces faces all_faces: bloodcad::Faces,
         Edges AllEdges edges all_edges: bloodcad::Edges,
+        FeatureFinder FeatureFinders feature_finder all_feature_finder: crate::sdk::FeatureFinder,
+        Feature Features feature all_feature: bloodcad::Feature,
+        Bore Bores bore all_bore: bloodcad::Bore,
+        Implicit Implicits implicit all_implicit: crate::sdk::Implicit,
+        Graded AllGraded graded all_graded: crate::sdk::Graded,
+        Skin Skins skin all_skin: bloodcad::Skin,
+        Unrolled AllUnrolled unrolled all_unrolled: bloodcad::Unrolled,
+        Balance Balances balance all_balance: bloodcad::Balance,
     }
 }
 

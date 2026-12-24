@@ -5,8 +5,9 @@
 use std::rc::Rc;
 
 use bloodcad::{
-    Axis, Bounds3, Direction, EdgeShape, Fault, FaultCode, FaultPlace, Fit, Plane, Point2, Point3,
-    Printer, RoundLetters, Summary, Surface, TextAlign, TextRoom,
+    Axis, BoreEnd, BoreStep, Bounds3, Direction, EdgeShape, Fault, FaultCode, FaultPlace,
+    FeatureKind, Fit, HoleEnd, LatticeSurface, MainBox, OutlineShape, Plane, Point2, Point3,
+    Printer, Projected, RoundLetters, ShaftFlat, Solid, Summary, Surface, TextAlign, TextRoom,
 };
 use bloodcad_units::{
     Angle, Area, Density, Force, Length, Mass, Pressure, Time, Torque, Typed, Volume,
@@ -269,6 +270,8 @@ macro_rules! closed {
 }
 
 closed! {
+    BoreEnd, "BoreEnd", [BoreEnd::Level, BoreEnd::Sloped, BoreEnd::Uneven].map(|own| (own, format!("{own:?}")));
+    LatticeSurface, "LatticeSurface", [LatticeSurface::Gyroid, LatticeSurface::SchwarzP, LatticeSurface::Diamond].map(|own| (own, format!("{own:?}")));
     WhichFault, "FaultCode", WhichFault::all();
     Fit, "Fit", Fit::ALL.map(|fit| (fit, format!("{fit:?}")));
     TextAlign, "TextAlign", [TextAlign::Left, TextAlign::Center, TextAlign::Right].map(|own| (own, format!("{own:?}")));
@@ -346,6 +349,44 @@ open_enums! {
             Round(center: Point3, axis: Direction, radius: Length, whole: bool) [EdgeShape::Round { center, axis, radius, whole }];
         "any other curve" Curved() [EdgeShape::Curved];
     }
+    FeatureKind {
+        "a round hole. `depth` runs from the mouth to the floor without its tip, or to the other side"
+            Hole(radius: Length, depth: Length, mouth: HoleEnd, floor: HoleEnd) [FeatureKind::Hole { radius, depth, mouth, floor }];
+        "a hole with two half circles as ends. `length` is all of it, and an `open` one leaves the part on one side"
+            Slot(width: Length, length: Length, depth: Length, through: bool, open: bool) [FeatureKind::Slot { width, length, depth, through, open }];
+        "another hole with upright walls" Pocket(shape: OutlineShape, depth: Length, through: bool) [FeatureKind::Pocket { shape, depth, through }];
+        "a round pin, or a part that is round itself" Boss(radius: Length, height: Length) [FeatureKind::Boss { radius, height }];
+        "another block with upright walls on a flat face" Post(shape: OutlineShape, height: Length) [FeatureKind::Post { shape, height }];
+        "a rounded edge. An `inner` one fills a corner between two walls"
+            Round(radius: Length, inner: bool, length: Length) [FeatureKind::Round { radius, inner, length }];
+        "an edge that was cut off, `width` across. An `inner` one fills a corner"
+            Chamfer(width: Length, inner: bool, length: Length) [FeatureKind::Chamfer { width, inner, length }];
+        "the side of a cone from the radius `from` at its place to the other one"
+            Cone(from: Length, to: Length, height: Length, around: Angle, hollow: bool) [FeatureKind::Cone { from, to, height, around, hollow }];
+        "a ball or a part of one" Ball(radius: Length, hollow: bool) [FeatureKind::Ball { radius, hollow }];
+        "a ring or a bent pipe, with the radius of its middle line and that of the tube"
+            Ring(ring: Length, tube: Length, hollow: bool) [FeatureKind::Ring { ring, tube, hollow }];
+        "a part of a cylinder that is neither a hole nor a rounded edge"
+            Arc(radius: Length, angle: Angle, height: Length, hollow: bool) [FeatureKind::Arc { radius, angle, height, hollow }];
+    }
+    HoleEnd {
+        "it opens there" Open() [HoleEnd::Open];
+        "a flat step for the head of a cap screw" Counterbore(radius: Length, depth: Length) [HoleEnd::Counterbore { radius, depth }];
+        "a cone for a flat head screw, with the radius at its mouth and its full angle"
+            Countersink(radius: Length, angle: Angle) [HoleEnd::Countersink { radius, angle }];
+        "a flat floor" Flat() [HoleEnd::Flat];
+        "the tip that a drill leaves, with its full angle" Pointed(angle: Angle) [HoleEnd::Pointed { angle }];
+        "a floor like the inside of a ball" Ball() [HoleEnd::Ball];
+        "a step into a narrower hole on the same axis. It is `open` when a drill could leave through that one"
+            Narrower(radius: Length, open: bool) [HoleEnd::Narrower { radius, open }];
+        "closed by something else, such as a slope" Closed() [HoleEnd::Closed];
+    }
+    OutlineShape {
+        "equal sides at equal angles, with the size from flat to flat" Regular(sides: usize, across: Length) [OutlineShape::Regular { sides, across }];
+        "`width` is the shorter side" Rectangle(width: Length, length: Length) [OutlineShape::Rectangle { width, length }];
+        "anything else with so many flat sides, and the box along its longest side"
+            Other(sides: usize, width: Length, length: Length) [OutlineShape::Other { sides, width, length }];
+    }
 }
 
 macro_rules! open_structs {
@@ -374,12 +415,12 @@ macro_rules! open_structs {
 
 open_structs! {
     Summary {
-        "separate bodies" bodies: i64 = |own: &Self| whole(own.bodies);
-        "separate surfaces, with those around cavities" surfaces: i64 = |own: &Self| whole(own.surfaces);
-        "faces" faces: i64 = |own: &Self| whole(own.faces);
-        "edges between faces" edges: i64 = |own: &Self| whole(own.edges);
-        "corners where edges end" corners: i64 = |own: &Self| whole(own.corners);
-        "triangles" triangles: i64 = |own: &Self| whole(own.triangles);
+        "separate bodies" bodies: usize = |own: &Self| own.bodies;
+        "separate surfaces, with those around cavities" surfaces: usize = |own: &Self| own.surfaces;
+        "faces" faces: usize = |own: &Self| own.faces;
+        "edges between faces" edges: usize = |own: &Self| own.edges;
+        "corners where edges end" corners: usize = |own: &Self| own.corners;
+        "triangles" triangles: usize = |own: &Self| own.triangles;
         "the smallest box around it" bounds: Bounds3 = |own: &Self| own.bounds;
     }
     TextRoom {
@@ -388,12 +429,47 @@ open_structs! {
         "from the first baseline up to the top of the first line" above: Length = |own: &Self| own.above;
         "from the last baseline down to the bottom of the last line, above zero" below: Length = |own: &Self| own.below;
     }
+    BoreStep {
+        "the radius where it starts" from: Length = |own: &Self| own.from;
+        "the radius where it ends, another one only on a cone" to: Length = |own: &Self| own.to;
+        "how long it is along the axis" length: Length = |own: &Self| own.length;
+    }
+    ShaftFlat {
+        "how far it is from the axis" off: Length = |own: &Self| own.off;
+        "the way that it looks" toward: Direction = |own: &Self| own.toward;
+        "where it starts along the axis" from: Length = |own: &Self| own.along[0];
+        "where it ends along the axis" to: Length = |own: &Self| own.along[1];
+        "how wide it is across the shaft" width: Length = |own: &Self| own.width;
+        "whether it reaches from one round side to the other" whole: bool = |own: &Self| own.whole;
+    }
+    Projected {
+        "the part with the drawing" solid: Solid = |own: &Self| own.solid.clone();
+        "how many times as long a line gets where the surface leans the most" longest_stretch: f64 = |own: &Self| own.longest_stretch;
+        "the least height or depth, measured square to the surface" least_depth: Length = |own: &Self| own.least_depth;
+    }
+    MainBox {
+        "its middle" center: Point3 = |own: &Self| own.center;
+        "the way along its longest side" along: Direction = |own: &Self| own.axes[0];
+        "the way along its middle side" across: Direction = |own: &Self| own.axes[1];
+        "the way along its shortest side" up: Direction = |own: &Self| own.axes[2];
+        "its longest side" length: Length = |own: &Self| own.size[0];
+        "its middle side" width: Length = |own: &Self| own.size[1];
+        "its shortest side" height: Length = |own: &Self| own.size[2];
+    }
 }
 
 /// A count of the SDK
-pub fn whole(count: usize) -> i64 {
-    // the SDK gives its largest number for a count without an end, and a model can still add to the largest one here
-    i64::try_from(count).unwrap_or(MOST_INT).min(MOST_INT)
+impl Given for usize {
+    type Held = i64;
+
+    fn ty() -> Type {
+        Type::Whole
+    }
+
+    fn to_held(self, _: &mut Machine, _: Span) -> Flow<i64> {
+        // the SDK gives its largest number for a count without an end, and a model can still add to the largest one here
+        Ok(i64::try_from(self).unwrap_or(MOST_INT).min(MOST_INT))
+    }
 }
 
 /// Two answers of one call

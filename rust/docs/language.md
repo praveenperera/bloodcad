@@ -170,6 +170,64 @@ fn build() -> Result<Design> {
 
 `bloodcad calls FaceFinder` lists all conditions, `bloodcad calls Solid` all questions to a solid, and `bloodcad calls Surface` the cases.
 
+## Holes, bosses and slots
+
+`solid.features()` tells what a part has by its shape alone: holes, slots, pockets, bosses, posts, rounded edges and chamfers.
+
+```bcad
+//! A plate whose holes get a wider mouth, wherever they are
+
+/// Along the plate
+input width: Length = 60mm in 40mm..=200mm
+
+fn build() -> Result<Design> {
+    let plate = box(width, depth: 40mm, height: 8mm, center: (0mm, 0mm, 0mm))?
+    let drill = cylinder(radius: 2.1mm, height: 10mm, at: (0mm, 0mm, -5mm))?
+    let drilled = plate.cut_all([drill.moved((-15mm, 0mm, 0mm))?, drill.moved((15mm, 0mm, 0mm))?])?
+
+    let holes = drilled.find_features(features().holes().through().with_radius(2.1mm))?
+    let part = for hole in holes with part = drilled {
+        match hole.kind() {
+            .Hole(radius, mouth: .Open, ..) => {
+                // from inside of the hole to a little outside of the face
+                let mouth = hole.at()
+                part.cut(cone(bottom: radius, top: radius + 2.5mm, height: 2.5mm, at: (mouth.x, mouth.y, mouth.z - 2mm))?)?
+            }
+            _ => return Err(fault("a hole has a mouth already"))
+        }
+    }
+    design(parts: [part("plate", part)?])
+}
+```
+
+- `find_feature`, `find_features` and `solid.features(..)` work like those of faces. `with_radius` takes a radius and not the diameter of a drill
+- `hole.at()` is the middle of its mouth, `boss.at()` that of its foot. `axis()` is the way that a drill goes, or up the boss
+- `feature.kind()` is an enum with all sizes, `feature.faces()` its walls and floor for a step that works on faces, and `feature.bore()` the whole
+  hole or shaft with all its widths. `solid.flats_on(boss)` gives the flats of a shaft
+- A hole goes through only when a drill could leave on the other side
+
+## Drawings on faces
+
+- `solid.skin_at(at: point, up: Z)?` is a place on a flat face, a cylinder, a cone, a ball, a ring or the side of a vase, from outside or in a hole.
+  `solid.raised(drawing, on: skin, height: 0.6mm)?`, `engraved(.., depth: 0.6mm)` and `pierced(drawing, on: skin)` follow the face from there
+- `solid.raised_along(drawing, from: plane, height)?` and `engraved_along` let a drawing fall onto a part of any shape. The part is the `solid` of
+  what they give, beside `longest_stretch` and `least_depth`
+- `solid.unrolled_at(at, up)?` gives the edge of a face as a flat `outline()`, and its `skin()` lays a changed one back
+- `solid.balance(1.24g/cm3)?` has the `mass()` and the `center()`, and `balance_of([a, b])?` takes two materials as one
+
+## Blends and lattices
+
+Some shapes have no exact step. These work on a grid of cells:
+
+- `solid.blend(other, radius: 2mm)?` joins two solids with a round seam. `beside: faces` keeps flat faces free
+- `solid.infilled(lattice(.Gyroid, period: 8mm, wall: 1mm)?, wall: 1.2mm, cell: 0.4mm)?` puts a lattice into a closed wall, `latticed` leaves the
+  wall away, and `struts` makes bars. A `wall` can change with the place: `graded_along(axis, from: 0mm, to: 20mm, first: 2mm, last: 1mm)`
+- `voxel_shell` hollows, `voxel_offset` grows or shrinks, and `voxel_join`, `voxel_cut` and `voxel_common` are for solids that the exact steps refuse
+- `implicit_sphere`, `implicit_box`, `capsule`, `sweep` and others are shapes given by distances. They join with `smooth_join(other, width: 2mm)?`
+  and become a solid with `to_solid(cell: 0.4mm)?`. `bloodcad calls Implicit` lists them
+- A wall, bar or gap needs two cells, and a thinner one is refused. Half the cell takes 8 times the memory. The grid rounds sharp edges, so cut
+  holes for screws afterwards. A check that is closer than the error of the grid gets no answer
+
 ## Text and long parts
 
 - `font.draw(text, size, align: .Center)?` gives a `Drawing` from an `input font: Font = "file.ttf"`. Let raised letters begin a little inside of
