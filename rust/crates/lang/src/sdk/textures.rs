@@ -1,11 +1,11 @@
 //! Grooves for a hand, and pictures of heights on a face
 
 use bloodcad::{
-    Direction, Grip, GripEnd, GripPattern, Gripped, HeightMap, Length, OpenEnds, Point3, Skin,
-    Solid, Texture, TextureSpan, Textured, WholeSkin,
+    Direction, FreeSkin, FreeSurface, Grip, GripEnd, GripPattern, Gripped, HeightMap, Length,
+    OpenEnds, Point3, Skin, Solid, Texture, TextureSpan, Textured, WholeSkin,
 };
 
-use super::{Describe, counted};
+use super::{Describe, corner, counted, flat_corner};
 use crate::host::{Lists, Registry};
 
 /// A count from a model that the step turns into a number of its own
@@ -69,6 +69,16 @@ impl Describe for Reach {
     }
 }
 
+impl Describe for FreeSkin {
+    fn describe(&self) -> String {
+        format!(
+            "FreeSkin(at: {}, size: {})",
+            corner(self.spot()),
+            flat_corner(self.size())
+        )
+    }
+}
+
 /// How a texture lies on its face, as the last arguments of a call that makes one
 struct Look {
     span: Reach,
@@ -109,6 +119,7 @@ pub(super) fn register(all: &mut Registry) {
     grips(all);
     maps(all);
     textures(all);
+    free_textures(all);
 }
 
 fn grips(all: &mut Registry) {
@@ -226,7 +237,7 @@ fn textures(all: &mut Registry) {
     );
     all.function(
         "engraved_texture",
-        "a height map that goes into a face. A 0 lies deepest, and a 1 just below the surface",
+        "a height map that goes into a face. A 0 lies deepest, and a 1 just below the surface. `relief` is how deep a 0 lies, or 0.6 mm",
         [
             "solid",
             "map",
@@ -261,4 +272,55 @@ fn textures(all: &mut Registry) {
         },
     );
     all.open::<Textured>();
+}
+
+fn free_textures(all: &mut Registry) {
+    all.function(
+        "skin_at",
+        "a place on a free surface for a texture, this far along the rows and up the columns, both from 0 to 1. `height` is how far the face of the solid lies in front of the surface: 0mm for `filled`, `down_to` and the front of a wall with `.Back`, whose back lies at the wall below zero",
+        ["surface", "along", "up", "!height"],
+        |own: FreeSurface, along: f64, up: f64, height: Length| own.skin_at(along, up, height),
+    );
+    all.function(
+        "whole_skin",
+        "the place in the middle of a free surface, for a texture over all of it. Its `size` tells how large that is. Stay 0.03 mm smaller where the surface ends in a curved edge",
+        ["surface", "!height"],
+        |own: FreeSurface, height: Length| own.whole_skin(height),
+    );
+    all.function(
+        "size",
+        "the lengths along the row and the column through the place, from end to end or once around",
+        ["skin"],
+        |own: FreeSkin| own.size(),
+    );
+    all.function(
+        "spot",
+        "the place on the face",
+        ["skin"],
+        |own: FreeSkin| own.spot(),
+    );
+    all.function(
+        "raised_free_texture",
+        "a height map that stands out from a face that a free surface gave the solid. `relief` is how far a 1 stands out, or 0.6 mm. The solid has to be where the surface made it",
+        ["solid", "map", "on", "!span", "!height", "!relief", "!cell", "!fade", "!most_triangles"],
+        |solid: Solid, map: HeightMap, on: FreeSkin, span: Reach, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<i64>| {
+            let look = Look { span, height, relief, cell, fade, most_triangles };
+            solid.raised_free_texture(&map, &on, look.texture()?)
+        },
+    );
+    all.function(
+        "engraved_free_texture",
+        "a height map that goes into a face that a free surface gave the solid. A 0 lies deepest, and a 1 just below the surface. `relief` is how deep a 0 lies, or 0.6 mm",
+        ["solid", "map", "on", "!span", "!height", "!relief", "!cell", "!fade", "!most_triangles", "!open"],
+        |solid: Solid, map: HeightMap, on: FreeSkin, span: Reach, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<i64>, open: Option<OpenEnds>| {
+            let look = Look { span, height, relief, cell, fade, most_triangles };
+            solid.engraved_free_texture(&map, &on, look.texture()?, open.unwrap_or_default())
+        },
+    );
+    all.function(
+        "skew",
+        "the most by which the corner of a cell misses a right angle. It is 0deg except on a free surface, whose rows and columns may cross at a slant",
+        ["textured"],
+        |own: Textured| own.skew,
+    );
 }

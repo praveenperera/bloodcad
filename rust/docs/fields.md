@@ -43,7 +43,8 @@ fn main() -> bloodcad::Result<()> {
 - `voxel_offset` grows or shrinks, and `voxel_shell` hollows. The cavity is sealed, so cut an opening or a drain
 - `voxel_join`, `voxel_cut` and `voxel_common` are for parts that the exact steps refuse. Try `join`, `cut` and `common` first
 - `Solid::voxel_repair` takes loose triangles with holes, doubles or crossings, and `voxel_repaired` a part of a file. Try the exact
-  [repair](repair.md) first
+  [repair](repair.md) first. It closes every hole with a
+  guess, and unlike `repaired` it does not tell how much volume that leaves open
 - `Implicit` holds shapes given by distances: `sphere`, `block`, `capsule`, `sweep` and others. They join with `smooth_join`, repeat with
   `lattice` and `struts`, and become a solid with `to_solid`
 

@@ -268,7 +268,7 @@ impl Checker<'_> {
             });
             if known
                 || core::names_for(inner).any(|own| own == &*name.text)
-                || matches!(&**inner, Type::Struct(_))
+                || matches!(&**inner, Type::Struct(_) | Type::Point2 | Type::Point3)
                 || candidates.is_empty() && core::find(&name.text).is_none()
             {
                 let written = self.slice(receiver.expr.span).to_string();
@@ -1775,11 +1775,6 @@ fn other_shape(found: &Type, takes: &[Type], name: &str) -> Option<&'static str>
             "it is no single loop any more. Write `drawing.cut(hole)?`, or for a list `for hole in holes with rest = drawing { rest.cut(hole)? }`",
         );
     }
-    if is_flat && name == "cut_all" {
-        return Some(
-            "write `outline.with_holes(loops)?` for a loop, or `for hole in holes with rest = drawing { rest.cut(hole)? }`",
-        );
-    }
     match (found, name) {
         (Type::Geometry(KindId::MeshFile), "repaired" | "voxel_repaired" | "faults" | "solids") => {
             return Some(
@@ -1800,15 +1795,7 @@ fn other_shape(found: &Type, takes: &[Type], name: &str) -> Option<&'static str>
         }
         _ => {}
     }
-    if is_flat && name == "join_all" {
-        return Some("write `for other in others with all = drawing { all.join(other)? }`");
-    }
     let are_flat = matches!(found, Type::List(inner) if matches!(**inner, Type::Geometry(KindId::Drawing | KindId::Loop)));
-    if are_flat && name == "join_all" {
-        return Some(
-            "write `for other in list with all = list[0].drawing() { all.join(other)? }`, and leave `.drawing()` out if they are drawings already",
-        );
-    }
     if are_flat && name == "loft" {
         return Some(
             "for a solid, lay each on a plane as in `loft([section(outline, on: GROUND), section(other, on: level)])?`. For a surface write `outline.on(GROUND)`",

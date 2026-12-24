@@ -103,6 +103,14 @@ const REFUSALS: &[Refusal] = &[
         hint: "write `circle(radius: width)?`",
     },
     Refusal {
+        lines: "let line = wire([(0mm, 0mm, 0mm), (0mm, 0mm, 9mm)])?\nlet _height = line.at(0.5).z",
+        code: "ignored_failure",
+        at: "line.at(0.5)",
+        found: "Result<Point3>",
+        expected: "Point3",
+        hint: "write `line.at(0.5)?`",
+    },
+    Refusal {
         lines: "let _half = widht / 2",
         code: "unknown_name",
         at: "widht",
@@ -730,6 +738,78 @@ fn the_ends_of_a_range_are_sizes_that_a_caller_can_write() {
             assert_eq!(errors(&outcome).len(), 0, "{edge} of {lines}");
         }
     }
+}
+
+#[test]
+fn the_end_of_a_range_is_the_same_size_in_every_unit() {
+    let of = |high: &str, given: &str| {
+        let lines = format!("/// It\ninput it: Length = 5mm in 1mm..={high}");
+        let source = Source::new("example.bcad", around(&lines));
+        let outcome = run_with(&source, &[&format!("it={given}")]);
+        let codes = errors(&outcome).into_iter();
+        codes
+            .map(|error| error.code_text().to_string())
+            .collect::<Vec<_>>()
+    };
+    for (one, other) in [
+        ("1.005m", "1005mm"),
+        ("3in", "76.2mm"),
+        ("12in", "1ft"),
+        ("3ft", "0.9144m"),
+    ] {
+        assert_eq!(of(one, other), [""; 0], "{other} up to {one}");
+        assert_eq!(of(other, one), [""; 0], "{one} up to {other}");
+    }
+    // one digit further is outside
+    assert_eq!(of("3in", "76.20000000000002mm"), ["size_out_of_range"]);
+}
+
+/// These sizes are whole grams, and a mass is stored in tonnes and printed in kilograms
+#[test]
+fn a_mass_at_the_end_of_its_range_is_inside() {
+    let outside = |range: &str, given: &str| {
+        let lines = format!("/// It\ninput it: Mass = {range}");
+        let source = Source::new("example.bcad", around(&lines));
+        let outcome = run_with(&source, &[&format!("it={given}")]);
+        let expected = errors(&outcome).into_iter();
+        expected
+            .map(|error| error.expected.clone().unwrap_or_default())
+            .collect::<Vec<_>>()
+    };
+    let above = "21519g in 21518g..=21521g";
+    let below = "-21519g in -21521g..=-21518g";
+    for given in ["21518g", "21.518kg", "21521g", "21.521kg"] {
+        assert_eq!(outside(above, given), [""; 0], "{given}");
+        assert_eq!(outside(below, &format!("-{given}")), [""; 0], "-{given}");
+    }
+    // the ends are shown as they were written
+    for given in ["21517.99999999999g", "21521.00000000001g"] {
+        assert_eq!(outside(above, given), ["21.518kg to 21.521kg"], "{given}");
+        let given = format!("-{given}");
+        assert_eq!(
+            outside(below, &given),
+            ["-21.521kg to -21.518kg"],
+            "{given}"
+        );
+    }
+}
+
+#[test]
+fn a_size_of_minus_zero_is_the_size_zero() {
+    let source = Source::new(
+        "example.bcad",
+        around("/// It\ninput it: Length = 5mm in -5mm..=5mm"),
+    );
+    let digest = |given: &str| {
+        let outcome = run_with(&source, &[&format!("it={given}")]);
+        assert_eq!(errors(&outcome).len(), 0, "{given}");
+        outcome.design.expect("a design").digest().to_string()
+    };
+    let zero = digest("0mm");
+    for given in ["-0mm", "-0.0in", "-0", "0", "-1e-400mm"] {
+        assert_eq!(digest(given), zero, "{given}");
+    }
+    assert_ne!(digest("1mm"), zero);
 }
 
 #[test]

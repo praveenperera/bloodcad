@@ -42,8 +42,8 @@ answer. [docs/faces.md](docs/faces.md) shows them.
   without a second language of conditions
 - Reading a solid "as stored", without its recorded surfaces. A solid built from its bare mesh is the same
 
-Names through rounds, shells, offsets, stretches, moved walls and removed bosses are tested in `kernel/tests/topology/names_kept.rs`.
-Names through drafts wait, since Rust has no drafts yet.
+Names through rounds, shells, offsets, drafts, stretches, moved walls and removed bosses are tested in
+`kernel/tests/topology/names_kept.rs`.
 
 ## Surfaces of files
 
@@ -141,6 +141,7 @@ Its family `bars` puts bars and keys at known depths into 45,000 holes, slots an
 | `feature_remove` | `features/remove.rs`, `features/remove/across.rs` | same |
 | `feature_roof` | `roof.rs`, `roof/shrink.rs` | same. `straight_skeleton` gives one list for each area of a drawing |
 | `halved`, `split_by`, `check_boolean` in `feature_join` | `section/halves.rs`, `boolean/doubt.rs` | same, see "pieces" |
+| `pattern` | `pattern.rs` | same. In `bloodcad`: `Row`, `Solid::{in_row, in_grid, in_circle, in_arc, with_mirror}`, shown in [docs/patterns.md](docs/patterns.md) |
 | the new size in `feature` | `resize.rs` | same, see "pieces" |
 
 Models use these through `bloodcad`: `Solid::{features, find_feature, find_features}`, `Topology::{nearest_feature, flats_on}` and
@@ -175,6 +176,8 @@ Models use these through `bloodcad`: `Solid::{features, find_feature, find_featu
 ### Edits, changed on purpose
 
 - **A size that is too large and one that runs into something else are two faults.** Blood says `TooLarge` for both
+- **A blind hole that would come out at the far side says so**, as does all that would move into another face, with the place. Blood says
+  that the surface crosses itself
 - **An edit of a feature of another solid names the most similar feature of this one**
 - **Pockets, bosses and roofs take a whole drawing** with several areas. Blood takes one profile
 - **Sizes and angles are checked once**, before anything is searched
@@ -197,6 +200,10 @@ Models use these through `bloodcad`: `Solid::{features, find_feature, find_featu
 - **A new size needs at least one length.** `Resize` begins with one, so a size without any cannot be written. The first length
   gives the scale of the rest in proportion
 
+`stress repeated all 1 400` repeats random parts in rows, grids and circles and beside their mirror image, half of them so that they touch,
+and asks at 60 places each whether the part stands there after one of the steps: 1,600 results, 0 wrong and 0 refused. 152 of them no file
+can hold, as copies meet at a bare edge. `stress digest repeated all 1 300` gives the bits of Blood for all 1,200
+
 `stress edits all` makes parts from known steps, edits one feature, and holds the result against the part made with the edit from the start,
 or against the exact room of the hole or boss at random points. An edge that got another shape is judged by the width of the new one, and
 by all points farther than 4 mm from it. Seeds 1 to 400 of each family:
@@ -209,7 +216,8 @@ by all points farther than 4 mm from it. Seeds 1 to 400 of each family:
 | tools | 27 | 25 | 0 |
 | roofs | 0 | 9 | 0 |
 
-A workshop part gets an edit that nobody planned, such as a wall pushed through a round corner, so half of them are refused.
+A workshop part gets an edit that nobody planned, such as a wall pushed through a round corner, so half of them are refused. Another 1,500
+seeds of each family from 10001 on give 0 wrong of 12,000 edits.
 
 Blood gives the same bits for 1,760 of 1,800 edits at seeds 1 to 300. Of the other 40:
 

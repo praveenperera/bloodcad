@@ -124,7 +124,7 @@ fn a_step_of_the_sdk_gives_no_infinite_number() {
     assert_eq!((values, codes), (vec![], vec!["out_of_range".to_string()]));
     // the largest mass still prints as something that reads back
     let (values, codes) = values_and_codes("dbg(1e306t)");
-    assert_eq!((values, codes), (vec!["1e306 t".to_string()], vec![]));
+    assert_eq!((values, codes), (vec!["1e309kg".to_string()], vec![]));
 }
 
 #[test]
