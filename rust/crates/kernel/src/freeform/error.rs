@@ -3,6 +3,7 @@
 use std::fmt;
 
 use crate::error::{Place, ShapeError, ShapeErrorKind};
+use crate::topology::short::Short;
 use crate::vector::V3;
 
 /// Why the engine refuses a free surface or a solid from one, and where, if that is known
@@ -129,7 +130,8 @@ impl fmt::Display for FreeformErrorKind {
             Self::TooThick { radius } => {
                 return write!(
                     f,
-                    "the surface bends too tightly for the wall, which may be {radius} mm thick on that side"
+                    "the surface bends too tightly for the wall, which may be {} mm thick on that side",
+                    Short(*radius)
                 );
             }
             Self::Crosses => "the surface or its wall runs into itself",
@@ -141,7 +143,7 @@ impl fmt::Display for FreeformErrorKind {
             Self::Askew => "the direction does not fit to the loop or to the level top",
             Self::Astray => "a guide does not touch an outline, or parts from another one",
             Self::Bulges { by } => {
-                return write!(f, "the loft goes {by} mm past its outlines");
+                return write!(f, "the loft goes {} mm past its outlines", Short(*by));
             }
             Self::NotClosed => "the surface is open, and its end is not flat",
         };

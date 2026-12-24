@@ -4,6 +4,7 @@ use std::fmt;
 
 use crate::error::{Place, ShapeError, ShapeErrorKind};
 use crate::inspect_error::{InspectError, InspectErrorKind};
+use crate::topology::short::Short;
 use crate::vector::V3;
 
 /// Why a part cannot be stretched, and where, if that is known
@@ -87,7 +88,11 @@ impl fmt::Display for StretchErrorKind {
             Self::NotStraight => "a wall leans, bends or ends where the part has to run straight",
             Self::NotFlat => "the chosen face is not flat, or there are several",
             Self::TooLarge { most } => {
-                return write!(f, "only {most} mm can go away where the part runs straight");
+                return write!(
+                    f,
+                    "only {} mm can go away where the part runs straight",
+                    Short(*most)
+                );
             }
             Self::Faces(kind) => return kind.fmt(f),
             Self::Shape(kind) => return kind.fmt(f),

@@ -455,6 +455,14 @@ fn a_face_on_a_slanted_part_keeps_material_behind_it() {
         for by in [-60.0, -59.99999, -70.0] {
             assert!(is_too_large(plain.stretched_at(&end, by)), "{by}");
         }
+        // what the error names can go away, and leaves a skin that is still there
+        for (part, face) in [(&post, &top), (&plain, &end)] {
+            let e = part.stretched_at(face, -100.0).unwrap_err();
+            let StretchErrorKind::TooLarge { most } = e.kind else {
+                panic!("{e}");
+            };
+            assert!(part.stretched_at(face, -most).is_ok(), "{most}");
+        }
     }
 }
 

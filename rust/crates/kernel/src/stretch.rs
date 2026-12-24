@@ -89,11 +89,12 @@ impl Solid {
                 continue;
             }
             let room = end - high;
-            // rounding leaves the face itself a little off zero on a slanted part. Material has to
-            // stay on both sides of a slab, unless rounds or other shapes follow there
+            // rounding leaves the face itself a little off zero on a slanted part. More than a speck
+            // of material has to stay on both sides of a slab, unless rounds or other shapes follow
+            // there
             let is_at_face = end >= -2.0 * SPECK;
-            if -distance > room + LEVEL || is_at_face && -distance > room - SPECK {
-                let most = if is_at_face { room - SPECK } else { room };
+            if -distance > room + LEVEL || is_at_face && -distance >= room - 2.0 * SPECK {
+                let most = if is_at_face { room - 3.0 * SPECK } else { room };
                 return Err(TooLarge { most }.at(on));
             }
             // the gap or the slab lies in the middle of the straight piece
