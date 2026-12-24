@@ -1,14 +1,16 @@
 //! `stress`, which runs whole families of hard cases
 
+use std::fs::read_to_string;
 use std::io::{Write as _, stdout};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use bloodcad_stress::arrays::{Array, array_judge};
 use bloodcad_stress::cases::{Case, Family};
 use bloodcad_stress::chains::{ChainVerdict, chain_judge, line_judge};
-use bloodcad_stress::cuts::{cut_judge, large_ball};
+use bloodcad_stress::cuts::{CutTimes, cut_judge, large_ball, part_of_off, time_cuts};
 use bloodcad_stress::digest::{
-    digest_array, digest_chain, digest_flat, digest_pair, digest_printing,
+    digest_array, digest_chain, digest_flat, digest_of, digest_pair, digest_printing,
 };
 use bloodcad_stress::drawings::{Flat, FlatVerdict, flat_judge};
 use bloodcad_stress::judge::{Verdict, judge};
@@ -24,6 +26,8 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress arrays FAMILY|all FIRST_SEED COUNT          parts of many steps with an exact volume, area and number of shells
        stress drawings FAMILY|all FIRST_SEED COUNT        Booleans, offsets and cut corners of flat drawings
        stress cuts TRIANGLES COUNT                        pits in a large ball, each with and without what the kernel leaves out
+       stress time cuts ball TRIANGLES COUNT RUNS        how long the same pits take one after the other and at once
+       stress time cuts file FILE.off COUNT RUNS         the same in a part from a file
        stress digest pairs|chains|arrays|drawings|printing FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
 The exit status is 0 when nothing is wrong, 1 when something is and 2 for a wrong command line";
 
@@ -70,6 +74,15 @@ fn families<F: Copy>(all: &[F], name: &str, name_of: impl Fn(F) -> &'static str)
 enum Command {
     Families(Task, Seeds),
     Cuts { triangles: u32, count: u32 },
+    Time { part: Large, count: u32, runs: u32 },
+}
+
+/// A large part to cut pits into
+enum Large {
+    /// With about so many triangles
+    Ball(u32),
+    /// From an OFF file
+    File(PathBuf),
 }
 
 /// What to do with families of cases
@@ -112,6 +125,17 @@ fn parse(args: &[String]) -> Option<Command> {
             return Some(Command::Cuts {
                 triangles: triangles.parse().ok()?,
                 count: count.parse().ok()?,
+            });
+        }
+        ["time", "cuts", kind, part, count, runs] => {
+            return Some(Command::Time {
+                part: match kind {
+                    "ball" => Large::Ball(part.parse().ok()?),
+                    "file" => Large::File(part.into()),
+                    _ => return None,
+                },
+                count: count.parse().ok()?,
+                runs: runs.parse().ok()?,
             });
         }
         _ => return None,
@@ -266,6 +290,27 @@ fn cut_campaign(triangles: u32, count: u32) -> Result<usize> {
     Ok(v.faults.len())
 }
 
+fn time_campaign(part: &Large, count: u32, runs: u32) -> Result<()> {
+    let whole = match part {
+        Large::Ball(triangles) => large_ball(f64::from(*triangles))?,
+        Large::File(path) => part_of_off(&read_to_string(path)?)?,
+    };
+    let mut out = stdout().lock();
+    for _ in 0..runs {
+        let CutTimes { steps, at_once } = time_cuts(&whole, count)?;
+        writeln!(
+            out,
+            "{} triangles, {count} cuts: {} us in steps, {} us at once, {} {}",
+            whole.triangle_count(),
+            steps.0.as_micros(),
+            at_once.0.as_micros(),
+            digest_of(&steps.1),
+            digest_of(&at_once.1),
+        )?;
+    }
+    Ok(())
+}
+
 fn main() -> Result<ExitCode> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let bad = match parse(&args) {
@@ -274,6 +319,10 @@ fn main() -> Result<ExitCode> {
             return Ok(ExitCode::from(2));
         }
         Some(Command::Cuts { triangles, count }) => cut_campaign(triangles, count)?,
+        Some(Command::Time { part, count, runs }) => {
+            time_campaign(&part, count, runs)?;
+            0
+        }
         Some(Command::Families(task, seeds)) => run(task, seeds)?,
     };
     Ok(ExitCode::from(u8::from(bad > 0)))

@@ -112,8 +112,11 @@ name = "bloodcad-models"
 version = "0.1.0"
 dependencies = [
  "bloodcad",
+ "bloodcad-check",
  "color-eyre",
  "mimalloc",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
