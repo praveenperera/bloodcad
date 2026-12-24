@@ -56,6 +56,17 @@ fn the_same_project_agrees() {
 }
 
 #[test]
+fn a_triangle_with_another_material_at_a_corner_is_refused_and_never_the_same() {
+    let mixed = "pid=\"9\" p1=\"1\" p2=\"1\" p3=\"0\" paint_color=\"8\"";
+    let c = changed(PAINT, mixed, &close());
+    assert_eq!(wrong(&c), [What::Readable], "{c}");
+    assert!(
+        c.to_string().contains("do not all name one material"),
+        "{c}"
+    );
+}
+
+#[test]
 fn everything_that_a_slicer_reads_is_compared() {
     let cases = [
         (">one<", ">two<", vec![What::Setting]),
@@ -68,6 +79,8 @@ fn everything_that_a_slicer_reads_is_compared() {
             vec![What::Painted],
         ),
         (PAINT, "", vec![What::Painted, What::Colored]),
+        // the list is that of the object then
+        (PAINT, "p1=\"0\" paint_color=\"8\"", vec![What::Colored]),
         (
             "\"enable_support\" value=\"1\"",
             "\"enable_support\" value=\"0\"",
