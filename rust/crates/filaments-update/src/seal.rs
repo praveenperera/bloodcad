@@ -5,7 +5,7 @@ use std::fmt;
 use std::fs;
 use std::path::Path;
 
-use bloodcad_filaments::{Catalog, Index, Supplement};
+use bloodcad_filaments::{Catalog, Comparisons, Index, Supplement, values_from};
 use color_eyre::Result;
 use color_eyre::eyre::{WrapErr, bail, ensure};
 
@@ -80,9 +80,10 @@ pub fn seal(
 ) -> Result<SupplementChanges> {
     let files = sources(&folder.join("sources"))?;
     let files: Vec<(&str, &str)> = files.iter().map(|(n, t)| (&**n, &**t)).collect();
-    let new = Index::of(version, &files)?;
+    let confirmed = comparisons(folder)?.to_text();
+    let new = Index::of(version, &files, &confirmed)?;
     // it has to be a dataset that the program takes, with products that are in the catalog
-    Supplement::read(&new.to_text(), &files, Catalog::bundled()?)?;
+    Supplement::read(&new.to_text(), &files, &confirmed, Catalog::bundled()?)?;
 
     let list = read(&folder.join("CHANGES.md"))?;
     ensure!(
@@ -105,9 +106,48 @@ pub fn seal(
             changes.changed.len()
         );
     }
+    fs::write(folder.join(CONFIRMED), confirmed)?;
     fs::write(folder.join("files.in"), files_in(&files))?;
     fs::write(index, new.to_text())?;
     Ok(changes)
+}
+
+/// The file that lists which values of the catalog were compared with their documents
+const CONFIRMED: &str = "confirmed.json";
+
+/// The list of `folder`, which is empty before the first comparison
+pub fn comparisons(folder: &Path) -> Result<Comparisons> {
+    let path = folder.join(CONFIRMED);
+    match path.exists() {
+        true => Ok(Comparisons::read(&read(&path)?)?),
+        false => Ok(Comparisons::default()),
+    }
+}
+
+/// Notes in the list of `folder` that somebody compared all values from these addresses with their documents. It takes
+/// effect with the next [`seal`]. Returns how many values that are
+pub fn compared(
+    folder: &Path,
+    addresses: &[String],
+    on: &str,
+    not_found: &BTreeMap<String, String>,
+) -> Result<usize> {
+    let catalog = Catalog::bundled()?;
+    let mut list = comparisons(folder)?;
+    let mut count = 0;
+    let mut left = not_found.clone();
+    for address in addresses {
+        let own = values_from(catalog, address);
+        let own = not_found.iter().filter(|(value, _)| own.contains(*value));
+        let own: BTreeMap<_, _> = own.map(|(v, why)| (v.clone(), why.clone())).collect();
+        left.retain(|value, _| !own.contains_key(value));
+        count += list.add(catalog, address, on, own)?;
+    }
+    if let Some(value) = left.keys().next() {
+        bail!("the catalog has no \"{value}\" from these addresses");
+    }
+    fs::write(folder.join(CONFIRMED), list.to_text())?;
+    Ok(count)
 }
 
 /// The list of files as the library includes it

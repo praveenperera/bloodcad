@@ -29,6 +29,8 @@
       "speed_mm_s": "not said"
     },
     "conditioning": "annealed at 110 °C for 20 min unless otherwise noted",
+    "treated": "annealed at 110 °C for 20 min",
+    "water": "not said",
     "bars": "not said",
     "test_celsius": "not said",
     "humidity_percent": "not said",
@@ -98,6 +100,10 @@
       },
       "lines": "not said",
       "conditioning": "annealed at 110 °C for 20 min unless otherwise noted",
+      "treated": "annealed at 110 °C for 20 min",
+      "water": "not said",
+      "standard_of_pulls": "not said",
+      "standard_of_bends": "not said",
       "test_celsius": "not said",
       "found": "Note 3 below the table",
       "note": "Bars that were not annealed may be weaker or stronger, and the sheet has none"

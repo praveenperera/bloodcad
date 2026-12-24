@@ -24,10 +24,14 @@ const HARMLESS: [&str; 12] = [
     "biocompatible",
 ];
 
+/// For a name that may be one of a color or one of what is mixed in
+const PERHAPS_METAL: &str = "perhaps_metal";
+
 /// Words in names that tell what the tags forgot, with the tag that they stand for
 ///
-/// Copper, bronze, silver and gold are not here: they are names of plain colors far more often than of powders
-const WORDS: [(&str, &str); 48] = [
+/// Copper, silver, gold and the like are names of plain colors far more often than of powders, but a name does not tell
+/// which, so they count as a change too. Cobalt is not here, since it stands for a blue
+const WORDS: [(&str, &str); 64] = [
     ("glow", "glow"),
     ("gitd", "glow"),
     ("luminous", "glow"),
@@ -76,6 +80,22 @@ const WORDS: [(&str, &str); 48] = [
     ("thermochromic", "temperature_color_change"),
     ("dual", "coextruded"),
     ("bicolor", "coextruded"),
+    ("copper", PERHAPS_METAL),
+    ("bronze", PERHAPS_METAL),
+    ("brass", PERHAPS_METAL),
+    ("silver", PERHAPS_METAL),
+    ("gold", PERHAPS_METAL),
+    ("golden", PERHAPS_METAL),
+    ("steel", PERHAPS_METAL),
+    ("iron", PERHAPS_METAL),
+    ("aluminium", PERHAPS_METAL),
+    ("aluminum", PERHAPS_METAL),
+    ("alumine", PERHAPS_METAL),
+    ("titanium", PERHAPS_METAL),
+    ("chrome", PERHAPS_METAL),
+    ("nickel", PERHAPS_METAL),
+    ("tungsten", PERHAPS_METAL),
+    ("zinc", PERHAPS_METAL),
 ];
 
 /// What a variant is, next to its line

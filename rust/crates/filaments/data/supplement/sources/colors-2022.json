@@ -13,6 +13,8 @@
   "shared": {
     "made": "printed",
     "conditioning": "kept sealed and dry until the print",
+    "treated": "not said",
+    "water": "not said",
     "test_celsius": "not said",
     "humidity_percent": "not said",
     "reading": "printed",

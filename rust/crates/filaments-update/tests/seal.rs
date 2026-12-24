@@ -1,10 +1,11 @@
 //! The supplement gets a new version only with a change list, and no number changes in silence
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
-use bloodcad_filaments::Index;
-use bloodcad_filaments_update::seal;
+use bloodcad_filaments::{Catalog, Index};
+use bloodcad_filaments_update::{compared, comparisons, seal};
 
 const SHEET: &str =
     include_str!("../../filaments/data/supplement/sources/overture-easy-nylon.json");
@@ -52,7 +53,7 @@ fn a_changed_number_needs_a_version_a_word_and_a_yes() {
     let first = seal(&folder.0, "1.0.0", false).unwrap();
     assert_eq!((first.added.len(), first.changed.len()), (6, 0));
     let index = Index::read(&folder.read("index.json")).unwrap();
-    assert_eq!((index.version.as_str(), index.files.len()), ("1.0.0", 1));
+    assert_eq!((index.version.as_str(), index.files.len()), ("1.0.0", 2));
     assert!(
         folder
             .read("files.in")
@@ -104,4 +105,38 @@ fn a_note_is_told_and_a_lost_file_counts_as_change() {
     .unwrap();
     let lost = folder.refused("1.0.2", false);
     assert!(lost.contains("and is gone"), "{lost}");
+}
+
+#[test]
+fn a_comparison_is_noted_and_sealed() {
+    let folder = Folder::new("compared");
+    seal(&folder.0, "1.0.0", false).unwrap();
+    folder.write("CHANGES.md", "## 1.0.0\n## 1.0.1\n");
+    let address = "https://overture3d.com/cdn/shop/files/OVERTURE_EASY_NYLON_TDS_EN_V5.1_b6ce0042-6686-42dd-a5ab-696d2cc734b8.pdf";
+    let addresses = [address.to_string()];
+    let none = BTreeMap::new();
+    let is_open = || {
+        let open = comparisons(&folder.0)
+            .unwrap()
+            .open(Catalog::bundled().unwrap());
+        open.contains_key(address)
+    };
+    assert!(is_open());
+    let wrong = BTreeMap::from([("a value".to_string(), "a reason".to_string())]);
+    let refused = compared(&folder.0, &addresses, "2026-12-24", &wrong).unwrap_err();
+    assert!(refused.to_string().contains("no \"a value\""), "{refused}");
+    assert!(is_open());
+
+    assert_eq!(
+        compared(&folder.0, &addresses, "2026-12-24", &none).unwrap(),
+        8
+    );
+    assert!(!is_open());
+    let changes = seal(&folder.0, "1.0.1", false).unwrap();
+    assert_eq!((changes.added.len(), changes.changed.len()), (1, 0));
+    assert!(
+        changes.added[0].contains("compared on 2026-12-24"),
+        "{:?}",
+        changes.added
+    );
 }

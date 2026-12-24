@@ -3,8 +3,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use bloodcad_filaments::{Catalog, Filament, Pin, Totals, UsersFile};
-use bloodcad_filaments_update::{Changes, Made, make, seal};
+use bloodcad_filaments::{Catalog, Filament, Layers, Pin, Totals, UsersFile, layers};
+use bloodcad_filaments_update::{Changes, Made, compared, comparisons, make, seal};
 use clap::{Parser, Subcommand};
 use color_eyre::Result;
 use color_eyre::eyre::{WrapErr, bail, ensure};
@@ -61,6 +61,30 @@ enum Command {
         #[arg(long)]
         own: Vec<PathBuf>,
     },
+    /// Lists the values of the catalog that nobody has compared with their documents, by address. They are evidence for
+    /// nothing until somebody has
+    Unread {
+        /// The folder with confirmed.json
+        #[arg(long, default_value = SUPPLEMENT)]
+        supplement: PathBuf,
+    },
+    /// Notes that you compared every value from these addresses with the documents there. Seal the supplement afterwards
+    Compared {
+        /// The addresses, as `unread` lists them
+        #[arg(required = true)]
+        addresses: Vec<String>,
+        /// The day, such as `2026-12-24`
+        #[arg(long)]
+        on: String,
+        /// A value that is not there, in the words of `unread`, then `=` and why
+        #[arg(long, value_parser = not_found)]
+        not_found: Vec<(String, String)>,
+        /// The folder with confirmed.json
+        #[arg(long, default_value = SUPPLEMENT)]
+        supplement: PathBuf,
+    },
+    /// Lists every plastic that somebody pulled both along its layers and across them, the closest ones first
+    Layers,
     /// Puts the files of the engineering supplement under a new version, and says what changed
     Seal {
         /// Such as `1.1.0`. The change list has to have it
@@ -92,6 +116,28 @@ fn main() -> Result<()> {
             variant,
             own,
         } => coverage(product.as_deref(), variant.as_deref(), &own),
+        Command::Layers => {
+            let mut all = layers()?;
+            let part = |l: &Layers| l.across.1 / l.along.1;
+            all.sort_by(|a, b| part(b).total_cmp(&part(a)));
+            all.iter().for_each(|layers| println!("{layers}"));
+            Ok(())
+        }
+        Command::Unread { supplement } => unread(&supplement),
+        Command::Compared {
+            addresses,
+            on,
+            not_found,
+            supplement,
+        } => {
+            let not_found = not_found.into_iter().collect();
+            let count = compared(&supplement, &addresses, &on, &not_found)?;
+            println!(
+                "{count} values compared on {on}, {} not found",
+                not_found.len()
+            );
+            Ok(())
+        }
         Command::Seal {
             version,
             accept_changed_values,
@@ -102,6 +148,23 @@ fn main() -> Result<()> {
             Ok(())
         }
     }
+}
+
+fn not_found(text: &str) -> Result<(String, String), String> {
+    let (value, why) = text.split_once('=').ok_or("it needs = and why")?;
+    Ok((value.trim().into(), why.trim().into()))
+}
+
+fn unread(supplement: &Path) -> Result<()> {
+    let open = comparisons(supplement)?.open(Catalog::bundled()?);
+    println!("{} documents to open", open.len());
+    for (address, values) in &open {
+        println!("{address}");
+        for value in values {
+            println!("  {value}");
+        }
+    }
+    Ok(())
 }
 
 fn coverage(product: Option<&str>, variant: Option<&str>, own: &[PathBuf]) -> Result<()> {

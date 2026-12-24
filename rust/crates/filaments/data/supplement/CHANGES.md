@@ -1,5 +1,16 @@
 # Changes of the engineering supplement
 
+## 1.1.0
+
+- Every test says whether its bars were treated after the print, as with annealing, and whether they were dry or damp.
+  Before, both stood in one text
+- Nine sheets of Polymaker name the standard of a test once for bars in both directions. The catalog has it only for the
+  flat ones, so it stands here for the upright ones too
+- `confirmed.json` lists which values of the catalog were compared with their documents, and which were not found there.
+  745 of 748 were found
+
+No number changed.
+
 ## 1.0.0
 
 The first version: 12 papers and 38 data sheets, each read whole on 2026-12-24.

@@ -29,6 +29,8 @@
       "speed_mm_s": 50
     },
     "conditioning": "24 h at 23 °C and a humidity of 50 %",
+    "treated": "no",
+    "water": "not said",
     "bars": "not said",
     "test_celsius": "not said",
     "humidity_percent": "not said",
@@ -68,6 +70,10 @@
       },
       "lines": "along the lines",
       "conditioning": "24 h at 23 °C and a humidity of 50 %",
+      "treated": "no",
+      "water": "not said",
+      "standard_of_pulls": "not said",
+      "standard_of_bends": "not said",
       "test_celsius": "not said",
       "found": "The lines with x-y (0°), and the note with the star",
       "note": "How much of the inside was plastic is not said. The maker calls the values targets for the best print"

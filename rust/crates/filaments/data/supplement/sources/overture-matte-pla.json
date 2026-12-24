@@ -29,6 +29,8 @@
       "speed_mm_s": 45
     },
     "conditioning": "at room temperature for 24 h",
+    "treated": "no",
+    "water": "not said",
     "bars": "not said",
     "test_celsius": "not said",
     "humidity_percent": "not said",
@@ -110,6 +112,10 @@
       },
       "lines": "not said",
       "conditioning": "at room temperature for 24 h",
+      "treated": "no",
+      "water": "not said",
+      "standard_of_pulls": "not said",
+      "standard_of_bends": "not said",
       "test_celsius": "not said",
       "found": "The lines below the mechanical properties",
       "note": "not said"

@@ -28,7 +28,9 @@
       "bed_celsius": 85,
       "speed_mm_s": 20
     },
-    "conditioning": "kept dry with silica gel"
+    "conditioning": "kept dry with silica gel",
+    "treated": "not said",
+    "water": "not said"
   },
   "records": [
     {

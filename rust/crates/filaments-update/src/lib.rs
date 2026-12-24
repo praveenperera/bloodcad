@@ -11,7 +11,7 @@ use bloodcad_filaments::{Catalog, Pin, sha256};
 use color_eyre::Result;
 
 pub use changes::Changes;
-pub use seal::{SupplementChanges, seal};
+pub use seal::{SupplementChanges, compared, comparisons, seal};
 pub use source::Source;
 
 /// Where the host gives out the archive of a commit

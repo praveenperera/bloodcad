@@ -16,13 +16,18 @@ use bloodcad_units::{Force, Length, Positive, Pressure, Time};
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::{Catalog, DataError, DatasetVersion, Product};
+use crate::confirmed::{self, Comparisons, Confirmed, Current};
 use crate::digest::sha256;
-use crate::published::{Process, Specimen};
+use crate::published::{Kind, Process, Published, Specimen};
+use crate::state::{Treated, Water};
 
 const INDEX: &str = include_str!("../data/supplement/index.json");
 
 /// Every file of the dataset, by name
 const FILES: &[(&str, &str)] = &include!("../data/supplement/files.in");
+
+/// Which values of the catalog were compared with their documents
+const CONFIRMED: &str = include_str!("../data/supplement/confirmed.json");
 
 /// Who answers for a number
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -343,6 +348,10 @@ pub struct Record {
     pub pulled: Known<Pulled>,
     /// What was done to them before the test, as written
     pub conditioning: Known<String>,
+    /// Whether that was a treatment that changes the plastic
+    pub treated: Known<Treated>,
+    /// How much water they held
+    pub water: Known<Water>,
     /// How warm they were in the test
     pub temperature: Known<Temperature>,
     /// Of the air in the test
@@ -376,11 +385,14 @@ impl fmt::Display for Record {
             bars,
             temperature,
             conditioning,
+            treated,
+            water,
+            standard,
             ..
         } = self;
         write!(
             f,
-            ", bars {bars}, at {temperature}, treated: {conditioning}"
+            ", bars {bars}, at {temperature}, before the test: {conditioning}, treatment: {treated}, water: {water}, by {standard}"
         )
     }
 }
@@ -392,6 +404,33 @@ pub(crate) fn in_words(pulled: &Pulled) -> &'static str {
         Pulled::InLayers(Known::Is(LineWay::Square)) => "square to the lines",
         Pulled::InLayers(Known::NotSaid) => "in the layers",
         Pulled::AcrossLayers => "across the layers",
+    }
+}
+
+/// The rules of the tests that a sheet names for a whole kind of test, so for bars in each direction
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Standards {
+    /// Of pulls
+    pub pull: Known<String>,
+    /// Of bends
+    pub bend: Known<String>,
+}
+
+impl Standards {
+    /// The one for a value of this kind
+    pub fn of(&self, kind: Kind) -> &Known<String> {
+        match kind {
+            Kind::TensileModulus
+            | Kind::TensileStrength
+            | Kind::YieldStrength
+            | Kind::ElongationAtBreak => &self.pull,
+            Kind::FlexuralModulus | Kind::FlexuralStrength => &self.bend,
+            Kind::ImpactStrength
+            | Kind::ImpactStrengthNotched
+            | Kind::HeatDeflection045
+            | Kind::HeatDeflection18
+            | Kind::VicatSoftening => &Known::NotSaid,
+        }
     }
 }
 
@@ -410,6 +449,12 @@ pub struct CatalogBars {
     pub lines: Known<LineWay>,
     /// What was done to the bars before the test, as written
     pub conditioning: Known<String>,
+    /// Whether that was a treatment that changes the plastic
+    pub treated: Known<Treated>,
+    /// How much water they held
+    pub water: Known<Water>,
+    /// The rules of the tests, for values that the catalog has without any
+    pub standards: Standards,
     /// How warm they were in the test
     pub temperature: Known<Temperature>,
     /// Where the sheet says it
@@ -425,6 +470,9 @@ impl fmt::Display for CatalogBars {
             settings,
             lines,
             conditioning,
+            treated,
+            water,
+            standards: Standards { pull, bend },
             temperature,
             ..
         } = self;
@@ -434,7 +482,7 @@ impl fmt::Display for CatalogBars {
         };
         write!(
             f,
-            "bars of the catalog values of {}: {} % filled, {lines}, at {temperature}, treated: {conditioning}",
+            "bars of the catalog values of {}: {} % filled, {lines}, at {temperature}, before the test: {conditioning}, treatment: {treated}, water: {water}, pulls by {pull}, bends by {bend}",
             products.join(", "),
             settings.infill_percent,
         )
@@ -498,6 +546,14 @@ impl SourceFile {
             if value.specimen.as_ref().is_some_and(Specimen::has_settings) {
                 return bad("the catalog itself says how its bars were printed");
             }
+            let named = bars.standards.of(value.property).said();
+            if let (Some(sheet), Some(own)) = (named, &value.standard)
+                && sheet != own
+            {
+                return bad(&format!(
+                    "the catalog names {own} for a value, and not {sheet}"
+                ));
+            }
         }
         Ok(())
     }
@@ -541,7 +597,7 @@ pub struct Index {
 
 impl Index {
     /// The index of these files
-    pub fn of(version: &str, files: &[(&str, &str)]) -> Result<Self, DataError> {
+    pub fn of(version: &str, files: &[(&str, &str)], confirmed: &str) -> Result<Self, DataError> {
         let mut index = Self {
             version: version.into(),
             files: BTreeMap::new(),
@@ -562,6 +618,9 @@ impl Index {
                 index.records.insert(bars.id, says);
             }
         }
+        let digest = sha256(confirmed.as_bytes());
+        index.files.insert(confirmed::FILE.into(), digest);
+        index.records.extend(Comparisons::read(confirmed)?.lines());
         Ok(index)
     }
 
@@ -582,6 +641,7 @@ impl Index {
 #[derive(Clone, Debug)]
 pub struct Supplement {
     sources: Vec<SourceFile>,
+    confirmed: Current,
     version: DatasetVersion,
 }
 
@@ -589,14 +649,19 @@ impl Supplement {
     /// The dataset in this program. It is read once, and compared with its index and the products of the catalog
     pub fn bundled() -> Result<&'static Self, DataError> {
         static SUPPLEMENT: OnceLock<Result<Supplement, DataError>> = OnceLock::new();
-        let read = || Self::read(INDEX, FILES, Catalog::bundled()?);
+        let read = || Self::read(INDEX, FILES, CONFIRMED, Catalog::bundled()?);
         SUPPLEMENT.get_or_init(read).as_ref().map_err(Clone::clone)
     }
 
     /// Reads a dataset. A file that is not the one of the index is refused
-    pub fn read(index: &str, files: &[(&str, &str)], catalog: &Catalog) -> Result<Self, DataError> {
+    pub fn read(
+        index: &str,
+        files: &[(&str, &str)],
+        confirmed: &str,
+        catalog: &Catalog,
+    ) -> Result<Self, DataError> {
         let pinned = Index::read(index)?;
-        let found = Index::of(&pinned.version, files)?;
+        let found = Index::of(&pinned.version, files, confirmed)?;
         if pinned != found {
             let digest = |index: &Index| sha256(index.to_text().as_bytes());
             return Err(DataError::Changed {
@@ -611,6 +676,7 @@ impl Supplement {
         };
         Ok(Self {
             sources: files.iter().map(read).collect::<Result<_, DataError>>()?,
+            confirmed: Comparisons::read(confirmed)?.current(catalog),
             version: DatasetVersion {
                 name: "BloodCAD engineering supplement".into(),
                 version: pinned.version,
@@ -622,6 +688,11 @@ impl Supplement {
     /// Its version, with the digest of its index, which holds those of all of its files
     pub fn version(&self) -> &DatasetVersion {
         &self.version
+    }
+
+    /// Whether somebody found a value of the catalog in the document that it comes from
+    pub fn confirmed(&self, product: &Product, value: &Published) -> Confirmed {
+        self.confirmed.of(&product.path, value)
     }
 
     /// Every document with its records

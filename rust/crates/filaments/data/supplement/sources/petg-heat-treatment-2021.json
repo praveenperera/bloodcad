@@ -42,6 +42,8 @@
       "bars": 4,
       "direction": "crossed lines",
       "conditioning": "packed in salt and held at 220 °C for 15 min after the print",
+      "treated": "packed in salt and held at 220 °C for 15 min after the print",
+      "water": "not said",
       "id": "flat-heated-15min-strength",
       "measured": {
         "kind": "strength",
@@ -56,6 +58,8 @@
       "bars": 4,
       "direction": "crossed lines",
       "conditioning": "packed in salt and held at 220 °C for 15 min after the print",
+      "treated": "packed in salt and held at 220 °C for 15 min after the print",
+      "water": "not said",
       "id": "flat-heated-15min-stiffness",
       "measured": {
         "kind": "stiffness",
@@ -70,6 +74,8 @@
       "bars": 2,
       "direction": "crossed lines",
       "conditioning": "packed in salt and held at 220 °C for 5 min after the print",
+      "treated": "packed in salt and held at 220 °C for 5 min after the print",
+      "water": "not said",
       "id": "flat-heated-5min-strength",
       "measured": {
         "kind": "strength",
@@ -84,6 +90,8 @@
       "bars": 2,
       "direction": "crossed lines",
       "conditioning": "packed in salt and held at 220 °C for 5 min after the print",
+      "treated": "packed in salt and held at 220 °C for 5 min after the print",
+      "water": "not said",
       "id": "flat-heated-5min-stiffness",
       "measured": {
         "kind": "stiffness",
@@ -98,6 +106,8 @@
       "bars": 5,
       "direction": "crossed lines",
       "conditioning": "none",
+      "treated": "no",
+      "water": "not said",
       "id": "flat-untreated-strength",
       "measured": {
         "kind": "strength",
@@ -112,6 +122,8 @@
       "bars": 5,
       "direction": "crossed lines",
       "conditioning": "none",
+      "treated": "no",
+      "water": "not said",
       "id": "flat-untreated-stiffness",
       "measured": {
         "kind": "stiffness",
@@ -126,6 +138,8 @@
       "bars": 4,
       "direction": "across the layers",
       "conditioning": "packed in salt and held at 220 °C for 15 min after the print",
+      "treated": "packed in salt and held at 220 °C for 15 min after the print",
+      "water": "not said",
       "id": "upright-heated-15min-strength",
       "measured": {
         "kind": "strength",
@@ -140,6 +154,8 @@
       "bars": 4,
       "direction": "across the layers",
       "conditioning": "packed in salt and held at 220 °C for 15 min after the print",
+      "treated": "packed in salt and held at 220 °C for 15 min after the print",
+      "water": "not said",
       "id": "upright-heated-15min-stiffness",
       "measured": {
         "kind": "stiffness",
@@ -154,6 +170,8 @@
       "bars": 2,
       "direction": "across the layers",
       "conditioning": "packed in salt and held at 220 °C for 5 min after the print",
+      "treated": "packed in salt and held at 220 °C for 5 min after the print",
+      "water": "not said",
       "id": "upright-heated-5min-strength",
       "measured": {
         "kind": "strength",
@@ -168,6 +186,8 @@
       "bars": 2,
       "direction": "across the layers",
       "conditioning": "packed in salt and held at 220 °C for 5 min after the print",
+      "treated": "packed in salt and held at 220 °C for 5 min after the print",
+      "water": "not said",
       "id": "upright-heated-5min-stiffness",
       "measured": {
         "kind": "stiffness",
@@ -182,6 +202,8 @@
       "bars": 5,
       "direction": "across the layers",
       "conditioning": "none",
+      "treated": "no",
+      "water": "not said",
       "id": "upright-untreated-strength",
       "measured": {
         "kind": "strength",
@@ -196,6 +218,8 @@
       "bars": 5,
       "direction": "across the layers",
       "conditioning": "none",
+      "treated": "no",
+      "water": "not said",
       "id": "upright-untreated-stiffness",
       "measured": {
         "kind": "stiffness",

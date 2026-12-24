@@ -16,6 +16,8 @@
     "bars": 3,
     "standard": "ASTM D2990-17",
     "conditioning": "not said",
+    "treated": "not said",
+    "water": "not said",
     "humidity_percent": "not said"
   },
   "records": [

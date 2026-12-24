@@ -13,9 +13,11 @@ use bloodcad_strength::{
 use bloodcad_units::{Positive, Pressure};
 
 use crate::catalog::{Catalog, Choice, DataError, DatasetVersion, NoProduct};
+use crate::confirmed::Confirmed;
 use crate::contents::Contents;
 use crate::digest::sha256;
 use crate::published::{Condition, Direction, Kind, Process, Published, SourceType, Specimen};
+use crate::state::{TakesWater, Treated, Water, is_polyamide, of_words};
 use crate::supplement::{
     CatalogBars, Color, Document, Made, Measured, Record, Settings, SourceFile, SourceKind,
     Supplement, Tested, Whose, date, in_words,
@@ -127,6 +129,12 @@ pub struct Fact {
     pub bars: Bars,
     /// What was done to them before the test
     pub conditioning: Known<String>,
+    /// Whether that was a treatment that changes the plastic, so that it tells nothing about a part without it
+    pub treated: Known<Treated>,
+    /// How much water they held
+    pub water: Known<Water>,
+    /// Whether the number stands in its source. One that nobody found there comes without a measurement
+    pub confirmed: Confirmed,
     /// The numbers and the unit of the source
     pub printed: String,
     /// The same as stresses, for every strength and stiffness, also where nothing else is known about the test
@@ -229,6 +237,7 @@ pub struct Filament {
     selection: Selection,
     profile: Profile,
     contents: Contents,
+    takes_water: Option<TakesWater>,
     facts: Vec<Fact>,
 }
 
@@ -288,6 +297,7 @@ impl Filament {
             selection,
             kind,
             choice.contents(),
+            [&product.material, &product.line],
             facts,
         )
     }
@@ -344,21 +354,35 @@ impl Filament {
         // a digest of all three names, since a profile may have only small letters, digits and - in its id
         let names = format!("{maker}\n{line}\n{color:?}");
         let id = format!("own-{}", &sha256(names.as_bytes())[..16]);
-        Self::with(&id, selection, kind, Contents::AsLine, facts)
+        Self::with(
+            &id,
+            selection,
+            kind,
+            Contents::AsLine,
+            [&line.into()],
+            facts,
+        )
     }
 
-    fn with(
+    fn with<const N: usize>(
         id: &str,
         selection: Selection,
         kind: ProfileKind,
         contents: Contents,
+        names: [&String; N],
         facts: Vec<Fact>,
     ) -> Result<Self, FilamentError> {
         let measurements = facts.iter().filter_map(|f| f.measurement.clone()).collect();
+        let polyamide = names.into_iter().find(|name| is_polyamide(name));
+        let takes_water = match polyamide {
+            Some(name) => Some(TakesWater::Polyamide(name.clone())),
+            None => weaker_when_damp(&facts),
+        };
         Ok(Self {
             selection,
             profile: Profile::new(id, kind, measurements)?,
             contents,
+            takes_water,
             facts,
         })
     }
@@ -378,9 +402,42 @@ impl Filament {
         &self.contents
     }
 
+    /// Why a part of it has to count as damp, unless its user says that it stays dry. Without a reason nobody has
+    /// tested it, which is no proof that water does it no harm
+    pub fn takes_water(&self) -> Option<&TakesWater> {
+        self.takes_water.as_ref()
+    }
+
     /// Every value, also those that are evidence for nothing
     pub fn facts(&self) -> &[Fact] {
         &self.facts
+    }
+}
+
+/// A pair of tests in the same direction, of which the damp one was the weaker
+fn weaker_when_damp(facts: &[Fact]) -> Option<TakesWater> {
+    let of = |water: Water| {
+        let own = facts.iter().filter(move |f| f.water == Known::Is(water));
+        own.filter_map(|f| Some((f, average(f.stress.as_ref()?))))
+    };
+    let is_pair = |a: &Fact, b: &Fact| a.what == b.what && a.pulled == b.pulled;
+    of(Water::Dry).find_map(|(dry, strong)| {
+        let mut weaker =
+            of(Water::Damp).filter(|(damp, weak)| is_pair(dry, damp) && *weak < strong);
+        weaker.next().map(|(damp, _)| TakesWater::Tested {
+            dry: dry.id.clone(),
+            damp: damp.id.clone(),
+        })
+    })
+}
+
+/// The average in MPa, or the one number that there is
+pub(crate) fn average(values: &Values<Pressure>) -> f64 {
+    match values {
+        Values::Average { of, .. } | Values::Unnamed(of) => of.get().in_mpa(),
+        Values::Each(bars) => {
+            bars.iter().map(|b| b.get().in_mpa()).sum::<f64>() / bars.len() as f64
+        }
     }
 }
 
@@ -435,7 +492,15 @@ fn of_sheet(choice: Choice<'_>, value: &Published, number: usize, supplement: &S
         revision: told.map_or(Known::NotSaid, |(document, _)| document.revision.clone()),
         read_on: read_on(value),
     };
-    let conditioning = conditioning(value, told.map(|(_, bars)| bars));
+    let bars_told = told.map(|(_, bars)| bars);
+    let conditioning = conditioning(value, bars_told);
+    let (treated, water) = state(value, bars_told);
+    let confirmed = supplement.confirmed(product, value);
+    let standard = match (&value.standard, bars_told) {
+        (Some(own), _) => Known::Is(own.clone()),
+        (None, Some(bars)) => bars.standards.of(value.property).clone(),
+        (None, None) => Known::NotSaid,
+    };
     let of = match choice.contents() {
         Contents::AsLine => Of::TheLine,
         Contents::More(more) => Of::WithoutThese(more),
@@ -447,9 +512,11 @@ fn of_sheet(choice: Choice<'_>, value: &Published, number: usize, supplement: &S
         Kind::FlexuralModulus => What::BendingStiffness,
         other => What::Sheet(other),
     };
-    let property = match &pulled {
-        Known::Is(pulled) => values(value).and_then(|v| property(what, pulled, v)),
-        Known::NotSaid => None,
+    let property = match (&pulled, &confirmed) {
+        (Known::Is(pulled), Confirmed::Is(_)) => {
+            values(value).and_then(|v| property(what, pulled, v))
+        }
+        _ => None,
     };
     let measurement = property.map(|property| Measurement {
         property,
@@ -470,7 +537,7 @@ fn of_sheet(choice: Choice<'_>, value: &Published, number: usize, supplement: &S
             Bars::NotPrinted => Known::Is(Tried::Molded),
             Bars::NotSaid => Known::NotSaid,
         },
-        method: known(value.standard.clone()),
+        method: standard,
         conditioning: conditioning.clone(),
         temperature: told.map_or(Known::NotSaid, |(_, bars)| bars.temperature.clone()),
         bars: Known::NotSaid,
@@ -483,6 +550,9 @@ fn of_sheet(choice: Choice<'_>, value: &Published, number: usize, supplement: &S
         pulled,
         bars,
         conditioning,
+        treated,
+        water,
+        confirmed,
         printed: value.as_printed(),
         stress: values(value),
         source,
@@ -523,6 +593,22 @@ fn conditioning(value: &Published, bars: Option<&CatalogBars>) -> Known<String> 
         (None, Some(words)) => Known::Is(words.clone()),
         (None, None) => Known::NotSaid,
     }
+}
+
+/// What the bars of a value were like in the test. The words of our own reading of the sheet go first
+fn state(value: &Published, bars: Option<&CatalogBars>) -> (Known<Treated>, Known<Water>) {
+    let words = (value.specimen.as_ref()).and_then(|s| s.conditioning.as_deref());
+    let (treated, water) = match (bars, words) {
+        (Some(bars), _) => (bars.treated.clone(), bars.water.clone()),
+        (None, Some(words)) => of_words(words),
+        (None, None) => (Known::NotSaid, Known::NotSaid),
+    };
+    let water = match value.condition {
+        Some(Condition::Dry) => Known::Is(Water::Dry),
+        Some(Condition::Conditioned) => Known::Is(Water::Damp),
+        None => water,
+    };
+    (treated, water)
 }
 
 /// The value as a stress. A number without `±` may be an average, the best bar or a promise, so it is one that
@@ -605,7 +691,7 @@ fn filled(percent: f64) -> u8 {
 
 /// A record of the supplement or of a user. Without a choice the product is only in the files of the user, which were
 /// searched by its full name already
-fn of_record(choice: Option<Choice<'_>>, document: &Document, record: &Record) -> Fact {
+pub(crate) fn of_record(choice: Option<Choice<'_>>, document: &Document, record: &Record) -> Fact {
     let of = match (&record.tested, choice) {
         (Tested::Catalog { color, .. }, Some(choice)) => of_color(color, document.kind, choice),
         (Tested::Named { color, .. }, _) => match (color, document.kind) {
@@ -667,6 +753,9 @@ fn of_record(choice: Option<Choice<'_>>, document: &Document, record: &Record) -
         pulled: record.pulled.clone(),
         bars,
         conditioning: record.conditioning.clone(),
+        treated: record.treated.clone(),
+        water: record.water.clone(),
+        confirmed: Confirmed::Is(document.read_on),
         printed: record.measured.as_printed().into(),
         stress: match &record.measured {
             Measured::Strength(r)

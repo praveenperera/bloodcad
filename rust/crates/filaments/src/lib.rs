@@ -27,24 +27,30 @@
 //! ```
 
 mod catalog;
+mod confirmed;
 mod contents;
 mod digest;
 mod fields;
 mod filament;
+mod layers;
 mod published;
 mod report;
+mod state;
 mod supplement;
 
 pub use catalog::{
     ATTRIBUTION, Catalog, Choice, DataError, DatasetVersion, FORMAT, Header, LICENCE, Maker,
     NoProduct, Pin, Product, Sku, Temperatures, Variant,
 };
+pub use confirmed::{Compared, Comparisons, Confirmed, Current, values_from};
 pub use contents::Contents;
 pub use digest::sha256;
 pub use filament::{Bars, Fact, Filament, FilamentError, Of, Selection, UsersFile, What};
+pub use layers::{Layers, layers};
 pub use published::{Condition, Direction, Kind, Process, Published, SourceType, Specimen, Unit};
 pub use report::{Conflict, Enough, Missing, Report, Standing, Totals, Way};
+pub use state::{TakesWater, Treated, Water};
 pub use supplement::{
     CatalogBars, Color, Counted, Document, Index, Loading, Made, Meaning, Measured, Reading,
-    Record, Results, Settings, Size, SourceFile, SourceKind, Supplement, Tested, Whose,
+    Record, Results, Settings, Size, SourceFile, SourceKind, Standards, Supplement, Tested, Whose,
 };

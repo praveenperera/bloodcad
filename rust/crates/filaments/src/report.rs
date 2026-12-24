@@ -10,9 +10,12 @@ use bloodcad_strength::{
 use bloodcad_units::Pressure;
 
 use crate::catalog::Catalog;
+use crate::confirmed::Confirmed;
 use crate::contents::Contents;
 use crate::filament::{Bars, Fact, Filament, FilamentError, Of, What};
+use crate::layers::{Layers, layers};
 use crate::published::Kind;
+use crate::state::Treated;
 
 /// How bars were pulled, as far as limits tell it apart
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -32,7 +35,7 @@ pub enum Way {
 }
 
 impl Way {
-    fn of(pulled: &Known<Pulled>) -> Self {
+    pub(crate) fn of(pulled: &Known<Pulled>) -> Self {
         match pulled {
             Known::Is(Pulled::InLayers(Known::Is(LineWay::Along))) => Self::AlongLines,
             Known::Is(Pulled::InLayers(Known::Is(LineWay::Crossed))) => Self::CrossedLines,
@@ -330,6 +333,12 @@ impl fmt::Display for Report<'_> {
                 "This variant has something in it that the line does not have ({more}), so no value of the line is one of it"
             )?;
         }
+        if let Some(reason) = filament.takes_water() {
+            writeln!(
+                f,
+                "A part of it counts as damp unless you say that it stays dry, since {reason}"
+            )?;
+        }
         writeln!(f, "\nKnown")?;
         let mut cited = Cited::default();
         let mut groups: BTreeMap<(What, Way), Vec<&Fact>> = BTreeMap::new();
@@ -421,7 +430,14 @@ fn write_fact(f: &mut fmt::Formatter<'_>, fact: &Fact, source: usize) -> fmt::Re
     if let Known::Is(conditioning) = &fact.conditioning {
         write!(f, ", before the test {conditioning}")?;
     }
-    writeln!(f, ", {} [{source}: {}]", fact.of, fact.id)
+    if let Known::Is(Treated::Was(_)) = &fact.treated {
+        f.write_str(", which only tells about a part that is treated in the same way")?;
+    }
+    write!(f, ", {}", fact.of)?;
+    if !matches!(fact.confirmed, Confirmed::Is(_)) {
+        write!(f, ", {}", fact.confirmed)?;
+    }
+    writeln!(f, " [{source}: {}]", fact.id)
 }
 
 /// Why a measurement is not enough, in a few words
@@ -495,7 +511,7 @@ impl Standing {
 }
 
 /// How many products have what, over the whole catalog without files of a user
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Totals {
     /// Products in the catalog
     pub products: usize,
@@ -510,6 +526,12 @@ pub struct Totals {
     pub across_layers: Standing,
     /// Products with values that do not go together, with what does not
     pub conflicts: Vec<(String, Conflict)>,
+    /// Values of products that nobody has found in their documents, with why
+    pub unconfirmed: Vec<String>,
+    /// Products that count as damp unless somebody says that they stay dry
+    pub take_water: usize,
+    /// Strength along the layers and across them, wherever somebody tested both on the same plastic
+    pub layers: Vec<Layers>,
 }
 
 impl Totals {
@@ -518,14 +540,25 @@ impl Totals {
         let catalog = Catalog::bundled()?;
         let mut totals = Self {
             products: catalog.products().len(),
+            layers: layers()?,
             ..Self::default()
         };
         for product in catalog.products() {
             let filament = Filament::choose(&product.path, None, &[])?;
+            totals.take_water += usize::from(filament.takes_water().is_some());
             if filament.facts().is_empty() {
                 continue;
             }
             totals.with_a_value += 1;
+            for fact in filament.facts() {
+                if !matches!(fact.confirmed, Confirmed::Is(_)) {
+                    let Fact {
+                        id, what, printed, ..
+                    } = fact;
+                    let line = format!("{id}: {what} {printed}, {}", fact.confirmed);
+                    totals.unconfirmed.push(line);
+                }
+            }
             let kind = |f: &Fact| (f.what, Way::of(&f.pulled), f.bars == Bars::Printed);
             let kinds: BTreeSet<_> = filament.facts().iter().map(kind).collect();
             for kind in kinds {
@@ -554,6 +587,9 @@ impl fmt::Display for Totals {
             in_layers,
             across_layers,
             conflicts,
+            unconfirmed,
+            take_water,
+            layers,
         } = self;
         writeln!(
             f,
@@ -582,6 +618,28 @@ impl fmt::Display for Totals {
         writeln!(f, "values that do not go together: {}", conflicts.len())?;
         for (product, conflict) in conflicts {
             writeln!(f, "  {product}: {conflict}")?;
+        }
+        writeln!(
+            f,
+            "values that nobody has found in their sources: {}",
+            unconfirmed.len()
+        )?;
+        for line in unconfirmed {
+            writeln!(f, "  {line}")?;
+        }
+        writeln!(
+            f,
+            "products that count as damp unless somebody says that they stay dry: {take_water}"
+        )?;
+        let others: Vec<&Layers> = layers.iter().filter(|l| !l.is_weakest_across()).collect();
+        writeln!(
+            f,
+            "tests along and across the layers of the same plastic: {}, stronger across them in {}",
+            layers.len(),
+            others.len()
+        )?;
+        for layers in others {
+            writeln!(f, "  {layers}")?;
         }
         Ok(())
     }

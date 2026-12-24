@@ -16,6 +16,8 @@
     "standard": "ISO 527-2:2012 type 1A, 50 mm/min",
     "direction": "in the layers",
     "conditioning": "16 h at 23 °C and 50 % humidity",
+    "treated": "no",
+    "water": "not said",
     "test_celsius": 23,
     "humidity_percent": 50,
     "reading": "printed",

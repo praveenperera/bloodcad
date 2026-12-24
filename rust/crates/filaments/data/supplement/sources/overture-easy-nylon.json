@@ -29,6 +29,8 @@
       "speed_mm_s": 45
     },
     "conditioning": "annealed at 80 °C for 30 min, then 15 days in air with a humidity of 50 %",
+    "treated": "annealed at 80 °C for 30 min",
+    "water": "damp",
     "bars": "not said",
     "test_celsius": "not said",
     "humidity_percent": "not said",
@@ -123,6 +125,10 @@
       },
       "lines": "not said",
       "conditioning": "annealed at 80 °C for 7 h and dried for 48 h",
+      "treated": "annealed at 80 °C for 7 h",
+      "water": "dry",
+      "standard_of_pulls": "not said",
+      "standard_of_bends": "not said",
       "test_celsius": "not said",
       "found": "The lines below the mechanical properties",
       "note": "The same plastic is far weaker when it is wet, see the records"

@@ -1,17 +1,18 @@
 //! The engineering supplement: what it holds, and what its reader refuses
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
 use bloodcad_filaments::{
-    Catalog, Color, DataError, Index, Made, Measured, SourceFile, SourceKind, Supplement, Tested,
-    Whose,
+    Catalog, Color, Comparisons, Confirmed, DataError, Index, Made, Measured, SourceFile,
+    SourceKind, Supplement, Tested, Whose,
 };
-use bloodcad_strength::{Known, LineWay, Pulled, Values};
+use bloodcad_strength::{Date, Known, LineWay, Pulled, Values};
 
 const INDEX: &str = include_str!("../data/supplement/index.json");
 const FILES: &[(&str, &str)] = &include!("../data/supplement/files.in");
+const CONFIRMED: &str = include_str!("../data/supplement/confirmed.json");
 
 fn supplement() -> &'static Supplement {
     Supplement::bundled().unwrap_or_else(|e| panic!("{e}"))
@@ -30,7 +31,8 @@ const WHOLE: &str = r#"{
     "measured": {"kind": "strength", "unit": "MPa", "average": 40.5, "plus_minus": 1.5, "means": "standard deviation", "weakest": 38},
     "bars": 5, "print": {"printer": "a printer", "nozzle_mm": 0.4, "layer_mm": 0.2, "walls": 3, "infill_percent": 100,
       "pattern": "lines", "raster": "±45°", "nozzle_celsius": 215, "bed_celsius": 60, "speed_mm_s": 50},
-    "direction": "crossed lines", "conditioning": "dried", "test_celsius": 23, "humidity_percent": 50, "found": "Table 1"}],
+    "direction": "crossed lines", "conditioning": "dried", "treated": "no", "water": "dry",
+    "test_celsius": 23, "humidity_percent": 50, "found": "Table 1"}],
   "catalog_bars": []
 }"#;
 
@@ -81,10 +83,15 @@ fn one_changed_digit_is_noticed() {
         .collect();
     let changed: Vec<(&str, &str)> = changed.iter().map(|(n, t)| (*n, t.as_str())).collect();
     assert_ne!(changed, FILES);
-    let read = Supplement::read(INDEX, &changed, catalog());
+    let read = Supplement::read(INDEX, &changed, CONFIRMED, catalog());
     assert!(matches!(read, Err(DataError::Changed { .. })), "{read:?}");
     // a file that is left out changes it too
-    let read = Supplement::read(INDEX, &FILES[1..], catalog());
+    let read = Supplement::read(INDEX, &FILES[1..], CONFIRMED, catalog());
+    assert!(matches!(read, Err(DataError::Changed { .. })), "{read:?}");
+    // and so does a value that is confirmed in silence
+    let bold = CONFIRMED.replacen("its number cannot be read", "fine", 1);
+    assert_ne!(bold, CONFIRMED);
+    let read = Supplement::read(INDEX, FILES, &bold, catalog());
     assert!(matches!(read, Err(DataError::Changed { .. })), "{read:?}");
 }
 
@@ -123,7 +130,7 @@ fn a_whole_record_is_read_as_it_stands() {
     assert_eq!(
         one.to_string(),
         "polylite/PLA/pla_pro, black: strength 40.5 ± 1.5, weakest 38 MPa, crossed lines, printed, \
-         100 % filled, bars 5, at 23 °C, treated: dried"
+         100 % filled, bars 5, at 23 °C, before the test: dried, treatment: none, water: dry, by ISO 527"
     );
 }
 
@@ -386,7 +393,8 @@ const SHEET: &str = r#"{
   "catalog_bars": [{"id": "bars", "products": ["PRODUCT"], "print": {"printer": "not said", "nozzle_mm": "not said",
     "layer_mm": "not said", "walls": "not said", "infill_percent": 100, "pattern": "not said", "raster": "not said",
     "nozzle_celsius": "not said", "bed_celsius": "not said", "speed_mm_s": "not said"}, "lines": "not said",
-    "conditioning": "not said", "test_celsius": "not said", "found": "Note 1", "note": "not said"}]
+    "conditioning": "not said", "treated": "not said", "water": "not said",
+    "standard_of_pulls": "not said", "standard_of_bends": "not said", "test_celsius": "not said", "found": "Note 1", "note": "not said"}]
 }"#;
 
 #[test]
@@ -443,7 +451,8 @@ fn values_are_those_of_their_documents() {
     assert_eq!(
         says("overture-easy-nylon/wet-upright-strength"),
         "overture/PA6/easy_nylon, color not said: strength 14.4 ± 1.8 MPa, across the layers, printed, 100 % filled, \
-         bars not said, at not said, treated: annealed at 80 °C for 30 min, then 15 days in air with a humidity of 50 %"
+         bars not said, at not said, before the test: annealed at 80 °C for 30 min, then 15 days in air with a \
+         humidity of 50 %, treatment: annealed at 80 °C for 30 min, water: damp, by ISO 527, GB/T 1040"
     );
     // the catalog has 110 MPa for lines along the pull
     assert!(
@@ -489,4 +498,67 @@ fn the_example_of_the_guide_is_a_whole_file() {
         .and_then(|t| t.split("```").next());
     let file = read(example.expect("the guide has an example")).unwrap();
     assert_eq!(file.records[0].measured.as_printed(), "40.5 ± 1.5 MPa");
+}
+
+#[test]
+fn a_standard_of_a_sheet_cannot_replace_the_one_of_the_catalog() {
+    let product = catalog().product("polylite/PLA/pla_pro").unwrap();
+    let sheet = SHEET.replacen("PRODUCT", &product.path, 1).replacen(
+        "ADDRESS",
+        &product.mechanical[0].source_url,
+        1,
+    );
+    let with = |standard: &str| {
+        let own = format!(r#""standard_of_pulls": "{standard}""#);
+        read(&sheet.replacen(r#""standard_of_pulls": "not said""#, &own, 1))
+    };
+    assert!(with("ISO 527, GB/T 1040").is_ok());
+    let other = with("ASTM D638").unwrap_err().to_string();
+    assert!(
+        other.contains("the catalog names ISO 527, GB/T 1040 for a value, and not ASTM D638"),
+        "{other}"
+    );
+}
+
+#[test]
+fn a_value_that_changed_after_the_comparison_is_not_confirmed() {
+    let path = "polylite/PLA/pla_pro";
+    let address = &catalog().product(path).unwrap().mechanical[0].source_url;
+    let mut list = Comparisons::default();
+    let none = BTreeMap::new();
+    let count = list.add(catalog(), address, "2026-12-24", none.clone());
+    assert_eq!(count.unwrap(), 12);
+
+    let strength = |catalog: &Catalog| {
+        let product = catalog.product(path).unwrap();
+        let mut values = product.mechanical.iter();
+        values
+            .find(|v| v.as_printed() == "36.5 ± 0.6 MPa" || v.as_printed() == "63.5 ± 0.6 MPa")
+            .unwrap()
+            .clone()
+    };
+    let value = strength(catalog());
+    let day = Confirmed::Is(Date::new(2026, 12, 24).unwrap());
+    assert_eq!(list.clone().current(catalog()).of(path, &value), day);
+
+    // the same address in a later snapshot, with two digits the other way round
+    let snapshot = include_str!("../data/ofd/catalog.ndjson");
+    let at = snapshot.find(&format!("\"path\":\"{path}\"")).unwrap();
+    let (before, from_there) = snapshot.split_at(at);
+    let later = format!("{before}{}", from_there.replacen("36.5", "63.5", 1));
+    let later = Catalog::read(&later).unwrap();
+    let value = strength(&later);
+    assert_eq!(value.value, 63.5);
+    assert_eq!(
+        list.clone().current(&later).of(path, &value),
+        Confirmed::NotCompared
+    );
+    let open = list.open(&later);
+    assert!(open[address].iter().any(|line| line.contains("63.5")));
+    assert!(!list.open(catalog()).contains_key(address));
+
+    let nobody = list.add(catalog(), "https://example.com", "2026-12-24", none.clone());
+    assert!(nobody.unwrap_err().to_string().contains("no value from"));
+    let day = list.add(catalog(), address, "2026-12-32", none);
+    assert!(day.unwrap_err().to_string().contains("is no day"));
 }

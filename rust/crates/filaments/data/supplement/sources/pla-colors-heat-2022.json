@@ -16,6 +16,8 @@
     "standard": "ISO 527-1:2019, ISO 527-2:2012 type 1A",
     "direction": "crossed lines",
     "conditioning": "not said",
+    "treated": "not said",
+    "water": "not said",
     "test_celsius": "not said",
     "humidity_percent": "not said",
     "found": "section 3, text",

@@ -16,6 +16,8 @@
     "standard": "ISO 527-1, ISO 527-2 type 1A, 10 mm/min",
     "direction": "crossed lines",
     "conditioning": "none, spools kept sealed until the print",
+    "treated": "no",
+    "water": "not said",
     "test_celsius": "not said",
     "humidity_percent": "not said",
     "found": "section 3.2, text",

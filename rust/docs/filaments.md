@@ -17,7 +17,8 @@ colors and variants, and 748 values for 128 of the products.
 - What a sheet does not say is left out in the file and is "not said" in the program: 335 values have no direction
 - A variant that has something else in it than its line gets no value of the line. That is told by the tags of the
   database and by words in the names, such as glow, silk, matte, marble, wood or carbon. A new tag counts as a change
-  until somebody says otherwise. Copper, bronze, silver and gold count as colors, since the database cannot tell
+  until somebody says otherwise. A color with the name of a metal, such as copper or silver, may be a pigment or a
+  powder. The database does not tell which, so it counts as a change too
 
 ## Choosing a product
 
@@ -56,6 +57,22 @@ with the sheets, and then add `--accept-changed-values`. Change the digest in `c
 same commit. A field of the database that the tool does not know stops it, so that a value for one color, for example,
 cannot get lost without a word.
 
+### Comparing values with their documents
+
+The database is written by many hands, so a value counts only after somebody found it in the document that it comes
+from. `confirmed.json` in the supplement lists these documents, each with a digest of the values that came from there.
+A value that is new or changed in a newer catalog is therefore not confirmed until somebody has looked again:
+
+```sh
+cargo run -p bloodcad-filaments-update -- unread # what to open, by address
+
+cargo run -p bloodcad-filaments-update -- compared ADDRESS --on 2026-12-24 \
+  --not-found "arianeplast/PLA/cf_pla impact strength with a notch direction not said: 4 kJ/m2=it cannot be read"
+```
+
+Then seal the supplement as below. A value that is not confirmed stays in the report with that word, and the solver does
+not get it.
+
 ## The engineering supplement
 
 The catalog has no creep, no fatigue and no walls, and it leaves out how the bars of a sheet were made. That is in a
@@ -80,8 +97,9 @@ A file of a source looks like this, and everything in it has to be there:
         "kind": "strength", "unit": "MPa", "average": 40.5, "plus_minus": 1.5,
         "means": "standard deviation", "weakest": "not said"
       },
-      "bars": 5, "direction": "across the layers", "conditioning": "not said", "test_celsius": 23,
-      "humidity_percent": "not said", "found": "Table 1", "reading": "printed", "note": "not said",
+      "bars": 5, "direction": "across the layers", "conditioning": "24 h at 23 °C",
+      "treated": "no", "water": "not said", "test_celsius": 23, "humidity_percent": "not said",
+      "found": "Table 1", "reading": "printed", "note": "not said",
       "print": {
         "printer": "not said", "nozzle_mm": 0.4, "layer_mm": 0.2, "walls": 3, "infill_percent": 100,
         "pattern": "lines", "raster": "±45°", "nozzle_celsius": 215, "bed_celsius": 60, "speed_mm_s": 50
@@ -98,12 +116,15 @@ A file of a source looks like this, and everything in it has to be there:
 - `product` is `{"catalog": path, "variant": id}`, or `{"maker", "line", "variant"}` for one that the catalog does not
   have, or `{"not_named": "PLA"}`. A color that fits several variants is `{"unclear": "transparent"}`. Only a product
   that is named is evidence for one
-- `direction` is `along the lines`, `crossed lines`, `square to the lines`, `in the layers` (when the way of the lines is
-  not told), `across the layers` or `not said`. `made` is `printed`, `molded` or `strand`
+- `direction` is `along the lines`, `crossed lines`, `square to the lines`, `in the layers` (when the way of the lines
+  is not told), `across the layers` or `not said`. `made` is `printed`, `molded` or `strand`
+- `conditioning` is what was done to the bars before the test, in the words of the source. `treated` tells whether that
+  changed the plastic: `no`, or how, such as `annealed at 80 °C for 6 h`. Drying the filament and resting bars in the
+  air of a laboratory is no treatment. `water` is `dry`, `damp` or `not said`
 - `measured` is one of
-  - `strength`, `stiffness`, `bending strength`, `bending stiffness` in MPa, GPa, psi or ksi, and `load` in N for bars with
-    hollows. With `each` and a list of single bars, or with `average`, or with `unnamed` for a number that the source does
-    not call an average. `means` tells what stands behind `±`: `standard deviation`, `standard error`,
+  - `strength`, `stiffness`, `bending strength`, `bending stiffness` in MPa, GPa, psi or ksi, and `load` in N for bars
+    with hollows. With `each` and a list of single bars, or with `average`, or with `unnamed` for a number that the
+    source does not call an average. `means` tells what stands behind `±`: `standard deviation`, `standard error`,
     `half of the range`, `95 % confidence` or `not said`
   - `endured`: `stress`, `unit`, `time`, `time_unit` (s, min, h, d), and `outcome`, `held` or `broke`
   - `creep strain`: the same, with `strain_percent` and `counts`, `all strain` or `after the first moment`
@@ -111,8 +132,9 @@ A file of a source looks like this, and everything in it has to be there:
   - `calibration`: `asked_mm`, `got_mm` and `size`, `flat`, `height` or `hole`
 - `reading` is `printed`, or `{"off_a_graph_within": 0.03}` with how far it may be off
 - What several records share stands once in `shared`
-- `catalog_bars` is only for data sheets: how the bars were printed whose values the catalog took from that address. It is
-  refused where the catalog itself says it, so the two can never say different things
+- `catalog_bars` is only for data sheets: how the bars were printed whose values the catalog took from that address. It
+  is refused where the catalog itself says it, so the two can never say different things. `standard_of_pulls` and
+  `standard_of_bends` are for a sheet that names a standard once for bars in both directions
 
 ### Adding a source or changing a number
 
@@ -120,7 +142,7 @@ Open the document itself and read all of it. A number from a search result, a sh
 Write the file into `sources`, tell the change in `CHANGES.md` under the new version, and seal it:
 
 ```sh
-cargo run -p bloodcad-filaments-update -- seal 1.1.0
+cargo run -p bloodcad-filaments-update -- seal 1.2.0
 ```
 
 This reads every file, looks for its products in the catalog, prints which records are new, changed or gone, and writes
@@ -148,6 +170,11 @@ together, and what keeps the rest from being evidence. These rules hold:
 - A test of one color is of that color. If a paper does not say the color, it is of no color
 - A variant with something else in it than the line gets the values of the line as those of another product
 - A value without a direction, or from molded bars, is in the report and never becomes a limit
+- A number that nobody found in its document is in the report, marked, and never becomes a limit
+- Bars that were annealed or treated in another way tell only about a part that is treated in the same way. The report
+  and every fact say so
+- A polyamide (nylon, also with fibers) counts as damp unless its user says that it stays dry, and so does any filament
+  whose damp bars were weaker. `Filament::takes_water` gives the reason
 - Two values that lie further apart than their `±` are both kept and shown, with what the tests differ in. For bars that
   are wet or printed fast, the report shows them next to the ones of the catalog
 - An answer has to hold the `selection`. When a dataset changes, its digest changes, and so an old answer is stale
@@ -163,12 +190,12 @@ let filament = Filament::choose("polylite/PLA/pla_pro", Some("black"), &[file])?
 ```
 
 Everything from it is marked as yours, in the report and in the profile, and the digest of the file is a part of the
-selection. A filament that the catalog does not have is chosen with `Filament::from_files`, by exactly the maker, the line
-and the color that your file gives it.
+selection. A filament that the catalog does not have is chosen with `Filament::from_files`, by exactly the maker, the
+line and the color that your file gives it.
 
 ## What the data can answer today
 
-Counted on 2026-12-24 with `coverage`, for the catalog of commit `c2834d9b` and the supplement 1.0.0:
+Counted on 2026-12-24 with `coverage`, for the catalog of commit `c2834d9b` and the supplement 1.1.0:
 
 | Of 2,324 products | Products |
 | --- | --- |
@@ -183,28 +210,50 @@ Counted on 2026-12-24 with `coverage`, for the catalog of commit `c2834d9b` and 
 | a load that stayed on printed bars, along the layers | 3 |
 | a load that stayed on printed bars, across the layers | 0 |
 
-**No product has a strength that is enough for an answer today.** What is in the way for the 41 products with bars that
-were pulled across the layers: no sheet says how warm the test was. Along the layers, nearly no sheet says how the lines
-ran. The one maker that does, Fiberthree, says neither how much of the bars was filled nor whether its values are
-averages.
+The strength solver of this version takes no value of a line for one of its colors, and no test whose heat is not said,
+so it has an answer for none of them yet. For a load of a moment on a part that was not treated, this is what the data
+hold for it:
+
+- **21 products** have what it takes in both directions: printed bars, an average with its `±`, a standard that sets the
+  heat of the test, and no treatment. They are the ones of Overture but for the nylon and the TPU (11), of Polymaker but
+  for the nylon and the TPU (9), and PPS-CF of Bambu Lab. Their filling was 100 %. No sheet says how the lines ran
+- **12 more** have it for a part that is annealed as their bars were: ten of Bambu Lab, and the two nylons whose damp
+  bars were tested, Overture Easy Nylon and PolyMide CoPA
+- **8 fall short.** Four nylons of Bambu Lab have no test of damp bars. 3D-Fuel, American Filament and Voxel give one
+  number without a spread. The test on PETG PrimaSelect was on a color that the paper does not name clearly
+- The other products have no printed bars that were pulled across the layers, or their sheets do not say the direction
 
 ### Where the catalog says less than its sources
 
 122 documents are behind the 748 values. 121 could be opened, and 740 of the quotes stand in them word for word. Six
 more were compared by eye. For one of these, the impact strength of Arianeplast CF PLA, the row is there and the number
-could not be made out. Two values, of `inland/PETG/petg_regular`, are on a page that did not open. No value had its
+could not be made out. Two values, of `inland/PETG/petg_regular`, are on a page that did not open. These three are not
+confirmed. No value had its
 directions mixed up. What the sheets say and the catalog leaves out is in the supplement:
 
-- **Wet nylon.** Overture Easy Nylon takes 50.3 MPa across the layers when it is dry, and 14.4 MPa after 15 days in air of
-  50 % humidity. PolyMide CoPA takes 45.8 and 13.7 MPa. The catalog has the dry values only, and for CoPA not even that
-  word
+- **Wet nylon.** Overture Easy Nylon takes 50.3 MPa across the layers when it is dry, and 14.4 MPa after 15 days in air
+  of 50 % humidity. PolyMide CoPA takes 45.8 and 13.7 MPa. The catalog has the dry values only, and for CoPA not even
+  that word
 - **Lines along the pull.** The values of Fiberthree are of bars with all lines along the pull, 110 MPa for PA-CF Pro.
   Crossed lines take 85 MPa, and lines square to the pull 70 MPa
-- **The weaker of two flat bars.** Tough Pro PLA of 3D-Fuel takes 40 MPa printed along x and 32 MPa along y. The sheet of
-  American Filament has the same numbers and says that the bars were annealed. The one of 3D-Fuel does not
+- **The weaker of two flat bars.** Tough Pro PLA of 3D-Fuel takes 40 MPa printed along x and 32 MPa along y. The sheet
+  of American Filament has the same numbers and says that the bars were annealed. The one of 3D-Fuel does not
 - **Hollow bars.** The bars of Voxel PETG+ PRO had a filling of 20 %
 - **Fast prints.** PolySonic PLA and PLA Pro are weaker at 300 mm/s than at 46.7 mm/s, across the layers by 13 % and 5 %
-- `nebula/PLA/pla_colorfil` yields at 8,700 psi and breaks at 7,700 psi, both in its sheet. One of them has to be wrong
+- `nebula/PLA/pla_colorfil` yields at 8,700 psi and breaks at 7,700 psi, both in its sheet. These do not go together
+
+### Are prints always the weakest across their layers?
+
+In every test that we have, yes. `layers` lists all 53 pairs of tests along and across the layers on the same plastic in
+the same state. Across them the bars took 5 % to 88 % less, and never more:
+
+```sh
+cargo run -p bloodcad-filaments-update -- layers
+```
+
+That is no law. The closest are Overture PETG with 45.7 against 47.9 MPa, whose `±` overlap. Only one source, on PETG
+PrimaSelect, has crossed lines beside bars across the layers. The others do not say how the lines ran, and none has
+lines square to the pull.
 
 ### What nobody has measured, as far as we know
 

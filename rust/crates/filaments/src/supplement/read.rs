@@ -7,10 +7,11 @@ use bloodcad_units::{Force, Length, Positive, Pressure, Time, Typed};
 
 use super::{
     CatalogBars, Color, Counted, Document, Loading, Made, Meaning, Measured, Reading, Record,
-    Results, Settings, Size, SourceFile, SourceKind, Tested, Whose,
+    Results, Settings, Size, SourceFile, SourceKind, Standards, Tested, Whose,
 };
 use crate::catalog::DataError;
 use crate::fields::{Fields, NOT_SAID, Node};
+use crate::state::{Treated, Water};
 
 pub(super) fn source_file(name: &str, text: &str, whose: &Whose) -> Result<SourceFile, DataError> {
     let node: Node = serde_json::from_str(text).map_err(|e| DataError::at(name, &e))?;
@@ -92,6 +93,12 @@ fn catalog_bars(id: String, f: &Fields<'_>) -> Result<CatalogBars, DataError> {
         settings: Box::new(settings(&f.fields("print")?)?),
         lines: f.known("lines", |f, name| f.word(name, &ways))?,
         conditioning: f.known_text("conditioning")?,
+        treated: treated(f)?,
+        water: water(f)?,
+        standards: Standards {
+            pull: f.known_text("standard_of_pulls")?,
+            bend: f.known_text("standard_of_bends")?,
+        },
         temperature: f.known("test_celsius", heat)?,
         found: f.text("found")?.into(),
         note: f.known_text("note")?,
@@ -206,6 +213,8 @@ fn record(
         made,
         pulled,
         conditioning: f.known_text("conditioning")?,
+        treated: treated(f)?,
+        water: water(f)?,
         temperature: f.known("test_celsius", heat)?,
         humidity_percent: f.known("humidity_percent", percent)?,
         found: f.text("found")?.into(),
@@ -295,6 +304,22 @@ fn settings(f: &Fields<'_>) -> Result<Settings, DataError> {
         nozzle_heat: f.known("nozzle_celsius", heat)?,
         bed_heat: f.known("bed_celsius", heat)?,
         speed: f.known("speed_mm_s", Fields::above_zero)?,
+    })
+}
+
+/// Whether bars were changed after the print. `no` is only for a source that tells what was done to them
+fn treated(f: &Fields<'_>) -> Result<Known<Treated>, DataError> {
+    f.known("treated", |f, name| {
+        Ok(match f.text(name)? {
+            "no" => Treated::No,
+            how => Treated::Was(how.into()),
+        })
+    })
+}
+
+fn water(f: &Fields<'_>) -> Result<Known<Water>, DataError> {
+    f.known("water", |f, name| {
+        f.word(name, &[("dry", Water::Dry), ("damp", Water::Damp)])
     })
 }
 
