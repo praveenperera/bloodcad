@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use bloodcad_check::{self as check, InsideOut, Limits, Pairs, Point, read_bytes};
-use bloodcad_kernel::{Mesh as Triangles, ShapeError, Solid, V3, v3};
+use bloodcad_kernel::{Mesh as Triangles, PlaceOrder, ShapeError, Solid, V3, v3};
 use bloodcad_units::Volume;
 
 use super::{Outcome, count, unclear};
@@ -34,18 +34,9 @@ impl<'a> Filed<'a> {
     }
 
     fn rounded(piece: &'a Piece) -> Result<Self, ShapeError> {
-        let single = |p: V3| {
-            let [x, y, z] = [p.x, p.y, p.z].map(|x| f64::from(x as f32));
-            v3(x, y, z)
-        };
         // points that became one take the triangle between them along
-        let places: Vec<[V3; 3]> = piece
-            .lying
-            .places()
-            .map(|t| t.map(single))
-            .filter(|&[a, b, c]| a != b && b != c && c != a)
-            .collect();
-        let lying = Triangles::from_places(&places)?.to_solid()?;
+        let made = piece.lying.joined_in_file(PlaceOrder::Used);
+        let lying = Triangles::new(made.points, made.triangles)?.to_solid()?;
         // a turn and a move change nothing about the shape, so what was just proven about it still
         // holds. The files have the numbers of the pose, and what no pose is never gets there
         let to_place = Pose::of(piece.assemble).map_or(piece.assemble, Pose::map);

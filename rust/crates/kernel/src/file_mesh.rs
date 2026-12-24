@@ -1,13 +1,13 @@
 //! The triangles of solids as a file for a slicer holds them
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fmt;
 
 use crate::budget::Limit;
 use crate::facet::Facet;
 use crate::fold::fold_in_file;
 use crate::ids::{Table, Triangle};
-use crate::in_file::{grain, point_in_file, round32};
+use crate::in_file::{JoinedInFile, PlaceOrder, grain, join_in_file, round32};
 use crate::solid::Solid;
 use crate::tangle::facet_flaws;
 use crate::tolerance::SPECK;
@@ -71,47 +71,36 @@ impl FileMesh {
     /// Different solids may overlap, as parts do in the view of an assembly
     pub fn new<'a>(solids: impl IntoIterator<Item = &'a Solid>) -> Result<Self, FileError> {
         let solids: Vec<&Solid> = solids.into_iter().collect();
-        let mut seen: HashMap<[u32; 3], u32> = HashMap::new();
-        let mut points: Vec<[f32; 3]> = Vec::new();
-        let mut triangles: Vec<[u32; 3]> = Vec::new();
         let count: usize = solids.iter().map(|s| s.triangle_count()).sum();
         if count == 0 {
             return Err(FileError::Empty);
         }
-        if u32::try_from(count).is_err() {
+        let point_count: usize = solids.iter().map(|s| s.points().len()).sum();
+        if u32::try_from(count.max(point_count)).is_err() {
             return Err(FileError::TooLarge);
         }
-        for s in &solids {
-            let mut numbers = Table::with_capacity(s.points().len());
-            for p in s.points() {
-                let at = [round32(p.x), round32(p.y), round32(p.z)];
-                let next = u32::try_from(points.len()).map_err(|_| FileError::TooLarge)?;
-                let number = *seen.entry(at.map(f32::to_bits)).or_insert_with(|| {
-                    points.push(at);
-                    next
-                });
-                numbers.push(number);
-            }
-            triangles.extend(
-                s.triangles()
-                    .map(|t| t.sides().map(|h| numbers[s.corners()[h]])),
-            );
+        let JoinedInFile {
+            points,
+            triangles,
+            kept,
+        } = joined(&solids);
+        if kept.len() < count {
+            return Err(FileError::FlatTriangle);
         }
         let mut edges: HashSet<(u32, u32)> = HashSet::with_capacity(3 * count);
-        for &[a, b, c] in &triangles {
-            for (from, to) in [(a, b), (b, c), (c, a)] {
-                if from == to {
-                    return Err(FileError::FlatTriangle);
-                }
-                if !edges.insert((from, to)) {
-                    return Err(FileError::TouchingSurfaces);
-                }
+        let sides = triangles
+            .iter()
+            .flat_map(|&[a, b, c]| [(a, b), (b, c), (c, a)]);
+        for side in sides {
+            if !edges.insert(side) {
+                return Err(FileError::TouchingSurfaces);
             }
         }
         drop(edges);
+        let mut places = triangles.iter().map(|t| t.map(|p| points[p as usize]));
         let mut normals = Vec::with_capacity(count);
         for s in &solids {
-            let places: Vec<[V3; 3]> = s.places().map(|t| t.map(point_in_file)).collect();
+            let places: Vec<[V3; 3]> = places.by_ref().take(s.triangle_count()).collect();
             if fold_in_file(&places, s.pair())?.is_some() {
                 return Err(FileError::FoldedTriangles);
             }
@@ -127,8 +116,9 @@ impl FileMesh {
             }
             normals.extend(facets.iter().map(|f| f.normal));
         }
+        let in_32 = |p: &V3| [p.x, p.y, p.z].map(round32);
         Ok(Self {
-            points,
+            points: points.iter().map(in_32).collect(),
             triangles,
             normals,
         })
@@ -170,6 +160,20 @@ impl FileMesh {
         }
         out
     }
+}
+
+/// The triangles of all solids with one number for each place, in the order of the points of the
+/// solids. Those have to fit into the numbers of a file
+fn joined(solids: &[&Solid]) -> JoinedInFile {
+    let points = solids.iter().flat_map(|s| s.points()).copied();
+    let mut first = 0;
+    let triangles = solids.iter().flat_map(|s| {
+        let start = first;
+        first += s.points().len();
+        s.triangles()
+            .map(move |t| t.sides().map(|h| (start + s.corners()[h].row()) as u32))
+    });
+    join_in_file(points, triangles, PlaceOrder::Given)
 }
 
 #[cfg(test)]

@@ -1,9 +1,12 @@
 //! What is left of a place in a file, where a number has 32 bits
 
 mod crossing;
+mod joined;
 
 use crate::tolerance::SPECK;
 use crate::vector::{ORIGIN, V3, v3};
+
+pub use joined::{JoinedInFile, PlaceOrder, join_in_file};
 
 /// A 32-bit number has 23 bits after the first
 const STEPS: f64 = 8_388_608.0;

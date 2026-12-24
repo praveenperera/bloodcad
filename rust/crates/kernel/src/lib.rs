@@ -157,7 +157,7 @@ pub use ids::{Id, PointId, Side, Table, Triangle};
 pub use implicit::graded::{Graded, Ramp};
 pub use implicit::lattice::{LatticeSurface, LatticeWall};
 pub use implicit::{Implicit, PathEnds};
-pub use in_file::point_in_file;
+pub use in_file::{JoinedInFile, PlaceOrder, join_in_file, point_in_file};
 pub use inspect_error::{InspectError, InspectErrorKind};
 pub use interference::{Clash, Interference};
 pub use joint::{JointError, JointFault};
