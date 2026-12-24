@@ -96,18 +96,73 @@ fn a_clearance_is_measured_against_the_wanted_one() {
 
 #[test]
 fn gaps_are_measured_between_the_parts_as_the_files_hold_them() {
-    // near 65536 a file only holds every 0.0078 mm, so both faces end up in one place
+    // near 65536 a file only holds every 0.0078 mm, so 0.03 mm become 0.03125 mm
     let block = |x: f64| span((x, x + 10.0), (0.0, 10.0), (0.0, 10.0));
     let parts = [
         part("left", &block(65526.0)),
-        part("right", &block(65536.002)),
+        part("right", &block(65536.03)),
     ];
     let all = found(judged(parts, |a, b| {
-        let fit = PartFit::clearance(a, b, exact(0.002)).unwrap();
+        let fit = PartFit::clearance(a, b, exact(0.03)).unwrap();
         fit.within(exact(0.0001)).unwrap()
     }));
     assert_eq!(all.len(), 1);
-    assert_is(&all[0], Subject::Clearance, Failed, 0.0);
+    assert_is(&all[0], Subject::Clearance, Failed, 0.03125);
+}
+
+/// The reason why there is no such fit or design
+#[track_caller]
+fn no_gap<T: std::fmt::Debug>(made: crate::Result<T>) -> String {
+    let fault = made.unwrap_err();
+    assert_eq!(fault.code, crate::FaultCode::NoGap);
+    fault.to_string()
+}
+
+#[test]
+fn no_clearance_holds_for_parts_that_touch() {
+    let [a, b] = pair(0.0);
+    let ask = |gap: f64| PartFit::clearance(&a, &b, exact(gap));
+    // a measured gap may be 0.02 mm off, and a report rounds to a millionth
+    for gap in [0.000_01, 0.01, 0.02, 0.020_000_1] {
+        let text = no_gap(ask(gap));
+        assert!(text.contains("parts that touch would pass"), "{text}");
+    }
+    let least = ask(0.020_001).unwrap();
+    let judge = |fit: PartFit| {
+        let all = answers_with(
+            &Printer::unmeasured(),
+            vec![a.clone(), b.clone()],
+            vec![fit],
+        );
+        of(Subject::Clearance, all).remove(0)
+    };
+    assert_is(&judge(least.clone()), Subject::Clearance, Failed, 0.0);
+    for within in [0.020_001, 0.03, 5.0] {
+        no_gap(least.clone().within(exact(within)));
+    }
+    let narrow = least.within(exact(0.02)).unwrap();
+    assert_is(&judge(narrow), Subject::Clearance, Failed, 0.0);
+
+    // only the design knows how wide a class is on its printer
+    let design = |gap: f64, within: f64| {
+        let printer = Printer::unmeasured();
+        let printer = printer.with_gap(Fit::Snug, mm(gap)).unwrap();
+        let fit = PartFit::clearance(&a, &b, Fit::Snug).unwrap();
+        let fit = fit.within(exact(within)).unwrap();
+        Design::new(&printer, vec![a.clone(), b.clone()], vec![fit], vec![])
+    };
+    for (gap, within) in [(0.1, 0.1), (0.1, 0.15), (0.03, 0.03)] {
+        assert_eq!(
+            no_gap(design(gap, within)),
+            format!(
+                "left, right: the gap of {gap}mm may be off by {within}mm, so parts that touch \
+                 would pass [no_gap]. Hint: ask for more than {within}mm"
+            )
+        );
+    }
+    let refused = design(0.1, 0.099).unwrap().verify(&Exceptions::none());
+    let answers = of(Subject::Clearance, refused.unwrap_err().report.answers);
+    assert_is(&answers[0], Subject::Clearance, Failed, 0.0);
 }
 
 #[test]
@@ -140,17 +195,17 @@ fn a_pressed_part_overlaps_as_much_as_the_printer_needs_and_no_more() {
 
 #[test]
 fn a_hole_that_prints_too_small_is_modeled_wider() {
-    let hole = |gap: f64, allowance: f64, wanted: f64| {
+    let design = |gap: f64, allowance: f64, wanted: f64| {
         let printer = Printer::unmeasured();
         let printer = printer.with_hole_allowance(mm(allowance)).unwrap();
         let [a, b] = pair(gap);
         let fit = PartFit::clearance(&a, &b, exact(wanted)).unwrap();
         let fit = fit.in_round_hole().unwrap();
-        of(
-            Subject::Clearance,
-            answers_with(&printer, vec![a, b], vec![fit]),
-        )
-        .remove(0)
+        Design::new(&printer, vec![a, b], vec![fit], vec![])
+    };
+    let hole = |gap: f64, allowance: f64, wanted: f64| {
+        let made = design(gap, allowance, wanted).unwrap();
+        of(Subject::Clearance, answers_of(made)).remove(0)
     };
     let good = hole(0.3, 0.2, 0.2);
     assert_is(&good, Subject::Clearance, Passed, 0.3);
@@ -160,17 +215,12 @@ fn a_hole_that_prints_too_small_is_modeled_wider() {
     );
     // a printer whose holes come out too wide leaves nothing, or less than the check can tell
     for wanted in [0.05, 0.1] {
-        let refused = hole(0.05, -0.2, wanted);
-        assert_eq!(outcome(&refused), Some(Failed));
-        assert_says(&refused, "leaves nothing of the gap");
+        let refused = no_gap(design(0.05, -0.2, wanted));
+        assert!(refused.contains("leaves nothing of the gap"), "{refused}");
     }
     assert_is(&hole(0.05, -0.2, 0.15), Subject::Clearance, Passed, 0.05);
-    let close = hole(0.02, -0.2, 0.12);
-    assert_eq!(outcome(&close), Some(Failed));
-    assert_says(
-        &close,
-        "A clearance of 0.02 mm may only be off by less than that",
-    );
+    let close = no_gap(design(0.02, -0.2, 0.12));
+    assert!(close.contains("the gap of 0.02mm may be off by 0.02mm"));
 }
 
 /// A box of 40 x 30 x 10 mm, a lid that goes 3 mm into it, and a block beside them. The lid hovers

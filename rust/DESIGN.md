@@ -58,6 +58,8 @@ Rust models and the language call the same functions. The language takes its typ
 - `Part`, `Body`, `Seam`, a fit between two parts and a requirement are values. A `Design` is made from lists of them in one
   call, which checks that names are unique and that every fit and requirement names a part of this design
 - A clearance of a number and one of a `Fit` class are both above zero, and the printer turns a class into a gap
+- A gap is larger than what its measure may be off, so parts that touch never pass as a clearance. A length is refused
+  where the fit is made, and a class by `Design::new`, which knows the printer
 - Files such as fonts come in as bytes that the caller has read. Their content is part of the digest
 
 ## Faults

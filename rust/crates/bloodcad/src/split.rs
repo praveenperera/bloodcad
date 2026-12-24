@@ -195,6 +195,14 @@ impl Cutter {
         Fault::new(code, format!("part {}", self.name), reason)
     }
 
+    /// The fault of a joint whose gap is too small
+    fn no_gap(&self, fault: &Fault) -> Fault {
+        self.refused(
+            fault.code,
+            format!("in seam {}, {}", self.number, fault.reason),
+        )
+    }
+
     /// Where a place on the seam lies in the part
     fn place(&self, at: V3) -> FaultPlace {
         FaultPlace::Space(self.frame.point(at).into())

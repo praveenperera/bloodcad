@@ -492,6 +492,7 @@ fn seams_that_cannot_work_are_refused() {
         gap: Fit::Press.into(),
         ..Dovetails::along(toward(0.0, 0.0, 1.0))
     };
+    let touching = Gap::Exact(Clearance::new(mm(0.02)).unwrap());
     let cases = [
         (301.0, Joint::Flat, "seam 1 does not go through it"),
         (
@@ -504,11 +505,32 @@ fn seams_that_cannot_work_are_refused() {
             Joint::Dovetails(press),
             "the gap of 0mm does not go with the dovetails of seam 1, which have to slide",
         ),
+        (
+            0.0,
+            Joint::Dovetails(Dovetails {
+                gap: touching,
+                ..Dovetails::along(toward(0.0, 0.0, 1.0))
+            }),
+            "in seam 1, the gap of 0.02mm may be off by 0.02mm, so parts that touch would pass",
+        ),
+        (
+            0.0,
+            Joint::Pins(Pins {
+                gap: touching,
+                ..Pins::default()
+            }),
+            "in seam 1, the gap of 0.02mm may be off by 0.02mm, so parts that touch would pass",
+        ),
     ];
     for (x, joint, wanted) in cases {
         let fault = refusal(&beam(), vec![seam(v3(x, 0.0, 0.0), X, joint)]).unwrap();
         assert_eq!(fault.subject, "part thing");
-        assert_eq!(fault.code, FaultCode::BadOptions);
+        let code = if wanted.contains("would pass") {
+            FaultCode::NoGap
+        } else {
+            FaultCode::BadOptions
+        };
+        assert_eq!(fault.code, code);
         assert_eq!(fault.reason, wanted);
     }
     // sizes that no printer could make work are refused before there is a part

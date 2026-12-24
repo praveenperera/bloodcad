@@ -6,6 +6,7 @@ use bloodcad_units::Length;
 use crate::fault::{Fault, FaultCode, InStep, Result};
 use crate::joint::Dovetails;
 use crate::printer::Printer;
+use crate::require::{GAP_WITHIN, GapLimits};
 
 use super::pins::near_plane;
 use super::shaft::Shaft;
@@ -41,6 +42,7 @@ impl TailTool {
             );
             return Err(cutter.refused(FaultCode::BadOptions, reason));
         }
+        GapLimits::new(gap, 0.0, GAP_WITHIN).map_err(|e| cutter.no_gap(&e))?;
         Ok(Self {
             half: t.width.in_mm() / 2.0,
             gap,

@@ -86,7 +86,10 @@ fn turned(p: &Part, by: Affine) -> Part {
 
 /// Every answer about a design, whether it holds or not
 fn answers_with(printer: &Printer, parts: Vec<Part>, fits: Vec<PartFit>) -> Vec<Answer> {
-    let design = Design::new(printer, parts, fits, vec![]).unwrap();
+    answers_of(Design::new(printer, parts, fits, vec![]).unwrap())
+}
+
+fn answers_of(design: Design) -> Vec<Answer> {
     match design.verify(&Exceptions::none()) {
         Ok(verified) => verified.report().answers.clone(),
         Err(refused) => {

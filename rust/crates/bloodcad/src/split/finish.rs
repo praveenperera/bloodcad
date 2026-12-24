@@ -12,16 +12,13 @@ use crate::piece::{Assembly, Piece};
 use crate::place::Move;
 use crate::point::Point3;
 use crate::report::{Answer, Limits, Subject, Verdict};
-use crate::require::{FitRule, PartFit};
+use crate::require::{FitRule, GAP_WITHIN, GapLimits, PartFit};
 
 use super::pins::{Pin, PinTool};
 use super::tails::{Tail, TailTool};
 use super::{Between, CellId, Cells, Cutter, Joints, Whole, told};
 
 type Pieces = Table<CellId, Arc<kernel::Solid>>;
-
-/// How far the measured gap of a joint may be off, which facets of curves take up
-const WITHIN: f64 = 0.02;
 
 /// The most material in the way of a tail, in mm³
 const MOST_IN_THE_WAY: f64 = 0.001;
@@ -125,7 +122,7 @@ impl Finish<'_> {
         let rule = if tool.gap() > 0.0 {
             FitRule::Clearance {
                 gap: tool.wanted,
-                within: Clearance::new(Length::mm(WITHIN))?,
+                within: Clearance::new(Length::mm(GAP_WITHIN))?,
                 pull,
                 in_round_hole: tool.upright_holes,
             }
@@ -212,8 +209,8 @@ impl Finish<'_> {
 
             // the whole pieces rest on each other, so only the tail shows the gap
             let open = self.pieces[back].gap_to(&bar).unwrap_or(0.0);
-            let least = tool.gap() - WITHIN;
-            let most = tool.gap() + WITHIN;
+            let limits = GapLimits::new(tool.gap(), 0.0, GAP_WITHIN)?;
+            let (least, most) = (limits.least(), limits.most());
             let is_open = (least..=most).contains(&open);
             assembly.answers.push(Answer {
                 parts: parts.clone(),

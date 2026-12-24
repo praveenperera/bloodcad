@@ -33,7 +33,8 @@ impl Design {
     /// Puts parts together, with the fits between them and what else has to hold
     ///
     /// Names are unique, a slot stands for one filament, a brim is as wide as a slicer can print
-    /// it, and every fit and requirement is about a part of this design
+    /// it, and every fit and requirement is about a part of this design. A clearance is large enough
+    /// on this printer to tell it from parts that touch
     pub fn new(
         printer: &Printer,
         parts: Vec<Part>,
@@ -87,6 +88,9 @@ impl Design {
                 );
                 return Err(fault.hint(format!("the parts are {}", listed(&parts))));
             }
+        }
+        for fit in &fits {
+            fit.limits(printer)?;
         }
         Ok(Self {
             name: Name::new("design")?,

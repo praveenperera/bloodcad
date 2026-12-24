@@ -98,7 +98,8 @@ codes! {
     NameTaken = "name_taken",
     /// A fit or a requirement is about a part that the design does not have
     UnknownPart = "unknown_part",
-    /// A fit asks for contact or an overlap where it needs a gap
+    /// A fit asks for contact or an overlap where it needs a gap, or for a gap so small that parts
+    /// that touch would pass
     NoGap = "no_gap",
     /// Two filaments claim one slot, or a slot does not exist
     BadSlot = "bad_slot",

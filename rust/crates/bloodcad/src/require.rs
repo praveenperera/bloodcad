@@ -6,7 +6,11 @@ use crate::fault::{Fault, FaultCode, Result};
 use crate::name::Name;
 use crate::part::Part;
 use crate::point::Point3;
-use crate::printer::{Fit, Gap};
+use crate::printer::{Fit, Gap, Printer};
+use crate::text::tidy;
+
+/// How far a measured gap may be off, in mm, which facets of curves take up
+pub(crate) const GAP_WITHIN: f64 = 0.02;
 
 /// How two parts of the finished object meet
 ///
@@ -31,6 +35,52 @@ pub(crate) enum FitRule {
     RestsOn,
 }
 
+/// The gap of a clearance on one printer, in mm. Parts that touch are never within its limits
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct GapLimits {
+    /// With the allowance
+    pub(crate) gap: f64,
+    /// What of it is for a round hole that prints too small
+    pub(crate) allowance: f64,
+    pub(crate) within: f64,
+}
+
+impl GapLimits {
+    /// Fails for a gap that is not larger than what it may be off, as no gap at all would pass then
+    pub(crate) fn new(gap: f64, allowance: f64, within: f64) -> Result<Self> {
+        let limits = Self {
+            gap,
+            allowance,
+            within,
+        };
+        if limits.least() > 0.0 {
+            return Ok(limits);
+        }
+        let mm = |x: f64| Length::mm(tidy(x));
+        let reason = if gap > 0.0 {
+            format!(
+                "the gap of {} may be off by {}, so parts that touch would pass",
+                mm(gap),
+                mm(within)
+            )
+        } else {
+            "the hole allowance of the printer leaves nothing of the gap".into()
+        };
+        let fault = Fault::new(FaultCode::NoGap, "clearance", reason);
+        Err(fault.hint(format!("ask for more than {}", mm(within - allowance))))
+    }
+
+    /// The least that may be measured, as a report rounds it
+    pub(crate) fn least(&self) -> f64 {
+        tidy(self.gap - self.within)
+    }
+
+    /// The most that may be measured, as a report rounds it
+    pub(crate) fn most(&self) -> f64 {
+        tidy(self.gap + self.within)
+    }
+}
+
 impl PartFit {
     fn between(first: &Part, second: &Part, rule: FitRule) -> Result<Self> {
         if first.name() == second.name() {
@@ -51,7 +101,9 @@ impl PartFit {
     /// Asks for a gap between two parts, measured as the shortest distance: a class such as
     /// [`Fit::Sliding`], or a [`Clearance`]
     ///
-    /// The measured gap may be off by 0.02 mm, which facets of curves take up
+    /// The measured gap may be off by 0.02 mm, which facets of curves take up. A length has to be
+    /// larger than that, or parts that touch would pass. [`Design::new`](crate::Design::new) knows
+    /// the printer, and refuses a class whose gap is too small
     pub fn clearance(first: &Part, second: &Part, gap: impl Into<Gap>) -> Result<Self> {
         let gap = gap.into();
         if gap == Gap::Fit(Fit::Press) {
@@ -65,8 +117,8 @@ impl PartFit {
                 "use `press` for a tight fit, or `rests_on` for a part that lies on another one",
             ));
         }
-        let within = Clearance::new(Length::mm(0.02))?;
-        Self::between(
+        let within = Clearance::new(Length::mm(GAP_WITHIN))?;
+        let fit = Self::between(
             first,
             second,
             FitRule::Clearance {
@@ -75,7 +127,49 @@ impl PartFit {
                 pull: Point3::ORIGIN,
                 in_round_hole: false,
             },
-        )
+        )?;
+        fit.leaves_room()
+    }
+
+    /// The same, unless its gap is a length that is too small for any printer
+    fn leaves_room(self) -> Result<Self> {
+        if let FitRule::Clearance {
+            gap: Gap::Exact(gap),
+            within,
+            ..
+        } = self.rule
+        {
+            GapLimits::new(gap.gap().in_mm(), 0.0, within.gap().in_mm())
+                .map_err(|e| self.names(e))?;
+        }
+        Ok(self)
+    }
+
+    /// The gap that it asks for on a printer. None for parts that touch or overlap
+    pub(crate) fn limits(&self, printer: &Printer) -> Result<Option<GapLimits>> {
+        let FitRule::Clearance {
+            gap,
+            within,
+            in_round_hole,
+            ..
+        } = self.rule
+        else {
+            return Ok(None);
+        };
+        let allowance = if in_round_hole {
+            printer.hole(Length::ZERO).in_mm() / 2.0
+        } else {
+            0.0
+        };
+        let gap = printer.gap(gap).in_mm() + allowance;
+        GapLimits::new(gap, allowance, within.gap().in_mm())
+            .map(Some)
+            .map_err(|e| self.names(e))
+    }
+
+    /// The fault with both parts in it
+    fn names(&self, fault: Fault) -> Fault {
+        fault.about(format!("{}, {}", self.first, self.second))
     }
 
     /// Parts that go together with force. They may overlap by what the printer needs, but nowhere
@@ -115,7 +209,8 @@ impl PartFit {
         })
     }
 
-    /// The same, with another limit for how far the measured gap may be off
+    /// The same, with another limit for how far the measured gap may be off, which has to be
+    /// smaller than the gap
     pub fn within(self, within: Clearance) -> Result<Self> {
         let FitRule::Clearance {
             gap,
@@ -126,7 +221,7 @@ impl PartFit {
         else {
             return Err(self.only_for_clearance("within"));
         };
-        Ok(Self {
+        let fit = Self {
             rule: FitRule::Clearance {
                 gap,
                 within,
@@ -134,7 +229,8 @@ impl PartFit {
                 in_round_hole,
             },
             ..self
-        })
+        };
+        fit.leaves_room()
     }
 
     /// The same for a gap in a round hole with a diameter from
@@ -197,11 +293,14 @@ impl Requirement {
     }
 
     /// The part has at most this much material
+    ///
+    /// Volumes and masses are those of the facets that print. The facets of a round hole leave a
+    /// little more material than its circle, and those of a ball a little less than the ball
     pub fn volume_at_most(part: &Part, limit: Volume) -> Self {
         Self::of(part, Rule::VolumeAtMost(limit))
     }
 
-    /// The part has at least this much material
+    /// The part has at least this much material, in the facets that print
     pub fn volume_at_least(part: &Part, limit: Volume) -> Self {
         Self::of(part, Rule::VolumeAtLeast(limit))
     }
