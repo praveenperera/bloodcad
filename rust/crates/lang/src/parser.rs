@@ -28,6 +28,8 @@ pub struct Parsed {
     pub file: File,
     /// In the order of the text
     pub problems: Vec<Diagnostic>,
+    /// Where each `<` stands that opens the types inside of another one. All others compare
+    pub generics: Vec<Span>,
 }
 
 /// Reads all of a source
@@ -45,6 +47,7 @@ pub fn parse(source: &Source) -> Parsed {
         return Parsed {
             file: File::default(),
             problems: vec![problem],
+            generics: Vec::new(),
         };
     }
     let Lexed {
@@ -60,12 +63,17 @@ pub fn parse(source: &Source) -> Parsed {
         depth: 0,
         in_brackets: false,
         problems,
+        generics: Vec::new(),
     };
     let file = parser.file();
     let mut problems = parser.problems;
     problems.sort_by_key(|problem| problem.span);
     problems.truncate(MOST_PROBLEMS);
-    Parsed { file, problems }
+    Parsed {
+        file,
+        problems,
+        generics: parser.generics,
+    }
 }
 
 /// The problem is told already
@@ -83,6 +91,7 @@ struct Parser<'a> {
     // inside of round or square brackets a line break has no meaning
     in_brackets: bool,
     problems: Vec<Diagnostic>,
+    generics: Vec<Span>,
 }
 
 /// Words that start a statement elsewhere, with what to write here
@@ -747,6 +756,7 @@ impl<'a> Parser<'a> {
                 let mut parts = Vec::new();
                 if self.is(Sign::Less) {
                     let open = self.bump().span;
+                    self.generics.push(open);
                     while !self.is(Sign::More) {
                         parts.push(self.type_name()?);
                         if !self.eat(Sign::Comma) {
@@ -1832,6 +1842,7 @@ impl<'a> Parser<'a> {
             depth: self.depth + 1,
             in_brackets: true,
             problems,
+            generics: Vec::new(),
         };
         let value = inner.expr().and_then(|value| {
             if inner.token().kind == Kind::End {
