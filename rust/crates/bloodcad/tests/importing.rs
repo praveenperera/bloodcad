@@ -1,0 +1,235 @@
+//! What a model gets from the files of other programs, and what it hears about bad ones
+
+use std::fs;
+
+use bloodcad::{
+    Body, Color, Design, Direction, DrawingFile, DxfOptions, Exceptions, Face, Fault, FaultCode,
+    Filament, FilePlace, FileUnit, HeightPicture, Length, MeshFile, Part, PictureChannel, Point3,
+    Printer, Result, ScaleSource, Solid, faces, mm, write_obj, write_stl_text,
+};
+use tempfile::TempDir;
+
+const RED: Color = Color::rgb(200, 0, 0);
+const WHITE: Color = Color::rgb(255, 255, 255);
+
+fn block(size: [f64; 3], center: [f64; 3]) -> Solid {
+    let [x, y, z] = center.map(mm);
+    Solid::block(mm(size[0]), mm(size[1]), mm(size[2]), (x, y, z)).unwrap()
+}
+
+#[track_caller]
+fn fault<T: std::fmt::Debug>(made: Result<T>, code: FaultCode) -> Fault {
+    let fault = made.unwrap_err();
+    assert_eq!(fault.code, code, "{fault}");
+    assert!(!fault.hints.is_empty(), "{fault}");
+    fault
+}
+
+fn near(found: Length, wanted: f64) -> bool {
+    (found.in_mm() - wanted).abs() < 1e-4
+}
+
+#[test]
+fn a_solid_comes_back_from_text_files_and_goes_on_as_a_solid() {
+    let plate = block([20.0, 10.0, 4.0], [10.0, 5.0, 2.0]);
+    let hole = Solid::cylinder(mm(2.0), mm(6.0), (mm(5.0), mm(5.0), mm(-1.0))).unwrap();
+    let part = plate.cut(&hole).unwrap();
+    let text = write_stl_text(std::slice::from_ref(&part), "plate").unwrap();
+    let back = MeshFile::stl(text.as_bytes(), FileUnit::Millimeter).unwrap();
+    let back = back.solid().unwrap();
+    assert!((back.volume().in_mm3() - part.volume().in_mm3()).abs() < 1e-3);
+    let more = back
+        .cut(&block([2.0, 2.0, 10.0], [15.0, 5.0, 2.0]))
+        .unwrap();
+    assert!((back.volume().in_mm3() - more.volume().in_mm3() - 16.0).abs() < 1e-3);
+
+    // the numbers of the file as inches
+    let large = MeshFile::stl(text.as_bytes(), FileUnit::Inch).unwrap();
+    assert!(near(large.parts()[0].bounds().unwrap().size().x, 508.0));
+
+    let far = block([3.0, 3.0, 3.0], [40.0, 0.0, 0.0]);
+    let text = write_obj(&[("left", part), ("right", far)]).unwrap();
+    let file = MeshFile::obj(text.as_bytes(), FileUnit::Millimeter).unwrap();
+    let names: Vec<&str> = file.parts().iter().map(|p| p.name()).collect();
+    assert_eq!(names, ["left", "right"]);
+    assert!((file.parts()[1].solid().unwrap().volume().in_mm3() - 27.0).abs() < 1e-3);
+    let two = fault(file.solid(), FaultCode::Several);
+    assert!(two.reason.contains("2 bodies"), "{two}");
+}
+
+#[test]
+fn an_exported_design_reads_back_with_its_names_colors_and_slots() {
+    let ink = |slot, name, color| Filament::new(slot, name, color).unwrap();
+    let bar = block([30.0, 4.0, 1.0], [0.0, 0.0, 3.5]);
+    let plate = block([50.0, 20.0, 4.0], [0.0, 0.0, 2.0]);
+    let bodies = vec![
+        Body::new("plate", &plate.cut(&bar).unwrap(), &ink(1, "white", WHITE)).unwrap(),
+        Body::new("bar", &bar, &ink(3, "red", RED)).unwrap(),
+    ];
+    let parts = vec![Part::of_bodies("sign", bodies).unwrap()];
+    let design = Design::new(&Printer::unmeasured(), parts, vec![], vec![]).unwrap();
+    let design = design.with_name("sign").unwrap();
+    let verified = match design.clone().verify(&Exceptions::none()) {
+        Ok(verified) => verified,
+        Err(refused) => {
+            let open: Vec<_> = refused.report.open().map(|a| a.id()).collect();
+            design.verify(&Exceptions::named(open)).unwrap()
+        }
+    };
+    let folder = TempDir::new().unwrap();
+    let made = verified.export(&folder.path().join("out")).unwrap();
+    let path = made.files.iter().find(|f| f.ends_with("sign.3mf")).unwrap();
+    let file = MeshFile::threemf(&fs::read(path).unwrap()).unwrap();
+    assert_eq!(file.skipped(), 0);
+    let mut found: Vec<_> = file
+        .parts()
+        .iter()
+        .map(|p| {
+            let volume = p.solid().unwrap().volume().in_mm3().round();
+            (p.name(), p.color(), p.slot(), volume)
+        })
+        .collect();
+    found.sort_by_key(|p| p.2);
+    let wanted = [
+        ("plate", Some(WHITE), Some(1), 3880.0),
+        ("bar", Some(RED), Some(3), 120.0),
+    ];
+    assert_eq!(found, wanted);
+}
+
+#[test]
+fn damaged_meshes_are_refused_with_the_place() {
+    let cube = write_stl_text(&[block([10.0; 3], [0.0; 3])], "cube").unwrap();
+    let mut lines: Vec<&str> = cube.lines().collect();
+    // a facet takes seven lines
+    lines.drain(1..8);
+    let open = lines.join("\n");
+    // the file is fine, but its surface has a hole
+    let file = MeshFile::stl(open.as_bytes(), FileUnit::Millimeter).unwrap();
+    assert_eq!(file.parts()[0].triangle_count(), 11);
+    fault(file.solid(), FaultCode::OpenSurface);
+
+    let bad = cube.replacen("vertex", "vortex", 1);
+    let bad = fault(
+        MeshFile::stl(bad.as_bytes(), FileUnit::Millimeter),
+        FaultCode::BadFile,
+    );
+    assert_eq!(bad.in_file, Some(FilePlace::Line(4)));
+    assert!(bad.reason.starts_with("line 4: "), "{bad}");
+    fault(MeshFile::threemf(b"PK"), FaultCode::BadFile);
+    fault(MeshFile::glb(b"glTF"), FaultCode::BadFile);
+    fault(
+        MeshFile::obj(b"v 0 0 0\n", FileUnit::Inch),
+        FaultCode::EmptyFile,
+    );
+}
+
+#[test]
+fn a_drawing_file_gives_drawings_open_paths_and_what_it_left_out() {
+    let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 80 40">
+        <rect id="plate" width="80" height="40"/>
+        <circle id="hole" cx="20" cy="20" r="10"/>
+        <text x="5" y="5">M8</text>
+    </svg>"##;
+    let file = DrawingFile::svg(svg).unwrap();
+    assert_eq!(file.scale_source(), ScaleSource::File);
+    assert_eq!(file.skipped(), [("text".to_owned(), 1)]);
+    let area = |d: bloodcad::Drawing| d.area().in_mm2();
+    let hole = 25.0 * std::f64::consts::PI;
+    assert!((area(file.drawing().unwrap()) - (800.0 - hole)).abs() < 1e-3);
+    let found: Vec<_> = file
+        .outlines()
+        .iter()
+        .map(|o| (o.name(), area(o.drawing().unwrap()).round()))
+        .collect();
+    assert_eq!(found, [("plate", 800.0), ("hole", 79.0)]);
+    let plate = file.drawing().unwrap().extrude(mm(3.0)).unwrap();
+    assert!(near(plate.bounds().size().x, 40.0));
+
+    // half a circle and a loose line on two layers, without a unit
+    let dxf = "0\nSECTION\n2\nENTITIES\n\
+        0\nARC\n8\ncut\n10\n0\n20\n0\n40\n5\n50\n0\n51\n180\n\
+        0\nLINE\n8\nfold\n10\n0\n20\n9\n11\n4\n21\n9\n0\nENDSEC\n0\nEOF\n";
+    let file = DrawingFile::dxf(dxf.as_bytes(), &DxfOptions::default()).unwrap();
+    assert_eq!(file.scale_source(), ScaleSource::Assumed);
+    fault(file.drawing(), FaultCode::OpenOutline);
+    let half = file.outlines()[0].open_paths()[0].close().unwrap();
+    assert!((half.area().in_mm2() - 12.5 * std::f64::consts::PI).abs() < 1e-3);
+    let options = DxfOptions {
+        layer: Some("fold".into()),
+        unit: Some(FileUnit::Inch),
+    };
+    let fold = DrawingFile::dxf(dxf.as_bytes(), &options).unwrap();
+    assert_eq!(fold.scale_source(), ScaleSource::Caller);
+    let path = &fold.outlines()[0].open_paths()[0];
+    assert!(fold.outlines().len() == 1 && near(path.end().y, 228.6));
+
+    // a web icon, whose holes come from the direction of its outlines
+    let icon = DrawingFile::svg_path("M0 0h24v24h-24zM8 8v8h8v-8z", mm(0.5)).unwrap();
+    assert!((area(icon.outlines()[0].drawing().unwrap()) - 128.0).abs() < 1e-9);
+    let bad = fault(
+        DrawingFile::svg(b"<svg>\n<rect\n</svg>"),
+        FaultCode::BadFile,
+    );
+    assert_eq!(bad.in_file, Some(FilePlace::Line(2)));
+}
+
+#[test]
+fn a_picture_gives_heights_or_says_why_not() {
+    let png = |color, bytes: &[u8]| {
+        let mut out = Vec::new();
+        let mut encoder = png::Encoder::new(&mut out, 2, 2);
+        encoder.set_color(color);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(bytes).unwrap();
+        writer.finish().unwrap();
+        out
+    };
+    let gray = png(png::ColorType::Grayscale, &[0, 255, 51, 102]);
+    let heights = HeightPicture::png(&gray, PictureChannel::Gray).unwrap();
+    let rows: Vec<&[f64]> = heights.rows().collect();
+    assert_eq!(rows, [[0.0, 1.0], [0.2, 0.4]]);
+    let color = png(png::ColorType::Rgb, &[0, 0, 0, 9, 9, 9, 1, 2, 3, 0, 255, 0]);
+    let bad = fault(
+        HeightPicture::png(&color, PictureChannel::Gray),
+        FaultCode::UnreadContent,
+    );
+    assert!(bad.reason.contains("column 0, row 1"), "{bad}");
+    let green = HeightPicture::png(&color, PictureChannel::Green).unwrap();
+    assert_eq!(green.rows().last().unwrap()[1], 1.0);
+}
+
+#[test]
+fn colors_and_tags_follow_the_faces_through_joins_and_moves() {
+    let base = block([20.0, 20.0, 5.0], [0.0, 0.0, 2.5]);
+    let top = base.find_face(&faces().facing(Direction::Z)).unwrap();
+    let base = base.painted().with_color(WHITE);
+    let base = base.with_face_color(&top, RED).unwrap();
+    let base = base.with_tag(&top, "grip").unwrap();
+    assert_eq!(base.face_color(&top).unwrap(), Some(RED));
+    assert_eq!(base.face_tags(&top).unwrap(), ["grip"]);
+
+    let post = Solid::cylinder(mm(4.0), mm(12.0), Point3::ORIGIN).unwrap();
+    // a little less than that of a circle
+    let section = post.volume().in_mm3() / 12.0;
+    let post = post.painted().with_color(Color::rgb(0, 0, 255));
+    let both = base.join(&post).unwrap();
+    let both = both.moved((mm(0.0), mm(0.0), mm(10.0))).unwrap();
+    let solid = both.solid();
+    let all = solid.topology().unwrap().faces();
+    let area = |fits: &dyn Fn(&Face) -> bool| -> f64 {
+        let own = all.iter().filter(|&f| fits(f));
+        own.map(|f| f.area().in_mm2()).sum()
+    };
+    let left = 400.0 - section;
+    assert!((area(&|f| both.face_color(f).unwrap() == Some(RED)) - left).abs() < 1e-3);
+    assert!((area(&|f| both.face_tags(f).unwrap() == ["grip"]) - left).abs() < 1e-3);
+    // what a color or a tag finds is good for the next step
+    let rough = both.faces_tagged("grip").unwrap();
+    assert_eq!(rough, both.faces_colored(RED).unwrap());
+    let again = both.with_face_color(rough, WHITE).unwrap();
+    fault(again.faces_colored(RED), FaultCode::NotFound);
+    fault(both.faces_tagged("wall"), FaultCode::NotFound);
+    // a face of the solid before the join
+    fault(both.with_face_color(&top, WHITE), FaultCode::WrongSolid);
+}

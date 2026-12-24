@@ -27,6 +27,7 @@ mod facet;
 mod features;
 mod field;
 mod file_mesh;
+mod flat_face;
 mod fold;
 mod font;
 mod gap;
@@ -38,6 +39,7 @@ mod mass;
 mod mesh;
 mod moments;
 mod nearest;
+mod paint;
 mod path;
 mod plane;
 mod primitive;
@@ -90,6 +92,7 @@ pub use field::error::{CellLimit, FieldError, FieldErrorKind, ThinSpot};
 pub use field::grid::{Grid, MOST_SAMPLES, Sampling};
 pub use field::{Blend, Field, ThinParts, voxel_cut, voxel_intersect, voxel_union};
 pub use file_mesh::{FileError, FileMesh};
+pub use flat_face::triangles_of_face;
 pub use fold::find_fold;
 pub use font::{Font, FontError};
 pub use gap::{Closest, Meeting, triangle_gap2};
@@ -97,13 +100,15 @@ pub use ids::{Id, PointId, Side, Table, Triangle};
 pub use implicit::graded::{Graded, Ramp};
 pub use implicit::lattice::{LatticeSurface, LatticeWall};
 pub use implicit::{Implicit, PathEnds};
+pub use in_file::point_in_file;
 pub use inspect_error::{InspectError, InspectErrorKind};
 pub use mass::{Inertia, LinearProps, MainBox, SurfaceProps, VolumeProps};
 pub use mesh::Mesh;
 pub use nearest::closest_on_triangle;
+pub use paint::{Color, PaintError, Painted};
 pub use path::{
-    Arrival, Corner, CornerCut, EllipseOptions, Loop, Path, RectanglePosition, SmoothOptions,
-    polyside_inner_radius, toward,
+    Arrival, Chain, ChainPen, Corner, CornerCut, EllipseOptions, Loop, Path, RectanglePosition,
+    SmoothOptions, polyside_inner_radius, toward,
 };
 pub use plane::{Axis, Direction, Plane, PlaneName};
 pub use primitive::{
@@ -125,7 +130,7 @@ pub use text::{
     FontMetrics, RoundLetters, TextAlign, TextError, TextMetrics, TextOptions, TextSpacing,
 };
 pub use threads::in_parallel;
-pub use tolerance::{REACH, Tolerance};
+pub use tolerance::{REACH, SPECK, Tolerance};
 pub use topology::{
     Curvature, Edge, EdgeFinder, EdgeId, EdgeKind, EdgeRule, EdgeShape, Face, FaceFinder, FaceId,
     FaceLoop, FaceRule, FaceShape, FaceSpot, Finder, FinderOrder, Found, LoopFinder, LoopRule,

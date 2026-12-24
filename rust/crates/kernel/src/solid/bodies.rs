@@ -6,13 +6,17 @@ use super::shells::{Shell, Shells};
 use super::{Rest, Solid, Weaving};
 use crate::bounds::Bounds;
 use crate::error::{
-    ShapeError,
-    ShapeErrorKind::{InsideOut, Tangled},
+    Excess, ShapeError,
+    ShapeErrorKind::{InsideOut, Tangled, TooManySurfaces},
 };
 use crate::ids::{Id, PointId, Side, Table, Triangle};
 use crate::mesh::Mesh;
 use crate::tree::BoxTree;
 use crate::vector::V3;
+
+/// Most separate surfaces in one mesh. Every cavity looks through the bodies for the one around it,
+/// so the work grows with the square of this
+const MOST_SURFACES: usize = 50_000;
 
 /// The surfaces of a solid as solids of their own, to find the body that a cavity belongs to
 pub(crate) struct Bodies {
@@ -94,14 +98,39 @@ impl Solid {
             .collect()
     }
 
+    /// Every closed surface as a mesh, at least one
+    ///
+    /// Those around cavities come too. They face inward, so their volume is below zero.
+    /// [`Solid::bodies`] keeps cavities with their body
+    pub fn surfaces(&self) -> Vec<Mesh> {
+        let surfaces = self.split_shells(&self.shells());
+        surfaces.iter().map(Self::to_mesh).collect()
+    }
+
     /// The separate bodies in triangles that share point numbers. They may overlap each other, and
     /// none passes through itself, as far as a file can tell
     pub(crate) fn bodies_of(
         points: &Table<PointId, V3>,
         triangles: Vec<[PointId; 3]>,
     ) -> Result<Vec<Self>, ShapeError> {
+        let traced = Self::traced_bodies_of(points, triangles)?;
+        Ok(traced.into_iter().map(|(body, _)| body).collect())
+    }
+
+    /// The same, each with the triangles that it came from, in the order of its own
+    pub(crate) fn traced_bodies_of(
+        points: &Table<PointId, V3>,
+        triangles: Vec<[PointId; 3]>,
+    ) -> Result<Vec<(Self, Vec<Triangle>)>, ShapeError> {
         let all = Self::from_sides(points, Weaving::of(points, triangles)?, None);
         let shells = all.shells();
+        if shells.count > MOST_SURFACES {
+            return Err(TooManySurfaces(Excess {
+                count: shells.count,
+                most: MOST_SURFACES,
+            })
+            .into());
+        }
         let mut bodies = Bodies::new(&all, &shells);
         let mut members: Table<Shell, Vec<Triangle>> = Table::filled(shells.count, Vec::new());
         let numbers = (0..shells.count).map(Shell::new);
@@ -114,25 +143,16 @@ impl Solid {
         for (t, &shell) in shells.of.numbered() {
             members[homes[shell]].push(t);
         }
-        let whole = members.iter().filter(|own| !own.is_empty());
+        let whole = members.into_vec().into_iter().filter(|own| !own.is_empty());
         whole
             .map(|own| {
-                let s = all.part_of(own);
+                let s = all.part_of(&own);
                 match s.crossing_in_file() {
                     Some(place) => Err(Tangled.at(place)),
-                    None => Ok(s),
+                    None => Ok((s, own)),
                 }
             })
             .collect()
-    }
-
-    /// Every closed surface as a mesh, at least one
-    ///
-    /// Those around cavities come too. They face inward, so their volume is below zero.
-    /// [`Solid::bodies`] keeps cavities with their body
-    pub fn surfaces(&self) -> Vec<Mesh> {
-        let surfaces = self.split_shells(&self.shells());
-        surfaces.iter().map(Self::to_mesh).collect()
     }
 
     fn split_shells(&self, shells: &Shells) -> Table<Shell, Self> {
