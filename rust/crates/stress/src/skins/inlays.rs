@@ -162,7 +162,8 @@ impl InlayCase {
             }
             // the lip closes small holes, and a projection leans
             DetailErrorKind::AreasMeet => {
-                is_too_close(&self.shape) || self.foot().is_none_or(|(wide, _)| is_too_close(&wide))
+                is_too_close(&self.shape, 1.0)
+                    || self.foot().is_none_or(|(wide, _)| is_too_close(&wide, 1.0))
             }
             _ => false,
         }

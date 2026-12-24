@@ -21,7 +21,7 @@ pub struct GripCase {
 }
 
 /// Grooves of any pattern, or none where they would lean too little
-fn pattern(d: &mut Dice) -> GripPattern {
+pub(super) fn pattern(d: &mut Dice) -> GripPattern {
     match d.pick(3) {
         0 => GripPattern::Straight,
         1 => GripPattern::Diagonal(d.between(-60.0, 60.0)),

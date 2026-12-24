@@ -2,9 +2,9 @@ use std::f64::consts::{PI, TAU};
 
 use bloodcad_kernel::trig::{atan, cos, hypot};
 use bloodcad_kernel::{
-    Affine2, BoxPosition, DetailErrorKind, Direction, Drawing, Font, Grip, GripEnd, GripOptions,
-    GripPattern, HeightMap, Loop, Nozzle, PrintedFace, Profile, ReliefPrint, Skin, Solid,
-    TextOptions, TextureOptions, TextureSpan, Tolerance, V2, block, v2, v3,
+    Affine2, BoxPosition, Budget, DetailErrorKind, Direction, Drawing, Font, Grip, GripEnd,
+    GripOptions, GripPattern, HeightMap, Loop, Nozzle, PrintedFace, Profile, ReliefPrint, Skin,
+    Solid, TextOptions, TextureOptions, TextureSpan, Tolerance, V2, block, v2, v3,
 };
 
 use super::made::{bar, pointed, standing, upright};
@@ -321,6 +321,7 @@ fn a_nozzle_loses_waves_as_short_as_two_lines_and_keeps_long_ones() {
     let part = upright(6.0, 20.0);
     let on = standing(&part, v3(0.0, -6.0, 10.0));
     let waves = map(24, 4, |x, _| wave(x));
+    // of 0.54 mm, half a line has to be left
     for (copies, low, high) in [(47, 0.0, 0.2), (23, 0.6, 0.8), (6, 0.97, 1.0)] {
         let options = TextureOptions {
             cell: 0.1,
@@ -329,7 +330,12 @@ fn a_nozzle_loses_waves_as_short_as_two_lines_and_keeps_long_ones() {
         let t = part.raised_texture(&waves, &on, options, PLAIN).unwrap();
         let p = USUAL.texture(&t.shape, PrintedFace::Upright);
         assert!((low..=high).contains(&p.detail_left), "{copies}: {p:?}");
-        assert!(p.depth_shows && p.holds == (copies < 45), "{copies}: {p:?}");
+        assert!((p.depth_left > 0.225) == (copies < 45), "{copies}: {p:?}");
+        assert_eq!(
+            (p.depth_shows, p.holds),
+            (copies < 45, copies < 45),
+            "{copies}"
+        );
         assert_near(p.overhang, 0.0, 1e-6);
     }
 }
@@ -353,6 +359,56 @@ fn waves_up_a_wall_print_as_far_as_their_slope_allows() {
         // on a face that looks up nothing leans out
         let flat = USUAL.texture(&t.shape, PrintedFace::Up);
         assert_eq!(flat.overhang, 0.0);
-        assert!(flat.holds);
+        // the line leaves 0.27 mm of the short waves, which is less than two layers
+        assert_eq!(flat.depth_left, p.depth_left);
+        assert_near(flat.depth_left, if is_flat { 0.49 } else { 0.27 }, 0.01);
+        assert_eq!((flat.depth_shows, flat.holds), (is_flat, is_flat));
     }
+}
+
+#[test]
+fn a_ridge_that_the_line_cannot_draw_adds_nothing_to_the_depth() {
+    let plate = block(v3(20.0, 20.0, 5.0), BoxPosition::Center(v3(0.0, 0.0, 2.5))).unwrap();
+    let on = plate.skin_at(v3(0.0, 0.0, 5.0), Direction::Y).unwrap();
+    // two waves of 0.325 mm, which is less than two layers, and a ridge of 0.1 mm width on them
+    let row: Vec<f64> = (0..120)
+        .map(|c| 0.325 * (1.0 - cos(2.0 * TAU * f64::from(c) / 120.0)))
+        .collect();
+    let mut ridge = row.clone();
+    ridge[30] = 1.0;
+    let printed = |row: &[f64], relief: f64| {
+        let map = HeightMap::new(&vec![row.to_vec(); 4]).unwrap();
+        let options = TextureOptions {
+            relief,
+            cell: 0.1,
+            ..TextureOptions::new(TextureSpan::Width(12.0), 4.0)
+        };
+        let t = plate.raised_texture(&map, &on, options, PLAIN).unwrap();
+        USUAL.texture(&t.shape, PrintedFace::Up)
+    };
+    let with_ridge = printed(&ridge, 0.5);
+    assert!(
+        !with_ridge.depth_shows && !with_ridge.holds,
+        "{with_ridge:?}"
+    );
+    // the same waves as high as the ridge show
+    let high: Vec<f64> = row.iter().map(|h| h / 0.65).collect();
+    assert!(printed(&high, 0.5).depth_shows);
+    assert!(!printed(&high, 0.325).depth_shows);
+}
+
+#[test]
+fn a_judge_of_drawings_stops_when_its_budget_is_used_up() {
+    // the way to the picture of a rectangle is short, and the 21 million cells of this one are not
+    let spent = Budget {
+        time: Some(std::time::Duration::from_millis(20)),
+        ..Budget::default()
+    }
+    .run(|| {
+        // the work sees the limit by itself, and not only the budget around it
+        let e = USUAL.legibility(&plain(250.0, 180.0)).unwrap_err();
+        assert!(matches!(e.kind, DetailErrorKind::Shape(_)), "{e:?}");
+        e.kind.to_string()
+    });
+    assert!(spent.is_err());
 }

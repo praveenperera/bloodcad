@@ -1,10 +1,11 @@
 //! The edges of a wire: lines, turns around an axis and cubic Beziers in space
 
 use crate::affine::Affine;
-use crate::curve::GAUSS;
+use crate::bounds::Bounds;
+use crate::curve::{GAUSS, arc_places, quadratic_zeros};
 use crate::plane::Direction;
 use crate::tolerance::{Tolerance, whole_steps};
-use crate::trig::sin_cos;
+use crate::trig::{acos, atan2, hypot, sin_cos};
 use crate::vector::{ORIGIN, V3};
 
 /// One edge in space, kept exact until a solid is made
@@ -166,6 +167,51 @@ impl SpaceCurve {
                 to: from,
             },
         }
+    }
+
+    /// Places strictly inside of the curve where it runs at a right angle to an axis
+    fn turning_places(self, along: impl Fn(V3) -> f64) -> Vec<f64> {
+        let mut found = match self {
+            Self::Line { .. } => Vec::new(),
+            Self::Turn {
+                u,
+                v,
+                rise,
+                start,
+                sweep,
+                ..
+            } => {
+                // it moves by `v cos t - u sin t + rise`, which is a single wave and the rise
+                let (u, v, rise) = (along(u), along(v), along(rise));
+                let wave = hypot(u, v);
+                let stands_still = rise.abs() < wave;
+                if stands_still {
+                    let (first, away) = (atan2(-u, v), acos(-rise / wave));
+                    let mut found = arc_places(start, sweep, first + away);
+                    found.extend(arc_places(start, sweep, first - away));
+                    found
+                } else {
+                    Vec::new()
+                }
+            }
+            Self::Bezier { from, a, b, to } => {
+                let p = along(a - from);
+                let q = along(b - a);
+                let r = along(to - b);
+                quadratic_zeros(p, 2.0 * (q - p), p - 2.0 * q + r)
+            }
+        };
+        found.retain(|&t| t > 0.0 && t < 1.0);
+        found
+    }
+
+    /// The smallest box along the axes that holds the curve
+    pub(crate) fn bounds(self) -> Bounds {
+        let ends = Bounds::of(&[self.from_point(), self.to_point()]);
+        let axes: [fn(V3) -> f64; 3] = [|p| p.x, |p| p.y, |p| p.z];
+        axes.into_iter()
+            .flat_map(|along| self.turning_places(along))
+            .fold(ends, |b, t| b.with(self.at(t)))
     }
 
     /// Length between two places on the curve

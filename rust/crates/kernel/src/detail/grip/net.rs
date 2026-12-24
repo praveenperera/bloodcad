@@ -47,6 +47,20 @@ pub(super) struct GripNet {
     pub(super) degrees: f64,
 }
 
+/// What the grooves do between two rows
+///
+/// The depths of the rows do not tell. Where nothing fades they can still differ in the last bit, and
+/// the few long triangles of a run would then cut across the round part, deeper than the grooves
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Fade {
+    /// They get deeper
+    In,
+    /// They keep their full depth
+    Even,
+    /// They run out
+    Out,
+}
+
 /// A ring of the lid over a grip
 #[derive(Clone, Copy, Debug)]
 struct GripRing {
@@ -159,20 +173,21 @@ impl GripNet {
         let slope = tan(degrees * PI / 180.0) / radius;
         let half = 0.5 * o.length;
         let mut places = vec![-half];
+        // what the grooves do between each place and the next one
+        let mut fades = Vec::new();
         let mut from = -half;
         let stops = [
-            o.low.run().map(|run| run - half),
-            o.high.run().map(|run| half - run),
-            Some(half),
+            o.low.run().map(|run| (run - half, Fade::In)),
+            o.high.run().map(|run| (half - run, Fade::Even)),
+            Some((half, o.high.run().map_or(Fade::Even, |_| Fade::Out))),
         ];
-        for (k, to) in stops.into_iter().enumerate() {
-            let Some(to) = to else { continue };
+        for (k, stop) in stops.into_iter().enumerate() {
+            let Some((to, fade)) = stop else { continue };
             // both runs can meet, and an end can be open. The first run always has a length
             if k > 0 && to <= from + SPECK {
                 continue;
             }
-            let runs = o.end_share(from) != o.end_share(to);
-            let count = if runs {
+            let count = if fade != Fade::Even {
                 halves as f64
             } else {
                 let twist = (step - TAU / around as f64).max(0.5 * step);
@@ -184,6 +199,7 @@ impl GripNet {
             check_count((places.len() as f64 + count) * (2 * around) as f64)?;
             for n in 1..=count as usize {
                 places.push(from + (to - from) * n as f64 / count);
+                fades.push(fade);
             }
             from = to;
         }
@@ -191,7 +207,7 @@ impl GripNet {
         let mut rising = Vec::with_capacity(places.len() * around);
         for (j, &s) in places.iter().enumerate() {
             let fade = o.end_share(s);
-            let lifts = places.get(j + 1).is_some_and(|&s| o.end_share(s) < fade);
+            let lifts = fades.get(j) == Some(&Fade::Out);
             for i in 0..around {
                 share.push((groove_share(i as f64 / (2 * halves) as f64) + fade - 1.0).max(0.0));
                 rising.push((i / halves).is_multiple_of(2) != lifts);

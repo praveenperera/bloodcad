@@ -43,7 +43,8 @@ fn main() -> bloodcad::Result<()> {
 - For a piece that you print on its own and put in later, ask for room around it: `Inlay::new(mm(2.0)).with_gap(mm(0.15))`. The room in the part
   keeps the size of the drawing, and the piece is smaller at all sides and at the floor. Around a knob the gap gets a little narrower
   towards the axis, as the piece itself does
-- `inlaid_along` lets the drawing fall onto a part of any shape, such as a handle, also over an edge
+- `inlaid_along` lets the drawing fall onto a part of any shape, such as a handle, also over an edge. Each area gets one inlay, in the first
+  surface below the plane, see [detail.md](detail.md)
 - An inlay that comes out on another side is refused with the deepest one that does not. A lip that runs over the edge of the face is refused too
 
 ## What a nozzle can print
@@ -55,7 +56,7 @@ fn main() -> bloodcad::Result<()> {
 | `check_drawing(&drawing)` | a stroke is thinner than 10/9 of the line, a gap fills up, or letters break or join. It tells the place and the width |
 | `check_relief(depth, face)` | a height or depth has less than two layers on a face that looks up, or less than half a line on an upright one. There it also may not stick out by more than two lines |
 | `check_grip(&gripped)` | a line fills more than half of the grooves, or a flank leans out by more than 45 degrees |
-| `check_texture(&textured, face)` | a line smooths more than half of the texture, it is too flat, or it leans out by more than 45 degrees |
+| `check_texture(&textured, face)` | a line smooths more than half of the texture, what the line leaves of it is too flat, or it leans out by more than 45 degrees |
 
 - `legibility`, `relief`, `grip` and `texture` give the numbers behind each check
 - Of the bold font that comes with BloodCAD, capitals print from a size of 9 mm on and small letters from 11 mm

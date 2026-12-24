@@ -67,7 +67,9 @@ fn main() -> bloodcad::Result<()> {
 
 - A grip goes on every face that turns around an axis, outside or in a hole, with the up direction along the axis. Nothing stands
   out, so the part still fits where it fitted before. `gripped.pitch` is the pitch that made whole grooves fit
-- Grooves run out over the last part of the band. `GripEnd::Open` is for a band that passes the end of the part
+- Grooves run out over the last part of the band. `GripEnd::Open` is for a band that passes the end of the part.
+  There the grooves go out through a lid, a bevel, a shoulder or a slanted end. Where they would come out inside of a tube, or run over a
+  hole, a groove around the part or a step that is lower than they are deep, the grip is refused
 - A height map has rows of numbers from 0 to 1, from top to bottom. `HeightMap::stretched` takes any numbers, such as the grays of a
   photo
 - `TextureSpan::Width` lays one map around the place, on every face that has a skin. `TextureSpan::Around` lays copies side by side all the way
