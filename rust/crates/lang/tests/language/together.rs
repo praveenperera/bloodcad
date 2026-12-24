@@ -76,6 +76,8 @@ fn a_wheel_that_does_not_fit_is_refused_with_both_names() {
         "toy.mated([turns, rests], held: [tray])?.assembly().check_clearance(least: 0.25mm)?",
     );
     assert!(text.contains("error[too_close]"), "{text}");
+    // no digits that only rounding in the computer makes
+    assert!(!text.contains("0000"), "{text}");
 }
 
 #[test]

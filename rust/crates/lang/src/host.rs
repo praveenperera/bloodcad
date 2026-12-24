@@ -17,7 +17,7 @@ use bloodcad_units::{
 };
 
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
-use crate::hint::hint_of;
+use crate::hint::{hint_of, without_noise};
 use crate::kinds::{AnyCode, Code, Element, Elements, Kind, KindId, Text, Variant};
 use crate::lexer::MOST_INT;
 use crate::machine::{Cause, Flow, GrowingList, Machine, Raised, Real, halt};
@@ -113,14 +113,25 @@ pub fn raised_problem(raised: &Raised) -> Diagnostic {
     let mut problem = match &*raised.cause {
         Cause::Own(reason) => Diagnostic::new(ErrorCode::Refused, raised.span, reason.letters()),
         Cause::Step(fault) => {
-            let mut problem =
-                Diagnostic::new(ErrorCode::Geometry, raised.span, raised.cause.to_string());
+            let mut problem = Diagnostic::new(
+                ErrorCode::Geometry,
+                raised.span,
+                without_noise(&raised.cause.to_string()),
+            );
             problem.details.push(("code", fault.code.as_str().into()));
-            problem.found = fault.measured.map(|found| found.to_string());
-            problem.expected = fault.required.map(|required| required.to_string());
+            let found = fault.measured.map(|found| found.to_string());
+            let expected = fault.required.map(|required| required.to_string());
+            let short = |text: &Option<String>| text.as_deref().map(without_noise);
+            // two values that differ by noise alone have to look different
+            let is_close = short(&found) == short(&expected);
+            [problem.found, problem.expected] = if is_close {
+                [found, expected]
+            } else {
+                [short(&found), short(&expected)]
+            };
             let place = fault.place.map(|place| match place {
-                FaultPlace::Drawing(at) => at.to_string(),
-                FaultPlace::Space(at) => at.to_string(),
+                FaultPlace::Drawing(at) => without_noise(&at.to_string()),
+                FaultPlace::Space(at) => without_noise(&at.to_string()),
             });
             problem.details.extend(place.map(|place| ("near", place)));
             problem.hint = hint_of(fault);
