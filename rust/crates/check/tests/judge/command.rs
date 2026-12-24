@@ -203,3 +203,39 @@ fn material_on_the_wrong_side_and_sealed_hollows_are_told() {
         assert_eq!(told, line.as_slice(), "{name}");
     }
 }
+
+#[test]
+fn bodies_of_one_file_that_share_material_without_a_crossing_are_told() {
+    let folder = tempfile::tempdir().expect("there is room for a folder");
+    let base = || block([10.0; 3], [0.0; 3]);
+    let shared = |at: &str| format!("overlapping: two of its bodies share material, as at {at}");
+    // the sides of the second block stay in line with those of the first
+    let on_top = |z: f64| all(&[base(), block([10.0; 3], [0.0, 0.0, z])]);
+    let within = all(&[base(), block([2.0; 3], [4.0; 3])]);
+    let cases = [
+        ("within", within, 1, Some(shared("4.000, 4.660, 5.320"))),
+        (
+            "beside",
+            all(&[base(), block([2.0; 3], [14.0; 3])]),
+            0,
+            None,
+        ),
+        // up to 0.0004 mm nobody can tell it from rounding
+        ("hardly sunk in", on_top(9.9998), 0, None),
+    ];
+    for (name, shape, status, line) in cases {
+        write(folder.path().join("part.stl"), file(&shape)).expect("the folder can be written");
+        let (ended, out, _) = run(folder.path(), &["part.stl"], b"");
+        let told: Vec<&str> = out.lines().skip(1).collect();
+        assert_eq!(ended, status, "{name}: {out}");
+        assert_eq!(told, line.as_slice(), "{name}");
+    }
+    write(folder.path().join("part.stl"), file(&on_top(9.9995)))
+        .expect("the folder can be written");
+    let (ended, out, _) = run(folder.path(), &["part.stl"], b"");
+    assert_eq!(ended, 1, "{out}");
+    assert!(
+        out.contains(" 0 crossing") && out.contains(&shared("")),
+        "{out}"
+    );
+}
