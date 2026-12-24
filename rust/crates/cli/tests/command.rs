@@ -718,6 +718,16 @@ fn codes_and_calls_can_be_looked_up() {
     assert_has(&text, &["drawing.rounded(1mm)?"]);
     assert_eq!(folder.told(&["calls", "body.zzz(..)"]).0, 2);
     assert_eq!(folder.told(&["calls", "zzz"]).0, 2);
+    // which values need their names
+    let (_, text) = folder.told(&["calls", "blend"]);
+    assert_has(
+        &text,
+        &["\n    values without names go in this order, and always by name: radius, cell\n"],
+    );
+    let (_, text) = folder.told(&["calls", "circle"]);
+    assert_has(&text, &["\n    always by name: radius\n"]);
+    let (_, text) = folder.told(&["calls", "circle", "--json"]);
+    assert_has(&text, &[r#""always_named":["radius"],"in_order":false"#]);
 }
 
 #[test]

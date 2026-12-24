@@ -117,11 +117,14 @@ Types are written at the borders of functions and on inputs. Inside, they follow
   be meant for the same parameter: with `let count = 2`, `div(7, count)` is refused, and `div(count: 7, by: count)` or `7.div(count)` is right
 - a value that only one parameter of the call could take: `drawing.extrude(5mm)`. An `Option<Length>` takes a length too, a `Number` a whole number,
   a `Drawing` a `Loop`, and a bare `0` can be any quantity
-- the values of a few calls whose words say the order, as in `cut(plate, hole)`, `distance_to(a, b)` or `rgb(255, 80, 0)`
+- the values of a few calls whose words say the order, as in `cut(plate, hole)`, `distance_to(a, b)` or `rgb(255, 80, 0)`, and those of the language
+  itself, such as `clamp(x, 1mm, 9mm)`
 
 So two lengths cannot be swapped without a word: in another order, the values give the same call, or an error that says which names to write. The
 sizes and places of shapes always need theirs, as in `circle(radius: 4mm)`: a bare `4mm` could be meant as the diameter. `bloodcad calls circle`
-shows the names. Arguments of type `Option<T>` may be left out, and take a plain `T`. Records and cases are made the same way:
+shows the names, and says which of them are always written and where values without names go in their order. Some calls share a name, such as
+`cylinder(radius: 4mm, height: 9mm, at: (0mm, 0mm, 0mm))` for a solid and `faces().cylinder()` for its faces. The one is meant that takes all of the
+values. Arguments of type `Option<T>` may be left out, and take a plain `T`. Records and cases are made the same way:
 `Hole(at: (0mm, 0mm), radius: 2mm)`, `.Countersink(radius: 3mm, angle: 90deg)`.
 
 ## Drawings and solids
