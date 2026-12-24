@@ -6,12 +6,13 @@ use crate::edge::cut::{AROUND, out_weld, swing};
 use crate::edge::error::Flaw;
 use crate::edge::work::Turn;
 use crate::error::{ShapeError, ShapeErrorKind::InsideOut};
-use crate::faces::Faces;
+use crate::faces::{FaceNumber, Faces};
 use crate::ids::{Id, PointId, Table, Triangle, id};
+use crate::plane::Direction;
 use crate::solid::Solid;
 use crate::surface::Surface;
 use crate::sweep::Soup;
-use crate::tolerance::SPECK;
+use crate::tolerance::{LEVEL, SPECK};
 use crate::vector::{ORIGIN, V2, V3, v2};
 
 id! {
@@ -19,13 +20,24 @@ id! {
     RoundId
 }
 
+/// Where a triangle of a tool lies
+#[derive(Clone, Copy, Debug)]
+enum Place {
+    /// On a surface that the tool leaves
+    On(RoundId),
+    /// On its far side, behind this surface
+    ///
+    /// Only slivers of it can show, where a face bends between two facets. A flat one is a face of
+    /// its own, as at the end of an edge, and a bent one belongs to the surface before it
+    Behind(RoundId),
+}
+
 /// The tool as a mesh under construction
 #[derive(Default)]
 pub(super) struct EdgeTool {
     soup: Soup,
     rounds: Table<RoundId, Surface>,
-    /// Which of the known surfaces each triangle stands for
-    of: Table<Triangle, Option<RoundId>>,
+    of: Table<Triangle, Place>,
     lids: Vec<[V3; 3]>,
     backs: Vec<[V3; 3]>,
 }
@@ -75,22 +87,34 @@ impl Soup {
 }
 
 impl Solid {
-    /// The same solid with some triangles on known surfaces, and the others as they are
-    pub(crate) fn with_rounds<I: Id>(
-        self,
-        of: &Table<Triangle, Option<I>>,
-        rounds: &Table<I, Surface>,
-    ) -> Self {
-        // a triangle without size is left out, and then the numbers no longer fit
-        if of.len() != self.triangle_count() || rounds.is_empty() {
-            return self;
-        }
+    /// A tool whose triangles know the surfaces that it leaves, none of them unknown
+    fn with_places(self, of: &Table<Triangle, Place>, rounds: &Table<RoundId, Surface>) -> Self {
         let old = self.faces();
         let first = old.surfaces.len();
+        let is_known = |f: FaceNumber| !matches!(old.surfaces[f], Surface::Unknown { .. });
+        // a triangle without size is left out, and then the numbers no longer fit
+        if of.len() != self.triangle_count() {
+            let surfaces = old
+                .surfaces
+                .iter()
+                .map(|&x| match x {
+                    Surface::Unknown { .. } => Surface::Free,
+                    known => known,
+                })
+                .collect();
+            let faces = Faces {
+                surfaces,
+                ..old.clone()
+            };
+            return self.with_faces(faces);
+        }
         let surfaces = old.surfaces.iter().chain(rounds).copied().collect();
         let numbers = of
             .numbered()
-            .map(|(t, round)| round.map_or(old.of[t], |r| Id::new(first + r.row())))
+            .map(|(t, &place)| match place {
+                Place::Behind(_) if is_known(old.of[t]) => old.of[t],
+                Place::On(r) | Place::Behind(r) => Id::new(first + r.row()),
+            })
             .collect();
         let faces = Faces {
             surfaces,
@@ -102,16 +126,16 @@ impl Solid {
 }
 
 impl EdgeTool {
-    /// Gives all triangles since the last call to a round
-    fn mark(&mut self, round: Option<RoundId>) {
+    /// Tells where all triangles since the last call lie
+    fn mark(&mut self, place: Place) {
         while self.of.len() < self.soup.triangles.len() {
-            self.of.push(round);
+            self.of.push(place);
         }
     }
 
-    /// Remembers the surface of a round. The flats of a chamfer have none
-    pub(super) fn name(&mut self, round: Option<Surface>) -> Option<RoundId> {
-        round.map(|surface| self.rounds.push(surface))
+    /// Remembers the surface of a round or a chamfer
+    pub(super) fn name(&mut self, surface: Surface) -> RoundId {
+        self.rounds.push(surface)
     }
 
     fn point(&mut self, p: V3) -> PointId {
@@ -148,8 +172,7 @@ impl EdgeTool {
     }
 
     /// Joins two rings. Their first points, up to the last three, run over the round
-    pub(super) fn tube(&mut self, a: &[PointId], b: &[PointId], round: Option<RoundId>) {
-        self.mark(None);
+    pub(super) fn tube(&mut self, a: &[PointId], b: &[PointId], round: RoundId) {
         let n = a.len();
         for i in 0..n {
             let j = (i + 1) % n;
@@ -163,10 +186,10 @@ impl EdgeTool {
             }
             // the last strips go around the edge, from one face to the other
             if i + 1 + AROUND < n {
-                self.mark(round);
+                self.mark(Place::On(round));
                 continue;
             }
-            self.mark(None);
+            self.mark(Place::Behind(round));
             self.hide(old);
         }
     }
@@ -175,7 +198,7 @@ impl EdgeTool {
     ///
     /// Beside a face that bends, that corner may not see the ends of the round. The corners over
     /// the contacts do
-    pub(super) fn cap(&mut self, ring: &[PointId], end: TubeEnd) {
+    pub(super) fn cap(&mut self, ring: &[PointId], end: TubeEnd, behind: RoundId) {
         let (round, around) = ring.split_at(ring.len() - AROUND);
         let &[right, hub, left] = around else {
             unreachable!("a ring ends with the three points around its edge")
@@ -214,12 +237,13 @@ impl EdgeTool {
                 TubeEnd::Start => [a, c, b],
             });
         }
+        self.mark(Place::Behind(behind));
     }
 
     /// The same for an end that must not show on the result
-    pub(super) fn hidden_cap(&mut self, ring: &[PointId], end: TubeEnd) {
+    pub(super) fn hidden_cap(&mut self, ring: &[PointId], end: TubeEnd, round: RoundId) {
         let old = self.soup.triangles.len();
-        self.cap(ring, end);
+        self.cap(ring, end, round);
         self.hide(old);
     }
 
@@ -260,6 +284,8 @@ impl EdgeTool {
             t.strips(last, far);
         }
         t.hide(old);
+        let wall = t.name(Surface::Free);
+        t.mark(Place::Behind(wall));
         t.finished()
     }
 
@@ -411,6 +437,7 @@ impl EdgeTool {
             ring.extend([far, far_outer, ridge, outer]);
             rings.push(ring);
         }
+        let tip_place = tip;
         let tip = self.point(tip);
         for i in 0..n {
             let (here, next) = (rings[i][facets + 2], rings[(i + 1) % n][facets + 2]);
@@ -422,16 +449,35 @@ impl EdgeTool {
             .map(|r| r[..=facets].iter().rev().copied().collect())
             .collect();
         let touch: Vec<PointId> = over.iter().map(|o| o.0).collect();
-        self.mark(None);
+        let surface = if ball.radius > 0.0 {
+            Surface::Sphere {
+                center: ball.center,
+                radius: ball.radius,
+                hollow: true,
+            }
+        } else {
+            self.flat_through(&touch, tip_place)
+                .unwrap_or(Surface::Free)
+        };
+        let round = self.name(surface);
+        self.mark(Place::Behind(round));
         self.fan_patch(&touch, &arcs, ball);
-        let round = (ball.radius > 0.0).then_some(Surface::Sphere {
-            center: ball.center,
-            radius: ball.radius,
-            hollow: true,
-        });
-        let round = self.name(round);
-        self.mark(round);
+        self.mark(Place::On(round));
         rings
+    }
+
+    /// The plane through some points, with the material of the tool at `inside`. `None` where they lie
+    /// in no plane
+    fn flat_through(&self, ring: &[PointId], inside: V3) -> Option<Surface> {
+        let p = |i: usize| self.soup.points[ring[i]];
+        let normal = (p(1) - p(0)).cross(p(2) - p(0)).unit();
+        let over = |q: V3| (q - p(0)).dot(normal);
+        let is_flat = (3..ring.len()).all(|i| over(p(i)).abs() <= LEVEL);
+        let out = if over(inside) > 0.0 { -1.0 } else { 1.0 };
+        is_flat.then(|| Surface::Flat {
+            through: p(0),
+            outward: Direction::of_unit(normal * out),
+        })
     }
 
     /// Adds a triangle on the far side of a tool at a mixed corner, and remembers it
@@ -441,8 +487,7 @@ impl EdgeTool {
     }
 
     /// The finished tool as a solid
-    pub(super) fn finished(mut self) -> Result<EdgePart, Flaw> {
-        self.mark(None);
+    pub(super) fn finished(self) -> Result<EdgePart, Flaw> {
         let Self {
             soup,
             rounds,
@@ -456,7 +501,7 @@ impl EdgeTool {
             other => other,
         })?;
         Ok(EdgePart {
-            solid: made.with_rounds(&of, &rounds),
+            solid: made.with_places(&of, &rounds),
             lids,
             backs,
         })
@@ -541,9 +586,10 @@ impl FreePatch<'_> {
             };
             CornerSkin::within(&sides, &room)?
         };
-        t.mark(None);
+        let patch = t.name(Surface::Free);
+        t.mark(Place::Behind(patch));
         self.near_side(t, &skin, &borders, extra);
-        t.mark(None);
+        t.mark(Place::On(patch));
         Ok(rings)
     }
 

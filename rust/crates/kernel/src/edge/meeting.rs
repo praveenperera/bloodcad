@@ -159,7 +159,7 @@ fn has_one_wall(ways: &[CornerWay<'_>]) -> bool {
 pub(super) fn corner_ends(
     rings: &[Vec<V3>],
     ways: &[CornerWay<'_>],
-    surface: Option<Surface>,
+    surface: Surface,
 ) -> Result<CornerEnds, Flaw> {
     let total = (rings.len() - 1) as f64;
     let mut places = Vec::with_capacity(ways.len());
@@ -435,19 +435,19 @@ impl Corners {
 }
 
 /// A solid tube through rings of the same size. Neither its back nor its ends may show
-fn hidden_tube(rings: &[Vec<V3>], surface: Option<Surface>) -> Result<EdgePart, Flaw> {
+fn hidden_tube(rings: &[Vec<V3>], surface: Surface) -> Result<EdgePart, Flaw> {
     let mut t = EdgeTool::default();
     let round = t.name(surface);
     let mut last = Vec::new();
     for points in rings {
         let ring = t.ring_after(points, &last, SPECK);
         if last.is_empty() {
-            t.hidden_cap(&ring, TubeEnd::Start);
+            t.hidden_cap(&ring, TubeEnd::Start, round);
         } else {
             t.tube(&last, &ring, round);
         }
         last = ring;
     }
-    t.hidden_cap(&last, TubeEnd::Finish);
+    t.hidden_cap(&last, TubeEnd::Finish, round);
     t.finished()
 }

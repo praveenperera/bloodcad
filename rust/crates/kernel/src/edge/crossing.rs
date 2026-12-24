@@ -74,9 +74,10 @@ impl EdgeWork<'_> {
         for c in &plan.corners {
             let mut own = EdgeTool::default();
             let rings = own.corner_patch(c, facets, turn)?;
+            let end = own.name(Surface::Free);
             // a mixed corner has no rings for the edges of another step
             for r in rings.iter().flatten() {
-                own.cap(r, TubeEnd::Finish);
+                own.cap(r, TubeEnd::Finish, end);
             }
             let places = |r: &Option<_>| r.as_ref().map(|r: &Vec<_>| own.places(r));
             at_patches.push(rings.iter().map(places).collect());
@@ -98,7 +99,7 @@ impl EdgeWork<'_> {
         let mut contacts = Vec::new();
         for (i, c) in chains.numbered() {
             let row = &plan.rows[i];
-            let surface = row.work.round_along(c, &row.cuts);
+            let surface = row.work.surface_along(c, &row.cuts);
             crossings.add_contacts(self.solid, c, row, (&mut touches, &mut contacts));
             let tube = crossings.tube(self.solid, c, row, surface)?;
             for (m, part) in tube.shared {
@@ -239,7 +240,7 @@ impl Crossings<'_> {
         s: &Solid,
         c: &EdgeChain,
         row: &PlannedChain<'_>,
-        surface: Option<Surface>,
+        surface: Surface,
     ) -> Result<Tube, Flaw> {
         let mut rings: Vec<Vec<V3>> = Vec::new();
         let mut shared = Vec::new();
@@ -347,7 +348,7 @@ impl Crossings<'_> {
         cut: &EdgeCut,
         way: (f64, f64),
         end: End,
-        surface: Option<Surface>,
+        surface: Surface,
     ) -> Result<EdgePart, Flaw> {
         let on: &Onward = &e.on;
         let is_left = !self.miters[e.miter].is_common_left;
@@ -377,20 +378,20 @@ fn points_between(a: V3, b: V3) -> Vec<V3> {
 }
 
 /// A solid tube through rings of the same size, which share the points that are at the same place
-fn closed_tube(rings: &[Vec<V3>], surface: Option<Surface>) -> Result<EdgePart, Flaw> {
+fn closed_tube(rings: &[Vec<V3>], surface: Surface) -> Result<EdgePart, Flaw> {
     let mut t = EdgeTool::default();
     let round = t.name(surface);
     let mut last = Vec::new();
     for points in rings {
         let ring = t.ring_after(points, &last, SPECK);
         if last.is_empty() {
-            t.cap(&ring, TubeEnd::Start);
+            t.cap(&ring, TubeEnd::Start, round);
         } else {
             t.tube(&last, &ring, round);
         }
         last = ring;
     }
-    t.cap(&last, TubeEnd::Finish);
+    t.cap(&last, TubeEnd::Finish, round);
     t.finished()
 }
 

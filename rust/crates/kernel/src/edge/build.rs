@@ -243,7 +243,7 @@ impl<'a> EdgeWork<'a> {
         }
         for (i, c) in chains.numbered() {
             let row = &plan.rows[i];
-            let round = t.name(row.work.round_along(c, &row.cuts));
+            let round = t.name(row.work.surface_along(c, &row.cuts));
             let mut first: Option<Ring> = None;
             let mut last: Ring = Vec::new();
             for (k, cut) in row.cuts.iter().enumerate() {
@@ -278,10 +278,10 @@ impl<'a> EdgeWork<'a> {
                 None => t.tube(&last, &first, round),
                 Some([low, high]) => {
                     if !matches!(low, ChainEnd::Patch(_)) {
-                        t.cap(&first, TubeEnd::Start);
+                        t.cap(&first, TubeEnd::Start, round);
                     }
                     if !matches!(high, ChainEnd::Patch(_)) {
-                        t.cap(&last, TubeEnd::Finish);
+                        t.cap(&last, TubeEnd::Finish, round);
                     }
                 }
             }

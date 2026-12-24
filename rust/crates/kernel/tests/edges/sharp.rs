@@ -82,9 +82,11 @@ fn rounds_around_a_boss_go_away() {
 }
 
 #[test]
-fn a_round_around_a_hole_goes_away() {
+fn rounds_and_chamfers_around_a_hole_go_away() {
     let s = plate().cut(&rod(3.0, 20.0, v3(12.0, 10.0, -5.0))).unwrap();
-    assert_turns_back(&round(&s, &[v3(15.0, 10.0, 10.0)], 1.0).unwrap(), &s);
+    let rim = v3(15.0, 10.0, 10.0);
+    assert_turns_back(&round(&s, &[rim], 1.0).unwrap(), &s);
+    assert_turns_back(&flat(&s, &[rim], 1.0).unwrap(), &s);
 }
 
 #[test]

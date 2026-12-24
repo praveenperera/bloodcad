@@ -9,6 +9,7 @@ use crate::edge::walk::midway;
 use crate::edge::ways::{Line, STEADY, StepEnd};
 use crate::edge::work::{ChainWork, EdgeChain, EdgeShape, OnSide, Passing};
 use crate::gap::segment_gap2;
+use crate::surface::Surface;
 use crate::tolerance::{SPECK, Tolerance};
 use crate::vector::V3;
 
@@ -445,6 +446,7 @@ impl<'a> EdgeRow<'a> {
             .map(|cut| cut.facets(self.work.tolerance))
             .fold(self.work.least, usize::max);
         let mut t = EdgeTool::default();
+        let round = t.name(Surface::Free);
         let mut first = Vec::new();
         let mut last = Vec::new();
         for cut in row {
@@ -452,15 +454,15 @@ impl<'a> EdgeRow<'a> {
             if last.is_empty() {
                 first.clone_from(&ring);
             } else {
-                t.tube(&last, &ring, None);
+                t.tube(&last, &ring, round);
             }
             last = ring;
         }
         if self.chain.is_closed {
-            t.tube(&last, &first, None);
+            t.tube(&last, &first, round);
         } else {
-            t.cap(&first, TubeEnd::Start);
-            t.cap(&last, TubeEnd::Finish);
+            t.cap(&first, TubeEnd::Start, round);
+            t.cap(&last, TubeEnd::Finish, round);
         }
         t.finished().is_ok()
     }
