@@ -294,7 +294,7 @@ impl<'s> Topology<'s> {
         let mut sides = Vec::new();
         for e in edges {
             self.own_edge(e)?;
-            sides.extend_from_slice(e.sides());
+            sides.extend_from_slice(e.leaders());
         }
         ChosenEdges::new(self.of.solid, sides).map_err(|_| Empty.into())
     }

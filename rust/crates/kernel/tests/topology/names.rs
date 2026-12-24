@@ -1,7 +1,7 @@
 use bloodcad_kernel::{
-    Affine, ChosenEdges, Direction, FaceFinder, FaceName, FaceNameError, FaceNameErrorKind,
-    FaceNumber, Loop, ORIGIN, RingOptions, RoundOptions, ShapeError, Side, Solid, Surface,
-    Tolerance, Triangle, V3, cone, cylinder, ellipsoid, sphere, v2, v3,
+    Affine, Direction, FaceFinder, FaceName, FaceNameError, FaceNameErrorKind, FaceNumber, Loop,
+    ORIGIN, RingOptions, RoundOptions, ShapeError, Solid, Surface, Tolerance, Triangle, V3, cone,
+    cylinder, ellipsoid, sphere, v2, v3,
 };
 
 use super::support::{around, assert_near, raised, rod, shifted, stood};
@@ -134,15 +134,11 @@ fn names_stay_through_moves_and_cuts() {
     let wall = t.named_face(&boss.side(0, 1)).unwrap();
     let rim = t.edges_between(wall, t.named_face(&plate.end()).unwrap());
     let rim = rim.unwrap().one().unwrap();
-    // both choose the same edge, whichever side of it stands for it
-    let edges_of = |chosen: &ChosenEdges| -> Vec<Side> {
-        let sides = chosen.sides_on(&part).unwrap().iter();
-        let mut edges: Vec<Side> = sides.map(|&h| h.min(part.pair()[h])).collect();
-        edges.sort();
-        edges
-    };
-    assert!(edges_of(&foot).len() > 20);
-    assert_eq!(edges_of(&foot), edges_of(&rim.chosen()));
+    assert!(foot.sides_on(&part).unwrap().len() > 20);
+    // the same edges are the same choice, however they were found and walked
+    assert_eq!(foot, rim.chosen());
+    assert_eq!(foot, rim.reversed().chosen());
+    assert_eq!(foot, t.pick_edges([rim]).unwrap());
     assert_fails(
         part.named_edges(&boss.end(), &plate.start()),
         &boss.end(),

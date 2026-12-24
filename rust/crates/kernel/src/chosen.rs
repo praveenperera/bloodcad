@@ -68,7 +68,9 @@ pub(crate) enum FacesFrom {
 }
 
 impl ChosenEdges {
-    /// Edges by one or more sides of each, on the solid with this mark
+    /// Edges by the leading side of each, on the solid with this mark
+    ///
+    /// The leading one and no other, so that equal choices are equal however they were found
     pub(crate) fn new(of: Mark, sides: Vec<Side>) -> Result<Self, ShapeError> {
         let sides = sorted_once(sides);
         if sides.is_empty() {
@@ -78,7 +80,7 @@ impl ChosenEdges {
         }
     }
 
-    /// One triangle side for every chosen edge, in rising order
+    /// The leading triangle side of every chosen edge, in rising order
     pub fn sides_on(&self, s: &Solid) -> Result<&[Side], ShapeError> {
         if self.of == s.mark() {
             Ok(&self.sides)
@@ -135,8 +137,7 @@ impl Solid {
         if sides.iter().any(|h| h.row() >= self.corners().len()) {
             return Err(WrongSolid.into());
         }
-        let leading = |&h: &Side| if self.leads(h) { h } else { self.pair()[h] };
-        ChosenEdges::new(self.mark(), sides.iter().map(leading).collect())
+        ChosenEdges::new(self.mark(), sides.iter().map(|&h| self.leader(h)).collect())
     }
 
     /// Picks faces by triangle number

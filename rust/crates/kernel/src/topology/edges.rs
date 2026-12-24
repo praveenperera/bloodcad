@@ -53,6 +53,8 @@ pub struct Edge {
     id: EdgeId,
     /// Mesh sides along the edge, with the first face on their left
     sides: Vec<Side>,
+    /// The same mesh edges, each by its leading side
+    leaders: Vec<Side>,
     path: Vec<V3>,
     kind: EdgeKind,
     length: f64,
@@ -162,6 +164,7 @@ impl Edge {
             id,
             kind: kind_of(&path, ends.is_none()),
             sides: sides.clone(),
+            leaders: sides.iter().map(|&h| s.leader(h)).collect(),
             path,
             length,
             angle: s.angle_at(longest),
@@ -202,6 +205,11 @@ impl Edge {
     /// The mesh sides along it, with the face of the lower number on their left
     pub(crate) fn sides(&self) -> &[Side] {
         &self.sides
+    }
+
+    /// The leading side of each mesh edge along it, as selections hold them
+    pub(super) fn leaders(&self) -> &[Side] {
+        &self.leaders
     }
 
     /// Whether two values are the same edge of equal solids that fall into the same faces
@@ -292,7 +300,7 @@ impl Edge {
 
     /// The edge as a selection for operations such as rounding
     pub fn chosen(&self) -> ChosenEdges {
-        ChosenEdges::new(self.of.solid, self.sides.clone()).expect("an edge has a side")
+        ChosenEdges::new(self.of.solid, self.leaders.clone()).expect("an edge has a side")
     }
 
     /// The balance point of the edge as a thin wire
