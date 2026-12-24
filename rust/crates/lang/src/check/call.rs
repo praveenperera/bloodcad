@@ -3,6 +3,8 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
+use bloodcad_units::UNITS;
+
 use super::core::Rest;
 use super::{Checked, Checker, Signature, Told, Typed, article, core};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
@@ -503,8 +505,9 @@ impl Checker<'_> {
         let own: &str = &name.text;
         let is_field = matches!(ty, Some(Type::Struct(record)) if record.fields.iter().any(|(field, _)| **field == *own));
         let of_list = matches!(ty, Some(Type::List(_))).then(|| list_habit(own));
-        let hint = match of_list.flatten().or_else(|| habit(own)) {
-            Some(known) => known.to_string(),
+        let known = of_list.flatten().or_else(|| habit(own)).map(String::from);
+        let hint = match known.or_else(|| unit_habit(own, ty)) {
+            Some(known) => known,
             None if is_field => format!("`{own}` is a field: leave out the brackets"),
             None => match self.nearest_call(own, ty) {
                 Some(near) => format!("write `{near}`"),
@@ -1537,6 +1540,32 @@ fn list_habit(name: &str) -> Option<&'static str> {
     }
 }
 
+/// What to write for a call with the name of a unit, which makes a quantity from a number elsewhere, or a number from a quantity
+fn unit_habit(name: &str, ty: Option<&Type>) -> Option<String> {
+    let name = ["to_", "as_", "in_"]
+        .iter()
+        .find_map(|start| name.strip_prefix(start))
+        .unwrap_or(name);
+    let unit = UNITS.iter().find(|unit| {
+        // a single letter is likelier a name than a unit
+        let is_symbol = name.len() > 1 && name == unit.symbol;
+        let is_word = name == unit.name || unit.name.strip_suffix('s') == Some(name);
+        is_symbol || is_word || name == "inch" && unit.symbol == "in"
+    })?;
+    let symbol = unit.symbol;
+    match ty.map(Type::dimension) {
+        Some(Some(own)) if own == unit.dimension => Some(format!(
+            "divide by the unit for a number of {}: `x / 1{symbol}`",
+            unit.name
+        )),
+        Some(Some(own)) if !own.is_none() => None,
+        Some(None) => None,
+        _ => Some(format!(
+            "write the unit right behind the number: `5{symbol}`, or multiply by it: `x * 1{symbol}`"
+        )),
+    }
+}
+
 /// What to write for a call that other languages and CAD programs have under another name
 fn habit(name: &str) -> Option<&'static str> {
     Some(match name {
@@ -1593,12 +1622,6 @@ fn habit(name: &str) -> Option<&'static str> {
         "powi" | "powf" => "write `x.pow(2)`, and `x.squared()` for a quantity",
         "vec2" | "v2" | "point2" | "xy" => "write `(1mm, 2mm)`",
         "vec3" | "v3" | "point3" | "point" | "xyz" => "write `(1mm, 2mm, 3mm)`",
-        "mm" => "write the unit right behind the number: `5mm`, or multiply by it: `x * 1mm`",
-        "cm" => "write the unit right behind the number: `5cm`, or multiply by it: `x * 1cm`",
-        "inch" => "write the unit right behind the number: `5in`, or multiply by it: `x * 1in`",
-        "deg" | "degrees" => {
-            "write the unit right behind the number: `5deg`, or multiply by it: `x * 1deg`"
-        }
         "assert" | "require" | "check" => "write `ensure(condition, \"reason\")?`",
         "fail" | "error" | "panic" | "raise" | "throw" => "write `return Err(fault(\"reason\"))`",
         _ => return None,

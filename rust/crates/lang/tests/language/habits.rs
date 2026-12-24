@@ -188,3 +188,85 @@ fn arms_on_one_line_without_a_comma_are_told_to_take_one() {
         );
     }
 }
+
+#[test]
+fn a_unit_as_a_call_says_which_way_it_goes() {
+    let calls = [
+        ("(30deg).degrees()", "`x / 1deg`"),
+        ("(30deg).to_radians()", "`x / 1rad`"),
+        ("(3mm).mm()", "`x / 1mm`"),
+        ("(3mm).in_inches()", "`x / 1in`"),
+        ("(3N).newtons()", "`x / 1N`"),
+        ("(2.5).deg()", "`x * 1deg`"),
+        ("millimeters(2)", "`x * 1mm`"),
+        // an angle has no length, whichever way
+        ("(30deg).mm()", "`bloodcad calls Angle`"),
+        ("a.mm()", "`bloodcad calls Solid`"),
+    ];
+    for (call, right) in calls {
+        let told = errors(&format!("dbg({call})"));
+        let [(Code::UnknownCall, hint)] = &told[..] else {
+            panic!("`{call}` gives one unknown call: {told:?}");
+        };
+        assert!(hint.contains(right), "`{call}` is told `{right}`: {hint}");
+    }
+}
+
+#[test]
+fn a_number_beside_a_length_is_told_once_and_both_ways() {
+    let cases = [
+        ("(1, 0mm)", "(Int, Length)"),
+        ("(0mm, 2.5)", "(Length, Number)"),
+        ("(1mm, 2mm, 3)", "(Length, Length, Int)"),
+    ];
+    for (value, ty) in cases {
+        let names = if ty.matches(',').count() == 1 {
+            "(p, q)"
+        } else {
+            "(p, q, r)"
+        };
+        let line = format!(
+            "dbg(for i in 0..4 with both = {value} {{ let {names} = both\n dbg(q + 1mm)\n both }})"
+        );
+        let told = errors(&line);
+        let [(Code::MissingUnit, hint)] = &told[..] else {
+            panic!("`{value}` gives one missing unit: {told:?}");
+        };
+        assert!(
+            hint.contains("write `1mm`") && hint.contains(&format!("`let both: {ty} = ..`")),
+            "{hint}"
+        );
+    }
+    let cure = "let start: (Int, Length) = (1, 0mm)
+    dbg(for i in 0..4 with both = start { let (p, q) = both\n (p + 1, q + 1mm) })";
+    assert_eq!(errors(cure), []);
+}
+
+#[test]
+fn a_mistake_in_a_block_on_one_line_is_told_alone() {
+    for line in [
+        "dbg(for i in 0..4 with s = (0mm, 1mm) { (s.0 + 1mm, s.1) })",
+        "let _v = for i in 0..4 with s = (0mm, 1mm) { (s.0 + 1mm, s.1) }",
+        "if condition { let a = xs.0 } else { let b = 1 }",
+        "let _v = if condition { xs.0 } else { 1mm }",
+        "let _v = for i in 0..4 {\n        if condition { xs.0 } else { 1mm } }",
+    ] {
+        let told = errors(line);
+        assert!(
+            matches!(&told[..], [(Code::ForeignSyntax, _)]),
+            "`{line}` gives one problem: {told:?}"
+        );
+    }
+}
+
+#[test]
+fn a_loop_with_two_values_says_to_take_them_apart_inside() {
+    let told = errors("dbg(for i in 0..4 with (s, k) = (0mm, 1mm) { (s, k) })");
+    let [(Code::UnexpectedToken, hint)] = &told[..] else {
+        panic!("one unexpected token: {told:?}");
+    };
+    assert!(
+        hint.contains("`for i in 0..10 with both = start { let (a, b) = both .. }`"),
+        "{hint}"
+    );
+}

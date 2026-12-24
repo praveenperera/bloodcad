@@ -364,6 +364,10 @@ impl<'a> Parser<'a> {
     /// Skips the rest of a statement that starts at `first`: to the next line that stands at most as far to the right and does not
     /// just close a bracket
     fn skip_statement(&mut self, first: usize) {
+        if let Some(end) = self.block_end_in_line(first) {
+            self.at = self.at.max(end);
+            return;
+        }
         // a statement in the middle of a line is as far to the right as its line
         let line = (0..=first)
             .rev()
@@ -388,6 +392,23 @@ impl<'a> Parser<'a> {
             }
             self.bump();
         }
+    }
+
+    /// The `}` in the line of a statement that ends the block around it
+    fn block_end_in_line(&self, first: usize) -> Option<usize> {
+        let mut open = 0_usize;
+        for (at, token) in self.tokens.iter().enumerate().skip(first) {
+            if at > first && token.starts_line {
+                return None;
+            }
+            match token.kind {
+                Kind::Sign(Sign::OpenCurly) => open += 1,
+                Kind::Sign(Sign::CloseCurly) if open == 0 => return Some(at),
+                Kind::Sign(Sign::CloseCurly) => open -= 1,
+                _ => {}
+            }
+        }
+        None
     }
 
     fn skip_item(&mut self, first: usize) {
@@ -1598,7 +1619,14 @@ impl<'a> Parser<'a> {
             if guard.is_none() && self.eat_word(Word::If) {
                 guard = Some(self.bracketed(false, Self::expr)?);
             } else if state.is_none() && self.eat_word(Word::With) {
-                let name = self.name("a name for the value that goes from round to round")?;
+                const STATE: &str = "a name for the value that goes from round to round";
+                if self.is(Sign::OpenRound) {
+                    return Err(self.expected_hint(
+                        STATE,
+                        Some("give all parts one name, and take them apart inside of the loop: `for i in 0..10 with both = start { let (a, b) = both .. }`"),
+                    ));
+                }
+                let name = self.name(STATE)?;
                 self.need(Sign::Equals, "and its start")?;
                 state = Some((name, self.bracketed(false, Self::expr)?));
             } else {

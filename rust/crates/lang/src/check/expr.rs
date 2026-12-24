@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use super::{Checked, Checker, Faults, Steps, Told, Typed};
+use super::{Checked, Checker, Faults, Steps, Told, Typed, article};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::caller_printer;
 use crate::kinds::{
@@ -900,10 +900,27 @@ impl Checker<'_> {
                 value.ty.dimension().is_some_and(|own| own.is_none()) || value.ty == Type::LENGTH
             })
         {
+            let types: Vec<String> = values.iter().map(|value| value.ty.to_string()).collect();
+            let types = types.join(", ");
+            let hint = format!(
+                "write `1mm`, or another unit, for a point. A number beside a length needs its type written: `let both: ({types}) = ..`"
+            );
+            let mut told = Told;
             for (value, part) in values.iter().zip(parts) {
-                self.fitted(value, part, &Type::LENGTH, "a part of a point");
+                if !self.stands_for(&value.ty, &Type::LENGTH) {
+                    let problem = Diagnostic::new(
+                        ErrorCode::MissingUnit,
+                        part.span,
+                        format!(
+                            "a part of a point is a Length, and this is {}",
+                            article(&value.ty)
+                        ),
+                    );
+                    let problem = problem.mismatch("Length", value.ty.to_string());
+                    told = self.tell(problem.hint(hint.clone()));
+                }
             }
-            return Ok(point(vec![None; parts.len()]));
+            return Err(told);
         }
         let mut widened = Vec::new();
         for (at, (value, part)) in values.into_iter().zip(parts).enumerate() {

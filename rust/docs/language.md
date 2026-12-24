@@ -173,6 +173,8 @@ fn build() -> Result<Design> {
 - `for i in 0..7 { hole(i)? }` gives the list of its values. `for x in xs if x > 0mm { x }` leaves some out
 - Nothing changes after it is made. A loop hands a value on with `with`: `for at in places with body = plate { body.cut(post(at)?)? }`
   gives the last `body`. A later `let` may use a name again
+- Two values go through a loop as one: `with both = start { let (count, at) = both .. }`. `(0, 0mm)` is a point, so a number beside a length
+  needs its type: `let start: (Int, Length) = (0, 0mm)`
 - A function cannot call itself, also not through another one
 - `dbg(x)` prints a value with its line, and gives it back
 
