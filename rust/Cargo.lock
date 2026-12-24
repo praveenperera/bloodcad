@@ -139,8 +139,12 @@ version = "0.1.0"
 dependencies = [
  "bloodcad",
  "bloodcad-lang",
+ "bloodcad-models",
  "clap",
  "mimalloc",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

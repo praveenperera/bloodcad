@@ -1,37 +1,54 @@
-//! The models against the numbers that the reference in Blood gives for the same sizes
+//! The files of the models against those of the same models as Rust programs, and against the numbers of the reference in Blood
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::{env, fs};
 
-/// Sizes agree to this many mm. The reference prints six places
-const SIZE: f64 = 2e-6;
+use bloodcad::{Exceptions, File, Printer};
+use bloodcad_models::{Channel, Inputs, Model, Nameplate, Starter};
+use serde::Deserialize;
+use tempfile::TempDir;
+
 /// Volumes agree to this share
 const VOLUME: f64 = 1e-6;
 
 /// A part as the reference measured it
 #[derive(Debug)]
-struct Part<'a> {
+struct Expected<'a> {
     name: &'a str,
+    plate: usize,
     size: [f64; 3],
     bodies: Vec<(&'a str, f64)>,
 }
 
-/// Whether the design holds, with its parts. A case without parts gives no design at all
-type Case<'a> = (&'a str, Vec<Part<'a>>);
+/// A model with some sizes. One that the reference refuses has no parts
+#[derive(Debug, Default)]
+struct Case<'a> {
+    holds: bool,
+    parts: Vec<Expected<'a>>,
+}
 
-fn cases(table: &str) -> BTreeMap<&str, Case<'_>> {
-    let mut cases: BTreeMap<&str, Case<'_>> = BTreeMap::new();
+/// The cases of the reference by their sizes, for one model
+fn cases<'a>(table: &'a str, model: &str) -> BTreeMap<Vec<&'a str>, Case<'a>> {
+    let mut cases: BTreeMap<Vec<&str>, Case<'_>> = BTreeMap::new();
     for line in table.lines().filter(|line| !line.starts_with('#')) {
         let row: Vec<&str> = line.split('\t').collect();
+        let mut words = row[0].split(' ');
+        if words.next() != Some(model) {
+            continue;
+        }
         let number = |text: &str| text.parse::<f64>().expect("a number");
-        let own = cases.entry(row[0]).or_insert((row[1], Vec::new()));
-        if let [_, _, name, _, x, y, z, bodies] = row[..] {
+        let own = cases.entry(words.collect()).or_default();
+        own.holds = row[1] == "passed";
+        if let [_, _, name, plate, x, y, z, bodies] = row[..] {
             let body = |text| {
                 let (name, volume) = str::split_once(text, '=').expect("a body");
                 (name, number(volume))
             };
-            own.1.push(Part {
+            own.parts.push(Expected {
                 name,
+                plate: plate.parse().expect("a plate"),
                 size: [x, y, z].map(number),
                 bodies: bodies.split(' ').map(body).collect(),
             });
@@ -40,105 +57,251 @@ fn cases(table: &str) -> BTreeMap<&str, Case<'_>> {
     cases
 }
 
-/// The value of a field behind a place in a text of JSON
-fn after<'a>(json: &'a str, field: &str) -> &'a str {
-    let key = format!("\"{field}\":");
-    let start = json
-        .find(&key)
-        .unwrap_or_else(|| panic!("no {field} in {json}"))
-        + key.len();
-    &json[start..]
+#[derive(Deserialize)]
+struct Report {
+    parts: Vec<Part>,
 }
 
-fn point(json: &str) -> [f64; 3] {
-    let inside = &json[1..json.find(']').expect("its end")];
-    let parts: Vec<f64> = inside
-        .split(',')
-        .map(|own| own.parse().expect("a number"))
-        .collect();
-    parts.try_into().expect("three numbers")
+#[derive(Deserialize)]
+struct Part {
+    id: String,
+    plate: usize,
+    size_mm: [f64; 3],
+    bodies: Vec<Body>,
 }
 
-fn compare(model: &str) {
-    let table = include_str!("reference.tsv");
-    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../models");
-    let mut count = 0;
-    for (case, (result, parts)) in cases(table) {
-        let mut words = case.split(' ');
-        if words.next() != Some(model) {
-            continue;
+#[derive(Deserialize)]
+struct Body {
+    id: String,
+    volume_mm3: f64,
+}
+
+/// Exports a model by the command. Gives what it prints if it writes no files
+fn exported(model: &str, sizes: &[&str], folder: &Path) -> Result<(), String> {
+    let models = concat!(env!("CARGO_MANIFEST_DIR"), "/../../models");
+    let output = Command::new(env!("CARGO_BIN_EXE_bloodcad"))
+        .args(["export", &format!("{models}/{model}.bcad"), "--out"])
+        .arg(folder)
+        .args(sizes)
+        .output()
+        .expect("the command runs");
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8(output.stdout).expect("text"))
+    }
+}
+
+/// The files of the same model as a Rust program
+fn programmed<M: Model>(sizes: &[&str]) -> Option<Vec<File>> {
+    let inputs = Inputs::parse(sizes).expect("the sizes can be read");
+    let design = M::design(inputs, &Printer::unmeasured()).ok()?;
+    let verified = design.verify(&Exceptions::none()).ok()?;
+    Some(verified.files().expect("a design that holds has files"))
+}
+
+/// The report has the sizes in the words of each language, and the list of files has the digest of the report
+fn is_same_in_both(path: &str) -> bool {
+    path != "report.json"
+}
+
+fn files_below(folder: &Path, found: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(folder).expect("a folder") {
+        let path = entry.expect("an entry").path();
+        if path.is_dir() {
+            files_below(&path, found);
+        } else {
+            found.push(path);
         }
-        count += 1;
-        let output = Command::new(env!("CARGO_BIN_EXE_bloodcad"))
-            .args(["check", "--json", &format!("{folder}/{model}.bcad")])
-            .args(words)
-            .output()
-            .expect("the command runs");
-        let json = String::from_utf8(output.stdout).expect("text");
-        assert_eq!(
-            output.status.success(),
-            result == "passed",
-            "{case}\n{json}"
+    }
+}
+
+/// Whether the design holds
+fn compare_with_program<M: Model>(sizes: &[&str], folder: &Path) -> bool {
+    let case = format!("{} {}", M::NAME, sizes.join(" "));
+    let program = programmed::<M>(sizes);
+    let own = exported(M::NAME, sizes, folder);
+    let Some(files) = program else {
+        assert!(own.is_err(), "{case}: only the program refuses it");
+        return false;
+    };
+    if let Err(text) = own {
+        panic!("{case}: only the language refuses it\n{text}");
+    }
+    for file in &files {
+        let made = fs::read(folder.join(file.path()));
+        let made = made.unwrap_or_else(|error| panic!("{case}: {}: {error}", file.path()));
+        assert!(
+            !is_same_in_both(file.path()) || made == file.bytes(),
+            "{case}: {} is another one",
+            file.path()
         );
-        if parts.is_empty() {
-            assert!(
-                json.contains("\"parts\":[]"),
-                "{case} gives a design\n{json}"
-            );
+    }
+    let mut found = Vec::new();
+    files_below(folder, &mut found);
+    // the list of files that the export keeps for itself is no file of the design
+    assert_eq!(found.len(), files.len() + 1, "{case}: {found:?}");
+    true
+}
+
+/// `most` is how many mm a size may be off. The reference prints six places, and files hold points in single precision
+fn compare<M: Model>(most: f64) {
+    let cases = cases(include_str!("reference.tsv"), M::NAME);
+    assert!(cases.len() >= 5, "{} cases of {}", cases.len(), M::NAME);
+    for (sizes, case) in cases {
+        let folder = TempDir::new().expect("a folder");
+        let name = format!("{} {}", M::NAME, sizes.join(" "));
+        // the program asks for a gap also where the parts are pressed together, so it has no such box
+        let holds = if sizes.contains(&"fit=press") {
+            exported(M::NAME, &sizes, folder.path()).is_ok()
+        } else {
+            compare_with_program::<M>(&sizes, folder.path())
+        };
+        assert_eq!(holds, case.holds, "{name}");
+        if !case.holds {
             continue;
         }
-        let made = after(&json, "parts");
-        for part in &parts {
-            let own = &made[made
-                .find(&format!("{{\"name\":\"{}\",\"bodies\"", part.name))
-                .unwrap_or_else(|| panic!("{case} has no part {}\n{json}", part.name))..];
-            let mut low = [f64::INFINITY; 3];
-            let mut high = [f64::NEG_INFINITY; 3];
-            for (name, volume) in &part.bodies {
-                let own = &own[own
-                    .find(&format!("{{\"name\":\"{name}\",\"filament\""))
-                    .unwrap_or_else(|| panic!("{case} has no body {name}\n{json}"))..];
-                let found = after(own, "volume_mm3");
-                let found: f64 = found[..found.find(',').expect("its end")]
-                    .parse()
-                    .expect("a number");
+        let report = fs::read(folder.path().join("report.json")).expect("a report");
+        let report: Report = serde_json::from_slice(&report).expect("a report");
+        assert_eq!(report.parts.len(), case.parts.len(), "{name}");
+        for (part, expected) in report.parts.iter().zip(&case.parts) {
+            assert_eq!(
+                (&*part.id, part.plate),
+                (expected.name, expected.plate),
+                "{name}"
+            );
+            for (found, wanted) in part.size_mm.iter().zip(expected.size) {
                 assert!(
-                    (found / volume - 1.0).abs() <= VOLUME,
-                    "{case}, {name}: {found} mm3, not {volume}"
+                    (found - wanted).abs() <= most,
+                    "{name}, {}: {found} mm, not {wanted}",
+                    part.id
                 );
-                for (at, value) in point(after(own, "low_mm")).into_iter().enumerate() {
-                    low[at] = low[at].min(value);
-                }
-                for (at, value) in point(after(own, "high_mm")).into_iter().enumerate() {
-                    high[at] = high[at].max(value);
-                }
             }
-            for at in 0..3 {
-                let found = high[at] - low[at];
+            assert_eq!(part.bodies.len(), expected.bodies.len(), "{name}");
+            for (body, (id, volume)) in part.bodies.iter().zip(&expected.bodies) {
+                assert_eq!(body.id, *id, "{name}");
                 assert!(
-                    (found - part.size[at]).abs() <= SIZE,
-                    "{case}, {}: axis {at} is {found} mm, not {}",
-                    part.name,
-                    part.size[at]
+                    (body.volume_mm3 / volume - 1.0).abs() <= VOLUME,
+                    "{name}, {id}: {} mm3, not {volume}",
+                    body.volume_mm3
                 );
             }
         }
     }
-    assert!(count >= 5, "{count} cases of {model}");
 }
 
 #[test]
 fn the_starter_is_the_one_of_the_reference() {
-    compare("starter");
+    // one step of a number in single precision, for points up to 64 mm away from the origin
+    compare::<Starter>(4e-6);
 }
 
 #[test]
 fn the_nameplate_is_the_one_of_the_reference() {
-    compare("nameplate");
+    compare::<Nameplate>(2e-6);
 }
 
 #[test]
-#[ignore = "waits for the command to list the pieces of a split part"]
 fn the_channel_is_the_one_of_the_reference() {
-    compare("channel");
+    // one step of a number in single precision, for the points about 900 mm away from the origin
+    compare::<Channel>(6.2e-5);
+}
+
+/// Random numbers that are the same in every run
+struct Chance(u64);
+
+impl Chance {
+    /// A number below another one, by splitmix64
+    fn below(&mut self, end: u64) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mixed = (self.0 ^ (self.0 >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        let mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        (mixed ^ (mixed >> 31)) % end
+    }
+
+    fn one_of(&mut self, all: &[&str]) -> String {
+        all[self.below(all.len() as u64) as usize].into()
+    }
+
+    /// A value in steps of a tenth of its unit
+    fn between(&mut self, low: u64, high: u64, unit: &str) -> String {
+        let tenths = low * 10 + self.below((high - low) * 10 + 1);
+        format!("{}.{}{unit}", tenths / 10, tenths % 10)
+    }
+}
+
+/// Holds a model against its program at sizes that nobody chose. BLOODCAD_COMPARE_SIZES sets how many, and BLOODCAD_COMPARE_FIRST
+/// where they begin
+fn compare_at_random<M: Model>(sizes: impl Fn(&mut Chance) -> Vec<String>) {
+    let given = |name: &str| {
+        env::var(name)
+            .ok()
+            .map(|own| own.parse::<u64>().expect("a number"))
+    };
+    let first = given("BLOODCAD_COMPARE_FIRST").unwrap_or(0);
+    let count = given("BLOODCAD_COMPARE_SIZES").unwrap_or(6);
+    let mut held = 0;
+    for seed in first..first + count {
+        let sizes = sizes(&mut Chance(seed));
+        let sizes: Vec<&str> = sizes.iter().map(String::as_str).collect();
+        let folder = TempDir::new().expect("a folder");
+        held += u64::from(compare_with_program::<M>(&sizes, folder.path()));
+    }
+    println!("{}: {held} of {count} hold", M::NAME);
+    assert!(held > 0, "{}: no sizes hold", M::NAME);
+}
+
+#[test]
+fn a_starter_of_any_size_has_the_files_of_its_program() {
+    compare_at_random::<Starter>(|chance| {
+        vec![
+            format!("width={}", chance.between(20, 250, "mm")),
+            format!("depth={}", chance.between(20, 125, "mm")),
+            format!("height={}", chance.between(10, 200, "mm")),
+            format!("wall={}", chance.between(1, 5, "mm")),
+            format!("fit={}", chance.one_of(&["snug", "sliding", "loose"])),
+        ]
+    });
+}
+
+#[test]
+fn a_nameplate_of_any_size_has_the_files_of_its_program() {
+    compare_at_random::<Nameplate>(|chance| {
+        let texts = [
+            "Workshop",
+            "Øl & Vin",
+            "a",
+            "B8 gj",
+            "3.5 mm?",
+            "i",
+            "AVA To",
+        ];
+        vec![
+            format!("text={}", chance.one_of(&texts)),
+            format!(
+                "lettering={}",
+                chance.one_of(&["raised", "engraved", "inlaid"])
+            ),
+            format!("size={}", chance.between(8, 40, "mm")),
+            format!(
+                "relief={}",
+                chance.one_of(&["0.4mm", "0.8mm", "1.3mm", "1.6mm"])
+            ),
+        ]
+    });
+}
+
+#[test]
+fn a_channel_of_any_size_has_the_files_of_its_program() {
+    compare_at_random::<Channel>(|chance| {
+        vec![
+            format!("radius={}", chance.between(200, 900, "mm")),
+            format!("turn={}", chance.between(20, 90, "deg")),
+            format!("width={}", chance.between(40, 120, "mm")),
+            format!("height={}", chance.between(15, 80, "mm")),
+            format!("floor={}", chance.between(2, 20, "mm")),
+            format!("wall={}", chance.between(2, 10, "mm")),
+            format!("tails={}", chance.one_of(&["on", "off"])),
+        ]
+    });
 }
