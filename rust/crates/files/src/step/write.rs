@@ -1,5 +1,7 @@
 //! What goes into a STEP file, and the choice of its form
 
+use std::ptr;
+
 use bloodcad_kernel::{
     Color, FaceNumber, InspectError, Painted, Placement, Solid, Table, V3, in_parallel,
 };
@@ -102,8 +104,9 @@ impl StepFile {
 
 /// A part with its name and colors, and the places where it goes
 ///
-/// A part with several places is in the file once, and programs show it as so many copies. Without
-/// any place, it is not in the file
+/// A part with several places is in the file once, and programs show it as so many copies. So are
+/// several parts that borrow the same `shape`: each copy has the name of its own part, and the solid
+/// has that of the first one. Without any place, it is not in the file
 #[derive(Clone, Debug)]
 pub struct StepPart<'a> {
     /// The name that programs show
@@ -183,7 +186,7 @@ fn write_within(
     round: RoundFaces,
     most: usize,
 ) -> Result<StepFile, StepWriteError> {
-    let mut shapes = Vec::new();
+    let mut shapes: Vec<Shape> = Vec::new();
     let mut root = node_of(group, round, &mut shapes)?.ok_or(StepWriteError::Empty)?;
     // a single part needs no assembly around it, unless it goes somewhere else
     if let Node::Group { children, .. } = &root
@@ -236,12 +239,15 @@ fn node_of<'a>(
         match child {
             StepChild::Part(part) if part.places.is_empty() => {}
             StepChild::Part(part) => {
-                let shape = shapes.len();
-                shapes.push(Shape {
-                    name: part.name.clone(),
-                    paint: part.shape,
-                    bodies: bodies_of(part.shape, round)?,
-                });
+                let known = shapes.iter().position(|s| ptr::eq(s.paint, part.shape));
+                let shape = known.unwrap_or(shapes.len());
+                if known.is_none() {
+                    shapes.push(Shape {
+                        name: part.name.clone(),
+                        paint: part.shape,
+                        bodies: bodies_of(part.shape, round)?,
+                    });
+                }
                 children.extend(part.places.iter().map(|&place| Placed {
                     name: part.name.clone(),
                     place,

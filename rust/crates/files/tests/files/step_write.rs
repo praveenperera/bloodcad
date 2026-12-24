@@ -395,6 +395,28 @@ fn an_assembly_keeps_its_groups_and_leaves_out_empty_ones() {
 }
 
 #[test]
+fn parts_of_one_shape_are_in_the_file_once_with_a_name_each() {
+    let peg = plate(1.0, 1.0, 1.0).painted();
+    let same = peg.clone();
+    let up = Placement::new(Affine::shift(v3(0.0, 0.0, 7.0))).unwrap();
+    let parts = vec![
+        part("left", &peg, &[Placement::STILL]),
+        part("right", &peg, &[up]),
+        part("other", &same, &[up.inverse()]),
+    ];
+    let f = write_step(&group("pegs", parts), RoundFaces::Exact).unwrap();
+    let r = Lines::of(&f);
+    // only what is borrowed from one place is known to be one shape
+    assert_eq!(f.bodies, 2);
+    assert_eq!(r.count("MANIFOLD_SOLID_BREP"), 2);
+    assert_eq!(r.count("PRODUCT"), 3);
+    for name in ["left", "right", "other"] {
+        let used = format!("'{name}','',");
+        assert!(f.text().contains(&used), "{name}");
+    }
+}
+
+#[test]
 fn a_face_with_too_many_corners_comes_in_pieces() {
     let fine = RoundOptions {
         tolerance: Tolerance::new(0.0003, 0.28).unwrap(),
