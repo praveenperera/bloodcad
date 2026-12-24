@@ -1,7 +1,7 @@
 use std::f64::consts::PI;
 
-use super::{Clipper, SCANNED, Seam, Weave};
-use crate::ids::{Id, PointId};
+use super::{Clipper, SCANNED, Seam, Weave, settle_joins};
+use crate::ids::{Id, PointId, Side};
 use crate::region::{Region, polygon_area};
 use crate::trig::sin_cos;
 use crate::vector::{V2, v2};
@@ -302,5 +302,101 @@ fn an_index_finds_the_same_outlines_and_ears_where_loops_touch() {
             assert!(indexed.corners.len() > 200);
             assert_eq!(indexed.corners, looked.corners);
         }
+    }
+}
+
+/// The model that Verus proves something about
+#[path = "../../../../proofs/code/verus/joins.rs"]
+mod model;
+
+/// Links the joins and compares them with those of the model
+fn settled(joins: &[(Seam, Seam)]) -> Vec<(Side, Side)> {
+    let for_model = |s: Seam| match s {
+        Seam::Edge(e) => model::Seam::Edge(e.row()),
+        Seam::Side(h) => model::Seam::Side(h.row()),
+    };
+    let copy: Vec<_> = joins
+        .iter()
+        .map(|&(a, b)| (for_model(a), for_model(b)))
+        .collect();
+    let links = settle_joins(joins);
+    let found: Vec<_> = links.iter().map(|&(a, b)| (a.row(), b.row())).collect();
+    assert_eq!(found, model::settle_joins(&copy));
+    links
+}
+
+/// Calls `look` with every order of the first `count` numbers
+fn every_order(count: usize, look: &mut impl FnMut(&[usize])) {
+    fn from(at: usize, order: &mut Vec<usize>, look: &mut impl FnMut(&[usize])) {
+        if at == order.len() {
+            look(order);
+            return;
+        }
+        for k in at..order.len() {
+            order.swap(at, k);
+            from(at + 1, order, look);
+            order.swap(at, k);
+        }
+    }
+    from(0, &mut (0..count).collect(), look);
+}
+
+/// Every way to join both sides of some edges and the sides of triangles in pairs, with up to 8 of
+/// them in all
+#[test]
+fn each_side_gets_one_partner_that_leads_back_whatever_lies_between_them() {
+    let mut looked = 0;
+    for (edges, sides) in [
+        (0, 2),
+        (0, 4),
+        (0, 6),
+        (0, 8),
+        (1, 2),
+        (1, 4),
+        (1, 6),
+        (2, 2),
+        (2, 4),
+        (3, 2),
+    ] {
+        let seam = |k: usize| {
+            if k < 2 * edges {
+                Seam::edge(k / 2, k % 2 == 1)
+            } else {
+                Seam::Side(Side::new(k - 2 * edges))
+            }
+        };
+        every_order(2 * edges + sides, &mut |order| {
+            let joins: Vec<(Seam, Seam)> = order
+                .chunks(2)
+                .map(|two| (seam(two[0]), seam(two[1])))
+                .collect();
+            let mut partner = vec![None; sides];
+            for (one, other) in settled(&joins) {
+                assert_eq!(partner[one.row()].replace(other), None);
+            }
+            for h in (0..sides).map(Side::new) {
+                let other = partner[h.row()].expect("every side has a partner");
+                assert_ne!(other, h);
+                assert_eq!(partner[other.row()], Some(h));
+            }
+            looked += 1;
+        });
+    }
+    assert_eq!(looked, 2 + 2 * 24 + 3 * 720 + 4 * 40320);
+}
+
+#[test]
+fn long_chains_of_joins_lead_to_the_partners_of_the_model_for_verus() {
+    let mut state = 17u64;
+    for round in 0..500 {
+        let (edges, sides) = (round % 60, 2 + 2 * (round % 4));
+        let mut seams: Vec<Seam> = (0..sides).map(|h| Seam::Side(Side::new(h))).collect();
+        seams.extend((0..2 * edges).map(|k| Seam::edge(k / 2, k % 2 == 1)));
+        for i in (1..seams.len()).rev() {
+            state = state * 48271 % 2_147_483_647;
+            seams.swap(i, state as usize % (i + 1));
+        }
+        let joins: Vec<(Seam, Seam)> = seams.chunks(2).map(|two| (two[0], two[1])).collect();
+        assert_eq!(settled(&joins).len(), sides);
     }
 }

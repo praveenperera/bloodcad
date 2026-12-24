@@ -51,3 +51,6 @@ pub fn point_in_file(p: V3) -> V3 {
         round32(p.z).into(),
     )
 }
+
+#[cfg(kani)]
+mod proofs;

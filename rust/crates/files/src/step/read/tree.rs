@@ -7,7 +7,7 @@ use bloodcad_kernel::Placement;
 use super::book::{Book, Id};
 use super::fault::StepFault;
 use super::groups::Groups;
-use super::links::{BODIES, is_body};
+use super::links::{BODIES, SURFACES, is_body};
 use super::units::Units;
 use crate::error::{
     ImportError,
@@ -165,7 +165,7 @@ impl Book<'_> {
             match self.word(item) {
                 word if is_body(word) => out.push(Body::solid(item, units)),
                 // some programs write a closed body as nothing but its surface
-                "SHELL_BASED_SURFACE_MODEL" => {
+                SURFACES => {
                     let shells = self.record(item)?.ids(1)?;
                     let model = (shells.len() > 1).then_some(item);
                     out.extend(shells.iter().map(|&id| Body {

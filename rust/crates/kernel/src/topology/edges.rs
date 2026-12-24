@@ -9,7 +9,10 @@ use super::short::{Short, ShortPlace};
 use super::{EdgeId, FaceId, Grouping, VertexId, angle_between};
 use crate::chosen::ChosenEdges;
 use crate::ids::{PointId, Side, Table, Triangle};
-use crate::inspect_error::{InspectError, InspectErrorKind::BadNumber};
+use crate::inspect_error::{
+    InspectError,
+    InspectErrorKind::{BadNumber, NoLength},
+};
 use crate::moments::Moments;
 use crate::plane::Direction;
 use crate::solid::Solid;
@@ -326,7 +329,8 @@ impl Edge {
     /// The direction of travel at `part` of the way along the edge
     ///
     /// Inside a facet it is the direction of the facet, and at a point between two facets the mean
-    /// of both
+    /// of both. Where the edge turns right back, it is the way on from there. Fails with `NoLength`
+    /// for an edge whose ends the cut off decimals of a file put at one place
     pub fn tangent_at(&self, part: f64) -> Result<Direction, InspectError> {
         let (i, rest) = self.piece_at(part)?;
         let n = self.piece_count();
@@ -339,7 +343,13 @@ impl Edge {
         } else {
             here
         };
-        Ok(Direction::of_unit((here.unit() + other.unit()).unit()))
+        // a file with few decimals can leave a piece without a length
+        [here.unit() + other.unit(), here, other]
+            .into_iter()
+            .map(V3::unit)
+            .find(|way| way.len() > 0.0)
+            .map(Direction::of_unit)
+            .ok_or_else(|| NoLength.at(self.path[i]))
     }
 
     fn piece_count(&self) -> usize {

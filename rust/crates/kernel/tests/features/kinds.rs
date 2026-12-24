@@ -1,6 +1,7 @@
 use bloodcad_kernel::{
     Affine, Axis, FeatureKind, HoleEnd, Loop, ORIGIN, OutlineShape, Path, Profile,
-    RectanglePosition, RingOptions, Solid, Tolerance, revolve, sphere, v2, v3,
+    RectanglePosition, RingOptions, RoundOptions, Solid, Tolerance, V3, cone, cylinder, revolve,
+    sphere, v2, v3,
 };
 
 use super::super::support::{around, assert_at, assert_near, raised, stood};
@@ -505,4 +506,95 @@ fn a_window_around_a_corner_goes_through_though_its_middle_is_filled() {
         let f = only(&s, any().pockets());
         assert_eq!(f.kind().goes_through(), Some(true), "{f}");
     }
+}
+
+/// A soft plate with an open slot, a pocket and a post on a soft foot
+fn mixed_plate() -> Solid {
+    let sharp = stood(80.0, 50.0, 10.0);
+    let rim = [
+        v3(40.0, 0.0, 10.0),
+        v3(40.0, 50.0, 10.0),
+        v3(0.0, 25.0, 10.0),
+        v3(80.0, 25.0, 10.0),
+        v3(0.0, 0.0, 5.0),
+        v3(80.0, 0.0, 5.0),
+        v3(0.0, 50.0, 5.0),
+        v3(80.0, 50.0, 5.0),
+    ];
+    let soft = rounded(&sharp, &rim, 2.0);
+    let slot = Loop::soft_rectangle(20.0, 6.0, 3.0, 3.0).unwrap();
+    let pocket = Loop::rounded_rectangle(16.0, 10.0, 2.0, RectanglePosition::default()).unwrap();
+    let open = without(
+        &soft,
+        &[
+            prism(slot, 90.0, 20.0, v3(20.0, 46.0, -5.0)),
+            prism(pocket, 0.0, 20.0, v3(40.0, 25.0, 6.0)),
+        ],
+    );
+    let part = joined(&[open, cube([8.0, 8.0, 7.0], [60.0, 20.0, 8.0])]);
+    let foot = [
+        v3(64.0, 20.0, 10.0),
+        v3(64.0, 28.0, 10.0),
+        v3(60.0, 24.0, 10.0),
+        v3(68.0, 24.0, 10.0),
+    ];
+    rounded(&part, &foot, 1.0)
+}
+
+fn rounded(s: &Solid, places: &[V3], radius: f64) -> Solid {
+    let edges = s.edges_at(places).unwrap();
+    s.fillet(&edges, radius, Tolerance::STANDARD).unwrap()
+}
+
+#[test]
+fn chains_of_rounds_are_one_round_with_the_length_of_all() {
+    let part = mixed_plate();
+    let lines = |foot: &str| {
+        [
+            "open slot, 6 x 14 mm, through, 10 mm deep, at (20, 43, 10) along -z",
+            "pocket, 10 x 16 mm, 4 mm deep, at (40, 25, 10) along -z",
+            "post, 8 x 8 mm, 5 mm high, at (64, 24, 10) along z",
+            foot,
+            "inner round, radius 2 mm, 4 mm long, at (32.586, 20.586, 8) along z",
+            "inner round, radius 2 mm, 4 mm long, at (32.586, 29.414, 8) along z",
+            "round, radius 2 mm, 269.8 mm long, at (40, 0.586, 9.414)",
+            "inner round, radius 2 mm, 4 mm long, at (47.414, 20.586, 8) along z",
+            "inner round, radius 2 mm, 4 mm long, at (47.414, 29.414, 8) along z",
+        ]
+        .map(str::to_owned)
+    };
+    let read = "inner round, radius 1 mm, 34.9 mm long, at (64, 19.684, 10.27)";
+    assert_eq!(told(&stored(&part)), lines(read));
+    // the round at the foot of the post is one face in the part itself, and tells another place on it
+    let built = "inner round, radius 1 mm, 34.9 mm long, at (68.293, 25.667, 10.293)";
+    let [mut own, mut want] = [told(&part), lines(built).to_vec()];
+    own.sort();
+    want.sort();
+    assert_eq!(own, want);
+}
+
+#[test]
+fn a_chamfer_around_a_plate_is_one_with_its_corners() {
+    let mut posts = Vec::new();
+    let options = |x, y, z| RoundOptions {
+        at: v3(x, y, z),
+        tolerance: Tolerance::new(0.1, 5.0).unwrap(),
+        ..RoundOptions::default()
+    };
+    for (x, y) in [(2.0, 2.0), (2.0, 48.0), (78.0, 2.0), (78.0, 48.0)] {
+        posts.push(cylinder(2.0, 9.0, options(x, y, 1.0)).unwrap());
+        posts.push(cone(1.0, 2.0, 1.0, options(x, y, 0.0)).unwrap());
+    }
+    let plate = Solid::hull_of(&posts).unwrap();
+    // the strips and the cones between them are one chamfer
+    assert_eq!(
+        told(&stored(&plate)),
+        [
+            "round, radius 2 mm, 9 mm long, at (0.586, 0.586, 5.5) along z",
+            "round, radius 2 mm, 9 mm long, at (0.586, 49.414, 5.5) along z",
+            "round, radius 2 mm, 9 mm long, at (79.414, 0.586, 5.5) along z",
+            "round, radius 2 mm, 9 mm long, at (79.414, 49.414, 5.5) along z",
+            "chamfer, 1.414 mm wide, 253.4 mm long, at (40, 49.5, 0.5)",
+        ]
+    );
 }
