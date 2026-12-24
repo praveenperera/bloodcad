@@ -998,4 +998,19 @@ fn inner(one: Length) -> Text {
         assert_eq!((code.as_str(), place.as_str()), ("unnamed_argument", at));
         assert!(help.contains(names), "{call}: {help}");
     }
+
+    // in a case of the SDK too, whose type comes from the call around it
+    for (head, names) in [
+        ("4mm, 3mm", "write `radius: 4mm, depth: 3mm`"),
+        ("3mm, 4mm", "write `radius: 3mm, depth: 4mm`"),
+    ] {
+        let found = told_by(&format!(
+            "let plate = box(width: 40mm, depth: 40mm, height: 8mm, center: (0mm, 0mm, 4mm))?
+let _drilled = plate.drill(at: (10mm, 0mm, 8mm), way: -Z, radius: 2mm, head: .Counterbore({head}))?"
+        ));
+        assert_eq!(found.len(), 1, "{head}: {found:?}");
+        let (code, place, help) = &found[0];
+        assert_eq!((code.as_str(), place.as_str()), ("unnamed_argument", head));
+        assert!(help.contains(names), "{head}: {help}");
+    }
 }
