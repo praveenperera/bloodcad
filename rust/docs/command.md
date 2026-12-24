@@ -51,6 +51,12 @@ One file can hold several sets of sizes. `sizes` goes for all of them:
 `--variant`. In the JSON the answer of each stands in `variants`, in the shape that a single model has and with its name in `variant`,
 beside `ok`, `file`, `values_file` and `problems`.
 
+## Which size breaks a model
+
+When a step gives no shape and sizes differ from their defaults, the command tries each of them at its default, and says with which one the
+model works. In the JSON `blame` has `cause`, which is `one_size`, `together`, `the_model` or `unknown`, `sizes` and `text`. It is `null`
+when there is nothing to blame.
+
 ## The ends of the ranges
 
 `check --ends` builds the model with each size at both ends of its range, or in each of its choices, while the others stay as given. Then it

@@ -897,3 +897,50 @@ fn what_is_wrong_in_any_variant_is_told_at_once() {
     assert_eq!(run.status.code(), Some(2));
     assert!(!folder.0.join("out").exists());
 }
+
+/// A box with a hollow, whose wall and width can leave nothing of it
+const HOLLOW: &str = r#"//! A tray
+
+/// Along x
+input width: Length = 40mm in 10mm..=80mm
+/// Around the hollow
+input wall: Length = 2mm in 1mm..=30mm
+
+fn build() -> Result<Design> {
+    let room = box(width: width - 2 * wall, depth: 20mm, height: 20mm, center: (0mm, 0mm, 14mm))?
+    let whole = box(width, depth: 30mm, height: 20mm, center: (0mm, 0mm, 10mm))?
+    design(parts: [part("tray", whole.cut(room)?)?])
+}
+"#;
+
+#[test]
+fn the_size_that_breaks_a_model_is_named() {
+    let folder = Folder::new("blame", &[("tray.bcad", HOLLOW)]);
+    // a wide box takes the thick wall, and a thin wall the narrow box
+    let (exit, text) = folder.told(&["check", "tray.bcad", "wall=25mm", "width=30mm"]);
+    assert_eq!(exit, 1, "{text}");
+    assert_has(
+        &text,
+        &["it works with wall at its default, 2mm. The cause may"],
+    );
+    let (exit, text) = folder.told(&["check", "tray.bcad", "wall=19mm", "width=30mm"]);
+    assert_eq!(exit, 1, "{text}");
+    assert_has(
+        &text,
+        &["it works with width at its default, 40mm, or with wall at its default, 2mm."],
+    );
+    let (_, text) = folder.told(&["check", "tray.bcad", "wall=19mm", "width=30mm", "--json"]);
+    let answer: Value = serde_json::from_str(&text).expect("one JSON object");
+    assert_eq!(answer["blame"]["cause"], "one_size");
+    assert_eq!(answer["blame"]["sizes"][1]["name"], "wall");
+
+    // a model that is wrong by itself has no size to blame, and a build that works none either
+    let broken = HOLLOW.replace("width - 2 * wall", "wall - wall");
+    let folder = Folder::new("blame-model", &[("tray.bcad", &broken)]);
+    let (_, text) = folder.told(&["check", "tray.bcad", "wall=3mm"]);
+    assert_has(&text, &["it fails with all sizes at their defaults too"]);
+    let (_, text) = folder.told(&["check", "tray.bcad", "--json"]);
+    let answer: Value = serde_json::from_str(&text).expect("one JSON object");
+    assert_eq!(answer["ok"], false);
+    assert_eq!(answer["blame"], Value::Null);
+}
