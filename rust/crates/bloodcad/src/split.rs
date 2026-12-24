@@ -29,7 +29,7 @@ use crate::filament::Filament;
 use crate::joint::{Joint, Seam};
 use crate::name::Name;
 use crate::part::PartOptions;
-use crate::piece::{Assembly, undone};
+use crate::piece::{PieceSet, undone};
 use crate::printer::Printer;
 
 use pins::{Pin, PinTool};
@@ -438,7 +438,7 @@ pub(crate) struct Whole<'a> {
 
 impl Whole<'_> {
     /// Cuts the part, and adds each piece and each loose pin with the checks of the joints
-    pub(crate) fn split_into(&self, printer: &Printer, assembly: &mut Assembly) -> Result<()> {
+    pub(crate) fn split_into(&self, printer: &Printer, set: &mut PieceSet) -> Result<()> {
         let cutters: Vec<Cutter> = self
             .seams
             .iter()
@@ -489,6 +489,6 @@ impl Whole<'_> {
             .iter()
             .map(|p| matching(p, &cells).ok_or_else(cut_apart))
             .collect::<Result<_>>()?;
-        self.finish(&cutters, &joints, &plain, &pieces, assembly)
+        self.finish(&cutters, &joints, &plain, &pieces, set)
     }
 }

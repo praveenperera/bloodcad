@@ -5,7 +5,7 @@ fn area_of(parts: &[Drawing]) -> f64 {
 }
 
 fn joined(parts: &[Drawing]) -> Drawing {
-    Drawing::join_all(parts).unwrap()
+    Drawing::join_all(&parts.iter().collect::<Vec<_>>()).unwrap()
 }
 
 #[test]

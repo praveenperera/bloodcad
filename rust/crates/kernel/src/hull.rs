@@ -6,7 +6,7 @@ use std::fmt;
 use crate::bounds::Bounds;
 use crate::budget::Limit;
 use crate::error::{ShapeError, ShapeErrorKind::OutOfReach};
-use crate::exact::{Nudged, Sign, side_of_plane};
+use crate::exact::{Nudged, Sign, settled, side_of_plane};
 use crate::ids::{Id, PointId, Table, id};
 use crate::solid::{Draft, Solid};
 use crate::tolerance::SPECK;
@@ -56,12 +56,16 @@ impl Solid {
         if let Some(&p) = points.iter().find(|p| !p.is_in_reach()) {
             return Err(OutOfReach.at(p).into());
         }
-        // equal points span no face
+        // points at one place span no face, also when only the exact answers see it as one
         let mut known = HashSet::new();
         let own: Table<PointId, V3> = points
             .iter()
             .copied()
-            .filter(|p| known.insert([p.x, p.y, p.z].map(f64::to_bits)))
+            .filter(|&p| {
+                let p = settled(p);
+                // zero with either sign is one place
+                known.insert([p.x, p.y, p.z].map(|x| (x + 0.0).to_bits()))
+            })
             .collect();
         // number only the points that ended up on the hull
         let mut fresh: Table<PointId, Option<PointId>> = Table::filled(own.len(), None);
@@ -134,11 +138,7 @@ fn hull_ends(points: &Table<PointId, V3>, size: f64) -> Table<PointId, Nudged> {
                 spread(x * 0.569_840_291),
                 spread(x * 0.362_917_53),
             );
-            Nudged {
-                at,
-                push: way * way.dot(way) + own * 1e-9,
-                moves: true,
-            }
+            Nudged::moving(at, way * way.dot(way) + own * 1e-9)
         })
         .collect()
 }

@@ -373,6 +373,8 @@ kinds! { $
         PlanetaryGears AllPlanetaryGears planetary_gears all_planetary_gears: bloodcad::PlanetaryGears,
         PlanetarySet PlanetarySets planetary_set all_planetary_set: bloodcad::PlanetarySet,
         StepDrive StepDrives step_drive all_step_drive: bloodcad::StepDrive,
+        DrillHead DrillHeads drill_head all_drill_head: crate::sdk::DrillHead,
+        EdgeFinish EdgeFinishes edge_finish all_edge_finish: bloodcad::EdgeFinish,
         StepFile StepFiles step_file all_step_file: bloodcad::StepFile,
         StepBody StepBodies step_body all_step_body: bloodcad::StepBody,
     }

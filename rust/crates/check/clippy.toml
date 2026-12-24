@@ -1,3 +1,4 @@
+# the judge shares no code with the engine, so it has functions of its own and not those that ../../clippy.toml names
 disallowed-methods = [
     { path = "f64::sin_cos", replacement = "crate::trig::sin_cos", reason = "the last bit depends on the system" },
     { path = "f64::sin", replacement = "crate::trig::sin", reason = "the last bit depends on the system" },
@@ -19,5 +20,10 @@ disallowed-methods = [
     { path = "f64::log", reason = "the last bit depends on the system" },
     { path = "f64::log2", reason = "the last bit depends on the system" },
     { path = "f64::log10", reason = "the last bit depends on the system" },
+    { path = "f64::asinh", reason = "the last bit depends on the system" },
+    { path = "f64::acosh", reason = "the last bit depends on the system" },
+    { path = "f64::atanh", reason = "the last bit depends on the system" },
+    { path = "f64::exp_m1", reason = "the last bit depends on the system" },
+    { path = "f64::ln_1p", reason = "the last bit depends on the system" },
     { path = "f64::cbrt", reason = "the last bit depends on the system" },
 ]
