@@ -1,13 +1,14 @@
 //! Whether the pieces of each cut triangle cover it once, asked with whole numbers of any length
 //!
-//! The pieces are those of the production code, before anything is cleaned
+//! The pieces are those of the production code, before anything is cleaned. All triangles are looked
+//! at here, while the operations leave out those that are far from the other solid
 
 use std::cmp::Ordering;
 
-use super::cross::{Hair, Nudge, Pairing, Stuck};
+use super::cross::{Nudge, Pairing};
 use super::seams::{Cutting, Edges, Kept, ResultPoints, Sources};
 use super::which::{Both, Which};
-use super::{Counting, Look, Operation, fill_all, near_parts};
+use super::{Counting, Look, NUDGES, Operation, fill_all, near_parts};
 use crate::affine::Affine;
 use crate::budget::Limit;
 use crate::error::ShapeError;
@@ -44,6 +45,12 @@ struct Pieces {
     turned: usize,
     /// The largest height of a turned one, in mm
     deep: f64,
+    /// Triangles whose pieces go around some place another time than their outline does
+    uncovered: usize,
+    /// Triangles that were cut into another number of pieces than their outline asks for
+    miscounted: usize,
+    /// Outlines of more than one loop
+    holed: usize,
     /// Solids that could not be made, and pairs that could not be cut
     refused: usize,
 }
@@ -56,12 +63,7 @@ fn height(t: [V2; 3]) -> f64 {
 }
 
 /// Cuts two solids as `combine_moved` does, and looks at the pieces where the clipper worked
-fn pieces_of(p: &Solid, q: &Solid, op: Operation) -> Result<Pieces, Limit> {
-    let nudge = Nudge {
-        mover: Which::First,
-        hair: Hair::Fine,
-        stuck: Stuck::Forward,
-    };
+fn pieces_of(p: &Solid, q: &Solid, op: Operation, nudge: Nudge) -> Result<Pieces, Limit> {
     let whole = Both {
         first: p,
         second: q,
@@ -117,6 +119,12 @@ fn pieces_of(p: &Solid, q: &Solid, op: Operation) -> Result<Pieces, Limit> {
     let woven = fill_all(&k, op, &edges, sources, &points).expect("no budget is set");
 
     let mut found = Pieces::default();
+    // `pieces_go_around` and `bridge_goes_around` in `covers`, and `piece_count` in `count_fits`
+    for face in edges.covered_by(&woven) {
+        found.uncovered += usize::from(!face.covers);
+        found.miscounted += usize::from(!face.count_fits);
+        found.holed += usize::from(face.loops > 1);
+    }
     let mut normals = Table::<super::seams::Source, V3>::new();
     for which in Which::BOTH {
         let turns = op == Operation::Cut && which == Which::Second;
@@ -235,8 +243,12 @@ fn sum_of(seeds: std::ops::Range<u64>) -> Pieces {
             all.refused += 1;
             continue;
         };
-        for op in [Operation::Union, Operation::Cut, Operation::Intersect] {
-            let Ok(one) = pieces_of(&p, &q, op) else {
+        for (k, op) in [Operation::Union, Operation::Cut, Operation::Intersect]
+            .into_iter()
+            .enumerate()
+        {
+            let nudge = NUDGES[(seed as usize / 4 + k) % NUDGES.len()];
+            let Ok(one) = pieces_of(&p, &q, op, nudge) else {
                 all.refused += 1;
                 continue;
             };
@@ -245,13 +257,16 @@ fn sum_of(seeds: std::ops::Range<u64>) -> Pieces {
             all.flat += one.flat;
             all.turned += one.turned;
             all.deep = all.deep.max(one.deep);
+            all.uncovered += one.uncovered;
+            all.miscounted += one.miscounted;
+            all.holed += one.holed;
         }
     }
     all
 }
 
 #[test]
-fn pieces_of_a_cut_triangle_lie_the_right_way_round() {
+fn pieces_cover_a_cut_triangle_as_often_as_its_outline_does() {
     assert_eq!(
         twice([v2(0.0, 0.0), v2(1.0, 0.0), v2(0.0, 1.0)]).sign(),
         Ordering::Greater
@@ -260,6 +275,11 @@ fn pieces_of_a_cut_triangle_lie_the_right_way_round() {
     let all = sum_of(0..count);
     // a piece is turned only where rounding moved a point over a side, by less than a hair
     assert!(all.deep < 1e-8, "a piece is turned: {all:?}");
+    assert_eq!(all.uncovered, 0, "pieces miss their outline: {all:?}");
+    assert_eq!(all.miscounted, 0, "too many or too few pieces: {all:?}");
     assert_eq!(all.refused, 0, "{all:?}");
-    assert!(all.pieces > 1000 && all.faces > 500, "{all:?}");
+    assert!(
+        all.pieces > 1000 && all.faces > 500 && all.holed > 20,
+        "{all:?}"
+    );
 }
