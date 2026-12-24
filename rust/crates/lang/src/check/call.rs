@@ -129,8 +129,17 @@ impl Checker<'_> {
         }
         self.check_loose(arguments);
         if !candidates.is_empty() {
+            // the one that works on a value and knows most of the written names
+            let known = |function: &&Function| {
+                let has = |name: &Name| function.parameters.iter().any(|own| own.name == name.text);
+                let names = arguments.iter().filter_map(|own| own.name.as_ref());
+                names.filter(|name| has(name)).count()
+            };
             let shown = candidates
-                .first()
+                .iter()
+                .filter(|function| !function.parameters.is_empty())
+                .rev()
+                .max_by_key(known)
                 .map(Function::signature)
                 .unwrap_or_default();
             let problem = Diagnostic::new(
@@ -273,7 +282,10 @@ impl Checker<'_> {
         {
             return self.call_host(function, Some(receiver), arguments, span);
         }
-        if let Some(own) = core::find(&name.text)
+        // a list of faces takes no conditions on faces, and `flat` is one of them besides what it is for lists of lists
+        let is_described = !matches!(&ty, Type::List(inner) if matches!(**inner, Type::List(_)))
+            && described(&ty, &works_on(&candidates), &name.text).is_some();
+        if let Some(own) = core::find(&name.text).filter(|_| !is_described)
             && let Some(result) = self.call_core(own, &receiver, Rest::Written(arguments), span)
         {
             return result;
@@ -315,13 +327,7 @@ impl Checker<'_> {
             }
         }
         // the name exists for another type, so the value before the dot is what is wrong
-        let takes: Vec<Type> = candidates
-            .iter()
-            .filter_map(|function| function.parameters.first())
-            // a call that makes a shape works on nothing
-            .filter(|first| !first.name_needed)
-            .map(|first| first.ty.clone())
-            .collect();
+        let takes = works_on(candidates);
         let open_path = receiver.value.ty == Type::Geometry(KindId::Path);
         let verified = receiver.value.ty == Type::Geometry(KindId::Verified);
         let drawing = Type::Geometry(KindId::Drawing);
@@ -793,11 +799,16 @@ impl Checker<'_> {
             .collect();
         let mut all: Vec<Type> = own
             .into_iter()
-            // what the SDK only answers is not what a model makes
-            .chain(self.registry.types().filter(|ty| self.registry.takes(ty)))
+            .chain(self.registry.types())
             .filter(|ty| self.has_case(ty, &case.text))
             .collect();
         all.dedup();
+        // what the SDK only answers is likely not what a model means, unless nothing else has the case
+        let is_answer =
+            |ty: &Type| self.registry.types().any(|own| own == *ty) && !self.registry.takes(ty);
+        if !all.iter().all(is_answer) {
+            all.retain(|ty| !is_answer(ty));
+        }
         match all.as_slice() {
             [only] => Ok(only.clone()),
             [] => Err(self.tell(
@@ -1471,6 +1482,17 @@ enum ByType {
     Several(Vec<usize>),
     /// It has a problem of its own
     Told,
+}
+
+/// The types that calls of one name work on
+fn works_on(candidates: &[Function]) -> Vec<Type> {
+    candidates
+        .iter()
+        .filter_map(|function| function.parameters.first())
+        // a call that makes a shape works on nothing
+        .filter(|first| !first.name_needed)
+        .map(|first| first.ty.clone())
+        .collect()
 }
 
 /// What to write for a condition on faces, edges or corners that stands behind a solid or a list, and not in a description

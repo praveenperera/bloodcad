@@ -349,6 +349,40 @@ dbg(part.faces(all)?.len())"
 }
 
 #[test]
+fn the_axis_of_a_hole_can_be_read_and_used() {
+    let lines = "let axis = match part.named_surface(\"bore\".side(0, of: 1))? {
+    .Cylinder(axis, ..) => axis
+    _ => return Err(fault(\"the hole is not round\"))
+}
+dbg((axis.through().x, axis.through().y))
+let pin = cylinder(radius: 1mm, height: 2mm, at: (axis.through().x, axis.through().y, 0mm))?
+dbg(pin.moved(turn(90deg, around: axis(through: axis.through(), along: axis.direction())))?.bounds().center().x)";
+    assert_eq!(
+        printed(&with_plate(lines)),
+        [
+            "(axis.through().x, axis.through().y) = (20mm, 20mm)",
+            "pin.moved(turn(90deg, around: axis(through: axis.through(), along: axis.direction())))?.bounds().center().x = 20mm",
+        ]
+    );
+}
+
+#[test]
+fn a_case_that_the_sdk_only_answers_is_found_without_its_type() {
+    let lines = "match part.find_face(faces().round().flat()) {
+    Ok(_) => return Err(fault(\"no face is both\"))
+    Err(f) => {
+        dbg(.NotFound == f.code())
+        let same = .NotFound
+        dbg(f.code() == same)
+    }
+}";
+    assert_eq!(
+        printed(&with_plate(lines)),
+        [".NotFound == f.code() = true", "f.code() == same = true"]
+    );
+}
+
+#[test]
 fn a_description_pays_before_it_copies_what_it_holds() {
     // a list holds one description many times without a copy, and `any_of` would copy each of them
     let of_faces = "let one = part.find_face(faces().facing(Z))?
@@ -456,6 +490,24 @@ fn a_choice_in_the_wrong_form_says_what_to_write() {
         ),
         ("part == part", "Solid", "compare sizes"),
         (
+            "part.find_face(faces())? < part.find_face(faces())?",
+            "Face",
+            "compare sizes",
+        ),
+        ("\"a\" < \"b\"", "Text", "it has no order"),
+        ("Fit.Press < Fit.Snug", "Fit", "it has no order"),
+        (
+            "part.faces()?.flat()",
+            "List<Face>",
+            "`solid.faces(faces().flat(..))?`",
+        ),
+        ("[1mm].flat()", "List<Length>", "leave `.flat()` out"),
+        (
+            "faces(finder: faces().flat())",
+            "",
+            "`faces(solid: Solid, finder: Option<FaceFinder>) ->",
+        ),
+        (
             "part.named_surface(\"post\")? == .Free",
             "Surface",
             "`match`",
@@ -478,7 +530,12 @@ fn a_choice_in_the_wrong_form_says_what_to_write() {
         assert!(told.contains(hint), "{line}: {told}");
         // what stands in backticks for a whole step is right by itself
         for code in told.split('`').skip(1).step_by(2) {
-            if !code.contains('(') || code.contains("..") || code.contains("a.") {
+            if !code.contains('(')
+                || code.starts_with('.')
+                || code.contains("..")
+                || code.contains("a.")
+                || code.contains("->")
+            {
                 continue;
             }
             let code = code

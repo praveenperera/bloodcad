@@ -178,52 +178,91 @@ impl<F: Clone + 'static> Description<F> {
         }
     }
 
+    /// With one more condition, and something that belongs to it
+    fn with<L: Load>(self, load: L, change: impl FnOnce(F, L::Taken) -> F + 'static) -> Wider<F> {
+        Wider {
+            size: self.size.and(load.size()),
+            make: Box::new(move || change(self.take(), load.take())),
+        }
+    }
+}
+
+/// What a condition brings along. Its size is known before anything is copied
+trait Load: 'static {
+    /// What the SDK takes
+    type Taken;
+
+    /// At least one condition, which another description is by itself
+    fn size(&self) -> Size;
+
+    /// Copies it, unless nobody else has it
+    fn take(self) -> Self::Taken;
+}
+
+impl Load for () {
+    type Taken = ();
+
+    fn size(&self) -> Size {
+        Size::ONE
+    }
+
+    fn take(self) {}
+}
+
+impl<F: Clone + 'static> Load for Description<F> {
+    type Taken = F;
+
+    fn size(&self) -> Size {
+        self.size
+    }
+
     fn take(self) -> F {
         Rc::unwrap_or_clone(self.finder)
     }
+}
 
-    fn wider(self, more: Size, change: impl FnOnce(F) -> F + 'static) -> Wider<F> {
-        Wider {
-            size: self.size.and(more),
-            make: Box::new(move || change(self.take())),
+impl<A: Load, B: Load> Load for (A, B) {
+    type Taken = (A::Taken, B::Taken);
+
+    fn size(&self) -> Size {
+        self.0.size().and(self.1.size())
+    }
+
+    fn take(self) -> Self::Taken {
+        (self.0.take(), self.1.take())
+    }
+}
+
+/// Several descriptions
+impl<L: Load> Load for List<L> {
+    type Taken = Vec<L::Taken>;
+
+    fn size(&self) -> Size {
+        self.0
+            .iter()
+            .fold(Size::ONE, |sum, own| sum.and(own.size()))
+    }
+
+    fn take(self) -> Self::Taken {
+        self.0.into_iter().map(L::take).collect()
+    }
+}
+
+/// Faces, edges or corners that are there already
+struct Among<T>(Vec<T>);
+
+impl<T: 'static> Load for Among<T> {
+    type Taken = Vec<T>;
+
+    fn size(&self) -> Size {
+        Size {
+            listed: self.0.len(),
+            ..Size::ONE
         }
     }
 
-    /// With one more condition
-    fn with(self, change: impl FnOnce(F) -> F + 'static) -> Wider<F> {
-        self.wider(Size::ONE, change)
-    }
-
-    /// With one more condition that another description is a part of
-    fn with_other<G: Clone + 'static>(
-        self,
-        other: Description<G>,
-        change: impl FnOnce(F, G) -> F + 'static,
-    ) -> Wider<F> {
-        self.wider(other.size, move |own| change(own, other.take()))
-    }
-
-    fn with_others(
-        self,
-        others: Vec<Self>,
-        change: impl FnOnce(F, Vec<F>) -> F + 'static,
-    ) -> Wider<F> {
-        let size = others.iter().fold(Size::ONE, |sum, own| sum.and(own.size));
-        self.wider(size, move |own| {
-            change(own, others.into_iter().map(Self::take).collect())
-        })
-    }
-
-    fn with_list<T: 'static>(
-        self,
-        list: Vec<T>,
-        change: impl FnOnce(F, &[T]) -> F + 'static,
-    ) -> Wider<F> {
-        let size = Size {
-            listed: list.len(),
-            ..Size::ONE
-        };
-        self.wider(size, move |own| change(own, &list))
+    fn take(self) -> Vec<T> {
+        self.0
     }
 }
 
@@ -804,6 +843,15 @@ fn places(all: &mut Registry) {
         ["!through", "!along"],
         |through: Point3, direction: Direction| Axis { through, direction },
     );
+    all.function("through", "a point on the line", ["axis"], |axis: Axis| {
+        axis.through
+    });
+    all.function(
+        "direction",
+        "the way that it runs",
+        ["axis"],
+        |axis: Axis| axis.direction,
+    );
     all.widening(|direction: Direction| Axis::from(direction));
     all.function(
         "plane",
@@ -921,26 +969,26 @@ macro_rules! shared_conditions {
             concat!($word, " that fit at least one of the descriptions too"),
             ["finder", "others"],
             |own: $finder, others: List<$finder>| {
-                own.with_others(others.0, |own, others| own.any_of(others))
+                own.with(others, |own, others| own.any_of(others))
             },
         );
         $all.function(
             "not",
             concat!($word, " that do not fit the other description"),
             ["finder", "other"],
-            |own: $finder, other: $finder| own.with_other(other, |own, other| own.not(other)),
+            |own: $finder, other: $finder| own.with(other, |own, other| own.not(other)),
         );
         $all.function(
             "and",
             concat!($word, " that fit both descriptions"),
             ["finder", "other"],
-            |own: $finder, other: $finder| own.with_other(other, |own, other| own.and(other)),
+            |own: $finder, other: $finder| own.with(other, |own, other| own.and(other)),
         );
         $all.function(
             "or",
             concat!($word, " that fit this description or the other one"),
             ["finder", "other"],
-            |own: $finder, other: $finder| own.with_other(other, |own, other| own.or(other)),
+            |own: $finder, other: $finder| own.with(other, |own, other| own.or(other)),
         );
         $all.function(
             "within",
@@ -949,7 +997,7 @@ macro_rules! shared_conditions {
                 " that lie wholly in a box between two opposite corners"
             ),
             ["finder", "a", "b"],
-            |own: $finder, a: Point3, b: Point3| own.with(move |own| own.within(a, b)),
+            |own: $finder, a: Point3, b: Point3| own.with((), move |own, ()| own.within(a, b)),
         )
         .in_order();
         $all.function(
@@ -960,14 +1008,14 @@ macro_rules! shared_conditions {
             ),
             ["finder", "distance", "from"],
             |own: $finder, distance: Length, from: Point3| {
-                own.with(move |own| own.at_distance(distance, from))
+                own.with((), move |own, ()| own.at_distance(distance, from))
             },
         );
         $all.function(
             "among",
             concat!($word, " of a list"),
             ["finder", "list"],
-            |own: $finder, list: List<$part>| own.with_list(list.0, |own, list| own.among(list)),
+            |own: $finder, list: List<$part>| own.with(Among(list.0), |own, list| own.among(&list)),
         );
     };
 }
@@ -979,7 +1027,7 @@ macro_rules! conditions {
             stringify!($name),
             $doc,
             ["finder" $(, stringify!($value))*],
-            |own: $finder $(, $value: $ty)*| own.with(move |own| own.$name($($value),*)),
+            |own: $finder $(, $value: $ty)*| own.with((), move |own, ()| own.$name($($value),*)),
         );
     )*};
 }
@@ -1007,19 +1055,19 @@ fn descriptions(all: &mut Registry) {
         "faces that lie in a plane, whichever way they look" on_plane(plane: Plane);
     }
     all.function("facing", "faces that look along a direction, exactly or up to an angle off. A face that closes around itself, such as the wall of a hole, looks nowhere", ["finder", "way", "up_to"], |own: FaceFinder, way: Direction, up_to: Option<Angle>| {
-        own.with(move |own| own.facing_up_to(way, up_to.unwrap_or(Angle::ZERO)))
+        own.with((), move |own, ()| own.facing_up_to(way, up_to.unwrap_or(Angle::ZERO)))
     });
     all.function(
         "named",
         "pieces of the faces with this name. Several names find the faces that have all of them",
         ["finder", "name"],
-        |own: FaceFinder, name: FaceName| own.with(move |own| own.named(&name)),
+        |own: FaceFinder, name: FaceName| own.with((), move |own, ()| own.named(&name)),
     );
     all.function(
         "beside",
         "faces that share an edge with a face that fits the other description",
         ["finder", "face"],
-        |own: FaceFinder, face: FaceFinder| own.with_other(face, |own, face| own.beside(face)),
+        |own: FaceFinder, face: FaceFinder| own.with(face, |own, face| own.beside(face)),
     );
     shared_conditions! { all FaceFinder Face "faces" }
 
@@ -1041,14 +1089,14 @@ fn descriptions(all: &mut Registry) {
         "beside",
         "edges of a face that fits",
         ["finder", "face"],
-        |own: EdgeFinder, face: FaceFinder| own.with_other(face, |own, face| own.beside(face)),
+        |own: EdgeFinder, face: FaceFinder| own.with(face, |own, face| own.beside(face)),
     );
     all.function(
         "between",
         "edges with a face that fits the first description on one side, and one that fits the second on the other side",
         ["finder", "one", "other"],
         |own: EdgeFinder, one: FaceFinder, other: FaceFinder| {
-            own.wider(one.size.and(other.size), move |own| own.between(one.take(), other.take()))
+            own.with((one, other), |own, (one, other)| own.between(one, other))
         },
     )
     .in_order();
@@ -1061,7 +1109,7 @@ fn descriptions(all: &mut Registry) {
         "beside",
         "corners of a face that fits",
         ["finder", "face"],
-        |own: CornerFinder, face: FaceFinder| own.with_other(face, |own, face| own.beside(face)),
+        |own: CornerFinder, face: FaceFinder| own.with(face, |own, face| own.beside(face)),
     );
     shared_conditions! { all CornerFinder Corner "corners" }
 

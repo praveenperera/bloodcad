@@ -201,17 +201,23 @@ impl Checker<'_> {
                 let sign = self.slice(sign);
                 if a.ty == b.ty {
                     let message = format!("`{sign}` does not work on {}", article(&a.ty));
-                    let problem = Diagnostic::new(ErrorCode::TypeMismatch, span, message).mismatch(
-                        "numbers, quantities, texts or plain cases",
-                        a.ty.to_string(),
-                    );
+                    let expected = if equality {
+                        "numbers, quantities, texts or plain cases"
+                    } else {
+                        "numbers or quantities"
+                    };
+                    let problem = Diagnostic::new(ErrorCode::TypeMismatch, span, message)
+                        .mismatch(expected, a.ty.to_string());
                     let is_same = self
                         .registry
                         .named("is_same")
                         .filter_map(|own| own.parameters.first())
                         .any(|first| first.ty == a.ty);
                     let hint = match &a.ty {
-                        _ if is_same => "write `a.is_same(b)`",
+                        _ if is_same && equality => "write `a.is_same(b)`",
+                        Type::Text | Type::Truth | Type::Enum(_) if !equality => {
+                            "only `==` and `!=` work on it, as it has no order"
+                        }
                         Type::Geometry(_) => "compare sizes of them, such as a volume or a place",
                         _ => "look at its cases or its parts with `match`",
                     };
