@@ -38,7 +38,7 @@ impl JointTravel {
     ///
     /// A part that starts in a closed room was never put there. From behind everything it can go
     /// anywhere, so such a way is one from outside
-    fn from_outside(self, moving: &[&Solid], still: &[(&Solid, Placement)]) -> Vec<Self> {
+    fn starting_outside(self, moving: &[&Solid], still: &[(&Solid, Placement)]) -> Vec<Self> {
         let Some(along) = self.heading() else {
             return vec![self];
         };
@@ -64,7 +64,7 @@ impl JointTravel {
 impl Joint {
     /// The same joint with ways in that start outside, also with your own parts on it. Halves that
     /// print together need none
-    pub(super) fn from_outside(mut self) -> Self {
+    pub(super) fn starting_outside(mut self) -> Self {
         let forced = self.gives.forced();
         let still: Vec<(&Solid, Placement)> = [&self.first, self.pulled()]
             .into_iter()
@@ -78,7 +78,7 @@ impl Joint {
             .collect();
         // the halves are only apart before the first step
         let first = self.way_in.first().cloned();
-        let first = first.map(|t| t.from_outside(&moving, &still));
+        let first = first.map(|t| t.starting_outside(&moving, &still));
         // the third part goes in between both halves
         let both = [
             (&*self.first, Placement::STILL),
@@ -89,7 +89,7 @@ impl Joint {
             let steps = e
                 .way_in
                 .clone()?
-                .from_outside(&[&e.solid, e.on_way()], &both);
+                .starting_outside(&[&e.solid, e.on_way()], &both);
             steps.into_iter().next()
         });
         if let Some(first) = first {

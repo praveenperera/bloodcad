@@ -100,7 +100,7 @@ impl MechanismVerdict {
 
 impl Mechanism {
     /// Every family
-    pub const ALL: [Self; 44] = [
+    pub const ALL: [Self; 46] = [
         Self::Chains,
         Self::Loops,
         Self::Linkages,

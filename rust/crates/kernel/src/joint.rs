@@ -483,7 +483,7 @@ impl Joint {
             JointHalf::First => new.first = changed,
             JointHalf::Second => new.second = changed,
         }
-        Ok(new.from_outside())
+        Ok(new.starting_outside())
     }
 
     /// The joint in motion, with the parts `first`, `second` and `extra`

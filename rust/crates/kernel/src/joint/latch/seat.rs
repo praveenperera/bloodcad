@@ -88,7 +88,7 @@ impl Joint {
             clearance: self.clearance.min(latch.spec().clearance),
             ..joined
         }
-        .from_outside())
+        .starting_outside())
     }
 
     /// Proves that each arm stands on the first half with its foot, and that nothing else of that
