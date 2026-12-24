@@ -295,7 +295,7 @@ fn a_blend_beside_a_leaning_wall_leaves_no_loose_bits_and_keeps_old_cavities() {
     };
     let made = hollow.blend(&rod, how).unwrap();
     assert_sound(&made);
-    assert_eq!((made.shell_count(), made.bodies().len()), (2, 1));
+    assert_eq!((made.shell_count(), made.bodies().unwrap().len()), (2, 1));
     assert!(!made.contains(v3(-8.0, -8.0, -2.0)));
 }
 

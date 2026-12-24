@@ -208,7 +208,7 @@ impl Finish<'_> {
             let place = Point3::from(cutter.frame.point(v3(tail.x, tail.end, 0.0)));
 
             // the whole pieces rest on each other, so only the tail shows the gap
-            let open = self.pieces[back].gap_to(&bar).unwrap_or(0.0);
+            let open = self.pieces[back].gap_to(&bar).step(&step)?.unwrap_or(0.0);
             let limits = GapLimits::new(tool.gap(), 0.0, GAP_WITHIN)?;
             let (least, most) = (limits.least(), limits.most());
             let is_open = (least..=most).contains(&open);

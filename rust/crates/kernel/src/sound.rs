@@ -1,6 +1,7 @@
 //! What a solid still has to prove after a step that the search for crossings alone would pass
 
 use crate::bounds::Bounds;
+use crate::budget::{Limit, step};
 use crate::error::{ShapeError, ShapeErrorKind::Tangled};
 use crate::fold::fold_in_file;
 use crate::ids::{Id, Table, Triangle};
@@ -83,10 +84,13 @@ struct Layers<'a> {
 /// Fewer triangles than this take too little time for a second thread
 const LONG: usize = 2000;
 
+/// The steps that a line takes on its way down the tree
+const LINE: usize = 32;
+
 impl Solid {
     /// Passes on a solid whose surface neither crosses nor folds onto itself
     pub(crate) fn proven(self) -> Result<Self, ShapeError> {
-        match self.self_crossing() {
+        match self.self_crossing()? {
             Some(place) => Err(Tangled.at(place)),
             None => self.proven_made(),
         }
@@ -102,7 +106,7 @@ impl Solid {
             || self.folds_in_file(),
             || self.is_layered_in(self.bounds()),
         );
-        if folds || !is_layered {
+        if folds? || !is_layered? {
             return Err(Tangled.into());
         }
         Ok(self)
@@ -111,13 +115,13 @@ impl Solid {
     /// Whether two triangles lie folded onto each other once coordinates are rounded to 32 bits
     ///
     /// Rounded around the middle of the part, because it is often moved before it is written
-    fn folds_in_file(&self) -> bool {
+    fn folds_in_file(&self) -> Result<bool, Limit> {
         let middle = self.bounds().center();
         let places: Vec<[V3; 3]> = self
             .places()
             .map(|t| t.map(|p| point_in_file(p - middle)))
             .collect();
-        fold_in_file(&places, self.pair()).is_some()
+        Ok(fold_in_file(&places, self.pair())?.is_some())
     }
 
     /// The place inside a triangle from which the search for layers looks. Uneven weights keep the
@@ -128,7 +132,7 @@ impl Solid {
     }
 
     /// Whether the front of each triangle inside of `room` is outside and its back inside
-    fn is_layered_in(&self, room: Bounds) -> bool {
+    fn is_layered_in(&self, room: Bounds) -> Result<bool, Limit> {
         let rooms = Along::ALL.map(|axis| axis.upward(room));
         // those that a line can meet that starts in `room` and goes up along an axis
         let chosen: Table<Met, Triangle> = self
@@ -148,21 +152,27 @@ impl Solid {
         let size = self.bounds().size();
         let all: Vec<Met> = layers.chosen.ids().collect();
         let rows: Vec<&[Met]> = all.chunks(LONG).collect();
-        in_parallel(&rows, |row| {
+        let are_layered = in_parallel(&rows, |row| {
             let (mut stack, mut found) = (Vec::new(), Vec::new());
-            row.iter().all(|&i| {
+            for &i in *row {
                 let p = self.lookout(layers.chosen[i]);
-                let axis = Along::out_of(layers.normals[i], size);
-                !room.touches(Bounds::point(p)) || {
-                    found.clear();
-                    let far = axis.upward(Bounds::point(p));
-                    layers.tree.collect(far, &mut stack, &mut found);
-                    layers.is_layered(i, p, axis, &found)
+                if !room.touches(Bounds::point(p)) {
+                    continue;
                 }
-            })
-        })
-        .into_iter()
-        .all(|is| is)
+                let axis = Along::out_of(layers.normals[i], size);
+                found.clear();
+                let far = axis.upward(Bounds::point(p));
+                layers.tree.collect(far, &mut stack, &mut found);
+                step(LINE + found.len())?;
+                if !layers.is_layered(i, p, axis, &found) {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        });
+        are_layered
+            .into_iter()
+            .try_fold(true, |all, is| Ok(all && is?))
     }
 }
 

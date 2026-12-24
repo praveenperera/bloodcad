@@ -4,6 +4,7 @@ mod line;
 use std::collections::HashSet;
 
 use crate::bounds::Bounds;
+use crate::budget::{Limit, step};
 use crate::facet::{DEEP, Facet, are_folded};
 use crate::fold::{PLACE, Patch};
 use crate::ids::{Id, Side, Table, Triangle};
@@ -60,33 +61,39 @@ impl Solid {
     /// Every operation that can bend a surface through itself asks this one search. Only a Boolean
     /// has a faster one, `flaws`, which misses surfaces that cross along nothing but edges, like
     /// two boxes with parallel sides
-    pub fn self_crossing(&self) -> Option<V3> {
+    ///
+    /// Fails only when the budget is used up
+    pub fn self_crossing(&self) -> Result<Option<V3>, Limit> {
         let facets = self.all_facets(MILD.deep);
         if let Some(h) = self.fold(&facets, MILD) {
-            return Some((self.corner(h) + self.corner(h.after())) * 0.5);
+            return Ok(Some((self.corner(h) + self.corner(h.after())) * 0.5));
         }
         let tree = tree_over(&facets, 0.0);
         let mut long = LongWalk::default();
         let mut search = CrossingSearch::new(self, &facets, &tree);
         tree.any_meeting_unless(
             |i, j| long.skips(&facets, &tree, i, j),
-            |i, j| search.meets(Triangle::new(i), Triangle::new(j)),
-        );
-        search.found
+            |i, j| Ok(search.meets(Triangle::new(i), Triangle::new(j))),
+        )?;
+        Ok(search.found)
     }
 
     /// Whether anything is wrong with a closed surface
-    pub(crate) fn flaws(&self, limits: FlawLimits) -> Flaws {
+    pub(crate) fn flaws(&self, limits: FlawLimits) -> Result<Flaws, Limit> {
         let facets = self.all_facets(limits.deep);
         if self.fold(&facets, limits).is_some() {
-            return Flaws::TANGLED;
+            return Ok(Flaws::TANGLED);
         }
         facet_flaws(&facets, self.pair())
     }
 
     /// The same for a surface where no two of the triangles without a mark in `changed` have a flaw
     /// between them
-    pub(crate) fn flaws_near(&self, changed: &Table<Triangle, bool>, limits: FlawLimits) -> Flaws {
+    pub(crate) fn flaws_near(
+        &self,
+        changed: &Table<Triangle, bool>,
+        limits: FlawLimits,
+    ) -> Result<Flaws, Limit> {
         if changed.iter().all(|&n| n) {
             return self.flaws(limits);
         }
@@ -110,12 +117,12 @@ impl Solid {
                     && b.height >= limits.needle
                     && are_folded(a.at, b.at, limits.crease)
                 {
-                    return Flaws::TANGLED;
+                    return Ok(Flaws::TANGLED);
                 }
             }
         }
         if chosen.is_empty() {
-            return Flaws::default();
+            return Ok(Flaws::default());
         }
         let mut search = FlawSearch {
             pair: self.pair(),
@@ -130,9 +137,9 @@ impl Solid {
                 let (i, j) = (Chosen::new(i), Chosen::new(j));
                 search.meets((chosen[i.row()], &facets[i]), (chosen[j.row()], &facets[j]))
             },
-        );
+        )?;
         if is_met {
-            return search.ended(true);
+            return Ok(search.ended(true));
         }
         let mut stack = Vec::new();
         let mut found = Vec::new();
@@ -152,14 +159,15 @@ impl Solid {
                 &mut stack,
                 &mut found,
             );
+            step(1 + found.len())?;
             for &i in &found {
                 let i = Chosen::new(i as usize);
-                if search.meets((t, &own), (chosen[i.row()], &facets[i])) {
-                    return search.ended(true);
+                if search.meets((t, &own), (chosen[i.row()], &facets[i]))? {
+                    return Ok(search.ended(true));
                 }
             }
         }
-        search.ended(false)
+        Ok(search.ended(false))
     }
 
     /// An edge at which the surface folds back onto itself, when it is that close to itself
@@ -177,8 +185,8 @@ impl Solid {
     ///
     /// Such a skin has no volume and passes through nothing, so neither the volume nor
     /// `self_crossing` shows it
-    pub(crate) fn has_skin(&self) -> bool {
-        facet_flaws(&self.all_facets(DEEP), self.pair()).skin
+    pub(crate) fn has_skin(&self) -> Result<bool, Limit> {
+        Ok(facet_flaws(&self.all_facets(DEEP), self.pair())?.skin)
     }
 
     /// The triangles whose box meets a room, in order
@@ -407,22 +415,30 @@ struct FlawSearch<'a, F> {
 /// them
 const LEAST_SEED: f64 = 5.0 * SPECK;
 
+/// What one pair of triangles counts for in the search for a skin, which looks at the 16 pairs
+/// around it
+const SKIN_STEPS: usize = 64;
+
 impl<F: Fn(Triangle) -> Facet> FlawSearch<'_, F> {
     /// Looks at two triangles that lie close to each other. Returns whether one passes through the
     /// other
-    fn meets(&mut self, (a, first): (Triangle, &Facet), (b, second): (Triangle, &Facet)) -> bool {
+    fn meets(
+        &mut self,
+        (a, first): (Triangle, &Facet),
+        (b, second): (Triangle, &Facet),
+    ) -> Result<bool, Limit> {
         if first.is_pierced_by(second) || second.is_pierced_by(first) {
-            return true;
+            return Ok(true);
         }
         if self.seen.skin || first.height <= LEAST_SEED || second.height <= LEAST_SEED {
-            return false;
+            return Ok(false);
         }
         // the distance from the first to the second is not quite the one back, and the search can
         // come to either of them first. So a skin seen from one side is enough
         let (there, back) = (first.lies_on(second), second.lies_on(first));
         self.seen.doubtful |= there || back;
-        self.seen.skin = there && self.is_skin(a, b) || back && self.is_skin(b, a);
-        false
+        self.seen.skin = there && self.is_skin(a, b)? || back && self.is_skin(b, a)?;
+        Ok(false)
     }
 
     fn ended(self, tangled: bool) -> Flaws {
@@ -442,11 +458,12 @@ impl<F: Fn(Triangle) -> Facet> FlawSearch<'_, F> {
     /// are farther apart, while a skin ends before that. The corners of a skin can lie off its
     /// faces by a hair, so only two hairs show a wedge. The search starts at `a` and `b`, which lie
     /// on each other
-    fn is_skin(&self, a: Triangle, b: Triangle) -> bool {
+    fn is_skin(&self, a: Triangle, b: Triangle) -> Result<bool, Limit> {
         let mut all = Patch::NONE;
         let mut seen = HashSet::from([(a, b)]);
         let mut work = vec![(a, b)];
         while let Some((x, y)) = work.pop() {
+            step(SKIN_STEPS)?;
             let (one, other) = ((self.facet)(x), (self.facet)(y));
             if let Some(patch) = one.patch_on(&other, SKIN) {
                 all = all.join(patch);
@@ -470,13 +487,13 @@ impl<F: Fn(Triangle) -> Facet> FlawSearch<'_, F> {
                         continue;
                     }
                     if after_other.most_over(&part) > 2.0 * SKIN {
-                        return false;
+                        return Ok(false);
                     }
                     work.push((next, beside));
                 }
             }
         }
-        all.width() > PLACE
+        Ok(all.width() > PLACE)
     }
 }
 
@@ -484,7 +501,10 @@ impl<F: Fn(Triangle) -> Facet> FlawSearch<'_, F> {
 ///
 /// The search looks for edges that go through the inside of a triangle, so it misses surfaces that
 /// cross at nothing but edges and corners
-pub(crate) fn facet_flaws(facets: &Table<Triangle, Facet>, pair: &Table<Side, Side>) -> Flaws {
+pub(crate) fn facet_flaws(
+    facets: &Table<Triangle, Facet>,
+    pair: &Table<Side, Side>,
+) -> Result<Flaws, Limit> {
     let tree = tree_over(facets, SKIN);
     let groups = facet_groups(facets, &tree);
     let mut search = FlawSearch {
@@ -498,8 +518,8 @@ pub(crate) fn facet_flaws(facets: &Table<Triangle, Facet>, pair: &Table<Side, Si
             let (a, b) = (Triangle::new(a), Triangle::new(b));
             search.meets((a, &facets[a]), (b, &facets[b]))
         },
-    );
-    search.ended(tangled)
+    )?;
+    Ok(search.ended(tangled))
 }
 
 /// The box around all triangles below a node of a tree, and the one around their unit normals

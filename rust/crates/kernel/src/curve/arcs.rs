@@ -2,6 +2,7 @@
 
 use super::meet::Bow;
 use super::{Curve, CurveKind};
+use crate::budget::{CURVES, step};
 use crate::error::{ShapeError, ShapeErrorKind::TooFine};
 use crate::path::circle_arc;
 use crate::tolerance::MOST_POINTS;
@@ -18,6 +19,7 @@ impl Curve {
         let mut stack = self.bows(0.0, 1.0);
         stack.sort_by(|a, b| super::by_place(&b.t0, &a.t0));
         while let Some(b) = stack.pop() {
+            step(CURVES)?;
             let pair = two_arcs(b);
             let far = (1..12).fold(0.0, |far: f64, k| {
                 let p = self.at(b.t0 + (b.t1 - b.t0) * f64::from(k) / 12.0);

@@ -8,6 +8,7 @@ mod untangle;
 
 use std::mem::take;
 
+use crate::budget::{Limit, step};
 use crate::faces::{FaceNumber, Faces};
 use crate::ids::{Id, PointId, Side, Table, Triangle};
 use crate::mesh::height_and_normal;
@@ -16,6 +17,9 @@ use crate::tolerance::{LEVEL, SPECK};
 use crate::vector::V3;
 use flatten::Folds;
 use merge::Slide;
+
+/// The steps of a look at one side, without those for each triangle around its ends
+const SIDE: usize = 4;
 
 /// A mesh being edited in place. Removed triangles stay in the lists with `gone` set
 ///
@@ -82,7 +86,11 @@ impl Draft {
     ///
     /// Gives nothing back when every surface is thinner than a speck. The surface moves by at most
     /// `SPECK` at specks and `LEVEL` elsewhere, per removed point
-    pub(crate) fn cleaned(self, fresh: &Table<Triangle, bool>, speck: f64) -> Option<Cleaned> {
+    pub(crate) fn cleaned(
+        self,
+        fresh: &Table<Triangle, bool>,
+        speck: f64,
+    ) -> Result<Option<Cleaned>, Limit> {
         self.cleaned_beside(fresh, speck, &Table::new())
     }
 
@@ -92,7 +100,7 @@ impl Draft {
         fresh: &Table<Triangle, bool>,
         speck: f64,
         stiff: &Table<FaceNumber, bool>,
-    ) -> Option<Cleaned> {
+    ) -> Result<Option<Cleaned>, Limit> {
         let Self {
             points,
             weaving: Weaving { corners, pair },
@@ -125,25 +133,25 @@ impl Draft {
                 }
             }
         }
-        let mut is_tidy = w.tidy();
+        let mut is_tidy = w.tidy()?;
         // only a last look that finds no fold puts the surface at rest
         let mut at_rest = false;
         // filling a face again can uncover new specks, and removing those another fold
         for _ in 0..4 {
-            match w.flatten() {
+            match w.flatten()? {
                 Folds::None => {
                     at_rest = is_tidy;
                     break;
                 }
                 Folds::Kept => break,
-                Folds::Filled => is_tidy = w.tidy(),
+                Folds::Filled => is_tidy = w.tidy()?,
             }
         }
         // the repairs would undo this, so a surface where it helped is not at rest
         if w.open_lines() {
             at_rest = false;
         }
-        w.finish(&faces, at_rest)
+        Ok(w.finish(&faces, at_rest))
     }
 }
 
@@ -253,28 +261,34 @@ impl Workshop<'_> {
     }
 
     /// Repeats the small repairs until none applies. Returns whether it came to that
-    fn tidy(&mut self) -> bool {
+    fn tidy(&mut self) -> Result<bool, Limit> {
         // every change removes a triangle, a sliver or an overlap, the limits only guard against
         // rounding that lets repairs undo each other
         for _ in 0..10 {
-            let is_done = (0..20).any(|_| !self.repair());
+            let mut is_done = false;
+            for _ in 0..20 {
+                is_done = !self.repair()?;
+                if is_done {
+                    break;
+                }
+            }
             // with all specks gone, a doubled edge is a real place where the surface touches itself
             if !self.has_twins() {
-                return is_done;
+                return Ok(is_done);
             }
             let mut has_cut = false;
             for h in self.corners.ids() {
-                has_cut |= !self.gone[h.triangle()] && self.untangle(h, f64::INFINITY);
+                has_cut |= !self.gone[h.triangle()] && self.untangle(h, f64::INFINITY)?;
             }
             if !has_cut {
-                return false;
+                return Ok(false);
             }
         }
-        false
+        Ok(false)
     }
 
     /// Goes over the mesh once and removes specks, slivers, overlaps and needless points
-    fn repair(&mut self) -> bool {
+    fn repair(&mut self) -> Result<bool, Limit> {
         let mut has_changed = false;
         let mut from = 0;
         while let Some(row) = self.awake.next_marked(from) {
@@ -282,23 +296,24 @@ impl Workshop<'_> {
             let t = Triangle::new(row);
             self.awake[t] = false;
             for h in t.sides() {
-                has_changed |= !self.gone[t] && self.repair_side(h);
+                has_changed |= !self.gone[t] && self.repair_side(h)?;
             }
         }
-        has_changed
+        Ok(has_changed)
     }
 
-    fn repair_side(&mut self, h: Side) -> bool {
+    fn repair_side(&mut self, h: Side) -> Result<bool, Limit> {
+        step(SIDE)?;
         if self.edge(h).len() <= self.speck {
             // a point that lies along an edge goes to the corner next to it, and not the corner to
             // the point
-            self.merge(h, Slide::InPlane)
-                || self.merge(self.pair[h], Slide::InPlane)
-                || self.merge(h, Slide::Speck)
+            Ok(self.merge(h, Slide::InPlane)?
+                || self.merge(self.pair[h], Slide::InPlane)?
+                || self.merge(h, Slide::Speck)?)
         } else if self.is_sliver(h) {
-            self.turn(h)
+            Ok(self.turn(h))
         } else {
-            self.unfold(h) || self.merge(h, Slide::InPlane)
+            Ok(self.unfold(h) || self.merge(h, Slide::InPlane)?)
         }
     }
 

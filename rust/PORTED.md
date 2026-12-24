@@ -27,7 +27,10 @@ free-form surfaces](PORTED-fields.md).
 - `ShapeError` has a kind and, where there is one, a place. It also takes in the kinds of `DrawingError` that the kernel
   uses, so a function has one type of error for both
 - Fields are private. Nothing outside of the kernel can change a mesh or a solid after it was checked
-- Work asks a `Budget` whether it may go on (`budget.rs`). Blood has no such limit. Without a budget nothing changes
+- Work asks a `Budget` whether it may go on (`budget.rs`). Blood has no such limit. Without a budget nothing changes.
+  Every loop counts its steps whose length depends on the shape, unless it goes over the shape only once. What makes a solid
+  counts the triangles before it makes room for them. A function that can fail by the budget alone returns `Limit`, so
+  measurements such as `gap_to`, `self_crossing` and `bodies` can end too. `stress stops` says how soon long work ends
 - Long work goes on several threads (`threads.rs`), with the same results on any number of them. Blood uses one
 
 ## Files with Rust code
@@ -62,7 +65,7 @@ free-form surfaces](PORTED-fields.md).
 | `fold` | `fold.rs`, `fold/{place,sides,spot,wall}.rs`, `facet.rs` | Ported |
 | `fold_near` | `boolean/thin.rs`, `in_file.rs` | Ported |
 | `font`, `font_cff`, `font_kerning`, `font_outline` | `font.rs`, `font/*` | Ported |
-| `import` | `solid/bodies.rs`, `mesh.rs`, `in_file.rs` | Only `Mesh.to_solids`, with its limit of 50,000 surfaces, and the steps of 32-bit numbers. What reads files not yet |
+| `import` | `solid/bodies.rs`, `mesh.rs`, `in_file.rs` | Only `Mesh.to_solids`, with its limit of 50,000 surfaces, and the steps of 32-bit numbers. Changed: all bodies are taken apart in one pass, not one after the other. What reads files not yet |
 | `math` | `vector.rs`, `trig.rs` | Changed: functions of angles come from `libm`, see above |
 | `mesh` | `mesh.rs` | Ported |
 | `motion_play`, `motion_search` | `slide.rs`, `slide/{contact,touch}.rs` | Changed: only a straight slide against one other solid. Turns, several neighbors and drives of several parts not yet. A slide has no turn, so what the search adds for one is left out, which changes no number |

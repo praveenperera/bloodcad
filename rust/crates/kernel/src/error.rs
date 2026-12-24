@@ -194,11 +194,7 @@ impl fmt::Display for ShapeErrorKind {
             Self::CornerTooLarge => "a cut corner is larger than the edges beside it",
             Self::NotFlat => "the faces do not lie in one plane",
             Self::WrongSolid => "a face or an edge was picked on another solid",
-            Self::OverBudget(Limit::Time) => "the time of the budget is over",
-            Self::OverBudget(Limit::Triangles) => {
-                "a solid has more triangles than the budget allows"
-            }
-            Self::OverBudget(Limit::Stopped) => "the run was asked to stop",
+            Self::OverBudget(limit) => return limit.fmt(f),
         };
         f.write_str(text)
     }

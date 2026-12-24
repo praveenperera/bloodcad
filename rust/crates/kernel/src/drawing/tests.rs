@@ -67,7 +67,7 @@ fn corners_of_different_loops_on_one_line_leave_no_flat_triangle() {
     let made = plate.cut_all(&[notch, hole]).unwrap();
     let region = &made.regions(Tolerance::STANDARD).unwrap()[0];
     let points: Vec<V2> = region.loops().iter().flatten().copied().collect();
-    let triangles = region.triangles();
+    let triangles = region.triangles().unwrap();
     assert!(region.is_covered(&triangles));
     assert_eq!(
         triangles.len(),

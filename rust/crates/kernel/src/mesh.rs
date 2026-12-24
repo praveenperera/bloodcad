@@ -137,7 +137,7 @@ impl Mesh {
     /// outward without passing through itself
     pub fn to_solid(self) -> Result<Solid, ShapeError> {
         let s = Solid::from_triangles(self.points, self.triangles, None)?;
-        match s.self_crossing() {
+        match s.self_crossing()? {
             Some(place) => Err(Tangled.at(place)),
             None => Ok(s),
         }

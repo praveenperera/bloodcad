@@ -1,6 +1,7 @@
 //! Rings with the same number of points, to be joined into one surface
 
 use crate::affine::Affine;
+use crate::budget::{check_triangles, step};
 use crate::error::{ShapeError, ShapeErrorKind::TooFine};
 use crate::ids::PointId;
 use crate::region::Region;
@@ -82,7 +83,7 @@ fn twist_steps(
 }
 
 /// How many steps `ruled_rows` takes from one ring to the next
-pub(super) fn ruled_steps(
+fn ruled_steps(
     outline: &[usize],
     low: &[V3],
     high: &[V3],
@@ -100,17 +101,43 @@ fn few(steps: usize) -> Result<usize, ShapeError> {
     }
 }
 
+/// Rings between which nothing turns too far
+pub(super) struct Rows {
+    pub(super) places: Vec<Vec<V3>>,
+    /// How many steps lead from each of the given rings to the next
+    pub(super) steps: Vec<usize>,
+}
+
+/// Fails when the walls between rings of so many points have more triangles than a solid may have.
+/// Goes before the rings take memory
+fn check_walls(points: usize, steps: usize) -> Result<(), ShapeError> {
+    let count = points.saturating_mul(steps).saturating_mul(2);
+    check_triangles(count)?;
+    if count > MOST_TRIANGLES {
+        return Err(TooFine.into());
+    }
+    Ok(())
+}
+
 /// Puts rings between the given ones where their sides turn against each other
 pub(super) fn ruled_rows(
     outline: &[usize],
     rows: &[Vec<V3>],
     tolerance: Tolerance,
-) -> Result<Vec<Vec<V3>>, ShapeError> {
+) -> Result<Rows, ShapeError> {
+    let steps = rows
+        .windows(2)
+        .map(|w| {
+            step(w[0].len())?;
+            ruled_steps(outline, &w[0], &w[1], tolerance)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    check_walls(rows[0].len(), steps.iter().sum())?;
     let mut out = vec![rows[0].clone()];
-    for w in rows.windows(2) {
+    for (w, &steps) in rows.windows(2).zip(&steps) {
         let (low, high) = (&w[0], &w[1]);
-        let steps = ruled_steps(outline, low, high, tolerance)?;
         for j in 1..steps {
+            step(low.len())?;
             let t = j as f64 / steps as f64;
             out.push(
                 low.iter()
@@ -121,7 +148,7 @@ pub(super) fn ruled_rows(
         }
         out.push(high.clone());
     }
-    Ok(out)
+    Ok(Rows { places: out, steps })
 }
 
 impl Rings {
@@ -131,6 +158,7 @@ impl Rings {
         let mut pieces = Vec::new();
         for (a, b) in sides_of(&self.outline) {
             let twist = |w: &[Vec<V3>]| quad_twist(w[0][a], w[0][b], w[1][b], w[1][a]);
+            step(self.places.len())?;
             let most = self.places.windows(2).map(twist).fold(0.0, f64::max);
             pieces.push(few(whole_steps((most / tolerance.chord - 1e-9).ceil()))?);
         }
@@ -138,10 +166,12 @@ impl Rings {
         if total == pieces.len() {
             return Ok(pieces);
         }
+        check_walls(total, self.places.len() - 1)?;
         if 2 * total * self.places.len() > MOST_TRIANGLES {
             return Err(TooFine.into());
         }
         for row in &mut self.places {
+            step(total)?;
             let cut = sides_of(&self.outline)
                 .zip(&pieces)
                 .flat_map(|((a, b), &n)| {
@@ -181,7 +211,7 @@ impl Region {
         pieces: &[usize],
     ) -> Result<Vec<[PointId; 3]>, ShapeError> {
         if pieces.iter().all(|&k| k <= 1) {
-            return Ok(self.triangles());
+            return Ok(self.triangles()?);
         }
         let mut pieces = pieces.iter();
         let cut = |l: &Vec<crate::V2>| {
@@ -193,6 +223,6 @@ impl Region {
             }
             out
         };
-        Ok(Self::new(self.loops().iter().map(cut).collect())?.triangles())
+        Ok(Self::new(self.loops().iter().map(cut).collect())?.triangles()?)
     }
 }

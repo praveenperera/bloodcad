@@ -131,7 +131,7 @@ impl Wanted {
         }
         if gap > 0.0 {
             // two parts can be closer in another place than the one that was meant
-            let at = a.closest_points(&other).first;
+            let at = a.closest_points(&other)?.first;
             let text = format!(". The parts are closest at {}", point_text(at));
             return Ok(Answer {
                 place: Some(at.into()),

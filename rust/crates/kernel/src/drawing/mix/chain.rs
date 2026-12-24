@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::f64::consts::{PI, TAU};
 
 use super::{Contact, Joint, Link};
+use crate::budget::{CURVES, step};
 use crate::curve::{Curve, MEET};
 use crate::error::{
     ShapeError,
@@ -45,6 +46,7 @@ pub(super) fn chain_links(links: &[Link], contact: Contact) -> Result<Vec<Loop>,
         // rounding. A shape that one operand has itself, or that both share, is meant
         let (mut only_first, mut only_second) = (false, false);
         loop {
+            step(1)?;
             let l = &links[k];
             used[k] = true;
             only_first |= l.step.second == 0;
@@ -67,7 +69,7 @@ pub(super) fn chain_links(links: &[Link], contact: Contact) -> Result<Vec<Loop>,
             curves = parted_curves(curves, &stops)?;
         }
         let made = Loop::of_curves(curves);
-        if !(only_first && only_second && is_sliver(&made)) {
+        if !(only_first && only_second && is_sliver(&made)?) {
             loops.push(Loop::of_curves(tidy_curves(made.curves().to_vec())));
         }
     }
@@ -99,6 +101,7 @@ fn parted_curves(curves: Vec<Curve>, stops: &[Joint]) -> Result<Vec<Curve>, Shap
     // what goes around the gap after each curve, from the point where the curve now ends
     let mut around: Vec<Vec<V2>> = vec![Vec::new(); n];
     for k in 0..n {
+        step(1)?;
         if visits[&stops[k]] < 2 {
             continue;
         }
@@ -189,16 +192,21 @@ fn leftmost(c: Curve, ways: &[usize], links: &[Link]) -> Option<usize> {
 ///
 /// Two curves that part slowly, like a corner that is nearly straight and the arc that rounds it,
 /// leave such a strip between them. Tidying could turn it inside out
-fn is_sliver(l: &Loop) -> bool {
+fn is_sliver(l: &Loop) -> Result<bool, ShapeError> {
     if l.area().abs() > MEET * l.length() {
-        return false;
+        return Ok(false);
     }
     let curves = l.curves();
-    curves.iter().enumerate().all(|(i, c)| {
-        [0.25f64, 0.5, 0.75].iter().all(|&t| {
+    for (i, c) in curves.iter().enumerate() {
+        step(CURVES * curves.len())?;
+        let is_beside = [0.25f64, 0.5, 0.75].iter().all(|&t| {
             let p = c.at(t);
             let mut others = curves.iter().enumerate().filter(|&(k, _)| k != i);
             others.any(|(_, d)| d.nearest(p).distance <= 2.0 * MEET)
-        })
-    })
+        });
+        if !is_beside {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }

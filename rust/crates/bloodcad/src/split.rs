@@ -279,7 +279,7 @@ impl Cutter {
                 Half::Behind => cell.solid.intersect(kept),
                 Half::Front => cell.solid.cut(taken),
             };
-            made.map(|s| (half, bodies_of(&s)))
+            made.and_then(|s| Ok((half, bodies_of(&s)?)))
         });
         let mut out = Vec::new();
         for one in halves {
@@ -394,14 +394,14 @@ fn by_size(a: f64, b: f64) -> Ordering {
 }
 
 /// The separate bodies, in an order that does not depend on how a Boolean numbers its triangles
-fn bodies_of(s: &kernel::Solid) -> Vec<kernel::Solid> {
+fn bodies_of(s: &kernel::Solid) -> std::result::Result<Vec<kernel::Solid>, kernel::Limit> {
     let mut out: Vec<(f64, kernel::Solid)> = s
-        .bodies()
+        .bodies()?
         .into_iter()
         .map(|b| (b.bounds().center().dot(v3(1.0, 0.01, 0.0001)), b))
         .collect();
     out.sort_by(|a, b| by_size(a.0, b.0));
-    out.into_iter().map(|(_, b)| b).collect()
+    Ok(out.into_iter().map(|(_, b)| b).collect())
 }
 
 /// The cell with joints that was `plain` before. Most of its corners are still there

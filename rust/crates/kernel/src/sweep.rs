@@ -5,6 +5,7 @@ mod rings;
 mod walls;
 
 use crate::affine::Affine;
+use crate::budget::{check_triangles, step};
 use crate::error::{
     ShapeError,
     ShapeErrorKind::{Folded, Mismatch, OutOfReach, Tangled, TooFine},
@@ -19,7 +20,7 @@ use crate::solid::Solid;
 use crate::surface::Surface;
 use crate::tolerance::{JOIN, MOST_TRIANGLES, REACH, Tolerance, longest_reach};
 use crate::vector::{V3, v3};
-use rings::{Rings, ruled_rows, ruled_steps};
+use rings::{Rings, Rows, ruled_rows};
 use walls::wall_between;
 
 pub use revolve::revolve;
@@ -221,12 +222,16 @@ pub(crate) fn loft_with(
     let [first, .., last] = sections else {
         return Err(Mismatch.into());
     };
-    let meet = || sections.iter().any(|s| loops_meet(s.profile.loops()));
+    let meet = || {
+        let mut loops = sections.iter().map(|s| loops_meet(s.profile.loops()));
+        loops.find(|met| *met != Ok(false)).unwrap_or(Ok(false))
+    };
     let FacetedSections { regions, facets } =
         facets_apart(meet, |times| section_regions(sections, wanted, times))?;
     if 2 * regions[0].point_count() * sections.len() > MOST_TRIANGLES {
         return Err(TooFine.into());
     }
+    check_triangles(2 * regions[0].point_count() * (sections.len() - 1))?;
     let rows: Vec<Vec<V3>> = regions
         .iter()
         .zip(sections)
@@ -237,14 +242,11 @@ pub(crate) fn loft_with(
     let forward = up.dot(rows[1][0] - rows[0][0]) > 0.0;
     check_order(sections, &rows, forward)?;
     let outline = regions[0].outline();
-    let gaps = rows
-        .windows(2)
-        .map(|w| ruled_steps(&outline, &w[0], &w[1], tolerance))
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut rings = Rings {
-        places: ruled_rows(&outline, &rows, tolerance)?,
-        outline,
-    };
+    let Rows {
+        places,
+        steps: gaps,
+    } = ruled_rows(&outline, &rows, tolerance)?;
+    let mut rings = Rings { places, outline };
     let pieces = rings.split_sides(tolerance)?;
     let wide = rings.places[0].len();
     let mut soup = Soup {
@@ -305,6 +307,7 @@ pub(crate) fn loft_with(
                 for _ in 0..count {
                     for _ in 0..pieces[side] {
                         let (a, b) = (start + k, start + (k + 1) % n);
+                        step(steps)?;
                         for ring in layer..layer + steps {
                             soup.quad([at(ring, a), at(ring, b), at(ring + 1, b), at(ring + 1, a)]);
                         }
@@ -322,7 +325,7 @@ pub(crate) fn loft_with(
     }
     let s = soup.into_solid()?;
     // sections that turn too far against each other pull the walls through each other
-    match if is_prism { None } else { s.self_crossing() } {
+    match if is_prism { None } else { s.self_crossing()? } {
         Some(place) => Err(Tangled.at(place)),
         None => Ok(s),
     }

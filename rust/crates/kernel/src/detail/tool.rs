@@ -115,7 +115,7 @@ impl Tool {
         }
         let solid = Solid::side_by_side(parts)?;
         // areas of one call may still lie on top of each other, or one inside of another
-        if let Some(at) = solid.self_crossing() {
+        if let Some(at) = solid.self_crossing()? {
             return Err(DetailErrorKind::AreasMeet.at(at));
         }
         if !solid.has_outside_out() {

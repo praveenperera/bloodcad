@@ -3,6 +3,7 @@
 use super::ears::{farthest_left, unit_way};
 use super::{Clipper, FLAT};
 use crate::bounds::Bounds;
+use crate::budget::{Limit, step};
 use crate::region::{line_box, segment_gap};
 use crate::tolerance::SPECK;
 use crate::tree::BoxTree;
@@ -172,7 +173,12 @@ impl LoopIndex {
     /// An outline that stays away from the hole goes around all of its corners or around none. So a
     /// single corner tells, and only the outlines that come close to the hole need a look from each
     /// corner
-    pub(super) fn home_of(&mut self, c: &Clipper, hole: usize, outer: &[usize]) -> Option<usize> {
+    pub(super) fn home_of(
+        &mut self,
+        c: &Clipper,
+        hole: usize,
+        outer: &[usize],
+    ) -> Result<Option<usize>, Limit> {
         let corners: Vec<usize> = c.walk(hole).collect();
         let around = corners
             .iter()
@@ -183,6 +189,7 @@ impl LoopIndex {
         let mut near = Vec::new();
         let mut close = Vec::new();
         for i in all {
+            step(1 + close.len())?;
             let Some(head) = self.home_at(i) else {
                 continue;
             };
@@ -204,6 +211,7 @@ impl LoopIndex {
             for &i in &corners {
                 let p = c.nodes[i].at;
                 let inside_of = self.outlines_around(c, p);
+                step((1 + close.len()) * (1 + near.len()))?;
                 for (out, home) in out.iter_mut().zip(&close) {
                     if *out > SPECK || inside_of.contains(home) {
                         continue;
@@ -227,7 +235,7 @@ impl LoopIndex {
             .map(|h| h.1)
             .collect();
         if best.len() < 2 {
-            return best.first().copied();
+            return Ok(best.first().copied());
         }
         // of several, the first of the smallest
         let mut home = None;
@@ -239,7 +247,7 @@ impl LoopIndex {
                 home = Some(head);
             }
         }
-        home
+        Ok(home)
     }
 
     /// Notes that a hole is now part of an outline, through a bridge between two corners

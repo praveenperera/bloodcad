@@ -35,7 +35,7 @@ fn beside(a: &Solid, b: &Solid) -> Solid {
 #[test]
 fn faces_that_lie_on_each_other_and_face_opposite_ways_are_a_skin() {
     let base = cube(4.0, 0.0, 0.0, 0.0);
-    let with = |x: f64, y: f64, z: f64| beside(&base, &cube(4.0, x, y, z)).has_skin();
+    let with = |x: f64, y: f64, z: f64| beside(&base, &cube(4.0, x, y, z)).has_skin().unwrap();
     // face on face, whole or in part
     assert!(with(4.0, 0.0, 0.0));
     assert!(with(4.0, 3.5, 1.0));
@@ -45,10 +45,10 @@ fn faces_that_lie_on_each_other_and_face_opposite_ways_are_a_skin() {
     assert!(!with(4.0, 0.0, 4.0));
     // a sheet of real thickness, and a wedge whose sides come close at its edge
     let sheet = block(v3(4.0, 4.0, 0.0001), BoxPosition::Center(ORIGIN)).unwrap();
-    assert!(!sheet.has_skin());
+    assert!(!sheet.has_skin().unwrap());
     let tip = Loop::polygon(&[v2(0.0, 0.0), v2(5.0, -0.001), v2(5.0, 0.001)]).unwrap();
     let wedge = extrude(&Profile::new(tip).unwrap(), 3.0, Tolerance::STANDARD).unwrap();
-    assert!(!wedge.has_skin());
+    assert!(!wedge.has_skin().unwrap());
 }
 
 #[test]
@@ -59,8 +59,8 @@ fn a_skin_is_found_where_each_of_its_triangles_is_narrow() {
     let around = Profile::with_holes(circle(8.0), vec![circle(5.0)]).unwrap();
     let ring = extrude(&around, 0.5, fine).unwrap();
     let rod = |r: f64| extrude(&Profile::new(circle(r)).unwrap(), 0.5, fine).unwrap();
-    assert!(beside(&ring, &rod(5.0)).has_skin());
-    assert!(!beside(&ring, &rod(4.999)).has_skin());
+    assert!(beside(&ring, &rod(5.0)).has_skin().unwrap());
+    assert!(!beside(&ring, &rod(4.999)).has_skin().unwrap());
 }
 
 #[test]
@@ -71,7 +71,7 @@ fn a_boolean_does_not_refuse_a_skin_that_one_of_its_solids_brought_along() {
         .cut(&stood(1.0, 1.0, 1.0, v3(-2.0, -2.0, 0.0)))
         .unwrap();
     assert!((pair.volume() - less.volume() - 1.0).abs() < 1e-9);
-    assert!(less.has_skin());
+    assert!(less.has_skin().unwrap());
 }
 
 #[test]
@@ -102,7 +102,7 @@ fn a_face_with_a_crowd_of_long_triangles_does_not_slow_the_search_down() {
         .map(|t| t.map(PointId::new))
         .collect();
     let s = Solid::from_triangles(points, triangles, None).unwrap();
-    assert_eq!(s.self_crossing(), None);
+    assert_eq!(s.self_crossing().unwrap(), None);
     let facets = s.all_facets(DEEP);
     let tree = tree_over(&facets, 0.0);
     let mut long = LongWalk::default();
@@ -111,9 +111,10 @@ fn a_face_with_a_crowd_of_long_triangles_does_not_slow_the_search_down() {
         |i, j| long.skips(&facets, &tree, i, j),
         |_, _| {
             asked += 1;
-            false
+            Ok(false)
         },
-    );
+    )
+    .unwrap();
     // a ball asks for about nine
     assert!(
         asked < 12 * s.triangle_count(),
@@ -138,15 +139,17 @@ fn flat_faces_of_thousands_of_triangles_are_never_searched_for_crossings() {
     let (mut all, mut looked) = (0, 0);
     tree.any_meeting(|_, _| {
         all += 1;
-        false
-    });
+        Ok(false)
+    })
+    .unwrap();
     tree.any_meeting_unless(
         |i, j| groups[i].is_clear_of(&groups[j]),
         |_, _| {
             looked += 1;
-            false
+            Ok(false)
         },
-    );
+    )
+    .unwrap();
     // the last digits of the corners decide how the caps are cut, and with that how many meet:
     // 45,000 to 77,000 out of 3 to 4.5 million
     assert!(looked < 80_000, "{looked}");
@@ -183,10 +186,14 @@ fn boxes_with_parallel_sides_cross_when_they_share_room_and_only_touch_when_they
         (v3(2.001, 0.0, 0.0), false),
     ] {
         let both = both_of(&a, &cube(2.0, at.x, at.y, at.z), Beside::AsItIs);
-        assert_eq!(both.self_crossing().is_some(), crosses, "{at:?}");
+        assert_eq!(both.self_crossing().unwrap().is_some(), crosses, "{at:?}");
         // turned, no number is exact any more
         let turned = both.moved(slanted).unwrap();
-        assert_eq!(turned.self_crossing().is_some(), crosses, "{at:?} turned");
+        assert_eq!(
+            turned.self_crossing().unwrap().is_some(),
+            crosses,
+            "{at:?} turned"
+        );
     }
 }
 
@@ -195,7 +202,7 @@ fn a_cavity_may_touch_the_outside_from_within_and_not_pass_through_it() {
     let block = cube(4.0, 0.0, 0.0, 0.0);
     for (x, crosses) in [(0.0, false), (1.0, false), (2.0, true)] {
         let s = both_of(&block, &cube(2.0, x, 0.0, 0.0), Beside::InsideOut);
-        assert_eq!(s.self_crossing().is_some(), crosses, "{x}");
+        assert_eq!(s.self_crossing().unwrap().is_some(), crosses, "{x}");
     }
 }
 
@@ -203,7 +210,7 @@ fn a_cavity_may_touch_the_outside_from_within_and_not_pass_through_it() {
 fn a_join_refuses_a_solid_that_crosses_only_at_a_corner() {
     // the crossing lies between the places from which the other proofs look
     let crossed = beside(&cube(2.0, 0.0, 0.0, 0.0), &cube(2.0, 1.9, 1.9, 1.9));
-    assert!(crossed.self_crossing().is_some());
+    assert!(crossed.self_crossing().unwrap().is_some());
     assert!(crossed.clone().proven_made().is_ok());
     let far = cube(2.0, 9.0, 0.0, 0.0);
     for solids in [&[&crossed][..], &[&crossed, &far]] {

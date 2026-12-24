@@ -1,6 +1,7 @@
 //! A search tree over boxes
 
 use crate::bounds::Bounds;
+use crate::budget::{Limit, step};
 use crate::vector::V3;
 
 /// `Leaf` covers `order[first..first + count]`. The left child of a branch is the next node
@@ -206,7 +207,10 @@ impl BoxTree {
     /// Whether `holds` is true for any two boxes that meet. Asks about each pair once at most
     ///
     /// Goes down the tree with two nodes at a time, so neighbors are found together
-    pub(crate) fn any_meeting(&self, holds: impl FnMut(usize, usize) -> bool) -> bool {
+    pub(crate) fn any_meeting(
+        &self,
+        holds: impl FnMut(usize, usize) -> Result<bool, Limit>,
+    ) -> Result<bool, Limit> {
         self.any_meeting_unless(|_, _| false, holds)
     }
 
@@ -215,13 +219,14 @@ impl BoxTree {
     pub(crate) fn any_meeting_unless(
         &self,
         mut skips: impl FnMut(usize, usize) -> bool,
-        mut holds: impl FnMut(usize, usize) -> bool,
-    ) -> bool {
+        mut holds: impl FnMut(usize, usize) -> Result<bool, Limit>,
+    ) -> Result<bool, Limit> {
         if self.nodes.is_empty() {
-            return false;
+            return Ok(false);
         }
         let mut work: Vec<(u32, u32)> = vec![(0, 0)];
         while let Some((i, j)) = work.pop() {
+            step(1)?;
             let (a, b) = (self.nodes[i as usize], self.nodes[j as usize]);
             if i != j && !a.bounds.touches(b.bounds) || skips(i as usize, j as usize) {
                 continue;
@@ -242,8 +247,8 @@ impl BoxTree {
                         }
                         for y in (if i == j { x + 1 } else { other })..other + others {
                             let id = self.order[y as usize] as usize;
-                            if bounds.touches(self.boxes[id]) && holds(own, id) {
-                                return true;
+                            if bounds.touches(self.boxes[id]) && holds(own, id)? {
+                                return Ok(true);
                             }
                         }
                     }
@@ -265,7 +270,7 @@ impl BoxTree {
                 }
             }
         }
-        false
+        Ok(false)
     }
 }
 

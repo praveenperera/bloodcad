@@ -21,7 +21,7 @@ pub(super) enum Relation {
 impl Relation {
     /// Compares two parts. An overlap less deep than `TOUCH` counts as contact
     pub(super) fn of(a: &Solid, b: &Solid) -> Result<Self, ShapeError> {
-        if let Some(gap) = a.gap_to(b) {
+        if let Some(gap) = a.gap_to(b)? {
             return Ok(Self::Apart { gap });
         }
         let shared = match a.intersect(b) {
@@ -45,7 +45,7 @@ impl Relation {
                     }
                     check_budget()?;
                     let aside = b.moved(Affine::shift(way.unit() * TOUCH))?;
-                    if a.gap_to(&aside).is_some() {
+                    if a.gap_to(&aside)?.is_some() {
                         return Ok(Self::Apart { gap: 0.0 });
                     }
                 }

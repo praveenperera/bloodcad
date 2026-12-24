@@ -10,6 +10,7 @@ use std::fmt;
 
 use crate::affine::Affine;
 use crate::ball::{BALL_STEP, InnerBall};
+use crate::budget::Limit;
 use crate::error::{ShapeError, ShapeErrorKind::Nothing};
 use crate::plane::Direction;
 use crate::solid::Solid;
@@ -74,6 +75,12 @@ impl fmt::Display for SlideError {
 }
 
 impl std::error::Error for SlideError {}
+
+impl From<Limit> for SlideError {
+    fn from(limit: Limit) -> Self {
+        Self::Shape(limit.into())
+    }
+}
 
 impl From<ShapeError> for SlideError {
     fn from(e: ShapeError) -> Self {

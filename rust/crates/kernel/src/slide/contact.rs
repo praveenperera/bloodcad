@@ -172,7 +172,7 @@ impl Way {
         second: &Solid,
     ) -> Result<Option<Contact>, SlideError> {
         let start = first.moved(Affine::shift(self.by(0.0)))?;
-        if let Meeting::Overlaps { .. } = start.meeting(second) {
+        if let Meeting::Overlaps { .. } = start.meeting(second)? {
             let place = start.intersect(second)?.centroid();
             return Ok(Some(Contact { travel: 0.0, place }));
         }

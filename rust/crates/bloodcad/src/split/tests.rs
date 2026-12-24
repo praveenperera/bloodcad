@@ -74,7 +74,7 @@ fn assert_joined(a: &Assembly) {
         let allowance = if in_round_hole { 0.1 } else { 0.0 };
         let wanted = printer.gap(gap).in_mm() + allowance;
         let pulled = second.moved(Affine::shift(pull.into())).unwrap();
-        let kernel::Meeting::Apart { gap } = first.meeting(&pulled) else {
+        let kernel::Meeting::Apart { gap } = first.meeting(&pulled).unwrap() else {
             panic!("{fit:?} overlaps");
         };
         assert!((gap - wanted).abs() < 0.02, "{fit:?} has {gap}");

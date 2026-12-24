@@ -5,11 +5,13 @@ use std::collections::HashMap;
 use super::shells::{Shell, Shells};
 use super::{Rest, Solid, Weaving};
 use crate::bounds::Bounds;
+use crate::budget::{Limit, step};
 use crate::error::{
     Excess, ShapeError,
     ShapeErrorKind::{InsideOut, Tangled, TooManySurfaces},
 };
-use crate::ids::{Id, PointId, Side, Table, Triangle};
+use crate::faces::Faces;
+use crate::ids::{Id, PointId, Table, Triangle};
 use crate::mesh::Mesh;
 use crate::tolerance::MOST_SURFACES;
 use crate::tree::BoxTree;
@@ -27,39 +29,39 @@ pub(crate) struct Bodies {
 }
 
 impl Bodies {
-    pub(crate) fn new(all: &Solid, shells: &Shells) -> Self {
-        let of = all.split_shells(shells);
+    pub(crate) fn new(all: &Solid, shells: &Shells) -> Result<Self, Limit> {
+        let of = all.split_shells(shells)?;
         let volumes = of.map(Solid::volume);
         let mut by_size: Vec<Shell> = volumes.ids().filter(|&i| volumes[i] > 0.0).collect();
         by_size.sort_by(|&a, &b| volumes[a].total_cmp(&volumes[b]).then(a.cmp(&b)));
-        Self {
+        Ok(Self {
             boxes: of.map(Solid::bounds),
             of,
             volumes,
             by_size,
             trees: HashMap::new(),
             homes: HashMap::new(),
-        }
+        })
     }
 
     /// The body that a surface belongs to, by the number of its outside. `None` for one that faces
     /// inward with no body around it
     ///
     /// A cavity belongs to the innermost body around it, which is the smallest one
-    pub(crate) fn home(&mut self, i: Shell) -> Option<Shell> {
+    pub(crate) fn home(&mut self, i: Shell) -> Result<Option<Shell>, Limit> {
         if self.volumes[i] > 0.0 {
-            return Some(i);
+            return Ok(Some(i));
         }
         if let Some(&known) = self.homes.get(&i) {
-            return known;
+            return Ok(known);
         }
-        let home = self.innermost(i);
+        let home = self.innermost(i)?;
         self.homes.insert(i, home);
-        home
+        Ok(home)
     }
 
     /// The smallest body around a surface that faces inward
-    fn innermost(&mut self, i: Shell) -> Option<Shell> {
+    fn innermost(&mut self, i: Shell) -> Result<Option<Shell>, Limit> {
         let Self {
             of,
             boxes,
@@ -67,32 +69,42 @@ impl Bodies {
             trees,
             ..
         } = self;
-        by_size.iter().copied().find(|&o| {
-            boxes[o].holds(boxes[i]) && {
-                let tree = trees.entry(o).or_insert_with(|| of[o].tree(0.0));
-                of[o].turns_around(tree, &of[i]) > 0
+        for &o in by_size.iter() {
+            step(1)?;
+            if !boxes[o].holds(boxes[i]) {
+                continue;
             }
-        })
+            step(of[o].triangle_count())?;
+            let tree = trees.entry(o).or_insert_with(|| of[o].tree(0.0));
+            if of[o].turns_around(tree, &of[i]) > 0 {
+                return Ok(Some(o));
+            }
+        }
+        Ok(None)
     }
 }
 
 impl Solid {
     /// The separate bodies of a solid, each with the cavities inside it. At least one
     ///
-    /// brepjs calls this `getSolids`
-    pub fn bodies(&self) -> Vec<Self> {
+    /// brepjs calls this `getSolids`. Fails only when the budget is used up
+    pub fn bodies(&self) -> Result<Vec<Self>, Limit> {
         let shells = self.shells();
         if shells.count == 1 {
-            return vec![self.clone()];
+            return Ok(vec![self.clone()]);
         }
-        let mut bodies = Bodies::new(self, &shells);
-        let numbers: Table<Shell, Shell> = (0..shells.count).map(Shell::new).collect();
-        let owner = numbers.map(|&i| bodies.home(i).unwrap_or(i));
-        owner
-            .numbered()
-            .filter(|&(i, &body)| body == i)
-            .map(|(i, _)| self.without(&shells.of.map(|&t| owner[t] != i)))
-            .collect()
+        let mut bodies = Bodies::new(self, &shells)?;
+        let numbers = (0..shells.count).map(Shell::new);
+        let owner = numbers
+            .map(|i| Ok(bodies.home(i)?.unwrap_or(i)))
+            .collect::<Result<Table<Shell, Shell>, Limit>>()?;
+        let members = shells.members(|shell| owner[shell]);
+        let own = members.iter().filter(|own| !own.is_empty());
+        let faces = |own: &[Triangle]| {
+            self.faces
+                .with_triangles(own.iter().map(|&t| self.faces.of[t]).collect())
+        };
+        self.taken_apart(own, faces)
     }
 
     /// The separate bodies in triangles that share point numbers. They may overlap each other, and
@@ -110,75 +122,92 @@ impl Solid {
             })
             .into());
         }
-        let mut bodies = Bodies::new(&all, &shells);
-        let mut members: Table<Shell, Vec<Triangle>> = Table::filled(shells.count, Vec::new());
+        let mut bodies = Bodies::new(&all, &shells)?;
         let numbers = (0..shells.count).map(Shell::new);
         let homes: Table<Shell, Shell> = numbers
-            .map(|i| match bodies.home(i) {
+            .map(|i| match bodies.home(i)? {
                 Some(home) if bodies.volumes[i] != 0.0 => Ok(home),
                 _ => Err(InsideOut.into()),
             })
             .collect::<Result<_, ShapeError>>()?;
-        for (t, &shell) in shells.of.numbered() {
-            members[homes[shell]].push(t);
-        }
+        let members = shells.members(|shell| homes[shell]);
         let whole = members.iter().filter(|own| !own.is_empty());
-        whole
-            .map(|own| {
-                let s = all.part_of(own);
-                match s.crossing_in_file() {
-                    Some(place) => Err(Tangled.at(place)),
-                    None => Ok(s),
-                }
-            })
-            .collect()
+        let bodies = all.taken_apart(whole, |own| all.faces.taken_from(own))?;
+        for s in &bodies {
+            if let Some(place) = s.crossing_in_file()? {
+                return Err(Tangled.at(place));
+            }
+        }
+        Ok(bodies)
     }
 
     /// Every closed surface as a mesh, at least one
     ///
     /// Those around cavities come too. They face inward, so their volume is below zero.
-    /// [`Solid::bodies`] keeps cavities with their body
-    pub fn surfaces(&self) -> Vec<Mesh> {
-        let surfaces = self.split_shells(&self.shells());
-        surfaces.iter().map(Self::to_mesh).collect()
+    /// [`Solid::bodies`] keeps cavities with their body. Fails only when the budget is used up
+    pub fn surfaces(&self) -> Result<Vec<Mesh>, Limit> {
+        let surfaces = self.split_shells(&self.shells())?;
+        Ok(surfaces.iter().map(Self::to_mesh).collect())
     }
 
-    fn split_shells(&self, shells: &Shells) -> Table<Shell, Self> {
-        let mut members: Table<Shell, Vec<Triangle>> = Table::filled(shells.count, Vec::new());
-        for (t, &shell) in shells.of.numbered() {
-            members[shell].push(t);
+    fn split_shells(&self, shells: &Shells) -> Result<Table<Shell, Self>, Limit> {
+        let members = shells.members(|shell| shell);
+        let parts = self.taken_apart(members.iter(), |own| self.faces.taken_from(own))?;
+        Ok(parts.into())
+    }
+
+    /// A solid for each list of triangles. They must be whole surfaces, and none may be in two
+    /// lists. `faces` gives the faces of a list
+    fn taken_apart<'a>(
+        &self,
+        lists: impl Iterator<Item = &'a Vec<Triangle>> + Clone,
+        faces: impl Fn(&[Triangle]) -> Faces,
+    ) -> Result<Vec<Self>, Limit> {
+        // no triangle and no point belongs to two of the solids, so one list of the new numbers
+        // serves them all
+        let mut places = Table::filled(self.triangle_count(), Triangle::new(0));
+        for own in lists.clone() {
+            for (i, &t) in own.iter().enumerate() {
+                places[t] = Triangle::new(i);
+            }
         }
-        members.map(|triangles| self.part_of(triangles))
-    }
-
-    /// The solid of some triangles. They must be whole surfaces
-    fn part_of(&self, triangles: &[Triangle]) -> Self {
-        let places: HashMap<Triangle, Triangle> = triangles
-            .iter()
-            .enumerate()
-            .map(|(i, &t)| (t, Triangle::new(i)))
-            .collect();
-        let mut fresh: HashMap<PointId, PointId> = HashMap::new();
-        let mut points = Table::new();
-        let sides = || triangles.iter().flat_map(|t| t.sides());
-        let corners: Table<Side, PointId> = sides()
-            .map(|h| {
-                let old = self.corners[h];
-                *fresh
-                    .entry(old)
-                    .or_insert_with(|| points.push(self.points[old]))
+        let mut fresh: Table<PointId, Option<PointId>> = Table::filled(self.points.len(), None);
+        lists
+            .map(|own| {
+                // each solid may carry the names and surfaces of all faces
+                step(own.len() + self.faces.surfaces.len())?;
+                let mut points = Table::new();
+                let sides = || own.iter().flat_map(|t| t.sides());
+                let corners = sides()
+                    .map(|h| {
+                        let old = self.corners[h];
+                        *fresh[old].get_or_insert_with(|| points.push(self.points[old]))
+                    })
+                    .collect();
+                let pair = sides()
+                    .map(|h| self.pair[h])
+                    .map(|h| places[h.triangle()].side(h.place()))
+                    .collect();
+                Ok(Self {
+                    points,
+                    corners,
+                    pair,
+                    faces: faces(own),
+                    rest: Rest::Unknown,
+                })
             })
-            .collect();
-        let pair = sides()
-            .map(|h| self.pair[h])
-            .map(|h| places[&h.triangle()].side(h.place()))
-            .collect();
-        Self {
-            points,
-            corners,
-            pair,
-            faces: self.faces.taken_from(triangles),
-            rest: Rest::Unknown,
+            .collect()
+    }
+}
+
+impl Shells {
+    /// The triangles of each owner in order, where `owner` tells to which surface another one
+    /// belongs
+    fn members(&self, owner: impl Fn(Shell) -> Shell) -> Table<Shell, Vec<Triangle>> {
+        let mut members: Table<Shell, Vec<Triangle>> = Table::filled(self.count, Vec::new());
+        for (t, &shell) in self.of.numbered() {
+            members[owner(shell)].push(t);
         }
+        members
     }
 }

@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use crate::budget::Limit;
 use crate::error::{Place, ShapeError, ShapeErrorKind};
 use crate::skin::{SkinError, SkinErrorKind};
 use crate::vector::V3;
@@ -120,6 +121,12 @@ impl From<ShapeError> for DetailError {
             place: e.place,
             room: None,
         }
+    }
+}
+
+impl From<Limit> for DetailError {
+    fn from(limit: Limit) -> Self {
+        ShapeError::from(limit).into()
     }
 }
 

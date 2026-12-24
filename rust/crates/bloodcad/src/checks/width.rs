@@ -224,7 +224,7 @@ impl Filed<'_> {
 /// piece that is round all over is cut level through its middle
 pub(super) fn narrowest(solid: &Solid, least: Least) -> Result<Option<Narrow>, ShapeError> {
     let mut best = None;
-    for piece in &solid.bodies() {
+    for piece in &solid.bodies()? {
         let mut is_hit = false;
         for cut in cuts_along_faces(piece, least)? {
             is_hit |= cut.narrower_in(piece, &mut best)?;

@@ -16,4 +16,5 @@ pub mod judge;
 pub mod known;
 pub mod machined;
 pub mod skins;
+pub mod stops;
 pub mod truth;

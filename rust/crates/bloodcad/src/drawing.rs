@@ -148,8 +148,9 @@ impl Drawing {
     }
 
     /// The smallest distance to another drawing, which is zero where they touch or overlap
-    pub fn distance_to(&self, other: &Self) -> Length {
-        Length::mm(self.0.distance(&other.0))
+    pub fn distance_to(&self, other: &Self) -> Result<Length> {
+        let found = self.0.distance(&other.0).step("measure a distance");
+        found.map(Length::mm)
     }
 
     /// Moves it in its plane

@@ -3,6 +3,7 @@
 use std::cmp::Ordering;
 use std::collections::HashSet;
 
+use crate::budget::{Limit, step};
 use crate::ids::{Id, PointId, id};
 use crate::region::line_box;
 use crate::tolerance::{REACH, SPECK};
@@ -40,7 +41,7 @@ fn by_number(a: f64, b: f64) -> Ordering {
 
 impl Outline {
     /// `follower` holds the corner that each one leads to
-    pub(super) fn new(at: &[V2], follower: &[usize], speck: f64) -> Self {
+    pub(super) fn new(at: &[V2], follower: &[usize], speck: f64) -> Result<Self, Limit> {
         let side = |i: usize| (at[i], at[follower[i]]);
         // the box around a side holds its first corner as well
         let sides = BoxTree::new(
@@ -49,7 +50,7 @@ impl Outline {
                 .collect(),
         );
         let (mut stack, mut near) = (Vec::new(), Vec::new());
-        let spot = corner_spots(at, follower, speck, &sides);
+        let spot = corner_spots(at, follower, speck, &sides)?;
         let mut notches = Vec::new();
         // which places each side runs through
         let mut through: Vec<Vec<Spot>> = Vec::with_capacity(at.len());
@@ -58,6 +59,7 @@ impl Outline {
             let (a, b) = side(i);
             let d = b - a;
             sides.neighbors(line_box(a, a + d).grown(speck), &mut stack, &mut near);
+            step(1 + near.len())?;
             for &k in &near {
                 let k = k as usize;
                 let p = at[k] - a;
@@ -79,6 +81,7 @@ impl Outline {
         for i in 0..at.len() {
             let (a, b) = side(i);
             sides.neighbors(line_box(a, b), &mut stack, &mut near);
+            step(1 + near.len())?;
             for &j in &near {
                 let j = j as usize;
                 if j <= i {
@@ -119,16 +122,21 @@ impl Outline {
                 .then(by_number(a.along, b.along))
                 .then(a.spot.cmp(&b.spot))
         });
-        Self {
+        Ok(Self {
             spot,
             notches,
             spots,
-        }
+        })
     }
 }
 
 /// The place of each corner. Corners closer than a speck get the same one
-fn corner_spots(at: &[V2], follower: &[usize], speck: f64, sides: &BoxTree) -> Vec<Spot> {
+fn corner_spots(
+    at: &[V2],
+    follower: &[usize],
+    speck: f64,
+    sides: &BoxTree,
+) -> Result<Vec<Spot>, Limit> {
     let (mut stack, mut near) = (Vec::new(), Vec::new());
     let mut spot: Vec<Spot> = (0..at.len()).map(Spot::new).collect();
     let mut leader = vec![0; at.len()];
@@ -137,6 +145,7 @@ fn corner_spots(at: &[V2], follower: &[usize], speck: f64, sides: &BoxTree) -> V
     }
     for i in 0..at.len() {
         sides.neighbors(line_box(at[i], at[i]), &mut stack, &mut near);
+        step(1 + near.len())?;
         for j in near.iter().map(|&j| j as usize).take_while(|&j| j < i) {
             // a side must not shrink to a point, that would leave a hole in the mesh
             if spot[follower[i]] == spot[j] || spot[leader[i]] == spot[j] {
@@ -148,7 +157,7 @@ fn corner_spots(at: &[V2], follower: &[usize], speck: f64, sides: &BoxTree) -> V
             }
         }
     }
-    spot
+    Ok(spot)
 }
 
 /// One piece of an outline, from its point to that of the piece `next`
@@ -218,7 +227,7 @@ struct Ring {
 /// For each piece of simple rings, whether its ring bounds a part that looks up
 ///
 /// A clockwise ring is either a hole in such a part, or the outside of a part that looks down
-pub(super) fn facing_up(pieces: &[Piece]) -> Vec<bool> {
+pub(super) fn facing_up(pieces: &[Piece]) -> Result<Vec<bool>, Limit> {
     let mut ring_of: Vec<Option<usize>> = vec![None; pieces.len()];
     let mut rings: Vec<Ring> = Vec::new();
     for i in 0..pieces.len() {
@@ -263,6 +272,7 @@ pub(super) fn facing_up(pieces: &[Piece]) -> Vec<bool> {
             let mut around = HashSet::new();
             let probe = line_box(p, v2(2.0 * REACH, p.y)).grown(SPECK);
             edges.neighbors(probe, &mut stack, &mut near);
+            step(1 + near.len())?;
             for &i in &near {
                 let (a, k) = (pieces[i as usize], ring_of[i as usize]);
                 let (a, b) = (a.at, pieces[a.next].at);
@@ -277,12 +287,12 @@ pub(super) fn facing_up(pieces: &[Piece]) -> Vec<bool> {
                 .iter()
                 .map(|&k| if rings[k].area > 0.0 { 1 } else { -1 })
                 .sum();
-            if ring.area >= 0.0 {
+            Ok(if ring.area >= 0.0 {
                 depth >= 0
             } else {
                 depth > 0
-            }
+            })
         })
-        .collect();
-    ring_of.into_iter().map(|l| up[l]).collect()
+        .collect::<Result<_, Limit>>()?;
+    Ok(ring_of.into_iter().map(|l| up[l]).collect())
 }

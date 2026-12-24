@@ -36,6 +36,14 @@ impl<T> Both<T> {
             second: make(Which::Second),
         }
     }
+
+    /// The same for something that can fail
+    pub(crate) fn try_from<E>(mut make: impl FnMut(Which) -> Result<T, E>) -> Result<Self, E> {
+        Ok(Self {
+            first: make(Which::First)?,
+            second: make(Which::Second)?,
+        })
+    }
 }
 
 impl<T> Index<Which> for Both<T> {

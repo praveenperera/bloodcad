@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use bloodcad_kernel::Limit;
 use bloodcad_units::{Length, Positive, Quantity, Volume};
 
 use crate::checks::{check_layout, check_without_layout};
@@ -117,7 +118,9 @@ impl Design {
         exceptions: &Exceptions,
     ) -> Report {
         let mut answers: Vec<Answer> = assembly.answers.clone();
-        let (filed, found) = assembly.judge(&self.fits, &self.printer);
+        let (filed, found) = assembly
+            .judge(&self.fits, &self.printer)
+            .unwrap_or_else(|limit| (Vec::new(), vec![not_judged(assembly, limit)]));
         answers.extend(found);
         let bed = self.printer.bed();
         answers.extend(match plates {
@@ -158,6 +161,16 @@ impl Design {
             notes,
             digest: self.digest(),
         }
+    }
+}
+
+/// The answer in place of all others when the budget ends the checks. The run ends with that limit
+/// too, whatever comes of the design
+fn not_judged(assembly: &Assembly, limit: Limit) -> Answer {
+    let text = format!("the checks ended before they knew: {limit}");
+    Answer {
+        parts: assembly.pieces.iter().map(|p| p.name.clone()).collect(),
+        ..Answer::new(Subject::Bodies, Verdict::NotClear, text)
     }
 }
 

@@ -73,7 +73,7 @@ fn drawings_with_holes_know_their_size() {
         (mm(20.0), mm(10.0))
     );
     let moved = plate.moved((mm(30.0), mm(4.0))).unwrap();
-    assert!((plate.distance_to(&moved) - mm(10.0)).abs() < mm(1e-9));
+    assert!((plate.distance_to(&moved).unwrap() - mm(10.0)).abs() < mm(1e-9));
     assert_eq!(moved.centered().unwrap().bounds().center(), Point2::ORIGIN);
     let big = Loop::circle(mm(6.0)).unwrap();
     assert_eq!(

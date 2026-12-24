@@ -15,7 +15,7 @@ fn is_near(found: f64, wanted: f64, share: f64) -> bool {
 }
 
 fn sound(s: &Solid) -> bool {
-    s.self_crossing().is_none() && s.volume() > 0.0
+    s.self_crossing().unwrap().is_none() && s.volume() > 0.0
 }
 
 #[test]

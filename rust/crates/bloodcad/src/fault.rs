@@ -405,3 +405,9 @@ impl<T> InStep<T> for std::result::Result<T, ShapeError> {
         self.map_err(|e| Fault::of_shape(name, e))
     }
 }
+
+impl<T> InStep<T> for std::result::Result<T, Limit> {
+    fn step(self, name: &str) -> Result<T> {
+        self.map_err(|limit| Fault::of_shape(name, limit.into()))
+    }
+}

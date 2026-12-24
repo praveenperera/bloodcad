@@ -10,14 +10,14 @@ mod thin;
 mod which;
 
 use crate::bounds::Bounds;
-use crate::budget::{check_budget, check_triangles};
+use crate::budget::{Limit, check_budget, check_triangles, step};
 use crate::clip::{Clipper, Weave};
 use crate::error::{
     ShapeError,
     ShapeErrorKind::{Nothing, Tangled},
 };
 use crate::facet::DEEP;
-use crate::ids::{Id, Table, Triangle};
+use crate::ids::{Table, Triangle};
 use crate::in_file::grain;
 use crate::solid::{Draft, Solid};
 use crate::tangle::FlawLimits;
@@ -209,7 +209,7 @@ pub(crate) fn combine_marked(p: &Solid, q: &Solid, task: Task) -> Result<Settled
                 return Err(e);
             }
         };
-        let blemish = made.flaw(p, q, nudge);
+        let blemish = made.flaw(p, q, nudge)?;
         if blemish == Blemish::None {
             return Ok(made);
         }
@@ -222,11 +222,11 @@ pub(crate) fn combine_marked(p: &Solid, q: &Solid, task: Task) -> Result<Settled
 
 impl Settled {
     /// The worst that is wrong with a result of `p` and `q` that this nudge gave
-    fn flaw(&self, p: &Solid, q: &Solid, by: Nudge) -> Blemish {
+    fn flaw(&self, p: &Solid, q: &Solid, by: Nudge) -> Result<Blemish, Limit> {
         let is_thin = |room: f64| self.solid.is_thin_near(&self.changed, room, p, q);
-        let thin = if !is_thin(ROOM_TO_MOVE) {
+        let thin = if !is_thin(ROOM_TO_MOVE)? {
             Blemish::None
-        } else if is_thin(1.0) {
+        } else if is_thin(1.0)? {
             Blemish::Unfit
         } else {
             Blemish::Tight
@@ -234,14 +234,10 @@ impl Settled {
         let worst = thin.max(self.blemish);
         // the search behind `blemish` misses surfaces that cross along their edges, and only a wide
         // hair leaves such
-        if by.hair == Hair::Wide
+        let crosses = by.hair == Hair::Wide
             && worst != Blemish::Unfit
-            && self.solid.crosses_near(&self.changed, p, q)
-        {
-            Blemish::Unfit
-        } else {
-            worst
-        }
+            && self.solid.crosses_near(&self.changed, p, q)?;
+        Ok(if crosses { Blemish::Unfit } else { worst })
     }
 }
 
@@ -302,14 +298,14 @@ fn combine_moved(p: &Solid, q: &Solid, task: Task, nudge: Nudge) -> Result<Settl
     let near = near_parts(p, q, task.look, nudge.hair, slack);
     let k = Pairing::new(whole, near, task.op, nudge);
     let trees = Both::from(|w| k.near[w].tree(slack + 4.0 * nudge.hair.length()));
-    let hits = Both::from(|w| k.hits(w, &trees[w.other()]));
+    let hits = Both::try_from(|w| k.hits(w, &trees[w.other()]))?;
     let count = Counting::of(task.op);
     let mut points = ResultPoints::default();
-    let kept = Both::from(|w| {
-        let around = k.winding(w, &trees[w.other()], &hits[w]);
+    let kept = Both::try_from(|w| {
+        let around = k.winding(w, &trees[w.other()], &hits[w])?;
         let times = around.map(|&n| count.base[w] + count.sign * n);
-        Kept::new(times, (&k.near[w].at, k.places(w)), &mut points)
-    });
+        Ok::<_, Limit>(Kept::new(times, (&k.near[w].at, k.places(w)), &mut points))
+    })?;
     let hit_points = Both::from(|w| points.add_hits(&hits[w]));
     let sources = Sources::new(&k.near.first, &k.near.second);
     let mut edges = Edges::default();
@@ -374,14 +370,14 @@ fn combine_moved(p: &Solid, q: &Solid, task: Task, nudge: Nudge) -> Result<Settl
         &fresh,
     )?;
     // a skin that came with one of the solids is not for the Boolean to judge
-    if done.skin && !p.has_skin() && !q.has_skin() {
+    if done.skin && !p.has_skin()? && !q.has_skin()? {
         return Err(Tangled.into());
     }
     Ok(done)
 }
 
-/// How many triangles are filled between two looks at the budget
-const BETWEEN_LOOKS: usize = 4096;
+/// The steps that it takes to fill a triangle, without those of the clipper
+const FILL: usize = 8;
 
 /// Cuts what is left of each triangle near the other solid into new ones
 fn fill_all(
@@ -399,13 +395,11 @@ fn fill_all(
     for which in Which::BOTH {
         let turns = op == Operation::Cut && which == Which::Second;
         for t in k.near[which].triangles.ids() {
-            if t.row() % BETWEEN_LOOKS == 0 {
-                check_budget()?;
-            }
+            step(FILL)?;
             let normal = k.near[which].normal(t, k.places(which));
             let normal = if turns { normal * -1.0 } else { normal };
             let source = sources.of(which, t);
-            rings.fill(source, &points.nudged, normal, &mut clipper, &mut weave);
+            rings.fill(source, &points.nudged, normal, &mut clipper, &mut weave)?;
             from.resize(weave.corners.len(), source);
         }
     }
@@ -432,7 +426,7 @@ fn proven_clean(
             &all
         };
         let raw = raw.take().unwrap_or_else(&again);
-        let Some(clean) = raw.cleaned(fresh, speck) else {
+        let Some(clean) = raw.cleaned(fresh, speck)? else {
             if is_first {
                 return Err(Nothing.into());
             }
@@ -448,7 +442,9 @@ fn proven_clean(
         } else {
             Blemish::None
         };
-        let strict = clean.solid.flaws_near(&clean.changed, limits(LEVEL / 10.0));
+        let strict = clean
+            .solid
+            .flaws_near(&clean.changed, limits(LEVEL / 10.0))?;
         if !strict.tangled {
             let is_at_rest = is_first && clean.at_rest && !strict.doubtful;
             return Ok(Settled {
@@ -465,10 +461,10 @@ fn proven_clean(
         if fair.is_some() {
             continue;
         }
-        let mild = clean.solid.flaws_near(&clean.changed, limits(DEEP));
+        let mild = clean.solid.flaws_near(&clean.changed, limits(DEEP))?;
         if !mild.tangled {
             let far = limits(SPECK / ROOM_TO_MOVE);
-            let is_far = clean.solid.flaws_near(&clean.changed, far).tangled;
+            let is_far = clean.solid.flaws_near(&clean.changed, far)?.tangled;
             fair = Some(Settled {
                 blemish: if is_far {
                     Blemish::Unfit

@@ -1,7 +1,7 @@
 //! Moves the edges of a drawing outward or inward
 
 use super::Drawing;
-use super::mix::{Contact, Mix, Strand, Winding};
+use super::mix::{Contact, Mix, Strand, Winding, check_drawn};
 use super::sort::FillRule;
 use crate::curve::{Curve, MEET};
 use crate::error::{
@@ -110,6 +110,7 @@ impl Drawing {
         for l in self.loops() {
             let curves = arcs_of(l, fit)?;
             count += curves.len();
+            check_drawn(count)?;
             loops.push(Path::from_curves(&curves)?.close()?);
         }
         if count > most {
@@ -124,6 +125,7 @@ fn arcs_of(l: &Loop, fit: f64) -> Result<Vec<Curve>, ShapeError> {
     let mut out = Vec::with_capacity(l.curves().len());
     for c in l.curves() {
         out.extend(c.as_arcs(fit)?);
+        check_drawn(out.len())?;
     }
     Ok(out)
 }
