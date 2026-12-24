@@ -445,8 +445,8 @@ mod tests {
     use crate::bend::held_moves;
     use crate::decide::Verdict;
     use crate::evidence::{
-        Date, Known as Said, LineWay, Measurement, PrintSettings, Property, Pulled, Reading,
-        Source, Specimen, Temperature, Treated, Values, WhoseData,
+        Date, Known as Said, LineWay, Meaning, Measurement, PrintSettings, Property, Pulled,
+        Reading, Source, Specimen, Spread, Temperature, Treated, Values, WhoseData,
     };
     use crate::profile::{Profile, ProfileKind};
     use crate::question::{Lines, Load, Print, Service, Supports};
@@ -462,7 +462,10 @@ mod tests {
         let line = Said::Is(LineWay::Crossed);
         let of = |mpa: f64| Values::Average {
             of: Positive::new(Pressure::mpa(mpa)).unwrap(),
-            deviation: Said::Is(Pressure::mpa(0.0)),
+            spread: Said::Is(Spread {
+                by: Pressure::mpa(0.0),
+                means: Said::Is(Meaning::StandardDeviation),
+            }),
             weakest: Said::NotSaid,
         };
         let strong = of(1.5 * LIMIT + 1e-6);

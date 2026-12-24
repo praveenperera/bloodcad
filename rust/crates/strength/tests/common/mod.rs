@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use bloodcad_kernel::{Affine, BoxPosition, Direction, Solid, V3, block, v3};
 use bloodcad_strength::{
-    Answer, Ask, Date, Known, Lasts, LineWay, Lines, Load, Measurement, Place, Print,
+    Answer, Ask, Date, Known, Lasts, LineWay, Lines, Load, Meaning, Measurement, Place, Print,
     PrintSettings, Product, Profile, ProfileKind, Property, Pulled, Question, Reading, Safety,
-    Service, Source, Specimen, Stacked, Supports, Temperature, Treated, Values, WhoseData,
+    Service, Source, Specimen, Spread, Stacked, Supports, Temperature, Treated, Values, WhoseData,
 };
 use bloodcad_units::{Force, Length, Positive, Pressure};
 
@@ -68,7 +68,10 @@ pub fn stiff_plastic(lines: f64, layers: f64, stiff: f64) -> Arc<Profile> {
     });
     let stiff = Values::Average {
         of: Positive::new(Pressure::mpa(stiff)).unwrap(),
-        deviation: Known::Is(Pressure::mpa(0.0)),
+        spread: Known::Is(Spread {
+            by: Pressure::mpa(0.0),
+            means: Known::Is(Meaning::StandardDeviation),
+        }),
         weakest: Known::NotSaid,
     };
     let all = vec![
