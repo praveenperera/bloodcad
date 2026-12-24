@@ -88,6 +88,9 @@ pub(super) fn link_strands(strands: &[Strand]) -> Result<Vec<Link>, ShapeError> 
             let on = l.curve.nearest(c.at(0.5));
             let is_same_way = l.curve.heading(on.t).dot(c.heading(0.5)) > 0.0;
             l.step += if is_same_way { s.step } else { -s.step };
+            if l.member != s.member {
+                l.member = None;
+            }
             continue;
         }
         others.push(links.len());
@@ -96,6 +99,7 @@ pub(super) fn link_strands(strands: &[Strand]) -> Result<Vec<Link>, ShapeError> 
             from,
             to,
             step: s.step,
+            member: s.member,
         });
     }
     // opposite sides of the same line cancel out

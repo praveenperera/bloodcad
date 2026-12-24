@@ -6,6 +6,7 @@ use std::ops::{Mul, Neg};
 use bloodcad_kernel::{self as kernel, Affine, Affine2, V3, v2};
 use bloodcad_units::{Angle, Length};
 
+use crate::digest::{Digested, Digester};
 use crate::fault::{InStep, Result};
 use crate::point::Point3;
 use crate::text::tidy;
@@ -267,5 +268,31 @@ impl Move {
 impl<P: Into<Point3>> From<P> for Move {
     fn from(by: P) -> Self {
         Self::shift(by)
+    }
+}
+
+impl Digested for Direction {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self(way) = self;
+        way.vector().digest_into(d);
+    }
+}
+
+impl Digested for Plane {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self(plane) = self;
+        // these three are all that a plane is
+        d.all(&[
+            &plane.origin(),
+            &plane.x().vector(),
+            &plane.normal().vector(),
+        ]);
+    }
+}
+
+impl Digested for Move {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self(map) = self;
+        map.digest_into(d);
     }
 }
