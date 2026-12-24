@@ -9,3 +9,5 @@ import Proofs.Mesh
 import Proofs.Nudge
 import Proofs.Ties
 import Proofs.Sides
+import Proofs.Float.Close
+import Proofs.Quick
