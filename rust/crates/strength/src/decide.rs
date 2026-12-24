@@ -111,6 +111,11 @@ impl LimitRange {
         self.careful
     }
 
+    /// Bars may have carried nothing, so nothing holds by it
+    pub(crate) fn is_nothing(self) -> bool {
+        self.careful <= f64::MIN_POSITIVE
+    }
+
     /// Above this it breaks
     pub fn average(self) -> f64 {
         self.average

@@ -148,6 +148,9 @@ impl Known<'_> {
         }
         // a push that brings the part nearer to jumping aside also bends it more
         let more_bent = 1.0 / (1.0 - aside.min(STAYS));
+        // a limit that may be nothing is used without end, so no other place is the weakest one
+        let mut is_endless = false;
+        let mut breaks = false;
         let mut used: f64 = (turned / TURNS).max(aside / STAYS) / more;
         for (k, limit) in limits.into_iter().enumerate() {
             let Some(limit) = limit else {
@@ -167,6 +170,8 @@ impl Known<'_> {
             let plain = stress.high() / more_bent;
             used = used.max(plain / limit.careful() + aside / more);
             let uses = Range::new(stress.low() * share, stress.high() * share);
+            breaks |= finding == Finding::Stands(Standing::Above);
+            is_endless |= uses.is_none() || limit.is_nothing();
             if let Some(uses) = uses
                 && out.weakest.is_none_or(|w| w.uses.high() < uses.high())
             {
@@ -178,6 +183,7 @@ impl Known<'_> {
                 });
             }
         }
+        out.weakest = out.weakest.filter(|_| breaks || !is_endless);
         if let (Some(most), Some(far), false) = (q.most_move(), out.far, is_long) {
             let most = most.get().in_mm();
             used = used.max(far.high() / most / safety);

@@ -317,6 +317,39 @@ fn an_answer_names_the_missing_layers() {
     );
 }
 
+/// Bars that lie far apart may have carried nothing. The answer names them and does not point at another
+/// place that is well inside its limit
+#[test]
+fn an_answer_names_bars_that_leave_nothing_sure() {
+    let mut wide = measured(Property::Strength(
+        Pulled::AcrossLayers,
+        Values::Average {
+            of: mpa(45.0),
+            spread: apart(16.0, Known::Is(Meaning::StandardDeviation)),
+            weakest: Known::NotSaid,
+        },
+    ));
+    wide.source.document = "wide apart".into();
+    let good = [
+        measured(Property::Strength(CROSSED, average(60.0))),
+        measured(Property::Strength(Pulled::AcrossLayers, average(45.0))),
+        measured(Property::Stiffness(CROSSED, average(2000.0))),
+    ];
+    let holds = arm(profile(good.to_vec())).unwrap().answer();
+    assert_eq!(holds.verdict(), Verdict::Holds);
+    let all = good.into_iter().chain([wide]).collect();
+    let answer = arm(profile(all)).unwrap().answer();
+    assert_eq!(answer.verdict(), Verdict::NotClear);
+    let [Gap::Evidence { need, unfit }] = answer.gaps() else {
+        panic!("{:?}", answer.gaps());
+    };
+    assert_eq!(*need, Need::AcrossLayers);
+    assert_eq!(unfit.len(), 1);
+    assert_eq!(unfit[0].source.document, "wide apart");
+    assert_eq!(unfit[0].reasons, [Unfit::NothingSure]);
+    assert_eq!(answer.weakest(), None);
+}
+
 #[test]
 fn another_grade_is_another_plastic() {
     let of = |grade: &str| {
@@ -671,7 +704,7 @@ fn a_spread_counts_by_what_the_source_calls_it() {
     // the error of the average of 5 bars, which lie 17.9 MPa apart then, so that nothing is left
     let limit = of(Known::NotSaid);
     assert!(!limit.carries());
-    assert_eq!(reasons(limit.gaps()[0].clone()), [Unfit::NoSpread]);
+    assert_eq!(reasons(limit.gaps()[0].clone()), [Unfit::NothingSure]);
     let of_five = |by, bars| {
         let values = Values::Average {
             of: mpa(45.0),

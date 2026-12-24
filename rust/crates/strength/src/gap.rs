@@ -142,8 +142,10 @@ pub enum Unfit {
     NotFound,
     /// The source does not say whether the number is an average
     NoStatistic,
-    /// Nobody says how far the bars lie apart, or they lie so far apart that nothing is left
+    /// Nobody says how far the bars lie apart
     NoSpread,
+    /// The bars lie so far apart that some may have carried nothing
+    NothingSure,
     /// The test was shorter than the load stays
     TooShort,
     /// The bars broke
@@ -201,6 +203,9 @@ impl fmt::Display for Unfit {
             ),
             Self::NotFound => f.write_str("nobody has found it in its source"),
             Self::NoSpread => f.write_str("nothing says how far the bars may lie apart"),
+            Self::NothingSure => {
+                f.write_str("the bars lie so far apart that they leave no strength that is sure")
+            }
             Self::NoStatistic => {
                 f.write_str("the source does not say whether the number is an average")
             }
