@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use bloodcad_kernel::{self as kernel, HeightMapError, TextureEnd, Tolerance};
+use bloodcad_kernel::{self as kernel, HeightMapError, TextureEnd, TextureShape, Tolerance};
 use bloodcad_units::{Angle, Length, Quantity};
 
 use super::Skin;
@@ -182,6 +182,7 @@ pub struct Textured {
     /// How far the steepest cell leans out over the ones below it when the part stands upright, with
     /// the up direction of the skin upwards
     pub overhang: Angle,
+    pub(super) shape: Arc<TextureShape>,
 }
 
 impl Textured {
@@ -193,6 +194,7 @@ impl Textured {
             triangles: t.triangles,
             margin: Length::mm(t.margin),
             overhang: Angle::degrees(t.overhang),
+            shape: Arc::new(t.shape),
             solid: Solid(Arc::new(t.solid)),
         }
     }

@@ -1,0 +1,211 @@
+//! Curves in space against their formulas
+
+use std::f64::consts::PI;
+
+use bloodcad_kernel::{
+    Affine, Direction, Hand, Loop, ORIGIN, Plane, PlaneName, RectanglePosition, ShapeErrorKind,
+    Tolerance, TurnOptions, V3, Wire, v3,
+};
+
+fn is_near(a: f64, b: f64, slack: f64) -> bool {
+    (a - b).abs() <= slack
+}
+
+#[track_caller]
+fn assert_at(p: V3, wanted: V3, slack: f64) {
+    assert!((p - wanted).len() <= slack, "{p:?} and not {wanted:?}");
+}
+
+fn kind<T: std::fmt::Debug>(r: Result<T, bloodcad_kernel::ShapeError>) -> ShapeErrorKind {
+    r.unwrap_err().kind
+}
+
+#[test]
+fn helices_climb_and_turn_as_their_formula() {
+    let screw = Wire::helix(2.0, 5.0, 3.0, Hand::Right, TurnOptions::default()).unwrap();
+    let slope = (9.0 + 1.0 / (PI * PI)).sqrt();
+    assert!(is_near(screw.length(), 5.0 * PI * slope, 1e-9));
+    assert_at(screw.first_place(), v3(3.0, 0.0, 0.0), 1e-12);
+    assert_at(screw.last_place(), v3(-3.0, 0.0, 5.0), 1e-9);
+    // halfway up, after one and a quarter turns
+    assert_at(screw.at(0.5).unwrap(), v3(0.0, 3.0, 2.5), 1e-9);
+    let way = v3(-3.0 / slope, 0.0, 1.0 / PI / slope);
+    assert_at(screw.tangent(0.5).unwrap().vector(), way, 1e-9);
+    let raised = TurnOptions {
+        at: v3(0.0, 0.0, 1.0),
+        ..TurnOptions::default()
+    };
+    let left = Wire::helix(2.0, 5.0, 3.0, Hand::Left, raised).unwrap();
+    assert_at(left.at(0.5).unwrap(), v3(0.0, -3.0, 3.5), 1e-9);
+    // a tiny part of one turn is still a curve
+    let start = Wire::helix(1e6, 1e-4, 1.0, Hand::Right, TurnOptions::default()).unwrap();
+    assert_eq!(start.curves().len(), 1);
+    assert!(is_near(start.length(), 1e-4, 1e-12));
+    assert!(is_near(start.last_place().z, 1e-4, 1e-15));
+
+    let flat = Wire::helix(0.0, 5.0, 3.0, Hand::Right, TurnOptions::default());
+    assert_eq!(kind(flat), ShapeErrorKind::Degenerate);
+    let endless = Wire::helix(1e-3, 50.0, 3.0, Hand::Right, TurnOptions::default());
+    assert_eq!(kind(endless), ShapeErrorKind::TooFine);
+    assert_eq!(kind(screw.at(1.5)), ShapeErrorKind::OutOfReach);
+}
+
+#[test]
+fn circles_start_where_their_axis_says() {
+    let ring = Wire::circle(
+        2.0,
+        TurnOptions {
+            at: v3(1.0, 0.0, 0.0),
+            axis: Direction::X,
+            x: None,
+        },
+    )
+    .unwrap();
+    assert!(ring.is_closed() && is_near(ring.length(), 4.0 * PI, 1e-12));
+    assert!(is_near(ring.at(0.3).unwrap().x, 1.0, 1e-12));
+    let half = 0.5f64.sqrt();
+    let slanted = |v| Direction::new(v).unwrap();
+    for (axis, start) in [
+        (Direction::X, v3(0.0, 0.0, 1.0)),
+        (Direction::Y, v3(0.0, 0.0, 1.0)),
+        (Direction::Z, v3(1.0, 0.0, 0.0)),
+        (Direction::X.reversed(), v3(0.0, 0.0, -1.0)),
+        (Direction::Y.reversed(), v3(0.0, 0.0, -1.0)),
+        (Direction::Z.reversed(), v3(-1.0, 0.0, 0.0)),
+        (slanted(v3(1.0, 1.0, 1.0)), v3(half, 0.0, -half)),
+        (slanted(v3(-1.0, 5.0, 5.0)), v3(0.0, half, -half)),
+    ] {
+        let options = TurnOptions {
+            axis,
+            ..TurnOptions::default()
+        };
+        assert_at(
+            Wire::circle(1.0, options).unwrap().first_place(),
+            start,
+            1e-12,
+        );
+    }
+    let turned = TurnOptions {
+        x: Some(Direction::Y),
+        ..TurnOptions::default()
+    };
+    let bow = Wire::ellipse_arc(4.0, 2.0, 0.0, 90.0, turned).unwrap();
+    assert_at(bow.first_place(), v3(0.0, 4.0, 0.0), 1e-12);
+    assert_at(bow.last_place(), v3(-2.0, 0.0, 0.0), 1e-12);
+}
+
+#[test]
+fn arcs_run_through_their_points() {
+    let arc = Wire::arc_through(v3(1.0, 0.0, 1.0), v3(0.0, 1.0, 1.0), v3(-1.0, 0.0, 1.0)).unwrap();
+    assert!(is_near(arc.length(), PI, 1e-12));
+    assert_at(arc.tangent(0.5).unwrap().vector(), v3(-1.0, 0.0, 0.0), 1e-9);
+    let turn = Wire::tangent_arc(ORIGIN, Direction::Z, v3(2.0, 0.0, 2.0)).unwrap();
+    assert!(is_near(turn.length(), PI, 1e-12));
+    assert_at(turn.tangent(1.0).unwrap().vector(), v3(1.0, 0.0, 0.0), 1e-9);
+    let straight = Wire::arc_through(ORIGIN, v3(1.0, 0.0, 0.0), v3(2.0, 0.0, 0.0));
+    assert_eq!(kind(straight), ShapeErrorKind::StraightArc);
+    let ahead = Wire::tangent_arc(ORIGIN, Direction::Z, v3(0.0, 0.0, 2.0));
+    assert_eq!(kind(ahead), ShapeErrorKind::StraightArc);
+    // facets of a circle stay within the tolerance
+    let circle = Wire::circle(10.0, TurnOptions::default()).unwrap();
+    let points = circle.points(Tolerance::new(0.05, 30.0).unwrap()).unwrap();
+    assert!(points.len() > 12);
+    for w in points.windows(2) {
+        assert!(10.0 - ((w[0] + w[1]) * 0.5).len() <= 0.05);
+    }
+    // more points than any curve may have are refused, and not left out
+    let wide = Wire::circle(500.0, TurnOptions::default()).unwrap();
+    let fine = wide.points(Tolerance::new(0.00002, 8.0).unwrap());
+    assert_eq!(kind(fine), ShapeErrorKind::TooFine);
+}
+
+#[test]
+fn wires_join_in_any_order() {
+    let a = Wire::line(ORIGIN, v3(3.0, 0.0, 0.0)).unwrap();
+    let b = Wire::lines(&[v3(3.0, 4.0, 0.0), v3(3.0, 0.0, 0.0)]).unwrap();
+    let w = Wire::joined(&[a.clone(), b]).unwrap();
+    assert_eq!(w.last_place(), v3(3.0, 4.0, 0.0));
+    assert!(is_near(w.length(), 7.0, 1e-12) && !w.is_closed());
+    assert_at(w.at(5.0 / 7.0).unwrap(), v3(3.0, 2.0, 0.0), 1e-9);
+    let away = Wire::line(v3(9.0, 0.0, 0.0), v3(9.0, 9.0, 0.0)).unwrap();
+    assert_eq!(kind(Wire::joined(&[a, away])), ShapeErrorKind::Apart);
+    assert_eq!(kind(Wire::joined(&[])), ShapeErrorKind::Nothing);
+
+    // the sides of a hexagon in a wrong order and with one turned round, from the start of the
+    // first one
+    let p = [
+        v3(4.0, 0.0, 0.0),
+        v3(6.0, 2.0, 1.0),
+        v3(5.0, 5.0, 0.0),
+        v3(2.0, 6.0, 0.0),
+        v3(0.0, 3.0, 2.0),
+        v3(1.0, 1.0, 0.0),
+    ];
+    let side = [(2, 3), (5, 0), (4, 3), (0, 1), (4, 5), (1, 2)]
+        .map(|(i, j)| Wire::line(p[i], p[j]).unwrap());
+    let ring = Wire::joined(&side).unwrap();
+    assert!(ring.is_closed() && ring.curves().len() == 6);
+    for (k, c) in ring.curves().iter().enumerate() {
+        assert_eq!(c.from_point(), p[(k + 2) % 6]);
+    }
+    // an open wire whose first piece lies in its middle
+    let open = Wire::joined(&[side[0].clone(), side[3].clone(), side[5].clone()]).unwrap();
+    assert_eq!((open.first_place(), open.last_place()), (p[0], p[3]));
+    assert_eq!(open.curves().len(), 3);
+    // three pieces cannot leave one point
+    let star = [
+        side[0].clone(),
+        Wire::line(p[3], p[0]).unwrap(),
+        Wire::line(p[3], p[5]).unwrap(),
+    ];
+    assert_eq!(kind(Wire::joined(&star)), ShapeErrorKind::Apart);
+}
+
+#[test]
+fn smooth_wires_have_no_corner_at_their_points() {
+    let points = [
+        ORIGIN,
+        v3(1.0, 2.0, 3.0),
+        v3(4.0, 2.0, 0.0),
+        v3(6.0, 0.0, 1.0),
+    ];
+    let loose = Wire::through(&points).unwrap();
+    assert_eq!(loose.curves().len(), 3);
+    assert_eq!(loose.curves()[1].from_point(), points[1]);
+    let ring = Wire::ring_through(&points).unwrap();
+    assert!(ring.is_closed() && ring.curves().len() == 4);
+    for w in [loose.curves(), ring.curves()] {
+        for c in w.windows(2) {
+            let turn = c[0].tangent(1.0).vector() - c[1].tangent(0.0).vector();
+            assert!(turn.len() < 1e-9);
+        }
+    }
+    let seam = ring.curves()[3].tangent(1.0).vector() - ring.curves()[0].tangent(0.0).vector();
+    assert!(seam.len() < 1e-9);
+    let straight: Vec<V3> = (0..5).map(|x| v3(f64::from(x), 0.0, 0.0)).collect();
+    let five = Wire::bezier(&straight).unwrap();
+    assert!(is_near(five.length(), 4.0, 1e-9));
+    assert_eq!(
+        kind(Wire::through(&[ORIGIN, ORIGIN])),
+        ShapeErrorKind::Degenerate
+    );
+    assert_eq!(
+        kind(Wire::ring_through(&points[..2])),
+        ShapeErrorKind::Degenerate
+    );
+}
+
+#[test]
+fn sketches_become_wires_on_a_plane() {
+    let xz = Plane::named(PlaneName::Xz, 0.0).unwrap();
+    let up = Loop::rectangle(2.0, 4.0, RectanglePosition::default())
+        .unwrap()
+        .on(xz);
+    assert!(up.is_closed());
+    let high = up.bounds(Tolerance::STANDARD).unwrap().high;
+    assert!(is_near(high.z, 2.0, 1e-12));
+    let moved = up.moved(Affine::shift(v3(0.0, 1.0, 0.0))).unwrap();
+    assert!(is_near(moved.first_place().y, 1.0, 1e-12));
+    let flat = up.moved(Affine::scale(1.0, 0.0, 1.0, ORIGIN));
+    assert_eq!(kind(flat), ShapeErrorKind::Singular);
+}

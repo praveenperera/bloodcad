@@ -49,8 +49,8 @@ pub(super) struct Patch {
 }
 
 /// The surface below each area of a drawing, with the smallest cosine of its slope
-struct Below {
-    patches: Vec<Patch>,
+pub(super) struct Below {
+    pub(super) patches: Vec<Patch>,
     cosine: f64,
 }
 
@@ -259,7 +259,7 @@ impl Solid {
     }
 
     /// The surface below each area of a drawing
-    fn patches_below(
+    pub(super) fn patches_below(
         &self,
         drawing: &[Profile],
         plane: Plane,
