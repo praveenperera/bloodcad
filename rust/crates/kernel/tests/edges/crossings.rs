@@ -2,9 +2,10 @@
 
 use std::f64::consts::{PI, TAU};
 
-use bloodcad_kernel::trig::{atan2, cos, sin, tan};
+use bloodcad_kernel::trig::{atan2, tan};
 use bloodcad_kernel::{
-    Affine, Direction, ORIGIN, Path, Profile, RoundOptions, Solid, V3, cone, revolve, v2, v3,
+    Affine, Direction, FilletRoom, ORIGIN, Path, Profile, RoundOptions, Solid, V3, cone, revolve,
+    v2, v3,
 };
 
 use super::foot::round_at_crossing;
@@ -142,15 +143,15 @@ fn a_round_runs_on_over_a_shallow_crease() {
     assert_near(gone, TAU * (20.0 - 2.0 * MIDDLE) * area, 0.02 * gone);
 }
 
-/// A pipe of 24 mm with an arm of 18 mm that leans over by some degrees, and the edges between them
-fn leaning_arm(degrees: f64) -> (Solid, Vec<V3>) {
-    let arm = rod(9.0, 50.0, ORIGIN)
+/// A pipe with an arm that leans over by some degrees, by their radii, and the edges between them
+fn leaning_arm([pipe, arm]: [f64; 2], degrees: f64) -> (Solid, Vec<V3>) {
+    let arm = rod(arm, 50.0, ORIGIN)
         .moved(Affine::turn_y(degrees))
         .unwrap();
-    let s = bar(12.0, 80.0, Direction::X).union(&arm).unwrap();
+    let s = bar(pipe, 80.0, Direction::X).union(&arm).unwrap();
     // the crotch lies on the pipe, away from its ends and from the end of the arm
     let crotch = places_on_edges(&s, |p| {
-        p.x.abs() < 39.0 && (v3(0.0, p.y, p.z).len() - 12.0).abs() < 0.1
+        p.x.abs() < 39.0 && (v3(0.0, p.y, p.z).len() - pipe).abs() < 0.1
     });
     (s, crotch)
 }
@@ -158,14 +159,32 @@ fn leaning_arm(degrees: f64) -> (Solid, Vec<V3>) {
 #[test]
 fn a_round_that_would_come_back_into_itself_is_refused() {
     // in the narrow side of the crotch a large ball turns on the spot and cuts into its own round
-    let (slanted, crotch) = leaning_arm(45.0);
+    let (slanted, crotch) = leaning_arm([12.0, 9.0], 45.0);
     assert_no_room(round(&slanted, &crotch, 8.0));
     // a smaller one fits, and so does a large one around an arm that stands upright
     let made = sound(round(&slanted, &crotch, 5.0));
     assert!(made.volume() > slanted.volume() + 100.0);
-    let (upright, foot) = leaning_arm(0.0);
+    let (upright, foot) = leaning_arm([12.0, 9.0], 0.0);
     let made = sound(round(&upright, &foot, 5.0));
     let exact = round_at_crossing(12.0, 9.0, 5.0);
     assert_near(made.volume() - upright.volume(), exact, facets(9.0, 5.0));
     assert!(exact > 4.0 * PI);
+}
+
+#[test]
+fn the_sharp_tip_of_a_crotch_is_no_corner() {
+    // facets turn by 30 degrees at the tip of an arm that lies this low. Two rounds that end there
+    // like at a corner know nothing of each other, and would cut in by up to 0.8 mm
+    let (s, crotch) = leaning_arm([8.0008, 3.6248], 56.081_156);
+    let too_large = 6.5857;
+    assert_no_room(round(&s, &crotch, too_large));
+    let edges = s.edges_at(&crotch).unwrap();
+    let room = s.fillet_room(&edges, too_large, STANDARD).unwrap();
+    let FilletRoom::Limited { radius, at } = room else {
+        panic!("{too_large} mm have room");
+    };
+    assert!(radius > 1.0 && radius < too_large, "{radius}");
+    let away = v3(0.0, at.y, at.z).len();
+    assert!((away - 8.0).abs() < 0.02 && at.x > 5.0, "{at:?}");
+    assert!(sound(round(&s, &crotch, radius)).volume() > s.volume());
 }

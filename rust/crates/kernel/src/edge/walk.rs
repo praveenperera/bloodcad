@@ -99,11 +99,10 @@ impl Solid {
         (height > SPECK).then_some(normal)
     }
 
-    /// The turn from one surface to the other at a side, as a sine with the sign of `bulge`
+    /// The ways out of the material on both sides of a side between two faces, from their surfaces
     ///
-    /// Where a flat angle hides between the facets of two round faces, only their surfaces tell.
     /// `None` when one is not known
-    fn true_bulge(&self, h: Side) -> Option<f64> {
+    fn outward_beside(&self, h: Side) -> Option<[V3; 2]> {
         let of = &self.faces().of;
         let other = self.pair()[h];
         // most sides lie inside of one face
@@ -111,8 +110,15 @@ impl Solid {
             return None;
         }
         let middle = midway(self.corner(h), self.corner(h.after()));
-        let a = self.outward_at(h, middle)?;
-        let b = self.outward_at(other, middle)?;
+        Some([self.outward_at(h, middle)?, self.outward_at(other, middle)?])
+    }
+
+    /// The turn from one surface to the other at a side, as a sine with the sign of `bulge`
+    ///
+    /// Where a flat angle hides between the facets of two round faces, only their surfaces tell.
+    /// `None` when one is not known, or when they turn by more than a sine can tell
+    fn true_bulge(&self, h: Side) -> Option<f64> {
+        let [a, b] = self.outward_beside(h)?;
         if a.dot(b) <= 0.0 {
             return None;
         }
@@ -132,7 +138,11 @@ impl Solid {
     pub(crate) fn is_one_curve(&self, h: Side, k: Side) -> bool {
         let of = &self.faces().of;
         let pair = self.pair();
-        let is_edge = |h| self.true_bulge(h).is_some_and(|b| b.abs() >= FLAT_EDGE);
+        // in a sharp crotch the surfaces turn by more than a right angle
+        let is_edge = |h| {
+            self.outward_beside(h)
+                .is_some_and(|[a, b]| a.dot(b) <= 0.0 || a.cross(b).len() >= FLAT_EDGE)
+        };
         of[h.triangle()] == of[k.triangle()]
             && of[pair[h].triangle()] == of[pair[k].triangle()]
             && is_edge(h)

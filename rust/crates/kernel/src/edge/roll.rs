@@ -14,7 +14,7 @@ use crate::surface::beside::squared;
 use crate::tolerance::{SPECK, Tolerance};
 use crate::topology::angle_between;
 use crate::tree::BoxTree;
-use crate::trig::tan;
+use crate::trig::{cos, tan};
 use crate::vector::V3;
 
 /// How far a round may be off the balls that leave it
@@ -75,12 +75,56 @@ impl Solid {
     }
 }
 
-/// How far facets move a ball that rolls over them
-///
-/// That is as much as they sag, but a shallow crease between wide faces is not a facet. Finer
-/// facets on the round itself change nothing
-fn facet_slack(tolerance: Tolerance, row: &[EdgeCut], sag: f64) -> f64 {
-    tolerance.chord.max(sag.min(0.05 * widest_of(row)))
+/// How far a ball may reach into a round at each of its sections, or lie off it
+#[derive(Clone, Copy, Debug)]
+struct Slack {
+    chord: f64,
+    /// How far facets stand off their curve
+    sag: f64,
+    /// The most that facets count for
+    most: f64,
+    more: f64,
+}
+
+impl Slack {
+    fn even(by: f64) -> Self {
+        Self {
+            chord: by,
+            sag: 0.0,
+            most: 0.0,
+            more: 0.0,
+        }
+    }
+
+    /// As far as facets move a ball that rolls over them
+    ///
+    /// That is as much as they sag, but a shallow crease between wide faces is not a facet. Finer
+    /// facets on the round itself change nothing
+    fn on_facets(tolerance: Tolerance, row: &[EdgeCut], sag: f64) -> Self {
+        Self {
+            chord: tolerance.chord,
+            sag,
+            most: 0.05 * widest_of(row),
+            more: 0.0,
+        }
+    }
+
+    fn and(self, more: f64) -> Self {
+        Self { more, ..self }
+    }
+
+    /// The slack at a section
+    ///
+    /// Out of a narrow crotch, facets push a ball by more than they are off themselves. Where they
+    /// are finer than the tolerance, there is room for that already
+    fn at(self, cut: &EdgeCut) -> f64 {
+        let moved = if self.sag > self.chord {
+            self.sag / cos(cut.angle() / 2.0)
+        } else {
+            self.sag
+        };
+        self.chord.max(moved.min(self.most)) + self.more
+    }
 }
 
 fn widest_of(row: &[EdgeCut]) -> f64 {
@@ -129,20 +173,20 @@ impl Rolled<'_> {
     fn is_left_by_a_ball(&self, is_outside: bool, sags: Sags, within: BallSlack) -> bool {
         let tolerance = self.room.tolerance;
         let part = self.part();
-        let on_facets = facet_slack(tolerance, part, sags.most());
+        let on_facets = Slack::on_facets(tolerance, part, sags.most());
         let is_even = part.iter().all(|x| x.radius == part[0].radius);
         // a ball on facets lies as far off the round as they stand off their curves, and says
         // nothing against one that is exact
         if is_even && self.is_exact(is_outside, sags.most()) {
-            return !self.is_cut_into(on_facets + sags.left + sags.right);
+            return !self.is_cut_into(on_facets.and(sags.sum()));
         }
         let half = 0.5 * tolerance.chord;
         let (slack, more) = match within {
             // where the facets of both sides together stand off their curves by more than the
             // tolerance, a ball on them tells no more about the round
             BallSlack::Tight if sags.sum() > tolerance.chord => (on_facets, half),
-            BallSlack::Tight => (half, half),
-            BallSlack::Facets(share) => (on_facets + share * widest_of(part), tolerance.chord),
+            BallSlack::Tight => (Slack::even(half), half),
+            BallSlack::Facets(share) => (on_facets.and(share * widest_of(part)), tolerance.chord),
         };
         // a ball that grows on its way leaves another shape, for which only the first of the two is
         // known
@@ -150,7 +194,7 @@ impl Rolled<'_> {
     }
 
     /// Whether a ball that touches both faces reaches deeper than `slack` into the round
-    fn is_cut_into(&self, slack: f64) -> bool {
+    fn is_cut_into(&self, slack: Slack) -> bool {
         let mut balls: Vec<(V3, f64)> = Vec::new();
         for k in self.piece.sections() {
             let ground = self.room.at(self.piece, k);
@@ -168,7 +212,7 @@ impl Rolled<'_> {
         let around = BoxTree::new(boxes.collect());
         let (mut stack, mut found) = (Vec::new(), Vec::new());
         for cut in self.row {
-            let facets = cut.facets(self.room.tolerance);
+            let (facets, slack) = (cut.facets(self.room.tolerance), slack.at(cut));
             // how far the center moves off the edge for each mm of radius
             let steep = if cut.radius > 0.0 {
                 cut.center.len() / cut.radius
@@ -199,12 +243,13 @@ impl Rolled<'_> {
     /// At the sections and halfway between two of them it has to be as close as facets are
     fn is_exact(&self, is_outside: bool, sag: f64) -> bool {
         let tolerance = self.room.tolerance;
-        let slack = facet_slack(tolerance, self.part(), sag);
+        let slack = Slack::on_facets(tolerance, self.part(), sag);
         let reach = 2.0 * (tolerance.chord + sag);
         let mut last: Option<(Vec<V3>, Vec<RollingBall>)> = None;
         for k in self.piece.sections() {
             let ground = self.room.at(self.piece, k);
             let (cut, r) = (&self.row[k], self.row[k].radius);
+            let slack = slack.at(cut);
             let [ones, twos] = cut.contacts().map(|p| ground.surfaces_near(p, reach));
             // where one surface goes on smoothly into the next, the ball may touch either
             let balls: Vec<RollingBall> = ones
@@ -240,17 +285,20 @@ impl Rolled<'_> {
     ///
     /// `is_cut_into` finds what lies inside of a ball. This finds what no ball comes to, at the
     /// sections and halfway between two of them, where facets may lie off by `more`
-    fn stays_on_balls(&self, slack: f64, more: f64) -> bool {
+    fn stays_on_balls(&self, slack: Slack, more: f64) -> bool {
         let row = self.row;
         let mut balls: Vec<Option<RolledBall>> = vec![None; row.len()];
         let mut facets = FEW;
         for k in self.piece.sections() {
-            balls[k] = self.room.at(self.piece, k).ball_of(&row[k], slack);
+            balls[k] = self
+                .room
+                .at(self.piece, k)
+                .ball_of(&row[k], slack.at(&row[k]));
             facets = facets.max(row[k].facets(self.room.tolerance));
         }
         let mut last: Option<(Vec<V3>, RolledBall)> = None;
         for k in self.piece.sections() {
-            let r = row[k].radius;
+            let (r, slack) = (row[k].radius, slack.at(&row[k]));
             // a section without a ball of its own is measured from the one before it, or behind it
             let beside = [k, k.saturating_sub(1), k + 1];
             let Some(ball) = beside.iter().find_map(|&j| balls.get(j).copied().flatten()) else {
