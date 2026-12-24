@@ -28,6 +28,7 @@ mod file_mesh;
 mod flat_face;
 mod fold;
 mod font;
+mod frame;
 mod freeform;
 mod gap;
 mod hull;
@@ -103,6 +104,9 @@ pub use file_mesh::{FileError, FileMesh};
 pub use flat_face::triangles_of_face;
 pub use fold::find_fold;
 pub use font::{Font, FontError};
+pub use frame::{
+    BarRadius, FrameBodies, FrameError, FrameErrorKind, FrameOptions, frame, rod, rod_lean,
+};
 pub use freeform::error::{FreeformError, FreeformErrorKind};
 pub use freeform::{
     ControlOptions, FreePatch, FreeSurface, GuidedLoftOptions, LineEnds, LoftEnd, PatchOptions,
