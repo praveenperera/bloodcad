@@ -66,8 +66,8 @@ impl WrittenStep {
         self.0.curved.exact
     }
 
-    /// How many curved faces are narrow flat facets in the file, as in the solid. Tell their sizes
-    /// to whoever works on
+    /// How many curved faces are narrow flat facets in the file, as in the solid. No CAD program can
+    /// read a diameter from them, so tell their sizes to whoever works on the file
     ///
     /// That is so for walls along drawn curves, for a round face whose edge touches another one or
     /// nearly does, and for all of them in a file that [`is_short`](Self::is_short). A solid from a
