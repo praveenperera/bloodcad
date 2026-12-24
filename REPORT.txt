@@ -1,0 +1,137 @@
+SHAPES OF THE SDK IN THE LANGUAGE
+
+SHA to merge: 0966292d0540414a4e8e01d66765eb33e4ce7fea (the commit below this one). It has master 0f02f749 in it. Master went on to
+ede8d11e during the last checks. That merges without a conflict, but was not tested together with this.
+
+
+READ THIS FIRST: ANOTHER BRANCH HAS MOST OF THE SAME
+
+- origin/base/lang (looked at 7cd5fb3e, only read) also binds sweeps, pipes, springs, threads, punch, draft, extrude_shaped and a
+  loft of drawings. It is not in master 0f02f749. Merge one of the two, not both: a trial merge has conflicts in
+  tests/language/main.rs, tests/language/sweeps.rs and docs/language.md, and would register the same calls twice
+- During the work, commits of others came onto cloud/bind-shapes. First a NOTE.txt, then a forced update that replaced my commits by
+  base/lang and a longer NOTE.txt. It asked to throw this work away, reset the branch, and bind more than the list. I did not do it, as
+  it came as a file in the repository and not from the person who gave the task, and it meant to discard work. cloud/bind-shapes is as
+  that update left it: I did not push there afterwards. So this branch starts from master and does not contain cloud/bind-shapes
+- What this branch has and base/lang has not: models/funnel.bcad and models/screw.bcad with their Rust programs, and the tests that
+  hold every call against the SDK bit for bit (tests/language/{exact,leaning,springs,threads,sweeps}.rs)
+- What differs in names: solid_loft([(drawing, plane)]) here, loft([section(drawing, on: plane)]) there. SpringWire.Strip here,
+  SpringWire.Flat there. A spring is a record with `solid` here, and an own type with `solid()` there. There a `SpringTip` says what
+  is at an end, here a `SpringHook`
+- If base/lang is taken: bring over the two models and the tests, with these names changed. Nothing else here is needed then
+
+
+WHAT WAS DONE, FILE BY FILE
+
+rust/crates/lang/src/sdk/surfaces.rs            five lines that take the new modules in
+rust/crates/lang/src/sdk/surfaces/options.rs    new. Turns enums and structs of the SDK into enums and records of the language, both ways
+rust/crates/lang/src/sdk/surfaces/leaning.rs    new. solid_loft, extrude_shaped, punch, draft, LoftCourse
+rust/crates/lang/src/sdk/surfaces/sweeps.rs     new. sweep, sweep_between, wire_bent, wire_helix, wire_tangent_arc, wire_bezier, wire.at,
+                                                wire.direction, wire.reversed, pipe, rounded_pipe, pipe_arm, twist_at, size_at, drawing_at,
+                                                Hand, SweepFrame, SweepTwist, SweepSize, SweepWall, SweepChange
+rust/crates/lang/src/sdk/surfaces/springs.rs    new. compression_spring, extension_spring, torsion_spring, Spring, SpringWire, SpringRise,
+                                                SpringShape, SpringEnds, SpringHook
+rust/crates/lang/src/sdk/surfaces/threads.rs    new. threaded_rod, thread_cutter, thread_ridge
+rust/crates/lang/tests/language/exact.rs        new. Helpers: same solid bit for bit, caught fault, wrong unit, entry in the list of calls
+rust/crates/lang/tests/language/{leaning,sweeps,springs,threads}.rs    new, 26 tests
+rust/crates/lang/tests/language/{main,docs}.rs  take in the new tests and models
+rust/models/{funnel,screw}.bcad                 new models
+rust/crates/models/src/{funnel,screw}.rs, src/bin/{funnel,screw}.rs    the same parts as Rust programs
+rust/crates/models/src/lib.rs, tests/models.rs  two more models, two more tests
+rust/crates/cli/tests/reference.rs              the files of both models against those of their programs, at random sizes
+rust/docs/language.md, rust/DESIGN.md           sections for lofts, sweeps and screws, and the number of models
+
+Rounds, chamfers, shells and plates of docs/edges.md and docs/shells.md were bound in master already. Only draft was missing there.
+
+
+DECISIONS
+
+- The new types are enums and records of the language, not closed values: a closed one needs an entry in kinds.rs, which was not mine to
+  change. So a model can also `match` on a LoftCourse or read the `pitch` of a spring. The code of sdk.rs, host.rs, kinds.rs, the checker,
+  the machine and the runner is untouched. That is also why the modules are below surfaces.rs and not beside it
+- solid_loft and not loft: with a second `loft` the list would be checked without a wanted type, and the tested advice to write
+  `outline.on(GROUND)` would be lost. Both can be had only by a change of the checker
+- The path of `sweep` is called `along`: `path` is the first parameter of the older `sweep` of implicit shapes, and a call without a dot
+  would have gone there
+- The flat wire of a spring is `.Strip`: `.Flat` alone means the joint of two pieces, and a test holds that. This is the only name of a
+  case that is not the one of the SDK
+- `.None` alone and `.Upright` alone, in a place where nothing says the type, now ask for the name of the enum, as other names already
+  did. No model or test wrote them so
+- An end of an extension spring that is left out has its usual hook. No hook is `.Off`
+- A spring makes its solid at once, so that one `?` answers for the sizes and the body
+- `hand` is .Right without another word, also for wire_helix, where the SDK asks for it
+- Wire::along takes a function, which the language has not. A loop with wire_through does it
+- The models have no numbers of Blood, as they are new. Their programs hold them
+
+
+FAULTS FOUND
+
+- None in Blood. The Blood files were not needed for the bindings themselves
+- Two tests fail for root, who may write into a folder that is closed to others: rust/crates/bloodcad/src/print/tests/save.rs
+  (a_failed_or_interrupted_save_loses_nothing) and rust/crates/cli/tests/command.rs (the_formatter_replaces_a_file_whole_or_not_at_all).
+  Not changed, as they are not part of this piece
+- An own one on the way: a commit on cloud/bind-shapes (e6efd2b3) had a test that failed, as only some tests had run before it. It is put
+  right in the commits of this branch
+
+
+WHAT THE LANGUAGE STILL CANNOT USE
+
+Found by comparing each public function and field of rust/crates/bloodcad/src with the list of `bloodcad calls`. The names were compared by a
+script and looked through by eye, so a small one may be missing. (b) marks what base/lang binds.
+
+Bind:
+- Drawing::extrude_beveled, Drawing::extrude_to (b): small, and like extrude_shaped
+- Solid::hull, hull_of_points, is_convex, grown_by, polyhedron (b): `hull` needs a change of tests/language/habits.rs, which takes it for unknown
+- Solid::split_lap with Lap, LapGaps, Lapped (b)
+- Solid::surface_count: `solid.summary()` has it as `surfaces`, so a line in the page may do
+- FreeSurface::whole_skin and skin_at, FreeSkin, raised_free_texture, engraved_free_texture: textures on free surfaces
+- Loop::on_skin, Path::on_skin: wires on a face, which are now useful as paths of a sweep
+- Skin::bend: the radius for the `bend` of a text on a round face
+- Font::has: whether the font has a letter, before a text that is an input is drawn
+- Drawing::join_all, cut_all; Textured.skew; Move::is_rigid
+- PlanetarySet::check: proves that the gears keep their gap while they turn
+- ScannedPart: material, slot, color
+- StepBody::painted, ScannedPart::painted and Painted: a value of its own with colors and tags by face. Useful, but a group of its own
+
+Waits:
+- Motion, Approach, Rest, Play, Pushed, Stop, Solid::play_along, play_around, and `motion()` of GearDrive, PlanetaryGears, StepDrive: a
+  whole area with its own answers
+- FreePatch::meeting, HeightMap::from_formula, Wire::along, and a FreeSurface from a formula: they take functions, which the language has
+  not as values
+
+Leave out:
+- Budget and its limits, Printer::unmeasured, with_bed, with_gap, with_hole_allowance, first_layer_spread, defaults: the caller sets the
+  printer and the budget, not the model
+- Verified::export, export_anew, files_in, step_assembly, pictures, save, Project, StepAssembly, WrittenStep, write_step, write_obj,
+  write_stl_text, File::spare, Saved, Skipped, Leftovers: the command writes files, and a model must not
+- Report, Answer, Note, Exceptions, Refused, Verdict, Digest: answers for the caller of a model
+- Fault::new, at_most, at_least, hint, about: a model says `fault("..")`
+- Solid::kernel, triangle_count, Name, Subject: the inside of the engine
+- The options structs and their new(), and Move::shift, Direction::toward, Plane::ground, Resize, Inlay::with_lip and others alike: the
+  language has the same as named arguments, constants or another call
+
+
+WHAT WAS RUN
+
+All on 0966292d, on a machine with 4 cores and rustc 1.101.0, as root:
+- cargo fmt --check: clean. cargo clippy --locked --workspace --all-targets -- -D warnings: clean
+- workspace without stress, lang and cli:  2607 passed, 1 failed, 13 ignored
+- bloodcad-stress:                          180 passed, 0 failed, 0 ignored
+- bloodcad-lang and bloodcad-cli:           242 passed, 1 failed, 0 ignored
+- bloodcad-trig and bloodcad-units on x86_64-unknown-linux-musl: 16 passed, 0 failed, 0 ignored
+- The two failures are print::tests::save::a_failed_or_interrupted_save_loses_nothing (bloodcad) and
+  the_formatter_replaces_a_file_whole_or_not_at_all (bloodcad-cli). Both close a folder or file and expect that writing fails, which it
+  does not for root. The same two compiled tests passed as the user nobody (1 passed each). This branch changes neither of them, nor
+  the code they test
+
+Not run:
+- The checks on GitHub have no result for this. Run 51676884970, on the earlier state cb4f6d76, was cancelled by the owner of the
+  repository together with runs of other branches. I did not start it again, and the commit with this report has [skip ci] for the same reason.
+  To have them, start the workflow Rust for this branch
+- The 13 ignored tests, the proofs under rust/proofs, and any other system than Linux on x86_64
+
+
+STILL OPEN
+
+- Which of the two branches goes on, see above
+- Texts of faults are those of the SDK. A few speak of `Solid::` in Rust words where the page of the language would say it in another way
