@@ -11,6 +11,7 @@ test "a part stays clean while pits are cut into it" {
         let (turn, far) = (2.399963 * i.to_f64(), 1.5 * (i.to_f64() + 1.0).sqrt())
         let at = cad.v3(box.center().x + far * std.f64.cos(turn), box.center().y + far * std.f64.sin(turn), box.high.z - 1.0)
         part = cad.cut(part, cad.cylinder(dice.between(0.6, 1.6), 3.0, .{ at })?)?
+        assert part.at_rest()
     }
-    assert part.at_rest() && part.triangle_count() > 15_000 && (try part.to_stl()).is_ok()
+    assert part.triangle_count() > 15_000 && (try part.to_stl()).is_ok()
 }
