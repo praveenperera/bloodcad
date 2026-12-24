@@ -12,7 +12,8 @@
 | Dimensions, also text, switches and choices | [models.md](models.md#dimensions) |
 | Options of a part: plate, print side, supports, brim, bodies | [models.md](models.md#parts), [models.md](models.md#supports-and-a-brim) |
 | Fits, clearance and gaps between parts | [models.md](models.md#fits), joints with gaps of their own [joints.md](joints.md) |
-| Variants, JSON reports, a check at both ends of each range | [models.md](models.md#variants), [models.md](models.md#the-report), [models.md](models.md#the-ends-of-the-ranges) |
+| Variants, JSON reports | [models.md](models.md#variants), [models.md](models.md#the-report) |
+| A check at both ends of a range | [models.md](models.md#the-ends-of-the-ranges) |
 | Many holes in one cut, a honeycomb, a grille | [recipes.md](recipes.md#many-holes-at-once) |
 | Slots, round parts, a bevel on one end, a countersunk screw hole, a spool holder, exact sizes | [recipes.md](recipes.md) |
 | Comparing exported parts with the numbers of the request, without a program | [facts.md](facts.md) |
