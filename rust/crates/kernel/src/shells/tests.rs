@@ -10,13 +10,18 @@ mod sizes;
 use crate::affine::Affine;
 use crate::ids::{Table, Triangle};
 use crate::offset::{LayerEffort, LayerPlace};
+use crate::path::Loop;
+use crate::plane::Direction;
 use crate::primitive::{RoundOptions, cylinder};
+use crate::profile::Profile;
 use crate::shells::{GridMade, WallUse, WallWay, Walled};
 use crate::solid::Solid;
+use crate::sweep::{SweepChange, SweepOptions, SweepStop, sweep_between};
 use crate::test_support::stood;
 use crate::tolerance::Tolerance;
 use crate::vector::{ORIGIN, V3, v3};
 use crate::winding::Surrounding;
+use crate::wire::Wire;
 
 /// Whether each triangle keeps its wall
 type Covered = Table<Triangle, bool>;
@@ -41,6 +46,26 @@ fn crossing_rods() -> Solid {
         .moved(Affine::turn_x(90.0))
         .unwrap();
     lying.union(&rod(6.0, 18.0, ORIGIN)).unwrap()
+}
+
+fn oval(x: f64, y: f64) -> Profile {
+    Profile::new(Loop::ellipse(x, y).unwrap()).unwrap()
+}
+
+/// A straight pipe from a round end to an oval one that is `long` one way
+fn round_to_oval(long: f64, tolerance: Tolerance) -> Solid {
+    let stop = |x, y, at| SweepStop {
+        profile: oval(x, y),
+        at,
+    };
+    let options = SweepOptions {
+        up: Direction::Y,
+        tolerance,
+        ..SweepOptions::default()
+    };
+    let path = Wire::line(ORIGIN, v3(0.0, 0.0, 40.0)).unwrap();
+    let stops = [stop(12.0, 12.0, 0.0), stop(7.0, long, 1.0)];
+    sweep_between(&stops, &path, SweepChange::Straight, &options).unwrap()
 }
 
 /// Two boxes that make a step

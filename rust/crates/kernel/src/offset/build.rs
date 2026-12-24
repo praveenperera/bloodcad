@@ -461,10 +461,11 @@ fn without_parts(s: &Solid, parts: &[Solid]) -> Result<Solid, OffsetError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{LayerUse, Take, count_triangles, joined_parts};
+    use super::{FileMesh, LayerPace, LayerUse, Take, count_triangles, joined_parts};
     use crate::affine::Affine;
     use crate::offset::error::GridWall;
     use crate::offset::layer::{Layer, LayerSide, LayerSpec};
+    use crate::offset::tests::handles::{handle_fineness, waisted_handle};
     use crate::primitive::{BoxPosition, block};
     use crate::tolerance::Tolerance;
     use crate::vector::{ORIGIN, v3};
@@ -498,5 +499,25 @@ mod tests {
         let made = joined(200).unwrap();
         assert!(count_triangles(&made) > 48, "{}", count_triangles(&made));
         assert!(joined(48).is_none());
+    }
+
+    #[test]
+    fn a_handle_shrinks_the_same_with_its_tiny_steps_and_without_them() {
+        let t = handle_fineness();
+        let s = waisted_handle(t);
+        let made = s.offset(-3.0, t).unwrap();
+        assert!(FileMesh::new([&made]).is_ok() && made.shell_count() == 1);
+        assert_eq!(made.self_crossing(), None);
+        let kept = s.all_kept();
+        let spec = LayerSpec::new(LayerSide::Inside, 3.0, t).unwrap();
+        let l = Layer::new(&s, &kept, spec).unwrap();
+        let mut pace = LayerPace::Quick;
+        let slow = l
+            .made_over(l, LayerUse::Shrunk, Take::Best, &mut pace)
+            .unwrap()
+            .solid;
+        let slack = 1e-4 * slow.area();
+        assert!((made.volume() - slow.volume()).abs() < slack);
+        assert!((made.area() - slow.area()).abs() < slack);
     }
 }

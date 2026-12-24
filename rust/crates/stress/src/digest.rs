@@ -239,6 +239,7 @@ fn digest_edge_error(e: &CaseError) -> String {
         }
         CaseError::Edge(e) => return format!("{e:?}"),
         CaseError::Pick(e) => return format!("{:?}", e.kind),
+        CaseError::Sweep(e) => return format!("{e:?}"),
     };
     let why = match *why {
         EdgeTrouble::Bend(r) => format!("Bend,{}", bits(r)),
