@@ -15,7 +15,7 @@ solids of nine families, whole, joined, cut and intersected.
 | `faces_names`, `select_names`, `select_names_error` | `faces/names.rs`, `faces/naming.rs` | same, but see "gone faces" |
 | `surfaces` | `surface.rs`, `Solid::surfaces` | same |
 | `select_sketch` | `Profile::corners` | left out, see below |
-| `shapes*` | none yet | surfaces of files |
+| `shapes*` | `shown.rs`, `shown/*.rs`, `order.rs` | better on purpose, see [surfaces of files](#surfaces-of-files) |
 
 Models use these through `bloodcad`: `faces()`, `edges()` and `corners()` describe, `Solid::find_*`, `named*` and `topology`
 answer. [docs/faces.md](docs/faces.md) shows them.
@@ -30,14 +30,14 @@ answer. [docs/faces.md](docs/faces.md) shows them.
   the least, with the size it has
 - **Numbers of a finder are checked once, before the search.** A radius below zero is refused also where an earlier condition
   fits nothing, and a face of another solid behind `beside` is refused there too
-- **Triangles without a recorded surface are refused** with `Unrecorded` and a place. Blood goes on to guess surfaces from
-  the triangles of a file. That is `shapes*`, which is not ported yet
+- **An edge without length has a center.** Rounding in a file can put both of its ends into one place, and Blood divides by its
+  length there
 
 ### Left out
 
 - The finder for corners of a drawing. `Profile::corners` returns place, turn and whether it is in a hole, and Rust filters a list
   without a second language of conditions
-- Reading a solid "as stored", without its recorded surfaces. It needs `shapes*`
+- Reading a solid "as stored", without its recorded surfaces. A solid built from its bare mesh is the same
 
 ### Tests of Blood that wait
 
@@ -45,9 +45,47 @@ Each needs an operation that this branch does not have: rounds and shells (`name
 `picked faces and edges reach the operations`), offsets, drafts and stretches (`names through offsets, drafts, stretches and bodies`,
 `faces that move onto one plane join their names there only`, `a part of a face that a moved wall may have taken is no
 answer`), removing faces (`a part of a face that went with a removed boss is no answer`), fewer triangles (`names stay when a
-solid gets fewer triangles`), tags (`a tag on a part of a face does not hide the others`, `a tag that grows over a whole face
-selects it`) and files (`large faces stay whole through the rounding of a file`, `a file and a built part keep their own kind
-of faces after a union`).
+solid gets fewer triangles`) and tags (`a tag on a part of a face does not hide the others`, `a tag that grows over a whole face selects it`).
+
+## Surfaces of files
+
+A part from a file has only triangles. The search finds the cylinders, cones, balls and rings that they follow, so that a hole of a file
+is picked, measured and listed as a hole of an own part is. `Solid::find_surfaces` lists them with how sure each one is, and
+`Solid::with_surfaces_found` records the sure ones. The searches for faces and features and the skins use them by themselves.
+
+First the port gave the same bits as Blood: at commit 54926e3d no line of `stress digest files all 5000 300` (1,200 parts in files of
+three kinds) and `stress digest stored all 5000 40` (360) differs. What follows makes it better, so 363 of the 1,200 parts and 22 of the 360
+have other surfaces now. Parts that the engine made itself keep all bits.
+
+`stress shown all 1 700` holds each found surface against the one that the part was made with, on 7,781 files with 43,856 round faces:
+
+| | Port of Blood | Now |
+| --- | --- | --- |
+| Round faces that nothing was found for | 815 | 269 |
+| Parts with a surface that is called sure and is not there | 105 | 26 |
+
+Of the 269, 204 are pieces of fewer than 24 triangles. Most of the 26 are facets that a cut left, or two rows of a ball, which are two cones.
+Corners of other curves and polygons with many sides can lie on a cylinder with every corner, and no file tells them apart. The judge
+counts those by themselves.
+
+`stress features` with the families `plates-from-file` and `shafts-from-file` reads known parts from a binary file. Of 1,000 each, 351 plates
+and 95 shafts had a wrong or missing feature with the port of Blood. Now none has, of 3,000 plates and 30,000 shafts.
+
+### Changed on purpose
+
+- **A cone is held at its tip.** The rim alone lies on cones of any angle, so the angle of a drill point was up to 0.1 degrees off
+- **Blunt and cut cones prove themselves.** A facet of a cone is deeper across the axis than across its side, and deepest at the rim
+- **A facet with a whole edge outside of a surface is none of it.** The corners that drawing programs write with cubic curves came
+  out as sure circles that they leave by 0.003 mm
+- **An outline follows the surface of its skin.** Blood unrolls all that is smooth, so a round corner of a file got the outline of the
+  walls beside it too
+- **A flat end is no step of a curve**, and the rim of a wall is not taken for a ridge between two of its facets
+- **The steps of a hole are compared where they meet**, not at the origin, where the lean of a short wall grows with the distance
+
+### Known limits
+
+- An arc that runs into a flat piece of the length of one facet is not found, since the end of an ellipse looks the same
+- With facets of about 8 degrees, one ring can come out as two faces with the same surface
 
 ## Measuring
 
@@ -92,7 +130,7 @@ and steps. All 130,739 features come out with their sizes, places and directions
 | `part_features` | `Topology::features`, one finder for all | same |
 | the search in `feature_list` | `features/find.rs` | same, with near misses |
 | `feature`, `feature_drill`, `feature_edit`, `feature_remove`, `feature_join`, `feature_pick`, `feature_roof` | none yet | edits of a found feature, after rounds |
-| `repair*`, `simplify*` | none yet | they work on triangles of files, so they come after `shapes*` |
+| `repair*`, `simplify*` | none yet | next, they work on triangles of files |
 
 Models use these through `bloodcad`: `Solid::{features, find_feature, find_features}`, `Topology::{nearest_feature, flats_on}` and
 `features()` for descriptions. [docs/features.md](docs/features.md) shows them.
@@ -113,5 +151,5 @@ Models use these through `bloodcad`: `Solid::{features, find_feature, find_featu
 
 ### Tests of Blood that wait
 
-Those that start from rounds, chamfers, a hull that is not a slot, a file or `drill`. The cases with `drill` are here with cylinders and
+Those that start from rounds, chamfers, a hull that is not a slot or `drill`. The cases with `drill` are here with cylinders and
 cones in its place.
