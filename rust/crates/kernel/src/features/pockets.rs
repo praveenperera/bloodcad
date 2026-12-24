@@ -6,14 +6,25 @@ use crate::surface::Surface;
 use crate::topology::{FaceId, FaceLoop, Topology};
 use crate::vector::{ORIGIN, V3};
 
+use super::passage::{Opening, Passage};
 use super::rims::{Reach, from_zero};
-use super::{FeatureKind, Find, OutlineShape, Search};
+use super::slots::StraightEnds;
+use super::{FeatureKind, Find, NEAR, OutlineShape, Search};
 
 /// A flat wall as seen from above
 struct FlatWall {
     /// The direction along it
     way: V3,
     length: f64,
+}
+
+/// The outline that upright walls make
+struct Outline {
+    shape: OutlineShape,
+    middle: V3,
+    /// From the middle to the axes of the round ends that the longest slot in it would have.
+    /// Zero for any other outline
+    half: V3,
 }
 
 /// What stands around an opening in a flat face, or around the foot of a block on it
@@ -37,7 +48,7 @@ impl Surface {
 }
 
 impl Topology<'_> {
-    /// The outline that upright walls make, and the middle of it. `None` when no wall is flat
+    /// The outline that upright walls make. `None` when no wall is flat
     ///
     /// `mouth` is the line where they start, when no rounded edges lie between. Behind it a wall
     /// can go on wider, as that of a groove below the hole
@@ -46,7 +57,7 @@ impl Topology<'_> {
         walls: &[FaceId],
         up: Direction,
         mouth: Option<&[V3]>,
-    ) -> Option<(OutlineShape, V3)> {
+    ) -> Option<Outline> {
         let up = up.vector();
         let flat = |&w: &FaceId| {
             let Surface::Flat { outward, .. } = self.faces()[w].surface() else {
@@ -72,6 +83,23 @@ impl Topology<'_> {
             None => self.reach_along(walls, from_zero(Direction::of_unit(way))),
         });
         let middle = u * x.middle() + v * y.middle();
+        let outline = |shape, middle| {
+            let (long, short) = (u * x.size(), v * y.size());
+            let (long, short) = if x.size() < y.size() {
+                (short, long)
+            } else {
+                (long, short)
+            };
+            let half = match shape {
+                OutlineShape::Rectangle { .. } => (long - long.unit() * short.len()) * 0.5,
+                _ => ORIGIN,
+            };
+            Outline {
+                shape,
+                middle,
+                half,
+            }
+        };
         let (length, width) = (x.size().max(y.size()), x.size().min(y.size()));
         let sides = flats.len();
         let is_square = |f: &FlatWall| {
@@ -79,7 +107,7 @@ impl Topology<'_> {
             along > 0.9999 || along < 0.01
         };
         if sides == 4 && flats.iter().all(is_square) {
-            return Some((OutlineShape::Rectangle { width, length }, middle));
+            return Some(outline(OutlineShape::Rectangle { width, length }, middle));
         }
         let is_even = |f: &FlatWall| (f.length - long.length).abs() < 0.01 + 0.01 * long.length;
         if sides >= 3 && sides != 4 && sides == walls.len() && flats.iter().all(is_even) {
@@ -88,19 +116,28 @@ impl Topology<'_> {
             let sum = walls
                 .iter()
                 .fold(ORIGIN, |sum, &w| sum + self.faces()[w].center() * share);
-            let center = sum - up * sum.dot(up);
-            let gap = |&w: &FaceId| {
-                let f = &self.faces()[w];
-                (f.center() - center).dot(f.mean().unit()).abs()
+            let mut center = sum - up * sum.dot(up);
+            let outward = |&w: &FaceId| self.faces()[w].mean().unit();
+            let gaps_from = |center: V3| -> Vec<f64> {
+                let gap = |w: &FaceId| (self.faces()[*w].center() - center).dot(outward(w));
+                walls.iter().map(gap).collect()
             };
-            let gaps: Vec<f64> = walls.iter().map(gap).collect();
-            let first = gaps[0];
+            let mut gaps = gaps_from(center);
+            if gaps.iter().any(|g| (g - gaps[0]).abs() > 1e-9) {
+                // a wall that a bar runs into has its middle elsewhere, but its plane is the same.
+                // The directions of even sides cancel out, so this leads to the same gap to each
+                let off = walls.iter().zip(&gaps);
+                let off = off.fold(ORIGIN, |sum, (w, &gap)| sum + outward(w) * gap);
+                center = center + off * (2.0 * share);
+                gaps = gaps_from(center);
+            }
+            let first = gaps[0].abs();
             if gaps
                 .iter()
-                .all(|g| (g - first).abs() < 0.005 + 0.01 * first)
+                .all(|g| (g.abs() - first).abs() < 0.005 + 0.01 * first)
             {
                 let across = 2.0 * first;
-                return Some((OutlineShape::Regular { sides, across }, center));
+                return Some(outline(OutlineShape::Regular { sides, across }, center));
             }
         }
         let shape = OutlineShape::Other {
@@ -108,7 +145,7 @@ impl Topology<'_> {
             width,
             length,
         };
-        Some((shape, middle))
+        Some(outline(shape, middle))
     }
 }
 
@@ -163,9 +200,14 @@ impl Search<'_, '_> {
                 continue;
             };
             let mouth = direct.then(|| around.points());
-            let Some((shape, middle)) = self.t().outline_shape(&walls, outward, mouth) else {
+            let Some(outline) = self.t().outline_shape(&walls, outward, mouth) else {
                 continue;
             };
+            let Outline {
+                shape,
+                middle,
+                half,
+            } = outline;
             let line = Axis {
                 through: middle,
                 direction: outward,
@@ -186,20 +228,45 @@ impl Search<'_, '_> {
                 (kind, at, outward)
             } else {
                 let depth = start - reach.low;
+                let from_here = Passage {
+                    at,
+                    axis: outward.reversed(),
+                    depth,
+                };
+                // one that goes through is told from above
+                let is_from_below = ends.through && ends.way.axis.vector().dot(up) > 0.0;
+                let way = if is_from_below {
+                    Passage {
+                        at: at - up * depth,
+                        axis: outward,
+                        depth,
+                    }
+                } else {
+                    from_here
+                };
+                let hole = StraightEnds { way, ..ends };
+                let opening = Opening {
+                    walls: &walls,
+                    half,
+                    room: shape.size() * 0.5,
+                    is_plain: !matches!(shape, OutlineShape::Other { .. }),
+                };
+                let hole = self.up_to_a_bar(hole, opening);
                 let kind = FeatureKind::Pocket {
                     shape,
-                    depth,
-                    through: ends.through,
+                    depth: hole.way.depth,
+                    through: hole.through,
                 };
-                let axis = if ends.through {
-                    ends.axis
-                } else {
-                    outward.reversed()
-                };
-                let is_from_below = ends.through && ends.axis.vector().dot(up) > 0.0;
-                (kind, if is_from_below { at - up * depth } else { at }, axis)
+                (kind, hole.way.at, hole.way.axis)
             };
             let (kind, at, axis) = find;
+            // a bar can part the walls, so that the same opening shows once from each side
+            let is_seen = |f: &Find| {
+                (f.at - at).len() < NEAR && f.faces.iter().any(|face| walls.contains(face))
+            };
+            if self.finds.iter().any(is_seen) {
+                continue;
+            }
             self.add(Find {
                 kind,
                 at,

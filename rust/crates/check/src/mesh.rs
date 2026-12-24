@@ -24,6 +24,11 @@ pub(crate) struct Triangle {
     pub bounds: Bounds,
 }
 
+/// Whether shares of the corners, which are not scaled yet, are those of a place inside a triangle
+fn is_inside(va: f64, vb: f64, vc: f64) -> bool {
+    va >= 0.0 && vb >= 0.0 && vc >= 0.0 && va + vb + vc > f64::MIN_POSITIVE
+}
+
 impl Triangle {
     pub(crate) fn new(at: [Point; 3], ids: [u32; 3]) -> Self {
         Self {
@@ -93,7 +98,7 @@ impl Triangle {
             return self.at[1];
         }
         let vc = d1 * d4 - d3 * d2;
-        if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 && d1 > d3 {
             return self.at[0].along(ab, d1 / (d1 - d3));
         }
         let cp = p - self.at[2];
@@ -102,15 +107,38 @@ impl Triangle {
             return self.at[2];
         }
         let vb = d5 * d2 - d1 * d6;
-        if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 && d2 > d6 {
             return self.at[0].along(ac, d2 / (d2 - d6));
         }
         let va = d3 * d6 - d5 * d4;
         if va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0 {
             return self.at[1].along(ac - ab, (d4 - d3) / (d4 - d3 + d5 - d6));
         }
+        if !is_inside(va, vb, vc) {
+            let (from, side, share) = self.nearest_side(p);
+            return from.along(side, share);
+        }
         let s = 1.0 / (va + vb + vc);
         self.at[0].along(ab, vb * s).along(ac, vc * s)
+    }
+
+    /// The side that is nearest to a place, as its start, its way and the share of it
+    ///
+    /// Asked where rounding leaves no region for the place, as in a triangle without area
+    fn nearest_side(&self, p: Point) -> (Point, Point, f64) {
+        let side = |k: usize| {
+            let (from, way) = (self.at[k], self.at[(k + 1) % 3] - self.at[k]);
+            let long = way.dot(way);
+            let share = if long > 0.0 {
+                (way.dot(p - from) / long).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let e = (p - from).along(way, -share);
+            (e.dot(e), (from, way, share))
+        };
+        let nearer = |a: (f64, _), b: (f64, _)| if b.0 < a.0 { b } else { a };
+        nearer(nearer(side(0), side(1)), side(2)).1
     }
 
     /// The squared distance of a place
@@ -130,7 +158,7 @@ impl Triangle {
             return bp.dot(bp);
         }
         let vc = d1 * d4 - d3 * d2;
-        if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 && d1 > d3 {
             let e = ap.along(ab, -d1 / (d1 - d3));
             return e.dot(e);
         }
@@ -140,13 +168,18 @@ impl Triangle {
             return cp.dot(cp);
         }
         let vb = d5 * d2 - d1 * d6;
-        if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 && d2 > d6 {
             let e = ap.along(ac, -d2 / (d2 - d6));
             return e.dot(e);
         }
         let va = d3 * d6 - d5 * d4;
         if va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0 {
             let e = bp.along(ac - ab, -(d4 - d3) / (d4 - d3 + d5 - d6));
+            return e.dot(e);
+        }
+        if !is_inside(va, vb, vc) {
+            let (from, side, share) = self.nearest_side(p);
+            let e = (p - from).along(side, -share);
             return e.dot(e);
         }
         let s = 1.0 / (va + vb + vc);
@@ -386,6 +419,32 @@ mod tests {
             made_up > 100 && crossing > 1000 && thin_crossing > 100,
             "{made_up}, {crossing} and {thin_crossing}"
         );
+    }
+
+    /// Two corners at one place, all three, or three in a line, in each order
+    #[test]
+    fn a_triangle_without_area_is_as_near_as_its_sides() {
+        let p = Point::new;
+        let (a, b) = (p(1.0, 2.0, 3.0), p(4.0, 6.0, 3.0));
+        let on = |share: f64| a.along(b - a, share);
+        let flat = [[a, a, b], [a, b, a], [b, a, a], [a, a, a]];
+        let in_line = [[0.0, 0.3, 1.0], [0.3, 1.0, 0.0], [1.0, 0.0, 0.3]].map(|all| all.map(on));
+        for (corners, end) in flat
+            .into_iter()
+            .chain(in_line)
+            .zip([1.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0])
+        {
+            let t = Triangle::new(corners, [0, 1, 2]);
+            for share in [-0.4, 0.0, 0.1, 0.3, 0.7, 1.0, 1.6] {
+                // 0.5 mm beside the line, square to it
+                let q = on(share) + p(0.4, -0.3, 0.0);
+                let want = on(share.clamp(0.0, end));
+                let far = (q - want).len();
+                let (got, told) = (t.nearest(q), t.distance2(q).sqrt());
+                assert!((got - want).len() < 1e-9, "{corners:?} {share}: {got:?}");
+                assert!((told - far).abs() < 1e-9, "{corners:?} {share}: {told}");
+            }
+        }
     }
 
     #[test]

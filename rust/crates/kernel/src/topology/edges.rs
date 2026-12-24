@@ -306,6 +306,10 @@ impl Edge {
     /// The balance point of the edge as a thin wire
     pub fn center(&self) -> V3 {
         let first = self.path[0];
+        // cut off decimals can put both ends of a short edge at one place
+        if self.length == 0.0 {
+            return first;
+        }
         let sum = self.pieces().fold(ORIGIN, |sum, [a, b]| {
             let d = b - a;
             sum + (a - first + d * 0.5) * d.len()

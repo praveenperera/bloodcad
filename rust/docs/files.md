@@ -57,6 +57,7 @@ fn main() -> bloodcad::Result<()> {
   What would change a shape, such as a pose or packed triangles, is a fault instead
 - A file may have up to 512 MB and 4,000,000 triangles, or 200,000 curves
 - `write_obj` and `write_stl_text` write solids for other programs. For a printer, export the verified design
+- [step.md](step.md) shows how to write a STEP file for a CAD program
 
 `Painted` holds a solid with colors and tags on its faces, which `join`, `cut` and `moved` carry along.
 `solid.painted().with_face_color(&face, color)?` starts one.

@@ -211,6 +211,21 @@ pub(crate) fn digest(data: &[u8]) -> String {
         .collect()
 }
 
+/// The corners of each triangle of a file that a list names, which is always a binary STL file
+pub(crate) fn listed_corners(
+    data: &[u8],
+    name: &str,
+    limits: &Limits,
+) -> Result<Vec<[Point; 3]>, ReadError> {
+    binary_corners(data, limits).map_err(|why| match why {
+        StlError::TooMany(_) => ReadError::Stl {
+            name: name.to_owned(),
+            why,
+        },
+        _ => PartsError::NoMesh(name.to_owned()).into(),
+    })
+}
+
 impl Listed {
     /// All parts of a folder with a `parts.json`, or nothing when there is none
     pub(crate) fn read_all(folder: &Path, limits: &Limits) -> Result<Option<Vec<Self>>, ReadError> {
@@ -248,13 +263,7 @@ impl Listed {
             if digest(&data) != b.sha256 {
                 return Err(PartsError::Changed(b.mesh.clone()).into());
             }
-            let corners = binary_corners(&data, left).map_err(|why| match why {
-                StlError::TooMany(_) => ReadError::Stl {
-                    name: b.mesh.clone(),
-                    why,
-                },
-                _ => PartsError::NoMesh(b.mesh.clone()).into(),
-            })?;
+            let corners = listed_corners(&data, &b.mesh, left)?;
             left.triangles -= corners.len();
             bodies.push((
                 b.id.clone(),

@@ -30,14 +30,14 @@ impl Solid {
     /// chosen faces have to belong to it
     pub fn mate_faces(&self, faces: &ChosenFaces) -> Result<MateGeometry, MateError> {
         let triangles = faces.triangles_on(self)?;
-        if let Some(plane) = self.plane_of(triangles)? {
+        if let Some(plane) = self.flat_of(triangles)? {
             return Ok(MateGeometry::Flat(plane));
         }
         self.axis_of(triangles).map(MateGeometry::Line)
     }
 
     /// The plane that all triangles lie in, through the middle of their area
-    fn plane_of(&self, triangles: &[Triangle]) -> Result<Option<Plane>, MateError> {
+    fn flat_of(&self, triangles: &[Triangle]) -> Result<Option<Plane>, MateError> {
         // the largest triangle has the most accurate normal
         let larger = |best: Triangle, t: Triangle| {
             if self.normal(t).len() > self.normal(best).len() {

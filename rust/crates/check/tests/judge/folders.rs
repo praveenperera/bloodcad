@@ -2,7 +2,7 @@
 
 use std::fs::{create_dir, write};
 
-use bloodcad_check::{Limits, PartsError, PartsReport, ReadError, check_parts};
+use bloodcad_check::{Limits, PartsError, PartsReport, ReadError, check_parts, read_parts};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
@@ -153,6 +153,33 @@ fn the_file_of_a_whole_plate_has_to_hold_its_parts() {
     );
     // a part that is missing from the plate
     assert!(faults(part.clone())[0].starts_with("all.stl differs from its named parts by "));
+}
+
+#[test]
+fn a_list_names_binary_files_only_whoever_reads_it() {
+    let text = b"solid a\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid a\n";
+    let is_refused = |why: ReadError, file: &str| {
+        assert!(
+            matches!(&why, ReadError::Parts(PartsError::NoMesh(name)) if name == file),
+            "{why:?}"
+        );
+    };
+    let mut list = two(8.0, 10.0);
+    for part in 0..2 {
+        list["parts"][part]["sha256"] = json!(sum(text));
+    }
+    let folder = folder_of(&list, &[("a.stl", text.to_vec())]);
+    let why = check_parts(folder.path(), &Limits::USUAL).expect_err("it is text");
+    is_refused(why, "a.stl");
+    let why = read_parts(folder.path(), &Limits::USUAL).expect_err("it is text");
+    is_refused(why, "a.stl");
+
+    let files = [
+        ("a.stl", file(&wedge(0.0, 6.0))),
+        ("print/all.stl", text.to_vec()),
+    ];
+    let why = try_check(&two(8.0, 10.0), &files).expect_err("it is text");
+    is_refused(why, "print/all.stl");
 }
 
 #[test]

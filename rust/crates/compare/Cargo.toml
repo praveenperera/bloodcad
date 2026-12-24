@@ -11,7 +11,7 @@ publish.workspace = true
 bloodcad-check = { workspace = true }
 clap = { workspace = true }
 mimalloc = { workspace = true }
-rayon = "1.12"
+rayon = { workspace = true }
 sha2 = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 # numbers that are read back have to be the ones that were written, since sets are compared as they are

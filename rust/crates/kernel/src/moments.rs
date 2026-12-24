@@ -82,47 +82,79 @@ impl Moments {
 
     /// The three main directions at right angles, the largest value first
     ///
-    /// Jacobi rotations, each of which clears one entry beside the diagonal
+    /// By Jacobi rotations
     pub(crate) fn main_axes(self) -> [MainAxis; 3] {
-        let mut a = [
-            [self.xx, self.xy, self.xz],
-            [self.xy, self.yy, self.yz],
-            [self.xz, self.yz, self.zz],
-        ];
-        let mut turned = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        let mut turning = Turning::new(self);
         let size = self.xx.abs() + self.yy.abs() + self.zz.abs();
         for _ in 0..MOST_ROUNDS {
-            if a[0][1].abs() + a[0][2].abs() + a[1][2].abs() <= 1e-17 * size {
+            if turning.left() <= 1e-17 * size {
                 break;
             }
-            for (p, q) in [(0, 1), (0, 2), (1, 2)] {
-                if a[p][q] == 0.0 {
-                    continue;
-                }
-                let theta: f64 = (a[q][q] - a[p][p]) / (2.0 * a[p][q]);
-                let way = if theta >= 0.0 { 1.0 } else { -1.0 };
-                let t = way / (theta.abs() + (theta * theta + 1.0).sqrt());
-                let c = 1.0 / (t * t + 1.0).sqrt();
-                let s = t * c;
-                for row in &mut a {
-                    (row[p], row[q]) = (c * row[p] - s * row[q], s * row[p] + c * row[q]);
-                }
-                for k in 0..3 {
-                    let (x, y) = (a[p][k], a[q][k]);
-                    a[p][k] = c * x - s * y;
-                    a[q][k] = s * x + c * y;
-                }
-                for row in &mut turned {
-                    (row[p], row[q]) = (c * row[p] - s * row[q], s * row[p] + c * row[q]);
-                }
-            }
+            turning.round();
         }
-        let mut out = [0, 1, 2].map(|k| MainAxis {
-            value: a[k][k],
-            axis: v3(turned[0][k], turned[1][k], turned[2][k]).unit(),
+        let mut out = turning.axes().map(|a| MainAxis {
+            axis: a.axis.unit(),
+            ..a
         });
         out.sort_by(|x, y| y.value.partial_cmp(&x.value).unwrap_or(Ordering::Equal));
         out
+    }
+}
+
+/// A symmetric matrix on its way to a diagonal one, and the turn that it took so far
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Turning {
+    rows: [[f64; 3]; 3],
+    turned: [[f64; 3]; 3],
+}
+
+impl Turning {
+    pub(crate) fn new(m: Moments) -> Self {
+        Self {
+            rows: [[m.xx, m.xy, m.xz], [m.xy, m.yy, m.yz], [m.xz, m.yz, m.zz]],
+            turned: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        }
+    }
+
+    /// One Jacobi rotation for each pair of axes, which clears the entry beside the diagonal
+    pub(crate) fn round(&mut self) {
+        let Self { rows: a, turned } = self;
+        for (p, q) in [(0, 1), (0, 2), (1, 2)] {
+            if a[p][q] == 0.0 {
+                continue;
+            }
+            let theta: f64 = (a[q][q] - a[p][p]) / (2.0 * a[p][q]);
+            let way = if theta >= 0.0 { 1.0 } else { -1.0 };
+            let t = way / (theta.abs() + (theta * theta + 1.0).sqrt());
+            let c = 1.0 / (t * t + 1.0).sqrt();
+            let s = t * c;
+            for row in a.iter_mut() {
+                (row[p], row[q]) = (c * row[p] - s * row[q], s * row[p] + c * row[q]);
+            }
+            for k in 0..3 {
+                let (x, y) = (a[p][k], a[q][k]);
+                a[p][k] = c * x - s * y;
+                a[q][k] = s * x + c * y;
+            }
+            for row in turned.iter_mut() {
+                (row[p], row[q]) = (c * row[p] - s * row[q], s * row[p] + c * row[q]);
+            }
+        }
+    }
+
+    /// What is left beside the diagonal
+    fn left(&self) -> f64 {
+        let a = &self.rows;
+        a[0][1].abs() + a[0][2].abs() + a[1][2].abs()
+    }
+
+    /// The directions so far with their values. Rounding leaves their length a little off one
+    pub(crate) fn axes(&self) -> [MainAxis; 3] {
+        let t = &self.turned;
+        [0, 1, 2].map(|k| MainAxis {
+            value: self.rows[k][k],
+            axis: v3(t[0][k], t[1][k], t[2][k]),
+        })
     }
 }
 

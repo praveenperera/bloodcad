@@ -1,10 +1,11 @@
 use bloodcad_kernel::{
-    Affine, Axis, FeatureKind, Loop, ORIGIN, OutlineShape, Path, Profile, RectanglePosition,
-    RingOptions, Tolerance, revolve, sphere, v2, v3,
+    Affine, Axis, FeatureKind, HoleEnd, Loop, ORIGIN, OutlineShape, Path, Profile,
+    RectanglePosition, RingOptions, Solid, Tolerance, revolve, sphere, v2, v3,
 };
 
-use super::super::support::{around, assert_near, raised, stood};
-use super::parts::{any, cube, drilled, funnel, joined, only, pin, prism, rod, told, without};
+use super::super::support::{around, assert_at, assert_near, raised, stood};
+use super::parts::{any, bar, cube, drilled, funnel, joined, only, pin, prism, rod, told, without};
+use crate::files::stored;
 use bloodcad_kernel::Direction;
 
 #[test]
@@ -35,21 +36,20 @@ fn a_plate_tells_every_kind_of_hole_in_it() {
             rod(1.0, 60.0, v3(80.0, 0.0, 5.0), Direction::Y),
         ],
     );
-    assert_eq!(
-        told(&part),
-        [
-            "hole, 2 mm, through, 50 mm long, at (80, 50, 5) along -y",
-            "hole, 3 mm, through, 10 mm long, countersink 6 mm wide at 90 degrees, \
+    let expected = [
+        "hole, 2 mm, through, 50 mm long, at (80, 50, 5) along -y",
+        "hole, 3 mm, through, 10 mm long, countersink 6 mm wide at 90 degrees, \
              at (32, 25, 10) along -z",
-            "hole, 3.4 mm, through, 10 mm long, counterbore 6 mm wide and 4 mm deep, \
+        "hole, 3.4 mm, through, 10 mm long, counterbore 6 mm wide and 4 mm deep, \
              at (44, 25, 10) along -z",
-            "hole, 4 mm, blind, 6 mm deep, flat floor, at (20, 25, 10) along -z",
-            "hole, 4.2 mm, through, 10 mm long, at (10, 25, 10) along -z",
-            "hole, 5 mm, blind, 5 mm deep, pointed floor of 118.072 degrees, \
+        "hole, 4 mm, blind, 6 mm deep, flat floor, at (20, 25, 10) along -z",
+        "hole, 4.2 mm, through, 10 mm long, at (10, 25, 10) along -z",
+        "hole, 5 mm, blind, 5 mm deep, pointed floor of 118.072 degrees, \
              at (56, 25, 10) along -z",
-            "hole, 6 mm, blind, 5 mm deep, round floor, at (68, 25, 10) along -z",
-        ]
-    );
+        "hole, 6 mm, blind, 5 mm deep, round floor, at (68, 25, 10) along -z",
+    ];
+    assert_eq!(told(&part), expected);
+    assert_eq!(told(&stored(&part)), expected);
 }
 
 #[test]
@@ -94,10 +94,12 @@ fn a_hole_goes_through_only_where_a_drill_could_leave() {
     .into_iter()
     .enumerate()
     {
-        let t = s.topology().unwrap();
-        let count = |finder| t.features().find(&finder).unwrap().count();
-        let found = (count(any().holes().through()), count(any().holes().blind()));
-        assert_eq!(found, (through, shut), "part {n}: {:?}", told(&s));
+        for s in [stored(&s), s] {
+            let t = s.topology().unwrap();
+            let count = |finder| t.features().find(&finder).unwrap().count();
+            let found = (count(any().holes().through()), count(any().holes().blind()));
+            assert_eq!(found, (through, shut), "part {n}: {:?}", told(&s));
+        }
     }
     assert_eq!(
         told(&taper)[0],
@@ -110,22 +112,20 @@ fn a_wide_bore_over_two_narrower_ones_narrows_and_a_hole_aside_leaves_its_floor_
     let block = drilled(&stood(40.0, 40.0, 10.0), v3(20.0, 20.0, 10.0), 2.0, None);
     let steps = drilled(&block, v3(20.0, 20.0, 10.0), 4.0, Some(5.0));
     let steps = drilled(&steps, v3(20.0, 20.0, 10.0), 7.0, Some(2.0));
-    assert_eq!(
-        told(&steps),
-        [
-            "hole, 4 mm, through, 8 mm long, counterbore 8 mm wide and 3 mm deep, \
+    let expected = [
+        "hole, 4 mm, through, 8 mm long, counterbore 8 mm wide and 3 mm deep, \
              at (20, 20, 8) along -z",
-            "hole, 14 mm, through, 2 mm long, narrows to 8 mm, at (20, 20, 10) along -z",
-        ]
-    );
+        "hole, 14 mm, through, 2 mm long, narrows to 8 mm, at (20, 20, 10) along -z",
+    ];
+    assert_eq!(told(&steps), expected);
+    assert_eq!(told(&stored(&steps)), expected);
     let aside = drilled(&block, v3(22.0, 20.0, 10.0), 6.0, Some(5.0));
-    assert_eq!(
-        told(&aside),
-        [
-            "hole, 4 mm, through, 5 mm long, at (20, 20, 5) along -z",
-            "hole, 12 mm, blind, 5 mm deep, flat floor, at (22, 20, 10) along -z",
-        ]
-    );
+    let expected = [
+        "hole, 4 mm, through, 5 mm long, at (20, 20, 5) along -z",
+        "hole, 12 mm, blind, 5 mm deep, flat floor, at (22, 20, 10) along -z",
+    ];
+    assert_eq!(told(&aside), expected);
+    assert_eq!(told(&stored(&aside)), expected);
 }
 
 #[test]
@@ -333,4 +333,176 @@ fn features_go_along_with_a_turned_part() {
     };
     assert_near(r, radius, 1e-9);
     assert_near(d, depth, 1e-9);
+}
+
+#[test]
+fn a_bar_across_a_hole_stops_the_drill() {
+    let plate = stood(40.0, 40.0, 10.0);
+    let hole = |s: &Solid| {
+        let f = only(s, any().holes());
+        let FeatureKind::Hole {
+            depth,
+            mouth,
+            floor,
+            ..
+        } = f.kind()
+        else {
+            panic!("{f}")
+        };
+        (depth, mouth, floor, f.at(), f.axis().unwrap())
+    };
+    let drilled = plate.cut(&pin(5.0, 20.0, v3(20.0, 20.0, -5.0))).unwrap();
+    let with_bar = |low: f64| {
+        let bar = cube([20.0, 2.0, 3.0], [10.0, 19.0, low]);
+        hole(&joined(&[drilled.clone(), bar]))
+    };
+    // from above to the upper side of the bar
+    let (depth, mouth, floor, at, axis) = with_bar(4.0);
+    assert_near(depth, 3.0, 1e-9);
+    assert_eq!((mouth, floor), (HoleEnd::Open, HoleEnd::Closed));
+    assert_at(at, v3(20.0, 20.0, 10.0), 1e-9);
+    assert_eq!(axis, Direction::Z.reversed());
+    // level with the upper face, so that the drill has to come from below
+    let (depth, mouth, floor, at, axis) = with_bar(7.0);
+    assert_near(depth, 7.0, 1e-9);
+    assert_eq!((mouth, floor), (HoleEnd::Open, HoleEnd::Closed));
+    assert_at(at, v3(20.0, 20.0, 0.0), 1e-9);
+    assert_eq!(axis, Direction::Z);
+    // level with the lower one it is the floor
+    assert_near(with_bar(0.0).0, 7.0, 1e-9);
+}
+
+#[test]
+fn what_leaves_the_middle_of_a_hole_free_stops_nothing() {
+    let plate = stood(40.0, 40.0, 10.0);
+    let drilled = plate.cut(&pin(5.0, 20.0, v3(20.0, 20.0, -5.0))).unwrap();
+    let goes_through = |s: &Solid| {
+        only(s, any().holes().with_radius(5.0))
+            .kind()
+            .goes_through()
+    };
+    // a key in a hub
+    let key = cube([4.0, 3.0, 10.0], [23.0, 18.5, 0.0]);
+    let keyed = joined(&[drilled.clone(), key]);
+    assert_eq!(goes_through(&keyed), Some(true));
+    // a pin that turns in the hole belongs to another body
+    let turning = joined(&[drilled, pin(4.0, 30.0, v3(20.0, 20.0, -10.0))]);
+    assert_eq!(goes_through(&turning), Some(true));
+}
+
+#[test]
+fn a_bar_across_a_slot_or_a_window_stops_the_mill() {
+    let plate = stood(60.0, 40.0, 10.0);
+    // off the middle, where only a tool that goes along the slot meets it
+    let with_bar = |s: Solid, low: f64| {
+        let s = joined(&[s, cube([2.0, 20.0, 3.0], [40.0, 10.0, low])]);
+        // the bar in a window can be a post as well
+        let is_slot = s
+            .topology()
+            .unwrap()
+            .features()
+            .find(&any().slots())
+            .unwrap()
+            .count()
+            > 0;
+        let f = only(
+            &s,
+            if is_slot {
+                any().slots()
+            } else {
+                any().pockets()
+            },
+        );
+        let (through, depth) = match f.kind() {
+            FeatureKind::Slot { through, depth, .. }
+            | FeatureKind::Pocket { through, depth, .. } => (through, depth),
+            _ => panic!("{f}"),
+        };
+        assert!(!through, "{f}");
+        (depth, f.at().z, f.axis().unwrap())
+    };
+    let slot = plate
+        .cut(&bar(30.0, 6.0, 40.0, v3(30.0, 20.0, -5.0)))
+        .unwrap();
+    let window = plate
+        .cut(&cube([30.0, 6.0, 20.0], [15.0, 17.0, -5.0]))
+        .unwrap();
+    // one that runs out of the plate toward x
+    let open = plate
+        .cut(&bar(80.0, 6.0, 40.0, v3(60.0, 20.0, -5.0)))
+        .unwrap();
+    for s in [slot, window, open] {
+        let (depth, z, axis) = with_bar(s.clone(), 4.0);
+        assert_near(depth, 3.0, 1e-9);
+        assert_near(z, 10.0, 1e-9);
+        assert_eq!(axis, Direction::Z.reversed());
+        let (depth, z, axis) = with_bar(s, 7.0);
+        assert_near(depth, 7.0, 1e-9);
+        assert_near(z, 0.0, 1e-9);
+        assert_eq!(axis, Direction::Z);
+    }
+}
+
+#[test]
+fn an_odd_window_with_a_bar_in_it_is_one_that_stops_the_mill() {
+    // the bar is wider than the straight part of the slot, so both of its flat walls fall in two
+    let s = stood(40.0, 40.0, 10.0)
+        .cut(&bar(6.5, 6.0, 40.0, v3(20.0, 20.0, -5.0)))
+        .unwrap();
+    let s = joined(&[s, cube([1.0, 10.0, 3.0], [19.5, 15.0, 4.0])]);
+    let f = only(&s, any().pockets());
+    let FeatureKind::Pocket { depth, through, .. } = f.kind() else {
+        panic!("{f}")
+    };
+    assert!(!through);
+    assert_near(depth, 3.0, 1e-9);
+}
+
+#[test]
+fn a_window_with_even_sides_keeps_its_size_with_a_bar_in_a_wall() {
+    let hexagon = prism(
+        Loop::polysides(5.0, 6, 0.0).unwrap(),
+        0.0,
+        40.0,
+        v3(20.0, 20.0, -5.0),
+    );
+    let s = stood(40.0, 40.0, 10.0).cut(&hexagon).unwrap();
+    let s = joined(&[s, cube([1.0, 20.0, 3.0], [21.0, 10.0, 4.0])]);
+    let FeatureKind::Pocket { shape, .. } = only(&s, any().pockets()).kind() else {
+        panic!("no pocket")
+    };
+    let OutlineShape::Regular { sides: 6, across } = shape else {
+        panic!("{shape:?}")
+    };
+    assert_near(across, 5.0 * 3f64.sqrt(), 1e-9);
+}
+
+#[test]
+fn a_hole_with_a_bar_at_each_end_lets_no_drill_in() {
+    let bar = |low| cube([20.0, 2.0, 3.0], [10.0, 19.0, low]);
+    let s = stood(40.0, 40.0, 10.0)
+        .cut(&pin(5.0, 20.0, v3(20.0, 20.0, -5.0)))
+        .unwrap();
+    let f = only(&joined(&[s, bar(0.0), bar(7.0)]), any().holes());
+    let FeatureKind::Hole { mouth, floor, .. } = f.kind() else {
+        panic!("{f}")
+    };
+    assert_eq!([mouth, floor], [HoleEnd::Closed; 2]);
+    assert!(f.to_string().contains("closed at both ends"), "{f}");
+}
+
+#[test]
+fn a_window_around_a_corner_goes_through_though_its_middle_is_filled() {
+    // the middle of its box lies in the corner that the two arms leave
+    let arms = joined(&[
+        cube([20.0, 5.0, 20.0], [10.0, 10.0, -5.0]),
+        cube([5.0, 20.0, 20.0], [10.0, 10.0, -5.0]),
+    ]);
+    let window = stood(40.0, 40.0, 10.0).cut(&arms).unwrap();
+    // a block on the corner lets the walls there reach higher than the others
+    let raised = joined(&[window.clone(), cube([5.0, 5.0, 2.0], [15.0, 15.0, 9.0])]);
+    for s in [window, raised] {
+        let f = only(&s, any().pockets());
+        assert_eq!(f.kind().goes_through(), Some(true), "{f}");
+    }
 }

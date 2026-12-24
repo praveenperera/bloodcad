@@ -6,6 +6,7 @@
 mod mesh;
 mod outline;
 mod picture;
+mod step;
 
 use bloodcad_files::{ImportError, ImportErrorKind};
 
@@ -14,6 +15,7 @@ use crate::fault::{Fault, FaultCode};
 pub use mesh::{MeshFile, ScannedPart, write_obj, write_stl_text};
 pub use outline::{DrawingFile, FileOutline};
 pub use picture::HeightPicture;
+pub use step::{StepAssembly, WrittenStep, write_step};
 
 /// Says why a file cannot be read, and what helps
 fn refused(format: &str, e: ImportError) -> Fault {
