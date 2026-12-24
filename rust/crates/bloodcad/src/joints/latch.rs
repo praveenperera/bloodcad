@@ -4,8 +4,14 @@ use bloodcad_kernel as kernel;
 use bloodcad_units::{Angle, Force, Length, Pressure};
 
 use super::JointPair;
+use crate::digest::{Digested, Digester};
 use crate::fault::{Fault, Result};
+use crate::name::Name;
+use crate::part::Part;
+use crate::report::{Answer, Limits, Subject, Verdict};
+use crate::require::Requirement;
 use crate::solid::Solid;
+use crate::text::tidy;
 
 /// The sizes that a latch has to be given, and those of the lid that it holds
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -86,7 +92,77 @@ pub struct SnapLatch {
     /// How far the end of the tab swings out when a finger pulls there. Leave that much room in front
     /// of it
     pub swing: Length,
+    /// The least and the most force that may open it
+    limits: [Force; 2],
     pub(super) made: kernel::SnapLatch,
+}
+
+/// The forces of a latch that a part has
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct LatchRule {
+    pub(crate) part: Name,
+    /// The least and the most force at the tab
+    limits: [Force; 2],
+    tab: Force,
+    nose: Force,
+    hold: Force,
+}
+
+impl SnapLatch {
+    /// Says in the report of a design what it takes to open this latch of a part
+    ///
+    /// [`SnapLatchOptions::make`] refuses one that takes less or more than its limits, so the answer
+    /// holds. It is for the person who reads it, and says nothing about the lid:
+    /// [`JointPair::check`] proves that the latch holds that
+    pub fn in_part(&self, part: &Part) -> Requirement {
+        Requirement::of_latch(LatchRule {
+            part: part.name().clone(),
+            limits: self.limits,
+            tab: Force::newtons(self.made.tab_force),
+            nose: Force::newtons(self.made.force),
+            hold: Force::newtons(self.made.hold),
+        })
+    }
+}
+
+impl Digested for LatchRule {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self {
+            part,
+            limits,
+            tab,
+            nose,
+            hold,
+        } = self;
+        d.all(&[part, limits, tab, nose, hold]);
+    }
+}
+
+impl LatchRule {
+    pub(crate) fn answer(&self) -> Answer {
+        let [least, most] = self.limits;
+        let is_right = (least..=most).contains(&self.tab);
+        let verdict = if is_right {
+            Verdict::Holds
+        } else {
+            Verdict::Fails
+        };
+        let newtons = |x: Force| Force::newtons(tidy((x.in_newtons() * 10.0).round() / 10.0));
+        let text = format!(
+            "at the end of its tab opens it, and {} at its nose. The lid may push up with {}",
+            newtons(self.nose),
+            newtons(self.hold)
+        );
+        Answer {
+            parts: vec![self.part.clone()],
+            measured: Some(Force::newtons(tidy(self.tab.in_newtons())).into()),
+            limits: Some(Limits::Between(least.into(), most.into())),
+            assumptions: vec![
+                "the arm is a solid beam of the given stiffness, and the part has it as it was made".into(),
+            ],
+            ..Answer::new(Subject::Latch, verdict, text)
+        }
+    }
 }
 
 impl SnapLatchOptions {
@@ -137,6 +213,7 @@ impl SnapLatchOptions {
             tab_force: Force::newtons(made.tab_force),
             hold: Force::newtons(made.hold),
             swing: Length::mm(made.swing),
+            limits: [self.least_force, self.most_force],
             made,
         })
     }

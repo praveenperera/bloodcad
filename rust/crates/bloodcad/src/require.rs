@@ -4,12 +4,15 @@ use bloodcad_units::{Clearance, Density, Length, Mass, Positive, Typed, Volume};
 
 use crate::digest::{Digested, Digester};
 use crate::fault::{Fault, FaultCode, Result};
+use crate::joints::latch::LatchRule;
 use crate::measure::MaterialDensity;
+use crate::motion::play::PartPlay;
 use crate::motion::rule::MotionRule;
 use crate::name::Name;
 use crate::part::Part;
 use crate::point::Point3;
 use crate::printer::{Fit, Gap, Printer};
+use crate::report::Answer;
 use crate::text::tidy;
 
 /// How far a measured gap may be off, in mm, which facets of curves take up
@@ -313,6 +316,11 @@ impl PartFit {
         )
     }
 
+    /// Whether the two hold each other by force
+    pub(crate) fn is_press(&self) -> bool {
+        self.rule == FitRule::Press
+    }
+
     /// The names of both parts
     pub fn parts(&self) -> [&Name; 2] {
         [&self.first, &self.second]
@@ -323,7 +331,9 @@ impl PartFit {
 /// print
 ///
 /// [`Motion::keeps_clear`](crate::Motion::keeps_clear) and
-/// [`Motion::stays_down`](crate::Motion::stays_down) make those for parts that move
+/// [`Motion::stays_down`](crate::Motion::stays_down) make those for parts that move,
+/// [`PartPlay`](crate::PartPlay) for how far a part can go, and
+/// [`SnapLatch::in_part`](crate::SnapLatch::in_part) for the force that opens a latch
 #[derive(Clone, Debug, PartialEq)]
 pub struct Requirement(Asked);
 
@@ -331,6 +341,8 @@ pub struct Requirement(Asked);
 enum Asked {
     OfPart(PartRule),
     OfMotion(Box<MotionRule>),
+    OfPlay(PartPlay),
+    OfLatch(LatchRule),
 }
 
 /// What has to hold for one part
@@ -362,6 +374,14 @@ impl Digested for Requirement {
             Asked::OfMotion(motion) => {
                 d.text("motion");
                 motion.digest_into(d);
+            }
+            Asked::OfPlay(play) => {
+                d.text("play");
+                play.digest_into(d);
+            }
+            Asked::OfLatch(rule) => {
+                d.text("latch");
+                rule.digest_into(d);
             }
         }
     }
@@ -409,6 +429,14 @@ impl Requirement {
         Self(Asked::OfMotion(Box::new(rule)))
     }
 
+    pub(crate) fn of_play(play: PartPlay) -> Self {
+        Self(Asked::OfPlay(play))
+    }
+
+    pub(crate) fn of_latch(rule: LatchRule) -> Self {
+        Self(Asked::OfLatch(rule))
+    }
+
     /// The part has at most this much material
     ///
     /// Volumes and masses are those of the facets that print. The facets of a round hole leave a
@@ -448,20 +476,43 @@ impl Requirement {
 
     /// The name of the part, or none for a motion, which is about several
     pub fn part(&self) -> Option<&Name> {
-        self.rule().map(|r| &r.part)
+        match &self.0 {
+            Asked::OfPart(rule) => Some(&rule.part),
+            Asked::OfPlay(play) => Some(play.part()),
+            Asked::OfLatch(rule) => Some(&rule.part),
+            Asked::OfMotion(_) => None,
+        }
+    }
+
+    /// All parts that a design needs for it
+    pub(crate) fn names(&self) -> Vec<&Name> {
+        match &self.0 {
+            Asked::OfPlay(play) => play.names().collect(),
+            _ => self.part().into_iter().collect(),
+        }
+    }
+
+    /// The answers about parts that move, which are none for what is about one part at rest
+    pub(crate) fn moving_answers(&self, parts: &[Part], fits: &[PartFit]) -> Vec<Answer> {
+        match &self.0 {
+            Asked::OfPart(_) => Vec::new(),
+            Asked::OfMotion(motion) => motion.answers(parts, fits),
+            Asked::OfPlay(play) => play.answers(parts, fits),
+            Asked::OfLatch(rule) => vec![rule.answer()],
+        }
     }
 
     pub(crate) fn rule(&self) -> Option<&PartRule> {
         match &self.0 {
             Asked::OfPart(rule) => Some(rule),
-            Asked::OfMotion(_) => None,
+            Asked::OfMotion(_) | Asked::OfPlay(_) | Asked::OfLatch(_) => None,
         }
     }
 
     pub(crate) fn motion(&self) -> Option<&MotionRule> {
         match &self.0 {
-            Asked::OfPart(_) => None,
             Asked::OfMotion(motion) => Some(motion),
+            Asked::OfPart(_) | Asked::OfPlay(_) | Asked::OfLatch(_) => None,
         }
     }
 }

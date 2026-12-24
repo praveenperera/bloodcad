@@ -1,21 +1,23 @@
 //! A motion as something that a design has to hold
 
 use std::fmt;
+use std::sync::Arc;
 
 use bloodcad_kernel::{
     self as kernel, Direction as Way, MayTouch, MotionError, MotionReport, PartMove, PartTrack,
+    ShapeErrorKind,
 };
-use bloodcad_units::{Angle, Length};
+use bloodcad_units::{Angle, Length, Volume};
 
-use super::sealed::Counted;
 use super::{Drive, Motion, rough};
 use crate::digest::{Digest, Digested, Digester};
 use crate::fault::{Fault, FaultCode, FaultPlace, Result};
+use crate::name::Name;
 use crate::part::Part;
 use crate::place::Direction;
 use crate::point::Point3;
 use crate::report::{Answer, Limits, Subject, Verdict};
-use crate::require::Requirement;
+use crate::require::{PartFit, Requirement};
 use crate::solid::Solid;
 use crate::text::tidy;
 
@@ -29,6 +31,17 @@ pub enum AnyMotion {
     Slides(Motion<Length>),
 }
 
+/// A part that has another shape in a motion than in the files
+#[derive(Clone, Debug)]
+pub(super) struct Bent {
+    name: String,
+    /// The shape that it has in the design
+    modeled: Arc<kernel::Solid>,
+}
+
+/// How much the volume of what bends may change, as a share. A model of a bent beam is not exact
+const BENT_VOLUME: f64 = 0.05;
+
 /// What has to hold over the whole range
 #[derive(Clone, Debug, PartialEq)]
 enum Asked {
@@ -37,9 +50,20 @@ enum Asked {
     },
     StaysDown {
         held: Vec<String>,
-        up: Way,
+        ways: Vec<WayUp>,
         climb: Length,
     },
+    /// Nobody looks at how the parts rest, for this reason
+    SkipsRest {
+        reason: String,
+    },
+}
+
+/// One way up in which the finished object is used
+#[derive(Clone, Debug, PartialEq)]
+struct WayUp {
+    name: String,
+    up: Way,
 }
 
 /// A motion with what has to hold in it
@@ -79,8 +103,16 @@ impl<D: Drive> Motion<D> {
     /// Asks of a design that every loose part lies on another one over the whole range and climbs by
     /// no more than `climb`, as [`Motion::check_rest`] proves it
     ///
-    /// The same holds for its parts as in [`Motion::keeps_clear`]
-    pub fn stays_down(&self, held: &[&str], up: Direction, climb: Length) -> Result<Requirement> {
+    /// `ways` names each way up in which the finished object is used, such as `("standing",
+    /// Direction::Z)` and `("on its back", Direction::Y)`, with the direction that points away from
+    /// the ground. Each gets an answer of its own. The same holds for the parts as in
+    /// [`Motion::keeps_clear`]
+    pub fn stays_down(
+        &self,
+        held: &[&str],
+        ways: &[(&str, Direction)],
+        climb: Length,
+    ) -> Result<Requirement> {
         let is_climb = (0.01..=10.0).contains(&climb.in_mm());
         if !is_climb {
             return Err(Fault::of_motion::<D>(MotionError::BadSize, climb));
@@ -97,10 +129,44 @@ impl<D: Drive> Motion<D> {
             let reason = "something holds every part, so none can sink or climb";
             return Err(Fault::new(FaultCode::BadCount, "motion", reason));
         }
+        if ways.is_empty() {
+            let reason = "it names no way up, so nobody knows where the ground is";
+            return Err(Fault::new(FaultCode::BadCount, "motion", reason));
+        }
+        for (i, (name, _)) in ways.iter().enumerate() {
+            let fault = |code, reason| Err(Fault::new(code, format!("way up {name:?}"), reason));
+            if name.trim().is_empty() {
+                return fault(
+                    FaultCode::BadName,
+                    "a way up needs a name to tell it from others",
+                );
+            }
+            if ways[..i].iter().any(|(other, _)| other == name) {
+                return fault(FaultCode::NameTaken, "two ways up have this name");
+            }
+        }
+        let ways = ways.iter().map(|&(name, up)| WayUp {
+            name: name.to_owned(),
+            up: up.0,
+        });
         self.asks(Asked::StaysDown {
             held: held.iter().map(|&n| n.to_owned()).collect(),
-            up: up.0,
+            ways: ways.collect(),
             climb,
+        })
+    }
+
+    /// Leaves out how the parts rest, and puts the reason as a warning into the report of a design
+    ///
+    /// It is for parts that do not go straight down, such as a planet that rolls between the teeth of
+    /// its gears
+    pub fn skips_rest(&self, reason: &str) -> Result<Requirement> {
+        if reason.trim().is_empty() {
+            let reason = "it needs a reason why nobody looks at how the parts rest";
+            return Err(Fault::new(FaultCode::BadOptions, "motion", reason));
+        }
+        self.asks(Asked::SkipsRest {
+            reason: reason.trim().to_owned(),
         })
     }
 
@@ -113,27 +179,78 @@ impl<D: Drive> Motion<D> {
         Ok(Requirement::of_motion(MotionRule { motion, asked }))
     }
 
-    /// The answer for one motion, whose parts are known to be those of the design
-    fn answers(&self, asked: &Asked, cast: &Cast<'_>) -> Answer {
-        let subject = match asked {
-            Asked::KeepsClear { .. } => Subject::Motion,
-            Asked::StaysDown { .. } => Subject::Rest,
+    /// The answers for one motion, whose parts are known to be those of the design
+    fn answers(&self, asked: &Asked, cast: &Cast<'_>, fits: &[PartFit]) -> Vec<Answer> {
+        let pressed = self.pressed(cast, fits);
+        // parts that a press fit holds together move alike, or nothing else can be told
+        let found: Vec<(String, Answer)> = match (asked, &pressed) {
+            (Asked::KeepsClear { gap }, Ok(m)) => {
+                let found = m.clear(*gap);
+                let refused = |(e, limit)| Self::refused(Subject::Motion, e, limit);
+                vec![(String::new(), found.unwrap_or_else(refused))]
+            }
+            (Asked::KeepsClear { gap }, Err(e)) => {
+                vec![(
+                    String::new(),
+                    Self::refused(Subject::Motion, e.clone(), *gap),
+                )]
+            }
+            (Asked::StaysDown { held, ways, climb }, Ok(m)) => {
+                let answer = |way: &WayUp| {
+                    let found = m.down(held, way.up, *climb);
+                    let refused = |(e, limit)| Self::refused(Subject::Rest, e, limit);
+                    (format!("{}, ", way.name), found.unwrap_or_else(refused))
+                };
+                ways.iter().map(answer).collect()
+            }
+            (Asked::StaysDown { climb, .. }, Err(e)) => {
+                vec![(
+                    String::new(),
+                    Self::refused(Subject::Rest, e.clone(), *climb),
+                )]
+            }
+            (Asked::SkipsRest { reason }, _) => {
+                let text = format!("nobody looks at how the parts rest: {reason}");
+                vec![(String::new(), Answer::warning(Subject::Rest, text))]
+            }
         };
-        let found = match asked {
-            Asked::KeepsClear { gap } => self.clear(*gap),
-            Asked::StaysDown { held, up, climb } => self.down(held, *up, *climb),
-        };
-        let mut answer = found.unwrap_or_else(|(e, limit)| Self::refused(subject, e, limit));
         let [from, to] = self.range;
-        answer.text = format!("from {from} to {to}, {}", answer.text);
-        answer.parts = cast.ours.iter().map(|p| p.name().clone()).collect();
-        answer.limits = Some(match asked {
-            Asked::KeepsClear { gap } => Limits::AtLeast((*gap).into()),
-            Asked::StaysDown { climb, .. } => Limits::AtMost((*climb).into()),
-        });
-        cast.tell(&mut answer);
-        self.tell(asked, &mut answer.assumptions);
-        answer
+        let told = pressed.as_ref().unwrap_or(self);
+        let complete = |(way, mut answer): (String, Answer)| {
+            answer.text = format!("from {from} to {to}, {way}{}", answer.text);
+            answer.parts = cast.ours.iter().map(|p| p.name().clone()).collect();
+            answer.limits = match asked {
+                Asked::KeepsClear { gap } => Some(Limits::AtLeast((*gap).into())),
+                Asked::StaysDown { climb, .. } => Some(Limits::AtMost((*climb).into())),
+                Asked::SkipsRest { .. } => None,
+            };
+            cast.tell(&mut answer);
+            told.tell(asked, &mut answer.assumptions);
+            answer
+        };
+        found.into_iter().map(complete).collect()
+    }
+
+    /// The same with parts as one that a press fit of the design holds together, unless the motion
+    /// says itself what the two do
+    fn pressed(&self, cast: &Cast<'_>, fits: &[PartFit]) -> std::result::Result<Self, MotionError> {
+        let ours: Vec<&Name> = cast.ours.iter().map(|p| p.name()).collect();
+        let mut made = self.made.clone();
+        for fit in fits.iter().filter(|fit| fit.is_press()) {
+            let pair = fit.parts();
+            let is_named = self.made.touching().any(|(names, _)| {
+                let [a, b] = pair.map(Name::as_str);
+                names == [a, b] || names == [b, a]
+            });
+            if !is_named && pair.iter().all(|name| ours.contains(name)) {
+                let [a, b] = pair.map(Name::as_str);
+                made = made.with_joined(a, b)?;
+            }
+        }
+        Ok(Self {
+            made,
+            ..self.clone()
+        })
     }
 
     fn clear(&self, gap: Length) -> std::result::Result<Answer, (MotionError, Length)> {
@@ -253,7 +370,14 @@ impl<D: Drive> Motion<D> {
                 p.name
             ));
         }
+        for bent in &self.bent {
+            assumptions.push(format!(
+                "{} has another shape in this motion than in the files, as something bends it",
+                bent.name
+            ));
+        }
         assumptions.push(match asked {
+            Asked::SkipsRest { .. } => return,
             Asked::KeepsClear { .. } => {
                 "gaps are those of the facets that print, which lie up to 0.01 mm inside of round shapes".into()
             }
@@ -271,6 +395,13 @@ impl AnyMotion {
             Self::Slides(m) => &m.made,
         }
     }
+
+    fn bent(&self) -> &[Bent] {
+        match self {
+            Self::Turns(m) => &m.bent,
+            Self::Slides(m) => &m.bent,
+        }
+    }
 }
 
 impl MotionRule {
@@ -283,9 +414,11 @@ impl MotionRule {
             };
             is_ours = true;
             let modeled = part.whole()?;
-            let is_same = is_equal(own.solid, &modeled) || {
+            let bent = self.motion.bent().iter().find(|b| b.name == own.name);
+            let own = bent.map_or(&**own.solid, |b| &*b.modeled);
+            let is_same = is_equal(own, &modeled) || {
                 let placed = part.placed_whole()?;
-                is_equal(own.solid, &placed)
+                is_equal(own, &placed)
             };
             if !is_same {
                 let reason = "a motion moves another solid than this part of the design, so its proof would be about another shape";
@@ -307,11 +440,11 @@ impl MotionRule {
     }
 
     /// Proves it for the parts of a design, which passed [`MotionRule::check_parts`]
-    pub(crate) fn answer(&self, parts: &[Part]) -> Answer {
+    pub(crate) fn answers(&self, parts: &[Part], fits: &[PartFit]) -> Vec<Answer> {
         let cast = Cast::new(self.motion.made(), parts);
         match &self.motion {
-            AnyMotion::Turns(m) => m.answers(&self.asked, &cast),
-            AnyMotion::Slides(m) => m.answers(&self.asked, &cast),
+            AnyMotion::Turns(m) => m.answers(&self.asked, &cast, fits),
+            AnyMotion::Slides(m) => m.answers(&self.asked, &cast, fits),
         }
     }
 
@@ -346,23 +479,42 @@ impl Digested for Asked {
                 d.text("keeps clear");
                 gap.digest_into(d);
             }
-            Self::StaysDown { held, up, climb } => {
+            Self::StaysDown { held, ways, climb } => {
                 d.text("stays down");
-                d.all(&[held, &up.vector(), climb]);
+                d.all(&[held, ways, climb]);
+            }
+            Self::SkipsRest { reason } => {
+                d.text("skips rest");
+                d.text(reason);
             }
         }
     }
 }
 
+impl Digested for WayUp {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self { name, up } = self;
+        d.all(&[name, &up.vector()]);
+    }
+}
+
+impl Digested for Bent {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self { name, modeled } = self;
+        d.all(&[name, &**modeled]);
+    }
+}
+
 impl<D: Drive> Digested for Motion<D> {
     fn digest_into(&self, d: &mut Digester) {
-        let Self { made, range } = self;
+        let Self { made, range, bent } = self;
         range.iter().for_each(|end| d.number(end.count()));
         d.count(made.parts().count());
         for kernel::MotionPart { name, solid, track } in made.parts() {
             d.text(name);
             d.all(&[&**solid, track]);
         }
+        bent.digest_into(d);
         d.count(made.touching().count());
         for ([first, second], may) in made.touching() {
             d.text(first);
@@ -431,6 +583,49 @@ impl PartialEq for MotionRule {
     }
 }
 
+/// Refuses a shape that is no bent form of a part
+fn check_bent(part: &Part, modeled: &kernel::Solid, shape: &kernel::Solid) -> Result<()> {
+    let wrong = |reason: String| {
+        Err(Fault::new(
+            FaultCode::WrongSolid,
+            format!("part {}", part.name()),
+            reason,
+        ))
+    };
+    let count = |s: &kernel::Solid| s.bodies().map(|b| b.len());
+    let counts = count(modeled).and_then(|a| Ok([a, count(shape)?]));
+    let [ours, theirs] =
+        counts.map_err(|e| Fault::new(FaultCode::Undecided, "motion", e.to_string()))?;
+    if ours != theirs {
+        return wrong(format!(
+            "it has {ours} bodies, and its bent shape has {theirs}"
+        ));
+    }
+    let still = match modeled.intersect(shape) {
+        Ok(both) => both.volume(),
+        Err(e) if e.kind == ShapeErrorKind::Nothing => 0.0,
+        Err(e) => return Err(Fault::of_shape("motion", e)),
+    };
+    let (before, after) = (modeled.volume(), shape.volume());
+    let told = |x: f64| Volume::mm3(tidy(x));
+    if still < before / 2.0 {
+        return wrong(format!(
+            "its bent shape shares only {} of its {}, and most of a part stays where it is as an arm of it bends. Move the shape to where the part is modeled",
+            told(still),
+            told(before)
+        ));
+    }
+    let (gone, new) = (before - still, after - still);
+    if (gone - new).abs() > BENT_VOLUME * gone.max(new) + 1e-6 * before {
+        return wrong(format!(
+            "its bent shape lacks {} of it, and has {} elsewhere. What bends keeps its volume, so the two differ by something else",
+            told(gone),
+            told(new)
+        ));
+    }
+    Ok(())
+}
+
 /// Whether two solids have the same triangles to the last digit
 fn is_equal(a: &kernel::Solid, b: &kernel::Solid) -> bool {
     let bits = |p: &kernel::V3| [p.x, p.y, p.z].map(f64::to_bits);
@@ -487,5 +682,27 @@ impl<D: Drive> Motion<D> {
     pub fn with_part(self, part: &Part, moves: &[D::Follow]) -> Result<Self> {
         let whole = Solid(part.placed_whole()?);
         self.with_moving(part.name().as_str(), &whole, moves)
+    }
+
+    /// Adds a part of a design with another shape for this motion, such as a box whose latch a finger
+    /// holds open while the lid turns
+    ///
+    /// `shape` is where the part is modeled, such as a box with
+    /// [`SnapLatch::pulled`](crate::SnapLatch::pulled). Most of the part has to stay where it is, and
+    /// what bends keeps its volume to within a twentieth, so anything else is refused. Nothing here
+    /// looks at the part in its own shape: [`JointPair::check`](crate::JointPair::check) proves that
+    /// a latch then stops its lid
+    pub fn with_bent(self, part: &Part, shape: &Solid, moves: &[D::Follow]) -> Result<Self> {
+        let modeled = part.whole()?;
+        check_bent(part, &modeled, shape.kernel())?;
+        let placed = shape.kernel().moved(part.options().place.0);
+        let placed = placed.map_err(|e| Fault::of_shape("place", e))?;
+        let name = part.name().as_str();
+        let mut all = self.with_moving(name, &Solid(Arc::new(placed)), moves)?;
+        all.bent.push(Bent {
+            name: name.to_owned(),
+            modeled,
+        });
+        Ok(all)
     }
 }

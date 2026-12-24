@@ -217,8 +217,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   refused, so a proof is never about another shape than the one in the files
 - `keeps_clear` asks for a gap as `check` does, and `stays_down` for a climb as `check_rest` does. Exceptions name them `motion:flap+wall` and
   `rest:sled+table`
+- `stays_down(&["base"], &[("standing", Direction::Z), ("on its back", Direction::Y)], mm(0.05))` looks at each way up in which the object is
+  used, and gives an answer for each. `skips_rest("the planets roll")` leaves that out, and its reason is a warning in the report
+- Parts with a `press` fit in the design are one in its motions, so they have to move alike. Say `with_touching` for two that slip
+- `with_bent` gives a part another shape for one motion, such as a box whose latch a finger holds open. Most of the part has to stay where it
+  is, and what bends keeps its volume
 - The report names the parts of the motion that are not in the design, such as a screw that you buy, and the parts of the design that the
   motion does not have
+
+How far a part can go is a requirement too:
+
+```rust,no_run
+use bloodcad::{Direction, Part, PartPlay, Reach, Requirement, SnapLatch, mm};
+
+fn rules(lid: &Part, screw: &Part, front: &Part, latch: &SnapLatch) -> Result<Vec<Requirement>, bloodcad::Fault> {
+    Ok(vec![
+        // the screw holds the lid, which comes off without it and shifts by 0.5 mm at most to the side
+        PartPlay::along(lid, Direction::Z, Reach::AtMost(mm(1.0)))?.into(),
+        PartPlay::along(lid, Direction::Z, Reach::Free)?.without(&[screw])?.into(),
+        PartPlay::along(lid, Direction::X, Reach::Locked(mm(0.5)))?.without(&[screw])?.into(),
+        // the report says how hard a finger has to pull
+        latch.in_part(front),
+    ])
+}
+```
+
+- `Reach::Free` means that nothing stops the part: a slide takes it out of the object, and a turn goes all around. `AtMost` and `AtLeast` are a
+  limit for how far it goes, and `Locked` is one for both ways, which gives two answers
+- `PartPlay::around(part, axis, reach)` turns it. `with` names parts that go along, and `without` parts that were taken out before. All others
+  are in the way and stay where they are. A part that a `press` fit holds goes nowhere without the other one
+- It goes from where it is modeled, straight or in a circle. A part that has to tilt on its way out is not free here. Parts are rigid, so a
+  snap fit stops where its hook meets the edge
 
 What the proof counts as in the way:
 

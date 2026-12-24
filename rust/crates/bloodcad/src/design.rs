@@ -71,7 +71,7 @@ impl Design {
         let wanted = fits
             .iter()
             .flat_map(PartFit::parts)
-            .chain(requirements.iter().filter_map(Requirement::part));
+            .chain(requirements.iter().flat_map(Requirement::names));
         for name in wanted {
             if !names.contains(name) {
                 let fault = Fault::new(

@@ -183,7 +183,7 @@ fn the_digest_covers_every_part_of_a_motion() {
         )]),
         digest(vec![
             opens(90.0)
-                .stays_down(&["wall"], Direction::Z, mm(0.2))
+                .stays_down(&["wall"], &[("lying", Direction::Z)], mm(0.2))
                 .unwrap(),
         ]),
     ];
@@ -222,7 +222,7 @@ fn loose_parts_that_climb_too_much_are_told() {
             .and_then(|m| m.with_part(&sled(), &[Pushed::along(Direction::X)]))
             .and_then(|m| m.with_part(&table(rib), &[]))
             .unwrap();
-        m.stays_down(held, Direction::Z, mm(most))
+        m.stays_down(held, &[("lying", Direction::Z)], mm(most))
     };
     let told = |rib: f64, most: f64| {
         let rule = rests(rib, &["table"], most).unwrap();
@@ -261,7 +261,9 @@ fn a_part_that_falls_or_that_nobody_can_tell_about_fails() {
         .and_then(|m| m.with_part(&sled(), &[Pushed::along(Direction::X)]))
         .and_then(|m| m.with_part(&table(0.1), &[]))
         .unwrap();
-    let rule = m.stays_down(&["table"], Direction::Z, mm(0.2)).unwrap();
+    let rule = m
+        .stays_down(&["table"], &[("lying", Direction::Z)], mm(0.2))
+        .unwrap();
     let a = answer(
         design(vec![sled(), table(0.1)], vec![rule]).unwrap(),
         Subject::Rest,
@@ -275,7 +277,9 @@ fn a_part_that_falls_or_that_nobody_can_tell_about_fails() {
             .and_then(|m| m.with_part(&sled(), &[Pushed::along(Direction::X)]))
             .and_then(|m| m.with_part(&table(rib), &[]))
             .unwrap();
-        let rule = m.stays_down(&["table"], Direction::Z, mm(most)).unwrap();
+        let rule = m
+            .stays_down(&["table"], &[("lying", Direction::Z)], mm(most))
+            .unwrap();
         answer(
             design(vec![sled(), table(rib)], vec![rule]).unwrap(),
             Subject::Rest,

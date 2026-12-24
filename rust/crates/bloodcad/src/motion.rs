@@ -13,6 +13,7 @@ use crate::place::{Axis, Direction, Move};
 use crate::point::Point3;
 use crate::solid::Solid;
 
+pub(crate) mod play;
 pub(crate) mod rule;
 
 mod sealed {
@@ -156,6 +157,7 @@ impl Pushed {
 pub struct Motion<D: Drive> {
     made: kernel::Motion,
     range: [D; 2],
+    bent: Vec<rule::Bent>,
 }
 
 /// Where two parts of a [`Motion`] come nearest to each other
@@ -228,11 +230,16 @@ impl<D: Drive> Motion<D> {
         Ok(Self {
             made,
             range: [from, to],
+            bent: Vec::new(),
         })
     }
 
     pub(crate) fn of_kernel(made: kernel::Motion, range: [D; 2]) -> Self {
-        Self { made, range }
+        Self {
+            made,
+            range,
+            bent: Vec::new(),
+        }
     }
 
     /// Adds a part that makes all of these moves, one after the other
@@ -378,9 +385,9 @@ impl<D: Drive> Motion<D> {
         self,
         by: impl FnOnce(kernel::Motion) -> std::result::Result<kernel::Motion, MotionError>,
     ) -> Result<Self> {
-        let range = self.range;
-        match by(self.made) {
-            Ok(made) => Ok(Self { made, range }),
+        let Self { made, range, bent } = self;
+        match by(made) {
+            Ok(made) => Ok(Self { made, range, bent }),
             Err(e) => Err(Fault::of_motion::<D>(e, Length::ZERO)),
         }
     }

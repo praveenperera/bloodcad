@@ -2,7 +2,7 @@
 
 mod fault;
 mod hinges;
-mod latch;
+pub(crate) mod latch;
 mod pockets;
 mod slides;
 mod snaps;

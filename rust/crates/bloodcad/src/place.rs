@@ -278,6 +278,13 @@ impl Digested for Direction {
     }
 }
 
+impl Digested for Axis {
+    fn digest_into(&self, d: &mut Digester) {
+        let Self { through, direction } = self;
+        d.all(&[through, direction]);
+    }
+}
+
 impl Digested for Plane {
     fn digest_into(&self, d: &mut Digester) {
         let Self(plane) = self;

@@ -120,7 +120,9 @@ New for models in `bloodcad`: `Gear` (`external`, `ring`, `mate`, `ring_around`,
 | `motion_drop` | `motion/drop.rs`, `motion/support.rs` | changed, see "held up all the way" |
 | `motion_rest` | `motion/rest.rs` | changed, see below |
 | `motion_looks`, `Motion.positions` | | left out. They give places to look at, and the proof needs none |
-| `kit/movement`, `kit/play` | | left out. A model calls `Motion::check` itself, and a design takes `Motion::keeps_clear` and `Motion::stays_down` as requirements |
+| `kit/movement` | `bloodcad/src/motion/rule.rs` | changed: a `Motion` gives requirements to a design with `keeps_clear`, `stays_down` and `skips_rest`. `bends` is `with_bent`. What touches is proven and not looked at, so there is no step of looks to tell |
+| `kit/play` | `bloodcad/src/motion/play.rs` | same: `PartPlay` and `Reach`. The bodies of one part cannot go apart yet |
+| `kit/latch` | `bloodcad/src/joints/latch.rs` | same: `SnapLatch::in_part` |
 
 ### Changed on purpose
 

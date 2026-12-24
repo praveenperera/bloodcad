@@ -190,7 +190,7 @@ impl Design {
             Err(fault) => check_without_layout(&filed, fault, bed),
         });
         for r in &self.requirements {
-            answers.extend(r.motion().map(|m| m.answer(&self.parts)));
+            answers.extend(r.moving_answers(&self.parts, &self.fits));
             answers.extend(r.rule().and_then(|rule| {
                 let part = self.parts.iter().find(|p| *p.name() == rule.part)?;
                 Some(meets(part, rule))
