@@ -15,6 +15,7 @@ pub mod grown;
 pub mod judge;
 pub mod known;
 pub mod machined;
+pub mod mechanisms;
 pub mod skins;
 pub mod truth;
 pub mod written;

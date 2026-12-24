@@ -111,11 +111,8 @@ impl Placement {
 
     /// The 12 numbers of a 3MF transform: where the x, y and z directions go, and then the move
     pub fn numbers(self) -> [f64; 12] {
-        let mut out = [0.0; 12];
-        for (three, v) in out.chunks_exact_mut(3).zip(self.0.columns()) {
-            three.copy_from_slice(&[v.x, v.y, v.z]);
-        }
-        out
+        let [x, y, z, o] = self.0.columns();
+        [x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z, o.x, o.y, o.z]
     }
 }
 

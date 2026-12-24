@@ -243,7 +243,7 @@ impl Links {
                 continue;
             };
             let mut next = places.clone();
-            for (&part, own) in parts.iter().zip(step.chunks_exact(WAYS)) {
+            for (&part, own) in parts.iter().zip(step.as_chunks::<WAYS>().0) {
                 let own = std::array::from_fn(|c| if c < 3 { own[c] / arm } else { own[c] });
                 next[part] = nudged(places[part], self.pivot(places, part), own);
             }
@@ -298,11 +298,15 @@ impl Links {
     pub(super) fn freedoms(&self, places: &Places, parts: &[NodeId]) -> Freedoms {
         let slopes = self.slopes(places, parts, 1.0);
         let rank = slopes.rank_without(|_| false);
-        // the movements that are left when a part stands still do not count for it
-        let held = |i: usize| slopes.rank_without(|c| c / WAYS == i);
+        // the movements that are left when a part stands still do not count for it. Mates that hardly
+        // hold a part can give a rank that rounding makes too high by one
+        let alone = |i: usize| {
+            let held = slopes.rank_without(|c| c / WAYS == i);
+            (WAYS + held).saturating_sub(rank)
+        };
         Freedoms {
             all: WAYS * parts.len() - rank,
-            each: (0..parts.len()).map(|i| WAYS + held(i) - rank).collect(),
+            each: (0..parts.len()).map(alone).collect(),
         }
     }
 }

@@ -36,10 +36,6 @@ impl Slopes {
     ///
     /// Solves `(J Jᵀ + damping²) y = wanted` by Cholesky and returns `Jᵀ y`, or nothing when
     /// rounding leaves the matrix without a positive pivot
-    #[expect(
-        clippy::needless_range_loop,
-        reason = "the rows and columns of the triangle go by number in the formulas"
-    )]
     pub(super) fn damped_step(&self, wanted: &[f64], damping: f64) -> Option<Vec<f64>> {
         let rows = self.rows;
         let mut low = vec![vec![0.0; rows]; rows];

@@ -29,7 +29,7 @@ pub enum Meeting {
 
 /// Surfaces this close count as meeting, in mm. A Boolean joins them too, so a larger gap stays a
 /// gap in both
-const MEETING: f64 = HAIR;
+pub(crate) const MEETING: f64 = HAIR;
 
 /// The nearest points of two surfaces
 #[derive(Clone, Copy, Debug, PartialEq)]
