@@ -57,7 +57,7 @@ of this repository. Errors of the compiler are in [blood.md](blood.md).
 | `ImplicitError.TooManySamples` | The grid gets too large. Pass larger cells, or work on a smaller piece. For `blend`, only cells near the seam count, but the box around it has a limit too. `any_shell` and the calls like it have already tried cells of half the wall, so make the wall thicker, or cut the part in pieces |
 | `JointError.TooSmall`, `JointError.TooLarge` | The message names the size of the joint, and the least or most that works |
 | `LapError.X` | A tongue along a wall does not fit there. The message names the place, and see [joints.md](joints.md#a-tongue-along-a-bent-wall) |
-| `JointError.TooMuchStrain` | The snap fit would break. Make its beam longer or thinner, or let it grip less. |
+| `JointError.TooMuchStrain` | The snap fit would break. Make its beam longer or thinner, or let it grip less |
 | `JointError.WrongForce` | A `snap_latch` that no finger opens, or that opens on its own. A longer arm takes less force, and a thicker one more. If the force is right for you, change `least_force` or `most_force` |
 | `JointFault.FallsOut` | The pin of a hinge slides out again. Your own cut took the step, the end or the narrow hole of the last knuckle that holds it, or opened a knuckle to one side. See [joints.md](joints.md#box_hinge) |
 | `JointFault.InPieces` | Your own cut left a half of the joint in two pieces, or your own part does not overlap it. What is loose holds nothing. Look at it with `solid.bodies()` |
