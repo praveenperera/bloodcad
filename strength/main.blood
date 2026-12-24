@@ -13,14 +13,18 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError
     let of = if args.len() > 1 { std.num.parse_u64(args[1]) ?? 1 } else { 1 }
     let only = if args.len() > 2 { args[2].clone() } else { "" }
     let (count, ranges, misses): (u64, u64, u64) = (0, 0, 0)
-    for k in known() { for (z, x) in [(0.0f64, 0.0f64), (30.0, 0.0), (45.0, 45.0), (27.0, 38.0)] {
+    let all = known()
+    for k in slotted() { all.push(k.clone()) }
+    for k in all { for (z, x) in [(0.0f64, 0.0f64), (30.0, 0.0), (45.0, 45.0), (27.0, 38.0)] {
         if !k.name.contains(only) { continue }
         count += 1
         if count % of != own { continue }
         let turn = turn_of(z, x)
         let .Some((s, asked)) = k.case(turn) else { std.sys.Stdio.write_out("${k.name} has no volume\n")?; return 1 }
         let name = "${k.name} turned ${short(z)} ${short(x)}"
-        for per in [1.0f64, 1.5, 2.0, 3.0] {
+        // of these, only the range is looked at
+        let pers: Vec<f64> = if k.name.starts_with("slot") { [] } else { [1.0, 1.5, 2.0, 3.0] }
+        for per in pers {
             // the finest cubes only for small shapes, so that all of this takes a minute
             if (if per > 2.5 { 1500.0f64 } else { 2500.0 }) * (k.wall / per).pow(3.0) < s.volume { continue }
             let c = Cubes.new(s, k.wall / per)
@@ -32,7 +36,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError
             std.sys.Stdio.write_out("$name cubes ${short(per)} $said\n")?
         }
         // with less work than usual, the cubes close the narrowest slots
-        let works: Vec<f64> = if k.name.starts_with("hairpin") { [MOST_WORK, 1e9, 2.5e8, 1e8, 2e7] } else { [1e9, 2.5e8, 1e8, 2e7] }
+        let works: Vec<f64> = if k.name.starts_with("slot") { [MOST_WORK, 1e9, 1e8] } else if k.name.contains("slot") { [MOST_WORK, 1e9, 2.5e8, 1e8, 2e7] } else { [1e9, 2.5e8, 1e8, 2e7] }
         for most in works {
             let start = std.perf.now_ns()
             let said = try {

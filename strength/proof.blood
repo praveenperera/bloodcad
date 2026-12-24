@@ -109,6 +109,52 @@ fn known() -> Vec<Known> {
     out
 }
 
+/// Shapes with a slot or a groove, from much narrower than a cube to much wider, before they are turned. What they do is known without the
+/// slot, as the material beside it does nothing else than what a formula says
+fn slotted() -> Vec<Known> {
+    let out: Vec<Known> = []
+    for gap in [0.05f64, 0.1, 0.2, 0.3, 0.5, 0.8, 1.3, 2.0, 3.0] {
+        // the lower arm lies on something, and only the upper one bends. Lower arms of other thicknesses move the slot against the cubes
+        for low in [2.0f64, 2.45] {
+            let (l, w, t, joint) = (50.0f64, 10.0f64, 2.0f64, 7.0f64)
+            let top = low + gap + t
+            let outline: Vec<(f64, f64)> = [(0.0, 0.0), (l, 0.0), (l, low), (joint, low), (joint, low + gap), (l, low + gap), (l, top), (0.0, top)]
+            let (i, a) = (w * t * t * t / 12.0, 45.0 - joint)
+            // the pad is wider than both arms and the slot together
+            out.push(.{ name: "slot ${short(gap)} above an arm of ${short(low)}", skin: plate_of(outline, w), holds: [.Face([l / 2.0, 0.0, w / 2.0])], pushes: [Push { spot: .Around { at: [45.0, top, w / 2.0], wide: 10.0 }, way: Y }], wall: t, strain: .Some(a * t / 2.0 / i), gives: a.pow(3.0) / (3.0 * i) + SHEARS * a / (w * t) })
+        }
+        for (pad, far) in [(19.0f64, "ends"), (37.0, "runs through")] {
+            if far == "runs through" && gap > 1.5 { continue }
+            // a flat bar with a slot along its second half, that ends under the load or runs through it. Both halves carry their share
+            let (l, w, t, half) = (40.0f64, 10.0f64, 3.0f64, 5.0f64)
+            let outline: Vec<(f64, f64)> = [(0.0, 0.0), (l, 0.0), (l, half), (20.0, half), (20.0, half + gap), (l, half + gap), (l, w + gap), (0.0, w + gap)]
+            // as wide as the slot more up to where that begins
+            let (i, j) = ((w + gap) * t * t * t / 12.0, w * t * t * t / 12.0)
+            // where there is no material, the pad pushes on nothing, so its middle is moved
+            let (sum, all): (f64, f64) = (0.0, 0.0)
+            for a in 0..60u64 { for b in 0..60u64 {
+                let (x, y) = (a.to_f64() / 10.0 - 2.95, b.to_f64() / 10.0 - 2.95)
+                if x * x + y * y > 9.0 || pad + x > 20.0 && y > 0.1 && y < 0.1 + gap || pad + x > l { continue }
+                sum += pad + x
+                all += 1.0
+            } }
+            let arm = sum / all
+            let past = (arm - 20.0).max(0.0)
+            out.push(.{ name: "slot ${short(gap)} $far under the load", skin: plate_of(outline, t), holds: [.Face([0.0, half, t / 2.0])], pushes: [Push { spot: .Around { at: [pad, half - 0.1, t], wide: 6.0 }, way: Z }], wall: t, strain: .Some((arm / i).max((arm - 20.0) / j) * t / 2.0), gives: (arm.pow(3.0) - past.pow(3.0)) / (3.0 * i) + past.pow(3.0) / (3.0 * j) + SHEARS * arm / (w * t) })
+        }
+        if gap > 1.5 { continue }
+        for deep in [0.7f64, 1.4] {
+            // an arm with a groove across it. What is left under the groove is bent as a thinner arm, and is so short that it hardly gives more
+            let (l, w, t, at) = (40.0f64, 8.0f64, 3.0f64, 10.0f64)
+            let outline: Vec<(f64, f64)> = [(0.0, 0.0), (l, 0.0), (l, t), (at + gap, t), (at + gap, t - deep), (at, t - deep), (at, t), (0.0, t)]
+            let i = w * t * t * t / 12.0
+            let left = t - deep
+            out.push(.{ name: "slot ${short(gap)} deep ${short(deep)} across an arm", skin: plate_of(outline, w), holds: [.Face([0.0, t / 2.0, w / 2.0])], pushes: [Push { spot: .Face([l, t / 2.0, w / 2.0]), way: Y }], wall: left, strain: .Some((6.0 * (l - at) / (w * left * left)).max(6.0 * l / (w * t * t))), gives: l * l * l / (3.0 * i) + SHEARS * l / (w * t) })
+        }
+    }
+    out
+}
+
 /// How much more a bent bar is stressed at its inner side when it is curved, times half its thickness over I/A (Winkler)
 fn curved(r: f64, t: f64) -> f64 {
     let (a, b) = (r - t / 2.0, r + t / 2.0)

@@ -18,8 +18,8 @@ const CRUMB: f64 = 1e-3
 /// together there counts once for each, or it would glue them
 struct Cubes {
     grid: Grid
-    /// How wide the narrowest slot is, in cubes, if one is narrower than `SEEN` and at least about a cube deep
-    slot: Option<f64>
+    /// The narrowest slot, if one is narrower than `SEEN` and at least about a cube deep
+    slot: Option<Gap>
     bits: Vec<Bit>
     pieces: Vec<Piece>
     /// The bits in each cell of the grid, from `of_cell[c]` up to `of_cell[c + 1]`
@@ -104,7 +104,7 @@ fn Cubes.new(s: Skin, size: f64) -> Cubes {
             }
         }
     }
-    let c = Cubes { grid: g.clone(), slot: g.slot(along), bits: [], pieces: [], of_cell: [0], link_from: [0], links: [], points: [], places: [], solid: [], solid_from: [] }
+    let c = Cubes { grid: g.clone(), slot: s.slot(g), bits: [], pieces: [], of_cell: [0], link_from: [0], links: [], points: [], places: [], solid: [], solid_from: [] }
     for k in 0..g.count[2] { for j in 0..g.count[1] { for i in 0..g.count[0] {
         let own = g.cell([i, j, k])
         if axes[own] == 3 {
@@ -119,33 +119,6 @@ fn Cubes.new(s: Skin, size: f64) -> Cubes {
 
 /// Slots up to so many cubes wide are looked for
 const SEEN: f64 = 2.0
-
-/// The narrowest slot, seen along the lines that cross it. A groove that is much shallower than a cube or the edge of a
-/// large round hole takes less than half of a row of cubes, and is none
-fn Grid.slot(g: Grid, along: [Rows]) -> Option<f64> {
-    let out: Option<f64> = .None
-    for axis in 0..3u64 {
-        let (u, v) = beside(axis)
-        // how much of the row lies on such lines, and how wide the gaps are on average
-        let rows: Vec<(f64, f64)> = Vec.filled(g.count[u] * g.count[v], (0.0, 0.0))
-        let wide = g.count[u] * FINE
-        for line in 0..(wide * g.count[v] * FINE) {
-            let least = SEEN
-            for i in (along[axis].start[line] + 1)..along[axis].start[line + 1] {
-                let gap = along[axis].all[i].from - along[axis].all[i - 1].to
-                // bodies that touch have no slot between them
-                if gap > 1e-6 { least = least.min(gap) }
-            }
-            if least == SEEN { continue }
-            let (i, j) = (line % wide / FINE, line / wide / FINE)
-            let share = g.combs[u][i].share[line % wide % FINE] * g.combs[v][j].share[line / wide % FINE]
-            let row = j * g.count[u] + i
-            rows[row] = (rows[row].0 + share, rows[row].1 + share * least)
-        }
-        for (much, wide) in rows { if much >= 0.5 { let w = wide / much; if out is .Some(o) { out = .Some(o.min(w)) } else { out = .Some(w) } } }
-    }
-    out
-}
 
 /// Splits what is in a cube into what hangs together
 fn Cubes.add_bits(mut c: Cubes, cell: [u64; 3], axis: u64, own: [Piece], along: [Rows]) {

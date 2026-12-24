@@ -22,6 +22,9 @@ const EVEN: f64 = 2.0
     fades: [f64; 3]
 }
 
+/// The higher one of two
+fn Peak.or(p: Peak, other: Option<Peak>) -> Peak { if other is .Some(q) && q.much > p.much { q } else { p } }
+
 /// Where the most pulls at what is only stuck together, in a part whose layers are stacked along `up`
 @derive(Copy) struct Apart { up: [f64; 3], peak: Peak, bond: Bond }
 
@@ -45,8 +48,8 @@ struct Bent {
     size: f64
     /// How much of the part lies behind its solid skin, as a share
     inside: f64
-    /// The narrowest slot, if it is narrower than a cube, counted in cubes
-    slot: Option<f64>
+    /// The narrowest slot, if it is narrower than `SEEN` cubes
+    slot: Option<Gap>
     bits: u64
     work: f64
 }
@@ -368,12 +371,13 @@ fn Cubes.peaks(c: Cubes, s: Skin, moves: [f64], print: Print, share: f64) -> (Pe
             raw = raw.max(together(s))
         }
     }
-    let along = c.highest(samples, from, look, .All)
-    let across = c.apart(s, samples, from, look, print.up.ways()[0], print.skin())
+    let cuts = c.cuts(s, moves)
+    let along = c.highest(samples, from, look, .All).or(worst(cuts, .All)).beside(s)
+    let across = c.apart(s, samples, from, look, cuts, print.up.ways()[0], print.skin())
     let turned: Vec<Apart> = []
     if print.up is .Unknown || across.peak.much > share * along.much {
         for up in Up.Unknown.ways() {
-            let a = c.apart(s, samples, from, look, up, print.skin())
+            let a = c.apart(s, samples, from, look, cuts, up, print.skin())
             if print.up is .Unknown && a.peak.much > across.peak.much { across = a }
             turned.push(a)
         }
@@ -382,19 +386,26 @@ fn Cubes.peaks(c: Cubes, s: Skin, moves: [f64], print: Print, share: f64) -> (Pe
 }
 
 /// Where the most pulls layers apart that are stacked along `up`, or the lines of the walls around them
-fn Cubes.apart(c: Cubes, s: Skin, samples: [Sample], from: [u64], look: [Look], up: [f64; 3], walls: f64) -> Apart {
-    let layers = c.highest(samples, from, look, .Layers(up))
-    let lines = c.highest(samples, from, look, .Walls(c.outlines(s, look, up, walls)))
-    if lines.much > layers.much { Apart { up, peak: lines, bond: .Walls } } else { Apart { up, peak: layers, bond: .Layers } }
+fn Cubes.apart(c: Cubes, s: Skin, samples: [Sample], from: [u64], look: [Look], cuts: [Cut], up: [f64; 3], walls: f64) -> Apart {
+    let layers = c.highest(samples, from, look, .Layers(up)).or(worst(cuts, .Layers(up)))
+    let start = c.starts(look)
+    let ways = c.outlines(s, look, start, up, walls)
+    let own: Vec<[f64; 3]> = [q.outline(look, start, ways, up) for q in cuts]
+    let lines = c.highest(samples, from, look, .Walls(ways)).or(worst(cuts, .Walls(own)))
+    if lines.much > layers.much { Apart { up, peak: lines.beside(s), bond: .Walls } } else { Apart { up, peak: layers.beside(s), bond: .Layers } }
+}
+
+/// Where the places of each bit begin, as they follow each other
+fn Cubes.starts(c: Cubes, look: [Look]) -> Vec<u64> {
+    let start: Vec<u64> = Vec.filled(c.bits.len() + 1, 0)
+    for i in 0..look.len() { start[look[i].bit + 1] = i + 1 }
+    for b in 0..c.bits.len() { if start[b + 1] == 0 { start[b + 1] = start[b] } }
+    start
 }
 
 /// For each place in the walls, the way from the outline of its layer to it. The lines there run along the outline, so this is the way in
 /// which they lie side by side. Zeros for a place that no wall reaches
-fn Cubes.outlines(c: Cubes, s: Skin, look: [Look], up: [f64; 3], walls: f64) -> Vec<[f64; 3]> {
-    // the places of each bit follow each other
-    let start: Vec<u64> = Vec.filled(c.bits.len() + 1, 0)
-    for i in 0..look.len() { start[look[i].bit + 1] = i + 1 }
-    for b in 0..c.bits.len() { if start[b + 1] == 0 { start[b + 1] = start[b] } }
+fn Cubes.outlines(c: Cubes, s: Skin, look: [Look], start: [u64], up: [f64; 3], walls: f64) -> Vec<[f64; 3]> {
     let ways: Vec<[f64; 3]> = Vec.filled(look.len(), [0.0; 3])
     let far: Vec<f64> = Vec.filled(look.len(), walls)
     for t in 0..(s.corners.len() / 3) {

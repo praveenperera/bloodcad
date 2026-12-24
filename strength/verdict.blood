@@ -33,7 +33,7 @@ const FAR: f64 = 0.3
     /// The part is so large that its cubes are larger than the wall that matters is thick
     TooThin { wall: f64, size: f64 }
     /// A slot that is so much narrower than the cubes of a part this large that they may close it
-    Slot { wide: f64, size: f64 }
+    Slot { gap: Gap, size: f64 }
     /// The surface does not close, so what is inside is not clear
     Open
     /// What the part leans on never came to rest

@@ -1,7 +1,7 @@
 namespace strength
 
 /// The surface of a part: three corners for each triangle, seen from outside against the clock, in mm
-pub struct Skin { corners: Vec<[f64; 3]>, low: [f64; 3], high: [f64; 3], volume: f64, area: f64 }
+pub struct Skin { corners: Vec<[f64; 3]>, low: [f64; 3], high: [f64; 3], volume: f64, area: f64, walls: Vec<Wall> }
 
 impl std.Show for Skin { fn show(s: Skin, mut out: str) { out.push("a surface of ${s.corners.len() / 3} triangles") } }
 
@@ -22,7 +22,9 @@ pub fn Skin.new(corners: Vec<[f64; 3]>) -> Option<Skin> {
         area += length(cross(minus(b, a), minus(c, a))) / 2.0
     }
     if !(volume > 0.0) { return .None }
-    .Some(Skin { corners: corners.clone(), low, high, volume, area })
+    let s = Skin { corners: corners.clone(), low, high, volume, area, walls: [] }
+    s.walls = s.look_around()
+    .Some(s)
 }
 
 fn minus(a: [f64; 3], b: [f64; 3]) -> [f64; 3] { [a[0] - b[0], a[1] - b[1], a[2] - b[2]] }

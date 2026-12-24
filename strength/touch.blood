@@ -4,8 +4,8 @@ namespace strength
 @derive(Copy, std.Show) pub enum Spot {
     /// The whole face through this place: all of a flat one, or a round one up to where it ends
     Face([f64; 3])
-    /// The surface up to `wide / 2` mm around this place, as far as it hangs together there. On a face, only this side of a wall
-    /// counts. In the air, as in the middle of a screw hole, everything that is about as near counts, and what hangs together with it
+    /// The surface up to `wide / 2` mm around this place, as far as it is level there or hangs together. On a face, only this side of a wall
+    /// counts, and nothing behind a slot. In the air, as in the middle of a screw hole, everything that is about as near counts, and what hangs together with it
     Around { at: [f64; 3], wide: f64 }
 }
 
@@ -81,19 +81,20 @@ fn Skin.patches(s: Skin, spot: Spot, fine: f64) -> Vec<Patch> {
     out
 }
 
-/// The triangles within `r` mm of a place that hang together there with the nearest ones, which are `far` away. A wall behind a slot is as
-/// near as the one in front of it, but what touches one does not touch the other. With `up`, only those that look that way
+/// The triangles within `r` mm of a place that something on it touches: those level with it, or as `far` away in a hole, and what hangs together
+/// with them. A wall behind a slot may be as near, but what touches the one in front does not touch it. With `up`, only those that look that way
 fn Skin.around(s: Skin, at: [f64; 3], r: f64, up: Option<[f64; 3]>, far: f64) -> Vec<u64> {
     let near: Vec<u64> = []
     let out: Vec<u64> = []
     let seen: Set<u64> = Set.new()
     for t in 0..(s.corners.len() / 3) {
         if up is .Some(up) { if dot(unit(s.out(t)), up) < 0.1 { continue } }
-        let away = length(minus(at, nearest_on(at, s.corner(t, 0), s.corner(t, 1), s.corner(t, 2))))
-        if away > r { continue }
+        let way = minus(at, nearest_on(at, s.corner(t, 0), s.corner(t, 1), s.corner(t, 2)))
+        if length(way) > r { continue }
         near.push(t)
-        // from the middle of a hole, all of its wall is about as near
-        if away <= far + NEAR { out.push(t); let _ = seen.insert(t) }
+        // a pad lies on both sides of a slot that ends in it, as they are level. From the middle of a hole, all of its wall is about as near
+        let first = if up is .Some(up) { dot(way, up).abs() <= NEAR } else { length(way) <= far + NEAR }
+        if first { out.push(t); let _ = seen.insert(t) }
     }
     let beside: Map<((u64, u64, u64), (u64, u64, u64)), Vec<u64>> = Map.new()
     for t in near { for k in 0..3u64 {
@@ -229,13 +230,17 @@ fn Skin.spread(s: Skin, key: [u64], edges: Map<(u64, u64), Vec<u64>>, first: u64
 
 /// The bit that a piece of the surface belongs to, and its place in the cube
 fn Cubes.under(c: Cubes, p: Patch) -> Option<(u64, [f64; 3])> {
-    let g = c.grid
     // a surface that lies between two cubes belongs to the one with the material
-    let inside = plus(p.at, p.out, -1e-4 * g.size)
+    c.within(plus(p.at, p.out, -1e-4 * c.grid.size))
+}
+
+/// The bit with this place in it, and where it lies in its cube
+fn Cubes.within(c: Cubes, p: [f64; 3]) -> Option<(u64, [f64; 3])> {
+    let g = c.grid
     let (cell, at): ([u64; 3], [f64; 3]) = ([0; 3], [0.0; 3])
     for k in 0..3u64 {
-        cell[k] = g.index(k, inside[k])
-        at[k] = ((p.at[k] - g.low[k]) / g.size - cell[k].to_f64()).max(0.0).min(1.0)
+        cell[k] = g.index(k, p[k])
+        at[k] = ((p[k] - g.low[k]) / g.size - cell[k].to_f64()).max(0.0).min(1.0)
     }
     let own = g.cell(cell)
     let (from, to) = (c.of_cell[own], c.of_cell[own + 1])

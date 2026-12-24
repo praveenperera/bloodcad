@@ -1,0 +1,317 @@
+namespace strength
+
+/// How far through the material and through the air is looked from each place on the surface, in mm
+const LOOKS: f64 = 10.0
+/// About so many places on the surface of a part are looked from
+const PLACES: f64 = 60000.0
+/// A cube with less of the part in it than this says little about stress
+const SLIVER: f64 = 0.15
+
+/// A place on the surface, with what lies straight behind it and straight in front of it
+@derive(Copy) struct Wall {
+    patch: Patch
+    /// How thick the material is there, if it ends within `LOOKS`
+    deep: Option<f64>
+    /// How far away another surface is that looks back at this one, if one is within `LOOKS`
+    gap: Option<f64>
+}
+
+/// A slot in the part, seen from one of its sides
+@derive(Copy, std.Show) pub struct Gap { pub wide: f64, pub at: [f64; 3] }
+
+/// The triangles of a surface, sorted into boxes, so that a ray only has to look at a few
+struct Boxes { low: [f64; 3], size: f64, count: [u64; 3], start: Vec<u64>, all: Vec<u64> }
+
+fn Boxes.new(s: Skin) -> Boxes {
+    let long = minus(s.high, s.low)
+    let size = ((long[0] * long[1] * long[2] / 100000.0).pow(1.0 / 3.0)).max(1.0)
+    let count: [u64; 3] = [0; 3]
+    for k in 0..3u64 { count[k] = (long[k] / size).floor().max(0.0).to_u64() + 1 }
+    let own = Boxes { low: s.low, size, count, start: Vec.filled(count[0] * count[1] * count[2] + 1, 0), all: [] }
+    let pairs: Vec<(u64, u64)> = []
+    for t in 0..(s.corners.len() / 3) {
+        let (a, b, c, out) = (s.corner(t, 0), s.corner(t, 1), s.corner(t, 2), unit(s.out(t)))
+        let (from, to): ([u64; 3], [u64; 3]) = ([0; 3], [0; 3])
+        for k in 0..3u64 { from[k] = own.index(k, a[k].min(b[k]).min(c[k]) - 1e-6); to[k] = own.index(k, a[k].max(b[k]).max(c[k]) + 1e-6) }
+        let alone = from == to
+        for k in from[2]..=to[2] { for j in from[1]..=to[1] { for i in from[0]..=to[0] {
+            if !alone {
+                // half of the way through a box from corner to corner
+                let mid = plus(s.low, [i.to_f64() + 0.5, j.to_f64() + 0.5, k.to_f64() + 0.5], size)
+                if dot(minus(mid, a), out).abs() > 0.8661 * size { continue }
+            }
+            let box = (k * count[1] + j) * count[0] + i
+            own.start[box + 1] += 1
+            pairs.push((box, t))
+        } } }
+    }
+    for i in 1..own.start.len() { own.start[i] += own.start[i - 1] }
+    let next = own.start.clone()
+    own.all = Vec.filled(pairs.len(), 0)
+    for (box, t) in pairs { own.all[next[box]] = t; next[box] += 1 }
+    own
+}
+fn Boxes.index(b: Boxes, k: u64, x: f64) -> u64 { std.num.min(((x - b.low[k]) / b.size).floor().max(0.0).to_u64(), b.count[k] - 1) }
+
+/// The first surface along a ray that looks this way (1) or back (-1), and how far away it is
+fn Boxes.first(b: Boxes, s: Skin, from: [f64; 3], way: [f64; 3], looks: f64, most: f64) -> Option<(f64, u64)> {
+    let cell: [u64; 3] = [b.index(0, from[0]), b.index(1, from[1]), b.index(2, from[2])]
+    let best: Option<(f64, u64)> = .None
+    while true {
+        // where the ray leaves this box
+        let (leaves, side) = (std.f64.INFINITY, 0u64)
+        for k in 0..3u64 {
+            if way[k].abs() < 1e-12 { continue }
+            let end = b.low[k] + b.size * (cell[k].to_f64() + if way[k] > 0.0 { 1.0 } else { 0.0 })
+            let far = (end - from[k]) / way[k]
+            if far < leaves { leaves = far; side = k }
+        }
+        let box = (cell[2] * b.count[1] + cell[1]) * b.count[0] + cell[0]
+        for i in b.start[box]..b.start[box + 1] {
+            let t = b.all[i]
+            let .Some(far) = s.meets(t, from, way, looks) else { continue }
+            if far <= most && !(best is .Some((least, _)) && least <= far) { best = .Some((far, t)) }
+        }
+        if best is .Some((far, _)) { if far <= leaves { return best } }
+        if leaves > most || (if way[side] > 0.0 { cell[side] + 1 == b.count[side] } else { cell[side] == 0 }) { return best }
+        if way[side] > 0.0 { cell[side] += 1 } else { cell[side] -= 1 }
+    }
+    best
+}
+
+/// How far away a ray meets a triangle that looks along it (1) or back (-1)
+fn Skin.meets(s: Skin, t: u64, from: [f64; 3], way: [f64; 3], looks: f64) -> Option<f64> {
+    let a = s.corner(t, 0)
+    let (b, c) = (minus(s.corner(t, 1), a), minus(s.corner(t, 2), a))
+    let p = cross(way, c)
+    // the volume between the ray and two sides, with the other sign than the way in which the triangle looks
+    let wide = dot(b, p)
+    if !(-wide * looks > 1e-12) { return .None }
+    let d = minus(from, a)
+    let u = dot(d, p) / wide
+    if u < -1e-9 || u > 1.0 + 1e-9 { return .None }
+    let q = cross(d, b)
+    let v = dot(way, q) / wide
+    if v < -1e-9 || u + v > 1.0 + 1e-9 { return .None }
+    let far = dot(c, q) / wide
+    if far > -1e-3 { .Some(far) } else { .None }
+}
+
+fn whole(a: [f64; 3], step: f64) -> (i64, i64, i64) { ((a[0] / step).round().to_i64(), (a[1] / step).round().to_i64(), (a[2] / step).round().to_i64()) }
+
+/// What lies behind and in front of places all over the surface
+fn Skin.look_around(s: Skin) -> Vec<Wall> {
+    let boxes = Boxes.new(s)
+    let fine = (2.0 * s.area / PLACES).sqrt().max(0.4)
+    let patches: Vec<Patch> = []
+    let seen: Map<((i64, i64, i64), (i64, i64, i64), i64), u64> = Map.new()
+    for t in 0..(s.corners.len() / 3) {
+        let up = unit(s.out(t))
+        let own: Vec<Patch> = []
+        split(mut own, t, s.corner(t, 0), s.corner(t, 1), s.corner(t, 2), up, fine, .None)
+        for p in own {
+            // long thin triangles come in many small pieces, and of those that lie side by side on one level, one is enough
+            let key = (whole(p.at, fine), whole(up, 0.1), (dot(p.at, up) / 0.05).round().to_i64())
+            if seen.lookup(key) is .Some(i) { patches[i].area += p.area } else { seen.insert(key, patches.len()); patches.push(p) }
+        }
+    }
+    let out: Vec<Wall> = []
+    for p in patches {
+        let up = p.out
+        let deep = boxes.first(s, p.at, [-up[0], -up[1], -up[2]], 1.0, LOOKS)
+        let gap = boxes.first(s, p.at, up, -1.0, LOOKS)
+        out.push(Wall {
+            patch: p
+            deep: if deep is .Some((far, _)) && far > 1e-3 { .Some(far) } else { .None }
+            // bodies that touch have no slot between them, and neither has a corner
+            gap: if gap is .Some((far, on)) && far > 1e-3 && dot(unit(s.out(on)), up) < -0.8 { .Some(far) } else { .None }
+        })
+    }
+    out
+}
+
+/// The narrowest slot that is narrower than `SEEN` cubes of this size. A groove that is much shallower than a cube is none
+fn Skin.slot(s: Skin, g: Grid) -> Option<Gap> {
+    // how much of the sides of slots lies in each cube, and how far apart they are on average
+    let all: Map<u64, (f64, f64, [f64; 3])> = Map.new()
+    for w in s.walls {
+        let .Some(gap) = w.gap else { continue }
+        if gap >= SEEN * g.size { continue }
+        let p = w.patch
+        let own = g.cell([g.index(0, p.at[0]), g.index(1, p.at[1]), g.index(2, p.at[2])])
+        let (much, sum, at) = all.lookup(own) ?? (0.0, 0.0, p.at)
+        all.insert(own, (much + p.area, sum + p.area * gap, at))
+    }
+    let out: Option<Gap> = .None
+    for own in all.keys_view() {
+        let .Some((much, sum, at)) = all.lookup(own) else { continue }
+        if much < 0.4 * g.size * g.size { continue }
+        let wide = sum / much
+        if !(out is .Some(o) && o.wide <= wide) { out = .Some(Gap { wide, at }) }
+    }
+    out
+}
+
+/// Places and weights that add up polynomials up to the 9th power on 0 to 1 without an error
+const LONG_AT: [f64; 5] = [0.046910077030668004, 0.230765344947158454, 0.5, 0.769234655052841546, 0.953089922969331996]
+const LONG_WEIGHT: [f64; 5] = [0.118463442528094544, 0.239314335249683234, 0.284444444444444444, 0.239314335249683234, 0.118463442528094544]
+
+/// What goes through a wall from a place on its surface straight to the other side
+@derive(Copy) struct Load {
+    at: [f64; 3]
+    bit: u64
+    /// The way into the material
+    way: [f64; 3]
+    deep: f64
+    area: f64
+    /// The stress all together, and times how deep it lies, for each mm along the surface
+    pull: [f64; 6]
+    bend: [f64; 6]
+}
+
+/// The stress on the surface at the end of a straight way through a wall, if it changed evenly on that way and did the same altogether. This
+/// is what a formula says about the narrowest place of a wall, such as the one left under a groove. The peak at a sharp corner does not count
+/// in it, and neither does thicker material beside a thin place
+@derive(Copy) struct Cut {
+    look: Look
+    way: [f64; 3]
+    deep: f64
+    /// The same stress a tenth of a mm further in
+    next: [f64; 6]
+}
+
+/// Only what a wall carries along itself, with nothing of the stress on planes square to this way. That one goes through the wall and not on
+/// into its thinner places, and is nothing on its surface
+fn level(s: [f64; 6], way: [f64; 3]) -> [f64; 6] {
+    let t: [f64; 3] = [s[0] * way[0] + s[3] * way[1] + s[5] * way[2], s[3] * way[0] + s[1] * way[1] + s[4] * way[2], s[5] * way[0] + s[4] * way[1] + s[2] * way[2]]
+    let p = dot(t, way)
+    let out = s
+    for k in 0..3u64 {
+        let l = (k + 1) % 3
+        out[k] += (p * way[k] - 2.0 * t[k]) * way[k]
+        out[3 + k] += p * way[k] * way[l] - t[k] * way[l] - way[k] * t[l]
+    }
+    out
+}
+
+/// What goes through all walls
+fn Cubes.loads(c: Cubes, s: Skin, moves: [f64]) -> Vec<Load> {
+    let out: Vec<Load> = []
+    for w in s.walls {
+        let .Some(deep) = w.deep else { continue }
+        let own = Load { at: w.patch.at, bit: 0, way: [-w.patch.out[0], -w.patch.out[1], -w.patch.out[2]], deep, area: w.patch.area, pull: [0.0; 6], bend: [0.0; 6] }
+        let whole = true
+        for k in 0..5u64 {
+            let .Some((b, t)) = c.within(plus(own.at, own.way, deep * LONG_AT[k])) else { whole = false; break }
+            if k == 0 { own.bit = b }
+            let (b, t) = c.firm(b, t)
+            if c.bits[b].share < SLIVER { whole = false; break }
+            let much = c.solid_at(b, t) * LONG_WEIGHT[k] * deep
+            let s = level(c.stress_at(moves, b, t), own.way)
+            own.pull = plus6(own.pull, s, much)
+            own.bend = plus6(own.bend, s, much * LONG_AT[k] * deep)
+        }
+        if whole { out.push(own) }
+    }
+    out
+}
+
+/// Cuts through all walls
+///
+/// Stress goes up and down a little from cube to cube, and under a groove that is narrower than a cube it is that of the thicker wall beside
+/// it as well. Only on average over a cube does as much go through as has to. So this average is put on what is there at each place
+fn Cubes.cuts(c: Cubes, s: Skin, moves: [f64]) -> Vec<Cut> {
+    let (g, all, out): (Grid, Vec<Load>, Vec<Cut>) = (c.grid.clone(), c.loads(s, moves), [])
+    // those that start in each cube
+    let own: Vec<u64> = [g.cell([g.index(0, l.at[0]), g.index(1, l.at[1]), g.index(2, l.at[2])]) for l in all]
+    let start: Vec<u64> = Vec.filled(g.cells() + 1, 0)
+    for k in own { start[k + 1] += 1 }
+    for k in 0..g.cells() { start[k + 1] += start[k] }
+    let (next, near) = (start.clone(), Vec.filled(all.len(), 0u64))
+    for i in 0..all.len() { near[next[own[i]]] = i; next[own[i]] += 1 }
+    for q in all {
+        // the other side of a wall goes on beside a groove, and what starts there goes through the thick wall as well
+        let back = plus(q.at, q.way, q.deep)
+        let (sum, pull, bend): (f64, [f64; 6], [f64; 6]) = (0.0, [0.0; 6], [0.0; 6])
+        for z in g.index(2, back[2] - g.size)..=g.index(2, back[2] + g.size) { for y in g.index(1, back[1] - g.size)..=g.index(1, back[1] + g.size) { for x in g.index(0, back[0] - g.size)..=g.index(0, back[0] + g.size) {
+            let k = g.cell([x, y, z])
+            for i in start[k]..start[k + 1] {
+                let o = all[near[i]]
+                if dot(o.way, q.way) > -0.95 { continue }
+                let d = minus(o.at, back)
+                let r = dot(d, d) / (g.size * g.size)
+                if r >= 1.0 || dot(d, q.way).abs() > 0.1 * g.size { continue }
+                let w = o.area * (1.0 - r)
+                sum += w
+                pull = plus6(pull, o.pull, w)
+                bend = plus6(bend, o.bend, w)
+            }
+        } } }
+        if !(sum > 0.0) { continue }
+        let mean = times(pull, 1.0 / (sum * q.deep))
+        let turn = plus6(times(mean, 3.0), bend, -6.0 / (sum * q.deep * q.deep))
+        let stress = plus6(mean, turn, -1.0)
+        out.push(Cut { look: Look { bit: q.bit, at: q.at, stress }, way: q.way, deep: q.deep, next: plus6(stress, turn, 0.2 / q.deep) })
+    }
+    out
+}
+
+/// The same place, seen from a bit with enough material to know its stress. In a cube with only a sliver of the part, hardly anything holds the
+/// waves, but those of the cube beside it go on a little further
+fn Cubes.firm(c: Cubes, b: u64, t: [f64; 3]) -> (u64, [f64; 3]) {
+    let best = b
+    if c.bits[b].share < SLIVER { for l in c.link_from[b]..c.link_from[b + 1] { if c.bits[c.links[l]].share > c.bits[best].share { best = c.links[l] } } }
+    let at = t
+    for k in 0..3u64 { at[k] += c.bits[b].cell[k].to_f64() - c.bits[best].cell[k].to_f64() }
+    (best, at)
+}
+
+/// How stiff the material is at a place in a bit, as a share of solid plastic
+fn Cubes.solid_at(c: Cubes, b: u64, t: [f64; 3]) -> f64 {
+    if c.solid_from.is_empty() || c.solid_from[b] == c.solid_from[b + 1] { return 1.0 }
+    let (best, far, own): (u64, f64, u64) = (0, std.f64.INFINITY, 0)
+    for g in c.grains(c.bits[b]) { let d = length(minus(g.at, t)); if d < far { best = own; far = d }; own += 1 }
+    c.solid[c.solid_from[b] + best]
+}
+
+/// The way from the outline of its layer to a cut, as `Cubes.outlines` finds it for the places of its bit. A steep surface is the outline itself
+fn Cut.outline(q: Cut, look: [Look], start: [u64], ways: [[f64; 3]], up: [f64; 3]) -> [f64; 3] {
+    let rise = dot(q.way, up)
+    if rise.abs() <= 0.7 { return unit(plus(q.way, up, -rise)) }
+    let (best, far): (Option<u64>, f64) = (.None, std.f64.INFINITY)
+    for i in start[q.look.bit]..start[q.look.bit + 1] { let d = minus(look[i].at, q.look.at); if dot(d, d) < far { best = .Some(i); far = dot(d, d) } }
+    if best is .Some(i) { ways[i] } else { [0.0; 3] }
+}
+
+/// The cut with the most of such a stress
+fn worst(cuts: [Cut], pull: Pull) -> Option<Peak> {
+    let best: Option<Peak> = .None
+    for i in 0..cuts.len() {
+        let (q, up) = (cuts[i], pull.way(i))
+        let much = asks(q.look.stress, up)
+        if best is .Some(b) { if much <= b.much { continue } }
+        // on each mm, as the share that is lost
+        let fades = if much > 0.0 { 10.0 * (much - asks(q.next, up)) / much } else { 0.0 }
+        best = .Some(Peak { much, at: q.look.at, wall: q.deep, fades: times3(q.way, fades) })
+    }
+    best
+}
+fn times3(a: [f64; 3], x: f64) -> [f64; 3] { [a[0] * x, a[1] * x, a[2] * x] }
+
+/// With a wall no thicker than most of what is around it. Cubes that are larger than a wall and the slot beside it take both for one
+fn Peak.beside(p: Peak, s: Skin) -> Peak {
+    let near: Vec<(f64, f64)> = []
+    let all: f64 = 0.0
+    for w in s.walls {
+        if length(minus(w.patch.at, p.at)) > EVEN + p.wall.min(LOOKS) / 2.0 { continue }
+        near.push((w.deep ?? LOOKS, w.patch.area))
+        all += w.patch.area
+    }
+    near.sort_by({ a, b => a.0.cmp(b.0) })
+    let sum: f64 = 0.0
+    for (deep, area) in near {
+        sum += area
+        if sum >= all / 2.0 { return Peak { much: p.much, at: p.at, wall: p.wall.min(deep), fades: p.fades } }
+    }
+    p
+}

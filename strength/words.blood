@@ -124,7 +124,7 @@ pub fn Mistake.why(m: Mistake) -> str {
 fn Unknown.says(u: Unknown) -> str {
     match u {
         .TooThin { wall, size } => "the wall that matters is about ${coarse(wall)} mm thick. A part this large can only be looked at in cubes of about ${coarse(size)} mm, which is too coarse for it, so nothing is known. A wall of ${coarse(1.1 * FEWEST * size)} mm would do, or a file with only the piece around the load"
-        .Slot { wide, size } => "it has a slot about ${coarse(wide)} mm wide. A part this large can only be looked at in cubes of about ${coarse(size)} mm, which may close the slot, and then the part would seem stronger than it is. A file with only the piece around the load may do"
+        .Slot { gap, size } => "it has a slot about ${coarse(gap.wide)} mm wide at ${place_of(gap.at)}. A part this large can only be looked at in cubes of about ${coarse(size)} mm, which may close the slot, and then the part would seem stronger than it is. A file with only the piece around the load may do"
         .Restless => "what presses on what could not be found out. Take `held` for the places that it leans on"
         .Open => "its surface crosses itself or does not close, so its inside is not clear"
         .Untested { plastic, hours, longest, others } => {
