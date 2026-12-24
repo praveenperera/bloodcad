@@ -1,8 +1,8 @@
 //! Tells whether a certificate shows that two finished parts are apart, or only touch
 //!
 //! Nothing here comes from the engine. A yes means that every condition was checked, and Verus proves on this very code that
-//! the conditions give the claim in `meaning.rs`, that no input makes it panic, and that it ends within [`LOOKS`]. Without
-//! Verus the marks for the proof are gone and this is plain Rust that needs nothing else
+//! the conditions give the claim in `meaning.rs`, that no input makes it panic, and that it ends. Each look at a triangle in
+//! the walk is paid from [`LOOKS`]. Without Verus the marks for the proof are gone and this is plain Rust that needs nothing else
 
 #[cfg(not(verus_keep_ghost))]
 macro_rules! proof {
@@ -90,7 +90,8 @@ pub enum No {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MOST: usize = 0x400_0000;
 
-/// So often the walk may look at a triangle, for each triangle there is
+/// So many looks at a triangle the walk may have, for each triangle that there is. They are for all triangles together, so a single
+/// one can be looked at more often
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const LOOKS: u64 = 4096;
 
@@ -507,8 +508,10 @@ fn walk(
     if row.len() > 2 * MOST || other_row.len() > 2 * MOST {
         return Err(No::TooLarge);
     }
-    proof! { assert(LOOKS * (row.len() + other_row.len()) <= 4096 * 0x1000_0000) by (nonlinear_arith) requires LOOKS == 4096, row.len() + other_row.len() <= 0x1000_0000; }
-    let mut looks = LOOKS * (row.len() + other_row.len()) as u64;
+    // not by the rows, which can name a triangle again and again
+    let count = (a.facets.len() + b.facets.len()) as u64;
+    proof! { assert(LOOKS * count <= 4096 * 0x1000_0000) by (nonlinear_arith) requires LOOKS == 4096, count <= 0x1000_0000; }
+    let mut looks = LOOKS * count;
     let mut open: Vec<Pair> = Vec::new();
     open.push(Pair {
         first: 0,
@@ -580,8 +583,7 @@ fn walk(
                 if cost > looks {
                     return Err(No::TooManyLooks);
                 }
-                looks -= cost;
-                if !parts(a, row, b, other_row, now, way, long, gap) {
+                if !parts(a, row, b, other_row, now, way, long, gap, &mut looks) {
                     return Err(No::NotParted);
                 }
                 proof! { one_less(*a, row@, *b, other_row@, gap as int, before, open@); }
@@ -598,7 +600,8 @@ fn walk(
     Ok(())
 }
 
-/// Whether all triangles of one piece lie so far behind those of the other, seen along `way`
+/// Whether all triangles of one piece lie so far behind those of the other, seen along `way`. No triangle is looked at but by
+/// [`highest`], which takes each look from `looks`
 #[cfg_attr(verus_keep_ghost, verus_spec(yes =>
     requires
         is_sound(*a), is_sound(*b),
@@ -607,7 +610,10 @@ fn walk(
         0 < gap <= 0x1000_0000_0000_0001,
         0 <= long <= 0xffff_ffff,
         is_small_way(way),
+        *old(looks) >= (pair.first_end - pair.first) + (pair.second_end - pair.second),
     ensures
+        *final(looks) <= *old(looks),
+        yes ==> *final(looks) == *old(looks) - (pair.first_end - pair.first) - (pair.second_end - pair.second),
         yes ==> forall|k: int, l: int| has_pair(pair, k, l) ==> #[trigger] are_parted(*a, row[k] as int, *b, other_row[l] as int, gap as int),
 ))]
 #[allow(clippy::too_many_arguments)]
@@ -620,6 +626,7 @@ fn parts(
     way: [i64; 3],
     long: i64,
     gap: i64,
+    looks: &mut u64,
 ) -> bool {
     let (x, y, z) = (way[0] as i128, way[1] as i128, way[2] as i128);
     proof! {
@@ -634,13 +641,14 @@ fn parts(
     if long <= 0 || long * long < x * x + y * y + z * z {
         return false;
     }
-    let near = highest(a, row, pair.first, pair.first_end, way);
+    let near = highest(a, row, pair.first, pair.first_end, way, looks);
     let far = -highest(
         b,
         other_row,
         pair.second,
         pair.second_end,
         [-way[0], -way[1], -way[2]],
+        looks,
     );
     // the true corners lie up to a step beyond, along each axis
     let blur = size_of(x) + size_of(y) + size_of(z);
@@ -660,25 +668,35 @@ fn parts(
     yes
 }
 
-/// How far the triangles of a piece reach along `way`
+/// How far the triangles of a piece reach along `way`. Takes one of `looks` for each triangle
 #[cfg_attr(verus_keep_ghost, verus_spec(most =>
     requires
         is_sound(*p), is_full_row(row@, p.facets.len() as int), from < end <= row.len(), is_small_way(way),
+        *old(looks) >= end - from,
     ensures
+        *final(looks) == *old(looks) - (end - from),
         -0x1000_0000_0000_0000_0000_0000_0000 <= most <= 0x1000_0000_0000_0000_0000_0000_0000,
         forall|k: int, c: int| from <= k < end && 0 <= c < 3 ==> along(way, p.corners[#[trigger] p.facets[row[k] as int][c] as int]) <= most,
 ))]
-fn highest(p: &Placed, row: &[u32], from: usize, end: usize, way: [i64; 3]) -> i128 {
+fn highest(
+    p: &Placed,
+    row: &[u32],
+    from: usize,
+    end: usize,
+    way: [i64; 3],
+    looks: &mut u64,
+) -> i128 {
     let mut most: i128 = -0x1000_0000_0000_0000_0000_0000_0000;
     let mut i = from;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            from <= i <= end <= row.len(), is_sound(*p), is_full_row(row@, p.facets.len() as int), is_small_way(way),
+            from <= i <= end <= row.len(), *looks == *old(looks) - (i - from), *old(looks) >= end - from, is_sound(*p), is_full_row(row@, p.facets.len() as int), is_small_way(way),
             -0x1000_0000_0000_0000_0000_0000_0000 <= most <= 0x1000_0000_0000_0000_0000_0000_0000,
             forall|k: int, c: int| from <= k < i && 0 <= c < 3 ==> along(way, p.corners[#[trigger] p.facets[row[k] as int][c] as int]) <= most,
         decreases end - i,
     ))]
     while i < end {
+        *looks -= 1;
         proof! { assert(row[i as int] < p.facets.len()); }
         let f = p.facets[row[i] as usize];
         proof! { assert(p.facets[row[i as int] as int][0] < p.corners.len() && p.facets[row[i as int] as int][1] < p.corners.len() && p.facets[row[i as int] as int][2] < p.corners.len()); }

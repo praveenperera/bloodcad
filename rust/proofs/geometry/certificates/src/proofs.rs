@@ -311,11 +311,18 @@ const MISTAKES: &[Mistake] = &[
         about: "< corners",
     },
     Mistake {
-        name: "looks are not counted",
+        name: "nobody asks whether there are looks left",
         file: "checker.rs",
         right: "                if cost > looks {\n                    return Err(No::TooManyLooks);\n                }\n",
         wrong: "",
-        about: "looks -= cost",
+        about: "*old(looks) >= (pair.first_end",
+    },
+    Mistake {
+        name: "looks are not counted",
+        file: "checker.rs",
+        right: "        *looks -= 1;\n",
+        wrong: "",
+        about: "*looks == *old(looks) - (i - from)",
     },
     Mistake {
         name: "a long list is believed",

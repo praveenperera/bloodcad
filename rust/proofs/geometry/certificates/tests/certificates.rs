@@ -1,7 +1,9 @@
 //! What the certificates say about results of the engine, right and wrong ones
 
 use bloodcad_certificates::attack::{False, REASONS, Tally, attack, mesh};
-use bloodcad_certificates::checker::{Claim, No, check, steps_of};
+use bloodcad_certificates::bytes;
+use bloodcad_certificates::checker::read::{Step, certificate};
+use bloodcad_certificates::checker::{Claim, Mesh, No, check, steps_of};
 use bloodcad_certificates::dice::Dice;
 use bloodcad_certificates::maker::{NotMade, apart, touch};
 use bloodcad_certificates::pairs::{FAMILIES, Family, pair};
@@ -169,6 +171,39 @@ fn a_part_or_claim_that_is_nothing_gets_no_yes() {
             "{gap}"
         );
     }
+}
+
+#[test]
+fn a_walk_that_looks_too_often_is_stopped() {
+    // each triangle of the first part is compared with all of the second one, which is right and slow
+    let steps = |count: usize| {
+        let wall = |x: f64| {
+            let corners = [[x, 0.0, 0.0], [x, 1.0, 0.0], [x, 0.0, 1.0]];
+            Mesh {
+                corners: corners.map(|c| c.map(f64::to_bits)).to_vec(),
+                facets: vec![[0, 1, 2]; count],
+            }
+        };
+        let (a, b) = (wall(0.0), wall(5.0));
+        let right = apart(&a, &b, 1.0).unwrap();
+        let mut c = certificate(&right).unwrap();
+        let (last, rows) = (*c.steps.last().unwrap(), c.first.row.len());
+        assert!(matches!(last, Step::Parted { .. }));
+        c.steps.clear();
+        // how many triangles the open pieces have, the next one last
+        let mut open = vec![rows];
+        while let Some(n) = open.pop() {
+            if n == 1 {
+                c.steps.push(last);
+            } else {
+                c.steps.push(Step::HalveFirst);
+                open.extend([n / 2, n - n / 2]);
+            }
+        }
+        check(&a, &b, at_least(1.0), &bytes(&c))
+    };
+    assert_eq!(steps(4000), Ok(()));
+    assert_eq!(steps(9000), Err(No::TooManyLooks));
 }
 
 /// Searches with the mistakes that such searches have

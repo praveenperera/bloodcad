@@ -307,8 +307,10 @@ fn broken_bytes(f: &False, right: &[u8], dice: &mut Dice, tally: &mut Tally) {
 }
 
 /// Reasons for no that attacks have to reach, so that none of them is there for nothing
-pub const REASONS: [No; 13] = [
+/// The walk with too many looks has a test of its own, as it takes parts of thousands of triangles
+pub const REASONS: [No; 14] = [
     No::Empty,
+    No::TooLarge,
     No::CornerOutOfReach,
     No::NoSuchCorner,
     No::BadClaim,
