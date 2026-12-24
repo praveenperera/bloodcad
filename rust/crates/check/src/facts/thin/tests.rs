@@ -186,3 +186,73 @@ fn thin_places_are_inside_of_their_piece() {
     }
     assert!(sharp > 1000);
 }
+
+/// A block with a step, and a shallow valley in its lower floor. Where the valley comes to the foot of the step, a triangle
+/// as low as rounding is between them, and the floor there looks like the edge of a dent
+#[test]
+fn the_air_over_a_shallow_valley_is_no_wall() {
+    let [left, right] = [-5.0, 5.0];
+    let deep = 0.003;
+    for (x, y) in [
+        (0.0, 0.3),
+        (0.05, 0.02),
+        (0.09, 0.02),
+        (-0.2, 0.1),
+        (0.03, 0.05),
+    ] {
+        let p = |[x, y, z]: [f64; 3]| Point::new(1000.0 + x, y, z);
+        let foot = [
+            [left, 0.0, 5.0],
+            [-0.1, 0.0, 5.0],
+            [0.1, 0.0, 5.0],
+            [right, 0.0, 5.0],
+        ];
+        let end = [0.0, 0.0, 5.0 - deep];
+        let valley = [x, y, 5.0];
+        let mut all = Vec::new();
+        let mut fan = |around: [f64; 3], rim: &[[f64; 3]]| {
+            for pair in rim.windows(2) {
+                if pair[0] != around && pair[1] != around {
+                    all.push([p(around), p(pair[0]), p(pair[1])]);
+                }
+            }
+        };
+        let (front, back) = ([left, 10.0, 5.0], [right, 10.0, 5.0]);
+        let floor = [
+            foot[0], foot[1], end, foot[2], foot[3], back, front, foot[0],
+        ];
+        fan(valley, &floor);
+        fan(foot[1], &[foot[2], end]);
+        // the step, its top and the rest of a block from z 0 to 10 and from y -10 on
+        let top = [[left, 0.0, 10.0], [right, 0.0, 10.0]];
+        fan(top[0], &[foot[3], foot[2], foot[1], foot[0]]);
+        fan(top[0], &[top[1], foot[3]]);
+        let far = [[left, -10.0, 10.0], [right, -10.0, 10.0]];
+        fan(top[0], &[far[0], far[1], top[1]]);
+        let low = |q: [f64; 3]| [q[0], q[1], 0.0];
+        fan(low(front), &[low(back), low(far[1]), low(far[0])]);
+        fan(front, &[back, low(back), low(front)]);
+        fan(far[0], &[low(far[0]), low(far[1]), far[1]]);
+        for (side, is_around_left) in [(0, false), (1, true)] {
+            let own = [left, right][side];
+            let mut rim = vec![
+                [own, 10.0, 0.0],
+                [own, 10.0, 5.0],
+                [own, 0.0, 5.0],
+                [own, 0.0, 10.0],
+                [own, -10.0, 10.0],
+                [own, -10.0, 0.0],
+            ];
+            if !is_around_left {
+                rim.reverse();
+            }
+            fan([own, 0.0, 5.0], &[&rim[..], &rim[..1]].concat());
+        }
+        let block = solid(&all);
+        assert_eq!(
+            searched(&[&block], 4.0, WORK),
+            Searched::AllThick,
+            "{x} {y}"
+        );
+    }
+}
