@@ -24,6 +24,7 @@ mod faces;
 mod facet;
 mod file_mesh;
 mod fold;
+mod font;
 mod gap;
 mod ids;
 mod in_file;
@@ -43,6 +44,7 @@ mod sweep;
 mod tangle;
 #[cfg(test)]
 mod test_support;
+mod text;
 mod tolerance;
 mod tree;
 pub mod trig;
@@ -53,11 +55,12 @@ pub use affine::{Affine, Affine2};
 pub use boolean::{Look, Operation};
 pub use bounds::{Bounds, Bounds2};
 pub use budget::{Budget, Limit, check_budget};
-pub use curve::{Curve, CurveKind, OnCurve};
+pub use curve::{Curve, CurveKind, OnCurve, Shared};
 pub use drawing::{CornerJoin, Drawing, FillRule};
 pub use error::{Excess, Place, ShapeError, ShapeErrorKind};
 pub use faces::{END_FACE, FaceNumber, START_FACE};
 pub use file_mesh::{FileError, FileMesh};
+pub use font::{Font, FontError};
 pub use gap::{Closest, Meeting, triangle_gap2};
 pub use ids::{Id, PointId, Side, Table, Triangle};
 pub use mesh::Mesh;
@@ -79,5 +82,8 @@ pub use side::PointSide;
 pub use solid::Solid;
 pub use surface::Surface;
 pub use sweep::{Section, extrude, loft, revolve};
+pub use text::{
+    FontMetrics, RoundLetters, TextAlign, TextError, TextMetrics, TextOptions, TextSpacing,
+};
 pub use tolerance::{REACH, Tolerance};
 pub use vector::{ORIGIN, V2, V3, v2, v3};

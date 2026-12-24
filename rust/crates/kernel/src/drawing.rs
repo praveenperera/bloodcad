@@ -17,7 +17,7 @@ use crate::error::{
 };
 use crate::fold::PLACE;
 use crate::path::{Corner, CornerCut, Loop};
-use crate::profile::{FacetCounts, Profile, count_points, facets_apart, loops_meet};
+use crate::profile::{FacetCounts, Faceted, Profile, count_points, facets_apart, loops_meet};
 use crate::region::{Region, check_apart};
 use crate::side::PointSide;
 use crate::tolerance::{JOIN, Tolerance, is_off};
@@ -201,19 +201,25 @@ impl Drawing {
 
     /// The outlines as they become faces of a solid. Fails where facets of different profiles meet
     pub(crate) fn regions(&self, tolerance: Tolerance) -> Result<Vec<Region>, ShapeError> {
+        let all = self.faceted(tolerance)?;
+        Ok(all.into_iter().map(|f| f.shape).collect())
+    }
+
+    /// The same with the number of facets of each curve, which keep the profiles apart
+    pub(crate) fn faceted(&self, tolerance: Tolerance) -> Result<Vec<Faceted>, ShapeError> {
         let facets: Vec<FacetCounts> = self.profiles.iter().map(|p| p.facets(tolerance)).collect();
         let loops: Vec<Loop> = self.loops().cloned().collect();
         facets_apart(
             || loops_meet(&loops),
-            |times| self.regions_with(&facets, times),
+            |times| self.faceted_with(&facets, times),
         )
     }
 
-    fn regions_with(
+    fn faceted_with(
         &self,
         facets: &[FacetCounts],
         times: usize,
-    ) -> Result<Vec<Region>, ShapeError> {
+    ) -> Result<Vec<Faceted>, ShapeError> {
         let finer: Vec<FacetCounts> = self
             .profiles
             .iter()
@@ -221,14 +227,20 @@ impl Drawing {
             .map(|(p, own)| p.finer(own, times))
             .collect();
         count_points(finer.iter().flatten().flatten().copied())?;
-        let out: Vec<Region> = self
+        let out: Vec<Faceted> = self
             .profiles
             .iter()
-            .zip(&finer)
-            .map(|(p, own)| p.region_with(own))
-            .collect::<Result<_, _>>()?;
+            .zip(finer)
+            .map(|(p, facets)| {
+                Ok(Faceted {
+                    shape: p.region_with(&facets)?,
+                    facets,
+                })
+            })
+            .collect::<Result<_, ShapeError>>()?;
         if out.len() > 1 {
-            let loops: Vec<Vec<V2>> = out.iter().flat_map(Region::loops).cloned().collect();
+            let all = out.iter().flat_map(|f| f.shape.loops());
+            let loops: Vec<Vec<V2>> = all.cloned().collect();
             check_apart(&loops)?;
         }
         Ok(out)

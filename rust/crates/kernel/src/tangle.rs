@@ -1,9 +1,6 @@
 //! Whether a surface passes through itself or lies on itself
 
 mod line;
-#[cfg(test)]
-mod tests;
-
 use std::collections::HashSet;
 
 use crate::bounds::Bounds;
@@ -591,3 +588,6 @@ impl Facet {
 fn is_level(a: &Facet, b: &Facet) -> bool {
     a.normal.dot(b.normal) > 0.9998
 }
+
+#[cfg(test)]
+mod tests;

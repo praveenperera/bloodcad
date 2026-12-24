@@ -23,6 +23,10 @@ pub enum Subject {
     Printing,
     /// A fit between two parts
     Fit,
+    /// The way that a tail slides into its slot
+    Slide,
+    /// The pieces of a split part have all of its material, but for the gaps in the joints
+    Fill,
     /// The volume of a part
     Volume,
     /// The weight of a part
@@ -40,6 +44,8 @@ impl Subject {
             Self::Bed => "bed",
             Self::Printing => "printing",
             Self::Fit => "fit",
+            Self::Slide => "slide",
+            Self::Fill => "fill",
             Self::Volume => "volume",
             Self::Mass => "mass",
             Self::Size => "size",
