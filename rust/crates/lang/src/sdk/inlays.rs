@@ -7,7 +7,7 @@ use bloodcad::{
 
 use super::Describe;
 use super::details::projection;
-use crate::host::{Opaque, Registry};
+use crate::host::Registry;
 
 impl Describe for InlayFit {
     fn describe(&self) -> String {
@@ -24,9 +24,6 @@ impl Describe for Nozzle {
         format!("Nozzle(line: {}, layer: {})", self.line(), self.layer())
     }
 }
-
-impl Opaque for InlayFit {}
-impl Opaque for Nozzle {}
 
 pub(super) fn register(all: &mut Registry) {
     inlays(all);

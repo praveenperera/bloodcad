@@ -8,7 +8,7 @@ use bloodcad::{
 };
 
 use super::Describe;
-use crate::host::{List, Opaque, Registry};
+use crate::host::{List, Registry};
 
 /// The bytes of a file that an input names. The call that takes them says which format they have
 #[derive(Clone)]
@@ -59,14 +59,6 @@ impl Describe for StepBody {
         format!("StepBody({:?})", self.name())
     }
 }
-
-impl Opaque for File {}
-impl Opaque for StepFile {}
-impl Opaque for StepBody {}
-impl Opaque for MeshFile {}
-impl Opaque for ScannedPart {}
-impl Opaque for DrawingFile {}
-impl Opaque for FileOutline {}
 
 pub(super) fn register(all: &mut Registry) {
     all.file(|bytes| Ok(File(bytes.into())));

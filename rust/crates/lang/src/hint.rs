@@ -101,7 +101,12 @@ pub fn place_text(place: FaultPlace) -> String {
 
 /// A number with 9 digits that count and no zeros at its end
 fn rounded(value: f64) -> String {
-    let before_point = value.abs().log10().floor() as i32 + 1;
+    // `1.5e-3` says where its first digit stands
+    let written = format!("{value:e}");
+    let exponent = written
+        .split_once('e')
+        .and_then(|(_, own)| own.parse().ok());
+    let before_point: i32 = exponent.unwrap_or(0) + 1;
     let places = usize::try_from(9 - before_point).unwrap_or(0);
     let text = format!("{value:.places$}");
     if text.contains('.') {
