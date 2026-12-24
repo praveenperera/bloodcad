@@ -104,7 +104,7 @@ impl Solid {
     }
 
     /// The separate bodies in triangles that share point numbers. They may overlap each other, and
-    /// none passes through itself
+    /// none passes through itself, as far as a file can tell
     pub(crate) fn bodies_of(
         points: &Table<PointId, V3>,
         triangles: Vec<[PointId; 3]>,
@@ -127,7 +127,7 @@ impl Solid {
         whole
             .map(|own| {
                 let s = all.part_of(own);
-                match s.self_crossing() {
+                match s.crossing_in_file() {
                     Some(place) => Err(Tangled.at(place)),
                     None => Ok(s),
                 }

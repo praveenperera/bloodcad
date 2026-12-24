@@ -9,7 +9,7 @@ use crate::error::{ShapeError, ShapeErrorKind};
 use crate::facet::Facet;
 use crate::ids::{Id, Side, Table, Triangle};
 use crate::in_file::grain;
-use crate::solid::{Solid, Weaving, shells_of};
+use crate::solid::{Shells, Solid, Weaving, shells_of};
 use crate::tolerance::SPECK;
 use crate::vector::V3;
 
@@ -55,18 +55,43 @@ pub fn find_fold(at: &[[V3; 3]], pair: &Table<Side, Side>) -> Result<Option<V3>,
 /// edge is within the limit of its neighbor however far the edge is open. It is a fold only if its
 /// surface lies on itself somewhere. A face that consists of nothing but needles is missed
 pub(crate) fn fold_in_file(at: &[[V3; 3]], pair: &Table<Side, Side>) -> Option<V3> {
-    let facets: Table<Spotted, Facet> = at
-        .iter()
-        .map(|&t| Facet::new(t, SPECK.max(grain(&t))))
-        .collect();
-    let own: Table<Spotted, Triangle> = (0..at.len()).map(Id::new).collect();
+    let facets = file_facets(at);
     let shells = shells_of(pair);
+    let own: Table<Spotted, Triangle> = (0..at.len()).map(Id::new).collect();
     let spot = FoldSpot::whole(&own);
     let mut sides = Sides::of(&facets);
     let mut surfaces = Surfaces::known(shells.clone());
-    if let Some(place) = spot.fold(&facets, pair, NEEDLE_IN_FILE, &mut surfaces, &mut sides) {
-        return Some(place);
+    spot.fold(&facets, pair, NEEDLE_IN_FILE, &mut surfaces, &mut sides)
+        .or_else(|| lost_wall_between(at, pair, &shells, &facets, &mut sides))
+}
+
+/// Where the wall between a cavity and the surface around it is too thin for a file
+///
+/// This is the part of [`fold_in_file`] for one surface that may lie on itself
+pub(crate) fn lost_wall(at: &[[V3; 3]], pair: &Table<Side, Side>) -> Option<V3> {
+    let shells = shells_of(pair);
+    if shells.count == 1 {
+        return None;
     }
+    let facets = file_facets(at);
+    lost_wall_between(at, pair, &shells, &facets, &mut Sides::of(&facets))
+}
+
+fn file_facets(at: &[[V3; 3]]) -> Table<Spotted, Facet> {
+    at.iter()
+        .map(|&t| Facet::new(t, SPECK.max(grain(&t))))
+        .collect()
+}
+
+fn lost_wall_between(
+    at: &[[V3; 3]],
+    pair: &Table<Side, Side>,
+    shells: &Shells,
+    facets: &Table<Spotted, Facet>,
+    sides: &mut Sides,
+) -> Option<V3> {
+    let own: Table<Spotted, Triangle> = (0..at.len()).map(Id::new).collect();
+    let spot = FoldSpot::whole(&own);
     let whole = || {
         let corners = (0..pair.len()).map(Id::new).collect();
         let points = at.iter().flatten().copied().collect();
@@ -80,5 +105,5 @@ pub(crate) fn fold_in_file(at: &[[V3; 3]], pair: &Table<Side, Side>) -> Option<V
         )
     };
     let place = |t: Triangle| at[t.row()];
-    WallSearch::new(&shells, place, 1.0, whole).lost_wall(&spot, &facets, &mut sides)
+    WallSearch::new(shells, place, 1.0, whole).lost_wall(&spot, facets, sides)
 }
