@@ -159,6 +159,7 @@ impl PartList {
     pub(crate) fn read(folder: &Path, limits: &Limits) -> Result<Self, ReadError> {
         let data = bytes(&folder.join("parts.json"), limits)?;
         let text = str::from_utf8(&data).map_err(|_| PartsError::NoText)?;
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         Ok(serde_json::from_str(text).map_err(|e| PartsError::Unfit {
             at: byte_of(text, &e),
             why: e.to_string(),

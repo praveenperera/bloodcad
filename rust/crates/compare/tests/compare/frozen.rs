@@ -507,3 +507,32 @@ fn numbers_are_read_as_they_were_written() {
     let read = Frozen::read(&path).expect("it was just written");
     assert_eq!(read.cases[0], set.cases[0]);
 }
+
+#[test]
+fn a_file_for_the_slicer_that_only_the_other_engine_wrote_is_found_with_and_without_the_files() {
+    let (own, other) = (good(), good());
+    let set = frozen(own.path());
+    for name in ["extra.3mf", "extra.step"] {
+        write(other.path().join("set/plate").join(name), "").expect("the folder is there");
+    }
+    let extra = [
+        ("plate", What::There, "extra.3mf"),
+        ("plate", What::There, "extra.step"),
+    ];
+    for files in [None, Some(own.path())] {
+        let found = judged(&set, other.path(), files);
+        let there: Vec<_> = found
+            .cases
+            .iter()
+            .flat_map(|c| {
+                c.groups
+                    .iter()
+                    .flat_map(|g| &g.findings)
+                    .map(move |f| (c.id.as_str(), f))
+            })
+            .filter(|(_, f)| f.what == What::There && f.held == Held::Fails)
+            .map(|(id, f)| (id, f.what, f.key.as_deref().unwrap_or_default()))
+            .collect();
+        assert_eq!(there, extra, "with the files: {}", files.is_some());
+    }
+}

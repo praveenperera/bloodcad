@@ -374,7 +374,8 @@ fn kept(
     for name in there.keys() {
         if !built.files.keys().any(|own| own.as_str() == name) {
             let there = Value::Text("there".to_owned());
-            let finding = Finding::same(What::There, Value::Missing, there, asked.bytes);
+            let matters = matters(Format::of(Path::new(name.as_str())), asked);
+            let finding = Finding::same(What::There, Value::Missing, there, matters);
             files.push(finding.with_key(name.as_str()));
         }
     }

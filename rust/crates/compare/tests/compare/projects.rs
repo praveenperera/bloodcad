@@ -1,6 +1,6 @@
 //! Differences between what a slicer reads from two 3MF files
 
-use bloodcad_compare::{Asked, Comparison, Limit, Sameness, Verdict, What};
+use bloodcad_compare::{Asked, Comparison, Held, Limit, Sameness, Verdict, What};
 
 use crate::made::{block, close, compared, folder, mesh, three_mf, wrong};
 
@@ -190,4 +190,58 @@ fn a_file_that_cannot_be_read_agrees_with_nothing() {
         wrong(&compared(one.path(), one.path(), &any)),
         [What::Readable]
     );
+}
+
+#[test]
+fn parts_of_single_files_belong_together_whatever_is_asked_about_settings() {
+    let (whole, any) = (
+        model(),
+        Asked {
+            settings: Sameness::Any,
+            ..close()
+        },
+    );
+    let folder = folder(&[
+        ("a.3mf", three_mf(&whole, "")),
+        (
+            "b.3mf",
+            three_mf(&whole.replace("\"spare\"", "\"broken\""), ""),
+        ),
+    ]);
+    let [a, b] = ["a.3mf", "b.3mf"].map(|name| folder.path().join(name));
+    assert_eq!(wrong(&compared(&a, &a, &any)), []);
+    assert_eq!(wrong(&compared(&a, &b, &any)), [What::There]);
+    // the part that only one has is a body with a hole now
+    let last = whole.rfind("<triangle ").expect("it has triangles");
+    let end = last + whole[last..].find("/>").expect("it ends") + 2;
+    let open = [&whole[..last], &whole[end..]]
+        .concat()
+        .replace("\"spare\"", "\"broken\"");
+    std::fs::write(&b, three_mf(&open, "")).expect("the folder is there");
+    let mut found = wrong(&compared(&a, &b, &any));
+    found.sort_by_key(|w| format!("{w:?}"));
+    assert_eq!(found, [What::Sound, What::There]);
+}
+
+#[test]
+fn paint_that_only_one_file_has_fails_without_a_share() {
+    let c = changed(PAINT, "", &close());
+    let back = changed("box", "box", &close());
+    assert_eq!(wrong(&back), []);
+    // read the other way around, so that the first one has none
+    let (plain, painted) = (model().replacen(PAINT, "", 1), model());
+    let one = folder(&[("kit.3mf", three_mf(&plain, SETTINGS))]);
+    let two = folder(&[("kit.3mf", three_mf(&painted, SETTINGS))]);
+    let new = compared(one.path(), two.path(), &close());
+    for (c, gone) in [(&c, Some(100.0)), (&new, None)] {
+        let paint = c
+            .findings()
+            .find(|f| f.what == What::Painted)
+            .expect("it is painted");
+        assert_eq!(
+            (paint.held.clone(), paint.apart.map(|a| a.by)),
+            (Held::Fails, gone)
+        );
+        assert!(!c.to_string().contains("inf"), "{c}");
+    }
 }

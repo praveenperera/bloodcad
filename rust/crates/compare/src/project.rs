@@ -6,7 +6,7 @@ use bloodcad_check::{Body, Bounds, Item, Material, Plate, Point, Project, Settin
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::asked::Asked;
+use crate::asked::{Asked, Sameness};
 use crate::finding::{Finding, Group, Subject, Value, What};
 use crate::paired::{Pair, alone, paired, settings};
 use crate::shape::{self, Measured};
@@ -176,8 +176,21 @@ pub(crate) fn told(
         let Pair::Both(i, k) = pair else {
             out.push(Group {
                 about,
-                findings: vec![alone(pair, asked.settings)],
+                findings: vec![alone(pair, Sameness::Same)],
             });
+            // whoever is right, a body that cannot be printed is wrong
+            if let Pair::Second(k) = pair {
+                for own in &b.items[k].bodies {
+                    out.push(Group {
+                        about: Subject::ItemBody {
+                            file: file.to_owned(),
+                            part: part.clone(),
+                            body: own.name.clone(),
+                        },
+                        findings: shape::only_second(&own.shape),
+                    });
+                }
+            }
             continue;
         };
         let (a, b) = (&a.items[i], &b.items[k]);
@@ -195,7 +208,12 @@ pub(crate) fn told(
                     own.extend(surfaces([i, m], [k, n], shift));
                     own
                 }
-                _ => vec![alone(pair, asked.settings)],
+                Pair::First(_) => vec![alone(pair, Sameness::Same)],
+                Pair::Second(n) => {
+                    let mut own = vec![alone(pair, Sameness::Same)];
+                    own.extend(shape::only_second(&b.bodies[n].shape));
+                    own
+                }
             };
             out.push(Group {
                 about: Subject::ItemBody {

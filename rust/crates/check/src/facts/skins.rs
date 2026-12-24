@@ -116,6 +116,15 @@ fn next_through(
     best
 }
 
+impl Mesh {
+    /// The holes that go through its closed surfaces, all together. Nothing for a mesh with open edges
+    ///
+    /// Bodies that touch at a corner do not count as one that has a hole
+    pub fn tunnels(&self) -> Option<i64> {
+        Skins::of(self).map(|s| s.tunnels())
+    }
+}
+
 impl Skins {
     /// Splits a mesh into its closed surfaces, or gives nothing when it has open edges
     pub(super) fn of(mesh: &Mesh) -> Option<Self> {

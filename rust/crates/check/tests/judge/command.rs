@@ -48,7 +48,7 @@ fn the_exit_status_tells_sound_from_wrong_and_from_not_measured() {
     ] {
         write(at.join(name), data).expect("the folder can be written");
     }
-    let cases: [(&[&str], i32, &str, &str); 19] = [
+    let cases: [(&[&str], i32, &str, &str); 21] = [
         (&["cube.stl"], 0, "12 triangles, 1 parts, euler 2, ", ""),
         (&["open.stl"], 1, " 3 bad edges, ", ""),
         (&["none.stl"], 1, "", "check: cannot read none.stl\n"),
@@ -61,6 +61,8 @@ fn the_exit_status_tells_sound_from_wrong_and_from_not_measured() {
         ),
         (&["cube.stl", "wide.stl", "near"], 2, "", "usage: "),
         (&["cube.stl", "wide.stl", "nan"], 2, "", "usage: "),
+        (&["cube.stl", "wide.stl", "inf"], 2, "", "usage: "),
+        (&["cube.stl", "wide.stl", "0.6", "1e999"], 2, "", "usage: "),
         (&["parts", "."], 1, "", "check: cannot read "),
         (&[], 2, "", "usage: "),
         (&["--help"], 0, "usage: ", ""),

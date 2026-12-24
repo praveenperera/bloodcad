@@ -7,7 +7,7 @@ use super::found::{Finding, Found};
 use super::meet::{Apart, Meeting, Moved};
 use super::model::{Member, Model};
 use super::shape::upward;
-use super::steps::{Drift, Flow, MOST_TURN, Pace, Reach, Rings, SHORT, proven_gap};
+use super::steps::{Drift, Flow, MOST_TURN, Pace, Reach, Rings, Room, SHORT};
 use crate::mesh::Triangle;
 use crate::place::Place;
 use crate::point::{Bounds, Point};
@@ -95,7 +95,7 @@ impl<'a> Couple<'a> {
             Rings::of(one, &self.a.before, turn),
             Rings::of(two, &self.b.before, turn),
         );
-        self.turning = Some(if ours.may_meet(one, &theirs, two, proven_gap(least)) {
+        self.turning = Some(if ours.may_meet(one, &theirs, two, Room::of(least).gap) {
             Turning::Near(Box::new((ours, theirs)))
         } else {
             Turning::Never
