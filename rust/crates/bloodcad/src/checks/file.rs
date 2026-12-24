@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use bloodcad_check::{self as check, Limits, Pairs, Point, read_bytes};
+use bloodcad_check::{self as check, InsideOut, Limits, Pairs, Point, read_bytes};
 use bloodcad_kernel::{Mesh as Triangles, ShapeError, Solid, V3, v3};
 use bloodcad_units::Volume;
 
@@ -129,14 +129,20 @@ fn closed(found: &check::Report, piece: &Piece, of: &str) -> Answer {
     let (Ok(open), Ok(flat), Ok(inside_out)) = (
         known(&found.edges, |&n| n),
         known(&found.flat, |&n| n),
-        known(&found.inside_out, |()| 1),
+        known(&found.inside_out, |&what| Some(what)),
     ) else {
         let text = format!("{of}not all of its edges could be checked");
         return unclear(Subject::Closed, &parts, text);
     };
     let (outcome, what) = match (open + flat, inside_out) {
-        (0, 0) => (Outcome::Passed, ""),
-        (0, _) => (Outcome::Failed, ". Its material is outside of its surface"),
+        (0, None) => (Outcome::Passed, ""),
+        (0, Some(InsideOut::Whole)) => {
+            (Outcome::Failed, ". Its material is outside of its surface")
+        }
+        (0, Some(InsideOut::Pieces(_))) => (
+            Outcome::Failed,
+            ". The material of a piece is outside of its surface",
+        ),
         _ => (Outcome::Failed, ""),
     };
     let text = format!("{of}open edges and flat triangles in the file{what}");
@@ -197,10 +203,13 @@ fn crossing(found: &check::Report, piece: &Piece, of: &str) -> Answer {
 }
 
 /// How much was found, or why nobody looked
-fn known<F>(a: &check::Answer<F>, count: impl Fn(&F) -> u64) -> Result<u64, check::Unchecked> {
+fn known<F, T: Default>(
+    a: &check::Answer<F>,
+    what: impl Fn(&F) -> T,
+) -> Result<T, check::Unchecked> {
     match a {
-        check::Answer::Passed => Ok(0),
-        check::Answer::Found(f) => Ok(count(f)),
+        check::Answer::Passed => Ok(T::default()),
+        check::Answer::Found(f) => Ok(what(f)),
         check::Answer::NotChecked(why) => Err(*why),
     }
 }

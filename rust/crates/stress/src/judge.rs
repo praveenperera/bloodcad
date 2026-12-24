@@ -83,7 +83,7 @@ impl Verdict {
 /// How often a closed surface surrounds a point, from the solid angle of every triangle
 ///
 /// This has nothing in common with the shadow tests of the kernel, and has no special directions
-fn surrounds(s: &Solid, p: V3) -> f64 {
+pub(crate) fn surrounds(s: &Solid, p: V3) -> f64 {
     let sum: f64 = s
         .places()
         .map(|t| {
@@ -251,14 +251,14 @@ impl Verdict {
 }
 
 /// What a file makes of a solid
-enum Filed {
+pub(crate) enum Filed {
     Sound,
     TouchesItself,
     TooThin,
     Wrong(Vec<Fault>),
 }
 
-fn in_file(s: &Solid) -> Filed {
+pub(crate) fn in_file(s: &Solid) -> Filed {
     // 32-bit numbers are finest near zero, so a far away result would only show the limits of the
     // file
     let center = s.bounds().center();

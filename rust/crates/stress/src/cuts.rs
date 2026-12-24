@@ -5,8 +5,9 @@ use std::time::{Duration, Instant};
 
 use bloodcad_kernel::trig::sin_cos;
 use bloodcad_kernel::{
-    Mesh, Operation, RingOptions, RoundOptions, ShapeError, Solid, Tolerance, V3, cylinder, sphere,
-    v3,
+    BoxPosition, FieldError, Graded, Implicit, LatticeSurface, LatticeWall, Mesh, ORIGIN,
+    Operation, RingOptions, RoundOptions, Sampling, ShapeError, Solid, Tolerance, V3, block,
+    cylinder, sphere, v3,
 };
 
 use eyre::{OptionExt, Result, ensure};
@@ -21,6 +22,15 @@ pub fn large_ball(triangles: f64) -> Result<Solid, ShapeError> {
         ..RingOptions::default()
     };
     sphere(50.0, options)
+}
+
+/// A cube of 60 mm made of gyroid walls, with about this many triangles
+pub fn large_lattice(triangles: f64) -> Result<Solid, FieldError> {
+    let walls = LatticeWall::mm(1.6)?;
+    let gyroid = Implicit::lattice(LatticeSurface::Gyroid, &Graded::constant(12.0)?, &walls)?;
+    // the number of triangles goes with the square of the cells
+    let sampling = Sampling::cell(0.5 * (1_360_000.0 / triangles).sqrt())?;
+    block(v3(60.0, 60.0, 60.0), BoxPosition::Center(ORIGIN))?.latticed(&gyroid, sampling)
 }
 
 /// Pits for the top of a part

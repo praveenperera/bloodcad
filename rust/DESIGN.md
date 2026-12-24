@@ -12,6 +12,7 @@ repository stay as the reference that results are compared with.
 | `kernel` | solids, drawings, Booleans, rounds, text outlines, measuring. Plain `f64` in mm and degrees | nothing here |
 | `bloodcad` (SDK) | typed geometry, sizes, printers and fits, designs, requirements, verification, files | `units`, `kernel`, `check` |
 | `check` | reads finished files and judges them against facts | nothing here, on purpose |
+| `compare` | compares the exports of two engines, and exports with frozen results of the reference | `check` |
 | `lang` | syntax, types, evaluator, diagnostics | `units`, `bloodcad` |
 | `cli` | the `bloodcad` command | all |
 

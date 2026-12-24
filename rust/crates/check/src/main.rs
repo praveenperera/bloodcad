@@ -1,12 +1,14 @@
 //! `bloodcad-check`, which judges finished files
 
 use std::ffi::OsString;
+use std::io::{Read, stdin};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::{fs::File, io};
 
 use bloodcad_check::{
-    Answer, Deviation, Limits, Mesh, NamedMesh, Point, ReadError, Report, SAME, TooFine, Unchecked,
-    check_parts, fixed, overlapping, read_file,
+    Answer, BadFacts, Deviation, InsideOut, Limits, Mesh, Model, NamedMesh, Point, ReadError,
+    Report, SAME, TooFine, Unchecked, check_parts, fixed, kinds, overlapping, read_file,
 };
 use mimalloc::MiMalloc;
 
@@ -17,12 +19,15 @@ const USAGE: &str = "usage: bloodcad-check FILE                               is
        bloodcad-check A B LIMIT_MM [SPACING_MM]         do two surfaces agree within a limit
        bloodcad-check over A B [LIMIT_MM [SPACING_MM]]  the same, after a turn and a move that lay A over B
        bloodcad-check parts FOLDER                      the same for a folder with parts.json, and do parts overlap
+       bloodcad-check facts PART FACTS.txt              does a part have what a list of facts says
+       bloodcad-check facts --kinds                     all kinds of facts, as a table
 Files are STL in either form or 3MF. The exit status is 0 when all is well, 1 when something is wrong, could not be
 read or was not checked, and 2 for a wrong command line";
 
 /// What the command line asks for
 enum Command {
     Help,
+    HelpOnFacts,
     File(PathBuf),
     Compare {
         a: PathBuf,
@@ -35,6 +40,17 @@ enum Command {
         limits: Agreement,
     },
     Parts(PathBuf),
+    Kinds,
+    Facts {
+        part: PathBuf,
+        list: List,
+    },
+}
+
+/// Where a list of facts comes from
+enum List {
+    StandardInput,
+    File(PathBuf),
 }
 
 /// How close two surfaces have to be, and how close to each other the places are that tell it
@@ -55,8 +71,37 @@ impl Agreement {
     }
 }
 
+/// Why the command line cannot be understood, as the usage to show
+struct Misused(&'static str);
+
 impl Command {
-    fn parse(args: &[OsString]) -> Option<Self> {
+    fn parse(args: &[OsString]) -> Result<Self, Misused> {
+        if args.first().is_some_and(|a| a == "facts") {
+            return Self::parse_facts(&args[1..]).ok_or(Misused(FACTS_USAGE));
+        }
+        Self::parse_files(args).ok_or(Misused(USAGE))
+    }
+
+    fn parse_facts(args: &[OsString]) -> Option<Self> {
+        match args {
+            [one] if one == "--kinds" => Some(Self::Kinds),
+            [one] if one == "--help" => Some(Self::HelpOnFacts),
+            [part, list] if !part.as_encoded_bytes().starts_with(b"--") => {
+                let list = if list == "-" {
+                    List::StandardInput
+                } else {
+                    List::File(list.into())
+                };
+                Some(Self::Facts {
+                    part: part.into(),
+                    list,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    fn parse_files(args: &[OsString]) -> Option<Self> {
         if args.iter().any(|a| a == "--help") {
             return Some(Self::Help);
         }
@@ -86,7 +131,25 @@ impl Command {
     }
 }
 
-/// Why there is no verdict
+const FACTS_USAGE: &str = "usage: bloodcad-check facts PART FACTS.txt
+
+PART is an STL file, a 3MF file, or a folder: the one that `kit` writes, or one with an STL file for
+each part. FACTS.txt has one fact on each line, and - reads them from standard input. Sizes are in mm
+and degrees, and # starts a comment. `bloodcad-check facts --kinds` prints all kinds of lines.
+
+For example:
+    within 0.05
+    bounds 0 0 0 to 60 40 20
+    bodies 1
+    solid at 30 20 from 0 to 3
+    hole d 4.4 at +-20 0 from 0 to 3 through
+
+The exit status is 0 when all facts hold, 1 when one does not, and 2 when nothing was measured";
+
+/// The most bytes that a list of facts may have
+const MOST_TEXT: u64 = 16 << 20;
+
+/// Why there is no verdict about a file
 #[derive(Debug, thiserror::Error)]
 enum Failure {
     #[error(transparent)]
@@ -95,22 +158,74 @@ enum Failure {
     TooFine(#[from] TooFine),
     #[error("{} holds {count} meshes, and only one can be compared", path.display())]
     Several { path: PathBuf, count: usize },
+    #[error(transparent)]
+    NotMeasured(#[from] NotMeasured),
 }
+
+/// Why no fact was measured
+#[derive(Debug, thiserror::Error)]
+enum NotMeasured {
+    #[error("check: {0}")]
+    Part(#[from] ReadError),
+    #[error("check: cannot read {}", .0.display())]
+    Io(PathBuf),
+    #[error("check: {} has more than {MOST_TEXT} bytes, the most that is read", .0.display())]
+    TooLong(PathBuf),
+    #[error("check: {} is not a text file", .0.display())]
+    NotText(PathBuf),
+    #[error("{0}\n\nnothing was measured")]
+    Facts(#[from] BadFacts),
+}
+
+/// The exit status for a wrong command line, and when nothing was measured
+const NOTHING_DONE: u8 = 2;
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
-    let Some(command) = Command::parse(&args) else {
-        eprintln!("{USAGE}");
-        return ExitCode::from(2);
+    let command = match Command::parse(&args) {
+        Ok(command) => command,
+        Err(Misused(usage)) => {
+            eprintln!("{usage}");
+            return ExitCode::from(NOTHING_DONE);
+        }
     };
     match run(&command) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
+        Err(Failure::NotMeasured(why)) => {
+            eprintln!("{why}");
+            ExitCode::from(NOTHING_DONE)
+        }
         Err(why) => {
             eprintln!("check: {why}");
             ExitCode::FAILURE
         }
     }
+}
+
+/// Whether a part has all that a list of facts says
+fn measure(part: &Path, list: &List) -> Result<bool, NotMeasured> {
+    let text = match list {
+        List::StandardInput => read_text(stdin().lock(), Path::new("-"))?,
+        List::File(path) => read_text(
+            File::open(path).map_err(|_| NotMeasured::Io(path.clone()))?,
+            path,
+        )?,
+    };
+    let judged = Model::load(part, &Limits::USUAL)?.measure(&text)?;
+    print!("{}", judged.told);
+    Ok(judged.holds())
+}
+
+fn read_text(from: impl io::Read, path: &Path) -> Result<String, NotMeasured> {
+    let mut bytes = Vec::new();
+    from.take(MOST_TEXT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| NotMeasured::Io(path.to_owned()))?;
+    if bytes.len() as u64 > MOST_TEXT {
+        return Err(NotMeasured::TooLong(path.to_owned()));
+    }
+    String::from_utf8(bytes).map_err(|_| NotMeasured::NotText(path.to_owned()))
 }
 
 /// Whether all is well
@@ -120,6 +235,15 @@ fn run(command: &Command) -> Result<bool, Failure> {
             println!("{USAGE}");
             Ok(true)
         }
+        Command::HelpOnFacts => {
+            println!("{FACTS_USAGE}");
+            Ok(true)
+        }
+        Command::Kinds => {
+            print!("{}", kinds());
+            Ok(true)
+        }
+        Command::Facts { part, list } => Ok(measure(part, list)?),
         Command::File(path) => Ok(judge(&read_file(path, &Limits::USUAL)?)),
         Command::Compare { a, b, limits } => {
             let (a, b) = (single(a)?, single(b)?);
@@ -247,6 +371,17 @@ fn describe(mesh: &Mesh, r: &Report) {
     if r.crossing.found().is_some() || r.folded.found().is_some() || r.skins.found().is_some() {
         print!("{}", mesh.explain(4));
     }
+    // the reference shows these two only as a minus before the volume, or not at all
+    match r.inside_out {
+        Answer::Found(InsideOut::Whole) => {
+            println!("inside out: the triangles face inward, so the material is outside");
+        }
+        Answer::Found(InsideOut::Pieces(n)) => println!(
+            "inside out: {n} of the closed surfaces face inward with no material around them"
+        ),
+        Answer::Passed if r.hollows > 0 => println!("note: sealed hollows inside: {}", r.hollows),
+        Answer::Passed | Answer::NotChecked(_) => {}
+    }
     match r.unchecked() {
         Some(why @ Unchecked::Open) => println!(
             "not all was checked: {why}, so it was not looked for crossings that run along edges"
@@ -261,6 +396,6 @@ fn counted<F>(answer: &Answer<F>, count: impl Fn(&F) -> u64) -> String {
     match answer {
         Answer::Passed | Answer::NotChecked(Unchecked::Open) => "0".to_owned(),
         Answer::Found(f) => count(f).to_string(),
-        Answer::NotChecked(Unchecked::TooMuchContact) => "unchecked".to_owned(),
+        Answer::NotChecked(Unchecked::TooMuchContact | Unchecked::Sides) => "unchecked".to_owned(),
     }
 }

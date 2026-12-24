@@ -6,6 +6,8 @@
 
 mod contact;
 mod deviation;
+mod facts;
+mod farthest;
 mod mesh;
 mod overlap;
 mod overlay;
@@ -22,13 +24,16 @@ mod tree;
 mod test_support;
 
 pub use deviation::{Deviation, MOST_PLACES, TooFine};
+pub use facts::{BadFact, BadFacts, Judged, Model, kinds};
+pub use farthest::{Endless, Farthest};
 pub use mesh::Mesh;
 pub use overlap::overlapping;
 pub use overlay::{Lay, Overlay, SAME};
 pub use parts::{PartsReport, check_parts};
 pub use point::{Bounds, Point};
 pub use read::{
-    Limits, NamedMesh, PartsError, ReadError, StlError, ThreeMfError, read_bytes, read_file,
+    Body, Item, Limits, Material, NamedMesh, Part, PartsError, Plate, Project, ReadError, Settings,
+    StlError, ThreeMfError, read_bytes, read_file, read_parts, read_project,
 };
-pub use report::{Answer, Fault, Pairs, Report, Sound, USUAL_WORK, Unchecked, Verdict};
+pub use report::{Answer, Fault, InsideOut, Pairs, Report, Sound, USUAL_WORK, Unchecked, Verdict};
 pub use text::fixed;

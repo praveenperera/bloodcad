@@ -175,15 +175,6 @@ impl Solid {
             && self.pair() == other.pair()
             && self.face_numbers() == other.face_numbers()
     }
-
-    /// The surface without specks, slivers and folds
-    ///
-    /// A wall close to a speck in thickness can get holes when specks are merged away, and its
-    /// sides then pass through each other. So a damaged result is cleaned again with a finer speck
-    pub(crate) fn settled(&self) -> Result<Self, ShapeError> {
-        let all = Table::filled(self.triangle_count(), true);
-        proven_clean(self.clone().into(), || self.clone().into(), &all).map(|s| s.solid)
-    }
 }
 
 /// Joins, cuts or intersects two solids, and marks each triangle that may be new

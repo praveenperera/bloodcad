@@ -1,5 +1,7 @@
 //! The exact shape behind the triangles of a face
 
+pub(crate) mod beside;
+
 use std::f64::consts::PI;
 
 use crate::affine::{Affine, Affine2};
@@ -205,6 +207,10 @@ impl Surface {
 
     /// The surface `by` farther out of the material, or into it for a negative value. `Free` if
     /// nothing is left
+    #[expect(
+        dead_code,
+        reason = "rounds and shells need it, which are not here yet"
+    )]
     pub(crate) fn grown(self, by: f64) -> Self {
         let round = |radius: f64, hollow: bool| {
             Some(if hollow { radius - by } else { radius + by }).filter(|&r| r > SPECK)
@@ -324,6 +330,16 @@ impl Surface {
                 off: -off,
             },
             Self::Free | Self::Unknown { .. } => self,
+        }
+    }
+
+    /// Whether two solids can have this surface for one and the same face. Nothing tells two free
+    /// shapes apart
+    pub(crate) fn is_unchanged(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Free, Self::Free) => true,
+            (Self::Unknown { degrees, .. }, Self::Unknown { degrees: turn, .. }) => degrees == turn,
+            _ => self.is_flush_with(other),
         }
     }
 

@@ -1,11 +1,12 @@
 //! How the parts lie on the plates
 
-use bloodcad_kernel::{Bounds, ShapeError, Solid};
+use bloodcad_kernel::{Affine, Bounds, ShapeError, Solid, v3};
 
 use super::file::Filed;
 use super::relation::Relation;
 use super::{Outcome, TOUCH, box_gap, mm, unclear};
 use crate::fault::Fault;
+use crate::inexact::Reach;
 use crate::name::Name;
 use crate::part::{Brim, PartOptions, Supports};
 use crate::plates::{Laid, Spot};
@@ -37,7 +38,8 @@ pub(crate) fn check_layout<'l>(
             let f = &filed[piece];
             match f.lying.moved(spot.map()) {
                 Ok(solid) => {
-                    answers.push(f.check_bed(solid.bounds(), Some(spot), bed));
+                    let part = f.standing(solid.bounds(), spot.map());
+                    answers.push(f.check_bed(part, Some(spot), bed));
                     there.push(OnPlate {
                         name: &f.piece.name,
                         options: &f.piece.options,
@@ -82,39 +84,68 @@ impl Filed<'_> {
     /// The better of both turns, in the middle of the bed
     fn check_alone(&self, bed: Bed) -> Answer {
         let b = self.lying.bounds();
-        let (half, high) = (b.size() * 0.5, b.high.z);
-        let centered = |x: f64, y: f64| Bounds {
-            low: bloodcad_kernel::v3(-x, -y, 0.0),
-            high: bloodcad_kernel::v3(x, y, high),
+        let to_middle = Affine::shift(v3(-b.center().x, -b.center().y, 0.0));
+        let quarter = Affine {
+            x: v3(0.0, 1.0, 0.0),
+            y: v3(-1.0, 0.0, 0.0),
+            ..Affine::IDENTITY
         };
-        let (as_it_is, turned) = (centered(half.x, half.y), centered(half.y, half.x));
-        let is_better = over_the_edge(turned, bed) < over_the_edge(as_it_is, bed);
-        self.check_bed(if is_better { turned } else { as_it_is }, None, bed)
+        let half = b.size() * 0.5;
+        let centered = |x: f64, y: f64| Bounds {
+            low: v3(-x, -y, 0.0),
+            high: v3(x, y, b.high.z),
+        };
+        let as_it_is = (centered(half.x, half.y), to_middle);
+        let turned = (centered(half.y, half.x), to_middle.then(quarter));
+        let is_better = over_the_edge(turned.0, bed) < over_the_edge(as_it_is.0, bed);
+        let (there, map) = if is_better { turned } else { as_it_is };
+        self.check_bed(self.standing(there, map), None, bed)
     }
 
-    /// How far the part sticks out of the space of the printer, with the box around it as it lies
-    /// on its plate
-    fn check_bed(&self, there: Bounds, spot: Option<Spot>, bed: Bed) -> Answer {
+    /// The part where it stands on a plate, with the box around it there and the map to there
+    fn standing(&self, there: Bounds, map: Affine) -> Standing {
+        // only the solid as made knows which of its faces are from a grid
+        let made = &self.piece.lying;
+        let at_most = (made.most_grid_error() > 0.0).then(|| {
+            let Bounds { low, high } = Reach::of(made, map).most;
+            // it lies on the bed with the lowest place it has
+            Bounds {
+                low: v3(low.x, low.y, 0.0),
+                high: v3(high.x, high.y, high.z - low.z),
+            }
+        });
+        Standing { there, at_most }
+    }
+
+    /// How far the part sticks out of the space of the printer, as it lies on its plate
+    fn check_bed(&self, part: Standing, spot: Option<Spot>, bed: Bed) -> Answer {
+        let Standing { there, at_most } = part;
         let over = over_the_edge(there, bed);
-        let outcome = if over <= TOUCH {
-            Outcome::Passed
-        } else {
-            Outcome::Failed
-        };
-        let help = match outcome {
-            Outcome::Passed => "",
-            _ => self.advice(bed),
-        };
+        let over_at_most = at_most.map_or(over, |b| over_the_edge(b, bed));
+        let help = if over <= TOUCH { "" } else { self.advice(bed) };
         let on_plate = spot.map_or(String::new(), |s| format!(" on plate {}", s.plate));
         let [width, depth, height] = [bed.width, bed.depth, bed.height].map(|x| plain(x.in_mm()));
         let text = format!(
             "over the edge. The part is {}{on_plate}, and the bed {width} x {depth} mm, {height} mm high{help}",
             size_text(there.size())
         );
+        let parts = [&self.piece.name];
+        let answer = if over > TOUCH {
+            Outcome::Failed.answer(Subject::Bed, &parts, text)
+        } else if over_at_most > TOUCH {
+            let farther = settled(over_at_most);
+            unclear(
+                Subject::Bed,
+                &parts,
+                format!("{text}. A grid rounded some of its faces, so it may be {farther} mm over"),
+            )
+        } else {
+            Outcome::Passed.answer(Subject::Bed, &parts, text)
+        };
         Answer {
             measured: Some(mm(settled(over.max(0.0)))),
             limits: Some(Limits::AtMost(mm(0.0))),
-            ..outcome.answer(Subject::Bed, &[&self.piece.name], text)
+            ..answer
         }
     }
 
@@ -139,6 +170,14 @@ impl Filed<'_> {
             ". It has no room along the sides of the bed, whichever side is down. A `split` part is cut into pieces"
         }
     }
+}
+
+/// Where a part stands on a plate
+struct Standing {
+    /// The box around it
+    there: Bounds,
+    /// The box that it cannot leave when a grid rounded some of its faces
+    at_most: Option<Bounds>,
 }
 
 /// A part that lies on a plate

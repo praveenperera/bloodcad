@@ -10,7 +10,7 @@ publish.workspace = true
 [dependencies]
 mimalloc = { version = "0.1", default-features = false }
 quick-xml = "0.42"
-rayon = "1.12"
+rayon.workspace = true
 rustc-hash = "2.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

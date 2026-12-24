@@ -183,11 +183,6 @@ impl Clipper {
         self.loops.clear();
     }
 
-    /// How many corners there are, which is the number of the next one
-    pub(crate) fn len(&self) -> usize {
-        self.nodes.len()
-    }
-
     /// Adds a corner that leads to the corner `next`
     pub(crate) fn add(&mut self, at: V2, vertex: PointId, opposite: Seam, next: usize) {
         self.nodes.push(Node {

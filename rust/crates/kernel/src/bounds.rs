@@ -15,7 +15,7 @@ pub struct Bounds {
 
 impl Bounds {
     /// A box around nothing, to join others to
-    pub(crate) const NONE: Self = Self {
+    pub const NONE: Self = Self {
         low: v3(f64::INFINITY, f64::INFINITY, f64::INFINITY),
         high: v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY),
     };

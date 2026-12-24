@@ -20,6 +20,20 @@ pub(crate) fn plain(x: f64) -> String {
     format!("{x:?}")
 }
 
+/// Up to three digits after the point, without zeros at the end
+pub(crate) fn brief(x: f64) -> String {
+    let text = format!("{:.3}", (x * 1e3).round() / 1e3 + 0.0);
+    if !text.contains('.') {
+        return text;
+    }
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
+/// Three numbers with commas between them
+pub(crate) fn spot(p: Point) -> String {
+    format!("{}, {}, {}", brief(p.x), brief(p.y), brief(p.z))
+}
+
 /// Three numbers with so many digits each
 pub(crate) fn spot_fixed(p: Point, digits: usize) -> String {
     format!(
@@ -52,6 +66,16 @@ mod tests {
         ];
         for (x, digits, want) in cases {
             assert_eq!(fixed(x, digits), want, "{x} with {digits} digits");
+        }
+        let short = [
+            (0.12345, "0.123"),
+            (2.5, "2.5"),
+            (-0.0001, "0"),
+            (100.0, "100"),
+            (0.0005, "0.001"),
+        ];
+        for (x, want) in short {
+            assert_eq!(brief(x), want);
         }
     }
 }

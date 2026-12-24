@@ -1,6 +1,7 @@
 //! Reads files that nobody vouches for. What comes out has been checked once and as a whole
 
 mod folder;
+mod listed;
 mod stl;
 mod threemf;
 
@@ -10,9 +11,11 @@ use std::path::{Path, PathBuf};
 
 pub use folder::PartsError;
 pub(crate) use folder::{Corner, Files, PartFile, PartList, Told, digest, listed_bytes, rigid};
+pub(crate) use listed::{Listed, alone, load};
+pub use listed::{Part, read_parts};
 pub use stl::StlError;
 pub(crate) use threemf::Placement;
-pub use threemf::ThreeMfError;
+pub use threemf::{Body, Item, Material, Plate, Project, Settings, ThreeMfError};
 
 use crate::mesh::Mesh;
 
@@ -133,6 +136,11 @@ pub fn read_bytes(data: &[u8], name: &str, limits: &Limits) -> Result<Vec<NamedM
     }])
 }
 
+/// Reads all that a slicer finds in a 3MF file, supports and modifiers included
+pub fn read_project(path: &Path, limits: &Limits) -> Result<Project, ReadError> {
+    threemf::read_project(&bytes(path, limits)?, limits)
+}
+
 /// The corners of each triangle of an STL file in either form
 pub(crate) fn corners_of(
     data: &[u8],
@@ -143,6 +151,14 @@ pub(crate) fn corners_of(
         name: name.to_owned(),
         why,
     })
+}
+
+/// The corners of each triangle of a binary STL file
+pub(crate) fn binary_corners(
+    data: &[u8],
+    limits: &Limits,
+) -> Result<Vec<[crate::Point; 3]>, StlError> {
+    stl::binary(data, limits.triangles)
 }
 
 /// The placed meshes of a 3MF file

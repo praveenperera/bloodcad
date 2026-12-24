@@ -90,22 +90,6 @@ impl Drop for Restore {
     }
 }
 
-/// What work on another thread may use, which is the budget that this one works in
-#[derive(Clone)]
-pub(crate) struct Allowance(Option<Arc<Watch>>);
-
-impl Allowance {
-    pub(crate) fn of_this_thread() -> Self {
-        Self(WATCH.with(|w| w.borrow().clone()))
-    }
-
-    /// Does the work on this thread, which can be in the middle of other work with another budget
-    pub(crate) fn run<R>(self, work: impl FnOnce() -> R) -> R {
-        let _restore = Restore(WATCH.with(|w| w.replace(self.0)));
-        work()
-    }
-}
-
 impl Budget {
     /// Does the work within the limits. Once one of them is reached, the answer is that limit,
     /// whatever the work returns
@@ -139,4 +123,34 @@ pub fn check_budget() -> Result<(), ShapeError> {
 pub(crate) fn check_triangles(count: usize) -> Result<(), ShapeError> {
     let limit = WATCH.with(|w| w.borrow().as_ref().and_then(|w| w.look_at(count)));
     limit.map_or(Ok(()), |limit| Err(limit.into()))
+}
+
+/// The budget of one thread, for the threads that work for it. The limits of a budget hold for all
+/// of them together
+#[derive(Clone, Debug)]
+pub(crate) struct SharedBudget(Option<Arc<Watch>>);
+
+impl SharedBudget {
+    /// The budget that this thread works in
+    pub(crate) fn of_this_thread() -> Self {
+        Self(WATCH.with(|w| w.borrow().clone()))
+    }
+
+    /// Does a part of the work in this budget, unless a limit is reached already
+    ///
+    /// A thread that waits for others can take on a piece of some other run meanwhile, so its own
+    /// budget comes back after each piece
+    pub(crate) fn within<R>(&self, work: impl FnOnce() -> R) -> Result<R, ShapeError> {
+        self.lent_to(|| {
+            check_budget()?;
+            Ok(work())
+        })
+    }
+
+    /// Does a part of the work in this budget, also when a limit is reached. The work finds out by
+    /// itself then
+    pub(crate) fn lent_to<R>(&self, work: impl FnOnce() -> R) -> R {
+        let _restore = Restore(WATCH.with(|w| w.replace(self.0.clone())));
+        work()
+    }
 }

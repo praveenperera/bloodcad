@@ -1,0 +1,1531 @@
+//! Calls: which function is meant, and which value goes to which parameter
+
+use std::borrow::Cow;
+use std::rc::Rc;
+
+use super::core::Rest;
+use super::expr::{field_code, record_code, store_in};
+use super::{Checked, Checker, Signature, Store, Told, Typed, core};
+use crate::diagnostic::{Code as ErrorCode, Diagnostic};
+use crate::host::{Function, Parameter};
+use crate::kinds::{
+    AnyCode, Banks, Code, Kind, KindId, Record as RecordValue, Text, Variant, each, of_kind,
+};
+use crate::machine::{Cause, Machine, Raised, Stop};
+use crate::nearest::nearest;
+use crate::source::Span;
+use crate::syntax::{Argument, Expr, ExprKind, Name};
+use crate::types::{Choice, Places, Record, Type};
+
+/// The value before the dot of a call
+pub(super) struct Receiver<'s> {
+    pub value: Typed,
+    pub expr: &'s Expr,
+    /// Its name, if a call without a dot gives it one
+    pub name: Option<&'s Name>,
+}
+
+impl Checker<'_> {
+    pub(super) fn call(
+        &mut self,
+        name: &Name,
+        arguments: &[Argument],
+        want: Option<&Type>,
+        span: Span,
+    ) -> Checked {
+        match &*name.text {
+            "Some" | "Ok" | "Err" => return self.wrap(name, arguments, want, span),
+            "dbg" if !self.functions.contains_key(&name.text) => {
+                return self.printed(None, name, arguments, want, span);
+            }
+            _ => {}
+        }
+        if let Some(function) = self.model_function(&name.text) {
+            return self.call_model(name, &function, None, arguments, span);
+        }
+        if self.types.contains_key(&name.text) {
+            let ty = self.model_type(&name.text, name.span)?;
+            return match &ty {
+                Type::Struct(record) => self.make_record(record, ty.clone(), arguments, span),
+                _ => {
+                    self.check_loose(arguments);
+                    let problem = Diagnostic::new(
+                        ErrorCode::UnknownCall,
+                        name.span,
+                        format!("`{}` is an enum, and its cases make the values", name.text),
+                    );
+                    Err(self.tell(problem.hint(format!("write `.{}`", self.first_case(&ty)))))
+                }
+            };
+        }
+        let candidates: Vec<Function> = self.registry.named(&name.text).cloned().collect();
+        let of_core = core::find(&name.text);
+        if let (None, [only]) = (of_core, candidates.as_slice()) {
+            return self.call_host(only, None, arguments, span);
+        }
+        if let (Some(own), []) = (of_core, candidates.as_slice()) {
+            let values = self.in_order(own, 0, arguments, span)?;
+            let Some((first, rest)) = values.split_first() else {
+                return Err(self.unknown_call(name, None));
+            };
+            let value = match self.value(first) {
+                Ok(value) => value,
+                Err(told) => {
+                    rest.iter().for_each(|value| _ = self.value(value));
+                    return Err(told);
+                }
+            };
+            let receiver = Receiver {
+                value,
+                expr: first,
+                name: None,
+            };
+            return match self.call_core(own, &receiver, Rest::Ordered(rest), span) {
+                Some(value) => value,
+                None => Err(self.wrong_receiver(&receiver, name, &candidates)),
+            };
+        }
+        // more than one, or a function for any type: the value of the first parameter decides, as the one before a dot does. It is
+        // the one with that name, or else the first one without a name
+        let is_first = |written: &Name| {
+            let of_sdk = candidates
+                .iter()
+                .filter_map(|function| function.parameters.first())
+                .any(|first| first.name == written.text);
+            of_sdk || of_core.and_then(|own| own.names().next()) == Some(&*written.text)
+        };
+        let first = arguments
+            .iter()
+            .position(|own| own.name.as_ref().is_some_and(is_first))
+            .or_else(|| arguments.iter().position(|own| own.name.is_none()));
+        if let (false, Some(first)) = (candidates.is_empty(), first) {
+            let argument = &arguments[first];
+            let rest = if first == 0 {
+                Cow::Borrowed(&arguments[1..])
+            } else {
+                Cow::Owned([&arguments[..first], &arguments[first + 1..]].concat())
+            };
+            let value = match self.value(&argument.value) {
+                Ok(value) => value,
+                Err(told) => {
+                    self.check_loose(&rest);
+                    return Err(told);
+                }
+            };
+            let receiver = Receiver {
+                value,
+                expr: &argument.value,
+                name: argument.name.as_ref(),
+            };
+            return self.call_on(receiver, name, &rest, span);
+        }
+        self.check_loose(arguments);
+        if !candidates.is_empty() {
+            let shown = candidates
+                .first()
+                .map(Function::signature)
+                .unwrap_or_default();
+            let problem = Diagnostic::new(
+                ErrorCode::MissingArgument,
+                span,
+                format!("`{}` needs a value that it works on", name.text),
+            );
+            return Err(self.tell(problem.hint(format!("write it first: `{shown}`"))));
+        }
+        Err(self.unknown_call(name, None))
+    }
+
+    /// Checks values that no parameter takes, for problems of their own. A name alone may be one that only the wrong call knows
+    pub(super) fn check_loose(&mut self, arguments: &[Argument]) {
+        for argument in arguments {
+            if !matches!(argument.value.kind, ExprKind::Name(_)) {
+                let _ = self.value(&argument.value);
+            }
+        }
+    }
+
+    /// What gives a value of a type, for those who look for its constructor
+    fn how_to_make(&self, name: &str) -> String {
+        const MOST_NAMES: usize = 4;
+        let Some(ty) = self.registry.type_named(name) else {
+            return format!(
+                "write its value: `{name} {{ field: value }}` for a struct, `{name}.Case` for an enum"
+            );
+        };
+        let mut names: Vec<&str> = Vec::new();
+        for own in self.registry.functions() {
+            let gives = own.result == ty || own.result == ty.clone().result();
+            let from_itself = own
+                .parameters
+                .first()
+                .is_some_and(|first| first.ty == ty || first.ty == ty.clone().list());
+            if gives && !from_itself && !names.contains(&own.name) {
+                names.push(own.name);
+            }
+        }
+        if names.is_empty() {
+            return format!("`bloodcad calls {name}` lists what works with one");
+        }
+        let more = if names.len() > MOST_NAMES {
+            format!(". `bloodcad calls {name}` lists more")
+        } else {
+            String::new()
+        };
+        let names: Vec<String> = names
+            .iter()
+            .take(MOST_NAMES)
+            .map(|name| format!("`{name}(..)`"))
+            .collect();
+        format!("these make one: {}{more}", names.join(", "))
+    }
+
+    pub(super) fn method(
+        &mut self,
+        target: &Expr,
+        name: &Name,
+        arguments: &[Argument],
+        want: Option<&Type>,
+        span: Span,
+    ) -> Checked {
+        if let ExprKind::Name(ty) = &target.kind
+            && ty.text.starts_with(char::is_uppercase)
+            && self.is_type(&ty.text)
+        {
+            self.check_loose(arguments);
+            let owner = &ty.text;
+            let makes =
+                ["new", "start", "make", "create", "of", "from", "default"].contains(&&*name.text);
+            let hint = if makes {
+                self.how_to_make(owner)
+            } else if self.registry.named(&name.text).next().is_some()
+                || self.functions.contains_key(&name.text)
+            {
+                format!("write `{}(..)`", name.text)
+            } else {
+                match self.nearest_call(&name.text, None) {
+                    Some(near) => format!("write `{near}(..)`"),
+                    None => self.how_to_make(owner),
+                }
+            };
+            return Err(self.tell(
+                Diagnostic::new(
+                    ErrorCode::ForeignSyntax,
+                    ty.span,
+                    "a function has no type before it",
+                )
+                .hint(hint),
+            ));
+        }
+        let value = match self.value(target) {
+            Ok(value) => value,
+            Err(told) => {
+                self.check_loose(arguments);
+                return Err(told);
+            }
+        };
+        let receiver = Receiver {
+            value,
+            expr: target,
+            name: None,
+        };
+        if &*name.text == "dbg" {
+            return self.printed(Some(receiver), name, arguments, want, span);
+        }
+        self.call_on(receiver, name, arguments, span)
+    }
+
+    fn is_type(&self, name: &str) -> bool {
+        self.types.contains_key(name)
+            || Type::plain_names().any(|own| own == name)
+            || self.registry.type_named(name).is_some()
+    }
+
+    /// A call whose first value is known
+    fn call_on(
+        &mut self,
+        receiver: Receiver<'_>,
+        name: &Name,
+        arguments: &[Argument],
+        span: Span,
+    ) -> Checked {
+        if let Some(function) = self.model_function(&name.text) {
+            return self.call_model(name, &function, Some(receiver), arguments, span);
+        }
+        let candidates: Vec<Function> = self.registry.named(&name.text).cloned().collect();
+        let fits = |own: &Self, function: &Function| match function.parameters.first() {
+            Some(first) => own
+                .widen(&receiver.value, receiver.expr, &first.ty)
+                .is_some(),
+            None => false,
+        };
+        let exact = candidates.iter().find(|function| {
+            function
+                .parameters
+                .first()
+                .is_some_and(|first| first.ty == receiver.value.ty)
+        });
+        if let Some(function) =
+            exact.or_else(|| candidates.iter().find(|function| fits(self, function)))
+        {
+            return self.call_host(function, Some(receiver), arguments, span);
+        }
+        if let Some(own) = core::find(&name.text)
+            && let Some(result) = self.call_core(own, &receiver, Rest::Written(arguments), span)
+        {
+            return result;
+        }
+        self.check_loose(arguments);
+        Err(self.wrong_receiver(&receiver, name, &candidates))
+    }
+
+    /// Tells that a function of this name does not work on the value before the dot
+    fn wrong_receiver(
+        &mut self,
+        receiver: &Receiver<'_>,
+        name: &Name,
+        candidates: &[Function],
+    ) -> Told {
+        if let Type::Result(inner) = &receiver.value.ty {
+            let inside = Typed::told((**inner).clone());
+            let known = candidates.iter().any(|function| {
+                function
+                    .parameters
+                    .first()
+                    .is_some_and(|first| self.widen(&inside, receiver.expr, &first.ty).is_some())
+            });
+            if known
+                || core::names_for(inner).any(|own| own == &*name.text)
+                || matches!(&**inner, Type::Struct(_))
+                || candidates.is_empty() && core::find(&name.text).is_none()
+            {
+                let written = self.slice(receiver.expr.span).to_string();
+                let hint = if written.len() < 40 && !written.contains('\n') {
+                    format!("write `{written}?`")
+                } else {
+                    format!("write `?` before `.{}`", name.text)
+                };
+                let problem = Diagnostic::new(
+                    ErrorCode::IgnoredFailure,
+                    receiver.expr.span,
+                    "this step can fail, so it has no value yet",
+                )
+                .mismatch(inner.to_string(), receiver.value.ty.to_string());
+                return self.tell(problem.hint(hint));
+            }
+        }
+        // the name exists for another type, so the value before the dot is what is wrong
+        let takes: Vec<Type> = candidates
+            .iter()
+            .filter_map(|function| function.parameters.first())
+            .map(|first| first.ty.clone())
+            .collect();
+        let open_path = receiver.value.ty == Type::Geometry(KindId::Path);
+        let verified = receiver.value.ty == Type::Geometry(KindId::Verified);
+        let drawing = Type::Geometry(KindId::Drawing);
+        let expected = if open_path && takes.contains(&drawing) {
+            Some(&drawing)
+        } else {
+            takes
+                .first()
+                .filter(|_| takes.len() == 1 && (open_path || verified))
+        };
+        if let Some(expected) = expected {
+            let found = receiver.value.ty.clone();
+            return self.mismatch(
+                receiver.expr,
+                &found,
+                expected,
+                &format!("the value that `{}` works on", name.text),
+            );
+        }
+        if !takes.is_empty() && !verified {
+            let known = takes
+                .iter()
+                .map(Type::to_string)
+                .collect::<Vec<_>>()
+                .join(" or ");
+            let problem = Diagnostic::new(
+                ErrorCode::TypeMismatch,
+                receiver.expr.span,
+                format!("`{}` does not work on a {}", name.text, receiver.value.ty),
+            );
+            let found = receiver.value.ty.to_string();
+            let hint = habit(&name.text, false).map_or_else(
+                || format!("`bloodcad calls {found}` lists what works on it"),
+                String::from,
+            );
+            return self.tell(
+                problem
+                    .mismatch(format!("one of {known}"), found)
+                    .hint(hint),
+            );
+        }
+        if verified {
+            let problem = Diagnostic::new(
+                ErrorCode::VerifiedDesign,
+                name.span,
+                "a verified design does not change, so that its report stays true",
+            );
+            return self.tell(
+                problem
+                    .mismatch("Design", "Verified")
+                    .hint("change the parts, and make a new `design(..)` from them"),
+            );
+        }
+        self.unknown_call(name, Some(&receiver.value.ty))
+    }
+
+    pub(super) fn field(&mut self, target: &Expr, name: &Name, span: Span) -> Checked {
+        let value = self.value(target)?;
+        let at = |fields: &[(Rc<str>, Type)]| fields.iter().position(|(own, _)| *own == name.text);
+        let known: Vec<String> = match &value.ty {
+            Type::Struct(record) => {
+                if let Some(at) = at(&record.fields) {
+                    let types: Vec<&Type> = record.fields.iter().map(|(_, ty)| ty).collect();
+                    let (ty, place) = (
+                        types[at].clone(),
+                        Places::of_field(types.iter().copied(), at),
+                    );
+                    let code = value
+                        .code::<RecordValue>()
+                        .map(|record| field_code(record, ty.kind(), place));
+                    return Ok(Typed { ty, code });
+                }
+                record
+                    .fields
+                    .iter()
+                    .map(|(name, _)| name.to_string())
+                    .collect()
+            }
+            Type::Point2 | Type::Point3 => {
+                let names = if value.ty == Type::Point2 {
+                    vec!["x", "y"]
+                } else {
+                    vec!["x", "y", "z"]
+                };
+                if let Some(at) = names.iter().position(|own| *own == &*name.text) {
+                    let code = match value.ty {
+                        Type::Point2 => value
+                            .code::<[f64; 2]>()
+                            .map(|code| Kind::any(code.map(move |point| point[at]))),
+                        _ => value
+                            .code::<[f64; 3]>()
+                            .map(|code| Kind::any(code.map(move |point| point[at]))),
+                    };
+                    return Ok(Typed {
+                        ty: Type::LENGTH,
+                        code,
+                    });
+                }
+                names.into_iter().map(String::from).collect()
+            }
+            _ => Vec::new(),
+        };
+        // a call that takes nothing more reads like a field
+        let calls = self.calls_on(&value.ty);
+        let is_call =
+            self.functions.contains_key(&name.text) || calls.iter().any(|own| *own == *name.text);
+        if is_call || known.is_empty() {
+            return self.call_on(
+                Receiver {
+                    value,
+                    expr: target,
+                    name: None,
+                },
+                name,
+                &[],
+                span,
+            );
+        }
+        let near = nearest(
+            &name.text,
+            known
+                .iter()
+                .map(String::as_str)
+                .chain(calls.iter().map(String::as_str)),
+        );
+        let hint = match near {
+            Some(near) => format!("write `.{near}`"),
+            None => format!("it has {}", known.join(", ")),
+        };
+        Err(self.tell(
+            Diagnostic::new(
+                ErrorCode::UnknownField,
+                name.span,
+                format!("a {} has no `{}`", value.ty, name.text),
+            )
+            .hint(hint),
+        ))
+    }
+
+    /// The names of all calls that work on a type
+    fn calls_on(&self, ty: &Type) -> Vec<String> {
+        let own = self.registry.functions().iter().filter(|function| {
+            let first = function.parameters.first();
+            first.is_some_and(|first| {
+                first.ty == *ty || self.registry.widen(ty, &first.ty).is_some()
+            })
+        });
+        own.map(|function| function.name.to_string())
+            .chain(core::names_for(ty).map(String::from))
+            .collect()
+    }
+
+    fn nearest_call(&self, name: &str, ty: Option<&Type>) -> Option<String> {
+        let own: Vec<String> = match ty {
+            Some(ty) => self.calls_on(ty),
+            None => self
+                .registry
+                .functions()
+                .iter()
+                .map(|function| function.name.to_string())
+                .chain(self.functions.keys().map(|name| name.to_string()))
+                .collect(),
+        };
+        nearest(name, own.iter().map(String::as_str)).map(String::from)
+    }
+
+    fn unknown_call(&mut self, name: &Name, ty: Option<&Type>) -> Told {
+        let own: &str = &name.text;
+        let is_field = matches!(ty, Some(Type::Struct(record)) if record.fields.iter().any(|(field, _)| **field == *own));
+        let hint = match habit(own, matches!(ty, Some(Type::List(_)))) {
+            Some(known) => known.to_string(),
+            None if is_field => format!("`{own}` is a field: leave out the brackets"),
+            None => match self.nearest_call(own, ty) {
+                Some(near) => format!("write `{near}`"),
+                None => match ty {
+                    Some(ty) => format!("`bloodcad calls {ty}` lists what works on it"),
+                    None => format!(
+                        "`bloodcad calls` lists all, and `bloodcad calls {own}` searches them"
+                    ),
+                },
+            },
+        };
+        let message = match ty {
+            Some(ty) => format!("nothing named `{own}` works on a {ty}"),
+            None => format!("there is no function `{own}`"),
+        };
+        self.tell(Diagnostic::new(ErrorCode::UnknownCall, name.span, message).hint(hint))
+    }
+
+    // the kinds of calls
+
+    fn model_function(&mut self, name: &Rc<str>) -> Option<Rc<str>> {
+        self.functions
+            .get_key_value(name)
+            .map(|(name, _)| Rc::clone(name))
+    }
+
+    fn call_model(
+        &mut self,
+        name: &Name,
+        function: &Rc<str>,
+        receiver: Option<Receiver<'_>>,
+        arguments: &[Argument],
+        span: Span,
+    ) -> Checked {
+        let signature = match self.signature(function) {
+            Ok(signature) => signature,
+            Err(told) => {
+                self.check_loose(arguments);
+                return Err(told);
+            }
+        };
+        let codes = self.arguments(
+            &name.text,
+            &signature.parameters,
+            receiver,
+            arguments,
+            span,
+            None,
+        );
+        self.call_with(function, &signature, codes, name.span, span)
+    }
+
+    /// A call of a function of the model whose values are ready
+    pub(super) fn call_function(
+        &mut self,
+        function: &Rc<str>,
+        signature: &Signature,
+        codes: Vec<AnyCode>,
+        span: Span,
+    ) -> Checked {
+        self.call_with(function, signature, Some(codes), span, span)
+    }
+
+    fn call_with(
+        &mut self,
+        function: &Rc<str>,
+        signature: &Signature,
+        codes: Option<Vec<AnyCode>>,
+        place: Span,
+        span: Span,
+    ) -> Checked {
+        let ty = signature.result.clone();
+        let Ok(ready) = self.function_ready(function, place) else {
+            return Ok(Typed::told(ty));
+        };
+        self.needs(ready.calls, function, place)?;
+        if let Some(what) = &ready.outside {
+            self.reads(what, place)?;
+        }
+        let Some((body, codes)) = ready.code.zip(codes) else {
+            return Ok(Typed::told(ty));
+        };
+        let stores: Vec<_> = codes.into_iter().map(store_in).collect();
+        let can_fail = matches!(ty, Type::Result(_));
+        let name = Rc::clone(function);
+        // runs the body with a frame of its own
+        fn framed<K: Kind>(
+            machine: &mut Machine,
+            stores: &[Store],
+            body: &Code<K>,
+            span: Span,
+        ) -> crate::machine::Flow<K> {
+            machine.step(span)?;
+            let mut frame = Banks::default();
+            for store in stores {
+                store(machine, &mut frame)?;
+            }
+            let before = std::mem::replace(&mut machine.frame, frame);
+            let result = body.run(machine);
+            machine.frame = before;
+            result
+        }
+        let code = match body {
+            AnyCode::Variant(body) if can_fail => Kind::any(Code::<Variant>::new(move |machine| {
+                // a fault of an argument belongs to the caller, so it is not caught here
+                machine.step(span)?;
+                let mut frame = Banks::default();
+                for store in &stores {
+                    store(machine, &mut frame)?;
+                }
+                let before = std::mem::replace(&mut machine.frame, frame);
+                let result = body.run(machine);
+                machine.frame = before;
+                match result {
+                    Ok(value) if value.tag == Variant::ERR => Ok(Variant::of(
+                        Variant::ERR,
+                        value.only::<Raised>().through(&name, span),
+                    )),
+                    Err(stop) => match *stop {
+                        Stop::Fail(raised) => {
+                            Ok(Variant::of(Variant::ERR, raised.through(&name, span)))
+                        }
+                        halted => Err(Box::new(halted)),
+                    },
+                    value => value,
+                }
+            })),
+            body => {
+                each!(body, body => Kind::any(Code::new(move |machine| framed(machine, &stores, &body, span))))
+            }
+        };
+        Ok(Typed {
+            ty,
+            code: Some(code),
+        })
+    }
+
+    pub(super) fn call_host_unary(&mut self, name: &str, value: Typed, span: Span) -> Checked {
+        let function = self
+            .registry
+            .named(name)
+            .find(|function| {
+                function
+                    .parameters
+                    .first()
+                    .is_some_and(|first| first.ty == value.ty)
+            })
+            .cloned();
+        let Some(function) = function else {
+            return Err(Told);
+        };
+        let code = value
+            .code
+            .and_then(|code| (function.make)(vec![code], span));
+        Ok(Typed {
+            ty: function.result,
+            code,
+        })
+    }
+
+    fn call_host(
+        &mut self,
+        function: &Function,
+        receiver: Option<Receiver<'_>>,
+        arguments: &[Argument],
+        span: Span,
+    ) -> Checked {
+        let codes = self.arguments(
+            function.name,
+            &function.parameters,
+            receiver,
+            arguments,
+            span,
+            Some(function),
+        );
+        if function.takes_printer {
+            self.reads(&"printer".into(), span)?;
+        }
+        let code = codes.and_then(|codes| (function.make)(codes, span));
+        Ok(Typed {
+            ty: function.result.clone(),
+            code,
+        })
+    }
+
+    fn make_record(
+        &mut self,
+        record: &Rc<Record>,
+        ty: Type,
+        arguments: &[Argument],
+        span: Span,
+    ) -> Checked {
+        let parameters: Vec<Parameter> = record
+            .fields
+            .iter()
+            .map(|(name, ty)| Parameter {
+                name: Rc::clone(name),
+                ty: ty.clone(),
+                name_needed: false,
+            })
+            .collect();
+        let codes = self.arguments(&record.name, &parameters, None, arguments, span, None);
+        let code = codes
+            .and_then(|codes| record_code(codes.into_iter().map(Some).collect()))
+            .map(Kind::any);
+        Ok(Typed { ty, code })
+    }
+
+    /// `.Case(..)`, whose enum is written before the dot or follows from its place
+    pub(super) fn case(
+        &mut self,
+        named: Option<&Name>,
+        case: &Name,
+        arguments: &[Argument],
+        want: Option<&Type>,
+        span: Span,
+    ) -> Checked {
+        let ty = match named {
+            Some(name) => {
+                let ty = self.plain_type(name, &[]);
+                if ty.is_err() {
+                    self.check_loose(arguments);
+                }
+                ty?
+            }
+            None => {
+                let mut wanted = want;
+                while let Some(Type::Option(inner) | Type::Result(inner)) = wanted {
+                    wanted = Some(inner);
+                }
+                match wanted.filter(|ty| self.has_case(ty, &case.text)).cloned() {
+                    Some(ty) => ty,
+                    None => self.only_type_with(case, wanted)?,
+                }
+            }
+        };
+        if let Type::Enum(choice) = &ty {
+            let choice: &Rc<Choice> = choice;
+            let Some(tag) = choice.cases.iter().position(|own| own.name == case.text) else {
+                self.check_loose(arguments);
+                return Err(self.unknown_case(case, &ty));
+            };
+            let fields = Rc::clone(&choice.cases[tag]);
+            let parameters: Vec<Parameter> = fields
+                .fields
+                .iter()
+                .map(|(name, ty)| Parameter {
+                    name: Rc::clone(name),
+                    ty: ty.clone(),
+                    name_needed: false,
+                })
+                .collect();
+            let codes = self.arguments(&case.text, &parameters, None, arguments, span, None);
+            let code = codes.and_then(|codes| record_code(codes.into_iter().map(Some).collect()));
+            let code =
+                code.map(|fields| Kind::any(fields.map(move |fields| Variant { tag, fields })));
+            return Ok(Typed { ty, code });
+        }
+        let own = self
+            .registry
+            .cases_of(&ty)
+            .find(|own| *own.name == *case.text)
+            .cloned();
+        match own {
+            Some(own) => self.call_host(&own, None, arguments, span),
+            None => {
+                self.check_loose(arguments);
+                Err(self.unknown_case(case, &ty))
+            }
+        }
+    }
+
+    fn has_case(&self, ty: &Type, case: &str) -> bool {
+        self.case_names(ty).iter().any(|own| own == case)
+    }
+
+    fn case_names(&self, ty: &Type) -> Vec<String> {
+        match ty {
+            Type::Enum(choice) => choice
+                .cases
+                .iter()
+                .map(|case| case.name.to_string())
+                .collect(),
+            _ => self
+                .registry
+                .cases_of(ty)
+                .map(|case| case.name.to_string())
+                .collect(),
+        }
+    }
+
+    fn first_case(&self, ty: &Type) -> String {
+        self.case_names(ty)
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| "Case".into())
+    }
+
+    /// The type of a case that nothing else tells: the only one that has it
+    fn only_type_with(&mut self, case: &Name, want: Option<&Type>) -> Result<Type, Told> {
+        if let Some(want) = want.filter(|want| !self.case_names(want).is_empty()) {
+            let want = want.clone();
+            return Err(self.unknown_case(case, &want));
+        }
+        let names: Vec<Rc<str>> = self.types.keys().cloned().collect();
+        let own: Vec<Type> = names
+            .iter()
+            .filter_map(|name| self.model_type(name, case.span).ok())
+            .collect();
+        let mut all: Vec<Type> = own
+            .into_iter()
+            .chain(self.registry.types())
+            .filter(|ty| self.has_case(ty, &case.text))
+            .collect();
+        all.dedup();
+        match all.as_slice() {
+            [only] => Ok(only.clone()),
+            [] => Err(self.tell(
+                Diagnostic::new(
+                    ErrorCode::UnknownCase,
+                    case.span,
+                    format!("no enum has a case `{}`", case.text),
+                )
+                .hint("declare it: `enum Side { Left, Right }`"),
+            )),
+            more => {
+                let hint = more
+                    .iter()
+                    .map(|ty| format!("`{ty}.{}`", case.text))
+                    .collect::<Vec<_>>()
+                    .join(" or ");
+                Err(self.tell(
+                    Diagnostic::new(
+                        ErrorCode::CannotInfer,
+                        case.span,
+                        format!("more than one enum has a case `{}`", case.text),
+                    )
+                    .hint(format!("write {hint}")),
+                ))
+            }
+        }
+    }
+
+    fn unknown_case(&mut self, case: &Name, ty: &Type) -> Told {
+        let names = self.case_names(ty);
+        let hint = match nearest(&case.text, names.iter().map(String::as_str)) {
+            Some(near) => format!("write `.{near}`"),
+            None if names.is_empty() => format!("a {ty} has no cases"),
+            None => format!("the cases are {}", names.join(", ")),
+        };
+        self.tell(
+            Diagnostic::new(
+                ErrorCode::UnknownCase,
+                case.span,
+                format!("{ty} has no case `{}`", case.text),
+            )
+            .hint(hint),
+        )
+    }
+
+    /// `Some(x)`, `Ok(x)` and `Err(fault)`
+    fn wrap(
+        &mut self,
+        name: &Name,
+        arguments: &[Argument],
+        want: Option<&Type>,
+        span: Span,
+    ) -> Checked {
+        let nothing = Expr::new(ExprKind::Tuple(Vec::new()), span);
+        self.only_value(name, arguments)?;
+        let value = match arguments {
+            [Argument { value, .. }] => value,
+            [] if &*name.text == "Ok" => &nothing,
+            _ => {
+                self.check_loose(arguments);
+                let problem = Diagnostic::new(
+                    ErrorCode::MissingArgument,
+                    span,
+                    format!("`{}` holds one value", name.text),
+                );
+                return Err(self.tell(
+                    problem
+                        .mismatch("1", arguments.len().to_string())
+                        .hint(format!("write `{}(value)`", name.text)),
+                ));
+            }
+        };
+        let inner = match (want, &*name.text) {
+            (Some(Type::Option(inner)), "Some") | (Some(Type::Result(inner)), "Ok" | "Err") => {
+                Some((**inner).clone())
+            }
+            _ => None,
+        };
+        if &*name.text == "Err" {
+            let code = self
+                .value_of(value, &Type::Geometry(KindId::Fault), "`Err`")
+                .and_then(Raised::known);
+            let Some(inner) = inner else {
+                let problem = Diagnostic::new(
+                    ErrorCode::CannotInfer,
+                    span,
+                    "nothing here says what this would be without the fault",
+                );
+                return Err(self.tell(problem.hint("write the type: `let size: Result<Length> = Err(..)`. At the end of a function its result says so")));
+            };
+            return Ok(Typed {
+                ty: inner.result(),
+                code: code
+                    .map(|code| Kind::any(code.map(|fault| Variant::of(Variant::ERR, fault)))),
+            });
+        }
+        let checked = self.expr(value, inner.as_ref())?;
+        let checked = match inner {
+            Some(inner) => Typed {
+                code: self.fitted(&checked, value, &inner, &format!("`{}`", name.text)),
+                ty: inner,
+            },
+            None => checked,
+        };
+        let (tag, ty) = if &*name.text == "Some" {
+            (Variant::SOME, checked.ty.option())
+        } else {
+            (Variant::OK, checked.ty.result())
+        };
+        let code = checked.code.map(
+            |code| each!(code, code => Kind::any(code.map(move |value| Variant::of(tag, value)))),
+        );
+        Ok(Typed { ty, code })
+    }
+
+    /// Refuses a wrong name for the one value of `Some`, `Ok`, `Err` and `dbg`
+    fn only_value(&mut self, name: &Name, arguments: &[Argument]) -> Result<(), Told> {
+        let before = self.problems.len();
+        let signature = format!("{}(value)", name.text);
+        self.named_places(&name.text, &["value"], &signature, arguments, &mut [true]);
+        if self.has_error_since(before) {
+            self.check_loose(arguments);
+            return Err(Told);
+        }
+        Ok(())
+    }
+
+    /// `dbg(value)` prints a value and gives it back
+    fn printed(
+        &mut self,
+        receiver: Option<Receiver<'_>>,
+        name: &Name,
+        arguments: &[Argument],
+        want: Option<&Type>,
+        span: Span,
+    ) -> Checked {
+        self.only_value(name, arguments)?;
+        let (value, place) = match (receiver, arguments) {
+            (Some(receiver), []) => (receiver.value, receiver.expr.span),
+            (None, [Argument { value, .. }]) => (
+                self.expr(value, want.filter(|want| **want != Type::Nothing))?,
+                value.span,
+            ),
+            _ => {
+                self.check_loose(arguments);
+                return Err(self.tell(
+                    Diagnostic::new(
+                        ErrorCode::MissingArgument,
+                        name.span,
+                        "`dbg` takes one value",
+                    )
+                    .hint("write `dbg(value)`"),
+                ));
+            }
+        };
+        let written = self.slice(place).to_string();
+        let shown = self.shown(&value);
+        let code = value.code.clone().zip(shown).map(|(code, _)| {
+            of_kind!(value.ty.kind(), K => {
+                let code = K::known(code);
+                let write = self.writer::<K>(&value.ty);
+                K::any(Code::new(move |machine: &mut Machine| {
+                    // the kind is the one of the type, so there is a code
+                    let Some(code) = &code else { return crate::machine::halt(Diagnostic::new(ErrorCode::Geometry, span, "nothing to print")) };
+                    let value = code.run(machine)?;
+                    let line = format!("{written} = {}", write(&value));
+                    machine.letters(line.len(), span)?;
+                    machine.log.push((span, line));
+                    Ok(value)
+                }))
+            })
+        });
+        Ok(Typed { ty: value.ty, code })
+    }
+
+    // which value goes where
+
+    /// The codes of all parameters in their order, or none after a problem
+    fn arguments(
+        &mut self,
+        function: &str,
+        parameters: &[Parameter],
+        receiver: Option<Receiver<'_>>,
+        arguments: &[Argument],
+        span: Span,
+        host: Option<&Function>,
+    ) -> Option<Vec<AnyCode>> {
+        let before = self.problems.len();
+        if let (Some(receiver), []) = (&receiver, parameters) {
+            let problem = Diagnostic::new(
+                ErrorCode::UnknownArgument,
+                receiver.expr.span,
+                format!("`{function}` takes no value, and this one stands before it"),
+            );
+            self.tell(
+                problem
+                    .mismatch("nothing", receiver.value.ty.to_string())
+                    .hint(format!("write `{function}()` alone")),
+            );
+        }
+        let mut codes: Vec<Option<Option<AnyCode>>> = vec![None; parameters.len()];
+        if let Some(receiver) = &receiver
+            && let Some(first) = parameters.first()
+        {
+            codes[0] = Some(self.fitted(
+                &receiver.value,
+                receiver.expr,
+                &first.ty,
+                &format!("the value that `{function}` works on"),
+            ));
+        }
+        // written names first, so that the rest knows what is still open
+        let mut open: Vec<bool> = codes.iter().map(Option::is_none).collect();
+        let names: Vec<&str> = parameters.iter().map(|own| &*own.name).collect();
+        let signature = parameters
+            .iter()
+            .map(|own| format!("{}: {}", own.name, own.ty))
+            .collect::<Vec<_>>()
+            .join(", ");
+        if let Some(name) = receiver.as_ref().and_then(|receiver| receiver.name)
+            && names.first() != Some(&&*name.text)
+        {
+            self.unknown_argument(function, &names, &signature, name, &open);
+        }
+        let mut places = self.named_places(function, &names, &signature, arguments, &mut open);
+        // a variable that is named like a parameter
+        for (place, argument) in places.iter_mut().zip(arguments) {
+            if let (None, None, ExprKind::Name(name)) =
+                (&argument.name, &place, &argument.value.kind)
+                && let Some(at) = parameters.iter().position(|own| own.name == name.text)
+                && open[at]
+                && self.fits_name(name, &parameters[at].ty)
+            {
+                open[at] = false;
+                *place = Some(at);
+            }
+        }
+        let mut unclear: Vec<(usize, Vec<usize>)> = Vec::new();
+        // the problem of a value is told, and nobody knows where it goes
+        let mut told = false;
+        for (at, argument) in arguments.iter().enumerate() {
+            let named = argument.name.is_some();
+            let place = match places[at] {
+                Some(place) => place,
+                None if named => {
+                    let _ = self.value(&argument.value);
+                    continue;
+                }
+                None => {
+                    // the first value of a call without one before the dot needs no name
+                    let is_first = at == 0 && receiver.is_none() && open.first() == Some(&true);
+                    let left: Vec<usize> = (0..parameters.len()).filter(|own| open[*own]).collect();
+                    match left.as_slice() {
+                        _ if is_first => 0,
+                        [] => {
+                            let _ = self.value(&argument.value);
+                            let problem = Diagnostic::new(
+                                ErrorCode::UnknownArgument,
+                                argument.value.span,
+                                format!(
+                                    "`{function}` takes {} values, and this is one more",
+                                    parameters.len()
+                                ),
+                            );
+                            let names = parameters
+                                .iter()
+                                .map(|own| format!("{}: {}", own.name, own.ty))
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            self.tell(
+                                problem
+                                    .mismatch(names, "one more value")
+                                    .hint("leave it out"),
+                            );
+                            continue;
+                        }
+                        [only] => *only,
+                        [next, ..] if host.is_some_and(|host| host.in_order) => *next,
+                        _ => {
+                            let taken = self.by_type(&argument.value, parameters, &left);
+                            match taken {
+                                ByType::One(place, value) => {
+                                    open[place] = false;
+                                    let parameter = &parameters[place];
+                                    if self.needs_name(parameter, argument) {
+                                        unclear.push((at, vec![place]));
+                                    }
+                                    codes[place] = Some(match value {
+                                        Some(value) => self.fitted(
+                                            &value,
+                                            &argument.value,
+                                            &parameter.ty,
+                                            &format!("`{}` of `{function}`", parameter.name),
+                                        ),
+                                        None => self.value_of(
+                                            &argument.value,
+                                            &parameter.ty,
+                                            &format!("`{}` of `{function}`", parameter.name),
+                                        ),
+                                    });
+                                    continue;
+                                }
+                                ByType::Several(all) => {
+                                    unclear.push((at, all));
+                                    continue;
+                                }
+                                ByType::Told => {
+                                    told = true;
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                }
+            };
+            open[place] = false;
+            let parameter = &parameters[place];
+            if !named && self.needs_name(parameter, argument) {
+                unclear.push((at, vec![place]));
+            }
+            codes[place] = Some(self.value_of(
+                &argument.value,
+                &parameter.ty,
+                &format!("`{}` of `{function}`", parameter.name),
+            ));
+        }
+        if !unclear.is_empty() {
+            self.unnamed(function, parameters, arguments, &unclear, &open);
+        } else if !told && !self.has_error_since(before) {
+            self.missing(function, parameters, &open, span, host);
+        }
+        if told || self.has_error_since(before) {
+            return None;
+        }
+        let filled = codes
+            .into_iter()
+            .zip(parameters)
+            .map(|(code, parameter)| match code {
+                Some(code) => code,
+                // only an `Option` may still be open here
+                None => matches!(parameter.ty, Type::Option(_))
+                    .then(|| Kind::any(Code::constant(Variant::none()))),
+            });
+        filled.collect()
+    }
+
+    /// The parameters that written names say. Tells about names that no parameter has, or that come twice
+    pub(super) fn named_places(
+        &mut self,
+        function: &str,
+        names: &[&str],
+        signature: &str,
+        arguments: &[Argument],
+        open: &mut [bool],
+    ) -> Vec<Option<usize>> {
+        let mut places = vec![None; arguments.len()];
+        for (place, argument) in places.iter_mut().zip(arguments) {
+            let Some(name) = &argument.name else { continue };
+            match names.iter().position(|own| *own == &*name.text) {
+                Some(at) if open[at] => {
+                    open[at] = false;
+                    *place = Some(at);
+                }
+                Some(_) => {
+                    let problem = Diagnostic::new(
+                        ErrorCode::DuplicateArgument,
+                        name.span,
+                        format!("`{}` has a value already", name.text),
+                    );
+                    self.tell(problem.hint("leave one of them out"));
+                }
+                None => self.unknown_argument(function, names, signature, name, open),
+            }
+        }
+        places
+    }
+
+    pub(super) fn has_error_since(&self, before: usize) -> bool {
+        self.problems[before..].iter().any(Diagnostic::is_error)
+    }
+
+    /// Whether a variable can go to a parameter that is named like it, without saying anything if not
+    fn fits_name(&mut self, name: &Name, ty: &Type) -> bool {
+        let own = self
+            .body
+            .locals
+            .iter()
+            .rev()
+            .find(|own| own.name == name.text)
+            .map(|own| own.ty.clone());
+        let own = match own {
+            Some(own) => own,
+            None if self.globals.contains_key(&name.text) => self
+                .global_item(&name.text, name.span, true)
+                .ok()
+                .map(|ready| ready.ty),
+            None => return false,
+        };
+        // a variable with a problem says nothing more
+        let Some(own) = own else { return true };
+        let expr = Expr::new(ExprKind::Name(name.clone()), name.span);
+        self.widen(&Typed::told(own), &expr, ty).is_some()
+    }
+
+    /// Whether a reader could take a value for another one without its name
+    fn needs_name(&self, parameter: &Parameter, argument: &Argument) -> bool {
+        let same =
+            matches!(&argument.value.kind, ExprKind::Name(name) if name.text == parameter.name);
+        parameter.name_needed && !same
+    }
+
+    /// Finds the parameter for a value without a name by the type of the value
+    fn by_type(&mut self, value: &Expr, parameters: &[Parameter], open: &[usize]) -> ByType {
+        // some values only know their type from the parameter
+        let form = |ty: &Type| -> Option<bool> {
+            let ty = if let Type::Option(inner) = ty {
+                inner
+            } else {
+                ty
+            };
+            match &value.kind {
+                ExprKind::Case { ty: None, case, .. } => Some(self.has_case(ty, &case.text)),
+                ExprKind::List(_) => Some(matches!(ty, Type::List(_))),
+                // with a state it gives that, and not a list
+                ExprKind::For(step) if step.state.is_none() => Some(matches!(ty, Type::List(_))),
+                ExprKind::Text(_) => Some(*ty == Type::Text),
+                ExprKind::Bool(_) => Some(*ty == Type::Truth),
+                ExprKind::Tuple(parts) => Some(match ty {
+                    Type::Tuple(types) => types.len() == parts.len(),
+                    Type::Point2 => parts.len() == 2,
+                    Type::Point3 => parts.len() == 3,
+                    // a point can stand for something wider, such as a move
+                    other => match parts.len() {
+                        2 => self.registry.widen(&Type::Point2, other).is_some(),
+                        3 => self.registry.widen(&Type::Point3, other).is_some(),
+                        _ => false,
+                    },
+                }),
+                _ => None,
+            }
+        };
+        let by_form: Vec<Option<bool>> = open.iter().map(|at| form(&parameters[*at].ty)).collect();
+        if by_form.iter().all(Option::is_some) {
+            let fits: Vec<usize> = open
+                .iter()
+                .zip(&by_form)
+                .filter(|(_, fits)| **fits == Some(true))
+                .map(|(at, _)| *at)
+                .collect();
+            return match fits.as_slice() {
+                [only] => ByType::One(*only, None),
+                [] => ByType::One(open[0], None),
+                _ => ByType::Several(fits),
+            };
+        }
+        let Ok(checked) = self.value(value) else {
+            return ByType::Told;
+        };
+        let exact: Vec<usize> = open
+            .iter()
+            .copied()
+            .filter(|at| parameters[*at].ty == checked.ty)
+            .collect();
+        let fits = if exact.is_empty() {
+            open.iter()
+                .copied()
+                .filter(|at| self.widen(&checked, value, &parameters[*at].ty).is_some())
+                .collect()
+        } else {
+            exact
+        };
+        match fits.as_slice() {
+            [only] => ByType::One(*only, Some(checked)),
+            // it fits nowhere, which the first open parameter tells best
+            [] => {
+                let required = open
+                    .iter()
+                    .copied()
+                    .find(|at| !matches!(parameters[*at].ty, Type::Option(_)));
+                ByType::One(required.unwrap_or(open[0]), Some(checked))
+            }
+            _ => ByType::Several(fits),
+        }
+    }
+
+    pub(super) fn unknown_argument(
+        &mut self,
+        function: &str,
+        names: &[&str],
+        signature: &str,
+        name: &Name,
+        open: &[bool],
+    ) {
+        let left: Vec<&str> = names
+            .iter()
+            .zip(open)
+            .filter(|(_, open)| **open)
+            .map(|(own, _)| *own)
+            .collect();
+        let hint = match nearest(&name.text, left.iter().copied()) {
+            Some(near) => format!("write `{near}:`"),
+            None if left.is_empty() => format!(
+                "leave it out. `{function}` takes {}",
+                if names.is_empty() {
+                    "nothing".to_string()
+                } else {
+                    names.join(", ")
+                }
+            ),
+            None => format!("the names that are left are {}", left.join(", ")),
+        };
+        let problem = Diagnostic::new(
+            ErrorCode::UnknownArgument,
+            name.span,
+            format!("`{function}` has no `{}`", name.text),
+        )
+        .mismatch(signature, format!("`{}`", name.text));
+        self.tell(problem.hint(hint));
+    }
+
+    /// Values that need a name, in one problem
+    fn unnamed(
+        &mut self,
+        function: &str,
+        parameters: &[Parameter],
+        arguments: &[Argument],
+        unclear: &[(usize, Vec<usize>)],
+        open: &[bool],
+    ) {
+        // the order of the call is the best guess for the hint
+        let mut left: Vec<usize> = (0..parameters.len()).filter(|at| open[*at]).collect();
+        let mut written = Vec::new();
+        let mut span: Option<Span> = None;
+        for (at, places) in unclear {
+            let value = &arguments[*at].value;
+            span = Some(span.map_or(value.span, |span| span.to(value.span)));
+            let text = self.slice(value.span);
+            let text = if text.len() > 40 || text.contains('\n') {
+                ".."
+            } else {
+                text
+            };
+            let name = match places.as_slice() {
+                [only] => Some(&parameters[*only].name),
+                _ if left.is_empty() => None,
+                _ => Some(&parameters[left.remove(0)].name),
+            };
+            written.push(name.map_or(text.to_string(), |name| format!("{name}: {text}")));
+        }
+        let names = unclear[0]
+            .1
+            .iter()
+            .map(|at| format!("`{}`", parameters[*at].name))
+            .collect::<Vec<_>>()
+            .join(" or ");
+        let problem = Diagnostic::new(
+            ErrorCode::UnnamedArgument,
+            span.unwrap_or_default(),
+            if unclear[0].1.len() > 1 {
+                format!("this could be {names} of `{function}`")
+            } else {
+                format!(
+                    "`{function}` always takes {names} by name, so that a radius is never meant as a diameter, or a place as a size"
+                )
+            },
+        );
+        self.tell(
+            problem
+                .mismatch("a name for each", "a value alone")
+                .hint(format!("write `{}`", written.join(", "))),
+        );
+    }
+
+    fn missing(
+        &mut self,
+        function: &str,
+        parameters: &[Parameter],
+        open: &[bool],
+        span: Span,
+        host: Option<&Function>,
+    ) {
+        let missing: Vec<&Parameter> = parameters
+            .iter()
+            .zip(open)
+            .filter(|(own, open)| **open && !matches!(own.ty, Type::Option(_)))
+            .map(|(own, _)| own)
+            .collect();
+        if missing.is_empty() {
+            return;
+        }
+        let names = missing
+            .iter()
+            .map(|own| format!("{}: {}", own.name, own.ty))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let shown = missing
+            .iter()
+            .map(|own| format!("`{}`", own.name))
+            .collect::<Vec<_>>()
+            .join(" and ");
+        let mut problem = Diagnostic::new(
+            ErrorCode::MissingArgument,
+            span,
+            format!("`{function}` needs {shown}"),
+        )
+        .mismatch(names, "nothing");
+        problem.hint = Some(match host {
+            Some(host) => format!("the call is `{}`", host.signature()),
+            None => format!(
+                "add {}",
+                missing
+                    .iter()
+                    .map(|own| format!("`{}: ..`", own.name))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        });
+        self.tell(problem);
+    }
+
+    /// `ensure(condition, "reason")` and `fault("reason")`
+    pub(super) fn ensure(condition: Code<bool>, reason: Code<Text>, span: Span) -> Code<Variant> {
+        Code::new(move |machine| {
+            if condition.run(machine)? {
+                return Ok(Variant::of(Variant::OK, ()));
+            }
+            let reason = reason.run(machine)?;
+            Ok(Variant::of(
+                Variant::ERR,
+                Raised::new(Cause::Own(reason), span),
+            ))
+        })
+    }
+}
+
+/// What the type of a value says about its parameter
+enum ByType {
+    /// Only this one takes it. The value is there if it is checked already
+    One(usize, Option<Typed>),
+    /// More than one takes it
+    Several(Vec<usize>),
+    /// It has a problem of its own
+    Told,
+}
+
+/// What to write for a call that other languages and CAD programs have under another name
+fn habit(name: &str, on_list: bool) -> Option<&'static str> {
+    let of_list = match name {
+        "map" | "filter" | "for_each" | "forEach" | "iter" | "flat_map" => {
+            Some("write a loop, which gives a list: `for x in list if x > 0mm { x * 2 }`")
+        }
+        "fold" | "reduce" => Some("write `for x in list with sum = 0mm { sum + x }`"),
+        "push" | "append" | "add" | "extend" => Some(
+            "a list does not change. A loop gives one, `for x in xs { f(x) }`, and `a.concat(b)` puts two together",
+        ),
+        "length" | "size" | "count" => Some("write `list.len()`"),
+        "get" | "at" => Some("write `list[0]`"),
+        "reverse" | "rev" => Some("write `list.reversed()`"),
+        "flatten" => Some("write `list.flat()`"),
+        "min" | "max" => {
+            Some("write `for x in list with most = 0mm { max(most, x) }`, or the same with `min`")
+        }
+        _ => None,
+    };
+    if let Some(hint) = of_list.filter(|_| on_list) {
+        return Some(hint);
+    }
+    Some(match name {
+        "unwrap" | "expect" => {
+            "write `?` for a step that can fail, and `value.or(other)` for a value that may be missing"
+        }
+        "unwrap_or" | "unwrap_or_else" => "write `value.or(other)`",
+        "clone" | "to_owned" | "borrow" | "copy" => {
+            "leave it out. Values do not change, so any number of places can use one"
+        }
+        "union" | "add" | "merge" | "fuse" | "combine" => "write `a.join(b)?`",
+        "subtract" | "difference" | "minus" | "remove" => "write `a.cut(b)?`",
+        "intersection" | "intersect" => "write `a.common(b)?`",
+        "translate" | "shift" | "move" | "translated" | "position" | "moved_by" => {
+            "write `a.moved((0mm, 0mm, 5mm))?`"
+        }
+        "rotate" | "rotated" | "turned" => {
+            "write `a.moved(turn(30deg, around: Z))?` for a solid, and `drawing.turned(30deg)?` for a drawing"
+        }
+        "scale" | "scaled" => {
+            "write `a.moved(stretch(x: 2, y: 2, z: 2, center: (0mm, 0mm, 0mm)))?` for a solid, and `drawing.scaled(2)?` for a drawing"
+        }
+        "mirrored" | "flip" | "flipped" => {
+            "write `a.moved(mirror(through: plane))?` for a solid, and `drawing.mirrored()?` for a drawing"
+        }
+        "cube" | "cuboid" | "block" => {
+            "write `box(width: 1mm, depth: 1mm, height: 1mm, center: (0mm, 0mm, 0mm))?`"
+        }
+        "ball" => "write `sphere(radius: 1mm, center: (0mm, 0mm, 0mm))?`",
+        "square" | "rect" => "write `rectangle(width: 1mm, height: 1mm)?`",
+        "linear_extrude" | "extruded" => "write `drawing.extrude(1mm)?`",
+        "rotate_extrude" | "lathe" => "write `drawing.revolve(around: Y)?`",
+        "move_to" | "start" | "begin" => "write `path(from: (0mm, 0mm))?`",
+        "line_to" => "write `path.line((1mm, 2mm))?`",
+        "curve_to" | "bezier" | "spline" => {
+            "write `path.curve(leave: (1mm, 0mm), arrive: (2mm, 1mm), to: (2mm, 2mm))?`"
+        }
+        "fillet" | "chamfer" | "bevel" | "rounded" | "beveled" => {
+            "round the drawing before it becomes a solid: `drawing.rounded(1mm)?`, or `drawing.beveled(1mm)?` for straight corners"
+        }
+        "text" => "write `font.draw(\"text\", size: 5mm)?`",
+        "bounding_box" | "bbox" | "extent" => "write `a.bounds()`",
+        "println" | "print" | "echo" | "log" => "write `dbg(value)`",
+        "to_f64" | "as_f64" | "f64" => "leave it out. A whole number fits wherever a number does",
+        "to_int" | "int" | "to_i64" => "write `x.floor()`, `x.round()` or `x.ceil()`",
+        "powi" | "powf" => "write `x.pow(2)`, and `x.squared()` for a quantity",
+        "vec2" | "v2" | "point2" | "xy" => "write `(1mm, 2mm)`",
+        "vec3" | "v3" | "point3" | "point" | "xyz" => "write `(1mm, 2mm, 3mm)`",
+        "mm" => "write the unit right behind the number: `5mm`, or multiply by it: `x * 1mm`",
+        "cm" => "write the unit right behind the number: `5cm`, or multiply by it: `x * 1cm`",
+        "inch" => "write the unit right behind the number: `5in`, or multiply by it: `x * 1in`",
+        "deg" | "degrees" => {
+            "write the unit right behind the number: `5deg`, or multiply by it: `x * 1deg`"
+        }
+        "assert" | "require" | "check" => "write `ensure(condition, \"reason\")?`",
+        "fail" | "error" | "panic" | "raise" | "throw" => "write `return Err(fault(\"reason\"))`",
+        _ => return None,
+    })
+}

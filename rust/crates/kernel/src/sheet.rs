@@ -7,6 +7,7 @@ use crate::error::{
     ShapeErrorKind::{CrossesAxis, Degenerate, OutOfReach, TooFine},
 };
 use crate::faces::Faces;
+use crate::faces::blur::Blur;
 use crate::ids::{Id, PointId, Side, Table};
 use crate::plane::{Axis, Plane};
 use crate::profile::Faceted;
@@ -49,6 +50,7 @@ impl Solid {
         let mut of = Table::new();
         let mut surfaces = Vec::new();
         let mut names = Vec::new();
+        let mut blur = Blur::default();
         for p in parts {
             let (first_point, first_side, first_face) =
                 (points.len(), corners.len(), surfaces.len());
@@ -66,6 +68,7 @@ impl Solid {
             }
             surfaces.extend_from_slice(p.faces().surfaces.as_slice());
             names.extend(p.faces().names_behind(first_face));
+            blur = blur.followed_by(first_face, &p.faces().blur);
         }
         let sides = if let [only] = parts {
             only.faces().sides
@@ -80,6 +83,7 @@ impl Solid {
                 surfaces: surfaces.into(),
                 names,
                 sides,
+                blur,
             }),
         )
     }

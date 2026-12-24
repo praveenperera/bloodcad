@@ -80,12 +80,6 @@ pub(super) struct Woven {
 }
 
 impl Solid {
-    /// The side that stands for the edge at side `h`
-    #[inline]
-    fn leader(&self, h: Side) -> Side {
-        if self.leads(h) { h } else { self.pair()[h] }
-    }
-
     /// The turn that brings the leading side of a copied triangle to its second place, where the
     /// clipper would put it
     ///

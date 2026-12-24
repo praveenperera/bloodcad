@@ -1,11 +1,13 @@
 //! Folders with a `parts.json`, which says where each mesh belongs
 
+use std::fs::exists;
 use std::path::{Component, Path};
 
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-use super::{Limits, ReadError, bytes};
+use super::listed::Listed;
+use super::{Limits, ReadError, StlError, binary_corners, bytes};
 use crate::place::Place;
 use crate::point::Point;
 
@@ -206,4 +208,63 @@ pub(crate) fn digest(data: &[u8]) -> String {
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
+}
+
+impl Listed {
+    /// All parts of a folder with a `parts.json`, or nothing when there is none
+    pub(crate) fn read_all(folder: &Path, limits: &Limits) -> Result<Option<Vec<Self>>, ReadError> {
+        let list = folder.join("parts.json");
+        if !exists(&list).map_err(|source| ReadError::Io {
+            path: list.clone(),
+            source,
+        })? {
+            return Ok(None);
+        }
+        let list = PartList::read(folder, limits)?;
+        if !list.is_known() {
+            return Err(PartsError::Format.into());
+        }
+        if list.parts.is_empty() {
+            return Err(PartsError::Empty.into());
+        }
+        let mut left = Limits { ..*limits };
+        list.parts
+            .iter()
+            .map(|p| Self::read(folder, p, &mut left))
+            .collect::<Result<_, _>>()
+            .map(Some)
+    }
+
+    fn read(folder: &Path, part: &PartFile, left: &mut Limits) -> Result<Self, ReadError> {
+        let files = part
+            .files()
+            .ok_or_else(|| PartsError::NoBodies(part.id.clone()))?;
+        let place = rigid(&part.assembly_transform)
+            .ok_or_else(|| PartsError::Transform(part.id.clone()))?;
+        let mut bodies = Vec::new();
+        for b in files.all() {
+            let data = listed_bytes(folder, &b.mesh, left)?;
+            if digest(&data) != b.sha256 {
+                return Err(PartsError::Changed(b.mesh.clone()).into());
+            }
+            let corners = binary_corners(&data, left).map_err(|why| match why {
+                StlError::TooMany(_) => ReadError::Stl {
+                    name: b.mesh.clone(),
+                    why,
+                },
+                _ => PartsError::NoMesh(b.mesh.clone()).into(),
+            })?;
+            left.triangles -= corners.len();
+            bodies.push((
+                b.id.clone(),
+                corners.iter().map(|t| t.map(|p| place.point(p))).collect(),
+            ));
+        }
+        // it prints as it lies in its file, with z up
+        Ok(Self {
+            name: part.id.clone(),
+            bodies,
+            up: place.z,
+        })
+    }
 }

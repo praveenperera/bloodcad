@@ -27,11 +27,18 @@ mod design;
 mod digest;
 mod drawing;
 mod export;
+mod face;
 mod fault;
+mod feature;
+mod field;
 mod filament;
+mod finder;
 mod font;
+mod implicit;
+mod inexact;
 mod joint;
 mod json;
+mod measure;
 mod name;
 mod part;
 mod path;
@@ -46,8 +53,10 @@ mod require;
 mod solid;
 mod split;
 mod text;
+mod topology;
 mod verify;
 
+pub use bloodcad_kernel::{FaceName, LatticeSurface, PathEnds, ThinParts};
 pub use bloodcad_kernel::{RoundLetters, TextAlign};
 pub use bloodcad_units::{
     Angle, Area, Clearance, Density, Dimension, Force, Length, Mass, Positive, Pressure, Quantity,
@@ -59,10 +68,19 @@ pub use design::Design;
 pub use digest::Digest;
 pub use drawing::{Drawing, Loop};
 pub use export::Export;
+pub use face::{Corner, Edge, EdgeShape, Edges, Face, Faces, Surface};
 pub use fault::{Fault, FaultCode, FaultDetails, FaultPlace, Result};
+pub use feature::{
+    Bore, BoreEnd, BoreStep, Feature, FeatureFinder, FeatureKind, HoleEnd, OutlineShape, ShaftFlat,
+    features,
+};
+pub use field::{Blend, Sampling};
 pub use filament::{Color, Filament};
+pub use finder::{CornerFinder, EdgeFinder, FaceFinder, Order, corners, edges, faces};
 pub use font::{Font, TextOptions, TextRoom};
+pub use implicit::{Graded, Implicit, Ramp};
 pub use joint::{Dovetails, Joint, Pins, Seam};
+pub use measure::{Balance, MainBox, Unrolled};
 pub use name::Name;
 pub use part::{Body, Brim, Part, Supports};
 pub use path::Path;
@@ -73,6 +91,7 @@ pub use printer::{Bed, Fit, Gap, Printer};
 pub use report::{Answer, Limits, Note, Report, Subject, Verdict};
 pub use require::{PartFit, Requirement};
 pub use solid::Solid;
+pub use topology::{Summary, Topology};
 pub use verify::{Exceptions, Refused, Verified};
 
 /// So many millimeters
@@ -84,3 +103,20 @@ pub fn mm(count: f64) -> Length {
 pub fn degrees(count: f64) -> Angle {
     Angle::degrees(count)
 }
+
+/// Runs the examples of the guides
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/faces.md")]
+struct FacesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/features.md")]
+struct FeaturesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/measuring.md")]
+struct MeasuringGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/fields.md")]
+struct FieldsGuide;

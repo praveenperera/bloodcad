@@ -49,12 +49,28 @@ pub(crate) struct Solid {
     pub mesh: Mesh,
     pub tree: Tree,
     pub owner: Owner,
+    /// How far rounding can have moved the corners in the file
+    rounding: f64,
 }
 
 impl Solid {
     pub(crate) fn new(mesh: Mesh, owner: Owner) -> Self {
         let tree = Tree::new(&mesh);
-        Self { mesh, tree, owner }
+        let rounding = tree.bounds().rounding();
+        Self {
+            mesh,
+            tree,
+            owner,
+            rounding,
+        }
+    }
+
+    /// The solid of a file somewhere else. Its corners were rounded where the file has them, which may be far away
+    pub(crate) fn moved(file: &Mesh, to: impl Fn(Point) -> Point, owner: Owner) -> Self {
+        Self {
+            rounding: file.bounds().rounding(),
+            ..Self::new(file.moved(to), owner)
+        }
     }
 
     pub(crate) fn bounds(&self) -> Bounds {
@@ -71,14 +87,20 @@ impl Solid {
         let near = |t: &&Triangle| t.bounds.meets(other.bounds());
         self.mesh.triangles().iter().filter(near).any(|t| {
             let cut = other.tree.cut_by(t, shallow);
-            if least == 0.0 {
-                return !cut.is_empty();
-            }
-            cut.iter().any(|u| {
-                corner_spots(t, u, least / 2.0)
+            let has_ball = |u: &Triangle, radius: f64| {
+                corner_spots(t, u, radius)
                     .into_iter()
-                    .any(|p| self.holds_ball(other, p, least / 2.0))
-            })
+                    .any(|p| self.holds_ball(other, p, radius))
+            };
+            if least == 0.0 {
+                let moved = self.rounding + other.rounding;
+                // where rounding may have made the crossing, material that both have next to it still tells
+                return cut.iter().any(|u| {
+                    let deep = t.grain(u).max(shallow);
+                    t.crossing_with(u, deep, moved).is_some() || has_ball(u, BELOW)
+                });
+            }
+            cut.iter().any(|u| has_ball(u, least / 2.0))
         })
     }
 
@@ -270,5 +292,163 @@ impl Mesh {
             seen[own as usize] = true;
         }
         pieces.iter().all(|&p| seen[p as usize])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::f64::consts::PI;
+
+    use super::*;
+    use crate::test_support::{Dice, brick, in_file, mesh};
+
+    fn share(a: &[[Point; 3]], b: &[[Point; 3]]) -> bool {
+        let solids = [a, b].map(mesh);
+        let [a, b] = solids;
+        let all = [Solid::new(a, Owner::Part(1)), Solid::new(b, Owner::Part(2))];
+        !clashes(&all, 0.0).is_empty()
+    }
+
+    #[test]
+    fn thin_overlaps_along_shared_planes_are_found_and_contact_is_not_one() {
+        let cube = brick([0.0; 3], [10.0; 3]);
+        let cases = [
+            (9.999, 0.0, true),
+            (9.0, 9.0, true),
+            (0.0, 0.0, true),
+            (5.0, 9.999, true),
+            (10.0, 0.0, false),
+            (10.0, 10.0, false),
+            (12.0, 0.0, false),
+            (10.000_05, 3.0, false),
+        ];
+        for (x, y, want) in cases {
+            let copy = brick([x, y, 0.0], [x + 10.0, y + 10.0, 10.0]);
+            assert_eq!(share(&cube, &copy), want, "{x}, {y}");
+        }
+    }
+
+    /// The place that a file gives a block that lies turned and `away` from the origin: rounded there, and then moved back
+    fn filed(shape: Vec<[Point; 3]>, degrees: f64, away: f64) -> Vec<[Point; 3]> {
+        let (sin, cos) = (degrees * PI / 180.0).sin_cos();
+        let round = |x: f64| f64::from(x as f32);
+        let place = |p: Point| {
+            let x = round(p.x * cos + p.y * sin + away) - away;
+            let y = round(p.y * cos - p.x * sin);
+            Point::new(x * cos - y * sin, x * sin + y * cos, round(p.z))
+        };
+        shape.into_iter().map(|t| t.map(place)).collect()
+    }
+
+    #[test]
+    fn long_parts_that_lie_turned_on_the_bed_may_touch_though_their_files_are_rounded() {
+        for i in 0..60 {
+            let degrees = 3.7 + f64::from(i) * 1.3;
+            let first = brick([0.0, -300.0, 0.0], [10.0, 300.0, 35.0]);
+            let first = filed(first, degrees, 700.0);
+            let across = PI * f64::from(i) / 60.0;
+            // beside it without a gap, and then 0.001 mm too close
+            for (x, want) in [(10.0, false), (9.999, true)] {
+                let second = brick([x, -299.0, 0.0], [x + 10.0, 301.0 - across, 35.0]);
+                let second = filed(second, -degrees, -700.0);
+                assert_eq!(share(&first, &second), want, "at {degrees} degrees and {x}");
+            }
+        }
+    }
+
+    /// A block on one side of a plane that stands turned by 22.5 degrees, far from the origin, as a file has it. The face on
+    /// the plane has a corner in it at `x` and `z`. Close to the lower edge it makes a very thin triangle
+    fn beside_a_cut(side: f64, [x, z]: [f64; 2], low: f64, into: f64) -> Vec<[Point; 3]> {
+        let (sin, cos) = (-22.5 * PI / 180.0).sin_cos();
+        let place = |p: [f64; 3]| {
+            let (along, across) = (440.0 + p[0], p[1] * side - into * side);
+            in_file(Point::new(
+                along * cos - across * sin,
+                along * sin + across * cos,
+                low + p[2],
+            ))
+        };
+        let corner = |k: usize| {
+            let part = |axis: usize, far: f64| if k >> axis & 1 == 0 { 0.0 } else { far };
+            place([part(0, 12.0), part(1, 5.0), part(2, 9.0)])
+        };
+        let on = place([x, 0.0, z]);
+        // the face on the plane goes around the corner in it
+        let mut out: Vec<[Point; 3]> = [[0, 1], [1, 5], [5, 4], [4, 0]]
+            .iter()
+            .map(|&[a, b]| [corner(a), corner(b), on])
+            .collect();
+        for s in [
+            [2, 6, 7, 3],
+            [0, 2, 3, 1],
+            [4, 5, 7, 6],
+            [0, 4, 6, 2],
+            [1, 3, 7, 5],
+        ] {
+            out.push([corner(s[0]), corner(s[1]), corner(s[2])]);
+            out.push([corner(s[0]), corner(s[2]), corner(s[3])]);
+        }
+        if side < 0.0 {
+            out.iter_mut().for_each(|t| t.swap(0, 1));
+        }
+        out
+    }
+
+    #[test]
+    fn a_thin_triangle_on_a_shared_plane_does_not_make_an_overlap() {
+        let mut dice = Dice(3);
+        let mut tilted = 0;
+        for _ in 0..400 {
+            let thin = [dice.between(2.0, 10.0), dice.between(0.002, 0.004)];
+            let first = beside_a_cut(1.0, thin, 0.0, 0.0);
+            // the other one reaches lower, so its edges run across the thin triangle
+            let on = [dice.between(1.0, 11.0), dice.between(1.0, 8.0)];
+            let second = beside_a_cut(-1.0, on, -4.5, 0.0);
+            let [a, b] = [&first, &second].map(|s| Solid::new(mesh(s), Owner::Nobody));
+            assert!(a.mesh.report().is_clean() && b.mesh.report().is_clean());
+            // rounding tilts the thin triangle so much that an edge of the other body seems to go through
+            let goes_through = |t: &Triangle| !b.tree.cut_by(t, 2.0 * BELOW).is_empty();
+            tilted += u32::from(a.mesh.triangles().iter().any(goes_through));
+            assert!(!share(&first, &second), "{thin:?} {on:?}");
+            // and with 0.0005 mm of both in one place there is an overlap, with the same thin triangle
+            let deeper = beside_a_cut(-1.0, on, -4.5, 0.0005);
+            assert!(share(&first, &deeper), "{thin:?} {on:?}");
+        }
+        assert!(tilted > 10, "{tilted}");
+    }
+
+    #[test]
+    fn a_rod_through_nothing_but_a_thin_triangle_is_found() {
+        // a block with a corner in its lower face 0.003 mm from the edge, and a rod that goes in between
+        let block = beside_a_cut(1.0, [6.0, 0.003], 0.0, 0.0);
+        let (sin, cos) = (-22.5 * PI / 180.0).sin_cos();
+        let rod = |deep: f64| -> Vec<[Point; 3]> {
+            let turn = |p: Point| {
+                let along = 440.0 + p.x;
+                in_file(Point::new(
+                    along * cos - p.y * sin,
+                    along * sin + p.y * cos,
+                    p.z,
+                ))
+            };
+            brick([5.999, -3.0, 0.0006], [6.001, deep, 0.0022])
+                .into_iter()
+                .map(|t| t.map(turn))
+                .collect()
+        };
+        let [a, b] = [&block, &rod(1.0)].map(|s| Solid::new(mesh(s), Owner::Nobody));
+        let pierced: Vec<f64> = a
+            .mesh
+            .triangles()
+            .iter()
+            .filter(|t| !b.tree.cut_by(t, 2.0 * BELOW).is_empty())
+            .map(Triangle::height)
+            .collect();
+        assert!(
+            matches!(pierced[..], [height] if height < 0.0031),
+            "{pierced:?}"
+        );
+        assert!(share(&block, &rod(1.0)) && share(&block, &rod(0.001)));
+        assert!(!share(&block, &rod(-0.0001)));
     }
 }

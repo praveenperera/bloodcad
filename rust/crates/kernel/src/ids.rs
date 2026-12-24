@@ -68,16 +68,6 @@ macro_rules! three_sides {
                 }
             }
 
-            /// The side before it in the same triangle
-            #[inline]
-            pub fn before(self) -> Self {
-                if self.0.is_multiple_of(3) {
-                    Self(self.0 + 2)
-                } else {
-                    Self(self.0 - 1)
-                }
-            }
-
             /// 0, 1 or 2 within its triangle
             #[inline]
             pub(crate) fn place(self) -> usize {
@@ -104,6 +94,18 @@ macro_rules! three_sides {
 pub(crate) use three_sides;
 
 three_sides!(Triangle, Side);
+
+impl Side {
+    /// The side before it in the same triangle
+    #[inline]
+    pub fn before(self) -> Self {
+        if self.0.is_multiple_of(3) {
+            Self(self.0 + 2)
+        } else {
+            Self(self.0 - 1)
+        }
+    }
+}
 
 /// A list whose rows are numbered by one kind of [`Id`], so that the number of a side cannot pick a
 /// triangle

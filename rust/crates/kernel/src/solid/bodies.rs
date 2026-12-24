@@ -10,6 +10,7 @@ use crate::error::{
     ShapeErrorKind::{InsideOut, Tangled},
 };
 use crate::ids::{Id, PointId, Side, Table, Triangle};
+use crate::mesh::Mesh;
 use crate::tree::BoxTree;
 use crate::vector::V3;
 
@@ -123,6 +124,15 @@ impl Solid {
                 }
             })
             .collect()
+    }
+
+    /// Every closed surface as a mesh, at least one
+    ///
+    /// Those around cavities come too. They face inward, so their volume is below zero.
+    /// [`Solid::bodies`] keeps cavities with their body
+    pub fn surfaces(&self) -> Vec<Mesh> {
+        let surfaces = self.split_shells(&self.shells());
+        surfaces.iter().map(Self::to_mesh).collect()
     }
 
     fn split_shells(&self, shells: &Shells) -> Table<Shell, Self> {

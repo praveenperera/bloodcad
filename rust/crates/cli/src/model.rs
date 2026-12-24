@@ -1,0 +1,281 @@
+//! From a model to a design that is checked, and to its files
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use bloodcad::{Budget, Design, Exceptions, Export, Fault, Printer, Refused, Report, Verified};
+use bloodcad_lang::diagnostic::Code;
+use bloodcad_lang::nearest::nearest;
+use bloodcad_lang::source::Source;
+use bloodcad_lang::{FileName, InputInfo, Job, Limits, Outcome, run};
+
+use crate::args::{CheckArgs, ExportArgs, ModelArgs};
+use crate::file::read;
+use crate::show::{Shown, failure};
+use crate::{Answer, End};
+
+/// What came of a design
+pub enum Judged {
+    /// There is none, as the model has errors
+    NoDesign,
+    /// Something in it does not hold, or nobody can tell
+    Refused(Box<Refused>),
+    /// An exception names no answer, so the caller thinks of something that is not looked at
+    Misnamed(Box<Misnamed>),
+    /// The checks used up their budget
+    Stopped(Fault),
+    /// All of it holds, except what the caller goes on without
+    Verified(Box<Verified>),
+}
+
+/// A judged design with the exceptions that are about nothing
+pub struct Misnamed {
+    pub design: Design,
+    pub report: Report,
+    /// As the caller wrote them, with the names of answers that they may mean
+    pub exceptions: Vec<(String, Option<String>)>,
+}
+
+/// One build of a model
+pub struct Build {
+    /// What the language says
+    pub outcome: Outcome,
+    /// What the checks say
+    pub judged: Judged,
+    /// How long the checks took
+    pub verify_time: Duration,
+}
+
+impl Build {
+    pub fn is_good(&self) -> bool {
+        matches!(self.judged, Judged::Verified(_))
+    }
+}
+
+/// A build with one size at an end of its range
+pub struct EdgeBuild {
+    pub size: String,
+    pub build: Build,
+}
+
+/// The files of an export
+pub struct Written {
+    pub folder: PathBuf,
+    pub result: Result<Export, Fault>,
+    pub time: Duration,
+}
+
+/// A model with all that its builds need
+struct Session {
+    source: Source,
+    folder: PathBuf,
+    printer: Printer,
+    exceptions: Vec<String>,
+    sizes: Vec<(String, String)>,
+}
+
+impl Session {
+    fn open(args: &ModelArgs) -> Result<Self, Answer> {
+        let name = args.file.display().to_string();
+        let refuse =
+            |code: Code, message: String, hint: &str| failure(code, &message, hint, args.json);
+        let bytes = read(&args.file).map_err(|error| {
+            refuse(
+                Code::MissingFile,
+                format!("{name} cannot be read: {error}"),
+                "name a model that ends in .bcad",
+            )
+        })?;
+        let text = String::from_utf8(bytes).map_err(|_| {
+            refuse(
+                Code::MissingFile,
+                format!("{name} is no text in UTF-8"),
+                "name a model that ends in .bcad",
+            )
+        })?;
+        let printer = match &args.printer {
+            None => Printer::unmeasured(),
+            Some(path) => profile(path).map_err(|message| {
+                refuse(
+                    Code::BadProfile,
+                    message,
+                    "name the JSON file of a printer, or leave out --printer",
+                )
+            })?,
+        };
+        Ok(Self {
+            source: Source::new(name, text),
+            folder: args.file.parent().unwrap_or(Path::new("")).to_path_buf(),
+            printer,
+            exceptions: args.except.clone(),
+            sizes: args.sizes.clone(),
+        })
+    }
+
+    fn build(&self, sizes: &[(String, String)]) -> Build {
+        let limits = Limits::default();
+        let read = |name: FileName<'_>| match name {
+            FileName::OfModel(path) => read(&self.folder.join(path)),
+            FileName::OfCaller(path) => read(Path::new(path)),
+        };
+        let mut outcome = run(&Job {
+            source: &self.source,
+            sizes,
+            printer: self.printer.clone(),
+            limits,
+            read: &read,
+        });
+        let start = Instant::now();
+        // the design moves on, so nothing can look at it beside its report
+        let judged = match outcome.design.take() {
+            None => Judged::NoDesign,
+            Some(design) => {
+                let budget = Budget::new().time(limits.time).triangles(limits.triangles);
+                match budget.run(|| Ok(design.verify(&Exceptions::named(&self.exceptions)))) {
+                    Err(fault) => Judged::Stopped(fault),
+                    Ok(Err(refused)) => Judged::Refused(refused),
+                    Ok(Ok(verified)) => Judged::Verified(Box::new(verified)),
+                }
+            }
+        };
+        Build {
+            outcome,
+            judged,
+            verify_time: start.elapsed(),
+        }
+    }
+
+    /// The build that the caller asked for. Its exceptions have to be about something
+    ///
+    /// At the edges of a size a part or a fit may be gone, so they count only here
+    fn main_build(&self) -> Build {
+        let build = self.build(&self.sizes);
+        let judged = match build.judged {
+            Judged::Refused(refused) => match self.misnamed(&refused.report) {
+                Some(exceptions) => Judged::Misnamed(Box::new(Misnamed {
+                    design: refused.design,
+                    report: refused.report,
+                    exceptions,
+                })),
+                None => Judged::Refused(refused),
+            },
+            Judged::Verified(verified) => match self.misnamed(verified.report()) {
+                Some(exceptions) => Judged::Misnamed(Box::new(Misnamed {
+                    design: verified.design().clone(),
+                    report: verified.report().clone(),
+                    exceptions,
+                })),
+                None => Judged::Verified(verified),
+            },
+            other => other,
+        };
+        Build { judged, ..build }
+    }
+
+    /// The exceptions that no answer has the name of
+    fn misnamed(&self, report: &Report) -> Option<Vec<(String, Option<String>)>> {
+        let ids: Vec<String> = report.answers.iter().map(bloodcad::Answer::id).collect();
+        let wrong = self.exceptions.iter().filter(|own| !ids.contains(own));
+        let wrong: Vec<_> = wrong
+            .map(|own| {
+                let near = nearest(own, ids.iter().map(String::as_str));
+                (own.clone(), near.map(String::from))
+            })
+            .collect();
+        (!wrong.is_empty()).then_some(wrong)
+    }
+
+    /// Builds with every size at the edges of its range, and the others as they are
+    fn edges(&self, inputs: &[InputInfo]) -> Vec<EdgeBuild> {
+        let mut builds = Vec::new();
+        for input in inputs {
+            for edge in &input.edges {
+                let mut sizes = self.sizes.clone();
+                sizes.retain(|(name, _)| *name != input.name);
+                sizes.push((input.name.clone(), edge.clone()));
+                builds.push(EdgeBuild {
+                    size: format!("{}={edge}", input.name),
+                    build: self.build(&sizes),
+                });
+            }
+        }
+        builds
+    }
+}
+
+fn profile(path: &Path) -> Result<Printer, String> {
+    let name = path.display();
+    let bytes = read(path).map_err(|error| format!("{name} cannot be read: {error}"))?;
+    let text = String::from_utf8(bytes).map_err(|_| format!("{name} is no text in UTF-8"))?;
+    Printer::parse(&text).map_err(|fault| format!("{name}: {}: {}", fault.subject, fault.reason))
+}
+
+pub fn check(args: &CheckArgs) -> Answer {
+    let session = match Session::open(&args.model) {
+        Ok(session) => session,
+        Err(answer) => return answer,
+    };
+    let build = session.main_build();
+    let edges = if args.ends && build.is_good() {
+        session.edges(&build.outcome.checked.inputs)
+    } else {
+        Vec::new()
+    };
+    let is_good = build.is_good() && edges.iter().all(|edge| edge.build.is_good());
+    Shown {
+        source: &session.source,
+        build: &build,
+        edges: &edges,
+        written: None,
+        old_files: None,
+        is_good,
+    }
+    .answer(
+        args.model.json,
+        if is_good { End::Done } else { End::Refused },
+    )
+}
+
+pub fn export(args: &ExportArgs) -> Answer {
+    let session = match Session::open(&args.model) {
+        Ok(session) => session,
+        Err(answer) => return answer,
+    };
+    let folder = args
+        .out
+        .clone()
+        .unwrap_or_else(|| Path::new("out").join(args.model.file.file_stem().unwrap_or_default()));
+    let build = session.main_build();
+    let start = Instant::now();
+    let written = match &build.judged {
+        Judged::Verified(verified) => Some(Written {
+            result: verified.export(&folder),
+            folder: folder.clone(),
+            time: start.elapsed(),
+        }),
+        _ => None,
+    };
+    let is_good = written
+        .as_ref()
+        .is_some_and(|written| written.result.is_ok());
+    // somebody who misses the error would take the files of an earlier run for new ones
+    let has_files = || folder.read_dir().is_ok_and(|mut all| all.next().is_some());
+    let old_files = (!is_good && has_files()).then_some(folder.as_path());
+    Shown {
+        source: &session.source,
+        build: &build,
+        edges: &[],
+        written: written.as_ref(),
+        old_files,
+        is_good,
+    }
+    .answer(
+        args.model.json,
+        match &written {
+            _ if is_good => End::Done,
+            // the design is right, and its files could not be written
+            Some(_) => End::Failed,
+            None => End::Refused,
+        },
+    )
+}

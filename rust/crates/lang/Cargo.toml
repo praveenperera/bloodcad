@@ -10,6 +10,11 @@ publish.workspace = true
 [dependencies]
 bloodcad = { workspace = true }
 bloodcad-units = { workspace = true }
+sha2 = { workspace = true }
+
+[[test]]
+name = "language"
+path = "tests/language/main.rs"
 
 [lints]
 workspace = true

@@ -92,7 +92,7 @@ codes! {
     NotPositive = "not_positive",
     /// A value lies outside of its range
     OutOfRange = "out_of_range",
-    /// A part, body or filament has a name of the wrong form
+    /// A part, body, filament or face has a name of the wrong form
     BadName = "bad_name",
     /// Two things have the same name
     NameTaken = "name_taken",
@@ -134,6 +134,44 @@ codes! {
     OrderChanged = "order_changed",
     /// Another export is writing into the same folder
     Busy = "busy",
+    /// A face or an edge was picked on another solid
+    WrongSolid = "wrong_solid",
+    /// No face, edge or corner fits the description
+    NotFound = "not_found",
+    /// More than one fits where one was asked for, or several are equally near
+    Several = "several",
+    /// A list of faces, edges or finders has nothing in it
+    EmptyList = "empty_list",
+    /// The solid has no face with this name
+    UnknownFaceName = "unknown_face_name",
+    /// The outline of a named shape has another number of sides than the name says
+    OtherSides = "other_sides",
+    /// Nothing is left of the face with this name
+    Gone = "gone",
+    /// The named face forms one face with a flush neighbor
+    Joined = "joined",
+    /// Two named faces do not meet, so there is no edge between them
+    NotBeside = "not_beside",
+    /// Only triangles tell where a face is, and no exact surface
+    NotExact = "not_exact",
+    /// A face bulges, so no flat drawing lies on it without a stretch
+    CannotUnroll = "cannot_unroll",
+    /// Nothing can tell the answer to this question
+    Undecided = "undecided",
+    /// A wall, bar or gap is too thin for the cells of a grid
+    TooThin = "too_thin",
+    /// The cells of a grid are too coarse for the size, below 0.01 mm, or there are none
+    BadCells = "bad_cells",
+    /// A grid needs more samples than it may have
+    TooManyCells = "too_many_cells",
+    /// A shape without end is used as a solid
+    Endless = "endless",
+    /// The surfaces of two solids do not meet, so there is no seam to fill
+    NoSeam = "no_seam",
+    /// A path to sweep along has too few or too many points, or one out of reach
+    BadPath = "bad_path",
+    /// A move stretches a shape that is given by distances
+    Stretched = "stretched",
     /// The budget of the run is used up
     OverBudget = "budget",
 }
@@ -243,7 +281,7 @@ impl Fault {
 }
 
 /// The code for a kind of error, and what helps
-fn coded(kind: ShapeErrorKind) -> (FaultCode, Option<&'static str>) {
+pub(crate) fn coded(kind: ShapeErrorKind) -> (FaultCode, Option<&'static str>) {
     use ShapeErrorKind as Kind;
     match kind {
         Kind::OutOfReach => (FaultCode::OutOfReach, None),
@@ -287,6 +325,10 @@ fn coded(kind: ShapeErrorKind) -> (FaultCode, Option<&'static str>) {
         ),
         Kind::NotFlat => (FaultCode::NotFlat, None),
         Kind::Nothing => (FaultCode::NothingLeft, None),
+        Kind::WrongSolid => (
+            FaultCode::WrongSolid,
+            Some("pick it on the solid that the step works on"),
+        ),
         Kind::OverBudget(limit) => (FaultCode::OverBudget, Some(more_of(limit))),
     }
 }

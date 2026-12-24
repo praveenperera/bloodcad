@@ -4,11 +4,58 @@ A part is one text file that ends in `.bcad`. It declares its sizes, builds soli
 Everything is checked before anything runs, and nothing is compiled.
 
 ```sh
-bloodcad check models/starter.bcad width=80mm
-bloodcad export models/starter.bcad width=80mm --out out/starter
+bloodcad check models/starter.bcad width=80mm                       # check, build, and look at what it has to hold
+bloodcad check models/starter.bcad --ends                           # also with each size at both ends of its range
+bloodcad export models/starter.bcad width=80mm --out out/starter    # the same, then write the files
+bloodcad calls Solid                                                # what makes a Solid and what works on one
+bloodcad explain open_path                                          # what a code in an error means, with an example
+bloodcad fmt models/starter.bcad                                    # format in place
 ```
 
+`check` and `export` take `--printer FILE` for the profile of a measured printer. A requirement that does not hold keeps files from being
+written: change the model. Where the report says `not_supported`, nothing can tell yet, and `--except ID` goes on without that answer, as in
+`--except clearance:lid+box`. An ID that no requirement has is an error. All commands take `--json`. The exit code is 0 if all is well, 1 if the model is
+refused, and 2 if an argument is wrong or a file cannot be read or written.
+
 The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bcad) and [channel](../models/channel.bcad) show most of it.
+
+## A whole model
+
+```bcad
+//! A bracket for a wall, with screw holes along its middle
+
+/// Along the wall
+input length: Length = 80mm in 30mm..=200mm
+/// How many screws hold it
+input screws: Int = 2 in 1..=5
+
+/// The hole that a screw goes through, wider at the top for its head
+struct Screw { hole: Length, head: Length }
+
+fn build() -> Result<Design> {
+    let screw = Screw(hole: printer.hole(4mm), head: 8.5mm)
+    let thick = 5mm
+    let gap = length / screws
+    ensure(gap > screw.head + 4mm, "the screws are too close together")?
+
+    let bar = rounded_rectangle(width: length, height: 20mm, radius: 4mm)?.extrude(thick)?
+    let bracket = for i in 0..screws with bracket = bar {
+        let x = (i + 0.5) * gap - length / 2
+        bracket.cut(screw_hole(screw, thick)?.moved((x, 0mm, 0mm))?)?
+    }
+
+    let bracket = part("bracket", bracket)?
+    design(parts: [bracket], requirements: [mass_at_most(bracket, 30g, density: 1.24g/cm3)])
+}
+
+fn screw_hole(screw: Screw, thick: Length) -> Result<Solid> {
+    let through = cylinder(radius: screw.hole / 2, height: thick + 2mm, at: (0mm, 0mm, -1mm))?
+    let sink = cone(bottom: screw.hole / 2, top: screw.head / 2, height: 2.5mm, at: (0mm, 0mm, thick - 2.5mm))?
+    // a little more on top, so that the cut goes through the face
+    let above = cylinder(radius: screw.head / 2, height: 1mm, at: (0mm, 0mm, thick))?
+    through.join(sink)?.join(above)
+}
+```
 
 ## A file
 
@@ -22,8 +69,9 @@ The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bc
 | A choice of cases | `enum Mouth { Plain, Countersink(radius: Length, angle: Angle) }` |
 
 The order of the items does not matter. `fn build() -> Result<Design>` is where a run starts. Inputs and `printer` can be read
-everywhere. Every input has a text, a default and, where its type has an order, a range that holds both ends. For a `Text` the range counts
-characters. A `Font` names a file, relative to the model.
+everywhere. Every input has a text, a default and, where its type has an order, a range that holds both ends. They are plain values that
+read no other input and no `printer`, also not through a function. For a `Text` the range counts characters. A `Font` names a file, seen
+from the folder of the model. A path that the caller gives goes from where the command runs. The digest of a design covers what the file holds.
 
 ## Values and types
 
@@ -32,7 +80,8 @@ characters. A `Font` names a file, relative to the model.
   a power of them is a type too, as in `Length^4`. Arithmetic keeps track: `2mm * 3mm` is an `Area`, `6mm / 3mm` a `Number`
 - An `Angle` is no number. `turn.radians()` makes one, and `sin(turn)` takes the angle itself
 - `Int` fits where a `Number` is expected. `/` always gives a `Number`, so `i / 7` is exact. `a.div(b)` and `a % b` stay whole
-- A bare `0` fits every quantity, since zero of any unit is the same
+- A bare `0` fits every quantity, since zero of any unit is the same. As a factor it is a plain number like any
+  other: `0 * 5mm` is a `Length`. A name for it fits none: `let x = 0` is an `Int`
 - `(x, y)` is a `Point2` and `(x, y, z)` a `Point3`, both of lengths. Points add, subtract and scale, and have `.x`, `.y`, `.z`
 - `Bool`, `Text` with `"pin-{i}"` for values inside, `List<T>` as `[a, b]`, `Option<T>` with `Some(x)` and `None`
 - Geometry is opaque, and its state is its type: `Path` (open), `Loop` (closed), `Drawing`, `Solid`, `Design`. Only a `Loop` or a
@@ -42,20 +91,34 @@ Types are written at the borders of functions and on inputs. Inside, they follow
 
 ## Calls
 
-`f(x, more)` and `x.f(more)` are the same call. Arguments have names, as in `box(width: 20mm, depth: 10mm, height: 5mm)`. A name can be left out for
+`f(x, more)` and `x.f(more)` are the same call. Arguments have names, as in `box(width: 20mm, depth: 10mm, height: 5mm, center: (0mm, 0mm, 0mm))`. A name can be left out for
 
-- the value before the dot, or the first argument in its place
-- a variable that is named like the parameter: `box(width, depth, height: 5mm)`
+- the value before the dot, or the first argument of a function of your own
+- a variable that is named like the parameter: `circle(radius)`
 - a parameter whose type no other parameter of the call has: `drawing.extrude(5mm)`
 
-So two lengths cannot be swapped without a word. Arguments of type `Option<T>` may be left out, and take a plain `T`. Records and cases are made the same way:
+So two lengths cannot be swapped without a word. The sizes and places of shapes always need theirs, as in `circle(radius: 4mm)`: a bare `4mm` could be
+meant as the diameter. `bloodcad calls circle` shows the names. The three parts of `rgb(255, 80, 0)` go in order. Arguments of type `Option<T>` may be left out, and take a plain `T`. Records and cases are made the same way:
 `Hole(at: (0mm, 0mm), radius: 2mm)`, `.Countersink(radius: 3mm, angle: 90deg)`.
 
 ## Steps that can fail
 
 A call that can fail gives a `Result`. `?` takes the value out, or ends the function with the `Fault`. Leaving a `Result` unused is an error.
 A function that returns `Result<T>` may end in a `T` or in a `Result<T>`. `ensure(wall < width / 4, "the walls leave no room")?` refuses sizes
-that do not go together. To go on after a fault, `match` it with `Ok(x)` and `Err(fault)`.
+that do not go together, and `return Err(fault("why"))` ends a function anywhere. To go on after a fault, `match` it:
+
+```text
+match body.cut(room) {
+    Ok(rest) => rest
+    Err(fault) => match fault.code {
+        .NothingLeft => spare
+        _ => return Err(fault)
+    }
+}
+```
+
+`bloodcad calls FaultCode` lists the codes, `.Refused` is one of the model's own, and `fault.reason` says more. A limit that is used up is no
+fault: it ends the run, and no `match` sees it.
 
 ## Control
 
@@ -64,6 +127,7 @@ that do not go together. To go on after a fault, `match` it with `Ok(x)` and `Er
 - Nothing changes after it is made. A loop hands a value on with `with`: `for at in places with body = plate { body.cut(post(at)?)? }`
   gives the last `body`. A later `let` may use a name again
 - A function cannot call itself, also not through another one
+- `dbg(x)` prints a value with its line, and gives it back
 
 ## Limits
 
@@ -72,8 +136,8 @@ and chance cannot be reached.
 
 ## Errors
 
-Every error has a code, a place in the source, what was found, what was expected and a hint. `bloodcad explain CODE` tells more, and `--json`
-prints the same as data. A check reports all errors of a file at once.
+Every error has a code, a place in the source, what was found, what was expected and a hint. Codes are words such as `unit_mismatch`, and those
+of the geometry such as `crosses_itself` look the same. A check reports all errors of a file at once.
 
 ## How it is made
 

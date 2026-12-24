@@ -45,10 +45,10 @@ pub(super) struct Contact {
     pub(super) place: V3,
 }
 
-/// A stretch of the way, by its middle and half of its length, as shares of the whole way
+/// A stretch of the way
 #[derive(Clone, Copy)]
 struct Stretch {
-    middle: f64,
+    /// Half of its length, as a share of the whole way
     half: f64,
     /// From the start of the way to the middle
     by: V3,
@@ -112,7 +112,6 @@ impl Way {
         let drift = self.along * self.length;
         let part = |x: f64| x.abs() * half;
         Stretch {
-            middle,
             half,
             by: self.by(self.length * middle),
             pace: V3 {

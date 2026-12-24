@@ -1,0 +1,87 @@
+//! What a caller writes
+
+use std::path::PathBuf;
+
+use clap::{Args as ClapArgs, Parser, Subcommand};
+
+/// Checked models for a 3D printer, from text files that end in .bcad
+#[derive(Parser)]
+#[command(name = "bloodcad", version)]
+pub struct Args {
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Subcommand)]
+pub enum Command {
+    /// Check a model, build it, and look at everything that it has to hold
+    Check(CheckArgs),
+    /// The same, and write files for a slicer if all of it holds
+    Export(ExportArgs),
+    /// Format models in place
+    Fmt {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Only tell which ones would change
+        #[arg(long)]
+        check: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Say what a code in an error means, with an example. Without a code, list all of them
+    Explain {
+        code: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List what a model can call: all of it, what works on a type such as Solid, or what has a word in it
+    Calls {
+        word: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+/// A model with the sizes to build it in
+#[derive(ClapArgs)]
+pub struct ModelArgs {
+    /// The model, a file that ends in .bcad
+    pub file: PathBuf,
+    /// Sizes that differ from the model, such as width=80mm
+    #[arg(value_name = "NAME=VALUE", value_parser = size)]
+    pub sizes: Vec<(String, String)>,
+    /// The profile of a measured printer
+    #[arg(long, value_name = "FILE")]
+    pub printer: Option<PathBuf>,
+    /// Go on without the answer of this name, such as printing:lid. The report shows it
+    #[arg(long, value_name = "ID")]
+    pub except: Vec<String>,
+    /// Print one JSON object
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(ClapArgs)]
+pub struct CheckArgs {
+    #[command(flatten)]
+    pub model: ModelArgs,
+    /// Also build it with each size at both ends of its range
+    #[arg(long)]
+    pub ends: bool,
+}
+
+#[derive(ClapArgs)]
+pub struct ExportArgs {
+    #[command(flatten)]
+    pub model: ModelArgs,
+    /// The folder for the files. Without it, out/ and the name of the model
+    #[arg(long, value_name = "FOLDER")]
+    pub out: Option<PathBuf>,
+}
+
+fn size(text: &str) -> Result<(String, String), String> {
+    match text.split_once('=') {
+        Some((name, value)) if !name.is_empty() => Ok((name.into(), value.into())),
+        _ => Err("a size is written NAME=VALUE, such as width=80mm".into()),
+    }
+}

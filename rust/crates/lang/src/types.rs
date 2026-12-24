@@ -1,0 +1,218 @@
+//! The types of the language, and which kind holds the values of each
+
+use std::fmt;
+use std::rc::Rc;
+
+use bloodcad_units::Dimension;
+
+use crate::kinds::KindId;
+
+/// A type
+#[derive(Clone, Debug)]
+pub enum Type {
+    /// A quantity, or a plain number without a dimension
+    Quantity(Dimension),
+    /// A whole number
+    Whole,
+    /// `true` or `false`
+    Truth,
+    /// Letters
+    Text,
+    /// What a step without a value gives
+    Nothing,
+    /// Two lengths
+    Point2,
+    /// Three lengths
+    Point3,
+    /// Any number of values of one type
+    List(Rc<Type>),
+    /// A value that may be missing
+    Option(Rc<Type>),
+    /// A value, or the fault that prevented it
+    Result(Rc<Type>),
+    /// Values without names
+    Tuple(Rc<[Type]>),
+    /// A record of the model
+    Struct(Rc<Record>),
+    /// A choice of the model
+    Enum(Rc<Choice>),
+    /// A value of the SDK, which the model cannot look into
+    Geometry(KindId),
+}
+
+/// The fields of a record or of a case
+#[derive(Debug)]
+pub struct Record {
+    /// Its name
+    pub name: Rc<str>,
+    /// In the order of the text
+    pub fields: Vec<(Rc<str>, Type)>,
+}
+
+/// The cases of an enum
+#[derive(Debug)]
+pub struct Choice {
+    /// Its name
+    pub name: Rc<str>,
+    /// In the order of the text
+    pub cases: Vec<Rc<Record>>,
+}
+
+impl PartialEq for Type {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Quantity(a), Self::Quantity(b)) => a == b,
+            (Self::List(a), Self::List(b))
+            | (Self::Option(a), Self::Option(b))
+            | (Self::Result(a), Self::Result(b)) => a == b,
+            (Self::Tuple(a), Self::Tuple(b)) => a == b,
+            // names are unique, so the same declaration is the same type
+            (Self::Struct(a), Self::Struct(b)) => Rc::ptr_eq(a, b),
+            (Self::Enum(a), Self::Enum(b)) => Rc::ptr_eq(a, b),
+            (Self::Geometry(a), Self::Geometry(b)) => a == b,
+            (Self::Whole, Self::Whole)
+            | (Self::Truth, Self::Truth)
+            | (Self::Text, Self::Text)
+            | (Self::Nothing, Self::Nothing)
+            | (Self::Point2, Self::Point2)
+            | (Self::Point3, Self::Point3) => true,
+            _ => false,
+        }
+    }
+}
+
+impl Type {
+    /// A plain number
+    pub const NUMBER: Self = Self::Quantity(Dimension::NONE);
+    /// A length
+    pub const LENGTH: Self = Self::Quantity(Dimension::LENGTH);
+
+    /// The type of the language itself with a name, if it has no parts
+    pub fn simple(name: &str) -> Option<Self> {
+        match name {
+            "Int" => Some(Self::Whole),
+            "Bool" => Some(Self::Truth),
+            "Text" => Some(Self::Text),
+            "Point2" => Some(Self::Point2),
+            "Point3" => Some(Self::Point3),
+            _ => Dimension::named(name).map(Self::Quantity),
+        }
+    }
+
+    /// A list of these
+    pub fn list(self) -> Self {
+        Self::List(Rc::new(self))
+    }
+
+    /// One of these, or none
+    pub fn option(self) -> Self {
+        Self::Option(Rc::new(self))
+    }
+
+    /// One of these, or a fault
+    pub fn result(self) -> Self {
+        Self::Result(Rc::new(self))
+    }
+
+    /// What holds its values
+    pub fn kind(&self) -> KindId {
+        match self {
+            Self::Quantity(_) => KindId::Real,
+            Self::Whole => KindId::Whole,
+            Self::Truth => KindId::Truth,
+            Self::Text => KindId::Text,
+            Self::Nothing => KindId::Nothing,
+            Self::Point2 => KindId::Point2,
+            Self::Point3 => KindId::Point3,
+            Self::List(element) => element.kind().list(),
+            Self::Tuple(_) | Self::Struct(_) => KindId::Record,
+            Self::Option(_) | Self::Result(_) | Self::Enum(_) => KindId::Variant,
+            Self::Geometry(kind) => *kind,
+        }
+    }
+
+    /// Whether it is a quantity or a plain number, whole ones included
+    pub fn dimension(&self) -> Option<Dimension> {
+        match self {
+            Self::Quantity(dimension) => Some(*dimension),
+            Self::Whole => Some(Dimension::NONE),
+            _ => None,
+        }
+    }
+
+    /// The name that a type of the SDK has in the language
+    pub fn geometry_name(kind: KindId) -> String {
+        format!("{kind:?}")
+    }
+
+    /// All types without parts that a model can name, for a search of the nearest one
+    pub fn plain_names() -> impl Iterator<Item = &'static str> {
+        [
+            "Int", "Bool", "Text", "Point2", "Point3", "List", "Option", "Result",
+        ]
+        .into_iter()
+        .chain(Dimension::names())
+    }
+}
+
+/// As it is written in a model
+impl fmt::Display for Type {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Quantity(dimension) => write!(f, "{dimension}"),
+            Self::Whole => f.write_str("Int"),
+            Self::Truth => f.write_str("Bool"),
+            Self::Text => f.write_str("Text"),
+            Self::Nothing => f.write_str("()"),
+            Self::Point2 => f.write_str("Point2"),
+            Self::Point3 => f.write_str("Point3"),
+            Self::List(element) => write!(f, "List<{element}>"),
+            Self::Option(value) => write!(f, "Option<{value}>"),
+            Self::Result(value) => write!(f, "Result<{value}>"),
+            Self::Tuple(parts) => {
+                f.write_str("(")?;
+                for (at, part) in parts.iter().enumerate() {
+                    if at > 0 {
+                        f.write_str(", ")?;
+                    }
+                    part.fmt(f)?;
+                }
+                f.write_str(")")
+            }
+            Self::Struct(record) => f.write_str(&record.name),
+            Self::Enum(choice) => f.write_str(&choice.name),
+            Self::Geometry(kind) => f.write_str(&Self::geometry_name(*kind)),
+        }
+    }
+}
+
+/// Counts values by their kind, which gives each one its place in a bank
+#[derive(Clone, Debug, Default)]
+pub struct Places(Vec<(KindId, usize)>);
+
+impl Places {
+    /// The place of the next value of a kind
+    pub fn next(&mut self, kind: KindId) -> usize {
+        match self.0.iter_mut().find(|(own, _)| *own == kind) {
+            Some((_, count)) => {
+                *count += 1;
+                *count - 1
+            }
+            None => {
+                self.0.push((kind, 1));
+                0
+            }
+        }
+    }
+
+    /// The place of a field among these types
+    pub fn of_field<'a>(types: impl IntoIterator<Item = &'a Type>, field: usize) -> usize {
+        let mut places = Self::default();
+        types
+            .into_iter()
+            .take(field + 1)
+            .map(|ty| places.next(ty.kind()))
+            .last()
+            .unwrap_or(0)
+    }
+}

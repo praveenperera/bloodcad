@@ -1,0 +1,484 @@
+//! Results as text for people and as JSON for programs, with the same content
+
+use std::fmt::Write as _;
+use std::path::Path;
+use std::time::Duration;
+
+use bloodcad::{Answer as Found, Fault, FaultPlace, Limits, Report, Solid, Verdict};
+use bloodcad_lang::InputInfo;
+use bloodcad_lang::diagnostic::Code;
+use bloodcad_lang::json::Json;
+use bloodcad_lang::source::Source;
+
+use crate::model::{Build, EdgeBuild, Judged, Misnamed, Written};
+use crate::{Answer, End};
+
+/// One JSON object on a line of its own
+pub fn line(fields: Vec<(&'static str, Json)>) -> String {
+    format!("{}\n", Json::Object(fields))
+}
+
+/// The answer of a command that could not start
+pub fn failure(code: Code, message: &str, hint: &str, json: bool) -> Answer {
+    let text = if json {
+        let problem = Json::Object(vec![
+            ("code", code.text().into()),
+            ("severity", "error".into()),
+            ("message", message.into()),
+            ("hint", hint.into()),
+        ]);
+        line(vec![
+            ("ok", Json::Bool(false)),
+            ("problems", Json::List(vec![problem])),
+        ])
+    } else {
+        format!("error[{}]: {message}\n  hint: {hint}\n", code.text())
+    };
+    Answer {
+        text,
+        end: End::Failed,
+    }
+}
+
+/// A model with everything that came of it
+pub struct Shown<'a> {
+    pub source: &'a Source,
+    pub build: &'a Build,
+    pub edges: &'a [EdgeBuild],
+    pub written: Option<&'a Written>,
+    /// A folder that still holds files of an earlier run
+    pub old_files: Option<&'a Path>,
+    pub is_good: bool,
+}
+
+impl Shown<'_> {
+    pub fn answer(&self, json: bool, end: End) -> Answer {
+        let text = if json { self.json() } else { self.text() };
+        Answer { text, end }
+    }
+
+    fn text(&self) -> String {
+        let mut out = String::new();
+        self.build_text(&mut out, self.build);
+        for edge in self.edges {
+            if edge.build.is_good() {
+                let _ = writeln!(out, "holds with {}", edge.size);
+            } else {
+                let _ = writeln!(out, "\nrefused with {}", edge.size);
+                self.build_text(&mut out, &edge.build);
+            }
+        }
+        if let Some(written) = self.written {
+            match &written.result {
+                Ok(export) => {
+                    for file in &export.files {
+                        let _ = writeln!(out, "wrote {}", file.display());
+                    }
+                }
+                Err(fault) => fault_text(&mut out, fault),
+            }
+        }
+        if let Some(folder) = self.old_files {
+            let _ = writeln!(
+                out,
+                "nothing was written. The files in {} are older than this model",
+                folder.display()
+            );
+        }
+        let _ = writeln!(out, "{}", self.last_line());
+        out
+    }
+
+    fn last_line(&self) -> String {
+        let build = self.build;
+        let problems = &build.outcome.checked.problems;
+        let mut times = format!("checked in {}", ms(build.outcome.check_time));
+        if !build.outcome.run_time.is_zero() {
+            let _ = write!(times, ", built in {}", ms(build.outcome.run_time));
+        }
+        if !matches!(build.judged, Judged::NoDesign) {
+            let _ = write!(times, ", verified in {}", ms(build.verify_time));
+        }
+        if let Some(written) = self.written {
+            let _ = write!(times, ", written in {}", ms(written.time));
+        }
+        let what = match &build.judged {
+            _ if self.is_good => "ok".to_string(),
+            Judged::NoDesign => {
+                let errors = problems.iter().filter(|own| own.is_error()).count();
+                format!("refused: {errors} {}", counted(errors, "error", "errors"))
+            }
+            Judged::Refused(refused) => {
+                let open = refused.report.open().count();
+                let all = refused.report.answers.len();
+                format!("refused: {open} of {all} requirements are open")
+            }
+            Judged::Misnamed(own) => {
+                let count = own.exceptions.len();
+                let words = counted(count, "exception names", "exceptions name");
+                format!("refused: {count} {words} no requirement")
+            }
+            Judged::Stopped(_) => "refused: the checks came to no end".to_string(),
+            Judged::Verified(_) => {
+                let bad = self.edges.iter().filter(|own| !own.build.is_good()).count();
+                if bad > 0 {
+                    format!("refused: {bad} of {} edges do not hold", self.edges.len())
+                } else {
+                    "failed: the files are not written".to_string()
+                }
+            }
+        };
+        format!("{what}, {times}")
+    }
+
+    fn build_text(&self, out: &mut String, build: &Build) {
+        for (span, text) in &build.outcome.log {
+            let line = self.source.place(span.start).line;
+            let _ = writeln!(out, "dbg {}:{line}: {text}", self.source.name());
+        }
+        for problem in &build.outcome.checked.problems {
+            let _ = writeln!(out, "{}", problem.render(self.source));
+        }
+        match &build.judged {
+            Judged::NoDesign => {}
+            Judged::Stopped(fault) => fault_text(out, fault),
+            Judged::Misnamed(own) => {
+                parts_text(out, &own.design);
+                let _ = writeln!(out, "{}", own.report);
+                open_text(out, &own.report);
+                for (message, hint) in misnamed(own) {
+                    let code = Code::UnknownException.text();
+                    let _ = writeln!(out, "error[{code}]: {message}\n  hint: {hint}");
+                }
+            }
+            Judged::Verified(verified) => {
+                parts_text(out, verified.design());
+                let _ = writeln!(out, "{}", verified.report());
+            }
+            Judged::Refused(refused) => {
+                parts_text(out, &refused.design);
+                let _ = writeln!(out, "{}", refused.report);
+                open_text(out, &refused.report);
+            }
+        }
+    }
+
+    fn json(&self) -> String {
+        let edges = self.edges.iter().map(|edge| {
+            let mut fields = vec![
+                ("size", edge.size.as_str().into()),
+                ("ok", Json::Bool(edge.build.is_good())),
+            ];
+            fields.extend(self.build_json(&edge.build));
+            Json::Object(fields)
+        });
+        let checked = &self.build.outcome.checked;
+        let mut fields = vec![
+            ("ok", Json::Bool(self.is_good)),
+            ("file", self.source.name().into()),
+            ("about", checked.about.as_str().into()),
+            (
+                "inputs",
+                Json::List(checked.inputs.iter().map(input_json).collect()),
+            ),
+        ];
+        fields.extend(self.build_json(self.build));
+        fields.push(("ends", Json::List(edges.collect())));
+        let files = self.written.map(|written| match &written.result {
+            Ok(export) => Json::Object(vec![
+                ("folder", written.folder.display().to_string().into()),
+                (
+                    "files",
+                    Json::List(
+                        export
+                            .files
+                            .iter()
+                            .map(|file| file.display().to_string().into())
+                            .collect(),
+                    ),
+                ),
+                ("write_ms", in_ms(written.time)),
+            ]),
+            Err(fault) => Json::Object(vec![("problem", fault_json(fault))]),
+        });
+        fields.push(("export", files.unwrap_or(Json::Null)));
+        let old = self.old_files.map(|folder| folder.display().to_string());
+        fields.push(("older_files_in", Json::text_or_null(old)));
+        line(fields)
+    }
+
+    fn build_json(&self, build: &Build) -> Vec<(&'static str, Json)> {
+        let outcome = &build.outcome;
+        let mut problems: Vec<Json> = outcome
+            .checked
+            .problems
+            .iter()
+            .map(|problem| problem.to_json(self.source))
+            .collect();
+        let log = outcome.log.iter().map(|(span, text)| {
+            Json::Object(vec![
+                ("line", self.source.place(span.start).line.into()),
+                ("text", text.as_str().into()),
+            ])
+        });
+        let (parts, report) = match &build.judged {
+            Judged::NoDesign => (Json::List(Vec::new()), Json::Null),
+            Judged::Stopped(fault) => {
+                problems.push(fault_json(fault));
+                (Json::List(Vec::new()), Json::Null)
+            }
+            Judged::Misnamed(own) => {
+                problems.extend(misnamed(own).map(|(message, hint)| {
+                    Json::Object(vec![
+                        ("code", Code::UnknownException.text().into()),
+                        ("severity", "error".into()),
+                        ("message", message.into()),
+                        ("hint", hint.into()),
+                    ])
+                }));
+                (parts_json(&own.design), report_json(&own.report))
+            }
+            Judged::Refused(refused) => (parts_json(&refused.design), report_json(&refused.report)),
+            Judged::Verified(verified) => (
+                parts_json(verified.design()),
+                report_json(verified.report()),
+            ),
+        };
+        vec![
+            ("problems", Json::List(problems)),
+            ("log", Json::List(log.collect())),
+            ("parts", parts),
+            ("report", report),
+            ("check_ms", in_ms(outcome.check_time)),
+            ("build_ms", in_ms(outcome.run_time)),
+            ("verify_ms", in_ms(build.verify_time)),
+        ]
+    }
+}
+
+fn counted(count: usize, one: &'static str, more: &'static str) -> &'static str {
+    if count == 1 { one } else { more }
+}
+
+fn ms(time: Duration) -> String {
+    let ms = time.as_secs_f64() * 1e3;
+    if ms < 10.0 {
+        format!("{ms:.1} ms")
+    } else {
+        format!("{ms:.0} ms")
+    }
+}
+
+fn in_ms(time: Duration) -> Json {
+    Json::Number((time.as_secs_f64() * 1e6).round() / 1e3)
+}
+
+/// What to say about each exception that is about nothing
+fn misnamed(own: &Misnamed) -> impl Iterator<Item = (String, String)> {
+    own.exceptions.iter().map(|(written, near)| {
+        let hint = match near {
+            Some(near) => format!("write --except {near}"),
+            None => {
+                let mut ids: Vec<String> = own.report.answers.iter().map(Found::id).collect();
+                ids.sort_unstable();
+                ids.dedup();
+                format!("leave it out. The requirements are {}", ids.join(", "))
+            }
+        };
+        (
+            format!("no requirement of this design is named {written}"),
+            hint,
+        )
+    })
+}
+
+/// What to do about each answer that keeps a design from being printed
+///
+/// An exception is only for what nothing can tell. A reader who is offered one for a part that fails would take it
+fn open_text(out: &mut String, report: &Report) {
+    let mut told: Vec<String> = Vec::new();
+    for answer in report.open() {
+        let id = answer.id();
+        let hint = match answer.verdict {
+            Verdict::NotSupported => format!(
+                "nothing can tell yet whether {id} holds. --except {id} goes on without this answer"
+            ),
+            Verdict::NotClear => format!(
+                "change the model so that {id} has more room to its limit: {}",
+                answer.text
+            ),
+            Verdict::Holds | Verdict::Fails => {
+                format!("change the model so that {id} holds: {}", answer.text)
+            }
+        };
+        if !told.contains(&hint) {
+            let _ = writeln!(out, "hint: {hint}");
+            told.push(hint);
+        }
+    }
+}
+
+/// What a reader compares with numbers of their own
+fn parts_text(out: &mut String, design: &bloodcad::Design) {
+    for part in design.parts() {
+        for body in part.bodies() {
+            let solid: &Solid = body.solid();
+            let bounds = solid.bounds();
+            let own = if body.name() == part.name() {
+                String::new()
+            } else {
+                format!(" {}", body.name())
+            };
+            let _ = writeln!(
+                out,
+                "part {}{own}: size {}, from {}, volume {:.3}",
+                part.name(),
+                corner(bounds.size()),
+                corner(bounds.low()),
+                solid.volume()
+            );
+        }
+    }
+}
+
+/// A place with as many digits as a reader needs. The JSON has all of them
+fn corner(at: bloodcad::Point3) -> String {
+    format!("({:.3}, {:.3}, {:.3})", at.x, at.y, at.z)
+}
+
+fn parts_json(design: &bloodcad::Design) -> Json {
+    let point = |at: bloodcad::Point3| {
+        Json::List(
+            [at.x, at.y, at.z]
+                .map(|own| Json::Number(own.in_mm()))
+                .into(),
+        )
+    };
+    let parts = design.parts().iter().map(|part| {
+        let bodies = part.bodies();
+        let bodies = bodies.iter().map(|body| {
+            let solid: &Solid = body.solid();
+            let bounds = solid.bounds();
+            Json::Object(vec![
+                ("name", body.name().as_str().into()),
+                (
+                    "filament",
+                    Json::text_or_null(body.filament().map(|own| own.name())),
+                ),
+                ("low_mm", point(bounds.low())),
+                ("high_mm", point(bounds.high())),
+                ("volume_mm3", Json::Number(solid.volume().in_mm3())),
+                ("area_mm2", Json::Number(solid.area().in_mm2())),
+                ("triangles", solid.triangle_count().into()),
+            ])
+        });
+        Json::Object(vec![
+            ("name", part.name().as_str().into()),
+            ("bodies", Json::List(bodies.collect())),
+        ])
+    });
+    Json::List(parts.collect())
+}
+
+fn report_json(report: &Report) -> Json {
+    let answers = report.answers.iter().map(|own| {
+        let limits = own.limits.map(|limits| match limits {
+            Limits::AtLeast(low) => format!("at least {low}"),
+            Limits::AtMost(high) => format!("at most {high}"),
+            Limits::Between(low, high) => format!("{low} to {high}"),
+        });
+        let texts =
+            |all: &[String]| Json::List(all.iter().map(|own| own.as_str().into()).collect());
+        Json::Object(vec![
+            ("id", own.id().into()),
+            ("verdict", own.verdict.as_str().into()),
+            (
+                "excepted",
+                Json::Bool(own.verdict != Verdict::Holds && report.exceptions.contains(&own.id())),
+            ),
+            ("text", own.text.as_str().into()),
+            (
+                "measured",
+                Json::text_or_null(own.measured.map(|own| own.to_string())),
+            ),
+            ("limits", Json::text_or_null(limits)),
+            (
+                "place",
+                Json::text_or_null(own.place.map(|own| own.to_string())),
+            ),
+            ("assumptions", texts(&own.assumptions)),
+        ])
+    });
+    let notes = report.notes.iter().map(|note| {
+        Json::Object(vec![
+            (
+                "part",
+                Json::text_or_null(note.part.as_ref().map(bloodcad::Name::as_str)),
+            ),
+            ("text", note.text.as_str().into()),
+        ])
+    });
+    Json::Object(vec![
+        ("answers", Json::List(answers.collect())),
+        ("notes", Json::List(notes.collect())),
+        ("digest", report.digest.to_string().into()),
+    ])
+}
+
+fn input_json(input: &InputInfo) -> Json {
+    let texts = |all: &[String]| Json::List(all.iter().map(|own| own.as_str().into()).collect());
+    let range = |(low, high): &(String, String)| texts(&[low.clone(), high.clone()]);
+    Json::Object(vec![
+        ("name", input.name.as_str().into()),
+        ("doc", input.doc.as_str().into()),
+        ("type", input.ty.as_str().into()),
+        ("default", input.default.as_str().into()),
+        ("range", input.range.as_ref().map_or(Json::Null, range)),
+        ("choices", texts(&input.choices)),
+    ])
+}
+
+/// A fault that no line of the model is to blame for
+fn fault_text(out: &mut String, fault: &Fault) {
+    let _ = writeln!(
+        out,
+        "error[{}]: {}: {}",
+        fault.code, fault.subject, fault.reason
+    );
+    for (name, value) in [("found", fault.measured), ("expected", fault.required)] {
+        if let Some(value) = value {
+            let _ = writeln!(out, "  {name}: {value}");
+        }
+    }
+    for hint in &fault.hints {
+        let _ = writeln!(out, "  hint: {hint}");
+    }
+}
+
+fn fault_json(fault: &Fault) -> Json {
+    let place = fault.place.map(|place| match place {
+        FaultPlace::Drawing(at) => at.to_string(),
+        FaultPlace::Space(at) => at.to_string(),
+    });
+    Json::Object(vec![
+        ("code", fault.code.as_str().into()),
+        ("severity", "error".into()),
+        (
+            "message",
+            format!("{}: {}", fault.subject, fault.reason).into(),
+        ),
+        (
+            "found",
+            Json::text_or_null(fault.measured.map(|own| own.to_string())),
+        ),
+        (
+            "expected",
+            Json::text_or_null(fault.required.map(|own| own.to_string())),
+        ),
+        ("place", Json::text_or_null(place)),
+        (
+            "hint",
+            Json::text_or_null((!fault.hints.is_empty()).then(|| fault.hints.join(". "))),
+        ),
+    ])
+}
