@@ -516,7 +516,7 @@ A brim holds the foot, and does nothing about a thin part that sways higher up.
 `foot` also warns about a part whose weight is beside its foot, such as a hook that stands or a bent pipe, which tips over by itself.
 Turn it first. If it has to stand that way, supports below what reaches out hold it, and so does a brim of the width that the warning names.
 
-## Something round on a rod
+## A holder for a spool or a roll on a rod
 
 A spool, a roll, a reel or a wheel turns on a holder with a rod through its hole. Measure what turns: the width of its hole, how wide it
 is, and how far it reaches from its axis when it is full. These are common rules, not tests of this project:

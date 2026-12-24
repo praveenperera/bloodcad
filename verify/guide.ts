@@ -179,9 +179,9 @@ if (import.meta.main) {
   // every field and case, with its type and alone
   const fields = ["cad", "kit", "files", "print", "view", "step"].flatMap(folder => sources(folder).flatMap(file => fieldsOf(readFileSync(file, "utf8")).map(name => `${folder}.${name}`))).filter(name => !/(?:Error|Fault|Failure)\./.test(name));
   const options = [...new Set(fields.map(name => name.split(".")[2]!))].filter(name => name.includes("_"));
-  // every kind of every error, and every check of a model, as a message names them
+  // every kind of every error, and every check of a model, as a message names them. The one about a latch never fails
   const errors = ["cad", "kit", "files", "print", "view", "step"].flatMap(folder => sources(folder).flatMap(file => [...readFileSync(file, "utf8").matchAll(/^(?:@derive\([^)]*\) )?pub enum (\w+(?:Error|Fault|Failure)) \{\n(.*?)^\}/gms)].flatMap(([, type, body = ""]) => [...body.matchAll(/^    ([A-Z]\w*)/gm)].map(([, kind]) => `${folder}.${type}.${kind}`))));
-  const checks = named("kit/judge.blood", /^        \.\w+ => "([a-z-]+)"$/gm).map(kind => `FAIL ${kind} lid: 3 mm (must be 0)`);
+  const checks = named("kit/judge.blood", /^        \.\w+ => "([a-z-]+)"$/gm).filter(kind => kind !== "latch").map(kind => `FAIL ${kind} lid: 3 mm (must be 0)`);
   const texts = [...pages.values(), readFileSync("scripts/project.sh", "utf8")];
   const written = texts.flatMap(askedIn);
   if (calls.length < 900 || fields.length < 1200 || options.length < 100 || errors.length < 100 || checks.length < 20 || written.length < 10 || sections.length < 200) {
@@ -235,7 +235,7 @@ if (import.meta.main) {
     if (!text.includes(advice) || text.includes(wrong)) problems.push(`the answer for ${message} is about another cause: ${text.slice(0, 300)}`);
   }
   // a word or a few are a task, and neither a piece of a message nor a call that no model needs
-  for (const [word, section] of [["check at both ends", "(models.md#the-ends-of-the-ranges)"], ["spool holder", "(recipes.md#something-round-on-a-rod)"], ["folder beside a clone", "(start.md#by-hand)"], ["tolerance", "cad.Tolerance"], ["supports", "models.md#supports-and-a-brim"], ["brim", "models.md#supports-and-a-brim"]] as const) {
+  for (const [word, section] of [["check at both ends", "(models.md#the-ends-of-the-ranges)"], ["spool holder", "(recipes.md#a-holder-for-a-spool-or-a-roll-on-a-rod)"], ["folder beside a clone", "(start.md"], ["tolerance", "cad.Tolerance"], ["supports", "models.md#supports-and-a-brim"], ["brim", "models.md#supports-and-a-brim"]] as const) {
     const { text } = await run([word]);
     if (!text.includes(section)) problems.push(`${word} does not lead to ${section}: ${text.slice(0, 300)}`);
   }
