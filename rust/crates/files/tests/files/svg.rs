@@ -90,12 +90,12 @@ fn arcs_choose_the_side_and_size_that_their_flags_ask_for() {
         ("M0 0A1 1 0 0 1 6 0Z", -4.5 * PI),
         // half an ellipse turned by a quarter
         ("M0 0A2 3 90 0 1 6 0Z", -3.0 * PI),
-        ("M0 0A0 5 0 0 1 6 0V6Z", -18.0),
-        // an arc to its own start is no arc
-        ("M0 0A5 5 0 1 1 0 0H6V6Z", -18.0),
     ] {
         assert_near(path_area(d), wanted, 1e-9);
     }
+    // an arc without a radius is a straight line, and one to its own start is no arc
+    assert_eq!(path_area("M0 0A0 5 0 0 1 6 0V6Z"), -18.0);
+    assert_eq!(path_area("M0 0A5 5 0 1 1 0 0H6V6Z"), -18.0);
 }
 
 #[test]
@@ -336,6 +336,8 @@ fn damaged_files_are_refused_with_the_line() {
         ("<rect width=\"2furlong\" height=\"3\"/>", BadUnit),
         ("<circle r=\"3\" r=\"4\"/>", BadSyntax),
         ("<circle r=3/>", BadSyntax),
+        // the tag goes on into the next one
+        ("<circle r=\"3\"", BadSyntax),
         ("<circle r=\"&three;\"/>", BadSyntax),
         ("<circle r=\"3\" id=\"&three;\"/>", BadSyntax),
         ("<circle r=\"3\" id=\"<g>\"/>", BadSyntax),

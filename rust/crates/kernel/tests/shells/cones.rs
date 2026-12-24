@@ -25,7 +25,7 @@ fn a_pointed_cone_shrinks_and_can_be_hollow() {
     let height = 19.0 - 5.0_f64.sqrt();
     let room = PI * height * height * height / 12.0;
     assert_near(made.volume(), room, 0.004 * room);
-    let hollow = s.hollow(1.0, STANDARD).unwrap();
+    let hollow = sound(s.hollow(1.0, STANDARD));
     assert_eq!(hollow.shell_count(), 2);
     assert_near(hollow.volume(), s.volume() - made.volume(), 1e-6);
 }

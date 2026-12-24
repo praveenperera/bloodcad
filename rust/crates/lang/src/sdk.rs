@@ -11,10 +11,13 @@ mod features;
 mod frames;
 mod gears;
 mod grids;
+mod hulls;
 mod imports;
 mod inlays;
 mod repairs;
+mod springs;
 mod surfaces;
+mod sweeps;
 mod textures;
 mod walls;
 
@@ -24,14 +27,14 @@ use bloodcad::{
     Angle, Area, Axis, Body, Bounds2, Bounds3, Brim, Clearance, Corner, Density, Design, Direction,
     Dovetails, Drawing, Edge, EdgeShape, Edges, Face, FaceName, Faces, Fault, FaultCode, Filament,
     Fit, Font, Length, Loop, Mass, Move, Order, Part, PartFit, Path, Pins, Plane, Point2, Point3,
-    Printer, Requirement, Result, RoundLetters, Seam, Solid, Summary, Supports, Surface, TextAlign,
-    TextOptions, TextRoom, Verified, Volume,
+    Printer, Relief, Requirement, Result, RoundLetters, Seam, Solid, Summary, Supports, Surface,
+    TextAlign, TextOptions, TextRoom, Verified, Volume,
 };
 
 use crate::asks::{About, Asked};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::{Given, List, Opaque, OrEnd, Outcome, Registry, WhichFault};
-use crate::machine::{Cause, Flow, Machine, Raised, halt};
+use crate::machine::{Cause, Flow, Machine, Raised, Shared, halt};
 use crate::source::Span;
 use crate::types::Type;
 
@@ -41,6 +44,8 @@ pub use editing::DrillHead;
 pub use features::FeatureFinder;
 pub use grids::{Graded, Implicit};
 pub use imports::File;
+pub use springs::SpringTip;
+pub use sweeps::Section;
 pub use textures::{CutGrip, LaidTexture, Reach};
 
 /// The room between two walls: a class of the printer, or a length that a step still has to check
@@ -170,13 +175,13 @@ impl<F: Clone + 'static> Outcome for Wider<F>
 where
     Description<F>: Opaque,
 {
-    type Held = Description<F>;
+    type Held = <Description<F> as Opaque>::Kept;
 
     fn ty() -> Type {
         <Description<F> as Given>::ty()
     }
 
-    fn held(self, machine: &mut Machine, span: Span) -> Flow<Description<F>> {
+    fn held(self, machine: &mut Machine, span: Span) -> Flow<Self::Held> {
         let Size { conditions, listed } = self.size;
         if conditions > MOST_CONDITIONS {
             let message = format!("this description has more than {MOST_CONDITIONS} conditions");
@@ -187,10 +192,11 @@ where
             );
         }
         machine.elements(conditions.saturating_add(listed), span)?;
-        Ok(Description {
+        let wider = Description {
             finder: Rc::new((self.make)()),
             size: self.size,
-        })
+        };
+        Ok(wider.keep())
     }
 }
 
@@ -292,8 +298,6 @@ impl<T: 'static> Load for Among<T> {
 
 macro_rules! described {
     ($($name:ident)*) => {$(
-        impl Opaque for $name {}
-
         impl Describe for $name {
             fn describe(&self) -> String {
                 self.finder.to_string()
@@ -318,6 +322,12 @@ fn counted(what: &str, count: i64) -> Result<usize> {
 pub trait Describe {
     /// In a few words
     fn describe(&self) -> String;
+}
+
+impl<T: Describe> Describe for Shared<T> {
+    fn describe(&self) -> String {
+        T::describe(self)
+    }
 }
 
 macro_rules! describe {
@@ -356,7 +366,7 @@ fn way(own: Direction) -> String {
 }
 
 describe! {
-    Raised: own => own.cause.to_string();
+    Raised: own => own.cause().to_string();
     Path: own => format!("Path(end: {}, heading: {:.3})", flat_corner(own.end()), own.heading());
     Loop: own => format!("Loop({}, area: {:.3})", own.bounds().describe(), own.area());
     Drawing: own => format!("Drawing({}, area: {:.3}, areas: {})", own.bounds().describe(), own.area(), own.area_count());
@@ -372,6 +382,7 @@ describe! {
     Seam: own => format!("Seam({}, {:?})", own.plane().describe(), own.joint());
     Supports: own => format!("{own:?}");
     Brim: own => format!("{own:?}");
+    Relief: own => match own { Relief::ByPrinter => "ByPrinter".into(), Relief::By(width) => format!("By({width})") };
     Color: own => format!("rgb({}, {}, {})", own.0[0], own.0[1], own.0[2]);
     Filament: own => format!("Filament(slot: {}, name: {:?}, color: {})", own.slot(), own.name(), own.color());
     Body: own => format!("Body({}, {})", own.name(), own.solid().describe());
@@ -397,15 +408,6 @@ fn asks<T>(all: Option<List<Asked<T>>>) -> Vec<T> {
     all.into_iter().map(|own| own.ask).collect()
 }
 
-macro_rules! opaque {
-    ($($ty:ty)*) => { $(impl Opaque for $ty {})* };
-}
-
-opaque! {
-    Raised Path Loop Drawing Solid Direction Axis Plane Move Bounds2 Bounds3 Gap Joint Seam Supports Brim Color Filament Body Part Asked<PartFit>
-    Asked<Requirement> Printer Design Verified Font Order FaceName Face Edge Corner Faces Edges
-}
-
 /// How a part prints and what its checks allow, as the last arguments of a call that makes one
 struct Wishes {
     print: Option<Move>,
@@ -420,6 +422,8 @@ struct Wishes {
     least_width: Option<Length>,
     supports: Option<Supports>,
     brim: Option<Brim>,
+    body_gap: Option<Gap>,
+    relief: Option<Relief>,
     filament: Option<Filament>,
 }
 
@@ -464,6 +468,10 @@ impl Wishes {
             Ok(part.with_supports(supports))
         })?;
         let part = also(part, self.brim, |part, brim| part.with_brim(brim))?;
+        let part = also(part, self.body_gap, |part, gap| {
+            part.with_body_gap(gap.parse()?)
+        })?;
+        let part = also(part, self.relief, Part::with_relief)?;
         also(part, self.filament, |part, filament| {
             Ok(part.with_filament(&filament))
         })
@@ -476,10 +484,11 @@ macro_rules! part_call {
         $registry.function(
             $name,
             $doc,
-            [$($first,)* "print", "place", "plate", "spot", "pieces", "least_contact", "most_overhang", "most_reach", "most_mid_air", "least_width", "supports", "brim", "filament"],
+            [$($first,)* "print", "place", "plate", "spot", "pieces", "least_contact", "most_overhang", "most_reach", "most_mid_air", "least_width", "supports", "brim", "body_gap", "relief", "filament"],
             |$($own: $ty,)* print: Option<Move>, place: Option<Move>, plate: Option<i64>, spot: Option<Point2>, pieces: Option<i64>, least_contact: Option<Area>, most_overhang: Option<Area>,
-             most_reach: Option<Length>, most_mid_air: Option<i64>, least_width: Option<Length>, supports: Option<Supports>, brim: Option<Brim>, filament: Option<Filament>| {
-                let wishes = Wishes { print, place, plate, spot, pieces, least_contact, most_overhang, most_reach, most_mid_air, least_width, supports, brim, filament };
+             most_reach: Option<Length>, most_mid_air: Option<i64>, least_width: Option<Length>, supports: Option<Supports>, brim: Option<Brim>,
+             body_gap: Option<Gap>, relief: Option<Relief>, filament: Option<Filament>| {
+                let wishes = Wishes { print, place, plate, spot, pieces, least_contact, most_overhang, most_reach, most_mid_air, least_width, supports, brim, body_gap, relief, filament };
                 wishes.apply($make?)
             },
         )
@@ -509,6 +518,9 @@ pub fn registry() -> Registry {
     gears::register(&mut all);
     editing::register(&mut all);
     repairs::register(&mut all);
+    sweeps::register(&mut all);
+    hulls::register(&mut all);
+    springs::register(&mut all);
     walls::register(&mut all);
     imports::register(&mut all);
     printing(&mut all);
@@ -521,13 +533,13 @@ fn values(all: &mut Registry) {
         "code",
         "which fault it is, for a `match` with cases such as `.NothingLeft`. One of the model's own is `.Refused`",
         ["fault"],
-        |fault: Raised| match &*fault.cause {
+        |fault: Raised| match fault.cause() {
             Cause::Step(fault) => WhichFault::Step(fault.code),
             Cause::Own(_) => WhichFault::Refused,
         },
     );
     all.function("reason", "what a fault says", ["fault"], |fault: Raised| {
-        fault.cause.to_string()
+        fault.cause().to_string()
     });
     all.function("polar", "the point at a distance from the origin, in a direction that turns counterclockwise from +x", ["radius", "angle"], bloodcad::polar);
     all.function(
@@ -1660,6 +1672,12 @@ fn printing(all: &mut Registry) {
         |printer: Printer| printer.first_layer(),
     );
     all.function(
+        "first_layer_spread",
+        "how much wider the first layer comes out on each side",
+        ["printer"],
+        |printer: Printer| printer.first_layer_spread(),
+    );
+    all.function(
         "pieces_for",
         "how many pieces a length needs, so that each one fits on the bed with room for the joint",
         ["printer", "length", "joint"],
@@ -1722,6 +1740,13 @@ fn printing(all: &mut Registry) {
     all.case::<Brim, _, _>("Auto", "as the slicer sees fit", [], || Brim::Auto);
     all.case::<Brim, _, _>("Width", "so wide", ["width"], Brim::Width);
     all.case::<Brim, _, _>("Off", "none", [], || Brim::Off);
+    all.case::<Relief, _, _>(
+        "ByPrinter",
+        "as much as the first layer of the printer spreads",
+        [],
+        || Relief::ByPrinter,
+    );
+    all.case::<Relief, _, _>("By", "so much on each side", ["width"], Relief::By);
 
     all.function(
         "rgb",

@@ -231,8 +231,14 @@ fn a_shape_and_a_condition_have_the_same_name_without_mixing() {
             "faces().cylinder() = part of a cylinder",
         ]
     );
-    // a surface is only an answer, so a case alone still means the joint
-    assert_eq!(printed("let joint = .Flat\ndbg(joint)"), ["joint = Flat"]);
+    // a surface is only an answer, and a wire can be flat as well as a joint
+    assert_eq!(
+        printed("let joint = Joint.Flat\ndbg(joint)"),
+        ["joint = Flat"]
+    );
+    let told = check_only(&source("dbg(.Flat)"));
+    let hint = told.problems[0].hint.as_deref();
+    assert_eq!(hint, Some("write `SpringWire.Flat` or `Joint.Flat`"));
 }
 
 #[test]

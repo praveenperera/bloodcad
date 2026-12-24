@@ -4,7 +4,8 @@ use bloodcad_kernel::{
 };
 
 use crate::support::{
-    assert_near, assert_refused, assert_sound, cornered, cube, mesh_of_two, profile, shift, stood,
+    assert_near, assert_refused, assert_sound, cornered, cube, mesh_of_two, polygon, profile,
+    shift, stood,
 };
 
 fn refusal(s: &Solid) -> Option<FileError> {
@@ -164,6 +165,7 @@ fn a_needle_that_rounding_turns_over_is_no_fold() {
     assert_eq!(back.len(), part.triangle_count());
     let there = Mesh::from_places(&back).unwrap();
     assert_near(there.volume(), part.volume(), 1e-3 * part.volume());
+    assert_eq!(there.to_solids().unwrap().len(), 1);
     assert_eq!(part.bodies().unwrap().len(), 1);
 }
 
@@ -275,6 +277,75 @@ fn a_hair_of_a_triangle_at_a_square_corner_does_not_count_as_folded() {
     ];
     let file = FileMesh::new([&solid_of(points, sides)]).unwrap().to_stl();
     assert_eq!(file.len(), 84 + 50 * 14);
+}
+
+/// Upright walls over an outline, at 524 m where the numbers of a file are 0.06 mm apart
+fn far_plate(corners: &[(f64, f64)]) -> Solid {
+    let corners: Vec<_> = corners.iter().map(|&(x, y)| v2(x, y)).collect();
+    extrude(&profile(polygon(&corners)), 5.0, Tolerance::STANDARD)
+        .unwrap()
+        .moved(shift(524_288.0, 0.0, 0.0))
+        .unwrap()
+}
+
+#[test]
+fn a_triangle_that_rounding_takes_away_is_not_in_the_file() {
+    // one side is 0.01 mm long, so its wall and a sliver of the floor and of the top go
+    let part = far_plate(&[(0.0, 0.0), (9.0, 0.0), (9.0, 9.0), (8.99, 9.0)]);
+    assert_eq!(part.triangle_count(), 12);
+    let made = FileMesh::new([&part]).unwrap();
+    assert_eq!((made.points().len(), made.triangles().len()), (6, 8));
+    assert_eq!(made.normals().len(), 8);
+    let back = read_solid(&made.to_stl());
+    assert_near(back.volume(), 202.5, 1e-9);
+    assert_sound(&back);
+
+    // beside another solid too, whose triangles all stay
+    let two = FileMesh::new([&cube(1.0, 0.0, 0.0, 0.0), &part, &cube(1.0, 5.0, 0.0, 0.0)]);
+    let two = two.unwrap();
+    assert_eq!((two.points().len(), two.triangles().len()), (22, 32));
+    assert_eq!(
+        two.triangles()[12..20],
+        made.triangles()
+            .iter()
+            .map(|t| t.map(|p| p + 8))
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn three_corners_that_rounding_puts_on_one_line_are_refused() {
+    // the third corner lies 0.007 mm beside the line between its neighbors
+    let mut points = vec![
+        v3(0.0, 0.0, 0.0),
+        v3(9.0, 0.0, 0.0),
+        v3(9.0, 9.0, 0.0),
+        v3(4.5, 4.51, 0.0),
+    ];
+    points.extend(points.clone().iter().map(|p| v3(p.x, p.y, 5.0)));
+    let mut sides = vec![[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7]];
+    for i in 0..4 {
+        let j = (i + 1) % 4;
+        sides.extend([[i, j, j + 4], [i, j + 4, i + 4]]);
+    }
+    let part = solid_of(points, sides);
+    assert_eq!(refusal(&part), None);
+    let far = part.moved(shift(524_288.0, 524_288.0, 0.0)).unwrap();
+    assert_eq!(refusal(&far), Some(FileError::FlatTriangle));
+}
+
+#[test]
+fn a_solid_that_rounding_presses_flat_or_into_a_point_is_refused() {
+    // along x alone two walls are left, which are needles for a file so far out
+    let there = |x: f64, y: f64, z: f64| cube(0.01, 524_288.0 * x, 524_288.0 * y, 524_288.0 * z);
+    let (sheet, crumb) = (there(1.0, 0.0, 0.0), there(1.0, 1.0, 1.0));
+    assert_eq!(refusal(&sheet), Some(FileError::FoldedTriangles));
+    assert_eq!(refusal(&crumb), Some(FileError::FlatTriangle));
+    let near = cube(1.0, 0.0, 0.0, 0.0);
+    assert_eq!(
+        FileMesh::new([&near, &crumb]).err(),
+        Some(FileError::FlatTriangle)
+    );
 }
 
 #[test]

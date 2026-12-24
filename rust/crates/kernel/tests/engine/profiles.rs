@@ -1,7 +1,7 @@
 use std::f64::consts::PI;
 
 use bloodcad_kernel::{
-    Affine2, Loop, Path, Profile, RectanglePosition, ShapeErrorKind, Tolerance, extrude,
+    Affine2, Loop, Path, Place, Profile, RectanglePosition, ShapeErrorKind, Tolerance, extrude,
     trig::sin_cos_degrees, v2,
 };
 
@@ -61,6 +61,26 @@ fn bad_profiles_are_refused() {
         ShapeErrorKind::StraightArc,
     );
     assert_refused(p.line_to(v2(0.0, 0.0)), ShapeErrorKind::Degenerate);
+}
+
+#[test]
+#[ignore = "the refusal names (0, 0), the far end of the side that touches, and not (10, 10)"]
+fn a_notch_that_touches_the_other_side_is_refused_at_its_tip() {
+    // the tip ends 1e-10 mm below the upper side, which counts as touching, and the side that leads
+    // to it begins 14 mm away
+    let notched = polygon(&[
+        v2(0.0, 0.0),
+        v2(10.0, 10.0 - 1e-10),
+        v2(20.0, 0.0),
+        v2(15.0, 10.0),
+        v2(5.0, 10.0),
+    ]);
+    let e = Profile::new(notched).unwrap_err();
+    assert_eq!(e.kind, ShapeErrorKind::SelfCrossing);
+    let Some(Place::Sketch(at)) = e.place else {
+        panic!("{:?} is no place in the sketch", e.place);
+    };
+    assert!((at - v2(10.0, 10.0)).len() < 1e-5, "{at:?}");
 }
 
 #[test]

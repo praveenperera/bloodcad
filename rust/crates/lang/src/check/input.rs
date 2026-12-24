@@ -445,18 +445,33 @@ impl Checker<'_> {
     fn computed<K: Kind>(&mut self, code: AnyCode, span: Span) -> Result<K, Told> {
         let code = K::known(code).ok_or(Told)?;
         let mut value = None;
+        let mut machine = Machine::new(DECLARATION, &Places::default(), None);
         let kept = Budget::new()
             .time(DECLARATION.time)
             .triangles(DECLARATION.triangles)
             .run(|| {
-                value = Some(code.run(&mut Machine::new(DECLARATION, &Places::default(), None)));
+                value = Some(code.run(&mut machine));
                 Ok(())
             });
+        for warning in machine.unanswered() {
+            let _ = self.tell(warning);
+        }
+        // the caller reads the declarations before any run, so nobody would see the line
+        if let Some((place, _)) = machine.into_log().first() {
+            let problem = Diagnostic::new(
+                ErrorCode::BadInput,
+                *place,
+                "`dbg` prints nothing for the default or the range of an input",
+            );
+            return Err(
+                self.tell(problem.hint("leave out `dbg` here, and print the input in `build`"))
+            );
+        }
         let refused = |reason: String| Diagnostic::new(ErrorCode::BadInput, span, reason);
         match (value, kept) {
             (Some(Err(stop)), _) => Err(self.tell(match *stop {
                 Stop::Halt(problem) => problem,
-                Stop::Fail(raised) => refused(raised.cause.to_string()),
+                Stop::Fail(raised) => refused(raised.cause().to_string()),
             })),
             (_, Err(fault)) => Err(self.tell(refused(fault.to_string()))),
             (Some(Ok(value)), Ok(())) => Ok(value),

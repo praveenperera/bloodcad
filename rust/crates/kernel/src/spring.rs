@@ -181,7 +181,7 @@ pub fn torsion_spring(spec: &TorsionSpec) -> Result<Spring, SweepError> {
             to: last.at + last.way.unit() * upper_leg,
         });
     }
-    let path = Wire::chained(curves);
+    let path = Wire::chained(curves)?;
     // the legs keep the slope of the coil
     let end = coil::end_height(height, radius, pitch, 0.0);
     let low = end - path.first_place().z;
@@ -268,7 +268,7 @@ impl Spring {
             .windows(2)
             .map(|w| {
                 let piece = self.path.curves()[w[0]..w[1]].to_vec();
-                sweep(&profile, &Wire::chained(piece), &options)
+                sweep(&profile, &Wire::chained(piece)?, &options)
             })
             .collect::<Result<Vec<Solid>, _>>()?;
         let mut whole = Solid::join_all(&parts.iter().collect::<Vec<_>>())?;
