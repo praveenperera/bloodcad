@@ -4,9 +4,10 @@ This table is for people who port the rest of the kernel, and for people who com
 for each file of the Blood package `cad` which module of `crates/kernel/src` holds it, and in what it differs. Whoever ports
 a function changes its row in the same commit.
 
-Six areas have tables of their own: [choosing, measuring and features](PORTED-topology.md), [fields, lattices and free-form
-surfaces](PORTED-fields.md), [files of other programs](PORTED-files.md), [surface detail](PORTED-detail.md),
-[assemblies, gears, joints and motion](PORTED-mechanisms.md), and [pictures](PORTED-pictures.md).
+Seven areas have tables of their own: [choosing, measuring and features](PORTED-topology.md), [rounds, shells, sweeps, springs
+and threads](PORTED-curves.md), [fields, lattices and free-form surfaces](PORTED-fields.md), [files of other
+programs](PORTED-files.md), [surface detail](PORTED-detail.md), [assemblies, gears, joints and
+motion](PORTED-mechanisms.md), and [pictures](PORTED-pictures.md).
 
 - **Ported**: every function that something ported needs is there, with the same method, constants and order of steps.
   What is missing of such a file stands in its row
@@ -16,7 +17,8 @@ surfaces](PORTED-fields.md), [files of other programs](PORTED-files.md), [surfac
 ## Comparing results
 
 - Rust takes sine, cosine and all other functions of angles from the `libm` crate, so that a part is the same on every
-  computer. Blood has formulas of its own. Results of Blood differ from those of Rust in the last digit for some inputs,
+  computer. They are in the crate `trig`, for the kernel and the units alike, and `clippy.toml` refuses those of the standard
+  library, whose last bit depends on the system. Blood has formulas of its own. Results of Blood differ from those of Rust in the last digit for some inputs,
   unless Blood is built with the same formulas. Compare bit by bit only with such a build
 - The last digit can decide which triangles are looked at. In a cut into a rod of 2000 corners, Blood compares 44,813 pairs
   of triangles with its own formulas and 76,557 with those of `libm`. Rust compares 76,557
@@ -58,7 +60,7 @@ surfaces](PORTED-fields.md), [files of other programs](PORTED-files.md), [surfac
 | `drawing_sort` | `drawing/sort.rs` | Ported |
 | `drawing_thin` | `drawing/thin.rs` | Ported |
 | `drawing_widths` | `drawing/widths.rs` | Ported |
-| `error` | `error.rs` | Changed, see above. `EdgeTooLarge` not yet, it comes with bevels |
+| `error` | `error.rs` | Changed, see above. `EdgeTooLarge` is `TooLarge` of `SweepError` |
 | `exact` | `exact.rs` | Ported. A sign is an enum instead of a number. What is smaller than 2^-305 counts as zero there, where Blood loses the last bits of a product and can get the sign wrong |
 | `faces` | `faces.rs` | Ported. `without_seams` not yet |
 | `feature_join` | `boolean/many.rs`, `section.rs` | `join_all`, `cut_all` and `Solid.section`, which gives nothing in place of `Missed`. The rest is in [PORTED-topology.md](PORTED-topology.md) |
@@ -67,7 +69,7 @@ surfaces](PORTED-fields.md), [files of other programs](PORTED-files.md), [surfac
 | `fold_near` | `boolean/thin.rs`, `in_file.rs` | Ported |
 | `font`, `font_cff`, `font_kerning`, `font_outline` | `font.rs`, `font/*` | Ported |
 | `import` | `solid/bodies.rs`, `mesh.rs`, `in_file.rs` | Ported, see [PORTED-files.md](PORTED-files.md). Changed: all bodies are taken apart in one pass, not one after the other |
-| `math` | `vector.rs`, `trig.rs` | Changed: functions of angles come from `libm`, see above |
+| `math` | `vector.rs`, the crate `trig` | Changed: functions of angles come from `libm`, see above |
 | `mesh` | `mesh.rs` | Ported |
 | `motion_play`, `motion_search` | `slide.rs`, `slide/{contact,thin,touch}.rs` | Changed: only a straight slide against one other solid. Blood compares the two every 0.2 mm once they touch, and says that a part slides through a wall that is thinner than that. Here each such wall gets a look of its own. Turns, several neighbors and drives of several parts not yet. A slide has no turn, so what the search adds for one is left out, which changes no number |
 | `path` | `path.rs`, `path/tidy.rs` | Changed: a curve gets into a path or loop only with all of its numbers within 1,000,000 mm, also the center of an arc. An arc through points that lie almost on one line is refused as straight. Blood makes such an arc, with its middle off by as much as its height, and then refuses it in `Loop.from_curves` |
@@ -87,15 +89,15 @@ surfaces](PORTED-fields.md), [files of other programs](PORTED-files.md), [surfac
 | `placement` | `placement.rs` | Ported |
 | `profile` | `profile.rs` | Ported |
 | `region` | `region.rs` | Ported |
-| `sketch_sheet` | `sheet.rs` | Ported. `Sheet.wires`, `Solid.punch` and `Solid.sheet` not yet |
+| `sketch_sheet` | `sheet.rs`, `sheet/{punch,drafted}.rs` | Ported. `Sheet.wires` and `Solid.sheet` not yet |
 | `solid` | `solid.rs`, `solid/shells.rs` | Ported |
 | `solid_seal` | `solid.rs` (`Rest`) | Changed: a plain mark instead of a digest. In Blood anyone can write into a solid, so it has to notice that. In Rust nobody can |
 | `stl` | `file_mesh.rs`, `in_file.rs` | Binary STL with all its checks ported. Text STL, reading, part names and units not yet |
 | `surface` | `surface.rs` | Ported. `is_unchanged` not yet |
-| `sweep` | `sweep.rs`, `sweep/{revolve,walls}.rs` | Ported. `extrude_beveled` not yet. A folded sweep now says where |
-| `sweep_loft` | `sweep/rings.rs` | Only the steps of a straight wall that `loft` uses. `loft_shaped` and smooth walls not yet |
-| `sweep_proof` | `sound.rs` | Only what proves the result of a Boolean once more. What asks about any solid, or a part of one, not yet |
-| `sweep_rings` | `sweep/rings.rs` | What `loft` needs is ported. `split_joined_sides`, `ring_cut`, `even_at_seam`, `shift_of_cut` and `facets_split` not yet, they come with `loft_shaped` |
+| `sweep` | `sweep.rs`, `sweep/{revolve,prism,walls}.rs` | Ported. A folded sweep now says where |
+| `sweep_loft` | `sweep/{shaped,smooth}.rs` | Ported, see [PORTED-curves.md](PORTED-curves.md) |
+| `sweep_proof` | `sound.rs` | Ported. `Solid.is_sound` left out: whoever makes a solid proves it, and the proof says where it fails |
+| `sweep_rings` | `sweep/rings.rs`, `sweep/rings/meeting.rs` | Ported |
 | `tangle` | `tangle.rs`, `facet.rs` | Ported. `crossing_sides` not yet |
 | `text`, `text_fill`, `text_heights` | `text.rs`, `text/*` | Ported. Text around a cone or along a path not yet |
 | `tolerance` | `tolerance.rs` | Ported |
@@ -109,21 +111,21 @@ describes the package, which `Cargo.toml` does here.
 
 Other files that are ported stand in the tables of [curves](PORTED-curves.md), [surface detail](PORTED-detail.md),
 [fields and free surfaces](PORTED-fields.md), [files](PORTED-files.md), [mechanisms](PORTED-mechanisms.md) and
-[measuring and features](PORTED-topology.md). `offset*`, `shell`, `any_shell`, `wall_error` and `wall_reach` are in
-`offset.rs`, `shells.rs` and the folders beside them, `hull` is in `hull.rs`, and `feature_pockets` in `features/pockets.rs`.
+[measuring and features](PORTED-topology.md). `feature_find` and `feature_pockets` are in `features/find.rs` and
+`features/pockets.rs`, `feature_error` is an error of each area, `round_faces` is in `surface/beside.rs` and `edge.rs`, and
+`show` is `Display` here.
 
-None of these is started. They stand by what they are for.
+These files have no Rust code yet. They stand by what they are for.
 
 | For | Blood files |
 | --- | --- |
-| Curves and paths | `curve_function`, `curve_space`, `path_noisy`, `path_text` |
-| Sketches with rules, lofts and leaning walls | `sketch`, `sketch_draft`, `sketch_loft`, `sketch_nest`, `sketch_round`, `sketch_shadow`, `sketch_walls`, `sketch_wire` |
-| Sweeps | `sweep_bends`, `sweep_extrude`, `sweep_frames`, `sweep_laws`, `sweep_match`, `sweep_path`, `sweep_pipe`, `sweep_spring`, `sweep_stations`, `sweep_until`, `sweep_wall` |
-| Features of a part | `drag`, `draft`, `lap`, `pattern`, `round_faces`, `thread` |
+| Curves and paths | `path_noisy`, `path_text` |
+| Sketches with rules, shadows and drawings from wires | `sketch`, `sketch_shadow`, `sketch_wire` |
+| Edits of a feature | `drag`, `feature`, `feature_drill`, `feature_edit`, `feature_join`, `feature_pick`, `feature_remove`, `feature_roof` |
+| Rows and mirrors of a part | `pattern` |
+| Free surfaces | `freeform_sweep` |
 | Joints | `joint`, `joint_ball`, `joint_bayonet`, `joint_box_hinge`, `joint_hinge`, `joint_hinge_pin`, `joint_latch`, `joint_latch_change`, `joint_lid`, `joint_pocket`, `joint_slide`, `joint_snap`, `joint_tongue` |
-| Motion | `motion`, `motion_drop`, `motion_looks`, `motion_path`, `motion_rest` |
 | Measuring and printing | `printing_direction` |
-| Messages | `show`, which is `Display` here |
 
 ## A fault of Blood that Rust does not have
 

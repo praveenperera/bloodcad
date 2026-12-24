@@ -2,8 +2,8 @@
 
 use bloodcad::{
     Area, Body, Brim, Clearance, Color, Density, Design, Direction, Dovetails, Filament, Fit,
-    Joint, Length, Mass, Move, Part, PartFit, Pins, Plane, Point3, Printer, Requirement, Seam,
-    Solid, Supports, Volume, degrees, mm,
+    Joint, Length, Mass, Move, Part, PartFit, Pins, Plane, Point2, Point3, Printer, Requirement,
+    Seam, Solid, Supports, Volume, degrees, mm,
 };
 
 fn block(x: f64) -> Solid {
@@ -20,6 +20,10 @@ fn lid() -> Part {
 
 fn up(far: f64) -> Point3 {
     Point3::new(mm(0.0), mm(0.0), mm(far))
+}
+
+fn spot(x: f64, y: f64) -> Point2 {
+    Point2::new(mm(x), mm(y))
 }
 
 /// A design of two parts, where the first one is given
@@ -97,6 +101,10 @@ fn different() -> Vec<Design> {
         with_base(base().with_place(turn(90.0)).unwrap()),
         with_base(base().with_plate(1).unwrap()),
         with_base(base().with_plate(2).unwrap()),
+        with_base(base().with_spot(1, spot(0.0, 0.0)).unwrap()),
+        with_base(base().with_spot(2, spot(0.0, 0.0)).unwrap()),
+        with_base(base().with_spot(2, spot(1.0, 0.0)).unwrap()),
+        with_base(base().with_spot(2, spot(0.0, 1.0)).unwrap()),
         with_base(base().with_pieces(2).unwrap()),
         with_base(base().with_least_contact(Area::mm2(2.0)).unwrap()),
         with_base(base().with_most_overhang(Area::mm2(2.0)).unwrap()),

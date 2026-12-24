@@ -36,3 +36,19 @@ channel tails=on	passed	channel-3	2	128.992965	213.753529	35.0	channel-3=164135.
 channel radius=400mm turn=40deg width=80mm tails=on	refused
 channel radius=200mm turn=90deg width=40mm height=15mm floor=2mm wall=2mm	refused
 channel radius=300mm turn=45deg height=50mm tails=on	refused
+bassinet	passed	basket	1	254.4	170.0	54.0	basket=279092.046241
+bassinet	passed	frame-left	2	191.994022	136.282162	10.0	frame-left=56460.912826
+bassinet	passed	frame-right	2	191.994022	136.282162	10.0	frame-right=56460.912826
+bassinet inside_length=160mm rim_width=215mm	passed	basket	1	163.6	215.0	54.0	basket=216529.191841
+bassinet inside_length=160mm rim_width=215mm	passed	frame-left	2	236.994022	136.282162	10.0	frame-left=65017.872604
+bassinet inside_length=160mm rim_width=215mm	passed	frame-right	2	236.994022	136.282162	10.0	frame-right=65017.872604
+bassinet inside_length=160mm rim_width=148mm clearance=0.05mm	passed	basket	1	163.6	148.0	54.0	basket=169727.197304
+bassinet inside_length=160mm rim_width=148mm clearance=0.05mm	passed	frame-left	2	169.994022	136.282162	10.0	frame-left=52277.510267
+bassinet inside_length=160mm rim_width=148mm clearance=0.05mm	passed	frame-right	2	169.994022	136.282162	10.0	frame-right=52277.510267
+bassinet inside_length=252mm rim_width=215mm clearance=1mm	passed	basket	1	255.6	215.0	54.0	basket=324558.52669
+bassinet inside_length=252mm rim_width=215mm clearance=1mm	passed	frame-left	2	236.994022	136.282162	10.0	frame-left=65017.872604
+bassinet inside_length=252mm rim_width=215mm clearance=1mm	passed	frame-right	2	236.994022	136.282162	10.0	frame-right=65017.872604
+bassinet inside_length=201.7mm rim_width=163.3mm clearance=0.4mm	passed	basket	1	205.3	163.3	54.0	basket=222520.705474
+bassinet inside_length=201.7mm rim_width=163.3mm clearance=0.4mm	passed	frame-left	2	185.294022	136.282162	10.0	frame-left=55186.876592
+bassinet inside_length=201.7mm rim_width=163.3mm clearance=0.4mm	passed	frame-right	2	185.294022	136.282162	10.0	frame-right=55186.876592
+bassinet inside_length=252.4mm	refused
