@@ -1,0 +1,42 @@
+--- a/strength/bend.blood
++++ b/strength/bend.blood
+@@ -57,6 +57,8 @@
+     slot: Option<f64>
+     bits: u64
+     work: f64
++    /// Nanoseconds for the loads, the elimination, the answers and the peaks
++    nanos: [u64; 4]
+ }
+ 
+ /// Stress at a place in the material: xx, yy, zz, xy, yz, zx
+@@ -196,6 +198,7 @@
+ /// A held place does not move in or out anywhere, and does not move sideways or turn as a whole. It may still get a
+ /// little thinner where the part is pulled, as under a screw or in a clamp
+ fn bend(s: Skin, move c: Cubes, move plan: Plan, asked: Case) -> Bent fails { Trouble } {
++    let begun = std.perf.now_ns()
+     let size = c.grid.size
+     let (holds, pushes) = (asked.holds.view_of(), asked.pushes.view_of())
+     c.lay_walls(s, asked.print, asked.soft())
+@@ -233,8 +236,10 @@
+     let seen: Set<u64> = Set.new()
+     for b in 0..c.bits.len() { if !held.contains(body[b]) && seen.insert(body[b]) { c.steady(mut grips, body, body[b]) } }
+     let work = plan.work()
++    let loaded = std.perf.now_ns()
+     let ready = Factor.new(c, plan, grips)
+     let .Some(f) = move ready else { fail Trouble.Loose }
++    let factored = std.perf.now_ns()
+     let loads: Vec<Vec<f64>> = [load]
+     for (row, _) in firm { loads.push(row.clone()) }
+     let leans: Vec<Lean> = []
+@@ -277,8 +282,10 @@
+     for i in 0..pushes.len() { for (bit, at, p) in touched[i].parts { gives += p.area / touched[i].area * dot(c.move_at(moves, bit, at), pushes[i].way) } }
+     let far: f64 = 0.0
+     for b in 0..c.bits.len() { far = far.max(length(c.move_at(moves, b, [0.5, 0.5, 0.5]))) }
++    let answered = std.perf.now_ns()
+     let (along, across, up, raw) = c.peaks(moves, asked.print.up.ways())
+-    Bent { along, across, up, raw, gives, far, size, inside: c.inside(), slot: c.slot, bits: c.bits.len(), work }
++    let done = std.perf.now_ns()
++    Bent { nanos: [loaded - begun, factored - loaded, answered - factored, done - answered], along, across, up, raw, gives, far, size, inside: c.inside(), slot: c.slot, bits: c.bits.len(), work }
+ }
+ 
+ /// A few equations at once, each with its right side at the end

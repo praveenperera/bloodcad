@@ -1,0 +1,143 @@
+namespace strength
+
+const TRIAL_USAGE: str = "usage: trial write FOLDER | trial check FILE... | trial time ROUNDS FILE...\n"
+
+/// Writes the shapes with known answers as files, prints all numbers of their answers, or the time of each step
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let args = std.os.args()
+    if args.len() == 2 && args[0] == "write" { write_cases(args[1])?; return 0 }
+    if args.len() >= 2 && args[0] == "check" {
+        for i in 1..args.len() { check_case(read_case(std.sys.Fs.read_text(args[i])?)?)? }
+        return 0
+    }
+    if args.len() >= 3 && args[0] == "time" {
+        let rounds = std.num.parse_u64(args[1])?
+        for i in 2..args.len() { time_case(read_case(std.sys.Fs.read_text(args[i])?)?, rounds)? }
+        return 0
+    }
+    std.sys.Stdio.eprintln(TRIAL_USAGE)
+    2
+}
+
+fn put(mut out: str, word: str, all: [f64]) { out.push(word); for x in all { out.push(" ${x}") }; out.push("\n") }
+fn put_spot(mut out: str, word: str, s: Spot, more: [f64]) {
+    let (kind, n): (str, Vec<f64>) = match s { .Face(at) => ("face", [at[0], at[1], at[2]]), .Around { at, wide } => ("around", [at[0], at[1], at[2], wide]) }
+    for x in more { n.push(x) }
+    put(mut out, "$word $kind", n)
+}
+
+/// One file for each shape and turn, with the answer that its formula gives
+fn write_cases(folder: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let number: u64 = 0
+    for k in known() { for (z, x) in [(0.0f64, 0.0f64), (30.0, 0.0), (45.0, 45.0), (27.0, 38.0)] {
+        let .Some((s, asked)) = k.case(turn_of(z, x)) else { continue }
+        let out = ""
+        out.push("name ${k.name} turned ${short(z)} ${short(x)}\n")
+        put(mut out, "wall", [k.wall])
+        put(mut out, "gives", [k.gives])
+        if k.strain is .Some(e) { put(mut out, "strain", [e]) }
+        if asked.print.up is .Along(u) { put(mut out, "up", u) }
+        if asked.print.walls is .Some(w) { out.push("walls $w\n") }
+        if asked.print.filled is .Some(f) { put(mut out, "filled", [f]) }
+        for h in asked.holds { put_spot(mut out, "hold", h, []) }
+        for a in asked.against { put_spot(mut out, "against", a, []) }
+        for p in asked.pushes { put_spot(mut out, "push", p.spot, p.way) }
+        for p in s.corners { put(mut out, "corner", p) }
+        let name = std.text.show(number + 1000)
+        std.sys.Fs.write("$folder/${name[1..4]}.case", std.bytes.of_str(out))?
+        number += 1
+    } }
+}
+
+struct FromFile { name: str, skin: Skin, asked: Case, wall: f64, strain: Option<f64>, gives: f64 }
+
+fn spot_of(kind: str, n: [f64]) -> Spot { if kind == "face" { .Face([n[0], n[1], n[2]]) } else { .Around { at: [n[0], n[1], n[2]], wide: n[3] } } }
+
+fn read_case(text: str) -> FromFile fails { std.Malformed, std.Overflow } {
+    let (name, wall, gives, strain): (str, f64, f64, Option<f64>) = ("", 0.0, 0.0, .None)
+    let (up, walls, filled): ([f64; 3], Option<u64>, Option<f64>) = (Z, .None, .None)
+    let corners: Vec<[f64; 3]> = []
+    let (holds, against, pushes): (Vec<Spot>, Vec<Spot>, Vec<Push>) = ([], [], [])
+    for line in text.lines() {
+        let words = line.split(" ")
+        let word = words[0]
+        if word == "name" { name = line[5..line.len()].clone(); continue }
+        if word == "walls" { walls = .Some(std.num.parse_u64(words[1])?); continue }
+        let spot = word == "hold" || word == "against" || word == "push"
+        let n: Vec<f64> = []
+        for i in (if spot { 2u64 } else { 1 })..words.len() { n.push(std.num.parse_f64(words[i])?) }
+        if word == "wall" { wall = n[0] }
+        else if word == "gives" { gives = n[0] }
+        else if word == "strain" { strain = .Some(n[0]) }
+        else if word == "filled" { filled = .Some(n[0]) }
+        else if word == "up" { up = [n[0], n[1], n[2]] }
+        else if word == "corner" { corners.push([n[0], n[1], n[2]]) }
+        else if word == "hold" { holds.push(spot_of(words[1], n)) }
+        else if word == "against" { against.push(spot_of(words[1], n)) }
+        else if word == "push" { let m = n.len(); pushes.push(Push { spot: spot_of(words[1], n), way: [n[m - 3], n[m - 2], n[m - 1]] }) }
+    }
+    let .Some(skin) = Skin.new(corners) else { fail std.Malformed { at: 0 } }
+    FromFile { name, skin, wall, strain, gives, asked: Case { holds, against, pushes, print: Print { up: .Along(up), walls, filled }, material: plain(), span: .Moment, ask: .Force(1.0) } }
+}
+
+/// The numbers of an answer, as whole numbers of the same bits
+fn bits_of(all: [f64]) -> str { let out = ""; for x in all { out.push(" "); out.push("${x.to_bits()}") }; out }
+
+fn Bent.shown(b: Bent) -> str {
+    "bits ${b.bits}${bits_of([b.along.much, b.across.much, b.raw, b.gives, b.far, b.along.wall, b.across.wall, b.size, b.inside, b.slot ?? -1.0, b.work])}"
+}
+
+fn Trouble.word(t: Trouble) -> str {
+    match t { .NothingThere(_) => "nothing there", .Both(_) => "both", .Loose => "loose", .TooThin { .. } => "too thin", .Slot { .. } => "slot", .Open => "open", .Restless => "restless" }
+}
+
+/// Prints every number of one shape at some sizes of cubes and with some limits of work
+fn check_case(k: FromFile) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let out = "known ${k.name}${bits_of([k.strain ?? -1.0, k.gives])}\n"
+    for per in [1.0f64, 1.5, 2.0, 3.0] {
+        // the finest cubes only for small shapes, so that all of this takes a minute
+        if (if per > 2.5 { 1500.0f64 } else { 2500.0 }) * (k.wall / per).pow(3.0) < k.skin.volume { continue }
+        let c = Cubes.new(k.skin, k.wall / per)
+        let p = Plan.new(c)
+        let said = try { let b = bend(k.skin, move c, move p, k.asked)?; b.shown() } catch { e => "none ${e.word()}" }
+        out.push("cubes ${short(per)} $said\n")
+    }
+    for most in [1e9f64, 2.5e8, 1e8, 2e7] {
+        let said = try {
+            let a = k.skin.bends(k.asked, most)?
+            let t = a.told(k.asked)
+            let strain = k.strain ?? t.uses.high
+            let (good, moved) = (t.uses.low <= strain && strain <= t.uses.high, t.moves.low <= k.gives && k.gives <= t.moves.high)
+            let near = match t.near { .Nothing => "Nothing", .Inside => "Inside", .SharpCorner => "SharpCorner", .Load => "Load", .Hold => "Hold" }
+            "${if good { "strain-in" } else { "strain-out" }} ${if moved { "gives-in" } else { "gives-out" }} ${bits_of([t.uses.low, t.uses.high, t.moves.low, t.moves.high])} $near ${t.layers}"
+        } catch { e => "none ${e.word()}" }
+        out.push("work ${short(most)} $said\n")
+    }
+    std.sys.Stdio.write_out(out)?
+}
+
+/// Prints milliseconds for each step at the default limit of work, and for an answer as a user gets it
+fn time_case(k: FromFile, rounds: u64) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    // the size that the limit of work leads to, found once
+    let size = try { let (own, _, _) = k.skin.laid(LEAST, MOST_WORK)?; own } catch { _ => { std.sys.Stdio.write_out("${k.name} has no answer\n")?; return } }
+    for round in 0..rounds {
+        let start = std.perf.now_ns()
+        let c = Cubes.new(k.skin, size)
+        let laid = std.perf.now_ns()
+        let p = Plan.new(c)
+        let planned = std.perf.now_ns()
+        let said = try {
+            let b = bend(k.skin, move c, move p, k.asked)?
+            let from = std.perf.now_ns()
+            let a = k.skin.bends(k.asked, MOST_WORK)?
+            let whole = std.perf.now_ns() - from
+            let line = "${k.name.replace(" ", "_")}\t$round"
+            for x in [laid - start, planned - laid, b.nanos[0], b.nanos[1], b.nanos[2], b.nanos[3], whole] { line.push("\t"); std.text.push_f64_trimmed(mut line, x.to_f64() / 1e6, 3) }
+            line.push("\t")
+            let end = bits_of([b.along.much, b.gives, a.fine.gives])
+            line.push(end[1..end.len()])
+            line
+        } catch { e => "${k.name} none ${e.word()}" }
+        std.sys.Stdio.write_out("$said\n")?
+    }
+}

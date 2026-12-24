@@ -1,0 +1,56 @@
+name arm 40 x 8 x 2 turned 0 0
+wall 2.0
+gives 4008.1
+strain 7.5
+up 0.0 0.0 1.0
+filled 1.0
+hold face 0.0 0.0 0.0
+push face 40.0 0.0 0.0 0.0 0.0 1.0
+corner 0.0 -4.0 -1.0
+corner 0.0 4.0 -1.0
+corner 40.0 4.0 -1.0
+corner 0.0 -4.0 -1.0
+corner 40.0 4.0 -1.0
+corner 40.0 -4.0 -1.0
+corner 0.0 4.0 -1.0
+corner 0.0 4.0 1.0
+corner 40.0 4.0 1.0
+corner 0.0 4.0 -1.0
+corner 40.0 4.0 1.0
+corner 40.0 4.0 -1.0
+corner 0.0 4.0 1.0
+corner 0.0 -4.0 1.0
+corner 40.0 -4.0 1.0
+corner 0.0 4.0 1.0
+corner 40.0 -4.0 1.0
+corner 40.0 4.0 1.0
+corner 0.0 -4.0 1.0
+corner 0.0 -4.0 -1.0
+corner 40.0 -4.0 -1.0
+corner 0.0 -4.0 1.0
+corner 40.0 -4.0 -1.0
+corner 40.0 -4.0 1.0
+corner 0.0 0.0 0.0
+corner 0.0 4.0 -1.0
+corner 0.0 -4.0 -1.0
+corner 40.0 0.0 0.0
+corner 40.0 -4.0 -1.0
+corner 40.0 4.0 -1.0
+corner 0.0 0.0 0.0
+corner 0.0 4.0 1.0
+corner 0.0 4.0 -1.0
+corner 40.0 0.0 0.0
+corner 40.0 4.0 -1.0
+corner 40.0 4.0 1.0
+corner 0.0 0.0 0.0
+corner 0.0 -4.0 1.0
+corner 0.0 4.0 1.0
+corner 40.0 0.0 0.0
+corner 40.0 4.0 1.0
+corner 40.0 -4.0 1.0
+corner 0.0 0.0 0.0
+corner 0.0 -4.0 -1.0
+corner 0.0 -4.0 1.0
+corner 40.0 0.0 0.0
+corner 40.0 -4.0 1.0
+corner 40.0 -4.0 -1.0

@@ -1,0 +1,26 @@
+[package]
+name = "bend"
+version = "0.1.0"
+description = "How far a part bends under a load, with the same steps as the package `strength`"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+faer = { version = "=0.24.4", optional = true, default-features = false, features = ["std", "rayon", "sparse-linalg"] }
+mimalloc = { version = "=0.1.52", optional = true }
+
+[features]
+mimalloc = ["dep:mimalloc"]
+# eliminates with a library, in the same order as the fronts
+faer = ["dep:faer"]
+# and in the order that the library finds
+faer-amd = ["faer"]
+
+[lints.clippy]
+# `!(x > 0.0)` also refuses a number that is not one, which `x <= 0.0` would let through
+neg_cmp_op_on_partial_ord = "allow"
+# the loops go over rows and columns by number, as in the text of the method
+needless_range_loop = "allow"
+# `max` and `min` also tame a number that is not one, which `clamp` passes on
+manual_clamp = "allow"
