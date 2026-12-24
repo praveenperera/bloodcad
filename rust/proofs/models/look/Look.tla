@@ -1,14 +1,13 @@
 -------------------------------- MODULE Look --------------------------------
 (***************************************************************************)
 (* Somebody looks whether the files in a folder are of the design of their *)
-(* model, as `check` of the command does, while exports of two designs     *)
+(* model, as `Design::files_in` does, while exports of two designs         *)
 (* write there. An export moves its files into place one by one, the       *)
 (* report last, and may be killed between two of them.                     *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences
 
 CONSTANTS
-    Compare,  \* "digest" as the command does, or "files" as `files_in` on the way to a later version does
     Own,      \* the design of the model that somebody looks from
     Locks,    \* whether a look keeps exports away, and is refused while one writes
     Exports,  \* the designs that are exported one after the other, over a whole export of `old`
@@ -21,7 +20,6 @@ BackAgain == <<"new", "old", "new">>
 
 Files == <<"3mf", "stl", "report">>
 Kinds == {"3mf", "stl", "report"}
-Order == IF Fault = "report first" THEN <<"report", "3mf", "stl">> ELSE Files
 
 VARIABLES
     file,    \* the design of each file
@@ -67,7 +65,7 @@ Begin ==
     /\ UNCHANGED <<file, turn, look, seen, was, wasNot, said>>
 Move ==
     /\ at > 0
-    /\ file' = [file EXCEPT ![Order[at]] = Exports[turn]]
+    /\ file' = [file EXCEPT ![Files[at]] = Exports[turn]]
     /\ at' = IF at = 3 THEN 0 ELSE at + 1
     /\ turn' = IF at = 3 THEN turn + 1 ELSE turn
     /\ Notes
@@ -85,7 +83,7 @@ Start ==
        ELSE look' = 1 /\ was' = IsOwn /\ wasNot' = ~IsOwn /\ UNCHANGED said
     /\ UNCHANGED <<file, turn, at, seen>>
 (* The report comes first, since it says which files there are and what is in them *)
-Reads == IF Compare = "digest" THEN <<"report">> ELSE <<"report", "3mf", "stl">>
+Reads == IF Fault = "digest alone" THEN <<"report">> ELSE <<"report", "3mf", "stl">>
 Read ==
     /\ look \in 1..Len(Reads)
     /\ seen' = (seen /\ file[Reads[look]] = Own)

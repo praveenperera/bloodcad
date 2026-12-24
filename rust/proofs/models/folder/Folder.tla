@@ -2,10 +2,9 @@
 (***************************************************************************)
 (* What becomes of a design between its sizes and the files in a folder:   *)
 (* `Design::verify`, `Verified::export` and `export_anew`, `Order::read`   *)
-(* and `followed_by`, and `FilesThere::look` with `Build::is_other` of the *)
-(* command, or `Design::files_in`. How files get into the folder one by *)
-(* one is what the module `Save` is about. Here each move is one step, and *)
-(* an export may be killed between two of them.                            *)
+(* and `followed_by`, and `Design::files_in`. How files get into the       *)
+(* folder one by one is what the module `Save` is about. Here each move is *)
+(* one step, and an export may be killed between two of them.              *)
 (*                                                                         *)
 (* A design is a list of parts with a size. The project file `3mf` lists   *)
 (* the parts, and a slicer knows a part by its place in that list.         *)
@@ -15,7 +14,6 @@ EXTENDS Naturals, Sequences, FiniteSets
 CONSTANTS
     Designs,      \* the designs that somebody switches between, by name
     MayKill,      \* whether exports are killed
-    Look,         \* "digest" as the command compares, or "files" as `files_in` does
     Crowded,      \* whether `spare` lies badly beside parts that keep their places
     Fault         \* a mistake put into the steps, or "none"
 
@@ -188,15 +186,16 @@ Kill ==
     /\ said' = IF plan.anew THEN "killed anew" ELSE "killed"
     /\ UNCHANGED <<design, excepts, verified, folder>>
 
-(* A command says whether the files in the folder are of the design. A folder without files is never stale *)
+(* `files_in` says whether the files in the folder are of the design. A folder without files is never stale *)
 IsEmptyFolder == \A k \in Kinds : file[k] = NoFile
 Differs(d) ==
-    IF Look = "digest" THEN file["report"] = NoFile \/ Digest(file["report"][1]) # Digest(d)
-    ELSE file["report"] = NoFile \/ Digest(file["report"][1]) # Digest(d) \/ \E k \in Kinds : file[k] # file["report"]
+    \/ file["report"] = NoFile
+    \/ Digest(file["report"][1]) # Digest(d)
+    \/ (Fault # "digest alone" /\ \E k \in Kinds : file[k] # file["report"])
 Check ==
     /\ doing = 0
     /\ ~IsEmptyFolder
-    /\ said' = IF Look = "files" /\ marked THEN "cannot tell" ELSE IF Differs(design) THEN "stale" ELSE "same"
+    /\ said' = IF Fault # "digest alone" /\ marked THEN "cannot tell" ELSE IF Differs(design) THEN "stale" ELSE "same"
     /\ UNCHANGED <<design, excepts, verified, folder, doing, plan>>
 
 Next == Change \/ Verify \/ Export \/ ExportAnew \/ List \/ Move \/ Finish \/ Kill \/ Check
