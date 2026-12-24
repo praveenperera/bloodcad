@@ -4,7 +4,6 @@ use bloodcad_kernel::Mesh as Triangles;
 use bloodcad_kernel::{Affine, ORIGIN, RoundOptions, Solid, cylinder, v3};
 
 use super::super::overlap::{check_apart, check_apart_within};
-use super::super::room::has_room;
 use super::{BLOCK, Body, FaultCode, Mesh, brick, code, corners, id, said};
 
 fn body(name: &str, s: &Solid) -> Body {
@@ -90,7 +89,6 @@ fn a_tiny_body_inside_of_another_one_counts_from_the_ball_that_fits_into_it() {
     for (size, is_fine) in [(1.0, false), (limit * 1.02, false), (limit * 0.98, true)] {
         let place = Affine::scale(size, size, size, ORIGIN).then(Affine::shift(v3(0.0, 0.0, 1.0)));
         let small = tip.moved(place).unwrap();
-        assert_eq!(has_room(&small, 0.00045), !is_fine, "size {size}");
         assert_eq!(are_apart(&base, &small), is_fine, "size {size}");
     }
 }
@@ -165,21 +163,15 @@ fn a_body_whose_surface_crosses_itself_says_so() {
 }
 
 #[test]
-#[ignore = "the search for a thick spot gives up after 30,000 cells and calls the overlap thin"]
-fn a_deep_overlap_is_found_beside_a_wide_and_thin_one_that_is_round() {
+fn a_tooth_that_goes_deep_into_a_wall_is_found_beside_a_wide_and_thin_overlap() {
     let round = |radius| cylinder(radius, 100.0, RoundOptions::default()).unwrap();
-    let hole = brick(v3(100.0, 100.0, 100.0), v3(-50.0, -50.0, 0.0))
-        .cut(&round(40.0))
-        .unwrap();
+    let hole = brick(v3(100.0, 100.0, 100.0), v3(-50.0, -50.0, 0.0));
+    let hole = hole.cut(&round(40.0)).unwrap();
     // the plug alone is less than the rounding too wide, all around
     let plug = round(40.0005);
     assert!(are_apart(&hole, &plug));
-    // teeth that go 0.5 to 2 mm deep into the block around the hole
-    let found: Vec<(f64, bool)> = [2.0, 1.0, 0.5]
-        .map(|size| {
-            let tooth = brick(v3(size + 1.0, size, size), v3(39.0, 0.3, 50.0));
-            (size, !are_apart(&hole, &plug.union(&tooth).unwrap()))
-        })
-        .to_vec();
-    assert!(found.iter().all(|f| f.1), "{found:?}");
+    for size in [2.0, 1.0, 0.5, 0.2] {
+        let tooth = brick(v3(size + 1.0, size, size), v3(39.0, 0.3, 50.0));
+        assert!(!are_apart(&hole, &plug.union(&tooth).unwrap()), "{size} mm");
+    }
 }

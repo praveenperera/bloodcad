@@ -174,7 +174,8 @@ fn questions(all: &mut Registry) {
         "whether both are the same feature of equal solids",
         ["feature", "other"],
         |own: Feature, other: Feature| own.is_same(&other),
-    );
+    )
+    .in_order();
 
     all.function(
         "axis",
