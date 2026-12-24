@@ -31,6 +31,20 @@ contact can stay unseen, holds for the judge written in Blood only.
 The size is that of a ball and not of the overlap between two planes. In a sharp corner a ball is smaller: a corner that cuts
 0.023 mm into an edge can hold no ball of 0.02 mm, and is then not promised to be found.
 
+`stopped ... after X` tells where such a ball first fits, which is a little later than the first touch. Faces that meet
+squarely are 0.01 mm into each other there. The flatter the way leads onto the face, the further along it that is:
+
+| Angle between the way and the face | Later than the first touch |
+|---|---|
+| 90° | 0.01 mm |
+| 30° | 0.02 mm |
+| 6° | 0.10 mm |
+| 3° | 0.19 mm |
+| 1° | 0.57 mm |
+
+The corner of a box that meets a face or another corner is up to about twice as late, and a sharper one later still. Without
+`within` the limit is 0.1 mm of way, so give a flat way a `within` that leaves room for this.
+
 Where nothing proves that parts stay clear, the judge looks again after each 0.02 mm of movement. A line that needs more than
 about 30,000,000 pairs of triangles for this is answered with `????`:
 
