@@ -1,0 +1,21 @@
+[package]
+name = "shape"
+version = "0.1.0"
+description = "Builds one printable box, with the same steps as box/main.blood"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kernel = { path = "../kernel" }
+flate2 = "=1.1.11"
+mimalloc = { version = "=0.1.52", optional = true }
+
+[features]
+# packs with another crate of the same purpose
+zlib-rs = ["flate2/zlib-rs"]
+mimalloc = ["dep:mimalloc"]
+
+[lints.clippy]
+# `!(x <= most)` also refuses a number that is not one, which `x > most` would let through
+neg_cmp_op_on_partial_ord = "allow"

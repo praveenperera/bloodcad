@@ -1,0 +1,221 @@
+--- a/rust-trial/kernel/Cargo.toml
++++ b/rust-trial/kernel/Cargo.toml
+@@ -7,3 +7,4 @@
+ publish.workspace = true
+ 
+ [dependencies]
++rayon = "=1.11.0"
+--- a/rust-trial/kernel/src/fold.rs
++++ b/rust-trial/kernel/src/fold.rs
+@@ -7,6 +7,7 @@
+ use crate::tangle::{Facet, are_folded, facet_of};
+ use crate::tolerance::SPECK;
+ use crate::tree::BoxTree;
++use rayon::prelude::*;
+ 
+ /// Places where a surface lies on itself count from this width on, in mm
+ pub const PLACE: f64 = 0.01;
+@@ -16,7 +17,7 @@
+ 
+ /// Whether a wall, a gap or an edge is too thin for a file, and where
+ pub fn fold_in_file(at: &[[V3; 3]], pair: &[usize]) -> Option<V3> {
+-    let facets: Vec<Facet> = at.iter().map(|&t| facet_of(t, SPECK.max(grain(t)))).collect();
++    let facets: Vec<Facet> = at.par_iter().map(|&t| facet_of(t, SPECK.max(grain(t)))).collect();
+     let (shell, count) = shells_of(pair);
+     folded_among(&facets, pair, &shell, count)
+ }
+@@ -61,15 +62,15 @@
+         has_turned[shell[h / 3]] = true;
+     }
+     let mut sides = Sides::of(facets);
+-    let mut found = vec![];
+     let mut flat: Vec<Places> = (0..count).map(|_| Places::default()).collect();
+     let mut close: Vec<Places> = (0..count).map(|_| Places::default()).collect();
+-    let mut next = 0;
+-    while next < facets.len() {
+-        let first = next;
+-        next = (first + OPPOSITE_RUN).min(facets.len());
+-        sides.collect_across(facets, first, next, &mut found);
+-        for &(t, u) in &found {
++    let runs: Vec<Vec<(usize, usize)>> = (0..facets.len().div_ceil(OPPOSITE_RUN)).into_par_iter().with_min_len(64).map_init(|| (vec![], vec![], vec![]), |(stack, near, found), run| {
++        let first = run * OPPOSITE_RUN;
++        sides.collect_across(facets, first, (first + OPPOSITE_RUN).min(facets.len()), stack, near, found);
++        found.iter().copied().filter(|&(t, u)| u > t && shell[u] == shell[t] && facets[t].normal.dot(facets[u].normal) <= OPPOSITE).collect()
++    }).collect();
++    for found in &runs {
++        for &(t, u) in found {
+             let own = shell[t];
+             if u <= t || shell[u] != own || facets[t].normal.dot(facets[u].normal) > OPPOSITE {
+                 continue;
+@@ -105,6 +106,7 @@
+         from[shell[t]] = Some(o);
+         volumes[shell[t]] += a.minus(o).dot(b.minus(o).cross(c.minus(o)));
+     }
++    let (mut stack, mut near) = (vec![], vec![]);
+     let mut thin: Vec<Places> = (0..count).map(|_| Places::default()).collect();
+     let mut found = vec![];
+     let mut pieces: Option<Pieces> = None;
+@@ -113,7 +115,7 @@
+         if volumes[own] >= 0.0 {
+             continue;
+         }
+-        sides.collect_opposite(&facets[t], &mut found);
++        sides.collect_opposite(&facets[t], &mut stack, &mut near, &mut found);
+         for &u in &found {
+             let other = shell[u];
+             if other == own || u < t && volumes[other] < 0.0 || facets[t].normal.dot(facets[u].normal) > OPPOSITE {
+@@ -140,8 +142,6 @@
+ struct Sides {
+     trees: Vec<BoxTree>,
+     numbers: Vec<Vec<usize>>,
+-    stack: Vec<usize>,
+-    near: Vec<usize>,
+ }
+ 
+ impl Sides {
+@@ -159,10 +159,10 @@
+         }
+         let trees =
+             numbers.iter().map(|own| BoxTree::new(own.iter().map(|&t| facets[t].file_box()).collect())).collect();
+-        Sides { trees, numbers, stack: vec![], near: vec![] }
++        Sides { trees, numbers }
+     }
+ 
+-    fn collect_across(&mut self, facets: &[Facet], from: usize, to: usize, found: &mut Vec<(usize, usize)>) {
++    fn collect_across(&self, facets: &[Facet], from: usize, to: usize, stack: &mut Vec<usize>, near: &mut Vec<usize>, found: &mut Vec<(usize, usize)>) {
+         found.clear();
+         let probes: Vec<Bounds> = facets[from..to].iter().map(Facet::file_box).collect();
+         let wanted: Vec<[bool; 6]> = facets[from..to].iter().map(Facet::groups_across).collect();
+@@ -178,18 +178,18 @@
+             if whole.low.x > whole.high.x {
+                 continue;
+             }
+-            is_near = self.trees[k].collect_few(&whole, MOST_OPPOSITE, &mut self.stack, &mut self.near);
++            is_near = self.trees[k].collect_few(&whole, MOST_OPPOSITE, stack, near);
+             if !is_near {
+                 break;
+             }
+-            for &i in &self.near {
++            for &i in near.iter() {
+                 around.push((k, i));
+             }
+         }
+         if !is_near {
+             let mut own = vec![];
+             for (t, f) in facets.iter().enumerate().take(to).skip(from) {
+-                self.collect_opposite(f, &mut own);
++                self.collect_opposite(f, stack, near, &mut own);
+                 for &u in &own {
+                     found.push((t, u));
+                 }
+@@ -205,14 +205,14 @@
+         }
+     }
+ 
+-    fn collect_opposite(&mut self, f: &Facet, found: &mut Vec<usize>) {
++    fn collect_opposite(&self, f: &Facet, stack: &mut Vec<usize>, near: &mut Vec<usize>, found: &mut Vec<usize>) {
+         found.clear();
+         let probe = f.file_box();
+         let wanted = f.groups_across();
+         for (k, _) in wanted.iter().enumerate().filter(|w| *w.1) {
+-            self.near.clear();
+-            self.trees[k].collect(&probe, &mut self.stack, &mut self.near);
+-            for &i in &self.near {
++            near.clear();
++            self.trees[k].collect(&probe, stack, near);
++            for &i in near.iter() {
+                 found.push(self.numbers[k][i]);
+             }
+         }
+--- a/rust-trial/kernel/src/proof.rs
++++ b/rust-trial/kernel/src/proof.rs
+@@ -6,6 +6,7 @@
+ use crate::solid::{ShapeError, Solid};
+ use crate::tolerance::{REACH, SPECK};
+ use crate::tree::BoxTree;
++use rayon::prelude::*;
+ 
+ fn round32(x: f64) -> f64 {
+     f64::from(x as f32 + 0.0)
+@@ -54,8 +55,6 @@
+     chosen: Vec<usize>,
+     normals: Vec<V3>,
+     tree: BoxTree,
+-    stack: Vec<usize>,
+-    found: Vec<usize>,
+ }
+ 
+ impl Solid {
+@@ -70,7 +69,7 @@
+     fn folds_in_file(&self) -> bool {
+         let middle = self.bounds().center();
+         let places: Vec<[V3; 3]> =
+-            (0..self.triangle_count()).map(|t| self.triangle(t).map(|p| rounded_from(p, middle))).collect();
++            (0..self.triangle_count()).into_par_iter().map(|t| self.triangle(t).map(|p| rounded_from(p, middle))).collect();
+         fold_in_file(&places, &self.pair).is_some()
+     }
+ 
+@@ -101,18 +100,15 @@
+         let boxes = chosen.iter().map(|&t| Bounds::of(&self.triangle(t))).collect();
+         let normals = chosen.iter().map(|&t| self.normal(t).unit()).collect();
+         let size = self.bounds().size();
+-        let mut row = Row { chosen, normals, tree: BoxTree::new(boxes), stack: vec![], found: vec![] };
+-        for i in 0..row.chosen.len() {
++        let row = Row { chosen, normals, tree: BoxTree::new(boxes) };
++        (0..row.chosen.len()).into_par_iter().with_min_len(1024).map_init(|| (vec![], vec![]), |(stack, found), i| {
+             let p = self.lookout(row.chosen[i]);
+             let axis = line_axis(row.normals[i], size);
+-            if room.touches(&Bounds { low: p, high: p }) && !self.is_layered(i, p, axis, &mut row) {
+-                return false;
+-            }
+-        }
+-        true
++            !room.touches(&Bounds { low: p, high: p }) || self.is_layered(i, p, axis, &row, stack, found)
++        }).all(|ok| ok)
+     }
+ 
+-    fn is_layered(&self, i: usize, p: V3, axis: usize, row: &mut Row) -> bool {
++    fn is_layered(&self, i: usize, p: V3, axis: usize, row: &Row, stack: &mut Vec<usize>, found: &mut Vec<usize>) -> bool {
+         let n = row.normals[i];
+         let mut far = Bounds { low: p, high: p };
+         match axis {
+@@ -120,10 +116,10 @@
+             1 => far.high.y = 2.0 * REACH,
+             _ => far.high.z = 2.0 * REACH,
+         }
+-        row.found.clear();
+-        row.tree.collect(&far, &mut row.stack, &mut row.found);
++        found.clear();
++        row.tree.collect(&far, stack, found);
+         let mut depth = 0i64;
+-        for &o in &row.found {
++        for &o in found.iter() {
+             if o == i {
+                 continue;
+             }
+--- a/rust-trial/kernel/src/tree.rs
++++ b/rust-trial/kernel/src/tree.rs
+@@ -1,6 +1,7 @@
+ //! `cad/tree.blood`
+ 
+ use crate::bounds::Bounds;
++use rayon::prelude::*;
+ use std::cmp::Ordering;
+ 
+ #[derive(Clone, Copy)]
+@@ -63,12 +64,14 @@
+         let longest = size.x.max(size.y).max(size.z);
+         let steps = if longest > 0.0 { 2_097_151.0 / longest } else { 0.0 };
+         let mut keyed: Vec<(u64, usize)> = (0..n)
++            .into_par_iter()
++            .with_min_len(4096)
+             .map(|i| {
+                 let c = boxes[i].center().minus(low).times(steps);
+                 (every_third_bit(c.x) << 2 | every_third_bit(c.y) << 1 | every_third_bit(c.z), i)
+             })
+             .collect();
+-        keyed.sort();
++        if n > 8192 { keyed.par_sort_unstable() } else { keyed.sort() }
+         let order = keyed.iter().map(|k| k.1).collect();
+         let mut t = BoxTree { boxes, order, nodes: Vec::with_capacity(n) };
+         t.split(0, n);

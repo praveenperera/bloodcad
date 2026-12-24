@@ -1,11 +1,14 @@
-//! `cad/tangle.blood`, only the search of a Boolean
+//! `cad/tangle.blood`, with the first half of `printing_crossing.blood`
+//!
+//! Not ported: what decides a doubtful crossing along a line, by how often the whole surface runs around a point
 
 use crate::bounds::Bounds;
 use crate::clean::height_and_normal;
+use crate::fault::Fault;
 use crate::fold::{PLACE, Patch};
 use crate::math::V3;
 use crate::solid::Solid;
-use crate::tolerance::{HAIR, SPECK};
+use crate::tolerance::{FINEST, HAIR, JOIN, SPECK};
 use crate::tree::{BoxTree, TreeKind};
 use std::collections::HashSet;
 
@@ -13,6 +16,12 @@ use std::collections::HashSet;
 pub const DEEP: f64 = 1.1 * SPECK;
 const SKIN: f64 = HAIR;
 const LEAST_SEED: f64 = 5.0 * SPECK;
+const CREASE: f64 = 0.5 * FINEST;
+const NEEDLE: f64 = 1.5 * SPECK;
+const LONG_WALK: usize = 50_000;
+const CROSSING_TILT: f64 = 1e-3;
+const CROSSING_LENGTH: f64 = 100.0 * SPECK;
+const CROSSING_DEPTH: f64 = 2.0 * SPECK;
 
 /// A triangle with its unit normal and smallest height, and how deep a crossing with it has to be to count
 #[derive(Clone, Copy)]
@@ -88,7 +97,181 @@ fn flaw_tree(facets: &[Facet]) -> BoxTree {
     BoxTree::new(facets.iter().map(|f| Bounds::of(&[f.at[0], f.at[1], f.at[2]]).grown(SKIN)).collect())
 }
 
+/// The heights of the corners of a triangle over the plane of another
+#[derive(Clone, Copy)]
+struct PlaneHeights {
+    a: f64,
+    b: f64,
+    c: f64,
+}
+
+#[inline]
+fn heights_over(o: V3, n: V3, at: [V3; 3]) -> PlaneHeights {
+    let height = |p: V3| n.x * (p.x - o.x) + n.y * (p.y - o.y) + n.z * (p.z - o.z);
+    PlaneHeights { a: height(at[0]), b: height(at[1]), c: height(at[2]) }
+}
+
+impl PlaneHeights {
+    #[inline]
+    fn is_clear(self) -> bool {
+        let PlaneHeights { a, b, c } = self;
+        if a > SPECK {
+            b > SPECK && c >= -SPECK || c > SPECK && b >= -SPECK
+        } else if a < -SPECK {
+            b < -SPECK && c <= SPECK || c < -SPECK && b <= SPECK
+        } else {
+            b > SPECK && c > SPECK || b < -SPECK && c < -SPECK
+        }
+    }
+    #[inline]
+    fn has_both_sides(self) -> bool {
+        let all = [self.a, self.b, self.c];
+        all.iter().any(|&h| h > SPECK) && all.iter().any(|&h| h < -SPECK)
+    }
+    fn reach_along(self, along: V3, at: [V3; 3]) -> (f64, f64) {
+        let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
+        let height = [self.a, self.b, self.c];
+        for i in 0..3 {
+            let (p, q) = (height[i], height[(i + 1) % 3]);
+            let x = at[i].dot(along);
+            if p.abs() <= SPECK {
+                low = low.min(x);
+                high = high.max(x);
+            } else if p > 0.0 && q < -SPECK || p < 0.0 && q > SPECK {
+                let y = x + (at[(i + 1) % 3].dot(along) - x) * p / (p - q);
+                low = low.min(y);
+                high = high.max(y);
+            }
+        }
+        (low, high)
+    }
+}
+
+/// Whether two triangles share more of a line than a point, so that it takes a closer look to say if they cross
+fn shares_line(t: &Facet, u: &Facet) -> bool {
+    let is_clear_of = |t: &Facet, u: &Facet| {
+        let over = u.at.map(|p| t.over(p));
+        over.iter().all(|&h| h > SPECK) || over.iter().all(|&h| h < -SPECK)
+    };
+    if t.height <= CROSSING_DEPTH || u.height <= CROSSING_DEPTH || is_clear_of(t, u) || is_clear_of(u, t) {
+        return false;
+    }
+    let (n, m) = (t.normal, u.normal);
+    let cross = n.cross(m);
+    if cross.len() < CROSSING_TILT {
+        return false;
+    }
+    let along = cross.unit();
+    let tilt = n.dot(m);
+    let from = t.at[0].plus(m.minus(n.times(tilt)).times(m.dot(u.at[0].minus(t.at[0])) / (1.0 - tilt * tilt)));
+    let (mut low, mut high) = (f64::NEG_INFINITY, f64::INFINITY);
+    for f in [t, u] {
+        for i in 0..3 {
+            let inward = f.normal.cross(f.at[(i + 1) % 3].minus(f.at[i]).unit());
+            let start = inward.dot(from.minus(f.at[i])) + SPECK;
+            let slope = inward.dot(along);
+            if slope.abs() < 1e-12 {
+                if start < 0.0 {
+                    return false;
+                }
+            } else if slope > 0.0 {
+                low = low.max(-start / slope);
+            } else {
+                high = high.min(-start / slope);
+            }
+        }
+    }
+    high - low > CROSSING_LENGTH
+}
+
+/// Leaves out pairs of tree nodes that lie side by side, once a search has gone on for long
+struct LongWalk {
+    visits: usize,
+    done: usize,
+    groups: Vec<FacetGroup>,
+}
+
+impl LongWalk {
+    fn skips(&mut self, facets: &[Facet], tree: &BoxTree, i: usize, j: usize) -> bool {
+        if self.groups.is_empty() {
+            self.visits += 1;
+            if i == j
+                && let TreeKind::Leaf { count, .. } = tree.nodes[i].kind
+            {
+                self.done += count;
+            }
+            if self.visits < 32 * self.done + LONG_WALK {
+                return false;
+            }
+            self.groups = facet_groups(facets, tree);
+        }
+        let (a, b) = (&self.groups[i], &self.groups[j]);
+        if !a.room.only_touches(&b.room) {
+            return false;
+        }
+        let turn = a.normals.join(b.normals).size();
+        turn.x.max(turn.y).max(turn.z) < 0.5 * CROSSING_TILT
+    }
+}
+
+/// What two triangles that may cross turned out to do
+#[derive(Clone, Copy, PartialEq)]
+enum Crossing {
+    None,
+    Found,
+    Doubtful,
+}
+
 impl Solid {
+    /// Whether the surface folds back onto itself or passes through itself
+    pub fn crosses_itself(&self) -> Result<bool, Fault> {
+        let facets: Vec<Facet> = (0..self.triangle_count()).map(|t| facet_of(self.triangle(t), DEEP)).collect();
+        if self.fold(&facets, CREASE, NEEDLE).is_some() {
+            return Ok(true);
+        }
+        let tree = BoxTree::new(facets.iter().map(|f| Bounds::of(&f.at)).collect());
+        let mut long = LongWalk { visits: 0, done: 0, groups: vec![] };
+        let mut found = Crossing::None;
+        tree.any_meeting_unless(
+            |i, j| long.skips(&facets, &tree, i, j),
+            |i, j| {
+                found = self.crossing_of(&facets, i, j);
+                found != Crossing::None
+            },
+        );
+        match found {
+            Crossing::None => Ok(false),
+            Crossing::Found => Ok(true),
+            Crossing::Doubtful => Err(Fault::NotPorted("a doubtful crossing along a line")),
+        }
+    }
+
+    fn crossing_of(&self, facets: &[Facet], a: usize, b: usize) -> Crossing {
+        let (one, other) = (&facets[a], &facets[b]);
+        let over = heights_over(one.at[0], one.normal, other.at);
+        if over.is_clear() {
+            return Crossing::None;
+        }
+        let back = heights_over(other.at[0], other.normal, one.at);
+        if back.is_clear() || (3 * a..3 * a + 3).any(|h| self.pair[h] / 3 == b) {
+            return Crossing::None;
+        }
+        let along = one.normal.cross(other.normal);
+        let (from, to) = over.reach_along(along, other.at);
+        let (low, high) = back.reach_along(along, one.at);
+        let shared = to.min(high) - from.max(low);
+        if shared < JOIN * along.len() {
+            return Crossing::None;
+        }
+        if over.has_both_sides() && one.is_pierced_by(other) || back.has_both_sides() && other.is_pierced_by(one) {
+            return Crossing::Found;
+        }
+        if shared < 0.5 * CROSSING_LENGTH * along.len() || !shares_line(one, other) {
+            return Crossing::None;
+        }
+        Crossing::Doubtful
+    }
+
     fn flaws(&self, deep: f64, crease: f64, needle: f64) -> Flaws {
         let facets: Vec<Facet> = (0..self.triangle_count()).map(|t| facet_of(self.triangle(t), deep)).collect();
         if self.fold(&facets, crease, needle).is_some() {
@@ -195,7 +378,7 @@ impl FlawSearch {
     }
 }
 
-fn facet_flaws(facets: &[Facet], pair: &[usize]) -> Flaws {
+pub(crate) fn facet_flaws(facets: &[Facet], pair: &[usize]) -> Flaws {
     let tree = flaw_tree(facets);
     let mut search = FlawSearch { skin: false, doubtful: false };
     let groups = facet_groups(facets, &tree);

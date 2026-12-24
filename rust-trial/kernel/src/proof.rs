@@ -1,7 +1,8 @@
-//! `proven_made` of `cad/sweep_proof.blood`: the result of a Boolean once more, as a file would hold it
+//! `cad/sweep_proof.blood`: a result once more, as a file would hold it
 
 use crate::bounds::Bounds;
-use crate::fold::fold_in_file;
+use crate::fault::Fault;
+use crate::fold::{Sides, axis_parts, file_facet, fold_in_file, folded_among};
 use crate::math::{V3, v3};
 use crate::solid::{ShapeError, Solid};
 use crate::tolerance::{REACH, SPECK};
@@ -49,6 +50,39 @@ fn line_axis(n: V3, size: V3) -> usize {
     best
 }
 
+/// A number that is the same for a triangle from each of its corners
+fn triangle_key(t: [V3; 3]) -> usize {
+    let mut sum: u64 = 0;
+    for p in t {
+        let part = |x: f64, by: u64| (x + 0.0).to_bits().wrapping_mul(by);
+        let k = part(p.x, 0x9e37_79b9_7f4a_7c15) ^ part(p.y, 0xc2b2_ae3d_27d4_eb4f) ^ part(p.z, 0x1656_67b1_9e37_79f9);
+        sum = sum.wrapping_add((k ^ k >> 29).wrapping_mul(0xbf58_476d_1ce4_e5b9));
+    }
+    (sum ^ sum >> 32) as usize
+}
+
+fn is_same_triangle(a: [V3; 3], b: [V3; 3]) -> bool {
+    (0..3).any(|k| a[0] == b[k] && a[1] == b[(k + 1) % 3] && a[2] == b[(k + 2) % 3])
+}
+
+impl Sides {
+    /// Whether any chosen triangle can lie across from this one
+    fn may_face(&self, at: [V3; 3], middle: V3, near: Bounds) -> bool {
+        let room = Bounds::of(&at);
+        let room = Bounds { low: room.low.minus(middle), high: room.high.minus(middle) }.grown(SPECK);
+        if !room.touches(&near) {
+            return false;
+        }
+        let n = at[1].minus(at[0]).cross(at[2].minus(at[0]));
+        let parts = axis_parts(n.times(-1.0));
+        let most = 0.6 * n.x.abs().max(n.y.abs()).max(n.z.abs());
+        self.trees
+            .iter()
+            .zip(parts)
+            .any(|(tree, part)| part >= most && tree.nodes.first().is_some_and(|n| n.bounds.touches(&room)))
+    }
+}
+
 /// The triangles that a line can meet, with their normals and a tree over them
 struct Row {
     chosen: Vec<usize>,
@@ -67,11 +101,102 @@ impl Solid {
         Ok(self)
     }
 
+    /// The same for a solid that differs from a proven one only near `room`
+    pub(crate) fn proven_near(self, before: &Solid, room: Bounds) -> Result<Solid, ShapeError> {
+        if self.folds_since(before) || !self.is_layered_in(room.grown(SPECK)) {
+            return Err(ShapeError::Tangled);
+        }
+        Ok(self)
+    }
+
+    pub(crate) fn is_sound(&self) -> Result<bool, Fault> {
+        Ok(!self.crosses_itself()? && !self.folds_in_file() && self.is_layered_in(self.bounds()))
+    }
+
+    fn in_file(&self, t: usize, middle: V3) -> [V3; 3] {
+        self.triangle(t).map(|p| rounded_from(p, middle))
+    }
+
     fn folds_in_file(&self) -> bool {
         let middle = self.bounds().center();
-        let places: Vec<[V3; 3]> =
-            (0..self.triangle_count()).map(|t| self.triangle(t).map(|p| rounded_from(p, middle))).collect();
+        let places: Vec<[V3; 3]> = (0..self.triangle_count()).map(|t| self.in_file(t, middle)).collect();
         fold_in_file(&places, &self.pair).is_some()
+    }
+
+    /// Looks for folds only among triangles that `before` did not have and what lies beside or across from them
+    fn folds_since(&self, before: &Solid) -> bool {
+        let middle = self.bounds().center();
+        if middle.minus(before.bounds().center()).len() > 0.0 {
+            return self.folds_in_file();
+        }
+        let fresh = self.fresh_since(before);
+        let none = fresh.len();
+        let mut chosen: Vec<usize> = (0..none).filter(|&t| fresh[t]).collect();
+        let mut place = vec![none; none];
+        for (i, &t) in chosen.iter().enumerate() {
+            place[t] = i;
+        }
+        let mut facets: Vec<_> = chosen.iter().map(|&t| file_facet(self.in_file(t, middle))).collect();
+        let mut sides = Sides::of(&facets);
+        let near = facets.iter().fold(Bounds::none(), |b, f| b.join(f.file_box()));
+        for i in 0..chosen.len() {
+            for h in 3 * chosen[i]..3 * chosen[i] + 3 {
+                let t = self.pair[h] / 3;
+                if place[t] == none {
+                    place[t] = chosen.len();
+                    chosen.push(t);
+                    facets.push(file_facet(self.in_file(t, middle)));
+                }
+            }
+        }
+        let mut found = vec![];
+        for t in 0..none {
+            if place[t] != none || !sides.may_face(self.triangle(t), middle, near) {
+                continue;
+            }
+            let f = file_facet(self.in_file(t, middle));
+            sides.collect_opposite(&f, &mut found);
+            if !found.is_empty() {
+                place[t] = chosen.len();
+                chosen.push(t);
+                facets.push(f);
+            }
+        }
+        let mut pair = vec![];
+        for &t in &chosen {
+            for h in 3 * t..3 * t + 3 {
+                let other = self.pair[h];
+                let at = place[other / 3];
+                pair.push(if at == none { pair.len() } else { 3 * at + other % 3 });
+            }
+        }
+        folded_among(&facets, &pair, &vec![0; facets.len()], 1).is_some() && self.folds_in_file()
+    }
+
+    /// Which triangles are not in `before`
+    fn fresh_since(&self, before: &Solid) -> Vec<bool> {
+        let mut size = 16;
+        while size < 2 * before.triangle_count() {
+            size *= 2;
+        }
+        let mut table = vec![0; size];
+        for t in 0..before.triangle_count() {
+            let mut at = triangle_key(before.triangle(t)) & (size - 1);
+            while table[at] != 0 {
+                at = (at + 1) & (size - 1);
+            }
+            table[at] = t + 1;
+        }
+        (0..self.triangle_count())
+            .map(|t| {
+                let own = self.triangle(t);
+                let mut at = triangle_key(own) & (size - 1);
+                while table[at] != 0 && !is_same_triangle(own, before.triangle(table[at] - 1)) {
+                    at = (at + 1) & (size - 1);
+                }
+                table[at] == 0
+            })
+            .collect()
     }
 
     fn lookout(&self, t: usize) -> V3 {

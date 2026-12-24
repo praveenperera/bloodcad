@@ -7,3 +7,14 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+
+[lints.clippy]
+# `!(x <= most)` also refuses a number that is not one, which `x > most` would let through
+neg_cmp_op_on_partial_ord = "allow"
+# a clamp keeps what is not a number, and `max` then `min` turns it into the lower end
+manual_clamp = "allow"
+# sides and corners go by number in several lists at once, as in the code this follows
+needless_range_loop = "allow"

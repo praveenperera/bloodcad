@@ -4,7 +4,7 @@ use crate::math::{ORIGIN, V3, v3};
 
 /// A number kept without rounding, as a sum of floats that do not overlap, smallest first
 #[derive(Clone)]
-struct Expansion {
+pub(crate) struct Expansion {
     parts: Vec<f64>,
 }
 
@@ -30,7 +30,7 @@ pub fn two_product(a: f64, b: f64) -> (f64, f64) {
 }
 
 impl Expansion {
-    fn between(a: f64, b: f64) -> Expansion {
+    pub(crate) fn between(a: f64, b: f64) -> Expansion {
         let (x, y) = two_sum(a, -b);
         let mut parts = Vec::with_capacity(2);
         if y != 0.0 {
@@ -42,7 +42,7 @@ impl Expansion {
         Expansion { parts }
     }
 
-    fn plus_float(&mut self, b: f64) {
+    pub(crate) fn plus_float(&mut self, b: f64) {
         let mut q = b;
         let mut n = 0;
         for i in 0..self.parts.len() {
@@ -95,7 +95,7 @@ impl Expansion {
         sum
     }
 
-    fn sign(&self) -> i64 {
+    pub(crate) fn sign(&self) -> i64 {
         match self.parts.last() {
             None => 0,
             Some(&x) => {

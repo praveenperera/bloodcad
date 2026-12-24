@@ -1,0 +1,170 @@
+diff --git a/rust-trial/kernel/src/boolean.rs b/rust-trial/kernel/src/boolean.rs
+index 5103ffbf..86d463b5 100644
+--- a/rust-trial/kernel/src/boolean.rs
++++ b/rust-trial/kernel/src/boolean.rs
+@@ -411,6 +411,7 @@ fn proven_clean(raw: &Solid, fresh: &[bool]) -> Result<Settled, ShapeError> {
+         if !strict.tangled {
+             let mut solid = clean.solid;
+             solid.at_rest = speck == SPECK && clean.at_rest && !strict.doubtful;
++            solid.doubt = (0..clean.doubt.len()).filter(|&t| clean.doubt[t]).collect();
+             return Ok(Settled { solid, skin: strict.skin, changed: clean.changed });
+         }
+         if fair.is_some() {
+diff --git a/rust-trial/kernel/src/clean.rs b/rust-trial/kernel/src/clean.rs
+index 207752c9..eca29520 100644
+--- a/rust-trial/kernel/src/clean.rs
++++ b/rust-trial/kernel/src/clean.rs
+@@ -25,6 +25,17 @@ pub struct Cleaned {
+     pub solid: Solid,
+     pub changed: Vec<bool>,
+     pub at_rest: bool,
++    /// Triangles that the repairs never got done with
++    pub doubt: Vec<bool>,
++}
++
++/// How the small repairs ended
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum Tidy {
++    Done,
++    /// Some places turn back and forth. Their triangles are still awake
++    GaveUp,
++    TouchesItself,
+ }
+ 
+ /// Smallest height and unit normal of a triangle
+@@ -62,16 +73,16 @@ impl Solid {
+                 w.rouse(h);
+             }
+         }
+-        let mut is_tidy = w.tidy();
++        let mut tidy = w.tidy();
+         let mut at_rest = false;
+         for _ in 0..4 {
+             match w.flatten() {
+                 Folds::None => {
+-                    at_rest = is_tidy;
++                    at_rest = tidy != Tidy::TouchesItself;
+                     break;
+                 }
+                 Folds::Kept => break,
+-                Folds::Filled => is_tidy = w.tidy(),
++                Folds::Filled => tidy = w.tidy(),
+             }
+         }
+         w.finish(&self.faces, at_rest)
+@@ -130,7 +141,7 @@ impl Workshop {
+         }
+     }
+ 
+-    fn tidy(&mut self) -> bool {
++    fn tidy(&mut self) -> Tidy {
+         for _ in 0..10 {
+             let mut done = false;
+             for _ in 0..20 {
+@@ -140,7 +151,7 @@ impl Workshop {
+                 }
+             }
+             if !self.has_twins() {
+-                return done;
++                return if done { Tidy::Done } else { Tidy::GaveUp };
+             }
+             let mut cut = false;
+             for h in 0..self.corners.len() {
+@@ -152,7 +163,7 @@ impl Workshop {
+                 break;
+             }
+         }
+-        false
++        Tidy::TouchesItself
+     }
+ 
+     fn has_twins(&self) -> bool {
+@@ -564,13 +575,14 @@ impl Workshop {
+     fn finish(&self, faces: &Faces, at_rest: bool) -> Option<Cleaned> {
+         let s = self.packed(faces);
+         let changed: Vec<bool> = (0..self.gone.len()).filter(|&t| !self.gone[t]).map(|t| self.changed[t]).collect();
++        let doubt: Vec<bool> = (0..self.gone.len()).filter(|&t| !self.gone[t]).map(|t| self.awake[t]).collect();
+         if s.corners.is_empty() {
+             return None;
+         }
+         let (shell, count) = s.shells();
+         let thin = s.thin_shells(&shell, count, self.speck);
+         if !thin.contains(&true) {
+-            return Some(Cleaned { solid: s, changed, at_rest });
++            return Some(Cleaned { solid: s, changed, at_rest, doubt });
+         }
+         let rest = Workshop {
+             points: s.points.clone(),
+@@ -589,7 +601,8 @@ impl Workshop {
+             return None;
+         }
+         let changed = (0..shell.len()).filter(|&t| !thin[shell[t]]).map(|t| changed[t]).collect();
+-        Some(Cleaned { solid: kept, changed, at_rest })
++        let doubt = (0..shell.len()).filter(|&t| !thin[shell[t]]).map(|t| doubt[t]).collect();
++        Some(Cleaned { solid: kept, changed, at_rest, doubt })
+     }
+ 
+     fn packed(&self, faces: &Faces) -> Solid {
+diff --git a/rust-trial/kernel/src/near.rs b/rust-trial/kernel/src/near.rs
+index e973374e..87a0677a 100644
+--- a/rust-trial/kernel/src/near.rs
++++ b/rust-trial/kernel/src/near.rs
+@@ -273,7 +273,9 @@ impl Assembly {
+             }
+         }
+         let mut at = 0;
++        let mut doubts = whole.doubt.iter().peekable();
+         for t in 0..count {
++            let in_doubt = !whole.at_rest || doubts.next_if_eq(&&t).is_some();
+             let name = FaceNumber { index: names + whole.faces.of[t].index };
+             if at < near.triangles.len() && near.triangles[at] == t {
+                 self.copy.push(NO_COPY);
+@@ -284,7 +286,7 @@ impl Assembly {
+                         self.corners.push(c);
+                     }
+                     self.of.push(name);
+-                    self.fresh.push(!whole.at_rest || !old[at]);
++                    self.fresh.push(in_doubt || !old[at]);
+                     next += 1;
+                 }
+                 at += 1;
+@@ -300,7 +302,7 @@ impl Assembly {
+                 self.corners.push(place + whole.corners[3 * t + (k + 3 - turn) % 3]);
+             }
+             self.of.push(name);
+-            self.fresh.push(!whole.at_rest);
++            self.fresh.push(in_doubt);
+         }
+     }
+ 
+diff --git a/rust-trial/kernel/src/solid.rs b/rust-trial/kernel/src/solid.rs
+index 07aaf732..d33f876b 100644
+--- a/rust-trial/kernel/src/solid.rs
++++ b/rust-trial/kernel/src/solid.rs
+@@ -21,6 +21,8 @@ pub struct Solid {
+     pub(crate) pair: Vec<usize>,
+     pub(crate) faces: Faces,
+     pub(crate) at_rest: bool,
++    /// Triangles that need another look although the solid is at rest elsewhere, in order
++    pub(crate) doubt: Vec<usize>,
+ }
+ 
+ /// The next side of the same triangle
+@@ -57,7 +59,7 @@ impl Solid {
+             }
+         }
+         assert!(faces.of.len() * 3 == fresh.len());
+-        Solid { points: kept, corners: fresh, pair, faces, at_rest: false }
++        Solid { points: kept, corners: fresh, pair, faces, at_rest: false, doubt: vec![] }
+     }
+ 
+     /// The same solid with a word on whether a Boolean cleaned it already, as a file of a trusted source has it
+@@ -83,7 +85,7 @@ impl Solid {
+     }
+     /// Whether a Boolean cleaned this very surface and found nothing more to do
+     pub fn is_at_rest(&self) -> bool {
+-        self.at_rest
++        self.at_rest && self.doubt.is_empty()
+     }
+     /// How many face numbers the solid has given out
+     pub fn face_count(&self) -> usize {

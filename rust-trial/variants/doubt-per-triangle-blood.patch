@@ -1,0 +1,149 @@
+diff --git a/cad/boolean.blood b/cad/boolean.blood
+index ed532883..cb1651ac 100644
+--- a/cad/boolean.blood
++++ b/cad/boolean.blood
+@@ -262,6 +262,7 @@ fn proven_clean(raw: Solid, fresh: [bool]) -> Settled fails { ShapeError } {
+         if !strict.tangled {
+             let solid = clean.solid
+             solid.at_rest = speck == SPECK && clean.at_rest && !strict.doubtful
++            solid.doubt = clean.doubt.clone()
+             return Settled { solid, skin: strict.skin, changed: clean.changed }
+         }
+         if fair is .Some(_) { continue }
+diff --git a/cad/boolean_clean.blood b/cad/boolean_clean.blood
+index d67ce46a..c6b2439f 100644
+--- a/cad/boolean_clean.blood
++++ b/cad/boolean_clean.blood
+@@ -23,8 +23,11 @@ struct Workshop {
+ }
+ 
+ /// A solid after cleaning. `changed` marks the triangles that may be new, and `at_rest` tells that cleaning again would
+-/// change nothing
+-struct Cleaned { solid: Solid, changed: Vec<bool>, at_rest: bool }
++/// change nothing, except around the triangles in `doubt`
++struct Cleaned { solid: Solid, changed: Vec<bool>, at_rest: bool, doubt: Vec<u64> }
++
++/// How the small repairs ended. After `GaveUp` some places turn back and forth, and their triangles are still awake
++@derive(Copy, Eq) enum Tidy { Done, GaveUp, TouchesItself }
+ 
+ /// Removes specks, flat slivers and points that lie inside a flat face or along a straight edge
+ ///
+@@ -50,18 +53,18 @@ fn Solid.cleaned_near(s: Solid, fresh: [bool], speck: f64) -> Option<Cleaned> {
+             w.rouse(h)
+         }
+     }
+-    let is_tidy = w.tidy()
++    let tidy = w.tidy()
+     // only a last look that finds no fold puts the surface at rest
+     let at_rest = false
+     // filling a face again can uncover new specks, and removing those another fold
+     for _ in 0..4 {
+         match w.flatten() {
+             .None => {
+-                at_rest = is_tidy
++                at_rest = tidy != .TouchesItself
+                 break
+             }
+             .Kept => { break }
+-            .Filled => { is_tidy = w.tidy() }
++            .Filled => { tidy = w.tidy() }
+         }
+     }
+     w.finish(s.faces, at_rest)
+@@ -82,8 +85,8 @@ fn Workshop.rouse(mut w: Workshop, h: u64) {
+     }
+ }
+ 
+-/// Repeats the small repairs until none applies. Returns whether it came to that
+-fn Workshop.tidy(mut w: Workshop) -> bool {
++/// Repeats the small repairs until none applies
++fn Workshop.tidy(mut w: Workshop) -> Tidy {
+     // every change removes a triangle, a sliver or an overlap, the limits only guard against
+     // rounding that lets repairs undo each other
+     for _ in 0..10 {
+@@ -95,12 +98,12 @@ fn Workshop.tidy(mut w: Workshop) -> bool {
+             }
+         }
+         // with all specks gone, a doubled edge is a real place where the surface touches itself
+-        if !w.has_twins() { return done }
++        if !w.has_twins() { return if done { Tidy.Done } else { Tidy.GaveUp } }
+         let cut = false
+         for h in 0..w.corners.len() { if !w.gone[h / 3] && w.untangle(h, std.f64.INFINITY) { cut = true } }
+         if !cut { break }
+     }
+-    false
++    .TouchesItself
+ }
+ 
+ /// Whether any two points have more than one edge between them, or two triangles lie back to back
+@@ -460,17 +463,19 @@ fn Workshop.swap_edge(mut w: Workshop, h: u64, first: FaceNumber, second: FaceNu
+ fn Workshop.finish(w: Workshop, faces: Faces, at_rest: bool) -> Option<Cleaned> {
+     let s = w.packed(faces)
+     let changed = [w.changed[t] for t in 0..w.gone.len() if !w.gone[t]]
++    let awake = [w.awake[t] for t in 0..w.gone.len() if !w.gone[t]]
+     if s.corners.len() == 0 { return .None }
+     let (shell, count) = s.shells()
+     let thin = s.thin_shells(shell, count, w.speck)
+-    if !thin.contains(true) { return .Some(Cleaned { solid: s, changed, at_rest }) }
++    if !thin.contains(true) { return .Some(Cleaned { solid: s, changed, at_rest, doubt: [t for t in 0..awake.len() if awake[t]] }) }
+     let rest = Workshop {
+         points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(),
+         face: s.faces.of.clone(), gone: [thin[i] for i in shell], awake: [], changed: [], witness: 0, speck: w.speck, level: w.level,
+     }
+     let kept = rest.packed(faces)
+     if kept.corners.len() == 0 { return .None }
+-    .Some(Cleaned { solid: kept, changed: [changed[t] for t in 0..shell.len() if !thin[shell[t]]], at_rest })
++    let still = [awake[t] for t in 0..shell.len() if !thin[shell[t]]]
++    .Some(Cleaned { solid: kept, changed: [changed[t] for t in 0..shell.len() if !thin[shell[t]]], at_rest, doubt: [t for t in 0..still.len() if still[t]] })
+ }
+ 
+ /// Which surfaces are thinner than a speck all over
+diff --git a/cad/boolean_near.blood b/cad/boolean_near.blood
+index 36fd446d..d928a886 100644
+--- a/cad/boolean_near.blood
++++ b/cad/boolean_near.blood
+@@ -199,7 +199,10 @@ fn Assembly.add(mut a: Assembly, whole: Solid, near: Cutout, keeps: bool, woven:
+     let place = a.points.len()
+     if copies { for p in whole.points { a.points.push(p) } }
+     let at: u64 = 0
++    let next_doubt: u64 = 0
+     for t in 0..count {
++        let in_doubt = !whole.at_rest || next_doubt < whole.doubt.len() && whole.doubt[next_doubt] == t
++        if whole.at_rest && in_doubt { next_doubt += 1 }
+         let name = FaceNumber { index: names + whole.faces.of[t].index }
+         if at < near.triangles.len() && near.triangles[at] == t {
+             a.copy.push(NO_COPY)
+@@ -208,7 +211,7 @@ fn Assembly.add(mut a: Assembly, whole: Solid, near: Cutout, keeps: bool, woven:
+                 a.row.push(a.of.len())
+                 for h in (3 * next)..(3 * next + 3) { a.corners.push(woven[h]) }
+                 a.of.push(name)
+-                a.fresh.push(!whole.at_rest || !old[at])
++                a.fresh.push(in_doubt || !old[at])
+                 next += 1
+             }
+             at += 1
+@@ -222,7 +225,7 @@ fn Assembly.add(mut a: Assembly, whole: Solid, near: Cutout, keeps: bool, woven:
+         a.copy.push(3 * a.of.len() + turn)
+         for k in 0..3 { a.corners.push(place + whole.corners[3 * t + (k + 3 - turn) % 3]) }
+         a.of.push(name)
+-        a.fresh.push(!whole.at_rest)
++        a.fresh.push(in_doubt)
+     }
+ }
+ 
+diff --git a/cad/solid.blood b/cad/solid.blood
+index a647a455..0a556c06 100644
+--- a/cad/solid.blood
++++ b/cad/solid.blood
+@@ -10,8 +10,9 @@ namespace cad
+ ///
+ /// `at_rest` says that a Boolean cleaned this very surface, found nothing more to do anywhere and no flaw. The next
+ /// Boolean then looks only at what it changes. Only `proven_clean` may say so, and any other change of a solid takes
+-/// it back
+-pub struct Solid { priv points: Vec<V3>, priv corners: Vec<u64>, priv pair: Vec<u64>, priv faces: Faces, priv at_rest: bool }
++/// it back. `doubt` holds the triangles that need another look all the same, in order, where the small repairs turned the same
++/// edges back and forth
++pub struct Solid { priv points: Vec<V3>, priv corners: Vec<u64>, priv pair: Vec<u64>, priv faces: Faces, priv at_rest: bool, priv doubt: Vec<u64> = [] }
+ 
+ /// The same triangles with other face numbers. Without a border between them, faces may have points to clean away
+ fn Solid.with_faces(move s: Solid, move faces: Faces) -> Solid { Solid { faces, at_rest: false, ..s } }

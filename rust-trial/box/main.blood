@@ -1,0 +1,95 @@
+namespace box_trial
+
+const USAGE: str = "usage: box_trial FONT TEXT ROUNDS FOLDER"
+
+
+
+const WIDTH: f64 = 100.0
+const DEPTH: f64 = 60.0
+const HEIGHT: f64 = 40.0
+const WALL: f64 = 2.4
+const CORNER: f64 = 8.0
+
+fn up(z: f64) -> cad.Affine { cad.Affine.shift(cad.v3(0.0, 0.0, z)) }
+
+/// The time of each step in microseconds
+struct Laps { names: Vec<str>, times: Vec<u64>, last: u64 }
+
+fn Laps.start() -> Laps { Laps { names: [], times: [], last: std.perf.now_ns() } }
+fn Laps.lap(mut l: Laps, name: str) {
+    let now = std.perf.now_ns()
+    l.names.push(name.clone())
+    l.times.push((now - l.last) / 1000)
+    l.last = now
+}
+
+/// A box of 100 x 60 x 40 mm with rounded edges, four posts for screws, a seat for a lid and letters in its front
+fn shape(font: [u8], text: str, mut laps: Laps) -> cad.Solid
+fails { cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.FontError, cad.TextError } {
+    let front = -DEPTH / 2.0
+    let block = cad.Loop.rounded_rectangle(WIDTH, DEPTH, CORNER)?.drawing()?.extrude(HEIGHT)?
+    let hollow = cad.Loop.rounded_rectangle(WIDTH - 2.0 * WALL, DEPTH - 2.0 * WALL, CORNER - WALL)?.drawing()?.extrude(HEIGHT)?.moved(up(WALL))?
+    laps.lap("extrude")
+    let outer = cad.fillet(block, block.edges_at([cad.v3(0.0, front, 0.0), cad.v3(0.0, front, HEIGHT)])?, 1.0)?
+    let inner = cad.fillet(hollow, hollow.edges_at([cad.v3(0.0, front + WALL, WALL)])?, 2.0)?
+    laps.lap("round")
+    let body = cad.cut(outer, inner)?
+    laps.lap("hollow")
+    let (x, y) = (WIDTH / 2.0 - WALL - 4.0, DEPTH / 2.0 - WALL - 4.0)
+    let corners: Vec<cad.Affine2> = [cad.Affine2.shift(i * x, j * y) for (i, j) in [(-1.0f64, -1.0f64), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]]
+    let post = cad.Loop.circle(3.5)?.drawing()?.cut(cad.Loop.circle(1.25)?.drawing()?)?
+    body = cad.union(body, post.copies(corners)?.extrude(30.0)?.moved(up(WALL / 2.0))?)?
+    laps.lap("posts")
+    let seat = cad.Loop.rounded_rectangle(WIDTH - WALL, DEPTH - WALL, CORNER - WALL / 2.0)?.drawing()?.extrude(4.0)?.moved(up(HEIGHT - 2.0))?
+    body = cad.cut(body, seat)?
+    laps.lap("seat")
+    let words = cad.Font.parse(font.to_vec())?.draw(text, .{ size: 14.0 })?.centered(cad.v2(0.0, HEIGHT / 2.0))?
+    laps.lap("letters")
+    body = body.punch(words.on(cad.Plane.named(.Xz, -front)?), .{ depth: .Some(0.6) })?
+    laps.lap("engrave")
+    body
+}
+
+/// The files of one box: the mesh alone, and the project for a slicer
+fn files(body: cad.Solid, mut laps: Laps) -> Vec<print.File> fails { cad.StlError, print.Error } {
+    let stl = body.to_stl()?
+    laps.lap("stl")
+    let mesh = print.Mesh.of(body)?
+    laps.lap("mesh")
+    let part = print.Part.new(print.PartId.new("box")?, move mesh, print.STILL, print.STILL)?
+    let project = print.Project.new("box", print.Bed.new(256.0, 256.0)?, [print.Plate.new("box", [part])?])?
+    let out = project.threemf_files()?
+    laps.lap("3mf")
+    out.push(print.File.new("box.stl", move stl)?)
+    out
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() != 4 {
+            std.sys.Stdio.eprintln(USAGE)
+            return 2
+        }
+        let done = try { work(args)? } catch { _ => { std.sys.Stdio.eprintln("the box failed"); return 1 } }
+        done
+    }
+}
+
+fn work(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio }
+fails { cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.FontError, cad.TextError, cad.StlError, print.Error, std.sys.IoError, std.Malformed, std.Overflow } {
+    let font = std.sys.Fs.read(args[0])?
+    let rounds = std.num.parse_u64(args[2])?
+    for i in 0..rounds {
+        let laps = Laps.start()
+        let body = shape(font, args[1], mut laps)?
+        let out = files(body, mut laps)?
+        let parts: Vec<str> = ["\"${laps.names[k]}\":${laps.times[k]}" for k in 0..laps.names.len()]
+        std.sys.Stdio.write_out("{${std.text.join(parts, ",")},\"triangles\":${body.triangle_count()},\"volume\":${body.volume()}}\n")?
+        if i + 1 == rounds {
+            std.sys.Fs.make_dir_all(args[3])?
+            for f in out { std.sys.Fs.write("${args[3]}/${f.path().replace("/", "-")}", f.bytes().to_vec())? }
+        }
+    }
+    0
+}

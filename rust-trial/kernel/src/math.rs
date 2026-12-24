@@ -62,6 +62,15 @@ impl V2 {
     pub fn len(self) -> f64 {
         hypot(self.x, self.y)
     }
+    /// A quarter turn to the left
+    #[inline]
+    pub fn left(self) -> V2 {
+        v2(-self.y, self.x)
+    }
+    /// Whether both parts are numbers within reach
+    pub fn in_reach(self) -> bool {
+        self.x.abs() <= REACH && self.y.abs() <= REACH
+    }
 }
 
 impl V3 {

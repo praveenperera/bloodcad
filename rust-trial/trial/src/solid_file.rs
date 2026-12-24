@@ -217,7 +217,7 @@ impl Writer {
         }
     }
 
-    /// What a Boolean gave: 0 and the solid, 1 for nothing, 2 for a refusal
+    /// What a Boolean gave: 0 and the solid, 1 for nothing, 2 for any refusal
     pub fn answer(&mut self, a: &Result<Solid, ShapeError>) {
         match a {
             Ok(s) => {
@@ -225,7 +225,7 @@ impl Writer {
                 self.solid(s);
             }
             Err(ShapeError::Nothing) => self.whole(1),
-            Err(ShapeError::Tangled) => self.whole(2),
+            Err(_) => self.whole(2),
         }
     }
 }

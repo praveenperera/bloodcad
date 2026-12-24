@@ -16,9 +16,18 @@ const MOST_OPPOSITE: usize = 128;
 
 /// Whether a wall, a gap or an edge is too thin for a file, and where
 pub fn fold_in_file(at: &[[V3; 3]], pair: &[usize]) -> Option<V3> {
-    let facets: Vec<Facet> = at.iter().map(|&t| facet_of(t, SPECK.max(grain(t)))).collect();
+    let facets: Vec<Facet> = at.iter().map(|&t| file_facet(t)).collect();
+    folded_at(&facets, pair)
+}
+
+pub fn folded_at(facets: &[Facet], pair: &[usize]) -> Option<V3> {
     let (shell, count) = shells_of(pair);
-    folded_among(&facets, pair, &shell, count)
+    folded_among(facets, pair, &shell, count)
+}
+
+/// A triangle as a file holds it, with a depth that its numbers can still tell apart
+pub fn file_facet(t: [V3; 3]) -> Facet {
+    facet_of(t, SPECK.max(grain(t)))
 }
 
 fn grain(t: [V3; 3]) -> f64 {
@@ -41,11 +50,11 @@ fn least_depth(blur: V3, n: V3) -> f64 {
     (SPECK * n.len()).max(v3(blur.x * n.x, blur.y * n.y, blur.z * n.z).len())
 }
 
-fn axis_parts(n: V3) -> [f64; 6] {
+pub(crate) fn axis_parts(n: V3) -> [f64; 6] {
     [n.x, -n.x, n.y, -n.y, n.z, -n.z]
 }
 
-fn folded_among(facets: &[Facet], pair: &[usize], shell: &[usize], count: usize) -> Option<V3> {
+pub(crate) fn folded_among(facets: &[Facet], pair: &[usize], shell: &[usize], count: usize) -> Option<V3> {
     let is_needle: Vec<bool> = facets.iter().map(Facet::is_needle).collect();
     let mut has_turned = vec![false; count];
     for (h, &g) in pair.iter().enumerate() {
@@ -137,15 +146,15 @@ fn lost_wall_between(facets: &[Facet], pair: &[usize], shell: &[usize], count: u
 }
 
 /// The triangles in six groups, by the axis that they face the most
-struct Sides {
-    trees: Vec<BoxTree>,
+pub(crate) struct Sides {
+    pub(crate) trees: Vec<BoxTree>,
     numbers: Vec<Vec<usize>>,
     stack: Vec<usize>,
     near: Vec<usize>,
 }
 
 impl Sides {
-    fn of(facets: &[Facet]) -> Sides {
+    pub(crate) fn of(facets: &[Facet]) -> Sides {
         let mut numbers: Vec<Vec<usize>> = (0..6).map(|_| vec![]).collect();
         for (t, f) in facets.iter().enumerate() {
             let parts = axis_parts(f.normal);
@@ -205,7 +214,7 @@ impl Sides {
         }
     }
 
-    fn collect_opposite(&mut self, f: &Facet, found: &mut Vec<usize>) {
+    pub(crate) fn collect_opposite(&mut self, f: &Facet, found: &mut Vec<usize>) {
         found.clear();
         let probe = f.file_box();
         let wanted = f.groups_across();
@@ -347,7 +356,7 @@ impl Facet {
     fn is_needle(&self) -> bool {
         self.height <= 1.5 * self.deep
     }
-    fn file_box(&self) -> Bounds {
+    pub(crate) fn file_box(&self) -> Bounds {
         Bounds::of(&self.at).grown(self.deep)
     }
 

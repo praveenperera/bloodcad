@@ -104,7 +104,7 @@ fn turns_around_by(s: &[[V3; 3]], tree: &BoxTree, inner: &[[V3; 3]]) -> i64 {
     (sum / (4.0 * std::f64::consts::PI)).round() as i64
 }
 
-fn solid_angle(t: [V3; 3], p: V3) -> f64 {
+pub(crate) fn solid_angle(t: [V3; 3], p: V3) -> f64 {
     let a = t[0].minus(p);
     let b = t[1].minus(p);
     let c = t[2].minus(p);

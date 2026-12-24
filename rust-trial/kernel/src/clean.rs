@@ -593,21 +593,27 @@ impl Workshop {
     }
 
     fn packed(&self, faces: &Faces) -> Solid {
-        let mut fresh = vec![];
-        let mut corners = vec![];
-        for h in 0..self.corners.len() {
-            fresh.push(corners.len());
-            if !self.gone[h / 3] {
-                corners.push(self.corners[h]);
-            }
-        }
-        let mut pair = vec![];
-        for h in 0..self.corners.len() {
-            if !self.gone[h / 3] {
-                pair.push(fresh[self.pair[h]]);
-            }
-        }
-        let of = (0..self.gone.len()).filter(|&t| !self.gone[t]).map(|t| self.face[t]).collect();
-        Solid::from_sides(&self.points, &corners, pair, faces.with_triangles(of))
+        let named = Faces { of: self.face.clone(), ..faces.clone() };
+        packed(&self.points, &self.corners, &self.pair, &named, &self.gone)
     }
+}
+
+/// A solid without the triangles that are gone. No other may lie beside one of them
+pub fn packed(points: &[V3], all: &[usize], pairs: &[usize], faces: &Faces, gone: &[bool]) -> Solid {
+    let mut fresh = vec![];
+    let mut corners = vec![];
+    for h in 0..all.len() {
+        fresh.push(corners.len());
+        if !gone[h / 3] {
+            corners.push(all[h]);
+        }
+    }
+    let mut pair = vec![];
+    for h in 0..all.len() {
+        if !gone[h / 3] {
+            pair.push(fresh[pairs[h]]);
+        }
+    }
+    let of = (0..gone.len()).filter(|&t| !gone[t]).map(|t| faces.of[t]).collect();
+    Solid::from_sides(points, &corners, pair, faces.with_triangles(of))
 }

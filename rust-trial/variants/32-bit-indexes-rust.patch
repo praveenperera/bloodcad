@@ -1,0 +1,1173 @@
+--- a/rust-trial/kernel/src/boolean.rs
++++ b/rust-trial/kernel/src/boolean.rs
+@@ -189,8 +189,8 @@
+         if !s.leads(h) {
+             continue;
+         }
+-        let from = s.corners[h];
+-        let to = s.corners[after(h)];
++        let from = s.corners.at(h);
++        let to = s.corners.at(after(h));
+         let left = h / 3 + number.faces;
+         let right = if let Some(g) = s.pair[h] { g / 3 + number.faces } else { number.outside };
+         if at == hits.all.len() || hits.all[at].edge != h {
+@@ -199,7 +199,7 @@
+                 let a = kept.first[from] + i;
+                 let b = kept.first[to] + i;
+                 if s.pair[h].is_none() {
+-                    let side = number.sides + whole.pair[s.side_in_whole(h)];
++                    let side = number.sides + whole.pair.at(s.side_in_whole(h));
+                     seams.rims.push(Rim { seam: 2 * seams.all.len() + 1, side });
+                 }
+                 seams.all.push(if n > 0 {
+@@ -248,7 +248,7 @@
+ impl Seams {
+     fn borrow(&mut self, s: &Cutout, edge: (usize, usize), kept: &Kept, number: Numbering) {
+         let (side, h) = edge;
+-        let (from, to) = (s.corners[after(h)], s.corners[h]);
++        let (from, to) = (s.corners.at(after(h)), s.corners.at(h));
+         if kept.times[from] == 0 {
+             return;
+         }
+--- a/rust-trial/kernel/src/clean.rs
++++ b/rust-trial/kernel/src/clean.rs
+@@ -1,5 +1,6 @@
+ //! `cad/boolean_clean.blood`
+ 
++use crate::ids::Ids;
+ use crate::faces::{FaceNumber, Faces};
+ use crate::flatten::Folds;
+ use crate::math::V3;
+@@ -9,8 +10,8 @@
+ /// A mesh being edited in place. Removed triangles stay in the arrays with `gone` set
+ pub struct Workshop {
+     pub points: Vec<V3>,
+-    pub corners: Vec<usize>,
+-    pub pair: Vec<usize>,
++    pub corners: Ids,
++    pub pair: Ids,
+     pub face: Vec<FaceNumber>,
+     pub gone: Vec<bool>,
+     pub awake: Vec<bool>,
+@@ -55,10 +56,10 @@
+         if fresh.iter().any(|f| !f) {
+             let mut known = vec![false; self.points.len()];
+             for h in 0..self.corners.len() {
+-                if !fresh[h / 3] || known[self.corners[h]] {
++                if !fresh[h / 3] || known[self.corners.at(h)] {
+                     continue;
+                 }
+-                known[self.corners[h]] = true;
++                known[self.corners.at(h)] = true;
+                 w.rouse(h);
+             }
+         }
+@@ -122,8 +123,8 @@
+         let mut k = h;
+         loop {
+             self.awake[k / 3] = true;
+-            self.awake[self.pair[after(k)] / 3] = true;
+-            k = after(self.pair[k]);
++            self.awake[self.pair.at(after(k)) / 3] = true;
++            k = after(self.pair.at(k));
+             if k == h {
+                 break;
+             }
+@@ -159,20 +160,20 @@
+         let mut seen = vec![false; self.points.len()];
+         let mut from = vec![self.corners.len(); self.points.len()];
+         for h in 0..self.corners.len() {
+-            if self.gone[h / 3] || !self.changed[h / 3] || seen[self.corners[h]] {
++            if self.gone[h / 3] || !self.changed[h / 3] || seen[self.corners.at(h)] {
+                 continue;
+             }
+-            seen[self.corners[h]] = true;
++            seen[self.corners.at(h)] = true;
+             let mut k = h;
+             let mut around = 0;
+             loop {
+-                let to = self.corners[after(k)];
++                let to = self.corners.at(after(k));
+                 if from[to] == h {
+                     return true;
+                 }
+                 from[to] = h;
+                 around += 1;
+-                k = after(self.pair[k]);
++                k = after(self.pair.at(k));
+                 if k == h {
+                     break;
+                 }
+@@ -196,7 +197,7 @@
+                 continue;
+             }
+             let done = if self.edge(h).len() <= self.speck {
+-                self.merge(h, false) || self.merge(self.pair[h], false) || self.merge(h, true)
++                self.merge(h, false) || self.merge(self.pair.at(h), false) || self.merge(h, true)
+             } else if self.is_sliver(h) {
+                 self.turn(h) || self.pinch(h)
+             } else {
+@@ -210,7 +211,7 @@
+     }
+ 
+     pub fn at(&self, h: usize) -> V3 {
+-        self.points[self.corners[h]]
++        self.points[self.corners.at(h)]
+     }
+     pub fn edge(&self, h: usize) -> V3 {
+         self.at(after(h)).minus(self.at(h))
+@@ -230,7 +231,7 @@
+         let mut k = h;
+         loop {
+             sides.push(k);
+-            k = after(self.pair[k]);
++            k = after(self.pair.at(k));
+             if k == h {
+                 break;
+             }
+@@ -239,13 +240,13 @@
+     }
+ 
+     pub fn link(&mut self, a: usize, b: usize) {
+-        self.pair[a] = b;
+-        self.pair[b] = a;
++        self.pair.set(a, b);
++        self.pair.set(b, a);
+     }
+ 
+     /// Moves the start of side `h` onto its end, if the surface keeps its shape and stays closed
+     pub fn merge(&mut self, h: usize, speck: bool) -> bool {
+-        let g = self.pair[h];
++        let g = self.pair.at(h);
+         if g / 3 == h / 3 {
+             return speck && self.merge(if after(h) == g { before(h) } else { after(h) }, true);
+         }
+@@ -291,11 +292,11 @@
+             return false;
+         }
+         if !speck {
+-            let mine: Vec<usize> = fan.iter().map(|&k| self.corners[after(k)]).collect();
++            let mine: Vec<usize> = fan.iter().map(|&k| self.corners.at(after(k))).collect();
+             let mut shared = 0;
+             for k in self.fan(g) {
+                 for &m in &mine {
+-                    if self.corners[after(k)] == m {
++                    if self.corners.at(after(k)) == m {
+                         shared += 1;
+                     }
+                 }
+@@ -307,29 +308,29 @@
+                 return false;
+             }
+         }
+-        let end = self.corners[after(h)];
++        let end = self.corners.at(after(h));
+         for &k in &fan {
+-            self.corners[k] = end;
++            self.corners.set(k, end);
+         }
+         self.gone[h / 3] = true;
+         self.gone[g / 3] = true;
+         let mut live = vec![];
+         for k in [after(h), before(h), after(g), before(g)] {
+-            if !self.gone[self.pair[k] / 3] {
+-                live.push(self.pair[k]);
++            if !self.gone[self.pair.at(k) / 3] {
++                live.push(self.pair.at(k));
+             }
+         }
+         let mut across = vec![];
+         for &k in &live {
+-            let mut far = self.pair[k];
++            let mut far = self.pair.at(k);
+             while self.gone[far / 3] {
+                 let base = if far / 3 == h / 3 { h } else { g };
+-                far = self.pair[if far == after(base) { before(base) } else { after(base) }];
++                far = self.pair.at(if far == after(base) { before(base) } else { after(base) });
+             }
+             across.push(far);
+         }
+         for i in 0..live.len() {
+-            self.pair[live[i]] = across[i];
++            self.pair.set(live[i], across[i]);
+         }
+         self.rouse_around(&fan);
+         for &k in &live {
+@@ -339,11 +340,11 @@
+         }
+         let mut around = vec![];
+         for &k in &live {
+-            let from = if self.corners[k] == end { k } else { after(k) };
++            let from = if self.corners.at(k) == end { k } else { after(k) };
+             if around.is_empty() {
+                 around = self.fan(from);
+             }
+-            if self.corners[from] == end && !around.contains(&from) {
++            if self.corners.at(from) == end && !around.contains(&from) {
+                 self.renumber(from);
+             }
+         }
+@@ -358,7 +359,7 @@
+     fn is_corner_beside(&mut self, h: usize) -> bool {
+         let way = self.edge(h);
+         let last = self.witness;
+-        if self.corners[last] == self.corners[h] && !self.gone[last / 3] && self.faces_away(last, way) {
++        if self.corners.at(last) == self.corners.at(h) && !self.gone[last / 3] && self.faces_away(last, way) {
+             return true;
+         }
+         let mut k = h;
+@@ -371,7 +372,7 @@
+                 return true;
+             }
+             steps += 1;
+-            k = after(self.pair[k]);
++            k = after(self.pair.at(k));
+             if k == h {
+                 return false;
+             }
+@@ -391,7 +392,7 @@
+ 
+     fn keeps_borders(&self, h: usize, fan: &[usize]) -> bool {
+         let borders: Vec<usize> =
+-            fan.iter().copied().filter(|&k| self.face[k / 3] != self.face[self.pair[k] / 3]).collect();
++            fan.iter().copied().filter(|&k| self.face[k / 3] != self.face[self.pair.at(k) / 3]).collect();
+         if borders.is_empty() {
+             return true;
+         }
+@@ -404,15 +405,15 @@
+     }
+ 
+     fn untangle(&mut self, h: usize, longest: f64) -> bool {
+-        let mut work = vec![h, self.pair[h]];
++        let mut work = vec![h, self.pair.at(h)];
+         let mut changed = false;
+         while let Some(start) = work.pop() {
+             let t = start / 3;
+             if self.gone[t] {
+                 continue;
+             }
+-            let other = self.pair[start] / 3;
+-            if self.pair[after(start)] / 3 == other && self.pair[before(start)] / 3 == other {
++            let other = self.pair.at(start) / 3;
++            if self.pair.at(after(start)) / 3 == other && self.pair.at(before(start)) / 3 == other {
+                 self.gone[t] = true;
+                 self.gone[other] = true;
+                 changed = true;
+@@ -421,18 +422,18 @@
+             let fan = self.fan(start);
+             let mut twin = None;
+             for i in 0..fan.len() {
+-                if self.edge(fan[i]).len() > longest || self.corners[after(fan[i])] == self.corners[fan[i]] {
++                if self.edge(fan[i]).len() > longest || self.corners.at(after(fan[i])) == self.corners.at(fan[i]) {
+                     continue;
+                 }
+                 for j in i + 1..fan.len() {
+-                    if self.corners[after(fan[i])] == self.corners[after(fan[j])] {
++                    if self.corners.at(after(fan[i])) == self.corners.at(after(fan[j])) {
+                         twin = Some((fan[i], fan[j]));
+                     }
+                 }
+             }
+             let Some((a, b)) = twin else { continue };
+-            let a2 = self.pair[a];
+-            let b2 = self.pair[b];
++            let a2 = self.pair.at(a);
++            let b2 = self.pair.at(b);
+             self.link(a, b2);
+             self.link(b, a2);
+             self.renumber(b);
+@@ -454,7 +455,7 @@
+         self.points.push(self.at(h));
+         let fan = self.fan(h);
+         for &k in &fan {
+-            self.corners[k] = id;
++            self.corners.set(k, id);
+         }
+         self.rouse_around(&fan);
+     }
+@@ -478,7 +479,7 @@
+     }
+ 
+     fn turn(&mut self, h: usize) -> bool {
+-        let g = self.pair[h];
++        let g = self.pair.at(h);
+         let a = self.at(h);
+         let b = self.at(after(h));
+         let c = self.at(before(h));
+@@ -503,11 +504,11 @@
+         if self.edge(short).len() > 2.0 * self.speck {
+             return false;
+         }
+-        self.merge(short, true) || self.merge(self.pair[short], true)
++        self.merge(short, true) || self.merge(self.pair.at(short), true)
+     }
+ 
+     fn unfold(&mut self, h: usize) -> bool {
+-        let g = self.pair[h];
++        let g = self.pair.at(h);
+         let a = self.at(h);
+         let b = self.at(after(h));
+         let c = self.at(before(h));
+@@ -530,23 +531,23 @@
+     }
+ 
+     fn swap_edge(&mut self, h: usize, first: FaceNumber, second: FaceNumber) -> bool {
+-        let g = self.pair[h];
+-        let tip = self.corners[before(h)];
+-        let far = self.corners[before(g)];
++        let g = self.pair.at(h);
++        let tip = self.corners.at(before(h));
++        let far = self.corners.at(before(g));
+         if tip == far {
+             return false;
+         }
+         for k in self.fan(before(h)) {
+-            if self.corners[after(k)] == far {
++            if self.corners.at(after(k)) == far {
+                 return false;
+             }
+         }
+-        let bc = self.pair[after(h)];
+-        let ad = self.pair[after(g)];
++        let bc = self.pair.at(after(h));
++        let ad = self.pair.at(after(g));
+         let h1 = after(h);
+         let g1 = after(g);
+-        self.corners[h1] = far;
+-        self.corners[g1] = tip;
++        self.corners.set(h1, far);
++        self.corners.set(g1, tip);
+         self.link(h, ad);
+         self.link(g, bc);
+         self.link(h1, g1);
+@@ -594,17 +595,17 @@
+ 
+     fn packed(&self, faces: &Faces) -> Solid {
+         let mut fresh = vec![];
+-        let mut corners = vec![];
++        let mut corners = Ids::default();
+         for h in 0..self.corners.len() {
+             fresh.push(corners.len());
+             if !self.gone[h / 3] {
+-                corners.push(self.corners[h]);
++                corners.push(self.corners.at(h));
+             }
+         }
+-        let mut pair = vec![];
++        let mut pair = Ids::default();
+         for h in 0..self.corners.len() {
+             if !self.gone[h / 3] {
+-                pair.push(fresh[self.pair[h]]);
++                pair.push(fresh[self.pair.at(h)]);
+             }
+         }
+         let of = (0..self.gone.len()).filter(|&t| !self.gone[t]).map(|t| self.face[t]).collect();
+--- a/rust-trial/kernel/src/clip.rs
++++ b/rust-trial/kernel/src/clip.rs
+@@ -1,5 +1,6 @@
+ //! `cad/clip.blood`
+ 
++use crate::ids::Ids;
+ use crate::bounds::Bounds;
+ use crate::clip_ears::{Ear, EarIndex, Hindrance, Rating, runs_inside};
+ use crate::clip_holes::LoopIndex;
+@@ -20,7 +21,7 @@
+ /// Triangles with the sides that lie opposite each other
+ #[derive(Default)]
+ pub struct Weave {
+-    pub corners: Vec<usize>,
++    pub corners: Ids,
+     pub joins: Vec<(Side, Side)>,
+ }
+ 
+--- a/rust-trial/kernel/src/cross.rs
++++ b/rust-trial/kernel/src/cross.rs
+@@ -78,7 +78,7 @@
+ 
+     #[inline]
+     fn point_at(&self, h: usize, first: bool) -> usize {
+-        if first { self.p.corners[h] } else { self.q.corners[h] }
++        if first { self.p.corners.at(h) } else { self.q.corners.at(h) }
+     }
+     #[inline]
+     fn leads(&self, h: usize, first: bool) -> bool {
+@@ -233,7 +233,7 @@
+     }
+ 
+     fn still_at(&self, h: usize, first: bool) -> V3 {
+-        if first { self.p.at[self.p.corners[h]] } else { self.q.at[self.q.corners[h]] }
++        if first { self.p.at[self.p.corners.at(h)] } else { self.q.at[self.q.corners.at(h)] }
+     }
+ 
+     /// Every crossing of an edge of one solid with a triangle of the other
+@@ -294,8 +294,8 @@
+             if !own.stands(h) {
+                 continue;
+             }
+-            first[own.corners[h] + 1] += 1;
+-            first[own.corners[after(h)] + 1] += 1;
++            first[own.corners.at(h) + 1] += 1;
++            first[own.corners.at(after(h)) + 1] += 1;
+         }
+         for v in 0..n {
+             first[v + 1] += first[v];
+@@ -306,7 +306,7 @@
+             if !own.stands(h) {
+                 continue;
+             }
+-            for v in [own.corners[h], own.corners[after(h)]] {
++            for v in [own.corners.at(h), own.corners.at(after(h))] {
+                 sides[next[v]] = h;
+                 next[v] += 1;
+             }
+@@ -332,10 +332,10 @@
+                 while let Some(v) = work.pop() {
+                     for &h in &sides[first[v]..first[v + 1]] {
+                         let step = i64::from(change[h]);
+-                        let (to, value) = if own.corners[h] == v {
+-                            (own.corners[after(h)], result[v] - step)
++                        let (to, value) = if own.corners.at(h) == v {
++                            (own.corners.at(after(h)), result[v] - step)
+                         } else {
+-                            (own.corners[h], result[v] + step)
++                            (own.corners.at(h), result[v] + step)
+                         };
+                         if known[to] {
+                             continue;
+--- a/rust-trial/kernel/src/faces.rs
++++ b/rust-trial/kernel/src/faces.rs
+@@ -6,7 +6,7 @@
+ /// The number of a model face
+ #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+ pub struct FaceNumber {
+-    pub index: usize,
++    index: u32,
+ }
+ 
+ /// Which faces of a feature a name stands for
+@@ -45,8 +45,15 @@
+ }
+ 
+ impl FaceNumber {
++    pub fn new(index: usize) -> FaceNumber {
++        FaceNumber { index: u32::try_from(index).expect("few faces") }
++    }
++    #[inline]
++    pub fn index(self) -> usize {
++        self.index as usize
++    }
+     fn later(self, by: usize) -> FaceNumber {
+-        FaceNumber { index: by + self.index }
++        FaceNumber::new(by + self.index())
+     }
+ }
+ 
+@@ -117,7 +124,7 @@
+ fn numbers_in_use(of: &[FaceNumber], count: usize) -> Vec<bool> {
+     let mut used = vec![false; count];
+     for f in of {
+-        used[f.index] = true;
++        used[f.index()] = true;
+     }
+     used
+ }
+@@ -126,7 +133,7 @@
+     let mut gone = HashSet::new();
+     let mut out = Vec::with_capacity(rows.len());
+     for r in rows {
+-        if r.number().is_some_and(|n| used[n.index]) {
++        if r.number().is_some_and(|n| used[n.index()]) {
+             out.push(r.clone());
+         } else if gone.insert(r.key()) {
+             out.push(r.at(NamePlace::Gone));
+--- a/rust-trial/kernel/src/flatten.rs
++++ b/rust-trial/kernel/src/flatten.rs
+@@ -144,7 +144,7 @@
+         let mut patch = vec![];
+         let mut number = 0;
+         for h in 0..self.corners.len() {
+-            if self.gone[h / 3] || !self.changed[h / 3] && !self.changed[self.pair[h] / 3] {
++            if self.gone[h / 3] || !self.changed[h / 3] && !self.changed[self.pair.at(h) / 3] {
+                 continue;
+             }
+             let crease = self.crease(h);
+@@ -158,7 +158,7 @@
+                 patch.push(0);
+             }
+             let mine = h / 3;
+-            let other = self.pair[h] / 3;
++            let other = self.pair.at(h) / 3;
+             let seeds = if self.area_vector(mine).len() >= self.area_vector(other).len() {
+                 [mine, other]
+             } else {
+@@ -178,15 +178,15 @@
+     }
+ 
+     fn crease(&self, h: usize) -> Crease {
+-        let (n, m) = (self.area_vector(h / 3), self.area_vector(self.pair[h] / 3));
++        let (n, m) = (self.area_vector(h / 3), self.area_vector(self.pair.at(h) / 3));
+         let (large_n, large_m) = (n.len(), m.len());
+-        let (stray_n, stray_m) = (ROUNDING * self.reach2(h / 3), ROUNDING * self.reach2(self.pair[h] / 3));
++        let (stray_n, stray_m) = (ROUNDING * self.reach2(h / 3), ROUNDING * self.reach2(self.pair.at(h) / 3));
+         let turn = n.dot(m);
+         if turn > 1e-9 * large_n * large_m + stray_n * large_m + stray_m * large_n {
+             return Crease::Open;
+         }
+         let a = self.at(h);
+-        let (over, back) = (self.at(before(self.pair[h])).minus(a), self.at(before(h)).minus(a));
++        let (over, back) = (self.at(before(self.pair.at(h))).minus(a), self.at(before(h)).minus(a));
+         let (far, own) = (over.dot(n).abs(), back.dot(m).abs());
+         if turn < 0.0 && (far <= self.speck * large_n || own <= self.speck * large_m) {
+             return Crease::Folded;
+@@ -214,7 +214,7 @@
+             let t = members[at];
+             at += 1;
+             for h in 3 * t..3 * t + 3 {
+-                let other = self.pair[h] / 3;
++                let other = self.pair.at(h) / 3;
+                 if patch[other] == number {
+                     continue;
+                 }
+@@ -246,7 +246,7 @@
+         let mut sides = vec![];
+         for &t in members {
+             for h in 3 * t..3 * t + 3 {
+-                if patch[self.pair[h] / 3] != number {
++                if patch[self.pair.at(h) / 3] != number {
+                     sides.push(h);
+                 }
+             }
+@@ -255,8 +255,8 @@
+         let mut follower = vec![];
+         for &h in &sides {
+             let mut k = after(h);
+-            while patch[self.pair[k] / 3] == number {
+-                k = after(self.pair[k]);
++            while patch[self.pair.at(k) / 3] == number {
++                k = after(self.pair.at(k));
+             }
+             follower.push(place_of(&sides, k));
+         }
+@@ -272,7 +272,7 @@
+         let mut vertex: Vec<Option<usize>> = vec![None; outline.spots];
+         for i in 0..sides.len() {
+             if vertex[outline.spot[i]].is_none() {
+-                vertex[outline.spot[i]] = Some(self.corners[sides[i]]);
++                vertex[outline.spot[i]] = Some(self.corners.at(sides[i]));
+             }
+         }
+         let mut nodes: Vec<Node> = vec![];
+@@ -341,10 +341,10 @@
+             clipper.clip(&mut weave);
+             edges = clipper.next_edge;
+             for t in from..weave.corners.len() / 3 {
+-                let a = self.points[weave.corners[3 * t]];
+-                let n = self.points[weave.corners[3 * t + 1]]
++                let a = self.points[weave.corners.at(3 * t)];
++                let n = self.points[weave.corners.at(3 * t + 1)]
+                     .minus(a)
+-                    .cross(self.points[weave.corners[3 * t + 2]].minus(a));
++                    .cross(self.points[weave.corners.at(3 * t + 2)].minus(a));
+                 after_area += n.len();
+                 if (n.dot(normal) > 0.0) != side && n.len() > self.speck * self.speck {
+                     turned = true;
+@@ -379,7 +379,7 @@
+         let mut outside: Vec<(usize, usize)> = vec![];
+         for i in 0..sides.len() {
+             let end = if i + 1 < sides.len() { first_node[i + 1] } else { nodes.len() };
+-            let mut h = resolve(&moved, self.pair[sides[i]]);
++            let mut h = resolve(&moved, self.pair.at(sides[i]));
+             let mut k = end - 1;
+             while k > first_node[i] {
+                 outside.push((h, k));
+@@ -409,7 +409,7 @@
+             let fan = self.fan(h);
+             for &k in &fan {
+                 done.insert(k);
+-                self.corners[k] = id;
++                self.corners.set(k, id);
+             }
+             self.rouse_around(&fan);
+         }
+@@ -423,7 +423,7 @@
+         for o in &outside {
+             let h = resolve(&moved, o.0);
+             for k in [h, after(h), before(h)] {
+-                if !self.gone[k / 3] && self.corners[k] == self.corners[after(k)] {
++                if !self.gone[k / 3] && self.corners.at(k) == self.corners.at(after(k)) {
+                     self.merge(k, true);
+                 }
+             }
+@@ -501,8 +501,8 @@
+     fn notch(&mut self, h: usize, vertex: usize, moved: &mut HashMap<usize, usize>) -> usize {
+         let h1 = after(h);
+         let fresh = self.corners.len();
+-        let b = self.corners[h1];
+-        let c = self.corners[before(h)];
++        let b = self.corners.at(h1);
++        let c = self.corners.at(before(h));
+         for v in [vertex, b, c] {
+             self.corners.push(v);
+         }
+@@ -513,8 +513,8 @@
+         self.awake.push(true);
+         self.changed.push(true);
+         self.face.push(self.face[h / 3]);
+-        self.corners[h1] = vertex;
+-        self.link(fresh + 1, self.pair[h1]);
++        self.corners.set(h1, vertex);
++        self.link(fresh + 1, self.pair.at(h1));
+         self.link(h1, fresh + 2);
+         moved.insert(h1, fresh + 1);
+         fresh
+--- a/rust-trial/kernel/src/fold.rs
++++ b/rust-trial/kernel/src/fold.rs
+@@ -1,5 +1,6 @@
+ //! `cad/fold.blood`, and `grain`, `steps_at` and `least_depth` that it uses from `stl.blood` and `import.blood`
+ 
++use crate::ids::Ids;
+ use crate::bounds::Bounds;
+ use crate::math::{V3, v3};
+ use crate::pieces::Pieces;
+@@ -15,7 +16,7 @@
+ const MOST_OPPOSITE: usize = 128;
+ 
+ /// Whether a wall, a gap or an edge is too thin for a file, and where
+-pub fn fold_in_file(at: &[[V3; 3]], pair: &[usize]) -> Option<V3> {
++pub fn fold_in_file(at: &[[V3; 3]], pair: &Ids) -> Option<V3> {
+     let facets: Vec<Facet> = at.iter().map(|&t| facet_of(t, SPECK.max(grain(t)))).collect();
+     let (shell, count) = shells_of(pair);
+     folded_among(&facets, pair, &shell, count)
+@@ -45,10 +46,10 @@
+     [n.x, -n.x, n.y, -n.y, n.z, -n.z]
+ }
+ 
+-fn folded_among(facets: &[Facet], pair: &[usize], shell: &[usize], count: usize) -> Option<V3> {
++fn folded_among(facets: &[Facet], pair: &Ids, shell: &[usize], count: usize) -> Option<V3> {
+     let is_needle: Vec<bool> = facets.iter().map(Facet::is_needle).collect();
+     let mut has_turned = vec![false; count];
+-    for (h, &g) in pair.iter().enumerate() {
++    for (h, g) in pair.iter().enumerate() {
+         let (a, b) = (&facets[h / 3], &facets[g / 3]);
+         if h > g || !are_folded(a.at, b.at, a.deep.max(b.deep)) {
+             continue;
+@@ -93,7 +94,7 @@
+     lost_wall_between(facets, pair, shell, count, &mut sides)
+ }
+ 
+-fn lost_wall_between(facets: &[Facet], pair: &[usize], shell: &[usize], count: usize, sides: &mut Sides) -> Option<V3> {
++fn lost_wall_between(facets: &[Facet], pair: &Ids, shell: &[usize], count: usize, sides: &mut Sides) -> Option<V3> {
+     if count == 1 {
+         return None;
+     }
+--- a/rust-trial/kernel/src/ids.rs
++++ b/rust-trial/kernel/src/ids.rs
+@@ -0,0 +1,48 @@
++//! Numbers of points and sides in 32 bits instead of 64
++
++/// A list of numbers below 2^32
++#[derive(Clone, Debug, Default, PartialEq)]
++pub struct Ids(Vec<u32>);
++
++fn small(x: usize) -> u32 {
++    u32::try_from(x).expect("a part has fewer than 2^32 sides")
++}
++
++impl Ids {
++    pub fn with_capacity(n: usize) -> Ids {
++        Ids(Vec::with_capacity(n))
++    }
++    pub fn filled(n: usize, x: usize) -> Ids {
++        Ids(vec![small(x); n])
++    }
++    #[inline]
++    pub fn at(&self, i: usize) -> usize {
++        self.0[i] as usize
++    }
++    #[inline]
++    pub fn set(&mut self, i: usize, x: usize) {
++        self.0[i] = small(x);
++    }
++    #[inline]
++    pub fn push(&mut self, x: usize) {
++        self.0.push(small(x));
++    }
++    pub fn len(&self) -> usize {
++        self.0.len()
++    }
++    pub fn is_empty(&self) -> bool {
++        self.0.is_empty()
++    }
++    pub fn truncate(&mut self, n: usize) {
++        self.0.truncate(n);
++    }
++    pub fn iter(&self) -> impl ExactSizeIterator<Item = usize> + '_ {
++        self.0.iter().map(|&x| x as usize)
++    }
++}
++
++impl FromIterator<usize> for Ids {
++    fn from_iter<T: IntoIterator<Item = usize>>(all: T) -> Ids {
++        Ids(all.into_iter().map(small).collect())
++    }
++}
+--- a/rust-trial/kernel/src/lib.rs
++++ b/rust-trial/kernel/src/lib.rs
+@@ -15,6 +15,7 @@
+ mod flatten;
+ mod fold;
+ mod math;
++mod ids;
+ mod near;
+ mod pieces;
+ mod proof;
+@@ -29,6 +30,7 @@
+     Look, Operation, Settled, combine, combine_marked, cut, cut_all, cut_all_unproven, intersect, join_all, union,
+ };
+ pub use bounds::Bounds;
++pub use ids::Ids;
+ pub use exact::{Nudged, is_before, side_of_line, side_of_plane, two_product, two_sum};
+ pub use faces::{FaceNumber, FacePart, Faces, NamePlace, NameRow};
+ pub use math::{V2, V3, v2, v3};
+--- a/rust-trial/kernel/src/near.rs
++++ b/rust-trial/kernel/src/near.rs
+@@ -1,5 +1,6 @@
+ //! `cad/boolean_near.blood`
+ 
++use crate::ids::Ids;
+ use crate::boolean::{Kept, settle_joins};
+ use crate::bounds::Bounds;
+ use crate::clip::{Side, Weave};
+@@ -16,14 +17,14 @@
+     pub points: Vec<usize>,
+     pub place: Vec<usize>,
+     pub at: Vec<V3>,
+-    pub corners: Vec<usize>,
++    pub corners: Ids,
+     pub pair: Vec<Option<usize>>,
+     pub bounds: Bounds,
+ }
+ 
+ #[inline]
+-fn is_inside(beyond: &[u8], corners: &[usize], t: usize) -> bool {
+-    beyond[corners[3 * t]] & beyond[corners[3 * t + 1]] & beyond[corners[3 * t + 2]] == 0
++fn is_inside(beyond: &[u8], corners: &Ids, t: usize) -> bool {
++    beyond[corners.at(3 * t)] & beyond[corners.at(3 * t + 1)] & beyond[corners.at(3 * t + 2)] == 0
+ }
+ 
+ /// Whether a flat looks away from the normal by more than rounding
+@@ -49,7 +50,7 @@
+         let mut used = vec![false; self.points.len()];
+         for &t in &triangles {
+             for h in 3 * t..3 * t + 3 {
+-                used[self.corners[h]] = true;
++                used[self.corners.at(h)] = true;
+             }
+         }
+         let points: Vec<usize> = (0..used.len()).filter(|&v| used[v]).collect();
+@@ -61,13 +62,13 @@
+         for i in 0..triangles.len() {
+             number[triangles[i]] = i;
+         }
+-        let mut corners = Vec::with_capacity(3 * triangles.len());
++        let mut corners = Ids::with_capacity(3 * triangles.len());
+         let mut pair = Vec::with_capacity(3 * triangles.len());
+         for &t in &triangles {
+             for h in 3 * t..3 * t + 3 {
+-                corners.push(place[self.corners[h]]);
+-                let other = number[self.pair[h] / 3];
+-                pair.push(if other < count { Some(3 * other + self.pair[h] % 3) } else { None });
++                corners.push(place[self.corners.at(h)]);
++                let other = number[self.pair.at(h) / 3];
++                pair.push(if other < count { Some(3 * other + self.pair.at(h) % 3) } else { None });
+             }
+         }
+         Cutout { at: points.iter().map(|&v| self.points[v]).collect(), triangles, points, place, corners, pair, bounds }
+@@ -94,7 +95,7 @@
+             place: (0..self.points.len()).collect(),
+             at: self.points.clone(),
+             corners: self.corners.clone(),
+-            pair: self.pair.iter().map(|&h| Some(h)).collect(),
++            pair: self.pair.iter().map(Some).collect(),
+             bounds,
+         }
+     }
+@@ -104,7 +105,7 @@
+         let none = c.points.len();
+         let mut normals = vec![ORIGIN; none];
+         for h in 0..self.corners.len() {
+-            let v = c.place[self.corners[h]];
++            let v = c.place[self.corners.at(h)];
+             if v == none {
+                 continue;
+             }
+@@ -121,7 +122,7 @@
+         let mut least = vec![1.0f64; none];
+         for t in 0..self.triangle_count() {
+             let around =
+-                [c.place[self.corners[3 * t]], c.place[self.corners[3 * t + 1]], c.place[self.corners[3 * t + 2]]];
++                [c.place[self.corners.at(3 * t)], c.place[self.corners.at(3 * t + 1)], c.place[self.corners.at(3 * t + 2)]];
+             if around[0] == none && around[1] == none && around[2] == none {
+                 continue;
+             }
+@@ -142,7 +143,7 @@
+ 
+     #[inline]
+     fn leader(&self, h: usize) -> usize {
+-        if self.leads(h) { h } else { self.pair[h] }
++        if self.leads(h) { h } else { self.pair.at(h) }
+     }
+ 
+     fn turn_of_copy(&self, t: usize) -> usize {
+@@ -165,12 +166,12 @@
+ 
+     #[inline]
+     pub fn leads(&self, h: usize) -> bool {
+-        self.corners[h] < self.corners[after(h)]
++        self.corners.at(h) < self.corners.at(after(h))
+     }
+ 
+     pub fn normal(&self, t: usize, at: &[V3]) -> V3 {
+-        let a = at[self.corners[3 * t]];
+-        at[self.corners[3 * t + 1]].minus(a).cross(at[self.corners[3 * t + 2]].minus(a))
++        let a = at[self.corners.at(3 * t)];
++        at[self.corners.at(3 * t + 1)].minus(a).cross(at[self.corners.at(3 * t + 2)].minus(a))
+     }
+ 
+     pub fn tree(&self, grow: f64) -> BoxTree {
+@@ -178,9 +179,9 @@
+             (0..self.triangles.len())
+                 .map(|t| {
+                     Bounds::of(&[
+-                        self.at[self.corners[3 * t]],
+-                        self.at[self.corners[3 * t + 1]],
+-                        self.at[self.corners[3 * t + 2]],
++                        self.at[self.corners.at(3 * t)],
++                        self.at[self.corners.at(3 * t + 1)],
++                        self.at[self.corners.at(3 * t + 2)],
+                     ])
+                     .grown(grow)
+                 })
+@@ -190,7 +191,7 @@
+ 
+     /// Which triangles come out of a Boolean as they went in
+     pub fn untouched(&self, kept: &Kept, cuts: &[Hit], pierces: &[Hit]) -> Vec<bool> {
+-        let mut same: Vec<bool> = (0..self.triangles.len()).map(|t| kept.times[self.corners[3 * t]] == 1).collect();
++        let mut same: Vec<bool> = (0..self.triangles.len()).map(|t| kept.times[self.corners.at(3 * t)] == 1).collect();
+         for h in cuts {
+             same[h.edge / 3] = false;
+             if let Some(g) = self.pair[h.edge] {
+@@ -208,7 +209,7 @@
+         let mut found = vec![];
+         for h in 0..self.corners.len() {
+             if self.pair[h].is_none() && !self.leads(h) {
+-                found.push((whole.pair[self.side_in_whole(h)], h));
++                found.push((whole.pair.at(self.side_in_whole(h)), h));
+             }
+         }
+         found.sort();
+@@ -234,7 +235,7 @@
+ /// The new surface as it grows
+ pub struct Assembly {
+     points: Vec<V3>,
+-    corners: Vec<usize>,
++    corners: Ids,
+     of: Vec<FaceNumber>,
+     fresh: Vec<bool>,
+     row: Vec<usize>,
+@@ -243,13 +244,13 @@
+ 
+ /// The new triangles of a Boolean, with the triangle that each one comes from
+ pub struct Woven<'a> {
+-    pub corners: &'a [usize],
++    pub corners: &'a Ids,
+     pub from: &'a [usize],
+ }
+ 
+ impl Assembly {
+     pub fn new(points: &[V3]) -> Assembly {
+-        Assembly { points: points.to_vec(), corners: vec![], of: vec![], fresh: vec![], row: vec![], copy: vec![] }
++        Assembly { points: points.to_vec(), corners: Ids::default(), of: vec![], fresh: vec![], row: vec![], copy: vec![] }
+     }
+ 
+     /// Adds what is left of one solid, the first one first
+@@ -274,13 +275,13 @@
+         }
+         let mut at = 0;
+         for t in 0..count {
+-            let name = FaceNumber { index: names + whole.faces.of[t].index };
++            let name = FaceNumber::new(names + whole.faces.of[t].index());
+             if at < near.triangles.len() && near.triangles[at] == t {
+                 self.copy.push(NO_COPY);
+                 let mut next = self.row.len();
+                 while next < woven.from.len() && woven.from[next] == first + at {
+                     self.row.push(self.of.len());
+-                    for &c in &woven.corners[3 * next..3 * next + 3] {
++                    for c in (3 * next..3 * next + 3).map(|h| woven.corners.at(h)) {
+                         self.corners.push(c);
+                     }
+                     self.of.push(name);
+@@ -297,7 +298,7 @@
+             let turn = whole.turn_of_copy(t);
+             self.copy.push(3 * self.of.len() + turn);
+             for k in 0..3 {
+-                self.corners.push(place + whole.corners[3 * t + (k + 3 - turn) % 3]);
++                self.corners.push(place + whole.corners.at(3 * t + (k + 3 - turn) % 3));
+             }
+             self.of.push(name);
+             self.fresh.push(!whole.at_rest);
+@@ -319,7 +320,7 @@
+         if self.corners.is_empty() {
+             return None;
+         }
+-        let mut pair = vec![0; self.corners.len()];
++        let mut pair = Ids::filled(self.corners.len(), 0);
+         self.link_copies(p, 0, &mut pair);
+         self.link_copies(q, 3 * p.triangle_count(), &mut pair);
+         let count = woven.corners.len();
+@@ -329,8 +330,8 @@
+         }
+         for link in settle_joins(&joins) {
+             let (one, other) = (self.settled(link.0, count, rims), self.settled(link.1, count, rims));
+-            pair[one] = other;
+-            pair[other] = one;
++            pair.set(one, other);
++            pair.set(other, one);
+         }
+         let Assembly { points, corners, of, fresh, .. } = self;
+         let mut faces = p.faces.followed_by(&q.faces, of);
+@@ -342,11 +343,11 @@
+         Some(Raw { solid: Solid::from_sides(&points, &corners, pair, faces), fresh })
+     }
+ 
+-    fn link_copies(&self, whole: &Solid, first: usize, pair: &mut [usize]) {
++    fn link_copies(&self, whole: &Solid, first: usize, pair: &mut Ids) {
+         for h in 0..whole.corners.len() {
+-            let other = first + whole.pair[h];
++            let other = first + whole.pair.at(h);
+             if self.copy[(first + h) / 3] != NO_COPY && self.copy[other / 3] != NO_COPY {
+-                pair[self.side(first + h)] = self.side(other);
++                pair.set(self.side(first + h), self.side(other));
+             }
+         }
+     }
+--- a/rust-trial/kernel/src/pieces.rs
++++ b/rust-trial/kernel/src/pieces.rs
+@@ -1,5 +1,6 @@
+ //! `cad/surfaces.blood`, with `split_shells`, `turns_around_by` and `nearest_point` that it needs
+ 
++use crate::ids::Ids;
+ use crate::bounds::Bounds;
+ use crate::math::{V3, atan2};
+ use crate::tangle::Facet;
+@@ -23,7 +24,7 @@
+ }
+ 
+ impl Pieces {
+-    pub fn new(facets: &[Facet], pair: &[usize], shell: &[usize], count: usize) -> Pieces {
++    pub fn new(facets: &[Facet], pair: &Ids, shell: &[usize], count: usize) -> Pieces {
+         debug_assert!(pair.len() == 3 * facets.len());
+         let mut of: Vec<Vec<[V3; 3]>> = (0..count).map(|_| vec![]).collect();
+         for (t, f) in facets.iter().enumerate() {
+--- a/rust-trial/kernel/src/solid.rs
++++ b/rust-trial/kernel/src/solid.rs
+@@ -1,5 +1,6 @@
+ //! `cad/solid.blood`, without building from loose triangles
+ 
++use crate::ids::Ids;
+ use crate::bounds::Bounds;
+ use crate::faces::Faces;
+ use crate::math::V3;
+@@ -17,8 +18,8 @@
+ #[derive(Clone, Debug)]
+ pub struct Solid {
+     pub(crate) points: Vec<V3>,
+-    pub(crate) corners: Vec<usize>,
+-    pub(crate) pair: Vec<usize>,
++    pub(crate) corners: Ids,
++    pub(crate) pair: Ids,
+     pub(crate) faces: Faces,
+     pub(crate) at_rest: bool,
+ }
+@@ -37,20 +38,20 @@
+ 
+ impl Solid {
+     /// Numbers the points so that each belongs to a single fan of triangles
+-    pub fn from_sides(points: &[V3], corners: &[usize], pair: Vec<usize>, faces: Faces) -> Solid {
++    pub fn from_sides(points: &[V3], corners: &Ids, pair: Ids, faces: Faces) -> Solid {
+         let none = corners.len();
+-        let mut fresh = vec![none; corners.len()];
++        let mut fresh = Ids::filled(corners.len(), none);
+         let mut kept = Vec::with_capacity(points.len());
+         for h in 0..corners.len() {
+-            if fresh[h] != none {
++            if fresh.at(h) != none {
+                 continue;
+             }
+             let id = kept.len();
+-            kept.push(points[corners[h]]);
++            kept.push(points[corners.at(h)]);
+             let mut k = h;
+             loop {
+-                fresh[k] = id;
+-                k = after(pair[k]);
++                fresh.set(k, id);
++                k = after(pair.at(k));
+                 if k == h {
+                     break;
+                 }
+@@ -70,11 +71,11 @@
+         &self.points
+     }
+     /// Three point numbers per triangle, counterclockwise from outside
+-    pub fn corners(&self) -> &[usize] {
++    pub fn corners(&self) -> &Ids {
+         &self.corners
+     }
+     /// For each side the same edge seen from the neighboring triangle
+-    pub fn pairs(&self) -> &[usize] {
++    pub fn pairs(&self) -> &Ids {
+         &self.pair
+     }
+     /// The model faces
+@@ -96,7 +97,7 @@
+ 
+     #[inline]
+     pub(crate) fn corner(&self, h: usize) -> V3 {
+-        self.points[self.corners[h]]
++        self.points[self.corners.at(h)]
+     }
+     #[inline]
+     pub(crate) fn triangle(&self, t: usize) -> [V3; 3] {
+@@ -111,7 +112,7 @@
+     /// Whether side `h` is the one that stands for its edge
+     #[inline]
+     pub(crate) fn leads(&self, h: usize) -> bool {
+-        self.corners[h] < self.corners[self.pair[h]]
++        self.corners.at(h) < self.corners.at(self.pair.at(h))
+     }
+     pub(crate) fn side_length(&self, h: usize) -> f64 {
+         self.corner(after(h)).minus(self.corner(h)).len()
+@@ -150,9 +151,9 @@
+ }
+ 
+ /// Number of each triangle's connected surface, and how many there are
+-pub(crate) fn shells_of(pair: &[usize]) -> (Vec<usize>, usize) {
++pub(crate) fn shells_of(pair: &Ids) -> (Vec<usize>, usize) {
+     let mut lower: Vec<usize> = (0..pair.len() / 3).collect();
+-    for (h, &other) in pair.iter().enumerate() {
++    for (h, other) in pair.iter().enumerate() {
+         if other >= h {
+             continue;
+         }
+--- a/rust-trial/kernel/src/tangle.rs
++++ b/rust-trial/kernel/src/tangle.rs
+@@ -1,5 +1,6 @@
+ //! `cad/tangle.blood`, only the search of a Boolean
+ 
++use crate::ids::Ids;
+ use crate::bounds::Bounds;
+ use crate::clean::height_and_normal;
+ use crate::fold::{PLACE, Patch};
+@@ -106,7 +107,7 @@
+         let facets: Vec<Facet> = chosen.iter().map(|&t| facet_of(self.triangle(t), deep)).collect();
+         for i in 0..chosen.len() {
+             for h in 3 * chosen[i]..3 * chosen[i] + 3 {
+-                let other = self.pair[h] / 3;
++                let other = self.pair.at(h) / 3;
+                 if changed[other] && !self.leads(h) {
+                     continue;
+                 }
+@@ -151,7 +152,7 @@
+ 
+     fn fold(&self, facets: &[Facet], crease: f64, needle: f64) -> Option<usize> {
+         for h in 0..self.corners.len() {
+-            let (a, b) = (&facets[h / 3], &facets[self.pair[h] / 3]);
++            let (a, b) = (&facets[h / 3], &facets[self.pair.at(h) / 3]);
+             if self.leads(h) && a.height >= needle && b.height >= needle && are_folded(a.at, b.at, crease) {
+                 return Some(h);
+             }
+@@ -173,7 +174,7 @@
+         second: &Facet,
+         a: usize,
+         b: usize,
+-        pair: &[usize],
++        pair: &Ids,
+         facet: impl Fn(usize) -> Facet,
+     ) -> bool {
+         if first.is_pierced_by(second) || second.is_pierced_by(first) {
+@@ -195,7 +196,7 @@
+     }
+ }
+ 
+-fn facet_flaws(facets: &[Facet], pair: &[usize]) -> Flaws {
++fn facet_flaws(facets: &[Facet], pair: &Ids) -> Flaws {
+     let tree = flaw_tree(facets);
+     let mut search = FlawSearch { skin: false, doubtful: false };
+     let groups = facet_groups(facets, &tree);
+@@ -206,7 +207,7 @@
+     search.ended(tangled)
+ }
+ 
+-fn is_skin(facet: impl Fn(usize) -> Facet, pair: &[usize], a: usize, b: usize) -> bool {
++fn is_skin(facet: impl Fn(usize) -> Facet, pair: &Ids, a: usize, b: usize) -> bool {
+     let mut all = Patch::none();
+     let mut seen: HashSet<(usize, usize)> = HashSet::new();
+     seen.insert((a, b));
+@@ -218,7 +219,7 @@
+         }
+         for i in 0..4 {
+             for k in 0..4 {
+-                let next = (if i < 3 { pair[3 * x + i] / 3 } else { x }, if k < 3 { pair[3 * y + k] / 3 } else { y });
++                let next = (if i < 3 { pair.at(3 * x + i) / 3 } else { x }, if k < 3 { pair.at(3 * y + k) / 3 } else { y });
+                 let (after_one, after_other) = (facet(next.0), facet(next.1));
+                 if !is_level(&one, &after_one) || !is_level(&other, &after_other) || !seen.insert(next) {
+                     continue;
+--- a/rust-trial/trial/src/main.rs
++++ b/rust-trial/trial/src/main.rs
+@@ -105,12 +105,12 @@
+         }
+     }
+     for list in [s.corners(), s.pairs()] {
+-        for &i in list {
++        for i in list.iter() {
+             add(i as u64);
+         }
+     }
+     for f in &s.faces().of {
+-        add(f.index as u64);
++        add(f.index() as u64);
+     }
+     m
+ }
+--- a/rust-trial/trial/src/solid_file.rs
++++ b/rust-trial/trial/src/solid_file.rs
+@@ -81,10 +81,10 @@
+         let faces = self.index()?;
+         let at_rest = self.flag()?;
+         let points = (0..points_count).map(|_| self.v3()).collect::<Result<Vec<V3>, Error>>()?;
+-        let corners = (0..sides).map(|_| self.index()).collect::<Result<Vec<usize>, Error>>()?;
+-        let pair = (0..sides).map(|_| self.index()).collect::<Result<Vec<usize>, Error>>()?;
++        let corners = (0..sides).map(|_| self.index()).collect::<Result<kernel::Ids, Error>>()?;
++        let pair = (0..sides).map(|_| self.index()).collect::<Result<kernel::Ids, Error>>()?;
+         let of = (0..sides / 3)
+-            .map(|_| Ok(FaceNumber { index: self.index()? }))
++            .map(|_| Ok(FaceNumber::new(self.index()?)))
+             .collect::<Result<Vec<FaceNumber>, Error>>()?;
+         let surfaces = (0..faces).map(|_| self.surface()).collect::<Result<Vec<Surface>, Error>>()?;
+         let faces = Faces { of, surfaces, names: vec![], sides: None };
+@@ -205,12 +205,12 @@
+             self.v3(p);
+         }
+         for list in [s.corners(), s.pairs()] {
+-            for &i in list {
++            for i in list.iter() {
+                 self.whole(i as u64);
+             }
+         }
+         for f in &s.faces().of {
+-            self.whole(f.index as u64);
++            self.whole(f.index() as u64);
+         }
+         for &f in &s.faces().surfaces {
+             self.surface(f);
