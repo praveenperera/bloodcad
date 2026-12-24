@@ -163,6 +163,8 @@ impl Order {
             let old = self.0.iter().rfind(|k| k.id == piece.name.as_str());
             let home = match (old, parcel.home) {
                 (None, Home::Anywhere) => Home::From(last),
+                // a place of the design wins over the one from before
+                (_, Home::At(_)) => parcel.home,
                 // the design may have chosen another plate
                 (Some(old), Home::On(plate)) if plate != old.plate => parcel.home,
                 (Some(old), _) => match old.spot.filter(|_| still) {
