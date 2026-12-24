@@ -56,6 +56,7 @@ impl fmt::Display for Finding {
             // what has to be looked at stands out in a long list
             Held::Fails => "FAILS",
             Held::Undecided(_) => "UNDECIDED",
+            Held::Unproven => "UNPROVEN",
             _ => self.held.name(),
         };
         write!(f, "{verdict:<11}{:<15}", self.what.name())?;
@@ -142,7 +143,8 @@ impl fmt::Display for CaseAnswer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}: {}", clean(&self.id), self.verdict())?;
         for g in &self.groups {
-            let bad = |f: &&Finding| matches!(f.held, Held::Fails | Held::Undecided(_));
+            let bad =
+                |f: &&Finding| matches!(f.held, Held::Fails | Held::Undecided(_) | Held::Unproven);
             for finding in g.findings.iter().filter(bad) {
                 write!(f, "\n  {}\n    {finding}", g.about)?;
             }
@@ -160,7 +162,16 @@ impl fmt::Display for CaseAnswers {
         let count = self.cases.iter().filter(agree).count();
         let all = self.cases.iter().flat_map(|c| &c.groups);
         let left = left_out(all.flat_map(|g| &g.findings));
-        write!(f, "{count} of {} cases agree{left}", self.cases.len())
+        write!(f, "{count} of {} cases agree", self.cases.len())?;
+        let open = |c: &&CaseAnswer| matches!(c.verdict(), Verdict::Unproven { .. });
+        let open = self.cases.iter().filter(open).count();
+        if open > 0 {
+            write!(
+                f,
+                ", and {open} are built where the reference refuses, which needs another proof"
+            )?;
+        }
+        write!(f, "{left}")
     }
 }
 
@@ -174,10 +185,21 @@ impl fmt::Display for Verdict {
                 holds,
                 fails,
                 undecided,
+                unproven,
                 ..
-            } => write!(
+            } => {
+                write!(
+                    f,
+                    "they differ: {fails} things fail, {undecided} are undecided, {holds} hold"
+                )?;
+                match unproven {
+                    0 => Ok(()),
+                    n => write!(f, ", {n} need another proof"),
+                }
+            }
+            Self::Unproven { unproven, .. } => write!(
                 f,
-                "they differ: {fails} things fail, {undecided} are undecided, {holds} hold"
+                "only the second one is built, so {unproven} things need another proof"
             ),
             Self::NothingToCompare => write!(f, "nothing was compared"),
         }

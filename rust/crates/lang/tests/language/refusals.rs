@@ -63,15 +63,15 @@ const REFUSALS: &[Refusal] = &[
         hint: "multiply it by a unit, as in `half * 1mm`",
     },
     Refusal {
-        lines: "enum Edge { Sharp, Round(radius: Length) }\nfn size(edge: Edge) -> Length { match edge { .Sharp => 0mm } }",
+        lines: "enum Rim { Sharp, Round(radius: Length) }\nfn size(rim: Rim) -> Length { match rim { .Sharp => 0mm } }",
         code: "missing_arm",
-        at: "edge",
+        at: "rim",
         found: "none for .Round(radius)",
         expected: "an arm for every case",
         hint: "add `.Round(radius) => ..`",
     },
     Refusal {
-        lines: "enum Edge { Sharp, Round(radius: Length) }\nfn size(edge: Edge) -> Length { match edge { .Sharp => 0mm, _ => 1mm, .Round(radius) => radius } }",
+        lines: "enum Rim { Sharp, Round(radius: Length) }\nfn size(rim: Rim) -> Length { match rim { .Sharp => 0mm, _ => 1mm, .Round(radius) => radius } }",
         code: "unreachable_arm",
         at: ".Round(radius)",
         found: "",

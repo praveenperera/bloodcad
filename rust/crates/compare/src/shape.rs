@@ -42,7 +42,7 @@ pub struct Inside {
     pub solids: u64,
     /// Sealed hollows
     pub hollows: u64,
-    /// Holes that go through. Below zero for a surface that touches itself
+    /// Holes that go through
     pub tunnels: i64,
     /// Its volume in mm3
     pub volume: f64,
@@ -54,16 +54,16 @@ impl Measured {
     /// Asks the judge about a body
     pub fn of(mesh: &Mesh) -> Self {
         let r = mesh.report();
+        let tunnels = mesh.tunnels().filter(|_| r.edges.has_passed());
         Self {
             state: State::of(&r),
             triangles: r.triangles as u64,
             bounds: r.bounds,
             area: mesh.area(),
-            inside: r.edges.has_passed().then(|| Inside {
+            inside: tunnels.map(|tunnels| Inside {
                 solids: r.pieces as u64,
                 hollows: r.hollows as u64,
-                // each closed surface has two of points - edges + triangles, and two less for each tunnel
-                tunnels: (2 * (r.pieces + r.hollows) as i64 - r.euler) / 2,
+                tunnels,
                 volume: r.sum,
                 center: center(mesh, r.sum),
             }),
@@ -108,6 +108,21 @@ impl State {
             Self::NotChecked(why) => format!("not checked, as {why}"),
         })
     }
+}
+
+/// What the judge says about a body that only the second side has. A part that cannot be made is wrong whoever is right
+pub(crate) fn only_second(b: &Measured) -> Vec<Finding> {
+    let is_sound = b.state == State::Sound;
+    let told = |what, value| Finding::told(what, Value::Missing, value);
+    let mut out = vec![
+        Finding::settled(What::Sound, Value::Missing, b.state.told(), is_sound),
+        told(What::Bounds, Value::Box([b.bounds.low, b.bounds.high])),
+        told(What::Area, Value::Number(b.area)),
+    ];
+    if let Some(i) = b.inside {
+        out.push(told(What::Volume, Value::Number(i.volume)));
+    }
+    out
 }
 
 /// The same triangles in the same order
@@ -208,7 +223,7 @@ fn open(a: &Measured, b: &Measured) -> Option<String> {
     Some(why.to_owned())
 }
 
-/// Two numbers whose difference counts as a share of the first one
+/// Two numbers whose difference counts as a share of the first one. When that is 0, only the numbers are told
 pub(crate) fn share(what: What, first: f64, second: f64, limit: Limit) -> Finding {
     let by = if first == second {
         0.0
@@ -223,7 +238,12 @@ pub(crate) fn share(what: What, first: f64, second: f64, limit: Limit) -> Findin
         places: None,
     };
     let sides = [Value::Number(first), Value::Number(second)];
-    Finding::near(what, Some(sides), apart, limit)
+    let out = Finding::near(what, Some(sides), apart, limit);
+    Finding {
+        // there is no share of nothing, and more than nothing is above every limit
+        apart: out.apart.filter(|a| a.by.is_finite()),
+        ..out
+    }
 }
 
 /// Two boxes, and the largest move of one of their sides

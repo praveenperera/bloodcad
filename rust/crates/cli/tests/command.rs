@@ -7,11 +7,26 @@ use std::process::{Command, Output};
 const BLOCK: &str = r#"//! A block
 
 /// Along x
-input width: Length = 20mm in 1mm..=300mm
+input width: Length = 20mm in 4mm..=300mm
 
 fn build() -> Result<Design> {
     let block = box(width, depth: 5mm, height: 5mm, center: (0mm, 0mm, 2.5mm))?
     design(parts: [part("block", block)?], requirements: [])
+}
+"#;
+
+/// A block that rests on a part in two pieces, which nothing can measure yet
+const RESTS: &str = r#"//! A block on a long part
+
+/// Along x
+input width: Length = 20mm in 4mm..=300mm
+
+fn build() -> Result<Design> {
+    let long = box(width: 100mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?
+    let middle = plane(at: (0mm, 0mm, 0mm), facing: X)?
+    let long = split("long", long, seams: [seam(middle, .Pins(diameter: 5mm, depth: 12mm, count: 2))?])?
+    let block = part("block", box(width, depth: 5mm, height: 5mm, center: (0mm, 0mm, 12.5mm))?)?
+    design(parts: [long, block], fits: [rests_on(block, long)?])
 }
 "#;
 
@@ -96,7 +111,7 @@ fn a_wrong_size_is_refused_with_what_to_write() {
         (
             "width=301mm",
             "error[size_out_of_range]",
-            "take a value from 1mm to 300mm",
+            "take a value from 4mm to 300mm",
         ),
     ];
     for (size, code, hint) in cases {
@@ -118,7 +133,7 @@ fn a_wrong_size_is_refused_with_what_to_write() {
 
 #[test]
 fn only_an_answer_that_nothing_can_give_is_offered_as_an_exception() {
-    let folder = Folder::new("bed", &[("block.bcad", BLOCK)]);
+    let folder = Folder::new("bed", &[("block.bcad", RESTS)]);
     let (exit, text) = folder.told(&["check", "block.bcad", "width=300mm"]);
     assert_eq!(exit, 1);
     assert_has(
@@ -126,14 +141,15 @@ fn only_an_answer_that_nothing_can_give_is_offered_as_an_exception() {
         &[
             "fails bed:block",
             "hint: change the model so that bed:block holds",
-            "--except printing:block",
+            "nothing can tell yet whether rests-on:block+long holds",
+            "--except rests-on:block+long",
         ],
     );
     assert!(!text.contains("--except bed:block"), "{text}");
     let except = ["--except", "bed:block"];
     let wide = [&["check", "block.bcad", "width=300mm"][..], &except].concat();
     let (_, text) = folder.told(&wide);
-    assert_has(&text, &["fails bed:block, excepted"]);
+    assert_has(&text, &["fails (excepted) bed:block"]);
 }
 
 #[test]
@@ -142,27 +158,27 @@ fn an_exception_that_names_no_requirement_is_an_error() {
     let with = |id: &str, more: &[&str]| {
         folder.told(&[&["check", "block.bcad", "--except", id][..], more].concat())
     };
-    assert_eq!(with("printing:block", &[]).0, 0);
+    assert_eq!(with("contact:block", &[]).0, 0);
 
-    let (exit, text) = with("printing:blok", &[]);
+    let (exit, text) = with("contact:blok", &[]);
     assert_eq!(exit, 1);
     assert_has(
         &text,
         &[
-            "error[unknown_exception]: no requirement of this design is named printing:blok",
-            "hint: write --except printing:block",
+            "error[unknown_exception]: no requirement of this design is named contact:blok",
+            "hint: write --except contact:block",
             "refused: 1 exception names no requirement",
         ],
     );
     // one run tells about the wrong name and about the part
-    let (_, text) = with("printing:blok", &["width=300mm"]);
+    let (_, text) = with("contact:blok", &["width=300mm"]);
     assert_has(&text, &["so that bed:block holds", "unknown_exception"]);
     let (exit, text) = with("nonsense", &[]);
     assert_eq!(exit, 1);
     assert_has(&text, &["The requirements are ", "bed:block, "]);
 
     // also where all that the design needs is excepted
-    let (exit, text) = with("printing:block", &["--except", "bed:blok", "--json"]);
+    let (exit, text) = with("contact:block", &["--except", "bed:blok", "--json"]);
     assert_eq!((exit, field(&text, "ok")), (1, "false"));
     assert_has(
         &text,
@@ -172,7 +188,7 @@ fn an_exception_that_names_no_requirement_is_an_error() {
         "export",
         "block.bcad",
         "--except",
-        "printing:block",
+        "contact:block",
         "--except",
         "bed:blok",
         "--out",
@@ -185,14 +201,13 @@ fn an_exception_that_names_no_requirement_is_an_error() {
 #[test]
 fn both_ends_of_every_range_are_built() {
     let folder = Folder::new("ends", &[("block.bcad", BLOCK)]);
-    let except = ["--except", "printing:block"];
-    let arguments = [&["check", "block.bcad", "--ends"][..], &except].concat();
+    let arguments = ["check", "block.bcad", "--ends"];
     let (exit, text) = folder.told(&arguments);
     assert_eq!(exit, 1);
     assert_has(
         &text,
         &[
-            "holds with width=1mm",
+            "holds with width=4mm",
             "refused with width=300mm",
             "1 of 2 edges",
         ],
@@ -203,7 +218,7 @@ fn both_ends_of_every_range_are_built() {
     assert_eq!(exit, 0, "{text}");
     assert_has(
         &text,
-        &["holds with width=1mm", "holds with width=200mm", "\nok, "],
+        &["holds with width=4mm", "holds with width=200mm", "\nok, "],
     );
 }
 
@@ -264,14 +279,7 @@ fn a_refused_export_says_that_the_files_there_are_old() {
     assert_has(&text, &["nothing was written. The files in made are older"]);
 
     // a design that is right, and a place that takes no files, is no refusal of the model
-    let (exit, text) = folder.told(&[
-        "export",
-        "block.bcad",
-        "--except",
-        "printing:block",
-        "--out",
-        "block.bcad/made",
-    ]);
+    let (exit, text) = folder.told(&["export", "block.bcad", "--out", "block.bcad/made"]);
     assert_eq!(exit, 2, "{text}");
     assert_has(&text, &["failed: the files are not written"]);
 }

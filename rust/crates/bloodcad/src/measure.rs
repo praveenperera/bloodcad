@@ -5,6 +5,7 @@ use std::sync::Arc;
 use bloodcad_kernel::{self as kernel, SkinError, SkinErrorKind, VolumeProps};
 use bloodcad_units::{Density, Dimension, Length, Mass, Quantity, Typed};
 
+use crate::detail::Skin;
 use crate::drawing::{Drawing, Loop};
 use crate::fault::{Fault, FaultCode, FaultPlace, InStep, Result};
 use crate::place::{Axis, Direction};
@@ -94,6 +95,11 @@ impl Unrolled {
         self.face.skin().point(place.into().into()).into()
     }
 
+    /// The place that was asked for, to lay a changed outline back onto the part
+    pub fn skin(&self) -> Skin {
+        Skin::of_kernel(self.face.skin())
+    }
+
     /// Stretches a drawing so that the square from (0, 0) to 1 by 1 mm covers the box around the
     /// outline
     pub fn fitted(&self, drawing: &Drawing) -> Result<Drawing> {
@@ -149,14 +155,16 @@ impl Solid {
         let step = "unroll a face";
         let at = at.into();
         let face = self.0.face_outline_at(at.into(), up.0);
-        let face = face.map_err(|e| self.skin_fault(step, e))?;
+        let face = face
+            .map_err(|e| self.skin_fault(step, e, "choose a flat, cylindrical or conical face"))?;
         Ok(Unrolled {
             outline: Loop::of_kernel(face.outline().clone(), step)?,
             face: Arc::new(face),
         })
     }
 
-    fn skin_fault(&self, step: &str, e: SkinError) -> Fault {
+    /// Why no drawing lies at a place. `other` is what to do about a face that bulges
+    pub(crate) fn skin_fault(&self, step: &str, e: SkinError, other: &str) -> Fault {
         let place = Point3::from(e.place);
         let (code, hint) = match e.kind {
             SkinErrorKind::OffSurface => {
@@ -174,10 +182,7 @@ impl Solid {
                 FaultCode::Several,
                 "choose a place farther inside of the face",
             ),
-            SkinErrorKind::CannotUnroll => (
-                FaultCode::CannotUnroll,
-                "choose a flat, cylindrical or conical face",
-            ),
+            SkinErrorKind::CannotUnroll => (FaultCode::CannotUnroll, other),
             SkinErrorKind::Unrecorded => (
                 FaultCode::NotExact,
                 "choose a flat, cylindrical or conical face",

@@ -5,7 +5,7 @@ use std::io::Write as _;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use crate::shapes::{block, file};
+use crate::shapes::{Shape, all, block, cavity, file, moved};
 
 /// The exit status, what was printed and what was complained about
 fn run(folder: &Path, args: &[&str], input: &[u8]) -> (i32, String, String) {
@@ -48,7 +48,7 @@ fn the_exit_status_tells_sound_from_wrong_and_from_not_measured() {
     ] {
         write(at.join(name), data).expect("the folder can be written");
     }
-    let cases: [(&[&str], i32, &str, &str); 19] = [
+    let cases: [(&[&str], i32, &str, &str); 21] = [
         (&["cube.stl"], 0, "12 triangles, 1 parts, euler 2, ", ""),
         (&["open.stl"], 1, " 3 bad edges, ", ""),
         (&["none.stl"], 1, "", "check: cannot read none.stl\n"),
@@ -61,6 +61,8 @@ fn the_exit_status_tells_sound_from_wrong_and_from_not_measured() {
         ),
         (&["cube.stl", "wide.stl", "near"], 2, "", "usage: "),
         (&["cube.stl", "wide.stl", "nan"], 2, "", "usage: "),
+        (&["cube.stl", "wide.stl", "inf"], 2, "", "usage: "),
+        (&["cube.stl", "wide.stl", "0.6", "1e999"], 2, "", "usage: "),
         (&["parts", "."], 1, "", "check: cannot read "),
         (&[], 2, "", "usage: "),
         (&["--help"], 0, "usage: ", ""),
@@ -128,4 +130,114 @@ fn the_exit_status_tells_sound_from_wrong_and_from_not_measured() {
             "{args:?}\n{out}{err}"
         );
     }
+}
+
+#[test]
+fn material_on_the_wrong_side_and_sealed_hollows_are_told() {
+    let folder = tempfile::tempdir().expect("there is room for a folder");
+    let block = |size: f64, at: f64| block([size; 3], [at; 3]);
+    let cavity = |size: f64, at: f64| cavity([size; 3], [at; 3]);
+    let upset = |n: u64| {
+        format!("inside out: {n} of the closed surfaces face inward with no material around them")
+    };
+    let whole = "inside out: the triangles face inward, so the material is outside".to_owned();
+    let note = |n: u64| format!("note: sealed hollows inside: {n}");
+    let cases: [(&str, Shape, i32, Option<String>); 9] = [
+        ("sound", block(10.0, 0.0), 0, None),
+        ("whole", cavity(10.0, 0.0), 1, Some(whole)),
+        (
+            "hollow",
+            all(&[block(10.0, 0.0), cavity(2.0, 3.0)]),
+            0,
+            Some(note(1)),
+        ),
+        (
+            "two hollows",
+            all(&[block(10.0, 0.0), cavity(2.0, 1.0), cavity(2.0, 6.0)]),
+            0,
+            Some(note(2)),
+        ),
+        // the volume of both together is still above zero, so only a look beside the small one tells
+        (
+            "beside",
+            all(&[block(10.0, 0.0), cavity(2.0, 20.0)]),
+            1,
+            Some(upset(1)),
+        ),
+        (
+            "loose in a hollow",
+            all(&[block(10.0, 0.0), cavity(8.0, 1.0), block(3.0, 3.0)]),
+            0,
+            Some(note(1)),
+        ),
+        (
+            "upset in a hollow",
+            all(&[block(10.0, 0.0), cavity(8.0, 1.0), cavity(3.0, 3.0)]),
+            1,
+            Some(upset(1)),
+        ),
+        (
+            "hollow in a loose one",
+            all(&[
+                block(10.0, 0.0),
+                cavity(8.0, 1.0),
+                block(6.0, 2.0),
+                cavity(2.0, 4.0),
+            ]),
+            0,
+            Some(note(2)),
+        ),
+        (
+            "far away and turned",
+            moved(
+                &all(&[block(10.0, 0.0), cavity(2.0, 3.0), cavity(2.0, 20.0)]),
+                |[x, y, z]| [0.6 * x - 0.8 * y + 900.0, 0.8 * x + 0.6 * y - 700.0, z],
+            ),
+            1,
+            Some(upset(1)),
+        ),
+    ];
+    for (name, shape, status, line) in cases {
+        write(folder.path().join("part.stl"), file(&shape)).expect("the folder can be written");
+        let (ended, out, _) = run(folder.path(), &["part.stl"], b"");
+        let told: Vec<&str> = out.lines().skip(1).collect();
+        assert_eq!(ended, status, "{name}: {out}");
+        assert_eq!(told, line.as_slice(), "{name}");
+    }
+}
+
+#[test]
+fn bodies_of_one_file_that_share_material_without_a_crossing_are_told() {
+    let folder = tempfile::tempdir().expect("there is room for a folder");
+    let base = || block([10.0; 3], [0.0; 3]);
+    let shared = |at: &str| format!("overlapping: two of its bodies share material, as at {at}");
+    // the sides of the second block stay in line with those of the first
+    let on_top = |z: f64| all(&[base(), block([10.0; 3], [0.0, 0.0, z])]);
+    let within = all(&[base(), block([2.0; 3], [4.0; 3])]);
+    let cases = [
+        ("within", within, 1, Some(shared("4.000, 4.660, 5.320"))),
+        (
+            "beside",
+            all(&[base(), block([2.0; 3], [14.0; 3])]),
+            0,
+            None,
+        ),
+        // up to 0.0004 mm nobody can tell it from rounding
+        ("hardly sunk in", on_top(9.9998), 0, None),
+    ];
+    for (name, shape, status, line) in cases {
+        write(folder.path().join("part.stl"), file(&shape)).expect("the folder can be written");
+        let (ended, out, _) = run(folder.path(), &["part.stl"], b"");
+        let told: Vec<&str> = out.lines().skip(1).collect();
+        assert_eq!(ended, status, "{name}: {out}");
+        assert_eq!(told, line.as_slice(), "{name}");
+    }
+    write(folder.path().join("part.stl"), file(&on_top(9.9995)))
+        .expect("the folder can be written");
+    let (ended, out, _) = run(folder.path(), &["part.stl"], b"");
+    assert_eq!(ended, 1, "{out}");
+    assert!(
+        out.contains(" 0 crossing") && out.contains(&shared("")),
+        "{out}"
+    );
 }

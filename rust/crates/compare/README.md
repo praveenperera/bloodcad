@@ -21,7 +21,7 @@ not judged. `--json` prints every finding with both values, the difference, the 
 
 | Finding | Judged by |
 | --- | --- |
-| the same parts and bodies by name, every file can be read, both surfaces sound | always |
+| the same parts and bodies by name, also in a single 3MF file, every file can be read, both surfaces sound | always |
 | as many solids, hollows and tunnels | always |
 | largest distance between the surfaces, each way, with its place | `--surface`, found to `--precision` where it is above that |
 | box, middle of the volume, volume, area | `--bounds`, `--center`, `--volume`, `--area` |
@@ -31,13 +31,16 @@ not judged. `--json` prints every finding with both values, the difference, the 
 | STEP: products, places in assemblies, solids, faces by kind of surface, colors, unit | `--faces` |
 | bytes, and which files there are | `--bytes` |
 
-The exit status is 0 when all that was judged holds, 1 when something does not or could not be decided, and 2 when nothing
-was compared.
+The exit status is 0 when all that was judged holds, 1 when something does not or could not be decided, 2 when nothing
+was compared, and 3 when nothing is wrong but a case is built that the reference refuses (see below).
 
 A distance between surfaces is told as two numbers: a place was measured that is so far away, and no place is farther than
 the second number. That one is proven for the whole surface and not only for samples, so a dent between the corners cannot
 hide. When the limit lies between the two, the finding is undecided until `--precision` is finer. Below the limit nobody
 looks closer, so the second number can then be as large as the limit.
+
+An area that the first file has none of cannot differ by a share of it. Then only the two areas are told, and the finding
+fails under any limit.
 
 What it cannot see:
 
@@ -76,8 +79,13 @@ own, says so in `outcome.json` in its folder:
 { "built": [{ "name": "weight", "is": { "volume": 1200.5 } }] }
 ```
 
-A case that the reference refuses has to be refused, and one that it builds has to be built. `--reasons same` compares the
-words too.
+A case that the reference builds has to be built. `--reasons same` compares the words of refusals too.
+
+A refusal of the reference is no proof that a part cannot be made. It refuses some that it should build, such as rounds of
+2 mm on both edges at the foot of a round post that is cut off beside its axis. So a case that only the other engine builds
+is `UNPROVEN`: it is counted apart from those that agree and those that differ, and without a difference the exit status is
+3. The judge still looks at its bodies, and one that is not sound fails. Whether it is the right part needs another proof,
+such as a volume by hand or a third program
 
 What it cannot see:
 
@@ -90,6 +98,9 @@ What it cannot see:
   `pipe-adapter-elbow`, have edges that do not join two triangles, and so no folder agrees with them
 - One line of the facts of `worm-box` does not hold for the reference: behind the closed bearing seat it leaves 0.5 mm of
   room where the request wants material. Such lines are kept as missed, and are not asked of others
+- `channel/turn=90` and `channel/radius=200` of `kits` have pins at places that a tie of rounding decides. An engine whose
+  sines differ in the last digit puts them 0.3 and 0.1 mm elsewhere, and that is as right. The two results stay as the
+  reference made them, and are no reason for a wider limit: such a difference has to be looked at and explained
 - STEP files of the kits, and the example that only prints numbers, are in no set
 
 ## Making them again

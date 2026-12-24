@@ -1,9 +1,11 @@
 //! Whether solids share material
 
+use std::sync::Arc;
+
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
-use crate::contact::Groups;
+use crate::contact::{Budget, Groups, Spent};
 use crate::mesh::{Mesh, Triangle};
 use crate::point::{Bounds, Point};
 use crate::read::NamedMesh;
@@ -49,12 +51,28 @@ pub(crate) struct Solid {
     pub mesh: Mesh,
     pub tree: Tree,
     pub owner: Owner,
+    /// How far rounding can have moved the corners in the file
+    rounding: f64,
 }
 
 impl Solid {
     pub(crate) fn new(mesh: Mesh, owner: Owner) -> Self {
         let tree = Tree::new(&mesh);
-        Self { mesh, tree, owner }
+        let rounding = tree.bounds().rounding();
+        Self {
+            mesh,
+            tree,
+            owner,
+            rounding,
+        }
+    }
+
+    /// The solid of a file somewhere else. Its corners were rounded where the file has them, which may be far away
+    pub(crate) fn moved(file: &Mesh, to: impl Fn(Point) -> Point, owner: Owner) -> Self {
+        Self {
+            rounding: file.bounds().rounding(),
+            ..Self::new(file.moved(to), owner)
+        }
     }
 
     pub(crate) fn bounds(&self) -> Bounds {
@@ -71,14 +89,20 @@ impl Solid {
         let near = |t: &&Triangle| t.bounds.meets(other.bounds());
         self.mesh.triangles().iter().filter(near).any(|t| {
             let cut = other.tree.cut_by(t, shallow);
-            if least == 0.0 {
-                return !cut.is_empty();
-            }
-            cut.iter().any(|u| {
-                corner_spots(t, u, least / 2.0)
+            let has_ball = |u: &Triangle, radius: f64| {
+                corner_spots(t, u, radius)
                     .into_iter()
-                    .any(|p| self.holds_ball(other, p, least / 2.0))
-            })
+                    .any(|p| self.holds_ball(other, p, radius))
+            };
+            if least == 0.0 {
+                let moved = self.rounding + other.rounding;
+                // where rounding may have made the crossing, material that both have next to it still tells
+                return cut.iter().any(|u| {
+                    let deep = t.grain(u).max(shallow);
+                    t.crossing_with(u, deep, moved).is_some() || has_ball(u, BELOW)
+                });
+            }
+            cut.iter().any(|u| has_ball(u, least / 2.0))
         })
     }
 
@@ -152,6 +176,125 @@ pub fn overlapping(all: &[NamedMesh]) -> Vec<(usize, usize)> {
     );
     out.sort_unstable();
     out
+}
+
+/// A place that two bodies of one closed mesh both have, with a ball around it as in [`clashes`]
+///
+/// `surface` has the group of each triangle, and `volumes` the volume of each group. A surface that crosses itself closes
+/// twice around a place too, but has a crossing that is found without this
+pub(crate) fn shared_place(
+    tree: &Tree,
+    surface: &[u32],
+    volumes: &[f64],
+    budget: &Budget,
+) -> Result<Option<Point>, Spent> {
+    let mut bodies: FxHashMap<u32, Bounds> = FxHashMap::default();
+    for (t, own) in tree.triangles.iter().zip(surface) {
+        if volumes[*own as usize] > 0.0 {
+            let around = bodies.entry(*own).or_insert(Bounds::NOTHING);
+            *around = around.join(t.bounds);
+        }
+    }
+    if bodies.len() < 2 {
+        return Ok(None);
+    }
+    // a triangle from corner to corner has the box of a body, so the boxes can be searched like a surface
+    let boxes: Vec<Triangle> = bodies
+        .values()
+        .map(|b| Triangle::new([b.low, b.high, b.high], [0; 3]))
+        .collect();
+    let both = Both {
+        tree,
+        surface,
+        bodies: Tree::of(Arc::from(boxes)),
+        // two bodies that touch are rounded into each other by up to twice that
+        radius: BELOW.max(2.0 * tree.bounds().rounding()),
+        budget,
+    };
+    let found = tree
+        .order
+        .par_iter()
+        .find_map_first(|&i| both.beside(i as usize).transpose());
+    found.transpose()
+}
+
+/// Looks for a ball that fits into two bodies of one mesh
+struct Both<'a> {
+    tree: &'a Tree,
+    surface: &'a [u32],
+    /// The box of each body
+    bodies: Tree,
+    radius: f64,
+    budget: &'a Budget,
+}
+
+impl Both<'_> {
+    /// The middle of such a ball right below a triangle, or beside a line in which it crosses another one
+    fn beside(&self, i: usize) -> Result<Option<Point>, Spent> {
+        let t = &self.tree.triangles[i];
+        let mut around = 0;
+        self.bodies.search(
+            |b| b.meets(t.bounds),
+            |_, b| around += u32::from(b.bounds.meets(t.bounds)),
+        );
+        let Some(n) = t.unit_normal().filter(|_| around > 1) else {
+            return Ok(None);
+        };
+        let near = t.bounds.grown(2.0 * self.radius);
+        let (mut is_alone, mut beside_lines) = (true, Vec::new());
+        let mut looks = 1;
+        self.tree.search(
+            |b| b.meets(near),
+            |j, u| {
+                looks += 1;
+                if self.surface[i] == self.surface[j] || !u.bounds.meets(near) {
+                    return;
+                }
+                is_alone = false;
+                // with one of the pair both are looked at
+                if i < j && t.crossing_with(u, t.grain(u), 0.0).is_some() {
+                    beside_lines.append(&mut corner_spots(t, u, self.radius));
+                }
+            },
+        );
+        self.budget.take(looks)?;
+        for p in beside_lines {
+            if self.is_free(p) && self.is_in_both(p)? {
+                return Ok(Some(p));
+            }
+        }
+        for w in SPOTS {
+            let on = (0..3).fold(Point::ORIGIN, |on, k| on.along(t.at[k], w[k]));
+            let p = on.along(n, -self.radius);
+            if !self.is_free(p) {
+                continue;
+            }
+            if self.is_in_both(p)? {
+                return Ok(Some(p));
+            }
+            if is_alone {
+                // no other surface comes between the spots, so what holds for one holds for all
+                break;
+            }
+        }
+        Ok(None)
+    }
+
+    /// Whether no surface comes into the ball, but for a hundredth of its radius
+    fn is_free(&self, p: Point) -> bool {
+        let clear = 0.99 * 0.99 * self.radius * self.radius;
+        self.tree.distance2(p, clear) >= clear
+    }
+
+    fn is_in_both(&self, p: Point) -> Result<bool, Spent> {
+        let mut looks = 0;
+        let turns = self.tree.turns_counted(p, &mut looks).unwrap_or_else(|| {
+            looks += self.tree.triangles.len() as u64;
+            self.tree.turns(p)
+        });
+        self.budget.take(looks)?;
+        Ok(turns > 1)
+    }
 }
 
 /// The middles of balls that touch two crossing triangles from inside, along the line that both share
@@ -278,7 +421,8 @@ mod tests {
     use std::f64::consts::PI;
 
     use super::*;
-    use crate::test_support::{brick, mesh};
+    use crate::report::Answer;
+    use crate::test_support::{Dice, brick, in_file, mesh};
 
     fn share(a: &[[Point; 3]], b: &[[Point; 3]]) -> bool {
         let solids = [a, b].map(mesh);
@@ -332,5 +476,194 @@ mod tests {
                 assert_eq!(share(&first, &second), want, "at {degrees} degrees and {x}");
             }
         }
+    }
+
+    /// A block on one side of a plane that stands turned by 22.5 degrees, far from the origin, as a file has it. The face on
+    /// the plane has a corner in it at `x` and `z`. Close to the lower edge it makes a very thin triangle
+    fn beside_a_cut(side: f64, [x, z]: [f64; 2], low: f64, into: f64) -> Vec<[Point; 3]> {
+        let (sin, cos) = (-22.5 * PI / 180.0).sin_cos();
+        let place = |p: [f64; 3]| {
+            let (along, across) = (440.0 + p[0], p[1] * side - into * side);
+            in_file(Point::new(
+                along * cos - across * sin,
+                along * sin + across * cos,
+                low + p[2],
+            ))
+        };
+        let corner = |k: usize| {
+            let part = |axis: usize, far: f64| if k >> axis & 1 == 0 { 0.0 } else { far };
+            place([part(0, 12.0), part(1, 5.0), part(2, 9.0)])
+        };
+        let on = place([x, 0.0, z]);
+        // the face on the plane goes around the corner in it
+        let mut out: Vec<[Point; 3]> = [[0, 1], [1, 5], [5, 4], [4, 0]]
+            .iter()
+            .map(|&[a, b]| [corner(a), corner(b), on])
+            .collect();
+        for s in [
+            [2, 6, 7, 3],
+            [0, 2, 3, 1],
+            [4, 5, 7, 6],
+            [0, 4, 6, 2],
+            [1, 3, 7, 5],
+        ] {
+            out.push([corner(s[0]), corner(s[1]), corner(s[2])]);
+            out.push([corner(s[0]), corner(s[2]), corner(s[3])]);
+        }
+        if side < 0.0 {
+            out.iter_mut().for_each(|t| t.swap(0, 1));
+        }
+        out
+    }
+
+    #[test]
+    fn a_thin_triangle_on_a_shared_plane_does_not_make_an_overlap() {
+        let mut dice = Dice(3);
+        let mut tilted = 0;
+        for _ in 0..400 {
+            let thin = [dice.between(2.0, 10.0), dice.between(0.002, 0.004)];
+            let first = beside_a_cut(1.0, thin, 0.0, 0.0);
+            // the other one reaches lower, so its edges run across the thin triangle
+            let on = [dice.between(1.0, 11.0), dice.between(1.0, 8.0)];
+            let second = beside_a_cut(-1.0, on, -4.5, 0.0);
+            let [a, b] = [&first, &second].map(|s| Solid::new(mesh(s), Owner::Nobody));
+            assert!(a.mesh.report().is_clean() && b.mesh.report().is_clean());
+            // rounding tilts the thin triangle so much that an edge of the other body seems to go through
+            let goes_through = |t: &Triangle| !b.tree.cut_by(t, 2.0 * BELOW).is_empty();
+            tilted += u32::from(a.mesh.triangles().iter().any(goes_through));
+            assert!(!share(&first, &second), "{thin:?} {on:?}");
+            // and with 0.0005 mm of both in one place there is an overlap, with the same thin triangle
+            let deeper = beside_a_cut(-1.0, on, -4.5, 0.0005);
+            assert!(share(&first, &deeper), "{thin:?} {on:?}");
+        }
+        assert!(tilted > 10, "{tilted}");
+    }
+
+    #[test]
+    fn a_rod_through_nothing_but_a_thin_triangle_is_found() {
+        // a block with a corner in its lower face 0.003 mm from the edge, and a rod that goes in between
+        let block = beside_a_cut(1.0, [6.0, 0.003], 0.0, 0.0);
+        let (sin, cos) = (-22.5 * PI / 180.0).sin_cos();
+        let rod = |deep: f64| -> Vec<[Point; 3]> {
+            let turn = |p: Point| {
+                let along = 440.0 + p.x;
+                in_file(Point::new(
+                    along * cos - p.y * sin,
+                    along * sin + p.y * cos,
+                    p.z,
+                ))
+            };
+            brick([5.999, -3.0, 0.0006], [6.001, deep, 0.0022])
+                .into_iter()
+                .map(|t| t.map(turn))
+                .collect()
+        };
+        let [a, b] = [&block, &rod(1.0)].map(|s| Solid::new(mesh(s), Owner::Nobody));
+        let pierced: Vec<f64> = a
+            .mesh
+            .triangles()
+            .iter()
+            .filter(|t| !b.tree.cut_by(t, 2.0 * BELOW).is_empty())
+            .map(Triangle::height)
+            .collect();
+        assert!(
+            matches!(pierced[..], [height] if height < 0.0031),
+            "{pierced:?}"
+        );
+        assert!(share(&block, &rod(1.0)) && share(&block, &rod(0.001)));
+        assert!(!share(&block, &rod(-0.0001)));
+    }
+
+    /// A round or square bar that is cut along a tilted plane
+    struct Bar {
+        slope: [f64; 2],
+        wide: f64,
+        turn: f64,
+        at: Point,
+    }
+
+    impl Bar {
+        /// One half as a file has it, moved into the other half by `into`. Its first corner is `first` of the way to the next
+        /// one
+        fn half(&self, side: f64, (corners, first): (usize, f64), into: f64) -> Vec<[Point; 3]> {
+            let [a, b] = self.slope;
+            // along the bar, so that the sides of both halves stay in line and no edge goes through a face
+            let along = side * into * Point::new(a, b, 1.0).len();
+            let (sin, cos) = self.turn.sin_cos();
+            let place = |p: Point| {
+                let p = Point::new(p.x, p.y, p.z - along);
+                // turned around two axes, and away from the origin
+                let q = Point::new(p.x * cos - p.y * sin, p.x * sin + p.y * cos, p.z);
+                let q = Point::new(q.x, q.y * cos - q.z * sin, q.y * sin + q.z * cos);
+                in_file(q + self.at)
+            };
+            let spot = |k: usize| {
+                let part = ((k % corners) as f64 + first) / corners as f64;
+                let (y, x) = (2.0 * PI * part).sin_cos();
+                (x * self.wide, y * self.wide)
+            };
+            let cut = |k: usize| {
+                let (x, y) = spot(k);
+                place(Point::new(x, y, a * x + b * y))
+            };
+            let end = |k: usize| {
+                let (x, y) = spot(k);
+                place(Point::new(x, y, side * 30.0))
+            };
+            let far = place(Point::new(0.0, 0.0, side * 30.0));
+            let round = (0..corners).flat_map(|k| {
+                [
+                    [cut(k), cut(k + 1), end(k)],
+                    [cut(k + 1), end(k + 1), end(k)],
+                    [end(k), end(k + 1), far],
+                ]
+            });
+            // the cut has no corner but those of its outline, so few edges can go through it
+            let face = (2..corners).map(|k| [cut(k), cut(k - 1), cut(0)]);
+            // the half on the other side is a mirrored one
+            round
+                .chain(face)
+                .map(|[p, q, r]| if side > 0.0 { [p, q, r] } else { [q, p, r] })
+                .collect()
+        }
+    }
+
+    #[test]
+    fn two_bodies_of_one_file_may_touch_and_every_overlap_that_can_be_told_is_found() {
+        let mut dice = Dice(11);
+        let mut unsure = 0;
+        for i in 0..300 {
+            let bar = Bar {
+                slope: [0, 1].map(|_| dice.between(-0.7, 0.7)),
+                wide: dice.between(3.0, 20.0),
+                turn: dice.between(0.0, 6.0),
+                at: Point::new(
+                    dice.between(-200.0, 200.0),
+                    dice.between(-200.0, 200.0),
+                    dice.between(0.0, 100.0),
+                ),
+            };
+            let corners = 4 + i % 40;
+            let report = |others: (usize, f64), into: f64| {
+                let halves = [
+                    bar.half(1.0, (corners, 0.0), 0.0),
+                    bar.half(-1.0, others, into),
+                ];
+                mesh(&halves.concat()).report()
+            };
+            // with the same corners the two would share edges, which is another fault
+            let touching = report((corners + 3, 0.3137), 0.0);
+            assert!(touching.is_clean(), "{i}: {touching:?}");
+            for into in [0.0005, 0.001, 0.01] {
+                let found = report((corners, 0.0), into);
+                assert!(
+                    matches!(found.shared, Answer::Found(_)),
+                    "{i} by {into}: {found:?}"
+                );
+                unsure += u32::from(found.crossing.has_passed());
+            }
+        }
+        // up to 0.001 mm deep, no triangle is sure to go through another one
+        assert!(unsure > 500, "{unsure}");
     }
 }

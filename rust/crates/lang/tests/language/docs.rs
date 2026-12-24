@@ -3,6 +3,8 @@
 use bloodcad_lang::source::Source;
 use bloodcad_lang::{check_only, format};
 
+use crate::model::{errors, run_with};
+
 fn assert_right(name: &str, text: &str) {
     let source = Source::new(name, text);
     let checked = check_only(&source);
@@ -24,8 +26,13 @@ fn the_page_shows_a_right_model() {
         .skip(1)
         .map(|rest| rest.split("```").next().expect("its end"))
         .collect();
-    assert_eq!(models.len(), 1);
-    assert_right("language.md", models[0]);
+    assert_eq!(models.len(), 2);
+    for model in models {
+        assert_right("language.md", model);
+        let source = Source::new("language.md", model);
+        let outcome = run_with(&source, &[]);
+        assert!(outcome.design.is_some(), "{:#?}", errors(&outcome));
+    }
 }
 
 #[test]

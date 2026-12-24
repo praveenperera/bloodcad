@@ -172,6 +172,9 @@ pub enum Held {
     Fails,
     /// It should be judged and cannot be, for this reason. It counts like a failure
     Undecided(String),
+    /// Only the second side has it, as the first one refuses to make it. A refusal is no proof that it cannot be made, so
+    /// this is no difference, and no agreement either: something else has to prove the second side
+    Unproven,
     /// The caller said that it does not matter, or it needs files that are not there
     NotJudged,
     /// It is only told, as nobody can ask for it to be the same
@@ -185,6 +188,7 @@ impl Held {
             Self::Holds => "holds",
             Self::Fails => "fails",
             Self::Undecided(_) => "undecided",
+            Self::Unproven => "unproven",
             Self::NotJudged => "not judged",
             Self::Told => "told",
         }
@@ -277,6 +281,14 @@ impl Finding {
         Self {
             held: if holds { Held::Holds } else { Held::Fails },
             ..Self::same(what, first, second, Sameness::Same)
+        }
+    }
+
+    /// Something that only the second side made, where the first one refused
+    pub(crate) fn unproven(what: What, first: Value, second: Value) -> Self {
+        Self {
+            held: Held::Unproven,
+            ..Self::same(what, first, second, Sameness::Any)
         }
     }
 
@@ -398,6 +410,17 @@ pub enum Verdict {
         fails: usize,
         /// How many could not be decided
         undecided: usize,
+        /// How many need another proof
+        unproven: usize,
+        /// How many were not judged
+        not_judged: usize,
+    },
+    /// Nothing is wrong, but the second side made something that the first one refuses, which needs another proof
+    Unproven {
+        /// How many findings hold
+        holds: usize,
+        /// How many need another proof, at least one
+        unproven: usize,
         /// How many were not judged
         not_judged: usize,
     },
@@ -408,23 +431,31 @@ pub enum Verdict {
 impl Verdict {
     /// What findings mean together
     pub(crate) fn of<'a>(findings: impl Iterator<Item = &'a Finding>) -> Self {
-        let (mut holds, mut fails, mut undecided, mut not_judged) = (0, 0, 0, 0);
+        let (mut holds, mut fails, mut undecided) = (0, 0, 0);
+        let (mut unproven, mut not_judged) = (0, 0);
         for f in findings {
             match f.held {
                 Held::Holds => holds += 1,
                 Held::Fails => fails += 1,
                 Held::Undecided(_) => undecided += 1,
+                Held::Unproven => unproven += 1,
                 Held::NotJudged => not_judged += 1,
                 Held::Told => {}
             }
         }
-        match (holds, fails + undecided) {
-            (0, 0) => Self::NothingToCompare,
-            (_, 0) => Self::Agree { holds, not_judged },
+        match (holds, fails + undecided, unproven) {
+            (0, 0, 0) => Self::NothingToCompare,
+            (_, 0, 0) => Self::Agree { holds, not_judged },
+            (_, 0, _) => Self::Unproven {
+                holds,
+                unproven,
+                not_judged,
+            },
             _ => Self::Differ {
                 holds,
                 fails,
                 undecided,
+                unproven,
                 not_judged,
             },
         }

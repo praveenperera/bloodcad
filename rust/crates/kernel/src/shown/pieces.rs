@@ -268,7 +268,6 @@ impl Net<'_> {
         Some(Growth {
             surface,
             members,
-            off,
             sag,
         })
     }

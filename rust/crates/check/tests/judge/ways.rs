@@ -3,7 +3,7 @@
 use std::f64::consts::PI;
 
 use crate::asking::{cup, expect_right, expect_told, expect_wrong, lathe, shifted, told, wrongs};
-use crate::shapes::{Shape, all, block, moved};
+use crate::shapes::{P, Shape, all, block, moved};
 
 const CUBE: [f64; 3] = [10.0; 3];
 
@@ -289,5 +289,126 @@ fn a_slide_finds_a_thin_nose_anywhere_on_its_way() {
         );
         // it goes over the nose
         expect_right(&parts, "free sled slide 300 0 0 when sled slide 0 0 3.2");
+    }
+}
+
+/// When two boxes begin to overlap by 0.01 mm along all axes, as a share of a slide of the first one, and until when
+fn overlap_of(a: [P; 2], b: [P; 2], slide: P) -> Option<(f64, f64)> {
+    let (mut from, mut to) = (0.0_f64, 1.0_f64);
+    for k in 0..3 {
+        // both ends have to reach that far into each other
+        let (ahead, behind) = (b[0][k] - a[1][k] + 0.01, b[1][k] - a[0][k] - 0.01);
+        if slide[k] == 0.0 {
+            if ahead > 0.0 || behind < 0.0 {
+                return None;
+            }
+        } else {
+            let (p, q) = (ahead / slide[k], behind / slide[k]);
+            (from, to) = (from.max(p.min(q)), to.min(p.max(q)));
+        }
+    }
+    (from < to).then_some((from, to))
+}
+
+#[test]
+fn a_box_never_slides_through_another_one_and_may_slide_along_it() {
+    // sizes and places from a few numbers, so that sides often lie in one plane
+    let mut turn = 0_usize;
+    let mut pick = |from: &[f64]| {
+        turn += 1;
+        from[turn * turn * 7 % 1013 % from.len()]
+    };
+    let (mut hits, mut misses) = (0, 0);
+    for _ in 0..1500 {
+        let mut size = || {
+            [
+                pick(&[0.3, 0.5, 4.0, 10.0]),
+                pick(&[0.5, 4.0, 10.0]),
+                pick(&[4.0, 10.0]),
+            ]
+        };
+        let (own, other) = (size(), size());
+        let far = pick(&[0.0, 0.1, 5.05, 99.1, 240.0]);
+        let beside = [
+            pick(&[-10.0, -4.0, 0.0, 0.0, 2.0, 4.0, 10.0]),
+            pick(&[-4.0, 0.0, 0.0, 4.0, 10.0]),
+        ];
+        let slide = [
+            pick(&[40.0, 150.0, 300.0]),
+            pick(&[0.0, 0.0, 0.0, 7.0]),
+            pick(&[0.0, 0.0, -3.0]),
+        ];
+        let at = [own[0] + far, beside[0], beside[1]];
+        let boxes = [[[0.0; 3], own], [at, [0, 1, 2].map(|k| at[k] + other[k])]];
+        let parts = [("sled", block(own, [0.0; 3])), ("wall", block(other, at))];
+        let long = slide.iter().map(|x| x * x).sum::<f64>().sqrt();
+        let [x, y, z] = slide;
+        let way = format!("sled slide {x} {y} {z}");
+        match overlap_of(boxes[0], boxes[1], slide) {
+            // a contact that is over within one step can be missed
+            Some((from, to)) if (to - from) * long < 0.15 => {}
+            Some((from, _)) => {
+                hits += 1;
+                expect_right(
+                    &parts,
+                    &format!("stopped {way} after {} within 0.02", from * long),
+                );
+                expect_told(&parts, &format!("free {way}"), &["FAIL ", "runs into wall"]);
+            }
+            None => {
+                misses += 1;
+                expect_right(&parts, &format!("free {way}"));
+                expect_told(
+                    &parts,
+                    &format!("stopped {way}"),
+                    &["FAIL ", "nothing stops it"],
+                );
+            }
+        }
+    }
+    assert!(hits > 300 && misses > 300, "{hits} and {misses}");
+}
+
+/// A bar around the x axis from 45 to 55 mm, with its sides in so many strips on top of each other
+fn striped_bar(strips: usize) -> Shape {
+    let ring = |k: usize| {
+        let z = k as f64 / strips as f64;
+        [
+            [45.0, -0.75, z],
+            [55.0, -0.75, z],
+            [55.0, 0.75, z],
+            [45.0, 0.75, z],
+        ]
+    };
+    let mut out = Shape::new();
+    for k in 0..strips {
+        let (low, high) = (ring(k), ring(k + 1));
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            out.extend([[low[i], low[j], high[j]], [low[i], high[j], high[i]]]);
+        }
+    }
+    let (low, high) = (ring(0), ring(strips));
+    out.extend([[low[0], low[2], low[1]], [low[0], low[3], low[2]]]);
+    out.extend([[high[0], high[1], high[2]], [high[0], high[2], high[3]]]);
+    out
+}
+
+#[test]
+fn how_fine_the_triangles_are_does_not_decide_what_stops_a_turn() {
+    // the lower outer corners meet after 92.25 - 2 atan(0.75 / 45) degrees
+    let hit = 92.25 - 2.0 * (0.75_f64 / 45.0).atan().to_degrees();
+    for strips in [1, 10, 250] {
+        let bar = striped_bar(strips);
+        let parts = [("arm", bar.clone()), ("post", spun(&bar, 92.25))];
+        expect_right(
+            &parts,
+            &format!("stopped arm turn 180 around z 0 0 after {hit} within 0.03"),
+        );
+        expect_told(
+            &parts,
+            "free arm turn 180 around z 0 0",
+            &["FAIL ", "arm runs into post"],
+        );
     }
 }

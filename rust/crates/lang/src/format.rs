@@ -197,7 +197,8 @@ impl Writer<'_> {
 
     /// Whether a line belongs to the one above
     fn goes_on(&self, token: &Token) -> bool {
-        let next = self.text[token.span.end as usize..].chars().next();
+        let behind = self.text[token.span.end as usize..].trim_start();
+        let next = behind.chars().next();
         let sign = |kind: Kind| match kind {
             Kind::Sign(sign) => Some(sign),
             _ => None,

@@ -3,7 +3,12 @@
 //! A flat face, a cylinder and a cone keep all lengths and angles when they unroll. No plane fits
 //! other faces
 
+pub(crate) mod ball;
+mod base;
 mod outline;
+mod span;
+pub(crate) mod turned;
+mod unrolled;
 
 use std::f64::consts::TAU;
 use std::fmt;
@@ -13,14 +18,18 @@ use crate::error::{Place, ShapeError, ShapeErrorKind};
 use crate::faces::FaceNumber;
 use crate::gap::point_triangle_gap2;
 use crate::ids::Triangle;
-use crate::plane::{Direction, Plane};
+use crate::plane::{Axis, Direction, Plane};
 use crate::solid::Solid;
 use crate::surface::Surface;
 use crate::tolerance::LEVEL;
 use crate::trig::{atan2, hypot, sin_cos, sin_cos_degrees};
 use crate::vector::{V2, V3, v2};
 
+use ball::Ball;
+pub(crate) use base::Base;
 pub use outline::FaceOutline;
+pub(crate) use span::Span;
+use turned::Turned;
 
 /// Why nothing can be laid onto a face, and where
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -93,17 +102,34 @@ impl fmt::Display for SkinError {
 impl std::error::Error for SkinError {}
 
 /// The farthest that a place may lie from the surface, in mm
-const PICK: f64 = 0.1;
+pub(crate) const PICK: f64 = 0.1;
 
 /// The least distance of a place from the axis that its face turns around, in mm
-const LEAST_RADIUS: f64 = 0.01;
+pub(crate) const LEAST_RADIUS: f64 = 0.01;
 
-/// A flat, cylindrical or conical face as a plane, seen from one place on it
+/// A place on a flat or a turned face where a flat drawing is laid
 ///
-/// The origin of the plane lies at the place and its y direction points up. Lengths and angles in
-/// the plane are those on the face
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Skin(Unrolled);
+/// The origin of the drawing lies at the place and its y direction points up. The drawing bends with
+/// a cylinder or a cone like a sheet of paper, so lengths and angles on the surface are those of
+/// the drawing. No sheet fits other faces. On a ball each point keeps its distance and its
+/// direction from the place, and lines across get shorter. On a barrel, a ring or a vase lengths
+/// along the axis and on the circle through the place are true, and other circles are longer or
+/// shorter
+#[derive(Clone, Debug, PartialEq)]
+pub struct Skin {
+    pub(crate) base: Base,
+    /// How far the facets of the face can lie from its surface
+    pub(crate) sag: f64,
+    pub(crate) wide: Option<Wide>,
+}
+
+/// The surface of a skin together with the faces that go on smoothly beyond its ends
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Wide {
+    pub(crate) shape: Box<Turned>,
+    /// How far the facets of all these faces can lie from it
+    pub(crate) sag: f64,
+}
 
 /// The surface of a face that unrolls
 ///
@@ -111,7 +137,7 @@ pub struct Skin(Unrolled);
 /// is the way that a turn by a positive angle moves the place. `turn` leads from the drawing to the
 /// surface with its straight lines upright
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Unrolled {
+pub(crate) enum Unrolled {
     Flat(Plane),
     Cylinder {
         /// The point of the axis next to the place
@@ -141,9 +167,9 @@ enum Unrolled {
 /// A spot of a surface by its turn around the axis, in radians, and the way along the straight line
 /// there
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Spot {
-    sweep: f64,
-    along: f64,
+pub(crate) struct Spot {
+    pub(crate) sweep: f64,
+    pub(crate) along: f64,
 }
 
 /// Nothing turns on a flat face, so there the turn stands for x. This keeps every flat face far
@@ -170,7 +196,7 @@ fn turned_back(p: V2, turn: Affine2) -> V2 {
 }
 
 /// Which way the straight line at a turn runs in the unrolled surface of a cone
-fn cone_line(sweep: f64, sin: f64) -> V2 {
+pub(crate) fn cone_line(sweep: f64, sin: f64) -> V2 {
     let (s, c) = sin_cos(sweep * sin);
     v2(s, c)
 }
@@ -338,7 +364,7 @@ impl Unrolled {
     }
 
     /// The place in space at a height over a spot
-    fn place(&self, s: Spot, height: f64) -> V3 {
+    pub(crate) fn place(&self, s: Spot, height: f64) -> V3 {
         match *self {
             Self::Flat(plane) => {
                 let at = plane.to_world(v2(s.sweep * FLAT_SPREAD, s.along));
@@ -375,28 +401,88 @@ impl Unrolled {
     }
 }
 
+/// The point of a side that lies nearest to the origin
+pub(crate) fn segment_near(p: V2, q: V2) -> V2 {
+    let along = q - p;
+    let has_length = along.dot(along) > 0.0;
+    // a curve that ends where it starts has no side between its ends
+    if !has_length {
+        return p;
+    }
+    p + along * (-p.dot(along) / along.dot(along)).clamp(0.0, 1.0)
+}
+
 impl Skin {
     /// The place in space where a point of the drawing lies, at a height over the surface
     pub fn place(&self, p: V2, height: f64) -> V3 {
-        self.0.place(self.0.spot(p), height)
+        self.base.over(p, height)
     }
 
     /// The point of the drawing for a place in space, straight under it on the surface
     ///
     /// Around an axis it is less than half a turn from the origin of the drawing
     pub fn point(&self, p: V3) -> V2 {
-        self.0.drawn(self.0.spot_of(p))
+        match &self.base {
+            Base::Unrolls(k) => k.drawn(k.spot_of(p)),
+            Base::Ball(ball) => ball.drawn(p),
+            Base::Turned(k) => {
+                let arm = p - k.through;
+                let sweep = atan2(arm.dot(k.around), arm.dot(k.out));
+                turned_back(v2(sweep * k.radius, k.nearest(k.seen(p)).s), k.turn)
+            }
+        }
     }
 
     /// The length of one turn around the part at the origin of the drawing. `None` on a flat face
+    /// and on a ball
     ///
     /// A drawing that runs around the part has to be shorter
     pub fn turn_length(&self) -> Option<f64> {
-        match self.0 {
-            Unrolled::Flat(_) => None,
-            Unrolled::Cylinder { radius, .. } => Some(TAU * radius),
-            Unrolled::Cone { start, sin, .. } => Some(TAU * start * sin),
+        match &self.base {
+            Base::Unrolls(Unrolled::Flat(_)) | Base::Ball(_) => None,
+            Base::Unrolls(Unrolled::Cylinder { radius, .. }) => Some(TAU * radius),
+            Base::Unrolls(Unrolled::Cone { start, sin, .. }) => Some(TAU * start * sin),
+            Base::Turned(k) => Some(TAU * k.radius),
         }
+    }
+
+    /// The radius of the base line that keeps a line of text level around a cone
+    ///
+    /// A straight line on an unrolled cone climbs away from the edge of the part, and a bent one
+    /// follows it. `None` on other faces, and where the text does not stand upright on the cone
+    pub fn bend(&self) -> Option<f64> {
+        let Base::Unrolls(Unrolled::Cone { start, turn, .. }) = &self.base else {
+            return None;
+        };
+        let is_upright = turn.y.x.abs() <= 1e-9;
+        is_upright.then_some(if turn.y.y > 0.0 { *start } else { -start })
+    }
+
+    /// The skin for what goes from one place along the curve of a turned face to another. Beyond
+    /// the ends of the face it is that of its smooth neighbors too
+    pub(crate) fn reaching(&self, reach: Span) -> Self {
+        match &self.wide {
+            Some(w)
+                if reach.low < w.shape.own.low - LEVEL || reach.high > w.shape.own.high + LEVEL =>
+            {
+                Self {
+                    base: Base::Turned(w.shape.clone()),
+                    sag: w.sag,
+                    wide: None,
+                }
+            }
+            _ => self.clone(),
+        }
+    }
+
+    /// The smooth neighbors that a drawing can go on to. A cone unrolls and a ball shrinks a
+    /// drawing in their own ways, which do not go on beyond them
+    pub(crate) fn neighbors(&self) -> Option<&Wide> {
+        let ends_here = matches!(
+            self.base,
+            Base::Ball(_) | Base::Unrolls(Unrolled::Cone { .. })
+        );
+        self.wide.as_ref().filter(|_| !ends_here)
     }
 }
 
@@ -405,23 +491,86 @@ impl Solid {
     ///
     /// `at` may lie up to 0.1 mm from the surface. `up` is the direction on the surface where the y
     /// axis of the drawing points, or as near to it as the surface allows. Works on flat,
-    /// cylindrical and conical faces, outside of a part and in a hole. On a part from a file it looks
-    /// for the surface first, as [`Solid::with_surfaces_found`] does
+    /// cylindrical, conical and spherical faces and on all others that [`revolve`](crate::revolve)
+    /// makes, outside of a part and in a hole. On a part from a file it looks for the surface first, as
+    /// [`with_surfaces_found`](Self::with_surfaces_found) does. The skin fits the part and all parts
+    /// made from it
     pub fn skin_at(&self, at: V3, up: Direction) -> Result<Skin, SkinError> {
-        let near = self.skin_triangles(at)?;
-        let known = self.known_at(&near);
-        let s = known.as_ref().unwrap_or(self);
-        let face = s.skin_face(at, &near)?;
-        Unrolled::new(s.faces().surfaces[face], at, up).map(Skin)
+        if let Some(known) = self.known_at(at)? {
+            return known.skin_at(at, up);
+        }
+        let face = self.skin_face(at)?;
+        let base = self.skin_base(face, at, up)?;
+        // a triangle between points of the surface sags by the turn between them
+        let sag = self.sag_of(|f| f == face, |t| base.sag(t));
+        Ok(Skin {
+            sag,
+            wide: self.wide_skin(face, at, up),
+            base,
+        })
     }
 
-    /// The solid with the surfaces of its file found, if that tells what lies at a place
-    fn known_at(&self, near: &[Triangle]) -> Option<Self> {
+    fn skin_base(&self, face: FaceNumber, at: V3, up: Direction) -> Result<Base, SkinError> {
+        match self.faces().surfaces[face] {
+            Surface::Sphere {
+                center,
+                radius,
+                hollow,
+            } => Ball::new(center, radius, hollow, at, up).map(Base::Ball),
+            Surface::Torus { axis, .. } | Surface::Turned { axis, .. } => {
+                let (shape, _) = self.turned_at(face, axis, at, up)?;
+                Ok(Base::Turned(Box::new(shape)))
+            }
+            surface => Unrolled::new(surface, at, up).map(Base::Unrolls),
+        }
+    }
+
+    /// The most that the facets of some faces lie off their surface
+    pub(crate) fn sag_of(
+        &self,
+        takes: impl Fn(FaceNumber) -> bool,
+        sag: impl Fn([V3; 3]) -> f64,
+    ) -> f64 {
+        self.triangles()
+            .filter(|&t| takes(self.faces().of[t]))
+            .fold(0.0, |most, t| most.max(sag(self.triangle(t))))
+    }
+
+    /// The axis that a face runs around. A ball takes the one that the upright direction runs along
+    pub(crate) fn skin_axis(&self, face: FaceNumber, up: Direction) -> Option<Axis> {
+        match self.faces().surfaces[face] {
+            Surface::Cylinder { axis, .. }
+            | Surface::Cone { axis, .. }
+            | Surface::Torus { axis, .. }
+            | Surface::Turned { axis, .. } => Some(axis),
+            Surface::Sphere { center, .. } => Some(Axis {
+                through: center,
+                direction: up,
+            }),
+            Surface::Flat { .. } | Surface::Free | Surface::Unknown { .. } => None,
+        }
+    }
+
+    /// The surface with its smooth neighbors, if it has any
+    fn wide_skin(&self, face: FaceNumber, at: V3, up: Direction) -> Option<Wide> {
+        let axis = self.skin_axis(face, up)?;
+        let (shape, faces) = self.turned_at(face, axis, at, up).ok()?;
+        let has_neighbors = faces.iter().filter(|&&f| f).count() > 1;
+        has_neighbors.then(|| Wide {
+            sag: self.sag_of(|f| faces[f], |t| shape.sag(t)),
+            shape: Box::new(shape),
+        })
+    }
+
+    /// The solid with the surfaces of its file found, if nobody recorded what lies at a place and that
+    /// tells it
+    pub(crate) fn known_at(&self, at: V3) -> Result<Option<Self>, SkinError> {
+        let near = self.skin_triangles(at)?;
         if !near.iter().any(|&t| self.is_unknown(t)) {
-            return None;
+            return Ok(None);
         }
         let known = self.with_surfaces_known(self.rounding());
-        (!near.iter().any(|&t| known.is_unknown(t))).then_some(known)
+        Ok((!near.iter().any(|&t| known.is_unknown(t))).then_some(known))
     }
 
     /// The triangles at a place, which may lie up to 0.1 mm from them. At least one
@@ -437,8 +586,9 @@ impl Solid {
         Ok(near.map(|&(t, _)| t).collect())
     }
 
-    /// The face of the triangles at a place
-    fn skin_face(&self, at: V3, near: &[Triangle]) -> Result<FaceNumber, SkinError> {
+    /// The face at a place, which may lie up to 0.1 mm from it
+    pub(crate) fn skin_face(&self, at: V3) -> Result<FaceNumber, SkinError> {
+        let near = self.skin_triangles(at)?;
         let of = &self.faces().of;
         let face = of[near[0]];
         // flat faces that go on in one plane are as good as one

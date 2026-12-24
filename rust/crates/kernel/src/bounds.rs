@@ -15,7 +15,7 @@ pub struct Bounds {
 
 impl Bounds {
     /// A box around nothing, to join others to
-    pub(crate) const NONE: Self = Self {
+    pub const NONE: Self = Self {
         low: v3(f64::INFINITY, f64::INFINITY, f64::INFINITY),
         high: v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY),
     };
@@ -93,18 +93,10 @@ impl Bounds {
 
     /// The sides that a point lies beyond, one bit for each
     pub(crate) fn beyond(self, p: V3) -> u8 {
-        let sides = [
-            p.x < self.low.x,
-            p.x > self.high.x,
-            p.y < self.low.y,
-            p.y > self.high.y,
-            p.z < self.low.z,
-            p.z > self.high.z,
-        ];
-        sides
-            .iter()
-            .enumerate()
-            .fold(0, |all, (bit, &is)| all | u8::from(is) << bit)
+        let either = |x: f64, low: f64, high: f64| u8::from(x < low) | u8::from(x > high) << 1;
+        either(p.x, self.low.x, self.high.x)
+            | either(p.y, self.low.y, self.high.y) << 2
+            | either(p.z, self.low.z, self.high.z) << 4
     }
 
     /// Whether the line through two points clearly misses the box, looking along one of the axes. A

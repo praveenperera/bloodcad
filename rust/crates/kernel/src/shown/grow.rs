@@ -14,8 +14,6 @@ use crate::vector::{ORIGIN, V3};
 pub(super) struct Growth {
     pub(super) surface: Round,
     pub(super) members: Vec<PatchId>,
-    /// The largest distance of a corner where facets meet from the surface
-    pub(super) off: f64,
     /// The deepest place of a facet under the surface
     pub(super) sag: f64,
 }
@@ -34,8 +32,6 @@ pub(super) const TIRED: u8 = 3;
 pub(super) struct Fit {
     /// How many corners lie on it
     on: usize,
-    /// The largest distance of a corner that lies on it
-    off: f64,
     /// The largest distance of any corner
     pub(super) worst: f64,
     /// How many corners lie outside of it. On the inner side of a ring that is no sign of anything, so
@@ -106,7 +102,6 @@ impl Net<'_> {
         let gap = s.gap(p.middle);
         let mut fit = Fit {
             on: 0,
-            off: 0.0,
             worst: 0.0,
             outside: 0,
             sag: gap.off.abs(),
@@ -126,7 +121,6 @@ impl Net<'_> {
             }
             if off <= within {
                 fit.on += 1;
-                fit.off = fit.off.max(off);
             } else if fit.worst > 1e3 * within {
                 break;
             }
@@ -260,7 +254,7 @@ impl Net<'_> {
             .filter(|&&(i, fit)| self.is_whole(fit, i))
             .fold(0.0, |lean: f64, (_, fit)| lean.max(fit.lean));
         let mut kept = Vec::new();
-        let (mut off, mut sag) = (0f64, 0f64);
+        let mut sag = 0f64;
         for (i, fit) in fits {
             // a surface on its way through the facets is not exact yet, so only here a facet may not leave
             // it
@@ -268,7 +262,6 @@ impl Net<'_> {
                 continue;
             }
             kept.push(i);
-            off = off.max(fit.off);
             sag = sag.max(fit.sag);
         }
         // rounding scatters the corners evenly. A wrong surface leaves the true one step by step and
@@ -280,7 +273,6 @@ impl Net<'_> {
         Some(Growth {
             surface: s,
             members: kept,
-            off,
             sag,
         })
     }

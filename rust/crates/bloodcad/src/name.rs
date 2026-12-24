@@ -8,22 +8,22 @@ use crate::fault::{Fault, FaultCode, Result};
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Name(String);
 
+/// Whether a text has the form of a name, however long it is
+pub(crate) fn is_name(text: &str) -> bool {
+    let is_plain = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
+    text.bytes().all(is_plain)
+        && text.starts_with(|c: char| c.is_ascii_lowercase())
+        && !text.ends_with('-')
+        && !text.contains("--")
+}
+
 /// The longest name, so that names of files stay readable
 const MOST_LETTERS: usize = 60;
 
 impl Name {
     /// Refuses a name that cannot be the name of a file on every system
     pub fn new(text: &str) -> Result<Self> {
-        let is_plain = text
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
-        let has_letter_first = text.bytes().next().is_some_and(|b| b.is_ascii_lowercase());
-        if !is_plain
-            || !has_letter_first
-            || text.ends_with('-')
-            || text.contains("--")
-            || text.len() > MOST_LETTERS
-        {
+        if text.len() > MOST_LETTERS || !is_name(text) {
             let shown: String = text.chars().take(MOST_LETTERS).collect();
             let reason =
                 "a name has lowercase letters, digits and single dashes, and starts with a letter";

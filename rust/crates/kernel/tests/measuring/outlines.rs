@@ -288,8 +288,8 @@ fn a_place_without_one_flat_or_rolled_face_is_refused_there() {
     let out = kind_at(&part, v3(5.0, 5.0, 10.0), Direction::Z);
     assert_eq!(out, SkinErrorKind::NoDirection);
     let ball = sphere(5.0, RingOptions::default()).unwrap();
-    let bulge = kind_at(&ball, v3(5.0, 0.0, 0.0), Direction::Z);
-    assert_eq!(bulge, SkinErrorKind::CannotUnroll);
+    let bulge = ball.face_outline_at(v3(5.0, 0.0, 0.0), Direction::Z);
+    assert_eq!(bulge.unwrap_err().kind, SkinErrorKind::CannotUnroll);
     let tip = cone(5.0, 0.0, 8.0, RoundOptions::default()).unwrap();
     let tip = kind_at(&tip, v3(0.0, 0.0, 8.0), Direction::X);
     assert_eq!(tip, SkinErrorKind::NoDirection);

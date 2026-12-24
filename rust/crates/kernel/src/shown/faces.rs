@@ -217,7 +217,10 @@ impl Net<'_> {
             outer = outer.max(side);
         }
         let is_facet = inner.min(outer) >= 0.25 * turn && inner.max(outer) <= 0.75 * turn;
-        let is_on = |p: V3| surface.passes(p, SLACK * self.noise);
+        let is_on = |p: V3| {
+            let gap = surface.round_gap(p);
+            gap.is_some_and(|gap| gap.off.abs() <= SLACK * self.noise)
+        };
         (is_facet && self.corners(id).all(is_on)).then_some(ring)
     }
 
