@@ -3,7 +3,8 @@
 use std::rc::Rc;
 
 use super::fit::listed_hint;
-use super::{Checked, Checker, Faults, IfUnread, Steps, Told, Typed, article};
+use super::{Checked, Checker, Faults, Steps, Told, Typed, article};
+use crate::asks::given_up;
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::caller_printer;
 use crate::kinds::{
@@ -17,7 +18,7 @@ use crate::source::Span;
 use crate::syntax::{
     Argument, Binding, Block, Expr, ExprKind, For, Name, Series, Statement, Target,
 };
-use crate::types::Type;
+use crate::types::{MustUse, Type};
 
 /// `if done { return x }` before the rest of a function, one inside of the other
 const MOST_EARLY_ENDS: u32 = 60;
@@ -345,7 +346,7 @@ impl Checker<'_> {
         let printed = is_dbg(expr);
         let problem = match ty {
             Type::Nothing => return false,
-            _ if matches!(ty, Type::Result(_)) || printed && ty.can_hold_failure() => {
+            _ if matches!(ty, Type::Result(_)) || printed && ty.holds(MustUse::Failure) => {
                 let hint = if printed {
                     "write `?` behind the step in it, as in `dbg(step()?)`, so that the function ends with the fault"
                 } else if matches!(self.body.faults, Faults::NotAllowed(..)) {
@@ -363,7 +364,11 @@ impl Checker<'_> {
             }
             _ if printed => return false,
             _ => {
-                let hint = "nothing changes a value after it is made. Give the new one a name with `let`, or write it in the last line";
+                let hint = if ty.holds(MustUse::Ask) {
+                    "a fit goes into `design(.., fits: [..])`, and a requirement into `design(.., requirements: [..])`"
+                } else {
+                    "nothing changes a value after it is made. Give the new one a name with `let`, or write it in the last line"
+                };
                 Diagnostic::new(
                     ErrorCode::UnusedValue,
                     expr.span,
@@ -398,15 +403,11 @@ impl Checker<'_> {
         };
         match target {
             Target::Name(name) => {
-                self.keep(name, value, steps, IfUnread::Tell);
+                self.keep(name, value, steps);
             }
             Target::Parts(names, place) => {
                 let parts = self.parts_of(&value.ty, names.len(), *place, span);
-                let whole = Name {
-                    text: "_".into(),
-                    span: *place,
-                };
-                let from = self.keep(&whole, value, steps, IfUnread::Nothing).code();
+                let from = self.keep_hidden(value, steps).code();
                 match parts {
                     Err(Told) => {
                         steps.broken = true;
@@ -414,11 +415,13 @@ impl Checker<'_> {
                     }
                     Ok(parts) => {
                         for (name, (ty, part)) in names.iter().zip(parts) {
-                            if &*name.text == "_" {
-                                continue;
-                            }
                             let code = part(from.clone());
-                            self.keep(name, Typed { ty, code }, steps, IfUnread::Tell);
+                            if &*name.text != "_" {
+                                self.keep(name, Typed { ty, code }, steps);
+                            } else if ty.holds(MustUse::Ask) {
+                                let code = code.map(|code| given_up(&ty, code, name.span));
+                                steps.drop_value(code);
+                            }
                         }
                     }
                 }
@@ -620,17 +623,17 @@ impl Checker<'_> {
             });
         }
         if let Some((ty, code)) = self.registry.constant_named(&name.text)
-            && !self.globals.contains_key(&name.text)
+            && !self.globals.contains(&name.text)
         {
             return Ok(Typed {
                 ty: ty.clone(),
                 code: Some(code.clone()),
             });
         }
-        if self.globals.contains_key(&name.text) || &*name.text == "printer" {
+        if self.globals.contains(&name.text) || &*name.text == "printer" {
             self.reads(&name.text, name.span)?;
         }
-        if self.globals.contains_key(&name.text) {
+        if self.globals.contains(&name.text) {
             let ready = self.global_item(&name.text, name.span, true)?;
             self.needs(ready.calls, &name.text, name.span)?;
             return Ok(Typed {
@@ -677,7 +680,7 @@ impl Checker<'_> {
             .iter()
             .rev()
             .map(|own| Rc::clone(&own.name))
-            .chain(self.globals.keys().cloned())
+            .chain(self.globals.names().cloned())
             .collect();
         let mut known: Vec<&str> = known.iter().map(|name| &**name).collect();
         for constant in self
@@ -690,7 +693,7 @@ impl Checker<'_> {
         }
         let found = nearest(own, known).map(str::to_string);
         let is_function =
-            self.functions.contains_key(&name.text) || self.registry.named(own).next().is_some();
+            self.functions.contains(&name.text) || self.registry.named(own).next().is_some();
         let hint = match own {
             _ if is_function => format!("`{own}` is a function: write `{own}(..)`"),
             "pi" | "PI" => {
@@ -1204,7 +1207,7 @@ impl Checker<'_> {
         match value {
             Ok(value) => {
                 let ty = value.ty.clone();
-                Ok((ty, self.keep(name, value, around, IfUnread::Tell)))
+                Ok((ty, self.keep(name, value, around)))
             }
             Err(told) => {
                 self.declare_broken(name);

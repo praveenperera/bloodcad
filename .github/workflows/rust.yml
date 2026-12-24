@@ -3,7 +3,7 @@ name: Rust
 on:
   push:
     # work that is not on master yet runs the same checks
-    branches: [master, "try/**", "cloud/**"]
+    branches: [master, "try/**", "cloud/*-ready"]
   pull_request:
 
 permissions:

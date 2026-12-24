@@ -39,15 +39,17 @@ fn any_parcel(dice: &mut Dice) -> Parcel {
         },
     };
     let plate = 1 + dice.below(4);
-    let home = match dice.below(4) {
+    let spot = Spot {
+        plate,
+        turn: Turn::None,
+        to: v2(dice.below(120) as f64 - 60.0, dice.below(120) as f64 - 60.0),
+    };
+    let home = match dice.below(5) {
         0 => Home::Anywhere,
         1 => Home::From(plate),
         2 => Home::On(plate),
-        _ => Home::Stay(Spot {
-            plate,
-            turn: Turn::None,
-            to: v2(dice.below(120) as f64 - 60.0, dice.below(120) as f64 - 60.0),
-        }),
+        3 => Home::Stay(spot),
+        _ => Home::At(spot),
     };
     Parcel {
         home,
@@ -68,11 +70,16 @@ fn every_part_has_one_place_and_the_list_is_that_of_the_model_for_verus() {
             let packed = way.pack(&parcels, BED);
             let plates: Vec<usize> = packed.spots.iter().map(|s| s.plate).collect();
             assert!(plates.iter().all(|p| (1..=packed.plates).contains(p)));
+            for (parcel, spot) in parcels.iter().zip(&packed.spots) {
+                if let Home::At(own) = parcel.home {
+                    assert_eq!(*spot, own, "nothing moves it");
+                }
+            }
             // a part with a plate of its own tells where it goes, and shows when the list moves
             let stays: Vec<Option<usize>> = parcels
                 .iter()
                 .map(|p| match p.home {
-                    Home::Stay(spot) => Some(spot.plate),
+                    Home::At(spot) | Home::Stay(spot) => Some(spot.plate),
                     _ => None,
                 })
                 .collect();
