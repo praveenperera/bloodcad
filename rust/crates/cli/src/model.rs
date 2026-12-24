@@ -9,7 +9,7 @@ use bloodcad::{
 use bloodcad_lang::diagnostic::Code;
 use bloodcad_lang::nearest::nearest;
 use bloodcad_lang::source::Source;
-use bloodcad_lang::{FileName, InputInfo, Job, Limits, Outcome, run};
+use bloodcad_lang::{FileName, InputInfo, Job, Limits, Outcome, hint_of, run};
 
 use crate::args::{CheckArgs, ExportArgs, ModelArgs};
 use crate::file::read;
@@ -67,9 +67,15 @@ impl Build {
     fn files_in(&self, folder: &Path) -> FilesThere {
         match self.design().map(|design| design.files_in(folder)) {
             Some(Ok(files)) => FilesThere::of(files),
-            Some(Err(fault)) => FilesThere::Unknown(fault.reason.clone()),
+            Some(Err(fault)) => FilesThere::Unknown {
+                why: fault.reason.clone(),
+                hint: hint_of(&fault),
+            },
             None if folder.read_dir().is_err() => FilesThere::Nothing,
-            None => FilesThere::Unknown("the model gives no design to compare them with".into()),
+            None => FilesThere::Unknown {
+                why: "the model gives no design to compare them with".into(),
+                hint: None,
+            },
         }
     }
 }
@@ -80,8 +86,8 @@ pub enum FilesThere {
     Nothing,
     /// Each was compared with this design
     Compared(Compared),
-    /// Nobody can tell what they are of, and why
-    Unknown(String),
+    /// Nobody can tell what they are of
+    Unknown { why: String, hint: Option<String> },
 }
 
 /// Files that are not as an export of this design leaves them. All others are
@@ -99,7 +105,7 @@ impl FilesThere {
     fn of(files: FilesIn) -> Self {
         let (others, changed) = match files {
             FilesIn::Nothing => return Self::Nothing,
-            FilesIn::OfThis => return Self::Compared(Compared::default()),
+            FilesIn::OfThis(_) => return Self::Compared(Compared::default()),
             FilesIn::Stale { files, changed } => (files, changed),
             FilesIn::Changed { files } => (Vec::new(), files),
         };

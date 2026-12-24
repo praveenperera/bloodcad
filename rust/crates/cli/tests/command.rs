@@ -405,6 +405,38 @@ fn a_check_tells_files_that_a_killed_export_of_another_design_left() {
     assert_has(&text, &["\"stale\":[]", "\"missing\":[\"made/block.3mf\"]"]);
 }
 
+/// What a kill leaves in the list while an export with `--anew` replaces the files
+#[test]
+fn a_folder_whose_export_anew_was_killed_takes_only_another_one() {
+    let folder = Folder::new("cut-off", &[("block.bcad", BLOCK)]);
+    let export = ["export", "block.bcad", "--out", "made"];
+    assert_eq!(folder.told(&export).0, 0);
+    let list = folder.0.join("made/.print-files.json");
+    let text = fs::read_to_string(&list).expect("the list");
+    let mixed = text.replacen('{', "{\"is_mixed\": true,", 1);
+    fs::write(&list, mixed).expect("the list");
+
+    let hint = "hint: export with `--anew` once more, which replaces them all";
+    let check = ["check", "block.bcad", "--out", "made"];
+    let (exit, text) = folder.told(&check);
+    assert_eq!(exit, 0, "{text}");
+    let unknown = "Nobody can tell whether the files in made are of this design";
+    assert_has(&text, &[unknown, hint]);
+    let (_, text) = folder.told(&[&check[..], &["--json"]].concat());
+    assert_eq!(field(&text, "state"), "\"unknown\"");
+
+    let (exit, text) = folder.told(&export);
+    assert_eq!(exit, 2, "{text}");
+    assert_has(&text, &["error[order_changed]", hint]);
+    assert_eq!(text.matches("was cut off").count(), 1, "{text}");
+
+    let (exit, text) = folder.told(&[&export[..], &["--anew"]].concat());
+    assert_eq!(exit, 0, "{text}");
+    assert_eq!(folder.told(&export).0, 0);
+    let (_, text) = folder.told(&[&check[..], &["--json"]].concat());
+    assert_eq!(field(&text, "state"), "\"of_this_design\"");
+}
+
 #[test]
 fn a_part_that_is_gone_takes_its_files_along_only_when_asked() {
     let aside =

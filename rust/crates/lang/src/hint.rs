@@ -6,7 +6,7 @@ use bloodcad::{Fault, FaultCode, FaultPlace, Length, Point2, Point3};
 const HALF: &str = "a turned part takes half of its section, with the distance from the axis as x and the height as y: `half.revolve(around: Z, on: FRONT)?`";
 
 /// What the SDK says to those who write Rust, and what works in a model or on the command line
-const HERE: [(&str, &str); 10] = [
+const HERE: [(&str, &str); 11] = [
     ("`Undercut::Allowed`", "`undercut: .Allowed`"),
     (
         "`ToothLean::Herringbone`",
@@ -25,6 +25,7 @@ const HERE: [(&str, &str); 10] = [
     ("`of_class`", "`fit_of`"),
     ("`Off`", "`.Off`"),
     ("`export_anew`", "`--anew`"),
+    ("export anew", "export with `--anew`"),
     (
         "such as with `Seat::axis`",
         "as in `axis(through: place, along: Z).seat(of: lid)`",

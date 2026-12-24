@@ -21,13 +21,13 @@ refused, and 2 if an argument is wrong or a file cannot be read or written.
 Both name every part with its size, place and volume, and for a split part each piece and pin with its size and plate, the way it prints. In the JSON
 `pieces` lists everything that prints.
 
-The files go to `out/` and the name of the model, or to `--out FOLDER`. `check` says when files there are stale, so of another design such
-as the model before its last change, and names those that somebody changed by hand. With `--json` it is `state` in `files_there`: `nothing`,
-`of_this_design`, `stale`, `incomplete` where files are gone, `changed`, or `unknown` where nobody can tell. The lists `stale`, `missing`
-and `changed` name the files. A second export keeps each part at its place in the files, as projects of OrcaSlicer know them by it. `--anew`
-lays them out as for the first time and removes the files of parts that are gone. A file that somebody changed is never replaced. Lines that
-begin with `left` name files of an earlier export that are still there. After `--anew` such a file no longer fits the new ones, so do not
-open it together with them.
+The files go to `out/` and the name of the model, or to `--out FOLDER`. `check` says when files there are stale, so of another design
+such as the model before its last change, and names those that somebody changed by hand. With `--json` it is `state` in `files_there`:
+`nothing`, `of_this_design`, `stale`, `incomplete` where files are gone, `changed`, or `unknown` where nobody can tell, with `reason`
+and `hint`. The lists `stale`, `missing` and `changed` name the files. A second export keeps each part at its place in the files, as
+projects of OrcaSlicer know them by it. `--anew` lays them out as for the first time and removes the files of parts that are gone.
+A file that somebody changed is never replaced. Lines that begin with `left` name files of an earlier export that are still there.
+After `--anew` such a file no longer fits the new ones, so do not open it together with them.
 
 The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bcad) and [channel](../models/channel.bcad) show most of it.
 

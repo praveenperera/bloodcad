@@ -100,7 +100,14 @@ impl Shown<'_> {
                 Command::Check => "",
                 Command::Export => "nothing was written. ",
             };
-            there_text(&mut out, start, folder, there);
+            // what stops an export can also be why nobody can tell, and once is enough
+            let is_told = match (self.written.map(|own| &own.result), there) {
+                (Some(Err(fault)), FilesThere::Unknown { why, .. }) => fault.reason == *why,
+                _ => false,
+            };
+            if !is_told {
+                there_text(&mut out, start, folder, there);
+            }
         }
         let _ = writeln!(out, "{}", self.last_line());
         out
@@ -302,11 +309,14 @@ fn there_text(out: &mut String, start: &str, folder: &Path, there: &FilesThere) 
     let folder = folder.display();
     let own = match there {
         FilesThere::Nothing => return,
-        FilesThere::Unknown(why) => {
+        FilesThere::Unknown { why, hint } => {
             let _ = writeln!(
                 out,
                 "{start}Nobody can tell whether the files in {folder} are of this design: {why}"
             );
+            if let Some(hint) = hint {
+                let _ = writeln!(out, "  hint: {hint}");
+            }
             return;
         }
         FilesThere::Compared(own) => own,
@@ -361,9 +371,9 @@ fn state(own: &Compared) -> State {
 
 fn there_json(folder: &Path, there: &FilesThere) -> Json {
     let none = Compared::default();
-    let (name, own, why) = match there {
+    let (name, own, unknown) = match there {
         FilesThere::Nothing => ("nothing", &none, None),
-        FilesThere::Unknown(why) => ("unknown", &none, Some(why.clone())),
+        FilesThere::Unknown { why, hint } => ("unknown", &none, Some((why, hint))),
         FilesThere::Compared(own) => {
             let name = match state(own) {
                 State::OfThisDesign => "of_this_design",
@@ -380,7 +390,14 @@ fn there_json(folder: &Path, there: &FilesThere) -> Json {
         ("stale", paths_json(&own.stale)),
         ("missing", paths_json(&own.missing)),
         ("changed", paths_json(&own.changed)),
-        ("reason", Json::text_or_null(why)),
+        (
+            "reason",
+            Json::text_or_null(unknown.map(|(why, _)| why.clone())),
+        ),
+        (
+            "hint",
+            Json::text_or_null(unknown.and_then(|(_, hint)| hint.clone())),
+        ),
     ])
 }
 
