@@ -7,12 +7,49 @@ use crate::fault::{Fault, FaultCode, Result};
 use crate::measure::MaterialDensity;
 use crate::name::Name;
 use crate::part::Part;
+use crate::place::Direction;
 use crate::point::Point3;
 use crate::printer::{Fit, Gap, Printer};
 use crate::text::tidy;
 
 /// How far a measured gap may be off, in mm, which facets of curves take up
 pub(crate) const GAP_WITHIN: f64 = 0.02;
+
+/// A slide is measured to this, in mm
+pub(crate) const SLIDE_ERROR: f64 = 0.001;
+
+/// Where the gap of a clearance is measured
+///
+/// The closest place alone cannot tell whether a lid sits in the middle of its box. On a side, the
+/// second part slides that way until it meets the first one, so along a slanted wall the way is
+/// longer than the gap
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Sides {
+    /// Only where the two parts are closest
+    #[default]
+    Closest,
+    /// There, and both ways along a direction
+    Along(Direction),
+    /// There, and the four ways at right angles to a direction. For a world axis they run along the
+    /// other two
+    Around(Direction),
+}
+
+impl Digested for Sides {
+    fn digest_into(&self, d: &mut Digester) {
+        match self {
+            Self::Closest => d.text("closest"),
+            Self::Along(way) => {
+                d.text("along");
+                way.digest_into(d);
+            }
+            Self::Around(axis) => {
+                d.text("around");
+                axis.digest_into(d);
+            }
+        }
+    }
+}
 
 /// How two parts of the finished object meet
 ///
@@ -32,6 +69,7 @@ pub(crate) enum FitRule {
         within: Clearance,
         pull: Point3,
         in_round_hole: bool,
+        sides: Sides,
     },
     Press,
     RestsOn,
@@ -56,9 +94,19 @@ impl Digested for FitRule {
                 within,
                 pull,
                 in_round_hole,
+                sides,
             } => {
-                d.text("clearance");
+                // a clearance without sides has the digest that it had before there were any
+                let has_sides = *sides != Sides::Closest;
+                d.text(if has_sides {
+                    "clearance on sides"
+                } else {
+                    "clearance"
+                });
                 d.all(&[gap, &within.gap(), pull, in_round_hole]);
+                if has_sides {
+                    sides.digest_into(d);
+                }
             }
             Self::Press => d.text("press"),
             Self::RestsOn => d.text("rests on"),
@@ -157,13 +205,26 @@ impl PartFit {
                 within,
                 pull: Point3::ORIGIN,
                 in_round_hole: false,
+                sides: Sides::Closest,
             },
         )?;
         fit.leaves_room()
     }
 
-    /// The same, unless its gap is a length that is too small for any printer
+    /// The same, unless its gap is a length that is too small for any printer, or has to be closer
+    /// on its sides than they can be measured
     fn leaves_room(self) -> Result<Self> {
+        if let FitRule::Clearance { within, sides, .. } = self.rule
+            && sides != Sides::Closest
+            && within.gap().in_mm() < SLIDE_ERROR
+        {
+            let finest = Length::mm(SLIDE_ERROR);
+            let reason = format!(
+                "the gap on a side is measured to {finest}, so it may not have to be closer than that"
+            );
+            let fault = Fault::new(FaultCode::OutOfRange, "clearance", reason);
+            return Err(self.names(fault.measured(within.gap(), finest)));
+        }
         if let FitRule::Clearance {
             gap: Gap::Exact(gap),
             within,
@@ -238,69 +299,61 @@ impl PartFit {
     /// The gap between parts that rest on each other is zero. Give the way the part comes off, far
     /// enough to clear its seat and short enough to stay in the gap. Other fits than a clearance
     /// have no such way
-    pub fn pulled(self, by: impl Into<Point3>) -> Result<Self> {
-        let FitRule::Clearance {
-            gap,
-            within,
-            in_round_hole,
-            ..
-        } = self.rule
-        else {
+    pub fn pulled(mut self, by: impl Into<Point3>) -> Result<Self> {
+        let FitRule::Clearance { pull, .. } = &mut self.rule else {
             return Err(self.only_for_clearance("pulled"));
         };
-        Ok(Self {
-            rule: FitRule::Clearance {
-                gap,
-                within,
-                pull: by.into(),
-                in_round_hole,
-            },
-            ..self
-        })
+        *pull = by.into();
+        Ok(self)
     }
 
     /// The same, with another limit for how far the measured gap may be off, which has to be
-    /// smaller than the gap
-    pub fn within(self, within: Clearance) -> Result<Self> {
-        let FitRule::Clearance {
-            gap,
-            pull,
-            in_round_hole,
-            ..
-        } = self.rule
-        else {
+    /// smaller than the gap. On a side it is 0.001 mm or more, as closer is not measured there
+    pub fn within(mut self, most: Clearance) -> Result<Self> {
+        let FitRule::Clearance { within, .. } = &mut self.rule else {
             return Err(self.only_for_clearance("within"));
         };
-        let fit = Self {
-            rule: FitRule::Clearance {
-                gap,
-                within,
-                pull,
-                in_round_hole,
-            },
-            ..self
-        };
-        fit.leaves_room()
+        *within = most;
+        self.leaves_room()
     }
 
     /// The same for a gap in a round hole with a diameter from
     /// [`Printer::hole`](crate::Printer::hole), which adds half of the allowance to it
-    pub fn in_round_hole(self) -> Result<Self> {
-        let FitRule::Clearance {
-            gap, within, pull, ..
-        } = self.rule
-        else {
+    pub fn in_round_hole(mut self) -> Result<Self> {
+        let FitRule::Clearance { in_round_hole, .. } = &mut self.rule else {
             return Err(self.only_for_clearance("in_round_hole"));
         };
-        Ok(Self {
-            rule: FitRule::Clearance {
-                gap,
-                within,
-                pull,
-                in_round_hole: true,
-            },
-            ..self
-        })
+        *in_round_hole = true;
+        Ok(self)
+    }
+
+    /// The same, with the gap measured on these sides too. Each has to keep the same limits as the
+    /// closest place, and one where the parts never meet has no gap and fails
+    ///
+    /// ```
+    /// use bloodcad::{Direction, Fit, Part, PartFit, Point3, Sides, Solid, mm};
+    ///
+    /// # fn main() -> bloodcad::Result<()> {
+    /// let size = Point3::new(mm(9.0), mm(9.0), mm(9.0));
+    /// let part = |name| Part::new(name, &Solid::block(size.x, size.y, size.z, Point3::ORIGIN)?);
+    /// let (cup, lid) = (part("cup")?, part("lid")?);
+    /// // the lid rests on the rim, and its lip has the same gap to the left, right, front and back
+    /// let up = Point3::new(mm(0.0), mm(0.0), mm(1.0));
+    /// let fit = PartFit::clearance(&cup, &lid, Fit::Sliding)?.pulled(up)?;
+    /// fit.on_sides(Sides::Around(Direction::Z))?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn on_sides(mut self, measured: Sides) -> Result<Self> {
+        let FitRule::Clearance { sides, .. } = &mut self.rule else {
+            if self.rule == FitRule::Press && measured != Sides::Closest {
+                let reason = "parts of a press fit have no gap on their sides";
+                return Err(self.names(Fault::new(FaultCode::NoGap, "press", reason)));
+            }
+            return Err(self.only_for_clearance("on_sides"));
+        };
+        *sides = measured;
+        self.leaves_room()
     }
 
     fn only_for_clearance(&self, what: &str) -> Fault {

@@ -5,11 +5,12 @@ use std::time::Duration;
 use bloodcad_kernel::{self as kernel, Affine, Limit, ORIGIN, V3, v3};
 use bloodcad_units::Clearance;
 
+use super::super::Filed;
 use super::super::Outcome::{Failed, Passed};
 use super::super::relation::Relation;
 use super::*;
-use crate::Fit;
 use crate::require::FitRule;
+use crate::{Fit, Sides};
 
 /// A block and a second one beside it. Below zero, they overlap
 fn pair(gap: f64) -> [Part; 2] {
@@ -347,14 +348,19 @@ fn a_thin_sheet_holds_a_part_unless_it_is_as_thin_as_what_play_lets_pass() {
     }
 }
 
-#[test]
-fn a_fit_with_a_part_that_is_cut_into_pieces_is_not_supported() {
+/// A long block with a seam in its middle
+fn cut_in_two() -> Part {
     let at: V3 = v3(0.0, 0.0, 5.0);
     let long = sdk(&cube(100.0, 20.0, 10.0, at));
     let middle = crate::Plane::facing(crate::Point3::ORIGIN, crate::Direction::X).unwrap();
     let pins = crate::Joint::Pins(crate::Pins::default());
     let seam = crate::Seam::new(middle, pins).unwrap();
-    let long = Part::split("long", &long, vec![seam]).unwrap();
+    Part::split("long", &long, vec![seam]).unwrap()
+}
+
+#[test]
+fn a_fit_with_a_part_that_is_cut_into_pieces_is_not_supported() {
+    let long = cut_in_two();
     let block = part("block", &cube(10.0, 10.0, 10.0, v3(0.0, 0.0, 15.0)));
     let told = rests(&[long.clone(), block.clone()], &block, &long);
     assert_eq!(told.verdict, Verdict::NotSupported);
@@ -373,4 +379,178 @@ fn a_comparison_ends_with_the_budget() {
     assert_eq!(ended, Err(Limit::Time));
     assert!(seen.unwrap().is_over_budget());
     assert!(matches!(Relation::of(&a, &b), Ok(Relation::Share(_))));
+}
+
+/// The answer for each side, after the one for the closest place
+fn on_sides(parts: [Part; 2], gap: f64, sides: Sides) -> Vec<Answer> {
+    let all = judged(parts, |first, second| {
+        let fit = PartFit::clearance(first, second, exact(gap)).unwrap();
+        let fit = fit.pulled((mm(0.0), mm(0.0), mm(2.0))).unwrap();
+        fit.on_sides(sides).unwrap()
+    });
+    let (closest, sides): (Vec<_>, Vec<_>) = all
+        .into_iter()
+        .filter(|a| matches!(a.subject, Subject::Clearance | Subject::SideGap))
+        .partition(|a| a.subject == Subject::Clearance);
+    assert_eq!(closest.len(), 1);
+    sides
+}
+
+/// A box of 40 x 30 mm outside with walls of 2 mm, and a lid whose rim goes 4 mm into it. The rim is
+/// off the middle by `off`
+fn boxed(off: f64) -> [Part; 2] {
+    let cup = without(
+        &cube(40.0, 30.0, 20.0, v3(0.0, 0.0, 10.0)),
+        &cube(36.0, 26.0, 20.0, v3(0.0, 0.0, 12.0)),
+    );
+    let lid = joined(
+        &cube(40.0, 30.0, 2.0, v3(0.0, 0.0, 21.0)),
+        &cube(35.6, 25.6, 5.0, v3(off, 0.0, 18.5)),
+    );
+    let lid = turned(&part("lid", &lid), Affine::turn_x(180.0));
+    [part("box", &cup), lid]
+}
+
+const UPRIGHT: Sides = Sides::Around(crate::Direction::Z);
+
+#[test]
+fn a_clearance_tells_the_gap_on_each_side() {
+    assert_eq!(on_sides(boxed(0.0), 0.2, Sides::Closest), []);
+    let even = on_sides(boxed(0.0), 0.2, UPRIGHT);
+    assert_eq!(even.len(), 4);
+    for side in &even {
+        assert_is(side, Subject::SideGap, Passed, 0.2);
+        assert_eq!(side.id(), "side-gap:box+lid");
+        assert_eq!((least(side), most(side)), (Some(0.18), Some(0.22)));
+    }
+    // 0.05 mm to one side, which the closest place alone would only call too narrow
+    let off = on_sides(boxed(0.05), 0.2, UPRIGHT);
+    assert_eq!(off.len(), 4);
+    for (way, gap, came) in [
+        ("+x", 0.15, Failed),
+        ("-x", 0.25, Failed),
+        ("+y", 0.2, Passed),
+        ("-y", 0.2, Passed),
+    ] {
+        let start = format!("from lid towards {way}, where they would meet at (");
+        let found: Vec<_> = off.iter().filter(|a| a.text.starts_with(&start)).collect();
+        assert_eq!(found.len(), 1, "{way}");
+        assert_is(found[0], Subject::SideGap, came, gap);
+        assert_says(found[0], ", with the second part moved by (0, 0, 2)");
+    }
+    // the wall of the box is where they would meet
+    let right = off.iter().find(|a| a.text.contains("+x")).unwrap();
+    let place = right.place.unwrap();
+    assert!((place.x - mm(18.0)).abs() < mm(0.03), "{place}");
+}
+
+#[test]
+fn a_clearance_along_a_direction_has_both_ways_and_one_without_an_end_fails() {
+    let along = on_sides(boxed(0.0), 0.2, Sides::Along(crate::Direction::Y));
+    assert_eq!(along.len(), 2);
+    assert_says(&along[0], "from lid towards +y,");
+    assert_says(&along[1], "from lid towards -y,");
+    // up, the lid never meets the box
+    let up = on_sides(boxed(0.0), 0.2, Sides::Along(crate::Direction::Z));
+    assert_eq!((outcome(&up[0]), number(&up[0])), (Some(Failed), None));
+    assert_eq!(
+        up[0].text,
+        "from lid towards +z, it meets no more than 0.02 mm of box, so there is no gap on that side, with the second part moved by (0, 0, 2)"
+    );
+    // and down it goes the 2 mm that it was pulled
+    assert_is(&up[1], Subject::SideGap, Failed, 2.0);
+}
+
+#[test]
+fn a_side_that_nothing_is_known_about_does_not_pass() {
+    // the way from one to the other is longer than 1 km
+    let at = |x: f64| cube(10.0, 10.0, 10.0, v3(x, 0.0, 5.0));
+    let far = [part("left", &at(-600_000.0)), part("right", &at(600_000.0))];
+    let sides = on_sides(far, 0.2, Sides::Along(-crate::Direction::X));
+    assert_eq!(sides[0].verdict, Verdict::NotClear);
+    assert_eq!((number(&sides[0]), most(&sides[0])), (None, Some(0.22)));
+    assert_says(
+        &sides[0],
+        "from right towards -x, with the second part moved by (0, 0, 2), it would leave the reach",
+    );
+}
+
+#[test]
+fn sides_ask_for_a_gap_and_for_no_more_than_can_be_measured() {
+    let [a, b] = pair(0.2);
+    let fault = |made: crate::Result<PartFit>| made.unwrap_err();
+    let press = fault(PartFit::press(&a, &b).unwrap().on_sides(UPRIGHT));
+    assert_eq!(press.code, crate::FaultCode::NoGap);
+    assert_eq!(
+        press.to_string(),
+        "left, right: parts of a press fit have no gap on their sides [no_gap]"
+    );
+    let rest = PartFit::rests_on(&a, &b).unwrap();
+    assert_eq!(
+        fault(rest.on_sides(UPRIGHT)).reason,
+        "`on_sides` is only for a clearance"
+    );
+    let ask = || PartFit::clearance(&a, &b, exact(0.2004)).unwrap();
+    let along = Sides::Along(crate::Direction::X);
+    let fine = ask().within(exact(0.0001)).unwrap();
+    // whichever of the two comes first
+    for made in [
+        fine.clone().on_sides(along),
+        ask().on_sides(along).unwrap().within(exact(0.0001)),
+    ] {
+        assert_eq!(
+            fault(made).to_string(),
+            "left, right: the gap on a side is measured to 0.001mm, so it may not have to be closer than that [out_of_range]. Found 0.0001mm, and 0.001mm works"
+        );
+    }
+    assert!(fine.on_sides(Sides::Closest).is_ok());
+    assert!(ask().on_sides(along).unwrap().within(exact(0.001)).is_ok());
+}
+
+#[test]
+fn a_side_of_a_part_that_is_cut_into_pieces_is_not_supported() {
+    let long = cut_in_two();
+    let block = part("block", &cube(10.0, 10.0, 10.0, v3(0.0, 0.0, 15.2)));
+    let fit = PartFit::clearance(&long, &block, exact(0.2)).unwrap();
+    let fit = fit.on_sides(UPRIGHT).unwrap();
+    let all = answers_with(&Printer::unmeasured(), vec![long, block], vec![fit]);
+    let sides = of(Subject::SideGap, all);
+    assert_eq!(sides.len(), 1);
+    assert_eq!(sides[0].verdict, Verdict::NotSupported);
+    assert_says(&sides[0], "long is no single part of the finished object");
+}
+
+/// The answers about fits when no time is left for them
+fn too_late(parts: Vec<Part>, fits: Vec<PartFit>) -> Vec<Answer> {
+    let design = Design::new(&Printer::unmeasured(), parts, fits, vec![]).unwrap();
+    let set = design.piece_set();
+    let filed: Vec<Filed<'_>> = set.pieces.iter().map(Filed::of).collect();
+    let late = kernel::Budget {
+        time: Some(Duration::ZERO),
+        ..kernel::Budget::default()
+    };
+    let mut answers = Vec::new();
+    let ended = late.run(|| {
+        super::super::fits::check(&filed, design.fits().iter(), &design.printer, &mut answers)
+    });
+    assert_eq!(ended, Err(Limit::Time));
+    answers
+}
+
+#[test]
+fn no_fit_passes_when_the_budget_ends_before_it_is_measured() {
+    let [cup, lid] = boxed(0.0);
+    let clearance = PartFit::clearance(&cup, &lid, exact(0.2)).unwrap();
+    let up = (mm(0.0), mm(0.0), mm(2.0));
+    let fits = vec![
+        clearance.pulled(up).unwrap().on_sides(UPRIGHT).unwrap(),
+        PartFit::press(&cup, &lid).unwrap(),
+        PartFit::rests_on(&lid, &cup).unwrap(),
+    ];
+    let answers = too_late(vec![cup, lid], fits);
+    // the overlap, one for each fit, and one for each side
+    assert_eq!(answers.len(), 1 + 3 + 4);
+    for a in &answers {
+        assert_eq!((a.verdict, number(a)), (Verdict::NotClear, None), "{a}");
+    }
 }

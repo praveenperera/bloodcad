@@ -6,6 +6,7 @@ mod docs;
 mod edges;
 mod editing;
 mod explain;
+mod fits;
 mod format;
 mod free;
 mod gears;

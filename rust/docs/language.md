@@ -408,6 +408,14 @@ Some shapes have no exact step. These work on a grid of cells:
 - `mated.assembly().check_clearance(least: 0.15mm, touching: [pair(lid, box)])?` refuses parts that overlap or come too close
 - A part stands for its name in all of these. Give a rough `place:` where several places would be right
 
+A design also has to name how its parts meet, and `check` measures that in the finished object:
+
+- `cup.clearance(lid, gap: .Sliding, pulled: Z * 2mm)?` asks for the gap where the two are closest. A lid that lies on its box has none, so
+  `pulled` moves it first, far enough to clear its seat and short enough to stay in the gap
+- The closest place cannot tell whether the lid sits in the middle. `around: Z` also measures the way that it has to each of the four sides, and
+  `along: X` both ways along a direction. Every side has to keep the gap, and one without a wall to meet fails. On a slanted wall that way is longer
+  than the gap, and it may be told longer by what it takes the two to get 0.02 mm deep into each other
+
 ## Plates
 
 A part goes where there is room, or with `plate: 2` where there is room on that plate. `print: turn(180deg, around: X)` lays it on another side.

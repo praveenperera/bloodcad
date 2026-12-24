@@ -127,6 +127,14 @@ These files have no Rust code yet. They stand by what they are for.
 | Joints | `joint`, `joint_ball`, `joint_bayonet`, `joint_box_hinge`, `joint_hinge`, `joint_hinge_pin`, `joint_latch`, `joint_latch_change`, `joint_lid`, `joint_pocket`, `joint_slide`, `joint_snap`, `joint_tongue` |
 | Measuring and printing | `printing_direction` |
 
+## How two parts fit
+
+What a design asks about two of its parts is in the package `kit`, and here in `require.rs` and `checks/fits.rs` of the crate `bloodcad`.
+
+| Blood | Rust | State |
+| --- | --- | --- |
+| `kit/sides`, `Sides` of `kit/design` | `Sides`, `PartFit::on_sides`, `checks/fits/sides.rs` | Changed: a side that nothing is proven about is `not_clear` instead of failed. Both do not pass. A part that is cut into pieces has a `side-gap` that is `not_supported` |
+
 ## A fault of Blood that Rust does not have
 
 `Sheet.extrude`, `extrude_by` and `revolve` of Blood can return bodies that cross each other. It takes a drawing with two
