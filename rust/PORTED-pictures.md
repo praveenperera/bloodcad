@@ -17,8 +17,10 @@ means the same color in every pixel and the same words in the heading and on the
 | `sheet` | `sheet.rs`, `sheet/{layout,heading}.rs`, `error.rs` | same |
 | `main`, `folder` | the program `bloodcad-view`: `main.rs`, `args.rs`, `program.rs`, `folder.rs` | same pictures, own words for errors |
 | `kit/pictures.blood` | `crates/bloodcad/src/pictures.rs`: `Verified::pictures`. `export` writes them too | same names, sizes and views |
+| `models/calibration`, `docs/start.md`, `docs/printers.md` | `crates/models/src/calibration.rs`, `docs/printers.md` | same sizes |
 
-`docs/pictures.md` shows the pictures of a design, the program and the library.
+`docs/pictures.md` shows the pictures of a design, the program and the library, and `docs/printers.md` how a part gets its fits and how to
+print the calibration plate.
 
 ## Compared
 
@@ -30,6 +32,10 @@ means the same color in every pixel and the same words in the heading and on the
 | Pictures of a curved channel in pieces | all but 26,000 to 73,000 pixels in each | those, most of them by 1 of 255 |
 
 The channel differs since its solid does, in the last digits of its points. The same STL files give the same pictures in both.
+
+The files of the calibration part agree with those of Blood for rods of 3, 5 and 8 mm: 380 bodies, sizes, places, volumes and areas each.
+Blood takes the step around the first layer of each foot as an option of the part (`relief`), and leaves it out of the pictures. The Rust SDK
+has no such option, so the model builds the step itself and the pictures show it, with up to 9 mm² of overhang below it.
 
 `bloodcad-compare pictures FIRST SECOND` counts the pixels of two files or folders. `stress digest pictures` gives a line for each random
 picture, and `stress pictures` holds them against rays through all triangles, away from edges: 0 wrong.

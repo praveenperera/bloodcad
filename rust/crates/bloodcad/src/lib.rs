@@ -214,3 +214,7 @@ struct FramesGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/pictures.md")]
 struct PicturesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/printers.md")]
+struct PrintersGuide;
