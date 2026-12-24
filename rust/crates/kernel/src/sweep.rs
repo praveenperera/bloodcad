@@ -1,7 +1,21 @@
 //! Solids from outlines: prisms, lofts and bodies of revolution
 
+mod along;
+mod error;
+mod frames;
+mod guides;
+mod joined;
+mod laws;
+mod outline;
+mod prism;
 mod revolve;
 mod rings;
+mod round;
+mod shaped;
+mod shares;
+mod smooth;
+mod stations;
+mod wall;
 mod walls;
 
 use crate::affine::Affine;
@@ -22,9 +36,21 @@ use crate::vector::{V3, v3};
 use rings::{Rings, ruled_rows, ruled_steps};
 use walls::wall_between;
 
+pub use along::{SweepOptions, SweepStop, sweep, sweep_between};
+pub use error::SweepError;
+pub(crate) use error::in_hundredths;
+pub use frames::SweepFrame;
+pub use guides::SweepGuides;
+pub(crate) use joined::Placed;
+pub use laws::{SizeStop, SweepSize, SweepTwist, TwistStop};
+pub use outline::SweepChange;
+pub use prism::{ExtrudeOptions, ScaleLaw, extrude_beveled, extrude_shaped};
 pub use revolve::revolve;
 pub(crate) use revolve::{revolve_with, turn_steps};
 pub(crate) use rings::quad_twist;
+pub(crate) use shaped::loft_paired;
+pub use shaped::{LoftCourse, LoftOptions, loft_shaped};
+pub use wall::SweepWall;
 
 /// A profile placed in space for a loft. The sketch plane is the x-y plane before `place`
 #[derive(Clone, Debug, PartialEq)]

@@ -1,0 +1,12 @@
+//! Sweeps, lofts, shaped prisms and pipes, against what the sizes of a part say
+
+mod sweeps {
+    mod guided;
+    mod laws;
+    mod lofts;
+    mod pairs;
+    mod paths;
+    mod prisms;
+    mod support;
+    mod walls;
+}

@@ -1,5 +1,8 @@
 //! Drawings on planes in space, and what they sweep
 
+mod lofts;
+mod nest;
+
 use crate::affine::{Affine, Affine2};
 use crate::drawing::Drawing;
 use crate::error::{

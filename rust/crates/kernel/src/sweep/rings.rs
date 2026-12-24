@@ -1,12 +1,31 @@
 //! Rings with the same number of points, to be joined into one surface
 
+mod meeting;
+
+use super::Soup;
+use super::error::SweepError;
 use crate::affine::Affine;
-use crate::error::{ShapeError, ShapeErrorKind::TooFine};
-use crate::ids::PointId;
+use crate::error::{
+    ShapeError,
+    ShapeErrorKind::{OutOfReach, TooFine},
+};
+use crate::ids::{Id, PointId};
 use crate::region::Region;
-use crate::tolerance::{MOST_POINTS, MOST_TRIANGLES, SPECK, Tolerance, whole_steps};
+use crate::solid::Solid;
+use crate::tolerance::{JOIN, MOST_POINTS, MOST_TRIANGLES, SPECK, Tolerance, whole_steps};
 use crate::trig::atan2;
 use crate::vector::V3;
+
+/// How the open ends of stacked rings are closed
+pub(super) enum RingEnds {
+    /// By flat triangles, whose corners count the points of their ring
+    Capped {
+        first: Vec<[PointId; 3]>,
+        last: Vec<[PointId; 3]>,
+    },
+    /// The last ring goes on to the first one, so many points further on in each loop
+    Joined { shift: Vec<usize> },
+}
 
 /// `outline` holds the number of points of each loop in a ring. Point `i` of one ring joins point
 /// `i` of the next
@@ -26,17 +45,59 @@ pub(crate) fn quad_twist(a: V3, b: V3, c: V3, d: V3) -> f64 {
     }
 }
 
-/// The sides of a ring as numbers of their two ends, loop by loop
-fn sides_of(outline: &[usize]) -> impl Iterator<Item = (usize, usize)> {
-    let starts = outline.iter().scan(0, |start, &n| {
+/// The first point and the number of points of every loop
+fn loops_of(outline: &[usize]) -> impl Iterator<Item = (usize, usize)> {
+    outline.iter().scan(0, |start, &n| {
         *start += n;
         Some((*start - n, n))
-    });
-    starts.flat_map(|(start, n)| (0..n).map(move |i| (start + i, start + (i + 1) % n)))
+    })
+}
+
+/// The sides of a ring as numbers of their two ends, loop by loop
+fn sides_of(outline: &[usize]) -> impl Iterator<Item = (usize, usize)> {
+    loops_of(outline).flat_map(|(start, n)| (0..n).map(move |i| (start + i, start + (i + 1) % n)))
+}
+
+/// Cuts each side of a loop into even pieces
+pub(super) fn ring_cut(row: &[V3], pieces: &[usize]) -> Vec<V3> {
+    let mut out = Vec::with_capacity(pieces.iter().sum());
+    for (i, &n) in pieces.iter().enumerate() {
+        let (from, to) = (row[i], row[(i + 1) % row.len()]);
+        out.extend((0..n).map(|j| from + (to - from) * (j as f64 / n as f64)));
+    }
+    out
+}
+
+/// Gives sides that become each other where a loop comes back `shift` points further on the most
+/// pieces of any
+pub(super) fn even_at_seam(pieces: &mut [usize], shift: usize) {
+    if shift == 0 {
+        return;
+    }
+    let n = pieces.len();
+    // every point comes back to itself after at most `n` rounds
+    for _ in 0..n {
+        let mut is_same = true;
+        for i in 0..n {
+            let on = (i + shift) % n;
+            if pieces[on] < pieces[i] {
+                pieces[on] = pieces[i];
+                is_same = false;
+            }
+        }
+        if is_same {
+            return;
+        }
+    }
+}
+
+/// How many points further on a loop comes back once its sides are cut
+pub(super) fn shift_of_cut(pieces: &[usize], shift: usize) -> usize {
+    pieces[..shift].iter().sum()
 }
 
 /// The largest twist between two rings with the same outline
-fn ring_twist(outline: &[usize], low: &[V3], high: &[V3]) -> f64 {
+pub(super) fn ring_twist(outline: &[usize], low: &[V3], high: &[V3]) -> f64 {
     sides_of(outline).fold(0f64, |most, (a, b)| {
         most.max(quad_twist(low[a], low[b], high[b], high[a]))
     })
@@ -69,7 +130,7 @@ fn ring_turn(outline: &[usize], low: &[V3], high: &[V3]) -> f64 {
 /// The number of steps from ring to ring that leaves about as much twist to the sides as to the
 /// steps, and turns no side by more than a facet may. `speed` is how much faster than on average
 /// the outline changes at the worst place
-fn twist_steps(
+pub(super) fn twist_steps(
     outline: &[usize],
     low: &[V3],
     high: &[V3],
@@ -128,11 +189,25 @@ impl Rings {
     /// Cuts every side of the rings into even pieces, short enough that turning against the next
     /// ring keeps the walls within the tolerance. Returns the number of pieces of each side
     pub(super) fn split_sides(&mut self, tolerance: Tolerance) -> Result<Vec<usize>, ShapeError> {
+        self.split_joined_sides(tolerance, &[])
+    }
+
+    /// The same for a closed path, with `shift` as in `RingEnds`. The last ring is the first one
+    /// again
+    pub(super) fn split_joined_sides(
+        &mut self,
+        tolerance: Tolerance,
+        shift: &[usize],
+    ) -> Result<Vec<usize>, ShapeError> {
         let mut pieces = Vec::new();
         for (a, b) in sides_of(&self.outline) {
             let twist = |w: &[Vec<V3>]| quad_twist(w[0][a], w[0][b], w[1][b], w[1][a]);
             let most = self.places.windows(2).map(twist).fold(0.0, f64::max);
             pieces.push(few(whole_steps((most / tolerance.chord - 1e-9).ceil()))?);
+        }
+        // sides that become each other at the seam need the same number of pieces
+        for ((start, n), &by) in loops_of(&self.outline).zip(shift) {
+            even_at_seam(&mut pieces[start..start + n], by);
         }
         let total: usize = pieces.iter().sum();
         if total == pieces.len() {
@@ -157,6 +232,84 @@ impl Rings {
             *n = own.iter().sum();
         }
         Ok(pieces)
+    }
+
+    /// Builds the solid and proves that it does not pass through itself
+    ///
+    /// Points that share a place with their neighbor in the ring or in the next ring become one, so
+    /// a ring may shrink to a point
+    pub(super) fn solid(&self, ends: &RingEnds) -> Result<Solid, SweepError> {
+        let count: usize = self.outline.iter().sum();
+        let layers = self.places.len();
+        if layers < 2 {
+            return Err(SweepError::Mismatch);
+        }
+        if 2 * count * layers > MOST_TRIANGLES {
+            return Err(TooFine.into());
+        }
+        let mut soup = Soup::default();
+        let ids = self.numbered(&mut soup)?;
+        for w in ids.windows(2) {
+            for (a, b) in sides_of(&self.outline) {
+                soup.quad([w[0][a], w[0][b], w[1][b], w[1][a]]);
+            }
+        }
+        let (bottom, top) = (&ids[0], &ids[layers - 1]);
+        match ends {
+            RingEnds::Joined { shift } => {
+                for ((start, n), by) in loops_of(&self.outline).zip(shift) {
+                    for i in 0..n {
+                        let on = (i + by) % n;
+                        soup.quad([
+                            top[start + i],
+                            top[start + (i + 1) % n],
+                            bottom[start + (on + 1) % n],
+                            bottom[start + on],
+                        ]);
+                    }
+                }
+            }
+            RingEnds::Capped { first, last } => {
+                for &[a, b, c] in first {
+                    soup.triangle([c, b, a].map(|p| bottom[p.row()]));
+                }
+                for t in last {
+                    soup.triangle(t.map(|p| top[p.row()]));
+                }
+            }
+        }
+        Ok(soup.proven_either_way()?)
+    }
+
+    /// Adds the points of all rings, and gives the number of each
+    ///
+    /// Points that lie within a sketch join of each other along the ring or the path are one
+    fn numbered(&self, soup: &mut Soup) -> Result<Vec<Vec<PointId>>, ShapeError> {
+        let mut ids: Vec<Vec<PointId>> = Vec::with_capacity(self.places.len());
+        for places in &self.places {
+            let mut row: Vec<PointId> = Vec::with_capacity(places.len());
+            for (start, n) in loops_of(&self.outline) {
+                let own = &places[start..start + n];
+                // the last points of a loop can share the place of its first one, all in a row
+                let mut tail = n;
+                while tail > 1 && (own[tail - 1] - own[0]).len() <= JOIN {
+                    tail -= 1;
+                }
+                for (i, &p) in own.iter().enumerate() {
+                    if !p.is_in_reach() {
+                        return Err(OutOfReach.at(p));
+                    }
+                    let is_here = |id: &PointId| (soup.points[*id] - p).len() <= JOIN;
+                    let of_loop = (i > 0 && i >= tail).then(|| row[start]);
+                    let before = || (i > 0).then(|| row[start + i - 1]).filter(is_here);
+                    let below = || ids.last().map(|last| last[start + i]).filter(is_here);
+                    let same = of_loop.or_else(before).or_else(below);
+                    row.push(same.unwrap_or_else(|| soup.points.push(p)));
+                }
+            }
+            ids.push(row);
+        }
+        Ok(ids)
     }
 }
 

@@ -176,7 +176,11 @@ pub use slide::{Slide, SlideError};
 pub use solid::{ClosedSurface, Solid};
 pub use stretch::{StretchError, StretchErrorKind};
 pub use surface::Surface;
-pub use sweep::{Section, extrude, loft, revolve};
+pub use sweep::{
+    ExtrudeOptions, LoftCourse, LoftOptions, ScaleLaw, Section, SizeStop, SweepChange, SweepError,
+    SweepFrame, SweepGuides, SweepOptions, SweepSize, SweepStop, SweepTwist, SweepWall, TwistStop,
+    extrude, extrude_beveled, extrude_shaped, loft, loft_shaped, revolve, sweep, sweep_between,
+};
 pub use text::{
     FontMetrics, RoundLetters, TextAlign, TextError, TextMetrics, TextOptions, TextSpacing,
 };
