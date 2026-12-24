@@ -250,6 +250,7 @@ impl<'a> Scan<'a> {
         let start = *self;
         self.skip(1);
         let mut out = Vec::new();
+        let mut page = Page::Latin;
         loop {
             out.extend(
                 self.take(|b| b != quote && b != b'\\')
@@ -260,7 +261,7 @@ impl<'a> Scan<'a> {
                 None => return Err(start.slip(Truncated)),
                 Some(b'\\') => {
                     self.skip(1);
-                    self.escaped(&mut out)?;
+                    self.escaped(quote, &mut page, &mut out)?;
                 }
                 Some(_) => {
                     self.skip(1);
@@ -274,7 +275,7 @@ impl<'a> Scan<'a> {
     }
 
     /// What stands behind a backslash
-    fn escaped(&mut self, out: &mut Vec<u8>) -> Result<(), Slip> {
+    fn escaped(&mut self, quote: u8, page: &mut Page, out: &mut Vec<u8>) -> Result<(), Slip> {
         let wide = if self.follows(b"X2\\") {
             4
         } else if self.follows(b"X4\\") {
@@ -292,16 +293,46 @@ impl<'a> Scan<'a> {
             self.skip(4);
         } else if self.follows(b"X\\") {
             self.skip(2);
+            // what stands here instead of the digits may be the end of the text
             if let Some(sign) = self.sign(2) {
                 push_sign(sign, out);
+                self.skip(2);
             }
-            self.skip(2);
         } else if self.follows(b"S\\") {
+            self.skip(2);
+            if let Some(low) = self.low_half(quote) {
+                push_sign(page.upper(low), out);
+            }
+        } else if let Some(other) = self.page() {
+            *page = other;
             self.skip(3);
         } else if self.eat(b'\\') {
             out.push(b'\\');
         }
         Ok(())
+    }
+
+    /// The plain letter that stands for a sign beyond ASCII. A quote in it is doubled as anywhere in
+    /// a text, and a single one is the end of the text
+    fn low_half(&mut self, quote: u8) -> Option<u8> {
+        let low = self.peek().filter(|b| matches!(b, b' '..=b'~'))?;
+        if low == quote {
+            if self.data.get(self.at + 1) != Some(&quote) {
+                return None;
+            }
+            self.skip(1);
+        }
+        self.skip(1);
+        Some(low)
+    }
+
+    /// The page that `\PA\` chooses, behind its first backslash
+    fn page(&self) -> Option<Page> {
+        match self.data.get(self.at..self.at + 3)? {
+            b"PA\\" => Some(Page::Latin),
+            &[b'P', b'B'..=b'I', b'\\'] => Some(Page::Other),
+            _ => None,
+        }
     }
 
     /// The number of a sign from so many hex digits
@@ -310,6 +341,24 @@ impl<'a> Scan<'a> {
         digits
             .iter()
             .try_fold(0, |n: u32, &b| Some(n << 4 | char::from(b).to_digit(16)?))
+    }
+}
+
+/// Which signs a text means with `\S\`
+#[derive(Clone, Copy)]
+enum Page {
+    /// ISO 8859-1, whose numbers are the ones of Unicode
+    Latin,
+    /// One of the other parts of ISO 8859, whose signs the reader does not know
+    Other,
+}
+
+impl Page {
+    fn upper(self, low: u8) -> u32 {
+        match self {
+            Self::Latin => u32::from(low | 0x80),
+            Self::Other => char::REPLACEMENT_CHARACTER.into(),
+        }
     }
 }
 

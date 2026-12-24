@@ -36,8 +36,9 @@ pub enum SvgScale {
 pub struct Svg {
     /// In the order of the file
     pub shapes: Vec<SvgShape>,
-    /// Kinds of elements that were left out although they matter, such as `text` and `use`, which
-    /// show something, and `style`, whose rules may hide shapes or change what is filled
+    /// What was left out although it may matter, with its number: elements such as `text` and `use`,
+    /// which show something, `style`, whose rules may hide shapes or change what is filled,
+    /// `clip-path` and `mask` on elements that are whole here, and each `hidden shape`
     pub skipped: Vec<(String, usize)>,
     /// Who says how large the drawing is
     pub source: ScaleSource,
@@ -114,6 +115,23 @@ const UNKNOWN: [&str; 6] = [
     "switch",
 ];
 
+/// Elements that draw something
+const SHAPES: [&str; 7] = [
+    "path", "rect", "circle", "ellipse", "line", "polyline", "polygon",
+];
+/// Properties that cut something off an element
+const CUTS: [&str; 2] = ["clip-path", "mask"];
+
+/// How the content of an element shows
+#[derive(Clone, Copy, Debug)]
+enum Inside {
+    Drawn(State),
+    /// Not at all, as somebody hid it
+    Hidden,
+    /// Not where it stands, but where other elements use it
+    Defined,
+}
+
 /// What an element hands down to the ones inside it
 #[derive(Clone, Copy, Debug)]
 struct State {
@@ -126,9 +144,9 @@ struct State {
 ///
 /// Transforms of the elements and the groups around them apply, but one inside a `style` attribute
 /// is refused. `display: none` hides an element, and so does `visibility: hidden`, unless one inside
-/// is visible again. Fill rules count from attributes and `style` attributes, but not from style
-/// sheets. Those are counted in [`Svg::skipped`], and so are text, images and copies made with
-/// `use`. Fails when nothing is left
+/// is visible again. Hidden shapes are counted in [`Svg::skipped`]. Fill rules count from attributes and `style` attributes, but not from style
+/// sheets. Those are counted too, and so are text, images, copies made with `use`, and everything
+/// that a `clip-path` or a `mask` cuts, which stays whole. Fails when nothing is left
 ///
 /// In a file with a real size, the left upper corner of the page is the origin, so everything lies
 /// below it. Otherwise shapes stay at the numbers of the file, apart from the scale and the turned y
@@ -176,8 +194,8 @@ pub fn read_svg(data: &[u8], scale: SvgScale) -> Result<Svg, ImportError> {
 struct Reader {
     scale: SvgScale,
     source: ScaleSource,
-    /// One for each open element. Nothing is drawn inside of those without one
-    states: Vec<Option<State>>,
+    /// One for each open element
+    states: Vec<Inside>,
     shapes: Vec<SvgShape>,
     skipped: Skipped,
     /// The curves of all shapes
@@ -198,11 +216,8 @@ impl Reader {
         }
         let place = match self.scale {
             SvgScale::Millimeters(mm) => {
-                if !(mm > 0.0 && mm <= 1e6) {
-                    return Err(ImportErrorKind::Shape(OutOfReach.into()).into());
-                }
                 self.source = ScaleSource::Caller;
-                Affine2::scale(mm, -mm)
+                caller_scale(mm)?
             }
             SvgScale::FromFile => {
                 if let Some(page) = Page::of(e)? {
@@ -221,14 +236,22 @@ impl Reader {
     }
 
     /// Draws an element, and gives what it hands down
-    fn open(&mut self, e: &Element<'_>) -> Result<Option<State>, ImportError> {
+    fn open(&mut self, e: &Element<'_>) -> Result<Inside, ImportError> {
         let is_root = self.states.is_empty();
         let handed = match self.states.last() {
             Some(&state) => state,
-            None => Some(self.root(e)?),
+            None => Inside::Drawn(self.root(e)?),
         };
-        let Some(mut state) = handed else {
-            return Ok(None);
+        let name = e.name();
+        let is_shape = SHAPES.contains(&name);
+        let mut state = match handed {
+            _ if HIDDEN.contains(&name) => return Ok(Inside::Defined),
+            Inside::Drawn(state) => state,
+            Inside::Hidden => {
+                self.skipped.add("hidden shape", usize::from(is_shape));
+                return Ok(Inside::Hidden);
+            }
+            Inside::Defined => return Ok(Inside::Defined),
         };
         if let Some(rule) = look(e, "fill-rule")? {
             state.rule = if rule == "evenodd" {
@@ -243,16 +266,23 @@ impl Reader {
         {
             state.is_shown = v != "hidden" && v != "collapse";
         }
-        let name = e.name();
-        if look(e, "display")?.is_some_and(|v| v == "none") || HIDDEN.contains(&name) {
-            return Ok(None);
+        let is_gone = look(e, "display")?.is_some_and(|v| v == "none");
+        if is_gone || !state.is_shown {
+            self.skipped.add("hidden shape", usize::from(is_shape));
+        }
+        if is_gone {
+            return Ok(Inside::Hidden);
         }
         if UNKNOWN.contains(&name) {
             self.skipped.add(name, usize::from(state.is_shown));
-            return Ok(None);
+            return Ok(Inside::Defined);
+        }
+        for key in CUTS {
+            let cuts = look(e, key)?.is_some_and(|v| v != "none");
+            self.skipped.add(key, usize::from(cuts && state.is_shown));
         }
         if is_root {
-            return Ok(Some(state));
+            return Ok(Inside::Drawn(state));
         }
         // a drawing inside a drawing has a place and scale of its own
         if name == "svg" {
@@ -270,7 +300,7 @@ impl Reader {
         if state.is_shown {
             self.draw(e, state)?;
         }
-        Ok(Some(state))
+        Ok(Inside::Drawn(state))
     }
 
     fn draw(&mut self, e: &Element<'_>, state: State) -> Result<(), ImportError> {
@@ -289,12 +319,22 @@ impl Reader {
     }
 }
 
+/// The millimeters in a unit that the caller names. The y axis of SVG points down, so y changes its
+/// sign, and a size below zero would turn the drawing around without a word
+fn caller_scale(mm: f64) -> Result<Affine2, ImportErrorKind> {
+    if mm > 1e6 {
+        Err(ImportErrorKind::ScaleTooLarge)
+    } else if mm.is_nan() || mm <= 0.0 {
+        Err(ImportErrorKind::Shape(OutOfReach.into()))
+    } else {
+        Ok(Affine2::scale(mm, -mm))
+    }
+}
+
 /// Reads the `d` text of one SVG path. `scale` is the size of its unit in mm
-///
-/// The y axis of SVG points down, so y changes its sign
 pub fn read_svg_path(d: &str, scale: f64) -> Result<Vec<Chain>, ImportError> {
     check_length(d.as_bytes())?;
-    let mut pen = Pen::new(Affine2::scale(scale, -scale), 0);
+    let mut pen = Pen::new(caller_scale(scale)?, 0);
     pen.path(d)?;
     let (chains, _) = pen.into_chains();
     if chains.is_empty() {

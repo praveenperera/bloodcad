@@ -2,6 +2,7 @@
 
 mod files_in;
 mod report;
+mod step;
 
 pub use files_in::FilesIn;
 
@@ -31,8 +32,8 @@ pub struct Export {
 }
 
 impl Assembly {
-    /// Lays the pieces on plates. Refused while one is missing, as files would lack it too
-    pub(crate) fn plates(&self, bed: Bed, before: &Order) -> Result<Plates> {
+    /// Refuses to go on while a part is missing, as files would lack it too
+    fn check_whole(&self) -> Result<()> {
         let is_missing = |a: &&crate::report::Answer| {
             a.subject == Subject::Pieces && a.verdict != Verdict::Holds
         };
@@ -43,6 +44,12 @@ impl Assembly {
             );
             return Err(Fault::new(FaultCode::NotVerified, missing.id(), reason));
         }
+        Ok(())
+    }
+
+    /// Lays the pieces on plates. Refused while one is missing
+    pub(crate) fn plates(&self, bed: Bed, before: &Order) -> Result<Plates> {
+        self.check_whole()?;
         Plates::of(&self.pieces, bed, before)
     }
 }

@@ -8,7 +8,7 @@ use bloodcad_kernel::{Color, Placement, PointId, Table, V3};
 
 use super::flat::{Anchor, FlatBody, FlatFace, decimals_for, steps_of};
 use super::text::{Number, PLACE_DECIMALS, Quoted, TURN_DECIMALS, triple};
-use super::write::{Node, Shape, StepForm};
+use super::write::{Node, Shape, Shown, StepForm};
 use crate::PartName;
 
 /// The number of a line, by which later lines name it
@@ -89,6 +89,13 @@ struct BodyLines<'a> {
     looks: Vec<(Line, Color)>,
 }
 
+/// The line of a finished body
+struct BodyLine {
+    id: Line,
+    /// The faces with another color than the body
+    looks: Vec<(Line, Color)>,
+}
+
 /// On which side of a shell its material is
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Facing {
@@ -104,6 +111,9 @@ macro_rules! line {
     };
 }
 
+// below the macro, as it uses it
+mod exact;
+
 impl Lines {
     /// The whole file. The same shapes give the same file on every day, so its date is no date
     pub(super) fn write(shapes: &[Shape], root: &Node, form: StepForm) -> String {
@@ -111,9 +121,15 @@ impl Lines {
             Node::Shape(i) => &shapes[*i].name,
             Node::Group { name, .. } => name,
         };
+        let mut bodies = shapes.iter().flat_map(|s| &s.bodies);
+        let what = if bodies.any(|b| matches!(b.shown(form), Shown::Exact(_))) {
+            "solids"
+        } else {
+            "solids with flat faces"
+        };
         let mut t = Self {
             out: format!(
-                "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('solids with flat faces'),'2;1');\n\
+                "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('{what}'),'2;1');\n\
                  FILE_NAME({},'1970-01-01T00:00:00',(''),(''),'BloodCAD','BloodCAD','');\n\
                  FILE_SCHEMA(('AUTOMOTIVE_DESIGN {{ 1 0 10303 214 1 1 1 1 }}'));\nENDSEC;\nDATA;\n",
                 Quoted(&name.to_string())
@@ -240,13 +256,13 @@ impl Lines {
         let mut items = vec![origin];
         let mut styles = Vec::new();
         for b in &s.bodies {
-            items.push(self.body(&name, b, s.paint.color(), &mut styles));
+            items.push(self.body(&name, &b.shown(self.form), s.paint.color(), &mut styles));
         }
         let space = self.space(frame);
         let kind = match self.form {
             StepForm::Edges => "ADVANCED_BREP_SHAPE_REPRESENTATION",
             // the list of a `FACETED_BREP_SHAPE_REPRESENTATION` may have nothing else in it
-            StepForm::Corners if s.bodies.iter().any(|b| !b.hollows.is_empty()) => {
+            StepForm::Corners if s.bodies.iter().any(|b| b.shown(self.form).has_hollows()) => {
                 "SHAPE_REPRESENTATION"
             }
             StepForm::Corners => "FACETED_BREP_SHAPE_REPRESENTATION",
@@ -342,17 +358,46 @@ impl Lines {
         line!(self, "PRESENTATION_STYLE_ASSIGNMENT(({usage}))")
     }
 
+    /// A body with its colors
     fn body(
         &mut self,
         name: &Quoted,
-        body: &FlatBody,
+        body: &Shown,
         base: Option<Color>,
         styles: &mut Vec<Line>,
     ) -> Line {
+        // a body of one color needs it only once
+        let whole = body.only_color().or(base);
+        let BodyLine { id, looks } = match body {
+            Shown::Flat(b) => self.flat_body(name, b, whole),
+            Shown::Exact(b) => self.exact_body(name, b, whole),
+        };
+        let own = whole.map(|c| {
+            let look = self.style(c);
+            line!(self, "STYLED_ITEM('color',({look}),{id})")
+        });
+        styles.extend(own);
+        let mut known: HashMap<Color, Line> = HashMap::new();
+        for (face, color) in looks {
+            let look = match known.entry(color) {
+                Entry::Occupied(found) => *found.get(),
+                Entry::Vacant(empty) => *empty.insert(self.style(color)),
+            };
+            styles.push(match own {
+                Some(item) => line!(
+                    self,
+                    "OVER_RIDING_STYLED_ITEM('overriding color',({look}),{face},{item})"
+                ),
+                None => line!(self, "STYLED_ITEM('color',({look}),{face})"),
+            });
+        }
+        id
+    }
+
+    fn flat_body(&mut self, name: &Quoted, body: &FlatBody, whole: Option<Color>) -> BodyLine {
         let mut b = BodyLines {
             body,
-            // a body of one color needs it only once
-            whole: body.only_color().or(base),
+            whole,
             corners: Table::filled(body.points.len(), None),
             edges: HashMap::new(),
             looks: Vec::new(),
@@ -372,26 +417,7 @@ impl Lines {
             StepForm::Edges => line!(self, "MANIFOLD_SOLID_BREP({name},{outside})"),
             StepForm::Corners => line!(self, "FACETED_BREP({name},{outside})"),
         };
-        let own = b.whole.map(|c| {
-            let look = self.style(c);
-            line!(self, "STYLED_ITEM('color',({look}),{id})")
-        });
-        styles.extend(own);
-        let mut known: HashMap<Color, Line> = HashMap::new();
-        for (face, color) in b.looks {
-            let look = match known.entry(color) {
-                Entry::Occupied(found) => *found.get(),
-                Entry::Vacant(empty) => *empty.insert(self.style(color)),
-            };
-            styles.push(match own {
-                Some(item) => line!(
-                    self,
-                    "OVER_RIDING_STYLED_ITEM('overriding color',({look}),{face},{item})"
-                ),
-                None => line!(self, "STYLED_ITEM('color',({look}),{face})"),
-            });
-        }
-        id
+        BodyLine { id, looks: b.looks }
     }
 
     fn shell(&mut self, b: &mut BodyLines, faces: &[FlatFace], facing: Facing) -> Line {

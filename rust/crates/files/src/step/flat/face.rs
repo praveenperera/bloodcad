@@ -12,10 +12,10 @@ use super::{Anchor, FLAT, Flat, FlatFace, SLACK, Walk, decimals_for};
 /// The most corners of a face. Open CASCADE compares each side of a face with every other one, which
 /// takes it over a minute for 5,000 and over a quarter of an hour for a grille with 50,000. Such a
 /// face comes in pieces instead
-const MOST_CORNERS: usize = 1_000;
+pub(in crate::step) const MOST_CORNERS: usize = 1_000;
 
 /// Two directions in a plane, at right angles to each other and the plane
-fn axes(n: V3) -> (V3, V3) {
+pub(in crate::step) fn axes(n: V3) -> (V3, V3) {
     let far = if n.x.abs() <= n.y.abs() && n.x.abs() <= n.z.abs() {
         Direction::X
     } else if n.y.abs() <= n.z.abs() {
@@ -80,6 +80,17 @@ impl FlatWalk {
     }
 }
 
+/// A proven piece of a plane
+pub(in crate::step) struct Piece {
+    pub(in crate::step) at: Anchor,
+    pub(in crate::step) outward: V3,
+    pub(in crate::step) decimals: usize,
+    /// Which of its walks goes around the outside
+    pub(in crate::step) outer: usize,
+    /// How far its triangles are off
+    pub(in crate::step) off: f64,
+}
+
 impl FlatMesh {
     /// A face out of its triangles and the walks around them, with how far it is off. Or a place
     /// where it is no clear piece of a plane
@@ -90,13 +101,35 @@ impl FlatMesh {
         group: Group,
         area: f64,
     ) -> Result<(FlatFace, f64), V3> {
+        if let Some(p) = unfit(walks) {
+            return Err(self.points[p]);
+        }
+        let piece = self.proven(walks, groups, group, area)?;
+        let holes = walks.iter().enumerate().filter(|&(i, _)| i != piece.outer);
+        let face = FlatFace {
+            at: piece.at,
+            outward: piece.outward,
+            decimals: piece.decimals,
+            outline: walks[piece.outer].clone(),
+            holes: holes.map(|(_, w)| w.clone()).collect(),
+            color: groups.color(group),
+        };
+        Ok((face, piece.off))
+    }
+
+    /// Proves that the walks go around one piece of the plane of a face, or gives a place where they
+    /// do not
+    pub(in crate::step) fn proven(
+        &self,
+        walks: &[Walk],
+        groups: &Groups,
+        group: Group,
+        area: f64,
+    ) -> Result<Piece, V3> {
         let plane = groups.plane(group);
         let Some(&start) = walks.first().and_then(|w| w.first()) else {
             return Err(plane.through);
         };
-        if let Some(p) = unfit(walks) {
-            return Err(self.points[p]);
-        }
         let (x, y) = axes(plane.outward);
         let o = self.points[start];
         let mut flat: Vec<FlatWalk> = Vec::with_capacity(walks.len());
@@ -141,16 +174,13 @@ impl FlatMesh {
         if away > SLACK {
             return Err(self.points[walks[outer][0]]);
         }
-        let holes = walks.iter().enumerate().filter(|&(i, _)| i != outer);
-        let face = FlatFace {
+        Ok(Piece {
             at,
             outward,
             decimals,
-            outline: walks[outer].clone(),
-            holes: holes.map(|(_, w)| w.clone()).collect(),
-            color: groups.color(group),
-        };
-        Ok((face, away))
+            outer,
+            off: away,
+        })
     }
 
     /// The point that the plane goes through in the file, and how far the triangles are off then

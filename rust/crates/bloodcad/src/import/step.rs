@@ -1,7 +1,7 @@
 //! Parts for CAD programs, as STEP files
 
 use bloodcad_files::{
-    self as files, PartName, StepChild, StepForm, StepGroup, StepPart, StepWriteError,
+    self as files, PartName, RoundFaces, StepChild, StepForm, StepGroup, StepPart, StepWriteError,
 };
 use bloodcad_kernel::{Placement, PlacementError};
 use bloodcad_units::Length;
@@ -32,8 +32,9 @@ enum Child {
 
 /// A finished STEP file and what is in it
 ///
-/// All faces are flat. A round hole is a ring of narrow flat faces in the file, just as in the
-/// solid, so tell the diameters to whoever works on
+/// A cylinder, a cone, a ball or a ring is one exact face, so a CAD program reads the diameter of a
+/// hole. [`faceted_curve_count`](Self::faceted_curve_count) says how many curved faces are flat
+/// facets instead
 #[derive(Clone, Debug)]
 pub struct WrittenStep(files::StepFile);
 
@@ -53,12 +54,29 @@ impl WrittenStep {
         self.0.bodies
     }
 
-    /// How many faces all bodies have. Triangles in one plane and one color are one face
+    /// How many faces all bodies have. What lies in one plane and has one color is one face, and so
+    /// is each flat facet of a curved face that is not exact
     pub fn face_count(&self) -> usize {
         self.0.faces
     }
 
-    /// How far a corner of a solid is from the faces and edges in the file at most
+    /// How many cylinders, cones, balls and rings are exact. One of two colors, or in several
+    /// pieces, counts as that many
+    pub fn exact_curve_count(&self) -> usize {
+        self.0.curved.exact
+    }
+
+    /// How many curved faces are narrow flat facets in the file, as in the solid. No CAD program can
+    /// read a diameter from them, so tell their sizes to whoever works on the file
+    ///
+    /// That is so for walls along drawn curves, for a round face whose edge touches another one or
+    /// nearly does, and for all of them in a file that [`is_short`](Self::is_short). A solid from a
+    /// mesh has only flat faces, which are not among them
+    pub fn faceted_curve_count(&self) -> usize {
+        self.0.curved.facets
+    }
+
+    /// How far a corner is from the faces and edges in the file at most
     pub fn off(&self) -> Length {
         Length::mm(self.0.off)
     }
@@ -85,12 +103,19 @@ fn place_of(name: &PartName, by: Move) -> Result<Placement> {
 }
 
 fn refused(name: &PartName, e: StepWriteError) -> Fault {
-    let fault = |code| Fault::new(code, format!("STEP file {name}"), e.to_string());
+    let fault = |code, reason: &str| Fault::new(code, format!("STEP file {name}"), reason);
     match e {
-        StepWriteError::Empty => fault(FaultCode::File).hint("add at least one part"),
-        StepWriteError::TooThin(place) => fault(FaultCode::BadMesh)
-            .at(FaultPlace::Space(place.into()))
-            .hint("make the wall or the slit there thicker, or close it"),
+        StepWriteError::Empty => {
+            fault(FaultCode::File, &e.to_string()).hint("add at least one part")
+        }
+        // the fault says the place itself
+        StepWriteError::TooThin(place) => fault(
+            FaultCode::BadMesh,
+            "a wall, a slit or an edge is too thin for a STEP file",
+        )
+        .at(FaultPlace::Space(place.into()))
+        .hint("make the wall or the slit there thicker, or close it"),
+        StepWriteError::Faces(e) => Fault::of_inspect(&format!("STEP file {name}"), e),
         StepWriteError::OverBudget(limit) => {
             Fault::of_shape(&format!("STEP file {name}"), limit.into())
         }
@@ -106,7 +131,8 @@ impl StepAssembly {
         })
     }
 
-    /// Adds a part that stays where it is
+    /// Adds a part that stays where it is. The same [`Painted`] under several names is in the file
+    /// once, as copies with a name each
     pub fn with(self, name: &str, part: impl Into<Painted>) -> Result<Self> {
         self.with_copies(name, part, [Move::NONE])
     }
@@ -141,7 +167,7 @@ impl StepAssembly {
     /// part, and with the place where a wall, a slit or an edge is thinner than 0.0000003 mm, as
     /// CAD programs take its two sides for one
     pub fn write(&self) -> Result<WrittenStep> {
-        let written = files::write_step(&self.group());
+        let written = files::write_step(&self.group(), RoundFaces::Exact);
         written.map(WrittenStep).map_err(|e| refused(&self.name, e))
     }
 
