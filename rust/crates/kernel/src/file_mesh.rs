@@ -161,3 +161,6 @@ impl FileMesh {
         out
     }
 }
+
+#[cfg(test)]
+mod tests;

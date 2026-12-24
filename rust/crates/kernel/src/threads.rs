@@ -9,7 +9,43 @@ use rayon::slice::ParallelSliceMut;
 use crate::budget::SharedBudget;
 use crate::error::ShapeError;
 
-/// The result of the work for each item, in the order of the items
+/// Does the same work for each item, in any order and on any thread, and gives the results in the
+/// order of the items
+///
+/// All of it counts for the [`Budget`](crate::Budget) of this thread. For work that takes much
+/// longer than handing it to a thread, which is some millionths of a second. A program sets the
+/// number of threads with `RAYON_NUM_THREADS` or a pool of `rayon`
+pub fn in_parallel<'a, T: Sync, R: Send>(
+    items: &'a [T],
+    work: impl Fn(&'a T) -> R + Sync,
+) -> Vec<R> {
+    if let [only] = items {
+        return vec![work(only)];
+    }
+    let budget = SharedBudget::of_this_thread();
+    items
+        .par_iter()
+        // each item can be long, so any thread may take the next one
+        .with_max_len(1)
+        .map(|item| budget.lent_to(|| work(item)))
+        .collect()
+}
+
+/// Does two things that need nothing from each other, on two threads where `is_long`
+pub(crate) fn both<A: Send, B: Send>(
+    is_long: bool,
+    first: impl FnOnce() -> A + Send,
+    second: impl FnOnce() -> B + Send,
+) -> (A, B) {
+    if !is_long {
+        return (first(), second());
+    }
+    let budget = SharedBudget::of_this_thread();
+    rayon::join(|| budget.lent_to(first), || budget.lent_to(second))
+}
+
+/// The result of the work for each item, in the order of the items. Fails once the budget is used
+/// up, and then leaves out what no thread has begun
 pub(crate) fn map_all<T: Sync, R: Send>(
     items: &[T],
     work: impl Fn(&T) -> R + Sync,

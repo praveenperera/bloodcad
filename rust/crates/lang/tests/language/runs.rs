@@ -589,6 +589,9 @@ fn a_file_with_other_bytes_makes_another_design() {
         });
         outcome.design.expect("the model is right").digest()
     };
-    assert_eq!(digest(b"one"), digest(b"one"));
-    assert_ne!(digest(b"one"), digest(b"two"));
+    // the same letters in two kinds of font file
+    let truetype = include_bytes!("../../../../../fonts/inter/Inter-Bold-subset.ttf");
+    let opentype = include_bytes!("../../../../../fonts/inter/Inter-Bold-subset.otf");
+    assert_eq!(digest(truetype), digest(truetype));
+    assert_ne!(digest(truetype), digest(opentype));
 }

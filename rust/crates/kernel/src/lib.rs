@@ -6,12 +6,8 @@
 //! a damaged shape: it refuses, with a [`ShapeError`] that has a kind and, where one is known, a
 //! place
 
-#![expect(
-    dead_code,
-    reason = "the Booleans come next, and what they need is here already"
-)]
-
 mod affine;
+mod ball;
 mod boolean;
 mod bounds;
 mod budget;
@@ -28,6 +24,7 @@ mod features;
 mod field;
 mod file_mesh;
 mod fold;
+mod font;
 mod gap;
 mod ids;
 mod implicit;
@@ -40,17 +37,28 @@ mod nearest;
 mod path;
 mod plane;
 mod primitive;
+mod printing;
 mod profile;
+#[cfg(kani)]
+mod proofs;
 mod region;
+mod section;
 mod sheet;
 mod side;
+#[expect(
+    dead_code,
+    reason = "the rest of surface detail needs it, which is not here yet"
+)]
 mod skin;
+mod slide;
 mod solid;
+mod sound;
 mod surface;
 mod sweep;
 mod tangle;
 #[cfg(test)]
 mod test_support;
+mod text;
 mod threads;
 mod tolerance;
 mod topology;
@@ -60,17 +68,18 @@ mod vector;
 mod winding;
 
 pub use affine::{Affine, Affine2};
+pub use ball::InnerBall;
 pub use boolean::{Look, Operation};
 pub use bounds::{Bounds, Bounds2};
 pub use budget::{Budget, Limit, check_budget};
 pub use chosen::{ChosenEdges, ChosenFaces};
-pub use curve::{Curve, CurveKind, OnCurve};
+pub use curve::{Curve, CurveKind, OnCurve, Shared};
 pub use detail::{
     DetailError, DetailErrorKind, Grip, GripEnd, GripOptions, GripPattern, HeightMap,
     HeightMapError, MOST_STRETCH, Projected, Room, Texture, TextureEnd, TextureOptions,
     TextureScale, TextureSpan, WholeSkin,
 };
-pub use drawing::{CornerJoin, Drawing, FillRule};
+pub use drawing::{CornerJoin, Drawing, DrawingWidths, FillRule, WidthAt};
 pub use error::{Excess, Place, ShapeError, ShapeErrorKind};
 pub use faces::{END_FACE, FaceName, FaceNameError, FaceNameErrorKind, FaceNumber, START_FACE};
 pub use features::{
@@ -81,6 +90,9 @@ pub use field::error::{CellLimit, FieldError, FieldErrorKind, ThinSpot};
 pub use field::grid::{Grid, MOST_SAMPLES, Sampling};
 pub use field::{Blend, Field, ThinParts, voxel_cut, voxel_intersect, voxel_union};
 pub use file_mesh::{FileError, FileMesh};
+pub use fold::find_fold;
+pub use font::{Font, FontError};
+pub use gap::{Closest, Meeting, triangle_gap2};
 pub use ids::{Id, PointId, Side, Table, Triangle};
 pub use implicit::graded::{Graded, Ramp};
 pub use implicit::lattice::{LatticeSurface, LatticeWall};
@@ -88,6 +100,7 @@ pub use implicit::{Implicit, PathEnds};
 pub use inspect_error::{InspectError, InspectErrorKind};
 pub use mass::{Inertia, LinearProps, MainBox, SurfaceProps, VolumeProps};
 pub use mesh::Mesh;
+pub use nearest::closest_on_triangle;
 pub use path::{
     Arrival, Corner, CornerCut, EllipseOptions, Loop, Path, RectanglePosition, SmoothOptions,
     polyside_inner_radius, toward,
@@ -96,13 +109,22 @@ pub use plane::{Axis, Direction, Plane, PlaneName};
 pub use primitive::{
     BoxPosition, RingOptions, RoundOptions, block, cone, cylinder, ellipsoid, sphere, torus,
 };
+pub use printing::{
+    AirStart, BedFit, Growth, HeldPoint, LayerHeight, ON_BED, OverhangAngle, OverhangHold,
+    OverhangPlace, PrintRoom, SMALL_OVERHANG,
+};
 pub use profile::Profile;
 pub use sheet::Sheet;
 pub use side::PointSide;
 pub use skin::{FaceOutline, Skin, SkinError, SkinErrorKind};
-pub use solid::Solid;
+pub use slide::{Slide, SlideError};
+pub use solid::{ClosedSurface, Solid};
 pub use surface::Surface;
 pub use sweep::{Section, extrude, loft, revolve};
+pub use text::{
+    FontMetrics, RoundLetters, TextAlign, TextError, TextMetrics, TextOptions, TextSpacing,
+};
+pub use threads::in_parallel;
 pub use tolerance::{REACH, Tolerance};
 pub use topology::{
     Curvature, Edge, EdgeFinder, EdgeId, EdgeKind, EdgeRule, EdgeShape, Face, FaceFinder, FaceId,

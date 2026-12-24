@@ -15,6 +15,7 @@ mod drawings {
     mod offsets;
     mod smooth;
     mod thin;
+    mod widths;
 }
 
 type Made = Result<Drawing, ShapeError>;

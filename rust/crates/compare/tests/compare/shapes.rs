@@ -1,6 +1,7 @@
 //! Differences between two surfaces
 
-use bloodcad_compare::{Asked, Held, Limit, Value, Verdict, What};
+use bloodcad_check::{Limits, read_file};
+use bloodcad_compare::{Asked, Held, Limit, Measured, State, Value, Verdict, What};
 
 use crate::made::{Shape, block, close, compared, folder, plate, stl, wrong};
 
@@ -242,4 +243,33 @@ fn bodies_belong_together_by_name() {
         missing(&compared(one.path(), other.path(), &close())),
         ["b", "c"]
     );
+}
+
+#[test]
+fn bodies_that_touch_at_two_corners_have_no_tunnel() {
+    // a ring of four corners between two tips, wide on the side of `x`
+    let gem = |x: f64| -> Shape {
+        let (low, high) = ([0.0; 3], [0.0, 0.0, 4.0]);
+        let ring = [
+            [x, 0.0, 2.0],
+            [2.0 * x, x.abs(), 2.0],
+            [3.0 * x, 0.0, 2.0],
+            [2.0 * x, -x.abs(), 2.0],
+        ];
+        (0..4)
+            .flat_map(|i| {
+                let (a, b) = (ring[i], ring[(i + 1) % 4]);
+                let (a, b) = if x > 0.0 { (b, a) } else { (a, b) };
+                [[a, b, high], [b, a, low]]
+            })
+            .collect()
+    };
+    let both = [gem(1.0), gem(-1.0)].concat();
+    let folder = folder(&[("gems.stl", stl(&both))]);
+    let read =
+        read_file(&folder.path().join("gems.stl"), &Limits::USUAL).expect("the file is sound");
+    let is = Measured::of(&read[0].mesh);
+    assert_eq!(is.state, State::Sound);
+    let inside = is.inside.expect("it is closed");
+    assert_eq!((inside.solids, inside.hollows, inside.tunnels), (2, 0, 0));
 }

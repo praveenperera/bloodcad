@@ -1,0 +1,268 @@
+//! How parts of the finished object sit against each other
+
+use bloodcad_kernel::{Affine, ORIGIN, V3, v3};
+use bloodcad_units::Clearance;
+
+use super::super::Outcome::{Failed, Passed};
+use super::*;
+use crate::Fit;
+
+/// A block and a second one beside it. Below zero, they overlap
+fn pair(gap: f64) -> [Part; 2] {
+    let at = |x: f64| cube(10.0, 10.0, 10.0, v3(x, 0.0, 5.0));
+    [part("left", &at(0.0)), part("right", &at(10.0 + gap))]
+}
+
+fn exact(gap: f64) -> Clearance {
+    Clearance::new(mm(gap)).unwrap()
+}
+
+fn judged(parts: [Part; 2], ask: impl FnOnce(&Part, &Part) -> PartFit) -> Vec<Answer> {
+    let fit = ask(&parts[0], &parts[1]);
+    answers_with(&Printer::unmeasured(), parts.to_vec(), vec![fit])
+}
+
+/// The answers when the parts have to be so far from each other
+fn apart(gap: f64, wanted: f64) -> Vec<Answer> {
+    judged(pair(gap), |a, b| {
+        PartFit::clearance(a, b, exact(wanted)).unwrap()
+    })
+}
+
+#[test]
+fn parts_of_the_finished_object_may_touch_but_not_overlap() {
+    assert_eq!(found(answers(pair(0.0).to_vec())), []);
+    assert_eq!(found(answers(pair(0.05).to_vec())), []);
+    let all = found(answers(pair(-0.05).to_vec()));
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].id(), "overlap:left+right");
+    assert_is(&all[0], Subject::Overlap, Failed, 5.0);
+    assert_says(&all[0], "inside 0.05 x 10 x 10 mm around (4.975, 0, 5)");
+
+    // a peg that fills its hole touches on every side, and nothing proves that it is not too large
+    let ring = without(
+        &cube(20.0, 20.0, 10.0, ORIGIN),
+        &cube(8.0, 8.0, 12.0, ORIGIN),
+    );
+    let peg = cube(8.0, 8.0, 10.0, ORIGIN);
+    let all = found(answers(vec![part("ring", &ring), part("peg", &peg)]));
+    assert_eq!(all.len(), 1);
+    assert_eq!(
+        (all[0].subject, all[0].verdict, number(&all[0])),
+        (Subject::Overlap, Verdict::NotClear, None)
+    );
+}
+
+#[test]
+fn a_clearance_is_measured_against_the_wanted_one() {
+    let good = of(Subject::Clearance, apart(0.2, 0.2));
+    assert_is(&good[0], Subject::Clearance, Passed, 0.2);
+    // 0.05 mm too tight and 0.05 mm too loose
+    for wanted in [0.25, 0.15] {
+        let all = found(apart(0.2, wanted));
+        assert_eq!(all.len(), 1);
+        assert_is(&all[0], Subject::Clearance, Failed, 0.2);
+        // on the face of the left part, 5 mm from its middle
+        assert_says(&all[0], ". The parts are closest at (5, ");
+        assert!((least(&all[0]).unwrap() - wanted + 0.02).abs() < 1e-9);
+        assert!((most(&all[0]).unwrap() - wanted - 0.02).abs() < 1e-9);
+    }
+    // files round 5.2 to 5.19999981, and a narrow limit tells the difference
+    for (wanted, came) in [(0.2, Passed), (0.20004, Failed)] {
+        let all = judged(pair(0.2), |a, b| {
+            let fit = PartFit::clearance(a, b, exact(wanted)).unwrap();
+            fit.within(exact(0.000_01)).unwrap()
+        });
+        assert_eq!(outcome(&of(Subject::Clearance, all)[0]), Some(came));
+    }
+    // parts that rest on each other have no gap until one is pulled away
+    let all = found(apart(0.0, 0.2));
+    assert_is(&all[0], Subject::Clearance, Failed, 0.0);
+    assert_says(&all[0], "`pulled` measures the gap after a move");
+    let all = judged(pair(0.0), |a, b| {
+        let fit = PartFit::clearance(a, b, exact(0.2)).unwrap();
+        fit.pulled((mm(0.2), mm(0.0), mm(0.0))).unwrap()
+    });
+    assert_eq!(found(all), []);
+    // an overlap has no clearance
+    let all = found(apart(-0.05, 0.2));
+    assert_eq!((all.len(), all[0].subject), (2, Subject::Overlap));
+    assert_is(&all[1], Subject::Clearance, Failed, 0.0);
+    assert_says(
+        &all[1],
+        "They overlap there, inside 0.05 x 10 x 10 mm around (4.975, 0, 5)",
+    );
+}
+
+#[test]
+fn gaps_are_measured_between_the_parts_as_the_files_hold_them() {
+    // near 65536 a file only holds every 0.0078 mm, so both faces end up in one place
+    let block = |x: f64| span((x, x + 10.0), (0.0, 10.0), (0.0, 10.0));
+    let parts = [
+        part("left", &block(65526.0)),
+        part("right", &block(65536.002)),
+    ];
+    let all = found(judged(parts, |a, b| {
+        let fit = PartFit::clearance(a, b, exact(0.002)).unwrap();
+        fit.within(exact(0.0001)).unwrap()
+    }));
+    assert_eq!(all.len(), 1);
+    assert_is(&all[0], Subject::Clearance, Failed, 0.0);
+}
+
+#[test]
+fn a_pressed_part_overlaps_as_much_as_the_printer_needs_and_no_more() {
+    let tight = Printer::unmeasured()
+        .with_gap(Fit::Press, mm(-0.1))
+        .unwrap();
+    let press = |gap: f64| {
+        let [a, b] = pair(gap);
+        let fit = PartFit::press(&a, &b).unwrap();
+        answers_with(&tight, vec![a, b], vec![fit])
+    };
+    // the clearance may be off by 0.02 mm, and the overlap is no fault up to there
+    for (gap, is_good) in [
+        (-0.1, true),
+        (-0.119, true),
+        (-0.081, true),
+        (-0.079, false),
+    ] {
+        assert_eq!(found(press(gap)).is_empty(), is_good, "{gap}");
+    }
+    let deep = found(press(-0.121));
+    assert_eq!(deep.len(), 2);
+    assert_is(&deep[0], Subject::Overlap, Failed, 0.121);
+    assert_eq!(most(&deep[0]), Some(0.12));
+    assert_says(&deep[0], "more than these pressed parts may overlap");
+    assert_is(&deep[1], Subject::Clearance, Failed, -0.121);
+    assert_says(&deep[1], "wanted an overlap of 0.1 mm for a press fit");
+}
+
+#[test]
+fn a_hole_that_prints_too_small_is_modeled_wider() {
+    let hole = |gap: f64, allowance: f64, wanted: f64| {
+        let printer = Printer::unmeasured();
+        let printer = printer.with_hole_allowance(mm(allowance)).unwrap();
+        let [a, b] = pair(gap);
+        let fit = PartFit::clearance(&a, &b, exact(wanted)).unwrap();
+        let fit = fit.in_round_hole().unwrap();
+        of(
+            Subject::Clearance,
+            answers_with(&printer, vec![a, b], vec![fit]),
+        )
+        .remove(0)
+    };
+    let good = hole(0.3, 0.2, 0.2);
+    assert_is(&good, Subject::Clearance, Passed, 0.3);
+    assert_eq!(
+        good.text,
+        "wanted 0.2 mm, and 0.1 mm for a hole that prints too small"
+    );
+    // a printer whose holes come out too wide leaves nothing, or less than the check can tell
+    for wanted in [0.05, 0.1] {
+        let refused = hole(0.05, -0.2, wanted);
+        assert_eq!(outcome(&refused), Some(Failed));
+        assert_says(&refused, "leaves nothing of the gap");
+    }
+    assert_is(&hole(0.05, -0.2, 0.15), Subject::Clearance, Passed, 0.05);
+    let close = hole(0.02, -0.2, 0.12);
+    assert_eq!(outcome(&close), Some(Failed));
+    assert_says(
+        &close,
+        "A clearance of 0.02 mm may only be off by less than that",
+    );
+}
+
+/// A box of 40 x 30 x 10 mm, a lid that goes 3 mm into it, and a block beside them. The lid hovers
+/// by `air` over the rim
+fn covered(air: f64) -> [Part; 3] {
+    let cup = without(
+        &span((0.0, 40.0), (0.0, 30.0), (0.0, 10.0)),
+        &span((2.0, 38.0), (2.0, 28.0), (2.0, 11.0)),
+    );
+    let lid = joined(
+        &span((0.0, 40.0), (0.0, 30.0), (10.0, 12.0)),
+        &span((2.2, 37.8), (2.2, 27.8), (7.0, 11.0)),
+    );
+    let lid = part("lid", &shifted(&lid, 0.0, 0.0, air));
+    let beside = span((60.0, 70.0), (0.0, 10.0), (0.0, 10.0));
+    [
+        part("box", &cup),
+        turned(&lid, Affine::turn_x(180.0)),
+        part("block", &beside),
+    ]
+}
+
+fn rests(parts: &[Part], upper: &Part, lower: &Part) -> Answer {
+    let fit = PartFit::rests_on(upper, lower).unwrap();
+    let all = answers_with(&Printer::unmeasured(), parts.to_vec(), vec![fit]);
+    let mut all = of(Subject::RestsOn, all);
+    assert_eq!(all.len(), 1);
+    all.remove(0)
+}
+
+#[test]
+fn a_lid_rests_on_its_box_and_one_that_hovers_over_it_does_not() {
+    for (air, line) in [
+        (
+            0.0,
+            "rests-on:lid+box: 0mm (should be at most 0.05mm) towards -z until the two meet at (",
+        ),
+        (
+            0.04,
+            "rests-on:lid+box: 0.04mm (should be at most 0.05mm) towards -z until the two meet at (",
+        ),
+        (
+            0.3,
+            "rests-on:lid+box: 0.3mm (should be at most 0.05mm) towards -z until the two meet at (",
+        ),
+    ] {
+        let parts = covered(air);
+        let told = rests(&parts, &parts[1], &parts[0]);
+        let text = told.to_string();
+        assert!(text.starts_with(line), "{text}");
+        let is_good = air <= 0.05;
+        assert_eq!(outcome(&told), Some(if is_good { Passed } else { Failed }));
+        assert_eq!(text.contains("so the part would drop"), !is_good);
+    }
+}
+
+#[test]
+fn only_the_part_that_is_named_holds_the_other_one() {
+    let parts = covered(0.0);
+    let told = rests(&parts, &parts[1], &parts[2]);
+    assert_eq!((outcome(&told), number(&told)), (Some(Failed), None));
+    assert_eq!(
+        told.text,
+        "towards -z, it meets no more than 0.02 mm of block, so nothing holds it there"
+    );
+}
+
+#[test]
+fn a_thin_sheet_holds_a_part_unless_it_is_as_thin_as_what_play_lets_pass() {
+    for (thick, came) in [(0.04, Passed), (0.01, Failed)] {
+        let sheet = part("sheet", &span((0.0, 20.0), (0.0, 20.0), (0.0, thick)));
+        let block = span((5.0, 15.0), (5.0, 15.0), (thick, thick + 5.0));
+        let block = part("block", &block);
+        let told = rests(&[sheet.clone(), block.clone()], &block, &sheet);
+        assert_eq!(outcome(&told), Some(came));
+        assert_eq!(
+            told.text.contains("no more than 0.02 mm of sheet"),
+            came == Failed
+        );
+    }
+}
+
+#[test]
+fn a_fit_with_a_part_that_is_cut_into_pieces_is_not_supported() {
+    let at: V3 = v3(0.0, 0.0, 5.0);
+    let long = sdk(&cube(100.0, 20.0, 10.0, at));
+    let middle = crate::Plane::facing(crate::Point3::ORIGIN, crate::Direction::X).unwrap();
+    let pins = crate::Joint::Pins(crate::Pins::default());
+    let seam = crate::Seam::new(middle, pins).unwrap();
+    let long = Part::split("long", &long, vec![seam]).unwrap();
+    let block = part("block", &cube(10.0, 10.0, 10.0, v3(0.0, 0.0, 15.0)));
+    let told = rests(&[long.clone(), block.clone()], &block, &long);
+    assert_eq!(told.verdict, Verdict::NotSupported);
+    assert_says(&told, "long is no single part of the finished object");
+}
