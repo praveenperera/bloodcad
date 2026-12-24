@@ -3,6 +3,7 @@
 //! `STLS` names a file with a path in each line. Without it there is nothing to do
 
 use bloodcad::{FileUnit, MeshFile};
+use bloodcad_kernel::Taper;
 use bloodcad_proofs_files::narrow::Walls;
 
 type P = [f64; 3];
@@ -52,6 +53,9 @@ fn profile() {
             .map(|t| t.map(|p| [p.x, p.y, p.z]))
             .collect();
         let b = s.kernel().bounds();
+        if let Some(w) = s.kernel().thinnest(Taper::STANDARD).unwrap().wall {
+            println!("{path}\n  between faces {w:.4?}");
+        }
         let walls = Walls::new(faces.clone());
         let Some(n) = walls.thinnest(3.2, |n| n.rise() < 0.01) else {
             continue;

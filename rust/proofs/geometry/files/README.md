@@ -8,9 +8,13 @@ It is a workspace of its own, so no other build needs it. In this folder:
 ```sh
 cargo test                                          # what holds
 cargo test --test walls -- --ignored                # mistakes that are still open, each of which fails
+cargo run --bin faults                              # mistakes put into a copy, each of which a test or the proof has to find
 cargo test --release --test numbers -- --ignored    # all 1.2 billion numbers that a file can hold, in minutes
 STLS=list.txt cargo test --release --test survey -- --nocapture    # the checks for thin walls on files of your own, one path in each line
 ```
+
+The proof in Lean needs [elan](https://github.com/leanprover/elan), which gets Lean 4.37.1. In `lean`: `LEAN_NUM_THREADS=2 lake build`. The one with Kani
+needs [Kani](https://model-checking.github.io/kani/). In `rounding`: `cargo kani`.
 
 ## What is checked on what
 
@@ -19,7 +23,7 @@ at a place: 0.000015 mm at 256 mm, and 0.0078 mm at 100,000 mm, the farthest tha
 
 | Property | Checked on | What comes after | Can that break it |
 | --- | --- | --- | --- |
-| Closed, not flat | The bytes of each STL file | Text in 3MF, a pose | No. The text reads back as the same number, for every 1009th of all numbers so far. A pose turns and moves all points alike |
+| Closed, not flat | The bytes of each STL file | Text in 3MF, a pose | No. The text reads back as the same number, see list 1. A pose turns and moves all points alike |
 | No crossing, no fold | The bytes of each STL file | The same | No |
 | The same in `assembled/` | Closed and folds, on the points there | Nothing | Crossings are not looked for there. None was found in 800 parts, see below. Nothing prints from these files |
 | Bodies share nothing | The rounded bodies, up to 0.0009 mm | A pose | No |
@@ -34,6 +38,8 @@ at a place: 0.000015 mm at 256 mm, and 0.0078 mm at 100,000 mm, the farthest tha
 | Claim | Function | How, and its bounds |
 | --- | --- | --- |
 | A question that nobody could answer never passes. "Closed" and "no crossing" hold only when all of their three questions passed | `closed` and `crossing` in `crates/bloodcad/src/checks/file.rs` | On the production code, by all 468 combinations of answers there are. Of how many faults were found it takes two numbers. The test `what_the_judge_does_not_know_never_passes` lies beside the code |
+| The text of a coordinate in a 3MF file reads back as the same number of 32 bits. A reader that takes it as 64 bits and rounds that gets one number of all wrong, 7.038531e-26 mm, by 1e-32 mm | `push_mesh` in `crates/bloodcad/src/print/threemf.rs` | All 1.2 billion numbers from zero to 100,000 mm, tried one by one in `tests/numbers.rs`. The test writes them the same way as `push_mesh` and does not call it. `tests/read_back.rs` reads whole files |
+| Rounding to 32 bits hides no thin wall and makes none. Between two triangles, a wall or gap changes by at most 0.0000266 mm in a part within 256 mm of the origin, by 0.000212 mm within 2 m, and by 0.01354 mm anywhere | `point_in_file` in `crates/kernel/src/in_file.rs` | In two steps. **On the production code**, for every number there is: Kani 0.68.0 proves in `rounding` that a number moves by at most half a step, which is 2⁻¹⁷, 2⁻¹⁴ and 2⁻⁸ mm for the three sizes. **On a model**, over exact fractions: Lean proves in `lean/Files.lean` what that does between two triangles (`thickness_in_file`, `wall_anywhere`), with `moved_with_corners` of `proofs/lean`. By hand is only that the Kani limits are those that Lean starts from. No `sorry`, and nothing but `propext`, `Classical.choice` and `Quot.sound` |
 
 ## 2. Counterexamples of tools
 
@@ -73,6 +79,8 @@ somebody made to use.
 | Test | What it compares |
 | --- | --- |
 | `tests/numbers.rs` | Each number with what its text in a 3MF file reads back as, in 32 and in 64 bits |
+| `rounding_is_as_the_proof_about_walls_says` in `tests/numbers.rs` | 600,000 random corners, rounded by `point_in_file`, the same as the proof with Kani says, for those who have no Kani |
+| `src/bin/faults.rs` | Seven mistakes that were never in the code: two in the verdicts about a file, one in the text of 3MF files, two in rounding, for the test and for Kani, and two in the proof in Lean |
 | `tests/read_back.rs` | The triangles of a 3MF file with those of the STL files, and both with the model, up to 99,000 mm |
 | `tests/placed.rs` | 800 parts with slots down to 0.00003 mm in `assembled/`, up to 20 m from the origin |
 | `tests/survey.rs`, `tests/profile.rs` | Both checks for thin walls with `src/narrow.rs` on files of your own, and what a narrow place looks like above, below and beside it |
