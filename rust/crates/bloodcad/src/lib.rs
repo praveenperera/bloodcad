@@ -56,6 +56,7 @@ mod print;
 mod printer;
 mod report;
 mod require;
+mod shell;
 mod solid;
 mod split;
 mod stretch;
@@ -112,6 +113,7 @@ pub use print::{File, Leftovers, Project, Saved, save};
 pub use printer::{Bed, Fit, Gap, Printer};
 pub use report::{Answer, Limits, Note, Report, Subject, Verdict};
 pub use require::{PartFit, Requirement};
+pub use shell::{WallWay, Walled};
 pub use solid::Solid;
 pub use topology::{Summary, Topology};
 pub use verify::{Exceptions, Refused, Verified};
@@ -159,6 +161,10 @@ struct FieldsGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/edges.md")]
 struct EdgesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/shells.md")]
+struct ShellsGuide;
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/files.md")]
