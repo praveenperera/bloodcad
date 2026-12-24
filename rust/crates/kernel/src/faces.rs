@@ -477,6 +477,23 @@ impl Solid {
         errors.fold(0.0, f64::max)
     }
 
+    /// The largest error of the faces of some triangles, from a grid that made them
+    pub(crate) fn blur_under(&self, kept: &Table<Triangle, bool>) -> f64 {
+        let errors = kept
+            .marked()
+            .map(|t| self.grid_error(self.face_numbers()[t]));
+        errors.fold(0.0, f64::max)
+    }
+
+    /// The same solid with at least this error in every face that a grid made
+    pub(crate) fn with_blur_raised(self, least: f64) -> Self {
+        let faces = Faces {
+            blur: self.faces().blur.raised(least),
+            ..self.faces().clone()
+        };
+        self.with_faces(faces)
+    }
+
     /// The same solid as a grid made it, with this error in every face
     pub(crate) fn with_blur(self, error: f64) -> Self {
         let blur = Blur::even(self.face_count(), error);

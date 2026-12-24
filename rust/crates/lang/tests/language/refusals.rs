@@ -805,6 +805,24 @@ fn a_failure_with_a_name_that_nothing_reads_is_refused() {
         assert!(help.contains(hint), "{lines}: {help}");
     }
 
+    // a parameter takes the failure away from the step, so a call would hide it
+    for (lines, hint) in [
+        (
+            "fn w(q: Result<Loop>) -> Int { 3 }\nlet _n = w(circle(radius: 0mm))",
+            "take `q: Loop` and write `?` behind the step in the call, or name it `_q`",
+        ),
+        (
+            "fn w(q: List<Result<Loop>>) -> Int { 3 }",
+            "take the value without the failure",
+        ),
+    ] {
+        let found = told_by(lines);
+        assert_eq!(found.len(), 1, "{lines}: {found:?}");
+        let (code, place, help) = &found[0];
+        assert_eq!((code.as_str(), place.as_str()), ("unread_failure", "q"));
+        assert!(help.contains(hint), "{lines}: {help}");
+    }
+
     let printed = told_by("fn w() -> Length { dbg([circle(radius: 0mm)])\n5mm }");
     assert_eq!(printed[0].0, "ignored_failure", "{printed:?}");
     // what reads the name has a problem of its own, which is the one to tell
@@ -816,6 +834,9 @@ fn a_failure_with_a_name_that_nothing_reads_is_refused() {
     for meant in [
         "let _q = circle(radius: 0mm)",
         "let _ = circle(radius: 0mm)",
+        "fn w(_q: Result<Loop>) -> Int { 3 }\nlet _n = w(circle(radius: 0mm))",
+        "fn w(q: Result<Loop>) -> Bool { match q { Ok(_) => true, Err(_) => false } }\nlet _n = w(circle(radius: 0mm))",
+        "fn w(q: Length) -> Int { 3 }\nlet _n = w(1mm)",
         "let q = circle(radius: 0mm)\nlet _r = match q { Ok(_) => 1, Err(_) => 2 }",
     ] {
         assert_eq!(told_by(meant), [], "{meant}");

@@ -77,6 +77,14 @@ pub(crate) struct Soup {
 const ENDS: usize = 2;
 
 impl Soup {
+    /// Points without triangles
+    pub(crate) fn of(points: Table<PointId, V3>) -> Self {
+        Self {
+            points,
+            ..Self::default()
+        }
+    }
+
     /// Adds a face. The triangles that follow belong to it, up to the next face
     pub(crate) fn begin(&mut self, surface: Surface) {
         self.runs.push(Run {
@@ -116,6 +124,11 @@ impl Soup {
         for t in &mut self.triangles {
             t.swap(1, 2);
         }
+    }
+
+    /// Proves the surface closed, and tells its faces by the angles between its triangles
+    pub(crate) fn into_unnamed_solid(self) -> Result<Solid, ShapeError> {
+        Solid::from_triangles(self.points, self.triangles, None)
     }
 
     /// Turns every triangle over, and the surfaces of the faces with them

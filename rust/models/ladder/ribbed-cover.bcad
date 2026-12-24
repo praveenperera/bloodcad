@@ -1,0 +1,30 @@
+//! A light cover with slanted sides and ribs under its top
+
+/// Without the ribs
+input wall: Length = 2mm in 1.2mm..=3mm
+
+let whole = 32mm
+let top = 2.4mm
+
+fn build() -> Result<Design> {
+    let outside = tapered(less: 0mm, low: 0mm, high: whole)?
+    let room = tapered(less: wall, low: -1mm, high: whole - top)?
+    // the ribs reach into the walls and the top, and what is outside of them goes away
+    let across = for x in [-25mm, 0mm, 25mm] { box(width: 1.6mm, depth: 80mm, height: 7mm, center: (x, 0mm, whole - top - 2.5mm))? }
+    let along = box(width: 120mm, depth: 1.6mm, height: 7mm, center: (0mm, 0mm, whole - top - 2.5mm))?
+    let ribs = join_all(across.concat([along]))?.common(outside)?
+    design(parts: [part("part", outside.cut(room)?.join(ribs)?, print: turn(180deg, around: X))?])
+}
+
+/// The outside of the cover between two heights, or as much farther in as `less`
+fn tapered(less: Length, low: Length, high: Length) -> Result<Solid> {
+    slanted(half: 60mm - less, low, high, on: FRONT.moved((0mm, 100mm, 0mm))?)?.common(
+        slanted(half: 40mm - less, low, high, on: SIDE.moved((-100mm, 0mm, 0mm))?)?,
+    )
+}
+fn slanted(half: Length, low: Length, high: Length, on: Plane) -> Result<Solid> {
+    // the sides come in by 6 mm over the whole height
+    let foot = half - 6mm * (low / whole)
+    let head = half - 6mm * (high / whole)
+    polygon([(-foot, low), (foot, low), (head, high), (-head, high)])?.extrude(200mm, on: on)
+}

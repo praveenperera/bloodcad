@@ -516,14 +516,35 @@ impl<'a> Parser<'a> {
         let (_, hint) = FOREIGN.iter().find(|(own, _)| *own == word)?;
         // also a fine name for a value or a function
         let used_as_name = matches!(self.peek(1).kind, Kind::Sign(sign) if !matches!(sign, Sign::OpenCurly | Sign::OpenRound));
+        // as the last value on its line it is a name, such as `to - from`
+        let ends_line = !token.starts_line && self.peek(1).starts_line;
         if token.kind != Kind::Name
             || used_as_name
+            || ends_line
             || self.peek(1).kind == Kind::End
             || self.peek(1).kind == Kind::Sign(Sign::OpenRound) && word != "while"
         {
             return None;
         }
         Some(self.foreign(token.span, format!("there is no `{word}` here"), *hint))
+    }
+
+    /// A literal before `^2` or `^3` with the unit that this means, such as `5mm2`
+    fn unit_with_power(&self) -> Option<String> {
+        let literal = self.slice(self.previous());
+        let power = self.slice(self.peek(1).span);
+        let is_length = literal.starts_with(|first: char| first.is_ascii_digit())
+            && ["mm", "cm"].iter().any(|unit| literal.ends_with(unit));
+        (is_length && matches!(power, "2" | "3")).then(|| format!("{literal}{power}"))
+    }
+
+    /// The name that takes the value which starts here, as in `let name = value`
+    fn name_before_value(&self) -> Option<&'a str> {
+        let [name, sign] = self.tokens.get(self.at.checked_sub(2)?..self.at)? else {
+            return None;
+        };
+        let is_named = name.kind == Kind::Name && sign.kind == Kind::Sign(Sign::Equals);
+        is_named.then(|| self.slice(name.span))
     }
 
     fn input(&mut self, doc: String) -> Read<Input> {
@@ -1056,11 +1077,13 @@ impl<'a> Parser<'a> {
         loop {
             let token = self.token();
             if token.kind == Kind::Sign(Sign::Caret) {
-                return Err(self.foreign(
-                    token.span,
-                    "there is no `^` between values",
-                    "write `x.squared()`, `x.cubed()`, or `x.pow(n)` for a plain number",
-                ));
+                let hint = match self.unit_with_power() {
+                    Some(literal) => format!("write `{literal}`"),
+                    None => {
+                        "write `x.squared()`, `x.cubed()`, or `x.pow(n)` for a plain number".into()
+                    }
+                };
+                return Err(self.foreign(token.span, "there is no `^` between values", hint));
             }
             if token.kind == Kind::Sign(Sign::Star) && self.peek(1).kind == Kind::Sign(Sign::Star) {
                 return Err(self.foreign(
@@ -1413,11 +1436,11 @@ impl<'a> Parser<'a> {
                 ExprKind::Return(value)
             }
             Kind::Sign(Sign::Bar | Sign::Or) => {
-                return Err(self.foreign(
-                    token.span,
-                    "there are no closures",
-                    "write a loop: `for x in list { x * 2 }` gives a list, and `for x in list with sum = 0mm { sum + x }` one value",
-                ));
+                let hint = match self.name_before_value() {
+                    Some(name) => format!("write a function outside of this one: `fn {name}(x: Length) -> Length {{ x * 2 }}`"),
+                    None => "write a loop: `for x in list { x * 2 }` gives a list, and `for x in list with sum = 0mm { sum + x }` one value".into(),
+                };
+                return Err(self.foreign(token.span, "there are no closures", hint));
             }
             Kind::Word(Word::Let) => {
                 return Err(self.foreign(

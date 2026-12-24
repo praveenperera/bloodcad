@@ -1,0 +1,31 @@
+//! A curved handle for a drawer, screwed on from behind
+
+/// Between the middles of the feet
+input apart: Length = 96mm in 64mm..=160mm
+
+/// Where the bar begins to bend, and how
+let straight = 14mm
+let bend = 16mm
+
+fn build() -> Result<Design> {
+    let half = join_all([foot()?, leg()?, corner()?])?
+    // the wide side of the bar lies along y
+    let grip = ellipse(radius_x: 8mm, radius_y: 5mm)?.extrude(
+        apart - 2 * bend,
+        on: SIDE.moved((bend - apart / 2, 0mm, straight + bend))?,
+    )?
+    let whole = half.join(grip)?.join(half.moved(turn(180deg, around: Z))?)?
+    let screws = for x in [-apart / 2, apart / 2] { cylinder(radius: 1.7mm, height: 15mm, at: (x, 0mm, -1mm))? }
+    design(parts: [part("part", whole.cut_all(screws)?, supports: .Everywhere, most_overhang: 2000mm2)?])
+}
+fn foot() -> Result<Solid> { cylinder(radius: 12mm, height: 5mm, at: (-apart / 2, 0mm, 0mm)) }
+fn leg() -> Result<Solid> {
+    ellipse(radius_x: 5mm, radius_y: 8mm)?.moved((-apart / 2, 0mm))?.extrude(straight)
+}
+
+/// A quarter of a turn from upright to level
+fn corner() -> Result<Solid> {
+    let around = axis(through: (bend - apart / 2, 0mm, straight), along: Y)
+    let start = ellipse(radius_x: 5mm, radius_y: 8mm)?.moved((-apart / 2, 0mm))?
+    start.revolve(around: around, angle: 90deg, on: GROUND.moved((0mm, 0mm, straight))?)
+}

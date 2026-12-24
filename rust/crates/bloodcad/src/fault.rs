@@ -113,6 +113,10 @@ codes! {
     NoEdgeRoom = "no_edge_room",
     /// No round or chamfer can follow an edge, or outward and inward edges meet badly
     BadEdge = "bad_edge",
+    /// A wall, plate or move is too large for the faces around it, or leaves nothing of the part
+    NoWallRoom = "no_wall_room",
+    /// The faces of the part do not give a wall of this thickness, though a grid may
+    NoExactWall = "no_exact_wall",
     /// The bytes are no font that this program reads
     BadFont = "bad_font",
     /// The font has no letter for a character
@@ -251,6 +255,24 @@ codes! {
     Conflict = "conflict",
     /// Parts hang together, and nothing joins them to a part that stands still
     Loose = "loose",
+    /// No gear can have teeth of this number, size or shift
+    BadTeeth = "bad_teeth",
+    /// A gear has so few teeth that their feet lose a part of the flanks
+    Undercut = "undercut",
+    /// The rim between the teeth of a gear and its hole or its outside is too thin
+    ThinRim = "thin_rim",
+    /// Two gears have teeth that do not belong together
+    BadPair = "bad_pair",
+    /// The teeth of two gears run into each other
+    TeethCollide = "teeth_collide",
+    /// The teeth of two gears let go of each other before the next ones touch
+    LosesTouch = "loses_touch",
+    /// A joint or a drive does not hold what it has to hold
+    NoHold = "no_hold",
+    /// The material of a joint has to stretch by more than allowed
+    TooMuchStrain = "too_much_strain",
+    /// A latch opens at less or more force than allowed
+    WrongForce = "wrong_force",
     /// The budget of the run is used up
     OverBudget = "budget",
 }
