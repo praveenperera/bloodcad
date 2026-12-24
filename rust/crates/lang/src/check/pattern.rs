@@ -3,14 +3,16 @@
 use std::rc::Rc;
 use std::slice;
 
-use super::expr::{Branch, Want, field_code, same_kind};
-use super::{Checked, Checker, Steps, Told, Typed, local};
+use super::expr::{Branch, Want, same_kind};
+use super::{Checked, Checker, Steps, Told, Typed, article};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::kinds::{AnyCode, Code, Kind, KindId, Record as RecordValue, Text, Variant, each};
+use crate::machine::Machine;
 use crate::nearest::nearest;
+use crate::place::Place;
 use crate::source::Span;
 use crate::syntax::{Arm, Expr, Name, Pattern, PatternKind, PatternPart};
-use crate::types::{Places, Type};
+use crate::types::Type;
 
 /// Steps of the search for a missing case, which no sensible `match` comes near
 const MOST_LOOKS: u32 = 50_000;
@@ -66,9 +68,7 @@ impl Checker<'_> {
             let subject = match value {
                 Ok(value) => {
                     let ty = value.ty.clone();
-                    let place = own.keep_hidden(value, &mut around);
-                    let code = local(ty.kind(), place);
-                    Ok((ty, code))
+                    Ok((ty, own.keep_hidden(value, &mut around).code()))
                 }
                 Err(Told) => Err(Told),
             };
@@ -80,8 +80,9 @@ impl Checker<'_> {
             for arm in arms {
                 let (pattern, test, steps, checked) =
                     own.arm(arm, &subject, wanted.as_ref(), want, false);
+                // a bare zero says nothing about the others
                 if let (Some(Ok(value)), None) = (&checked, &wanted) {
-                    wanted = Some(value.ty.clone());
+                    wanted = Some(value.ty.clone()).filter(|ty| !ty.is_open());
                 }
                 patterns.push(pattern);
                 match checked {
@@ -92,6 +93,8 @@ impl Checker<'_> {
                     }
                 }
             }
+            let known = taken.iter().find_map(|(.., checked)| checked.as_ref().ok());
+            wanted = wanted.or(known.map(|value| value.ty.clone()));
             for at in vague {
                 let (_, test, steps, checked) =
                     own.arm(&arms[at], &subject, wanted.as_ref(), want, true);
@@ -208,7 +211,7 @@ impl Checker<'_> {
     fn declare_told(&mut self, pattern: &Pattern) {
         match &pattern.kind {
             PatternKind::Name(name) => {
-                self.declare(name, Err(Told), true);
+                self.declare_broken(name);
             }
             PatternKind::Case { parts, .. } => parts
                 .iter()
@@ -240,13 +243,16 @@ impl Checker<'_> {
                 None if ty.dimension().is_some() && *ty != Type::Whole => {
                     "compare sizes with `if`".to_string()
                 }
-                None => format!("write a pattern for a {ty}, or `_`"),
+                None => format!("write a pattern for {}, or `_`", article(ty)),
             };
             own.tell(
                 Diagnostic::new(
                     ErrorCode::TypeMismatch,
                     pattern.span,
-                    format!("the value is a {ty}, and this pattern takes {found}"),
+                    format!(
+                        "the value is {}, and this pattern takes {found}",
+                        article(ty)
+                    ),
                 )
                 .mismatch(ty.to_string(), found)
                 .hint(hint),
@@ -306,12 +312,14 @@ impl Checker<'_> {
                     return None;
                 }
                 let letters: Rc<str> = letters.as_str().into();
-                let own = Rc::clone(&letters);
-                look.tests.extend(
-                    place
-                        .and_then(Text::known)
-                        .map(|place| place.map(move |value| value == own)),
-                );
+                let own = Text::of_source(&letters);
+                let pattern_span = pattern.span;
+                let place = place.and_then(Text::known);
+                look.tests.extend(place.map(|place| {
+                    Code::new(move |machine: &mut Machine| {
+                        place.run(machine)?.is_same(&own, machine, pattern_span)
+                    })
+                }));
                 Some(Pat::Text(letters))
             }
             PatternKind::Either(all) => {
@@ -349,7 +357,10 @@ impl Checker<'_> {
                         let problem = Diagnostic::new(
                             ErrorCode::TypeMismatch,
                             pattern.span,
-                            format!("the cases of a {ty} can be made, but not looked at"),
+                            format!(
+                                "the cases of {} can be made, but not looked at",
+                                article(ty)
+                            ),
                         );
                         self.tell(problem.hint(
                             "take an `enum` of the model, and make the value from its cases",
@@ -366,7 +377,7 @@ impl Checker<'_> {
                         Diagnostic::new(
                             ErrorCode::TypeMismatch,
                             named.span,
-                            format!("the value is a {ty}"),
+                            format!("the value is {}", article(ty)),
                         )
                         .mismatch(ty.to_string(), &*named.text)
                         .hint(format!("write `{}`", written(ty, &case.text))),
@@ -402,9 +413,8 @@ impl Checker<'_> {
                 let types: Vec<Type> = fields.iter().map(|(_, ty)| ty.clone()).collect();
                 let mut pats = Vec::new();
                 for (at, part) in parts.into_iter().enumerate() {
-                    let place = inside.clone().map(|inside| {
-                        field_code(inside, types[at].kind(), Places::of_field(&types, at))
-                    });
+                    let field = Place::of_field(&types, at).zip(inside.clone());
+                    let place = field.map(|(place, inside)| place.of_record(inside));
                     pats.push(match part {
                         Some(part) => self.pattern(part, &types[at], place, look, names)?,
                         None => Pat::Any,
@@ -502,7 +512,16 @@ impl Checker<'_> {
         Some(taken)
     }
 
-    /// Finds cases without an arm, and arms that are never reached
+    fn too_many_cases(&mut self, span: Span) {
+        let message = "this `match` has too many cases to look through";
+        self.tell(
+            Diagnostic::new(ErrorCode::TooDeep, span, message)
+                .hint("look at one part after the other, or add an arm `_ => ..` for the rest"),
+        );
+    }
+
+    /// Finds cases without an arm, and arms that are never reached. Every way out without a problem has looked at all cases, as the
+    /// last arm runs without a test
     fn complete(&mut self, ty: &Type, patterns: &[Pat], arms: &[Arm], value: Span, span: Span) {
         let mut looks = 0;
         let mut rows: Vec<Vec<&Pat>> = Vec::new();
@@ -518,17 +537,7 @@ impl Checker<'_> {
                     );
                     self.tell(problem.hint("leave it out, or move it up"));
                 }
-                Search::TooLong => {
-                    self.tell(
-                        Diagnostic::new(
-                            ErrorCode::TooDeep,
-                            span,
-                            "this `match` has too many cases to look through",
-                        )
-                        .hint("look at one part after the other"),
-                    );
-                    return;
-                }
+                Search::TooLong => return self.too_many_cases(span),
             }
         }
         let any = Pat::Any;
@@ -545,11 +554,12 @@ impl Checker<'_> {
                         break;
                     }
                 },
-                _ => break,
+                // one missing case is enough to tell
+                Search::TooLong if witnesses.is_empty() => return self.too_many_cases(span),
+                Search::TooLong => break,
+                Search::Nothing if witnesses.is_empty() => return,
+                Search::Nothing => break,
             }
-        }
-        if witnesses.is_empty() {
-            return;
         }
         let shown: Vec<String> = witnesses.iter().map(|own| print(own, ty)).collect();
         let what = if shown.len() == 1 {
@@ -562,6 +572,11 @@ impl Checker<'_> {
             .map(|one| format!("`{one} => ..`"))
             .collect::<Vec<_>>()
             .join(", ");
+        let arms_to_add = if shown.len() > MOST_ARMS_SHOWN {
+            "an arm for each that matters here, and `_ => ..` for the others".to_string()
+        } else {
+            arms_to_add
+        };
         let problem = Diagnostic::new(
             ErrorCode::MissingArm,
             value,
@@ -582,6 +597,9 @@ impl Checker<'_> {
         );
     }
 }
+
+/// With more missing arms than this, an arm for the rest is what a model wants
+const MOST_ARMS_SHOWN: usize = 3;
 
 /// What the arms before one do to the frame, and what they ask
 struct Look {

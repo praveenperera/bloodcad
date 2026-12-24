@@ -95,22 +95,22 @@ impl Unit {
 
     /// The unit with this symbol
     pub fn find(symbol: &str) -> Option<&'static Self> {
-        // the sign for micro has two code points
-        let symbol = if matches!(symbol, "µm" | "μm") {
-            "um"
-        } else {
-            symbol
-        };
-        UNITS.iter().find(|unit| unit.symbol == symbol)
+        let (unit, len) = Self::at_start(symbol)?;
+        (len == symbol.len()).then_some(unit)
     }
 
-    /// The longest unit at the start of a text that no letter, digit or `_` follows
-    pub fn at_start(text: &str) -> Option<&'static Self> {
+    /// The longest unit at the start of a text that no letter, digit or `_` follows, and how many bytes it takes there
+    pub fn at_start(text: &str) -> Option<(&'static Self, usize)> {
         let ends = |rest: &str| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_');
-        UNITS
-            .iter()
-            .filter(|unit| text.strip_prefix(unit.symbol).is_some_and(ends))
-            .max_by_key(|unit| unit.symbol.len())
+        // the sign for micro has two code points, and few keyboards have either
+        let micro = ["µm", "μm"].map(|written| (written, "um"));
+        let spellings = UNITS.iter().map(|unit| (unit.symbol, unit.symbol));
+        let (written, symbol) = spellings
+            .chain(micro)
+            .filter(|(written, _)| text.strip_prefix(written).is_some_and(ends))
+            .max_by_key(|(written, _)| written.len())?;
+        let unit = UNITS.iter().find(|unit| unit.symbol == symbol)?;
+        Some((unit, written.len()))
     }
 
     /// The units that measure this dimension, the usual one first

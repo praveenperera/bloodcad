@@ -120,18 +120,70 @@ match body.cut(room) {
 `bloodcad calls FaultCode` lists the codes, `.Refused` is one of the model's own, and `fault.reason` says more. A limit that is used up is no
 fault: it ends the run, and no `match` sees it.
 
+## Faces and edges
+
+A step that works on a face or an edge gets it by its name or by what it is, never by a number. So the model still works at other sizes.
+
+```bcad
+//! A plate with a post, and a hole through the middle of the post
+
+/// Along the plate
+input width: Length = 60mm in 30mm..=200mm
+
+fn build() -> Result<Design> {
+    let plate = box(width, depth: 40mm, height: 5mm, center: (0mm, 0mm, 0mm))?.named("plate")?
+    let post = cylinder(radius: 6mm, height: 12mm, at: (0mm, 0mm, 0mm))?.named("post")?
+    let body = plate.join(post)?
+
+    // by name: the plane that the post ends in
+    let top = match body.named_surface("post".end())? {
+        .Flat(plane) => plane
+        _ => return Err(fault("a post ends in a plane"))
+    }
+    let hole = circle(radius: 2mm)?.extrude(-20mm, on: top)?.named("hole")?
+    let part = body.cut(hole)?
+
+    // by what it is: the only round wall that the material lies around
+    let wall = part.find_face(faces().cylinder().with_radius(2mm))?
+    ensure(wall.is_same(part.named_face("hole".side(0, of: 1))?), "the hole is gone")?
+    // rims that stick out, one after the other
+    let rims = part.edges(edges().round().convex())?
+    ensure(rims.len() == 3, "a rim is missing")?
+    design(parts: [part("post", part)?])
+}
+```
+
+- `solid.named("post")` names a shape. Do it right after the shape is made: moves, joins and cuts keep the name on its faces. A name alone means
+  all of them, `"post".start()` and `"post".end()` where the shape begins and ends, and `"plate".side(0, of: 4)` one wall. A box has four: front,
+  right, back and left. A name never moves to another face. If its face is gone, the fault says what is left
+- `faces()`, `edges()` and `corners()` start a description, and each call narrows it: `edges().round().with_radius(3mm)`. `not`, `or` and `any_of`
+  combine descriptions, `beside` and `between` go by the faces next to it. A description holds no solid
+- `find_face` and `find_edge` want exactly one. `find_faces` and `find_edges` give all of them to one step, and want at least one.
+  `solid.faces(..)` and `solid.edges(..)` give a list for a loop, which can be empty. `first_face(faces().flat(), .Farthest(Z))` picks by an order
+- A face has a `surface`, `area`, `center` and `outward`, an edge a `shape`, `length` and `angle`. `Surface` and `EdgeShape` are enums for a `match`
+- A face belongs to the solid that it was found on. After a cut, find it again
+- `cylinder`, `cone`, `sphere` and `torus` make a shape, and behind a description they narrow it
+
+`bloodcad calls FaceFinder` lists all conditions, `bloodcad calls Solid` all questions to a solid, and `bloodcad calls Surface` the cases.
+
 ## Control
 
-- `if a { x } else { y }` and `match` are values. A `match` has an arm for every case, or `_`
+- `if a { x } else { y }` and `match` are values. A `match` has an arm for every case, or `_`. Arms
+  on one line need a comma between them
 - `for i in 0..7 { hole(i)? }` gives the list of its values. `for x in xs if x > 0mm { x }` leaves some out
 - Nothing changes after it is made. A loop hands a value on with `with`: `for at in places with body = plate { body.cut(post(at)?)? }`
   gives the last `body`. A later `let` may use a name again
+- Two values go through a loop as one: `with both = start { let (count, at) = both .. }`. `(0, 0mm)` is a point, so a number beside a length
+  needs its type: `let start: (Int, Length) = (0, 0mm)`
 - A function cannot call itself, also not through another one
-- `dbg(x)` prints a value with its line, and gives it back
+- `dbg(x)` prints a value with its line, and gives it back. A long value is cut and ends in ` ..`. A step that can fail still needs its `?`:
+  `dbg(circle(radius: 4mm)?)`
 
 ## Limits
 
-A run has a budget of steps, list elements, text length, triangles and time. A model that needs more stops with the code of the limit. Files, the clock, the network
+A run has a budget of steps, list elements, text length, triangles and time. A model that needs more stops with the code of the limit. A number
+that grows past what a computer can hold stops it too. A type holds at most 100 parts, counted all the way down, and a `match` is refused
+when its cases are too many to look through. Files, the clock, the network
 and chance cannot be reached.
 
 ## Errors
@@ -142,6 +194,6 @@ of the geometry such as `crosses_itself` look the same. A check reports all erro
 ## How it is made
 
 `text → tokens → syntax tree → checked program → design`. The syntax tree has names and no types. The checker turns it into functions of
-Rust that are typed by what they return: a `Solid` in the language is a `Code<Solid>`, a length a `Code<f64>`. So a value of the wrong kind has no way to be
+Rust that are typed by what they return: a `Solid` in the language is a `Code<Solid>`, a length a `Code<Real>`, and a `Real` is always finite. So a value of the wrong kind has no way to be
 written down once a program is checked, and the evaluator has no case for one. Calls of the SDK enter through a registry that reads the types of the language
 off the Rust functions, so the two cannot disagree.
