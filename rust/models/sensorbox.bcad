@@ -39,13 +39,12 @@ fn build() -> Result<Design> {
     design(parts: [part("box", box)?])
 }
 
-/// The box without anything in it
+/// The box without anything in it. The rim is round on its outer edge only
 fn tray() -> Result<Solid> {
     rounded_rectangle(width, height: depth, radius: corner)?
         .extrude(height)?
         .chamfer(edges().beside(faces().facing(-Z)), size: soft)?
         .shell(open: faces().facing(Z), wall)?
-    // only the outer edge of the rim
         .fillet(edges().at((0mm, -depth / 2, height)), radius: soft)
 }
 
