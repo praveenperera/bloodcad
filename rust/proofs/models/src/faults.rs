@@ -39,6 +39,7 @@ const SAVE: &str = "bloodcad/src/print/save.rs";
 const HELD: &str = "bloodcad/src/print/held.rs";
 const ORDER: &str = "bloodcad/src/plates/order.rs";
 const REPORT: &str = "bloodcad/src/report.rs";
+const ANSWERS: &str = "bloodcad/src/answers.rs";
 const VERIFY: &str = "bloodcad/src/verify.rs";
 const LISTED: &str = "bloodcad/src/print/listed.rs";
 const FILES_IN: &str = "bloodcad/src/export/files_in.rs";
@@ -61,8 +62,8 @@ const FAULTS: [Fault; 28] = [
         model: "save",
         file: SAVE,
         edits: &[(
-            "put_back(&self.changes[..i], disk, folder, &first)?;",
-            "put_back(&self.changes[..0], disk, folder, &first)?;",
+            "put_back(&self.changes[..i], disk, folder) else {",
+            "put_back(&self.changes[..0], disk, folder) else {",
         )],
         by: By::Step(""),
         list: "three-an_export_that_the_disk_refuses_twice_leaves_a_folder_that_the_next_one_repairs-3",
@@ -80,8 +81,8 @@ const FAULTS: [Fault; 28] = [
         model: "save",
         file: SAVE,
         edits: &[(
-            "if stuck.is_some() && c.file.guards() {",
-            "if stuck.is_some() && c.file.guards() && path.as_os_str().is_empty() {",
+            ".filter(|_| c.file.guards())",
+            ".filter(|_| c.file.guards() && path.as_os_str().is_empty())",
         )],
         by: By::Step("Back"),
         list: "three-an_export_that_the_disk_refuses_twice_leaves_a_folder_that_the_next_one_repairs-3",
@@ -113,7 +114,7 @@ const FAULTS: [Fault; 28] = [
         model: "save",
         file: SAVE,
         edits: &[(
-            "            also.push(shown(&path));\n            continue;",
+            "            stuck.paths.push(c.file.path().into());\n            continue;",
             "            continue;",
         )],
         by: By::Step(""),
@@ -146,8 +147,8 @@ const FAULTS: [Fault; 28] = [
         model: "save",
         file: SAVE,
         edits: &[(
-            "self.staged(disk, folder).map_err(unchanged);",
-            "self.staged(disk, folder).or(Ok::<(), Fault>(()));",
+            "self.staged(disk, folder).map_err(Unsaved::unchanged);",
+            "self.staged(disk, folder).or(Ok::<(), Unsaved>(()));",
         )],
         by: By::Step(""),
         list: "",
@@ -168,8 +169,8 @@ const FAULTS: [Fault; 28] = [
         model: "save",
         file: SAVE,
         edits: &[(
-            "let mut saved = self.save_all(&needed, leftovers)?;",
-            "let mut saved = self.save_all(if needed.is_empty() { &needed } else { files }, leftovers)?;",
+            "match self.save_all(&needed, leftovers) {",
+            "match self.save_all(if needed.is_empty() { &needed } else { files }, leftovers) {",
         )],
         by: By::Step(""),
         list: "picture",
@@ -223,8 +224,8 @@ const FAULTS: [Fault; 28] = [
         model: "folder",
         file: REPORT,
         edits: &[(
-            "!self.exceptions.contains(&a.id())",
-            "self.exceptions.is_empty()",
+            "self.exceptions.contains(&id) && ",
+            "!self.exceptions.is_empty() && ",
         )],
         by: By::Step("Verify"),
         list: "",
@@ -276,11 +277,8 @@ const FAULTS: [Fault; 28] = [
     Fault {
         name: "a second report has its answers in another order",
         model: "there",
-        file: REPORT,
-        edits: &[(
-            "answers: in_order(others.chain(found).collect()),",
-            "answers: others.chain(found).collect(),",
-        )],
+        file: ANSWERS,
+        edits: &[("all.sort_by_key(|a| Group::of(a.subject));", "")],
         by: By::Step(""),
         list: "",
     },
@@ -330,7 +328,10 @@ const FAULTS: [Fault; 28] = [
         name: "only the inner budget counts",
         model: "budget",
         file: BUDGET,
-        edits: &[(".or_else(|| self.outer.as_ref()?.look_at(triangles))", "")],
+        edits: &[(
+            "let outer = self.outer.as_ref().and_then(|w| w.look_at(triangles));",
+            "let outer = None;",
+        )],
         by: By::Step(""),
         list: "flags",
     },
