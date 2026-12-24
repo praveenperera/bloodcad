@@ -38,15 +38,17 @@ enum CutRole {
     Hollow { of: usize },
 }
 
-/// How far a plane lies below a point
-fn height_over(at: Plane, p: V3) -> f64 {
-    (p - at.origin()).dot(at.normal().vector())
+impl Plane {
+    /// How far a point lies in front of the plane
+    pub(super) fn height_of(self, p: V3) -> f64 {
+        (p - self.origin()).dot(self.normal().vector())
+    }
 }
 
 impl Bench {
     /// Drops pieces that lie below the plane as a whole, whatever is wrong with them
     pub(super) fn drop_below(&mut self, at: Plane) -> Result<(), RepairError> {
-        let height = self.points.map(|&p| height_over(at, p));
+        let height = self.points.map(|&p| at.height_of(p));
         let used = || self.triangles.iter().flatten().map(|&p| height[p]);
         if !used().any(|h| h < -CUT_SNAP) {
             return Err(RepairErrorKind::Missed.at(at.origin()));
@@ -74,7 +76,7 @@ impl Bench {
     /// were
     pub(super) fn cut_flat(&mut self, at: Plane) -> Result<usize, RepairError> {
         let normal = at.normal().vector();
-        let mut height = self.points.map(|&p| height_over(at, p));
+        let mut height = self.points.map(|&p| at.height_of(p));
         for (p, h) in height.iter_mut().enumerate() {
             if h.abs() <= CUT_SNAP {
                 let p = <PointId as crate::ids::Id>::new(p);
@@ -111,7 +113,7 @@ impl Bench {
                     let (a, b) = (self.points[low], self.points[high]);
                     let p = a + (b - a) * share;
                     height.push(0.0);
-                    self.points.push(p - normal * height_over(at, p))
+                    self.points.push(p - normal * at.height_of(p))
                 });
                 left.push(p);
             }
@@ -239,7 +241,7 @@ impl Solid {
     /// The area of the faces in the plane of a cut
     pub(super) fn area_on(&self, at: Plane) -> f64 {
         // the cut left no other corner this close
-        let is_on = |p: V3| height_over(at, p).abs() <= CUT_SNAP / 2.0;
+        let is_on = |p: V3| at.height_of(p).abs() <= CUT_SNAP / 2.0;
         self.triangles()
             .filter(|&t| {
                 t.sides()

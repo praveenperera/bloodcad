@@ -13,7 +13,7 @@ use crate::tree::BoxTree;
 use crate::trig::atan2;
 use crate::vector::V3;
 
-use super::edges::{Edges, edge_key};
+use super::edges::{EdgeKey, Edges, edge_key};
 use super::error::{RepairError, RepairErrorKind};
 use super::report::RepairReport;
 
@@ -50,6 +50,8 @@ pub(super) struct Bench {
     pub(super) triangles: Table<Triangle, [PointId; 3]>,
     pub(super) origin: Table<Triangle, Origin>,
     pub(super) report: RepairReport,
+    /// The edges at which a dropped flap hung
+    pub(super) flap_rims: HashSet<EdgeKey>,
 }
 
 /// The points of open borders in rising order, and a tree of their places
@@ -76,6 +78,7 @@ impl Bench {
             origin: Table::filled(triangles.len(), given),
             triangles,
             report: RepairReport::default(),
+            flap_rims: HashSet::new(),
         };
         b.report.was_closed = b.is_closed();
         b.report.volume_before = b.volume();
@@ -95,6 +98,11 @@ impl Bench {
     #[inline]
     pub(super) fn id(&self, h: Side) -> PointId {
         self.triangles[h.triangle()][h.place()]
+    }
+
+    /// Names the edge that a side lies on by its points
+    pub(super) fn edge_of(&self, h: Side) -> EdgeKey {
+        edge_key(&self.triangles, h)
     }
 
     #[inline]
@@ -230,6 +238,14 @@ impl Bench {
             .collect()
     }
 
+    /// Sides at edges where an odd number of triangles meets, in rising order
+    fn odd_sides(&self) -> Vec<Side> {
+        let edges = Edges::of(&self.triangles);
+        self.sides()
+            .filter(|&h| !edges.around(h).len().is_multiple_of(2))
+            .collect()
+    }
+
     fn border(&self, open: &[Side], slack: f64) -> Border {
         let ends = open.iter().flat_map(|&h| [self.id(h), self.id(h.after())]);
         let ids = sorted_once(ends.collect());
@@ -268,10 +284,13 @@ impl Bench {
     }
 
     /// Cuts open edges at the points of the border that lie on them
+    ///
+    /// Where two bodies touch along an edge, four triangles meet. When only one of them has a point in
+    /// the middle, the other three are left at the edge, and they have to be cut too
     pub(super) fn split_open(&mut self, slack: f64) {
         for _ in 0..SPLIT_ROUNDS {
-            let open = self.open_sides();
-            let border = self.border(&open, slack);
+            let open = self.odd_sides();
+            let border = self.border(&self.open_sides(), slack);
             let mut cut_at: Table<Triangle, Option<(Side, Vec<PointId>)>> =
                 Table::filled(self.triangles.len(), None);
             for &h in &open {

@@ -59,6 +59,25 @@ pub enum RepairErrorKind {
 }
 
 impl RepairErrorKind {
+    /// Whether points that were moved together, or an edge that was cut at a point beside it, can be
+    /// the reason. The size of a hole or an open volume is none
+    pub(super) fn may_come_from_welding(self) -> bool {
+        match self {
+            Self::BranchingEdge
+            | Self::CrossesItself
+            | Self::OneSided
+            | Self::Misfacing
+            | Self::Shape(_) => true,
+            Self::BadNumber
+            | Self::Empty
+            | Self::Nothing
+            | Self::Missed
+            | Self::HoleTooWide { .. }
+            | Self::HoleTooRagged { .. }
+            | Self::UncertainVolume { .. } => false,
+        }
+    }
+
     /// The error at a place
     pub(super) fn at(self, place: V3) -> RepairError {
         RepairError {

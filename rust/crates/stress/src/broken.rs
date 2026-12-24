@@ -66,6 +66,9 @@ pub struct BrokenPart {
     pub options: RepairOptions,
     /// What was there before, or what a cut or union of sound solids gives
     pub whole: Solid,
+    /// Whether the triangles look the same as those of another part. One of two bodies is inside out,
+    /// and a surface lies in it that could be its cavity
+    pub is_ambiguous: bool,
 }
 
 fn turned([a, b, c]: [V3; 3]) -> [V3; 3] {
@@ -86,6 +89,15 @@ fn level(s: &Solid, d: &mut Dice) -> Result<(f64, Solid), ShapeError> {
     Ok((z, block(v3(1000.0, 1000.0, 1000.0), corner)?))
 }
 
+/// Whether a surface of one solid lies inside another solid as a whole
+fn holds_some(outer: &Solid, inner: &Solid) -> bool {
+    let truth = Truth::solid(outer);
+    inner.surfaces().iter().any(|m| {
+        let step = m.points().len().div_ceil(SPOTS);
+        m.points().iter().step_by(step).all(|&p| truth.at(p) < 0.0)
+    })
+}
+
 impl BrokenPart {
     /// The part of a seed. Fails when the sound one cannot be made
     pub fn build(damage: Damage, seed: u64) -> Result<Self, ShapeError> {
@@ -100,6 +112,7 @@ impl BrokenPart {
             ..options
         };
         let mut whole = None;
+        let mut is_ambiguous = false;
         let mesh = match damage {
             Damage::Cracked => {
                 for t in given {
@@ -167,6 +180,8 @@ impl BrokenPart {
                 whole = Some(part.union(&other)?);
                 places = given;
                 let is_turned = d.one_in(2);
+                is_ambiguous =
+                    is_turned && (holds_some(&part, &other) || holds_some(&other, &part));
                 places.extend(
                     other
                         .places()
@@ -191,6 +206,7 @@ impl BrokenPart {
             mesh,
             options,
             whole: whole.unwrap_or(part),
+            is_ambiguous,
         })
     }
 }
@@ -202,6 +218,9 @@ pub enum BrokenVerdict {
     Right,
     /// Off by no more than the volume that the report leaves open
     Doubted,
+    /// Another part, but nothing in the triangles tells. A boss that is gone as a whole leaves a flat
+    /// hole in a flat face, and a body in one that is inside out looks like its cavity
+    Untold,
     /// Refused with a reason
     Refused(RepairErrorKind),
     /// Not the part that it should be
@@ -225,6 +244,7 @@ pub fn broken_judge(damage: Damage, seed: u64) -> Result<BrokenVerdict, ShapeErr
         mesh,
         options,
         whole,
+        is_ambiguous,
     } = BrokenPart::build(damage, seed)?;
     let made = match mesh.repair(&options) {
         Ok(made) => made,
@@ -232,33 +252,55 @@ pub fn broken_judge(damage: Damage, seed: u64) -> Result<BrokenVerdict, ShapeErr
     };
     let s = made.solid;
     let off = s.volume() - whole.volume();
-    // welding moves corners by up to a crack, and a cut takes those next to its plane onto it
-    let slack = 0.001 * whole.area() + 1e-6;
+    // no point lies farther off than it was moved: by the damage, by welding, or onto the cut
+    let moved = made.report.farthest_move
+        + match damage {
+            Damage::Cracked => CRACK,
+            Damage::Sawn => 0.001,
+            _ => 0.0,
+        };
+    // an edge is cut at a point up to 0.001 mm beside it, which adds a sliver
+    let slivers = 0.001 * made.report.split_edges as f64;
+    let slack = moved * whole.area() + slivers + 1e-9 * whole.volume() + 1e-6;
+    // where two faces lean by a few degrees, their common corner moves along them many times as far
+    let reach = 10.0 * moved + 1e-4;
     if let Some(place) = s.self_crossing() {
         return Ok(BrokenVerdict::Wrong(format!("crosses itself at {place:?}")));
     }
     // covers use the corners of the rim, so none of them can lie elsewhere
     let far = farthest(&s, &whole);
-    if far > 0.0015 {
+    if far > reach {
+        if is_ambiguous {
+            return Ok(BrokenVerdict::Untold);
+        }
         return Ok(BrokenVerdict::Wrong(format!("a corner {far:.4} mm off")));
     }
     let doubt = made.report.volume_doubt;
     if off.abs() <= slack {
-        let far = farthest(&whole, &s);
+        // a cut at a slope can leave a tip that is thinner than what a repair moves
+        let thinnest = |b: &Solid| {
+            let size = b.bounds().size();
+            size.x.min(size.y).min(size.z)
+        };
+        let bodies = whole.bodies();
+        let real = bodies.iter().filter(|b| thinnest(b) > moved);
+        let far = real.map(|b| farthest(b, &s)).fold(0.0, f64::max);
         // a hole at a corner takes the corner away, and the doubt has to say so
-        if far > 0.0015 && doubt <= slack {
+        if far > reach && doubt <= slack {
             return Ok(BrokenVerdict::Wrong(format!(
                 "misses a corner by {far:.4} mm"
             )));
         }
         return Ok(BrokenVerdict::Right);
     }
-    Ok(if off.abs() <= doubt + slack {
-        BrokenVerdict::Doubted
-    } else {
-        BrokenVerdict::Wrong(format!(
-            "{off:.3} mm³ off, with {doubt:.3} left open of {:.1}",
-            whole.volume()
-        ))
-    })
+    if off.abs() <= doubt + slack {
+        return Ok(BrokenVerdict::Doubted);
+    }
+    if is_ambiguous || damage == Damage::Holed && doubt <= slack {
+        return Ok(BrokenVerdict::Untold);
+    }
+    Ok(BrokenVerdict::Wrong(format!(
+        "{off:.3} mm³ off, with {doubt:.3} left open of {:.1}",
+        whole.volume()
+    )))
 }

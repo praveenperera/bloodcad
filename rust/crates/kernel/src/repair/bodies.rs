@@ -75,9 +75,15 @@ impl Closed {
         })
     }
 
-    /// Turns over surfaces that face inward without lying inside a body, each with all that lies
-    /// inside of it. So a body that is inside out keeps its cavities
-    pub(super) fn faced_outward(self) -> Self {
+    /// Turns over surfaces that face inward without lining a cavity, each with all that lies inside of
+    /// it. So a body that is inside out keeps its cavities
+    ///
+    /// Two bodies can run into each other, and then a cavity of one may lie in the other too, or stick
+    /// out of it. A surface that passes through another one is not inside of it, so only the body
+    /// that holds a cavity as a whole says which way that faces. An inward one that is held by none and
+    /// lies mostly in what it passes through is the cavity of a broken body, or a body that is inside
+    /// out: nothing tells, so it is refused
+    pub(super) fn faced_outward(self) -> Result<Self, RepairError> {
         let Self { solid: s, origin } = self;
         let shells = s.shells();
         let mut volume: Table<Shell, f64> = Table::filled(shells.count, 0.0);
@@ -86,27 +92,40 @@ impl Closed {
             volume[i] += (s.triangle(t)[0] - o).dot(s.normal(t));
         }
         if volume.iter().all(|&v| v >= 0.0) {
-            return Self { solid: s, origin };
+            return Ok(Self { solid: s, origin });
         }
         let parts = s.split_shells(&shells);
         let sizes = parts.map(|p| (p.bounds(), p.tree(0.0)));
-        // the surfaces around each one, and from the outside in. One that sticks out of another is
-        // no cavity, but may not pass for a body beside it either, so its box says nothing
+        let crossings = s.crossing_shells(&shells);
+        let crossing = |k: Shell, i: Shell| crossings.get(&[k.min(i), k.max(i)]).copied();
+        let goes_around = |k: Shell, i: Shell| parts[k].turns_around(&sizes[k].1, &parts[i]) != 0;
         let is_around = |k: Shell, i: Shell| {
-            k != i
-                && sizes[k].0.touches(sizes[i].0)
-                && parts[k].turns_around(&sizes[k].1, &parts[i]) != 0
+            k != i && sizes[k].0.holds(sizes[i].0) && crossing(k, i).is_none() && goes_around(k, i)
         };
         let around: Table<Shell, Vec<Shell>> = parts
             .ids()
             .map(|i| parts.ids().filter(|&k| is_around(k, i)).collect())
             .collect();
+        // from the outside in
         let mut order: Vec<(usize, Shell)> = around.numbered().map(|(i, a)| (a.len(), i)).collect();
         order.sort_unstable();
         let mut flip: Table<Shell, bool> = Table::filled(shells.count, false);
-        for (depth, i) in order {
-            if depth % 2 == 1 || (volume[i] < 0.0) == flip[i] {
+        for (_, i) in order {
+            let is_outward = |k: Shell, flip: &Table<Shell, bool>| (volume[k] > 0.0) != flip[k];
+            if is_outward(i, &flip) {
                 continue;
+            }
+            // each surface that faces outward leads into material, and each other one out of it
+            let (into, out): (Vec<Shell>, Vec<Shell>) =
+                around[i].iter().partition(|&&k| is_outward(k, &flip));
+            if into.len() > out.len() {
+                continue;
+            }
+            let sticks_out = parts
+                .ids()
+                .find_map(|k| crossing(k, i).filter(|_| goes_around(k, i)));
+            if let Some(place) = sticks_out {
+                return Err(RepairErrorKind::CrossesItself.at(place));
             }
             for k in parts.ids() {
                 if k == i || around[k].contains(&i) {
@@ -115,14 +134,14 @@ impl Closed {
             }
         }
         if !flip.iter().any(|&f| f) {
-            return Self { solid: s, origin };
+            return Ok(Self { solid: s, origin });
         }
         let is_over = shells.of.map(|&i| flip[i]);
         let turned = origin.numbered().map(|(t, o)| o.turned_by(is_over[t]));
-        Self {
+        Ok(Self {
             origin: turned.collect(),
             solid: s.turned_over(&is_over),
-        }
+        })
     }
 }
 
@@ -204,7 +223,7 @@ impl Solid {
                         .union(&bodies[i])
                         .map_err(|e| RepairError::of_boolean(e, boxes[i].center()))?;
                 }
-                report.joined += members.len() - one.bodies().len();
+                report.joined += members.len().saturating_sub(one.bodies().len());
             }
             // the groups are clear of each other or only touch, so their surfaces stand side by side
             parts.push(one);

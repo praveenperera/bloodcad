@@ -25,6 +25,10 @@ use edges::Edges;
 /// The farthest that points on open borders may be apart to become one, in mm
 const MOST_WELD: f64 = 1.0;
 
+/// Shares of the welding distance for more tries. Welding can fold a triangle that is thinner than
+/// the distance over its neighbors, and most files need far less of it
+const FINER_WELDS: [f64; 2] = [0.03, 0.001];
+
 /// Two sums over the same flat cover differ by this share through rounding
 const SUM_SLACK: f64 = 1e-9;
 
@@ -92,7 +96,7 @@ impl Mesh {
         let &RepairOptions {
             weld,
             largest_hole,
-            cut,
+            cut: _,
             smallest_piece,
             largest_doubt,
         } = options;
@@ -103,6 +107,27 @@ impl Mesh {
         if self.is_empty() {
             return Err(RepairErrorKind::Empty.into());
         }
+        let first = match self.repaired_at(weld, options) {
+            Err(e) if e.kind.may_come_from_welding() => e,
+            other => return other,
+        };
+        for share in FINER_WELDS {
+            if let Ok(made) = self.repaired_at(weld * share, options) {
+                return Ok(made);
+            }
+        }
+        Err(first)
+    }
+
+    /// All steps, where points up to `weld` apart on open borders become one
+    fn repaired_at(&self, weld: f64, options: &RepairOptions) -> Result<Repaired, RepairError> {
+        let &RepairOptions {
+            weld: _,
+            largest_hole,
+            cut,
+            smallest_piece,
+            largest_doubt,
+        } = options;
         let mut b = Bench::of(self);
         b.drop_useless();
         b.drop_backs();
@@ -120,7 +145,7 @@ impl Mesh {
             return Err(RepairErrorKind::Nothing.into());
         }
         b.face_alike()?;
-        b.drop_loose_flaps()?;
+        b.drop_loose_flaps(cut)?;
         b.drop_inner_walls()?;
         let open_holes = cut.map(|plane| b.cut_flat(plane)).transpose()?;
         b.fill_holes(largest_hole)?;
@@ -134,7 +159,7 @@ impl Mesh {
             origin, mut report, ..
         } = b;
         let closed = Closed { solid, origin }.without_specks(smallest_piece, &mut report)?;
-        let Closed { solid, origin } = closed.faced_outward();
+        let Closed { solid, origin } = closed.faced_outward()?;
         let is_turned = |o: &&Origin| **o == Origin::Given { turned: true };
         report.flipped = origin.iter().filter(is_turned).count();
         let solid = solid.with_bodies_joined(&mut report)?;

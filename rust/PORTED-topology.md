@@ -187,3 +187,34 @@ number of the report agree bit for bit.
 - `HoleTooLarge` is two kinds: `HoleTooWide`, which more leave can cure, and `HoleTooRagged`, which it cannot
 - A Boolean that fails while bodies are joined keeps its own reason. Blood calls all but `Nothing` a crossing
 - A side of a triangle, a point and a patch have types of their own, and a triangle knows whether it was given or covers a hole
+- **A cavity that reaches into another body stays a cavity.** Blood asks how many surfaces go around it at one point, so it filled
+  cavities where two hollow parts run into each other and gave the wrong volume in silence. Here only a surface that holds another one as
+  a whole says which way that faces. An inward one that is held by none and lies mostly in another body is refused with its place, since
+  it can be a broken cavity or a body that is inside out
+- **A body that touches itself along an edge is no flap.** Blood takes any surface with a loose rim that meets a crowded edge for one, and
+  lost whole bodies
+- **A loose rim behind the plane of a cut says nothing** about the surface above it, which Blood drops
+- **A point in the middle of one side of a crowded edge splits all sides there.** Blood splits only open edges and refuses the rest
+- **A repair that welding broke is tried again with less of it.** Welding folds triangles that are thinner than its distance
+- **An inner wall that hung on a dropped flap leaves its volume open too.** It can be the other half of a cavity
+- The volume that a dropped flap may have held counts no edge where the flap touches itself
+
+| Damage | Blood refuses | Rust refuses | Results that differ |
+| --- | --- | --- | --- |
+| cracked | 70 | 70 | 0 |
+| split | 197 | 11 | 71, with a smaller doubt or fewer parts reported as lost |
+| holed | 155 | 155 | 0 |
+| flapped | 1 | 1 | 0 |
+| walled | 30 | 30 | 8, with a larger volume left open |
+| sawn | 22 | 7 | 1 |
+
+Out of seeds 1 to 1,500 for each. All results that differ are right in Rust.
+
+### Known limits
+
+- **The volume left open is an estimate**, the same as in Blood. Of 3,000 parts with holes it was too small in 3. Two have a hole
+  over 50 mm wide, which the standard limit refuses. In one the whole wall of a bore was gone that was wider inside than at its ends, and
+  nothing that is left tells so. Then 188 mm³ of 18,274 are off, and 30 are reported
+- Where a boss is gone as a whole, a flat hole is left, and nothing tells that something stood there
+- An inside-out body with another one wholly in it looks the same as a body with a cavity
+- Covers of large holes often pass through the rest of the part. That is found and refused, in about one of nine parts with holes

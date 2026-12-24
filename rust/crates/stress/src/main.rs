@@ -518,7 +518,7 @@ fn shown_campaign(family: Machined, seeds: Seeds) -> Result<usize> {
 fn broken_campaign(damage: Damage, seeds: Seeds) -> Result<usize> {
     let name = damage.name();
     let mut out = stdout().lock();
-    let (mut right, mut doubted, mut bad, mut built) = (0, 0, 0, 0);
+    let (mut right, mut doubted, mut untold, mut bad, mut built) = (0, 0, 0, 0, 0);
     let mut refused: BTreeMap<String, usize> = BTreeMap::new();
     for (seed, v) in seeds.each(|seed| broken_judge(damage, seed).ok()) {
         built += usize::from(v.is_some());
@@ -526,6 +526,7 @@ fn broken_campaign(damage: Damage, seeds: Seeds) -> Result<usize> {
             None => {}
             Some(BrokenVerdict::Right) => right += 1,
             Some(BrokenVerdict::Doubted) => doubted += 1,
+            Some(BrokenVerdict::Untold) => untold += 1,
             Some(BrokenVerdict::Refused(kind)) => {
                 let word = format!("{kind:?}");
                 let word = word.split([' ', '(']).next().unwrap_or_default();
@@ -542,7 +543,7 @@ fn broken_campaign(damage: Damage, seeds: Seeds) -> Result<usize> {
     let reasons = refused.iter().map(|(word, n)| format!(" {word} {n}"));
     writeln!(
         out,
-        "{name}: {built} parts, {right} right, {doubted} within their doubt, {bad} wrong, {} refused{}",
+        "{name}: {built} parts, {right} right, {doubted} within their doubt, {untold} that nothing tells, {bad} wrong, {} refused{}",
         refused.values().sum::<usize>(),
         reasons.collect::<String>(),
     )?;

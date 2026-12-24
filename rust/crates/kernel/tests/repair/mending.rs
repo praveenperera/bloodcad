@@ -1,8 +1,9 @@
 //! Loose, turned, doubled and missing triangles
 
 use bloodcad_kernel::{
-    Affine, Axis, Direction, Id, Mesh, MeshFaults, ORIGIN, RepairErrorKind, RepairOptions,
-    RingOptions, Solid, Surface, V3, sphere, torus, trig::sin_cos_degrees, v3,
+    Affine, Axis, Direction, Id, Loop, Mesh, MeshFaults, ORIGIN, Profile, RepairErrorKind,
+    RepairOptions, RingOptions, Solid, Surface, Tolerance, V3, extrude, sphere, torus,
+    trig::sin_cos_degrees, v2, v3,
 };
 
 use super::soups::{
@@ -566,4 +567,80 @@ fn a_repair_gives_the_same_twice() {
     assert!(again.report.is_unchanged());
     assert_eq!(again.solid.points(), once.points());
     assert_eq!(again.solid.corners(), mended(&m).solid.corners());
+}
+
+#[test]
+fn a_cavity_that_reaches_into_another_body_stays_a_cavity() {
+    // the cavity of the first cube lies partly in the second one, or as a whole
+    for (cavity, left) in [(0.0, 6.0), (2.5, 0.0)] {
+        let hollow = cube(8.0, 0.0, 0.0, 0.0).cut(&cube(2.0, cavity, 0.0, 0.0));
+        let hollow = hollow.unwrap();
+        // it starts at x = 0.5, so it holds less than half of the first one
+        let other = cube(10.0, 5.5, 0.5, 0.25);
+        let volume = 512.0 + 1000.0 - 3.5 * 64.0 - left;
+        assert_near(hollow.union(&other).unwrap().volume(), volume, 1e-9);
+        for is_over in [false, true] {
+            let all = hollow.places().map(|t| if is_over { turned(t) } else { t });
+            let r = mended(&soup(&[&other], &all.collect::<Vec<_>>()));
+            assert_near(r.solid.volume(), volume, 1e-9);
+            assert_eq!(r.report.joined, 1);
+            assert_eq!(r.report.flipped, if is_over { 24 } else { 0 });
+        }
+    }
+}
+
+#[test]
+fn an_inward_surface_that_sticks_out_of_a_body_is_refused() {
+    let big = cube(10.0, 0.0, 0.0, 0.0);
+    let inward =
+        |x: f64| -> Vec<[V3; 3]> { cube(4.0, x, 0.5, 0.25).places().map(turned).collect() };
+    // most of it lies in the other cube, so it can be a broken cavity or a body that is inside out
+    let e = soup(&[&big], &inward(4.0))
+        .repair(&RepairOptions::default())
+        .unwrap_err();
+    assert_eq!(e.kind, RepairErrorKind::CrossesItself);
+    // where the two pass through each other
+    let place = e.place.unwrap();
+    assert_near(place.x, 5.0, 1e-9);
+    assert!((place.y - 0.5).abs() <= 2.0 && (place.z - 0.25).abs() <= 2.0);
+
+    // little of it lies in the other one, so it is a body
+    let r = mended(&soup(&[&big], &inward(6.0)));
+    assert_near(r.solid.volume(), 1000.0 + 64.0 - 16.0, 1e-9);
+    assert_eq!((r.report.flipped, r.report.joined), (12, 1));
+}
+
+#[test]
+fn a_part_that_welding_folds_is_mended_with_less_of_it() {
+    // the front has a bend of 0.0006 mm, so the top has a triangle that is as thin
+    let front = [v2(0.0, 0.0), v2(5.0, -0.0006), v2(10.0, 0.0)];
+    let outline = front.into_iter().chain([v2(10.0, 8.0), v2(0.0, 8.0)]);
+    let outline = Loop::polygon(&outline.collect::<Vec<_>>()).unwrap();
+    let outline = Profile::new(outline).unwrap();
+    let s = extrude(&outline, 4.0, Tolerance::STANDARD).unwrap();
+    let is_on = |t: &[V3; 3], a: V3, b: V3| (0..3).find(|&k| t[k] == a && t[(k + 1) % 3] == b);
+    let mut split = Vec::new();
+    // a point on the long side of the thin triangle, and one on a short side, in one neighbor each
+    let cuts = [
+        (v3(0.0, 0.0, 4.0), v3(10.0, 0.0, 4.0), 0.495),
+        (v3(10.0, 0.0, 4.0), v3(5.0, -0.0006, 4.0), 0.8),
+    ];
+    let mut found = 0;
+    for t in s.places() {
+        let cut = cuts
+            .iter()
+            .find_map(|&(a, b, x)| Some((is_on(&t, a, b)?, a + (b - a) * x)));
+        match cut {
+            Some((k, p)) => {
+                found += 1;
+                let [a, b, c] = [t[k], t[(k + 1) % 3], t[(k + 2) % 3]];
+                split.extend([[a, p, c], [p, b, c]]);
+            }
+            None => split.push(t),
+        }
+    }
+    assert_eq!(found, 2);
+    let r = mended(&soup(&[], &split));
+    assert_near(r.solid.volume(), s.volume(), 1e-6);
+    assert!(r.report.farthest_move < 0.01);
 }

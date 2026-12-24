@@ -1,8 +1,10 @@
 //! Surfaces that hang on others, and walls inside of a body
 
-use bloodcad_kernel::{Solid, V3, v3};
+use bloodcad_kernel::{ORIGIN, Solid, V3, v3};
 
-use super::soups::{assert_doubted, doubted, mended, mended_with, soup, square_at, turned};
+use super::soups::{
+    assert_doubted, cut_at, doubted, level, mended, mended_with, soup, square_at, turned,
+};
 use crate::support::{around, assert_near, stood};
 
 /// The two triangles between neighbors on two squares, for each side of them
@@ -156,4 +158,85 @@ fn a_body_that_is_inside_out_keeps_its_cavity_beside_others_that_are_not() {
     let r = mended(&soup(&[&stood(10.0, 10.0, 20.0)], &inward));
     assert_near(r.solid.volume(), 2152.0, 1e-9);
     assert_eq!(r.report.flipped, 24);
+}
+
+#[test]
+fn a_body_that_touches_itself_along_an_edge_is_no_flap() {
+    // two blocks on a floor whose top edges touch, so four triangles meet at an edge of one surface
+    let floor = stood(8.0, 4.0, 2.0);
+    let left = around(3.0, 2.0, 4.0, v3(2.5, 1.0, 3.0));
+    let right = around(3.0, 2.0, 4.0, v3(5.5, 3.0, 3.0));
+    let s = floor.union(&left).unwrap().union(&right).unwrap();
+    assert_near(s.volume(), 64.0 + 36.0, 1e-9);
+    let (low, high) = (v3(4.0, 2.0, 2.0), v3(4.0, 2.0, 5.0));
+    let all: Vec<[V3; 3]> = s.places().collect();
+    let is_there = |t: &[V3; 3]| t.contains(&low) && t.contains(&high);
+    assert_eq!(all.iter().filter(|t| is_there(t)).count(), 4);
+    // a point in the middle of one of the four sides there, whose triangle has its tip on the floor
+    let is_low = |t: &[V3; 3]| is_there(t) && t.iter().filter(|p| p.z == 2.0).count() == 2;
+    let row = all.iter().position(is_low).unwrap();
+    let mut split = all;
+    let t = split.remove(row);
+    let k = (0..3).find(|&k| t[k] != low && t[k] != high).unwrap();
+    let (tip, a, b) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+    let middle = (a + b) * 0.5;
+    split.extend([[tip, a, middle], [tip, middle, b]]);
+    let r = mended(&soup(&[], &split));
+    assert_near(r.solid.volume(), 100.0, 1e-9);
+    assert_eq!(r.report.split_edges, 3);
+    assert!(r.report.dropped.is_empty() && r.report.holes.is_empty());
+
+    // without the lower half of that triangle, which a cut takes away
+    let is_lower = |t: &[V3; 3]| t.contains(&middle) && t.contains(&low);
+    let row = split.iter().position(is_lower).unwrap();
+    split.remove(row);
+    let r = mended_with(&soup(&[], &split), &cut_at(level(4.0)));
+    assert_near(r.solid.volume(), 12.0, 1e-9);
+    assert!(r.report.dropped.is_empty() && r.report.holes.is_empty());
+}
+
+#[test]
+fn a_flap_that_touches_itself_along_an_edge_has_its_whole_volume() {
+    // two blocks that touch along an edge on a floor, which hangs on a larger body by three triangles
+    // at an edge
+    let left = around(3.0, 2.0, 4.0, v3(2.5, 1.0, 3.0));
+    let right = around(3.0, 2.0, 4.0, v3(5.5, 3.0, 3.0));
+    let floor = stood(8.0, 4.0, 2.0);
+    let open = floor.union(&left).unwrap().union(&right).unwrap();
+    let mut open: Vec<[V3; 3]> = open.places().collect();
+    let is_missing =
+        |t: &[V3; 3]| t.iter().all(|p| p.x == 0.0) && t.iter().filter(|p| p.z == 0.0).count() == 2;
+    open.remove(open.iter().position(is_missing).unwrap());
+    let beside = around(10.0, 4.0, 10.0, v3(-5.0, 2.0, -5.0));
+    let r = mended_with(&soup(&[&beside], &open), &doubted(1.0));
+    assert_near(r.solid.volume(), 400.0, 1e-9);
+    assert_eq!(r.report.dropped.len(), 1);
+    assert_near(r.report.dropped[0].volume, 100.0, 1e-9);
+    assert_near(r.report.volume_doubt, 100.0, 1e-9);
+}
+
+#[test]
+fn a_wall_that_a_dropped_flap_hung_on_leaves_its_volume_open() {
+    // a cube with a cavity and a wall across both. The upper half of the cavity has a hole, so it goes
+    // as a flap, and with it nothing tells the lower half from a bent wall
+    let halves = |size: f64, height: f64| {
+        let side = |z: f64| around(size, size, height, v3(0.0, 0.0, z));
+        let both = [side(-height / 2.0), side(height / 2.0)];
+        let all: Vec<[V3; 3]> = both.iter().flat_map(|s| s.places()).collect();
+        all.into_iter().filter(|t| !t.iter().all(|p| p.z == 0.0))
+    };
+    let frame = around(10.0, 10.0, 5.0, v3(0.0, 0.0, -2.5));
+    let frame = frame.cut(&around(4.0, 4.0, 9.0, ORIGIN)).unwrap();
+    let wall = frame.places().filter(|t| t.iter().all(|p| p.z == 0.0));
+    let mut all: Vec<[V3; 3]> = halves(10.0, 5.0).chain(wall).collect();
+    all.extend(halves(4.0, 2.0).map(turned));
+    let whole = mended(&soup(&[], &all));
+    assert_near(whole.solid.volume(), 936.0, 1e-9);
+    assert_eq!(whole.report.volume_doubt, 0.0);
+
+    let is_top = |t: &[V3; 3]| t.iter().all(|p| p.z == 2.0);
+    all.remove(all.iter().position(is_top).unwrap());
+    let r = mended_with(&soup(&[], &all), &doubted(1.0));
+    assert_near(r.solid.volume(), 1000.0, 1e-9);
+    assert_near(r.report.volume_doubt, 64.0, 1e-9);
 }

@@ -7,6 +7,7 @@ use crate::bounds::Bounds;
 use crate::faces::root_of;
 use crate::ids::{Id, PointId, Side, Table, Triangle, id};
 use crate::order::by_key;
+use crate::plane::Plane;
 use crate::topology::FACE_FLAT;
 use crate::vector::{ORIGIN, V3};
 
@@ -65,18 +66,32 @@ impl Bench {
     ///
     /// One with a loose rim hangs there like a flag. What it could have enclosed counts as doubt,
     /// since it can also be all that is left of a body. The triangles of each surface have to face
-    /// alike, before and after
-    pub(super) fn drop_loose_flaps(&mut self) -> Result<(), RepairError> {
+    /// alike, before and after.
+    ///
+    /// What lies behind the plane of a `cut` goes anyway. So a rim or an edge there says nothing about
+    /// the surface above it
+    pub(super) fn drop_loose_flaps(&mut self, cut: Option<Plane>) -> Result<(), RepairError> {
         let edges = Edges::of(&self.triangles);
         if !edges.has_odd() {
             return Ok(());
         }
         let patches = self.patches(&edges);
         let mut count = edges.counts();
+        let matters = |h: Side| {
+            let is_ahead = |p: V3| cut.is_none_or(|plane| plane.height_of(p) > 0.0);
+            is_ahead(self.at(h)) || is_ahead(self.at(h.after()))
+        };
+        // a body that touches itself along an edge does not hang on anything there
+        let hangs = |patch: Patch, count: &SideCounts<'_>| {
+            sides_of(&patches.triangles[patch]).any(|h| {
+                let is_other = |g: &Side| patches.of[g.triangle()] != patch;
+                count.is_crowded(h) && matters(h) && edges.around(h).iter().any(is_other)
+            })
+        };
         let mut flaps: Vec<Flap> = Vec::new();
         for (patch, mine) in patches.triangles.numbered() {
-            let is_loose = sides_of(mine).any(|h| count.at(h) == 1);
-            if is_loose && is_crowded(mine, &count) {
+            let is_loose = sides_of(mine).any(|h| count.at(h) == 1 && matters(h));
+            if is_loose && hangs(patch, &count) {
                 flaps.push(Flap {
                     held: self.held_share(mine, &edges),
                     area: self.area_of(mine.iter().copied()),
@@ -90,14 +105,22 @@ impl Bench {
             first.then_with(|| by_key(&(a.area, a.patch), &(b.area, b.patch)))
         });
         let mut gone = BTreeSet::new();
+        let mut volumes = Vec::new();
+        let mut rims = Vec::new();
         for flap in flaps {
             let mine = &patches.triangles[flap.patch];
-            if is_crowded(mine, &count) {
-                let volume = self.enclosed_by(mine, &edges);
-                self.report.volume_doubt += volume;
-                self.drop_flap(mine, volume, &mut count);
+            if hangs(flap.patch, &count) {
+                let crowded = sides_of(mine).filter(|&h| edges.around(h).len() > 2);
+                rims.extend(crowded.map(|h| self.edge_of(h)));
+                sides_of(mine).for_each(|h| count.take(h));
+                volumes.push((flap.patch, self.enclosed_by(mine, &edges)));
                 gone.insert(flap.patch);
             }
+        }
+        self.flap_rims.extend(rims);
+        for (patch, volume) in volumes {
+            self.report.volume_doubt += volume;
+            self.report_dropped(&patches.triangles[patch], volume);
         }
         self.leave_out(&gone, &patches)
     }
@@ -106,7 +129,10 @@ impl Bench {
     ///
     /// The rest has to be closed without them, and they have to lie inside of it. So nothing is
     /// dropped that is a part of the outside, and a body with holes stays as it is. What was apart is
-    /// one surface then, which has to face alike
+    /// one surface then, which has to face alike.
+    ///
+    /// What lies on both sides of a wall is material, so nothing is in doubt. But one that a dropped flap
+    /// hung on can be the rest of a cavity, with the flap as its other half
     pub(super) fn drop_inner_walls(&mut self) -> Result<(), RepairError> {
         let edges = Edges::of(&self.triangles);
         if !edges.has_odd() {
@@ -126,7 +152,15 @@ impl Bench {
                 continue;
             }
             for w in self.inner_walls(body, &patches, &count) {
-                self.drop_flap(&patches.triangles[w], 0.0, &mut count);
+                let wall = &patches.triangles[w];
+                sides_of(wall).for_each(|h| count.take(h));
+                let volume = if sides_of(wall).any(|h| self.flap_rims.contains(&self.edge_of(h))) {
+                    self.enclosed_by(wall, &edges)
+                } else {
+                    0.0
+                };
+                self.report.volume_doubt += volume;
+                self.report_dropped(wall, volume);
                 gone.insert(w);
             }
         }
@@ -186,10 +220,8 @@ impl Bench {
         Vec::new()
     }
 
-    /// Takes the sides of a flap from the counts, and reports it with the volume that it could have
-    /// enclosed
-    fn drop_flap(&mut self, mine: &[Triangle], volume: f64, count: &mut SideCounts<'_>) {
-        sides_of(mine).for_each(|h| count.take(h));
+    /// Reports a surface that goes, with the volume that it could have enclosed
+    fn report_dropped(&mut self, mine: &[Triangle], volume: f64) {
         let places: Vec<V3> = sides_of(mine).map(|h| self.at(h)).collect();
         self.report.dropped.push(DroppedPiece {
             center: Bounds::of(&places).center(),
@@ -205,7 +237,19 @@ impl Bench {
         }
         let o = self.places(mine[0])[0];
         let volume = mine.iter().fold(0.0, |v, &t| v + wedge(o, self.places(t)));
-        let rim = || sides_of(mine).filter(|&h| edges.around(h).len() != 2);
+        // where the surface touches itself along an edge, it has as many sides one way as the other
+        let is_inner = |h: Side| {
+            let own = || {
+                edges
+                    .around(h)
+                    .iter()
+                    .filter(|&&g| mine.contains(&g.triangle()))
+            };
+            2 * own().filter(|&&g| self.id(g) == self.id(h)).count() == own().count()
+        };
+        let rim: Vec<Side> = sides_of(mine)
+            .filter(|&h| edges.around(h).len() != 2 && !is_inner(h))
+            .collect();
         // sides that share a point belong to the same rim
         let mut root: HashMap<PointId, PointId> = HashMap::new();
         let name = |root: &HashMap<PointId, PointId>, mut i: PointId| {
@@ -214,7 +258,7 @@ impl Bench {
             }
             i
         };
-        for h in rim() {
+        for &h in &rim {
             let [p, q] = [h, h.after()].map(|h| name(&root, self.id(h)));
             if p != q {
                 root.insert(p.max(q), p.min(q));
@@ -223,7 +267,7 @@ impl Bench {
         // in the order of their first sides
         let mut place: HashMap<PointId, usize> = HashMap::new();
         let mut loops: Vec<Vec<Side>> = Vec::new();
-        for h in rim() {
+        for &h in &rim {
             let next = loops.len();
             let mine = *place.entry(name(&root, self.id(h))).or_insert(next);
             if mine == next {
