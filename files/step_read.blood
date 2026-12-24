@@ -33,7 +33,7 @@ pub enum StepShapeRead {
 
 /// Why a body cannot be read
 @derive(Eq, std.Show) pub enum StepFault {
-    /// Faces on a kind of surface that the reader does not know, such as `spline`, and how many there are
+    /// Faces on a kind of surface that the reader does not know, such as `turned curve`, and how many there are
     Surface { kind: str, faces: u64 }
     /// An edge along a kind of curve that the reader does not know
     Curve { kind: str }

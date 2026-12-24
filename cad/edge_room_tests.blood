@@ -17,7 +17,7 @@ test "the room for a round on one edge is the smaller face beside it" {
     // what it names works, and 0.1 mm more does not
     let edge = part.edges_at([v3(10.0, 0.0, 6.0)])?
     assert sound(fillet(part, edge, radius)?)
-    assert (try fillet(part, edge, radius + 0.1)) is .Err(.TooLarge)
+    assert (try fillet(part, edge, radius + 0.1)) is .Err(.NoEdgeRoom { .. })
     assert fillet_room(part, edge, 5.0)? is .Enough
 }
 
@@ -50,5 +50,5 @@ test "a room that cannot be is refused" {
     for most in [0.0f64, -1.0, 0.01, std.f64.INFINITY, std.f64.NAN] { assert (try fillet_room(part, edge, most)) is .Err(.BadSize) }
     // no round of 0.01 mm fits on a sheet half as thick
     let sheet = box(20.0, 10.0, 0.005)?
-    assert (try fillet_room(sheet, sheet.edges_at([v3(10.0, 0.0, 0.005)])?, 1.0)) is .Err(.TooLarge)
+    assert (try fillet_room(sheet, sheet.edges_at([v3(10.0, 0.0, 0.005)])?, 1.0)) is .Err(.NoEdgeRoom { largest: .NotFound, .. })
 }

@@ -30,6 +30,24 @@ test "hinges from 6 to 400 mm make clean files" {
     assert bad == ""
 }
 
+test "box hinges with every pin make clean files" {
+    let bad = ""
+    let every: Vec<(f64, f64, cad.HingePin, u64)> = [
+        // the length, the pin and how it stays in, and the number of knuckles
+        (14.0, 3.0, .Snaps { allowed_strain: 0.05 }, 3), (60.0, 4.0, .Snaps { allowed_strain: 0.02 }, 5), (300.0, 12.0, .Snaps { allowed_strain: 0.01 }, 7),
+        (6.0, 1.75, .Filament, 3), (120.0, 2.85, .Filament, 9), (16.0, 2.0, .Pressed { by: 0.05 }, 3), (200.0, 8.0, .Pressed { by: 0.3 }, 5),
+        (12.0, 2.0, .Screw { hole: 1.6 }, 3), (90.0, 5.0, .Screw { hole: 4.2 }, 5),
+    ]
+    for (length, pin, held, knuckles) in every {
+        // from a box that is hardly higher than its hinge up to a deep one
+        for (height, lid, clearance) in [(2.0f64 * pin + 5.0, 0.8f64, 0.05f64), (150.0, 2.0, 0.3)] {
+            let j = cad.box_hinge(cad.BoxHingeSpec { length, height, lid, pin, held, knuckles, clearance, wall: 1.7 + pin / 12.0 })?
+            bad.push(joint_faults("box hinge of $length with $held, $height high", j)?)
+        }
+    }
+    assert bad == ""
+}
+
 test "flat hinges from 6 to 200 mm make clean files" {
     let bad = ""
     for (pin, thickness, grip, at) in [(6.0f64, 2.0f64, 1.0f64, 0.0f64), (30.0, 12.0, 1.5, 45.0), (200.0, 40.0, 10.0, -33.0)] {

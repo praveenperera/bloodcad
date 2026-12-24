@@ -26,7 +26,7 @@ test "two rounds in a narrow corner are what each leaves of the other" {
     let y = 0.5 * 1500.0f64.sqrt()
     for r in [2.0f64, 5.0, 8.0, 9.3] { assert pair_miss(sharp_prism()?, v3(-5.0, y, 30.0), v3(5.0, y, 30.0), r)? < 1e-4 }
     // at 9.68 mm both would meet on the short side, so nothing of the flat top is left
-    assert (try fillet(sharp_prism()?, sharp_prism()?.edges_at([v3(-5.0, y, 30.0), v3(5.0, y, 30.0)])?, 10.5)) is .Err(.TooLarge)
+    assert (try fillet(sharp_prism()?, sharp_prism()?.edges_at([v3(-5.0, y, 30.0), v3(5.0, y, 30.0)])?, 10.5)) is .Err(.NoEdgeRoom { .. })
 }
 
 test "a round fits where its face is wide enough at one end" {

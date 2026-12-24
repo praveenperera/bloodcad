@@ -58,7 +58,8 @@ of BloodCAD for the same reason.
 
 `tests/` runs the checks. `tests/checks.blood` lists each one with its part, those that have to pass before it, and the cache of the
 compiler that it keeps to itself, so a new check needs its line there and a function. `tests/plan.blood` runs up to four at a time.
-`steps/` is what `tests/` and `project/` share: running programs and locks. Shell remains only where Blood may not be there yet.
+`steps/` is what `tests/` and `project/` share: running programs and locks. Shell remains only for what runs before Blood or the program
+is there. The check `starters` refuses any other script, so write a new tool or check in Blood.
 
 Printer-dependent numbers have one owner, `kit/printer.blood`: the bed size, fit gaps, and allowances.
 `Builder.build` receives it, and it tracks which values came from a profile so a report cannot present a default as
@@ -96,7 +97,10 @@ Reading goes from text to records (`files/step_book.blood`), from records to an 
 `cad/trimmed*.blood` makes a solid of those. Each edge becomes points once, and the faces on both sides use the same points, so
 the solid closes whatever the shapes of the faces are. A round face is rolled out flat, cut open where it closes on itself, and
 filled with triangles, which are split until none is farther from the surface than the tolerance. The exact surface goes into the solid
-beside them, so a finder still sees a cylinder with its radius. A body that cannot be made so is an entry with the reason, and never left out.
+beside them, so a finder still sees a cylinder with its radius. A spline surface is first compared with the plain ones, and becomes the one that it
+follows within 0.0002 mm. Any other is rolled out by its own two numbers, scaled so that a facet is about as wide as tall
+(`cad/trimmed_sheet.blood`). An edge belongs to two faces, so a face that twists along a straight edge puts more points on it
+before any face is filled. A body that cannot be made so is an entry with the reason, and never left out.
 
 ## Where input is checked
 

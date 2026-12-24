@@ -221,6 +221,7 @@ if (import.meta.main) {
     ["rejected unbound_name: w is not bound; did you mean cad.W?", "no such name"], ["rejected unbound_name: println (lid/main.blood)", "eprintln"],
     ["`cad.InspectError` is not handled here — add `cad.InspectError` to this function's `fails { ... }` clause", "after `fails`"], ["`try` wraps exactly one failure into a `Result<T, E>` and this call names 2", "by name"],
     ["trailing brace closure cannot be written unparenthesized in a condition", "parentheses"], ["the operand of `?` is a call that can fail", "leave out the `?`"], ["a step gave no shape: cad.FeatureError.NoExactWall { why: WallTrouble.Uneven { x: 31.7, y: 28.2, z: 118.9, by: -0.3 }, instead: cad.any_shell(part, open, 2.78) }", "Use that one"],
+    ["the round corners: it gave no shape: cad.FeatureError.NoEdgeRoom { x: 60.0, y: 0.0, z: 12.5, why: the rounds or chamfers of two edges meet there, largest: radius 30.0 }", "is what to write instead"],
     ["pin and arm are one because of a press fit or `joins`, and yet they move against each other", "Give both parts the same moves"]] as const) {
     const { text } = await run([message]);
     if (!text.includes(advice)) problems.push(`the advice for ${message} is not found: ${text.slice(0, 200)}`);

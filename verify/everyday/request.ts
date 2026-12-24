@@ -20,8 +20,10 @@ export type Thing = {
   fixed?: true;
   /** What comes out in place of the largest one: a cable squeezed flat, or a screw with the screwdriver on it */
   leaves?: Triangles;
-  /** The part may be too narrow for the largest one by so many mm on each side, as it springs open or the thing is soft */
+  /** The thing is soft, so the part may be too narrow for the largest one by so many mm on each side */
   squeeze?: number;
+  /** The thing is hard, but the part may be too narrow for it if it springs open. How far it can do that is worked out from its shape */
+  springs?: true;
   /** It is driven into this fixed thing, at least so many mm deep along its own -z */
   into?: { name: string; least: number };
   /** It never comes out, like a key ring that is wound through */
@@ -40,8 +42,8 @@ export type Rule = { id: string; why: string } & (
   | { kind: "held"; what: string; ways: Vec[]; along?: true; most: number }
   /** Everything together stays on these things, which do not move */
   | { kind: "mounted"; on: string[]; ways: Vec[]; most: number }
-  /** A piece comes off or swings open. It may have to snap over something by up to `snap` mm */
-  | { kind: "opens"; piece: string; snap?: number; degrees?: number }
+  /** A piece comes off or swings open. It may have to snap over something, if its shape gives way that far */
+  | { kind: "opens"; piece: string; degrees?: number }
   /** A piece does not come off by itself, whichever way the part is held. A tight fit counts */
   | { kind: "shut"; piece: string; most: number }
   /** A piece that is open still hangs on the rest */
@@ -98,15 +100,23 @@ Steps are separated by commas, and are done one after the other. There are two:
   move X Y Z
   turn x|y|z DEGREES [at X Y Z] [rise MM]     right-handed, around a line through the origin or the given place
 
+The MM of "rise" are for the whole turn, however many degrees it has, and it rises along the line that it turns around.
+
 A piece starts the way its file has it, and a thing the way it is described below. "out" and what follows says how it comes off again while
-all from the lines above it are still in place, and all from the lines below it are gone or open. Leave it away for what stays. An example,
-for a box that prints upright, a lid that prints upside down, and a pencil that starts lying along x from the origin:
+all from the lines above it are still in place, and all from the lines below it are gone or open. Leave it away for what stays. What starts
+at its place needs no steps before "out", as in "NAME: out move 0 0 30". An example, for a box that prints upright, a lid that prints upside
+down, and a pencil that starts lying along x from the origin:
 
   box:
   pencil: turn y -90, move 5 10 3, out move 0 0 40
   lid: turn x 180, move 0 0 22, out move 0 0 30
 
-A catch or a thread of plastic that has to give way needs no words. Write the way as if nothing bends.
+Of the steps to the place only the end counts, so they may go through anything. The way out is the real one: it has to be free, and what
+goes in goes in the same way backward. At its place a thing may touch what it rests on, but it needs a little room to go in and out. Screws
+cut their own way into what they are driven into, so there they overlap it, as in a wall. Your pieces need holes for them.
+
+Plastic may spring open or snap, such as a clamp that is a little narrower than what it grips, a catch or a thread. Then the two may
+overlap, as far as the shape can bend. That needs no words. Write the way as if nothing bends.
 
 If pieces print inside each other, such as a hinge that comes out of the printer in one go, their files have to show them that way. Add
 the line "print together: NAME, NAME".

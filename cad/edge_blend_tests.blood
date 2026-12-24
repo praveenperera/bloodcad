@@ -137,7 +137,7 @@ test "a thin wall behind the corner of a post is kept or refused" {
                 assert is_one_ball(made) && made.bounds().low.z == 0.0
                 done += 1
             }
-            .Err(e) => { assert e == .TooLarge }
+            .Err(e) => { assert e is .NoEdgeRoom { .. } }
         }
     }
     assert done >= 1

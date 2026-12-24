@@ -1,0 +1,454 @@
+namespace cad
+
+/// What some edges are to get, in the words of the caller. It stays the same while other sizes are tried
+enum EdgeWish {
+    Round(f64)
+    Stops(Vec<(f64, f64)>)
+    /// The radius of every chosen side, and 0 for all others
+    Each(Vec<f64>)
+    Flat(ChamferSize)
+}
+
+/// Works on some edges. A refusal for their size says where, what is in the way and which size works
+fn wished_edges(s: Solid, sides: [u64], wish: EdgeWish, tolerance: Tolerance) -> Solid fails { FeatureError } {
+    let form = s.edge_form(sides, wish)?
+    let made = try form.built(s, sides, tolerance)
+    match move made {
+        .Ok(made) => made
+        .Err(e) => {
+            if e != .TooLarge && e != .Tangled { fail e }
+            let search = EdgeSearch.new(s, sides, wish, tolerance)
+            let found = search.refusal(s)
+            // a surface that meets itself may have another cause than the size
+            if e == .Tangled && found is .NoEdgeRoom { largest: .NotFound | .Unsure, .. } { fail e }
+            fail found
+        }
+    }
+}
+
+/// The edges with this work done, also for a flat that would reach farther than any part
+fn EdgeForm.built(form: EdgeForm, s: Solid, sides: [u64], tolerance: Tolerance) -> Solid fails { FeatureError } {
+    if form is .Flat { left, right } && left.max(right) > REACH { fail .TooLarge }
+    worked_edges(s, sides, form, tolerance)?
+}
+
+/// Whether `fillet` takes this radius at all
+fn is_radius(r: f64) -> bool { r > SPECK && r <= REACH }
+
+fn Solid.edge_form(s: Solid, sides: [u64], wish: EdgeWish) -> EdgeForm fails { FeatureError } {
+    match wish {
+        .Round(radius) => .Round([(0.0, radius), (1.0, radius)])
+        .Stops(stops) => {
+            if !stops.all({ x => is_radius(x.1) }) { fail .BadSize }
+            .Round(stops.clone())
+        }
+        // the sides that nobody chose have 0
+        .Each(radii) => {
+            if !radii.all({ r => r == 0.0 || is_radius(r) }) { fail .BadSize }
+            .Rounds(radii.clone())
+        }
+        .Flat(size) => s.flat_form(sides, size)?
+    }
+}
+
+/// A search for the largest size that works, after the one that was asked for did not
+struct EdgeSearch {
+    sides: Vec<u64>
+    wish: EdgeWish
+    tolerance: Tolerance
+    /// The whole edges, in groups that go on without a corner
+    chains: Vec<Vec<u64>>
+    /// The work that it may still do, so that a refusal does not take much longer than the build itself
+    left: u64
+}
+
+/// Why edges have no room, at a place on one of them
+struct TightSpot {
+    at: V3
+    why: EdgeTrouble
+    /// The part of the size that would fit there
+    share: f64
+    /// The number of the edge among the chains
+    chain: u64
+}
+
+/// The work of all tries together, in triangles of the solid that a try copies. It is about 2 seconds
+const SEARCH_WORK: u64 = 130_000
+/// A facet of a new round, along one side, is as much work as this many triangles, and what goes around it as much as
+/// `SIDE_FACETS` more
+const FACET_WORK: u64 = 8
+const SIDE_FACETS: u64 = 4
+/// A corner where inner and outer edges meet is as much work as this many triangles
+const MIXED_WORK: u64 = 60_000
+
+fn EdgeSearch.new(s: Solid, sides: [u64], wish: EdgeWish, tolerance: Tolerance) -> EdgeSearch {
+    EdgeSearch { sides: sides.to_vec(), wish: wish.clone(), tolerance, chains: s.edge_chains(sides), left: SEARCH_WORK }
+}
+
+fn EdgeSearch.refusal(mut f: EdgeSearch, s: Solid) -> FeatureError {
+    let (spot, largest) = f.limit(s)
+    .NoEdgeRoom { x: thousandths(spot.at.x), y: thousandths(spot.at.y), z: thousandths(spot.at.z), why: spot.why, largest }
+}
+
+/// A length that is short enough to read
+fn thousandths(x: f64) -> f64 { (x * 1000.0).round() / 1000.0 + 0.0 }
+
+fn hundredths(n: u64) -> f64 { n.to_f64() / 100.0 }
+
+/// One percent of a number of hundredths, or one of them
+fn one_percent(n: u64) -> u64 { if n < 200 { 1 } else { n / 100 } }
+
+/// Whether a size works on these sides, or `None` when to try it would take too long
+fn EdgeSearch.works(mut f: EdgeSearch, s: Solid, sides: [u64], wish: EdgeWish) -> Option<bool> {
+    let .Ok(form) = (try s.edge_form(sides, wish)) else { return .Some(false) }
+    let work = f.work_of(s, sides, form)
+    if work > f.left { return .None }
+    f.left -= work
+    .Some((try form.built(s, sides, f.tolerance)) is .Ok(_))
+}
+
+/// About how much work it is to build this, in triangles of the solid that it copies
+fn EdgeSearch.work_of(f: EdgeSearch, s: Solid, sides: [u64], form: EdgeForm) -> u64 {
+    let radius: f64 = match form {
+        .Flat { .. } => 0.0
+        .Round(stops) => stops.fold(0.0, { most, x => most.max(x.1) })
+        .Rounds(radii) => radii.fold(0.0, { most, r => most.max(r) })
+    }
+    let facets = if radius > 0.0 { f.tolerance.facets(radius, 0.5 * std.f64.PI) } else { 1u64 }
+    let chosen: Vec<bool> = Vec.filled(s.corners.len(), false)
+    let whole = s.whole_edges(sides)
+    for h in whole {
+        chosen[h] = true
+        chosen[s.pair[h]] = true
+    }
+    s.triangle_count() + FACET_WORK * (facets + SIDE_FACETS) * whole.len() + MIXED_WORK * form.mixed_corners(s, chosen).len()
+}
+
+/// The largest size that works on all edges, and what is in the way of a larger one
+fn EdgeSearch.limit(mut f: EdgeSearch, s: Solid) -> (TightSpot, LargestEdge) {
+    let first = f.narrowest(s, f.wish, [])
+    let share = if first is .Some(spot) { spot.share } else { 1.0 }
+    let (largest, failed) = match f.wish.clone() {
+        .Round(size) => f.most_that_works(s, size, share, .Radius { radius: size, asked: size })
+        .Flat(size) => f.most_that_works(s, size.on(), share, .Chamfer { size, asked: size })
+        .Stops(_) => f.most_that_works(s, 1.0, share, .Every(1.0))
+        .Each(radii) => {
+            // only the radius at the spot gets smaller, if that is enough
+            let old: f64 = 0.0
+            if first is .Some(spot) { for h in f.chains[spot.chain] { old = old.max(radii[h]) } }
+            let one = if old > 0.0 { f.most_that_works(s, old, share, .InPlaceOf { asked: old, radius: old }) } else { (LargestEdge.NotFound, f.wish.clone()) }
+            if one.0 is .NotFound { f.most_that_works(s, 1.0, share, .Every(1.0)) } else { one }
+        }
+    }
+    // a place that has room for the size that just failed is not the one that limits it
+    if f.limiting(s, failed) is .Some(spot) { return (spot, largest) }
+    if first is .Some(spot) && largest is .Unsure { return (spot, largest) }
+    (f.unseen(s, failed), largest)
+}
+
+/// The place that stops this size, if one is seen
+///
+/// The look at the faces can be wrong about an edge, for example where the work goes on beyond the end of a face. So the edge
+/// also has to fail alone, as long as there is time to try it
+fn EdgeSearch.limiting(mut f: EdgeSearch, s: Solid, wish: EdgeWish) -> Option<TightSpot> {
+    let cleared: Vec<u64> = []
+    while f.narrowest(s, wish, cleared) is .Some(spot) {
+        if spot.why is .Together || f.chains.len() == 1 { return .Some(spot) }
+        if f.works(s, f.chains[spot.chain].clone(), wish) != .Some(true) { return .Some(spot) }
+        cleared.push(spot.chain)
+    }
+    .None
+}
+
+/// Tries whole hundredths below `size`, so that the one that it names is short and has been built. It begins at the share
+/// of the size that should fit. Also gives the smallest size that failed
+fn EdgeSearch.most_that_works(mut f: EdgeSearch, s: Solid, size: f64, share: f64, name: LargestEdge) -> (LargestEdge, EdgeWish) {
+    // `low` works, unless it is 0, and `high` does not
+    let (low, high) = (0u64, (size * 100.0 - 1e-6).ceil().max(1.0).to_u64())
+    let failed = f.wish.clone()
+    let guess: Option<u64> = .Some((size * share * 100.0 + 1e-6).floor().max(0.0).to_u64())
+    while high - low > one_percent(low) {
+        let n = (low + high) / 2
+        if guess is .Some(g) && g > low && g < high { n = g }
+        let wish = f.wish.with(name.sized(hundredths(n)))
+        let .Some(built) = f.works(s, f.sides.clone(), wish) else { break }
+        if built {
+            low = n
+            // just above a good guess nothing works
+            guess = if guess == .Some(n) { .Some(n + one_percent(n)) } else { .None }
+        } else {
+            high = n
+            failed = wish
+            guess = .None
+        }
+    }
+    let largest: LargestEdge = if low > 0 { name.sized(hundredths(low)) } else if high > 1 { .Unsure } else { .NotFound }
+    (largest, failed)
+}
+
+/// The same words with another size
+fn LargestEdge.sized(l: LargestEdge, size: f64) -> LargestEdge {
+    match l {
+        .Radius { asked, .. } => .Radius { radius: size, asked }
+        .Chamfer { asked, .. } => .Chamfer { size: asked.with(size), asked }
+        .InPlaceOf { asked, .. } => .InPlaceOf { asked, radius: size }
+        .Every(_) => .Every(size)
+        .NotFound | .Unsure => l
+    }
+}
+
+/// The wish with another size
+fn EdgeWish.with(w: EdgeWish, size: LargestEdge) -> EdgeWish {
+    match (w, size) {
+        (_, .Radius { radius, .. }) => .Round(radius)
+        (_, .Chamfer { size: flat, .. }) => .Flat(flat)
+        (.Stops(stops), .Every(share)) => .Stops([(x.0, x.1 * share) for x in stops])
+        (.Each(radii), .Every(share)) => .Each([r * share for r in radii])
+        (.Each(radii), .InPlaceOf { asked, radius }) => .Each([if r == asked { radius } else { r } for r in radii])
+        _ => w.clone()
+    }
+}
+
+/// How far a size reaches along the face to the left of side `h`, if that is flat. `leads` tells whether the chain runs
+/// along the side, and not back
+fn EdgeWish.reach(w: EdgeWish, s: Solid, h: u64, chain: [u64], leads: bool) -> f64 {
+    let radius: f64 = 0.0
+    match w {
+        .Round(r) => { radius = r }
+        // the radius at a place comes later
+        .Stops(_) => { radius = 1.0 }
+        .Each(radii) => { for k in chain { radius = radius.max(radii[k]) } }
+        .Flat(size) => {
+            let .Ok(.Flat { left, right }) = (try s.flat_form(chain, size)) else { return 0.0 }
+            // the chain has the reference face on its left
+            return if leads { left } else { right }
+        }
+    }
+    let (a, b) = (s.normal(h / 3).unit(), s.normal(s.pair[h] / 3).unit())
+    radius * std.f64.tan(0.5 * std.f64.atan2(a.cross(b).len(), a.dot(b)))
+}
+
+/// Puts a bend before a width that is as tight. A round rim is twice as wide as its bend, and the bend says more
+fn EdgeTrouble.weight(why: EdgeTrouble) -> f64 { if why is .Bend(_) { 0.99 } else { 1.0 } }
+
+/// How far a size goes from each chosen side, on the face to its left. `sides` has one side of each edge
+///
+/// `tree` has the box of each of `sides`. With `stops` the reach in `of` is for a radius of 1 mm, and `spans` has the shares
+/// of the edge at the start and the end of each side
+struct EdgeReach { of: Vec<f64>, edges: Vec<bool>, sides: Vec<u64>, tree: BoxTree, stops: Vec<(f64, f64)>, spans: Vec<(f64, f64)> }
+
+/// The reach at a place on side `h`
+fn EdgeReach.at(r: EdgeReach, s: Solid, h: u64, p: V3) -> f64 {
+    if r.stops.is_empty() { return r.of[h] }
+    let (from, to) = r.spans[h]
+    let part = p.minus(s.corner(h)).len() / s.side_length(h)
+    r.of[h] * radius_at(r.stops, from + (to - from) * part)
+}
+
+/// The parts of side `h` at which to look at the faces, the middle first
+fn EdgeReach.places(r: EdgeReach, h: u64) -> Vec<f64> {
+    let out: Vec<f64> = [0.5, 0.25, 0.75, 0.02, 0.98]
+    if r.stops.is_empty() { return out }
+    for i in 1u64..16 { out.push(i.to_f64() / 16.0) }
+    // it is largest at an end, or at a stop
+    out.push(0.002)
+    out.push(0.998)
+    let (from, to) = r.spans[h]
+    for x in r.stops {
+        let part = (x.0 - from) / (to - from)
+        if part > 0.02 && part < 0.98 { out.push(part) }
+    }
+    out
+}
+
+/// The shares of each edge at the start and the end of its sides, the way `fillet_varying` counts them
+fn Solid.shares_along(s: Solid, sides: [u64]) -> Vec<(f64, f64)> fails { FeatureError } {
+    let chosen: Vec<bool> = Vec.filled(s.corners.len(), false)
+    for h in sides {
+        chosen[h] = true
+        chosen[s.pair[h]] = true
+    }
+    let out: Vec<(f64, f64)> = Vec.filled(s.corners.len(), (0.0, 1.0))
+    // the radius does not matter for the chains
+    let work = EdgeWork { solid: s.clone(), chosen: chosen.clone(), leads: chosen, form: .Round([(0.0, 1.0), (1.0, 1.0)]), tolerance: Tolerance.standard() }
+    for c in work.chains()? { for i in 0..c.sides.len() {
+        out[c.sides[i]] = (c.share[i], c.share[i + 1])
+        out[s.pair[c.sides[i]]] = (c.share[i + 1], c.share[i])
+    } }
+    out
+}
+
+/// The place where the edges have the least room for a size, or `None` if it fits everywhere
+///
+/// Looks along both faces of each edge: where the edge bends so tightly towards a face that the line of contact on it would
+/// vanish, and where the face ends, or another round or chamfer on it begins, too early
+///
+/// Leaves out the chains whose numbers are in `skipped`
+fn EdgeSearch.narrowest(f: EdgeSearch, s: Solid, wish: EdgeWish, skipped: [u64]) -> Option<TightSpot> {
+    let sides: Vec<u64> = []
+    for chain in f.chains { for h in chain { sides.push(h) } }
+    let tree = BoxTree.new([Bounds.of([s.corner(h), s.corner(after(h))]).grown(SPECK) for h in sides])
+    let (stops, spans): (Vec<(f64, f64)>, Vec<(f64, f64)>) = ([], [])
+    if wish is .Stops(own) {
+        stops = own.clone()
+        // nothing is known about the radius along edges that the work itself refuses
+        let .Ok(found) = (try s.shares_along(sides)) else { return .None }
+        spans = found
+    }
+    let reach = EdgeReach { of: Vec.filled(s.corners.len(), 0.0), edges: Vec.filled(s.corners.len(), false), sides, tree, stops, spans }
+    for chain in f.chains { for h in chain {
+        for (k, leads) in [(h, true), (s.pair[h], false)] {
+            reach.of[k] = wish.reach(s, k, chain, leads)
+            reach.edges[k] = true
+        }
+    } }
+    let best: Option<TightSpot> = .None
+    let least = 1.0 - 1e-9
+    for i in 0..f.chains.len() {
+        if skipped.any({ k => k == i }) { continue }
+        let chain = f.chains[i].clone()
+        let ends = s.chain_ends(chain)
+        for lead in chain { for h in [lead, s.pair[lead]] {
+            let (own, at, why) = s.room_beside(h, reach, ends)
+            if own < 1.0 && own * why.weight() < least {
+                least = own * why.weight()
+                best = .Some(TightSpot { at, why, share: own, chain: i })
+            }
+        } }
+    }
+    best
+}
+
+/// The sides that leave the corners where a chain ends
+///
+/// Square to an edge, a face that ends at a slant is narrow there, but the work goes on beyond it. So that is no lack of room
+fn Solid.chain_ends(s: Solid, chain: [u64]) -> Vec<u64> {
+    let own: Vec<bool> = Vec.filled(s.corners.len(), false)
+    for h in chain {
+        own[h] = true
+        own[s.pair[h]] = true
+    }
+    let around: Vec<u64> = []
+    for lead in chain { for h in [lead, s.pair[lead]] {
+        let away = s.fan(h)
+        if away.any({ k => k != h && own[k] }) { continue }
+        for k in away { if k != h && !s.runs_on(k) { around.push(k) } }
+    } }
+    if around.is_empty() { around } else { s.whole_edges(around) }
+}
+
+/// A trail shorter than this, in mm, only crosses a corner of the face
+const SHORTEST_WIDTH: f64 = 0.001
+
+/// The least part of the size that fits on the face to the left of side `h`, with its place on the side and what ends it
+///
+/// Places where the face ends at one of the `ends` do not count
+fn Solid.room_beside(s: Solid, h: u64, reach: EdgeReach, ends: [u64]) -> (f64, V3, EdgeTrouble) {
+    let least = (1.0f64, s.corner(h), EdgeTrouble.NotSeen)
+    if reach.of[h] <= 0.0 { return least }
+    let bend = reach.at(s, h, s.corner(after(h)))
+    for next in s.fan(s.pair[h]) {
+        if !reach.edges[next] || next == s.pair[h] || s.along(next).dot(s.along(h)) < SAME_FACE { continue }
+        if s.bend_towards(h, next) is .Some(radius) && radius < bend * least.0 { least = (radius / bend, s.corner(next), .Bend(thousandths(radius))) }
+    }
+    let n = s.along(h)
+    let (stack, near): (Vec<u64>, Vec<u64>) = ([], [])
+    for part in reach.places(h) {
+        let at = s.corner(h).plus(s.corner(after(h)).minus(s.corner(h)).times(part))
+        let need = reach.at(s, h, at)
+        let trail = s.trail(at, .Some(s.leave_side(h, at, n)), n, 2.0 * need, reach.edges)
+        let wide: f64 = 0.0
+        for i in 1..trail.len() { wide += trail[i].minus(trail[i - 1]).len() }
+        if wide >= 2.0 * need || wide < SHORTEST_WIDTH { continue }
+        let last = trail[trail.len() - 1]
+        if ends.any({ k => s.is_on_side(last, k) }) { continue }
+        let other: f64 = 0.0
+        reach.tree.neighbors(Bounds.of([last]), mut stack, mut near)
+        for i in near {
+            let k = reach.sides[i]
+            if k != h && k != s.pair[h] && s.is_on_side(last, k) { other = other.max(reach.at(s, k, last)).max(reach.at(s, s.pair[k], last)) }
+        }
+        let share = wide / (need + other)
+        if share < least.0 * least.2.weight() - SPECK {
+            // a place at the very end would not pick this edge
+            let inside = s.corner(h).plus(s.corner(after(h)).minus(s.corner(h)).times(std.f64.clamp(part, 0.02, 0.98)))
+            least = (share, inside, if other > 0.0 { .Together } else { .Narrow(thousandths(wide)) })
+        }
+    }
+    least
+}
+
+fn Solid.is_on_side(s: Solid, p: V3, h: u64) -> bool { edge_gap2(p, p, s.corner(h), s.corner(after(h))) < SPECK * SPECK }
+
+/// The radius with which the edge bends from side `h` to the next one, if it bends towards the face to the left of `h`
+fn Solid.bend_towards(s: Solid, h: u64, next: u64) -> Option<f64> {
+    let turn = s.along(h).cross(s.along(next)).dot(s.normal(h / 3).unit())
+    if turn < 1e-4 { return .None }
+    let half = 0.5 * std.f64.asin(turn.min(1.0))
+    // both pieces count, since a tiny one can stand beside a long one on the same bend
+    .Some(0.25 * (s.side_length(h) + s.side_length(next)) / std.f64.sin(half))
+}
+
+/// A place on the edges that stop a size, when nothing is seen in its way
+///
+/// Two edges that work alone and not together stop each other
+fn EdgeSearch.unseen(mut f: EdgeSearch, s: Solid, wish: EdgeWish) -> TightSpot {
+    // when that takes too long, any of the edges stands for all
+    let found: Vec<u64> = if f.chains.len() > 1 { f.tight_chains(s, wish) ?? [0] } else { [0] }
+    let first = f.chains[found[0]].clone()
+    let spot = TightSpot { at: s.chain_middle(first), why: .NotSeen, share: 1.0, chain: found[0] }
+    if found.len() == 1 { return spot }
+    spot.why = .Together
+    for h in first { for p in [s.corners[h], s.corners[after(h)]] {
+        if f.chains[found[1]].any({ k => s.corners[k] == p || s.corners[after(k)] == p }) { spot.at = s.points[p] }
+    } }
+    spot
+}
+
+/// The sides in groups that go on without a corner
+fn Solid.edge_chains(s: Solid, sides: [u64]) -> Vec<Vec<u64>> {
+    let seen: Vec<bool> = Vec.filled(s.corners.len(), false)
+    let out: Vec<Vec<u64>> = []
+    for h in sides {
+        if seen[h] { continue }
+        let chain = s.whole_edges([h])
+        for k in chain {
+            seen[k] = true
+            seen[s.pair[k]] = true
+        }
+        out.push(chain)
+    }
+    out
+}
+
+/// A few chains that do not work without each other, when all chains together do not
+///
+/// The last chain of the shortest start of the list that fails is one of them. The chains before it are searched again
+/// together with those found. Gives `None` when that takes too long
+fn EdgeSearch.tight_chains(mut f: EdgeSearch, s: Solid, wish: EdgeWish) -> Option<Vec<u64>> {
+    let found: Vec<u64> = []
+    let rest = f.chains.len()
+    loop {
+        let own: Vec<u64> = []
+        for i in found { for h in f.chains[i] { own.push(h) } }
+        if rest == 0 { return .Some(found) }
+        if found.len() > 0 && !(f.works(s, own, wish)?) { return .Some(found) }
+        // the first `low` chains work and the first `high` do not
+        let (low, high) = (0u64, rest)
+        while high - low > 1 {
+            let middle = (low + high) / 2
+            let some = own.clone()
+            for i in 0..middle { for h in f.chains[i] { some.push(h) } }
+            if (f.works(s, some, wish)?) { low = middle } else { high = middle }
+        }
+        found.push(high - 1)
+        rest = high - 1
+    }
+}
+
+/// The middle of the longest side of a chain
+fn Solid.chain_middle(s: Solid, chain: [u64]) -> V3 {
+    let h = chain[0]
+    for k in chain { if s.side_length(k) > s.side_length(h) { h = k } }
+    midway(s.corner(h), s.corner(after(h)))
+}

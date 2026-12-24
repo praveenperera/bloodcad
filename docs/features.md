@@ -44,9 +44,9 @@ part can switch it off. Negative sizes and sizes too small to show are refused.
   shown below. Where three edges of different sizes meet, a smooth patch joins them too.
   Where two meet beside a sharp edge, their fillets cross in a line, also around the
   outer corner of a post
-- `fillet_room` tells how large a radius can be. When a fillet fails with `TooLarge`, call it
-  with the same edges, as shown below. It gives the largest radius that works and a point
-  on the edge, or in the corner, that is in the way
+- A size that does not fit is refused with `NoEdgeRoom`. The message gives the place on the edge that limits it,
+  what is in the way there and the largest size that works, as shown below. `fillet_room` gives the largest radius
+  and the place to a program, and searches longer on a large part
 - Two curved edges that meet in a sharp corner, like the rim of half a disc, keep that
   corner between their fillets
 - `fillet_varying` varies the radius linearly between stops along an edge. A closed
@@ -70,26 +70,39 @@ fn round_lid() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
     let edge = part.edges_at([cad.v3(20.0, 0.0, 5.0)])?
     match cad.fillet_room(part, edge, 8.0)? {
         .Enough => cad.fillet(part, edge, 8.0)?
-        // the side is 5 mm high, so `radius` is just below 5 and `at` lies on the edge
+        // the side is 5 mm high, so `radius` is 5 and `at` lies on the edge
         .Limited { radius, at: _ } => cad.fillet(part, edge, radius)?
     }
 }
 ```
 
+```text
+FeatureError.NoEdgeRoom { x: -45.971, y: 1.348, z: 0.0,
+    why: the edge bends with a radius of 0.4 mm there, largest: .Even(0.4) }
+```
+
+Here a chamfer of 0.8 mm went around an outline with a corner of 0.4 mm. `edges_at` with that
+point picks the edge. The size was built once, so it works. A face can
+also be too narrow, or two rounds can meet. When the edge seems to have room, the fillet cannot
+be built that way, and another tolerance or shape may help. `fillet_each` names the radius to
+change, and `fillet_varying` a part of every radius. Where a try takes long, as on many rims at once,
+the search stops early: a size a little larger may work too, or the message says that it knows none.
+`fillet_room` looks until the end.
+
 Refused: fillets of different sizes around the outer corner between a curved wall and a
 flat one that meet at another angle than 90 degrees (`BadEdge`); a fillet that does not
-fit on its faces, or has a second wall or part within 0.1 mm behind them (`TooLarge`); two
+fit on its faces, or has a second wall or part within 0.1 mm behind them (`NoEdgeRoom`); two
 radii on one edge, also if one is 0, which includes a rim that goes on smoothly around its
 bends (`BadEdge`); and a chamfer at a corner with two inner and two outer edges
 (`BadEdge`). Where very different sizes meet between inner and outer edges, as at the foot
-of a post, a fillet can fail with `TooLarge` although it would fit. More similar sizes
-work. There is no setback at corners. A fillet is also `TooLarge` in the narrow side of a
+of a post, a fillet can fail with `NoEdgeRoom` although it would fit. More similar sizes
+work. There is no setback at corners. A fillet also has `NoEdgeRoom` in the narrow side of a
 crotch, where a ball of that size would cut back into its own fillet. On a 24 mm pipe with
 an 18 mm arm leaning 45 degrees, 5 mm fits and 7 mm does not. In a still narrower crotch,
-a large fillet can fail with `TooLarge` although the ball fits, and a smaller one works.
+a large fillet can fail with `NoEdgeRoom` although the ball fits, and a smaller one works.
 
 On an inner edge between two solids that you joined yourself, [blend](fields.md#smooth-joins)
-may still work where the fillet is `TooLarge`. Call it with the two solids instead of
+may still work where the fillet has `NoEdgeRoom`. Call it with the two solids instead of
 `union`. It does not help on outer edges, or on edges within a single solid.
 
 ## Walls

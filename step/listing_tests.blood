@@ -71,6 +71,13 @@ test "a rounded edge is no hole or shaft, and a chamfer is no step" {
     assert has(listed([body("pin", pin)]), "  shaft 10 wide and 20 long, chamfered, along z, from (0, 0, 0) to (0, 0, 20)")
 }
 
+test "faces without a radius are counted, so a soft body is not taken for a plain one" {
+    let egg = cad.sphere(5.0)?.moved(cad.Affine.scale(1.0, 1.2, 2.0))?
+    let lines = listed([body("knob", cad.join_all([cad.cylinder(2.0, 20.0)?, egg.moved(cad.Affine.shift(cad.v3(0.0, 0.0, 28.0)))?])?)])
+    assert has(lines, "  1 free-form face without a radius to name, about 583 mm2, from (-4.99, -5.976, 18.588) to (4.99, 5.976, 38)")
+    assert !listed([body("ball", cad.sphere(5.0)?)]).any({ l => l.contains("free-form") })
+}
+
 test "a ring is as wide as its circles, and not as its facets" {
     // a coarse circle, whose facets end up to 0.2 mm before it
     let coarse = cad.Tolerance.new(0.01, 5.0)?

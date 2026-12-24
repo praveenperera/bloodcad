@@ -1,0 +1,360 @@
+namespace cad
+
+/// The controls and weights of a whole circle that eight of them turn around, and those of a half one from below to above
+fn round_controls(half: bool) -> (Vec<V2>, Vec<f64>, Vec<f64>) {
+    let w = std.f64.sqrt(0.5)
+    if half { return ([v2(0.0, -1.0), v2(1.0, -1.0), v2(1.0, 0.0), v2(1.0, 1.0), v2(0.0, 1.0)], [1.0, w, 1.0, w, 1.0], [0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 2.0]) }
+    ([v2(1.0, 0.0), v2(1.0, 1.0), v2(0.0, 1.0), v2(-1.0, 1.0), v2(-1.0, 0.0), v2(-1.0, -1.0), v2(0.0, -1.0), v2(1.0, -1.0), v2(1.0, 0.0)],
+        [1.0, w, 1.0, w, 1.0, w, 1.0, w, 1.0], [0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 3.0, 3.0, 4.0, 4.0, 4.0])
+}
+
+/// A curve turned around z, with `a` and `b` as the half axes across it. Points of the curve are away from the axis and up
+fn turned_spline(degree: u64, side: [V2], weights: [f64], move knots: Vec<f64>, a: f64 = 1.0, b: f64 = 1.0) -> SurfaceSpline fails { ShapeError } {
+    let (around, w, own) = round_controls(false)
+    let rows: Vec<Vec<V3>> = []
+    let all: Vec<f64> = []
+    for i in 0..around.len() {
+        rows.push([v3(around[i].x * p.x * a, around[i].y * p.x * b, p.y) for p in side])
+        for x in weights { all.push(w[i] * x) }
+    }
+    SurfaceSpline.new((2, degree), rows, own, knots, all)?
+}
+
+fn egg(a: f64, b: f64, c: f64) -> SurfaceSpline fails { ShapeError } {
+    let (half, w, knots) = round_controls(true)
+    let side: Vec<V2> = [v2(p.x, p.y * c) for p in half]
+    turned_spline(2, side, w, knots, a, b)?
+}
+
+fn alone(move surface: TrimmedSurface) -> TrimmedBody { TrimmedBody { corners: [], edges: [], faces: [TrimmedFace { surface, outlines: [] }] } }
+
+/// A surface with straight sides between four corners, which go around with the outside in front
+fn ruled_between(a: V3, b: V3, c: V3, d: V3) -> TrimmedSurface fails { ShapeError } { SurfaceSpline.new((1, 1), [[a, d], [b, c]], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 1.0, 1.0])?.simplest(true) }
+
+test "a plain surface that is written as a spline gets its sizes back" {
+    let straight: Vec<f64> = [0.0, 0.0, 1.0, 1.0]
+    let .Plain(.Cylinder { axis, radius, hollow }) = turned_spline(1, [v2(3.0, 1.0), v2(3.0, 5.0)], [1.0, 1.0], straight.clone())?.simplest(true) else { assert false; return }
+    assert near(radius, 3.0, 1e-9) && !hollow && axis.direction.v.cross(Z_AXIS.v).len() < 1e-9 && near(axis.through.x, 0.0, 1e-9) && near(axis.through.y, 0.0, 1e-9)
+    let .Plain(.Cylinder { hollow, .. }) = turned_spline(1, [v2(3.0, 1.0), v2(3.0, 5.0)], [1.0, 1.0], straight.clone())?.simplest(false) else { assert false; return }
+    assert hollow
+    let .Plain(.Cone { axis, degrees, hollow }) = turned_spline(1, [v2(3.0, 1.0), v2(1.0, 3.0)], [1.0, 1.0], straight.clone())?.simplest(true) else { assert false; return }
+    assert near(degrees, 45.0, 1e-7) && !hollow && near(axis.through.z, 4.0, 1e-7) && axis.direction.v.z < 0.0
+    let .Plain(.Sphere { center, radius, hollow }) = egg(4.0, 4.0, 4.0)?.simplest(true) else { assert false; return }
+    assert near(radius, 4.0, 1e-9) && !hollow && center.len() < 1e-9
+    let (side, w, knots) = round_controls(true)
+    let tube: Vec<V2> = [v2(6.0 + p.x, p.y) for p in side]
+    let .Plain(.Torus { ring_radius, tube_radius, hollow, .. }) = turned_spline(2, tube, w, knots)?.simplest(true) else { assert false; return }
+    assert near(ring_radius, 6.0, 1e-7) && near(tube_radius, 1.0, 1e-7) && !hollow
+    let .Plain(.Flat { outward, .. }) = ruled_between(v3(0.0, 0.0, 1.0), v3(2.0, 0.0, 1.0), v3(3.0, 2.0, 1.0), v3(0.0, 1.0, 1.0))? else { assert false; return }
+    assert outward.v == v3(0.0, 0.0, 1.0)
+    // a leaning cylinder in a file that rounds to four decimals
+    let rough = turned_spline(1, [v2(3.0, 1.0), v2(3.0, 5.0)], [1.0, 1.0], straight.clone())?
+    let up = v3(0.37, 0.51, 0.78).unit()
+    let x = up.cross(v3(1.0, 0.0, 0.0)).unit()
+    let y = up.cross(x)
+    rough.controls = [four_decimals(x.times(p.x).plus(y.times(p.y)).plus(up.times(p.z))) for p in rough.controls]
+    let .Plain(.Cylinder { axis, radius, .. }) = rough.simplest(true) else { assert false; return }
+    assert near(radius, 3.0, 1e-4) && axis.direction.v.cross(up).len() < 1e-4
+    // a hill that is flat at one side, and just too high to be nothing
+    for (high, is_flat) in [(0.0002005f64, false), (0.0001, true)] {
+        let a = high / 0.1715
+        let up: Vec<f64> = [0.0, 0.0, 0.35 * a, 0.05 * a]
+        let hill: Vec<Vec<V3>> = [[v3(i.to_f64(), 0.0, up[i]), v3(i.to_f64(), 2.0, up[i])] for i in 0u64..4]
+        let s = SurfaceSpline.new((3, 1), hill, [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0], straight.clone())?
+        assert near(s.at(0.7, 0.5).at.z, high, 1e-9) && (s.simplest(true) is .Plain(.Flat { .. })) == is_flat
+    }
+    // a strip between two circles that bows inward is none of them, though its ends lie on a ball
+    assert egg(4.0, 4.0, 4.1)?.simplest(true) is .Spline { .. }
+}
+
+fn four_decimals(p: V3) -> V3 { v3(std.f64.round(p.x * 1e4) / 1e4, std.f64.round(p.y * 1e4) / 1e4, std.f64.round(p.z * 1e4) / 1e4) }
+
+const ROUGH_TRIM: Tolerance = Tolerance { chord: 0.005, step: 0.12 }
+
+test "an egg and an oval ring are single faces without an edge" {
+    let pi = std.f64.PI
+    let s = alone(egg(3.0, 4.0, 5.0)?.simplest(true)).to_solid(ROUGH_TRIM)?
+    assert near(s.volume(), 80.0 * pi, 1.0) && s.volume() < 80.0 * pi && s.shell_count() == 1 && s.euler() == 2
+    assert s.surface(FaceNumber { index: 0 }) is .Some(.Free)
+    // the poles may as well lie at the ends of the other direction
+    let back = alone(.Spline { spline: egg(3.0, 4.0, 5.0)?.swapped(), outward: false }).to_solid(ROUGH_TRIM)?
+    assert near(back.volume(), 80.0 * pi, 1.0) && back.volume() < 80.0 * pi
+    let (around, w, knots) = round_controls(false)
+    let tube: Vec<V2> = [v2(6.0 + p.x, 2.0 * p.y) for p in around]
+    let ring = alone(turned_spline(2, tube, w, knots)?.simplest(true)).to_solid(ROUGH_TRIM)?
+    assert near(ring.volume(), 24.0 * pi * pi, 2.0) && ring.euler() == 0 && ring.face_count() == 1
+}
+
+test "half an egg on its rim, and an oval tube with a seam" {
+    let pi = std.f64.PI
+    let floor = TrimmedFace { surface: .Plain(flat(0.0, 0.0, 0.0, v3(0.0, 0.0, -1.0))), outlines: [[use_of(0, false)]] }
+    for up in [true, false] {
+        let b = TrimmedBody { corners: [v3(3.0, 0.0, 0.0)], edges: [oval_rim(0, 0.0)], faces: [floor.clone(), TrimmedFace { surface: egg(3.0, 4.0, 5.0)?.simplest(true), outlines: [[use_of(0, true)]] }] }
+        if !up {
+            b.faces[0] = TrimmedFace { surface: .Plain(flat(0.0, 0.0, 0.0, v3(0.0, 0.0, 1.0))), outlines: [[use_of(0, true)]] }
+            b.faces[1].outlines = [[use_of(0, false)]]
+        }
+        let s = b.to_solid(ROUGH_TRIM)?
+        assert near(s.volume(), 40.0 * pi, 0.5) && s.face_count() == 2 && s.euler() == 2
+        assert (if up { s.bounds().high.z } else { -s.bounds().low.z }) > 4.97
+    }
+    let side = turned_spline(1, [v2(1.0, 0.0), v2(1.0, 7.0)], [1.0, 1.0], [0.0, 0.0, 1.0, 1.0], 3.0, 4.0)?.simplest(true)
+    let tube = TrimmedBody {
+        corners: [v3(3.0, 0.0, 0.0), v3(3.0, 0.0, 7.0)],
+        edges: [oval_rim(0, 0.0), oval_rim(1, 7.0), TrimmedEdge { from: 0, to: 1, curve: .Line }],
+        faces: [floor, TrimmedFace { surface: .Plain(flat(0.0, 0.0, 7.0, v3(0.0, 0.0, 1.0))), outlines: [[use_of(1, true)]] },
+            TrimmedFace { surface: side, outlines: [[use_of(0, true), use_of(2, true), use_of(1, false), use_of(2, false)]] }],
+    }
+    let s = tube.to_solid(ROUGH_TRIM)?
+    assert near(s.volume(), 84.0 * pi, 0.5) && s.face_count() == 3 && s.euler() == 2
+    assert tube.off()? < 1e-9
+}
+
+fn oval_rim(corner: u64, z: f64) -> TrimmedEdge { TrimmedEdge { from: corner, to: corner, curve: .Ellipse { center: v3(0.0, 0.0, z), x: v3(3.0, 0.0, 0.0), y: v3(0.0, 4.0, 0.0) } } }
+
+test "an eighth of a leaning egg has a corner on its pole" {
+    let w = std.f64.sqrt(0.5)
+    let ends: Vec<f64> = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0]
+    let round = [v2(1.0, 0.0), v2(1.0, 1.0), v2(0.0, 1.0)]
+    let share: Vec<f64> = [1.0, w, 1.0]
+    for lean in [0.0f64, 0.1, 0.2, 0.3, 0.4, 0.5] {
+        // the pole is one place only up to rounding, so u seems to lead somewhere there. As its corner is wider than a right
+        // angle, no way leads from one side of it to the other
+        let o = v3(7.1, -3.3, 1.7).times(lean)
+        let rows: Vec<Vec<V3>> = []
+        let weights: Vec<f64> = []
+        for i in 0u64..3 {
+            rows.push([o.plus(v3(3.0 * round[i].x * p.x + lean * (5.0 * p.y - 4.0 * round[i].y * p.x), 4.0 * round[i].y * p.x, 5.0 * p.y)) for p in round])
+            for x in share { weights.push(share[i] * x) }
+        }
+        let (a, b, c) = (v3(3.0, 0.0, 0.0), v3(-lean * 4.0, 4.0, 0.0), v3(lean * 5.0, 0.0, 5.0))
+        let rims: Vec<Vec<V3>> = [[rows[0][0], rows[1][0], rows[2][0]], rows[2].clone(), rows[0].clone()]
+        let edges: Vec<TrimmedEdge> = [TrimmedEdge { from: 0, to: 1, curve: .Line }, TrimmedEdge { from: 0, to: 2, curve: .Line }, TrimmedEdge { from: 0, to: 3, curve: .Line }]
+        for i in 0u64..3 { edges.push(TrimmedEdge { from: [1u64, 2, 1][i], to: [2u64, 3, 3][i], curve: .Spline(EdgeSpline.new(2, rims[i].clone(), ends.clone(), share.clone())?) }) }
+        let side = Direction.new(c.cross(b))?.v
+        let body = TrimmedBody {
+            corners: [o, o.plus(a), o.plus(b), o.plus(c)], edges,
+            faces: [TrimmedFace { surface: .Plain(flat(o.x, o.y, o.z, v3(0.0, 0.0, -1.0))), outlines: [[use_of(1, true), use_of(3, false), use_of(0, false)]] },
+                TrimmedFace { surface: .Plain(flat(o.x, o.y, o.z, v3(0.0, -1.0, 0.0))), outlines: [[use_of(0, true), use_of(5, true), use_of(2, false)]] },
+                TrimmedFace { surface: .Plain(flat(o.x, o.y, o.z, side)), outlines: [[use_of(2, true), use_of(4, false), use_of(1, false)]] },
+                TrimmedFace { surface: SurfaceSpline.new((2, 2), rows, ends.clone(), ends.clone(), weights)?.simplest(true), outlines: [[use_of(3, true), use_of(4, true), use_of(5, false)]] }],
+        }
+        assert body.off()? < 1e-6
+        let s = body.to_solid(ROUGH_TRIM)?
+        assert near(s.volume(), 10.0 * std.f64.PI, 0.2) && s.face_count() == 4 && s.euler() == 2
+    }
+}
+
+test "places near a pole are found from any start" {
+    let w = std.f64.sqrt(0.5)
+    let ends: Vec<f64> = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0]
+    let round = [v2(1.0, 0.0), v2(1.0, 1.0), v2(0.0, 1.0)]
+    let share: Vec<f64> = [1.0, w, 1.0]
+    for lean in [0.2f64, 0.5, 1.0] {
+        for back in [false, true] {
+            let rows: Vec<Vec<V3>> = []
+            let weights: Vec<f64> = []
+            for i in 0u64..3 {
+                // the corner at the pole is wider than a right angle, or narrower
+                let a = round[if back { 2 - i } else { i }]
+                rows.push([v3(7.1 + 3.0 * a.x * p.x - lean * 4.0 * a.y * p.x, -3.3 + 4.0 * a.y * p.x, 1.7 + 5.0 * p.y) for p in round])
+                for x in share { weights.push(share[i] * x) }
+            }
+            let spline = SurfaceSpline.new((2, 2), rows, ends.clone(), ends.clone(), weights)?
+            let s = TrimmedSheet.of(spline, true, Tolerance.standard())
+            assert s.poles[1] is .Some(_) && s.poles[0] is .None
+            for u in [0.0f64, 0.1, 0.5, 0.9, 1.0] {
+                for v in [0.2f64, 0.9, 0.99, 0.9999, 1.0] {
+                    let p = s.at(v2(u, v)).at
+                    for start in [0.0f64, 0.5, 1.0] { assert s.at(s.nearest(p, .Some(v2(start, 1.0)))).at.distance_to(p) < 1e-6 }
+                    assert s.at(s.nearest(p, .None)).at.distance_to(p) < 1e-6
+                }
+            }
+        }
+    }
+}
+
+test "a short edge may end where its curve closes" {
+    let (ring, w, knots) = round_controls(false)
+    for short in [0.5f64, 2.0, 5.0, 20.0] {
+        for ends_there in [true, false] {
+            // the round side has a short part next to the seam and a long one, and leaves out 40 degrees
+            let turns: [f64; 3] = if ends_there { [-short, 0.0, 320.0 - short] } else { [short - 320.0, 0.0, short] }
+            let corners: Vec<V3> = []
+            for z in [0.0f64, 5.0] {
+                for t in turns {
+                    let (sin, cos) = sin_cos_degrees(t)
+                    corners.push(v3(3.0 * cos, 3.0 * sin, z))
+                }
+            }
+            let edges: Vec<TrimmedEdge> = [TrimmedEdge { from: 2, to: 0, curve: .Line }, TrimmedEdge { from: 5, to: 3, curve: .Line }, TrimmedEdge { from: 0, to: 3, curve: .Line }, TrimmedEdge { from: 2, to: 5, curve: .Line }]
+            for i in 0u64..2 {
+                let controls: Vec<V3> = [v3(3.0 * c.x, 3.0 * c.y, 5.0 * i.to_f64()) for c in ring]
+                let curve = EdgeSpline.new(2, controls, knots.clone(), w.clone())?
+                edges.push(TrimmedEdge { from: 3 * i, to: 3 * i + 1, curve: .Spline(curve.clone()) })
+                edges.push(TrimmedEdge { from: 3 * i + 1, to: 3 * i + 2, curve: .Spline(curve) })
+            }
+            let cut = Direction.new(corners[0].plus(corners[2]))?
+            let body = TrimmedBody {
+                corners: corners.clone(), edges,
+                faces: [TrimmedFace { surface: .Plain(flat(0.0, 0.0, 0.0, v3(0.0, 0.0, -1.0))), outlines: [[use_of(5, false), use_of(4, false), use_of(0, false)]] },
+                    TrimmedFace { surface: .Plain(flat(0.0, 0.0, 5.0, v3(0.0, 0.0, 1.0))), outlines: [[use_of(6, true), use_of(7, true), use_of(1, true)]] },
+                    TrimmedFace { surface: .Plain(.Flat { through: corners[0], outward: cut }), outlines: [[use_of(0, true), use_of(2, true), use_of(1, false), use_of(3, false)]] },
+                    TrimmedFace { surface: .Plain(.Cylinder { axis: Axis { through: ORIGIN, direction: Z_AXIS }, radius: 3.0, hollow: false }), outlines: [[use_of(4, true), use_of(5, true), use_of(3, true), use_of(7, false), use_of(6, false), use_of(2, false)]] }],
+            }
+            let s = body.to_solid(ROUGH_TRIM)?
+            // a circle without the piece between 40 degrees of it and its chord
+            let area = 4.5 * (320.0 * std.f64.PI / 180.0 + sin_cos_degrees(40.0).0)
+            assert near(s.volume(), 5.0 * area, 0.3) && s.face_count() == 4
+        }
+    }
+}
+
+test "twisted sides follow their surface along straight edges" {
+    // a square of 10 below, and the same square turned by a quarter of a right angle and more above
+    let (c, s) = (10.0 * std.f64.cos(0.7), 10.0 * std.f64.sin(0.7))
+    let low = [v3(10.0, 0.0, 0.0), v3(0.0, 10.0, 0.0), v3(-10.0, 0.0, 0.0), v3(0.0, -10.0, 0.0)]
+    let high = [v3(c, s, 9.0), v3(-s, c, 9.0), v3(-c, -s, 9.0), v3(s, -c, 9.0)]
+    let body = boxed([low[0], low[1], low[2], low[3], high[0], high[1], high[2], high[3]], [[3, 2, 1, 0], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]],
+        [flat(0.0, 0.0, 0.0, v3(0.0, 0.0, -1.0)), flat(0.0, 0.0, 9.0, v3(0.0, 0.0, 1.0)), .Free, .Free, .Free, .Free])
+    // each surface goes on beyond its face by a part of its size, or ends with it
+    for more in [0.0f64, 0.3] {
+        for i in 0u64..4 {
+            let (p, q) = (low[(i + 1) % 4].minus(low[i]).times(more), high[(i + 1) % 4].minus(high[i]).times(more))
+            let (a, b, c, d) = (low[i].minus(p), low[(i + 1) % 4].plus(p), high[(i + 1) % 4].plus(q), high[i].minus(q))
+            body.faces[i + 2].surface = ruled_between(a.minus(d.minus(a).times(more)), b.minus(c.minus(b).times(more)), c.plus(c.minus(b).times(more)), d.plus(d.minus(a).times(more)))?
+        }
+        let s = body.to_solid(FINE_TRIM)?
+        // the middle section is a square whose corners lie halfway, and Simpson's rule is exact for it
+        let half = low[0].plus(high[0]).times(0.5).minus(v3(0.0, 0.0, 4.5)).len()
+        assert near(s.volume(), 9.0 * (200.0 + 4.0 * 2.0 * half * half + 200.0) / 6.0, 0.2) && s.face_count() == 6 && s.euler() == 2
+    }
+}
+
+test "a face with waves and one with a fold" {
+    // the waves go up as much as down, so the volume is that of the block
+    let rows: Vec<Vec<V3>> = []
+    for i in 0u64..4 { rows.push([v3(4.0 * i.to_f64() / 3.0, j.to_f64(), if (i == 1 || i == 2) && (j == 1 || j == 2) { if i == j { 3.5 } else { 0.5 } } else { 2.0 }) for j in 0u64..4]) }
+    let ends: Vec<f64> = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]
+    let b = trimmed_block()
+    b.faces[1].surface = SurfaceSpline.new((3, 3), rows, ends.clone(), ends.clone())?.simplest(true)
+    let s = b.to_solid(FINE_TRIM)?
+    assert near(s.volume(), 24.0, 0.01) && s.face_count() == 6 && s.bounds().high.z > 2.1
+    // a roof that folds in the middle, seen from both sides
+    let roof: Vec<Vec<V3>> = [[v3(0.0, 0.0, 2.0), v3(0.0, 1.5, 3.0), v3(0.0, 3.0, 2.0)], [v3(4.0, 0.0, 2.0), v3(4.0, 1.5, 3.0), v3(4.0, 3.0, 2.0)]]
+    let house = boxed([v3(0.0, 0.0, 0.0), v3(4.0, 0.0, 0.0), v3(4.0, 3.0, 0.0), v3(0.0, 3.0, 0.0), v3(0.0, 0.0, 2.0), v3(4.0, 0.0, 2.0), v3(4.0, 3.0, 2.0), v3(0.0, 3.0, 2.0), v3(4.0, 1.5, 3.0), v3(0.0, 1.5, 3.0)],
+        [[3, 2, 1, 0], [4, 5, 8, 6, 7, 9], [0, 1, 5, 4], [1, 2, 6, 8, 5], [2, 3, 7, 6], [3, 0, 4, 9, 7]],
+        [flat(0.0, 0.0, 0.0, v3(0.0, 0.0, -1.0)), .Free, flat(0.0, 0.0, 0.0, v3(0.0, -1.0, 0.0)), flat(4.0, 0.0, 0.0, v3(1.0, 0.0, 0.0)), flat(0.0, 3.0, 0.0, v3(0.0, 1.0, 0.0)), flat(0.0, 0.0, 0.0, v3(-1.0, 0.0, 0.0))])
+    house.faces[1].surface = SurfaceSpline.new((1, 1), roof, [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 1.0, 2.0, 2.0])?.simplest(true)
+    let folded = house.to_solid()?
+    assert near(folded.volume(), 30.0, 0.05) && folded.triangle_count() < 20_000
+}
+
+/// A block whose front is a surface that runs along these places below, and 2 higher above them
+fn fronted(low: [V3], move knots: Vec<f64>) -> TrimmedBody fails { ShapeError } {
+    let rows: Vec<Vec<V3>> = [[p, p.plus(v3(0.0, 0.0, 2.0))] for p in low]
+    let b = trimmed_block()
+    b.faces[2].surface = SurfaceSpline.new((low.len() - 1, 1), rows, knots, [0.0, 0.0, 1.0, 1.0])?.simplest(true)
+    b
+}
+
+test "a face between edges that swing both ways, and one whose edges miss its bow" {
+    // as much is added on one side as goes away on the other
+    let way: Vec<V3> = [v3(0.0, 0.0, 0.0), v3(4.0 / 3.0, -2.0, 0.0), v3(8.0 / 3.0, 2.0, 0.0), v3(4.0, 0.0, 0.0)]
+    let ends: Vec<f64> = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]
+    let b = fronted(way, ends.clone())?
+    for e in 0..b.edges.len() {
+        let (from, to) = (b.edges[e].from, b.edges[e].to)
+        if to != from + 1 || (from != 0 && from != 4) { continue }
+        let up = v3(0.0, 0.0, if from == 0 { 0.0 } else { 2.0 })
+        let own: Vec<V3> = [p.plus(up) for p in way]
+        b.edges[e].curve = .Spline(EdgeSpline.new(3, own, ends.clone())?)
+    }
+    for t in [Tolerance.standard(), ROUGH_TRIM, FINE_TRIM] {
+        let s = b.to_solid(t)?
+        assert near(s.volume(), 24.0, 10.0 * t.chord) && s.face_count() == 6 && s.triangle_count() < 5_000
+    }
+    // the surface bows 0.05 beyond the straight edges, and no point on those edges could follow it
+    let bow: Vec<V3> = [v3(0.0, 0.0, 0.0), v3(2.0, -0.1, 0.0), v3(4.0, 0.0, 0.0)]
+    let s = fronted(bow, [0.0, 0.0, 0.0, 1.0, 1.0, 1.0])?.to_solid(FINE_TRIM)?
+    assert s.volume() > 24.2 && s.volume() < 24.0 + 0.8 / 3.0 && s.triangle_count() < 20_000
+}
+
+/// Where the controls of a flat spline lie along it
+fn control_places(degree: u64, knots: [f64]) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for i in 0..(knots.len() - degree - 1) {
+        let sum: f64 = 0.0
+        for k in 1..=degree { sum += knots[i + k] }
+        out.push(sum / degree.to_f64())
+    }
+    out
+}
+
+test "a bump of a flat face is found wherever it is" {
+    // one between the places that a first look takes, and a row of them that start and end without a slope at every knot
+    for (degree, pieces) in [(2u64, 3u64), (4, 25)] {
+        let ends: Vec<f64> = if degree == 2 { [0.0, 0.1, 0.2, 1.0] } else { [i.to_f64() / 25.0 for i in 0u64..=25] }
+        let us: Vec<f64> = [0.0]
+        for e in ends { for _ in 0..degree { us.push(e) } }
+        us.push(1.0)
+        let vs: Vec<f64> = if degree == 2 { us.clone() } else { [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0] }
+        let (x, y) = (control_places(degree, us), control_places(degree, vs))
+        let rows: Vec<Vec<V3>> = []
+        for i in 0..x.len() {
+            rows.push([v3(4.0 * x[i], 3.0 * y[j], 2.0 + (if degree == 2 && i == 3 && j == 3 { 4.0 } else if degree == 4 && i % 4 == 2 && j == 2 { 0.8 } else { 0.0 })) for j in 0..y.len()])
+        }
+        assert x.len() == degree * pieces + 1
+        let b = trimmed_block()
+        b.faces[1].surface = SurfaceSpline.new((degree, degree), rows, us, vs)?.simplest(true)
+        let s = b.to_solid()?
+        // each share of the bump has a mean of 1 / (degree + 1), and the highest place has 1/2 or 3/8 of it each way
+        let (volume, high): (f64, f64) = if degree == 2 { (24.0 + 12.0 * 4.0 * 0.01 / 9.0, 3.0) } else { (24.0 + 12.0 * 0.8 / 25.0, 2.1125) }
+        assert near(s.volume(), volume, 0.02) && s.volume() > 24.03 && near(s.bounds().high.z, high, 0.01) && s.surface(FaceNumber { index: 1 }) is .Some(.Free)
+    }
+}
+
+test "a bump that is just higher than the tolerance is not left out" {
+    let ends: Vec<f64> = [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+    for (high, wanted) in [(0.012f64, true), (0.004, false)] {
+        // the middle control has 3/8 of the place in the middle each way
+        let own = high * 64.0 / 9.0
+        let rows: Vec<Vec<V3>> = []
+        for i in 0u64..5 { rows.push([v3(i.to_f64(), 0.75 * j.to_f64(), 2.0 + (if i == 2 && j == 2 { own } else { 0.0 })) for j in 0u64..5]) }
+        let b = trimmed_block()
+        b.faces[1].surface = SurfaceSpline.new((4, 4), rows, ends.clone(), ends.clone())?.simplest(true)
+        let s = b.to_solid()?
+        assert (s.bounds().high.z > 2.002) == wanted && near(s.bounds().high.z, 2.0 + high, 0.01)
+    }
+}
+
+test "a spline surface with numbers that do not fit is refused" {
+    let rows: Vec<Vec<V3>> = [[v3(0.0, 0.0, 0.0), v3(0.0, 1.0, 0.0)], [v3(1.0, 0.0, 0.0), v3(1.0, 1.0, 1.0)]]
+    let k: Vec<f64> = [0.0, 0.0, 1.0, 1.0]
+    let sheet = SurfaceSpline.new((1, 1), rows, k.clone(), k.clone(), [1.0, 1.0, 2.0, 1.0])?
+    assert "$sheet" == "SurfaceSpline(degrees 1 and 1, 2 by 2 controls)"
+    assert (try SurfaceSpline.new((1, 1), [rows[0].clone(), [v3(1.0, 0.0, 0.0)]], k.clone(), k.clone())).err() == .Some(ShapeError.Mismatch)
+    assert (try SurfaceSpline.new((1, 1), [], k.clone(), k.clone())).err() == .Some(ShapeError.Mismatch)
+    assert (try SurfaceSpline.new((2, 1), rows, k.clone(), k.clone())).err() == .Some(ShapeError.Mismatch)
+    assert (try SurfaceSpline.new((1, 1), rows, k.clone(), [0.0, 0.0, 1.0])).err() == .Some(ShapeError.Mismatch)
+    assert (try SurfaceSpline.new((1, 1), rows, k.clone(), k.clone(), [1.0])).err() == .Some(ShapeError.Mismatch)
+    assert (try SurfaceSpline.new((1, 1), rows, k.clone(), k.clone(), [1.0, 1.0, 0.0, 1.0])).err() == .Some(ShapeError.Degenerate)
+    // only ratios count, however small or large the numbers are
+    let tiny = SurfaceSpline.new((1, 1), rows, [0.0, 0.0, 1e-300, 1e-300], [-1e300, -1e300, 1e300, 1e300], [1e-300, 1e-300, 2e-300, 1e-300])?
+    assert tiny.at(0.5, 0.5).at.distance_to(sheet.at(0.5, 0.5).at) < 1e-12
+    assert (try SurfaceSpline.new((1, 1), rows, k.clone(), k.clone(), [1.0, 1.0, 1e-7, 1.0])).err() == .Some(ShapeError.Degenerate)
+    assert (try SurfaceSpline.new((1, 1), [rows[0].clone(), rows[0].clone(), rows[1].clone()], [0.0, 0.0, 1e-10, 1.0, 1.0], k.clone())).err() == .Some(ShapeError.Degenerate)
+    assert (try EdgeSpline.new(1, rows[0].clone(), k.clone(), [1.0, 1e7])).err() == .Some(ShapeError.Degenerate)
+    assert (try EdgeSpline.new(1, rows[0].clone(), [-1.7e308, -1.7e308, 1.7e308, 1.7e308])).err() == .Some(ShapeError.Degenerate)
+    assert (try SurfaceSpline.new((1, 1), rows, [1.0, 1.0, 0.0, 0.0], k.clone())).err() == .Some(ShapeError.Degenerate)
+    assert (try SurfaceSpline.new((1, 1), [rows[0].clone(), [v3(1.0, 0.0, 0.0), v3(std.f64.NAN, 1.0, 0.0)]], k.clone(), k.clone())).err() == .Some(ShapeError.OutOfReach)
+    // a point, a line that u alone goes along, and one that both do
+    let p = v3(1.0, 1.0, 1.0)
+    assert (try SurfaceSpline.new((1, 1), [[p, p], [p, p]], k.clone(), k.clone())).err() == .Some(ShapeError.Degenerate)
+    assert (try SurfaceSpline.new((1, 1), [[ORIGIN, ORIGIN], [p, p]], k.clone(), k.clone())).err() == .Some(ShapeError.Degenerate)
+    let b = trimmed_block()
+    b.faces[1].surface = SurfaceSpline.new((1, 1), [[v3(0.0, 0.0, 2.0), v3(2.0, 0.0, 2.0)], [v3(1.0, 0.0, 2.0), v3(4.0, 0.0, 2.0)]], k.clone(), k.clone())?.simplest(true)
+    assert (try b.to_solid()).err() is .Some(_)
+    // a sheet with an end does not close by itself
+    assert (try alone(sheet.simplest(true)).to_solid()).err() == .Some(TrimmedError.BadOutlines { face: 0 })
+}

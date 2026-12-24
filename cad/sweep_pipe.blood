@@ -144,7 +144,8 @@ fn rolled_crotch(p: Solid, q: Solid, radius: f64, tolerance: Tolerance) -> Solid
     if sides.len() == 0 { fail .Missed }
     // a crotch that fades out or splits up would only be rounded in part
     for n in meet { if n != 0 && n != 2 { fail .BadEdge } }
-    fillet(whole, core(try whole.choose_edges(sides))?, radius, tolerance)?
+    // the radius of a passage is not the one that the caller gave, so the refusal names none
+    worked_edges(whole, sides, .Round([(0.0, radius), (1.0, radius)]), tolerance)?
 }
 
 /// Cuts the passage out of the outside, and proves that there is one of each

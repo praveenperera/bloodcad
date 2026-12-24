@@ -19,6 +19,7 @@
 | Comparing a new version of a part with an STL file of the old one | [start.md](start.md#a-new-version-of-an-old-part) |
 | Measuring a bend, a thread or a groove, or a curved surface against a formula | [recipes.md](recipes.md#measure-along-a-bend), [recipes.md](recipes.md#compare-a-curved-surface-with-its-true-shape) |
 | Overhangs, bridges, edges in the air | [recipes.md](recipes.md#is-this-overhang-fine) |
+| Warping: a large flat part whose corners lift off the bed | [recipes.md](recipes.md#a-large-flat-part-whose-corners-lift) |
 | Tests, and sizes that have to be refused | [models.md](models.md#test) |
 | Hinges, chains and gears that print in place, linked in one piece, also as separate files | [models.md](models.md#parts-that-print-linked-in-one-piece) |
 | Fits, holes and the bed of the person's own printer | [printers.md](printers.md) |
@@ -40,10 +41,11 @@
 | Letters, numbers and signs | [text.md](text.md), `models/nameplate/` |
 | Letters, grips, textures and pictures on curved faces, also all around a vase | [surface-detail.md](surface-detail.md), `models/vase/` |
 | Two or more colors in one part | [models.md](models.md#several-filaments), `models/nameplate/` with `lettering=inlaid` |
+| A box with a lid on a hinge: deep, with the lid printed beside it, or flat and in one piece | [joints.md](joints.md#box_hinge), `models/batterybox/`, `models/cardbox/` |
 | Hinges, also between the flat bars of a clamp, snap fits, latches for lids that open often, slides, ball joints, lids with threads, and pockets for nuts, inserts and bearings | [joints.md](joints.md) |
 | Gears, racks and worms, mates that place parts, and movements in a test | [mechanisms.md](mechanisms.md) |
 | Step drives, also known as Geneva drives, which turn a wheel by even steps | [mechanisms.md](mechanisms.md#step-drives) |
-| Whole parts to copy from | `models/ladder/`, `models/starter/`, `models/crank/`, `models/cardbox/`, `models/handle/`, `models/vase/`, `examples/bassinet/` |
+| Whole parts to copy from | `models/ladder/`, `models/starter/`, `models/crank/`, `models/cardbox/`, `models/batterybox/`, `models/handle/`, `models/vase/`, `examples/bassinet/` |
 | Logos and parts from SVG, DXF, STL, OBJ or 3MF files | [README](../README.md#print) |
 | A model from a scan app or a 3D generator, as a GLB file | [inspect.md](inspect.md#models-from-scan-apps-and-3d-generators) |
 | Pictures: other sides, cuts, zoom, marks | [pictures.md](pictures.md) |

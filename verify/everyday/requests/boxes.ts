@@ -12,7 +12,7 @@ export const boxes: Request[] = [{
   pieces: [{ name: "box", what: "the piece that the batteries go into" }, { name: "lid", what: "the piece that closes it" }],
   rules: [
     { id: "keeps every battery", kind: "held", what: "battery", ways: EVERY_WAY, most: 5, why: "with the lid on, a battery may rattle a little, whichever way the bag lies" },
-    { id: "the lid comes off", kind: "opens", piece: "lid", snap: 0.8, why: "a wall of plastic gives way by less than 1 mm" },
+    { id: "the lid comes off", kind: "opens", piece: "lid", why: "a catch may give way, but it must not break, and a hand has to open it" },
     { id: "the lid stays shut", kind: "shut", piece: "lid", most: 2, why: "a catch, a slide or a tight fit has to hold it" },
   ],
   judge: ["Can a finger get hold of a battery to take it out?", "Is it clear where to pull or push to open the lid?"],
@@ -23,7 +23,7 @@ export const boxes: Request[] = [{
   pieces: [{ name: "box", what: "the piece that the cards lie in" }, { name: "lid", what: "the piece that swings open" }],
   rules: [
     { id: "keeps the cards", kind: "held", what: "cards", ways: EVERY_WAY, most: 5, why: "with the lid shut, the cards may slide a little" },
-    { id: "the lid swings open", kind: "opens", piece: "lid", degrees: 90, snap: 0.8, why: "below a right angle the lid is in the way of a hand" },
+    { id: "the lid swings open", kind: "opens", piece: "lid", degrees: 90, why: "below a right angle the lid is in the way of a hand" },
     { id: "the lid stays shut", kind: "shut", piece: "lid", most: 3, why: "a catch or a tight fit has to hold it" },
     { id: "the lid cannot get lost", kind: "joined", piece: "lid", why: "the hinge has to hold the open lid too" },
   ],

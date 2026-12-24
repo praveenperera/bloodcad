@@ -38,7 +38,7 @@ fn flat_edges(s: cad.Solid) -> Vec<cad.V3> {
 
 /// Every fault of ten shapes with all edges rounded, by radii from `low` to `high` mm
 ///
-/// With `is_even`, all edges of a shape get the same radius. Where a round does not fit, `TooLarge` is right, but at
+/// With `is_even`, all edges of a shape get the same radius. Where a round does not fit, `NoEdgeRoom` is right, but at
 /// most `spare` times
 fn round_corners(k: CornerShape, seed: u64, low: f64, high: f64, spare: u64, is_even: bool = false, skew: f64 = 0.0) -> str fails { cad.ShapeError, cad.FeatureError } {
     let d = Dice.new(seed)
@@ -54,7 +54,7 @@ fn round_corners(k: CornerShape, seed: u64, low: f64, high: f64, spare: u64, is_
             rounds.push(cad.EdgeRound { edges: s.edges_at([p])?, radius: r })
         }
         let made = try cad.fillet_each(s, rounds)
-        if made is .Err(.TooLarge) { refused += 1; continue }
+        if made is .Err(.NoEdgeRoom { .. }) { refused += 1; continue }
         if made is .Ok(m) { if m.euler() != 2 || m.shell_count() != 1 { all.push("shape $i is torn") } }
         for x in faults_of("shape $i", r, made)? { all.push(x.clone()) }
     }

@@ -264,7 +264,7 @@ fn meter_case() -> Vec<Piece> needs { std.tasks.Tasks } fails { cad.ShapeError, 
     ribs = ribs.cut_corners_where(.Round(2.0), { c => c.turn < 0.0 })?
     let posts_up = disk(4.0)?.copies(posts)?.on(cad.Plane.named(.Xy, 1.2)?).extrude(28.8)?
     let inside = cad.intersect(cad.union(ribs.on(cad.Plane.named(.Xy, 1.2)?).extrude(10.8)?, posts_up)?, block)?
-    // the natural call is `union` and one `fillet`, but that one fails with `TooLarge` where a post stands on the round
+    // the natural call is `union` and one `fillet`, but that one fails with `NoEdgeRoom` where a post stands on the round
     // between floor and wall. The tops stay flat, as the lid goes in above them
     let tops: Vec<cad.V3> = [cad.v3(0.0, 0.0, 12.0)]
     for p in posts { tops.push(cad.v3(p.point(cad.v2(0.0, 0.0)).x, p.point(cad.v2(0.0, 0.0)).y, 30.0)) }

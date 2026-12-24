@@ -45,14 +45,14 @@ test "a blend works on a slanted arm where the fillet is too large" {
         // the low side of the seam, where the two pipes meet at the wide angle
         let seam = whole.edges_at([cad.v3(12.0, 0.0, 12.0 - 9.0 * cad.v3(1.0, 1.0, 0.0).len())])?
         let round = cad.fillet(whole, seam, 5.0)?
-        assert (try cad.fillet(whole, seam, 7.0)) is .Err(.TooLarge)
+        assert (try cad.fillet(whole, seam, 7.0)) is .Err(.NoEdgeRoom { .. })
         // the larger ball leaves more material in the seam
         let part = cad.blend(main, arm, 7.0)?
         assert part.shell_count() == 1 && part.volume() > round.volume() + 100.0
     }
 }
 
-test "a pipe from a circle to an oval gets a wall from a grid" {
+test "a pipe from a circle to an oval gets an exact wall" {
     provide { std.tasks.PoolTasks } {
         let stops = [
             cad.SweepStop { profile: cad.Profile.new(cad.Loop.circle(12.0)?)?, at: 0.0 },
@@ -67,9 +67,9 @@ test "a pipe from a circle to an oval gets a wall from a grid" {
             .Grid { cell, error, left_out } => "cells of $cell mm, off by up to $error mm, missing: $left_out mm"
         }
         // made.solid is the part
-        assert note.starts_with("cells of 0.59") && note.ends_with("missing: 0.0 mm")
-        // it ends with the pipe, and the same count as in the tests of the library gives its volume
-        assert made.solid.shell_count() == 1 && made.solid.bounds().high.z < 40.1 && made.solid.bounds().low.z > -0.1
+        assert note == "exact"
+        // it ends in one plane with the pipe, and the count in the tests of the library gives its volume within 1 %
+        assert made.solid.shell_count() == 1 && (made.solid.bounds().high.z - 40.0).abs() < 1e-9 && made.solid.bounds().low.z.abs() < 1e-9
         assert (made.solid.volume() - 9021.0).abs() < 100.0
     }
 }

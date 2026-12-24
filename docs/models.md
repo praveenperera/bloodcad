@@ -230,7 +230,7 @@ The user sees the error name. `kit` also resets each changed dimension to its de
 breaks the shape, and reports it:
 
 ```
-error: mybox: a step gave no shape: cad.FeatureError.TooLarge. It works with radius at its default, 3 mm. The cause may still be another number of that step, such as its tolerance. `kit.step("NAME", try CALL)?` names the step
+error: mybox: a step gave no shape: cad.FeatureError.NoEdgeRoom { x: 10.0, y: 0.0, z: 6.0, why: a face beside the edge is only 6.0 mm wide there, largest: radius 6.0 }. It works with radius at its default, 3 mm. The cause may still be another number of that step, such as its tolerance. `kit.step("NAME", try CALL)?` names the step
 ```
 
 Which dimension helps is only a hint. An error of `cad` does not know which call it came from, so name the steps that may fail. Write
@@ -245,7 +245,7 @@ fn soft(width: f64, round: f64) -> cad.Solid fails { kit.Error, cad.ShapeError, 
 }
 ```
 
-The message then begins with `the round corners: it gave no shape: cad.FeatureError.TooLarge`.
+With a `round` of 80 mm the message is then `the round corners: it gave no shape: cad.FeatureError.NoEdgeRoom { x: 60.0, y: 0.0, z: 12.5, why: the rounds or chamfers of two edges meet there, largest: radius 30.0 }`.
 
 `kit.step` takes a call with one type of error. With more, the compiler says that `try` wraps exactly one failure. For a function of
 your own such as `soft`, name the calls inside of it. For a call of `cad`, such as `skin_at`, give the reason yourself:

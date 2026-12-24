@@ -40,7 +40,7 @@ pub fn TrimmedBody.sewn(move b: TrimmedBody, reach: f64) -> TrimmedBody {
     for f in b.faces {
         let outlines: Vec<Vec<EdgeUse>> = []
         for o in f.outlines { outlines.push([EdgeUse { edge: alike[u.edge].edge, forward: alike[u.edge].forward == u.forward } for u in o]) }
-        faces.push(TrimmedFace { surface: f.surface, outlines })
+        faces.push(TrimmedFace { surface: f.surface.clone(), outlines })
     }
     TrimmedBody { corners: b.corners, edges, faces }
 }
@@ -96,7 +96,7 @@ pub fn TrimmedBody.with_outlines_agreeing(move b: TrimmedBody) -> TrimmedBody {
         }
         // the outline of a flat face shows by itself whether it runs the right way, so these count more
         let weight: i64 = 0
-        for g in group { weight += (if turned[g] == .Some(true) { 1 } else { -1 }) * (if b.faces[g].surface is .Flat { .. } { 1000 } else { 1 }) }
+        for g in group { weight += (if turned[g] == .Some(true) { 1 } else { -1 }) * (if b.faces[g].surface is .Plain(.Flat { .. }) { 1000 } else { 1 }) }
         if weight > 0 { for g in group { turned[g] = .Some(!(turned[g] ?? false)) } }
     }
     let faces: Vec<TrimmedFace> = []
@@ -108,7 +108,7 @@ pub fn TrimmedBody.with_outlines_agreeing(move b: TrimmedBody) -> TrimmedBody {
                 outlines[i] = [EdgeUse { edge: u.edge, forward: !u.forward } for u in outlines[i]]
             }
         }
-        faces.push(TrimmedFace { surface: b.faces[f].surface, outlines })
+        faces.push(TrimmedFace { surface: b.faces[f].surface.clone(), outlines })
     }
     TrimmedBody { corners: b.corners, edges: b.edges, faces }
 }

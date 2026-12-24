@@ -1,0 +1,152 @@
+namespace cad
+
+/// A closed outline, with the radius of the round in each corner
+fn refusal_outline(corners: [(f64, f64, f64)]) -> Loop fails { ShapeError, DrawingError } {
+    let path = Path.start(v2(corners[0].0, corners[0].1))?
+    for i in 1..corners.len() {
+        path.line_to(v2(corners[i].0, corners[i].1))?
+        if i > 1 { path.cut_corner(.Round(corners[i - 1].2))? }
+    }
+    path.line_to(v2(corners[0].0, corners[0].1))?
+    path.cut_corner(.Round(corners[corners.len() - 1].2))?
+    path.close_cut(.Round(corners[0].2))?
+}
+
+/// A plate of 28 mm with a slot from the side and many round corners. The two at the end of one arm have a round of `small`
+fn refusal_plate(small: f64) -> Solid fails { ShapeError, DrawingError, FeatureError } {
+    refusal_outline([
+        (-56.0, -30.2, 1.0), (-4.0, -32.0, 30.0), (10.0, -34.0, 30.0), (65.0, -34.0, 6.0), (65.0, -10.0, 2.8), (7.0, -10.0, 0.0), (7.0, 5.0, 5.0)
+        (-46.0, 3.5, 1.0), (-46.0, 1.2, small), (-42.0, 0.0, 4.0), (0.0, 0.0, 0.0), (0.0, -25.2, 0.0), (-36.0, -25.2, 10.0), (-48.0, -24.065, 5.0), (-56.0, -28.0, 1.0)
+    ])?.drawing()?.extrude(28.0)?
+}
+
+/// The error of a fillet or chamfer that did not work, as a person reads it
+fn refusal_said(made: Result<Solid, FeatureError>) -> str { match made { .Ok(_) => "it worked", .Err(e) => std.text.show(e) } }
+
+test "a chamfer around a small corner names the corner and the size that fits" {
+    let plate = refusal_plate(0.4)?
+    let side = plate.edges_at([v3(7.0, -1.0, 0.0), v3(7.0, -1.0, 28.0)])?
+    let made = try chamfer(plate, side, .Even(0.8))
+    std.test.assert_eq("refusal", refusal_said(made), "FeatureError.NoEdgeRoom { x: -45.971, y: 1.348, z: 0.0, why: the edge bends with a radius of 0.4 mm there, largest: .Even(0.4) }")
+    let .Err(.NoEdgeRoom { x, y, z, largest: .Chamfer { size, .. }, .. }) = made else { fail FeatureError.Missed }
+    // the place picks the edge that is to blame
+    let _ = plate.edges_at([v3(x, y, z)])?
+    let less = chamfer(plate, side, size)?
+    assert sound(less) && less.volume() < plate.volume()
+}
+
+test "a round in a crowned pocket is made, or the size that the refusal names works" {
+    // a pocket in the plate, whose floor and walls are part of a bar of 40 mm radius across it
+    let room = refusal_outline([(40.0, 0.0, 0.0), (58.0, 0.0, 0.0), (58.0, 52.0, 0.0), (40.0, 52.0, 0.0)])?
+    let bar = core(try revolve(core(try Profile.new(room))?))?
+    let plate = cut(refusal_plate(0.8)?, bar.moved(Affine.turn_y(90.0).then(Affine.shift(v3(7.0, -65.0, 14.0))))?)?
+    let ends = plate.edges_at([v3(7.0, -25.0, 14.0), v3(59.0, -25.0, 14.0)])?
+    let size = 5.0f64
+    match (try fillet(plate, ends, size)) {
+        .Ok(_) => {}
+        .Err(.NoEdgeRoom { x, y, z, largest: .Radius { radius, asked }, .. }) => {
+            assert asked == size && radius < size
+            let _ = plate.edges_at([v3(x, y, z)])?
+            size = radius
+        }
+        .Err(e) => { fail e }
+    }
+    assert fillet(plate, ends, size)?.volume() > plate.volume()
+}
+
+test "a size that is far below the one asked for says so" {
+    // only the least of a round fits on a thin sheet
+    let sheet = box(20.0, 10.0, 1.0)?
+    let edge = sheet.edges_at([v3(10.0, 0.0, 1.0)])?
+    let said = [refusal_said(try fillet(sheet, edge, 9.0)), refusal_said(try fillet(sheet, edge, 4.0)), refusal_said(try chamfer(sheet, edge, .Even(9.0)))]
+    assert said[0].contains("largest: radius 1.0, which is far less than you asked for }") && said[1].contains("largest: radius 1.0 }")
+    assert said[2].contains("largest: .Even(1.0), which is far less than you asked for }")
+}
+
+test "a refusal for the size says where, why and what fits" {
+    let block = box(20.0, 10.0, 6.0)?
+    let front = block.edges_at([v3(10.0, 0.0, 6.0)])?
+    let both = block.edges_at([v3(10.0, 0.0, 6.0), v3(10.0, 10.0, 6.0)])?
+    let rod = cylinder(3.0, 8.0)?
+    std.test.assert_eq("round", refusal_said(try fillet(block, front, 9.0)), "FeatureError.NoEdgeRoom { x: 10.0, y: 0.0, z: 6.0, why: a face beside the edge is only 6.0 mm wide there, largest: radius 6.0 }")
+    std.test.assert_eq("chamfer", refusal_said(try chamfer(block, front, .Even(7.0))), "FeatureError.NoEdgeRoom { x: 10.0, y: 0.0, z: 6.0, why: a face beside the edge is only 6.0 mm wide there, largest: .Even(6.0) }")
+    let up = block.faces_at([v3(10.0, 5.0, 6.0)])?
+    std.test.assert_eq("uneven", refusal_said(try chamfer(block, front, .Uneven { on: 4.0, across: 8.0 }, .Some(up))), "FeatureError.NoEdgeRoom { x: 10.0, y: 0.0, z: 6.0, why: a face beside the edge is only 6.0 mm wide there, largest: .Uneven { on: 3.0, across: 6.0 } }")
+    std.test.assert_eq("two", refusal_said(try fillet(block, both, 5.5)), "FeatureError.NoEdgeRoom { x: 10.0, y: 0.0, z: 6.0, why: the rounds or chamfers of two edges meet there, largest: radius 5.0 }")
+    let said = refusal_said(try fillet(rod, every_edge(rod)?, 3.5))
+    assert said.contains("why: the edge bends with a radius of 3.0 mm there")
+    let stops = [FilletStop { share: 0.0, radius: 2.0 }, FilletStop { share: 1.0, radius: 8.0 }]
+    std.test.assert_eq("varying", refusal_said(try fillet_varying(block, front, stops)), "FeatureError.NoEdgeRoom { x: 19.6, y: 0.0, z: 6.0, why: a face beside the edge is only 6.0 mm wide there, largest: every radius times 0.75 }")
+}
+
+test "with a radius for each edge a refusal names the one to change" {
+    let block = box(20.0, 10.0, 6.0)?
+    let (front, back) = (block.edges_at([v3(10.0, 0.0, 6.0)])?, block.edges_at([v3(10.0, 10.0, 6.0)])?)
+    let made = try fillet_each(block, [EdgeRound { edges: front.clone(), radius: 1.0 }, EdgeRound { edges: back.clone(), radius: 7.0 }])
+    std.test.assert_eq("refusal", refusal_said(made), "FeatureError.NoEdgeRoom { x: 10.0, y: 10.0, z: 6.0, why: a face beside the edge is only 6.0 mm wide there, largest: radius 6.0 in place of 7.0 }")
+    let _ = fillet_each(block, [EdgeRound { edges: front, radius: 1.0 }, EdgeRound { edges: back, radius: 6.0 }])?
+}
+
+test "a named part of every radius leaves none that is too small to show" {
+    let block = box(20.0, 10.0, 6.0)?
+    let front = block.edges_at([v3(10.0, 0.0, 6.0)])?
+    // three quarters of 8 mm fit, and three quarters of the other end are no size
+    for least in [0.000021f64, 0.0001, 0.01] {
+        let stops = [FilletStop { share: 0.0, radius: least }, FilletStop { share: 1.0, radius: 8.0 }]
+        let .Err(.NoEdgeRoom { largest, .. }) = (try fillet_varying(block, front, stops)) else { fail FeatureError.Missed }
+        if largest is .Every(share) {
+            let less: Vec<FilletStop> = [FilletStop { share: x.share, radius: x.radius * share } for x in stops]
+            let _ = fillet_varying(block, front, less)?
+        }
+        assert largest is .Every(_) || least == 0.000021 && largest is .NotFound
+    }
+}
+
+test "a steep chamfer that runs over the next face names a flatter size" {
+    let block = box(20.0, 5.0, 6.0)?
+    let front = block.edges_at([v3(10.0, 0.0, 6.0)])?
+    let up = block.faces_at([v3(10.0, 2.5, 6.0)])?
+    // it goes down 114.6 mm for each mm along the top
+    let made = try chamfer(block, front, .Angled { on: 1.0, degrees: 89.5 }, .Some(up.clone()))
+    std.test.assert_eq("steep", refusal_said(made), "FeatureError.NoEdgeRoom { x: 10.0, y: 0.0, z: 6.0, why: a face beside the edge is only 6.0 mm wide there, largest: .Angled { on: 0.05, degrees: 89.5 }, which is far less than you asked for }")
+    let less = chamfer(block, front, .Angled { on: 0.05, degrees: 89.5 }, .Some(up))?
+    assert (block.volume() - less.volume() - 0.5 * 0.05 * 0.05 * std.f64.tan(89.5 * std.f64.PI / 180.0) * 20.0).abs() < 1e-6
+}
+
+test "a refusal on many rims says where at once, and tries no size" {
+    let plate = box(180.0, 200.0, 6.0)?
+    let holes = [cylinder(3.0, 8.0, .{ at: v3(20.0 + 25.0 * (i % 6).to_f64(), 20.0 + 30.0 * (i / 6).to_f64(), -1.0) })? for i in 0u64..36]
+    let part = cut_all(plate, holes)?
+    let places: Vec<V3> = [v3(23.0 + 25.0 * (i % 6).to_f64(), 20.0 + 30.0 * (i / 6).to_f64(), 6.0) for i in 0u64..36]
+    let rims = part.edges_at(places)?
+    let said = refusal_said(try fillet(part, rims, 9.0))
+    assert said.contains("z: 6.0, why: a face beside the edge is only 6.0 mm wide there, largest: not known, as looking for it would take long here }")
+}
+
+test "a radius that grows along the edges is judged at each place" {
+    // a wedge whose side is 2 mm high where the round begins small, and a block beside it that is 6 mm high at the large end
+    let outline = Path.start(v2(0.0, 0.0))?
+    for p in [v2(20.0, 0.0), v2(20.0, 12.0), v2(0.0, 2.0)] { outline.line_to(p)? }
+    let wedge = outline.close()?.drawing()?.extrude(20.0)?
+    let part = union(wedge, box(20.0, 10.0, 6.0, .Corner(v3(0.0, 30.0, 14.0)))?)?
+    let stops = [FilletStop { share: 0.0, radius: 1.0 }, FilletStop { share: 1.0, radius: 10.0 }]
+    let near = v3(10.0, 0.0, 20.0)
+    let far = v3(10.0, 30.0, 20.0)
+    // the near edge has room for all of it
+    let _ = fillet_varying(part, part.edges_at([near])?, stops)?
+    let .Err(.NoEdgeRoom { x, y, z, why: .Narrow(wide), largest: .Every(share) }) = (try fillet_varying(part, part.edges_at([near, far])?, stops)) else { fail FeatureError.Missed }
+    // 6 mm of height are too little from x = 11.1 on
+    assert y == 30.0 && z == 20.0 && x > 11.0 && wide == 6.0 && share >= 0.59 && share <= 0.6
+    let less: Vec<FilletStop> = [FilletStop { share: x.share, radius: x.radius * share } for x in stops]
+    let _ = fillet_varying(part, part.edges_at([near, far])?, less)?
+}
+
+test "a chamfer far larger than any part still gets a size" {
+    let block = box(20.0, 5.0, 6.0)?
+    let front = block.edges_at([v3(10.0, 0.0, 6.0)])?
+    let up = block.faces_at([v3(10.0, 2.5, 6.0)])?
+    let said = refusal_said(try chamfer(block, front, .Angled { on: 10000.0, degrees: 89.5 }, .Some(up.clone())))
+    assert said.contains("why: a face beside the edge is only 6.0 mm wide there, largest: .Angled { on: 0.05, degrees: 89.5 }, which is far less")
+    // the edge has a right angle, so a flat of nearly 90 degrees meets the other face, but not on this block
+    assert refusal_said(try chamfer(block, front, .Angled { on: 1.0, degrees: 89.9999 }, .Some(up))).contains("largest: none that works was found")
+}

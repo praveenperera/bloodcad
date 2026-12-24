@@ -23,11 +23,11 @@ pub struct TrimmedEdge {
 /// An edge as a part of an outline. `forward` is the way from its first corner to its second
 @derive(Copy, Eq, std.Show) pub struct EdgeUse { pub edge: u64, pub forward: bool }
 
-/// A piece of a surface. `surface` is one of the five plain ones, and says on which side the material is
+/// A piece of a surface, which says on which side the material is
 ///
 /// Seen from outside the material, the face lies to the left of its outlines. So the outer one runs counterclockwise
 /// and a hole clockwise. A whole ball or ring needs no outline. An outline may run along a seam and back
-pub struct TrimmedFace { pub surface: Surface, pub outlines: Vec<Vec<EdgeUse>> }
+pub struct TrimmedFace { pub surface: TrimmedSurface, pub outlines: Vec<Vec<EdgeUse>> }
 
 /// Why a `TrimmedBody` is not a solid. Faces count from 0
 @derive(Copy, Eq, std.Show) pub enum TrimmedError {
@@ -39,7 +39,7 @@ pub struct TrimmedFace { pub surface: Surface, pub outlines: Vec<Vec<EdgeUse>> }
     OpenEdge(V3)
     /// The curve of the edge that starts here does not lead to its other corner
     BadEdge(V3)
-    /// The surface is none of the five plain ones
+    /// A `Plain` surface that is none of the five plain ones
     NoPlainSurface { face: u64 }
     /// The outlines of the face cross each other, or do not go around a piece of its surface
     BadOutlines { face: u64 }
@@ -61,24 +61,30 @@ impl std.Show for TrimmedFace {
 
 /// The solid with a facet for every piece of a round face that `tolerance` asks for
 ///
-/// Every face keeps its exact surface. Pieces that touch and lie on one surface are one face, as the two halves of a hole.
-/// Where facets of a thin wall would cross each other, all of them get finer, up to 16 times
+/// Every plain face keeps its exact surface, and any other is `Free`. Pieces that touch and lie on one surface are one face, as the two halves of a hole.
+/// Where facets of a thin wall would cross each other, all of them get finer, up to 16 times or to 200,000 triangles
 pub fn TrimmedBody.to_solid(b: TrimmedBody, tolerance: Tolerance = Tolerance.standard()) -> Solid fails { TrimmedError } {
     b.check_edges()?
+    let count: u64 = 0
     for finer in [1.0f64, 4.0] {
-        let done = try b.faceted(tolerance.finer(finer))
+        let done = try b.faceted(tolerance.finer(finer), mut count)
         let may_help = match done { .Ok(_) => false, .Err(e) => e is .Tangled(_) || e is .BadOutlines { .. } }
-        if !may_help { return done? }
+        // each time takes about four times as many triangles
+        if !may_help || count > MOST_RETRIED / 4 { return done? }
     }
-    b.faceted(tolerance.finer(16.0))?
+    b.faceted(tolerance.finer(16.0), mut count)?
 }
+
+/// A body of more triangles than this is not tried with finer ones. A thin wall of it would have come out well by then
+const MOST_RETRIED: u64 = 200_000
 
 fn Tolerance.finer(t: Tolerance, times: f64) -> Tolerance { Tolerance { chord: (t.chord / times).max(SPECK), step: t.step / times.sqrt() } }
 
 /// Lines inside of a round face may miss it by this many times what its edges may, as they would all be split otherwise
 const INNER_SLACK: f64 = 1.3
 
-fn TrimmedBody.faceted(b: TrimmedBody, asked: Tolerance) -> Solid fails { TrimmedError } {
+/// `count` becomes the number of triangles, also if they do not make a solid
+fn TrimmedBody.faceted(b: TrimmedBody, asked: Tolerance, mut count: u64) -> Solid fails { TrimmedError } {
     // so that nothing misses by more than somebody asked for
     let tolerance = Tolerance { chord: asked.chord / INNER_SLACK, step: asked.step }
     let work = TrimmedWork { points: b.corners.clone(), ways: [], tolerance }
@@ -110,9 +116,10 @@ fn TrimmedBody.faceted(b: TrimmedBody, asked: Tolerance) -> Solid fails { Trimme
             of.push(FaceNumber { index: f })
         }
     }
+    count = of.len()
     work.part_doubled(mut corners, mut of)
     work.part_sheets(mut corners)
-    let surfaces = [f.surface for f in b.faces]
+    let surfaces = [f.surface.record() for f in b.faces]
     let (points, used) = used_points(work.points, corners)
     let s = Solid.from_triangles(move points, move used, .Some(Faces { of, surfaces, names: [], sides: .None })) catch { e => fail .Shape(e) }
     // where a body touches itself along a line, two points lie at one place, and a triangle can lead from one to the other
@@ -137,9 +144,19 @@ pub fn TrimmedBody.off(b: TrimmedBody, tolerance: Tolerance = Tolerance.standard
     }
     let most: f64 = 0.0
     for f in b.faces {
+        let sheet = f.surface.sheet(tolerance)
+        let near: Option<V2> = .None
         for o in f.outlines {
             for u in o {
-                for p in places[u.edge] { most = most.max(f.surface.miss(p)) }
+                for p in places[u.edge] {
+                    let .Some(s) = sheet else {
+                        most = most.max(f.surface.record().miss(p))
+                        continue
+                    }
+                    let uv = s.nearest(p, near)
+                    near = .Some(uv)
+                    most = most.max(s.at(uv).at.distance_to(p))
+                }
             }
         }
     }
@@ -209,7 +226,7 @@ fn TrimmedBody.rings(b: TrimmedBody, face: u64, w: TrimmedWork) -> Vec<Vec<u64>>
 ///
 /// Two holes that share a corner become one, as the face ends between them there. So no triangle has to fit into a gap
 /// without width
-fn Surface.parted_rings(s: Surface, rings: [Vec<u64>], points: [V3]) -> Vec<Vec<u64>> {
+fn TrimmedSurface.parted_rings(s: TrimmedSurface, rings: [Vec<u64>], points: [V3]) -> Vec<Vec<u64>> {
     let ids: Vec<u64> = []
     let next: Vec<u64> = []
     let last: Vec<u64> = []
@@ -229,11 +246,12 @@ fn Surface.parted_rings(s: Surface, rings: [Vec<u64>], points: [V3]) -> Vec<Vec<
         }
     }
     if shared.is_empty() { return rings.to_vec() }
+    let sheet = s.sheet(Tolerance.standard())
     let onward = next.clone()
     for id in shared {
         let p = points[id]
         // the tip of a cone has no such order
-        let .Some(up) = s.outward_beside(p) else { continue }
+        let .Some(up) = (if sheet is .Some(own) { own.normal(own.nearest(p, .None)) } else { s.record().outward_beside(p) }) else { continue }
         let row = visits.lookup(id) ?? Vec.new<u64>()
         for i in row {
             let x = points[ids[last[i]]].minus(p)
@@ -404,8 +422,8 @@ fn used_points(points: [V3], corners: [u64]) -> (Vec<V3>, Vec<u64>) {
 }
 
 /// The triangles of a flat face between its outlines
-fn Surface.flat_triangles(s: Surface, face: u64, rings: [Vec<u64>], points: [V3]) -> Vec<u64> fails { TrimmedError } {
-    let .Flat { through, outward } = s else { fail .NoPlainSurface { face } }
+fn TrimmedSurface.flat_triangles(s: TrimmedSurface, face: u64, rings: [Vec<u64>], points: [V3]) -> Vec<u64> fails { TrimmedError } {
+    let .Plain(.Flat { through, outward }) = s else { fail .NoPlainSurface { face } }
     // an outline that only runs along a line and back has nothing inside
     if rings.is_empty() { return [] }
     let (x, y) = outward.sides()

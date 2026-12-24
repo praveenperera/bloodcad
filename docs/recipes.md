@@ -516,6 +516,22 @@ A brim holds the foot, and does nothing about a thin part that sways higher up.
 `foot` also warns about a part whose weight is beside its foot, such as a hook that stands or a bent pipe, which tips over by itself.
 Turn it first. If it has to stand that way, supports below what reaches out hold it, and so does a brim of the width that the warning names.
 
+## A large flat part whose corners lift
+
+Plastic shrinks as it cools, and that can pull the corners of a large flat part off the bed. `check` does not look for it, so think of it
+when a part is long, thin and flat on the bed. The material counts first: by Prusa, [ABS](https://help.prusa3d.com/article/abs_2058) warps
+significantly and wants an enclosure, and [PETG](https://help.prusa3d.com/article/petg_2059) warps little and suits large models.
+
+| What helps | How sure that is |
+| --- | --- |
+| A brim: `brim: .Some(.Width(5.0))`, or `.Some(.Auto)` to leave the width to the slicer | It enlarges the first layer. [Prusa](https://help.prusa3d.com/article/skirt-and-brim_133969) advises 3 mm or more |
+| A shorter part, such as two pieces that `split` makes | Measured: longer parts warped more, and thin ones above all |
+| Not as thin a part, where the use allows it | Measured: with the same outline, 3.5 mm thick parts warped more than 15 mm thick ones |
+| Round upright corners instead of sharp ones | Only a hint. The corners of thin parts came out a little better with rounds, but the bottom of the parts did not warp clearly less |
+
+The measurements are from [a study](https://doi.org/10.1115/MSEC2020-8526) of flat blocks 140 and 170 mm long in ABS and PLA, and from the older
+one that it compares with. They say nothing about PETG, and this project printed none of this.
+
 ## What to do about mid-air
 
 `mid-air` flags an edge or point starting with nothing below it, such as the bottom edge of a bar whose sides lean at 45

@@ -231,6 +231,22 @@ fn flat_features(s: cad.Solid) -> Vec<Feature> {
     out
 }
 
+/// A line about the faces that are no plane and nothing round, so nobody takes the body for simpler than it is
+fn free_words(s: cad.Solid) -> Option<str> {
+    let (areas, boxes) = face_sizes(s)
+    let (count, area): (u64, f64) = (0, 0.0)
+    let own: Vec<cad.Bounds> = []
+    for f in 0..areas.len() {
+        if !(s.surface(cad.FaceNumber { index: f }) is .Some(.Free)) { continue }
+        let .Some(b) = boxes[f] else { continue }
+        count += 1
+        area += areas[f]
+        own.push(b)
+    }
+    let .Some(b) = around(own) else { return .None }
+    .Some("${counted(count, "free-form face", "free-form faces")} without a radius to name, about ${about(area)} mm2${if count == 1 { "" } else { " together" }}, from ${place(b.low)} to ${place(b.high)}")
+}
+
 /// The area and the box of each face. A number that another face took over has none
 fn face_sizes(s: cad.Solid) -> (Vec<f64>, Vec<Option<cad.Bounds>>) {
     let areas: Vec<f64> = Vec.filled(s.face_count(), 0.0)

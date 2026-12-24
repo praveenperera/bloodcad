@@ -198,10 +198,10 @@ let rest = cad.chamfer(rounded, foot, .Even(0.8))?
 
 | Edge | What to expect |
 | --- | --- |
-| Rim or foot of a part cut to a round outline, as above | Works. Here the rim took a round of 2 mm, and 4 mm was `TooLarge` |
+| Rim or foot of a part cut to a round outline, as above | Works. Here the rim took a round of 2 mm, and 4 mm was `NoEdgeRoom` |
 | Ends of a ring or a loft, with a lid or as a wall | A bevel works up to about half of the wall. A round mostly works, but some radii fail with `Tangled`: try one that is 0.2 mm larger or smaller, or take the bevel |
 | One side of the top or bottom of `down_to`, or of a plate | Works, and ends at the corner |
-| The upright edges in the corners of `down_to` | Refused with `TooLarge`. Cut the part to a round outline instead |
+| The upright edges in the corners of `down_to` | Refused with `NoEdgeRoom`. Cut the part to a round outline instead |
 | Between a cap and a wall that were made apart | No single edge, so `edges_at` can fail with `Unclear`. With `.Leaning(0.0)` there is nothing to round |
 
 ## How exact it is

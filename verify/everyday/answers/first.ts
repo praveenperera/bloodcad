@@ -3,19 +3,27 @@ import { block, cone, cut, flip, join, lathe, prism, prismX, prismY, ridge, rod,
 import { rounded } from "../shapes.ts";
 import { answer, type Made } from "./answer.ts";
 
-const hook = answer<"tight" | "flat" | "thin" | "upright" | "broken", "grips">({
+const hook = answer<"tight" | "flat" | "thin" | "upright" | "broken" | "stubby" | "slack", "grips" | "springs">({
   request: "headphone-hook",
   make: (flaw) => {
-    const slot = flaw === "tight" ? 23.6 : flaw === "grips" ? 24.9 : 25.6, rim = flaw === "flat" ? 0 : 12, thick = flaw === "thin" ? 1.2 : 6;
+    if (flaw === "springs" || flaw === "stubby") {
+      // both have a bump on the lower jaw that is 1 mm too high for the desk. One jaw is long enough to give way, and one is not
+      const [long, thick] = flaw === "springs" ? [55, 5] : [11, 16], tip = 4 - long;
+      const outline: [number, number][] = [[-long, -28], [tip - 2, -25.4], [tip, -24], [tip + 2, -24], [tip + 6, -25.4], [0, -25.4], [0, 0], [-long, 0], [-long, 5], [6, 5], [6, -54], [54, -54], [54, -42], [60, -42], [60, -60], [0, -60], [0, -25.4 - thick], [-long, -25.4 - thick]];
+      return { pieces: { hook: prism(outline, 0, 30) }, places: "desk:\nhook: turn x 90, move 0 15 0, out move 80 0 0\nheadphones: move 30 0 -54, out move 0 0 14, move 150 0 0" };
+    }
+    const slot = flaw === "tight" ? 23.6 : flaw === "grips" ? 24.9 : flaw === "slack" ? 30 : 25.6, rim = flaw === "flat" ? 0 : 12, thick = flaw === "thin" ? 1.2 : 6;
     const outline: [number, number][] = [[-45, -slot], [0, -slot], [0, 0], [-45, 0], [-45, thick], [thick, thick], [thick, -54], [54, -54], [54, -54 + rim], [60, -54 + rim], [60, -54 - thick], [0, -54 - thick], [0, -slot - thick], [-45, -slot - thick]];
     const shape = prism(rim ? outline : outline.filter((_, i) => i !== 8), 0, 30);
     const places = "headphones: move 30 0 -54, out move 0 0 14, move 150 0 0";
     return flaw === "upright" ? { pieces: { hook: prismY(outline, -30, 0) }, places: `desk:\nhook: move 0 15 0, out move 80 0 0\n${places}` }
       : { pieces: { hook: flaw === "broken" ? cut(shape, block([-10, -45, -5], [20, -44, 40])) : shape }, places: `desk:\nhook: turn x 90, move 0 15 0, out move 80 0 0\n${places}` };
   },
-  shapes: { grips: "the slot is a little narrower than the desk, so it springs open and grips" },
+  shapes: { grips: "the slot is a little narrower than the desk, so it springs open and grips", springs: "a bump on the long lower jaw is 1 mm too high for the desk, so the jaw bends and holds on" },
   flaws: {
     tight: { what: "the slot is 1.4 mm narrower than the desk", caughtBy: ["opens: goes on the desk", "fit: desk"] },
+    stubby: { what: "it has the same bump, but on a jaw that is short and thick, so it breaks before it opens", caughtBy: ["opens: goes on the desk", "fit: desk"] },
+    slack: { what: "the slot is 5 mm wider than the desk, so it hangs down and grips nothing", caughtBy: ["mounted: stays on the desk"] },
     flat: { what: "the arm has no rim at its end", caughtBy: ["held: keeps the headphones"] },
     thin: { what: "everything is 1.2 mm thick", caughtBy: ["carries: is strong enough"] },
     upright: { what: "it prints the way it hangs, so that both jaws start in the air", caughtBy: ["print: hook hangs on something"], sliced: true },
@@ -36,30 +44,32 @@ function roundBox({ rise, starts }: { rise: number; starts: number }): Made {
   };
 }
 
-const batteries = answer<"tight" | "loose" | "thin" | "deep" | "crowded" | "steep", "plug" | "screwed">({
+const batteries = answer<"tight" | "loose" | "thin" | "deep" | "crowded" | "steep" | "stiff" | "barred", "plug" | "screwed" | "springs">({
   request: "battery-box",
   make: (flaw) => {
     if (flaw === "screwed" || flaw === "steep") return roundBox(flaw === "steep" ? { rise: 48, starts: 6 } : { rise: 8, starts: 2 });
     const hole = flaw === "tight" ? 14.4 : flaw === "crowded" ? 14.8 : 15, apart = flaw === "crowded" ? 14.2 : 16.2, high = 54.2, spots = [-1, 1].flatMap((y) => [-1.5, -0.5, 0.5, 1.5].map((x): [number, number] => [x * apart, (y * apart) / 2]));
     const [x, y, step] = [36, 19.5, 1.8], room = flaw === "loose" ? 0.6 : flaw === "plug" ? 0.1 : 0.2, wall = flaw === "thin" ? 0.5 : step;
     // the catch is a ridge along both long sides, and the lid has a groove for it
-    const ridge = (grow: number) => [1, -1].map((side) => { const r = prismX([[y - step - 1, 24 - grow], [y - step, 24 - grow], [y - step + 0.6 + grow, 25.5], [y - step, 27 + grow], [y - step - 1, 27 + grow]], -15 - grow, 15 + grow); return side > 0 ? r : flip(r, [0, 1, 0]); });
+    const wide = flaw === "stiff" ? 30 : 15, ridge = (grow: number) => [1, -1].map((side) => { const r = flaw === "barred" ? block([-15 - grow, y - step - 1, 25 - grow], [15 + grow, y - step + 5 + grow, 27 + grow]) : prismX([[y - step - 1, 24 - grow], [y - step, 24 - grow], [y - step + (flaw === "springs" || flaw === "stiff" ? 1.3 : 0.6) + grow, 25.5], [y - step, 27 + grow], [y - step - 1, 27 + grow]], -wide - grow, wide + grow); return side > 0 ? r : flip(r, [0, 1, 0]); });
     const body = join(block([-x, -y, 0], [x, y, 20]), block([-x + step, -y + step, 20], [x - step, y - step, 32]));
     const box = cut(flaw === "loose" || flaw === "plug" ? body : join(body, ...ridge(0)), ...spots.map(([a, b]) => rod(hole / 2, 60, [a, b, 1.6])));
     const inside = flaw === "deep" ? 60 : 52.6;
     const hollow = join(block([-x + wall, -y + wall, 20], [x - wall, y - wall, 33]), block([-x + step + 1, -y + step + 1, 32], [x - step - 1, y - step - 1, inside]));
-    const cap = cut(block([-x, -y, 20], [x, y, inside + 1.6]), flaw === "thin" ? hollow : join(block([-x + step - room, -y + step - room, 20], [x - step + room, y - step + room, inside]), ...(flaw === "loose" || flaw === "plug" ? [] : ridge(0.15))));
-    const top = inside + 1.6;
+    const fat = flaw === "stiff" || flaw === "barred" ? 6 : flaw === "springs" ? 0.6 : 0, cap = cut(block([-x - fat, -y - fat, 20], [x + fat, y + fat, inside + 1.6 + fat]), flaw === "thin" ? hollow : join(block([-x + step - room, -y + step - room, 20], [x - step + room, y - step + room, inside]), ...(flaw === "loose" || flaw === "plug" ? [] : ridge(0.15))));
+    const top = inside + 1.6 + fat;
     return {
       pieces: { box, lid: slide(flip(cap, [0, 0, 1]), 0, 0, top) },
       places: ["box:", ...spots.map(([a, b], i) => `battery ${i + 1}: move ${a} ${b} 1.6, out move 0 0 70`), `lid: turn y 180, move 0 0 ${top}, out move 0 0 10`].join("\n"),
     };
   },
-  shapes: { plug: "the lid has no catch, but it is tight enough to hold by friction", screwed: "it is round, and its lid has two threads that rise 8 mm in a turn" },
+  shapes: { plug: "the lid has no catch, but it is tight enough to hold by friction", springs: "the catch is twice as high, and the thin sides of the lid give way", screwed: "it is round, and its lid has two threads that rise 8 mm in a turn" },
   flaws: {
     tight: { what: "the holes are as wide as an average battery", caughtBy: ["fit: battery *", "way: battery *"] },
     loose: { what: "the lid has no catch and much room, so it falls off", caughtBy: ["shut: the lid stays shut"] },
     crowded: { what: "the holes run into each other, so that large batteries do not fit side by side", caughtBy: ["fit: nothing in the same place"] },
+    stiff: { what: "the catch is as high, but on a lid with walls of 8 mm, which nobody gets open", caughtBy: ["opens: the lid comes off"] },
+    barred: { what: "flat bars of 5 mm reach from the box into the lid, right across its way", caughtBy: ["opens: the lid comes off", "print: box hangs on something", "print: lid hangs on something"] },
     steep: { what: "the thread of the lid rises 48 mm in a turn, so steep that the lid runs off by itself", caughtBy: ["shut: the lid stays shut"] },
     thin: { what: "the lid has a rim of 0.5 mm", caughtBy: ["print: walls of lid", "shut: the lid stays shut"] },
     deep: { what: "the lid is 8 mm too high, so the batteries jump out of place", caughtBy: ["held: keeps every battery*"] },

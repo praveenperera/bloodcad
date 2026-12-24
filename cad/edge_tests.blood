@@ -210,7 +210,7 @@ test "work on an edge leaves everything beside it alone" {
         let made = try chamfer(pair, pair.edges_at([v3(20.0, 10.0, 10.0)])?, .Even(3.0))
         match made {
             .Ok(s) => { assert near(pair.volume() - s.volume(), 90.0, 1e-6) }
-            .Err(e) => { assert gap < 0.1 && e == .TooLarge }
+            .Err(e) => { assert gap < 0.1 && e is .NoEdgeRoom { .. } }
         }
     }
     for floor in [0.05f64, 0.2] {
@@ -218,7 +218,7 @@ test "work on an edge leaves everything beside it alone" {
         let made = try fillet(tray, tray.edges_at([v3(10.0, 10.0, floor)])?, 5.0)
         match made {
             .Ok(s) => { assert s.bounds().low.z == 0.0 && near(s.volume() - tray.volume(), 20.0 * 25.0 * (1.0 - std.f64.PI / 4.0), 1.1) }
-            .Err(e) => { assert floor < 0.1 && e == .TooLarge }
+            .Err(e) => { assert floor < 0.1 && e is .NoEdgeRoom { .. } }
         }
     }
 }
