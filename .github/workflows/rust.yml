@@ -1,0 +1,66 @@
+name: Rust
+
+on:
+  push:
+    branches: [master, rust-next]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  rust:
+    name: ${{ matrix.part }}
+    strategy:
+      # one report shows every problem
+      fail-fast: false
+      matrix:
+        include:
+          - part: lints
+            jobs: 4
+            run: cargo fmt --check && cargo clippy --locked --workspace --all-targets -- -D warnings
+          # a new crate is in this part until somebody takes it out. All tests include those of the docs
+          - part: engine
+            jobs: 4
+            run: cargo test --locked --no-fail-fast --workspace --exclude bloodcad-stress --exclude bloodcad-lang --exclude bloodcad-cli
+          - part: stress
+            jobs: 4
+            run: cargo test --locked --no-fail-fast --package bloodcad-stress
+          # the compiler takes up to 6 GB for the language, and the machine has 16
+          - part: language
+            jobs: 2
+            run: cargo test --locked --no-fail-fast --package bloodcad-lang --package bloodcad-cli
+          # sines, roots and powers have the same bits on a system whose own ones differ
+          - part: same bits
+            jobs: 4
+            run: >-
+              rustup target add x86_64-unknown-linux-musl &&
+              cargo test --locked --target x86_64-unknown-linux-musl --package bloodcad-trig --package bloodcad-units
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: rust
+    env:
+      CARGO_BUILD_JOBS: ${{ matrix.jobs }}
+      # nothing is built twice in one run
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          # only what comes from crates.io, which Cargo compares with Cargo.lock
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: crates-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: crates-
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+      - run: ${{ matrix.run }}
