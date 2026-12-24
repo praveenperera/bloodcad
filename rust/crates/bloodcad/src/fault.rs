@@ -92,7 +92,7 @@ codes! {
     NotPositive = "not_positive",
     /// A value lies outside of its range
     OutOfRange = "out_of_range",
-    /// A part, body or filament has a name of the wrong form
+    /// A part, body, filament or face has a name of the wrong form
     BadName = "bad_name",
     /// Two things have the same name
     NameTaken = "name_taken",
@@ -120,6 +120,26 @@ codes! {
     File = "file",
     /// A face or an edge was picked on another solid
     WrongSolid = "wrong_solid",
+    /// No face, edge or corner fits the description
+    NotFound = "not_found",
+    /// More than one fits where one was asked for, or several are equally near
+    Several = "several",
+    /// A list of faces, edges or finders has nothing in it
+    EmptyList = "empty_list",
+    /// The solid has no face with this name
+    UnknownName = "unknown_name",
+    /// The outline of a named shape has another number of sides than the name says
+    OtherSides = "other_sides",
+    /// Nothing is left of the face with this name
+    Gone = "gone",
+    /// The named face forms one face with a flush neighbor
+    Joined = "joined",
+    /// Two named faces do not meet, so there is no edge between them
+    NotBeside = "not_beside",
+    /// Only triangles tell where a face is, and no exact surface
+    NotExact = "not_exact",
+    /// Nothing can tell the answer to this question
+    Undecided = "undecided",
     /// The budget of the run is used up
     OverBudget = "budget",
     /// This step does not exist in the Rust engine yet
@@ -240,7 +260,7 @@ impl Fault {
 }
 
 /// The code for a kind of error, and what helps
-fn coded(kind: ShapeErrorKind) -> (FaultCode, Option<&'static str>) {
+pub(crate) fn coded(kind: ShapeErrorKind) -> (FaultCode, Option<&'static str>) {
     use ShapeErrorKind as Kind;
     match kind {
         Kind::OutOfReach => (FaultCode::OutOfReach, None),
