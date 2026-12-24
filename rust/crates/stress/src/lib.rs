@@ -15,4 +15,5 @@ pub mod grown;
 pub mod judge;
 pub mod known;
 pub mod machined;
+pub mod stored;
 pub mod truth;

@@ -8,8 +8,8 @@ use bloodcad_stress::cases::{Case, Family};
 use bloodcad_stress::chains::{ChainVerdict, chain_judge, line_judge};
 use bloodcad_stress::cuts::{cut_judge, large_ball, large_lattice};
 use bloodcad_stress::digest::{
-    digest_array, digest_chain, digest_features, digest_flat, digest_grown, digest_machined,
-    digest_pair, digest_parts, digest_sizes,
+    digest_array, digest_chain, digest_features, digest_files, digest_flat, digest_grown,
+    digest_machined, digest_pair, digest_parts, digest_sizes, digest_stored,
 };
 use bloodcad_stress::drawings::{Flat, FlatVerdict, flat_judge};
 use bloodcad_stress::grown::{Grown, GrownVerdict, grown_judge};
@@ -30,7 +30,7 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress fields FAMILY|all FIRST_SEED COUNT          offsets, lattices, sweeps, repairs and blends from a grid
        stress features FAMILY|all FIRST_SEED COUNT        what the finder says about parts with known holes, slots and steps
        stress cuts ball|lattice TRIANGLES COUNT           pits in a large part, each with and without what the kernel leaves out
-       stress digest pairs|chains|parts|sizes|features|machined|arrays|drawings|fields FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
+       stress digest pairs|chains|parts|sizes|features|machined|stored|files|arrays|drawings|fields FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
 The exit status is 0 when nothing is wrong, 1 when something is and 2 for a wrong command line";
 
 /// How many faulty seeds of a family get a line of their own
@@ -103,6 +103,8 @@ enum Task {
     DigestSizes(Vec<Family>),
     DigestFeatures(Vec<Family>),
     DigestMachined(Vec<Machined>),
+    DigestStored(Vec<Family>),
+    DigestFiles(Vec<Machined>),
     DigestArrays(Vec<Array>),
     DigestDrawings(Vec<Flat>),
     DigestFields(Vec<Grown>),
@@ -134,6 +136,12 @@ fn parse(args: &[String]) -> Option<Command> {
         }
         ["digest", "machined", name, first, count] => {
             (Task::DigestMachined(machined(name)?), first, count)
+        }
+        ["digest", "stored", name, first, count] => {
+            (Task::DigestStored(pairs(name)?), first, count)
+        }
+        ["digest", "files", name, first, count] => {
+            (Task::DigestFiles(machined(name)?), first, count)
         }
         ["digest", "arrays", name, first, count] => {
             (Task::DigestArrays(arrays(name)?), first, count)
@@ -428,6 +436,8 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
         Task::DigestSizes(f) => digests(&f, Family::name, seeds, digest_sizes)?,
         Task::DigestFeatures(f) => digests(&f, Family::name, seeds, digest_features)?,
         Task::DigestMachined(f) => digests(&f, Machined::name, seeds, digest_machined)?,
+        Task::DigestStored(f) => digests(&f, Family::name, seeds, digest_stored)?,
+        Task::DigestFiles(f) => digests(&f, Machined::name, seeds, digest_files)?,
         Task::DigestArrays(f) => digests(&f, Array::name, seeds, digest_array)?,
         Task::DigestDrawings(f) => digests(&f, Flat::name, seeds, digest_flat)?,
         Task::DigestFields(f) => digests(&f, Grown::name, seeds, digest_grown)?,
