@@ -176,15 +176,36 @@ fn BoreEnd.level(w: BoreEnd, t: Topology, rims: Rims, walls: [u64], axis: Axis, 
     if places.all({ x => (x - places[0]).abs() < 1e-3 }) { places[0] } else { (rim.0 + rim.1) / 2.0 }
 }
 
+/// The corners of a triangle as seen from an axis, without the tip of a cone, which lies on no side of it
+fn Topology.seen_around(t: Topology, k: u64, axis: Axis) -> Vec<AxisView> {
+    let seen = [axis.view(t.solid.corner(h)) for h in (3 * k)..(3 * k + 3)]
+    let far = seen[0].out.max(seen[1].out).max(seen[2].out)
+    [a for a in seen if a.out > 1e-3 * far]
+}
+
+/// The faces out of `faces` that hang together with the face `f` along the axis. A groove all around parts them
+fn Topology.band_of(t: Topology, f: u64, faces: [u64], axis: Axis) -> Vec<u64> {
+    let spans = [t.reach_along([g], axis) for g in faces]
+    let (low, high) = t.reach_along([f], axis)
+    let grew = true
+    while grew {
+        grew = false
+        for (from, to) in spans {
+            if from > high + ROW_NEAR || to < low - ROW_NEAR || from >= low && to <= high { continue }
+            low = low.min(from)
+            high = high.max(to)
+            grew = true
+        }
+    }
+    [faces[i] for i in 0..faces.len() if spans[i].0 >= low && spans[i].1 <= high]
+}
+
 /// The angle around an axis that some faces cover, in degrees
 fn Topology.covered_around(t: Topology, faces: [u64], axis: Axis) -> f64 {
     let (x, y) = axis.direction.sides()
     let spans: Vec<(f64, f64)> = []
     for f in faces { for k in t.faces[f].triangles {
-        let seen = [axis.view(t.solid.corner(h)) for h in (3 * k)..(3 * k + 3)]
-        // the tip of a cone lies on no side of the axis
-        let far = seen[0].out.max(seen[1].out).max(seen[2].out)
-        let angles: Vec<f64> = [std.f64.atan2(a.way.dot(y), a.way.dot(x)) for a in seen if a.out > 1e-3 * far]
+        let angles: Vec<f64> = [std.f64.atan2(a.way.dot(y), a.way.dot(x)) for a in t.seen_around(k, axis)]
         spans.push(arc_over(angles))
     } }
     covered_by(spans)
@@ -194,10 +215,9 @@ fn Topology.covered_around(t: Topology, faces: [u64], axis: Axis) -> f64 {
 fn Topology.gap_around(t: Topology, faces: [u64], axis: Axis) -> (f64, Direction) {
     let (x, y) = axis.direction.sides()
     let angles: Vec<f64> = []
-    for f in faces { for k in t.faces[f].triangles { for h in (3 * k)..(3 * k + 3) {
-        let way = axis.view(t.solid.corner(h)).way
-        angles.push(std.f64.atan2(way.dot(y), way.dot(x)))
-    } } }
+    for f in faces { for k in t.faces[f].triangles {
+        for a in t.seen_around(k, axis) { angles.push(std.f64.atan2(a.way.dot(y), a.way.dot(x))) }
+    } }
     angles.sort_by { a, b => if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal } }
     let (most, from) = (angles[0] + std.f64.TAU - angles[angles.len() - 1], angles[angles.len() - 1])
     for i in 1..angles.len() {

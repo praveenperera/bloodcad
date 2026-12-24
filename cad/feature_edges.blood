@@ -274,16 +274,14 @@ fn FeatureSearch.add_cones(mut s: FeatureSearch, t: Topology) {
     for f in t.faces {
         let .Cone { axis, hollow, .. } = f.surface else { continue }
         if s.owner[f.id].is_some() { continue }
+        // ribs, slits and letters cut one side into pieces, and past a groove all around another cone starts
+        let same = [g.id for g in t.faces if g.surface is .Cone { hollow: theirs, .. } && theirs == hollow && s.owner[g.id].is_none() && (g.id == f.id || t.goes_on(f.id, g.id))]
+        let faces = t.band_of(f.id, same, axis)
         let (small, large) = s.cone_ends(t, f.id, axis)
-        let faces: Vec<u64> = [f.id]
-        // ribs, slits and letters cut one side into pieces
-        for g in t.faces {
-            let .Cone { hollow: theirs, .. } = g.surface else { continue }
-            if theirs != hollow || g.id == f.id || s.owner[g.id].is_some() || !t.goes_on(f.id, g.id) { continue }
-            let (low, high) = s.cone_ends(t, g.id, axis)
+        for g in faces {
+            let (low, high) = s.cone_ends(t, g, axis)
             if low.1 < small.1 { small = low }
             if high.1 > large.1 { large = high }
-            faces.push(g.id)
         }
         s.add(FeatureFind {
             kind: .Cone { from: large.0, to: small.0, height: large.1 - small.1, around: t.covered_around(faces, axis), hollow },

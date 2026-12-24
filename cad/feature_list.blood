@@ -39,7 +39,12 @@ pub fn Topology.features(t: Topology) -> Vec<Feature> {
     let row_of = [if x.kind is .Chamfer { .. } { Option<u64>.None } else { homes[x.faces.find({ f => homes[f] is .Some(_) }) ?? x.faces[0]] } for x in finds]
     for i in 0..row_of.len() { if row_of[i] is .Some(k) { rows[k].features.push(i + 1) } }
     for r in mut rows {
-        let along = [(finds[i - 1].at.minus(r.at).dot(r.axis.v), i) for i in r.features]
+        // the places of two features can be one point, where a cone goes on from a pin
+        let along: Vec<(f64, u64)> = []
+        for i in r.features {
+            let (from, to) = t.reach_along(finds[i - 1].faces, Axis { through: r.at, direction: r.axis })
+            along.push((from + to, i))
+        }
         along.sort_by { a, b => by_key(a, b) }
         r.features = [i for (_, i) in along]
     }

@@ -121,10 +121,11 @@ let flat = t.flats_on(shaft)?[0].off
 
 | In the listing | `feature_finder()` | From there |
 | --- | --- | --- |
-| `hole`, `round groove` | `.hole()` | `row()` has all widths, both ends, and the radius of the `core` in a groove |
+| `hole`, `round groove` | `.hole()`, with the radius of its narrowest width | `row()` has all widths, both ends, and the radius of the `core` in a groove |
 | `slot`, `open slot`, `pocket` | `.slot()`, `.pocket()` | `kind()` |
 | `shaft`, `disc` | `.boss()` | `row()`, and `Topology.flats_on` for its flats |
 | `round notch`, or a line with `round for ... of 360 degrees` | none, only `.with_radius(r)` | `row()`, where `open` is the way out of a notch |
+| A `hole`, `shaft` or `disc` that is one cone | none, only `.at(place, slack)` with the place of its wide end | `kind()` is a `Cone`, and `row()` |
 
 - `StepModel.bodies` has the `name`, the `places` and the `shape` of each body, and `span`, the box around its edges
 - `StepRead.solid()` is the body where it was drawn, and `placed()` has one for each place in the assembly. `painted()` has its color

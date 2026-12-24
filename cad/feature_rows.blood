@@ -87,9 +87,10 @@ fn FeatureSearch.rows(s: FeatureSearch, t: Topology, walls: [RoundWall]) -> (Vec
     for f in t.faces {
         let .Cone { axis: line, degrees, hollow } = f.surface else { continue }
         if done.contains(f.id) { continue }
-        // a cut can part it
-        let faces = [g.id for g in t.faces if g.surface is .Cone { axis: other, degrees: theirs, hollow: same } && same == hollow
+        // a cut can part it, and a groove all around makes two of it
+        let same = [g.id for g in t.faces if g.surface is .Cone { axis: other, degrees: theirs, hollow: side } && side == hollow
             && (theirs - degrees).abs() < 1e-3 && other.through.distance_to(line.through) < ROW_NEAR && other.direction.v.dot(line.direction.v) > 0.999]
+        let faces = t.band_of(f.id, same, line)
         for g in faces { done.insert(g) }
         let around = t.covered_around(faces, line)
         if around < (if hollow { ROW_HALF } else { ROW_PIN }) { continue }
@@ -157,13 +158,12 @@ fn FeatureSearch.row_of(s: FeatureSearch, t: Topology, move pieces: Vec<RowPiece
         least = least.min(p.start.max(p.end))
     }
     let start = if first.start == first.end { low.1 } else { first.from }
-    let slack = 0.1 * (last.to - first.from)
     let core: Option<f64> = .None
     if hollow {
         for w in walls {
             if w.hollow || w.radius >= least || w.covered < FEATURE_WHOLE || !axis.is_same_line(w.axis, w.radius) { continue }
             let (from, to) = t.reach_along(w.faces, axis)
-            if from < first.from + slack && to > last.to - slack { core = .Some(w.radius) }
+            if from < first.from + ROW_NEAR && to > last.to - ROW_NEAR { core = .Some(w.radius) }
         }
     }
     let ends = (if first.start != first.end && low.0 == .Sloped { RowEnd.Uneven } else { low.0 }, if last.start != last.end && high.0 == .Sloped { RowEnd.Uneven } else { high.0 })
@@ -185,7 +185,9 @@ pub fn RoundRow.turned(move r: RoundRow) -> RoundRow {
     let at = r.at.plus(r.axis.v.times(r.length()))
     let steps = [RoundStep { from: s.to, to: s.from, length: s.length } for s in r.steps]
     steps.reverse()
-    RoundRow { at, axis: r.axis.reversed(), hollow: r.hollow, steps, ends: (r.ends.1, r.ends.0), around: r.around, open: r.open, core: r.core, long: r.long, features: move r.features }
+    let features = [i for i in r.features]
+    features.reverse()
+    RoundRow { at, axis: r.axis.reversed(), hollow: r.hollow, steps, ends: (r.ends.1, r.ends.0), around: r.around, open: r.open, core: r.core, long: r.long, features }
 }
 
 /// How round walls end on one side, and where along the axis
@@ -248,8 +250,6 @@ pub fn Topology.flats_on(t: Topology, f: Feature) -> Vec<ShaftFlat> fails { Insp
     let .Some(r) = f.row else { return out }
     if r.hollow { return out }
     let line = Axis { through: r.at, direction: r.axis }
-    let widest: f64 = 0.0
-    for s in r.steps { widest = widest.max(s.from).max(s.to) }
     // each with its two sides, as seen along the axis
     let all: Vec<(ShaftFlat, f64, f64)> = []
     for face in t.faces {
@@ -257,8 +257,15 @@ pub fn Topology.flats_on(t: Topology, f: Feature) -> Vec<ShaftFlat> fails { Insp
         let off = through.minus(r.at).dot(outward.v)
         if outward.v.dot(r.axis.v).abs() > 1e-6 || off < ROW_NEAR { continue }
         let (from, to) = t.reach_along([face.id], line)
+        if from < -ROW_NEAR || to > r.length() + ROW_NEAR { continue }
+        // a post beside a thin step is no part of the shaft, even if it stands on a wide one
+        let is_inside = true
+        for k in face.triangles { for h in (3 * k)..(3 * k + 3) {
+            let seen = line.view(t.solid.corner(h))
+            if seen.out > r.radius_at(seen.along - ROW_NEAR).max(r.radius_at(seen.along + ROW_NEAR)) + ROW_NEAR { is_inside = false }
+        } }
+        if !is_inside { continue }
         let (left, right) = t.reach_along([face.id], Axis { through: r.at, direction: Direction { v: r.axis.v.cross(outward.v) } })
-        if std.f64.hypot(off, left.abs().max(right.abs())) > widest + ROW_NEAR || from < -ROW_NEAR || to > r.length() + ROW_NEAR { continue }
         all.push((ShaftFlat { off, toward: outward, from, to, width: right - left, whole: false }, left, right))
     }
     for (flat, left, right) in all {
