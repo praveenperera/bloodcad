@@ -958,7 +958,7 @@ fn inner(one: Length) -> Text {
 }",
             "inner(1mm)",
             "match Some(3) { Some(one) => Some(one), None => None }",
-            "gap: match",
+            "write `gap: ..`",
         ),
         // a bare zero can be a length and a number
         (
