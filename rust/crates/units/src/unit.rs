@@ -71,6 +71,21 @@ const TABLE: &[Unit] = &[
     unit("MPa", "megapascals", Dimension::PRESSURE, 1.0, 1.0),
     unit("kPa", "kilopascals", Dimension::PRESSURE, 1.0, 1e3),
     unit("GPa", "gigapascals", Dimension::PRESSURE, 1e3, 1.0),
+    // a pound of force is 4.4482216152605 N and an inch 25.4 mm, both exact
+    unit(
+        "psi",
+        "pounds per square inch",
+        Dimension::PRESSURE,
+        4.4482216152605,
+        645.16,
+    ),
+    unit(
+        "ksi",
+        "thousand pounds per square inch",
+        Dimension::PRESSURE,
+        4448.2216152605,
+        645.16,
+    ),
     unit(
         "g/cm3",
         "grams per cubic centimeter",
