@@ -224,6 +224,7 @@ fn meets(part: &Part, r: &Requirement) -> Answer {
                 assumptions,
             )
         }
+        Rule::Holds(ref what) => return what.judge(part),
         Rule::FitsIn(room) => {
             let made = bounds_of(&bodies, Move::NONE).map(|b| {
                 let range = SizeRange::of(&bodies, Move::NONE);

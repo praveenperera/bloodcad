@@ -3,6 +3,7 @@
 use bloodcad_units::{Clearance, Density, Length, Mass, Volume};
 
 use crate::fault::{Fault, FaultCode, Result};
+use crate::holding::Holding;
 use crate::name::Name;
 use crate::part::Part;
 use crate::point::Point3;
@@ -180,12 +181,13 @@ pub struct Requirement {
 }
 
 /// What a requirement asks for
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Rule {
     VolumeAtMost(Volume),
     VolumeAtLeast(Volume),
     MassAtMost { limit: Mass, density: Density },
     FitsIn(Point3),
+    Holds(Box<Holding>),
 }
 
 impl Requirement {
@@ -214,6 +216,16 @@ impl Requirement {
     /// The part as modeled is no larger than this along x, y and z
     pub fn fits_in(part: &Part, size: impl Into<Point3>) -> Self {
         Self::of(part, Rule::FitsIn(size.into()))
+    }
+
+    /// The part holds a load, in the filament that it prints with. That needs a profile, which
+    /// [`Filament::with_profile`](crate::Filament::with_profile) gives it
+    ///
+    /// The answer comes from a model that nobody has compared with broken parts yet. It takes from
+    /// seconds to minutes
+    pub fn holds(part: &Part, what: Holding) -> Result<Self> {
+        what.check(part)?;
+        Ok(Self::of(part, Rule::Holds(Box::new(what))))
     }
 
     /// The name of the part

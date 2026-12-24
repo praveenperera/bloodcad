@@ -1,0 +1,169 @@
+# Strength
+
+A requirement can ask whether a part holds a load, in one filament, printed one way, for a given time.
+
+Nobody has printed parts and broken them to test this model yet. `holds` never means more than "within the model".
+
+```rust
+use std::sync::Arc;
+
+use bloodcad::strength::{
+    Date, Known, Lasts, LineWay, Lines, Measurement, PrintSettings, Product, Profile, ProfileKind,
+    Property, Pulled, Reading, Service, Source, Specimen, Temperature, Treated, Values, WhoseData,
+};
+use bloodcad::{
+    Color, Design, Direction, Exceptions, Filament, Force, Holding, Inside, Part, Point3, Positive,
+    Pressure, Printer, Requirement, Solid, Subject, Touch, Verdict, mm,
+};
+
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+// what you measured yourself: three bars for each direction, and three for the stiffness
+let bars = |property| Measurement {
+    property,
+    source: Source {
+        document: "my own bars".into(),
+        place: "notebook, page 12".into(),
+        revision: Known::NotSaid,
+        read: Reading::On(Date::new(2026, 12, 24).expect("a day")),
+    },
+    of: WhoseData::TheLine { grade: Known::NotSaid, revision: Known::NotSaid },
+    specimen: Known::Is(Specimen::Printed(PrintSettings {
+        filled_percent: Known::Is(100),
+        ..PrintSettings::NOT_SAID
+    })),
+    method: Known::NotSaid,
+    conditioning: Known::NotSaid,
+    treated: Known::Is(Treated::No),
+    water: Known::NotSaid,
+    temperature: Known::Is(Temperature::ROOM),
+    bars: Known::Is(3),
+};
+let each = |mpa: [f64; 3]| -> Result<_, bloodcad::Fault> {
+    let bars = mpa.map(|x| Positive::new(Pressure::mpa(x)));
+    Ok(Values::Each(bars.into_iter().collect::<Result<_, _>>()?))
+};
+let crossed = Pulled::InLayers(Known::Is(LineWay::Crossed));
+let product = Product {
+    maker: "Somebody".into(),
+    line: "PLA Example".into(),
+    grade: Known::NotSaid,
+    variant: Known::NotSaid,
+    sku: Known::NotSaid,
+    revision: Known::NotSaid,
+};
+let profile = Arc::new(Profile::new(
+    "my-pla",
+    ProfileKind::Users(product),
+    vec![
+        bars(Property::Strength(crossed.clone(), each([44.0, 45.0, 46.0])?)),
+        bars(Property::Strength(Pulled::AcrossLayers, each([28.0, 30.0, 32.0])?)),
+        bars(Property::Stiffness(crossed, each([2400.0, 2500.0, 2600.0])?)),
+    ],
+)?);
+
+// an arm on a wall, with 1 kg at its end
+let filament = Filament::new(1, "White PLA", Color::rgb(255, 255, 255))?.with_profile(&profile);
+let long = Solid::block(mm(40.0), mm(12.0), mm(8.0), Point3::ORIGIN)?;
+let arm = Part::new("arm", &long)?.with_filament(&filament);
+let inside = Inside {
+    walls: 3,
+    line_width: Positive::new(mm(0.45))?,
+    lids: Positive::new(mm(1.0))?,
+    filled: 1.0,
+    lines: Lines::Crossed,
+};
+let end = Touch::around((mm(16.0), mm(0.0), mm(4.0)), mm(6.0))?;
+let holding = Holding::load(
+    Force::newtons(9.81),
+    -Direction::Z,
+    vec![end],
+    Service::new(Lasts::Moment, Temperature::ROOM),
+    inside,
+)?
+.held(Touch::face((mm(-20.0), mm(0.0), mm(0.0))));
+
+let design = Design::new(
+    &Printer::unmeasured(),
+    vec![arm.clone()],
+    vec![],
+    vec![Requirement::holds(&arm, holding)?],
+)?;
+let verified = design.verify(&Exceptions::none())?;
+let report = verified.report();
+let answer = report.answers.iter().find(|a| a.subject == Subject::Strength);
+let answer = answer.expect("the design asks for it");
+assert_eq!(answer.verdict, Verdict::Holds);
+assert!(answer.evidence.iter().any(|e| e.contains("notebook, page 12")));
+# Ok(())
+# }
+```
+
+## What to say
+
+Only the safety has a default. It is 2, and every answer shows it.
+
+- **Loads**: `Holding::load`, and `and_load` for more. Each force is spread evenly over the places that it touches. A clip that is bent by a known distance is `Holding::opened`
+- **Supports**: `held` for what is screwed, glued or clamped. `against` for what lies on something stiff, which pushes and never pulls
+- **Service**: how long the load stays, and how warm the part gets. Also whether it stays dry, was annealed, or prints in a way that you know
+- **Inside**: walls, lids and filling, as the slicer is set. Walls and lids carry everything. What the filling may add only widens the range
+- **Which way is up** comes from `Part::with_print`
+
+## Answers
+
+| Verdict | Meaning |
+|---|---|
+| `holds` | The whole range of the stress, times the safety, stays below the careful end of the limit |
+| `fails` | Even the low end is above what bars took on average |
+| `not_clear` | The range crosses a limit, or the evidence is too weak to decide |
+| `not_supported` | The model does not cover the part, or a measurement is missing. The text names it |
+
+`report.json` has the verdict, the range, the weakest place, the assumptions, the filament as its profile names it, each measurement with its source, and each gap. The digest covers the load and the profile.
+
+## What counts as evidence
+
+- Printed bars of the same product, tested like the part is used. A test that was colder, of another variant or of molded bars never carries a `holds`, but still counts against the part
+- The careful end is the lowest of the weakest bar, the average divided by 1.5, and the average less three times the `±`
+- A pull between layers needs bars that were pulled between layers
+- A load that stays needs bars that held one for as long and as warm, and only that long. Strength for a moment says nothing about years
+- `Filament` tells people what to load, and its profile tells what the numbers were measured on. The two may have different names, and the report shows both
+
+## How it works
+
+Tetrahedra lie behind the part in a turned lattice and are cut exactly at its surface, so no mesh has to follow it. The two sides of a slit move on their own. Held places are held at every spot.
+
+The stress of a place is the pull and the bending along a line straight into the material, up to 4 mm long. Across a web that is what beam formulas give, and a sharp corner does not make it endless.
+
+The cells get finer until the answer is clear. A `holds` needs a second lattice, turned another way, that says the same.
+
+### Why this method
+
+| Method | Verdict | Reason |
+|---|---|---|
+| Tetrahedra cut at the surface | taken | No mesher that can fail. Volume, thin walls and slits are exact in any cell size |
+| Cubes, each full or empty | no | Used before. A slit thinner than a cell was glued, and the stress came out at 0.45 to 0.99 of the formula |
+| TetGen, Gmsh, CGAL meshes | no | AGPL and GPL do not fit Apache-2.0 |
+| Netgen, Mmg | no | LGPL in C++, which every user would have to build and link |
+| fTetWild | no | Its surface may be off by a tolerance, which closes thin slits. C++ and GMP |
+
+One system of 57,684 numbers, on one thread with the same order of elimination:
+
+| Library | License | Time | Memory | Rest |
+|---|---|---|---|---|
+| faer 0.24.4 | MIT | 0.9 s | 0.5 GB | 6e-14 |
+| faer, column by column | MIT | 29 s | 0.7 GB | 1e-13 |
+| sprs-ldl 0.10 | LGPL-2.1 | 37 s | 0.9 GB | 2e-13 |
+| nalgebra-sparse 0.12 | Apache-2.0 | 47 s | 1.2 GB | 2e-13 |
+
+CHOLMOD and UMFPACK were not measured, as their fast parts are under the GPL.
+
+### How sure the range is
+
+- **By mathematics**: the volume in every cell, and that a coarse lattice never makes the part softer than it is, as long as every place that is held stays held
+- **By comparison only**: how far off a stress is. It comes from the jumps between cells and from the pull on walls that a cell glues, each weighed by a second solve for that place. The factors were set on parts with known answers and are no proof
+
+## Not covered
+
+- A part that turns by more than 14 degrees under its load, or that may jump aside like a thin rod
+- Walls thinner than two printed lines
+- Parts in pieces or with several bodies, wear, shocks, loads that come and go many times, light and chemicals
+- What the slicer does in fact: seams, gaps, supports, or a print that is worse than the bars were
