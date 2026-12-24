@@ -474,11 +474,11 @@ fn a_sheet_of_about_a_speck_can_count_as_nothing_in_one_order_only() {
         );
         [one.union(&other), other.union(&one)]
     };
-    let thin = sheets(1.3 * SPECK).map(|s| s.map(|s| s.volume() > 0.0));
+    let thin = sheets(1.1 * SPECK).map(|s| s.map(|s| s.volume() > 0.0));
     let nothing =
         |r: &Result<bool, ShapeError>| matches!(r, Err(e) if e.kind == ShapeErrorKind::Nothing);
     assert!(nothing(&thin[0]) && thin[1] == Ok(true), "{thin:?}");
-    for thick in [3.0 * SPECK, 10.0 * SPECK] {
+    for thick in [1.5 * SPECK, 3.0 * SPECK, 10.0 * SPECK] {
         for both in sheets(thick) {
             assert!(both.is_ok(), "{thick}: {both:?}");
         }
