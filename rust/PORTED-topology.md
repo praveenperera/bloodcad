@@ -85,6 +85,8 @@ and 95 shafts had a wrong or missing feature with the port of Blood. Now none ha
 
 - An arc that runs into a flat piece of the length of one facet is not found, since the end of an ellipse looks the same
 - With facets of about 8 degrees, one ring can come out as two faces with the same surface
+- A surface named as sure can hold a facet or two of its neighbor: 6 of 2,400 generated files (`stress shown all 40001 200`), with those
+  facets at most 0.0033 mm off the surface
 
 ## Measuring
 
