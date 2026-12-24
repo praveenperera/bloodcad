@@ -1,9 +1,9 @@
 //! A body as flat faces with clear borders, the way a STEP file describes it
 
-mod border;
+pub(super) mod border;
 mod face;
-mod groups;
-mod mesh;
+pub(super) mod groups;
+pub(super) mod mesh;
 mod sides;
 mod wall;
 
@@ -11,14 +11,15 @@ use std::collections::HashMap;
 
 use bloodcad_kernel::{Color, FaceNumber, PointId, Solid, Table, Triangle, V3};
 
-use self::groups::{Group, Join};
+pub(super) use self::face::{MOST_CORNERS, axes};
+use self::groups::{Group, Groups, Join};
 use self::mesh::FlatMesh;
 use super::write::StepWriteError::{self, TooThin};
 
 /// How far a face or an edge of a file may be from the solid, in mm. Programs that read the file
 /// take places within this for one, and it is the usual number, since some of them do not look at
 /// what the file says about it
-const SLACK: f64 = 1e-7;
+pub(super) const SLACK: f64 = 1e-7;
 
 /// How far a triangle may leave the plane of its face, and a point the edge that leaves it out.
 /// Rounding adds a little more
@@ -72,9 +73,9 @@ pub(super) enum Anchor {
 
 /// A plane as a point of it and the way out of the material, of length one
 #[derive(Clone, Copy, Debug)]
-struct Flat {
-    through: V3,
-    outward: V3,
+pub(super) struct Flat {
+    pub(super) through: V3,
+    pub(super) outward: V3,
 }
 
 /// A place that keeps a face from being a clear piece of a plane
@@ -250,24 +251,46 @@ impl FlatMesh {
         })
     }
 
+    /// The faces around the outside, and then those around each hollow
+    ///
+    /// Open CASCADE puts a shell together again from its faces, and looks through all that are left
+    /// for each one that touches none before it. Large parts take it minutes without this order
+    pub(super) fn grouped_shells(
+        &self,
+        groups: &Groups,
+    ) -> Result<Vec<Vec<Group>>, StepWriteError> {
+        let shells = self.shells()?;
+        let mut made: Vec<Vec<Group>> = vec![Vec::new(); shells.count];
+        let mut is_done = Table::filled(groups.len(), false);
+        for t in shells.order {
+            let group = groups.of[t];
+            if !is_done[group] {
+                is_done[group] = true;
+                made[shells.of[t]].push(group);
+            }
+        }
+        Ok(made)
+    }
+
+    /// Where the plane of a face goes through in the file
+    pub(super) fn anchor_place(&self, at: Anchor) -> V3 {
+        match at {
+            Anchor::Corner(p) => self.points[p],
+            Anchor::Place(p) => p,
+        }
+    }
+
     /// Puts the proven faces into their shells
     fn into_body(
         self,
-        groups: &groups::Groups,
+        groups: &Groups,
         mut faces: Table<Group, Option<FlatFace>>,
         off: f64,
     ) -> Result<FlatBody, StepWriteError> {
-        let shells = self.shells()?;
-        let mut made: Vec<Vec<FlatFace>> = Vec::new();
-        made.resize_with(shells.count, Vec::new);
-        // Open CASCADE puts a shell together again from its faces, and looks through all that are
-        // left for each one that touches none before it. Large parts take it minutes without this
-        // order
-        for t in shells.order {
-            if let Some(face) = faces[groups.of[t]].take() {
-                made[shells.of[t]].push(face);
-            }
-        }
+        let shells = self.grouped_shells(groups)?.into_iter();
+        let mut made: Vec<Vec<FlatFace>> = shells
+            .map(|own| own.into_iter().filter_map(|g| faces[g].take()).collect())
+            .collect();
         let hollows = made.split_off(1);
         Ok(FlatBody {
             points: self.points,

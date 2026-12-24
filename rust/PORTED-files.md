@@ -54,11 +54,32 @@ same bytes for all of them, and refuse the same 292 solids at the same places. O
 order of its faces: the body touches itself along an edge, and there Blood goes on over the wrong one of the two faces across. The short form for very large parts gives the same
 bytes too, for 8,790 files.
 
+That is `RoundFaces::Facets`, which writes every curved surface as flat facets, as Blood does.
+
 - **An assembly is a `StepGroup`**, a tree of parts and groups. `AssemblyNode` of Blood is not ported yet. Where it comes, a node
   with a shape and children becomes a group with both, as `an_assembly_keeps_its_groups_and_leaves_out_empty_ones` shows
 - **A group with nothing but one part that stays in its place is written as that part**, also at the top of an assembly. Blood does
   this for lists of parts only
 - **Where a body touches itself along an edge**, the face across is the one that the solid knows. Blood takes the last of the two
+
+### Exact round faces in a STEP file
+
+New here: `RoundFaces::Exact`, which `StepAssembly` and `write_step` use, writes cylinders, cones, balls and rings as one exact face
+each. Blood has only flat faces in its files, so a CAD program cannot read a diameter from them. `CurvedFaces` counts both kinds.
+
+- **From facets back to edges.** The solid keeps the surface of each facet. The writer joins facets to faces, finds the exact curve
+  between each two of them, and moves the corners onto it: a line, a circle, an ellipse or a hyperbola, or a cubic spline that is
+  within 0.00000005 mm of both surfaces where two round ones cross
+- **The kernel proves the result.** `TrimmedBody::to_solid` makes a solid of the exact body as a reader does, and it has to have the
+  volume, the shells and the tunnels of the part. Flat faces also pass the proof of the flat form
+- **A face that does not fit stays facets**, and the others stay exact: a wall along a drawn curve, a hole that touches another edge
+  or comes within 0.0002 mm of one, or an arc that goes past the edge beside it, which its facets did not. The last one was found by
+  reading random files with finer facets
+- **Refusals stay the same**, since the flat form is made first
+- A file above 45 MB gets the short form with facets
+
+Of the exact files of 160 random parts, both engines read all, and list the same sizes but for the better rows below. Open CASCADE
+finds all of them valid, with the same volumes to 0.0004 mm times the area.
 
 ### Reading STEP files
 
@@ -91,6 +112,7 @@ The listing of the same random files is the same text in both engines, but for t
 - **Holes, shafts and flats come from the engine's own finder**, which models use too, and not from a second one. Two flush faces count
   as one, a groove all around parts a shaft, a slot that is open at an edge is a slot and not half of a hole, and a hole with a chamfer
   says so
+- **How far around a hole goes is measured on its circle**, not counted in facets: 219 of 360 degrees where Blood says 225
 - A damaged record is told in words with its line, and not as the name of an error in the code
 - A body is asked for with `find_body`, which gives a number that is right, or says which bodies there are
 

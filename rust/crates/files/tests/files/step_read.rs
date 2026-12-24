@@ -6,8 +6,8 @@ use bloodcad_files::ImportErrorKind::{
     BadNumber, BadSyntax, BadUnit, Cycle, Empty, Missing, TooDeep, TooMany, Truncated, Unsupported,
 };
 use bloodcad_files::{
-    FilePlace, ImportErrorKind, PartName, StepChild, StepFault, StepGroup, StepMissing, StepModel,
-    StepPart, read_step, write_step,
+    FilePlace, ImportErrorKind, PartName, RoundFaces, StepChild, StepFault, StepGroup, StepMissing,
+    StepModel, StepPart, read_step, write_step,
 };
 use bloodcad_kernel::ShapeErrorKind::InsideOut;
 use bloodcad_kernel::{
@@ -235,7 +235,7 @@ fn what_bloodcad_writes_comes_back_the_same() {
         }),
     ];
     let name = part("all");
-    let file = write_step(&StepGroup { name, children }).unwrap();
+    let file = write_step(&StepGroup { name, children }, RoundFaces::Facets).unwrap();
     let m = read(file.text()).unwrap();
     let told: Vec<_> = m
         .bodies

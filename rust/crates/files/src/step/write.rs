@@ -1,8 +1,11 @@
 //! What goes into a STEP file, and the choice of its form
 
-use bloodcad_kernel::{Color, FaceNumber, Painted, Placement, Table, V3, in_parallel};
+use bloodcad_kernel::{
+    Color, FaceNumber, InspectError, Painted, Placement, Solid, Table, V3, in_parallel,
+};
 use thiserror::Error;
 
+use super::exact::{ExactBody, Rounds};
 use super::flat::{FlatBody, FlatFace};
 use super::lines::Lines;
 use crate::PartName;
@@ -24,6 +27,31 @@ pub enum StepWriteError {
     /// read STEP files take places so close to each other for one
     #[error("a wall, a slit or an edge is too thin for a STEP file, near {0:?}")]
     TooThin(V3),
+    /// The faces of a part cannot be told, which happens when the budget of the run is used up
+    #[error(transparent)]
+    Faces(#[from] InspectError),
+}
+
+/// What becomes of the round faces of a solid in a STEP file
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RoundFaces {
+    /// Cylinders, cones, balls and rings, wherever their borders allow it
+    #[default]
+    Exact,
+    /// The flat facets of the solid
+    Facets,
+}
+
+/// How many curved surfaces of the solids a STEP file has in each way
+///
+/// A surface counts once for every piece of it that hangs together and has one color. The faces of
+/// a solid from a mesh have no known surface, so they are not among them
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CurvedFaces {
+    /// Exact cylinders, cones, balls and rings, with the radius of the solid
+    pub exact: usize,
+    /// The ones that are flat facets, as fine as the tolerance of the solid
+    pub facets: usize,
 }
 
 /// How a STEP file describes the flat faces of a body
@@ -39,7 +67,8 @@ pub enum StepForm {
 
 /// A finished STEP file, and what is in it
 ///
-/// All faces are flat. A round hole is a ring of narrow flat faces in the file, just as in the solid
+/// A round hole is a cylinder in the file where its edges can be exact too, and else a ring of narrow
+/// flat faces, just as in the solid. `curved` counts both
 #[derive(Clone, Debug)]
 pub struct StepFile {
     pub(super) text: String,
@@ -49,8 +78,10 @@ pub struct StepFile {
     pub bodies: usize,
     /// Faces of all bodies. Triangles that lie in one plane and have one color are one face
     pub faces: usize,
-    /// How far a corner of the solid is from the faces and edges in the file at most, in mm. It is
-    /// never more than 0.0000001 mm
+    /// What became of the curved surfaces
+    pub curved: CurvedFaces,
+    /// How far an edge is from the faces beside it at most, in mm, or in a body without exact round
+    /// faces a corner of the solid from the faces and edges. It is never more than 0.0000001 mm
     pub off: f64,
 }
 
@@ -102,7 +133,19 @@ pub enum StepChild<'a> {
 pub(super) struct Shape<'a> {
     pub(super) name: PartName,
     pub(super) paint: &'a Painted,
-    pub(super) bodies: Vec<FlatBody>,
+    pub(super) bodies: Vec<Body>,
+}
+
+/// A body in the ways that the file can describe it
+pub(super) struct Body {
+    flat: FlatBody,
+    rounds: Rounds,
+}
+
+/// The way that one form of the file describes a body
+pub(super) enum Shown<'a> {
+    Flat(&'a FlatBody),
+    Exact(&'a ExactBody),
 }
 
 /// What goes to a place: a shape by its number, or a group with something in it
@@ -123,19 +166,22 @@ pub(super) struct Placed {
 
 /// A solid as a STEP file in millimeters, to open it in a CAD program
 ///
-/// Every separate body is a solid of its own in the file, and hollows stay hollow. Curves are flat
-/// facets, as fine as the tolerance of the solid. Several parts, or one at several places, make an
+/// Every separate body is a solid of its own in the file, and hollows stay hollow. Several parts, or one at several places, make an
 /// assembly called like the group. A single part that stays where it is needs none. Groups without
 /// any part are left out. Fails with `Empty` when nothing is left, and with `TooThin` for a solid
 /// that programs could not read right
-pub fn write_step(group: &StepGroup) -> Result<StepFile, StepWriteError> {
-    write_within(group, MOST_LONG)
+pub fn write_step(group: &StepGroup, round: RoundFaces) -> Result<StepFile, StepWriteError> {
+    write_within(group, round, MOST_LONG)
 }
 
 /// The same with `most` bytes for the long form
-fn write_within(group: &StepGroup, most: usize) -> Result<StepFile, StepWriteError> {
+fn write_within(
+    group: &StepGroup,
+    round: RoundFaces,
+    most: usize,
+) -> Result<StepFile, StepWriteError> {
     let mut shapes = Vec::new();
-    let mut root = node_of(group, &mut shapes)?.ok_or(StepWriteError::Empty)?;
+    let mut root = node_of(group, round, &mut shapes)?.ok_or(StepWriteError::Empty)?;
     // a single part needs no assembly around it, unless it goes somewhere else
     if let Node::Group { children, .. } = &root
         && let [
@@ -150,10 +196,10 @@ fn write_within(group: &StepGroup, most: usize) -> Result<StepFile, StepWriteErr
         root = Node::Shape(0);
     }
     let bodies = || shapes.iter().flat_map(|s: &Shape| &s.bodies);
-    let faces = bodies().map(FlatBody::face_count).sum();
+    let faces = |form| -> usize { bodies().map(|b| b.shown(form).face_count()).sum() };
     let mut form = StepForm::Edges;
     let mut text = None;
-    if faces * LONG_FACE <= most {
+    if faces(form) * LONG_FACE <= most {
         text = Some(Lines::write(&shapes, &root, form)).filter(|t| t.len() <= most);
     }
     let text = text.unwrap_or_else(|| {
@@ -164,14 +210,22 @@ fn write_within(group: &StepGroup, most: usize) -> Result<StepFile, StepWriteErr
         text,
         form,
         bodies: bodies().count(),
-        faces,
-        off: bodies().fold(0.0, |most, b| most.max(b.off)),
+        faces: faces(form),
+        curved: bodies().fold(CurvedFaces::default(), |sum, b| {
+            let own = b.curved(form);
+            CurvedFaces {
+                exact: sum.exact + own.exact,
+                facets: sum.facets + own.facets,
+            }
+        }),
+        off: bodies().fold(0.0, |most, b| most.max(b.shown(form).off())),
     })
 }
 
 /// The group with everything in it, or nothing where no part is
 fn node_of<'a>(
     group: &StepGroup<'a>,
+    round: RoundFaces,
     shapes: &mut Vec<Shape<'a>>,
 ) -> Result<Option<Node>, StepWriteError> {
     let mut children = Vec::new();
@@ -183,7 +237,7 @@ fn node_of<'a>(
                 shapes.push(Shape {
                     name: part.name.clone(),
                     paint: part.shape,
-                    bodies: bodies_of(part.shape)?,
+                    bodies: bodies_of(part.shape, round)?,
                 });
                 children.extend(part.places.iter().map(|&place| Placed {
                     name: part.name.clone(),
@@ -192,7 +246,7 @@ fn node_of<'a>(
                 }));
             }
             StepChild::Group(group, place) => {
-                children.extend(node_of(group, shapes)?.map(|node| Placed {
+                children.extend(node_of(group, round, shapes)?.map(|node| Placed {
                     name: group.name.clone(),
                     place: *place,
                     node,
@@ -204,7 +258,7 @@ fn node_of<'a>(
     Ok((!children.is_empty()).then_some(Node::Group { name, children }))
 }
 
-fn bodies_of(paint: &Painted) -> Result<Vec<FlatBody>, StepWriteError> {
+fn bodies_of(paint: &Painted, round: RoundFaces) -> Result<Vec<Body>, StepWriteError> {
     let solid = paint.solid();
     // the bodies of a solid keep the numbers of its faces
     let mut colors: Table<FaceNumber, Option<Color>> = Table::filled(solid.face_count(), None);
@@ -212,27 +266,83 @@ fn bodies_of(paint: &Painted) -> Result<Vec<FlatBody>, StepWriteError> {
     for (t, &face) in solid.face_numbers().numbered() {
         colors[face] = shown[t];
     }
-    in_parallel(&solid.bodies(), |body| FlatBody::of(body, &colors))
+    in_parallel(&solid.bodies(), |body| Body::of(body, &colors, round))
         .into_iter()
         .collect()
 }
 
-impl FlatBody {
+impl Body {
+    fn of(
+        solid: &Solid,
+        colors: &Table<FaceNumber, Option<Color>>,
+        round: RoundFaces,
+    ) -> Result<Self, StepWriteError> {
+        // the flat faces also tell a wall that is too thin, which no form of the file can have
+        let flat = FlatBody::of(solid, colors)?;
+        let rounds = Rounds::of(solid, colors, round)?;
+        Ok(Self { flat, rounds })
+    }
+
+    pub(super) fn shown(&self, form: StepForm) -> Shown<'_> {
+        match (&self.rounds, form) {
+            (Rounds::Exact(body), StepForm::Edges) => Shown::Exact(body),
+            _ => Shown::Flat(&self.flat),
+        }
+    }
+
+    fn curved(&self, form: StepForm) -> CurvedFaces {
+        match (&self.rounds, form) {
+            (Rounds::Exact(body), StepForm::Edges) => body.curved,
+            (Rounds::Exact(body), StepForm::Corners) => CurvedFaces {
+                exact: 0,
+                facets: body.curved.exact + body.curved.facets,
+            },
+            (&Rounds::Facets(facets), _) => CurvedFaces { exact: 0, facets },
+        }
+    }
+}
+
+impl Shown<'_> {
     fn face_count(&self) -> usize {
-        self.outside.len() + self.hollows.iter().map(Vec::len).sum::<usize>()
+        match self {
+            Self::Flat(b) => b.outside.len() + b.hollows.iter().map(Vec::len).sum::<usize>(),
+            Self::Exact(b) => b.body.faces.len(),
+        }
+    }
+
+    pub(super) fn has_hollows(&self) -> bool {
+        match self {
+            Self::Flat(b) => !b.hollows.is_empty(),
+            Self::Exact(b) => b.shells.len() > 1,
+        }
+    }
+
+    fn off(&self) -> f64 {
+        match self {
+            Self::Flat(b) => b.off,
+            Self::Exact(b) => b.off,
+        }
     }
 
     /// The color that all faces have, if they have one
     pub(super) fn only_color(&self) -> Option<Color> {
-        let faces = || self.outside.iter().chain(self.hollows.iter().flatten());
-        let first = faces().next().and_then(|f: &FlatFace| f.color)?;
-        faces().all(|f| f.color == Some(first)).then_some(first)
+        fn only(mut colors: impl Iterator<Item = Option<Color>>) -> Option<Color> {
+            let first = colors.next()??;
+            colors.all(|c| c == Some(first)).then_some(first)
+        }
+        match self {
+            Self::Flat(b) => {
+                let faces = b.outside.iter().chain(b.hollows.iter().flatten());
+                only(faces.map(|f: &FlatFace| f.color))
+            }
+            Self::Exact(b) => only(b.colors.iter().copied()),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use bloodcad_kernel::{BoxPosition, ORIGIN, RingOptions, Solid, block, sphere, v3};
+    use bloodcad_kernel::{BoxPosition, ORIGIN, RingOptions, block, sphere, v3};
 
     use super::*;
 
@@ -245,7 +355,7 @@ mod tests {
             places: vec![Placement::STILL],
         };
         let children = vec![StepChild::Part(part)];
-        write_within(&StepGroup { name, children }, most).unwrap()
+        write_within(&StepGroup { name, children }, RoundFaces::Facets, most).unwrap()
     }
 
     fn brick(x: f64, y: f64, z: f64, at: V3) -> Solid {
