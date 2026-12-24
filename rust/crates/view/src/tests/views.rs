@@ -220,7 +220,7 @@ fn rows_of_pictures_become_one_and_a_brief_sheet_has_the_two_corners_and_the_cut
     let (one, two) = (picture(View::Corner, 1000), picture(View::Top, NARROWEST));
     let all = stacked(&[vec![one.clone()], vec![two.clone(), two.clone()]]).unwrap();
     assert_eq!(all.width(), 2 * NARROWEST);
-    assert_eq!(all.height(), one.height() + two.height() + 1);
+    assert_eq!(all.height(), one.height() + two.height());
     for (x, y) in [(5, 5), (500, 300), (999, one.height() - 1)] {
         assert_eq!(all.pixel(x, y), one.pixel(x, y));
     }
