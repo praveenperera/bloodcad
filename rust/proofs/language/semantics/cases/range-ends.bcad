@@ -1,0 +1,23 @@
+//# case lowest load=21518g
+//# expect design
+//! A block that carries at least 21518 g
+
+/// What it carries
+input load: Mass = 22kg in 21518g..=30kg
+
+fn build() -> Result<Design> {
+    ensure(load >= 21518g, "the load is below its range")?
+    design(parts: [part("block", box(width: 10mm, depth: 10mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case highest load=-21518g
+//# expect design
+//! The same with the signs turned around
+
+/// What it carries
+input load: Mass = -22kg in -30kg..=-21518g
+
+fn build() -> Result<Design> {
+    ensure(load <= -21518g, "the load is above its range")?
+    design(parts: [part("block", box(width: 10mm, depth: 10mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}

@@ -1,0 +1,57 @@
+//# case same-limit-twice
+//# told
+//! A lid with two limits of one kind, of which one fails
+
+fn build() -> Result<Design> {
+    let lid = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    design(parts: [lid], requirements: [volume_at_most(lid, 5000mm3)?, volume_at_most(lid, 100mm3)?])
+}
+
+//# case same-fit-twice
+//# told
+//! Two fits of one kind for one gap
+
+fn build() -> Result<Design> {
+    let a = part("a", box(width: 10mm, depth: 10mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    let b = part("b", box(width: 10mm, depth: 10mm, height: 10mm, center: (12mm, 0mm, 5mm))?)?
+    design(parts: [a, b], fits: [clearance(a, b, gap: 2mm)?, clearance(b, a, gap: 1mm)?])
+}
+
+//# case a-range-is-no-repetition
+//# expect design
+//# answer volume-at-least:lid holds
+//# answer volume-at-most:lid fails
+//! A lid with a least and a most
+
+fn build() -> Result<Design> {
+    let lid = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    design(parts: [lid], requirements: [volume_at_least(lid, 3000mm3)?, volume_at_most(lid, 3500mm3)?])
+}
+
+//# case bodies-with-names
+//# expect design
+//# answer body-width:sign/first fails
+//# answer body-width:sign/second fails
+//# answer body-width:sign/wide holds
+//! Three bodies of one part, two of them too narrow
+
+fn block(name: Text, depth: Length, y: Length) -> Result<Body> {
+    let solid = box(width: 20mm, depth, height: 5mm, center: (0mm, y, 2.5mm))?
+    body(name, solid, filament(slot: 1, name: "white", color: rgb(240, 240, 240))?)
+}
+
+fn build() -> Result<Design> {
+    let bodies = [block("first", depth: 1mm, y: 0mm)?, block("wide", depth: 5mm, y: 10mm)?, block("second", depth: 1.2mm, y: 20mm)?]
+    design(parts: [part_of_bodies("sign", bodies, pieces: 3, least_width: 2mm)?])
+}
+
+//# case pieces-without-names
+//# expect design
+//# answer body-gap:row fails | (5.025, | (15.08,
+//! Three pieces of one body, both gaps too narrow
+
+fn build() -> Result<Design> {
+    let block = box(width: 10mm, depth: 10mm, height: 5mm, center: (0mm, 0mm, 2.5mm))?
+    let row = block.join(block.moved((10.05mm, 0mm, 0mm))?)?.join(block.moved((20.11mm, 0mm, 0mm))?)?
+    design(parts: [part("row", row, pieces: 3)?])
+}

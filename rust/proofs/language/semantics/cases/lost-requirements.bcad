@@ -1,0 +1,83 @@
+//# case field
+//# told
+//! A model
+
+struct Lid { part: Part, light: Requirement }
+
+fn lid() -> Result<Lid> {
+    let own = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    Lid(part: own, light: volume_at_most(own, 1cm3)?)
+}
+
+fn build() -> Result<Design> {
+    let lid = lid()?
+    design(parts: [lid.part])
+}
+
+//# case parameter
+//# told
+//! A model
+
+fn whole(own: Part, light: Requirement) -> Result<Design> {
+    design(parts: [own])
+}
+
+fn build() -> Result<Design> {
+    let own = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    whole(own, light: volume_at_most(own, 1cm3)?)
+}
+
+//# case counted-list
+//# told
+//! A model
+
+fn build() -> Result<Design> {
+    let own = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    let light = [volume_at_most(own, 1cm3)?]
+    dbg(light.len())
+    design(parts: [own])
+}
+
+//# case fit-in-a-field
+//# told
+//! A model
+
+struct Pair { parts: List<Part>, fit: PartFit }
+
+fn pair() -> Result<Pair> {
+    let a = part("a", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    let b = part("b", box(width: 10mm, depth: 10mm, height: 10mm, center: (30mm, 0mm, 5mm))?)?
+    Pair(parts: [a, b], fit: fit_of(a, b, .Sliding, pulled: Z * 1mm)?)
+}
+
+fn build() -> Result<Design> {
+    let pair = pair()?
+    design(parts: pair.parts)
+}
+
+//# case tuple
+//# told
+//! A model
+
+fn lid() -> Result<(Part, Requirement)> {
+    let own = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    (own, volume_at_most(own, 1cm3)?)
+}
+
+fn build() -> Result<Design> {
+    let (own, _) = lid()?
+    design(parts: [own])
+}
+
+//# case field-of-a-call
+//# told
+//! A model
+
+struct Kit { design: Design, more: List<Requirement> }
+fn kit() -> Result<Kit> {
+    let own = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    Kit(design: design(parts: [own])?, more: [volume_at_most(own, 1cm3)?])
+}
+
+fn build() -> Result<Design> { kit()?.design }
+

@@ -1,0 +1,408 @@
+//! Models in files, each with what has to come of it
+//!
+//! A file holds any number of cases:
+//!
+//! ```text
+//! //# case NAME [SIZE=VALUE ..] [steps=N] [ms=N] [mb=N] [peak=N]
+//! //# expect LINE
+//! the text of the model
+//! ```
+//!
+//! The lines behind `expect` are the ones of [`told`]. Lines of `dbg` are part of them. A case from the core of the language has lines
+//! behind `says` instead, which leave out places and warnings. `//# told` alone asks for a warning or an error, whichever
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use bloodcad::{Budget, Design, Exceptions, Printer, Report};
+use bloodcad_lang::source::Source;
+use bloodcad_lang::{FileName, Job, Limits, Outcome, run};
+use color_eyre::eyre::{Context, Result, bail};
+
+/// One model with what has to come of it
+pub struct Case {
+    /// What messages call it
+    pub name: String,
+    pub sizes: Vec<(String, String)>,
+    pub limits: Limits,
+    expected: Vec<String>,
+    /// The same without places, warnings and the text before a value, for programs that nobody wrote by hand
+    said: Vec<String>,
+    /// The most megabytes that the program may have taken after it, however short
+    peak: Option<u64>,
+    /// Whether it is enough that anything at all is said, as nobody knows yet in which words
+    is_told: bool,
+    /// Answers that the report has to have, each of them once
+    answers: Vec<Wanted>,
+    /// The text of the model
+    pub text: String,
+}
+
+/// The cases of a file. One without any mark is a single model that has to be accepted
+pub fn read(path: &Path) -> Result<Vec<Case>> {
+    let text = std::fs::read_to_string(path).wrap_err_with(|| path.display().to_string())?;
+    let mut cases: Vec<Case> = Vec::new();
+    for line in text.lines() {
+        if let Some(head) = line.strip_prefix("//# case ") {
+            cases.push(headed(head)?);
+            continue;
+        }
+        let Some(case) = cases.last_mut() else {
+            if line.starts_with("//#") {
+                bail!(
+                    "{}: a line for a case before the first case",
+                    path.display()
+                );
+            }
+            cases.push(Case {
+                name: path.display().to_string(),
+                sizes: Vec::new(),
+                limits: Limits::default(),
+                expected: vec!["design".into()],
+                said: Vec::new(),
+                is_told: false,
+                peak: None,
+                answers: Vec::new(),
+                text: format!("{line}\n"),
+            });
+            continue;
+        };
+        if let Some(own) = line.strip_prefix("//# expect ") {
+            case.expected.push(own.into());
+        } else if let Some(own) = line.strip_prefix("//# says ") {
+            case.said.push(own.into());
+        } else if let Some(own) = line.strip_prefix("//# answer ") {
+            case.answers.push(Wanted::read(own)?);
+        } else if line == "//# told" {
+            case.is_told = true;
+        } else {
+            case.text.push_str(line);
+            case.text.push('\n');
+        }
+    }
+    Ok(cases)
+}
+
+fn headed(head: &str) -> Result<Case> {
+    let mut words = head.split(' ');
+    let name = words.next().unwrap_or_default().to_string();
+    let mut limits = Limits::default();
+    let mut peak = None;
+    let mut sizes = Vec::new();
+    for word in words {
+        let Some((key, value)) = word.split_once('=') else {
+            bail!("{name}: `{word}` is no size");
+        };
+        match key {
+            "steps" => limits.steps = value.parse()?,
+            "peak" => peak = Some(value.parse()?),
+            "mb" => limits.memory = 1_000_000 * value.parse::<u64>()?,
+            "ms" => limits.time = Duration::from_millis(value.parse()?),
+            _ => sizes.push((key.into(), value.into())),
+        }
+    }
+    Ok(Case {
+        name,
+        sizes,
+        limits,
+        expected: Vec::new(),
+        said: Vec::new(),
+        is_told: false,
+        peak,
+        answers: Vec::new(),
+        text: String::new(),
+    })
+}
+
+/// An answer that a report has to have, as `//# answer ID VERDICT | words | words`
+struct Wanted {
+    id: String,
+    verdict: String,
+    /// What its text has to name
+    words: Vec<String>,
+}
+
+impl Wanted {
+    fn read(line: &str) -> Result<Self> {
+        let mut pieces = line.split(" | ");
+        let head = pieces.next().unwrap_or_default();
+        let Some((id, verdict)) = head.split_once(' ') else {
+            bail!("`{line}` is no answer");
+        };
+        Ok(Self {
+            id: id.into(),
+            verdict: verdict.into(),
+            words: pieces.map(String::from).collect(),
+        })
+    }
+
+    /// What is wrong with a report about it
+    fn missing(&self, report: &Report) -> Option<String> {
+        let own: Vec<_> = report
+            .answers
+            .iter()
+            .filter(|answer| answer.id() == self.id)
+            .collect();
+        let [answer] = own.as_slice() else {
+            return Some(format!("{} answers are called {}", own.len(), self.id));
+        };
+        let found = answer.verdict.as_str();
+        if found != self.verdict {
+            return Some(format!(
+                "{} is `{found}` and not `{}`",
+                self.id, self.verdict
+            ));
+        }
+        let word = self
+            .words
+            .iter()
+            .find(|word| !answer.text.contains(word.as_str()))?;
+        Some(format!(
+            "{} does not name `{word}`: {}",
+            self.id, answer.text
+        ))
+    }
+}
+
+/// What is wrong with the answers about the design of a case
+fn unanswered(case: &Case, design: Option<Design>) -> Vec<String> {
+    if case.answers.is_empty() {
+        return Vec::new();
+    }
+    let Some(design) = design else {
+        return vec!["there is no design to answer for".into()];
+    };
+    let report = match design.verify(&Exceptions::none()) {
+        Ok(verified) => verified.report().clone(),
+        Err(refused) => refused.report,
+    };
+    case.answers
+        .iter()
+        .filter_map(|own| own.missing(&report))
+        .collect()
+}
+
+/// Runs a text with its sizes
+pub fn outcome(source: &Source, sizes: &[(String, String)], limits: Limits) -> Outcome {
+    let folder = Path::new(source.name()).parent().map(Path::to_path_buf);
+    let folder = folder.unwrap_or_default();
+    let read = |name: FileName<'_>| match name {
+        FileName::OfModel(path) => std::fs::read(folder.join(path)),
+        FileName::OfCaller(path) => std::fs::read(path),
+    };
+    run(&Job {
+        source,
+        sizes,
+        printer: Printer::unmeasured(),
+        limits,
+        read: &read,
+    })
+}
+
+/// What came of a run, in lines that are the same whenever the same came of it
+pub fn told(source: &Source, outcome: &Outcome) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for problem in &outcome.checked.problems {
+        let place = source.place(problem.span.start);
+        let severity = if problem.is_error() {
+            "error"
+        } else {
+            "warning"
+        };
+        let code = problem.code_text();
+        lines.push(format!("{severity} {code} {}:{}", place.line, place.column));
+    }
+    lines.extend(
+        outcome
+            .log
+            .iter()
+            .map(|(_, text)| format!("dbg {}", text.replace('\n', "\\n"))),
+    );
+    if outcome.design.is_some() {
+        lines.push("design".into());
+    }
+    lines
+}
+
+/// What came of a run, in the words of a program that `says` what it does
+fn said(source: &Source, outcome: &Outcome) -> Vec<String> {
+    let is_refused = outcome.checked.is_refused() && outcome.run_time.is_zero();
+    if is_refused {
+        return vec!["refused".into()];
+    }
+    let mut lines: Vec<String> = Vec::new();
+    for (_, text) in &outcome.log {
+        lines.push(format!(
+            "dbg {}",
+            text.rsplit(" = ").next().unwrap_or_default()
+        ));
+    }
+    for line in told(source, outcome) {
+        if let Some(problem) = line.strip_prefix("error ") {
+            lines.push(format!(
+                "error {}",
+                problem.split(' ').next().unwrap_or_default()
+            ));
+        }
+    }
+    lines
+}
+
+/// Everything that a run says, with its hints, and what the checks say about the design
+fn everything(source: &Source, case: &Case) -> String {
+    let outcome = outcome(source, &case.sizes, case.limits);
+    let mut all: Vec<String> = outcome
+        .checked
+        .problems
+        .iter()
+        .map(|problem| problem.render(source))
+        .collect();
+    all.extend(told(source, &outcome));
+    if let Some(design) = outcome.design {
+        all.push(design.digest().to_string());
+        let judged = Budget::new().run(|| Ok(design.verify(&Exceptions::none())));
+        all.push(match judged {
+            Ok(Ok(verified)) => format!("verified\n{}", verified.report()),
+            Ok(Err(refused)) => format!("refused\n{}", refused.report),
+            Err(fault) => format!("stopped {fault}"),
+        });
+    }
+    all.join("\n")
+}
+
+fn files_of(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    for path in paths {
+        if path.is_dir() {
+            for entry in std::fs::read_dir(path)? {
+                let own = entry?.path();
+                if own.extension().is_some_and(|end| end == "bcad") {
+                    files.push(own);
+                }
+            }
+        } else {
+            files.push(path.clone());
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+/// The cases of all files, and of all files in folders
+pub fn read_all(paths: &[PathBuf]) -> Result<Vec<Case>> {
+    let mut all = Vec::new();
+    for file in files_of(paths)? {
+        all.extend(read(&file)?);
+    }
+    Ok(all)
+}
+
+/// Runs all cases of all files. Returns how many do not come out as they say
+pub fn run_files(paths: &[PathBuf], only: Option<&str>, show: bool, times: usize) -> Result<usize> {
+    let mut cases = read_all(paths)?;
+    cases.retain(|case| only.is_none_or(|name| case.name == name));
+    if cases.is_empty() {
+        bail!("there is no case in these files");
+    }
+    let mut bad = 0;
+    for case in &cases {
+        let source = Source::new(case.name.clone(), case.text.clone());
+        let result = outcome(&source, &case.sizes, case.limits);
+        let found = told(&source, &result);
+        if !case.said.is_empty() {
+            let found = said(&source, &result);
+            if found != case.said {
+                bad += 1;
+                println!(
+                    "{}: the core says\n  {}\nand the machine\n  {}\n{}",
+                    case.name,
+                    case.said.join("\n  "),
+                    found.join("\n  "),
+                    case.text
+                );
+                for problem in result.checked.problems.iter().filter(|own| own.is_error()) {
+                    println!("{}", problem.render(&source));
+                }
+            }
+            continue;
+        }
+        if case.is_told && !show {
+            if result.checked.problems.is_empty() {
+                bad += 1;
+                println!(
+                    "{}: nothing is said, and this came of it\n  {}",
+                    case.name,
+                    found.join("\n  ")
+                );
+            }
+        } else if show {
+            println!("//# case {}", case.name);
+            for problem in &result.checked.problems {
+                println!("{}", problem.render(&source));
+            }
+            for line in &found {
+                println!("//# expect {line}");
+            }
+        } else if found != case.expected {
+            bad += 1;
+            println!(
+                "{}: expected\n  {}\nfound\n  {}",
+                case.name,
+                case.expected.join("\n  "),
+                found.join("\n  ")
+            );
+        }
+        if !show {
+            let missing = unanswered(case, result.design.clone());
+            bad += usize::from(!missing.is_empty());
+            for problem in missing {
+                println!("{}: {problem}", case.name);
+            }
+        }
+        if let (Some(most), Some(taken)) = (case.peak, peak())
+            && taken > most
+        {
+            bad += 1;
+            println!(
+                "{}: the program took {taken} MB, and {most} MB at most were meant",
+                case.name
+            );
+        }
+        bad += usize::from(!is_steady(&source, case, times)?);
+    }
+    println!("{} cases, {bad} bad", cases.len());
+    Ok(bad)
+}
+
+/// The most megabytes that this program has taken so far, where the system tells
+fn peak() -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let line = status
+        .lines()
+        .find_map(|line| line.strip_prefix("VmHWM:"))?;
+    let kilobytes: u64 = line.trim().strip_suffix("kB")?.trim().parse().ok()?;
+    Some(kilobytes / 1000)
+}
+
+/// Whether each run says the same, with any number of threads
+fn is_steady(source: &Source, case: &Case, times: usize) -> Result<bool> {
+    if times < 2 {
+        return Ok(true);
+    }
+    let first = everything(source, case);
+    for round in 1..times {
+        let threads = [1, 2, 3, 8][round % 4];
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()?;
+        let again = pool.install(|| everything(source, case));
+        if again != first {
+            println!(
+                "{}: run {round} with {threads} threads says\n{again}\nand the first one\n{first}",
+                case.name
+            );
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}

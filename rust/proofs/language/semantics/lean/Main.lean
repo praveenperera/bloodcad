@@ -193,7 +193,8 @@ def program (name : String) (most : Option Nat) : Dice (Option String) := do
   if lines.any (·.length > 1000) || isLong then return none
   let count := ds.length
   let functions := (ds.reverse.zip (List.range count)).map fun (d, i) => d.text i
-  let head := s!"//# case {name} steps={steps}\n" ++ String.join (lines.map fun l => s!"//# says {l}\n")
+  -- the call in `build` takes a step of its own
+  let head := s!"//# case {name} steps={steps + 1}\n" ++ String.join (lines.map fun l => s!"//# says {l}\n")
   let build := s!"fn build() -> Result<Design> \{\n    let _all = dbg(f{count - 1}(v0: {x}, v1: {y}))\n    Err(fault(\"end\"))\n}\n"
   let least := "fn least(n: Int, k: Text) -> Result<Int> {\n    ensure(n >= 3, k)?\n    n\n}\n"
   return some (head ++ "//! A program\n\n" ++ "\n".intercalate ([least] ++ functions ++ [build]))

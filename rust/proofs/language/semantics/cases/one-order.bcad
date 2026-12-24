@@ -1,0 +1,25 @@
+//# case types-that-hold-each-other
+//# told
+//! A model
+
+struct Alpha { b: Option<Beta> }
+struct Beta { a: Option<Alpha> }
+struct Gamma { a: Option<Delta> }
+struct Delta { a: Option<Gamma> }
+
+fn build() -> Result<Design> { Err(fault("no")) }
+
+//# case same-name-of-a-case
+//# told
+//! A model
+
+enum Aa { Same }
+enum Bb { Same }
+enum Cc { Same }
+
+fn build() -> Result<Design> {
+    let x = .Same
+    let y = Lengthh(1)
+    Err(fault("no"))
+}
+

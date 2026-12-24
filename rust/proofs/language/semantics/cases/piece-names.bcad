@@ -1,0 +1,23 @@
+//# case piece-and-part
+//# told
+//! A model
+
+fn build() -> Result<Design> {
+    let whole = box(width: 100mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?
+    let long = split("rail", whole, [seam(plane(at: (0mm, 0mm, 0mm), facing: X)?, .Flat)?])?
+    let one = part("rail-1", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 60mm, 5mm))?)?
+    design(parts: [long, one])
+}
+
+//# case pieces-of-pieces
+//# told
+//! A model
+
+fn build() -> Result<Design> {
+    let whole = box(width: 100mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?
+    let long = split("rail", whole, [seam(plane(at: (0mm, 0mm, 0mm), facing: X)?, .Flat)?])?
+    let deep = split("rail-1", whole.moved(by: (0mm, 60mm, 0mm))?, [seam(plane(at: (0mm, 0mm, 0mm), facing: X)?, .Flat)?])?
+    let one = part("rail-1-1", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 100mm, 5mm))?)?
+    design(parts: [long, deep, one])
+}
+

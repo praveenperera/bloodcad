@@ -1,0 +1,63 @@
+//# case drills-and-pockets
+//# expect design
+//! A plate with a pocket, a boss and two holes
+
+fn build() -> Result<Design> {
+    let plate = box(width: 60mm, depth: 30mm, height: 8mm, center: (0mm, 0mm, 4mm))?
+    let sunk = plate.pocket(faces().facing(Z), rectangle(width: 20mm, height: 10mm)?, depth: 3mm)?
+    let raised = plate.boss(faces().facing(Z), circle(radius: 5mm)?, height: 6mm)?.moved((0mm, 40mm, 0mm))?
+    let part = sunk.drill(at: (20mm, 0mm, 8mm), way: -Z, radius: 2.2mm, head: .Countersink(4.2mm, 90deg))?
+    let part = part.drill(at: (-20mm, 0mm, 8mm), way: -Z, radius: 2mm, depth: 5mm)?
+    design(parts: [part("sunk", part)?, part("raised", raised)?])
+}
+
+//# case features-that-move
+//# expect design
+//! A hole that is moved and made wider, and a round that becomes a chamfer
+
+fn build() -> Result<Design> {
+    let plate = box(width: 60mm, depth: 30mm, height: 8mm, center: (0mm, 0mm, 4mm))?
+    let drilled = plate.drill(at: (20mm, 0mm, 8mm), way: -Z, radius: 2.2mm, head: .Counterbore(4mm, 2mm))?
+    let moved = drilled.move_feature(drilled.find_feature(features().holes())?, by: (-5mm, 0mm, 0mm))?
+    let wider = moved.resize_feature(moved.find_feature(features().holes())?, radius: 2.5mm)?
+    let part = wider.push_faces(faces().facing(Y), distance: 2mm)?
+    design(parts: [part("plate", part)?])
+}
+
+//# case pieces-and-roofs
+//# expect design
+//! Halves, a part in another size and a roof
+
+fn build() -> Result<Design> {
+    let plate = box(width: 20mm, depth: 10mm, height: 4mm, center: (0mm, 0mm, 2mm))?
+    let wide = plate.resized(x: 30mm, in_proportion: true)?.moved((0mm, 30mm, 0mm))?
+    let half = plate.halved(plane(at: (0mm, 0mm, 0mm), facing: X)?)?.back.ok_or("no back")?
+    let roof = rectangle(width: 10mm, height: 6mm)?.roof(45deg)?.moved((40mm, 0mm, 0mm))?
+    design(parts: [part("wide", wide)?, part("half", half)?, part("roof", roof)?])
+}
+
+//# case edges-and-hills
+//# expect design
+//! A round that becomes a chamfer, the middle of a face as the place of a drill, and hills on a grid
+
+fn build() -> Result<Design> {
+    let plate = box(width: 60mm, depth: 40mm, height: 8mm, center: (0mm, 0mm, 4mm))?
+    let rounded = plate.fillet(edges().along(Z), radius: 3mm)?
+    let changed = rounded.change_edge(rounded.find_features(features().rounds())?[0], finish: .Chamfer(2mm))?
+    let middle = changed.sketch_plane(faces().facing(Z))?.origin()
+    let part = changed.drill(at: middle, way: -Z, radius: 2mm)?
+    let hills = relief([[1mm, 2mm, 1mm], [1mm, 3mm, 1mm]], width: 20mm, depth: 10mm, base: 2mm)?
+    design(parts: [part("plate", part)?, part("hills", hills.moved((0mm, 60mm, 2mm))?)?])
+}
+
+//# case pieces-by-tools
+//# expect design
+//! A plate in the pieces inside and outside of two posts
+
+fn build() -> Result<Design> {
+    let plate = box(width: 60mm, depth: 40mm, height: 8mm, center: (0mm, 0mm, 4mm))?
+    let posts = [cylinder(radius: 5mm, height: 20mm, at: (-15mm, 0mm, -5mm))?, cylinder(radius: 5mm, height: 20mm, at: (15mm, 0mm, -5mm))?]
+    let pieces = plate.split_by(posts)?
+    ensure(pieces.len() == 3, "wants the plate and two plugs")?
+    design(parts: [part("plate", pieces[0])?, part("left", pieces[1].moved((0mm, 60mm, 0mm))?)?, part("right", pieces[2].moved((0mm, 60mm, 0mm))?)?])
+}
