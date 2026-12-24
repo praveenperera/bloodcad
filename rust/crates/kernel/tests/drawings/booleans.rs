@@ -81,6 +81,104 @@ fn edges_on_each_other_join_vanish_or_are_refused() {
     assert_refused(round.cut(&disc(1.0, 2.0, 0.0)), ShapeErrorKind::Touching);
 }
 
+/// Area, length and number of loops of every outline, from small to large
+fn measures(d: &Drawing) -> Vec<(f64, f64, usize)> {
+    let mut all: Vec<_> = d
+        .profiles()
+        .iter()
+        .map(|p| {
+            let (area, length) = (Loop::area, Loop::length);
+            let sum = |of: fn(&Loop) -> f64| p.loops().iter().map(of).sum::<f64>();
+            (sum(area), sum(length), p.loops().len())
+        })
+        .collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    all
+}
+
+#[test]
+fn many_drawings_at_once_come_out_as_one_after_another() {
+    let whole = plate(12.0, 12.0);
+    let mut holes = 0;
+    for seed in 1..=150 {
+        let mut d = Rolls(seed * 7919);
+        let all: Vec<Drawing> = (0..2 + seed % 5)
+            .map(|i| {
+                let (x, y) = (d.between(-6.0, 6.0), d.between(-6.0, 6.0));
+                let (w, h) = (d.between(1.0, 7.0), d.between(1.0, 7.0));
+                let turn = Affine2::turn(d.between(0.0, 90.0));
+                let made = if i % 3 == 2 {
+                    disc(w / 2.0, 0.0, 0.0)
+                } else {
+                    plate(w, h)
+                };
+                let turned = made.moved(turn).unwrap();
+                turned.moved(Affine2::shift(x, y)).unwrap()
+            })
+            .collect();
+        let at_once = [
+            Drawing::join_all(&all.iter().collect::<Vec<_>>()).unwrap(),
+            whole.cut_all(&all.iter().collect::<Vec<_>>()).unwrap(),
+        ];
+        let step_by_step = [
+            all[1..]
+                .iter()
+                .fold(all[0].clone(), |a, b| a.join(b).unwrap()),
+            all.iter().fold(whole.clone(), |a, b| a.cut(b).unwrap()),
+        ];
+        for (a, b) in at_once.iter().zip(&step_by_step) {
+            let (a, b) = (measures(a), measures(b));
+            assert_eq!(a.len(), b.len(), "seed {seed}");
+            for (a, b) in a.iter().zip(&b) {
+                assert_near(a.0, b.0, 1e-3);
+                assert_near(a.1, b.1, 1e-2);
+                assert_eq!(a.2, b.2, "seed {seed}");
+                holes += a.2 - 1;
+            }
+        }
+    }
+    assert!(holes > 20, "only {holes} holes");
+
+    let one = disc(2.0, 1.0, 1.0);
+    assert_eq!(Drawing::join_all(&[&one]).unwrap(), one);
+    assert_eq!(one.cut_all(&[]).unwrap(), one);
+    assert_refused(Drawing::join_all(&[]), ShapeErrorKind::Nothing);
+}
+
+#[test]
+fn what_rounding_leaves_between_two_tools_is_no_part() {
+    // four bars around a strip of 0.00003 x 1 in the middle of a plate
+    let slit = 0.000_03;
+    let bars = [
+        plate_at(-1.0, 0.0, 2.0, 3.0),
+        plate_at(1.0 + slit, 0.0, 2.0, 3.0),
+        plate_at(0.0, 1.0, 1.0, 1.0),
+        plate_at(0.0, -1.0, 1.0, 1.0),
+    ];
+    let whole = plate(10.0, 10.0);
+    let left = whole.cut_all(&bars.each_ref()).unwrap();
+    assert_eq!((left.profiles().len(), left.loops().count()), (1, 2));
+    assert_near(left.area(), 100.0 - 12.0, 1e-4);
+    let joined = Drawing::join_all(&bars.each_ref()).unwrap();
+    assert_eq!(joined.loops().count(), 1);
+    // a strip ten times as wide is a part
+    let mut apart = bars.clone();
+    apart[1] = plate_at(1.0 + 10.0 * slit, 0.0, 2.0, 3.0);
+    assert_eq!(
+        whole.cut_all(&apart.each_ref()).unwrap().profiles().len(),
+        2
+    );
+}
+
+#[test]
+fn parts_that_touch_in_a_point_on_the_way_join_at_once() {
+    let (a, b) = (plate_at(0.0, 0.0, 2.0, 2.0), plate_at(2.0, 2.0, 2.0, 2.0));
+    assert_refused(a.join(&b), ShapeErrorKind::Touching);
+    let bridge = plate_at(1.0, 1.0, 1.0, 1.0);
+    let made = Drawing::join_all(&[&a, &b, &bridge]).unwrap();
+    assert_near(made.area(), 4.0 + 4.0 + 0.5, 1e-9);
+}
+
 #[test]
 fn tiny_holes_and_slots_stay() {
     let plate = plate(10.0, 10.0);

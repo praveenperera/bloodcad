@@ -12,8 +12,8 @@ use crate::plates::{Laid, Spot, Turn};
 fn beside(first: Part, second: Part, x: f64) -> Vec<Answer> {
     let design = Design::new(&Printer::unmeasured(), vec![first, second], vec![], vec![]);
     let design = design.unwrap();
-    let assembly = design.assembly();
-    let filed: Vec<Filed<'_>> = assembly.pieces.iter().map(Filed::of).collect();
+    let set = design.piece_set();
+    let filed: Vec<Filed<'_>> = set.pieces.iter().map(Filed::of).collect();
     let at = |piece: usize, x: f64| Laid {
         piece,
         spot: Spot {

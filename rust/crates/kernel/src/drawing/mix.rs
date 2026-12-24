@@ -16,7 +16,7 @@ use crate::error::{
     Excess, ShapeError,
     ShapeErrorKind::{TooManyPoints, Unclear},
 };
-use crate::ids::id;
+use crate::ids::{Id, id};
 use crate::path::Loop;
 use crate::side::ends_beside;
 use crate::tolerance::MOST_DRAWN;
@@ -103,11 +103,30 @@ impl Neg for Winding {
     }
 }
 
+id! {
+    /// One of several drawings that are the second operand together
+    Member
+}
+
 /// A curve with the change of both winding numbers from its right to its left
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Strand {
     pub(crate) curve: Curve,
     pub(crate) step: Winding,
+    /// The part of the second operand that it belongs to, or nothing when several share it
+    pub(crate) member: Option<Member>,
+}
+
+impl Strand {
+    /// A curve of operands that are one shape each
+    pub(crate) fn new(curve: Curve, step: Winding) -> Self {
+        let member = Some(Member::new(0));
+        Self {
+            curve,
+            step,
+            member,
+        }
+    }
 }
 
 id! {
@@ -122,6 +141,7 @@ struct Link {
     from: Joint,
     to: Joint,
     step: Winding,
+    member: Option<Member>,
 }
 
 impl Link {
@@ -140,7 +160,7 @@ impl Loop {
     pub(crate) fn strands(&self, step: Winding) -> impl Iterator<Item = Strand> {
         self.curves()
             .iter()
-            .map(move |&curve| Strand { curve, step })
+            .map(move |&curve| Strand::new(curve, step))
     }
 }
 
@@ -187,6 +207,7 @@ fn mixed_links(strands: &[Strand], mix: Mix) -> Result<Vec<Link>, ShapeError> {
             .map(|l| Strand {
                 curve: or_line(l.curve, 8.0 * MEET),
                 step: l.step,
+                member: l.member,
             })
             .collect();
         links = link_strands(&cut_strands(&again)?)?;

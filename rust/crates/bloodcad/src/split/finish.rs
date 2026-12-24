@@ -8,7 +8,7 @@ use bloodcad_units::{Area, Clearance, Length, Quantity, Volume};
 use crate::fault::{InStep, Result};
 use crate::name::Name;
 use crate::part::{Body, Brim, PartOptions};
-use crate::piece::{Assembly, Piece};
+use crate::piece::{Piece, PieceSet};
 use crate::place::Move;
 use crate::point::Point3;
 use crate::report::{Answer, Limits, Subject, Verdict};
@@ -60,7 +60,7 @@ impl Whole<'_> {
         joints: &[Joints],
         cells: &Cells,
         pieces: &Pieces,
-        assembly: &mut Assembly,
+        set: &mut PieceSet,
     ) -> Result<()> {
         let mut out = Finish {
             whole: self,
@@ -78,16 +78,16 @@ impl Whole<'_> {
             let body = Body::plain(name.clone(), pieces[id].clone(), self.filament.cloned());
             let piece = Piece::new(name.clone(), &[body], self.options)
                 .map_err(|e| e.about(format!("part {name}")))?;
-            assembly.pieces.push(piece);
+            set.pieces.push(piece);
             out.left -= pieces[id].volume();
             for (cutter, joints) in cutters.iter().zip(joints) {
                 match joints {
                     Joints::Flat => {}
                     Joints::Pins(tool, places) => {
-                        out.add_pins(id, cutter, tool, places, assembly)?;
+                        out.add_pins(id, cutter, tool, places, set)?;
                     }
                     Joints::Tails(tool, places) => {
-                        out.add_tails(id, cutter, tool, places, assembly)?;
+                        out.add_tails(id, cutter, tool, places, set)?;
                     }
                 }
             }
@@ -99,7 +99,7 @@ impl Whole<'_> {
              account for {}",
             settled(out.gaps)
         );
-        assembly.answers.push(Answer {
+        set.answers.push(Answer {
             parts: out.names.iter().cloned().collect(),
             measured: Some(settled(out.left)),
             limits: Some(Limits::Between(
@@ -142,7 +142,7 @@ impl Finish<'_> {
         cutter: &Cutter,
         tool: &PinTool,
         places: &[Pin],
-        assembly: &mut Assembly,
+        set: &mut PieceSet,
     ) -> Result<()> {
         let step = cutter.step();
         let place = self.whole.options.place;
@@ -159,7 +159,7 @@ impl Finish<'_> {
                     // half out, the pins are still in their holes, and the faces are apart
                     let out = place.0.vector(cutter.frame.z) * (tool.depth() / 2.0);
                     let fit = Self::pin_fit(tool, back, front, out.into())?;
-                    assembly.fits.push(fit);
+                    set.fits.push(fit);
                 }
                 continue;
             }
@@ -180,9 +180,9 @@ impl Finish<'_> {
             let body = Body::plain(name.clone(), Arc::new(solid), filament);
             for piece in [back, front] {
                 let fit = Self::pin_fit(tool, piece, &name, Point3::ORIGIN)?;
-                assembly.fits.push(fit);
+                set.fits.push(fit);
             }
-            assembly.pieces.push(Piece::new(name, &[body], &options)?);
+            set.pieces.push(Piece::new(name, &[body], &options)?);
         }
         Ok(())
     }
@@ -193,7 +193,7 @@ impl Finish<'_> {
         cutter: &Cutter,
         tool: &TailTool,
         places: &[Tail],
-        assembly: &mut Assembly,
+        set: &mut PieceSet,
     ) -> Result<()> {
         let step = cutter.step();
         for tail in places.iter().filter(|t| t.between.later() == id) {
@@ -212,7 +212,7 @@ impl Finish<'_> {
             let limits = GapLimits::new(tool.gap(), 0.0, GAP_WITHIN)?;
             let (least, most) = (limits.least(), limits.most());
             let is_open = (least..=most).contains(&open);
-            assembly.answers.push(Answer {
+            set.answers.push(Answer {
                 parts: parts.clone(),
                 measured: Some(told(open).into()),
                 limits: Some(Limits::Between(
@@ -230,7 +230,7 @@ impl Finish<'_> {
             let met = tool
                 .in_the_way(cutter, places, tail, self.cells, self.pieces)
                 .step(&step)?;
-            assembly.answers.push(Answer {
+            set.answers.push(Answer {
                 parts,
                 measured: Some(settled(met)),
                 limits: Some(Limits::AtMost(Volume::mm3(MOST_IN_THE_WAY).into())),
