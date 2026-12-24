@@ -56,8 +56,8 @@ fn numbers_do_what_the_page_says() {
         ("let _x = (-1).sqrt()", "not_finite"),
         ("let _x = tan(90deg)", "not_finite"),
         ("let _x = clamp(5, 3, 1)", "nothing_between"),
-        ("let _x: Length = -0", "type_mismatch"),
-        ("let _x: Length = max(0, 0)", "type_mismatch"),
+        ("let _x: Length = -0", "missing_unit"),
+        ("let _x: Length = max(0, 0)", "missing_unit"),
         ("let _x = (1mm, 2mm) == (1mm, 2mm)", "type_mismatch"),
         (
             "let whole = Some(1)\nlet _x: Option<Number> = whole",
