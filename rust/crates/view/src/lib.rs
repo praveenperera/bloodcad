@@ -50,7 +50,3 @@ pub use sheet::{Drawing, MOST_VIEWS, NARROWEST, Sheet, WIDEST};
 mod test_support;
 #[cfg(test)]
 mod tests;
-
-#[cfg(doctest)]
-#[doc = include_str!("../../../docs/pictures.md")]
-struct PicturesGuide;

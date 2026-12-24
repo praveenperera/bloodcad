@@ -111,6 +111,7 @@ dependencies = [
  "bloodcad-files",
  "bloodcad-kernel",
  "bloodcad-units",
+ "bloodcad-view",
  "png",
  "serde",
  "serde_json",

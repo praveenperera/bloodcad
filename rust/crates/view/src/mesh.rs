@@ -3,7 +3,7 @@
 pub(crate) mod shells;
 
 use bloodcad_kernel::trig::cos;
-use bloodcad_kernel::{Bounds, Id, Solid, V3, closest_on_triangle};
+use bloodcad_kernel::{Affine, Bounds, Id, Solid, V3, closest_on_triangle};
 use rustc_hash::FxHashMap;
 
 use crate::camera::radians;
@@ -119,6 +119,13 @@ impl Mesh {
     /// The surface of a solid
     pub fn of_solid(solid: &Solid) -> Result<Self, MeshError> {
         Self::of_kernel(&solid.to_mesh())
+    }
+
+    /// The surface of a solid after a turn and a move, without a new solid
+    pub fn of_solid_at(solid: &Solid, by: Affine) -> Result<Self, MeshError> {
+        let points: Vec<V3> = solid.points().iter().map(|p| by.point(*p)).collect();
+        let corners: Vec<u32> = solid.corners().iter().map(|p| p.row() as u32).collect();
+        Self::new(&points, corners.as_chunks().0)
     }
 
     /// Triangles that the kernel holds, which may be open

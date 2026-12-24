@@ -50,6 +50,7 @@ mod name;
 mod painted;
 mod part;
 mod path;
+mod pictures;
 mod piece;
 mod place;
 mod plates;
@@ -118,6 +119,7 @@ pub use name::Name;
 pub use painted::Painted;
 pub use part::{Body, Brim, Part, Supports};
 pub use path::Path;
+pub use pictures::Pictures;
 pub use place::{Axis, Direction, Move, Plane};
 pub use point::{Point2, Point3, polar};
 pub use print::{File, Leftovers, Project, Saved, save};
@@ -205,3 +207,7 @@ struct StretchGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/frames.md")]
 struct FramesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/pictures.md")]
+struct PicturesGuide;
