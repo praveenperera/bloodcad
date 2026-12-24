@@ -1,0 +1,126 @@
+//! Limits on time and triangles for everything that runs inside of them
+
+use std::cell::RefCell;
+use std::sync::Arc;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use crate::error::ShapeError;
+
+/// What a run may use. Work that needs more fails with
+/// [`ShapeErrorKind::OverBudget`](crate::ShapeErrorKind::OverBudget)
+#[derive(Clone, Debug, Default)]
+pub struct Budget {
+    /// How long everything together may take
+    pub time: Option<Duration>,
+    /// The most triangles that one solid may have
+    pub triangles: Option<usize>,
+    /// Another thread sets it to stop the work
+    pub stop: Option<Arc<AtomicBool>>,
+}
+
+/// The limit that a run has come to
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Limit {
+    /// The time is over
+    Time,
+    /// A solid has too many triangles
+    Triangles,
+    /// Another thread asked to stop
+    Stopped,
+}
+
+/// A budget in use
+#[derive(Debug)]
+struct Watch {
+    ends: Option<Instant>,
+    triangles: Option<usize>,
+    stop: Option<Arc<AtomicBool>>,
+    /// The first limit that the run came to. It stays, so nobody can go on by hiding the error
+    reached: OnceLock<Limit>,
+    /// The budget that this one runs in, which counts too
+    outer: Option<Arc<Watch>>,
+}
+
+thread_local! {
+    static WATCH: RefCell<Option<Arc<Watch>>> = const { RefCell::new(None) };
+}
+
+impl Watch {
+    fn look(&self) -> Option<Limit> {
+        if let Some(&limit) = self.reached.get() {
+            return Some(limit);
+        }
+        let is_stopped = self
+            .stop
+            .as_ref()
+            .is_some_and(|s| s.load(Ordering::Relaxed));
+        let own = if is_stopped {
+            Some(Limit::Stopped)
+        } else {
+            self.ends
+                .is_some_and(|end| Instant::now() >= end)
+                .then_some(Limit::Time)
+        };
+        own.map(|limit| self.reach(limit))
+            .or_else(|| self.outer.as_ref()?.look())
+    }
+
+    fn look_at(&self, triangles: usize) -> Option<Limit> {
+        let own = self
+            .triangles
+            .is_some_and(|most| triangles > most)
+            .then_some(Limit::Triangles);
+        own.map(|limit| self.reach(limit))
+            .or_else(|| self.outer.as_ref()?.look_at(triangles))
+    }
+
+    fn reach(&self, limit: Limit) -> Limit {
+        *self.reached.get_or_init(|| limit)
+    }
+}
+
+/// Puts the budget from before back, also when the work panics
+struct Restore(Option<Arc<Watch>>);
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        WATCH.with(|w| *w.borrow_mut() = self.0.take());
+    }
+}
+
+impl Budget {
+    /// Does the work within the limits. Once one of them is reached, the answer is that limit,
+    /// whatever the work returns
+    pub fn run<R>(&self, work: impl FnOnce() -> R) -> Result<R, Limit> {
+        let outer = WATCH.with(|w| w.borrow().clone());
+        let watch = Arc::new(Watch {
+            ends: self.time.and_then(|t| Instant::now().checked_add(t)),
+            triangles: self.triangles,
+            stop: self.stop.clone(),
+            reached: OnceLock::new(),
+            outer: outer.clone(),
+        });
+        let restore = Restore(outer);
+        WATCH.with(|w| *w.borrow_mut() = Some(watch.clone()));
+        let made = work();
+        drop(restore);
+        match watch.look() {
+            Some(limit) => Err(limit),
+            None => Ok(made),
+        }
+    }
+}
+
+/// Fails once the budget that this thread works in is used up. Long loops ask this now and then
+pub fn check_budget() -> Result<(), ShapeError> {
+    let limit = WATCH.with(|w| w.borrow().as_ref().and_then(|w| w.look()));
+    limit.map_or(Ok(()), |limit| Err(limit.into()))
+}
+
+/// Fails when a solid with so many triangles goes over the budget
+pub(crate) fn check_triangles(count: usize) -> Result<(), ShapeError> {
+    let limit = WATCH.with(|w| w.borrow().as_ref().and_then(|w| w.look_at(count)));
+    limit.map_or(Ok(()), |limit| Err(limit.into()))
+}
