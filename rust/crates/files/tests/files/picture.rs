@@ -133,3 +133,38 @@ fn a_picture_in_color_gives_heights_by_its_brightness_or_by_one_of_its_colors() 
     let error = heights(&cut_out, Brightness).err();
     assert_eq!(error, Some(Transparent { column: 1, row: 0 }));
 }
+
+#[test]
+fn a_ramp_keeps_every_step_of_its_bits_in_every_kind_of_picture() {
+    // the first row of each has the ramp, and the second is black
+    let ramp = |depth, count: u16, sample: fn(u16) -> Vec<u8>| {
+        for (color, colors, alphas) in [
+            (ColorType::Grayscale, 1, 0),
+            (ColorType::GrayscaleAlpha, 1, 1),
+            (ColorType::Rgb, 3, 0),
+            (ColorType::Rgba, 3, 1),
+        ] {
+            let pixel = |x: u16| {
+                let mut out = sample(x).repeat(colors);
+                out.extend([255].repeat(sample(0).len() * alphas));
+                out
+            };
+            let grays = (0..count).chain((0..count).map(|_| 0));
+            let bytes: Vec<u8> = grays.flat_map(pixel).collect();
+            let picture = png_with((count.into(), 2), color, depth, &bytes);
+            // what 8 bits gave before 16 were read
+            let whole = if depth == BitDepth::Eight {
+                255.0
+            } else {
+                65535.0
+            };
+            let wanted: Vec<f64> = (0..count).map(|x| f64::from(x) / whole).collect();
+            for channel in [Gray, Brightness, Red, Green, Blue] {
+                let found = heights(&picture, channel).unwrap();
+                assert_eq!(found[0], wanted, "{color:?} {depth:?} {channel:?}");
+            }
+        }
+    };
+    ramp(BitDepth::Eight, 256, |x| vec![x as u8]);
+    ramp(BitDepth::Sixteen, 1000, |x| x.to_be_bytes().to_vec());
+}
