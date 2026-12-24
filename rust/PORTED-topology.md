@@ -196,6 +196,8 @@ number of the report agree bit for bit.
 - **A loose rim behind the plane of a cut says nothing** about the surface above it, which Blood drops
 - **A point in the middle of one side of a crowded edge splits all sides there.** Blood splits only open edges and refuses the rest
 - **A repair that welding broke is tried again with less of it.** Welding folds triangles that are thinner than its distance
+- **Half of a cavity is not taken for a wall.** Where a wall cuts a cavity in two, each half closes the rest. Blood took the smaller one for
+  the wall, filled it, and turned the other one inside out in silence. Here what is left has to face alike without a bent wall
 - **An inner wall that hung on a dropped flap leaves its volume open too.** It can be the other half of a cavity
 - The volume that a dropped flap may have held counts no edge where the flap touches itself
 
@@ -212,8 +214,8 @@ Out of seeds 1 to 1,500 for each. All results that differ are right in Rust.
 
 ### Known limits
 
-- **The volume left open is an estimate**, the same as in Blood. Of 3,000 parts with holes it was too small in 3. Two have a hole
-  over 50 mm wide, which the standard limit refuses. In one the whole wall of a bore was gone that was wider inside than at its ends, and
+- **The volume left open is an estimate**, the same as in Blood. Of 4,500 parts with holes it was too small in 7. Three have a hole
+  over 40 mm wide, which the standard limit refuses. In others the whole wall of a bore was gone that was wider inside than at its ends, and
   nothing that is left tells so. Then 188 mm³ of 18,274 are off, and 30 are reported
 - Where a boss is gone as a whole, a flat hole is left, and nothing tells that something stood there
 - An inside-out body with another one wholly in it looks the same as a body with a cavity

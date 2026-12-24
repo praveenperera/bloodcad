@@ -151,7 +151,7 @@ impl Bench {
             if is_open || !is_crowded(body, &count) {
                 continue;
             }
-            for w in self.inner_walls(body, &patches, &count) {
+            for w in self.inner_walls(body, &patches, &edges, &count) {
                 let wall = &patches.triangles[w];
                 sides_of(wall).for_each(|h| count.take(h));
                 let volume = if sides_of(wall).any(|h| self.flap_rims.contains(&self.edge_of(h))) {
@@ -182,6 +182,7 @@ impl Bench {
         &self,
         body: &[Triangle],
         patches: &Patches,
+        edges: &Edges,
         count: &SideCounts<'_>,
     ) -> Vec<Patch> {
         let names: BTreeSet<Patch> = body.iter().map(|&t| patches.of[t]).collect();
@@ -211,13 +212,31 @@ impl Bench {
             let rest = body.iter().filter(|&&t| !walls.contains(&patches.of[t]));
             let rest: Vec<Triangle> = rest.copied().collect();
             let is_inside = |p: Patch| self.is_within(self.spot_on(&patches.triangles[p]), &rest);
-            let wrong = walls.iter().copied().find(|&p| !is_inside(p));
+            // the other half of a cavity would close the rest just as well, only inside out. A flat
+            // wall has no volume, so it does not matter then how the rest faces
+            let turns_rest = |p: Patch| {
+                let mine = &patches.triangles[p];
+                !self.is_flat(mine)
+                    && sides_of(mine).any(|h| self.has_clash(h, &walls, patches, edges))
+            };
+            let wrong = walls
+                .iter()
+                .copied()
+                .find(|&p| !is_inside(p) || turns_rest(p));
             if wrong.is_none() && sides_of(body).all(|h| left.at(h).is_multiple_of(2)) {
                 return walls;
             }
             outside.insert(wrong.unwrap_or(last));
         }
         Vec::new()
+    }
+
+    /// Whether the two triangles that are left at an edge without some patches run the same way along
+    /// it
+    fn has_clash(&self, h: Side, gone: &[Patch], patches: &Patches, edges: &Edges) -> bool {
+        let is_left = |g: &&Side| !gone.contains(&patches.of[g.triangle()]);
+        let left: Vec<Side> = edges.around(h).iter().filter(is_left).copied().collect();
+        matches!(left[..], [a, b] if self.id(a) == self.id(b))
     }
 
     /// Reports a surface that goes, with the volume that it could have enclosed

@@ -1,6 +1,6 @@
 //! Surfaces that hang on others, and walls inside of a body
 
-use bloodcad_kernel::{ORIGIN, Solid, V3, v3};
+use bloodcad_kernel::{ORIGIN, RepairErrorKind, Solid, V3, v3};
 
 use super::soups::{
     assert_doubted, cut_at, doubted, level, mended, mended_with, soup, square_at, turned,
@@ -239,4 +239,19 @@ fn a_wall_that_a_dropped_flap_hung_on_leaves_its_volume_open() {
     let r = mended_with(&soup(&[], &all), &doubted(1.0));
     assert_near(r.solid.volume(), 1000.0, 1e-9);
     assert_near(r.report.volume_doubt, 64.0, 1e-9);
+}
+
+#[test]
+fn half_of_a_cavity_is_not_taken_for_a_wall() {
+    // a slab with a pocket, and over the pocket the upper half of a cavity, which closes the slab as
+    // well as the pocket does, but inside out
+    let slab = around(10.0, 10.0, 5.0, v3(0.0, 0.0, -2.5));
+    let slab = slab.cut(&around(4.0, 4.0, 2.0, ORIGIN)).unwrap();
+    let cap = around(4.0, 4.0, 3.0, v3(0.0, 0.0, 1.5));
+    let cap = cap.places().filter(|t| !t.iter().all(|p| p.z == 0.0));
+    let mesh = soup(&[&slab], &cap.map(turned).collect::<Vec<_>>());
+    let e = mesh.repair(&doubted(1.0)).unwrap_err();
+    assert_eq!(e.kind, RepairErrorKind::BranchingEdge);
+    let place = e.place.unwrap();
+    assert_eq!((place.x.abs(), place.y.abs(), place.z), (2.0, 2.0, 0.0));
 }
