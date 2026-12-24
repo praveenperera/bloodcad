@@ -57,6 +57,9 @@ First the port gave the same bits as Blood: at commit 54926e3d no line of `stres
 kinds, `digest files` then) and of `stress digest stored all 5000 40` (360) differs. What follows makes it better, so 363 of the 1,200 parts and 22 of the 360
 have other surfaces now. Parts that the engine made itself keep all bits.
 
+The search looks at the budget, so it can stop like all long work. Where two patches meet is looked up from the one with
+fewer neighbors, so a plate with 2,500 holes takes seconds and no longer gets slower with the square of its holes.
+
 `stress shown all 1 700` holds each found surface against the one that the part was made with, on 7,781 files with 43,856 round faces:
 
 | | Port of Blood | Now |

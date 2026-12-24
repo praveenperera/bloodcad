@@ -21,6 +21,7 @@ use eyre::{Result, WrapErr, bail};
 use crate::cuts::{large_ball, large_lattice};
 use crate::dice::Dice;
 use crate::free::{Free, Plan};
+use crate::stored::Digits;
 use crate::trimmed::Trimmed;
 
 type Work = Box<dyn Fn() -> Result<()> + Sync>;
@@ -620,6 +621,33 @@ pub const TASKS: &[Task] = &[
             let angle = OverhangAngle::new(45.0)?;
             Ok(Box::new(move || {
                 s.overhang_places(angle);
+                Ok(())
+            }))
+        },
+    },
+    Task {
+        name: "find the surfaces of a file of holes",
+        start: || {
+            let loops = rows(2500, 3.0, &disc()?)?;
+            let outline = Loop::rectangle(200.0, 200.0, RectanglePosition::Corner(v2(-3.0, -3.0)))?;
+            let plate = extrude(
+                &Profile::with_holes(outline, loops)?,
+                5.0,
+                Tolerance::STANDARD,
+            )?;
+            let read = Digits::Binary.of(&plate)?;
+            Ok(Box::new(move || {
+                read.find_surfaces(None)?;
+                Ok(())
+            }))
+        },
+    },
+    Task {
+        name: "find the faces of a ball from a file",
+        start: || {
+            let read = Digits::Binary.of(&large_ball(100_000.0)?)?;
+            Ok(Box::new(move || {
+                read.topology()?;
                 Ok(())
             }))
         },

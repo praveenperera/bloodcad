@@ -9,7 +9,8 @@ use super::{Budget, Limit};
 use crate::affine::{Affine, Affine2};
 use crate::drawing::{CornerJoin, Drawing, FillRule};
 use crate::error::{ShapeError, ShapeErrorKind::OverBudget};
-use crate::ids::Table;
+use crate::ids::{Id, Table, Triangle};
+use crate::mesh::Mesh;
 use crate::path::Loop;
 use crate::primitive::{RingOptions, sphere};
 use crate::profile::Profile;
@@ -97,4 +98,19 @@ fn a_long_cleaning_ends_soon_after_another_thread_asks() {
         let cleaned = Draft::from(ball.clone()).cleaned(&all, SPECK)?;
         Ok(cleaned.map(|c| c.solid.triangle_count()))
     });
+}
+
+#[test]
+fn a_long_search_for_surfaces_ends_soon_after_another_thread_asks() {
+    let fine = RingOptions {
+        tolerance: Tolerance::new(0.005, 1.0).unwrap(),
+        ..RingOptions::default()
+    };
+    let ball = sphere(60.0, fine).unwrap();
+    let row = |t: Triangle| t.sides().map(|h| ball.corners()[h].row() as u32);
+    let rows = ball.triangles().map(row).collect();
+    let mesh = Mesh::new(ball.points().iter().copied().collect(), rows).unwrap();
+    let read = mesh.to_solid().unwrap();
+    assert_eq!(read.find_surfaces(None).unwrap().len(), 1);
+    assert_stops(|| read.find_surfaces(None));
 }
