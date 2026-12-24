@@ -53,7 +53,8 @@ pub struct Record {
     depth: u32,
     /// How many values lie in it, counted all the way down
     parts: usize,
-    can_hold_failure: bool,
+    can_fail: bool,
+    asks: bool,
 }
 
 impl Record {
@@ -63,15 +64,33 @@ impl Record {
         let depth = depths.max().unwrap_or(0).saturating_add(1);
         let parts = fields.iter().map(|(_, ty)| ty.parts());
         let parts = parts.fold(1, usize::saturating_add);
-        let can_hold_failure = fields.iter().any(|(_, ty)| ty.can_hold_failure());
+        let holds = |what| fields.iter().any(|(_, ty)| ty.holds(what));
+        let (can_fail, asks) = (holds(MustUse::Failure), holds(MustUse::Ask));
         Self {
             name,
             fields,
             depth,
             parts,
-            can_hold_failure,
+            can_fail,
+            asks,
         }
     }
+
+    fn holds(&self, what: MustUse) -> bool {
+        match what {
+            MustUse::Failure => self.can_fail,
+            MustUse::Ask => self.asks,
+        }
+    }
+}
+
+/// What a model has to look at, or the files would hold a mistake that nobody hears of
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MustUse {
+    /// A step that may have failed
+    Failure,
+    /// A fit or a requirement, which holds for the parts only once their design has it
+    Ask,
 }
 
 /// The cases of an enum
@@ -209,14 +228,22 @@ impl Type {
     /// The most values that lie inside of each other
     pub const MOST_DEPTH: u32 = 32;
 
-    /// Whether it is a `Result`, or has one somewhere in it
-    pub fn can_hold_failure(&self) -> bool {
+    /// What a model has to use of such a value. A failure comes first, as there is nothing else to use behind one
+    pub fn must_use(&self) -> Option<MustUse> {
+        [MustUse::Failure, MustUse::Ask]
+            .into_iter()
+            .find(|what| self.holds(*what))
+    }
+
+    /// Whether it is something that has to be used, or has it somewhere in it
+    pub fn holds(&self, what: MustUse) -> bool {
         match self {
-            Self::Result(_) => true,
-            Self::List(inner) | Self::Option(inner) => inner.can_hold_failure(),
-            Self::Tuple(parts) => parts.iter().any(Self::can_hold_failure),
-            Self::Struct(record) => record.can_hold_failure,
-            Self::Enum(choice) => choice.cases.iter().any(|case| case.can_hold_failure),
+            Self::Result(inner) => what == MustUse::Failure || inner.holds(what),
+            Self::Geometry(kind) => what == MustUse::Ask && kind.is_ask(),
+            Self::List(inner) | Self::Option(inner) => inner.holds(what),
+            Self::Tuple(parts) => parts.iter().any(|part| part.holds(what)),
+            Self::Struct(record) => record.holds(what),
+            Self::Enum(choice) => choice.cases.iter().any(|case| case.holds(what)),
             _ => false,
         }
     }

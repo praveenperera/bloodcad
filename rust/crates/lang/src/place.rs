@@ -79,6 +79,11 @@ impl Place {
         value.map_or_else(misplaced, |value| Ok(value.clone()))
     }
 
+    /// The same value in a record with nothing else
+    pub fn alone(self, banks: &Banks) -> Flow<Record> {
+        of_kind!(self.kind, K => Ok(alone(self.read::<K>(banks)?)))
+    }
+
     /// Puts a value here
     pub fn write<K: Kind>(self, banks: &mut Banks, value: K) -> Flow<()> {
         let place = K::bank_mut(banks)
