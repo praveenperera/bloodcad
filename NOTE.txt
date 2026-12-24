@@ -1,0 +1,23 @@
+A change of this piece, from its owner. Read it before the next commit.
+
+Most of the list of this piece turned out to be written already. It is on the branch base/lang
+(commit 05347f2d, which has master in it): sweep, sweep_between, pipe, rounded_pipe, pipe_arm,
+extrude_shaped, extrude_to, extrude_beveled, punch, draft, twist_at, size_at, drawing_at, section,
+loft of sections, all springs, thread_ridge, thread_cutter, threaded_rod, hull, hull_of_points,
+polyhedron, grown_by, split_lap. Wires, rounds, chamfers and shells were in master before.
+How a type is bound changed there too: there is no `impl Opaque` any more, the list in kinds.rs
+says for each type whether it is copied or shared.
+
+So please:
+1. Throw your commits on this branch away and start from the new cloud/bind-shapes, which is
+   base/lang plus this file: `git fetch origin`, `git reset --hard origin/cloud/bind-shapes`. Do NOT merge
+2. Bring over from the commit "Loft, lean and punch drawings in models" (5fac1985) only what is
+   missing there: Solid::loft with its options, if section and loft do not cover it, and tests
+   that check something new
+3. Go on with step 4 of the brief on that base: compare every public function of the SDK with the
+   tables of the language, and BIND what is missing and makes sense, a group per commit, in place
+   of only listing it. Leave out: motion, joints, fits and requirements, options of parts, all of
+   which others are writing now. Then the two example models (funnel, screw with its nut), if
+   nothing there shows the same
+4. Everything else of the brief stays, also the way to hand over (REPORT.txt, cloud/bind-shapes-ready)
+Do not carry this file over.
