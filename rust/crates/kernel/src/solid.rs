@@ -58,17 +58,10 @@ pub(crate) struct Weaving {
     pub(crate) pair: Table<Side, Side>,
 }
 
-impl Solid {
-    /// Builds a solid from triangles that share point numbers
-    ///
-    /// Fails unless every edge joins exactly two triangles in opposite directions, and every
-    /// separate surface faces outward or lines a cavity. It does not search for triangles that pass
-    /// through each other. Without `faces` the triangles get face numbers by angle
-    pub(crate) fn from_triangles(
-        points: Table<PointId, V3>,
-        triangles: Vec<[PointId; 3]>,
-        faces: Option<Faces>,
-    ) -> Result<Self, ShapeError> {
+impl Weaving {
+    /// Finds the other side of every edge. Fails unless each joins exactly two triangles in
+    /// opposite directions
+    fn of(points: &Table<PointId, V3>, triangles: Vec<[PointId; 3]>) -> Result<Self, ShapeError> {
         check_budget()?;
         check_triangles(triangles.len())?;
         if triangles.len() < 4 {
@@ -100,7 +93,23 @@ impl Solid {
             .numbered()
             .map(other)
             .collect::<Result<Table<Side, Side>, _>>()?;
-        let s = Self::from_sides(&points, Weaving { corners, pair }, faces);
+        Ok(Self { corners, pair })
+    }
+}
+
+impl Solid {
+    /// Builds a solid from triangles that share point numbers
+    ///
+    /// Fails unless every edge joins exactly two triangles in opposite directions, and every
+    /// separate surface faces outward or lines a cavity. It does not search for triangles that pass
+    /// through each other. Without `faces` the triangles get face numbers by angle
+    pub(crate) fn from_triangles(
+        points: Table<PointId, V3>,
+        triangles: Vec<[PointId; 3]>,
+        faces: Option<Faces>,
+    ) -> Result<Self, ShapeError> {
+        let weaving = Weaving::of(&points, triangles)?;
+        let s = Self::from_sides(&points, weaving, faces);
         if s.has_outside_out() {
             Ok(s)
         } else {

@@ -75,6 +75,7 @@ pub use field::error::{CellLimit, FieldError, FieldErrorKind, ThinSpot};
 pub use field::grid::{Grid, MOST_SAMPLES, Sampling};
 pub use field::{Blend, Field, ThinParts, voxel_cut, voxel_intersect, voxel_union};
 pub use file_mesh::{FileError, FileMesh};
+pub use fold::find_fold;
 pub use ids::{Id, PointId, Side, Table, Triangle};
 pub use implicit::graded::{Graded, Ramp};
 pub use implicit::lattice::{LatticeSurface, LatticeWall};
@@ -82,6 +83,7 @@ pub use implicit::{Implicit, PathEnds};
 pub use inspect_error::{InspectError, InspectErrorKind};
 pub use mass::{Inertia, LinearProps, MainBox, SurfaceProps, VolumeProps};
 pub use mesh::Mesh;
+pub use nearest::closest_on_triangle;
 pub use path::{
     Arrival, Corner, CornerCut, EllipseOptions, Loop, Path, RectanglePosition, SmoothOptions,
     polyside_inner_radius, toward,

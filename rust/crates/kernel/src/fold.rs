@@ -5,6 +5,7 @@ mod sides;
 mod spot;
 mod wall;
 
+use crate::error::{ShapeError, ShapeErrorKind};
 use crate::facet::Facet;
 use crate::ids::{Id, Side, Table, Triangle};
 use crate::in_file::grain;
@@ -24,6 +25,19 @@ pub(crate) const NEEDLE_IN_FILE: f64 = 1.5;
 /// Two faces count as back to back when the product of their directions is not above this, at 8
 /// degrees
 const OPPOSITE: f64 = -0.99;
+
+/// Whether a wall, a gap or an edge is too thin for a file, and where, for triangles that somebody
+/// else rounded to 32 bits
+///
+/// `pair` has the other side of each edge. Fails with `Open` unless it joins every side to exactly
+/// one other. [`FileMesh`](crate::FileMesh) does all of this for solids
+pub fn find_fold(at: &[[V3; 3]], pair: &Table<Side, Side>) -> Result<Option<V3>, ShapeError> {
+    let meets = |(h, &other): (Side, &Side)| other != h && pair.get(other) == Some(&h);
+    if at.is_empty() || pair.len() != 3 * at.len() || !pair.numbered().all(meets) {
+        return Err(ShapeErrorKind::Open.into());
+    }
+    Ok(fold_in_file(at, pair))
+}
 
 /// Whether a wall, a gap or an edge is too thin for a file, and where
 ///

@@ -3,11 +3,16 @@
 use std::collections::HashMap;
 
 use super::shells::{Shell, Shells};
-use super::{Rest, Solid};
+use super::{Rest, Solid, Weaving};
 use crate::bounds::Bounds;
+use crate::error::{
+    ShapeError,
+    ShapeErrorKind::{InsideOut, Tangled},
+};
 use crate::ids::{Id, PointId, Side, Table, Triangle};
 use crate::mesh::Mesh;
 use crate::tree::BoxTree;
+use crate::vector::V3;
 
 /// The surfaces of a solid as solids of their own, to find the body that a cavity belongs to
 pub(crate) struct Bodies {
@@ -96,6 +101,38 @@ impl Solid {
     pub fn surfaces(&self) -> Vec<Mesh> {
         let surfaces = self.split_shells(&self.shells());
         surfaces.iter().map(Self::to_mesh).collect()
+    }
+
+    /// The separate bodies in triangles that share point numbers. They may overlap each other, and
+    /// none passes through itself
+    pub(crate) fn bodies_of(
+        points: &Table<PointId, V3>,
+        triangles: Vec<[PointId; 3]>,
+    ) -> Result<Vec<Self>, ShapeError> {
+        let all = Self::from_sides(points, Weaving::of(points, triangles)?, None);
+        let shells = all.shells();
+        let mut bodies = Bodies::new(&all, &shells);
+        let mut members: Table<Shell, Vec<Triangle>> = Table::filled(shells.count, Vec::new());
+        let numbers = (0..shells.count).map(Shell::new);
+        let homes: Table<Shell, Shell> = numbers
+            .map(|i| match bodies.home(i) {
+                Some(home) if bodies.volumes[i] != 0.0 => Ok(home),
+                _ => Err(InsideOut.into()),
+            })
+            .collect::<Result<_, ShapeError>>()?;
+        for (t, &shell) in shells.of.numbered() {
+            members[homes[shell]].push(t);
+        }
+        let whole = members.iter().filter(|own| !own.is_empty());
+        whole
+            .map(|own| {
+                let s = all.part_of(own);
+                match s.self_crossing() {
+                    Some(place) => Err(Tangled.at(place)),
+                    None => Ok(s),
+                }
+            })
+            .collect()
     }
 
     fn split_shells(&self, shells: &Shells) -> Table<Shell, Self> {
