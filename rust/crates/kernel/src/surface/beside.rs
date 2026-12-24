@@ -171,6 +171,11 @@ impl Surface {
         Some(if hollow { -over } else { over })
     }
 
+    /// Whether a point lies on the surface to within `slack`. Never on one without a formula
+    pub(crate) fn passes(self, p: V3, slack: f64) -> bool {
+        self.round_gap(p).is_some_and(|gap| gap.off.abs() <= slack)
+    }
+
     /// The direction out of the material on the surface beside a point. `None` where nobody knows
     /// the surface, and where it has no direction, such as at the tip of a cone
     pub(crate) fn outward_beside(self, p: V3) -> Option<Direction> {

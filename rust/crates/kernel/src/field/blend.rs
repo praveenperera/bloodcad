@@ -6,7 +6,7 @@
 
 mod contour;
 mod lid;
-mod nearest;
+pub(super) mod nearest;
 mod seam;
 #[cfg(test)]
 mod tests;

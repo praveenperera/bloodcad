@@ -422,7 +422,7 @@ impl Solid {
             rows_joined(
                 &self.rows_now(),
                 &links,
-                &face_areas(self, &of, root.len()),
+                &face_areas(self.places(), &of, root.len()),
                 filler,
             )
         };
