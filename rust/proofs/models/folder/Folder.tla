@@ -3,7 +3,7 @@
 (* What becomes of a design between its sizes and the files in a folder:   *)
 (* `Design::verify`, `Verified::export` and `export_anew`, `Order::read`   *)
 (* and `followed_by`, and `FilesThere::look` with `Build::is_other` of the *)
-(* command, or `Design::exported_in`. How files get into the folder one by *)
+(* command, or `Design::files_in`. How files get into the folder one by *)
 (* one is what the module `Save` is about. Here each move is one step, and *)
 (* an export may be killed between two of them.                            *)
 (*                                                                         *)
@@ -15,7 +15,7 @@ EXTENDS Naturals, Sequences, FiniteSets
 CONSTANTS
     Designs,      \* the designs that somebody switches between, by name
     MayKill,      \* whether exports are killed
-    Look,         \* "digest" as the command compares, or "files" as `exported_in` does
+    Look,         \* "digest" as the command compares, or "files" as `files_in` does
     Sequence,     \* the order in which the kinds of files go into the folder, see `Moves`
     Crowded,      \* whether `spare` lies badly beside parts that keep their places
     Fault         \* a mistake put into the steps, or "none"

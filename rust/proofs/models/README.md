@@ -12,8 +12,9 @@ real runs, which are evidence and no proof. Nothing here is needed to build, tes
 | [save](save/Save.tla) | How files get into a folder, or none of them | `print/save.rs`: `save`, `Lock`, `Plan`, `Record` |
 | [folder](folder/Folder.tla) | Whether a folder belongs to the design, its report and its order of parts | `verify.rs`, `export.rs`, `plates/order.rs`, `FilesThere::look` of the command |
 | [budget](budget/Budget.tla) | What becomes of work on several threads when a limit is reached | kernel `budget.rs`, `threads.rs` |
-| [order](order/Order.tla) | How `part-order.json` can go in and out so that it knows every part beside it | `Plan::move_all` and its way back, `Order`; a repair that is not in the code yet |
-| [look](look/Look.tla) | What a `check` says while an export writes | `FilesThere::look`; `exported_in` with its shared lock, which is on its way |
+| [order](order/Order.tla) | How `part-order.json` goes in and out so that it knows every part beside it | `Plan::move_all` and its way back, `Order`; the repair on its way |
+| [there](there/There.tla) | Which files of a folder are of this design, which are old or gone, which a person changed, and when nobody can tell | `Design::files_in`, on its way |
+| [look](look/Look.tla) | What a `check` says while an export writes | `FilesThere::look`; `files_in` with its shared lock, which is on its way |
 | [replace](replace/Replace.tla) | `fmt` of one model file by several programs | `file::replace` of the command |
 
 ## Proven, within the bounds
@@ -60,15 +61,36 @@ model follows.
 `folder/…_report_last` has the files in the order of a version on its way, whose report comes last and lists all others. The
 first two happen there as well.
 
-`folder/holds_kills_order_first`, `folder/holds_kills_files`, `budget/holds_in_pool_aside…` and `order/holds_…` are models of a repair,
-and hold. For the first row it is not enough that `part-order.json` goes in before the project files (`order/fault_first_alone_…`):
+## Repairs on their way, proven as models
 
-- What a failed export moved has to go back with the last file first, or the order goes back while a project file is still new
-- When a file cannot be put back and the others still are, the order has to stay new (`order/fault_goes_on`)
+This code is not in this version yet, so nothing connects these models to it.
 
-With both, no project file has a part at a place that the order does not know, over any number of exports of 4 designs, killed
-after any step, with up to 3 steps that the disk refuses in each: 2,736 states, depth 19. After a kill the order can then
-know a part that no file has yet, and a design with another part in its place is refused.
+`folder/holds_kills_order_first`, `folder/holds_kills_files` and `budget/holds_in_pool_aside…` hold as well.
+
+**The order of parts** (`order/holds_marked`, any number of exports of 4 designs, killed after any step, up to 3 steps that the
+disk refuses in each: 2,646 states, depth 19). No project file has a part at a place that `part-order.json` does not know,
+unless the folder has the mark of an export anew that was cut off, and then only another export anew is taken. It is not enough
+that `part-order.json` goes in first:
+
+- What a failed export moved has to go back with the last file first (`fault_first_alone_…`)
+- When another file cannot be put back, the order has to stay new as well (`fault_goes_on`)
+- An export anew needs the mark, since no order of the moves helps it (`limit_no_mark`)
+
+After a kill the order can know a part that no file has yet, and a design with another part in its place is refused.
+
+**What is in a folder** (`there/holds`, 4 exports of 3 designs, 2 changes by a person, 2 steps that the disk refuses: 987,996
+states, depth 30; `there/holds_lost_list`, where the hidden list can get lost: 1,133,614, depth 30):
+
+| Claim | Property |
+|---|---|
+| Files are called those of this design only when all of them are as its export writes them | `FreshIsFresh`, `CannotTellIsSaid` |
+| When they are, no other answer comes, but that nobody can tell after an export anew that was cut off. With the list | `FreshIsTold` |
+| Exactly the files that a person changed are called changed. With the list | `ChangedIsByHand` |
+| Old and missing files are called stale, and changed ones never. With the list | `StaleIsNotByHand` |
+| No export replaces a file that is called changed | `ChangedIsKept` |
+
+Where nobody can tell (no report, a broken one, the mark of an export anew) the answer is a refusal of its own. A folder that an export
+writes into is refused too, which is in `look`.
 
 ## Known limits
 
@@ -77,8 +99,10 @@ They are in the models as `limit_….cfg`, and no fault of the steps:
 - Work that a person saves in the moments while an export or `fmt` already replaces that file is lost
 - A disk that knows no locks, such as some network drives, lets two exports write at once. Then a folder can end with
   files of both
-- An export that lays a folder out anew forgets the order from before. If it is killed, project files from before can lie beside
-  the new order (`order/limit_anew`). Its caller says that nobody uses them any more
+- "Stale, and nothing changed by hand" does not promise that the next export goes through. A file of the design that the report
+  does not name can still be changed by hand, and then the export is refused (`there/limit_replaced`)
+- An export that lays a folder out anew keeps a file that a person changed, and the numbers of the parts in it no longer fit
+- In a copy of a folder without its hidden list, a changed report that still can be read counts as the one of the export
 - A look that compares every file but keeps no export away can call a folder good that never was as a whole
 
 ## Not proven

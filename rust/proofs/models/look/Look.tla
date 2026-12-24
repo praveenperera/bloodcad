@@ -8,7 +8,7 @@
 EXTENDS Naturals, Sequences
 
 CONSTANTS
-    Compare,  \* "digest" as the command does, or "files" as `exported_in` on the way to a later version does
+    Compare,  \* "digest" as the command does, or "files" as `files_in` on the way to a later version does
     Own,      \* the design of the model that somebody looks from
     Locks,    \* whether a look keeps exports away, and is refused while one writes
     Exports,  \* the designs that are exported one after the other, over a whole export of `old`
