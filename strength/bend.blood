@@ -27,7 +27,7 @@ const EVEN: f64 = 2.0
 
 /// One answer at one size of cubes, for 1 N and plastic of stiffness 1
 struct Bent {
-    /// All stress at a place together (von Mises)
+    /// All stress at a place together, as `together` counts it
     along: Peak
     /// What pulls layers apart or shears them, or the lines of the walls, for the way of stacking them that is worst
     across: Apart

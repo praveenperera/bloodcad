@@ -174,7 +174,7 @@ This is all of it, so that another program can count the same way. The places th
 3. The reach `R` is 2 mm or 1.15 `t`, whichever is less, but at least half a cube.
 4. Lay a plane through each of the six numbers of the stress: `a + b (x - place) / R`, by least squares over the samples within `R`. Each has the weight `volume x (1 - distance^2 / R^2)`. A thousandth of the
    sum of the weights is added to the three squares of the slopes, so that samples in a flat layer give an answer too.
-5. The six numbers `a` are the stress of the place. Their von Mises stress counts against the plastic, and `p / 2 + sqrt(p^2 / 4 + s^2)` against layers and walls, with the pull `p` square to them and the shear `s` along them.
+5. The six numbers `a` are the stress of the place. Against the plastic counts the largest of three: their von Mises stress, the largest main pull and the largest main push. Against layers and walls counts `p / 2 + sqrt(p^2 / 4 + s^2)`, with the pull `p` square to them and the shear `s` along them.
 
 The largest of all places decides. The length of 2 mm comes from the notched bars of the two papers above, in PLA and ABS. In walls thinner than 1.7 mm it is our guess that a shorter one
 is right, and nobody has tested it. How sharp the tip of a corner is hardly changes the answer, so it says nothing about a crack that is there already or about a blow.
