@@ -164,8 +164,17 @@ impl Checker<'_> {
     /// Checks values that no parameter takes, for problems of their own. A name alone may be one that only the wrong call knows
     pub(super) fn check_loose(&mut self, arguments: &[Argument]) {
         for argument in arguments {
-            if !matches!(argument.value.kind, ExprKind::Name(_)) {
-                let _ = self.value(&argument.value);
+            match &argument.value.kind {
+                ExprKind::Name(_) => {}
+                // the right call would say which enum is meant
+                ExprKind::Case {
+                    ty: None,
+                    arguments,
+                    ..
+                } => self.check_loose(arguments),
+                _ => {
+                    let _ = self.value(&argument.value);
+                }
             }
         }
     }
@@ -1553,7 +1562,8 @@ fn works_on(candidates: &[Function]) -> Vec<Type> {
 
 /// What to write for a call that works on another shape, which this one can become or has a call of its own for
 fn other_shape(found: &Type, takes: &[Type], name: &str) -> Option<&'static str> {
-    if name == "direction" && matches!(found, Type::Tuple(_)) {
+    let is_part_of_point = matches!(found, Type::Tuple(_) | Type::Whole | Type::Quantity(_));
+    if name == "direction" && is_part_of_point {
         return Some(
             "write a point, such as `direction(toward: (1mm, 0mm, 1mm))?`, or `(cos(turn) * 1mm, sin(turn) * 1mm, 0mm)`. Only its way counts, not how far it is",
         );
@@ -1591,6 +1601,12 @@ fn other_shape(found: &Type, takes: &[Type], name: &str) -> Option<&'static str>
     }
     if is_flat && name == "join_all" {
         return Some("write `for other in others with all = drawing { all.join(other)? }`");
+    }
+    let are_flat = matches!(found, Type::List(inner) if matches!(**inner, Type::Geometry(KindId::Drawing | KindId::Loop)));
+    if are_flat && name == "join_all" {
+        return Some(
+            "write `for other in list with all = list[0].drawing() { all.join(other)? }`, and leave `.drawing()` out if they are drawings already",
+        );
     }
     if is_flat && name == "filled" {
         return Some("leave `.filled()` out. A closed loop is an area already");
@@ -1731,6 +1747,12 @@ fn argument_habit(function: &str, name: &str) -> Option<&'static str> {
             "circle" | "ellipse" | "rectangle" | "rounded_rectangle",
             "center" | "middle" | "origin" | "position",
         ) => "write `at:`, with the point in its middle",
+        ("box", "corner" | "from" | "min" | "low") => {
+            "write `center:`, which is half of each size away from the corner"
+        }
+        ("rectangle" | "rounded_rectangle", "corner" | "from" | "min" | "low") => {
+            "write `at:` with its middle, which is half of each size away from the corner"
+        }
         ("cylinder" | "cone", "center" | "origin" | "position" | "base") => {
             "write `at:`, with the middle of its foot"
         }

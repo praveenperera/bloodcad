@@ -1533,6 +1533,14 @@ impl<'a> Parser<'a> {
     fn parts(&mut self, close: Sign, open: Span) -> Read<Vec<Expr>> {
         let mut parts = Vec::new();
         while !self.is(close) {
+            if close == Sign::CloseSquare && (self.is(Sign::DotDot) || self.is(Sign::ThreeDots)) {
+                let span = self.token().span;
+                return Err(self.foreign(
+                    span,
+                    "a list does not take in another one",
+                    "put two together with `concat`, as in `[a, b].concat(list)`",
+                ));
+            }
             parts.push(self.expr()?);
             if self.is_word(Word::For) {
                 let span = self.token().span;

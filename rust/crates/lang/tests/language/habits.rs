@@ -700,3 +700,48 @@ let sharp = block.find_edges(edges().convex())?
         assert!(hint.contains(right), "`{line}`: {hint}");
     }
 }
+
+#[test]
+fn a_list_in_a_list_a_way_in_numbers_and_a_corner_say_what_to_write() {
+    let sizes = "width: 9mm, height: 9mm";
+    for (line, right) in [
+        ("dbg([1mm, ..[2mm, 3mm]])", "`[a, b].concat(list)`"),
+        ("dbg([...[2mm, 3mm], 1mm])", "`[a, b].concat(list)`"),
+        (
+            "dbg(direction(1, 1, 0)?)",
+            "`direction(toward: (1mm, 0mm, 1mm))?`",
+        ),
+        (
+            &format!("dbg(rectangle({sizes}, corner: (0mm, 0mm))?)"),
+            "write `at:` with its middle",
+        ),
+        (
+            "dbg(box(width: 9mm, depth: 9mm, height: 9mm, corner: (0mm, 0mm, 0mm))?)",
+            "write `center:`",
+        ),
+        (
+            "let disks = for x in [0mm, 9mm] { circle(radius: 2mm, at: (x, 0mm))? }
+    dbg(join_all(disks)?.area())",
+            "for other in list with all = list[0].drawing()",
+        ),
+        (
+            "let one = circle(radius: 2mm)?
+    dbg(for x in [1mm, 2mm] with all = one { all.join(circle(radius: x)?)? })",
+            "start with `one.drawing()`",
+        ),
+    ] {
+        let told = errors(line);
+        let [(_, hint)] = &told[..] else {
+            panic!("`{line}` gives one error: {told:?}");
+        };
+        assert!(hint.contains(right), "`{line}`: {hint}");
+    }
+}
+
+#[test]
+fn a_case_behind_an_unknown_value_says_nothing_of_its_own() {
+    // two enums have this case, and the call that would say which one is meant is not known
+    let told = errors("dbg(square(2mm)?.fit(.Diamond, true))");
+    let codes: Vec<Code> = told.iter().map(|(code, _)| *code).collect();
+    assert_eq!(codes, [Code::UnknownCall], "{told:?}");
+}

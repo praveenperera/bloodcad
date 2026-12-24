@@ -1230,6 +1230,20 @@ impl Checker<'_> {
             let hint = format!("start with `{}.0`", self.slice(start.span));
             return Err(self.tell(problem.hint(hint)));
         }
+        if let (Some((_, start)), Type::Geometry(KindId::Loop), Some(last)) =
+            (&step.state, ty, last)
+            && body.ty == Type::Geometry(KindId::Drawing)
+        {
+            let problem = Diagnostic::new(
+                ErrorCode::TypeMismatch,
+                last.span,
+                "a round starts with a Loop, and hands on a Drawing",
+            )
+            .mismatch("Loop", "Drawing")
+            .note(start.span, "the start");
+            let hint = format!("start with `{}.drawing()`", self.slice(start.span));
+            return Err(self.tell(problem.hint(hint)));
+        }
         let code = match last {
             Some(last) => self.fitted(&body, last, ty, "the value that a round hands on"),
             None => body.code,
