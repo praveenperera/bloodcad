@@ -220,7 +220,7 @@ fn build() -> Result<Design> {
   `raised_texture(map, on: skin, span: .Around(12), height)?` and `engraved_texture` lay a picture of heights on a face. The map is a
   `height_map(rows)` of numbers from 0 to 1, or a picture. The part is the `solid` of what they give
 - `solid.unrolled_at(at, up)?` gives the edge of a face as a flat `outline()`, and its `skin()` lays a changed one back
-- `solid.balance(1.24g/cm3)?` has the `mass()` and the `center()`, and `balance_of([a, b])?` takes two materials as one
+- `solid.balance(1.24g/cm3)?` has the `mass()`, the `center()` and `inertia_around(axis)`, and `balance_of([a, b])?` takes two materials as one
 - `STANDARD_NOZZLE.check_drawing(drawing)?` refuses strokes and gaps that a printer leaves out. `check_relief(0.6mm, .Upright)?`, `check_grip(grip)?`
   and `check_texture(texture, .Up)?` judge heights, grips and textures. `nozzle(line: 0.25mm, layer: 0.1mm)?` is another one
 
@@ -266,6 +266,7 @@ fn build() -> Result<Design> {
 
 STL and OBJ have no unit, so the model names it. A drawing says in `scale_source()` whether it has one, and in `skipped()` what was left
 out, such as texts. A mesh that is open or passes through itself is refused, and nothing is repaired in silence.
+Holes, faces and edges of a solid from a file are found like those of a part that the model makes, and `stretched` works on it too.
 
 ## Blends and lattices
 

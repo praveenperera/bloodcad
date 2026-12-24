@@ -1,12 +1,15 @@
 //! Drawings on faces, unrolled faces, and where a solid balances
 
 use bloodcad::{
-    Balance, Density, Direction, Drawing, Length, MainBox, Plane, Point2, Point3, Projected,
-    Projection, Skin, Solid, Unrolled,
+    Axis, Balance, Density, Dimension, Direction, Drawing, Length, MainBox, Plane, Point2, Point3,
+    Projected, Projection, Quantity, Skin, Solid, Unrolled,
 };
 
 use super::Describe;
-use crate::host::{List, Opaque, Registry};
+use crate::host::{Given, List, Opaque, Registry};
+use crate::machine::{Flow, Machine, Real};
+use crate::source::Span;
+use crate::types::Type;
 
 impl Describe for Skin {
     fn describe(&self) -> String {
@@ -33,6 +36,22 @@ impl Describe for Balance {
 impl Opaque for Skin {}
 impl Opaque for Unrolled {}
 impl Opaque for Balance {}
+
+/// A mass times an area, which has no type of its own in the SDK
+struct Inertia(Quantity);
+
+impl Given for Inertia {
+    type Held = Real;
+
+    fn ty() -> Type {
+        let ty = Dimension::MASS.times(Dimension::AREA);
+        Type::Quantity(ty.expect("a mass times an area has small powers"))
+    }
+
+    fn to_held(self, _: &mut Machine, span: Span) -> Flow<Real> {
+        Real::new(self.0.value, span)
+    }
+}
 
 /// A drawing falls along the normal of a plane, and may get so many times as long
 pub(super) fn projection(from: Plane, stretch: Option<f64>) -> bloodcad::Result<Projection> {
@@ -150,6 +169,12 @@ fn weight(all: &mut Registry) {
         "the point where it balances",
         ["balance"],
         |own: Balance| own.center(),
+    );
+    all.function(
+        "inertia_around",
+        "how it resists a turn around an axis: its moment of inertia, a mass times an area",
+        ["balance", "axis"],
+        |own: Balance, axis: Axis| Inertia(own.inertia_around(axis)),
     );
     all.function(
         "main_box",

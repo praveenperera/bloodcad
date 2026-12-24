@@ -141,6 +141,7 @@ let steel = foot.balance(7.8g/cm3)?
 let _mass = dbg(steel.mass())
 let _center = dbg(steel.center())
 let _both = dbg(balance_of([steel, steel])?.mass())
+let _turn = dbg((steel.inertia_around(Z) / 1g / 1mm2).round())
 let long = box(width: 50mm, depth: 6mm, height: 4mm, center: (0mm, 0mm, 0mm))?.moved(turn(30deg, around: Z))?.main_box()
 let _long = dbg((long.length, long.width, long.height))
 let _near = dbg(foot.nearest_to((20mm, 0mm, -2mm))?)";
@@ -150,6 +151,7 @@ let _near = dbg(foot.nearest_to((20mm, 0mm, -2mm))?)";
             "28.08g",
             "(0mm, 0mm, -2mm)",
             "56.16g",
+            "4212",
             "(50mm, 6mm, 4mm)",
             "(15mm, 0mm, -2mm)"
         ]
@@ -317,6 +319,19 @@ let _other = dbg(match file.read_3mf() { Ok(_) => \"read\", Err(own) => if own.c
     assert_eq!(
         told_with(stl.as_bytes(), lines).expect("the file is right"),
         ["(10mm, 20mm, 30mm)", "[1]", "254mm", "bad file"]
+    );
+    // its faces and holes are found like those of a part that the model makes
+    let round = Solid::cylinder(mm(3.0), mm(40.0), (mm(0.0), mm(0.0), mm(-20.0))).expect("a pin");
+    let block = Solid::block(mm(20.0), mm(20.0), mm(30.0), Point3::ORIGIN).expect("a block");
+    let drilled = block.cut(&round).expect("a block with a hole");
+    let stl = write_stl_text(&[drilled], "drilled").expect("a file");
+    let lines = "let body = file.read_stl(unit: .Millimeter)?.solid()?
+let hole = body.find_feature(features().holes().through())?
+let _size = dbg((hole.radius().or(0mm) - 3mm).abs() < 0.001mm)
+let _deep = dbg(body.stretched(plane(at: (0mm, 8mm, 0mm), facing: Y)?, by: 5mm)?.bounds().size().y)";
+    assert_eq!(
+        told_with(stl.as_bytes(), lines).expect("the file is right"),
+        ["true", "25mm"]
     );
     // the format has no unit, and nothing guesses one
     let without = told_with(stl.as_bytes(), "file.read_stl()?").unwrap_err();
