@@ -359,6 +359,90 @@ pub struct Settings {
     pub bed_heat: Known<Temperature>,
     /// In mm/s
     pub speed: Known<f64>,
+    /// What counts as not said because two editions of the sheet say different things
+    pub editions_differ: Vec<EditionsDiffer>,
+}
+
+/// A heat on which the present edition of a sheet and an older one differ, for the same results. Nobody knows which of
+/// them is right, so the setting counts as not said, and both are shown
+#[derive(Clone, Debug, PartialEq)]
+pub struct EditionsDiffer {
+    /// What is that warm, such as `nozzle`
+    pub part: &'static str,
+    /// What the present edition says
+    pub present: Temperature,
+    /// What the older one says
+    pub older: Temperature,
+}
+
+impl fmt::Display for EditionsDiffer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            part,
+            present,
+            older,
+        } = self;
+        write!(f, "{part} {present} now and {older} before")
+    }
+}
+
+fn in_a_row(differ: &[EditionsDiffer]) -> String {
+    let differ: Vec<_> = differ.iter().map(ToString::to_string).collect();
+    differ.join(", ")
+}
+
+/// An older edition of a data sheet, from the maker, with the same results as the present one. It tells about the bars
+/// what the present one leaves out
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OlderEdition {
+    /// Where the maker had it
+    pub address: String,
+    /// Where a copy of that address is kept, if the maker has it there no more
+    pub kept_at: Known<String>,
+    /// Its version
+    pub revision: String,
+    /// When it was read
+    pub read_on: Date,
+    /// What only this edition says, and where
+    pub found: String,
+}
+
+impl OlderEdition {
+    /// For the report: which edition says what, and on what the two differ
+    pub(crate) fn as_note(&self, settings: Option<&Settings>) -> String {
+        let Self {
+            address,
+            kept_at,
+            revision,
+            read_on,
+            found,
+        } = self;
+        let kept = match kept_at {
+            Known::Is(place) => format!(", kept at {place}"),
+            Known::NotSaid => String::new(),
+        };
+        let mut note = format!(
+            "only an older edition with the same results tells what was done to the bars, {revision}, {address}{kept}, read on {read_on}: {found}"
+        );
+        let differ = settings.map_or(&[][..], |s| &s.editions_differ);
+        if !differ.is_empty() {
+            note += &format!(
+                ". The editions differ on the print, so this counts as not said: {}",
+                in_a_row(differ)
+            );
+        }
+        note
+    }
+}
+
+/// In one line for the index
+impl fmt::Display for OlderEdition {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            address, revision, ..
+        } = self;
+        write!(f, "older edition: {revision}, {address}")
+    }
 }
 
 impl fmt::Display for Settings {
@@ -374,6 +458,7 @@ impl fmt::Display for Settings {
             nozzle_heat,
             bed_heat,
             speed,
+            editions_differ,
         } = self;
         let mm = |length: &Known<Positive<Length>>| match length {
             Known::Is(length) => format!("{} mm", length.get().in_mm()),
@@ -384,7 +469,11 @@ impl fmt::Display for Settings {
             "{infill_percent} % filled, printer: {printer}, nozzle: {} at {nozzle_heat}, bed: {bed_heat}, layers: {}, speed in mm/s: {speed}, walls: {walls}, pattern: {pattern}, raster: {raster}",
             mm(nozzle),
             mm(layer)
-        )
+        )?;
+        match editions_differ.is_empty() {
+            true => Ok(()),
+            false => write!(f, ", its editions differ: {}", in_a_row(editions_differ)),
+        }
     }
 }
 
@@ -447,6 +536,8 @@ pub struct Record {
     pub found: String,
     /// How the number was read
     pub reading: Reading,
+    /// An older edition that says what was done to the bars
+    pub older: Option<OlderEdition>,
     /// What a reader has to know before relying on it
     pub note: Known<String>,
 }
@@ -471,6 +562,7 @@ impl fmt::Display for Record {
             humidity_percent,
             found: _,
             reading,
+            older,
             note: _,
         } = self;
         let (kind, printed) = (measured.name(), measured.as_printed());
@@ -490,9 +582,12 @@ impl fmt::Display for Record {
             f,
             ", bars {bars}, at {temperature}, humidity in %: {humidity_percent}, before the test: {conditioning}, treatment: {treatment}, water: {water}, by {standard}"
         )?;
-        match reading {
-            Reading::Printed => Ok(()),
-            Reading::OffAGraph { .. } => write!(f, ", {reading}"),
+        if let Reading::OffAGraph { .. } = reading {
+            write!(f, ", {reading}")?;
+        }
+        match older {
+            Some(older) => write!(f, ", {older}"),
+            None => Ok(()),
         }
     }
 }
@@ -569,6 +664,8 @@ pub struct CatalogBars {
     pub temperature: Known<Temperature>,
     /// Where the sheet says it
     pub found: String,
+    /// An older edition that says what was done to the bars
+    pub older: Option<OlderEdition>,
     /// What a reader has to know before relying on it
     pub note: Known<String>,
 }
@@ -586,6 +683,7 @@ impl fmt::Display for CatalogBars {
             standards: Standards { pull, bend },
             temperature,
             found: _,
+            older,
             note: _,
         } = self;
         let lines = match lines {
@@ -597,7 +695,11 @@ impl fmt::Display for CatalogBars {
             f,
             "bars of the catalog values of {}: {settings}, {lines}, at {temperature}, before the test: {conditioning}, treatment: {treatment}, water: {water}, pulls by {pull}, bends by {bend}",
             products.join(", "),
-        )
+        )?;
+        match older {
+            Some(older) => write!(f, ", {older}"),
+            None => Ok(()),
+        }
     }
 }
 

@@ -8,8 +8,8 @@ use bloodcad_strength::{
 use bloodcad_units::{Force, Length, Positive, Pressure, Time, Typed};
 
 use super::{
-    CatalogBars, Color, Counted, Document, Loading, Made, Measured, Reading, Record, Results,
-    Settings, Size, SourceFile, SourceKind, Standards, Tested, Whose,
+    CatalogBars, Color, Counted, Document, EditionsDiffer, Loading, Made, Measured, OlderEdition,
+    Reading, Record, Results, Settings, Size, SourceFile, SourceKind, Standards, Tested, Whose,
 };
 use crate::catalog::DataError;
 use crate::fields::{Fields, NOT_SAID, Node};
@@ -87,6 +87,7 @@ fn catalog_bars(id: String, f: &Fields<'_>) -> Result<CatalogBars, DataError> {
     if products.is_empty() {
         return Err(f.bad("products", "there is none"));
     }
+    let older = older_edition(f)?;
     let ways = [
         ("along the lines", LineWay::Along),
         ("crossed lines", LineWay::Crossed),
@@ -95,7 +96,7 @@ fn catalog_bars(id: String, f: &Fields<'_>) -> Result<CatalogBars, DataError> {
     Ok(CatalogBars {
         id,
         products,
-        settings: Box::new(settings(&f.fields("print")?)?),
+        settings: Box::new(settings(&f.fields("print")?, older.is_some())?),
         lines: f.known("lines", |f, name| f.word(name, &ways))?,
         conditioning: f.known_text("conditioning")?,
         treated: treated(f)?,
@@ -106,8 +107,30 @@ fn catalog_bars(id: String, f: &Fields<'_>) -> Result<CatalogBars, DataError> {
         },
         temperature: f.known("test_celsius", heat)?,
         found: f.text("found")?.into(),
+        older,
         note: f.known_text("note")?,
     })
+}
+
+/// Most sheets have none, so this field may be left out
+fn older_edition(f: &Fields<'_>) -> Result<Option<OlderEdition>, DataError> {
+    if !f.has("older_edition") {
+        return Ok(None);
+    }
+    let f = f.fields("older_edition")?;
+    f.only(&["address", "kept_at", "revision", "read_on", "found"])?;
+    Ok(Some(OlderEdition {
+        address: f.text("address")?.into(),
+        kept_at: f.known_text("kept_at")?,
+        revision: f.text("revision")?.into(),
+        read_on: day(&f, "read_on")?,
+        found: f.text("found")?.into(),
+    }))
+}
+
+fn day(f: &Fields<'_>, name: &str) -> Result<Date, DataError> {
+    let day = f.text(name)?;
+    date(day).ok_or_else(|| f.bad(name, format!("\"{day}\" is no day")))
 }
 
 fn document(id: &str, f: &Fields<'_>) -> Result<Document, DataError> {
@@ -128,7 +151,6 @@ fn document(id: &str, f: &Fields<'_>) -> Result<Document, DataError> {
         ("standards body", SourceKind::StandardsBody),
         ("own test", SourceKind::OwnTest),
     ];
-    let day = f.text("read_on")?;
     Ok(Document {
         id: id.into(),
         kind: f.word("kind", &kinds)?,
@@ -138,7 +160,7 @@ fn document(id: &str, f: &Fields<'_>) -> Result<Document, DataError> {
         published: f.known_text("published")?,
         revision: f.known_text("revision")?,
         licence: f.known_text("licence")?,
-        read_on: date(day).ok_or_else(|| f.bad("read_on", format!("\"{day}\" is no day")))?,
+        read_on: day(f, "read_on")?,
         note: f.known_text("note")?,
     })
 }
@@ -166,8 +188,12 @@ fn record(
 ) -> Result<Record, DataError> {
     f.text("id")?;
     let measured = measured(&f.fields("measured")?, kind)?;
+    let older = older_edition(f)?;
     let made = f.known("made", |f, name| match f.text(name)? {
-        "printed" => Ok(Made::Printed(Box::new(settings(&f.fields("print")?)?))),
+        "printed" => Ok(Made::Printed(Box::new(settings(
+            &f.fields("print")?,
+            older.is_some(),
+        )?))),
         "molded" => Ok(Made::Molded),
         "strand" => Ok(Made::Strand),
         other => {
@@ -225,6 +251,7 @@ fn record(
         humidity_percent: f.known("humidity_percent", percent)?,
         found: f.text("found")?.into(),
         reading: reading(f)?,
+        older,
         note: f.known_text("note")?,
     };
     if kind == SourceKind::OwnTest && !is_printed {
@@ -285,7 +312,8 @@ fn tested(f: &Fields<'_>) -> Result<Tested, DataError> {
     })
 }
 
-fn settings(f: &Fields<'_>) -> Result<Settings, DataError> {
+/// Two heats in place of one are only for a sheet that has an older edition here
+fn settings(f: &Fields<'_>, has_older: bool) -> Result<Settings, DataError> {
     f.only(&[
         "printer",
         "nozzle_mm",
@@ -299,6 +327,26 @@ fn settings(f: &Fields<'_>) -> Result<Settings, DataError> {
         "speed_mm_s",
     ])?;
     let mm = |f: &Fields<'_>, name: &str| positive(f, name, Length::mm);
+    let mut editions_differ = Vec::new();
+    let mut heat_of = |part: &'static str, name: &str| match f.node(name)? {
+        Node::Fields(_) if has_older => {
+            let both = f.fields(name)?;
+            both.only(&["present", "older"])?;
+            let (present, older) = (heat(&both, "present")?, heat(&both, "older")?);
+            if present == older {
+                return Err(f.bad(name, "both editions say the same"));
+            }
+            editions_differ.push(EditionsDiffer {
+                part,
+                present,
+                older,
+            });
+            Ok(Known::NotSaid)
+        }
+        _ => f.known(name, heat),
+    };
+    let nozzle_heat = heat_of("nozzle", "nozzle_celsius")?;
+    let bed_heat = heat_of("bed", "bed_celsius")?;
     Ok(Settings {
         printer: f.known_text("printer")?,
         nozzle: f.known("nozzle_mm", mm)?,
@@ -307,9 +355,10 @@ fn settings(f: &Fields<'_>) -> Result<Settings, DataError> {
         infill_percent: f.known("infill_percent", percent)?,
         pattern: f.known_text("pattern")?,
         raster: f.known_text("raster")?,
-        nozzle_heat: f.known("nozzle_celsius", heat)?,
-        bed_heat: f.known("bed_celsius", heat)?,
+        nozzle_heat,
+        bed_heat,
         speed: f.known("speed_mm_s", Fields::above_zero)?,
+        editions_differ,
     })
 }
 

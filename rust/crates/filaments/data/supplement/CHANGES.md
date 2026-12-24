@@ -1,5 +1,17 @@
 # Changes of the engineering supplement
 
+## 1.5.0
+
+- Three sheets of Polymaker do not say what was done to their bars, and an older edition of each does, with the same
+  results: PolyLite PLA Pro, PolyLite CosPLA Version A and PolySonic PLA Pro. The bars rested at room temperature for
+  24 h, which is no treatment. Both editions are named
+- The two editions differ on the heat of the bed, and for the two of PolyLite on that of the nozzle. So these count as
+  not said, and both numbers are shown
+- PolyLite PLA Pro and PolySonic PLA Pro carry a warning: a weaker recipe with the name Polymaker PLA Pro replaces them
+- The entry `polymaker-polylite-cospla/bars` is now two, one for each version
+
+No measured value changed.
+
 ## 1.4.0
 
 - The index says everything about a test that an answer depends on: all settings of the print, what the `±` means, the

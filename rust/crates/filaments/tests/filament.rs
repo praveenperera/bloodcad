@@ -123,7 +123,7 @@ fn a_value_of_the_line_never_becomes_a_test_of_a_color() {
         .report()
         .to_string();
     assert!(
-        shown.contains("49.8 ± 0.4 MPa (the source does not say what ± means), printed bars, measured on the line, not on one color"),
+        shown.contains("49.8 ± 0.4 MPa (the source does not say what ± means), printed bars, before the test at room temperature for 24 h, measured on the line, not on one color"),
         "{shown}"
     );
 }
@@ -400,12 +400,12 @@ fn own_bars(product: &str) -> String {
 
 #[test]
 fn own_bars_count_for_their_color_and_are_marked() {
-    let black = r#"{"catalog": "polylite/PLA/pla_pro", "variant": "black"}"#;
+    let black = r#"{"catalog": "elegoo/PLA/pla_pro", "variant": "black"}"#;
     let text = own_bars(black).replacen(r#""treated": "not said""#, r#""treated": "no""#, 1);
     let file = UsersFile::read("bars.json", &text).unwrap();
     let choose = |variant| {
         Filament::choose(
-            "polylite/PLA/pla_pro",
+            "elegoo/PLA/pla_pro",
             Some(variant),
             std::slice::from_ref(&file),
         )
@@ -463,7 +463,7 @@ fn own_bars_count_for_their_color_and_are_marked() {
     );
     // without the file there is nothing of a user
     assert!(matches!(
-        filament("polylite/PLA/pla_pro", Some("black"))
+        filament("elegoo/PLA/pla_pro", Some("black"))
             .profile()
             .kind(),
         ProfileKind::Published(_)
@@ -633,12 +633,12 @@ fn the_totals_are_those_of_the_guide() {
             totals.in_layers.enough.len(),
             totals.across_layers.enough.len()
         ),
-        (12, 12)
+        (15, 15)
     );
     // 41 have a value across the layers, and 30 others a strength without a direction
     assert_eq!(
         totals.across_layers.short_of.values().sum::<usize>(),
-        41 - 12 + 30
+        41 - 15 + 30
     );
     assert_eq!(totals.conflicts.len(), 28);
     let yields = catalog().products().iter().flat_map(|p| &p.mechanical);
@@ -673,6 +673,34 @@ fn a_treatment_and_water_are_told_apart() {
     assert_eq!(water, Known::Is(Water::Dry));
     let not_annealed = state("bambu_lab/PPA/ppa_cf", "bambu_lab/PPA/ppa_cf#7");
     assert_eq!(not_annealed, (Known::Is(Treated::No), Known::NotSaid));
+}
+
+/// Older sheets of the maker say that the bars only rested. Both editions are named, and so is what they contradict
+#[test]
+fn an_older_edition_of_a_sheet_tells_the_treatment() {
+    let limits = |path: &str| {
+        let filament = filament(path, None);
+        let profile = filament.profile();
+        let along = profile.strength_in_layers(Lines::Crossed, &MOMENT).unwrap();
+        (along.carries(), ends(&filament, &MOMENT).0)
+    };
+    assert_eq!(limits("polylite/PLA/pla_pro"), (true, 24.3));
+    assert_eq!(limits("polylite/PLA/cospla_version_a"), (true, 11.1));
+    assert_eq!(limits("polysonic/PLA/pla_pro"), (true, 21.3));
+
+    let filament = filament("polylite/PLA/pla_pro", Some("black"));
+    let source = &filament.profile().measurements()[0].source;
+    assert_eq!(
+        source.document,
+        "Polymaker, PolyLite PLA Pro Technical Data Sheet, with its older edition kept in the wiki of the maker"
+    );
+    let shown = filament.report().to_string();
+    for says in [
+        "nozzle 230 °C now and 210 °C before, bed 50 °C now and 25 °C before",
+        "another recipe with the name Polymaker PLA Pro, which is weaker",
+    ] {
+        assert!(shown.contains(says), "{shown}");
+    }
 }
 
 #[test]
@@ -838,22 +866,22 @@ fn the_guide_says_which_single_test_helps() {
         let others: Vec<_> = others.map(|(l, products)| (*l, products.len())).collect();
         (one.lacking(Lacks::Nothing).len(), others)
     };
-    let word = (Lacks::AWordOnTreatment, 9);
+    let word = (Lacks::AWordOnTreatment, 6);
     let treated = (Lacks::UntreatedBars, 12);
     let along = vec![word, treated, (Lacks::PullAlong, 2291)];
-    assert_eq!(of(Question::Along), (12, along));
+    assert_eq!(of(Question::Along), (15, along));
     // the sheets of Overture have no stiffness across the layers and do not say how the lines ran
     let bends = vec![word, (Lacks::UntreatedBars, 11), (Lacks::PullAlong, 2303)];
-    assert_eq!(of(Question::Bends), (1, bends));
+    assert_eq!(of(Question::Bends), (4, bends));
     let across = vec![word, treated, (Lacks::PullAcross, 2291)];
-    assert_eq!(of(Question::Across), (12, across));
-    let stays = |test| vec![(test, 12), (Lacks::TwoTests, 2312)];
+    assert_eq!(of(Question::Across), (15, across));
+    let stays = |test| vec![(test, 15), (Lacks::TwoTests, 2309)];
     let along = (0, stays(Lacks::StayAlong));
     assert_eq!(of(Question::AlongForAnHour), along);
     let across = (0, stays(Lacks::StayAcross));
     assert_eq!(of(Question::AcrossForAnHour), across);
 
-    // one question to Polymaker is worth nine products, so they are named
+    // one question to Polymaker is worth six products, so they are named
     let ask = all[&Question::Across].lacking(Lacks::AWordOnTreatment);
     assert_eq!(ask, all[&Question::Along].lacking(Lacks::AWordOnTreatment));
     let maker = |path: &String| catalog().product(path).unwrap().maker.parent.as_deref();
@@ -930,8 +958,8 @@ fn the_guide_counts_what_the_data_hold() {
         *counts.entry(name).or_insert(0) += 1;
     }
     let expected = [
-        ("enough", 12),
-        ("treatment not said", 9),
+        ("enough", 15),
+        ("treatment not said", 6),
         ("for treated parts", 12),
         ("too little", 8),
     ];

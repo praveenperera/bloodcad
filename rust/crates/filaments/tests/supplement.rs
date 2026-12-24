@@ -449,6 +449,69 @@ fn what_a_sheet_says_about_bars_cannot_go_to_other_values() {
     );
 }
 
+/// Two editions of a sheet with the same results tell one thing about the bars, and what they contradict is not known
+#[test]
+fn an_older_edition_adds_what_the_present_one_leaves_out() {
+    const OLDER: &str = r#""found": "Note 1", "older_edition": {"address": "https://example.org/old.pdf",
+      "kept_at": "https://example.org/kept", "revision": "V1", "read_on": "2026-12-24", "found": "Note 2: the bars rested"}"#;
+    let own = SHEET.replacen(r#""found": "Note 1""#, OLDER, 1);
+    let product = catalog().product("polylite/PLA/pla_pro").unwrap();
+    let own = own.replacen("PRODUCT", &product.path, 1).replacen(
+        "ADDRESS",
+        &product.mechanical[0].source_url,
+        1,
+    );
+    let two = |present: &str, older: &str| {
+        let heats = format!(r#""nozzle_celsius": {{"present": {present}, "older": {older}}}"#);
+        own.replacen(r#""nozzle_celsius": "not said""#, &heats, 1)
+    };
+    let file = read(&two("230", "210")).unwrap();
+    let bars = &file.catalog_bars[0];
+    assert_eq!(bars.settings.nozzle_heat, Known::NotSaid);
+    assert_eq!(
+        bars.settings.editions_differ[0].to_string(),
+        "nozzle 230 °C now and 210 °C before"
+    );
+    assert_eq!(bars.older.as_ref().unwrap().revision, "V1");
+    let line = bars.to_string();
+    assert!(
+        line.contains("its editions differ: nozzle 230 °C now and 210 °C before")
+            && line.ends_with("older edition: V1, https://example.org/old.pdf"),
+        "{line}"
+    );
+
+    // two heats that are one, a heat that is none, and two heats without a second edition
+    let same = read(&two("230", "230")).unwrap_err().to_string();
+    assert!(
+        same.contains("print, nozzle_celsius: both editions say the same"),
+        "{same}"
+    );
+    let cold = read(&two("230", "-300")).unwrap_err().to_string();
+    assert!(
+        cold.contains("nozzle_celsius, older: -300 is no temperature"),
+        "{cold}"
+    );
+    let alone = refused_in(&two("230", "210"), OLDER, r#""found": "Note 1""#);
+    assert!(
+        alone.contains("print, nozzle_celsius: it has to be a number"),
+        "{alone}"
+    );
+    let misspelled = refused_in(&own, "older_edition", "older_editon");
+    assert!(
+        misspelled.contains("older_editon: there is no such field here"),
+        "{misspelled}"
+    );
+    let undated = refused_in(
+        &own,
+        r#""read_on": "2026-12-24", "found": "Note 2"#,
+        r#""found": "Note 2"#,
+    );
+    assert!(
+        undated.contains("older_edition, read_on: it is missing"),
+        "{undated}"
+    );
+}
+
 /// Numbers that were compared with the documents by eye, one of each kind
 #[test]
 fn values_are_those_of_their_documents() {

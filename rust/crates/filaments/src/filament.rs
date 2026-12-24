@@ -20,8 +20,8 @@ use crate::digest::sha256;
 use crate::published::{Condition, Direction, Kind, Process, Published, SourceType, Specimen};
 use crate::state::{is_polyamide, of_words};
 use crate::supplement::{
-    CatalogBars, Color, Document, Made, Measured, Reading, Record, Settings, SourceFile,
-    SourceKind, Supplement, Tested, Whose, in_words,
+    CatalogBars, Color, Document, Made, Measured, OlderEdition, Reading, Record, Settings,
+    SourceFile, SourceKind, Supplement, Tested, Whose, in_words,
 };
 
 /// Which stuff a fact is of, seen from the chosen filament
@@ -457,9 +457,12 @@ fn of_sheet(choice: Choice<'_>, value: &Published, number: usize, supplement: &S
         (Process::Unknown, None) => Bars::NotSaid,
     };
     let confirmed = supplement.confirmed(product, value);
+    let older = told.and_then(|(_, bars)| bars.older.as_ref());
     let source = Source {
         document: match (told, value.source_type) {
-            (Some((document, _)), _) => format!("{}, {}", document.by, document.title),
+            (Some((document, _)), _) => {
+                format!("{}, {}{}", document.by, document.title, with_older(older))
+            }
             (None, SourceType::Primary) => format!("data sheet of {product}"),
             (None, SourceType::Secondary) => format!("copy of a data sheet of {product}"),
         },
@@ -531,12 +534,22 @@ fn of_sheet(choice: Choice<'_>, value: &Published, number: usize, supplement: &S
         stress: values(value),
         source,
         note: join(&[
+            older
+                .map(|older| older.as_note(told.map(|(_, bars)| &*bars.settings)))
+                .as_ref(),
             told.and_then(|(_, bars)| bars.note.said()),
             told.and_then(|(document, _)| document.note.said()),
             value.notes.as_ref(),
         ]),
         measurement,
     }
+}
+
+/// Names the second edition in the name of a source, so that every answer shows both
+fn with_older(older: Option<&OlderEdition>) -> String {
+    older.map_or(String::new(), |older| {
+        format!(", with its older edition {}", older.revision)
+    })
 }
 
 fn known<T>(value: Option<T>) -> Known<T> {
@@ -640,6 +653,7 @@ fn of_specimen(s: &Specimen) -> Settings {
         nozzle_heat: heat(s.print_temperature),
         bed_heat: heat(s.bed_temperature),
         speed: known(s.print_speed),
+        editions_differ: Vec::new(),
     }
 }
 
@@ -694,7 +708,12 @@ pub(crate) fn of_record(choice: Option<Choice<'_>>, document: &Document, record:
         Reading::OffAGraph { .. } => Confirmed::ByEye(document.read_on),
     };
     let source = Source {
-        document: format!("{}, {}{user}", document.by, document.title),
+        document: format!(
+            "{}, {}{}{user}",
+            document.by,
+            document.title,
+            with_older(record.older.as_ref())
+        ),
         place: format!("{}, {}", document.address, record.found),
         revision: match (&document.revision, &document.published) {
             (Known::Is(revision), _) => Known::Is(revision.clone()),
@@ -707,6 +726,12 @@ pub(crate) fn of_record(choice: Option<Choice<'_>>, document: &Document, record:
         Reading::Printed => None,
         Reading::OffAGraph { .. } => Some(format!("{}: {}", record.id, record.reading)),
     };
+    let older = record.older.as_ref().map(|older| {
+        older.as_note(match &record.made {
+            Known::Is(Made::Printed(settings)) => Some(settings),
+            _ => None,
+        })
+    });
     let measurement = property.map(|property| Measurement {
         property,
         source: source.clone(),
@@ -758,7 +783,12 @@ pub(crate) fn of_record(choice: Option<Choice<'_>>, document: &Document, record:
         printed: record.measured.as_printed().into(),
         stress: results.map(|r| r.values.clone()),
         source,
-        note: join(&[reading.as_ref(), record.note.said(), document.note.said()]),
+        note: join(&[
+            older.as_ref(),
+            reading.as_ref(),
+            record.note.said(),
+            document.note.said(),
+        ]),
         measurement,
     }
 }

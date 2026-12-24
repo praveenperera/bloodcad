@@ -8,7 +8,7 @@
     "revision": "V5.4",
     "licence": "not said",
     "read_on": "2026-12-24",
-    "note": "Of all of its values the sheet says that they are typical ones for comparison, and not for design. It has one table for a slow print and one for a fast print, and the catalog has only the slow one"
+    "note": "Of all of its values the sheet says that they are typical ones for comparison, and not for design. It has one table for a slow print and one for a fast print, and the catalog has only the slow one. The maker replaces this filament by another recipe with the name Polymaker PLA Pro, which is weaker: 39.9 MPa in the layers and 25.4 MPa across them, by its sheet V6.0 of January 2026. These values are not of that one"
   },
   "shared": {
     "product": {
@@ -25,17 +25,27 @@
       "pattern": "not said",
       "raster": "not said",
       "nozzle_celsius": 230,
-      "bed_celsius": 50,
+      "bed_celsius": {
+        "present": 50,
+        "older": 25
+      },
       "speed_mm_s": 300
     },
-    "conditioning": "not said",
-    "treated": "not said",
+    "conditioning": "at room temperature for 24 h",
+    "treated": "no",
     "water": "not said",
     "bars": "not said",
     "test_celsius": "not said",
     "humidity_percent": "not said",
     "reading": "printed",
     "found": "Mechanical properties, high speed",
+    "older_edition": {
+      "address": "https://polymaker.com/wp-content/uploads/lana-downloads/PolySonic-PLA-Pro-EN_V5.3.pdf",
+      "kept_at": "not said",
+      "revision": "V5.3",
+      "read_on": "2026-12-24",
+      "found": "How to make specimens: all bars rested at room temperature for 24 h before the test"
+    },
     "note": "3 layers at the top and the bottom. The drawings show a flat and an upright bar, and no pattern of lines"
   },
   "records": [
@@ -133,17 +143,27 @@
         "pattern": "not said",
         "raster": "not said",
         "nozzle_celsius": 210,
-        "bed_celsius": 50,
+        "bed_celsius": {
+          "present": 50,
+          "older": 25
+        },
         "speed_mm_s": 46.7
       },
       "lines": "not said",
-      "conditioning": "not said",
-      "treated": "not said",
+      "conditioning": "at room temperature for 24 h",
+      "treated": "no",
       "water": "not said",
       "standard_of_pulls": "ISO 527, GB/T 1040",
       "standard_of_bends": "ISO 178, GB/T 9341",
       "test_celsius": "not said",
       "found": "Mechanical properties, classic speed, and how to make specimens; one cell of the table names the standard for both directions",
+      "older_edition": {
+        "address": "https://polymaker.com/wp-content/uploads/lana-downloads/PolySonic-PLA-Pro-EN_V5.3.pdf",
+        "kept_at": "not said",
+        "revision": "V5.3",
+        "read_on": "2026-12-24",
+        "found": "How to make specimens: all bars rested at room temperature for 24 h before the test"
+      },
       "note": "3 layers at the top and the bottom. The drawings show a flat and an upright bar, and no pattern of lines"
     }
   ]

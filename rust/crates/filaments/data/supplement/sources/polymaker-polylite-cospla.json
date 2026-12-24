@@ -14,9 +14,48 @@
   "records": [],
   "catalog_bars": [
     {
-      "id": "bars",
+      "id": "bars-of-a",
       "products": [
-        "polylite/PLA/cospla_version_a",
+        "polylite/PLA/cospla_version_a"
+      ],
+      "print": {
+        "printer": "not said",
+        "nozzle_mm": "not said",
+        "layer_mm": "not said",
+        "walls": 2,
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "not said",
+        "nozzle_celsius": {
+          "present": 230,
+          "older": 210
+        },
+        "bed_celsius": {
+          "present": 50,
+          "older": 25
+        },
+        "speed_mm_s": "not said"
+      },
+      "lines": "not said",
+      "conditioning": "at room temperature for 24 h",
+      "treated": "no",
+      "water": "not said",
+      "standard_of_pulls": "ISO 527, GB/T 1040",
+      "standard_of_bends": "ISO 178, GB/T 9341",
+      "test_celsius": "not said",
+      "found": "How to make specimens, and the drawings of the bars above it; one cell of the table names the standard for both directions",
+      "older_edition": {
+        "address": "https://polymaker.com/wp-content/uploads/lana-downloads/PolyLite-CosPLA-Version-A-EN_V5.3.pdf",
+        "kept_at": "not said",
+        "revision": "V5.3",
+        "read_on": "2026-12-24",
+        "found": "How to make specimens: all bars rested at room temperature for 24 h before the test"
+      },
+      "note": "3 layers at the top and the bottom now, and 4 before. The drawings show a flat and an upright bar, and no pattern of lines"
+    },
+    {
+      "id": "bars-of-b",
+      "products": [
         "polylite/PLA/cospla_version_b"
       ],
       "print": {
