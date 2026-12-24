@@ -157,6 +157,9 @@ fn two_lengths_do_not_change_places_without_a_word() {
     );
     let of = "fn tube(name: Text, wall: Number, count: Int) -> Text { \"{wall} {count}\" }";
     assert_eq!(said(of, "dbg(tube(\"a\", 2, 3))"), ["unnamed_argument"]);
+    // a bare zero could be either one
+    let of = "fn gap(name: Text, gap: Option<Length>, count: Int) -> Text { \"{count}\" }";
+    assert_eq!(said(of, "dbg(gap(\"a\", 0))"), ["unnamed_argument"]);
     let of = "struct Tube { name: Text, inner: Option<Length>, outer: Length }";
     assert_eq!(said(of, "dbg(Tube(\"a\", 3mm, 5mm))"), ["unnamed_argument"]);
 }
