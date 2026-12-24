@@ -1,6 +1,7 @@
 //! One short text for each result, to compare two engines bit for bit
 
 mod fields;
+mod free;
 mod parts;
 mod sizes;
 
@@ -15,6 +16,7 @@ use crate::chains::{CHAIN, Chain, Lined};
 use crate::drawings::{Flat, Sizes, Work};
 
 pub use fields::digest_grown;
+pub use free::digest_free;
 pub use parts::digest_parts;
 pub use sizes::digest_sizes;
 

@@ -8,9 +8,11 @@ use bloodcad_stress::cases::{Case, Family};
 use bloodcad_stress::chains::{ChainVerdict, chain_judge, line_judge};
 use bloodcad_stress::cuts::{cut_judge, large_ball, large_lattice};
 use bloodcad_stress::digest::{
-    digest_array, digest_chain, digest_flat, digest_grown, digest_pair, digest_parts, digest_sizes,
+    digest_array, digest_chain, digest_flat, digest_free, digest_grown, digest_pair, digest_parts,
+    digest_sizes,
 };
 use bloodcad_stress::drawings::{Flat, FlatVerdict, flat_judge};
+use bloodcad_stress::free::{Free, FreeVerdict, free_judge};
 use bloodcad_stress::grown::{Grown, GrownVerdict, grown_judge};
 use bloodcad_stress::judge::{Verdict, judge};
 use eyre::{Result, bail};
@@ -25,8 +27,9 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress arrays FAMILY|all FIRST_SEED COUNT          parts of many steps with an exact volume, area and number of shells
        stress drawings FAMILY|all FIRST_SEED COUNT        Booleans, offsets and cut corners of flat drawings
        stress fields FAMILY|all FIRST_SEED COUNT          offsets, lattices, sweeps, repairs and blends from a grid
+       stress free FAMILY|all FIRST_SEED COUNT            walls, blocks and filled solids from free surfaces, patches and lofts
        stress cuts ball|lattice TRIANGLES COUNT           pits in a large part, each with and without what the kernel leaves out
-       stress digest pairs|chains|parts|sizes|arrays|drawings|fields FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
+       stress digest pairs|chains|parts|sizes|arrays|drawings|fields|free FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
 The exit status is 0 when nothing is wrong, 1 when something is and 2 for a wrong command line";
 
 /// How many faulty seeds of a family get a line of their own
@@ -92,6 +95,7 @@ enum Task {
     Arrays(Vec<Array>),
     Drawings(Vec<Flat>),
     Fields(Vec<Grown>),
+    Free(Vec<Free>),
     DigestPairs(Vec<Family>),
     DigestChains(Vec<Family>),
     DigestParts(Vec<Family>),
@@ -99,6 +103,7 @@ enum Task {
     DigestArrays(Vec<Array>),
     DigestDrawings(Vec<Flat>),
     DigestFields(Vec<Grown>),
+    DigestFree(Vec<Free>),
 }
 
 fn parse(args: &[String]) -> Option<Command> {
@@ -107,12 +112,14 @@ fn parse(args: &[String]) -> Option<Command> {
     let arrays = |name: &str| families(&Array::ALL, name, Array::name);
     let flats = |name: &str| families(&Flat::ALL, name, Flat::name);
     let grown = |name: &str| families(&Grown::ALL, name, Grown::name);
+    let free = |name: &str| families(&Free::ALL, name, Free::name);
     let (task, first, count) = match *words.as_slice() {
         ["pairs", name, first, count] => (Task::Pairs(pairs(name)?), first, count),
         ["chains", name, first, count] => (Task::Chains(pairs(name)?), first, count),
         ["arrays", name, first, count] => (Task::Arrays(arrays(name)?), first, count),
         ["drawings", name, first, count] => (Task::Drawings(flats(name)?), first, count),
         ["fields", name, first, count] => (Task::Fields(grown(name)?), first, count),
+        ["free", name, first, count] => (Task::Free(free(name)?), first, count),
         ["digest", "pairs", name, first, count] => (Task::DigestPairs(pairs(name)?), first, count),
         ["digest", "chains", name, first, count] => {
             (Task::DigestChains(pairs(name)?), first, count)
@@ -128,6 +135,7 @@ fn parse(args: &[String]) -> Option<Command> {
         ["digest", "fields", name, first, count] => {
             (Task::DigestFields(grown(name)?), first, count)
         }
+        ["digest", "free", name, first, count] => (Task::DigestFree(free(name)?), first, count),
         ["cuts", part, triangles, count] => {
             return Some(Command::Cuts {
                 part: match part {
@@ -288,6 +296,29 @@ fn field_campaign(family: Grown, seeds: Seeds) -> Result<usize> {
     Ok(bad)
 }
 
+fn free_campaign(family: Free, seeds: Seeds) -> Result<usize> {
+    let name = family.name();
+    let verdicts = seeds.each(|seed| free_judge(family, seed));
+    let mut out = stdout().lock();
+    let sum = |of: fn(&FreeVerdict) -> usize| verdicts.iter().map(|(_, v)| of(v)).sum::<usize>();
+    let faulty = || verdicts.iter().filter(|(_, v)| !v.faults.is_empty());
+    for (seed, v) in faulty().take(SHOWN) {
+        writeln!(out, "  {name} {seed}: {}", v.faults.join(", "))?;
+    }
+    let bad = faulty().count();
+    writeln!(
+        out,
+        "{name}: {} surfaces, {} not built, {bad} wrong, {} solids, {} refused, {} places compared, {} without a side",
+        seeds.count,
+        sum(|v| usize::from(v.is_unbuilt)),
+        sum(|v| v.solids),
+        sum(|v| v.refused),
+        sum(|v| v.samples),
+        sum(|v| v.unclear),
+    )?;
+    Ok(bad)
+}
+
 fn digests<F: Copy + Sync>(
     families: &[F],
     name_of: impl Fn(F) -> &'static str,
@@ -374,6 +405,11 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
                 .map(|f| field_campaign(f, seeds))
                 .collect::<Result<_>>()?,
         ),
+        Task::Free(f) => total(
+            f.into_iter()
+                .map(|f| free_campaign(f, seeds))
+                .collect::<Result<_>>()?,
+        ),
         Task::DigestPairs(f) => digests(&f, Family::name, seeds, digest_pair)?,
         Task::DigestChains(f) => digests(&f, Family::name, seeds, digest_chain)?,
         Task::DigestParts(f) => digests(&f, Family::name, seeds, digest_parts)?,
@@ -381,5 +417,6 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
         Task::DigestArrays(f) => digests(&f, Array::name, seeds, digest_array)?,
         Task::DigestDrawings(f) => digests(&f, Flat::name, seeds, digest_flat)?,
         Task::DigestFields(f) => digests(&f, Grown::name, seeds, digest_grown)?,
+        Task::DigestFree(f) => digests(&f, Free::name, seeds, digest_free)?,
     })
 }
