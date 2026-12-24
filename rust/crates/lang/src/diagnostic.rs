@@ -30,7 +30,7 @@ codes! {
     /// A number that is too large to hold
     BadNumber "bad_number"
     /// A text with an escape or a value inside that cannot be read
-    BadText "bad_text"
+    BadTextLiteral "bad_text_literal"
     /// Letters behind a number that are no unit
     UnknownUnit "unknown_unit"
     /// A bracket, text or comment without its end
@@ -51,7 +51,9 @@ codes! {
     /// A file without `fn build() -> Result<Design>`
     NoBuild "no_build"
     /// A type in small letters
-    BadName "bad_name"
+    CapitalLetter "capital_letter"
+    /// An enum without a case, which could have no value
+    NoCases "no_cases"
     // names
     /// A value that does not exist
     UnknownName "unknown_name"
@@ -107,7 +109,7 @@ codes! {
     /// A size of the caller that no input has
     UnknownSize "unknown_size"
     /// A size of the caller that is not written as its type needs it
-    BadSize "bad_size"
+    UnreadableSize "unreadable_size"
     /// A size outside of its range
     SizeOutOfRange "size_out_of_range"
     /// A file that an input names and that cannot be read
@@ -128,6 +130,15 @@ codes! {
     TextTooLong "text_too_long"
     /// A step of the geometry that failed. The report has its own code
     Geometry "geometry"
+    // of the command
+    /// A name for an exception that no requirement has
+    UnknownException "unknown_exception"
+    /// A code that does not exist, looked up
+    UnknownCode "unknown_code"
+    /// The profile of a printer that is none
+    BadProfile "bad_printer_profile"
+    /// A file that cannot be written
+    UnwritableFile "unwritable_file"
     /// A mistake in BloodCAD itself
     Internal "internal"
 }

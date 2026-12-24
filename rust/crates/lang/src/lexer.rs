@@ -335,8 +335,13 @@ impl Lexer<'_> {
         }
         if !scanned.whole {
             self.push(Kind::Real(scanned.value, None), scanned.len);
-        } else if scanned.value <= MOST_INT as f64 {
-            self.push(Kind::Whole(scanned.value as i64), scanned.len);
+        } else if let Some(whole) = self.rest()[..scanned.len]
+            .replace('_', "")
+            .parse()
+            .ok()
+            .filter(|whole| *whole <= MOST_INT)
+        {
+            self.push(Kind::Whole(whole), scanned.len);
         } else {
             self.problem(
                 Code::BadNumber,

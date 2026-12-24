@@ -199,7 +199,8 @@ impl Checker<'_> {
         if broken {
             return Typed::told(Type::Text);
         }
-        if let [only] = parts.as_slice() {
+        // letters alone are made once, and `"{text}"` is a new text like any other
+        if let ([only], [Piece::Letters(_)]) = (parts.as_slice(), pieces) {
             return Typed::new(Type::Text, only.clone());
         }
         let code = Code::new(move |machine: &mut Machine| {

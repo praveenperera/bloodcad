@@ -258,13 +258,14 @@ fn printing_gives_a_literal_that_reads_back() {
             let quantity = Quantity::new(value, unit.dimension);
             let back = Quantity::parse(&quantity.to_string()).unwrap();
             assert_eq!(back.dimension, unit.dimension);
-            // a scale of its own can cost the last bit
+            // a scale of its own skips some values, and what comes back in their place stays the same
             let scaled = [Dimension::MASS, Dimension::DENSITY].contains(&unit.dimension);
             let off = (back.value - value).abs();
             assert!(
                 off == 0.0 || scaled && off <= value.abs() * f64::EPSILON,
                 "{quantity}"
             );
+            assert_eq!(Quantity::parse(&back.to_string()), Ok(back), "{quantity}");
             read_back += 1;
         }
     }

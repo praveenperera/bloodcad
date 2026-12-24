@@ -127,7 +127,7 @@ codes! {
     /// A list of faces, edges or finders has nothing in it
     EmptyList = "empty_list",
     /// The solid has no face with this name
-    UnknownName = "unknown_name",
+    UnknownFaceName = "unknown_face_name",
     /// The outline of a named shape has another number of sides than the name says
     OtherSides = "other_sides",
     /// Nothing is left of the face with this name

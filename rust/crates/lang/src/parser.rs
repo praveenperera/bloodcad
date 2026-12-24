@@ -28,6 +28,8 @@ pub struct Parsed {
     pub file: File,
     /// In the order of the text
     pub problems: Vec<Diagnostic>,
+    /// Where each `<` stands that opens the types inside of another one. All others compare
+    pub generics: Vec<Span>,
 }
 
 /// Reads all of a source
@@ -45,6 +47,7 @@ pub fn parse(source: &Source) -> Parsed {
         return Parsed {
             file: File::default(),
             problems: vec![problem],
+            generics: Vec::new(),
         };
     }
     let Lexed {
@@ -60,12 +63,17 @@ pub fn parse(source: &Source) -> Parsed {
         depth: 0,
         in_brackets: false,
         problems,
+        generics: Vec::new(),
     };
     let file = parser.file();
     let mut problems = parser.problems;
     problems.sort_by_key(|problem| problem.span);
     problems.truncate(MOST_PROBLEMS);
-    Parsed { file, problems }
+    Parsed {
+        file,
+        problems,
+        generics: parser.generics,
+    }
 }
 
 /// The problem is told already
@@ -83,6 +91,7 @@ struct Parser<'a> {
     // inside of round or square brackets a line break has no meaning
     in_brackets: bool,
     problems: Vec<Diagnostic>,
+    generics: Vec<Span>,
 }
 
 /// Words that start a statement elsewhere, with what to write here
@@ -697,7 +706,7 @@ impl<'a> Parser<'a> {
                 .unwrap_or_default();
             let hint = format!("write `{first}{}`", letters.as_str());
             let problem = Diagnostic::new(
-                Code::BadName,
+                Code::CapitalLetter,
                 name.span,
                 format!(
                     "`{}` has to start with a capital letter, as types and cases do",
@@ -747,6 +756,7 @@ impl<'a> Parser<'a> {
                 let mut parts = Vec::new();
                 if self.is(Sign::Less) {
                     let open = self.bump().span;
+                    self.generics.push(open);
                     while !self.is(Sign::More) {
                         parts.push(self.type_name()?);
                         if !self.eat(Sign::Comma) {
@@ -1339,7 +1349,7 @@ impl<'a> Parser<'a> {
                 return Err(self.foreign(
                     token.span,
                     "there are no closures",
-                    "write a loop, which gives a list: `for x in list { x * 2 }`",
+                    "write a loop: `for x in list { x * 2 }` gives a list, and `for x in list with sum = 0mm { sum + x }` one value",
                 ));
             }
             Kind::Word(Word::Let) => {
@@ -1402,7 +1412,7 @@ impl<'a> Parser<'a> {
             return Err(self.foreign(
                 next.span,
                 "there are no closures",
-                "write a loop, which gives a list: `for x in list { x * 2 }`",
+                "write a loop: `for x in list { x * 2 }` gives a list, and `for x in list with sum = 0mm { sum + x }` one value",
             ));
         }
         let braces = token.kind == Kind::BigName && self.braces_with_fields();
@@ -1663,7 +1673,7 @@ impl<'a> Parser<'a> {
                     None => {
                         return Err(self.tell(
                             Diagnostic::new(
-                                Code::BadText,
+                                Code::BadTextLiteral,
                                 token.span,
                                 "a pattern has no values inside of its text",
                             )
@@ -1764,7 +1774,7 @@ impl<'a> Parser<'a> {
                         }
                         _ => {
                             let span = Span::new(here.range().start, here.range().end + next.len_utf8());
-                            return Err(self.tell(Diagnostic::new(Code::BadText, span, format!("`\\{next}` has no meaning in a text")).hint("write `\\\\` for a backslash. The others are `\\n`, `\\t`, `\\\"`, `\\{` and `\\}`")));
+                            return Err(self.tell(Diagnostic::new(Code::BadTextLiteral, span, format!("`\\{next}` has no meaning in a text")).hint("write `\\\\` for a backslash. The others are `\\n`, `\\t`, `\\\"`, `\\{` and `\\}`")));
                         }
                     });
                 }
@@ -1801,7 +1811,7 @@ impl<'a> Parser<'a> {
                 ('}', _) => {
                     return Err(self.tell(
                         Diagnostic::new(
-                            Code::BadText,
+                            Code::BadTextLiteral,
                             here,
                             "`}` ends a value in a text, and none is open",
                         )
@@ -1832,6 +1842,7 @@ impl<'a> Parser<'a> {
             depth: self.depth + 1,
             in_brackets: true,
             problems,
+            generics: Vec::new(),
         };
         let value = inner.expr().and_then(|value| {
             if inner.token().kind == Kind::End {

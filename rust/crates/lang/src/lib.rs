@@ -10,7 +10,7 @@ pub mod json;
 mod kinds;
 mod lexer;
 mod machine;
-mod nearest;
+pub mod nearest;
 mod parser;
 mod run;
 mod sdk;

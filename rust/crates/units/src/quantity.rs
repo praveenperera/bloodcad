@@ -149,8 +149,8 @@ impl<Q: Typed> From<Q> for Quantity {
 
 /// As a literal that [`Quantity::parse`] reads back, as in `2.5mm`
 ///
-/// Lengths, angles, forces and all else that prints in its stored unit come back as the same value. A mass or a density has a
-/// scale in between, which can cost the last bit.
+/// A value comes back as the same one. A mass or a density has a scale in between that skips some values, and one of those comes
+/// back as its neighbor, which then stays the same.
 /// A dimension without a unit in the table prints its stored unit. A precision, as in `{:.2}`, rounds and drops zeros at the end
 impl fmt::Display for Quantity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -193,7 +193,10 @@ fn shortest(stored: f64, unit: &Unit) -> String {
     let same = (14..=16)
         .filter_map(|places| format!("{count:.places$e}").parse::<f64>().ok())
         .find(|n| unit.store(*n) == stored);
-    let count = same.unwrap_or(count);
+    let near = [count.next_down(), count.next_up()];
+    let near = [near[0].next_down(), near[0], near[1], near[1].next_up()];
+    let near = || near.into_iter().find(|n| unit.store(*n) == stored);
+    let count = same.or_else(near).unwrap_or(count);
     if count != 0.0 && !(1e-6..1e15).contains(&count.abs()) {
         format!("{count:e}")
     } else {

@@ -163,7 +163,10 @@ fn a_name_without_a_face_says_what_is_left_and_what_is_near() {
         "{gone}"
     );
     assert!(gone.hints[1].ends_with(", named plate end"), "{gone}");
-    let missing = fault(part.named_faces(&feature("boar")), FaultCode::UnknownName);
+    let missing = fault(
+        part.named_faces(&feature("boar")),
+        FaultCode::UnknownFaceName,
+    );
     assert!(missing.reason.contains("bore, plate"), "{missing}");
     let (top, bottom) = (feature("plate").end(), feature("plate").start());
     let apart = fault(part.named_edges(&top, &bottom), FaultCode::NotBeside);
