@@ -33,8 +33,8 @@ fn Layer.evened_below(l: Layer, step: f64, most: f64, flat_stays: bool) -> Optio
     for x in s.faces.surfaces { surfaces.push(x) }
     let split = s.clone().with_faces(Faces { of, surfaces, names: [], sides: .None })
     let .Some(made) = split.cleaned_near(steps, step, flat_stays) else { return .None }
-    // no step could go
-    if made.solid.triangle_count() == s.triangle_count() { return .None }
+    // a step may also go when narrow triangles turn, with as many as before
+    if made.solid.corners == s.corners { return .None }
     // the far side of the layer is off by no more than the surface has moved
     let (old, new) = (s.facets(), made.solid.facets())
     if !made.solid.stays_near(old, most) || !s.stays_near(new, most) { return .None }
