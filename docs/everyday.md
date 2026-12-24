@@ -59,6 +59,9 @@ These lines are not trusted. They only say where to look, and what counts is mea
 - **Changes.** Some requests go on from an earlier one. Their answer lies in a folder beside the earlier answer and is measured against it
 - **Print.** Closed and clean meshes, one body for each piece, the size of the bed, nothing in the air, walls of 0.8 mm, gaps of 0.2 mm. OrcaSlicer has to slice
   each plate without a warning
+- **In the air.** Each layer may lean out by 50° from upright over the layers below, and stick out by one line of 0.4 mm on top of that,
+  since the outer line of a layer sticks to the one beside it. So an edge may be beveled or rounded, but a flat ledge of 1 mm fails.
+  A bridge may span 25 mm
 
 ## Whether it judges rightly
 

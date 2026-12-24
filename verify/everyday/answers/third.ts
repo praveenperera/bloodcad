@@ -1,5 +1,5 @@
 // answers to the rest: a knob, a pin, a jar, organizers and signs
-import { block, common, cone, cut, join, lathe, prism, ridge, rod, slide, spin, type Shape } from "../../ladder/models/kit.ts";
+import { block, common, cone, cut, join, lathe, prism, prismY, prismX, ridge, rod, slide, spin, type Shape } from "../../ladder/models/kit.ts";
 import { answer } from "./answer.ts";
 
 const knob = answer<"round" | "through" | "thick" | "small">({
@@ -54,20 +54,25 @@ const jar = answer<"smooth" | "tight" | "small" | "thin">({
   },
 });
 
-const coinHolder = answer<"tight" | "wide" | "flat" | "sealed">({
+const coinHolder = answer<"tight" | "wide" | "flat" | "sealed" | "ledge", "beveled">({
   request: "coin-holder",
   make: (flaw) => {
     const grow = flaw === "tight" ? 0.05 : 1, high = flaw === "flat" ? 3 : 42, front = flaw === "wide" ? 27 : 14;
     const spots: [number, number][] = [[-30, 25.75], [0, 23.25], [29, 24.25]], names = ["2 euro coins", "1 euro coins", "50 cent coins"];
-    const shape = cut(join(block([-46, -16, 0], [45, 16, high]), block([-46, -25, 0], [45, 25, 3])), ...spots.flatMap(([x, d]) => [rod((d + grow) / 2, 60, [x, 0, 3]), block([x - front / 2, -40, 3], [x + front / 2, 0, 60])]));
+    // the lower edge of the plate leans in by 45°, or it steps in all at once
+    const [step, rise] = flaw === "beveled" ? [0.8, 0] : [1, 0.999], side = (a: number, b: number): [number, number][] => [[a + step, 0], [b - step, 0], [b - step, rise], [b, rise ? 1 : step], [b, 3], [a, 3], [a, rise ? 1 : step], [a + step, rise]].filter(([, z], i) => rise || (i !== 2 && i !== 7) || z > 0) as [number, number][];
+    const plate = flaw === "beveled" || flaw === "ledge" ? common(prismX(side(-25, 25), -46, 45), prismY(side(-46, 45), -25, 25)) : block([-46, -25, 0], [45, 25, 3]);
+    const shape = cut(join(block([-46, -16, flaw === "beveled" || flaw === "ledge" ? 2 : 0], [45, 16, high]), plate), ...spots.flatMap(([x, d]) => [rod((d + grow) / 2, 60, [x, 0, 3]), block([x - front / 2, -40, 3], [x + front / 2, 0, 60])]));
     const coins = spots.map(([x], i) => `${names[i]}: move ${x} 0 3.1, out move 0 0 60`).join("\n");
     if (flaw === "sealed") return { pieces: { holder: cut(block([-46, -25, 0], [45, 25, 72]), ...spots.map(([x, d]) => join(rod(d / 2 + 0.5, 52, [x, 0, 3]), cone(d / 2 + 0.5, 0, d / 2 + 0.5, [x, 0, 55])))) }, places: `${coins}\nholder:` };
     return { pieces: { holder: shape }, places: `holder:\n${coins}` };
   },
+  shapes: { beveled: "its lower edges are beveled by 45°" },
   flaws: {
     tight: { what: "the tubes are as wide as the coins", caughtBy: ["fit: 2 euro coins", "fit: 1 euro coins", "fit: 50 cent coins", "way: *"] },
     wide: { what: "the front is open wider than the coins, so they slide out", caughtBy: ["held: *"] },
     flat: { what: "it is a bare plate, so the stacks slide off", caughtBy: ["held: *"] },
+    ledge: { what: "it stands on a foot that is 1 mm smaller on every side, so its edge prints in the air", caughtBy: ["print: holder hangs on something"] },
     sealed: { what: "the tubes are closed on top, and the file puts the holder over the coins", caughtBy: ["way: *"] },
   },
 });
