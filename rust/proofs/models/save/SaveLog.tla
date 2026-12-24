@@ -7,7 +7,7 @@ EXTENDS Naturals
 
 CONSTANTS Runs, Last, Folders, Many, DiskLocks, MayKill, MostFails, Edits, Fault
 
-VARIABLES disk, list, dir, mark, new, old, next, text, held, pc, at, turn, broke, seen, saw, mind, told, named, changed, lost, fails,
+VARIABLES disk, list, flag, cut, dir, mark, new, old, next, text, textFlag, held, pc, at, turn, seen, sawFlag, saw, mind, told, named, changed, lost, fails,
     begun, \* how many exports have started in this folder
     kills, \* how many of them were killed
     round  \* counts the folders. It goes around after more of them than steps can be hidden
@@ -59,6 +59,9 @@ Again ==
         /\ list' = [f \in Folders |-> [p \in S!Paths |-> IF some /\ p \in S!OldPaths THEN {<<"old", p>>} ELSE {}]]
     /\ dir' = [f \in Folders |-> FALSE]
     /\ mark' = [f \in Folders |-> FALSE]
+    /\ flag' = [f \in Folders |-> FALSE]
+    /\ cut' = [f \in Folders |-> FALSE]
+    /\ textFlag' = [f \in Folders |-> FALSE]
     /\ new' = [f \in Folders |-> S!NoCopies]
     /\ old' = [f \in Folders |-> S!NoCopies]
     /\ next' = [f \in Folders |-> "no"]
@@ -67,7 +70,7 @@ Again ==
     /\ pc' = [r \in Runs |-> "start"]
     /\ at' = [r \in Runs |-> 1]
     /\ turn' = [r \in Runs |-> 1]
-    /\ broke' = [r \in Runs |-> 1]
+    /\ sawFlag' = [r \in Runs |-> [f \in Folders |-> FALSE]]
     /\ seen' = [r \in Runs |-> [f \in Folders |-> S!NoRecord]]
     /\ saw' = [r \in Runs |-> [f \in Folders |-> S!NoFiles]]
     /\ mind' = [r \in Runs |-> ""]
@@ -85,11 +88,14 @@ Next ==
     \/ \E f \in Folders, p \in S!Paths : Edit(f, p)
     \/ Again
 
-TypeOK == S!TypeOK /\ round \in 0..19 /\ begun \in 0..3 /\ kills \in 0..3
+TypeOK == S!TypeOK /\ round \in 0..19 /\ begun \in 0..5 /\ kills \in 0..3
 RightFile == S!RightFile
 SaysDone == S!SaysDone
 SaysRefused == S!SaysRefused
 SaysUnchanged == S!SaysUnchanged
+SaysMixed == S!SaysMixed
+GuardStays == S!GuardStays
+CutIsMarked == S!CutIsMarked
 Knows == S!Knows
 Clears == S!Clears
 KeepsWork == S!KeepsWork

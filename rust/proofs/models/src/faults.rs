@@ -36,12 +36,11 @@ struct Fault {
 }
 
 const SAVE: &str = "bloodcad/src/print/save.rs";
-const EXPORT: &str = "bloodcad/src/export.rs";
 const ORDER: &str = "bloodcad/src/plates/order.rs";
 const REPORT: &str = "bloodcad/src/report.rs";
 const BUDGET: &str = "kernel/src/budget.rs";
 
-const FAULTS: [Fault; 15] = [
+const FAULTS: [Fault; 20] = [
     Fault {
         name: "files move before the list knows them",
         model: "save",
@@ -58,8 +57,60 @@ const FAULTS: [Fault; 15] = [
         model: "save",
         file: SAVE,
         edits: &[(
-            "for done in &self.changes[..i]",
-            "for done in &self.changes[..0]",
+            "put_back(&self.changes[..i], disk, folder, &first)?;",
+            "put_back(&self.changes[..0], disk, folder, &first)?;",
+        )],
+        by: By::Step(""),
+        list: "three-an_export_that_the_disk_refuses_twice_leaves_a_folder_that_the_next_one_repairs-3",
+    },
+    Fault {
+        name: "the way back begins with the first file",
+        model: "save",
+        file: SAVE,
+        edits: &[("for c in done.iter().rev() {", "for c in done {")],
+        by: By::Step("Back"),
+        list: "three-an_export_that_the_disk_refuses_twice_leaves_a_folder_that_the_next_one_repairs-3",
+    },
+    Fault {
+        name: "the file that guards the others goes back alone",
+        model: "save",
+        file: SAVE,
+        edits: &[(
+            "if stuck.is_some() && c.file.guards() {",
+            "if stuck.is_some() && c.file.guards() && path.as_os_str().is_empty() {",
+        )],
+        by: By::Step("Back"),
+        list: "three-an_export_that_the_disk_refuses_twice_leaves_a_folder_that_the_next_one_repairs-3",
+    },
+    Fault {
+        name: "an export anew leaves no mark",
+        model: "save",
+        file: SAVE,
+        edits: &[(
+            "during.is_mixed = leftovers == Leftovers::Remove && !record.files.is_empty();",
+            "during.is_mixed = false;",
+        )],
+        by: By::Step(""),
+        list: "after_a_kill",
+    },
+    Fault {
+        name: "nobody looks at the mark",
+        model: "save",
+        file: SAVE,
+        edits: &[(
+            "if record.is_mixed && leftovers == Leftovers::Keep {",
+            "if record.is_mixed && folder.as_os_str().is_empty() {",
+        )],
+        by: By::Step(""),
+        list: "after_a_kill",
+    },
+    Fault {
+        name: "only one file that stays new is named",
+        model: "save",
+        file: SAVE,
+        edits: &[(
+            "            also.push(shown(&path));\n            continue;",
+            "            continue;",
         )],
         by: By::Step(""),
         list: "three-an_export_that_the_disk_refuses_twice_leaves_a_folder_that_the_next_one_repairs-3",
@@ -131,17 +182,13 @@ const FAULTS: [Fault; 15] = [
         list: "",
     },
     Fault {
-        // no mistake but the repair of one, which the model has to follow
-        name: "the order of parts goes first",
+        name: "the order of parts has no place of its own",
         model: "folder",
-        file: EXPORT,
-        edits: &[
-            (
-                "        let mut files = project.threemf_files()?;\n",
-                "        let mut files = vec![order.file()?];\n        files.extend(project.threemf_files()?);\n",
-            ),
-            ("        files.push(order.file()?);\n", ""),
-        ],
+        file: ORDER,
+        edits: &[(
+            "File::new(ORDER, text.into_bytes()).map(File::guarding)",
+            "File::new(ORDER, text.into_bytes())",
+        )],
         by: By::Step("Kill"),
         list: "",
     },

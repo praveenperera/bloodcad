@@ -1,4 +1,4 @@
-//! A disk that refuses moves, or is gone after some of them
+//! A disk that is gone after some of its moves
 
 use std::cell::Cell;
 use std::io::{self, ErrorKind};
@@ -6,41 +6,30 @@ use std::path::Path;
 
 use super::super::disk::{Disk, Host};
 
-/// Refuses some of the moves, or all from one on as if the program was killed there
-pub(super) struct Moves<'a> {
-    refuse: &'a [usize],
-    kill: Option<usize>,
+/// Refuses all moves from one on, as if the program was killed there
+pub(super) struct Moves {
+    most: usize,
     done: Cell<usize>,
 }
 
-impl<'a> Moves<'a> {
-    /// Refuses the moves of these numbers
-    pub(super) fn without(refuse: &'a [usize]) -> Self {
-        Self {
-            refuse,
-            kill: None,
-            done: Cell::new(0),
-        }
-    }
-
+impl Moves {
     /// Is gone after so many moves
-    pub(super) fn until(count: usize) -> Self {
+    pub(super) fn until(most: usize) -> Self {
         Self {
-            refuse: &[],
-            kill: Some(count),
+            most,
             done: Cell::new(0),
         }
     }
 
     fn is_dead(&self) -> io::Result<()> {
-        if self.kill.is_some_and(|at| self.done.get() >= at) {
+        if self.done.get() >= self.most {
             return Err(ErrorKind::PermissionDenied.into());
         }
         Ok(())
     }
 }
 
-impl Disk for Moves<'_> {
+impl Disk for Moves {
     fn make_dirs(&self, path: &Path) -> io::Result<()> {
         self.is_dead().and_then(|()| Host.make_dirs(path))
     }
@@ -52,10 +41,7 @@ impl Disk for Moves<'_> {
     }
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
         self.is_dead()?;
-        let at = self.done.replace(self.done.get() + 1);
-        if self.refuse.contains(&at) {
-            return Err(ErrorKind::PermissionDenied.into());
-        }
+        self.done.set(self.done.get() + 1);
         Host.rename(from, to)
     }
     fn remove(&self, path: &Path) -> io::Result<()> {

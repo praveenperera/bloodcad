@@ -102,7 +102,19 @@ fn an_export_has_its_files_in_the_order_of_the_model_of_a_folder() {
     let part = Part::new("base", &solid).unwrap();
     let design = Design::new(&Printer::unmeasured(), vec![part], vec![], vec![]).unwrap();
     let files = design.verify(&Exceptions::none()).unwrap().files().unwrap();
-    let paths: Vec<&str> = files.iter().map(File::path).collect();
+    let folder = TempDir::new().unwrap();
+    let disk = Told {
+        folder: folder.path(),
+        lines: RefCell::default(),
+    };
+    save_on(&disk, folder.path(), &files, Leftovers::Keep).unwrap();
+    let lines = disk.lines.into_inner();
+    let moved = |line: &String| {
+        let to = line.strip_prefix("move .print-staging/new-")?;
+        let (number, path) = to.split_once(" to ")?;
+        number.parse::<usize>().ok().map(|_| path.to_owned())
+    };
+    let paths: Vec<String> = lines.iter().filter_map(moved).collect();
     let wanted = include_str!("../../../../../proofs/models/folder/files.txt");
     assert_eq!(paths, wanted.lines().collect::<Vec<_>>(), "{CHANGED}");
 }

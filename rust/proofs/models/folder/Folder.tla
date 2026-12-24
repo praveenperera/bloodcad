@@ -16,7 +16,6 @@ CONSTANTS
     Designs,      \* the designs that somebody switches between, by name
     MayKill,      \* whether exports are killed
     Look,         \* "digest" as the command compares, or "files" as `files_in` does
-    Sequence,     \* the order in which the kinds of files go into the folder, see `Moves`
     Crowded,      \* whether `spare` lies badly beside parts that keep their places
     Fault         \* a mistake put into the steps, or "none"
 
@@ -44,13 +43,9 @@ Digest(d) == IF Fault = "digest misses" /\ d = "large" THEN "small" ELSE d
 NoList == <<>>
 Lists == {NoList} \cup {PartsOf(d) : d \in Designs}
 
-(* The kinds of files, in the order they go into the folder: as the code has them, as a version on its way does, whose report
-   lists all other files, and with the repair of `found_place` *)
-Moves ==
-    CASE Sequence = "now" -> <<"3mf", "parts", "report", "order">>
-      [] Sequence = "report last" -> <<"3mf", "parts", "order", "report">>
-      [] Sequence = "order first" -> <<"order", "3mf", "parts", "report">>
-
+(* The kinds of files, in the order they go into the folder. The order of parts guards the project file, and the report lists
+   all other files *)
+Moves == IF Fault = "order last" THEN <<"3mf", "parts", "order", "report">> ELSE <<"order", "3mf", "parts", "report">>
 VARIABLES
     design,    \* the design that somebody has now
     excepts,   \* the exceptions that they give
@@ -59,6 +54,8 @@ VARIABLES
     lists,     \* the parts in the order of the 3MF file
     remembers, \* the parts in part-order.json
     report,    \* what report.json says: the open answers and the exceptions
+    listed,    \* whether the hidden list knows files of an export
+    marked,    \* whether it says that an export that lays the folder out anew is not through
     doing,     \* the export: "no", or the step that comes next
     plan,      \* what it writes
     loaded,    \* the place of each part in some project file since the folder was laid out anew
@@ -72,7 +69,7 @@ NoFile == <<None, "first">>
 Contents == {NoFile} \cup (Designs \X Layouts)
 NoPlan == [file |-> NoFile, order |-> NoList, open |-> {}, excepts |-> {}, anew |-> FALSE]
 
-vars == <<design, excepts, verified, file, lists, remembers, report, doing, plan, loaded, said>>
+vars == <<design, excepts, verified, file, lists, remembers, report, listed, marked, doing, plan, loaded, said>>
 
 TypeOK ==
     /\ design \in Designs
@@ -82,10 +79,12 @@ TypeOK ==
     /\ lists \in Lists
     /\ remembers \in Lists
     /\ report \in [open : SUBSET Names, excepts : Exceptions]
-    /\ doing \in 0..5
+    /\ listed \in BOOLEAN
+    /\ marked \in BOOLEAN
+    /\ doing \in 0..6
     /\ plan \in [file : Contents, order : Lists, open : SUBSET Names, excepts : Exceptions, anew : BOOLEAN]
     /\ loaded \in [1..3 -> SUBSET Parts]
-    /\ said \in {"", "done", "refused", "order changed", "not verified", "stale", "same", "killed", "killed anew"}
+    /\ said \in {"", "done", "refused", "order changed", "not verified", "stale", "same", "cannot tell", "killed", "killed anew"}
 
 Init ==
     /\ design \in Designs
@@ -95,12 +94,14 @@ Init ==
     /\ lists = NoList
     /\ remembers = NoList
     /\ report = [open |-> {}, excepts |-> {}]
+    /\ listed = FALSE
+    /\ marked = FALSE
     /\ doing = 0
     /\ plan = NoPlan
     /\ loaded = [i \in 1..3 |-> {}]
     /\ said = ""
 
-folder == <<file, lists, remembers, report, loaded>>
+folder == <<file, lists, remembers, report, listed, marked, loaded>>
 
 (* Somebody changes the design or the exceptions. What was verified before is another value, and nobody can change it *)
 Change ==
@@ -137,7 +138,7 @@ Prepare(isAnew) ==
            open == OpenOn(verified, isFirst)
        IN IF before # NoList /\ Fault # "layout unjudged" /\ Open(verified, isFirst, excepts) # {}
           THEN said' = "not verified" /\ UNCHANGED <<doing, plan, loaded>>
-          ELSE IF ~Agree(before, now) /\ Fault # "any order"
+          ELSE IF (~Agree(before, now) /\ Fault # "any order") \/ (marked /\ ~isAnew)
           THEN said' = "order changed" /\ UNCHANGED <<doing, plan, loaded>>
           ELSE /\ plan' = [file |-> <<verified, layout>>,
                            order |-> IF Fault = "forgets parts" THEN now ELSE Longer(now, before),
@@ -147,14 +148,21 @@ Prepare(isAnew) ==
                (* `export_anew` is for a folder whose files no project uses, so what a slicer knew is over *)
                /\ loaded' = IF isAnew THEN [i \in 1..3 |-> {}] ELSE loaded
                /\ said' = ""
-    /\ UNCHANGED <<design, excepts, verified, file, lists, remembers, report>>
+    /\ UNCHANGED <<design, excepts, verified, file, lists, remembers, report, listed, marked>>
 Export == Prepare(FALSE)
 ExportAnew == Prepare(TRUE)
 
+(* The hidden list comes before all files. An export that lays a folder out anew leaves its mark in it *)
+List ==
+    /\ doing = 1
+    /\ doing' = 2
+    /\ listed' = TRUE
+    /\ marked' = (plan.anew /\ listed /\ Fault # "no mark")
+    /\ UNCHANGED <<design, excepts, verified, file, lists, remembers, report, plan, loaded, said>>
 (* One file goes into its place. A file that has the right contents already is not touched, which looks the same *)
 Move ==
-    /\ doing \in 1..4
-    /\ LET kind == Moves[doing] IN
+    /\ doing \in 2..5
+    /\ LET kind == Moves[doing - 1] IN
        /\ file' = [file EXCEPT ![kind] = plan.file]
        /\ IF kind = "3mf"
           THEN /\ lists' = PartsOf(plan.file[1])
@@ -164,16 +172,17 @@ Move ==
        /\ remembers' = IF kind = "order" THEN plan.order ELSE remembers
        /\ report' = IF kind = "report" THEN [open |-> plan.open, excepts |-> plan.excepts] ELSE report
     /\ doing' = doing + 1
-    /\ UNCHANGED <<design, excepts, verified, plan, said>>
+    /\ UNCHANGED <<design, excepts, verified, listed, marked, plan, said>>
 Finish ==
-    /\ doing = 5
+    /\ doing = 6
     /\ doing' = 0
     /\ plan' = NoPlan
+    /\ marked' = FALSE
     /\ said' = "done"
-    /\ UNCHANGED <<design, excepts, verified, folder>>
+    /\ UNCHANGED <<design, excepts, verified, file, lists, remembers, report, listed, loaded>>
 Kill ==
     /\ MayKill
-    /\ doing \in 1..5
+    /\ doing \in 1..6
     /\ doing' = 0
     /\ plan' = NoPlan
     /\ said' = IF plan.anew THEN "killed anew" ELSE "killed"
@@ -187,10 +196,10 @@ Differs(d) ==
 Check ==
     /\ doing = 0
     /\ ~IsEmptyFolder
-    /\ said' = IF Differs(design) THEN "stale" ELSE "same"
+    /\ said' = IF Look = "files" /\ marked THEN "cannot tell" ELSE IF Differs(design) THEN "stale" ELSE "same"
     /\ UNCHANGED <<design, excepts, verified, folder, doing, plan>>
 
-Next == Change \/ Verify \/ Export \/ ExportAnew \/ Move \/ Finish \/ Kill \/ Check
+Next == Change \/ Verify \/ Export \/ ExportAnew \/ List \/ Move \/ Finish \/ Kill \/ Check
 
 -----------------------------------------------------------------------------
 IsWhole == \A k \in Kinds : file[k] = file["3mf"]
@@ -218,11 +227,17 @@ OnlyExcepted == doing # 0 => OpenOn(plan.file[1], plan.file[2] = "first") \subse
 (* The place of a part in the project files of a folder is never that of another part, until it is laid out anew *)
 PlaceStays == \A i \in 1..3 : Cardinality(loaded[i]) <= 1
 
-(* After a kill the same export is not refused, or it was one that lays everything out anew, which never is *)
+(* After a kill the same export is not refused, or it was one that lays everything out anew, which never is, and then a mark
+   that keeps the others out is there unless nothing has changed *)
 AgainWorks == said = "killed" => Agree(IF file["order"] # NoFile THEN remembers ELSE lists, PartsOf(design))
 
 -----------------------------------------------------------------------------
+(* Files of two designs under one order of parts are only where another export anew is all that is taken *)
+KnowsParts == LET now == lists IN marked \/ (Len(now) <= Len(remembers) /\ \A i \in 1..Len(now) : now[i] = remembers[i])
+
 (* What can happen *)
+NeverCannotTell == said # "cannot tell"
+NeverMarked == ~(doing = 0 /\ marked)
 NeverStaleAfterKill == ~(said = "stale" /\ ~IsWhole)
 NeverSame == said # "same"
 NeverOrderChanged == said # "order changed"

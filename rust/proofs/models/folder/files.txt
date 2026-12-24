@@ -1,3 +1,4 @@
+part-order.json
 design.3mf
 plate-1.3mf
 assembly.3mf
@@ -5,4 +6,3 @@ parts/base.stl
 assembled/base.stl
 parts.json
 report.json
-part-order.json

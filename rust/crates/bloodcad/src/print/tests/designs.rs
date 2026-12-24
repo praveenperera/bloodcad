@@ -54,7 +54,7 @@ fn design(name: &str) -> Design {
     let base = parts.iter().find(|p| p.name().as_str() == "base").unwrap();
     let most = if name == "loose" { 11.5 } else { 50.0 };
     let size = Requirement::fits_in(base, (mm(most), mm(50.0), mm(50.0)));
-    Design::new(&Printer::unmeasured(), parts, vec![], vec![size]).unwrap()
+    Design::new(&Printer::unmeasured(), parts, vec![], vec![size.unwrap()]).unwrap()
 }
 
 /// The design whose base has the length of this one
@@ -115,6 +115,7 @@ impl Desk {
             let open = all.filter(|a| a["verdict"] != "holds");
             open.map(|a| a["id"].clone()).collect::<Vec<_>>()
         };
+        let is_marked = json_of(&self.file(RECORD)).is_some_and(|list| list["is_mixed"] == true);
         let remembers = json_of(&self.file("part-order.json")).map_or_else(Vec::new, |order| {
             let parts = order["parts"].as_array().unwrap().iter();
             parts.map(|p| p["id"].clone()).collect()
@@ -141,6 +142,7 @@ impl Desk {
                 "open": { "#set": report.as_ref().map_or_else(Vec::new, answers) },
                 "excepts": { "#set": report.as_ref().map_or_else(|| json!([]), |r| r["exceptions"].clone()) },
             },
+            "marked": is_marked,
             "said": said,
             "begun": self.begun % 20,
         }});
@@ -225,6 +227,11 @@ impl Desk {
         ["3mf", "parts", "report"]
             .iter()
             .all(|kind| of[kind] == self.design)
+    }
+
+    /// Whether an export that lays the folder out anew was cut off here
+    fn is_marked(&self) -> bool {
+        self.lines.last().unwrap()["state"]["marked"] == true
     }
 
     /// The parts that the folder remembers
@@ -323,7 +330,10 @@ fn a_folder_after_a_kill_takes_a_design_whose_parts_go_with_what_it_remembers() 
                     let remembered = desk.remembered();
                     let own = design(third);
                     let own = own.parts().iter().map(|p| p.name().as_str());
-                    let goes = remembered.iter().zip(own).all(|(a, b)| a == b);
+                    let is_marked = desk.is_marked();
+                    // the mark comes with the first move, and only such an export has it
+                    assert_eq!(is_marked, is_anew && moves > 0, "{moves}");
+                    let goes = !is_marked && remembered.iter().zip(own).all(|(a, b)| a == b);
                     let wanted = if goes { "done" } else { "order changed" };
                     assert_eq!(
                         desk.export(false),
@@ -331,6 +341,10 @@ fn a_folder_after_a_kill_takes_a_design_whose_parts_go_with_what_it_remembers() 
                         "{first} {second} {moves} {third}"
                     );
                     assert!(!goes || desk.is_whole());
+                    if is_marked {
+                        assert_eq!(desk.export(true), "done");
+                        assert!(desk.is_whole() && !desk.is_marked());
+                    }
                     said[usize::from(goes)] += 1;
                 }
             }

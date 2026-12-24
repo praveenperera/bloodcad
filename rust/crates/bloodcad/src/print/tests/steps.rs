@@ -33,16 +33,19 @@ enum Run {
     Second,
     /// Writes the files of the first one again
     Last,
+    /// The same, and takes away what it no longer has
+    Fresh,
 }
 
 impl Run {
-    const ALL: [Self; 3] = [Self::First, Self::Second, Self::Last];
+    const ALL: [Self; 4] = [Self::First, Self::Second, Self::Last, Self::Fresh];
 
     fn name(self) -> &'static str {
         match self {
             Self::First => "r1",
             Self::Second => "r2",
             Self::Last => "last",
+            Self::Fresh => "fresh",
         }
     }
 
@@ -53,12 +56,16 @@ impl Run {
             (_, false) => ("first", &["a", "c"]),
         };
         let file = |path: &&str| File::new(*path, format!("{design} {path}").into_bytes());
-        paths.iter().map(|p| file(p).unwrap()).collect()
+        let mut files: Vec<File> = paths.iter().map(|p| file(p).unwrap()).collect();
+        // it is the first one in the list already, so the numbers of the copies stay in order
+        let guard = files.remove(0).guarding();
+        files.insert(0, guard);
+        files
     }
 
     fn leftovers(self) -> Leftovers {
         match self {
-            Self::Second => Leftovers::Remove,
+            Self::Second | Self::Fresh => Leftovers::Remove,
             Self::First | Self::Last => Leftovers::Keep,
         }
     }
@@ -90,6 +97,7 @@ fn word(outcome: &Result<Saved>) -> &'static str {
     match fault.code {
         FaultCode::Busy => "busy",
         FaultCode::NotOurs => "refused",
+        FaultCode::OrderChanged => "cut off",
         FaultCode::File if has("could not be put back") => "mixed",
         FaultCode::File if has("so no file was changed") => "unchanged",
         FaultCode::File if has("but not the list of them") => "unlisted",
@@ -167,6 +175,8 @@ impl Seen {
             "old": { "x": copies("old") },
             "next": { "x": is_next },
             "text": { "x": text },
+            "flag": { "x": is_marked(&folder.join(RECORD)) },
+            "textFlag": { "x": is_marked(&next) },
             "fails": self.refused.get(),
             "begun": self.begun.get(),
             "kills": self.killed.get(),
@@ -204,9 +214,10 @@ impl Seen {
         let word = word(&outcome);
         self.told.borrow_mut().insert(run.name(), word);
         if let ("mixed", Err(fault)) = (word, &outcome) {
-            let subject = PathBuf::from(&fault.subject);
-            let name = subject.file_name().unwrap().to_string_lossy().into_owned();
-            self.named.borrow_mut().insert(run.name(), vec![name]);
+            let said = fault.to_string();
+            let is_named = |path: &&str| said.contains(&folder.join(path).display().to_string());
+            let names = PATHS.into_iter().filter(is_named).map(Into::into);
+            self.named.borrow_mut().insert(run.name(), names.collect());
         }
         self.write_down(None, true);
         word
@@ -263,6 +274,13 @@ fn listed(path: &Path) -> Option<BTreeMap<String, Value>> {
         out.insert(entry["path"].as_str()?.into(), json!({ "#set": all }));
     }
     Some(out)
+}
+
+/// Whether a list of files says that an export which replaces all of them is not through
+fn is_marked(path: &Path) -> bool {
+    let list = fs::read(path).ok();
+    let list = list.and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+    list.is_some_and(|list| list["is_mixed"] == true)
 }
 
 /// The real disk, with each step of one export written down
@@ -452,21 +470,53 @@ fn exports() -> [(&'static str, Run, Vec<Event>); 3] {
     ]
 }
 
+/// What the next export says after trouble. One that takes nothing away is refused exactly where an
+/// export that replaces all files was cut off, and then another one of those repairs the folder
+fn next_of(seen: &Seen, name: &str) -> &'static str {
+    let told = seen.told.borrow();
+    let lines = seen.lines.borrow();
+    let has_heard = |line: &&Value| {
+        line["state"]["told"]["last"]
+            .as_str()
+            .is_some_and(|w| !w.is_empty())
+    };
+    let after = lines.iter().position(|line| has_heard(&line)).unwrap();
+    // the line before the next export began
+    let begun = &lines[after]["state"]["begun"];
+    let before = lines[..after]
+        .iter()
+        .rfind(|line| &line["state"]["begun"] != begun)
+        .unwrap();
+    let is_cut_off = before["state"]["flag"]["x"] == true;
+    assert_eq!(
+        told["last"],
+        if is_cut_off { "cut off" } else { "done" },
+        "{name}"
+    );
+    assert_eq!(told["fresh"], "done", "{name}");
+    assert_eq!(seen.at("a").as_deref(), Some("first"));
+    assert_eq!(seen.at("c").as_deref(), Some("first"));
+    assert!(!seen.folder().join(STAGING).exists());
+    told["last"]
+}
+
 #[test]
 fn after_a_kill_at_any_step_the_next_export_writes_all_of_its_files() {
+    let mut cut_off = 0;
     for (is_long, has_old) in STARTS {
         for (which, run, before) in exports() {
             for at in steps_of(run, is_long, has_old, &before) {
                 let name = format!("kill-{which}-{at}");
-                let events = [before.clone(), vec![killed(run, at), usual(Run::Last)]].concat();
+                let next = [killed(run, at), usual(Run::Last), usual(Run::Fresh)];
+                let events = [&before[..], &next].concat();
                 let seen = happen(&name, is_long, has_old, &events);
-                assert_eq!(seen.told.borrow()["last"], "done", "{name}");
-                assert_eq!(seen.at("a").as_deref(), Some("first"));
-                assert_eq!(seen.at("c").as_deref(), Some("first"));
-                assert!(!seen.folder().join(STAGING).exists());
+                let is_cut_off = next_of(&seen, &name) == "cut off";
+                assert!(!is_cut_off || run == Run::Second);
+                cut_off += usize::from(is_cut_off);
             }
         }
     }
+    assert!(cut_off > 10, "{cut_off}");
 }
 
 #[test]
@@ -479,9 +529,9 @@ fn after_two_kills_in_a_row_the_next_export_writes_all_of_its_files() {
                 before[0].clone(),
                 killed(Run::Second, second),
                 usual(Run::Last),
+                usual(Run::Fresh),
             ];
-            let seen = happen(&name, false, true, &events);
-            assert_eq!(seen.told.borrow()["last"], "done", "{name}");
+            next_of(&happen(&name, false, true, &events), &name);
         }
     }
 }
@@ -502,9 +552,9 @@ fn an_export_that_the_disk_refuses_a_step_says_what_is_true() {
                 if word == "unchanged" {
                     assert_eq!(PATHS.map(|p| seen.at(p)), there, "{name}");
                 }
-                let events = [events, vec![usual(Run::Last)]].concat();
+                let events = [events, vec![usual(Run::Last), usual(Run::Fresh)]].concat();
                 let next = happen(&format!("{name}-next"), is_long, has_old, &events);
-                assert_eq!(next.told.borrow()["last"], "done", "{name}");
+                next_of(&next, &name);
             }
         }
     }
@@ -514,19 +564,26 @@ fn an_export_that_the_disk_refuses_a_step_says_what_is_true() {
 
 #[test]
 fn an_export_that_the_disk_refuses_twice_leaves_a_folder_that_the_next_one_repairs() {
-    let mut mixed = 0;
+    let (mut mixed, mut both) = ([0, 0], 0);
     let steps = steps_of(Run::First, true, true, &[]);
     for one in steps.clone() {
         // the way back after a failure is a little longer than the way on
         for two in one + 1..steps.end + 4 {
             let name = format!("refuse-r1-{one}-{two}");
-            let events = [refused(Run::First, &[one, two]), usual(Run::Last)];
+            let events = [
+                refused(Run::First, &[one, two]),
+                usual(Run::Last),
+                usual(Run::Fresh),
+            ];
             let seen = happen(&name, true, true, &events);
-            mixed += usize::from(seen.told.borrow()["r1"] == "mixed");
-            assert_eq!(seen.told.borrow()["last"], "done", "{name}");
+            let is_mixed = seen.told.borrow()["r1"] == "mixed";
+            mixed[usize::from(is_mixed)] += 1;
+            // the file that guards the others is new when one of them is, and both are named
+            both += usize::from(seen.named.borrow()["r1"].len() == 2);
+            assert_eq!(next_of(&seen, &name), "done");
         }
     }
-    assert!(mixed > 0);
+    assert!(mixed[1] > 1 && both > 0, "{mixed:?} {both}");
 }
 
 #[test]
@@ -540,7 +597,7 @@ fn a_second_export_is_refused_at_every_step_of_the_first_one() {
         let seen = happen(&format!("busy-{at}"), false, true, &events);
         assert_eq!(
             Run::ALL.map(|r| seen.told.borrow()[r.name()]),
-            ["done", "busy", "done"]
+            ["done", "busy", "done", ""]
         );
     }
 }

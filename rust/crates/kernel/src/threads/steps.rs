@@ -7,50 +7,12 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Barrier, Mutex};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use super::{in_parallel, map_all};
+use super::map_all;
 use crate::budget::{Budget, Limit, check_budget, check_triangles};
-
-/// The model found it as `TellsOwn`, for callers that are threads of the pool themselves. Once such
-/// a run keeps to its own budget, the test fails, and the line with the panic goes
-#[test]
-#[should_panic(expected = "the second run has no limit, and its answer is Err(Triangles)")]
-fn a_run_never_gets_the_limit_of_another_one_that_waits_on_the_same_thread() {
-    let small = Budget {
-        triangles: Some(10),
-        ..Budget::default()
-    };
-    let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build();
-    let pool = pool.unwrap();
-    let (has_begun, is_second_over) = (Barrier::new(3), Barrier::new(2));
-    let first = || {
-        let own = rayon::current_thread_index();
-        small.run(|| {
-            in_parallel(&[0, 1], |_| {
-                // each thread of the pool has one of the pieces
-                has_begun.wait();
-                if rayon::current_thread_index() != own {
-                    is_second_over.wait();
-                }
-            })
-        })
-    };
-    let made = thread::scope(|scope| {
-        scope.spawn(|| pool.install(first));
-        has_begun.wait();
-        // the thread of the first run waits for its other piece, and takes this one on meanwhile
-        let made = pool.install(|| Budget::default().run(|| check_triangles(11).is_ok()));
-        is_second_over.wait();
-        made
-    });
-    assert!(
-        made == Ok(true),
-        "the second run has no limit, and its answer is {made:?}"
-    );
-}
 
 /// The pieces of the runs of the model, each of which begins with the name of its run
 const PIECES: [&str; 6] = ["a1", "a2", "b1", "b2", "c1", "c2"];

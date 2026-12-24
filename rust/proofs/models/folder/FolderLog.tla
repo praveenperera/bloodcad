@@ -9,8 +9,8 @@
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
-CONSTANTS Designs, MayKill, Look, Sequence, Crowded, Fault
-VARIABLES design, excepts, verified, file, lists, remembers, report, doing, plan, loaded, said, of, round, begun, rest
+CONSTANTS Designs, MayKill, Look, Crowded, Fault
+VARIABLES design, excepts, verified, file, lists, remembers, report, listed, marked, doing, plan, loaded, said, of, round, begun, rest
 
 F == INSTANCE Folder
 
@@ -30,6 +30,7 @@ Change == F!Change /\ Asked
 Verify == F!Verify /\ Asked
 Export == F!Export /\ Asked
 ExportAnew == F!ExportAnew /\ Asked
+List == F!List /\ Shows
 Move == F!Move /\ Shows
 Finish == F!Finish /\ Shows
 Kill == F!Kill /\ Shows
@@ -45,6 +46,8 @@ Again ==
     /\ lists' = <<>>
     /\ remembers' = <<>>
     /\ report' = [open |-> {}, excepts |-> {}]
+    /\ listed' = FALSE
+    /\ marked' = FALSE
     /\ doing' = 0
     /\ plan' = F!NoPlan
     /\ loaded' = [i \in 1..3 |-> {}]
@@ -54,11 +57,13 @@ Again ==
     /\ begun' = 0
     /\ rest' = 3
 
-Next == Change \/ Verify \/ Export \/ ExportAnew \/ Move \/ Finish \/ Kill \/ Rest \/ Again
+Next == Change \/ Verify \/ Export \/ ExportAnew \/ List \/ Move \/ Finish \/ Kill \/ Rest \/ Again
 
 OnlyVerified == F!OnlyVerified
 DoneIsWhole == F!DoneIsWhole
 ReportFits == F!ReportFits
 OnlyExcepted == F!OnlyExcepted
+PlaceStays == F!PlaceStays
+KnowsParts == F!KnowsParts
 AgainWorks == F!AgainWorks
 =============================================================================
