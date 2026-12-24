@@ -6,6 +6,8 @@
 mod cells;
 mod cone;
 mod error;
+mod grip;
+mod lean;
 mod net;
 mod project;
 mod stretch;
@@ -15,6 +17,7 @@ mod tool;
 mod whole;
 
 pub use error::{DetailError, DetailErrorKind, Room};
+pub use grip::{Grip, GripEnd, GripOptions, GripPattern};
 pub use project::Projected;
 pub use stretch::MOST_STRETCH;
 pub use whole::WholeSkin;

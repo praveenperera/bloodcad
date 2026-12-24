@@ -6,7 +6,7 @@ use bloodcad_kernel::{
 };
 
 use super::{Hash, digest_drawing, digest_of};
-use crate::skins::{Host, SkinCase, SkinWork, Unbuilt, Wall};
+use crate::skins::{GripCase, Host, SkinCase, SkinWork, Unbuilt, Wall};
 
 /// An error with the bits of its place, by the names of the first engine
 pub(super) fn reason(e: &DetailError) -> String {
@@ -17,7 +17,12 @@ pub(super) fn reason(e: &DetailError) -> String {
             "DetailError.NoFace".into()
         }
         Kind::Skin(kind) => format!("DetailError.{kind:?}"),
-        Kind::BadDepth | Kind::CannotClose | Kind::TooFine => {
+        Kind::BadDepth
+        | Kind::BadPitch
+        | Kind::BadBand
+        | Kind::BadLean
+        | Kind::CannotClose
+        | Kind::TooFine => {
             format!("DetailError.{:?}", e.kind)
         }
         kind => {
@@ -110,4 +115,31 @@ pub fn digest_skin(host: Host, seed: u64) -> String {
         Err(e) => reason(&e),
     });
     format!("{start} {}", made.join(" "))
+}
+
+/// The wall of a seed, the grip in it and all numbers that come with it
+pub fn digest_grip(host: Host, seed: u64) -> String {
+    let Some(case) = GripCase::anywhere(host, seed) else {
+        return "unbuilt".into();
+    };
+    let made = match case.cut() {
+        Ok(g) => {
+            let mut h = Hash::new();
+            h.add(g.grooves as u64);
+            for x in [
+                g.pitch,
+                g.narrowest_pitch,
+                g.widest_pitch,
+                g.depth,
+                g.crest,
+                g.degrees,
+                g.overhang,
+            ] {
+                h.add((x + 0.0).to_bits());
+            }
+            format!("{} {}", digest_of(&g.solid), h.0)
+        }
+        Err(e) => format!("{} -", reason(&e)),
+    };
+    format!("{} {made}", digest_of(&case.wall.part))
 }

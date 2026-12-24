@@ -156,6 +156,10 @@ codes! {
     AreasMeet = "areas_meet",
     /// Nothing can go around the face as a closed band
     CannotClose = "cannot_close",
+    /// Too few grooves fit around a part, or none
+    BadPitch = "bad_pitch",
+    /// A band is too short for its ends, or longer than the surface that it goes around
+    BadBand = "bad_band",
     /// Nothing can tell the answer to this question
     Undecided = "undecided",
     /// A wall, bar or gap is too thin for the cells of a grid

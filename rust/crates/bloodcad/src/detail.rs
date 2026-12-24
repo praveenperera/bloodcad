@@ -315,6 +315,20 @@ fn detail_fault(step: &str, e: DetailError) -> Fault {
             Some("move the areas apart, or join them into one"),
         ),
         Kind::CannotClose => (FaultCode::CannotClose, None),
+        Kind::BadPitch => (
+            FaultCode::BadPitch,
+            Some("use a smaller pitch, or a wider part"),
+        ),
+        Kind::BadBand => (
+            FaultCode::BadBand,
+            Some(
+                "make the band longer than its two ends together, and shorter than the way around",
+            ),
+        ),
+        Kind::BadLean => (
+            FaultCode::OutOfRange,
+            Some("lean the grooves by 5 to 85 degrees, or use straight ones"),
+        ),
         Kind::TooFine => (
             FaultCode::TooFine,
             Some("use a simpler or a smaller drawing"),
@@ -325,6 +339,11 @@ fn detail_fault(step: &str, e: DetailError) -> Fault {
         Some(Room::Length { found, most } | Room::Reach { found, most }) => {
             // one step less where it is a whole one, so that the number itself works
             let works = ((most / SIZE_STEP).ceil() - 1.0) * SIZE_STEP;
+            fault.measured(Length::mm(found), Length::mm(works))
+        }
+        Some(Room::Depth { found, least }) => {
+            // one step more where it is a whole one, so that the number itself works
+            let works = ((least / SIZE_STEP).floor() + 1.0) * SIZE_STEP;
             fault.measured(Length::mm(found), Length::mm(works))
         }
         Some(Room::Stretch { found, most }) => {

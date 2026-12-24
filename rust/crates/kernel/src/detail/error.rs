@@ -17,9 +17,9 @@ pub struct DetailError {
     pub room: Option<Room>,
 }
 
-/// The size of a drawing that does not fit, and the size where that begins
+/// A size that does not fit, and the size where that begins
 ///
-/// A drawing a little below `most` fits, as far as this size goes
+/// A little below `most` it fits, or a little above `least`
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Room {
     /// From end to end along the surface, around the part or along a curve that closes, in mm
@@ -35,6 +35,13 @@ pub enum Room {
         found: f64,
         /// Where it stretches too much
         most: f64,
+    },
+    /// A height or a depth, in mm. It has to be larger than `least`, or facets hide it
+    Depth {
+        /// What the caller asks for
+        found: f64,
+        /// Where the detail begins to show
+        least: f64,
     },
     /// How many times as long a line gets, or as short
     Stretch {
@@ -71,6 +78,13 @@ pub enum DetailErrorKind {
     AreasMeet,
     /// A flat or a free face, which nothing can go around, or a free surface whose rows do not close
     CannotClose,
+    /// A pitch that is zero, not a number, or leaves fewer than 6 grooves around the part
+    BadPitch,
+    /// A band that is zero, not a number, longer than once around a ring, or shorter than its ends
+    /// need to run out. Or a diamond pattern on it that nowhere reaches its depth
+    BadBand,
+    /// Grooves that lean less than 5 or more than 85 degrees
+    BadLean,
     /// More triangles than the caller allows, curves that need too many facets, or points too close
     /// to each other to cut between them
     TooFine,
@@ -142,6 +156,9 @@ impl fmt::Display for DetailErrorKind {
             Self::TooSteep => "the surface leans too much for the drawing",
             Self::AreasMeet => "two areas of the drawing meet on the surface",
             Self::CannotClose => "nothing can go around the face",
+            Self::BadPitch => "the pitch leaves fewer than 6 grooves around the part",
+            Self::BadBand => "the band is too short for its ends, or longer than the face",
+            Self::BadLean => "grooves can lean from 5 to 85 degrees",
             Self::TooFine => "the detail needs too many facets",
         })
     }

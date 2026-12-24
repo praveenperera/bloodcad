@@ -8,15 +8,15 @@ use bloodcad_stress::cases::{Case, Family};
 use bloodcad_stress::chains::{ChainVerdict, chain_judge, line_judge};
 use bloodcad_stress::cuts::{cut_judge, large_ball, large_lattice};
 use bloodcad_stress::digest::{
-    digest_array, digest_chain, digest_features, digest_flat, digest_grown, digest_machined,
-    digest_pair, digest_parts, digest_sizes, digest_skin,
+    digest_array, digest_chain, digest_features, digest_flat, digest_grip, digest_grown,
+    digest_machined, digest_pair, digest_parts, digest_sizes, digest_skin,
 };
 use bloodcad_stress::drawings::{Flat, FlatVerdict, flat_judge};
 use bloodcad_stress::grown::{Grown, GrownVerdict, grown_judge};
 use bloodcad_stress::judge::{Verdict, judge};
 use bloodcad_stress::known::{Known, KnownVerdict, known_judge};
 use bloodcad_stress::machined::Machined;
-use bloodcad_stress::skins::{Host, SkinVerdict, skin_judge};
+use bloodcad_stress::skins::{Host, SkinRun, SkinVerdict};
 use eyre::{Result, bail};
 use mimalloc::MiMalloc;
 use rayon::prelude::*;
@@ -28,11 +28,11 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress chains FAMILY|all FIRST_SEED COUNT          runs of Booleans, each with and without what the kernel leaves out
        stress arrays FAMILY|all FIRST_SEED COUNT          parts of many steps with an exact volume, area and number of shells
        stress drawings FAMILY|all FIRST_SEED COUNT        Booleans, offsets and cut corners of flat drawings
-       stress skins FAMILY|all FIRST_SEED COUNT           random drawings raised from round walls, engraved and cut through
+       stress skins FAMILY|all FIRST_SEED COUNT           drawings and grips on random round walls
        stress fields FAMILY|all FIRST_SEED COUNT          offsets, lattices, sweeps, repairs and blends from a grid
        stress features FAMILY|all FIRST_SEED COUNT        what the finder says about parts with known holes, slots and steps
        stress cuts ball|lattice TRIANGLES COUNT           pits in a large part, each with and without what the kernel leaves out
-       stress digest pairs|chains|parts|sizes|features|machined|arrays|drawings|skins|fields FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
+       stress digest pairs|chains|parts|sizes|features|machined|arrays|drawings|skins|grips|fields FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
 The exit status is 0 when nothing is wrong, 1 when something is and 2 for a wrong command line";
 
 /// How many faulty seeds of a family get a line of their own
@@ -97,7 +97,7 @@ enum Task {
     Chains(Vec<Family>),
     Arrays(Vec<Array>),
     Drawings(Vec<Flat>),
-    Skins(Vec<Host>),
+    Skins(Vec<SkinRun>),
     Fields(Vec<Grown>),
     Features(Vec<Known>),
     DigestPairs(Vec<Family>),
@@ -109,6 +109,7 @@ enum Task {
     DigestArrays(Vec<Array>),
     DigestDrawings(Vec<Flat>),
     DigestSkins(Vec<Host>),
+    DigestGrips(Vec<Host>),
     DigestFields(Vec<Grown>),
 }
 
@@ -118,6 +119,7 @@ fn parse(args: &[String]) -> Option<Command> {
     let arrays = |name: &str| families(&Array::ALL, name, Array::name);
     let machined = |name: &str| families(&Machined::ALL, name, Machined::name);
     let flats = |name: &str| families(&Flat::ALL, name, Flat::name);
+    let skins = |name: &str| families(&SkinRun::ALL, name, SkinRun::name);
     let hosts = |name: &str| families(&Host::ALL, name, Host::name);
     let grown = |name: &str| families(&Grown::ALL, name, Grown::name);
     let known = |name: &str| families(&Known::ALL, name, Known::name);
@@ -126,7 +128,7 @@ fn parse(args: &[String]) -> Option<Command> {
         ["chains", name, first, count] => (Task::Chains(pairs(name)?), first, count),
         ["arrays", name, first, count] => (Task::Arrays(arrays(name)?), first, count),
         ["drawings", name, first, count] => (Task::Drawings(flats(name)?), first, count),
-        ["skins", name, first, count] => (Task::Skins(hosts(name)?), first, count),
+        ["skins", name, first, count] => (Task::Skins(skins(name)?), first, count),
         ["fields", name, first, count] => (Task::Fields(grown(name)?), first, count),
         ["features", name, first, count] => (Task::Features(known(name)?), first, count),
         ["digest", "pairs", name, first, count] => (Task::DigestPairs(pairs(name)?), first, count),
@@ -148,6 +150,7 @@ fn parse(args: &[String]) -> Option<Command> {
             (Task::DigestDrawings(flats(name)?), first, count)
         }
         ["digest", "skins", name, first, count] => (Task::DigestSkins(hosts(name)?), first, count),
+        ["digest", "grips", name, first, count] => (Task::DigestGrips(hosts(name)?), first, count),
         ["digest", "fields", name, first, count] => {
             (Task::DigestFields(grown(name)?), first, count)
         }
@@ -281,10 +284,10 @@ fn drawing_campaign(family: Flat, seeds: Seeds) -> Result<usize> {
     Ok(bad)
 }
 
-fn skin_campaign(host: Host, seeds: Seeds) -> Result<usize> {
-    let name = host.name();
+fn skin_campaign(run: SkinRun, seeds: Seeds) -> Result<usize> {
+    let name = run.name();
     let mut out = stdout().lock();
-    let verdicts = seeds.each(|seed| skin_judge(host, seed));
+    let verdicts = seeds.each(|seed| run.judge(seed));
     let count = |is: fn(&SkinVerdict) -> bool| verdicts.iter().filter(|(_, v)| is(v)).count();
     let faulty = || verdicts.iter().filter(|(_, v)| !v.faults.is_empty());
     for (seed, v) in faulty().take(SHOWN) {
@@ -463,6 +466,7 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
         Task::DigestArrays(f) => digests(&f, Array::name, seeds, digest_array)?,
         Task::DigestDrawings(f) => digests(&f, Flat::name, seeds, digest_flat)?,
         Task::DigestSkins(f) => digests(&f, Host::name, seeds, digest_skin)?,
+        Task::DigestGrips(f) => digests(&f, Host::name, seeds, digest_grip)?,
         Task::DigestFields(f) => digests(&f, Grown::name, seeds, digest_grown)?,
     })
 }
