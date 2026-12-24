@@ -143,7 +143,7 @@ codes! {
     /// A drawing goes all the way around a part and meets itself, or lies around the tip of a cone
     OverlapsItself = "overlaps_itself",
     /// A detail reaches the axis or the center of a part, or folds into itself over a sharp bend
-    TooDeep = "too_deep",
+    DetailTooDeep = "detail_too_deep",
     /// A cut that needs a floor comes out on another side of the part
     ThroughWall = "through_wall",
     /// Part of a drawing has no surface below it, as beyond an edge or over a hole

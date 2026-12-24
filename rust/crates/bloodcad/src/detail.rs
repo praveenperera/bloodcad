@@ -280,7 +280,7 @@ fn detail_fault(step: &str, e: DetailError) -> Fault {
             FaultCode::OverlapsItself,
             Some("make the drawing shorter, or keep it away from the tip of a cone"),
         ),
-        Kind::TooDeep => (FaultCode::TooDeep, None),
+        Kind::TooDeep => (FaultCode::DetailTooDeep, None),
         Kind::ThroughWall => (FaultCode::ThroughWall, None),
         Kind::OffFace => (
             FaultCode::OffFace,

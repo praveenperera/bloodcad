@@ -116,11 +116,11 @@ fn a_cut_that_breaks_through_hears_the_deepest_that_does_not() {
     assert!((place.y + mm(8.0)).abs() < mm(1.0), "{place}");
     let solid = rod(10.0, 20.0, Point3::ORIGIN);
     let deep = solid.engraved(&bar(4.0, 2.0), &front(&solid), mm(12.0));
-    let most = what_works(&fault(deep, FaultCode::TooDeep), 12.0);
+    let most = what_works(&fault(deep, FaultCode::DetailTooDeep), 12.0);
     assert!(most > mm(9.9) && most < mm(10.0), "{most}");
     let none = fault(
         solid.pierced(&bar(4.0, 2.0), &front(&solid)),
-        FaultCode::TooDeep,
+        FaultCode::DetailTooDeep,
     );
     assert!(none.hints[0].contains("no space behind"), "{none}");
 
