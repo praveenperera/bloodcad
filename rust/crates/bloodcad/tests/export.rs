@@ -504,12 +504,12 @@ fn the_report_goes_with_the_files_and_names_the_design_by_its_digest() {
     };
     let mass = answer("mass:sign");
     assert_eq!(
+        (&mass["verdict"], &mass["is_excepted"], &mass["at_most"]),
         (
-            &mass["verdict"],
-            &mass["is_excepted"],
-            &mass["at_most"]["value"]
-        ),
-        (&"holds".into(), &false.into(), &5e-6.into())
+            &"holds".into(),
+            &false.into(),
+            &serde_json::json!({ "value": 5.0, "unit": "g" })
+        )
     );
     let size = answer("size:sign");
     assert_eq!(

@@ -4,6 +4,9 @@ This table is for people who port the rest of the kernel, and for people who com
 for each file of the Blood package `cad` which module of `crates/kernel/src` holds it, and in what it differs. Whoever ports
 a function changes its row in the same commit.
 
+Two areas have tables of their own: [choosing, measuring and features](PORTED-topology.md), and [fields, lattices and
+free-form surfaces](PORTED-fields.md).
+
 - **Ported**: every function that something ported needs is there, with the same method, constants and order of steps.
   What is missing of such a file stands in its row
 - **Changed**: ported, but different on purpose. The row says what and why
@@ -51,10 +54,9 @@ a function changes its row in the same commit.
 | `drawing_sort` | `drawing/sort.rs` | Ported |
 | `drawing_thin` | `drawing/thin.rs` | Ported |
 | `drawing_widths` | `drawing/widths.rs` | Ported |
-| `error` | `error.rs` | Changed, see above. `WrongSolid` and `EdgeTooLarge` not yet, they come with selections and bevels |
+| `error` | `error.rs` | Changed, see above. `EdgeTooLarge` not yet, it comes with bevels |
 | `exact` | `exact.rs` | Ported. A sign is an enum instead of a number |
 | `faces` | `faces.rs` | Ported. `without_seams` not yet |
-| `faces_names` | `faces/names.rs` | Ported. `split_faces` and `name_faces` not yet, they come with named features |
 | `feature_join` | `boolean/many.rs`, `section.rs` | `join_all`, `cut_all` and `Solid.section`, which gives nothing in place of `Missed`. `boolean_steps`, `check_boolean`, `halved` and `split_by` not yet |
 | `fit` | `nearest.rs`, `gap.rs` | Ported, but for `fit` itself and `interference`. Changed on purpose: the least distance goes down the search trees of both solids at once, and `gap_to` answers without an intersection where only the gap is wanted. The numbers are the same |
 | `fold` | `fold.rs`, `fold/{place,sides,spot,wall}.rs`, `facet.rs` | Ported |
@@ -79,13 +81,11 @@ a function changes its row in the same commit.
 | `printing_unaided` | `printing/unaided.rs` | Ported |
 | `profile` | `profile.rs` | Ported |
 | `region` | `region.rs` | Ported |
-| `select_loops` | `solid/shells.rs` | Only `surfaces`, which gives the volume and the box of each and no mesh. The rest not yet |
 | `sketch_sheet` | `sheet.rs` | Ported. `Sheet.wires`, `Solid.punch` and `Solid.sheet` not yet |
 | `solid` | `solid.rs`, `solid/shells.rs` | Ported |
 | `solid_seal` | `solid.rs` (`Rest`) | Changed: a plain mark instead of a digest. In Blood anyone can write into a solid, so it has to notice that. In Rust nobody can |
 | `stl` | `file_mesh.rs`, `in_file.rs` | Binary STL with all its checks ported. Text STL, reading, part names and units not yet |
 | `surface` | `surface.rs` | Ported. `is_unchanged` not yet |
-| `surfaces` | `solid/bodies.rs` | Ported |
 | `sweep` | `sweep.rs`, `sweep/{revolve,walls}.rs` | Ported. `extrude_beveled` not yet. A folded sweep now says where |
 | `sweep_loft` | `sweep/rings.rs` | Only the steps of a straight wall that `loft` uses. `loft_shaped` and smooth walls not yet |
 | `sweep_proof` | `sound.rs` | Only what proves the result of a Boolean once more. What asks about any solid, or a part of one, not yet |
@@ -94,7 +94,6 @@ a function changes its row in the same commit.
 | `text`, `text_fill`, `text_heights` | `text.rs`, `text/*` | Ported. Text around a cone or along a path not yet |
 | `tolerance` | `tolerance.rs` | Ported |
 | `tree` | `tree.rs` | Changed: the row of boxes parts where its curve goes on to the next large cell, and not always in the middle. Boxes that lie apart come into different nodes, and a search finds the same |
-| `voxel_distance`, `voxel_mesh` | `winding.rs`, `ball.rs` | Only how often a surface surrounds a place, for `nearest.rs` and Booleans, and how far a point is from a surface, for the widest ball. The rest not yet |
 | `widest_ball` | `ball.rs` | Ported |
 
 `budget.rs`, `ids.rs`, `side.rs` and `threads.rs` have no file of their own in Blood. `package.blood` only
@@ -107,21 +106,18 @@ None of these is started. They stand by what they are for.
 | For | Blood files |
 | --- | --- |
 | Curves and paths | `curve_function`, `curve_space`, `path_noisy`, `path_text` |
-| Drawings | `projection` |
 | Sketches with rules, lofts and leaning walls | `loft_bulge`, `sketch`, `sketch_draft`, `sketch_loft`, `sketch_nest`, `sketch_round`, `sketch_shadow`, `sketch_walls`, `sketch_wire` |
 | Sweeps | `sweep_bends`, `sweep_extrude`, `sweep_frames`, `sweep_laws`, `sweep_match`, `sweep_path`, `sweep_pipe`, `sweep_spring`, `sweep_stations`, `sweep_until`, `sweep_wall` |
 | Rounded and beveled edges | `edge`, `edge_blend`, `edge_build`, `edge_corner`, `edge_miter`, `edge_refusal`, `edge_remake`, `edge_roll`, `edge_room`, `edge_tool`, `edge_walk`, `round_faces`, `unround` |
 | Shells, offsets and drafts | `any_shell`, `draft`, `offset`, `offset_even`, `offset_layer`, `offset_proof`, `offset_slab`, `offset_solve`, `offset_strip`, `offset_tip`, `shell`, `wall_error`, `wall_reach` |
-| Features of a part | `drag`, `feature`, `feature_drill`, `feature_edges`, `feature_edit`, `feature_error`, `feature_find`, `feature_list`, `feature_pick`, `feature_pockets`, `feature_remove`, `feature_rims`, `feature_roof`, `frame`, `hull`, `lap`, `part_features`, `pattern`, `stretch`, `thread` |
-| Selections and names | `chosen`, `select`, `select_edges`, `select_error`, `select_faces`, `select_find`, `select_names`, `select_names_error`, `select_sketch`, `select_topology` |
-| Surface detail | `detail`, `detail_ball`, `detail_free`, `detail_grip`, `detail_ground`, `detail_inlay`, `detail_net`, `detail_nozzle`, `detail_places`, `detail_project`, `detail_skin`, `detail_texture`, `detail_through`, `detail_turned` |
+| Features of a part | `drag`, `feature`, `feature_drill`, `feature_edges`, `feature_edit`, `feature_error`, `feature_find`, `feature_pick`, `feature_pockets`, `feature_remove`, `feature_roof`, `frame`, `hull`, `lap`, `pattern`, `stretch`, `thread` |
+| Surface detail | `detail`, `detail_ball`, `detail_free`, `detail_grip`, `detail_ground`, `detail_inlay`, `detail_net`, `detail_nozzle`, `detail_places`, `detail_project`, `detail_texture`, `detail_through`, `detail_turned` |
 | Free surfaces | `freeform`, `freeform_controls`, `freeform_error`, `freeform_fold`, `freeform_loft`, `freeform_loft_guide`, `freeform_loft_ring`, `freeform_near`, `freeform_patch`, `freeform_plate`, `freeform_sheet`, `freeform_solid`, `freeform_sweep`, `freeform_web` |
 | Exact bodies of CAD programs | `trimmed`, `trimmed_curve`, `trimmed_roll`, `trimmed_sew`, `trimmed_sheet`, `trimmed_spline`, `trimmed_swept` |
-| Shapes from fields and grids | `implicit`, `implicit_error`, `implicit_graded`, `implicit_sweep`, `lattice`, `voxel`, `voxel_blend`, `voxel_left`, `voxel_lost`, `voxel_seam`, `voxel_shapes`, `voxel_solid` |
 | Gears | `gear`, `gear_bevel`, `gear_drive`, `gear_in_place`, `gear_planetary`, `gear_profile`, `gear_rack`, `gear_ring`, `gear_root`, `gear_solid`, `gear_wall`, `gear_worm`, `geneva` |
 | Joints | `joint`, `joint_ball`, `joint_bayonet`, `joint_box_hinge`, `joint_hinge`, `joint_hinge_pin`, `joint_latch`, `joint_latch_change`, `joint_lid`, `joint_pocket`, `joint_slide`, `joint_snap`, `joint_tongue` |
 | Assemblies and motion | `assembly`, `assembly_check`, `mates`, `mates_geometry`, `mates_linear`, `mates_solve`, `mates_together`, `motion`, `motion_drop`, `motion_looks`, `motion_path`, `motion_rest`, `placement` |
-| Measuring and printing | `measure`, `measure_moments`, `printing_direction`, `printing_walls` |
+| Measuring and printing | `printing_direction`, `printing_walls` |
 | Repair, and surfaces found in files | `heal`, `heal_edge`, `repair`, `repair_cut`, `repair_doubt`, `repair_flaps`, `repair_holes`, `shapes`, `shapes_faces`, `shapes_family`, `shapes_fit`, `shapes_grow`, `shapes_net`, `shapes_proof`, `shapes_rolled`, `shapes_scatter`, `shapes_snap`, `simplify`, `simplify_ground`, `simplify_proof`, `simplify_thin` |
 | Files, colors and messages | `color`, `dxf`, `glb`, `glb_scene`, `import_outline`, `obj`, `show` |
 

@@ -1,6 +1,6 @@
 //! The report of a design as a file, for programs that look at a folder later
 
-use bloodcad_units::Quantity;
+use bloodcad_units::{Quantity, Unit};
 use serde::Serialize;
 
 use crate::design::Design;
@@ -110,10 +110,17 @@ struct RawNote<'a> {
 
 impl From<Quantity> for RawQuantity {
     fn from(q: Quantity) -> Self {
-        // a value in tons or meters may be far below six decimals, so none is rounded
-        Self {
-            value: q.value,
-            unit: q.dimension.stored_unit(),
+        // always the same unit for a kind, as a program reads this. The value of a unit without a
+        // name may be far below six decimals, so none is rounded
+        match Unit::of(q.dimension).next() {
+            Some(unit) => Self {
+                value: unit.count(q.value),
+                unit: unit.symbol.into(),
+            },
+            None => Self {
+                value: q.value,
+                unit: q.dimension.stored_unit(),
+            },
         }
     }
 }
