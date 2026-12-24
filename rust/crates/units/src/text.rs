@@ -39,7 +39,7 @@ pub enum ParseError {
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotANumber => f.write_str("expected a number with a unit, as in 2.5mm"),
+            Self::NotANumber => f.write_str("expected a number"),
             Self::TooLarge => f.write_str("the number is too large"),
             Self::NoSuchUnit(symbol) => write!(f, "there is no unit {symbol:?}"),
         }

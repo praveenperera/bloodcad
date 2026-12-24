@@ -296,7 +296,7 @@ fn refused_size(size: &str) -> (String, String, String, String) {
     let source = Source::new(
         "example.bcad",
         around(
-            "/// How many\ninput count: Int = 3 in 1..=9\n/// On it\ninput label: Text = \"a\" in 1..=5\n/// How tight\ninput fit: Fit = .Sliding\n/// Or not\ninput lid: Bool = false\nfn all() -> Text { dbg(\"{count} {label} {lid} {printer.gap(fit)}\") }\nlet _all = all()",
+            "/// How many\ninput count: Int = 3 in 1..=9\n/// On it\ninput label: Text = \"a\" in 1..=5\n/// How tight\ninput fit: Fit = .Sliding\n/// Around\ninput turns: Number = 2.5 in 1..=9\n/// Or not\ninput lid: Bool = false\nfn all() -> Text { dbg(\"{count} {label} {lid} {turns} {printer.gap(fit)}\") }\nlet _all = all()",
         ),
     );
     let outcome = run_with(&source, &[size]);
@@ -352,6 +352,20 @@ fn sizes_are_read_by_their_type_and_range() {
             "Angle",
             "Length",
             "write width=20mm",
+        ),
+        (
+            "turns=",
+            "unreadable_size",
+            "",
+            "Number, as in 2.5",
+            "expected a number. Write turns=2.5",
+        ),
+        (
+            "width=wide",
+            "unreadable_size",
+            "wide",
+            "Length, as in 20mm",
+            "expected a number. Write width=20mm",
         ),
         ("widht=30mm", "unknown_size", "", "", "write width=30mm"),
         (
