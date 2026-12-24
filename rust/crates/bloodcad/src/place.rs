@@ -1,16 +1,18 @@
 //! Directions, axes, planes and moves
 
 use std::fmt;
-use std::ops::Neg;
+use std::ops::{Mul, Neg};
 
 use bloodcad_kernel::{self as kernel, Affine, Affine2, V3, v2};
-use bloodcad_units::Angle;
+use bloodcad_units::{Angle, Length};
 
 use crate::fault::{InStep, Result};
 use crate::point::Point3;
 use crate::text::tidy;
 
 /// A direction in space
+///
+/// Times a length it is the step that far along it, to add to a point
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Direction(pub(crate) kernel::Direction);
 
@@ -64,6 +66,20 @@ impl Neg for Direction {
     }
 }
 
+impl Mul<Length> for Direction {
+    type Output = Point3;
+    fn mul(self, length: Length) -> Point3 {
+        (self.0.vector() * length.in_mm()).into()
+    }
+}
+
+impl Mul<Direction> for Length {
+    type Output = Point3;
+    fn mul(self, way: Direction) -> Point3 {
+        way * self
+    }
+}
+
 /// A line in space with a direction, to turn around
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Axis {
@@ -71,6 +87,23 @@ pub struct Axis {
     pub through: Point3,
     /// The way that it runs
     pub direction: Direction,
+}
+
+impl Axis {
+    /// The point that far from [`through`](Self::through) along the direction, or against it for a
+    /// length below zero
+    ///
+    /// ```
+    /// use bloodcad::{Axis, Direction, Point3, mm};
+    ///
+    /// let through = Point3::new(mm(1.0), mm(2.0), mm(3.0));
+    /// let drill = Axis { through, direction: Direction::Y };
+    /// assert_eq!(drill.at(mm(38.0)), Point3::new(mm(1.0), mm(40.0), mm(3.0)));
+    /// assert_eq!(drill.at(mm(-2.0)), through - Direction::Y * mm(2.0));
+    /// ```
+    pub fn at(self, length: Length) -> Point3 {
+        self.through + self.direction * length
+    }
 }
 
 impl From<Direction> for Axis {

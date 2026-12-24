@@ -1,7 +1,8 @@
 //! How a drawing lies on a plane, and a cylinder between two points
 
 use bloodcad::{
-    Direction, FaultCode, Length, Loop, Plane, Point2, Point3, Solid, Surface, faces, mm,
+    Angle, Axis, Direction, FaultCode, Length, Loop, Move, Plane, Point2, Point3, Solid, Surface,
+    faces, mm,
 };
 
 fn at(x: f64, y: f64, z: f64) -> Point3 {
@@ -27,6 +28,50 @@ fn a_direction_reads_back_and_has_an_angle_to_others() {
     // the cosine of so small an angle is 1, which would hide it
     let near = toward(1.0, 1e-9, 0.0);
     assert!((angle(Direction::X, near) / 1e-9f64.to_degrees() - 1.0).abs() < 1e-12);
+}
+
+#[test]
+fn a_direction_times_a_length_is_a_step_to_a_point() {
+    let way = toward(3.0, 0.0, -4.0);
+    let close = |found: Point3, wanted| {
+        assert!(
+            found.distance_to(wanted) < mm(1e-12),
+            "{found} is not {wanted}"
+        );
+    };
+    close(way * mm(10.0), at(6.0, 0.0, -8.0));
+    close(mm(-10.0) * way, at(-6.0, 0.0, 8.0));
+    assert_eq!(Direction::X * mm(-3.0), at(-3.0, 0.0, 0.0));
+    let axis = Axis {
+        through: at(1.0, 2.0, 3.0),
+        direction: way,
+    };
+    close(axis.at(mm(5.0)), at(4.0, 2.0, -1.0));
+    close(axis.at(mm(-5.0)), at(-2.0, 2.0, 7.0));
+    assert_eq!(axis.at(Length::ZERO), axis.through);
+}
+
+#[test]
+fn a_bore_goes_straight_into_a_leaning_face() {
+    // a block turned by 30 degrees around the x axis, so that its top leans to the front
+    let block = Solid::block(mm(40.0), mm(30.0), mm(20.0), Point3::ORIGIN).unwrap();
+    let part = block
+        .moved(Move::turn(Angle::degrees(30.0), Direction::X))
+        .unwrap();
+    let out = toward(0.0, -0.5, 0.75f64.sqrt());
+    let t = part.topology().unwrap();
+    let top = t
+        .find_face(&faces().facing_up_to(out, Angle::degrees(0.1)))
+        .unwrap();
+    let Surface::Flat(plane) = top.surface() else {
+        panic!("the top of a block is flat");
+    };
+    let middle = plane.origin();
+    let tool = Solid::cylinder_along(mm(3.0), middle + out * mm(5.0), middle + out * mm(-8.0));
+    let bored = part.cut(&tool.unwrap()).unwrap();
+    let taken = (part.volume() - bored.volume()).in_mm3();
+    let whole = std::f64::consts::PI * 9.0 * 8.0;
+    assert!((taken / whole - 1.0).abs() < 0.005, "{taken} for {whole}");
 }
 
 /// The box around a sheet of 1 mm that is 3 mm wide and 5 mm high, right of and above the origin of
