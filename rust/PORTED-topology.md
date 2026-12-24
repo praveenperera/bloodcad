@@ -302,7 +302,8 @@ part came out. Two that Rust refuses because a surface passes through itself are
 - **The volume left open is an estimate**, the same as in Blood. Of 6,000 parts with holes and no limit on
   their size or doubt it was too small in 15, mostly by a third or less. In some a hole took a whole wall of a bore, a step or a side of
   the part, of which nothing that is left tells. In the worst one 13,800 of 16,560 mm³ were off, and 2,760 reported. With the standard
-  limits, 859 of 3,000 such parts were repaired, none of them more than 1 % off, and the others refused
+  limits, 859 of 3,000 such parts were repaired, none of them more than 1 % off, and the others refused. Of these and the 302
+  repaired of another 1,000 (seeds 1 to 3,000 and 70,001 to 71,000), the volume told was too small in 4, by 0.46 % of the volume at most
 - Where a boss is gone as a whole, a flat hole is left, and nothing tells that something stood there
 - An inside-out body with another one wholly in it looks the same as a body with a cavity
 - Covers of large holes often pass through the rest of the part. That is found and refused, in about one of nine parts with holes
