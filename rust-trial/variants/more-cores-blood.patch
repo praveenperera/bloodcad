@@ -1,0 +1,258 @@
+--- a/cad/feature_join.blood
++++ b/cad/feature_join.blood
+@@ -22,7 +22,7 @@
+ }
+ 
+ /// Material in `base` and in none of the tools. No tools leave the base unchanged
+-pub fn cut_all(base: Solid, tools: [Solid]) -> Solid fails { FeatureError } {
++pub fn cut_all(base: Solid, tools: [Solid]) -> Solid needs { std.tasks.Tasks } fails { FeatureError } {
+     if tools.len() == 0 { return base.clone() }
+     core(try cut(base, join_checked(tools)?))?.proven_made()?
+ }
+--- a/cad/fold.blood
++++ b/cad/fold.blood
+@@ -15,7 +15,7 @@
+ ///
+ /// A wedge below 0.1 degrees is close to itself over more than `PLACE`. It passes as long as its triangles
+ /// reach into the thicker part, so there it depends on how the faces are cut into triangles
+-pub fn fold_in_file(at: [[V3; 3]], pair: [u64]) -> Option<V3> {
++pub fn fold_in_file(at: [[V3; 3]], pair: [u64]) -> Option<V3> needs { std.tasks.Tasks } {
+     let facets = [file_facet(t) for t in at]
+     folded_at(facets, pair)
+ }
+@@ -35,13 +35,13 @@
+ /// look, since rounding can turn a needle any way, and a sliver along a sharp edge is within the limit of its neighbor
+ /// however far the edge is open. It is a fold only if its surface lies on itself somewhere. A face that consists of nothing
+ /// but needles is missed
+-fn folded_at(facets: [Facet], pair: [u64]) -> Option<V3> {
++fn folded_at(facets: [Facet], pair: [u64]) -> Option<V3> needs { std.tasks.Tasks } {
+     let (shell, count) = shells_of(pair)
+     folded_among(facets, pair, shell, count)
+ }
+ 
+ /// The same for triangles whose surfaces are known, by the number of the surface of each and how many there are
+-fn folded_among(facets: [Facet], pair: [u64], shell: [u64], count: u64) -> Option<V3> {
++fn folded_among(facets: [Facet], pair: [u64], shell: [u64], count: u64) -> Option<V3> needs { std.tasks.Tasks } {
+     let is_needle = [f.is_needle() for f in facets]
+     let has_turned: Vec<bool> = Vec.filled(count, false)
+     for h in 0..pair.len() {
+@@ -55,13 +55,10 @@
+         has_turned[shell[t]] = true
+     }
+     let sides = Sides.of(facets)
+-    let found: Vec<(u64, u64)> = []
+     let (flat, close): (Vec<Places>, Vec<Places>) = ([Places.none() for _ in 0..count], [Places.none() for _ in 0..count])
+-    let next: u64 = 0
+-    while next < facets.len() {
+-        let first = next
+-        next = std.num.min(first + OPPOSITE_RUN, facets.len())
+-        sides.collect_across(facets, first, next, mut found)
++    let starts = [k * CORE_RUN for k in 0..((facets.len() + CORE_RUN - 1) / CORE_RUN)]
++    let runs = std.tasks.par_map_dynamic(starts, 1, { start => sides.facing(facets, shell, start) })
++    for found in runs {
+         for (t, u) in found {
+             let own = shell[t]
+             if u <= t || shell[u] != own || facets[t].normal.dot(facets[u].normal) > OPPOSITE { continue }
+@@ -73,7 +70,7 @@
+             if has_turned[own] && close[own].add(move piece, limit) > PLACE { return .Some(middle) }
+         }
+     }
+-    lost_wall_between(facets, pair, shell, count, mut sides)
++    lost_wall_between(facets, pair, shell, count, sides)
+ }
+ 
+ /// Two faces count as back to back when the product of their directions is not above this, at 8 degrees
+@@ -90,10 +87,10 @@
+ fn lost_wall(facets: [Facet], pair: [u64]) -> Option<V3> {
+     let (shell, count) = shells_of(pair)
+     if count == 1 { return .None }
+-    lost_wall_between(facets, pair, shell, count, mut Sides.of(facets))
++    lost_wall_between(facets, pair, shell, count, Sides.of(facets))
+ }
+ 
+-fn lost_wall_between(facets: [Facet], pair: [u64], shell: [u64], count: u64, mut sides: Sides) -> Option<V3> {
++fn lost_wall_between(facets: [Facet], pair: [u64], shell: [u64], count: u64, sides: Sides) -> Option<V3> {
+     if count == 1 { return .None }
+     let volumes: Vec<f64> = Vec.filled(count, 0.0)
+     let from: Vec<Option<V3>> = Vec.filled(count, .None)
+@@ -105,13 +102,14 @@
+     }
+     let thin: Vec<Places> = [Places.none() for _ in 0..count]
+     let found: Vec<u64> = []
++    let room = SideRoom { stack: [], near: [] }
+     // hardly any part has such a place, so finding out what belongs together waits for the first one
+     let pieces: Option<Pieces> = .None
+     for t in 0..facets.len() {
+         // one side of such a wall is always a cavity
+         let own = shell[t]
+         if volumes[own] >= 0.0 { continue }
+-        sides.collect_opposite(facets[t], mut found)
++        sides.collect_opposite(mut room, facets[t], mut found)
+         for u in found {
+             let other = shell[u]
+             if other == own || u < t && volumes[other] < 0.0 || facets[t].normal.dot(facets[u].normal) > OPPOSITE { continue }
+@@ -143,7 +141,7 @@
+ ///
+ /// A flat face can have thousands of long triangles whose boxes all overlap. None of them faces another
+ /// one, so a search in the groups of the other side skips them all
+-struct Sides { trees: Vec<BoxTree>, numbers: Vec<Vec<u64>>, stack: Vec<u64>, near: Vec<u64> }
++struct Sides { trees: Vec<BoxTree>, numbers: Vec<Vec<u64>> }
+ 
+ fn Sides.of(facets: [Facet]) -> Sides {
+     let numbers: Vec<Vec<u64>> = Vec.from_fn<Vec<u64>>(6) { _ => [] }
+@@ -154,7 +152,7 @@
+         numbers[best].push(t)
+     }
+     let trees = [BoxTree.new([facets[t].file_box() for t in own]) for own in numbers]
+-    Sides { trees, numbers, stack: [], near: [] }
++    Sides { trees, numbers }
+ }
+ 
+ /// A box around everything that a file cannot tell from the triangle
+@@ -173,8 +171,27 @@
+     [parts[0] >= least, parts[1] >= least, parts[2] >= least, parts[3] >= least, parts[4] >= least, parts[5] >= least]
+ }
+ 
++/// So many triangles in a row go to one core at a time
++const CORE_RUN: u64 = 1024
++struct SideRoom { stack: Vec<u64>, near: Vec<u64> }
++
++/// The pairs of one surface that face each other, for the triangles of one core
++fn Sides.facing(s: Sides, facets: [Facet], shell: [u64], start: u64) -> Vec<(u64, u64)> {
++    let out: Vec<(u64, u64)> = []
++    let found: Vec<(u64, u64)> = []
++    let room = SideRoom { stack: [], near: [] }
++    let next = start
++    while next < std.num.min(start + CORE_RUN, facets.len()) {
++        let first = next
++        next = std.num.min(first + OPPOSITE_RUN, facets.len())
++        s.collect_across(mut room, facets, first, next, mut found)
++        for (t, u) in found { if u > t && shell[u] == shell[t] && facets[t].normal.dot(facets[u].normal) <= OPPOSITE { out.push((t, u)) } }
++    }
++    out
++}
++
+ /// Each of the triangles `from..to` with those that `collect_opposite` finds for it, in the same order
+-fn Sides.collect_across(mut s: Sides, facets: [Facet], from: u64, to: u64, mut found: Vec<(u64, u64)>) {
++fn Sides.collect_across(s: Sides, mut r: SideRoom, facets: [Facet], from: u64, to: u64, mut found: Vec<(u64, u64)>) {
+     found.clear()
+     let probes = [facets[t].file_box() for t in from..to]
+     let wanted = [facets[t].groups_across() for t in from..to]
+@@ -184,14 +201,14 @@
+         let whole = Bounds.none()
+         for i in 0..probes.len() { if wanted[i][k] { whole = whole.join(probes[i]) } }
+         if whole.low.x > whole.high.x { continue }
+-        is_near = s.trees[k].collect_few(whole, MOST_OPPOSITE, mut s.stack, mut s.near)
++        is_near = s.trees[k].collect_few(whole, MOST_OPPOSITE, mut r.stack, mut r.near)
+         if !is_near { break }
+-        for i in s.near { around.push((k, i)) }
++        for i in r.near { around.push((k, i)) }
+     }
+     if !is_near {
+         let own: Vec<u64> = []
+         for t in from..to {
+-            s.collect_opposite(facets[t], mut own)
++            s.collect_opposite(mut r, facets[t], mut own)
+             for u in own { found.push((t, u)) }
+         }
+         return
+@@ -204,15 +221,15 @@
+ }
+ 
+ /// The triangles near this one that can face the other way
+-fn Sides.collect_opposite(mut s: Sides, f: Facet, mut found: Vec<u64>) {
++fn Sides.collect_opposite(s: Sides, mut r: SideRoom, f: Facet, mut found: Vec<u64>) {
+     found.clear()
+     let probe = f.file_box()
+     let wanted = f.groups_across()
+     for k in 0..6 {
+         if !wanted[k] { continue }
+-        s.near.clear()
+-        s.trees[k].collect(probe, mut s.stack, mut s.near)
+-        for i in s.near { found.push(s.numbers[k][i]) }
++        r.near.clear()
++        s.trees[k].collect(probe, mut r.stack, mut r.near)
++        for i in r.near { found.push(s.numbers[k][i]) }
+     }
+ }
+ 
+--- a/cad/stl.blood
++++ b/cad/stl.blood
+@@ -24,7 +24,7 @@
+ /// passes through another one of the same solid
+ struct FileMesh { points: Vec<[f32; 3]>, corners: Vec<u64>, normals: Vec<V3> }
+ 
+-fn FileMesh.new(solids: [Solid]) -> FileMesh fails { StlError } {
++fn FileMesh.new(solids: [Solid]) -> FileMesh needs { std.tasks.Tasks } fails { StlError } {
+     let seen: Map<(u64, u32), u64> = Map.new()
+     let ids: Vec<u64> = []
+     let points: Vec<[f32; 3]> = []
+@@ -108,7 +108,7 @@
+ ///
+ /// Checks the triangles the way a slicer reads them, by rounded position. Fails when rounding or
+ /// touching surfaces would leave an open edge, or a doubled, flat or folded triangle in the file
+-pub fn Solid.to_stl(s: Solid) -> Vec<u8> fails { StlError } { stl_file([s.clone()])? }
++pub fn Solid.to_stl(s: Solid) -> Vec<u8> needs { std.tasks.Tasks } fails { StlError } { stl_file([s.clone()])? }
+ 
+ /// Text STL in millimeters, for tools that do not read the binary form. It is about five times as large
+ ///
+@@ -118,7 +118,7 @@
+ /// Several solids in one binary STL, for a view of a whole plate or assembly
+ ///
+ /// The file cannot tell the solids apart. They may overlap, and only `fit` says whether they do
+-pub fn stl_file(solids: [Solid]) -> Vec<u8> fails { StlError } {
++pub fn stl_file(solids: [Solid]) -> Vec<u8> needs { std.tasks.Tasks } fails { StlError } {
+     let m = FileMesh.new(solids)?
+     let count = m.normals.len()
+     let out = std.bytes.Bytes.with_capacity(84 + 50 * count)
+--- a/cad/sweep_proof.blood
++++ b/cad/sweep_proof.blood
+@@ -9,7 +9,7 @@
+ }
+ 
+ /// The same for the result of a Boolean, which has already passed a stricter search for crossings
+-fn Solid.proven_made(move s: Solid) -> Solid fails { FeatureError } {
++fn Solid.proven_made(move s: Solid) -> Solid needs { std.tasks.Tasks } fails { FeatureError } {
+     if s.folds_in_file() || !s.is_layered_in(s.bounds()) { fail .Tangled }
+     move s
+ }
+@@ -32,7 +32,7 @@
+ /// Whether two triangles lie folded onto each other once coordinates are rounded to 32 bits
+ ///
+ /// Rounded around the middle of the part, because it is often moved before it is written
+-fn Solid.folds_in_file(s: Solid) -> bool {
++fn Solid.folds_in_file(s: Solid) -> bool needs { std.tasks.Tasks } {
+     let middle = s.bounds().center()
+     let places: Vec<[V3; 3]> = [s.in_file(t, middle) for t in 0..s.triangle_count()]
+     fold_in_file(places, s.pair) is .Some(_)
+@@ -156,19 +156,22 @@
+ }
+ 
+ /// Whether the front of each triangle inside of `room` is outside and its back inside
+-fn Solid.is_layered_in(s: Solid, room: Bounds) -> bool {
++fn Solid.is_layered_in(s: Solid, room: Bounds) -> bool needs { std.tasks.Tasks } {
+     let chosen = s.met_from(room)
+     let boxes = [Bounds.of(s.triangle(t)) for t in chosen]
+     let normals = [s.normal(t).unit() for t in chosen]
+     let size = s.bounds().size()
+     let tree = BoxTree.new(move boxes)
+-    let stack: Vec<u64> = []
+-    let found: Vec<u64> = []
+-    for i in 0..chosen.len() {
+-        let p = s.lookout(chosen[i])
+-        if room.touches(Bounds { low: p, high: p }) && !s.is_layered(i, p, line_axis(normals[i], size), chosen, normals, tree, mut stack, mut found) { return false }
+-    }
+-    true
++    let starts = [k * 1024 for k in 0..((chosen.len() + 1023) / 1024)]
++    let good = std.tasks.par_map_dynamic(starts, 1, { start =>
++        let stack: Vec<u64> = []
++        let found: Vec<u64> = []
++        for i in start..std.num.min(start + 1024, chosen.len()) {
++            let p = s.lookout(chosen[i])
++            if room.touches(Bounds { low: p, high: p }) && !s.is_layered(i, p, line_axis(normals[i], size), chosen, normals, tree, mut stack, mut found) { break false }
++        } else { true }
++    })
++    !good.contains(false)
+ }
+ 
+ /// The axis for a line that leaves a triangle with the unit normal `n` in a clear way and is soon out of the solid

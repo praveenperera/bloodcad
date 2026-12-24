@@ -9,7 +9,7 @@ the language differs. Nothing in the rest of the repository needs it.
 | `trial` | runs the pairs, chains and timed cuts | `probe` |
 | `shape` | builds one box and writes STL and 3MF | `box` |
 | `bend` | bends beams, rings and plates with known answers | `strength` with `bend/blood` |
-| `variants` | patches for other data layouts, more cores and a quicker way to cut one by one | |
+| `variants` | patches for other data layouts, more cores (in both languages) and a quicker way to cut one by one | |
 | `verus` | a proof of how corners are numbered | |
 
 Build Rust as Blood builds: whole numbers and indexes checked, for processors with AVX2.
