@@ -28,6 +28,11 @@ const MOST_TURN: f64 = 30.0;
 /// Shares of a piece at which it is compared with the path. They have no common step
 const LOOKS: [f64; 3] = [0.5, 0.21, 0.83];
 
+/// The whole path is compared at the ends of this many even steps too, or a short bump between the
+/// places of the first pieces stays unseen. Whatever takes 1/1000 of the range has four of them, and
+/// a prime number keeps them off the places of a path that repeats
+const STEPS: u32 = 4001;
+
 /// Where a part is at a share of the range
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Key {
@@ -75,6 +80,35 @@ impl Range {
         })
     }
 
+    /// Whether a piece is where the path is, at a few places of its own and at all of the even
+    /// steps in it
+    fn is_even(
+        self,
+        [start, end]: [Key; 2],
+        middle: V3,
+        size: Bounds,
+        place: &impl Fn(f64) -> Affine,
+    ) -> Result<bool, MotionError> {
+        let piece = self.piece(start, end, middle);
+        if piece.degrees > MOST_TURN {
+            return Ok(false);
+        }
+        let own = LOOKS.map(|part| start.share + (end.share - start.share) * part);
+        let steps = f64::from(STEPS);
+        let next = (start.share * steps).floor() + 1.0;
+        let even = (0..STEPS)
+            .map(|k| (next + f64::from(k)) / steps)
+            .take_while(|&share| share < end.share);
+        for share in own.into_iter().chain(even) {
+            let there = self.key(share, place)?.place;
+            let here = piece.at(self.value(share), self.value(start.share));
+            if most_apart(here, there, size) > OFF {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// The even turn and slide from one place to the next
     fn piece(self, start: Key, end: Key, middle: V3) -> Piece {
         let span = (self.to - self.from) * (end.share - start.share);
@@ -119,9 +153,13 @@ impl PartPath {
     ///
     /// `place` takes the part from where it is modeled to where it is at a value of the drive.
     /// `size` holds the part as it is modeled, for which its [`Solid::bounds`](crate::Solid::bounds)
-    /// are right. The path is made of short pieces that turn and slide evenly, and is compared with
-    /// `place` at three places of each, where it is right to within 0.004 mm for all of `size`. A
-    /// jump is refused
+    /// are right. The path is made of short pieces that turn and slide evenly. It is compared with
+    /// `place` at 4,000 even steps of the range and at three places of each piece, and is right to
+    /// within 0.004 mm there for all of `size`. A jump is refused
+    ///
+    /// A function can only be looked at. What is proven about a motion is proven for the path as it
+    /// was looked at, so a bump that is shorter than 1/1000 of the range may stay unseen. Give such
+    /// a stretch a motion of its own over a shorter range
     pub fn new(
         from: f64,
         to: f64,
@@ -144,18 +182,7 @@ impl PartPath {
             })
             .collect::<Result<Vec<(Key, u32)>, MotionError>>()?;
         while let Some((end, cuts)) = left.pop() {
-            let piece = range.piece(start, end, middle);
-            let mut is_even = piece.degrees <= MOST_TURN;
-            for part in LOOKS {
-                if !is_even {
-                    break;
-                }
-                let share = start.share + (end.share - start.share) * part;
-                let there = range.key(share, &place)?.place;
-                let own = piece.at(range.value(share), range.value(start.share));
-                is_even = most_apart(own, there, size) <= OFF;
-            }
-            if is_even {
+            if range.is_even([start, end], middle, size, &place)? {
                 keys.push(end);
                 start = end;
                 continue;

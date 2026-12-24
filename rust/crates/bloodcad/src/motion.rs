@@ -240,7 +240,12 @@ impl<D: Drive> Motion<D> {
     /// Adds a part that no even turn or slide moves, such as the rod between a crank and a slider
     ///
     /// `place` gives where the part is for a place of the drive, starting from where it is modeled.
-    /// It is followed to within 0.004 mm, and refused if it jumps
+    /// It is looked at in 4,000 even steps of the range, and in more where it bends. The part is
+    /// followed to within 0.004 mm at those places, and a jump is refused
+    ///
+    /// Every answer of the motion is for the path as it was looked at. A bump that is shorter than
+    /// 1/1000 of the range, such as 0.1 mm of 100 mm, may stay unseen. Give such a stretch a motion
+    /// of its own over a shorter range
     pub fn with_path(self, name: &str, part: &Solid, place: impl Fn(D) -> Move) -> Result<Self> {
         let [from, to] = self.range.map(sealed::Counted::count);
         let bounds = part.kernel().bounds();

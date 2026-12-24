@@ -164,7 +164,8 @@ impl Motion {
 
     /// Adds a part that follows the drive along a path, such as a connecting rod
     ///
-    /// The path has to be for the range of this motion
+    /// The path has to be for the range of this motion. See [`PartPath::new`] for how short a bump
+    /// of it may stay unseen
     pub fn with_path(
         self,
         name: &str,

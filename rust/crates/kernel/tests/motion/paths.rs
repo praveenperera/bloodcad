@@ -1,3 +1,4 @@
+use bloodcad_kernel::trig::sin_cos_degrees;
 use bloodcad_kernel::{Affine, Motion, PartPath, v3};
 
 use super::super::*;
@@ -38,4 +39,38 @@ fn a_path_stays_at_its_ends() {
         assert!(off < 0.004, "{off} mm off at {value}");
     }
     assert_eq!((at(5.0), at(-9.0)), (at(2.0), at(-3.0)));
+}
+
+/// A smooth bump of 2 · `high` mm along x, which is `half` wide to each side of its middle
+fn bump(middle: f64, half: f64, high: f64) -> impl Fn(f64) -> Affine {
+    move |x| {
+        let u = (x - middle) / half;
+        let up = if u.abs() < 1.0 {
+            high * (1.0 + sin_cos_degrees(180.0 * u).1)
+        } else {
+            0.0
+        };
+        Affine::shift(v3(up, 0.0, 0.0))
+    }
+}
+
+#[test]
+fn a_short_bump_of_a_path_is_seen() {
+    let block = centered(4.0, 4.0, 4.0);
+    let wall = shifted(&centered(1.0, 40.0, 40.0), v3(30.5, 0.0, 0.0));
+    let place = bump(47.70601, 0.388939, 25.0);
+    let path = PartPath::new(0.0, 100.0, block.bounds(), place).unwrap();
+    let m = Motion::new(0.0, 100.0)
+        .and_then(|m| m.with_path("block", block.clone(), path))
+        .and_then(|m| m.with_part("wall", wall, &[]))
+        .unwrap();
+    let met = hit(&m);
+    assert!((47.3..47.71).contains(&met.value), "{}", met.value);
+    // everything that takes 1/1000 of the range is seen wherever it is
+    for k in 0..200 {
+        let middle = 0.1 + 99.8 * (0.618_034 * f64::from(k)).fract();
+        let path = PartPath::new(0.0, 100.0, block.bounds(), bump(middle, 0.05, 2.5)).unwrap();
+        let top = path.placement_at(middle).point(v3(0.0, 0.0, 0.0)).x;
+        assert_near(top, 5.0, 0.01);
+    }
 }

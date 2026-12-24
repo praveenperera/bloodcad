@@ -172,7 +172,10 @@ fn main() -> bloodcad::Result<()> {
 - A positive turn goes counterclockwise when the axis points at you. Around z, x goes to y. Around y, z goes to x
 - `check` asks for a gap, `closest` gives the smallest one, and `collisions` the first contact of every pair. A fault names both parts,
   the place, and where the drive is
-- `with_path` takes a function for a part that no even turn or slide moves, such as a connecting rod. It is followed to within 0.004 mm
+- `with_path` takes a function for a part that no even turn or slide moves, such as a connecting rod. The function is looked at
+  in 4,000 even steps of the range, and in more where it bends, and the part is followed to within 0.004 mm at those places. The proof is
+  for the path as it was looked at: a bump that is shorter than 1/1000 of the range may stay unseen, so give such a stretch a `Motion` of
+  its own over a shorter range
 - `with_assembly` adds all parts of an `Assembly` under their names
 - Parts that slide on each other need `with_touching`, with how deep they may press into each other. That is proven for the whole way
   as well. `with_joined` is for glue, screws and press fits
