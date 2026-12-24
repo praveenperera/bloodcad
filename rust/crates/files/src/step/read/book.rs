@@ -27,6 +27,9 @@ pub(super) const FACES: [&str; 2] = ["ADVANCED_FACE", "FACE_SURFACE"];
 const MOST_USES: usize = 4;
 const FREE_FACES: usize = 1_000;
 
+/// Most different words. The format has some two thousand, and one that a file makes up takes much more
+/// memory than its letters
+const MOST_WORDS: usize = 100_000;
 /// Longer words are not part of the format
 const MOST_LETTERS: usize = 128;
 const MOST_NAME_SIGNS: usize = 200;
@@ -131,7 +134,15 @@ impl<'a> Book<'a> {
                     at: id.at,
                 });
             }
-            word => self.by_word.entry(word).or_default().push(id),
+            word => {
+                self.by_word.entry(word).or_default().push(id);
+                if self.by_word.len() > MOST_WORDS {
+                    return Err(Slip {
+                        kind: TooMany { most: MOST_WORDS },
+                        at: id.at,
+                    });
+                }
+            }
         }
         scan.pass()
     }

@@ -851,3 +851,61 @@ fn a_finer_tolerance_gives_more_facets() {
     };
     assert!(count(Tolerance::new(0.0001, 1.0).unwrap()) > 2 * count(Tolerance::STANDARD));
 }
+
+#[test]
+fn a_cone_has_a_radius_that_a_part_can_have() {
+    let plug = |radius: &str, angle: &str| {
+        let mut s = Sample::default();
+        let side = format!("CONICAL_SURFACE('',#8,{radius},{angle})");
+        let b = s.any_bar("plug", [5.0, 5.0], [0.0, 5.0], Some(&side));
+        let c = s.context();
+        s.part("Plug", &[b], c);
+        s.read()
+    };
+    for radius in ["-1.", "2.E6", "1.E308"] {
+        assert_eq!(
+            damage_of(&plug(radius, "0.01"), "Plug"),
+            BadNumber,
+            "{radius}"
+        );
+    }
+    // it may start at its tip, so nothing is wrong with a radius of zero
+    let tip = fault_of(&plug("0.", "0.01"), "Plug");
+    assert!(matches!(tip, StepFault::Apart { .. }), "{tip}");
+    // one that is nearly a cylinder has its tip far away, and is right all the same
+    let long = plug("5.", "1.E-8");
+    let volume = only(&long).volume_props().volume;
+    assert!(is_close(volume, 125.0 * PI, 0.2), "{volume}");
+}
+
+#[test]
+fn an_angle_has_a_unit_that_is_a_number() {
+    let unit = "(CONVERSION_BASED_UNIT('TURN',#1)NAMED_UNIT(*)PLANE_ANGLE_UNIT())";
+    let read = |size: &str| {
+        let mut s = Sample::default();
+        s.add(format!(
+            "PLANE_ANGLE_MEASURE_WITH_UNIT(PLANE_ANGLE_MEASURE({size}),#2)"
+        ));
+        s.add("(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))");
+        let b = s.bar("bar", 1.0, 2.0);
+        let c = s.context();
+        let own = Link(c.0 - 1);
+        s.set(own, unit);
+        s.part("Bar", &[b], c);
+        s.try_read()
+    };
+    assert_eq!(read("6.283185307179586").unwrap().bodies.len(), 1);
+    for size in ["1.E308", "1.E20", "0.", "-1."] {
+        assert_eq!(read(size).unwrap_err().kind, BadUnit, "{size}");
+    }
+}
+
+#[test]
+fn a_file_has_a_limit_on_the_words_that_it_makes_up() {
+    let most = 100_000;
+    let mut s = one_bar(MILLI);
+    for i in 0..most {
+        s.add(format!("MADE_UP_{i}()"));
+    }
+    assert_eq!(s.try_read().unwrap_err().kind, TooMany { most });
+}
