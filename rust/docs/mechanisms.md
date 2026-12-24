@@ -64,3 +64,56 @@ fn main() -> bloodcad::Result<()> {
   can also miss a place that exists, above all in a loop. Then place the parts nearer to where they belong
 - `check_clearance` measures the parts as they print, so facets take up to 0.01 mm of a gap between curves. Pairs that are meant to
   touch are named, and even those must not overlap
+
+## Gears
+
+Flanks are involutes, so gears turn evenly and a pair keeps its play all the way around. Sizes that cannot run are refused with
+the size that would.
+
+```rust
+use bloodcad::{FaultCode, Gear, GearOptions, PlanetaryOptions, StepDriveOptions, degrees, mm};
+
+fn main() -> bloodcad::Result<()> {
+    // 20 teeth of 2 mm with 0.2 mm of play, and a wheel with twice as many
+    let size = GearOptions::new(20, mm(2.0), mm(0.2));
+    let small = Gear::external(&size, mm(6.0), Some(mm(5.0)))?;
+    let large = small.mate(40, Some(mm(5.0)))?;
+    let pair = small.mesh(&large)?;
+    assert!((pair.center_distance - mm(60.0)).abs() < mm(1e-9));
+    assert!(pair.gap > mm(0.18) && pair.contact > 1.2);
+    let beside = large.solid().moved(pair.place)?;
+    assert!(beside.bounds().low().x > mm(15.0));
+
+    // a ring for the same gear, and the rack that it could move
+    let ring = small.ring_around(50, mm(3.0))?;
+    small.mesh(&ring)?;
+    small.rack(12, mm(4.0))?.assembly("lift")?.check_clearance(mm(0.15), &[])?;
+
+    // a sun, three planets and their ring
+    let slow = PlanetaryOptions::new([18, 18], 3, mm(1.5), mm(6.0), mm(3.0)).make(mm(0.2), None)?;
+    assert!((slow.reduction - 4.0).abs() < 1e-9);
+
+    // a wheel that moves on by a sixth for each turn of the crank
+    let steps = StepDriveOptions::new(6, mm(40.0), mm(5.0), mm(0.3)).make()?;
+    assert!((steps.wheel_turn(degrees(360.0)) - degrees(-60.0)).abs() < degrees(1e-9));
+
+    // too few teeth lose a part of their flanks, and `required` is the shift that saves them
+    let few = GearOptions::new(10, mm(2.0), mm(0.2));
+    let fault = Gear::external(&few, mm(6.0), None).unwrap_err();
+    assert_eq!(fault.code, FaultCode::Undercut);
+    assert!(fault.required.is_some());
+    Ok(())
+}
+```
+
+- `backlash` is the gap on either side of a tooth, half of it taken off each gear. Printed gears need 0.1 to 0.3 mm
+- `mesh` tells where the second gear goes, how close both come to each other over a whole turn (`gap`), and how many teeth touch on
+  average (`contact`). From 1.2 on they run evenly, and below 1 they are refused
+- `gap` is that of smooth teeth. Facets of helical teeth and of round corners take up to 0.02 mm of it
+- `mate` makes a gear with teeth that lean the other way, and `ring_around` a ring whose tips pass the feet of the gear inside
+- A rim of less than 0.8 mm is refused, between the teeth and a hole as well as behind the teeth of a ring or rack
+- `BevelOptions` is for axes that meet, and `WormOptions` for a worm and its wheel. Both give a `GearDrive`: two parts, the place of the
+  second one and how it follows. `StepDrive` holds its wheel still between the steps
+- `PlanetarySetOptions` makes a planetary gear that prints in one go, with a gap that all gears keep. `part` gives it as one part with
+  the number of pieces that it falls into
+- `Torque` on a sun tells how much the teeth bend, to compare sizes. It is no promise that a printed tooth holds
