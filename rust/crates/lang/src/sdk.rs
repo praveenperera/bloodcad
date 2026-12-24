@@ -6,6 +6,7 @@
 mod assemblies;
 mod details;
 mod edges;
+mod editing;
 mod features;
 mod frames;
 mod gears;
@@ -35,6 +36,7 @@ use crate::types::Type;
 
 pub use assemblies::{Member, MemberPair};
 pub use edges::{EdgeChoice, EdgeRound, FaceChoice};
+pub use editing::DrillHead;
 pub use features::FeatureFinder;
 pub use grids::{Graded, Implicit};
 pub use imports::File;
@@ -487,6 +489,7 @@ pub fn registry() -> Registry {
     frames::register(&mut all);
     assemblies::register(&mut all);
     gears::register(&mut all);
+    editing::register(&mut all);
     repairs::register(&mut all);
     walls::register(&mut all);
     imports::register(&mut all);
