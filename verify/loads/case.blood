@@ -6,6 +6,10 @@ namespace loads
     Fixed
     /// It stays in its plane and slides there, as on a mirror. Only for a face square to x, y or z
     Slides
+    /// A round hole around a bolt: it can turn there and slide along the bolt, but not go sideways. Only for an axis along x, y or z
+    Pinned
+    /// It lies on something hard that pushes back and never pulls, such as a wall, or the head of a screw. It may slide and lift off
+    Leans
 }
 /// What pulls or pushes a part of the surface
 @derive(Copy, Eq, std.Show) pub enum Push {
@@ -27,12 +31,21 @@ namespace loads
 /// How much strain a plastic takes, along and across its layers
 @derive(Copy, Eq, std.Show) pub struct Limits { along: f64, across: f64 }
 
+/// What is between the walls of a part
+@derive(Copy, Eq, std.Show) pub enum Inside {
+    /// The same plastic all the way through
+    Solid
+    /// A weaker stuff from `skin` mm below the surface on, which stands for a sparse infill
+    Core { skin: f64, stuff: Stuff, limits: Limits }
+}
+
 /// A part with its holds and loads, as a file of `cases/` says it
 pub struct Case {
     /// The STL file beside the text
     part: str
     stuff: Stuff
     limits: Limits
+    inside: Inside
     /// The direction in which the printer adds layers
     up: P
     holds: Vec<(Patch, Grip)>
@@ -42,7 +55,7 @@ pub struct Case {
 
 /// Reads the text of a case. Each line begins with a word that says what it is, and a `#` starts a comment
 pub fn Case.parse(text: str) -> Case fails { Trouble } {
-    let (stuff, limits, up): (Option<Stuff>, Option<Limits>, Option<P>) = (.None, .None, .None)
+    let (stuff, limits, up, inside): (Option<Stuff>, Option<Limits>, Option<P>, Option<Inside>) = (.None, .None, .None, .None)
     let (holds, loads): (Vec<(Patch, Grip)>, Vec<(Patch, Push)>) = ([], [])
     let question = Question.Carries
     let part = ""
@@ -54,11 +67,15 @@ pub fn Case.parse(text: str) -> Case fails { Trouble } {
         let rest = Words { words, at: 1, row }
         match rest.words[0] {
             "part" => part = rest.word()?
-            "stiffness" => { let s = rest.above("a stiffness in MPa")?; rest.want("ratio")?; stuff = .Some(Stuff { stiffness: s, ratio: rest.number()? }) }
-            "allowed" => { rest.want("along")?; let a = rest.above("a strain")?; rest.want("across")?; limits = .Some(Limits { along: a, across: rest.above("a strain")? }) }
+            "stiffness" => stuff = .Some(rest.stuff()?)
+            "allowed" => limits = .Some(rest.limits()?)
+            "solid" => inside = .Some(.Solid)
+            "inside" => { rest.want("from")?; let skin = rest.above("a thickness in mm")?; rest.want("stiffness")?; let core = rest.stuff()?; rest.want("allowed")?; inside = .Some(.Core { skin, stuff: core, limits: rest.limits()? }) }
             "up" => up = .Some(rest.way()?)
             "hold" => holds.push((rest.patch()?, .Fixed))
             "slide" => holds.push((rest.patch()?, .Slides))
+            "pin" => holds.push((rest.patch()?, .Pinned))
+            "lean" => holds.push((rest.patch()?, .Leans))
             "load" => {
                 let patch = rest.patch()?
                 let push = match rest.word()? {
@@ -70,16 +87,15 @@ pub fn Case.parse(text: str) -> Case fails { Trouble } {
                 loads.push((patch, push))
             }
             "opens" => question = .Opens { by: rest.above("a way in mm")? }
-            _ => { rest.at = 0; fail rest.wrong("stiffness, allowed, up, part, hold, slide, load or opens") }
+            _ => { rest.at = 0; fail rest.wrong("stiffness, allowed, solid, inside, up, part, hold, slide, pin, lean, load or opens") }
         }
         if rest.at < rest.words.len() { fail rest.wrong("the end of the line") }
     }
-    let (Option.Some(stuff), Option.Some(limits), Option.Some(up)) = (stuff, limits, up) else { fail .Unreadable("a case needs the lines stiffness, allowed and up") }
-    if !(stuff.ratio >= 0.0 && stuff.ratio < 0.49) { fail .Unreadable("the ratio has to be from 0 to 0.49") }
+    let (Option.Some(stuff), Option.Some(limits), Option.Some(up), Option.Some(inside)) = (stuff, limits, up, inside) else { fail .Unreadable("a case needs the lines stiffness, allowed and up, and one that says solid or inside") }
     if holds.is_empty() || loads.is_empty() { fail .Unreadable("a case needs a hold and a load") }
     if question is .Opens { .. } && !(loads[0].1 is .Force { .. }) { fail .Unreadable("opens needs a force as its first load") }
     if part.is_empty() || part.contains("/") { fail .Unreadable("a case needs a line with its part, a file in the same folder") }
-    Case { part, stuff, limits, up, holds, loads, question }
+    Case { part, stuff, limits, inside, up, holds, loads, question }
 }
 
 /// All patches, first those of the holds and then those of the loads. Their places in this list are the labels of a mesh
@@ -89,6 +105,19 @@ pub fn Case.patches(c: Case) -> Vec<Patch> {
     out
 }
 pub fn Case.held(c: Case) -> Vec<u64> { [i for i in 0..c.holds.len()] }
+
+/// `STIFFNESS ratio R`, and `across STIFFNESS` behind it where the layers are softer on each other
+fn Words.stuff(mut w: Words) -> Stuff fails { Trouble } {
+    let stiffness = w.above("a stiffness in MPa")?
+    w.want("ratio")?
+    let ratio = w.number()?
+    if !(ratio >= 0.0 && ratio < 0.49) { w.at -= 1; fail w.wrong("a ratio from 0 to 0.49") }
+    if w.at < w.words.len() && w.words[w.at] == "across" { w.at += 1; return Stuff { stiffness, ratio, across: w.above("a stiffness in MPa")? } }
+    even(stiffness, ratio)
+}
+fn Words.limits(mut w: Words) -> Limits fails { Trouble } { w.want("along")?; let along = w.above("a strain")?; w.want("across")?; Limits { along, across: w.above("a strain")? } }
+fn Stuff.words(m: Stuff) -> str { "stiffness ${short(m.stiffness)} ratio ${short(m.ratio)}${if m.is_even() { "" } else { " across ${short(m.across)}" }}" }
+fn Limits.words(l: Limits) -> str { "allowed along ${short(l.along)} across ${short(l.across)}" }
 
 struct Words { words: Vec<str>, at: u64, row: u64 }
 fn Words.wrong(w: Words, wanted: str) -> Trouble { Trouble.Unreadable("line ${w.row}: ${if w.at < w.words.len() { w.words[w.at].clone() } else { "nothing" }} stands where $wanted belongs") }
@@ -143,8 +172,9 @@ fn Patch.words(patch: Patch) -> str {
 }
 /// The lines of a case, as `Case.parse` reads them
 pub fn Case.words(c: Case) -> str {
-    let out = "part ${c.part}\nstiffness ${short(c.stuff.stiffness)} ratio ${short(c.stuff.ratio)}\nallowed along ${short(c.limits.along)} across ${short(c.limits.across)}\nup ${c.up.words()}\n"
-    for (patch, grip) in c.holds { out.push("${match grip { .Fixed => "hold", .Slides => "slide" }} ${patch.words()}\n") }
+    let inside = match c.inside { .Solid => "solid", .Core { skin, stuff, limits } => "inside from ${short(skin)} ${stuff.words()} ${limits.words()}" }
+    let out = "part ${c.part}\n${c.stuff.words()}\n${c.limits.words()}\n$inside\nup ${c.up.words()}\n"
+    for (patch, grip) in c.holds { out.push("${match grip { .Fixed => "hold", .Slides => "slide", .Pinned => "pin", .Leans => "lean" }} ${patch.words()}\n") }
     for (patch, push) in c.loads {
         out.push("load ${patch.words()} ")
         out.push(match push {
@@ -174,5 +204,5 @@ pub fn Case.turned(c: Case, turn: Turn) -> Case {
         }
         loads.push((turn.patch(patch), new))
     }
-    Case { part: c.part.clone(), stuff: c.stuff, limits: c.limits, up: turn.of(c.up), holds: [(turn.patch(patch), grip) for (patch, grip) in c.holds], loads, question: c.question }
+    Case { part: c.part.clone(), stuff: c.stuff, limits: c.limits, inside: c.inside, up: turn.of(c.up), holds: [(turn.patch(patch), grip) for (patch, grip) in c.holds], loads, question: c.question }
 }

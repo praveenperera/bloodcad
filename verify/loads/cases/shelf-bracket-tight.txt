@@ -1,6 +1,7 @@
 part shelf-bracket-tight.stl
 stiffness 1900 ratio 0.38
 allowed along 0.015 across 0.008
+solid
 up 0 1 0
 hold round d 4.4 at 2.5 12 10 along 1 0 0 long 10
 hold round d 4.4 at 2.5 12 28 along 1 0 0 long 10

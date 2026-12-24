@@ -6,14 +6,16 @@ pub fn Known.off(k: Known) -> f64 { k.got / k.wanted - 1.0 }
 pub fn Known.is_right(k: Known) -> bool { k.off().abs() <= k.limit }
 
 /// The bodies that have a formula
-@derive(Copy, Eq, std.Show) pub enum Formula { PulledTurned, PulledSliding, Beam, ThickBeam, Disc, ThickRing, OpenRing, RoundRod, SquareRod, Hole, Corner }
+@derive(Copy, Eq, std.Show) pub enum Formula { PulledTurned, PulledSliding, Beam, ThickBeam, Disc, ThickRing, OpenRing, RoundRod, SquareRod, Hole, Corner, SoftLayers, ShortSoft, Skinned, Propped }
 
-pub fn all_formulas() -> Vec<Formula> { [.PulledTurned, .PulledSliding, .Beam, .ThickBeam, .Disc, .ThickRing, .OpenRing, .RoundRod, .SquareRod, .Hole, .Corner] }
+pub fn all_formulas() -> Vec<Formula> { [.PulledTurned, .PulledSliding, .Beam, .ThickBeam, .Disc, .ThickRing, .OpenRing, .RoundRod, .SquareRod, .Hole, .Corner, .SoftLayers, .ShortSoft, .Skinned, .Propped] }
 pub fn Formula.name(f: Formula) -> str {
     match f {
         .PulledTurned => "a block that is pulled, turned oddly", .PulledSliding => "a block that is pulled and gets thinner", .Beam => "a slender beam held at one end"
         .ThickBeam => "a short thick beam", .Disc => "a round plate held at its rim", .ThickRing => "a thick ring with pressure inside", .OpenRing => "a quarter of a ring, bent open"
         .RoundRod => "a round rod, twisted", .SquareRod => "a square rod, twisted", .Hole => "a plate with a hole, pulled", .Corner => "a sharp inner corner"
+        .SoftLayers => "a block of layers, pulled apart", .ShortSoft => "a short beam whose layers slide on each other", .Skinned => "a beam with a skin and a weak core"
+        .Propped => "a beam over a prop that only pushes"
     }
 }
 
@@ -21,7 +23,7 @@ const UP: P = P { x: 0.0, y: 0.0, z: 1.0 }
 /// A patch that nothing asks for its place, since these bodies come with their faces already marked
 fn flat(facing: P) -> Patch { Patch.Flat { at: p(0.0, 0.0, 0.0), facing, first: facing.square_to(), wide: 1.0, deep: 1.0 } }
 fn case_of(stiffness: f64, ratio: f64, holds: [(Patch, Grip)], push: Push) -> Case {
-    Case { part: "", stuff: Stuff { stiffness, ratio }, limits: Limits { along: 0.01, across: 0.005 }, up: UP, holds: holds.to_vec(), loads: [(flat(UP), push)], question: .Carries }
+    Case { part: "", stuff: even(stiffness, ratio), limits: Limits { along: 0.01, across: 0.005 }, inside: .Solid, up: UP, holds: holds.to_vec(), loads: [(flat(UP), push)], question: .Carries }
 }
 
 /// Solves one body, and sets each number beside that of its formula
@@ -43,8 +45,8 @@ pub fn Formula.known(f: Formula, scale: f64, bench: Bench) -> Vec<Known> needs {
             let strain = r.at(p(10.0, 3.0, 2.0))?
             [Known { what: "movement of the end, mm", wanted: 0.02, got: r.found.way, limit: 1e-4 }, Known { what: "strain across the pull", wanted: -0.00035, got: strain.yy, limit: 1e-4 }]
         }
-        .Beam => beam(100.0, 10.0, 5.0, 10.0, Grain { coarse: 2.0, fine: 1.0 }.times(scale), 0.01, 0.01, bench)?
-        .ThickBeam => beam(20.0, 5.0, 10.0, 100.0, Grain { coarse: 1.2, fine: 0.6 }.times(scale), 0.02, 0.02, bench)?
+        .Beam => beam(100.0, 10.0, 5.0, 10.0, even(e, 0.0), Grain { coarse: 2.0, fine: 1.0 }.times(scale), 0.01, 0.01, bench)?
+        .ThickBeam => beam(20.0, 5.0, 10.0, 100.0, even(e, 0.0), Grain { coarse: 1.2, fine: 0.6 }.times(scale), 0.02, 0.02, bench)?
         .Disc => {
             let (a, t, q, ratio, n) = (25.0f64, 1.5f64, 0.01f64, 0.35f64, 120u64)
             let rim = arc(a, 0.0, 360.0, n)
@@ -138,17 +140,51 @@ pub fn Formula.known(f: Formula, scale: f64, bench: Bench) -> Vec<Known> needs {
             let r = solve(body, case_of(e, 0.0, [(flat(y), .Fixed)], .Force { way: p(0.0, -50.0, 0.0) }), Grain { coarse: 3.0, fine: 0.12 }.times(scale), bench)?
             [Known { what: "strain at 0.25 mm over that at 0.5 mm", wanted: std.f64.pow(2.0, 0.4555), got: r.found.peaks[1].strain.along / r.found.peaks[2].strain.along, limit: 0.05 }]
         }
+        .SoftLayers => {
+            let body = Facets.prism([rectangle(20.0, 6.0)], 4.0).labeled(5, 6, 0).labeled(2, 3, 1).labeled(0, 1, 2).labeled(3, 4, 3)
+            let c = Case { stuff: Stuff { stiffness: e, ratio: 0.35, across: 1000.0 }, up: x, ..case_of(e, 0.35, [(flat(x), .Slides), (flat(y), .Slides), (flat(UP), .Slides)], .Force { way: x.times(48.0) }) }
+            let r = solve(body, c, Grain { coarse: 2.0, fine: 2.0 }.times(scale), bench)?
+            let strain = r.at(p(10.0, 3.0, 2.0))?
+            [Known { what: "movement of the end, mm", wanted: 0.04, got: r.found.way, limit: 1e-4 }, Known { what: "strain across the pull", wanted: -0.00035, got: strain.yy, limit: 1e-4 }]
+        }
+        .ShortSoft => beam(20.0, 5.0, 10.0, 100.0, Stuff { stiffness: e, ratio: 0.0, across: 800.0 }, Grain { coarse: 1.2, fine: 0.6 }.times(scale), 0.02, 0.02, bench)?
+        .Skinned => {
+            let (long, side, skin, weak, force) = (100.0f64, 10.0f64, 1.2f64, 200.0f64, 10.0f64)
+            let body = Facets.prism([rectangle(long, side)], side).labeled(5, 6, 0).labeled(3, 4, 1)
+            let c = Case { inside: .Core { skin, stuff: even(weak, 0.0), limits: Limits { along: 0.01, across: 0.005 } }, ..case_of(e, 0.0, [(flat(x), .Fixed)], .Force { way: p(0.0, 0.0, -force) }) }
+            let r = solve(body, c, Grain { coarse: 1.4, fine: 0.8 }.times(scale), bench)?
+            let core = std.f64.pow(side - 2.0 * skin, 4.0) / 12.0
+            let bend = e * (std.f64.pow(side, 4.0) / 12.0 - core) + weak * core
+            // the two upright walls take the shear, which is a hundredth of the whole
+            let shear = e / 2.0 * 2.0 * skin * side
+            [
+                Known { what: "movement of the end, mm", wanted: force * long * long * long / (3.0 * bend) + force * long / shear, got: r.found.way, limit: 0.02 }
+                Known { what: "strain above, halfway", wanted: force * long / 2.0 * side / 2.0 / bend, got: r.at(p(long / 2.0, side / 2.0, side - 0.001))?.xx, limit: 0.03 }
+            ]
+        }
+        .Propped => {
+            // it leans on a prop that ends halfway. Pushed down it bends over the end of the prop, and pulled up it does not know of it
+            let (long, high, wide) = (100.0f64, 5.0f64, 10.0f64)
+            let outline: Vec<(f64, f64)> = [(0.0f64, 0.0f64), (49.0, 0.0), (50.0, 0.0), (long, 0.0), (long, high), (0.0, high)]
+            let body = Facets.prism([outline], wide).labeled(7, 8, 0).labeled(3, 4, 1).labeled(5, 6, 2)
+            let out: Vec<Known> = []
+            for (what, force, free) in [("movement of the end over the prop, mm", -10.0f64, 72917.0f64), ("movement of the end away from the prop, mm", 10.0, 333333.0)] {
+                let r = solve(body, case_of(e, 0.0, [(flat(x), .Fixed), (flat(y), .Leans)], .Force { way: y.times(force) }), Grain { coarse: 1.6, fine: 0.5 }.times(scale), bench)?
+                out.push(Known { what: what.clone(), wanted: 10.0 * free / (e * wide * high * high * high / 12.0), got: r.found.way, limit: 0.03 })
+            }
+            out
+        }
     }
 }
 
 /// A beam that is held at one end and pushed at the other, with its shear (Timoshenko)
-fn beam(long: f64, wide: f64, high: f64, force: f64, grain: Grain, way_limit: f64, strain_limit: f64, bench: Bench) -> Vec<Known> needs { Machine } fails { Trouble, std.sys.IoError } {
-    let e = 2000.0f64
+fn beam(long: f64, wide: f64, high: f64, force: f64, stuff: Stuff, grain: Grain, way_limit: f64, strain_limit: f64, bench: Bench) -> Vec<Known> needs { Machine } fails { Trouble, std.sys.IoError } {
+    let e = stuff.stiffness
     let body = Facets.prism([rectangle(long, wide)], high).labeled(5, 6, 0).labeled(3, 4, 1)
-    let r = solve(body, case_of(e, 0.0, [(flat(p(-1.0, 0.0, 0.0)), .Fixed)], .Force { way: p(0.0, 0.0, -force) }), grain, bench)?
+    let r = solve(body, Case { stuff, ..case_of(e, 0.0, [(flat(p(-1.0, 0.0, 0.0)), .Fixed)], .Force { way: p(0.0, 0.0, -force) }) }, grain, bench)?
     let inertia = wide * high * high * high / 12.0
     [
-        Known { what: "movement of the end, mm", wanted: force * long * long * long / (3.0 * e * inertia) + force * long / (5.0 / 6.0 * e / 2.0 * wide * high), got: r.found.way, limit: way_limit }
+        Known { what: "movement of the end, mm", wanted: force * long * long * long / (3.0 * e * inertia) + force * long / (5.0 / 6.0 * stuff.across / 2.0 * wide * high), got: r.found.way, limit: way_limit }
         Known { what: "strain above, halfway", wanted: force * long / 2.0 * high / 2.0 / (e * inertia), got: r.at(p(long / 2.0, wide / 2.0, high - 0.001))?.xx, limit: strain_limit }
     ]
 }

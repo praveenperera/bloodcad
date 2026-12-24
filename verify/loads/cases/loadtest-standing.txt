@@ -1,0 +1,8 @@
+part loadtest-standing.stl
+stiffness 2800 ratio 0.35
+allowed along 0.012 across 0.006
+solid
+up 1 0 0
+hold face 60 4 5 facing 0 1 0 size 2 10 along 1 0 0
+load face 10 0 5 facing 0 -1 0 size 2 10 along 1 0 0 force 0 7 0
+load face 110 0 5 facing 0 -1 0 size 2 10 along 1 0 0 force 0 7 0

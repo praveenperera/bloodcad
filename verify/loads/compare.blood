@@ -32,15 +32,35 @@ pub fn Expected.rings(e: Expected, m: Measure) -> [Ring] { match m { .Strain => 
 pub fn Expected.along(e: Expected, m: Measure) -> Band { band(at_distance(e.rings(m), NEAR).along, at_distance(e.rings(m), FAR).along) }
 pub fn Expected.across(e: Expected, m: Measure) -> Band { band(at_distance(e.rings(m), NEAR).across, at_distance(e.rings(m), FAR).across) }
 
-/// The verdict that follows from the bands. Only what strain and stress both say is a must
-pub fn Expected.truth(e: Expected, limits: Limits) -> Truth {
-    let (holds, fails): (u64, u64) = (0, 0)
-    for m in [Measure.Strain, Measure.Stress] {
-        let (along, across) = (e.along(m), e.across(m))
-        if along.high <= limits.along && across.high <= limits.across { holds += 1 }
-        if along.low > limits.along || across.low > limits.across { fails += 1 }
+/// The verdict that follows. Only what strain and stress both say, at both distances, is a must
+pub fn Expected.truth(e: Expected, c: Case) -> Truth {
+    let (least, most) = e.use(c)
+    if most <= 1.0 { .MustHold } else if least > 1.0 { .MustFail } else { .Either }
+}
+/// How much slide between layers takes them apart, as a share of the pull that does. Caminero and others (2019) measured 14.5 against 26.1
+/// MPa for one PLA and 14.8 against 27.8 for another
+const SLIDE: f64 = 0.53
+
+/// Between which shares of the limit the largest pull lies
+///
+/// A case gives no limit for the slide between layers. So a part never has to fail by it, but with much of it nobody can say that it holds
+fn use_of(rings: [Ring], limits: Limits, is_stress: bool) -> (f64, f64) {
+    let (near, far) = (at_distance(rings, NEAR), at_distance(rings, FAR))
+    let (along, across) = (band(near.along, far.along), band(near.across, far.across))
+    let slide = if is_stress { band(near.slide, far.slide).high / (SLIDE * limits.across) } else { 0.0 }
+    let least = std.f64.max(along.low / limits.along, across.low / limits.across)
+    (least, std.f64.max(slide, std.f64.max(along.high / limits.along, across.high / limits.across)))
+}
+/// The same for all that the reference says: by strain and by stress, for the skin and for what is below it
+pub fn Expected.use(e: Expected, c: Case) -> (f64, f64) {
+    let (least, most) = (std.f64.INFINITY, 0.0f64)
+    for (skin, core, is_stress) in [(e.strain.clone(), e.core_strain.clone(), false), (e.stress.clone(), e.core_stress.clone(), true)] {
+        let (low, high) = use_of(skin, c.limits, is_stress)
+        if c.inside is .Core { limits, .. } && !core.is_empty() { let (a, b) = use_of(core, limits, is_stress); low = std.f64.max(low, a); high = std.f64.max(high, b) }
+        least = std.f64.min(least, low)
+        most = std.f64.max(most, high)
     }
-    if holds == 2 { .MustHold } else if fails == 2 { .MustFail } else { .Either }
+    (least, most)
 }
 
 /// How a number of a solver lies beside its band
@@ -70,7 +90,7 @@ fn fit(range: Option<Range>, b: Band, least: f64) -> Fit {
 pub struct Judged { name: str, truth: Truth, answer: Answer, way: Fit, along: Fit, across: Fit, range: f64 }
 
 pub fn judge(name: str, c: Case, e: Expected, move answer: Answer) -> Judged {
-    let out = Judged { name: name.clone(), truth: e.truth(c.limits), answer, way: .Missing, along: .Missing, across: .Missing, range: 0.0 }
+    let out = Judged { name: name.clone(), truth: e.truth(c), answer, way: .Missing, along: .Missing, across: .Missing, range: 0.0 }
     let .Some(n) = out.answer.numbers() else { return out }
     // when the way is given, both only repeat it
     if c.question is .Carries { out.way = fit(n.way, Band { low: e.way.low(), high: e.way.high() }, 0.0) }
@@ -143,6 +163,12 @@ pub fn report(all: [Judged]) -> str {
         }
         out.push("$row\n")
     }
+    // a solver that never says anything makes no mistake either
+    let clear: Vec<bool> = [j.answer is .Holds { .. } | .Fails { .. } for j in all if !(j.truth is .Either)]
+    let bold: Vec<bool> = [yes for yes in clear if yes]
+    out.push("the reference is clear in ${clear.len()} of ${all.len()} cases, and the solver gives a clear answer in ${bold.len()} of these${if clear.is_empty() { "" } else { " (${percent(bold.len().to_f64() / clear.len().to_f64())})" }}\n")
+    let wide: Vec<f64> = [j.range for j in all if j.answer.numbers().is_some()]
+    if !wide.is_empty() { wide.sort(); out.push("its widest range in a case is ${percent(wide[wide.len() / 2])} to each side in the middle case, and ${percent(wide[wide.len() - 1])} in the worst\n") }
     let danger: Vec<str> = [j.name.clone() for j in all if j.is_dangerous()]
     out.push(if danger.is_empty() { "no part that breaks is said to hold" } else { "${danger.len()} parts that break are said to hold: ${std.text.join(danger, ", ")}" })
     out

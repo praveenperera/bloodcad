@@ -1,7 +1,8 @@
 part snap-arm.stl
 stiffness 1900 ratio 0.38
 allowed along 0.015 across 0.008
+solid
 up 1 0 0
 hold face 0 4 7 facing -1 0 0 size 8 14 along 0 1 0
 load face 35.25 4 3.3 facing 0 0 1 size 1.5 8 along 1 0 0 force 0 0 -1
-opens 1.5
+opens 1.2

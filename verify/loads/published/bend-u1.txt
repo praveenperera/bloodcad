@@ -1,0 +1,8 @@
+part bend-u1.stl
+stiffness 2800 ratio 0.35
+allowed along 0.012 across 0.006
+solid
+up 0 0 1
+hold face 30 25 2 facing 0 1 0 size 2 4 along 1 0 0
+load face 5 0 2 facing 0 -1 0 size 2 4 along 1 0 0 force 0 475 0
+load face 55 0 2 facing 0 -1 0 size 2 4 along 1 0 0 force 0 475 0

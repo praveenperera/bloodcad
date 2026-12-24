@@ -16,7 +16,7 @@ pub fn Seed.on(seed: Seed, one: Plan, s: Surface, c: Case) -> Option<(Surface, C
     let same = Surface { points: s.points.clone(), corners: s.corners.clone() }
     match seed {
         .WrongLayers => .Some((same, Case { up: p(c.up.y, c.up.z, c.up.x), ..c.clone() }))
-        .TooStiff => .Some((same, Case { stuff: Stuff { stiffness: 1.5 * c.stuff.stiffness, ratio: c.stuff.ratio }, ..c.clone() }))
+        .TooStiff => .Some((same, Case { stuff: Stuff { stiffness: 1.5 * c.stuff.stiffness, across: 1.5 * c.stuff.across, ratio: c.stuff.ratio }, ..c.clone() }))
         .SlotClosed => {
             if one.part != "hairpin" { return .None }
             // the outside of the part, without the slot between its two walls

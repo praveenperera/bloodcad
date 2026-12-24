@@ -19,11 +19,13 @@ pub const AWAY: [f64; 5] = [0.0, 0.25, 0.5, 1.0, 2.0]
 /// All that one mesh says about a case. Loads and strain belong together, so the answer for another load is a multiple
 pub struct Found {
     points: u64
-    /// How far the place of the first load moves along that load, as its mean, in mm
+    /// How far the place of the first load moves along that load, as its mean, in mm. A twist moves it around its axis
     way: f64
     /// How far any point moves
     farthest: f64
     peaks: Vec<Peak>
+    /// The same below the skin. Without points in a solid part
+    core: Vec<Peak>
 }
 
 /// The way of each point, and the strain at each corner as the mean of the pieces that meet there
@@ -41,9 +43,10 @@ pub fn Solved.field(s: Solved, m: Mesh) -> Field {
 }
 
 /// Looks for the largest strain, in steps of the distance from sharp lines
-pub fn Field.found(s: Field, m: Mesh, c: Case, sharp: [Sharp]) -> Found {
+pub fn Field.found(s: Field, m: Mesh, c: Case, skin: Skin, sharp: [Sharp]) -> Found {
     let empty = Peak { strain: Felt {}, stress: Felt {}, along_at: p(0.0, 0.0, 0.0), across_at: p(0.0, 0.0, 0.0), points: 0 }
-    let peaks: Vec<Peak> = [empty.clone() for _ in 0..AWAY.len()]
+    let (peaks, core): (Vec<Peak>, Vec<Peak>) = ([empty.clone() for _ in 0..AWAY.len()], [empty.clone() for _ in 0..AWAY.len()])
+    let (outer, inner) = (c.stuff_at(STEPS), c.stuff_at(0))
     let side = c.up.square_to()
     let farthest = 0.0f64
     for a in 0..m.points.len() {
@@ -52,34 +55,52 @@ pub fn Field.found(s: Field, m: Mesh, c: Case, sharp: [Sharp]) -> Found {
         let far = std.f64.INFINITY
         for line in sharp { far = std.f64.min(far, m.points[a].to_segment(line.from, line.to)) }
         let strain = s.strain[a]
-        let (by_strain, by_stress) = (strain.felt(c.up, side), c.stuff.stress(strain).felt(c.up, side).times(1.0 / c.stuff.stiffness))
+        let stuff = if skin.points[a] { outer } else { inner }
+        let by_stress = stuff.stress(strain, c.up).felt(c.up, side)
+        // each over the stiffness in its own direction
+        let (by_strain, by_stress) = (strain.felt(c.up, side), by_stress.over(stuff))
         for k in 0..AWAY.len() {
             // a point on the edge of a circle of this size counts
             if far < AWAY[k] - 1e-9 { continue }
-            let old = peaks[k].clone()
-            peaks[k] = Peak {
+            let old = if skin.points[a] { peaks[k].clone() } else { core[k].clone() }
+            let new = Peak {
                 strain: old.strain.most(by_strain), stress: old.stress.most(by_stress), points: old.points + 1
                 along_at: if by_strain.along > old.strain.along { m.points[a] } else { old.along_at }
                 across_at: if by_strain.across > old.strain.across { m.points[a] } else { old.across_at }
             }
+            if skin.points[a] { peaks[k] = new } else { core[k] = new }
         }
     }
-    Found { points: m.points.len(), way: s.way_of(m, c), farthest, peaks }
+    Found { points: m.points.len(), way: s.way_of(m, c), farthest, peaks, core }
+}
+
+fn Felt.over(a: Felt, m: Stuff) -> Felt {
+    let (e, soft) = (1.0 / m.stiffness, 1.0 / m.across)
+    Felt { along: a.along * e, along_push: a.along_push * e, across: a.across * soft, across_push: a.across_push * soft, slide: a.slide * soft }
 }
 
 fn Field.way_of(s: Field, m: Mesh, c: Case) -> f64 {
     let label = c.holds.len()
-    let (area, sum) = (0.0f64, p(0.0, 0.0, 0.0))
+    let (area, turned, sum) = (0.0f64, 0.0f64, p(0.0, 0.0, 0.0))
     for (six, own) in m.skins { if own == label {
         let size = m.skin(six).len() / 2.0
         area += size
         // over a triangle, the shapes of the corners add up to nothing
-        for k in 3..6u64 { sum = sum.plus(s.moved[six[k]].times(size / 3.0)) }
+        for k in 3..6u64 {
+            sum = sum.plus(s.moved[six[k]].times(size / 3.0))
+            if c.loads[0].1 is .Twist { at, axis, .. } {
+                let to = m.points[six[k]].minus(at)
+                let around = axis.cross(to)
+                if around.len() > 1e-9 { turned += s.moved[six[k]].dot(around.unit()) * size / 3.0 }
+            }
+        }
     } }
     let mean = sum.times(1.0 / area)
     match c.loads[0].1 {
         .Force { way } => mean.dot(way.unit())
         // along the way out of the patch, or into it for a push
-        .Pressure { .. } | .Twist { .. } => mean.len()
+        .Pressure { .. } => mean.len()
+        // around the axis
+        .Twist { .. } => turned / area
     }
 }

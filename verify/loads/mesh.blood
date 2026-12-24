@@ -3,6 +3,9 @@ namespace loads
 /// How large the pieces of a mesh are, in mm: far from sharp lines, and at them
 @derive(Copy, Eq, std.Show) pub struct Grain { coarse: f64, fine: f64 }
 
+/// The number of all faces that nothing holds or loads
+const FREE: u64 = 900
+
 /// The points from which a piece of the surface or of the body gets its strain
 pub struct Mesh {
     points: Vec<P>
@@ -54,6 +57,9 @@ pub fn Facets.geo(f: Facets, lines: Lines, grain: Grain) -> str fails { Trouble 
         own.push(i)
         labels.insert(label, own)
     } }
+    let rest: Vec<u64> = [i for i in 0..f.faces.len() if f.faces[i].label.is_none()]
+    // without a number of its own, a face would be missing in the file
+    if !rest.is_empty() { out.push_str("Physical Surface(${FREE + 1}) = {${listed(rest)}};\n") }
     labels.for_each({ label, own => out.push_str("Physical Surface(${label + 1}) = {${listed(own)}};\n") })
     let sharp: Vec<u64> = [i for i in 0..lines.sharp.len() if lines.sharp[i]]
     let bulk = short(grain.coarse)
@@ -103,6 +109,12 @@ pub fn Reader.skip_to(mut r: Reader, mark: str) -> bool {
     if found >= r.bytes.len() { return false }
     r.at = found + mark.len()
     true
+}
+/// Whether the next word is a number and not the title of another table
+fn Reader.has_number(mut r: Reader) -> bool {
+    let (from, to) = r.word()
+    r.at = from
+    from < to && r.bytes[from] >= '0' && r.bytes[from] <= '9'
 }
 /// The next word that blanks or line ends stand around, or nothing at the end
 fn Reader.word(mut r: Reader) -> (u64, u64) {

@@ -24,6 +24,18 @@ pub fn P.to_segment(a: P, from: P, to: P) -> f64 {
     a.minus(from.plus(way.times(share))).len()
 }
 
+/// The distance from this place to a triangle
+pub fn P.to_triangle(at: P, a: P, b: P, c: P) -> f64 {
+    let (u, v, w) = (b.minus(a), c.minus(a), at.minus(a))
+    let n = u.cross(v)
+    let size = n.dot(n)
+    if size > 0.0 {
+        let (x, y) = (w.cross(v).dot(n) / size, u.cross(w).dot(n) / size)
+        if x >= 0.0 && y >= 0.0 && x + y <= 1.0 { return w.dot(n).abs() / size.sqrt() }
+    }
+    std.f64.min(at.to_segment(a, b), std.f64.min(at.to_segment(b, c), at.to_segment(c, a)))
+}
+
 /// A symmetric tensor: strain with its shear as half of the change of the angle, or stress in MPa
 @derive(Copy, std.Show) pub struct Tensor { xx: f64 = 0.0, yy: f64 = 0.0, zz: f64 = 0.0, xy: f64 = 0.0, yz: f64 = 0.0, zx: f64 = 0.0 }
 
@@ -36,13 +48,34 @@ pub fn Tensor.trace(t: Tensor) -> f64 { t.xx + t.yy + t.zz }
 /// The sum of all products of two tensors, as in stress times strain
 pub fn Tensor.with(a: Tensor, b: Tensor) -> f64 { a.xx * b.xx + a.yy * b.yy + a.zz * b.zz + 2.0 * (a.xy * b.xy + a.yz * b.yz + a.zx * b.zx) }
 
-/// A plastic that is equally stiff in every direction
-@derive(Copy, Eq, std.Show) pub struct Stuff { stiffness: f64, ratio: f64 }
+/// A plastic in layers, in MPa. Along them it is equally stiff in all directions. `across` is its stiffness from one layer to the next, and
+/// the slide between layers is softer by the same share
+@derive(Copy, Eq, std.Show) pub struct Stuff { stiffness: f64, ratio: f64, across: f64 }
 
-pub fn Stuff.stress(m: Stuff, strain: Tensor) -> Tensor {
-    let shear = m.stiffness / (1.0 + m.ratio)
-    let even = shear * m.ratio / (1.0 - 2.0 * m.ratio) * strain.trace()
-    Tensor {}.plus(strain, shear).plus(Tensor { xx: 1.0, yy: 1.0, zz: 1.0 }, even)
+/// The same in every direction
+pub fn even(stiffness: f64, ratio: f64) -> Stuff { Stuff { stiffness, ratio, across: stiffness } }
+pub fn Stuff.is_even(m: Stuff) -> bool { m.across == m.stiffness }
+pub fn Stuff.mixed(a: Stuff, b: Stuff, share: f64) -> Stuff {
+    let rest = 1.0 - share
+    Stuff { stiffness: share * a.stiffness + rest * b.stiffness, ratio: share * a.ratio + rest * b.ratio, across: share * a.across + rest * b.across }
+}
+
+/// The stress of a strain, for layers that lie on each other along `up`
+pub fn Stuff.stress(m: Stuff, strain: Tensor, up: P) -> Tensor {
+    let (e, r, soft) = (m.stiffness, m.ratio, m.across / m.stiffness)
+    let on = strain.on(up)
+    let rise = on.dot(up)
+    let slide = on.minus(up.times(rise))
+    let flat = Tensor {}.plus(strain, 1.0).plus(pair(up, slide), -1.0).plus(pair(up, up), -rise / 2.0)
+    let wide = flat.trace()
+    let sum = e * (wide + 2.0 * r * soft * rise) / (1.0 - r - 2.0 * r * r * soft)
+    let shear = e / (1.0 + r)
+    Tensor {}.plus(flat, shear).plus(Tensor { xx: 1.0, yy: 1.0, zz: 1.0 }.plus(pair(up, up), -0.5), (sum - shear * wide) / 2.0)
+        .plus(pair(up, slide), shear * soft).plus(pair(up, up), m.across * (rise + r * sum / e) / 2.0)
+}
+/// The sum of both products of two ways
+fn pair(a: P, b: P) -> Tensor {
+    Tensor { xx: 2.0 * a.x * b.x, yy: 2.0 * a.y * b.y, zz: 2.0 * a.z * b.z, xy: a.x * b.y + a.y * b.x, yz: a.y * b.z + a.z * b.y, zx: a.z * b.x + a.x * b.z }
 }
 
 /// What the layers of a print feel of a tensor. Each number is positive when it is there

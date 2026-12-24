@@ -1,0 +1,135 @@
+namespace loads
+
+/// A notch in the lower side of a bar. `opening` is the angle between its walls in degrees, 0 for a slot
+@derive(Copy) struct Notch { x: f64, deep: f64, radius: f64, opening: f64 }
+
+/// Its points from left to right
+fn Notch.points(n: Notch) -> Vec<(f64, f64)> {
+    let half = n.opening * std.f64.PI / 360.0
+    let middle = n.deep - n.radius
+    // where the round bottom meets the left wall, and where that wall leaves the bar
+    let (x, y) = (-n.radius * half.cos(), middle + n.radius * half.sin())
+    let mouth = x - y * half.tan()
+    let out: Vec<(f64, f64)> = [(n.x + mouth, 0.0f64)]
+    if n.radius > 0.0 {
+        for (a, b) in arc(n.radius, 180.0 - n.opening / 2.0, n.opening / 2.0, 24) { out.push((n.x + a, middle + b)) }
+    } else { out.push((n.x, n.deep)) }
+    out.push((n.x - mouth, 0.0))
+    out
+}
+
+/// The outline of a bar with a notch below, and with the same one above if `both`
+fn notched(long: f64, wide: f64, n: Notch, both: bool) -> Vec<(f64, f64)> {
+    let below = n.points()
+    let out: Vec<(f64, f64)> = [(0.0f64, 0.0f64)]
+    out.append_copy(below)
+    out.push((long, 0.0))
+    out.push((long, wide))
+    if both { for (x, y) in below { out.push((long - x, wide - y)) } }
+    out.push((0.0, wide))
+    out
+}
+
+/// A flat body in the language of gmsh. The first outline runs around it, the others are holes
+fn flat_body(outlines: [Vec<(f64, f64)>], thick: f64) -> str {
+    let out = ""
+    let count: u64 = 0
+    let loops: Vec<str> = []
+    for outline in outlines {
+        let from = count + 1
+        for (x, y) in outline { count += 1; out.push("Point($count) = {${digits(x, 9)}, ${digits(y, 9)}, 0};\n") }
+        for i in from..=count { out.push("Line($i) = {$i, ${if i == count { from } else { i + 1 }}};\n") }
+        loops.push("${loops.len() + 1}")
+        out.push("Curve Loop(${loops.len()}) = {$from:$count};\n")
+    }
+    out.push("Plane Surface(1) = {${std.text.join(loops, ", ")}};\nExtrude {0, 0, $thick} { Surface{1}; }\n")
+    out
+}
+
+/// A bar on two rollers with a load in the middle above. The load does the holding here and the rollers push, which bends the bar
+/// just as much and leaves no doubt about what a roller holds
+fn bent(name: str, long: f64, wide: f64, thick: f64, span: f64, outline: Vec<(f64, f64)>, up: str, force: f64) -> (Plan, str) {
+    let (mid, z) = (long / 2.0, thick / 2.0)
+    let lines: Vec<str> = ["hold face $mid $wide $z facing 0 1 0 size 2 $thick along 1 0 0\n"]
+    for x in [mid - span / 2.0, mid + span / 2.0] { lines.push("load face $x 0 $z facing 0 -1 0 size 2 $thick along 1 0 0 force 0 ${force / 2.0} 0\n") }
+    (bar(name, up, lines), flat_body([outline.clone()], thick))
+}
+/// A bar that is pulled at its end
+fn pulled(name: str, long: f64, wide: f64, thick: f64, outlines: [Vec<(f64, f64)>], force: f64) -> (Plan, str) {
+    let (y, z) = (wide / 2.0, thick / 2.0)
+    let lines = ["hold face 0 $y $z facing -1 0 0 size $wide $thick along 0 1 0\nload face $long $y $z facing 1 0 0 size $wide $thick along 0 1 0 force $force 0 0\n"]
+    (bar(name, LYING, lines), flat_body(outlines, thick))
+}
+/// What a hook does between the line of its load above and below: half a ring of 14 x 10 mm
+fn hook(radius: f64, force: f64) -> (Plan, str) {
+    let outline = arc(radius + 7.0, -90.0, 90.0, 48)
+    outline.append_move(arc(radius - 7.0, 90.0, -90.0, 48))
+    let lines = ["hold face 0 $radius 5 facing -1 0 0 size 14 10 along 0 1 0\nload face 0 ${-radius} 5 facing -1 0 0 size 14 10 along 0 1 0 force 0 ${-force} 0\n"]
+    (bar("hook-${radius.to_u64()}", LYING, lines), flat_body([outline], 10.0))
+}
+/// Stiffness and strain are those of PLA, but `published` takes only the stress, on which they have no part
+fn bar(name: str, up: str, lines: [str]) -> Plan {
+    let all: Vec<str> = [PLA, up.clone()]
+    for line in lines { all.push(line.clone()) }
+    Plan { folder: "published", ..plan(name, name, all) }
+}
+
+/// Bars that others printed and broke, each with a load near the one that broke it. docs/strength-check.md has their sources
+pub fn bars() -> Vec<(Plan, str)> {
+    let out: Vec<(Plan, str)> = []
+    // 25 wide and 4 thick, with 15 left at the notch
+    for (name, radius, opening, force) in [("sharp", 0.0f64, 30.0f64, 900.0f64), ("u1", 1.0, 0.0, 950.0), ("u3", 3.0, 0.0, 1000.0)] {
+        out.push(bent("bend-$name", 60.0, 25.0, 4.0, 50.0, notched(60.0, 25.0, Notch { x: 30.0, deep: 10.0, radius, opening }, false), LYING, force))
+    }
+    for (name, radius) in [("04", 0.4f64), ("1", 1.0), ("3", 3.0)] { out.push(bent("bend-open-$name", 70.0, 25.0, 4.0, 60.0, notched(70.0, 25.0, Notch { x: 35.0, deep: 10.0, radius, opening: 135.0 }, false), LYING, 750.0)) }
+    for (name, long, radius, opening) in [("u05", 91.0f64, 0.5f64, 0.0f64), ("u1", 92.0, 1.0, 0.0), ("u3", 96.0, 3.0, 0.0), ("open-05", 75.0, 0.5, 135.0), ("open-1", 75.0, 1.0, 135.0), ("open-3", 75.0, 3.0, 135.0)] {
+        out.push(pulled("pull-$name", long, 25.0, 4.0, [notched(long, 25.0, Notch { x: long / 2.0, deep: 5.0, radius, opening }, true)], 3000.0))
+    }
+    for (name, radius) in [("025", 0.25f64), ("1", 1.0), ("2", 2.0)] { out.push(bent("small-u$name", 44.0, 10.0, 4.0, 40.0, notched(44.0, 10.0, Notch { x: 22.0, deep: 5.0, radius, opening: 0.0 }, false), LYING, 95.0)) }
+    out.push(bent("slot-u05", 88.0, 20.0, 10.0, 80.0, notched(88.0, 20.0, Notch { x: 44.0, deep: 10.0, radius: 0.5, opening: 0.0 }, false), LYING, 430.0))
+    // a cut of a razor has no width. This one is 0.8 mm wide at the side of the bar and ends in a point
+    out.push(bent("crack-along", 75.0, 16.0, 8.0, 64.0, notched(75.0, 16.0, Notch { x: 37.5, deep: 8.0, radius: 0.0, opening: 5.7 }, false), LYING, 279.0))
+    out.push(bent("crack-across", 75.0, 16.0, 8.0, 64.0, notched(75.0, 16.0, Notch { x: 37.5, deep: 8.0, radius: 0.0, opening: 5.7 }, false), ALONG_X, 131.0))
+    let hole = [(28.5 + x, 6.5 + y) for (x, y) in arc(2.0, 360.0, 0.0, 48)]
+    hole.truncate(48)
+    out.push(pulled("pull-hole", 57.0, 13.0, 3.2, [rectangle(57.0, 13.0), hole], 988.0))
+    // a tube of 20 x 10 mm, 2.4 thick and 150 tall, that lies on its wide side
+    let tube = "hold face 0 5 75 facing 0 1 0 size 16 4 along 1 0 0\n${std.text.join(["load face 0 -5 $z facing 0 -1 0 size 16 4 along 1 0 0 force 0 288 0\n" for z in [25u64, 125]], "")}"
+    // sharp inside: only so its second moment is the 1416.89 mm4 of the source
+    let inside = [(x - 7.6, y - 2.6) for (x, y) in rectangle(15.2, 5.2)]
+    inside.reverse()
+    out.push((bar("tube-across", LYING, [tube]), flat_body([oval(20.0, 10.0, 2.0), inside], 150.0)))
+    for (radius, force) in [(16.0f64, 1441.0f64), (24.0, 1370.0), (32.0, 985.0)] { out.push(hook(radius, force)) }
+    out
+}
+/// A rectangle around the origin with round corners
+fn oval(x: f64, y: f64, r: f64) -> Vec<(f64, f64)> {
+    let out: Vec<(f64, f64)> = []
+    for (k, sx, sy) in [(0.0f64, 1.0f64, 1.0f64), (1.0, -1.0, 1.0), (2.0, -1.0, -1.0), (3.0, 1.0, -1.0)] {
+        for (a, b) in arc(r, 90.0 * k, 90.0 * k + 90.0, 6) { out.push((sx * (x / 2.0 - r) + a, sy * (y / 2.0 - r) + b)) }
+    }
+    out
+}
+
+/// The pieces of `models/loadtest`, made here a second time, so that the reference says when they should break
+pub fn pieces() -> Vec<(Plan, str)> {
+    let lying = bent("loadtest-lying", 120.0, 4.0, 10.0, 100.0, rectangle(120.0, 4.0), ALONG_Y, 45.0)
+    let standing = bent("loadtest-standing", 120.0, 4.0, 10.0, 100.0, rectangle(120.0, 4.0), ALONG_X, 14.0)
+    let outline: Vec<(f64, f64)> = [(0.0f64, 0.0f64), (60.0, 0.0), (60.0, 7.0), (57.0, 7.0), (57.0, 4.0)]
+    for (a, b) in arc(3.0, 270.0, 180.0, 12) { outline.push((11.0 + a, 7.0 + b)) }
+    outline.append_copy([(8.0f64, 45.0f64), (0.0, 45.0)].to_vec())
+    let holes = "Cylinder(2) = {-1, 17, 7, 10, 0, 0, 2.2};\nCylinder(3) = {-1, 35, 7, 10, 0, 0, 2.2};\nBooleanDifference { Volume{1}; Delete; }{ Volume{2:3}; Delete; }\n"
+    // the string hangs 45 mm before the plate
+    let lines = "hold round d 4.4 at 4 17 7 along 1 0 0 long 10\nhold round d 4.4 at 4 35 7 along 1 0 0 long 10\nload face 53 4 7 facing 0 1 0 size 3 14 along 1 0 0 force 0 -35 0\n"
+    let bracket = (bar("loadtest-bracket", LYING, [lines]), "${flat_body([outline], 14.0)}$holes")
+    [judging(lying), judging(standing), judging(bracket)]
+}
+/// The same case among those that judge a solver
+fn judging(one: (Plan, str)) -> (Plan, str) { let (plan, body) = one; (Plan { folder: "cases", ..plan.clone() }, body.clone()) }
+/// The bracket of `models/loadtest` as it hangs on its screws
+pub fn piece_on_a_wall() -> (Plan, str) {
+    let lines = "lean face 0 22.5 7 facing -1 0 0 size 45 14 along 0 1 0\n${std.text.join(["pin round d 4.4 at 4 $y 7 along 1 0 0 long 10\nlean face 8 $y 7 facing 1 0 0 size 8 8 along 0 1 0\n" for y in [17u64, 35]], "")}load face 53 4 7 facing 0 1 0 size 3 14 along 1 0 0 force 0 -35 0\n"
+    let glued = pieces()
+    let (_, body) = glued[2]
+    (Plan { folder: "wall", part: "loadtest-bracket", ..bar("loadtest-bracket-wall", LYING, [lines]) }, body.clone())
+}

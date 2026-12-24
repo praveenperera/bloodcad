@@ -53,70 +53,104 @@ const POST_TOP: str = "load face 0 0 40 facing 0 0 1 size 8 8 along 1 0 0 force"
 const CUP_WALL: str = "hold face 25 20 0 facing 0 0 -1 size 50 40 along 1 0 0\nload face 25 1.6 25 facing 0 1 0 size 12 8 along 1 0 0 force"
 const LONG_ENDS: str = "hold face 0 3 10 facing -1 0 0 size 6 20 along 0 1 0\nload face 195 3 20 facing 0 0 1 size 10 6 along 1 0 0 force"
 
-/// A case: its name, its part, how the part is turned in its file, and its lines
-pub struct Plan { name: str, part: str, turn: Option<Turn>, lines: str }
-fn plan(name: str, part: str, lines: [str]) -> Plan { Plan { name: name.clone(), part: part.clone(), turn: .None, lines: std.text.join(lines.to_vec(), "") } }
-fn Plan.at_an_angle(p1: Plan, degrees: f64, x: f64, y: f64, z: f64) -> Plan { Plan { name: "${p1.name}-turned", part: p1.part.clone(), turn: .Some(Turn { axis: p(x, y, z), degrees }), lines: p1.lines.clone() } }
+/// What stands for a grid of 15 % between walls of 1.2 mm. Given, not measured: about a fourteenth of the stiffness of the plastic, and a
+/// little less strain than it takes
+const FILLED: str = "inside from 1.2 stiffness 200 ratio 0.3 allowed along 0.01 across 0.005\n"
+/// PLA whose layers are softer on each other by a quarter, as El Mehtedi and Azcaray measured it for PETG
+const LAYERED: str = "stiffness 2800 ratio 0.35 across 2100\nallowed along 0.012 across 0.006\n"
+/// A bracket that leans on a wall, with two screws whose heads hold it and whose shafts carry it
+const ON_A_WALL: str = "lean face 0 12 25 facing -1 0 0 size 24 50 along 0 1 0\npin round d 4.4 at 2.5 12 10 along 1 0 0 long 10\npin round d 4.4 at 2.5 12 28 along 1 0 0 long 10\nlean face 5 12 10 facing 1 0 0 size 8 8 along 0 1 0\nlean face 5 12 28 facing 1 0 0 size 8 8 along 0 1 0\nload face 39 12 50 facing 0 0 1 size 12 24 along 1 0 0 force"
+
+/// A case: the folder with its files, its name, its part, how the part is turned in its file, and its lines
+pub struct Plan { folder: str, name: str, part: str, turn: Option<Turn>, lines: str }
+fn plan(name: str, part: str, lines: [str]) -> Plan {
+    let text = std.text.join(lines.to_vec(), "")
+    // most parts are the same plastic all the way through
+    if !text.contains("inside from") { text.push("solid\n") }
+    Plan { folder: "cases", name: name.clone(), part: part.clone(), turn: .None, lines: text }
+}
+fn Plan.at_an_angle(p1: Plan, degrees: f64, x: f64, y: f64, z: f64) -> Plan { Plan { folder: p1.folder.clone(), name: "${p1.name}-turned", part: p1.part.clone(), turn: .Some(Turn { axis: p(x, y, z), degrees }), lines: p1.lines.clone() } }
 
 /// All cases. The loads were chosen from the answers of the reference, so that some clearly hold, some clearly fail and some lie near
 /// the limit. No answer of another solver had a part in it
 pub fn plans() -> Vec<Plan> {
     let beam = plan("beam", "beam", [PLA, LYING, BEAM_END, " 0 0 -7\n"])
     let strip = plan("strip", "strip", [PLA, LYING, STRIP_END, " 0 0 -1\n"])
-    let hairpin = plan("hairpin-opened", "hairpin", [PETG, ALONG_Y, HAIRPIN_ENDS, " 0 0 5\n"])
-    let split = plan("split-ring", "split-ring", [PETG, LYING, GAP, "opens 2\n"])
-    let snap = plan("snap-arm", "snap-arm", [PETG, ALONG_Y, NOSE, "opens 1.5\n"])
+    let hairpin = plan("hairpin-opened", "hairpin", [PETG, ALONG_Y, HAIRPIN_ENDS, " 0 0 6.3\n"])
+    let split = plan("split-ring", "split-ring", [PETG, LYING, GAP, "opens 4\n"])
+    let snap = plan("snap-arm", "snap-arm", [PETG, ALONG_Y, NOSE, "opens 4\n"])
     let shelf = plan("shelf-bracket", "shelf-bracket", [PLA, ALONG_Y, BRACKET_ENDS, " 0 0 -60\n"])
     let bolted = plan("screw-plate", "screw-plate", [ABS, LYING, SCREWS, " 0 0 -100\n"])
-    let channel = plan("channel", "channel", [PLA, LYING, "hold face 0 10 7.5 facing -1 0 0 size 20 15 along 0 1 0\nload face 75 10 0 facing 0 0 -1 size 10 20 along 1 0 0 force", " 0 0 15\n"])
-    let bent_tube = plan("tube", "tube", [ABS, LYING, TUBE_ENDS, " force 20 0 0\n"])
-    let round_post = plan("post-round", "post-round", [PLA, LYING, POST_FOOT, POST_SIDE, " -10 0 0\n"])
+    let channel = plan("channel", "channel", [PLA, LYING, "hold face 0 10 7.5 facing -1 0 0 size 20 15 along 0 1 0\nload face 75 10 0 facing 0 0 -1 size 10 20 along 1 0 0 force", " 0 0 37\n"])
+    let bent_tube = plan("tube", "tube", [ABS, LYING, TUBE_ENDS, " force 30 0 0\n"])
+    let round_post = plan("post-round", "post-round", [PLA, LYING, POST_FOOT, POST_SIDE, " -20 0 0\n"])
     let out: Vec<Plan> = [
-        beam.at_an_angle(37.0, 1.0, 2.0, 3.0), beam, plan("beam-upright", "beam", [PLA, ALONG_X, BEAM_END, " 0 0 -9\n"]), plan("beam-lifted", "beam", [PLA, LYING, BEAM_END, " 0 0 12.5\n"])
-        plan("beam-sideways", "beam", [PLA, ALONG_Y, "hold face 0 5 2 facing -1 0 0 size 10 4 along 0 1 0\nload face 75 0 2 facing 0 -1 0 size 10 4 along 1 0 0 force 0 25 0\n"])
-        strip.at_an_angle(52.0, 2.0, -1.0, 1.0), strip, plan("strip-soft", "strip", [SOFT, LYING, STRIP_END, " 0 0 -0.08\n"]), plan("strip-upright", "strip", [PETG, ALONG_X, STRIP_END, " 0 0 -1.1\n"])
-        plan("leaf", "leaf", [PETG, LYING, LEAF_END, " 0 0 -0.7\n"]), plan("leaf-turned", "leaf", [PETG, LYING, LEAF_END, " 0 0 -1.2\n"]).at_an_angle(71.0, 1.0, 1.0, -2.0).named("leaf-turned")
-        plan("block", "block", [PLA, LYING, BLOCK_END, " 0 0 -300\n"]), plan("block-upright", "block", [PLA, ALONG_X, BLOCK_END, " 0 0 -60\n"]), plan("block-pulled", "block", [ABS, ALONG_X, BLOCK_END, " 1500 0 0\n"])
-        plan("rib-plate", "rib-plate", [PLA, LYING, RIB_END, " 0 0 -15\n"]), plan("rib-plate-lifted", "rib-plate", [PLA, LYING, RIB_END, " 0 0 40\n"])
-        plan("plate-hole", "plate-hole", [PLA, LYING, HOLE_ENDS, " 800 0 0\n"]), plan("plate-hole-upright", "plate-hole", [PLA, ALONG_X, HOLE_ENDS, " 300 0 0\n"])
+        beam.at_an_angle(37.0, 1.0, 2.0, 3.0), beam, plan("beam-upright", "beam", [PLA, ALONG_X, BEAM_END, " 0 0 -9\n"]), plan("beam-lifted", "beam", [PLA, LYING, BEAM_END, " 0 0 15\n"])
+        plan("beam-sideways", "beam", [PLA, ALONG_Y, "hold face 0 5 2 facing -1 0 0 size 10 4 along 0 1 0\nload face 75 0 2 facing 0 -1 0 size 10 4 along 1 0 0 force 0 37 0\n"])
+        strip.at_an_angle(52.0, 2.0, -1.0, 1.0), strip, plan("strip-soft", "strip", [SOFT, LYING, STRIP_END, " 0 0 -0.01\n"]), plan("strip-upright", "strip", [PETG, ALONG_X, STRIP_END, " 0 0 -1.1\n"])
+        plan("leaf", "leaf", [PETG, LYING, LEAF_END, " 0 0 -0.55\n"]), plan("leaf-turned", "leaf", [PETG, LYING, LEAF_END, " 0 0 -1.2\n"]).at_an_angle(71.0, 1.0, 1.0, -2.0).named("leaf-turned")
+        plan("block", "block", [PLA, LYING, BLOCK_END, " 0 0 -450\n"]), plan("block-upright", "block", [PLA, ALONG_X, BLOCK_END, " 0 0 -180\n"]), plan("block-pulled", "block", [ABS, ALONG_X, BLOCK_END, " 1500 0 0\n"])
+        plan("rib-plate", "rib-plate", [PLA, LYING, RIB_END, " 0 0 -18\n"]), plan("rib-plate-lifted", "rib-plate", [PLA, LYING, RIB_END, " 0 0 40\n"])
+        plan("plate-hole", "plate-hole", [PLA, LYING, HOLE_ENDS, " 800 0 0\n"]), plan("plate-hole-upright", "plate-hole", [PLA, ALONG_X, HOLE_ENDS, " 510 0 0\n"])
         bolted.at_an_angle(29.0, 3.0, 1.0, -1.0), bolted
-        plan("angle", "angle", [PLA, ALONG_Y, ANGLE_ENDS, " 0 0 -40\n"]), plan("angle-standing", "angle", [PLA, LYING, ANGLE_ENDS, " 0 0 -40\n"])
+        plan("angle", "angle", [PLA, ALONG_Y, ANGLE_ENDS, " 0 0 -145\n"]), plan("angle-standing", "angle", [PLA, LYING, ANGLE_ENDS, " 0 0 -125\n"])
         shelf.at_an_angle(64.0, 1.0, -1.0, 2.0), shelf, plan("shelf-bracket-standing", "shelf-bracket", [PLA, LYING, BRACKET_ENDS, " 0 0 -30\n"]), plan("shelf-bracket-tight", "shelf-bracket-tight", [PETG, ALONG_Y, BRACKET_ENDS, " 0 0 -80\n"])
-        plan("rib-bracket", "rib-bracket", [PLA, LYING, RIBBED_ENDS, " 0 0 -100\n"]), plan("rib-bracket-lying", "rib-bracket", [ABS, ALONG_Y, RIBBED_ENDS, " 0 0 -200\n"])
-        hairpin.at_an_angle(45.0, 1.0, 1.0, 0.0), hairpin, plan("hairpin-closed", "hairpin", [PETG, ALONG_Y, HAIRPIN_ENDS, " 0 0 -0.7\n"])
-        split.at_an_angle(33.0, 1.0, 0.0, 1.0), split, plan("split-ring-standing", "split-ring", [PETG, ALONG_X, GAP, "opens 2\n"])
-        snap.at_an_angle(57.0, -1.0, 2.0, 1.0), snap, plan("snap-arm-standing", "snap-arm", [PETG, ALONG_X, NOSE, "opens 1.5\n"])
+        plan("rib-bracket", "rib-bracket", [PLA, LYING, RIBBED_ENDS, " 0 0 -70\n"]), plan("rib-bracket-lying", "rib-bracket", [ABS, ALONG_Y, RIBBED_ENDS, " 0 0 -440\n"])
+        hairpin.at_an_angle(45.0, 1.0, 1.0, 0.0), hairpin, plan("hairpin-closed", "hairpin", [PETG, ALONG_Y, HAIRPIN_ENDS, " 0 0 -0.12\n"])
+        split.at_an_angle(33.0, 1.0, 0.0, 1.0), split, plan("split-ring-standing", "split-ring", [PETG, ALONG_X, GAP, "opens 10\n"])
+        snap.at_an_angle(57.0, -1.0, 2.0, 1.0), snap, plan("snap-arm-standing", "snap-arm", [PETG, ALONG_X, NOSE, "opens 1.2\n"])
         plan("stair", "stair", [PLA, LYING, "hold face 0 10 2 facing -1 0 0 size 20 4 along 0 1 0\nload face 80 10 2 facing 1 0 0 size 10 4 along 0 1 0 force 500 0 0\n"])
-        plan("cross-plate", "cross-plate", [ABS, LYING, "hold face 0 25 4 facing -1 0 0 size 50 8 along 0 1 0\nhold face 50 25 4 facing 1 0 0 size 50 8 along 0 1 0\nload face 25 25 8 facing 0 0 1 size 10 10 along 1 0 0 force 0 0 -150\n"])
-        plan("bearing-arm", "bearing-arm", [PLA, LYING, BEARING, " 0 0 -40\n"]), plan("bearing-arm-sideways", "bearing-arm", [PLA, LYING, BEARING, " 0 150 0\n"])
+        plan("cross-plate", "cross-plate", [ABS, LYING, "hold face 0 25 4 facing -1 0 0 size 50 8 along 0 1 0\nhold face 50 25 4 facing 1 0 0 size 50 8 along 0 1 0\nload face 25 25 8 facing 0 0 1 size 10 10 along 1 0 0 force 0 0 -220\n"])
+        plan("bearing-arm", "bearing-arm", [PLA, LYING, BEARING, " 0 0 -48\n"]), plan("bearing-arm-sideways", "bearing-arm", [PLA, LYING, BEARING, " 0 255 0\n"])
         channel.at_an_angle(41.0, 1.0, 3.0, 1.0), channel
-        plan("i-beam", "i-beam", [PLA, LYING, "hold face 0 8 8 facing -1 0 0 size 16 16 along 0 1 0\nload face 95 8 16 facing 0 0 1 size 10 16 along 1 0 0 force 0 0 -60\n"])
-        bent_tube.at_an_angle(48.0, 1.0, 1.0, 1.0), bent_tube, plan("tube-lying", "tube", [ABS, ALONG_X, TUBE_ENDS, " force 40 0 0\n"]), plan("tube-twisted", "tube", [ABS, LYING, TUBE_ENDS, " twist 2500 around 0 0 0 along 0 0 1\n"])
-        plan("post", "post", [PLA, LYING, POST_FOOT, POST_SIDE, " -10 0 0\n"]), round_post
-        plan("post-pressed", "post", [PLA, LYING, POST_FOOT, POST_TOP, " 0 0 -400\n"]), plan("post-pulled", "post", [PLA, LYING, POST_FOOT, POST_TOP, " 0 0 400\n"])
+        plan("i-beam", "i-beam", [PLA, LYING, "hold face 0 8 8 facing -1 0 0 size 16 16 along 0 1 0\nload face 95 8 16 facing 0 0 1 size 10 16 along 1 0 0 force 0 0 -160\n"])
+        bent_tube.at_an_angle(48.0, 1.0, 1.0, 1.0), bent_tube, plan("tube-lying", "tube", [ABS, ALONG_X, TUBE_ENDS, " force 130 0 0\n"]), plan("tube-twisted", "tube", [ABS, LYING, TUBE_ENDS, " twist 3500 around 0 0 0 along 0 0 1\n"])
+        plan("post", "post", [PLA, LYING, POST_FOOT, POST_SIDE, " -35 0 0\n"]), round_post
+        plan("post-pressed", "post", [PLA, LYING, POST_FOOT, POST_TOP, " 0 0 -520\n"]), plan("post-pulled", "post", [PLA, LYING, POST_FOOT, POST_TOP, " 0 0 800\n"])
         plan("cup", "cup", [PETG, LYING, CUP_WALL, " 0 -15 0\n"])
         plan("hollow-block", "hollow-block", [PLA, LYING, "hold face 0 15 6 facing -1 0 0 size 30 12 along 0 1 0\nload face 30 15 12 facing 0 0 1 size 12 12 along 1 0 0 force 0 0 -60\n"])
-        plan("long-arm", "long-arm", [PLA, ALONG_Y, LONG_ENDS, " 0 0 -12\n"])
+        plan("long-arm", "long-arm", [PLA, ALONG_Y, LONG_ENDS, " 0 0 -68\n"])
+        plan("block-filled", "block", [PLA, FILLED, LYING, BLOCK_END, " 0 0 -200\n"]), plan("block-filled-pulled", "block", [PLA, FILLED, ALONG_X, BLOCK_END, " 500 0 0\n"])
+        plan("beam-filled", "beam", [PLA, FILLED, ALONG_X, BEAM_END, " 0 0 -5\n"]), plan("long-arm-filled", "long-arm", [PLA, FILLED, ALONG_Y, LONG_ENDS, " 0 0 -10\n"])
+        plan("angle-filled", "angle", [PLA, FILLED, ALONG_Y, ANGLE_ENDS, " 0 0 -80\n"]), plan("angle-filled-standing", "angle", [PETG, FILLED, LYING, ANGLE_ENDS, " 0 0 -30\n"])
+        plan("shelf-bracket-filled", "shelf-bracket", [PLA, FILLED, ALONG_Y, BRACKET_ENDS, " 0 0 -25\n"]), plan("shelf-bracket-filled-standing", "shelf-bracket", [PLA, FILLED, LYING, BRACKET_ENDS, " 0 0 -10\n"])
+        plan("bearing-arm-filled", "bearing-arm", [PLA, FILLED, LYING, BEARING, " 0 0 -40\n"]), plan("post-filled", "post", [PLA, FILLED, LYING, POST_FOOT, POST_SIDE, " -10 0 0\n"])
+        plan("beam-layered", "beam", [LAYERED, ALONG_X, BEAM_END, " 0 0 -5\n"]), plan("angle-layered", "angle", [LAYERED, LYING, ANGLE_ENDS, " 0 0 -70\n"])
     ]
     out
 }
-fn Plan.named(p1: Plan, name: str) -> Plan { Plan { name: name.clone(), part: p1.part.clone(), turn: p1.turn, lines: p1.lines.clone() } }
+/// Brackets with a hold as it is in a room, beside those of the same name without it that are glued to their screws
+pub fn wall_plans() -> Vec<Plan> {
+    [plan("shelf-bracket", "shelf-bracket", [PLA, ALONG_Y, ON_A_WALL, " 0 0 -60\n"]).on_a_wall(), plan("shelf-bracket-standing", "shelf-bracket", [PLA, LYING, ON_A_WALL, " 0 0 -30\n"]).on_a_wall(), plan("shelf-bracket-tight", "shelf-bracket-tight", [PETG, ALONG_Y, ON_A_WALL, " 0 0 -80\n"]).on_a_wall()]
+}
+fn Plan.on_a_wall(p1: Plan) -> Plan { Plan { folder: "wall", name: "${p1.name}-wall", ..p1.clone() } }
+fn Plan.named(p1: Plan, name: str) -> Plan { Plan { folder: p1.folder.clone(), name: name.clone(), part: p1.part.clone(), turn: p1.turn, lines: p1.lines.clone() } }
 
-/// Writes all cases into a folder: gmsh and `cad` make the parts, and this the texts. `home` is the folder of this package
-pub fn write_cases(home: str, folder: str, work: str) -> u64 needs { Machine } fails { Trouble, std.sys.IoError } {
-    std.sys.Fs.make_dir_all(folder)?
+/// Writes the files of the cases with these names, or of all: gmsh and `cad` make the parts, and this the texts. `home` is the folder of this package
+pub fn write_cases(home: str, work: str, names: [str]) -> u64 needs { Machine } fails { Trouble, std.sys.IoError } {
     let parts: Map<str, Surface> = Map.new()
     let bench = Bench { image: image(home)?, folder: "$work/gmsh" }
     std.sys.Fs.make_dir_all(bench.folder)?
-    for (name, body) in foreign_parts() {
+    let (all, bodies) = (plans(), foreign_parts())
+    all.append_move(wall_plans())
+    let extra = bars()
+    extra.append_move(pieces())
+    extra.push(piece_on_a_wall())
+    for (one, body) in extra { bodies.push((one.part.clone(), body.clone())); all.push(one.clone()) }
+    all = [one.clone() for one in all if names.is_empty() || names.to_vec().contains(one.name)]
+    let needed: Vec<str> = [one.part.clone() for one in all]
+    for (name, body) in bodies {
+        if !needed.contains(name) { continue }
         std.sys.write_text("${bench.folder}/$name.geo", "SetFactory(\"OpenCASCADE\");\n${joined(body)}Mesh.MeshSizeFromCurvature = 32;\nMesh.MeshSizeMax = 1000;\n")?
         let _ = bench.run(["gmsh", "-2", "-format", "stl", "-bin", "-v", "2", "$name.geo", "-o", "$name.stl"])?
         parts.insert(name.clone(), triangles(std.sys.Fs.read("${bench.folder}/$name.stl")?)?.oriented()?)
     }
-    build_own_parts(home, "$work/own")?
-    for name in own_parts() { parts.insert(name.clone(), Surface.read(std.sys.Fs.read("$work/own/out/$name.stl")?)?) }
+    let own: Vec<str> = [name.clone() for name in own_parts() if needed.contains(name)]
+    if !own.is_empty() { build_own_parts(home, "$work/own")? }
+    for name in own { parts.insert(name.clone(), Surface.read(std.sys.Fs.read("$work/own/out/$name.stl")?)?) }
     let count: u64 = 0
-    for one in plans() {
+    for one in all {
+        std.sys.Fs.make_dir_all("$home/${one.folder}")?
         let .Some(part) = parts.get_view(one.part) else { fail .Unreadable("${one.name} has no part ${one.part}") }
         let points = match one.turn { .None => part.points.clone(), .Some(turn) => [turn.of(a) for a in part.points] }
         let file = if one.turn.is_some() { "${one.name}.stl" } else { "${one.part}.stl" }
@@ -126,8 +160,8 @@ pub fn write_cases(home: str, folder: str, work: str) -> u64 needs { Machine } f
         // the file keeps 32 bits, so this is also what others will read
         let bytes = made.to_stl()
         let _ = Surface.read(bytes)?
-        std.sys.Fs.write("$folder/$file", bytes)?
-        std.sys.write_text("$folder/${one.name}.txt", c.words())?
+        std.sys.Fs.write("$home/${one.folder}/$file", bytes)?
+        std.sys.write_text("$home/${one.folder}/${one.name}.txt", c.words())?
         count += 1
     }
     count

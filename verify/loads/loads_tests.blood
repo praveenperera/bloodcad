@@ -73,7 +73,7 @@ test "strain is split along and across the layers" {
     let between = slid.felt(p(1.0, 0.0, 0.0), p(0.0, 1.0, 0.0))
     assert between.along < 1e-15 && near(between.slide, 0.005, 1e-12)
     // a bar in one direction has the stress of its stiffness
-    let stress = Stuff { stiffness: 2000.0, ratio: 0.4 }.stress(pulled)
+    let stress = even(2000.0, 0.4).stress(pulled, p(0.0, 0.0, 1.0))
     assert near(stress.xx, 20.0, 1e-9) && stress.yy.abs() < 1e-9
 }
 
@@ -84,7 +84,7 @@ test "every case reads back as it was written, also when it is turned" {
         let turned = c.turned(Turn { axis: p(1.0, 2.0, 3.0), degrees: 40.0 }).turned(Turn { axis: p(1.0, 2.0, 3.0), degrees: -40.0 })
         assert near(turned.up.dot(c.up), 1.0, 1e-12)
     }
-    for (bad, why) in [("up 0 0 0", "line 1: 0 stands where a direction belongs"), ("lift 1", "line 1: lift stands where stiffness, allowed, up, part, hold, slide, load or opens belongs"), ("part a.stl b", "line 1: b stands where the end of the line belongs"), ("part a.stl", "a case needs the lines stiffness, allowed and up")] {
+    for (bad, why) in [("up 0 0 0", "line 1: 0 stands where a direction belongs"), ("lift 1", "line 1: lift stands where stiffness, allowed, solid, inside, up, part, hold, slide, pin, lean, load or opens belongs"), ("part a.stl b", "line 1: b stands where the end of the line belongs"), ("part a.stl", "a case needs the lines stiffness, allowed and up, and one that says solid or inside")] {
         let said = try { let _ = Case.parse(bad)?; "" } catch { trouble => trouble.why() }
         assert said == why
     }
@@ -95,7 +95,7 @@ const SURE: Sure = Sure { value: 0.0, off: 0.0 }
 fn wanted(near_edge: f64, away: f64) -> Expected {
     let rings: Vec<Ring> = []
     for (at, x) in [(0.0f64, 9.0f64), (0.25, near_edge), (0.5, near_edge), (1.0, away)] { rings.push(Ring { away: at, along: Sure { value: x, off: 0.0 }, along_push: SURE, across: SURE, across_push: SURE, slide: SURE }) }
-    Expected { digest: "x", points: [1, 2], times: 1.0, way: Sure { value: 2.0, off: 0.02 }, farthest: Sure { value: 2.5, off: 0.0 }, strain: rings.clone(), stress: rings }
+    Expected { digest: "x", points: [1, 2], times: 1.0, way: Sure { value: 2.0, off: 0.02 }, farthest: Sure { value: 2.5, off: 0.0 }, strain: rings.clone(), stress: rings, core_strain: [], core_stress: [] }
 }
 fn said(verdict: str, way: f64, along: f64) -> Answer fails { Trouble } {
     Answer.parse("$verdict\nmeasure strain\nway $way from ${0.9 * way} to ${1.1 * way}\nalong $along from ${0.9 * along} to ${1.1 * along}\nacross 0 from 0 to 0.0001\n")?
@@ -105,7 +105,7 @@ test "an answer is judged by what the reference knows, and by no more" {
     let c = Case.parse("part a.stl\n${plans()[1].lines}")?
     assert c.limits.along == 0.012
     let (holds, either, fails) = (wanted(0.011, 0.01), wanted(0.02, 0.01), wanted(0.02, 0.015))
-    assert holds.truth(c.limits) == .MustHold && either.truth(c.limits) == .Either && fails.truth(c.limits) == .MustFail
+    assert holds.truth(c) == .MustHold && either.truth(c) == .Either && fails.truth(c) == .MustFail
     let good = judge("a", c, holds, said("holds", 2.0, 0.0105)?)
     assert good.is_right() && good.along == .Inside { off: 0.0 } && good.across == .Small
     // the worst fault there is
@@ -165,4 +165,40 @@ test "loads become forces that add up, and turn as they should" {
     let moment = 0.0f64
     twisted.for_each({ a, way => moment += m.points[a].minus(p(1.0, 1.0, 0.0)).cross(way).z })
     assert near(moment, 10.0, 1e-9)
+}
+
+test "a load that would push two walls through each other is refused" {
+    provide { std.sys.Host } {
+        // two arms with 0.3 mm between them. The upper one goes down by 0.2 and by 0.4 mm
+        let s = Surface.read(std.sys.Fs.read("cases/hairpin.stl")?)?
+        let said: Vec<str> = []
+        for down in [0.2f64, 0.4] {
+            let moved: Vec<P> = [p(0.0, 0.0, if a.z > 2.2 && a.x > 10.0 { -down } else { 0.0 }) for a in s.points]
+            let found = Found { points: s.points.len(), way: down, farthest: down, peaks: [], core: [] }
+            let r = Run { mesh: Mesh { points: s.points.clone(), bricks: [], skins: [] }, field: Field { moved, strain: [], is_corner: [] }, found }
+            said.push(try { r.must_stay_apart(s, 1.0)?; "apart" } catch { trouble => trouble.why() })
+        }
+        assert said[0] == "apart" && said[1].contains("closes a gap of 0.3 mm")
+    }
+}
+
+test "softer layers give more in every way but along them" {
+    let (m, up) = (Stuff { stiffness: 2000.0, ratio: 0.3, across: 1000.0 }, p(0.0, 0.0, 1.0))
+    // these strains belong to 10 MPa along x, to 10 MPa across the layers, and to a slide of 10 MPa between them
+    let along = m.stress(Tensor { xx: 0.005, yy: -0.0015, zz: -0.0015 }, up)
+    let across = m.stress(Tensor { xx: -0.0015, yy: -0.0015, zz: 0.01 }, up)
+    let slide = m.stress(Tensor { zx: 0.013 }, up)
+    assert near(along.xx, 10.0, 1e-9) && along.yy.abs() < 1e-9 && along.zz.abs() < 1e-9
+    assert near(across.zz, 10.0, 1e-9) && across.xx.abs() < 1e-9
+    assert near(slide.zx, 10.0, 1e-9) && slide.xx.abs() < 1e-9
+    // equal in all directions, it does not matter where up is
+    let some = Tensor { xx: 0.001, yy: 0.002, zz: -0.003, xy: 0.004, yz: 0.005, zx: -0.006 }
+    let (one, other) = (even(2000.0, 0.3).stress(some, up), even(2000.0, 0.3).stress(some, p(1.0, 2.0, 3.0).unit()))
+    assert near(one.with(one), other.with(one), 1e-9)
+}
+
+test "the skin is as thick as it says" {
+    // a cube of 10 mm as walls, asked at 1 mm and at 2 mm from its left side
+    let near_side = walls(box_surface(10.0, 10.0, 10.0).triangles_of(), 1.5)
+    assert near_side.are_near(p(1.0, 5.0, 5.0)) && !near_side.are_near(p(2.0, 5.0, 5.0)) && near_side.are_near(p(-1.0, 5.0, 5.0))
 }

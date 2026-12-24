@@ -1,7 +1,8 @@
 part cross-plate.stl
 stiffness 2000 ratio 0.36
 allowed along 0.012 across 0.005
+solid
 up 0 0 1
 hold face 0 25 4 facing -1 0 0 size 50 8 along 0 1 0
 hold face 50 25 4 facing 1 0 0 size 50 8 along 0 1 0
-load face 25 25 8 facing 0 0 1 size 10 10 along 1 0 0 force 0 0 -150
+load face 25 25 8 facing 0 0 1 size 10 10 along 1 0 0 force 0 0 -220

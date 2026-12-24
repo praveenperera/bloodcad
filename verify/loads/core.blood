@@ -1,0 +1,73 @@
+namespace loads
+
+/// Triangles in boxes, to find those that lie within `reach` of a place
+struct Walls { reach: f64, low: P, side: f64, count: (u64, u64, u64), boxes: Vec<Vec<u64>>, triangles: Vec<(P, P, P)> }
+
+fn walls(triangles: Vec<(P, P, P)>, reach: f64) -> Walls {
+    let (low, high) = (triangles[0].0, triangles[0].0)
+    for (a, b, c) in triangles { for at in [a, b, c] {
+        low = p(std.f64.min(low.x, at.x), std.f64.min(low.y, at.y), std.f64.min(low.z, at.z))
+        high = p(std.f64.max(high.x, at.x), std.f64.max(high.y, at.y), std.f64.max(high.z, at.z))
+    } }
+    let size = high.minus(low)
+    let side = std.f64.max(reach, std.f64.max(size.x, std.f64.max(size.y, size.z)) / 60.0)
+    low = low.minus(p(side, side, side))
+    let out = Walls { reach, low, side, count: ((size.x / side).to_u64() + 3, (size.y / side).to_u64() + 3, (size.z / side).to_u64() + 3), boxes: [], triangles: triangles.clone() }
+    out.boxes = Vec.filled(out.count.0 * out.count.1 * out.count.2, [])
+    for t in 0..triangles.len() {
+        let (a, b, c) = triangles[t]
+        let from = out.box_of(p(std.f64.min(a.x, std.f64.min(b.x, c.x)) - reach, std.f64.min(a.y, std.f64.min(b.y, c.y)) - reach, std.f64.min(a.z, std.f64.min(b.z, c.z)) - reach))
+        let to = out.box_of(p(std.f64.max(a.x, std.f64.max(b.x, c.x)) + reach, std.f64.max(a.y, std.f64.max(b.y, c.y)) + reach, std.f64.max(a.z, std.f64.max(b.z, c.z)) + reach))
+        for i in from.0..=to.0 { for j in from.1..=to.1 { for k in from.2..=to.2 { let at = (i * out.count.1 + j) * out.count.2 + k; out.boxes[at].push(t) } } }
+    }
+    out
+}
+fn Walls.box_of(w: Walls, at: P) -> (u64, u64, u64) {
+    let to = at.minus(w.low)
+    (step(to.x / w.side, w.count.0), step(to.y / w.side, w.count.1), step(to.z / w.side, w.count.2))
+}
+/// The number of a box, for a place outside of all boxes that of the nearest one
+fn step(at: f64, count: u64) -> u64 { if at <= 0.0 { 0 } else { let i = at.to_u64(); if i < count { i } else { count - 1 } } }
+/// Whether a wall lies within reach
+fn Walls.are_near(w: Walls, at: P) -> bool {
+    let (i, j, k) = w.box_of(at)
+    for t in w.boxes[(i * w.count.1 + j) * w.count.2 + k] { let (a, b, c) = w.triangles[t]; if at.to_triangle(a, b, c) <= w.reach { return true } }
+    false
+}
+
+fn Mesh.triangles(m: Mesh) -> Vec<(P, P, P)> { [(m.points[six[0]], m.points[six[1]], m.points[six[2]]) for (six, _) in m.skins] }
+fn Surface.triangles_of(s: Surface) -> Vec<(P, P, P)> { [(s.points[c[0]], s.points[c[1]], s.points[c[2]]) for c in s.corners] }
+
+/// In how many steps a piece of the mesh goes from the core to the skin
+const STEPS: u64 = 5
+/// What lies where in a mesh: for each piece how many of the steps are skin, and for each point whether it is in the skin
+pub struct Skin { steps: Vec<u64>, points: Vec<bool> }
+
+/// Pieces that reach over the border get a stuff between both, so that the border does not become a stair
+pub fn Mesh.skin_of(m: Mesh, inside: Inside) -> Skin {
+    let .Core { skin, .. } = inside else { return Skin { steps: Vec.filled(m.bricks.len(), STEPS), points: Vec.filled(m.points.len(), true) } }
+    let near = walls(m.triangles(), skin)
+    let points: Vec<bool> = [near.are_near(at) for at in m.points]
+    let steps: Vec<u64> = []
+    for ten in m.bricks {
+        let middle = m.points[ten[0]].plus(m.points[ten[1]]).plus(m.points[ten[2]]).plus(m.points[ten[3]]).times(0.25)
+        let count: u64 = if near.are_near(middle) { 1 } else { 0 }
+        // four places inside, each halfway from the middle to a corner
+        for k in 0..4u64 { if near.are_near(middle.plus(m.points[ten[k]]).times(0.5)) { count += 1 } }
+        steps.push(count)
+    }
+    Skin { steps, points }
+}
+/// The stuff of a piece with so many steps of skin
+pub fn Case.stuff_at(c: Case, steps: u64) -> Stuff { match c.inside { .Solid => c.stuff, .Core { stuff, .. } => c.stuff.mixed(stuff, steps.to_f64() / STEPS.to_f64()) } }
+
+/// How far the mesh may lie from the surface of the file, in mm
+const SAME: f64 = 0.002
+/// Fails unless the mesh is the body that the file has, by its volume and by the distance both ways
+pub fn Mesh.must_be(m: Mesh, s: Surface) fails { Trouble } {
+    if (m.volume() / s.volume() - 1.0).abs() > 1e-4 { fail .Contradiction("the mesh has ${short(m.volume())} mm3, and the file ${short(s.volume())}") }
+    let file = walls(s.triangles_of(), SAME)
+    for (a, _, c) in m.triangles() { for at in [a, a.plus(c).times(0.5)] { if !file.are_near(at) { fail .Contradiction("the mesh has a wall at ${at.show()}, where the file has none") } } }
+    let mesh = walls(m.triangles(), SAME)
+    for (a, b, c) in s.triangles_of() { for at in [a, a.plus(b).plus(c).times(1.0 / 3.0)] { if !mesh.are_near(at) { fail .Contradiction("the file has a wall at ${at.show()}, where the mesh has none") } } }
+}

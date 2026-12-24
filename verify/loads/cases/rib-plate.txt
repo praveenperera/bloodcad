@@ -1,6 +1,7 @@
 part rib-plate.stl
 stiffness 2800 ratio 0.35
 allowed along 0.012 across 0.006
+solid
 up 0 0 1
 hold face 0 15 5 facing -1 0 0 size 30 10 along 0 1 0
-load face 55 15 10 facing 0 0 1 size 10 30 along 1 0 0 force 0 0 -15
+load face 55 15 10 facing 0 0 1 size 10 30 along 1 0 0 force 0 0 -18

@@ -1,0 +1,66 @@
+namespace loads
+
+/// Bars of one kind from one source, all broken by a load at the same place
+pub struct Broke {
+    case: str
+    plastic: str
+    source: str
+    /// The tensile strength of the source's own bars in MPa, along the layers and across them, where it says one
+    along: Option<f64>
+    across: Option<f64>
+    /// Loads in N, and their mean alone where the source has no more
+    mean: f64
+    least: f64
+    most: f64
+    count: u64
+}
+
+/// Reads `published/broke.txt`, which explains its own lines
+pub fn Broke.parse(text: str) -> Vec<Broke> fails { Trouble } {
+    let out: Vec<Broke> = []
+    let (row, source) = (0u64, "")
+    for line in text.lines() {
+        row += 1
+        let words = words_of(line.split("#")[0])
+        if words.is_empty() { continue }
+        let rest = Words { words, at: 0, row }
+        let case = rest.word()?
+        if case == "from" { source = rest.word()?; continue }
+        let plastic = rest.word()?
+        rest.want("own")?
+        let (along, across) = (rest.maybe()?, rest.maybe()?)
+        let one = match rest.word()? {
+            "loads" => {
+                let loads: Vec<f64> = []
+                while rest.at < rest.words.len() { loads.push(rest.above("a load")?) }
+                if loads.is_empty() { fail rest.wrong("a load") }
+                let (least, most, sum) = (loads[0], loads[0], 0.0f64)
+                for load in loads { least = std.f64.min(least, load); most = std.f64.max(most, load); sum += load }
+                Broke { case, plastic, source: source.clone(), along, across, mean: sum / loads.len().to_f64(), least, most, count: loads.len() }
+            }
+            "mean" => {
+                let mean = rest.above("a load")?
+                rest.want("of")?
+                Broke { case, plastic, source: source.clone(), along, across, mean, least: mean, most: mean, count: rest.above("a count")?.to_u64() }
+            }
+            _ => { rest.at -= 1; fail rest.wrong("loads or mean") }
+        }
+        if rest.at < rest.words.len() { fail rest.wrong("the end of the line") }
+        out.push(one)
+    }
+    out
+}
+fn Words.maybe(mut w: Words) -> Option<f64> fails { Trouble } {
+    if w.at < w.words.len() && w.words[w.at] == "-" { w.at += 1; return .None }
+    .Some(w.above("a strength in MPa")?)
+}
+
+/// The largest pull that the reference finds when the bar broke, in MPa, 1 mm away from sharp lines and 0.25 mm away
+pub fn Broke.stress(b: Broke, c: Case, e: Expected) -> (Band, Band) {
+    // the loads of one case all grow together, and the stress with them
+    let whole = p(0.0, 0.0, 0.0)
+    for (_, push) in c.loads { if push is .Force { way } { whole = whole.plus(way) } }
+    let k = b.mean / whole.len() * c.stuff.stiffness
+    (e.along(.Stress).times(k), e.across(.Stress).times(k))
+}
+fn Band.times(b: Band, k: f64) -> Band { Band { low: b.low * k, high: b.high * k } }

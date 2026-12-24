@@ -3,10 +3,18 @@ namespace loads
 /// The input of CalculiX for a mesh with its holds and loads
 ///
 /// The loads become forces on points here and not in CalculiX, so the sum of them can be checked against what the holds push back
-/// `pushed` is the sum of the loads on all points that no hold has
-pub struct Deck { text: str, pushed: P, forces: Map<u64, P> }
+/// `pushed` is the sum of the loads on all points that no hold has. `touching` are the points that lean on something now
+pub struct Deck { text: str, pushed: P, forces: Map<u64, P>, touching: Set<u64> }
 
-pub fn Mesh.deck(m: Mesh, c: Case) -> Deck fails { Trouble } {
+/// The points that may lean on something, with the way into it. Only the middles of edges, since a corner feels nothing of an even push
+pub fn Mesh.leaning(m: Mesh, c: Case) -> Map<u64, P> {
+    let out: Map<u64, P> = Map.new()
+    for (six, label) in m.skins { if label < c.holds.len() && c.holds[label].1 is .Leans { for k in 3..6u64 { out.insert(six[k], m.skin(six).unit()) } } }
+    out
+}
+fn axis_of(way: P) -> Option<u64> { if way.x.abs() > 0.99999 { .Some(1) } else if way.y.abs() > 0.99999 { .Some(2) } else if way.z.abs() > 0.99999 { .Some(3) } else { .None } }
+
+pub fn Mesh.deck(m: Mesh, c: Case, skin: Skin, touching: Set<u64>) -> Deck fails { Trouble } {
     let out = std.bytes.Bytes.with_capacity(m.points.len() * 64 + m.bricks.len() * 80)
     out.push_str("*NODE, NSET=ALL\n")
     for i in 0..m.points.len() { let a = m.points[i]; out.push_str("${i + 1},${card(a.x)},${card(a.y)},${card(a.z)}\n") }
@@ -16,19 +24,35 @@ pub fn Mesh.deck(m: Mesh, c: Case) -> Deck fails { Trouble } {
         for a in m.bricks[i] { out.push_byte(','); out.push_u64(a + 1) }
         out.push_byte('\n')
     }
-    out.push_str("*MATERIAL, NAME=PLASTIC\n*ELASTIC\n${c.stuff.stiffness},${c.stuff.ratio}\n*SOLID SECTION, ELSET=BODY, MATERIAL=PLASTIC\n*BOUNDARY\n")
+    let side = c.up.square_to()
+    let front = c.up.cross(side)
+    out.push_str("*ORIENTATION, NAME=LAYERS\n${side.x},${side.y},${side.z},${front.x},${front.y},${front.z}\n")
+    for step in 0..=STEPS {
+        let own: Vec<u64> = [i for i in 0..m.bricks.len() if skin.steps[i] == step]
+        if own.is_empty() { continue }
+        out.push_str("*ELSET, ELSET=STEP$step\n")
+        for i in own { out.push_str("${i + 1}\n") }
+        let stuff = c.stuff_at(step)
+        out.push_str("*MATERIAL, NAME=STUFF$step\n")
+        if stuff.is_even() { out.push_str("*ELASTIC\n${stuff.stiffness},${stuff.ratio}\n*SOLID SECTION, ELSET=STEP$step, MATERIAL=STUFF$step\n") } else {
+            let (flat, tall) = (stuff.stiffness / (2.0 * (1.0 + stuff.ratio)), stuff.across / (2.0 * (1.0 + stuff.ratio)))
+            out.push_str("*ELASTIC, TYPE=ENGINEERING CONSTANTS\n${stuff.stiffness},${stuff.stiffness},${stuff.across},${stuff.ratio},${stuff.ratio},${stuff.ratio},${card(flat)},${card(tall)}\n${card(tall)}\n*SOLID SECTION, ELSET=STEP$step, MATERIAL=STUFF$step, ORIENTATION=LAYERS\n")
+        }
+    }
+    out.push_str("*BOUNDARY\n")
     let fixed: Set<(u64, u64)> = Set.new()
     for (six, label) in m.skins {
         if label >= c.holds.len() { continue }
-        let (first, last): (u64, u64) = match c.holds[label].1 {
-            .Fixed => (1, 3)
-            .Slides => {
-                let .Flat { facing, .. } = c.holds[label].0 else { fail .Unreadable("only a flat face can slide") }
-                let axis: u64 = if facing.x.abs() > 0.99999 { 1 } else if facing.y.abs() > 0.99999 { 2 } else if facing.z.abs() > 0.99999 { 3 } else { fail .Unreadable("a face that slides has to be square to x, y or z") }
-                (axis, axis)
-            }
+        let axes: Vec<u64> = match (c.holds[label].1, c.holds[label].0) {
+            (.Fixed, _) => [1, 2, 3]
+            (.Slides, .Flat { facing, .. }) | (.Leans, .Flat { facing, .. }) => { let .Some(axis) = axis_of(facing) else { fail .Unreadable("a face that slides or leans has to be square to x, y or z") }; [axis] }
+            (.Pinned, .Round { axis, .. }) => { let .Some(own) = axis_of(axis) else { fail .Unreadable("a pin has to run along x, y or z") }; [k for k in 1..=3u64 if k != own] }
+            _ => fail .Unreadable("only a flat face can slide or lean, and only a round one can have a pin")
         }
-        for a in six { for axis in first..=last { if fixed.insert((a, axis)) { out.push_str("${a + 1},$axis,$axis\n") } } }
+        for a in six {
+            if c.holds[label].1 is .Leans && !touching.contains(a) { continue }
+            for axis in axes { if fixed.insert((a, axis)) { out.push_str("${a + 1},$axis,$axis\n") } }
+        }
     }
     if fixed.is_empty() { fail .Contradiction("the mesh lost its holds") }
     let held: Set<u64> = Set.new()
@@ -46,8 +70,8 @@ pub fn Mesh.deck(m: Mesh, c: Case) -> Deck fails { Trouble } {
         if way.y.abs() > 1e-12 { out.push_str("${a + 1},2,${card(way.y)}\n") }
         if way.z.abs() > 1e-12 { out.push_str("${a + 1},3,${card(way.z)}\n") }
     })
-    out.push_str("*NODE PRINT, NSET=ALL\nU\n*NODE PRINT, NSET=HELD, TOTALS=ONLY\nRF\n*EL PRINT, ELSET=BODY\nE\n*END STEP\n")
-    Deck { text: out.to_str() catch { std.Malformed { .. } => fail .Tool("the input of CalculiX is no text") }, pushed, forces }
+    out.push_str("*NODE PRINT, NSET=ALL\nU\n*NODE PRINT, NSET=HELD, TOTALS=ONLY\nRF\n${if touching.is_empty() { "" } else { "*NODE PRINT, NSET=HELD\nRF\n" }}*EL PRINT, ELSET=BODY, GLOBAL=YES\nE\n*END STEP\n")
+    Deck { text: out.to_str() catch { std.Malformed { .. } => fail .Tool("the input of CalculiX is no text") }, pushed, forces, touching: touching.clone() }
 }
 
 /// Shares of a triangle with six points at which a sum is exact for the square of the shapes: a place and its weight
@@ -92,10 +116,15 @@ fn Mesh.skin(m: Mesh, six: [u64; 6]) -> P { let a = m.points[six[0]]; m.points[s
 fn Mesh.within(m: Mesh, six: [u64; 6], b: f64, c: f64) -> P { let a = m.points[six[0]]; a.plus(m.points[six[1]].minus(a).times(b)).plus(m.points[six[2]].minus(a).times(c)) }
 
 /// What CalculiX found: the way of each point, and the strain at four places inside of each piece
-pub struct Solved { moved: Vec<P>, strain: Vec<[Tensor; 4]> }
+pub struct Solved {
+    moved: Vec<P>
+    strain: Vec<[Tensor; 4]>
+    /// What the holds push back at each point, when some of them lean
+    back: Map<u64, P>
+}
 
 /// Reads the file that CalculiX prints, and refuses it when the holds do not push back what the loads push
-pub fn Solved.read(move bytes: Vec<u8>, m: Mesh, deck: Deck, stuff: Stuff) -> Solved fails { Trouble } {
+pub fn Solved.read(move bytes: Vec<u8>, m: Mesh, deck: Deck, c: Case, skin: Skin) -> Solved fails { Trouble } {
     let r = Reader.new(move bytes)
     if !r.skip_to("displacements") { fail .Tool("CalculiX found no solution") }
     r.line_end()
@@ -110,6 +139,13 @@ pub fn Solved.read(move bytes: Vec<u8>, m: Mesh, deck: Deck, stuff: Stuff) -> So
     let slack = 1e-4 * (deck.pushed.len() + back.len()) + 1e-6
     // loads that add up to nothing leave nothing to compare with
     if back.plus(deck.pushed).len() > slack { fail .Contradiction("the holds push back ${back.show()} N against loads of ${deck.pushed.show()} N") }
+    let each: Map<u64, P> = Map.new()
+    if !deck.touching.is_empty() {
+        if !r.skip_to("forces (fx,fy,fz) for set HELD") { fail .Tool("CalculiX did not say what each hold pushes back") }
+        r.line_end()
+        // the title of the next table ends this one
+        while r.has_number() { let a = r.whole()?; each.insert(a - 1, p(r.real()?, r.real()?, r.real()?)) }
+    }
     if !r.skip_to("strains") { fail .Tool("CalculiX printed no strain") }
     r.line_end()
     let strain: Vec<[Tensor; 4]> = Vec.with_capacity(m.bricks.len())
@@ -121,8 +157,8 @@ pub fn Solved.read(move bytes: Vec<u8>, m: Mesh, deck: Deck, stuff: Stuff) -> So
         }
         strain.push(four)
     }
-    let out = Solved { moved, strain }
-    out.must_keep_energy(m, deck, stuff)?
+    let out = Solved { moved, strain, back: each }
+    out.must_keep_energy(m, deck, c, skin)?
     out
 }
 
@@ -139,9 +175,10 @@ fn Solved.at_corner(s: Solved, brick: u64, corner: u64) -> Tensor {
 
 /// Refuses a strain that does not hold the work that the loads have done. This also proves that points, pieces and places were read in the
 /// right order
-fn Solved.must_keep_energy(s: Solved, m: Mesh, deck: Deck, stuff: Stuff) fails { Trouble } {
+fn Solved.must_keep_energy(s: Solved, m: Mesh, deck: Deck, c: Case, skin: Skin) fails { Trouble } {
     let (kept, done) = (0.0f64, 0.0f64)
-    for i in 0..m.bricks.len() { for strain in s.strain[i] { kept += m.size_of(i) / 4.0 * stuff.stress(strain).with(strain) } }
+    let stuffs: Vec<Stuff> = [c.stuff_at(step) for step in 0..=STEPS]
+    for i in 0..m.bricks.len() { for strain in s.strain[i] { kept += m.size_of(i) / 4.0 * stuffs[skin.steps[i]].stress(strain, c.up).with(strain) } }
     deck.forces.for_each({ a, way => done += way.dot(s.moved[a]) })
     if !((kept - done).abs() < 0.001 * done) { fail .Contradiction("the strain holds ${short(kept)} N mm, but the loads did ${short(done)}") }
 }

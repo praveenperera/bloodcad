@@ -1,0 +1,8 @@
+part small-u025.stl
+stiffness 2800 ratio 0.35
+allowed along 0.012 across 0.006
+solid
+up 0 0 1
+hold face 22 10 2 facing 0 1 0 size 2 4 along 1 0 0
+load face 2 0 2 facing 0 -1 0 size 2 4 along 1 0 0 force 0 47.5 0
+load face 42 0 2 facing 0 -1 0 size 2 4 along 1 0 0 force 0 47.5 0

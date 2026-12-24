@@ -1,0 +1,42 @@
+namespace loads
+
+/// Fails when a load moves two walls of a part through each other. CalculiX gets no contact, so it would let them pass, and the answer
+/// would be about a part that cannot exist
+///
+/// `times` is how much the loads of this run are multiplied for the answer
+pub fn Run.must_stay_apart(r: Run, s: Surface, times: f64) fails { Trouble } {
+    let most = 2.0 * r.found.farthest * times
+    for t in 0..s.corners.len() {
+        let (n, middle) = (s.normal(t), s.middle(t))
+        if !(n.len() > 0.0) { continue }
+        for k in 0..3u64 {
+            // just inside of a corner, so that the edge itself does not count as a wall
+            let from = s.points[s.corners[t][k]].times(0.98).plus(middle.times(0.02))
+            let .Some((far, at)) = s.next_wall(from, n, most) else { continue }
+            let closer = r.moved_at(from).minus(r.moved_at(at)).dot(n) * times
+            if closer > far { fail .Unreadable("the load closes a gap of ${short(far)} mm at ${from.show()} and moves its walls ${short(closer)} mm toward each other. This knows nothing about walls that touch") }
+        }
+    }
+}
+
+/// The first wall that a line meets outside of the part, and how far away
+fn Surface.next_wall(s: Surface, from: P, way: P, most: f64) -> Option<(f64, P)> {
+    let best: Option<(f64, P)> = .None
+    let least = most
+    for t in 0..s.corners.len() {
+        let c = s.corners[t]
+        let (a, b, d) = (s.points[c[0]], s.points[c[1]], s.points[c[2]])
+        let (u, v) = (b.minus(a), d.minus(a))
+        let n = u.cross(v)
+        let slope = n.dot(way)
+        // a wall that looks the same way is the wall itself or lies behind another
+        if !(slope < -1e-12) { continue }
+        let far = a.minus(from).dot(n) / slope
+        if !(far > 1e-6 && far < least) { continue }
+        let at = from.plus(way.times(far))
+        let w = at.minus(a)
+        let (x, y) = (w.cross(v).dot(n) / n.dot(n), u.cross(w).dot(n) / n.dot(n))
+        if x >= 0.0 && y >= 0.0 && x + y <= 1.0 { least = far; best = .Some((far, at)) }
+    }
+    best
+}

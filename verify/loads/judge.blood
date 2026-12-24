@@ -13,15 +13,39 @@ pub fn solve(body: Facets, c: Case, grain: Grain, bench: Bench) -> Run needs { M
     let _ = bench.run(["gmsh", "-3", "-order", "2", "-format", "msh22", "-v", "2", "part.geo", "-o", "part.msh"])?
     let mesh = Mesh.read(std.sys.Fs.read("${bench.folder}/part.msh")?)?
     if (mesh.volume() / body.volume() - 1.0).abs() > 1e-4 { fail .Contradiction("the mesh has ${short(mesh.volume())} mm3, and the part ${short(body.volume())}") }
-    let deck = mesh.deck(c)?
-    std.sys.write_text("${bench.folder}/part.inp", deck.text)?
-    let _ = bench.run(["ccx", "part"])?
-    let solved = Solved.read(std.sys.Fs.read("${bench.folder}/part.dat")?, mesh, deck, c.stuff)?
+    let (skin, may_lean, touching): (Skin, Map<u64, P>, Set<u64>) = (mesh.skin_of(c.inside), mesh.leaning(c), Set.new())
+    may_lean.for_each({ a, _ => let _ = touching.insert(a) })
+    let solved = one_solution(mesh, c, skin, touching, bench)?
+    // what pulls at a wall lets go of it, and what would go into it touches it, until neither happens any more
+    let rounds: u64 = 1
+    while !may_lean.is_empty() {
+        let (weak, close) = (1e-7 * c.weight(), 1e-7 * solved.farthest())
+        let changes: Vec<u64> = []
+        may_lean.for_each({ a, into =>
+            let push = (solved.back.lookup(a) ?? p(0.0, 0.0, 0.0)).dot(into)
+            if touching.contains(a) { if push > weak { changes.push(a) } } else if solved.moved[a].dot(into) > close { changes.push(a) }
+        })
+        if changes.is_empty() { break }
+        if rounds == 40 { fail .Contradiction("it is not clear where the part touches what it leans on") }
+        for a in changes { if !touching.remove(a) { let _ = touching.insert(a) } }
+        solved = one_solution(mesh, c, skin, touching, bench)?
+        rounds += 1
+    }
     let sharp: Vec<Sharp> = [Sharp { from: body.points[lines.ends[i].0], to: body.points[lines.ends[i].1] } for i in 0..lines.ends.len() if lines.sharp[i]]
     let field = solved.field(mesh)
-    let found = field.found(mesh, c, sharp)
+    let found = field.found(mesh, c, skin, sharp)
     Run { mesh, field, found }
 }
+
+fn one_solution(mesh: Mesh, c: Case, skin: Skin, touching: Set<u64>, bench: Bench) -> Solved needs { Machine } fails { Trouble, std.sys.IoError } {
+    let deck = mesh.deck(c, skin, touching)?
+    std.sys.write_text("${bench.folder}/part.inp", deck.text)?
+    let _ = bench.run(["ccx", "part"])?
+    Solved.read(std.sys.Fs.read("${bench.folder}/part.dat")?, mesh, deck, c, skin)?
+}
+fn Solved.farthest(s: Solved) -> f64 { let most = 0.0f64; for way in s.moved { most = std.f64.max(most, way.len()) }; most }
+/// About how much all loads push together, in N
+fn Case.weight(c: Case) -> f64 { let sum = 1.0f64; for (_, push) in c.loads { if push is .Force { way } { sum += way.len() } }; sum }
 
 /// The volume between flat faces
 pub fn Facets.volume(f: Facets) -> f64 {

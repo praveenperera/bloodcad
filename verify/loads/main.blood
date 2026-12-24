@@ -1,9 +1,10 @@
 namespace loads
 
 const USAGE: str = "usage, in verify/loads: blood run loads.main -- formulas [NUMBER ...]          sets the reference beside formulas
-       ... cases                                                       makes the parts and texts in cases/
+       ... cases [CASE ...]                                            makes the parts and texts in cases/ and published/
        ... list                                                        shows them, without a container
        ... reference [CASE ...]                                        finds the expected answers
+       ... published                                                  sets the reference beside bars that others broke
        ... compare files FOLDER | compare rough [CASE ...]             sets answers beside the expected ones
        ... faults rough [CASE ...]                                     shows whether seeded mistakes are noticed"
 
@@ -12,10 +13,11 @@ pub fn main() -> u8 {
         try {
             let args = std.os.args()
             if args.len() >= 1 && args[0] == "formulas" { return formulas(args)? }
-            if args.len() == 1 && args[0] == "cases" { tell("${write_cases(".", "cases", "../../out/loads/parts")?} cases")?; return 0 }
+            if args.len() >= 1 && args[0] == "cases" { tell("${write_cases(".", "../../out/loads/parts", args[1..args.len()])?} cases")?; return 0 }
             if args.len() == 3 && args[0] == "compare" && args[1] == "files" { return compare(.Files { folder: args[2].clone() }, [])? }
             if args.len() >= 2 && args[0] == "compare" && args[1] == "rough" { return compare(.Rough { image: image(".")? }, args[2..args.len()])? }
             if args.len() >= 2 && args[0] == "faults" && args[1] == "rough" { return faults(.Rough { image: image(".")? }, args[2..args.len()])? }
+            if args.len() == 1 && args[0] == "published" { return published()? }
             if args.len() == 1 && args[0] == "list" { return list()? }
             if args.len() >= 1 && args[0] == "reference" { return reference(args)? }
             say(USAGE)
@@ -48,11 +50,11 @@ fn percent(share: f64) -> str { "${std.text.fmt_f64_fixed(100.0 * share, 2)} %" 
 /// Finds the expected answers of cases. Without names, of all that have none or an old one
 fn reference(args: [str]) -> u8 needs { Machine } fails { Trouble, std.sys.IoError } {
     let failed: u64 = 0
-    for one in plans() {
+    for one in everything() {
         if args.len() > 1 && !args[1..args.len()].to_vec().contains(one.name) { continue }
-        let c = Case.parse(text_of("cases/${one.name}.txt")?)?
-        let stl = std.sys.Fs.read("cases/${c.part}")?
-        let (mark, file) = (digest(stl, c), "cases/${one.name}.expected")
+        let c = Case.parse(text_of("${one.folder}/${one.name}.txt")?)?
+        let stl = std.sys.Fs.read("${one.folder}/${c.part}")?
+        let (mark, file) = (digest(stl, c), "${one.folder}/${one.name}.expected")
         if args.len() == 1 && std.sys.Fs.exists(file)? && Expected.parse(text_of(file)?)?.digest == mark { continue }
         say(one.name)
         let bench = Bench { image: image(".")?, folder: "../../out/loads/reference/${one.name}" }
@@ -67,9 +69,9 @@ fn reference(args: [str]) -> u8 needs { Machine } fails { Trouble, std.sys.IoErr
 /// Shows the size of each part and that its holds and loads lie on its surface, which takes no container
 fn list() -> u8 needs { Machine } fails { Trouble, std.sys.IoError } {
     let wrong: u64 = 0
-    for one in plans() {
-        let c = Case.parse(text_of("cases/${one.name}.txt")?)?
-        let s = Surface.read(std.sys.Fs.read("cases/${c.part}")?)?
+    for one in everything() {
+        let c = Case.parse(text_of("${one.folder}/${one.name}.txt")?)?
+        let s = Surface.read(std.sys.Fs.read("${one.folder}/${c.part}")?)?
         let (low, high) = s.bounds()
         let said = try {
             let body = s.scored(c.patches()).facets(c.patches())?
@@ -77,21 +79,30 @@ fn list() -> u8 needs { Machine } fails { Trouble, std.sys.IoError } {
             let sharp: Vec<bool> = [yes for yes in lines.sharp if yes]
             "${s.corners.len()} triangles, ${body.faces.len()} faces, ${sharp.len()} sharp lines, thinnest ${short(s.thinnest())} mm, patches ${std.text.join(["${short(patch.area(s.scored(c.patches())))}" for patch in c.patches()], " ")} mm2"
         } catch { Trouble.Unreadable { why } | Trouble.Shape { why } | Trouble.Tool { why } | Trouble.Contradiction { why } => { wrong += 1; "FAIL $why" } }
-        tell("${one.name}: ${low.show()} to ${high.show()}, ${short(s.volume())} mm3, $said")?
+        let file = "${one.folder}/${one.name}.expected"
+        // also for an answer to another load, to choose the next one by
+        let used = if !std.sys.Fs.exists(file)? { "no answer yet" } else { let e = Expected.parse(text_of(file)?)?; let (least, most) = e.use(c); "uses ${short(least)} to ${short(most)} of what it takes, ${match e.truth(c) { .MustHold => "must hold", .Either => "either", .MustFail => "must fail" }}" }
+        tell("${one.name}: $used. ${low.show()} to ${high.show()}, ${short(s.volume())} mm3, $said")?
     }
     if wrong > 0 { 1 } else { 0 }
 }
 
 /// A case from its files, with the expected answer that belongs to exactly these files
 struct Stored { surface: Surface, case: Case, expected: Expected }
-fn stored(name: str) -> Stored needs { std.sys.Fs } fails { Trouble, std.sys.IoError } {
-    let case = Case.parse(text_of("cases/$name.txt")?)?
-    let stl = std.sys.Fs.read("cases/${case.part}")?
-    let expected = Expected.parse(text_of("cases/$name.expected")?)?
-    if expected.digest != digest(stl, case) { fail .Contradiction("cases/$name.expected belongs to another part or text. Run `reference $name`") }
+fn stored(folder: str, name: str) -> Stored needs { std.sys.Fs } fails { Trouble, std.sys.IoError } {
+    let case = Case.parse(text_of("$folder/$name.txt")?)?
+    let stl = std.sys.Fs.read("$folder/${case.part}")?
+    let expected = Expected.parse(text_of("$folder/$name.expected")?)?
+    if expected.digest != digest(stl, case) { fail .Contradiction("$folder/$name.expected belongs to another part or text. Run `reference $name`") }
     Stored { surface: Surface.read(stl)?, case, expected }
 }
-fn chosen(names: [str]) -> Vec<Plan> { [one.clone() for one in plans() if names.is_empty() || names.to_vec().contains(one.name)] }
+/// The cases to judge a solver by
+fn judges() -> Vec<Plan> { let all = plans(); for (one, _) in pieces() { all.push(one.clone()) }; all }
+/// Brackets with the hold they have in a room
+fn on_walls() -> Vec<Plan> { let all = wall_plans(); all.push(piece_on_a_wall().0.clone()); all }
+/// The same, and the bars of others
+fn everything() -> Vec<Plan> { let all = judges(); for (one, _) in bars() { all.push(one.clone()) }; all.append_move(on_walls()); all }
+fn chosen(names: [str]) -> Vec<Plan> { [one.clone() for one in judges() if names.is_empty() || names.to_vec().contains(one.name)] }
 
 /// An answer, also when the solver breaks off
 fn answer(subject: Subject, name: str, s: Surface, c: Case) -> Answer needs { Machine } fails { std.sys.IoError } {
@@ -105,7 +116,7 @@ fn answer(subject: Subject, name: str, s: Surface, c: Case) -> Answer needs { Ma
 fn compare(subject: Subject, names: [str]) -> u8 needs { Machine } fails { Trouble, std.sys.IoError } {
     let all: Vec<Judged> = []
     for one in chosen(names) {
-        let own = stored(one.name)?
+        let own = stored(one.folder, one.name)?
         all.push(judge(one.name, own.case, own.expected, answer(subject, one.name, own.surface, own.case)?))
     }
     if all.is_empty() { fail .Unreadable("no case has such a name") }
@@ -117,7 +128,7 @@ fn compare(subject: Subject, names: [str]) -> u8 needs { Machine } fails { Troub
 fn faults(subject: Subject, names: [str]) -> u8 needs { Machine } fails { Trouble, std.sys.IoError } {
     let right: Vec<(Plan, Stored)> = []
     for one in chosen(names) {
-        let own = stored(one.name)?
+        let own = stored(one.folder, one.name)?
         let judged = judge(one.name, own.case, own.expected, answer(subject, one.name, own.surface, own.case)?)
         if judged.is_right() { right.push((one.clone(), own)) } else { say("${one.name} is wrong even without a mistake, so it shows nothing") }
     }
@@ -136,3 +147,18 @@ fn faults(subject: Subject, names: [str]) -> u8 needs { Machine } fails { Troubl
     }
     if missed > 0 { 1 } else { 0 }
 }
+
+/// Shows how large the reference finds the stress in bars that others broke, beside the strength that they measured
+fn published() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Trouble, std.sys.IoError } {
+    let source = ""
+    for one in Broke.parse(text_of("published/broke.txt")?)? {
+        let own = stored("published", one.case)?
+        if one.source != source { source = one.source.clone(); tell(source)? }
+        let (along, across) = one.stress(own.case, own.expected)
+        let said = "  ${one.case}, ${one.plastic}: ${one.count} broke at ${short(one.mean.round())} N${if one.most > one.least { " (${short(one.least.round())} to ${short(one.most.round())})" } else { "" }}. Pull along the layers ${along.words()} MPa, across them ${across.words()} MPa"
+        if one.along is .Some(strength) { said.push(". Its own strength is $strength MPa, so it bore ${short((100.0 * along.low / strength).round() / 100.0)} to ${short((100.0 * along.high / strength).round() / 100.0)} times what a check of the stress allows") }
+        tell(said)?
+    }
+    0
+}
+fn Band.words(b: Band) -> str { if b.high < 1.0 { "below 1" } else { "${short(b.low.round())} to ${short(b.high.round())}" } }

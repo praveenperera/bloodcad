@@ -1,0 +1,8 @@
+part shelf-bracket.stl
+stiffness 2800 ratio 0.35
+allowed along 0.012 across 0.006
+inside from 1.2 stiffness 200 ratio 0.3 allowed along 0.01 across 0.005
+up 0 0 1
+hold round d 4.4 at 2.5 12 10 along 1 0 0 long 10
+hold round d 4.4 at 2.5 12 28 along 1 0 0 long 10
+load face 39 12 50 facing 0 0 1 size 12 24 along 1 0 0 force 0 0 -10
