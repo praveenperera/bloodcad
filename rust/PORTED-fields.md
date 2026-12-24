@@ -61,8 +61,8 @@ of each family, no point of 518,640 lies farther off than the part itself says, 
 | `freeform_sweep` | none yet | needs the frames and laws of sweeps along a path |
 
 Of 7,136 solids and refusals of free surfaces 7,098 are the same. The others are refusals of surfaces that run into themselves in
-several places. Since the core searches faster, it can come upon another one of these first. All 6,000 stretches are the same, refusals
-among them.
+several places. Since the core searches faster, it can come upon another one of these first. Of 6,000 stretches and refusals 5,999 are
+the same, and one refusal differs on purpose (below).
 
 Models use these through `bloodcad`: `Wire`, `FreeSurface`, `FreePatch`, `GuidedLoft`, `Solid::stretched` and
 `Solid::stretched_at`. [docs/surfaces.md](docs/surfaces.md) and [docs/stretch.md](docs/stretch.md) show them.
@@ -76,6 +76,8 @@ before: 3,000 parts with 118,891 places, 0 wrong. It takes a refusal as right on
 - **A stretch tells a leaning wall apart from a face that is not flat**, with a place on the wall. Blood says `NotFlat` for both
 - **A stretch that takes too much says how much can go away**, and that much works. Where nothing can, it says that the part does not
   run straight there
+- **A stretch that takes the whole straight piece at the back end says how much of it can go away.** Blood says `Missed` there, as its
+  plane ends up on the end of the part
 - **A plane in the open air between two bodies is refused for both ways.** Blood refuses to make such a part longer, but moves its
   bodies closer for a distance below zero
 - **Knots that tear a ring open or leave a control point without any pull are refused.** Blood takes them at the ends, and fills a torn
