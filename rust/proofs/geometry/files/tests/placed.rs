@@ -98,20 +98,38 @@ fn end_of(seed: u64, slot: f64, far: f64) -> End {
     End::Files
 }
 
-#[test]
-fn what_is_exported_is_sound_in_the_finished_object_too() {
-    for far in [0.0, 200.0, 2000.0, 20_000.0] {
-        for slot in [1.0, 1e-2, 1e-3, 1e-4, 3e-5] {
-            let ends: Vec<End> = (0..40).map(|seed| end_of(seed, slot, far)).collect();
-            let count = |end| ends.iter().filter(|&e| *e == end).count();
-            // a slot much wider than a step of the numbers there is never lost
-            if slot > 1e-6 * far && slot >= 1e-4 {
-                assert_eq!(count(End::Files), 40, "slot {slot}, within {far} mm");
-            }
-            let (late, refused) = (count(End::TooLate), count(End::Refused));
-            println!(
-                "within {far} mm, slot {slot}: {late} refused by the export, {refused} before"
-            );
+/// Exports 40 parts for each width of the slot, each up to `far` mm from the origin
+fn exports_within(far: f64) {
+    for slot in [1.0, 1e-2, 1e-3, 1e-4, 3e-5] {
+        let ends: Vec<End> = (0..40).map(|seed| end_of(seed, slot, far)).collect();
+        let count = |end| ends.iter().filter(|&e| *e == end).count();
+        // a slot much wider than a step of the numbers there is never lost
+        if slot > 1e-6 * far && slot >= 1e-4 {
+            assert_eq!(count(End::Files), 40, "slot {slot}, within {far} mm");
         }
+        let (late, refused) = (count(End::TooLate), count(End::Refused));
+        println!("within {far} mm, slot {slot}: {late} refused by the export, {refused} before");
     }
+}
+
+// one test for each distance, so they run at the same time
+
+#[test]
+fn what_is_exported_at_the_origin_is_sound_in_the_finished_object_too() {
+    exports_within(0.0);
+}
+
+#[test]
+fn what_is_exported_within_200_mm_is_sound_in_the_finished_object_too() {
+    exports_within(200.0);
+}
+
+#[test]
+fn what_is_exported_within_2_m_is_sound_in_the_finished_object_too() {
+    exports_within(2000.0);
+}
+
+#[test]
+fn what_is_exported_within_20_m_is_sound_in_the_finished_object_too() {
+    exports_within(20_000.0);
 }
