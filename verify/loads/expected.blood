@@ -24,6 +24,8 @@ pub struct Expected {
     /// Both for what lies below the skin. Empty for a solid part
     core_strain: Vec<Ring>
     core_stress: Vec<Ring>
+    /// By the largest mean of the stress, over its stiffness, within `away` of a place. Empty for a part with a core, and in files from before
+    means: Vec<Ring>
 }
 
 /// A digest of the surface and of all that the text says, but not of its comments
@@ -41,7 +43,9 @@ fn Expected.from(runs: [Found], c: Case, digest: str) -> Expected fails { Troubl
     // with a given way it is the strain for each mm that has to stand still
     let earlier = match c.question { .Carries => times, .Opens { by } => by / runs[before].way }
     let (skin, core) = (rings(runs[last].peaks, runs[before].peaks, times, earlier), rings(runs[last].core, runs[before].core, times, earlier))
-    Expected { digest: digest.clone(), points: [r.points for r in runs], times, way: sure[0], farthest: sure[1], strain: skin.0.clone(), stress: skin.1.clone(), core_strain: core.0.clone(), core_stress: core.1.clone() }
+    // both meshes have the same walls, so the same distances
+    let means: Vec<Ring> = [ring(runs[last].means[k].reach, runs[last].means[k].felt.times(times), runs[before].means[k].felt.times(earlier)) for k in 0..runs[last].means.len() if k < runs[before].means.len()]
+    Expected { digest: digest.clone(), points: [r.points for r in runs], times, way: sure[0], farthest: sure[1], strain: skin.0.clone(), stress: skin.1.clone(), core_strain: core.0.clone(), core_stress: core.1.clone(), means }
 }
 /// By strain and by stress, where both meshes have points
 fn rings(now: [Peak], before: [Peak], times: f64, earlier: f64) -> (Vec<Ring>, Vec<Ring>) {
@@ -68,12 +72,12 @@ fn Ring.words(r: Ring) -> str { "${short(r.away)} along ${r.along.words()} push 
 pub fn Expected.text(e: Expected) -> str {
     let points: Vec<str> = ["$n" for n in e.points]
     let out = "# from gmsh and CalculiX by `loads.main -- reference`, see docs/strength-check.md\ndigest ${e.digest}\npoints ${std.text.join(points, " ")}\ntimes ${short(e.times)}\nway ${e.way.words()}\nfarthest ${e.farthest.words()}\n"
-    for (name, own) in [("strain", e.strain.clone()), ("stress", e.stress.clone()), ("core-strain", e.core_strain.clone()), ("core-stress", e.core_stress.clone())] { for r in own { out.push("$name ${r.words()}\n") } }
+    for (name, own) in [("strain", e.strain.clone()), ("stress", e.stress.clone()), ("core-strain", e.core_strain.clone()), ("core-stress", e.core_stress.clone()), ("mean", e.means.clone())] { for r in own { out.push("$name ${r.words()}\n") } }
     out
 }
 
 pub fn Expected.parse(text: str) -> Expected fails { Trouble } {
-    let out = Expected { digest: "", points: [], times: 0.0, way: Sure { value: 0.0, off: -1.0 }, farthest: Sure { value: 0.0, off: -1.0 }, strain: [], stress: [], core_strain: [], core_stress: [] }
+    let out = Expected { digest: "", points: [], times: 0.0, way: Sure { value: 0.0, off: -1.0 }, farthest: Sure { value: 0.0, off: -1.0 }, strain: [], stress: [], core_strain: [], core_stress: [], means: [] }
     let row: u64 = 0
     for line in text.lines() {
         row += 1
@@ -90,6 +94,7 @@ pub fn Expected.parse(text: str) -> Expected fails { Trouble } {
             "stress" => out.stress.push(rest.ring()?)
             "core-strain" => out.core_strain.push(rest.ring()?)
             "core-stress" => out.core_stress.push(rest.ring()?)
+            "mean" => out.means.push(rest.ring()?)
             _ => { rest.at = 0; fail rest.wrong("a line of an expected answer") }
         }
         if rest.at < rest.words.len() { fail rest.wrong("the end of the line") }

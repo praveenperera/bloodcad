@@ -19,7 +19,7 @@ pub fn refine(s: Surface, c: Case, digest: str, bench: Bench) -> Expected needs 
     let runs: Vec<Found> = []
     let first = grain
     while true {
-        runs.push(one_mesh(s, body, c, grain, bench)?)
+        runs.push(one_mesh(s, body, c, wall, grain, bench)?)
         let n = runs.len()
         if n >= 3 && runs[n - 1].is_still(runs[n - 2]) { break }
         // the next mesh has about 2.5 times as many points
@@ -30,17 +30,18 @@ pub fn refine(s: Surface, c: Case, digest: str, bench: Bench) -> Expected needs 
     while runs.len() < 3 {
         first = first.times(1.0 / 0.7)
         runs.reverse()
-        runs.push(one_mesh(s, body, c, first, bench)?)
+        runs.push(one_mesh(s, body, c, wall, first, bench)?)
         runs.reverse()
     }
     Expected.from(runs, c, digest)?
 }
 
-fn one_mesh(s: Surface, body: Facets, c: Case, grain: Grain, bench: Bench) -> Found needs { Machine } fails { Trouble, std.sys.IoError } {
+fn one_mesh(s: Surface, body: Facets, c: Case, wall: f64, grain: Grain, bench: Bench) -> Found needs { Machine } fails { Trouble, std.sys.IoError } {
     let run = solve(body, c, grain, bench)?
     run.mesh.must_be(s)?
     run.must_stay_apart(s, match c.question { .Carries => 1.0, .Opens { by } => by / run.found.way })?
     let found = run.found
+    found.means = run.field.means(run.mesh, c, wall)
     say("  ${short(grain.coarse)} and ${short(grain.fine)} mm: ${found.points} points, way ${short(found.way)}, along ${std.text.join(["${short(peak.strain.along)}" for peak in found.peaks], " ")}, across ${std.text.join(["${short(peak.strain.across)}" for peak in found.peaks], " ")}")
     found
 }

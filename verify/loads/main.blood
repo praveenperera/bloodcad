@@ -153,18 +153,29 @@ fn faults(subject: Subject, names: [str]) -> u8 needs { Machine } fails { Troubl
 fn published() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Trouble, std.sys.IoError } {
     let source = ""
     let (peaks, evenly): (Vec<(Broke, Band)>, Vec<(Broke, Band)>) = ([], [])
+    let around: Vec<Vec<(Broke, Band)>> = [[] for _ in AROUND]
     for one in Broke.parse(text_of("published/broke.txt")?)? {
         if one.source != source { source = one.source.clone(); tell(source)? }
         let even = one.evenly()
-        let (each, across) = match one.case {
-            .Some(case) => { let own = stored("published", case)?; one.for_each_newton(own.case, own.expected) }
+        let (each, across, means): (Band, Band, Vec<Band>) = match one.case {
+            .Some(case) => {
+                let own = stored("published", case)?
+                let (along, across) = one.for_each_newton(own.case, own.expected)
+                (along, across, one.means_for_each_newton(own.case, own.expected))
+            }
             // a plain bar needs no reference
-            .None => (even ?? Band { low: 0.0, high: 0.0 }, Band { low: 0.0, high: 0.0 })
+            .None => (even ?? Band { low: 0.0, high: 0.0 }, Band { low: 0.0, high: 0.0 }, [])
         }
         let (load, count) = (one.mean(), match one.loads { .Each { all } => all.len(), .Mean { count, .. } => count })
         let from = match one.origin { .Printed => "", .Plotted => ", read off a plot", .WorkedOut => ", worked out from a stress" }
         let said = "  ${one.case ?? "plain bar"}, ${one.plastic}, ${one.place}$from: $count broke at ${short(load.round())} N on average. Pull along the layers ${each.times(load).words()} MPa, across them ${across.times(load).words()} MPa"
         if one.along is .Some(strength) { said.push(". Its own strength is ${strength.mean} MPa, so it bore ${digits(load * each.low / strength.mean, 3)} to ${digits(load * each.high / strength.mean, 3)} times what a check of the stress allows") }
+        for k in 0..AROUND.len() { if !means.is_empty() {
+            // a thin wall has one mean for both distances
+            let own = means[if k < means.len() { k } else { means.len() - 1 }]
+            around[k].push((one.clone(), own))
+            said.push(". Mean within ${short(AROUND[k])} mm ${own.times(load).words()} MPa")
+        } }
         if one.real is .None { said.push(". The sizes of the single bars are not said") }
         let own = rate([(one.clone(), each)])
         if own.safe > 0 { said.push(". ${own.safe} of ${own.bars} BROKE AT A LOAD THAT THE RULE CALLS \"holds\"") }
@@ -178,6 +189,10 @@ fn published() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Trouble, std.sy
         let bent: Vec<(Broke, Band)> = [(one.clone(), each) for (one, each) in peaks if one.role == role && one.done == .Bent]
         let even: Vec<(Broke, Band)> = [(one.clone(), each) for (one, each) in evenly if one.role == role]
         tell("  pulled, by the largest stress: ${rate(pulled).words()}\n  pulled, by the mean stress over what is left: ${rate(even).words()}\n  bent, by the largest stress: ${rate(bent).words()}")?
+        for k in 0..AROUND.len() {
+            let own: Vec<(Broke, Band)> = [(one.clone(), each) for (one, each) in around[k] if one.role == role]
+            tell("  notched or bent, by the largest mean stress within ${short(AROUND[k])} mm: ${rate(own).words()}")?
+        }
     }
     0
 }

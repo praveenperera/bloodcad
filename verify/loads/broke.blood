@@ -126,11 +126,22 @@ fn Words.maybe(mut w: Words) -> Option<f64> fails { Trouble } {
 
 /// The largest pull in MPa that the reference finds for each N, along the layers and across them, 1 mm away from sharp lines and 0.25 mm away
 pub fn Broke.for_each_newton(b: Broke, c: Case, e: Expected) -> (Band, Band) {
+    let k = b.size_of_one(c)
+    (e.along(.Stress).times(k), e.across(.Stress).times(k))
+}
+/// The same by the largest mean stress around a place, along the layers, for each of `AROUND`
+///
+/// A bar with a thin wall has only one mean, and one without any was solved before there were means
+pub fn Broke.means_for_each_newton(b: Broke, c: Case, e: Expected) -> Vec<Band> {
+    let k = b.size_of_one(c)
+    [Band { low: one.along.low() * k, high: one.along.high() * k } for one in e.means]
+}
+/// How many MPa a strain of 1 stands for when all loads of the case add up to 1 N
+fn Broke.size_of_one(b: Broke, c: Case) -> f64 {
     // the loads of one case all grow together, and the stress with them
     let whole = p(0.0, 0.0, 0.0)
     for (_, push) in c.loads { if push is .Force { way } { whole = whole.plus(way) } }
-    let k = c.stuff.stiffness / whole.len() / (b.real ?? 1.0)
-    (e.along(.Stress).times(k), e.across(.Stress).times(k))
+    c.stuff.stiffness / whole.len() / (b.real ?? 1.0)
 }
 pub fn Band.times(b: Band, k: f64) -> Band { Band { low: b.low * k, high: b.high * k } }
 
