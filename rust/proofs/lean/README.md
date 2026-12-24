@@ -95,7 +95,7 @@ five stops along each line in which two faces cross, and at seven spots below fa
 
 | Claim | Function | Tie |
 | --- | --- | --- |
-| Between two stops that are a quarter of the line apart, one has room for three quarters of the ball. This holds for a ball that touches both faces, across from the line between its ends. So one of more than 0.0133 mm is found | `STOPS`, `corner_spots` | 2,000 random pairs of triangles |
+| Between two stops that are a quarter of the line apart, one has room for three quarters of the ball. This holds for a ball that touches both faces, across from the line between its ends. So one of more than 0.0134 mm is found | `STOPS`, `corner_spots` | 2,000 random pairs of triangles |
 | Below a face that both parts have, one of the spots has room for 0.35 of the ball. So one of more than 0.0286 mm is found | `SPOTS` | All places of a grid on the face |
 | **No size of a ball is enough when a third face comes in.** One right beside the line hides every stop, however deep the parts are in each other | `corner_spots` | See [below](#mistakes-in-the-code) |
 | A search that puts planes of faces around the shared body may give up when no ball fits behind those | Not in the code yet | None |

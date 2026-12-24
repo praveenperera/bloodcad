@@ -39,8 +39,9 @@ fn travel(r: &mut Dice) -> Travel {
 
 #[test]
 fn a_gap_is_there_as_long_as_the_proofs_say() {
-    // these come out even, and are the examples in the proofs
+    // the two that come out even are the example in `Movement.lean`
     assert_eq!(used_up(4.0, -1.0, 1.0), 2.0);
+    assert_eq!(used_up(3.0, 2.0, 2.0), 3.0);
     assert_eq!(used_up(3.0, 1.0, 2.0), (1.0 + 13.0_f64.sqrt()) / 2.0);
     assert_eq!(used_up(-1.0, 5.0, 1.0), 0.0);
     assert_eq!(used_up(3.0, -1.5, 0.0), 2.0);

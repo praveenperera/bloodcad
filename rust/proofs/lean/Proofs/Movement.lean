@@ -251,7 +251,8 @@ example : ∃ one two : Shift, (∀ p, Near (one.go p) p (1/100)) ∧ (∀ p, Ne
   refine ⟨s, t, hs, ht, ?_⟩
   rw [es, et]; decide +kernel
 
-/-- And `used_up` on plain numbers: a gap of 4 that closes at 1 and faster and faster is gone after exactly 2 -/
-example : usedUp 4 (-1) 1 3 = 2 ∧ opens 4 (-1) 1 2 = 0 ∧ usedUp 3 1 2 4 = 5/2 := by decide +kernel
+/-- And `used_up` on plain numbers: a gap of 4 that closes at 1 and faster and faster is gone after exactly 2, and one of 3 that
+opens at 2 but slows down by 2 after 3 -/
+example : usedUp 4 (-1) 1 3 = 2 ∧ opens 4 (-1) 1 2 = 0 ∧ usedUp 3 2 2 4 = 3 ∧ opens 3 2 2 3 = 0 := by decide +kernel
 
 end Proofs.Movement

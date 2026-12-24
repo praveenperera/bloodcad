@@ -225,8 +225,8 @@ theorem four_hold {a b c d p : V3 Rat} {i j k l u v w x r : Rat} (hu : 0 ≤ u) 
     rw [this, one]; grind
   grind
 
-/-- With the numbers of the program: a ball of 0.01 mm is looked for, and the stops leave a quarter of the line between them. One a little
-wider than 0.0133 mm has room for it at a stop. The hundredth that a look forgives does not help, as the place is then too deep for the ball -/
+/-- With the numbers of the program: a ball of 0.01 mm is looked for, and the stops leave a quarter of the line between them. One of
+more than 0.0134 mm has room for it at a stop. The hundredth that a look forgives does not help, as the place is then too deep for the ball -/
 example : (1 - 1/4 : Rat) * (4/300) = 1/100 := by decide +kernel
 
 end Proofs.Look

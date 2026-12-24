@@ -33,8 +33,10 @@ crates/kernel/src/vector.rs cross#2 359a9fb6e42e3325 Mesh:volume_anywhere
 crates/kernel/src/boolean/cross.rs ends 04c943d69bcad61b Pieces:sign_back
 crates/kernel/src/boolean/cross.rs over 3961d39235942bd8 Pieces:over_back
 crates/kernel/src/boolean/cross.rs crossed 374e65357fb718ec Pieces:changes_are
+crates/kernel/src/boolean/cross.rs pierce 1d4ad1c88bafae3f Pieces:changes_are
 crates/kernel/src/boolean/cross.rs above f69eb77179cf677a Pieces:above_is
 crates/kernel/src/boolean.rs of 9169d8503916d669 Pieces:kept_pieces Pieces:wanted_is
+crates/kernel/src/boolean.rs combine_moved 4bae8f68c8897d14 Pieces:kept_pieces
 crates/kernel/src/affine.rs turn_x 2b6093c5a1972438 Space:turn_rigid Space:turn_det
 crates/kernel/src/affine.rs turn_y a07d056cd4458d77 Space:turn_rigid Space:turn_det
 crates/kernel/src/affine.rs turn_z df93da0e3abe6886 Space:turn_rigid Space:turn_det
@@ -82,4 +84,5 @@ crates/check/src/farthest.rs triangle 515afd0958e18361 Judge:farthest_at_corners
 crates/check/src/farthest.rs cut 365367ddff9e37ec Judge:halves_cover
 crates/check/src/overlap.rs STOPS 9b2d03075dc7045a Look:beside_a_stop
 crates/check/src/overlap.rs SPOTS d0df462155b96d59 Look:below_a_face
+crates/check/src/overlap.rs of 53bb87b9e8cde923 Look:beside_a_stop
 crates/check/src/overlap.rs corner_spots 6e07e7d971f26866 Look:back_from_planes Look:beside_a_stop Look:third_face_hides

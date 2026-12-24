@@ -37,13 +37,19 @@ fn indent(line: &str) -> usize {
     line.len() - line.trim_start().len()
 }
 
+/// The code of a line without the comment at its end
+fn code_of(line: &str) -> &str {
+    let code = line.find("//").map_or(line, |at| &line[..at]);
+    code.trim_end()
+}
+
 /// The text of a function or constant without its comments, whose changes do not matter
 fn text_of(source: &str, item: &str) -> Result<String> {
     let (name, which) = match item.split_once('#') {
         Some((name, which)) => (name, Some(which.parse::<usize>()?)),
         None => (item, None),
     };
-    let lines: Vec<&str> = source.lines().collect();
+    let lines: Vec<&str> = source.lines().map(code_of).collect();
     let starts = |line: &str| {
         ["fn ", "const "].iter().any(|kind| {
             line.split_once(kind).is_some_and(|(before, after)| {
@@ -64,13 +70,14 @@ fn text_of(source: &str, item: &str) -> Result<String> {
         "there are {} of `{name}`, so say which",
         found.len()
     );
+    let which = which.unwrap_or(1);
+    ensure!(which > 0, "the first `{name}` is number 1");
     let first = *found
-        .get(which.unwrap_or(1).saturating_sub(1))
+        .get(which - 1)
         .wrap_err_with(|| format!("there are only {} of `{name}`", found.len()))?;
     let deep = indent(lines[first]);
-    let is_last = |line: &&&str| {
-        indent(line) == deep && (line.trim_end().ends_with('}') || line.trim_end().ends_with(';'))
-    };
+    let is_last =
+        |line: &&&str| indent(line) == deep && (line.ends_with('}') || line.ends_with(';'));
     let last = lines[first..]
         .iter()
         .position(|line| is_last(&line))
@@ -78,7 +85,7 @@ fn text_of(source: &str, item: &str) -> Result<String> {
     let kept: Vec<&str> = lines[first..=first + last]
         .iter()
         .map(|l| l.trim())
-        .filter(|l| !l.is_empty() && !l.starts_with("//"))
+        .filter(|l| !l.is_empty())
         .collect();
     Ok(kept.join("\n"))
 }
@@ -165,14 +172,14 @@ mod tests {
 
     const SOURCE: &str = "
 /// a fn half
-const HALF: f64 = 0.5;
+const HALF: f64 = 0.5; // of one
 
 impl A {
     /// Its half
     pub(crate) fn half(self) -> f64 {
         // why
         self.x * HALF
-    }
+    } // done
 
     fn halves(&self) -> [f64; 2] {
         [self.half(); 2]
@@ -197,6 +204,7 @@ impl B {
         let second = "fn half(self) -> f64 {\nlet x = {\nself.y\n};\nx * HALF\n}";
         assert_eq!(text_of(SOURCE, "half#2").unwrap(), second);
         assert!(text_of(SOURCE, "half").is_err());
+        assert!(text_of(SOURCE, "half#0").is_err());
         assert!(text_of(SOURCE, "half#3").is_err());
         assert!(text_of(SOURCE, "hal").is_err());
         assert_ne!(digest(first), digest(second));
