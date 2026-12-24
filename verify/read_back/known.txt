@@ -41,10 +41,11 @@ blower/housing 3MF: 18 built, 24 read, 17 the same
 blower/housing STL: 18 built, 25 read, 17 the same
 
 # The inside corners of the case are cones that lean by 3 degrees. `blend` leaves its walls free in the built part, and the
-# file shows them within 0.003 mm of the drawn ones. A post counts from its other end there. Four short arcs beside the slots are
-# found in the STL and not in the 3MF. The corners of the lid count as arcs in the file and as rounds in the built part, and
-# only the file shows the rounds at the corners of its top. The rounds along the floor of the case run beside those free walls,
-# so only the file shows them too
+# file shows them within 0.003 mm of the drawn ones. A post counts from its other end there. Four short arcs beside the slots
+# lie about 0.00001 mm beside a cylinder. The rounding of the STL covers that. A 3MF holds the part at its place on the bed,
+# where the search allows for a coarser rounding, and refuses them then. The corners of the lid count as arcs in the file and
+# as rounds in the built part, and only the file shows the rounds at the corners of its top. The rounds along the floor of the
+# case run beside those free walls, so only the file shows them too
 meter-case/case 3MF: 20 built, 24 read, 14 the same
 meter-case/case STL: 20 built, 28 read, 19 the same
 meter-case/lid 3MF: 33 built, 37 read, 29 the same
