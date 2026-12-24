@@ -785,6 +785,10 @@ fn the_traps_of_quick_are_there() {
             "error[unnamed_argument]",
         ),
         ("let b = a\nb.moved((0mm, 0mm, 1mm))?", "error["),
+        (
+            "let b = a\nfor x in [-9mm, 9mm] {\nlet b = b.drill(at: (x, 0mm, 5mm), way: -Z, radius: 2mm)?\n}",
+            "error[lost_change]",
+        ),
         // a little apart, and side by side with one common edge
         (
             "let b = a.join(a.moved((0mm, 0mm, 5.1mm))?)?",
@@ -805,17 +809,6 @@ fn the_traps_of_quick_are_there() {
 #[test]
 fn a_trap_without_an_error_does_what_quick_says() {
     let plate = "volume 6000mm3";
-    // the shape outside of the loop stays, with a warning
-    let hole = "b.drill(at: (x, 0mm, 5mm), way: -Z, radius: 2mm)?";
-    let (exit, text) = on_a_plate(&format!(
-        "let b = a\nfor x in [-9mm, 9mm] {{\nlet b = {hole}\n}}"
-    ));
-    assert_eq!(exit, 0, "{text}");
-    assert!(
-        text.contains(plate) && text.contains("warning[unused_binding]"),
-        "{text}"
-    );
-
     // no word about a cutter that misses, or one that leaves a skin
     let (exit, text) = on_a_plate("let b = a.cut(a.moved((90mm, 0mm, 0mm))?)?");
     assert!(
