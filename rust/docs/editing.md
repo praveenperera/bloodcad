@@ -53,7 +53,10 @@ fn main() -> bloodcad::Result<()> {
 - `push_faces` moves flat faces the way they look, and makes the wall of a hole or a pin wider or narrower. A distance below zero goes
   into the material. Rounds, chamfers and countersinks beside the face keep their size and follow. `stretched_at` also takes along what
   lies in front, see [stretch.md](stretch.md)
-- `move_feature` closes the old place and opens the new one. Along its own axis, a boss gets longer and a blind hole deeper
+- A chamfer around a pin that is wider than about a third of its radius is a cone, and a cone stays where it is. So the chamfer gets wider
+  with a wider pin, and shorter when the end of the pin is pushed in. `change_edge` gives it the size that you want
+- `move_feature` closes the old place and opens the new one. Along its own axis, a boss gets longer and a blind hole deeper. Holes in a boss
+  stay where they are
 - `resize_feature` keeps the place, the depth, the floor and the head of a hole, or the height of a boss
 - `change_edge` takes `Sharp`, `Round` or `Chamfer`, for a round or a chamfer or the countersink of a hole
 - `without_faces(&feature.faces())` takes a feature away

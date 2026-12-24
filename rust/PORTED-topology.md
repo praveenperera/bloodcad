@@ -162,6 +162,10 @@ Models use these through `bloodcad`: `Solid::{features, find_feature, find_featu
 - A countersink that was cut with a cone of other facets than its hole is in the kind of the hole, but its row begins below the cone
   and ends unevenly. Cut both with one tool to get both steps
 - The length of a rounded edge comes from the area of its facets and is up to 1 % short
+- The place of a rounded edge is the middle of one of its facets, so it lies anywhere along the edge
+- A chamfer around a boss that is wider than 0.35 of its radius is a cone. It stays where it is when the boss gets wider or shorter
+- A chamfer beside a wall shorter than 1.5 of its width is a side of its pocket, and has no name of its own
+- Holes in a boss that moves stay where they are
 
 ### Edits, changed on purpose
 
@@ -182,7 +186,26 @@ Models use these through `bloodcad`: `Solid::{features, find_feature, find_featu
 - **A new size needs at least one length.** `Resize` begins with one, so a size without any cannot be written. The first length
   gives the scale of the rest in proportion
 
-`stress edits all` makes parts from known steps, edits one feature, and holds the result against the part made with the edit from the start.
+`stress edits all` makes parts from known steps, edits one feature, and holds the result against the part made with the edit from the start,
+or against the exact room of the hole or boss at random points. An edge that got another shape is judged by the width of the new one, and
+by all points farther than 4 mm from it. Seeds 1 to 400 of each family:
+
+| Family | Refused | Not built | Wrong |
+| --- | --- | --- | --- |
+| dials, built and from a file | 0, 0 | 0, 0 | 0, 0 |
+| soft, built and from a file | 2, 2 | 0, 0 | 0, 0 |
+| workshop, built and from a file | 212, 210 | 1, 1 | 0, 0 |
+| tools | 27 | 25 | 0 |
+| roofs | 0 | 9 | 0 |
+
+A workshop part gets an edit that nobody planned, such as a wall pushed through a round corner, so half of them are refused.
+
+Blood gives the same bits for 1,760 of 1,800 edits at seeds 1 to 300. Of the other 40:
+
+- 28 have the same points and other triangles or face numbers, after a round became a chamfer
+- 8 are less than 1e-14 mm apart
+- 1 is refused only in Rust, as its head is deeper than its blind hole
+- 1 is refused only in Rust, and 2 differ, as the features of a file came in another order and the seed picked another one
 
 ## Repair of loose triangles
 
