@@ -14,7 +14,7 @@ use crate::machine::{Cause, GrowingList, Machine, Raised, Real, whole};
 use crate::place::Place;
 use crate::source::Span;
 use crate::syntax::{Argument, Expr, ExprKind};
-use crate::types::Type;
+use crate::types::{MustUse, Type};
 
 /// A function of the language itself
 #[derive(Clone, Copy, Debug)]
@@ -343,6 +343,12 @@ impl Checker<'_> {
         rest: &[&Expr],
         span: Span,
     ) -> Checked {
+        if let Does::List(OfList::Len | OfList::IsEmpty) | Does::IsSome | Does::IsNone =
+            function.does
+            && let Some(what) = receiver.value.ty.must_use()
+        {
+            return Err(self.tell(only_counted(function.name, what, receiver)));
+        }
         // these bring all of their values to one type, and the others need to know what they work on
         let value = match (function.does, function.on) {
             (Does::Min | Does::Max | Does::Clamp | Does::Hypot | Does::Atan2, _) => {
@@ -791,6 +797,26 @@ impl Checker<'_> {
         });
         Ok(Typed { ty, code })
     }
+}
+
+/// A count tells nothing of what it counts, so nothing would look at a failure in there, and no design would get a requirement
+fn only_counted(function: &str, what: MustUse, counted: &Receiver<'_>) -> Diagnostic {
+    let (message, hint) = match what {
+        MustUse::Failure => (
+            format!("a step in this can have failed, and `{function}` does not tell"),
+            "write `?` behind each step that is in it, or count what `for one in all { one? }` gives",
+        ),
+        MustUse::Ask => (
+            format!("this asks something of a part, and `{function}` hands nothing on to a design"),
+            "hand it on to `design(..)`, and count the parts in its place",
+        ),
+    };
+    Diagnostic::new(ErrorCode::MustBeUsed, counted.expr.span, message)
+        .mismatch(
+            "values without a failure, a fit or a requirement in them",
+            counted.value.ty.to_string(),
+        )
+        .hint(hint)
 }
 
 /// A case that holds what the record in it holds

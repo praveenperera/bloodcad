@@ -4,15 +4,16 @@ use std::rc::Rc;
 use std::slice;
 
 use super::expr::{Branch, Want, same_kind};
-use super::{Checked, Checker, IfUnread, Steps, Told, Typed, article};
+use super::{Checked, Checker, Steps, Told, Typed, article};
+use crate::asks::given_up;
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::kinds::{AnyCode, Code, Kind, KindId, Record as RecordValue, Text, Variant, each};
-use crate::machine::Machine;
+use crate::machine::{Flow, Machine};
 use crate::nearest::nearest;
 use crate::place::Place;
 use crate::source::Span;
 use crate::syntax::{Arm, Expr, Name, Pattern, PatternKind, PatternPart};
-use crate::types::Type;
+use crate::types::{MustUse, Type};
 
 /// Steps of the search for a missing case, which no sensible `match` comes near
 const MOST_LOOKS: u32 = 50_000;
@@ -20,12 +21,29 @@ const MOST_LOOKS: u32 = 50_000;
 /// A pattern with its type taken into account
 #[derive(Clone, Debug)]
 enum Pat {
-    Any,
+    /// Every value, with the place of a `_` that says so. A name and a part that is left out have none
+    Any(Option<Span>),
     Case(usize, Vec<Pat>),
     Truth(bool),
     Whole(i64),
     Text(Rc<str>),
     Either(Vec<Pat>),
+}
+
+/// The steps of the first way whose tests all hold
+fn first_that_holds<'w>(
+    ways: &'w [(Vec<Code<bool>>, Steps)],
+    machine: &mut Machine,
+) -> Flow<Option<&'w Steps>> {
+    'one: for (tests, steps) in ways {
+        for test in tests {
+            if !test.run(machine)? {
+                continue 'one;
+            }
+        }
+        return Ok(Some(steps));
+    }
+    Ok(None)
 }
 
 /// A case of a type with cases: its name and what it holds
@@ -260,7 +278,7 @@ impl Checker<'_> {
         };
         match &pattern.kind {
             PatternKind::Broken => None,
-            PatternKind::Any => Some(Pat::Any),
+            PatternKind::Any => Some(Pat::Any(Some(pattern.span))),
             PatternKind::Name(name) => {
                 if !names {
                     self.tell(
@@ -277,8 +295,8 @@ impl Checker<'_> {
                     ty: ty.clone(),
                     code: place,
                 };
-                self.keep(name, value, &mut look.steps, IfUnread::Tell);
-                Some(Pat::Any)
+                self.keep(name, value, &mut look.steps);
+                Some(Pat::Any(None))
             }
             PatternKind::Bool(value) => {
                 if *ty != Type::Truth {
@@ -324,26 +342,29 @@ impl Checker<'_> {
             }
             PatternKind::Either(all) => {
                 let mut pats = Vec::new();
-                let mut tests: Vec<Vec<Code<bool>>> = Vec::new();
+                let mut inside: Vec<(Vec<Code<bool>>, Steps)> = Vec::new();
                 for one in all {
                     let mut inner = Look {
                         tests: Vec::new(),
                         steps: Steps::default(),
                     };
                     pats.push(self.pattern(one, ty, place.clone(), &mut inner, false)?);
-                    tests.push(inner.tests);
+                    inside.push((inner.tests, inner.steps));
                 }
+                let inside = Rc::new(inside);
+                let ways = Rc::clone(&inside);
                 look.tests.push(Code::new(move |machine| {
-                    'one: for tests in &tests {
-                        for test in tests {
-                            if !test.run(machine)? {
-                                continue 'one;
-                            }
-                        }
-                        return Ok(true);
-                    }
-                    Ok(false)
+                    Ok(first_that_holds(&ways, machine)?.is_some())
                 }));
+                // none of them names a value, so their steps only give up what a `_` stands for
+                if inside.iter().any(|(_, steps)| !steps.run.is_empty()) {
+                    look.steps.run.push(Rc::new(
+                        move |machine: &mut Machine| match first_that_holds(&inside, machine)? {
+                            Some(steps) => steps.around(machine, |_| Ok(())),
+                            None => Ok(()),
+                        },
+                    ));
+                }
                 Some(Pat::Either(pats))
             }
             PatternKind::Case {
@@ -419,8 +440,18 @@ impl Checker<'_> {
                     let field = Place::of_field(&types, at).zip(inside.clone());
                     let place = field.map(|(place, inside)| place.of_record(inside));
                     pats.push(match part {
-                        Some(part) => self.pattern(part, &types[at], place, look, names)?,
-                        None => Pat::Any,
+                        Some(part) => {
+                            // a `_` for the whole value stands for all other cases, and one in here for this very value
+                            if matches!(part.kind, PatternKind::Any)
+                                && types[at].holds(MustUse::Ask)
+                                && let Some(place) = place.clone()
+                            {
+                                let place = given_up(&types[at], place, part.span);
+                                look.steps.drop_value(Some(place));
+                            }
+                            self.pattern(part, &types[at], place, look, names)?
+                        }
+                        None => Pat::Any(None),
                     });
                 }
                 Some(Pat::Case(tag, pats))
@@ -515,6 +546,61 @@ impl Checker<'_> {
         Some(taken)
     }
 
+    /// Refuses a `_` that takes a failure which no arm before it has named. Fails if there is too much to look through
+    fn hides_failure(
+        &mut self,
+        ty: &Type,
+        above: &[Vec<&Pat>],
+        pattern: &Pat,
+        looks: &mut u32,
+    ) -> Result<(), TooLong> {
+        let mut all = Vec::new();
+        wildcards(pattern, ty, &|own| own, &[], &mut all);
+        for own in all {
+            let mut rows = above.to_vec();
+            rows.extend(own.before.iter().map(|before| vec![before]));
+            for failure in &own.failures {
+                match missing(slice::from_ref(ty), &rows, &[failure], looks) {
+                    Search::Nothing => continue,
+                    Search::TooLong => return Err(TooLong),
+                    Search::Found(_) => {}
+                }
+                // the arm answers for what it takes, so the declaration of the field does not have to
+                self.reads_all(ty, failure);
+                let hint = match spelled(failure, ty) {
+                    (named, true) => {
+                        format!("name it before: `{named} => ..` says what to do then")
+                    }
+                    (_, false) => {
+                        "take the value with a name, and look at each step in it".to_string()
+                    }
+                };
+                let problem = Diagnostic::new(
+                    ErrorCode::MustBeUsed,
+                    own.span,
+                    "a failure can end here, and nobody would hear of it",
+                )
+                .mismatch("a pattern that names the failure", "_")
+                .hint(format!(
+                    "{hint}. A name such as `_other` in its place says that a failure does not matter"
+                ));
+                self.tell(problem);
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Notes that an arm has looked at the fields on the way to a failure
+    fn reads_all(&mut self, ty: &Type, pattern: &Pat) {
+        if let (Pat::Case(tag, parts), Some(all)) = (pattern, cases(ty)) {
+            self.looks_into(ty, *tag, 0..parts.len());
+            for (part, (_, ty)) in parts.iter().zip(&all[*tag].1) {
+                self.reads_all(ty, part);
+            }
+        }
+    }
+
     fn too_many_cases(&mut self, span: Span) {
         let message = "this `match` has too many cases to look through";
         self.tell(
@@ -531,7 +617,12 @@ impl Checker<'_> {
         for (at, pattern) in patterns.iter().enumerate() {
             let row = vec![pattern];
             match missing(slice::from_ref(ty), &rows, &row, &mut looks) {
-                Search::Found(_) => rows.push(row),
+                Search::Found(_) => {
+                    if self.hides_failure(ty, &rows, pattern, &mut looks).is_err() {
+                        return self.too_many_cases(span);
+                    }
+                    rows.push(row);
+                }
                 Search::Nothing => {
                     let problem = Diagnostic::new(
                         ErrorCode::UnreachableArm,
@@ -543,17 +634,17 @@ impl Checker<'_> {
                 Search::TooLong => return self.too_many_cases(span),
             }
         }
-        let any = Pat::Any;
+        let any = Pat::Any(None);
         let mut witnesses: Vec<Pat> = Vec::new();
         while witnesses.len() < 6 {
             let mut all = rows.clone();
             all.extend(witnesses.iter().map(|own| vec![own]));
             match missing(slice::from_ref(ty), &all, &[&any], &mut looks) {
                 Search::Found(mut found) => match found.pop() {
-                    Some(witness) if !matches!(witness, Pat::Any) => witnesses.push(witness),
+                    Some(witness) if !matches!(witness, Pat::Any(_)) => witnesses.push(witness),
                     // everything is missing, or an endless type such as a number
                     _ => {
-                        witnesses.push(Pat::Any);
+                        witnesses.push(Pat::Any(None));
                         break;
                     }
                 },
@@ -601,6 +692,109 @@ impl Checker<'_> {
     }
 }
 
+/// A search that would take too long
+struct TooLong;
+
+/// A `_` in a pattern over values that can hold a failure
+struct Wildcard {
+    span: Span,
+    /// What the same pattern takes before it, as in `Err(_) | _`
+    before: Vec<Pat>,
+    /// The whole pattern with each failure in the place of the `_`
+    failures: Vec<Pat>,
+}
+
+/// Finds each `_` that could take a failure. `around` puts a pattern back into the whole one
+fn wildcards(
+    pattern: &Pat,
+    ty: &Type,
+    around: &dyn Fn(Pat) -> Pat,
+    before: &[Pat],
+    out: &mut Vec<Wildcard>,
+) {
+    match pattern {
+        Pat::Any(Some(span)) => {
+            let failures: Vec<Pat> = failures(ty).into_iter().map(around).collect();
+            if !failures.is_empty() {
+                out.push(Wildcard {
+                    span: *span,
+                    before: before.to_vec(),
+                    failures,
+                });
+            }
+        }
+        Pat::Case(tag, parts) => {
+            let Some(all) = cases(ty) else { return };
+            for (at, (part, (_, ty))) in parts.iter().zip(&all[*tag].1).enumerate() {
+                let put_back = |own: Pat| {
+                    let mut parts = parts.clone();
+                    parts[at] = own;
+                    around(Pat::Case(*tag, parts))
+                };
+                wildcards(part, ty, &put_back, before, out);
+            }
+        }
+        Pat::Either(all) => {
+            let mut before = before.to_vec();
+            for one in all {
+                wildcards(one, ty, around, &before, out);
+                before.push(around(one.clone()));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// One pattern for each place where a value of this type can hold a failure
+fn failures(ty: &Type) -> Vec<Pat> {
+    if !ty.holds(MustUse::Failure) {
+        return Vec::new();
+    }
+    let Some(all) = cases(ty) else {
+        // a pattern does not look into a list or a record
+        return vec![Pat::Any(None)];
+    };
+    let mut found = Vec::new();
+    if matches!(ty, Type::Result(_)) {
+        found.push(Pat::Case(Variant::ERR, vec![Pat::Any(None)]));
+    }
+    for (tag, (_, fields)) in all.iter().enumerate() {
+        for (at, (_, ty)) in fields.iter().enumerate() {
+            for failure in failures(ty) {
+                let mut parts = vec![Pat::Any(None); fields.len()];
+                parts[at] = failure;
+                found.push(Pat::Case(tag, parts));
+            }
+        }
+    }
+    found
+}
+
+/// A pattern as a model would write it, and whether it names the failure itself
+fn spelled(pattern: &Pat, ty: &Type) -> (String, bool) {
+    let (Pat::Case(tag, parts), Some(all)) = (pattern, cases(ty)) else {
+        return ("_".to_string(), false);
+    };
+    let (name, fields) = &all[*tag];
+    let is_error = matches!(ty, Type::Result(_)) && *tag == Variant::ERR;
+    let mut names_it = is_error;
+    let mut written_parts = Vec::new();
+    for (part, (name, ty)) in parts.iter().zip(fields) {
+        let (text, inside) = spelled(part, ty);
+        names_it |= inside;
+        if fields.len() == 1 {
+            written_parts.push(text);
+        } else if !matches!(part, Pat::Any(_)) {
+            written_parts.push(format!("{name}: {text}"));
+        }
+    }
+    if fields.len() > 1 {
+        written_parts.push("..".to_string());
+    }
+    let text = format!("{}({})", written(ty, name), written_parts.join(", "));
+    (text, names_it)
+}
+
 /// With more missing arms than this, an arm for the rest is what a model wants
 const MOST_ARMS_SHOWN: usize = 3;
 
@@ -641,7 +835,7 @@ fn print(pattern: &Pat, ty: &Type) -> String {
             if parts.is_empty() {
                 return name;
             }
-            if parts.iter().all(|part| matches!(part, Pat::Any)) {
+            if parts.iter().all(|part| matches!(part, Pat::Any(_))) {
                 let names: Vec<&str> = fields.iter().map(|(name, _)| &**name).collect();
                 return format!("{name}({})", names.join(", "));
             }
@@ -661,7 +855,7 @@ fn print(pattern: &Pat, ty: &Type) -> String {
         Pat::Truth(value) => value.to_string(),
         Pat::Whole(value) => value.to_string(),
         Pat::Text(value) => format!("{value:?}"),
-        Pat::Any | Pat::Either(_) => "_".to_string(),
+        Pat::Any(_) | Pat::Either(_) => "_".to_string(),
     }
 }
 
@@ -700,7 +894,7 @@ fn missing(types: &[Type], above: &[Vec<&Pat>], row: &[&Pat], looks: &mut u32) -
     }
     // each head that the first place can have, with the types of what it holds
     let heads: Vec<(Pat, Vec<Type>)> = match first {
-        Pat::Any => match (cases(ty), ty) {
+        Pat::Any(_) => match (cases(ty), ty) {
             (Some(all), _) => all
                 .into_iter()
                 .enumerate()
@@ -731,16 +925,16 @@ fn missing(types: &[Type], above: &[Vec<&Pat>], row: &[&Pat], looks: &mut u32) -
     };
     // no row looks at this place, so its value does not matter
     let nobody_looks =
-        matches!(first, Pat::Any) && above.iter().all(|row| matches!(row[0], Pat::Any));
+        matches!(first, Pat::Any(_)) && above.iter().all(|row| matches!(row[0], Pat::Any(_)));
     if heads.is_empty() || nobody_looks {
         let above: Vec<Vec<&Pat>> = above
             .iter()
-            .filter(|row| matches!(row[0], Pat::Any))
+            .filter(|row| matches!(row[0], Pat::Any(_)))
             .map(|row| row[1..].to_vec())
             .collect();
         return match missing(rest_types, &above, rest, looks) {
             Search::Found(mut found) => {
-                found.insert(0, Pat::Any);
+                found.insert(0, Pat::Any(None));
                 Search::Found(found)
             }
             other => other,
@@ -793,7 +987,7 @@ fn spread<'p>(row: &[&'p Pat]) -> Vec<Vec<&'p Pat>> {
 /// The row behind a head, if its first pattern takes that head
 fn inside<'p>(head: &Pat, count: usize, row: &[&'p Pat]) -> Option<Vec<&'p Pat>> {
     let mut own: Vec<&Pat> = match (row[0], head) {
-        (Pat::Any, _) => vec![&Pat::Any; count],
+        (Pat::Any(_), _) => vec![&Pat::Any(None); count],
         (Pat::Case(tag, parts), Pat::Case(other, _)) if tag == other => parts.iter().collect(),
         (Pat::Truth(a), Pat::Truth(b)) if a == b => Vec::new(),
         (Pat::Whole(a), Pat::Whole(b)) if a == b => Vec::new(),

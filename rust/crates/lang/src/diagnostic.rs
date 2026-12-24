@@ -78,8 +78,8 @@ codes! {
     VerifiedDesign "verified_design"
     /// A `Result` that nobody looks at
     IgnoredFailure "ignored_failure"
-    /// A name for something that can have failed, and that nothing reads
-    UnreadFailure "unread_failure"
+    /// A name for something that a model has to use, such as a step that can have failed or a requirement, and that nothing reads
+    MustBeUsed "must_be_used"
     /// A value that nobody uses
     UnusedValue "unused_value"
     /// A block that has to end in a value
@@ -122,6 +122,8 @@ codes! {
     WholeTooLarge "whole_too_large"
     /// A place behind the end of a list
     BadIndex "bad_index"
+    /// A fit or a requirement about parts of the design that did not reach it
+    LostRequirement "lost_requirement"
     /// `ensure` that did not hold
     Refused "refused"
     /// More steps than a run may take
