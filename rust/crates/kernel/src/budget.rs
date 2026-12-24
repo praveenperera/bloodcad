@@ -141,8 +141,16 @@ impl SharedBudget {
     /// A thread that waits for others can take on a piece of some other run meanwhile, so its own
     /// budget comes back after each piece
     pub(crate) fn within<R>(&self, work: impl FnOnce() -> R) -> Result<R, ShapeError> {
+        self.lent_to(|| {
+            check_budget()?;
+            Ok(work())
+        })
+    }
+
+    /// Does a part of the work in this budget, also when a limit is reached. The work finds out by
+    /// itself then
+    pub(crate) fn lent_to<R>(&self, work: impl FnOnce() -> R) -> R {
         let _restore = Restore(WATCH.with(|w| w.replace(self.0.clone())));
-        check_budget()?;
-        Ok(work())
+        work()
     }
 }

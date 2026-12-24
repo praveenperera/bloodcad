@@ -3,9 +3,9 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-use super::Workshop;
 use super::merge::Slide;
 use super::outline::{Outline, Piece, Spot, facing_up, uncross};
+use super::{Looks, Workshop};
 use crate::boolean::cutout::ROUNDING;
 use crate::bounds::Bounds;
 use crate::clip::{Clipper, SCANNED, Seam, Weave, settle_joins};
@@ -73,8 +73,13 @@ impl Workshop<'_> {
         let mut found = Folds::None;
         let mut marks: Table<Triangle, u32> = Table::new();
         let mut number = 0;
-        for h in self.corners.ids() {
+        let old = self.gone.len();
+        let mut looks = Looks::default();
+        while let Some(h) = looks.next_side(&self.beside) {
             let mine = h.triangle();
+            if mine.row() >= old {
+                break;
+            }
             if self.gone[mine] {
                 continue;
             }
@@ -362,11 +367,15 @@ impl Workshop<'_> {
 
     /// Adds a new triangle, whose neighbors are still open
     fn push_triangle(&mut self, corners: [PointId; 3], name: FaceNumber) -> Triangle {
+        for p in corners {
+            self.loosen(p);
+        }
         self.corners.extend(corners);
         self.pair.extend([Side::new(0); 3]);
         self.gone.push(false);
         self.awake.push(true);
         self.changed.push(true);
+        self.beside.push(true);
         self.face.push(name)
     }
 
@@ -406,7 +415,7 @@ impl Workshop<'_> {
         let (b, c) = (self.corners[h1], self.corners[h.before()]);
         let fresh = self.push_triangle([vertex, b, c], self.face[h.triangle()]);
         let [first, second, third] = fresh.sides();
-        self.corners[h1] = vertex;
+        self.set_corner(h1, vertex);
         self.link(second, self.pair[h1]);
         self.link(h1, third);
         moved.insert(h1, second);
@@ -430,7 +439,7 @@ impl Workshop<'_> {
             let fan = self.fan(h);
             for &k in &fan {
                 done.insert(k);
-                self.corners[k] = id;
+                self.set_corner(k, id);
             }
             // the point can have moved to a place beside it
             self.rouse_around(&fan);

@@ -1,0 +1,317 @@
+//! How the parts lie on the plates
+
+use bloodcad_kernel::{Affine, Bounds, ShapeError, Solid, v3};
+
+use super::file::Filed;
+use super::relation::Relation;
+use super::{Outcome, TOUCH, box_gap, mm, unclear};
+use crate::fault::Fault;
+use crate::inexact::Reach;
+use crate::name::Name;
+use crate::part::{Brim, PartOptions, Supports};
+use crate::plates::{Laid, Spot};
+use crate::printer::Bed;
+use crate::report::{Answer, Limits, Subject, Verdict};
+use crate::text::{plain, settled, size_text};
+
+/// Parts on a plate closer than this may stick together, in mm
+const LEAST_PLATE_GAP: f64 = 1.0;
+
+/// The least gap between two parts on a plate that both ask for supports, in mm
+const LEAST_SUPPORTED_GAP: f64 = 6.0;
+
+/// A part may be larger than the bed by this much, which rounding takes, in mm
+const SLACK: f64 = 1e-6;
+
+/// Every answer that depends on where the parts lie: whether each part is on its bed, and whether
+/// those on one plate have room between them
+pub(crate) fn check_layout<'l>(
+    filed: &[Filed<'_>],
+    plates: impl ExactSizeIterator<Item = &'l [Laid]>,
+    bed: Bed,
+) -> Vec<Answer> {
+    let count = plates.len();
+    let mut answers = Vec::new();
+    for on_it in plates {
+        let mut there = Vec::new();
+        for &Laid { piece, spot } in on_it {
+            let f = &filed[piece];
+            match f.lying.moved(spot.map()) {
+                Ok(solid) => {
+                    let part = f.standing(solid.bounds(), spot.map());
+                    answers.push(f.check_bed(part, Some(spot), bed));
+                    there.push(OnPlate {
+                        name: &f.piece.name,
+                        options: &f.piece.options,
+                        bounds: solid.bounds(),
+                        solid,
+                    });
+                }
+                Err(e) => {
+                    let text = format!("it cannot be put on plate {}: {e}", spot.plate);
+                    answers.push(unclear(Subject::Bed, &[&f.piece.name], text));
+                }
+            }
+        }
+        if let Some(first) = on_it.first() {
+            check_plate(first.spot.plate, &there, &mut answers);
+        }
+    }
+    let word = if count == 1 { "plate" } else { "plates" };
+    let text = format!("the parts take {count} {word}");
+    answers.push(Answer::new(Subject::Plates, Verdict::Holds, text));
+    answers
+}
+
+/// The answers without a layout. Each part is looked at as if it lay in the middle of the bed
+pub(crate) fn check_without_layout(filed: &[Filed<'_>], why: &Fault, bed: Bed) -> Vec<Answer> {
+    let refused = Answer::new(Subject::Plates, Verdict::Fails, why.to_string());
+    let alone = filed.iter().map(|f| f.check_alone(bed));
+    alone.chain([refused]).collect()
+}
+
+/// How far a box reaches over the space of a printer, in mm. Below zero, it has that much room
+fn over_the_edge(b: Bounds, bed: Bed) -> f64 {
+    let [width, depth, height] = [bed.width, bed.depth, bed.height].map(|x| x.in_mm());
+    (b.high.x - width / 2.0)
+        .max(-b.low.x - width / 2.0)
+        .max(b.high.y - depth / 2.0)
+        .max(-b.low.y - depth / 2.0)
+        .max(b.high.z - height)
+}
+
+impl Filed<'_> {
+    /// The better of both turns, in the middle of the bed
+    fn check_alone(&self, bed: Bed) -> Answer {
+        let b = self.lying.bounds();
+        let to_middle = Affine::shift(v3(-b.center().x, -b.center().y, 0.0));
+        let quarter = Affine {
+            x: v3(0.0, 1.0, 0.0),
+            y: v3(-1.0, 0.0, 0.0),
+            ..Affine::IDENTITY
+        };
+        let half = b.size() * 0.5;
+        let centered = |x: f64, y: f64| Bounds {
+            low: v3(-x, -y, 0.0),
+            high: v3(x, y, b.high.z),
+        };
+        let as_it_is = (centered(half.x, half.y), to_middle);
+        let turned = (centered(half.y, half.x), to_middle.then(quarter));
+        let is_better = over_the_edge(turned.0, bed) < over_the_edge(as_it_is.0, bed);
+        let (there, map) = if is_better { turned } else { as_it_is };
+        self.check_bed(self.standing(there, map), None, bed)
+    }
+
+    /// The part where it stands on a plate, with the box around it there and the map to there
+    fn standing(&self, there: Bounds, map: Affine) -> Standing {
+        // only the solid as made knows which of its faces are from a grid
+        let made = &self.piece.lying;
+        let at_most = (made.most_grid_error() > 0.0).then(|| {
+            let Bounds { low, high } = Reach::of(made, map).most;
+            // it lies on the bed with the lowest place it has
+            Bounds {
+                low: v3(low.x, low.y, 0.0),
+                high: v3(high.x, high.y, high.z - low.z),
+            }
+        });
+        Standing { there, at_most }
+    }
+
+    /// How far the part sticks out of the space of the printer, as it lies on its plate
+    fn check_bed(&self, part: Standing, spot: Option<Spot>, bed: Bed) -> Answer {
+        let Standing { there, at_most } = part;
+        let over = over_the_edge(there, bed);
+        let over_at_most = at_most.map_or(over, |b| over_the_edge(b, bed));
+        let help = if over <= TOUCH { "" } else { self.advice(bed) };
+        let on_plate = spot.map_or(String::new(), |s| format!(" on plate {}", s.plate));
+        let [width, depth, height] = [bed.width, bed.depth, bed.height].map(|x| plain(x.in_mm()));
+        let text = format!(
+            "over the edge. The part is {}{on_plate}, and the bed {width} x {depth} mm, {height} mm high{help}",
+            size_text(there.size())
+        );
+        let parts = [&self.piece.name];
+        let answer = if over > TOUCH {
+            Outcome::Failed.answer(Subject::Bed, &parts, text)
+        } else if over_at_most > TOUCH {
+            let farther = settled(over_at_most);
+            unclear(
+                Subject::Bed,
+                &parts,
+                format!("{text}. A grid rounded some of its faces, so it may be {farther} mm over"),
+            )
+        } else {
+            Outcome::Passed.answer(Subject::Bed, &parts, text)
+        };
+        Answer {
+            measured: Some(mm(settled(over.max(0.0)))),
+            limits: Some(Limits::AtMost(mm(0.0))),
+            ..answer
+        }
+    }
+
+    /// What to do about a part that hangs over the bed, or nothing when another place on the plate
+    /// is enough
+    fn advice(&self, bed: Bed) -> &'static str {
+        let size = self.lying.bounds().size();
+        let [width, depth, height] = [bed.width, bed.depth, bed.height].map(|x| x.in_mm());
+        let fits = |x: f64, y: f64, slack: f64| x <= width + slack && y <= depth + slack;
+        let lies = |x: f64, y: f64, slack: f64| fits(x, y, slack) || fits(y, x, slack);
+        if size.z <= height + SLACK && lies(size.x, size.y, SLACK) {
+            return "";
+        }
+        // width, depth and height after the part tips over to one side or to the front
+        let tipped = [(size.z, size.y, size.x), (size.x, size.z, size.y)];
+        if tipped
+            .iter()
+            .any(|&(x, y, z)| z <= height && lies(x, y, 0.0))
+        {
+            ". It has room another way up, which `print` gives it"
+        } else {
+            ". It has no room along the sides of the bed, whichever side is down. A `split` part is cut into pieces"
+        }
+    }
+}
+
+/// Where a part stands on a plate
+struct Standing {
+    /// The box around it
+    there: Bounds,
+    /// The box that it cannot leave when a grid rounded some of its faces
+    at_most: Option<Bounds>,
+}
+
+/// A part that lies on a plate
+struct OnPlate<'a> {
+    name: &'a Name,
+    options: &'a PartOptions,
+    solid: Solid,
+    bounds: Bounds,
+}
+
+/// Why two parts on a plate need a gap
+#[derive(Clone, Copy)]
+enum PlateNeed {
+    Apart,
+    /// The supports of both must not run into each other
+    Supports,
+    /// Room for the brims, in mm
+    Brims(f64),
+}
+
+impl PlateNeed {
+    fn of(a: &PartOptions, b: &PartOptions) -> Self {
+        let asks =
+            |o: &PartOptions| matches!(o.supports, Some(Supports::Everywhere | Supports::FromBed));
+        let brim = |o: &PartOptions| match o.brim {
+            Some(Brim::Width(wide)) => wide.in_mm(),
+            Some(Brim::Auto | Brim::Off) | None => 0.0,
+        };
+        let most = if asks(a) && asks(b) {
+            Self::Supports
+        } else {
+            Self::Apart
+        };
+        let brims = settled(brim(a) + brim(b));
+        if brims > most.gap() {
+            Self::Brims(brims)
+        } else {
+            most
+        }
+    }
+
+    /// In mm
+    fn gap(self) -> f64 {
+        match self {
+            Self::Apart => LEAST_PLATE_GAP,
+            Self::Supports => LEAST_SUPPORTED_GAP,
+            Self::Brims(mm) => mm,
+        }
+    }
+
+    fn why(self) -> &'static str {
+        match self {
+            Self::Apart => "They may stick together when they are too close",
+            Self::Supports => {
+                "Both ask for supports, whose lines may run into each other there. A slicer then refuses the plate"
+            }
+            Self::Brims(_) => {
+                "The brims that they ask for need that much. One ends where the next part or its brim begins, and then holds less"
+            }
+        }
+    }
+}
+
+/// Two parts of a plate with a gap between them
+#[derive(Clone, Copy)]
+struct Neighbors<'a> {
+    gap: f64,
+    need: PlateNeed,
+    parts: [&'a Name; 2],
+}
+
+impl Neighbors<'_> {
+    /// How much wider the gap is than it has to be, in mm
+    fn spare(&self) -> f64 {
+        self.gap - self.need.gap()
+    }
+}
+
+/// Compares the parts on one plate, and tells about the two with the least room to spare
+fn check_plate(plate: usize, all: &[OnPlate<'_>], answers: &mut Vec<Answer>) {
+    let mut closest: Option<Neighbors<'_>> = None;
+    // two parts that touch are told at once, and the search goes on for more of them
+    let mut is_touching = false;
+    for (i, a) in all.iter().enumerate() {
+        for b in &all[i + 1..] {
+            let need = PlateNeed::of(a.options, b.options);
+            let near = box_gap(a.bounds, b.bounds);
+            let is_far = closest.is_some_and(|c| near - need.gap() >= c.spare());
+            if is_touching && near >= 0.0 || is_far {
+                continue;
+            }
+            let parts = [a.name, b.name];
+            let found: Result<Relation, ShapeError> = Relation::of(&a.solid, &b.solid);
+            match found {
+                Ok(Relation::Apart { gap }) => {
+                    let next = Neighbors { gap, need, parts };
+                    if !is_touching && closest.is_none_or(|c| next.spare() < c.spare()) {
+                        closest = Some(next);
+                    }
+                }
+                Ok(met) => {
+                    is_touching = true;
+                    closest = None;
+                    let place = format!(
+                        "on plate {plate}. Without `plate`, a part goes where there is room"
+                    );
+                    answers.extend(met.fault(Subject::PlateGap, parts, &place));
+                }
+                Err(e) => {
+                    is_touching = true;
+                    closest = None;
+                    let text = format!("the two cannot be compared on plate {plate}: {e}");
+                    answers.push(unclear(Subject::PlateGap, &parts, text));
+                }
+            }
+        }
+    }
+    let Some(Neighbors { gap, need, parts }) = closest else {
+        return;
+    };
+    let outcome = if settled(gap) >= need.gap() {
+        Outcome::Passed
+    } else if gap > TOUCH {
+        Outcome::Warned
+    } else {
+        Outcome::Failed
+    };
+    let text = format!(
+        "between the two closest parts on plate {plate}. {}",
+        need.why()
+    );
+    answers.push(Answer {
+        measured: Some(mm(settled(gap))),
+        limits: Some(Limits::AtLeast(mm(need.gap()))),
+        ..outcome.answer(Subject::PlateGap, &parts, text)
+    });
+}

@@ -90,7 +90,7 @@ impl Workshop<'_> {
         let g = self.pair[h];
         let end = self.corners[h.after()];
         for &k in fan {
-            self.corners[k] = end;
+            self.set_corner(k, end);
         }
         self.gone[h.triangle()] = true;
         self.gone[g.triangle()] = true;
@@ -119,7 +119,7 @@ impl Workshop<'_> {
             })
             .collect();
         for (&k, &far) in live.iter().zip(&across) {
-            self.pair[k] = far;
+            self.pair_up(k, far);
         }
         self.rouse_around(fan);
         for &k in &live {

@@ -585,3 +585,47 @@ fn a_file_refuses_what_its_numbers_cannot_hold() {
         Some(FileError::FoldedTriangles)
     );
 }
+
+#[test]
+fn many_solids_join_and_cut_in_one_step() {
+    let spread = |count: u32, step: f64| -> Vec<Solid> {
+        (0..count)
+            .map(|i| cube(2.0, step * f64::from(i), 0.0, 0.0))
+            .collect()
+    };
+    let join = |all: &[Solid]| Solid::join_all(&all.iter().collect::<Vec<_>>());
+    let bar = join(&spread(5, 1.5)).unwrap();
+    assert_near(bar.volume(), 32.0, 1e-9);
+    assert_sound(&bar);
+    assert_eq!(bar.shell_count(), 1);
+    // cubes that share a whole face
+    let flush = join(&spread(4, 2.0)).unwrap();
+    assert_near(flush.volume(), 32.0, 1e-9);
+    let apart = join(&spread(3, 5.0)).unwrap();
+    assert_eq!(apart.shell_count(), 3);
+
+    let plate = centered(20.0, 4.0, 1.0);
+    let pins = [-6.0, -2.0, 2.0, 6.0].map(|x| {
+        let options = RoundOptions {
+            at: v3(x, 0.0, -3.0),
+            ..RoundOptions::default()
+        };
+        cylinder(0.5, 9.0, options).unwrap()
+    });
+    let holed = plate.cut_all(&pins.each_ref()).unwrap();
+    assert_eq!(holed.euler(), 2 - 8);
+    assert_sound(&holed);
+    // row by row, the first four and the last one meet at the end
+    let five = spread(5, 1.5);
+    let pairs = [&five[0..2], &five[2..4]].map(|p| p[0].union(&p[1]).unwrap());
+    let by_hand = pairs[0].union(&pairs[1]).unwrap().union(&five[4]).unwrap();
+    assert!(bar.is_same_as(&by_hand));
+
+    assert!(plate.cut_all(&[]).unwrap().is_same_as(&plate));
+    let kind = |made: Made| made.unwrap_err().kind;
+    assert_eq!(kind(Solid::join_all(&[])), ShapeErrorKind::Nothing);
+    assert_eq!(
+        kind(cube(1.0, 0.0, 0.0, 0.0).cut_all(&[&plate])),
+        ShapeErrorKind::Nothing
+    );
+}

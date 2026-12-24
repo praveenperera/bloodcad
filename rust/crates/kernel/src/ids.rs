@@ -68,16 +68,6 @@ macro_rules! three_sides {
                 }
             }
 
-            /// The side before it in the same triangle
-            #[inline]
-            pub fn before(self) -> Self {
-                if self.0.is_multiple_of(3) {
-                    Self(self.0 + 2)
-                } else {
-                    Self(self.0 - 1)
-                }
-            }
-
             /// 0, 1 or 2 within its triangle
             #[inline]
             pub(crate) fn place(self) -> usize {
@@ -105,6 +95,18 @@ pub(crate) use three_sides;
 
 three_sides!(Triangle, Side);
 
+impl Side {
+    /// The side before it in the same triangle
+    #[inline]
+    pub fn before(self) -> Self {
+        if self.0.is_multiple_of(3) {
+            Self(self.0 + 2)
+        } else {
+            Self(self.0 - 1)
+        }
+    }
+}
+
 /// A list whose rows are numbered by one kind of [`Id`], so that the number of a side cannot pick a
 /// triangle
 pub struct Table<I, T> {
@@ -129,6 +131,11 @@ impl<I: Id, T> Table<I, T> {
         T: Clone,
     {
         Self::from(vec![value; rows])
+    }
+
+    /// Makes room for so many more rows
+    pub(crate) fn reserve(&mut self, rows: usize) {
+        self.rows.reserve(rows);
     }
 
     /// Adds a row and gives its number
@@ -203,6 +210,41 @@ impl<I: Id, T> Table<I, T> {
     /// Another value for each row
     pub fn map<U>(&self, f: impl FnMut(&T) -> U) -> Table<I, U> {
         Table::from(self.rows.iter().map(f).collect::<Vec<_>>())
+    }
+}
+
+impl<I: Id> Table<I, bool> {
+    /// The numbers of the rows that hold `true`, in order. Quick where they are few
+    pub(crate) fn marked(&self) -> impl Iterator<Item = I> {
+        let mut from = 0;
+        std::iter::from_fn(move || {
+            let row = self.next_marked(from)?;
+            from = row + 1;
+            Some(I::new(row))
+        })
+    }
+
+    /// The first row from number `from` on that holds `true`
+    pub(crate) fn next_marked(&self, from: usize) -> Option<usize> {
+        // looking at many rows at once skips those without a mark several times faster
+        const AT_ONCE: usize = 64;
+        let mut row = from;
+        loop {
+            let rest = self.rows.get(row..)?;
+            match rest.first_chunk::<AT_ONCE>() {
+                Some(some) if !some.iter().fold(false, |any, &is| any | is) => row += AT_ONCE,
+                _ => {
+                    let near = &rest[..rest.len().min(AT_ONCE)];
+                    if near.is_empty() {
+                        return None;
+                    }
+                    if let Some(k) = near.iter().position(|&is| is) {
+                        return Some(row + k);
+                    }
+                    row += near.len();
+                }
+            }
+        }
     }
 }
 

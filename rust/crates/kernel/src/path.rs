@@ -204,7 +204,7 @@ impl Path {
 }
 
 /// Mirrors at the line through a point along a unit direction
-fn mirror_at(through: V2, d: V2) -> Affine2 {
+pub(crate) fn mirror_at(through: V2, d: V2) -> Affine2 {
     // columns of the reflection 2 d dᵀ - 1
     let x = v2(2.0 * d.x * d.x - 1.0, 2.0 * d.x * d.y);
     let y = v2(2.0 * d.x * d.y, 2.0 * d.y * d.y - 1.0);
