@@ -207,16 +207,26 @@ fn assert_error_covers(s: &Solid, kept: &Covered, side: ReachSide, made: &Walled
     assert!(tried > 1000, "only {tried} places");
 }
 
+/// Checks that no place on the end of a wall is farther off than it says
+///
+/// Where the turned block comes through the open top, planes meet that end the wall over different
+/// faces
+#[track_caller]
+fn assert_end_covered(turn: f64, what: WallUse) {
+    let s = turned_blocks(turn);
+    let kept = below_top(&s);
+    let made = s.layer_on_grid(&kept, what, 1.2, Some(0.5)).unwrap();
+    assert_error_covers(&s, &kept, what.side(), &made);
+}
+
 #[test]
 fn no_place_on_the_end_of_a_wall_is_farther_off_than_it_says() {
-    // where the turned block comes through the open top, planes meet that end the wall over
-    // different faces
-    for (k, what) in [(2.0, WallUse::Wall), (11.0, WallUse::Around)] {
-        let s = turned_blocks(k);
-        let kept = below_top(&s);
-        let made = s.layer_on_grid(&kept, what, 1.2, Some(0.5)).unwrap();
-        assert_error_covers(&s, &kept, what.side(), &made);
-    }
+    assert_end_covered(2.0, WallUse::Wall);
+}
+
+#[test]
+fn no_place_on_the_end_of_a_wall_around_a_part_is_farther_off_than_it_says() {
+    assert_end_covered(11.0, WallUse::Around);
 }
 
 #[test]

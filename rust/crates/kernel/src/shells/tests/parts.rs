@@ -36,7 +36,7 @@ fn a_shell_of_a_pipe_with_a_slanted_branch() {
         slanted_branch(1.2).volume(),
         30.0,
     );
-    let wall = held(&s, &open, WallUse::Wall, [1.2, 0.3], None);
+    let wall = held(&s, &open, WallUse::Wall, [1.2, 0.4], None);
     assert_good(&wall);
     assert_near(wall.solid.volume(), shell.volume(), 0.01 * shell.volume());
 }
@@ -44,7 +44,7 @@ fn a_shell_of_a_pipe_with_a_slanted_branch() {
 #[test]
 fn an_offset_of_a_pipe_with_a_slanted_branch() {
     let s = slanted_branch(0.0);
-    let less = held(&s, &s.all_kept(), WallUse::Shrunk, [1.2, 0.3], None);
+    let less = held(&s, &s.all_kept(), WallUse::Shrunk, [1.2, 0.4], None);
     assert_good(&less);
     // the shrunk part ends 1.2 mm below the open top
     let bounds = less.solid.bounds();
