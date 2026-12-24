@@ -26,7 +26,7 @@ cargo build --locked --release --target "$target" "$@"
 
 name=$program-$version-$system
 rm -rf "target/pack/$name"*
-papers papers --target "$target" "$@" --value "product=$product" --value "program=$program" --value "version=$version" \
+papers papers --target "$target" "$@" --value "product=$product" --value "program=$program" --value "version=$version" --value "repository=$repository" \
   --value "target=$target" --value "commit=$commit" --value "compiler=$(rustc --version)" "target/pack/$name"
 for one in $programs; do
   case $system in windows-*) one=$one.exe ;; esac
