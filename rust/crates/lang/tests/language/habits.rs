@@ -593,3 +593,18 @@ fn a_whole_number_from_a_division_is_told_div() {
     let line = "let digits = if condition { [7] } else { [17 / 10, 17 % 10] }\ndbg(digits)";
     assert_eq!(errors(line), []);
 }
+
+#[test]
+fn a_name_whose_value_cannot_be_read_says_nothing_more() {
+    // calls of the SDK have some of these names too, and must not be meant
+    for lines in [
+        "let on = |r| r * 2\n    dbg(on(5mm))",
+        "let on = |r: Length| {\n        r * 2\n    }\n    dbg([on(5mm), on(6mm)])",
+        "let turned = r => r * 2\n    dbg(turned(5mm).mm())",
+        "let area = 5mm as Float\n    dbg(area * 2 + 1mm)",
+    ] {
+        let told = errors(lines);
+        assert_eq!(told.len(), 1, "{lines}: {told:?}");
+        assert_eq!(told[0].0, Code::ForeignSyntax, "{lines}: {told:?}");
+    }
+}
