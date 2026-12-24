@@ -362,17 +362,24 @@ fn parts_of_another_solid_are_refused() {
 }
 
 #[test]
-fn triangles_without_a_recorded_surface_are_refused_with_their_place() {
+fn triangles_without_a_recorded_surface_are_grouped_by_what_they_show() {
     let coarse = Tolerance::new(5.0, 45.0).unwrap();
     let pin: Solid = raised(Loop::circle(3.0).unwrap(), 10.0, coarse);
     let unknown = pin.with_faces_by_angle(50.0).unwrap();
-    let e = unknown.topology().unwrap_err();
-    assert_eq!(e.kind, InspectErrorKind::Unrecorded);
-    assert!(
-        e.place
-            .is_some_and(|p| (v2(p.x, p.y).len() - 3.0).abs() < 1e-9)
-    );
-    // a run that was asked to stop groups nothing
+    let (known, fitted) = (pin.topology().unwrap(), unknown.topology().unwrap());
+    // the same three faces have two round edges, or one for each side of the coarse circle
+    assert_eq!((known.faces().len(), known.edges().len()), (3, 2));
+    assert_eq!(fitted.faces().len(), 3);
+    assert!(fitted.edges().len() > 2);
+    let edge = fitted.edges().iter().next().unwrap();
+    let corner = fitted.vertices().iter().next().unwrap();
+    assert_eq!(kind_of(known.ends_of(edge)), InspectErrorKind::Foreign);
+    assert_eq!(kind_of(known.edges_at(corner)), InspectErrorKind::Foreign);
+}
+
+#[test]
+fn a_run_that_was_asked_to_stop_groups_nothing() {
+    let pin = cylinder(3.0, 10.0, RoundOptions::default()).unwrap();
     let stopped = Budget {
         stop: Some(Arc::new(AtomicBool::new(true))),
         ..Budget::default()

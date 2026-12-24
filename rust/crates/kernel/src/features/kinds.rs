@@ -162,7 +162,7 @@ impl HoleEnd {
 }
 
 impl OutlineShape {
-    fn size(self) -> f64 {
+    pub(super) fn size(self) -> f64 {
         match self {
             Self::Regular { across, .. } => across,
             Self::Rectangle { width, .. } | Self::Other { width, .. } => width,
@@ -347,7 +347,10 @@ impl fmt::Display for FeatureKind {
                 } else {
                     write!(f, "blind, {deep} mm deep")?;
                 }
-                write!(f, "{mouth}{floor}")
+                match (mouth, floor) {
+                    (HoleEnd::Closed, HoleEnd::Closed) => f.write_str(", closed at both ends"),
+                    _ => write!(f, "{mouth}{floor}"),
+                }
             }
             Self::Boss { radius, height } => {
                 write!(f, "boss, {} mm, {} mm high", Mm(2.0 * radius), Mm(height))

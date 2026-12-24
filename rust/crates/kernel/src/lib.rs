@@ -7,10 +7,12 @@
 //! place
 
 mod affine;
+mod around;
 mod ball;
 mod boolean;
 mod bounds;
 mod budget;
+mod bulge;
 mod chosen;
 mod clip;
 mod curve;
@@ -24,8 +26,11 @@ mod features;
 mod field;
 mod file_mesh;
 mod flat_face;
+mod flat_hull;
 mod fold;
 mod font;
+mod frame;
+mod freeform;
 mod gap;
 mod ids;
 mod implicit;
@@ -35,8 +40,10 @@ mod mass;
 mod mesh;
 mod moments;
 mod nearest;
+mod order;
 mod paint;
 mod path;
+mod placement;
 mod plane;
 mod plane_fit;
 mod primitive;
@@ -47,6 +54,7 @@ mod proofs;
 mod region;
 mod section;
 mod sheet;
+mod shown;
 mod side;
 #[expect(
     dead_code,
@@ -56,6 +64,7 @@ mod skin;
 mod slide;
 mod solid;
 mod sound;
+mod stretch;
 mod surface;
 mod sweep;
 mod tangle;
@@ -67,14 +76,18 @@ mod tolerance;
 mod topology;
 mod tree;
 pub mod trig;
+mod trimmed;
 mod vector;
+mod walls;
 mod winding;
+mod wire;
 
 pub use affine::{Affine, Affine2};
 pub use ball::InnerBall;
 pub use boolean::{Look, Operation};
 pub use bounds::{Bounds, Bounds2};
 pub use budget::{Budget, Limit, check_budget};
+pub use bulge::LOFT_BULGE;
 pub use chosen::{ChosenEdges, ChosenFaces};
 pub use curve::{Curve, CurveKind, OnCurve, Shared};
 pub use detail::{
@@ -97,6 +110,14 @@ pub use file_mesh::{FileError, FileMesh};
 pub use flat_face::triangles_of_face;
 pub use fold::find_fold;
 pub use font::{Font, FontError};
+pub use frame::{
+    BarRadius, FrameBodies, FrameError, FrameErrorKind, FrameOptions, frame, rod, rod_lean,
+};
+pub use freeform::error::{FreeformError, FreeformErrorKind};
+pub use freeform::{
+    ControlOptions, FreePatch, FreeSurface, GuidedLoftOptions, LineEnds, LoftEnd, PatchOptions,
+    SurfaceOptions, SurfaceSpot, WallSide,
+};
 pub use gap::{Closest, Meeting, triangle_gap2};
 pub use ids::{Id, PointId, Side, Table, Triangle};
 pub use implicit::graded::{Graded, Ramp};
@@ -112,6 +133,7 @@ pub use path::{
     Arrival, Chain, ChainPen, Corner, CornerCut, EllipseOptions, Loop, Path, RectanglePosition,
     SmoothOptions, polyside_inner_radius, toward,
 };
+pub use placement::{Placement, PlacementError};
 pub use plane::{Axis, Direction, Plane, PlaneName};
 pub use primitive::{
     BoxPosition, RingOptions, RoundOptions, block, cone, cylinder, ellipsoid, sphere, torus,
@@ -122,10 +144,12 @@ pub use printing::{
 };
 pub use profile::Profile;
 pub use sheet::Sheet;
+pub use shown::{FoundSurface, Sureness};
 pub use side::PointSide;
 pub use skin::{FaceOutline, Skin, SkinError, SkinErrorKind};
 pub use slide::{Slide, SlideError};
 pub use solid::{ClosedSurface, Solid};
+pub use stretch::{StretchError, StretchErrorKind};
 pub use surface::Surface;
 pub use sweep::{Section, extrude, loft, revolve};
 pub use text::{
@@ -139,4 +163,11 @@ pub use topology::{
     Miss, NearMiss, Outlines, Rule, SIZE_SLACK, Size, SizeGap, SolidSummary, Test, Topology,
     Vertex, VertexFinder, VertexId, VertexRule,
 };
+pub use trimmed::error::{TrimmedError, TrimmedErrorKind};
+pub use trimmed::{
+    CornerNumber, EdgeCurve, EdgeNumber, EdgeSpline, EdgeUse, SurfaceSpline, SweptSpline,
+    TrimmedBody, TrimmedEdge, TrimmedFace, TrimmedSurface,
+};
 pub use vector::{ORIGIN, V2, V3, v2, v3};
+pub use walls::{Span, Taper, Thinnest};
+pub use wire::{Hand, SpaceCurve, TurnOptions, Wire};

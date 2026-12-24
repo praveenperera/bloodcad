@@ -30,6 +30,7 @@ use faces::FaceGroups;
 
 pub use curvature::Curvature;
 pub use edges::{Edge, EdgeKind, Vertex};
+pub(crate) use faces::FACE_FLAT;
 pub use faces::Face;
 pub use finder::{
     EdgeFinder, EdgeRule, EdgeShape, FaceFinder, FaceRule, FaceShape, Finder, FinderOrder,
@@ -114,7 +115,7 @@ impl Solid {
         let FaceGroups {
             all: groups,
             face_of,
-        } = self.group_faces()?;
+        } = self.group_faces();
         let traced = edges::Borders::new(self, &groups, &face_of).trace();
         // the same faces can have other edges between them, when their surfaces are known in one
         // case only

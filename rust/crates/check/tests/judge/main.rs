@@ -11,5 +11,6 @@ mod meshes;
 mod planted;
 mod shapes;
 mod skins;
+mod truth;
 mod walls;
 mod ways;

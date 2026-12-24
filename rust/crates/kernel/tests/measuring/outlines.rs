@@ -1,14 +1,15 @@
 use std::f64::consts::{PI, TAU};
 
 use bloodcad_kernel::{
-    Affine, Direction, Drawing, FaceOutline, Loop, Profile, RectanglePosition, RingOptions,
+    Affine, Direction, Drawing, FaceOutline, Loop, ORIGIN, Profile, RectanglePosition, RingOptions,
     RoundOptions, SkinErrorKind, Solid, Tolerance, V2, V3, cone, cylinder, extrude, revolve,
     sphere,
     trig::{asin, sin_cos_degrees},
     v2, v3,
 };
 
-use crate::support::{around, assert_near, raised, rod, shifted, stood};
+use crate::files::stored;
+use crate::support::{around, assert_near, raised, rod, rounded_bar, shifted, stood};
 
 fn upright(radius: f64, height: f64) -> Solid {
     cylinder(radius, height, RoundOptions::default()).unwrap()
@@ -292,12 +293,64 @@ fn a_place_without_one_flat_or_rolled_face_is_refused_there() {
     let tip = cone(5.0, 0.0, 8.0, RoundOptions::default()).unwrap();
     let tip = kind_at(&tip, v3(0.0, 0.0, 8.0), Direction::X);
     assert_eq!(tip, SkinErrorKind::NoDirection);
-    // a round side that a file knows only by its facets
+    // a file shows the surface of a round side, and none with a name for an oval one
     let coarse = Tolerance::new(5.0, 45.0).unwrap();
     let pin = raised(Loop::circle(3.0).unwrap(), 10.0, coarse);
     let file = pin.with_faces_by_angle(50.0).unwrap();
-    let unknown = kind_at(&file, v3(3.0, 0.0, 5.0), Direction::Z);
+    let side = file.skin_at(v3(3.0, 0.0, 5.0), Direction::Z).unwrap();
+    assert_near(side.turn_length().unwrap(), TAU * 3.0, 1e-9);
+    let oval = raised(Loop::ellipse(6.0, 3.0).unwrap(), 10.0, Tolerance::default());
+    let file = oval.with_faces_by_angle(50.0).unwrap();
+    let unknown = kind_at(&file, v3(6.0, 0.0, 5.0), Direction::Z);
     assert_eq!(unknown, SkinErrorKind::Unrecorded);
     let nowhere = part.skin_at(v3(f64::NAN, 0.0, 0.0), Direction::Y);
     assert_eq!(nowhere.unwrap_err().kind, SkinErrorKind::OffSurface);
+}
+
+#[test]
+fn a_file_gives_the_wall_of_a_hole_and_a_rod_the_skin_that_they_were_built_with() {
+    let hole = rod(10.0, 40.0, ORIGIN, Direction::Z);
+    let tube = around(30.0, 30.0, 20.0, ORIGIN).cut(&hole).unwrap();
+    let pin = rod(8.0, 20.0, ORIGIN, Direction::Z);
+    for (part, radius) in [(tube, 10.0), (pin, 8.0)] {
+        let at = v3(radius, 0.0, 3.0);
+        let built = part.skin_at(at, Direction::Z).unwrap();
+        let shown = stored(&part).skin_at(at, Direction::Z).unwrap();
+        assert_near(shown.turn_length().unwrap(), TAU * radius, 1e-9);
+        for p in [v2(0.0, 0.0), v2(2.0, 1.0), v2(-3.0, 2.0)] {
+            for height in [0.0, 0.5] {
+                let off = shown.place(p, height) - built.place(p, height);
+                assert_near(off.len(), 0.0, 1e-9);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_file_gives_a_round_corner_the_outline_of_its_own_and_not_of_the_walls_beside_it() {
+    // by its angles alone, all of the side is one smooth face
+    let bar = rounded_bar(10.0, 6.0, 2.0, 5.0, Tolerance::default());
+    let at = v3(8.0 + 2f64.sqrt(), 4.0 + 2f64.sqrt(), 2.0);
+    let read = stored(&bar);
+    let built = bar.face_outline_at(at, Direction::Z).unwrap();
+    let shown = read.face_outline_at(at, Direction::Z).unwrap();
+    for o in [built, shown] {
+        let b = o.outline().bounds();
+        assert_near(b.width(), TAU * 2.0 / 4.0, 1e-5);
+        assert_near(b.height(), 5.0, 1e-9);
+    }
+}
+
+#[test]
+fn a_ball_from_a_file_takes_a_skin_from_pole_to_pole() {
+    let ball = sphere(10.0, RingOptions::default()).unwrap();
+    let at = v3(10.0, 0.0, 0.0);
+    let built = ball.whole_skin_at(at, Direction::Z).unwrap();
+    let shown = stored(&ball).whole_skin_at(at, Direction::Z).unwrap();
+    assert_near(shown.length, built.length, 1e-6);
+    assert_near(built.length, TAU * 5.0, 0.1);
+    for p in [v2(0.0, 0.0), v2(2.0, 1.0), v2(-3.0, 8.0)] {
+        let off = shown.skin.place(p, 0.5) - built.skin.place(p, 0.5);
+        assert_near(off.len(), 0.0, 1e-6);
+    }
 }

@@ -3,6 +3,7 @@
 use std::f64::consts::PI;
 
 use crate::asking::{cup, expect_right, expect_told, expect_wrong, lathe, shifted, told, wrongs};
+use crate::dice::Dice;
 use crate::shapes::{P, Shape, all, block, moved};
 
 const CUBE: [f64; 3] = [10.0; 3];
@@ -46,7 +47,7 @@ volume 3300 to 4300",
             ),
             (
                 "free pin slide 0 0 -2",
-                "pin slide 0, 0, -2: pin runs into cup after 0.55 mm, at 3.742, -0.618, 2.995",
+                "pin slide 0, 0, -2: pin runs into cup after 0.519 mm, at 3.742, -0.618, 2.995",
             ),
             (
                 "free pin turn 360 around z 0 0 min 0.3",
@@ -292,12 +293,12 @@ fn a_slide_finds_a_thin_nose_anywhere_on_its_way() {
     }
 }
 
-/// When two boxes begin to overlap by 0.01 mm along all axes, as a share of a slide of the first one, and until when
-fn overlap_of(a: [P; 2], b: [P; 2], slide: P) -> Option<(f64, f64)> {
+/// The share of a slide of the first of two boxes at which they begin to overlap by so much along all axes
+fn overlap_of(a: [P; 2], b: [P; 2], slide: P, deep: f64) -> Option<f64> {
     let (mut from, mut to) = (0.0_f64, 1.0_f64);
     for k in 0..3 {
         // both ends have to reach that far into each other
-        let (ahead, behind) = (b[0][k] - a[1][k] + 0.01, b[1][k] - a[0][k] - 0.01);
+        let (ahead, behind) = (b[0][k] - a[1][k] + deep, b[1][k] - a[0][k] - deep);
         if slide[k] == 0.0 {
             if ahead > 0.0 || behind < 0.0 {
                 return None;
@@ -307,7 +308,7 @@ fn overlap_of(a: [P; 2], b: [P; 2], slide: P) -> Option<(f64, f64)> {
             (from, to) = (from.max(p.min(q)), to.min(p.max(q)));
         }
     }
-    (from < to).then_some((from, to))
+    (from < to).then_some(from)
 }
 
 #[test]
@@ -344,10 +345,11 @@ fn a_box_never_slides_through_another_one_and_may_slide_along_it() {
         let long = slide.iter().map(|x| x * x).sum::<f64>().sqrt();
         let [x, y, z] = slide;
         let way = format!("sled slide {x} {y} {z}");
-        match overlap_of(boxes[0], boxes[1], slide) {
-            // a contact that is over within one step can be missed
-            Some((from, to)) if (to - from) * long < 0.15 => {}
-            Some((from, _)) => {
+        let overlap = |deep: f64| overlap_of(boxes[0], boxes[1], slide, deep);
+        match overlap(0.01) {
+            // between two looks a little more than what counts can pass
+            Some(_) if overlap(0.0201).is_none() => {}
+            Some(from) => {
                 hits += 1;
                 expect_right(
                     &parts,
@@ -411,4 +413,79 @@ fn how_fine_the_triangles_are_does_not_decide_what_stops_a_turn() {
             &["FAIL ", "arm runs into post"],
         );
     }
+}
+
+/// The same surface with each triangle in four
+pub fn finer(shape: &Shape) -> Shape {
+    let middle = |a: P, b: P| [0, 1, 2].map(|k| (a[k] + b[k]) / 2.0);
+    shape
+        .iter()
+        .flat_map(|&[a, b, c]| {
+            let (ab, bc, ca) = (middle(a, b), middle(b, c), middle(c, a));
+            [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]]
+        })
+        .collect()
+}
+
+#[test]
+fn a_blade_on_its_way_meets_what_it_meets_at_fixed_places() {
+    const LOOKS: usize = 300;
+    let mut dice = Dice(5);
+    let mut between = |low: f64, high: f64| low + (high - low) * dice.roll(10_001) as f64 / 1e4;
+    let (mut hits, mut misses) = (0, 0);
+    for round in 0..60 {
+        // two thin blades that lean, each somewhere between 15 and 30 mm from the axis
+        let mut blade = || {
+            let size = [between(4.0, 12.0), between(0.2, 0.8), between(2.0, 8.0)];
+            let (lean, turn) = (between(-60.0, 60.0), between(0.0, 180.0));
+            let at = [between(15.0, 30.0), between(-3.0, 3.0), between(-4.0, 4.0)];
+            let (s, c) = (lean * PI / 180.0).sin_cos();
+            let own = moved(&block(size, size.map(|x| -x / 2.0)), |[x, y, z]| {
+                [x, y * c - z * s, y * s + z * c]
+            });
+            shifted(&spun(&own, turn), at)
+        };
+        let (mut a, mut b) = (blade(), spun(&blade(), 100.0));
+        for _ in 0..round % 3 {
+            (a, b) = (finer(&a), finer(&b));
+        }
+        let parts = [("a", a), ("b", b)];
+        let rise = [0.0, 3.0][round % 2];
+        let way = |share: f64| {
+            let (turn, rise) = (180.0 * share, rise * share);
+            format!("a turn {turn} around z 0 0 slide 0 0 {rise}")
+        };
+        let mut poses = "gap a b min 0\n".to_owned();
+        for k in 1..=LOOKS {
+            poses += &format!("gap a b min 0 when {}\n", way(k as f64 / LOOKS as f64));
+        }
+        let meets: Vec<bool> = told(&parts, &poses)
+            .lines()
+            .filter(|l| l.contains(" gap a b min 0"))
+            .map(|l| l.starts_with("FAIL"))
+            .collect();
+        assert_eq!(meets.len(), LOOKS + 1);
+        if meets[0] {
+            continue;
+        }
+        let (free, stopped) = (
+            format!("free {}", way(1.0)),
+            format!("stopped {}", way(1.0)),
+        );
+        // what shares a place at two looks in a row does it for some tenths of a mm
+        if let Some(k) = meets.windows(2).position(|w| w[0] && w[1]) {
+            hits += 1;
+            let most = 180.0 * k as f64 / LOOKS as f64;
+            expect_right(&parts, &format!("{stopped} after 0 to {}", most + 0.01));
+            expect_told(&parts, &free, &["FAIL ", "a runs into b"]);
+        } else if !meets.contains(&true) {
+            // nothing, or a contact between two looks. There both have to say where, and be right
+            let said = told(&parts, &stopped);
+            if said.contains("nothing stops it") {
+                misses += 1;
+                expect_right(&parts, &free);
+            }
+        }
+    }
+    assert!(hits > 20 && misses > 10, "{hits} and {misses}");
 }

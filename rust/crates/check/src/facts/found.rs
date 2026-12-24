@@ -11,6 +11,8 @@ use crate::text::{brief, spot};
 pub(super) enum Finding {
     Right(String),
     Wrong(String),
+    /// Nobody knows, and why
+    Untold(String),
 }
 
 impl Finding {
@@ -23,10 +25,25 @@ impl Finding {
     }
 }
 
+/// The answer to a fact
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Verdict {
+    Holds,
+    Fails,
+    /// Nothing says that it is wrong, and it is not proven either
+    Untold,
+}
+
+impl Verdict {
+    pub(super) fn of(holds: bool) -> Self {
+        if holds { Self::Holds } else { Self::Fails }
+    }
+}
+
 /// What a fact found at all of its places
 #[derive(Clone, Debug)]
 pub(super) struct Found {
-    pub holds: bool,
+    pub verdict: Verdict,
     pub said: String,
     /// More about what is wrong
     pub notes: Vec<String>,
@@ -43,22 +60,35 @@ impl Found {
 
     pub(super) fn verdict(holds: bool, said: impl Into<String>) -> Self {
         Self {
-            holds,
+            verdict: Verdict::of(holds),
             said: said.into(),
             notes: Vec::new(),
         }
     }
 
-    /// Puts the places of one line together. The wrong ones come first, each with what is there
+    /// Puts the places of one line together. The wrong ones come first, each with what is there, and then those that nobody
+    /// knows. The line holds only when all of them are right
     pub(super) fn together(all: Vec<Finding>) -> Self {
-        let (mut good, mut bad) = (Vec::new(), Vec::new());
+        let (mut good, mut bad, mut unknown) = (Vec::new(), Vec::new(), Vec::new());
         for one in all {
             match one {
                 Finding::Right(said) => good.push(said),
                 Finding::Wrong(said) => bad.push(said),
+                Finding::Untold(said) => unknown.push(said),
             }
         }
-        let mut wrong = bad.into_iter();
+        let (verdict, are) = if bad.is_empty() && !unknown.is_empty() {
+            (Verdict::Untold, "not told")
+        } else {
+            (Verdict::Fails, "wrong")
+        };
+        let of_all = good.len() + bad.len() + unknown.len();
+        let mut wrong = if verdict == Verdict::Untold {
+            unknown
+        } else {
+            bad
+        }
+        .into_iter();
         let Some(said) = wrong.next() else {
             return match good.as_slice() {
                 // no line has this, and nothing looked at is nothing found right
@@ -72,17 +102,13 @@ impl Found {
         let count = 1 + wrong.len();
         let mut notes: Vec<String> = wrong.take(3).collect();
         if count > 4 {
-            notes.push(format!("{} more are wrong", count - 4));
+            notes.push(format!("{} more are {are}", count - 4));
         }
         if !good.is_empty() {
-            notes.push(format!(
-                "{} of {} are right",
-                good.len(),
-                good.len() + count
-            ));
+            notes.push(format!("{} of {of_all} are right", good.len()));
         }
         Self {
-            holds: false,
+            verdict,
             said,
             notes,
         }

@@ -35,6 +35,8 @@ mod field;
 mod filament;
 mod finder;
 mod font;
+mod frame;
+mod free;
 mod implicit;
 mod import;
 mod inexact;
@@ -55,12 +57,15 @@ mod report;
 mod require;
 mod solid;
 mod split;
+mod stretch;
 mod text;
 mod topology;
 mod verify;
+mod wire;
 
 pub use bloodcad_files::{DxfOptions, FilePlace, FileUnit, GlbList, PictureChannel, ScaleSource};
-pub use bloodcad_kernel::{FaceName, LatticeSurface, PathEnds, ThinParts};
+pub use bloodcad_kernel::{ControlOptions, LineEnds, SurfaceOptions, WallSide};
+pub use bloodcad_kernel::{FaceName, FrameBodies, LatticeSurface, PathEnds, ThinParts};
 pub use bloodcad_kernel::{RoundLetters, TextAlign};
 pub use bloodcad_units::{
     Angle, Area, Clearance, Density, Dimension, Force, Length, Mass, Positive, Pressure, Quantity,
@@ -87,6 +92,8 @@ pub use field::{Blend, Sampling};
 pub use filament::{Color, Filament};
 pub use finder::{CornerFinder, EdgeFinder, FaceFinder, Order, corners, edges, faces};
 pub use font::{Font, TextOptions, TextRoom};
+pub use frame::{Bar, FrameOptions};
+pub use free::{FreePatch, FreeSurface, GuidedLoft, LoftEnd, PatchOptions, SurfaceSpot};
 pub use implicit::{Graded, Implicit, Ramp};
 pub use import::{
     DrawingFile, FileOutline, HeightPicture, MeshFile, ScannedPart, write_obj, write_stl_text,
@@ -106,6 +113,7 @@ pub use require::{PartFit, Requirement};
 pub use solid::Solid;
 pub use topology::{Summary, Topology};
 pub use verify::{Exceptions, Refused, Verified};
+pub use wire::Wire;
 
 /// So many millimeters
 pub fn mm(count: f64) -> Length {
@@ -149,3 +157,15 @@ struct FieldsGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/files.md")]
 struct FilesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/surfaces.md")]
+struct SurfacesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/stretch.md")]
+struct StretchGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/frames.md")]
+struct FramesGuide;

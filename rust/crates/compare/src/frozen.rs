@@ -8,7 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{read, read_to_string};
 use std::path::{Path, PathBuf};
 
-use bloodcad_check::{Bounds, Limits, Mesh, Model, Point, ReadError, read_parts, read_project};
+use bloodcad_check::{
+    Bounds, Judged, Limits, Mesh, Model, Point, ReadError, read_parts, read_project,
+};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -119,15 +121,23 @@ pub struct Facts {
 }
 
 impl Facts {
-    /// Measures the list on the files of a folder
+    /// Measures the list on the files of a folder. A list with a line that nobody can tell is no reference
     pub fn of(list: String, folder: &Path, limits: &Limits) -> Result<Self, String> {
-        let model = Model::load(folder, limits).map_err(|e| e.to_string())?;
-        let judged = model.measure(&list).map_err(|e| e.to_string())?;
+        let judged = measured(&list, folder, limits)?;
+        if !judged.untold.is_empty() {
+            return Err(format!("not told: {}", judged.untold.join("; ")));
+        }
         Ok(Self {
             list,
             missed: judged.missed,
         })
     }
+}
+
+/// What a list of facts finds in a folder
+pub(crate) fn measured(list: &str, folder: &Path, limits: &Limits) -> Result<Judged, String> {
+    let model = Model::load(folder, limits).map_err(|e| e.to_string())?;
+    model.measure(list).map_err(|e| e.to_string())
 }
 
 /// What a checker of the reference said about a case. It is kept for reading, and for whoever runs that checker again

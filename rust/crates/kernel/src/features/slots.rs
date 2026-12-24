@@ -7,6 +7,7 @@ use crate::surface::Surface;
 use crate::topology::{EdgeKind, FaceId, Topology};
 use crate::vector::V3;
 
+use super::passage::{Clearance, Opening, Passage};
 use super::rims::{End, Reach};
 use super::{FeatureKind, Find, NEAR, Search};
 
@@ -20,12 +21,9 @@ struct HalfRound {
 }
 
 /// The depth and direction of a hole with upright walls
+#[derive(Clone, Copy)]
 pub(super) struct StraightEnds {
-    /// The middle of the mouth
-    pub(super) at: V3,
-    /// The way into the hole
-    pub(super) axis: Direction,
-    pub(super) depth: f64,
+    pub(super) way: Passage,
     pub(super) through: bool,
 }
 
@@ -157,17 +155,24 @@ impl Search<'_, '_> {
                 through: h.axis.through + across * 0.5,
                 direction: h.axis.direction,
             };
+            let opening = Opening {
+                walls: &faces,
+                half: across * 0.5,
+                room: h.radius,
+                is_plain: true,
+            };
             let hole = self.straight_ends(&faces, line);
+            let StraightEnds { way, through } = self.up_to_a_bar(hole, opening);
             self.add(Find {
                 kind: FeatureKind::Slot {
                     width: 2.0 * h.radius,
                     length: 2.0 * h.radius + across.len(),
-                    depth: hole.depth,
-                    through: hole.through,
+                    depth: way.depth,
+                    through,
                     open: false,
                 },
-                at: hole.at,
-                axis: Some(hole.axis),
+                at: way.at,
+                axis: Some(way.axis),
                 faces,
             });
         }
@@ -222,23 +227,34 @@ impl Search<'_, '_> {
             through: axis.through + way * middle,
             ..axis
         };
-        let hole = self.straight_ends(&[face], line);
+        let mut hole = self.straight_ends(&[face], line);
         let ends = self.ends_on(face, line);
-        let mouth = if hole.axis.vector().dot(up) > 0.0 {
+        let mouth = if hole.way.axis.vector().dot(up) > 0.0 {
             ends.low
         } else {
             ends.high
         };
+        hole.way.at = line.at(mouth);
+        hole.way.depth = ends.size();
+        let length = radius + ahead.max(behind);
+        // a short one is only as wide as its length where its middle is
+        let opening = Opening {
+            walls: &[face, walls[0], walls[1]],
+            half: way * (length * 0.5 - radius).max(0.0),
+            room: radius.min(length * 0.5),
+            is_plain: true,
+        };
+        let StraightEnds { way, through } = self.up_to_a_bar(hole, opening);
         self.add(Find {
             kind: FeatureKind::Slot {
                 width: 2.0 * radius,
-                length: radius + ahead.max(behind),
-                depth: ends.size(),
-                through: hole.through,
+                length,
+                depth: way.depth,
+                through,
                 open: true,
             },
-            at: line.at(mouth),
-            axis: Some(hole.axis),
+            at: way.at,
+            axis: Some(way.axis),
             faces: vec![face, walls[0], walls[1]],
         });
     }
@@ -276,10 +292,25 @@ impl Search<'_, '_> {
             (ends.low.place, line.direction)
         };
         StraightEnds {
-            at: line.at(mouth),
-            axis,
-            depth: ends.high.place - ends.low.place,
+            way: Passage {
+                at: line.at(mouth),
+                axis,
+                depth: ends.high.place - ends.low.place,
+            },
             through: !low && !high,
         }
+    }
+
+    /// The hole as deep as a tool gets, which is not through it when something stands across
+    pub(super) fn up_to_a_bar(&self, hole: StraightEnds, opening: Opening<'_>) -> StraightEnds {
+        if !hole.through {
+            return hole;
+        }
+        let (way, through) = match self.way_through(hole.way, opening) {
+            Clearance::Free => (hole.way, true),
+            Clearance::UpTo(short) => (short, false),
+            Clearance::Shut => (hole.way, false),
+        };
+        StraightEnds { way, through }
     }
 }

@@ -176,6 +176,26 @@ enum Failure {
     Write(#[from] io::Error),
 }
 
+/// Whoever reads only the first lines and leaves, such as `head`, still gets the status of the whole answer, and a long run
+/// goes on to its end
+struct Output<W>(W);
+
+impl<W: Write> Write for Output<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        match self.0.write(bytes) {
+            Err(why) if why.kind() == io::ErrorKind::BrokenPipe => Ok(bytes.len()),
+            other => other,
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self.0.flush() {
+            Err(why) if why.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+            other => other,
+        }
+    }
+}
+
 fn main() -> ExitCode {
     match run(Arguments::parse().what) {
         Ok(Verdict::Agree { .. }) => ExitCode::SUCCESS,
@@ -183,7 +203,8 @@ fn main() -> ExitCode {
         Ok(Verdict::NothingToCompare) => ExitCode::from(2),
         Ok(Verdict::Unproven { .. }) => ExitCode::from(3),
         Err(why) => {
-            eprintln!("{why}");
+            // nobody can be told that a complaint has no reader
+            let _ = writeln!(io::stderr(), "{why}");
             ExitCode::from(2)
         }
     }
@@ -255,7 +276,7 @@ fn make(
 ) -> Result<Verdict, Failure> {
     let sets = if sets.is_empty() { &Set::ALL } else { sets };
     let (mut holds, mut fails) = (0, 0);
-    let mut out = io::stdout().lock();
+    let mut out = Output(io::stdout().lock());
     for &set in sets {
         let path = frozen.join(format!("{}.json", set.name()));
         // a set that cannot be read would only show after the long run
@@ -329,6 +350,8 @@ fn tell<T: Serialize + std::fmt::Display>(
     } else {
         all.to_string()
     };
-    writeln!(io::stdout().lock(), "{text}")?;
+    let mut out = Output(io::stdout().lock());
+    writeln!(out, "{text}")?;
+    out.flush()?;
     Ok(verdict)
 }
