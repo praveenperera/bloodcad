@@ -1,6 +1,7 @@
 //! Faces that move, while those beside them grow or shrink to meet them again
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 use crate::affine::Affine;
 use crate::error::ShapeErrorKind::OutOfReach;
@@ -84,10 +85,10 @@ struct Leads {
     own: Vec<FaceId>,
 }
 
-/// Faces with one number that are on one surface after their points moved
+/// Triangles with one face number that are on one surface after their points moved
 struct OneWay {
     surface: Surface,
-    faces: Vec<FaceId>,
+    triangles: Vec<Triangle>,
 }
 
 /// A solid before its points move, and the surface behind each of its face numbers after that
@@ -252,27 +253,33 @@ impl Drag<'_, '_, '_> {
         let old = &s.faces().surfaces;
         let mut ways: Table<FaceNumber, Vec<OneWay>> = old.map(|_| Vec::new());
         for (f, face) in self.rims.t.faces().numbered() {
-            let i = face.number();
-            let surface = old[i];
-            if surface.is_free() {
-                continue;
+            // a face of a part that was joined from two halves has two numbers and two surfaces
+            let mut pieces: BTreeMap<FaceNumber, Vec<Triangle>> = BTreeMap::new();
+            for &t in face.triangles() {
+                pieces.entry(s.faces().of[t]).or_default().push(t);
             }
-            let new = match self.motions[f] {
-                Motion::Goes(way) => surface.dragged(way),
-                Motion::Follows => self.strip(f, surface, points),
-            };
-            let is_same = |w: &&mut OneWay| {
-                w.surface.is_flush_with(new) || w.surface.is_free() && new.is_free()
-            };
-            match ways[i].iter_mut().find(is_same) {
-                Some(way) => {
-                    way.surface = new;
-                    way.faces.push(f);
+            for (i, triangles) in pieces {
+                let surface = old[i];
+                if surface.is_free() {
+                    continue;
                 }
-                None => ways[i].push(OneWay {
-                    surface: new,
-                    faces: vec![f],
-                }),
+                let new = match self.motions[f] {
+                    Motion::Goes(way) => surface.dragged(way),
+                    Motion::Follows => self.strip(f, &triangles, surface, points),
+                };
+                let is_same = |w: &&mut OneWay| {
+                    w.surface.is_flush_with(new) || w.surface.is_free() && new.is_free()
+                };
+                match ways[i].iter_mut().find(is_same) {
+                    Some(way) => {
+                        way.surface = new;
+                        way.triangles.extend(triangles);
+                    }
+                    None => ways[i].push(OneWay {
+                        surface: new,
+                        triangles,
+                    }),
+                }
             }
         }
         let mut solid = Cow::Borrowed(s);
@@ -283,9 +290,9 @@ impl Drag<'_, '_, '_> {
             };
             surfaces[i] = first.surface;
             for way in others {
-                let own = way.faces.iter().map(|&f| self.rims.face(f).triangles());
                 let mut faces = solid.faces().clone();
-                faces.split(&own.collect::<Vec<_>>().concat());
+                // all of them have one number, so this adds one
+                faces.split(&way.triangles);
                 surfaces.push(way.surface);
                 solid = Cow::Owned(solid.into_owned().with_faces(faces));
             }
@@ -293,30 +300,38 @@ impl Drag<'_, '_, '_> {
         Numbered { solid, surfaces }
     }
 
-    /// The surface of a round or a chamfer after its points moved
-    fn strip(&self, f: FaceId, surface: Surface, points: &Table<PointId, V3>) -> Surface {
+    /// The surface behind some triangles of a round or a chamfer after its points moved
+    fn strip(
+        &self,
+        f: FaceId,
+        triangles: &[Triangle],
+        surface: Surface,
+        points: &Table<PointId, V3>,
+    ) -> Surface {
         let s = self.solid();
-        let v = s.corners()[self.rims.face(f).triangles()[0].side(0)];
+        let v = s.corners()[triangles[0].side(0)];
         let (from, to) = (s.points()[v], points[v]);
         // one that only went along keeps its shape
         let same = surface.dragged(FaceMove::by(to - from));
-        if self.still_fits(f, points, surface, same, 1e-9 * (1.0 + to.len())) {
+        if self.still_fits(triangles, points, surface, same, 1e-9 * (1.0 + to.len())) {
             return same;
         }
         let leads = self.sides[f].faces().iter();
         let wider = leads.fold(0.0, |sum, &a| sum + self.motions[a].lead().wider);
         // the facets of a wider ring lie a little deeper
         match surface.ringed(to, from, wider) {
-            Some(ring) if self.still_fits(f, points, surface, ring, 1e-3 * wider.abs()) => ring,
+            Some(ring) if self.still_fits(triangles, points, surface, ring, 1e-3 * wider.abs()) => {
+                ring
+            }
             _ => Surface::Free,
         }
     }
 
-    /// Whether the corners of a face are as far from a surface at their new places as they were from
-    /// the old one
+    /// Whether the corners of some triangles are as far from a surface at their new places as they
+    /// were from the old one
     fn still_fits(
         &self,
-        f: FaceId,
+        triangles: &[Triangle],
         points: &Table<PointId, V3>,
         old: Surface,
         new: Surface,
@@ -327,7 +342,7 @@ impl Drag<'_, '_, '_> {
             (Some(now), Some(before)) => (now.off - before.off).abs() <= slack,
             _ => false,
         };
-        let mut sides = self.rims.face(f).triangles().iter().flat_map(|t| t.sides());
+        let mut sides = triangles.iter().flat_map(|t| t.sides());
         sides.all(|h| fits(s.corners()[h]))
     }
 }

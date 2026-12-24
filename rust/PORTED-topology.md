@@ -195,6 +195,8 @@ Models use these through `bloodcad`: `Solid::{features, find_feature, find_featu
 - **One of two holes from one drill changes without losing both.** A drill through two walls gives both holes one face number. Where one of
   them changes, it gets a number of its own with the same names. In Blood the number then stands for no surface anymore, and both
   holes are gone from the list of features
+- **A wall that was joined from two halves changes as a whole.** A part that was mirrored has two face numbers on one wall. Blood moves the
+  surface behind the lower number only, so half of the wall claims its old radius or place, and the hole is gone from the list of features
 
 ### Pieces, changed on purpose
 

@@ -12,6 +12,7 @@ mod editing {
     mod dials;
     mod drilled;
     mod finishes;
+    mod halves;
     mod parts;
     mod removals;
 }
