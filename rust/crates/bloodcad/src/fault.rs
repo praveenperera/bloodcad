@@ -160,6 +160,8 @@ codes! {
     EmptyList = "empty_list",
     /// The solid has no face with this name
     UnknownFaceName = "unknown_face_name",
+    /// A feature is of another kind than the step works on, such as a round where a hole is needed
+    OtherFeature = "other_feature",
     /// The outline of a named shape has another number of sides than the name says
     OtherSides = "other_sides",
     /// Nothing is left of the face with this name
@@ -212,7 +214,7 @@ codes! {
     BadPath = "bad_path",
     /// A move stretches a shape that is given by distances
     Stretched = "stretched",
-    /// The rows of a free surface have different lengths, lie on each other, or are too few
+    /// The rows of a surface have different lengths, lie on each other, or are too few
     BadRows = "bad_rows",
     /// The degrees, weights or knots of a free surface do not fit its control points
     BadControls = "bad_controls",
@@ -234,7 +236,8 @@ codes! {
     StrayGuide = "stray_guide",
     /// A loft goes past its outlines by more than allowed
     Bulges = "bulges",
-    /// A plane has no material on one of its sides, or lies between two bodies
+    /// A plane has no material on one of its sides or lies between two bodies, or a
+    /// tool misses the part
     Missed = "missed",
     /// A part leans, bends or ends where it has to run straight
     NotStraight = "not_straight",
@@ -377,11 +380,12 @@ impl Fault {
         self
     }
 
-    /// The same with what was found and the nearest value that works
+    /// The same with what was found and the nearest value that works. What was asked for may be no
+    /// number at all, and then no value is nearest
     #[must_use]
     pub fn measured(mut self, found: impl Into<Quantity>, required: impl Into<Quantity>) -> Self {
         self.0.measured = Some(found.into());
-        self.0.required = Some(required.into());
+        self.0.required = Some(required.into()).filter(|q| q.value.is_finite());
         self
     }
 

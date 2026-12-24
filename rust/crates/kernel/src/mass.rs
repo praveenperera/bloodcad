@@ -287,7 +287,7 @@ pub(crate) fn largest_up(a: V3) -> V3 {
 
 impl Topology<'_> {
     /// Total length and center of all edges, each counted once. Fails with `NotFound` on a shape
-    /// without edges, such as a sphere
+    /// without edges, such as a sphere, and where none of them has a length
     pub fn linear_props(&self) -> Result<LinearProps, InspectError> {
         let first = self.edges().iter().next().ok_or(NotFound)?;
         let o = first.points()[0];
@@ -296,6 +296,9 @@ impl Topology<'_> {
         for e in self.edges() {
             length += e.length();
             sum = sum + (e.center() - o) * e.length();
+        }
+        if length == 0.0 {
+            return Err(NotFound.at(o));
         }
         Ok(LinearProps {
             length,
