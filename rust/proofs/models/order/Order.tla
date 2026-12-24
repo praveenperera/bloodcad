@@ -198,6 +198,9 @@ DoneIsClean == said = "done" => ~mark
 (* An export that says that it changed nothing changed nothing *)
 SaysUnchanged == step = "back" /\ moved = {} /\ ~stays => file = old
 
+(* So no export is let in that puts another part in the place of one in the project file on the disk *)
+NoSwap == ~(step = "move" /\ at = 1 /\ ~isAnew /\ Len(file["project"]) = 3 /\ Len(new["project"]) = 3
+            /\ file["project"][3] # new["project"][3])
 NeverMarked == ~(step = "idle" /\ mark)
 NeverMixed == said # "mixed"
 NeverUnchanged == said # "unchanged"
