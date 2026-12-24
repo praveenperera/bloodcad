@@ -15,6 +15,7 @@ fn all_parts() -> Vec<Part> { [Part.Kernel, .Stress, .Library, .Programs, .Ladde
     Bassinet160, Bassinet170, BassinetBrepjs, BassinetRevisions
     OwnProject, AgentsGuide, QuickGuide, KitStarter, PackageOutside, PrintFiles, Pictures
     LadderTypes, LadderFacts, LadderLines, LadderModels, ReadBack
+    EverydayTypes, EverydayPage, Everyday
 }
 
 /// What a check keeps for itself. Two commands of Blood that share a cache cancel each other
@@ -47,7 +48,7 @@ fn every_check() -> Vec<Facts> {
         .CasesMechanisms, .Bassinet170, .Bassinet160, .OwnProject, .AgentsGuide, .QuickGuide, .KitStarter, .PackageOutside, .BassinetBrepjs
         .StepFiles, .CasesOthers, .Faults, .Types, .GuideExamples, .PrintFiles, .Pictures, .Ledger
         .GuideCommand, .ShownTypes, .PassedErrors, .CleanMarks, .Markers, .JointExamples
-        .BassinetRevisions, .LadderTypes, .LadderFacts, .LadderLines, .LadderModels, .ReadBack
+        .BassinetRevisions, .LadderTypes, .LadderFacts, .LadderLines, .LadderModels, .ReadBack, .EverydayTypes, .EverydayPage, .Everyday
     ]
     [one.facts() for one in all]
 }
@@ -98,6 +99,9 @@ fn Check.facts(check: Check) -> Facts {
         .LadderLines => check.of("ladder_lines", .Ladder, .Alone, [.LadderFacts, .CheckProgram])
         .LadderModels => check.of("ladder_models", .Ladder, .Alone, [.LadderProgram])
         .ReadBack => check.of("read_back", .Ladder, .Alone, [.ReadBackProgram])
+        .EverydayTypes => check.of("everyday_types", .Ladder, .Free, [])
+        .EverydayPage => check.of("everyday_page", .Ladder, .Free, [])
+        .Everyday => check.of("everyday", .Ladder, .Alone, [])
     }
 }
 fn Check.of(check: Check, name: str, part: Part, lane: Lane, needs: [Check]) -> Facts { Facts { check, name: name.clone(), parts: [part], lane, needs: needs.to_vec() } }
@@ -151,6 +155,9 @@ fn Check.look(check: Check, room: Room) -> str needs { Shop } fails { Fault, std
         .LadderLines => must(room.verify("ladder/lines.ts", []))?
         .LadderModels => ladder_models(room)?
         .ReadBack => read_back(room)?
+        .EverydayTypes => must(room.tool("tsc", ["-p", "verify/everyday"]))?
+        .EverydayPage => must(room.verify("everyday/document.ts", ["--check"]))?
+        .Everyday => must(room.verify("everyday/test.ts", []))?
     }
 }
 

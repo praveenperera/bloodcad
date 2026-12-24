@@ -7,7 +7,8 @@ files.
 
 ## Run it
 
-You need Node.js 24, this repository and Docker for the slicer. There is nothing to install.
+You need Node.js 24 and this repository. The slicer also needs Docker, and Blood to start it: run `scripts/setup-blood.sh` once, and
+`. scripts/env.sh` in the shell.
 
 ```sh
 node verify/everyday/requests.ts my-test    # writes a folder with a request.txt for each request
