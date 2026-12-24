@@ -188,6 +188,42 @@ mod tests {
     }
 
     #[test]
+    fn a_sheet_is_in_the_way_just_when_the_bar_comes_down_to_it() {
+        // the underside of the bar is at y = -bend x once it is out, so a sheet below it is hit by the
+        // corner that is farthest from the root
+        let mut seen = [0; 2];
+        for k in 0..240 {
+            let pick =
+                |of: u32, low: f64, high: f64| low + (high - low) * f64::from(k * of % 239) / 238.0;
+            let (bend, end) = (pick(7, 0.02, 0.3), pick(31, 6.0, 23.0));
+            let (depth, thick) = (pick(101, 0.3, 4.0), pick(53, 0.02, 1.0));
+            let rest = [v2(0.0, 0.0), v2(20.0, 0.0), v2(20.0, 1.0), v2(0.0, 1.0)];
+            let spring = SpringShape::Drawn(Drawn {
+                rest: rest.to_vec(),
+                bent: rest.map(|p| p - v2(0.0, bend * p.x)).to_vec(),
+                made: Made::Raised(4.0),
+                root: 0.0,
+            });
+            let sheet = boxed(v3(4.0, thick, 4.0), v3(end - 4.0, -depth - thick, 0.0)).unwrap();
+            let reach = bend * end.min(20.0);
+            // the gap is square to the slope, and between is what the least gap leaves open
+            let least = PASSES * (1.0 + bend * bend).sqrt();
+            let found = spring.check_room(&[&sheet], 0.2);
+            if reach > depth {
+                assert!(
+                    matches!(found, Err(JointFault::SpringBlocked { .. })),
+                    "{k}: {reach} to {depth}, {thick} thick"
+                );
+                seen[0] += 1;
+            } else if reach + least < depth {
+                assert_eq!(found, Ok(()), "{k}: {reach} to {depth}");
+                seen[1] += 1;
+            }
+        }
+        assert!(seen[0] > 80 && seen[1] > 80, "{seen:?}");
+    }
+
+    #[test]
     fn only_the_root_may_be_joined_to_other_parts() {
         let rest = [v2(0.0, 0.0), v2(20.0, 0.0), v2(20.0, 1.0), v2(0.0, 1.0)];
         let spring = Drawn {
