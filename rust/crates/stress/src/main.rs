@@ -20,6 +20,7 @@ use bloodcad_stress::digest::{
     digest_walls,
 };
 use bloodcad_stress::drawings::{Flat, FlatVerdict, flat_judge};
+use bloodcad_stress::exact::{ExactVerdict, exact_judge, save_exact};
 use bloodcad_stress::frames::{FrameVerdict, Framed, frame_judge};
 use bloodcad_stress::free::{Free, FreeVerdict, free_judge};
 use bloodcad_stress::grown::{Grown, GrownVerdict, grown_judge};
@@ -52,6 +53,8 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress frames FAMILY|all FIRST_SEED COUNT          round bars between random points, some of them trimmed
        stress features FAMILY|all FIRST_SEED COUNT        what the finder says about parts with known holes, slots and steps
        stress shown FAMILY|all FIRST_SEED COUNT           surfaces found in files against those the part was made with
+       stress exact FAMILY|all FIRST_SEED COUNT           STEP files with exact round faces against the surfaces of the part
+       stress save exact FAMILY|all FIRST_SEED COUNT FOLDER  those files, and what each has to hold in facts.txt
        stress files FORMAT|all FIRST_SEED COUNT           files of other programs, one in four whole and the others damaged
        stress save FORMAT|all FIRST_SEED COUNT FOLDER     the files of these seeds, for another program to read
        stress cuts PART COUNT                             pits in a large part, each with and without what the kernel leaves out
@@ -105,6 +108,11 @@ enum Command {
     /// Writes the files of seeds into a folder
     Save {
         formats: Vec<Written>,
+        seeds: Seeds,
+        folder: PathBuf,
+    },
+    SaveExact {
+        families: Vec<Machined>,
         seeds: Seeds,
         folder: PathBuf,
     },
@@ -172,6 +180,7 @@ enum Task {
     Frames(Vec<Framed>),
     Features(Vec<Known>),
     Shown(Vec<Machined>),
+    Exact(Vec<Machined>),
     Files(Vec<Written>),
     DigestPairs(Vec<Family>),
     DigestChains(Vec<Family>),
@@ -232,6 +241,14 @@ fn parse(args: &[String]) -> Option<Command> {
         }
         ["features", name, first, count] => (Task::Features(known(name)?), first, count),
         ["shown", name, first, count] => (Task::Shown(machined(name)?), first, count),
+        ["exact", name, first, count] => (Task::Exact(machined(name)?), first, count),
+        ["save", "exact", name, first, count, folder] => {
+            return Some(Command::SaveExact {
+                families: machined(name)?,
+                seeds: Seeds::parse(first, count)?,
+                folder: folder.into(),
+            });
+        }
         ["files", name, first, count] => (Task::Files(formats(name)?), first, count),
         ["digest", "files", name, first, count] => {
             (Task::DigestFiles(formats(name)?), first, count)
@@ -635,6 +652,47 @@ fn shown_campaign(family: Machined, seeds: Seeds) -> Result<usize> {
     Ok(bad)
 }
 
+fn exact_campaign(family: Machined, seeds: Seeds) -> Result<usize> {
+    let name = family.name();
+    let verdicts: Vec<(u64, ExactVerdict)> = seeds
+        .each(|seed| exact_judge(family, seed).ok())
+        .into_iter()
+        .filter_map(|(seed, v)| Some((seed, v?)))
+        .collect();
+    let mut out = stdout().lock();
+    let faulty = || verdicts.iter().filter(|(_, v)| !v.faults.is_empty());
+    for (seed, v) in faulty().take(SHOWN) {
+        writeln!(out, "  {name} {seed} {}", v.faults.join(", "))?;
+    }
+    let plain = || verdicts.iter().filter(|(_, v)| v.facets > 0);
+    for (seed, v) in plain().take(SHOWN) {
+        let all = v.facets + v.exact;
+        writeln!(
+            out,
+            "  {name} {seed} {} of {all} round faces are facets",
+            v.facets
+        )?;
+    }
+    let sum = |of: fn(&ExactVerdict) -> usize| verdicts.iter().map(|(_, v)| of(v)).sum::<usize>();
+    let most =
+        |of: fn(&ExactVerdict) -> f64| verdicts.iter().map(|(_, v)| of(v)).fold(0.0, f64::max);
+    writeln!(
+        out,
+        "{name}: {} parts, {} not built, {} too thin for a file, {} exact round faces, {} as facets in {} parts, {} faces over drawn curves, {:.1e} mm off their surface at most, {:.4} mm between the solids at most, {} parts wrong",
+        seeds.count,
+        seeds.count - verdicts.len() as u64,
+        sum(|v| usize::from(v.too_thin)),
+        sum(|v| v.exact),
+        sum(|v| v.facets),
+        plain().count(),
+        sum(|v| v.drawn),
+        most(|v| v.off),
+        most(|v| v.away),
+        faulty().count(),
+    )?;
+    Ok(faulty().count())
+}
+
 fn file_campaign(format: Written, seeds: Seeds) -> Result<usize> {
     let name = format.name();
     let verdicts = seeds.each(|seed| file_judge(format, seed));
@@ -664,6 +722,20 @@ fn save(formats: &[Written], seeds: Seeds, folder: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn save_exact_files(families: &[Machined], seeds: Seeds, folder: &Path) -> Result<()> {
+    create_dir_all(folder)?;
+    let mut facts = String::new();
+    for &family in families {
+        for (_, line) in seeds.each(|seed| save_exact(family, seed, folder)) {
+            if let Some(line) = line? {
+                facts.push_str(&line);
+                facts.push('\n');
+            }
+        }
+    }
+    Ok(write(folder.join("facts.txt"), facts)?)
 }
 
 fn digests<F: Copy + Sync>(
@@ -728,6 +800,14 @@ fn main() -> Result<ExitCode> {
         Some(Command::Cuts { part, count }) => cut_campaign(&part, count)?,
         Some(Command::Time { part, count, runs }) => {
             time_campaign(&part, count, runs)?;
+            0
+        }
+        Some(Command::SaveExact {
+            families,
+            seeds,
+            folder,
+        }) => {
+            save_exact_files(&families, seeds, &folder)?;
             0
         }
         Some(Command::Save {
@@ -813,6 +893,11 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
         Task::Shown(f) => total(
             f.into_iter()
                 .map(|f| shown_campaign(f, seeds))
+                .collect::<Result<_>>()?,
+        ),
+        Task::Exact(f) => total(
+            f.into_iter()
+                .map(|f| exact_campaign(f, seeds))
                 .collect::<Result<_>>()?,
         ),
         Task::Files(f) => total(
