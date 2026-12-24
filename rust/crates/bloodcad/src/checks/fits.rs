@@ -1,6 +1,6 @@
 //! How the parts of the finished object sit against each other
 
-use bloodcad_kernel::{Affine, Direction, ShapeError, Slide, SlideError, Solid, V3};
+use bloodcad_kernel::{Affine, Direction, ShapeError, Slide, SlideError, Solid, V3, in_parallel};
 use bloodcad_units::Volume;
 
 use super::file::Filed;
@@ -184,7 +184,8 @@ pub(super) fn check<'a>(
         .collect();
     check_overlaps(filed, &pressed, answers);
     let named = |name: &Name| filed.iter().find(|f| f.piece.name == *name);
-    for fit in fits {
+    let fits: Vec<&PartFit> = fits.collect();
+    answers.extend(in_parallel(&fits, |fit| {
         let parts = fit.parts();
         let subject = match fit.rule {
             FitRule::RestsOn => Subject::RestsOn,
@@ -196,19 +197,16 @@ pub(super) fn check<'a>(
                 "{} is no single part of the finished object. It is cut into pieces, or could not be made, and no check looks at a fit with all of its pieces",
                 missing.map_or("one of the two", Name::as_str)
             );
-            answers.push(super::about(
-                Answer::new(subject, Verdict::NotSupported, text),
-                &parts,
-            ));
-            continue;
+            let answer = Answer::new(subject, Verdict::NotSupported, text);
+            return super::about(answer, &parts);
         };
         let (a, b) = (&first.placed, &second.placed);
         let found = match Wanted::of(fit.rule, printer) {
             Some(wanted) => wanted.measure(parts, a, b),
             None => check_rest(parts, a, b),
         };
-        answers.push(found.unwrap_or_else(|e: ShapeError| cannot_compare(subject, parts, e)));
-    }
+        found.unwrap_or_else(|e: ShapeError| cannot_compare(subject, parts, e))
+    }));
 }
 
 fn cannot_compare(subject: Subject, parts: [&Name; 2], e: ShapeError) -> Answer {
@@ -219,24 +217,26 @@ fn cannot_compare(subject: Subject, parts: [&Name; 2], e: ShapeError) -> Answer 
 /// Requires that no two parts of the finished object share material
 fn check_overlaps(filed: &[Filed<'_>], pressed: &[(&PartFit, Wanted)], answers: &mut Vec<Answer>) {
     let boxes: Vec<_> = filed.iter().map(|f| f.placed.bounds()).collect();
-    let mut is_good = true;
-    for (i, a) in filed.iter().enumerate() {
-        for (j, b) in filed.iter().enumerate().skip(i + 1) {
-            if box_gap(boxes[i], boxes[j]) > 0.0 {
-                continue;
-            }
-            let parts = [&a.piece.name, &b.piece.name];
-            let is_between = |f: &PartFit| f.parts() == parts || f.parts() == [parts[1], parts[0]];
-            let found = Relation::of(&a.placed, &b.placed);
-            let answer = match (found, pressed.iter().find(|(f, _)| is_between(f))) {
-                (Err(e), _) => Some(cannot_compare(Subject::Overlap, parts, e)),
-                (Ok(found), Some((_, wanted))) => too_deep(&found, wanted, parts),
-                (Ok(found), None) => found.fault(Subject::Overlap, parts, "in the finished object"),
-            };
-            is_good &= answer.is_none();
-            answers.extend(answer);
+    let pairs = (0..filed.len()).flat_map(|i| (i + 1..filed.len()).map(move |j| (i, j)));
+    let close: Vec<(usize, usize)> = pairs
+        .filter(|&(i, j)| box_gap(boxes[i], boxes[j]) <= 0.0)
+        .collect();
+    let faults: Vec<Answer> = in_parallel(&close, |&(i, j)| {
+        let (a, b) = (&filed[i], &filed[j]);
+        let parts = [&a.piece.name, &b.piece.name];
+        let is_between = |f: &PartFit| f.parts() == parts || f.parts() == [parts[1], parts[0]];
+        let found = Relation::of(&a.placed, &b.placed);
+        match (found, pressed.iter().find(|(f, _)| is_between(f))) {
+            (Err(e), _) => Some(cannot_compare(Subject::Overlap, parts, e)),
+            (Ok(found), Some((_, wanted))) => too_deep(&found, wanted, parts),
+            (Ok(found), None) => found.fault(Subject::Overlap, parts, "in the finished object"),
         }
-    }
+    })
+    .into_iter()
+    .flatten()
+    .collect();
+    let is_good = faults.is_empty();
+    answers.extend(faults);
     if is_good && filed.len() > 1 {
         let parts: Vec<&Name> = filed.iter().map(|f| &f.piece.name).collect();
         let text =

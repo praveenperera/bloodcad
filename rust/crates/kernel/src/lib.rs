@@ -51,6 +51,7 @@ mod tangle;
 #[cfg(test)]
 mod test_support;
 mod text;
+mod threads;
 mod tolerance;
 mod tree;
 pub mod trig;
@@ -95,5 +96,6 @@ pub use sweep::{Section, extrude, loft, revolve};
 pub use text::{
     FontMetrics, RoundLetters, TextAlign, TextError, TextMetrics, TextOptions, TextSpacing,
 };
+pub use threads::in_parallel;
 pub use tolerance::{REACH, Tolerance};
 pub use vector::{ORIGIN, V2, V3, v2, v3};

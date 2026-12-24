@@ -97,6 +97,7 @@ name = "bloodcad-kernel"
 version = "0.1.0"
 dependencies = [
  "libm",
+ "rayon",
 ]
 
 [[package]]
@@ -115,6 +116,7 @@ dependencies = [
  "bloodcad-check",
  "color-eyre",
  "mimalloc",
+ "rayon",
  "serde_json",
  "tempfile",
 ]

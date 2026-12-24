@@ -90,6 +90,22 @@ impl Drop for Restore {
     }
 }
 
+/// What work on another thread may use, which is the budget that this one works in
+#[derive(Clone)]
+pub(crate) struct Allowance(Option<Arc<Watch>>);
+
+impl Allowance {
+    pub(crate) fn of_this_thread() -> Self {
+        Self(WATCH.with(|w| w.borrow().clone()))
+    }
+
+    /// Does the work on this thread, which can be in the middle of other work with another budget
+    pub(crate) fn run<R>(self, work: impl FnOnce() -> R) -> R {
+        let _restore = Restore(WATCH.with(|w| w.replace(self.0)));
+        work()
+    }
+}
+
 impl Budget {
     /// Does the work within the limits. Once one of them is reached, the answer is that limit,
     /// whatever the work returns

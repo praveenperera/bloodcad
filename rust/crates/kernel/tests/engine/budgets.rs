@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use bloodcad_kernel::{
     BoxPosition, Budget, Limit, ORIGIN, RoundOptions, ShapeErrorKind, Tolerance, block,
-    check_budget, cylinder, extrude, v3,
+    check_budget, cylinder, extrude, in_parallel, v3,
 };
 
 use crate::support::{assert_refused, circle, cornered, profile};
@@ -69,4 +69,20 @@ fn time_and_a_stop_from_outside_end_the_work() {
         .run(|| assert_refused(check_budget(), ShapeErrorKind::OverBudget(Limit::Stopped)));
     assert_eq!(asked, Err(Limit::Stopped));
     assert_eq!(check_budget(), Ok(()));
+}
+
+#[test]
+fn work_on_other_threads_counts_for_the_budget_that_asked_for_it() {
+    let tight = Budget {
+        triangles: Some(50),
+        ..Budget::default()
+    };
+    let round = |radius: f64| cylinder(radius, 5.0, RoundOptions::default()).map(|s| s.volume());
+    let sizes: Vec<f64> = (1..40).map(f64::from).collect();
+    let made = tight.run(|| in_parallel(&sizes, |&r| round(r)));
+    assert_eq!(made, Err(Limit::Triangles));
+    // each answer is in the place of its question, and no thread keeps the limit
+    let volumes = in_parallel(&sizes, |&r| round(r).unwrap());
+    let alone: Vec<f64> = sizes.iter().map(|&r| round(r).unwrap()).collect();
+    assert_eq!(volumes, alone);
 }

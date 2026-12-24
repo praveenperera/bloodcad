@@ -14,7 +14,7 @@ mod lying;
 mod relation;
 mod width;
 
-use bloodcad_kernel::{Bounds, OverhangAngle, V3};
+use bloodcad_kernel::{Bounds, OverhangAngle, V3, in_parallel};
 use bloodcad_units::{Length, Quantity};
 
 pub(crate) use file::Filed;
@@ -116,17 +116,28 @@ impl Assembly {
         fits: &[PartFit],
         printer: &Printer,
     ) -> (Vec<Filed<'_>>, Vec<Answer>) {
-        let mut answers = Vec::new();
-        let filed: Vec<Filed<'_>> = self
-            .pieces
+        let (filed, found): (Vec<Filed<'_>>, Vec<Vec<Answer>>) = in_parallel(&self.pieces, |p| {
+            let mut own = Vec::new();
+            (Filed::checked(p, &mut own), own)
+        })
+        .into_iter()
+        .unzip();
+        let mut answers = found.concat();
+        let checks: [fn(&Filed<'_>, &Printer, &mut Vec<Answer>); 3] = [
+            |f, printer, answers| f.check_lying(printer, answers),
+            |f, printer, answers| f.check_body_gaps(printer, answers),
+            |f, _, answers| f.check_widths(answers),
+        ];
+        let todo: Vec<_> = filed
             .iter()
-            .map(|p| Filed::checked(p, &mut answers))
+            .flat_map(|f| checks.map(|check| (f, check)))
             .collect();
-        for f in &filed {
-            f.check_lying(printer, &mut answers);
-            f.check_body_gaps(printer, &mut answers);
-            f.check_widths(&mut answers);
-        }
+        let found = in_parallel(&todo, |(f, check)| {
+            let mut own = Vec::new();
+            check(f, printer, &mut own);
+            own
+        });
+        answers.extend(found.into_iter().flatten());
         fits::check(&filed, fits.iter().chain(&self.fits), printer, &mut answers);
         (filed, answers)
     }

@@ -6,6 +6,7 @@ use crate::fold::fold_in_file;
 use crate::ids::{Id, Table, Triangle};
 use crate::in_file::point_in_file;
 use crate::solid::Solid;
+use crate::threads::{both, in_parallel};
 use crate::tolerance::{REACH, SPECK};
 use crate::tree::BoxTree;
 use crate::vector::V3;
@@ -77,9 +78,10 @@ struct Layers<'a> {
     chosen: Table<Met, Triangle>,
     normals: Table<Met, V3>,
     tree: BoxTree,
-    stack: Vec<u32>,
-    found: Vec<u32>,
 }
+
+/// Fewer triangles than this take too little time for a second thread
+const LONG: usize = 2000;
 
 impl Solid {
     /// Passes on the result of a Boolean, which has already passed a stricter search for crossings
@@ -87,7 +89,12 @@ impl Solid {
     /// It must also stay free of folds in a file, and there must be no material in front of any
     /// triangle and exactly one layer behind it
     pub(crate) fn proven_made(self) -> Result<Self, ShapeError> {
-        if self.folds_in_file() || !self.is_layered_in(self.bounds()) {
+        let (folds, is_layered) = both(
+            self.triangle_count() >= LONG,
+            || self.folds_in_file(),
+            || self.is_layered_in(self.bounds()),
+        );
+        if folds || !is_layered {
             return Err(Tangled.into());
         }
         Ok(self)
@@ -124,32 +131,39 @@ impl Solid {
             })
             .collect();
         let boxes = chosen.iter().map(|&t| Bounds::of(&self.triangle(t)));
-        let mut layers = Layers {
+        let layers = Layers {
             s: self,
             normals: chosen.iter().map(|&t| self.normal(t).unit()).collect(),
             tree: BoxTree::new(boxes.collect()),
             chosen,
-            stack: Vec::new(),
-            found: Vec::new(),
         };
         let size = self.bounds().size();
-        layers.chosen.ids().all(|i| {
-            let p = self.lookout(layers.chosen[i]);
-            !room.touches(Bounds::point(p))
-                || layers.is_layered(i, p, Along::out_of(layers.normals[i], size))
+        let all: Vec<Met> = layers.chosen.ids().collect();
+        let rows: Vec<&[Met]> = all.chunks(LONG).collect();
+        in_parallel(&rows, |row| {
+            let (mut stack, mut found) = (Vec::new(), Vec::new());
+            row.iter().all(|&i| {
+                let p = self.lookout(layers.chosen[i]);
+                let axis = Along::out_of(layers.normals[i], size);
+                !room.touches(Bounds::point(p)) || {
+                    found.clear();
+                    let far = axis.upward(Bounds::point(p));
+                    layers.tree.collect(far, &mut stack, &mut found);
+                    layers.is_layered(i, p, axis, &found)
+                }
+            })
         })
+        .into_iter()
+        .all(|is| is)
     }
 }
 
 impl Layers<'_> {
     /// Whether the front of a triangle is outside and its back inside, counted along an axis from
-    /// the place `p` on it
-    fn is_layered(&mut self, i: Met, p: V3, axis: Along) -> bool {
-        let far = axis.upward(Bounds::point(p));
-        self.found.clear();
-        self.tree.collect(far, &mut self.stack, &mut self.found);
+    /// the place `p` on it. `found` are the triangles that a line from there can meet
+    fn is_layered(&self, i: Met, p: V3, axis: Along, found: &[u32]) -> bool {
         let mut depth = 0i64;
-        for o in self.found.iter().map(|&o| Met::new(o as usize)) {
+        for o in found.iter().map(|&o| Met::new(o as usize)) {
             if o == i {
                 continue;
             }

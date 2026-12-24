@@ -7,6 +7,7 @@ use std::path::Path;
 use bloodcad::{Exceptions, Font, Printer, Verified, mm};
 use bloodcad_check::{Limits, Verdict, check_parts, read_file};
 use bloodcad_models::{Channel, Inputs, Model, Nameplate, Starter};
+use rayon::ThreadPoolBuilder;
 use serde_json::Value;
 use tempfile::TempDir;
 
@@ -174,4 +175,25 @@ fn a_tight_channel_lies_along_the_bed() {
         fs::read_dir(folder.path().join("parts")).unwrap().count(),
         12
     );
+}
+
+#[test]
+fn any_number_of_threads_gives_the_same_files() {
+    let files = |threads| {
+        let pool = ThreadPoolBuilder::new().num_threads(threads).build();
+        pool.unwrap()
+            .install(|| made::<Channel>(&["tails=on"]).files().unwrap())
+    };
+    let one = files(1);
+    assert_eq!(one.len(), 13);
+    for threads in [2, 7] {
+        for (a, b) in one.iter().zip(files(threads)) {
+            assert_eq!(a.path(), b.path());
+            assert!(
+                a.bytes() == b.bytes(),
+                "{} with {threads} threads",
+                a.path()
+            );
+        }
+    }
 }

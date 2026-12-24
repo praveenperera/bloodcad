@@ -4,6 +4,10 @@ use std::borrow::Cow;
 
 use crate::error::{ShapeError, ShapeErrorKind::Nothing};
 use crate::solid::Solid;
+use crate::threads::both;
+
+/// Joins of solids with fewer triangles than this in all take too little time for a second thread
+const LONG: usize = 1000;
 
 impl Solid {
     /// Material in any of the solids. brepjs calls this `fuseAll`
@@ -30,8 +34,9 @@ fn joined<'a>(solids: &[&'a Solid]) -> Result<Cow<'a, Solid>, ShapeError> {
         _ => {
             // the first half has a power of two, as when pairs of neighbors are joined row by row
             let (first, second) = solids.split_at(solids.len().next_power_of_two() / 2);
-            let whole = joined(first)?.union(joined(second)?.as_ref())?;
-            Ok(Cow::Owned(whole))
+            let triangles: usize = solids.iter().map(|s| s.triangle_count()).sum();
+            let (first, second) = both(triangles >= LONG, || joined(first), || joined(second));
+            Ok(Cow::Owned(first?.union(second?.as_ref())?))
         }
     }
 }

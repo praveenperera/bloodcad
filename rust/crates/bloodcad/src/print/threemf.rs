@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 use std::io::{Cursor, Write as _};
 
-use bloodcad_kernel::{Bounds, V3};
+use bloodcad_kernel::{Bounds, V3, in_parallel};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
@@ -56,6 +56,16 @@ enum Reader {
     Any,
 }
 
+/// The 3MF files of a project
+enum Package3mf {
+    /// All plates, for OrcaSlicer
+    Project,
+    /// The plate with this place in the list
+    Plate(usize),
+    /// The finished object
+    Assembly,
+}
+
 impl Project {
     /// Writes all plates in one file named by the project, each plate in a file, and the finished
     /// object
@@ -70,14 +80,24 @@ impl Project {
     /// their own have it in both ways in `<name>.3mf`, and only in the standard one in the other
     /// files
     pub fn threemf_files(&self) -> Result<Vec<File>> {
-        let mut files = vec![self.project_file()?];
-        for (i, plate) in self.plates().iter().enumerate() {
-            let mut package = Package::new(self, "");
-            package.push_plate(plate, self.middle(0, 0)?, Reader::Any)?;
-            files.push(package.finish(&format!("plate-{}.3mf", i + 1))?);
-        }
-        files.push(self.assembly_file()?);
-        Ok(files)
+        let plates = (0..self.plates().len()).map(Package3mf::Plate);
+        let all: Vec<Package3mf> = [Package3mf::Project]
+            .into_iter()
+            .chain(plates)
+            .chain([Package3mf::Assembly])
+            .collect();
+        // packing takes most of the time of an export
+        in_parallel(&all, |which| match *which {
+            Package3mf::Project => self.project_file(),
+            Package3mf::Plate(i) => {
+                let mut package = Package::new(self, "");
+                package.push_plate(&self.plates()[i], self.middle(0, 0)?, Reader::Any)?;
+                package.finish(&format!("plate-{}.3mf", i + 1))
+            }
+            Package3mf::Assembly => self.assembly_file(),
+        })
+        .into_iter()
+        .collect()
     }
 
     /// The middle of the bed at a place in the grid of plates that OrcaSlicer shows, with a gap of

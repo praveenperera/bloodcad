@@ -19,7 +19,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use bloodcad_kernel::{
-    self as kernel, Affine, BoxPosition, Direction, Id, Plane, ShapeError, Table, V2, V3, block, v3,
+    self as kernel, Affine, BoxPosition, Direction, Id, Plane, ShapeError, Table, V2, V3, block,
+    in_parallel, v3,
 };
 use bloodcad_units::Length;
 
@@ -236,30 +237,48 @@ impl Cutter {
         taken: &kernel::Solid,
         kept: &kernel::Solid,
     ) -> std::result::Result<(Cells, bool), ShapeError> {
-        let n = self.frame.z;
-        let level = self.frame.origin.dot(n);
+        let made = in_parallel(cells.as_slice(), |cell| self.divide_one(cell, taken, kept));
         let mut out = Cells::new();
         let mut is_through = false;
-        for cell in cells {
-            let (low, high) = span(cell.solid.points(), n);
-            if low > level - ON_PLANE || high < level + ON_PLANE {
-                let half = if low > level - ON_PLANE {
-                    Half::Front
-                } else {
-                    Half::Behind
-                };
-                out.push(cell.with(half, cell.solid.clone()));
-                continue;
-            }
-            is_through = true;
-            for body in bodies_of(&cell.solid.intersect(kept)?) {
-                out.push(cell.with(Half::Behind, Arc::new(body)));
-            }
-            for body in bodies_of(&cell.solid.cut(taken)?) {
-                out.push(cell.with(Half::Front, Arc::new(body)));
-            }
+        for one in made {
+            let (cells, is_cut) = one?;
+            out.extend(cells);
+            is_through |= is_cut;
         }
         Ok((out, is_through))
+    }
+
+    /// The same for one cell
+    fn divide_one(
+        &self,
+        cell: &Cell,
+        taken: &kernel::Solid,
+        kept: &kernel::Solid,
+    ) -> std::result::Result<(Vec<Cell>, bool), ShapeError> {
+        let n = self.frame.z;
+        let level = self.frame.origin.dot(n);
+        let (low, high) = span(cell.solid.points(), n);
+        if low > level - ON_PLANE || high < level + ON_PLANE {
+            let half = if low > level - ON_PLANE {
+                Half::Front
+            } else {
+                Half::Behind
+            };
+            return Ok((vec![cell.with(half, cell.solid.clone())], false));
+        }
+        let halves = in_parallel(&[Half::Behind, Half::Front], |&half| {
+            let made = match half {
+                Half::Behind => cell.solid.intersect(kept),
+                Half::Front => cell.solid.cut(taken),
+            };
+            made.map(|s| (half, bodies_of(&s)))
+        });
+        let mut out = Vec::new();
+        for one in halves {
+            let (half, bodies) = one?;
+            out.extend(bodies.into_iter().map(|b| cell.with(half, Arc::new(b))));
+        }
+        Ok((out, true))
     }
 
     /// This seam as another one sees it, with joints that reach so far

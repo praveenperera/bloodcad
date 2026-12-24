@@ -25,13 +25,14 @@ a function changes its row in the same commit.
   uses, so a function has one type of error for both
 - Fields are private. Nothing outside of the kernel can change a mesh or a solid after it was checked
 - Work asks a `Budget` whether it may go on (`budget.rs`). Blood has no such limit. Without a budget nothing changes
+- Long work goes on several threads (`threads.rs`), with the same results on any number of them. Blood uses one
 
 ## Files with Rust code
 
 | Blood file | Rust module | State |
 | --- | --- | --- |
 | `affine` | `affine.rs` | Ported |
-| `boolean` | `boolean.rs`, `boolean/seams.rs`, `boolean/which.rs`, `clip.rs` (`settle_joins`) | Changed: the two solids are told apart by a type instead of flags, and the budget is asked between tries and every 4096 triangles. `BOTH_WAYS` left out: a test compares the results with and without shortcuts from outside. `union_of_pieces` not yet |
+| `boolean` | `boolean.rs`, `boolean/seams.rs`, `boolean/which.rs`, `clip.rs` (`settle_joins`) | Changed: the two solids are told apart by a type instead of flags, and the budget is asked between tries and every 4096 triangles. A Boolean cleans a draft in place, and walks only around points beside new triangles instead of around all. `BOTH_WAYS` left out: a test compares the results with and without shortcuts from outside. `union_of_pieces` not yet |
 | `boolean_clean` | `boolean/clean.rs`, `boolean/clean/{merge,crumbs,untangle}.rs` | Ported |
 | `boolean_cross` | `boolean/cross.rs` | Ported |
 | `boolean_flatten` | `boolean/clean/{flatten,outline}.rs` | Ported |
@@ -92,12 +93,12 @@ a function changes its row in the same commit.
 | `tangle` | `tangle.rs`, `facet.rs` | Ported. `crossing_sides` not yet |
 | `text`, `text_fill`, `text_heights` | `text.rs`, `text/*` | Ported. Text around a cone or along a path not yet |
 | `tolerance` | `tolerance.rs` | Ported |
-| `tree` | `tree.rs` | Ported |
+| `tree` | `tree.rs` | Changed: the row of boxes parts where its curve goes on to the next large cell, and not always in the middle. Boxes that lie apart come into different nodes, and a search finds the same |
 | `voxel_distance`, `voxel_mesh` | `winding.rs`, `ball.rs` | Only how often a surface surrounds a place, for `nearest.rs` and Booleans, and how far a point is from a surface, for the widest ball. The rest not yet |
 | `widest_ball` | `ball.rs` | Ported |
 
-`budget.rs`, `ids.rs` and `side.rs` have no file of their own in Blood. `package.blood` only describes the package, which
-`Cargo.toml` does here.
+`budget.rs`, `ids.rs`, `side.rs` and `threads.rs` have no file of their own in Blood. `package.blood` only
+describes the package, which `Cargo.toml` does here.
 
 ## Files without Rust code
 

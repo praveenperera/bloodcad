@@ -42,6 +42,9 @@ requirement and no verdict: if a model needs one, it goes into the SDK, where Ru
 - Faces keep their identity and exact surface through operations. Names of faces survive changed sizes, or say why not
 - Long work looks at a `Budget` (time, triangles, a flag to stop) and fails with `Fault` code `budget`. The caller sets it
   with `Budget::run(|| ..)`, and the language always does
+- Long runs that need nothing from each other go on several threads: the checks of each part and each pair of parts, the pieces of
+  a split part, the halves of a long join, and packing files. Only `in_parallel` of the kernel does that. It takes the budget along
+  and keeps the order of the answers, so any number of threads gives the same bytes
 
 ### What the SDK offers to a model
 

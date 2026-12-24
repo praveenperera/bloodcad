@@ -16,7 +16,7 @@ bloodcad-check = { workspace = true }
 bloodcad-kernel = { workspace = true }
 eyre = "0.6"
 mimalloc = { version = "0.1", default-features = false }
-rayon = "1.12"
+rayon = { workspace = true }
 
 [lints]
 workspace = true

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use bloodcad_kernel::{self as kernel, Affine, ORIGIN, v3};
+use bloodcad_kernel::{self as kernel, Affine, ORIGIN, in_parallel, v3};
 
 use crate::design::Design;
 use crate::fault::{Fault, FaultCode, InStep, Result};
@@ -116,12 +116,12 @@ fn joined(part: &Name, bodies: &[Body]) -> Result<Arc<kernel::Solid>> {
 
 impl Part {
     /// The pieces of the part, for the printer of the design
-    fn add_to(&self, printer: &Printer, assembly: &mut Assembly) -> Result<()> {
+    fn pieces(&self, printer: &Printer) -> Result<Assembly> {
+        let mut out = Assembly::default();
         match self.make() {
             Make::Bodies(bodies) => {
                 let piece = Piece::new(self.name().clone(), bodies, self.options())?;
-                assembly.pieces.push(piece);
-                Ok(())
+                out.pieces.push(piece);
             }
             Make::Split {
                 whole,
@@ -135,15 +135,10 @@ impl Part {
                     seams,
                     options: self.options(),
                 };
-                // nothing of a part that fails later may stay behind
-                let mut own = Assembly::default();
-                whole.split_into(printer, &mut own)?;
-                assembly.pieces.extend(own.pieces);
-                assembly.fits.extend(own.fits);
-                assembly.answers.extend(own.answers);
-                Ok(())
+                whole.split_into(printer, &mut out)?;
             }
         }
+        Ok(out)
     }
 }
 
@@ -152,15 +147,21 @@ impl Design {
     ///
     /// A part that cannot be laid or cut is missing among the pieces, and an answer says why
     pub(crate) fn assembly(&self) -> Assembly {
-        let mut out = Assembly::default();
-        for part in &self.parts {
-            if let Err(fault) = part.add_to(&self.printer, &mut out) {
-                out.answers.push(Answer {
+        let made = in_parallel(&self.parts, |part| {
+            part.pieces(&self.printer).unwrap_or_else(|fault| Assembly {
+                answers: vec![Answer {
                     parts: vec![part.name().clone()],
                     ..Answer::new(Subject::Pieces, Verdict::Fails, fault.to_string())
-                });
-            }
+                }],
+                ..Assembly::default()
+            })
+        });
+        let mut all = Assembly::default();
+        for one in made {
+            all.pieces.extend(one.pieces);
+            all.fits.extend(one.fits);
+            all.answers.extend(one.answers);
         }
-        out
+        all
     }
 }
