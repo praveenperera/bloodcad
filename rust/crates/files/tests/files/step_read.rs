@@ -514,6 +514,28 @@ fn text_in_a_file_may_have_quotes_other_letters_and_comments() {
 }
 
 #[test]
+fn a_sign_that_is_cut_off_does_not_run_into_the_next_field() {
+    for (text, name) in [
+        (r"M\S\|ller", "Müller"),
+        (r"M\X\FCller", "Müller"),
+        (r"\PA\M\S\|ller", "Müller"),
+        // another part of ISO 8859, whose signs the reader does not know
+        (r"M\PE\\S\|ller", "M\u{FFFD}ller"),
+        // a quote is doubled in a text, also as the half of a sign
+        (r"5\S\''", "5§"),
+        (r"foo\S\", "foo"),
+        (r"foo\X\", "foo"),
+        (r"foo\X\A", "fooA"),
+    ] {
+        let mut s = Sample::default();
+        let b = s.bar(text, 1.0, 2.0);
+        let c = s.context();
+        s.part(text, &[b], c);
+        assert_eq!(s.read().bodies[0].name, name, "{text}");
+    }
+}
+
+#[test]
 fn a_name_without_end_is_cut() {
     let mut s = Sample::default();
     let b = s.bar("bar", 1.0, 2.0);
