@@ -4,8 +4,9 @@ const USAGE: str = "usage: view PART.stl [PART.stl ...] -o OUT.png [options]
        view FOLDER -o OUT.png [--plate N] [options]   a folder with parts.json, assembled or on a plate
   A value may follow a space or an equals sign, as in --size=1200
   --sides LIST      any of top,corner,under,front,right,back,left,bottom,cut,open
-  --cut PLACE       where cut and open cut: x, y or z for the middle, or x=MM. A minus before it,
-                    as in -x=MM, takes the other side away. NX,NY,NZ@X,Y,Z cuts through a point
+  --cut PLACE       where cut and open cut: x, y or z for the middle, or x=MM. It adds cut to a
+                    LIST that has neither. A minus before it, as in -x=MM, takes the other
+                    side away. NX,NY,NZ@X,Y,Z cuts through a point
                     and takes away the side that the direction NX,NY,NZ points to
   --size PIXELS     width of the picture, 900 to 3000, normally 1500
   --title TEXT      heading of the picture
@@ -25,8 +26,6 @@ const USAGE: str = "usage: view PART.stl [PART.stl ...] -o OUT.png [options]
     BadValue { option: str, value: str }
     NoSuchPart { name: str }
     SameName { name: str }
-    /// A cut that no view shows
-    UnusedCut
     /// Numbers of features for something other than one file
     ManyFeatures
 }
@@ -211,8 +210,12 @@ fn Request.parse(args: [str]) -> Request fails { UsageError } {
         .Files(paths) => if paths.len() == 1 { .Some(paths[0].clone()) } else { fail UsageError.ManyFeatures }
         .Assembled(_) | .Plate { .. } => fail UsageError.ManyFeatures
     } }
-    // a cut that was asked for is shown straight on and from a corner
-    if cut.is_some() && sides is .Some(list) { if !list.any({ s => s is .Cut | .Opened }) { fail UsageError.UnusedCut } }
+    // a cut that was asked for is always shown: among chosen sides straight on, and otherwise from a corner too
+    if cut.is_some() && sides is .Some(list) && !list.any({ s => s is .Cut | .Opened }) {
+        let more = list.clone()
+        more.push(.Cut)
+        sides = .Some(more)
+    }
     if sides.is_none() && cut.is_some() { sides = .Some([.Fixed(.Top), .Fixed(.Corner), .Opened, .Fixed(.Front), .Fixed(.Right), .Cut]) }
     let glass: Glass = if all_glass { .All } else if named.len() > 0 { .Named(named) } else { .Nothing }
     Request { source, out: path, title, sides, cut, width, glass, overhangs, zoom, points, faces, flawed, features }
@@ -371,7 +374,6 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
     } catch {
         UsageError.Help => complain(USAGE, 2)
         UsageError.Missing { option } => complain("view: $option is missing\n$USAGE", 2)
-        UsageError.UnusedCut => complain("view: --cut needs cut or open among the --sides", 2)
         UsageError.ManyFeatures => complain("view: --features needs one STL file", 2)
         UsageError.Unknown { option } => complain("view: $option does not fit here${if option.contains("=") { ". Put a space in place of the =" } else { "" }}\n$USAGE", 2)
         UsageError.BadValue { option, value } => complain("view: $option cannot be $value", 2)
