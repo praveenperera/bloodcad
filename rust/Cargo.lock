@@ -239,6 +239,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bloodcad-strength"
+version = "0.1.0"
+dependencies = [
+ "bloodcad-kernel",
+ "bloodcad-units",
+]
+
+[[package]]
 name = "bloodcad-stress"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,15 @@
+[package]
+name = "bloodcad-strength"
+description = "Whether a printed part holds a load, in this filament, printed this way, for this long"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+bloodcad-kernel = { workspace = true }
+bloodcad-units = { workspace = true }
+
+[lints]
+workspace = true

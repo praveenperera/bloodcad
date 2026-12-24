@@ -16,6 +16,7 @@ bloodcad-filaments = { path = "crates/filaments" }
 bloodcad-files = { path = "crates/files" }
 bloodcad-kernel = { path = "crates/kernel" }
 bloodcad-lang = { path = "crates/lang" }
+bloodcad-strength = { path = "crates/strength" }
 bloodcad-units = { path = "crates/units" }
 clap = { version = "4.6", features = ["derive"] }
 # on Linux it reads a long list by default, which takes too long for a look every few milliseconds
