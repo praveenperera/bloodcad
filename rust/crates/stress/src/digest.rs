@@ -3,6 +3,7 @@
 mod features;
 mod fields;
 mod files;
+mod frames;
 mod free;
 mod parts;
 mod sizes;
@@ -28,6 +29,7 @@ use crate::drawings::{Flat, Sizes, Work};
 pub use features::{digest_features, digest_machined};
 pub use fields::digest_grown;
 pub use files::digest_file;
+pub use frames::digest_frame;
 pub use free::digest_free;
 pub use parts::digest_parts;
 pub use sizes::digest_sizes;
