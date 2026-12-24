@@ -81,6 +81,9 @@ theorem Safe.pay {can} : Safe can (fun _ => True) pay := by
 theorem Safe.note {can v} : Safe can (fun _ => True) (note v) := by
   intro s hs; simp [Semantics.note, hs]
 
+theorem Safe.name {can k} : Safe can (fun _ => True) (name k) := by
+  intro s hs; simp [Semantics.name, hs]
+
 theorem Safe.whole {can n} : Safe can (Has .int) (whole n) := by
   intro s hs
   unfold Semantics.whole
@@ -228,7 +231,7 @@ theorem sound {sigs fns} (hf : Fns sigs fns) (can : Bool) : ∀ (x : Expr) (g : 
           refine .andThen (iha g e _ h1 he) fun x hx => ?_
           cases x <;> simp only [Has] at hx
           · exact ihb _ _ _ h2 (he.cons hx)
-          · exact ihc _ _ _ h3 he
+          · exact .andThen .name fun _ _ => ihc _ _ _ h3 he
         · simp at h
       · simp at h
     · simp at h

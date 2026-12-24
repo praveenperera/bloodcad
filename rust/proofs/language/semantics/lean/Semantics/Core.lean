@@ -180,6 +180,8 @@ structure State where
   over : Option Stop := none
   /-- All failures that were made, for the proofs as well -/
   made : List Nat := []
+  /-- The failures that a `match` took by naming `Err`, for the proofs as well -/
+  named : List Nat := []
 deriving Inhabited
 
 abbrev Flow (α : Type) := State → Except Stop α × State
@@ -208,6 +210,8 @@ def whole (n : Int) : Flow Val := if n.natAbs ≤ most.natAbs then value (.int n
 
 /-- A failure as a value, as `Err(fault(..))` makes it -/
 def fail (k : Nat) : Flow Val := fun s => (.ok (.err k), { s with made := k :: s.made })
+/-- A `match` takes a failure by naming `Err` -/
+def name (k : Nat) : Flow Unit := fun s => (.ok (), { s with named := k :: s.named })
 
 def asInt : Val → Flow Int
   | .int n => value n
@@ -266,7 +270,7 @@ def eval (fns : List Fn) : Expr → List Val → Flow Val
   | .onRes a b c, e =>
     andThen (eval fns a e) fun
       | .ok v => eval fns b (v :: e)
-      | .err _ => eval fns c e
+      | .err k => andThen (name k) fun _ => eval fns c e
       | _ => stop .stuck
   | .onOpt a b c, e =>
     andThen (eval fns a e) fun
