@@ -46,14 +46,22 @@ NaN are not in it. It takes for granted that the compiler and the processor foll
 | The rounded sum and its rest are together just the sum | `two_sum` | Numbers up to 2¹⁰⁰⁰ |
 | The rounded product and its rest are together just the product | `two_product` | Numbers up to 2³⁰⁰ whose last bits do not multiply to less than 2⁻¹⁰⁷⁴ |
 | Sums, differences and products of `Expansion` lose nothing, and the last part has the sign of the whole | `Expansion` | Numbers and pushes that are zero or at least 2⁻³⁰⁵, and at most 2²⁰ |
-| A quick answer is never wrong. `9e-16` and `4e-16` are enough, and `8.9e-16` and `3.4e-16` would be | `side_of_plane`, `side_of_line`, `volume_near` | Zero or at least 2⁻²⁷⁰, and at most 2²⁰. `REACH`, 1,000,000 mm, is less than that |
+| A quick answer is never wrong. `9e-16` and `4e-16` are enough, and `8.9e-16` and `3.4e-16` would be | `side_of_plane`, `side_of_line`, `volume_near` | The same numbers. Just below that, a bound that rounds to zero gives wrong signs |
 | `volume_term` has all terms of the volume of the moved corners, none is missing, and they come in the right order | `volume_term`, `exact_side_of_line`, `is_before` | Exact |
-| **All answers fit one and the same moved solid.** For any list of questions there are two steps, the second far tinier, so that every answer is the plain truth about the corners after them | All of the above | Both limits together: `Program.lean`, `all_answers_fit` |
+| **All answers fit one and the same moved solid.** For any list of questions there are two steps, the second far tinier, so that every answer is the plain truth about the corners after them | All of the above | Coordinates and pushes that are zero or at least 2⁻³⁰⁵, and at most `REACH`, 1,000,000 mm: `Program.lean`, `all_answers_fit` and `Corner.within` |
 
 So ties cannot contradict each other. An answer of zero means that the corners lie in one plane after both steps too.
 
-Tie: 200 examples each of sums, products, sides and lines, where every rounded number and every term agrees **bit for bit** with Lean, and
-60,000 random questions with many ties, against whole numbers. It does not cover `meet_plane` and `rounded`, which make places and no signs.
+What stands on what:
+
+- **Proven** over the rounding model: all lines of this table
+- **Tested**: 200 examples each of sums, products, sides and lines, where every rounded number and every term agrees **bit for bit** with Lean,
+  also near the smallest numbers. 60,000 random questions with many ties, against whole numbers. 40,000 at the lower limit, against the same
+  corners enlarged
+- **Assumed**: that `f64` rounds as the model says, that nothing fuses or reorders the steps, and that the corners are within the limits.
+  `REACH` keeps the upper one. **Nothing in the code keeps the lower one yet**, see [below](#mistakes-in-the-code)
+
+This does not cover `meet_plane` and `rounded`, which make places and no signs.
 
 ### Which pieces a Boolean keeps
 

@@ -32,6 +32,16 @@ def Corner.nudged (p : Corner) : Nudged := ⟨p.at_, p.push, if p.moves then ASI
 def Corner.Within (p : Corner) : Prop :=
   (Clear p.at_.x ∧ Clear p.at_.y ∧ Clear p.at_.z) ∧ (Clear p.push.x ∧ Clear p.push.y ∧ Clear p.push.z)
 
+/-- The code asks for less than that: every coordinate and every number of a push is a float, zero or at least `2 ^ -305`, and no more than `REACH` -/
+def InReach (x : Rat) : Prop := Fl x ∧ (x = 0 ∨ two (-305) ≤ x.abs) ∧ x.abs ≤ 1000000
+
+theorem InReach.clear {x : Rat} (h : InReach x) : Clear x :=
+  clear_of_size h.1 h.2.1 (Rat.le_trans h.2.2 (by decide +kernel))
+
+theorem Corner.within {p : Corner} (a : InReach p.at_.x ∧ InReach p.at_.y ∧ InReach p.at_.z)
+    (b : InReach p.push.x ∧ InReach p.push.y ∧ InReach p.push.z) : p.Within :=
+  ⟨⟨a.1.clear, a.2.1.clear, a.2.2.clear⟩, ⟨b.1.clear, b.2.1.clear, b.2.2.clear⟩⟩
+
 theorem fl_of {x : Rat} (m : Int) (k : Nat) (h : m.natAbs ≤ 2 ^ 53) (hk : k ≤ 1074) (e : x = m * two (-k)) : Fl x :=
   ⟨m, -k, by omega, by omega, by omega, e⟩
 
@@ -85,7 +95,7 @@ theorem all_answers_fit {R : Rat → Option Rat} (h : Rounding R) (calls : List 
     | .before a b => .before a.nudged b.nudged
   have corner (q : Call) (p : Nudged) (hp : p ∈ (ask q).corners) : ∃ c ∈ q.corners, p = c.nudged := by
     cases q <;> simp only [ask, Ask.corners, Call.corners, List.mem_cons, List.not_mem_nil, or_false] at * <;> grind
-  obtain ⟨s, s0, k⟩ := one_solid h (cp := planeSlack) (cl := lineSlack) (fl_of 2281771080410813 101 (by decide) (by decide) (by decide +kernel))
+  obtain ⟨s, s0, k⟩ := one_solid h (cp := planeSlack) (cl := lineSlack)
     (by decide +kernel) (by decide +kernel) (fl_of 2028240960365167 102 (by decide) (by decide) (by decide +kernel)) (by decide +kernel)
     (by decide +kernel) ASIDE (calls.map ask)
     (by intro q hq p hp; obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hq; obtain ⟨x, hx, rfl⟩ := corner c p hp; exact (w c hc x hx).sharp)

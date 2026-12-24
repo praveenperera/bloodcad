@@ -198,7 +198,33 @@ fn still(at: V3) -> Nudged {
     }
 }
 
-/// Coordinates below 2^-270 are not covered by the proofs, and this is one of the reasons
+/// Down to 2^-305 no product of three differences loses a bit. The bound on the error may still be
+/// rounded to zero, and the proofs say that no quick answer is wrong because of it
+#[test]
+fn sides_are_right_down_to_the_least_coordinates_that_the_proofs_allow() {
+    let mut numbers = Numbers(77);
+    let (low, up) = (pow(2.0, -305.0), pow(2.0, 305.0));
+    let bit = low * f64::EPSILON;
+    let mut quick = 0;
+    for round in 0..40_000 {
+        let most = [3u64, 40, 1000, 1 << 20][round % 4];
+        let mut near = || low + (numbers.next() % most) as f64 * bit;
+        let p: [V3; 4] = std::array::from_fn(|_| v3(near(), near(), near()));
+        let sides = |k: f64| {
+            let [a, b, c, d] = p.map(|q| still(q * k));
+            let plane = [side_of_plane(a, b, c, d), exact_side_of_plane(a, b, c, d)];
+            (plane, [side_of_line(a, b, c), exact_side_of_line(a, b, c)])
+        };
+        let (plane, line) = sides(up);
+        assert_eq!((plane, line), ([plane[1]; 2], [line[1]; 2]));
+        assert_eq!(sides(1.0), (plane, line), "{p:?}");
+        let (det, slack) = volume_near(p[0], p[1], p[2], p[3]);
+        quick += usize::from(slack == 0.0 && det != 0.0);
+    }
+    assert!(quick > 1_000, "only {quick} bounds are zero");
+}
+
+/// Coordinates below 2^-305 are not covered by the proofs, and this is one of the reasons
 #[test]
 #[ignore = "fails: the bound on the error of so small numbers rounds to zero"]
 fn a_quick_side_is_right_for_the_smallest_coordinates() {

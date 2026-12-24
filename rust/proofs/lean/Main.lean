@@ -54,7 +54,7 @@ def coordinate (kind axis : Nat) : Dice Rat := do
   | 0 => return whole
   | 1 => return (even (whole + (← float (-90) (-50)))).getD 0
   | 2 => float (-60) (-34)
-  | 3 => if (← below 2) = 0 then return whole else float (-323) (-300)
+  | 3 => if (← below 2) = 0 then return whole else float (-358) (-300)
   | 4 => if (← below 2) = 0 then return whole else return (even ((← signed (← below 20)) * two (-(532 + (← below 12) : Nat)) / 3)).getD 0
   | _ => return if axis + kind < 7 then whole else 1
 def place (kind : Nat) : Dice (V3 Rat) := return ⟨← coordinate kind 0, ← coordinate kind 1, ← coordinate kind 2⟩
