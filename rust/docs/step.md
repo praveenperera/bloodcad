@@ -106,19 +106,31 @@ fn main() -> bloodcad::Result<()> {
         .with_copies("bolt", bolt.painted().with_color(steel), places)?
         .write()?;
     assert_eq!(mount.body_count(), 2);
+    // the bolt is a cylinder with a radius in the file, not a ring of flat faces
+    assert_eq!((mount.exact_curve_count(), mount.faceted_curve_count()), (1, 0));
     assert!(mount.text().starts_with("ISO-10303-21;"));
     // std::fs::write("mount.step", mount.text()) saves it
     Ok(())
 }
 ```
 
+A whole design goes to a CAD program as `verified.step_assembly()?.write()?`, with every part where it belongs, its name and the colors
+of its filaments. Parts with the same shape and color are in the file once, as copies with a name each. Read back with `StepFile`,
+such copies are one body with several places, under the name of the first. Only a verified design has this call, so the checks come first.
+
 ### What is exact, and what is not
 
-- **Curves are flat facets.** A round hole is a ring of narrow flat faces, within 0.01 mm of the circle. A CAD program cannot read a
-  diameter from it, pick an axis, or change a radius. Tell the other person the diameters, or let them put their own hole over it
+- **Cylinders, cones, balls and rings are exact**, with the radius of the model. A CAD program reads the diameter of a hole, finds its
+  axis and can change it. Their edges are lines, circles, ellipses and hyperbolas, and a spline within 0.0000001 mm of both faces
+  where two round ones cross
+- **Other curved faces are flat facets**, within 0.01 mm of the curve: a wall along a drawn spline or a free-form surface, and a round
+  face whose edge touches another one or nearly does, as a hole that just meets a side. `faceted_curve_count()` says how many
+  there are. Tell the other person their sizes
+- A solid from an STL file or another mesh has no curved faces, so all of it is flat
 - Flat faces are whole. The top of a plate with ten holes is one face with ten holes in it. Colors in one plane split it into a face
   for each
-- Corners and faces are within 0.0000001 mm of the solid. `off()` has the largest difference
+- A corner of the solid between two facets moves onto the exact surface, mostly by less than 0.01 mm. In the file, corners, edges
+  and faces fit within 0.0000001 mm. `off()` has the largest difference
 - Every separate body is a solid of its own, and hollows stay hollow
 - The file is in millimeters, in the format AP214, which almost all programs read
 
@@ -127,8 +139,8 @@ mirror the solid itself.
 
 ### Large files
 
-A curved surface costs about 0.7 kB for each facet. A file that would have more than 45 MB lists the corners of each face without
-its edges, which takes less than half of the space, and `is_short()` says so. Open CASCADE reads both, and with it FreeCAD. How
+A curved surface that is not exact costs about 0.7 kB for each facet. A file that would have more than 45 MB has all curved surfaces as facets and lists
+the corners of each face without its edges, which takes less than half of the space, and `is_short()` says so. Open CASCADE reads both, and with it FreeCAD. How
 other programs take the shorter form is not tested. If one refuses it, use fewer cells for a texture.
 
 ## Faults

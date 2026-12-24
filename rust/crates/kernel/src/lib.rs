@@ -45,6 +45,7 @@ mod inspect_error;
 mod interference;
 mod joint;
 mod level;
+mod machining;
 mod mass;
 mod mates;
 mod mesh;
@@ -68,6 +69,8 @@ mod proofs;
 mod proven;
 mod region;
 mod repair;
+mod resize;
+mod roof;
 mod section;
 mod sheet;
 mod shells;
@@ -103,7 +106,7 @@ pub use assembly::{
     Assembly, AssemblyError, ClearanceError, PartFit, PlacedPart, PrintPart, Visited,
 };
 pub use ball::InnerBall;
-pub use boolean::{Look, Operation};
+pub use boolean::{BooleanDoubt, Look, Operation};
 pub use bounds::{Bounds, Bounds2};
 pub use budget::{Budget, Limit, check_budget};
 pub use bulge::LOFT_BULGE;
@@ -122,8 +125,8 @@ pub use edge::{
 pub use error::{Excess, Place, ShapeError, ShapeErrorKind};
 pub use faces::{END_FACE, FaceName, FaceNameError, FaceNameErrorKind, FaceNumber, START_FACE};
 pub use features::{
-    Feature, FeatureFinder, FeatureKind, FeatureRule, FeatureShape, Features, HoleEnd,
-    OutlineShape, RoundRow, RoundStep, RowEnd, RowLong, ShaftFlat,
+    EdgeFinish, EditError, Feature, FeatureFinder, FeatureKind, FeatureRule, FeatureShape,
+    Features, HoleEnd, OutlineShape, RoundRow, RoundStep, RowEnd, RowLong, ShaftFlat,
 };
 pub use field::error::{CellLimit, FieldError, FieldErrorKind, ThinSpot};
 pub use field::grid::{Grid, MOST_SAMPLES, Sampling};
@@ -172,6 +175,9 @@ pub use joint::{
     pin_hinge, print_in_place_hinge, snap_fit, snap_latch, snap_ring, snap_tongue,
     split_bearing_seat,
 };
+pub use machining::{
+    DrillHead, DrillOptions, FeatureError, FeatureErrorKind, ReliefOptions, relief,
+};
 pub use mass::{Inertia, LinearProps, MainBox, MaterialDensity, SurfaceProps, VolumeProps};
 pub use mates::{MateError, MateFailure, MateGeometry, MatePair, MateRule, MateSolution, Mates};
 pub use mesh::Mesh;
@@ -199,9 +205,12 @@ pub use printing::{
 };
 pub use profile::Profile;
 pub use repair::{
-    CutFace, DroppedPiece, FilledHole, MeshFaults, RepairError, RepairErrorKind, RepairOptions,
-    RepairReport, Repaired,
+    CutFace, DroppedPiece, FilledHole, InnerFacing, InnerSurface, MeshFaults, RepairError,
+    RepairErrorKind, RepairOptions, RepairReport, Repaired,
 };
+pub use resize::Resize;
+pub use roof::SkeletonLine;
+pub use section::Halves;
 pub use sheet::Sheet;
 pub use shells::{GridMade, WallError, WallWay, Walled};
 pub use shown::{FoundSurface, Sureness};
@@ -212,6 +221,7 @@ pub use slide::{Slide, SlideError};
 pub use solid::{ClosedSurface, Solid};
 pub use stretch::{StretchError, StretchErrorKind};
 pub use surface::Surface;
+pub use surface::beside::RoundGap;
 pub use sweep::{Section, extrude, loft, revolve};
 pub use text::{
     FontMetrics, RoundLetters, TextAlign, TextError, TextMetrics, TextOptions, TextSpacing,

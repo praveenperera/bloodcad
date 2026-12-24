@@ -168,6 +168,23 @@ fn a_drawing_file_gives_drawings_open_paths_and_what_it_left_out() {
     // a web icon, whose holes come from the direction of its outlines
     let icon = DrawingFile::svg_path("M0 0h24v24h-24zM8 8v8h8v-8z", mm(0.5)).unwrap();
     assert!((area(icon.outlines()[0].drawing().unwrap()) - 128.0).abs() < 1e-9);
+    // a unit below zero would turn it around
+    let square = "M0 0h24v24h-24z";
+    fault(
+        DrawingFile::svg_path(square, mm(-0.5)),
+        FaultCode::OutOfReach,
+    );
+    fault(DrawingFile::svg_in(svg, mm(-0.5)), FaultCode::OutOfReach);
+    // what the numbers of a file do wrong has something that helps too
+    fault(
+        DrawingFile::svg_path("M0 0h9e9v24z", mm(1.0)),
+        FaultCode::OutOfReach,
+    );
+    let flat = format!(r#"<svg><path transform="scale(0)" d="{square}"/></svg>"#);
+    fault(
+        DrawingFile::svg_in(flat.as_bytes(), mm(1.0)),
+        FaultCode::Flattened,
+    );
     let bad = fault(
         DrawingFile::svg(b"<svg>\n<rect\n</svg>"),
         FaultCode::BadFile,
@@ -249,12 +266,11 @@ fn parts_go_into_a_step_file_with_their_names_colors_places_and_hollows() {
     let whole = whole.with_copies("bolt", &bolt, [left, right]).unwrap();
     let whole = whole.with_group(lid.unwrap(), (mm(0.0), mm(0.0), mm(11.0)));
     let file = whole.unwrap().write().unwrap();
-    // two boxes, a plate, and a bolt with a facet for each side
+    // two boxes, a plate, and a bolt with an exact side between two circles
     assert_eq!(file.body_count(), 3);
-    assert_eq!(
-        file.face_count(),
-        12 + 6 + bolt.kernel().triangle_count() / 4 + 3
-    );
+    assert_eq!(file.face_count(), 12 + 6 + 3);
+    let curved = (file.exact_curve_count(), file.faceted_curve_count());
+    assert_eq!(curved, (1, 0));
     assert!(file.off() <= mm(1e-7) && !file.is_short());
     let text = file.text();
     for (word, count) in [
@@ -272,6 +288,23 @@ fn parts_go_into_a_step_file_with_their_names_colors_places_and_hollows() {
     // alone, a part needs no assembly
     let alone = write_step("bolt", &bolt).unwrap().into_text();
     assert!(alone.contains("'bolt'") && !alone.contains("NEXT_ASSEMBLY"));
+}
+
+#[test]
+fn a_part_goes_through_a_step_file_with_the_sizes_of_its_holes() {
+    let hole = Solid::cylinder(mm(1.7), mm(30.0), (mm(0.0), mm(0.0), mm(-15.0))).unwrap();
+    let plate = block([40.0, 20.0, 6.0], [0.0; 3]).cut(&hole).unwrap();
+    let written = write_step("plate", &plate).unwrap();
+    let curved = (written.exact_curve_count(), written.faceted_curve_count());
+    assert_eq!((written.face_count(), curved), (7, (1, 0)));
+    assert!(written.off() <= mm(1e-7));
+    let file = StepFile::read(written.text().as_bytes()).unwrap();
+    let listing = file.listing("plate.step");
+    let told = "hole 3.4 wide and 6 deep, through, along z, from (0, 0, -3) to (0, 0, 3)";
+    assert!(listing.contains(told), "{listing}");
+    let back = file.body("plate").unwrap().solid().unwrap();
+    let found = back.find_features(&features().holes().with_radius(mm(1.7)));
+    assert_eq!(found.unwrap().len(), 1);
 }
 
 #[test]
@@ -293,6 +326,9 @@ fn a_step_file_refuses_a_place_that_changes_the_part_and_a_wall_without_thicknes
     let foil = Move::stretch(1.0, 1e-8, 1.0, Point3::ORIGIN);
     let foil = cube.moved(foil).unwrap();
     let thin = fault(write_step("foil", &foil), FaultCode::BadMesh);
+    let words = thin.to_string();
+    assert_eq!(words.matches("near").count(), 1, "{words}");
+    assert!(!words.contains("V3"), "{words}");
     let Some(FaultPlace::Space(at)) = thin.place else {
         panic!("{thin}")
     };
@@ -358,9 +394,11 @@ fn bodies_come_back_from_a_step_file_at_their_places_with_their_colors() {
         panic!("{:?}", read.places())
     };
     assert_eq!(first.volume(), read.solid().unwrap().volume());
-    assert!((first.volume().in_mm3() - bolt.volume().in_mm3()).abs() < 1e-6);
+    // the file has the exact side, and each solid its own facets under it, 0.01 mm deep at most
+    assert!((first.volume().in_mm3() - bolt.volume().in_mm3()).abs() < 1.5);
     let b = second.bounds();
-    assert!(near(b.low().x, -30.0) && near(b.high().x, -18.0) && near(b.high().z, 2.0));
+    assert!(near(b.low().x, -30.0) && near(b.high().x, -18.0));
+    assert!((1.98..=2.0 + 1e-9).contains(&b.high().z.in_mm()));
     assert_eq!(file.solids().unwrap().len(), 3);
     // by its number and by a part of its name
     assert_eq!(file.body("2").unwrap().name(), "Bolt box");

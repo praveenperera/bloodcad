@@ -159,7 +159,11 @@ fn ellipse(e: Entity<'_>, scale: f64) -> Result<Drawn, ImportError> {
     }
     let v = u.left() * if is_flipped { -ratio } else { ratio };
     let start = e.number_or(41, 0.0)?;
-    let turn = (e.number_or(42, TAU)? - start).rem_euclid(TAU);
+    let between = e.number_or(42, TAU)? - start;
+    if !between.is_finite() {
+        return Err(e.fault(ImportErrorKind::BadNumber));
+    }
+    let turn = between.rem_euclid(TAU);
     // both ends in one place mean the whole ellipse, also when the numbers were rounded
     let is_whole = !(1e-9..=TAU - 1e-6).contains(&turn);
     let sweep = if is_whole { TAU } else { turn };

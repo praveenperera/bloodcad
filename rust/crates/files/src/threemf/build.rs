@@ -4,11 +4,12 @@ use std::collections::HashMap;
 use std::num::NonZeroU8;
 use std::sync::Arc;
 
-use bloodcad_kernel::{Affine, Color};
+use bloodcad_kernel::{Affine, Color, Place, ShapeError, ShapeErrorKind::OutOfReach};
 
 use crate::colored::{ColoredMesh, ColoredTriangles};
 use crate::error::{ImportError, ImportErrorKind};
 use crate::mesh::MOST_TRIANGLES;
+use crate::unit::check_place;
 
 use super::model::{MOST_PLACED, Model, Object, Paint, Reference, Shape, Surface};
 use super::names::{Label, Names, Role};
@@ -117,6 +118,7 @@ impl<'a> Build<'a> {
             place: r.place.then(around.place),
             ..around
         };
+        check_place(at.place).map_err(fault)?;
         match &object.shape {
             Shape::Surface(surface) => {
                 let placed = self.place_surface(model, r.object, object, surface, at);
@@ -216,6 +218,16 @@ fn placed<'a>(
     for t in &surface.triangles {
         // only triangles are limited over all placements, so a point without one must cost nothing
         let [a, b, c] = t.points.map(|i| at.point(surface.points[i as usize]));
+        // asked before a triangle without area is left out, as numbers that are too large become the
+        // same one
+        if let Some(&far) = [a, b, c].iter().find(|p| !p.is_in_reach()) {
+            let place = Some(Place::Space(far));
+            return Err(ShapeError {
+                kind: OutOfReach,
+                place,
+            }
+            .into());
+        }
         let turned = if is_mirrored { [a, c, b] } else { [a, b, c] };
         let row = t.paint.map(|p| p.row());
         let color = row.and_then(|r| paints[r]).map(|p| p.color);

@@ -46,13 +46,16 @@ mod inexact;
 mod joint;
 mod joints;
 mod json;
+mod machining;
 mod measure;
 mod motion;
 mod name;
 mod painted;
 mod part;
 mod path;
+mod pictures;
 mod piece;
+mod pieces;
 mod place;
 mod plates;
 mod point;
@@ -74,7 +77,7 @@ pub use assembly::{Assembly, Mate, Mated, Seat};
 pub use bloodcad_files::{DxfOptions, FilePlace, FileUnit, GlbList, PictureChannel, ScaleSource};
 pub use bloodcad_kernel::{ControlOptions, LineEnds, SurfaceOptions, WallSide};
 pub use bloodcad_kernel::{FaceName, FrameBodies, LatticeSurface, MeshFaults, PathEnds, ThinParts};
-pub use bloodcad_kernel::{GearHand, GivesWay, PlanetaryBase, ToothPlane};
+pub use bloodcad_kernel::{GearHand, GivesWay, InnerFacing, PlanetaryBase, ToothPlane};
 pub use bloodcad_kernel::{RoundLetters, TextAlign};
 pub use bloodcad_units::{
     Angle, Area, Clearance, Density, Dimension, Force, Length, Mass, Positive, Pressure, Quantity,
@@ -124,18 +127,23 @@ pub use joints::{
     SnapFitOptions, SnapFitSizes, SnapLatch, SnapLatchOptions, SnapLatchSizes, SnapRingOptions,
     SnapRingSizes, SnapTongue, SnapTongueOptions, SnapTongueSizes, SpringMaterial,
 };
+pub use machining::{Drill, EdgeFinish};
 pub use measure::{Balance, MainBox, Unrolled};
 pub use motion::{Approach, Drive, Motion, Play, Pushed, Rest, Stop};
 pub use name::Name;
 pub use painted::Painted;
 pub use part::{Body, Brim, Part, Supports};
 pub use path::Path;
+pub use pictures::Pictures;
 pub use piece::PrintedPiece;
+pub use pieces::{Halves, Resize};
 pub use place::{Axis, Direction, Move, Plane};
 pub use point::{Point2, Point3, polar};
-pub use print::{File, Leftovers, Project, Saved, save};
+pub use print::{File, Leftovers, Project, Saved, Skipped, save};
 pub use printer::{Bed, Fit, Gap, Printer};
-pub use repair::{DroppedPiece, Fewer, FewerTriangles, FilledHole, Repair, RepairReport, Repaired};
+pub use repair::{
+    DroppedPiece, Fewer, FewerTriangles, FilledHole, InnerSurface, Repair, RepairReport, Repaired,
+};
 pub use report::{Answer, Limits, Note, Report, Subject, Verdict};
 pub use require::{PartFit, Requirement};
 pub use shell::{WallWay, Walled};
@@ -222,3 +230,11 @@ struct StretchGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/frames.md")]
 struct FramesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/pictures.md")]
+struct PicturesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/editing.md")]
+struct EditingGuide;

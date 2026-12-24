@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
 
-use crate::budget::{Limit, step};
+use crate::budget::{Limit, check_triangles, step};
 use crate::facet::{DEEP, Facet, are_folded};
 use crate::ids::{Id, PointId, Side, Table, Triangle};
 use crate::in_file::grain;
@@ -450,8 +450,9 @@ impl<'a> Thinning<'a> {
     /// The new solid
     ///
     /// A flat face that was taken for a part of a curve is not flat any more, and its plane goes
-    pub(super) fn solid(self) -> Solid {
+    pub(super) fn solid(self) -> Result<Solid, Limit> {
         let s = self.g.solid;
+        check_triangles(self.gone.iter().filter(|&&gone| !gone).count())?;
         let mut faces = s.faces().clone();
         for t in s.triangles().filter(|&t| !self.gone[t]) {
             let surface = &mut faces.surfaces[s.face_numbers()[t]];
@@ -464,8 +465,8 @@ impl<'a> Thinning<'a> {
         }
         // the outline of a face can move inward and make it smaller, which takes no named part away
         faces.names = s.rows_now();
-        s.rewoven(&self.now, &self.gone, &faces)
-            .with_names_measured()
+        Ok(s.rewoven(&self.now, &self.gone, &faces)
+            .with_names_measured())
     }
 
     /// The pieces of the old surface at each triangle

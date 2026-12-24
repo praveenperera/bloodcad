@@ -17,8 +17,9 @@ use super::rims::Rims;
 use super::rolled::{OFF, RollingBall};
 use super::rounds::LEAST_TURN;
 use crate::order::by_key;
-use joined::{FacetFill, SharpEdges};
-use strips::{StripSides, Strips};
+use joined::{FacetFill, Joined, SharpEdges};
+
+pub(super) use strips::{StripSides, Strips};
 
 /// So many times its radius the sides of a round may be away from the edge that it replaced. 4 is a
 /// turn of 152 degrees
@@ -67,7 +68,11 @@ struct RimCorner {
 
 /// A solid without some rounds
 pub(super) struct Sharpened {
-    solid: Solid,
+    pub(super) solid: Solid,
+    /// The middle of each piece of the edges that came back
+    pub(super) edges: Vec<V3>,
+    /// How long these edges are together, in mm
+    pub(super) length: f64,
     /// A point whose new edge is too far away for one that was rounded
     spike: Option<V3>,
 }
@@ -123,10 +128,19 @@ impl Rims<'_, '_> {
         }
         // facets that stay as they are bring the wall back as it was. Where that leaves a fold, they
         // bend around the new edge
-        let solid = joined
+        let Joined {
+            solid,
+            edges,
+            length,
+        } = joined
             .closed(self.t, gone, rims.slack, FacetFill::Whole)
             .or_else(|_| joined.closed(self.t, gone, rims.slack, FacetFill::Bent))?;
-        Ok(Sharpened { solid, spike })
+        Ok(Sharpened {
+            solid,
+            edges,
+            length,
+            spike,
+        })
     }
 
     fn rims_of_strips(
