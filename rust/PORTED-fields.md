@@ -114,8 +114,8 @@ ball in halves whose rim does not say which half is meant.
 
 ### Not here yet
 
-- `simplest`, which finds the plane, cylinder or cone behind a spline, and `follows`. They need the fits for the faces of files. Until
-  then such a face is `Free`, and its triangles are right
+- `simplest`, which finds the plane, cylinder or cone behind a spline, and `follows`. The reader of STEP files
+  brings them. Until then such a face is `Free`, and its triangles are right
 - The tests for these: `a plain surface that is written as a spline gets its sizes back` and parts of three others
 
 ## Frames and trusses
