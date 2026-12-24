@@ -90,6 +90,9 @@ an end:
   wedges between ends that lean are missed so, and never bodies that share a layer, lie half in each other or are the same.
   Movements also go on from a place that both parts share to the largest ball behind the faces around it, which finds it
   where neither part has a dent
+- Sines, tangents and the like come from the crate libm by `src/trig.rs`, so that a verdict is the same on every system. The
+  last bit of those in the standard library depends on the system, and `clippy.toml` keeps them out. The reference takes
+  them from its own library
 - A third answer to a line, `????`, for a movement that would take more than about 30,000,000 pairs of triangles to prove. The
   line says why, it does not hold, and the last line counts it apart. The reference looks at places farther apart then and
   says `ok` with a note. An overlap that is found is told as before, and `stopped` without `after` then holds

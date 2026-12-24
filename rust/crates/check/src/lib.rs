@@ -20,8 +20,10 @@ mod read;
 mod report;
 mod text;
 mod tree;
+mod trig;
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "a test needs no last bit")]
 mod test_support;
 
 pub use deviation::{Deviation, MOST_PLACES, TooFine};

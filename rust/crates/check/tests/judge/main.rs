@@ -1,5 +1,7 @@
 //! The judge has to find every kind of damage, and to leave sound files alone
 
+#![expect(clippy::disallowed_methods, reason = "a test needs no last bit")]
+
 mod asking;
 mod command;
 mod dice;

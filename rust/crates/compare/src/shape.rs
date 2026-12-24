@@ -189,7 +189,7 @@ pub(crate) fn measured(a: &Measured, b: &Measured, shift: Point, asked: &Asked) 
         (Some(a), Some(b)) => {
             let to = b.center - shift;
             let d = to - a.center;
-            let by = d.x.hypot(d.y).hypot(d.z);
+            let by = (d.x * d.x + d.y * d.y + d.z * d.z).sqrt();
             let sides = Some([spot(a.center), spot(to)]);
             Finding::near(What::Center, sides, Apart::millimeters(by), asked.center)
         }

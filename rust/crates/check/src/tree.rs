@@ -7,6 +7,7 @@ use rustc_hash::FxHashMap;
 
 use crate::mesh::{Mesh, Triangle};
 use crate::point::{Bounds, Point};
+use crate::trig::atan2;
 
 /// The most triangles of a cell that is not divided
 const LEAF: usize = 8;
@@ -271,7 +272,7 @@ impl Tree {
                         + a.dot(b) * c.len()
                         + b.dot(c) * a.len()
                         + c.dot(a) * b.len();
-                    2.0 * a.dot(b.cross(c)).atan2(bottom)
+                    2.0 * atan2(a.dot(b.cross(c)), bottom)
                 })
                 .sum();
             (sum / (4.0 * std::f64::consts::PI)).round() as i64

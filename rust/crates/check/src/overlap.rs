@@ -430,6 +430,7 @@ impl Mesh {
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "a test needs no last bit")]
 mod tests {
     use std::f64::consts::PI;
 
