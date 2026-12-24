@@ -32,6 +32,9 @@ Models use these through `bloodcad`: `fillet`, `fillet_each`, `fillet_varying`, 
   records none for them and guesses. The points stay the same but for flat pieces that are now one face and need fewer triangles
 - **Refusals** name a kind of their own where Blood says "too large" for all: `NeverMeets` for the angle of a chamfer, and a place that
   picks no edge, or several, says which. The largest size that works is looked for in the same order
+- **A sharp crotch around a tight bend is one curve.** Where an arm leaves a pipe at a flat angle, the ball turns fast at the tip. Blood
+  takes that for a corner and builds rounds that are up to 0.8 mm off. Here the ball rolls through, and facets that are coarser than the
+  tolerance count with what they do to the place of the ball, so some of these rounds are refused
 - **A search ends.** `RollingBall::at` in Blood can run forever where the ball finds no way, and stops here after 30 steps
 - The back of a tool is judged by whole patches of the result and not by single triangles, so a step as thin as a facet is no fault
 
@@ -49,7 +52,35 @@ there. That needs drilling, as `change_edge` does
 ### Checks
 
 `stress edges FAMILY FIRST COUNT` judges 34 families against exact surfaces: distances to the balls and planes that the shapes are made of,
-bounds, and a file read by a second program. Seeds 1 to 12:
+bounds, and a file read by a second program. Seeds 1 to 12, and 1 to 60 for arms, posts on round surfaces and cut posts:
 
-| Families | Right | Refused | Wrong |
-| --- | --- | --- | --- |
+| Shapes | Right | Refused | Wrong | Farthest off, mm |
+| --- | --- | --- | --- | --- |
+| Posts and bars on a plate | 755 | 13 | 0 | 0.006 |
+| Rims, bosses, holes and pockets | 2,136 | 23 | 1 | 0.011 |
+| Leaning posts | 465 | 15 | 0 | 0.015 |
+| Lids with a dome | 144 | 0 | 0 | 0.027 |
+| Feet with several corners | 1,775 | 25 | 0 | 0.007 |
+| Feet on slabs with little room | 904 | 896 | 1 | 0.006 |
+| Shapes that ask for too much | 459 | 337 | 0 | 0.010 |
+| Arms on pipes | 3,913 | 373 | 0 | 0.042 |
+| Posts on round surfaces | 162 | 78 | 0 | 0.039 |
+| Posts cut off beside their axis | 1,101 | 99 | 0 | 0.018 |
+
+Both wrong ones are the same in Blood. One pocket is right but has a triangle without area once an STL rounds it to 32 bits, and writing the
+file is refused. One foot on a slab is refused though it has room. Arms may be off by more than the tolerance, as the pipes have facets of
+their own that the ball rolls on.
+
+Both engines side by side, seeds 201 to 224:
+
+| Shapes | Cases | Other points | Other refusal | Refused by Blood | Refused by Rust |
+| --- | --- | --- | --- | --- | --- |
+| Posts and bars on a plate | 1,536 | 127 | 0 | 20 | 20 |
+| Rims, bosses, holes and pockets | 4,320 | 29 | 0 | 44 | 44 |
+| Leaning posts | 960 | 10 | 0 | 41 | 41 |
+| Feet with several corners | 3,600 | 517 | 3 | 70 | 67 |
+| Feet on slabs with little room | 3,600 | 35 | 8 | 1,672 | 1,672 |
+| Shapes that ask for too much | 1,152 | 12 | 1 | 679 | 679 |
+
+The other points come from the faces that are known now, and from curved corners. The other refusals are three rounds that Blood does not
+build, and sizes that differ in the last places looked at
