@@ -17,7 +17,7 @@ use bloodcad_stress::digest::{
     digest_flat, digest_found, digest_frame, digest_free, digest_grip, digest_grown, digest_inlay,
     digest_machined, digest_mixed, digest_nozzle, digest_of, digest_pair, digest_parts,
     digest_printing, digest_shells, digest_sizes, digest_skin, digest_steps, digest_stored,
-    digest_stretched, digest_texture, digest_trimmed, digest_walls,
+    digest_stretched, digest_swept, digest_texture, digest_trimmed, digest_walls,
 };
 use bloodcad_stress::drawings::{Flat, FlatVerdict, flat_judge};
 use bloodcad_stress::edges::family::Edges;
@@ -35,6 +35,7 @@ use bloodcad_stress::shown::{ShownVerdict, shown_judge};
 use bloodcad_stress::skins::{Host, SkinRun, SkinVerdict, TextureRun};
 use bloodcad_stress::stored::Digits;
 use bloodcad_stress::stretched::{StretchVerdict, Stretched, stretch_judge};
+use bloodcad_stress::swept::Swept;
 use bloodcad_stress::trimmed::{Trimmed, TrimmedVerdict, trimmed_judge};
 use bloodcad_stress::written::{FileVerdict, Written, file_judge};
 use eyre::{Result, bail};
@@ -64,7 +65,7 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress save FORMAT|all FIRST_SEED COUNT FOLDER     the files of these seeds, for another program to read
        stress cuts PART COUNT                             pits in a large part, each with and without what the kernel leaves out
        stress time cuts PART COUNT RUNS                   how long the same pits take one after the other and at once
-       stress digest pairs|chains|parts|sizes|features|machined|stored|found|arrays|drawings|skins|grips|inlays|textures|nozzles|fields|free|trimmed|stretched|frames|printing|walls|edges|shells|any-shells|steps|files|mechanisms FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
+       stress digest pairs|chains|parts|sizes|features|machined|stored|found|arrays|drawings|skins|grips|inlays|textures|nozzles|fields|free|trimmed|stretched|frames|printing|walls|edges|shells|any-shells|sweeps|steps|files|mechanisms FAMILY|all FIRST_SEED COUNT   a line for each seed that changes with any bit
 A PART is `ball TRIANGLES`, `lattice TRIANGLES` or `file FILE.off`
 The exit status is 0 when nothing is wrong, 1 when something is and 2 for a wrong command line";
 
@@ -206,6 +207,7 @@ enum Task {
     DigestFields(Vec<Grown>),
     DigestShells(Vec<Shells>),
     DigestMixed,
+    DigestSwept(Vec<Swept>),
     DigestAnyShells(Vec<Shells>),
     DigestFree(Vec<Free>),
     DigestTrimmed(Vec<Trimmed>),
@@ -234,6 +236,7 @@ fn parse(args: &[String]) -> Option<Command> {
     let known = |name: &str| families(&Known::ALL, name, Known::name);
     let mechanisms = |name: &str| families(&Mechanism::ALL, name, Mechanism::name);
     let shells = |name: &str| families(&Shells::ALL, name, Shells::name);
+    let swept = |name: &str| families(&Swept::ALL, name, Swept::name);
     let (task, first, count) = match *words.as_slice() {
         ["pairs", name, first, count] => (Task::Pairs(pairs(name)?), first, count),
         ["chains", name, first, count] => (Task::Chains(pairs(name)?), first, count),
@@ -321,6 +324,7 @@ fn parse(args: &[String]) -> Option<Command> {
         ["digest", "shells", name, first, count] => {
             (Task::DigestShells(shells(name)?), first, count)
         }
+        ["digest", "sweeps", name, first, count] => (Task::DigestSwept(swept(name)?), first, count),
         ["digest", "free", name, first, count] => (Task::DigestFree(free(name)?), first, count),
         ["digest", "trimmed", name, first, count] => {
             (Task::DigestTrimmed(trimmed(name)?), first, count)
@@ -974,6 +978,7 @@ fn run(task: Task, seeds: Seeds) -> Result<usize> {
         Task::DigestNozzles(f) => digests(&f, Flat::name, seeds, digest_nozzle)?,
         Task::DigestFields(f) => digests(&f, Grown::name, seeds, digest_grown)?,
         Task::DigestShells(f) => digests(&f, Shells::name, seeds, digest_shells)?,
+        Task::DigestSwept(f) => digests(&f, Swept::name, seeds, digest_swept)?,
         Task::DigestAnyShells(f) => digests(&f, Shells::name, seeds, digest_any_shells)?,
         Task::DigestMixed => digests(&[()], |()| "mixed", seeds, |(), seed| digest_mixed(seed))?,
         Task::DigestFree(f) => digests(&f, Free::name, seeds, digest_free)?,
