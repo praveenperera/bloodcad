@@ -112,3 +112,21 @@ ball in halves whose rim does not say which half is meant.
 - `simplest`, which finds the plane, cylinder or cone behind a spline, and `follows`. They need the fits for the faces of files. Until
   then such a face is `Free`, and its triangles are right
 - The tests for these: `a plain surface that is written as a spline gets its sizes back` and parts of three others
+
+## Frames and trusses
+
+| Blood | Rust (`kernel/src`) | State |
+| --- | --- | --- |
+| `frame` | `frame.rs`, `frame/{plan,error}.rs` | same |
+| `tree` | `tree.rs` | same, came with the core |
+
+`stress digest frames all 1 850` gives the same 1,700 solids and refusals in both engines. `stress frames` judges places around all bars
+by the distance to their middle lines and balls: 3,000 frames, 0 wrong.
+
+Models use these through `bloodcad`: `Bar`, `Solid::frame` and `FrameOptions`. [docs/frames.md](docs/frames.md) shows them.
+
+### Changed on purpose
+
+- Every refusal has a place where one shows it
+- Whether a frame may fall apart is `FrameBodies::One` or `Several`, and not `true`
+- In `bloodcad` a bar goes from place to place. Nobody numbers points, so no number can be wrong and no point can be left over
