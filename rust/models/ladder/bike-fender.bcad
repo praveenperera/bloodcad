@@ -19,12 +19,12 @@ fn build() -> Result<Design> {
     let third = arch(from: 106deg + slit, to: rear, outer: 0mm, inner: wall, side: 70deg)?.cut(under_start(106deg)?)?
     let lugs = for y in [-22mm, 27mm] { lug(y)? }
 
-    let first = part("front", first, print: turn(front, around: Y))?
-    let second = part("middle", second.join_all(lugs)?, print: turn(74deg + slit, around: Y), supports: .Everywhere, most_overhang: 1000mm2)?
-    let third = part("rear", third, print: turn(rear - 180deg, around: Y))?
+    let front_part = part("front", first, print: turn(front, around: Y))?
+    let middle_part = part("middle", second.join_all(lugs)?, print: turn(74deg + slit, around: Y), supports: .Everywhere, most_overhang: 1000mm2)?
+    let rear_part = part("rear", third, print: turn(rear - 180deg, around: Y))?
     design(
-        parts: [first, second, third],
-        fits: [clearance(first, second, gap: 0.2mm)?, clearance(second, third, gap: 0.2mm)?],
+        parts: [front_part, middle_part, rear_part],
+        fits: [clearance(front_part, middle_part, gap: 0.2mm)?, clearance(middle_part, rear_part, gap: 0.2mm)?],
     )
 }
 
