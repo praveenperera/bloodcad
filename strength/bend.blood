@@ -35,6 +35,9 @@ struct Bent {
     raw: f64
     /// How far each push moves its place along its own way, all together
     gives: f64
+    /// How far the push moves the place that goes the farthest along it, as an average over that place. In a part that
+    /// nothing holds, the same as `gives`
+    goes: f64
     /// The farthest that any place moves
     far: f64
     size: f64
@@ -266,12 +269,20 @@ fn bend(s: Skin, move c: Cubes, move plan: Plan, asked: Case) -> Bent fails { Tr
         let .Some(hard) = pressing(table, far) else { fail Trouble.Unknown(.Restless) }
         for i in 0..n { if hard[i] > 0.0 { let many = moves.len(); less(mut moves, answers[first + i], 0, 0, many, hard[i]) } }
     }
-    let gives: f64 = 0.0
-    for i in 0..pushes.len() { for (bit, at, p) in touched[i].parts { gives += p.area / touched[i].area * dot(c.move_at(moves, bit, at), pushes[i].way) } }
+    let (gives, goes): (f64, f64) = (0.0, -std.f64.INFINITY)
+    for i in 0..pushes.len() {
+        let own: f64 = 0.0
+        for (bit, at, p) in touched[i].parts { own += p.area / touched[i].area * dot(c.move_at(moves, bit, at), pushes[i].way) }
+        gives += own
+        // several places share the 1 N, so the way of each is shorter than 1
+        goes = goes.max(own / length(pushes[i].way))
+    }
+    // a part that nothing holds drifts, so only how far its places go apart means something
+    if holds.is_empty() { goes = gives }
     let far: f64 = 0.0
     for b in 0..c.bits.len() { far = far.max(length(c.move_at(moves, b, [0.5, 0.5, 0.5]))) }
-    let (along, across, up, turned, raw) = c.peaks(moves, asked.print.up.ways(), asked.material.across)
-    Bent { along, across, up, turned, raw, gives, far, size, inside: c.inside(), slot: c.slot, bits: c.bits.len(), work }
+    let (along, across, up, turned, raw) = c.peaks(moves, asked.print.up.ways(), asked.material.across.low)
+    Bent { along, across, up, turned, raw, gives, goes, far, size, inside: c.inside(), slot: c.slot, bits: c.bits.len(), work }
 }
 
 /// A few equations at once, each with its right side at the end

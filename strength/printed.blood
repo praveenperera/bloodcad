@@ -21,9 +21,19 @@ const YIELDS: f64 = 1.25
     Unknown
 }
 
+/// How the lines of full layers and of the filling run
+@derive(Copy, Eq, std.Show) pub enum Lines {
+    /// Each layer across the one below, as slicers do unless told otherwise
+    Crossed
+    /// All of them the same way, as in a part of nothing but walls, or with a filling that is turned by 0 degrees
+    OneWay
+}
+
 /// How a part is printed, as far as that changes what it carries
 @derive(Copy, std.Show) pub struct Print {
     pub up: Up
+    /// `.None` for crossed ones
+    pub lines: Option<Lines>
     /// Lines around the outline of each layer. `.None` for `USUAL_WALLS`
     pub walls: Option<u64>
     /// The share of the inside that is plastic, from `LEAST_FILLED` to 1. `.None` for `USUAL_FILLED`

@@ -7,7 +7,7 @@ namespace kit
     Abs
     Asa
     Tpu
-    /// Stiffness in N/mm2, the strain at which it breaks as a share, 0.024 for 2.4%, and how much of that it takes between layers. With
+    /// Stiffness in N/mm2, the strain at which it breaks on average as a share, 0.024 for 2.4%, and how much of that it takes between layers. With
     /// a test of yours in `stays`, also what it carries for a long time
     Own { stiffness: f64, strain: f64, across: f64, stays: Option<LongTest> }
 }
@@ -21,6 +21,14 @@ namespace kit
     Moment
     /// It stays there for so many hours, which plastic takes much worse. The check fails for longer than anybody has tested the plastic
     Hours(f64)
+}
+
+/// How the lines of a full layer run
+@derive(Copy, std.Show) pub enum LayerLines {
+    /// Across those of the layer below, as slicers do unless told otherwise
+    Crossed
+    /// The same way in all layers, which then hold together sideways no better than layers do
+    OneWay
 }
 
 /// Where a load or a hold touches a part, where the part goes in the finished object
@@ -47,6 +55,8 @@ namespace kit
     pub lasts: LoadTime
     /// How many times the load it has to take. Without a number, 2 counts
     pub safety: Option<f64> = .None
+    /// Without a word on it, crossed lines count
+    pub lines: Option<LayerLines> = .None
     /// Lines around the outline of each layer. Without a number, 3 count
     pub walls: Option<u64> = .None
     /// The share of the inside that is printed, and 1 for a solid part. Without a number, 0.15 counts
@@ -81,7 +91,7 @@ pub fn Design.carries(mut d: Design, part: PartName, load: Load) fails { Error }
     let way = load.toward.vector().times(1.0 / load.on.len().to_f64())
     let pushes: Vec<strength.Push> = [strength.Push { spot: s, way: [way.x, way.y, way.z] } for s in spots_of(load.on, name)?]
     let case = strength.Case {
-        holds: spots_of(load.held, name)?, against: spots_of(load.against, name)?, pushes, print: strength.Print { up: .Unknown, walls: load.walls, filled: load.filled },
+        holds: spots_of(load.held, name)?, against: spots_of(load.against, name)?, pushes, print: strength.Print { up: .Unknown, lines: load.lines.map({ move l => match l { .Crossed => strength.Lines.Crossed, .OneWay => .OneWay } }), walls: load.walls, filled: load.filled },
         material: load.plastic.material(name)?, span: match load.lasts { .Moment => .Moment, .Hours(hours) => .Stays { hours } }, ask: .Force(load.newtons),
         safety: load.safety, sag: load.most_sag,
     }
@@ -116,7 +126,7 @@ fn Plastic.material(p: Plastic, name: str) -> strength.Material fails { Error } 
                 if !(t.strain > 0.0 && t.strain <= strain && t.hours > 0.0) { fail problem(.BadModel, name, "a plastic takes no more strain for a long time than what breaks it at once, and a test takes more than 0 hours") }
                 endured.push(strength.Endured { hours: t.hours, strain: t.strain, left: .None })
             }
-            strength.Material { name: "the plastic", stiff: stiffness, breaks: strain, across, endured }
+            strength.Material { name: "the plastic", stiff: stiffness, breaks: strain, across: strength.Between { low: across, high: across }, endured }
         }
     }
 }

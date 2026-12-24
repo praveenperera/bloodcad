@@ -23,10 +23,10 @@ namespace strength
     pub name: str
     /// Stress for each strain, for small strains
     pub stiff: f64
-    /// The strain at which bars broke when they were pulled once, along the layers: their strength over the stiffness
+    /// The strain at which bars broke on average when they were pulled once, along the layers: their strength over the stiffness
     pub breaks: f64
-    /// How much of that it takes where layers are pulled apart
-    pub across: f64
+    /// How much of that it took on average where layers are pulled apart, from the least to the most that somebody measured
+    pub across: Between
     /// What is known about loads that stay, the shortest test first. Without any, nothing is said about them
     pub endured: Vec<Endured>
 }
@@ -41,7 +41,7 @@ pub const PLASTICS: [Plastic; 5] = [.Pla, .Petg, .Abs, .Asa, .Tpu]
 ///   (Bambu HF). ABS 1962, 2247, 2200. ASA 2379 (Polymaker), 2450 (Bambu). TPU 95A 67 (UltiMaker)
 /// - `breaks`: the strength over that stiffness: 52 for PLA, 46 for PETG, 38 for ABS, 43 for ASA, 23.7 for TPU
 /// - `across`: strength of bars printed standing over that of bars printed lying. PLA 0.63 to 0.89, PETG 0.41 to 0.84,
-///   ABS 0.50 to 0.89, ASA 0.73 to 0.84 (an older one of Prusament 0.21), TPU 0.27
+///   ABS 0.50 to 0.89, ASA 0.73 to 0.84 and an older one of Prusament 0.21, TPU 0.27
 /// - `endured`: only tests of printed bars count. Groups of five of PLA and PETG carried a quarter of their strength for 168 hours
 ///   (Polymers 13, 4132) and 120 hours (Polymers 13, 4467). After a week they had stretched 1.8 and 2.1 times as far as after two hours, and in
 ///   another print of PLA, which was looked at from the start, 56% of the stiffness was left (arXiv 2302.11240). So `left` counts a tenth
@@ -50,11 +50,11 @@ pub const PLASTICS: [Plastic; 5] = [.Pla, .Petg, .Abs, .Asa, .Tpu]
 ///   and TPU
 pub fn Plastic.material(p: Plastic) -> Material {
     match p {
-        .Pla => Material { name: "pla", stiff: 2900.0, breaks: 0.018, across: 0.6, endured: [Endured { hours: 3.0, strain: 0.0069, left: .None }, Endured { hours: 168.0, strain: 0.0045, left: .Some(0.5) }] }
-        .Petg => Material { name: "petg", stiff: 1900.0, breaks: 0.024, across: 0.4, endured: [Endured { hours: 20.0, strain: 0.012, left: .Some(0.9) }, Endured { hours: 168.0, strain: 0.006, left: .Some(0.43) }] }
-        .Abs => Material { name: "abs", stiff: 2000.0, breaks: 0.019, across: 0.5, endured: [Endured { hours: 3.0, strain: 0.010, left: .None }] }
-        .Asa => Material { name: "asa", stiff: 2300.0, breaks: 0.018, across: 0.5, endured: [] }
-        .Tpu => Material { name: "tpu", stiff: 67.0, breaks: 0.35, across: 0.25, endured: [] }
+        .Pla => Material { name: "pla", stiff: 2900.0, breaks: 0.018, across: Between { low: 0.6, high: 0.89 }, endured: [Endured { hours: 3.0, strain: 0.0069, left: .None }, Endured { hours: 168.0, strain: 0.0045, left: .Some(0.5) }] }
+        .Petg => Material { name: "petg", stiff: 1900.0, breaks: 0.024, across: Between { low: 0.4, high: 0.84 }, endured: [Endured { hours: 20.0, strain: 0.012, left: .Some(0.9) }, Endured { hours: 168.0, strain: 0.006, left: .Some(0.43) }] }
+        .Abs => Material { name: "abs", stiff: 2000.0, breaks: 0.019, across: Between { low: 0.5, high: 0.89 }, endured: [Endured { hours: 3.0, strain: 0.010, left: .None }] }
+        .Asa => Material { name: "asa", stiff: 2300.0, breaks: 0.018, across: Between { low: 0.21, high: 0.84 }, endured: [] }
+        .Tpu => Material { name: "tpu", stiff: 67.0, breaks: 0.35, across: Between { low: 0.25, high: 0.27 }, endured: [] }
     }
 }
 
@@ -66,27 +66,41 @@ pub fn material_named(name: str) -> Option<Material> {
     .None
 }
 
-/// How much strain is known to be fine, how much breaks it, and what it takes in between nobody knows
+/// How much weaker the weakest bar is than the average, which is all that the makers publish. Where papers have single bars, none of those
+/// with crossed lines broke below about two thirds of the average
+const SCATTER: f64 = 1.5
+
+/// Strains that a part may have to take. Up to `low` all bars held, above `high` most of them broke, and between the two it depends
 @derive(Copy) struct Limit {
-    fine: f64
-    breaks: f64
+    along: Between
+    across: Between
     /// The share of the stiffness that is left after that time
     left: Option<f64>
     /// How long the test took that says so
     tested: Option<f64>
 }
 
-/// What a material takes when the load comes, along its layers
-fn Material.at_once(m: Material) -> Limit { Limit { fine: m.breaks, breaks: m.breaks, left: .Some(1.0), tested: .None } }
-/// What a material takes for so long, along its layers. `.None` for longer than anybody has tested it
+/// What a material takes when the load comes
+///
+/// Lines that all run one way hold together sideways no better than layers do, so the limit of layers counts in every direction then
+fn Material.at_once(m: Material, lines: Lines) -> Limit {
+    let across = Between { low: m.breaks * m.across.low / SCATTER, high: m.breaks * m.across.high }
+    Limit { along: if lines == .Crossed { Between { low: m.breaks / SCATTER, high: m.breaks } } else { across }, across, left: .Some(1.0), tested: .None }
+}
+/// What a material takes for so long, along layers of crossed lines. `.None` for longer than anybody has tested it
+///
+/// Nobody has tested how long layers hold together, so an answer in which they decide may not use this
 fn Material.limit(m: Material, span: Span) -> Option<Limit> {
-    match span {
-        .Moment => .Some(m.at_once())
-        .Stays { hours } => {
-            for e in m.endured { if e.hours >= hours { return .Some(Limit { fine: e.strain, breaks: m.breaks, left: e.left, tested: .Some(e.hours) }) } }
-            .None
-        }
+    let once = m.at_once(.Crossed)
+    let .Stays { hours } = span else { return .Some(once) }
+    for e in m.endured {
+        if e.hours < hours { continue }
+        let low = e.strain.min(once.along.low)
+        // the same share as along the layers, only to see which of the two matters more
+        let across = Between { low: once.across.low * low / once.along.low, high: once.across.high }
+        return .Some(Limit { along: Between { low, high: once.along.high }, across, left: e.left, tested: .Some(e.hours) })
     }
+    .None
 }
 
 /// The longest time that anybody has tested it, in hours

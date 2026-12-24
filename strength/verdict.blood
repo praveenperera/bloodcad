@@ -41,6 +41,8 @@ const FAR: f64 = 0.3
     /// The load stays longer than anybody has tested the plastic. `longest` is the longest test in hours, and `others` are the plastics
     /// that were tested for long enough
     Untested { plastic: str, hours: f64, longest: Option<f64>, others: Vec<str> }
+    /// How long the layers hold together under a load that stays, which matters more here than what the lines take
+    LayersStay
     /// How much further it goes while the load stays, which nobody has measured
     Creep { plastic: str }
     /// It moves so far, in mm, that a part this long bends otherwise than the model says
@@ -100,6 +102,9 @@ const FAR: f64 = 0.3
     /// For how many hours bars of the plastic carried what is known to be fine
     pub tested: Option<f64>
     pub safety: Said
+    pub lines: Lines
+    /// Whether anybody said how the lines run
+    pub lines_known: bool
     /// The way in which the layers are stacked, and whether anybody said it
     pub up: [f64; 3]
     pub up_known: bool
@@ -110,19 +115,29 @@ const FAR: f64 = 0.3
 @derive(Copy, Eq, std.Show) pub enum Said { Given(f64), Usual(f64) }
 pub fn Said.value(s: Said) -> f64 { match s { .Given(x) => x, .Usual(x) => x } }
 
+/// What would have to be known better before a part that is not clear could hold
+@derive(Copy, Eq, std.Show) pub enum Doubt {
+    /// A longer test, as the plastic would take the load at once
+    Test
+    /// How weak a single print can be, as one of average strength would take the load
+    Bars
+    /// The stress in the part
+    Model
+}
+
 /// What a load does to a part, in numbers
 @derive(std.Show) pub struct Told {
     pub asked: Ask
     /// The share of what the material takes that is used, with the safety. Above 1, it is too much
     pub uses: Between
-    /// The high end if the plastic took as much for so long as it does at once. Where only this one is below 1, a test is missing
-    pub uses_at_best: f64
+    /// Where most of the range comes from, for a part that may hold or not
+    pub doubt: Doubt
     /// Whether the pull between layers decides, and not all stress together
     pub layers: bool
     /// The place that is used the most
     pub at: [f64; 3]
     pub near: Near
-    /// How far the load moves its places when it comes, in mm, or the force in N when places are moved
+    /// How far the load moves its places when it comes, or the one of them that goes the farthest, in mm, or the force in N when places are moved
     pub first: Between
     pub later: Later
     /// The largest load that is known to be fine, in N, or in mm when places are moved
@@ -150,7 +165,7 @@ pub fn Told.still(t: Told, sag: Option<f64>) -> Option<Side> {
 fn Told.judged(move t: Told, sag: Option<f64>, long: f64) -> Verdict {
     let (strong, still) = (t.strong(), t.still(sag))
     if strong == .Over || still is .Some(.Over) { return .Fails(t) }
-    let far = match t.asked { .Force(_) => t.first.high, .Move(x) => x }
+    let far = match (t.asked, t.later) { (.Move(x), _) => x, (_, .Known(b)) => b.high, _ => t.first.high }
     if far > FAR * long { return .NotSupported { why: .BendsFar { moves: far, long }, now: .Some(t) } }
     let .Some(still) = still else { return .NotSupported { why: .Creep { plastic: t.taken.plastic.clone() }, now: .Some(t) } }
     if strong == .Within && still == .Within { .Holds(t) } else { .NotClear(t) }

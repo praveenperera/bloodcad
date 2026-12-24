@@ -18,6 +18,8 @@ const HOLLOW: f64 = 0.02
 /// The arms beside a slot narrower than a cube hang together for up to a cube more than they do, so they move too little.
 /// Hairpins with such slots move up to this much farther than the other margins allow for
 const PINCHED: f64 = 1.25
+/// Hanging together, they share the load as well. The strain of such hairpins was up to 1.022 times the high end that the margins alone give
+const SHARED: f64 = 1.05
 
 /// How a part bends under its load at two sizes of cubes, for 1 N and plastic of stiffness 1
 pub struct Answer {
@@ -41,13 +43,19 @@ pub fn Skin.under(s: Skin, k: Case) -> Verdict fails { Mistake } {
 
 /// The verdict on a case, from how the part bends. That has to be for the same places and print, but may be for another load
 fn Answer.verdict(a: Answer, k: Case) -> Verdict {
-    if k.material.limit(k.span) is .Some(limit) { return a.told(k, limit).judged(k.sag, a.long) }
+    let lines = k.print.lines ?? .Crossed
+    let why: Unknown = .LayersStay
+    if k.span == .Moment { return a.told(k, k.material.at_once(lines)).judged(k.sag, a.long) }
+    if k.material.limit(k.span) is .Some(limit) {
+        let t = a.told(k, limit)
+        if !t.layers && lines == .Crossed { return t.judged(k.sag, a.long) }
+    } else { why = k.untested() }
     // nobody knows what comes later, but a part that is too weak at first stays that
     let now = k.clone()
     now.span = .Moment
-    match a.told(now, k.material.at_once()).judged(now.sag, a.long) {
+    match a.told(now, k.material.at_once(lines)).judged(now.sag, a.long) {
         .Fails(t) => .Fails(t)
-        other => .NotSupported { why: k.untested(), now: other.told() }
+        other => .NotSupported { why, now: other.told() }
     }
 }
 
@@ -192,17 +200,20 @@ fn Bent.wall(b: Bent) -> f64 { b.along.wall.min(b.across.wall) }
 fn Answer.told(a: Answer, k: Case, limit: Limit) -> Told {
     let (m, ask) = (k.material.clone(), k.ask)
     let safety = k.safety ?? USUAL_SAFETY
-    let (one, two) = (a.fine.used(m, ask), a.rough.used(m, ask))
+    let (one, two) = (a.fine.strains(m, ask), a.rough.strains(m, ask))
     // a skin around a softer inside is a thin wall too, but the cubes hold its two sides apart whatever their size
     let cubes = a.fine.wall() / a.fine.size
     if a.fine.inside >= HOLLOW { cubes = cubes.min(3.0 * k.print.skin() / a.fine.size) }
     let (off, loose) = off(cubes)
+    if a.fine.slot.is_some() || a.rough.slot.is_some() { off *= SHARED }
     // the way that the finer cubes find worse
-    let layers = one.1 > one.0
+    let layers = one.1 / limit.across.low > one.0 / limit.along.low
     let (peak, site) = if layers { (a.fine.across, a.sites.1) } else { (a.fine.along, a.sites.0) }
-    let (low, high): (f64, f64) = (one.0.max(one.1).min(two.0.max(two.1)) / off, one.0.max(one.1).max(two.0.max(two.1)) * off)
+    let low = (one.0 / limit.along.high).max(one.1 / limit.across.high).min((two.0 / limit.along.high).max(two.1 / limit.across.high)) / off * safety
+    let high = limit.asked(one).max(limit.asked(two)) * off * safety
     let pinched = match a.fine.slot { .None => 1.0, .Some(wide) => if wide < 0.5 { 2.0 * PINCHED } else { PINCHED } }
-    let (soft, hard) = (a.fine.gives.max(a.rough.gives) * loose * pinched, a.fine.gives.min(a.rough.gives) / loose)
+    // of several loaded places, the one that moves the farthest counts, and not their average
+    let (soft, hard) = match ask { .Force(_) => (a.fine.goes.max(a.rough.goes) * loose * pinched, a.fine.goes.min(a.rough.goes).max(0.0) / loose), .Move(_) => (a.fine.gives.max(a.rough.gives) * loose * pinched, a.fine.gives.min(a.rough.gives) / loose) }
     let first: Between = match ask {
         .Force(n) => Between { low: hard * n / m.stiff, high: soft * n / m.stiff }
         .Move(x) => Between { low: x * m.stiff / soft, high: x * m.stiff / hard }
@@ -215,25 +226,30 @@ fn Answer.told(a: Answer, k: Case, limit: Limit) -> Told {
     } }
     // the strain of a place that is moved goes down as the part gives more
     if ask is .Move(_) { low /= pinched }
-    // between the strain that is known to be fine and the one that breaks it at once, nobody knows
-    let uses = Between { low: low * safety / limit.breaks, high: high * safety / limit.fine }
+    let uses = Between { low, high }
+    let once = m.at_once(k.print.lines ?? .Crossed)
+    let at_once = once.asked(one).max(once.asked(two)) * off * safety
+    let doubt: Doubt = if limit.tested.is_some() && at_once <= 1.0 { .Test } else if at_once <= SCATTER { .Bars } else { .Model }
     let much = match ask { .Force(n) => n, .Move(x) => x }
     let taken = Taken {
-        plastic: m.name.clone(), span: k.span, tested: limit.tested, safety: said(k.safety, USUAL_SAFETY), up: a.fine.up, up_known: k.print.up is .Along(_),
+        plastic: m.name.clone(), span: k.span, tested: limit.tested, safety: said(k.safety, USUAL_SAFETY),
+        lines: k.print.lines ?? .Crossed, lines_known: k.print.lines.is_some(), up: a.fine.up, up_known: k.print.up is .Along(_),
         inside: if a.fine.inside < HOLLOW || k.print.share() >= 1.0 { .None } else { .Some((said(k.print.walls.map({ move n => n.to_f64() }), USUAL_WALLS.to_f64()), said(k.print.filled, USUAL_FILLED))) },
     }
-    let t = Told { asked: ask, uses, uses_at_best: high * safety / limit.breaks, layers, at: peak.at, near: site.near, first, later, most: much / uses.high, taken, helps: [] }
+    let t = Told { asked: ask, uses, doubt, layers, at: peak.at, near: site.near, first, later, most: much / uses.high, taken, helps: [] }
     t.helps = a.helps(t, k, peak, site)
     t
 }
 fn said(x: Option<f64>, usual: f64) -> Said { if x is .Some(x) { .Given(x) } else { .Usual(usual) } }
 
-/// The strain at the worst place by all stress together, and by the pull between layers as if they took as much
-fn Bent.used(b: Bent, m: Material, ask: Ask) -> (f64, f64) {
+/// The strain at the worst place by all stress together, and by the pull between layers
+fn Bent.strains(b: Bent, m: Material, ask: Ask) -> (f64, f64) {
     // strain for each stress of the unit answer. A place that is moved gets the strain that belongs to it, however stiff
     let strain = match ask { .Force(n) => n / m.stiff, .Move(x) => x / b.gives }
-    (b.along.much * strain, b.across.much * strain / m.across)
+    (b.along.much * strain, b.across.much * strain)
 }
+/// The share of the careful end of a limit that two such strains use
+fn Limit.asked(l: Limit, s: (f64, f64)) -> f64 { (s.0 / l.along.low).max(s.1 / l.across.low) }
 
 /// What would help a part that may not take its load or that moves too far, what changes the least first
 fn Answer.helps(a: Answer, t: Told, k: Case, peak: Peak, site: Site) -> Vec<Help> {
@@ -241,9 +257,9 @@ fn Answer.helps(a: Answer, t: Told, k: Case, peak: Peak, site: Site) -> Vec<Help
     let weak = t.uses.high > 1.0
     if weak {
         if t.layers {
-            let (along, across) = (a.fine.along.much, a.fine.across.much / k.material.across)
+            let (along, across) = (a.fine.along.much, a.fine.across.much / k.material.across.low)
             let best: Option<([f64; 3], f64)> = .None
-            for (up, p) in a.fine.turned { let much = along.max(p.much / k.material.across); if much < 0.8 * across && !(best is .Some((_, least)) && least <= much) { best = .Some((up, much)) } }
+            for (up, p) in a.fine.turned { let much = along.max(p.much / k.material.across.low); if much < 0.8 * across && !(best is .Some((_, least)) && least <= much) { best = .Some((up, much)) } }
             if best is .Some((up, much)) { out.push(.Sideways { up, uses: t.uses.high * much / across }) }
         }
         match site.near {

@@ -38,7 +38,10 @@ pub const YEAR: f64 = 8766.0
 fn Said.beside(s: Said, text: str) -> str { "$text${if s is .Usual(_) { " as usual" } else { "" }}" }
 /// What the answer takes for granted, and what of it nobody said
 fn Taken.says(t: Taken) -> str {
-    let out = "Taken for this: ${t.safety.beside("safety ${coarse(t.safety.value())}")}, layers stacked along ${way_of(t.up)}${if t.up_known { "" } else { ", the worst way, as nothing says how it prints" }}"
+    let out = "Taken for this: ${t.safety.beside("safety ${coarse(t.safety.value())}")}"
+    if t.safety.value() < SCATTER { out.push(", with little to spare, as single printed bars broke a third below the average") }
+    out.push(", ${match t.lines { .Crossed => "crossed lines", .OneWay => "all lines one way" }}${if t.lines_known { "" } else { " as usual" }}, layers stacked along ${way_of(t.up)}${if t.up_known { "" } else { ", the worst way, as nothing says how it prints" }}")
+    if t.tested.is_some() { out.push(", layers that lose no more of their hold than lines do, which nobody has tested") }
     if t.inside is .Some((walls, filled)) { out.push(", ${walls.beside("${coarse(walls.value())} wall${if walls.value() == 1.0 { "" } else { "s" }}")}, ${filled.beside("${percent(filled.value())}% inside")}") }
     out
 }
@@ -75,7 +78,11 @@ fn Told.faults(t: Told, sag: Option<f64>) -> Vec<str> {
     let out: Vec<str> = []
     match t.strong() {
         .Over => out.push("it is too weak")
-        .Across => out.push(if t.uses_at_best <= 1.0 { "it may hold, but bars of ${t.taken.plastic} were only tested for so long with less than that" } else { "it may hold, but this is not sure" })
+        .Across => out.push(match t.doubt {
+            .Test => "it may hold, but bars of ${t.taken.plastic} were only tested for so long with less than that"
+            .Bars => "it may hold if it comes out as strong as the average, but single printed bars broke a third below that"
+            .Model => "it may hold, but this is not sure"
+        })
         .Within => {}
     }
     if sag is .Some(most) {
@@ -120,6 +127,7 @@ fn Unknown.says(u: Unknown) -> str {
             let out = if longest is .Some(x) { "no test is known in which $plastic carried a load for ${hours_told(hours)}, only for ${hours_told(x)}" } else { "no test is known in which $plastic carried a load that stays" }
             if others.is_empty() { out } else { "$out. There are such tests of ${std.text.join(others, " and ")}" }
         }
+        .LayersStay => "no test is known of how long layers hold together under a load that stays, and here that matters most"
         .Creep { plastic } => "how much further $plastic bends while a load stays is not known, and so the movement in the end"
         .BendsFar { moves, long } => "it moves up to ${coarse(moves)} mm, which is a lot for a part ${coarse(long)} mm long. Its shape is then another one than what was looked at"
     }

@@ -5,10 +5,10 @@ test "a bracket carries the load that its model asks for" {
         let made = kit.make<Bracket>([])?
         let lines = [c.clone() for c in made.checks() if c.kind == .Carries]
         assert made.passed() && lines.len() == 1 && lines[0].at_most == .Some(100.0)
-        // 10 N at 31 mm from the plate of 5 x 30 mm: 2.5 N/mm2, over 1900 N/mm2 and half of 0.6% that is 44% of what it takes when solid.
-        // Its corner is sharp and it is filled to 20%, so it may be up to twice that
+        // 20 N at 31 mm from the plate of 5 x 30 mm: 5 N/mm2, a strain of 0.26%, and the weakest bar with a safety of 2 takes 0.8%, which is 33%
+        // when solid. Its corner is sharp and it is filled to 20%, so it may be up to three times that
         let .Some(used) = lines[0].measured else { assert false; return }
-        assert used > 44.0 && used < 90.0
+        assert used > 33.0 && used < 100.0
     }
 }
 struct Bracket {}
@@ -23,12 +23,12 @@ layer BuildBracket: kit.Builder {
         let bracket = cad.union(cad.box(5.0, 30.0, 60.0)?, cad.box(40.0, 30.0, 5.0)?)?
         let bracket = design.part("bracket", bracket, .{ print: cad.Affine.turn_x(90.0) })?
         design.carries(bracket, .{
-            newtons: 10.0,
+            newtons: 20.0,
             on: [.Around { at: cad.v3(36.0, 15.0, 5.0), wide: 5.0 }],
             held: [.Around { at: cad.v3(0.0, 15.0, 22.0), wide: 9.0 }, .Around { at: cad.v3(0.0, 15.0, 40.0), wide: 9.0 }],
             against: [.Face(cad.v3(0.0, 5.0, 30.0))],
             plastic: .Petg,
-            lasts: .Hours(120.0),
+            lasts: .Moment,
             walls: .Some(4),
             filled: .Some(0.2),
         })?

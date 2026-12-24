@@ -23,8 +23,10 @@ fn Words.material(mut w: Words) -> strength.Material fails { BadFact } {
     let breaks = w.strain("the strain at which it breaks, its strength over its stiffness, as 0.024 for 2.4%")?
     w.need("across")?
     let place = w.place()
-    let across = w.above_zero("the share of the strain that it takes between layers")?
-    if across > 1.0 { fail w.bad_at(place, "between layers a print takes less than along them, so this is a share of at most 1") }
+    let low = w.above_zero("the share of the strain that it takes between layers")?
+    let across = strength.Between { low, high: if w.skip("to") { w.above_zero("the most that somebody measured")? } else { low } }
+    if across.high < across.low { fail w.bad_at(place, "the smaller share comes first") }
+    if across.high > 1.0 { fail w.bad_at(place, "between layers a print takes less than along them, so this is a share of at most 1") }
     let endured: Vec<strength.Endured> = []
     if w.skip("stays") {
         let place = w.place()
@@ -42,11 +44,11 @@ fn Words.strain(mut w: Words, what: str) -> f64 fails { BadFact } {
     if x > 0.5 { fail w.bad_at(place, "a strain is a share: 0.8% is 0.008") }
     x
 }
-/// `100 h`, `5 days`, `6 weeks`, `3 months` or `2 years`
+/// `100 h`, `5 days` or `1 week`. Months and years are read as well, so that whoever asks for them hears that nobody knows
 fn Words.hours(mut w: Words) -> f64 fails { BadFact } {
     let n = w.above_zero("how long it stays")?
-    for (unit, long) in [("h", 1.0f64), ("days", 24.0), ("weeks", 168.0), ("months", strength.YEAR / 12.0), ("years", strength.YEAR)] { if w.skip(unit) { return n * long } }
-    fail w.bad("here comes `h`, `days`, `weeks`, `months` or `years`, but ${w.here()}")
+    for (unit, long) in [("h", 1.0f64), ("day", 24.0), ("days", 24.0), ("weeks", 168.0), ("week", 168.0), ("months", strength.YEAR / 12.0), ("years", strength.YEAR)] { if w.skip(unit) { return n * long } }
+    fail w.bad("here comes `h`, `days` or `weeks`, but ${w.here()}")
 }
 
 /// Places that something touches: `on` with places in smooth faces, all of which count, or `at` with places and how wide
@@ -99,7 +101,7 @@ fn Words.burden(mut w: Words, opens: bool, material: Option<strength.Material>) 
         for s in spots { pushes.push(strength.Push { spot: s, way: three(way) }) }
     }
     let holds: Vec<strength.Spot> = if apart && w.peek() != "held" { [] } else { w.need("held")?; w.touched()? }
-    let print = strength.Print { up: .Unknown, walls: .None, filled: .None }
+    let print = strength.Print { up: .Unknown, lines: .None, walls: .None, filled: .None }
     let out = strength.Case { holds, against: [], pushes, print, material: m.clone(), span: .Moment, ask: if opens { .Move(much) } else { .Force(much) }, safety: .None, sag: .None }
     let seen: Set<str> = Set.new()
     while !w.at_end() {
@@ -115,6 +117,8 @@ fn Words.burden(mut w: Words, opens: bool, material: Option<strength.Material>) 
         } else if w.skip("against") {
             if out.holds.is_empty() { fail w.bad("a part that is not `held` anywhere slides off what it lies against") }
             out.against = w.touched()?
+        } else if w.skip("lines") {
+            out.print.lines = .Some(if w.skip("crossed") { .Crossed } else { w.need("one")?; w.need("way")?; .OneWay })
         } else if w.skip("walls") {
             let at = w.place()
             let n = w.count("how many walls it prints with")?
@@ -128,7 +132,7 @@ fn Words.burden(mut w: Words, opens: bool, material: Option<strength.Material>) 
         } else if !opens && w.skip("sag") {
             w.need("max")?
             out.sag = .Some(w.above_zero("how far the load may move it in mm")?)
-        } else { fail w.bad("after the places may come: `against` with places, `walls` with a number, `filled` with a share, `up` with a direction, `safety` with a number, `for moment`, `for` with a time${if opens { "" } else { ", `sag max` with mm" }}, but ${w.here()}") }
+        } else { fail w.bad("after the places may come: `against` with places, `lines crossed`, `lines one way`, `walls` with a number, `filled` with a share, `up` with a direction, `safety` with a number, `for moment`, `for` with a time${if opens { "" } else { ", `sag max` with mm" }}, but ${w.here()}") }
     }
     // a hook that holds for a moment may fall down after a week, so there is no usual time
     if !seen.contains("for") { fail w.bad("how long does the load stay? Say `for moment` when it comes and goes, or how long, as `for 100 h`") }

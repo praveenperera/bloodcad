@@ -147,7 +147,7 @@ test "layers that are pulled apart take less, and an unknown way of printing cou
     let .Some(strain) = known.strain else { assert false; return }
     let used = strain / asked.material.stiff / asked.material.breaks
     assert lying.uses.low < used && used < lying.uses.high
-    assert standing.uses.low < used / asked.material.across && used / asked.material.across < standing.uses.high
+    assert standing.uses.low < used / asked.material.across.high && used / asked.material.across.low < standing.uses.high
     assert unknown.uses == standing.uses && unknown.taken.up == [1.0, 0.0, 0.0] && !unknown.taken.up_known && standing.taken.up_known
     // a place that is moved takes the force that the formula says
     asked.ask = .Move(2.0)
@@ -156,7 +156,7 @@ test "layers that are pulled apart take less, and an unknown way of printing cou
 }
 
 test "a thick part carries less with little inside, and a thin one does not" {
-    let print = Print { up: .Along(Z), walls: .None, filled: .None }
+    let print = Print { up: .Along(Z), lines: .None, walls: .None, filled: .None }
     for (name, thick) in [("arm 15 x 6 x 1.2", false), ("hollow arm 120 x 20 x 20", true)] {
         let .Some((s, asked, _)) = shape(name, 0.0, 0.0) else { assert false; return }
         asked.print = solid()
@@ -184,8 +184,8 @@ test "a load gets one of four answers, and one that stays only as long as somebo
     let day = Span.Stays { hours: 24.0 }
     for (share, safety, span, answer) in [
         // the usual safety is 2
-        (0.35f64, Option<f64>.None, Span.Moment, "holds"), (0.5, .None, .Moment, "not clear"), (0.7, .None, .Moment, "fails"),
-        (0.7, .Some(1.0), .Moment, "holds"), (0.35, .Some(4.0), .Moment, "fails"),
+        (0.22f64, Option<f64>.None, Span.Moment, "holds"), (0.35, .None, .Moment, "not clear"), (0.7, .None, .Moment, "fails"),
+        (0.45, .Some(1.0), .Moment, "holds"), (0.35, .Some(4.0), .Moment, "fails"),
         // bars of petg carried a quarter of their strength for a week, and half of it for 20
         (0.09, .None, day, "holds"), (0.2, .None, day, "not clear"), (0.2, .None, .Stays { hours: 20.0 }, "holds"), (0.7, .None, day, "fails"),
         (0.09, .None, .Stays { hours: 169.0 }, "not supported"), (0.7, .None, .Stays { hours: 169.0 }, "fails"),
@@ -195,6 +195,29 @@ test "a load gets one of four answers, and one that stays only as long as somebo
         asked.span = span
         std.test.assert_eq("$share of the strength", which(a.verdict(asked)), answer)
     }
+    // each doubt has its own remedy: a longer test, a print that is known to be good, or a better look at the stress
+    for (share, span, doubt) in [(0.2f64, day, Doubt.Test), (0.32, .Moment, .Bars), (0.5, .Moment, .Model)] {
+        asked.ask = .Force(share * all)
+        asked.safety = .None
+        asked.span = span
+        let .NotClear(t) = a.verdict(asked) else { assert false; return }
+        std.test.assert_eq("the doubt about $share", t.doubt, doubt)
+    }
+    // lines that all run one way take what layers take: two thirds of 0.4 of the average for petg, and nobody knows for how long
+    asked.print.lines = .Some(.OneWay)
+    for (share, span, answer) in [(0.09f64, Span.Moment, "holds"), (0.2, .Moment, "not clear"), (0.7, .Moment, "fails"), (0.05, day, "not supported")] {
+        asked.ask = .Force(share * all)
+        asked.span = span
+        std.test.assert_eq("lines one way, $share of the strength", which(a.verdict(asked)), answer)
+    }
+    asked.print.lines = .None
+    // the same holds for layers that are pulled apart, as in an arm that is printed standing
+    let standing = asked.clone()
+    standing.print.up = .Along([1.0, 0.0, 0.0])
+    let .Ok(b) = try s.bends(standing, MOST_WORK) else { assert false; return }
+    standing.ask = .Force(0.05 * all)
+    let .NotSupported { why: .LayersStay, now: .Some(now) } = b.verdict(standing) else { assert false; return }
+    assert now.layers && now.strong() == .Within
     // how long others were tested is said as well
     asked.ask = .Force(0.09 * all)
     asked.material = Plastic.Abs.material()
@@ -221,6 +244,34 @@ test "a load gets one of four answers, and one that stays only as long as somebo
 }
 
 fn thick_arm(thick: f64) -> Vec<[f64; 3]> { swept(oblong(8.0, thick), straight(40.0), false) }
+
+test "the place that moves the farthest has to stay within the limit, up to the end of the time" {
+    // 1 N at 38 mm of an arm of 8 x 2 mm moves it by 0.45 mm in petg, and one at 10 mm by 0.01 mm
+    let .Some(s) = Skin.new(thick_arm(2.0)) else { assert false; return }
+    let tip = Push { spot: .Around { at: [38.0, 0.0, 1.0], wide: 4.0 }, way: [0.0, 0.0, -1.0] }
+    let case = Case { holds: [.Face([0.0, 0.0, 0.0])], against: [], pushes: [tip], print: solid(), material: Plastic.Petg.material(), span: .Moment, ask: .Force(0.5), safety: .None, sag: .Some(0.8) }
+    let one = numbers(s, case)?
+    case.sag = .Some(0.9 * one.first.low)
+    assert which(s.under(case)?) == "fails"
+    // half a N more beside the hold, and the tip still goes as far
+    case.pushes = [Push { spot: tip.spot, way: [0.0, 0.0, -0.5] }, Push { spot: .Around { at: [10.0, 0.0, 1.0], wide: 4.0 }, way: [0.0, 0.0, -0.5] }]
+    case.ask = .Force(1.0)
+    assert which(s.under(case)?) == "fails"
+    assert (numbers(s, case)?.first.high / one.first.high - 1.0).abs() < 0.1
+    // a thin one that bends a quarter of its length at first goes on to more than the model can tell
+    let .Some(thin) = Skin.new(thick_arm(0.6)) else { assert false; return }
+    case.pushes = [tip]
+    case.pushes[0].spot = .Around { at: [38.0, 0.0, 0.3], wide: 4.0 }
+    case.sag = .None
+    case.span = .Stays { hours: 100.0 }
+    case.ask = .Force(1.0)
+    let far = numbers(thin, case)?.first.high
+    case.ask = .Force(9.0 / far)
+    let v = thin.under(case)?
+    std.test.assert_eq("at first", which(v), "not supported")
+    let .NotSupported { why: .BendsFar { moves, .. }, .. } = v else { assert false; return }
+    assert moves > 12.0
+}
 
 test "what is said to help does help" {
     let case = Case { holds: [.Face([0.0, 0.0, 0.0])], against: [], pushes: [Push { spot: .Face([40.0, 0.0, 0.0]), way: [0.0, 0.0, -1.0] }], print: solid(), material: Plastic.Petg.material(), span: .Moment, ask: .Force(10.0), safety: .None, sag: .None }

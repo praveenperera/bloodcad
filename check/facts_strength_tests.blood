@@ -22,10 +22,10 @@ fn arm_part() -> Vec<Point> {
 
 test "a part carries what beams of its size carry" {
     let part = [("arm", arm_part())]
-    // 5 N on an arm of 40 mm: 6 * 5 * 38 / (8 * 5 * 5) = 5.7 N/mm2 at its root, over 1900 a strain of 0.3%, which is 38% of half of 1.6%
+    // 5 N on an arm of 40 mm: 6 * 5 * 38 / (8 * 5 * 5) = 5.7 N/mm2 at its root, over 1900 a strain of 0.3%, which is 56% of what the weakest bar takes with a safety of 2, a third of 1.6%
     let light = told(part, "material own stiffness 1900 strain 0.016 across 0.5\ncarries 5 at 43 4 30 held on 0 4 15 filled 100% up y for moment")
     assert light.contains("ok      2 carries 5 at 43 4 30 held on 0 4 15 filled 100% up y for moment") && light.contains("all 2 facts hold")
-    assert light.contains("% of what the plastic takes for a moment, most ") && light.contains("Taken for this: safety 2 as usual, layers stacked along y")
+    assert light.contains("% of what the plastic takes for a moment, most ") && light.contains("Taken for this: safety 2 as usual, crossed lines as usual, layers stacked along y")
     let wrong = wrongs(part, "material petg\ncarries 100 at 43 4 30 held on 0 4 15 filled 100% up y for moment")
     assert wrong[0].starts_with("uses ") && wrong[1] == "it is too weak"
     assert wrong[2] == "a sharp inner corner is there. A rounding of 2.5 mm takes about a tenth off" && wrong[3].ends_with(" mm more material there helps")
@@ -45,15 +45,25 @@ test "a doubt is no yes and no no" {
     assert told(part, "$own\n$line for 300 h").contains("all 2 facts hold")
 }
 
+/// What is said below a line that is not clear
+fn answer(part: [(str, Vec<Point>)], lines: str) -> Vec<str> {
+    let all = told(part, lines).split("\n")
+    let from = for i in 0..all.len() { if all[i].starts_with("NOT CLEAR") { break i + 1 } } else { return [] }
+    [all[i].trim() for i in from..all.len() if all[i].starts_with("          ")]
+}
+
 test "the way a part prints decides what it carries, and a file that does not know it gets the worst" {
     let part = [("arm", arm_part())]
-    let line = "material petg\ncarries 7 at 43 4 30 held on 0 4 15 filled 100% safety 3 for moment"
+    let line = "material petg\ncarries 5 at 43 4 30 held on 0 4 15 filled 100% safety 3 for moment"
     // on its side, the layers run along the arm. Standing up along x, the load pulls them apart
     let side = told(part, "$line up y")
     assert side.contains("all 2 facts hold") && side.contains("most along the layers at") && side.contains("layers stacked along y")
-    let standing = wrongs(part, "$line up x")
-    assert standing[0].contains("most between the layers at") && standing[0].contains("safety 3, layers stacked along x")
-    let unknown = wrongs(part, line)
+    let standing = answer(part, "$line up x")
+    assert standing[0].contains("most between the layers at") && standing[0].contains("safety 3, crossed lines as usual, layers stacked along x")
+    // as may lines that all run one way, whichever side is up
+    let same = answer(part, "$line up y lines one way")
+    assert same[0].contains("safety 3, all lines one way, layers stacked along y")
+    let unknown = answer(part, line)
     assert unknown[0].ends_with("layers stacked along x, the worst way, as nothing says how it prints")
     assert unknown[0].split(" Taken for")[0] == standing[0].split(" Taken for")[0]
     // the last note says how to print it instead
@@ -73,7 +83,7 @@ test "a wall stops what leans on it and lets go of what is pulled off it" {
 
 test "lines about strength that say nothing are refused" {
     assert why("material pla\ncarries 5 at 43 4 30 held on 0 4 15") == "line 2 of the facts: how long does the load stay? Say `for moment` when it comes and goes, or how long, as `for 100 h`"
-    assert why("material pla\ncarries 5 at 43 4 30 held on 0 4 15 for 3") == "line 2 of the facts: here comes `h`, `days`, `weeks`, `months` or `years`, but the line ends"
+    assert why("material pla\ncarries 5 at 43 4 30 held on 0 4 15 for 3") == "line 2 of the facts: here comes `h`, `days` or `weeks`, but the line ends"
     assert why("material pla\ncarries 5 at 43 4 30 held on 0 4 15 safety 0.5") == "line 2 of the facts: with a safety below 1 it would not even take the load itself"
     assert why("carries 5 at 43 4 30 held on 0 4 15") == "line 1 of the facts: of which plastic is it? A line with `material` comes before this one"
     assert why("material wood\ncarries 5 at 43 4 30 held on 0 4 15") == "line 1 of the facts: there are no numbers for `wood`. There is pla, petg, abs, asa, tpu, or `own` with yours"
