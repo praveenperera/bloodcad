@@ -12,9 +12,10 @@ struct Mover { label: str, id: str, modeled: cad.Solid, solid: cad.Solid, track:
 
 /// How far parts that `touches` names may reach into each other, in mm. Facets of round faces do that by a little
 const TOUCHING_DEPTH: f64 = 0.05
-/// How far such parts move against each other between two looks, in mm, as long as that takes no more than so many looks
-const SLIDE_STRIDE: f64 = 0.4
-const SLIDE_LOOKS: u64 = 720
+/// How far such parts move against each other between two looks where they are close, in mm, as long as that takes no more
+/// than so many looks
+const SLIDE_STRIDE: f64 = 0.1
+const SLIDE_LOOKS: u64 = 2880
 
 /// What came of looking at two bodies over the whole movement
 enum Passing {
@@ -29,7 +30,7 @@ enum Passing {
 /// The position in which two bodies share most, among those that were looked at
 struct Deepest { value: f64, depth: f64, volume: f64, at: cad.V3 }
 
-/// What came of looking at two bodies that may touch, every `stride` mm on their way against each other
+/// What came of looking at two bodies that may touch, every `stride` mm on their way against each other where they are close
 struct Slide { first: str, second: str, deep: f64, stride: f64, looks: u64, begins: Option<f64>, deepest: Option<Deepest>, positions: u64, refused: str }
 
 /// How the parts rest on each other one way up
@@ -265,19 +266,11 @@ fn Movement.passing(m: Movement, a: Mover, b: Mover, begin: Option<f64>, beyond:
 /// Looks how far two bodies reach into each other that may touch
 fn Movement.sliding(m: Movement, motion: cad.Motion, a: Mover, b: Mover, deep: f64) -> Slide fails { cad.ShapeError } {
     let s = Slide { first: a.label.clone(), second: b.label.clone(), deep, stride: SLIDE_STRIDE, looks: 0, begins: .None, deepest: .None, positions: 0, refused: "" }
-    let values: Vec<f64> = []
-    loop {
-        // on a long way, the looks are farther apart instead of more. A path with many corners has some at each
-        let found = try { motion.positions(a.label, b.label, s.stride)? } catch {
-            cad.MotionError.Unproven { .. } => []
-            e => { s.refused = "cad.$e"; return s }
-        }
-        values = found
-        if !values.is_empty() && (values.len() <= SLIDE_LOOKS || s.stride > 100.0) { break }
-        s.stride *= 2.0
-    }
-    s.looks = values.len()
-    for value in values {
+    // on a long way, the looks are farther apart instead of more. A path with many corners has some at each
+    let found = motion.looks(a.label, b.label, SLIDE_STRIDE, SLIDE_LOOKS) catch { e => { s.refused = "cad.$e"; return s } }
+    s.stride = found.stride
+    s.looks = found.values.len()
+    for value in found.values {
         let (one, two) = (a.at(value)?, b.at(value)?)
         if box_gap(one.bounds(), two.bounds()) >= 0.0 { continue }
         let .Some(shared) = (try cad.intersect(one, two)).ok() else { continue }
@@ -315,9 +308,10 @@ fn Movement.unproven(m: Movement, kind: CheckKind, move names: Vec<str>, value: 
     }
 }
 
-/// No two parts meet, and `closest` is the smallest gap. Those that may touch were looked at after every `stride` mm
+/// No two parts meet, and `closest` is the smallest gap. Those that may touch were looked at after every
+/// `stride` mm where they are close
 fn Movement.passes(m: Movement, all: [Mover], closest: Option<cad.Approach>, stride: Option<f64>) -> Check {
-    let slid = if stride is .Some(s) { "Those that `touches` names were looked at after every ${plain(s)} mm that they move, and reach no farther into each other than they may" } else { "" }
+    let slid = if stride is .Some(s) { "Those that `touches` names were looked at after every ${plain(s)} mm that they move where they are close, and reach no farther into each other than they may" } else { "" }
     let bent = if m.bent.is_empty() { "" } else { ". ${std.text.join([b.0.told() for b in m.bent], " and ")} has the shape here that `bends` gives it" }
     let least: Option<f64> = if m.options.gap > 0.0 { .Some(m.options.gap) } else { .None }
     let .Some(near) = closest else {

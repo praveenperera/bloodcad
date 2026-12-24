@@ -374,12 +374,35 @@ test "parts that touch may slide on each other, but not go through each other" {
             let checks = checks_of(design)?
             let moving = of_kind(checks, .Movement)
             if rib == 0.0 {
-                std.test.assert_eq("free", moving[0].text, "in `slide`. Those that `touches` names were looked at after every 0.4 mm that they move, and reach no farther into each other than they may")
+                std.test.assert_eq("free", moving[0].text, "in `slide`. Those that `touches` names were looked at after every 0.1 mm that they move where they are close, and reach no farther into each other than they may")
                 assert moving[0].outcome == .Passed && of_kind(checks, .Rest)[0].outcome == .Passed && of_kind(checks, .Rest)[0].measured == .Some(0.0)
                 continue
             }
             assert moving.len() == 1 && moving[0].outcome == .Failed && moving[0].parts == ["floor", "sled"] && of_kind(checks, .Rest).is_empty()
             assert ((moving[0].measured ?? 0.0) - rib).abs() < 0.02
+        }
+    }
+}
+
+test "parts that touch do not slip past a thin catch between two looks" {
+    provide { std.tasks.PoolTasks } {
+        // the lid turns on the floor around z. Its fin and the nose on the floor are 0.1 mm thick and 45 mm from the axis, so
+        // they share a place for 0.25 degrees
+        let lid = cad.union(walls((-5.0, 50.0), (-5.0, 5.0), (5.0, 10.0))?, walls((42.0, 48.0), (-0.05, 0.05), (0.0, 6.0))?)?
+        for at in [0.0f64, 41.3, 90.17, 179.8] {
+            let floor = walls((-100.0, 100.0), (-100.0, 100.0), (-5.0, 0.0))?
+            if at > 0.0 { floor = cad.union(floor, walls((44.0, 46.0), (-0.05, 0.05), (-1.0, 3.0))?.moved(cad.Affine.turn_z(at))?)? }
+            let design = Design.new(Printer.unmeasured())
+            let base = design.part("floor", floor)?
+            let lid = design.part("lid", lid)?
+            let closing = design.movement("closing", .Degrees(0.0, 180.0))?
+            closing.moves(lid, [.Turn { around: cad.Axis {}, ratio: 1.0 }])?
+            closing.holds(base)?
+            closing.touches(base, lid)?
+            design.moves(closing)?
+            let moving = of_kind(checks_of(design)?, .Movement)
+            assert moving.len() == 1 && moving[0].outcome == (if at == 0.0 { .Passed } else { .Failed })
+            if at > 0.0 { assert moving[0].parts == ["floor", "lid"] && moving[0].text.contains("They may touch in `closing`, but share more") }
         }
     }
 }
