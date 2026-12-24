@@ -53,12 +53,7 @@ struct Log<'a> {
 
 impl Recorder {
     /// Runs the tests of a workspace. They write their lists into the folder, also when one fails
-    pub(crate) fn record(
-        &self,
-        workspace: &Path,
-        target: Option<&Path>,
-        folder: &Path,
-    ) -> Result<bool> {
+    pub(crate) fn record(&self, workspace: &Path, folder: &Path) -> Result<bool> {
         let mut command = Command::new("cargo");
         command
             .args(["test", "--quiet", "--lib", "-p", self.package, self.tests])
@@ -66,9 +61,6 @@ impl Recorder {
             // the models have two threads that take pieces
             .env("RAYON_NUM_THREADS", "2")
             .env("BLOODCAD_STEP_LOGS", folder);
-        if let Some(target) = target {
-            command.env("CARGO_TARGET_DIR", target);
-        }
         let ran = command.output().wrap_err("cargo does not run")?;
         let said = String::from_utf8_lossy(&ran.stdout);
         if !said.contains("test result") {
@@ -114,7 +106,7 @@ pub(crate) fn compare_all(here: &Path, only: &Only, jobs: usize) -> Result<bool>
         }
         let folder = base.join(recorder.model);
         fs::create_dir(&folder)?;
-        if !recorder.record(&workspace, None, &folder)? {
+        if !recorder.record(&workspace, &folder)? {
             bail!("the tests {} fail", recorder.tests);
         }
         for path in lists_in(&folder)? {

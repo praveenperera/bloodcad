@@ -234,6 +234,15 @@ impl Desk {
     }
 }
 
+/// Also the steps before a test fails go into the list
+impl Drop for Desk {
+    fn drop(&mut self) {
+        if !self.lines.is_empty() {
+            keep("folder", std::mem::take(&mut self.lines));
+        }
+    }
+}
+
 fn export_as(verified: &Verified, folder: &Path, is_anew: bool) -> Result<Export> {
     if is_anew {
         verified.export_anew(folder)
@@ -294,12 +303,16 @@ fn a_folder_after_a_kill_takes_a_design_whose_parts_go_with_what_it_remembers() 
                     let before = files(&desk);
                     if !is_anew {
                         let mut copy = Desk::new(first);
+                        copy.lines.clear();
                         copy_all(desk.folder.path(), copy.folder.path());
-                        copy.verified = desk.verified.clone();
-                        if copy.export(false) == "order changed" {
+                        if word(&export_as(
+                            desk.verified.as_ref().unwrap(),
+                            copy.folder.path(),
+                            false,
+                        )) == "order changed"
+                        {
                             assert_eq!(files(&copy), before);
                             assert_eq!(desk.export(false), "order changed");
-                            keep("folder", desk.lines);
                             break;
                         }
                     }
@@ -319,7 +332,6 @@ fn a_folder_after_a_kill_takes_a_design_whose_parts_go_with_what_it_remembers() 
                     );
                     assert!(!goes || desk.is_whole());
                     said[usize::from(goes)] += 1;
-                    keep("folder", desk.lines);
                 }
             }
         }
@@ -341,6 +353,5 @@ fn an_exception_is_about_the_answer_of_its_name_and_the_report_shows_it() {
                 assert_eq!(report["excepts"]["#set"], json!(excepts));
             }
         }
-        keep("folder", desk.lines);
     }
 }

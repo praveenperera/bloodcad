@@ -76,6 +76,8 @@ struct Seen {
     heard: BTreeMap<&'static str, &'static str>,
     given: BTreeMap<&'static str, Vec<&'static str>>,
     stopped: BTreeMap<&'static str, bool>,
+    /// Whether each caller has no limit any more after its run
+    is_free: bool,
 }
 
 impl Seen {
@@ -88,6 +90,7 @@ impl Seen {
                 .map(|r| (r, Vec::from_iter((late == Some(r)).then_some("time"))))
                 .into(),
             stopped: RUNS.map(|r| (r, false)).into(),
+            is_free: true,
         };
         seen.write_down("Again");
         seen
@@ -228,7 +231,11 @@ fn happen(twist: (&'static str, Twist), late: Option<&'static str>, shake: usize
     thread::scope(|scope| {
         for run in ["a", "b"] {
             let scene = &scene;
-            scope.spawn(move || scene.run(run));
+            scope.spawn(move || {
+                scene.run(run);
+                let is_free = check_triangles(usize::MAX).is_ok();
+                scene.seen.lock().unwrap().is_free &= is_free;
+            });
         }
     });
     scene.seen.into_inner().unwrap()
@@ -261,6 +268,7 @@ fn keep(kind: &str, all: &[Seen]) {
 
 /// A run that says that all is well has all of its pieces, and another one says why not
 fn check(seen: &Seen, name: &str) {
+    assert!(seen.is_free, "{name}");
     for run in RUNS {
         let mut pieces = PIECES.iter().filter(|p| p.starts_with(run));
         let is_whole = pieces.all(|p| seen.told[p] == "whole");
@@ -292,15 +300,16 @@ fn a_run_on_shared_threads_is_whole_or_tells_a_limit_of_its_own() {
     let mut heard = BTreeMap::<_, usize>::new();
     for shake in 0..6 {
         for twist in twists {
-            let seen = happen(twist, None, shake);
-            check(&seen, &format!("{twist:?}"));
-            for (&run, &word) in &seen.heard {
-                *heard.entry((run, word)).or_default() += 1;
-            }
-            all.push(seen);
+            all.push(happen(twist, None, shake));
         }
     }
     keep("flags", &all);
+    for (seen, twist) in all.iter().zip(twists.iter().cycle()) {
+        check(seen, &format!("{twist:?}"));
+        for (&run, &word) in &seen.heard {
+            *heard.entry((run, word)).or_default() += 1;
+        }
+    }
     for run in RUNS {
         for word in ["ok", "stopped", "triangles"] {
             assert!(heard.contains_key(&(run, word)), "{run} {word}: {heard:?}");
@@ -313,20 +322,15 @@ fn a_run_without_time_ends_by_itself_and_leaves_the_others_alone() {
     let mut all = Vec::new();
     for shake in 0..6 {
         for late in RUNS {
-            let seen = happen(("a1", Twist::None), Some(late), shake);
-            check(&seen, late);
-            assert_eq!(
-                seen.heard[late],
-                if late == "c" && seen.told["a1"].is_empty() {
-                    ""
-                } else {
-                    "time"
-                }
-            );
-            assert_eq!(seen.heard["b"], if late == "b" { "time" } else { "ok" });
-            assert_eq!(seen.heard["a"], if late == "a" { "time" } else { "ok" });
-            all.push(seen);
+            all.push(happen(("a1", Twist::None), Some(late), shake));
         }
     }
     keep("clock", &all);
+    for (seen, late) in all.iter().zip(RUNS.into_iter().cycle()) {
+        check(seen, late);
+        assert_eq!(seen.heard[late], "time");
+        for run in ["a", "b"].into_iter().filter(|&run| run != late) {
+            assert_eq!(seen.heard[run], "ok", "{run} beside {late}");
+        }
+    }
 }
