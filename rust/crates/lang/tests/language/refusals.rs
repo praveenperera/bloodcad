@@ -340,7 +340,7 @@ fn sizes_are_read_by_their_type_and_range() {
         ("widht=30mm", "unknown_size", "", "", "write width=30mm"),
         (
             "count=2.5",
-            "bad_size",
+            "unreadable_size",
             "2.5",
             "a whole number",
             "write count=3",
@@ -361,14 +361,14 @@ fn sizes_are_read_by_their_type_and_range() {
         ),
         (
             "fit=Slidng",
-            "bad_size",
+            "unreadable_size",
             "Slidng",
             "one of Press, Snug, Sliding, Loose",
             "write fit=Sliding",
         ),
         (
             "lid=maybe",
-            "bad_size",
+            "unreadable_size",
             "maybe",
             "true or false",
             "write lid=true or lid=false",

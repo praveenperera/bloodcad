@@ -13,7 +13,8 @@ bloodcad fmt models/starter.bcad                                    # format in 
 ```
 
 `check` and `export` take `--printer FILE` for the profile of a measured printer. A requirement that does not hold keeps files from being
-written, unless `--except ID` names it, as in `--except bed:lid`. All commands take `--json`. The exit code is 0 if all is well, 1 if the model is
+written: change the model. Where the report says `not_supported`, nothing can tell yet, and `--except ID` goes on without that answer, as in
+`--except printing:lid`. An ID that no requirement has is an error. All commands take `--json`. The exit code is 0 if all is well, 1 if the model is
 refused, and 2 if a file or an argument is wrong.
 
 The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bcad) and [channel](../models/channel.bcad) show most of it.

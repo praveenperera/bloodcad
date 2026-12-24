@@ -100,7 +100,7 @@ impl ProgramInput {
         let name = &self.name;
         let bad = |expected: String, hint: String| {
             let message = format!("{name}={text} is no {}", self.ty);
-            let problem = Diagnostic::new(ErrorCode::BadSize, self.span, message);
+            let problem = Diagnostic::new(ErrorCode::UnreadableSize, self.span, message);
             Box::new(problem.mismatch(expected, text).hint(hint))
         };
         let outside = |low: String, high: String| {

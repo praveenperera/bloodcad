@@ -697,7 +697,7 @@ impl<'a> Parser<'a> {
                 .unwrap_or_default();
             let hint = format!("write `{first}{}`", letters.as_str());
             let problem = Diagnostic::new(
-                Code::BadName,
+                Code::CapitalLetter,
                 name.span,
                 format!(
                     "`{}` has to start with a capital letter, as types and cases do",
@@ -1663,7 +1663,7 @@ impl<'a> Parser<'a> {
                     None => {
                         return Err(self.tell(
                             Diagnostic::new(
-                                Code::BadText,
+                                Code::BadTextLiteral,
                                 token.span,
                                 "a pattern has no values inside of its text",
                             )
@@ -1764,7 +1764,7 @@ impl<'a> Parser<'a> {
                         }
                         _ => {
                             let span = Span::new(here.range().start, here.range().end + next.len_utf8());
-                            return Err(self.tell(Diagnostic::new(Code::BadText, span, format!("`\\{next}` has no meaning in a text")).hint("write `\\\\` for a backslash. The others are `\\n`, `\\t`, `\\\"`, `\\{` and `\\}`")));
+                            return Err(self.tell(Diagnostic::new(Code::BadTextLiteral, span, format!("`\\{next}` has no meaning in a text")).hint("write `\\\\` for a backslash. The others are `\\n`, `\\t`, `\\\"`, `\\{` and `\\}`")));
                         }
                     });
                 }
@@ -1801,7 +1801,7 @@ impl<'a> Parser<'a> {
                 ('}', _) => {
                     return Err(self.tell(
                         Diagnostic::new(
-                            Code::BadText,
+                            Code::BadTextLiteral,
                             here,
                             "`}` ends a value in a text, and none is open",
                         )

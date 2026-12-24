@@ -53,7 +53,7 @@ pub struct ModelArgs {
     /// The profile of a measured printer
     #[arg(long, value_name = "FILE")]
     pub printer: Option<PathBuf>,
-    /// Go on without the answer of this name, such as bed:lid. The report shows it
+    /// Go on without the answer of this name, such as printing:lid. The report shows it
     #[arg(long, value_name = "ID")]
     pub except: Vec<String>,
     /// Print one JSON object

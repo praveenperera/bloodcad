@@ -59,7 +59,7 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "let count = 99999999999999999999",
             "let count = 1e20",
         ),
-        Code::BadText => (
+        Code::BadTextLiteral => (
             "A text has the escapes \\n, \\t, \\\", \\\\, \\{ and \\}. A value goes between { and }.",
             "let label = \"100\\% {\"",
             "let label = \"100% \\{\"",
@@ -109,10 +109,35 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "fn build(width: Length) -> Result<Solid> { box(width, depth: width, height: width, center: (0mm, 0mm, 0mm)) }",
             "",
         ),
-        Code::BadName => (
+        Code::CapitalLetter => (
             "Types and cases start with a capital, and values and functions with a small letter.",
             "struct hole { radius: Length }",
             "struct Hole { radius: Length }",
+        ),
+        Code::NoCases => (
+            "An enum without cases could have no value, so nothing could use it.",
+            "enum Side {}",
+            "enum Side { Left, Right }",
+        ),
+        Code::UnknownException => (
+            "`--except` takes the name of an answer in the report, such as bed:lid, and no answer has this one. A slip of the pen would go unseen otherwise.",
+            "",
+            "",
+        ),
+        Code::UnknownCode => (
+            "`bloodcad explain` without a code lists all of them. A code stands in brackets behind the word error, as in error[open_path].",
+            "",
+            "",
+        ),
+        Code::BadProfile => (
+            "The file behind `--printer` is not the JSON profile of a printer. Without the option every size of the printer is a default, and the report says so.",
+            "",
+            "",
+        ),
+        Code::UnwritableFile => (
+            "A file could not be written, so the one from before is still there as it was. The message has the reason of the system.",
+            "",
+            "",
         ),
         Code::UnknownName => (
             "No input, value or variable in reach has this name. A variable ends with its block.",
@@ -230,11 +255,11 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "let _half = width / 2",
         ),
         Code::UnknownSize => (
-            "The command gives a size that the model has no input for. `bloodcad check FILE` lists the inputs.",
+            "The command gives a size that the model has no input for. The hint has the nearest one, or all of them.",
             "",
             "",
         ),
-        Code::BadSize => (
+        Code::UnreadableSize => (
             "A size of the command is not written as its type needs it. Sizes look as in the model: width=80mm, count=3, lid=true, fit=Snug.",
             "",
             "",

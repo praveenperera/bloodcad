@@ -1,0 +1,68 @@
+//! Reading and replacing the files of a caller
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read as _, Write as _};
+use std::path::{Path, PathBuf};
+use std::process;
+
+/// The most that is read of one file, which is more than any model or font has
+const MOST_BYTES: u64 = 64 << 20;
+
+/// Reads a file whole, unless it is larger than anything that belongs here
+pub fn read(path: &Path) -> io::Result<Vec<u8>> {
+    let file = File::open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::other("it is no file"));
+    }
+    let mut bytes = Vec::new();
+    file.take(MOST_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MOST_BYTES {
+        return Err(io::Error::other("it is larger than 64 MB"));
+    }
+    Ok(bytes)
+}
+
+/// Puts a text in the place of a file, so that at every moment the old one or the new one is there whole
+pub fn replace(path: &Path, text: &str) -> io::Result<()> {
+    // a link stays a link, and what it leads to is replaced
+    let target = fs::canonicalize(path)?;
+    // a rename asks only for the folder, so a file that is closed to writing has to be asked itself
+    OpenOptions::new().write(true).open(&target)?;
+    let beside = Beside::new(&target)?;
+    beside.fill(text, &target)?;
+    beside.take_place_of(&target)
+}
+
+/// A file beside the one it is going to replace. It goes away unless it takes that place
+struct Beside {
+    path: PathBuf,
+    file: File,
+}
+
+impl Beside {
+    fn new(target: &Path) -> io::Result<Self> {
+        let mut name = target.file_name().unwrap_or_default().to_os_string();
+        name.push(format!(".{}.tmp", process::id()));
+        let path = target.with_file_name(name);
+        let file = File::create_new(&path)?;
+        Ok(Self { path, file })
+    }
+
+    fn fill(&self, text: &str, target: &Path) -> io::Result<()> {
+        (&self.file).write_all(text.as_bytes())?;
+        self.file
+            .set_permissions(fs::metadata(target)?.permissions())?;
+        self.file.sync_all()
+    }
+
+    fn take_place_of(self, target: &Path) -> io::Result<()> {
+        fs::rename(&self.path, target)
+    }
+}
+
+impl Drop for Beside {
+    fn drop(&mut self) {
+        // after the rename there is nothing of this name
+        let _ = fs::remove_file(&self.path);
+    }
+}

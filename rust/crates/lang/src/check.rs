@@ -1000,7 +1000,7 @@ impl Checker<'_> {
                 }
                 if own.cases.is_empty() {
                     let problem = Diagnostic::new(
-                        ErrorCode::BadName,
+                        ErrorCode::NoCases,
                         own.name.span,
                         format!("`{name}` has no cases, so it has no values"),
                     );
