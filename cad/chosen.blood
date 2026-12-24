@@ -81,7 +81,7 @@ fn ChosenFaces.meant_on(f: ChosenFaces, t: Topology) -> Vec<u64> fails { Feature
                     let own = t.faces[face[next]].surface
                     for r in rims.of[face[next]] {
                         let other = t.faces[r.other].surface
-                        if chosen.contains(r.other) && !face.contains(r.other) && (own.is_flush_with(other) || own.is_band_with(other)) { face.push(r.other) }
+                        if chosen.contains(r.other) && !face.contains(r.other) && (own.is_flush_with(other) || t.is_one_round(face[next], r.other)) { face.push(r.other) }
                     }
                     next += 1
                 }
@@ -91,6 +91,19 @@ fn ChosenFaces.meant_on(f: ChosenFaces, t: Topology) -> Vec<u64> fails { Feature
         }
     }
     sorted_once(move out)
+}
+
+/// Whether two round faces are pieces of the same surface: the corners of one lie on that of the other, as exactly as those
+/// of the file. Arcs of nearly the same radius that go on from each other are two faces
+fn Topology.is_one_round(t: Topology, a: u64, b: u64) -> bool {
+    let (one, two) = (t.faces[a].surface, t.faces[b].surface)
+    one.is_band_with(two) && (t.lies_on(a, two) || t.lies_on(b, one))
+}
+
+fn Topology.lies_on(t: Topology, f: u64, wall: Surface) -> bool {
+    let s = t.solid
+    let slack = 10.0 * s.rounding()
+    t.faces[f].triangles.all({ k => [s.corner(3 * k), s.corner(3 * k + 1), s.corner(3 * k + 2)].all({ p => wall.round_gap(p).0.abs() <= slack }) })
 }
 
 /// The chosen triangles, in rising order
