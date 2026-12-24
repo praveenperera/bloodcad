@@ -101,8 +101,9 @@ fn rounding_is_as_the_proof_about_walls_says() {
 fn triangles_of(stl: &[u8]) -> Vec<[V3; 3]> {
     let number = |b: &[u8]| f64::from(f32::from_le_bytes(b.try_into().unwrap()));
     let point = |b: &[u8]| v3(number(&b[..4]), number(&b[4..8]), number(&b[8..12]));
-    stl[84..]
-        .chunks_exact(50)
+    let (all, rest) = stl[84..].as_chunks::<50>();
+    assert!(rest.is_empty());
+    all.iter()
         .map(|t| [12, 24, 36].map(|at| point(&t[at..])))
         .collect()
 }
