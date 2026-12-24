@@ -1,0 +1,212 @@
+THE LAST EXAMPLE MODELS IN THE LANGUAGE
+
+SHA to merge: d12e588b2b903eafb51e009832d40cfbec76ec1c (branch cloud/models, which has origin/base/lang 7cd5fb3e and origin/master ab94f2d6)
+
+NOTHING IS LEFT TO MERGE. master took 186819a3 in 230cf374, and d12e588b has nothing more than a later merge of master. On master 7cc5c5d2
+the nine models and their tests are the same, and there `kits` has 27 passed, 0 failed, and `language` 251 passed, 0 failed. So the six
+failures of 0 are gone there. 1 to 6 below were tried again on 7cc5c5d2 and are as described, and the calls under MISSING are still missing
+
+IN SHORT
+
+All nine models are there, build with their defaults and pass `check`. Three things are not as the request has them:
+- `check --ends` ends with 1 for crank, duct, handle and vase. They refuse some ends themselves, as in Blood (2 and DECISIONS)
+- measure does a part of what the example does, and the movement of the crank is checked by a test and not by the model (MISSING)
+- 6 tests of bloodcad-lang fail on the SHA above. They fail on origin/base/lang without this work too, and are not repaired here (0).
+  On the newer master they pass
+
+WHAT WAS PORTED
+
+models/crank/main.blood, package.blood          rust/models/crank.bcad
+models/duct/main.blood, duct tests              rust/models/duct.bcad
+models/handle/main.blood                        rust/models/handle.bcad
+models/sensorbox/main.blood                     rust/models/sensorbox.bcad
+models/vase/main.blood, vase tests              rust/models/vase.bcad
+examples/bracket/main.blood                     rust/models/bracket.bcad
+examples/knob/main.blood, knob_tests.blood      rust/models/knob.bcad
+examples/label/main.blood, label_tests.blood    rust/models/label.bcad
+examples/measure/main.blood                     rust/models/measure.bcad, in part
+all tests of these                              rust/crates/cli/tests/kits.rs
+
+`calibration` is left out as asked. Changed beside them: the lists in crates/lang/tests/language/docs.rs and format.rs, the table of models
+in docs/language.md, and models/ladder/bike-fender.bcad (0 below)
+
+crates/cli/tests/kits.rs runs the command and reads its files again:
+- all 97 cases of crank, duct, handle, sensorbox and vase in reference/kits.json and the three of bracket, knob and label in
+  reference/examples.json: every one that Blood builds is compared, and every one that it refuses has to be refused for the same kind of
+  reason
+- the numbers that the tests of Blood name, through the lists of facts of crates/check, which shares no code with the engine
+- the crank turns by 360 degrees with at least 0.15 mm between all parts, and all rest on each other without climbing more than 0.05 mm.
+  With 0.25 mm the same check fails, as the gaps are 0.2 mm
+- a broken file, a missing one and one with an open side are refused by measure
+
+FOUND IN THE LANGUAGE AND THE ENGINE, NOT REPAIRED
+
+0. origin/base/lang fails 7 tests of `cargo test -p bloodcad-lang --test language` by itself. Seen on a clean checkout of 7cd5fb3e
+   - docs::the_models_are_right: models/ladder/bike-fender.bcad did not pass `check` any more, as `clearance(second, third, ..)` has a
+     variable with the name of a parameter (`unnamed_argument`). This one is REPAIRED here, since it is a model: the pieces have other
+     names, and the part is the same
+   - sweeps::springs_and_threads_fit_together: the same rule about names refuses `.Flat(2mm, 1.5mm)` in the text of the test
+   - answers::many_failures_are_told_by_their_places: `let v = if 1 > 2 { all[0]? } else { () }` is refused with `missing_value` now
+   - answers::a_failure_without_an_answer_is_told_below_what_ended_the_run: ten million rounds of `dbg(i)` end with `text_too_long`,
+     and the test waits for `too_many_steps`
+   - answers::a_failure_that_no_line_answers_is_told_after_the_run: for a box with
+     `width: 0mm` the warning says "an edge, radius, direction or triangle has no size", and the test wants the word `width` in it
+   - details::ends_and_patterns_are_those_of_the_page: `if a > 1 { return 2 }` with `3` on the next line has no error, and the test wants one
+   - details::numbers_do_what_the_page_says: `0.1 + 0.2` is printed as 0.3, and the test wants 0.30000000000000004
+   I did not look for which side of each is right. The last six are left as they are, since they are about the language
+
+1. `faces().facing(Z)` also takes faces that close around the axis, and then a shell opens there without a word
+
+   docs/language.md shows `shell(open: faces().facing(Z), ..)` as the usual way to open a part at its top. The doc comment of
+   `FaceFinder::facing` (crates/bloodcad/src/finder.rs:138, crates/kernel/src/topology/finder/faces.rs:147) says that a face which
+   closes around itself has no mean direction and never fits. That is so for a cylinder. The shoulder of a turned part has the
+   mean direction Z exactly, since only the parts to the side cancel (`Face::outward`, crates/kernel/src/topology/faces.rs:133).
+   So it fits, the shell gets no wall there, and the part comes out in two bodies.
+   `check` finds the two bodies here. In a part that something else holds together nobody would say anything
+
+       //! A bottle: a wide foot, a shoulder that gets narrower, and a neck
+
+       fn build() -> Result<Design> {
+           let bottle = join_all([
+               cylinder(radius: 20mm, height: 10mm, at: (0mm, 0mm, 0mm))?,
+               cone(bottom: 20mm, top: 10mm, height: 10mm, at: (0mm, 0mm, 10mm))?,
+               cylinder(radius: 10mm, height: 10mm, at: (0mm, 0mm, 20mm))?,
+           ])?
+           dbg(bottle.first_face(faces().facing(Z), .Largest)?)
+           dbg(bottle.shell(open: faces().facing(Z), wall: 1mm)?.summary()?.bodies)
+           design(parts: [part("bottle", bottle)?])
+       }
+
+   It prints `cone face with a half angle of 45 degrees, 1332.3169 mm2 around (0, 0, 14.4444)` and `2`. The vase of the kits
+   lost its whole shoulder this way (25306 mm3 for 41992). The model now says `faces().flat().facing(Z)`
+
+2. `check --ends` ends with 1 when a model refuses an end itself, which the reference counts as no failure
+
+   docs/models.md of the reference, "The ends of the ranges": a combination that the model refuses is told and does not fail. In
+   crates/cli/src/model.rs, `is_good` of `check` asks that every edge is good, so any refusal fails
+
+       //! Two sizes that do not go together at one end
+
+       /// Side of the plate
+       input long: Length = 20mm in 10mm..=30mm
+       /// Through its middle
+       input hole: Length = 5mm in 2mm..=18mm
+
+       fn build() -> Result<Design> {
+           ensure(long >= hole + 4mm, "too little stays around the hole")?
+           let block = box(width: long, depth: long, height: 5mm, center: (0mm, 0mm, 2.5mm))?
+           let plate = block.cut(cylinder(radius: hole / 2, height: 7mm, at: (0mm, 0mm, -1mm))?)?
+           design(parts: [part("plate", plate)?])
+       }
+
+   `refused with hole=18mm`, exit 1. For this reason crank, duct, handle and vase DO NOT pass `check --ends`: see DECISIONS
+
+3. The exact shell refuses a plain bottle. The program of 1 with `faces().flat().facing(Z)`:
+   `no_exact_wall: shell: the wall would be too thin at one place, found: 0mm, expected: 1mm, near: (6.4404mm, 7.7112mm, 19.9517mm)`.
+   That is the sharp edge between a shoulder of 45 degrees and the neck, 1 mm of wall and nothing thin nearby. A shoulder of 12 mm
+   for 10 mm works. It is a refusal and no wrong part, and `any_shell` is named as the way out
+
+4. `bend_too_tight` names a bend that does not work either. `check duct.bcad bend=15mm` says "the outline needs 19.82 mm", and
+   20, 21, 22, 23, 25, 26 and 27 mm are refused as well, for an uneven wall. 28 mm builds. Blood says "a radius of
+   19.9 mm or more" there, so it is no difference, but who follows it is refused a second time
+
+5. `bloodcad fmt` takes a comment inside a chain of calls out of its indent, 4 to the left of the call that it is about
+
+       let a = box(width: 9mm, depth: 9mm, height: 9mm, center: (0mm, 0mm, 0mm))?
+       // the upper edges
+           .fillet(edges().at((0mm, 4.5mm, 4.5mm)), radius: 1mm)?
+
+6. The limit of 2,000,000 steps counts every call of a function of the model. The picture of the vase has 288,000 points, so a plain
+   `light(around, up)` with small functions inside ends as `too_many_steps`. The model works out each column once in a `struct Strip`.
+   That reads well enough, but the limit decides the shape of the program
+
+MISSING IN THE LANGUAGE
+
+crank: no call checks a movement (`bloodcad calls motion` and `movement` find nothing). So the model asks for the four gaps as it
+stands, and the turn of 360 degrees is checked by a test on the exported files, through `bloodcad::Motion`. What I would write:
+
+    /// How far the slider is from the middle of the crank
+    fn reach(turned: Angle) -> Length { throw * cos(turned) + sqrt(rod * rod - throw * throw * sin(turned) * sin(turned)) }
+
+    let turning = motion("turning", from: 0deg, to: 360deg)
+        .still(base)
+        .moving(disc, [.Turn(around: Z)])
+        .path(rod, |turned| rod_at(turned))
+        .path(slider, |turned| shift((reach(turned) - reach(0deg), 0mm, 0mm)))
+    design(parts: [base, disc, rod, slider], movements: [turning.gap(least: 0mm).rests(held: [base], climb: 0.05mm)])
+
+It needs a function of the model as an argument, or a list of places over the turn
+
+measure: the model tells the size, the volume and all faces. Four things of the example are not there:
+- the thinnest wall and the narrowest gap of a solid. I would write
+      dbg(solid.thinnest_wall()?)
+      dbg(solid.narrowest_gap()?)
+  each an `Option` of a size with its two places. The kernel has both (crates/kernel/src/walls.rs:146 and 181), the SDK and the language have not
+- the second file, since an input cannot be left out: `input other: Option<File> = None` is refused with "a caller cannot write a
+  value of this type"
+- how two solids stand to each other, which the kernel has too (crates/kernel/src/interference.rs:52). `clearance` and `check_clearance` ask for a gap and do not tell one. I would write
+      match solid.interference(other)? {
+          .Clear(closest) => dbg(closest)
+          .Touching(at) => dbg(at)
+          .Overlapping(volume) => dbg(volume)
+      }
+- text for the reader: only `dbg` prints, with the line and the expression in front. A model also has to be a design, so `check` judges
+  the measured file as a part to print and refuses one in two pieces after it has told its numbers
+
+DECISIONS
+
+- The five kits keep the names, defaults and ranges of the reference. Then some ends of crank, duct, handle and vase do not go
+  together with the other defaults, as in the reference, and the model says why. The tests hold the exact list of these ends, and that
+  each is a refusal by the model: crank rod=45mm; duct hose=10mm, hose=120mm, width=200mm, height=120mm, turn=5deg, bend=10mm;
+  handle depth=18mm, reach=120mm; vase height=60mm, width=120mm. Smaller ranges would pass and would lose sizes that work with others
+- The examples have arguments and no ranges, so the ranges are mine, and all ends hold: bracket width 15 to 100 mm and screw 3 to 6 mm,
+  knob name 1 to 16 letters and size 5 to 13 mm, label 1 to 40 letters and size 9 to 50 mm. The refusals that the tests of the reference
+  ask for at sizes beyond them are asked with letters that fail inside of them, and the sizes themselves are refused by the range
+- crank asks for its gaps (`clearance`), as crank-slider of the ladder does. The reference has them only through the movement
+- bracket: the cone of the screw heads ends at the surface. The reference takes it 0.01 mm beyond, so that no skin stays, and `drill` does
+  that by itself
+- label: the second sign stands behind the first in the assembled files, as two parts of one design may not lie in each other. Each alone
+  is compared with the reference. Signs larger than the bed are refused, with 256 mm as the usual bed. The reference allowed 400 mm on
+  any printer. A profile with `--printer` brings that back, which a test shows
+- The wall of the vase and the grip of the handle are compared with wider limits than the ladder has: 0.03 mm for the surface, 0.02 mm for
+  the box and 0.6 % for the volume of the vase, and 0.03 and 0.005 mm for the handle. The reference makes them within 0.02 and 0.03 mm and
+  the language within 0.01 mm. By the formula of its curves the hollow of the vase has 42013.8 mm3 before the picture. Here it has
+  41992.2, and the reference has about 105 less in the finished vase
+- docs.rs of the language tests now reads the folder of the models, so that a new one is checked without a new line
+
+FAULTS FOUND IN BLOOD
+
+None that changes a part. The message of the duct (4 above) is the only thing that I would write differently, so the PORTED table has no
+new line
+
+WHAT WAS RUN, all by hand on the SHA above, with the commands of the five parts of the workflow
+
+lints       cargo fmt --check, and clippy of the whole workspace with -D warnings: clean
+language    cargo test --locked --no-fail-fast -p bloodcad-lang -p bloodcad-cli
+              cli at_once        1 passed, 0 failed, 0 ignored
+              cli command       23 passed, 1 failed (see root below), 0 ignored
+              cli kits          27 passed, 0 failed, 0 ignored, in 103 s
+              cli ladder         1 passed, 0 failed, 0 ignored
+              cli reference      7 passed, 0 failed, 0 ignored
+              lang unit          5 passed, copies 1 passed, memory 1 passed, 0 failed
+              lang language    189 passed, 6 failed, 0 ignored: the six of 0
+engine      all other crates but stress: 2650 passed, 1 failed (see root below), 14 ignored
+stress      193 passed, 0 failed, 2 ignored
+same bits   for musl: 16 passed, 0 failed, 0 ignored
+
+Root: the_formatter_replaces_a_file_whole_or_not_at_all and print::tests::save::a_failed_or_interrupted_save_loses_nothing take the right to
+write away from a folder, and root may write there all the same. Run again as another user: cli command 24 passed, 0 failed, and the unit
+tests of bloodcad 185 passed, 0 failed, 2 ignored
+
+`check` of every new model: exit 0. `check --ends`: exit 0 for bracket, knob, label, measure and sensorbox, exit 1 for crank, duct, handle
+and vase with the ends named in DECISIONS. This was run before the last merge of master, and the test of the kits asks the same after it
+
+NOT RUN
+
+The workflow on GitHub to its end. It started for this branch, was cancelled by hand from the account of the owner, and master has no runs for
+unfinished branches since ede8d11e. I did not start it again. Only `same bits` had passed until then
+Blood itself. No part was printed
+
+STILL OPEN
+
+The points 0 to 6, the calls that crank and measure need, and with them the rest of `examples/measure`
