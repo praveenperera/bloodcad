@@ -33,8 +33,10 @@ enum KnotRule {
 impl KnotRule {
     /// The knots that a kind without a list has. None when it cannot have so many controls
     fn knots(self, degree: usize, count: usize) -> Vec<f64> {
-        let is_split = self == Self::Bezier && degree > 0 && !(count - 1).is_multiple_of(degree);
-        if degree == 0 || count <= degree || is_split {
+        if degree == 0 || count <= degree {
+            return Vec::new();
+        }
+        if self == Self::Bezier && !(count - 1).is_multiple_of(degree) {
             return Vec::new();
         }
         let knot = |i: usize| match self {
