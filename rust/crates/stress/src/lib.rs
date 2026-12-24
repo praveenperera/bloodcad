@@ -24,6 +24,7 @@ pub mod shells;
 pub mod shown;
 pub mod skins;
 mod steps;
+pub mod stops;
 pub mod stored;
 pub mod stretched;
 pub mod thinned;

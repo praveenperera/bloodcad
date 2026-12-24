@@ -104,7 +104,7 @@ pub fn frame(
     if !has_to_hold {
         return Ok(trimmed);
     }
-    let bodies = trimmed.bodies();
+    let bodies = trimmed.bodies()?;
     let [first, rest @ ..] = bodies.as_slice() else {
         return Err(Nothing.into());
     };

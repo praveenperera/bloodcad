@@ -171,11 +171,11 @@ fn a_thin_wall_and_a_thin_gap_keep_more_than_half_of_their_width() {
     let tube = rod(10.0, 12.0, 0.0).cut(&rod(9.6, 10.0, 2.0)).unwrap();
     let part = tube.union(&rod(9.2, 12.0, 0.0)).unwrap();
     let f = fewer(&part, 1.0);
-    assert_eq!(f.solid.self_crossing(), None);
+    assert_eq!(f.solid.self_crossing(), Ok(None));
     assert_eq!(f.solid.euler(), part.euler());
     assert!(f.solid.triangle_count() < part.triangle_count() / 2);
-    let wall = f.solid.thinnest_wall(Taper::STANDARD).unwrap();
-    let gap = f.solid.narrowest_gap(Taper::STANDARD).unwrap();
+    let wall = f.solid.thinnest_wall(Taper::STANDARD).unwrap().unwrap();
+    let gap = f.solid.narrowest_gap(Taper::STANDARD).unwrap().unwrap();
     for size in [wall.size, gap.size] {
         assert!((0.2..=0.4 + 1e-9).contains(&size), "{size}");
     }
@@ -214,9 +214,9 @@ fn the_tip_of_a_wedge_keeps_its_distance_from_the_face_before_it() {
             .moved(Affine::turn_x(33.0))
             .unwrap();
         let f = both.with_fewer_triangles(0.5, &loose).unwrap();
-        let parts = f.solid.bodies();
+        let parts = f.solid.bodies().unwrap();
         assert_eq!(parts.len(), 2);
-        let gap = parts[0].closest_points(&parts[1]).distance;
+        let gap = parts[0].closest_points(&parts[1]).unwrap().distance;
         assert!(gap >= 0.2, "spike {i} keeps {gap} mm");
 
         // the same tip as a hole that ends within the material, 0.4 mm below a side

@@ -8,6 +8,7 @@ use super::grow::Growth;
 use super::net::{Bend, BendId, Net, PatchId};
 use super::proof::Claim;
 use super::round::{FIT_POINTS, Round};
+use crate::budget::{CURVES, Limit, step};
 use crate::ids::Table;
 use crate::plane::{Axis, Direction};
 use crate::trig::{atan, cos};
@@ -41,7 +42,7 @@ const IDEAS_MOST: usize = 12;
 
 impl Net<'_> {
     /// The pieces among the patches that are free
-    fn pieces(&self, free: &Table<PatchId, bool>) -> Vec<Piece> {
+    fn pieces(&self, free: &Table<PatchId, bool>) -> Result<Vec<Piece>, Limit> {
         let mut out = Vec::new();
         let mut seen = free.map(|f| !f);
         for seed in self.patches.ids() {
@@ -54,6 +55,7 @@ impl Net<'_> {
             let mut at = 0;
             while let Some(&i) = patches.get(at) {
                 at += 1;
+                step(self.around[i].len())?;
                 for (k, bend, other) in self.beyond(i) {
                     if bend.turn > self.turn || !free[other] || !self.is_even(bend, [i, other]) {
                         continue;
@@ -71,7 +73,7 @@ impl Net<'_> {
                 out.push(Piece { patches, ridges });
             }
         }
-        out
+        Ok(out)
     }
 
     /// Whether a piece follows a surface: its ridges lie on it, and its facets are chords of it
@@ -98,11 +100,16 @@ impl Net<'_> {
 
     /// Gives pieces to the surfaces that others found, and finds those that only show in many pieces,
     /// such as the rim of a knob between its scallops
-    pub(super) fn join_pieces(&self, free: &mut Table<PatchId, bool>, claims: &mut Vec<Claim>) {
+    pub(super) fn join_pieces(
+        &self,
+        free: &mut Table<PatchId, bool>,
+        claims: &mut Vec<Claim>,
+    ) -> Result<(), Limit> {
         let within = SLACK * self.noise;
         let mut rest = Vec::new();
         let count = claims.len();
-        for p in self.pieces(free) {
+        for p in self.pieces(free)? {
+            step(count.min(HOMES_MOST))?;
             let mut homes = claims
                 .iter()
                 .take(if count > HOMES_MOST { 0 } else { count });
@@ -117,14 +124,15 @@ impl Net<'_> {
             }
         }
         if rest.len() > PIECE_CROWD {
-            return;
+            return Ok(());
         }
         for i in 0..rest.len() {
             if !free[rest[i].patches[0]] {
                 continue;
             }
             let mut best: Option<Claim> = None;
-            for idea in self.piece_ideas(&rest, i, claims) {
+            for idea in self.piece_ideas(&rest, i, claims)? {
+                step(rest.len())?;
                 let is_part =
                     |p: &&Piece| free[p.patches[0]] && self.piece_fits(p, idea, 8.0 * self.noise);
                 let members: Vec<PatchId> = rest
@@ -149,6 +157,7 @@ impl Net<'_> {
                 claims.push(found);
             }
         }
+        Ok(())
     }
 
     /// Joins the claims that are parts of one surface
@@ -156,12 +165,12 @@ impl Net<'_> {
     /// On a rough file the search stops at a facet that rounding has tilted, and starts again behind it
     /// with slightly other numbers. On an exact one that happens inside of a ring, and only claims side
     /// by side are parts of one
-    pub(super) fn joined_claims(&self, claims: Vec<Claim>) -> Vec<Claim> {
+    pub(super) fn joined_claims(&self, claims: Vec<Claim>) -> Result<Vec<Claim>, Limit> {
         let rough = self.is_rough();
         let beside = if rough {
             Vec::new()
         } else {
-            self.claims_beside(&claims)
+            self.claims_beside(&claims)?
         };
         // the one with the most facets has the best numbers
         let mut order: Vec<usize> = (0..claims.len()).collect();
@@ -181,7 +190,11 @@ impl Net<'_> {
             while !next.is_empty() {
                 let mut again = Vec::new();
                 for i in next {
-                    let Some(both) = left[i].as_ref().and_then(|c| self.joined(&home, c)) else {
+                    step(1)?;
+                    let Some(other) = &left[i] else {
+                        continue;
+                    };
+                    let Some(both) = self.joined(&home, other)? else {
                         continue;
                     };
                     home = both;
@@ -196,11 +209,11 @@ impl Net<'_> {
             }
             out.push(home);
         }
-        out
+        Ok(out)
     }
 
     /// The claims that meet each claim smoothly
-    fn claims_beside(&self, claims: &[Claim]) -> Vec<Vec<usize>> {
+    fn claims_beside(&self, claims: &[Claim]) -> Result<Vec<Vec<usize>>, Limit> {
         let mut owner: Table<PatchId, Option<usize>> = Table::filled(self.patches.len(), None);
         for (c, claim) in claims.iter().enumerate() {
             for &i in &claim.growth.members {
@@ -212,23 +225,30 @@ impl Net<'_> {
             let (Some(x), Some(y)) = (owner[b.a], owner[b.b]) else {
                 continue;
             };
+            step(out[x].len())?;
             if x != y && b.turn <= self.turn && !out[x].contains(&y) {
                 out[x].push(y);
                 out[y].push(x);
             }
         }
-        out
+        Ok(out)
     }
 
     /// One claim for two, if one surface fits both
-    fn joined(&self, a: &Claim, b: &Claim) -> Option<Claim> {
+    fn joined(&self, a: &Claim, b: &Claim) -> Result<Option<Claim>, Limit> {
         // a surface that covers a part of a circle is a little off on the other side
         let near = 20.0 * self.noise;
         let (a, b) = (&a.growth, &b.growth);
         let mut theirs = b.members.iter();
         if theirs.any(|&i| !self.fit_of(a.surface, i, near).touches()) {
-            return None;
+            return Ok(None);
         }
+        step(CURVES * (a.members.len() + b.members.len()))?;
+        Ok(self.fitted_to_both(a, b, near))
+    }
+
+    /// One claim for two that lie near one surface, unless a fit loses one of them
+    fn fitted_to_both(&self, a: &Growth, b: &Growth, near: f64) -> Option<Claim> {
         let members: Vec<PatchId> = a.members.iter().chain(&b.members).copied().collect();
         let mut surface = a.surface;
         for within in [near, 3.0 * self.noise] {
@@ -274,7 +294,7 @@ impl Net<'_> {
 
     /// The surfaces that a piece can belong to together with others: around a known axis, or around the
     /// axis that its normals and those of another piece point to
-    fn piece_ideas(&self, all: &[Piece], at: usize, claims: &[Claim]) -> Vec<Round> {
+    fn piece_ideas(&self, all: &[Piece], at: usize, claims: &[Claim]) -> Result<Vec<Round>, Limit> {
         let mut out = Vec::new();
         let piece = &all[at];
         let mut long = &self.bends[piece.ridges[0]];
@@ -288,6 +308,7 @@ impl Net<'_> {
         let hollow = !long.convex;
         let slack = 8.0 * self.noise;
         let way = long.way();
+        step(claims.len())?;
         for axis in self.known_axes(claims) {
             // the normal must point to the axis
             let line = axis.direction.vector();
@@ -308,6 +329,7 @@ impl Net<'_> {
                 break;
             }
             tries += 1;
+            step(1)?;
             let ridge = &self.bends[other.ridges[0]];
             let slant = slack / ridge.len().min(long.len()) + 1e-9;
             if ridge.convex != long.convex || ridge.way().cross(way).len() > slant {
@@ -337,7 +359,7 @@ impl Net<'_> {
                 out.push(idea);
             }
         }
-        out
+        Ok(out)
     }
 
     /// The first axes of the surfaces that others found, each once

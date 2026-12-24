@@ -76,7 +76,9 @@ fn the_search_finds_the_same_face_as_a_look_at_every_pair() {
     ];
     for s in solids {
         let o = target(&s, 10.0);
-        let quick = OtherSide::with_most_seen(&o, usize::MAX).room_beside(10.0);
+        let quick = OtherSide::with_most_seen(&o, usize::MAX)
+            .room_beside(10.0)
+            .unwrap();
         let step = (s.triangle_count() / 16) | 1;
         assert_same_room(&quick, &room_by_all(&o, 10.0, step));
     }
@@ -97,7 +99,7 @@ fn a_sliver_has_all_the_room_and_takes_none_from_others() {
     assert_eq!(thin.triangle_count(), 14);
 
     let o = target(&thin, 10.0);
-    let quick = OtherSide::new(&o).room_beside(10.0);
+    let quick = OtherSide::new(&o).room_beside(10.0).unwrap();
     assert_same_room(&quick, &room_by_all(&o, 10.0, 1));
     let (slivers, others): (Vec<Triangle>, Vec<Triangle>) =
         o.triangles.ids().partition(|&t| o.normals[t] == ORIGIN);

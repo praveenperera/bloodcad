@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use crate::budget::Limit;
 use crate::error::{Place, ShapeError, ShapeErrorKind};
 use crate::inspect_error::{InspectError, InspectErrorKind};
 use crate::topology::short::Short;
@@ -29,7 +30,7 @@ pub enum StretchErrorKind {
     NotFlat,
     /// The straight piece behind the face is shorter than what has to go away
     TooLarge {
-        /// The longest distance that can go away, in mm
+        /// The longest distance that can go away, in mm. More than 0.00002, so that much works
         most: f64,
     },
     /// Nobody knows the faces of the part, as those of one from a file
@@ -50,6 +51,12 @@ impl StretchErrorKind {
 impl From<StretchErrorKind> for StretchError {
     fn from(kind: StretchErrorKind) -> Self {
         Self { kind, place: None }
+    }
+}
+
+impl From<Limit> for StretchError {
+    fn from(limit: Limit) -> Self {
+        ShapeError::from(limit).into()
     }
 }
 

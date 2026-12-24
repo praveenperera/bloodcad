@@ -197,7 +197,7 @@ impl Step<'_> {
             self.home_of(piece, &shells)
                 .is_none_or(|own| shells.count > 1 && self.meets_other(piece, own, &shells))
         };
-        if change.bodies().iter().any(is_stray) {
+        if change.bodies()?.iter().any(is_stray) {
             Err(Flaw::TooLarge)
         } else {
             Ok(())

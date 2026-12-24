@@ -1,6 +1,7 @@
 //! Builds what a layer is for, and proves it
 
 use crate::boolean::{Look, Operation, Take, Task, combine_marked};
+use crate::budget::Limit;
 use crate::error::ShapeErrorKind::{Nothing, Tangled};
 use crate::file_mesh::FileMesh;
 use crate::ids::Table;
@@ -155,12 +156,12 @@ impl<'a> Layer<'a> {
         }
     }
 
-    fn base(self, start: LayerStart) -> Option<Base<'a>> {
-        match start {
-            LayerStart::Even => self.evened(Stay::Flat).map(Base::Even),
+    fn base(self, start: LayerStart) -> Result<Option<Base<'a>>, Limit> {
+        Ok(match start {
+            LayerStart::Even => self.evened(Stay::Flat)?.map(Base::Even),
             LayerStart::True => Some(Base::True(self)),
-            LayerStart::Loose => self.evened(Stay::Loose).map(Base::Even),
-        }
+            LayerStart::Loose => self.evened(Stay::Loose)?.map(Base::Even),
+        })
     }
 
     /// Starts from one surface after the other, until a file can hold the result
@@ -183,7 +184,7 @@ impl<'a> Layer<'a> {
                 if is_true && pace == LayerPace::GivenUp || !is_true && what == LayerUse::Plate {
                     continue;
                 }
-                let Some(base) = self.base(start) else {
+                let Some(base) = self.base(start)? else {
                     continue;
                 };
                 match self.made_over(base.layer(), what, take, &mut pace) {
@@ -323,14 +324,16 @@ impl<'a> Layer<'a> {
             } else {
                 let all = Table::filled(made.triangle_count(), true);
                 Draft::from(made.clone())
-                    .cleaned(&all, speck)
+                    .cleaned(&all, speck)?
                     .map(|c| c.solid)
             };
             let Some(clean) = clean else {
                 break;
             };
-            let Ok(solid) = clean.proven() else {
-                continue;
+            let solid = match clean.proven() {
+                Ok(solid) => solid,
+                Err(e) if e.kind == Tangled => continue,
+                Err(e) => return Err(e.into()),
             };
             if FileMesh::new([&solid]).is_ok() {
                 return Ok(Tidied {

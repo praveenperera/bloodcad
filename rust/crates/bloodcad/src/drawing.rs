@@ -8,7 +8,7 @@ use bloodcad_kernel::{
 use bloodcad_units::{Angle, Area, Length, Typed};
 
 use crate::bounds::Bounds2;
-use crate::fault::{InStep, Result};
+use crate::fault::{Fault, FaultCode, InStep, Result};
 use crate::place::{Axis, Plane};
 use crate::point::Point2;
 use crate::solid::Solid;
@@ -63,6 +63,28 @@ impl Loop {
             kernel::Loop::ellipse(x.in_mm(), y.in_mm()).step("ellipse")?,
             "ellipse",
         )
+    }
+
+    /// Equal sides at equal angles around the origin, with a flat side below. `across` is the size
+    /// from flat to flat, as of a nut or its wrench
+    ///
+    /// With an odd number of sides a corner lies above each flat, so there `across` is twice the way
+    /// from the middle to a side: the size of the largest round rod that fits
+    ///
+    /// ```
+    /// use bloodcad::{Loop, mm};
+    ///
+    /// let nut = Loop::regular(6, mm(5.5))?;
+    /// assert!((nut.bounds().height() - mm(5.5)).abs() < mm(1e-9));
+    /// # Ok::<(), bloodcad::Fault>(())
+    /// ```
+    pub fn regular(sides: usize, across: Length) -> Result<Self> {
+        if sides < 3 {
+            let reason = format!("an outline has at least 3 sides, not {sides}");
+            return Err(Fault::new(FaultCode::BadCount, "regular outline", reason));
+        }
+        let made = kernel::Loop::regular(across.in_mm(), sides);
+        Self::of_kernel(made.step("regular outline")?, "regular outline")
     }
 
     /// The area inside
@@ -160,8 +182,9 @@ impl Drawing {
     }
 
     /// The smallest distance to another drawing, which is zero where they touch or overlap
-    pub fn distance_to(&self, other: &Self) -> Length {
-        Length::mm(self.0.distance(&other.0))
+    pub fn distance_to(&self, other: &Self) -> Result<Length> {
+        let found = self.0.distance(&other.0).step("measure a distance");
+        found.map(Length::mm)
     }
 
     /// Moves it in its plane

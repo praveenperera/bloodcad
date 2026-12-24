@@ -233,7 +233,7 @@ impl InlayCase {
         if (whole - wanted).abs() > 1e-6 * wanted {
             faults.push(format!("fills {whole} mm3 of {wanted}"));
         }
-        if let Meeting::Overlaps { volume } = body.meeting(inlay)
+        if let Ok(Meeting::Overlaps { volume }) = body.meeting(inlay)
             && volume > 1e-6
         {
             faults.push(format!("shares {volume} mm3"));

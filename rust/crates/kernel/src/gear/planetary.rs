@@ -11,7 +11,9 @@ use super::{
     external_gear, internal_gear, mesh_gears, positive,
 };
 use crate::assembly::{Assembly, AssemblyError};
+use crate::motion::{Motion, MotionError, PartMove};
 use crate::placement::Placement;
+use crate::plane::{Axis, Direction};
 use crate::tolerance::Tolerance;
 use crate::trig::pow;
 
@@ -356,6 +358,34 @@ pub fn planetary_gear(options: PlanetaryGearOptions) -> Result<PlanetaryGear, Ge
 }
 
 impl PlanetaryGear {
+    /// The gears as seen by somebody who sits on the planet carrier, while the sun turns by one
+    /// tooth
+    ///
+    /// The planets then only turn around themselves, and the ring turns too. All gears meet as
+    /// they do in use. The parts are `sun`, `planet-1` and so on, and `ring`
+    pub fn motion(&self) -> Result<Motion, MotionError> {
+        let spec = self.layout.spec();
+        let sun = spec.sun_teeth as f64;
+        let turn = |around: Axis, ratio: f64| PartMove::Turn { around, ratio };
+        let mut m = Motion::new(0.0, 360.0 / sun)?.with_part(
+            "sun",
+            self.sun.solid.clone(),
+            &[turn(Axis::default(), 1.0)],
+        )?;
+        for (i, p) in self.layout.planet_placements().iter().enumerate() {
+            let around = Axis {
+                through: p.center,
+                direction: Direction::Z,
+            };
+            let ratio = -sun / spec.planet_teeth as f64;
+            let planet = self.planet.solid.moved(p.placement.map())?;
+            m = m.with_part(&format!("planet-{}", i + 1), planet, &[turn(around, ratio)])?;
+        }
+        let ring = self.ring.solid.moved(self.ring_placement.map())?;
+        let ratio = -sun / self.layout.ring_teeth() as f64;
+        m.with_part("ring", ring, &[turn(Axis::default(), ratio)])
+    }
+
     /// The train as named parts in their places
     ///
     /// The names of the parts start with that of the train, such as `slow-sun`, `slow-planet-1` and

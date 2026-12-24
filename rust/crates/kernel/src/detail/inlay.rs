@@ -115,8 +115,8 @@ impl Tool {
     /// Parts a solid into what lies in the tool and what does not
     fn inlay(&self, part: &Solid) -> Result<Inlay, DetailError> {
         let body = self.engrave(part, Floor::Whole)?;
-        let pieces = body.bodies();
-        if pieces.len() > part.bodies().len() {
+        let pieces = body.bodies()?;
+        if pieces.len() > part.bodies()?.len() {
             let volumes: Vec<f64> = pieces.iter().map(Solid::volume).collect();
             let least = (1..pieces.len()).fold(0, |least, i| {
                 if volumes[i] < volumes[least] {

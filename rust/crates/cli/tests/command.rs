@@ -378,11 +378,16 @@ fn a_fit_that_is_not_there_is_refused() {
         &["fails overlap:a+b: 1000mm3", "fails clearance:a+b: 0mm"],
     );
 
-    // they touch, and the wanted gap is smaller than what any check allows it to be off
-    let (exit, text) = told(&["way=10mm", "gap=0.01mm"]);
+    // they touch
+    let (exit, text) = told(&["way=10mm", "gap=0.03mm"]);
     assert_eq!(exit, 1);
     assert_has(&text, &["holds overlap:a+b", "fails clearance:a+b: 0mm"]);
     assert!(!text.contains("--except"), "{text}");
+
+    // no check of a gap this small could tell it from parts that touch
+    let (exit, text) = told(&["gap=0.01mm"]);
+    assert_eq!(exit, 1);
+    assert_has(&text, &["error[no_gap]", "hint: ask for more than 0.02mm"]);
 }
 
 #[test]

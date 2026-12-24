@@ -1,23 +1,73 @@
-//! Counterexamples of the models in `proofs/models`, in the real code
-//!
-//! Each test says what should hold and does not yet. Once it holds, the test fails, and the line
-//! with the panic goes
+//! What models of an export found about a folder where one was cut off, in the real code
 
+use std::cell::Cell;
 use std::fs;
+use std::io::{self, ErrorKind};
+use std::path::{Path, PathBuf};
+use std::slice;
 
 use tempfile::TempDir;
 
+use super::super::disk::{Disk, Host};
 use super::super::file::File;
-use super::super::save::{Leftovers, save, save_on};
+use super::super::save::{Leftovers, RECORD, save, save_on};
 use super::FaultCode;
-use super::moves::Moves;
 use crate::design::Design;
+use crate::export::FilesIn;
 use crate::mm;
 use crate::part::Part;
 use crate::point::Point3;
 use crate::printer::Printer;
 use crate::solid::Solid;
 use crate::verify::{Exceptions, Verified};
+
+/// Refuses some of the moves, or all from one on as if the program was killed there. To move a file
+/// into place and to remove one count, copies in the staging folder do not
+struct Moves<'a> {
+    refuse: &'a [usize],
+    kill: Option<usize>,
+    done: Cell<usize>,
+}
+
+impl Moves<'_> {
+    fn is_dead(&self) -> io::Result<()> {
+        if self.kill.is_some_and(|at| self.done.get() >= at) {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        Ok(())
+    }
+
+    fn is_next(&self) -> io::Result<()> {
+        self.is_dead()?;
+        let at = self.done.replace(self.done.get() + 1);
+        if self.refuse.contains(&at) {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        Ok(())
+    }
+}
+
+impl Disk for Moves<'_> {
+    fn make_dirs(&self, path: &Path) -> io::Result<()> {
+        self.is_dead().and_then(|()| Host.make_dirs(path))
+    }
+    fn write(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        self.is_dead().and_then(|()| Host.write(path, bytes))
+    }
+    fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
+        self.is_dead().and_then(|()| Host.copy(from, to))
+    }
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        self.is_next()?;
+        Host.rename(from, to)
+    }
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        self.is_next().and_then(|()| Host.remove(path))
+    }
+    fn remove_all(&self, path: &Path) -> io::Result<()> {
+        self.is_dead().and_then(|()| Host.remove_all(path))
+    }
+}
 
 fn blocks(names: &[&str]) -> Verified {
     let part = |name: &&str| {
@@ -33,44 +83,232 @@ fn blocks(names: &[&str]) -> Verified {
     design.verify(&Exceptions::named(open)).unwrap()
 }
 
-/// The model `folder` found it as `PlaceStays`
-#[test]
-#[should_panic(expected = "called `Result::unwrap_err()` on an `Ok` value")]
-fn a_part_never_takes_the_place_of_one_that_a_killed_export_wrote_into_the_project() {
-    let out = TempDir::new().unwrap();
-    blocks(&["one", "two"]).export(out.path()).unwrap();
-    // the list of files and then the project file itself have moved
-    let disk = Moves::until(2);
-    let files = blocks(&["one", "two", "spare"]).files().unwrap();
-    save_on(&disk, out.path(), &files, Leftovers::Keep).unwrap_err();
-    let project = fs::read(out.path().join("design.3mf")).unwrap();
-    assert!(
-        project == files[0].bytes(),
-        "the project lists the spare part"
-    );
-    let next = blocks(&["one", "two", "other"]).export(out.path());
-    assert_eq!(next.unwrap_err().code, FaultCode::OrderChanged);
+/// The disk of an export that is killed before the move with this number
+fn killed_at(at: usize) -> Moves<'static> {
+    Moves {
+        refuse: &[],
+        kill: Some(at),
+        done: Cell::new(0),
+    }
 }
 
-/// The model `save` found it as `SaysMixed`
+/// Whether the project on disk is the one of these files
+fn has_project(folder: &Path, files: &[File]) -> bool {
+    let own = files.iter().find(|f| f.path() == "design.3mf").unwrap();
+    fs::read(folder.join("design.3mf")).unwrap() == own.bytes()
+}
+
 #[test]
-#[should_panic(expected = "b is new, and all it says is")]
+fn a_part_never_takes_the_place_of_one_that_a_killed_export_wrote_into_the_project() {
+    let first = blocks(&["one", "two"]);
+    let files = blocks(&["one", "two", "spare"]).files().unwrap();
+    let other = blocks(&["one", "two", "other"]);
+    let mut listed = 0;
+    let end = (0..60).find(|&at| {
+        let out = TempDir::new().unwrap();
+        first.export(out.path()).unwrap();
+        let ended = save_on(&killed_at(at), out.path(), &files, Leftovers::Keep);
+        // the project lists the spare part from here on
+        let is_new = has_project(out.path(), &files);
+        listed += usize::from(is_new && ended.is_err());
+        let next = other.export(out.path());
+        match at {
+            // the list of files is all that moved
+            0 | 1 => assert!(next.is_ok(), "nothing was written"),
+            _ => assert_eq!(next.unwrap_err().code, FaultCode::OrderChanged, "{at}"),
+        }
+        assert!(at < 3 || is_new);
+        ended.is_ok()
+    });
+    // the first round that came to its end, so every move before was one to be killed at
+    assert!(end.is_some_and(|moves| moves > 8), "{end:?}");
+    assert!(listed > 5, "{listed}");
+}
+
+#[test]
+fn a_part_never_takes_the_place_of_one_that_a_failed_way_back_left_in_the_project() {
+    let first = blocks(&["one", "two"]);
+    let files = blocks(&["one", "two", "spare"]).files().unwrap();
+    let other = blocks(&["one", "two", "other"]);
+    let mut left = 0;
+    // one move fails, and then a way back fails or the program is killed there
+    for fails in 3..7 {
+        // all of it goes back, and the order file too
+        let out = TempDir::new().unwrap();
+        first.export(out.path()).unwrap();
+        let disk = Moves {
+            refuse: &[fails],
+            kill: None,
+            done: Cell::new(0),
+        };
+        save_on(&disk, out.path(), &files, Leftovers::Keep).unwrap_err();
+        assert!(!has_project(out.path(), &files));
+        other.export(out.path()).unwrap();
+        for back in fails + 1..2 * fails {
+            for is_killed in [true, false] {
+                let out = TempDir::new().unwrap();
+                first.export(out.path()).unwrap();
+                let disk = Moves {
+                    refuse: &[fails, back][..2 - usize::from(is_killed)],
+                    kill: is_killed.then_some(back),
+                    done: Cell::new(0),
+                };
+                let ended = save_on(&disk, out.path(), &files, Leftovers::Keep);
+                assert_eq!(ended.unwrap_err().code, FaultCode::File);
+                if has_project(out.path(), &files) {
+                    left += 1;
+                    let next = other.export(out.path()).unwrap_err();
+                    assert_eq!(next.code, FaultCode::OrderChanged, "{fails} {back}");
+                }
+            }
+        }
+    }
+    assert!(left > 3, "{left}");
+}
+
+#[test]
+fn only_another_fresh_export_follows_one_that_was_cut_off() {
+    let first = blocks(&["one", "two"]);
+    let second = blocks(&["two"]);
+    let files = second.files().unwrap();
+    let longer = [&["one", "two", "more"][..], &["two", "more"]].map(blocks);
+    let old = first.files().unwrap();
+    let gone: Vec<&str> = old
+        .iter()
+        .map(File::path)
+        .filter(|&p| files.iter().all(|f| f.path() != p))
+        .collect();
+    assert!(gone.contains(&"parts/one.stl"), "{gone:?}");
+    // how far each export came: files that are new, old ones that are gone, and the mark
+    let mut states = Vec::new();
+    let end = (0..60).find(|&at| {
+        let out = TempDir::new().unwrap();
+        first.export(out.path()).unwrap();
+        let read = |path: &str| fs::read(out.path().join(path)).ok();
+        let is_new = |f: &&File| read(f.path()).as_deref() == Some(f.bytes());
+        let started = files.iter().filter(is_new).count();
+        let ended = save_on(&killed_at(at), out.path(), &files, Leftovers::Remove);
+        let record = String::from_utf8(read(RECORD).unwrap()).unwrap();
+        states.push((
+            files.iter().filter(is_new).count() - started,
+            gone.iter().filter(|p| read(p).is_none()).count(),
+            record.contains("\"is_mixed\": true"),
+        ));
+        if ended.is_ok() {
+            longer[1].export(out.path()).unwrap();
+            return true;
+        }
+        if at == 0 {
+            // the folder is still the one of the first design
+            longer[0].export(out.path()).unwrap();
+            return false;
+        }
+        for asked in [&first, &second] {
+            let refused = asked.design().files_in(out.path()).unwrap_err();
+            assert_eq!(refused.code, FaultCode::OrderChanged, "{at}");
+            assert!(refused.hints[0].contains("anew"), "{refused}");
+        }
+        for next in &longer {
+            let next = next.export(out.path());
+            assert_eq!(next.unwrap_err().code, FaultCode::OrderChanged, "{at}");
+        }
+        second.export_anew(out.path()).unwrap();
+        longer[1].export(out.path()).unwrap();
+        false
+    });
+    assert!(end.is_some_and(|moves| moves > 6), "{end:?}");
+    // the mark is there before any other move, and until all of them are done
+    let [none, marked, .., last, done] = states[..] else {
+        panic!("{states:?}");
+    };
+    let moved = done.0;
+    assert!(moved > 3, "{states:?}");
+    assert_eq!((none, marked), ((0, 0, false), (0, 0, true)));
+    assert_eq!(last, (moved, gone.len(), true));
+    assert_eq!(done, (moved, gone.len(), false));
+    // one more place to stop at than there are moves, and the mark comes and goes
+    assert_eq!(states.len(), moved + gone.len() + 3);
+}
+
+#[test]
 fn a_failed_way_back_names_every_file_that_is_still_new() {
-    let out = TempDir::new().unwrap();
     let files =
         |by: &str| ["a", "b", "c"].map(|p| File::new(p, format!("{by} {p}").into_bytes()).unwrap());
-    save(out.path(), &files("old"), Leftovers::Keep).unwrap();
-    // the list, a and b move, c does not, and a cannot go back
-    let disk = Moves::without(&[3, 4]);
-    let fault = save_on(&disk, out.path(), &files("new"), Leftovers::Keep).unwrap_err();
-    let said = fault.to_string();
-    for path in ["a", "b", "c"] {
-        let there = out.path().join(path);
-        let is_new = fs::read_to_string(&there).unwrap().starts_with("new");
-        let is_named = said.contains(&there.display().to_string());
-        assert!(
-            !is_new || is_named,
-            "{path} is new, and all it says is: {said}"
-        );
+    // the list, a and b move, c does not, and then b, a, both or none can go back
+    for (refuse, new) in [(&[3, 4][..], 1), (&[3, 5], 1), (&[3, 4, 5], 2), (&[3], 0)] {
+        let out = TempDir::new().unwrap();
+        save(out.path(), &files("old"), Leftovers::Keep).unwrap();
+        let disk = Moves {
+            refuse,
+            kill: None,
+            done: Cell::new(0),
+        };
+        let fault = save_on(&disk, out.path(), &files("new"), Leftovers::Keep).unwrap_err();
+        let said = fault.to_string();
+        let mut found = 0;
+        for path in ["a", "b"] {
+            let there = out.path().join(path);
+            let is_new = fs::read_to_string(&there).unwrap().starts_with("new");
+            let is_named = said.contains(&there.display().to_string());
+            assert_eq!(is_new, is_named, "{path}: {said}");
+            found += usize::from(is_new);
+        }
+        assert_eq!(found, new, "{said}");
+        save(out.path(), &files("next"), Leftovers::Keep).unwrap();
     }
+}
+
+#[test]
+fn a_folder_where_an_export_was_cut_off_says_which_files_are_new() {
+    let [first, second] = [&["one", "two"][..], &["one", "two", "spare"]].map(blocks);
+    let old = first.files().unwrap();
+    let files = second.files().unwrap();
+    let mut seen = Vec::new();
+    (0..60).any(|at| {
+        let out = TempDir::new().unwrap();
+        let of = |files: &[File]| -> Vec<PathBuf> {
+            files.iter().map(|f| out.path().join(f.path())).collect()
+        };
+        first.export(out.path()).unwrap();
+        let ended = save_on(&killed_at(at), out.path(), &files, Leftovers::Keep);
+        let asked = [&first, &second].map(|v| v.design().files_in(out.path()).unwrap());
+        let stale = |files: Vec<PathBuf>| FilesIn::Stale {
+            files,
+            changed: vec![],
+        };
+        // the files of the first design that the second export replaced
+        let replaced: Vec<PathBuf> = old
+            .iter()
+            .map(|f| (f, out.path().join(f.path())))
+            .filter(|(f, path)| fs::read(path).unwrap() != f.bytes())
+            .map(|(_, path)| path)
+            .collect();
+        seen.push(replaced.len());
+        // the report moves last, and from then on the folder is one of the second design
+        let report = out.path().join("report.json");
+        let is_done = fs::read(&report).unwrap() == files.last().unwrap().bytes();
+        let wanted = match (replaced.is_empty(), is_done) {
+            (true, _) => [FilesIn::OfThis(of(&old)), stale(of(&old))],
+            (false, false) => [stale(replaced), stale(of(&old))],
+            (false, true) => [stale(of(&files)), FilesIn::OfThis(of(&files))],
+        };
+        assert_eq!(asked, wanted, "{at}");
+
+        // a file that somebody changed after that is told apart from the old ones
+        let mine = out.path().join("parts/one.stl");
+        fs::write(&mine, "mine").unwrap();
+        for v in [&first, &second] {
+            let (files, changed) = match v.design().files_in(out.path()).unwrap() {
+                FilesIn::Stale { files, changed } => (files, changed),
+                FilesIn::Changed { files } => (vec![], files),
+                found => panic!("{at}: {found:?}"),
+            };
+            assert_eq!(changed, slice::from_ref(&mine));
+            assert!(!files.contains(&mine));
+        }
+        ended.is_ok()
+    });
+    assert!(seen.is_sorted() && seen.len() > 8, "{seen:?}");
+    assert_eq!((seen[0], seen[1]), (0, 0));
+    assert!(seen[2] == 1 && *seen.last().unwrap() > 4, "{seen:?}");
 }

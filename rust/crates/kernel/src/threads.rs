@@ -22,13 +22,14 @@ pub fn in_parallel<'a, T: Sync, R: Send>(
     if let [only] = items {
         return vec![work(only)];
     }
-    let budget = SharedBudget::of_this_thread();
-    items
-        .par_iter()
-        // each item can be long, so any thread may take the next one
-        .with_max_len(1)
-        .map(|item| budget.lent_to(|| work(item)))
-        .collect()
+    SharedBudget::hand_out(|budget| {
+        items
+            .par_iter()
+            // each item can be long, so any thread may take the next one
+            .with_max_len(1)
+            .map(|item| budget.lent_to(|| work(item)))
+            .collect()
+    })
 }
 
 /// Does two things that need nothing from each other, on two threads where `is_long`
@@ -40,8 +41,9 @@ pub(crate) fn both<A: Send, B: Send>(
     if !is_long {
         return (first(), second());
     }
-    let budget = SharedBudget::of_this_thread();
-    rayon::join(|| budget.lent_to(first), || budget.lent_to(second))
+    SharedBudget::hand_out(|budget| {
+        rayon::join(|| budget.lent_to(first), || budget.lent_to(second))
+    })
 }
 
 /// The result of the work for each item, in the order of the items. Fails once the budget is used
@@ -50,11 +52,10 @@ pub(crate) fn map_all<T: Sync, R: Send>(
     items: &[T],
     work: impl Fn(&T) -> R + Sync,
 ) -> Result<Vec<R>, ShapeError> {
-    let budget = SharedBudget::of_this_thread();
-    items
-        .par_iter()
-        .map(|item| budget.within(|| work(item)))
-        .collect()
+    SharedBudget::hand_out(|budget| {
+        let pieces = items.par_iter();
+        pieces.map(|item| budget.within(|| work(item))).collect()
+    })
 }
 
 /// Lets the work fill in each row of a table, by the number of the row
@@ -63,11 +64,10 @@ pub(crate) fn fill_rows<T: Send>(
     row: usize,
     work: impl Fn(usize, &mut [T]) + Sync,
 ) -> Result<(), ShapeError> {
-    let budget = SharedBudget::of_this_thread();
-    table
-        .par_chunks_mut(row)
-        .enumerate()
-        .try_for_each(|(i, out)| budget.within(|| work(i, out)))
+    SharedBudget::hand_out(|budget| {
+        let rows = table.par_chunks_mut(row).enumerate();
+        rows.try_for_each(|(i, out)| budget.within(|| work(i, out)))
+    })
 }
 
 #[cfg(test)]
@@ -75,11 +75,13 @@ mod steps;
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::{Arc, Barrier};
+    use std::thread;
     use std::time::Duration;
 
-    use super::{fill_rows, map_all};
+    use super::{both, fill_rows, in_parallel, map_all};
     use crate::budget::{Budget, Limit, check_budget, check_triangles};
 
     #[test]
@@ -137,5 +139,53 @@ mod tests {
             late.run(|| map_all(&items, |_| check_budget())).err(),
             Some(Limit::Time)
         );
+    }
+
+    #[test]
+    fn a_run_never_gets_the_limit_of_another_one_that_waits_on_the_same_thread() {
+        let small = Budget {
+            triangles: Some(10),
+            ..Budget::default()
+        };
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build();
+        let pool = pool.unwrap();
+        let (has_begun, is_second_over) = (Barrier::new(3), Barrier::new(2));
+        let first = || {
+            let own = rayon::current_thread_index();
+            small.run(|| {
+                in_parallel(&[0, 1], |_| {
+                    // each thread of the pool has one of the pieces
+                    has_begun.wait();
+                    if rayon::current_thread_index() != own {
+                        is_second_over.wait();
+                    }
+                })
+            })
+        };
+        let made = thread::scope(|scope| {
+            scope.spawn(|| pool.install(first));
+            has_begun.wait();
+            // the thread of the first run waits for its other piece, and takes this one on meanwhile
+            let made = pool.install(|| Budget::default().run(|| check_triangles(11).is_ok()));
+            is_second_over.wait();
+            made
+        });
+        assert_eq!(made, Ok(true));
+    }
+
+    #[test]
+    fn a_thread_has_its_budget_again_after_it_waited() {
+        let small = Budget {
+            triangles: Some(10),
+            ..Budget::default()
+        };
+        let ended = small.run(|| {
+            let halves = both(true, || check_triangles(10), || check_triangles(10));
+            assert!(halves.0.is_ok() && halves.1.is_ok());
+            let panics = || in_parallel(&[1, 2], |&i| assert_eq!(i, 1, "one piece panics"));
+            assert!(catch_unwind(AssertUnwindSafe(panics)).is_err());
+            assert!(check_triangles(11).is_err());
+        });
+        assert_eq!(ended, Err(Limit::Triangles));
     }
 }

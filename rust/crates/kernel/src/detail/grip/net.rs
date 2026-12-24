@@ -346,7 +346,7 @@ impl GripNet {
         }
         let solid = soup.into_solid()?;
         // steep flanks on a cone can lean over each other
-        if let Some(place) = solid.self_crossing() {
+        if let Some(place) = solid.self_crossing()? {
             return Err(Tangled.at(place).into());
         }
         Ok(Tool {

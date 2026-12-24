@@ -1,7 +1,10 @@
 //! Ready-made solids
 
 use crate::affine::{Affine, Affine2};
-use crate::error::{ShapeError, ShapeErrorKind::Degenerate};
+use crate::error::{
+    ShapeError,
+    ShapeErrorKind::{Degenerate, OutOfReach},
+};
 use crate::faces::{END_FACE, FaceNumber, START_FACE};
 use crate::path::{Loop, Path};
 use crate::plane::{Direction, Plane};
@@ -160,6 +163,9 @@ pub fn cone(
 }
 
 /// A ball
+///
+/// Its corners lie on the true ball. The middle of a facet lies up to two chords of the tolerance
+/// inside of it, which is 0.02 mm at the standard one
 pub fn sphere(radius: f64, options: RingOptions) -> Result<Solid, ShapeError> {
     check_sizes([radius])?;
     let mut p = Path::start(v2(0.0, -radius))?;
@@ -173,6 +179,10 @@ pub fn sphere(radius: f64, options: RingOptions) -> Result<Solid, ShapeError> {
 }
 
 /// A ring with the radius of its center line and the radius of its tube
+///
+/// Its corners lie on the true ring. The middle of a facet lies up to two chords of the tolerance
+/// inside of it, and around the hole up to one chord outside. That is 0.02 mm and 0.01 mm at the
+/// standard one
 pub fn torus(
     ring_radius: f64,
     tube_radius: f64,
@@ -192,6 +202,10 @@ pub fn torus(
 pub fn ellipsoid(radii: V3, center: V3, tolerance: Tolerance) -> Result<Solid, ShapeError> {
     let V3 { x, y, z } = radii;
     check_sizes([x, y, z])?;
+    // the tolerance for the ball below means nothing without an end to the radii
+    if !radii.is_in_reach() {
+        return Err(OutOfReach.into());
+    }
     let round = sphere(
         1.0,
         RingOptions {

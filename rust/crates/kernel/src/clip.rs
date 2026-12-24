@@ -4,6 +4,7 @@ mod ears;
 mod holes;
 
 use crate::bounds::Bounds;
+use crate::budget::{Limit, step};
 use crate::ids::{Id, PointId, Side};
 use crate::region::{passes_right, segment_gap};
 use crate::tolerance::SPECK;
@@ -151,6 +152,8 @@ const FLAT: f64 = 1e-9;
 const BLOCKED: f64 = -1.0;
 /// Quality of a corner that goes before all others
 const FIRST: f64 = 2.0;
+/// The steps that it takes to look at a corner through the index
+const EAR: usize = 32;
 
 /// Signed distance of `p` to the left of the line from `a` to `b`
 #[inline]
@@ -296,7 +299,7 @@ impl Clipper {
     }
 
     /// Corner of the loop through `head` that sees `m`, looking right first
-    fn visible(&self, index: &mut LoopIndex, head: usize, m: V2) -> Option<usize> {
+    fn visible(&self, index: &mut LoopIndex, head: usize, m: V2) -> Result<Option<usize>, Limit> {
         let mut best = None;
         let mut hit = f64::INFINITY;
         let mut near = Vec::new();
@@ -309,6 +312,7 @@ impl Clipper {
             },
             &mut near,
         );
+        step(1 + near.len())?;
         for &i in &near {
             let (a, b) = self.edge(i);
             // a counterclockwise outline goes up on the right of an inside point
@@ -320,7 +324,9 @@ impl Clipper {
                 }
             }
         }
-        let first = best?;
+        let Some(first) = best else {
+            return Ok(None);
+        };
         // a corner inside the triangle m, hit, first blocks the view. The one closest in angle is
         // visible
         let target = self.nodes[first].at;
@@ -352,6 +358,7 @@ impl Clipper {
             .grown(SPECK),
             &mut near,
         );
+        step(1 + near.len())?;
         for &i in &near {
             let p = self.nodes[i].at;
             if p == target || p.x <= m.x || p.x > farthest {
@@ -388,7 +395,7 @@ impl Clipper {
             let n = self.nodes[i];
             n.at == at && is_in_wedge(self.nodes[n.prev].at, n.at, self.nodes[n.next].at, m)
         };
-        Some(near.into_iter().find(holds).unwrap_or(winner))
+        Ok(Some(near.into_iter().find(holds).unwrap_or(winner)))
     }
 
     /// The outline that a hole belongs to
@@ -396,13 +403,15 @@ impl Clipper {
     /// A hole can touch its outline or even fill all of it, so no single corner tells inside from
     /// outside. The outline that the hole sticks out of the least is the right one. A sliver that
     /// rounding turned around looks like a hole too, and has no home
-    fn home_of(&self, hole: usize, outer: &[usize]) -> Option<usize> {
+    fn home_of(&self, hole: usize, outer: &[usize]) -> Result<Option<usize>, Limit> {
         let mut home = None;
         let mut least = SPECK;
         let mut smallest = f64::INFINITY;
         for &head in outer {
             let mut out = 0f64;
             for i in self.walk(hole) {
+                // both questions below go around the whole outline
+                step(self.nodes.len())?;
                 let p = self.nodes[i].at;
                 if !self.encloses(head, p) {
                     out = out.max(self.gap(head, p));
@@ -423,7 +432,7 @@ impl Clipper {
                 home = Some(head);
             }
         }
-        home
+        Ok(home)
     }
 
     /// Distance from a point to the loop through `head`
@@ -442,7 +451,7 @@ impl Clipper {
     }
 
     /// Joins each hole to the outline around it, and leaves one loop per separate polygon
-    fn absorb_holes(&mut self, scanned: usize) -> Vec<usize> {
+    fn absorb_holes(&mut self, scanned: usize) -> Result<Vec<usize>, Limit> {
         let needs_index = self.nodes.len() > scanned && self.loops.len() > 1;
         let mut index = if needs_index {
             LoopIndex::new(self)
@@ -469,14 +478,14 @@ impl Clipper {
         holes.sort_by(|&a, &b| x(b).total_cmp(&x(a)).then(a.cmp(&b)));
         for hole in holes {
             let home = if index.is_used() {
-                index.home_of(self, hole, &outer)
+                index.home_of(self, hole, &outer)?
             } else {
-                self.home_of(hole, &outer)
+                self.home_of(hole, &outer)?
             };
             if let Some(head) = home {
                 let at = self.nodes[hole].at;
                 let corner = self
-                    .visible(&mut index, head, at)
+                    .visible(&mut index, head, at)?
                     .unwrap_or_else(|| self.closest(head, at));
                 self.bridge(corner, hole);
                 index.absorb(self, head, corner, hole);
@@ -485,7 +494,7 @@ impl Clipper {
                 index.stand(hole);
             }
         }
-        outer
+        Ok(outer)
     }
 
     /// What the corner alone tells about cutting it off
@@ -551,13 +560,14 @@ impl Clipper {
     /// Triangulates every loop into `w`
     ///
     /// The triangles do not depend on `scanned`, the most corners to look through without an index
-    pub(crate) fn clip(&mut self, w: &mut Weave, scanned: usize) {
-        for head in self.absorb_holes(scanned) {
-            self.clip_loop(head, scanned, w);
+    pub(crate) fn clip(&mut self, w: &mut Weave, scanned: usize) -> Result<(), Limit> {
+        for head in self.absorb_holes(scanned)? {
+            self.clip_loop(head, scanned, w)?;
         }
+        Ok(())
     }
 
-    fn clip_loop(&mut self, start: usize, scanned: usize, w: &mut Weave) {
+    fn clip_loop(&mut self, start: usize, scanned: usize, w: &mut Weave) -> Result<(), Limit> {
         let mut head = start;
         let mut count = self.walk(head).count();
         let mut index = if count > scanned {
@@ -565,8 +575,10 @@ impl Clipper {
         } else {
             EarIndex::none()
         };
+        // without the index a corner is compared with all others
+        let one = |count: usize| if count > scanned { EAR } else { 1 + count };
         if count > 3 {
-            self.grade_all(head, &mut index);
+            self.grade_all(head, one(count), &mut index)?;
         }
         let mut is_fresh = true;
         while count > 3 {
@@ -574,10 +586,11 @@ impl Clipper {
             if self.nodes[best].quality == BLOCKED {
                 if !is_fresh {
                     // an earlier cut may have removed the corner in the way
-                    self.grade_all(head, &mut index);
+                    self.grade_all(head, one(count), &mut index)?;
                     is_fresh = true;
                     continue;
                 }
+                step(count)?;
                 best = self.flattest(head);
             }
             let n = self.nodes[best];
@@ -587,6 +600,7 @@ impl Clipper {
             }
             head = n.prev;
             count -= 1;
+            step(3 * one(count))?;
             self.grade(n.prev, &mut index);
             self.grade(n.next, &mut index);
             is_fresh = false;
@@ -602,6 +616,7 @@ impl Clipper {
                 self.nodes[self.nodes[head].next].opposite,
             );
         }
+        Ok(())
     }
 
     /// Finds out how good a corner is now
@@ -618,13 +633,15 @@ impl Clipper {
         index.rate(i, quality);
     }
 
-    fn grade_all(&mut self, head: usize, index: &mut EarIndex) {
+    /// Finds out how good all corners are, where one of them counts for `steps`
+    fn grade_all(&mut self, head: usize, steps: usize, index: &mut EarIndex) -> Result<(), Limit> {
         let mut i = head;
         loop {
+            step(steps)?;
             self.grade(i, index);
             i = self.nodes[i].next;
             if i == head {
-                return;
+                return Ok(());
             }
         }
     }

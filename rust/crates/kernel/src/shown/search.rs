@@ -4,6 +4,7 @@ use super::grow::{Growth, TIRED};
 use super::net::{BendId, Net, PatchId};
 use super::proof::Claim;
 use super::round::Round;
+use crate::budget::{CURVES, Limit, step};
 use crate::ids::{Side, Table, Triangle};
 
 /// A patch is no longer a start when one surface over it proved nothing so many times in a row
@@ -23,7 +24,7 @@ struct Search<'n, 's> {
 
 impl Net<'_> {
     /// The surfaces that the `open` triangles follow
-    pub(super) fn claims(&self, open: &Table<Triangle, bool>) -> Vec<Claim> {
+    pub(super) fn claims(&self, open: &Table<Triangle, bool>) -> Result<Vec<Claim>, Limit> {
         // a sliver at the rim of a facet can belong to the flat wall beside it, and the facet is still free
         let free = self.patches.map(|p| {
             let own = p.triangles.iter().filter(|&&t| open[t]);
@@ -38,25 +39,26 @@ impl Net<'_> {
             claims: Vec::new(),
         };
         // a band around a ball fits a cone too, so what curves both ways goes first
-        search.follow_corners();
-        search.follow_strips();
-        search.follow_scattered();
+        search.follow_corners()?;
+        search.follow_strips()?;
+        search.follow_scattered()?;
         let Search {
             mut free,
             mut claims,
             ..
         } = search;
-        self.join_pieces(&mut free, &mut claims);
+        self.join_pieces(&mut free, &mut claims)?;
         self.joined_claims(claims)
     }
 }
 
 impl Search<'_, '_> {
     /// Looks for balls and rings around each corner of the net
-    fn follow_corners(&mut self) {
+    fn follow_corners(&mut self) -> Result<(), Limit> {
         let solid = self.net.solid;
         let mut seen = Table::filled(solid.points().len(), false);
         for (h, &v) in solid.corners().numbered() {
+            step(1)?;
             if std::mem::replace(&mut seen[v], true) {
                 continue;
             }
@@ -64,8 +66,9 @@ impl Search<'_, '_> {
                 continue;
             };
             let ideas = self.net.curved_both_ways(v, &fan);
-            self.claim(ideas, self.net.bends[fan[0]].a);
+            self.claim(ideas, self.net.bends[fan[0]].a)?;
         }
+        Ok(())
     }
 
     /// The bends around a corner, if a search from there has not come to nothing yet
@@ -77,24 +80,27 @@ impl Search<'_, '_> {
     }
 
     /// Looks for cylinders and cones whose facets run along their axis
-    fn follow_strips(&mut self) {
+    fn follow_strips(&mut self) -> Result<(), Limit> {
         self.rest();
         for i in self.net.patches.ids() {
             if self.free[i] && self.tired[i] < TIRED {
-                self.claim(self.net.curved_one_way(i), i);
+                step(CURVES)?;
+                self.claim(self.net.curved_one_way(i), i)?;
             }
         }
+        Ok(())
     }
 
     /// Looks for cylinders and cones with triangles in any order
-    fn follow_scattered(&mut self) {
+    fn follow_scattered(&mut self) -> Result<(), Limit> {
         self.rest();
         for i in self.net.patches.ids() {
             if !self.free[i] || self.tired[i] > 0 {
                 continue;
             }
+            step(CURVES)?;
             let was = self.claims.len();
-            self.claim(self.net.scattered(i, &self.free), i);
+            self.claim(self.net.scattered(i, &self.free), i)?;
             // a failed start tells about its neighbors too
             if self.claims.len() == was {
                 for (_, _, other) in self.net.beyond(i) {
@@ -102,6 +108,7 @@ impl Search<'_, '_> {
                 }
             }
         }
+        Ok(())
     }
 
     /// Lets every patch be a start again
@@ -110,10 +117,14 @@ impl Search<'_, '_> {
     }
 
     /// Follows some surfaces from a patch, and keeps the one with the most facets if they prove it
-    fn claim(&mut self, ideas: impl IntoIterator<Item = Round>, seed: PatchId) {
+    fn claim(
+        &mut self,
+        ideas: impl IntoIterator<Item = Round>,
+        seed: PatchId,
+    ) -> Result<(), Limit> {
         let mut best: Option<Claim> = None;
         for idea in ideas {
-            let Some(growth) = self.net.grow(idea, seed, &self.free, &mut self.tired) else {
+            let Some(growth) = self.net.grow(idea, seed, &self.free, &mut self.tired)? else {
                 continue;
             };
             let count = growth.members.len();
@@ -134,6 +145,7 @@ impl Search<'_, '_> {
             }
             self.claims.push(found);
         }
+        Ok(())
     }
 
     /// Where the same surface fails again and again, the other starts mostly come to it too

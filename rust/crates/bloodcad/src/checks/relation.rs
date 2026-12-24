@@ -1,6 +1,6 @@
 //! How two parts sit in relation to each other
 
-use bloodcad_kernel::{Affine, Bounds, ShapeError, Solid, v3};
+use bloodcad_kernel::{Affine, Bounds, ShapeError, Solid, check_budget, v3};
 use bloodcad_units::Volume;
 
 use super::{Outcome, TOUCH, inside, unclear};
@@ -21,10 +21,13 @@ pub(super) enum Relation {
 impl Relation {
     /// Compares two parts. An overlap less deep than `TOUCH` counts as contact
     pub(super) fn of(a: &Solid, b: &Solid) -> Result<Self, ShapeError> {
-        if let Some(gap) = a.gap_to(b) {
+        if let Some(gap) = a.gap_to(b)? {
             return Ok(Self::Apart { gap });
         }
-        let shared = a.intersect(b).ok();
+        let shared = match a.intersect(b) {
+            Err(e) if e.is_over_budget() => return Err(e),
+            shared => shared.ok(),
+        };
         // a move of `TOUCH` frees nothing that is longer than it along the move, and such a shape
         // holds at most `TOUCH` times half of its surface. This saves many slow comparisons of
         // round parts
@@ -40,8 +43,9 @@ impl Relation {
                     if way.len() == 0.0 {
                         continue;
                     }
+                    check_budget()?;
                     let aside = b.moved(Affine::shift(way.unit() * TOUCH))?;
-                    if a.gap_to(&aside).is_some() {
+                    if a.gap_to(&aside)?.is_some() {
                         return Ok(Self::Apart { gap: 0.0 });
                     }
                 }

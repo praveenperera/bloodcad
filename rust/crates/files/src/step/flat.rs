@@ -103,7 +103,7 @@ impl FlatBody {
         solid: &Solid,
         colors: &Table<FaceNumber, Option<Color>>,
     ) -> Result<Self, StepWriteError> {
-        if let Some(at) = wall::lost_wall(solid) {
+        if let Some(at) = wall::lost_wall(solid)? {
             return Err(TooThin(at));
         }
         let mesh = FlatMesh::of(solid, colors);

@@ -275,7 +275,7 @@ fn standing(t: &Drawing, from: f64, to: f64) -> Solid {
 /// How many surfaces a solid has and what they enclose, after a look for triangles that cross
 fn measured(s: Result<Solid, ShapeError>) -> (usize, i64, f64) {
     let s = s.unwrap();
-    assert_eq!(s.self_crossing(), None);
+    assert_eq!(s.self_crossing().unwrap(), None);
     (s.shell_count(), s.euler(), s.volume())
 }
 

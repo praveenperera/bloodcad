@@ -132,7 +132,7 @@ fn a_wide_move_leaves_no_surfaces_that_cross_along_their_edges() {
     for seed in [40009295, 40047524, 40091731] {
         let c = case(Family::Echo, seed);
         let s = c.p.cut(&c.q).unwrap();
-        assert_eq!(s.self_crossing(), None);
+        assert_eq!(s.self_crossing().unwrap(), None);
         assert!(s.to_mesh().to_solid().is_ok() && s.volume() > 0.01);
         assert_eq!(judged(Family::Echo, seed).too_thin, 0);
     }
@@ -144,7 +144,7 @@ fn a_wedge_that_runs_out_to_nothing_is_too_thin_for_a_file_but_never_wrong() {
     // away what a file holds
     let c = case(Family::Echo, 40028640);
     let s = c.p.cut(&c.q).unwrap();
-    assert_eq!(s.self_crossing(), None);
+    assert_eq!(s.self_crossing().unwrap(), None);
     assert!((s.volume() - 0.02076).abs() < 0.0001, "{}", s.volume());
     assert_eq!(FileMesh::new([&s]).err(), Some(FileError::FoldedTriangles));
     assert_eq!(judged(Family::Echo, 40028640).too_thin, 1);

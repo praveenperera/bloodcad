@@ -6,6 +6,7 @@ use super::check_depth;
 use super::error::{DetailError, DetailErrorKind, Room};
 use super::tool::{Floor, LEAST_AREA, REACH_OUT, Tool};
 use crate::affine::Affine;
+use crate::budget::{Limit, step};
 use crate::error::{ShapeError, ShapeErrorKind::Nothing};
 use crate::ids::{Id, PointId, Table, Triangle};
 use crate::mesh::height_and_normal;
@@ -67,7 +68,7 @@ impl Patch {
 
     /// A point of the drawing that has none of the patch below it, at the height of the patch.
     /// `None` if the gap is too small to find
-    fn gap_in(&self, flat: &Region, plane: Plane) -> Option<V3> {
+    fn gap_in(&self, flat: &Region, plane: Plane) -> Result<Option<V3>, Limit> {
         let below: Table<PointId, V2> = Table::from(
             self.points
                 .iter()
@@ -84,19 +85,23 @@ impl Patch {
             })
         };
         // the corners of each triangle and places in rows between them
-        let gap = flat
-            .triangles()
-            .into_iter()
-            .flat_map(|t| {
-                let [a, b, c] = t.map(|p| all[p.row()]);
-                (0..=GAP_ROWS).flat_map(move |i| {
-                    (0..=GAP_ROWS - i).map(move |j| a + (b - a) * share(i) + (c - a) * share(j))
-                })
+        let triangles = flat.triangles()?;
+        let places = triangles.into_iter().flat_map(|t| {
+            let [a, b, c] = t.map(|p| all[p.row()]);
+            (0..=GAP_ROWS).flat_map(move |i| {
+                (0..=GAP_ROWS - i).map(move |j| a + (b - a) * share(i) + (c - a) * share(j))
             })
-            .find(|&q| !is_covered(q))?;
-        let n = plane.normal().vector();
-        let first = self.points.as_slice()[0];
-        Some(plane.to_world(gap) + n * (first - plane.origin()).dot(n))
+        });
+        for q in places {
+            step(self.triangles.len())?;
+            if !is_covered(q) {
+                let n = plane.normal().vector();
+                let first = self.points.as_slice()[0];
+                let up = n * (first - plane.origin()).dot(n);
+                return Ok(Some(plane.to_world(q) + up));
+            }
+        }
+        Ok(None)
     }
 
     /// The smallest cosine of the angle between the patch and the plane, and where that is. Slivers
@@ -252,7 +257,7 @@ impl Solid {
             .iter()
             .fold(0.0, |sum, l| sum + polygon_area(l));
         if covered < wanted * (1.0 - ROUNDING) - LEAST_AREA {
-            let place = patch.gap_in(&flat, plane).unwrap_or(middle);
+            let place = patch.gap_in(&flat, plane)?.unwrap_or(middle);
             return Err(DetailErrorKind::OffFace.at(place));
         }
         Ok(patch)

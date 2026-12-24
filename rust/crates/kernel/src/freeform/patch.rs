@@ -11,6 +11,7 @@ use super::mesh::CREASE;
 use super::net::Look;
 use super::plate::{Lean, Plate};
 use super::{SurfaceSpot, WallSide};
+use crate::budget::step;
 use crate::error::{
     Place, ShapeError,
     ShapeErrorKind::{self, OutOfReach},
@@ -329,7 +330,7 @@ impl Frame<'_> {
             if held.len() + leans.len() > 2 * MOST_HOLDS {
                 return Err(TooFine.into());
             }
-            let plate = Plate::new(&held, &leans).ok_or(TooFine)?;
+            let plate = Plate::new(&held, &leans)?.ok_or(TooFine)?;
             let mut is_done = true;
             for s in &mut strands {
                 is_done &= !self.split(s, &plate, &front)?;
@@ -406,6 +407,7 @@ impl Frame<'_> {
         let mut more = Vec::with_capacity(s.places.len());
         let mut is_split = false;
         for w in s.places.windows(2) {
+            step(LOOKS.len() * plate.steps())?;
             let (from, to) = (w[0], w[1]);
             more.push(from);
             let is_short = (c.at(from) - c.at(to)).len() < SHORT;

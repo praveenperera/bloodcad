@@ -45,5 +45,5 @@ fn a_rough_rod_goes_through_a_plate() {
     let hole = plate.cut(&rod).unwrap();
     let shared = plate.intersect(&rod).unwrap();
     assert!((hole.volume() + shared.volume() - 16.0).abs() < 1e-9);
-    assert_eq!(hole.self_crossing(), None);
+    assert_eq!(hole.self_crossing().unwrap(), None);
 }

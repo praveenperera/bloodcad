@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::bounds::Bounds;
+use crate::budget::Limit;
 use crate::clip::{Clipper, SCANNED, Seam, Weave};
 use crate::ids::{PointId, Side, Table, Triangle};
 use crate::order::by_key;
@@ -161,7 +162,7 @@ impl Bench {
                     sides.extend_from_slice(&rims[k].sides);
                     turn = turn + rims[k].turn;
                 }
-                self.cover_flat(&loops, normal);
+                self.cover_flat(&loops, normal)?;
             } else {
                 let corners = rim.ids.len();
                 if corners > HOLE_CORNERS {
@@ -282,7 +283,7 @@ impl Bench {
     }
 
     /// Covers a flat outline with its hollows
-    pub(super) fn cover_flat(&mut self, loops: &[&[PointId]], normal: V3) {
+    pub(super) fn cover_flat(&mut self, loops: &[&[PointId]], normal: V3) -> Result<(), Limit> {
         let mut clipper = Clipper::new();
         let mut heads = Vec::with_capacity(loops.len());
         for ids in loops {
@@ -302,10 +303,11 @@ impl Bench {
             clipper.close_loop(head);
         }
         let mut weave = Weave::default();
-        clipper.clip(&mut weave, SCANNED);
+        clipper.clip(&mut weave, SCANNED)?;
         for t in weave.corners {
             self.add_cover(t);
         }
+        Ok(())
     }
 
     /// The edges between points of any rim

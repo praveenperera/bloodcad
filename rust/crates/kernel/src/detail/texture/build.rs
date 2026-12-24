@@ -294,7 +294,7 @@ impl Layout {
         let solid = build.soup.into_solid()?;
         // over a sharp bend the triangles can cross although the surface does not
         if !self.ground.is_even()
-            && let Some(place) = solid.self_crossing()
+            && let Some(place) = solid.self_crossing()?
         {
             return Err(DetailErrorKind::TooDeep.at(place));
         }

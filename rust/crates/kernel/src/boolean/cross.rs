@@ -15,12 +15,16 @@ use super::Operation;
 use super::cutout::{Cutout, NearPoint, NearSide, NearTriangle, Outward, is_stuck};
 use super::which::{Both, Which};
 use crate::bounds::Bounds;
+use crate::budget::{Limit, step};
 use crate::exact::{Nudged, Sign, is_before, meet_plane, side_of_line, side_of_plane};
 use crate::ids::{Id, Table};
 use crate::solid::Solid;
 use crate::tolerance::{HAIR, SPECK, WIDE_HAIR};
 use crate::tree::BoxTree;
 use crate::vector::{ORIGIN, V3, v3};
+
+/// The steps of a question about an edge or a point and a triangle
+const PIERCE: usize = 16;
 
 /// How far the solid that moves goes
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -395,7 +399,7 @@ impl Pairing {
     ///
     /// `tree` holds the triangles of the other solid. Its boxes are a little too large, so a pair
     /// that rounding could turn into a crossing is always looked at
-    pub(super) fn hits(&self, own: Which, tree: &BoxTree) -> Vec<Hit> {
+    pub(super) fn hits(&self, own: Which, tree: &BoxTree) -> Result<Vec<Hit>, Limit> {
         let near = &self.near[own];
         let places = self.places(own);
         let mut hits = Vec::new();
@@ -414,6 +418,7 @@ impl Pairing {
                 &mut stack,
                 &mut found,
             );
+            step(1 + PIERCE * found.len())?;
             // in order, so that the result does not depend on how the tree was built
             found.sort_unstable();
             hits.extend(
@@ -422,7 +427,7 @@ impl Pairing {
                     .filter_map(|&f| self.pierce(own, h, NearTriangle::new(f as usize))),
             );
         }
-        hits
+        Ok(hits)
     }
 
     /// How many times the other solid surrounds each point of solid `own`. `tree` holds the
@@ -436,7 +441,7 @@ impl Pairing {
         own: Which,
         tree: &BoxTree,
         hits: &[Hit],
-    ) -> Table<NearPoint, i32> {
+    ) -> Result<Table<NearPoint, i32>, Limit> {
         let near = &self.near[own];
         let at = self.places(own);
         let mut change: Table<NearSide, i32> = Table::filled(near.corners.len(), 0);
@@ -458,6 +463,7 @@ impl Pairing {
                 }
                 if searches {
                     result[start] = self.winding_at(own, start, tree, &mut stack, &mut found);
+                    step(1 + PIERCE * found.len())?;
                 } else if around.touches(Bounds::point(at[start])) {
                     continue;
                 }
@@ -480,7 +486,7 @@ impl Pairing {
                 }
             }
         }
-        result
+        Ok(result)
     }
 
     /// The same for one point from nothing but the triangles above or below it
