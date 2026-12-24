@@ -141,6 +141,7 @@ Its family `bars` puts bars and keys at known depths into 45,000 holes, slots an
 | `feature_remove` | `features/remove.rs`, `features/remove/across.rs` | same |
 | `feature_roof` | `roof.rs`, `roof/shrink.rs` | same. `straight_skeleton` gives one list for each area of a drawing |
 | `halved`, `split_by`, `check_boolean` in `feature_join` | `section/halves.rs`, `boolean/doubt.rs` | same, see "pieces" |
+| `pattern` | `pattern.rs` | same |
 | the new size in `feature` | `resize.rs` | same, see "pieces" |
 
 Models use these through `bloodcad`: `Solid::{features, find_feature, find_features}`, `Topology::{nearest_feature, flats_on}` and
@@ -196,6 +197,10 @@ Models use these through `bloodcad`: `Solid::{features, find_feature, find_featu
 - **`check_boolean` cannot name a solid that crosses itself**, since no `Solid` does
 - **A new size needs at least one length.** `Resize` begins with one, so a size without any cannot be written. The first length
   gives the scale of the rest in proportion
+
+`stress repeated all 1 400` repeats random parts in rows, grids and circles and beside their mirror image, half of them so that they touch,
+and asks at 60 places each whether the part stands there after one of the steps: 1,600 results, 0 wrong and 0 refused. 152 of them no file
+can hold, as copies meet at a bare edge. `stress digest repeated all 1 300` gives the bits of Blood for all 1,200
 
 `stress edits all` makes parts from known steps, edits one feature, and holds the result against the part made with the edit from the start,
 or against the exact room of the hole or boss at random points. An edge that got another shape is judged by the width of the new one, and
