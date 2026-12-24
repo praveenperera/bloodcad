@@ -1,0 +1,239 @@
+//! Surfaces that control points pull, with weights and knots
+
+use std::f64::consts::PI;
+
+use bloodcad_kernel::{
+    ControlOptions, FreeSurface,
+    FreeformErrorKind::{BadDegree, BadKnots, BadWeight, Creased, Doubled, NotClosed, Uneven},
+    ORIGIN, Plane, PlaneName, Tolerance, V3, WallSide,
+    trig::{hypot, sin_cos_degrees},
+    v3,
+};
+
+use super::{RINGS, assert_near, assert_sound, coarse, kind_of, refusal, shell_count};
+
+fn level(z: f64) -> Plane {
+    Plane::named(PlaneName::Xy, z).unwrap()
+}
+
+/// Four rows of four points, 1 mm apart, with a height for each
+fn square(height: impl Fn(u8, u8) -> f64) -> Vec<Vec<V3>> {
+    (0..4u8)
+        .map(|y| {
+            (0..4u8)
+                .map(|x| v3(f64::from(x), f64::from(y), height(x, y)))
+                .collect()
+        })
+        .collect()
+}
+
+fn degrees(along: usize, up: usize) -> ControlOptions {
+    ControlOptions {
+        degree_along: along,
+        degree_up: up,
+        ..ControlOptions::default()
+    }
+}
+
+#[test]
+fn control_points_with_weights_make_an_exact_ball() {
+    // a quarter circle has a middle point with a weight of half the root of 2. The product of two
+    // of them is an eighth of a ball
+    let half = 0.5f64.sqrt();
+    let arc = [(1.0, 0.0, 1.0), (1.0, 1.0, half), (0.0, 1.0, 1.0)];
+    let points: Vec<Vec<V3>> = arc
+        .iter()
+        .map(|&(w, h, _)| {
+            arc.iter()
+                .map(|&(c, s, _)| v3(20.0 * w * c, 20.0 * w * s, 20.0 * h))
+                .collect()
+        })
+        .collect();
+    let weights = arc
+        .iter()
+        .map(|&(_, _, k)| arc.iter().map(|&(_, _, j)| k * j).collect())
+        .collect();
+    let options = ControlOptions {
+        weights: Some(weights),
+        ..degrees(2, 2)
+    };
+    let eighth = FreeSurface::from_controls(&points, &options).unwrap();
+    for (i, j) in (0..=20).flat_map(|i| (0..=20).map(move |j| (i, j))) {
+        let spot = eighth.spot(f64::from(i) / 20.0, f64::from(j) / 20.0);
+        assert_near(spot.unwrap().at.len(), 20.0, 1e-12);
+    }
+    let wall = eighth
+        .with_thickness(2.0, WallSide::Back, coarse())
+        .unwrap();
+    let volume = PI / 6.0 * (8000.0 - 5832.0);
+    assert_near(wall.volume(), volume, 0.01 * volume);
+    assert_sound(&wall);
+}
+
+#[test]
+fn control_points_pull_the_surface_as_their_knots_and_weights_say() {
+    let is_peak = |x, y| x == 1 && y == 1;
+    // the middle of the uniform cubic over four rows and columns is the mean with weights 1, 3, 3,
+    // 1 squared over 64
+    let flat = square(|x, y| if is_peak(x, y) { 64.0 } else { 0.0 });
+    let height = |options: &ControlOptions| {
+        let s = FreeSurface::from_controls(&flat, options).unwrap();
+        s.spot(0.5, 0.5).unwrap().at.z
+    };
+    assert_near(height(&ControlOptions::default()), 9.0, 1e-12);
+    // a stronger one: 64 w 9/64 over the sum of all weights
+    let weights = (0..4)
+        .map(|y| {
+            (0..4)
+                .map(|x| if is_peak(x, y) { 3.0 } else { 1.0 })
+                .collect()
+        })
+        .collect();
+    let strong = ControlOptions {
+        weights: Some(weights),
+        ..ControlOptions::default()
+    };
+    assert_near(height(&strong), 27.0 / (1.0 + 2.0 * 9.0 / 64.0), 1e-12);
+
+    // rings of 8 points on a circle of 10: a cubic ring passes through the mean (1, 4, 1) / 6 at
+    // each knot
+    let tube: Vec<Vec<V3>> = [0.0, 20.0]
+        .iter()
+        .map(|&z| {
+            (0..8)
+                .map(|c| {
+                    let (s, c) = sin_cos_degrees(45.0 * f64::from(c));
+                    v3(10.0 * c, 10.0 * s, z)
+                })
+                .collect()
+        })
+        .collect();
+    let options = ControlOptions {
+        ends: RINGS,
+        ..degrees(3, 1)
+    };
+    let ring = FreeSurface::from_controls(&tube, &options).unwrap();
+    let radius = 10.0 * (4.0 + 2.0 * 0.5f64.sqrt()) / 6.0;
+    for k in 0..8 {
+        let p = ring.spot(f64::from(k) / 8.0, 0.4).unwrap().at;
+        assert_near(hypot(p.x, p.y), radius, 1e-12);
+    }
+    let pipe = ring
+        .with_thickness(1.0, WallSide::Middle, coarse())
+        .unwrap();
+    assert_eq!((pipe.euler(), shell_count(&pipe)), (0, 1));
+
+    // a knot of two pieces with a step of its own: the hat of degree 1 stands at 0.25
+    let hat: Vec<Vec<V3>> = [0.0, 1.0]
+        .iter()
+        .map(|&y| vec![v3(0.0, y, 0.0), v3(1.0, y, 4.0), v3(2.0, y, 0.0)])
+        .collect();
+    let options = ControlOptions {
+        knots_along: Some(vec![0.0, 0.0, 1.0, 4.0, 4.0]),
+        ..degrees(1, 1)
+    };
+    let bent = FreeSurface::from_controls(&hat, &options).unwrap();
+    assert_near(bent.spot(0.25, 0.5).unwrap().at.z, 4.0, 1e-12);
+    assert_near(bent.spot(0.625, 0.5).unwrap().at.z, 2.0, 1e-12);
+    // its ridge has no direction for a wall, but a block can have one
+    let t = Tolerance::default();
+    let e = refusal(bent.with_thickness(0.5, WallSide::Middle, t));
+    assert_eq!(e.kind, Creased);
+    assert_near(e.place.unwrap().x, 1.0, 0.0);
+    let block = bent.down_to(level(-1.0), t).unwrap();
+    assert_near(block.volume(), 2.0 + 4.0, 1e-9);
+}
+
+#[test]
+fn control_points_that_make_no_surface_are_refused() {
+    let p = square(|_, _| 0.0);
+    let refused = |options: &ControlOptions| refusal(FreeSurface::from_controls(&p, options));
+    assert_eq!(refused(&degrees(3, 4)).kind, BadDegree);
+    assert_eq!(refused(&degrees(0, 3)).kind, BadDegree);
+    let zero = ControlOptions {
+        weights: Some(vec![vec![1.0, 1.0, 0.0, 1.0]; 4]),
+        ..ControlOptions::default()
+    };
+    let e = refused(&zero);
+    assert_eq!((e.kind, e.place), (BadWeight, Some(v3(2.0, 0.0, 0.0))));
+    let short = ControlOptions {
+        weights: Some(vec![vec![1.0; 4]; 3]),
+        ..ControlOptions::default()
+    };
+    assert_eq!(refused(&short).kind, Uneven);
+    for knots in [
+        vec![0.0, 1.0],
+        vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.5],
+        vec![0.0; 8],
+    ] {
+        let options = ControlOptions {
+            knots_along: Some(knots),
+            ..ControlOptions::default()
+        };
+        assert_eq!(refused(&options).kind, BadKnots);
+    }
+}
+
+#[test]
+fn a_flat_surface_keeps_the_curves_of_its_border() {
+    // a quarter of a ring with radii of 10 and 20 mm
+    let points: Vec<Vec<V3>> = [20.0, 10.0]
+        .iter()
+        .map(|&r| vec![v3(r, 0.0, 0.0), v3(r, r, 0.0), v3(0.0, r, 0.0)])
+        .collect();
+    let options = ControlOptions {
+        weights: Some(vec![vec![1.0, 0.5f64.sqrt(), 1.0]; 2]),
+        ..degrees(2, 1)
+    };
+    let ring = FreeSurface::from_controls(&points, &options).unwrap();
+    for chord in [0.05, 0.002] {
+        let t = Tolerance::new(chord, 30.0).unwrap();
+        let plate = ring.with_thickness(2.0, WallSide::Middle, t).unwrap();
+        // each arc may lose a sliver as thick as the tolerance
+        assert_near(plate.volume(), 2.0 * 75.0 * PI, 2.0 * chord * 15.0 * PI);
+        assert_sound(&plate);
+    }
+}
+
+#[test]
+fn borders_that_only_seem_to_meet_stay_open() {
+    let round = [
+        (1.0, 1.0),
+        (-1.0, 1.0),
+        (-1.0, -1.0),
+        (1.0, -1.0),
+        (1.0, 1.0),
+    ];
+    let points: Vec<Vec<V3>> = [(10.0, 0.0), (20.0, 10.0), (10.0, 20.0)]
+        .iter()
+        .map(|&(r, z)| round.iter().map(|&(x, y)| v3(r * x, r * y, z)).collect())
+        .collect();
+    let filled = |last: f64| {
+        let mut weights = vec![vec![1.0; 5]; 3];
+        weights[1][4] = last;
+        let options = ControlOptions {
+            weights: Some(weights),
+            ..degrees(1, 2)
+        };
+        FreeSurface::from_controls(&points, &options)
+            .unwrap()
+            .filled(coarse())
+    };
+    let closed = filled(1.0).unwrap();
+    assert_eq!((shell_count(&closed), closed.euler()), (1, 2));
+    // the last column runs on the same points, but its middle one pulls more
+    assert_eq!(kind_of(filled(4.0)), NotClosed);
+}
+
+#[test]
+fn a_grid_without_any_area_is_refused() {
+    let dot = vec![vec![ORIGIN; 2]; 2];
+    let line = vec![vec![ORIGIN, v3(1.0, 0.0, 0.0)]; 2];
+    let t = Tolerance::default();
+    for points in [dot, line] {
+        let s = FreeSurface::from_controls(&points, &degrees(1, 1)).unwrap();
+        assert_eq!(kind_of(s.filled(t)), Doubled);
+        assert_eq!(kind_of(s.down_to(level(-1.0), t)), Doubled);
+        assert!(s.with_thickness(1.0, WallSide::Middle, t).is_err());
+    }
+}

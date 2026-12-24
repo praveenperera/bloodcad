@@ -87,6 +87,28 @@ pub struct Grip {
     pub overhang: f64,
 }
 
+/// The narrowest groove of a grip, for [`Nozzle::grip`](crate::Nozzle::grip)
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Groove {
+    /// From one to the next, in mm
+    pub pitch: f64,
+    /// From the crests to the bottom, in mm
+    pub depth: f64,
+    /// How far the steepest flank of the grip leans out, in degrees
+    pub overhang: f64,
+}
+
+impl Grip {
+    /// The groove where the band comes closest to the axis
+    pub fn narrowest(&self) -> Groove {
+        Groove {
+            pitch: self.narrowest_pitch,
+            depth: self.depth - self.crest,
+            overhang: self.overhang,
+        }
+    }
+}
+
 /// The fewest grooves around a part
 const LEAST_GROOVES: f64 = 6.0;
 

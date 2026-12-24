@@ -79,6 +79,8 @@ pub enum DetailErrorKind {
     OffFace,
     /// The part has more material over the place, which the cut would hit
     Blocked,
+    /// A piece of the part would fall off, as the lip of an inlay closes a hole around it
+    Loose,
     /// The surface leans so much that the drawing would stretch more than allowed
     TooSteep,
     /// Two areas of the drawing that overlap, or come so close to each other that they meet when
@@ -96,6 +98,9 @@ pub enum DetailErrorKind {
     /// A texture whose size, cell or fade is zero, not a number or does not fit the others, or that
     /// has no copies of its map
     BadTexture,
+    /// A line that is not from 0.05 to 5 mm wide, or layers below 0.01 mm or higher than the line is
+    /// wide
+    BadNozzle,
     /// More triangles than the caller allows, curves that need too many facets, or points too close
     /// to each other to cut between them
     TooFine,
@@ -164,6 +169,7 @@ impl fmt::Display for DetailErrorKind {
             Self::TooDeep => "the detail meets itself, as the surface bends too tightly for it",
             Self::OffFace => "part of the drawing has no surface, or nothing behind it",
             Self::Blocked => "the part has more material over the drawing",
+            Self::Loose => "the lip cuts a piece of the part loose",
             Self::TooSteep => "the surface leans too much for the drawing",
             Self::AreasMeet => "two areas of the drawing meet on the surface",
             Self::CannotClose => "nothing can go around the face",
@@ -171,6 +177,9 @@ impl fmt::Display for DetailErrorKind {
             Self::BadBand => "the band is too short for its ends, or longer than the face",
             Self::BadLean => "grooves can lean from 5 to 85 degrees",
             Self::BadTexture => "the sizes of the texture do not fit each other",
+            Self::BadNozzle => {
+                "a line is 0.05 to 5 mm wide, with layers from 0.01 mm up to its width"
+            }
             Self::TooFine => "the detail needs too many facets",
         })
     }

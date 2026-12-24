@@ -2,6 +2,8 @@
 
 mod fault;
 mod grip;
+mod inlay;
+mod nozzle;
 mod texture;
 
 use std::sync::Arc;
@@ -17,6 +19,9 @@ use crate::solid::Solid;
 use fault::Step;
 
 pub use grip::{Grip, GripEnd, GripPattern, Gripped};
+pub use inlay::{Inlaid, Inlay, InlayFit, InlayLip};
+pub use kernel::{PrintedFace, ReliefPrint};
+pub use nozzle::{DrawnWidth, GripPrint, Legibility, Nozzle, TexturePrint};
 pub use texture::{HeightMap, OpenEnds, Texture, TextureSpan, Textured, WholeSkin};
 
 /// A place on a face where a flat drawing lies

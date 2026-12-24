@@ -1,12 +1,15 @@
 //! Drawings, grips and textures on round parts
 
+use bloodcad_kernel::trig::hypot;
 use bloodcad_kernel::{
-    Affine2, DetailError, DetailErrorKind, Direction, Drawing, MOST_STRETCH, Plane, SkinErrorKind,
-    Solid, Tolerance, v2,
+    Affine2, DetailError, DetailErrorKind, Direction, Drawing, Inlay, MOST_STRETCH, Nozzle, Plane,
+    PrintedFace, SkinErrorKind, Solid, Tolerance, v2,
 };
 
 use super::{Hash, digest_drawing, digest_of};
-use crate::skins::{GripCase, Host, SkinCase, SkinWork, TextureRun, Unbuilt, Wall};
+use crate::dice::Dice;
+use crate::drawings::Flat;
+use crate::skins::{GripCase, Host, InlayCase, SkinCase, SkinWork, TextureRun, Unbuilt, Wall};
 
 /// An error with the bits of its place, by the names of the first engine
 pub(super) fn reason(e: &DetailError) -> String {
@@ -22,6 +25,7 @@ pub(super) fn reason(e: &DetailError) -> String {
         | Kind::BadBand
         | Kind::BadLean
         | Kind::BadTexture
+        | Kind::BadNozzle
         | Kind::CannotClose
         | Kind::TooFine => {
             format!("DetailError.{:?}", e.kind)
@@ -138,6 +142,9 @@ pub fn digest_grip(host: Host, seed: u64) -> String {
             ] {
                 h.add((x + 0.0).to_bits());
             }
+            let print = Nozzle::STANDARD.grip(g.narrowest());
+            h.add((print.depth_left + 0.0).to_bits());
+            h.add(u64::from(print.holds));
             format!("{} {}", digest_of(&g.solid), h.0)
         }
         Err(e) => format!("{} -", reason(&e)),
@@ -162,9 +169,70 @@ pub fn digest_texture(run: TextureRun, seed: u64) -> String {
             ] {
                 h.add((x + 0.0).to_bits());
             }
+            for (line, face) in [(0.45, PrintedFace::Upright), (1.5, PrintedFace::Up)] {
+                let nozzle = match Nozzle::new(line, 0.4 * line) {
+                    Ok(nozzle) => nozzle,
+                    Err(e) => return reason(&e),
+                };
+                let print = nozzle.texture(&t.shape, face);
+                h.add((print.detail_left + 0.0).to_bits());
+                h.add(u64::from(print.depth_shows));
+                h.add(u64::from(print.holds));
+            }
             format!("{} {}", digest_of(&t.solid), h.0)
         }
         Err(e) => format!("{} -", reason(&e)),
     };
     format!("{} {made}", digest_of(&laid.part))
+}
+
+/// The wall and the drawing of a seed, and both pieces of the inlay
+pub fn digest_inlay(seed: u64) -> String {
+    let Some(case) = InlayCase::new(seed) else {
+        return "unbuilt".into();
+    };
+    let made = match case.made() {
+        Ok(Inlay { body, inlay }) => format!("{} {}", digest_of(&body), digest_of(&inlay)),
+        Err(e) => format!("{} -", reason(&e)),
+    };
+    format!(
+        "{} {} {made}",
+        digest_of(&case.wall.part),
+        digest_drawing(&case.shape)
+    )
+}
+
+/// What a random line leaves of a random drawing
+pub fn digest_nozzle(family: Flat, seed: u64) -> String {
+    let mut d = Dice::new(seed);
+    let Ok(drawn) = family.shape(&mut d) else {
+        return "unbuilt".into();
+    };
+    let b = drawn.bounds();
+    let scale = d.between(0.5, 10.0) / hypot(b.width(), b.height());
+    let Ok(shape) = drawn.moved(Affine2::scale(scale, scale)) else {
+        return "unbuilt".into();
+    };
+    let line = d.between(0.1, 1.0);
+    let read =
+        Nozzle::new(line, line * d.between(0.2, 0.9)).and_then(|nozzle| nozzle.legibility(&shape));
+    let made = match read {
+        Ok(l) => {
+            let mut h = Hash::new();
+            h.add(u64::from(l.strokes_hold));
+            h.add(u64::from(l.gaps_hold));
+            let w = l.widths;
+            let thin = w.thinnest_stroke;
+            let gaps = [w.narrowest_gap, w.smallest_opening].into_iter().flatten();
+            let numbers = [thin.width, thin.at.x, thin.at.y, w.widest_stroke.width]
+                .into_iter()
+                .chain(gaps.flat_map(|g| [g.width, g.at.x, g.at.y]));
+            for x in numbers {
+                h.add((x + 0.0).to_bits());
+            }
+            format!("{} {} {}", l.strokes_hold, l.gaps_hold, h.0)
+        }
+        Err(e) => format!("{} - -", reason(&e)),
+    };
+    format!("{} {made}", digest_drawing(&shape))
 }
