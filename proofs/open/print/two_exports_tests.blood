@@ -62,3 +62,13 @@ test "an export that stops while it clears its copies does not stop the next one
         }
     }
 }
+
+test "an export that ended well has its own files, also beside one of another design" {
+    for at in 0..30 { for stop in 0..30 {
+        provide { std.sys.MemFs } {
+            let good = stopped(TIE_FOLDER, tie_files("first", ["handle.3mf"])?, at, .Export { files: tie_files("second", ["vase.3mf"])?, stop })
+            // the real programs did this too: the export of the handle ended with 0, and handle.3mf was the vase
+            if good { assert whose("handle.3mf")? == ("first", "handle.3mf") }
+        }
+    } }
+}
