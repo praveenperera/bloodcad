@@ -34,6 +34,14 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Say what is in a STEP file, such as one of a motor: bodies with their sizes, holes and shafts
+    Listing {
+        file: PathBuf,
+        /// More about the body with this name
+        body: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
     /// List what a model can call: all of it, what works on a type such as Solid, or what has a word in it
     Calls {
         word: Option<String>,

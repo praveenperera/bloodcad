@@ -1,0 +1,21 @@
+//! A box for a circuit board: four posts for screws, a hole for a cable and a slot
+
+/// Inside, along x
+input length: Length = 85mm in 60mm..=150mm
+
+fn build() -> Result<Design> {
+    let room = box(width: length, depth: 55mm, height: 35mm, center: (0mm, 0mm, 20mm))?
+    let outside = box(width: length + 5mm, depth: 60mm, height: 35mm, center: (0mm, 0mm, 17.5mm))?
+    let shell = outside.cut(room)?
+    let post_at = length / 2 - 7.5mm
+    let places = for x in [-post_at, post_at] { for y in [-20mm, 20mm] { (x, y) } }.flat()
+    let posts = for (x, y) in places with body = shell {
+        // each starts inside of the floor, so that all becomes one body
+        let post = cylinder(radius: 4mm, height: 9.5mm, at: (x, y, 1mm))?
+        let screw = cylinder(radius: 1.5mm, height: 8mm, at: (x, y, 3.5mm))?
+        body.join(post)?.cut(screw)?
+    }
+    let cable = bar(from: (length / 2 - 1mm, 0mm, 20mm), to: (length / 2 + 4mm, 0mm, 20mm), radius: 6.25mm).solid()?
+    let slot = box(width: 5mm, depth: 14mm, height: 8mm, center: (-length / 2 - 1mm, 0mm, 16mm))?
+    design(parts: [part("part", posts.cut(cable)?.cut(slot)?)?])
+}

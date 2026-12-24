@@ -136,8 +136,18 @@ struct Local {
     // none if its value has a problem that is told already
     value: Option<(Type, Variable)>,
     used: bool,
-    // a parameter that nothing reads is part of the shape of a function
-    may_be_unused: bool,
+    if_unread: IfUnread,
+}
+
+/// What to say about a name that nothing reads
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum IfUnread {
+    /// Somebody meant to read it
+    Tell,
+    /// It is part of the shape of a function, so only a failure that it hides matters
+    TellFailure,
+    /// Nobody was to read it
+    Nothing,
 }
 
 /// What a function can do with a fault
@@ -718,8 +728,9 @@ impl Checker<'_> {
                     return (None, Vec::new());
                 }
                 let parameters = signature.parameters.iter().zip(&syntax.parameters);
-                let parameters = parameters
-                    .map(|(parameter, field)| own.declare(&field.name, &parameter.ty, true));
+                let parameters = parameters.map(|(parameter, field)| {
+                    own.declare(&field.name, &parameter.ty, IfUnread::TellFailure)
+                });
                 let parameters = parameters.collect();
                 (
                     own.function_body(&syntax.body, &signature.result),
@@ -1097,9 +1108,9 @@ impl Checker<'_> {
         name: &Name,
         value: Typed,
         steps: &mut Steps,
-        may_be_unused: bool,
+        if_unread: IfUnread,
     ) -> Variable {
-        let variable = Variable::Local(self.declare(name, &value.ty, may_be_unused));
+        let variable = Variable::Local(self.declare(name, &value.ty, if_unread));
         steps.store(value.code, variable);
         variable
     }
@@ -1110,29 +1121,33 @@ impl Checker<'_> {
             text: "_".into(),
             span: Span::default(),
         };
-        self.keep(&name, value, steps, true)
+        self.keep(&name, value, steps, IfUnread::Nothing)
     }
 
     /// Makes a variable known, and gives the place where its value goes
-    fn declare(&mut self, name: &Name, ty: &Type, may_be_unused: bool) -> Place {
+    fn declare(&mut self, name: &Name, ty: &Type, if_unread: IfUnread) -> Place {
         let place = self.body.places.next(ty.kind());
         let value = Some((ty.clone(), Variable::Local(place)));
-        self.add_local(name, value, may_be_unused);
+        self.add_local(name, value, if_unread);
         place
     }
 
     /// Makes a variable known whose value has a problem
     fn declare_broken(&mut self, name: &Name) {
-        self.add_local(name, None, true);
+        self.add_local(name, None, IfUnread::Nothing);
     }
 
-    fn add_local(&mut self, name: &Name, value: Option<(Type, Variable)>, may_be_unused: bool) {
+    fn add_local(&mut self, name: &Name, value: Option<(Type, Variable)>, if_unread: IfUnread) {
         self.body.locals.push(Local {
             name: Rc::clone(&name.text),
             span: name.span,
             value,
             used: false,
-            may_be_unused: may_be_unused || name.text.starts_with('_'),
+            if_unread: if name.text.starts_with('_') {
+                IfUnread::Nothing
+            } else {
+                if_unread
+            },
         });
     }
 
@@ -1149,14 +1164,19 @@ impl Checker<'_> {
     fn close_block_from(&mut self, start: usize) {
         let ended = self.body.locals.split_off(start);
         for (at, local) in ended.iter().enumerate() {
-            if local.used || local.may_be_unused {
+            if local.used || local.if_unread == IfUnread::Nothing {
                 continue;
             }
             if let Some((ty, _)) = &local.value
                 && ty.can_hold_failure()
             {
-                self.problems
-                    .push(unread_failure(&local.name, local.span, ty));
+                self.problems.push(match local.if_unread {
+                    IfUnread::TellFailure => unread_parameter(&local.name, local.span, ty),
+                    _ => unread_failure(&local.name, local.span, ty),
+                });
+                continue;
+            }
+            if local.if_unread != IfUnread::Tell {
                 continue;
             }
             let problem = Diagnostic::new(
@@ -1199,6 +1219,25 @@ fn unread_failure(name: &str, span: Span, ty: &Type) -> Diagnostic {
     .mismatch("a value that something reads", ty.to_string())
     .hint(format!(
         "write `?` behind {step}, or name it `_{name}` if a failure does not matter"
+    ))
+}
+
+/// A failure that a function takes and never looks at, so a call would hide it
+fn unread_parameter(name: &str, span: Span, ty: &Type) -> Diagnostic {
+    let hint = match ty {
+        Type::Result(value) => {
+            format!("take `{name}: {value}` and write `?` behind the step in the call")
+        }
+        _ => "take the value without the failure, and write `?` in the call".to_string(),
+    };
+    Diagnostic::new(
+        ErrorCode::UnreadFailure,
+        span,
+        format!("a call can hand on a failure here, and nothing reads `{name}`"),
+    )
+    .mismatch("a value that something reads", ty.to_string())
+    .hint(format!(
+        "{hint}, or name it `_{name}` if a failure does not matter"
     ))
 }
 

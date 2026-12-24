@@ -34,6 +34,8 @@ mod font;
 mod frame;
 mod freeform;
 mod gap;
+mod gear;
+mod geneva;
 mod heal;
 mod hull;
 mod ids;
@@ -41,11 +43,13 @@ mod implicit;
 mod in_file;
 mod inspect_error;
 mod interference;
+mod joint;
 mod level;
 mod mass;
 mod mates;
 mod mesh;
 mod moments;
+mod motion;
 mod nearest;
 mod offset;
 mod order;
@@ -61,11 +65,13 @@ mod profile;
 #[cfg(kani)]
 mod proofs;
 mod region;
+mod repair;
 mod section;
 mod sheet;
 mod shells;
 mod shown;
 mod side;
+mod simplify;
 #[expect(
     dead_code,
     reason = "the rest of surface detail needs it, which is not here yet"
@@ -136,6 +142,16 @@ pub use freeform::{
     SurfaceOptions, SurfaceSpot, WallSide,
 };
 pub use gap::{Closest, Meeting, triangle_gap2};
+pub use gear::{
+    BevelGears, BevelSpec, ExternalGearOptions, Gear, GearDrive, GearError, GearGeometry, GearHand,
+    GearKind, GearMesh, GearSpec, GearWarning, GivesWay, InternalGearOptions, PlanetPlacement,
+    PlanetaryGear, PlanetaryGearOptions, PlanetaryLayout, PlanetarySet, PlanetarySetSpec,
+    PlanetarySpec, Rack, RackSpec, RingWall, Teeth, ToothPlane, ToothStress, TrainStress,
+    WormDrive, WormSizes, WormSpec, bevel_gears, external_gear, gear_rack, internal_gear,
+    mesh_gears, mesh_rack, planetary_gear, planetary_layout, print_in_place_planetary,
+    validate_planetary, worm_drive,
+};
+pub use geneva::{GenevaDrive, GenevaSpec, geneva_drive};
 pub use heal::RemoveError;
 pub use hull::HullError;
 pub use ids::{Id, PointId, Side, Table, Triangle};
@@ -145,9 +161,11 @@ pub use implicit::{Implicit, PathEnds};
 pub use in_file::point_in_file;
 pub use inspect_error::{InspectError, InspectErrorKind};
 pub use interference::{Clash, Interference};
+pub use joint::JointError;
 pub use mass::{Inertia, LinearProps, MainBox, SurfaceProps, VolumeProps};
 pub use mates::{MateError, MateFailure, MateGeometry, MatePair, MateRule, MateSolution, Mates};
 pub use mesh::Mesh;
+pub use motion::{PartMove, placement_at};
 pub use nearest::Nearby;
 pub use nearest::closest_on_triangle;
 pub use offset::{GridWall, NoExactWall, OffsetError, WallTrouble};
@@ -167,10 +185,15 @@ pub use printing::{
     OverhangPlace, PrintRoom, SMALL_OVERHANG,
 };
 pub use profile::Profile;
+pub use repair::{
+    CutFace, DroppedPiece, FilledHole, MeshFaults, RepairError, RepairErrorKind, RepairOptions,
+    RepairReport, Repaired,
+};
 pub use sheet::Sheet;
 pub use shells::{GridMade, WallError, WallWay, Walled};
 pub use shown::{FoundSurface, Sureness};
 pub use side::PointSide;
+pub use simplify::{FewerOptions, FewerTriangles, SimplifyError, SimplifyErrorKind};
 pub use skin::{FaceOutline, Skin, SkinError, SkinErrorKind};
 pub use slide::{Slide, SlideError};
 pub use solid::{ClosedSurface, Solid};

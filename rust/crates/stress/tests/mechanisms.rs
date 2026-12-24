@@ -41,3 +41,43 @@ fn boxes_in_a_tree_are_where_their_places_put_them_and_apart_where_a_plane_fits_
     assert_eq!(judged(Mechanism::Trees, 0..100).0, 0);
     assert_eq!(judged(Mechanism::Axes, 0..100), (0, 400));
 }
+
+#[test]
+fn flanks_of_gears_and_rings_are_involutes() {
+    let (refused, compared) = judged(Mechanism::Gears, 0..60);
+    assert!(refused <= 10 && compared > 100_000, "{refused} {compared}");
+}
+
+#[test]
+fn pairs_of_gears_stay_apart_by_the_gap_that_is_told() {
+    let (refused, compared) = judged(Mechanism::Meshes, 0..150);
+    assert!(refused <= 30 && compared > 750, "{refused} {compared}");
+}
+
+#[test]
+fn racks_bevels_and_worms_run_over_a_whole_tooth_without_an_overlap() {
+    for family in [Mechanism::Racks, Mechanism::Bevels, Mechanism::Worms] {
+        let (refused, compared) = judged(family, 0..12);
+        assert!(
+            refused <= 4 && compared > 50,
+            "{family:?}: {refused} {compared}"
+        );
+    }
+}
+
+#[test]
+fn planetary_trains_and_sets_run_over_a_whole_tooth_and_keep_their_gap() {
+    for family in [Mechanism::Trains, Mechanism::Sets] {
+        let (refused, compared) = judged(family, 0..10);
+        assert!(
+            refused <= 4 && compared > 10_000,
+            "{family:?}: {refused} {compared}"
+        );
+    }
+}
+
+#[test]
+fn step_drives_move_their_wheel_as_the_pin_does_and_hold_it() {
+    let (refused, compared) = judged(Mechanism::Steps, 0..16);
+    assert!(refused <= 4 && compared > 900, "{refused} {compared}");
+}

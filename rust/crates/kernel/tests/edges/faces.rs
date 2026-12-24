@@ -3,8 +3,8 @@
 use std::collections::HashSet;
 
 use bloodcad_kernel::{
-    Axis, Direction, Drawing, Loop, ORIGIN, Plane, PlaneName, RectanglePosition, Solid, Surface,
-    V3, v3,
+    Axis, Direction, Drawing, Loop, ORIGIN, Plane, PlaneName, RectanglePosition, RingOptions,
+    Sampling, Solid, Surface, V3, sphere, v3,
 };
 
 use super::support::{STANDARD, around, bar, every_edge, rod, round, sound, stood};
@@ -165,4 +165,36 @@ fn the_round_at_the_rim_of_a_cylinder_is_a_torus() {
     let rim = sound(round(&hole, &[v3(10.0, 0.0, 5.0)], 3.0));
     let (off, count) = off_torus(&rim, 13.0, 2.0, 3.0, [2.0, 5.0]);
     assert!(count > 100 && off < 0.0096, "{off} at {count}");
+}
+
+#[test]
+fn a_round_beside_a_face_from_a_grid_is_no_more_exact_than_that_face() {
+    let block = stood(20.0, 20.0, 20.0);
+    let ball = sphere(
+        6.0,
+        RingOptions {
+            at: v3(10.0, 10.0, 20.0),
+            ..RingOptions::default()
+        },
+    );
+    let cells = Sampling::cell(0.5).unwrap();
+    // the ball comes from a grid, and the block stays exact
+    let ball = ball.unwrap().voxel_offset(1.0, cells).unwrap();
+    let off = ball.most_grid_error();
+    let part = block.union(&ball).unwrap();
+    let errors = |s: &Solid| {
+        let mut all: Vec<f64> = s.face_numbers().iter().map(|&f| s.grid_error(f)).collect();
+        all.sort_by(f64::total_cmp);
+        all.dedup();
+        all
+    };
+    assert_eq!(errors(&part), [0.0, off]);
+    // far away from it a round is exact
+    let away = round(&part, &[v3(0.0, 0.0, 10.0)], 2.0).unwrap();
+    assert_eq!(errors(&away), [0.0, off]);
+    let beside = round(&part, &[v3(17.0, 10.0, 20.0)], 0.5).unwrap();
+    let [_, _, more] = errors(&beside)[..] else {
+        panic!("{:?}", errors(&beside));
+    };
+    assert!(more > off && more < 3.0 * off, "{more} {off}");
 }

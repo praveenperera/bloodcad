@@ -19,6 +19,9 @@ mod strip;
 mod tip;
 mod wedge;
 
+#[cfg(test)]
+mod tests;
+
 use crate::chosen::ChosenFaces;
 use crate::faces::Faces;
 use crate::ids::{Table, Triangle};

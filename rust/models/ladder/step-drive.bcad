@@ -1,0 +1,82 @@
+//! A counter to turn by hand: the crank turns evenly, and the wheel moves by a sixth of a turn at a time
+
+/// Between the axes of the crank and the wheel. Its half is the way of the pin
+let apart = 50mm
+/// The cover
+input thick: Length = 3mm in 2mm..=5mm
+
+fn build() -> Result<Design> {
+    let base = part("base", base()?)?
+    let wheel = part("wheel", wheel()?)?
+    let crank = part("crank", crank()?, supports: .Everywhere, most_overhang: 1000mm2)?
+    let cover = part("cover", cover()?)?
+    design(
+        parts: [base, wheel, crank, cover],
+        fits: [
+            clearance(base, wheel, gap: 0.2mm)?,
+            clearance(base, crank, gap: 0.2mm)?,
+            clearance(wheel, crank, gap: 0.4mm)?,
+            clearance(crank, cover, gap: 0.4mm)?,
+        ],
+    )
+}
+
+/// The plate and the cover share their outline and the places of the screws
+fn outline() -> Result<Loop> { rounded_rectangle(width: 136mm, height: 100mm, radius: 8mm, at: (32mm, 0mm)) }
+fn screws() -> List<Point2> { [(-29mm, -43mm), (93mm, -43mm), (93mm, 43mm), (-29mm, 43mm)] }
+
+fn upright(outline: Drawing, low: Length, high: Length) -> Result<Solid> {
+    outline.extrude(high - low, on: GROUND.moved((0mm, 0mm, low))?)
+}
+fn rod(at: Point2, radius: Length, low: Length, high: Length) -> Result<Solid> {
+    cylinder(radius: radius, height: high - low, at: (at.x, at.y, low))
+}
+
+fn base() -> Result<Solid> {
+    let posts = [rod((0mm, 0mm), radius: 4mm, low: 1mm, high: 13.6mm)?, rod((apart, 0mm), radius: 4mm, low: 1mm, high: 13mm)?]
+    let pillars = for at in screws() { rod(at, radius: 4.5mm, low: 1mm, high: 16mm)? }
+    let holes = for at in screws() { rod(at, radius: 1.45mm, low: 6mm, high: 17mm)? }
+    outline()?.extrude(4mm)?.join(join_all(posts.concat(pillars))?)?.cut_all(holes)
+}
+
+fn wheel() -> Result<Solid> {
+    let slot = circle(radius: 3.2mm, at: (24.6mm, 0mm))?.join(rectangle(width: 25mm, height: 6.4mm, at: (37.1mm, 0mm))?)?
+    let hollow = circle(radius: 19.4mm, at: (apart, 0mm))?
+    let disk = circle(radius: 43.3mm)?.cut(circle(radius: 4.2mm)?)?
+    let shape = for i in 0..6 with rest = disk {
+        rest.cut(slot.turned(60deg * i + 90deg)?)?.cut(hollow.turned(60deg * i)?)?
+    }
+    let dots = for i in 0..6 {
+        // the rim is up: the outer row first, and each row from left to right
+        for dot in 0..=i {
+            let out = if dot < 3 { 26mm } else { 21mm }
+            let place = circle(radius: 1.2mm, at: (out, 4.5mm * (1 - dot % 3)))?.turned(60deg * i)?
+            upright(place, low: 9.6mm, high: 11.4mm)?
+        }
+    }
+    upright(shape, low: 4.4mm, high: 10.4mm)?.cut_all(dots.flat())?.moved((apart, 0mm, 0mm))
+}
+
+fn crank() -> Result<Solid> {
+    let way = apart / 2
+    // the pin points toward -x, so what is taken from the disk lies on that side as well. The corners of the wheel swing out to
+    // 43.53 mm while they pass, and 0.4 mm stay free
+    let disk = circle(radius: 19mm)?.cut(circle(radius: 43.93mm, at: (-apart, 0mm))?)?
+    let arm = circle(radius: 5mm)?.join(circle(radius: 5mm, at: (-way, 0mm))?)?.join(rectangle(width: way, height: 10mm, at: (-way / 2, 0mm))?)?
+    let flats = circle(radius: 7mm)?.common(rectangle(width: 10mm, height: 20mm)?)?
+    let solids = [
+        upright(disk, low: 4.4mm, high: 10.8mm)?,
+        upright(arm, low: 10.8mm, high: 14.8mm)?,
+        rod((-way, 0mm), radius: 3mm, low: 4.8mm, high: 12mm)?,
+        rod((0mm, 0mm), radius: 7mm, low: 10.8mm, high: 20mm)?,
+        upright(flats, low: 19mm, high: 26mm)?,
+    ]
+    join_all(solids)?.cut(rod((0mm, 0mm), radius: 4.2mm, low: 4mm, high: 14mm)?)
+}
+
+fn cover() -> Result<Solid> {
+    let holes = for at in screws() { circle(radius: 1.7mm, at: at)? }
+    let window = rectangle(width: 11mm, height: 14mm, at: (73.5mm, 0mm))?
+    let shape = outline()?.with_holes(holes.concat([circle(radius: 7.4mm)?, window]))?
+    upright(shape, low: 16mm, high: 16mm + thick)
+}

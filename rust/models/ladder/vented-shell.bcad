@@ -1,0 +1,24 @@
+//! The lower half of a housing: even walls around rounded edges, and slots in the floor for air
+
+/// Outside, along x
+input length: Length = 100mm in 80mm..=160mm
+
+let depth = 64mm
+let height = 28mm
+let wall = 2mm
+
+fn build() -> Result<Design> {
+    let outside = tub(length, depth, bottom: 0mm, radius: 10mm, foot: 4mm)?
+    let inside = tub(length: length - 2 * wall, depth: depth - 2 * wall, bottom: wall, radius: 10mm - wall, foot: 4mm - wall)?
+    let slot = rounded_rectangle(width: 2.5mm, height: 24mm, radius: 1.25mm)?.extrude(wall + 2mm)?.moved((0mm, 0mm, -1mm))?
+    let slots = for i in 0..8 { slot.moved(((i - 3.5) * 7mm, 0mm, 0mm))? }
+    design(parts: [part("part", outside.cut(inside)?.cut_all(slots)?)?])
+}
+
+/// A block with rounded uprights and a rounded edge around its foot, up to the height of the housing
+fn tub(length: Length, depth: Length, bottom: Length, radius: Length, foot: Length) -> Result<Solid> {
+    let tall = height - bottom + if bottom > 0mm { 1mm } else { 0mm }
+    let block = box(width: length, depth, height: tall, center: (0mm, 0mm, bottom + tall / 2))?
+    let round = block.fillet(edges().along(Z), radius)?
+    round.fillet(edges().beside(faces().facing(-Z)), radius: foot)
+}

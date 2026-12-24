@@ -1,0 +1,23 @@
+//! A handle for screwdriver bits: a swelling crossbar on a stem
+
+/// From the axis of the crossbar to the end of the stem
+input stem: Length = 50mm in 40mm..=80mm
+
+fn build() -> Result<Design> {
+    let arm = 35mm
+    // half of the crossbar from the side, with a ball at each end
+    let half = path(from: (-45mm, 0mm))?
+        .line((45mm, 0mm))?
+        .arc(through: (arm + 10mm * cos(45deg), 10mm * sin(45deg)), to: (arm, 10mm))?
+        .arc(through: (0mm, 13mm), to: (-arm, 10mm))?
+        .arc(through: (-arm - 10mm * cos(45deg), 10mm * sin(45deg)), to: (-45mm, 0mm))?
+        .close()?
+    let bar = half.revolve(around: X, on: GROUND)?
+    let shaft = cylinder(radius: 9mm, height: stem, at: (0mm, 0mm, -stem))?
+    let grip = bar.blend(shaft, radius: 8mm, cell: 0.25mm)?
+    // two flat sides face along x
+    let corner = 6.5mm / 2 / cos(30deg)
+    let hexagon = polygon(for i in 0..6 { (corner * sin(-60deg * i), corner * cos(-60deg * i)) })?
+    let bit = hexagon.extrude(16mm, on: GROUND.moved((0mm, 0mm, -stem - 1mm))?)?
+    design(parts: [part("part", grip.cut(bit)?, supports: .Everywhere, most_overhang: 4000mm2)?])
+}
