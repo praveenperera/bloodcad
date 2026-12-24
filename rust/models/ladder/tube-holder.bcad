@@ -1,0 +1,49 @@
+//! A holder that sits on the round, leaning face of a machine, and clamps a level tube with a cap
+
+/// The part of the machine that it sits on
+input machine: File = "given/machine.stl"
+
+/// From the face to the middle of the tube, along the axis of the face
+input reach: Length = 38mm in 34mm..=60mm
+
+/// Half of the gap between the holder and the cap
+let gap = 0.5mm
+
+fn build() -> Result<Design> {
+    let given = machine.read_stl(unit: .Millimeter)?.solid()?
+    // the face leans. A recess is in its middle, and three screw holes are around that
+    let recess = given.find_feature(features().holes().with_radius(6mm))?
+    let screws = given.features(features().holes().with_radius(1.65mm))?
+    let face = recess.at()
+    let out = -recess.axis().ok_or("a hole has an axis")?
+    let tube = face + out * reach
+
+    let foot = cylinder_along(from: face, to: face + out * 6mm, radius: 32mm)?
+    let stem = foot.join(cylinder_along(from: face, to: tube, radius: 10mm)?)?.fillet(edges().concave(), radius: 5mm)?
+    let pin = cylinder_along(from: face - out * 4mm, to: face + out * 1mm, radius: 5.9mm)?
+
+    let ring = cylinder_along(from: tube - X * 15mm, to: tube + X * 15mm, radius: 16mm)?
+    let clamp = ring.join(box(width: 14mm, depth: 56mm, height: 17mm, center: tube)?)?
+    let bore = cylinder_along(from: tube - X * 50mm, to: tube + X * 50mm, radius: 11mm)?
+    // everything from the gap upward, and everything above it
+    let upper = box(width: 100mm, depth: 100mm, height: 50mm, center: tube + Z * (25mm - gap))?
+    let above = box(width: 100mm, depth: 100mm, height: 50mm, center: tube + Z * (25mm + gap))?
+
+    let ears = [tube - Y * 22mm, tube + Y * 22mm]
+    let bolts = for at in ears { cylinder(radius: 2.2mm, height: 40mm, at: at - Z * 9mm)? }
+    // two sides of each nut face along x
+    let hexagon = regular(sides: 6, across: 7.2mm)?.turned(90deg)?
+    let nuts = for at in ears { hexagon.extrude(5mm, on: plane(at: at - Z * 10.1mm, facing: Z)?)? }
+    let holes = for screw in screws { cylinder_along(from: screw.at(), to: screw.at() + out * 7mm, radius: 2.2mm)? }
+    let heads = for screw in screws { cylinder_along(from: screw.at() + out * 3mm, to: screw.at() + out * 9mm, radius: 4mm)? }
+
+    let cap = clamp.common(above)?.cut(bore)?.cut_all(bolts)?
+    let holder = stem.join(pin)?.join(clamp)?.cut_all([upper, bore])?.cut_all(bolts.concat(nuts).concat(holes).concat(heads))?
+
+    // it prints with the axis of the face upright
+    let step = out * 1mm
+    let upright = turn(out.angle_to(Z), around: direction(toward: (step.y, -step.x, 0mm))?)
+    let holder = part("holder", holder, print: upright, supports: .Everywhere)?
+    let cap = part("cap", cap)?
+    design(parts: [holder, cap], fits: [clearance(holder, cap, gap: 2 * gap)?])
+}

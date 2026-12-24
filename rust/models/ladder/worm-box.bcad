@@ -39,7 +39,7 @@ fn build() -> Result<Design> {
 fn home(solid: Solid) -> Result<Solid> { solid.moved(turn(-90deg, around: Z))?.moved((0mm, 0mm, 11mm)) }
 
 fn along(step: Step) -> Result<Solid> {
-    bar(from: (step.from, -34mm, split), to: (step.to, -34mm, split), radius: step.radius).solid()
+    cylinder_along(from: (step.from, -34mm, split), to: (step.to, -34mm, split), radius: step.radius)
 }
 fn upright(step: Step) -> Result<Solid> {
     cylinder(radius: step.radius, height: step.to - step.from, at: (0mm, 0mm, step.from))
@@ -79,8 +79,7 @@ fn half() -> Result<Solid> {
 }
 
 fn bottom() -> Result<Solid> {
-    let corner = 3.6mm / cos(30deg)
-    let nut = polygon(for i in 0..6 { (corner * sin(60deg * i), -corner * cos(60deg * i)) })?
+    let nut = regular(sides: 6, across: 7.2mm)?.turned(90deg)?
     half()?.cut_all(for at in screws { nut.moved(at)?.extrude(5.4mm)? })
 }
 

@@ -1,0 +1,35 @@
+//! A planetary gear that prints with all of its gears in place, and stays together
+
+/// Across the flat sides of the hole in the sun
+input key: Length = 8mm in 5mm..=10mm
+
+let thick = 12mm
+let module = 1.25mm
+let sun_teeth = 18
+
+fn build() -> Result<Design> {
+    // the teeth of the sun turn by 10deg from each face to the middle
+    let lean = atan(module * sun_teeth / 2 * 10deg.radians() / (thick / 2))
+    let gears = planetary_gears(
+        sun_teeth: sun_teeth,
+        planet_teeth: 15,
+        planets: 3,
+        module: module,
+        backlash: 0.25mm,
+        thickness: thick,
+        rim: 37mm - 30mm - 1.25 * module,
+        lean: .Herringbone(lean, .Right),
+        measured: .Transverse,
+        planet_bore: 5mm,
+        // fewer than 18 teeth lose a part of their feet, which a toy can do without
+        undercut: .Allowed,
+        gives_way: .InnerFeet,
+    )?
+    let corner = key / 2 / cos(30deg)
+    let hexagon = polygon(for i in 0..6 { (corner * sin(60deg * i), corner * cos(60deg * i)) }.reversed())?
+    let hole = hexagon.extrude(thick + 2mm)?.moved((0mm, 0mm, -1mm))?
+    let sun = gears.sun().solid().cut(hole)?
+    let ring = gears.ring().solid().moved(gears.ring_place())?
+    let planets = for place in gears.planet_places() { gears.planet().solid().moved(place)? }
+    design(parts: [part("part", join_all(planets.concat([sun, ring]))?, pieces: 5)?])
+}

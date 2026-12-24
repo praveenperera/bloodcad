@@ -16,9 +16,9 @@ fn build() -> Result<Design> {
     // the holes come last, so that their rims stay sharp
     let at = 38mm
     let holes = [
-        bar(from: (at, at, -1mm), to: (at, at, thick + 1mm), radius: 2.5mm).solid()?,
-        bar(from: (at, -1mm, at), to: (at, thick + 1mm, at), radius: 2.5mm).solid()?,
-        bar(from: (-1mm, at, at), to: (thick + 1mm, at, at), radius: 2.5mm).solid()?,
+        cylinder_along(from: (at, at, -1mm), to: (at, at, thick + 1mm), radius: 2.5mm)?,
+        cylinder_along(from: (at, -1mm, at), to: (at, thick + 1mm, at), radius: 2.5mm)?,
+        cylinder_along(from: (-1mm, at, at), to: (thick + 1mm, at, at), radius: 2.5mm)?,
     ]
     design(parts: [part("part", soft.cut_all(holes)?)?])
 }

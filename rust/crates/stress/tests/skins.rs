@@ -1,6 +1,7 @@
 //! Details on round walls take up what integrals over the exact surface say
 
-use bloodcad_stress::skins::{Host, SkinRun, SkinVerdict};
+use bloodcad_kernel::{DetailErrorKind, V3, v2};
+use bloodcad_stress::skins::{Host, SkinCase, SkinRun, SkinVerdict, SkinWork};
 
 /// Judges cases of one kind, and tells how many gave a solid
 #[track_caller]
@@ -46,6 +47,31 @@ fn narrow_notches_whose_deep_sides_twist_alike() {
     assert_eq!(solids(SkinRun::Wall(Host::Tube), tubes), tubes.len());
     let funnels = [223, 653, 3473];
     assert_eq!(solids(SkinRun::Wall(Host::Funnel), funnels), funnels.len());
+}
+
+/// How far a place is from the line between two others
+fn distance_to_line(p: V3, [a, b]: [V3; 2]) -> f64 {
+    let way = b - a;
+    let share = ((p - a).dot(way) / way.dot(way)).clamp(0.0, 1.0);
+    p.distance_to(a + way * share)
+}
+
+#[test]
+fn areas_a_hair_apart_are_named_with_the_place_between_them() {
+    // two sides run 0.00045 mm apart for 0.77 mm. The Boolean cannot keep the areas apart, and once
+    // said that the surface of the part folds, without a place
+    let case = SkinCase::new(Host::Bulge, 553).unwrap();
+    let e = case
+        .wall
+        .with(&case.shape, SkinWork::Raise(case.depth))
+        .unwrap_err();
+    assert_eq!(e.kind, DetailErrorKind::AreasMeet);
+    let on = case.wall.part.skin_at(case.wall.at, case.wall.up).unwrap();
+    let ends = [v2(0.346784, -0.103923), v2(0.271304, 0.662368)].map(|p| on.place(p, 0.0));
+    let off = distance_to_line(e.spot().unwrap(), ends);
+    // the tool starts 0.03 mm under the surface, below the facets of the wall
+    assert!(off < 0.04, "{off}");
+    assert_eq!(SkinRun::Wall(Host::Bulge).judge(553).faults, [""; 0]);
 }
 
 #[test]

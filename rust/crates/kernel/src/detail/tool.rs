@@ -1,8 +1,11 @@
 //! A solid that reaches a little into a part or out of it, and the Booleans that join the two
 
 use super::error::{DetailError, DetailErrorKind};
-use crate::error::ShapeErrorKind::Nothing;
+use crate::budget::Limit;
+use crate::error::ShapeError;
+use crate::error::ShapeErrorKind::{Nothing, Tangled};
 use crate::faces::{END_FACE, FaceNumber, START_FACE};
+use crate::gap::Closest;
 use crate::ids::{PointId, Table, Triangle};
 use crate::mesh::height_and_normal;
 use crate::skin::turned::triangle_middle;
@@ -18,6 +21,10 @@ pub(super) const LEAST_AREA: f64 = 1e-6;
 
 /// How much of a face a Boolean may lose to rounding
 const ROUNDING: f64 = 1e-6;
+
+/// Areas of one drawing that lie nearer than this may meet, in mm. Facets of either are off by up to
+/// 0.01
+const NEAR: f64 = 0.02;
 
 /// What a cut has to leave of the low side of a tool
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -136,7 +143,7 @@ impl Tool {
 
     /// Where some faces of the tool lie in what a Boolean with the part leaves of it. The middle of
     /// the faces if they are not there
-    fn spot_in(&self, rest: Result<Solid, crate::ShapeError>, faces: &[FaceNumber]) -> V3 {
+    fn spot_in(&self, rest: Result<Solid, ShapeError>, faces: &[FaceNumber]) -> V3 {
         rest.ok()
             .and_then(|r| r.spot_on(faces))
             .or_else(|| self.solid.spot_on(faces))
@@ -153,6 +160,39 @@ impl Tool {
         self.spot_in(self.solid.cut(part), faces)
     }
 
+    /// Why a Boolean with the part failed
+    ///
+    /// No surface keeps two areas apart that nearly touch, and the Boolean only knows that something
+    /// folds. The tool knows which areas it holds, so it can name them and the place
+    fn blame(&self, e: ShapeError) -> DetailError {
+        if e.kind != Tangled {
+            return e.into();
+        }
+        match self.narrowest_gap() {
+            Ok(Some(gap)) if gap.distance < NEAR => {
+                DetailErrorKind::AreasMeet.at(gap.first + (gap.second - gap.first) * 0.5)
+            }
+            Ok(_) => e.into(),
+            Err(limit) => limit.into(),
+        }
+    }
+
+    /// Where two areas of the tool come nearest to each other, of those that are close at all
+    fn narrowest_gap(&self) -> Result<Option<Closest>, Limit> {
+        let areas = self.solid.bodies()?;
+        let mut least: Option<Closest> = None;
+        for (i, a) in areas.iter().enumerate() {
+            let room = a.bounds().grown(NEAR);
+            for b in areas[i + 1..].iter().filter(|b| room.touches(b.bounds())) {
+                let gap = a.closest_points(b)?;
+                if least.is_none_or(|l| gap.distance < l.distance) {
+                    least = Some(gap);
+                }
+            }
+        }
+        Ok(least)
+    }
+
     /// Whether a Boolean took more from some faces of the tool than rounding does
     fn lost_some(&self, faces: &[FaceNumber], made: &Solid, part: &Solid) -> bool {
         let whole = self.solid.area_of_faces(faces);
@@ -167,7 +207,7 @@ impl Tool {
     /// Adds the tool to a part. Its low faces have to end up inside the material, or something
     /// hangs in the air, and its high ones whole, or a step hides them
     pub(super) fn raise(&self, part: &Solid) -> Result<Solid, DetailError> {
-        let all = part.union(&self.solid)?;
+        let all = part.union(&self.solid).map_err(|e| self.blame(e))?;
         if Self::shows(&self.lows, &all, part) {
             return Err(DetailErrorKind::OffFace.at(self.spot_outside(&self.lows, part)));
         }
@@ -179,7 +219,7 @@ impl Tool {
 
     /// Takes the tool out of a part. Its high faces have to end up in the air
     pub(super) fn engrave(&self, part: &Solid, floor: Floor) -> Result<Solid, DetailError> {
-        let left = part.cut(&self.solid)?;
+        let left = part.cut(&self.solid).map_err(|e| self.blame(e))?;
         if Self::shows(&self.highs, &left, part) {
             return Err(DetailErrorKind::Blocked.at(self.spot_inside(&self.highs, part)));
         }
@@ -195,7 +235,7 @@ impl Tool {
             if e.kind == Nothing {
                 DetailErrorKind::OffFace.at(self.spot_outside(&self.highs, part))
             } else {
-                e.into()
+                self.blame(e)
             }
         })
     }

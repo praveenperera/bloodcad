@@ -15,7 +15,7 @@ fn build() -> Result<Design> {
         let screw = cylinder(radius: 1.5mm, height: 8mm, at: (x, y, 3.5mm))?
         body.join(post)?.cut(screw)?
     }
-    let cable = bar(from: (length / 2 - 1mm, 0mm, 20mm), to: (length / 2 + 4mm, 0mm, 20mm), radius: 6.25mm).solid()?
+    let cable = cylinder_along(from: (length / 2 - 1mm, 0mm, 20mm), to: (length / 2 + 4mm, 0mm, 20mm), radius: 6.25mm)?
     let slot = box(width: 5mm, depth: 14mm, height: 8mm, center: (-length / 2 - 1mm, 0mm, 16mm))?
     design(parts: [part("part", posts.cut(cable)?.cut(slot)?)?])
 }
