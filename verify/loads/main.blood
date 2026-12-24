@@ -184,16 +184,16 @@ fn published() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Trouble, std.sy
         peaks.push((one.clone(), each))
     }
     for (role, title) in [(Role.Chose, "rows that chose the rule"), (.Seen, "rows known before the rule"), (.Tests, "rows that test the rule")] {
-        tell(title)?
-        let pulled: Vec<(Broke, Band)> = [(one.clone(), each) for (one, each) in peaks if one.role == role && one.done != .Bent]
-        let bent: Vec<(Broke, Band)> = [(one.clone(), each) for (one, each) in peaks if one.role == role && one.done == .Bent]
-        let even: Vec<(Broke, Band)> = [(one.clone(), each) for (one, each) in evenly if one.role == role]
-        tell("  pulled, by the largest stress: ${rate(pulled).words()}\n  pulled, by the mean stress over what is left: ${rate(even).words()}\n  bent, by the largest stress: ${rate(bent).words()}")?
-        for k in 0..AROUND.len() {
-            let own: Vec<(Broke, Band)> = [(one.clone(), each) for (one, each) in around[k] if one.role == role]
-            tell("  notched or bent, by the largest mean stress within ${short(AROUND[k])} mm: ${rate(own).words()}")?
+        for (way, words) in [(false, "lines that cross, or nobody says it"), (true, "all lines one way, judged by the limit across the layers")] {
+            tell("$title, $words")?
+            tell("  pulled, by the largest stress: ${rate(kept(peaks, role, way, .Some(false))).words()}\n  pulled, by the mean stress over what is left: ${rate(kept(evenly, role, way, .None)).words()}\n  bent, by the largest stress: ${rate(kept(peaks, role, way, .Some(true))).words()}")?
+            for k in 0..AROUND.len() { tell("  with a notch, hole or bend, by the largest mean stress within ${short(AROUND[k])} mm: ${rate(kept(around[k], role, way, .None)).words()}")? }
         }
     }
     0
+}
+/// The rows of one role with lines one way or not, and only those that were bent or pulled if `is_bent` says so
+fn kept(all: [(Broke, Band)], role: Role, is_one_way: bool, is_bent: Option<bool>) -> Vec<(Broke, Band)> {
+    [(one.clone(), each) for (one, each) in all if one.role == role && (one.lines == .OneWay) == is_one_way && (is_bent ?? (one.done == .Bent)) == (one.done == .Bent)]
 }
 fn Band.words(b: Band) -> str { if b.high < 1.0 { "below 1" } else { "${short(b.low.round())} to ${short(b.high.round())}" } }
