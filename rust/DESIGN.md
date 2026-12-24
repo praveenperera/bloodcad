@@ -14,8 +14,9 @@ repository stay as the reference that results are compared with.
 | `strength` | whether a printed part holds a load, and the types for what is known about a filament | `units`, `kernel` |
 | `filaments` | which products there are, and what was measured on them, with its data. See `docs/filaments.md` | `units`, `strength` |
 | `filaments-update` | makes and checks the data of `filaments` | `filaments` |
-| `bloodcad` (SDK) | typed geometry, sizes, printers and fits, designs, requirements, verification, files | `units`, `kernel`, `files`, `check`, `strength` |
+| `bloodcad` (SDK) | typed geometry, sizes, printers and fits, designs, requirements, verification, files, pictures of a design | `units`, `kernel`, `files`, `check`, `strength`, `view` |
 | `check` | reads finished files and judges them against facts | nothing here, on purpose |
+| `view` | pictures of parts as PNG files, and the program that draws them | `kernel`, `files` |
 | `compare` | compares the exports of two engines, and exports with frozen results of the reference | `check` |
 | `lang` | syntax, types, evaluator, diagnostics | `units`, `bloodcad` |
 | `cli` | the `bloodcad` command | all |
@@ -49,7 +50,8 @@ requirement and no verdict: if a model needs one, it goes into the SDK, where Ru
   with `Budget::run(|| ..)`, and the language always does
 - Long runs that need nothing from each other go on several threads: the checks of each part and each pair of parts, the pieces of
   a split part, the halves of a long join, and packing files. Only `in_parallel` of the kernel does that. It takes the budget along
-  and keeps the order of the answers, so any number of threads gives the same bytes
+  and keeps the order of the answers, so any number of threads gives the same bytes. A thread that waits for the others puts its
+  own budget aside, since it can take on work of another caller meanwhile
 
 ### What the SDK offers to a model
 
@@ -71,8 +73,10 @@ Rust models and the language call the same functions. The language takes its typ
 ## Faults
 
 `Fault { code, subject, reason, place, measured, required, hints }`. `code` is an enum with a stable text form, `place` a
-point in the part, `measured` and `required` are quantities. Every hint is something the reader can do. The language adds
-the span in the source and the chain of calls. JSON output has the same fields.
+point in the part, `measured` and `required` are quantities. A limit that was computed goes through `AtMost` or `AtLeast`
+(`Fault::at_most`, `at_least`), which round it to the side that works, so what a text names is not refused when somebody types
+it. Every hint is something the reader can do. The language adds the span in the source and the chain of calls. JSON output has
+the same fields.
 
 A model can `match` on a fault by its code and go on. A fault of the budget is no such value: it ends the run, so no model can
 hide that a limit was reached.
@@ -104,6 +108,9 @@ Inputs (declared sizes with ranges) + Printer
 - 3MF files, STL files and `parts.json` are those of the Blood packages, entry by entry, with the same sine and cosine in both.
   Only the compressed bytes of an archive differ, as another library packs them. With its own sine and cosine, Blood has
   points in turned parts that lie up to 0.00001 mm elsewhere
+- An export draws the design too. The pictures come from the same solids as the files, and what they show as wrong is a note and
+  no answer: the checks decide. No picture stands in the way of the other files: they are `File::spare`, so one that cannot be
+  drawn, has no room on the disk or was changed by somebody stays out alone, and the report does not count them
 - A folder of files holds the digest, and the hash of each file. `Design::files_in` compares them later. With
   the hidden list of the folder it tells files of another design or state, or that are gone, from files that somebody changed,
   and names them all. It refuses only a folder that nobody can judge

@@ -13,7 +13,7 @@ use crate::catalog::Catalog;
 use crate::contents::Contents;
 use crate::filament::{Bars, Fact, Filament, FilamentError, Of, What};
 use crate::layers::{Layers, layers};
-use crate::outlook::{Lacks, Outlook, Question, outlook};
+use crate::outlook::{Lacks, Outlook, Question, Today, outlook, today};
 use crate::published::Kind;
 
 /// How bars were pulled, as far as limits tell it apart
@@ -325,6 +325,9 @@ impl fmt::Display for Report<'_> {
             enough,
         } = self;
         writeln!(f, "{}", filament.selection())?;
+        for warning in filament.profile().warnings() {
+            writeln!(f, "Warning: {warning}")?;
+        }
         if let Contents::More(more) = filament.contents() {
             let more = more.join(", ");
             writeln!(
@@ -463,6 +466,14 @@ fn write_fact(f: &mut fmt::Formatter<'_>, fact: &Fact, source: usize) -> fmt::Re
             Known::NotSaid => f.write_str(" (the source does not say what ± means)")?,
         }
     }
+    if let Some(larger) = &fact.larger {
+        write!(
+            f,
+            ", and {} in its {}, of which the larger ± counts",
+            larger.result.numbers(),
+            larger.edition
+        )?;
+    }
     write!(f, ", {made}")?;
     if let Known::Is(conditioning) = &fact.conditioning {
         write!(f, ", before the test {conditioning}")?;
@@ -598,6 +609,8 @@ pub struct Totals {
     pub take_water: usize,
     /// For how many products each kind of question can be answered, and what the others lack
     pub outlook: BTreeMap<Question, Outlook>,
+    /// Which products get an answer today, and which only have the strengths
+    pub today: Today,
     /// Strength along the layers and across them, wherever somebody tested both on the same plastic
     pub layers: Vec<Layers>,
 }
@@ -609,6 +622,7 @@ impl Totals {
         let mut totals = Self {
             products: catalog.products().len(),
             outlook: outlook()?,
+            today: today()?,
             layers: layers()?,
             ..Self::default()
         };
@@ -661,11 +675,28 @@ impl fmt::Display for Totals {
             take_water,
             layers,
             outlook,
+            today,
         } = self;
         writeln!(
             f,
             "{products} products, {with_a_value} of them with a value"
         )?;
+        for (what, own) in [
+            ("with strengths in both directions", &today.strong_both_ways),
+            (
+                "that answer a question today, as they have a stiffness too",
+                &today.answered,
+            ),
+        ] {
+            writeln!(
+                f,
+                "products {what}, for a load of a moment on a part that was not treated: {}",
+                own.len()
+            )?;
+            for product in own {
+                writeln!(f, "  {product}")?;
+            }
+        }
         for ((what, way, is_printed), count) in by_kind {
             let bars = match is_printed {
                 true => "printed bars",

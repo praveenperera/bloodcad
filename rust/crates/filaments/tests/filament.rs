@@ -1,17 +1,22 @@
 //! One chosen filament on its way to the strength solver: what it takes along, and what it never may
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use std::thread;
 
 use bloodcad_filaments::{
     Bars, Catalog, Confirmed, Conflict, Contents, Direction, Fact, Filament, FilamentError, Kind,
     Lacks, Of, Process, Question, Supplement, Tested, Totals, UsersFile, Way, What, layers,
-    outlook,
+    outlook, today,
 };
+use bloodcad_kernel::{BoxPosition, Direction as Up, block, v3};
 use bloodcad_strength::{
-    Assumption, Gap, Known, Lasts, LineWay, Lines, Measurement, Need, ProfileKind, Property,
-    Pulled, Reading, Service, Specimen, Temperature, Treated, Unfit, Values, Water, WhoseData,
+    Ask, Assumption, Endured, Gap, Known, Lasts, LineWay, Lines, Load, Measurement, Need, Outcome,
+    Place, Print, PrintSettings, Profile, ProfileKind, Property, Pulled, Question as Asked,
+    Reading, Service, Specimen, Stacked, Supports, Temperature, Treated, Unfit, Values, Verdict,
+    Warning, Water, WhoseData,
 };
-use bloodcad_units::{Positive, Time};
+use bloodcad_units::{Force, Length, Positive, Pressure, Time};
 
 fn catalog() -> &'static Catalog {
     Catalog::bundled().expect("the snapshot is whole")
@@ -123,7 +128,7 @@ fn a_value_of_the_line_never_becomes_a_test_of_a_color() {
         .report()
         .to_string();
     assert!(
-        shown.contains("49.8 ± 0.4 MPa (the source does not say what ± means), printed bars, measured on the line, not on one color"),
+        shown.contains("49.8 ± 0.4 MPa (the source does not say what ± means), printed bars, before the test at room temperature for 24 h, measured on the line, not on one color"),
         "{shown}"
     );
 }
@@ -400,12 +405,12 @@ fn own_bars(product: &str) -> String {
 
 #[test]
 fn own_bars_count_for_their_color_and_are_marked() {
-    let black = r#"{"catalog": "polylite/PLA/pla_pro", "variant": "black"}"#;
+    let black = r#"{"catalog": "elegoo/PLA/pla_pro", "variant": "black"}"#;
     let text = own_bars(black).replacen(r#""treated": "not said""#, r#""treated": "no""#, 1);
     let file = UsersFile::read("bars.json", &text).unwrap();
     let choose = |variant| {
         Filament::choose(
-            "polylite/PLA/pla_pro",
+            "elegoo/PLA/pla_pro",
             Some(variant),
             std::slice::from_ref(&file),
         )
@@ -463,7 +468,7 @@ fn own_bars_count_for_their_color_and_are_marked() {
     );
     // without the file there is nothing of a user
     assert!(matches!(
-        filament("polylite/PLA/pla_pro", Some("black"))
+        filament("elegoo/PLA/pla_pro", Some("black"))
             .profile()
             .kind(),
         ProfileKind::Published(_)
@@ -627,20 +632,21 @@ fn every_choice_has_its_own_id() {
 #[test]
 fn the_totals_are_those_of_the_guide() {
     let totals = Totals::count().unwrap();
-    assert_eq!((totals.products, totals.with_a_value), (2324, 131));
+    assert_eq!((totals.products, totals.with_a_value), (2324, 132));
     assert_eq!(
         (
             totals.in_layers.enough.len(),
             totals.across_layers.enough.len()
         ),
-        (12, 12)
+        (19, 19)
     );
-    // 41 have a value across the layers, and 30 others a strength without a direction
+    // 42 have a value across the layers, 30 others a strength without a direction, and 19 only bars pulled in the
+    // layers, which are no weaker and so lower what is left across them
     assert_eq!(
         totals.across_layers.short_of.values().sum::<usize>(),
-        41 - 12 + 30
+        42 - 19 + 30 + 19
     );
-    assert_eq!(totals.conflicts.len(), 28);
+    assert_eq!(totals.conflicts.len(), 30);
     let yields = catalog().products().iter().flat_map(|p| &p.mechanical);
     assert_eq!(
         yields.filter(|v| v.property == Kind::YieldStrength).count(),
@@ -673,6 +679,223 @@ fn a_treatment_and_water_are_told_apart() {
     assert_eq!(water, Known::Is(Water::Dry));
     let not_annealed = state("bambu_lab/PPA/ppa_cf", "bambu_lab/PPA/ppa_cf#7");
     assert_eq!(not_annealed, (Known::Is(Treated::No), Known::NotSaid));
+}
+
+/// Other editions of the sheets say that the bars only rested. All of them are named, with what they contradict
+#[test]
+fn other_editions_of_a_sheet_tell_the_treatment() {
+    let limits = |path: &str| {
+        let filament = filament(path, None);
+        let profile = filament.profile();
+        let along = profile.strength_in_layers(Lines::Crossed, &MOMENT).unwrap();
+        (along.carries(), ends(&filament, &MOMENT).0)
+    };
+    assert_eq!(limits("polylite/PLA/pla_pro"), (true, 24.3));
+    assert_eq!(limits("polylite/PLA/cospla_version_a"), (true, 11.1));
+    assert_eq!(limits("polylite/PLA/cospla_version_b"), (true, 24.3));
+    assert_eq!(limits("polysonic/PLA/pla_pro"), (true, 21.3));
+    assert_eq!(limits("polysonic/PLA/pla"), (true, 21.6));
+    let pc = filament("polylite/PC/pc", None);
+    assert_eq!(pc.lacks(Question::Along), Lacks::AWordOnTreatment);
+
+    let b = filament("polylite/PLA/cospla_version_b", None);
+    let strength = b.facts().iter().find(|f| f.printed == "49.8 ± 0.4 MPa");
+    let Some(Values::Average {
+        spread: Known::Is(spread),
+        ..
+    }) = &strength.unwrap().stress
+    else {
+        panic!("{strength:?}")
+    };
+    assert_eq!(spread.by().in_mpa(), 0.9);
+    let source = &b.profile().measurements()[0].source;
+    assert_eq!(
+        source.document,
+        "Polymaker, PolyLite CosPLA A and B Technical Data Sheet, with its older edition V5.3 and its newer edition V5.5"
+    );
+    let shown = b.report().to_string();
+    for says in [
+        "49.8 ± 0.4 MPa (the source does not say what ± means), and 49.8 ± 0.9 MPa in its newer edition V5.5, of which the larger ± counts",
+        "heat of the nozzle 230 °C now, 210 °C in V5.3, 230 °C in V5.5; heat of the bed 50 °C now, 25 °C in V5.3",
+    ] {
+        assert!(shown.contains(says), "{shown}");
+    }
+    let shown = filament("polylite/PETG/petg", None).report().to_string();
+    let kept = "which the maker does not serve any more, in the copy of 2025-07-28 at https://web.archive.org/web/20250728121415/https://polymaker.com/";
+    assert!(shown.contains(kept), "{shown}");
+}
+
+/// Nobody knows which of the settings are right, so every decision shows all of them. It changes no limit
+#[test]
+fn what_editions_contradict_is_shown_with_every_answer() {
+    let shown = |path: &str| {
+        let filament = filament(path, None);
+        let mut warnings = filament.profile().warnings().iter();
+        let found = warnings.find_map(|w| match w {
+            Warning::EditionsDiffer(differ) => {
+                Some(differ.iter().map(ToString::to_string).collect::<Vec<_>>())
+            }
+            _ => None,
+        });
+        let report = filament.report().to_string();
+        assert!(
+            report.contains("\nWarning: editions of the data sheet give the same results and contradict each other"),
+            "{report}"
+        );
+        found.unwrap()
+    };
+    let top = "layers at the top and the bottom 3 now, 4 in V5.3";
+    assert_eq!(
+        shown("polylite/PLA/pla"),
+        [
+            "heat of the nozzle 230 °C now, 205 °C in V5.3",
+            "heat of the bed 50 °C now, 40 °C in V5.3",
+            top
+        ]
+    );
+    assert_eq!(shown("polylite/PETG/petg"), [top]);
+    assert_eq!(
+        shown("polylite/PC/pc"),
+        [
+            "heat of the nozzle 260 °C now, 255 °C in V5.3",
+            top,
+            "heat of the air 90 °C now, 80 °C in V5.3"
+        ]
+    );
+    // the slow and the fast bars have the same bed, which is told once
+    assert_eq!(
+        shown("polysonic/PLA/pla"),
+        ["heat of the bed 50 °C now, 25 °C in V5.3"]
+    );
+
+    let pla = filament("polylite/PLA/pla", None);
+    let bars = &pla.profile().measurements()[0].specimen;
+    let Known::Is(Specimen::Printed(settings)) = bars else {
+        panic!("{bars:?}")
+    };
+    assert_eq!(settings.nozzle, Known::NotSaid);
+    let with_one = catalog().products().iter().filter(|p| {
+        let filament = filament(&p.path, None);
+        let mut warnings = filament.profile().warnings().iter();
+        warnings.any(|w| matches!(w, Warning::EditionsDiffer(_)))
+    });
+    assert_eq!(with_one.count(), 9);
+}
+
+/// Whoever names the heat of the nozzle gets no answer from bars whose editions contradict each other on it, whichever
+/// of the two it is. What all editions say still fits
+#[test]
+fn a_setting_that_editions_contradict_fits_no_named_one() {
+    let own = filament("polylite/PLA/pla_pro", None);
+    let own = own.profile();
+    let mut all = own.measurements().to_vec();
+    let of_series = all
+        .iter()
+        .find(|m| matches!(m.property, Property::Strength(Pulled::AcrossLayers, _)));
+    let of_series = of_series.unwrap().clone();
+    // nobody made this test, and only one of a load that stays asks for the way of printing
+    let test = Endured {
+        stress: Positive::new(Pressure::mpa(10.0)).unwrap(),
+        time: Positive::new(Time::minutes(120.0)).unwrap(),
+        outcome: Outcome::Held,
+    };
+    all.push(Measurement {
+        property: Property::Endured(Pulled::AcrossLayers, test),
+        bars: Known::Is(3),
+        temperature: Known::Is(Temperature::ROOM),
+        ..of_series
+    });
+    let profile = Profile::new(own.id(), own.kind().clone(), all).unwrap();
+    let carries = |way: PrintSettings| {
+        let service = Service { way, ..stays(1.0) };
+        let limit = profile.strength_across_layers(&service);
+        limit.is_ok_and(|limit| limit.carries())
+    };
+    let named = |what: &str| Known::Is(what.to_string());
+    let none = PrintSettings::NOT_SAID;
+    assert!(carries(none.clone()));
+    assert!(carries(PrintSettings {
+        walls: named("2"),
+        ..none.clone()
+    }));
+    for heat in ["230 °C", "210 °C"] {
+        assert!(
+            !carries(PrintSettings {
+                nozzle: named(heat),
+                ..none.clone()
+            }),
+            "{heat}"
+        );
+    }
+    for heat in ["50 °C", "25 °C"] {
+        assert!(
+            !carries(PrintSettings {
+                bed: named(heat),
+                ..none.clone()
+            }),
+            "{heat}"
+        );
+    }
+}
+
+/// Two products whose maker sells a weaker recipe under nearly the same name. Whoever chooses them has to see it, and it
+/// is no reason against an answer
+#[test]
+fn a_product_that_was_replaced_carries_a_warning() {
+    let warnings = |path: &str, variant: Option<&str>| {
+        let filament = filament(path, variant);
+        let shown = filament.report().to_string();
+        let all = filament.profile().warnings().iter();
+        let all: Vec<String> = all.map(ToString::to_string).collect();
+        for warning in &all {
+            assert!(shown.contains(&format!("Warning: {warning}\n")), "{shown}");
+        }
+        all
+    };
+    let wiki = "https://wiki.polymaker.com/polymaker-products/polymaker-filaments/prime-materials/functional-pla";
+    let [replaced, melt, _] = &warnings("polylite/PLA/pla_pro", Some("black"))[..] else {
+        panic!("three warnings")
+    };
+    assert_eq!(
+        replaced,
+        &format!(
+            "only for spools with the name Polymaker PolyLite PLA Pro. Its maker replaces it by Polymaker™ PLA Pro, which is \
+             another recipe and weaker: along the layers 39.9 MPa in place of 49.8, across the layers 25.4 MPa in place of 36.5 \
+             ({wiki}/polymaker-tm-pla-pro-new)"
+        )
+    );
+    assert!(
+        melt.starts_with("the melt index is 15.5 g/10 min now and 6 in the older edition V5.3, with the same strengths"),
+        "{melt}"
+    );
+    assert_eq!(
+        warnings("polysonic/PLA/pla_pro", None)[..1],
+        [format!(
+            "only for spools with the name Polymaker PolySonic PLA Pro. Its maker replaces it by Polymaker™ PLA Pro, which is \
+             another recipe and weaker: along the layers 39.9 MPa in place of 41.2 or 39.3, across the layers 25.4 MPa in \
+             place of 33.6 or 31.9 ({wiki}/polysonic-tm-pla-pro)"
+        )]
+    );
+
+    // the new one has its own values and no answer, since its sheet does not say what was done to the bars
+    let new = filament("polymaker/PLA/polymaker_pla_pro", None);
+    assert!(new.profile().warnings().is_empty());
+    assert_eq!(
+        strengths(&new)
+            .iter()
+            .map(|(_, mpa)| *mpa)
+            .collect::<Vec<_>>(),
+        [39.93, 25.39]
+    );
+    for question in [Question::Along, Question::Across, Question::Bends] {
+        assert_eq!(new.lacks(question), Lacks::AWordOnTreatment);
+    }
+    let with_a_warning = catalog().products().iter().filter(|p| {
+        let filament = filament(&p.path, None);
+        let mut warnings = filament.profile().warnings().iter();
+        warnings.any(|w| matches!(w, Warning::Replaced { .. }))
+    });
+    assert_eq!(with_a_warning.count(), 2);
 }
 
 #[test]
@@ -804,7 +1027,7 @@ fn prints_are_the_weakest_across_their_layers_wherever_somebody_tested_both() {
     let all = layers().unwrap();
     let pulls = all.iter().filter(|l| l.what == What::Strength).count();
     let bends = all.iter().filter(|l| l.what == What::BendingStrength);
-    assert_eq!((pulls, bends.count(), all.len()), (53, 19, 72));
+    assert_eq!((pulls, bends.count(), all.len()), (54, 22, 76));
     let stronger: Vec<String> = all
         .iter()
         .filter(|l| !l.is_weakest_across())
@@ -838,34 +1061,121 @@ fn the_guide_says_which_single_test_helps() {
         let others: Vec<_> = others.map(|(l, products)| (*l, products.len())).collect();
         (one.lacking(Lacks::Nothing).len(), others)
     };
-    let word = (Lacks::AWordOnTreatment, 9);
-    let treated = (Lacks::UntreatedBars, 12);
-    let along = vec![word, treated, (Lacks::PullAlong, 2291)];
-    assert_eq!(of(Question::Along), (12, along));
-    // the sheets of Overture have no stiffness across the layers and do not say how the lines ran
-    let bends = vec![word, (Lacks::UntreatedBars, 11), (Lacks::PullAlong, 2303)];
-    assert_eq!(of(Question::Bends), (1, bends));
-    let across = vec![word, treated, (Lacks::PullAcross, 2291)];
-    assert_eq!(of(Question::Across), (12, across));
-    let stays = |test| vec![(test, 12), (Lacks::TwoTests, 2312)];
+    let word = (Lacks::AWordOnTreatment, 2);
+    let treated = (Lacks::UntreatedBars, 11);
+    let along = vec![word, treated, (Lacks::PullAlong, 2292)];
+    assert_eq!(of(Question::Along), (19, along));
+    // of the sheets of Overture only those of PETG have a stiffness across the layers, and none says how the lines ran
+    let bends = vec![word, (Lacks::UntreatedBars, 10), (Lacks::PullAlong, 2301)];
+    assert_eq!(of(Question::Bends), (11, bends));
+    let across = vec![word, treated, (Lacks::PullAcross, 2292)];
+    assert_eq!(of(Question::Across), (19, across));
+    let stays = |test| vec![(test, 19), (Lacks::TwoTests, 2305)];
     let along = (0, stays(Lacks::StayAlong));
     assert_eq!(of(Question::AlongForAnHour), along);
     let across = (0, stays(Lacks::StayAcross));
     assert_eq!(of(Question::AcrossForAnHour), across);
 
-    // one question to Polymaker is worth nine products, so they are named
+    // one question to Polymaker is worth a product each, so they are named
     let ask = all[&Question::Across].lacking(Lacks::AWordOnTreatment);
     assert_eq!(ask, all[&Question::Along].lacking(Lacks::AWordOnTreatment));
-    let maker = |path: &String| catalog().product(path).unwrap().maker.parent.as_deref();
-    assert!(
-        ask.iter().all(|path| maker(path) == Some("Polymaker")),
-        "{ask:?}"
-    );
+    assert_eq!(ask, ["polylite/PC/pc", "polymaker/PLA/polymaker_pla_pro"]);
     let shown = Totals::count().unwrap().to_string();
     assert!(
         shown.contains("one question to the maker would settle\n    polylite/"),
         "{shown}"
     );
+}
+
+/// The products of the guide that somebody can use today, asked with a peg that is pulled up by its end. The solver
+/// needs a stiffness for every part, so strengths in both directions are not enough
+#[test]
+fn a_question_is_answered_for_the_products_of_the_guide_and_no_others() {
+    let today = today().unwrap();
+    assert_eq!(
+        today.answered,
+        [
+            "bambu_lab/PPS/pps_cf",
+            "overture/PETG/petg",
+            "overture/PETG/petg_refill",
+            "polylite/PETG/petg",
+            "polylite/PLA/cospla_version_a",
+            "polylite/PLA/cospla_version_b",
+            "polylite/PLA/pla",
+            "polylite/PLA/pla_cf",
+            "polylite/PLA/pla_pro",
+            "polysonic/PLA/pla",
+            "polysonic/PLA/pla_pro",
+        ]
+    );
+    let is_answered = |path: &String| today.answered.contains(path);
+    let only_strong: Vec<_> = (today.strong_both_ways.iter())
+        .filter(|path| !is_answered(path))
+        .collect();
+    assert_eq!(
+        only_strong,
+        [
+            "overture/ASA/asa",
+            "overture/PLA/easy",
+            "overture/PLA/matte_pla",
+            "overture/PLA/pla",
+            "overture/PLA/pla_refill",
+            "overture/PLA/pla_rock",
+            "overture/PLA/professional",
+            "overture/PLA/super",
+        ]
+    );
+
+    let peg = block(v3(10.0, 10.0, 10.0), BoxPosition::Center(v3(0.0, 0.0, 5.0))).unwrap();
+    let peg = Arc::new(peg);
+    let size = |mm: f64| Positive::new(Length::mm(mm)).unwrap();
+    let verdict = |path: &str| {
+        let load = Load {
+            force: Positive::new(Force::newtons(1.0)).unwrap(),
+            toward: Up::Z,
+            on: vec![Place::Face {
+                at: v3(0.0, 0.0, 10.0),
+            }],
+        };
+        let supports = Supports {
+            held: vec![Place::Face {
+                at: v3(0.0, 0.0, 0.0),
+            }],
+            against: Vec::new(),
+        };
+        let print = Print {
+            stacked: Stacked::Along(Up::Z),
+            lines: Lines::Crossed,
+            walls: 3,
+            line_width: size(0.4),
+            lids: size(0.8),
+            filled: 1.0,
+        };
+        let profile = Arc::new(filament(path, None).profile().clone());
+        let asked = Asked::new(
+            &peg,
+            Ask::Carries(vec![load]),
+            supports,
+            MOMENT,
+            print,
+            &profile,
+        );
+        asked.unwrap().answer().verdict()
+    };
+    // the solver works for seconds on what it cannot support, so some are asked side by side
+    let check = |path: &String| {
+        let expected = match is_answered(path) {
+            true => Verdict::Holds,
+            false => Verdict::NotSupported,
+        };
+        assert_eq!(verdict(path), expected, "{path}");
+    };
+    let paths = &today.strong_both_ways;
+    thread::scope(|scope| {
+        for first in 0..4 {
+            scope.spawn(move || paths.iter().skip(first).step_by(4).for_each(check));
+        }
+    });
 }
 
 /// What the data hold for a load of a moment across the layers, judged here by hand after the rules in the guide. The
@@ -893,14 +1203,14 @@ fn the_guide_counts_what_the_data_hold() {
             m.temperature != Known::NotSaid || m.method.said().is_some_and(sets_heat)
         };
         let is_enough = |f: &&&Fact| {
-            let spread = |v: &Values<_>| {
-                matches!(
-                    v,
-                    Values::Average {
-                        spread: Known::Is(_),
-                        ..
-                    }
-                )
+            // no source says what its ± is, and as the error of five bars it has to leave something too
+            let spread = |v: &Values<Pressure>| match v {
+                Values::Average {
+                    of,
+                    spread: Known::Is(spread),
+                    ..
+                } => of.get().in_mpa() > 3.0 * 5_f64.sqrt() * spread.by().in_mpa(),
+                _ => false,
             };
             f.of == Of::TheLine
                 && f.confirmed.is_found()
@@ -930,10 +1240,10 @@ fn the_guide_counts_what_the_data_hold() {
         *counts.entry(name).or_insert(0) += 1;
     }
     let expected = [
-        ("enough", 12),
-        ("treatment not said", 9),
-        ("for treated parts", 12),
-        ("too little", 8),
+        ("enough", 19),
+        ("treatment not said", 2),
+        ("for treated parts", 11),
+        ("too little", 10),
     ];
     assert_eq!(counts, BTreeMap::from(expected));
 }

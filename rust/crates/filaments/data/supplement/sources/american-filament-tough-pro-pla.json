@@ -34,9 +34,7 @@
     "bars": "not said",
     "test_celsius": "not said",
     "humidity_percent": "not said",
-    "reading": "printed",
-    "found": "Mechanical properties, column YX",
-    "note": "It lies flat too, but across the bed, and is weaker than the XY bar of the catalog"
+    "reading": "printed"
   },
   "records": [
     {
@@ -47,7 +45,9 @@
         "kind": "strength",
         "unit": "MPa",
         "unnamed": 32
-      }
+      },
+      "found": "Mechanical properties, column YX",
+      "note": "It lies flat too, but across the bed, and is weaker than the XY bar of the catalog"
     },
     {
       "id": "yx-stiffness",
@@ -57,7 +57,9 @@
         "kind": "stiffness",
         "unit": "MPa",
         "unnamed": 2447
-      }
+      },
+      "found": "Mechanical properties, column YX",
+      "note": "It lies flat too, but across the bed, and is weaker than the XY bar of the catalog"
     },
     {
       "id": "yx-bending-strength",
@@ -67,7 +69,9 @@
         "kind": "bending strength",
         "unit": "MPa",
         "unnamed": 49
-      }
+      },
+      "found": "Mechanical properties, column YX",
+      "note": "It lies flat too, but across the bed, and is weaker than the XY bar of the catalog"
     },
     {
       "id": "yx-bending-stiffness",
@@ -77,7 +81,57 @@
         "kind": "bending stiffness",
         "unit": "MPa",
         "unnamed": 1979
-      }
+      },
+      "found": "Mechanical properties, column YX",
+      "note": "It lies flat too, but across the bed, and is weaker than the XY bar of the catalog"
+    },
+    {
+      "id": "xy-stiffness",
+      "direction": "in the layers",
+      "standard": "ASTM D638",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "unnamed": 2865
+      },
+      "found": "Mechanical properties, column XY",
+      "note": "The catalog has the strengths of this column and not this value"
+    },
+    {
+      "id": "zx-stiffness",
+      "direction": "across the layers",
+      "standard": "ASTM D638",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "unnamed": 2477
+      },
+      "found": "Mechanical properties, column ZX",
+      "note": "The catalog has the strengths of this column and not this value"
+    },
+    {
+      "id": "xy-bending-stiffness",
+      "direction": "in the layers",
+      "standard": "ASTM D790",
+      "measured": {
+        "kind": "bending stiffness",
+        "unit": "MPa",
+        "unnamed": 2414
+      },
+      "found": "Mechanical properties, column XY",
+      "note": "The catalog has the strengths of this column and not this value"
+    },
+    {
+      "id": "zx-bending-stiffness",
+      "direction": "across the layers",
+      "standard": "ASTM D790",
+      "measured": {
+        "kind": "bending stiffness",
+        "unit": "MPa",
+        "unnamed": 2352
+      },
+      "found": "Mechanical properties, column ZX",
+      "note": "The catalog has the strengths of this column and not this value"
     }
   ],
   "catalog_bars": [

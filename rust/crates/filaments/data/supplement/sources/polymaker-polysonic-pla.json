@@ -146,5 +146,72 @@
       "found": "Mechanical properties, classic speed, and how to make specimens; one cell of the table names the standard for both directions",
       "note": "3 layers at the top and the bottom. The drawings show a flat and an upright bar, and no pattern of lines"
     }
+  ],
+  "shapes": {
+    "pull_mm": {"length": 150, "between_ends": 114, "narrow_length": 80, "width": 20, "narrow_width": 10, "radius": 25, "thickness": 4},
+    "bend_mm": {"length": 80, "between_supports": 60, "width": 10, "thickness": 4}
+  },
+  "editions": [
+    {
+      "id": "v5.3",
+      "age": "older",
+      "address": "https://polymaker.com/wp-content/uploads/lana-downloads/PolySonic-PLA-EN_V5.3-TDS.pdf",
+      "kept_copy": {
+        "address": "https://web.archive.org/web/20250817164406/https://polymaker.com/wp-content/uploads/lana-downloads/PolySonic-PLA-EN_V5.3-TDS.pdf",
+        "taken_on": "2025-08-17",
+        "digest": "VT4NFUS6T6EQJMNMCGM2BC6FLIHGTGLI"
+      },
+      "revision": "V5.3",
+      "read_on": "2026-12-24",
+      "standard_of_pulls": "ISO 527, GB/T 1040",
+      "standard_of_bends": "ISO 178, GB/T 9341",
+      "shapes": {
+        "pull_mm": {"length": 150, "between_ends": 114, "narrow_length": 80, "width": 20, "narrow_width": 10, "radius": 25, "thickness": 4},
+        "bend_mm": {"length": 80, "between_supports": 60, "width": 10, "thickness": 4}
+      },
+      "bars": [
+        {
+          "of": "bars",
+          "print": {
+            "printer": "not said", "nozzle_mm": 0.4, "layer_mm": 0.2, "walls": 2, "infill_percent": 100, "pattern": "not said",
+            "raster": "not said", "nozzle_celsius": 210, "bed_celsius": 25, "speed_mm_s": 46.7
+          },
+          "conditioning": "at room temperature for 24 h",
+          "treated": "no",
+          "results": [
+            {"property": "tensile_modulus", "direction": "XY", "unit": "MPa", "average": 2878.3, "plus_minus": 74.3},
+            {"property": "tensile_modulus", "direction": "Z", "unit": "MPa", "average": 2689.8, "plus_minus": 92},
+            {"property": "tensile_strength", "direction": "XY", "unit": "MPa", "average": 46, "plus_minus": 0.5},
+            {"property": "tensile_strength", "direction": "Z", "unit": "MPa", "average": 37.3, "plus_minus": 0.7},
+            {"property": "elongation_at_break", "direction": "XY", "unit": "%", "average": 21.5, "plus_minus": 5.02},
+            {"property": "elongation_at_break", "direction": "Z", "unit": "%", "average": 4.2, "plus_minus": 2},
+            {"property": "flexural_modulus", "direction": "XY", "unit": "MPa", "average": 2868.2, "plus_minus": 78.4},
+            {"property": "flexural_strength", "direction": "XY", "unit": "MPa", "average": 76.5, "plus_minus": 0.9},
+            {"property": "impact_strength_notched", "direction": "XY", "unit": "kJ/m2", "average": 6.1, "plus_minus": 0.6}
+          ],
+          "found": "Mechanical properties, classic speed. How to make specimens: all bars rested at room temperature for 24 h before the test",
+          "note": "3 layers at the top and the bottom"
+        },
+        {
+          "of": "records",
+          "print": {
+            "printer": "not said", "nozzle_mm": 0.4, "layer_mm": 0.2, "walls": 2, "infill_percent": 100, "pattern": "not said",
+            "raster": "not said", "nozzle_celsius": 230, "bed_celsius": 25, "speed_mm_s": 300
+          },
+          "conditioning": "at room temperature for 24 h",
+          "treated": "no",
+          "results": [
+            {"property": "tensile_modulus", "direction": "XY", "unit": "MPa", "average": 2649.7, "plus_minus": 78.3},
+            {"property": "tensile_modulus", "direction": "Z", "unit": "MPa", "average": 2433.4, "plus_minus": 79.4},
+            {"property": "tensile_strength", "direction": "XY", "unit": "MPa", "average": 43.9, "plus_minus": 0.4},
+            {"property": "tensile_strength", "direction": "Z", "unit": "MPa", "average": 32.4, "plus_minus": 0.4},
+            {"property": "flexural_modulus", "direction": "XY", "unit": "MPa", "average": 2797.9, "plus_minus": 40.7},
+            {"property": "flexural_strength", "direction": "XY", "unit": "MPa", "average": 71.4, "plus_minus": 0.6}
+          ],
+          "found": "Mechanical properties, high speed. How to make specimens: all bars rested at room temperature for 24 h before the test",
+          "note": "3 layers at the top and the bottom"
+        }
+      ]
+    }
   ]
 }

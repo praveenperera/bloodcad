@@ -13,6 +13,7 @@ use crate::gap::{Gap, UnfitData, way};
 use crate::limit::{Limit, Stiffness};
 use crate::profile::{Profile, ProfileKind};
 use crate::question::{Lasts, Lines, Question, Stacked};
+use crate::warning::Warning;
 
 /// What gives first at a place
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -423,6 +424,12 @@ impl Answer {
     /// The filament that it is about
     pub fn profile(&self) -> &Arc<Profile> {
         &self.profile
+    }
+
+    /// What has to be shown with the verdict, whatever it says: that the spool may be another plastic, or that the
+    /// numbers are in doubt
+    pub fn warnings(&self) -> &[Warning] {
+        self.profile.warnings()
     }
 
     /// The safety that counts

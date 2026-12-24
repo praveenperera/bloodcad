@@ -4,7 +4,7 @@ use std::fmt;
 use std::ops::Deref;
 
 use bloodcad_files::FilePlace;
-use bloodcad_kernel::{Limit, Place, ShapeError, ShapeErrorKind};
+use bloodcad_kernel::{AtLeast, AtMost, Limit, Place, ShapeError, ShapeErrorKind};
 use bloodcad_units::{NotPositive, Quantity};
 
 use crate::point::{Point2, Point3};
@@ -160,6 +160,8 @@ codes! {
     EmptyList = "empty_list",
     /// The solid has no face with this name
     UnknownFaceName = "unknown_face_name",
+    /// A feature is of another kind than the step works on, such as a round where a hole is needed
+    OtherFeature = "other_feature",
     /// The outline of a named shape has another number of sides than the name says
     OtherSides = "other_sides",
     /// Nothing is left of the face with this name
@@ -212,7 +214,7 @@ codes! {
     BadPath = "bad_path",
     /// A move stretches a shape that is given by distances
     Stretched = "stretched",
-    /// The rows of a free surface have different lengths, lie on each other, or are too few
+    /// The rows of a surface have different lengths, lie on each other, or are too few
     BadRows = "bad_rows",
     /// The degrees, weights or knots of a free surface do not fit its control points
     BadControls = "bad_controls",
@@ -234,7 +236,8 @@ codes! {
     StrayGuide = "stray_guide",
     /// A loft goes past its outlines by more than allowed
     Bulges = "bulges",
-    /// A plane has no material on one of its sides, or lies between two bodies
+    /// A plane has no material on one of its sides or lies between two bodies, or a
+    /// tool misses the part
     Missed = "missed",
     /// A part leans, bends or ends where it has to run straight
     NotStraight = "not_straight",
@@ -328,7 +331,8 @@ pub struct FaultDetails {
     pub in_file: Option<FilePlace>,
     /// What was found
     pub measured: Option<Quantity>,
-    /// What would have been right, as the nearest value that works
+    /// What would have been right, as the nearest value that works. A limit that was computed is
+    /// rounded to the side that works, so that it still does when somebody types what is shown
     pub required: Option<Quantity>,
     /// What the reader can do about it
     pub hints: Vec<String>,
@@ -376,12 +380,38 @@ impl Fault {
         self
     }
 
-    /// The same with what was found and the nearest value that works
+    /// The same with what was found and the nearest value that works. What was asked for may be no
+    /// number at all, and then no value is nearest
     #[must_use]
     pub fn measured(mut self, found: impl Into<Quantity>, required: impl Into<Quantity>) -> Self {
         self.0.measured = Some(found.into());
-        self.0.required = Some(required.into());
+        self.0.required = Some(required.into()).filter(|q| q.value.is_finite());
         self
+    }
+
+    /// The same with what was found and the most that works, rounded down to what a person types
+    ///
+    /// For a limit that was computed. One that somebody chose stays as it is with
+    /// [`measured`](Self::measured)
+    #[must_use]
+    pub fn at_most(self, found: impl Into<Quantity>, most: impl Into<Quantity>) -> Self {
+        let most = most.into();
+        self.measured(
+            found,
+            Quantity::new(AtMost(most.value).number(), most.dimension),
+        )
+    }
+
+    /// The same with what was found and the least that works, rounded up to what a person types
+    ///
+    /// For a limit that was computed, like [`at_most`](Self::at_most)
+    #[must_use]
+    pub fn at_least(self, found: impl Into<Quantity>, least: impl Into<Quantity>) -> Self {
+        let least = least.into();
+        self.measured(
+            found,
+            Quantity::new(AtLeast(least.value).number(), least.dimension),
+        )
     }
 
     /// The same with one more thing that the reader can do

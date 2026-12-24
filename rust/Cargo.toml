@@ -18,6 +18,7 @@ bloodcad-kernel = { path = "crates/kernel" }
 bloodcad-lang = { path = "crates/lang" }
 bloodcad-strength = { path = "crates/strength" }
 bloodcad-units = { path = "crates/units" }
+bloodcad-view = { path = "crates/view" }
 clap = { version = "4.6", features = ["derive"] }
 # on Linux it reads a long list by default, which takes too long for a look every few milliseconds
 memory-stats = { version = "1.2", features = ["always_use_statm"] }
@@ -28,7 +29,7 @@ sha2 = "0.10"
 [workspace.lints.rust]
 missing_docs = "warn"
 unsafe_code = "deny"
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)", "cfg(verus_keep_ghost)"] }
 
 [profile.release]
 # a wrong index or an overflow in geometry must stop, not make a wrong part
@@ -42,3 +43,10 @@ codegen-units = 1
 # assertions and overflow checks stay on
 [profile.dev]
 opt-level = 1
+
+# its bindings make many small functions for the compiler, and several people compile them at once. Without optimization
+# and with line tables only that takes a quarter of the time and 2.1 GB instead of 3.7. Its own tests take three times as
+# long then, but a whole round of compiling and testing is still shorter. The kernel stays optimized
+[profile.dev.package.bloodcad-lang]
+opt-level = 0
+debug = "line-tables-only"

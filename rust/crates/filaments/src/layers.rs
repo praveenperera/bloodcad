@@ -57,14 +57,16 @@ pub fn layers() -> Result<Vec<Layers>, FilamentError> {
         let filament = Filament::choose(&product.path, None, &[])?;
         pairs.extend(pairs_of(&product.path, filament.facts()));
     }
-    for file in Supplement::bundled()?.sources() {
+    let supplement = Supplement::bundled()?;
+    for file in supplement.sources() {
         let mut others: Vec<(String, Vec<Fact>)> = Vec::new();
         for record in &file.records {
             if matches!(record.tested, Tested::Catalog { .. }) {
                 continue;
             }
             let name = record.tested.to_string();
-            let fact = of_record(None, &file.document, record);
+            let together = supplement.together(&record.id);
+            let fact = of_record(None, &file.document, record, together);
             match others.iter_mut().find(|(other, _)| *other == name) {
                 Some((_, facts)) => facts.push(fact),
                 None => others.push((name, vec![fact])),

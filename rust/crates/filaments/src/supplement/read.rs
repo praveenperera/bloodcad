@@ -8,11 +8,14 @@ use bloodcad_strength::{
 use bloodcad_units::{Force, Length, Positive, Pressure, Time, Typed};
 
 use super::{
-    CatalogBars, Color, Counted, Document, Loading, Made, Measured, Reading, Record, Results,
-    Settings, Size, SourceFile, SourceKind, Standards, Tested, Whose,
+    About, Age, BendBar, CatalogBars, Color, Counted, Document, Edition, EditionBars,
+    EditionResult, KeptCopy, Loading, Made, Measured, MeltIndex, OtherSetting, PullBar, Reading,
+    Record, Replaced, Results, Settings, Shapes, Size, SourceFile, SourceKind, Standards, Tested,
+    Whose,
 };
 use crate::catalog::DataError;
 use crate::fields::{Fields, NOT_SAID, Node};
+use crate::published::{Direction, Kind, Unit};
 
 pub(super) fn source_file(name: &str, text: &str, whose: &Whose) -> Result<SourceFile, DataError> {
     let node: Node = serde_json::from_str(text).map_err(|e| DataError::at(name, &e))?;
@@ -43,11 +46,41 @@ pub(super) fn source_file(name: &str, text: &str, whose: &Whose) -> Result<Sourc
     if records.is_empty() && bars.is_empty() {
         return Err(file.bad("records", "a source without records says nothing"));
     }
+    let is_of_a_maker = document.kind == SourceKind::DataSheet && *whose == Whose::Dataset;
+    for name in ["shapes", "editions", "replaces"] {
+        if file.has(name) && !is_of_a_maker {
+            return Err(file.bad(name, "only a data sheet in the dataset has this"));
+        }
+    }
+    let mut editions = Vec::new();
+    let mut drawn = None;
+    if file.has("editions") {
+        drawn = Some(shapes(&file)?);
+        for (id, fields) in entries(&file, "editions", &mut ids)? {
+            editions.push(edition(id, &fields, name)?);
+            fields.done()?;
+        }
+    }
+    let mut replaces = Vec::new();
+    if file.has("replaces") {
+        let Node::List(all) = file.node("replaces")? else {
+            return Err(file.bad("replaces", "it has to be a list"));
+        };
+        for (node, number) in all.iter().zip(1..) {
+            replaces.push(replaced(&Fields::of(
+                format!("{name}, replaces, number {number}"),
+                node,
+            )?)?);
+        }
+    }
     file.done()?;
     Ok(SourceFile {
         document,
         records,
         catalog_bars: bars,
+        shapes: drawn,
+        editions,
+        replaces,
     })
 }
 
@@ -100,14 +133,232 @@ fn catalog_bars(id: String, f: &Fields<'_>) -> Result<CatalogBars, DataError> {
         conditioning: f.known_text("conditioning")?,
         treated: treated(f)?,
         water: water(f)?,
-        standards: Standards {
-            pull: f.known_text("standard_of_pulls")?,
-            bend: f.known_text("standard_of_bends")?,
-        },
+        standards: standards(f)?,
         temperature: f.known("test_celsius", heat)?,
         found: f.text("found")?.into(),
         note: f.known_text("note")?,
     })
+}
+
+/// Another edition of the sheet. `file` is the name of the file, which the ids of its `catalog_bars` start with
+fn edition(id: String, f: &Fields<'_>, file: &str) -> Result<Edition, DataError> {
+    f.text("id")?;
+    let ages = [("older", Age::Older), ("newer", Age::Newer)];
+    // most editions are where the maker put them, and have the same melt index
+    let kept_copy = match f.has("kept_copy") {
+        true => Some(kept_copy(&f.fields("kept_copy")?)?),
+        false => None,
+    };
+    let melt_index = match f.has("melt_index") {
+        true => Some(melt_index(&f.fields("melt_index")?)?),
+        false => None,
+    };
+    let Node::List(all) = f.node("bars")? else {
+        return Err(f.bad("bars", "it has to be a list"));
+    };
+    let mut bars: Vec<EditionBars> = Vec::with_capacity(all.len());
+    for (node, number) in all.iter().zip(1..) {
+        let own = Fields::of(format!("{id}, bars, number {number}"), node)?;
+        let one = edition_bars(&own, file)?;
+        if bars.iter().any(|b| b.about == one.about) {
+            return Err(own.bad("of", "these bars are there twice"));
+        }
+        bars.push(one);
+        own.done()?;
+    }
+    if bars.is_empty() {
+        return Err(f.bad(
+            "bars",
+            "an edition that tells nothing about bars is no use here",
+        ));
+    }
+    Ok(Edition {
+        id,
+        age: f.word("age", &ages)?,
+        address: f.text("address")?.into(),
+        kept_copy,
+        revision: f.text("revision")?.into(),
+        read_on: day(f, "read_on")?,
+        melt_index,
+        standards: standards(f)?,
+        shapes: shapes(f)?,
+        bars,
+    })
+}
+
+fn standards(f: &Fields<'_>) -> Result<Standards, DataError> {
+    Ok(Standards {
+        pull: f.known_text("standard_of_pulls")?,
+        bend: f.known_text("standard_of_bends")?,
+    })
+}
+
+/// The bars that a sheet draws
+fn shapes(f: &Fields<'_>) -> Result<Shapes, DataError> {
+    let f = f.fields("shapes")?;
+    f.only(&["pull_mm", "bend_mm"])?;
+    let pull = |f: &Fields<'_>, name: &str| {
+        let bar = f.fields(name)?;
+        let read = PullBar {
+            length: bar.above_zero("length")?,
+            between_ends: bar.above_zero("between_ends")?,
+            narrow_length: bar.above_zero("narrow_length")?,
+            width: bar.above_zero("width")?,
+            narrow_width: bar.above_zero("narrow_width")?,
+            radius: bar.above_zero("radius")?,
+            thickness: bar.above_zero("thickness")?,
+        };
+        bar.done()?;
+        Ok(read)
+    };
+    let bend = |f: &Fields<'_>, name: &str| {
+        let bar = f.fields(name)?;
+        let read = BendBar {
+            length: bar.above_zero("length")?,
+            between_supports: bar.above_zero("between_supports")?,
+            width: bar.above_zero("width")?,
+            thickness: bar.above_zero("thickness")?,
+        };
+        bar.done()?;
+        Ok(read)
+    };
+    Ok(Shapes {
+        pull: f.known("pull_mm", pull)?,
+        bend: f.known("bend_mm", bend)?,
+    })
+}
+
+/// Settings beside those of `print` that the edition contradicts. Most have none, and leave the field out
+fn other_settings(f: &Fields<'_>) -> Result<Vec<OtherSetting>, DataError> {
+    let mut others: Vec<OtherSetting> = Vec::new();
+    if !f.has("other_settings") {
+        return Ok(others);
+    }
+    let Node::List(all) = f.node("other_settings")? else {
+        return Err(f.bad("other_settings", "it has to be a list"));
+    };
+    for (node, number) in all.iter().zip(1..) {
+        let place = format!("{}, other_settings, number {number}", f.place());
+        let own = Fields::of(place, node)?;
+        let one = OtherSetting {
+            what: own.text("what")?.into(),
+            present: own.text("present")?.into(),
+            here: own.text("here")?.into(),
+        };
+        if one.present == one.here {
+            return Err(own.bad("here", "it is the same, so leave it out"));
+        }
+        if others.iter().any(|o| o.what == one.what) {
+            return Err(own.bad("what", "it is there twice"));
+        }
+        own.done()?;
+        others.push(one);
+    }
+    Ok(others)
+}
+
+fn kept_copy(f: &Fields<'_>) -> Result<KeptCopy, DataError> {
+    f.only(&["address", "taken_on", "digest"])?;
+    let digest = f.text("digest")?;
+    let is_digest = digest.len() == 32
+        && (digest.bytes()).all(|b| b.is_ascii_uppercase() || (b'2'..=b'7').contains(&b));
+    if !is_digest {
+        return Err(f.bad("digest", format!("\"{digest}\" is no SHA-1 in base 32")));
+    }
+    Ok(KeptCopy {
+        address: f.text("address")?.into(),
+        taken_on: day(f, "taken_on")?,
+        digest: digest.into(),
+    })
+}
+
+fn melt_index(f: &Fields<'_>) -> Result<MeltIndex, DataError> {
+    f.only(&["present", "here"])?;
+    let (present, here) = (f.above_zero("present")?, f.above_zero("here")?);
+    if present.total_cmp(&here).is_eq() {
+        return Err(f.bad("here", "it is the same, so leave it out"));
+    }
+    Ok(MeltIndex { present, here })
+}
+
+fn edition_bars(f: &Fields<'_>, file: &str) -> Result<EditionBars, DataError> {
+    let about = match f.text("of")? {
+        "records" => About::Records,
+        id => About::CatalogBars(format!("{file}/{id}")),
+    };
+    let Node::List(all) = f.node("results")? else {
+        return Err(f.bad("results", "it has to be a list"));
+    };
+    let mut results = Vec::with_capacity(all.len());
+    for (node, number) in all.iter().zip(1..) {
+        let own = Fields::of(format!("{}, results, number {number}", f.place()), node)?;
+        results.push(edition_result(&own)?);
+        own.done()?;
+    }
+    Ok(EditionBars {
+        about,
+        settings: Box::new(settings(&f.fields("print")?)?),
+        other_settings: other_settings(f)?,
+        conditioning: f.known_text("conditioning")?,
+        treated: treated(f)?,
+        results,
+        found: f.text("found")?.into(),
+        note: f.known_text("note")?,
+    })
+}
+
+/// In the words of the catalog, since most of these are compared with its values
+fn edition_result(f: &Fields<'_>) -> Result<EditionResult, DataError> {
+    let kinds = [
+        ("tensile_modulus", Kind::TensileModulus),
+        ("tensile_strength", Kind::TensileStrength),
+        ("yield_strength", Kind::YieldStrength),
+        ("elongation_at_break", Kind::ElongationAtBreak),
+        ("flexural_modulus", Kind::FlexuralModulus),
+        ("flexural_strength", Kind::FlexuralStrength),
+        ("impact_strength", Kind::ImpactStrength),
+        ("impact_strength_notched", Kind::ImpactStrengthNotched),
+    ];
+    let directions = [
+        ("XY", Direction::Flat),
+        ("XZ", Direction::OnEdge),
+        ("Z", Direction::Upright),
+    ];
+    let units = [Unit::Mpa, Unit::Gpa, Unit::Percent, Unit::KilojoulesPerM2];
+    let (kind, unit) = (
+        f.word("property", &kinds)?,
+        f.word("unit", &units.map(|unit| (unit.symbol(), unit)))?,
+    );
+    if !kind.takes(unit) {
+        return Err(f.bad("unit", format!("no {kind} is in {unit}")));
+    }
+    Ok(EditionResult {
+        kind,
+        direction: f.word("direction", &directions)?,
+        unit,
+        average: f.above_zero("average")?,
+        plus_minus: match f.known("plus_minus", Fields::above_zero)? {
+            Known::Is(number) => Some(number),
+            Known::NotSaid => None,
+        },
+    })
+}
+
+/// That the maker sells `new` in the place of `old`, both by their paths in the catalog
+fn replaced(f: &Fields<'_>) -> Result<Replaced, DataError> {
+    f.only(&["old", "new", "address", "read_on", "found"])?;
+    Ok(Replaced {
+        old: f.text("old")?.into(),
+        new: f.text("new")?.into(),
+        address: f.text("address")?.into(),
+        read_on: day(f, "read_on")?,
+        found: f.text("found")?.into(),
+    })
+}
+
+fn day(f: &Fields<'_>, name: &str) -> Result<Date, DataError> {
+    let day = f.text(name)?;
+    date(day).ok_or_else(|| f.bad(name, format!("\"{day}\" is no day")))
 }
 
 fn document(id: &str, f: &Fields<'_>) -> Result<Document, DataError> {
@@ -128,7 +379,6 @@ fn document(id: &str, f: &Fields<'_>) -> Result<Document, DataError> {
         ("standards body", SourceKind::StandardsBody),
         ("own test", SourceKind::OwnTest),
     ];
-    let day = f.text("read_on")?;
     Ok(Document {
         id: id.into(),
         kind: f.word("kind", &kinds)?,
@@ -138,7 +388,7 @@ fn document(id: &str, f: &Fields<'_>) -> Result<Document, DataError> {
         published: f.known_text("published")?,
         revision: f.known_text("revision")?,
         licence: f.known_text("licence")?,
-        read_on: date(day).ok_or_else(|| f.bad("read_on", format!("\"{day}\" is no day")))?,
+        read_on: day(f, "read_on")?,
         note: f.known_text("note")?,
     })
 }

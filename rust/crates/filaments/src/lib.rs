@@ -48,10 +48,12 @@ pub use contents::Contents;
 pub use digest::sha256;
 pub use filament::{Bars, Fact, Filament, FilamentError, Of, Selection, UsersFile, What};
 pub use layers::{Layers, layers};
-pub use outlook::{Lacks, Outlook, Question, outlook};
+pub use outlook::{Lacks, Outlook, Question, Today, outlook, today};
 pub use published::{Condition, Direction, Kind, Process, Published, SourceType, Specimen, Unit};
 pub use report::{Conflict, Enough, Missing, Report, Standing, Totals, Way};
 pub use supplement::{
-    CatalogBars, Color, Counted, Document, Index, Loading, Made, Measured, Reading, Record,
-    Results, Settings, Size, SourceFile, SourceKind, Standards, Supplement, Tested, Whose,
+    About, Age, BendBar, CatalogBars, Color, Counted, Document, Edition, EditionBars,
+    EditionResult, Index, KeptCopy, LargerSpread, Loading, Made, Measured, MeltIndex, OtherSetting,
+    PullBar, Reading, Record, Replaced, Results, Settings, Shapes, Size, SourceFile, SourceKind,
+    Standards, Supplement, Tested, Together, Whose,
 };

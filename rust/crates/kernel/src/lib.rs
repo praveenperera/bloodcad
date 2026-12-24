@@ -45,6 +45,7 @@ mod inspect_error;
 mod interference;
 mod joint;
 mod level;
+mod machining;
 mod mass;
 mod mates;
 mod mesh;
@@ -64,8 +65,12 @@ mod printing;
 mod profile;
 #[cfg(kani)]
 mod proofs;
+#[cfg(test)]
+mod proven;
 mod region;
 mod repair;
+mod resize;
+mod roof;
 mod section;
 mod sheet;
 mod shells;
@@ -94,13 +99,14 @@ mod vector;
 mod walls;
 mod winding;
 mod wire;
+mod works;
 
 pub use affine::{Affine, Affine2};
 pub use assembly::{
     Assembly, AssemblyError, ClearanceError, PartFit, PlacedPart, PrintPart, Visited,
 };
 pub use ball::InnerBall;
-pub use boolean::{Look, Operation};
+pub use boolean::{BooleanDoubt, Look, Operation};
 pub use bounds::{Bounds, Bounds2};
 pub use budget::{Budget, Limit, check_budget};
 pub use bulge::LOFT_BULGE;
@@ -119,8 +125,8 @@ pub use edge::{
 pub use error::{Excess, Place, ShapeError, ShapeErrorKind};
 pub use faces::{END_FACE, FaceName, FaceNameError, FaceNameErrorKind, FaceNumber, START_FACE};
 pub use features::{
-    Feature, FeatureFinder, FeatureKind, FeatureRule, FeatureShape, Features, HoleEnd,
-    OutlineShape, RoundRow, RoundStep, RowEnd, RowLong, ShaftFlat,
+    EdgeFinish, EditError, Feature, FeatureFinder, FeatureKind, FeatureRule, FeatureShape,
+    Features, HoleEnd, OutlineShape, RoundRow, RoundStep, RowEnd, RowLong, ShaftFlat,
 };
 pub use field::error::{CellLimit, FieldError, FieldErrorKind, ThinSpot};
 pub use field::grid::{Grid, MOST_SAMPLES, Sampling};
@@ -132,7 +138,7 @@ pub use font::{Font, FontError};
 pub use frame::{
     BarRadius, FrameBodies, FrameError, FrameErrorKind, FrameOptions, frame, rod, rod_lean,
 };
-pub use freeform::error::{FreeformError, FreeformErrorKind};
+pub use freeform::error::{FreeformError, FreeformErrorKind, MOST_OF_BEND};
 pub use freeform::{
     ControlOptions, FreePatch, FreeSurface, GuidedLoftOptions, LineEnds, LoftEnd, PatchOptions,
     SurfaceOptions, SurfaceSpot, WallSide,
@@ -158,6 +164,9 @@ pub use in_file::point_in_file;
 pub use inspect_error::{InspectError, InspectErrorKind};
 pub use interference::{Clash, Interference};
 pub use joint::{JointError, JointFault};
+pub use machining::{
+    DrillHead, DrillOptions, FeatureError, FeatureErrorKind, ReliefOptions, relief,
+};
 pub use mass::{Inertia, LinearProps, MainBox, MaterialDensity, SurfaceProps, VolumeProps};
 pub use mates::{MateError, MateFailure, MateGeometry, MatePair, MateRule, MateSolution, Mates};
 pub use mesh::Mesh;
@@ -185,9 +194,12 @@ pub use printing::{
 };
 pub use profile::Profile;
 pub use repair::{
-    CutFace, DroppedPiece, FilledHole, MeshFaults, RepairError, RepairErrorKind, RepairOptions,
-    RepairReport, Repaired,
+    CutFace, DroppedPiece, FilledHole, InnerFacing, InnerSurface, MeshFaults, RepairError,
+    RepairErrorKind, RepairOptions, RepairReport, Repaired,
 };
+pub use resize::Resize;
+pub use roof::SkeletonLine;
+pub use section::Halves;
 pub use sheet::Sheet;
 pub use shells::{GridMade, WallError, WallWay, Walled};
 pub use shown::{FoundSurface, Sureness};
@@ -198,6 +210,7 @@ pub use slide::{Slide, SlideError};
 pub use solid::{ClosedSurface, Solid};
 pub use stretch::{StretchError, StretchErrorKind};
 pub use surface::Surface;
+pub use surface::beside::RoundGap;
 pub use sweep::{Section, extrude, loft, revolve};
 pub use text::{
     FontMetrics, RoundLetters, TextAlign, TextError, TextMetrics, TextOptions, TextSpacing,
@@ -218,3 +231,4 @@ pub use trimmed::{
 pub use vector::{ORIGIN, V2, V3, v2, v3};
 pub use walls::{Span, Taper, Thinnest};
 pub use wire::{Hand, SpaceCurve, TurnOptions, Wire};
+pub use works::{AtLeast, AtMost};

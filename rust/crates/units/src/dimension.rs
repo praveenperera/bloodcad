@@ -109,7 +109,7 @@ impl Dimension {
             let sum = with(i16::from(a[at]), i16::from(b[at]));
             *power = i8::try_from(sum)
                 .ok()
-                .filter(|p| p.abs() <= Self::MOST_POWER)
+                .filter(|p| p.unsigned_abs() <= Self::MOST_POWER.unsigned_abs())
                 .ok_or(TooManyPowers)?;
         }
         let [length, mass, time, temperature, angle] = all;
@@ -225,3 +225,6 @@ fn product(factors: impl Iterator<Item = (&'static str, i8)>, nothing: &str) -> 
         more => format!("{above} / ({})", more.join(" * ")),
     }
 }
+
+#[cfg(kani)]
+mod proofs;

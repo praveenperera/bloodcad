@@ -6,8 +6,8 @@ mod planets;
 mod step_drive;
 
 use bloodcad_kernel::{
-    self as kernel, ExternalGearOptions, GearGeometry, GearHand, GearKind, GearSpec,
-    InternalGearOptions, Teeth, Tolerance, ToothPlane,
+    self as kernel, AtLeast, AtMost, ExternalGearOptions, GearGeometry, GearHand, GearKind,
+    GearSpec, InternalGearOptions, Teeth, Tolerance, ToothPlane,
 };
 use bloodcad_units::{Angle, Length, Quantity};
 
@@ -201,8 +201,7 @@ fn check_undercut(step: &str, geometry: &GearGeometry) -> Result<()> {
         return Ok(());
     }
     let spec = geometry.spec();
-    // rounded up, so that the number works as it is written
-    let needed = ((spec.shift + missing) * 1000.0).ceil() / 1000.0;
+    let needed = AtLeast(spec.shift + missing);
     let fault = Fault::new(
         FaultCode::Undercut,
         step,
@@ -211,7 +210,7 @@ fn check_undercut(step: &str, geometry: &GearGeometry) -> Result<()> {
             spec.teeth
         ),
     )
-    .measured(Quantity::number(spec.shift), Quantity::number(needed))
+    .at_least(Quantity::number(spec.shift), Quantity::number(needed.0))
     .hint(format!("give the gear a shift of {needed} modules"));
     let enough = (spec.teeth..MOST_TEETH).find(|&teeth| {
         GearGeometry::new(GearSpec { teeth, ..spec }, geometry.kind())
@@ -244,7 +243,8 @@ fn check_bore(step: &str, bore: Option<Length>, teeth_at: Length) -> Result<()> 
     check_rim(step, (teeth_at - bore) / 2.0, || {
         let most = teeth_at - least_rim() * 2.0;
         if most > Length::ZERO {
-            format!("the widest hole that leaves enough is {most:.3} wide")
+            let most = Length::mm(AtMost(most.in_mm()).number());
+            format!("the widest hole that leaves enough is {most} wide")
         } else {
             "this gear is too small for a hole".into()
         }
@@ -389,7 +389,7 @@ impl Gear {
                 "the tips of the ring run into the feet of the gear inside",
             );
             return Err(fault
-                .measured(Quantity::number(cut), Quantity::number(cut + m.tip_cut))
+                .at_least(Quantity::number(cut), Quantity::number(cut + m.tip_cut))
                 .hint("make the ring with `ring_around`, or give it this `tip_cut`"));
         }
         check_contact(step, m.contact)?;

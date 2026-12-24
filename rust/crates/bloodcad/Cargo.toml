@@ -13,6 +13,7 @@ bloodcad-files = { workspace = true }
 bloodcad-kernel = { workspace = true }
 bloodcad-strength = { workspace = true }
 bloodcad-units = { workspace = true }
+bloodcad-view = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = { workspace = true }

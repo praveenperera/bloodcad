@@ -146,5 +146,67 @@
       "found": "Mechanical properties, classic speed, and how to make specimens; one cell of the table names the standard for both directions",
       "note": "3 layers at the top and the bottom. The drawings show a flat and an upright bar, and no pattern of lines"
     }
+  ],
+  "shapes": {
+    "pull_mm": {"length": 150, "between_ends": 114, "narrow_length": 80, "width": 20, "narrow_width": 10, "radius": 25, "thickness": 4},
+    "bend_mm": {"length": 80, "between_supports": 60, "width": 10, "thickness": 4}
+  },
+  "editions": [
+    {
+      "id": "v5.3",
+      "age": "older",
+      "address": "https://polymaker.com/wp-content/uploads/lana-downloads/PolySonic-PLA-Pro-EN_V5.3.pdf",
+      "revision": "V5.3",
+      "read_on": "2026-12-24",
+      "standard_of_pulls": "ISO 527, GB/T 1040",
+      "standard_of_bends": "ISO 178, GB/T 9341",
+      "shapes": {
+        "pull_mm": {"length": 150, "between_ends": 114, "narrow_length": 80, "width": 20, "narrow_width": 10, "radius": 25, "thickness": 4},
+        "bend_mm": {"length": 80, "between_supports": 60, "width": 10, "thickness": 4}
+      },
+      "bars": [
+        {
+          "of": "bars",
+          "print": {
+            "printer": "not said", "nozzle_mm": 0.4, "layer_mm": 0.2, "walls": 2, "infill_percent": 100, "pattern": "not said",
+            "raster": "not said", "nozzle_celsius": 210, "bed_celsius": 25, "speed_mm_s": 46.7
+          },
+          "conditioning": "at room temperature for 24 h",
+          "treated": "no",
+          "results": [
+            {"property": "tensile_modulus", "direction": "XY", "unit": "MPa", "average": 2360, "plus_minus": 30.1},
+            {"property": "tensile_modulus", "direction": "Z", "unit": "MPa", "average": 2283.3, "plus_minus": 32.1},
+            {"property": "tensile_strength", "direction": "XY", "unit": "MPa", "average": 41.2, "plus_minus": 0.6},
+            {"property": "tensile_strength", "direction": "Z", "unit": "MPa", "average": 33.6, "plus_minus": 0.5},
+            {"property": "elongation_at_break", "direction": "XY", "unit": "%", "average": 23.4, "plus_minus": 6.3},
+            {"property": "elongation_at_break", "direction": "Z", "unit": "%", "average": 4.9, "plus_minus": 1.1},
+            {"property": "flexural_modulus", "direction": "XY", "unit": "MPa", "average": 2688.7, "plus_minus": 26.1},
+            {"property": "flexural_strength", "direction": "XY", "unit": "MPa", "average": 67.5, "plus_minus": 0.7},
+            {"property": "impact_strength_notched", "direction": "XY", "unit": "kJ/m2", "average": 22.7, "plus_minus": 2.5}
+          ],
+          "found": "Mechanical properties, classic speed. How to make specimens: all bars rested at room temperature for 24 h before the test",
+          "note": "3 layers at the top and the bottom"
+        },
+        {
+          "of": "records",
+          "print": {
+            "printer": "not said", "nozzle_mm": 0.4, "layer_mm": 0.2, "walls": 2, "infill_percent": 100, "pattern": "not said",
+            "raster": "not said", "nozzle_celsius": 230, "bed_celsius": 25, "speed_mm_s": 300
+          },
+          "conditioning": "at room temperature for 24 h",
+          "treated": "no",
+          "results": [
+            {"property": "tensile_modulus", "direction": "XY", "unit": "MPa", "average": 2305.7, "plus_minus": 42.9},
+            {"property": "tensile_modulus", "direction": "Z", "unit": "MPa", "average": 2102.9, "plus_minus": 74.3},
+            {"property": "tensile_strength", "direction": "XY", "unit": "MPa", "average": 39.3, "plus_minus": 0.5},
+            {"property": "tensile_strength", "direction": "Z", "unit": "MPa", "average": 31.9, "plus_minus": 0.5},
+            {"property": "flexural_modulus", "direction": "XY", "unit": "MPa", "average": 2544.5, "plus_minus": 27},
+            {"property": "flexural_strength", "direction": "XY", "unit": "MPa", "average": 64.1, "plus_minus": 0.6}
+          ],
+          "found": "Mechanical properties, high speed. How to make specimens: all bars rested at room temperature for 24 h before the test",
+          "note": "3 layers at the top and the bottom"
+        }
+      ]
+    }
   ]
 }

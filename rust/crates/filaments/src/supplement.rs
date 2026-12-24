@@ -3,8 +3,13 @@
 //! One JSON file per source, in `data/supplement/sources`. `rust/docs/filaments.md` describes the fields. A file of a
 //! user has the same form, and everything in it is marked as theirs
 
+mod editions;
 mod read;
 
+pub use editions::{
+    About, Age, BendBar, Edition, EditionBars, EditionResult, KeptCopy, LargerSpread, MeltIndex,
+    OtherSetting, PullBar, Shapes, Together,
+};
 pub(crate) use read::date;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,6 +26,7 @@ use crate::catalog::{Catalog, DataError, DatasetVersion, Product};
 use crate::confirmed::{self, Comparisons, Confirmed, Current};
 use crate::digest::sha256;
 use crate::published::{Kind, Process, Published, Specimen};
+use editions::Present;
 
 const INDEX: &str = include_str!("../data/supplement/index.json");
 
@@ -490,10 +496,10 @@ impl fmt::Display for Record {
             f,
             ", bars {bars}, at {temperature}, humidity in %: {humidity_percent}, before the test: {conditioning}, treatment: {treatment}, water: {water}, by {standard}"
         )?;
-        match reading {
-            Reading::Printed => Ok(()),
-            Reading::OffAGraph { .. } => write!(f, ", {reading}"),
+        if let Reading::OffAGraph { .. } = reading {
+            write!(f, ", {reading}")?;
         }
+        Ok(())
     }
 }
 
@@ -601,6 +607,21 @@ impl fmt::Display for CatalogBars {
     }
 }
 
+/// That a maker sells another recipe in the place of a product
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Replaced {
+    /// The path of the old one in the catalog
+    pub old: String,
+    /// The path of the one that is sold now
+    pub new: String,
+    /// Where the maker says it
+    pub address: String,
+    /// When it was read
+    pub read_on: Date,
+    /// What stands there
+    pub found: String,
+}
+
 /// One document and what was read from it
 #[derive(Clone, Debug, PartialEq)]
 pub struct SourceFile {
@@ -610,6 +631,12 @@ pub struct SourceFile {
     pub records: Vec<Record>,
     /// What the document says about the bars behind values of the catalog
     pub catalog_bars: Vec<CatalogBars>,
+    /// The bars that the document draws. Only read where other editions are compared with it
+    pub shapes: Option<Shapes>,
+    /// Other editions of the document that tell about the same bars. None without `shapes`
+    pub editions: Vec<Edition>,
+    /// Which products the one of this document replaces
+    pub replaces: Vec<Replaced>,
 }
 
 impl SourceFile {
@@ -636,7 +663,96 @@ impl SourceFile {
                 self.check_bars(bars, product)?;
             }
         }
+        for Replaced { old, new, .. } in &self.replaces {
+            for path in [old, new] {
+                chosen(
+                    catalog,
+                    &format!("{}, replaces", self.document.id),
+                    path,
+                    None,
+                )?;
+            }
+        }
         Ok(())
+    }
+
+    /// What all editions of the document say together, by the ids of the records and of the `catalog_bars`
+    ///
+    /// Every average, standard and shape of an edition is compared with the present one, and an edition that was not read
+    /// to the end is refused. One other anywhere in it, and it tells nothing about any of the bars
+    pub fn together(&self, catalog: &Catalog) -> Result<BTreeMap<String, Together>, DataError> {
+        let mut present: Vec<(String, About, Present<'_>)> = Vec::new();
+        for bars in &self.catalog_bars {
+            let about = About::CatalogBars(bars.id.clone());
+            if !self.has_edition_about(&about) {
+                continue;
+            }
+            let [path] = &bars.products[..] else {
+                let what = "an edition can only be compared for one product";
+                return Err(DataError::at(format!("{}, products", bars.id), &what));
+            };
+            let product = chosen(catalog, &bars.id, path, None)?;
+            let results = EditionResult::of_catalog(product, &self.document.address);
+            present.push((bars.id.clone(), about, Present::of_bars(bars, results)));
+        }
+        if self.has_edition_about(&About::Records) {
+            let mut results = Vec::with_capacity(self.records.len());
+            for record in &self.records {
+                let place = format!("{}, measured", record.id);
+                let what = "an edition cannot be compared with this";
+                let result = EditionResult::of_record(record);
+                results.push(result.ok_or_else(|| DataError::at(place, &what))?);
+            }
+            for record in &self.records {
+                if let Some(own) = Present::of_record(record, results.clone()) {
+                    present.push((record.id.clone(), About::Records, own));
+                }
+            }
+        }
+        let mut other: BTreeMap<&str, String> = BTreeMap::new();
+        for edition in &self.editions {
+            for bars in &edition.bars {
+                let Some((.., own)) = present.iter().find(|(_, about, _)| *about == bars.about)
+                else {
+                    let what = "it is about bars that the file does not have";
+                    return Err(DataError::at(edition.id.clone(), &what));
+                };
+                let found = own.other_average(bars);
+                if let Some(average) = found.map_err(|e| DataError::at(edition.id.clone(), &e))? {
+                    let why = format!("{} gives {average}", edition.name());
+                    other.entry(&edition.id).or_insert(why);
+                }
+                let all = present.iter().filter(|(_, about, _)| *about == bars.about);
+                let standard = all.filter_map(|(.., own)| own.other_standard(&edition.standards));
+                let shape = self
+                    .shapes
+                    .as_ref()
+                    .and_then(|own| own.other(&edition.shapes));
+                if let Some(test) = standard.chain(shape).next() {
+                    let why = format!("{} gives {test}", edition.name());
+                    other.entry(&edition.id).or_insert(why);
+                }
+            }
+        }
+        let mut together = BTreeMap::new();
+        for (id, about, own) in present {
+            let others: Vec<(&Edition, &EditionBars)> = (self.editions.iter())
+                .flat_map(|e| e.bars.iter().map(move |bars| (e, bars)))
+                .filter(|(_, bars)| bars.about == about)
+                .collect();
+            let why = others.iter().find_map(|(e, _)| other.get(e.id.as_str()));
+            let all = match why {
+                Some(why) => Together::OtherTests { why: why.clone() },
+                None => own.with(&others),
+            };
+            together.insert(id, all);
+        }
+        Ok(together)
+    }
+
+    fn has_edition_about(&self, about: &About) -> bool {
+        let mut bars = self.editions.iter().flat_map(|e| &e.bars);
+        bars.any(|b| b.about == *about)
     }
 
     /// That the catalog has values from this document, and says nothing about their bars that this could contradict
@@ -731,6 +847,25 @@ impl Index {
                 let says = bars.to_string();
                 index.records.insert(bars.id, says);
             }
+            if let Some(shapes) = file.shapes {
+                index
+                    .records
+                    .insert(format!("{name}/shapes"), shapes.to_string());
+            }
+            for edition in file.editions {
+                let says = edition.to_string();
+                index.records.insert(edition.id, says);
+            }
+            for Replaced {
+                old, new, address, ..
+            } in file.replaces
+            {
+                let id = format!("{name}/replaces {old}");
+                let says = format!("{new} is sold in the place of {old}, by {address}");
+                if index.records.insert(id.clone(), says).is_some() {
+                    return Err(DataError::at(id, &"it is there twice"));
+                }
+            }
         }
         let digest = sha256(confirmed.as_bytes());
         index.files.insert(confirmed::FILE.into(), digest);
@@ -755,6 +890,7 @@ impl Index {
 #[derive(Clone, Debug)]
 pub struct Supplement {
     sources: Vec<SourceFile>,
+    together: BTreeMap<String, Together>,
     confirmed: Current,
     version: DatasetVersion,
 }
@@ -783,13 +919,16 @@ impl Supplement {
                 found: digest(&found),
             });
         }
-        let read = |(name, text): &(&str, &str)| {
-            let source = SourceFile::read(name, text, &Whose::Dataset)?;
+        let read = |(name, text): &(&str, &str)| SourceFile::read(name, text, &Whose::Dataset);
+        let sources: Vec<SourceFile> = files.iter().map(read).collect::<Result<_, DataError>>()?;
+        let mut together = BTreeMap::new();
+        for source in &sources {
             source.check_products(catalog)?;
-            Ok(source)
-        };
+            together.extend(source.together(catalog)?);
+        }
         Ok(Self {
-            sources: files.iter().map(read).collect::<Result<_, DataError>>()?,
+            sources,
+            together,
             confirmed: Comparisons::read(confirmed)?.current(catalog),
             version: DatasetVersion {
                 name: "BloodCAD engineering supplement".into(),
@@ -812,6 +951,12 @@ impl Supplement {
     /// Every document with its records
     pub fn sources(&self) -> &[SourceFile] {
         &self.sources
+    }
+
+    /// What all editions of the sheet say together about the bars of this record or of these `catalog_bars`. Nothing if
+    /// only one edition was read
+    pub fn together(&self, id: &str) -> Option<&Together> {
+        self.together.get(id)
     }
 
     /// The products of the catalog that something was read about

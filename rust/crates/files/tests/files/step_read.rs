@@ -6,8 +6,8 @@ use bloodcad_files::ImportErrorKind::{
     BadNumber, BadSyntax, BadUnit, Cycle, Empty, Missing, TooDeep, TooMany, Truncated, Unsupported,
 };
 use bloodcad_files::{
-    FilePlace, ImportErrorKind, PartName, StepChild, StepFault, StepGroup, StepMissing, StepModel,
-    StepPart, read_step, write_step,
+    FilePlace, ImportErrorKind, PartName, RoundFaces, StepChild, StepFault, StepGroup, StepMissing,
+    StepModel, StepPart, read_step, write_step,
 };
 use bloodcad_kernel::ShapeErrorKind::InsideOut;
 use bloodcad_kernel::{
@@ -235,7 +235,7 @@ fn what_bloodcad_writes_comes_back_the_same() {
         }),
     ];
     let name = part("all");
-    let file = write_step(&StepGroup { name, children }).unwrap();
+    let file = write_step(&StepGroup { name, children }, RoundFaces::Facets).unwrap();
     let m = read(file.text()).unwrap();
     let told: Vec<_> = m
         .bodies
@@ -511,6 +511,28 @@ fn text_in_a_file_may_have_quotes_other_letters_and_comments() {
     s.part(r"Bob''s \X2\00D8\X0\ bar /* no comment */ (;", &[b], c);
     let m = read(&changed(&s.text(), "DATA;", "DATA; /* a comment; */")).unwrap();
     assert_eq!(m.bodies[0].name, "Bob's Ø bar /* no comment */ (;");
+}
+
+#[test]
+fn a_sign_that_is_cut_off_does_not_run_into_the_next_field() {
+    for (text, name) in [
+        (r"M\S\|ller", "Müller"),
+        (r"M\X\FCller", "Müller"),
+        (r"\PA\M\S\|ller", "Müller"),
+        // another part of ISO 8859, whose signs the reader does not know
+        (r"M\PE\\S\|ller", "M\u{FFFD}ller"),
+        // a quote is doubled in a text, also as the half of a sign
+        (r"5\S\''", "5§"),
+        (r"foo\S\", "foo"),
+        (r"foo\X\", "foo"),
+        (r"foo\X\A", "fooA"),
+    ] {
+        let mut s = Sample::default();
+        let b = s.bar(text, 1.0, 2.0);
+        let c = s.context();
+        s.part(text, &[b], c);
+        assert_eq!(s.read().bodies[0].name, name, "{text}");
+    }
 }
 
 #[test]
@@ -828,4 +850,125 @@ fn a_finer_tolerance_gives_more_facets() {
         only(&m).triangle_count()
     };
     assert!(count(Tolerance::new(0.0001, 1.0).unwrap()) > 2 * count(Tolerance::STANDARD));
+}
+
+#[test]
+fn a_cone_has_a_radius_that_a_part_can_have() {
+    let plug = |radius: &str, angle: &str| {
+        let mut s = Sample::default();
+        let side = format!("CONICAL_SURFACE('',#8,{radius},{angle})");
+        let b = s.any_bar("plug", [5.0, 5.0], [0.0, 5.0], Some(&side));
+        let c = s.context();
+        s.part("Plug", &[b], c);
+        s.read()
+    };
+    for radius in ["-1.", "2.E6", "1.E308"] {
+        assert_eq!(
+            damage_of(&plug(radius, "0.01"), "Plug"),
+            BadNumber,
+            "{radius}"
+        );
+    }
+    // it may start at its tip, so nothing is wrong with a radius of zero
+    let tip = fault_of(&plug("0.", "0.01"), "Plug");
+    assert!(matches!(tip, StepFault::Apart { .. }), "{tip}");
+    // one that is nearly a cylinder has its tip far away, and is right all the same
+    let long = plug("5.", "1.E-8");
+    let volume = only(&long).volume_props().volume;
+    assert!(is_close(volume, 125.0 * PI, 0.2), "{volume}");
+}
+
+#[test]
+fn an_angle_has_a_unit_that_is_a_number() {
+    let unit = "(CONVERSION_BASED_UNIT('TURN',#1)NAMED_UNIT(*)PLANE_ANGLE_UNIT())";
+    let read = |size: &str| {
+        let mut s = Sample::default();
+        s.add(format!(
+            "PLANE_ANGLE_MEASURE_WITH_UNIT(PLANE_ANGLE_MEASURE({size}),#2)"
+        ));
+        s.add("(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))");
+        let b = s.bar("bar", 1.0, 2.0);
+        let c = s.context();
+        let own = Link(c.0 - 1);
+        s.set(own, unit);
+        s.part("Bar", &[b], c);
+        s.try_read()
+    };
+    assert_eq!(read("6.283185307179586").unwrap().bodies.len(), 1);
+    for size in ["1.E308", "1.E20", "0.", "-1."] {
+        assert_eq!(read(size).unwrap_err().kind, BadUnit, "{size}");
+    }
+}
+
+#[test]
+fn a_file_has_a_limit_on_the_words_that_it_makes_up() {
+    let most = 100_000;
+    let mut s = one_bar(MILLI);
+    for i in 0..most {
+        s.add(format!("MADE_UP_{i}()"));
+    }
+    assert_eq!(s.try_read().unwrap_err().kind, TooMany { most });
+}
+
+#[test]
+fn a_direction_too_long_for_its_length_is_refused_and_not_left_out() {
+    let whole = two_bars(false);
+    let way = whole.all("DIRECTION")[0];
+    let mut s = whole.clone();
+    for (along, is_read) in [("0.,0.,1.E100", true), ("0.,0.,1.E200", false)] {
+        s.set(way, format!("DIRECTION('',({along}))"));
+        assert_eq!(s.read().solids().is_ok(), is_read, "{along}");
+    }
+    // the same as the side of a place, where the format has another one for a side that is missing
+    let placed = |side: &str| {
+        let mut s = Sample::default();
+        let b = s.bar("bar", 1.0, 2.0);
+        let c = s.context();
+        let home = s.frame([0.0; 3]);
+        let shape = s.add(format!("SHAPE_REPRESENTATION('',({b},{home}),{c})"));
+        let map = s.add(format!("REPRESENTATION_MAP({home},{shape})"));
+        let to = s.turned_frame([0.0; 3], "0.,0.,1.", side);
+        let used = s.add(format!("MAPPED_ITEM('',{map},{to})"));
+        s.part_as("SHAPE_REPRESENTATION", "Stack", &[used], c);
+        s.try_read()
+            .map(|m| m.bodies[0].places[0].map().x.y.round())
+    };
+    assert_eq!(placed("0.,7.,0.").unwrap(), 1.0);
+    assert_eq!(placed("0.,1.E200,0.").unwrap_err().kind, BadNumber);
+}
+
+#[test]
+fn a_body_that_is_only_a_surface_has_its_color_too() {
+    let (red, green) = ("1.,0.,0.", "0.,1.,0.");
+    let color = |is_model: bool, styles: &[(&str, &str)]| {
+        let mut s = Sample::default();
+        let bar = s.bar("bar", 1.0, 2.0);
+        let c = s.context();
+        let shell = s.all("CLOSED_SHELL")[0];
+        if is_model {
+            s.set(bar, format!("SHELL_BASED_SURFACE_MODEL('',({shell}))"));
+        } else {
+            // the solid stands on its shell by way of another record
+            let turned = s.add(format!("ORIENTED_CLOSED_SHELL('',*,{shell},.T.)"));
+            s.set(bar, format!("MANIFOLD_SOLID_BREP('bar',{turned})"));
+        }
+        s.part("Bar", &[bar], c);
+        for (word, share) in styles {
+            for item in s.all(word) {
+                let color = s.add(format!("COLOUR_RGB('',{share})"));
+                let style = s.add(format!("PRESENTATION_STYLE_ASSIGNMENT(({color}))"));
+                s.add(format!("STYLED_ITEM('',({style}),{item})"));
+            }
+        }
+        s.read().bodies[0].painted().unwrap().color()
+    };
+    let (model, shell, face) = ("SHELL_BASED_SURFACE_MODEL", "CLOSED_SHELL", "ADVANCED_FACE");
+    assert_eq!(color(true, &[]), None);
+    for word in [model, shell, face] {
+        assert_eq!(color(true, &[(word, red)]), Some(RED), "{word}");
+    }
+    assert_eq!(color(true, &[(model, red), (face, green)]), Some(RED));
+    assert_eq!(color(true, &[(model, red), (shell, green)]), Some(GREEN));
+    assert_eq!(color(false, &[(face, red)]), Some(RED));
+    assert_eq!(color(false, &[(shell, red)]), Some(RED));
 }

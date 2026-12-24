@@ -65,7 +65,7 @@ impl Solid {
         };
         let done = joined
             .with_names_measured()
-            .settled()?
+            .settled_along_seams()?
             .without_spare_faces(self.face_count());
         match done.self_crossing()? {
             Some(p) => Err(Tangled.at(p).into()),
@@ -178,7 +178,7 @@ impl Solid {
 
     /// The most that the digits of a file put a point off, in mm. 0 for a part that did not come
     /// from one
-    fn file_rounding(&self) -> f64 {
+    pub(crate) fn file_rounding(&self) -> f64 {
         let within = |x: &Surface| match x {
             Surface::Unknown { within, .. } => *within,
             _ => 0.0,

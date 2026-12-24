@@ -192,7 +192,7 @@ impl Solid {
 
     /// How far a facet that reaches `width` beside a side is from the round face that bends as much
     /// there
-    fn sag(&self, h: Side, width: f64) -> f64 {
+    pub(crate) fn sag(&self, h: Side, width: f64) -> f64 {
         width * self.bulge(h).abs() / 8.0
     }
 

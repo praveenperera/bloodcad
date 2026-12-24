@@ -6,20 +6,20 @@ use std::rc::Rc;
 
 use bloodcad::{
     Axis, BoreEnd, BoreStep, Bounds3, Direction, DrawnWidth, DroppedPiece, EdgeShape, Fault,
-    FaultCode, FaultPlace, FeatureKind, FewerTriangles, FileUnit, FilledHole, Fit, Follow,
-    FrameBodies, GearHand, GearMesh, GivesWay, GripPrint, Gripped, HoleEnd, Inlaid, LatticeSurface,
-    Legibility, LineEnds, MainBox, MeshFaults, Move, OpenEnds, OutlineShape, PictureChannel, Plane,
-    Point2, Point3, PrintedFace, Printer, Projected, ReliefPrint, RepairReport, Repaired,
-    RoundLetters, RoundRoom, ScaleSource, ShaftFlat, Skin, Solid, Summary, Surface, SurfaceSpot,
-    TextAlign, TextRoom, TexturePrint, Textured, ThinParts, ToothPlane, ToothStress, TrainStress,
-    Undercut, WallSide, WallWay, Walled, WholeSkin,
+    FaultCode, FeatureKind, FewerTriangles, FileUnit, FilledHole, Fit, Follow, FrameBodies,
+    GearHand, GearMesh, GivesWay, GripPrint, Gripped, HoleEnd, Inlaid, LatticeSurface, Legibility,
+    LineEnds, MainBox, MeshFaults, Move, OpenEnds, OutlineShape, PictureChannel, Plane, Point2,
+    Point3, PrintedFace, Printer, Projected, ReliefPrint, RepairReport, Repaired, RoundLetters,
+    RoundRoom, ScaleSource, ShaftFlat, Skin, Solid, Summary, Surface, SurfaceSpot, TextAlign,
+    TextRoom, TexturePrint, Textured, ThinParts, ToothPlane, ToothStress, TrainStress, Undercut,
+    WallSide, WallWay, Walled, WholeSkin,
 };
 use bloodcad_units::{
     Angle, Area, Density, Force, Length, Mass, Pressure, Time, Torque, Typed, Volume,
 };
 
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
-use crate::hint::{hint_of, without_noise};
+use crate::hint::{hint_of, place_text, without_noise};
 use crate::kinds::{AnyCode, Code, Element, Elements, Kind, KindId, Text, Variant};
 use crate::lexer::MOST_INT;
 use crate::machine::{Cause, Flow, GrowingList, Machine, Raised, Real, halt};
@@ -131,10 +131,7 @@ pub fn raised_problem(raised: &Raised) -> Diagnostic {
             } else {
                 [short(&found), short(&expected)]
             };
-            let place = fault.place.map(|place| match place {
-                FaultPlace::Drawing(at) => without_noise(&at.to_string()),
-                FaultPlace::Space(at) => without_noise(&at.to_string()),
-            });
+            let place = fault.place.map(place_text);
             problem.details.extend(place.map(|place| ("near", place)));
             problem.hint = hint_of(fault);
             problem
@@ -245,68 +242,108 @@ pub enum WhichFault {
     Refused,
 }
 
-impl WhichFault {
-    fn all() -> Vec<(Self, String)> {
-        let steps = FaultCode::ALL
-            .iter()
-            .map(|code| (Self::Step(*code), format!("{code:?}")));
-        steps
-            .chain([(Self::Refused, "Refused".to_string())])
-            .collect()
+/// A choice of cases without fields
+fn plain(name: &str, cases: impl IntoIterator<Item = String>) -> Rc<Choice> {
+    let cases = cases
+        .into_iter()
+        .map(|case| Rc::new(Record::new(case.into(), Vec::new())));
+    Rc::new(Choice {
+        name: name.into(),
+        cases: cases.collect(),
+    })
+}
+
+/// The value of a case without fields
+fn bare(tag: usize) -> Variant {
+    Variant {
+        tag,
+        fields: Default::default(),
     }
 }
 
-// a plain enum of Rust is an enum of the language with the same cases, so a model can match on it
+// the codes come first in the order of the SDK, whose list is written with the codes themselves, and `Refused` is last
+impl Given for WhichFault {
+    type Held = Variant;
+
+    fn ty() -> Type {
+        thread_local! {
+            static CHOICE: Rc<Choice> = {
+                let steps = FaultCode::ALL.iter().map(|code| format!("{code:?}"));
+                plain("FaultCode", steps.chain(["Refused".to_string()]))
+            };
+        }
+        Type::Enum(CHOICE.with(Rc::clone))
+    }
+
+    fn to_held(self, _: &mut Machine, _: Span) -> Flow<Variant> {
+        Ok(bare(match self {
+            Self::Step(code) => {
+                let place = FaultCode::ALL.iter().position(|own| *own == code);
+                place.expect("the list of the SDK has all codes")
+            }
+            Self::Refused => FaultCode::ALL.len(),
+        }))
+    }
+}
+
+impl Value for WhichFault {
+    fn from_held(held: Variant, _: &mut Machine, _: Span) -> Flow<Self> {
+        let code = FaultCode::ALL.get(held.tag);
+        Ok(code.map_or(Self::Refused, |code| Self::Step(*code)))
+    }
+}
+
+// a plain enum of Rust is an enum of the language with the same cases, so a model can match on it. The match over the
+// cases does not compile while one is missing here
 macro_rules! closed {
-    ($($ty:ty, $name:literal, $all:expr;)*) => {$(
+    ($($ty:ident [$($case:ident),*];)*) => {$(
         impl Given for $ty {
             type Held = Variant;
 
             fn ty() -> Type {
                 // one declaration for each run, as equal types are the same declaration
                 thread_local! {
-                    static CHOICE: Rc<Choice> = Rc::new(Choice {
-                        name: $name.into(),
-                        cases: $all.into_iter().map(|(_, case)| Rc::new(Record::new(case.into(), Vec::new()))).collect(),
-                    });
+                    static CHOICE: Rc<Choice> = plain(stringify!($ty), [$(stringify!($case).to_string()),*]);
                 }
                 Type::Enum(CHOICE.with(Rc::clone))
             }
 
             fn to_held(self, _: &mut Machine, _: Span) -> Flow<Variant> {
-                let tag = $all.iter().position(|(own, _)| *own == self);
-                Ok(Variant { tag: tag.expect("the list has all cases"), fields: Default::default() })
+                let case = match self {
+                    $(Self::$case => stringify!($case),)*
+                };
+                let tag = [$(stringify!($case)),*].iter().position(|own| *own == case);
+                Ok(bare(tag.expect("the list has all cases")))
             }
         }
 
         impl Value for $ty {
             fn from_held(held: Variant, _: &mut Machine, _: Span) -> Flow<Self> {
-                Ok($all[held.tag].0)
+                Ok([$(Self::$case),*][held.tag])
             }
         }
     )*};
 }
 
 closed! {
-    FileUnit, "FileUnit", [FileUnit::Micron, FileUnit::Millimeter, FileUnit::Centimeter, FileUnit::Inch, FileUnit::Foot, FileUnit::Meter].map(|own| (own, format!("{own:?}")));
-    ScaleSource, "ScaleSource", [ScaleSource::File, ScaleSource::Caller, ScaleSource::Assumed].map(|own| (own, format!("{own:?}")));
-    PictureChannel, "PictureChannel", [PictureChannel::Gray, PictureChannel::Brightness, PictureChannel::Red, PictureChannel::Green, PictureChannel::Blue].map(|own| (own, format!("{own:?}")));
-    OpenEnds, "OpenEnds", [OpenEnds::None, OpenEnds::Low, OpenEnds::High, OpenEnds::Both].map(|own| (own, format!("{own:?}")));
-    BoreEnd, "BoreEnd", [BoreEnd::Level, BoreEnd::Sloped, BoreEnd::Uneven].map(|own| (own, format!("{own:?}")));
-    LatticeSurface, "LatticeSurface", [LatticeSurface::Gyroid, LatticeSurface::SchwarzP, LatticeSurface::Diamond].map(|own| (own, format!("{own:?}")));
-    ThinParts, "ThinParts", [ThinParts::Refuse, ThinParts::LeaveOut].map(|own| (own, format!("{own:?}")));
-    LineEnds, "LineEnds", [LineEnds::Open, LineEnds::Ring].map(|own| (own, format!("{own:?}")));
-    WallSide, "WallSide", [WallSide::Front, WallSide::Back, WallSide::Middle].map(|own| (own, format!("{own:?}")));
-    FrameBodies, "FrameBodies", [FrameBodies::One, FrameBodies::Several].map(|own| (own, format!("{own:?}")));
-    GearHand, "GearHand", [GearHand::Right, GearHand::Left].map(|own| (own, format!("{own:?}")));
-    ToothPlane, "ToothPlane", [ToothPlane::Normal, ToothPlane::Transverse].map(|own| (own, format!("{own:?}")));
-    GivesWay, "GivesWay", [GivesWay::RingTips, GivesWay::InnerFeet].map(|own| (own, format!("{own:?}")));
-    Undercut, "Undercut", [Undercut::Refused, Undercut::Allowed].map(|own| (own, format!("{own:?}")));
-    PrintedFace, "PrintedFace", [PrintedFace::Up, PrintedFace::Upright].map(|own| (own, format!("{own:?}")));
-    WhichFault, "FaultCode", WhichFault::all();
-    Fit, "Fit", Fit::ALL.map(|fit| (fit, format!("{fit:?}")));
-    TextAlign, "TextAlign", [TextAlign::Left, TextAlign::Center, TextAlign::Right].map(|own| (own, format!("{own:?}")));
-    RoundLetters, "RoundLetters", [RoundLetters::AsDrawn, RoundLetters::Level].map(|own| (own, format!("{own:?}")));
+    FileUnit [Micron, Millimeter, Centimeter, Inch, Foot, Meter];
+    ScaleSource [File, Caller, Assumed];
+    PictureChannel [Gray, Brightness, Red, Green, Blue];
+    OpenEnds [None, Low, High, Both];
+    BoreEnd [Level, Sloped, Uneven];
+    LatticeSurface [Gyroid, SchwarzP, Diamond];
+    ThinParts [Refuse, LeaveOut];
+    LineEnds [Open, Ring];
+    WallSide [Front, Back, Middle];
+    FrameBodies [One, Several];
+    GearHand [Right, Left];
+    ToothPlane [Normal, Transverse];
+    GivesWay [RingTips, InnerFeet];
+    Undercut [Refused, Allowed];
+    PrintedFace [Up, Upright];
+    Fit [Press, Snug, Sliding, Loose];
+    TextAlign [Left, Center, Right];
+    RoundLetters [AsDrawn, Level];
 }
 
 /// An answer of the SDK that a model can look into, with a text for each of its parts

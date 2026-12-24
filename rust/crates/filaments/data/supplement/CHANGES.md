@@ -1,5 +1,56 @@
 # Changes of the engineering supplement
 
+## 1.8.0
+
+- Overture PETG and its refill have a stiffness across the layers, 2200.1 ± 52.4 MPa, and a strength in a bend there,
+  57.6 ± 5.6 MPa. The text behind the page has a blank inside both numbers, so the catalog left them out. With them the
+  solver can judge parts of these two products
+- American Filament Tough Pro PLA+ has the stiffness of its other two columns, 2865 and 2477 MPa in a pull and 2414 and
+  2352 MPa in a bend. They are numbers without a spread, so no part holds by them
+
+No value that was there before changed.
+
+## 1.7.0
+
+- An edition of a sheet has the standards of its tests and the sizes of the bars that it draws. The reader compares both
+  with the present edition, beside every average and direction. If one differs, the edition tells nothing about the
+  bars. All of them are the same in the nine Polymaker sheets, so every treatment that was settled stays so
+- What editions contradict on the print is a warning now, which every answer shows. It still counts as not said, and
+  changes no limit. It names the layers at the top and the bottom too, and for PolyLite PC the heat of the air
+
+No measured value changed.
+
+## 1.6.0
+
+- Other editions of the nine Polymaker sheets are data now, each with its address, its date and all of its results. The
+  reader compares every average with the present edition. If all are the same it is one series of tests, and one edition
+  may say what another leaves out. If one differs, no edition tells anything about the bars
+- That settles the treatment for five more products: PolyLite CosPLA Version B, PLA, PLA-CF and PETG, and PolySonic PLA.
+  The bars rested at room temperature for 24 h. PolyLite PC stays open, since its sheets advise to anneal parts and do
+  not say whether the bars were
+- Where editions print another `±` behind the same average, the larger one counts. That is so for CosPLA Version B, with
+  0.9 in place of 0.4 MPa along the layers. All of them are shown
+- Six older editions are copies of the Internet Archive from the address of the maker, who does not serve them any more.
+  Each has the day of its copy and the digest that the archive gives
+- The results of the sheet of Polymaker PLA Pro (`polymaker/PLA/polymaker_pla_pro`) are new. The catalog has that product
+  without any strength. The sheet says nothing about a treatment, so no part holds by them yet
+- That it replaces PolyLite PLA Pro and PolySonic PLA Pro with a weaker recipe is a warning of its own now, with the
+  strengths of both. So is the melt index of PolyLite PLA Pro, which changed while no strength did
+
+No measured value changed.
+
+## 1.5.0
+
+- Three sheets of Polymaker do not say what was done to their bars, and an older edition of each does, with the same
+  results: PolyLite PLA Pro, PolyLite CosPLA Version A and PolySonic PLA Pro. The bars rested at room temperature for
+  24 h, which is no treatment. Both editions are named
+- The two editions differ on the heat of the bed, and for the two of PolyLite on that of the nozzle. So these count as
+  not said, and both numbers are shown
+- PolyLite PLA Pro and PolySonic PLA Pro carry a warning: a weaker recipe with the name Polymaker PLA Pro replaces them
+- The entry `polymaker-polylite-cospla/bars` is now two, one for each version
+
+No measured value changed.
+
 ## 1.4.0
 
 - The index says everything about a test that an answer depends on: all settings of the print, what the `±` means, the

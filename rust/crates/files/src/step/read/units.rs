@@ -60,7 +60,7 @@ impl Book<'_> {
             }
         }
         let Some(scale) = length else { return Ok(None) };
-        if scale > 1e-9 && scale < 1e9 && angle > 0.0 {
+        if scale > 1e-9 && scale < 1e9 && angle > 0.0 && angle < 1e9 {
             Ok(Some(Units { scale, angle }))
         } else {
             Err(self.no_unit(context))

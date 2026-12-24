@@ -12,7 +12,7 @@
 //!   [`Gap`], and no number stands in for it
 //! - [`decide`] is the only way to a verdict. It is a small pure function over [`Findings`], which
 //!   has a field for everything that has to be looked at, so nothing can be left out
-//! - An [`Answer`] shows the profile, the assumptions, the weakest place and every gap
+//! - An [`Answer`] shows the profile with its warnings, the assumptions, the weakest place and every gap
 //!
 //! Nothing here has been compared with a part that somebody printed and broke, so an answer never
 //! says more than that a part holds within the model
@@ -29,6 +29,7 @@ mod profile;
 mod proofs;
 mod question;
 mod solve;
+mod warning;
 
 pub use answer::{Answer, Assumption, Weakest, Weakness};
 pub use decide::{
@@ -44,3 +45,4 @@ pub use profile::{Product, Profile, ProfileError, ProfileKind};
 pub use question::{
     Ask, Lasts, Lines, Load, Place, Print, Question, QuestionError, Service, Stacked, Supports,
 };
+pub use warning::{EditionsDiffer, OldAndNew, Warning};

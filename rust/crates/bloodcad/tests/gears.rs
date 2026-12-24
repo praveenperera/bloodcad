@@ -66,7 +66,9 @@ fn a_ring_gets_teeth_that_pass_the_feet_of_the_gear_inside() {
     let f = fault(sun.mesh(&full), FaultCode::TeethCollide);
     let [found, required] = numbers(&f);
     assert_eq!(found, 0.0);
-    assert_near(required, ring.options().tip_cut, 1e-12);
+    // rounded up, so that it works as it is written
+    let cut = ring.options().tip_cut;
+    assert!((cut..cut + 1e-4).contains(&required), "{required}");
     // only four more teeth cannot pass each other, and the number that is told can
     let f = fault(sun.ring_around(24, mm(3.0)), FaultCode::TeethCollide);
     assert_eq!(f.hints, ["give the ring 26 teeth"]);

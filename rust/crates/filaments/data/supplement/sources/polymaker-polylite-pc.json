@@ -40,5 +40,57 @@
       "found": "How to make specimens, and the drawings of the bars above it; one cell of the table names the standard for both directions",
       "note": "3 layers at the top and the bottom. The drawings show a flat and an upright bar, and no pattern of lines. They were printed in air of 90 °C, which few printers can do, and layers hold better so. The sheet recommends to anneal parts at 90 °C for 2 h, and does not say whether its bars were"
     }
+  ],
+  "shapes": {
+    "pull_mm": {"length": 150, "between_ends": 114, "narrow_length": 80, "width": 20, "narrow_width": 10, "radius": 25, "thickness": 4},
+    "bend_mm": {"length": 80, "between_supports": 60, "width": 10, "thickness": 4}
+  },
+  "editions": [
+    {
+      "id": "v5.3",
+      "age": "older",
+      "address": "https://polymaker.com/wp-content/uploads/lana-downloads/PolyLite_PC_TDS_V5.3.pdf",
+      "kept_copy": {
+        "address": "https://web.archive.org/web/20260421012623/https://polymaker.com/wp-content/uploads/lana-downloads/PolyLite_PC_TDS_V5.3.pdf",
+        "taken_on": "2026-04-21",
+        "digest": "M3YO6EJZO6KG7QBWQBWMBSGYTT46CELM"
+      },
+      "revision": "V5.3",
+      "read_on": "2026-12-24",
+      "standard_of_pulls": "ISO 527, GB/T 1040",
+      "standard_of_bends": "ISO 178, GB/T 9341",
+      "shapes": {
+        "pull_mm": {"length": 150, "between_ends": 114, "narrow_length": 80, "width": 20, "narrow_width": 10, "radius": 25, "thickness": 4},
+        "bend_mm": {"length": 80, "between_supports": 60, "width": 10, "thickness": 4}
+      },
+      "bars": [
+        {
+          "of": "bars",
+          "print": {
+            "printer": "not said", "nozzle_mm": "not said", "layer_mm": "not said", "walls": 2, "infill_percent": 100, "pattern": "not said",
+            "raster": "not said", "nozzle_celsius": 255, "bed_celsius": 100, "speed_mm_s": "not said"
+          },
+          "other_settings": [
+            {"what": "layers at the top and the bottom", "present": "3", "here": "4"},
+            {"what": "heat of the air", "present": "90 °C", "here": "80 °C"}
+          ],
+          "conditioning": "at room temperature for 24 h",
+          "treated": "not said",
+          "results": [
+            {"property": "tensile_modulus", "direction": "XY", "unit": "MPa", "average": 2497, "plus_minus": 154},
+            {"property": "tensile_modulus", "direction": "Z", "unit": "MPa", "average": 2371, "plus_minus": 55},
+            {"property": "tensile_strength", "direction": "XY", "unit": "MPa", "average": 69.1, "plus_minus": 3},
+            {"property": "tensile_strength", "direction": "Z", "unit": "MPa", "average": 52.8, "plus_minus": 1.7},
+            {"property": "elongation_at_break", "direction": "XY", "unit": "%", "average": 4.8, "plus_minus": 0.9},
+            {"property": "elongation_at_break", "direction": "Z", "unit": "%", "average": 2.7, "plus_minus": 0.1},
+            {"property": "flexural_modulus", "direction": "XY", "unit": "MPa", "average": 2640, "plus_minus": 47},
+            {"property": "flexural_strength", "direction": "XY", "unit": "MPa", "average": 106.1, "plus_minus": 1.6},
+            {"property": "impact_strength_notched", "direction": "XY", "unit": "kJ/m2", "average": 4.1, "plus_minus": 0.9}
+          ],
+          "found": "How to make specimens: all bars rested at room temperature for 24 h before the test",
+          "note": "4 layers at the top and the bottom, and air of 80 °C. This edition too recommends to anneal parts at 90 °C for 2 h, and does not say whether its bars were, so the 24 h do not settle it"
+        }
+      ]
+    }
   ]
 }

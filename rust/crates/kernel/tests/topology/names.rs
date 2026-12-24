@@ -6,26 +6,26 @@ use bloodcad_kernel::{
 
 use super::support::{around, assert_near, raised, rod, shifted, stood};
 
-fn feature(name: &str) -> FaceName {
+pub(super) fn feature(name: &str) -> FaceName {
     FaceName::feature(name)
 }
 
 /// A box with a name between two opposite corners
-fn named_box(name: &str, low: V3, high: V3) -> Solid {
+pub(super) fn named_box(name: &str, low: V3, high: V3) -> Solid {
     let size = high - low;
     let s = around(size.x, size.y, size.z, (low + high) * 0.5);
     s.named(name).unwrap()
 }
 
 /// An upright rod with a name, from a height to another one
-fn named_rod(name: &str, radius: f64, x: f64, y: f64, [low, high]: [f64; 2]) -> Solid {
+pub(super) fn named_rod(name: &str, radius: f64, x: f64, y: f64, [low, high]: [f64; 2]) -> Solid {
     let at = v3(x, y, (low + high) / 2.0);
     let s = rod(radius, high - low, at, Direction::Z);
     s.named(name).unwrap()
 }
 
 /// A plate of 40 mm by 4 mm with a boss of 6 mm radius on it, both named
-fn named_plate(width: f64) -> [Solid; 3] {
+pub(super) fn named_plate(width: f64) -> [Solid; 3] {
     let plate = named_box("plate", ORIGIN, v3(width, 40.0, 4.0));
     let boss = named_rod("boss", 6.0, 20.0, 20.0, [2.0, 16.0]);
     let both = plate.union(&boss).unwrap();
@@ -33,7 +33,7 @@ fn named_plate(width: f64) -> [Solid; 3] {
 }
 
 /// Two flush boxes with a line between their tops. The left one is alone up to x = 19
-fn two_flush() -> Solid {
+pub(super) fn two_flush() -> Solid {
     named_box("left", ORIGIN, v3(20.0, 20.0, 5.0))
         .union(&named_box("right", v3(19.0, 0.0, 0.0), v3(39.0, 20.0, 5.0)))
         .unwrap()
@@ -41,7 +41,7 @@ fn two_flush() -> Solid {
 
 /// The height of a level surface that looks up
 #[track_caller]
-fn top_of(s: &Solid, name: &FaceName) -> f64 {
+pub(super) fn top_of(s: &Solid, name: &FaceName) -> f64 {
     match s.named_surface(name) {
         Ok(Surface::Flat { through, outward }) if outward == Direction::Z => through.z,
         other => panic!("{name} is {other:?}"),
@@ -50,7 +50,7 @@ fn top_of(s: &Solid, name: &FaceName) -> f64 {
 
 /// The place and direction of a flat face
 #[track_caller]
-fn flat_of(s: &Solid, name: &FaceName) -> (V3, V3) {
+pub(super) fn flat_of(s: &Solid, name: &FaceName) -> (V3, V3) {
     match s.named_surface(name) {
         Ok(Surface::Flat { through, outward }) => (through, outward.vector()),
         other => panic!("{name} is {other:?}"),
@@ -58,7 +58,7 @@ fn flat_of(s: &Solid, name: &FaceName) -> (V3, V3) {
 }
 
 #[track_caller]
-fn rod_of(s: &Solid, name: &FaceName) -> (f64, bool) {
+pub(super) fn rod_of(s: &Solid, name: &FaceName) -> (f64, bool) {
     match s.named_surface(name) {
         Ok(Surface::Cylinder { radius, hollow, .. }) => (radius, hollow),
         other => panic!("{name} is {other:?}"),
@@ -66,19 +66,19 @@ fn rod_of(s: &Solid, name: &FaceName) -> (f64, bool) {
 }
 
 #[track_caller]
-fn area_of(s: &Solid, name: &FaceName) -> f64 {
+pub(super) fn area_of(s: &Solid, name: &FaceName) -> f64 {
     let chosen = s.choose_named(name).unwrap();
     let triangles = chosen.triangles_on(s).unwrap();
     triangles.iter().map(|&t| s.normal(t).len() / 2.0).sum()
 }
 
 #[track_caller]
-fn face_area(s: &Solid, name: &FaceName) -> f64 {
+pub(super) fn face_area(s: &Solid, name: &FaceName) -> f64 {
     s.topology().unwrap().named_face(name).unwrap().area()
 }
 
 #[track_caller]
-fn assert_fails<T: std::fmt::Debug>(
+pub(super) fn assert_fails<T: std::fmt::Debug>(
     answer: Result<T, FaceNameError>,
     name: &FaceName,
     kind: FaceNameErrorKind,
@@ -90,13 +90,13 @@ fn assert_fails<T: std::fmt::Debug>(
     assert_eq!(answer.unwrap_err(), wanted);
 }
 
-fn joined(with: &[&str]) -> FaceNameErrorKind {
+pub(super) fn joined(with: &[&str]) -> FaceNameErrorKind {
     FaceNameErrorKind::Joined {
         with: with.iter().map(|&n| n.into()).collect(),
     }
 }
 
-fn names(s: &Solid) -> Vec<String> {
+pub(super) fn names(s: &Solid) -> Vec<String> {
     s.face_names().iter().map(ToString::to_string).collect()
 }
 

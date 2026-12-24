@@ -2,8 +2,8 @@
 
 use bloodcad::{
     Answer, Area, Design, Direction, Exceptions, Fault, FaultCode, FaultPlace, Fewer, FileUnit,
-    Length, MeshFile, Part, Plane, Point3, Printer, Repair, Requirement, Result, Sampling, Solid,
-    Subject, ThinParts, Verdict, Volume, degrees, mm, write_stl_text,
+    InnerFacing, Length, MeshFile, Part, Plane, Point3, Printer, Repair, Requirement, Result,
+    Sampling, Solid, Subject, ThinParts, Verdict, Volume, degrees, mm, write_stl_text,
 };
 
 type Places = Vec<[[f64; 3]; 3]>;
@@ -71,7 +71,8 @@ fn a_missing_top_is_refused_until_the_model_allows_the_hole() {
     let wide = fault(part.repaired(Repair::standard()), FaultCode::OpenSurface);
     assert_eq!(wide.measured, Some(mm(10.0).into()));
     let width: Length = wide.required.unwrap().typed().unwrap();
-    assert!((width.in_mm() - 20.0 * 2f64.sqrt()).abs() < 1e-9);
+    // rounded up, so that this width works as it is written
+    assert_eq!(width, mm(28.2843));
     let Some(FaultPlace::Space(at)) = wide.place else {
         panic!("{wide}")
     };
@@ -273,4 +274,49 @@ fn a_written_and_broken_file_of_two_parts_is_repaired_part_by_part() {
     let made = whole.parts()[0].repaired(Repair::standard()).unwrap();
     assert_eq!(made.solid.surface_count(), 2);
     assert_eq!(made.report.joined, 0);
+}
+
+#[test]
+fn a_distance_that_is_no_number_gets_no_nearest_one() {
+    let fault = cube()
+        .with_fewer_triangles(Fewer::within(mm(f64::NAN)))
+        .unwrap_err();
+    assert_eq!(fault.code, FaultCode::OutOfRange);
+    assert_eq!(fault.required, None);
+    assert!(!fault.to_string().contains("NaN mm works"), "{fault}");
+    let far = cube()
+        .with_fewer_triangles(Fewer::within(mm(20.0)))
+        .unwrap_err();
+    assert_eq!(far.required, Some(mm(10.0).into()));
+}
+
+#[test]
+fn a_repair_tells_which_surfaces_inside_the_part_are_filled_or_unclear() {
+    let hollow = places(&block([10.0; 3], [0.0, 0.0, 10.0]));
+    let mended = |turned: usize, how: Repair| {
+        let mut all = places(&cube());
+        let lining = hollow.iter().enumerate();
+        all.extend(lining.map(|(i, &[a, b, c])| if i < turned { [a, b, c] } else { [a, c, b] }));
+        file(&all).parts()[0].repaired(how)
+    };
+    let clear = mended(2, Repair::standard()).unwrap();
+    assert!((clear.solid.volume().in_mm3() - 7000.0).abs() < 1e-6);
+    let filled = mended(12, Repair::standard().allow_doubt(0.2));
+    assert_eq!(
+        filled.unwrap().report.to_string(),
+        "a surface around 1000mm3 near (0mm, 0mm, 10mm) faces outward, so it is filled as a body, and it \
+         can be a hollow written inside out"
+    );
+    for turned in [6, 12] {
+        let fault = mended(turned, Repair::standard()).unwrap_err();
+        assert_eq!(fault.code, FaultCode::Undecided);
+        assert!(fault.to_string().contains("allow_doubt"), "{fault}");
+        let middle = Point3::new(mm(0.0), mm(0.0), mm(10.0));
+        assert_eq!(fault.place, Some(FaultPlace::Space(middle)));
+    }
+    let guess = mended(5, Repair::standard().allow_doubt(1.0))
+        .unwrap()
+        .report;
+    assert_eq!(guess.inner[0].facing, InnerFacing::Unclear);
+    assert!((guess.volume_doubt.in_mm3() - 1000.0).abs() < 1e-6);
 }

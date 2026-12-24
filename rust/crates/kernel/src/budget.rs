@@ -11,6 +11,10 @@ use crate::error::ShapeError;
 
 /// What a run may use. Work that needs more fails with
 /// [`ShapeErrorKind::OverBudget`](crate::ShapeErrorKind::OverBudget)
+///
+/// The threads that this library works with share it. Work that the caller itself moves to other
+/// threads inside of [`run`](Self::run), as in `run(|| pool.install(..))`, has no budget there, so
+/// its limits do not hold for it. `pool.install(|| budget.run(..))` keeps them
 #[derive(Clone, Debug, Default)]
 pub struct Budget {
     /// How long everything together may take
@@ -164,26 +168,29 @@ pub fn check_budget() -> Result<(), ShapeError> {
 }
 
 /// Fails when a solid with so many triangles goes over the budget
-pub(crate) fn check_triangles(count: usize) -> Result<(), ShapeError> {
+pub(crate) fn check_triangles(count: usize) -> Result<(), Limit> {
     let limit = WATCH.with(|w| w.borrow().as_ref().and_then(|w| w.look_at(count)));
-    limit.map_or(Ok(()), |limit| Err(limit.into()))
+    limit.map_or(Ok(()), Err)
 }
 
 /// The budget of one thread, for the threads that work for it. The limits of a budget hold for all
 /// of them together
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub(crate) struct SharedBudget(Option<Arc<Watch>>);
 
 impl SharedBudget {
-    /// The budget that this thread works in
-    pub(crate) fn of_this_thread() -> Self {
-        Self(WATCH.with(|w| w.borrow().clone()))
+    /// Lets the work hand the budget of this thread to pieces, and wait for them. It is the only way
+    /// to share a budget
+    ///
+    /// The thread itself has none until then. While it waits it can take on a piece of some other
+    /// run, or a whole one, which would count as inside of this budget otherwise
+    pub(crate) fn hand_out<R>(work: impl FnOnce(&Self) -> R) -> R {
+        let budget = Self(WATCH.take());
+        let _restore = Restore(budget.0.clone());
+        work(&budget)
     }
 
     /// Does a part of the work in this budget, unless a limit is reached already
-    ///
-    /// A thread that waits for others can take on a piece of some other run meanwhile, so its own
-    /// budget comes back after each piece
     pub(crate) fn within<R>(&self, work: impl FnOnce() -> R) -> Result<R, ShapeError> {
         self.lent_to(|| {
             check_budget()?;
@@ -198,6 +205,9 @@ impl SharedBudget {
         work()
     }
 }
+
+#[cfg(kani)]
+mod proofs;
 
 #[cfg(test)]
 mod tests;

@@ -13,7 +13,7 @@ use bloodcad_strength::{
 };
 use bloodcad_units::{Positive, Pressure, Time};
 
-use crate::catalog::Catalog;
+use crate::catalog::{Catalog, Product};
 use crate::filament::{Filament, FilamentError, Of};
 
 /// A kind of question about a part that was not treated after the print, in a room
@@ -279,22 +279,59 @@ impl Outlook {
     }
 }
 
+/// The products of the catalog that can be used today, for a part that was not treated, in a room, under a load of a
+/// moment. A part is pulled in all directions, so a limit in one of them is no answer
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Today {
+    /// Those with a strength along and across the layers that a part may hold by
+    pub strong_both_ways: Vec<String>,
+    /// Those of them with a stiffness too. The solver needs it for every part, so only these get an answer
+    pub answered: Vec<String>,
+}
+
+/// Finds the products that can be used today. A test of one color counts for its product here
+pub fn today() -> Result<Today, FilamentError> {
+    let mut today = Today::default();
+    for product in Catalog::bundled()?.products() {
+        let choices = choices(product)?;
+        let mut strong = choices.iter().filter(|f| {
+            let limits = [Question::Along, Question::Across];
+            limits.iter().all(|q| f.lacks(*q) == Lacks::Nothing)
+        });
+        let Some(first) = strong.next() else {
+            continue;
+        };
+        today.strong_both_ways.push(product.path.clone());
+        let is_stiff = |f: &Filament| f.lacks(Question::Bends) == Lacks::Nothing;
+        if is_stiff(first) || strong.any(is_stiff) {
+            today.answered.push(product.path.clone());
+        }
+    }
+    Ok(today)
+}
+
+/// The colors that somebody tested, and the line itself
+fn choices(product: &Product) -> Result<Vec<Filament>, FilamentError> {
+    let line = Filament::choose(&product.path, None, &[])?;
+    let colors: BTreeSet<&String> = (line.facts().iter())
+        .filter_map(|f| match &f.of {
+            Of::OtherColor(id) => Some(id),
+            _ => None,
+        })
+        .collect();
+    let mut choices = Vec::with_capacity(1 + colors.len());
+    for color in colors {
+        choices.push(Filament::choose(&product.path, Some(color), &[])?);
+    }
+    choices.push(line);
+    Ok(choices)
+}
+
 /// Counts every product for every question. A test of one color counts for its product here
 pub fn outlook() -> Result<BTreeMap<Question, Outlook>, FilamentError> {
     let mut all: BTreeMap<Question, Outlook> = BTreeMap::new();
     for product in Catalog::bundled()?.products() {
-        let line = Filament::choose(&product.path, None, &[])?;
-        let colors: BTreeSet<&String> = (line.facts().iter())
-            .filter_map(|f| match &f.of {
-                Of::OtherColor(id) => Some(id),
-                _ => None,
-            })
-            .collect();
-        let mut choices = Vec::with_capacity(1 + colors.len());
-        for color in colors {
-            choices.push(Filament::choose(&product.path, Some(color), &[])?);
-        }
-        choices.push(line);
+        let choices = choices(product)?;
         for question in Question::ALL {
             let one = all.entry(question).or_default();
             let least = choices.iter().map(|f| f.lacks(question)).min();

@@ -299,6 +299,11 @@ mod tests {
             };
             assert_eq!(cell, 0.01);
             assert!(with(fits).unwrap().samples() <= MOST_SAMPLES);
+            // the size works as the text writes it too
+            let text = with(0.01).unwrap_err().to_string();
+            let (_, told) = text.split_once("and cells of ").unwrap();
+            let told = told.split_once(" mm").unwrap().0.parse().unwrap();
+            assert!(with(told).is_ok(), "{text}");
             // and nothing much smaller does
             assert!(with(0.985 * fits).is_err(), "{fits}");
         }

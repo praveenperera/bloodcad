@@ -35,6 +35,7 @@
     ("pla-infill-fatigue-2024", include_str!("sources/pla-infill-fatigue-2024.json")),
     ("pla-petg-fatigue-2024", include_str!("sources/pla-petg-fatigue-2024.json")),
     ("pla-walls-stiffness-2023", include_str!("sources/pla-walls-stiffness-2023.json")),
+    ("polymaker-pla-pro", include_str!("sources/polymaker-pla-pro.json")),
     ("polymaker-polyflex-tpu90", include_str!("sources/polymaker-polyflex-tpu90.json")),
     ("polymaker-polyflex-tpu95-hf", include_str!("sources/polymaker-polyflex-tpu95-hf.json")),
     ("polymaker-polylite-cospla", include_str!("sources/polymaker-polylite-cospla.json")),

@@ -4,10 +4,13 @@ mod assembly;
 mod clean;
 mod cross;
 mod cutout;
+mod doubt;
 mod many;
 mod seams;
 mod thin;
 mod which;
+
+pub use doubt::BooleanDoubt;
 
 use crate::bounds::Bounds;
 use crate::budget::{Limit, check_budget, check_triangles, step};
@@ -416,6 +419,16 @@ impl Solid {
         let again = self.clone();
         let done = proven_clean(self.into(), || again.clone().into(), &all)?;
         Ok(done.solid)
+    }
+
+    /// The same for a surface with many needless points close to its corners, as along a seam
+    ///
+    /// A corner less than a speck from such a point could go to it, which tilts all faces around it.
+    /// So the points that nothing needs go first
+    pub(crate) fn settled_along_seams(self) -> Result<Self, ShapeError> {
+        let all = Table::filled(self.triangle_count(), true);
+        let bare = Draft::from(self).cleaned(&all, FINEST)?.ok_or(Nothing)?;
+        bare.solid.settled()
     }
 }
 
