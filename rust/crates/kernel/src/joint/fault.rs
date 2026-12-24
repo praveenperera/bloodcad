@@ -5,6 +5,7 @@ use std::fmt;
 use super::{JointError, JointHalf, LatchChange};
 use crate::error::ShapeError;
 use crate::motion::MotionError;
+use crate::vector::V3;
 
 /// Why the check of a joint failed
 #[derive(Clone, Debug, PartialEq)]
@@ -15,17 +16,27 @@ pub enum JointFault {
         /// The movement in the order of [`Joint::way_in`](super::Joint::way_in), counted from 0. The
         /// third part goes in after all of them
         step: usize,
+        /// The gap there in mm, and 0 if they meet
+        gap: f64,
+        /// The middle between them, in the first half
+        place: V3,
     },
     /// The joint does not move freely through its range. With a latch, its arm may be what the
     /// second half meets
     Jams {
         /// Where the drive is then
         value: f64,
+        /// The gap there in mm, and 0 if parts meet
+        gap: f64,
+        /// The middle between them, in the first half
+        place: V3,
     },
     /// The halves are too close or share space once they are together
     Tight {
         /// In mm, and 0 if they touch or overlap
         gap: f64,
+        /// Where that is, in the first half
+        place: V3,
     },
     /// A part slips out along the hold with this number
     Slips {
@@ -37,6 +48,8 @@ pub enum JointFault {
     Unlatched {
         /// Up to where the second half opens
         value: f64,
+        /// The end of the nose that lets go, in the first half
+        place: V3,
         /// Which size to change, and to what
         change: LatchChange,
     },
@@ -48,6 +61,8 @@ pub enum JointFault {
     SpringBlocked {
         /// How far that is from the spring at rest or on its way out, in mm. It is 0 if they are one
         gap: f64,
+        /// Where that is, in the first half
+        place: V3,
     },
     /// The third part, such as the pin of a hinge, slides out again. What holds it is gone, or
     /// never was there
@@ -76,20 +91,20 @@ impl From<ShapeError> for JointFault {
 impl fmt::Display for JointFault {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Blocked { step } => {
+            Self::Blocked { step, .. } => {
                 write!(f, "a part is blocked on the way in, in movement {step}")
             }
-            Self::Jams { value } => write!(f, "the joint jams when the drive is at {value}"),
-            Self::Tight { gap } => {
+            Self::Jams { value, .. } => write!(f, "the joint jams when the drive is at {value}"),
+            Self::Tight { gap, .. } => {
                 write!(f, "the halves are {gap} mm apart once they are in place")
             }
             Self::Slips { hold } => write!(f, "nothing stops the part along hold {hold}"),
-            Self::Unlatched { value, change } => write!(
+            Self::Unlatched { value, change, .. } => write!(
                 f,
                 "the latch lets go, and the joint opens up to {value}. Change {change}"
             ),
             Self::ArmLoose => write!(f, "the arm of the latch does not hang on the wall"),
-            Self::SpringBlocked { gap } => {
+            Self::SpringBlocked { gap, .. } => {
                 write!(
                     f,
                     "something is {gap} mm from the part that has to spring aside"

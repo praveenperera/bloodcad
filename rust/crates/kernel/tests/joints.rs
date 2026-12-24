@@ -110,13 +110,13 @@ fn verdict(j: &Joint) -> String {
         return "ok".into();
     };
     match e {
-        JointFault::Blocked { step } => format!("blocked {step}"),
-        JointFault::Jams { value } => format!("jams at {value:.2}"),
+        JointFault::Blocked { step, .. } => format!("blocked {step}"),
+        JointFault::Jams { value, .. } => format!("jams at {value:.2}"),
         JointFault::Tight { .. } => "tight".into(),
         JointFault::Slips { hold } => format!("slips {hold}"),
         JointFault::Unlatched { value, .. } => format!("open at {value:.0}"),
         JointFault::ArmLoose => "loose".into(),
-        JointFault::SpringBlocked { gap } => format!("blocked at {gap:.2}"),
+        JointFault::SpringBlocked { gap, .. } => format!("blocked at {gap:.2}"),
         JointFault::FallsOut => "falls out".into(),
         JointFault::InPieces { half } => format!("{half:?} in pieces"),
         JointFault::Motion(e) => format!("not known: {e}"),

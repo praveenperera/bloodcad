@@ -96,10 +96,10 @@ fn verdict(j: &Joint) -> String {
     match j.check() {
         Ok(()) => "ok".into(),
         Err(e) => match e {
-            JointFault::Blocked { step } => format!("blocked {step}"),
-            JointFault::Jams { value } => format!("jams {value:.1}"),
+            JointFault::Blocked { step, .. } => format!("blocked {step}"),
+            JointFault::Jams { value, .. } => format!("jams {value:.1}"),
             JointFault::Slips { hold } => format!("slips {hold}"),
-            JointFault::Tight { gap } => format!("tight {gap:.3}"),
+            JointFault::Tight { gap, .. } => format!("tight {gap:.3}"),
             JointFault::ArmLoose => "loose".into(),
             JointFault::FallsOut => "falls out".into(),
             JointFault::InPieces { half } => match half {

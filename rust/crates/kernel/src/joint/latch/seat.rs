@@ -38,7 +38,7 @@ pub(in super::super) struct SeatedLatch {
     /// Where the foot has to be in the wall
     pub(super) root: Solid,
     /// The inner end of the nose, above the lid
-    pub(super) tip: V3,
+    pub(in super::super) tip: V3,
     /// The way of the nose as it opens
     pub(super) out: Direction,
 }
@@ -47,7 +47,7 @@ pub(in super::super) struct SeatedLatch {
 pub(in super::super) struct OpenLatch<'a> {
     pub(super) latched: &'a Latched,
     pub(super) travel: &'a JointTravel,
-    pub(super) latch: &'a SeatedLatch,
+    pub(in super::super) latch: &'a SeatedLatch,
     /// Up to where the second half opens
     pub(in super::super) value: f64,
 }

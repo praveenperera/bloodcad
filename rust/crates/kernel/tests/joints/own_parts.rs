@@ -20,7 +20,7 @@ fn a_stop_that_is_added_to_a_round_joint_is_found_at_its_far_angle() {
     let with_arm = j.join(JointHalf::Second, &arm).unwrap();
     // the arm goes over the rim of the seat, and the stop is in its way after a quarter
     let stopped = with_arm.join(JointHalf::First, &stop).unwrap();
-    let Err(JointFault::Jams { value }) = stopped.check() else {
+    let Err(JointFault::Jams { value, .. }) = stopped.check() else {
         panic!("{}", verdict(&stopped))
     };
     assert!((60.0..95.0).contains(&value), "{value}");
@@ -51,7 +51,7 @@ const SECOND: JointHalf = JointHalf::Second;
 #[track_caller]
 fn assert_no_room(j: &Joint, at: std::ops::Range<f64>) {
     match j.check() {
-        Err(JointFault::SpringBlocked { gap }) => assert!(at.contains(&gap), "{gap}"),
+        Err(JointFault::SpringBlocked { gap, .. }) => assert!(at.contains(&gap), "{gap}"),
         _ => panic!("{}", verdict(j)),
     }
 }
@@ -170,4 +170,50 @@ fn a_joint_that_gives_way_says_by_how_much() {
     let hinge = pin_hinge(sizes, Some(snaps)).unwrap();
     assert_near(by(&hinge).unwrap(), 0.55, 1e-12);
     assert_eq!(by(&pin_hinge(sizes, None).unwrap()), None);
+}
+
+/// Where the check finds the fault, in the first half
+fn place_of(j: &Joint) -> V3 {
+    match j.check().unwrap_err() {
+        JointFault::Blocked { place, .. }
+        | JointFault::Jams { place, .. }
+        | JointFault::Tight { place, .. }
+        | JointFault::Unlatched { place, .. }
+        | JointFault::SpringBlocked { place, .. } => place,
+        e => panic!("{e} has no place"),
+    }
+}
+
+#[test]
+fn a_fault_says_where_it_is_in_the_first_half() {
+    use bloodcad_kernel::snap_ring;
+    let is_in = |p: V3, low: V3, high: V3| {
+        let (from, to) = (p - low, high - p);
+        [from.x, from.y, from.z, to.x, to.y, to.z]
+            .iter()
+            .all(|&d| d > -0.3)
+    };
+    // the leaf of the hinge comes down on a post, whose top is 8 mm above the bed
+    let hinge = pin_hinge(small_hinge(), None).unwrap();
+    let post = boxed(3.0, 3.0, 8.0, v3(2.0, -9.0, 0.0));
+    let p = place_of(&hinge.join(FIRST, &post).unwrap());
+    assert!(is_in(p, v3(2.0, -9.0, 0.0), v3(5.0, -6.0, 8.0)), "{p:?}");
+    // a knob at the rim of a cap, which is upside down on its plug
+    let cap = snap_ring(super::shapes::ring()).unwrap();
+    let b = cap.second().bounds();
+    let knob = boxed(4.0, 4.0, b.high.z, v3(b.high.x - 0.5, -2.0, 0.0));
+    let place = cap.place();
+    let ends = [
+        v3(b.high.x - 0.5, -2.0, 0.0),
+        v3(b.high.x + 3.5, 2.0, b.high.z),
+    ]
+    .map(|p| place.point(p));
+    let low = v3(
+        ends[0].x.min(ends[1].x),
+        ends[0].y.min(ends[1].y),
+        ends[0].z.min(ends[1].z),
+    );
+    let high = ends[0] + (ends[1] - low);
+    let p = place_of(&cap.join(SECOND, &knob).unwrap());
+    assert!(is_in(p, low, high), "{p:?} from {low:?} to {high:?}");
 }

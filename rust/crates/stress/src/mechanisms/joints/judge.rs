@@ -170,7 +170,7 @@ fn judge_verdict(v: &mut MechanismVerdict, j: &Joint) {
     let extra = extra.as_ref();
     match j.check() {
         Ok(()) => judge_promise(v, j, extra),
-        Err(JointFault::Blocked { step }) if step < j.way_in().len() => {
+        Err(JointFault::Blocked { step, .. }) if step < j.way_in().len() => {
             let (first, second, gap) = going_in(j);
             let t = &j.way_in()[step];
             let way = Way {
@@ -181,7 +181,7 @@ fn judge_verdict(v: &mut MechanismVerdict, j: &Joint) {
             way.is_closed(v, gap, t.from, t.to);
         }
         // the arm of a latch is everywhere on its way at once there, which no file shows
-        Err(JointFault::Jams { value }) if std::ptr::eq(&**j.pulled(), &**j.first()) => {
+        Err(JointFault::Jams { value, .. }) if std::ptr::eq(&**j.pulled(), &**j.first()) => {
             let t = j.travel().expect("a joint that jams moves");
             let (low, high) = (t.from.min(t.to), t.from.max(t.to));
             let from = (value - AROUND).max(low);

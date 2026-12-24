@@ -11,8 +11,10 @@ use super::{
     some_of,
 };
 use crate::error::ShapeError;
-use crate::motion::{Motion, MotionError, MotionReport, PartMove};
+use crate::motion::{Approach, Motion, MotionError, MotionReport, PartMove};
+use crate::placement::Placement;
 use crate::solid::Solid;
+use crate::vector::V3;
 
 /// How closely a movement is looked at that only has to be stopped, in mm
 const LOOK: f64 = 0.01;
@@ -32,6 +34,7 @@ impl Joint {
         if let Some(open) = self.open_latch()? {
             return Err(JointFault::Unlatched {
                 value: open.value,
+                place: open.latch.tip,
                 change: self.latch_change(&open)?,
             });
         }
@@ -58,8 +61,8 @@ impl Joint {
                     self.clearance,
                 ),
             };
-            if first_fault(&m, least)?.is_some() {
-                return Err(JointFault::Blocked { step });
+            if let Some(near) = first_fault(&m, least)? {
+                return Err(blocked(step, &near));
             }
         }
         if let Some(e) = &self.extra
@@ -71,7 +74,11 @@ impl Joint {
         let jam = |first: &Arc<Solid>, travel: &JointTravel| {
             let m = motion_of(first, &self.second, self.extra.as_ref(), travel)?;
             match first_fault(&m, self.clearance)? {
-                Some(value) => Err(JointFault::Jams { value }),
+                Some(near) => Err(JointFault::Jams {
+                    value: near.value,
+                    gap: near.gap,
+                    place: near.place,
+                }),
                 None => Ok(()),
             }
         };
@@ -103,9 +110,18 @@ impl Joint {
             JointHalf::First => (&self.own.first, &self.own.second),
             JointHalf::Second => (&self.own.second, &self.own.first),
         };
+        // a spring of the second half is looked at where that prints
+        let seen = |e: JointFault, place: Placement| match (e, spring.half) {
+            (JointFault::SpringBlocked { gap, place: there }, JointHalf::Second) => {
+                let place = place.point(there);
+                JointFault::SpringBlocked { gap, place }
+            }
+            (e, _) => e,
+        };
         if !own.is_empty() {
             let own: Vec<&Solid> = own.iter().map(|s| &**s).collect();
-            spring.shape.check_room(&own, RESTING)?;
+            let found = spring.shape.check_room(&own, RESTING);
+            found.map_err(|e| seen(e, self.place))?;
         }
         let start = self.way_in.first().map(|t| t.at(t.from));
         for place in start.into_iter().chain([self.place]) {
@@ -119,7 +135,8 @@ impl Joint {
                 .collect::<Result<_, _>>()?;
             let others: Vec<&Solid> = others.iter().collect();
             if !others.is_empty() {
-                spring.shape.check_room(&others, PASSING)?;
+                let found = spring.shape.check_room(&others, PASSING);
+                found.map_err(|e| seen(e, place))?;
             }
         }
         Ok(())
@@ -129,7 +146,10 @@ impl Joint {
     pub(super) fn check_gap(&self, part: &Solid) -> Result<(), JointFault> {
         let gap = gap_of(&self.first, part);
         if gap < self.clearance - ROUNDING {
-            Err(JointFault::Tight { gap })
+            Err(JointFault::Tight {
+                gap,
+                place: between(&self.first, part),
+            })
         } else {
             Ok(())
         }
@@ -158,8 +178,8 @@ impl Joint {
             Some(HeldBy::Shape { .. }) | None => &self.first,
         };
         let m = motion_of(first, e.on_way(), None, t)?.with_part("other", other.clone(), &[])?;
-        if first_fault(&m, self.clearance)?.is_some() {
-            return Err(JointFault::Blocked { step });
+        if let Some(near) = first_fault(&m, self.clearance)? {
+            return Err(blocked(step, &near));
         }
         let Kept::Held(held) = &e.kept else {
             return Ok(());
@@ -182,7 +202,11 @@ impl Joint {
                 // it only makes room for its thread, and does not drill a hole that your own part
                 // has closed
                 if gap_of(&self.first, core) == 0.0 {
-                    return Err(JointFault::Blocked { step });
+                    return Err(JointFault::Blocked {
+                        step,
+                        gap: 0.0,
+                        place: between(&self.first, core),
+                    });
                 }
                 if shared_volume(&self.first, grip)? < JOINT_BITTEN * grip.volume() {
                     return Err(JointFault::FallsOut);
@@ -212,12 +236,12 @@ impl Joint {
     }
 }
 
-/// Where the drive is when parts meet or come closest, if that is closer than the clearance
-pub(super) fn first_fault(m: &Motion, clearance: f64) -> Result<Option<f64>, MotionError> {
+/// Where parts meet or come closest, if that is closer than the clearance
+fn first_fault(m: &Motion, clearance: f64) -> Result<Option<Approach>, MotionError> {
     let least = (clearance - ROUNDING).max(0.0);
     Ok(match m.closest((clearance / 10.0).max(LOOK), least)? {
-        MotionReport::Collides(a) => Some(a.value),
-        MotionReport::Clear { closest } => closest.map(|a| a.value),
+        MotionReport::Collides(a) => Some(a),
+        MotionReport::Clear { closest } => closest,
     })
 }
 
@@ -232,6 +256,20 @@ pub(super) fn stop(m: &Motion) -> Result<Option<f64>, MotionError> {
 /// What two solids share, in mm³
 pub(super) fn shared_volume(a: &Solid, b: &Solid) -> Result<f64, ShapeError> {
     Ok(some_of(a.intersect(b))?.map_or(0.0, |both| both.volume()))
+}
+
+/// The middle between the nearest places of two solids
+pub(super) fn between(a: &Solid, b: &Solid) -> V3 {
+    let near = a.closest_points(b);
+    near.first + (near.second - near.first) * 0.5
+}
+
+fn blocked(step: usize, near: &Approach) -> JointFault {
+    JointFault::Blocked {
+        step,
+        gap: near.gap,
+        place: near.place,
+    }
 }
 
 /// The distance of two solids, 0 if they meet

@@ -1,6 +1,6 @@
 //! The part of a joint that gives way as it goes together, and the room that it needs for that
 
-use super::check::gap_of;
+use super::check::{between, gap_of};
 use super::latch::Arm;
 use super::shape::{bar, boxed, raised};
 use super::size::{JOINT_OPEN, lathe};
@@ -129,10 +129,17 @@ pub(super) fn check_way(
     let mut share = 0.0;
     loop {
         let part = at(share)?;
-        let gaps = others.iter().map(|o| gap_of(&part, o));
-        let gap = gaps.fold(f64::INFINITY, f64::min);
-        if gap < if share == 0.0 { resting } else { PASSES } {
-            return Err(JointFault::SpringBlocked { gap });
+        let least = if share == 0.0 { resting } else { PASSES };
+        let mut gap = f64::INFINITY;
+        for other in others {
+            let to_this = gap_of(&part, other);
+            if to_this < least {
+                return Err(JointFault::SpringBlocked {
+                    gap: to_this,
+                    place: between(&part, other),
+                });
+            }
+            gap = gap.min(to_this);
         }
         if share >= 1.0 {
             return Ok(());
@@ -168,14 +175,16 @@ mod tests {
         assert_eq!(spring.check_room(&[&sheet(-3.1)], 0.2), Ok(()));
         for y in [-1.5, -2.3] {
             let found = spring.check_room(&[&sheet(y)], 0.2);
-            assert!(matches!(found, Err(JointFault::SpringBlocked { gap }) if gap < 0.02));
+            assert!(matches!(found, Err(JointFault::SpringBlocked { gap, .. }) if gap < 0.02));
         }
         // and one that would print into it
         let found = spring.check_room(&[&sheet(-0.1)], 0.2);
-        let Err(JointFault::SpringBlocked { gap }) = found else {
+        let Err(JointFault::SpringBlocked { gap, place }) = found else {
             panic!("{found:?}")
         };
         assert!((gap - 0.08).abs() < 1e-9, "{gap}");
+        // the underside of the bar is at y = 0
+        assert!((place.y + 0.04).abs() < 1e-9, "{place:?}");
     }
 
     #[test]
@@ -192,6 +201,9 @@ mod tests {
         assert_eq!(spring.check_room(&[&base(0.4)], 0.2), Ok(()));
         // this one holds the bar above its root
         let found = spring.check_room(&[&base(2.0)], 0.2);
-        assert_eq!(found, Err(JointFault::SpringBlocked { gap: 0.0 }));
+        assert!(matches!(
+            found,
+            Err(JointFault::SpringBlocked { gap: 0.0, .. })
+        ));
     }
 }
