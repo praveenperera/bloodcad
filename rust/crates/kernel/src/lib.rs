@@ -60,7 +60,7 @@ pub use chosen::{ChosenEdges, ChosenFaces};
 pub use curve::{Curve, CurveKind, OnCurve};
 pub use drawing::{CornerJoin, Drawing, FillRule};
 pub use error::{Excess, Place, ShapeError, ShapeErrorKind};
-pub use faces::{END_FACE, FaceNumber, START_FACE};
+pub use faces::{END_FACE, FaceName, FaceNameError, FaceNameErrorKind, FaceNumber, START_FACE};
 pub use file_mesh::{FileError, FileMesh};
 pub use ids::{Id, PointId, Side, Table, Triangle};
 pub use inspect_error::{InspectError, InspectErrorKind};
@@ -82,7 +82,9 @@ pub use surface::Surface;
 pub use sweep::{Section, extrude, loft, revolve};
 pub use tolerance::{REACH, Tolerance};
 pub use topology::{
-    Edge, EdgeId, EdgeKind, Face, FaceId, FaceLoop, FaceSpot, Found, Outlines, Topology, Vertex,
-    VertexId,
+    Curvature, Edge, EdgeFinder, EdgeId, EdgeKind, EdgeRule, EdgeShape, Face, FaceFinder, FaceId,
+    FaceLoop, FaceRule, FaceShape, FaceSpot, Finder, FinderOrder, Found, LoopFinder, LoopRule,
+    Outlines, Rule, SIZE_SLACK, SolidSummary, Test, Topology, Vertex, VertexFinder, VertexId,
+    VertexRule,
 };
 pub use vector::{ORIGIN, V2, V3, v2, v3};

@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use super::short::{Short, ShortPlace};
 use super::{FaceId, Grouping};
 use crate::bounds::Bounds;
 use crate::chosen::{ChosenFaces, FacesFrom};
@@ -136,12 +137,37 @@ impl Face {
 /// What it is and where, since numbers of triangles tell nobody anything
 impl fmt::Display for Face {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let V3 { x, y, z } = self.center;
-        write!(
-            f,
-            "{:?} face of {} mm2 around ({x}, {y}, {z})",
-            self.surface, self.area
-        )
+        let round = |f: &mut fmt::Formatter<'_>, kind: &str, radius: f64, hollow: bool| {
+            let side = if hollow { "hollow " } else { "" };
+            write!(f, "{side}{kind} face with a radius of {} mm", Short(radius))
+        };
+        match self.surface {
+            Surface::Flat { outward, .. } => {
+                write!(
+                    f,
+                    "flat face looking along {}",
+                    ShortPlace(outward.vector())
+                )
+            }
+            Surface::Cylinder { radius, hollow, .. } => round(f, "cylinder", radius, hollow),
+            Surface::Sphere { radius, hollow, .. } => round(f, "ball", radius, hollow),
+            Surface::Torus {
+                tube_radius,
+                hollow,
+                ..
+            } => round(f, "ring", tube_radius, hollow),
+            Surface::Cone {
+                degrees, hollow, ..
+            } => {
+                let side = if hollow { "hollow " } else { "" };
+                let half = Short(degrees);
+                write!(f, "{side}cone face with a half angle of {half} degrees")
+            }
+            Surface::Turned { .. } => f.write_str("turned face"),
+            Surface::Free | Surface::Unknown { .. } => f.write_str("curved face"),
+        }?;
+        let (area, center) = (Short(self.area), ShortPlace(self.center));
+        write!(f, ", {area} mm2 around {center}")
     }
 }
 

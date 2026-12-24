@@ -1,6 +1,7 @@
 //! Which triangles make up a face of the model, and what keeps a face the same through an edit
 
 pub(crate) mod names;
+mod naming;
 
 use std::collections::HashMap;
 use std::f64::consts::PI;
@@ -15,6 +16,8 @@ use crate::tolerance::SPECK;
 use crate::trig::{cos, sin_cos_degrees};
 use crate::vector::V3;
 use names::{FaceLink, NameRow, face_areas, numbers_in_use, rows_in_use, rows_joined};
+
+pub use naming::{FaceName, FaceNameError, FaceNameErrorKind};
 
 id! {
     /// The number of a model face, such as the lid of a box or the round side of a hole

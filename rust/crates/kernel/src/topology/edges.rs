@@ -5,6 +5,7 @@ use std::f64::consts::PI;
 use std::fmt;
 
 use super::faces::{FACE_FLAT, FaceGroup};
+use super::short::{Short, ShortPlace};
 use super::{EdgeId, FaceId, Grouping, VertexId, angle_between};
 use crate::chosen::ChosenEdges;
 use crate::ids::{PointId, Side, Table, Triangle};
@@ -108,19 +109,25 @@ impl Vertex {
 
 impl fmt::Display for Vertex {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let V3 { x, y, z } = self.at;
-        write!(f, "corner at ({x}, {y}, {z})")
+        write!(f, "corner at {}", ShortPlace(self.at))
     }
 }
 
 /// What it is and where, since a curve can have thousands of points
 impl fmt::Display for Edge {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (a, b) = (self.start(), self.end());
+        match self.kind {
+            EdgeKind::Straight { .. } => f.write_str("straight edge"),
+            EdgeKind::Round { radius, .. } => {
+                write!(f, "round edge with a radius of {} mm", Short(radius))
+            }
+            EdgeKind::Curved => f.write_str("curved edge"),
+        }?;
+        let (length, degrees) = (Short(self.length), Short(self.angle));
+        let (a, b) = (ShortPlace(self.start()), ShortPlace(self.end()));
         write!(
             f,
-            "{:?} edge of {} mm from ({}, {}, {}) to ({}, {}, {}), {} degrees",
-            self.kind, self.length, a.x, a.y, a.z, b.x, b.y, b.z, self.angle
+            ", {length} mm from {a} to {b}, {degrees} degrees through the material"
         )
     }
 }

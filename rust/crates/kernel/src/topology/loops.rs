@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::fmt;
 
 use super::edges::{border_sides, next_along};
+use super::short::Short;
 use super::{EdgeId, Face, FaceId, Found, Grouping, Topology};
 use crate::chosen::sorted_once;
 use crate::ids::{Side, Table};
@@ -87,7 +88,7 @@ impl fmt::Display for FaceLoop {
         write!(
             f,
             "walk of {} mm over {} points",
-            self.length,
+            Short(self.length),
             self.points.len()
         )
     }

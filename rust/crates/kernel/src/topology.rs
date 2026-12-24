@@ -1,9 +1,13 @@
 //! The faces, edges and corners of a solid
 
+mod curvature;
 mod edges;
 mod faces;
+mod finder;
 mod found;
 mod loops;
+mod short;
+mod summary;
 
 use crate::budget::check_budget;
 use crate::chosen::{ChosenEdges, ChosenFaces, FacesFrom, Mark, sorted_once};
@@ -23,10 +27,16 @@ use crate::vector::V3;
 
 use faces::FaceGroups;
 
+pub use curvature::Curvature;
 pub use edges::{Edge, EdgeKind, Vertex};
 pub use faces::Face;
+pub use finder::{
+    EdgeFinder, EdgeRule, EdgeShape, FaceFinder, FaceRule, FaceShape, Finder, FinderOrder,
+    LoopFinder, LoopRule, Rule, SIZE_SLACK, Test, VertexFinder, VertexRule,
+};
 pub use found::Found;
 pub use loops::{FaceLoop, Outlines};
+pub use summary::SolidSummary;
 
 id! {
     /// A face of a [`Topology`]
@@ -346,6 +356,11 @@ impl<'s> Topology<'s> {
             }
         }
         Ok(found)
+    }
+
+    /// The corners of all triangles of a face
+    fn corners_of(&self, f: &Face) -> impl Iterator<Item = V3> {
+        f.triangles().iter().flat_map(|&t| self.solid.triangle(t))
     }
 
     /// How far a point is from the nearest place of a face
