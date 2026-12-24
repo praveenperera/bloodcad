@@ -8,7 +8,7 @@ use bloodcad::{
 };
 
 use super::{Describe, counted};
-use crate::host::{List, Opaque, Registry};
+use crate::host::{List, Registry};
 
 /// Reads a wish that has a usual value
 fn or<T>(wish: Option<T>, usual: T) -> T {
@@ -77,15 +77,6 @@ impl Describe for StepDrive {
         "StepDrive".into()
     }
 }
-
-impl Opaque for ToothLean {}
-impl Opaque for Gear {}
-impl Opaque for GearDrive {}
-impl Opaque for BevelGears {}
-impl Opaque for WormGears {}
-impl Opaque for PlanetaryGears {}
-impl Opaque for PlanetarySet {}
-impl Opaque for StepDrive {}
 
 pub(super) fn register(all: &mut Registry) {
     teeth(all);

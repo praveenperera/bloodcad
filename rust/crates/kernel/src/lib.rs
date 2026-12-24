@@ -91,6 +91,7 @@ mod tangle;
 #[cfg(test)]
 mod test_support;
 mod text;
+mod thick;
 mod thin;
 mod threads;
 mod tolerance;
@@ -164,7 +165,7 @@ pub use ids::{Id, PointId, Side, Table, Triangle};
 pub use implicit::graded::{Graded, Ramp};
 pub use implicit::lattice::{LatticeSurface, LatticeWall};
 pub use implicit::{Implicit, PathEnds};
-pub use in_file::point_in_file;
+pub use in_file::{JoinedInFile, PlaceOrder, join_in_file, point_in_file};
 pub use inspect_error::{InspectError, InspectErrorKind};
 pub use interference::{Clash, Interference};
 pub use joint::{JointError, JointFault};
@@ -231,6 +232,7 @@ pub use sweep::{
 pub use text::{
     FontMetrics, RoundLetters, TextAlign, TextError, TextMetrics, TextOptions, TextSpacing,
 };
+pub use thick::BallRoom;
 pub use threads::in_parallel;
 pub use tolerance::{REACH, SPECK, Tolerance};
 pub use topology::{

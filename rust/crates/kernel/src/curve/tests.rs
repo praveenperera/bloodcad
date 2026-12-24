@@ -1,7 +1,7 @@
 use std::f64::consts::FRAC_PI_2;
 
 use crate::affine::Affine2;
-use crate::path::Loop;
+use crate::path::{ChainPen, Loop};
 use crate::region::segment_gap;
 use crate::tolerance::Tolerance;
 use crate::trig::cos;
@@ -35,4 +35,27 @@ fn a_sheared_circle_keeps_the_chord_on_its_long_radius() {
         }
     }
     assert!(most <= 0.01 && most > 0.0098, "{most}");
+}
+
+#[test]
+fn a_cusp_and_a_loop_need_few_facets() {
+    // the control points cross over, which gives a loop for the first two, a cusp in the middle of
+    // the third and a plain hump
+    for ends in [30.0, 12.0, 10.0, 4.0] {
+        let mut pen = ChainPen::new(Affine2::shift(0.0, 0.0), v2(0.0, 0.0)).unwrap();
+        pen.cubic_to(v2(10.0 + ends, 20.0), v2(10.0 - ends, 20.0), v2(20.0, 0.0))
+            .unwrap();
+        let chain = pen.finish(false).unwrap().unwrap();
+        let [c] = *chain.curves() else {
+            panic!("one curve went in");
+        };
+        let all = c.facets(Tolerance::STANDARD);
+        assert!(all < 400, "{all} facets for {ends}");
+        let at = |k: f64| c.at(k / all as f64);
+        for i in 0..all {
+            let k = i as f64;
+            let gap = segment_gap(at(k + 0.5), at(k), at(k + 1.0));
+            assert!(gap <= Tolerance::STANDARD.chord, "{gap} for {ends}");
+        }
+    }
 }

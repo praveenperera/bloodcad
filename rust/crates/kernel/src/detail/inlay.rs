@@ -8,16 +8,19 @@ mod floor;
 
 use super::check_depth;
 use super::error::{DetailError, DetailErrorKind};
+use super::landing::Landing;
 use super::tool::{Floor, REACH_OUT, Tool, faces_behind};
 use crate::drawing::{CornerJoin, Drawing};
 use crate::error::ShapeErrorKind::BadSize;
 use crate::ids::{Id, Triangle};
 use crate::plane::Plane;
+use crate::profile::Profile;
+use crate::side::PointSide;
 use crate::skin::turned::triangle_middle;
 use crate::skin::{Skin, Span};
 use crate::solid::Solid;
 use crate::tolerance::{SPECK, Tolerance};
-use floor::Below;
+use floor::{Below, check_inlay};
 
 /// A part made of two materials: the body with a room under its surface, and the piece that fills
 /// this room
@@ -41,9 +44,9 @@ pub struct InlayLip {
 }
 
 /// What an inlay is made of below its surface
-struct Shape<'a> {
+struct Shape {
     /// The drawing that shows
-    shown: &'a Drawing,
+    shown: Drawing,
     depth: f64,
     foot: Option<Foot>,
 }
@@ -54,16 +57,49 @@ struct Foot {
     below: f64,
 }
 
-impl<'a> Shape<'a> {
-    fn new(shown: &'a Drawing, depth: f64, lip: Option<InlayLip>) -> Result<Self, DetailError> {
+impl Shape {
+    fn new(shown: &Drawing, depth: f64, lip: Option<InlayLip>) -> Result<Self, DetailError> {
         check_depth(depth)?;
         let foot = lip.map(|l| l.under(shown, depth)).transpose()?;
-        Ok(Self { shown, depth, foot })
+        Ok(Self {
+            shown: shown.clone(),
+            depth,
+            foot,
+        })
+    }
+
+    /// The shape of each area of the floor on its own
+    fn areas(&self) -> Result<Vec<Self>, DetailError> {
+        let area = |floor: &Profile| {
+            let floor = Drawing::from(floor.clone());
+            let Some(foot) = &self.foot else {
+                return Ok(Self {
+                    shown: floor,
+                    depth: self.depth,
+                    foot: None,
+                });
+            };
+            // a lip can join several areas that show
+            let is_over = |p: &&Profile| {
+                let first = p.loops()[0].curves()[0].from_point();
+                floor.side_of(first) == PointSide::Inside
+            };
+            let shown = self.shown.profiles().iter().filter(is_over);
+            Ok(Self {
+                shown: Drawing::checked(shown.cloned().collect())?,
+                depth: self.depth,
+                foot: Some(Foot {
+                    wide: floor,
+                    below: foot.below,
+                }),
+            })
+        };
+        self.widest().profiles().iter().map(area).collect()
     }
 
     /// The drawing of the floor
     fn widest(&self) -> &Drawing {
-        self.foot.as_ref().map_or(self.shown, |f| &f.wide)
+        self.foot.as_ref().map_or(&self.shown, |f| &f.wide)
     }
 
     /// The tool for the inlay, out of one for each drawing between two heights. The one that shows
@@ -75,13 +111,13 @@ impl<'a> Shape<'a> {
     ) -> Result<Tool, DetailError> {
         let low = -self.depth;
         let Some(foot) = &self.foot else {
-            return between(self.shown, Span { low, high });
+            return between(&self.shown, Span { low, high });
         };
         let top = -foot.below;
         let lower = between(&foot.wide, Span { low, high: top })?;
         // it ends inside of the lip, where no two floors meet
         let middle = -(self.depth + foot.below) / 2.0;
-        let upper = between(self.shown, Span { low: middle, high })?;
+        let upper = between(&self.shown, Span { low: middle, high })?;
         // the top of the lip counts as a floor, since it has to stay under the surface too
         let mut lows = faces_behind(&lower.lows, &upper.solid);
         lows.extend(faces_behind(&lower.highs, &upper.solid));
@@ -90,6 +126,62 @@ impl<'a> Shape<'a> {
             lows,
             highs: upper.highs,
         })
+    }
+}
+
+/// Where the floor of an inlay lies
+struct Room<'a> {
+    part: &'a Solid,
+    plane: Plane,
+    most_stretch: f64,
+    tolerance: Tolerance,
+}
+
+impl Room<'_> {
+    /// The tool for a shape whose areas land at these places. All of them share one floor
+    fn tool(&self, shape: &Shape, below: &mut Below) -> Result<Tool, DetailError> {
+        let floor = below.trimmed()?;
+        shape.tool(REACH_OUT, |d, heights| {
+            floor.column(d, self.plane, heights, self.tolerance)
+        })
+    }
+
+    fn below(&self, shape: &Shape) -> Result<Below<'_>, DetailError> {
+        let Self {
+            part,
+            plane,
+            most_stretch,
+            tolerance,
+        } = *self;
+        Below::new(
+            part,
+            shape.widest(),
+            plane,
+            shape.depth,
+            most_stretch,
+            tolerance,
+        )
+    }
+
+    /// The tool for a shape, given where each area of its floor lands
+    ///
+    /// A floor goes on beside its area as far as the surface does, and there it can lie under
+    /// another area that lands higher up, such as on a shelf. Then each area gets a floor of its own
+    fn tools(&self, shape: &Shape, landed: &[Landing]) -> Result<Tool, DetailError> {
+        let mut below = self.below(shape)?;
+        below.keep_around(landed)?;
+        if !below.keeps_hidden(landed) {
+            return self.tool(shape, &mut below);
+        }
+        let mut tools = Vec::with_capacity(landed.len());
+        for (area, landing) in shape.areas()?.iter().zip(landed) {
+            let own = std::slice::from_ref(landing);
+            let mut below = self.below(area)?;
+            below.bar_hidden(own);
+            below.keep_around(own)?;
+            tools.push(self.tool(area, &mut below)?);
+        }
+        Tool::side_by_side(tools)
     }
 }
 
@@ -163,8 +255,8 @@ impl Solid {
     /// Lays a drawing into any surface, such as a handle of a free shape. See
     /// [`inlaid`](Self::inlaid)
     ///
-    /// The drawing lies on `plane` and falls onto the part against the normal of the plane, as in
-    /// [`engraved_along`](Self::engraved_along). The sides go on straight in that direction, and the
+    /// The drawing lies on `plane` and falls onto the first surface below it, as in
+    /// [`raised_along`](Self::raised_along). The sides go on straight in that direction, and the
     /// depth is even, measured square to each face. Below an edge the floors of both faces go on
     /// until they meet, so under a valley that corner lies farther from the edge itself than
     /// `depth`. More than `most_stretch` is refused
@@ -178,21 +270,20 @@ impl Solid {
         tolerance: Tolerance,
     ) -> Result<Inlay, DetailError> {
         let shape = Shape::new(drawing, depth, lip)?;
-        let wide = shape.widest();
-        let under = |d: &Drawing| self.patches_below(d.profiles(), plane, most_stretch, tolerance);
-        let patches = under(wide)?.patches;
+        let under = |d: &Drawing| self.landed(d.profiles(), plane, most_stretch, tolerance);
+        let landed = under(shape.widest())?.areas;
         // the drawing itself can lie on several pieces of the surface where the wide one lies on one
         if shape.foot.is_some() {
             under(drawing)?;
         }
-        let mut below = Below::new(self, wide, plane, depth, most_stretch, tolerance)?;
-        below.keep_around(&patches)?;
-        let floor = below.trimmed()?;
-        let tool = shape.tool(REACH_OUT, |d, heights| {
-            floor.column(d, plane, heights, tolerance)
-        })?;
-        let made = tool.inlay(self)?;
-        below.check_inlay(&made.inlay)?;
+        let room = Room {
+            part: self,
+            plane,
+            most_stretch,
+            tolerance,
+        };
+        let made = room.tools(&shape, &landed)?.inlay(self)?;
+        check_inlay(self, &made.inlay, &landed)?;
         Ok(made)
     }
 }

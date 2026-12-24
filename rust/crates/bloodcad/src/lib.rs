@@ -64,6 +64,7 @@ mod plates;
 mod point;
 mod print;
 mod printer;
+mod relief;
 mod repair;
 mod report;
 mod require;
@@ -144,6 +145,7 @@ pub use place::{Axis, Direction, Move, Plane};
 pub use point::{Point2, Point3, polar};
 pub use print::{File, Leftovers, Project, Saved, Skipped, save};
 pub use printer::{Bed, Fit, Gap, Printer};
+pub use relief::Relief;
 pub use repair::{
     DroppedPiece, Fewer, FewerTriangles, FilledHole, InnerSurface, Repair, RepairReport, Repaired,
 };

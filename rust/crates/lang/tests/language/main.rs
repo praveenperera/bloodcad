@@ -1,9 +1,11 @@
 //! The language as an author meets it: what runs, what is refused, and in which words
 
+mod answers;
 mod asks;
 mod broken;
 mod choosing;
 mod counted;
+mod details;
 mod docs;
 mod edges;
 mod editing;
@@ -17,9 +19,11 @@ mod large;
 mod model;
 mod places;
 mod plates;
+mod printing;
 mod refusals;
 mod repairs;
 mod runs;
 mod shapes;
+mod sweeps;
 mod together;
 mod walls;
