@@ -196,6 +196,12 @@ fn different() -> Vec<Design> {
                 .in_round_hole()
                 .unwrap(),
         ),
+        with_fit(
+            PartFit::press(&base(), &lid())
+                .unwrap()
+                .in_round_hole()
+                .unwrap(),
+        ),
         with_fit(on_body(1.0)),
         // requirements
         with_rule(Requirement::volume_at_most(&base(), Volume::mm3(7e3)).unwrap()),

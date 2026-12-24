@@ -5,7 +5,7 @@ mod pressed;
 mod rest;
 mod sides;
 
-use bloodcad_kernel::{Affine, ORIGIN, ShapeError, Solid, V3, in_parallel};
+use bloodcad_kernel::{Affine, ShapeError, Solid, V3, in_parallel};
 use bloodcad_units::Volume;
 
 use self::bodies::Both;
@@ -16,7 +16,7 @@ use crate::fault::Result;
 use crate::name::Name;
 use crate::printer::{Fit, Gap, Printer};
 use crate::report::{Answer, Limits, Subject, Verdict};
-use crate::require::{FitRule, FitSide, GAP_WITHIN, PartFit, SLIDE_ERROR};
+use crate::require::{FitRule, FitSide, PartFit, SLIDE_ERROR};
 use crate::text::{plain, point_text, tidy};
 
 /// A gap that the design asked for, for a printer
@@ -53,20 +53,12 @@ impl Wanted {
                 },
                 pull: pull.into(),
             }),
-            (FitRule::Press, _) => {
-                let gap = printer.gap(Fit::Press).in_mm();
-                Some(Self {
-                    gap,
-                    allowance: 0.0,
-                    least: tidy(gap - GAP_WITHIN),
-                    most: tidy(gap + GAP_WITHIN),
-                    is_pressed: true,
-                    class: Some(Fit::Press),
-                    pull: ORIGIN,
-                })
-            }
+            (FitRule::Press { .. }, Some(limits)) => Some(Self {
+                class: Some(Fit::Press),
+                ..Self::overlap(limits)
+            }),
             (FitRule::PressBy { .. }, Some(limits)) => Some(Self::overlap(limits)),
-            (FitRule::Clearance { .. } | FitRule::PressBy { .. } | FitRule::RestsOn(_), _) => None,
+            (FitRule::RestsOn(_), _) | (_, None) => None,
         })
     }
 
@@ -87,12 +79,23 @@ impl Wanted {
             let more = plain(self.allowance);
             format!(", and {more} mm for a hole that prints too small")
         };
+        // whoever asked for an overlap would look for it in the model
+        let model = tidy(self.gap);
+        let left = if self.allowance == 0.0 || gap > 0.0 {
+            String::new()
+        } else if model > 0.0 {
+            format!(", so a gap of {} mm in the model", plain(model))
+        } else if model < 0.0 {
+            format!(", so an overlap of {} mm in the model", plain(-model))
+        } else {
+            ", so the two only touch in the model".into()
+        };
         let pulled = if self.pull.len() > 0.0 {
             format!(", with the second part moved by {}", point_text(self.pull))
         } else {
             String::new()
         };
-        format!("wanted {size}{class}{hole}{pulled}")
+        format!("wanted {size}{class}{hole}{left}{pulled}")
     }
 
     fn answer(&self, outcome: Outcome, parts: [&Name; 2], gap: f64, more: &str) -> Answer {
@@ -155,7 +158,7 @@ pub(super) fn check<'a>(
 ) {
     let pressed: Vec<(&PartFit, Wanted)> = fits
         .clone()
-        .filter(|f| matches!(f.rule, FitRule::Press | FitRule::PressBy { .. }))
+        .filter(|f| matches!(f.rule, FitRule::Press { .. } | FitRule::PressBy { .. }))
         .filter_map(|f| Some((f, Wanted::of(f, printer).ok()??)))
         // a model with a gap in the hole has no overlap that could be too deep
         .filter(|(_, wanted)| wanted.is_pressed)
@@ -165,7 +168,7 @@ pub(super) fn check<'a>(
     answers.extend(in_parallel(&fits, |fit| {
         let subject = match fit.rule {
             FitRule::RestsOn(_) => Subject::RestsOn,
-            FitRule::Clearance { .. } | FitRule::Press | FitRule::PressBy { .. } => {
+            FitRule::Clearance { .. } | FitRule::Press { .. } | FitRule::PressBy { .. } => {
                 Subject::Clearance
             }
         };
@@ -179,9 +182,7 @@ pub(super) fn check<'a>(
             return both.told(rests.unwrap_or_else(|e| cannot_compare(subject, parts, e)));
         }
         let found = match Wanted::of(fit, printer) {
-            Ok(Some(wanted)) if matches!(fit.rule, FitRule::PressBy { .. }) => {
-                wanted.measure_overlap(parts, a, b)
-            }
+            Ok(Some(wanted)) if measures_overlap(fit.rule) => wanted.measure_overlap(parts, a, b),
             Ok(Some(wanted)) => wanted.measure(parts, a, b),
             Ok(None) => Ok(unclear(subject, &parts, "it asks for no gap".into())),
             Err(fault) => {
@@ -194,6 +195,17 @@ pub(super) fn check<'a>(
         both.told(found.unwrap_or_else(|e: ShapeError| cannot_compare(subject, parts, e)))
     }));
     sides::check(filed, &fits, printer, answers);
+}
+
+/// Whether a fit is about an overlap that a gap of zero cannot stand for
+fn measures_overlap(rule: FitRule) -> bool {
+    matches!(
+        rule,
+        FitRule::PressBy { .. }
+            | FitRule::Press {
+                in_round_hole: true
+            }
+    )
 }
 
 fn cannot_compare(subject: Subject, parts: [&Name; 2], e: ShapeError) -> Answer {

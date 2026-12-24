@@ -1,4 +1,4 @@
-//! Press fits with an overlap that the design chose
+//! Press fits with an overlap that the design chose, or in a round hole
 
 use bloodcad_kernel::{ORIGIN, ShapeError, ShapeErrorKind::Nothing, Solid, check_budget};
 

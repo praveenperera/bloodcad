@@ -207,6 +207,10 @@ fn a_press_fit_may_say_how_far_it_overlaps() {
     assert_eq!(judge(close, "x=9.96mm"), [(id(), false, Some(-0.04))]);
     let hole = "left.press(right, overlap: 0.15mm, round_hole: true)?";
     assert_eq!(judge(hole, "x=9.95mm"), [(id(), true, Some(-0.05))]);
+    // what the printer needs is no overlap here, and a hole that prints 0.1 mm smaller on each side
+    let hole = "left.press(right, round_hole: true)?";
+    assert_eq!(judge(hole, "x=10.1mm"), [(id(), true, Some(0.1))]);
+    assert_eq!(judge(hole, "x=10mm"), [(id(), false, Some(0.0))]);
     for (fit, reason) in [
         (
             "left.press(right, overlap: 0.02mm)?",

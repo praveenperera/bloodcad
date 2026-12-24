@@ -131,7 +131,11 @@ impl Finish<'_> {
         second: &PartItem,
         pull: Point3,
     ) -> Result<PartFit> {
-        let rule = if tool.gap() > 0.0 {
+        let rule = if tool.presses() {
+            FitRule::Press {
+                in_round_hole: tool.upright_holes,
+            }
+        } else {
             FitRule::Clearance {
                 gap: tool.wanted,
                 within: Clearance::new(Length::mm(GAP_WITHIN))?,
@@ -139,8 +143,6 @@ impl Finish<'_> {
                 in_round_hole: tool.upright_holes,
                 sides: Sides::Closest,
             }
-        } else {
-            FitRule::Press
         };
         Ok(PartFit {
             first: first.into(),

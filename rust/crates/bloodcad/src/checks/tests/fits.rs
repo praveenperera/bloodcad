@@ -321,7 +321,6 @@ fn a_round_hole_takes_its_gap_and_its_allowance_from_the_printer() {
 }
 
 #[test]
-#[ignore = "a press fit takes no allowance for a round hole, so one that is modeled for it fails"]
 fn a_pin_presses_into_a_round_hole_that_prints_too_small() {
     let shop = Printer::parse(SHOP).unwrap();
     let parts = pinned(&shop, Fit::Press);
@@ -331,7 +330,94 @@ fn a_pin_presses_into_a_round_hole_that_prints_too_small() {
     let told = &of(Subject::Clearance, all.clone())[0];
     // an overlap of 0.05 mm, and half of the 0.3 mm that a hole shrinks
     assert!((number(told).unwrap() - 0.1).abs() < 0.02, "{told}");
+    assert_eq!((least(told), most(told)), (Some(0.08), Some(0.12)));
+    assert_eq!(
+        told.text,
+        "wanted an overlap of 0.05 mm for a press fit, and 0.15 mm for a hole that prints too small, so a gap of 0.1 mm in the model"
+    );
     assert_eq!(found(all), []);
+}
+
+#[test]
+fn a_press_fit_in_a_round_hole_fails_when_the_model_has_the_overlap_of_the_print() {
+    let shop = Printer::parse(SHOP).unwrap();
+    let pin = part("pin", &round(4.0, 10.0));
+    let judge = |radius: f64| {
+        let hole = round(radius, 12.0);
+        let plate = part("plate", &without(&cube(20.0, 30.0, 10.0, ORIGIN), &hole));
+        let fit = PartFit::press(&plate, &pin).unwrap();
+        let fit = fit.in_round_hole().unwrap();
+        let open = found(answers_with(&shop, vec![plate, pin.clone()], vec![fit]));
+        let told = open.iter().map(|a| (a.subject, outcome(a)));
+        told.collect::<Vec<_>>()
+    };
+    let failed = |subject| (subject, Some(Failed));
+    assert_eq!(judge(4.1), []);
+    // too loose, and as tight as a hole that prints true would need
+    assert_eq!(judge(4.2), [failed(Subject::Clearance)]);
+    assert_eq!(judge(4.0), [failed(Subject::Clearance)]);
+    assert_eq!(
+        judge(3.95),
+        [failed(Subject::Overlap), failed(Subject::Clearance)]
+    );
+    let seat = PartFit::rests_on(&pin, &part("seat", &round(9.0, 1.0))).unwrap();
+    assert_says_fault(
+        &seat.in_round_hole().unwrap_err(),
+        "`in_round_hole` is only for a clearance or a press fit",
+    );
+}
+
+#[test]
+fn pressed_pins_of_a_seam_take_the_allowance_of_upright_holes() {
+    // the model has an overlap, a gap that a check cannot tell from none, and one that it can
+    for (press, gap) in [(-0.3, -0.2), (-0.09, 0.01), (0.0, 0.1)] {
+        let printer = Printer::unmeasured();
+        let printer = printer.with_gap(Fit::Press, mm(press)).unwrap();
+        for fixed in [false, true] {
+            let pins = crate::Joint::Pins(crate::Pins {
+                gap: Fit::Press.into(),
+                upright_holes: true,
+                fixed,
+                ..crate::Pins::default()
+            });
+            let whole = sdk(&span((-50.0, 50.0), (-30.0, 30.0), (0.0, 40.0)));
+            let cut = crate::Plane::facing(crate::Point3::ORIGIN, crate::Direction::X).unwrap();
+            let seams = vec![crate::Seam::new(cut, pins).unwrap()];
+            let long = Part::split("long", &whole, seams);
+            let all = answers_with(&printer, vec![long.unwrap()], vec![]);
+            let fits = of(Subject::Clearance, all.clone());
+            assert!(!fits.is_empty());
+            for told in &fits {
+                assert_eq!(outcome(told), Some(Passed), "{told}");
+                assert!((number(told).unwrap() - gap).abs() < 0.02, "{told}");
+            }
+            assert_eq!(of(Subject::Overlap, found(all)), []);
+        }
+    }
+}
+
+#[test]
+fn a_seam_whose_hole_allowance_leaves_no_gap_is_refused_unless_its_pins_press() {
+    // the holes print 0.2 mm wider across, which is more than a snug pin has for both sides
+    let printer = Printer::unmeasured();
+    let printer = printer.with_hole_allowance(mm(-0.2)).unwrap();
+    let cut = |class: Fit| {
+        let pins = crate::Joint::Pins(crate::Pins {
+            gap: class.into(),
+            upright_holes: true,
+            ..crate::Pins::default()
+        });
+        let whole = sdk(&span((-50.0, 50.0), (-30.0, 30.0), (0.0, 40.0)));
+        let middle = crate::Plane::facing(crate::Point3::ORIGIN, crate::Direction::X).unwrap();
+        let seams = vec![crate::Seam::new(middle, pins).unwrap()];
+        let long = Part::split("long", &whole, seams).unwrap();
+        found(answers_with(&printer, vec![long], vec![]))
+    };
+    assert_eq!(printer.gap(Fit::Snug), mm(0.1));
+    let open = cut(Fit::Snug);
+    assert_eq!(open[0].subject, Subject::Pieces);
+    assert_says(&open[0], "leaves nothing of the gap");
+    assert_eq!(cut(Fit::Press), []);
 }
 
 #[test]
@@ -403,12 +489,16 @@ fn a_chosen_overlap_in_a_round_hole_is_the_one_after_printing() {
     // the facets count too
     assert_eq!(found(judge(5.1, 0.1, false)), []);
     // the hole prints 0.1 mm smaller on each side, so the model has less of the overlap, none, or a gap
-    for (radius, overlap) in [(5.1, 0.2), (5.0, 0.1), (4.95, 0.05)] {
+    for (radius, overlap, model) in [
+        (5.1, 0.2, "an overlap of 0.1 mm"),
+        (5.0, 0.1, "the two only touch"),
+        (4.95, 0.05, "a gap of 0.05 mm"),
+    ] {
         let all = judge(radius, overlap, true);
         assert_eq!(found(all.clone()), [], "{radius}");
         let told = of(Subject::Clearance, all).remove(0);
         let wanted = format!(
-            "wanted an overlap of {overlap} mm, and 0.1 mm for a hole that prints too small"
+            "wanted an overlap of {overlap} mm, and 0.1 mm for a hole that prints too small, so {model} in the model"
         );
         assert_eq!(told.text, wanted);
     }
@@ -445,8 +535,7 @@ fn an_overlap_that_parts_without_one_would_have_is_refused() {
     assert!(press(0.05).unwrap().pulled(spot(1.0, 0.0, 0.0)).is_err());
     // the overlap that the printer needs has no number of its own
     let class = PartFit::press(&a, &b).unwrap();
-    assert!(class.clone().within(exact(0.05)).is_err());
-    assert!(class.in_round_hole().is_err());
+    assert!(class.within(exact(0.05)).is_err());
     assert!(PartFit::press_by(&a, &a, mm(0.05)).is_err());
 }
 
@@ -486,7 +575,8 @@ fn each_class_of_a_lid_asks_for_what_the_printer_leaves() {
         let gap = printer.gap(class);
         let [a, b] = pair(0.0);
         let fit = PartFit::of_class(&a, &b, class, (gap, mm(0.0), mm(0.0))).unwrap();
-        assert_eq!(fit.rule == FitRule::Press, class == Fit::Press, "{class:?}");
+        let is_press = matches!(fit.rule, FitRule::Press { .. });
+        assert_eq!(is_press, class == Fit::Press, "{class:?}");
         let design = Design::new(&printer, vec![a, b], vec![fit], vec![]).unwrap();
         let answers = of(Subject::Clearance, answers_of(design));
         // that of a press fit is 0 on this printer
