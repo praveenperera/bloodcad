@@ -2,11 +2,14 @@
 
 use bloodcad_kernel::{Affine, Direction, Motion, MotionError, PartRest, v3};
 
-use super::{Bar, MechanismVerdict, hash_of, slide, way, whole};
+use super::{Bar, MechanismVerdict, SURE, hash_of, slide, way, whole};
 use crate::dice::Dice;
 
 /// A climb up to this is fine, in mm
 const MOST: f64 = 0.05;
+
+/// So far parts without a gap may be in each other, in mm
+const DEEP: f64 = 0.05;
 
 pub(in super::super) struct SledCase {
     sled: Vec<Bar>,
@@ -71,24 +74,31 @@ impl SledCase {
             .with_part("ground", whole(&self.ground, self.place)?, &[])?;
         // parts without a gap have to be allowed to touch
         if self.lift == 0.0 {
-            m = m.with_touching("sled", "ground", 0.05)?;
+            m = m.with_touching("sled", "ground", DEEP)?;
         }
         let mut rests = m.at_rest(&["ground"], self.up(), MOST)?;
         Ok(rests.remove(0))
     }
 
-    /// How high the ribs lift the feet above the lowest place at the most
-    fn climb(&self) -> f64 {
-        let mut most = 0.0f64;
-        for foot in &self.sled[1..] {
-            for rib in &self.ground[1..] {
+    /// How high a rib is that the feet come to and share at least so much with, across the way and
+    /// along it
+    fn highest(&self, least: f64) -> f64 {
+        let pairs = self.sled[1..]
+            .iter()
+            .flat_map(|foot| self.ground[1..].iter().map(move |rib| (foot, rib)));
+        pairs
+            .filter(|(foot, rib)| {
                 let aside = foot.high.y.min(rib.high.y) - foot.low.y.max(rib.low.y);
-                if aside > 0.0 && rib.low.x - foot.high.x < self.long {
-                    most = most.max(rib.high.z);
-                }
-            }
-        }
-        most
+                let along = self.long - (rib.low.x - foot.high.x);
+                aside.min(along) > least
+            })
+            .fold(0.0, |most, (_, rib)| f64::max(most, rib.high.z))
+    }
+
+    /// Whether a foot runs into the side of a rib, as it is modeled lower than the top of it
+    fn holds(&self) -> bool {
+        let deep = if self.lift == 0.0 { DEEP } else { 0.0 };
+        self.highest(SURE) >= self.lift + deep + SURE
     }
 
     pub(in super::super) fn digest(&self) -> String {
@@ -111,16 +121,19 @@ impl SledCase {
                 return v;
             }
         };
+        v.check(!self.holds(), || {
+            format!("a rib is in its way, and {rest:?} was said")
+        });
         v.check((rest.sinks - self.lift).abs() < 1e-6, || {
             format!("it sinks by {} and not by {}", rest.sinks, self.lift)
         });
-        let climb = self.climb();
+        let (least, climb) = (self.highest(SURE), self.highest(0.0));
         v.check(rest.climbs <= climb + 1e-6, || {
             format!("it climbs by {} and not by {climb}", rest.climbs)
         });
         // what is promised is twice the limit, and a little more for parts that touch
-        v.check(climb <= 2.0 * MOST + 0.03 || rest.climbs > MOST, || {
-            format!("it climbs by {climb}, and {} was said", rest.climbs)
+        v.check(least <= 2.0 * MOST + 0.03 || rest.climbs > MOST, || {
+            format!("it climbs by {least}, and {} was said", rest.climbs)
         });
         v
     }

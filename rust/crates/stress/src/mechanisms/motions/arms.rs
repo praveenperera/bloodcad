@@ -9,8 +9,8 @@ use super::{Bar, Holds, SURE, Stop, judge_play, play_text, way, whole};
 use crate::dice::Dice;
 use crate::mechanisms::MechanismVerdict;
 
-/// How far something may be off at the place where both meet, in mm
-const OFF: f64 = 0.01;
+/// How far something may be off at the place where both meet, in mm. A stop is as deep as this
+const OFF: f64 = 0.02;
 
 pub(in super::super) struct ArmCase {
     arm: Vec<Bar>,

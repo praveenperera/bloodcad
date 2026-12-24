@@ -20,7 +20,7 @@ pub(super) use digest::{
 };
 pub(super) use judge::{judge_gear, judge_mesh};
 pub(super) use turning::{
-    judge_bevel, judge_rack, judge_set, judge_steps, judge_train, judge_worm,
+    Move, Placed, judge_bevel, judge_rack, judge_set, judge_steps, judge_train, judge_worm,
 };
 
 impl Dice {

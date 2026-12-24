@@ -84,7 +84,9 @@ impl RailCase {
                 let aside = p.high.y.min(r.high.y) - p.low.y.max(r.low.y);
                 let far = r.low.x - p.high.x;
                 Stop {
-                    from: far - 1e-3,
+                    // a part that already rubs along something tells the begin of a stop from a
+                    // ball that does not grow evenly there
+                    from: far - 1.5e-3,
                     to: far + LATE,
                     holds: Holds::by(aside.min(p.shared_height(*r))),
                 }
