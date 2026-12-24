@@ -1,9 +1,12 @@
 //! The two proofs of the triangles in a file, of which neither excuses the other
 
+use bloodcad_check::{
+    self as check, InsideOut, Limits as Reads, Pairs, Point, Unchecked, read_bytes,
+};
 use bloodcad_kernel::{Mesh as Triangles, ORIGIN, ShapeErrorKind};
 
 use super::super::Outcome::{Failed, Passed};
-use super::super::file::judged;
+use super::super::file::{closed, crossing, judged};
 use super::*;
 use crate::print::Mesh;
 
@@ -66,4 +69,76 @@ fn triangles_that_only_the_judge_finds_faulty_are_refused() {
     open.truncate(84 + 11 * 50);
     open[80] = 11;
     assert_eq!(told(&open)[0], (Subject::Closed, Some(Failed)));
+}
+
+/// Every answer to one question of the judge, with `found` for what it can find
+fn every<F: Copy>(found: &[F]) -> Vec<check::Answer<F>> {
+    let why = [Unchecked::Open, Unchecked::TooMuchContact, Unchecked::Sides];
+    let found = found.iter().map(|&f| check::Answer::Found(f));
+    let unknown = why.into_iter().map(check::Answer::NotChecked);
+    [check::Answer::Passed]
+        .into_iter()
+        .chain(found)
+        .chain(unknown)
+        .collect()
+}
+
+/// A verdict holds when all three questions passed and in no other case, and fails only when
+/// something was found
+fn assert_honest<A, B, C>(
+    verdict: Verdict,
+    a: &check::Answer<A>,
+    b: &check::Answer<B>,
+    c: &check::Answer<C>,
+) {
+    let passed = a.has_passed() && b.has_passed() && c.has_passed();
+    assert_eq!(verdict == Verdict::Holds, passed);
+    let found = a.found().is_some() || b.found().is_some() || c.found().is_some();
+    assert!(found || verdict != Verdict::Fails);
+}
+
+/// These are all combinations there are, but for how many of something were found
+#[test]
+fn what_the_judge_does_not_know_never_passes() {
+    let block = thing(&cube(1.0, 1.0, 1.0, ORIGIN));
+    let design = Design::new(&Printer::unmeasured(), vec![block], vec![], vec![]).unwrap();
+    let piece = &design.assembly().pieces[0];
+    let file = stl(&[cube(1.0, 1.0, 1.0, ORIGIN)]);
+    let sound = read_bytes(&file, "body.stl", &Reads::USUAL).unwrap()[0]
+        .mesh
+        .report();
+    let numbers = every(&[1_u64, 1 << 40]);
+    let sides = every(&[InsideOut::Whole, InsideOut::Pieces(1), InsideOut::Pieces(9)]);
+    let at = Point::new(1.0, 2.0, 3.0);
+    let pairs = every(&[1, 1 << 40].map(|count| Pairs { count, at }));
+    let mut looked = 0;
+    for &a in &numbers {
+        for &b in &numbers {
+            for &inside_out in &sides {
+                let found = check::Report {
+                    edges: a,
+                    flat: b,
+                    inside_out,
+                    ..sound.clone()
+                };
+                let verdict = closed(&found, piece, "").verdict;
+                assert_honest(verdict, &a, &b, &inside_out);
+                looked += 1;
+            }
+        }
+        for &c in &pairs {
+            for &skins in &pairs {
+                let found = check::Report {
+                    crossing: c,
+                    folded: a,
+                    skins,
+                    ..sound.clone()
+                };
+                let verdict = crossing(&found, piece, "").verdict;
+                assert_honest(verdict, &c, &a, &skins);
+                looked += 1;
+            }
+        }
+    }
+    assert_eq!(looked, 6 * 6 * 7 + 6 * 6 * 6);
 }

@@ -133,7 +133,7 @@ pub(super) fn judged(file: &[u8], piece: &Piece, of: &str, answers: &mut Vec<Ans
     true
 }
 
-fn closed(found: &check::Report, piece: &Piece, of: &str) -> Answer {
+pub(super) fn closed(found: &check::Report, piece: &Piece, of: &str) -> Answer {
     let parts = [&piece.name];
     let (open, flat) = (known(&found.edges, |&n| n), known(&found.flat, |&n| n));
     // what was found is wrong, also when nobody looked at the rest. Which side is out cannot be told
@@ -164,7 +164,7 @@ fn closed(found: &check::Report, piece: &Piece, of: &str) -> Answer {
     }
 }
 
-fn crossing(found: &check::Report, piece: &Piece, of: &str) -> Answer {
+pub(super) fn crossing(found: &check::Report, piece: &Piece, of: &str) -> Answer {
     let parts = [&piece.name];
     let pairs = |p: &Pairs| p.count;
     let numbers = (
