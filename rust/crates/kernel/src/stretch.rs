@@ -178,7 +178,7 @@ impl Solid {
 
     /// The most that the digits of a file put a point off, in mm. 0 for a part that did not come
     /// from one
-    fn file_rounding(&self) -> f64 {
+    pub(crate) fn file_rounding(&self) -> f64 {
         let within = |x: &Surface| match x {
             Surface::Unknown { within, .. } => *within,
             _ => 0.0,

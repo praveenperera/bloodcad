@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use bloodcad::{
-    Budget, Design, Exceptions, Export, Fault, FilesIn, Printer, Refused, Report, Verified,
+    Budget, Design, Exceptions, Export, Fault, FaultCode, FilesIn, Printer, Refused, Report,
+    Verified, WrittenStep,
 };
 use bloodcad_lang::diagnostic::Code;
 use bloodcad_lang::nearest::nearest;
@@ -13,7 +14,7 @@ use bloodcad_lang::source::Source;
 use bloodcad_lang::{FileName, InputInfo, Job, Limits, Outcome, hint_of, run};
 
 use crate::args::{CheckArgs, ExportArgs, ModelArgs};
-use crate::file::read;
+use crate::file::{put, read};
 use crate::show::{Command, Shown, failure};
 use crate::{Answer, End};
 
@@ -140,7 +141,7 @@ pub struct Written {
     pub folder: PathBuf,
     /// Whether the caller gave up the places of the export before
     pub is_anew: bool,
-    pub result: Result<Export, Fault>,
+    pub result: Result<Files, Fault>,
     pub time: Duration,
 }
 
@@ -153,8 +154,52 @@ impl Written {
         } else {
             "it is of an earlier export, and this design no longer has it"
         };
-        let files = self.result.iter().flat_map(|own| &own.saved.leftover);
+        let files = self
+            .result
+            .iter()
+            .flat_map(|own| &own.export.saved.leftover);
         files.map(move |file| (self.folder.join(file), meaning))
+    }
+}
+
+/// All that an export has written
+pub struct Files {
+    /// For a slicer
+    pub export: Export,
+    /// For a CAD program, if the caller wants one
+    pub step: Option<StepWritten>,
+}
+
+/// A STEP file with what is in it
+pub struct StepWritten {
+    pub path: PathBuf,
+    pub contents: WrittenStep,
+}
+
+impl Files {
+    fn write(verified: &Verified, folder: &Path, args: &ExportArgs) -> Result<Self, Fault> {
+        // what cannot become a STEP file is refused before anything is written
+        let step = match &args.step {
+            Some(path) => Some(StepWritten {
+                path: path.clone(),
+                contents: verified.step_assembly()?.write()?,
+            }),
+            None => None,
+        };
+        let export = if args.anew {
+            verified.export_anew(folder)?
+        } else {
+            verified.export(folder)?
+        };
+        if let Some(step) = &step {
+            put(&step.path, step.contents.text()).map_err(|error| {
+                let what = format!("STEP file {}", step.path.display());
+                Fault::new(FaultCode::File, what, error.to_string()).hint(
+                    "the files for the slicer are written. Name a file in a folder that is there",
+                )
+            })?;
+        }
+        Ok(Self { export, step })
     }
 }
 
@@ -377,11 +422,7 @@ pub fn export(args: &ExportArgs) -> Answer {
     let start = Instant::now();
     let written = match &build.judged {
         Judged::Verified(verified) => Some(Written {
-            result: if args.anew {
-                verified.export_anew(&folder)
-            } else {
-                verified.export(&folder)
-            },
+            result: Files::write(verified, &folder, args),
             folder: folder.clone(),
             is_anew: args.anew,
             time: start.elapsed(),

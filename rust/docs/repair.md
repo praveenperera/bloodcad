@@ -39,6 +39,9 @@ fn main() -> bloodcad::Result<()> {
 - `.drop_pieces(volume)` leaves out dust
 - Read `report.holes` and `report.dropped` before you go on. A boss that stood on a missing face leaves no trace, so nothing can
   tell that it was there. `volume_doubt` is an estimate and not a bound
+- `report.inner` lists the closed surfaces in the material that were not kept as a clear hollow. One that faces `Outward` is filled as
+  a body, and one whose triangles do not agree is `Unclear`. Either can be a hollow that was written badly, so its volume counts as
+  doubt, and `repaired` refuses a large one and says where
 - What `repaired` refuses can still work with `scan.voxel_repaired(Sampling::cell(size)?, ThinParts::Refuse)`, which builds the part
   anew from cells and rounds its edges. It closes holes of any width without a word, see [fields.md](fields.md)
 

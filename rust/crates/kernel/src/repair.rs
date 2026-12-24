@@ -17,10 +17,13 @@ use crate::mesh::edges::Edges;
 use crate::solid::Solid;
 
 pub use error::{RepairError, RepairErrorKind};
-pub use report::{CutFace, DroppedPiece, FilledHole, RepairOptions, RepairReport, Repaired};
+pub use report::{
+    CutFace, DroppedPiece, FilledHole, InnerFacing, InnerSurface, RepairOptions, RepairReport,
+    Repaired,
+};
 
 use bench::{Bench, Origin, is_collapsed};
-use bodies::Closed;
+use bodies::{Closed, Faced};
 
 /// The farthest that points on open borders may be apart to become one, in mm
 const MOST_WELD: f64 = 1.0;
@@ -112,6 +115,7 @@ impl Mesh {
             match self.repaired_at(weld * share, options) {
                 Ok(made) => return Ok(made),
                 Err(e) if e.kind.is_over_budget() => return Err(e),
+                // the first try tells the most about the mesh
                 Err(_) => {}
             }
         }
@@ -142,6 +146,7 @@ impl Mesh {
         if b.report.welded + b.report.split_edges > 0 {
             b.drop_backs();
         }
+        step(pass)?;
         if let Some(plane) = cut {
             b.drop_below(plane)?;
         }
@@ -159,6 +164,7 @@ impl Mesh {
         step(pass)?;
         // a wall in a body that had a hole shows only now that this is closed
         b.drop_inner_walls()?;
+        step(pass)?;
         if b.is_empty() {
             return Err(RepairErrorKind::Nothing.into());
         }
@@ -167,10 +173,11 @@ impl Mesh {
             origin, mut report, ..
         } = b;
         let closed = Closed { solid, origin }.without_specks(smallest_piece, &mut report)?;
-        let Closed { solid, origin } = closed.faced_outward()?;
+        let Faced { closed, filled } = closed.faced_outward(&mut report)?;
+        let Closed { solid, origin } = closed;
         let is_turned = |o: &&Origin| **o == Origin::Given { turned: true };
         report.flipped = origin.iter().filter(is_turned).count();
-        let solid = solid.with_bodies_joined(&mut report)?;
+        let solid = solid.with_bodies_joined(filled, &mut report)?;
         if let Some(place) = solid.self_crossing()? {
             return Err(RepairErrorKind::CrossesItself.at(place));
         }
