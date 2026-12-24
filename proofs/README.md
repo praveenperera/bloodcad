@@ -1,10 +1,12 @@
 # Proofs
 
-This folder proves a few things that BloodCAD relies on, and ties each proof to the real code. It is optional. No build, no `ready` and no
+**Not proven here:** anything about `f64` and its rounding, the Blood compiler, that the formulas in Lean are those of the code, and
+everything else that is not in the [table](#what-is-proven). [More on that](#what-is-not-proven).
+
+This folder proves a few things that BloodCAD relies on, over exact numbers, and ties each proof to the real code. A tie is a test in Blood
+that runs the real functions on examples that Lean worked out, and on random numbers. All of it is optional: no build, no `ready` and no
 check of `tests/` uses it.
 
-A proof here is about exact numbers and about formulas that somebody copied from the code. It says nothing about `f64`, and nothing about the
-code itself. So each one has a **tie**: a test in Blood that runs the real functions on examples that Lean worked out, and on random numbers.
 `faults` puts mistakes into a copy of the code, and shows that the ties find each of them.
 
 ## The command
@@ -49,7 +51,7 @@ such as fractions or reals. `EPS` is 2⁻⁵², the gap between 1 and the next `
 
 ## What is not proven
 
-- Nothing about rounding. The limits in the table are what the ties allow, not proven bounds
+- Nothing about rounding or the compiler. The limits in the table are what the ties allow, not proven bounds
 - That the formulas in Lean are those of the code. Only the examples and the random numbers say so
 - 6 is about one cell and about two neighbors. That the cells of a whole grid give one closed surface follows from it, but that step is
   written here and not checked by Lean
@@ -63,7 +65,7 @@ begin with what WarpSpec has to find:
 
 | Settings | What they say |
 | --- | --- |
-| `holds_alone` | One export after the other, each stopped anywhere: no file has the content of another one, all files are of one export, and the work of a person stays |
+| `holds_alone` | One export after the other, each stopped anywhere: no file has the content of another one, and the work of a person stays. All files are of one export, unless one was stopped: then new and old ones may stand side by side until the next export |
 | `holds_repaired` | The same with the two repairs below, and the next export always works |
 | `fault_*` | Faults put into the model, which have to be found: the list of files written too late, and no question whose a file is |
 | `open_*` | What the code of now can do wrong, see below |
@@ -78,13 +80,13 @@ the real `save` on a disk in memory: it stops an export before each of its steps
 
 **A long tab of a latch can hit something that `Joint.check` does not see.** The check moves the arm as if it was pushed at the nose. A person
 pulls at the end of the tab, which then goes out farther. With an arm of 26 mm and a tab of 30 mm the check moves the end of the tab by
-3.25 mm, but it goes out by 3.97 mm. A block 3.57 mm away stops it before the lid is free, and the check passes. With a tab of the usual 8 mm
-only part of the clearance is lost. The field `swing` has the right number, so leave at least that much room in front of a tab.
+3.25 mm, but it goes out by 3.97 mm. A block 3.57 mm away stops it before the lid is free, and the check passes. With the usual tab
+of 8 mm this does no harm: an arm of 26 mm goes out by 2.22 mm there and is checked to 1.99 mm, but the lid is free at 1.81 mm. The field `swing` has the right number, so leave at least that much room in front of a tab.
 
 **Two exports into one folder at the same time can spoil each other.** Both use `.print-staging`, where a file has only a number for its name.
 
 - `base.stl` can get the content of `lid.stl`, if the two exports list their files in another order
-- An export can say that it wrote its files while some of them are of the other one
+- An export can end with 0 and say that it wrote its files while some or all of them are of the other one, even of another design
 - The next export can be refused, since it takes a file of the other one for somebody's work
 
 `ready` lets no second `ready` of the same design in, so this can only happen when you call `export` of a program yourself. The two also have to
