@@ -40,14 +40,17 @@ fn any_run(length: usize) -> Option<Run> {
 fn rows_end_before_their_buffer_does() {
     let length: usize = kani::any();
     kani::assume(length <= MOST_BYTES);
-    let Some(Run::Numbers(rows) | Run::Places(rows)) = any_run(length) else {
-        return;
+    let (rows, width) = match any_run(length) {
+        Some(Run::Numbers(rows)) => (rows, 1),
+        Some(Run::Places(rows)) => (rows, 3),
+        _ => return,
     };
     // the last row is the farthest, as all of them are a stride apart
     let last = rows.start + (rows.count - 1) * rows.stride;
-    assert!(last + rows.kind.bytes() <= length);
+    let row = width * rows.kind.bytes();
+    assert!(last + row <= length);
     assert!(rows.count <= length);
-    kani::cover!(last + rows.kind.bytes() == length && rows.count > 1000);
+    kani::cover!(last + row == length && rows.count > 1000 && width == 3);
 }
 
 /// Bytes of a small binary part

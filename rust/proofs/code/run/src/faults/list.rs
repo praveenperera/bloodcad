@@ -153,6 +153,16 @@ pub(super) const FAULTS: &[Fault] = &[
         "assertion failed",
     ),
     fault(
+        "corners of one solid forget their pushes",
+        "crates/kernel/src/exact.rs",
+        (
+            "a.push.x != b.push.x",
+            "a.moves != b.moves && a.push.x != b.push.x",
+        ),
+        Kani(KERNEL, "corners_have_one_order_along_x"),
+        "assertion failed",
+    ),
+    fault(
         "a tie is settled by the places again",
         "crates/kernel/src/exact.rs",
         ("a.push.x < b.push.x", "a.at.x < b.at.x"),
@@ -246,7 +256,17 @@ pub(super) const FAULTS: &[Fault] = &[
         "crates/files/src/glb/scene.rs",
         ("+ size > len - skip", "+ size > len"),
         Kani(FILES, "rows_end_before_their_buffer_does"),
-        "last + rows.kind.bytes() <= length",
+        "last + row <= length",
+    ),
+    fault(
+        "a large file has room for one number of three",
+        "crates/files/src/glb/scene.rs",
+        (
+            "let size = width * kind.bytes();",
+            "let size = kind.bytes();",
+        ),
+        Kani(FILES, "rows_end_before_their_buffer_does"),
+        "last + row <= length",
     ),
     fault(
         "a row of three numbers has the room of one",

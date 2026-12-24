@@ -3,10 +3,11 @@
 use super::{Nudged, Sign, is_before};
 use crate::vector::v3;
 
-/// A corner of either solid. The order never looks at its y and z
-fn any_corner(push: f64) -> Nudged {
-    let x: f64 = kani::any();
-    kani::assume(x.is_finite());
+/// A corner of either solid, where each that moves has a push of its own. The order never looks at its
+/// y and z
+fn any_corner() -> Nudged {
+    let (x, push): (f64, f64) = (kani::any(), kani::any());
+    kani::assume(x.is_finite() && push.is_finite());
     let moves: bool = kani::any();
     Nudged {
         at: v3(x, 0.0, 0.0),
@@ -19,17 +20,16 @@ fn any_corner(push: f64) -> Nudged {
 /// different ways round
 #[kani::proof]
 fn corners_have_one_order_along_x() {
-    let push: f64 = kani::any();
-    kani::assume(push.is_finite());
-    let [a, b, c] = [(); 3].map(|()| any_corner(push));
+    let [a, b, c] = [(); 3].map(|()| any_corner());
     assert!(!is_before(a, a));
     assert!(!(is_before(a, b) && is_before(b, a)));
     assert!(!(is_before(a, b) && is_before(b, c)) || is_before(a, c));
-    // corners of two solids never tie, however they lie
-    if a.moves != b.moves {
+    // corners of two solids never tie, however they lie, and two of one solid only where they agree
+    if a.moves != b.moves || a.push.x != b.push.x || a.at.x != b.at.x {
         assert!(is_before(a, b) || is_before(b, a));
     }
-    kani::cover!(a.at.x == b.at.x && a.moves != b.moves && push == 0.0);
+    kani::cover!(a.at.x == b.at.x && a.moves != b.moves && a.push.x == b.push.x);
+    kani::cover!(a.at.x == b.at.x && a.moves && b.moves && is_before(a, b));
     kani::cover!(is_before(a, b) && is_before(b, c));
 }
 

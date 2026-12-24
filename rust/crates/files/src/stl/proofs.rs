@@ -8,12 +8,24 @@ use crate::unit::FileUnit;
 /// Triangles in the file
 const T: usize = 1;
 
-/// Every number of a file is taken from its place, and one that is none or too large is refused
+/// Every number of a file is taken from its place and into mm, and one that is none or too large is
+/// refused
 #[kani::proof]
 #[kani::unwind(4)]
 fn corners_come_from_their_places_or_are_refused() {
     let bytes: [u8; T * FACET] = kani::any();
-    let found = read_binary(&bytes, FileUnit::Millimeter.millimeters());
+    let units = [
+        FileUnit::Micron,
+        FileUnit::Millimeter,
+        FileUnit::Centimeter,
+        FileUnit::Inch,
+        FileUnit::Foot,
+        FileUnit::Meter,
+    ];
+    let unit: usize = kani::any();
+    kani::assume(unit < units.len());
+    let scale = units[unit].millimeters();
+    let found = read_binary(&bytes, scale);
     let (t, corner): (usize, usize) = (kani::any(), kani::any());
     kani::assume(t < T && corner < 3);
     // a normal of 12 bytes stands before the corners
@@ -24,7 +36,7 @@ fn corners_come_from_their_places_or_are_refused() {
             bytes[k + 1],
             bytes[k + 2],
             bytes[k + 3],
-        ]))
+        ])) * scale
     };
     let (x, y, z) = (at(0), at(1), at(2));
     let is_in_reach = [x, y, z].iter().all(|x| x.abs() <= REACH);

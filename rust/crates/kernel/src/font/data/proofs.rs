@@ -44,26 +44,41 @@ fn a_part_of_a_part_lies_in_the_file_or_is_refused() {
 
 /// The most entries in a list here
 const M: usize = 5;
+/// The bytes from one entry to the next, which is all that the longer kind of key takes
+const STEP: usize = 4;
 
 /// A search in a sorted list finds the last entry that is not behind the wanted one
 #[kani::proof]
 #[kani::unwind(7)]
 fn a_search_finds_the_last_entry_up_to_the_wanted_one() {
-    let bytes: [u8; 3 * M] = kani::any();
+    let bytes: [u8; STEP * M] = kani::any();
     let count: usize = kani::any();
     kani::assume(count <= M);
-    let key = |i: usize| u64::from(bytes[3 * i]) << 8 | u64::from(bytes[3 * i + 1]);
+    let is_long: bool = kani::any();
+    let key = |i: usize| {
+        let own = &bytes[STEP * i..];
+        let short = u64::from(own[0]) << 8 | u64::from(own[1]);
+        if is_long {
+            short << 16 | u64::from(own[2]) << 8 | u64::from(own[3])
+        } else {
+            short
+        }
+    };
     kani::assume((1..count).all(|i| key(i - 1) <= key(i)));
     let list = Entries {
         at: 0,
         count: count as u64,
-        step: 3,
-        key: KeySize::Short,
+        step: STEP as u64,
+        key: if is_long {
+            KeySize::Long
+        } else {
+            KeySize::Short
+        },
     };
     let wanted: u64 = kani::any();
     let found = Data(&bytes).search(list, wanted).ok().flatten();
     let last = (0..count).rfind(|&i| key(i) <= wanted);
-    assert_eq!(found, last.map(|i| 3 * i as u64));
-    kani::cover!(last == Some(3) && count == M);
+    assert_eq!(found, last.map(|i| (STEP * i) as u64));
+    kani::cover!(last == Some(3) && count == M && is_long);
     kani::cover!(last.is_none() && count > 0);
 }

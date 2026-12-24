@@ -17,40 +17,43 @@ there is.
 | --- | --- | --- |
 | A size holds exactly when all three axes surely fit, and the axis that is named is the worst | `judge_sides` in `bloodcad/src/verify.rs` | any numbers but NaN. 1e-9 mm over the limit still fits |
 | A volume or mass, an error or a limit that is not a number is told as not clear | `judge` in `verify.rs` | no infinite volume or error |
-| A volume or mass holds only when all that it may be is within the limit, and fails only when nothing is | `judge` in `verify.rs` | numbers of 24 bits, from zero up |
+| A volume or mass holds only when all that it may be is within the limit, and fails only when nothing is | `judge` in `verify.rs` | numbers with the 24 bits and the range of `f32`, from zero up |
 | Limits and densities of a requirement are finite and above zero, or are refused | `Positive::new`, `MaterialDensity::new` | any numbers. That each requirement goes through them is said by its types |
-| A box has room exactly when it lies on the bed | `over_the_edge` in `checks/layout.rs` | finite numbers |
+| A box has room exactly when it reaches over no side of the bed and not above it | `over_the_edge` in `checks/layout.rs` | finite numbers, and a bed with sizes above zero. A box below the bed is not asked about |
 | Boxes with a gap between them share no point | `box_gap` in `checks.rs` | finite numbers |
 | The checker calls a surface clean only when every question passed, and faulty whenever something was found | `Report::verdict` in `check/src/report.rs` | all answers, with one fault of each kind |
 | A point is rounded to single precision once, or refused when it is too far away or not a number, and equal bits mean the same place | `single`, `bits` in `print/mesh.rs` | any numbers |
 | Rounding for a file changes nothing the second time, turns no two numbers around, and knows one zero | `round32` in `kernel/src/in_file.rs` | any numbers but NaN |
-| The mirror image of a closed surface has its sides in pairs | `Solid::mirrored` in `kernel/src/solid.rs` | two triangles. Each side is looked at by itself, so more add nothing new |
+| The mirror image of a closed surface has its sides in pairs | `Solid::mirrored` in `kernel/src/solid.rs` | two triangles. The function looks at each side by itself, so by reading, more triangles add nothing new |
 | Copies of triangles that were neighbors stay neighbors | `Copied::side` in `boolean/assembly.rs` | any triangle |
-| A bridge makes one loop of two, and keeps all corners and edges | `Clipper::bridge` in `clip.rs` | 4 corners |
+| A bridge makes one loop of two, and keeps all corners and edges | `Clipper::bridge` in `clip.rs` | 4 corners, and fewer than 1000 edges before it |
 | Each side of each edge has a row of its own | `EdgeSide::row` in `clip.rs` | any edge |
-| A row of boxes is parted into two shorter ones, so the search tree ends | `turn_of` in `tree.rs` | rows of up to 6 |
-| Corners have one order along x, and those of two solids never tie | `is_before` in `exact.rs` | finite numbers, pushes along x |
+| A row of boxes is parted into two shorter ones, so the search tree ends | `turn_of` in `tree.rs` | sorted rows of 2 to 6 |
+| Corners have one order along x, and those of two solids never tie | `is_before` in `exact.rs` | finite numbers. Each corner has a push of its own |
 | The first sign that is not zero counts, and a sign is that of its number | `Sign` in `exact.rs` | no NaN |
-| Sides go around their triangle, keys sort as numbers do, bits of the curve go where they belong, and a joined box holds both | `ids.rs`, `tree.rs`, `bounds.rs` in `kernel` | any triangle, finite numbers |
+| Sides go around their triangle, and each triangle has its three | `Side::after`, `before`, `triangle`, `Triangle::sides` in `kernel/src/ids.rs` | any triangle but the last number of 32 bits |
+| Keys sort as numbers do, and bits of the curve go where they belong | `rank_of`, `every_third_bit` in `tree.rs` | any numbers but NaN, and places on the curve below 2^21, which is all that it has |
+| A joined box holds both, and meets what either meets | `Bounds::join`, `touches`, `holds` in `bounds.rs` | any numbers but NaN |
 | Too many triangles are told, by the inner and the outer limit, and never forgotten | `Watch` in `budget.rs` | one limit inside of another, without a clock |
 | Chunks of a GLB file lie in the file, whatever it says | `split` in `files/src/glb/chunks.rs` | up to 40 bytes. Whether the text is UTF-8 is left out |
-| Rows of numbers end before their buffer does, and no row is read from outside of it | `BufferView::checked`, `Accessor::checked` in `glb/scene.rs`, `rows.rs` | any numbers in the description. The reads themselves with 14 bytes |
-| Corners of a binary STL file are those at their places, or are refused | `read_binary` in `files/src/stl.rs`, `binary` in `check/src/read/stl.rs` | one triangle |
-| A table of a font lies in the file, and a search finds the last entry up to the wanted one | `Span`, `Data::search` in `kernel/src/font/data.rs` | 14 bytes, 5 entries |
+| Rows of numbers end before their buffer does, and no row is read from outside of it | `BufferView::checked`, `Accessor::checked` in `glb/scene.rs`, `rows.rs` | any numbers in one view and one accessor of the only buffer, up to the 512 MiB that a file may have. Rows of one or three numbers. The reads themselves with 14 bytes |
+| Corners of a binary STL file are those at their places, in mm, or are refused | `read_binary` in `files/src/stl.rs` | one triangle, any unit |
+| The checker reads a binary STL file as it stands, or refuses it | `binary` in `check/src/read/stl.rs` | a file of 134 bytes, which is one triangle |
+| A table of a font lies in the file, and a search finds the last entry up to the wanted one | `Span`, `Data::search` in `kernel/src/font/data.rs` | parts of 14 bytes, read two at a time. Sorted lists of 5 entries, with short and long keys |
 | Products, quotients, powers and roots of dimensions are exact or refused | `units/src/dimension.rs` | but for the known fault in list 3 |
 | `Positive` and `Clearance` hold only finite values above zero | `units/src/bounded.rs` | any numbers |
 
 ### On models, with Verus 0.2026.12.20
 
-Any number of steps, so of boxes, sides, edges or parts.
+Any number of boxes, sides, edges or parts that fits the numbers of the code, which have 32 bits.
 
-| Claim | Model | Assumptions |
+| Claim | Model, and the functions that it is of | Assumptions |
 | --- | --- | --- |
-| A search finds every box that meets the probe, once, in the order of the row, and no other | `verus/tree.rs` | coordinates are whole numbers. The row comes sorted, with each box once |
-| Sides are paired exactly when each edge joins two triangles in opposite directions. Each side leads back from its partner | `weave` in `verus/sides.rs` | a search through all sides stands for the hash map |
-| Each fan of triangles gets a point of its own at its old place, and the walk around it ends | `part_fans` in `verus/sides.rs` | sides are paired. A point that is not marked as loose has one fan, which the callers have to know |
-| Joins through any number of edges lead from each side to one other side, and back | `verus/joins.rs` | no seam is joined twice, and both sides of an edge are joined |
-| No part is missing from a layout, each is on its plate once and in order, and an old list of files stays the start of the new one | `verus/lists.rs` | which plate a part takes comes from outside. Names are numbers |
+| A search finds every box that meets the probe, once, in the order of the row, and no other | `verus/tree.rs` of `BoxTree::new`, `split`, `turn_of`, `collect` and `collect_unless` in `kernel/src/tree.rs`, `Bounds::touches` and `join` | up to 2^31 - 1 boxes. Coordinates are whole numbers. The row comes sorted, with each box once |
+| Sides are paired exactly when each edge joins two triangles in opposite directions. Each side leads back from its partner | `weave` in `verus/sides.rs` of `Weaving::of` in `kernel/src/solid.rs` | fewer than 2^32 - 1 sides. The function also refuses fewer than 4 triangles, points out of reach and a budget that is used up, and the model does not. A search through all sides stands for the hash map |
+| Each fan of triangles gets a point of its own at its old place, and the walk around it ends | `part_fans` in `verus/sides.rs` of `part_fans` in `solid.rs` | the same number of sides. Sides are paired. A point that is not marked as loose has one fan, which the callers have to know |
+| Joins through any number of edges lead from each side to one other side, and back | `verus/joins.rs` of `settle_joins` in `kernel/src/clip.rs` | fewer than 2^31 - 1 joins. No seam is joined twice, and both sides of an edge are joined |
+| No part is missing from a layout, each is on its plate once and in order, and an old list of files stays the start of the new one | `verus/lists.rs` of `Way::pack` and `center` in `plates/pack.rs`, `Plates::of` in `plates.rs`, `Order::followed_by` in `plates/order.rs` | Which plate a part takes comes from outside. Names are numbers |
 
 No proof has an `assume`, an `admit` or a trusted function of its own. The assumptions of Kani are those in the tables, and
 two functions are replaced for it: `alloc::fmt::format` gives an empty text, and `from_utf8` takes every text.
@@ -77,7 +80,8 @@ two functions are replaced for it: `alloc::fmt::format` gives an empty text, and
   such a size, as its points are all in reach. That is read, not proven. `a_size_that_is_no_number_would_still_hold` tells
   when the function refuses them itself
 - **Joins of the clipper.** Kani ran out of memory on the function itself, with 6 seams. So there is only the model
-- **Budgets.** That every long loop asks for its budget, and in time
+- **Budgets.** That every long loop asks for its budget, and in time, and that threads that work for each other keep to
+  the right one
 - **What comes before a verdict.** How sizes, volumes and boxes are measured
 - **`shared` in the report of the checker.** `check_body` in `checks/file.rs` never asks for it. A body within a body was
   refused before that on every way that we tried: from a file, and from triangles in the kernel
@@ -97,7 +101,7 @@ These are evidence and no proofs. All but the last two run with `cargo test`.
 | `each_side_gets_one_partner_…`, `long_chains_of_joins_…` in `kernel/src/clip/tests.rs` | every order of up to 8 seams, and 500 chains with up to 59 edges |
 | three tests in `bloodcad/src/plates/order/tests.rs` | 12,000 layouts, 30 designs, 5,000 pairs of orders |
 | `kernel/tests/small.rs` under Miri | two small operations, without undefined behavior. The workspace denies `unsafe`, and has none |
-| `stamps.txt` | the text of 13 functions with that from the last look at their models |
+| `stamps.txt` | the text of 14 functions with that from the last look at their models |
 
 The ties do not cover boxes with fractions, points in one place that only rounding made one, or inputs of a size that no
 test has. When one of the functions changes, a tie fails if its results differ, and `stamps` tells also when they do not.
@@ -121,5 +125,5 @@ or two. A name behind them picks some. `kani` also tells when a condition of a p
 was left out.
 
 `faults` changes one place in a copy of the code or of a model, and the proof or test has to refuse it for the reason
-that is written beside it in [the list](run/src/faults/list.rs). Each proof has at least one, and all 54 are found. After
+that is written beside it in [the list](run/src/faults/list.rs). Each proof has at least one, and all 56 are found. After
 a look at a changed function and its model, `stamps --write` records it.

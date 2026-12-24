@@ -10,7 +10,7 @@ use std::path::Path;
 use color_eyre::eyre::{Context, Result, bail};
 
 /// Functions with a model: its name, the file, and how the function starts
-const MODELED: [(&str, &str, &str); 13] = [
+const MODELED: [(&str, &str, &str); 14] = [
     (
         "tree",
         "crates/kernel/src/tree.rs",
@@ -21,6 +21,11 @@ const MODELED: [(&str, &str, &str); 13] = [
     ("tree", "crates/kernel/src/tree.rs", "fn collect("),
     ("tree", "crates/kernel/src/tree.rs", "fn collect_unless("),
     ("tree", "crates/kernel/src/bounds.rs", "fn touches("),
+    (
+        "tree",
+        "crates/kernel/src/bounds.rs",
+        "fn join(self, b: Self) -> Self {\n        Self {",
+    ),
     (
         "sides",
         "crates/kernel/src/solid.rs",
