@@ -39,6 +39,7 @@ mod finder;
 mod font;
 mod frame;
 mod free;
+mod gears;
 mod implicit;
 mod import;
 mod inexact;
@@ -69,6 +70,7 @@ pub use assembly::{Assembly, Mate, Mated, Seat};
 pub use bloodcad_files::{DxfOptions, FilePlace, FileUnit, GlbList, PictureChannel, ScaleSource};
 pub use bloodcad_kernel::{ControlOptions, LineEnds, SurfaceOptions, WallSide};
 pub use bloodcad_kernel::{FaceName, FrameBodies, LatticeSurface, PathEnds, ThinParts};
+pub use bloodcad_kernel::{GearHand, GivesWay, ToothPlane};
 pub use bloodcad_kernel::{RoundLetters, TextAlign};
 pub use bloodcad_units::{
     Angle, Area, Clearance, Density, Dimension, Force, Length, Mass, Positive, Pressure, Quantity,
@@ -98,6 +100,11 @@ pub use finder::{CornerFinder, EdgeFinder, FaceFinder, Order, corners, edges, fa
 pub use font::{Font, TextOptions, TextRoom};
 pub use frame::{Bar, FrameOptions};
 pub use free::{FreePatch, FreeSurface, GuidedLoft, LoftEnd, PatchOptions, SurfaceSpot};
+pub use gears::{
+    BevelGears, BevelOptions, Follow, Gear, GearDrive, GearMesh, GearOptions, PlanetaryGears,
+    PlanetaryOptions, PlanetarySet, PlanetarySetOptions, StepDrive, StepDriveOptions, ToothLean,
+    ToothStress, TrainStress, Undercut, WormGears, WormOptions,
+};
 pub use implicit::{Graded, Implicit, Ramp};
 pub use import::{
     DrawingFile, FileOutline, HeightPicture, MeshFile, ScannedPart, StepAssembly, StepBody,
