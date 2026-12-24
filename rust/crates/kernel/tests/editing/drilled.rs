@@ -3,9 +3,9 @@
 use std::f64::consts::PI;
 
 use bloodcad_kernel::{
-    Affine, Direction, DrillHead, DrillOptions, EditError, FeatureKind, HoleEnd, Loop, ORIGIN,
-    Profile, RingOptions, RoundOptions, ShapeErrorKind, Solid, Surface, Tolerance, V3, cone,
-    cylinder, revolve, sphere, torus, v2, v3,
+    Affine, Direction, DrillHead, DrillOptions, EditError, FeatureKind, HoleEnd,
+    Loop, ORIGIN, Profile, RingOptions, RoundOptions, ShapeErrorKind, Solid, Surface, Tolerance,
+    V3, cone, cylinder, revolve, sphere, torus, v2, v3,
 };
 
 use super::parts::{
@@ -394,6 +394,25 @@ fn a_side_hole_of_a_tube_never_comes_out_of_its_other_side() {
         assert!(moved(v3(0.0, by, 0.0)).is_err());
     }
     assert_gains(&moved(v3(5.0, 0.0, 0.0)).unwrap(), &part, 0.0, 0.5);
+}
+
+#[test]
+fn a_hole_that_runs_past_a_pocket_never_loses_its_far_part() {
+    let plain = without(
+        &cube([60.0, 40.0, 18.0], [0.0; 3]),
+        &cube([8.0, 20.0, 12.0], [32.0, 10.0, 6.0]),
+    );
+    let with_hole_at = |z: f64, r: f64| without(&plain, &rod(r, 70.0, [-5.0, 20.0, z], along_x()));
+    // half of the hole runs in the floor of the pocket
+    for part in both_ways(with_hole_at(6.0, 1.25)) {
+        let hole = only(&part, &any().holes());
+        for by in [0.5, 1.7, 4.0] {
+            let up = part.move_feature(&hole, v3(0.0, 0.0, by));
+            assert!(matches!(up, Err(EditError::MeetsOther(_))), "{by}: {up:?}");
+        }
+        let under = part.move_feature(&hole, v3(0.0, 0.0, -2.0));
+        assert_same_part("under the pocket", under, &with_hole_at(4.0, 1.25));
+    }
 }
 
 #[test]

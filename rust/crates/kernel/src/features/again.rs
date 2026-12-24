@@ -361,6 +361,10 @@ impl Solid {
 
 impl Topology<'_> {
     /// The faces that a hole starts in and those that it ends in, before anything closes
+    ///
+    /// A line around the hole that comes to more material before the hole ends has left it through
+    /// the side of a pocket, or of another hole that it runs past. A drill that stopped there would
+    /// leave the rest of the hole closed, so such a wall is no end
     pub(super) fn hole_ends(&self, feature: &Feature, hole: &FoundHole) -> HoleEnds<FaceId> {
         let none = || Table::filled(self.faces().len(), false);
         let mut own = none();
@@ -381,6 +385,7 @@ impl Topology<'_> {
             }
             if hole.floor == Floor::Open
                 && let Some(w) = line(hole.radius, i)
+                && w.next >= hole.depth - SPECK
             {
                 let f = self.face_of()[w.leave.triangle];
                 out.end[f] |= !own[f];

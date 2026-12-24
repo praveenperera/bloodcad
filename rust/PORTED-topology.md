@@ -177,6 +177,9 @@ Models use these through `bloodcad`: `Solid::{features, find_feature, find_featu
 - **A head deeper than its blind hole is refused.** Blood drills to the end of the head, deeper than asked
 - **A hole does not get as wide as its head.** Blood drops the head there
 - **A head can move along a round wall to where the wall begins more than 1 mm below the mouth.** Blood refuses that
+- **A hole that runs past a pocket is not drilled again only as far as the pocket.** Half of such a hole can lie in the floor of the pocket.
+  Where all of it moves into the pocket, Blood cuts the near part, closes the far part, and says nothing. Here that is refused with
+  `MeetsOther`
 
 ### Pieces, changed on purpose
 
