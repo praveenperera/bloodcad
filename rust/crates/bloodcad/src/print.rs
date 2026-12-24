@@ -15,7 +15,6 @@ mod mesh;
 mod overlap;
 mod pose;
 mod project;
-mod room;
 mod save;
 mod stl;
 mod threemf;
